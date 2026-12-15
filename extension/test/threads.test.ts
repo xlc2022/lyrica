@@ -238,7 +238,7 @@ describe("handing files over", () => {
     expect((await call({ action: "fold", ids: [t.threadId] })).content).toEqual([{ type: "text", text: "Suggested folding in 1 threads; the person applies the card." }]);
   });
 
-  it("refuses a file or an over-long text in a message, pointing at her own folder", async () => {
+  it("refuses a file or an over-long text in a message, pointing at the thread's own folder", async () => {
     const s = await withMemory();
     const t = s.thread();
     const own = t.view.own;
@@ -262,7 +262,7 @@ describe("handing files over", () => {
     await expect(report).rejects.not.toThrow(/your own folder/);
     // Its own project chat can't be read from a project thread, and the error names what works.
     await expect(call({ action: "read", id: project.id })).rejects.toThrow(`[t:${project.id}] is your project chat: it can't be read from here, but you can message it with to: "parent"`);
-    // Her own subagent's thread reads; another thread's subagent points to delegate wait.
+    // The agent's own subagent's thread reads; another thread's subagent points to delegate wait.
     const scout = own.createThread({ interface: "web", parent: dns.id, subagent: true });
     expect((await call({ action: "read", id: `t:${scout.id}` })).content).toEqual([{ type: "text", text: `[t:${scout.id}] has no messages to read.` }]);
     const theirs = own.createThread({ interface: "web", parent: project.id, subagent: true });
@@ -351,7 +351,7 @@ describe("hidden nudge context", () => {
 });
 
 describe("a marked message mid-turn", () => {
-  it("says it arrived while she was working, only after a tool result and only in the request", async () => {
+  it("says it arrived while the agent was working, only after a tool result and only in the request", async () => {
     const { frameMidTurn, MID_TURN } = await import("../src/context.ts");
     const from = { role: "user", content: [{ type: "text", text: "[From t:abc]\n\nFYI: the tests pass." }] };
     const tool = { role: "toolResult", content: [{ type: "text", text: "ok\n" }] };

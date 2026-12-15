@@ -1,5 +1,5 @@
 // What applies to a machine whatever the modes: the suspect commands that
-// always ask, the paths write and edit never touch, and what her command
+// always ask, the paths write and edit never touch, and what the agent's command
 // output loses on the way back. The boundary is the account's own rights and
 // the root-owned keys file; these are a warning layer on top.
 
@@ -16,7 +16,7 @@ export interface SuspectCommand {
   warning: string;
   /** Matches one simple command's words, its program name first. */
   test(words: string[]): boolean;
-  /** Asks in the sandbox too, not only on a machine: work she can't undo wherever it runs. */
+  /** Asks in the sandbox too, not only on a machine: work that can't be undone wherever it runs. */
   everywhere?: true;
   /** Git throwing away uncommitted or untracked work, which is saved first in the sandbox (`discardingGit`). */
   discards?: true;
@@ -639,25 +639,25 @@ export function ownAddresses(): string[] {
 /**
  * The authorized_keys line for a machine: no forwarding, agent or pty. It
  * names no `from=` addresses: what a machine sees Lyrica connect from changes
- * when her server moves network or reaches it through NAT, and a line pinned
- * to the old addresses would lock her out with no way back in from Lyrica.
+ * when its server moves network or reaches it through NAT, and a line pinned
+ * to the old addresses would lock the agent out with no way back in from Lyrica.
  */
 export function authorizedKeysLine(publicKey: string): string {
   return `restrict ${publicKey}`;
 }
 
 /**
- * What makes a machine ready, to paste whole as a user with sudo: her
+ * What makes a machine ready, to paste whole as a user with sudo: the agent's
  * account, made when the machine doesn't have it yet (password `*`, which
- * matches nothing yet doesn't lock the account, so sshd still takes her key),
- * the key in a root-owned file sshd reads for her account, so nothing she runs can add
+ * matches nothing yet doesn't lock the account, so sshd still takes its key),
+ * the key in a root-owned file sshd reads for that account, so nothing the agent runs can add
  * one, and the host key's fingerprint. Writes go through `sudo tee`, never a
  * shell redirect, which would run as the user. The commands are one `&&`
  * chain, so the shell reads all of them before sudo asks for a password (a
  * later pasted line would otherwise be read as the password) and stops at
  * the first that fails. It first stops on NixOS (`NOT_NIXOS`), where its
  * sshd rule would never be read. On the user's own account (`asUser`) there is
- * nothing to protect from her, so the user adds the key to their own keys
+ * nothing to protect from the agent, so the user adds the key to their own keys
  * file, without sudo. On NixOS (`nixos`), see `nixosSetup`.
  */
 export function machineSetup(account: string, keyLine: string, asUser = false, nixos = false): { setup: string; rebuild?: string } {
@@ -668,7 +668,7 @@ export function machineSetup(account: string, keyLine: string, asUser = false, n
   const dropOld = (file: string) => `sed -i '\\|${blob}|d' ${file}`;
   if (asUser) {
     return { setup: chain([
-      `# Her key, in your own keys file: run as ${account}, without sudo`,
+      `# The agent's key, in your own keys file: run as ${account}, without sudo`,
       "install -d -m 700 ~/.ssh",
       "touch ~/.ssh/authorized_keys",
       dropOld("~/.ssh/authorized_keys"),
@@ -682,10 +682,10 @@ export function machineSetup(account: string, keyLine: string, asUser = false, n
     "# Not on NixOS, which needs System: NixOS",
     NOT_NIXOS,
     "",
-    "# Her account, made if it isn't there yet; with no password, only her key logs in",
+    "# The agent's account, made if it isn't there yet; with no password, only its key logs in",
     `{ id -u ${account} > /dev/null 2>&1 || sudo useradd --create-home --shell /bin/bash --password '*' ${account}; }`,
     "",
-    "# Her key, in a file only root can change, beside any key already there",
+    "# The agent's key, in a file only root can change, beside any key already there",
     "sudo install -d -m 755 /etc/ssh/authorized_keys",
     `sudo touch ${keys}`,
     `sudo ${dropOld(keys)}`,
@@ -703,10 +703,10 @@ const FINGERPRINT = ["", "# The host key's fingerprint, to compare with the one 
 /**
  * NixOS's sshd reads no sshd_config.d and its sudo no sudoers.d (nixpkgs
  * sshd.nix and sudo.nix), so the shell setup's rule would never be read.
- * There the setup is a module for the system configuration: her account,
- * with her key in /etc/ssh/authorized_keys.d/<account>, which NixOS builds
+ * There the setup is a module for the system configuration: the agent's account,
+ * with its key in /etc/ssh/authorized_keys.d/<account>, which NixOS builds
  * read-only from the configuration, and a Match rule, last in sshd's config
- * (`lib.mkAfter`), that reads only that file for her and takes no password.
+ * (`lib.mkAfter`), that reads only that file for that account and takes no password.
  * Then a rebuild and the fingerprint. On the user's own account only the
  * key, in the same file: theirs to keep beside any key in ~/.ssh.
  */
@@ -715,16 +715,16 @@ function nixosSetup(account: string, keyLine: string, asUser: boolean): { setup:
   // A name with a dot (first.last) would read as a nested path: it is quoted.
   const user = `users.users.${/^[A-Za-z_][A-Za-z0-9_-]*$/.test(account) ? account : nixString(account)}`;
   const setup = asUser
-    ? ["{", "  # Her key, beside your own", `  ${user}.${key}`, "}"]
+    ? ["{", "  # The agent's key, beside your own", `  ${user}.${key}`, "}"]
     : [
       "{ lib, ... }: {",
-      "  # Her account, with her key in a file built from this configuration, which only a rebuild changes",
+      "  # The agent's account, with its key in a file built from this configuration, which only a rebuild changes",
       `  ${user} = {`,
       "    isNormalUser = true;",
       `    ${key}`,
       "  };",
       "",
-      "  # Only that file logs her in: not ~/.ssh, and never a password",
+      "  # Only that file logs the agent in: not ~/.ssh, and never a password",
       "  services.openssh.extraConfig = lib.mkAfter ''",
       `    Match User ${account}`,
       "        AuthorizedKeysFile /etc/ssh/authorized_keys.d/%u",
@@ -737,8 +737,8 @@ function nixosSetup(account: string, keyLine: string, asUser: boolean): { setup:
 }
 
 /**
- * sshd's rule for her account: her keys from the root-owned file, and no
- * password login, so a sudo password the user gives her account (Sudo, with
+ * sshd's rule for the agent's account: its keys from the root-owned file, and no
+ * password login, so a sudo password the user gives that account (Sudo, with
  * password) never opens SSH.
  */
 const sshdMatch = (account: string) =>
@@ -755,8 +755,8 @@ function chain(lines: string[]): string {
  * sudo without a password, only for models the user really trusts. `password`:
  * sudo with a password the user chooses at `passwd`'s prompt, which they then
  * type on a root step's card for each run (docs/workspace.md, "Root steps");
- * it first rewrites her sshd rule so the password can't open SSH. Both add to
- * /etc/sudoers.d/lyrica the way her run-as-root card does, checked by visudo
+ * it first rewrites the agent's sshd rule so the password can't open SSH. Both add to
+ * /etc/sudoers.d/lyrica the way the agent's run-as-root card does, checked by visudo
  * before sudo reads it. Exact commands are built on the page from the commands
  * the user types (`checkSudoers`, `sudoersCommand`).
  */
@@ -773,7 +773,7 @@ export function machineSudo(account: string, nixos = false): { everything: strin
       "# Not on NixOS, which needs System: NixOS",
       NOT_NIXOS,
       "",
-      "# No SSH login with a password for her account",
+      "# No SSH login with a password for the agent's account",
       sshdMatch(account),
       "sudo sshd -t",
       RELOAD_SSHD,
@@ -781,7 +781,7 @@ export function machineSudo(account: string, nixos = false): { everything: strin
       `# The password, typed twice at the prompt`,
       `sudo passwd ${account}`,
       "",
-      "# Sudo for her account, asking for that password",
+      "# Sudo for the agent's account, asking for that password",
       sudoersCommand([`${account} ALL=(root) ALL`]),
     ]),
   };

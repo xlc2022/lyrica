@@ -105,7 +105,7 @@ export const USER_PARTS: BackupPart[] = [
   { key: "push", settings: [{ key: "push.settings", secret: true }] },
 ];
 
-/** What the server's settings file can hold of self.db. Her identity is a part of its own: it is restored only when asked for. */
+/** What the server's settings file can hold of self.db. The agent's identity is a part of its own: it is restored only when asked for. */
 export const SERVER_PARTS: BackupPart[] = [
   { key: "name", settings: [{ key: "self.name" }] },
   { key: "sleep", settings: [{ key: "sleep.time" }] },

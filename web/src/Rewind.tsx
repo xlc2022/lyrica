@@ -4,7 +4,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNo
 import type { ModelRef, Pins, Pool, RemovalPlan, RewindRequest, ThreadSettings } from "./api.ts";
 import { CopyIconButton } from "./CopyButton.tsx";
 import { Icon } from "./icons.tsx";
-import { her } from "./name.ts";
+import { agentName } from "./name.ts";
 import { isChatModel, matchesModel } from "./ModelLabel.tsx";
 import { useMentionText } from "./mentions.ts";
 import { useDismiss, useInView } from "./ui.tsx";
@@ -30,12 +30,12 @@ export interface Rewinder {
 
 /**
  * A message's actions (docs/ux.md §6, "A message's actions"): a quiet row of icon buttons under the message, each named
- * by its tooltip. Hers: Copy, Regenerate, Branch, Read aloud, React, ⋯. The user's: Copy, Edit, Branch, React, ⋯. The
+ * by its tooltip. The agent's: Copy, Regenerate, Branch, Read aloud, React, ⋯. The user's: Copy, Edit, Branch, React, ⋯. The
  * rare actions stay behind ⋯ (`MessageMenu`). `text` is what Copy puts on the clipboard; `readAloud` and `react` are
  * the buttons the conversation supplies, since it holds their state.
  */
 export function MessageActions({ n, role, rewinder, text, model, onEdit, onRemember, readAloud, react }: {
-  n: number; role: "user" | "assistant"; rewinder: Rewinder; text: string; /** The model that wrote her reply. */ model?: string;
+  n: number; role: "user" | "assistant"; rewinder: Rewinder; text: string; /** The model that wrote the agent's reply. */ model?: string;
   onEdit?: () => void; onRemember?: () => void; readAloud?: ReactNode; react?: ReactNode;
 }) {
   const { busy } = rewinder;
@@ -226,7 +226,7 @@ export function PinnedBadge({ pins, you, userId, pool }: { pins: Pins; you: stri
         <div className="picker" role="dialog" aria-label="Pinned">
           {pins.pins.map((p) => (
             <button key={p.n} type="button" className="picker-item pin-item" onClick={() => show(p.n)}>
-              <span className="muted">{p.role === "user" ? you : her()} · </span><PinPreview text={p.text} userId={userId} pool={pool} />
+              <span className="muted">{p.role === "user" ? you : agentName()} · </span><PinPreview text={p.text} userId={userId} pool={pool} />
             </button>
           ))}
         </div>
@@ -236,7 +236,7 @@ export function PinnedBadge({ pins, you, userId, pool }: { pins: Pins; you: stri
 }
 
 /** Whether a removal has anything to confirm: files, branches, commands, pins or subagents. */
-/** One or two lines: the first line, threads she mentions by their current title, at most about 90 characters. */
+/** One or two lines: the first line, threads the message mentions by their current title, at most about 90 characters. */
 function PinPreview({ text, userId, pool }: { text: string; userId: string; pool: Pool }) {
   const first = useMentionText(text.trim().split("\n")[0]!, userId, pool);
   return <>{first.length > 90 ? `${first.slice(0, 90)}…` : first}</>;
@@ -251,7 +251,7 @@ export function hasConsequences(p: RemovalPlan): boolean {
  * ticked by default and untickable. Files changed since, and branches with
  * commits of their own, are listed but kept unless ticked. Child threads the
  * turns started are deleted, and those they messaged lose those messages, so
- * what they were told doesn't come back to her.
+ * what they were told doesn't come back to the agent.
  */
 export function RemovalConfirm({ plan, onConfirm, onCancel }: { plan: RemovalPlan; onConfirm: (skip: string[]) => void; onCancel: () => void }) {
   const items = [...plan.files, ...plan.branches, ...plan.threads];
@@ -290,7 +290,7 @@ export function RemovalConfirm({ plan, onConfirm, onCancel }: { plan: RemovalPla
               <input type="checkbox" checked={ticked.has(t.id)} onChange={(e) => toggle(t.id, e.target.checked)} />
               {t.action === "delete"
                 ? <span title="Started in these messages">Delete thread <strong>{t.title || "New thread"}</strong></span>
-                : <span title="It stops, and loses what these messages sent it and everything after. Its files stay.">Take back what {her()} told <strong>{t.title || "New thread"}</strong></span>}
+                : <span title="It stops, and loses what these messages sent it and everything after. Its files stay.">Take back what {agentName()} told <strong>{t.title || "New thread"}</strong></span>}
             </label>
           ))}
         </div>

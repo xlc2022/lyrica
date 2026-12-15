@@ -8,7 +8,7 @@ import { describe, expect, it } from "vitest";
 import type { ExecutionTarget } from "@lyrica/core";
 import { CHECK_ROUNDS, CHECKS_FAILED, CHECKS_NOTICE, createChecksExtension, tail, type ChecksOptions } from "../src/checks.ts";
 
-/** She edits once, then says done after every message; the checks pass from round `passFrom` (never when 0). */
+/** The agent edits once, then says done after every message; the checks pass from round `passFrom` (never when 0). */
 async function scenario(o: { passFrom?: number; edit?: boolean; thinking?: boolean; options?: Partial<ChecksOptions>; output?: string; reject?: string } = {}) {
   const dir = mkdtempSync(join(tmpdir(), "lyrica-checks-"));
   const faux = fauxProvider({ provider: "faux", models: [{ id: "coder" }] });
@@ -54,17 +54,17 @@ async function scenario(o: { passFrom?: number; edit?: boolean; thinking?: boole
 }
 
 describe("project checks", () => {
-  it("run the person's commands in each checkout when she ends a turn after a change, and keep her going until they pass", async () => {
+  it("run the person's commands in each checkout when the agent ends a turn after a change, and keep it going until they pass", async () => {
     const r = await scenario({ passFrom: 2 });
     expect(r.runs[0]).toEqual(["sh", "-c", 'cd "$1" && sh -c "$2" 2>&1', "sh", "/workspace/repos/game", "npm test"]);
     expect(r.notices).toEqual(["Checks failed: `npm test`", "Checks passed: `npm test`"]);
-    // She saw the failure's output, unseen by the person, and answered again.
+    // The agent saw the failure's output, unseen by the person, and answered again.
     expect(r.told).toHaveLength(1);
     expect(r.seen[1]).toContain("expected surface");
     expect(r.round).toBe(2);
   });
 
-  it(`stop after ${CHECK_ROUNDS} failing rounds, ask her to say plainly it isn't done, and report it for her parent`, async () => {
+  it(`stop after ${CHECK_ROUNDS} failing rounds, ask the agent to say plainly it isn't done, and report it for its parent`, async () => {
     const reports: string[] = [];
     const r = await scenario({ passFrom: 0, options: { exhausted: (report) => reports.push(report) } });
     expect(r.notices).toHaveLength(CHECK_ROUNDS);
@@ -82,7 +82,7 @@ describe("project checks", () => {
     }
   });
 
-  it("don't run on a reply with only thinking: it doesn't end her work", async () => {
+  it("don't run on a reply with only thinking: it doesn't end the agent's work", async () => {
     const r = await scenario({ passFrom: 1, thinking: true });
     expect(r.runs).toEqual([]);
     expect(r.notices).toEqual([]);
@@ -101,7 +101,7 @@ describe("project checks", () => {
     expect(tail("x".repeat(9000))).toHaveLength(4000);
   });
 
-  it("mask the thread's secrets in what she is told, and say plainly when a check ran out of time", async () => {
+  it("mask the thread's secrets in what the agent is told, and say plainly when a check ran out of time", async () => {
     const masked = await scenario({ passFrom: 2, output: "FAIL: token sekret-token rejected\n" });
     const told = String(masked.told[0]!.content);
     expect(told).toContain("FAIL: token");

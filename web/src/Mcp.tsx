@@ -9,7 +9,7 @@ import { del, get, HttpError, patch, post, u, type McpServerChange, type McpServ
 import { DrawerMenu } from "./Git.tsx";
 import { Icon } from "./icons.tsx";
 import { duration } from "./Machines.tsx";
-import { her } from "./name.ts";
+import { agentName } from "./name.ts";
 import { href } from "./route.ts";
 import type { ShellContext } from "./Shell.tsx";
 import { ConfirmDialog, ErrorText, Switch, useAction, useDismiss, useLoad } from "./ui.tsx";

@@ -73,7 +73,7 @@ export class Wakeups {
     }
   }
 
-  /** Her `threads later`: a wake-up for the thread she's in, `minutes` from now. */
+  /** The agent's `threads later`: a wake-up for the thread it's in, `minutes` from now. */
   set(from: ThreadContext, minutes: number, note: string, now = new Date()): { dueAt: string } {
     const own = from.view.own;
     const pending = own.wakeups(from.threadId).filter((w) => !w.source);
@@ -93,7 +93,7 @@ export class Wakeups {
     return { dueAt };
   }
 
-  /** A wake-up lyricad sets for a thread (a plan's limit cut its turn off), outside her own wake-up limits. */
+  /** A wake-up lyricad sets for a thread (a plan's limit cut its turn off), outside the agent's own wake-up limits. */
   resume(userId: string, pool: Pool, thread: string, dueAt: Date, note: string): void {
     const view = this.o.memory.openThreadView(userId, pool);
     try {
@@ -108,9 +108,9 @@ export class Wakeups {
     this.changed(userId, pool, thread);
   }
 
-  /** Her `threads later` with `cancel`: the thread's pending wake-ups go. */
+  /** The agent's `threads later` with `cancel`: the thread's pending wake-ups go. */
   cancel(from: ThreadContext): number {
-    // CI and review wakes stay: they aren't hers to drop.
+    // CI and review wakes stay: they aren't the agent's to drop.
     const kept = new Set(from.view.own.wakeups(from.threadId).filter((w) => w.source).map((w) => w.id));
     const n = from.view.own.removeWakeups(from.threadId);
     const list = this.due.get(from.user.id);
@@ -167,9 +167,9 @@ export class Wakeups {
       let w, dropped = false;
       try {
         w = view.own.getThread(d.thread) ? view.own.wakeups(d.thread).find((x) => x.id === d.id) : undefined;
-        // One she set before resolving the thread goes with it, rather than reopening finished work; CI and review wakes still reopen it.
+        // One the agent set before resolving the thread goes with it, rather than reopening finished work; CI and review wakes still reopen it.
         if (w && !w.source && this.o.children.resolved(userId, d.pool, d.thread)) { view.own.removeWakeups(d.thread, d.id); w = undefined; dropped = true; }
-        // Hers and routines' share one cap; CI and review wakes have their own, so a busy pull request can't use hers up or wait on it.
+        // The agent's own wake-ups and routines share one cap; CI and review wakes have their own, so a busy pull request can't use the agent's up or wait on it.
         if (w && view.own.wakeupsFired(d.thread, new Date(now.getTime() - DAY_MS).toISOString(), w.source).length >= (w.source ? FORGE_WAKES_PER_DAY : WAKEUP_LIMITS.perDay)) return;
         if (w) view.own.fireWakeup(d.id, now.toISOString());
       } finally {

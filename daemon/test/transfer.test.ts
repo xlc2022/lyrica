@@ -31,7 +31,7 @@ async function setup() {
 }
 
 describe("thread export and import", () => {
-  it("a Lyrica file brings a deleted thread back under its own ID, with each message's flag and what she learned", async () => {
+  it("a Lyrica file brings a deleted thread back under its own ID, with each message's flag and what the agent learned", async () => {
     const { rt, d, logs, ada, u, owner, say, lyrica, lines } = await setup();
     const t = (await ada.post<ThreadSummary>(`${u}/threads`, { pool: "general", title: "Garden plans" })).body;
     const first = say("general", t.id, "user", "The tomatoes go in the south bed.", "u1", null);

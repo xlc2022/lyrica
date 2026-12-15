@@ -45,10 +45,10 @@ describe("the context breakdown", () => {
   });
 });
 
-describe("her context lines", () => {
+describe("the agent's context lines", () => {
   it("are numbers only, and the 75% and 90% lines appear at those points and not before", () => {
     expect(statusLine(measured(21_000).report()!)).toBe("Context 64% of 32k · 6.6k free · 38 tok/s · 2.1k tok/s prompt");
-    // What the thread has used so far, so she can say what a change cost.
+    // What the thread has used so far, so the agent can say what a change cost.
     expect(statusLine(measured(21_000).report()!, 3_420_000)).toMatch(/ · 3\.4M tokens used in this thread$/);
     expect(statusLine(measured(21_000).report()!, 950)).toMatch(/ · 950 tokens used in this thread$/);
     const line = (pct: number) => prepareLine(measured(Math.round((pct / 100) * 131_072), 131_072).report()!);
@@ -62,7 +62,7 @@ describe("her context lines", () => {
     expect(contextLines(new ContextMeter())).toBe("");
   });
 
-  it("follow Pi's edge on small windows, so she hears before Pi compacts", () => {
+  it("follow Pi's edge on small windows, so the agent hears before Pi compacts", () => {
     expect(linesFor(131_072)).toEqual({ prepare: 75, compact: 90 });
     // 32k: the 5,120 floor puts Pi's edge at 84.4%.
     expect(linesFor(32_768)).toEqual({ prepare: 67.4, compact: 82.4 });
@@ -142,7 +142,7 @@ describe("requested compaction at Pi’s threshold", () => {
     registerContext({ on: (name: string, fn: (...args: any[]) => any) => handlers.set(name, fn) } as any, meter);
     const compact = handlers.get("session_before_compact")!;
     expect(compact({ reason: "threshold" })).toBeUndefined();
-    for (const pending of [{ summary: "Her summary" }, { notes: "Her notes" }]) {
+    for (const pending of [{ summary: "The agent's summary" }, { notes: "The agent's notes" }]) {
       meter.pending = pending;
       expect(compact({ reason: "threshold" })).toEqual({ cancel: true });
       expect(meter.pending).toBe(pending);
@@ -151,7 +151,7 @@ describe("requested compaction at Pi’s threshold", () => {
     }
   });
 
-  it("estimates what's left from her prompt, the kept messages and the summary, not from the measured total", async () => {
+  it("estimates what's left from the agent's prompt, the kept messages and the summary, not from the measured total", async () => {
     const { registerContext } = await import("../src/context.ts");
     const handlers = new Map<string, (...args: any[]) => any>();
     const meter = new ContextMeter();

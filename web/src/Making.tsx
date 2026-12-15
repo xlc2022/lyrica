@@ -1,4 +1,4 @@
-// Principle 1: what her image call is making, while it is (docs/ux.md, "An image the agent made" and "A clip the
+// Principle 1: what the agent's image call is making, while it is (docs/ux.md, "An image the agent made" and "A clip the
 // agent made"), so the person doesn't watch an empty chat for minutes.
 import { useEffect, useState } from "react";
 import type { Making } from "./api.ts";

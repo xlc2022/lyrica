@@ -41,10 +41,10 @@ function fakeTarget(files: Map<string, string>, commands: string[], machine?: st
     write: { writeFile: write, appendFile: async (p, c) => { files.set(p, (files.get(p) ?? "") + c.toString()); }, mkdir: async () => {} },
     edit: { readFile: read, writeFile: write, access: async (p) => { await read(p); } },
     bash: { exec: async (command, _cwd, { onData, onRaw, timeout }) => {
-      // Output past the cap: she gets its start and end with the cut's marker, as capOutput gives; the whole goes to onRaw.
+      // Output past the cap: the agent gets its start and end with the cut's marker, as capOutput gives; the whole goes to onRaw.
       if (command === "sudo -n -l") { const out = Buffer.from("sudo: a password is required\n"); onRaw?.(out); onData(out); return { exitCode: 1 }; }
       if (command === "long-build") { onRaw?.(Buffer.from("x\n".repeat(5000))); onData(Buffer.from("x\n[… 9998 bytes of output left out …]\nx\n")); return { exitCode: 0 }; }
-      // A save before git throws work away is kept apart from her commands, and answers as a save that happened.
+      // A save before git throws work away is kept apart from the agent's commands, and answers as a save that happened.
       if (command.includes("refs/lyrica/saved")) { saveRuns.push(command); onData(Buffer.from("SAVED:refs/lyrica/saved/20261112T000000Z-abc1234\n")); return { exitCode: 0 }; }
       // A test run that reads a file: it prints the file as it is when the command runs.
       if (command.startsWith("cat ")) { commands.push(command); onData(Buffer.from(files.get(`/workspace/${command.slice(4)}`) ?? "")); return { exitCode: 0 }; }
@@ -203,9 +203,9 @@ async function run(mode: ThreadWorkspace["mode"], calls: ReturnType<typeof fauxT
   return { files, commands, system: system.join("\n"), offered, results, settings, entries };
 }
 
-it("tells a sandbox command that reaches one of her machines over ssh to name the machine instead", () => {
+it("tells a sandbox command that reaches one of the agent's machines over ssh to name the machine instead", () => {
   const machines = ["nautica", "lunasa"];
-  // The wait she wrote after a reboot: the sandbox has no key or address for nautica, so it could only fail.
+  // The wait the agent wrote after a reboot: the sandbox has no key or address for nautica, so it could only fail.
   expect(sandboxReachesMachine("for i in $(seq 1 60); do sleep 10; if ssh -o ConnectTimeout=5 -o BatchMode=yes nautica true; then exit 0; fi; done", machines)).toBe("nautica");
   expect(sandboxReachesMachine("scp out.txt lyrica@lunasa:/tmp/", machines)).toBe("lunasa");
   expect(sandboxReachesMachine("rsync -a dist/ nautica:site/", machines)).toBe("nautica");
@@ -215,7 +215,7 @@ it("tells a sandbox command that reaches one of her machines over ssh to name th
   // Not a connection: ssh-keygen forgetting a host key, a local rsync into a folder named like a machine.
   expect(sandboxReachesMachine("ssh-keygen -R nautica", machines)).toBeUndefined();
   expect(sandboxReachesMachine("rsync -a src nautica", machines)).toBeUndefined();
-  // On a machine, the call already runs there: ssh to that same machine is the double wrap she once sent.
+  // On a machine, the call already runs there: ssh to that same machine is the double wrap the agent once sent.
   expect(sandboxReachesMachine("ssh -o BatchMode=yes -o ConnectTimeout=10 nautica 'hostname; uname -a'", ["nautica"])).toBe("nautica");
   expect(sshRefusal("nautica", true)).toContain("send only the command it wraps, with machine: \"nautica\"");
 });
@@ -280,13 +280,13 @@ describe("workspace tools in a Pi session", () => {
     expect(files.get("/workspace/notes.txt")).toBe("one\nthree\n");
     expect(files.get("/workspace/new.md")).toBe("hello");
     expect(commands).toEqual(["ls", "npm test"]);
-    // A command she gives no limit gets the default, so a test that hangs can't hold the thread.
+    // A command the agent gives no limit gets the default, so a test that hangs can't hold the thread.
     expect(timeouts.splice(0)).toEqual([BASH_TIMEOUT_S, 1800]);
     expect(system).toContain("/srv/music (read-only)");
     expect(system).toContain("Internet for commands: off.");
     expect(system).toContain("Hosts you may reach: nas.lan:8080.");
     expect(system).toContain("don't mirror or proxy them");
-    // Pi's own cwd line names where her tools run, not lyricad's folder on the host, which the sandbox doesn't have.
+    // Pi's own cwd line names where the agent's tools run, not lyricad's folder on the host, which the sandbox doesn't have.
     expect(system).toContain("<cwd>\\n/workspace\\n</cwd>");
   });
 
@@ -420,7 +420,7 @@ describe("workspace tools in a Pi session", () => {
     expect(commands).toEqual([]);
   });
 
-  it("switches the mode when a plan is approved, so she can write in the same turn", async () => {
+  it("switches the mode when a plan is approved, so the agent can write in the same turn", async () => {
     const plans: string[] = [];
     const { files, offered, results, settings } = await run("plan", [], {
       steps: [[fauxToolCall("propose_plan", { plan: "1. Write new.md" }, { id: "1" })], [fauxToolCall("write", { path: "new.md", content: "hello" }, { id: "2" })]],
@@ -448,7 +448,7 @@ describe("workspace tools in a Pi session", () => {
       machines: [{ name: "nas", kind: "ssh", limit: "ask", root: null }, { name: "pi", kind: "ssh", limit: "auto", root: null }],
     });
     expect(settings.mode).toBe("auto");
-    // She learns which machines still ask, so she doesn't promise to run unattended there.
+    // The agent learns which machines still ask, so it doesn't promise to run unattended there.
     expect(results[0]).toBe("propose_plan: Approved. The thread is in Auto mode now: go ahead with the plan. Calls on nas still run in Ask mode, its limit.");
     expect(offered[1]).toContain("write");
     expect(offered[1]).not.toContain("remember");
@@ -461,7 +461,7 @@ describe("workspace tools in a Pi session", () => {
     expect(offered[1]).not.toContain("write");
   });
 
-  it("runs a call the person allowed after its turn once, without asking, and only that exact call; a held answer tells her to wait", async () => {
+  it("runs a call the person allowed after its turn once, without asking, and only that exact call; a held answer tells the agent to wait", async () => {
     const grants = new Set([grantKey("bash", { command: "ls" })]);
     const asked: string[] = [];
     const calls = [fauxToolCall("bash", { command: "ls" }, { id: "1" }), fauxToolCall("bash", { command: "ls" }, { id: "2" }), fauxToolCall("bash", { command: "ls -a" }, { id: "3" })];
@@ -528,7 +528,7 @@ describe("workspace tools in a Pi session", () => {
     await run("ask", [fauxToolCall("models", { action: "propose", offering: "o1", contextLength: 1010000, stretch: 6 }, { id: "3" })], { extensions: [createModelsExtension(host)] });
     expect(cards.at(-1)!.documented).toEqual({ factor: 4, by: "Qwen" });
     expect(applied).toEqual([[{ placement: { mode: "auto" }, contextLength: 1010000, stretch: { type: "yarn", factor: 6, originalContext: 262144 } }, true]]);
-    // Not a copy she may manage: refused, naming the ones she may.
+    // Not a copy the agent may manage: refused, naming the ones it may.
     const other = await run("ask", [fauxToolCall("models", { action: "lookup", offering: "nope" }, { id: "4" })], { extensions: [createModelsExtension(host)] });
     expect(other.results[0]).toContain("o1 (M on blackwell)");
   });
@@ -586,7 +586,7 @@ describe("workspace tools in a Pi session", () => {
     expect(results[2]).toContain("isn't a model you can manage here");
   });
 
-  it("reads and changes a host's custom workflow: settings only, saved by the host as a revision she can restore", async () => {
+  it("reads and changes a host's custom workflow: settings only, saved by the host as a revision the agent can restore", async () => {
     const wf = {
       "3": { class_type: "KSampler", inputs: { model: "$model", positive: ["6", 0], steps: "$steps", denoise: 1, sampler_name: "$sampler" } },
       "6": { class_type: "CLIPTextEncode", inputs: { text: "$prompt", clip: "$clip" } },
@@ -645,7 +645,7 @@ describe("workspace tools in a Pi session", () => {
     const asked: string[] = [];
     let allow = false;
     const approve = async (r: ApprovalRequest) => { asked.push(r.tool); return allow; };
-    // Two hosts and none named: she asks which.
+    // Two hosts and none named: the agent asks which.
     const which = await run("auto", [fauxToolCall("model_files", { repo: "org/M-GGUF" }, { id: "1" })], { extensions: [createDownloadsExtension(host)], approve });
     expect(which.results[0]).toContain("Ask which host to download to: blackwell, laptop.");
     const listed = await run("auto", [fauxToolCall("model_files", { host: "Blackwell", repo: "https://huggingface.co/org/M-GGUF" }, { id: "2" })], { extensions: [createDownloadsExtension(host)], approve });
@@ -682,7 +682,7 @@ describe("edit arguments", () => {
     expect(() => editArguments({ path: "x", edits: ["oldText: a"] })).toThrow('edits[0] came as a string; each edit must be an object, {"oldText"');
   });
 
-  it("refuses an edit or write without a path, naming the file she last read, without filling it in", () => {
+  it("refuses an edit or write without a path, naming the file the agent last read, without filling it in", () => {
     expect(pathArguments("edit", { path: "x", edits: [] })).toEqual({ path: "x", edits: [] });
     expect(() => pathArguments("edit", { edits: [] }, { verb: "read", path: "/workspace/web/src/Panel.tsx" }))
       .toThrow("edit needs `path`, the file to change; you last read /workspace/web/src/Panel.tsx this turn: add `path`");
@@ -749,7 +749,7 @@ describe("workspace tools on a machine", () => {
     expect(commands).toEqual(["nas: uptime"]);
   });
 
-  it("tell her when nobody answered in time, not that the person declined", async () => {
+  it("tell the agent when nobody answered in time, not that the person declined", async () => {
     const { commands, results } = await run("auto", [fauxToolCall("bash", { command: "uptime", machine: "nas" }, { id: "1" })], { machines: [nas], approve: async () => "timeout" });
     expect(commands).toEqual([]);
     expect(results[0]).toContain("nobody answered in time");
@@ -972,14 +972,14 @@ describe("MCP servers in a thread", () => {
     }
   });
 
-  it("keeps the tools she loaded in a session opened on the thread later, after a compaction too", async () => {
+  it("keeps the tools the agent loaded in a session opened on the thread later, after a compaction too", async () => {
     const house = await testMcpServer();
     try {
       const mcp = { servers: [{ name: "house", url: house.url, token: "", description: null }] };
       const first = await run("auto", [], { steps: [[search]], mcp, compact: true });
       expect(first.offered[1]).toContain("mcp__house__get_status");
       expect(first.entries.some((e) => (e as { type: string }).type === "compaction")).toBe(true);
-      // The next turn opens a new session on the stored thread: she calls the tool at once, without searching again.
+      // The next turn opens a new session on the stored thread: the agent calls the tool at once, without searching again.
       const { offered, results } = await run("auto", [], { steps: [[status]], mcp, entries: first.entries });
       expect(offered[0]).toContain("mcp__house__get_status");
       expect(results.join("\n")).toContain("mcp__house__get_status: get_status done");
@@ -1029,10 +1029,10 @@ describe("MCP servers in a thread", () => {
     }
   });
 
-  it("never connects a private server whose host is outside her network, even with nothing checked yet in this process", async () => {
+  it("never connects a private server whose host is outside the operator's network, even with nothing checked yet in this process", async () => {
     const away = await testMcpServer({ token: "away-token" });
     const home = await testMcpServer({ token: "home-token" });
-    // 192.0.2.7 is outside her network; this fetch takes it to the away server, so a connection would show.
+    // 192.0.2.7 is outside the operator's network; this fetch takes it to the away server, so a connection would show.
     const seen: string[] = [];
     const real = globalThis.fetch;
     const awayPort = new URL(away.url).port;
@@ -1187,7 +1187,7 @@ describe("suspect commands in the sandbox", () => {
     expect(saveRuns).toHaveLength(1);
     expect(saveRuns[0]).toContain("cd '/workspace/repo'");
     expect(ran.commands).toEqual(["cd repo && git reset --hard"]);
-    // Her result says what was saved and how to get it back.
+    // The result says what was saved and how to get it back.
     expect(ran.results[0]).toContain("saved as refs/lyrica/saved/20261112T000000Z-abc1234. To get it back");
     // What the save misses still asks, and a declined one saves nothing.
     saveRuns.length = 0;
@@ -1242,8 +1242,8 @@ describe("suspect commands in the sandbox", () => {
   });
 });
 
-describe.skipIf(!shellcheckInstalled)("ShellCheck on her bash calls", () => {
-  it("hands a malformed delete back to her before anyone is asked, and lets a sound one through", async () => {
+describe.skipIf(!shellcheckInstalled)("ShellCheck on the agent's bash calls", () => {
+  it("hands a malformed delete back to the agent before anyone is asked, and lets a sound one through", async () => {
     let asked = 0;
     const r = await run("auto", [fauxToolCall("bash", { command: 'rm -rf "$DIR/"' }, { id: "1" }), fauxToolCall("bash", { command: 'rm -rf "${DIR:?}/"' }, { id: "2" })], { approve: async () => { asked++; return true; } });
     expect(r.commands).toEqual(['rm -rf "${DIR:?}/"']);
@@ -1253,11 +1253,11 @@ describe.skipIf(!shellcheckInstalled)("ShellCheck on her bash calls", () => {
   });
 });
 
-describe("where she builds", () => {
+describe("where the agent builds", () => {
   const prompt = (writable: boolean) => describePrompt({
     settings: () => ({ grants: [{ path: "/srv/game", writable }] }), network: () => ({ internet: false, services: false, hosts: [] }),
   } as unknown as ThreadTools);
-  it("points her at a read-write folder she was given, not her own", () => {
+  it("points the agent at a read-write folder it was given, not its own", () => {
     expect(prompt(true)).toContain(BUILD_THERE);
     expect(prompt(false)).not.toContain(BUILD_THERE);
   });
@@ -1328,7 +1328,7 @@ describe("the page tool", () => {
     expect(results).toContain('page: a1 "The site" (html, version 2, from /workspace/site/one.html)');
   });
 
-  it("copies a file from a machine into copied/<machine>/ without it reaching her context", async () => {
+  it("copies a file from a machine into copied/<machine>/ without it reaching the agent's context", async () => {
     const asked: ApprovalRequest[] = [];
     const held: string[] = [];
     const box = { name: "box", kind: "ssh" as const, limit: "auto" as const, root: null };
@@ -1407,7 +1407,7 @@ describe("the page tool", () => {
     expect(offered[0]).not.toContain("page");
     const { offered: auto, system } = await run("auto", [fauxToolCall("read", { path: "notes.txt" }, { id: "1" })]);
     expect(auto[0]).toContain("page");
-    // Her prompt names the offline libraries, so she uses one rather than writing an engine.
+    // The agent's prompt names the offline libraries, so it uses one rather than writing an engine.
     expect(system).toMatch(/Offline libraries, read-only in \/opt\/libs: three\.js \d+\.\d+\.\d+ \(\\"three\\"\)/);
   });
 
@@ -1444,7 +1444,7 @@ describe("the page tool", () => {
 
 describe("an edit or a commit while a check runs", () => {
   const job = (command: string, extra: object = {}) => ({ id: "j8", place: "sandbox", command, cwd: "/workspace", startedAt: "2026-10-25T05:43:18Z", state: "running" as const, ...extra });
-  it("tells her an edit under a running check isn't in what it tests, and a commit there may not be the tree it tests", () => {
+  it("tells the agent an edit under a running check isn't in what it tests, and a commit there may not be the tree it tests", () => {
     expect(checkUnder([job("cd lyrica && npx vitest run daemon")], "sandbox", "/workspace/lyrica/daemon/src/a.ts", "edit")).toBe("j8 is still running checks here (cd lyrica && npx vitest run daemon); this edit isn't in what it tests, so its result won't cover it.");
     expect(checkUnder([job("npx playwright test")], "sandbox", "/workspace/lyrica", "commit")).toContain("this commit may not be the tree it tests");
   });
@@ -1485,7 +1485,7 @@ it("reads a command's kept output in pages: its end by default, from a line, or 
   expect(results[0]).toContain("Lines 1-1 of 1:\n1  half way");
 });
 
-it("tells her bash's whole output is kept, not saved to a temp file, and not to tee or cut it", () => {
+it("tells the agent bash's whole output is kept, not saved to a temp file, and not to tee or cut it", () => {
   const withJobs = bashDescription(true);
   expect(withJobs).not.toMatch(/temp file/);
   expect(withJobs).toContain("up to 16 MiB a command (its first 1 MiB and its latest 15 MiB)");

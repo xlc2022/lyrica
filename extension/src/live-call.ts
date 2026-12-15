@@ -3,7 +3,7 @@ import type { Offering } from "@lyrica/core";
 
 /**
  * The model request a turn is waiting on, as counts and times only (never
- * text): what the chat shows in place of its dots until her words start.
+ * text): what the chat shows in place of its dots until the reply's words start.
  * `ms` is how long ago the request went out, when this was sent, so a view
  * keeps the clock going with no clock of the daemon's.
  */
@@ -135,7 +135,7 @@ export class LiveCallMeter {
 
   private changed(): void {
     if (this.phase() !== this.sentPhase) { this.flush(); return; }
-    // While her words stream they show themselves, and the line is hidden: nothing more until the phase changes.
+    // While the reply's words stream they show themselves, and the line is hidden: nothing more until the phase changes.
     if (this.timer || this.phase() === "out:") return;
     const wait = this.sentAt + this.every - this.now();
     if (wait <= 0) { this.flush(); return; }

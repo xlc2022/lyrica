@@ -37,7 +37,7 @@ describe("deleting a thread", () => {
     const settings = d.services!.workspace.settings(rt.ada.id);
     settings.noteFiles(thread.id, "added", ["notes/miso.md"]);
     settings.grantHeld(thread.id, "bash:ls");
-    // Her write's record, while the home isn't mounted: the record goes at once, a snapshot at the sweep.
+    // The agent's write record, while the home isn't mounted: the record goes at once, a snapshot at the sweep.
     d.services!.workspace.changes(rt.ada.id).record("general", thread.id, { toolCall: "c1", target: "sandbox", path: "/workspace/miso.md", before: undefined, after: "x" });
 
     const userDb = () => d.services!.users.openUserDb(rt.ada.id);

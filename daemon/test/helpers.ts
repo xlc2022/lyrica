@@ -172,8 +172,8 @@ export const enc = encodeURIComponent;
 
 /**
  * A fake `tailscale` that records its arguments in `calls` (one JSON array a
- * line) and keeps her device's state in `status.json`, in `dir`. Login
- * with `key` joins her to example.ts.net. `fail-login` makes
+ * line) and keeps the device's state in `status.json`, in `dir`. Login
+ * with `key` joins the server to example.ts.net. `fail-login` makes
  * login fail quoting the key, as a CLI error might.
  */
 export function fakeTailscale(key: string, dir: string) {
@@ -216,7 +216,7 @@ switch (cmd) {
     bin,
     calls: (): { args: string[]; keyFileMode?: string; keyFileHoldsKey?: boolean }[] =>
       existsSync(join(dir, "calls")) ? readFileSync(join(dir, "calls"), "utf8").trim().split("\n").filter(Boolean).map((l) => JSON.parse(l)) : [],
-    /** tailscaled renewed her certificate: the next `cert` gives a new one. */
+    /** tailscaled renewed the server's certificate: the next `cert` gives a new one. */
     renew: () => writeFileSync(join(dir, "renewed"), ""),
     failLogin: (on: boolean) => (on ? writeFileSync(join(dir, "fail-login"), "") : rmSync(join(dir, "fail-login"), { force: true })),
   };

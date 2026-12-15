@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # lyrica-snapshot [--note <file>] [--commit <commit>]
-# Copies her databases and settings (encrypted as they are; never the users'
+# Copies the databases and settings (encrypted as they are; never the users'
 # homes) into /var/lib/lyrica-snapshots/<time>-<commit>/, with the commit,
 # the schema each release must read, and a checksum per file. Only with
 # lyricad stopped. A database a crash left with its -wal is copied with it, so

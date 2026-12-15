@@ -1,11 +1,11 @@
-// Calls to the tailnet. Her tailscaled runs with userspace networking, so this
+// Calls to the tailnet. The harness's tailscaled runs with userspace networking, so this
 // machine has no route to tailnet addresses; it opens a proxy on loopback
 // (`--outbound-http-proxy-listen`) instead. Tailnet destinations go through it
 // by HTTP CONNECT (tailnet addresses, MagicDNS names, and ordinary names whose
 // DNS records all point into the tailnet), and TLS runs inside the tunnel end to end, so a model
 // host's pinned key is checked exactly as on a direct connection. Everything
 // else is dialled directly, and so is a tailnet destination when nothing
-// listens on the proxy's port (no tailscaled of hers, or one started before
+// listens on the proxy's port (no tailscaled of the harness's own, or one started before
 // it had the proxy): a machine with its own Tailscale reaches it that way.
 import { lookup } from "node:dns/promises";
 import { BlockList, connect as tcp, isIP, type Socket } from "node:net";
@@ -30,9 +30,9 @@ const NAMED_MS = 60_000;
 const NAMED_MAX = 1000;
 
 /**
- * Sends tailnet destinations through her tailscaled's proxy (`host:port` on
+ * Sends tailnet destinations through the harness's tailscaled proxy (`host:port` on
  * loopback), from every fetch and every model host connection. `magicDns`
- * gives her tailnet's MagicDNS suffix, when she is on one: names under it go
+ * gives the tailnet's MagicDNS suffix, when the harness is on one: names under it go
  * through the proxy too, where tailscaled resolves them to its peers.
  *
  * Only those calls change: they go through undici's own fetch with its own
@@ -71,16 +71,16 @@ export function useTailnetProxy(address: string, magicDns: () => string | undefi
   }) as typeof fetch;
 }
 
-/** A name under her tailnet's MagicDNS suffix (tailscaled resolves those to its peers). */
+/** A name under the harness's tailnet MagicDNS suffix (tailscaled resolves those to its peers). */
 export function tailnetName(host: string): boolean {
   const s = suffix()?.replace(/^\.|\.$/g, "").toLowerCase();
   return !!s && host.replace(/\.$/, "").toLowerCase().endsWith(`.${s}`);
 }
 
-/** Whether her tailscaled's proxy is in use. */
+/** Whether the harness's tailscaled proxy is in use. */
 export const tailnetProxied = (): boolean => !!proxy;
 
-/** Whether a host is reached through the proxy: a tailnet address, or a name in her tailnet. */
+/** Whether a host is reached through the proxy: a tailnet address, or a name in the harness's tailnet. */
 export function viaTailnet(host: string): boolean {
   if (!proxy) return false;
   const h = host.replace(/^\[|\]$/g, "");
@@ -154,15 +154,15 @@ export function tunnel(host: string, port: number, timeoutMs = 10_000, o: { paus
       socket.destroy();
       reject(err);
     };
-    socket.setTimeout(timeoutMs, () => fail(new Error(`connect ETIMEDOUT ${host} (through her tailscaled)`)));
-    const onError = (e: NodeJS.ErrnoException) => fail(e.code === "ECONNREFUSED" ? new NoProxy("her tailscaled's proxy isn't listening") : e);
+    socket.setTimeout(timeoutMs, () => fail(new Error(`connect ETIMEDOUT ${host} (through lyrica-tailscaled)`)));
+    const onError = (e: NodeJS.ErrnoException) => fail(e.code === "ECONNREFUSED" ? new NoProxy("lyrica-tailscaled's proxy isn't listening") : e);
     socket.once("error", onError);
     socket.once("connect", () => socket.write(`CONNECT ${target} HTTP/1.1\r\nHost: ${target}\r\n\r\n`));
     const onData = (chunk: Buffer) => {
       said = Buffer.concat([said, chunk]);
       const end = said.indexOf("\r\n\r\n");
       if (end < 0) {
-        if (said.length > 8192) fail(new Error("her tailscaled's proxy gave no answer"));
+        if (said.length > 8192) fail(new Error("lyrica-tailscaled's proxy gave no answer"));
         return;
       }
       socket.off("data", onData);
@@ -172,7 +172,7 @@ export function tunnel(host: string, port: number, timeoutMs = 10_000, o: { paus
         const length = Number(/\r\ncontent-length: *(\d{1,5})\r\n/i.exec(`${said.subarray(0, end).toString("latin1")}\r\n`)?.[1] ?? REASON_BYTES);
         const want = end + 4 + Math.min(length, REASON_BYTES);
         let body = said;
-        const done = () => fail(new Error(`connect ${host}:${port}: her tailscaled couldn't reach it (${dialReason(body.subarray(end + 4, want), port) || (status ? `it answered ${status}` : "no answer")})`));
+        const done = () => fail(new Error(`connect ${host}:${port}: lyrica-tailscaled couldn't reach it (${dialReason(body.subarray(end + 4, want), port) || (status ? `it answered ${status}` : "no answer")})`));
         if (body.length >= want) return done();
         const wait = setTimeout(done, 1000);
         const more = (chunk: Buffer) => {

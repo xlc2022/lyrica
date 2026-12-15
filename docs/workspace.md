@@ -1614,7 +1614,7 @@ background, so it doesn't hold the turn (`core/src/workspace/jobs.ts`).
   ends after the agent merged and resolved the thread costs no turn. Nor does it wake while
   the thread's project is paused or it waits for a child slot, when the
   notice waits in the thread for its next turn. A clip made in the
-  background (`ClipJobs`) wakes its thread the same way. A job the agent stopped with `jobs stop` (reason `STOPPED_BY_HER`)
+  background (`ClipJobs`) wakes its thread the same way. A job the agent stopped with `jobs stop` (reason `STOPPED_BY_AGENT`)
   leaves no notice: the tool already gave the result, and a notice would cost
   a turn for each. One `lyricad` stopped leaves its notice and never wakes
   it.

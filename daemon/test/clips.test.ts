@@ -1,4 +1,4 @@
-// Clips made in the background: her turn ends at once, and the thread hears of the clip, or why there is none.
+// Clips made in the background: the agent's turn ends at once, and the thread hears of the clip, or why there is none.
 import { describe, expect, it } from "vitest";
 import { ClipJobs, type ClipThread } from "../src/clips.ts";
 import type { ClipMade } from "@lyrica/extension";
@@ -54,7 +54,7 @@ describe("clips made in the background", () => {
 });
 
 describe("a clip made in the background, through lyricad", () => {
-  it("shows in the thread as hers and wakes the idle thread to say it's ready", async () => {
+  it("shows in the thread as the agent's and wakes the idle thread to say it's ready", async () => {
     const rt = await runtime();
     const dm = await daemon(rt, { jobWakeMs: 300 });
     await browser(dm.base).post("/api/unlock", { passphrase: "passphrase" });

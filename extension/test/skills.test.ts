@@ -95,7 +95,7 @@ describe("skills", () => {
     expect(cache.size).toBe(1);
   });
 
-  it("put the index in the prompt, read a library skill with read_memory s:<name>, and save hers with save_skill", async () => {
+  it("put the index in the prompt, read a library skill with read_memory s:<name>, and save the agent's own with save_skill", async () => {
     const m = await withMemory();
     const saved: { input: unknown; call: string }[] = [];
     const { turn, tools } = load(m, {

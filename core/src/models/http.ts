@@ -15,8 +15,8 @@ export const inOwnNetwork = (address: string): boolean => OWN_NETWORK.check(addr
 
 /**
  * The addresses a base URL's host resolves to that are outside the operator's own
- * network (loopback, RFC 1918, fd00::/8, or the tailnet). Names in her own
- * tailnet go through her tailscaled, which resolves them to its peers; other
+ * network (loopback, RFC 1918, fd00::/8, or the tailnet). Names in the harness's own
+ * tailnet go through its tailscaled, which resolves them to its peers; other
  * names resolve through the host's normal resolver.
  */
 export async function addressesOutside(baseUrl: string): Promise<string[]> {

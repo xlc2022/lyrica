@@ -1,6 +1,6 @@
-// A tool call's arguments laid out for reading (docs/ux.md §6, "Lyrica's inner workings"): a file she writes as its
+// A tool call's arguments laid out for reading (docs/ux.md §6, "Lyrica's inner workings"): a file the agent writes as its
 // code or rendered Markdown, an edit as a diff, a command as Bash, anything else as a list of names and values. While
-// she is still writing the call, the field she is writing shows as plain text that follows its end; it is coloured
+// the agent is still writing the call, the field being written shows as plain text that follows its end; it is coloured
 // once it is whole.
 import { useLayoutEffect, useRef, type ReactNode } from "react";
 import { CopyButton } from "./CopyButton.tsx";
@@ -112,7 +112,7 @@ function inline(v: unknown, source?: boolean): ReactNode | undefined {
 const sourceOf = (k: Kind, source?: boolean): Kind => (source && k.kind === "markdown" ? { kind: "text" } : k);
 
 /** Every argument as a name and its value; one of several lines, or a nested one, takes the full width as a block. */
-export function ArgList({ args, writing, source }: { args: Args; /** The field she is still writing. */ writing?: string; /** Markdown as its exact characters, not rendered: what an approval card asks about. */ source?: boolean }) {
+export function ArgList({ args, writing, source }: { args: Args; /** The field the agent is still writing. */ writing?: string; /** Markdown as its exact characters, not rendered: what an approval card asks about. */ source?: boolean }) {
   const entries = Object.entries(args);
   if (!entries.length) return null;
   return (
@@ -132,7 +132,7 @@ export function ArgList({ args, writing, source }: { args: Args; /** The field s
 
 const drop = (a: Args, ...keys: string[]): Args => Object.fromEntries(Object.entries(a).filter(([k]) => !keys.includes(k)));
 
-/** A tool call's arguments, laid out by tool. `drafting`: she is still writing the call, its last field unfinished. */
+/** A tool call's arguments, laid out by tool. `drafting`: the agent is still writing the call, its last field unfinished. */
 export function ToolArgs({ name, args, drafting, fileHref, source }: { name: string; args: unknown; drafting: boolean; fileHref: FileHref; /** An approval card's: Markdown as its source. */ source?: boolean }) {
   if (!args || typeof args !== "object" || Array.isArray(args)) return args === undefined ? null : <pre>{JSON.stringify(args, null, 2)}</pre>;
   const a = drop(args as Args, "machine");

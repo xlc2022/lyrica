@@ -1,7 +1,7 @@
 // Dictation and Read aloud in the browser (DESIGN.md "Voice"). The mic records
 // 16 kHz mono PCM through an AudioWorklet and sends the clip as WAV to
 // lyricad, which transcribes it; Read aloud plays the raw PCM lyricad streams
-// for one of her messages. The browser's own speech features are never used,
+// for one of the agent's messages. The browser's own speech features are never used,
 // and nothing is kept in browser storage: audio lives in memory until it is
 // sent or played, then goes.
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -241,7 +241,7 @@ export function useReading(): string | undefined {
 }
 
 /**
- * Reads her message at `url` aloud, playing lyricad's PCM as it arrives. The
+ * Reads the agent's message at `url` aloud, playing lyricad's PCM as it arrives. The
  * AudioContext is made in the press itself, which iPhone requires. A refusal
  * before any audio goes to `onError` as a sentence; the reading ends on
  * Stop reading or when the stream ends.
@@ -318,9 +318,9 @@ export function readAloud(url: string, onError: (message: string) => void) {
 }
 
 /**
- * In her message's actions: Read aloud, which is Stop reading while this
- * message plays. `also` is a second URL this button owns: her last stored
- * message keeps the reading started while she was writing it.
+ * In the agent's message actions: Read aloud, which is Stop reading while this
+ * message plays. `also` is a second URL this button owns: the agent's last stored
+ * message keeps the reading started while it was being written.
  */
 export function ReadAloudButton({ url, also, speech, onError }: { url: string; also?: string; speech?: Speech; onError: (message: string) => void }) {
   const now = useReading();

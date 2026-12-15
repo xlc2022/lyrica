@@ -1,4 +1,4 @@
-# services.lyrica: lyricad, her own tailscaled and the built-in Caddy on NixOS,
+# services.lyrica: lyricad, its own tailscaled and the built-in Caddy on NixOS,
 # declaring what daemon/deploy/install.sh does on Debian. The units mirror
 # daemon/deploy/lyricad.service, lyrica-tailscaled.service,
 # lyrica-caddy.service, lyrica-searxng.service and lyrica-kiwix.service; keep them in step.
@@ -24,11 +24,11 @@ let
     (map builtins.head)
   ];
 
-  # What her sandboxes see as /usr. lyricad also finds bwrap, pasta and nft here.
+  # What the sandboxes see as /usr. lyricad also finds bwrap, pasta and nft here.
   sandboxTools = pkgs.callPackage ./sandbox-env.nix {
     packages = cfg.sandboxPackages ++ lib.optional cfg.ebayMcp (pkgs.callPackage ./ebay-mcp.nix { });
   };
-  # Only these store paths are mounted in her sandboxes.
+  # Only these store paths are mounted in the sandboxes.
   sandboxClosure = pkgs.callPackage ./sandbox-closure.nix {
     rootPaths = [ sandboxTools cfg.package.nodejs config.security.pki.caBundle ];
   };
@@ -81,9 +81,9 @@ in {
       type = lib.types.bool;
       default = true;
       description = ''
-        Her own tailscaled (lyrica-tailscaled.service: userspace networking, as
-        the lyrica user, with its own state and socket), so she joins a tailnet
-        as a device of her own from Administration → Tailnet. The host's own
+        The harness's own tailscaled (lyrica-tailscaled.service: userspace networking, as
+        the lyrica user, with its own state and socket), so the agent joins a tailnet
+        as a device of its own from Administration → Tailnet. The host's own
         services.tailscale, if any, is untouched.
       '';
     };
@@ -108,7 +108,7 @@ in {
       type = lib.types.package;
       default = pkgs.tailscale;
       defaultText = lib.literalExpression "pkgs.tailscale";
-      description = "The Tailscale package her tailscaled and lyricad's `tailscale` come from.";
+      description = "The Tailscale package the harness's tailscaled and lyricad's `tailscale` come from.";
     };
 
     openFirewall = lib.mkOption {
@@ -126,7 +126,7 @@ in {
       type = lib.types.bool;
       default = true;
       description = ''
-        A SearXNG for her web search: NixOS's services.searx, in uWSGI with
+        A SearXNG for the agent's web search: NixOS's services.searx, in uWSGI with
         request logging off (its built-in server would log every query), on
         127.0.0.1:8888 with JSON on and the limiter off, its secret made on
         first boot. lyricad stores http://127.0.0.1:8888 as Administration →
@@ -169,10 +169,10 @@ in {
       default = import ./sandbox-tools.nix pkgs;
       defaultText = lib.literalMD "a shell, the usual command-line tools, git, curl, Python, Chromium and fonts, and bubblewrap, passt and nftables";
       description = ''
-        The tools her sandboxes have, mounted as their /usr. Add to it with
+        The tools the sandboxes have, mounted as their /usr. Add to it with
         `services.lyrica.sandboxPackages = options.services.lyrica.sandboxPackages.default ++ [ … ];`.
         bubblewrap, passt, nftables, bash, coreutils and util-linux must stay:
-        lyricad and its self-test use them. Her sandboxes see only these
+        lyricad and its self-test use them. The sandboxes see only these
         packages' closure in /nix/store, plus Node's and the CA bundle's.
         Chromium and fonts render HTML/SVG diagrams offline and take screenshots.
       '';
@@ -182,7 +182,7 @@ in {
       type = lib.types.bool;
       default = false;
       description = ''
-        eBay's own MCP server (nix/ebay-mcp.nix, Apache 2.0) among her
+        eBay's own MCP server (nix/ebay-mcp.nix, Apache 2.0) among the
         sandboxes' tools, as `ebay-mcp-server`: read-only access to eBay's
         public APIs (listing search, item details, categories) for a user
         with an eBay developer keyset. A user adds it under Settings → MCP
@@ -212,7 +212,7 @@ in {
       group = "lyrica";
       home = state;
     };
-    # Builds releases and runs their smoke tests: no access to her data.
+    # Builds releases and runs their smoke tests: no access to user data.
     users.groups.lyrica-build = { };
     users.users.lyrica-build = {
       isSystemUser = true;
@@ -260,7 +260,7 @@ in {
           # lyricad's loopback proxy sends searches on, through Mullvad while Administration's switch is on (EGRESS_PORT).
           proxies."all://" = [ "socks5h://127.0.0.1:1058" ];
         };
-        # General search asks five engines, so one resting after a CAPTCHA doesn't end her search; startpage only ever answers with a CAPTCHA.
+        # General search asks five engines, so one resting after a CAPTCHA doesn't end the search; startpage only ever answers with a CAPTCHA.
         engines = [
           { name = "bing"; disabled = false; }
           { name = "qwant"; disabled = false; }
@@ -302,7 +302,7 @@ in {
     };
 
     systemd.services.lyrica-tailscaled = lib.mkIf cfg.tailscale {
-      description = "Tailscale for Lyrica (her own device, userspace networking)";
+      description = "Tailscale for Lyrica (a device of its own, userspace networking)";
       after = [ "network-online.target" ];
       wants = [ "network-online.target" ];
       wantedBy = [ "multi-user.target" ];
@@ -337,10 +337,10 @@ in {
       };
     };
 
-    # The setuid fusermount3 that gocryptfs uses for her home.
+    # The setuid fusermount3 that gocryptfs uses for the agent's home.
     programs.fuse.enable = lib.mkDefault true;
 
-    # `lyrica` on the PATH runs the CLI as lyrica with her state folder, as on Debian.
+    # `lyrica` on the PATH runs the CLI as lyrica with its state folder, as on Debian.
     # It runs the release lyricad runs; `lyrica-rollback` and the other updater commands are root's.
     environment.systemPackages = [
       (pkgs.runCommand "lyrica-cli" { } ''
@@ -468,7 +468,7 @@ in {
         LYRICA_CLAUDE_CODE = "${cfg.claudeCodePackage}/bin/claude";
         LYRICA_SANDBOX_TOOLS = "${sandboxTools}";
         LYRICA_SANDBOX_CLOSURE = "${sandboxClosure}/store-paths";
-        # The setuid wrappers first: fusermount3 must be the setuid one. shellcheck checks her
+        # The setuid wrappers first: fusermount3 must be the setuid one. shellcheck checks the agent's
         # bash calls before they run, even when sandboxTools is set without it.
         PATH = lib.mkForce "/run/wrappers/bin:${lib.makeBinPath ([ pkgs.gocryptfs pkgs.openssl pkgs.systemd pkgs.coreutils pkgs.bash pkgs.shellcheck pkgs.wireproxy sandboxTools ] ++ lib.optional cfg.tailscale cfg.tailscalePackage)}";
       };

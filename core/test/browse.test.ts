@@ -151,7 +151,7 @@ describe.skipIf(!chromium)("the browse tool's browser", () => {
     expect(saved).toEqual([["%PDF-1.4 a report", "report.pdf"], ["%PDF-1.4 a report", "report.pdf"]]);
   }, 60_000);
 
-  it("attaches a file of hers to a file field only with the user's yes, and shows it on the form's card", async () => {
+  it("attaches a thread file to a file field only with the user's yes, and shows it on the form's card", async () => {
     const b = new Browser(async () => spawn(process.execPath, ["-e", BROWSE_SCRIPT, join(dir, "up"), "test"], { stdio: ["pipe", "pipe", "ignore"], env: { ...process.env, CHROME_PATH: chromium } }) as BrowserProcess,
       undefined, undefined, undefined, async (path) => { const file = join(dir, "staged-notes.txt"); writeFileSync(file, `the notes from ${path}`); return file; });
     browsers.push(b);

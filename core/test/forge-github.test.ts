@@ -97,7 +97,7 @@ describe("the GitHub module", () => {
     ]);
   });
 
-  it("collects reviews and both comment kinds, keeping her own for decide to exclude", () => {
+  it("collects reviews and both comment kinds, keeping the agent's own for decide to exclude", () => {
     const pull = githubPullRequest(answers({
       reviews: [
         { id: 21, user: { login: "ada" }, state: "APPROVED", submitted_at: "2026-10-12T09:00:00Z" },
@@ -107,7 +107,7 @@ describe("the GitHub module", () => {
       ],
       reviewComments: [{ id: 31, user: { login: "sam" }, created_at: "2026-10-12T09:15:00Z" }],
       issueComments: [
-        { id: 41, user: { login: "lyrica-bot" }, created_at: "2026-10-12T09:20:00Z" }, // her own; kept here
+        { id: 41, user: { login: "lyrica-bot" }, created_at: "2026-10-12T09:20:00Z" }, // the agent's own; kept here
         { id: 42, user: { login: "ada" }, created_at: "2026-10-12T09:25:00Z" },
       ],
     }));

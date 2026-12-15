@@ -1,5 +1,5 @@
 // A background command that ended, as its notice in the conversation (docs/ux.md, "A background command that ended";
-// docs/workspace.md, "Background commands"). The notice is the text she was told (core's `jobNotice`); this reads it
+// docs/workspace.md, "Background commands"). The notice is the text the agent was told (core's `jobNotice`); this reads it
 // back into its parts, so the command and its output keep their lines in blocks of their own.
 import { useLayoutEffect, useRef, useState } from "react";
 import { Icon } from "./icons.tsx";
@@ -7,7 +7,7 @@ import { OutputBox } from "./CommandOutput.tsx";
 
 export interface EndedJob {
   id: string;
-  /** The name she gave it, when she gave one. */
+  /** The name the agent gave it, if any. */
   name?: string;
   /** "sandbox" or the machine's name. */
   place: string;

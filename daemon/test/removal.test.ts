@@ -40,7 +40,7 @@ async function setup() {
   mkdirSync(ws);
   const changes = new FileChanges(users.openUserDb(ada.id), () => home);
   const target = localTarget(ws);
-  /** Runs a write through the recording wrapper, as her write tool would in tool call `call`. */
+  /** Runs a write through the recording wrapper, as the agent's write tool would in tool call `call`. */
   const write = (call: string, path: string, text: string) =>
     recording(target, target.ops().write, call, (c) => changes.record("general", "web/t", c)).writeFile(path, text);
   const ctx = (removed: Entry[], extra: Partial<RemovalContext> = {}): RemovalContext => ({
@@ -50,7 +50,7 @@ async function setup() {
   return { home, ws, changes, target, write, ctx };
 }
 
-/** Her reply with the given tool calls, as Pi stores it. */
+/** The agent's reply with the given tool calls, as Pi stores it. */
 const reply = (n: number, ...calls: { id: string; name: string; args: unknown }[]): Entry => ({
   n, data: { type: "message", message: { role: "assistant", content: calls.map((c) => ({ type: "toolCall", id: c.id, name: c.name, arguments: c.args })) } },
 });
@@ -87,11 +87,11 @@ describe("removing turns that changed files", () => {
     expect(changes.forCalls("general", "web/t", ["c1", "c2"])).toEqual([]);
   });
 
-  it("puts back what a file held before the earliest change, a subagent's or hers", async () => {
+  it("puts back what a file held before the earliest change, a subagent's or the agent's", async () => {
     const { ws, ctx, target, changes } = await setup();
     const shared = join(ws, "shared.txt");
     writeFileSync(shared, "original\n");
-    // Her subagent changes it first, then she does.
+    // The agent's subagent changes it first, then the agent does.
     await recording(target, target.ops().write, "s1", (c) => changes.record("general", "web/sub", c)).writeFile(shared, "subagent's");
     await new Promise((r) => setTimeout(r, 5));
     await recording(target, target.ops().write, "c1", (c) => changes.record("general", "web/t", c)).writeFile(shared, "hers");

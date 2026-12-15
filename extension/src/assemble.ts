@@ -41,7 +41,7 @@ export interface PromptInput {
   persona: Persona;
   topics: RoutedTopic[];
   memory: MemorySections;
-  /** The person she's talking with. */
+  /** The person the agent is talking with. */
   profile: Profile;
   now: Date;
 }
@@ -68,8 +68,8 @@ export interface Assembled {
 }
 
 /**
- * Splits her context into a stable system prompt (persona core, an unlogged
- * notice, WAKE, the page about the user, page index, folder pages, who she's
+ * Splits the agent's context into a stable system prompt (persona core, an unlogged
+ * notice, WAKE, the page about the user, page index, folder pages, who it is
  * talking with), the routed topics, and a per-turn message (opening, recall, time).
  */
 export function assemble(input: PromptInput, budgets: Budgets = DEFAULT_BUDGETS): Assembled {

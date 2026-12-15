@@ -28,7 +28,7 @@ export function useThread(userId: string, pool: Pool, threadId: string) {
   const base = threadPath(userId, pool, threadId);
 
   // A settings change reloads the stored messages only between turns: mid-turn the page would hold
-  // her message while its live copy still shows, so both would. The turn's end reloads them anyway.
+  // the agent's message while its live copy still shows, so both would. The turn's end reloads them anyway.
   const idleSettings = useRef(live.settings);
   if (!live.busy) idleSettings.current = live.settings;
 
@@ -107,7 +107,7 @@ export function useThread(userId: string, pool: Pool, threadId: string) {
             if (e.type === "jobs") { jobsChanged(base); return; }
             // Removed messages go at once; the reload brings what's left.
             if (e.type === "rewound") setMessages((old) => old.filter((x) => x.n < e.from));
-            // A reaction, hers or from another tab, lands on the stored message at once.
+            // A reaction, the agent's or one from another tab, lands on the stored message at once.
             if (e.type === "renamed") reloadShown().catch(() => {});
             if (e.type === "reactions") setMessages((old) => old.map((x) => (x.n === e.n ? { ...x, reactions: e.reactions.length ? e.reactions : undefined } : x)));
             // A follow-up taken from the queue, or a message Pi took mid-turn, is stored as the turn goes, and the reload

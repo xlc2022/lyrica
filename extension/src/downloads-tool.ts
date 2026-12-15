@@ -12,7 +12,7 @@ import { StringEnum } from "./string-enum.ts";
 
 type Hub = "huggingface" | "modelscope";
 
-/** A host she may download to. */
+/** A host the agent may download to. */
 export interface DownloadHost { id: string; name: string }
 
 /** A repository's files as a host sees them (host/API.md, "GET /host/v1/hub/files"). */
@@ -50,7 +50,7 @@ function shared(a: string, b: string): number {
 }
 
 /**
- * The files to download for what she named: a split GGUF's every shard, and,
+ * The files to download for what the agent named: a split GGUF's every shard, and,
  * with a model GGUF, its vision projector (F16 or BF16 first) and the MTP
  * draft closest to its name, as the Download text model page ticks them.
  * Files already on the host are left out.
@@ -78,7 +78,7 @@ export function filesFor(listing: HubListing, named: string[], companions = true
 const text = (t: string, isError = false) => ({ content: [{ type: "text" as const, text: t }], details: undefined, ...(isError ? { isError: true } : {}) });
 const GB = 2 ** 30;
 
-/** The host she named, or the only one; otherwise a message naming the ones there are. */
+/** The host the agent named, or the only one; otherwise a message naming the ones there are. */
 function pickHost(host: DownloadsHost, name: string | undefined): DownloadHost | string {
   const all = host.hosts();
   if (!all.length) return "There is no model host you can manage here.";

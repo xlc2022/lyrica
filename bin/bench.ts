@@ -12,7 +12,7 @@ export interface BenchOptions {
 }
 
 /**
- * What `lyrica dev` runs: a new thread for the user, with Lyrica, her routed
+ * What `lyrica dev` runs: a new thread for the user, with the agent, its routed
  * tools, delegate, and a model runtime from the router. The thread gets every folder the
  * user may grant in its pool, read-write. Headless, the same session drives tests
  * and evals.

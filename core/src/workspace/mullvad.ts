@@ -1,4 +1,4 @@
-// Her browsing through Mullvad (docs/workspace.md, "Mullvad"). An administrator
+// The agent's browsing through Mullvad (docs/workspace.md, "Mullvad"). An administrator
 // pastes a WireGuard configuration from Mullvad's site; lyricad runs wireproxy
 // (a userspace WireGuard client: no root, no interface, no change to this
 // machine's routes) with it, listening for SOCKS5 on loopback with a random

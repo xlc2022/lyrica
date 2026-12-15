@@ -1018,7 +1018,7 @@ describe("worktrees of threads with a repository", () => {
     };
     const idle = async (id: string) => { await expect.poll(() => s.d.services!.host.busy(s.rt.ada.id, "general", id), TURN).toBe(false); };
     // A child that ends without a report wakes its parent: that turn ends too before the next start, so it can't take the start's script.
-    // The notice can land while the parent's own turn is still ending, and its wake turn starts only after: so it waits for her answer to it.
+    // The notice can land while the parent's own turn is still ending, and its wake turn starts only after: so it waits for the parent's answer to it.
     const settled = async (id: string) => {
       await idle(id);
       await expect.poll(async () => {
@@ -1149,7 +1149,7 @@ describe("worktrees of threads with a repository", () => {
     await s.idle(id);
     const w = s.ws.threadWork(id)!.worktrees[0]!;
     writeFileSync(join(w.path, "track.ts"), "export const laps = 2;\n");
-    // Her resolve stops at work no remote has, and goes through only when forced.
+    // The agent's resolve stops at work no remote has, and goes through only when forced.
     await s.settled(id);
     s.parent.push({ tools: [{ name: "threads", args: { action: "resolve", id } }] }, { text: "Kept it." });
     // Worded apart from the child's task, so recall doesn't bring the child's messages into this turn.

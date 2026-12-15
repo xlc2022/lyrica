@@ -14,20 +14,20 @@ export interface Reactor {
 }
 
 /** Who reacted, for a chip's tooltip. */
-function who(r: Reaction, her: string): string {
-  const names = [r.you ? "You" : "", r.her ? her : ""].filter(Boolean);
+function who(r: Reaction, agent: string): string {
+  const names = [r.you ? "You" : "", r.agent ? agent : ""].filter(Boolean);
   return `${names.join(" and ")} reacted with ${r.emoji}`;
 }
 
 /** The chips under a message: one per emoji, counting the user and Lyrica; pressing one toggles the user's own. */
-export function ReactionChips({ n, reactions, reactor, her }: { n: number; reactions: Reaction[] | undefined; reactor?: Reactor; her: string }) {
+export function ReactionChips({ n, reactions, reactor, agent }: { n: number; reactions: Reaction[] | undefined; reactor?: Reactor; agent: string }) {
   if (!reactions?.length) return null;
   return (
     <div className="reactions" role="group" aria-label="Reactions">
       {reactions.map((r) => (
-        <button key={r.emoji} type="button" className="reaction" aria-pressed={r.you} title={who(r, her)} aria-label={who(r, her)}
+        <button key={r.emoji} type="button" className="reaction" aria-pressed={r.you} title={who(r, agent)} aria-label={who(r, agent)}
           disabled={!reactor} onClick={() => reactor?.react(n, r.emoji, !r.you)}>
-          <span className="emoji">{r.emoji}</span><span className="num">{(r.you ? 1 : 0) + (r.her ? 1 : 0)}</span>
+          <span className="emoji">{r.emoji}</span><span className="num">{(r.you ? 1 : 0) + (r.agent ? 1 : 0)}</span>
         </button>
       ))}
     </div>

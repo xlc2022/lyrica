@@ -1,15 +1,15 @@
-// Administration → Tailnet (docs/ux.md §6 "The tailnet"): her own tailscaled, read each time. Lyrica stores nothing
-// about the tailnet herself; the facts line and the state are what tailscaled reports.
+// Administration → Tailnet (docs/ux.md §6 "The tailnet"): the harness's own tailscaled, read each time. lyricad stores nothing
+// about the tailnet itself; the facts line and the state are what tailscaled reports.
 import { useCallback, useEffect, useRef, useState } from "react";
 import { del, get, HttpError, post, put, u, type Tailnet, type TailnetJoin } from "./api.ts";
 import { Icon } from "./icons.tsx";
-import { her } from "./name.ts";
+import { agentName } from "./name.ts";
 import type { ShellContext } from "./Shell.tsx";
 import { ConfirmDialog, ErrorText, useDismiss, useLoad } from "./ui.tsx";
 
 const cut = () => `This page is reached over the tailnet, so disconnecting would cut it off. Possible from the server's LAN address.`;
 
-/** The 409 for a change asked over her own tailnet address, in the page's words; anything else as lyricad said it. */
+/** The 409 for a change asked over the server's own tailnet address, in the page's words; anything else as lyricad said it. */
 export function tailnetError(e: Error): string {
   return e instanceof HttpError && e.status === 409 && /cut this connection/.test(e.message) ? cut() : tailnetReason(e.message);
 }
@@ -66,7 +66,7 @@ export function TailnetSection({ ctx }: { ctx: ShellContext }) {
         </div>
       )}
       {drawer && (
-        <JoinDrawer path={path} another={drawer === "another"} tailnet={tn?.tailnet} defaultHostname={her().toLowerCase().replace(/\s+/g, "-")}
+        <JoinDrawer path={path} another={drawer === "another"} tailnet={tn?.tailnet} defaultHostname={agentName().toLowerCase().replace(/\s+/g, "-")}
           onJoined={(t) => { tailnet.set(t); setDrawer(false); }} onClose={() => setDrawer(false)} />
       )}
       {dialog === "disconnect" && (

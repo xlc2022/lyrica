@@ -11,7 +11,7 @@ export interface AttachTools {
   files: Pick<ThreadImages, "read">;
 }
 
-/** At most this many images go with one message; any more stay paths for her to read. */
+/** At most this many images go with one message; any more stay paths for the agent to read. */
 export const MAX_ATTACHED = MAX_LOOK_FILES;
 
 const IMAGE = /\.(?:png|jpe?g|webp)$/i;
@@ -28,8 +28,8 @@ export function attachedPaths(text: string): string[] {
 
 /**
  * The images a message names on lines of their own, read and fitted, for a model that sees (none for one that
- * doesn't), at most MAX_ATTACHED counting `already`. One she can't read here (gone, too big, not an image) stays a
- * path: her own read of it says why.
+ * doesn't), at most MAX_ATTACHED counting `already`. One the agent can't read here (gone, too big, not an image) stays a
+ * path: the agent's own read of it says why.
  */
 export async function attachImages(files: AttachTools["files"], model: Model<Api> | undefined, text: string, already = 0): Promise<ImageContent[]> {
   if (!sees(model)) return [];

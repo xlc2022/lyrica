@@ -15,11 +15,11 @@ test("a message's menu regenerates, edits, deletes with Undo, and branches", asy
   await send(page, "second question");
   await expect(page.getByText("You said: second question")).toBeVisible();
   const menu = (i: number) => page.getByRole("button", { name: "More actions" }).nth(i);
-  // The second turn shows live before its stored copy loads; until then her first reply looks like the last turn,
+  // The second turn shows live before its stored copy loads; until then the agent's first reply looks like the last turn,
   // so Regenerate goes at once instead of waiting for Undo. Stored, every message has its menu.
   await expect(page.getByRole("button", { name: "More actions" })).toHaveCount(4);
 
-  // Regenerate with another model: her first reply and what followed are replaced, after the Undo delay.
+  // Regenerate with another model: the agent's first reply and what followed are replaced, after the Undo delay.
   await menu(1).click();
   await page.getByRole("menuitem", { name: "Regenerate with…" }).click();
   await noHorizontalScroll(page);
@@ -47,7 +47,7 @@ test("a message's menu regenerates, edits, deletes with Undo, and branches", asy
   await page.getByRole("button", { name: "Undo" }).click();
   await expect(page.getByText("You said: an edited question")).toBeVisible();
 
-  // Branch from her reply (a button in its row): the branch opens, with the conversation so far.
+  // Branch from the agent's reply (a button in its row): the branch opens, with the conversation so far.
   await page.getByRole("button", { name: "Branch", exact: true }).nth(1).click();
   await expect(page.getByRole("heading", { level: 1, name: /\(branch\)$/ })).toBeVisible();
   await expect(page.getByText("Branched from")).toBeVisible();
@@ -96,7 +96,7 @@ test("a run of tool calls folds into one marker that opens to a scrolling box, a
   await expect(run).toHaveCount(1);
   await expect(run).toContainText("4 tool calls");
   await expect(run).not.toContainText("running");
-  // The calls' own markers stay out of the conversation until the run opens; her reply keeps its name line, the run has none.
+  // The calls' own markers stay out of the conversation until the run opens; the agent's reply keeps its name line, the run has none.
   await expect(page.locator(".marker", { hasText: "recall" })).toHaveCount(0);
   await expect(page.locator(".turn.quiet")).toHaveCount(0);
   await run.getByRole("button", { name: /tool calls/ }).click();
@@ -106,7 +106,7 @@ test("a run of tool calls folds into one marker that opens to a scrolling box, a
   await expect(calls.first()).toContainText("recall");
   await noHorizontalScroll(page);
   if (process.env.SCREENSHOTS) await page.screenshot({ path: `${process.env.SCREENSHOTS}/tool-run-${page.viewportSize()!.width}.png` });
-  // The action rows: the person's (Copy, Edit, Branch, React, More actions) and hers (Copy, Regenerate, Branch, Read aloud, React, More actions).
+  // The action rows: the person's (Copy, Edit, Branch, React, More actions) and the agent's (Copy, Regenerate, Branch, Read aloud, React, More actions).
   const rows = page.getByRole("group", { name: "Message actions" });
   await expect(rows).toHaveCount(2);
   await expect(rows.first().getByRole("button")).toHaveText(["", "", "", "", ""]);
@@ -152,7 +152,7 @@ test("conversation pills share the left edge of Show reasoning", async ({ page, 
   }
 });
 
-test("her waiting (sleeps that only echo, reads of a thread, a refused read) folds into one run, and a sleep that printed more stays out", async ({ page, baseURL }) => {
+test("the agent's waiting (sleeps that only echo, reads of a thread, a refused read) folds into one run, and a sleep that printed more stays out", async ({ page, baseURL }) => {
   const userId = await enter(page, baseURL!);
   await newThread(page, "General");
   await send(page, "Watch the build");
@@ -162,20 +162,20 @@ test("her waiting (sleeps that only echo, reads of a thread, a refused read) fol
   let n = 0;
   const at = () => `2026-10-25T04:00:${String(n).padStart(2, "0")}Z`;
   const user = (text: string) => ({ id: `e:${threadId}#${++n}`, n, role: "user", createdAt: at(), parts: [{ type: "text", text }] });
-  const hers = (...parts: unknown[]) => ({ id: `e:${threadId}#${++n}`, n, role: "assistant", model: "fake", createdAt: at(), parts });
+  const agentMessage = (...parts: unknown[]) => ({ id: `e:${threadId}#${++n}`, n, role: "assistant", model: "fake", createdAt: at(), parts });
   const think = { type: "thinking", text: "The child is still working." };
   const bash = (id: string, command: string, result: string) => ({ type: "tool", toolCallId: id, name: "bash", args: { command }, result, isError: false });
   const read = (id: string, result: string, isError = false) => ({ type: "tool", toolCallId: id, name: "threads", args: { action: "read", id: threadId }, result, isError });
   const messages = [
     user("Watch the build"),
-    hers(think, bash("s1", "sleep 60 && echo \"done\"", "done")),
-    hers(think, read("r1", "Working.")),
-    hers(think, bash("s2", "sleep 120 && echo \"done\"", "done")),
-    hers(think, read("r2", "You already read this thread twice with these arguments.", true)),
-    hers({ type: "text", text: "The build passed." }),
+    agentMessage(think, bash("s1", "sleep 60 && echo \"done\"", "done")),
+    agentMessage(think, read("r1", "Working.")),
+    agentMessage(think, bash("s2", "sleep 120 && echo \"done\"", "done")),
+    agentMessage(think, read("r2", "You already read this thread twice with these arguments.", true)),
+    agentMessage({ type: "text", text: "The build passed." }),
     user("Check the log"),
-    hers(bash("s3", "sleep 1; echo done; tail -1 build.log", "done\nok: 412 tests")),
-    hers({ type: "text", text: "All 412 passed." }),
+    agentMessage(bash("s3", "sleep 1; echo done; tail -1 build.log", "done\nok: 412 tests")),
+    agentMessage({ type: "text", text: "All 412 passed." }),
   ];
   await page.route(`**${base}/messages`, (route) => route.fulfill({ json: { hasMore: false, messages } }));
   await page.reload();
@@ -183,11 +183,11 @@ test("her waiting (sleeps that only echo, reads of a thread, a refused read) fol
   const run = page.locator(".marker.tool-run");
   await expect(run).toHaveCount(1);
   await expect(run).toContainText("4 tool calls");
-  // The guard turning a read away is about her waiting: the run isn't failed, and no card shows outside it.
+  // The guard turning a read away is about the agent's waiting: the run isn't failed, and no card shows outside it.
   await expect(run).not.toContainText("failed");
   await expect(page.locator(".threads-card")).toHaveCount(0);
   await expect(page.locator(".marker", { hasText: "sleep 60" })).toHaveCount(0);
-  // Only her answer has a name line before the person's next message.
+  // Only the agent's answer has a name line before the person's next message.
   await expect(page.locator(".turn .who-name").filter({ hasText: "fake" })).toHaveCount(2);
   await expect(page.locator(".turn.quiet .marker", { hasText: "tail -1 build.log" })).toBeVisible();
   if (process.env.SCREENSHOTS) await page.screenshot({ path: `${process.env.SCREENSHOTS}/waiting-closed-${page.viewportSize()!.width}.png` });
@@ -210,14 +210,14 @@ test("a run with failed calls counts them after its own count", async ({ page, b
   let n = 0;
   const at = () => `2026-10-30T04:00:${String(n).padStart(2, "0")}Z`;
   const bash = (id: string, command: string, result: string, isError = false) => ({ type: "tool", toolCallId: id, name: "bash", args: { command }, result, isError });
-  const hers = (...parts: unknown[]) => ({ id: `e:${threadId}#${++n}`, n, role: "assistant", model: "fake", createdAt: at(), parts });
+  const agentMessage = (...parts: unknown[]) => ({ id: `e:${threadId}#${++n}`, n, role: "assistant", model: "fake", createdAt: at(), parts });
   const messages = [
     { id: `e:${threadId}#${++n}`, n, role: "user", createdAt: at(), parts: [{ type: "text", text: "Build it" }] },
-    hers(bash("b1", "npm install", "added 12 packages")),
-    hers(bash("b2", "npm run build", "error TS2304", true)),
-    hers(bash("b3", "npm test", "1 failed", true)),
-    hers(bash("b4", "git status", "clean")),
-    hers({ type: "text", text: "Two steps failed." }),
+    agentMessage(bash("b1", "npm install", "added 12 packages")),
+    agentMessage(bash("b2", "npm run build", "error TS2304", true)),
+    agentMessage(bash("b3", "npm test", "1 failed", true)),
+    agentMessage(bash("b4", "git status", "clean")),
+    agentMessage({ type: "text", text: "Two steps failed." }),
   ];
   await page.route(`**${base}/messages`, (route) => route.fulfill({ json: { hasMore: false, messages } }));
   await page.reload();
@@ -235,7 +235,7 @@ test("a run with failed calls counts them after its own count", async ({ page, b
   }
 });
 
-test("an open run of tool calls flows in the conversation's own scroll, which follows her newest call", async ({ page, baseURL }) => {
+test("an open run of tool calls flows in the conversation's own scroll, which follows the agent's newest call", async ({ page, baseURL }) => {
   await enter(page, baseURL!);
   await newThread(page, "General");
   await send(page, "recall: 24 slowly");
@@ -258,7 +258,7 @@ test("an open run of tool calls flows in the conversation's own scroll, which fo
   await expect(calls.last()).toBeInViewport();
 });
 
-test("a code block in her reply shows its language and Copy, which copies its text and reads Copied, then Copy failed where the clipboard refuses", async ({ page, baseURL, context }) => {
+test("a code block in the agent's reply shows its language and Copy, which copies its text and reads Copied, then Copy failed where the clipboard refuses", async ({ page, baseURL, context }) => {
   await context.grantPermissions(["clipboard-read", "clipboard-write"]);
   await enter(page, baseURL!);
   await newThread(page, "General");
@@ -266,7 +266,7 @@ test("a code block in her reply shows its language and Copy, which copies its te
   const fence = "```";
   const code = `const wide = [${Array.from({ length: 24 }, (_, i) => `"item-${i}"`).join(", ")}];\nconsole.log(wide.length);`;
   await send(page, ["reply: Try this:", "", `${fence}ts`, code, fence, "", "Then `npm test` again."].join("\n"));
-  // Her stored copy has replaced the live one once its menu is there.
+  // The agent's stored copy has replaced the live one once its menu is there.
   await expect(page.locator("section.turn").getByRole("button", { name: "More actions" })).toBeAttached();
   const block = page.locator(".code-block");
   await expect(block).toHaveCount(1);
@@ -349,7 +349,7 @@ test("a reaction from the quick row shows as a chip, the full picker opens, and 
   await send(page, "I got the job!");
   await expect(page.getByText("You said: I got the job!")).toBeVisible();
 
-  // Her reply: the quick row, tada.
+  // The agent's reply: the quick row, tada.
   await page.getByRole("button", { name: "React", exact: true }).nth(1).click();
   await page.getByRole("button", { name: "React with tada" }).click();
   const chip = page.locator(".turn .reaction");
@@ -560,7 +560,7 @@ test("a long message from the parent shows its first lines and Show more", async
   const view = phone(page) ? page : page.getByRole("complementary", { name: "Long plan" });
   await expect(view.getByRole("heading", { level: 1, name: "Long plan" })).toBeVisible();
   await view.getByRole("button", { name: /^Message received from/ }).click();
-  const block = view.locator(".from-thread .body"); // her reply echoes the task, so look in the block
+  const block = view.locator(".from-thread .body"); // the agent's reply echoes the task, so look in the block
   await expect(block.getByText("Step 1 of the plan for Long plan.")).toBeVisible();
   const last = block.getByText("Step 30 of the plan for Long plan.");
   await expect(last).not.toBeInViewport();
@@ -630,7 +630,7 @@ test("\"/\" in the message box lists the commands, and each works a control that
   await shot("commands-thinking");
   await message.press("Escape");
   await expect(levels).toHaveCount(0);
-  // A line that names no command goes to her as a message.
+  // A line that names no command goes to the agent as a message.
   await send(page, "/usr/bin is missing");
   await expect(page.getByText("You said: /usr/bin is missing")).toBeVisible();
   await expect(menu).toHaveCount(0);
@@ -918,11 +918,11 @@ test("a thread opens at its latest message, even when the space above the conver
   await page.locator(".scroll .msg").last().evaluate((el) => { el.style.paddingBottom = "400px"; });
   await expect.poll(fromBottom).toBeLessThanOrEqual(2);
   await page.unrouteAll({ behavior: "ignoreErrors" });
-  // Something she opens herself at the foot (a run of tool calls) is followed down, its header still in view.
+  // Something the reader opens at the foot (a run of tool calls) is followed down, its header still in view.
   await page.locator(".scroll .msg").last().evaluate((el) => { el.style.paddingBottom = ""; });
   await send(page, "recall: 6");
   await expect(page.getByText("You said: recall: 6")).toBeVisible();
-  // Her turn has finished laying out (its actions row, the facts line) before the marker is measured.
+  // The agent's turn has finished laying out (its actions row, the facts line) before the marker is measured.
   await expect(page.getByRole("button", { name: "Stop" })).toBeHidden();
   await expect(page.getByRole("group", { name: "Message actions" }).last()).toBeVisible();
   await expect.poll(fromBottom).toBeLessThanOrEqual(2);
@@ -943,8 +943,8 @@ test("opening a run of calls whose header sits part way above the view leaves th
   await send(page, "recall: 8");
   await expect(page.getByRole("button", { name: "Stop" })).toBeHidden();
   await send(page, `reply: ${Array.from({ length: 24 }, (_, i) => `Line ${i + 1} of the long thread, which keeps going past one line on the way down.`).join("\n\n")}`);
-  // Her reply in full first: Stop isn't shown yet the moment Send is pressed.
-  await expect(page.locator(".msg.her").getByText("Line 24 of the long thread")).toBeVisible();
+  // The agent's reply in full first: Stop isn't shown yet the moment Send is pressed.
+  await expect(page.locator(".msg.agent").getByText("Line 24 of the long thread")).toBeVisible();
   await expect(page.getByRole("button", { name: "Stop" })).toBeHidden();
   const run = page.locator(".marker.tool-run").getByRole("button", { name: /tool calls/ });
   for (const open of ["true", "false"]) {
@@ -952,7 +952,7 @@ test("opening a run of calls whose header sits part way above the view leaves th
     // view down past it (#986).
     await run.evaluate((b) => { const s = b.closest(".scroll")!; s.scrollTop += b.getBoundingClientRect().top - s.getBoundingClientRect().top + 10; });
     await page.waitForTimeout(200);
-    // Where the header was when she pressed it: Playwright's click scrolls it into view first, as her own scroll might.
+    // Where the header was when the reader pressed it: Playwright's click scrolls it into view first, as the reader's own scroll might.
     await run.evaluate((b) => { b.addEventListener("pointerdown", () => { (window as unknown as { at: number }).at = b.getBoundingClientRect().top; }, { once: true }); });
     await run.click();
     await expect(run).toHaveAttribute("aria-expanded", open);
@@ -962,7 +962,7 @@ test("opening a run of calls whose header sits part way above the view leaves th
   }
 });
 
-test("two messages sent one after the other reach her in the order they were sent", async ({ page, baseURL }) => {
+test("two messages sent one after the other reach the agent in the order they were sent", async ({ page, baseURL }) => {
   await enter(page, baseURL!);
   await newThread(page, "General");
   // The first send's request held on its way: the second may not overtake it.
@@ -973,21 +973,21 @@ test("two messages sent one after the other reach her in the order they were sen
   });
   await send(page, "The first one.");
   await send(page, "The second one.");
-  await expect(page.locator(".msg.her")).toHaveCount(2);
+  await expect(page.locator(".msg.agent")).toHaveCount(2);
   await expect(page.getByRole("button", { name: "Stop" })).toBeHidden();
   await expect(page.locator(".msg.user .body")).toHaveText(["The first one.", "The second one."]);
 });
 
-test("typing while her reply streams leaves the conversation where it is, and opening a run of calls at the bottom follows it down", async ({ page, baseURL }) => {
+test("typing while the agent's reply streams leaves the conversation where it is, and opening a run of calls at the bottom follows it down", async ({ page, baseURL }) => {
   await enter(page, baseURL!);
   await newThread(page, "General");
   await send(page, `reply: ${Array.from({ length: 24 }, (_, i) => `Line ${i + 1} of the long thread, which keeps going past one line on the way down.`).join("\n\n")}`);
-  // Her reply in full first: Stop isn't shown yet the moment Send is pressed.
-  await expect(page.locator(".msg.her").getByText("Line 24 of the long thread")).toBeVisible();
+  // The agent's reply in full first: Stop isn't shown yet the moment Send is pressed.
+  await expect(page.locator(".msg.agent").getByText("Line 24 of the long thread")).toBeVisible();
   await expect(page.getByRole("button", { name: "Stop" })).toBeHidden();
   const scroll = page.locator(".scroll").first();
   const fromBottom = () => scroll.evaluate((el) => el.scrollHeight - el.scrollTop - el.clientHeight);
-  // Every move of the conversation up and away from the bottom while she types, by whatever cause (#986). The tail
+  // Every move of the conversation up and away from the bottom while the person types, by whatever cause (#986). The tail
   // shrinking a little moves it up too, but leaves it at the bottom.
   await scroll.evaluate((el) => {
     const w = window as unknown as { off: number[]; last: number };
@@ -1004,7 +1004,7 @@ test("typing while her reply streams leaves the conversation where it is, and op
   const box = page.getByLabel("Message", { exact: true });
   await box.click();
   for (let i = 0; i < 3; i++) {
-    await page.keyboard.type("a few words typed while she works ", { delay: 15 });
+    await page.keyboard.type("a few words typed while the agent works ", { delay: 15 });
     await page.keyboard.press("Shift+Enter");
   }
   expect(await page.evaluate(() => (window as unknown as { off: number[] }).off)).toEqual([]);
@@ -1019,7 +1019,7 @@ test("typing while her reply streams leaves the conversation where it is, and op
     await expect(marker).toBeInViewport();
   }
   // Its calls flow in the conversation. Where they outgrow the view (a phone), it went down only as far as keeps the
-  // header in view, and the calls that come after land below, where Jump to latest takes her; from there, or where they
+  // header in view, and the calls that come after land below, where Jump to latest goes; from there, or where they
   // fit, the view follows them.
   const jump = page.getByRole("button", { name: "Jump to latest" });
   await expect.poll(async () => (await fromBottom()) <= 2 || (await jump.isVisible())).toBe(true);

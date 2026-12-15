@@ -1,10 +1,10 @@
 // Root steps and secrets on a card (docs/workspace.md, "Root steps" and
-// "Secrets for one command"): she never holds a password and never writes
-// sudoers. She writes a script on a machine; `run_as_root` or
+// "Secrets for one command"): the agent never holds a password and never writes
+// sudoers. It writes a script on a machine; `run_as_root` or
 // `run_with_secret` shows it on a question card with its hash. The user runs a
 // root step in their own terminal, or types the password on the card and
 // lyricad runs it with `sudo -S`; a secret the user types goes to the script's
-// standard input. When the same root command will be needed again, she may
+// standard input. When the same root command will be needed again, the agent may
 // offer exact sudoers lines instead, checked here.
 
 import { createHash } from "node:crypto";
@@ -12,7 +12,7 @@ import { checkSudoers, nixosSudoers, quote, ROOT_LIMITS, sudoersCommand, SYSTEM_
 
 export { checkSudoers, nixosSudoers, ROOT_LIMITS, SUDOERS_FILE, SUDOERS_HOW, sudoersCommand, type SudoersLine } from "./sudoers.ts";
 
-/** What the card shows, from the tool's own reading of the script: never her words, except `why`. */
+/** What the card shows, from the tool's own reading of the script: never the agent's words, except `why`. */
 export interface RootStep {
   machine: string;
   path: string;
@@ -26,7 +26,7 @@ export interface RootStep {
   sudoersCommand?: string;
   /** With `sudoers` on a NixOS machine, in place of `sudoersCommand`: the `security.sudo.extraRules` lines and the rebuild (`nixosSudoers`), since NixOS's sudo reads no sudoers.d. */
   sudoersNixos?: string;
-  /** A `run_with_secret` card: the secret's name, as the field's label ("Tailscale auth key"). Its `command` runs as her account, without sudo. */
+  /** A `run_with_secret` card: the secret's name, as the field's label ("Tailscale auth key"). Its `command` runs as the agent's account, without sudo. */
   secret?: string;
   /** With `secret`: a box of several lines (a private key) in place of one line. */
   lines?: boolean;
@@ -69,7 +69,7 @@ export function scriptRunner(script: string, root = false): string {
   const env = base === "env";
   if (env && (arg === undefined || arg.startsWith("-") || arg.includes("/"))) throw new Error("after #!/usr/bin/env comes the program's bare name, such as python3");
   const program = env ? arg! : base;
-  // On a root step the argument (env's aside, a bare name) is a flag alone: a path there (bash /home/…/x.sh, perl -I/home/…) runs her files as root.
+  // On a root step the argument (env's aside, a bare name) is a flag alone: a path there (bash /home/…/x.sh, perl -I/home/…) runs the agent's files as root.
   if (root && !env && arg !== undefined && !ROOT_ARG.test(arg)) throw new Error(`a root step's first line may give its interpreter only a flag, such as -e, not ${arg}`);
   if (/^(?:sh|dash|bash)$/.test(program)) return [program === "dash" ? "sh" : program, ...(!env && arg !== undefined ? [arg] : [])].join(" ");
   if (root && !ROOT_INTERPRETER_DIRS.some((d) => interpreter.startsWith(d))) throw new Error(`a root step's interpreter must be in a folder only root can change (${ROOT_INTERPRETER_DIRS.join(", ")}), not ${interpreter}`);
@@ -77,7 +77,7 @@ export function scriptRunner(script: string, root = false): string {
 }
 
 /**
- * The command on the card for a script at `path` with this hash. Her account
+ * The command on the card for a script at `path` with this hash. The agent's account
  * owns the script, so it is copied first and the copy is checked and run:
  * a change after the check can't reach root. The copy runs under `sh` when
  * the script's first line names (`scriptRunner`), else bash. The cleanup keeps the chain's
@@ -88,7 +88,7 @@ export const rootCommand = (path: string, sha256: string, shell = "bash"): strin
   `d=$(mktemp -d) && f="$d/script" && cat ${quote(path)} > "$f" && echo ${quote(`${sha256}  `)}"$f" | sha256sum -c --quiet - && sudo ${shell} "$f"; rc=$?; rm -rf "$d"; (exit $rc)`;
 
 /**
- * The same chain without sudo: what lyricad runs as her account for a
+ * The same chain without sudo: what lyricad runs as the agent's account for a
  * `run_with_secret` card, with the secret on the script's standard input. The
  * copy is checked against the hash the card showed, so a script changed after
  * the person read it never gets the secret.

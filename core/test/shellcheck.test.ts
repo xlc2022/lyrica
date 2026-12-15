@@ -4,7 +4,7 @@ import { malformedCommand, runShellcheck, segments, suspectCommand, type ShellFi
 
 const installed = (() => { try { execFileSync("shellcheck", ["--version"], { stdio: "ignore" }); return true; } catch { return false; } })();
 
-describe("ShellCheck before her bash calls", () => {
+describe("ShellCheck before the agent's bash calls", () => {
   it("lets a command with no findings, or none that block, go on", async () => {
     expect(await malformedCommand("rm -rf dist", async () => [])).toBeUndefined();
     expect(await malformedCommand("echo $x", async () => [{ code: 2086, level: "info", line: 1, column: 6, message: "Double quote" }])).toBeUndefined();

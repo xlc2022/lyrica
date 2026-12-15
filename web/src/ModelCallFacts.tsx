@@ -1,4 +1,4 @@
-// Principles 1 and 8: Administration → Status draws what her models did from facts already recorded per call (docs/ux.md,
+// Principles 1 and 8: Administration → Status draws what the agent's models did from facts already recorded per call (docs/ux.md,
 // Recorded model activity): calls and output per hour, 6 hours or day, each call's speed, calls by task, and a row per
 // model copy (an image model's output in images, a speech model's in seconds of audio), over the last 24 hours, 7 or 30
 // days, or a span narrowed on the charts. Its legend's names are toggles that take a model off the charts, and its
@@ -456,7 +456,7 @@ function Stamp({ at, today = false }: { at: string; today?: boolean }) {
 }
 
 /**
- * What her models did in the window (the last 24 hours, 7 or 30 days, or a span narrowed on the charts), or since the
+ * What the agent's models did in the window (the last 24 hours, 7 or 30 days, or a span narrowed on the charts), or since the
  * user's Reset: a facts line, one legend, four charts and a row per model copy. `onWindow` picks another window and
  * `onReset` restarts the count from now and reloads.
  */

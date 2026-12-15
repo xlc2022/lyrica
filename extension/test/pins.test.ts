@@ -8,7 +8,7 @@ const say = (own: Parameters<typeof memorySections>[0]["own"], thread: string, r
 const n = (id: string) => Number(id.split("#")[1]);
 
 describe("pinned messages", () => {
-  it("stay in her context word for word, whatever is left of the conversation, and only in their own thread", async () => {
+  it("stay in the agent's context word for word, whatever is left of the conversation, and only in their own thread", async () => {
     const m = await withMemory();
     const { view, threadId } = m.thread();
     const recipe = "Rye starter: 50 g rye flour,\n50 g water, every 12 hours.";
@@ -80,7 +80,7 @@ describe("pinned messages", () => {
 });
 
 describe("automatic recall", () => {
-  it("leaves out her name, needs two shared words, and dates each hit", async () => {
+  it("leaves out the agent's name, needs two shared words, and dates each hit", async () => {
     const m = await withMemory();
     const old = m.thread();
     say(old.view.own, old.threadId, "assistant", "The default branch of the test repo is still lyrica-relay-test.");
@@ -93,7 +93,7 @@ describe("automatic recall", () => {
     expect((await memorySections(view, "which branch should the test use for the body?", ctx)).recall).toMatch(/\(entry by you, [^)]*\) The default branch/);
   });
 
-  it("leaves out tool results, which the recall tool marks as neither hers nor the person's", async () => {
+  it("leaves out tool results, which the recall tool marks as neither the agent's nor the person's", async () => {
     const m = await withMemory();
     const old = m.thread();
     say(old.view.own, old.threadId, "toolResult", "The lighthouse keeper's cottage is open to visitors on weekends.");

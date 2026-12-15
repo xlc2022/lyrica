@@ -12,7 +12,7 @@ import {
 } from "./api.ts";
 import { HistoryHead, HistoryList } from "./History.tsx";
 import { Icon } from "./icons.tsx";
-import { her } from "./name.ts";
+import { agentName } from "./name.ts";
 import { CITATION_GROUP, dateWord, firstWords, KIND_WORD, linkCitations, longDate, parseRef, plainCitations, plainWords, poolWord, wordDiff, wordFor, type Word } from "./memory.ts";
 import { fromEditable, readable, readableLinks, toEditable } from "./mentions.ts";
 import { go, href, idHref, parse, type Route } from "./route.ts";
@@ -23,7 +23,7 @@ type Layer = "page" | "note" | "wake" | "journal" | "entry";
 /** The layers; Recent is what sleep hasn't consolidated yet, the messages recall finds before they become notes and pages. */
 const LAYERS: { layer: Layer; label: string; tip?: string }[] = [
   { layer: "page", label: "Pages" }, { layer: "note", label: "Notes" }, { layer: "wake", label: "WAKE" }, { layer: "journal", label: "Journal" },
-  { layer: "entry", label: "Recent", tip: "Messages she hasn't slept on yet. Sleep turns them into notes and pages." },
+  { layer: "entry", label: "Recent", tip: "Messages not yet slept on. Sleep turns them into notes and pages." },
 ];
 const PAGE_SIZE = 40;
 type Sort = "changed" | "added" | "oldest" | "used" | "title";
@@ -33,7 +33,7 @@ const SORTS: Partial<Record<Layer, { sort: Sort; label: string }[]>> = {
   note: [{ sort: "changed", label: "Last changed" }, { sort: "added", label: "Newest" }, { sort: "oldest", label: "Oldest" }, { sort: "used", label: "Most used" }],
   entry: [{ sort: "changed", label: "Newest" }, { sort: "oldest", label: "Oldest" }],
 };
-const SORT_TIP = "Most used counts how often she reached it in the last 31 days.";
+const SORT_TIP = "Most used: times reached in the last 31 days.";
 /** The order picked for each layer, kept in this browser: a word per layer, nothing of memory. */
 const SORT_KEY = "lyrica.memory.sort";
 function storedSorts(): Partial<Record<Layer, Sort>> {
@@ -61,19 +61,19 @@ const POOL_TIP: Record<Pool, string> = {
   private: "Private memory: written and read only in private threads, never by a cloud model.",
 };
 const KIND_TIP: Partial<Record<MemoryKind, string>> = {
-  page: "A page gathers what she knows about one subject. Sleep rewrites it as she learns.",
-  note: "A note is one thing she learned, with where it came from.",
-  wake: "WAKE is what she reads first in every conversation.",
-  journal: "A journal entry is what she wrote about one day.",
-  entry: "A message she hasn't slept on yet. Sleep turns it into notes and pages.",
+  page: "A page gathers what the agent knows about one subject. Sleep rewrites it as more is learned.",
+  note: "A note is one thing learned, with its source.",
+  wake: "WAKE is read first in every conversation.",
+  journal: "What the agent wrote about one day.",
+  entry: "A message not yet slept on. Sleep turns it into notes and pages.",
 };
-const INSTRUCTIONS_TIP = "Yours: every thread of the project reads them. Sleep never changes them.";
+const INSTRUCTIONS_TIP = "Read by every thread of the project. Never changed by sleep.";
 
-/** Who wrote a version: you, another user by name, sleep, or her. */
+/** Who wrote a version: you, another user by name, sleep, or the agent. */
 function authorWord(author: string, userId: string, users: UserMap): string {
   const who = /^user:(.+)$/.exec(author)?.[1];
   if (who) return who === userId ? "you" : users[who]?.displayName ?? "another user";
-  return author === "sleep" ? "sleep" : author === "lyrica" ? her() : author;
+  return author === "sleep" ? "sleep" : author === "lyrica" ? agentName() : author;
 }
 
 /** The project whose page `id` is (`p:project-<id>`, as the store names it), from the thread list. */
@@ -163,7 +163,7 @@ function Browse({ ctx, current, edits, browsing, onBrowse, onPick, onEdited }: {
   const [query, setQuery] = useState("");
   const [pool, setPool] = useState<"" | Pool>("");
   const [userOnly, setUserOnly] = useState(false);
-  /** Superseded notes are left out unless asked for: the list reads as what she believes now. */
+  /** Superseded notes are left out unless asked for: the list reads as what the agent believes now. */
   const [hideSuperseded, setHideSuperseded] = useState(true);
   const [sorts, setSorts] = useState(storedSorts);
   /** How many pages More has opened, for this search. */
@@ -199,7 +199,7 @@ function Browse({ ctx, current, edits, browsing, onBrowse, onPick, onEdited }: {
   params.set("limit", String(journalPreview ? 2 : PAGE_SIZE));
   const search = params.toString();
   const pages = paged.search === search ? paged.pages : 1;
-  // Every page opened so far is read again when anything changes (here, in another tab, or by her), so a deleted
+  // Every page opened so far is read again when anything changes (here, in another tab, or by the agent), so a deleted
   // memory leaves the list at once wherever it was. `more` says whether a further page may exist. Last changed and
   // Recent page on from the last row's time (Recent's Oldest forwards from it), the other orders by count.
   const hits = useLoad(async () => {
@@ -296,7 +296,7 @@ function Browse({ ctx, current, edits, browsing, onBrowse, onPick, onEdited }: {
             <span className="s"><span className={`kind ${h.pool}`}>{h.pool}</span>{line(h)}</span>
           </a>
         ))}
-        {hits.data && !rows.length && <p className="muted empty">{query ? "Nothing found." : layer === "wake" ? "She hasn't woken yet." : layer === "journal" ? "No journal yet." : layer === "page" ? "No pages yet." : layer === "entry" ? "Nothing since she last slept." : "No notes yet."}</p>}
+        {hits.data && !rows.length && <p className="muted empty">{query ? "Nothing found." : layer === "wake" ? "No WAKE yet." : layer === "journal" ? "No journal yet." : layer === "page" ? "No pages yet." : layer === "entry" ? "Nothing since the last sleep." : "No notes yet."}</p>}
         {canPage && <div className="more-row"><button type="button" className="sm" disabled={busy} onClick={page}>More</button></div>}
       </div>
       {sel.length > 0 && (
@@ -328,7 +328,7 @@ function Detail({ ctx, pool, id, onTitle, onEdited, onTag }: { ctx: ShellContext
   const item = d.data?.item;
   const name = item && nameOf(item.kind, item.title && readable(item.title, d.data!.users), readable(item.text, d.data!.users), item.updatedAt);
   useEffect(() => { if (name) { TITLES.set(`${pool}/${id}`, name); onTitle(name); } }, [name, pool, id, onTitle]);
-  // Deleted while open, here or in another tab or by her: the reading pane says so rather than keeping the old text.
+  // Deleted while open, here or in another tab or by the agent: the reading pane says so rather than keeping the old text.
   if (/^no such memory/i.test(d.error)) return <p className="muted empty">This memory is gone.</p>;
   if (!d.data || !item) return <ErrorText error={d.error} />;
   const { users } = d.data;
@@ -344,7 +344,7 @@ function Detail({ ctx, pool, id, onTitle, onEdited, onTag }: { ctx: ShellContext
   // A project's page holds the project's instructions apart from what sleep writes; it says so, and links to where they change.
   const project = item.kind === "page" ? findProject(ctx.threads, item.pool, item.id) : undefined;
   const projectPage = item.kind === "page" && (!!project || item.instructions !== undefined || item.id.startsWith("p:project-"));
-  const addedBy = item.origin === "user" ? "Added by you" : item.origin === "sleep" ? "Written by sleep" : item.origin === "lyrica" ? `Written by ${her()}` : undefined;
+  const addedBy = item.origin === "user" ? "Added by you" : item.origin === "sleep" ? "Written by sleep" : item.origin === "lyrica" ? `Written by ${agentName()}` : undefined;
   const changedBy = d.data.revisions[0] && authorWord(d.data.revisions[0].author, userId, users);
 
   return (
@@ -353,11 +353,11 @@ function Detail({ ctx, pool, id, onTitle, onEdited, onTag }: { ctx: ShellContext
       <div className="tfacts">
         <span className={`kind ${item.pool}`} title={POOL_TIP[item.pool]}>{poolWord(item.pool)}</span>
         {projectPage
-          ? <span title={`A project's page: your instructions for it, and what ${her()} knows about it.`}>Project page{project && <> for <a href={href({ page: "thread", userId, pool: project.pool, threadId: project.id })}>{project.title || "New project"}</a></>}</span>
+          ? <span title={`A project's page: its instructions, and what ${agentName()} knows about the project.`}>Project page{project && <> for <a href={href({ page: "thread", userId, pool: project.pool, threadId: project.id })}>{project.title || "New project"}</a></>}</span>
           : <span title={KIND_TIP[item.kind]}>{cap(KIND_WORD[item.kind])}</span>}
         {addedBy && <span>{addedBy}</span>}
         <span>Changed <span className="num">{fullTime(item.updatedAt)}</span>{changedBy && <> by {changedBy}</>}</span>
-        {item.archived && <span title="She no longer uses it. Unarchive it from the ⋯ menu.">Archived</span>}
+        {item.archived && <span title="Out of use. Unarchive from the ⋯ menu.">Archived</span>}
         {item.folders && item.folders.length > 0 && <span className="folder" title={item.folders.join(", ")}><Icon name="folder" />{item.folders.join(", ")}</span>}
       </div>
       {item.about && item.about.length > 0 && (
@@ -384,16 +384,16 @@ function Detail({ ctx, pool, id, onTitle, onEdited, onTag }: { ctx: ShellContext
             )}
             {projectPage
               ? <section className="learned" aria-labelledby="mem-learned">
-                  <h3 id="mem-learned" className="eyebrow" title={`Sleep writes this from the project's threads. You can edit it too.`}>What {her()} knows</h3>
+                  <h3 id="mem-learned" className="eyebrow" title={"Written by sleep from the project's threads. Editable."}>What {agentName()} knows</h3>
                   {item.text.trim()
                     ? <div className="prose"><MemoryProse text={item.text} pool={item.pool} userId={userId} links={links} users={users} display={display} /></div>
-                    : <p className="muted">Nothing yet. Sleep writes here what {her()} learns from the project's threads.</p>}
+                    : <p className="muted">Nothing yet. Sleep writes here what {agentName()} learns from the project's threads.</p>}
                 </section>
               : item.text.trim()
                 ? <div className="prose"><MemoryProse text={item.text} pool={item.pool} userId={userId} links={links} users={users} display={display} /></div>
                 : <p className="muted">No text.</p>}
             {canEdit && <div className="row">
-              <button type="button" className="sm" title={projectPage ? `Edit the title, summary and what ${her()} knows. Instructions change in Project settings.` : undefined} onClick={() => setEditing(true)}>Edit</button>
+              <button type="button" className="sm" title={projectPage ? `Edit the title, summary and what ${agentName()} knows. Instructions change in Project settings.` : undefined} onClick={() => setEditing(true)}>Edit</button>
               <MoreMenu>
                 <button type="button" role="menuitem" disabled={busy} onClick={() => act(() => post<MemoryDetail>(`${path}/archive`, { archived: !item.archived }))}>{item.archived ? "Unarchive" : "Archive"}</button>
                 {canDelete && <button type="button" role="menuitem" title={EXPORT_TIP} disabled={busy} onClick={() => run(() => download(userId, [{ pool: item.pool, id: item.id }]))}>Export</button>}
@@ -407,7 +407,7 @@ function Detail({ ctx, pool, id, onTitle, onEdited, onTag }: { ctx: ShellContext
       {!expanded && <History detail={d.data} userId={userId} display={display} busy={busy} onRestore={(rev) => act(() => post<MemoryDetail>(`${path}/restore`, { revision: rev }))} />}
       {deleting && (
         <ConfirmDialog title={`Delete “${name}”?`} confirm="Delete" danger onCancel={() => setDeleting(false)}
-          sentence={`Its text and its history are gone for good; a marker with only its ID stays, so she doesn't learn it again.${d.data.usedIn.length ? ` ${d.data.usedIn.length === 1 ? "One memory cites it and is" : `${d.data.usedIn.length} memories cite it and are`} rewritten at the next sleep.` : ""}`}
+          sentence={`Its text and its history are gone for good; a marker with only its ID stays, so it isn't learned again.${d.data.usedIn.length ? ` ${d.data.usedIn.length === 1 ? "One memory cites it and is" : `${d.data.usedIn.length} memories cite it and are`} rewritten at the next sleep.` : ""}`}
           onConfirm={() => run(async () => { await del(path); onEdited(); go({ page: "memory", userId }); })} />
       )}
     </article>

@@ -1,6 +1,6 @@
-// A source read from the offline copy of Wikipedia, opened in the app (docs/ux.md §6, The pages she read for a reply):
+// A source read from the offline copy of Wikipedia, opened in the app (docs/ux.md §6, The pages read for a reply):
 // the article as lyricad reads it from kiwix-serve (`…/web/page`, daemon/src/api.ts OfflinePage), in a dialog the
-// size of the file viewer, its pictures through lyricad as in her messages. Nothing is fetched online.
+// size of the file viewer, its pictures through lyricad as in the agent's messages. Nothing is fetched online.
 import { useEffect, useRef, useState } from "react";
 import { get, HttpError, u, type OfflinePage as Page } from "./api.ts";
 import { Icon } from "./icons.tsx";

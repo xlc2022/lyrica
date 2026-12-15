@@ -100,32 +100,32 @@ describe("machines", () => {
     expect(own.setup).toContain("run as ada, without sudo");
     expect(own.setup).not.toMatch(/sshd_config|sudoers|NOPASSWD|sudo /);
     expect(own.sudo).toBeUndefined();
-    const hers = await workspace.probeMachine(ada.id, "ada", { name: "box", address: "lyrica@127.0.0.1" });
-    expect(hers.setup).toContain("/etc/ssh/authorized_keys/lyrica");
-    // Her account is made first where the machine lacks it, with a password that matches nothing but doesn't lock it, so sshd takes her key.
-    expect(hers.setup).toContain("{ id -u lyrica > /dev/null 2>&1 || sudo useradd --create-home --shell /bin/bash --password '*' lyrica; } &&");
-    expect(hers.setup.indexOf("useradd")).toBeLessThan(hers.setup.indexOf("authorized_keys"));
+    const agentAccount = await workspace.probeMachine(ada.id, "ada", { name: "box", address: "lyrica@127.0.0.1" });
+    expect(agentAccount.setup).toContain("/etc/ssh/authorized_keys/lyrica");
+    // The agent's account is made first where the machine lacks it, with a password that matches nothing but doesn't lock it, so sshd takes its key.
+    expect(agentAccount.setup).toContain("{ id -u lyrica > /dev/null 2>&1 || sudo useradd --create-home --shell /bin/bash --password '*' lyrica; } &&");
+    expect(agentAccount.setup.indexOf("useradd")).toBeLessThan(agentAccount.setup.indexOf("authorized_keys"));
     // On NixOS, where its sshd rule would never be read, it stops before changing anything, and so does sudo with a password.
-    expect(hers.setup.indexOf(NOT_NIXOS)).toBeLessThan(hers.setup.indexOf("useradd"));
-    expect(hers.sudo!.password.indexOf(NOT_NIXOS)).toBeLessThan(hers.sudo!.password.indexOf("passwd"));
+    expect(agentAccount.setup.indexOf(NOT_NIXOS)).toBeLessThan(agentAccount.setup.indexOf("useradd"));
+    expect(agentAccount.sudo!.password.indexOf(NOT_NIXOS)).toBeLessThan(agentAccount.sudo!.password.indexOf("passwd"));
     expect(own.setup).not.toContain("useradd");
-    expect(spawnSync("bash", ["-n"], { input: hers.setup }).status).toBe(0);
-    // Her line is added beside any key already there, never written over it, and each account has its own sshd file.
-    expect(hers.setup).toContain(`printf '%s\\n' '${hers.keyLine}' | sudo tee -a /etc/ssh/authorized_keys/lyrica > /dev/null`);
-    expect(hers.setup).toContain("| sudo tee /etc/ssh/sshd_config.d/lyrica-lyrica.conf > /dev/null");
+    expect(spawnSync("bash", ["-n"], { input: agentAccount.setup }).status).toBe(0);
+    // The agent's line is added beside any key already there, never written over it, and each account has its own sshd file.
+    expect(agentAccount.setup).toContain(`printf '%s\\n' '${agentAccount.keyLine}' | sudo tee -a /etc/ssh/authorized_keys/lyrica > /dev/null`);
+    expect(agentAccount.setup).toContain("| sudo tee /etc/ssh/sshd_config.d/lyrica-lyrica.conf > /dev/null");
     // Pasted whole as a user with sudo: no write runs as that user, and the commands are one chain, so sudo's password prompt can't swallow a later line.
-    expect(hers.setup).not.toMatch(/>>? ?\/etc\//);
-    for (const line of hers.setup.split("\n").filter((l) => l && !l.startsWith("#")).slice(0, -1)) expect(line).toMatch(/ &&$/);
+    expect(agentAccount.setup).not.toMatch(/>>? ?\/etc\//);
+    for (const line of agentAccount.setup.split("\n").filter((l) => l && !l.startsWith("#")).slice(0, -1)) expect(line).toMatch(/ &&$/);
     // The sudo rights are separate commands, each checked by visudo before sudo reads it, never in the setup.
-    expect(hers.setup).not.toMatch(/NOPASSWD/);
-    expect(hers.sudo!.everything).toContain("'lyrica ALL=(root) NOPASSWD: ALL'");
-    expect(hers.sudo!.everything).toContain("sudo visudo -c -f /etc/sudoers.d/lyrica.new");
+    expect(agentAccount.setup).not.toMatch(/NOPASSWD/);
+    expect(agentAccount.sudo!.everything).toContain("'lyrica ALL=(root) NOPASSWD: ALL'");
+    expect(agentAccount.sudo!.everything).toContain("sudo visudo -c -f /etc/sudoers.d/lyrica.new");
     const m = await workspace.addMachine(ada.id, { name: "laptop", address: "ada@127.0.0.1", root: null, pool: "private", draft: own.draft, hostKey: KEY, asUser: true });
     expect(m).toMatchObject({ asUser: true, pool: "private", limit: "ask", username: "ada" });
-    expect((await workspace.addMachine(ada.id, { name: "box", address: "lyrica@127.0.0.1", root: null, pool: "general", draft: hers.draft, hostKey: KEY })).asUser).toBe(false);
+    expect((await workspace.addMachine(ada.id, { name: "box", address: "lyrica@127.0.0.1", root: null, pool: "general", draft: agentAccount.draft, hostKey: KEY })).asUser).toBe(false);
     settings.setThread("p", "private", { machines: ["laptop"] });
     expect(workspace.machinesFor(thread("p", "private"))).toEqual([{ name: "laptop", kind: "ssh", limit: "ask", root: null, asUser: true }]);
-    // The account is fixed once chosen, and root is never hers.
+    // The account is fixed once chosen, and root is never the agent's.
     await expect(workspace.updateMachine(ada.id, "box", { address: "ada@127.0.0.1" })).rejects.toThrow(/account can't change/);
     expect((await workspace.updateMachine(ada.id, "box", { address: "lyrica@127.0.0.1:2222" })).port).toBe(2222);
     await expect(workspace.probeMachine(ada.id, "ada", { name: "srv", address: "root@127.0.0.1", asUser: true })).rejects.toThrow(/never logs in as root/);
@@ -135,25 +135,25 @@ describe("machines", () => {
 
   it("on NixOS, give a module for the configuration and a rebuild, with sudo as extraRules, since its sshd and sudo read no drop-in folders", async () => {
     const { settings, workspace, ada } = await setup();
-    const hers = await workspace.probeMachine(ada.id, "ada", { name: "nix", address: "lyrica@127.0.0.1", nixos: true });
-    expect(hers.setup).toContain(`users.users.lyrica = {\n    isNormalUser = true;\n    openssh.authorizedKeys.keys = [ "${hers.keyLine}" ];`);
-    expect(hers.setup).toContain("services.openssh.extraConfig = lib.mkAfter ''\n    Match User lyrica\n        AuthorizedKeysFile /etc/ssh/authorized_keys.d/%u\n        PasswordAuthentication no");
-    expect(hers.setup).not.toMatch(/sudo |sshd_config\.d|sudoers\.d/);
-    expect(hers.rebuild).toMatch(/^sudo nixos-rebuild switch &&\n[^]*ssh-keygen -lf /);
+    const agentAccount = await workspace.probeMachine(ada.id, "ada", { name: "nix", address: "lyrica@127.0.0.1", nixos: true });
+    expect(agentAccount.setup).toContain(`users.users.lyrica = {\n    isNormalUser = true;\n    openssh.authorizedKeys.keys = [ "${agentAccount.keyLine}" ];`);
+    expect(agentAccount.setup).toContain("services.openssh.extraConfig = lib.mkAfter ''\n    Match User lyrica\n        AuthorizedKeysFile /etc/ssh/authorized_keys.d/%u\n        PasswordAuthentication no");
+    expect(agentAccount.setup).not.toMatch(/sudo |sshd_config\.d|sudoers\.d/);
+    expect(agentAccount.rebuild).toMatch(/^sudo nixos-rebuild switch &&\n[^]*ssh-keygen -lf /);
     // Each sudo block is a module of its own for imports: two extraRules in one attribute set don't evaluate, separate modules' lists merge.
-    expect(hers.sudo!.everything).toBe('# A file of its own, added to the configuration\'s imports before the rebuild\n{\n  security.sudo.extraRules = [{\n    users = [ "lyrica" ];\n    runAs = "root";\n    commands = [ { command = "ALL"; options = [ "NOPASSWD" ]; } ];\n  }];\n}');
-    expect(hers.sudo!.password).toMatch(/^# A file of its own[^\n]*\n\{\n  security\.sudo\.extraRules = \[\{/);
-    expect(hers.sudo!.password).toContain('commands = [ "ALL" ];');
-    expect(hers.sudo!.password).toContain("#   sudo passwd lyrica");
+    expect(agentAccount.sudo!.everything).toBe('# A file of its own, added to the configuration\'s imports before the rebuild\n{\n  security.sudo.extraRules = [{\n    users = [ "lyrica" ];\n    runAs = "root";\n    commands = [ { command = "ALL"; options = [ "NOPASSWD" ]; } ];\n  }];\n}');
+    expect(agentAccount.sudo!.password).toMatch(/^# A file of its own[^\n]*\n\{\n  security\.sudo\.extraRules = \[\{/);
+    expect(agentAccount.sudo!.password).toContain('commands = [ "ALL" ];');
+    expect(agentAccount.sudo!.password).toContain("#   sudo passwd lyrica");
     // Saved whole as a file, it is still one module: nothing but comments after its closing brace.
-    expect(hers.sudo!.password.slice(hers.sudo!.password.lastIndexOf("}") + 1).split("\n").every((l) => l === "" || l.startsWith("#"))).toBe(true);
+    expect(agentAccount.sudo!.password.slice(agentAccount.sudo!.password.lastIndexOf("}") + 1).split("\n").every((l) => l === "" || l.startsWith("#"))).toBe(true);
     const own = await workspace.probeMachine(ada.id, "ada", { name: "nixlap", address: "ada@127.0.0.1", asUser: true, nixos: true });
-    expect(own.setup).toBe(`{\n  # Her key, beside your own\n  users.users.ada.openssh.authorizedKeys.keys = [ "${own.keyLine}" ];\n}`);
+    expect(own.setup).toBe(`{\n  # The agent's key, beside your own\n  users.users.ada.openssh.authorizedKeys.keys = [ "${own.keyLine}" ];\n}`);
     expect(own.sudo).toBeUndefined();
     // A dotted account is quoted, or Nix would read it as a nested path.
     expect((await workspace.probeMachine(ada.id, "ada", { name: "nixdot", address: "first.last@127.0.0.1", nixos: true })).setup).toContain('users.users."first.last" = {');
     // Saved with the machine, so Replace key and Remove machine give the NixOS steps again.
-    expect((await workspace.addMachine(ada.id, { name: "nix", address: "lyrica@127.0.0.1", root: null, pool: "general", draft: hers.draft, hostKey: KEY, nixos: true })).nixos).toBe(true);
+    expect((await workspace.addMachine(ada.id, { name: "nix", address: "lyrica@127.0.0.1", root: null, pool: "general", draft: agentAccount.draft, hostKey: KEY, nixos: true })).nixos).toBe(true);
     expect((await workspace.probeMachine(ada.id, "ada", { name: "nix", address: "", replace: true })).rebuild).toContain("nixos-rebuild");
     expect(settings.machine("nix")!.nixos).toBe(true);
   });
@@ -177,14 +177,14 @@ describe("machines", () => {
     }
   });
 
-  it("say why the user's own account can't log in when it is already hers on that machine", async () => {
+  it("say why the user's own account can't log in when it is already the agent's on that machine", async () => {
     const { workspace, add, ada, fake } = await setup();
-    const hers = generateSshKey("test");
-    add({ name: "box", username: "lyrica", privateKey: hers.privateKey });
-    fake.accepts = [hers.privateKey];
+    const agentKey = generateSshKey("test");
+    add({ name: "box", username: "lyrica", privateKey: agentKey.privateKey });
+    fake.accepts = [agentKey.privateKey];
     const own = await workspace.probeMachine(ada.id, "ada", { name: "mine", address: "lyrica@127.0.0.1", asUser: true });
     expect(own.login).toBe(false);
-    expect(own.problem).toBe("lyrica is already her account on box: sshd reads its keys from /etc/ssh/authorized_keys/lyrica, never ~/.ssh, so a key added as your own can't log in. Use your own account, or box as it is.");
+    expect(own.problem).toBe("lyrica is already the agent's account on box: sshd reads its keys from /etc/ssh/authorized_keys/lyrica, never ~/.ssh, so a key added as your own can't log in. Use your own account, or box as it is.");
     // Another account there, or the same one not as the user's own, gets sshd's own words.
     expect((await workspace.probeMachine(ada.id, "ada", { name: "mine", address: "ada@127.0.0.1", asUser: true })).problem).toBe("All configured authentication methods failed");
     expect((await workspace.probeMachine(ada.id, "ada", { name: "again", address: "lyrica@127.0.0.1" })).problem).toBe("All configured authentication methods failed");
@@ -206,7 +206,7 @@ describe("machines", () => {
     await expect(workspace.probeMachine(ada.id, "ada", { name: "nope", address: "", replace: true })).rejects.toThrow(/no machine nope/);
   });
 
-  it("get a new key pair from Replace key: the tested draft replaces her key, and a stale draft is refused", async () => {
+  it("get a new key pair from Replace key: the tested draft replaces the agent's key, and a stale draft is refused", async () => {
     const { workspace, settings, add, ada, fake } = await setup();
     const old = generateSshKey("test");
     add({ name: "nas", privateKey: old.privateKey });
@@ -227,7 +227,7 @@ describe("machines", () => {
     expect(saved.privateKey).toBe(fake.keys.at(-1));
     expect(saved.privateKey).not.toBe(old.privateKey);
     expect(saved.hostKey).toBe(OTHER);
-    // The pair is hers now, and is used once: the same draft can't be saved twice.
+    // The pair is the agent's now, and is used once: the same draft can't be saved twice.
     await expect(workspace.setHostKey(ada.id, "nas", OTHER, undefined, fresh.draft)).rejects.toThrow(/key pair has expired/);
   });
 
@@ -356,7 +356,7 @@ describe("machines", () => {
     expect(fake.files.get("/home/lyrica/notes.txt")).toBe("fine");
   });
 
-  it("mask private keys and terminal control in what she sees", async () => {
+  it("mask private keys and terminal control in what the agent sees", async () => {
     const key = "-----BEGIN OPENSSH PRIVATE KEY-----\nb3BlbnNzaC1rZXktdjEAAAAA\nAAAABG5vbmU=\n-----END OPENSSH PRIVATE KEY-----\n";
     const { settings, add, workspace, thread } = await setup({ output: `before\n\x1b[31mred\x1b[0m\n${key}after\n`, files: new Map([["/home/lyrica/id", key]]) });
     add({ name: "nas" });
@@ -434,7 +434,7 @@ describe("suspect commands", () => {
     expect(suspectCommand("cd /srv/www && rm -rf *")).toBe("This deletes a folder and everything in it.");
     expect(suspectCommand("cd $DIR && rm -rf *")).toBe("This deletes a folder and everything in it.");
   });
-  it("ask about work she can't undo in the sandbox too, and only about that there", () => {
+  it("ask about work that can't be undone in the sandbox too, and only about that there", () => {
     const folder = "This deletes a folder and everything in it.", changes = "This throws away uncommitted changes.";
     const cases: [string, string][] = [
       ["rm -rf ./build", folder], ["rm -r node_modules", folder], ["rm --recursive -f dist", folder], ["sudo rm -fr /var/tmp/x", folder], ["rm -rf /", "This deletes everything, a home folder or a system folder."],
@@ -536,7 +536,7 @@ describe("the files a command plainly writes", () => {
 });
 
 describe("sudo with a password", () => {
-  it("keeps password logins out of SSH for her account, then sets the password and a sudoers line that asks for it", () => {
+  it("keeps password logins out of SSH for the agent's account, then sets the password and a sudoers line that asks for it", () => {
     expect(machineSetup("lyrica", "ssh-ed25519 AAAA x").setup).toContain("PasswordAuthentication no\\n    KbdInteractiveAuthentication no");
     const { password } = machineSudo("lyrica");
     const order = ["PasswordAuthentication no", "sudo sshd -t", "sudo systemctl reload ssh", "sudo passwd lyrica", "'lyrica ALL=(root) ALL'", "visudo -c"].map((x) => password.indexOf(x));

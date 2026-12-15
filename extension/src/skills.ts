@@ -4,8 +4,8 @@ import { readFileSync } from "node:fs";
 import { Type } from "typebox";
 
 // Skills (DESIGN.md, "Skills"): one line per skill in every thread's prompt, the body read only when a task calls
-// for it. Library skills (the person's and hers, in user.db) read with read_memory s:<name>; a repository's with read.
-// Each line names that tool as its attribute: `read="s:<name>"` sent her to the file reader with a skill's id.
+// for it. Library skills (the person's and the agent's, in user.db) read with read_memory s:<name>; a repository's with read.
+// Each line names that tool as its attribute: `read="s:<name>"` sent the agent to the file reader with a skill's id.
 
 export const SKILLS_IN_ALL = 4000;
 export const SKILLS_LISTED = 40;
@@ -88,7 +88,7 @@ export async function repoSkills(target: ExecutionTarget, checkouts: string[], c
 }
 
 export interface SkillToolOptions {
-  /** Saves her draft from this call: active at once with the person's auto-approve, otherwise waiting. */
+  /** Saves the agent's draft from this call: active at once with the person's auto-approve, otherwise waiting. */
   propose(input: { name: string; description: string; body: string }, toolCallId: string): Skill;
 }
 

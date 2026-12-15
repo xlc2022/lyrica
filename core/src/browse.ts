@@ -31,7 +31,7 @@ export interface BrowseForm { site: string; to: string; method: string; button: 
 /** The driver's answer: the page as it is now, or a screenshot. */
 export interface BrowseReply { url?: string; title?: string; text?: string; notes?: string[]; fail?: string; image?: string; sends?: BrowseForm | null; unapproved?: BrowseForm; site?: string; what?: string; downloads?: BrowseDownload[]; status?: number; check?: string }
 /**
- * A file the action downloaded: the site's name for it, and where it was saved in her folder (`path`, with its
+ * A file the action downloaded: the site's name for it, and where it was saved in the thread's folder (`path`, with its
  * size), or that it is still `going` (its size so far; a later action answers it again), or why not. `file` is the driver's id for it in the profile, until lyricad moves it.
  */
 export interface BrowseDownload { name: string; file?: string; bytes?: number; path?: string; fail?: string; going?: boolean }
@@ -47,7 +47,7 @@ export function browseFormText(f: BrowseForm): string {
 /** The card's sentence. */
 export const browseFormWarning = (f: BrowseForm): string => `This sends a form${f.to === f.site ? ` on ${f.site}` : ` from ${f.site} to ${f.to}`}.`;
 
-/** The reason she gets when a form is sent without the hook's go-ahead for that call: it never is. */
+/** The reason the agent gets when a form is sent without the hook's go-ahead for that call: it never is. */
 export const BROWSE_UNAPPROVED = "That would send a form, which needs the user's go-ahead. Nothing was sent.";
 /** The same for attaching a file, which gives it to the site: it always asks. */
 export const BROWSE_UNAPPROVED_FILE = "Attaching a file gives it to the site, which needs the user's go-ahead. Nothing was attached.";
@@ -62,10 +62,10 @@ export class Browser {
   private readonly approved = new Set<string>();
   private idle: NodeJS.Timeout | undefined;
 
-  /** `save` moves a download (its id in the profile, the site's name) into her folder and answers the path she sees. */
+  /** `save` moves a download (its id in the profile, the site's name) into the thread's folder and answers the path the agent sees. */
   constructor(private readonly start: () => Promise<BrowserProcess>, private readonly idleMs = BROWSE_IDLE_MS, private readonly limitMs = BROWSE_MS,
     private readonly save?: (file: string, name: string) => Promise<string>,
-    /** Copies a file of hers (a path in her folder) into the profile, for a file field; answers its path in the browser's run. */
+    /** Copies a file from the thread's folder (by its path there) into the profile, for a file field; answers its path in the browser's run. */
     private readonly stage?: (path: string) => Promise<string>) {}
 
   get running(): boolean { return !!this.child; }

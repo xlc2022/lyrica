@@ -57,7 +57,7 @@ describe("question answers", () => {
     s.stream.close();
   });
 
-  it("takes an answer given while she still writes into the running turn", async () => {
+  it("takes an answer given while the agent still writes into the running turn", async () => {
     const s = await setup();
     let release!: () => void;
     const hold = new Promise<void>((r) => { release = r; });
@@ -131,7 +131,7 @@ describe("question answers", () => {
 });
 
 describe("root steps", () => {
-  it("put a script she wrote on a machine on a question card, with its hash, and refuse a sudoers line that runs anything", async () => {
+  it("put a script the agent wrote on a machine on a question card, with its hash, and refuse a sudoers line that runs anything", async () => {
     const s = await setup();
     const script = "#!/bin/bash\nset -e\napt-get install -y docker.io\n";
     const read: string[] = [];
@@ -151,7 +151,7 @@ describe("root steps", () => {
     expect(root.command).toBe(`d=$(mktemp -d) && f="$d/script" && cat '/home/lyrica/prereqs.sh' > "$f" && echo '${root.sha256}  '"$f" | sha256sum -c --quiet - && sudo bash "$f"; rc=$?; rm -rf "$d"; (exit $rc)`);
     expect((part as { root: { sudoersCommand?: string } }).root.sudoersCommand).toContain("visudo -c -f /etc/sudoers.d/lyrica.new");
     const item = (await s.ada.get<NotificationPage>(`${s.u}/notifications?type=question`)).body.items[0]!;
-    // The row says what the card says (her reason), and Run needs what she types, so it offers the card instead of answering.
+    // The row says what the card says (the agent's reason), and Run needs what the person types, so it offers the card instead of answering.
     expect(item).toMatchObject({ type: "question", title: "Run as root on box?", detail: "Installs Docker for the model host.", run: "Password" });
     expect(item.actions.map(a => [a.label, a.title])).toEqual([
       ["Done", "Already run by hand. The result gets checked next."], ["Not now", "Nothing runs. What waits on it gets said next."]]);
@@ -166,7 +166,7 @@ describe("root steps", () => {
     expect(JSON.stringify(s.model.requests.at(-1))).toContain(`[Answer to q:${n}]\\n\\nDone`);
     expect((await s.ada.get(`${s.path}/question/card`)).status).toBe(404);
 
-    // A line that would let her run anything never reaches a card.
+    // A line that would allow anything never reaches a card.
     s.model.reply({ tools: [{ name: "run_as_root", args: { machine: "box", path: "/home/lyrica/x.sh", why: "More.", sudoers: ["lyrica ALL=(root) NOPASSWD: /bin/bash"] } }] });
     s.model.reply({ text: "Refused." });
     from = s.stream.events.length;
@@ -187,7 +187,7 @@ describe("a NixOS root step", () => {
 });
 
 describe("secrets on a card", () => {
-  it("take a secret as raw bytes into one run of the hashed script, never into her conversation, and keep Run off Notifications", async () => {
+  it("take a secret as raw bytes into one run of the hashed script, never into the agent's conversation, and keep Run off Notifications", async () => {
     const s = await setup();
     const script = "#!/bin/bash\nIFS= read -r TS_AUTHKEY\necho joined\n";
     s.d.services!.workspace.rootScript = async () => ({ bytes: Buffer.from(script), account: "lyrica" });

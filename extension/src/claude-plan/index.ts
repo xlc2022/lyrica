@@ -29,7 +29,7 @@ import { ccChildEnv, claudeCodeProgram, CLAUDE_MD_EXCLUDES, errorMessage, REASON
 // MODELS is buildModels(getModels("anthropic")) — projection kept in models.js.
 const MODELS = buildModels(getModels("anthropic"));
 // Lyrica's fixed settings, in place of the bridge's claude-bridge.json: Claude Code's
-// own preset with her prompt appended, only the MCP servers given here, no auto-memory,
+// own preset with the agent's prompt appended, only the MCP servers given here, no auto-memory,
 // and never long context billed to Extra Usage.
 const SYSTEM_PROMPT_PRESET = "claude_code" as const;
 const longContextSettings: LongContextSettings = { plan: "pro", longContextExtraUsage: false };
@@ -1425,7 +1425,7 @@ function streamClaudeAgentSdk(user: ClaudePlanUser, model: Model<any>, context: 
 	// pi hands providers a transcript (prompt/tools folded into system messages) — fold it
 	// back out to the prompt/tools fields every syncSharedSession call below assumes (issue #106).
 	context = toBridgeContext(context);
-	// The plain prompt option: Claude Code's own prompt alone, none of hers.
+	// The plain prompt option: Claude Code's own prompt alone, none of the agent's.
 	if (user.plain()) context = { ...context, systemPrompt: undefined };
 	if (options?.sessionId) bindSessionDirs(options.sessionId, user.dirs);
 
@@ -1662,7 +1662,7 @@ function streamClaudeAgentSdk(user: ClaudePlanUser, model: Model<any>, context: 
 			// env, plugins or MCP servers. Its only sign-in is the user's own, in their folder.
 			settingSources: [] as SettingSource[],
 			// MCP auto-loading suppression: --strict-mcp-config makes the binary use ONLY the
-			// mcpServers passed here (her tools) and ignore every MCP entry on disk.
+			// mcpServers passed here (the agent's tools) and ignore every MCP entry on disk.
 			strictMcpConfig: true,
 			// includeGitInstructions:false drops the gitStatus block from the preset.
 			// That block is the trailing suffix of the cached system block, and a

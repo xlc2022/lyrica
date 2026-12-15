@@ -17,7 +17,7 @@ jobs:
   # jobs count as passed for required checks, and when the diff can't be
   # read, all run. A change to the workflows runs all of them.
   # - check and e2e: anything but docs/ and the top-level Markdown files
-  #   (AGENTS.md, DESIGN.md and the like). persona/ is her seed and counts as code.
+  #   (AGENTS.md, DESIGN.md and the like). persona/ is the persona's seed and counts as code.
   # - nix: anything the flake builds or tests, so not the tests it leaves
   #   out of its source (flake.nix) except core/test, which has the sandbox
   #   tests, and not evals/.

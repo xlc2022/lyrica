@@ -1,6 +1,6 @@
 // Principles 1 and 2: eyes for a model that can't see. A thread's model with vision of its own looks at images itself;
 // one without gets the look tool, which shows the images (or a clip's stills) to the thread's Look at images model
-// (task `vision`) with her question and hands back its words. The vision model sees only the images and the question,
+// (task `vision`) with the agent's question and hands back its words. The vision model sees only the images and the question,
 // never the conversation, and the thread's own model keeps the work. The call goes through core/models with the
 // thread's own CallContext, so a private or local-only thread's look stays local.
 import type { Api, Model } from "@earendil-works/pi-ai";
@@ -76,7 +76,7 @@ export async function fitImage(bytes: Uint8Array, mimeType: string, name: string
   return { data, mimeType };
 }
 
-/** A clip's stills when she gives no number. */
+/** A clip's stills when the call gives no number. */
 export const DEFAULT_FRAMES = 8;
 const VIDEO = /\.(mp4|webm|mov|mkv|m4v|avi)$/i;
 
@@ -142,7 +142,7 @@ export async function readLines(o: Pick<LookTools, "models" | "call" | "threadId
 /** Whether a model takes images itself: then it looks with its own eyes and isn't offered the look tool. */
 export const sees = (model: Model<Api> | undefined) => !!model?.input.includes("image");
 
-/** Told to her when an image comes back from a tool and the look tool is there for her. */
+/** Told to the agent when an image comes back from a tool and the look tool is there for it. */
 export const USE_LOOK = "You can't see this image: your model has no vision. Don't describe it from this result. Call look with recent set (or its path) and what you need to know.";
 
 export function createLookExtension(o: LookTools): ExtensionFactory {
@@ -152,7 +152,7 @@ export function createLookExtension(o: LookTools): ExtensionFactory {
     pi.on("session_start", (_e, ctx) => { gate(ctx); });
     pi.on("model_select", (_e, ctx) => { gate(ctx); });
     pi.on("before_agent_start", (_e, ctx) => { gate(ctx); });
-    // The images of the latest tool result that held any (a browse screenshot, an image she made), for `recent`: a
+    // The images of the latest tool result that held any (a browse screenshot, an image the agent made), for `recent`: a
     // screenshot has no path. In memory only, for this session.
     let recent: { images: { data: string; mimeType: string }[] } | undefined;
     pi.on("tool_result", (event) => {
@@ -212,7 +212,7 @@ export function createLookExtension(o: LookTools): ExtensionFactory {
         for (const c of content) if (c.type === "text") tokens += Math.ceil(c.text.length / 4);
         tokens += Math.ceil(SYSTEM.length / 4);
         const asked = await askVision(o, SYSTEM, content, tokens, signal).catch((err: unknown) => {
-          // Too many images for every vision model's context window: say so in her terms, not the router's.
+          // Too many images for every vision model's context window: say so in the agent's terms, not the router's.
           if (err instanceof NoModel && /context window/.test(err.message))
             throw new Error(`These ${images} images need about ${tokens} tokens, more than the vision model's context window holds: give fewer images, clips or frames (${err.message}).`);
           throw err;

@@ -124,7 +124,7 @@ function request(id: number, head: Frame["head"], body: Buffer): void {
           for (let i = after.length - 1; i >= 0; i--) if (tail.includes(after[i]!)) after.splice(i, 1);
           if (!after.length) { stream.end(body); tail = ""; }
         };
-        // All of it crosses the pipe: lyricad keeps the whole output with the thread and gives her its start and end.
+        // All of it crosses the pipe: lyricad keeps the whole output with the thread and gives the agent its start and end.
         const out = (d: Buffer) => { watch(d); for (let i = 0; i < d.length; i += MAX_BODY) send({ id, ev: "data" }, d.subarray(i, i + MAX_BODY)); };
         stream.on("data", out);
         stream.stderr.on("data", out);

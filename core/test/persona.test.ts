@@ -35,13 +35,13 @@ describe("persona", () => {
     expect(revs[0]!.text).toBe(original);
   });
 
-  it("refuses a core over its limit with her longest possible name, so no rename makes her prompt cut it", async () => {
+  it("refuses a core over its limit with the longest possible agent name, so no rename makes the prompt cut it", async () => {
     const keyring = await freshKeyring();
     const self = keyring.self();
     const owner = await new Users(keyring).createUser("owner", "pw", profile("Owner"), { admin: true });
     const store = new PersonaStore(self);
     store.importSeed(SEED);
-    // Measured as if she were called 40 emoji (80 UTF-16 units), against "Lyrica"'s 6.
+    // Measured as if the agent were called 40 emoji (80 UTF-16 units), against "Lyrica"'s 6.
     const room = CORE_LIMIT - coreText(store.read().core).length - (80 - "Lyrica".length);
     const style = store.files().get("STYLE.md")!.trim();
     expect(() => store.apply(owner, "STYLE.md", `${style}${"x".repeat(room + 1)}`)).toThrow(/over 12,000/);

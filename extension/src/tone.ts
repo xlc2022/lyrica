@@ -1,12 +1,12 @@
 import { createAssistantMessageEventStream, type AssistantMessage, type AssistantMessageEventStream } from "@earendil-works/pi-ai";
 
 // Tone notes (docs/memory.md, "Tone notes are not memory"): when the Read aloud model takes a
-// tone, she opens a paragraph whose feeling changes with <tone>…</tone>. The
-// tag is lifted out of her reply as it streams, so no text, live or stored,
+// tone, the agent opens a paragraph whose feeling changes with <tone>…</tone>. The
+// tag is lifted out of the agent's reply as it streams, so no text, live or stored,
 // ever holds one; the notes are kept apart for Read aloud alone (principles 1 and 6).
 
 const OPEN = "<tone>", CLOSE = "</tone>";
-/** A note's longest text; anything longer between the marks isn't a note, and stays as she wrote it. */
+/** A note's longest text; anything longer between the marks isn't a note, and stays as the agent wrote it. */
 export const MAX_TONE = 80;
 /** The most notes kept for one reply. */
 export const MAX_TONES = 64;
@@ -14,7 +14,7 @@ export const MAX_TONES = 64;
 /** A tone note: `at` is where its paragraph starts in the reply's text blocks, joined with nothing between them. */
 export interface ToneNote { at: number; note: string }
 
-/** Her system prompt's line when the Read aloud model takes a tone. */
+/** The agent's system prompt line when the Read aloud model takes a tone. */
 export const TONE_GUIDE = `Your replies may be read aloud in a voice that follows a tone. When a paragraph's feeling differs from the one before, open it with a tone note of at most eight English words, such as ${OPEN}gently amused${CLOSE} or ${OPEN}quiet and tender${CLOSE}. Notes are taken out before anyone sees the reply, so never mention them. With no note the voice stays calm.`;
 
 const prefixAtEnd = (text: string, tag: string): number => {
@@ -24,7 +24,7 @@ const prefixAtEnd = (text: string, tag: string): number => {
 
 /**
  * Lifts tone tags out of one text block as it arrives, with a scan that reads
- * each character a bounded number of times (no regex over her output).
+ * each character a bounded number of times (no regex over the agent's output).
  * `push` returns the text to show; `finish` returns the rest, dropping a tag
  * left half-written.
  */
@@ -61,7 +61,7 @@ export class ToneScanner {
           this.trim = true;
           this.trimLine = (out.at(-1) ?? this.last) === "\n";
         } else if (scan.length >= LIMIT) {
-          // Not a note: what she wrote stays, read again from after the mark.
+          // Not a note: what the agent wrote stays, read again from after the mark.
           out += this.clean(OPEN);
           if (from < 0) { text = this.tag + text.slice(i); i = 0; } else i = from;
           this.inTag = false;

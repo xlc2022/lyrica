@@ -14,7 +14,7 @@ import { ChecklistButton, checklistOf, StepLine } from "./Checklist.tsx";
 import { checksState } from "./Changes.tsx";
 import { Icon } from "./icons.tsx";
 import { CommandRuleRows, commandRuleError } from "./CommandRules.tsx";
-import { her } from "./name.ts";
+import { agentName } from "./name.ts";
 import { go, href, parse } from "./route.ts";
 import { Repositories } from "./Git.tsx";
 import { McpServers } from "./Mcp.tsx";
@@ -328,7 +328,7 @@ export function ProjectPage({ ctx, pool, threadId, section }: { ctx: ShellContex
     const timer = setInterval(summary.reload, 1000);
     return () => clearInterval(timer);
   }, [s?.busy, summary.reload]);
-  // The shell reloads its list when anything of the user's changes (a draft she wrote while the page sat idle): follow it.
+  // The shell reloads its list when anything of the user's changes (a draft the agent wrote while the page sat idle): follow it.
   useEffect(() => summary.reload(), [ctx.threads, summary.reload]);
   const onSummary = (x: ThreadSummary) => { summary.set(x); ctx.refreshThreads(); };
   const paused = !!s?.projectSettings?.paused;
@@ -384,7 +384,7 @@ export function ProjectSection({ ctx, base, summary, onSummary }: SectionProps) 
   useEffect(() => setInstructions(ps?.draftInstructions ?? summary.instructions ?? ""), [summary.instructions, ps?.draftInstructions]);
   const askNow = ps?.askFirstInstructions === true;
   const [ask, setAsk] = useState(askNow);
-  // She may turn it on herself while the page is open.
+  // The agent may turn it on while the page is open.
   useEffect(() => setAsk(askNow), [askNow]);
   const [run, busy, error] = useAction();
   const [saved, setSaved] = useState(false);
@@ -562,7 +562,7 @@ export function CodeSection({ base, summary, onSummary }: SectionProps) {
         <ErrorText error={setupError} />
       </Row>
       <Row label="Checks" hint={`Run in each repository when a code thread ends a turn that changed something; a failure is fixed before the turn finishes.`}>
-        {!checks.length && <p className="muted">No checks: {her()} runs what the repository asks.</p>}
+        {!checks.length && <p className="muted">No checks: {agentName()} runs what the repository asks.</p>}
         {checks.map((check, i) => <div className="command-rule check-row" key={i}>
           <input className="mono" aria-label="Check command" placeholder="npm test" autoFocus={!check} value={check} onChange={e => setChecks(checks.map((c, n) => n === i ? e.target.value : c))} />
           <button type="button" className="icon sm" aria-label={`Remove ${check || "check"}`} onClick={() => setChecks(checks.filter((_, n) => n !== i))}><Icon name="close" /></button>
@@ -622,7 +622,7 @@ function foldDismissed(): string[] {
 
 /**
  * Existing-work suggestions share the Suggested threads card's rows and actions. Nothing is folded until the dialog
- * confirms it. Which rows the dialog asks about is held by the conversation (`asked`, `setAsked`): her reply ending
+ * confirms it. Which rows the dialog asks about is held by the conversation (`asked`, `setAsked`): the agent's reply ending
  * replaces the live message holding this card with its stored copy, which mounts the card again.
  */
 export function FoldCard({ part, userId, pool, projectId, env, asked, setAsked }: { part: Extract<MessagePart, { type: "tool" }>; userId: string; pool: Pool; projectId: string; env?: ProjectEnv; asked?: number[]; setAsked: (rows?: number[]) => void }) {
@@ -635,7 +635,7 @@ export function FoldCard({ part, userId, pool, projectId, env, asked, setAsked }
   const tree = useLoad(() => get<ThreadSummary[]>(`${u(userId, "threads")}?all=1`).catch(() => [] as ThreadSummary[]), [base, part.toolCallId]);
   const summary = useLoad(() => get<ThreadSummary>(base), [base]);
   const project = useLoad(() => get<ThreadSettings>(`${base}/settings`), [base]);
-  // Kept in this browser only: no server action stores a dismissal. It outlasts the card mounting again when her reply ends.
+  // Kept in this browser only: no server action stores a dismissal. It outlasts the card mounting again when the agent's reply ends.
   const [dismissed, setDismissed] = useState(() => foldDismissed().includes(part.toolCallId));
   const dismiss = () => { setDismissed(true); try { localStorage.setItem(FOLD_DISMISSED, JSON.stringify([...foldDismissed().filter(id => id !== part.toolCallId), part.toolCallId].slice(-100))); } catch { /* kept for this visit only */ } };
   const started = env?.overview.started ?? {};

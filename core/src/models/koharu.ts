@@ -1,6 +1,6 @@
 // Headless Koharu on a model host (host/API.md, "Headless Koharu"; docs/briefs/headless-koharu.md): it reads the
-// text in a picture and letters the caller's translations back in. It never translates: Lyrica does, in her own
-// turn, so the host is sent only the picture and her finished lines. The host keeps a read's scan in memory for
+// text in a picture and letters the caller's translations back in. It never translates: the agent does, in its own
+// turn, so the host is sent only the picture and the finished lines. The host keeps a read's scan in memory for
 // 15 minutes, by its id; `letter` names that scan and the lines by their numbers. A read says what the picture is:
 // a comic's page, whose lines the host's OCR reads, or any other picture (a sign, a document, a photo), whose lines
 // come back as boxes with their crops, for the caller's vision model to read.

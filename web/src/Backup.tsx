@@ -3,7 +3,7 @@
 // passphrase… does. The browser reads only a file's first line; lyricad reads the rest.
 import { useEffect, useRef, useState } from "react";
 import { errorFrom, get, HttpError, post, u, type SettingsExportInfo, type SettingsFileHeader, type SettingsImported, type SettingsScope } from "./api.ts";
-import { her } from "./name.ts";
+import { agentName } from "./name.ts";
 import { Icon } from "./icons.tsx";
 import { Section } from "./Panel.tsx";
 import { firstLine, save } from "./Transfer.tsx";

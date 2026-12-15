@@ -10,7 +10,7 @@ import { NOT_NIXOS } from "../src/workspace/sudoers.ts";
 
 const line = (cmd: string) => `lyrica ALL=(root) NOPASSWD: ${cmd}`;
 
-describe("sudoers lines she offers", () => {
+describe("sudoers lines the agent offers", () => {
   it("keeps one command with fixed arguments, and warns where it can still reach root", () => {
     expect(checkSudoers([line("/usr/bin/systemctl restart lyrica-host-update.service")], "lyrica")).toEqual([{ line: line("/usr/bin/systemctl restart lyrica-host-update.service") }]);
     expect(checkSudoers([line("/usr/bin/docker compose pull")], "lyrica")[0]!.warning).toMatch(/container can mount the whole disk/);
@@ -27,7 +27,7 @@ describe("sudoers lines she offers", () => {
     refused(line("/usr/bin/python3.12 x.py"), /python3.12 runs anything/);
     refused(line("/usr/bin/vim /etc/hosts"), /vim runs anything/);
     refused(line("/usr/bin/systemctl restart *"), /wildcards/);
-    refused(line("ALL"), /ALL would let her run anything/);
+    refused(line("ALL"), /ALL would allow anything/);
     refused("lyrica ALL=(ALL) NOPASSWD: /usr/bin/true", /must start with/);
     refused("sam ALL=(root) NOPASSWD: /usr/bin/true", /must start with/);
     refused(line("systemctl restart nginx"), /absolute path/);
@@ -40,8 +40,8 @@ describe("sudoers lines she offers", () => {
     refused(line('/usr/bin/systemctl "" restart'), /quotes/);
     refused(line("/home/lyrica/bin/tool run"), /must be in \/usr\/bin/);
     refused(line("/usr/local/bin/sub/tool run"), /must be in \/usr\/bin/);
-    refused(line("/usr/bin/tee /tmp/x"), /a file she can change/);
-    refused(line("/usr/bin/cp /srv/../home/a /etc/x"), /a file she can change/);
+    refused(line("/usr/bin/tee /tmp/x"), /a file the agent can change/);
+    refused(line("/usr/bin/cp /srv/../home/a /etc/x"), /a file the agent can change/);
     refused(line("/usr/bin/vim.basic /etc/hosts"), /vim.basic runs anything/);
     refused(line("/usr/bin/systemd-run /usr/bin/id"), /systemd-run runs anything/);
     refused(line("/usr/sbin/chroot /"), /chroot runs anything/);
@@ -73,7 +73,7 @@ describe("a root step", () => {
     expect(() => runs("#!python3")).toThrow(/absolute path/);
     // No . or .. segment or // carries the path past the folder check.
     for (const first of ["#!/usr/bin/../../home/lyrica/x", "#!/nix/store/../../home/lyrica/x", "#!/usr/bin/./x", "#!/usr//bin/python3"]) expect(() => runs(first)).toThrow(/plain absolute path/);
-    // A root step's argument is a flag alone, for shells too: a path there would run her own file as root.
+    // A root step's argument is a flag alone, for shells too: a path there would run the agent's own file as root.
     for (const first of ["#!/bin/bash /home/lyrica/evil.sh", "#!/usr/bin/python3 /home/lyrica/x.py", "#!/usr/bin/perl -I/home/lyrica/lib"]) expect(() => runs(first)).toThrow(/only a flag/);
   });
 
@@ -93,9 +93,9 @@ describe("a root step", () => {
     const step = rootStep({ machine: "box", path: "/home/lyrica/x.sh", why: "w", sudoers: [l] }, Buffer.from("echo hi\n"), "lyrica", true);
     expect(step.sudoers?.map((s) => s.line)).toEqual([l]);
     expect(step.sudoersCommand).toBeUndefined();
-    // A module of its own: a second extraRules in her module, which may already have one, wouldn't evaluate.
+    // A module of its own: a second extraRules in the agent's module, which may already have one, wouldn't evaluate.
     expect(step.sudoersNixos).toBe([
-      "# A file of its own (her module may already set extraRules), added to the configuration's imports",
+      "# A file of its own (the agent's module may already set extraRules), added to the configuration's imports",
       "{",
       "  security.sudo.extraRules = [{",
       '    users = [ "lyrica" ];',
@@ -228,7 +228,7 @@ shift 4; exec "$@"
     const step = secretStep({ machine: "box", path, why: "w", secret: "Key" }, readFileSync(path));
     expect(step.command).toContain('&& /usr/bin/env python3 "$f"');
     expect(runCard(step.command, "cf-token-abc\n")).toBe("got 12 characters\n");
-    // Her own account runs a secret's script, so an interpreter in her home is fine there.
+    // The agent's own account runs a secret's script, so an interpreter in its home is fine there.
     expect(secretStep({ machine: "box", path, why: "w", secret: "Key" }, Buffer.from("#!/home/lyrica/venv/bin/python\nx\n")).command).toContain('&& /home/lyrica/venv/bin/python "$f"');
     rmSync(dir, { recursive: true, force: true });
   });

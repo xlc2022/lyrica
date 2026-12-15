@@ -1,10 +1,10 @@
 // Child threads and projects: the shapes lyricad and the threads tool share,
-// and her guidance about them. Pure, so it lives here rather than in the
+// and the agent's guidance about them. Pure, so it lives here rather than in the
 // extension (principle 8's budget).
 import type { PoolView } from "./store/memory.ts";
 import { SHARED, WORKDIR } from "./workspace/sandbox.ts";
 
-/** What a parent's message to its child starts with, so the child's thread can show it as hers. Only lyricad writes it. */
+/** What a parent's message to its child starts with, so the child's thread can show it as the agent's. Only lyricad writes it. */
 export const fromParent = (parentThreadId: string) => `[From t:${parentThreadId}]\n\n`;
 export const FROM_PARENT = /^\[From t:([^\]\s]+)\]\n\n/;
 /** Only lyricad writes an answer mark; the label remains a user's message. */
@@ -86,7 +86,7 @@ export const SECRET_OPTIONS = { run: 0, notNow: 1 } as const;
 
 const NOT_NOW = { label: "Not now", consequence: "Nothing runs. What waits on it gets said next." };
 
-/** The question a root step asks, for Notifications, the project card and her stored answer: from the call's arguments. */
+/** The question a root step asks, for Notifications, the project card and the stored answer: from the call's arguments. */
 export function rootAsk(args: unknown): Ask | undefined {
   const a = args as { machine?: unknown; why?: unknown } | null;
   if (typeof a?.machine !== "string" || !a.machine || typeof a.why !== "string") return undefined;
@@ -168,7 +168,7 @@ export interface ThreadStep { text: string; state: "done" | "doing" | "todo" }
 /** A checklist's length, and the characters a step keeps. */
 export const STEPS_LIMITS = { steps: 12, chars: 80 };
 
-/** Her guidance on the checklist. */
+/** The agent's guidance on the checklist. */
 export const STEPS_GUIDELINE = "On work of several steps that runs a while, keep this thread's checklist, which the person follows on its card instead of reading the thread: threads({ action: \"steps\", steps }), each step short, with its state (todo, doing or done). Set it when you start, update it as each step starts or finishes, and leave every step at its real end state when the work ends. Not for a quick answer.";
 
 /** A checklist as `threads` takes it: steps trimmed and cut to `STEPS_LIMITS.chars`, empty ones dropped. Refuses one that is too long. */
@@ -220,8 +220,8 @@ export function personWords(store: { latestEntries(threadId: string, limit: numb
 }
 
 /**
- * The person's latest message in this thread: its text, the answer alone when it answers one of her questions, and
- * empty when another mark heads it (another thread's message, a wake-up, a routine, a watch note): those are her own words.
+ * The person's latest message in this thread: its text, the answer alone when it answers one of the agent's questions, and
+ * empty when another mark heads it (another thread's message, a wake-up, a routine, a watch note): those are the agent's own words.
  */
 export function latestPersonWords(store: { lastEntry(threadId: string, roles?: string[]): { text: string } | undefined }, threadId: string): string {
   const text = store.lastEntry(threadId, ["user"])?.text ?? "";
@@ -266,7 +266,7 @@ export interface ThreadsLimits {
 
 export const DEFAULT_THREADS_LIMITS: ThreadsLimits = { perRequest: 3, cloudPerRequest: 6, concurrency: 32, siblingMessages: 3 };
 
-/** Her guidance in a thread that can start child threads, outside a project. */
+/** The agent's guidance in a thread that can start child threads, outside a project. */
 export const CHILD_THREAD_GUIDELINES = [
   "Use a subagent (delegate) when you need an answer to carry on and the task is bounded: searching, reading, reviewing, checking.",
   "Start a child thread (threads start) when the work is a stream of its own that outlasts this conversation, that the person may want to follow or steer, or that needs a long context of its own, such as \"I'll keep going on the homelab migration in its own thread.\" Say so, mentioning it.",
@@ -274,7 +274,7 @@ export const CHILD_THREAD_GUIDELINES = [
   "Child errors are reported. If a child ends without a report, you get its last reply once all waits clear or after an hour. Use threads read or threads stop.",
 ];
 
-/** Her guidance in a project chat: she coordinates, and the work happens in threads. Guidance, never a boundary. */
+/** The agent's guidance in a project chat: it coordinates, and the work happens in threads. Guidance, never a boundary. */
 export const PROJECT_CHAT_GUIDELINES = [
   "This is a project chat: you coordinate the project here, and the work happens in its threads. "
     + "Its folders and repositories are read-only to you here. Read them only to answer a quick question; start a thread for any change, and for any investigation or analysis beyond a couple of tool calls. Write no files of your own here, not even scratch files: the thread does that work, once.",
@@ -299,10 +299,10 @@ export const PROJECT_CHAT_GUIDELINES = [
     + "When it raises something, tell the person in a line or two what they must know or decide; never repeat their words back to them.",
 ];
 
-/** Told when she reads a child thread that is still working, and when she reads one again: its end wakes her, so waiting is no use. */
+/** Told when the agent reads a child thread that is still working, and when it reads one again: its end wakes the parent, so waiting is no use. */
 export const CHILD_WAKES = "When it ends, its report (or its last message) reaches you and wakes this thread, so you can end your turn now instead of waiting to read it again.";
 
-/** Her guidance in a project's thread. */
+/** The agent's guidance in a project's thread. */
 export const PROJECT_THREAD_GUIDELINES = [
   "Message the project chat (threads message to: \"parent\") once, when the work is done or you are truly blocked: the result, or what blocked you; after code work, name your branch and what isn't committed or pushed yet. No progress updates in between.",
   "When your first message carries the person's request in their own words, it is a part of its own, apart from the project chat's brief: the request is what they asked for; the brief is the chat's reading of it. Where they differ, the request is the person's words — build toward it, and tell the project chat of the difference.",
@@ -315,18 +315,18 @@ export const PROJECT_THREAD_GUIDELINES = [
   "In a shared repository, change and commit only the files your brief gives you; ask the thread that owns another file for what you need.",
 ];
 
-/** Her guidance on wake-ups, in every thread with the threads tool. */
+/** The agent's guidance on wake-ups, in every thread with the threads tool. */
 export const WAKEUP_GUIDELINE = "To come back at a set time without waiting in this turn, set a wake-up: threads later with minutes and a note to yourself. For something that ends on its own (a command, CI, a review), wait on it instead: a background command or threads watch tells you the moment it's done. "
   + "At that time the note starts a turn here, marked [Wake-up, set …]. One wakes only this thread; at most 3 wait at once and wake-ups and routines together fire at most 24 times a day.";
 
-/** Her guidance on CI wakes, where she can watch a pull request. */
+/** The agent's guidance on CI wakes, where it can watch a pull request. */
 export const WATCH_GUIDELINE = "A pull request you open is watched: when its checks finish on a head, or someone else reviews or comments, this thread wakes. "
   + "To watch one opened another way or earlier (yours by hand, or after its watch ended), use threads watch with pr (owner/repo#number).";
 
-/** Her guidance on recurring turns requested by the user. */
+/** The agent's guidance on recurring turns requested by the user. */
 export const ROUTINE_GUIDELINE = "Use threads routine for what the user asked to happen regularly; a one-off later is a wake-up. Give it a short title and a purpose description for the user, separate from its execution note. Edit labels without recreating the routine.";
 
-/** How she mentions a thread, in every thread: by ID, which the person sees as its current title. */
+/** How the agent mentions a thread, in every thread: by ID, which the person sees as its current title. */
 export const MENTION_GUIDELINE = "Mention a thread as [t:<id>] and a message as [e:<id>#<n>]: the person sees the thread's current title, linked, so don't write the title beside it. A person may name a thread by its title; use its ID when you mention it.";
 
 /**

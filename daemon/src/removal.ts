@@ -3,7 +3,7 @@ import { callArgs, sha256, type ExecutionTarget, type FileChange, type FileChang
 import type { RemovalPlan } from "./api.ts";
 import { toMessages } from "./messages.ts";
 
-// What removing turns leaves behind, and undoing it: files her write and edit
+// What removing turns leaves behind, and undoing it: files the agent's write and edit
 // calls made or changed (deleted or put back, unless something changed them
 // since), uploads only the removed messages mention, git branches made in
 // those turns, and the commands they ran (listed, not tracked).
@@ -63,7 +63,7 @@ export async function removalPlan(c: RemovalContext): Promise<RemovalPlan & { ch
   }
   const target = c.target;
 
-  // Files: the first change says what the file was before; the last, what she left.
+  // Files: the first change says what the file was before; the last, what the agent left.
   const byFile = new Map<string, FileChange[]>();
   for (const ch of changes) byFile.set(fileId(ch.target, ch.path), [...(byFile.get(fileId(ch.target, ch.path)) ?? []), ch]);
   for (const [id, list] of byFile) {
@@ -88,7 +88,7 @@ export async function removalPlan(c: RemovalContext): Promise<RemovalPlan & { ch
     }
   }
 
-  // Branches: made by her commands in the sandbox, or her subagents' worktree branches.
+  // Branches: made by the agent's commands in the sandbox, or its subagents' worktree branches.
   const candidates: { repo: string; pattern: string }[] = [];
   for (const cmd of bash.filter((x) => !x.args.machine).map((x) => String(x.args.command))) {
     for (const m of cmd.matchAll(NEW_BRANCH)) {
@@ -145,7 +145,7 @@ export async function applyRemoval(plan: RemovalPlan & { changes: FileChange[] }
 
 /**
  * The threads the removed entries' `threads` calls reached, by the IDs their results name: those a `start` made,
- * and those a `message` went to. What she told them would come back to her in their reports.
+ * and those a `message` went to. What the agent told them would come back to it in their reports.
  */
 export function threadsReached(removed: Entry[]): { started: Set<string>; messaged: Set<string> } {
   // In order, so a result pairs with the latest call of its ID (models reuse IDs across replies).

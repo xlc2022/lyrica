@@ -5,7 +5,7 @@ import {
   type JsonRpcId, type JsonRpcMessage, type McpTransport,
 } from "@earendil-works/pi-mcp";
 
-// MCP servers she reaches (DESIGN.md, "MCP servers"), through Pi's own
+// MCP servers the agent reaches (DESIGN.md, "MCP servers"), through Pi's own
 // client: remote ones over streamable HTTP, and local ones, a program started
 // in the thread's sandbox and spoken to on its pipes (docs/workspace.md, "MCP servers").
 // Lyrica writes no protocol code; this file holds the two transports every

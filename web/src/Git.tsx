@@ -10,7 +10,7 @@ import {
 import { CopyButton } from "./CopyButton.tsx";
 import { Icon } from "./icons.tsx";
 import { duration } from "./Machines.tsx";
-import { her } from "./name.ts";
+import { agentName } from "./name.ts";
 import { href } from "./route.ts";
 import type { ShellContext } from "./Shell.tsx";
 import { ConfirmDialog, ErrorText, useAction, useDismiss, useLoad } from "./ui.tsx";
@@ -46,7 +46,7 @@ function facts(a: GitAccountInfo) {
   return <>{a.host} · {a.pool} · {KINDS[a.kind]} · {a.account}</>;
 }
 
-/** The dialog's sentence for a private account whose host is outside her network. */
+/** The dialog's sentence for a private account whose host is outside the operator's network. */
 const offNetworkSentence = (name: string) => `${name}'s host is outside your network, so a private thread's code would leave it.`;
 
 export function GitAccountsSection({ ctx }: { ctx: ShellContext }) {
@@ -126,7 +126,7 @@ function GitDrawer({ userId, account, onSaved, onRemoved, onChanged, onClose }: 
   const ready = adding
     ? !!(form.name.trim() && form.host.trim() && form.account.trim() && form.token.trim())
     : replacing ? !!form.token.trim() : Object.keys(change).length > 0;
-  // A private host outside her network is refused until its dialog is confirmed.
+  // A private host outside the operator's network is refused until its dialog is confirmed.
   const outside = (err: unknown) => err instanceof HttpError && /outside your network/.test(err.message);
   const save = (offNetworkConfirmed = false) => run(async () => {
     try {
