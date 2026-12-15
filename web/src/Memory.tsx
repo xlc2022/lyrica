@@ -1,113 +1,95 @@
-// The memory browser, read like a notebook (DESIGN.md Memory, docs/ux.md §6):
-// a browse pane by layer with search above it, and the memory beside it, its
-// citations reading as titles that preview on hover, Came from and Used in
-// with the citing sentence, history as word differences, editing in place.
-// Everything comes from the owner view through lyricad; titles, previews and
-// differences live in React state, never in browser storage.
+// The Memory page (docs/ux.md §6, "Memory"; docs/memory.md): one scope at a time (General, Private, or a project),
+// its pages listed beside the page being read, each page its short lines with the message each came from, and
+// every line edited, restored or deleted in place. Everything comes from the owner view through lyricad; text lives
+// in React state, never in browser storage.
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { Components } from "react-markdown";
 import {
-  del, get, patch, post, u,
-  type Display, type MemoryDetail, type MemoryExport, type MemoryImportResult, type MemoryHistory, type MemoryHit, type MemoryKind, type MemoryLink, type MemoryOverview, type MemoryRevision, type MemoryUse, type Pool, type ThreadSummary, type UserMap,
+  del, get, patch, post, threadPath, u,
+  type Display, type MemoryDetail, type MemoryFind, type MemoryHistory, type MemoryHit, type MemoryItem, type MemoryLink, type MemoryOverview, type MemoryRevision, type Pool, type ThreadSummary, type UserMap,
 } from "./api.ts";
 import { HistoryHead, HistoryList } from "./History.tsx";
 import { Icon } from "./icons.tsx";
-import { agentName } from "./name.ts";
-import { CITATION_GROUP, dateWord, firstWords, KIND_WORD, linkCitations, longDate, parseRef, plainCitations, plainWords, poolWord, wordDiff, wordFor, type Word } from "./memory.ts";
+import { JUMP_KEY, keep } from "./links.ts";
+import { KIND_WORD, dateWord, linkCitations, longDate, plainWords, poolWord, wordDiff, type Word } from "./memory.ts";
 import { fromEditable, readable, readableLinks, toEditable } from "./mentions.ts";
-import { go, href, idHref, parse, type Route } from "./route.ts";
+import { go, href, type Route } from "./route.ts";
 import { Main, PageHead, usePanel, type ShellContext } from "./Shell.tsx";
-import { clock, ConfirmDialog, dateText, ErrorText, hidden, Prose, shortTime, useAction, useDismiss, useLoad } from "./ui.tsx";
+import { ImportMemory } from "./Transfer.tsx";
+import { clock, ConfirmDialog, dateText, Dialog, ErrorText, hidden, Prose, useAction, useDismiss, useLoad } from "./ui.tsx";
 
-type Layer = "page" | "wake" | "journal" | "entry";
-/** The layers; Recent is the messages sleep hasn't tidied yet. */
-const LAYERS: { layer: Layer; label: string; tip?: string }[] = [
-  { layer: "page", label: "Pages" }, { layer: "wake", label: "WAKE" }, { layer: "journal", label: "Journal" },
-  { layer: "entry", label: "Recent", tip: "Messages not yet slept on. Sleep adds to the pages what they leave out." },
-];
-const PAGE_SIZE = 40;
-type Sort = "changed" | "added" | "oldest" | "used" | "title";
-/** Each layer's orders, the first its default; WAKE is one memory and the Journal a one-entry preview, so neither sorts. */
-const SORTS: Partial<Record<Layer, { sort: Sort; label: string }[]>> = {
-  page: [{ sort: "changed", label: "Last changed" }, { sort: "added", label: "Newest" }, { sort: "oldest", label: "Oldest" }, { sort: "used", label: "Most used" }, { sort: "title", label: "Title" }],
-  entry: [{ sort: "changed", label: "Newest" }, { sort: "oldest", label: "Oldest" }],
-};
-const SORT_TIP = "Most used: times reached in the last 31 days.";
-/** The order picked for each layer, kept in this browser: a word per layer, nothing of memory. */
-const SORT_KEY = "lyrica.memory.sort";
-function storedSorts(): Partial<Record<Layer, Sort>> {
-  try { const v = JSON.parse(localStorage.getItem(SORT_KEY) ?? "{}") as unknown; return v && typeof v === "object" ? v as Partial<Record<Layer, Sort>> : {}; } catch { return {}; }
-}
-const LINEAGE_PREVIEW = 4;
+/** A scope: a pool outside projects, or one project of it. */
+export interface Scope { pool: Pool; project?: string }
+type Layer = "page" | "wake" | "journal";
+const LAYERS: { layer: Layer; label: string }[] = [{ layer: "page", label: "Pages" }, { layer: "wake", label: "WAKE" }, { layer: "journal", label: "Journal" }];
+type Sort = "changed" | "title";
+const SORTS: { sort: Sort; label: string }[] = [{ sort: "changed", label: "Last changed" }, { sort: "title", label: "Title" }];
+const LIST_SIZE = 100;
+/** MEMORY_CAPS until the overview answers. */
+const CAPS = { line: 500, page: 16000, about: 16000, index: 25000 };
+const ABOUT_USER = "p:about-user";
 
-/** Titles of memories read in this visit, for the panel's breadcrumb; nothing of a memory's text. */
+/** Titles of pages read in this visit, for the panel's breadcrumb; nothing of a memory's text. */
 const TITLES = new Map<string, string>();
 export const memoryTitle = (pool: Pool, id: string) => TITLES.get(`${pool}/${id}`);
 
-/** A memory's name: its title, or for a line or message its first words, WAKE, or the journal entry's day. */
-function nameOf(kind: MemoryKind, title: string | undefined, text: string, at: string): string {
-  if (title) return title;
-  if (kind === "wake") return "WAKE";
-  if (kind === "journal") return longDate(at);
-  return firstWords(text) || "an empty memory";
-}
-
-const cap = (w: string) => w[0]!.toUpperCase() + w.slice(1);
-/** "Wed 11 Nov 06:44": the day and the time, the way the rest of the interface says them. */
-const fullTime = (iso: string) => `${dateText(iso, { weekday: "short", day: "numeric", month: "short" }).replace(",", "")} ${clock(iso)}`;
-const POOL_TIP: Record<Pool, string> = {
-  general: "General memory: written from general threads, and read in every thread.",
-  private: "Private memory: written and read only in private threads, never by a cloud model.",
-};
-const KIND_TIP: Partial<Record<MemoryKind, string>> = {
-  page: "What the agent knows about one subject, one short line for each fact.",
-  line: "One fact the agent learned, on its page, with the message behind it.",
-  wake: "WAKE is read first in every conversation.",
-  journal: "What the agent wrote about one day.",
-  entry: "A message not yet slept on.",
-};
-const INSTRUCTIONS_TIP = "Read by every thread of the project. Never changed by sleep.";
+/** "13 Dec 09:12": the day and the time, the way the rest of the interface says them. */
+const stamp = (iso: string) => `${dateText(iso, { day: "numeric", month: "short" })} ${clock(iso)}`;
+const plural = (n: number, one: string, many = `${one}s`) => <><span className="num">{n.toLocaleString()}</span> {n === 1 ? one : many}</>;
+/** A page's size as the store counts it: each line as "- text", one per row. */
+const pageSize = (lines: readonly { text: string }[]) => lines.reduce((n, l, i) => n + l.text.length + 2 + (i ? 1 : 0), 0);
+const sameScope = (a: Scope, b: Scope) => a.pool === b.pool && (a.project ?? "") === (b.project ?? "");
+const scopeQuery = (s: Scope) => `pool=${s.pool}&project=${encodeURIComponent(s.project ?? "")}`;
 
 /** Who wrote a version: you, another user by name, sleep, or the agent. */
 function authorWord(author: string, userId: string, users: UserMap): string {
   const who = /^user:(.+)$/.exec(author)?.[1];
   if (who) return who === userId ? "you" : users[who]?.displayName ?? "another user";
-  return author === "sleep" ? "sleep" : author === "lyrica" ? agentName() : author;
+  return author === "sleep" ? "sleep" : "the agent";
 }
 
-/** The project whose page `id` is (`p:project-<id>`, as the store names it), from the thread list. */
-function findProject(threads: ThreadSummary[], pool: Pool, id: string): ThreadSummary | undefined {
-  for (const t of threads) {
-    if (t.project && t.pool === pool && id === `p:project-${t.id.toLowerCase().replace(/[^a-z0-9]+/g, "-")}`) return t;
-    const c = findProject(t.children, pool, id);
-    if (c) return c;
+/** Every project of the thread list, children's included, for the Scope select. */
+function projectsOf(threads: ThreadSummary[]): ThreadSummary[] {
+  return threads.flatMap((t) => [...(t.project ? [t] : []), ...projectsOf(t.children)]);
+}
+
+/** The words of `query` marked in `text`, as a search hit shows them. */
+function Marked({ text, query }: { text: string; query: string }) {
+  const words = query.toLowerCase().split(/\s+/).map((w) => w.replace(/[^\p{L}\p{N}]/gu, "")).filter((w) => w.length > 1);
+  if (!words.length) return <>{text}</>;
+  const parts: ReactNode[] = [];
+  // Whole words only, checked one by one: no pattern runs over the text.
+  for (const [i, piece] of (text.match(/[\p{L}\p{N}]+|[^\p{L}\p{N}]+/gu) ?? []).entries()) {
+    const lower = piece.toLowerCase();
+    parts.push(words.some((w) => lower.startsWith(w)) ? <mark key={i}>{piece}</mark> : piece);
   }
-  return undefined;
+  return <>{parts}</>;
 }
 
-/** What the browse pane shows: the layer. */
-interface Browsing { layer: Layer }
-
-export function Memory({ ctx, pool, id }: { ctx: ShellContext; pool?: Pool; id?: string }) {
+export function Memory({ ctx, pool, id, project }: { ctx: ShellContext; pool?: Pool; id?: string; project?: string }) {
   const userId = ctx.user.id;
   const display = ctx.me.display;
   const inPanel = !!usePanel();
-  const [adding, setAdding] = useState(false);
-  /** Bumped after this page adds, imports, changes or deletes a memory, so the lists and counts read again at once. */
+  const firstPool: Pool = pool ?? (display.showGeneral || !display.showPrivate ? "general" : "private");
+  const [scope, setScope] = useState<Scope>({ pool: firstPool, ...(project ? { project } : {}) });
+  // The address names the scope when no page is open; an open page names its own (onScope).
+  useEffect(() => { if (!id) setScope({ pool: firstPool, ...(project ? { project } : {}) }); }, [id, firstPool, project]);
+  /** Bumped after this page changes memory, so the list and counts read again at once. */
   const [edits, setEdits] = useState(0);
   const edited = useCallback(() => setEdits((n) => n + 1), []);
-  const [browsing, setBrowsing] = useState<Browsing>({ layer: "page" });
-  const [title, setTitle] = useState<string>();
-  /** The memories read in turn by following links inside one, for the page's own breadcrumb. */
-  const [trail, setTrail] = useState<{ pool: Pool; id: string; title: string }[]>([]);
-  const overview = useLoad(() => get<MemoryOverview>(u(userId, "memory")), [userId, display.showGeneral, display.showPrivate, edits], [ctx.changed]);
-  useEffect(() => { if (!id) setTitle(undefined); }, [id]);
+  const [making, setMaking] = useState(false);
+  useEffect(() => setMaking(false), [id]);
+  const [dialog, setDialog] = useState<"export" | { file: File }>();
+  const picker = useRef<HTMLInputElement>(null);
+  const overview = useLoad(() => get<MemoryOverview>(`${u(userId, "memory")}?${scopeQuery(scope)}`), [userId, scope.pool, scope.project, display.showGeneral, display.showPrivate, edits], [ctx.changed]);
+  const caps = overview.data?.caps ?? CAPS;
+  const onScope = useCallback((s: Scope) => setScope((was) => (sameScope(was, s) ? was : s)), []);
 
-  const reading = !!(id && pool) || adding;
-  const detail = adding ? <AddMemory userId={userId} onImported={edited} onDone={(d) => { setAdding(false); if (d) edited(); if (d) go({ page: "memory", userId, pool: d.item.pool, id: d.item.id }); }} />
-    : id && pool && hidden(display, pool) ? <p className="muted empty">{poolWord(pool)} is hidden. Turn on {poolWord(pool)} in the Sort menu to see it.</p>
-    : id && pool ? <Detail key={`${pool}/${id}`} ctx={ctx} pool={pool} id={id} onTitle={setTitle} onEdited={edited} />
-    : <p className="muted empty">Pick a memory to read it, or search.</p>;
+  const reading = !!(id && pool) || making;
+  const detail = making ? <NewPage userId={userId} scope={scope} onDone={(made) => { setMaking(false); if (made) { edited(); go({ page: "memory", userId, pool: made.pool, id: made.id }); } }} />
+    : id && pool && hidden(display, pool) ? <p className="muted empty">{poolWord(pool)} hidden. Shown from the Sort menu of the thread list.</p>
+    : id && pool ? <Reader key={`${pool}/${id}`} ctx={ctx} pool={pool} id={id} caps={caps} onScope={onScope} onEdited={edited} />
+    : <p className="muted empty">No page open.</p>;
 
   if (inPanel) {
     return (
@@ -117,302 +99,479 @@ export function Memory({ ctx, pool, id }: { ctx: ShellContext; pool?: Pool; id?:
       </Main>
     );
   }
-
-  // A link inside the memory opens the next one in place, and the breadcrumb grows; a crumb goes back to that one.
-  const follow = (e: React.MouseEvent) => {
-    if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
-    const a = (e.target as Element).closest("a[href^='#/u/']");
-    if (!a) return;
-    const to = parse(a.getAttribute("href")!);
-    if (to.page !== "memory" || !to.pool || !to.id) return;
-    const crumb = (a as HTMLElement).dataset.crumb;
-    if (crumb !== undefined) setTrail(trail.slice(0, Number(crumb)));
-    else if (id && pool && title) setTrail([...trail, { pool, id, title }]);
-  };
-  const facts = overview.data && (
-    <><span className="num">{overview.data.pages}</span> {overview.data.pages === 1 ? "page" : "pages"} · <span className="num">{overview.data.lines}</span> {overview.data.lines === 1 ? "line" : "lines"}
-      {overview.data.slept && <> · slept <span className="num">{shortTime(overview.data.slept)}</span></>}</>
-  );
+  const facts = overview.data && <>{plural(overview.data.pages, "page")} · {plural(overview.data.lines, "line")}</>;
   return (
     <Main className="main memory">
       <PageHead ctx={ctx} title="Memory" facts={facts}>
-        <button type="button" className="sm" onClick={() => { setAdding(true); go({ page: "memory", userId }); }}><Icon name="plus" /><span className="long">Add a memory</span></button>
+        <div className="head-actions mem-actions">
+          <button type="button" className="sm" aria-label="New page" title="New page" onClick={() => setMaking(true)}><Icon name="plus" /><span className="long">New page</span></button>
+          {/* A project's memory travels in the project's own export. */}
+          {!scope.project && (
+            <MoreMenu label="Memory actions">
+              <button type="button" role="menuitem" onClick={() => setDialog("export")}>Export…</button>
+              <button type="button" role="menuitem" onClick={() => picker.current?.click()}>Import…</button>
+            </MoreMenu>
+          )}
+          <input ref={picker} type="file" hidden aria-label="Memory file" accept=".lyrica"
+            onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; if (f) setDialog({ file: f }); }} />
+        </div>
       </PageHead>
       <div className="mem" data-reading={reading}>
-        <Browse ctx={ctx} current={id} edits={edits} onEdited={edited} browsing={browsing} onBrowse={setBrowsing} onPick={() => { setTrail([]); setAdding(false); }} />
-        <div className="mem-read" onClick={follow}>
-          {reading && <a className="sm mem-back" href={href({ page: "memory", userId })}><Icon name="back" />Memory</a>}
-          {trail.length > 0 && id && (
-            <nav className="crumbs" aria-label="Opened from">
-              {trail.map((c, i) => <a key={i} href={href({ page: "memory", userId, pool: c.pool, id: c.id })} data-crumb={i}>{c.title}</a>)}
-            </nav>
-          )}
+        <Browse ctx={ctx} scope={scope} current={id} edits={edits} />
+        <div className="mem-read">
+          {reading && <a className="sm mem-back" href={href({ page: "memory", userId, pool: scope.pool, ...(scope.project ? { project: scope.project } : {}) })}><Icon name="back" />Memory</a>}
           {detail}
         </div>
       </div>
+      {dialog === "export" && <ExportMemory userId={userId} pool={scope.pool} counts={overview.data} onClose={() => setDialog(undefined)} />}
+      {dialog && dialog !== "export" && <ImportMemory userId={userId} file={dialog.file} onImported={edited} onClose={() => setDialog(undefined)} />}
     </Main>
   );
 }
 
-/** The browse pane: search, the layer segment, the filters row, and the list, newest first and paged. */
-function Browse({ ctx, current, edits, browsing, onBrowse, onPick, onEdited }: { ctx: ShellContext; current?: string; edits: number; onEdited: () => void; browsing: Browsing; onBrowse: (b: Browsing) => void; onPick: () => void }) {
+/** The browse pane: Scope, search, the layer segment, Sort, and the list in its groups. */
+function Browse({ ctx, scope, current, edits }: { ctx: ShellContext; scope: Scope; current?: string; edits: number }) {
   const userId = ctx.user.id;
   const { display } = ctx.me;
   const [q, setQ] = useState("");
   const [query, setQuery] = useState("");
-  const [pool, setPool] = useState<"" | Pool>("");
-  const [userOnly, setUserOnly] = useState(false);
-  const [sorts, setSorts] = useState(storedSorts);
-  /** How many pages More has opened, for this search. */
-  const [paged, setPaged] = useState({ search: "", pages: 1 });
-  const [sel, setSel] = useState<string[]>([]);
-  const [forgetting, setForgetting] = useState(false);
-  const [left, setLeft] = useState(0);
-  const [run, busy, error] = useAction();
-  const { layer } = browsing;
-  useEffect(() => {
-    const t = setTimeout(() => setQuery(q.trim()), 200);
-    return () => clearTimeout(t);
-  }, [q]);
+  const [layer, setLayer] = useState<Layer>("page");
+  const [sort, setSort] = useState<Sort>("changed");
+  useEffect(() => { const t = setTimeout(() => setQuery(q.trim()), 250); return () => clearTimeout(t); }, [q]);
+  // A project has pages only.
+  useEffect(() => { if (scope.project) setLayer("page"); }, [scope.project]);
+  const shown = query ? undefined : layer;
+  const list = useLoad(async () => {
+    if (!shown) return [];
+    const params = `kinds=${shown}&pool=${scope.pool}&limit=${LIST_SIZE}${shown === "page" ? `&project=${encodeURIComponent(scope.project ?? "")}${sort === "title" ? "&sort=title" : ""}` : ""}`;
+    return get<MemoryHit[]>(`${u(userId, "memory", "search")}?${params}`);
+  }, [userId, scope.pool, scope.project, shown, sort, display.showGeneral, display.showPrivate, edits], [ctx.changed]);
+  const found = useLoad(async () => (query ? get<MemoryFind>(`${u(userId, "memory", "find")}?q=${encodeURIComponent(query)}&${scopeQuery(scope)}`) : undefined),
+    [userId, query, scope.pool, scope.project, edits]);
 
-  const params = new URLSearchParams();
-  if (query) params.set("q", query);
-  params.set("kinds", query ? "line" : layer);
-  if (pool) params.set("pool", pool);
-  if (userOnly) params.set("origin", "user");
-  const sorting = query ? undefined : SORTS[layer];
-  const sort: Sort = sorting?.find((o) => o.sort === sorts[layer])?.sort ?? "changed";
-  if (sort !== "changed") params.set("sort", sort);
-  const pickSort = (next: Sort) => {
-    const all = { ...sorts, [layer]: next };
-    setSorts(all);
-    try { localStorage.setItem(SORT_KEY, JSON.stringify(all)); } catch { /* kept for this visit only */ }
+  const projects = projectsOf(ctx.threads).filter((t) => !hidden(display, t.pool));
+  const scopeValue = scope.project ? `${scope.pool}:${scope.project}` : scope.pool;
+  const pickScope = (value: string) => {
+    const [p, ...rest] = value.split(":");
+    const project = rest.join(":");
+    go({ page: "memory", userId, pool: p as Pool, ...(project ? { project } : {}) });
   };
-  const journalPreview = !query && layer === "journal";
-  // The preview shows one entry; it asks for two so a second proves there is more to open.
-  params.set("limit", String(journalPreview ? 2 : PAGE_SIZE));
-  const search = params.toString();
-  const pages = paged.search === search ? paged.pages : 1;
-  // Every page opened so far is read again when anything changes (here, in another tab, or by the agent), so a deleted
-  // memory leaves the list at once wherever it was. `more` says whether a further page may exist. Last changed and
-  // Recent page on from the last row's time (Recent's Oldest forwards from it), the other orders by count.
-  const hits = useLoad(async () => {
-    const all: MemoryHit[] = [];
-    for (let n = 0; n < pages; n++) {
-      const last = all.at(-1)?.updatedAt;
-      if (n && !last) break;
-      const from = !n ? "" : sort === "changed" ? `&before=${encodeURIComponent(last!)}` : layer === "entry" ? `&after=${encodeURIComponent(last!)}` : `&offset=${all.length}`;
-      const next = await get<MemoryHit[]>(`${u(userId, "memory", "search")}?${search}${from}`);
-      all.push(...next);
-      if (next.length < PAGE_SIZE) return { rows: all, more: false };
-    }
-    return { rows: all, more: true };
-  }, [userId, search, pages, display.showGeneral, display.showPrivate, edits], [ctx.changed]);
-  useEffect(() => { setSel([]); setLeft(0); }, [search]);
-  // A memory deleted elsewhere drops out of the selection too.
-  useEffect(() => {
-    if (!hits.data) return;
-    const shown = new Set(hits.data.rows.map((h) => `${h.pool}/${h.id}`));
-    setSel((s) => (s.every((k) => shown.has(k)) ? s : s.filter((k) => shown.has(k))));
-  }, [hits.data]);
-
-  const rows = hits.data?.rows ?? [];
-  const shownRows = journalPreview ? rows.slice(0, 1) : rows;
-  const canPage = !query && !journalPreview && hits.data?.more;
-  const page = () => setPaged({ search, pages: pages + 1 });
-  const key = (h: MemoryHit) => `${h.pool}/${h.id}`;
-  // Ctrl- or Cmd-click adds to the selection, Shift-click takes everything between (as in the Files panel).
-  const select = (e: React.MouseEvent, h: MemoryHit) => {
-    const k = key(h);
-    if (e.shiftKey && sel.length) {
-      const keys = rows.map(key);
-      const [a, b] = [keys.indexOf(sel.at(-1)!), keys.indexOf(k)].sort((x, y) => x - y) as [number, number];
-      setSel([...new Set([...sel, ...keys.slice(a, b + 1)])]);
-    } else setSel(sel.includes(k) ? sel.filter((x) => x !== k) : [...sel, k]);
-  };
-  const forget = () => run(async () => {
-    const byPool = new Map<Pool, string[]>();
-    for (const k of sel) { const [p, ...rest] = k.split("/"); byPool.set(p as Pool, [...(byPool.get(p as Pool) ?? []), rest.join("/")]); }
-    for (const [p, ids] of byPool) await post(u(userId, "memory", p, "forget"), { ids });
-    setSel([]); setForgetting(false);
-    onEdited();
-    if (sel.some((k) => k.endsWith(`/${current}`))) go({ page: "memory", userId });
-  });
-
-  const exportSel = () => run(async () => {
-    const out = await download(userId, sel.map((k) => { const [p, ...rest] = k.split("/"); return { pool: p as Pool, id: rest.join("/") }; }));
-    setLeft(out.skipped);
-  });
-
-  /** The row's date: when it was written while the list is ordered by that, else its last change. */
-  const when = (h: MemoryHit) => (sort === "added" || sort === "oldest") && layer !== "entry" ? h.createdAt ?? h.updatedAt : h.updatedAt;
-  const line = (h: MemoryHit): ReactNode => {
-    const kind = query ? `${KIND_WORD[h.kind]} · ` : "";
-    if (h.kind === "line") return <>{[h.origin === "user" && "added by you", h.snippet].filter(Boolean).join(" · ")}</>;
-    if (h.kind === "page") return <>{kind}{[h.origin === "user" && "added by you", h.snippet].filter(Boolean).join(" · ")}</>;
-    return <>{kind}{h.title ? h.snippet : firstWords(h.snippet, 90)}</>;
-  };
+  const row = (h: MemoryHit) => (
+    <a key={`${h.pool}/${h.id}`} href={href({ page: "memory", userId, pool: h.pool, id: h.id })} aria-current={current === h.id ? "true" : undefined}>
+      <span className="t"><span>{h.kind === "wake" ? "WAKE" : h.kind === "journal" ? longDate(h.updatedAt ?? "") : h.title}</span>{h.updatedAt && <span className="when num">{dateWord(h.updatedAt)}</span>}</span>
+      {h.snippet && <span className="s">{h.snippet}</span>}
+    </a>
+  );
+  // The journal shows its newest entry; Show all opens the rest on Journal history.
+  const all = list.data ?? [];
+  const rows = layer === "journal" ? all.slice(0, 1) : all;
+  const always = rows.filter((h) => h.always), others = rows.filter((h) => !h.always);
   return (
-    <section className="mem-pane" aria-label="Browse memory" onClick={(e) => { if ((e.target as Element).closest("a")) onPick(); }}>
+    <section className="mem-pane" aria-label="Browse memory">
+      <select aria-label="Scope" className="mem-scope" value={scopeValue} onChange={(e) => pickScope(e.target.value)}>
+        {!hidden(display, "general") && <option value="general">General</option>}
+        {!hidden(display, "private") && <option value="private">Private</option>}
+        {projects.length > 0 && (
+          <optgroup label="Projects">
+            {projects.map((t) => <option key={`${t.pool}:${t.id}`} value={`${t.pool}:${t.id}`}>{t.title || "New project"}{t.pool === "private" ? " · private" : ""}</option>)}
+          </optgroup>
+        )}
+      </select>
       <input type="search" aria-label="Search memory" placeholder="Search memory" value={q} onChange={(e) => setQ(e.target.value)} />
-      <div className="seg" role="group" aria-label="Layer">
-        {LAYERS.map((l) => <button key={l.layer} type="button" aria-pressed={!query && layer === l.layer} title={l.tip} onClick={() => { setQ(""); onBrowse({ layer: l.layer }); }}>{l.label}</button>)}
-      </div>
-      <div className="mem-filters">
-        <div className="mem-selects">
-          <select aria-label="Pool" value={pool} onChange={(e) => setPool(e.target.value as "" | Pool)}>
-            <option value="">Both pools</option>
-            <option value="general">General</option>
-            <option value="private">Private</option>
-          </select>
-          {sorting && (
-            <select aria-label="Sort" title={SORT_TIP} value={sort} onChange={(e) => pickSort(e.target.value as Sort)}>
-              {sorting.map((o) => <option key={o.sort} value={o.sort}>{o.label}</option>)}
-            </select>
-          )}
-        </div>
-        <label className="check"><input type="checkbox" checked={userOnly} onChange={(e) => setUserOnly(e.target.checked)} /> User introduced</label>
-      </div>
-      <ErrorText error={hits.error || error} />
-      {journalPreview && <HistoryHead to={{ page: "history", userId, kind: "journal", ...(pool ? { pool } : {}) }} count={hits.data?.rows.length} />}
-      <div className="mem-list" aria-label={query ? "Search results" : LAYERS.find((l) => l.layer === layer)!.label} data-selecting={sel.length > 0 || undefined}>
-        {shownRows.map((h) => (
-          <a key={key(h)} href={href({ page: "memory", userId, pool: h.pool, id: h.page ?? h.id })} aria-current={current === (h.page ?? h.id) ? "true" : undefined} className={sel.includes(key(h)) ? "sel" : undefined}
-            onClick={(e) => { if (e.ctrlKey || e.metaKey || e.shiftKey) { e.preventDefault(); e.stopPropagation(); select(e, h); } }}>
-            <span className="t"><span>{nameOf(h.kind, h.title, h.snippet, h.updatedAt ?? "")}</span>{when(h) && <span className="when num">{shortTime(when(h)!)}</span>}</span>
-            <span className="s"><span className={`kind ${h.pool}`}>{h.pool}</span>{line(h)}</span>
-          </a>
-        ))}
-        {hits.data && !rows.length && <p className="muted empty">{query ? "Nothing found." : layer === "wake" ? "No WAKE yet." : layer === "journal" ? "No journal yet." : layer === "page" ? "No pages yet." : "Nothing since the last sleep."}</p>}
-        {canPage && <div className="more-row"><button type="button" className="sm" disabled={busy} onClick={page}>More</button></div>}
-      </div>
-      {sel.length > 0 && (
-        <div className="selbar" role="toolbar" aria-label="Selection">
-          <span><span className="num">{sel.length}</span> selected</span>
-          <button type="button" className="sm" disabled={busy} title={EXPORT_TIP} onClick={exportSel}>Export</button>
-          <button type="button" className="sm danger" onClick={() => setForgetting(true)}>Forget…</button>
-          <button type="button" className="icon sm" aria-label="Clear the selection" onClick={() => { setSel([]); setLeft(0); }}><Icon name="close" /></button>
+      {found.data?.wordsOnly && (
+        <p className="warnline" role="status">Embeddings model not answering. Searching by words only. <a href={href({ page: "models", userId, tab: "tasks" })}>Models</a></p>
+      )}
+      {!query && !scope.project && (
+        <div className="seg" role="group" aria-label="Layer">
+          {LAYERS.map((l) => <button key={l.layer} type="button" aria-pressed={layer === l.layer} onClick={() => setLayer(l.layer)}>{l.label}</button>)}
         </div>
       )}
-      {left > 0 && sel.length > 0 && <p className="meta muted">{left === sel.length ? "Only pages can be exported." : <><span className="num">{left}</span> left out: only pages can be exported.</>}</p>}
-      {forgetting && (
-        <ConfirmDialog title={`Forget ${sel.length === 1 ? "this memory" : `these ${sel.length} memories`}?`} confirm="Forget" danger onCancel={() => setForgetting(false)} onConfirm={forget}
-          sentence="Each is deleted for good, leaving a marker with only its ID so sleep doesn't learn it again. A page goes with every line on it." />
+      {!query && layer === "page" && (
+        <label className="mem-sort">Sort
+          <select value={sort} onChange={(e) => setSort(e.target.value as Sort)}>{SORTS.map((o) => <option key={o.sort} value={o.sort}>{o.label}</option>)}</select>
+        </label>
+      )}
+      <ErrorText error={list.error || found.error} />
+      {query ? (
+        <div className="mem-list" aria-label="Search results">
+          {found.data && <>
+            <div className="eyebrow">{plural(found.data.lines.length, "line")}</div>
+            {found.data.lines.map((h) => (
+              <a key={h.id} href={href({ page: "memory", userId, pool: h.pool, id: h.id })} aria-current={current === h.id ? "true" : undefined}>
+                <span className="t"><span>{h.title}</span>{h.updatedAt && <span className="when num">{dateWord(h.updatedAt)}</span>}</span>
+                <span className="hit"><Marked text={h.snippet} query={query} /></span>
+              </a>
+            ))}
+            <div className="eyebrow">{plural(found.data.threads.length, "thread")}</div>
+            {found.data.threads.map((h) => <ThreadHit key={h.id} userId={userId} hit={h} query={query} />)}
+          </>}
+        </div>
+      ) : (
+        <div className="mem-list" aria-label={LAYERS.find((l) => l.layer === layer)!.label}>
+          {layer === "page" && always.length > 0 && <><div className="eyebrow">Always read</div>{always.map(row)}</>}
+          {layer === "page" && always.length > 0 && others.length > 0 && <div className="eyebrow">Pages</div>}
+          {others.map(row)}
+          {list.data && !rows.length && <p className="muted empty">{layer === "wake" ? "No WAKE yet." : layer === "journal" ? "No journal yet." : "No pages yet."}</p>}
+          {layer === "journal" && rows.length > 0 && <HistoryHead to={{ page: "history", userId, kind: "journal", pool: scope.pool }} count={all.length} />}
+        </div>
       )}
     </section>
   );
 }
 
-/** One memory: its facts, text with titled citations, actions, Came from, Used in and History. */
-function Detail({ ctx, pool, id, onTitle, onEdited }: { ctx: ShellContext; pool: Pool; id: string; onTitle: (t: string) => void; onEdited: () => void }) {
+/** A thread's message found by search: its thread's title and the message, opening the thread at it. */
+function ThreadHit({ userId, hit, query }: { userId: string; hit: MemoryHit; query: string }) {
+  const at = /^e:(.+)#(\d+)$/.exec(hit.id);
+  if (!at) return null;
+  const [, threadId, n] = at;
+  return (
+    <a href={href({ page: "thread", userId, pool: hit.pool, threadId: threadId! })} onClick={() => keep(JUMP_KEY, { base: threadPath(userId, hit.pool, threadId!), n: Number(n) })}>
+      <span className="t"><span>{hit.title || "Untitled"}</span>{hit.updatedAt && <span className="when num">{dateWord(hit.updatedAt)}</span>}</span>
+      <span className="hit"><Marked text={hit.snippet} query={query} /></span>
+    </a>
+  );
+}
+
+/** What the address opens: a page (or a line, on its page), WAKE or a journal entry. */
+function Reader({ ctx, pool, id, caps, onScope, onEdited }: { ctx: ShellContext; pool: Pool; id: string; caps: MemoryOverview["caps"]; onScope: (s: Scope) => void; onEdited: () => void }) {
   const userId = ctx.user.id;
   const { display } = ctx.me;
-  const d = useLoad(() => get<MemoryDetail>(u(userId, "memory", pool, id)), [userId, pool, id, display.showGeneral, display.showPrivate], [ctx.changed]);
+  // A line opens its page, at the line.
+  const d = useLoad(async () => {
+    const first = await get<MemoryDetail>(u(userId, "memory", pool, id));
+    return first.item.kind === "line" && first.item.page ? { detail: await get<MemoryDetail>(u(userId, "memory", pool, first.item.page)), focus: id } : { detail: first, focus: undefined };
+  }, [userId, pool, id, display.showGeneral, display.showPrivate], [ctx.changed]);
+  const item = d.data?.detail.item;
+  useEffect(() => { if (item) onScope({ pool: item.pool, ...(item.project ? { project: item.project } : {}) }); }, [item?.pool, item?.project, onScope]);
+  useEffect(() => { if (item?.kind === "page" && item.title) TITLES.set(`${pool}/${id}`, readable(item.title, d.data!.detail.users)); }, [item?.title, pool, id]);
+  if (/^no such memory/i.test(d.error)) return <p className="muted empty">Deleted.</p>;
+  if (!d.data || !item) return <ErrorText error={d.error} />;
+  const set = (detail: MemoryDetail) => { d.set({ detail, focus: d.data!.focus }); onEdited(); };
+  if (item.kind === "page") return <PageView ctx={ctx} detail={d.data.detail} focus={d.data.focus} caps={caps} onChange={set} onDeleted={() => { onEdited(); go({ page: "memory", userId, pool: item.pool, ...(item.project ? { project: item.project } : {}) }); }} />;
+  return <TextView ctx={ctx} detail={d.data.detail} onChange={set} onDeleted={() => { onEdited(); go({ page: "memory", userId, pool: item.pool }); }} />;
+}
+
+/** One page: its head, its facts, its lines and Add line. */
+function PageView({ ctx, detail, focus, caps, onChange, onDeleted }: { ctx: ShellContext; detail: MemoryDetail; focus?: string; caps: MemoryOverview["caps"]; onChange: (d: MemoryDetail) => void; onDeleted: () => void }) {
+  const userId = ctx.user.id;
+  const { item, users } = detail;
+  const lines = item.lines ?? [];
   const [editing, setEditing] = useState(false);
   const [deleting, setDeleting] = useState(false);
-  const [expanded, setExpanded] = useState<"Came from" | "Used in" | null>(null);
+  const [adding, setAdding] = useState(false);
   const [run, busy, error] = useAction();
-  const item = d.data?.item;
-  const name = item && nameOf(item.kind, item.title && readable(item.title, d.data!.users), readable(item.text, d.data!.users), item.updatedAt);
-  useEffect(() => { if (name) { TITLES.set(`${pool}/${id}`, name); onTitle(name); } }, [name, pool, id, onTitle]);
-  // Deleted while open, here or in another tab or by the agent: the reading pane says so rather than keeping the old text.
-  if (/^no such memory/i.test(d.error)) return <p className="muted empty">This memory is gone.</p>;
-  if (!d.data || !item) return <ErrorText error={d.error} />;
-  const { users } = d.data;
-  // The memory being read is its own citer's target: the lineage names it rather than calling it gone.
-  const self: MemoryLink = { kind: item.kind, pool: item.pool, ...(item.title ? { title: item.title } : {}), snippet: firstWords(plainCitations(item.text)), updatedAt: item.updatedAt, ...(item.origin ? { origin: item.origin } : {}) };
-  const links = readableLinks({ ...d.data.links, [item.id]: self, [`${item.pool}/${item.id}`]: self }, users);
   const path = u(userId, "memory", item.pool, item.id);
-  const act = (fn: () => Promise<MemoryDetail>) => run(async () => { d.set(await fn()); onEdited(); });
-  const canDelete = item.kind === "line" || item.kind === "page";
-  // A page reads as its lines, each followed by the messages it came from as small dated marks.
-  const shownText = item.lines ? item.lines.map((l) => `- ${l.text}${l.sources.length ? ` [${l.sources.join(", ")}]` : ""}`).join("\n") : item.text;
-  // A message is read here as short-term memory; it is changed in its thread (Came from), never here.
-  const canEdit = item.kind !== "entry";
-  const cameFrom: MemoryUse[] = d.data.cameFrom.map((ref) => ({ id: ref, sentence: sentenceCiting(item.text, ref) }));
-  // A project's main page holds the project's instructions apart from its lines; it says so, and links to where they change.
-  const project = item.kind === "page" ? findProject(ctx.threads, item.pool, item.id) : undefined;
-  const projectPage = item.kind === "page" && (!!project || item.instructions !== undefined);
-  const addedBy = item.origin === "user" ? "Added by you" : item.origin === "sleep" ? "Written by sleep" : item.origin === "lyrica" ? `Written by ${agentName()}` : undefined;
-  const changedBy = d.data.revisions[0] && authorWord(d.data.revisions[0].author, userId, users);
-
+  const project = item.project ? projectsOf(ctx.threads).find((t) => t.id === item.project && t.pool === item.pool) : undefined;
+  // A project's main page holds its instructions too: it goes only with the project.
+  const main = !!item.project && !!item.always;
+  const cap = item.id === ABOUT_USER ? caps.about : caps.page;
+  const title = readable(item.title ?? "", users);
   return (
     <article className="mem-item" aria-labelledby="mem-title">
-      <h2 id="mem-title">{name}</h2>
-      <div className="tfacts">
-        <span className={`kind ${item.pool}`} title={POOL_TIP[item.pool]}>{poolWord(item.pool)}</span>
-        {projectPage
-          ? <span title={`A project's page: its instructions, and what ${agentName()} knows about the project.`}>Project page{project && <> for <a href={href({ page: "thread", userId, pool: project.pool, threadId: project.id })}>{project.title || "New project"}</a></>}</span>
-          : <span title={KIND_TIP[item.kind]}>{cap(KIND_WORD[item.kind])}</span>}
-        {addedBy && <span>{addedBy}</span>}
-        <span>Changed <span className="num">{fullTime(item.updatedAt)}</span>{changedBy && <> by {changedBy}</>}</span>
-      </div>
-      {!editing && item.summary && <p className="summary">{readable(item.summary, users)}</p>}
-      <ErrorText error={error} />
-      {editing
-        ? <Editor detail={d.data} display={display} userId={userId} busy={busy} onCancel={() => setEditing(false)}
-            onSave={(edit) => act(() => patch<MemoryDetail>(path, edit)).then((ok) => ok && setEditing(false))} />
-        : (
-          <>
-            {projectPage && (
-              <section className="instructions" aria-labelledby="mem-instructions">
-                <div className="section-head">
-                  <h3 id="mem-instructions" className="eyebrow" title={INSTRUCTIONS_TIP}>Instructions</h3>
-                  {project && <a href={href({ page: "project", userId, pool: project.pool, threadId: project.id, section: "project" })}>Change</a>}
-                </div>
-                {item.instructions?.trim()
-                  ? <div className="prose"><Prose text={readable(item.instructions, users)} /></div>
-                  : <p className="muted">None yet.</p>}
-              </section>
-            )}
-            {projectPage
-              ? <section className="learned" aria-labelledby="mem-learned">
-                  <h3 id="mem-learned" className="eyebrow" title="Saved by the agent in the project's threads. Editable.">What {agentName()} knows</h3>
-                  {item.text.trim()
-                    ? <div className="prose"><MemoryProse text={shownText} pool={item.pool} userId={userId} links={links} users={users} display={display} /></div>
-                    : <p className="muted">Nothing yet.</p>}
-                </section>
-              : item.text.trim()
-                ? <div className="prose"><MemoryProse text={shownText} pool={item.pool} userId={userId} links={links} users={users} display={display} /></div>
-                : <p className="muted">{item.kind === "page" ? "No lines yet." : "No text."}</p>}
-            {canEdit && <div className="row">
-              <button type="button" className="sm" title={projectPage ? `Edit the title, summary and what ${agentName()} knows. Instructions change in Project settings.` : undefined} onClick={() => setEditing(true)}>Edit</button>
-              <MoreMenu>
-                {canDelete && <button type="button" role="menuitem" title={EXPORT_TIP} disabled={busy} onClick={() => run(() => download(userId, [{ pool: item.pool, id: item.id }]))}>Export</button>}
-                {canDelete && <button type="button" role="menuitem" className="danger" disabled={busy} onClick={() => setDeleting(true)}>Delete…</button>}
-              </MoreMenu>
-            </div>}
-          </>
+      <div className="pg-head">
+        <h2 id="mem-title">{title}</h2>
+        {!editing && (
+          <div className="actions">
+            <button type="button" className="sm" title="Title and summary" onClick={() => setEditing(true)}>Edit</button>
+            {!main && <button type="button" className="sm danger" onClick={() => setDeleting(true)}>Delete…</button>}
+          </div>
         )}
-      <Lineage title="Came from" uses={cameFrom} mark={undefined} ctx={ctx} pool={item.pool} links={links} users={users} ownText expanded={expanded === "Came from"} onToggle={() => setExpanded(expanded === "Came from" ? null : "Came from")} />
-      {expanded !== "Came from" && <Lineage title="Used in" uses={d.data.usedIn} mark={item.id} ctx={ctx} pool={item.pool} links={links} users={users} expanded={expanded === "Used in"} onToggle={() => setExpanded(expanded === "Used in" ? null : "Used in")} />}
-      {!expanded && <History detail={d.data} userId={userId} display={display} busy={busy} onRestore={(rev) => act(() => post<MemoryDetail>(`${path}/restore`, { revision: rev }))} />}
+        {editing
+          ? <PageEdit item={item} users={users} busy={busy} error={error} onCancel={() => setEditing(false)}
+              onSave={(change) => void run(async () => { onChange(await patch<MemoryDetail>(path, change)); setEditing(false); })} />
+          : item.summary && <p className="sum">{readable(item.summary, users)}</p>}
+        <div className="tfacts">
+          <span className={`kind ${item.pool}`}>{item.pool}</span>
+          {project && <a href={href({ page: "project", userId, pool: project.pool, threadId: project.id, section: "project" })}>{project.title || "New project"}</a>}
+          <span>{plural(lines.length, "line")}</span>
+          <span title={item.id === ABOUT_USER ? "Read whole by every thread outside projects." : main ? "Read whole by every thread of the project." : undefined}>
+            <span className="num">{pageSize(lines).toLocaleString()} of {cap.toLocaleString()}</span> characters
+          </span>
+          <span>changed <span className="num">{dateWord(item.updatedAt)}</span></span>
+        </div>
+      </div>
+      {lines.length > 0 || adding ? (
+        <ul className="lines" aria-label="Lines">
+          {lines.map((l) => <LineRow key={l.id} ctx={ctx} detail={detail} line={l} focused={focus === l.id} cap={caps.line} onChange={onChange} />)}
+          {adding && (
+            <li className="ln">
+              <LineBox label="New line" initial="" cap={caps.line} confirm="Add" users={users}
+                onCancel={() => setAdding(false)} onSave={async (text) => { onChange(await post<MemoryDetail>(`${path}/lines`, { text })); setAdding(false); }} />
+            </li>
+          )}
+        </ul>
+      ) : <p className="muted">No lines yet.</p>}
+      {!adding && <div className="pg-foot"><button type="button" className="sm" onClick={() => setAdding(true)}>Add line</button></div>}
       {deleting && (
-        <ConfirmDialog title={`Delete “${name}”?`} confirm="Delete" danger onCancel={() => setDeleting(false)}
-          sentence={`Its text and its history are gone for good; a marker with only its ID stays, so sleep doesn't learn it again.${item.kind === "page" ? " Every line on it goes with it." : ""}`}
-          onConfirm={() => run(async () => { await del(path); onEdited(); go({ page: "memory", userId }); })} />
+        <ConfirmDialog title={`Delete ${title}?`} confirm="Delete" danger error={error} onCancel={() => setDeleting(false)}
+          sentence="Every line on it goes too. The agent won't write them again from the same messages. The threads stay."
+          onConfirm={() => void run(async () => { await del(path); setDeleting(false); onDeleted(); })} />
       )}
     </article>
   );
 }
 
-/** The sentence of `text` citing `ref` (as written), for a Came from card; the server does the same for Used in. */
-function sentenceCiting(text: string, ref: string): string | undefined {
-  const flat = text.replace(/\s+/g, " ").trim();
-  const sentences = flat.match(/[^.!?]+(?:[.!?]+(?:\s*\[[^[\]]+\])*)?|[.!?]+(?:\s*\[[^[\]]+\])*/g) ?? [flat];
-  const cites = (s: string) => [...s.matchAll(/(?<!\[)\[([^[\]]+)\](?!\])/g)].flatMap((m) => m[1]!.split(/[,;]\s*/).map((x) => x.trim()));
-  return sentences.find((s) => cites(s).includes(ref))?.trim();
+/** Edit on a page: its title and its one-line summary. */
+function PageEdit({ item, users, busy, error, onSave, onCancel }: { item: MemoryItem; users: UserMap; busy: boolean; error: string; onSave: (c: { title: string; summary: string }) => void; onCancel: () => void }) {
+  const [title, setTitle] = useState(() => toEditable(item.title ?? "", users));
+  const [summary, setSummary] = useState(() => toEditable(item.summary ?? "", users));
+  return (
+    <form className="mem-edit pg-edit" onSubmit={(e) => { e.preventDefault(); onSave({ title: fromEditable(title, users), summary: fromEditable(summary, users) }); }}>
+      <label className="field"><span>Title</span><input value={title} onChange={(e) => setTitle(e.target.value)} autoFocus /></label>
+      <label className="field"><span>Summary</span><input value={summary} title="One line, in the page index." onChange={(e) => setSummary(e.target.value)} /></label>
+      <ErrorText error={error} />
+      <div className="actions">
+        <button type="button" className="sm" onClick={onCancel}>Cancel</button>
+        <button type="submit" className="primary sm" disabled={busy || !title.trim()}>Save</button>
+      </div>
+    </form>
+  );
+}
+
+/** A text box for one line, with its count against the cap; the store's refusal shows under it. */
+function LineBox({ label, initial, cap, confirm, users, onSave, onCancel }: { label: string; initial: string; cap: number; confirm: string; users: UserMap; onSave: (text: string) => Promise<void>; onCancel: () => void }) {
+  const [text, setText] = useState(() => toEditable(initial, users));
+  const [run, busy, error] = useAction();
+  const stored = fromEditable(text.replace(/\s+/g, " ").trim(), users);
+  const over = stored.length > cap;
+  const box = useRef<HTMLTextAreaElement>(null);
+  useEffect(() => { const el = box.current; if (el) { el.focus(); el.setSelectionRange(el.value.length, el.value.length); } }, []);
+  return (
+    <form className="lnedit" onSubmit={(e) => { e.preventDefault(); void run(() => onSave(stored)); }}>
+      <textarea ref={box} aria-label={label} rows={3} value={text} placeholder={initial ? undefined : "One fact"} onChange={(e) => setText(e.target.value)}
+        onKeyDown={(e) => { if (e.key === "Escape") { e.preventDefault(); onCancel(); } else if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); e.currentTarget.form?.requestSubmit(); } }} />
+      {over && <p className="danger-text refuse" role="alert">{(stored.length - cap).toLocaleString()} characters over. Shorten the line, or split it in two.</p>}
+      <ErrorText error={error} />
+      <div className="actions">
+        <span className={`num meta${over ? " danger-text" : ""}`}>{stored.length.toLocaleString()} of {cap.toLocaleString()}</span>
+        <button type="button" className="sm" onClick={onCancel}>Cancel</button>
+        <button type="submit" className="primary sm" disabled={busy || !stored || over}>{confirm}</button>
+      </div>
+    </form>
+  );
+}
+
+type Line = NonNullable<MemoryItem["lines"]>[number];
+
+/** One line: its words, where it came from, its History, and its ⋯ (Edit, History, Delete…). */
+function LineRow({ ctx, detail, line, focused, cap, onChange }: { ctx: ShellContext; detail: MemoryDetail; line: Line; focused: boolean; cap: number; onChange: (d: MemoryDetail) => void }) {
+  const userId = ctx.user.id;
+  const { display } = ctx.me;
+  const { item, users } = detail;
+  const [mode, setMode] = useState<"edit" | "history" | "delete">();
+  const [run, busy, error] = useAction();
+  const row = useRef<HTMLLIElement>(null);
+  useEffect(() => { if (focused) row.current?.scrollIntoView({ block: "center" }); }, [focused]);
+  const path = u(userId, "memory", item.pool, line.id);
+  const links = useMemo(() => readableLinks(detail.links, users), [detail.links, users]);
+  const reload = async () => onChange(await get<MemoryDetail>(u(userId, "memory", item.pool, item.id)));
+  const versions = line.revisions > 1;
+  const sources = line.sources.filter((s) => links[s]).slice(0, 3);
+  if (mode === "edit") return (
+    <li className="ln" ref={row}>
+      <LineBox label="Line" initial={line.text} cap={cap} confirm="Save" users={users} onCancel={() => setMode(undefined)}
+        onSave={async (text) => { await patch(path, { text }); await reload(); setMode(undefined); }} />
+    </li>
+  );
+  return (
+    <li className="ln" ref={row} data-focused={focused || undefined}>
+      <span className="tx"><MemoryProse text={line.text} pool={item.pool} userId={userId} links={links} users={users} display={display} /></span>
+      <span className="src">
+        {line.user
+          ? <span className="yours" tabIndex={0} title="Own line. Never changed by the agent or sleep.">yours</span>
+          : sources.map((s) => <SourceMark key={s} userId={userId} pool={item.pool} source={s} link={links[s]!} users={users} />)}
+        {versions && <button type="button" className="link" aria-expanded={mode === "history"} onClick={() => setMode(mode === "history" ? undefined : "history")}>History <span className="num">{line.revisions}</span></button>}
+      </span>
+      <MoreMenu label="Line actions">
+        <button type="button" role="menuitem" onClick={() => setMode("edit")}>Edit</button>
+        {versions && <button type="button" role="menuitem" onClick={() => setMode("history")}>History</button>}
+        <button type="button" role="menuitem" className="danger" onClick={() => setMode("delete")}>Delete…</button>
+      </MoreMenu>
+      {mode === "history" && <LineHistory userId={userId} pool={item.pool} id={line.id} users={users} display={display} onRestored={reload} />}
+      {mode === "delete" && (
+        <Dialog labelledBy="del-line" onCancel={() => setMode(undefined)} onSubmit={() => void run(async () => { await del(path); await reload(); })}>
+          <h2 id="del-line">Delete this line?</h2>
+          <p>“{plainWords(readable(line.text, users), item.pool, links, display, userId)}”</p>
+          <p>The agent won't write it again from the same messages. The thread stays.</p>
+          <ErrorText error={error} />
+          <div className="dlg-actions">
+            <button type="button" onClick={() => setMode(undefined)}>Cancel</button>
+            <button type="submit" className="danger primary" autoFocus disabled={busy}>Delete</button>
+          </div>
+        </Dialog>
+      )}
+    </li>
+  );
+}
+
+let tipN = 0;
+/** A message a line came from: its date in mono, previewing the thread and the message on hover or focus, opening the thread at it. */
+function SourceMark({ userId, pool, source, link, users }: { userId: string; pool: Pool; source: string; link: MemoryLink; users: UserMap }) {
+  const [tip] = useState(() => `src-${++tipN}`);
+  const at = /^(?:(general|private)\/)?e:(.+)#(\d+)$/.exec(source);
+  if (!at) return null;
+  const p = (at[1] as Pool | undefined) ?? pool, threadId = at[2]!, n = Number(at[3]);
+  const day = dateWord(link.updatedAt);
+  const title = link.title || "Untitled";
+  return (
+    <a className="cite" href={href({ page: "thread", userId, pool: p, threadId })} aria-describedby={tip} aria-label={`Source: ${title}, ${day}`}
+      onClick={() => keep(JUMP_KEY, { base: threadPath(userId, p, threadId), n })}>
+      {day}
+      <span className="preview" role="tooltip" id={tip}>
+        <span className="meta">Thread · {title} · {day}</span>
+        {link.snippet && <>“{readable(link.snippet, users)}”</>}
+      </span>
+    </a>
+  );
+}
+
+/** A line's versions under it, newest first: when, who, from which thread, the words that changed, and Restore. */
+function LineHistory({ userId, pool, id, users, display, onRestored }: { userId: string; pool: Pool; id: string; users: UserMap; display: Display; onRestored: () => Promise<void> }) {
+  const path = u(userId, "memory", pool, id);
+  const h = useLoad(() => get<MemoryHistory>(`${path}/history?limit=20`), [path]);
+  const [run, busy, error] = useAction();
+  if (!h.data) return <div className="hist"><ErrorText error={h.error} /></div>;
+  const links = readableLinks(h.data.detail.links, users);
+  const plain = (text: string) => plainWords(readable(text, users), pool, links, display, userId);
+  const entries = h.data.entries;
+  return (
+    <div className="hist" aria-label="History">
+      {entries.map((r, i) => {
+        const older = entries[i + 1];
+        const from = r.body.thread && links[`t:${r.body.thread}`];
+        return (
+          <details key={r.id} open={i === 0}>
+            <summary>
+              <span className="when num">{stamp(r.createdAt)}</span>
+              <span className="by">{authorWord(r.author, userId, users)}</span>
+              <span className="n">{!older && i === entries.length - 1 && h.data!.total === entries.length ? "first written" : from ? <>from “{from.title || "Untitled"}”</> : null}</span>
+            </summary>
+            <div className="wdiff">
+              {older
+                ? wordDiff(plain(older.body.text), plain(r.body.text)).map((op, k) => (op.kind === "same" ? <span key={k}>{op.text}</span> : op.kind === "del" ? <del key={k}>{op.text}</del> : <ins key={k}>{op.text}</ins>))
+                : plain(r.body.text)}
+            </div>
+            {i > 0 && (
+              <div className="actions">
+                <button type="button" className="sm" disabled={busy} title="Puts these words back. The current words stay in History." onClick={() => void run(async () => { await post(`${path}/restore`, { revision: r.id }); await onRestored(); h.reload(); })}>Restore</button>
+              </div>
+            )}
+          </details>
+        );
+      })}
+      <ErrorText error={error} />
+    </div>
+  );
+}
+
+/** WAKE or a journal entry: its text, Edit in place, and a journal entry's Delete…. */
+function TextView({ ctx, detail, onChange, onDeleted }: { ctx: ShellContext; detail: MemoryDetail; onChange: (d: MemoryDetail) => void; onDeleted: () => void }) {
+  const userId = ctx.user.id;
+  const { display } = ctx.me;
+  const { item, users } = detail;
+  const [editing, setEditing] = useState(false);
+  const [deleting, setDeleting] = useState(false);
+  const [text, setText] = useState("");
+  const [run, busy, error] = useAction();
+  const path = u(userId, "memory", item.pool, item.id);
+  const links = useMemo(() => readableLinks(detail.links, users), [detail.links, users]);
+  const name = item.kind === "wake" ? "WAKE" : longDate(item.updatedAt);
+  return (
+    <article className="mem-item" aria-labelledby="mem-title">
+      <div className="pg-head">
+        <h2 id="mem-title">{name}</h2>
+        {!editing && (
+          <div className="actions">
+            <button type="button" className="sm" onClick={() => { setText(toEditable(item.text, users)); setEditing(true); }}>Edit</button>
+            {item.kind === "journal" && <button type="button" className="sm danger" onClick={() => setDeleting(true)}>Delete…</button>}
+          </div>
+        )}
+        <div className="tfacts">
+          <span className={`kind ${item.pool}`}>{item.pool}</span>
+          <span title={item.kind === "wake" ? "Read first in every thread outside projects." : "Never read by the agent."}>{KIND_WORD[item.kind] === "journal" ? "Journal" : "WAKE"}</span>
+          <span>changed <span className="num">{dateWord(item.updatedAt)}</span></span>
+        </div>
+      </div>
+      <ErrorText error={error} />
+      {editing ? (
+        <form className="mem-edit" onSubmit={(e) => { e.preventDefault(); void run(async () => { onChange(await patch<MemoryDetail>(path, { text: fromEditable(text, users) })); setEditing(false); }); }}>
+          <textarea aria-label="Text" rows={Math.min(24, Math.max(8, text.split("\n").length + 2))} value={text} onChange={(e) => setText(e.target.value)} />
+          <div className="actions">
+            <button type="button" className="sm" onClick={() => setEditing(false)}>Cancel</button>
+            <button type="submit" className="primary sm" disabled={busy || !text.trim()}>Save</button>
+          </div>
+        </form>
+      ) : <div className="prose"><MemoryProse text={item.text} pool={item.pool} userId={userId} links={links} users={users} display={display} /></div>}
+      {/* The newest earlier version, with Restore; Show all opens every version. */}
+      {detail.revisions.length > 1 && <History detail={detail} entries={detail.revisions.slice(1, 2)} userId={userId} display={display} busy={busy}
+        head={<HistoryHead to={{ page: "history", userId, kind: "memory", pool: item.pool, id: item.id }} />}
+        onRestore={(revision) => void run(async () => { onChange(await post<MemoryDetail>(`${path}/restore`, { revision })); })} />}
+      {deleting && (
+        <ConfirmDialog title={`Delete the journal of ${name}?`} confirm="Delete" danger onCancel={() => setDeleting(false)} sentence="Its text and its history go for good."
+          onConfirm={() => void run(async () => { await del(path); setDeleting(false); onDeleted(); })} />
+      )}
+    </article>
+  );
+}
+
+/** New page: a title and a one-line summary, in the scope shown. */
+function NewPage({ userId, scope, onDone }: { userId: string; scope: Scope; onDone: (made?: { pool: Pool; id: string }) => void }) {
+  const [title, setTitle] = useState("");
+  const [summary, setSummary] = useState("");
+  const [run, busy, error] = useAction();
+  return (
+    <form className="mem-item mem-edit new-page" aria-labelledby="new-page" onSubmit={(e) => {
+      e.preventDefault();
+      void run(async () => {
+        const made = await post<MemoryDetail>(u(userId, "memory", scope.pool, "pages"), { title, summary, text: "", ...(scope.project ? { project: scope.project } : {}) });
+        onDone({ pool: made.item.pool, id: made.item.id });
+      });
+    }}>
+      <h2 id="new-page">New page</h2>
+      <label className="field"><span>Title</span><input value={title} onChange={(e) => setTitle(e.target.value)} autoFocus /></label>
+      <label className="field"><span>Summary</span><input value={summary} title="One line, in the page index." onChange={(e) => setSummary(e.target.value)} /></label>
+      <ErrorText error={error} />
+      <div className="actions">
+        <button type="button" className="sm" onClick={() => onDone()}>Cancel</button>
+        <button type="submit" className="primary sm" disabled={busy || !title.trim() || !summary.trim()}>Add</button>
+      </div>
+    </form>
+  );
+}
+
+/** Export…: the pool's pages outside projects, as one Markdown file the browser saves; the text is held only while it downloads. */
+function ExportMemory({ userId, pool, counts, onClose }: { userId: string; pool: Pool; counts?: MemoryOverview; onClose: () => void }) {
+  const name = `${poolWord(pool)} memory`;
+  return (
+    <Dialog labelledBy="export-memory" onCancel={onClose} onSubmit={() => {
+      // A Lyrica file of pages only, saved by the browser as it arrives.
+      const a = document.createElement("a");
+      a.href = `${u(userId, "memory", "export", "lyrica")}?pool=${pool}`;
+      a.download = "";
+      a.click();
+      onClose();
+    }}>
+      <h2 id="export-memory">Export {name}?</h2>
+      <p>The pages outside projects, to import again here or on another server.</p>
+      <p className="meta">Please note exported memory is plaintext.</p>
+      {counts && <p className="mono dfacts">{plural(counts.pages, "page")} · {plural(counts.lines, "line")}</p>}
+      <div className="dlg-actions">
+        <button type="button" onClick={onClose}>Cancel</button>
+        <button type="submit" className="primary" autoFocus>Export</button>
+      </div>
+    </Dialog>
+  );
 }
 
 /** Rare actions behind a ⋯ (docs/ux.md §6). */
-function MoreMenu({ children }: { children: ReactNode }) {
+function MoreMenu({ label, children }: { label: string; children: ReactNode }) {
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLSpanElement>(null);
   const close = useCallback(() => setOpen(false), []);
   useDismiss(ref, open, close);
   return (
     <span className="row-menu" ref={ref} onClick={(e) => { if ((e.target as Element).closest("[role='menuitem']")) setOpen(false); }}>
-      <button type="button" className="icon-btn" aria-label="More actions" aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen(!open)}><Icon name="more" /></button>
+      <button type="button" className="icon-btn" aria-label={label} aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen(!open)}><Icon name="more" /></button>
       {open && <div className="menu" role="menu">{children}</div>}
     </span>
   );
@@ -429,14 +588,13 @@ export function MemoryProse({ text, pool, userId, links, users, display }: { tex
   return <Prose text={markdown} a={a} />;
 }
 
-let tipN = 0;
 /** A link that reads as its memory's title or date and previews it (first line, pool, date) on hover or focus. */
 function WordLink({ word, users, children, href: to }: { word: Word; users: UserMap; children?: ReactNode; href?: string }) {
   const [tip] = useState(() => `tip-${++tipN}`);
   const l = word.link!;
   const kind = KIND_WORD[word.ref.kind];
   return (
-    <a href={to} className={word.cite ? "cite" : "wl"} aria-describedby={tip} aria-label={word.cite ? `Source line, ${word.text}` : undefined}>
+    <a href={to} className={word.cite ? "cite" : "wl"} aria-describedby={tip} aria-label={word.cite ? `Source, ${word.text}` : undefined}>
       {children}
       <span className="preview" role="tooltip" id={tip}>
         <span className="meta">{kind[0]!.toUpperCase() + kind.slice(1)} · {l.pool} · <span className="num">{dateWord(l.updatedAt)}</span>{l.origin === "user" && " · yours"}</span>
@@ -444,57 +602,6 @@ function WordLink({ word, users, children, href: to }: { word: Word; users: User
       </span>
     </a>
   );
-}
-
-/** Came from and Used in: a card per memory with its title or first words, its date, and the citing sentence (docs/ux.md §6). */
-function Lineage({ title, uses, mark, ctx, pool, links, users, ownText, expanded, onToggle }: {
-  title: string; uses: MemoryUse[]; mark?: string; ctx: ShellContext; pool: Pool; links: Record<string, MemoryLink>; users: UserMap;
-  /** The sentences are this memory's own (Came from): the cited memory is marked by its ref instead. */
-  ownText?: boolean; expanded: boolean; onToggle: () => void;
-}) {
-  const userId = ctx.user.id;
-  const { display } = ctx.me;
-  if (!uses.length) return null;
-  return (
-    <section className="lineage" aria-label={title}>
-      <div className="section-head">
-        <h3 className="eyebrow">{title}</h3>
-        {uses.length > LINEAGE_PREVIEW && <a href="#" aria-expanded={expanded} onClick={(event) => { event.preventDefault(); onToggle(); }}>{expanded ? "Show less" : "Show all"}</a>}
-      </div>
-      <div className={`links${expanded ? " expanded" : ""}`}>
-        {(expanded ? uses : uses.slice(0, LINEAGE_PREVIEW)).map((use) => {
-          const ref = parseRef(use.id, pool);
-          if (!ref) return null;
-          const w = wordFor(ref, links[use.id], display, userId);
-          const marked = ownText ? use.id : mark;
-          const sentence = use.sentence && w.href ? <Sentence text={use.sentence} pool={ownText ? pool : ref.pool} links={links} users={users} display={display} userId={userId} mark={marked} /> : null;
-          if (!w.href) {
-            // A hidden pool's memory, a private citer of a general memory, or one that is gone: the ID stays, no words.
-            const otherPool = ref.pool !== pool && !hidden(display, ref.pool);
-            return otherPool
-              ? <a key={use.id} className="lk" href={idHref(userId, pool, use.id)} title={`A ${ref.pool} memory uses this. Its words stay out of a ${pool} memory; open it to read it.`}><span><span className="eyebrow">{ref.pool} {KIND_WORD[ref.kind]}</span></span></a>
-              : <div key={use.id} className="lk plain"><span>{w.text}</span></div>;
-          }
-          return (
-            <a key={use.id} className="lk" href={w.href}>
-              <span><span className="eyebrow">{KIND_WORD[ref.kind]}</span>{w.cite ? firstWords(readable(w.link!.snippet, users)) : w.text}{w.link?.origin === "user" && <span className="cap"> yours</span>}{w.link?.deleted && <span className="cap"> deleted</span>}</span>
-              <span className="when num">{dateWord(w.link!.updatedAt)}</span>
-              {sentence}
-            </a>
-          );
-        })}
-      </div>
-    </section>
-  );
-}
-
-/** A citing sentence as it reads, titles for citations, the cited memory's title marked. */
-function Sentence({ text, pool, links, users, display, userId, mark }: { text: string; pool: Pool; links: Record<string, MemoryLink>; users: UserMap; display: Display; userId: string; mark?: string }) {
-  const MARK = "⁣";
-  const withMark = mark ? text.replace(/(?<!\[)\[([^[\]]+)\](?!\])/g, (whole, inside: string) => (inside.split(/[,;]\s*/).map((x) => x.trim()).includes(mark) ? `${MARK}${whole}${MARK}` : whole)) : text;
-  const plain = plainWords(readable(withMark, users), pool, links, display, userId);
-  const parts = plain.split(MARK);
-  return <span className="q">{parts.map((p, i) => (i % 2 ? (p.trim() ? <mark key={i}>{p.trim()}</mark> : null) : p))}</span>;
 }
 
 export function JournalHistoryPage({ ctx, pool, route }: { ctx: ShellContext; pool?: Pool; route?: Extract<Route, { page: "history" }> }) {
@@ -520,7 +627,7 @@ export function MemoryHistoryPage({ ctx, pool, id, route }: { ctx: ShellContext;
     <PageHead ctx={ctx} title="Memory history"><a href={href({ page: "memory", userId, pool, id })}>Memory</a></PageHead>
     <div className="scroll"><div className="sleep">
       <ErrorText error={error} />
-      {hidden(ctx.me.display, pool) ? <p className="empty">{poolWord(pool)} is hidden.</p> :
+      {hidden(ctx.me.display, pool) ? <p className="empty">{poolWord(pool)} hidden.</p> :
         <HistoryList<MemoryRevision, MemoryHistory> route={route} path={`${path}/history`} render={(page, reload, offset) => <History detail={page.detail} entries={page.entries} offset={offset} total={page.total} userId={userId} display={ctx.me.display} busy={busy}
           onRestore={(revision) => void run(async () => { await post(`${path}/restore`, { revision }); reload(); })} />} />}
     </div></div>
@@ -532,258 +639,42 @@ const VERSION_FIELDS = [["title", "Title"], ["summary", "Summary"], ["instructio
 type VersionBody = MemoryRevision["body"];
 const fieldText = (body: VersionBody, f: (typeof VERSION_FIELDS)[number][0]) => body[f] ?? "";
 
-/**
- * The newest earlier version in the preview (the current one is the memory above); paged versions keep their differences and Restore.
- * Each version says when it was saved and by whom, then each field it differs in from the current memory, word by word.
- */
-function History({ detail, entries, offset = 1, total, userId, display, busy, onRestore }: { detail: MemoryDetail; entries?: MemoryRevision[]; offset?: number; total?: number; userId: string; display: Display; busy: boolean; onRestore: (revision: number) => void }) {
+/** The versions of WAKE, a journal entry or a page's title and summary: each with when, by whom, and each field it differs in from now. */
+function History({ detail, entries, offset = 1, total, userId, display, busy, onRestore, head }: { detail: MemoryDetail; entries: MemoryRevision[]; offset?: number; total?: number; userId: string; display: Display; busy: boolean; onRestore: (revision: number) => void; head?: ReactNode }) {
   const { item, revisions, users } = detail;
   const links = readableLinks(detail.links, users);
-  // With no earlier version there is nothing to show here at all.
-  const shown = entries ?? revisions.slice(1, 2);
-  if (!shown.length) return null;
+  if (!entries.length) return null;
   const plain = (text: string) => plainWords(readable(text, users), item.pool, links, display, userId);
   const current: VersionBody = item;
   return (
     <section className="history">
-      {!entries && <HistoryHead to={{ page: "history", userId, kind: "memory", pool: item.pool, id: item.id }} />}
+      {head}
       <div className="hist">
-        {shown.map((r, i) => {
+        {entries.map((r, i) => {
           const isCurrent = r.id === revisions[0]?.id;
           const changed = isCurrent ? [] : VERSION_FIELDS.filter(([f]) => fieldText(r.body, f) !== fieldText(current, f));
-          const restores = changed.map(([, label]) => label.toLowerCase());
           return (
             <details key={r.id} open={i === 0}>
               <summary>
-                <span className="when num">{fullTime(r.createdAt)}</span>
-                <span className="by">by {authorWord(r.author, userId, users)}</span>
-                <span className="n">{isCurrent ? "current" : entries ? <><span className="num">{(total ?? 0) - (offset + i)}</span> of <span className="num">{total}</span></> : "earlier version"}</span>
+                <span className="when num">{stamp(r.createdAt)}</span>
+                <span className="by">{authorWord(r.author, userId, users)}</span>
+                <span className="n">{isCurrent ? "current" : total !== undefined && <><span className="num">{total - (offset + i)}</span> of <span className="num">{total}</span></>}</span>
               </summary>
               {isCurrent ? <div className="wdiff">{plain(item.text)}</div>
                 : !changed.length ? <p className="wdiff muted">The same as now.</p>
-                : changed.map(([f, label]) => {
-                  const diff = wordDiff(plain(fieldText(current, f)), plain(fieldText(r.body, f)));
-                  return (
-                    <div key={f} className="wdiff">
-                      {changed.length > 1 || f !== "text" ? <span className="eyebrow">{label}</span> : null}
-                      {diff.map((op, k) => (op.kind === "same" ? <span key={k}>{op.text}</span> : op.kind === "del" ? <del key={k}>{op.text}</del> : <ins key={k}>{op.text}</ins>))}
-                    </div>
-                  );
-                })}
+                : changed.map(([f, label]) => (
+                  <div key={f} className="wdiff">
+                    {changed.length > 1 || f !== "text" ? <span className="eyebrow">{label}</span> : null}
+                    {wordDiff(plain(fieldText(current, f)), plain(fieldText(r.body, f))).map((op, k) => (op.kind === "same" ? <span key={k}>{op.text}</span> : op.kind === "del" ? <del key={k}>{op.text}</del> : <ins key={k}>{op.text}</ins>))}
+                  </div>
+                ))}
               {!isCurrent && changed.length > 0 && <div className="row actions">
-                <button type="button" className="sm" disabled={busy} title={`Puts back the ${listWords(restores)} as they were in this version. Struck-through words go; highlighted words come back. The current version stays in History.`}
-                  onClick={() => onRestore(r.id)}>Restore this version</button>
+                <button type="button" className="sm" disabled={busy} title="Puts this version back. The current one stays in History." onClick={() => onRestore(r.id)}>Restore</button>
               </div>}
             </details>
           );
         })}
       </div>
     </section>
-  );
-}
-
-/** "a", "a and b", "a, b and c". */
-const listWords = (w: string[]) => (w.length < 2 ? w.join("") : `${w.slice(0, -1).join(", ")} and ${w.at(-1)}`);
-
-interface Pick { kind: "page" | "person"; label: string; meta?: string; insert: string; ref?: string; link?: MemoryLink; key: string }
-
-/** Editing in place: an Edit | Preview segment, the textarea, Save as the one primary. `[[` offers pages (saved as IDs) and people (saved as name tokens). */
-function Editor({ detail, display, userId, busy, onSave, onCancel }: {
-  detail: MemoryDetail; display: Display; userId: string; busy: boolean; onSave: (e: { text: string; title?: string; summary?: string }) => void; onCancel: () => void;
-}) {
-  const { item, users } = detail;
-  const links = useMemo(() => readableLinks(detail.links, users), [detail.links, users]);
-  // A page citation reads as [[its title]] while editing and is saved as its ID.
-  const [pageTitles, setPageTitles] = useState<Record<string, string>>(() => Object.fromEntries(Object.entries(links).filter(([, l]) => l.kind === "page" && l.title).map(([ref, l]) => [ref, l.title!])));
-  const editable = (stored: string) => toEditable(stored, users).replace(CITATION_GROUP, (whole, inside: string) => {
-    const refs = inside.split(/[,;]\s*/).map((x) => x.trim());
-    return refs.every((r) => pageTitles[r]) ? refs.map((r) => `[[${pageTitles[r]}]]`).join(", ") : whole;
-  });
-  const [text, setText] = useState(() => editable(item.text));
-  const [title, setTitle] = useState(() => toEditable(item.title ?? "", users));
-  const [summary, setSummary] = useState(() => toEditable(item.summary ?? "", users));
-  const [mode, setMode] = useState<"edit" | "preview">("edit");
-  const [picked, setPicked] = useState<Record<string, MemoryLink>>({});
-  const [active, setActive] = useState(0);
-  const area = useRef<HTMLTextAreaElement>(null);
-  const [caret, setCaret] = useState(0);
-  const page = item.kind === "page";
-  const dirty = text !== editable(item.text) || title !== toEditable(item.title ?? "", users) || summary !== toEditable(item.summary ?? "", users);
-  // Leaving the page with an unsaved edit asks first, with the browser's own prompt; nothing is kept.
-  useEffect(() => {
-    if (!dirty) return;
-    const ask = (e: BeforeUnloadEvent) => { e.preventDefault(); };
-    addEventListener("beforeunload", ask);
-    return () => removeEventListener("beforeunload", ask);
-  }, [dirty]);
-  // The pages `[[` can link: this pool's, and general's from a private memory, from the pools the display shows.
-  const pools = (item.pool === "private" ? (["private", "general"] as Pool[]) : ["general" as Pool]).filter((p) => !hidden(display, p));
-  const pages = useLoad(() => Promise.all(pools.map((p) => get<MemoryHit[]>(`${u(userId, "memory", "search")}?kinds=page&pool=${p}&limit=100`))).then((r) => r.flat()), [userId, pools.join()]);
-
-  const typing = /\[\[([^[\]]*)$/.exec(text.slice(0, caret));
-  const query = typing?.[1]?.toLowerCase() ?? "";
-  const picks: Pick[] = typing ? [
-    ...(pages.data ?? []).filter((p) => !query || (p.title ?? p.id).toLowerCase().includes(query) || p.id.includes(query)).slice(0, 6)
-      .map((p): Pick => ({ kind: "page", label: p.title ?? p.id, meta: p.pool !== item.pool ? `${p.pool} · ${p.snippet}` : p.snippet, key: `${p.pool}/${p.id}`, insert: `[[${p.title ?? p.id}]]`, ref: `${p.pool === item.pool ? "" : `${p.pool}/`}${p.id}`, link: { kind: "page", pool: p.pool, title: p.title, snippet: p.snippet, updatedAt: p.updatedAt ?? "" } })),
-    ...Object.entries(users).filter(([, x]) => !query || x.displayName.toLowerCase().includes(query)).slice(0, 4)
-      .map(([id, x]): Pick => ({ kind: "person", label: x.displayName, meta: "saved as a name token", key: `u/${id}`, insert: `[[${x.displayName}]]` })),
-  ] : [];
-  useEffect(() => setActive(0), [query]);
-  const pick = (p: Pick) => {
-    const start = caret - typing![0].length;
-    const next = `${text.slice(0, start)}${p.insert} ${text.slice(caret)}`;
-    setText(next);
-    if (p.ref && p.link) { setPicked((x) => ({ ...x, [p.ref!]: p.link! })); setPageTitles((x) => ({ ...x, [p.ref!]: p.label })); }
-    const at = start + p.insert.length + 1;
-    requestAnimationFrame(() => { area.current?.focus(); area.current?.setSelectionRange(at, at); setCaret(at); });
-  };
-  const keys = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
-    if (!picks.length) return;
-    if (e.key === "ArrowDown") { e.preventDefault(); setActive((a) => (a + 1) % picks.length); }
-    else if (e.key === "ArrowUp") { e.preventDefault(); setActive((a) => (a - 1 + picks.length) % picks.length); }
-    else if (e.key === "Enter" || e.key === "Tab") { e.preventDefault(); pick(picks[active]!); }
-    else if (e.key === "Escape") { e.preventDefault(); setCaret(0); }
-  };
-  // Back to stored form: people first (as today), then every [[title]] that names a page the editor knows.
-  const byTitle = new Map(Object.entries(pageTitles).map(([ref, t]) => [t, ref]));
-  const stored = () => fromEditable(text, users).replace(/\[\[([^[\]:]+)\]\]/g, (whole, t: string) => (byTitle.has(t.trim()) ? `[${byTitle.get(t.trim())}]` : whole));
-  return (
-    <form className="mem-edit stack" onSubmit={(e) => { e.preventDefault(); onSave({ text: stored(), ...(page && { title: fromEditable(title, users), summary: fromEditable(summary, users) }) }); }}>
-      <div className="seg" role="group" aria-label="Edit or preview">
-        <button type="button" aria-pressed={mode === "edit"} onClick={() => setMode("edit")}>Edit</button>
-        <button type="button" aria-pressed={mode === "preview"} onClick={() => setMode("preview")}>Preview</button>
-      </div>
-      {mode === "edit" && page && <label className="field"><span>Title</span><input value={title} onChange={(e) => setTitle(e.target.value)} /></label>}
-      {mode === "edit" && page && <label className="field"><span>Summary</span><input value={summary} onChange={(e) => setSummary(e.target.value)} /></label>}
-      {mode === "edit" ? (
-        <div className="ac">
-          <textarea ref={area} aria-label={page ? "Lines" : "Text"} title={page ? "One line for each fact. Sleep leaves a line changed or added here as written." : undefined} rows={Math.min(24, Math.max(8, text.split("\n").length + 2))} value={text} aria-autocomplete="list" aria-expanded={picks.length > 0}
-            onChange={(e) => { setText(e.target.value); setCaret(e.target.selectionStart); }} onKeyDown={keys}
-            onSelect={(e) => setCaret((e.target as HTMLTextAreaElement).selectionStart)} onBlur={() => setTimeout(() => setCaret(0), 150)} />
-          {picks.length > 0 && (
-            <div className="popover" role="listbox" aria-label="Link to">
-              {picks.some((p) => p.kind === "page") && <span className="eyebrow">Pages</span>}
-              {picks.map((p, i) => (
-                <button key={p.key} type="button" className="item" role="option" aria-selected={i === active} onMouseDown={(e) => { e.preventDefault(); pick(p); }}>
-                  {p.kind === "person" && i === picks.findIndex((x) => x.kind === "person") && <span className="eyebrow">People</span>}
-                  <span>{p.label}</span>{p.meta && <span className="meta muted">{p.meta}</span>}
-                </button>
-              ))}
-            </div>
-          )}
-        </div>
-      ) : (
-        <div className="prose preview-pane"><MemoryProse text={stored()} pool={item.pool} userId={userId} links={{ ...links, ...picked }} users={users} display={display} /></div>
-      )}
-      <div className="row">
-        <button type="submit" className="primary sm" disabled={busy || !text.trim()}>Save</button>
-        <button type="button" className="sm" onClick={onCancel}>Cancel</button>
-      </div>
-    </form>
-  );
-}
-
-const EXPORT_TIP = "Downloads a Markdown file. It isn't encrypted.";
-
-/** Exports pages as one Markdown file the browser saves; the text is held only in this page while it downloads. */
-async function download(userId: string, items: { pool: Pool; id: string }[]): Promise<MemoryExport> {
-  const out = await post<MemoryExport>(u(userId, "memory", "export"), { items });
-  if (out.count) {
-    const a = document.createElement("a");
-    a.href = URL.createObjectURL(new Blob([out.markdown], { type: "text/markdown" }));
-    a.download = out.name;
-    a.click();
-    setTimeout(() => URL.revokeObjectURL(a.href), 60_000);
-  }
-  return out;
-}
-
-function AddMemory({ userId, onDone, onImported }: { userId: string; onDone: (d?: MemoryDetail) => void; onImported: () => void }) {
-  const [mode, setMode] = useState<"write" | "import">("write");
-  return (
-    <div className="stack mem-add">
-      <h2>Add a memory</h2>
-      <div className="seg" role="group" aria-label="Write or import">
-        <button type="button" aria-pressed={mode === "write"} onClick={() => setMode("write")}>Write</button>
-        <button type="button" aria-pressed={mode === "import"} onClick={() => setMode("import")}>Import</button>
-      </div>
-      {mode === "write" ? <WriteMemory userId={userId} onDone={onDone} /> : <ImportMemories userId={userId} onDone={() => onDone()} onImported={onImported} />}
-    </div>
-  );
-}
-
-/** Import: Markdown files read here and sent to lyricad, each line written as one the user added. */
-function ImportMemories({ userId, onDone, onImported }: { userId: string; onDone: () => void; onImported: () => void }) {
-  const [files, setFiles] = useState<File[]>([]);
-  const picker = useRef<HTMLInputElement>(null);
-  const [pool, setPool] = useState<"" | Pool>("");
-  const [result, setResult] = useState<MemoryImportResult>();
-  const [run, busy, error] = useAction();
-  const submit = () => run(async () => {
-    const read = await Promise.all(files.map(async (f) => ({ name: f.name, text: await f.text() })));
-    setResult(await post<MemoryImportResult>(u(userId, "memory", "import"), { files: read, ...(pool ? { pool } : {}) }));
-    onImported();
-  });
-  if (result) {
-    const n = result.imported.length;
-    return (
-      <div className="stack">
-        <p role="status">
-          {result.lines ? <>Imported <span className="num">{result.lines}</span> {result.lines === 1 ? "line" : "lines"} on <span className="num">{n}</span> {n === 1 ? "page" : "pages"}</> : "Nothing new to import"}
-          {result.duplicates > 0 && <> · <span className="num">{result.duplicates}</span> already here</>}
-          {result.renamed > 0 && <> · <span className="num">{result.renamed}</span> renamed</>}
-          {result.linksWorded > 0 && <> · <span className="num">{result.linksWorded}</span> {result.linksWorded === 1 ? "link" : "links"} written out</>}
-          {result.skipped > 0 && <> · <span className="num">{result.skipped}</span> skipped</>}
-        </p>
-        <div className="row"><button type="button" className="primary" onClick={onDone}>Done</button></div>
-      </div>
-    );
-  }
-  return (
-    <form className="stack import-memory" onSubmit={(e) => { e.preventDefault(); void submit(); }}>
-      <div className="field"><span id="import-files">Files</span>
-        <div className="row">
-          <button type="button" className="sm" aria-describedby="import-files" onClick={() => picker.current?.click()}>Choose files…</button>
-          {files.length > 0 && <span className="picked mono muted">{files.map((f) => f.name).join(", ")}</span>}
-        </div>
-        <input ref={picker} type="file" multiple hidden aria-labelledby="import-files" accept=".md,.markdown,.txt,text/markdown,text/plain" onChange={(e) => setFiles([...(e.target.files ?? [])])} />
-      </div>
-      <label className="field"><span>Pool</span>
-        <select value={pool} title="A file without Lyrica's header goes to Private, as one page." onChange={(e) => setPool(e.target.value as "" | Pool)}>
-          <option value="">As exported</option><option value="general">General</option><option value="private">Private</option>
-        </select>
-      </label>
-      <ErrorText error={error} />
-      <div className="row">
-        <button type="submit" className="primary" disabled={busy || !files.length}>Import</button>
-        <button type="button" onClick={onDone}>Cancel</button>
-      </div>
-    </form>
-  );
-}
-
-function WriteMemory({ userId, onDone }: { userId: string; onDone: (d?: MemoryDetail) => void }) {
-  const [pool, setPool] = useState<Pool>("general");
-  const [text, setText] = useState("");
-  const [title, setTitle] = useState("");
-  const [summary, setSummary] = useState("");
-  const [run, busy, error] = useAction();
-  const submit = () => run(async () => {
-    onDone(await post<MemoryDetail>(u(userId, "memory", pool, "pages"), { title, summary, text }));
-  });
-  return (
-    <form className="stack add-memory" onSubmit={(e) => { e.preventDefault(); void submit(); }}>
-      <label className="field"><span>Pool</span>
-        <select value={pool} onChange={(e) => setPool(e.target.value as Pool)}><option value="general">General</option><option value="private">Private</option></select>
-      </label>
-      <label className="field"><span>Title</span><input value={title} onChange={(e) => setTitle(e.target.value)} /></label>
-      <label className="field"><span>Summary</span><input value={summary} title="One line, shown in the page index." onChange={(e) => setSummary(e.target.value)} /></label>
-      <label className="field"><span>Lines</span><textarea rows={6} value={text} title="One line for each fact." onChange={(e) => setText(e.target.value)} /></label>
-      <ErrorText error={error} />
-      <div className="row">
-        <button type="submit" className="primary" disabled={busy || !title.trim() || !summary.trim()}>Add</button>
-        <button type="button" onClick={() => onDone()}>Cancel</button>
-      </div>
-    </form>
   );
 }

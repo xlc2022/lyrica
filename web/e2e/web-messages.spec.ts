@@ -129,14 +129,14 @@ test("conversation pills share the left edge of Show reasoning", async ({ page, 
   const messages = [
     { parts: [think, text("The build is ready to check.")] },
     { role: "user", from: { kind: "watching" }, parts: [text("Checked for build updates.")] },
-    { parts: [bash("status", "git status"), { type: "recall", ids: ["n:build"] }] },
+    { parts: [bash("status", "git status"), { type: "recall", ids: ["l:build"], pages: 1 }] },
     { role: "notice", parts: [text("Build update received.")] },
     { parts: [bash("wait", "sleep 1 && echo done")] },
     { parts: [text("The build passed.")] },
   ].map((m, i) => ({ id: `e:${tid}#${i + 1}`, n: i + 1, role: "assistant", createdAt: "2026-10-30T04:00:00Z", ...m }));
   await page.route(`**/api/u/${userId}/threads/general/${encodeURIComponent(tid)}/messages`, (route) => route.fulfill({ json: { messages, hasMore: false } }));
   await page.reload();
-  const pills = [/^Show reasoning$/, /^Checked the other threads/, /git status/, /^Recalled 1 memory$/, /^1 tool call$/]
+  const pills = [/^Show reasoning$/, /^Checked the other threads/, /git status/, /^Recalled 1 page$/, /^1 tool call$/]
     .map((name) => page.getByRole("button", { name }));
   for (const pill of pills) await expect(pill).toBeVisible();
   // At 150% zoom the two character widths no longer round to the same pixel on desktop Chromium.
@@ -150,6 +150,52 @@ test("conversation pills share the left edge of Show reasoning", async ({ page, 
     await page.locator(".scroll").evaluate((el) => { el.scrollTop = 0; });
     await page.screenshot({ path: `${process.env.SCREENSHOTS}/aligned-pills-${page.viewportSize()!.width}.png` });
   }
+});
+
+test("Recalled opens to the pages and their lines, and Remembered in a page opens to the line, Open page and Undo", async ({ page, baseURL }) => {
+  const userId = await enter(page, baseURL!);
+  await newThread(page, "General");
+  const tid = threadIdOf(page.url());
+  const messages = [
+    { parts: [{ type: "recall", ids: ["l:kettle1", `e:${tid}#1`], pages: 1, words: true }, { type: "text", text: "The kettle is copper." }] },
+    { parts: [{ type: "remember", ids: ["l:kettle2"] }, { type: "text", text: "Noted." }] },
+  ].map((m, i) => ({ id: `e:${tid}#${i + 1}`, n: i + 1, role: "assistant", createdAt: "2026-12-15T04:00:00Z", ...m }));
+  await page.route(`**/api/u/${userId}/threads/general/${encodeURIComponent(tid)}/messages`, (route) => route.fulfill({ json: { messages, hasMore: false } }));
+  const marked = [
+    { id: "l:kettle1", kind: "line", page: "p:kettle", title: "Kettle", text: "The kettle is copper." },
+    { id: `e:${tid}#1`, kind: "entry", title: "Kettle talk", text: "Which kettle?" },
+    { id: "l:kettle2", kind: "line", page: "p:kettle", title: "Kettle", text: "The kettle whistles." },
+  ];
+  let deleted = "";
+  await page.route(`**/api/u/${userId}/memory/general/marked?*`, (route) => {
+    const ids = new URL(route.request().url()).searchParams.get("ids")!.split(",");
+    return route.fulfill({ json: marked.filter((m) => ids.includes(m.id) && m.id !== deleted) });
+  });
+  await page.route(`**/api/u/${userId}/memory/general/l%3Akettle2`, (route) => {
+    if (route.request().method() !== "DELETE") return route.fallback();
+    deleted = "l:kettle2";
+    return route.fulfill({ json: {} });
+  });
+  await page.reload();
+  const recalled = page.getByRole("button", { name: "Recalled 1 page and 1 thread · by words only" });
+  await expect(recalled).toBeVisible();
+  await expect(recalled.locator(".warn")).toHaveText(" · by words only");
+  await recalled.click();
+  const list = page.locator(".marker[data-type=recall] .recalled");
+  await expect(list.getByRole("link", { name: "Kettle", exact: true })).toHaveAttribute("href", /memory\/general\/p%3Akettle$|memory\/general\/p:kettle$/);
+  await expect(list.getByRole("link", { name: "The kettle is copper." })).toBeVisible();
+  await expect(list.getByRole("link", { name: "Kettle talk" })).toBeVisible();
+
+  const remembered = page.getByRole("button", { name: "Remembered in Kettle" });
+  await remembered.click();
+  const body = page.locator(".marker[data-type=remember] .marker-body");
+  await expect(body).toContainText("The kettle whistles.");
+  await expect(body.getByRole("link", { name: "Open page" })).toBeVisible();
+  await noHorizontalScroll(page);
+  if (process.env.SCREENSHOTS) await page.screenshot({ path: `${process.env.SCREENSHOTS}/thread-markers-${page.viewportSize()!.width}.png` });
+  await body.getByRole("button", { name: "Undo" }).click();
+  await expect(page.getByRole("button", { name: "Undone" })).toBeVisible();
+  expect(deleted).toBe("l:kettle2");
 });
 
 test("the agent's waiting (sleeps that only echo, reads of a thread, a refused read) folds into one run, and a sleep that printed more stays out", async ({ page, baseURL }) => {

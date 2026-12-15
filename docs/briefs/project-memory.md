@@ -435,17 +435,39 @@ short:
   and without it; remove it then if the numbers show no difference.
 
 **Next.** The run of part 1 with the local chat model of production, and
-its numbers in the table above; part 5; part 6.
+its numbers in the table above; part 6.
 
 **Answered.** The development deployment also starts from empty
 databases (the user, 2026-12-14): its old install is archived, and a new
 install goes in a different directory. Thus no deployment keeps an old
 database, and the baseline step of part 3 needs no wait.
 
-**Part 5 approved.** The user approved the screens of part 5 on
-2026-12-14; the section "Part 5: the screens" is the spec. It needs the
-store of part 3 (lines, revisions, tombstones, the scope) before it can
-be built.
+**Part 5 built** (branch `claude/project-thread-p4m6qv`) to the screens
+the user approved on 2026-12-14. docs/ux.md ("A user's memory",
+"Exporting and importing memory", the markers, Project settings) and
+docs/web.md (Memory) describe what exists. In short:
+
+- The Memory page shows one scope (General, Private or a project), with
+  Always read and Pages, lines with source marks or "yours", each line's
+  history and Restore, Edit and Add line in one line box, and Delete… with
+  the tombstone sentence. The interim page, Recent, User introduced, the
+  selection bar and Add a memory are gone.
+- New routes: `GET memory?pool=&project=` (scope counts and the caps),
+  `GET memory/find` (search by meaning and words in a scope, with
+  `wordsOnly`), `POST memory/:pool/:page/lines`, `GET memory/:pool/marked`
+  (the markers' lines). The Memory page's Export… and Import… use a
+  Lyrica file of pages only (`kind: "memory"`; `GET
+  memory/export/lyrica`, `POST memory/import` with the file as the body),
+  as "The memory export file" above says; the Markdown export and import
+  of memory are gone, except `lyrica mem export` (`POST memory/export
+  { items }`). The pages' format inside has `exported`.
+- The thread markers work on lines: "Recalled <n> pages", "· by words
+  only", "Remembered in <page>" with Open page and Undo. Before part 5 the
+  remember marker looked for note IDs and never showed.
+- Project settings → Project has the Memory row (Outside memory, Project
+  memory). The Export dialog counts a thread's lines or a project's pages.
+- Left as it was: a closed earlier revision in a line's History shows
+  its Restore once opened; WAKE and journal history work as before.
 
 **Open questions for the user.**
 

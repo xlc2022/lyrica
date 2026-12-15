@@ -377,7 +377,7 @@ function Row({ label, hint, htmlFor, children }: { label: string; hint?: string;
   );
 }
 
-/** Instructions with their count, the link to the project page and Ask first; one Save. Group is set from the sidebar's menu. */
+/** Instructions with their count and Ask first, Memory's Outside memory switch and the link to the project's memory; one Save. Group is set from the sidebar's menu. */
 export function ProjectSection({ ctx, base, summary, onSummary }: SectionProps) {
   const ps = summary.projectSettings;
   const [instructions, setInstructions] = useState(ps?.draftInstructions ?? summary.instructions ?? "");
@@ -386,6 +386,9 @@ export function ProjectSection({ ctx, base, summary, onSummary }: SectionProps) 
   const [ask, setAsk] = useState(askNow);
   // The agent may turn it on while the page is open.
   useEffect(() => setAsk(askNow), [askNow]);
+  const outsideNow = ps?.outsideMemory === true;
+  const [outside, setOutside] = useState(outsideNow);
+  useEffect(() => setOutside(outsideNow), [outsideNow]);
   const [run, busy, error] = useAction();
   const [saved, setSaved] = useState(false);
   const draft = ps?.draftInstructions !== undefined;
@@ -395,6 +398,7 @@ export function ProjectSection({ ctx, base, summary, onSummary }: SectionProps) 
     const change: ThreadChange = {
       ...(instructions !== (summary.instructions ?? "") || ps?.draftInstructions !== undefined ? { instructions } : {}),
       ...(ask !== askNow ? { askFirstInstructions: ask } : {}),
+      ...(outside !== outsideNow ? { outsideMemory: outside } : {}),
     };
     if (Object.keys(change).length) onSummary(await patch<ThreadSummary>(base, change));
     setSaved(true);
@@ -405,9 +409,12 @@ export function ProjectSection({ ctx, base, summary, onSummary }: SectionProps) 
         <textarea id="p-instructions" rows={6} maxLength={5000} value={instructions} onChange={(e) => setInstructions(e.target.value)} placeholder={`Added to the context of every thread.`} />
         <div className="with-count">
           <small className="muted num">{instructions.length} / 5000</small>
-          <a className="small" href={href({ page: "memory", userId: ctx.user.id, pool: summary.pool, id: ps!.pageId })} title={`Knowledge of the project, rewritten by sleep.`}>Project page</a>
         </div>
         <Switch label="Ask first" hint={`The agent can change the instructions. On: those changes wait here as a draft.`} checked={ask} onChange={setAsk} />
+      </Row>
+      <Row label="Memory">
+        <Switch label="Outside memory" hint={`Threads of this project also read ${summary.pool === "private" ? "Private and General" : "General"} memory from outside the project. Another project's memory is never read.`} checked={outside} onChange={setOutside} />
+        <a className="small" href={href({ page: "memory", userId: ctx.user.id, pool: summary.pool, project: summary.id })}>Project memory</a>
       </Row>
       <ErrorText error={error} />
       <SaveBar busy={busy} saved={saved}>

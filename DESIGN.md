@@ -3579,34 +3579,31 @@ their lines, WAKE, journal) in a memory browser in the web UI.
 #### The memory browser
 
 **The browser reads as a notebook** (2026-10-11, after Obsidian;
-docs/memory.md, "The memory browser"). The screens of the redesign
-(a page list by scope, lines with their history) are in
-[briefs/project-memory.md](docs/briefs/project-memory.md), "Part 5". Until
-they are built, the browser is this:
+docs/memory.md, "The memory browser"; docs/ux.md, "A user's memory"):
 
+- **Scope.** The browser shows one scope: General, Private or one
+  project. A project's memory is never mixed with memory outside it.
 - **Browse pane.** A browse pane lists memory by layer (Pages, WAKE,
-  Journal, Recent), with search above it. Thus the user can read memory
-  without a search.
+  Journal; a project has pages only), with search above it. Thus the user
+  can read memory without a search. The page each prompt of the scope
+  holds whole is listed first, under Always read.
 - **Links.** In the text of a page, a page link reads as the title of the
   page. The source of a line reads as a small dated source mark. A thread
   citation reads as the title of the thread. Each shows a preview on hover
   or focus. The stored text keeps its IDs.
-- **Came from** and **Used in** show a preview of four cards. Show all
-  expands longer lists where they are, with their own scroll. Show less
-  collapses them.
-- **History.** History shows the newest earlier version of WAKE or of the
-  fields of a page. Show all, adjacent to its eyebrow, opens numbered
-  history pages with search and with the word differences between versions.
-- **Edits.** The user edits a page where it is, one row for each line. `[[`
-  offers pages and people.
+- **History.** Each line has its own history under it, with the word
+  differences and Restore. WAKE and the journal show the newest earlier
+  version, and Show all opens numbered history pages with search.
+- **Edits.** The user edits one line at a time where it is, and adds a
+  line at the end of a page. Each is the user's from then on.
 - **No graph and no tags** (principle 5).
 
 ### Memories that the user adds
 
 **Users can add their own pages and lines**, in each pool.
 
-- All that a user adds is in the **User introduced** collection. The agent
-  treats it as authoritative and never writes it again.
+- A line that a user adds or edits is marked **yours**. The agent treats
+  it as authoritative and never writes it again.
 
 **Workspace activity is also memory.** File reads, edits and commands are
 thread entries, which `recall` finds. The agent saves what the work

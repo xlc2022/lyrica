@@ -156,7 +156,7 @@ export function Shell({ user, users, route, build, onAuthChange, refreshState }:
     ) : r.page === "threads" ? (
       <ThreadsPage key={`${r.pool}/${r.threadId}`} ctx={ctx} pool={r.pool} threadId={r.threadId} />
     ) : r.page === "memory" ? (
-      <Memory ctx={ctx} pool={r.pool} id={r.id} />
+      <Memory ctx={ctx} pool={r.pool} id={r.id} project={r.project} />
     ) : r.page === "history" && r.kind === "sleep" ? (
       <SleepHistoryPage ctx={ctx} route={r} />
     ) : r.page === "history" && r.kind === "journal" ? (
