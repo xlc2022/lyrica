@@ -3834,17 +3834,21 @@ function memoryDetail(d: Lyricad, o: OwnerView, pool: Pool, id: string, show: Ap
   const store: PoolStore = o[pool];
   const item = store.get(id, { raw: true });
   if (!item) throw new HttpError(404, `no such memory: ${id}`);
-  const own: Api.MemoryUse[] = store.usedIn(id).map((src) => {
+  // What cites it: a citing line shows as its page, once, with that line as the sentence.
+  const own: Api.MemoryUse[] = [];
+  for (const src of store.usedIn(id)) {
     const citer = store.get(src, { raw: true });
+    const at = citer?.kind === "line" && citer.page ? citer.page : src;
+    if (at === id || own.some((x) => x.id === at)) continue;
     const sentence = citer && sentenceCiting(citer.text, id);
-    return { id: src, ...(sentence ? { sentence } : {}) };
-  });
+    own.push({ id: at, ...(sentence ? { sentence } : {}) });
+  }
   const other: Api.MemoryUse[] = pool === "general" ? o.private.usedIn(`general/${id}`).map((x) => ({ id: `private/${x}` })) : [];
   // A message came from its thread: the thread is its one source, so the browser can open it there.
-  const cameFrom = item.kind === "entry" ? [`t:${id.slice(2, id.lastIndexOf("#"))}`] : store.cameFrom(id);
-  const links: Record<string, Api.MemoryLink> = {};
-  // A page's lines each show the messages they came from.
+  // A page's lines each show the messages they came from; together they are where the page came from.
   const sources = (item.lines ?? []).flatMap((l) => [...l.sources, ...citationsIn(l.text, pool)]);
+  const cameFrom = item.kind === "entry" ? [`t:${id.slice(2, id.lastIndexOf("#"))}`] : item.kind === "page" ? [...new Set(sources)].filter((s) => s !== id) : store.cameFrom(id);
+  const links: Record<string, Api.MemoryLink> = {};
   for (const ref of new Set([...citationsIn(item.text, pool), ...sources, ...cameFrom, ...own.map((x) => x.id)])) {
     const link = linkFor(o, pool, ref, show);
     if (link) links[ref] = link;

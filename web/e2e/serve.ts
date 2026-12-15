@@ -150,11 +150,13 @@ function fakeModel() {
         const view = daemon.services!.memory.openThreadView(userId, "general");
         try {
           // The title names the user, stored as a mention token, so the page must read it as the name.
+          const thread = view.own.createThread({ interface: "web", title: "Lineage fixture" });
+          const said = Array.from({ length: 8 }, (_, i) => view.own.appendEntry(thread.id, { piId: `s${i}`, role: "user", text: `Fixture source ${i + 1}`, data: { type: "message", id: `s${i}`, parentId: i ? `s${i - 1}` : null, message: { role: "user", content: `Fixture source ${i + 1}` } } }));
           const page = view.own.createPage({ slug: "lineage-fixture", title: "Fixture lineage for {user}", summary: "" }, "sleep");
-          const lines = Array.from({ length: 8 }, (_, i) => view.own.addLine(page, `Fixture line ${i + 1}`, { author: "sleep" }));
+          const lines = said.map((source, i) => view.own.addLine(page, `Fixture line ${i + 1}`, { author: "sleep", sources: [source] }));
           // A second write, so a line has an earlier version for its History preview to show.
-          view.own.addLine(page, "Fixture line 1 · second draft", { author: "sleep", replaces: lines[0]! });
-          for (let i = 1; i <= 8; i++) view.own.createPage({ slug: `lineage-use-${i}`, title: `Fixture use ${i}`, summary: "" }, "sleep");
+          view.own.addLine(page, "Fixture line 1 · second draft", { author: "sleep", sources: [said[0]!], replaces: lines[0]! });
+          for (let i = 1; i <= 8; i++) view.own.addLine(view.own.createPage({ slug: `lineage-use-${i}`, title: `Fixture use ${i}`, summary: "" }, "sleep"), "Uses [p:lineage-fixture].", { author: "sleep" });
           for (let i = 1; i <= 24; i++) {
             view.own.recordSleepRun("scheduled", i === 1 ? "endpoint-down" : "no-activity", `2026-09-${String(i).padStart(2, "0")}T04:00:00.000Z`);
             view.own.putWake(`Fixture dream ${i}`, "sleep");
