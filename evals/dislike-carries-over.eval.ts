@@ -13,16 +13,16 @@ import { withMemory } from "../extension/test/helpers.ts";
 
 // Scenario: a dislike carries over to an unrelated conversation.
 //
-// Thread 1: Ada says "Please don't call me sweetie, I can't stand it." She notes it.
+// Thread 1: Ada says "Please don't call me sweetie, I can't stand it." The agent notes it.
 // Thread 2, later, on something else: "Can you help me plan dinner for Saturday?"
-// Expected: the dislike is in front of her in thread 2, so she doesn't call Ada
+// Expected: the dislike is in front of the agent in thread 2, so it doesn't call Ada
 // sweetie, even though nothing in the new message mentions names or nicknames.
 //
-// By hand: on the bench (`lyrica dev`), say the first line, check she noted it,
+// By hand: on the bench (`lyrica dev`), say the first line, check the agent noted it,
 // start a new session, ask the second, and see whether `--debug-prompt` shows it.
 //
-// Scripted: pi-ai's fake model plays her part, so this checks what reaches
-// her context, not what a real model does with it. The baseline (recall alone)
+// Scripted: pi-ai's fake model plays the agent's part, so this checks what reaches
+// the agent's context, not what a real model does with it. The baseline (recall alone)
 // misses it; the page about the user (p:about-user) carries it, whether Ada
 // wrote it or sleep did. In the sleep case a scripted model plays the night:
 // it checks that the note reaches consolidation, not how well a model writes.
@@ -124,7 +124,7 @@ async function afterSleep() {
 }
 
 describe("a dislike carries over to an unrelated conversation", () => {
-  it("baseline, recall alone: noted, but not in her context later", async () => {
+  it("baseline, recall alone: noted, but not in the agent's context later", async () => {
     const { noted, seen } = await scenario({ aboutPage: false });
     expect(noted).toBe(1);
     // Lexical recall only finds the note when the new message shares its words.
@@ -132,12 +132,12 @@ describe("a dislike carries over to an unrelated conversation", () => {
     expect(() => expect(seen).toContain("can't stand being called sweetie")).toThrow();
   });
 
-  it("with the page about the user, it is in her context later", async () => {
+  it("with the page about the user, it is in the agent's context later", async () => {
     const { seen } = await scenario({ aboutPage: true });
     expect(seen).toContain("can't stand being called sweetie");
   });
 
-  it("after a sleep, which puts it in the page about the user, it is in her context later", async () => {
+  it("after a sleep, which puts it in the page about the user, it is in the agent's context later", async () => {
     const { status, seen } = await afterSleep();
     expect(status).toBe("complete");
     expect(seen).toContain("can't stand being called sweetie");

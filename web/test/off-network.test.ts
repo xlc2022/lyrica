@@ -10,7 +10,7 @@ const since = "2026-11-10T10:00:00Z";
 const refusedState = { kind: "offNetwork" as const, since };
 
 describe("a row that went off network", () => {
-  it("offers Use anyway while she is refused, and not once the user has accepted it", () => {
+  it("offers Use anyway while refused, and not once the user has accepted it", () => {
     const machine = (over: Partial<MachineInfo>) => ({ name: "vault", kind: "ssh", pool: "private", hostKey: "SHA256:x", offNetwork: false, ...over }) as MachineInfo;
     const account = (over: Partial<GitAccountInfo>) => ({ name: "forge", kind: "forgejo", pool: "private", offNetwork: false, ...over }) as GitAccountInfo;
     const server = (over: Partial<McpServerInfo>) => ({ name: "house", pool: "private", offNetwork: false, ...over }) as McpServerInfo;

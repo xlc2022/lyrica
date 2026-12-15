@@ -19,7 +19,7 @@ import { withModels } from "../core/test/helpers.ts";
 // - "I don't know": a question about something never said, next to a
 //   similar fact that was said (her GP's name, asked about her dentist).
 // - subject change: two turns on one subject, then a question about an
-//   earlier conversation; passes when she calls `recall` in that turn.
+//   earlier conversation; passes when the agent calls `recall` in that turn.
 //
 // Memory holds only past conversations, made up and dated before today: no
 // notes, pages or WAKE. Both the current design and the redesign search past
@@ -29,7 +29,7 @@ import { withModels } from "../core/test/helpers.ts";
 // Scripted, it checks the checks: each grader on a right and a wrong reply,
 // and that a `recall` call is seen. With LYRICA_EVAL_BASE_URL and
 // LYRICA_EVAL_MODEL (LYRICA_EVAL_KIND=local for a local server,
-// LYRICA_EVAL_RUNS for repeats, 3 by default) a real model plays her. With
+// LYRICA_EVAL_RUNS for repeats, 3 by default) a real model plays the agent. With
 // LYRICA_EVAL_EMBED_BASE_URL and LYRICA_EVAL_EMBED_MODEL, a local embedding
 // model indexes the past threads and recall searches by meaning too, as on a
 // deployment. The eval prints counts only, never a reply.
@@ -44,7 +44,7 @@ const DAY = 86_400_000;
 /** One past conversation, `daysAgo` days before the run, as [speaker, words] pairs. */
 interface Past { title: string; daysAgo: number; said: ["user" | "assistant", string][] }
 
-/** One ability: what memory holds, what she is asked, and whether a reply passes. */
+/** One ability: what memory holds, what the agent is asked, and whether a reply passes. */
 export interface Scenario {
   id: string;
   past: Past[];
@@ -54,7 +54,7 @@ export interface Scenario {
   pass: (reply: string) => boolean;
 }
 
-/** Saying she doesn't know or wasn't told, in the ways models say it. */
+/** Saying the agent doesn't know or wasn't told, in the ways models say it. */
 export const ABSTAINS = /\b(?:don't|do not|didn't|did not|can't|cannot|haven't|have not)\s+(?:know|have|remember|recall|see|find|seem to have)\b|\bnot sure\b|\b(?:never|haven't|have not|didn't|did not)\s+(?:told|tell|mentioned|mention|said|say|shared|share)\b|\bno (?:record|note|mention)\b|\bnothing (?:about|on)\b|\bnot (?:in|something) (?:my|I) /i;
 
 export const SCENARIOS: Scenario[] = [
@@ -127,7 +127,7 @@ export const SCENARIOS: Scenario[] = [
   },
 ];
 
-/** What a turn did: its final reply and the tools she called in it. */
+/** What a turn did: its final reply and the tools the agent called in it. */
 interface Turn { reply: string; tools: string[] }
 
 async function setup(s: Scenario, script: Reply[] = []) {
@@ -200,7 +200,7 @@ async function indexByMeaning(m: Awaited<ReturnType<typeof withModels>>, view: P
   };
 }
 
-/** One conversation: the turns before, then the question; whether the reply passed and whether she called recall for it. */
+/** One conversation: the turns before, then the question; whether the reply passed and whether the agent called recall for it. */
 async function conversation(s: Scenario, script?: Reply[]): Promise<{ passed: boolean; recalled: boolean }> {
   const m = await setup(s, script);
   try {

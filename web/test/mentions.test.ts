@@ -3,7 +3,7 @@ import type { MemoryLink, UserMap } from "../src/api.ts";
 import { linkCitations } from "../src/memory.ts";
 import { linkMentions, plainMentions, readableLinks } from "../src/mentions.ts";
 
-describe("thread mentions in her text", () => {
+describe("thread mentions in the agent's text", () => {
   it("shows each as its current title, linked; a gone thread as plain text", () => {
     const titles: Record<string, string | null> = { "general/web/aa": "Move [DNS]", "general/web/bb": null };
     const text = "See [t:web/aa], and [e:web/aa#4]; [t:web/bb] ended. Also [t:web/cc].";

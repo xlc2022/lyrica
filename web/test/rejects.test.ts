@@ -7,13 +7,13 @@ const B = "/workspace/images/bbbbbbbb-0000-0000-0000-000000000000.png";
 const C = "/workspace/images/cccccccc-0000-0000-0000-000000000000.png";
 const made = (path: string, model = "Flux"): MessagePart => ({ type: "image", paths: [path], model, tier: "fast" });
 const tool = (id: string, args: unknown, isError = false): MessagePart => ({ type: "tool", toolCallId: id, name: "image", args, result: "ok", isError });
-const hers = (key: string, ...parts: MessagePart[]): TurnEntry => ({ key, parts });
+const agent = (key: string, ...parts: MessagePart[]): TurnEntry => ({ key, parts });
 const user = (key: string): TurnEntry => ({ key, user: true });
 
-describe("her rejected image attempts", () => {
+describe("the agent's rejected image attempts", () => {
   it("folds a turn's rejects into one group where the first was, and shows the last attempt on its own", () => {
-    const out = sortImages([user("u"), hers("1", made(A)), hers("2", tool("r1", { action: "reject", images: [A] })), hers("3", made(B)),
-      hers("4", tool("r2", { action: "reject", images: ["images/bbbbbbbb-0000-0000-0000-000000000000.png"] })), hers("5", made(C))]);
+    const out = sortImages([user("u"), agent("1", made(A)), agent("2", tool("r1", { action: "reject", images: [A] })), agent("3", made(B)),
+      agent("4", tool("r2", { action: "reject", images: ["images/bbbbbbbb-0000-0000-0000-000000000000.png"] })), agent("5", made(C))]);
     expect(out.get("1")!.groups.get(0)).toEqual([
       { type: "image", paths: [rejectedPath(A)], model: "Flux", tier: "fast" },
       { type: "image", paths: [rejectedPath(B)], model: "Flux", tier: "fast" },
@@ -28,32 +28,32 @@ describe("her rejected image attempts", () => {
   });
 
   it("folds no turn when a kept image shares the first attempt's message, and stops a fold before a kept image", () => {
-    const both = sortImages([user("u"), hers("1", made(A), made(B)), hers("2", tool("r", { action: "reject", images: [A] }))]);
+    const both = sortImages([user("u"), agent("1", made(A), made(B)), agent("2", tool("r", { action: "reject", images: [A] }))]);
     expect(both.get("1")!.groups.get(0)).toHaveLength(1);
     expect(both.get("1")!.fold).toBeUndefined();
     // A rejected after B was kept: the fold ends at A's message, before B's.
-    const after = sortImages([user("u"), hers("1", made(A)), hers("2", made(B)), hers("3", made(C)), hers("4", tool("r", { action: "reject", images: [A, C] }))]);
+    const after = sortImages([user("u"), agent("1", made(A)), agent("2", made(B)), agent("3", made(C)), agent("4", tool("r", { action: "reject", images: [A, C] }))]);
     expect(after.get("1")!.groups.get(0)).toHaveLength(2);
     expect(after.get("1")!.fold).toBe("1");
     expect(after.get("2")!.parts.get(0)).toEqual(made(B));
   });
 
-  it("folds her words about the rejects up to the call that made the kept image", () => {
+  it("folds the agent's words about the rejects up to the call that made the kept image", () => {
     const text: MessagePart = { type: "text", text: "The shorts came out wrong. Once more." };
     const create = tool("c", { action: "create", prompt: "A lantern" });
-    const out = sortImages([user("u"), hers("1", made(A)), hers("2", tool("r", { action: "reject", images: [A] }), text), hers("3", text, create, made(B), { type: "text", text: "That's the one." })]);
+    const out = sortImages([user("u"), agent("1", made(A)), agent("2", tool("r", { action: "reject", images: [A] }), text), agent("3", text, create, made(B), { type: "text", text: "That's the one." })]);
     expect(out.get("1")!.fold).toBe("3");
     expect(out.get("1")!.foldParts).toBe(1);
-    // With nothing of hers before the call, the fold ends at the message before.
-    const bare = sortImages([user("u"), hers("1", made(A)), hers("2", tool("r", { action: "reject", images: [A] }), text), hers("3", create, made(B))]);
+    // With nothing of the agent's before the call, the fold ends at the message before.
+    const bare = sortImages([user("u"), agent("1", made(A)), agent("2", tool("r", { action: "reject", images: [A] }), text), agent("3", create, made(B))]);
     expect(bare.get("1")!.fold).toBe("2");
     expect(bare.get("1")!.foldParts).toBeUndefined();
   });
 
   it("shows a picked earlier attempt last, with its first part's facts, and keeps a failed reject's image in place", () => {
-    const out = sortImages([user("u"), hers("1", made(A, "Flux")), hers("2", tool("r", { action: "reject", images: [A] })), hers("3", made(B, "Z-Image")),
-      hers("4", tool("x", { action: "reject", images: [B] }, true)),
-      hers("5", tool("r2", { action: "reject", images: [B] }), tool("p", { action: "pick", image: rejectedPath(A) }), { type: "image", paths: [A], model: "", picked: true })]);
+    const out = sortImages([user("u"), agent("1", made(A, "Flux")), agent("2", tool("r", { action: "reject", images: [A] })), agent("3", made(B, "Z-Image")),
+      agent("4", tool("x", { action: "reject", images: [B] }, true)),
+      agent("5", tool("r2", { action: "reject", images: [B] }), tool("p", { action: "pick", image: rejectedPath(A) }), { type: "image", paths: [A], model: "", picked: true })]);
     expect(out.get("1")!.parts.get(0)).toBeNull();
     expect(out.get("3")!.groups.get(0)).toEqual([{ type: "image", paths: [rejectedPath(B)], model: "Z-Image", tier: "fast" }]);
     expect(out.get("5")!.parts.get(2)).toEqual({ type: "image", paths: [A], model: "Flux", tier: "fast", picked: true });
@@ -63,9 +63,9 @@ describe("her rejected image attempts", () => {
     expect(out.get("3")!.foldParts).toBe(1);
   });
 
-  it("keeps each turn's rejects in that turn, and marks them deleted once she clears them", () => {
-    const out = sortImages([user("u1"), hers("1", made(A)), hers("2", tool("r", { action: "reject", images: [A] })), hers("3", made(B)),
-      user("u2"), hers("4", tool("c", { action: "clear_rejected" }))]);
+  it("keeps each turn's rejects in that turn, and marks them deleted once the agent clears them", () => {
+    const out = sortImages([user("u1"), agent("1", made(A)), agent("2", tool("r", { action: "reject", images: [A] })), agent("3", made(B)),
+      user("u2"), agent("4", tool("c", { action: "clear_rejected" }))]);
     expect(out.get("1")!.groups.get(0)).toEqual([{ type: "image", paths: [rejectedPath(A)], model: "Flux", tier: "fast", deleted: true }]);
     expect(out.get("3")!.parts.get(0)).toEqual(made(B));
   });

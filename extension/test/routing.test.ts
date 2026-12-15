@@ -62,8 +62,8 @@ describe("topic routing", () => {
   });
 });
 
-describe("her self-primer", () => {
-  it("comes up when her own code does, and not in ordinary talk", () => {
+describe("the agent's self-primer", () => {
+  it("comes up when the harness's own code does, and not in ordinary talk", () => {
     expect(scoreTopic(SELF_PRIMER, "could you open a pull request for that fix in your code?")).toBeGreaterThan(0);
     expect(scoreTopic(SELF_PRIMER, "write the update note before I press Update")).toBeGreaterThan(0);
     expect(scoreTopic(SELF_PRIMER, "I can't commit to Friday, and the branch of the river flooded")).toBe(0);

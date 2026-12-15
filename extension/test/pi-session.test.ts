@@ -137,7 +137,7 @@ describe("in a Pi session", () => {
     expect(second!.system).toBe(first!.system);
     expect(first!.turn).toContain("12:00");
     expect(second!.turn).toContain("12:01");
-    // A topic comes with the message that first routes it, and isn't sent again while she has it.
+    // A topic comes with the message that first routes it, and isn't sent again while the agent has it.
     expect(first!.system).not.toContain("<topic");
     expect(first!.turn).toContain('<topic id=\\"music\\">');
     expect(second!.turn).not.toContain("<topic");
@@ -156,7 +156,7 @@ describe("in a Pi session", () => {
     } finally {
       s1.dispose();
     }
-    // A reopened session reads the top and what she was told from the stored turn messages. Compacting asks the model for summaries too.
+    // A reopened session reads the top and what the agent was told from the stored turn messages. Compacting asks the model for summaries too.
     const { session: s2, seen: after } = await session(thread.context, answers(8), [], dir);
     try {
       await s2.prompt("and now?");
@@ -165,7 +165,7 @@ describe("in a Pi session", () => {
     } finally {
       s2.dispose();
     }
-    // Her turns, not the requests that write the summary.
+    // The agent's turns, not the requests that write the summary.
     const [first, changed, again, rebuilt] = [...before, ...after].filter((x) => x.system.includes("She is Lyrica."));
     expect(changed!.system).toBe(first!.system);
     expect(changed!.turn).toContain("These sections of your system prompt changed");
@@ -260,7 +260,7 @@ describe("in a Pi session", () => {
     expect(seen[1]!.turn).not.toContain("These sections");
   });
 
-  it("tells her a message from another thread arrived mid-turn, without changing what is stored", async () => {
+  it("tells the agent a message from another thread arrived mid-turn, without changing what is stored", async () => {
     const thread = (await withMemory()).thread().context;
     let steer!: () => void;
     const { session: s, seen } = await session(thread, [
@@ -291,7 +291,7 @@ describe("in a Pi session", () => {
     expect(seen[0]!.system).toContain("write {user} where");
   });
 
-  it("after a compaction, finds and pages through her own thread's earlier messages, and is told where they are", async () => {
+  it("after a compaction, finds and pages through the agent's own thread's earlier messages, and is told where they are", async () => {
     const m = await withMemory();
     const thread = m.thread();
     let after = "", hit = "";
@@ -319,7 +319,7 @@ describe("in a Pi session", () => {
     const asked = seen.at(-3)!;
     expect(asked.system).toContain(`This thread's messages before the summary are stored as e:${thread.threadId}#1 to e:${thread.threadId}#`);
     expect(seen[0]!.system).not.toContain("before the summary");
-    // recall finds the compacted message in her own thread; paging back from it reads what came before, without it.
+    // recall finds the compacted message in the agent's own thread; paging back from it reads what came before, without it.
     expect(after).toMatch(new RegExp(`\\[e:${thread.threadId}#\\d+\\] \\(entry by Ada[^"]*pistachio`));
     const n = Number(hit.split("#")[1]);
     const paged = after.split("read_memory")[1]!;
@@ -327,7 +327,7 @@ describe("in a Pi session", () => {
     expect(paged).not.toContain(`[${hit}]`);
   });
 
-  it("brings back in a new session what she remembered in an earlier one", async () => {
+  it("brings back in a new session what the agent remembered in an earlier one", async () => {
     const m = await withMemory();
     const first = m.thread();
     const { session: s1 } = await session(first.context, [

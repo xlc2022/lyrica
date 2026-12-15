@@ -33,7 +33,7 @@ async function setup() {
 }
 
 describe("a thread's checklist", () => {
-  it("is set and cleared by her, cut to its limits, sent to open views and shown in the thread's summary", async () => {
+  it("is set and cleared by the agent, cut to its limits, sent to open views and shown in the thread's summary", async () => {
     const { replies, say, stream, summary } = await setup();
     const long = "x".repeat(STEPS_LIMITS.chars + 20);
     replies.push(steps([
@@ -63,7 +63,7 @@ describe("a thread's checklist", () => {
     expect((await summary()).steps).toBeUndefined();
   });
 
-  it("is off with the person's Checklists switch: she isn't offered it, can't set it, and summaries show none", async () => {
+  it("is off with the person's Checklists switch: the agent isn't offered it, can't set it, and summaries show none", async () => {
     const { rt, ada, replies, asked, say, summary } = await setup();
     replies.push(steps([{ text: "Plan", state: "doing" }]), { text: "Planned." });
     await say("plan it");

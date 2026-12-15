@@ -109,7 +109,7 @@ describe("rewinding a thread", () => {
       expect((await ada.post(`${path}/messages/${last.n}/rewind`, { action: "delete" })).status).toBe(200);
       expect(await said()).toEqual(left);
     }
-    // She goes on from what's left.
+    // The agent goes on from what's left.
     model.reply({ text: "Fresh." });
     await say("again");
     expect(await said()).toEqual(["user: again", "assistant: Fresh."]);
@@ -180,7 +180,7 @@ describe("rewinding a thread", () => {
 });
 
 describe("pinning a message", () => {
-  it("puts it in her prompt word for word, keeps it in a branch, and counts it when its turn is removed", async () => {
+  it("puts it in the agent's prompt word for word, keeps it in a branch, and counts it when its turn is removed", async () => {
     const { ada, model, path, say, messages } = await setup();
     model.reply({ text: "Noted." }, { text: "Sure." }, { text: "Again." });
     await say("the gate code is 4417");

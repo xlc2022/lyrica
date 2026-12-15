@@ -16,7 +16,7 @@ function library(pool: "general" | "private" = "general") {
 const draft = (name: string, body = "Do it.") => ({ name, description: `When ${name} comes up.`, body });
 
 describe("skills", () => {
-  it("keep her draft waiting beside the active skill until the person approves it, or decline it", () => {
+  it("keep the agent's draft waiting beside the active skill until the person approves it, or decline it", () => {
     const s = library();
     s.put(draft("release", "v1"));
     const waiting = s.propose(draft("release", "v2"), "web/t1", "call-1", false);
@@ -37,7 +37,7 @@ describe("skills", () => {
     expect([s.all(), s.declinedCalls()]).toEqual([[], []]);
   });
 
-  it("make her drafts active at once when the person turned on auto-approve, a user.db setting", () => {
+  it("make the agent's drafts active at once when the person turned on auto-approve, a user.db setting", () => {
     const db = scratchDb("user.db");
     migrate(db, "user");
     const settings = new WorkspaceSettings(db, () => ({ general: [], private: [] }));
@@ -72,7 +72,7 @@ describe("skills export and import", () => {
     expect(out.markdown).not.toContain("waiting-one");
 
     const to = { general: library(), private: library("private") };
-    to.general.propose(draft("release", "Her own steps."), "web/t2", "call-2", false);
+    to.general.propose(draft("release", "The agent's own steps."), "web/t2", "call-2", false);
     const r = importSkills(to, [out.markdown]);
     expect(r).toMatchObject({ duplicates: 0, renamed: 1, skipped: 0 });
     expect(r.imported).toEqual([{ pool: "general", name: "release-2" }, { pool: "private", name: "diary" }]);

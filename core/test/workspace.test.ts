@@ -301,14 +301,14 @@ describe("Git accounts and repositories", () => {
     const s = await setup();
     const workspace = new Workspace(s.keyring, s.users, { excludePorts: [], threadTmp: "home", forgeFetch: fetch });
     const settings = workspace.settings(s.ada.id);
-    // IP hosts: no resolver needed; 127.0.0.1 is her own machine, 192.0.2.7 is outside her network.
+    // IP hosts: no resolver needed; 127.0.0.1 is Lyrica's own machine, 192.0.2.7 is outside the operator's network.
     settings.addGitAccount({ name: "bot", kind: "github", host: "github.com", account: "lyrica-bot", token: TOKEN, pool: "general", offNetwork: true });
     settings.addGitAccount({ name: "ada", kind: "github", host: "github.com", account: "ada", token: "ada-token", pool: "general", offNetwork: true });
     settings.addGitAccount({ name: "forge", kind: "forgejo", host: "127.0.0.1:3000", account: "forge", token: "forge-token", pool: "private", offNetwork: false });
     return { ...s, workspace, settings, thread: (threadId: string, pool: "general" | "private" = "general") => ({ userId: s.ada.id, pool, threadId }) };
   }
 
-  it("keeps a GitHub account general and a private account on her network unless Ada confirms", async () => {
+  it("keeps a GitHub account general and a private account on the operator's network unless Ada confirms", async () => {
     const { ada, workspace, settings } = await withAccounts();
     const add = (name: string, host: string, pool: "general" | "private", more = {}) =>
       workspace.addGitAccount(ada.id, { name, kind: "gitea", host, account: "forge", token: "forge-token", pool, ...more });
@@ -327,7 +327,7 @@ describe("Git accounts and repositories", () => {
     expect(settings.gitAccount("home")!.state?.kind).toBe("signedIn");
   });
 
-  it("holds back a private account's token once its host has left her network, and leaves that as the state Ada confirms", async () => {
+  it("holds back a private account's token once its host has left the operator's network, and leaves that as the state Ada confirms", async () => {
     const asked: string[] = [];
     const real = forge({ forge: "forge-token" }, ["ada/notes"]);
     const { ada, workspace, settings } = await withAccounts(((url: string | URL, init?: RequestInit) => { asked.push(String(url)); return real(url, init); }) as typeof fetch);
@@ -497,7 +497,7 @@ describe("Git accounts and repositories", () => {
 });
 
 describe("MCP servers", () => {
-  it("checks a server before saving it, and keeps a private one on her network unless the user confirms", async () => {
+  it("checks a server before saving it, and keeps a private one on the operator's network unless the user confirms", async () => {
     const { ada, workspace, settings } = await setup();
     const house = await testMcpServer({ token: "ha-token", instructions: "Home Assistant: lights and sensors.\nMore." });
     try {
@@ -519,9 +519,9 @@ describe("MCP servers", () => {
     }
   });
 
-  it("holds back a private server whose host has left her network, and leaves that as the state the user confirms", async () => {
+  it("holds back a private server whose host has left the operator's network, and leaves that as the state the user confirms", async () => {
     const { ada, workspace, settings } = await setup();
-    // Saved while on her network; 192.0.2.7 is where a DNS change would have taken its name.
+    // Saved while on the operator's network; 192.0.2.7 is where a DNS change would have taken its name.
     settings.addMcpServer({ name: "away", url: "http://192.0.2.7/mcp", token: "", pool: "private", description: null, tools: 2, offNetwork: false });
     settings.setThread("t", "private", { mcpServers: ["away"] });
     const t = { userId: ada.id, pool: "private" as const, threadId: "t" };
@@ -978,7 +978,7 @@ describe.skipIf(!helperRunnable)("the ssh helper's sandbox", () => {
     await expect(transport.connect(to(strict.port), () => false)).rejects.toThrow(/host key changed/);
     expect(strict.tried).toEqual([]);
     // Accepted: the key goes, and logs in.
-    await transport.connect(to(strict.port), () => true).catch(() => {}); // the server hangs up once she's in
+    await transport.connect(to(strict.port), () => true).catch(() => {}); // the server hangs up once logged in
     expect(strict.tried).toContain("publickey");
     strict.close();
   });
@@ -1067,7 +1067,7 @@ describe("which thread wrote a file", () => {
     expect(workspace.originKey(child, "/workspace/site/index.html")).toEqual({ folder: "web/project", path: "site/index.html" });
     expect(workspace.originKey(child, "/shared/plan.md")).toEqual({ folder: "web/project", path: "shared/plan.md" });
     expect(workspace.originKey(child, "/srv/docs/a.txt")).toBeUndefined();
-    // fileKey names one file the same for every thread that can write it; outside her folders and grants, none.
+    // fileKey names one file the same for every thread that can write it; outside the thread's folders and grants, none.
     expect(workspace.fileKey(child, "/workspace/site/index.html")).toBe(workspace.fileKey(project, "/workspace/site/index.html"));
     expect(workspace.fileKey(child, "/workspace/site/index.html")).toBe("web/project:site/index.html");
     expect(workspace.fileKey(child, "/srv/docs/a.txt")).toBeUndefined();
@@ -1109,7 +1109,7 @@ describe("which thread wrote a file", () => {
   });
 });
 
-describe("the sweep after her command", () => {
+describe("the sweep after the agent's command", () => {
   it("sweeps separate command windows one at a time, without sweeping the gaps between them", async () => {
     const { ada, workspace } = await setup();
     const t = { userId: ada.id, pool: "general" as const, threadId: "web/a" };

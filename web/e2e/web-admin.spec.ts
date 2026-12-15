@@ -1278,12 +1278,12 @@ test("Update… is always in a host's ⋯: greyed out with why until it can run,
   // A host with no updater says its own reason; no pill.
   await why("This host has no systemd: update it with git pull and install.sh.", "no-updater");
   await expect(card.locator(".pill", { hasText: "update available" })).toHaveCount(0);
-  // Lyrica on no release, then the host already on hers.
+  // Lyrica on no release, then the host already on Lyrica's.
   update = { available: true, state: "idle" };
   release = undefined;
   await page.reload();
   await why("This server isn't running a release from its updater. Update it first, in Administration → Updates.");
-  // Her latest merge.
+  // The latest merge.
   release = { commit: "c".repeat(40) };
   await page.reload();
   await card.getByRole("button", { name: "Actions for box" }).click();
@@ -2959,7 +2959,7 @@ test("project welcome and fold in", async ({ page, baseURL }) => {
   await expect(dialog.getByRole("heading", { name: /^Fold Garden notes into Garden\?$/ })).toBeVisible();
   await expect(dialog.getByText("A thread can't be taken out of a project once it's in.")).toBeVisible();
   if (process.env.LYRICA_PROJECT_SHOTS) await page.screenshot({ path: `../shots/fold-dialog-${width}.png` });
-  // Her reply ends while the dialog is open: the stored copy replaces the live one, and the dialog stays.
+  // The agent's reply ends while the dialog is open: the stored copy replaces the live one, and the dialog stays.
   await expect(page.getByText("Suggested.", { exact: true })).toBeVisible();
   await expect.poll(async () => (await api("GET", `${u}/threads/general/${encodeURIComponent(p.id)}`)).busy).toBe(false);
   await expect(dialog.getByRole("heading", { name: /^Fold Garden notes into Garden\?$/ })).toBeVisible();
@@ -2985,7 +2985,7 @@ test("project welcome and fold in", async ({ page, baseURL }) => {
   const gone = await api("POST", `${u}/threads`, { pool: "general", title: "Old beds" });
   await api("POST", `${u}/threads/general/${encodeURIComponent(p.id)}/messages`, { text: `fold: ${c.id}, ${gone.id}` });
   await expect(card.getByText("Old beds", { exact: true })).toBeVisible();
-  // Her reply ends two seconds after the card: wait for it, as the stored copy then replaces the card's buttons, and a
+  // The agent's reply ends two seconds after the card: wait for it, as the stored copy then replaces the card's buttons, and a
   // Cancel clicked on the old one does nothing.
   await expect.poll(async () => (await api("GET", `${u}/threads/general/${encodeURIComponent(p.id)}`)).busy).toBe(false);
   await api("DELETE", `${u}/threads/general/${encodeURIComponent(gone.id)}`);
@@ -3018,7 +3018,7 @@ test("project welcome and fold in", async ({ page, baseURL }) => {
   // Save applies the draft as edited, and the draft is gone.
   expect((await api("GET", `${u}/threads/general/${encodeURIComponent(p.id)}`)).instructions).toBe("Keep a planting journal for the herbs");
   await expect(page.getByRole("button", { name: "Discard draft" })).toHaveCount(0);
-  // Discard draft puts Instructions back to what is saved. The next draft comes once her reply has ended and the page is idle.
+  // Discard draft puts Instructions back to what is saved. The next draft comes once the agent's reply has ended and the page is idle.
   await expect.poll(async () => (await api("GET", `${u}/threads/general/${encodeURIComponent(p.id)}`)).busy).toBe(false);
   await page.waitForTimeout(1500);
   await api("POST", `${u}/threads/general/${encodeURIComponent(p.id)}/messages`, { text: "draft: Keep a pruning journal" });
@@ -3153,7 +3153,7 @@ test("question cards answer in chat and Notifications and close on words", async
   await send(page, "ask: How much should we plant?");
   const card = page.locator(".question-card").filter({ hasText: "How much should we plant?" });
   await expect(card.getByRole("button", { name: /^Small/ })).toBeEnabled();
-  // The card answers while she writes; its stored copy takes the live one's place after the turn ends, a moment
+  // The card answers while the agent writes; its stored copy takes the live one's place after the turn ends, a moment
   // after Stop goes, so a measurement that lands on the live copy as it leaves is taken again.
   await expect(page.getByRole("button", { name: "Stop" })).toHaveCount(0);
   await expect(card.getByRole("button", { name: /^Small/ })).toHaveClass("primary");
@@ -3208,10 +3208,10 @@ test("question cards answer in chat and Notifications and close on words", async
   expect(await page.evaluate(async base => (await fetch(`${base}/messages`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ text: "[Answer to q:1]" }) })).status, base)).toBe(400);
 });
 
-test("a question card answers while her reply is still being written", async ({ page, baseURL }) => {
+test("a question card answers while the agent's reply is still being written", async ({ page, baseURL }) => {
   await enter(page, baseURL!);
   await newThread(page, "General");
-  // "slowly" streams her reply after the card in pieces, so the card shows while she still writes.
+  // "slowly" streams the agent's reply after the card in pieces, so the card shows while the agent still writes.
   await send(page, "ask: Is the soil ready, slowly?");
   const card = page.locator(".question-card").filter({ hasText: "Is the soil ready, slowly?" });
   await expect(card.getByRole("button", { name: /^Small/ })).toBeEnabled();
@@ -3234,7 +3234,7 @@ test("a run card's Notifications row opens the card in place and takes the passw
   await expect(page.locator(".question-card").filter({ hasText: "Run as root on box?" })).toContainText("Installs the print service.");
   await page.goto(`/#/u/${userId}/notifications`);
   const row = page.locator(".nquestion").filter({ hasText: "Run as root on box?" });
-  // The row says what the card says (her reason), and doesn't answer it: Done and Not now live on the card.
+  // The row says what the card says (the agent's reason), and doesn't answer it: Done and Not now live on the card.
   await expect(row).toContainText("Installs the print service.");
   await expect(row.getByRole("button", { name: "Show card", exact: true })).toHaveAttribute("aria-expanded", "false");
   await expect(row.getByRole("button", { name: "Show card", exact: true })).toHaveAttribute("title", "Asks for: Password");
@@ -3705,8 +3705,8 @@ test("Settings → Reset: Wipe my memory asks for the box and the password, then
   await noHorizontalScroll(page);
   await shot("confirm");
   await wipe.click();
-  // Other work of hers can still run on this file's lyricad (a project thread's turn, a subagent, sleep), which the
-  // poll above doesn't see: the wipe then stops it and asks again, as it would for her.
+  // Other work of the agent's can still run on this file's lyricad (a project thread's turn, a subagent, sleep), which the
+  // poll above doesn't see: the wipe then stops it and asks again, as it would for any of the agent's work.
   const wiped = page.getByText("Memory wiped."), stopped = page.getByRole("dialog", { name: "Everything has stopped" });
   await expect(wiped.or(stopped)).toBeVisible();
   if (await stopped.isVisible()) await stopped.getByRole("button", { name: "Wipe memory" }).click();
@@ -4478,7 +4478,7 @@ test("Backup: Settings exports a sealed file after a passphrase and imports it a
   await picked.setFiles({ name: server.suggestedFilename(), mimeType: "application/gzip", buffer: serverBytes });
   await expect(page).toHaveURL(/admin\/backup$/);
   await expect(card.locator(".import-facts")).toContainText(/^Server settings · /);
-  // Her identity is the file's, and restored only when asked for.
+  // The server's identity is the file's, and restored only when asked for.
   await expect(card.getByRole("checkbox", { name: "Server identity" })).not.toBeChecked();
   await shot("import-server");
   await card.getByRole("button", { name: "Cancel" }).click();

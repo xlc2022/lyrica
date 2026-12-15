@@ -6,7 +6,7 @@ const say = (own: Parameters<typeof memorySections>[0]["own"], thread: string, r
   own.appendEntry(thread, { piId: `${role}-${Math.random()}`, role, data: { type: "message", message: { role, content: [{ type: "text", text }] } }, text });
 
 describe("a recalled message in context", () => {
-  it("names its thread and, when short, what it answered, for her and for the reranker", async () => {
+  it("names its thread and, when short, what it answered, for the agent and for the reranker", async () => {
     const m = await withMemory();
     const { view, threadId } = m.thread();
     const old = view.own.createThread({ interface: "cli", title: "Board  rebuild" }).id;

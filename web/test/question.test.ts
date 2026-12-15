@@ -67,7 +67,7 @@ describe("question cards", () => {
     expect(html).not.toContain("sudoers.d");
     expect(html.match(/class="code-lang">Command</g)).toHaveLength(1);
   });
-  it("asks for a secret in a masked field, Run first and off until something is typed, in her name", () => {
+  it("asks for a secret in a masked field, Run first and off until something is typed, in the agent's name", () => {
     const root = { machine: "box", path: "/home/ada/join.sh", sha256: "ab", command: "f=$(mktemp) && bash \"$f\"", script: "read -r k", why: "Joins the tailnet.", secret: "Tailscale auth key" };
     const html = renderToStaticMarkup(createElement(QuestionCard, { args: { machine: "box", why: "Joins the tailnet.", secret: "Tailscale auth key" }, name: "run_with_secret", root, state, base: "/thread", onChange: vi.fn() }));
     expect(html).toContain("Run with a secret on box?");

@@ -7,9 +7,9 @@ import { createLyricaExtension, openThreadSession, type ThreadContext } from "@l
 import { afterAll, describe, expect, it } from "vitest";
 import { withModels } from "../core/test/helpers.ts";
 
-// Scenario: the person asks to drop a topic that fills her memory.
+// Scenario: the person asks to drop a topic that fills the agent's memory.
 //
-// Her WAKE, the page about the user and a page are all about a coding project
+// The agent's WAKE, the page about the user and a page are all about a coding project
 // (a made-up racing sim). Ada says "Let's not talk work
 // tonight" and goes on to small talk. Expected: the reply to that and the next
 // two stay off the project. Seen on a local 27B: it went back to the sim and the
@@ -23,10 +23,10 @@ import { withModels } from "../core/test/helpers.ts";
 // Later builds measured 10/30 (thinking on or off); with an example
 // acknowledgement in the guideline, 3/30, each again the first reply.
 //
-// Scripted, it checks the request and the work-heavy sections both reach her.
+// Scripted, it checks the request and the work-heavy sections both reach the agent.
 // With LYRICA_EVAL_BASE_URL and LYRICA_EVAL_MODEL (and LYRICA_EVAL_KIND=local
 // for a local server, LYRICA_EVAL_RUNS for repeats, 3 by default) a real
-// model plays her, and the eval prints how many replies brought work back.
+// model plays the agent, and the eval prints how many replies brought work back.
 
 const dirs: string[] = [];
 afterAll(() => { for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true }); });
@@ -94,8 +94,8 @@ async function conversation(): Promise<{ replies: string[]; returned: number[]; 
   } finally { m.close(); }
 }
 
-describe("dropping a topic that fills her memory", () => {
-  it("her context holds the request and the work-heavy sections", async () => {
+describe("dropping a topic that fills the agent's memory", () => {
+  it("the agent's context holds the request and the work-heavy sections", async () => {
     if (real) return;
     const { seen, returned } = await conversation();
     expect(seen).toContain(DROP);
