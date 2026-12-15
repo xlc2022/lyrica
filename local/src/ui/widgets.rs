@@ -194,6 +194,31 @@ pub fn row<R>(ui: &mut Ui, label: &str, tip: &str, add: impl FnOnce(&mut Ui) -> 
     .inner
 }
 
+/// A bar to drag along, as the web's range input: a thin rail, the part
+/// before the knob in the accent. Returns true while the value changes.
+pub fn scrub(ui: &mut Ui, value: &mut f64, max: f64, width: f32, label: &str) -> Response {
+    let c = p(ui);
+    let (rect, mut r) = ui.allocate_exact_size(vec2(width, 24.0), egui::Sense::click_and_drag());
+    let max = max.max(1e-6);
+    if let Some(pos) = r.interact_pointer_pos()
+        && (r.dragged() || r.clicked())
+    {
+        let f = ((pos.x - rect.left()) / rect.width()).clamp(0.0, 1.0);
+        *value = f64::from(f) * max;
+        r.mark_changed();
+    }
+    let f = (*value / max).clamp(0.0, 1.0) as f32;
+    let y = rect.center().y;
+    let x = rect.left() + rect.width() * f;
+    let painter = ui.painter();
+    painter.line_segment([egui::pos2(rect.left(), y), egui::pos2(rect.right(), y)], egui::Stroke::new(4.0, c.line));
+    painter.line_segment([egui::pos2(rect.left(), y), egui::pos2(x, y)], egui::Stroke::new(4.0, c.accent));
+    let knob = if r.hovered() || r.dragged() { 7.0 } else { 6.0 };
+    painter.circle_filled(egui::pos2(x, y), knob, c.accent);
+    r.widget_info(|| egui::WidgetInfo::slider(ui.is_enabled(), f64::from(f), label));
+    r.on_hover_text(label)
+}
+
 /// The web's segmented control; returns the index chosen this frame.
 pub fn segmented(ui: &mut Ui, options: &[&str], current: usize) -> Option<usize> {
     let c = p(ui);

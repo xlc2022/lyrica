@@ -24,6 +24,13 @@ fn folder() -> anyhow::Result<PathBuf> {
     Ok(exe.canonicalize()?.parent().ok_or_else(|| anyhow::anyhow!("No folder"))?.to_path_buf())
 }
 
+static SOUND_COOKIE: std::sync::OnceLock<Option<zeroize::Zeroizing<Vec<u8>>>> = std::sync::OnceLock::new();
+
+/// The sound server's cookie, read before confinement (none on PipeWire).
+pub fn sound_cookie() -> Option<Vec<u8>> {
+    SOUND_COOKIE.get().and_then(|c| c.as_ref()).map(|c| c.to_vec())
+}
+
 fn main() {
     if let Some(mode) = std::env::args().nth(1).filter(|a| a.starts_with("--sandbox-")) {
         #[cfg(debug_assertions)]
@@ -62,6 +69,9 @@ fn main() {
     if let Err(e) = sandbox::start_runner() {
         eprintln!("{e}");
     }
+    // The sound server's cookie lives in the home folder, which the app
+    // can't read once confined: read it now, keep it in memory.
+    let _ = SOUND_COOKIE.set(pulseaudio::cookie_path_from_env().and_then(|p| std::fs::read(p).ok()).map(zeroize::Zeroizing::new));
     let landlock_off = std::env::args().any(|a| a == "--no-landlock");
     if !landlock_off && let Err(e) = sandbox::confine_app(&folder) {
         eprintln!("{e} Start with --no-landlock to run without folder confinement.");

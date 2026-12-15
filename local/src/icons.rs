@@ -39,6 +39,8 @@ pub const PATHS: &[(&str, &str)] = &[
     ("refresh", "M20 12a8 8 0 1 1-2.3-5.7M20 4v5h-5"),
     ("translate", "M4 5h9M8.5 3v2M6 5c.7 3.5 3 6.3 6.5 7.5M11 5c-.7 3.5-3 6.3-6.5 7.5M13 21l4-10 4 10M14.6 17h4.8"),
     ("terminal", "M5 4h14a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2zM7 9l3 3-3 3M12 15h5"),
+    ("pause", "M8 5v14M16 5v14"),
+    ("mute", "M4 9v6h4l5 4V5L8 9H4zM16 9.5l5 5M21 9.5l-5 5"),
 ];
 
 /// The path's subpaths as polylines on the 24-unit grid; `true` marks a

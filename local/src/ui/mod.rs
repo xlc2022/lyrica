@@ -6,6 +6,7 @@ pub mod chat;
 pub mod files;
 pub mod html;
 pub mod images;
+pub mod media;
 pub mod pdf;
 pub mod settings;
 pub mod translate;
@@ -88,6 +89,7 @@ pub struct Session {
     pub can_run: bool,
     pub rename: Option<(String, String)>,
     pub delete_chat: Option<String>,
+    pub rt: tokio::runtime::Handle,
 }
 
 #[derive(Default)]
@@ -234,6 +236,7 @@ impl App {
                 can_run: crate::sandbox::can_run_commands(),
                 rename: None,
                 delete_chat: None,
+                rt: self.rt.handle().clone(),
             })
         })();
         match r {

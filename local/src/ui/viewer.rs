@@ -2,7 +2,7 @@
 //! natively because files stay sealed: a file is decrypted into memory only
 //! while it is shown. Text with line numbers and colour, Markdown as prose,
 //! pictures fitted or at actual size with Previous and Next, SVG, PDF,
-//! HTML through Blitz.
+//! HTML through Blitz, clips and sound.
 
 use std::collections::HashSet;
 use std::sync::Mutex;
@@ -43,6 +43,8 @@ pub enum Kind {
     Markdown,
     Pdf,
     Html,
+    Clip,
+    Sound,
     Picture,
     Svg,
 }
@@ -55,6 +57,8 @@ pub fn kind(path: &str) -> Kind {
         "md" | "markdown" => Kind::Markdown,
         "pdf" => Kind::Pdf,
         "html" | "htm" => Kind::Html,
+        "mp4" | "m4v" | "mov" => Kind::Clip,
+        "mp3" | "m4a" | "aac" | "flac" | "ogg" | "oga" | "wav" => Kind::Sound,
         _ => Kind::Text,
     }
 }
@@ -74,6 +78,7 @@ pub struct Viewer {
     pub finding: bool,
     pub pdf: Option<super::pdf::Doc>,
     pub html: Option<super::html::Page>,
+    pub player: Option<super::media::Player>,
 }
 
 pub fn open(s: &mut Session, path: &str) {
@@ -87,6 +92,7 @@ pub fn open(s: &mut Session, path: &str) {
         finding: false,
         pdf: None,
         html: None,
+        player: None,
     });
 }
 
@@ -129,6 +135,8 @@ pub fn ui(s: &mut Session, ui: &mut Ui) {
                         Kind::Markdown => "Markdown".into(),
                         Kind::Pdf => "PDF".into(),
                         Kind::Html => "HTML".into(),
+                        Kind::Clip => "Clip".into(),
+                        Kind::Sound => "Sound".into(),
                         Kind::Text => "Text".into(),
                     },
                     w::bytes(entry.size),
@@ -142,6 +150,16 @@ pub fn ui(s: &mut Session, ui: &mut Ui) {
                     {
                         facts.insert(1, format!("{}×{}", texture.size.x as u32, texture.size.y as u32));
                     }
+                }
+                if let Some(Some(Ok(f))) = v.player.as_ref().map(|p| &p.facts) {
+                    // As the web: pixels and format, then the length.
+                    let format = path.rsplit_once('.').map(|(_, e)| e.to_ascii_uppercase()).unwrap_or_default();
+                    let mut at = 1;
+                    if let Some((w, h)) = f.size {
+                        facts.insert(at, format!("{w}×{h} {format}"));
+                        at += 1;
+                    }
+                    facts.insert(at, super::media::clock(f.duration));
                 }
                 if let Some(n) = v.pdf.as_ref().and_then(|d| d.count()) {
                     let at = v.pdf.as_ref().map_or(0, |d| d.at);
@@ -168,7 +186,7 @@ pub fn ui(s: &mut Session, ui: &mut Ui) {
                 {
                     ui.ctx().copy_text(t.clone());
                 }
-                if matches!(k, Kind::Picture | Kind::Svg | Kind::Pdf) {
+                if matches!(k, Kind::Picture | Kind::Svg | Kind::Pdf | Kind::Clip) {
                     let mut on = v.actual;
                     if ui
                         .toggle_value(&mut on, RichText::new("Actual size").size(theme::META))
@@ -195,6 +213,9 @@ pub fn ui(s: &mut Session, ui: &mut Ui) {
         });
     }
 
+    if matches!(k, Kind::Clip | Kind::Sound) && v.player.is_none() {
+        v.player = Some(super::media::Player::open(ui.ctx(), &s.rt, store.clone(), &path));
+    }
     if k == Kind::Pdf && v.pdf.is_none() {
         match store.read_file(&path) {
             Ok(b) => v.pdf = Some(super::pdf::Doc::open(ui.ctx(), b)),
@@ -217,6 +238,11 @@ pub fn ui(s: &mut Session, ui: &mut Ui) {
 
     let room = ui.available_size();
     match (k, v.source) {
+        (Kind::Clip | Kind::Sound, _) => {
+            if let Some(p) = v.player.as_mut() {
+                super::media::ui(ui, &c, p, v.actual);
+            }
+        }
         (Kind::Html, false) => match v.html.as_mut() {
             Some(h) => {
                 ui.add_space(6.0);

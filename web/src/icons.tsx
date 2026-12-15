@@ -41,9 +41,11 @@ const PATHS = {
   pull: "M6 9a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM6 9v12M18 21a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM18 15V9a3 3 0 0 0-3-3h-3M14 3L11 6l3 3",
   agents: "M12 8a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5zM12 8v2M7 16.75V15a3 3 0 0 1 3-3h4a3 3 0 0 1 3 3v1.75M7 21.25a2.25 2.25 0 1 0 0-4.5 2.25 2.25 0 0 0 0 4.5zM17 21.25a2.25 2.25 0 1 0 0-4.5 2.25 2.25 0 0 0 0 4.5z",
   refresh: "M20 12a8 8 0 1 1-2.3-5.7M20 4v5h-5",
-  // Used by Lyrica Local (local/src/icons.rs): its Translate view and a command run.
+  // Used by Lyrica Local (local/src/icons.rs): its Translate view, a command run, and its clip and sound controls.
   translate: "M4 5h9M8.5 3v2M6 5c.7 3.5 3 6.3 6.5 7.5M11 5c-.7 3.5-3 6.3-6.5 7.5M13 21l4-10 4 10M14.6 17h4.8",
   terminal: "M5 4h14a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2zM7 9l3 3-3 3M12 15h5",
+  pause: "M8 5v14M16 5v14",
+  mute: "M4 9v6h4l5 4V5L8 9H4zM16 9.5l5 5M21 9.5l-5 5",
 };
 
 export type IconName = keyof typeof PATHS;
