@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { markersFor, shortResult } from "../src/messages.ts";
+import { markersFor, shortResult, turnRecall } from "../src/messages.ts";
 import { WORDS_ONLY } from "@lyrica/extension";
 
 it("keeps a tool's first lines, and more of a read so its card can show the file", () => {
@@ -37,4 +37,16 @@ it("marks the lines remember saved and the lines recall found, and a search made
   const hits = '[l:a1b2c3d4] (line on [p:homelab] "Homelab", 2026-12-12) tank is the new server\n[e:web/ab12#3] (entry by Ada, 2026-12-11) at night';
   expect(markersFor("recall", { query: "tank" }, hits)).toEqual([{ type: "recall", ids: ["l:a1b2c3d4", "e:web/ab12#3"], pages: 1 }]);
   expect(markersFor("recall", { query: "tank" }, `${hits}\n\n${WORDS_ONLY}`)).toEqual([{ type: "recall", ids: ["l:a1b2c3d4", "e:web/ab12#3"], pages: 1, words: true }]);
+});
+
+it("marks automatic recall from the turn's own record, and reads an older turn's page sections", () => {
+  // As recallSections writes it: a page's header, then its lines; the direct hit is l:b2, its neighbours l:a1 and l:c3.
+  const recall = `[p:bike] "The bike"\n- [l:a1] the frame is steel\n- [l:b2] the chain squeaks\n- [l:c3] the saddle is leather\n\n[general/p:tea] "Tea"\n- [general/l:d4] green tea at nine\n\n${WORDS_ONLY}`;
+  const content = `<recall>\n${recall}\n</recall>\n\n<time>\nIt is Monday.\n</time>`;
+  // A turn that recorded what recall showed: its direct hits, its pages and the words-only search.
+  expect(turnRecall(content, { told: {}, recalled: { lines: ["l:b2", "general/l:d4"], context: ["l:a1", "l:c3"], pages: ["p:bike", "general/p:tea"], words: true } }))
+    .toEqual({ type: "recall", ids: ["l:b2", "general/l:d4"], pages: 2, words: true });
+  // An older turn has only its text: every line shown, on its pages.
+  expect(turnRecall(content)).toEqual({ type: "recall", ids: ["l:a1", "l:b2", "l:c3", "general/l:d4"], pages: 2, words: true });
+  expect(turnRecall("<time>\nIt is Monday.\n</time>", { told: {} })).toBeUndefined();
 });
