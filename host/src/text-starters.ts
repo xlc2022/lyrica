@@ -48,6 +48,13 @@ export const TEXT_STARTERS: TextStarter[] = [
     repo: "unsloth/Qwen4-35B-A3B-GGUF", revision: "85a51187d937d87d799be9a10fa30732ee31432c",
     files: [1, 2].map((n) => `UD-Q3_K_XL/Qwen4-35B-A3B-UD-Q3_K_XL-0000${n}-of-00002.gguf`).concat("mmproj-F16.gguf"),
     size: 19_360_743_520 + 11_520_258_240 + 899_283_200, needs: 22 * GiB },
+  // UD-IQ4_XS: 4-bit for a 24 GB GPU, its first part 1.1 GB bigger than Q3's, with the same MTP layers (nextn_predict_layers 1)
+  // and table. One RTX 3090 runs it on llama.cpp (github.com/sayomiyori/qwen4-35b-a3b-lab).
+  { id: "qwen4-35b-a3b-iq4-xs", model: "lyrica/huggingface/unsloth/Qwen4-35B-A3B-GGUF/UD-IQ4_XS/Qwen4-35B-A3B-UD-IQ4_XS-00001-of-00002.gguf", name: "Qwen4 35B-A3B IQ4_XS",
+    variantOf: "Qwen4 35B-A3B", variant: "IQ4_XS", kind: "chat", server: "llamacpp",
+    repo: "unsloth/Qwen4-35B-A3B-GGUF", revision: "85a51187d937d87d799be9a10fa30732ee31432c",
+    files: [1, 2].map((n) => `UD-IQ4_XS/Qwen4-35B-A3B-UD-IQ4_XS-0000${n}-of-00002.gguf`).concat("mmproj-F16.gguf"),
+    size: 20_516_282_464 + 11_520_258_240 + 899_283_200, needs: 23 * GiB },
   { id: "qwen4-35b-a3b-q4", model: "lyrica/huggingface/unsloth/Qwen4-35B-A3B-GGUF/UD-Q4_K_XL/Qwen4-35B-A3B-UD-Q4_K_XL-00001-of-00002.gguf", name: "Qwen4 35B-A3B Q4",
     variantOf: "Qwen4 35B-A3B", variant: "Q4", kind: "chat", server: "llamacpp",
     repo: "unsloth/Qwen4-35B-A3B-GGUF", revision: "85a51187d937d87d799be9a10fa30732ee31432c",
