@@ -45,13 +45,15 @@ only the workspaces below it:
 
 | Layer | Folder | What it holds | Depends on |
 | --- | --- | --- | --- |
-| Daemon | `daemon/src/` | HTTP and SSE routes, sessions and login, thread hosting, the scheduler, web access, updates | extension, core |
-| Extension | `extension/src/` | The Lyrica extension for Pi: context assembly, the memory tools, the workspace tools, delegation, child threads, sleep, the Claude plan bridge | core, Pi |
-| Core | `core/src/` | Keys, users, encrypted stores, migrations, the model router, the workspace and the sandbox | No Pi |
+| Daemon | `daemon/src/` | HTTP and SSE routes, sessions and login, thread hosting, the scheduler, web access, updates | extension, core, Pi (`hosted.ts` uses Pi's session types) |
+| Extension | `extension/src/` | The Lyrica extension for Pi: context assembly, the memory tools, the workspace tools, the permission modes, delegation, child threads, sleep, the Claude plan bridge | core, Pi |
+| Core | `core/src/` | Keys, users, encrypted stores, migrations, the model router, the workspace and the sandbox | Only Pi's MCP client (`pi-mcp`, in `core/src/workspace/mcp.ts`). No agent loop. |
 
-The web interface imports only the types of `daemon/src/api.ts` and a few
-pure modules of core (docs/web.md lists them). It never imports daemon
-code.
+The web interface imports from `daemon/src/api.ts` only: its types, and
+the constants `STARTS_MAX` and `THREAD_TASKS` (`web/src/api.ts`). It also
+imports five pure modules of core with no I/O: `mentions.ts`,
+`models/settings.ts`, `workspace/terminal.ts`, `workspace/sudoers.ts` and
+`workspace/machine-cleanup.ts`. It imports no other daemon or core code.
 
 ### One turn, in files
 
@@ -68,8 +70,9 @@ files that each step goes through:
 4. `extension/src/index.ts` (`createLyricaExtension`) runs
    `before_agent_start`. It calls `assemble.ts` (prompt sections and
    budgets) and `memory.ts` (recall and memory sections).
-5. `core/src/models/index.ts` (`Models`) selects the model and makes the
-   call.
+5. `core/src/models/index.ts` (`Models`) selects the model and gives the
+   `fetch` for its endpoint (`fetchFor`). `extension/src/models.ts` streams
+   the chat call through Pi's provider with that `fetch`.
 6. Tool calls go to `extension/src/workspace.ts`, then to
    `core/src/workspace/` (the sandbox or a machine). Memory tools go to
    `extension/src/tools.ts`.
@@ -89,9 +92,10 @@ review.
 | Keys on disk | Memory and thread text from the disk | SQLCipher databases, the gocryptfs home, no logs of text | DESIGN.md [Storage](../DESIGN.md#storage-encryption-and-unlocking) |
 | Sandbox | Tools from `lyricad` and its unlocked keys | `core/src/workspace/sandbox.ts`: bubblewrap with all namespaces unshared, pasta and nftables for the network (`net.ts`) | [workspace.md](workspace.md#where-the-tools-run) |
 | Machines | `lyricad` from SSH servers | One sandboxed helper process for each SSH connection (`ssh-helper.ts`, `transport.ts`). Proxmox only through its API with a narrow token (`proxmox.ts`). | [workspace.md](workspace.md#machines) |
-| Approvals | Actions from the model without a yes | Modes and command rules in `core/src/workspace/rules.ts` and `machines.ts`. Cards in `daemon/src/hosted.ts` and `approvals.ts`. | DESIGN.md [Modes](../DESIGN.md#modes) |
+| Approvals | Actions from the model without a yes | The permission modes in `extension/src/workspace.ts`. The command rules in `core/src/workspace/rules.ts`, the suspect commands in `machines.ts`. The permission cards in `daemon/src/hosted.ts`. | DESIGN.md [Modes](../DESIGN.md#modes) |
+| Login and origin | Other users and other sites from the API | The `__Host-` session cookie (`daemon/src/auth.ts`). `checkOrigin` refuses a state-changing request from another origin (`daemon/src/http.ts`). | [daemon.md](daemon.md), the comment at the top of `daemon/src/api.ts` |
 | Outside content | Instructions in fetched text from the agent | `extension/src/outside.ts` marks the content | [workspace.md](workspace.md#outside-content) |
-| Host network | Prompts from the internet | `host-api` and the model servers are on internal networks. Only `fetch` has a route out, and it downloads model files only (`host/src/fetch/guard.ts`). | [host/README.md](../host/README.md), DESIGN.md [Model hosts](../DESIGN.md#model-hosts) |
+| Host network | Prompts from the internet | The model servers are only on the internal `models` network. `host-api` is also on `edge`, where the published ports arrive. `edge` has no masquerade, and `egress.sh` drops each new connection that `host-api` starts there. `fetch` alone is on `egress`, and `host/src/fetch/guard.ts` lets it connect to public addresses only. The optional `tailscale` container has its own route out, and reaches `host-api` only over an internal network. | `host/compose.yaml`, `host/compose.tailscale.yaml`, [host/README.md](../host/README.md), DESIGN.md [Model hosts](../DESIGN.md#model-hosts) |
 | Lyrica Local | The client from the rest of the desktop | Landlock (TCP to port 7236 only) and namespaces for commands (`local/src/sandbox.rs`) | [local/README.md](../local/README.md#confinement) |
 
 ## Connections
@@ -100,7 +104,7 @@ This table lists each connection that crosses a process or a machine.
 
 | From | To | How | What crosses it |
 | --- | --- | --- | --- |
-| Browser | `lyricad` | HTTPS. Direct mode on port 7340, the own tailscaled of the harness through `tailscale serve` to loopback 7342, or the built-in Caddy. `fetch` and one `EventSource` for each open thread. | Messages, settings, files. Login cookie `__Host-`. |
+| Browser | `lyricad` | HTTPS, in one of four modes (`daemon/src/web/access.ts`): Direct on port 7340, the own tailscaled of the harness through `tailscale serve` to loopback 7342, the built-in Caddy, or External (a listener behind a proxy elsewhere). `fetch`, one `EventSource` for each open thread and one for each signed-in user. | Messages, settings, files |
 | `lyrica chat`, `lyrica mem` | `lyricad` | Unix socket `/run/lyrica-clients/lyricad.sock`, or `<home>/lyricad.sock` | The same API, with a Lyrica login |
 | `lyricad` | Model host | Mutual TLS to port 7236, with the pinned key of the host (`core/src/models/host.ts`). Tailnet hosts go through the loopback proxy of the harness tailscaled (`core/src/models/tailnet.ts`). | Prompts, images, clips, audio |
 | `lyricad` | Cloud models | HTTPS: OpenRouter, the Claude Console, cloud image services. The Claude plan runs Claude Code as a child process (`extension/src/claude-plan/`). Codex runs in the sandbox (`core/src/models/codex.ts`). | General threads that are not local-only, only |
@@ -113,9 +117,10 @@ This table lists each connection that crosses a process or a machine.
 | `host-api` | Model servers | The internal `models` network: llama.cpp in router mode, vLLM and Maya through `host/vllm/supervisor.py`, ComfyUI, sd.cpp, the speech servers, whisper.cpp, Koharu (`host/src/backends.ts`, `comfy.ts`, `koharu.ts`, `speech.ts`) | Prompts and results. Never the Docker socket. |
 | `host-api` | `fetch` | The internal `fetch-api` network (`host/src/downloads.ts`) | Download requests. No prompts. |
 | `fetch` | Internet | The `egress` network. HTTPS to public addresses only, each redirect checked (`host/src/fetch/guard.ts`, `net.ts`). | Model files into `<models>/lyrica/` |
-| `host-api` | Host updater | A request file in `/var/lib/lyrica-host-update/inbox` (`host/src/updates.ts`, `host/update.sh`) | The commit of `lyricad` |
+| `host-api` | Host updater | A request file in `/var/lib/lyrica-host-update/inbox` (`host/src/updates.ts`, `host/update.sh`) | An `update/…` tag, a commit, or both. Or a new models folder. |
+| `tailscale` container (optional) | Tailnet | Its own `tailnet` network. It passes port 7236 through to `host-api` and serves the dashboard and API access on 443 (`host/compose.tailscale.yaml`). | Mutual TLS stays end to end |
 | Lyrica Local | Model host | Mutual TLS, paired as one more client (`local/src/tls.rs`, `pairing.rs`, `host.rs`). Only the routes that host/API.md marks "Used by Lyrica Local". | Prompts, images |
-| Operator's programs | Model host | The OpenAI API with a key, for one model (`host/src/api-access.ts`) | Prompts of the operator only |
+| Operator's programs | Model host | API access: a third TLS listener (7444 in the container, 7237 on the LAN), with a key, for one model (`host/src/api-access.ts`, `host/compose.lan.yaml`). It listens only while API access is on. | Prompts of the operator only |
 
 ## Data, secrets and caches
 
@@ -130,7 +135,9 @@ This table lists each connection that crosses a process or a machine.
 | `users/<id>/general.db`, `private.db` | One pool each: threads, entries, pages, lines, WAKE, journal, skills, the full-text and vector indexes | SQLCipher, under the data key of the user |
 | `users/<id>/home.crypt/` | The encrypted home workspace. It is mounted at `users/<id>/home/` while the user is unlocked. It holds one folder for each thread (`threads/`), uploads, the Nix store of each pool (`nix/`), `codex/` and `claude-plan/` (the Claude Code sign-in and transcripts). | gocryptfs |
 | A tmpfs under `LYRICA_HOME` | The lasting `/tmp` of each thread (`THREAD_TMP` in `daemon/src/lyricad.ts`) | Memory only |
-| systemd credentials | The saved passphrase and saved data keys, when "save credentials" is on (`core/src/credentials.ts`) | Sealed to the TPM where one exists |
+| `credentials/` | The saved passphrase and saved data keys, when "save credentials" is on (`core/src/credentials.ts`) | Sealed with systemd credentials, to the TPM where one exists |
+| `web-external.json` | The settings of the extra listener (Direct or External), with its TLS private key (`ExternalListener` in `daemon/src/web/access.ts`) | Plain file, mode 0600 |
+| `web-front`, `web-front-names` | Which proxy is in front, and its names, for the listeners before unlock | Plain files, mode 0600 |
 | `/opt/lyrica/releases/<commit>`, `/opt/lyrica/current` | Read-only builds of each release | No user data |
 | `/opt/lyrica/tools` | The tool prefix that each sandbox mounts read-only | No user data |
 | `/var/lib/lyrica-snapshots` | Snapshots that the updater makes before an update | The databases stay encrypted |
@@ -265,8 +272,10 @@ it.
   [Model hosts](../DESIGN.md#model-hosts).
 - `host/compose.yaml` and the `compose.*.yaml` overlays: the containers
   and the networks. `host/install.sh` selects the overlays.
-- `host/src/server.ts`: the two listeners (mutual TLS on 7443, published
-  on the LAN as 7236, and the dashboard on 127.0.0.1:7236).
+- `host/src/server.ts`: two of the listeners of `host-api` (mutual TLS on
+  7443, published on the LAN as 7236, and the dashboard on
+  127.0.0.1:7236). `host/src/api-access.ts` has the third (7444, published
+  as 7237).
 - `host/src/runtime.ts`, `backends.ts`: text models and their servers.
 - `host/src/scheduler.ts`, `placement.ts`, `gpus.ts`: who gets each GPU.
 - `host/src/images.ts`, `recipes.ts`, `comfy.ts`, `sdcpp.ts`: image and
@@ -327,7 +336,8 @@ it.
 ### CI
 
 - [docs/ci.md](ci.md). The workflows are in `.github/workflows/`:
-  `ci.yml` (the `check`, `nix`, `host-stack` and `local` jobs),
+  `ci.yml` (the `changes`, `check`, `nix`, `host-stack`, `local` and
+  `done` jobs),
   `host-images.yml`,
   `prebuilt-images.yml` and `starters.yml`.
 
