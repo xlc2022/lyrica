@@ -431,7 +431,8 @@ interface LibraryEntry { key; name; base?: { key; name }; starred; copies: { off
                          endpointId; endpointName; kind; shared; status; downloaded; capabilities; flagged?; size? }[] }
 type Use = { where: "preset"; presetId; name; task } | { where: "column"; column; task }
          | { where: "thread"; pool; threadId; task } | { where: "workflow"; name };
-interface CleanupItem { endpoint?; offering?; label; usedIn: Use[]; otherUsers: number; suggestion?: { offeringId; label } }
+interface CleanupItem { endpoint?; offering?; label;   // exactly one of endpoint and offering: what Remove deletes
+                         usedIn: Use[]; otherUsers: number; suggestion?: { offeringId; label } }
 
 class Models {                                              // new Models(keyring, users)
   // Endpoints and IDs
