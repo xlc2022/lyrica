@@ -2,6 +2,7 @@
 //! chat and file sealed in its own folder (local/README.md).
 
 mod agent;
+mod dropped;
 mod host;
 mod icons;
 mod pairing;

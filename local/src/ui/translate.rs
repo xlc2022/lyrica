@@ -271,9 +271,26 @@ fn panel(ui: &mut Ui, s: &Session, title: &str, path: Option<&str>, size: egui::
     });
 }
 
+fn pick_source(v: &mut TranslateView, p: String) {
+    v.source = Some(p);
+    v.scan = None;
+    v.lines.clear();
+    v.result = None;
+}
+
 pub fn ui(s: &mut Session, rt: &tokio::runtime::Runtime, waker: &Waker, ui: &mut Ui) {
-    let pictures: Vec<String> =
-        s.store.list("").into_iter().map(|(p, _)| p).filter(|p| crate::tools::mime(p).starts_with("image/")).collect();
+    let store = s.store.clone();
+    // A picture dropped on the view goes into the store and is the one translated.
+    if let Some(drop) = super::dropped_here(ui) {
+        match super::files::import_dropped(&store, &s.folder, &drop, "uploads") {
+            Ok(paths) => match paths.into_iter().find(|p| crate::tools::mime(p).starts_with("image/")) {
+                Some(p) => pick_source(&mut s.translate, p),
+                None => s.translate.error = Some("No image in what was dropped.".into()),
+            },
+            Err(e) => s.translate.error = Some(e.to_string()),
+        }
+    }
+    super::drop_hint(ui, "Drop to translate", "will be sealed into the store under uploads");
     let mut go: Option<bool> = None;
     let mut open = None;
     egui::Frame::new().inner_margin(egui::Margin::symmetric(24, 10)).show(ui, |ui| {
@@ -284,30 +301,10 @@ pub fn ui(s: &mut Session, rt: &tokio::runtime::Runtime, waker: &Waker, ui: &mut
             ui.add_space(12.0);
             let v = &mut s.translate;
             let shown = v.source.clone().unwrap_or_else(|| "Image…".into());
-            w::combo("tr-source")
-                .selected_text(RichText::new(shown).family(egui::FontFamily::Monospace).size(theme::META))
-                .width(260.0)
-                .show_ui(ui, |ui| {
-                    for p in &pictures {
-                        if ui
-                            .selectable_label(
-                                v.source.as_deref() == Some(p),
-                                RichText::new(p).family(egui::FontFamily::Monospace).size(theme::META),
-                            )
-                            .clicked()
-                        {
-                            v.source = Some(p.clone());
-                            v.scan = None;
-                            v.lines.clear();
-                            v.result = None;
-                        }
-                    }
-                    if pictures.is_empty() {
-                        ui.label(w::muted(ui, "No images in the store."));
-                    }
-                })
-                .response
-                .on_hover_text("Image from the store");
+            let pick = w::secondary(ui, Some("image"), &shown, true).on_hover_text("Image from the store");
+            if let Some(p) = super::files::pick_picture(&pick, &store) {
+                pick_source(v, p);
+            }
             if let Some(i) = w::segmented(ui, &["Comic", "Picture"], usize::from(v.picture)) {
                 v.picture = i == 1;
                 v.scan = None;
