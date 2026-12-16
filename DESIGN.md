@@ -1500,14 +1500,18 @@ accepts requests from its owner.
 - **Tokens.** An access token for a gated repository comes from the saved
   tokens of Lyrica (see Accounts) and goes with each request. The host
   never stores it.
-- **Deletion.** The host deletes only files that fetch downloaded. Fetch
-  keeps a record of each download, with its path, size and checksum. A
-  delete is the person's own choice, so it does not check the file again
-  (a checksum pass took minutes on a large model). It deletes only inside
-  the `lyrica` subfolder, never in other parts of the shared folder, for
-  example the files of LM Studio.
+- **Deletion.** A delete is the person's own choice: the host deletes a
+  model's files whether fetch downloaded them or not (a file put in the
+  shared folder by hand, LM Studio's), and does not check them again (a
+  checksum pass took minutes on a large model). It deletes only a model's
+  own files (its file, its folder's files, a split GGUF's shards, an
+  image recipe's parts no other recipe uses), never other files of the
+  shared folder. Fetch, which can write only `lyrica/`, deletes there; the
+  host's updater, as root, deletes elsewhere in the models folder after
+  checking the path again (inside the folder, no symlink, a regular file).
+  Fetch keeps a record of each download, with its path, size and checksum.
   It unloads a loaded model first. In the host dashboard, **Text models
-  → ⋯ → Delete from host…** lists the recorded files and their combined
+  → ⋯ → Delete from host…** lists the model's files and their combined
   size before confirmation. A split model starts with the first shard so
   a model in use can refuse the operation before any file is removed.
   Both interfaces show that deletion is running. Deleting a copy

@@ -181,7 +181,7 @@ describe("hub tokens and downloads", () => {
       const call = fetchFor(ep)!;
       return async (input, init) => {
         const url = new URL(String(input));
-        if (url.pathname === "/host/v1/files" && init?.method === "DELETE" && url.searchParams.get("path") === second) {
+        if (url.pathname === "/host/v1/models/files" && init?.method === "DELETE") {
           await expect(s.models.deleteCopy(s.ada, split.id, { confirm: true })).rejects.toThrow("Deletion already in progress.");
           checked = true;
         }
@@ -246,18 +246,19 @@ describe("hub tokens and downloads", () => {
     expect(fresh?.id).not.toBe(q8.id);
   });
 
-  it("deletes only a copy Lyrica downloaded, says where it's used first, and leaves every list working", async () => {
+  it("deletes a copy, downloaded or not, says where it's used first, and leaves every list working", async () => {
     const s = await setup();
     const q8 = s.offering("Qwen3-8B-Q8_0.gguf");
     const q4 = s.offering("Qwen3-8B-Q4_K_M.gguf");
     s.models.setColumnTask(s.ada.id, "private", "chat", [{ offeringId: q8.id }, { offeringId: q4.id }]);
     await expect(s.models.deleteCopy(s.bob, q8.id, { confirm: true })).rejects.toThrow(Forbidden);
     expect(await s.models.deleteCopy(s.ada, q8.id)).toEqual({ usedIn: [{ where: "column", column: "private", task: "chat" }] });
-    await expect(s.models.deleteCopy(s.ada, q4.id, { confirm: true })).rejects.toThrow(HostRefused);
-    expect(s.small.models.some((m) => m.id === q4.modelId)).toBe(true);
     expect((await s.models.deleteCopy(s.ada, q8.id, { confirm: true })).deleted).toEqual([q8.modelId]);
     expect(s.big.models.some((m) => m.id === q8.modelId)).toBe(false);
     expect(s.models.resolveModel("chat", { userId: s.ada.id, pool: "private", localOnly: true })).toEqual({ offeringId: q4.id });
+    // One the host didn't download goes too: the person asked.
+    expect((await s.models.deleteCopy(s.ada, q4.id, { confirm: true })).deleted).toEqual([q4.modelId]);
+    expect(s.small.models.some((m) => m.id === q4.modelId)).toBe(false);
   });
 });
 

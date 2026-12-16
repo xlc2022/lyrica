@@ -1744,8 +1744,9 @@ own token of a user in `user.db`, or one that an administrator shares in
 
 `deleteCopy` first says where a copy is used. After the confirmation:
 
-- It deletes only files in the download record of the host. Anything else,
-  such as a shared models folder, is refused.
+- It asks the host to delete the model's files
+  (`DELETE /host/v1/models/files?model=<id>`), downloaded or not: the
+  person asked. The host finds them (folder, shards) and deletes them.
 - A second delete of the same copy while one runs is refused (`in_use`).
 - A split GGUF starts with its first shard, so a busy model can refuse
   before any files go. A refusal stops deletion. If nothing went the

@@ -912,10 +912,6 @@ export class Images {
     }
     const deleted: string[] = [];
     for (const file of candidates) {
-      if (!this.runtime.record.has(file)) {
-        kept.push({ file, reason: "Not downloaded by the host." });
-        continue;
-      }
       if (this.runtime.models.some((m) => m.id === file)) {
         kept.push({ file, reason: "Also a chat model." });
         continue;

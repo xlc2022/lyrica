@@ -607,7 +607,7 @@ function CopyBlock({ L, c, details }: { L: Lib; c: RecipeCopy; details?: boolean
               )}
               {!!L.copyTargets?.(c).length && <button type="button" className="sm" disabled={L.busy} onClick={() => L.onCopyTo?.(c)}>Copy to host…</button>}
               {r.starter && <button type="button" className="sm" disabled={L.busy} onClick={() => L.onReset?.(c)}>Reset to starter settings…</button>}
-              {mainPart?.downloaded && <button type="button" className="sm danger" disabled={L.busy} onClick={() => L.onDelete?.(c)}>Delete model…</button>}
+              {mainPart && <button type="button" className="sm danger" disabled={L.busy} onClick={() => L.onDelete?.(c)}>Delete model…</button>}
             </div>
           )}
         </div>

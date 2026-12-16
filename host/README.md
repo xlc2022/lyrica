@@ -57,7 +57,16 @@ On systemd machines, `install.sh` installs the updater:
 - a copy of `update.sh` at `/usr/local/sbin/lyrica-host-update` (an update
   never replaces it)
 - `lyrica-host-update.path`, which runs the updater as root when host-api
-  writes a request into `/var/lib/lyrica-host-update/inbox/`
+  writes a request into `/var/lib/lyrica-host-update/inbox/`: an update
+  (`request.json`) or the person's delete of a model file outside
+  `lyrica/` (`delete.json`, `{ "id", "path" }`). For a delete, root
+  checks the path again (relative to the models folder in `.env`, no `..`,
+  no symlink on any part, a regular file, still inside the folder once
+  resolved), removes it, and answers in `status/delete.json` with the id
+  and any error. A delete runs nothing else.
+- The updater never replaces itself, so an existing host gets deletes
+  outside `lyrica/` only after `install.sh` runs again (on NixOS, a
+  rebuild).
 
 On NixOS, the module declares the same updater from the Nix store, with a
 fixed PATH, and its units (On NixOS below). `install.sh` sees the path unit
@@ -652,19 +661,25 @@ through Lyrica in pieces of a maximum of 64 MiB to `lyrica/upload/<name>`.
 The **download record** (`GET /host/v1/files`) lists each file that was
 downloaded, with its size and checksum.
 
-- `DELETE /host/v1/files` removes one file in `lyrica/` with no symlink on
-  the path, and its line in the record. It does not read the file: the
-  person asked for it to go.
-- A loaded model is unloaded first.
-- Nothing outside `lyrica/` is ever deleted.
-- The dashboard reads the record when **Delete from host…** opens.
-  For a split GGUF it lists matching numbered shards and starts with the
-  first so the host checks whether the model is in use. Separate projectors,
-  drafts and adapters stay. For a model stored as a folder, only recorded
-  files under that folder are listed. While it deletes, the row shows
-  "Deleting" with a spinner (and "<n> of <m>" for several files) in place
-  of its controls. A refusal stops the operation and the dashboard reports
-  the file and how many went.
+### Deleting a model
+
+A delete is the person's own choice. It takes every file of the model,
+downloaded or not, and does not read them again.
+
+- `GET /host/v1/models/files?model=<id>` lists the model's files: its
+  folder's files, a split GGUF's numbered shards (the first one first, so
+  a model in use refuses before any file goes), or its one file. Symlinks
+  are left out. Separate projectors, drafts and adapters stay.
+- `DELETE /host/v1/models/files?model=<id>` deletes them. A loaded model
+  is unloaded first. Fetch deletes in `lyrica/` (and the record line). The
+  updater deletes elsewhere in the models folder, as root (see Updates).
+  A host without the updater refuses files outside `lyrica/`.
+- Nothing but a model's own files and an image recipe's unused parts is
+  deleted.
+- In the dashboard, **Delete from host…** lists the files first. While it
+  deletes, the row shows "Deleting" with a spinner in place of its
+  controls. A refusal after a file went is reported with the file and how
+  many went.
 
 ## Image models
 
