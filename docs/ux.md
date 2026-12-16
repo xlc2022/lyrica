@@ -446,6 +446,25 @@ with the action it describes. Apply §4 to copy when changing a control.
 | Web access over the tailnet, or straight to the machine | the **Tailnet** and **Direct** modes of Web access, next to Only this machine, Built-in Caddy and A proxy elsewhere; their state lines show the name and the certificate, or the addresses and the fingerprint in mono, as the other modes do. Built-in Caddy's settings carry a **Tailnet name** switch after Serve on (tooltip explaining that the ts.net name stays available through Tailscale alongside this hostname and requires MagicDNS and HTTPS certificates on the tailnet; it names the URL when available or uses "the server's tailnet name" otherwise), on while Tailnet is, so both names work; Status then shows the Tailnet line beside Caddy's. The **Hostname** field's line under the input says where the DNS record goes, as a sentence rather than a tooltip since it is read while filling the field in: Built-in Caddy "Its DNS record should point at one of the addresses under Serve on, or at the server's tailnet address."; A proxy elsewhere "Its DNS record should point at the proxy." Status's **Certificate** line ends with the address its certificate was read at, muted in parentheses, and a **DNS record** line below it gives what this machine resolves the hostname to in mono, with " · isn't one of the addresses under Serve on" in amber when none of them is served here, " · the server's tailnet address" muted when the name points at Lyrica's own tailnet address (reached through loopback), or the reason in red when nothing answers |
 | Reaching Lyrica over plain HTTP at a name that isn't this machine (Lyrica's tailnet address on port 7340 or 7342, where the login cookie can't be set) | no page of ours: the browser is sent to the HTTPS front door when there is one; otherwise a one-sentence page from `lyricad` with the agent name as its only heading, "This address is plain HTTP, so you can't log in here. Turn on Tailnet or Direct in Administration › Web access, then use its https address." An already open login page shows the same sentence as the login error. No controls |
 
+### Lyrica Local
+
+The desktop client (local/README.md) copies the web's look natively; a
+change to a control below changes both.
+
+| Thing | Its home |
+| --- | --- |
+| Chats, Images, Translate, Files | the client's **sidebar**, as the web's: the app's name, **New chat**, **Images**, **Translate**, **Files**, then the chats newest first (right-click: Rename…, Delete…; a working chat has an info dot, tooltip Working); the folder's path in mono and the **Settings** gear at the foot |
+| A chat's model and thinking | the chat's header: the title (cut short, the whole title in its tooltip), the model picker (the web's: "model · host"), **Thinking** (Default, then the model's own levels, where it has any) and ⋯ **Chat actions** (Rename…, System prompt…, Delete…); **System prompt…** opens a dialog with one field, sent before every message of the chat; while a reply runs, a round **Stop** takes Send's place; replies render as Markdown as the web's do (tables, task lists, coloured code; raw HTML as text; a link to a store file opens it in the viewer); a tool call folds to one line, a `run` that asks shows the command in mono with **Allow** primary and **Deny** |
+| A model per task | **Settings → Models**: **Conversation**, **Look at images**, **Translation**, **Fast images**, **Quality images**, **Image edits**, **Image translation**, one select each, listing only what a paired host can do, the host's name after a dot; a pick whose host is unreachable or no longer lists it shows its last known name, muted |
+| Paired hosts | **Settings → Hosts**: name, address in mono, a status dot and word (Ready, Paused, Unreachable), ⋯ (Refresh, Unpair…); **Pair host…** opens a dialog (Address, Pairing code, **Pair**) |
+| Commands | **Settings → Commands**: **Run approval**, Ask \| Allow |
+| Passphrase and Lock | **Settings → Folder**: the folder in mono, **Change passphrase…** (Current, New, Repeat), **Lock**; Unlock (or Create at first start) is the window's only screen while locked |
+| Making images | the **Images** view: the prompt box with Fast \| Quality, the shape, the count, **Edit an image…** and **Create** (**Stop** while it works); results in a grid of square tiles, each opening in the viewer |
+| Translating an image | the **Translate** view: **Image…** or **Image from the store**, Comic \| Picture, **Into** (the language), **Translate** (**Stop**, a spinner and the stage while it works); Original and Translated side by side, the numbered lines under them with an editable translation each and **Letter** |
+| Files | the **Files** view: Files \| Images, the folder's crumbs, rows with ⋯ (Export…, Rename…, Delete…), **Import…** (plain files in the app's folder, Delete originals on by default) |
+| Opening a file | the client's **viewer**, as the web's file viewer without the thread beside it: path, facts, Preview \| Source, Actual size, **Copy**, **Export…**, **Close**; text, Markdown, pictures, PDF pages, HTML (with "Preview without scripts; some layouts differ."), clips and sound with play or pause (Space), a scrub bar, the time in mono, mute and volume; a picture has **Previous** and **Next** at its sides (Left, Right) among the folder's pictures |
+| Dialogs, times and sizes | Escape or **Cancel** closes every dialog; times are local ("23:27" today, else "15 Dec 23:27"); sizes in KiB, MiB and GiB, numbers in mono, as the web's |
+
 ## Names in use
 
 Use these labels consistently. Substitute the installed name where the
@@ -469,6 +488,12 @@ out, Output, No output, Question, Question not asked, Not now, Command, Sudoers,
 Pinned to the top, Unpinned, Draft (a pull request chip's word), Pull request
 #`<n>` on `<repo>` (a chip's tooltip, with its checks by name on the lines below),
 `<n>` subagents working.
+
+Lyrica Local: New chat, Chats, Chat actions, System prompt…, Allow, Deny, Run
+approval, Lock, Unlock, Change passphrase…, Pair host…, Unpair…, Refresh, Ready,
+Unreachable, Comic, Picture, Into, Letter, Edit an image…, Image…, Image from the
+store, Import…, Delete originals, Previous, Next, Store (the Files crumbs' root),
+Working.
 
 Image models, CFG (a model card's setting beside Steps), not set (a model setting
 with no value in Edit workflow: the select's option and the field's placeholder),

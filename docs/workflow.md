@@ -27,8 +27,8 @@ Each pull request, from each project, obeys these rules:
   and a short list of any controls moved or grouped, with their new locations.
 - **Lyrica Local.** Review checks the AGENTS.md rule "Keep Lyrica Local
   in step": a change to pairing, a host route the client uses, the shared
-  look, a model task or a control the client also has updates the client
-  (or its brief) in the same PR, or the body says why not.
+  look, a model task or a control the client also has updates `local/`
+  in the same PR, or the body says why not.
 - **Merge on green CI.** Green CI means that the last job of CI, `done`,
   passed. On a docs-only pull request, each job but `changes` and `done` is
   skipped, and the run takes approximately one minute. The builder checks

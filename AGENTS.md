@@ -17,6 +17,7 @@ for review and merging, see
 | `web/` | The web interface and its Playwright tests (`web/e2e/`) | [docs/web.md](docs/web.md), [docs/ux.md](docs/ux.md) |
 | `host/` | The model host stack | `host/README.md`, [docs/models.md](docs/models.md) |
 | `nix/` | The NixOS module | the guides in `docs/guides/` |
+| `local/` | Lyrica Local, the desktop client for model hosts (Rust) | [local/README.md](local/README.md) |
 | `persona/` | Lyrica's persona seed files | [docs/sleep.md](docs/sleep.md) for what sleep writes |
 | `evals/` | Continuity scenarios | |
 | `docs/briefs/` | One brief per piece of planned work; deleted once its work has merged | |
@@ -92,14 +93,13 @@ reading them whole.
   update blocks review. Whoever notices drift anywhere fixes it in a small
   docs PR or tells the thread that owns the doc.
 - **Keep Lyrica Local in step.** Lyrica Local is a desktop client that
-  talks to model hosts without lyricad
-  ([docs/briefs/local-client.md](docs/briefs/local-client.md)). A PR that
-  changes pairing, a host route or field the client uses, the shared look
-  (the tokens in `web/src/app.css`, `web/src/icons.tsx`, docs/ux.md §§2–4
-  and §7), a model task or its name, or a web control that the client
-  also has, updates the client in the same PR (until `local/` exists, the
-  brief), or says in its body why the client needs nothing. Review checks
-  it as it checks docs.
+  talks to model hosts without lyricad ([local/README.md](local/README.md)).
+  A PR that changes pairing, a host route or field the client uses
+  (host/API.md marks them "Used by Lyrica Local"), the shared look (the
+  tokens in `web/src/app.css`, `web/src/icons.tsx`, docs/ux.md §§2–4 and
+  §7), a model task or its name, or a web control that the client also
+  has, updates `local/` in the same PR, or says in its body why the
+  client needs nothing. Review checks it as it checks docs.
 - **Tests protect what the user would notice:** context assembly, memory
   round trips, the privacy and cloud boundaries, and sleep output. Don't add
   a test for every hypothetical. A test feeds the changed code what its
@@ -141,6 +141,10 @@ test -c web/playwright.config.ts -g "<test title>"`. Each
 `setup`. `E2E_PROJECTS` (comma-separated) starts only the named projects'
 lyricads; `--project` alone starts all eleven. `npm test` is vitest: it runs
 only `*/test/**/*.test.ts`, so given a Playwright spec it finds nothing.
+
+Lyrica Local has its own checks, in `local/`: `cargo fmt --check`,
+`cargo clippy --all-targets -- -D warnings`, `cargo test` (one test:
+`cargo test <name>`) and `cargo build --release` (local/README.md).
 
 Run one test suite at a time. One run peaks at about 5.4 GB of memory; two
 side by side froze a 30 GB machine. A test host needs `openssl` and `bash`

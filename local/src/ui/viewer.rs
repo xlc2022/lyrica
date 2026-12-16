@@ -1,0 +1,454 @@
+//! The file viewer (docs/ux.md, "A file opened from a library"), drawn
+//! natively because files stay sealed: a file is decrypted into memory only
+//! while it is shown. Text with line numbers and colour, Markdown as prose,
+//! pictures fitted or at actual size with Previous and Next, SVG, PDF,
+//! HTML through Blitz, clips and sound.
+
+use std::collections::HashSet;
+use std::sync::Mutex;
+
+use egui::{Align, Layout, RichText, ScrollArea, Ui, vec2};
+
+use super::{Session, widgets as w};
+use crate::state::Store;
+use crate::theme;
+
+static INCLUDED: Mutex<Option<HashSet<String>>> = Mutex::new(None);
+
+/// Forgets every decrypted picture (on Lock).
+pub fn forget(ctx: &egui::Context) {
+    *INCLUDED.lock().unwrap_or_else(|p| p.into_inner()) = None;
+    ctx.forget_all_images();
+}
+
+/// A store picture as an egui image, decrypted once and kept in memory
+/// under its blob's id (a changed file gets a new one).
+pub fn image(ui: &Ui, store: &Store, path: &str) -> Option<egui::Image<'static>> {
+    let blob = store.state().files.get(path)?.blob.clone();
+    let ext = path.rsplit_once('.').map(|(_, e)| e.to_ascii_lowercase()).unwrap_or_default();
+    let uri = format!("bytes://store/{blob}.{ext}");
+    let mut set = INCLUDED.lock().unwrap_or_else(|p| p.into_inner());
+    let set = set.get_or_insert_with(HashSet::new);
+    if !set.contains(&uri) {
+        let bytes = store.read_file(path).ok()?;
+        ui.ctx().include_bytes(uri.clone(), bytes.to_vec());
+        set.insert(uri.clone());
+    }
+    Some(egui::Image::new(uri))
+}
+
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Kind {
+    Text,
+    Markdown,
+    Pdf,
+    Html,
+    Clip,
+    Sound,
+    Picture,
+    Svg,
+}
+
+pub fn kind(path: &str) -> Kind {
+    let ext = path.rsplit_once('.').map(|(_, e)| e.to_ascii_lowercase()).unwrap_or_default();
+    match ext.as_str() {
+        "png" | "jpg" | "jpeg" | "webp" | "gif" => Kind::Picture,
+        "svg" => Kind::Svg,
+        "md" | "markdown" => Kind::Markdown,
+        "pdf" => Kind::Pdf,
+        "html" | "htm" => Kind::Html,
+        "mp4" | "m4v" | "mov" => Kind::Clip,
+        "mp3" | "m4a" | "aac" | "flac" | "ogg" | "oga" | "wav" => Kind::Sound,
+        _ => Kind::Text,
+    }
+}
+
+/// The syntax name `syntect` knows a file by.
+fn language(path: &str) -> &str {
+    path.rsplit_once('.').map(|(_, e)| e).unwrap_or("txt")
+}
+
+pub struct Viewer {
+    pub path: String,
+    pub source: bool,
+    pub actual: bool,
+    pub text: Option<Result<String, String>>,
+    pub find: String,
+    pub finding: bool,
+    pub pdf: Option<super::pdf::Doc>,
+    pub html: Option<super::html::Page>,
+    pub player: Option<super::media::Player>,
+}
+
+pub fn open(s: &mut Session, path: &str) {
+    s.viewer = Some(Viewer {
+        path: path.to_string(),
+        source: false,
+        actual: false,
+        text: None,
+        find: String::new(),
+        finding: false,
+        pdf: None,
+        html: None,
+        player: None,
+    });
+}
+
+/// The pictures beside this one (same folder), for Previous and Next.
+fn siblings(store: &Store, path: &str) -> Vec<String> {
+    let folder = path.rsplit_once('/').map(|(f, _)| f).unwrap_or("");
+    store
+        .list(folder)
+        .into_iter()
+        .map(|(p, _)| p)
+        .filter(|p| p.rsplit_once('/').map(|(f, _)| f).unwrap_or("") == folder && kind(p) == Kind::Picture)
+        .collect()
+}
+
+pub fn ui(s: &mut Session, ui: &mut Ui) {
+    let c = w::p(ui);
+    let store = s.store.clone();
+    let Some(v) = s.viewer.as_mut() else { return };
+    let path = v.path.clone();
+    let entry = store.state().files.get(&path).cloned();
+    let Some(entry) = entry else {
+        s.viewer = None;
+        return;
+    };
+    let k = kind(&path);
+    let pics = if k == Kind::Picture { siblings(&store, &path) } else { vec![] };
+    let at = pics.iter().position(|p| *p == path);
+    let mut close = false;
+    let mut go: Option<String> = None;
+    let mut export = false;
+
+    // Header: path, facts, then the actions.
+    egui::Frame::new().inner_margin(egui::Margin::symmetric(24, 10)).show(ui, |ui| {
+        ui.horizontal(|ui| {
+            ui.vertical(|ui| {
+                ui.label(w::mono(ui, &path));
+                let mut facts = vec![
+                    match k {
+                        Kind::Picture | Kind::Svg => "Image".to_string(),
+                        Kind::Markdown => "Markdown".into(),
+                        Kind::Pdf => "PDF".into(),
+                        Kind::Html => "HTML".into(),
+                        Kind::Clip => "Clip".into(),
+                        Kind::Sound => "Sound".into(),
+                        Kind::Text => "Text".into(),
+                    },
+                    w::bytes(entry.size),
+                    w::when(entry.modified),
+                ];
+                if k == Kind::Picture {
+                    // Pixel size, as the web viewer shows it ("1536×1024").
+                    if let Some(img) = image(ui, &store, &path)
+                        && let Ok(egui::load::TexturePoll::Ready { texture }) =
+                            img.load_for_size(ui.ctx(), egui::Vec2::splat(f32::INFINITY))
+                    {
+                        facts.insert(1, format!("{}×{}", texture.size.x as u32, texture.size.y as u32));
+                    }
+                }
+                if let Some(Some(Ok(f))) = v.player.as_ref().map(|p| &p.facts) {
+                    // As the web: pixels and format, then the length.
+                    let format = path.rsplit_once('.').map(|(_, e)| e.to_ascii_uppercase()).unwrap_or_default();
+                    let mut at = 1;
+                    if let Some((w, h)) = f.size {
+                        facts.insert(at, format!("{w}×{h} {format}"));
+                        at += 1;
+                    }
+                    facts.insert(at, super::media::clock(f.duration));
+                }
+                if let Some(n) = v.pdf.as_ref().and_then(|d| d.count()) {
+                    let at = v.pdf.as_ref().map_or(0, |d| d.at);
+                    facts.insert(1, if n == 1 { "1 page".into() } else { format!("Page {} of {n}", at + 1) });
+                }
+                if let (Some(i), n) = (at, pics.len())
+                    && n > 1
+                {
+                    facts.push(format!("Image {} of {n}", i + 1));
+                }
+                ui.label(w::muted_facts(ui, &facts.join(" · "), theme::META));
+            });
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                if w::icon_button(ui, "close", "Close").clicked() || ui.input(|i| i.key_pressed(egui::Key::Escape)) {
+                    close = true;
+                }
+                if w::secondary(ui, Some("download"), "Export…", true).on_hover_text("Plain copy into the app's folder").clicked() {
+                    export = true;
+                }
+                if matches!(k, Kind::Text | Kind::Markdown | Kind::Html)
+                    && entry.size <= 512 * 1024
+                    && w::secondary(ui, Some("copy"), "Copy", true).clicked()
+                    && let Some(Ok(t)) = &v.text
+                {
+                    ui.ctx().copy_text(t.clone());
+                }
+                if matches!(k, Kind::Picture | Kind::Svg | Kind::Pdf | Kind::Clip) {
+                    let mut on = v.actual;
+                    if ui
+                        .toggle_value(&mut on, RichText::new("Actual size").size(theme::META))
+                        .on_hover_text("Own pixels, scroll to pan")
+                        .changed()
+                    {
+                        v.actual = on;
+                    }
+                }
+                if matches!(k, Kind::Markdown | Kind::Svg | Kind::Html)
+                    && let Some(i) = w::segmented(ui, &["Preview", "Source"], usize::from(v.source))
+                {
+                    v.source = i == 1;
+                }
+            });
+        });
+    });
+    ui.separator();
+
+    if matches!(k, Kind::Text | Kind::Markdown | Kind::Html | Kind::Svg) && (k != Kind::Svg || v.source) && v.text.is_none() {
+        v.text = Some(match store.read_file(&path) {
+            Ok(b) => String::from_utf8(b.to_vec()).map_err(|_| "No preview for this kind of file.".to_string()),
+            Err(e) => Err(e.to_string()),
+        });
+    }
+
+    if matches!(k, Kind::Clip | Kind::Sound) && v.player.is_none() {
+        v.player = Some(super::media::Player::open(ui.ctx(), &s.rt, store.clone(), &path));
+    }
+    if k == Kind::Pdf && v.pdf.is_none() {
+        match store.read_file(&path) {
+            Ok(b) => v.pdf = Some(super::pdf::Doc::open(ui.ctx(), b)),
+            Err(e) => v.text = Some(Err(e.to_string())),
+        }
+    }
+
+    if k == Kind::Html
+        && !v.source
+        && v.html.is_none()
+        && let Some(Ok(t)) = &v.text
+    {
+        v.html = Some(super::html::Page::open(ui.ctx(), store.clone(), &path, t.clone()));
+    }
+    if let Some(p) = v.html.as_mut().and_then(|h| h.follow.take())
+        && store.state().files.contains_key(&p)
+    {
+        go = Some(p);
+    }
+
+    let room = ui.available_size();
+    match (k, v.source) {
+        (Kind::Clip | Kind::Sound, _) => {
+            if let Some(p) = v.player.as_mut() {
+                super::media::ui(ui, &c, p, v.actual);
+            }
+        }
+        (Kind::Html, false) => match v.html.as_mut() {
+            Some(h) => {
+                ui.add_space(6.0);
+                ui.horizontal(|ui| {
+                    ui.add_space(16.0);
+                    ui.label(w::muted(ui, "Preview without scripts; some layouts differ."));
+                });
+                ui.add_space(6.0);
+                super::html::ui(ui, &c, h);
+            }
+            None => {
+                if let Some(Err(e)) = &v.text {
+                    ui.label(w::muted(ui, e));
+                }
+            }
+        },
+        (Kind::Pdf, _) => match v.pdf.as_mut() {
+            Some(d) => super::pdf::ui(ui, &c, d, v.actual),
+            None => {
+                if let Some(Err(e)) = &v.text {
+                    ui.label(w::muted(ui, e));
+                }
+            }
+        },
+        (Kind::Picture, _) | (Kind::Svg, false) => {
+            if let Some(img) = image(ui, &store, &path) {
+                // The picture between two 56 px margins; Previous and Next at
+                // mid-height on its two sides, as the web's viewer has them.
+                let area = egui::Rect::from_min_size(ui.cursor().min, vec2(ui.available_width(), room.y - 8.0));
+                ui.allocate_rect(area, egui::Sense::hover());
+                let inner = area.shrink2(vec2(56.0, 0.0));
+                let stepping = pics.len() > 1 && at.is_some();
+                if stepping {
+                    let mid = area.center().y;
+                    let first = at.is_some_and(|i| i == 0);
+                    let last = at.is_some_and(|i| i + 1 >= pics.len());
+                    let b = egui::Rect::from_center_size(egui::pos2(area.left() + 28.0, mid), vec2(36.0, 36.0));
+                    let prev =
+                        ui.put(b, |ui: &mut Ui| ui.add_enabled_ui(!first, |ui| w::icon_button(ui, "back", "Previous image (Left)")).inner);
+                    let b = egui::Rect::from_center_size(egui::pos2(area.right() - 28.0, mid), vec2(36.0, 36.0));
+                    let next =
+                        ui.put(b, |ui: &mut Ui| ui.add_enabled_ui(!last, |ui| w::icon_button(ui, "right", "Next image (Right)")).inner);
+                    let typing = ui.ctx().memory(|m| m.focused().is_some());
+                    if !first && (prev.clicked() || !typing && ui.input(|i| i.key_pressed(egui::Key::ArrowLeft))) {
+                        go = at.map(|i| pics[i - 1].clone());
+                    }
+                    if !last && (next.clicked() || !typing && ui.input(|i| i.key_pressed(egui::Key::ArrowRight))) {
+                        go = at.map(|i| pics[i + 1].clone());
+                    }
+                }
+                let side = inner.width();
+                ui.scope_builder(egui::UiBuilder::new().max_rect(inner), |ui| {
+                    if v.actual {
+                        ScrollArea::both().auto_shrink([false, false]).show(ui, |ui| {
+                            // Centred while smaller than the room, scrolled when larger.
+                            let room = ui.available_size();
+                            let size = match img.load_for_size(ui.ctx(), egui::Vec2::splat(f32::INFINITY)) {
+                                Ok(egui::load::TexturePoll::Ready { texture }) => texture.size,
+                                _ => egui::Vec2::ZERO,
+                            };
+                            ui.add_space(((room.y - size.y) / 2.0).max(0.0));
+                            ui.horizontal(|ui| {
+                                ui.add_space(((room.x - size.x) / 2.0).max(0.0));
+                                ui.add(img.fit_to_original_size(1.0));
+                            });
+                        });
+                    } else {
+                        ui.centered_and_justified(|ui| {
+                            // Fitted, never enlarged; a click on a picture larger than its room shows its own pixels.
+                            let r = ui.add(img.max_size(vec2(side, inner.height())).fit_to_original_size(1.0).sense(egui::Sense::click()));
+                            if r.clicked() {
+                                v.actual = true;
+                            }
+                        });
+                    }
+                });
+            } else {
+                ui.label(w::muted(ui, "No preview for this kind of file."));
+            }
+        }
+        (Kind::Markdown, false) => {
+            if let Some(Ok(t)) = &v.text {
+                let t = t.clone();
+                ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
+                    let width = ui.available_width().min(760.0);
+                    ui.horizontal(|ui| {
+                        ui.add_space(((ui.available_width() - width) / 2.0).max(16.0));
+                        ui.vertical(|ui| {
+                            ui.set_width(width - 32.0);
+                            ui.add_space(16.0);
+                            // Pictures in Markdown aren't loaded: nothing is fetched or read from disk.
+                            if let Some(p) = super::markdown::show(ui, &c, &t, theme::CHAT).and_then(|h| super::html::resolve(&path, &h))
+                                && store.state().files.contains_key(&p)
+                            {
+                                go = Some(p);
+                            }
+                        });
+                    });
+                });
+            } else if let Some(Err(e)) = &v.text {
+                ui.label(w::muted(ui, e.clone()));
+            }
+        }
+        _ => {
+            if ui.input(|i| i.modifiers.command && i.key_pressed(egui::Key::F)) {
+                v.finding = true;
+            }
+            if v.finding {
+                ui.horizontal(|ui| {
+                    ui.add_space(24.0);
+                    let r = w::field(ui, &mut v.find, "Find", false, 260.0);
+                    w::autofocus(ui, &r);
+                    if w::icon_button_sm(ui, "close", "Close find").clicked() {
+                        v.finding = false;
+                        v.find.clear();
+                    }
+                });
+            }
+            match &v.text {
+                Some(Ok(t)) => text_view(ui, &c, t, language(&path), &v.find),
+                Some(Err(e)) => {
+                    ui.add_space(24.0);
+                    ui.vertical_centered(|ui| {
+                        ui.label(w::muted(ui, e.clone()));
+                    });
+                }
+                None => {}
+            }
+        }
+    }
+
+    if export {
+        let r = super::files::export(&store, &s.folder, &path);
+        s.files.notice = Some(r.map(|p| format!("Exported as {p} (not encrypted).")).unwrap_or_else(|e| e.to_string()));
+    }
+    if let Some(n) = go {
+        open(s, &n);
+    } else if close {
+        s.viewer = None;
+    }
+}
+
+/// The web's code colors (`--hl-*` in app.css) on egui's highlighter.
+pub(crate) fn code_theme(ui: &Ui, c: &crate::theme::Palette) -> egui_extras::syntax_highlighting::CodeTheme {
+    use egui_extras::syntax_highlighting::{CodeTheme, TokenType};
+    let mut t = CodeTheme::from_style(ui.style());
+    let [kw, string, comment, _number, function] = c.hl;
+    for (k, color) in [
+        (TokenType::Keyword, kw),
+        (TokenType::StringLiteral, string),
+        (TokenType::Comment, comment),
+        (TokenType::Function, function),
+        (TokenType::Literal, c.fg),
+        (TokenType::Punctuation, c.fg),
+        (TokenType::Whitespace, c.fg),
+    ] {
+        let f = t.format_mut(k);
+        f.color = color;
+        f.font_id = egui::FontId::monospace(theme::META);
+    }
+    t.format_mut(TokenType::Comment).italics = true;
+    t
+}
+
+fn text_view(ui: &mut Ui, c: &crate::theme::Palette, text: &str, lang: &str, find: &str) {
+    let theme = code_theme(ui, c);
+    let lines = text.lines().count().max(1);
+    let digits = lines.to_string().len();
+    ScrollArea::both().auto_shrink([false, false]).show(ui, |ui| {
+        ui.horizontal_top(|ui| {
+            ui.add_space(16.0);
+            let numbers: String = (1..=lines).map(|n| format!("{n:>digits$}\n")).collect();
+            ui.label(RichText::new(numbers).family(egui::FontFamily::Monospace).size(theme::META).color(c.muted));
+            ui.add_space(12.0);
+            if !find.is_empty() {
+                // Lines that match, marked; the rest plain.
+                let mut job = egui::text::LayoutJob::default();
+                let font = egui::FontId::monospace(theme::META);
+                for line in text.lines() {
+                    let hit = line.contains(find);
+                    job.append(
+                        &format!("{line}\n"),
+                        0.0,
+                        egui::TextFormat {
+                            font_id: font.clone(),
+                            color: c.fg,
+                            background: if hit { c.selected } else { egui::Color32::TRANSPARENT },
+                            ..Default::default()
+                        },
+                    );
+                }
+                ui.add(egui::Label::new(job).selectable(true));
+            } else {
+                egui_extras::syntax_highlighting::code_view_ui(ui, &theme, text, lang);
+            }
+        });
+    });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn kinds_by_extension() {
+        assert_eq!(kind("images/a.PNG"), Kind::Picture);
+        assert_eq!(kind("notes.md"), Kind::Markdown);
+        assert_eq!(kind("x.svg"), Kind::Svg);
+        assert_eq!(kind("src/lib.rs"), Kind::Text);
+    }
+}

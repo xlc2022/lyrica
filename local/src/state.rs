@@ -1,0 +1,257 @@
+//! What the sealed `state` holds (the client key, host pins, settings, the
+//! chat list and the file index), and the file tree built on the store's
+//! blobs. Paths are store paths (`sandbox::check_rel`), never disk paths.
+
+use std::collections::BTreeMap;
+use std::sync::{Mutex, MutexGuard};
+
+use anyhow::{Result, anyhow, bail};
+use base64::Engine;
+use base64::engine::general_purpose::STANDARD;
+use serde::{Deserialize, Serialize};
+use zeroize::Zeroizing;
+
+use crate::host::Pin;
+use crate::sandbox::check_rel;
+use crate::store::Vault;
+use crate::tls::Identity;
+
+/// A model on a host: the host's fingerprint and the model's id there.
+#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct ModelRef {
+    pub host: String,
+    pub model: String,
+}
+
+/// The tasks of the Settings drawer's Models section, in its order.
+pub const TASKS: [(&str, &str); 7] = [
+    ("conversation", "Conversation"),
+    ("vision", "Look at images"),
+    ("translation", "Translation"),
+    ("fast_images", "Fast images"),
+    ("quality_images", "Quality images"),
+    ("image_edits", "Image edits"),
+    ("image_translation", "Image translation"),
+];
+
+#[derive(Clone, Copy, Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
+pub enum RunApproval {
+    #[default]
+    Ask,
+    Allow,
+}
+
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+pub struct Settings {
+    /// A model (or recipe) per task, by the task's key in `TASKS`.
+    #[serde(default)]
+    pub tasks: BTreeMap<String, ModelRef>,
+    /// Each task's model name as last listed, shown while its host is away.
+    #[serde(default)]
+    pub task_names: BTreeMap<String, String>,
+    #[serde(default)]
+    pub run_approval: RunApproval,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct ChatMeta {
+    pub id: String,
+    pub title: String,
+    pub model: Option<ModelRef>,
+    #[serde(default)]
+    pub system: String,
+    #[serde(default)]
+    pub effort: Option<String>,
+    /// Seconds since the epoch.
+    pub updated: u64,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+pub struct FileEntry {
+    pub blob: String,
+    pub size: u64,
+    pub modified: u64,
+}
+
+#[derive(Default, Serialize, Deserialize)]
+pub struct State {
+    /// The client's certificate and key, DER as base64.
+    #[serde(default)]
+    pub identity: Option<(String, String)>,
+    #[serde(default)]
+    pub hosts: Vec<Pin>,
+    #[serde(default)]
+    pub settings: Settings,
+    #[serde(default)]
+    pub chats: Vec<ChatMeta>,
+    #[serde(default)]
+    pub files: BTreeMap<String, FileEntry>,
+}
+
+pub fn now() -> u64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0)
+}
+
+/// The open store and its state, shared by the window and the agent.
+pub struct Store {
+    pub vault: Vault,
+    state: Mutex<State>,
+}
+
+impl Store {
+    pub fn open(vault: Vault) -> Result<Self> {
+        let state: State = vault.read_state()?;
+        Ok(Self { vault, state: Mutex::new(state) })
+    }
+
+    pub fn state(&self) -> MutexGuard<'_, State> {
+        self.state.lock().unwrap_or_else(|p| p.into_inner())
+    }
+
+    /// Changes the state and seals it at once.
+    pub fn update<R>(&self, f: impl FnOnce(&mut State) -> R) -> Result<R> {
+        let mut s = self.state();
+        let r = f(&mut s);
+        self.vault.write_state(&*s)?;
+        Ok(r)
+    }
+
+    /// The client's identity, made on first use.
+    pub fn identity(&self) -> Result<Identity> {
+        if let Some((c, k)) = self.state().identity.clone() {
+            return Ok(Identity { cert: STANDARD.decode(c)?, key: Zeroizing::new(STANDARD.decode(k)?) });
+        }
+        let id = Identity::generate()?;
+        let saved = (STANDARD.encode(&id.cert), STANDARD.encode(&*id.key));
+        self.update(|s| s.identity = Some(saved))?;
+        Ok(id)
+    }
+
+    // ---- The file tree.
+
+    pub fn read_file(&self, path: &str) -> Result<Zeroizing<Vec<u8>>> {
+        check_rel(path)?;
+        let blob = self.state().files.get(path).map(|e| e.blob.clone()).ok_or_else(|| anyhow!("No file {path}"))?;
+        self.vault.read_blob(&blob)
+    }
+
+    pub fn write_file(&self, path: &str, bytes: &[u8]) -> Result<()> {
+        check_rel(path)?;
+        let prefix = format!("{path}/");
+        {
+            let s = self.state();
+            if s.files.keys().any(|k| k.starts_with(&prefix)) {
+                bail!("{path} is a folder.");
+            }
+            // No file may sit where a folder of this path is.
+            let mut p = path;
+            while let Some((parent, _)) = p.rsplit_once('/') {
+                if s.files.contains_key(parent) {
+                    bail!("{parent} is a file.");
+                }
+                p = parent;
+            }
+        }
+        let (blob, size) = self.vault.write_blob(bytes)?;
+        let old = self.update(|s| s.files.insert(path.to_string(), FileEntry { blob, size, modified: now() }))?;
+        if let Some(old) = old {
+            let _ = self.vault.delete_blob(&old.blob);
+        }
+        Ok(())
+    }
+
+    /// Deletes a file, or a folder and everything in it.
+    pub fn delete(&self, path: &str) -> Result<usize> {
+        check_rel(path)?;
+        let prefix = format!("{path}/");
+        let gone: Vec<FileEntry> = self.update(|s| {
+            let keys: Vec<String> = s.files.keys().filter(|k| *k == path || k.starts_with(&prefix)).cloned().collect();
+            keys.iter().filter_map(|k| s.files.remove(k)).collect()
+        })?;
+        for e in &gone {
+            let _ = self.vault.delete_blob(&e.blob);
+        }
+        if gone.is_empty() {
+            bail!("No file {path}");
+        }
+        Ok(gone.len())
+    }
+
+    /// Renames or moves a file or a folder.
+    pub fn rename(&self, from: &str, to: &str) -> Result<()> {
+        check_rel(from)?;
+        check_rel(to)?;
+        let prefix = format!("{from}/");
+        if to == from || to.starts_with(&prefix) {
+            bail!("Can't move a folder into itself.");
+        }
+        self.update(|s| {
+            let keys: Vec<String> = s.files.keys().filter(|k| *k == from || k.starts_with(&prefix)).cloned().collect();
+            if keys.is_empty() {
+                bail!("No file {from}");
+            }
+            let moved: Vec<(String, FileEntry)> = keys.iter().map(|k| (format!("{to}{}", &k[from.len()..]), s.files[k].clone())).collect();
+            if moved.iter().any(|(k, _)| s.files.contains_key(k)) {
+                bail!("{to} already exists.");
+            }
+            for k in &keys {
+                s.files.remove(k);
+            }
+            s.files.extend(moved);
+            Ok(())
+        })?
+    }
+
+    /// Files under `folder` ("" for all), path and size, sorted.
+    pub fn list(&self, folder: &str) -> Vec<(String, u64)> {
+        let prefix = if folder.is_empty() { String::new() } else { format!("{}/", folder.trim_end_matches('/')) };
+        self.state()
+            .files
+            .iter()
+            .filter(|(k, _)| k.starts_with(&prefix) || k.as_str() == folder)
+            .map(|(k, e)| (k.clone(), e.size))
+            .collect()
+    }
+
+    /// A path that isn't taken yet: `stem.ext`, then `stem-2.ext` and on.
+    pub fn free_path(&self, stem: &str, ext: &str) -> String {
+        let s = self.state();
+        let mut n = 1;
+        loop {
+            let p = if n == 1 { format!("{stem}.{ext}") } else { format!("{stem}-{n}.{ext}") };
+            if !s.files.contains_key(&p) {
+                return p;
+            }
+            n += 1;
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn store() -> (tempfile::TempDir, Store) {
+        let dir = tempfile::tempdir().unwrap();
+        let vault = Vault::create(Vault::folder(dir.path()).unwrap(), "correct horse battery").unwrap();
+        (dir, Store::open(vault).unwrap())
+    }
+
+    #[test]
+    fn files_round_trip_and_move() {
+        let (_d, s) = store();
+        s.write_file("src/a.rs", b"fn a() {}").unwrap();
+        s.write_file("src/b.rs", b"fn b() {}").unwrap();
+        assert!(s.write_file("src", b"x").is_err(), "a file over a folder");
+        assert!(s.write_file("src/a.rs/x", b"x").is_err(), "a folder over a file");
+        assert!(s.write_file("../x", b"x").is_err());
+        assert!(s.write_file("/etc/x", b"x").is_err());
+        s.rename("src", "lib").unwrap();
+        assert_eq!(&*s.read_file("lib/a.rs").unwrap(), b"fn a() {}");
+        assert!(s.rename("lib", "lib/inner").is_err());
+        assert_eq!(s.list("lib").len(), 2);
+        assert_eq!(s.delete("lib").unwrap(), 2);
+        assert!(s.list("").is_empty());
+        assert_eq!(s.free_path("images/x", "png"), "images/x.png");
+    }
+}

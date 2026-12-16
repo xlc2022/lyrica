@@ -22,6 +22,8 @@ jobs:
   #   out of its source (flake.nix) except core/test, which has the sandbox
   #   tests, and not evals/.
   # - host-stack: host/, the only directory its images and install read.
+  # - local: local/, Lyrica Local, which nothing else builds or reads; the
+  #   other jobs skip a diff that is only local/.
   changes:
     runs-on: ubuntu-latest
     # Reads main's last passing run.
@@ -32,6 +34,7 @@ jobs:
       code: ${{ steps.diff.outputs.code }}
       nix: ${{ steps.diff.outputs.nix }}
       host: ${{ steps.diff.outputs.host }}
+      local: ${{ steps.diff.outputs.local }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -54,16 +57,18 @@ jobs:
           # outside PATTERN: some changed file is not one PATTERN matches.
           outside() { printf '%s\n' "$files" | grep -qvE "$1"; }
           if files=$(git diff --name-only "$base" HEAD 2>/dev/null) && [ -n "$files" ]; then
-            docs='^docs/|^[^/]+\.md$'
+            docs='^docs/|^[^/]+\.md$|^local/'
             if outside "$docs"; then code=true; else code=false; fi
             if outside "$docs|^evals/|^web/e2e/|^(bin|daemon|extension|host|web)/test/"; then nix=true; else nix=false; fi
             if printf '%s\n' "$files" | grep -qE '^host/|^\.github/'; then host=true; else host=false; fi
+            # The local job reads nothing else below .github/ than ci.yml and the runner scripts.
+            if printf '%s\n' "$files" | grep -qE '^local/|^\.github/workflows/ci\.yml$|^\.github/runner/'; then local=true; else local=false; fi
             if printf '%s\n' "$files" | grep -qE '^\.github/'; then code=true nix=true; fi
           else
-            code=true nix=true host=true
+            code=true nix=true host=true local=true
           fi
           printf '%s\n' "$files" | head -50
-          printf 'code=%s\nnix=%s\nhost=%s\n' "$code" "$nix" "$host" | tee -a "$GITHUB_OUTPUT"
+          printf 'code=%s\nnix=%s\nhost=%s\nlocal=%s\n' "$code" "$nix" "$host" "$local" | tee -a "$GITHUB_OUTPUT"
   # Unit tests and the e2e tests are separate jobs, side by side: together
   # they took 14.5 minutes on one runner, 9 of them Playwright. Each sets up
   # the same runner (apt, Node, npm ci), about a minute. The unit tests
@@ -328,13 +333,62 @@ jobs:
           sudo ./egress.sh remove || true
           sudo rm -f /etc/docker/daemon.json
           sudo systemctl restart docker
+  # Lyrica Local (local/README.md): format, lints, tests and, on main, the
+  # release build. The tests include the command sandbox's self-test, which
+  # needs user namespaces (Ubuntu's AppArmor blocks them unprivileged by
+  # default) and Landlock. Cargo's downloads and the compiled dependencies
+  # are cached by rustc version and Cargo.lock; only lyrica-local itself
+  # compiles again when neither changed.
+  local:
+    needs: changes
+    if: needs.changes.outputs.local == 'true'
+    runs-on: ubuntu-latest
+    env:
+      # Incremental files never help a fresh runner and make the cache larger.
+      CARGO_INCREMENTAL: 0
+    defaults:
+      run:
+        working-directory: local
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Stop what earlier jobs left running
+        run: .github/runner/clear-leftovers.sh
+        working-directory: .
+      - run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
+      - run: rustup toolchain install stable --profile minimal --component clippy,rustfmt && rustup default stable
+      # A new stable rustc rebuilds every crate, so the key names it with the lock file.
+      - id: rustc
+        run: echo "version=$(rustc -V | cut -d' ' -f2)" >> "$GITHUB_OUTPUT"
+      - id: cargo-cache
+        uses: actions/cache/restore@v6
+        with:
+          path: |
+            ~/.cargo/registry
+            local/target
+          key: local-rustc${{ steps.rustc.outputs.version }}-${{ hashFiles('local/Cargo.lock') }}
+          restore-keys: local-rustc${{ steps.rustc.outputs.version }}-
+      - run: cargo fmt --check
+      - run: cargo clippy --locked --all-targets -- -D warnings
+      - run: cargo test --locked
+      # The release profile compiles every crate again; pull requests skip it.
+      - if: github.event_name == 'push'
+        run: cargo build --locked --release
+      - if: steps.cargo-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6
+        with:
+          path: |
+            ~/.cargo/registry
+            local/target
+          key: local-rustc${{ steps.rustc.outputs.version }}-${{ hashFiles('local/Cargo.lock') }}
   # One last job that always runs and passes when no job above failed or
   # was cancelled, skipped ones included. A docs-only diff skips every job
   # but changes, and a run of skips alone never reads as "all green" to
   # whatever waits on the PR, so the thread that owns it was never told to
   # merge (#892 sat a day). This gives every run a real passing result.
   done:
-    needs: [changes, check, e2e, nix, host-stack]
+    needs: [changes, check, e2e, nix, host-stack, local]
     if: always()
     runs-on: ubuntu-latest
     permissions: {}

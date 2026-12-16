@@ -1,0 +1,385 @@
+//! The Settings drawer (as the web's: title, Close at top right, sections):
+//! Models (a model per task), Hosts, Commands and Folder.
+
+use egui::{Align, Layout, RichText, ScrollArea, Ui};
+
+use super::{App, HostView, Msg, Session, Waker, is_chat, widgets as w};
+use crate::host::{self, Host, Pin};
+use crate::state::{ModelRef, RunApproval, TASKS};
+use crate::store::MIN_PASSPHRASE;
+use crate::theme;
+
+#[derive(Default)]
+pub struct Drawer {
+    pub open: bool,
+    pub pair: Option<PairForm>,
+    pub pass: Option<PassForm>,
+    pub unpair: Option<String>,
+}
+
+pub struct PairForm {
+    pub address: String,
+    pub code: String,
+    pub name: String,
+    pub busy: bool,
+    pub error: Option<String>,
+}
+
+#[derive(Default)]
+pub struct PassForm {
+    pub current: String,
+    pub new: String,
+    pub repeat: String,
+    pub busy: bool,
+    pub error: Option<String>,
+}
+
+pub fn paired(s: &mut Session, rt: &tokio::runtime::Runtime, waker: &Waker, r: Result<Pin, String>) {
+    let Some(form) = s.settings.pair.as_mut() else {
+        return;
+    };
+    form.busy = false;
+    match r {
+        Ok(pin) => {
+            let fp = pin.fingerprint.clone();
+            let saved = s.store.update(|st| {
+                st.hosts.retain(|h| h.fingerprint != fp);
+                st.hosts.push(pin.clone());
+            });
+            match saved.map_err(|e| e.to_string()).and_then(|_| Host::new(&s.id, pin).map_err(|e| e.to_string())) {
+                Ok(host) => {
+                    s.hosts.insert(fp.clone(), HostView { host, status: None, models: vec![], recipes: vec![] });
+                    s.settings.pair = None;
+                    super::refresh(rt, waker, s, &fp);
+                }
+                Err(e) => form.error = Some(e),
+            }
+        }
+        Err(e) => form.error = Some(e),
+    }
+}
+
+pub fn pass_changed(s: &mut Session, r: Result<(), String>) {
+    if let Some(f) = s.settings.pass.as_mut() {
+        f.busy = false;
+        match r {
+            Ok(()) => s.settings.pass = None,
+            Err(e) => f.error = Some(e),
+        }
+    }
+}
+
+/// Which models or recipes can do a task.
+fn choices(s: &Session, task: &str) -> Vec<super::Choice> {
+    match task {
+        "conversation" | "translation" => s.models(is_chat),
+        "vision" => s.models(|m| is_chat(m) && m["capabilities"]["vision"].as_bool() == Some(true)),
+        "fast_images" | "quality_images" => s.recipes("create"),
+        "image_edits" => s.recipes("edit"),
+        "image_translation" => s.models(|m| m["kind"] == "translate"),
+        _ => vec![],
+    }
+}
+
+/// A pick: the model (None for none) and the name the host listed for it.
+type Pick = Option<(ModelRef, String)>;
+
+fn task_picker(ui: &mut Ui, s: &Session, task: &str, current: &Option<ModelRef>, saved: Option<&String>) -> Option<Pick> {
+    let list = choices(s, task);
+    let shown = match current {
+        None => RichText::new("None"),
+        Some(r) => match list.iter().find(|c| &c.r == r) {
+            Some(c) if !s.hosts.get(&r.host).is_some_and(|h| matches!(h.status, Some(Err(_)))) => {
+                RichText::new(format!("{} · {}", c.label, s.host_name(&r.host)))
+            }
+            // Not listed now (the host is away or dropped it): the last
+            // known name, muted, never the recipe's id.
+            _ => {
+                let name = saved.cloned().unwrap_or_else(|| super::short(&r.model));
+                RichText::new(format!("{name} · {}", s.host_name(&r.host))).color(w::p(ui).muted)
+            }
+        },
+    };
+    let mut picked = None;
+    // Min and max width the same: every task's picker lines up.
+    ui.set_max_width(234.0);
+    w::combo(("task", task)).selected_text(shown.size(theme::META)).width(234.0).show_ui(ui, |ui| {
+        if ui.selectable_label(current.is_none(), "None").clicked() {
+            picked = Some(None);
+        }
+        for c in &list {
+            if ui
+                .selectable_label(current.as_ref() == Some(&c.r), RichText::new(format!("{}  ·  {}", c.label, c.host)).size(theme::META))
+                .on_hover_text(&c.tip)
+                .clicked()
+            {
+                picked = Some(Some((c.r.clone(), c.label.clone())));
+            }
+        }
+        if list.is_empty() {
+            ui.label(w::muted(ui, "Nothing on a paired host can do this."));
+        }
+    });
+    picked
+}
+
+/// Draws the drawer while open. Returns true when Lock was pressed.
+pub fn drawer(app: &mut App, ui: &mut Ui) -> bool {
+    let c = w::p(ui);
+    let folder = app.folder.display().to_string();
+    let (rt, waker) = (&app.rt, app.waker.clone());
+    let Some(s) = app.session.as_mut() else {
+        return false;
+    };
+    if !s.settings.open {
+        return false;
+    }
+    let mut lock = false;
+    egui::Panel::right("settings")
+        .exact_size(440.0)
+        .resizable(false)
+        .frame(egui::Frame::new().fill(c.panel).stroke(egui::Stroke::new(1.0, c.line)).inner_margin(egui::Margin::symmetric(20, 14)))
+        .show(ui, |ui| {
+            ui.horizontal(|ui| {
+                ui.label(RichText::new("Settings").font(theme::semibold(theme::CHAT)));
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    if w::icon_button(ui, "close", "Close").clicked() {
+                        s.settings.open = false;
+                    }
+                });
+            });
+            ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
+                ui.add_space(8.0);
+                w::eyebrow(ui, "Models");
+                for (key, label) in TASKS {
+                    let cur = s.task(key);
+                    let tip = match key {
+                        "conversation" => "New chats; each chat can change its own",
+                        "vision" => "Reads images and the crops of an image to translate",
+                        "translation" => "Writes translations of an image's lines",
+                        "fast_images" | "quality_images" => "Recipe for new images",
+                        "image_edits" => "Recipe for image edits",
+                        _ => "Headless Koharu pipeline",
+                    };
+                    let saved = s.store.state().settings.task_names.get(key).cloned();
+                    if let Some(p) = w::row(ui, label, tip, |ui| task_picker(ui, s, key, &cur, saved.as_ref())) {
+                        let _ = s.store.update(|st| match p {
+                            Some((r, name)) => {
+                                st.settings.tasks.insert(key.to_string(), r);
+                                st.settings.task_names.insert(key.to_string(), name);
+                            }
+                            None => {
+                                st.settings.tasks.remove(key);
+                                st.settings.task_names.remove(key);
+                            }
+                        });
+                    }
+                }
+                ui.add_space(14.0);
+                w::eyebrow(ui, "Hosts");
+                let mut fps: Vec<String> = s.hosts.keys().cloned().collect();
+                fps.sort_by_key(|f| s.host_name(f));
+                if fps.is_empty() {
+                    ui.label(w::muted(ui, "No paired host."));
+                }
+                for fp in &fps {
+                    let (name, addresses, status) = {
+                        let h = &s.hosts[fp];
+                        (h.host.pin.name.clone(), h.host.pin.addresses.join(", "), h.status.clone())
+                    };
+                    let mut refresh = false;
+                    ui.horizontal(|ui| {
+                        ui.vertical(|ui| {
+                            ui.label(RichText::new(&name).size(theme::BODY));
+                            ui.label(w::mono(ui, &addresses).color(c.muted));
+                        });
+                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                            let more = w::icon_button(ui, "more", "More");
+                            egui::Popup::menu(&more).show(|ui| {
+                                if ui.button("Refresh").clicked() {
+                                    refresh = true;
+                                }
+                                if ui.button(RichText::new("Unpair…").color(c.danger)).clicked() {
+                                    s.settings.unpair = Some(fp.clone());
+                                }
+                            });
+                            let (dot, word, tip) = match &status {
+                                None => (w::Dot::Idle, "Checking", String::new()),
+                                Some(Ok(v)) if v["state"] == "running" => (w::Dot::Up, "Ready", String::new()),
+                                Some(Ok(v)) => (w::Dot::Away, "Paused", v["state"].as_str().unwrap_or("").to_string()),
+                                Some(Err(e)) => (w::Dot::Down, "Unreachable", e.clone()),
+                            };
+                            ui.allocate_ui_with_layout(egui::vec2(110.0, theme::TAP.1), Layout::left_to_right(Align::Center), |ui| {
+                                w::status(ui, dot, word)
+                            })
+                            .response
+                            .on_hover_text(tip);
+                        });
+                    });
+                    if refresh {
+                        super::refresh(rt, &waker, s, fp);
+                    }
+                }
+                if w::secondary(ui, Some("plus"), "Pair host…", true).clicked() {
+                    s.settings.pair = Some(PairForm {
+                        address: String::new(),
+                        code: String::new(),
+                        name: format!("Lyrica Local on {}", host::machine_name()),
+                        busy: false,
+                        error: None,
+                    });
+                }
+                ui.add_space(14.0);
+                w::eyebrow(ui, "Commands");
+                let cur = s.store.state().settings.run_approval;
+                w::row(ui, "Run approval", "Ask: a card before each command. Allow: commands run without a card.", |ui| {
+                    if let Some(i) = w::segmented(ui, &["Ask", "Allow"], usize::from(cur == RunApproval::Allow)) {
+                        let a = if i == 1 { RunApproval::Allow } else { RunApproval::Ask };
+                        let _ = s.store.update(|st| st.settings.run_approval = a);
+                    }
+                });
+                if !s.can_run {
+                    ui.label(w::muted(ui, "Commands off: this system refuses the sandbox's namespaces."));
+                }
+                ui.add_space(14.0);
+                w::eyebrow(ui, "Folder");
+                ui.add(egui::Label::new(w::mono(ui, &folder)).wrap());
+                ui.horizontal(|ui| {
+                    if w::secondary(ui, None, "Change passphrase…", true).clicked() {
+                        s.settings.pass = Some(PassForm::default());
+                    }
+                    if w::secondary(ui, Some("lock"), "Lock", true)
+                        .on_hover_text("Closes the store until the passphrase is typed again")
+                        .clicked()
+                    {
+                        lock = true;
+                    }
+                });
+            });
+        });
+    dialogs(s, rt, &waker, ui);
+    lock
+}
+
+fn dialogs(s: &mut Session, rt: &tokio::runtime::Runtime, waker: &Waker, ui: &mut Ui) {
+    let c = w::p(ui);
+    if let Some(f) = s.settings.pair.as_mut() {
+        let mut close = false;
+        let mut go = false;
+        w::modal(ui, "pair").show(ui.ctx(), |ui| {
+            ui.set_width(420.0);
+            w::heading(ui, "Pair host", theme::CHAT);
+            ui.label(w::muted(ui, "Address"));
+            w::field(ui, &mut f.address, "10.0.0.2 or host.tailnet.ts.net", false, 420.0);
+            ui.label(w::muted(ui, "Pairing code"));
+            w::field(ui, &mut f.code, "From the host's dashboard", false, 420.0);
+            ui.label(w::muted(ui, "Name on the host"));
+            w::field(ui, &mut f.name, "", false, 420.0);
+            if let Some(e) = &f.error {
+                w::error(ui, e);
+            }
+            w::actions(ui, |ui| {
+                let ok = !f.busy
+                    && !f.address.trim().is_empty()
+                    && crate::pairing::normalise_code(&f.code).is_some()
+                    && !f.name.trim().is_empty();
+                if w::primary(ui, if f.busy { "Pairing…" } else { "Pair" }, ok).clicked() {
+                    go = true;
+                }
+                if w::cancel(ui) {
+                    close = true;
+                }
+            });
+        });
+        if go {
+            f.busy = true;
+            f.error = None;
+            let (id, address, code, name) = (s.id.clone(), f.address.trim().to_string(), f.code.clone(), f.name.trim().to_string());
+            let waker = waker.clone();
+            rt.spawn(async move {
+                let r = host::pair(&id, &address, &code, &name).await.map_err(|e| e.to_string());
+                waker.send(Msg::Paired(r));
+            });
+        }
+        if close {
+            s.settings.pair = None;
+        }
+    }
+    if let Some(f) = s.settings.pass.as_mut() {
+        let mut close = false;
+        let mut go = false;
+        w::modal(ui, "passphrase").show(ui.ctx(), |ui| {
+            ui.set_width(380.0);
+            w::heading(ui, "Change passphrase", theme::CHAT);
+            for (label, v) in [("Current", &mut f.current), ("New", &mut f.new), ("Repeat", &mut f.repeat)] {
+                ui.label(w::muted(ui, label));
+                w::field(ui, v, "", true, 380.0);
+            }
+            if let Some(e) = &f.error {
+                w::error(ui, e);
+            }
+            w::actions(ui, |ui| {
+                let ok = !f.busy && !f.current.is_empty() && f.new.chars().count() >= MIN_PASSPHRASE && f.new == f.repeat;
+                if w::primary(ui, if f.busy { "Changing…" } else { "Change" }, ok).clicked() {
+                    go = true;
+                }
+                if w::cancel(ui) {
+                    close = true;
+                }
+            });
+        });
+        if go {
+            f.busy = true;
+            f.error = None;
+            let (cur, new) = (zeroize::Zeroizing::new(std::mem::take(&mut f.current)), zeroize::Zeroizing::new(std::mem::take(&mut f.new)));
+            f.repeat.clear();
+            let (store, waker) = (s.store.clone(), waker.clone());
+            std::thread::spawn(move || {
+                let r = store.vault.change_passphrase(&cur, &new).map_err(|e| e.to_string());
+                waker.send(Msg::PassChanged(r));
+            });
+        }
+        if close {
+            s.settings.pass = None;
+        }
+    }
+    if let Some(fp) = s.settings.unpair.clone() {
+        let mut done = None;
+        w::modal(ui, "unpair").show(ui.ctx(), |ui| {
+            ui.set_width(380.0);
+            w::heading(ui, &format!("Unpair {}?", s.host_name(&fp)), theme::CHAT);
+            ui.label(w::muted(ui, "Pairing again needs a new code."));
+            w::actions(ui, |ui| {
+                let b = egui::Button::new(RichText::new("Unpair").color(egui::Color32::WHITE).font(theme::semibold(theme::BODY)))
+                    .stroke(egui::Stroke::NONE)
+                    .fill(c.danger)
+                    .min_size(egui::vec2(0.0, theme::TAP.1));
+                if ui.add(b).clicked() {
+                    done = Some(true);
+                }
+                if w::cancel(ui) {
+                    done = Some(false);
+                }
+            });
+        });
+        if let Some(ok) = done {
+            if ok {
+                if let Some(h) = s.hosts.remove(&fp) {
+                    let host = h.host;
+                    // The pin is forgotten even if the host can't be reached.
+                    rt.spawn(async move {
+                        let _ = host.forget().await;
+                        let _ = host.unpair().await;
+                    });
+                }
+                let _ = s.store.update(|st| {
+                    st.hosts.retain(|h| h.fingerprint != fp);
+                    st.settings.tasks.retain(|_, r| r.host != fp);
+                    let tasks = st.settings.tasks.clone();
+                    st.settings.task_names.retain(|k, _| tasks.contains_key(k));
+                });
+            }
+            s.settings.unpair = None;
+        }
+    }
+}
