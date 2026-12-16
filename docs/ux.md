@@ -84,31 +84,25 @@ touch. See §5 for exceptions.
 
 ## 4. Words
 
-**State the effect first.** A tooltip, hint, placeholder, option, empty
-state, status or error should make sense on its own. Keep labels short.
-Use nouns for things and direct verbs for actions. Use factual states
-such as “Paused since 20:38”. Follow the [existing names](#names-in-use).
-Omit explanatory captions. Put extra detail in a tooltip. Before an
-action can remove, share or replace data, state the consequence.
+**Say plainly what it does.** A tooltip, hint, placeholder, option, empty
+state, status, confirmation or error says what the control or action does,
+or what is wrong, and makes sense on its own. Keep labels short. Use nouns
+for things and direct verbs for actions. Use factual states such as
+“Paused since 20:38”. Follow the [existing names](#names-in-use). Omit
+explanatory captions. Put extra detail in a tooltip. Before an action can
+remove, share or replace data, state the consequence.
 
-- Avoid second person and pronouns for the agent. Leave the actor out
-  when possible. When needed, use “the agent”, “the server” or “the host”.
-  The installed name belongs where the agent is the thing shown, such as
-  the author of an image, a lock status or a question on a card.
-- Name the subject. Avoid “this”, “that” or “it” referring outside the
-  string. “This thread” is specific. “It” can refer to the item in the
-  row or to the object named in a confirmation title.
-- A confirmation's body and a hint about what an action does say what
-  will happen, starting “This will”: “This will pause the host once
-  running jobs finish, then restart it.” A bare fragment after a
-  question title reads as an answer to it.
+- Never write a sentence whose subject points outside the string, such as
+  “It does x” or “It pauses once running jobs finish”. Name the subject,
+  or say what will happen: “This will move the model's files to the
+  chosen folder.” A bare “It …” under a question title reads as an answer
+  to that question.
 - Keep established names that identify a person or network, including
   **Your password**, **Your personas**, **Only you**, **Shared with you**,
   **Waiting on you**, **Your network** and **Outside your network**.
   Wipe memory and Delete user may address the person whose data changes.
-- Give a state before its effect only when the opposite is unclear.
-  Include reasons or advice only for possible data loss or data leaving
-  the server. An error names the problem and any direct fix or limit.
+- An error names the problem and any direct fix or limit. Include reasons
+  or advice only for possible data loss or data leaving the server.
   Review every new string, including the dashboard and server errors.
 
 | Context | Copy |
