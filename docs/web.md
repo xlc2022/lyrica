@@ -1041,8 +1041,8 @@ or `…/panel/t/<pool>/<project-thread>/threads`. A project's threads list is
   Name, OpenAI-compatible URL and API key; each shared, as a line with the
   threads its first chat model answers, then Continue or Add another; the
   first local chat model goes to the General and Private columns' Conversation
-  task, a cloud one to General, and a local one never replaces a cloud one
-  there; or Skip), Done (the addresses to open the web UI
+  task, a cloud one to General, and a later local one only to a column no
+  line holds yet, its line reading Not in use otherwise; or Skip), Done (the addresses to open the web UI
   at with the fingerprint, the administrator's login, the tailnet, and a
   sentence when the daemon starts locked), **Start a chat**. The current step's
   button is the one primary; a done step's turns secondary; the fields of a
