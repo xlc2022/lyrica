@@ -1248,10 +1248,10 @@ export function DownloadImage({ ctx }: { ctx: MCtx }) {
             ) : <p className="muted">{foldersOf(host.status!).length > 1 ? "Nothing new in the models folders." : <>Nothing new in <code>{host.status!.modelsFolder.path}</code>.</>}</p>)}
           </>}
           {source !== "workflow" && <ErrorText error={problem || (source === "huggingface" || source === "civitai" ? look.error : "") || error} />}
-          {source !== "workflow" && <div className={source === "starters" ? "row dl-foot" : "row"}>
+          {source !== "workflow" && <div className={source === "starters" ? "row dl-foot" : "row model-actions"}>
             {source === "starters" && <StarterPicked s={starters.data?.[0].find((x) => x.id === starter)} />}
-            {source !== "scan" && <button type="button" className="primary" disabled={busy || look.busy} onClick={download}>{source === "starters" ? "Add model" : source === "upload" ? "Upload" : "Download"}</button>}
             <button type="button" onClick={() => { location.hash = back; }}>{source === "scan" ? "Back" : "Cancel"}</button>
+            {source !== "scan" && <button type="button" className="primary" disabled={busy || look.busy} onClick={download}>{source === "starters" ? "Add model" : source === "upload" ? "Upload" : "Download"}</button>}
           </div>}
         </div>
       )}

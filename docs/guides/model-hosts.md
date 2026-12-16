@@ -105,22 +105,23 @@ or [video models](host-video.md).
 
 ## Delete a model
 
-On the dashboard, open **Text models**, find the downloaded model and
-select **⋯ → Delete from host…**. Check the host, filenames and total
-size before selecting **Delete**. Cancel leaves the files in place.
+**Deleting a model removes its files for everyone who uses the host.**
+This includes models you installed by hand. Unpin the model and turn
+off API access for it first.
 
-In Lyrica, expand the model under **Models → Text models**. Choose
-**⋯ → Delete from host…** on the copy you want to remove. Lyrica removes
-that copy from the endpoint’s model list when deletion succeeds. It
-will no longer appear as **Missing**. Other copies stay available.
+1. On the dashboard, open **Text models**. In Lyrica, open
+   **Models → Text models** and expand the model to see its copies.
+2. On the copy you want to remove, choose **⋯ → Delete from host…**.
+   Check the host, folder, filenames and total size. **Cancel** leaves
+   the files in place.
+3. Select **Delete**. The host unloads the model and removes the listed
+   files. If you started the deletion in Lyrica, the copy disappears
+   from the endpoint’s model list. Other copies stay available.
 
-**Deleting files affects every client that uses this host.** Unpin
-the model or turn off API access for it first. The host unloads the model
-and then deletes all of its files. Lyrica does not check the files first.
-A model that you installed by hand can also be deleted. The dialog says
-**Not downloaded by Lyrica** for such a model, because you cannot download
-it again from Lyrica. If a file is in use, deletion stops. Files already
-removed stay deleted, and the error names the remaining files.
+If the drive is unavailable, check its mount and scan the host again.
+If the list changed, review the new list before confirming. A file in
+use can stop deletion. The error names the files left on disk. Files
+already deleted stay deleted.
 
 **Files outside the `lyrica/` subfolder.** The host deletes these only if
 its updater has the delete function. On an existing host, run

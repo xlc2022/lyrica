@@ -11,7 +11,7 @@ afterEach(async () => { await Promise.all(servers.splice(0).map((s) => new Promi
 
 export interface HostModel {
   id: string; kind?: "chat" | "embedding" | "rerank" | "transcribe" | "speak"; contextLength?: number; tools?: boolean; reasoning?: string[] | null; opensThinking?: boolean; efforts?: Record<string, string>; loras?: { file: string; strength: number }[]; sha256?: string | null;
-  downloaded?: boolean; identity?: Record<string, unknown> | null;
+  downloaded?: boolean; folder?: string; identity?: Record<string, unknown> | null;
   /** The sampling its file recommends. */
   sampling?: Record<string, number>;
   /** A speak model's voices. */
@@ -127,12 +127,14 @@ export async function fakeHost(opts: { name?: string; models?: HostModel[]; port
       if (req.method === "GET" && url.pathname === "/host/v1/models/files") {
         const m = models.find((x) => x.id === url.searchParams.get("model"));
         if (!m) return json(res, 404, { error: { code: "not_found", message: "No such model." } });
-        return json(res, 200, { files: [{ path: m.id, size: 1, downloaded: !!m.downloaded }] });
+        return json(res, 200, { ...(m.folder ? { folder: m.folder, preview: m.folder + "/" + m.id } : {}), files: [{ path: m.id, size: 1, downloaded: !!m.downloaded }] });
       }
       if (req.method === "DELETE" && url.pathname === "/host/v1/models/files") {
         const id = url.searchParams.get("model")!;
         const i = models.findIndex((m) => m.id === id);
         if (i < 0) return json(res, 404, { error: { code: "not_found", message: "No such model." } });
+        const folder = models[i]!.folder;
+        if (folder && url.searchParams.get("preview") !== folder + "/" + id) return json(res, 403, { error: { code: "refused", message: "Check the files again." } });
         const split = /^(.*)-00001-of-(\d{5})\.gguf$/.exec(id);
         const files = [id, ...record.filter((p) => !!split && p !== id && p.startsWith(split[1]!) && p.endsWith(`-of-${split[2]}.gguf`))];
         const deleted: string[] = [];

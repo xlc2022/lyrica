@@ -115,7 +115,9 @@ dashboard shows (host/PAIRING.md), then **Models** picks a model per task.
 The client pairs as another client of each host, the same way lyricad
 does (host/PAIRING.md): its own identity key, a pinned host key per
 host, mutual TLS 1.3 (rustls on aws-lc-rs, X25519MLKEM768 key exchange
-preferred). It calls only these routes (host/API.md marks each "Used by
+preferred). **Pair again…** replaces a changed pin in saved chats and
+task settings together. Each keeps its model ID. The client calls only
+these routes (host/API.md marks each "Used by
 Lyrica Local"):
 
 | Route | For |
@@ -144,8 +146,8 @@ client and asks Headless Koharu to drop its scans. The models stay loaded.
 The client ignores a 404 response from a host without this route.
 
 The request cannot remove copies in llama.cpp's RAM prompt cache or a
-vLLM prefix cache. The model picker warns about vLLM retention in the
-option's tooltip. See [host data](../docs/guides/local-client.md#host-data)
+vLLM prefix cache. The picker warns about vLLM retention in the tooltip
+and below a selected vLLM model in the chat header and Settings. See [host data](../docs/guides/local-client.md#host-data)
 for the limits of cleanup.
 
 ## Inside

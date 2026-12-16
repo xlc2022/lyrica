@@ -80,7 +80,7 @@ export function TextModels({ ctx }: { ctx: MCtx }) {
   const [pendingCopy, setPendingCopy] = useState<string>();
   const [editing, setEditing] = useState<{ entry: Entry; copy: Copy }>();
   const [voice, setVoice] = useState<OfferingInfo>();
-  const [deleting, setDeleting] = useState<{ entry: Entry; copy: Copy; usedIn: ModelUse[]; files: NonNullable<DeleteCopy["files"]>; working?: boolean }>();
+  const [deleting, setDeleting] = useState<{ entry: Entry; copy: Copy; folder?: string; preview?: string; usedIn: ModelUse[]; files: NonNullable<DeleteCopy["files"]>; working?: boolean }>();
   const [separated, setSeparatedMap] = useState<Record<string, string | false>>({});
   const [toast, setToast] = useState("");
   const [run, busy, error] = useAction();
@@ -137,10 +137,10 @@ export function TextModels({ ctx }: { ctx: MCtx }) {
         setVoice(offerings.get(copy.offeringId) ?? { id: copy.offeringId, modelId: copy.rawName, label: copy.label, manual: false, status: copy.status, ...copy.capabilities });
       } else setEditing({ entry, copy });
     },
-    // The first call only says where the copy is used, for the dialog; Delete confirms.
+    // Show the host’s preview and send it back when the user confirms.
     onDelete: (entry, copy) => void run(async () => {
       const d = await post<DeleteCopy>(u(userId, "offerings", copy.offeringId, "delete-copy"), {});
-      setDeleting({ entry, copy, usedIn: d.usedIn, files: d.files ?? [] });
+      setDeleting({ entry, copy, folder: d.folder, preview: d.preview, usedIn: d.usedIn, files: d.files ?? [] });
     }),
   };
   // The dialog stays, showing the work, until the host answers.
@@ -149,7 +149,7 @@ export function TextModels({ ctx }: { ctx: MCtx }) {
     setDeleting({ ...d, working: true });
     void run(async () => {
       try {
-        const done = await post<DeleteCopy>(u(userId, "offerings", d.copy.offeringId, "delete-copy"), { confirm: true });
+        const done = await post<DeleteCopy>(u(userId, "offerings", d.copy.offeringId, "delete-copy"), { confirm: true, preview: d.preview });
         if (done.left) setToast(done.left.reason);
       } finally {
         setDeleting(undefined);
@@ -207,7 +207,7 @@ export function TextModels({ ctx }: { ctx: MCtx }) {
       {voice && <VoiceDrawer userId={userId} model={voice} onClose={closeVoice} />}
       {voice && <div className="scrim drawer-scrim" aria-hidden="true" onClick={closeVoice} />}
       {deleting && (
-        <DeleteDialog ctx={ctx} entry={deleting.entry} copy={deleting.copy} usedIn={deleting.usedIn} files={deleting.files} busy={busy} working={!!deleting.working}
+        <DeleteDialog ctx={ctx} entry={deleting.entry} copy={deleting.copy} usedIn={deleting.usedIn} folder={deleting.folder} files={deleting.files} busy={busy} working={!!deleting.working}
           loaded={loadedOn(ctx, deleting.copy)} onConfirm={remove} onCancel={() => setDeleting(undefined)} />
       )}
       {toast && (
@@ -332,8 +332,8 @@ function Detail({ L, e }: { L: Lib; e: Entry }) {
 }
 
 /** Delete from host…: what goes, what it frees, and which lists skip it from now on. */
-function DeleteDialog({ ctx, entry, copy, usedIn, files, loaded, busy, working, onConfirm, onCancel }: {
-  ctx: MCtx; entry: Entry; copy: Copy; usedIn: ModelUse[]; files: NonNullable<DeleteCopy["files"]>; loaded: boolean; busy: boolean; working: boolean; onConfirm: () => void; onCancel: () => void;
+function DeleteDialog({ ctx, entry, copy, usedIn, folder, files, loaded, busy, working, onConfirm, onCancel }: {
+  ctx: MCtx; entry: Entry; copy: Copy; usedIn: ModelUse[]; folder?: string; files: NonNullable<DeleteCopy["files"]>; loaded: boolean; busy: boolean; working: boolean; onConfirm: () => void; onCancel: () => void;
 }) {
   const bytes = files.length ? files.reduce((n, f) => n + f.size, 0) : copy.size;
   if (working) return <DeletingDialog title={`Deleting ${entry.name} from ${copy.endpointName}`} onClose={onCancel} />;
@@ -346,6 +346,7 @@ function DeleteDialog({ ctx, entry, copy, usedIn, files, loaded, busy, working, 
         {loaded && " It's loaded now, so it's unloaded first."}
         {files.some((f) => !f.downloaded) && " Not downloaded by Lyrica: can't be downloaded again from here."}
       </p>
+      {folder && <p>Folder <code>{folder}</code></p>}
       {files.length > 1 && <div className="delete-files">{files.map((f) => <code key={f.path}>{f.path}</code>)}</div>}
       <UsedIn ctx={ctx} usedIn={usedIn} />
       {copy.shared && <p>This host is shared, so other people's lists skip it too.</p>}

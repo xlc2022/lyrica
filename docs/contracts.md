@@ -578,7 +578,8 @@ class Models {                                              // new Models(keyrin
   hubTokens(userId): { hub; shared; last4 }[] / setHubToken(actor, hub, token, { shared? }) / removeHubToken(actor, hub, { shared? })
   hubFiles(actor, hostId, { source, repo, revision? }) / startDownload(actor, hostId, body) / downloads(actor, hostId) / cancelDownload(actor, hostId, downloadId)
   startUpload(actor, hostId, { name, size }) / uploadPiece(actor, hostId, uploadId, offset, bytes)   // host/API.md "Uploads"
-  deleteCopy(actor, offeringId, { confirm? }): Promise<{ usedIn: Use[]; deleted?: string[]; left?: { files; reason } }>
+  deleteCopy(actor, offeringId, { confirm?, preview? }): Promise<{ usedIn: Use[]; folder?: string; files?: { path; size; downloaded }[]; preview?: string; deleted?: string[]; left?: { files; reason } }>
+                                                            // Return the host's preview on confirmation. A stale preview leaves the offering in place.
   imageLibrary(userId, hostId): { recipes; parts (by role) } / recipe(actor, hostId, recipeId, action)
   copyRecipe(actor, fromHostId, recipeId, toHostId, { check?, folder? })   // recipe action { do: "copy-to", host, check?, folder? }; both hosts manageable;
                                                             // the source's export to the target's import (host/API.md, "Copying a model to another host"),
@@ -2732,7 +2733,7 @@ interface ContextMeter { report(): ContextInfo | undefined; contextLines(): stri
       `CapabilitiesChange`, `ReplaceInput`, `AnswerSettings`, `OfferingSettings`
       (`sources`, `dropped`, `contextWindow` with its source),
       `OfferingSettingsChange` (`scope: "shared" | "mine"`), `DeleteCopy`
-      (`usedIn`, `deleted`, `left`), `ServingSettings`.
+      (`usedIn`, `folder`, `files`, `preview`, `deleted`, `left`), `ServingSettings`.
     - **Presets:** `GET`/`PATCH presets` (`thinking`,
       `fallback`, `readAloudLive`, `freeOnly`, `readDaily`); `POST presets`
       (`{ name, column }`); `PATCH`/`DELETE presets/:id` (`{ name }`);

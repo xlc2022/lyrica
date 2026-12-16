@@ -164,7 +164,7 @@ const KIND_TIP: Record<AddKind, string> = {
   local: "An OpenAI-compatible server on the LAN or tailnet: llama.cpp, LM Studio, Ollama, vLLM. Private threads can use it.",
   cloud: "An OpenAI-compatible provider on the internet: OpenAI, OpenRouter. General threads only.",
 };
-/** One thing the step added, the name of the chat model it set (none: a host with no chat model yet) and the threads that model answers now. */
+/** One thing the step added, the name of the chat model it set (if available) and the threads that model answers now. */
 interface Added { ep: EndpointInfo; model?: string; pools: Pool[] }
 type Pool = "general" | "private";
 
@@ -187,22 +187,37 @@ function ModelsStep({ userId, current, onNext }: { userId: string; current: bool
   const [run, busy, error] = useTry();
   const addresses = form.addresses.split(/[\s,]+/).filter(Boolean);
   const ready = !!form.name.trim() && (kind === "host" ? addresses.length > 0 && !!form.code.trim() : !!form.baseUrl.trim());
+  // Add has already saved the endpoint. Keep that row even when discovery or a task assignment needs a retry.
+  const assign = async (ep: EndpointInfo) => {
+    const first = ep.models.find((m) => m.status === "listed" && isChatModel(m));
+    const pools = [...(added.find((a) => a.ep.id === ep.id)?.pools ?? [])];
+    let model: string | undefined;
+    try {
+      if (first) {
+        for (const pool of placeModel(added, ep.kind)) {
+          await put(u(userId, "columns", pool, "chat"), { model: { offeringId: first.id } });
+          pools.push(pool);
+        }
+        model = ep.api === "host" ? shortModel(modelName(first)) : modelName(first);
+      }
+    } finally {
+      const saved = { ep, model, pools };
+      const rows = added.some((a) => a.ep.id === ep.id) ? added : [...added, saved];
+      setAdded(rows.map((a) => a.ep.id === ep.id ? saved : { ...a, pools: a.pools.filter((p) => !pools.includes(p)) }));
+    }
+  };
   const add = () => run(async () => {
     const ep = kind === "host"
       ? await post<EndpointInfo>(u(userId, "hosts"), { name: form.name.trim(), addresses, code: form.code.trim(), shared: true })
       : await post<EndpointInfo>(u(userId, "endpoints"), { name: form.name.trim(), kind, baseUrl: form.baseUrl.trim(), apiKey: form.apiKey || undefined, shared: true });
-    const first = ep.models.find((m) => m.status === "listed" && isChatModel(m));
-    if (!first && kind !== "host") throw new Error("No models listed at that address. Check the URL and the key.");
-    const pools = first ? placeModel(added, ep.kind) : [];
-    for (const pool of pools) await put(u(userId, "columns", pool, "chat"), { model: { offeringId: first!.id } });
-    setAdded([...added.map((a) => ({ ...a, pools: a.pools.filter((p) => !pools.includes(p)) })), { ep, model: first && (ep.api === "host" ? shortModel(modelName(first)) : modelName(first)), pools }]);
     setForm({ name: "", addresses: "", code: "", baseUrl: "", apiKey: "" });
     setAdding(false);
+    await assign(ep);
   });
   const noChatModel = added.length > 0 && !added.some((a) => a.pools.length > 0);
   const field = (key: keyof typeof form) => ({ value: form[key], disabled: !current || busy, onChange: (e: { target: { value: string } }) => setForm({ ...form, [key]: e.target.value }) });
   return (
-    <form className="step" aria-labelledby="s-models" onSubmit={(e) => { e.preventDefault(); if (current) void (adding ? add() : onNext(noChatModel)); }}>
+    <form className="step" aria-labelledby="s-models" onSubmit={(e) => { e.preventDefault(); if (current && !busy) void (adding ? add() : onNext(noChatModel)); }}>
       <h2 className="eyebrow" id="s-models">Models</h2>
       {added.length > 0 && (
         <ul className="plain setup-added">
@@ -215,7 +230,11 @@ function ModelsStep({ userId, current, onNext }: { userId: string; current: bool
               </span>
               {a.model
                 ? <span className="sub mono small">{a.model}</span>
-                : <span className="sub small warn-text">No chat model. Download one in Models → Downloads.</span>}
+                : <span className="sub small">
+                    <span className="warn-text">{a.ep.api === "host" ? "No chat model. Download one in Models → Downloads." : "No conversation model selected."}</span>
+                    {current && !adding && <> <button type="button" className="link" disabled={busy}
+                      onClick={() => void run(async () => assign(await post<EndpointInfo>(u(userId, "endpoints", a.ep.id, "discover"))))}>Read its models</button></>}
+                  </span>}
               {a.ep.fingerprint && <span className="sub fp small"><span className="muted">fingerprint</span> <span className="mono">{a.ep.fingerprint}</span></span>}
             </li>
           ))}
@@ -246,16 +265,16 @@ function ModelsStep({ userId, current, onNext }: { userId: string; current: bool
       )}
       {current && <ErrorText error={error?.message} />}
       {current && (adding ? (
-        <div className="row">
-          <button className="primary" disabled={busy || !ready}>{kind === "host" ? "Pair" : "Add"}</button>
+        <div className="row model-actions">
           {added.length
             ? <button type="button" className="link" disabled={busy} onClick={() => setAdding(false)}>Cancel</button>
             : <button type="button" className="link" disabled={busy} onClick={() => onNext(false)}>Skip</button>}
+          <button className="primary" disabled={busy || !ready}>{kind === "host" ? "Pair" : "Add"}</button>
         </div>
       ) : (
-        <div className="row">
-          <button className="primary">Continue</button>
-          <button type="button" className="link" onClick={() => setAdding(true)}>Add another</button>
+        <div className="row model-actions">
+          <button type="button" className="link" disabled={busy} onClick={() => setAdding(true)}>Add another</button>
+          <button className="primary" disabled={busy}>Continue</button>
         </div>
       ))}
       {!current && !added.length && <span className="state-word muted">Skipped</span>}
@@ -284,7 +303,7 @@ function DoneStep({ userId, login, unlocked, noChatModel, onDone }: { userId: st
         <dt>Administrator</dt><dd className="mono">{login}</dd>
         {tn?.state === "connected" && <><dt>Tailnet</dt><dd className="mono">{tn.tailnet}{tn.dnsName ? ` · ${tn.dnsName}` : ""}</dd></>}
       </dl>
-      {noChatModel && <p className="warn-text">No chat model. Download one in Models → Downloads.</p>}
+      {noChatModel && <p className="warn-text">Choose a conversation model in Models → Tasks before starting a chat.</p>}
       {!unlocked && <p>The server starts locked after each restart, until the passphrase is entered.</p>}
       <div className="row"><button type="button" className="primary" onClick={onDone}>Start a chat</button></div>
     </section>

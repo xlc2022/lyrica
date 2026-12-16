@@ -296,12 +296,14 @@ describe("model hosts", () => {
     const ada = await login(base, "ada", "pw");
     const u = `/api/u/${rt.ada.id}`;
     const path = "lyrica/atlas.gguf";
-    const host = await fakeHost({ name: "studio", models: [{ id: path, downloaded: true }, { id: "missing.gguf" }] });
+    const host = await fakeHost({ name: "studio", models: [{ id: path, downloaded: true, folder: "ssd" }, { id: "missing.gguf" }] });
     const ep = (await ada.post<EndpointInfo>(`${u}/hosts`, { name: "studio", addresses: [host.address], code: host.newCode(), shared: true })).body;
     host.models.pop();
     const copy = `${u}/offerings/${ep.models.find((m) => m.modelId === path)!.id}`;
-    expect((await ada.post(`${copy}/delete-copy`, {})).body).toEqual({ usedIn: [], files: [{ path, size: 1, downloaded: true }] });
-    expect((await ada.post(`${copy}/delete-copy`, { confirm: true })).body).toMatchObject({ deleted: [path] });
+    const { body: listed } = await ada.post<{ preview: string }>(`${copy}/delete-copy`, {});
+    expect(listed).toEqual({ usedIn: [], folder: "ssd", preview: "ssd/" + path, files: [{ path, size: 1, downloaded: true }] });
+    expect((await ada.post(`${copy}/delete-copy`, { confirm: true, preview: "stale" })).status).toBe(403);
+    expect((await ada.post(`${copy}/delete-copy`, { confirm: true, preview: listed.preview })).body).toMatchObject({ deleted: [path] });
     expect((await ada.post(`${u}/endpoints/${ep.id}/discover`, {})).status).toBe(200);
     const page = (await ada.get<ModelsPage>(`${u}/models/page`)).body;
     expect(page.endpoints.find((e) => e.id === ep.id)?.models).toMatchObject([{ modelId: "missing.gguf", status: "missing" }]);

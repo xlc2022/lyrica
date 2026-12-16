@@ -1,6 +1,8 @@
 // The setup page (docs/daemon.md) against a lyricad with no self.db
 // (e2e/serve.ts … setup), then the agent's name, Tailnet and Updates in Administration.
 import { readFileSync } from "node:fs";
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, test } from "@playwright/test";
@@ -58,8 +60,12 @@ test("the setup page takes the code, the agent's name and the first administrato
     ({ id, name, kind, api, baseUrl: "", hasApiKey: false, shared: true, unencrypted: false, stale: false, models: list, ...extra });
   let hostBody: unknown;
   await page.route("**/hosts", (r) => { hostBody = r.request().postDataJSON(); return r.fulfill({ json: endpoint("ep-host", "studio", "local", "host", [offering("o-embed", "embed.gguf", { embedding: true }), offering("o-chat", "models/Qwen4-35B-A3B.gguf")], { addresses: ["192.168.1.40"], fingerprint: "SHA256:ab12cd34" }) }); });
-  await page.route("**/endpoints", (r) => r.fulfill({ json: endpoint("ep-cloud", "OpenRouter", "cloud", "openai-compatible", [offering("o-cloud", "anthropic/claude-sonnet-5.5")]) }));
+  const cloud = (chat: boolean) => endpoint("ep-cloud", "OpenRouter", "cloud", "openai-compatible",
+    chat ? [offering("o-cloud", "anthropic/claude-sonnet-5.5")] : [offering("o-vector", "vector", { embedding: true })]);
+  await page.route("**/endpoints", (r) => r.fulfill({ json: cloud(false) }));
+  await page.route("**/endpoints/ep-cloud/discover", (r) => r.fulfill({ json: cloud(true) }));
   await expect(models.getByRole("button", { name: "Model host" })).toHaveAttribute("aria-pressed", "true");
+  await expect(models.locator(".model-actions button")).toHaveText(["Skip", "Pair"]);
   await shot("models-host");
   await models.getByLabel("Name").fill("studio");
   await models.getByLabel("Addresses").fill("192.168.1.40");
@@ -72,6 +78,7 @@ test("the setup page takes the code, the agent's name and the first administrato
   await expect(studio).toContainText("fingerprint SHA256:ab12cd34");
   expect(hostBody).toEqual({ name: "studio", addresses: ["192.168.1.40"], code: "K7QD2M9XW4RPA3TE", shared: true });
   expect(set).toEqual(["general o-chat", "private o-chat"]);
+  await expect(models.locator(".model-actions button")).toHaveText(["Add another", "Continue"]);
   await shot("models-paired");
   // A cloud endpoint then takes General threads, and the host keeps Private ones.
   await models.getByRole("button", { name: "Add another" }).click();
@@ -79,6 +86,10 @@ test("the setup page takes the code, the agent's name and the first administrato
   await models.getByLabel("Name").fill("OpenRouter");
   await models.getByLabel("OpenAI-compatible URL").fill("https://openrouter.ai/api/v1");
   await models.getByRole("button", { name: "Add" }).click();
+  const saved = models.getByRole("listitem").filter({ hasText: "OpenRouter" });
+  await expect(saved).toContainText("No conversation model selected.");
+  await expect(studio).toContainText("General and Private");
+  await saved.getByRole("button", { name: "Read its models" }).click();
   await expect(studio).toContainText("Private");
   await expect(studio).not.toContainText("General");
   await expect(models.getByRole("listitem").filter({ hasText: "OpenRouter" })).toContainText(/General\s*anthropic\/claude-sonnet-5\.5/);
@@ -95,6 +106,30 @@ test("the setup page takes the code, the agent's name and the first administrato
   await expect(models.getByRole("listitem").filter({ hasText: "lan-box" })).toContainText("Not in use");
   await expect(studio).toContainText("Private");
   expect(set).toEqual(["general o-chat", "private o-chat", "general o-cloud"]);
+  // Use the real daemon for a saved endpoint with an initially empty model list.
+  await page.unroute("**/endpoints");
+  let ready = false;
+  const local = createServer((_req, res) => {
+    res.writeHead(200, { "Content-Type": "application/json" });
+    res.end(JSON.stringify({ object: "list", data: ready ? [{ id: "office-chat", object: "model" }] : [] }));
+  });
+  await new Promise<void>((resolve) => local.listen(0, "127.0.0.1", resolve));
+  try {
+    await models.getByRole("button", { name: "Add another" }).click();
+    await models.getByLabel("Name").fill("Office");
+    await models.getByLabel("OpenAI-compatible URL").fill(`http://127.0.0.1:${(local.address() as AddressInfo).port}/v1`);
+    await models.getByRole("button", { name: "Add" }).click();
+    const office = models.getByRole("listitem").filter({ hasText: "Office" });
+    await expect(office).toContainText("No conversation model selected.");
+    await shot("models-empty");
+    ready = true;
+    await office.getByRole("button", { name: "Read its models" }).click();
+    await expect(office).toContainText("office-chat");
+    await expect(office).toContainText("Not in use");
+    expect(set).toEqual(["general o-chat", "private o-chat", "general o-cloud"]);
+  } finally {
+    local.close();
+  }
   await models.getByRole("button", { name: "Continue" }).click();
   await page.unrouteAll();
   const done = page.getByRole("region", { name: "Done" });

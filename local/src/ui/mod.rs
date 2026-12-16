@@ -32,6 +32,8 @@ use crate::theme;
 use crate::tls::Identity;
 use widgets as w;
 
+const RETENTION: &str = "After you delete a chat, vLLM keeps its text in memory until the model unloads.";
+
 /// Work that finished off the window's thread.
 pub enum Msg {
     Opened(Result<Vault, String>),
@@ -194,11 +196,7 @@ impl Session {
                 out.push(Choice {
                     label: short(&id),
                     // A host's forget erases llama.cpp slots; vLLM's prefix cache has no erase (host/API.md, "Forget").
-                    tip: if m["server"] == "vllm" {
-                        format!("{id}\nThe host keeps a chat's text in memory after the chat is deleted, until the model unloads.")
-                    } else {
-                        id.clone()
-                    },
+                    tip: if m["server"] == "vllm" { format!("{id}\n{RETENTION}") } else { id.clone() },
                     r: ModelRef { host: fp.clone(), model: id },
                     host: h.host.pin.name.clone(),
                 });
@@ -231,6 +229,13 @@ impl Session {
     /// A model's entry on its host, if the host listed it.
     pub fn model_entry(&self, r: &ModelRef) -> Option<&Value> {
         self.hosts.get(&r.host)?.models.iter().find(|m| m["id"] == r.model.as_str())
+    }
+
+    /// A keyboard selection can skip the tooltip.
+    fn retention_notice(&self, ui: &mut Ui, current: Option<&ModelRef>) {
+        if current.and_then(|r| self.model_entry(r)).is_some_and(|m| m["server"] == "vllm") {
+            ui.label(w::muted(ui, RETENTION));
+        }
     }
 
     pub fn task(&self, key: &str) -> Option<ModelRef> {
