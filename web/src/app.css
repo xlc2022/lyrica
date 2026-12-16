@@ -1147,6 +1147,7 @@ dialog.remove-machine { width: min(560px, calc(100vw - 32px)); }
 /* A suggested thread's request: the person's own words, quoted as they wrote them, apart from the brief. */
 .suggestion-request { border-left: 3px solid var(--line); padding-left: 10px; font-size: 14px; line-height: 1.5; display: grid; gap: 2px; }
 .suggestion-request > div { white-space: pre-wrap; overflow-wrap: anywhere; }
+.from-thread .suggestion-request { margin-bottom: 8px; }
 .resolved-box { padding-block: 12px; }
 .resolved-box p { display: flex; gap: 6px; align-items: center; }
 /* Project settings (docs/ux.md §6): a section is rows, a label at the left and its control at the right, stacked when

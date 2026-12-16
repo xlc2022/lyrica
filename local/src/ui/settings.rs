@@ -15,6 +15,8 @@ pub struct Drawer {
     pub pair: Option<PairForm>,
     pub pass: Option<PassForm>,
     pub unpair: Option<String>,
+    /// Hosts unpaired here that couldn't be told, so they may still list this client.
+    pub still_paired: Vec<String>,
 }
 
 pub struct PairForm {
@@ -228,6 +230,22 @@ pub fn drawer(app: &mut App, ui: &mut Ui) -> bool {
                         super::refresh(rt, &waker, s, fp);
                     }
                 }
+                let mut dismiss = None;
+                for (i, name) in s.settings.still_paired.iter().enumerate() {
+                    ui.horizontal_top(|ui| {
+                        let text = format!("Unpaired {name}, but the host still lists this client. Revoke it on the host's dashboard.");
+                        // Leaves room for Dismiss, so the line wraps inside the drawer.
+                        ui.allocate_ui(egui::vec2(ui.available_width() - theme::TAP.1, 0.0), |ui| {
+                            ui.add(egui::Label::new(RichText::new(text).color(c.warn)).wrap());
+                        });
+                        if w::icon_button_sm(ui, "close", "Dismiss").clicked() {
+                            dismiss = Some(i);
+                        }
+                    });
+                }
+                if let Some(i) = dismiss {
+                    s.settings.still_paired.remove(i);
+                }
                 if w::secondary(ui, Some("plus"), "Pair host…", true).clicked() {
                     s.settings.pair = Some(PairForm {
                         address: String::new(),
@@ -374,11 +392,13 @@ fn dialogs(s: &mut Session, rt: &tokio::runtime::Runtime, waker: &Waker, ui: &mu
         if let Some(ok) = done {
             if ok {
                 if let Some(h) = s.hosts.remove(&fp) {
-                    let host = h.host;
-                    // The pin is forgotten even if the host can't be reached.
+                    let (host, waker) = (h.host, waker.clone());
+                    // The pin is forgotten even if the host can't be reached; Settings then reminds to revoke it there.
                     rt.spawn(async move {
                         let _ = host.forget().await;
-                        let _ = host.unpair().await;
+                        if host.unpair().await.is_err() {
+                            waker.send(Msg::StillPaired(host.pin.name.clone()));
+                        }
                     });
                 }
                 let _ = s.store.update(|st| {

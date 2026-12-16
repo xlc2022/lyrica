@@ -673,6 +673,29 @@ children of the thread. The child is named by its ID or its current title
 - If the turn is stopped or fails before it takes the message, the message
   is appended to the stored messages of the thread. Thus it is never lost.
 
+**Messages with the person's words.** A project chat can pass on what the
+person wrote to one of its threads: `message({ id, request, text? })`.
+
+- `request` is checked as the `request` of `start` is: at most
+  `REQUEST_MAX`, no file in it, and a quote of the person's recent messages
+  in the chat (`quotesPerson`). The check is in `ChildThreads.message`, the
+  entry point.
+- Only a project chat sends it, and only to its own threads. A sibling, a
+  plain parent or a child is refused (`FORWARD_SOURCE_REFUSED`).
+- The thread gets two parts (`forwarded`, `core/src/forwarded.ts`): "The
+  person's words, forwarded from the project chat", then the chat's note
+  (`text`), which may be left out.
+- Any other message, and the task of any start, that carries that heading
+  anywhere is refused (`posesAsForward`, format characters such as a
+  zero-width space removed first; `FORWARD_MARK_REFUSED`). Thus the chat
+  cannot pass its own words off as the person's.
+- A forward answers the thread's open question card, as words the person
+  types in the thread do, only when it quotes the person's latest message
+  in the chat (`latestPersonWords`), written after the card opened. A quote of an earlier message is held
+  while the card is open, as any message is. A permission card always holds
+  it: a quote cannot say which call it allows.
+- The UI shows it as **Forwarded from <thread>** (docs/ux.md).
+
 **To the parent.** `message({ to: "parent", text, question? })` from a
 child posts an update.
 
@@ -1237,7 +1260,10 @@ the project chat is woken one time.
   thread reads it when the user answers.
 - The project chat cannot resolve the thread. The `stop` of the project
   chat leaves the question open.
-- A yes from a different thread never replaces that of the user.
+- A yes from a different thread never replaces that of the user. The
+  user's latest words, forwarded by the project chat ("Messages with the
+  person's words"), answer a question card; a permission card still holds
+  them.
 - The `needsYou` flag alone is status, not a card. The message of the
   project chat reaches that thread and settles it. Thus a builder can ask
   who must put the decision on a card.

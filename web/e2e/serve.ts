@@ -28,6 +28,7 @@
 // "report: <title>" sends the parent a long made-up report (a table and thirty lines) as an update (then says "Reported.");
 // "start report: <title>" starts a project thread whose task does that.
 // "tell <title>: <text>" messages that child thread (then says "Sent it.").
+// "forward <title>: <words>" passes those words of the person on to that child thread, with a note.
 // "read <title>" reads that child thread (then says "Read it.").
 // "root: <why>" puts a run_as_root card on machine "box" (then says "It's on a card."); its script comes
 // from the fixture below and its run is recorded, not really run over SSH.
@@ -347,6 +348,7 @@ function fakeModel() {
       // "badpropose: <title>": a suggestion whose request quotes words the person never said, so the call is refused.
       const badpropose = /^badpropose: (.+)$/.exec(said);
       const tell = /^tell (.+?): (.+)/.exec(said);
+      const forward = /^forward (.+?): (.+)/.exec(said);
       const read = /^read (.+)/.exec(said)?.[1];
       const rootCard = /^root: (.+)/.exec(said)?.[1];
       const compact = /^compact: ([\s\S]+)/.exec(said)?.[1];
@@ -374,14 +376,14 @@ function fakeModel() {
       } else if (rootCard && last?.role !== "tool") {
         send({ role: "assistant", tool_calls: [{ index: 0, id: `call_${Date.now()}`, type: "function", function: { name: "run_as_root", arguments: JSON.stringify({ machine: "box", path: "/home/ada/setup.sh", why: rootCard }) } }] });
         send({}, "tool_calls");
-      } else if ((ask || need || report || child || suggest || propose || badpropose || steps || fold || draft || tell || read || compact) && (last?.role !== "tool" || (said.startsWith("ask twice:") && chat.messages.slice(-sinceUser).filter(m => m.role === "tool").length < 2))) {
-        const args = compact ? { action: "compact", summary: compact } : ask ? { action: "ask", question: ask, context: "Choose the scope for the garden.", options: [{ label: "Small", consequence: "Plant a small bed first." }, { label: "Large", consequence: "Plant the whole garden." }], recommended: 0 } : need ? { action: "message", to: "parent", text: need, needsYou: true } : report ? { action: "message", to: "parent", text: reportOf(report) } : draft ? { action: "draft", instructions: draft[1]!.trim() } : fold ? { action: "fold", ids: fold.split(",").map(t => t.trim()) } : child ? { action: "start", title: child, task } : tell ? { action: "message", id: tell[1], text: tell[2] } : read ? { action: "read", id: read } : steps ? { action: "steps", steps }
+      } else if ((ask || need || report || child || suggest || propose || badpropose || steps || fold || draft || tell || forward || read || compact) && (last?.role !== "tool" || (said.startsWith("ask twice:") && chat.messages.slice(-sinceUser).filter(m => m.role === "tool").length < 2))) {
+        const args = compact ? { action: "compact", summary: compact } : ask ? { action: "ask", question: ask, context: "Choose the scope for the garden.", options: [{ label: "Small", consequence: "Plant a small bed first." }, { label: "Large", consequence: "Plant the whole garden." }], recommended: 0 } : need ? { action: "message", to: "parent", text: need, needsYou: true } : report ? { action: "message", to: "parent", text: reportOf(report) } : draft ? { action: "draft", instructions: draft[1]!.trim() } : fold ? { action: "fold", ids: fold.split(",").map(t => t.trim()) } : child ? { action: "start", title: child, task } : tell ? { action: "message", id: tell[1], text: tell[2] } : forward ? { action: "message", id: forward[1], request: forward[2], text: "They changed their mind since the brief." } : read ? { action: "read", id: read } : steps ? { action: "steps", steps }
           : propose ? { action: "suggest", threads: [{ title: propose[1]!.trim(), task: `Work on ${propose[1]!.trim()}.`, request: propose[2]!.trim() }] }
           : badpropose ? { action: "suggest", threads: [{ title: badpropose[1]!.trim(), task: `Work on ${badpropose[1]!.trim()}.`, request: "the pills are off" }] }
           : { action: "suggest", threads: suggest!.split(",").map((t) => t.trim()).map((title) => ({ title, task: `Work on ${title}.` })) };
         send({ role: "assistant", tool_calls: [{ index: 0, id: `call_${Date.now()}`, type: "function", function: { name: "threads", arguments: JSON.stringify(args) } }] });
         send({}, "tool_calls");
-      } else if (ask || need || report || child || suggest || propose || badpropose || steps || fold || draft || tell || read || compact || rootCard) {
+      } else if (ask || need || report || child || suggest || propose || badpropose || steps || fold || draft || tell || forward || read || compact || rootCard) {
         // The agent's words after a Fold in card come two seconds late, so the card's dialog is open when the reply ends.
         if (fold) await new Promise((r) => setTimeout(r, 2000));
         // "ask: … slowly" writes the agent's words after the card in pieces, so the card can be answered while the agent still writes.
@@ -390,7 +392,7 @@ function fakeModel() {
           send({ role: "assistant", content: piece });
           await new Promise((r) => setTimeout(r, 300));
         }
-        if (!words.length) send({ role: "assistant", content: child ? "Started it." : tell ? "Sent it." : read ? "Read it." : compact ? "Compacting." : steps ? "Checklist set." : need ? "I'll wait for her." : report ? "Reported." : rootCard ? "It's on a card." : "Suggested." });
+        if (!words.length) send({ role: "assistant", content: child ? "Started it." : tell || forward ? "Sent it." : read ? "Read it." : compact ? "Compacting." : steps ? "Checklist set." : need ? "I'll wait for her." : report ? "Reported." : rootCard ? "It's on a card." : "Suggested." });
         send({}, "stop");
       } else if (/^write slowly: \S+/.test(said) && last?.role !== "tool") {
         // A long call written a piece at a time, as a model writes a file: the name first, then its arguments.
