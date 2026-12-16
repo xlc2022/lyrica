@@ -114,7 +114,7 @@ This table lists each connection that crosses a process or a machine.
 | `host-api` | Model servers | The internal `models` network: llama.cpp in router mode, vLLM and Maya through `host/vllm/supervisor.py`, ComfyUI, sd.cpp, the speech servers, whisper.cpp, Koharu (`host/src/backends.ts`, `comfy.ts`, `koharu.ts`, `speech.ts`) | Prompts and results. Never the Docker socket. |
 | `host-api` | `fetch` | The internal `fetch-api` network (`host/src/downloads.ts`) | Download requests. No prompts. |
 | `fetch` | Internet | The `egress` network. HTTPS to public addresses only, each redirect checked (`host/src/fetch/guard.ts`, `net.ts`). | Model files into `<models>/lyrica/` |
-| `host-api` | Host updater | A request file in `/var/lib/lyrica-host-update/inbox` (`host/src/updates.ts`, `host/update.sh`) | An `update/…` tag, a commit, or both. Or a new models folder. |
+| `host-api` | Host updater | A request file in `/var/lib/lyrica-host-update/inbox` (`host/src/updates.ts`, `host/update.sh`) | An `update/…` tag, a commit, or both. Or new models folders. |
 | `tailscale` container (optional) | Tailnet | Its own `tailnet` network. It passes port 7236 through to `host-api` and serves the dashboard and API access on 443 (`host/compose.tailscale.yaml`). | Mutual TLS stays end to end |
 | Lyrica Local | Model host | Mutual TLS, paired as one more client (`local/src/tls.rs`, `pairing.rs`, `host.rs`). Only the routes that host/API.md marks "Used by Lyrica Local". | Prompts, images |
 | Operator's programs | Model host | API access: a third TLS listener (7444 in the container, 7237 on the LAN), with a key, for one model (`host/src/api-access.ts`, `host/compose.lan.yaml`). It listens only while API access is on. | Prompts of the operator only |
@@ -148,7 +148,7 @@ details. The migrations of all databases are in `core/src/migrations.ts`.
 
 | Location | Contents |
 | --- | --- |
-| The models folder (`MODELS_DIR`, default `/srv/models`) | Model files. `host-api` mounts it read-only. `fetch` writes only to its `lyrica/` subfolder. |
+| The models folder (`MODELS_DIR`, default `/srv/models`) and extra ones (`MODELS_EXTRA`, at `/models-extra/<n>`) | Model files, read as one through `host/src/folders.ts` (an ID never names a folder). `host-api` mounts them read-only. `fetch` writes only to their `lyrica/` subfolders, and only into a folder whose marker is there. |
 | The `data` volume | The key and certificate of the host, `state.json` (the paired clients and their certificates, the hash of the dashboard password, GPU and model settings; no prompt text, no tokens), recipes and custom workflows |
 | The `serving`, `maya-packs` and status volumes | What the model servers load, Maya's packed models, the status files of the servers |
 | `/etc/lyrica-host/` | The deploy key and GitHub's host key for the updater |

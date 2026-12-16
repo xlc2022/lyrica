@@ -1439,9 +1439,16 @@ The operator selects the models folder when the host is installed. It can
 be, for example, a shared folder on a different drive that LM Studio also
 uses.
 
-- To change it, run `install.sh --models` again. Alternatively, use Change
+- To change it, run `install.sh --models` again. Alternatively, use Edit
   on the card of the host in Lyrica, which asks the root updater of the
   host. The dashboard shows the folder and that command.
+- Up to 8 extra models folders on other drives (`--models-extra`, NixOS
+  `extraModelsDirs`) are read with it as one. A model's ID is its path
+  inside whichever folder holds it, never naming a folder, so it keeps its
+  ID on any drive; the first folder wins when two hold one path. A folder
+  whose drive isn't mounted (no `lyrica/.lyrica-folder` marker) is left
+  out until it is. Downloads go into the folder with the most free space
+  unless one is picked (docs/briefs/models-folders.md).
 - The folder is mounted read-only into the model servers. Downloads go into
   a `lyrica` subfolder of it.
 - llama.cpp loads GGUF files from it directly. ComfyUI finds checkpoints

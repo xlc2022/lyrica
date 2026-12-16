@@ -112,7 +112,13 @@ describe("hub tokens and downloads", () => {
     await expect(start({ source: "url", url: `https://example.com/${"a".repeat(1024)}.gguf` })).rejects.toThrow(/1024/);
     await expect(start({ source: "url", url: "https://me:pw@example.com/m.gguf" })).rejects.toThrow(/user name/);
     await expect(start({ source: "huggingface", repo: "Qwen/Qwen3-8B-GGUF", files: [] })).rejects.toThrow(/files/);
+    await expect(start({ source: "huggingface", repo: "Qwen/Qwen3-8B-GGUF", files: ["a.gguf"], folder: "../etc" })).rejects.toThrow(/folder/);
     expect(s.big.downloads).toHaveLength(0);
+    // A models folder by name reaches the host (docs/briefs/models-folders.md).
+    await start({ source: "huggingface", repo: "Qwen/Qwen3-8B-GGUF", files: ["a.gguf"], folder: "nvme2" });
+    expect(s.big.downloads).toMatchObject([{ folder: "nvme2" }]);
+    s.big.downloads.length = 0;
+    s.big.tokens.length = 0;
     // Filling a recipe's missing parts from a gated repository needs the token: the user's own, else the shared one.
     s.big.recipes.push({ id: "r9", name: "Z", state: "confirmed", does: ["create"], parts: [{ role: "vae", file: null, missing: { source: "huggingface", repo: "Comfy-Org/z", path: "vae/ae.safetensors" } }] });
     s.models.setHubToken(s.ada, "huggingface", "hf_sharedtoken9999", { shared: true });

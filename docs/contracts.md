@@ -580,7 +580,7 @@ class Models {                                              // new Models(keyrin
   startUpload(actor, hostId, { name, size }) / uploadPiece(actor, hostId, uploadId, offset, bytes)   // host/API.md "Uploads"
   deleteCopy(actor, offeringId, { confirm? }): Promise<{ usedIn: Use[]; deleted?: string[]; left?: { files; reason } }>
   imageLibrary(userId, hostId): { recipes; parts (by role) } / recipe(actor, hostId, recipeId, action)
-  copyRecipe(actor, fromHostId, recipeId, toHostId, { check? })   // recipe action { do: "copy-to", host, check? }; both hosts manageable;
+  copyRecipe(actor, fromHostId, recipeId, toHostId, { check?, folder? })   // recipe action { do: "copy-to", host, check?, folder? }; both hosts manageable;
                                                             // the source's export to the target's import (host/API.md, "Copying a model to another host"),
                                                             // then each of its `copies` carried in 32 MiB pieces (parts/content → uploads), never written to disk;
                                                             // downloads(actor, hostId) marks a carried upload copyFrom (the source's name) and copyStopped (why)
@@ -2694,13 +2694,16 @@ interface ContextMeter { report(): ContextInfo | undefined; contextLines(): stri
       …/pause|resume|restart`; `POST …/update` (→ `HostStatus`, to what
       the daemon runs from the updater, a tagged release or the latest merge,
       `409` when it runs neither; administrators on a shared host);
-      `POST …/models-folder` (`{ path }` → `HostStatus`: the host's updater
-      moves it to that folder on the host machine; administrators on a
-      shared host);
+      `POST …/models-folder` (`{ path, extra? }` → `HostStatus`: the host's
+      updater moves it to that main folder on the host machine and, with
+      `extra` (`[{ name, path }]`, at most 8), makes those its extra models
+      folders; administrators on a shared host);
       `GET …/dashboard` (→ `{ url }`); `POST …/manage` (also a host's
       custom workflow routes, host/API.md "Custom workflows");
-      `GET …/hub/files`; `POST`/`GET …/downloads`, `DELETE …/downloads/:id`;
-      `POST …/uploads` (`UploadInput { name, size }` → `HostDownload`, or the
+      `GET …/hub/files`; `POST`/`GET …/downloads` (`DownloadInput` with an
+      optional `folder`, a models folder's name, as on uploads, the starters'
+      download and install bodies and copy-to), `DELETE …/downloads/:id`;
+      `POST …/uploads` (`UploadInput { name, size, folder? }` → `HostDownload`, or the
       unfinished upload with that name and size) and
       `PUT …/uploads/:uploadId?offset=` (raw bytes, at most 64 MiB, →
       `HostDownload`; held in memory for the request only, never written);
@@ -2712,7 +2715,7 @@ interface ContextMeter { report(): ContextInfo | undefined; contextLines(): stri
       `POST …/recipes/:recipeId` (including
       `{ do: "change", change: { op: "useFor", useFor: "fast" | "quality" | "both" } }`,
       saves on the host and refreshes discovery; `{ do: "copy-to", host,
-      check? }` copies the model to another host, answering the target's
+      check?, folder? }` copies the model to another host, answering the target's
       `RecipeCopyPlan`). Unpair is `DELETE
       endpoints/:id`. Types: `HostInput`, `HostRepair`, `HostAddresses`,
       `HostStatus` (with `commit` and `update` when the host has an updater,
