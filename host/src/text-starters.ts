@@ -65,35 +65,25 @@ export const TEXT_STARTERS: TextStarter[] = [
     repo: "unsloth/Qwen4-35B-A3B-GGUF", revision: "85a51187d937d87d799be9a10fa30732ee31432c",
     files: [1, 2, 3].map((n) => `BF16/Qwen4-35B-A3B-BF16-0000${n}-of-00003.gguf`).concat("mmproj-F16.gguf"),
     size: 36_113_704_416 + 35_736_365_888 + 40_960_917_696 + 899_283_200, needs: 71 * GiB },
-  // OpenUncensored's Qwen 4 (Apache 2.0): Qwen's weights with refusals removed from 78 tensors, the n-gram table
-  // untouched, quantised by its publisher in one file each, the table inside (14 GB at Q4, 22 GB at Q6 and Q8). Its
-  // MTP layers come as a separate draft file: Q4 takes the Q4 one, Q6 and Q8 the Q8 one. Q4 is for a 32 GB GPU.
-  // Its Q3, for a 24 GB GPU, is bartowski's Q3_K_L of it: one file with the MTP layers and the n-gram table (Q4_0, 11.5 GB,
-  // never on a GPU) inside, about 19 GB on GPUs with the projector, as Unsloth's Q3 of Qwen's own weights.
-  { id: "qwen4-35b-a3b-uncensored-q3", model: "lyrica/huggingface/bartowski/OpenUncensored_Qwen4-35B-A3B-Uncensored-GGUF/OpenUncensored_Qwen4-35B-A3B-Uncensored-Q3_K_L.gguf",
-    name: "Qwen4 35B-A3B Uncensored Q3", variantOf: "Qwen4 35B-A3B Uncensored", variant: "Q3", kind: "chat", server: "llamacpp",
-    repo: "bartowski/OpenUncensored_Qwen4-35B-A3B-Uncensored-GGUF", revision: "e5f9144f581c49e996fcd679039991ca77d894e1",
-    files: ["OpenUncensored_Qwen4-35B-A3B-Uncensored-Q3_K_L.gguf", "mmproj-OpenUncensored_Qwen4-35B-A3B-Uncensored-bf16.gguf"],
-    size: 30_539_928_448 + 902_822_624, needs: 22 * GiB },
-  ...(["Q4", "Q6", "Q8"] as const).map((q) => {
-    const quant = { Q4: "Q4_K_M", Q6: "Q6_K", Q8: "Q8_0" }[q];
-    const draft = q === "Q4" ? "Q4_K_M" : "Q8_0";
-    const bytes = { Q4: 36_007_915_296, Q6: 51_009_596_992, Q8: 59_402_710_592 }[q];
+  // nokeep labs' Qwen4 Unbound 1.4 (Apache 2.0 with a NOTICE that asks hosted services to credit "Qwen4-35B-A3B-Unbound
+  // by nokeep"; own use needs none): a fine-tune of Qwen's weights without refusals, fewer wrong-language replies and
+  // steadier tool calls (its model card). Its own GGUFs at tag v1.4, each in two parts: the first holds the model and its
+  // MTP layers (nextn_predict_layers 1), the second the n-gram table (11.5 GB to 21.8 GB), which never goes on a GPU.
+  // Needs: the first part and the projector, and the cache. Q3 and IQ4_XS are for a 24 GB GPU, Q4 for 32 GB, Q6 and Q8
+  // for 48 GB and up. No GGUF of its BF16 exists.
+  ...(["Q3", "IQ4_XS", "Q4", "Q6", "Q8"] as const).map((q) => {
+    const quant = { Q3: "Q3_K_M", IQ4_XS: "IQ4_XS", Q4: "Q4_K_M", Q6: "Q6_K", Q8: "Q8_0" }[q];
+    const bytes = { Q3: 18_195_488_896 + 11_520_258_240, IQ4_XS: 20_707_090_560 + 11_520_258_240, Q4: 23_227_867_264 + 14_080_315_584,
+      Q6: 31_578_726_528 + 21_760_487_616, Q8: 38_232_743_872 + 21_760_487_616 }[q];
     return {
-      id: `qwen4-35b-a3b-uncensored-${q.toLowerCase()}`, model: `lyrica/huggingface/OpenUncensored/Qwen4-35B-A3B-Uncensored-GGUF/Qwen4-35B-A3B-Uncensored-${quant}.gguf`,
-      name: `Qwen4 35B-A3B Uncensored ${q}`, variantOf: "Qwen4 35B-A3B Uncensored", variant: q, kind: "chat" as const, server: "llamacpp" as const,
-      repo: "OpenUncensored/Qwen4-35B-A3B-Uncensored-GGUF", revision: "81a0b3d826fcfb27cdc3a04ee91df94218a451d7",
-      files: [`Qwen4-35B-A3B-Uncensored-${quant}.gguf`, "mmproj-Qwen4-35B-A3B-Uncensored-BF16.gguf", `mtp-Qwen4-35B-A3B-Uncensored-${draft}.gguf`],
-      size: bytes + 902_822_528 + (draft === "Q4_K_M" ? 1_288_913_056 : 2_018_664_608), needs: { Q4: 26, Q6: 34, Q8: 42 }[q] * GiB,
+      id: `qwen4-35b-a3b-unbound-${q.toLowerCase().replace("_", "-")}`,
+      model: `lyrica/huggingface/nokeepai/Qwen4-35B-A3B-Unbound-GGUF/${quant}/Qwen4-35B-A3B-Unbound-${quant}-00001-of-00002.gguf`,
+      name: `Qwen4 35B-A3B Unbound ${q}`, variantOf: "Qwen4 35B-A3B Unbound", variant: q, kind: "chat" as const, server: "llamacpp" as const,
+      repo: "nokeepai/Qwen4-35B-A3B-Unbound-GGUF", revision: "74e548b96fc84abbbfeedec9e169d47c23498d01",
+      files: [1, 2].map((n) => `${quant}/Qwen4-35B-A3B-Unbound-${quant}-0000${n}-of-00002.gguf`).concat("mmproj-BF16.gguf"),
+      size: bytes + 902_822_592, needs: { Q3: 21, IQ4_XS: 23.5, Q4: 26, Q6: 34, Q8: 40 }[q] * GiB,
     };
   }),
-  // Its BF16 comes from bartowski's quants of it, in four parts (the table among them), MTP layers built in: about
-  // 71 GB on GPUs as Unsloth's BF16, for a 96 GB card.
-  { id: "qwen4-35b-a3b-uncensored-bf16", model: "lyrica/huggingface/bartowski/OpenUncensored_Qwen4-35B-A3B-Uncensored-GGUF/OpenUncensored_Qwen4-35B-A3B-Uncensored-bf16/OpenUncensored_Qwen4-35B-A3B-Uncensored-bf16-00001-of-00004.gguf",
-    name: "Qwen4 35B-A3B Uncensored BF16", variantOf: "Qwen4 35B-A3B Uncensored", variant: "BF16", kind: "chat", server: "llamacpp",
-    repo: "bartowski/OpenUncensored_Qwen4-35B-A3B-Uncensored-GGUF", revision: "e5f9144f581c49e996fcd679039991ca77d894e1",
-    files: [1, 2, 3, 4].map((n) => `OpenUncensored_Qwen4-35B-A3B-Uncensored-bf16/OpenUncensored_Qwen4-35B-A3B-Uncensored-bf16-0000${n}-of-00004.gguf`).concat("mmproj-OpenUncensored_Qwen4-35B-A3B-Uncensored-bf16.gguf"),
-    size: 1_084_723_424 + 40_960_917_696 + 39_734_908_640 + 31_030_438_816 + 902_822_624, needs: 71 * GiB },
   { id: "glm-5.3-flash-q3", model: "lyrica/huggingface/unsloth/GLM-5.3-Flash-GGUF/UD-Q3_K_XL/GLM-5.3-Flash-UD-Q3_K_XL-00001-of-00004.gguf", name: "GLM 5.3 Flash Q3",
     variantOf: "GLM 5.3 Flash", variant: "Q3", kind: "chat", server: "llamacpp",
     repo: "unsloth/GLM-5.3-Flash-GGUF", revision: "a38483c8cd5df544f53d70fb281afe97369d5ab6",
