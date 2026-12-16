@@ -21,6 +21,8 @@ describe("text starters", () => {
     const one = byId(listStarters(host(), new Set(), new Set()));
     expect(one.get("qwen3.8-27b")!.fits).toBe("gpu");
     expect(one.get("glm-5.3-flash-q3")!.fits).toBe("too_big");
+    expect(one.get("qwen4-35b-a3b-iq4-xs")).toMatchObject({ variantOf: "Qwen4 35B-A3B", variant: "IQ4_XS", vision: true, fits: "gpu" });
+    expect(one.get("qwen4-35b-a3b-q4")!.fits).toBe("too_big");
     // llama.cpp splits over both GPUs and can spill into the allowance; the others use one GPU.
     const two = byId(listStarters(host({ gpus: [gpu(96), gpu(96)], systemRam: { allowance: 64 * GiB } }), new Set(), new Set()));
     expect(two.get("glm-5.3-flash-q3")!.fits).toBe("gpu");
