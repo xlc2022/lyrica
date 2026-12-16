@@ -765,11 +765,34 @@ test("a suggested thread carries the person's request on its card, apart from th
   await expect(card).toBeVisible();
   // The person's words, quoted as they wrote them, and the brief below, as two parts.
   const request = card.locator(".suggestion-request");
-  await expect(request).toContainText("The person's request");
+  await expect(request).toContainText("Ada");
   await expect(request).toContainText("the pills are off");
   await expect(card.locator(".suggestion-text").first()).toContainText("Work on Alpha.");
   await expect(card.getByRole("button", { name: "Start", exact: true })).toBeVisible();
   if (process.env.SCREENSHOTS) await page.screenshot({ path: `${process.env.SCREENSHOTS}/suggested-request-${page.viewportSize()!.width}.png` });
+});
+
+test("the project chat forwards the person's words to a thread, shown as theirs apart from the chat's note", async ({ page, baseURL }) => {
+  await enter(page, baseURL!);
+  if (phone(page)) await page.getByRole("button", { name: "Show threads" }).click();
+  await openListMenu(page.locator(".threads"));
+  await page.getByRole("menu", { name: "Thread list menu" }).getByRole("menuitem", { name: "New project" }).click();
+  await page.getByRole("menuitem", { name: "General" }).click();
+  await expect(page.getByRole("heading", { level: 1, name: "New project" })).toBeVisible();
+  await send(page, "start: Garden beds");
+  await expect(page.getByText("Started it.")).toBeVisible();
+  await send(page, "forward Garden beds: raised beds after all, cedar not pine");
+  await expect(page.getByText("Sent it.")).toBeVisible();
+  await page.locator(".tcard").filter({ hasText: "Garden beds" }).getByRole("link", { name: "View thread" }).click();
+  const view = phone(page) ? page : page.getByRole("complementary", { name: "Garden beds" });
+  await view.getByRole("button", { name: /^Forwarded from/ }).click();
+  const block = view.locator(".from-thread .body").last();
+  await expect(block.locator(".suggestion-request")).toContainText("Ada");
+  await expect(block.locator(".suggestion-request")).toContainText("raised beds after all, cedar not pine");
+  await expect(block).toContainText("They changed their mind since the brief.");
+  await expect(block).not.toContainText("forwarded from the project chat:");
+  if (process.env.SCREENSHOTS) await page.screenshot({ path: `${process.env.SCREENSHOTS}/forwarded-${page.viewportSize()!.width}.png` });
+  await noHorizontalScroll(page);
 });
 
 test("a refused suggestion shows as the failed call it is, never as the person's request", async ({ page, baseURL }) => {
@@ -782,7 +805,7 @@ test("a refused suggestion shows as the failed call it is, never as the person's
   // The request quotes words the person never said: the call is refused, and its card never carries the request or a Start.
   await send(page, "badpropose: Beta");
   await expect(page.locator('.state[data-state="failed"]')).toBeVisible();
-  await expect(page.getByText("The person's request")).toHaveCount(0);
+  await expect(page.locator(".suggestion-request")).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Start", exact: true })).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Start all" })).toHaveCount(0);
 });

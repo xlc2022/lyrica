@@ -37,6 +37,7 @@ import { ReactButton, ReactionChips } from "./Reactions.tsx";
 import { ReadAloudButton } from "./Voice.tsx";
 import { MakingCards } from "./Making.tsx";
 import { ArtifactCard } from "./Artifacts.tsx";
+import { forwardedParts } from "../../core/src/forwarded.ts";
 
 interface Props {
   ctx: ShellContext;
@@ -876,7 +877,7 @@ function Marker({ part, env }: { part: Exclude<MessagePart, { type: "text" | "im
     if (action === "draft") return <a href={href({ page: "project", userId: env.userId, pool: env.pool, threadId: env.threadId })}>Project settings</a>;
     // The card is the suggestion's, and it shows only once the call ran clean: a refused or still-running suggestion shows
     // as the call it is, never as the person's words with a Start under them.
-    if (action === "suggest" && part.result !== undefined && !part.isError) return <SuggestedCard part={part} userId={env.userId} pool={env.pool} projectId={env.threadId} env={env.project ?? env.parentProject} />;
+    if (action === "suggest" && part.result !== undefined && !part.isError) return <SuggestedCard part={part} you={env.you} userId={env.userId} pool={env.pool} projectId={env.threadId} env={env.project ?? env.parentProject} />;
     // The agent's checklist shows in the header's facts line; its call is a marker like any tool's.
     if (action !== "steps" && action !== "suggest") return <ThreadsCard part={part} env={env} />;
   }
@@ -1290,6 +1291,8 @@ function FromThread({ text, from, env, n }: { text: string; from: { kind: "paren
   const body = useRef<HTMLDivElement>(null);
   const title = useMentionText(`[t:${from.threadId}]`, env.userId, env.pool);
   const name = from.kind === "parent" ? env.parentTitle || title : title;
+  // The person's words a project chat passed on, checked as their quote (lyricad refuses that heading on any other message): shown as theirs, apart from the chat's note.
+  const forward = forwardedParts(text);
   // Clamped until Show more; the button shows only when the clamp hides something.
   useLayoutEffect(() => {
     if (!open || more) return;
@@ -1299,7 +1302,7 @@ function FromThread({ text, from, env, n }: { text: string; from: { kind: "paren
   return (
     <div className="msg user from-thread" id={n !== undefined ? `m-${n}` : undefined}>
       <button type="button" className="from-head" aria-expanded={open} onClick={() => setOpen(!open)}>
-        <span>Message received from <span className="from-name">{name}</span></span><Icon name="down" />
+        <span>{forward ? "Forwarded from " : "Message received from "}<span className="from-name">{name}</span></span><Icon name="down" />
       </button>
       {open && (
         <>
@@ -1308,7 +1311,14 @@ function FromThread({ text, from, env, n }: { text: string; from: { kind: "paren
             {/* Branch and delete, as any message; the agent didn't write it, so there is no Edit. */}
             {env.rewinder && n !== undefined && <MessageMenu n={n} role="user" rewinder={env.rewinder} branch />}
           </div>
-          <div ref={body} className="body prose" data-clamped={more ? undefined : ""}><AgentProse text={text} env={env} elsewhere /></div>
+          <div ref={body} className="body prose" data-clamped={more ? undefined : ""}>
+            {forward ? (
+              <>
+                <div className="suggestion-request"><span className="muted">{env.you}</span><div>{forward.words}</div></div>
+                {forward.note && <AgentProse text={forward.note} env={env} elsewhere />}
+              </>
+            ) : <AgentProse text={text} env={env} elsewhere />}
+          </div>
           {long && <button type="button" className="link show-more" onClick={() => setMore(!more)}>{more ? "Show less" : "Show more"}</button>}
         </>
       )}

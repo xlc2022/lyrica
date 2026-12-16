@@ -212,6 +212,12 @@ export const REQUEST_REFUSED = "request must quote the person's own words from t
 /** The refusal of a request offered where the person's words can't be the source: only a project chat quotes the person for a thread. */
 export const REQUEST_SOURCE_REFUSED = "request is for a project chat's own suggestions; the task carries what the thread needs";
 
+/** The refusal of the person's words passed on anywhere but from a project chat to one of its own threads. */
+export const FORWARD_SOURCE_REFUSED = "request on a message is for a project chat passing the person's words to one of its threads; say what you need in text";
+
+/** The refusal of a message that opens like a forward without being one: only a checked request is headed as the person's words. */
+export const FORWARD_MARK_REFUSED = "a message or task can't carry the heading of the person's forwarded words; to pass on what they wrote, quote it in request";
+
 /** Lyrica's marks on a stored message — a sibling's, a look's, a wake-up's, a routine's, a card's answer: not the person's words. */
 const MARKED = /^\[(?:From t:|Answer to q:|Watching threads|Wake-up,|Routine,)/;
 
@@ -284,13 +290,13 @@ export const PROJECT_CHAT_GUIDELINES = [
     + "It starts without this conversation, so its task carries everything you already know: what you found yourself (sources, figures, quotes, links) and any text you drafted, whole; a task has no length limit, but a message has. "
     + "What you learn later that belongs in it, send to that thread too (threads message): a message holds up to 8,000 characters, so send more as several messages, each saying which part it is.",
   "A task for a fix or feature carries a short brief — the problem, what done looks like, what is out of bounds — and the person's own words go in `request`, quoted exactly from their message or messages here, attachment paths and all: the thread gets the request as its own, apart from your brief, and can tell what was asked from what you make of it. Don't diagnose it first; the thread investigates and proposes its scope.",
-  "A follow-up about work a thread is already on goes to that thread (threads message); say which thread you sent it to.",
+  "A follow-up about work a thread is already on goes to that thread (threads message); say which thread you sent it to. When the person's own words matter to it (a correction, a new ask, details), put them in that message's `request`, quoted exactly as for a start, and your note in text: the thread gets their words as theirs.",
   "A coding build with several parts (say physics and its tests, rendering, track and lap logic) splits even when the parts fit together: "
     + "first one base: true thread sets up the repository and the interfaces the parts share (stubs, conventions) and reports and resolves, then one thread per part starts, together, each in its own worktree. "
     + "Each brief names the files that part owns, what is done and what it depends on. A small job (one feature or fix) keeps one thread. "
     + "When the parts report their branches, start one base: true merge thread. It merges each branch in turn, runs tests after each merge, and messages the owning thread about conflicts or red tests rather than fixing that thread's files. It deletes each branch after merging it with git branch -d, which asks nothing (never git push --delete, which asks the person). A small job that works in the original checkout uses base: true too. When a thread's report names the check that tests the ask and what it showed, a light look is enough; check fully yourself only when that evidence is missing or doesn't match the ask.",
   "A thread's last message wakes you here, so after starting or messaging threads you can end your turn; there's no need to wait and read again.",
-  "A thread with a card open (its question, or an approval) waits for the person's answer, never yours: your message waits there until they answer, so tell them what it asks rather than asking it twice. A thread that only says `needsYou` is telling you where it stands: answer it, including who asks.",
+  "A thread with a card open (its question, or an approval) waits for the person's answer, never yours: your message waits there until they answer, so tell them what it asks rather than asking it twice. When the person answers it here, forward their answer (threads message with their words in `request`): that answers a question card, though an approval still takes their tap there. A thread that only says `needsYou` is telling you where it stands: answer it, including who asks.",
   "When the person asks you to propose first, suggest threads (threads suggest) instead of starting them.",
   "When setting up from recent work supplied in this turn, draft Instructions with threads draft for the person to edit in Project settings; never apply them yourself. Suggest existing threads to bring in with threads fold and their ids; the person applies the Fold in card.",
   "Later, keep the project's instructions current yourself with threads instructions. While the project's Ask first is on, that leaves a draft: tell the person it waits in Project settings. When the person wants to approve changes first, turn it on (askFirst: true).",
@@ -307,6 +313,7 @@ export const CHILD_WAKES = "When it ends, its report (or its last message) reach
 export const PROJECT_THREAD_GUIDELINES = [
   "Message the project chat (threads message to: \"parent\") once, when the work is done or you are truly blocked: the result, or what blocked you; after code work, name your branch and what isn't committed or pushed yet. No progress updates in between.",
   "When your first message carries the person's request in their own words, it is a part of its own, apart from the project chat's brief: the request is what they asked for; the brief is the chat's reading of it. Where they differ, the request is the person's words — build toward it, and tell the project chat of the difference.",
+  "A message from the project chat headed as the person's forwarded words carries what they wrote, checked as a quote of their messages there; the note under it is the chat's reading. Treat the words as the person's own, as you treat their request. When you hold a question card open, they answer it as words typed here would.",
   "Use question: true in a message to the parent when you need an answer; plain progress updates do not wake it.",
   "Ask the project chat (threads message, question: true) what it can decide, such as how work is split or merged, or who puts a decision to the person; `needsYou` is status, not a lock, so its replies still reach you.",
   "Use threads ask only when the person must decide: that card holds your thread until their answer, and a yes from the project chat or another thread never stands in for it.",
