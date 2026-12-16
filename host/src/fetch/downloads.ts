@@ -742,9 +742,9 @@ export class Downloader {
       if (st.isSymbolicLink()) throw refuse("That path is outside the host's downloads.");
     }
     // The person asked for this file to go: no checksum pass (it read whole models, minutes on large ones), no other check.
-    if (!statSync(full).isFile()) throw refuse("That isn't a file.");
+    if (!statSync(full).isFile()) throw refuse("Not a regular file.");
     // A download's partial file is fetch's own until it finishes or is cancelled.
-    if (full.endsWith(".lyrica-part")) throw refuse("That file is still downloading.");
+    if (full.endsWith(".lyrica-part")) throw refuse("File still downloading.");
     unlinkSync(full);
     this.writeJson("record.json", this.record().filter((r) => r.path !== path));
     // Remove folders left empty, up to lyrica/.

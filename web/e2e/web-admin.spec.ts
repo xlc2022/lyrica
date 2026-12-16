@@ -1721,7 +1721,7 @@ test("Image models: groups by architecture with Role and Where; a recipe opens t
   await block.getByRole("button", { name: "Delete model…" }).click();
   const del = page.getByRole("dialog", { name: "Delete Z-Image Turbo from box?" });
   await expect(del).toContainText("Deletes z_image_turbo_bf16.safetensors, qwen_3_4b.safetensors, ae.safetensors, pixel-art.safetensors, which frees 20.8 GB.");
-  await expect(del).toContainText("Not downloaded by Lyrica, so it can't be downloaded again from here: pixel-art.safetensors.");
+  await expect(del).toContainText("Not downloaded by Lyrica, can't be downloaded again from here: pixel-art.safetensors.");
   await expect(del).toContainText("No own list uses it.");
   await del.getByRole("button", { name: "Delete" }).click();
   await expect.poll(() => post(`recipes/${images.zi}`).at(-1)).toEqual({ do: "delete" });
@@ -4556,7 +4556,7 @@ test("deleting a copy in Lyrica shows the work in its dialog, which Close hides 
   // What goes: every file, its total, and that a file Lyrica didn't download can't come back from here.
   const ask = page.getByRole("dialog");
   await expect(ask).toContainText("2 files are deleted from the host, which frees 2.0 GB.");
-  await expect(ask).toContainText("Not downloaded by Lyrica, so it can't be downloaded again from here.");
+  await expect(ask).toContainText("Not downloaded by Lyrica: can't be downloaded again from here.");
   await expect(ask.locator(".delete-files code")).toHaveText(["Atlas-00001-of-00002.gguf", "Atlas-00002-of-00002.gguf"]);
   await noHorizontalScroll(page);
   if (process.env.SCREENSHOTS) await page.screenshot({ path: `${process.env.SCREENSHOTS}/delete-ask-${page.viewportSize()!.width}.png`, scale: "css" });
@@ -4596,7 +4596,7 @@ test("the model host deletes a model after confirmation, downloaded or not, with
     const id = new URL(route.request().url()).searchParams.get("model")!;
     if (route.request().method() === "GET") return route.fulfill({ json: { files: filesOf[id] } });
     deletes.push(id);
-    if (id === voice) return route.fulfill({ json: { deleted: [voice + "/model.onnx"], unloaded: [], left: { files: [voice + "/voices/sam.bin"], reason: "Couldn't delete it." } } });
+    if (id === voice) return route.fulfill({ json: { deleted: [voice + "/model.onnx"], unloaded: [], left: { files: [voice + "/voices/sam.bin"], reason: "File not deleted." } } });
     if (id === first) await removing;
     models.splice(models.findIndex((m) => m.id === id), 1);
     return route.fulfill({ json: { deleted: filesOf[id]!.map((f) => f.path), unloaded: [] } });
@@ -4640,7 +4640,7 @@ test("the model host deletes a model after confirmation, downloaded or not, with
   await more("Voice").click();
   await remove.click();
   await confirm.click();
-  await expect(page.locator("#error-text")).toContainText("Couldn't delete it.");
+  await expect(page.locator("#error-text")).toContainText("File not deleted.");
   await expect(page.locator("#error-text")).toContainText("1 of 2 files deleted");
   await expect(page.locator("#error-text")).toContainText("sam.bin");
   expect(deletes).toEqual([first, "manual.gguf", voice]);

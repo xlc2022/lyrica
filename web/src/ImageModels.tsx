@@ -735,7 +735,7 @@ function DeleteRecipe({ L, c, usedIn, working, onConfirm, onCancel }: { L: Lib; 
     <Dialog labelledBy="delete-recipe-title" onCancel={onCancel} onSubmit={onConfirm}>
       <h2 id="delete-recipe-title">Delete {c.recipe.name} from {c.host}?</h2>
       <p>{plan.goes.length ? <>Deletes {names(plan.goes.map((x) => x.file))}, which frees <Size text={size(plan.frees)} />.</> : "Deletes nothing."}</p>
-      {plan.goes.some((x) => !x.downloaded) && <p>Not downloaded by Lyrica, so it can't be downloaded again from here: {names(plan.goes.filter((x) => !x.downloaded).map((x) => x.file))}.</p>}
+      {plan.goes.some((x) => !x.downloaded) && <p>Not downloaded by Lyrica, can't be downloaded again from here: {names(plan.goes.filter((x) => !x.downloaded).map((x) => x.file))}.</p>}
       {plan.keeps.length > 0 && <p className="meta">Keeps {plan.keeps.map((k, i) => <Fragment key={k.file}>{i > 0 && ", "}<code>{fileName(k.file)}</code> ({k.why})</Fragment>)}.</p>}
       <UsedIn ctx={L.ctx} usedIn={usedIn} />
       <div className="dlg-actions">

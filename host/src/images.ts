@@ -895,7 +895,7 @@ export class Images {
         await this.downloads!.remove(file);
         deleted.push(file);
       } catch (e) {
-        kept.push({ file, reason: e instanceof HostError ? e.message : "Couldn't delete it." });
+        kept.push({ file, reason: e instanceof HostError ? e.message : "File not deleted." });
       }
     }
     if (deleted.length) this.runtime.scan();
@@ -920,7 +920,7 @@ export class Images {
         await this.downloads!.remove(file);
         deleted.push(file);
       } catch (e) {
-        kept.push({ file, reason: e instanceof HostError ? e.message : "Couldn't delete it." });
+        kept.push({ file, reason: e instanceof HostError ? e.message : "File not deleted." });
       }
     }
     if (deleted.length) this.scan();
