@@ -6,7 +6,6 @@ use egui::{Align, Layout, RichText, ScrollArea, Ui};
 use super::{App, HostView, Msg, Session, Waker, is_chat, widgets as w};
 use crate::host::{self, Host, Pin};
 use crate::state::{ModelRef, RunApproval, TASKS};
-use crate::store::MIN_PASSPHRASE;
 use crate::theme;
 
 #[derive(Default)]
@@ -319,7 +318,7 @@ fn dialogs(s: &mut Session, rt: &tokio::runtime::Runtime, waker: &Waker, ui: &mu
                 w::error(ui, e);
             }
             w::actions(ui, |ui| {
-                let ok = !f.busy && !f.current.is_empty() && f.new.chars().count() >= MIN_PASSPHRASE && f.new == f.repeat;
+                let ok = !f.busy && !f.current.is_empty() && !f.new.is_empty() && f.new == f.repeat;
                 if w::primary(ui, if f.busy { "Changing…" } else { "Change" }, ok).clicked() {
                     go = true;
                 }
