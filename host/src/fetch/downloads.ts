@@ -13,9 +13,12 @@ import { pipeline } from "node:stream/promises";
 import { Transform, type Readable } from "node:stream";
 import { VOICE_FILE, WHISPER_FILE, checkRepo, checkRepoPath, verdict, type Card, type Hub, type HubFile, type Source } from "./hubs.ts";
 import { DownloadError, plainError, type Net } from "./net.ts";
+import { Folders, type Folder } from "../folders.ts";
 
 export interface RecordEntry {
-  path: string; // relative to the models folder: lyrica/...
+  path: string; // relative to its models folder: lyrica/...
+  /** The models folder that holds it, as the host machine names it; the main folder when left out (folders.ts). */
+  root?: string;
   size: number;
   sha256: string;
   verified: boolean;
@@ -55,6 +58,8 @@ export interface Download {
   error: string | null;
   startedAt: string;
   finishedAt: string | null;
+  /** The models folder it goes into, as the host machine names it; the main folder when left out (folders.ts). */
+  root?: string;
   // Kept for the work itself, not shown:
   from: string;
   sha256: string | null;
@@ -67,6 +72,9 @@ export interface Download {
 export type DownloadRequest =
   | { source: "huggingface" | "modelscope" | "civitai"; repo: string; revision?: string; files: string[] }
   | { source: "url"; url: string; sha256?: string };
+
+/** Which models folder a download goes into, by name: the one with the most free space when left out. */
+export type FolderChoice = { folder?: string };
 
 const MARGIN = 1024 ** 3;
 /** The files a lookup may read without saving them, and how large. */
@@ -84,12 +92,14 @@ const partName = (path: string) => join(dirname(path), `.${basename(path)}.lyric
 export interface DownloaderOptions {
   /** The models folder; only its lyrica/ subfolder is written. */
   models: string;
+  /** Every models folder, the main one first (folders.ts); only their lyrica/ subfolders are written. */
+  folders?: Folders;
   /** Where the record and the download list are kept. */
   data: string;
   net: Net;
   hubs: { huggingface: Hub; modelscope: Hub; civitai: Hub };
   log: (event: string, fields?: Record<string, string | number | boolean | null>) => void;
-  free?: () => number;
+  free?: (dir: string) => number;
   /** The waits before each automatic retry after a temporary failure; tests shorten them. */
   retryDelays?: number[];
   /** How often a transfer's speed is looked at; tests shorten it. */
@@ -109,7 +119,7 @@ const SLOW_SHARE = 0.1;
 
 export class Downloader {
   private readonly o: DownloaderOptions;
-  private readonly root: string; // <models>/lyrica
+  private readonly folders: Folders;
   private downloads: Download[];
   private readonly tokens = new Map<string, string>();
   /** Full links with their query strings, in memory only. */
@@ -124,8 +134,8 @@ export class Downloader {
 
   constructor(o: DownloaderOptions) {
     this.o = o;
-    this.root = join(o.models, "lyrica");
-    mkdirSync(this.root, { recursive: true });
+    this.folders = o.folders ?? new Folders([{ name: "Main", dir: o.models, hostPath: o.models }]);
+    mkdirSync(join(this.folders.main.dir, "lyrica"), { recursive: true });
     mkdirSync(o.data, { recursive: true });
     this.downloads = this.readJson("downloads.json", []);
     // Interrupted downloads resume. An upload waits for its next piece from what is on disk, or is checked again.
@@ -133,7 +143,7 @@ export class Downloader {
       if (d.source === "upload") {
         if (d.state === "uploading" || d.state === "verifying") {
           // A stop between a piece's write and its trim can leave the part past the file's size.
-          if (this.partSize(d) > d.size) trimPart(partName(join(this.o.models, d.path)), d.size);
+          if (this.partSize(d) > d.size) trimPart(partName(this.full(d)), d.size);
           d.received = this.partSize(d);
           // A whole upload whose last piece arrived just before the stop is checked now.
           if (d.received === d.size) d.state = "verifying";
@@ -145,9 +155,50 @@ export class Downloader {
     for (const d of this.downloads) if (d.source === "upload" && d.state === "verifying") void this.finishUpload(d);
   }
 
+  /** The folder a download or record entry is in; a folder whose drive isn't mounted refuses. */
+  private folderOf(x: { root?: string }): Folder {
+    const f = x.root ? this.folders.list.find((f) => f.hostPath === x.root) : this.folders.main;
+    if (!f || !this.folders.present(f)) throw new DownloadError(`The models folder ${f?.name ?? x.root} isn't mounted.`, 409);
+    return f;
+  }
+
+  /** A download's file inside the container. */
+  private full(d: Download): string {
+    return join(this.folderOf(d).dir, d.path);
+  }
+
+  /** A folder's lyrica/, the only place written. */
+  private lyrica(f: Folder): string {
+    return join(f.dir, "lyrica");
+  }
+
+  /**
+   * The folder a new download of `size` bytes goes into: the one named, or
+   * the present folder with the most free space (docs/briefs/models-folders.md).
+   */
+  private pick(size: number, name: unknown, what: string): Folder {
+    if (name !== undefined && typeof name !== "string") throw new DownloadError("folder must be a folder's name.");
+    const free = (f: Folder) => this.free(f) - this.reserved(undefined, f);
+    if (name !== undefined) {
+      const f = this.folders.list.find((x) => x.name === name);
+      if (!f) throw new DownloadError(`There's no models folder named ${name}.`, 404);
+      if (!this.folders.present(f)) throw new DownloadError(`The models folder ${name} isn't mounted.`, 409);
+      if (size + MARGIN > free(f)) throw new DownloadError(`There isn't enough free space in ${name} for this ${what}.`, 507);
+      return f;
+    }
+    const best = this.folders.readable.map((f) => ({ f, room: free(f) })).sort((a, b) => b.room - a.room)[0]!;
+    if (size + MARGIN > best.room) throw new DownloadError(`There isn't enough free space for this ${what}.`, 507);
+    return best.f;
+  }
+
+  /** The present folder that already holds a path, if any. */
+  private holder(path: string): Folder | undefined {
+    return this.folders.readable.find((f) => existsSync(join(f.dir, path)));
+  }
+
   private partSize(d: Download): number {
     try {
-      return statSync(partName(join(this.o.models, d.path))).size;
+      return statSync(partName(this.full(d))).size;
     } catch {
       return 0;
     }
@@ -160,7 +211,12 @@ export class Downloader {
 
   /** Deletes partial files under lyrica/ that no listed download can resume, such as one whose failed download was cleared. */
   private removeStrayParts(): void {
-    const kept = new Set(this.downloads.filter((d) => this.ownsPart(d.path)).map((d) => partName(join(this.o.models, d.path))));
+    const kept = new Set<string>();
+    for (const d of this.downloads.filter((x) => this.ownsPart(x.path))) {
+      try {
+        kept.add(partName(this.full(d)));
+      } catch {}
+    }
     const walk = (dir: string) => {
       let entries;
       try {
@@ -178,7 +234,7 @@ export class Downloader {
         }
       }
     };
-    walk(this.root);
+    for (const f of this.folders.readable) walk(this.lyrica(f));
   }
 
   private readJson<T>(name: string, fallback: T): T {
@@ -201,19 +257,26 @@ export class Downloader {
     return this.readJson("record.json", []);
   }
 
-  free(): number {
-    if (this.o.free) return this.o.free();
-    const s = statfsSync(this.root);
+  /** Free bytes in a folder (the main one when left out). */
+  free(f: Folder = this.folders.main): number {
+    if (this.o.free) return this.o.free(f.dir);
+    const s = statfsSync(this.lyrica(f));
     return s.bavail * s.bsize;
+  }
+
+  /** The most free bytes any present folder has: what one download can use at most. */
+  mostFree(): number {
+    return Math.max(...this.folders.readable.map((f) => this.free(f) - this.reserved(undefined, f)));
   }
 
   list(): Download[] {
     return [...this.downloads].reverse();
   }
 
-  /** A download as listed: a link in flight shows its full form. */
+  /** A download as listed: a link in flight shows its full form, and a download into an extra folder names it. */
   shown(d: Download) {
-    return shown(d, this.links.get(d.id));
+    const folder = d.root ? (this.folders.list.find((f) => f.hostPath === d.root)?.name ?? null) : null;
+    return { ...shown(d, this.links.get(d.id)), ...(folder ? { folder } : {}) };
   }
 
   get(id: string): Download | undefined {
@@ -236,7 +299,7 @@ export class Downloader {
     const hub = this.hub(source);
     const listing = await hub.list(checkRepo(repo, hub), revision, token);
     const record = this.record();
-    const free = this.free();
+    const free = this.mostFree();
     return {
       source,
       repo,
@@ -292,7 +355,7 @@ export class Downloader {
   }
 
   /** Queues downloads. Everything is checked first; one refused file refuses the request. */
-  async request(req: DownloadRequest, token?: string): Promise<Download[]> {
+  async request(req: DownloadRequest & FolderChoice, token?: string): Promise<Download[]> {
     const now = new Date().toISOString();
     const made: Download[] = [];
     const base = { received: 0, state: "queued" as const, verified: null, error: null, startedAt: now, finishedAt: null };
@@ -351,14 +414,21 @@ export class Downloader {
     }
     const record = this.record();
     for (const d of made) {
-      const full = join(this.o.models, d.path);
-      if (existsSync(full) && !record.some((r) => r.path === d.path)) throw new DownloadError(`${d.path} is already there, and the host didn't download it.`);
+      const there = this.holder(d.path);
+      // A path another folder already holds would be a duplicate: the record's own file is downloaded again in place.
+      const own = record.find((r) => r.path === d.path);
+      if (there && (!own || (own.root ?? this.folders.main.hostPath) !== there.hostPath)) throw new DownloadError(`${d.path} is already there, and the host didn't download it.`);
       if (this.downloads.some((x) => x.path === d.path && UNFINISHED.includes(x.state))) {
         throw new DownloadError(`${d.path} is already downloading.`);
       }
     }
-    const need = made.reduce((n, d) => n + d.size, 0) + MARGIN;
-    if (need > this.free() - this.reserved()) throw new DownloadError("There isn't enough free space for this download.", 507);
+    // Every file of one request goes into one folder: a split model's parts must be side by side. A file already
+    // recorded stays where it is.
+    const again = made.map((d) => record.find((r) => r.path === d.path)).find(Boolean);
+    const folder = again ? this.folderOf(again) : this.pick(made.reduce((n, d) => n + d.size, 0), req.folder, "download");
+    if (again && req.folder !== undefined && req.folder !== folder.name) throw new DownloadError(`${again.path} is already in ${folder.name}.`, 409);
+    if (again && made.reduce((n, d) => n + d.size, 0) + MARGIN > this.free(folder) - this.reserved(undefined, folder)) throw new DownloadError("There isn't enough free space for this download.", 507);
+    for (const d of made) if (folder !== this.folders.main) d.root = folder.hostPath;
     for (const d of made) {
       // A hub's token goes with that hub's downloads only, never with a link.
       if (token && d.tokenHost) this.tokens.set(d.id, token);
@@ -370,9 +440,9 @@ export class Downloader {
   }
 
   /** Bytes still to come for the downloads queued or under way. */
-  private reserved(except?: Download): number {
+  private reserved(except?: Download, f?: Folder): number {
     return this.downloads
-      .filter((d) => d !== except && UNFINISHED.includes(d.state))
+      .filter((d) => d !== except && UNFINISHED.includes(d.state) && (!f || (d.root ?? this.folders.main.hostPath) === f.hostPath))
       .reduce((n, d) => n + Math.max(d.size - d.received, 0), 0);
   }
 
@@ -400,7 +470,7 @@ export class Downloader {
    * lyrica/upload/<name>, or carries on an unfinished one with the same name
    * and size from what arrived. Free space is checked for the whole file.
    */
-  startUpload(req: { name?: unknown; size?: unknown }): Download {
+  startUpload(req: { name?: unknown; size?: unknown; folder?: unknown }): Download {
     const { name, size } = req;
     if (typeof name !== "string" || !name || name.length > 255 || /[/\\\0]/.test(name) || name.startsWith(".")) throw new DownloadError("That isn't a file name.");
     if (!UPLOADABLE.some((e) => name.toLowerCase().endsWith(e))) throw new DownloadError("Only GGUF and safetensors files can be uploaded.", 403);
@@ -413,12 +483,12 @@ export class Downloader {
       this.save();
       return going;
     }
-    const full = join(this.o.models, path);
-    if (existsSync(full)) {
+    if (this.holder(path)) {
       throw new DownloadError(this.record().some((r) => r.path === path) ? `${name} is already on this host. Delete it first to upload it again.` : `${path} is already there, and the host didn't put it there.`);
     }
-    if (size + MARGIN > this.free() - this.reserved()) throw new DownloadError("There isn't enough free space for this upload.", 507);
-    this.makeDirs(dirname(full));
+    const folder = this.pick(size, req.folder, "upload");
+    const full = join(folder.dir, path);
+    this.makeDirs(dirname(full), folder);
     const part = partName(full);
     // An empty partial file, replacing any stray one; O_NOFOLLOW so a planted symlink isn't followed.
     closeSync(openSync(part, fsConstants.O_WRONLY | fsConstants.O_CREAT | fsConstants.O_TRUNC | fsConstants.O_NOFOLLOW, 0o644));
@@ -426,6 +496,7 @@ export class Downloader {
       id: randomUUID(), source: "upload", repo: null, revision: null, url: null, path, size, received: 0,
       state: "uploading", verified: null, error: null, startedAt: new Date().toISOString(), finishedAt: null,
       from: "", sha256: null, gitSha1: null, gated: false, card: null, tokenHost: null,
+      ...(folder !== this.folders.main ? { root: folder.hostPath } : {}),
     };
     this.downloads.push(d);
     this.save();
@@ -448,7 +519,7 @@ export class Downloader {
     if (d.state !== "uploading") throw new DownloadError("This upload isn't waiting for more.", 409);
     // A browser keeps the next pieces on their way while one is written, so the link never idles: a piece waits its
     // turn, a little while for those before it that haven't arrived yet.
-    const part = partName(join(this.o.models, d.path));
+    const part = partName(this.full(d));
     let have = 0;
     for (const until = Date.now() + PIECE_WAIT; ; ) {
       while (this.receiving.has(id)) await this.receiving.get(id)!.catch(() => {});
@@ -492,7 +563,7 @@ export class Downloader {
 
   /** The whole upload arrived: it must be what its name says, then it gets its real name and a line in the record, unverified. */
   private async finishUpload(d: Download): Promise<void> {
-    const final = join(this.o.models, d.path);
+    const final = this.full(d);
     const part = partName(final);
     d.state = "verifying";
     this.save();
@@ -504,7 +575,7 @@ export class Downloader {
       renameSync(part, final);
       const entry: RecordEntry = {
         path: d.path, size: d.size, sha256: hash.digest("hex"), verified: false, downloadedAt: new Date().toISOString(),
-        source: "upload", repo: null, revision: null, url: null, card: null,
+        source: "upload", repo: null, revision: null, url: null, card: null, ...(d.root ? { root: d.root } : {}),
       };
       this.writeJson("record.json", [...this.record().filter((r) => r.path !== d.path), entry]);
       d.state = "done";
@@ -524,7 +595,7 @@ export class Downloader {
 
   private removePart(d: Download): void {
     try {
-      unlinkSync(partName(join(this.o.models, d.path)));
+      unlinkSync(partName(this.full(d)));
     } catch {}
   }
 
@@ -545,7 +616,7 @@ export class Downloader {
   private async one(d: Download): Promise<void> {
     const abort = new AbortController();
     this.current = { id: d.id, abort };
-    const final = join(this.o.models, d.path);
+    const final = this.full(d);
     const part = partName(final);
     const token = this.tokens.get(d.id);
     // The checksums, and how many bytes of the partial file they cover.
@@ -553,7 +624,7 @@ export class Downloader {
     try {
       const link = this.links.get(d.id);
       if (d.gated && !token && !link) throw new DownloadError("Start this download again to give the token.");
-      this.makeDirs(dirname(final));
+      this.makeDirs(dirname(final), this.folderOf(d));
       d.state = "downloading";
       this.save();
       let have = existsSync(part) ? statSync(part).size : 0;
@@ -590,7 +661,7 @@ export class Downloader {
           throw new DownloadError("The link doesn't say how big the file is, so it isn't downloaded.", 400);
         }
         d.size = length + have;
-        if (length + MARGIN > this.free() - this.reserved(d)) {
+        if (length + MARGIN > this.free(this.folderOf(d)) - this.reserved(d, this.folderOf(d))) {
           res.destroy();
           throw new DownloadError("There isn't enough free space for this download.", 507);
         }
@@ -637,7 +708,7 @@ export class Downloader {
       renameSync(part, final);
       const entry: RecordEntry = {
         path: d.path, size: d.received, sha256: got, verified, downloadedAt: new Date().toISOString(),
-        source: d.source, repo: d.repo, revision: d.revision, url: d.url, card: d.card,
+        source: d.source, repo: d.repo, revision: d.revision, url: d.url, card: d.card, ...(d.root ? { root: d.root } : {}),
       };
       this.writeJson("record.json", [...this.record().filter((r) => r.path !== d.path), entry]);
       d.state = "done";
@@ -675,10 +746,11 @@ export class Downloader {
     }
   }
 
-  /** Creates the folders under lyrica/, refusing a symlink anywhere on the way. */
-  private makeDirs(dir: string): void {
-    let at = this.root;
-    for (const p of relative(this.root, dir).split(sep).filter(Boolean)) {
+  /** Creates the folders under a models folder's lyrica/, refusing a symlink anywhere on the way. */
+  private makeDirs(dir: string, f: Folder): void {
+    const root = this.lyrica(f);
+    let at = root;
+    for (const p of relative(root, dir).split(sep).filter(Boolean)) {
       at = join(at, p);
       try {
         if (lstatSync(at).isSymbolicLink()) throw new DownloadError("A symlink is in the way of this download.", 400);
@@ -727,10 +799,14 @@ export class Downloader {
     if (typeof path !== "string" || !path.startsWith("lyrica/") || path.includes("\\") || path.includes("\0")) throw refuse("That path is outside the host's downloads.");
     const parts = path.split("/").slice(1);
     if (parts.some((p) => p === ".." || p === "." || p === "")) throw refuse("That path is outside the host's downloads.");
-    const full = resolve(this.root, ...parts);
-    if (!full.startsWith(this.root + sep)) throw refuse("That path is outside the host's downloads.");
+    // The first present folder that holds it, as host-api resolves an ID (folders.ts).
+    const folder = this.holder(path);
+    if (!folder) throw new DownloadError("No such file.", 404);
+    const root = this.lyrica(folder);
+    const full = resolve(root, ...parts);
+    if (!full.startsWith(root + sep)) throw refuse("That path is outside the host's downloads.");
     // No symlink anywhere between lyrica/ and the file.
-    let at = this.root;
+    let at = root;
     for (const p of parts) {
       at = join(at, p);
       let st;
@@ -746,13 +822,13 @@ export class Downloader {
     // A download's partial file is fetch's own until it finishes or is cancelled.
     if (full.endsWith(".lyrica-part")) throw refuse("File still downloading.");
     unlinkSync(full);
-    this.writeJson("record.json", this.record().filter((r) => r.path !== path));
+    this.writeJson("record.json", this.record().filter((r) => !(r.path === path && (r.root ?? this.folders.main.hostPath) === folder.hostPath)));
     // Remove folders left empty, up to lyrica/.
-    for (let dir = dirname(full); dir !== this.root && dir.startsWith(this.root); dir = dirname(dir)) {
+    for (let dir = dirname(full); dir !== root && dir.startsWith(root); dir = dirname(dir)) {
       if (readdirSync(dir).length) break;
       rmdirSync(dir);
     }
-    this.o.log("deleted", { path: relative(this.o.models, full) });
+    this.o.log("deleted", { path: relative(folder.dir, full) });
     return path;
   }
 }

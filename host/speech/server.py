@@ -259,8 +259,8 @@ class Handler(BaseHTTPRequestHandler):
             if not all(isinstance(x, str) and x for x in (name, folder, file)) or not (device == "cpu" or isinstance(device, int)):
                 raise Refused(400, "invalid", "load needs name, folder, file and device.")
             real = os.path.realpath(os.path.join(folder, file))
-            if not real.startswith(os.path.realpath(MODELS_DIR) + os.sep) or not real.endswith(".onnx"):
-                raise Refused(400, "invalid", "The model must be an .onnx file in the models folder.")
+            if not in_models(real) or not real.endswith(".onnx"):
+                raise Refused(400, "invalid", "The model must be an .onnx file in a models folder.")
             with LOCK:
                 if EXITING:
                     raise Refused(503, "model_unavailable", "The speech server is restarting.")
@@ -331,6 +331,13 @@ class Handler(BaseHTTPRequestHandler):
 
 
 MODELS_DIR = os.environ.get("MODELS_DIR", "/models")
+# Extra models folders mount at /models-extra/<n> (docs/briefs/models-folders.md).
+MODELS_EXTRA = os.environ.get("MODELS_EXTRA_ROOT", "/models-extra")
+
+
+def in_models(real):
+    """Whether a resolved path is inside the main models folder or an extra one."""
+    return any(real.startswith(os.path.realpath(d) + os.sep) for d in (MODELS_DIR, MODELS_EXTRA))
 # Whether this process has run a voice on a GPU (and so holds a CUDA context).
 GPU_USED = False
 # Set once it will exit: it loads nothing more and isn't healthy.

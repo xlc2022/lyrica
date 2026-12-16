@@ -168,6 +168,7 @@ export class Images {
   /** stable-diffusion.cpp, which makes the images in ComfyUI's place when it is set. */
   private readonly sdcpp: SdCpp | null;
   private readonly downloads: Downloads | null;
+  /** The main models folder, where Headless Koharu's files are (its server reads only /models/lyrica/huggingface). */
   private readonly modelsDir: string;
   private readonly seedvr2Dir: string;
   /** The GPUs images and videos run on: each ComfyUI's, or stable-diffusion.cpp's one. */
@@ -215,7 +216,7 @@ export class Images {
 
   /** Reads the parts again and proposes recipes for new main parts. */
   scan(): { parts: number; proposals: number } {
-    this.parts = scanParts(this.modelsDir);
+    this.parts = this.runtime.folders.scan((dir) => scanParts(dir), (p) => p.file).items;
     const proposals = this.book.propose(this.parts);
     this.linkSeedvr2();
     return { parts: this.parts.length, proposals };
@@ -230,12 +231,18 @@ export class Images {
    * are linked into one (on the serving volume, read-only for ComfyUI). Two
    * parts with the same file name get links prefixed with a hash of their path.
    */
+  /** A part's path as ComfyUI sees it: /models for the main folder, an extra folder's own mount otherwise (folders.ts). */
+  private comfyPath(file: string): string {
+    const f = this.runtime.folders.folderOf(file);
+    return f === this.runtime.folders.main ? join("/models", file) : join(f.dir, file);
+  }
+
   private linkSeedvr2(): void {
     const files = this.parts.filter((p) => p.arch === "seedvr2").map((p) => p.file);
     const count = new Map<string, number>();
     for (const f of files) count.set(basename(f), (count.get(basename(f)) ?? 0) + 1);
     this.seedvr2Names = new Map(files.map((f) => [f, count.get(basename(f))! > 1 ? `${createHash("sha256").update(f).digest("hex").slice(0, 8)}-${basename(f)}` : basename(f)]));
-    const want = new Map([...this.seedvr2Names].map(([f, name]) => [name, join("/models", f)]));
+    const want = new Map([...this.seedvr2Names].map(([f, name]) => [name, this.comfyPath(f)]));
     for (const name of readdirSync(this.seedvr2Dir)) {
       let target: string | null = null;
       try {
@@ -268,7 +275,7 @@ export class Images {
     if (tooBig) return { ...d, does: [], unsupported: tooBig };
     if (!this.sdcpp) return d;
     try {
-      sdcppArgs(r, this.modelsDir);
+      sdcppArgs(r, (id) => this.runtime.folders.resolve(id));
     } catch (e) {
       return { ...d, does: [], unsupported: (e as Error).message };
     }
@@ -370,7 +377,9 @@ export class Images {
       if (!starter) throw notFound("No such starter.");
       // Installing a starter again returns its recipe, and downloads only what's still missing.
       const { recipe, toDownload } = this.book.fromStarter(starter, (p) => this.have(p), (p) => this.downloading(p));
-      const downloads = await this.download(toDownload, req);
+      const body = await readJson(req);
+      onlyFields(body, ["folder"]);
+      const downloads = await this.download(toDownload, req, body.folder);
       sendJson(res, 200, { recipe: this.describe(recipe, files), downloads });
       return true;
     }
@@ -737,12 +746,14 @@ export class Images {
         if (!there) throw new HostError(404, "not_found", `${f.file} isn't in ${name} at ${revision.slice(0, 7)} any more.`);
         if (there.sha256 && there.sha256 !== f.sha256) throw new HostError(403, "refused", `${name}/${f.file} on the hub isn't the known-good file.`);
       }
-      made.push(...(await this.downloads.request({ source: "huggingface", repo: name, revision, files: group.map((f) => f.file) }, token)).downloads);
+      // Headless Koharu reads only the main folder's lyrica/huggingface (its Dockerfile's KOHARU_MODELS).
+      made.push(...(await this.downloads.request({ source: "huggingface", repo: name, revision, files: group.map((f) => f.file), folder: this.runtime.folders.main.name }, token)).downloads);
     }
     return made;
   }
 
-  private async download(parts: { source: string; repo: string; path: string; sha256: string }[], req: IncomingMessage): Promise<unknown[]> {
+  /** Downloads parts into the models folder named, or the one with the most free space (docs/briefs/models-folders.md). */
+  private async download(parts: { source: string; repo: string; path: string; sha256: string }[], req: IncomingMessage, folder?: unknown): Promise<unknown[]> {
     if (!parts.length) return [];
     if (!this.downloads) throw new HostError(503, "unavailable", "The download service isn't running.");
     // Hugging Face's or ModelScope's token, and Civitai's apart: each goes only to its own hub's parts.
@@ -762,7 +773,7 @@ export class Images {
           if (p.sha256 && f.sha256 && f.sha256 !== p.sha256) throw new HostError(403, "refused", `${p.path} on the hub isn't the known-good file.`);
         }
       }
-      const res = await this.downloads.request({ source, repo, files: group.map((p) => p.path) }, token);
+      const res = await this.downloads.request({ source, repo, files: group.map((p) => p.path), ...(folder === undefined ? {} : { folder }) }, token);
       made.push(...res.downloads);
     }
     return made;
@@ -776,7 +787,7 @@ export class Images {
    */
   private async importRecipe(req: IncomingMessage, res: ServerResponse, files: Set<string>): Promise<boolean> {
     const body = await readJson(req, WORKFLOW_LIMIT);
-    onlyFields(body, ["recipe", "workflow", "files", "check"]);
+    onlyFields(body, ["recipe", "workflow", "files", "check", "folder"]);
     const b = readBundle(body);
     const templates = this.book.templates;
     const w = b.workflow;
@@ -818,7 +829,7 @@ export class Images {
     }
     for (const group of groups.values()) {
       try {
-        downloads.push(...(await this.download(group.map((p) => ({ ...p.origin!, sha256: p.sha256 ?? "" })), req)));
+        downloads.push(...(await this.download(group.map((p) => ({ ...p.origin!, sha256: p.sha256 ?? "" })), req, body.folder)));
       } catch {
         for (const p of group) switchToCopy(p);
       }
@@ -871,7 +882,7 @@ export class Images {
   private partContent(url: URL, res: ServerResponse): boolean {
     const part = this.parts.find((p) => p.file === url.searchParams.get("file"));
     if (!part) throw notFound("No such part on this host.");
-    const full = join(this.modelsDir, part.file);
+    const full = this.runtime.folders.resolve(part.file);
     const size = statSync(full).size;
     const offset = Number(url.searchParams.get("offset") ?? 0);
     const length = Number(url.searchParams.get("length") ?? PIECE);
@@ -935,7 +946,7 @@ export class Images {
     if (!recipe || !this.book.ready(recipe, this.files())) throw notFound("No confirmed, ready recipe with that ID.");
     if (!recipe.does.includes(action)) throw invalid(`That recipe doesn't ${action} images.`);
     if (this.sdcpp && action !== "create") throw invalid(`This host makes images with stable-diffusion.cpp, which can't ${action} images here.`);
-    const sdArgs = this.sdcpp ? sdcppArgs(recipe, this.modelsDir, this.sdcpp.card(), (file) => statSync(join(this.modelsDir, file)).size) : null;
+    const sdArgs = this.sdcpp ? sdcppArgs(recipe, (id) => this.runtime.folders.resolve(id), this.sdcpp.card(), (file) => statSync(this.runtime.folders.resolve(file)).size) : null;
     const template = this.book.templates.get(recipe.template)!;
     const loras = this.jobLoras(recipe, body.loras);
 

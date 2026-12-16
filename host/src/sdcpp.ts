@@ -4,6 +4,7 @@
 // recipe host-api names in serving/sdcpp.json and stops it when none is
 // loaded. Jobs go through its native API; results come back in the response
 // and nothing is saved.
+import { modelAt, type ModelsAt } from "./folders.ts";
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -59,7 +60,7 @@ export function sdcppUnused(template: string, set: Values): string[] {
  * boot), as gate.sh reports, and its memory in bytes; `size` gives a part
  * file's size in bytes.
  */
-export function sdcppArgs(r: Pick<Recipe, "template" | "parts" | "loras">, models: string, card: Card = { fullRate: false, vram: 0 }, size: (file: string) => number = () => Infinity): string[] {
+export function sdcppArgs(r: Pick<Recipe, "template" | "parts" | "loras">, models: ModelsAt, card: Card = { fullRate: false, vram: 0 }, size: (file: string) => number = () => Infinity): string[] {
   const cant = (why: string) => invalid(`This host makes images with stable-diffusion.cpp, which can't run this recipe: ${why}.`);
   if (!TEMPLATES.has(r.template)) throw cant(`it has no ${r.template} support here`);
   if (r.loras.length) throw cant("LoRAs aren't supported");
@@ -79,7 +80,7 @@ export function sdcppArgs(r: Pick<Recipe, "template" | "parts" | "loras">, model
     if (!p.file) continue;
     const flag = p.role === "checkpoint" ? "-m" : p.role === "diffusion" ? "--diffusion-model" : p.role === "vae" ? "--vae" : p.role === "text_encoder" ? ENCODERS[p.slot ?? ""] : undefined;
     if (!flag) throw cant(`it has a ${p.role}${p.slot ? ` (${p.slot})` : ""} part`);
-    args.push(flag, join(models, p.file));
+    args.push(flag, modelAt(models, p.file));
   }
   return args;
 }

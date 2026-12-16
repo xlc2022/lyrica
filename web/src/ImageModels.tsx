@@ -7,9 +7,10 @@ import { CloudImageControls } from "./CloudImageControls.tsx";
 // …/hosts/:id/images, and every change a RecipeAction (POST …/hosts/:id/recipes/:recipeId), which on a shared host is
 // for administrators. The pure parts are in src/images.ts.
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { get, post, put, u, type DeleteCopy, type HostStarter, type HubTokenInfo, type ModelsPage, type ModelUse, type OfferingInfo, type RecipeAction, type RecipeCopyPlan, type ServingSettings } from "./api.ts";
+import { get, post, put, u, type DeleteCopy, type HostStatus, type HostStarter, type HubTokenInfo, type ModelsPage, type ModelUse, type OfferingInfo, type RecipeAction, type RecipeCopyPlan, type ServingSettings } from "./api.ts";
 import { fileChoices, HUB_WORD, size } from "./downloads.ts";
-import { GatedNote, HostField, LinkFields, linkName, linkProblem, managedHosts, RepoField, Size, startDownload, startUploads, started, tokenFor, UploadFields, uploadProblem, useLookup, useUnfinishedUploads, wayBack } from "./Downloads.tsx";
+import { foldersOf, freeFor, totalFree } from "./folders.ts";
+import { FolderField, GatedNote, HostField, LinkFields, pickedFolder, linkName, linkProblem, managedHosts, RepoField, Size, startDownload, startUploads, started, tokenFor, UploadFields, uploadProblem, useLookup, useUnfinishedUploads, wayBack } from "./Downloads.tsx";
 import { Icon } from "./icons.tsx";
 import {
   addableRoles, archWord, defaultsWords, deletePlan, fileName, missingOf, moreCloud, plainModels, precisionWord, recipeFiles, recipeRows, ROLE_WORD, roleWord, slotWord, starredFirst, withLora,
@@ -179,7 +180,7 @@ export function ImageModels({ ctx }: { ctx: MCtx }) {
     act: (c, a) => void run(async () => { await post(u(userId, "hosts", c.hostId, "recipes", c.recipe.id), a); refresh(); }),
     onAddPart: setAdding,
     copyTargets: (c) => reads.filter((r) => r.ep.id !== c.hostId && !r.error && canEdit(ctx, r.ep))
-      .map((r) => ({ id: r.ep.id, name: r.ep.name, free: freeOn(p, r.ep.id) })),
+      .map((r) => ({ id: r.ep.id, name: r.ep.name, free: freeOn(p, r.ep.id), status: statusOn(p, r.ep.id) })),
     onCopyTo: setCopying,
     onReset: setResetting,
     // The first call only says where the model is used, for the dialog; Delete deletes.
@@ -206,10 +207,10 @@ export function ImageModels({ ctx }: { ctx: MCtx }) {
       }
     });
   };
-  const copyTo = (c: RecipeCopy, to: CopyTarget) => {
+  const copyTo = (c: RecipeCopy, to: CopyTarget, folder?: string) => {
     setCopying(undefined);
     void run(async () => {
-      await post(u(userId, "hosts", c.hostId, "recipes", c.recipe.id), { do: "copy-to", host: to.id });
+      await post(u(userId, "hosts", c.hostId, "recipes", c.recipe.id), { do: "copy-to", host: to.id, ...(folder ? { folder } : {}) });
       setToast(`Copying ${c.recipe.name} to ${to.name}. Progress in Downloads.`);
       refresh();
     });
@@ -324,7 +325,7 @@ export function ImageModels({ ctx }: { ctx: MCtx }) {
         )}
       </>}
       {adding && <AddPart L={L} c={adding} onAdd={(a) => addPart(adding, a)} onCancel={() => setAdding(undefined)} />}
-      {copying && <CopyToHost L={L} c={copying} targets={L.copyTargets!(copying)} onCopy={(to) => copyTo(copying, to)} onCancel={() => setCopying(undefined)} />}
+      {copying && <CopyToHost L={L} c={copying} targets={L.copyTargets!(copying)} onCopy={(to, folder) => copyTo(copying, to, folder)} onCancel={() => setCopying(undefined)} />}
       {resetting && <ConfirmDialog title={`Reset ${resetting.recipe.name} to its starter's settings?`}
         sentence={`Its steps, CFG, sampler, size and other settings on ${resetting.host} go back to the starter's. Its files and LoRAs stay as they are.`}
         confirm="Reset" onCancel={() => setResetting(undefined)}
@@ -746,14 +747,19 @@ function DeleteRecipe({ L, c, usedIn, working, onConfirm, onCancel }: { L: Lib; 
   );
 }
 
-/** A host's free space in its models folder, as the Models page last read its status. */
-const freeOn = (p: ModelsPage | undefined, hostId: string): number | null => {
+/** A host's status, as the Models page last read it. */
+const statusOn = (p: ModelsPage | undefined, hostId: string): HostStatus | undefined => {
   const h = p?.hosts.find((x) => x.endpointId === hostId);
-  return h && "status" in h ? h.status.modelsFolder.free : null;
+  return h && "status" in h ? h.status : undefined;
+};
+/** A host's free space over its models folders, as the Models page last read its status. */
+const freeOn = (p: ModelsPage | undefined, hostId: string): number | null => {
+  const s = statusOn(p, hostId);
+  return s ? totalFree(s) : null;
 };
 
 /** A host a model can be copied to: its endpoint, name and free space when known. */
-interface CopyTarget { id: string; name: string; free: number | null }
+interface CopyTarget { id: string; name: string; free: number | null; status?: HostStatus }
 
 /** What fetch keeps free on a host beyond a download (host/API.md, "Downloads"). */
 const MARGIN = 2 ** 30;
@@ -763,15 +769,19 @@ const MARGIN = 2 ** 30;
  * target plans it: already there, downloaded again from its hub, or copied from this host; files it can't get, and
  * nodes its ComfyUI lacks, as warnings. Copy fetches them; the model is ready there once they arrive.
  */
-function CopyToHost({ L, c, targets, onCopy, onCancel }: { L: Lib; c: RecipeCopy; targets: CopyTarget[]; onCopy: (to: CopyTarget) => void; onCancel: () => void }) {
+function CopyToHost({ L, c, targets, onCopy, onCancel }: { L: Lib; c: RecipeCopy; targets: CopyTarget[]; onCopy: (to: CopyTarget, folder?: string) => void; onCancel: () => void }) {
   const [toId, setToId] = useState(targets[0]!.id);
   const to = targets.find((t) => t.id === toId) ?? targets[0]!;
+  const [chosenFolder, setFolder] = useState<string>();
+  const folder = pickedFolder(to.status, chosenFolder);
+  // One folder holds the files the copy fetches: the picked one's free space, or the largest.
+  const room = to.status ? freeFor(to.status, folder) : to.free;
   const plan = useLoad(() => post<RecipeCopyPlan>(u(L.ctx.user.id, "hosts", c.hostId, "recipes", c.recipe.id), { do: "copy-to", host: to.id, check: true }), [c.hostId, c.recipe.id, to.id]);
   const placed = plan.data?.placed ?? [];
   const of = (how: RecipeCopyPlan["placed"][number]["how"]) => placed.filter((p) => p.how === how);
   const fetched = [...of("download"), ...of("copy")];
   const bytes = fetched.reduce((n, p) => n + (p.size ?? 0), 0);
-  const short = to.free !== null && fetched.length > 0 && bytes + MARGIN > to.free;
+  const short = room !== null && fetched.length > 0 && bytes + MARGIN > room;
   const problems = plan.data?.problems ?? [];
   const hubs = [...new Set(of("download").map((p) => p.origin!.source))];
   const files = (list: typeof placed) => (
@@ -780,7 +790,7 @@ function CopyToHost({ L, c, targets, onCopy, onCancel }: { L: Lib; c: RecipeCopy
     </ul>
   );
   return (
-    <Dialog labelledBy="copy-to-title" onCancel={onCancel} onSubmit={() => onCopy(to)}>
+    <Dialog labelledBy="copy-to-title" onCancel={onCancel} onSubmit={() => onCopy(to, folder)}>
       <h2 id="copy-to-title">{targets.length > 1 ? `Copy ${c.recipe.name} to another host?` : `Copy ${c.recipe.name} to ${to.name}?`}</h2>
       {targets.length > 1 && (
         <label className="field"><span>To</span>
@@ -789,6 +799,7 @@ function CopyToHost({ L, c, targets, onCopy, onCancel }: { L: Lib; c: RecipeCopy
           </select>
         </label>
       )}
+      {to.status && <FolderField status={to.status} value={folder} onChange={setFolder} />}
       <ErrorText error={plan.error} />
       {!plan.data && !plan.error && <p className="muted">Asking {to.name}…</p>}
       {plan.data && <>
@@ -799,7 +810,7 @@ function CopyToHost({ L, c, targets, onCopy, onCancel }: { L: Lib; c: RecipeCopy
         {of("unavailable").length > 0 && <><p className="eyebrow warn-text">Can't be copied</p>{files(of("unavailable"))}</>}
         {problems.map((x) => <p key={x} className="warn-text">{x}</p>)}
         {!!plan.data.missingNodes?.length && <p className="warn-text">{to.name}'s ComfyUI doesn't have these nodes: {plan.data.missingNodes.join(", ")}. The model does nothing there until they are added.</p>}
-        {short && <p className="warn-text">Not enough space on {to.name}: <Size text={size(to.free!)} /> free.</p>}
+        {short && <p className="warn-text">Not enough space {folder ? <>in <code>{folder}</code></> : `on ${to.name}`}: <Size text={size(room!)} /> free.</p>}
       </>}
       <div className="dlg-actions">
         <button type="button" onClick={onCancel}>Cancel</button>
@@ -1109,6 +1120,8 @@ export function DownloadImage({ ctx }: { ctx: MCtx }) {
   const [problem, setProblem] = useState("");
   const [scanned, setScanned] = useState<HostLibrary>();
   const [uploads, setUploads] = useState<File[]>([]);
+  const [chosenFolder, setFolder] = useState<string>();
+  const folder = pickedFolder(host?.status, chosenFolder);
   const rows = useRowState();
   const [run, busy, error] = useAction();
   const [back] = useState(() => wayBack(href({ page: "models", userId, tab: "images" })));
@@ -1122,7 +1135,7 @@ export function DownloadImage({ ctx }: { ctx: MCtx }) {
   /** Makes the starter's recipe on the host; its missing parts download, and the Downloads tab shows them. */
   const install = (s: HostStarter) => void run(async () => {
     setConfirming(undefined);
-    await post(u(userId, "hosts", host!.ep.id, "starters", s.id, "install"), {});
+    await post(u(userId, "hosts", host!.ep.id, "starters", s.id, "install"), folder ? { folder } : {});
     setStarter(undefined);
     starters.reload();
     ctx.models.reload();
@@ -1132,9 +1145,9 @@ export function DownloadImage({ ctx }: { ctx: MCtx }) {
   const download = () => {
     if (!host) return;
     if (source === "upload") {
-      const why = uploadProblem(uploads, host.status!.modelsFolder.free, host.ep.name, unfinished);
+      const why = uploadProblem(uploads, freeFor(host.status!, folder), host.ep.name, unfinished);
       setProblem(why);
-      if (!why) void run(async () => { await startUploads(userId, host.ep.id, uploads); setUploads([]); ctx.toast(started(uploads.length === 1 ? uploads[0]!.name : `${uploads.length} files`, host.ep.name, true)); });
+      if (!why) void run(async () => { await startUploads(userId, host.ep.id, uploads, folder); setUploads([]); ctx.toast(started(uploads.length === 1 ? uploads[0]!.name : `${uploads.length} files`, host.ep.name, true)); });
       return;
     }
     if (source === "starters") {
@@ -1149,14 +1162,14 @@ export function DownloadImage({ ctx }: { ctx: MCtx }) {
     if (source === "url") {
       const why = linkProblem(link, sha);
       if (why) { setProblem(why); return; }
-      body = { source: "url", url: link.trim(), ...(sha.trim() ? { sha256: sha.trim() } : {}) };
+      body = { source: "url", url: link.trim(), ...(sha.trim() ? { sha256: sha.trim() } : {}), ...(folder ? { folder } : {}) };
     } else {
       const chosen = files.filter((f) => picked.has(f.path));
       const why = !found ? "Repository not looked up yet." : !chosen.length ? "No file chosen."
         : found.gated && !saved && !token.trim() ? "Repository needs a token."
-        : chosen.reduce((n, f) => n + f.size, 0) > found.free ? `Not enough space on ${host.ep.name}.` : "";
+        : chosen.reduce((n, f) => n + f.size, 0) > (folder ? freeFor(host.status!, folder) : found.free) ? `Not enough space ${folder ? `in ${folder}` : `on ${host.ep.name}`}.` : "";
       if (why || !found) { setProblem(why); return; }
-      body = { source: hub, repo: found.repo, files: chosen.map((f) => f.path) };
+      body = { source: hub, repo: found.repo, files: chosen.map((f) => f.path), ...(folder ? { folder } : {}) };
     }
     setProblem("");
     void run(async () => {
@@ -1187,6 +1200,7 @@ export function DownloadImage({ ctx }: { ctx: MCtx }) {
       {host && (
         <div className="card dl-form">
           <HostField hosts={hosts} value={host.ep.id} onChange={setHostId} />
+          {source !== "scan" && source !== "workflow" && <FolderField status={host.status!} value={folder} onChange={setFolder} />}
           <div className="seg" role="group" aria-label="Source">
             {SOURCES.map(([s, label]) => <button key={s} type="button" aria-pressed={source === s} onClick={() => { setSource(s); setProblem(""); }}>{label}</button>)}
           </div>
@@ -1217,10 +1231,10 @@ export function DownloadImage({ ctx }: { ctx: MCtx }) {
           </>}
           {source === "starters" && <>
             <ErrorText error={starters.error} />
-            {starters.data && <Starters list={starters.data[0]} added={starters.data[1]} picked={starter} setPicked={(id) => { setStarter(id); setProblem(""); }} free={host.status!.modelsFolder.free} />}
+            {starters.data && <Starters list={starters.data[0]} added={starters.data[1]} picked={starter} setPicked={(id) => { setStarter(id); setProblem(""); }} free={freeFor(host.status!, folder)} />}
           </>}
           {source === "workflow" && <WorkflowImport ctx={ctx} hostId={host.ep.id} onCancel={() => { location.hash = back; }} />}
-          {source === "upload" && <UploadFields files={uploads} setFiles={(f) => { setUploads(f); setProblem(""); }} free={host.status!.modelsFolder.free} unfinished={unfinished} />}
+          {source === "upload" && <UploadFields files={uploads} setFiles={(f) => { setUploads(f); setProblem(""); }} free={freeFor(host.status!, folder)} unfinished={unfinished} />}
           {source === "url" && <LinkFields link={link} setLink={(t) => { setLink(t); setProblem(""); }} sha={sha} setSha={setSha} />}
           {source === "scan" && <>
             <div className="row"><button type="button" disabled={busy} title={host.status!.modelsFolder.path} onClick={() => void scan()}>Scan now</button></div>
@@ -1231,7 +1245,7 @@ export function DownloadImage({ ctx }: { ctx: MCtx }) {
                   return <ReviewRow key={k} L={L} c={c} menu={rows.menu === k} setMenu={(o) => rows.setMenu(o ? k : undefined)} details={rows.details.has(k)} onDetails={() => rows.toggleDetails(k)} />;
                 })}
               </ul>
-            ) : <p className="muted">Nothing new in <code>{host.status!.modelsFolder.path}</code>.</p>)}
+            ) : <p className="muted">{foldersOf(host.status!).length > 1 ? "Nothing new in the models folders." : <>Nothing new in <code>{host.status!.modelsFolder.path}</code>.</>}</p>)}
           </>}
           {source !== "workflow" && <ErrorText error={problem || (source === "huggingface" || source === "civitai" ? look.error : "") || error} />}
           {source !== "workflow" && <div className={source === "starters" ? "row dl-foot" : "row"}>

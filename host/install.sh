@@ -12,6 +12,11 @@ Usage: host/install.sh [options]
   --lan ADDRESS        The LAN address to publish host-api on (default: detected)
   --no-lan             Don't publish on the LAN (Tailscale only)
   --models DIR         The models folder (default: /srv/models)
+  --models-extra NAME=DIR
+                       An extra models folder on another drive, read with the
+                       models folder as one (repeat for more, at most 8; the
+                       name is a label, DIR alone names it by its last part).
+                       --models-extra '' removes them all
   --vendor nvidia|amd  The GPU vendor (default: detected)
   --amd-backend rocm|vulkan
                        AMD only: ROCm (llama.cpp, vLLM and images) or Vulkan
@@ -61,6 +66,9 @@ EDGE_SUBNET=$(env_value EDGE_SUBNET)
 HOST_API_IP=$(env_value HOST_API_IP)
 LAN_GIVEN=0
 MODELS=$(env_value MODELS_DIR)
+EXTRA=$(env_value MODELS_EXTRA) EXTRA_GIVEN=0
+# The list before this run: a folder already on it gets no new marker (below).
+OLD_EXTRA=$EXTRA
 VENDOR=$(env_value GPU_VENDOR)
 AMD_BACKEND=$(env_value GPU_BACKEND)
 HSA_OVERRIDE=$(env_value HSA_OVERRIDE_GFX_VERSION)
@@ -84,6 +92,7 @@ while [[ $# -gt 0 ]]; do
     --lan) LAN=$2; WANT_LAN=1; LAN_GIVEN=1; shift ;;
     --no-lan) WANT_LAN=0; LAN= ;;
     --models) MODELS=$2; shift ;;
+    --models-extra) [[ $EXTRA_GIVEN == 1 ]] || EXTRA=; EXTRA_GIVEN=1; [[ -z $2 ]] || EXTRA+=${EXTRA:+:}$2; shift ;;
     --vendor) VENDOR=$2; shift ;;
     --amd-backend) AMD_BACKEND=$2; AMD_FLAGS=1; shift ;;
     --hsa-override) HSA_OVERRIDE=$2; AMD_FLAGS=1; [[ $HSA_OVERRIDE == none ]] && HSA_OVERRIDE=; shift ;;
@@ -333,6 +342,52 @@ ask MODELS "Models folder" "$MODELS"
 MODELS=$(cd "$MODELS" && pwd -P)
 [[ ! -L $MODELS/lyrica && ( ! -e $MODELS/lyrica || -d $MODELS/lyrica ) ]] || fail "$MODELS/lyrica must be a folder, not a link or a file."
 
+# The extra models folders (docs/briefs/models-folders.md): name=path, in order,
+# each mounted at /models-extra/<n> and read with the models folder as one.
+inside() { [[ $1 == "$2" || $1 == "${2%/}"/* ]]; } # path, folder
+# On NixOS the module's extraModelsDirs sets them (nix/host-module.nix).
+SET_BY=
+if [[ -f /etc/lyrica-host-folders ]]; then
+  nix_extra=$(tr -d '\n' </etc/lyrica-host-folders)
+  [[ $EXTRA_GIVEN == 0 ]] || say "services.lyrica-host.extraModelsDirs sets the extra models folders here: --models-extra is left out."
+  EXTRA=$nix_extra SET_BY=nixos
+fi
+EXTRA_DIRS=() EXTRA_NAMES=() checked=
+IFS=: read -r -a entries <<<"$EXTRA"
+(( ${#entries[@]} <= 8 )) || fail "at most 8 extra models folders."
+for entry in "${entries[@]}"; do
+  [[ -n $entry ]] || continue
+  if [[ $entry == *=* ]]; then name=${entry%%=*} dir=${entry#*=}
+  else dir=$entry name=$(basename "$entry" | tr 'A-Z' 'a-z' | tr -c 'a-z0-9_\n-' '-' | sed 's/^-*//' | cut -c1-32)
+  fi
+  [[ $name =~ ^[a-z0-9][a-z0-9_-]{0,31}$ ]] || fail "\"$name\" isn't a folder name: 1 to 32 of a-z, 0-9, - and _, starting with a letter or digit."
+  [[ $name != main ]] || fail "\"main\" is the models folder's own name: give $dir another."
+  [[ $dir == /* && -d $dir ]] || fail "$dir doesn't exist. Create it, or mount its drive."
+  dir=$(cd "$dir" && pwd -P)
+  [[ $dir != *[:\$\#\"\'\\]* && $dir != *[[:cntrl:]]* ]] || fail "$dir has a character .env and compose files can't hold (: \$ # \" ' or \\)."
+  [[ ! -L $dir/lyrica && ( ! -e $dir/lyrica || -d $dir/lyrica ) ]] || fail "$dir/lyrica must be a folder, not a link or a file."
+  for other in "$MODELS" "${EXTRA_DIRS[@]}"; do
+    { inside "$dir" "$other" || inside "$other" "$dir"; } && fail "$dir and $other overlap: no models folder may be inside another."
+  done
+  [[ " $checked " != *" $name "* ]] || fail "two extra models folders are named $name."
+  EXTRA_DIRS+=("$dir") EXTRA_NAMES+=("$name") checked+=" $name"
+done
+EXTRA=
+for i in "${!EXTRA_DIRS[@]}"; do EXTRA+=${EXTRA:+:}${EXTRA_NAMES[$i]}=${EXTRA_DIRS[$i]}; done
+# Which folders get a marker. Every update runs this, and a listed folder with
+# no marker is a drive that isn't mounted: its empty mount point stays
+# unmarked, so nothing fills the drive under it. Only a folder new to the list
+# gets one; MARKED is every folder that has or gets one.
+NEW_EXTRA=() MARKED=()
+for i in "${!EXTRA_DIRS[@]}"; do
+  dir=${EXTRA_DIRS[$i]}
+  if [[ -f $dir/lyrica/.lyrica-folder ]]; then MARKED+=("$i")
+  elif [[ ":$OLD_EXTRA:" == *"=$dir:"* ]]; then
+    say "Models folder ${EXTRA_NAMES[$i]} isn't mounted at $dir: mount its drive, then restart the host."
+  else NEW_EXTRA+=("$i") MARKED+=("$i")
+  fi
+done
+
 if [[ -n $TS_HOSTNAME && -z $TS_AUTHKEY && $YES == 0 && ! -f .tailscale-joined ]]; then
   read -r -s -p "Tailscale auth key for $TS_HOSTNAME (from the admin console; used once): " TS_AUTHKEY
   echo
@@ -443,6 +498,8 @@ if [[ $MAYA == 1 ]]; then
 fi
 RENDER_GID=$(getent group render 2>/dev/null | cut -d: -f3 || true)
 [[ $WANT_LAN == 1 ]] && FILES+=:compose.lan.yaml
+# The extra models folders' mounts, for the services that run here (folder_mounts, below).
+(( ${#EXTRA_DIRS[@]} )) && FILES+=:compose.folders.yaml
 [[ -n $TS_HOSTNAME ]] && FILES+=:compose.tailscale.yaml
 if [[ $TS_SSH == 1 ]]; then
   if [[ -n $TS_HOSTNAME ]]; then FILES+=:compose.tailscale-ssh.yaml
@@ -483,6 +540,7 @@ LAN_INTERFACE=$LAN_INTERFACE
 EDGE_SUBNET=$EDGE_SUBNET
 HOST_API_IP=$HOST_API_IP
 MODELS_DIR=$MODELS
+MODELS_EXTRA=$EXTRA
 GPU_VENDOR=$VENDOR
 GPU_BACKEND=$AMD_BACKEND
 HSA_OVERRIDE_GFX_VERSION=$HSA_OVERRIDE
@@ -507,6 +565,32 @@ TS_AUTHKEY=$TS_AUTHKEY
 TS_SSH=$TS_SSH
 EOF
 say "Wrote host/.env."
+
+# compose.folders.yaml: each extra models folder, read-only at /models-extra/<n>
+# in every service that mounts /models and runs here, and its lyrica/ for
+# fetch, which writes only there. A drive that isn't mounted leaves an empty
+# folder: its lyrica/ then has no marker (.lyrica-folder), so host-api reads
+# nothing from it and fetch writes nothing to it.
+READS_MODELS="host-api speech speech-qwen llamacpp vllm maya comfyui sdcpp whispercpp koharu"
+folder_mounts() {
+  local services s i
+  services=$(COMPOSE_FILE=${FILES%:compose.folders.yaml} "${COMPOSE[@]}" config --services)
+  echo "# Written by install.sh from MODELS_EXTRA; not in git."
+  echo "services:"
+  for s in $READS_MODELS; do
+    grep -qx "$s" <<<"$services" || continue
+    echo "  $s:"
+    echo "    volumes:"
+    for i in "${!EXTRA_DIRS[@]}"; do echo "      - \"${EXTRA_DIRS[$i]}:/models-extra/$((i + 1)):ro\""; done
+    [[ $s == host-api ]] && printf '    environment:\n      MODELS_EXTRA: ${MODELS_EXTRA:-}\n      MODELS_EXTRA_SET_BY: "%s"\n' "$SET_BY"
+  done
+  echo "  fetch:"
+  echo "    volumes:"
+  for i in "${!EXTRA_DIRS[@]}"; do echo "      - \"${EXTRA_DIRS[$i]}/lyrica:/models-extra/$((i + 1))/lyrica\""; done
+  echo "    environment:"
+  echo "      MODELS_EXTRA: \${MODELS_EXTRA:-}"
+}
+if (( ${#EXTRA_DIRS[@]} )); then folder_mounts > compose.folders.yaml; else rm -f compose.folders.yaml; fi
 [[ $START == 1 ]] || exit 0
 
 SUDO=()
@@ -661,6 +745,14 @@ else
 fi
 
 mkdir -p "$MODELS/lyrica"
+# Each extra folder's lyrica/, with its marker (NEW_EXTRA, above): the folder's
+# own path, which host-api and fetch check before they read or write there.
+for i in "${NEW_EXTRA[@]}"; do
+  dir=${EXTRA_DIRS[$i]}
+  "${SUDO[@]}" mkdir -p "$dir/lyrica"
+  printf '%s\n' "$dir" | "${SUDO[@]}" tee "$dir/lyrica/.lyrica-folder" >/dev/null
+  "${SUDO[@]}" chmod 644 "$dir/lyrica/.lyrica-folder"
+done
 # The images this stack's containers run now. Once the new ones answer, those
 # no container runs any more are removed (below): an update would otherwise
 # leave every image it replaced on disk. Only this stack's own images, never a
@@ -672,6 +764,10 @@ BEFORE_IMAGES=$(stack_images)
 "${COMPOSE[@]}" run --rm --no-deps -T --user 0 --cap-add CHOWN --entrypoint chown fetch 10001:10001 /models/lyrica
 # The model servers run as other users and read it: 755, whatever the umask made it.
 "${COMPOSE[@]}" run --rm --no-deps -T --entrypoint chmod fetch 755 /models/lyrica
+for i in "${MARKED[@]}"; do
+  "${COMPOSE[@]}" run --rm --no-deps -T --user 0 --cap-add CHOWN --entrypoint chown fetch 10001:10001 "/models-extra/$((i + 1))/lyrica"
+  "${COMPOSE[@]}" run --rm --no-deps -T --entrypoint chmod fetch 755 "/models-extra/$((i + 1))/lyrica"
+done
 # A service the compose files now turn off (compose.novllm.yaml's vLLM,
 # compose.sdcpp.yaml's ComfyUI, SGLang, which the host no longer runs) keeps its container from an earlier install:
 # remove it, so its image goes with the others below.

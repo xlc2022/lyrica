@@ -2,6 +2,7 @@
 // (a preset file plus /models/load and /models/unload), and vLLM through a
 // small supervisor that starts and stops one server per GPU as a file says.
 // Never the Docker socket.
+import { modelAt, type ModelsAt } from "./folders.ts";
 import { createHash, randomUUID } from "node:crypto";
 import { mkdirSync, readFileSync, readdirSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -122,7 +123,7 @@ class Templates {
 export interface LlamaCppOptions {
   url: string; // the router, e.g. http://llamacpp:8080
   serving: string; // folder shared read-only with the router
-  models: string; // the models folder as the router sees it
+  models: ModelsAt; // the models folder as the router sees it, or a lookup from ID to path
   device: (gpu: number) => string; // CUDA0, ROCm0, Vulkan0
   loadTimeoutMs?: number;
   /** Longest wait, in ms, for the router to measure a model's memory. */
@@ -164,7 +165,7 @@ export class LlamaCpp implements Backend {
     const lines = ["version = 1", "", "[*]", "jinja = true", "no-webui = true", ...(cacheRam > CACHE_RAM_DEFAULT ? [`cache-ram = ${cacheRam}`] : []), "slot-save-path = /tmp", ""];
     this.templates.begin();
     for (const { model, at, settings: s } of this.placed.values()) {
-      lines.push(`[${model.id}]`, `model = ${this.o.models}/${model.id}`, `device = ${at.gpus.map(this.o.device).join(",")}`);
+      lines.push(`[${model.id}]`, `model = ${modelAt(this.o.models, model.id)}`, `device = ${at.gpus.map(this.o.device).join(",")}`);
       if (at.split) lines.push("split-mode = layer", `tensor-split = ${at.split.map((r) => +r.toFixed(3)).join(",")}`);
       else lines.push("split-mode = none");
       lines.push(`c = ${servedContext(model, s)}`);
@@ -193,12 +194,12 @@ export class LlamaCpp implements Backend {
       else if (at.gpus.some(this.o.cmp)) lines.push(`ubatch-size = ${Math.min(s.batchSize ?? 2048, 2048)}`);
       if (s.chatTemplate) lines.push(`chat-template-file = ${this.templates.write(s.chatTemplate)}`);
       if (model.kind === "embedding") lines.push("embeddings = true");
-      if (usesVision(model, s)) lines.push(`mmproj = ${this.o.models}/${model.mmproj}`);
+      if (usesVision(model, s)) lines.push(`mmproj = ${modelAt(this.o.models, model.mmproj!)}`);
       // LoRA adapters with their strengths, in order: a request's `lora` names them by that order.
-      if (model.loras?.length) lines.push(`lora-scaled = ${model.loras.map((l) => `${this.o.models}/${l.file}:${l.strength}`).join(",")}`);
+      if (model.loras?.length) lines.push(`lora-scaled = ${model.loras.map((l) => `${modelAt(this.o.models, l.file)}:${l.strength}`).join(",")}`);
       // Multi-token prediction: llama.cpp drafts with the model's MTP layers, or with its MTP file.
       if (usesMtp(model, s)) {
-        if (model.mtp) lines.push(`model-draft = ${this.o.models}/${model.mtp}`);
+        if (model.mtp) lines.push(`model-draft = ${modelAt(this.o.models, model.mtp)}`);
         lines.push("spec-type = draft-mtp", `spec-draft-n-max = ${s.draftMax ?? 2}`);
       }
       lines.push("");
@@ -429,7 +430,7 @@ export interface VllmOptions {
   /** Base URL with a {port} placeholder, e.g. http://vllm:{port} */
   url: string;
   serving: string;
-  models: string;
+  models: ModelsAt;
   basePort?: number;
   loadTimeoutMs?: number;
   /** The supervisor's report of servers that exited. */
@@ -474,7 +475,7 @@ export class Vllm implements Backend {
     this.templates.begin();
     for (const { model: m, at, settings: s, port, attempt } of placed.values()) {
       servers[m.id] = {
-        model: `${this.o.models}/${m.id}`, name: m.id, attempt, port, gpus: at.gpus, embedding: m.kind === "embedding",
+        model: modelAt(this.o.models, m.id), name: m.id, attempt, port, gpus: at.gpus, embedding: m.kind === "embedding",
         // Maya picks its engine by it (deepseek41: maya-ds4; glm-dsa: maya).
         architecture: m.architecture ?? null,
         toolCallParser: m.kind === "chat" ? m.toolCallParser ?? null : null,

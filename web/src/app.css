@@ -604,6 +604,14 @@ button.jump-latest { background: var(--panel); box-shadow: 0 2px 12px rgb(0 0 0 
 .drawer-body > .group:has(+ .group) { border-bottom: 1px solid var(--line); padding-bottom: 16px; }
 .drawer select { border-color: transparent; background-color: var(--tool); text-overflow: ellipsis; }
 .drawer select:hover:enabled { border-color: var(--edge); }
+/* A host's models folders in its Edit drawer: name, free space and Remove on one line, the path under them. */
+.folders { display: grid; gap: 16px; }
+.folder-row { display: grid; grid-template-columns: minmax(0, 1fr) auto var(--tap); gap: 4px 6px; align-items: center; }
+.folder-row .folder-path { grid-column: 1 / -1; }
+.folder-main { font-size: 14px; padding-left: 2px; }
+.folder-free { font-size: 12px; color: var(--muted); white-space: nowrap; }
+.folders .muted, .folders .warn-text { margin: 0; font-size: 13px; }
+.folders button.add { min-height: var(--tap); }
 .drawer-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: end; gap: 8px; }
 .drawer-form > .drawer-foot, .drawer > .drawer-foot { padding: 12px var(--pad) max(12px, env(safe-area-inset-bottom)); border-top: 1px solid var(--line); }
 .drawer-foot:empty { display: none; }
