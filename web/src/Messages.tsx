@@ -1314,7 +1314,7 @@ function FromThread({ text, from, env, n }: { text: string; from: { kind: "paren
           <div ref={body} className="body prose" data-clamped={more ? undefined : ""}>
             {forward ? (
               <>
-                <div className="suggestion-request"><span className="muted">The person's words</span><div>{forward.words}</div></div>
+                <div className="suggestion-request"><span className="muted">{env.you}</span><div>{forward.words}</div></div>
                 {forward.note && <AgentProse text={forward.note} env={env} elsewhere />}
               </>
             ) : <AgentProse text={text} env={env} elsewhere />}

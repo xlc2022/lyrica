@@ -787,7 +787,7 @@ test("the project chat forwards the person's words to a thread, shown as theirs 
   const view = phone(page) ? page : page.getByRole("complementary", { name: "Garden beds" });
   await view.getByRole("button", { name: /^Forwarded from/ }).click();
   const block = view.locator(".from-thread .body").last();
-  await expect(block.locator(".suggestion-request")).toContainText("The person's words");
+  await expect(block.locator(".suggestion-request")).toContainText("Ada");
   await expect(block.locator(".suggestion-request")).toContainText("raised beds after all, cedar not pine");
   await expect(block).toContainText("They changed their mind since the brief.");
   await expect(block).not.toContainText("forwarded from the project chat:");
