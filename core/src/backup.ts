@@ -63,7 +63,6 @@ const ENDPOINT_TABLES: BackupTable[] = [
 ];
 const MODEL_TABLES: BackupTable[] = [
   { name: "offering_settings", pk: ["offering"] },
-  { name: "model_groups", pk: ["id"] },
 ];
 /** A user's network defaults may name credentials in a host; nothing else in them is secret. */
 const bypassToAuto = (value: string) => (value === "bypass" ? "auto" : value);

@@ -3,7 +3,7 @@ import { EventEmitter } from "node:events";
 import { posix } from "node:path";
 import type { AgentSession, ExtensionFactory, SessionEntry } from "@earendil-works/pi-coding-agent";
 import {
-  DelegationStore, isRestricted, sandboxHas, sandboxTools, LIVE_STATUSES, claudePlanModel, isClaudeModel, latestPersonWords, matchModel, namedOutright, refId, renderThreadMentions, sameModelName, singledOut, unmatched,
+  DelegationStore, isRestricted, sandboxHas, sandboxTools, LIVE_STATUSES, claudePlanModel, isClaudeModel, latestPersonWords, matchModel, namedOutright, renderThreadMentions, sameModelName, singledOut, unmatched,
   type CallContext, type CouncilSpec, type Grant, type LoopSpec, type Memory, type ModelRef, type Models, type Pool, type PoolStore, type Role,
   type ExecutionTarget, type Step, type SubagentRecord, type SubagentStatus, type Tier, type Usage, type User, type Users, type Workflow, type WorkflowSpec, type Workspace,
 } from "@lyrica/core";
@@ -931,8 +931,8 @@ export class Delegation {
   private async council(run: Run, spec: CouncilSpec, narrowing: Narrowing): Promise<string> {
     const userId = run.parent.user.id;
     const refs = spec.models?.length ? spec.models.map((m) => this.named(run, m)) : this.councilModels(run);
-    const label = (ref: ModelRef) => this.o.models.label(userId, refId(ref)) ?? refId(ref);
-    const answers = await Promise.allSettled(refs.map((ref) => this.single(run, { task: spec.question, role: "oracle", model: refId(ref) }, narrowing)));
+    const label = (ref: ModelRef) => this.o.models.label(userId, ref.offeringId) ?? ref.offeringId;
+    const answers = await Promise.allSettled(refs.map((ref) => this.single(run, { task: spec.question, role: "oracle", model: ref.offeringId }, narrowing)));
     if (run.abort.signal.aborted) throw stopped(run.abort.signal);
     const got = answers.map((a, i) => ({ model: label(refs[i]!), text: a.status === "fulfilled" ? a.value : undefined })).filter((a) => a.text !== undefined);
     if (!got.length) throw new Error(`no member of the council answered: ${(answers.find((a) => a.status === "rejected") as PromiseRejectedResult).reason.message}`);
@@ -971,7 +971,7 @@ export class Delegation {
       }
       ref = { offeringId: m.model.id };
     }
-    const picked = list.find((x) => x.id === refId(ref));
+    const picked = list.find((x) => x.id === ref.offeringId);
     if (!fresh || !picked || picked.local) return ref;
     // A Claude served by an endpoint (Anthropic's API, OpenRouter) spends the user's money, where the Claude plan doesn't:
     // in words it runs only when the person's own words single it out; naming it outright says the agent checked.
@@ -1083,7 +1083,7 @@ export class Delegation {
     // Refuse a model before anything is written.
     if ("tier" in pick) models.resolveModel(`subagent.${pick.tier}`, parentCall);
     else if ("offeringId" in pick.model && !models.allowed(parentCall).some((a) => a.offerings.some((m) => "offeringId" in pick.model && m.id === pick.model.offeringId))) {
-      throw new Error(`${models.label(parent.user.id, refId(pick.model)) ?? refId(pick.model)} isn't one of this thread's models`);
+      throw new Error(`${models.label(parent.user.id, pick.model.offeringId) ?? pick.model.offeringId} isn't one of this thread's models`);
     }
     if (run.budget.left <= 0) throw new Error(`this request has already started ${this.limits.runsPerRequest} subagents`);
     run.budget.left--;
@@ -1215,7 +1215,7 @@ export class Delegation {
       this.store.record(parent.user.id, {
         pool: parent.pool, thread: child.id, run: run.id, parent: parent.threadId, role: sub.role.name, model: sub.model, ...(offeringId ? { offeringId } : {}),
         background: run.background, status: "running", startedAt: new Date().toISOString(),
-        pick: "model" in pick ? { model: refId(pick.model) } : pick, narrowing: compact(narrowing),
+        pick: "model" in pick ? { model: pick.model.offeringId } : pick, narrowing: compact(narrowing),
       });
     }
     sub.emit({ type: "started", role: sub.role.name, model: sub.model, title: child.title ?? "" });
