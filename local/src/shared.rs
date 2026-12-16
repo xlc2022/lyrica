@@ -72,6 +72,18 @@ pub fn files_in(group: &str, key: &str) -> &'static str {
     SHARED["files"][group][key].as_str().unwrap_or_else(|| panic!("web/src/shared.json has no files.{group}.{key}"))
 }
 
+/// A word of the sidebar's search (web/src/shared.json `sidebar`):
+/// search, searchHint, nothing.
+pub fn sidebar(key: &str) -> &'static str {
+    word("sidebar", key)
+}
+
+/// A word of pairing with a host (web/src/shared.json `pairing`):
+/// addresses, code, pair, pairAgain, fingerprint.
+pub fn pairing(key: &str) -> &'static str {
+    word("pairing", key)
+}
+
 /// The context meter's word.
 pub fn context() -> &'static str {
     word("context", "label")
@@ -104,6 +116,12 @@ mod tests {
         }
         for k in ["newest", "oldest", "name"] {
             files_in("sorts", k);
+        }
+        for k in ["search", "searchHint", "nothing"] {
+            sidebar(k);
+        }
+        for k in ["addresses", "code", "pair", "pairAgain", "fingerprint"] {
+            pairing(k);
         }
         reasoning(false);
         model_search(2);

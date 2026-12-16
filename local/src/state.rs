@@ -51,6 +51,9 @@ pub struct Settings {
     /// The system prompt each new chat starts with (Settings → Models).
     #[serde(default)]
     pub system_prompt: String,
+    /// The sidebar's width as last dragged, 200 to 440 px.
+    #[serde(default)]
+    pub sidebar_width: Option<f32>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]

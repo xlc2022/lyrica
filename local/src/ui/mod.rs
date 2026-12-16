@@ -10,6 +10,7 @@ pub mod markdown;
 pub mod media;
 pub mod pdf;
 pub mod settings;
+pub mod sidebar;
 pub mod translate;
 pub mod viewer;
 pub mod widgets;
@@ -20,7 +21,7 @@ use std::sync::Arc;
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::time::{Duration, Instant};
 
-use egui::{Align, Layout, RichText, Ui, vec2};
+use egui::{RichText, Ui, vec2};
 use serde_json::Value;
 
 use crate::agent;
@@ -44,6 +45,8 @@ pub enum Msg {
     PassChanged(Result<(), String>),
     /// The name of a host unpaired here that couldn't be told.
     StillPaired(String),
+    /// Messages found for a sidebar search: the query and its hits.
+    Search(String, Vec<sidebar::Hit>),
 }
 
 /// Sends a `Msg` and wakes the window.
@@ -85,6 +88,7 @@ pub struct Session {
     pub view: View,
     pub chats: HashMap<String, chat::ChatView>,
     pub settings: settings::Drawer,
+    pub sidebar: sidebar::Sidebar,
     pub files: files::FilesView,
     pub viewer: Option<viewer::Viewer>,
     pub images: images::ImagesView,
@@ -165,7 +169,15 @@ pub fn short(id: &str) -> String {
         return "Headless Koharu".into();
     }
     let last = id.rsplit('/').next().unwrap_or(id);
-    last.strip_suffix(".gguf").unwrap_or(last).to_string()
+    // As the web's shortModel: drop a weights suffix, any case.
+    let cut = [".gguf", ".safetensors", ".bin"].iter().find_map(|x| {
+        let n = last.len().checked_sub(x.len())?;
+        (last.is_char_boundary(n) && last[n..].eq_ignore_ascii_case(x)).then_some(n)
+    });
+    match cut {
+        Some(0) | None => last.to_string(),
+        Some(n) => last[..n].to_string(),
+    }
 }
 
 impl Session {
@@ -308,6 +320,7 @@ impl App {
                 view: first.map(View::Chat).unwrap_or(View::Images),
                 chats: HashMap::new(),
                 settings: settings::Drawer::default(),
+                sidebar: sidebar::Sidebar::default(),
                 files: files::FilesView::default(),
                 viewer: None,
                 images: images::ImagesView::default(),
@@ -395,6 +408,7 @@ impl App {
             Msg::Translate(m) => translate::handle(s, m),
             Msg::PassChanged(r) => settings::pass_changed(s, r),
             Msg::StillPaired(name) => s.settings.still_paired.push(name),
+            Msg::Search(q, hits) => sidebar::found(s, q, hits),
             Msg::Opened(_) => {}
         }
     }
@@ -471,81 +485,10 @@ impl App {
     }
 
     fn sidebar(&mut self, ui: &mut Ui) {
-        let c = w::p(ui);
         let folder = self.folder.display().to_string();
-        let Some(s) = self.session.as_mut() else {
-            return;
-        };
-        egui::Panel::left("sidebar")
-            .exact_size(260.0)
-            .resizable(false)
-            .frame(egui::Frame::new().fill(c.side).inner_margin(egui::Margin::symmetric(8, 12)).stroke(egui::Stroke::new(1.0, c.line)))
-            .show(ui, |ui| {
-                ui.spacing_mut().item_spacing.y = 2.0;
-                ui.horizontal(|ui| {
-                    ui.add_space(10.0);
-                    ui.label(RichText::new("Lyrica Local").font(theme::semibold(theme::CHAT)));
-                });
-                ui.add_space(10.0);
-                if nav(ui, Some("plus"), "New chat", false).clicked() {
-                    chat::new_chat(s);
-                }
-                for (v, icon, label) in
-                    [(View::Images, "image", "Images"), (View::Translate, "translate", "Translate"), (View::Files, "folder", "Files")]
-                {
-                    if nav(ui, Some(icon), label, s.view == v && s.viewer.is_none()).clicked() {
-                        s.view = v;
-                        s.viewer = None;
-                    }
-                }
-                ui.add_space(12.0);
-                ui.horizontal(|ui| {
-                    ui.add_space(10.0);
-                    w::eyebrow(ui, "Chats");
-                });
-                let foot = 52.0;
-                let chats = s.store.state().chats.clone();
-                egui::ScrollArea::vertical().max_height(ui.available_height() - foot).auto_shrink([false, false]).show(ui, |ui| {
-                    for meta in chats.iter() {
-                        let on = s.view == View::Chat(meta.id.clone()) && s.viewer.is_none();
-                        let working = s.chats.get(&meta.id).map(|v| v.live.is_some()).unwrap_or(false);
-                        let r = nav(ui, None, &meta.title, on);
-                        if r.clicked() {
-                            s.view = View::Chat(meta.id.clone());
-                            s.viewer = None;
-                        }
-                        let r = if working {
-                            ui.painter().circle_filled(egui::pos2(r.rect.right() - 12.0, r.rect.center().y), 4.0, c.info);
-                            r.on_hover_text("Working")
-                        } else {
-                            r
-                        };
-                        r.context_menu(|ui| {
-                            if ui.button("Rename…").clicked() {
-                                s.rename = Some((meta.id.clone(), meta.title.clone()));
-                                ui.close();
-                            }
-                            if ui.button(RichText::new("Delete…").color(c.danger)).clicked() {
-                                s.delete_chat = Some(meta.id.clone());
-                                ui.close();
-                            }
-                        });
-                    }
-                });
-                ui.with_layout(Layout::bottom_up(Align::Min), |ui| {
-                    ui.horizontal(|ui| {
-                        ui.add_space(10.0);
-                        ui.add(egui::Label::new(w::mono(ui, &folder).color(c.muted).size(theme::CAPTION)).truncate())
-                            .on_hover_text(&folder);
-                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                            if w::icon_button(ui, "gear", "Settings").clicked() {
-                                s.settings.open = !s.settings.open;
-                            }
-                        });
-                    });
-                    ui.separator();
-                });
-            });
+        if let Some(s) = self.session.as_mut() {
+            sidebar::show(s, ui, &folder, &self.waker);
+        }
     }
 
     fn dialogs(&mut self, ui: &mut Ui) {

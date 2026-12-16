@@ -1264,7 +1264,7 @@ function HostCard({ ctx, ep, host, others, onVoice, onEdit }: { ctx: MCtx; ep: E
     if (p) ctx.models.set({ ...p, hosts: p.hosts.map((h) => (h.endpointId === ep.id ? { endpointId: ep.id, status: next } : h)) });
   });
   const updateItem = { label: "Update…", onPick: () => setConfirming(true), ...("why" in can ? { disabled: true, title: can.why } : {}) };
-  const menu = revoked ? actions.items : [updateItem, actions.items[0]!, { label: "Pair again…", onPick: pairAgain }, ...actions.items.slice(1)];
+  const menu = revoked ? actions.items : [updateItem, actions.items[0]!, { label: SHARED_UI.pairing.pairAgain, onPick: pairAgain }, ...actions.items.slice(1)];
   const failed = status?.update?.state === "failed" ? status.update : undefined;
   const addresses = ep.addresses ?? [];
   const why = status?.update && !status.update.available ? status.update.reason : undefined;
@@ -1277,7 +1277,7 @@ function HostCard({ ctx, ep, host, others, onVoice, onEdit }: { ctx: MCtx; ep: E
         {editable && (
           <div className="actions">
             {revoked
-              ? <button type="button" className="sm" onClick={pairAgain}>Pair again…</button>
+              ? <button type="button" className="sm" onClick={pairAgain}>{SHARED_UI.pairing.pairAgain}</button>
               : <PauseButton ctx={ctx} ep={ep} host={host} />}
             <button type="button" className="sm" onClick={onEdit}>Edit</button>
             <RowMenu label={`Actions for ${ep.name}`} items={menu} />
@@ -1853,20 +1853,20 @@ function AddHost({ ctx, again }: { ctx: MCtx; again?: string }) {
           <fieldset className="stack" disabled={busy || !!paired}>
             {!known && <>
               <label className="field"><span>Name</span><input value={name} autoFocus onChange={(e) => setName(e.target.value)} /></label>
-              <label className="field"><span>Addresses</span><textarea className="mono" rows={3} autoCapitalize="none" placeholder={"192.168.1.40\nblackwell.tailnet.ts.net"} value={addresses} onChange={(e) => setAddresses(e.target.value)} /></label>
+              <label className="field"><span>{SHARED_UI.pairing.addresses}</span><textarea className="mono" rows={3} autoCapitalize="none" placeholder={"192.168.1.40\nblackwell.tailnet.ts.net"} value={addresses} onChange={(e) => setAddresses(e.target.value)} /></label>
             </>}
-            <label className="field"><span>Pairing code</span><input className="mono" autoComplete="off" autoCapitalize="none" autoFocus={!!known} value={code} onChange={(e) => setCode(e.target.value)} /></label>
+            <label className="field"><span>{SHARED_UI.pairing.code}</span><input className="mono" autoComplete="off" autoCapitalize="none" autoFocus={!!known} value={code} onChange={(e) => setCode(e.target.value)} /></label>
             {!known && ctx.user.admin && <Switch label="Shared" hint="Usable by every user on this server" checked={shared} onChange={setShared} />}
           </fieldset>
           <ErrorText error={error} />
           <div className="row">
-            <button className={paired ? "" : "primary"} disabled={busy || !!paired || !ready}>Pair</button>
+            <button className={paired ? "" : "primary"} disabled={busy || !!paired || !ready}>{SHARED_UI.pairing.pair}</button>
             {!paired && <button type="button" onClick={() => go({ page: "models", userId, tab: "hosts" })}>Cancel</button>}
           </div>
         </form>
         {paired && (
           <section className="step" aria-labelledby="h-fingerprint">
-            <h2 id="h-fingerprint" className="eyebrow">Fingerprint</h2>
+            <h2 id="h-fingerprint" className="eyebrow">{SHARED_UI.pairing.fingerprint}</h2>
             <p className="fingerprint mono" data-fingerprint>{paired.fingerprint}</p>
             <p className="meta">{plural(paired.models.length, "model", "models")}</p>
             <a href={back}>Hosts and endpoints</a>
