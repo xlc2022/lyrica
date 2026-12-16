@@ -1,7 +1,7 @@
 import type { BeforeAgentStartEvent, BuildSystemPromptOptions, ExtensionCommandContext, ExtensionContext, ExtensionFactory } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
 import { isThreadView, type CallContext, type Interface, type Persona, type Pool, type PoolView, type Profile, type User } from "@lyrica/core";
-import { assemble, turnTime, type Budgets, type Section } from "./assemble.ts";
+import { assemble, DEFAULT_BUDGETS, turnTime, type Budgets, type Section } from "./assemble.ts";
 import { dropNudges, frameMidTurn, contextLines, registerContext, type ContextMeter } from "./context.ts";
 import { setToolsOff } from "./gate.ts";
 import { earlierText, hiddenBy, keptFrom, memorySections, type MemoryContext } from "./memory.ts";
@@ -163,7 +163,7 @@ export function createLyricaExtension(thread: ThreadContext, opts: LyricaOptions
       }
       // A thread with a repository gets the coding context from its first turn; lyricad decides, never the model.
       const code = await opts.repository?.() ?? false;
-      const memory = await memorySections(view, startText(event), { ...who(), projectThreads: opts.projectThreads, rerank: opts.rerank, recall: opts.autoRecall !== false && firstMessage(event, ctx.sessionManager?.getBranch() ?? []) });
+      const memory = await memorySections(view, startText(event), { ...who(), projectThreads: opts.projectThreads, rerank: opts.rerank, recallBudget: (opts.budgets ?? DEFAULT_BUDGETS).recall, recall: opts.autoRecall !== false && firstMessage(event, ctx.sessionManager?.getBranch() ?? []) });
       // An unlogged thread isn't offered remember at all.
       if (opts.memoryTools !== "read") setToolsOff(pi, ctx, "unlogged", memory.notice ? ["remember", ...(saving ? ["save_skill"] : [])] : []);
       const { customPrompt, sections, topics: topicTexts, turn, report } = assemble(
@@ -217,7 +217,8 @@ export function createLyricaExtension(thread: ThreadContext, opts: LyricaOptions
       }
 
       if (opts.debugPrompt) showDebug(ctx, topics, report, `${event.systemPrompt}\n\n--- this turn ---\n${full}`);
-      return { message: { customType: TURN_MESSAGE, content: full, display: false, details: { told: routed.told } } };
+      // What automatic recall showed, by ID, for the "Recalled" marker (lyricad's turnRecall) and the eval.
+      return { message: { customType: TURN_MESSAGE, content: full, display: false, details: { told: routed.told, ...(memory.recalled ? { recalled: memory.recalled } : {}) } } };
     });
   };
 }
