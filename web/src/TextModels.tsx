@@ -331,7 +331,7 @@ function Detail({ L, e, group }: { L: Lib; e: Entry; group?: GroupInfo }) {
               const sameFile = order === undefined && !!group && !!digest(c.offeringId) && group.members.some((m) => digest(m) === digest(c.offeringId));
               const menu = [
                 ...(order === undefined && e.copies.length > 1 && own ? [{ label: "Not this model", onPick: () => void separate(c, true) }] : []),
-                ...(c.downloaded && host && own ? [{ label: "Delete from host…", danger: true, onPick: () => L.onDelete(e, c) }] : []),
+                ...(host && own ? [{ label: "Delete from host…", danger: true, onPick: () => L.onDelete(e, c) }] : []),
               ];
               const canAdd = order === undefined && editGroup && !c.flagged && (!group!.shared || c.shared);
               const cap = [

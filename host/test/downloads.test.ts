@@ -1,5 +1,5 @@
 import http from "node:http";
-import { mkdtempSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, unlinkSync, writeFileSync } from "node:fs";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -14,6 +14,7 @@ import { fetchServer } from "../src/fetch/server.ts";
 import { ggufBytes } from "../src/gguf.ts";
 import { Runtime } from "../src/runtime.ts";
 import { Scheduler } from "../src/scheduler.ts";
+import type { Updates } from "../src/updates.ts";
 import { FakeBackend, FakeGpus, TOKEN, fakeHub } from "./fakes.ts";
 import { call, lyrica, pair, startHost } from "./helpers.ts";
 
@@ -22,7 +23,7 @@ afterEach(async () => {
   for (const o of open.splice(0)) await o.close();
 });
 
-async function stack(opts: Parameters<typeof fakeHub>[0] = {}) {
+async function stack(opts: Parameters<typeof fakeHub>[0] = {}, updates?: ConstructorParameters<typeof Downloads>[0]["updates"]) {
   const hub = await fakeHub(opts);
   // The hub serves a real GGUF header, so the scan finds a model.
   hub.files["model-Q4_K_M.gguf"] = Buffer.concat([ggufBytes({ "general.architecture": "llama", "llama.context_length": 4096, "general.basename": "Tiny", "tokenizer.ggml.model": "gpt2" }), Buffer.alloc(1000)]);
@@ -47,7 +48,7 @@ async function stack(opts: Parameters<typeof fakeHub>[0] = {}) {
   const backend = new FakeBackend(gpus);
   const scheduler = new Scheduler({ monitor: gpus, backends: { llamacpp: backend, vllm: backend }, state: h.host.state, log });
   h.host.runtime = new Runtime({ scheduler, modelsDir: models, state: h.host.state, log });
-  h.host.downloads = new Downloads({ url: fetchUrl, runtime: h.host.runtime, log });
+  h.host.downloads = new Downloads({ url: fetchUrl, runtime: h.host.runtime, log, models, ...(updates ? { updates } : {}) });
   await h.host.downloads.start();
   await h.host.runtime.start();
 
@@ -109,6 +110,29 @@ describe("downloads through host-api", () => {
     expect(lan).toMatchObject({ state: "failed", error: "192.168.1.20 is a private or local address, which downloads may not use." });
   });
 
+  it("lists and deletes a model put in the shared folder by hand, all its shards, through the updater, and nothing else", async () => {
+    const asked: string[] = [];
+    // The updater as root: deletes what it is asked (update.sh's checks have their own test).
+    let modelsDir = "";
+    const updates = { deleteFile: async (path: string) => { asked.push(path); unlinkSync(join(modelsDir, path)); } } as unknown as Updates;
+    const s = await stack({}, updates);
+    modelsDir = s.models;
+    const header = ggufBytes({ "general.architecture": "llama", "llama.context_length": 4096, "general.basename": "Hand", "tokenizer.ggml.model": "gpt2", "split.count": 2 });
+    mkdirSync(join(s.models, "lmstudio"));
+    writeFileSync(join(s.models, "lmstudio", "Hand-00001-of-00002.gguf"), Buffer.concat([header, Buffer.alloc(100)]));
+    writeFileSync(join(s.models, "lmstudio", "Hand-00002-of-00002.gguf"), Buffer.alloc(100));
+    writeFileSync(join(s.models, "lmstudio", "notes.txt"), "theirs");
+    expect((await s.api("/host/v1/scan", { method: "POST" })).status).toBe(200);
+    const id = "lmstudio/Hand-00001-of-00002.gguf";
+    const listed = (await s.api(`/host/v1/models/files?model=${encodeURIComponent(id)}`)).body.files;
+    expect(listed.map((f: { path: string; downloaded: boolean }) => [f.path, f.downloaded])).toEqual([[id, false], ["lmstudio/Hand-00002-of-00002.gguf", false]]);
+    const deleted = await s.api(`/host/v1/models/files?model=${encodeURIComponent(id)}`, { method: "DELETE" });
+    expect(deleted.body).toEqual({ deleted: [id, "lmstudio/Hand-00002-of-00002.gguf"], unloaded: [] });
+    expect(asked).toEqual([id, "lmstudio/Hand-00002-of-00002.gguf"]);
+    expect(existsSync(join(s.models, "lmstudio", "notes.txt"))).toBe(true);
+    expect((await s.api("/host/v1/models")).body.models).toEqual([]);
+  });
+
   it("unloads a loaded model before deleting its file, and refuses one in use", async () => {
     const s = await stack();
     await s.api("/host/v1/downloads", { body: { source: "huggingface", repo: "org/repo", files: ["model-Q4_K_M.gguf"] } });
@@ -121,19 +145,19 @@ describe("downloads through host-api", () => {
     let release: (() => void) | undefined;
     const busy = s.host.runtime!.scheduler.run(model, "chat", () => new Promise<void>((r) => (release = r)));
     while (!release) await new Promise((r) => setTimeout(r, 10));
-    const refused = await s.api(`/host/v1/files?path=${encodeURIComponent(id)}`, { method: "DELETE" });
+    const refused = await s.api(`/host/v1/models/files?model=${encodeURIComponent(id)}`, { method: "DELETE" });
     expect(refused.body.error.code).toBe("in_use");
     release();
     await busy;
 
-    const deleted = await s.api(`/host/v1/files?path=${encodeURIComponent(id)}`, { method: "DELETE" });
-    expect(deleted.body).toEqual({ deleted: id, unloaded: [id] });
+    const deleted = await s.api(`/host/v1/models/files?model=${encodeURIComponent(id)}`, { method: "DELETE" });
+    expect(deleted.body).toEqual({ deleted: [id], unloaded: [id] });
     expect(s.backend.calls).toContain(`unload ${id}`);
     expect((await s.api("/host/v1/models")).body.models).toEqual([]);
     expect((await s.api("/host/v1/files")).body.files).toEqual([]);
 
-    const outside = await s.api(`/host/v1/files?path=${encodeURIComponent("lyrica/../x.gguf")}`, { method: "DELETE" });
-    expect(outside.body.error).toEqual({ code: "refused", message: "That path is outside the host's downloads." });
+    const unknown = await s.api(`/host/v1/models/files?model=${encodeURIComponent("lyrica/../x.gguf")}`, { method: "DELETE" });
+    expect(unknown.body.error).toEqual({ code: "not_found", message: "No such model." });
   });
 
   it("fills a downloaded model's recommended context from its base model's card, and looks up again on request", async () => {
@@ -192,7 +216,7 @@ describe("downloads through host-api", () => {
     expect((await s.api("/host/v1/files")).body.files).toEqual([expect.objectContaining({ path: "lyrica/upload/mine.gguf", source: "upload", verified: false })]);
     expect((await s.api("/host/v1/uploads", { body: { name: "mine.gguf", size: file.length } })).body.error.message).toContain("already on this host");
     // It is deleted like any download.
-    expect((await s.api(`/host/v1/files?path=${encodeURIComponent("lyrica/upload/mine.gguf")}`, { method: "DELETE" })).body.deleted).toBe("lyrica/upload/mine.gguf");
+    expect((await s.api(`/host/v1/models/files?model=${encodeURIComponent("lyrica/upload/mine.gguf")}`, { method: "DELETE" })).body.deleted).toEqual(["lyrica/upload/mine.gguf"]);
   });
 
   it("deletes an upload that isn't what its name says, and cancels one part way", async () => {

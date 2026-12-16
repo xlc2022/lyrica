@@ -93,10 +93,46 @@ rgit() { git --git-dir="$REPO" "$@"; }
 
 # An update names a tag, a commit (Lyrica's latest merge), or both (the
 # tag's commit must be that one); a models folder comes alone.
+# A person's Delete of a model file outside lyrica/ (fetch can write only
+# there): host-api names it in inbox/delete.json; root checks it again
+# (relative, inside the models folder, no symlink on the way, a regular file)
+# and answers in status/delete.json with the request's id. Nothing else runs.
+delete_request() {
+  local f=$UPDATE/inbox/delete.json id path models dir rel at part err=
+  [ -e "$f" ] || [ -L "$f" ] || return 0
+  if [ -L "$f" ] || [ ! -f "$f" ] || [ "$(stat -c %s "$f")" -gt 8192 ]; then rm -f -- "$f"; say "refused a malformed delete request"; return 0; fi
+  id=$(jq -r '.id // empty' "$f" 2>/dev/null || true)
+  path=$(jq -r '.path // empty' "$f" 2>/dev/null || true)
+  rm -f -- "$f"
+  [[ $id =~ ^[0-9a-f-]{36}$ ]] || { say "refused a delete request with no id"; return 0; }
+  dir=$(cat "$UPDATE/current" 2>/dev/null || true)
+  models=$(sed -n 's/^MODELS_DIR=//p' "$dir/.env" 2>/dev/null | tail -n 1)
+  if [ -z "$models" ] || [ ! -d "$models" ]; then err="The host's models folder isn't known."
+  elif [ -z "$path" ] || [ "${#path}" -gt 4096 ] || [[ $path == /* ]] || [[ $path == *$'\n'* ]] || [[ $path =~ [[:cntrl:]] ]]; then err="That path is outside the models folder."
+  else
+    at=${models%/}
+    IFS=/ read -r -a rel <<<"$path"
+    for part in "${rel[@]}"; do
+      if [ -z "$part" ] || [ "$part" = . ] || [ "$part" = .. ]; then err="That path is outside the models folder."; break; fi
+      at=$at/$part
+      if [ -L "$at" ]; then err="That path is outside the models folder."; break; fi
+    done
+    if [ -z "$err" ] && [ ! -f "$at" ]; then err="That isn't a file."; fi
+    # Resolved again just before it goes: still under the folder.
+    if [ -z "$err" ] && [[ $(realpath -e -- "$at" 2>/dev/null) != "$(realpath -e -- "$models")"/* ]]; then err="That path is outside the models folder."; fi
+    if [ -z "$err" ]; then rm -f -- "$at" || err="Couldn't delete it."; fi
+  fi
+  write_json "$UPDATE/status/delete.json" --arg id "$id" --arg e "$err" --arg at "$(now)" \
+    '{ id: $id, at: $at } | if $e != "" then .error = $e else . end'
+  # Logs that a file went, never which (a model's name can say what the person runs).
+  if [ -z "$err" ]; then say "deleted a model file"; else say "refused a delete: $err"; fi
+}
+
 TAG= WANT= MODELS=
 usage() { die "usage: $ME --request | --tag update/<name> [--commit <sha>] | --commit <sha> | --models DIR"; }
 case "${1:-}" in
   --request)
+    delete_request
     f=$UPDATE/inbox/request.json
     [ -e "$f" ] || [ -L "$f" ] || exit 0
     # Written by host-api, read by root: a small regular file, never a link.

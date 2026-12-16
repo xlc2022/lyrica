@@ -1009,14 +1009,19 @@ listed with the downloads (`source: "upload"`, no `url` or `repo`).
     "card": { "baseModel": ["Qwen/Qwen3-8B"], "baseModelRelation": "quantized" } }
   ```
 
-- `DELETE /host/v1/files?path=<path>`: deletes one file inside `lyrica/`
-  after resolving `..`, with no symlink on the path, and its line in the
-  record if it has one. The person asked for it, so nothing checks the
-  file's contents; a delete takes no longer than the unload. A loaded model
-  is unloaded first (`in_use` if a request is running on it). Answers
-  `{ "deleted": "<path>", "unloaded": ["<model id>"] }`. Anything else is
-  `refused`, with the reason: "That isn't a file." or "That path is
-  outside the host's downloads."
+- `GET /host/v1/models/files?model=<id>`: the model's files, downloaded
+  or not, `{ "files": [{ "path": "...", "size": 1024, "downloaded": true }] }`:
+  its folder's files, a split GGUF's shards (the first one first), or its
+  one file; no symlinks. `not_found` for an unknown model.
+- `DELETE /host/v1/models/files?model=<id>`: deletes those files. The
+  person asked, so nothing checks their contents; a delete takes no
+  longer than the unload. A loaded model is unloaded first (`in_use` if a
+  request is running on it, before any file goes). Fetch deletes files in
+  `lyrica/`; the updater deletes the rest as root (`unavailable` without
+  one, `updating` while an update runs). Answers
+  `{ "deleted": ["<path>"], "unloaded": ["<model id>"] }`, with
+  `"left": { "files": [...], "reason": "..." }` when a file after the
+  first was refused.
 
 ## Image models
 

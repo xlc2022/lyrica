@@ -4600,7 +4600,7 @@ test("deleting a copy in Lyrica keeps its dialog, showing the work, until the li
   await expect(row).toHaveCount(0);
 });
 
-test("the model host deletes only a confirmed download, including its shards, and reports a refused file", async ({ page }) => {
+test("the model host deletes a model after confirmation, downloaded or not, with its shards, and reports a refused file", async ({ page }) => {
   const prefix = "lyrica/huggingface/studio/Atlas + A/Atlas.Q4";
   const first = prefix + "-00001-of-00002.gguf";
   const second = prefix + "-00002-of-00002.gguf";
@@ -4608,27 +4608,27 @@ test("the model host deletes only a confirmed download, including its shards, an
   const local = { server: "llamacpp", kind: "chat", format: "gguf", size: 2 ** 31, state: "loaded", placement: { mode: "auto" }, downloaded: true };
   const models = [{ ...local, id: first }, { ...local, id: "manual.gguf", downloaded: false },
     { ...local, id: "lyrica/served.gguf", apiAccess: true }, { ...local, id: voice, server: "speech", kind: "speak", format: "onnx" }];
-  const files = [second, prefix + "-00002-of-00003.gguf", prefix + "-mmproj.gguf", first,
-    voice + "/model.onnx", voice + "/voices/sam.bin", voice + "-other/model.onnx"].map((path) => ({ path, size: 2 ** 30 }));
+  const filesOf: Record<string, { path: string; size: number; downloaded: boolean }[]> = {
+    [first]: [first, second].map((path) => ({ path, size: 2 ** 30, downloaded: true })),
+    "manual.gguf": [{ path: "manual.gguf", size: 2 ** 30, downloaded: false }],
+    [voice]: [voice + "/model.onnx", voice + "/voices/sam.bin"].map((path) => ({ path, size: 2 ** 30, downloaded: true })),
+  };
   const deletes: string[] = [];
   await serveDashboard(page, { "/host/v1/models": { models } });
   let release!: () => void;
-  const checking = new Promise<void>((resolve) => { release = resolve; });
-  await page.route("https://host.test/host/v1/files*", async (route) => {
-    if (route.request().method() === "GET") return route.fulfill({ json: { files } });
-    const path = new URL(route.request().url()).searchParams.get("path")!;
-    deletes.push(path);
-    if (path.endsWith("sam.bin")) return route.fulfill({ status: 403, json: { error: { message: "File changed since download." } } });
-    if (path === first) models.splice(0, 1);
-    if (path === second) await checking;
-    return route.fulfill({ json: { deleted: path, unloaded: [] } });
+  const removing = new Promise<void>((resolve) => { release = resolve; });
+  await page.route("https://host.test/host/v1/models/files*", async (route) => {
+    const id = new URL(route.request().url()).searchParams.get("model")!;
+    if (route.request().method() === "GET") return route.fulfill({ json: { files: filesOf[id] } });
+    deletes.push(id);
+    if (id === voice) return route.fulfill({ json: { deleted: [voice + "/model.onnx"], unloaded: [], left: { files: [voice + "/voices/sam.bin"], reason: "Couldn't delete it." } } });
+    if (id === first) await removing;
+    models.splice(models.findIndex((m) => m.id === id), 1);
+    return route.fulfill({ json: { deleted: filesOf[id]!.map((f) => f.path), unloaded: [] } });
   });
   await page.goto("https://host.test/#text");
   const more = (name: string) => page.getByRole("button", { name: "More for " + name, exact: true });
   const remove = page.getByRole("menuitem", { name: "Delete from host…" });
-  await more("manual").click();
-  await expect(remove).toHaveCount(0);
-  await page.keyboard.press("Escape");
   await more("served").click();
   await expect(remove).toBeDisabled();
   await page.keyboard.press("Escape");
@@ -4650,20 +4650,25 @@ test("the model host deletes only a confirmed download, including its shards, an
   await confirm.click();
   const progress = page.getByRole("status", { name: /Deleting Atlas/ });
   try {
-    await expect(progress).toHaveText("Deleting · 2 of 2");
+    await expect(progress).toHaveText("Deleting");
     await noHorizontalScroll(page);
     if (process.env.SCREENSHOTS) await page.screenshot({ path: `${process.env.SCREENSHOTS}/host-progress-${page.viewportSize()!.width}.png`, scale: "css" });
   } finally { release(); }
   await expect(progress).toHaveCount(0);
   await expect(page.getByText("Atlas.Q4-00001-of-00002", { exact: true })).toHaveCount(0);
-  expect(deletes).toEqual([first, second]);
+  // One Lyrica didn't download: the person asked, so it goes too.
+  await more("manual").click();
+  await remove.click();
+  await expect(dialog).toContainText("manual.gguf");
+  await confirm.click();
+  await expect(page.getByText("manual", { exact: true })).toHaveCount(0);
   await more("Voice").click();
   await remove.click();
   await confirm.click();
-  await expect(page.locator("#error-text")).toContainText("File changed since download.");
+  await expect(page.locator("#error-text")).toContainText("Couldn't delete it.");
   await expect(page.locator("#error-text")).toContainText("1 of 2 files deleted");
   await expect(page.locator("#error-text")).toContainText("sam.bin");
-  expect(deletes).toEqual([first, second, voice + "/model.onnx", voice + "/voices/sam.bin"]);
+  expect(deletes).toEqual([first, "manual.gguf", voice]);
 });
 
 test("the last image model's Delete menu stays reachable outside its group", async ({ page }) => {

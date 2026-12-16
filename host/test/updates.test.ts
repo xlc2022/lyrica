@@ -1,5 +1,5 @@
 import { execFile, execFileSync, spawn } from "node:child_process";
-import { chmodSync, existsSync, mkdirSync, readdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
@@ -102,6 +102,32 @@ fi
 }
 
 describe("lyrica-host-update", () => {
+  it("deletes one model file outside lyrica/ as asked, and refuses a path out of the folder, a link or a folder", async () => {
+    const w = await world();
+    const ask = async (id: string, path: string) => {
+      writeFileSync(join(w.dir, "inbox", "delete.json"), JSON.stringify({ id, path }));
+      const r = await w.run("--request");
+      expect(r.code, r.err).toBe(0);
+      expect(existsSync(join(w.dir, "inbox", "delete.json"))).toBe(false);
+      return JSON.parse(readFileSync(join(w.dir, "status", "delete.json"), "utf8"));
+    };
+    mkdirSync(join(w.modelsA, "lmstudio", "org"), { recursive: true });
+    writeFileSync(join(w.modelsA, "lmstudio", "org", "model.gguf"), "theirs");
+    writeFileSync(join(w.root, "outside.gguf"), "keep");
+    symlinkSync(w.root, join(w.modelsA, "escape"));
+    const id = (n: number) => `00000000-0000-4000-8000-00000000000${n}`;
+    expect(await ask(id(1), "../outside.gguf")).toMatchObject({ id: id(1), error: "That path is outside the models folder." });
+    expect(await ask(id(2), "escape/outside.gguf")).toMatchObject({ id: id(2), error: "That path is outside the models folder." });
+    expect(await ask(id(3), "lmstudio/org")).toMatchObject({ id: id(3), error: "That isn't a file." });
+    expect(existsSync(join(w.root, "outside.gguf"))).toBe(true);
+    const ok = await ask(id(4), "lmstudio/org/model.gguf");
+    expect(ok.id).toBe(id(4));
+    expect(ok.error).toBeUndefined();
+    expect(existsSync(join(w.modelsA, "lmstudio", "org", "model.gguf"))).toBe(false);
+    // No update ran.
+    expect(w.installs()).toEqual([]);
+  });
+
   it("keeps only the running tree and the one it replaced", async () => {
     const w = await world();
     const names = ["two", "three", "four"];
