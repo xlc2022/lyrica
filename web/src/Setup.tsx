@@ -169,14 +169,13 @@ interface Added { ep: EndpointInfo; model?: string; pools: Pool[] }
 type Pool = "general" | "private";
 
 /**
- * Where an added model goes (docs/ux.md §6, Setting up Lyrica): a local one is the Conversation model of Private
- * threads, and of General threads too until a cloud one takes General; a later local one never replaces a cloud one
- * there. Returns the pools the new model takes, and the list with those pools taken from the earlier lines.
+ * Which threads an added model answers (docs/ux.md §6, Setting up Lyrica): a cloud one takes General threads; a local
+ * one takes only the threads no earlier line answers, so the first local model keeps General and Private until a
+ * cloud one takes General.
  */
 function placeModel(added: readonly Added[], kind: "local" | "cloud"): Pool[] {
   if (kind === "cloud") return ["general"];
-  const cloudHasGeneral = added.some((a) => a.ep.kind === "cloud" && a.pools.includes("general"));
-  return cloudHasGeneral ? ["private"] : ["general", "private"];
+  return (["general", "private"] as const).filter((p) => !added.some((a) => a.pools.includes(p)));
 }
 
 /** Models: pair a model host or add an OpenAI-compatible endpoint, shared, each setting the Conversation model of the threads it serves. */
@@ -212,7 +211,7 @@ function ModelsStep({ userId, current, onNext }: { userId: string; current: bool
               <span className="line">
                 <span className={`dot ${a.model ? "up" : "away"}`} aria-hidden="true" /><b>{a.ep.name}</b>
                 <span className={`kind ${a.ep.kind} small`}>{a.ep.kind}</span>
-                {a.pools.length > 0 && <span className="muted small">· {a.pools.length === 2 ? "General and Private" : a.pools[0] === "general" ? "General" : "Private"}</span>}
+                {a.model && <span className="muted small">· {a.pools.length === 2 ? "General and Private" : a.pools[0] === "general" ? "General" : a.pools[0] === "private" ? "Private" : "Not in use"}</span>}
               </span>
               {a.model
                 ? <span className="sub mono small">{a.model}</span>

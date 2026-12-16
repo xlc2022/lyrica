@@ -95,7 +95,8 @@ administrator account.
 
    Setup selects the first chat model of each one. The first local
    model answers General and Private threads. A cloud model answers
-   General threads. Select **Add another** to add more, then
+   General threads. A later local model answers only threads that have
+   no model yet. Select **Add another** to add more, then
    **Continue**.
 7. Review the addresses and startup settings. Select **Start a chat**.
 

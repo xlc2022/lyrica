@@ -84,6 +84,17 @@ test("the setup page takes the code, the agent's name and the first administrato
   await expect(models.getByRole("listitem").filter({ hasText: "OpenRouter" })).toContainText(/General\s*anthropic\/claude-sonnet-5\.5/);
   expect(set).toEqual(["general o-chat", "private o-chat", "general o-cloud"]);
   await shot("models-two");
+  // A second local model takes no threads from the first, nor General from the cloud one.
+  await page.unroute("**/endpoints");
+  await page.route("**/endpoints", (r) => r.fulfill({ json: endpoint("ep-lan", "lan-box", "local", "openai-compatible", [offering("o-lan", "llama-4-scout")]) }));
+  await models.getByRole("button", { name: "Add another" }).click();
+  await models.getByRole("button", { name: "Local endpoint" }).click();
+  await models.getByLabel("Name").fill("lan-box");
+  await models.getByLabel("OpenAI-compatible URL").fill("http://192.168.1.50:1234/v1");
+  await models.getByRole("button", { name: "Add" }).click();
+  await expect(models.getByRole("listitem").filter({ hasText: "lan-box" })).toContainText("Not in use");
+  await expect(studio).toContainText("Private");
+  expect(set).toEqual(["general o-chat", "private o-chat", "general o-cloud"]);
   await models.getByRole("button", { name: "Continue" }).click();
   await page.unrouteAll();
   const done = page.getByRole("region", { name: "Done" });
