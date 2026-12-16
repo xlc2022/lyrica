@@ -1,34 +1,30 @@
-# Lyrica Local: a desktop app for your model hosts
+# Lyrica Local for Linux
 
-Lyrica Local is a desktop app for Linux. It connects directly to your
-model hosts. It does not use `lyricad`. Use it for these tasks:
+Lyrica Local connects a Linux desktop directly to one or more
+[model hosts](model-hosts.md). Use it to chat, work on files, create or
+edit images and translate text in images with Headless Koharu.
 
-- several chats
-- simple coding tasks on the files in its store
-- images: create and edit
-- image text translation (Headless Koharu)
-
-Lyrica Local has no memory system, no internet access and no browser
-engine. It uses no cloud service. It keeps all of its data in the folder
-that holds the binary, and it seals that data with your passphrase.
-
-The reference is [local/README.md](../../local/README.md).
+Chats and files stay in an encrypted store beside the program. The host
+receives the content needed to run each model. Lyrica Local works
+without a Lyrica server, cloud accounts or a web browser. It has no
+cross-chat memory or internet browsing tools.
 
 ## Requirements
 
-- Linux 6.7 or later. The app uses Landlock to stay in its folder. On an
-  older kernel, the app stops and tells you. `--no-landlock` starts it
-  without this confinement, and the window then shows a warning.
-- A Wayland or X11 desktop with EGL or GL.
-- For commands (the `run` tool): unprivileged user namespaces. Ubuntu
-  blocks them by default (AppArmor). Then the model does not get `run`,
-  and Settings tells you why.
-- A model host that the desktop can reach on port 7236, on the LAN or on
-  the tailnet ([model-hosts.md](model-hosts.md)).
+- Linux 6.7 or later with Landlock support.
+- A Wayland or X11 desktop with EGL or GL. See the
+  [runtime libraries](../../local/README.md#build-and-run).
+- A model host reachable on the LAN or tailnet on port 7236.
+- Stable Rust, a C and C++ compiler and CMake to build the app.
+
+The **Run** tool also needs unprivileged user namespaces. If the system
+blocks them, as on some Ubuntu installations, **Settings** explains why
+the tool is unavailable. Chat and file editing still work.
 
 ## Build the app
 
-You need Rust (stable), a C and C++ compiler and CMake.
+From the directory containing your clone of the Lyrica repository, run
+these commands as your desktop user.
 
 ```sh
 cd lyrica/local
@@ -37,61 +33,77 @@ mkdir -p ~/lyrica-local
 cp target/release/lyrica-local ~/lyrica-local/
 ```
 
-Give the binary a folder of its own. The app writes its sealed store
-(`.lyrica-local/`) into that folder.
+Use a dedicated, writable directory. The app creates
+`.lyrica-local/` there. Files you place alongside the program are
+available for import.
 
-## On NixOS
+### On NixOS
 
-NixOS has no standard program loader. Thus set this option and rebuild:
+Import `nixosModules.local-client` from the Lyrica flake on a desktop
+without `lyricad`. If you already import `nixosModules.default`, the
+option is available. Add this setting and rebuild the system.
 
 ```nix
 services.lyrica.localClient.enable = true;
 ```
 
-- On a server that runs `lyricad`, the option is part of
-  `nixosModules.default`.
-- On a desktop without `lyricad`, import `nixosModules.local-client` from
-  the flake.
-- The option turns on `programs.nix-ld` with only the libraries that the
-  app needs. Then the binary runs from any folder.
-- There is no Nix package. A folder in `/nix/store` is read-only, and the
-  app must write in its folder.
+This enables `programs.nix-ld` and supplies the runtime libraries. Keep
+the binary in a writable directory outside `/nix/store`.
 
 ## First start
 
-1. Start the binary: `~/lyrica-local/lyrica-local`.
-2. Type a passphrase of 12 characters or more. The app makes the store.
-   Each later start asks for the passphrase again. Keep it safe: without
-   it, nobody can open the store.
-3. On the dashboard of the model host, select **Pair with Lyrica**. Write
-   down the code.
-4. In the app, go to **Settings → Hosts → Pair host…**. Type the address
-   of the host and the code.
-5. In **Models**, select a model for each task.
+1. Run `~/lyrica-local/lyrica-local`.
+2. Choose a passphrase of at least 12 characters. You need it each time
+   you start the app. **Losing the passphrase means losing access to
+   your chats and files.**
+3. On the [host dashboard](model-hosts.md#the-dashboard), select
+   **Pair with Lyrica** and note the code.
+4. In the app, open **Settings → Hosts → Pair host…**. Enter the host
+   address and the code.
+5. Under **Models**, select a model for each task. Select a chat model
+   and send a short message to check the connection.
 
-The app pairs as one more client of the host, in the same way as `lyricad`
-([host/PAIRING.md](../../host/PAIRING.md)). The host shows it in its list
-of paired servers. To remove it, unpair it in the app or revoke it on the
-dashboard of the host ([Revoke and
-unpair](model-hosts.md#revoke-and-unpair)).
-
-When you delete a chat, lock the app or quit, the app tells each host to
-forget its work. The host then erases the prompt slots of the llama.cpp
-models that served the app, and deletes its Headless Koharu scans. The
-models stay loaded. Copies in the RAM prompt cache of llama.cpp stay
-until newer prompts replace them, and the prefix cache of a vLLM model
-stays. Run **Update…** on each host to get this function.
+If the app cannot confine itself with Landlock, it stops at startup.
+The `--no-landlock` option disables this protection. With confinement
+disabled, the window displays a warning.
 
 ## Files
 
-- **Import…** seals the plain files that you put into the folder of the
-  app. By default, it then deletes the plain files.
-- **Export…** writes a plain copy beside the binary.
-- **Run approval** (Ask or Allow) in Settings sets whether each command
-  waits for your click. A command runs without network access, on a copy
-  of its files, for a maximum of 120 seconds.
+**Import deletes the originals by default.** Copy files into the app's
+directory, open **Files → Import…** and select the files to encrypt.
+Clear **Delete originals** to keep the unencrypted files. To save an
+unencrypted copy later, open the file's **⋯** menu and choose **Export…**.
+
+Under **Settings → Run approval**, choose **Ask** to review each shell
+command before it runs. **Allow** lets commands run without a prompt.
+Commands work on a temporary copy of the files, have no network access
+and can run for up to 120 seconds. New and changed files go back into
+the encrypted store.
+
+## Host data
+
+**Deleting a chat can leave text in the host's memory.** Deleting a
+chat, locking Lyrica Local or quitting sends a cleanup request to each
+paired host. The request covers work from this client since its previous
+request, including other chats. Models stay loaded.
+
+| Service | What happens on a compatible host |
+| --- | --- |
+| llama.cpp | The host asks to clear every prompt slot of each model the client used. Busy slots clear after the current request finishes. Copies in the RAM prompt cache can remain until new prompts replace them or the model unloads. |
+| vLLM | The host cannot clear the prefix cache on request. It can retain chat text until the model unloads. |
+| Headless Koharu | The host asks the translation server to discard this client's scans. |
+
+The host keeps usage totals and the pairing record. Offline or older
+hosts may miss the request. [Update each host](host-operations.md#upgrade)
+to enable cleanup. A successful [API response](../../host/API.md#forget)
+acknowledges the request before cleanup finishes. Administrators can check
+the [host log](host-operations.md#logs) for failed slot erasures.
+
+To disconnect a host, open **Settings → Hosts → ⋯ → Unpair…** or
+[revoke the pairing](host-operations.md#revoke-and-unpair) on its dashboard.
 
 ## Update the app
 
-Pull the repository, build again and copy the new binary over the old
-binary. The store stays in `.lyrica-local/`.
+Quit the app, update the repository, then repeat the
+[build and copy steps](#build-the-app). Replace only the binary. Keep
+the `.lyrica-local/` directory in place.
