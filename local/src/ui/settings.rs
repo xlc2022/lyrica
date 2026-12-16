@@ -116,7 +116,7 @@ fn task_picker(ui: &mut Ui, s: &Session, task: &str, current: &Option<ModelRef>,
         234.0,
         &list,
         current.as_ref(),
-        "Nothing on a paired host can do this.",
+        "No paired host has a model for this.",
     )?;
     Some(p.map(|i| (list[i].r.clone(), list[i].label.clone())))
 }
@@ -130,6 +130,16 @@ pub fn drawer(app: &mut App, ui: &mut Ui) -> bool {
         return false;
     };
     if !s.settings.open {
+        return false;
+    }
+    // Escape closes the innermost open surface (docs/ux.md §3): a dialog or menu first, then the drawer.
+    let ctx = ui.ctx().clone();
+    if ui.input(|i| i.key_pressed(egui::Key::Escape))
+        && ctx.memory(|m| m.top_modal_layer().is_none())
+        && !ctx.any_popup_open()
+        && s.viewer.is_none()
+    {
+        s.settings.open = false;
         return false;
     }
     let mut lock = false;
@@ -179,6 +189,22 @@ pub fn drawer(app: &mut App, ui: &mut Ui) -> bool {
                         });
                     }
                 }
+                // The system prompt each new chat starts with; a chat's own is under its Chat actions.
+                let mut system = s.store.state().settings.system_prompt.clone();
+                ui.add_space(6.0);
+                ui.label(RichText::new("System prompt").size(theme::BODY))
+                    .on_hover_text("New chats start with this system prompt. Chat actions → System prompt… changes one chat's.");
+                let r = ui.add(
+                    egui::TextEdit::multiline(&mut system)
+                        .id_salt("default-system")
+                        .desired_rows(3)
+                        // Ends where the pickers above end.
+                        .desired_width(ui.available_width() - 6.0)
+                        .hint_text("None"),
+                );
+                if r.changed() {
+                    let _ = s.store.update(|st| st.settings.system_prompt = system);
+                }
                 ui.add_space(14.0);
                 w::eyebrow(ui, "Hosts");
                 let mut fps: Vec<String> = s.hosts.keys().cloned().collect();
@@ -200,7 +226,7 @@ pub fn drawer(app: &mut App, ui: &mut Ui) -> bool {
                         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                             let more = w::icon_button(ui, "more", "More");
                             egui::Popup::menu(&more).show(|ui| {
-                                if ui.button("Refresh").clicked() {
+                                if ui.button("Read its models").clicked() {
                                     refresh = true;
                                 }
                                 if ui.button(RichText::new("Unpair…").color(c.danger)).clicked() {

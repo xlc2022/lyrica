@@ -404,3 +404,77 @@ pub fn bytes(n: u64) -> String {
     }
     if v < 10.0 { format!("{v:.1} {}", UNITS[unit]) } else { format!("{} {}", v.round(), UNITS[unit]) }
 }
+
+/// A quiet icon button, as the web's `.msg-actions .icon-btn`: the icon
+/// muted, the fill and the foreground colour on hover.
+pub fn quiet_icon(ui: &mut Ui, icon: &str, tip: &str, enabled: bool) -> Response {
+    quiet_icon_in(ui, icon, tip, enabled, None)
+}
+
+fn quiet_icon_in(ui: &mut Ui, icon: &str, tip: &str, enabled: bool, color: Option<Color32>) -> Response {
+    let c = p(ui);
+    let (rect, resp) = ui.allocate_exact_size(vec2(30.0, 30.0), if enabled { Sense::click() } else { Sense::hover() });
+    let hot = enabled && (resp.hovered() || resp.has_focus());
+    if hot {
+        ui.painter().rect_filled(rect, CornerRadius::same(7), c.hover);
+    }
+    let fg = color.unwrap_or(if hot { c.fg } else { c.muted });
+    let fg = if enabled { fg } else { fg.gamma_multiply(0.5) };
+    icons::paint(ui, egui::Rect::from_center_size(rect.center(), Vec2::splat(16.0)), icon, fg);
+    if resp.has_focus() {
+        ui.painter().rect_stroke(rect.expand(2.0), 8, Stroke::new(2.0, c.accent), egui::StrokeKind::Outside);
+    }
+    resp.on_hover_text(tip)
+}
+
+/// How long Copy reads Copied (web/src/CopyButton.tsx `RESULT_MS`).
+const COPIED_FOR: f64 = 2.0;
+
+/// Whether the copy button `id` was pressed in the last two seconds; asks
+/// for a repaint when it runs out.
+fn copied(ui: &Ui, id: egui::Id) -> bool {
+    let at: Option<f64> = ui.data(|d| d.get_temp(id));
+    let now = ui.input(|i| i.time);
+    match at {
+        Some(t) if now - t < COPIED_FOR => {
+            ui.ctx().request_repaint_after(std::time::Duration::from_secs_f64(COPIED_FOR - (now - t)));
+            true
+        }
+        _ => false,
+    }
+}
+
+fn mark_copied(ui: &Ui, id: egui::Id, text: &str) {
+    ui.ctx().copy_text(text.to_string());
+    let now = ui.input(|i| i.time);
+    ui.data_mut(|d| d.insert_temp(id, now));
+}
+
+/// Copy as an icon (the web's `CopyIconButton`): a check and the tooltip
+/// Copied for two seconds.
+pub fn copy_icon(ui: &mut Ui, salt: impl std::hash::Hash + std::fmt::Debug, text: &str) -> Response {
+    let id = ui.make_persistent_id(("copy", salt));
+    let done = copied(ui, id);
+    let c = p(ui);
+    let r = if done {
+        quiet_icon_in(ui, "check", crate::shared::message("copied"), true, Some(c.ok))
+    } else {
+        quiet_icon(ui, "copy", crate::shared::message("copy"), true)
+    };
+    if r.clicked() {
+        mark_copied(ui, id, text);
+    }
+    r
+}
+
+/// Copy as a small text button (the web's `CopyButton`): it reads Copied
+/// for two seconds.
+pub fn copy_button(ui: &mut Ui, salt: impl std::hash::Hash + std::fmt::Debug, text: &str, label: &str) -> Response {
+    let id = ui.make_persistent_id(("copy", salt));
+    let shown = if copied(ui, id) { crate::shared::message("copied") } else { label };
+    let r = secondary(ui, None, shown, true);
+    if r.clicked() {
+        mark_copied(ui, id, text);
+    }
+    r
+}

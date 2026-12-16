@@ -7,11 +7,14 @@ use serde_json::Value;
 use tokio::sync::oneshot;
 
 use super::{Msg, Session, View, Waker, is_chat, widgets as w};
-use crate::agent::{self, Event, Record, Turn};
+use crate::agent::{self, Call, Event, Record, Turn};
 use crate::shared;
 use crate::state::{ChatMeta, Store, now};
 use crate::theme;
 use crate::tools::Tools;
+
+/// What a select adds around its text: padding and the down icon.
+const PICKER_FRAME: f32 = 40.0;
 
 pub struct Live {
     pub text: String,
@@ -19,6 +22,8 @@ pub struct Live {
     pub task: tokio::task::JoinHandle<()>,
     pub ask: Option<(String, oneshot::Sender<bool>)>,
     pub progress: Option<f64>,
+    /// The model request the reply waits on, while one runs.
+    pub call: Option<Call>,
 }
 
 #[derive(Default)]
@@ -29,13 +34,19 @@ pub struct ChatView {
     pub input: String,
     pub attach: Vec<String>,
     pub error: Option<String>,
-    pub tokens: Option<(u64, u64)>,
+    /// Tokens the last call used, prompt and reply together: the context's fill.
+    pub used: Option<u64>,
+    /// Follow-ups written while a reply runs, sent one per turn when it ends.
+    pub queued: Vec<String>,
+    /// The operator's message being edited: its record's index and the text.
+    pub editing: Option<(usize, String)>,
 }
 
 pub fn new_chat(s: &mut Session) {
     let id = crate::store::Vault::new_id();
     let model = s.task("conversation");
-    let meta = ChatMeta { id: id.clone(), title: "New chat".into(), model, system: String::new(), effort: None, updated: now() };
+    let system = s.store.state().settings.system_prompt.clone();
+    let meta = ChatMeta { id: id.clone(), title: "New chat".into(), model, system, effort: None, updated: now() };
     let _ = s.store.update(|st| st.chats.insert(0, meta));
     s.view = View::Chat(id);
     s.viewer = None;
@@ -95,7 +106,12 @@ pub fn event(s: &mut Session, id: &str, e: Event) {
                 l.progress = p;
             }
         }
-        Event::Usage { prompt, completion } => v.tokens = Some((prompt, completion)),
+        Event::Call(c) => {
+            if let Some(l) = v.live.as_mut() {
+                l.call = c;
+            }
+        }
+        Event::Usage { prompt, completion } => v.used = Some(prompt + completion),
         Event::Done => v.live = None,
         Event::Error(e) => v.error = Some(e),
     }
@@ -113,31 +129,54 @@ fn set_meta(s: &Session, id: &str, f: impl FnOnce(&mut ChatMeta)) {
     });
 }
 
-fn send(s: &mut Session, rt: &tokio::runtime::Runtime, waker: &Waker, id: &str) {
+/// Sends `text` as the operator's next message, with the pictures attached.
+fn send(s: &mut Session, rt: &tokio::runtime::Runtime, waker: &Waker, id: &str, text: String, images: Vec<String>) {
+    let Some(v) = s.chats.get_mut(id) else { return };
+    let rec = Record::user(&text, images);
+    if let Err(e) = s.store.vault.append_chat(id, &rec) {
+        v.error = Some(e.to_string());
+        return;
+    }
+    v.records.push(rec);
+    let first = v.records.iter().filter(|r| r.role() == "user").count() == 1;
+    if first {
+        let t: String = text.lines().next().unwrap_or("").chars().take(48).collect();
+        set_meta(s, id, |m| m.title = if t.is_empty() { "New chat".into() } else { t });
+    }
+    start(s, rt, waker, id);
+}
+
+/// Answers the chat as it stands, which ends with the operator's message.
+fn start(s: &mut Session, rt: &tokio::runtime::Runtime, waker: &Waker, id: &str) {
     let Some(m) = meta(s, id) else { return };
+    let fail = |s: &mut Session, e: &str| {
+        if let Some(v) = s.chats.get_mut(id) {
+            v.error = Some(e.into());
+        }
+    };
     // A chat without its own model uses the Conversation model.
     let Some(model) = m.model.clone().or_else(|| s.task("conversation")) else {
-        if let Some(v) = s.chats.get_mut(id) {
-            v.error = Some("No conversation model. Pick one in the header or in Settings.".into());
-        }
-        return;
+        return fail(s, "No Conversation model. Pick one in the header or in Settings → Models.");
     };
     let Some(h) = s.hosts.get(&model.host) else {
-        if let Some(v) = s.chats.get_mut(id) {
-            v.error = Some("The chat's host isn't paired.".into());
-        }
-        return;
+        return fail(s, "The chat's host isn't paired.");
     };
     let entry = s.model_entry(&model).cloned().unwrap_or(Value::Null);
     let caps = &entry["capabilities"];
+    let levels = thinking_levels(Some(&entry));
+    // Nobody chose a level: the web's default, medium, or the model's switch on.
+    let chosen = m.effort.clone().map(|e| if e == "none" { "off".to_string() } else { e });
+    let effort = chosen.or_else(|| default_level(&levels)).and_then(|l| effort_word(&l));
     let turn = Turn {
         chat: id.to_string(),
         host: h.host.clone(),
         model: model.model.clone(),
         system: m.system.clone(),
-        effort: m.effort.clone(),
+        effort,
         tools: caps["tools"].as_bool().unwrap_or(false),
         vision: caps["vision"].as_bool().unwrap_or(false),
+        llama: entry["server"] == "llamacpp" && entry["engine"].is_null(),
+        opens_thinking: caps["opensThinking"].as_bool().unwrap_or(false),
     };
     let st = s.store.state();
     let tools = Tools {
@@ -148,22 +187,12 @@ fn send(s: &mut Session, rt: &tokio::runtime::Runtime, waker: &Waker, id: &str) 
         fast_images: st.settings.tasks.get("fast_images").cloned(),
         quality_images: st.settings.tasks.get("quality_images").cloned(),
         image_edits: st.settings.tasks.get("image_edits").cloned(),
+        image_translation: st.settings.tasks.get("image_translation").cloned(),
+        vision: st.settings.tasks.get("vision").cloned(),
     };
     drop(st);
     let Some(v) = s.chats.get_mut(id) else { return };
-    let text = v.input.trim().to_string();
-    if text.is_empty() {
-        return;
-    }
-    let rec = Record::user(&text, std::mem::take(&mut v.attach));
-    if let Err(e) = s.store.vault.append_chat(id, &rec) {
-        v.error = Some(e.to_string());
-        return;
-    }
-    v.input.clear();
     v.error = None;
-    v.records.push(rec);
-    let first = v.records.iter().filter(|r| r.role() == "user").count() == 1;
     let records = v.records.clone();
     let (store, waker, cid) = (s.store.clone(), waker.clone(), id.to_string());
     let task = rt.spawn(async move {
@@ -171,22 +200,51 @@ fn send(s: &mut Session, rt: &tokio::runtime::Runtime, waker: &Waker, id: &str) 
         let c2 = cid.clone();
         agent::run(turn, store, records, tools, move |e| w2.send(Msg::Chat(c2.clone(), e))).await;
     });
-    v.live = Some(Live { text: String::new(), thinking: String::new(), task, ask: None, progress: None });
-    set_meta(s, id, |m| {
-        if first {
-            let t: String = text.lines().next().unwrap_or("").chars().take(48).collect();
-            m.title = if t.is_empty() { "New chat".into() } else { t };
-        }
-        m.updated = now();
-    });
+    v.live = Some(Live { text: String::new(), thinking: String::new(), task, ask: None, progress: None, call: None });
+    set_meta(s, id, |m| m.updated = now());
     // Newest first.
     let _ = s.store.update(|st| st.chats.sort_by_key(|b| std::cmp::Reverse(b.updated)));
+}
+
+/// Keeps the chat's first `keep` records, in the store and in view.
+fn truncate(s: &mut Session, id: &str, keep: usize) -> bool {
+    let Some(v) = s.chats.get_mut(id) else { return false };
+    if let Err(e) = s.store.vault.truncate_chat(id, keep) {
+        v.error = Some(e.to_string());
+        return false;
+    }
+    v.records.truncate(keep);
+    v.used = None;
+    true
+}
+
+/// Regenerate: the reply to the operator's message at `user` is answered again.
+fn regenerate(s: &mut Session, rt: &tokio::runtime::Runtime, waker: &Waker, id: &str, user: usize) {
+    if truncate(s, id, user + 1) {
+        start(s, rt, waker, id);
+    }
+}
+
+/// Edit: the operator's message at `at` is replaced by `text` and answered.
+fn resend(s: &mut Session, rt: &tokio::runtime::Runtime, waker: &Waker, id: &str, at: usize, text: String) {
+    let images = s.chats.get(id).and_then(|v| v.records.get(at)).map(|r| r.images.clone()).unwrap_or_default();
+    if truncate(s, id, at) {
+        send(s, rt, waker, id, text, images);
+    }
 }
 
 /// Stops the answer and keeps what came, marked as stopped.
 fn stop(s: &mut Session, id: &str) {
     let Some(v) = s.chats.get_mut(id) else { return };
     let Some(l) = v.live.take() else { return };
+    // Stop drops the follow-ups, so their text goes back into the message box.
+    if !v.queued.is_empty() {
+        let mut back = std::mem::take(&mut v.queued);
+        if !v.input.trim().is_empty() {
+            back.push(std::mem::take(&mut v.input));
+        }
+        v.input = back.join("\n\n");
+    }
     l.task.abort();
     if !l.text.is_empty() || !l.thinking.is_empty() {
         let rec = Record {
@@ -208,7 +266,20 @@ fn thinking_levels(entry: Option<&Value>) -> Vec<String> {
         .unwrap_or_default()
 }
 
-/// The word sent as `reasoning_effort` for a level, or none for the default.
+/// The level a chat thinks at when nobody chose one: the web's default
+/// (medium), or on for a model with only a switch.
+fn default_level(levels: &[String]) -> Option<String> {
+    ["medium", "on"].iter().find(|l| levels.iter().any(|x| x == *l)).map(|l| l.to_string()).or_else(|| levels.last().cloned())
+}
+
+/// A level by the name the model is given it under (its `efforts`), as the web names it: "High", "Max", "On".
+fn level_name(entry: Option<&Value>, level: &str) -> String {
+    let word = entry.and_then(|e| e["capabilities"]["efforts"][level].as_str()).unwrap_or(level);
+    let mut c = word.chars();
+    c.next().map(|f| f.to_uppercase().collect::<String>() + c.as_str()).unwrap_or_default()
+}
+
+/// The word sent as `reasoning_effort` for a level, or none for the switch's on.
 fn effort_word(level: &str) -> Option<String> {
     match level {
         "off" => Some("none".into()),
@@ -227,6 +298,11 @@ pub fn ui(s: &mut Session, rt: &tokio::runtime::Runtime, waker: &Waker, ui: &mut
             Err(e) => v.error = Some(e.to_string()),
         }
         v.loaded = true;
+    }
+    // A follow-up goes once the reply it waited behind has ended.
+    if v.live.is_none() && v.error.is_none() && !v.queued.is_empty() {
+        let next = v.queued.remove(0);
+        send(s, rt, waker, id, next, vec![]);
     }
 
     // Header: title, model, thinking.
@@ -253,21 +329,27 @@ pub fn ui(s: &mut Session, rt: &tokio::runtime::Runtime, waker: &Waker, ui: &mut
                 let levels = thinking_levels(entry.as_ref());
                 if !levels.is_empty() {
                     let cur = m.effort.clone().map(|e| if e == "none" { "off".to_string() } else { e });
-                    let shown = cur.clone().unwrap_or_else(|| "Default".into());
-                    w::combo(("effort", id)).selected_text(RichText::new(format!("Thinking: {shown}")).size(theme::META)).show_ui(
-                        ui,
-                        |ui| {
-                            if ui.selectable_label(cur.is_none(), "Default").clicked() {
+                    let default = match default_level(&levels) {
+                        Some(l) => crate::shared::thinking_default(&level_name(entry.as_ref(), &l)),
+                        None => "Default".into(),
+                    };
+                    let shown = cur.as_deref().map(|l| level_name(entry.as_ref(), l)).unwrap_or_else(|| default.clone());
+                    w::combo(("effort", id))
+                        .selected_text(RichText::new(format!("Thinking: {shown}")).size(theme::META))
+                        .show_ui(ui, |ui| {
+                            if ui.selectable_label(cur.is_none(), &default).clicked() {
                                 set_meta(s, id, |m| m.effort = None);
                             }
                             for l in &levels {
-                                if ui.selectable_label(cur.as_deref() == Some(l), l).clicked() {
-                                    let e = effort_word(l);
+                                if ui.selectable_label(cur.as_deref() == Some(l), level_name(entry.as_ref(), l)).clicked() {
+                                    // The switch's on is kept as "on", so it shows as chosen.
+                                    let e = if l == "on" { Some("on".into()) } else { effort_word(l) };
                                     set_meta(s, id, |m| m.effort = e);
                                 }
                             }
-                        },
-                    );
+                        })
+                        .response
+                        .on_hover_text(crate::shared::thinking_hint());
                 }
                 let choices = s.models(is_chat);
                 let label = match &current {
@@ -275,8 +357,15 @@ pub fn ui(s: &mut Session, rt: &tokio::runtime::Runtime, waker: &Waker, ui: &mut
                     None => "None".into(),
                 };
                 let shown = RichText::new(label).size(theme::META);
-                if let Some(p) = w::model_select(ui, ("model", id), shown, 260.0, &choices, current.as_ref(), "No model on a paired host.")
-                {
+                // The picker gives way before the title does: the title keeps room for a word or two.
+                // A select truncates to its ui's width (its own width is only a minimum).
+                let room = (ui.available_width() - 140.0).clamp(160.0, 260.0 + PICKER_FRAME);
+                let picked = ui
+                    .allocate_ui_with_layout(vec2(room, theme::TAP.1), Layout::right_to_left(Align::Center), |ui| {
+                        w::model_select(ui, ("model", id), shown, 120.0, &choices, current.as_ref(), "No model on a paired host.")
+                    })
+                    .inner;
+                if let Some(p) = picked {
                     s.set_conversation(p.map(|i| (choices[i].r.clone(), choices[i].label.clone())));
                 }
                 // The title takes the room the controls leave, cut with an ellipsis.
@@ -289,10 +378,13 @@ pub fn ui(s: &mut Session, rt: &tokio::runtime::Runtime, waker: &Waker, ui: &mut
     ui.separator();
 
     let store = s.store.clone();
+    let window = s.conversation().and_then(|r| s.model_entry(&r).and_then(|e| e["contextLength"].as_u64()));
     let v = s.chats.get_mut(id).expect("loaded above");
     let composer_h = 120.0;
     let mut open_image: Option<String> = None;
     let mut answer: Option<bool> = None;
+    let mut act: Option<Act> = None;
+    let busy = v.live.is_some();
     ScrollArea::vertical()
         .id_salt(("chat", id))
         .stick_to_bottom(true)
@@ -312,9 +404,32 @@ pub fn ui(s: &mut Session, rt: &tokio::runtime::Runtime, waker: &Waker, ui: &mut
                         .filter(|r| r.role() == "tool")
                         .filter_map(|r| r.msg["tool_call_id"].as_str().map(|k| (k.to_string(), r)))
                         .collect();
+                    let n = v.records.len();
+                    // Where the agent's turn being drawn began: its operator message and the top of its first answer.
+                    let (mut user_at, mut turn_top) = (None::<usize>, ui.cursor().min.y);
                     for (i, r) in v.records.iter().enumerate() {
                         match r.role() {
-                            "user" => user_block(ui, &store, r, &mut open_image),
+                            "user" => {
+                                if let Some((at, text)) = v.editing.as_mut().filter(|(at, _)| *at == i) {
+                                    if let Some(a) = edit_box(ui, *at, text) {
+                                        act = Some(a);
+                                    }
+                                } else {
+                                    let top = ui.cursor().min.y;
+                                    user_block(ui, &store, r, &mut open_image);
+                                    let hit = actions_row(ui, top, true, |ui| {
+                                        // Right to left: Copy then Edit, as the web's row reads.
+                                        let edit = w::quiet_icon(ui, "edit", crate::shared::message("edit"), !busy).clicked();
+                                        w::copy_icon(ui, ("msg", i), r.text());
+                                        edit.then_some(Act::Edit(i))
+                                    });
+                                    if hit.is_some() {
+                                        act = hit;
+                                    }
+                                }
+                                user_at = Some(i);
+                                turn_top = ui.cursor().min.y;
+                            }
                             "assistant" => {
                                 if let Some(t) = &r.thinking {
                                     thinking(ui, t, i);
@@ -327,11 +442,34 @@ pub fn ui(s: &mut Session, rt: &tokio::runtime::Runtime, waker: &Waker, ui: &mut
                                 }
                                 for call in r.msg["tool_calls"].as_array().into_iter().flatten() {
                                     let result = call["id"].as_str().and_then(|k| results.get(k)).copied();
-                                    tool_line(ui, &store, call, result, &mut open_image);
+                                    tool_line(ui, &store, call, result, busy, &mut open_image);
                                 }
-                                ui.add_space(8.0);
+                                ui.add_space(4.0);
                             }
                             _ => {}
+                        }
+                        // The agent's turn ends before the next operator message: its actions go under it.
+                        let ends = r.role() != "user" && v.records.get(i + 1).is_none_or(|x| x.role() == "user");
+                        if ends && !(busy && i + 1 == n) {
+                            let from = user_at.map_or(0, |u| u + 1);
+                            let text = v.records[from..=i]
+                                .iter()
+                                .filter(|x| x.role() == "assistant" && !x.text().is_empty())
+                                .map(|x| x.text())
+                                .collect::<Vec<_>>()
+                                .join("\n\n");
+                            let hit = actions_row(ui, turn_top, false, |ui| {
+                                w::copy_icon(ui, ("msg", i), &text);
+                                if let Some(u) = user_at
+                                    && w::quiet_icon(ui, "refresh", crate::shared::message("regenerate"), !busy).clicked()
+                                {
+                                    return Some(Act::Regenerate(u));
+                                }
+                                None
+                            });
+                            if hit.is_some() {
+                                act = hit;
+                            }
                         }
                     }
                     if let Some(l) = &mut v.live {
@@ -364,11 +502,19 @@ pub fn ui(s: &mut Session, rt: &tokio::runtime::Runtime, waker: &Waker, ui: &mut
                                     }
                                 });
                             });
+                        } else if let Some((text, tip)) = l.call.as_ref().and_then(call_line) {
+                            ui.label(w::muted_facts(ui, &text, theme::META)).on_hover_text(tip);
+                            if l.call.as_ref().is_some_and(|c| c.stats.output.is_none() && c.stats.read.is_none()) {
+                                // The seconds tick while a server says nothing.
+                                ui.ctx().request_repaint_after(std::time::Duration::from_secs(1));
+                            }
                         } else if l.text.is_empty() && l.thinking.is_empty() {
-                            ui.horizontal(|ui| {
-                                ui.spinner();
-                                ui.label(w::muted(ui, "Working"));
-                            });
+                            ui.spinner();
+                        }
+                    }
+                    for (k, q) in v.queued.iter().enumerate() {
+                        if queued_row(ui, q) {
+                            act = Some(Act::Unqueue(k));
                         }
                     }
                     if let Some(e) = &v.error {
@@ -387,17 +533,189 @@ pub fn ui(s: &mut Session, rt: &tokio::runtime::Runtime, waker: &Waker, ui: &mut
     {
         let _ = tx.send(a);
     }
+    match act {
+        Some(Act::Edit(i)) => v.editing = v.records.get(i).map(|r| (i, r.text().to_string())),
+        Some(Act::CancelEdit) => v.editing = None,
+        Some(Act::Unqueue(k)) => {
+            v.queued.remove(k);
+        }
+        Some(Act::Resend(i, text)) => {
+            v.editing = None;
+            resend(s, rt, waker, id, i, text);
+        }
+        Some(Act::Regenerate(u)) => regenerate(s, rt, waker, id, u),
+        None => {}
+    }
     if let Some(p) = open_image {
         super::viewer::open(s, &p);
         return;
     }
-    composer(s, rt, waker, ui, id);
+    composer(s, rt, waker, ui, id, window);
 }
 
-/// An agent reply as Markdown; a link to a store file opens it.
+/// What a message's actions asked for.
+enum Act {
+    Regenerate(usize),
+    Edit(usize),
+    Resend(usize, String),
+    CancelEdit,
+    Unqueue(usize),
+}
+
+/// A message's actions (the web's `.msg-actions`): quiet icon buttons under
+/// it, shown while the pointer is over the message or the row. `top` is
+/// where the message began; `right` puts the row at the right, under the
+/// operator's block.
+fn actions_row(ui: &mut Ui, top: f32, right: bool, add: impl FnOnce(&mut Ui) -> Option<Act>) -> Option<Act> {
+    let width = ui.available_width();
+    let (row, _) = ui.allocate_exact_size(vec2(width, 30.0), egui::Sense::hover());
+    let over = egui::Rect::from_min_max(egui::pos2(row.left(), top), row.max);
+    let focused = ui.memory(|m| m.focused()).is_some_and(|f| ui.ctx().read_response(f).is_some_and(|r| row.contains_rect(r.rect)));
+    if !ui.rect_contains_pointer(over) && !focused {
+        return None;
+    }
+    let layout = if right { Layout::right_to_left(Align::Center) } else { Layout::left_to_right(Align::Center) };
+    ui.scope_builder(egui::UiBuilder::new().max_rect(row).layout(layout), |ui| {
+        ui.spacing_mut().item_spacing.x = 2.0;
+        add(ui)
+    })
+    .inner
+}
+
+/// The operator's message being edited (the web's `EditBox`): Cancel, and
+/// Send, which answers it again from there.
+fn edit_box(ui: &mut Ui, at: usize, text: &mut String) -> Option<Act> {
+    let c = w::p(ui);
+    let mut out = None;
+    ui.with_layout(Layout::top_down(Align::Max), |ui| {
+        egui::Frame::new().fill(c.user_block).corner_radius(12).inner_margin(egui::Margin::symmetric(14, 10)).show(ui, |ui| {
+            ui.set_width(560.0_f32.min(ui.available_width()));
+            let r = ui.add(
+                egui::TextEdit::multiline(text)
+                    .frame(egui::Frame::NONE)
+                    .desired_rows(2)
+                    .desired_width(f32::INFINITY)
+                    .font(egui::FontId::proportional(theme::CHAT)),
+            );
+            w::autofocus(ui, &r);
+            let enter = r.has_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter) && !i.modifiers.shift);
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                let ready = !text.trim().is_empty();
+                if (w::primary(ui, "Send", ready).clicked() || enter) && ready {
+                    out = Some(Act::Resend(at, text.trim().to_string()));
+                }
+                if w::cancel(ui) {
+                    out = Some(Act::CancelEdit);
+                }
+            });
+        });
+    });
+    ui.add_space(8.0);
+    out
+}
+
+/// A follow-up waiting behind the reply, faded (the web's queued row);
+/// true when Delete was pressed.
+fn queued_row(ui: &mut Ui, text: &str) -> bool {
+    let c = w::p(ui);
+    let mut gone = false;
+    ui.with_layout(Layout::top_down(Align::Max), |ui| {
+        ui.horizontal(|ui| {
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                if w::link(ui, "Delete").on_hover_text(crate::shared::message("deleteQueued")).clicked() {
+                    gone = true;
+                }
+                ui.label(w::muted(ui, format!("You · {}", crate::shared::message("waiting"))));
+            });
+        });
+        egui::Frame::new().fill(c.user_block).corner_radius(12).inner_margin(egui::Margin::symmetric(14, 10)).show(ui, |ui| {
+            ui.set_max_width(560.0);
+            ui.add(egui::Label::new(RichText::new(text).size(theme::CHAT).color(c.muted)).wrap());
+        });
+    });
+    ui.add_space(8.0);
+    gone
+}
+
+/// Tokens as the web's chat says them: whole below 10,000, then thousands
+/// ("48.2k"), whole from 100k (web/src/CallStats.tsx `tokens`).
+fn tokens(n: u64) -> String {
+    if n < 10_000 {
+        let s = n.to_string();
+        let mut out = String::new();
+        for (k, ch) in s.chars().enumerate() {
+            if k > 0 && (s.len() - k).is_multiple_of(3) {
+                out.push(',');
+            }
+            out.push(ch);
+        }
+        out
+    } else if n < 100_000 {
+        format!("{:.1}k", n as f64 / 1000.0)
+    } else {
+        format!("{:.0}k", n as f64 / 1000.0)
+    }
+}
+
+fn per_second(r: f64) -> String {
+    if r < 100.0 {
+        let s = format!("{r:.1}");
+        format!("{} tok/s", s.strip_suffix(".0").unwrap_or(&s))
+    } else {
+        format!("{} tok/s", tokens(r.round() as u64))
+    }
+}
+
+/// The live call's line and its tooltip, as web/src/CallStats.tsx `callLine`
+/// says them; none while nothing is known (the spinner stays).
+fn call_line(c: &Call) -> Option<(String, String)> {
+    let s = &c.stats;
+    // While the reply's words stream they show themselves.
+    if c.writing.is_none() && s.output.is_some() {
+        return None;
+    }
+    let cached = s.cached.unwrap_or(0);
+    let mut parts: Vec<String> = Vec::new();
+    if let Some(p) = s.prompt {
+        parts.push(if cached > 0 {
+            format!("{} prompt tokens, {} from cache", tokens(p), tokens(cached))
+        } else {
+            format!("{} prompt tokens", tokens(p))
+        });
+    }
+    if let Some(r) = s.read_rate {
+        parts.push(format!("read at {}", per_second(r)));
+    }
+    if let Some(out) = s.output {
+        let word = match c.writing {
+            Some("tool") => "Writing a tool call",
+            Some("thinking") => "Thinking",
+            _ => "Writing",
+        };
+        let approx = if c.exact { "" } else { "≈" };
+        let rate = s.output_rate.map(|r| format!(" · {}", per_second(r))).unwrap_or_default();
+        if !c.exact {
+            parts.push("output counted from the text: the server reports no count while writing".into());
+        }
+        return Some((format!("{word} · {approx}{} tokens{rate}", tokens(out)), parts.join(" · ")));
+    }
+    if let (Some(p), Some(read)) = (s.prompt, s.read) {
+        let fresh = read.max(p.saturating_sub(cached));
+        let rate = s.read_rate.map(|r| format!(" · {}", per_second(r))).unwrap_or_default();
+        return Some((format!("Reading {} of {} new{rate}", tokens(read), tokens(fresh)), parts.join(" · ")));
+    }
+    if let Some(p) = s.prompt {
+        parts.push("the server reports no reading progress".into());
+        return Some((format!("Prompt {} · {} s", tokens(p), c.since.elapsed().as_secs()), parts.join(" · ")));
+    }
+    None
+}
+
+/// An agent reply as Markdown; a link to a store file opens it, and a store
+/// picture shows inline.
 fn reply(ui: &mut Ui, store: &Store, text: &str, open: &mut Option<String>) {
     let c = w::p(ui);
-    if let Some(p) = super::markdown::show(ui, &c, text, theme::CHAT).and_then(|h| super::html::resolve("", &h))
+    if let Some(p) = super::markdown::show(ui, &c, text, theme::CHAT, Some((store, ""))).and_then(|h| super::html::resolve("", &h))
         && store.state().files.contains_key(&p)
     {
         *open = Some(p);
@@ -413,7 +731,6 @@ fn user_block(ui: &mut Ui, store: &Store, r: &Record, open: &mut Option<String>)
             pictures(ui, store, &r.images, open);
         });
     });
-    ui.add_space(8.0);
 }
 
 /// Reasoning, folded under the web marker's words (Show reasoning, Hide reasoning).
@@ -429,19 +746,34 @@ fn thinking(ui: &mut Ui, t: &str, salt: usize) {
         });
 }
 
-/// One tool call, folded to a line: its name and main argument.
-fn tool_line(ui: &mut Ui, store: &Store, call: &Value, result: Option<&Record>, open: &mut Option<String>) {
+/// One tool call, folded to the web marker's line: its name, its main
+/// argument in mono, then running, done or failed.
+fn tool_line(ui: &mut Ui, store: &Store, call: &Value, result: Option<&Record>, live: bool, open: &mut Option<String>) {
     let c = w::p(ui);
     let name = call["function"]["name"].as_str().unwrap_or("tool");
     let args: Value = serde_json::from_str(call["function"]["arguments"].as_str().unwrap_or("{}")).unwrap_or(Value::Null);
-    let main = ["path", "command", "pattern", "prompt"].iter().find_map(|k| args[*k].as_str()).unwrap_or("").to_string();
+    let main = ["path", "image", "command", "pattern", "prompt"].iter().find_map(|k| args[*k].as_str()).unwrap_or("").to_string();
     let main: String = main.lines().next().unwrap_or("").chars().take(80).collect();
-    let failed = result.map(|r| r.text().starts_with("Error:")).unwrap_or(false);
-    let head = RichText::new(format!("{name}  {main}")).family(egui::FontFamily::Monospace).size(theme::META).color(if failed {
-        c.danger
-    } else {
-        c.muted
-    });
+    let state = match result {
+        Some(r) if r.text().starts_with("Error:") => Some("failed"),
+        Some(_) => Some("done"),
+        None if live => Some("running"),
+        None => None,
+    };
+    let mut head = egui::text::LayoutJob::default();
+    let mono = egui::FontId::monospace(theme::CAPTION);
+    head.append(
+        name,
+        0.0,
+        egui::TextFormat::simple(egui::FontId::new(theme::CAPTION, egui::FontFamily::Name("semibold".into())), c.accent),
+    );
+    if !main.is_empty() {
+        head.append(&main, 6.0, egui::TextFormat::simple(mono, c.fg));
+    }
+    if let Some(st) = state {
+        let color = if st == "failed" { c.danger } else { c.muted };
+        head.append(st, 6.0, egui::TextFormat::simple(egui::FontId::proportional(theme::META), color));
+    }
     egui::Frame::new().fill(c.tool).corner_radius(8).inner_margin(egui::Margin::symmetric(8, 2)).show(ui, |ui| {
         ui.set_width(ui.available_width());
         egui::CollapsingHeader::new(head).id_salt(("tool", call["id"].as_str().unwrap_or(""))).default_open(false).icon(w::chevron).show(
@@ -451,13 +783,8 @@ fn tool_line(ui: &mut Ui, store: &Store, call: &Value, result: Option<&Record>, 
                     ui.add(egui::Label::new(w::mono(ui, p.chars().take(4000).collect::<String>())).wrap());
                     ui.separator();
                 }
-                match result {
-                    Some(r) => {
-                        ui.add(egui::Label::new(w::mono(ui, r.text().chars().take(8000).collect::<String>())).wrap().selectable(true));
-                    }
-                    None => {
-                        ui.label(w::muted(ui, "Running"));
-                    }
+                if let Some(r) = result {
+                    ui.add(egui::Label::new(w::mono(ui, r.text().chars().take(8000).collect::<String>())).wrap().selectable(true));
                 }
             },
         );
@@ -487,7 +814,18 @@ pub fn pictures(ui: &mut Ui, store: &Store, paths: &[String], open: &mut Option<
     });
 }
 
-fn composer(s: &mut Session, rt: &tokio::runtime::Runtime, waker: &Waker, ui: &mut Ui, id: &str) {
+/// Warn from 80 %, danger from 95 % (web/src/ContextMeter.tsx `contextLevel`).
+fn context_color(c: &theme::Palette, percent: u64) -> egui::Color32 {
+    if percent >= 95 {
+        c.danger
+    } else if percent >= 80 {
+        c.warn
+    } else {
+        c.muted
+    }
+}
+
+fn composer(s: &mut Session, rt: &tokio::runtime::Runtime, waker: &Waker, ui: &mut Ui, id: &str, window: Option<u64>) {
     let c = w::p(ui);
     let images: Vec<String> =
         s.store.list("").into_iter().map(|(p, _)| p).filter(|p| crate::tools::mime(p).starts_with("image/")).collect();
@@ -497,6 +835,7 @@ fn composer(s: &mut Session, rt: &tokio::runtime::Runtime, waker: &Waker, ui: &m
     ui.horizontal(|ui| {
         ui.add_space(((ui.available_width() - width) / 2.0).max(16.0));
         let v = s.chats.get_mut(id).expect("loaded");
+        let busy = v.live.is_some();
         egui::Frame::new().fill(c.panel).stroke(egui::Stroke::new(1.0, c.edge)).corner_radius(theme::RADIUS.1 as u8).inner_margin(10).show(
             ui,
             |ui| {
@@ -518,7 +857,7 @@ fn composer(s: &mut Session, rt: &tokio::runtime::Runtime, waker: &Waker, ui: &m
                     }
                     let r = ui.add(
                         egui::TextEdit::multiline(&mut v.input)
-                            .hint_text("Message")
+                            .hint_text(if busy { crate::shared::message("followUp") } else { "Message" })
                             .frame(egui::Frame::NONE)
                             .desired_rows(2)
                             .desired_width(f32::INFINITY)
@@ -542,12 +881,23 @@ fn composer(s: &mut Session, rt: &tokio::runtime::Runtime, waker: &Waker, ui: &m
                                 }
                             }
                         });
-                        if let Some((p, q)) = v.tokens {
-                            ui.label(w::muted_facts(ui, &format!("{p} in · {q} out"), theme::CAPTION))
-                                .on_hover_text("Tokens of the last answer");
+                        if let (Some(used), Some(win)) = (v.used, window.filter(|w| *w > 0)) {
+                            let pct = used * 100 / win;
+                            let mut job = egui::text::LayoutJob::default();
+                            job.append(
+                                &format!("{} ", crate::shared::context()),
+                                0.0,
+                                egui::TextFormat::simple(egui::FontId::proportional(theme::CAPTION), c.muted),
+                            );
+                            job.append(
+                                &format!("{pct}%"),
+                                0.0,
+                                egui::TextFormat::simple(egui::FontId::monospace(theme::CAPTION), context_color(&c, pct)),
+                            );
+                            ui.label(job).on_hover_text(format!("{} of {} tokens", tokens(used), tokens(win)));
                         }
                         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                            if v.live.is_some() {
+                            if busy {
                                 // Stop in Send's place and shape, as the web has it.
                                 let b = egui::Button::new("")
                                     .stroke(egui::Stroke::NONE)
@@ -591,7 +941,27 @@ fn composer(s: &mut Session, rt: &tokio::runtime::Runtime, waker: &Waker, ui: &m
     ui.add_space(12.0);
     if halt {
         stop(s, id);
-    } else if go && s.chats.get(id).map(|v| v.live.is_none()).unwrap_or(false) {
-        send(s, rt, waker, id);
+        return;
     }
+    let Some(v) = s.chats.get_mut(id).filter(|_| go) else { return };
+    let text = v.input.trim().to_string();
+    if text.is_empty() {
+        return;
+    }
+    if v.live.is_some() {
+        // A follow-up waits behind the reply, as the web's does.
+        v.queued.push(text);
+        v.input.clear();
+        return;
+    }
+    // A chat near its model's context would be refused: say so before sending.
+    if let (Some(used), Some(win)) = (v.used, window.filter(|w| *w > 0))
+        && used * 100 / win >= 95
+    {
+        v.error = Some("Context is full. Start a new chat.".into());
+        return;
+    }
+    v.input.clear();
+    let images = std::mem::take(&mut v.attach);
+    send(s, rt, waker, id, text, images);
 }

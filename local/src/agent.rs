@@ -11,7 +11,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use tokio::sync::oneshot;
 
-use crate::host::{Delta, Host};
+use crate::host::{Delta, Host, Stats};
 use crate::state::Store;
 use crate::tools::{self, Tools};
 
@@ -59,6 +59,9 @@ pub enum Event {
         answer: oneshot::Sender<bool>,
     },
     Progress(Option<f64>),
+    /// The model request the turn waits on, as counts (web/src/CallStats.tsx);
+    /// `None` once it ends.
+    Call(Option<Call>),
     Usage {
         prompt: u64,
         completion: u64,
@@ -78,6 +81,153 @@ pub struct Turn {
     pub tools: bool,
     /// Whether the model reads pictures.
     pub vision: bool,
+    /// A llama.cpp model, which says how far it has read and written.
+    pub llama: bool,
+    /// The template writes `<think>` itself, so a reply can start mid-thought
+    /// with only `</think>` (host/API.md, `opensThinking`).
+    pub opens_thinking: bool,
+}
+
+/// One model request as it runs: numbers only, never text.
+#[derive(Clone, Debug)]
+pub struct Call {
+    pub since: std::time::Instant,
+    pub stats: Stats,
+    /// Characters written, for a server that doesn't count tokens while it writes.
+    pub chars: usize,
+    /// `output` is the server's count, not one from `chars`.
+    pub exact: bool,
+    /// What is being written: `thinking` or `tool` (text shows itself).
+    pub writing: Option<&'static str>,
+}
+
+impl Call {
+    fn new() -> Self {
+        Self { since: std::time::Instant::now(), stats: Stats::default(), chars: 0, exact: false, writing: None }
+    }
+
+    fn merge(&mut self, s: Stats) {
+        let t = &mut self.stats;
+        t.prompt = s.prompt.or(t.prompt);
+        t.cached = s.cached.or(t.cached);
+        t.read = s.read.or(t.read);
+        t.read_rate = s.read_rate.or(t.read_rate);
+        if s.output.is_some() {
+            self.exact = true;
+            t.output = s.output;
+            t.output_rate = s.output_rate.or(t.output_rate);
+        }
+    }
+
+    fn wrote(&mut self, kind: Option<&'static str>, chars: usize) {
+        self.chars += chars;
+        self.writing = kind;
+        if !self.exact {
+            // About four characters to a token, as the web counts a server that says nothing.
+            self.stats.output = Some(self.chars.div_ceil(4) as u64);
+        }
+    }
+}
+
+const OPEN: &str = "<think>";
+const CLOSE: &str = "</think>";
+
+/// Splits `<think>` out of a reply's text, for a template that writes its
+/// thinking into the text (extension/src/inline-thinking.ts). Once the
+/// server sends thinking of its own, text passes through as it is.
+#[derive(Default)]
+pub struct InlineThinking {
+    pending: String,
+    thinking: bool,
+    /// The reply may start inside a thought: text waits for the first tag.
+    undecided: bool,
+    /// Leading blank space after `</think>` is dropped.
+    trim: bool,
+    dedicated: bool,
+}
+
+impl InlineThinking {
+    pub fn new(mid_thought: bool) -> Self {
+        Self { undecided: mid_thought, ..Default::default() }
+    }
+
+    /// The server sent thinking apart from the text.
+    pub fn dedicated(&mut self) {
+        self.dedicated = true;
+        // No thought opens in the text now; held text is the reply.
+        self.undecided = false;
+    }
+
+    pub fn feed(&mut self, t: &str) -> Vec<Delta> {
+        if self.dedicated && self.pending.is_empty() && !self.thinking && !self.undecided {
+            return vec![Delta::Text(t.to_string())];
+        }
+        self.pending.push_str(t);
+        self.parse(false)
+    }
+
+    pub fn finish(&mut self) -> Vec<Delta> {
+        self.parse(true)
+    }
+
+    fn emit(&mut self, out: &mut Vec<Delta>, mut piece: &str) {
+        if self.trim && !self.thinking {
+            piece = piece.trim_start();
+            if !piece.is_empty() {
+                self.trim = false;
+            }
+        }
+        if piece.is_empty() {
+            return;
+        }
+        out.push(if self.thinking { Delta::Thinking(piece.to_string()) } else { Delta::Text(piece.to_string()) });
+    }
+
+    fn parse(&mut self, last: bool) -> Vec<Delta> {
+        let mut out = Vec::new();
+        while !self.pending.is_empty() {
+            let tags: &[&str] = if self.thinking { &[CLOSE] } else { &[OPEN, CLOSE] };
+            let found = tags.iter().filter_map(|t| self.pending.find(t).map(|at| (at, *t))).min_by_key(|(at, _)| *at);
+            if self.undecided {
+                if found.is_none() && !last {
+                    return out;
+                }
+                self.undecided = false;
+                if found.map(|(_, t)| t) == Some(CLOSE) {
+                    self.thinking = true;
+                }
+            }
+            if let Some((at, tag)) = found {
+                let before = self.pending[..at].to_string();
+                self.emit(&mut out, &before);
+                self.thinking = tag == OPEN;
+                self.trim = !self.thinking;
+                self.pending.drain(..at + tag.len());
+                continue;
+            }
+            // Hold back what could be the start of a tag.
+            let keep = if last { 0 } else { partial_tag(&self.pending, tags) };
+            let cut = self.pending.len() - keep;
+            let piece = self.pending[..cut].to_string();
+            self.emit(&mut out, &piece);
+            self.pending.drain(..cut);
+            return out;
+        }
+        out
+    }
+}
+
+/// How many bytes at the end of `text` could begin one of `tags`.
+fn partial_tag(text: &str, tags: &[&str]) -> usize {
+    let mut keep = 0;
+    for tag in tags {
+        for n in 1..tag.len() {
+            if text.ends_with(&tag[..n]) {
+                keep = keep.max(n);
+            }
+        }
+    }
+    keep
 }
 
 /// The messages to send: the system prompt, then each record, with a
@@ -147,19 +297,45 @@ async fn steps(
         if let Some(e) = &turn.effort {
             body["reasoning_effort"] = json!(e);
         }
+        if turn.llama {
+            body["return_progress"] = json!(true);
+            body["timings_per_token"] = json!(true);
+        }
         let (mut text, mut thinking) = (String::new(), String::new());
         let mut calls: BTreeMap<usize, (String, String, String)> = BTreeMap::new();
-        turn.host
+        let mut split = InlineThinking::new(turn.opens_thinking);
+        let mut call = Call::new();
+        events(Event::Call(Some(call.clone())));
+        let take = |d: Delta, call: &mut Call, text: &mut String, thinking: &mut String| match d {
+            Delta::Text(t) => {
+                call.wrote(None, t.chars().count());
+                text.push_str(&t);
+                events(Event::Text(t));
+            }
+            Delta::Thinking(t) => {
+                call.wrote(Some("thinking"), t.chars().count());
+                thinking.push_str(&t);
+                events(Event::Thinking(t));
+            }
+            _ => {}
+        };
+        let result = turn
+            .host
             .chat(body, job, |d| match d {
                 Delta::Text(t) => {
-                    text.push_str(&t);
-                    events(Event::Text(t));
+                    for d in split.feed(&t) {
+                        take(d, &mut call, &mut text, &mut thinking);
+                    }
+                    events(Event::Call(Some(call.clone())));
                 }
                 Delta::Thinking(t) => {
-                    thinking.push_str(&t);
-                    events(Event::Thinking(t));
+                    split.dedicated();
+                    take(Delta::Thinking(t), &mut call, &mut text, &mut thinking);
+                    events(Event::Call(Some(call.clone())));
                 }
                 Delta::Tool { index, id, name, arguments } => {
+                    call.wrote(Some("tool"), arguments.chars().count());
+                    events(Event::Call(Some(call.clone())));
                     let c = calls.entry(index).or_default();
                     if let Some(id) = id {
                         c.0 = id;
@@ -169,10 +345,19 @@ async fn steps(
                     }
                     c.2.push_str(&arguments);
                 }
+                Delta::Stats(s) => {
+                    call.merge(s);
+                    events(Event::Call(Some(call.clone())));
+                }
                 Delta::Usage { prompt, completion } => events(Event::Usage { prompt, completion }),
                 Delta::Finish(_) => {}
             })
-            .await?;
+            .await;
+        for d in split.finish() {
+            take(d, &mut call, &mut text, &mut thinking);
+        }
+        events(Event::Call(None));
+        result?;
         let mut msg = json!({ "role": "assistant", "content": text });
         if !calls.is_empty() {
             let list: Vec<Value> = calls
@@ -214,4 +399,42 @@ fn save(store: &Store, chat: &str, records: &mut Vec<Record>, rec: Record, event
     records.push(rec.clone());
     events(Event::Saved(rec));
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn run(mid: bool, pieces: &[&str]) -> (String, String) {
+        let mut s = InlineThinking::new(mid);
+        let mut out: Vec<Delta> = pieces.iter().flat_map(|p| s.feed(p)).collect();
+        out.extend(s.finish());
+        let (mut text, mut thought) = (String::new(), String::new());
+        for d in out {
+            match d {
+                Delta::Text(t) => text.push_str(&t),
+                Delta::Thinking(t) => thought.push_str(&t),
+                _ => {}
+            }
+        }
+        (text, thought)
+    }
+
+    /// A template's inline thinking stays out of the reply, even with its tags cut across chunks.
+    #[test]
+    fn inline_thinking_is_split_from_the_reply() {
+        assert_eq!(run(false, &["<thi", "nk>plan it</th", "ink>\n\nHello"]), ("Hello".into(), "plan it".into()));
+        // A template that opens <think> itself sends only the close.
+        assert_eq!(run(true, &["still ", "thinking</think>", " Hi"]), ("Hi".into(), "still thinking".into()));
+        // With no tag at all, held text is the reply.
+        assert_eq!(run(true, &["Just ", "text"]), ("Just text".into(), String::new()));
+        assert_eq!(run(false, &["a < b"]), ("a < b".into(), String::new()));
+        // A server that sends thinking apart streams the text at once, even mid-thought.
+        let mut s = InlineThinking::new(true);
+        assert!(s.feed("Held ").is_empty());
+        s.dedicated();
+        let out = s.feed("reply");
+        assert!(matches!(&out[..], [Delta::Text(t)] if t == "Held reply"), "{:?}", out.len());
+        assert!(s.finish().is_empty());
+    }
 }

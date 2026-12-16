@@ -283,7 +283,8 @@ pub fn ui(s: &mut Session, ui: &mut Ui) {
                     let b = egui::Rect::from_center_size(egui::pos2(area.right() - 28.0, mid), vec2(36.0, 36.0));
                     let next =
                         ui.put(b, |ui: &mut Ui| ui.add_enabled_ui(!last, |ui| w::icon_button(ui, "right", "Next image (Right)")).inner);
-                    let typing = ui.ctx().memory(|m| m.focused().is_some());
+                    // Only a text field holds the arrows; a focused button (Previous, Next) doesn't.
+                    let typing = ui.ctx().text_edit_focused();
                     if !first && (prev.clicked() || !typing && ui.input(|i| i.key_pressed(egui::Key::ArrowLeft))) {
                         go = at.map(|i| pics[i - 1].clone());
                     }
@@ -331,8 +332,9 @@ pub fn ui(s: &mut Session, ui: &mut Ui) {
                         ui.vertical(|ui| {
                             ui.set_width(width - 32.0);
                             ui.add_space(16.0);
-                            // Pictures in Markdown aren't loaded: nothing is fetched or read from disk.
-                            if let Some(p) = super::markdown::show(ui, &c, &t, theme::CHAT).and_then(|h| super::html::resolve(&path, &h))
+                            // A store picture shows inline; nothing is fetched.
+                            if let Some(p) = super::markdown::show(ui, &c, &t, theme::CHAT, Some((&*store, path.as_str())))
+                                .and_then(|h| super::html::resolve(&path, &h))
                                 && store.state().files.contains_key(&p)
                             {
                                 go = Some(p);
