@@ -590,31 +590,11 @@ name of an endpoint is a label that can change.
   address, a new key or a new pairing of a host keeps all IDs. Thus, to
   move a server, the user edits its address.
 
-#### Model groups
+#### Copies on several endpoints
 
-A user can group entries from different endpoints as one model. An example
-is "Qwen 3.8 27B" on the Blackwell machine, the 3090 and a laptop, in the
-sequence that the user prefers. A group has its own permanent ID.
-
-- Presets and overrides can refer to a group or to one entry. A group in a
-  fallback list expands at its position into its members, in sequence.
-- The usual rules filter the members. A private thread or a local-only
-  thread skips cloud members. A group with the two types is usable as a
-  full group only in a general preset or in a Custom General column.
-- The router skips a member that cannot do the call and goes to the next
-  member. Examples are a member without tool support when tools are
-  necessary, and a member whose context window is smaller than the
-  conversation.
-- Groups are in the model library, not on their own page. The row of each
-  model opens to show its copies. The grouped copies show their differences
-  (quantisation, context window, tools, vision), with warnings.
-- The harness suggests groups, but it never creates them. A strong
-  suggestion is the same file on two hosts, found by its checksum. A weak
-  suggestion is a name that agrees. The user confirms.
-- Administrators make shared groups from shared endpoints. Each user can
-  make personal groups from their own entries and from shared entries.
-- When an entry is replaced or removed, the change also applies in groups.
-  Clean up shows a group that becomes empty.
+The same model on several endpoints is several entries, one for each
+endpoint. A list that should try the model on a different machine names
+each copy in sequence, as with any fallback.
 
 #### Clean up
 
@@ -690,7 +670,7 @@ compaction is not a task that the user selects.
 
 **Presets.** A **control panel** sets the default models for each task in
 two columns. Each column follows a **preset**. A preset is a named map.
-For each task, it gives an ordered list of models or groups, or it refers
+For each task, it gives an ordered list of models, or it refers
 to the list of a different task.
 
 - **Private threads** follows a **private** preset, which contains local
@@ -1021,14 +1001,12 @@ The **text model library** stays usable with hundreds of models, for
 example with an OpenRouter account or a large shared models folder.
 
 - **Rows.** Each model has one row. The row opens to show the copies of the
-  model on each endpoint. Here the user makes, orders and removes groups,
-  and here the suggestions to group copies show.
+  model on each endpoint.
 - **Raw names.** Each copy shows its **raw name**: the file below the
   models folder, or the model ID of the endpoint. Search also finds raw
   names.
 - **Search and filters.** The user can search, and can filter by type, by
-  endpoint and by function (chat with tools, vision, embeddings, images),
-  or show groups only.
+  endpoint and by function (chat with tools, vision, embeddings, images).
 - **Starred** models show first in pickers.
 - **Pickers.** Each picker offers only the models that are applicable to
   its task. Thus the embeddings task lists only embedding models, and the
@@ -1057,8 +1035,7 @@ different quantisation or format.
     where only `quantized` makes a copy)
   - the model ID of the endpoint
 - A finetune, a merge or an adapter is its own model, with a link to its
-  base. The library never lists it below the base and never suggests it for
-  the group of the base.
+  base. The library never lists it below the base.
 - Some copies have a file that records no finetune, but a name with words
   that the name of the model does not have. The library marks such a copy
   for a check.
@@ -1094,8 +1071,7 @@ thread shows which model answered.
 **Fallback off.** A thread, the new threads of a project, the default of
 the user, and sleep can set **Fallback** to off.
 
-- Only the first model in a list then answers. A group in that position
-  keeps its copies.
+- Only the first model in a list then answers.
 - Thus a smaller model never writes in that thread and never changes its
   files.
 - When that model is away, the message waits.
@@ -1325,8 +1301,8 @@ See also docs/models.md, "Stretch and recommended settings".
 #### Context length
 
 The context length is the window that the harness plans for. Compaction
-uses it. A group also uses it when it skips a member that is too small for
-the conversation.
+uses it. The router also uses it when it skips a model that is too small
+for the conversation.
 
 - For other endpoints, the harness discovers it where the endpoint reports
   it. On LM Studio, this is the context of a loaded model. The user can
@@ -1513,8 +1489,7 @@ accepts requests from its owner.
   in the harness retires its entry on that endpoint. Only an unexplained
   disappearance needs a Missing entry.
 - **Other rules.** The host checks the free space first. A paused host
-  still downloads. A completed model gets its offering ID immediately, and
-  the harness suggests that the user adds it to a group of the same model.
+  still downloads. A completed model gets its offering ID immediately.
 
 #### No prompt logs and no Docker socket
 

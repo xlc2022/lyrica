@@ -7,7 +7,7 @@ import { CloudImageControls } from "./CloudImageControls.tsx";
 // …/hosts/:id/images, and every change a RecipeAction (POST …/hosts/:id/recipes/:recipeId), which on a shared host is
 // for administrators. The pure parts are in src/images.ts.
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { get, post, put, u, type DeleteCopy, type GroupInfo, type HostStarter, type HubTokenInfo, type ModelsPage, type ModelUse, type OfferingInfo, type RecipeAction, type RecipeCopyPlan, type ServingSettings } from "./api.ts";
+import { get, post, put, u, type DeleteCopy, type HostStarter, type HubTokenInfo, type ModelsPage, type ModelUse, type OfferingInfo, type RecipeAction, type RecipeCopyPlan, type ServingSettings } from "./api.ts";
 import { fileChoices, HUB_WORD, size } from "./downloads.ts";
 import { GatedNote, HostField, LinkFields, linkName, linkProblem, managedHosts, RepoField, Size, startDownload, startUploads, started, tokenFor, UploadFields, uploadProblem, useLookup, useUnfinishedUploads, wayBack } from "./Downloads.tsx";
 import { Icon } from "./icons.tsx";
@@ -104,7 +104,6 @@ export function ImageModels({ ctx }: { ctx: MCtx }) {
   const userId = ctx.user.id;
   const p = ctx.models.page;
   const libs = useLibraries(ctx);
-  const groups = useLoad(() => get<GroupInfo[]>(u(userId, "groups")), [userId]);
   const [view, setView] = useState<"models" | "parts">("models");
   const [q, setQ] = useState("");
   const [arch, setArch] = useState("");
@@ -127,10 +126,10 @@ export function ImageModels({ ctx }: { ctx: MCtx }) {
   const plain = useMemo(() => plainModels(p), [p]);
   const arches = useMemo(() => archesOf(all), [all]);
   const editable = useCallback((hostId: string) => { const ep = reads.find((r) => r.ep.id === hostId)?.ep; return !!ep && canEdit(ctx, ep); }, [reads, ctx]);
-  /** A confirmed recipe's offering: what lists, groups and stars name. */
+  /** A confirmed recipe's offering: what lists and stars name. */
   const offeringOf = (c: RecipeCopy): OfferingInfo | undefined => p?.endpoints.find((ep) => ep.id === c.hostId)?.models.find((m) => m.modelId === `recipe/${c.recipe.id}`);
-  const { reload: reloadLibs } = libs, { reload: reloadModels } = ctx.models, { reload: reloadGroups } = groups;
-  const refresh = useCallback(() => { reloadLibs(); reloadModels(); reloadGroups(); }, [reloadLibs, reloadModels, reloadGroups]);
+  const { reload: reloadLibs } = libs, { reload: reloadModels } = ctx.models;
+  const refresh = useCallback(() => { reloadLibs(); reloadModels(); }, [reloadLibs, reloadModels]);
   useEffect(() => {
     if (!toast) return;
     const t = setTimeout(() => setToast(""), 6000);
@@ -200,7 +199,6 @@ export function ImageModels({ ctx }: { ctx: MCtx }) {
       const kept = (done?.kept ?? []).filter((k) => plan.goes.some((g) => g.file === k.file));
       if (kept.length) setToast(kept.map((k) => `${fileName(k.file)} was kept. ${k.reason}`).join(" "));
       reloadLibs();
-      reloadGroups();
     });
   };
   const copyTo = (c: RecipeCopy, to: CopyTarget) => {
@@ -234,11 +232,9 @@ export function ImageModels({ ctx }: { ctx: MCtx }) {
 
   // The header's facts, over every host.
   const partCount = all.reduce((n, l) => n + l.parts.length, 0);
-  const imageIds = new Set([...rows.flatMap((r) => r.copies.map((c) => offeringOf(c)?.id)), ...plain.map(({ m }) => m.id)].filter(Boolean));
-  const groupCount = (groups.data ?? []).filter((g) => g.members.some((m) => imageIds.has(m))).length;
   const toReview = proposalsOf(reads.filter((r) => canEdit(ctx, r.ep)).map((r) => r.lib)).length;
   const facts = libs.data && <>
-    {plural(rows.length + plain.length, "model (recipe)", "models (recipes)")} · {plural(partCount, "part", "parts")} on {plural(reads.filter((r) => !r.error).length, "host", "hosts")} · {plural(groupCount, "group", "groups")}
+    {plural(rows.length + plain.length, "model (recipe)", "models (recipes)")} · {plural(partCount, "part", "parts")} on {plural(reads.filter((r) => !r.error).length, "host", "hosts")}
     {toReview > 0 && <> · <a className="nowrap" href={href({ page: "models", userId, tab: "images", add: "review" })}><span className="num">{toReview}</span> to review</a></>}
   </>;
   const counts = new Map(TYPES.map(([t]) => [t, all.reduce((n, l) => n + l.parts.filter((x) => (t === "unused" ? !x.usedBy.length : x.role === t)).length, 0)]));
@@ -255,7 +251,7 @@ export function ImageModels({ ctx }: { ctx: MCtx }) {
         <button type="button" disabled={busy || !libs.data} title="Reads each host's models folder again." onClick={scanAll}>Scan</button>
         <button type="button" className="primary" onClick={() => go({ page: "models", userId, tab: "images", add: "image" })}>Download model</button>
       </>}>
-      <ErrorText error={ctx.models.error || libs.error || groups.error || error} />
+      <ErrorText error={ctx.models.error || libs.error || error} />
       {reads.map((r) => r.error && <ErrorText key={r.ep.id} error={r.error} />)}
       {libs.data && <>
         <div className="lib-filters">
@@ -299,7 +295,7 @@ export function ImageModels({ ctx }: { ctx: MCtx }) {
                 <ul className="list library" aria-label={`${groupWord(a)} models`}>
                   {starredFirst([
                     ...g.rows.map((r) => ({ starred: rowStarred(r), el: (
-                      <RecipeRow key={r.key} L={L} row={r} groups={groups.data ?? []} offeringOf={offeringOf} open={open === r.key} reveal={reveal}
+                      <RecipeRow key={r.key} L={L} row={r} open={open === r.key} reveal={reveal}
                         starred={rowStarred(r)} onStar={idsOf(r).length ? () => star(idsOf(r), !rowStarred(r)) : undefined}
                         onToggle={() => setOpen(open === r.key ? undefined : r.key)} />
                     ) })),
@@ -349,19 +345,17 @@ function StarButton({ name, starred, busy, onStar }: { name: string; starred: bo
 }
 
 /** One recipe name: its star, its facts, opening to its copy on each host and what it was copied from. */
-function RecipeRow({ L, row, groups, offeringOf, open, reveal, starred, onStar, onToggle }: {
-  L: Lib; row: ImageRow; groups: GroupInfo[]; offeringOf: (c: RecipeCopy) => OfferingInfo | undefined; open: boolean; reveal: (key: string) => void;
+function RecipeRow({ L, row, open, reveal, starred, onStar, onToggle }: {
+  L: Lib; row: ImageRow; open: boolean; reveal: (key: string) => void;
   starred: boolean; onStar?: () => void; onToggle: () => void;
 }) {
-  const ids = row.copies.map((c) => offeringOf(c)?.id).filter(Boolean);
-  const group = groups.find((g) => g.members.some((m) => ids.includes(m)));
   const base = row.copies.map((c) => c.recipe.base && nameOf(L, c.hostId, c.recipe.base)).find(Boolean);
   const tiers = new Set(row.copies.filter((c) => c.recipe.does.includes("create")).map((c) => c.recipe.useFor));
   const facts = [
     archWord(row.copies[0]!.recipe.arch),
     ...new Set(row.copies.flatMap((c) => c.recipe.does.map(doesWord))),
     tiers.size === 0 ? null : tiers.size === 1 && !tiers.has("both") ? [...tiers][0] : "fast and quality",
-    group ? <>group of <span className="num">{group.members.length}</span></> : plural(row.copies.length, "copy", "copies"),
+    plural(row.copies.length, "copy", "copies"),
     base ? `built on ${base}` : null,
     [...new Set(row.copies.map((c) => c.host))].join(", "),
   ].filter(Boolean);

@@ -22,10 +22,9 @@ export const TASK_NAMES: Record<Task, string> = {
 
 /**
  * One model on one endpoint, by its permanent offering ID (the same model on
- * two endpoints is two offerings), or a model group, which expands in place
- * into its members.
+ * two endpoints is two offerings).
  */
-export type ModelRef = { offeringId: string } | { groupId: string };
+export type ModelRef = { offeringId: string };
 
 /** How hard a model thinks, where it can. */
 export type ThinkingLevel = "off" | "low" | "medium" | "high";

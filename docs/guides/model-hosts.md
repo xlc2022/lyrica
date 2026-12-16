@@ -72,6 +72,9 @@ queued and completed transfers. For access from other applications, see
 4. Select **Pair**. Check that Lyrica shows the fingerprint printed by the
    installer and that the dashboard lists the paired server.
 
+You can also pair a host in the Models step of
+[first-run setup](getting-started.md#first-run).
+
 Pairing pins the keys of both machines. To change addresses, use **Edit**
 on the host card. If the key changes, verify the new fingerprint with the
 operator before using **⋯ → Pair again…**. A new pairing code preserves

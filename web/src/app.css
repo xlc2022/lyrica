@@ -1797,8 +1797,6 @@ a.tile:hover { text-decoration: none; border-color: var(--accent); }
 .onum { color: var(--muted); font-size: 13px; }
 .obody { display: grid; gap: 3px; min-width: 0; }
 .oname { display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: center; overflow-wrap: anywhere; min-width: 0; }
-.members { display: flex; flex-wrap: wrap; gap: 2px 12px; font-size: 12px; color: var(--muted); overflow-wrap: anywhere; }
-.members .dot { width: 7px; height: 7px; }
 .octl { display: flex; gap: 2px; }
 .crossline { font-size: 12px; color: var(--cloud); font-weight: 600; padding: 2px 10px; }
 /* Preset menu in a column head: a compact pill that opens a fixed menu (docs/ux.md §6 "Models"). */
@@ -1827,7 +1825,6 @@ a.tile:hover { text-decoration: none; border-color: var(--accent); }
 .pick { display: grid; gap: 8px; min-width: 0; }
 .pick h3 { font-size: 14px; margin: 0; margin-right: auto; }
 .pick input[type="search"] { width: 100%; }
-.pick-groups { display: flex; flex-wrap: wrap; gap: 6px; }
 .picklist { max-height: 46vh; overflow: auto; }
 .picklist .group-head { position: sticky; top: 0; z-index: 1; background: var(--tool); padding: 5px 12px; }
 .picklist .pick-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px 10px; align-items: center; padding: 6px 8px 6px 12px; }
@@ -1891,7 +1888,6 @@ code.raw { font-size: 12px; overflow-wrap: anywhere; }
 .copy-name { display: flex; flex-wrap: wrap; gap: 4px 6px; align-items: center; }
 .copies td.act { width: 1%; white-space: nowrap; }
 .copies .octl { justify-content: end; align-items: center; gap: 4px; }
-.group-line { display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: center; justify-content: space-between; }
 .copy-drawer { width: min(440px, 100%); }
 .copy-title { display: grid; gap: 2px; min-width: 0; overflow-wrap: anywhere; }
 .copy-drawer .drawer-body { gap: 16px; }
