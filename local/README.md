@@ -106,7 +106,7 @@ Lyrica Local"):
 
 | Route | For |
 |---|---|
-| `POST /pair/v1`, `DELETE /pair/v1` | Pairing and unpairing |
+| `POST /pair/v1`, `DELETE /pair/v1` | Pairing and unpairing (a host that can't be told is unpaired here anyway, with a reminder to revoke it on its dashboard) |
 | `GET /host/v1/status` | Name, state and version |
 | `GET /host/v1/models` | Models with their kind and capabilities |
 | `GET /host/v1/recipes?state=confirmed` | Image recipes |
