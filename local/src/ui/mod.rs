@@ -94,6 +94,8 @@ pub struct Session {
     /// A chat's system prompt being edited: its ID and the text.
     pub system_prompt: Option<(String, String)>,
     pub delete_chat: Option<String>,
+    /// Text a menu asked to put on the clipboard.
+    pub copy_text: Option<String>,
     pub rt: tokio::runtime::Handle,
 }
 
@@ -123,6 +125,38 @@ pub struct Choice {
     pub label: String,
     pub host: String,
     pub tip: String,
+}
+
+/// What was dropped on the window this frame, if anything: the paths.
+pub fn dropped_here(ui: &Ui) -> Option<Vec<PathBuf>> {
+    let paths: Vec<PathBuf> =
+        ui.input(|i| i.raw.dropped_files.iter().map(|f| f.path().to_path_buf()).filter(|p| p.is_absolute()).collect());
+    (!paths.is_empty()).then_some(paths)
+}
+
+/// While files are dragged over the window: a dashed accent edge round the
+/// view and a card saying where they go (the web's drop zone).
+pub fn drop_hint(ui: &Ui, title: &str, what: &str) {
+    let n = ui.input(|i| i.raw.hovered_files.len());
+    if n == 0 {
+        return;
+    }
+    let c = widgets::p(ui);
+    let rect = ui.clip_rect().shrink(16.0);
+    let painter = ui.ctx().layer_painter(egui::LayerId::new(egui::Order::Foreground, egui::Id::unique("drop-hint")));
+    painter.rect_filled(rect, 12.0, c.accent.gamma_multiply(0.08));
+    let pts = [rect.left_top(), rect.right_top(), rect.right_bottom(), rect.left_bottom(), rect.left_top()];
+    painter.extend(egui::Shape::dashed_line(&pts, egui::Stroke::new(2.0, c.accent), 8.0, 6.0));
+    let files = if n == 1 { "1 file".to_string() } else { format!("{n} files") };
+    let head = painter.layout_no_wrap(title.to_string(), theme::semibold(theme::BODY), c.fg);
+    let sub = painter.layout_no_wrap(format!("{files} · {what}"), egui::FontId::proportional(theme::META), c.muted);
+    let size = vec2(head.size().x.max(sub.size().x) + 36.0, head.size().y + sub.size().y + 28.0);
+    let card = egui::Rect::from_center_size(rect.center(), size);
+    painter.rect(card, 10.0, c.panel, egui::Stroke::new(1.0, c.line), egui::StrokeKind::Inside);
+    painter.galley(egui::pos2(card.center().x - head.size().x / 2.0, card.top() + 12.0), head, c.fg);
+    let y = card.bottom() - 12.0 - sub.size().y;
+    painter.galley(egui::pos2(card.center().x - sub.size().x / 2.0, y), sub, c.muted);
+    ui.ctx().request_repaint();
 }
 
 /// A model's short name: its file or folder name without `.gguf`.
@@ -281,6 +315,7 @@ impl App {
                 can_run: crate::sandbox::can_run_commands(),
                 rename: None,
                 delete_chat: None,
+                copy_text: None,
                 system_prompt: None,
                 rt: self.rt.handle().clone(),
             })
@@ -698,6 +733,9 @@ impl eframe::App for App {
             }
         });
         self.dialogs(ui);
+        if let Some(t) = self.session.as_mut().and_then(|s| s.copy_text.take()) {
+            ui.ctx().copy_text(t);
+        }
     }
 
     fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {

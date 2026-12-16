@@ -4,9 +4,10 @@ import { useEffect, useRef, useState } from "react";
 import { post, type AutoName, type FileEntry } from "./api.ts";
 import { Thumb, VideoThumb, type FileLinks } from "./paths.tsx";
 import { DrawerClose, DrawerForm, ErrorText } from "./ui.tsx";
+import SHARED_UI from "./shared.json";
 
 export type MediaSort = "newest" | "oldest" | "name";
-export const MEDIA_SORTS: { sort: MediaSort; label: string }[] = [{ sort: "newest", label: "Newest" }, { sort: "oldest", label: "Oldest" }, { sort: "name", label: "Name" }];
+export const MEDIA_SORTS: { sort: MediaSort; label: string }[] = [{ sort: "newest", label: SHARED_UI.files.sorts.newest }, { sort: "oldest", label: SHARED_UI.files.sorts.oldest }, { sort: "name", label: SHARED_UI.files.sorts.name }];
 const SORT_KEY = "lyrica.media.sort";
 const stored = (): MediaSort => {
   try { const v = localStorage.getItem(SORT_KEY); return MEDIA_SORTS.some((o) => o.sort === v) ? v as MediaSort : "newest"; } catch { return "newest"; }

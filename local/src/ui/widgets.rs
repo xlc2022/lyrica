@@ -24,10 +24,21 @@ pub fn primary(ui: &mut Ui, text: &str, enabled: bool) -> Response {
 
 /// A borderless secondary button, optionally with an icon before its text.
 pub fn secondary(ui: &mut Ui, icon: Option<&str>, text: &str, small: bool) -> Response {
+    let fg = p(ui).fg;
+    secondary_in(ui, icon, text, small, fg)
+}
+
+/// A borderless secondary action in the danger colour (a Delete…).
+pub fn danger_link(ui: &mut Ui, text: &str) -> Response {
+    let danger = p(ui).danger;
+    secondary_in(ui, None, text, true, danger)
+}
+
+fn secondary_in(ui: &mut Ui, icon: Option<&str>, text: &str, small: bool, fg: Color32) -> Response {
     let c = p(ui);
     let h = if small { 30.0 } else { theme::TAP.1 };
     let size = if small { theme::META } else { theme::BODY };
-    let galley = ui.painter().layout_no_wrap(text.to_string(), egui::FontId::proportional(size), c.fg);
+    let galley = ui.painter().layout_no_wrap(text.to_string(), egui::FontId::proportional(size), fg);
     let icon_w = if icon.is_some() { 16.0 + if text.is_empty() { 0.0 } else { 6.0 } } else { 0.0 };
     let pad = if text.is_empty() {
         (h - 16.0) / 2.0
@@ -48,10 +59,10 @@ pub fn secondary(ui: &mut Ui, icon: Option<&str>, text: &str, small: bool) -> Re
     ui.painter().rect_filled(rect, CornerRadius::same(if small { 7 } else { 8 }), fill);
     let mut x = rect.min.x + pad;
     if let Some(name) = icon {
-        icons::paint(ui, egui::Rect::from_min_size(egui::pos2(x, rect.center().y - 8.0), Vec2::splat(16.0)), name, c.fg);
+        icons::paint(ui, egui::Rect::from_min_size(egui::pos2(x, rect.center().y - 8.0), Vec2::splat(16.0)), name, fg);
         x += icon_w;
     }
-    ui.painter().galley(egui::pos2(x, rect.center().y - galley.size().y / 2.0), galley, c.fg);
+    ui.painter().galley(egui::pos2(x, rect.center().y - galley.size().y / 2.0), galley, fg);
     if resp.has_focus() {
         ui.painter().rect_stroke(rect.expand(2.0), 8, Stroke::new(2.0, c.accent), egui::StrokeKind::Outside);
     }
@@ -411,7 +422,7 @@ pub fn quiet_icon(ui: &mut Ui, icon: &str, tip: &str, enabled: bool) -> Response
     quiet_icon_in(ui, icon, tip, enabled, None)
 }
 
-fn quiet_icon_in(ui: &mut Ui, icon: &str, tip: &str, enabled: bool, color: Option<Color32>) -> Response {
+pub fn quiet_icon_in(ui: &mut Ui, icon: &str, tip: &str, enabled: bool, color: Option<Color32>) -> Response {
     let c = p(ui);
     let (rect, resp) = ui.allocate_exact_size(vec2(30.0, 30.0), if enabled { Sense::click() } else { Sense::hover() });
     let hot = enabled && (resp.hovered() || resp.has_focus());
@@ -475,6 +486,30 @@ pub fn copy_button(ui: &mut Ui, salt: impl std::hash::Hash + std::fmt::Debug, te
     let r = secondary(ui, None, shown, true);
     if r.clicked() {
         mark_copied(ui, id, text);
+    }
+    r
+}
+
+/// A search box with the search icon, as the web's `input[type=search]`.
+pub fn search(ui: &mut Ui, id: &str, text: &mut String, hint: &str, width: f32) -> Response {
+    let c = p(ui);
+    let frame = egui::Frame::new()
+        .fill(c.bg)
+        .stroke(Stroke::new(1.0, c.edge))
+        .corner_radius(CornerRadius::same(8))
+        .inner_margin(egui::Margin { left: 30, right: 10, top: 7, bottom: 7 });
+    let r = ui.add(
+        egui::TextEdit::singleline(text)
+            .id_salt(id)
+            .hint_text(hint)
+            .frame(frame)
+            .desired_width(width - 40.0)
+            .font(egui::FontId::proportional(theme::META)),
+    );
+    icons::paint(ui, egui::Rect::from_center_size(r.rect.left_center() + vec2(16.0, 0.0), Vec2::splat(14.0)), "search", c.muted);
+    // Escape empties it, as the web's search boxes do.
+    if r.has_focus() && ui.input(|i| i.key_pressed(egui::Key::Escape)) {
+        text.clear();
     }
     r
 }

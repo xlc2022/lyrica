@@ -1,7 +1,7 @@
 //! The Images view: a prompt box with Fast or Quality, shape, count and an
 //! optional picture to edit; results in the web's image grid.
 
-use egui::{Align, Layout, RichText, ScrollArea, Ui, vec2};
+use egui::{Align, Layout, RichText, Ui};
 use serde_json::json;
 
 use super::{Session, Waker, widgets as w};
@@ -176,20 +176,11 @@ pub fn ui(s: &mut Session, rt: &tokio::runtime::Runtime, waker: &Waker, ui: &mut
                                 .response
                                 .on_hover_text("Aspect ratio");
                         }
-                        ui.add(egui::DragValue::new(&mut v.count).range(1..=4).prefix("× ")).on_hover_text("Images, at most 4");
+                        ui.add(egui::DragValue::new(&mut v.count).range(1..=16).prefix("× ")).on_hover_text("Images, at most 16");
                         let pick = w::secondary(ui, Some("image"), "Edit an image…", true);
-                        egui::Popup::menu(&pick).show(|ui| {
-                            ScrollArea::vertical().max_height(300.0).show(ui, |ui| {
-                                for p in &pictures {
-                                    if ui.button(RichText::new(p).family(egui::FontFamily::Monospace).size(theme::META)).clicked() {
-                                        v.source = Some(p.clone());
-                                    }
-                                }
-                                if pictures.is_empty() {
-                                    ui.label(w::muted(ui, "No images in the store."));
-                                }
-                            });
-                        });
+                        if let Some(p) = super::files::pick_picture(&pick, &store) {
+                            v.source = Some(p);
+                        }
                         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                             if v.busy {
                                 // Stop in Create's place, as the chat has it in Send's.
@@ -225,27 +216,26 @@ pub fn ui(s: &mut Session, rt: &tokio::runtime::Runtime, waker: &Waker, ui: &mut
         start(s, rt, waker);
     }
     ui.add_space(12.0);
-    let mut open = None;
-    ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
-        ui.horizontal_wrapped(|ui| {
-            ui.add_space(16.0);
-            ui.spacing_mut().item_spacing = vec2(8.0, 8.0);
-            for p in &pictures {
-                if let Some(img) = super::viewer::image(ui, &store, p) {
-                    // Square tiles on one grid, each image fitted and centred in its tile.
-                    let (rect, r) = ui.allocate_exact_size(vec2(180.0, 180.0), egui::Sense::click());
-                    ui.painter().rect_filled(rect, 8.0, c.tool);
-                    ui.put(rect, img.maintain_aspect_ratio(true).max_size(vec2(180.0, 180.0)).corner_radius(8));
-                    if r.on_hover_text(p).clicked() {
-                        open = Some(p.clone());
-                    }
-                }
-            }
-            if pictures.is_empty() {
-                ui.label(w::muted(ui, "No images yet."));
-            }
+    let open = if pictures.is_empty() {
+        ui.horizontal(|ui| {
+            ui.add_space(24.0);
+            ui.label(w::muted(ui, "No images yet."));
         });
-    });
+        None
+    } else {
+        super::files::grid(ui, &store, &pictures, None, 180.0, 24.0)
+    };
+    // A picture dropped on the view goes into the store and is the one edited.
+    if let Some(drop) = super::dropped_here(ui) {
+        match super::files::import_dropped(&store, &s.folder, &drop, "uploads") {
+            Ok(paths) => match paths.into_iter().find(|p| crate::tools::mime(p).starts_with("image/")) {
+                Some(p) => s.images.source = Some(p),
+                None => s.images.error = Some("No image in what was dropped.".into()),
+            },
+            Err(e) => s.images.error = Some(e.to_string()),
+        }
+    }
+    super::drop_hint(ui, "Drop to edit", "will be sealed into the store under uploads");
     if let Some(p) = open {
         super::viewer::open(s, &p);
     }

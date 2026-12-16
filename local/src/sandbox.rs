@@ -162,7 +162,11 @@ fn server() -> Result<i32> {
         }
         let mut req = vec![0u8; u64::from_le_bytes(len) as usize];
         stdin.read_exact(&mut req)?;
-        let (out, code) = stage1_child(req)?;
+        // A dropped path to read (crate::dropped), else a command to run.
+        let (out, code) = match req.split_first() {
+            Some((b'F', path)) => (dropped_frames(&String::from_utf8_lossy(path)), 0),
+            _ => stage1_child(req)?,
+        };
         stdout.write_all(&(out.len() as u64).to_le_bytes())?;
         stdout.write_all(&out)?;
         stdout.write_all(&code.to_le_bytes())?;
@@ -243,6 +247,56 @@ pub fn run(files: &BTreeMap<String, Vec<u8>>, command: &str, limits: &RunLimits)
         bail!("The command sandbox stopped unexpectedly.");
     }
     Ok(res)
+}
+
+fn dropped_frames(path: &str) -> Vec<u8> {
+    let mut out = Vec::new();
+    match crate::dropped::read(path) {
+        Ok(files) => {
+            for (name, data) in files {
+                put(&mut out, b'p', name.as_bytes());
+                put(&mut out, b'd', &data);
+            }
+        }
+        Err(e) => put(&mut out, b'e', e.to_string().as_bytes()),
+    }
+    out
+}
+
+/// The files at `path`, dropped on the window from outside the folder,
+/// read by the helper (crate::dropped has its rules).
+pub fn read_dropped(path: &Path) -> Result<Vec<(String, Vec<u8>)>> {
+    let out = match RUNNER.get() {
+        Some(r) => {
+            let mut req = vec![b'F'];
+            req.extend_from_slice(path.as_os_str().as_encoded_bytes());
+            let mut io = r.io.lock().unwrap_or_else(|p| p.into_inner());
+            io.0.write_all(&(req.len() as u64).to_le_bytes())?;
+            io.0.write_all(&req)?;
+            io.0.flush()?;
+            let mut len = [0u8; 8];
+            io.1.read_exact(&mut len).context("The command helper stopped.")?;
+            let mut out = vec![0u8; u64::from_le_bytes(len) as usize];
+            io.1.read_exact(&mut out)?;
+            let mut code = [0u8; 4];
+            io.1.read_exact(&mut code)?;
+            out
+        }
+        // Without the helper (--no-landlock), the app isn't confined and reads them itself.
+        None => return crate::dropped::read(&path.to_string_lossy()),
+    };
+    let mut files = Vec::new();
+    let mut frames = Frames(&out[..]);
+    let mut name: Option<String> = None;
+    while let Some((tag, body)) = frames.next() {
+        match tag {
+            b'p' => name = Some(String::from_utf8_lossy(body).into_owned()),
+            b'd' => files.extend(name.take().map(|n| (n, body.to_vec()))),
+            b'e' => bail!("{}", String::from_utf8_lossy(body)),
+            _ => {}
+        }
+    }
+    Ok(files)
 }
 
 /// A path in the store: relative, no `..`, no empty parts.

@@ -86,6 +86,9 @@ pub struct State {
     pub chats: Vec<ChatMeta>,
     #[serde(default)]
     pub files: BTreeMap<String, FileEntry>,
+    /// Folders made with New folder…, kept while nothing is in them.
+    #[serde(default)]
+    pub folders: std::collections::BTreeSet<String>,
 }
 
 pub fn now() -> u64 {
@@ -164,14 +167,16 @@ impl Store {
     pub fn delete(&self, path: &str) -> Result<usize> {
         check_rel(path)?;
         let prefix = format!("{path}/");
-        let gone: Vec<FileEntry> = self.update(|s| {
+        let (gone, folders): (Vec<FileEntry>, usize) = self.update(|s| {
             let keys: Vec<String> = s.files.keys().filter(|k| *k == path || k.starts_with(&prefix)).cloned().collect();
-            keys.iter().filter_map(|k| s.files.remove(k)).collect()
+            let before = s.folders.len();
+            s.folders.retain(|f| f != path && !f.starts_with(&prefix));
+            (keys.iter().filter_map(|k| s.files.remove(k)).collect(), before - s.folders.len())
         })?;
         for e in &gone {
             let _ = self.vault.delete_blob(&e.blob);
         }
-        if gone.is_empty() {
+        if gone.is_empty() && folders == 0 {
             bail!("No file {path}");
         }
         Ok(gone.len())
@@ -187,8 +192,17 @@ impl Store {
         }
         self.update(|s| {
             let keys: Vec<String> = s.files.keys().filter(|k| *k == from || k.starts_with(&prefix)).cloned().collect();
-            if keys.is_empty() {
+            let dirs: Vec<String> = s.folders.iter().filter(|f| *f == from || f.starts_with(&prefix)).cloned().collect();
+            if keys.is_empty() && dirs.is_empty() {
                 bail!("No file {from}");
+            }
+            let taken = |k: &str| s.files.contains_key(k) || s.folders.contains(k);
+            if keys.is_empty() && taken(to) {
+                bail!("{to} already exists.");
+            }
+            for d in &dirs {
+                s.folders.remove(d);
+                s.folders.insert(format!("{to}{}", &d[from.len()..]));
             }
             let moved: Vec<(String, FileEntry)> = keys.iter().map(|k| (format!("{to}{}", &k[from.len()..]), s.files[k].clone())).collect();
             if moved.iter().any(|(k, _)| s.files.contains_key(k)) {
@@ -198,6 +212,19 @@ impl Store {
                 s.files.remove(k);
             }
             s.files.extend(moved);
+            Ok(())
+        })?
+    }
+
+    /// Makes an empty folder, shown until it is deleted.
+    pub fn make_folder(&self, path: &str) -> Result<()> {
+        check_rel(path)?;
+        self.update(|s| {
+            let prefix = format!("{path}/");
+            if s.files.contains_key(path) || s.folders.contains(path) || s.files.keys().any(|k| k.starts_with(&prefix)) {
+                bail!("{path} already exists.");
+            }
+            s.folders.insert(path.to_string());
             Ok(())
         })?
     }

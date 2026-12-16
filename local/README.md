@@ -91,6 +91,20 @@ dashboard shows (host/PAIRING.md), then **Models** picks a model per task.
   When the command ends, anything it left running is killed. Changed and new files
   come back into the store; nothing else does. **Run approval** (Ask or
   Allow) decides whether each command waits for a click.
+- **Dropped files**: files dropped on the window from inside the folder
+  are read by the app. Files from outside it are read by the same
+  helper, which isn't confined, so its own rule decides what it reads
+  (`src/dropped.rs`): only under the home folder, `/media`, `/mnt`,
+  `/run/media` or `/tmp` once links are resolved, nothing whose path has
+  a hidden part (so not `~/.ssh` or `~/.config`), regular files only,
+  links inside a dropped folder never followed, at most 1,000 files and
+  2 GiB a drop. The checked path is opened once with no link allowed
+  anywhere on it (`openat2`, `RESOLVE_NO_SYMLINKS`), and everything after
+  that is read through the open handles, so swapping a folder for a link
+  after the check doesn't reach past the rule. The helper reads; it never writes or deletes. What it
+  reads is sealed into the store at once and the original stays where it
+  was. A compromised app could still ask it for any file that passes the
+  rule, so the rule is the boundary: keep secrets in hidden folders.
 - `cargo test` runs the sandbox's self-test (`tests/sandbox.rs`): the
   command can't read outside, can't open a TCP connection (to the
   internet or to a host) or reach a Unix socket outside, times out, and
@@ -146,6 +160,7 @@ for the limits of cleanup.
 | `src/sandbox.rs` | Landlock for the app, the command helper and its namespaces |
 | `src/theme.rs`, `src/icons.rs` | The web's tokens, fonts and icons |
 | `src/shared.rs` | The words shared with the web (`web/src/shared.json`) |
+| `src/dropped.rs` | What the helper may read of files dropped from outside the folder |
 | `src/ui/` | The window: sidebar, chat, Images, Translate, Files, Settings, the viewer |
 
 The viewer shows text (line numbers, the web's code colours on egui's
@@ -196,9 +211,11 @@ The web interface is the reference. Three things hold the client to it:
 | Settings → Models (a model per task) | `ui/settings.rs` | Models → Tasks, `web/src/Models.tsx`; `TaskSelect` in `web/src/Settings.tsx` |
 | Settings → Hosts, state words | `ui/settings.rs` | Hosts and endpoints, `stateOf` in `web/src/Models.tsx` |
 | Pair host… | `ui/settings.rs` | Add model host, `web/src/Models.tsx` |
-| Files: list, crumbs, row menu, Rename…, Delete… | `ui/files.rs` | the Files panel, `web/src/Files.tsx` |
-| Files → Images, the Images view's grid | `ui/files.rs`, `ui/images.rs` | `MediaGrid` in `web/src/Files.tsx` |
-| Viewer | `ui/viewer.rs`, `ui/media.rs`, `ui/pdf.rs`, `ui/html.rs` | `web/src/Viewer.tsx` |
+| Files: Files \| Images \| Videos, Search files, sort, New folder…, crumbs, rows, row menu (Attach to chat, Export…, Copy path, Rename…, Move to…, Delete…), selection bar | `ui/files.rs` | the Files panel, `web/src/Files.tsx`; `SortSelect` in `web/src/MediaTools.tsx` |
+| Dropping files on the window | `ui/mod.rs` (`dropped_here`, `drop_hint`), `ui/files.rs` (`import_dropped`), `dropped.rs` | the Files panel's and the composer's drop, `web/src/Files.tsx`, `web/src/Composer.tsx` |
+| Picture picker (Attach, Edit an image…, Image from the store) | `ui/files.rs` (`pick_picture`) | the composer's image picker, `web/src/Composer.tsx` |
+| Files → Images and Videos, the Images view's grid (one `grid`) | `ui/files.rs`, `ui/images.rs` | `MediaGrid` in `web/src/Files.tsx` |
+| Viewer, its ⋯ (Copy path, Rename…, Delete…) | `ui/viewer.rs`, `ui/media.rs`, `ui/pdf.rs`, `ui/html.rs` | `web/src/Viewer.tsx` |
 | Dialogs, times, sizes | `ui/widgets.rs` | `ConfirmDialog`, `clock` in `web/src/ui.tsx`; `size` in `web/src/Transfer.tsx` |
 | Images view: prompt box, Fast \| Quality, shape, count | `ui/images.rs` | Client only (the web makes images through the agent's image tool) |
 | Translate view | `ui/translate.rs` | Client only (the web translates through the agent's image tool, `extension/src/images.ts`) |
