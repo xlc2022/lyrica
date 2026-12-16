@@ -10,8 +10,17 @@ const setupCodeFile = (port: number) => join(tmpdir(), `lyrica-e2e-setup-code-${
 
 test.describe.configure({ mode: "serial" });
 
-test("the setup page takes the code, the agent's name and the first administrator, skips Tailnet and Models, and lands signed in", async ({ page, baseURL }) => {
+test("the setup page takes the code, the agent's name and the first administrator, skips Tailnet, pairs a host and adds a cloud endpoint, and lands signed in", async ({ page, baseURL }) => {
   const code = readFileSync(setupCodeFile(Number(new URL(baseURL!).port)), "utf8").trim();
+  /** Screenshots for a pull request at desktop and phone width, only when SHOTS names a folder. */
+  const shot = async (name: string) => {
+    if (!process.env.SHOTS) return;
+    for (const width of [1280, 390]) {
+      await page.setViewportSize({ width, height: 800 });
+      await page.getByRole("form", { name: "Models" }).screenshot({ path: `${process.env.SHOTS}/${name}-${width}.png` });
+    }
+    await page.setViewportSize({ width: 1280, height: 800 });
+  };
   await page.goto("/");
   await expect(page.getByRole("heading", { level: 1, name: "Set up Lyrica" })).toBeVisible();
   // A wrong code is told as such, at the Create step; the passphrases must match first.
@@ -35,11 +44,59 @@ test("the setup page takes the code, the agent's name and the first administrato
   await expect(page.getByText("Wrong code.")).toBeVisible();
   await page.getByRole("textbox", { name: "Code" }).fill(code);
   await page.getByRole("button", { name: "Create" }).click();
-  // Tailnet: Tailscale isn't installed here, so Skip; Models: Skip.
+  // Tailnet: Tailscale isn't installed here, so Skip.
   const tailnet = page.getByRole("form", { name: "Tailnet" });
   await expect(tailnet).toContainText("Not installed");
   await tailnet.getByRole("button", { name: "Skip" }).click();
-  await page.getByRole("form", { name: "Models" }).getByRole("button", { name: "Skip" }).click();
+
+  // Models: no host or endpoint answers here, so the server's replies are stood in for, as lyricad gives them.
+  const models = page.getByRole("form", { name: "Models" });
+  const set: string[] = [];
+  await page.route("**/columns/*/chat", (r) => { set.push(`${r.request().url().split("/").at(-2)} ${(r.request().postDataJSON() as { model: { offeringId: string } }).model.offeringId}`); return r.fulfill({ json: {} }); });
+  const offering = (id: string, modelId: string, extra = {}) => ({ id, modelId, label: modelId, manual: false, status: "listed", ...extra });
+  const endpoint = (id: string, name: string, kind: string, api: string, list: unknown[], extra = {}) =>
+    ({ id, name, kind, api, baseUrl: "", hasApiKey: false, shared: true, unencrypted: false, stale: false, models: list, ...extra });
+  let hostBody: unknown;
+  await page.route("**/hosts", (r) => { hostBody = r.request().postDataJSON(); return r.fulfill({ json: endpoint("ep-host", "studio", "local", "host", [offering("o-embed", "embed.gguf", { embedding: true }), offering("o-chat", "models/Qwen4-35B-A3B.gguf")], { addresses: ["192.168.1.40"], fingerprint: "SHA256:ab12cd34" }) }); });
+  await page.route("**/endpoints", (r) => r.fulfill({ json: endpoint("ep-cloud", "OpenRouter", "cloud", "openai-compatible", [offering("o-cloud", "anthropic/claude-sonnet-5.5")]) }));
+  await expect(models.getByRole("button", { name: "Model host" })).toHaveAttribute("aria-pressed", "true");
+  await shot("models-host");
+  await models.getByLabel("Name").fill("studio");
+  await models.getByLabel("Addresses").fill("192.168.1.40");
+  await models.getByLabel("Pairing code").fill("K7QD2M9XW4RPA3TE");
+  await models.getByRole("button", { name: "Pair" }).click();
+  // A host's first chat model, not its embedding model, answers both kinds of thread while nothing else is added.
+  const studio = models.getByRole("listitem").filter({ hasText: "studio" });
+  await expect(studio).toContainText("General and Private");
+  await expect(studio).toContainText("Qwen4-35B-A3B");
+  await expect(studio).toContainText("fingerprint SHA256:ab12cd34");
+  expect(hostBody).toEqual({ name: "studio", addresses: ["192.168.1.40"], code: "K7QD2M9XW4RPA3TE", shared: true });
+  expect(set).toEqual(["general o-chat", "private o-chat"]);
+  await shot("models-paired");
+  // A cloud endpoint then takes General threads, and the host keeps Private ones.
+  await models.getByRole("button", { name: "Add another" }).click();
+  await models.getByRole("button", { name: "Cloud endpoint" }).click();
+  await models.getByLabel("Name").fill("OpenRouter");
+  await models.getByLabel("OpenAI-compatible URL").fill("https://openrouter.ai/api/v1");
+  await models.getByRole("button", { name: "Add" }).click();
+  await expect(studio).toContainText("Private");
+  await expect(studio).not.toContainText("General");
+  await expect(models.getByRole("listitem").filter({ hasText: "OpenRouter" })).toContainText(/General\s*anthropic\/claude-sonnet-5\.5/);
+  expect(set).toEqual(["general o-chat", "private o-chat", "general o-cloud"]);
+  await shot("models-two");
+  // A second local model takes no threads from the first, nor General from the cloud one.
+  await page.unroute("**/endpoints");
+  await page.route("**/endpoints", (r) => r.fulfill({ json: endpoint("ep-lan", "lan-box", "local", "openai-compatible", [offering("o-lan", "llama-4-scout")]) }));
+  await models.getByRole("button", { name: "Add another" }).click();
+  await models.getByRole("button", { name: "Local endpoint" }).click();
+  await models.getByLabel("Name").fill("lan-box");
+  await models.getByLabel("OpenAI-compatible URL").fill("http://192.168.1.50:1234/v1");
+  await models.getByRole("button", { name: "Add" }).click();
+  await expect(models.getByRole("listitem").filter({ hasText: "lan-box" })).toContainText("Not in use");
+  await expect(studio).toContainText("Private");
+  expect(set).toEqual(["general o-chat", "private o-chat", "general o-cloud"]);
+  await models.getByRole("button", { name: "Continue" }).click();
+  await page.unrouteAll();
   const done = page.getByRole("region", { name: "Done" });
   await expect(done).toContainText("Administratorada");
   await done.getByRole("button", { name: "Start a chat" }).click();

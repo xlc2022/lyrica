@@ -652,7 +652,7 @@ export type ModelUse =
   | { where: "thread"; pool: Pool; threadId: string; task: Task }
   | { where: "workflow"; name: string };
 
-/** A stale endpoint (no offering) or a gone model, with where it is still used. */
+/** A stale endpoint or a gone model (exactly one is set: it is what Remove deletes), with where it is still used. */
 export interface CleanupItem {
   endpoint?: { id: string; name: string; shared: boolean; downSince?: string };
   offering?: OfferingInfo;
