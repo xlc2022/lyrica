@@ -93,12 +93,20 @@ rgit() { git --git-dir="$REPO" "$@"; }
 
 # An update names a tag, a commit (Lyrica's latest merge), or both (the
 # tag's commit must be that one); a models folder comes alone.
+inside() { [ "$1" = "$2" ] || [[ $1 == "$2"/* ]]; } # path, folder
+SYSTEM_DIRS="/bin /boot /dev /etc /lib /lib32 /lib64 /libx32 /proc /root /run /sbin /sys /usr /var/lib /var/log"
+
 # A person's Delete of a model file outside lyrica/ (fetch can write only
 # there): host-api names it in inbox/delete.json; root checks it again
-# (relative, inside the models folder, no symlink on the way, a regular file)
-# and answers in status/delete.json with the request's id. Nothing else runs.
+# (relative, inside the models folder, not under lyrica/, no symlink on the
+# way, every folder from the models folder down to the file's owned by root or
+# the models folder's owner with no group or other write, a regular file) and
+# answers in status/delete.json with the request's id. Nothing else runs.
+# lyrica/ is fetch's (uid 10001): it could swap a folder there for a link
+# between this check and rm, so only fetch deletes there. Elsewhere the
+# ownership rule means only root or the operator could, who can delete anyway.
 delete_request() {
-  local f=$UPDATE/inbox/delete.json id path models dir rel at part err=
+  local f=$UPDATE/inbox/delete.json id path models dir rel at part err= owners uid mode sys
   [ -e "$f" ] || [ -L "$f" ] || return 0
   if [ -L "$f" ] || [ ! -f "$f" ] || [ "$(stat -c %s "$f")" -gt 8192 ]; then rm -f -- "$f"; say "refused a malformed delete request"; return 0; fi
   id=$(jq -r '.id // empty' "$f" 2>/dev/null || true)
@@ -107,19 +115,30 @@ delete_request() {
   [[ $id =~ ^[0-9a-f-]{36}$ ]] || { say "refused a delete request with no id"; return 0; }
   dir=$(cat "$UPDATE/current" 2>/dev/null || true)
   models=$(sed -n 's/^MODELS_DIR=//p' "$dir/.env" 2>/dev/null | tail -n 1)
-  if [ -z "$models" ] || [ ! -d "$models" ]; then err="The host's models folder isn't known."
+  models=$(realpath -e -- "$models" 2>/dev/null || true)
+  if [ -z "$models" ] || [ ! -d "$models" ] || [ "$models" = / ]; then err="The host's models folder isn't known."
+  elif [[ $path == lyrica || $path == lyrica/* ]]; then err="Files in lyrica/ are deleted by the download service."
   elif [ -z "$path" ] || [ "${#path}" -gt 4096 ] || [[ $path == /* ]] || [[ $path == *$'\n'* ]] || [[ $path =~ [[:cntrl:]] ]]; then err="That path is outside the models folder."
   else
-    at=${models%/}
+    for sys in $SYSTEM_DIRS; do inside "$sys" "$models" && err="The models folder holds a system folder."; done
+    owners=" 0 $(stat -c %u -- "$models") "
+    at=$models
     IFS=/ read -r -a rel <<<"$path"
-    for part in "${rel[@]}"; do
+    local i last=$(( ${#rel[@]} - 1 ))
+    for i in "${!rel[@]}"; do
+      part=${rel[$i]}
+      [ -z "$err" ] || break
       if [ -z "$part" ] || [ "$part" = . ] || [ "$part" = .. ]; then err="That path is outside the models folder."; break; fi
+      # The folder this step is in: nobody but root or the operator may change it before rm.
+      read -r uid mode < <(stat -c '%u %a' -- "$at")
+      if [[ $owners != *" $uid "* ]] || (( (8#$mode & 8#022) != 0 )); then err="Someone else can change a folder on its path, so it isn't deleted as root."; break; fi
       at=$at/$part
       if [ -L "$at" ]; then err="That path is outside the models folder."; break; fi
+      if [ "$i" -lt "$last" ] && [ ! -d "$at" ]; then err="That path is outside the models folder."; break; fi
     done
     if [ -z "$err" ] && [ ! -f "$at" ]; then err="That isn't a file."; fi
     # Resolved again just before it goes: still under the folder.
-    if [ -z "$err" ] && [[ $(realpath -e -- "$at" 2>/dev/null) != "$(realpath -e -- "$models")"/* ]]; then err="That path is outside the models folder."; fi
+    if [ -z "$err" ] && [[ $(realpath -e -- "$at" 2>/dev/null) != "$models"/* ]]; then err="That path is outside the models folder."; fi
     if [ -z "$err" ]; then rm -f -- "$at" || err="Couldn't delete it."; fi
   fi
   write_json "$UPDATE/status/delete.json" --arg id "$id" --arg e "$err" --arg at "$(now)" \
@@ -176,16 +195,18 @@ OLD_TREE=$(dirname "$HOST_DIR")
 # --- A models folder: checked by root, whatever host-api checked ---
 # It must exist, and hold none of the host's own files (its settings, the
 # updater, its releases) nor lie in the system's: every model server reads it.
-inside() { [ "$1" = "$2" ] || [[ $1 == "$2"/* ]]; } # path, folder
 if [ -n "$MODELS" ]; then
   [[ $MODELS == /* && ${#MODELS} -le 4096 && $MODELS != *[[:cntrl:]]* ]] || fail "not a folder"
   [ -d "$MODELS" ] || fail "not a folder"
   MODELS=$(realpath -e -- "$MODELS") || fail "not a folder"
   [ -d "$MODELS" ] || fail "not a folder"
   [ "$MODELS" != / ] || fail "a system folder"
-  for sys in /bin /boot /dev /etc /lib /lib32 /lib64 /libx32 /proc /root /run /sbin /sys /usr /var/lib /var/log; do
+  for sys in $SYSTEM_DIRS; do
     inside "$MODELS" "$sys" && fail "a system folder"
+    # Nor above one: the updater deletes model files under it as root.
+    inside "$sys" "$MODELS" && fail "holds a system folder"
   done
+  for top in /home /srv /opt /mnt /media; do [ "$MODELS" != "$top" ] || fail "a system folder"; done
   for own in "$UPDATE" "$RELEASES" "$(dirname "$KEY")" "$HOST_DIR"; do
     own=$(realpath -m -- "$own")
     inside "$own" "$MODELS" && fail "holds the host's own files"

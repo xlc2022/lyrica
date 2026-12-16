@@ -102,7 +102,7 @@ fi
 }
 
 describe("lyrica-host-update", () => {
-  it("deletes one model file outside lyrica/ as asked, and refuses a path out of the folder, a link or a folder", async () => {
+  it("deletes one model file outside lyrica/ as asked, and refuses a path out of the folder, a link, a folder, lyrica/ and a folder others can write", async () => {
     const w = await world();
     const ask = async (id: string, path: string) => {
       writeFileSync(join(w.dir, "inbox", "delete.json"), JSON.stringify({ id, path }));
@@ -113,6 +113,8 @@ describe("lyrica-host-update", () => {
     };
     mkdirSync(join(w.modelsA, "lmstudio", "org"), { recursive: true });
     writeFileSync(join(w.modelsA, "lmstudio", "org", "model.gguf"), "theirs");
+    // Whatever the umask, as an operator's folders are: nobody else writes them.
+    for (const d of [w.modelsA, join(w.modelsA, "lmstudio"), join(w.modelsA, "lmstudio", "org")]) chmodSync(d, 0o755);
     writeFileSync(join(w.root, "outside.gguf"), "keep");
     symlinkSync(w.root, join(w.modelsA, "escape"));
     const id = (n: number) => `00000000-0000-4000-8000-00000000000${n}`;
@@ -120,6 +122,17 @@ describe("lyrica-host-update", () => {
     expect(await ask(id(2), "escape/outside.gguf")).toMatchObject({ id: id(2), error: "That path is outside the models folder." });
     expect(await ask(id(3), "lmstudio/org")).toMatchObject({ id: id(3), error: "That isn't a file." });
     expect(existsSync(join(w.root, "outside.gguf"))).toBe(true);
+    // lyrica/ is fetch's, which could swap a folder there for a link before rm.
+    mkdirSync(join(w.modelsA, "lyrica"));
+    writeFileSync(join(w.modelsA, "lyrica", "mine.gguf"), "fetched");
+    expect(await ask(id(5), "lyrica/mine.gguf")).toMatchObject({ id: id(5), error: "Files in lyrica/ are deleted by the download service." });
+    expect(existsSync(join(w.modelsA, "lyrica", "mine.gguf"))).toBe(true);
+    // A folder on the way that others can write: they could swap it before rm.
+    mkdirSync(join(w.modelsA, "shared"));
+    writeFileSync(join(w.modelsA, "shared", "open.gguf"), "theirs");
+    chmodSync(join(w.modelsA, "shared"), 0o777);
+    expect(await ask(id(6), "shared/open.gguf")).toMatchObject({ id: id(6), error: "Someone else can change a folder on its path, so it isn't deleted as root." });
+    expect(existsSync(join(w.modelsA, "shared", "open.gguf"))).toBe(true);
     const ok = await ask(id(4), "lmstudio/org/model.gguf");
     expect(ok.id).toBe(id(4));
     expect(ok.error).toBeUndefined();
@@ -286,7 +299,7 @@ describe("lyrica-host-update --models", () => {
     execFileSync("ln", ["-s", "/etc", join(linked, "lyrica")]);
     for (const [path, error] of [
       [join(w.root, "nowhere"), "not a folder"], ["relative/path", "not a folder"], ["/", "a system folder"], ["/etc", "a system folder"],
-      ["/usr/share", "a system folder"], [w.root, "holds the host's own files"], [w.dir, "holds the host's own files"],
+      ["/usr/share", "a system folder"], ["/var", "holds a system folder"], ["/home", "a system folder"], [w.root, "holds the host's own files"], [w.dir, "holds the host's own files"],
       [join(w.checkout, "host"), "holds the host's own files"], [linked, "its lyrica subfolder isn't a folder"],
       [open, "someone else can change it"], [under, "someone else can change it"],
     ] as const) {
