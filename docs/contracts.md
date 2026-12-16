@@ -19,6 +19,8 @@ core/        keyring, users, stores, model router (no Pi dependency)
 extension/   the Lyrica Pi extension (depends on core)
 daemon/      lyricad: auth, session hosting, HTTP/SSE API, scheduler
 host/        the model host: a Docker Compose stack for a GPU machine
+local/       Lyrica Local: a Rust desktop client for model hosts, without lyricad
+nix/         the NixOS package and modules
 web/         web chat, control panel, memory browser, sleep sidebar
 persona/     seed, imported into self.db on first run
 bin/         launchers and admin commands

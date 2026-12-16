@@ -1,6 +1,7 @@
 # Brief: Disk use of threads that work on code
 
-**Status:** Agreed by the owner, 2026-12-13. Built on `feature/thread-disk-use`; in review.
+**Status:** Agreed by the owner, 2026-12-13. Merged as #1508. Open: the Nix
+sizes in the handoff note, for the owner.
 
 **Branch:** `feature/thread-disk-use`. **Area:** the sandbox and the nightly
 sweep, so PR review. No UI.
