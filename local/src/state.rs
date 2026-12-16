@@ -24,10 +24,9 @@ pub struct ModelRef {
 }
 
 /// The tasks of the Settings drawer's Models section, in its order.
-pub const TASKS: [(&str, &str); 7] = [
+pub const TASKS: [(&str, &str); 6] = [
     ("conversation", "Conversation"),
     ("vision", "Look at images"),
-    ("translation", "Translation"),
     ("fast_images", "Fast images"),
     ("quality_images", "Quality images"),
     ("image_edits", "Image edits"),

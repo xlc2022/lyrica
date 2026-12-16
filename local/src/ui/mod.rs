@@ -160,13 +160,13 @@ impl Session {
         out
     }
 
-    /// Image recipes across hosts that do `action`.
-    pub fn recipes(&self, action: &str) -> Vec<Choice> {
+    /// Image recipes across hosts that do `action` and fit `want`.
+    pub fn recipes(&self, action: &str, want: impl Fn(&Value) -> bool) -> Vec<Choice> {
         let mut out = Vec::new();
         for (fp, h) in &self.hosts {
             for r in &h.recipes {
                 let does = r["does"].as_array().map(|d| d.iter().any(|x| x == action)).unwrap_or(false);
-                if does && r["ready"].as_bool() != Some(false) {
+                if does && r["ready"].as_bool() != Some(false) && want(r) {
                     out.push(Choice {
                         label: r["name"].as_str().unwrap_or("Recipe").to_string(),
                         tip: r["arch"].as_str().unwrap_or("").to_string(),
@@ -187,6 +187,41 @@ impl Session {
 
     pub fn task(&self, key: &str) -> Option<ModelRef> {
         self.store.state().settings.tasks.get(key).cloned()
+    }
+
+    /// The Conversation model: the open chat's, else the one new chats
+    /// start with. The chat header and Settings → Models both show this.
+    pub fn conversation(&self) -> Option<ModelRef> {
+        let st = self.store.state();
+        let own = match &self.view {
+            View::Chat(id) => st.chats.iter().find(|m| &m.id == id).and_then(|m| m.model.clone()),
+            _ => None,
+        };
+        own.or_else(|| st.settings.tasks.get("conversation").cloned())
+    }
+
+    /// A Conversation pick from either picker, with the name the host
+    /// listed: the open chat's model and the one new chats start with.
+    pub fn set_conversation(&self, pick: Option<(ModelRef, String)>) {
+        let open = match &self.view {
+            View::Chat(id) => Some(id.clone()),
+            _ => None,
+        };
+        let _ = self.store.update(|st| {
+            if let Some(m) = open.and_then(|id| st.chats.iter_mut().find(|m| m.id == id)) {
+                m.model = pick.as_ref().map(|(r, _)| r.clone());
+            }
+            match pick {
+                Some((r, name)) => {
+                    st.settings.tasks.insert("conversation".into(), r);
+                    st.settings.task_names.insert("conversation".into(), name);
+                }
+                None => {
+                    st.settings.tasks.remove("conversation");
+                    st.settings.task_names.remove("conversation");
+                }
+            }
+        });
     }
 }
 

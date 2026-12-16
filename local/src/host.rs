@@ -539,11 +539,15 @@ mod tests {
                 json(json!({ "models": [
                     { "id": "lyrica/huggingface/Qwen/Qwen4-35B-A3B-GGUF/Qwen4-35B-A3B-Q4_K_M.gguf", "kind": "chat",
                       "capabilities": { "tools": true, "vision": true, "reasoning": ["off", "low", "medium", "high"] } },
+                    { "id": "lyrica/huggingface/Qwen/Qwen3-8B-GGUF/Qwen3-8B-Q4_K_M.gguf", "kind": "chat",
+                      "capabilities": { "tools": true, "vision": false, "reasoning": ["off", "on"] } },
+                    { "id": "lyrica/huggingface/Qwen/Qwen3-Embedding-0.6B-GGUF/Qwen3-Embedding-0.6B-Q8_0.gguf", "kind": "embedding", "capabilities": {} },
                     { "id": "koharu", "kind": "translate", "capabilities": {} } ] }))
             } else if line.starts_with("GET /host/v1/recipes") {
-                json(
-                    json!({ "recipes": [{ "id": "r1", "name": "Z-Image Turbo", "arch": "z-image", "ready": true, "does": ["create", "edit"] }] }),
-                )
+                json(json!({ "recipes": [
+                        { "id": "r1", "name": "Z-Image Turbo", "arch": "z-image", "ready": true, "does": ["create", "edit"], "useFor": "fast" },
+                        { "id": "r2", "name": "Qwen Image 2.1", "arch": "qwen-image", "ready": true, "does": ["create"], "useFor": "quality" },
+                        { "id": "r3", "name": "SeedVR2", "arch": "seedvr2", "ready": true, "does": ["upscale"] } ] }))
             } else if line.starts_with("POST /v1/chat/completions") {
                 let req: serde_json::Value = serde_json::from_slice(body).unwrap_or_default();
                 let last = req["messages"].as_array().and_then(|m| m.last()).cloned().unwrap_or_default();

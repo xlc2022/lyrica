@@ -68,13 +68,18 @@ pub fn pass_changed(s: &mut Session, r: Result<(), String>) {
     }
 }
 
-/// Which models or recipes can do a task.
+/// Which models or recipes can do a task, as the web's task selects
+/// (`fits` in web/src/Settings.tsx): Conversation lists chat models, Look at
+/// images only those with vision, each image tier only recipes tagged for
+/// it or for both, Image translation only translation pipelines.
 fn choices(s: &Session, task: &str) -> Vec<super::Choice> {
+    let tier = |not: &'static str| move |r: &serde_json::Value| r["useFor"] != not;
     match task {
-        "conversation" | "translation" => s.models(is_chat),
+        "conversation" => s.models(is_chat),
         "vision" => s.models(|m| is_chat(m) && m["capabilities"]["vision"].as_bool() == Some(true)),
-        "fast_images" | "quality_images" => s.recipes("create"),
-        "image_edits" => s.recipes("edit"),
+        "fast_images" => s.recipes("create", tier("quality")),
+        "quality_images" => s.recipes("create", tier("fast")),
+        "image_edits" => s.recipes("edit", |_| true),
         "image_translation" => s.models(|m| m["kind"] == "translate"),
         _ => vec![],
     }
@@ -99,27 +104,18 @@ fn task_picker(ui: &mut Ui, s: &Session, task: &str, current: &Option<ModelRef>,
             }
         },
     };
-    let mut picked = None;
     // Min and max width the same: every task's picker lines up.
     ui.set_max_width(234.0);
-    w::combo(("task", task)).selected_text(shown.size(theme::META)).width(234.0).show_ui(ui, |ui| {
-        if ui.selectable_label(current.is_none(), "None").clicked() {
-            picked = Some(None);
-        }
-        for c in &list {
-            if ui
-                .selectable_label(current.as_ref() == Some(&c.r), RichText::new(format!("{}  ·  {}", c.label, c.host)).size(theme::META))
-                .on_hover_text(&c.tip)
-                .clicked()
-            {
-                picked = Some(Some((c.r.clone(), c.label.clone())));
-            }
-        }
-        if list.is_empty() {
-            ui.label(w::muted(ui, "Nothing on a paired host can do this."));
-        }
-    });
-    picked
+    let p = w::model_select(
+        ui,
+        ("task", task),
+        shown.size(theme::META),
+        234.0,
+        &list,
+        current.as_ref(),
+        "Nothing on a paired host can do this.",
+    )?;
+    Some(p.map(|i| (list[i].r.clone(), list[i].label.clone())))
 }
 
 /// Draws the drawer while open. Returns true when Lock was pressed.
@@ -151,17 +147,22 @@ pub fn drawer(app: &mut App, ui: &mut Ui) -> bool {
                 ui.add_space(8.0);
                 w::eyebrow(ui, "Models");
                 for (key, label) in TASKS {
-                    let cur = s.task(key);
+                    let conversation = key == "conversation";
+                    let cur = if conversation { s.conversation() } else { s.task(key) };
                     let tip = match key {
-                        "conversation" => "New chats; each chat can change its own",
+                        "conversation" => {
+                            "The open chat's model and the model new chats start with; also writes the Translate view's translations"
+                        }
                         "vision" => "Reads images and the crops of an image to translate",
-                        "translation" => "Writes translations of an image's lines",
                         "fast_images" | "quality_images" => "Recipe for new images",
                         "image_edits" => "Recipe for image edits",
                         _ => "Headless Koharu pipeline",
                     };
                     let saved = s.store.state().settings.task_names.get(key).cloned();
-                    if let Some(p) = w::row(ui, label, tip, |ui| task_picker(ui, s, key, &cur, saved.as_ref())) {
+                    let Some(p) = w::row(ui, label, tip, |ui| task_picker(ui, s, key, &cur, saved.as_ref())) else { continue };
+                    if conversation {
+                        s.set_conversation(p);
+                    } else {
                         let _ = s.store.update(|st| match p {
                             Some((r, name)) => {
                                 st.settings.tasks.insert(key.to_string(), r);
