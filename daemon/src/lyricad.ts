@@ -550,8 +550,7 @@ export class Lyricad implements Drainable {
       httpsPort: w.httpsPort ?? 443, upstream: this.port, reserved: [this.port, this.servePort], addresses: w.addresses, resolve: w.resolve,
       external: this.external, frontFile: this.frontFile, certWaitMs: w.certWaitMs, fetchState: w.fetchState, renewMs: w.renewMs, trustCa: w.trustCa, log: this.log,
     });
-    this.frontSaved = web.rememberFront();
-    this.frontNamesSaved = web.frontNames();
+    ({ front: this.frontSaved, names: this.frontNamesSaved } = web.rememberFront());
     // A pending wake for background jobs that ended, by `user/pool/thread`: those ending close together wake it once.
     const jobWakes = new Map<string, NodeJS.Timeout>();
     /**
@@ -1246,8 +1245,8 @@ export class Lyricad implements Drainable {
       for (const id of this.mounted) await s.workspace.unmountHome(id).catch(() => {});
       for (const u of s.users.all()) this.keyring.lockUser(u.id);
       s.web.close();
-      this.frontSaved = s.web.front();
-      this.frontNamesSaved = s.web.frontNames();
+      // Only what is saved: a change still being checked when lyricad stops isn't kept.
+      ({ front: this.frontSaved, names: this.frontNamesSaved } = s.web.saved());
     }
     this.userEvents.close();
     this.mounted.clear();
