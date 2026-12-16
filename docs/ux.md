@@ -453,9 +453,9 @@ change to a control below changes both.
 
 | Thing | Its home |
 | --- | --- |
-| Chats, Images, Translate, Files | the client's **sidebar**, as the web's: the app's name, **New chat**, **Images**, **Translate**, **Files**, then the chats newest first (right-click: Rename…, Delete…); the folder's path in mono and the **Settings** gear at the foot |
+| Chats, Images, Translate, Files | the client's **sidebar**, as the web's: the app's name, **New chat**, **Images**, **Translate**, **Files**, then the chats newest first (right-click: Rename…, Delete…; a working chat has an info dot, tooltip Working); the folder's path in mono and the **Settings** gear at the foot |
 | A chat's model and thinking | the chat's header: the title (cut short, the whole title in its tooltip), the model picker (the web's: "model · host"), **Thinking** (Default, then the model's own levels, where it has any) and ⋯ **Chat actions** (Rename…, System prompt…, Delete…); **System prompt…** opens a dialog with one field, sent before every message of the chat; while a reply runs, a round **Stop** takes Send's place; replies render as Markdown as the web's do (tables, task lists, coloured code; raw HTML as text; a link to a store file opens it in the viewer); a tool call folds to one line, a `run` that asks shows the command in mono with **Allow** primary and **Deny** |
-| A model per task | **Settings → Models**: **Conversation**, **Look at images**, **Translation**, **Fast images**, **Quality images**, **Image edits**, **Image translation**, one select each, listing only what a paired host can do, the host's name after a dot |
+| A model per task | **Settings → Models**: **Conversation**, **Look at images**, **Translation**, **Fast images**, **Quality images**, **Image edits**, **Image translation**, one select each, listing only what a paired host can do, the host's name after a dot; a pick whose host is unreachable or no longer lists it shows its last known name, muted |
 | Paired hosts | **Settings → Hosts**: name, address in mono, a status dot and word (Ready, Paused, Unreachable), ⋯ (Refresh, Unpair…); **Pair host…** opens a dialog (Address, Pairing code, **Pair**) |
 | Commands | **Settings → Commands**: **Run approval**, Ask \| Allow |
 | Passphrase and Lock | **Settings → Folder**: the folder in mono, **Change passphrase…** (Current, New, Repeat), **Lock**; Unlock (or Create at first start) is the window's only screen while locked |
@@ -492,7 +492,8 @@ Pinned to the top, Unpinned, Draft (a pull request chip's word), Pull request
 Lyrica Local: New chat, Chats, Chat actions, System prompt…, Allow, Deny, Run
 approval, Lock, Unlock, Change passphrase…, Pair host…, Unpair…, Refresh, Ready,
 Unreachable, Comic, Picture, Into, Letter, Edit an image…, Image…, Image from the
-store, Import…, Delete originals, Previous, Next.
+store, Import…, Delete originals, Previous, Next, Store (the Files crumbs' root),
+Working.
 
 Image models, CFG (a model card's setting beside Steps), not set (a model setting
 with no value in Edit workflow: the select's option and the field's placeholder),

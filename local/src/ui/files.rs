@@ -269,7 +269,7 @@ fn dialogs(s: &mut Session, ui: &mut Ui, folder: &Path) {
                 for (p, n, on) in imp.found.iter_mut() {
                     ui.horizontal(|ui| {
                         ui.checkbox(on, RichText::new(p.as_str()).family(egui::FontFamily::Monospace).size(theme::META));
-                        ui.label(w::muted(ui, w::bytes(*n)));
+                        ui.label(w::muted(ui, w::bytes(*n)).family(egui::FontFamily::Monospace));
                     });
                 }
             });

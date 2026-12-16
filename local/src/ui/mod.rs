@@ -435,9 +435,12 @@ impl App {
                             s.view = View::Chat(meta.id.clone());
                             s.viewer = None;
                         }
-                        if working {
+                        let r = if working {
                             ui.painter().circle_filled(egui::pos2(r.rect.right() - 12.0, r.rect.center().y), 4.0, c.info);
-                        }
+                            r.on_hover_text("Working")
+                        } else {
+                            r
+                        };
                         r.context_menu(|ui| {
                             if ui.button("Rename…").clicked() {
                                 s.rename = Some((meta.id.clone(), meta.title.clone()));

@@ -46,6 +46,9 @@ pub struct Settings {
     /// A model (or recipe) per task, by the task's key in `TASKS`.
     #[serde(default)]
     pub tasks: BTreeMap<String, ModelRef>,
+    /// Each task's model name as last listed, shown while its host is away.
+    #[serde(default)]
+    pub task_names: BTreeMap<String, String>,
     #[serde(default)]
     pub run_approval: RunApproval,
 }

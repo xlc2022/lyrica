@@ -81,19 +81,29 @@ fn choices(s: &Session, task: &str) -> Vec<super::Choice> {
     }
 }
 
-fn task_picker(ui: &mut Ui, s: &Session, task: &str, current: &Option<ModelRef>) -> Option<Option<ModelRef>> {
+/// A pick: the model (None for none) and the name the host listed for it.
+type Pick = Option<(ModelRef, String)>;
+
+fn task_picker(ui: &mut Ui, s: &Session, task: &str, current: &Option<ModelRef>, saved: Option<&String>) -> Option<Pick> {
     let list = choices(s, task);
-    let shown = current
-        .as_ref()
-        .map(|r| {
-            let label = list.iter().find(|c| &c.r == r).map(|c| c.label.clone()).unwrap_or_else(|| super::short(&r.model));
-            format!("{label} · {}", s.host_name(&r.host))
-        })
-        .unwrap_or_else(|| "None".into());
+    let shown = match current {
+        None => RichText::new("None"),
+        Some(r) => match list.iter().find(|c| &c.r == r) {
+            Some(c) if !s.hosts.get(&r.host).is_some_and(|h| matches!(h.status, Some(Err(_)))) => {
+                RichText::new(format!("{} · {}", c.label, s.host_name(&r.host)))
+            }
+            // Not listed now (the host is away or dropped it): the last
+            // known name, muted, never the recipe's id.
+            _ => {
+                let name = saved.cloned().unwrap_or_else(|| super::short(&r.model));
+                RichText::new(format!("{name} · {}", s.host_name(&r.host))).color(w::p(ui).muted)
+            }
+        },
+    };
     let mut picked = None;
     // Min and max width the same: every task's picker lines up.
     ui.set_max_width(234.0);
-    w::combo(("task", task)).selected_text(RichText::new(shown).size(theme::META)).width(234.0).show_ui(ui, |ui| {
+    w::combo(("task", task)).selected_text(shown.size(theme::META)).width(234.0).show_ui(ui, |ui| {
         if ui.selectable_label(current.is_none(), "None").clicked() {
             picked = Some(None);
         }
@@ -103,7 +113,7 @@ fn task_picker(ui: &mut Ui, s: &Session, task: &str, current: &Option<ModelRef>)
                 .on_hover_text(&c.tip)
                 .clicked()
             {
-                picked = Some(Some(c.r.clone()));
+                picked = Some(Some((c.r.clone(), c.label.clone())));
             }
         }
         if list.is_empty() {
@@ -151,13 +161,16 @@ pub fn drawer(app: &mut App, ui: &mut Ui) -> bool {
                         "image_edits" => "Recipe for image edits",
                         _ => "Headless Koharu pipeline",
                     };
-                    if let Some(p) = w::row(ui, label, tip, |ui| task_picker(ui, s, key, &cur)) {
+                    let saved = s.store.state().settings.task_names.get(key).cloned();
+                    if let Some(p) = w::row(ui, label, tip, |ui| task_picker(ui, s, key, &cur, saved.as_ref())) {
                         let _ = s.store.update(|st| match p {
-                            Some(r) => {
+                            Some((r, name)) => {
                                 st.settings.tasks.insert(key.to_string(), r);
+                                st.settings.task_names.insert(key.to_string(), name);
                             }
                             None => {
                                 st.settings.tasks.remove(key);
+                                st.settings.task_names.remove(key);
                             }
                         });
                     }
@@ -362,6 +375,8 @@ fn dialogs(s: &mut Session, rt: &tokio::runtime::Runtime, waker: &Waker, ui: &mu
                 let _ = s.store.update(|st| {
                     st.hosts.retain(|h| h.fingerprint != fp);
                     st.settings.tasks.retain(|_, r| r.host != fp);
+                    let tasks = st.settings.tasks.clone();
+                    st.settings.task_names.retain(|k, _| tasks.contains_key(k));
                 });
             }
             s.settings.unpair = None;
