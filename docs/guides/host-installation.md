@@ -64,7 +64,12 @@ sudo mkdir -p /srv/models && sudo chown "$USER" /srv/models
   `lyrica/` subfolder. Give the same folder to the script.
 - **A shared folder.** The folder can be one that a different program
   already uses, such as the folder of LM Studio. The stack mounts it
-  read-only and writes only into `lyrica/`.
+  read-only and downloads only into `lyrica/`. If you delete a model from
+  Lyrica, the updater deletes its files there as root.
+- **Folders that you cannot use.** The script refuses a system folder, a
+  folder that holds one (such as `/nix` or `/var`), and `/home`, `/srv`,
+  `/opt`, `/mnt` or `/media` itself. Use a subfolder such as
+  `/srv/models`.
 - **A different folder later.** Refer to
   [Operating a host](host-operations.md).
 
