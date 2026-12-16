@@ -191,12 +191,13 @@ a vLLM folder and a recipe's parts must be side by side), at
 - **Edit drawer:** **Models folders** lists Main, then each extra folder:
   its name as mono text (fixed once saved), its path, its free space and
   Remove. **Add folder** opens a new row with Name and Path and the hint
-  "Prefix of every model ID in the folder. Fixed once saved." A refused
+  "This name will start every model ID in the folder and can't be changed
+  once saved." A refused
   name's error says the allowed characters.
 - **Confirm dialog:** "Change the models folders of <host>?", naming each
-  change ("Added: `nvme4`", "Removed: `nvme3` · `12` models off every
-  list"), then "Host pauses after running jobs, then restarts. Files stay
-  in place.",
+  change: "This will add `nvme4` and remove `nvme3`, taking its `12`
+  models off every list. The host will pause once running jobs finish,
+  then restart. No files will move.",
   Cancel and **Change**. This replaces today's "Move <host> to another
   models folder?" for a new main folder too.
 - **State and failure:** the host reads **Changing folders** (blue) while

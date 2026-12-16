@@ -98,6 +98,10 @@ action can remove, share or replace data, state the consequence.
 - Name the subject. Avoid “this”, “that” or “it” referring outside the
   string. “This thread” is specific. “It” can refer to the item in the
   row or to the object named in a confirmation title.
+- A confirmation's body and a hint about what an action does say what
+  will happen, starting “This will”: “This will pause the host once
+  running jobs finish, then restart it.” A bare fragment after a
+  question title reads as an answer to it.
 - Keep established names that identify a person or network, including
   **Your password**, **Your personas**, **Only you**, **Shared with you**,
   **Waiting on you**, **Your network** and **Outside your network**.
