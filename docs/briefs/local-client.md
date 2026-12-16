@@ -326,7 +326,8 @@ Three layers, each enough for the case it covers:
    namespace: no network at all). The helper makes a root of its own on
    a private tmpfs (capped at 2 GiB by default; the system folders bound
    read-only, a new `/proc`, a few devices, no `/run` or home, because
-   Landlock doesn't cover `connect()` on a Unix socket), receives the chat's files
+   Landlock doesn't cover `connect()` on a Unix socket; no `/dev/tty`
+   and its own session, so no controlling terminal), receives the chat's files
    decrypted over a pipe from the app and writes them there, applies
    Landlock (read and write in `/work` and a fresh `/tmp` only, the
    system read only, nothing of the binary's folder), then runs the

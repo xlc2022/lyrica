@@ -80,7 +80,8 @@ dashboard shows (host/PAIRING.md), then **Models** picks a model per task.
   can't mount) runs each command in new user, mount, network and PID
   namespaces: no network at all, and a root of its own on a tmpfs (the
   system folders bound read-only, a new `/proc`, a few devices, no `/run`
-  or home folder, so no outside Unix socket can be reached), with
+  or home folder, so no outside Unix socket can be reached; no `/dev/tty`
+  and a session of its own, so no terminal), with
   `/tmp/work` holding a copy of the files the command works on, Landlock
   again (write only to `/tmp`), 120 s and 64 KiB of output at most.
   When the command ends, anything it left running is killed. Changed and new files

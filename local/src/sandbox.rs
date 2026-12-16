@@ -311,6 +311,9 @@ fn stage1(probe: bool) -> Result<i32> {
 
 fn stage2() -> Result<i32> {
     use rustix::mount::{MountPropagationFlags, mount_change};
+    // A session of its own: no controlling terminal, so a command can't read
+    // or push keystrokes into the terminal the app was started from.
+    rustix::process::setsid()?;
     mount_change("/", MountPropagationFlags::REC | MountPropagationFlags::PRIVATE)?;
     let mut input = Vec::new();
     std::io::stdin().read_to_end(&mut input)?;
@@ -461,7 +464,7 @@ fn new_root(size: u64) -> Result<()> {
     mount("proc", root.join("proc"), "proc", MountFlags::NOSUID | MountFlags::NODEV | MountFlags::NOEXEC, None)?;
     let dev = root.join("dev");
     std::fs::create_dir_all(&dev)?;
-    for name in ["null", "zero", "full", "random", "urandom", "tty"] {
+    for name in ["null", "zero", "full", "random", "urandom"] {
         let (src, dst) = (Path::new("/dev").join(name), dev.join(name));
         if src.exists() {
             std::fs::write(&dst, b"")?;
@@ -553,6 +556,8 @@ pub fn selftest(outside: &str) -> Result<()> {
     anyhow::ensure!(r.timed_out, "timeout");
     // A Unix socket outside the copy can't be reached: its path isn't there.
     let sock = std::path::PathBuf::from(format!("{outside}.sock"));
+    // sun_path holds 107 bytes and a NUL: a deep folder fails here, not the sandbox.
+    anyhow::ensure!(sock.as_os_str().len() < 108, "socket path too long ({} bytes): run from a shorter folder", sock.as_os_str().len());
     anyhow::ensure!(std::os::unix::net::UnixListener::bind(&sock).is_ok() || sock.exists(), "socket made");
     let s = sock.display();
     let r = run(
@@ -563,6 +568,10 @@ pub fn selftest(outside: &str) -> Result<()> {
         &RunLimits::default(),
     )?;
     anyhow::ensure!(r.output.trim().is_empty(), "socket outside: {:?}", r.output);
+    // No terminal: /dev/tty is absent and the command's session is the
+    // sandbox's own (PID 1 in its namespace).
+    let r = run(&BTreeMap::new(), "test -e /dev/tty && echo TTY; cut -d' ' -f6 /proc/self/stat", &RunLimits::default())?;
+    anyhow::ensure!(r.output == "1\n", "terminal: {:?}", r.output);
     // Something left running in the background ends with the command.
     let started = Instant::now();
     let r = run(
