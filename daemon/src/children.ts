@@ -1,6 +1,6 @@
 import { randomBytes } from "node:crypto";
 import {
-  makeWorktrees, zoneOf, worktreeGrants, removeWorktrees, DEFAULT_THREADS_LIMITS, claudePlanModel, handoff, isClaudeModel, isRestricted, latestPersonWords, matchModel, namedOutright, personWords, singledOut, quotesPerson, REQUEST_REFUSED, REQUEST_SOURCE_REFUSED, FORWARD_HEAD, FORWARD_MARK_REFUSED, FORWARD_SOURCE_REFUSED, forwarded, unmatched, type ChildInfo, type Memory, type ModelRef, type Models, type Pool, type StartRequest, type ThreadsLimits, type ThreadState, type ThreadStep, type Users, type Workspace,
+  makeWorktrees, zoneOf, worktreeGrants, removeWorktrees, DEFAULT_THREADS_LIMITS, claudePlanModel, handoff, isClaudeModel, isRestricted, latestPersonWords, matchModel, namedOutright, personWords, singledOut, quotesPerson, REQUEST_REFUSED, REQUEST_SOURCE_REFUSED, posesAsForward, FORWARD_MARK_REFUSED, FORWARD_SOURCE_REFUSED, forwarded, unmatched, type ChildInfo, type Memory, type ModelRef, type Models, type Pool, type StartRequest, type ThreadsLimits, type ThreadState, type ThreadStep, type Users, type Workspace,
 } from "@lyrica/core";
 import { appendNotice, CHECK_ROUNDS, cleanRequest, INTERRUPTED, INTERRUPTED_NOTICE, type Delegation, type Delivery, type InstructionsResult, type ThreadContext, type ThreadsHost } from "@lyrica/extension";
 import { waitingApproval } from "./approvals.ts";
@@ -230,6 +230,7 @@ export class ChildThreads implements ThreadsHost {
     // what was asked from what the project chat makes of it only if the quote really is theirs. The entry point enforces
     // all of it — the cap, no file in it, a project chat's own suggestion, and the quote — so no caller upstream of
     // here, however it reached this service, can talk a refused request into a thread.
+    if (posesAsForward(req.task)) throw new Error(FORWARD_MARK_REFUSED);
     if (req.request !== undefined) {
       cleanRequest(req.request);
       if (!project) throw new Error(REQUEST_SOURCE_REFUSED);
@@ -402,8 +403,9 @@ export class ChildThreads implements ThreadsHost {
   /** `task`: a parent's message is work its child reports back on; a look's line isn't. */
   async message(from: ThreadContext, to: string, text: string, opts: { needsYou?: boolean; question?: boolean; request?: string } = {}, task = true): Promise<Delivery> {
     const userId = from.user.id;
-    // Only a checked forward opens with the forward's heading, so a note can't pass the chat's words off as the person's.
-    if (text.trimStart().startsWith(FORWARD_HEAD)) throw new Error(FORWARD_MARK_REFUSED);
+    let answers = false;
+    // Only a checked forward carries the forward's heading, so a note can't pass the chat's words off as the person's.
+    if (posesAsForward(text)) throw new Error(FORWARD_MARK_REFUSED);
     if (to === "parent") {
       const row = this.row(userId, from.pool, from.threadId);
       if (!row || !from.view.own.getThread(row.parent)) throw new Error("this thread's parent is gone");
@@ -433,6 +435,8 @@ export class ChildThreads implements ThreadsHost {
       cleanRequest(words);
       if (sibling || !from.view.own.getThread(from.threadId)?.project) throw new Error(FORWARD_SOURCE_REFUSED);
       if (!quotesPerson(words, personWords(from.view.own, from.threadId))) throw new Error(REQUEST_REFUSED);
+      // Only the person's latest message here, the one this turn answers, can answer a card: typed words are new words.
+      answers = quotesPerson(words, latestPersonWords(from.view.own, from.threadId));
       text = forwarded(words, text);
     }
     if (this.o.paused?.(userId, from.pool, target.parent)) throw new Error("this project is paused; its threads take no messages until the person resumes it");
@@ -441,9 +445,9 @@ export class ChildThreads implements ThreadsHost {
     const host = this.o.host();
     const key = `${userId}/${from.pool}/${to}`;
     // Only the person answers what a thread waits on a card for: another thread's message is kept for later and starts nothing, so its yes can't stand in for theirs.
-    // The person's own words, forwarded and checked, answer a question card as their words typed in the thread do.
+    // The person's latest words, forwarded and checked, answer a question card as their words typed in the thread do.
     // A permission card still takes their tap: a quote can't say which call it allows.
-    if (opts.request !== undefined && host.status(userId, from.pool, to) !== "waiting") this.questionClosed(userId, from.pool, to, "words");
+    if (answers && host.status(userId, from.pool, to) !== "waiting") this.questionClosed(userId, from.pool, to, "words");
     if (this.waitsOnPerson(userId, from, target)) {
       host.get(userId, from.pool, to).appendParent(text, from.threadId);
       return "held";

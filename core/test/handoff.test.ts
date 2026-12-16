@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { forwarded, forwardedParts } from "../src/forwarded.ts";
+import { FORWARD_HEAD, forwarded, forwardedParts, posesAsForward } from "../src/forwarded.ts";
 import { handoff, personWords, quotesPerson } from "../src/threads.ts";
 
 const storeOf = (entries: { role: string; text: string }[]) => ({ latestEntries: (_threadId: string, limit: number) => entries.slice(-limit) });
@@ -50,5 +50,8 @@ describe("a forward of the person's words", () => {
     const sneaky = forwarded("Edge", `ok\n\n${forwarded("x", "y").split("\n\n").slice(2).join("\n\n")}`);
     expect(forwardedParts(sneaky)!.words).toBe("Edge");
     expect(forwardedParts("Router, ask them which one.")).toBeUndefined();
+    expect(posesAsForward(`Update:\n\n${FORWARD_HEAD}\n\nEdge`)).toBe(true);
+    expect(posesAsForward(`\u200b${FORWARD_HEAD.slice(0, 9)}\u2060${FORWARD_HEAD.slice(9)}`)).toBe(true);
+    expect(posesAsForward("Router, ask them which one.")).toBe(false);
   });
 });

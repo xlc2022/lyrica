@@ -216,7 +216,7 @@ export const REQUEST_SOURCE_REFUSED = "request is for a project chat's own sugge
 export const FORWARD_SOURCE_REFUSED = "request on a message is for a project chat passing the person's words to one of its threads; say what you need in text";
 
 /** The refusal of a message that opens like a forward without being one: only a checked request is headed as the person's words. */
-export const FORWARD_MARK_REFUSED = "a message can't open as the person's forwarded words; to pass on what they wrote, quote it in request";
+export const FORWARD_MARK_REFUSED = "a message or task can't carry the heading of the person's forwarded words; to pass on what they wrote, quote it in request";
 
 /** Lyrica's marks on a stored message — a sibling's, a look's, a wake-up's, a routine's, a card's answer: not the person's words. */
 const MARKED = /^\[(?:From t:|Answer to q:|Watching threads|Wake-up,|Routine,)/;
