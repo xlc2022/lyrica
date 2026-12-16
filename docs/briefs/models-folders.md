@@ -1,7 +1,7 @@
 # Brief: several models folders on one model host
 
-**Status:** Brief and mockup v5. Waiting for the operator's approval. Nothing is
-built yet.
+**Status:** The operator approved the design and mockup v5 (2026-12-16).
+Build next, in two PRs (see Handoff).
 
 **Thread:** "Support multiple model folders per host". **Branch:** one
 `claude/*` branch per PR.
@@ -315,7 +315,7 @@ select. Operator docs thread for the guides.
   corrections were applied in v2. v5 moves from IDs with the folder name
   in front to IDs that don't name a folder, at the operator's ask, so a
   model can move without its ID changing.
-- Next: the operator's approval; then the build. Suggested split: (1)
+- Next: the build. Suggested split: (1)
   folders, mounts, `resolve`, status, downloads and the Edit drawer; (2)
   Move to…, on top of PR #1563's follow-up (`GET /host/v1/models/files`,
   the root updater's file requests).
