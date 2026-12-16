@@ -45,6 +45,27 @@ pub fn model_search(n: usize) -> (String, &'static str) {
     (word("modelSearch", "placeholder").replace("{n}", &n.to_string()), word("modelSearch", "none"))
 }
 
+/// A word of the chat's messages (web/src/shared.json `messages`): followUp,
+/// waiting, deleteQueued, copy, copied, copyFailed, copyCode, edit, regenerate.
+pub fn message(key: &str) -> &'static str {
+    word("messages", key)
+}
+
+/// Thinking's Default with the level it stands for, as the web's Settings shows it.
+pub fn thinking_default(level: &str) -> String {
+    word("thinking", "default").replace("{level}", level)
+}
+
+/// Thinking's tooltip.
+pub fn thinking_hint() -> &'static str {
+    word("thinking", "hint")
+}
+
+/// The context meter's word.
+pub fn context() -> &'static str {
+    word("context", "label")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -58,6 +79,12 @@ mod tests {
             host_state(s);
         }
         reasoning(true);
+        for k in ["followUp", "waiting", "deleteQueued", "copy", "copied", "copyFailed", "copyCode", "edit", "regenerate"] {
+            message(k);
+        }
+        thinking_default("High");
+        thinking_hint();
+        context();
         reasoning(false);
         model_search(2);
     }

@@ -14,6 +14,7 @@ import { ModePicker, nextMode, ToolsMenu, type GrantedMachine } from "./Modes.ts
 import { MicButton, stopReading, useDictation } from "./Voice.tsx";
 import { sendsOnEnter } from "./ui.tsx";
 import { useCommands, type CommandEnv } from "./Commands.tsx";
+import SHARED_UI from "./shared.json";
 
 interface Upload { id: number; name: string; progress: number; error?: string }
 
@@ -275,7 +276,7 @@ export function Composer({ base, busy, restored, onSend, onStop, settings, machi
             ref={area}
             rows={1}
             aria-label="Message"
-            placeholder={mic.state === "recording" ? "Listening…" : busy ? "Add a follow-up" : `Message ${agentName()}`}
+            placeholder={mic.state === "recording" ? "Listening…" : busy ? SHARED_UI.messages.followUp : `Message ${agentName()}`}
             value={draft}
             onChange={(e) => { typed.current = true; setDraft(e.target.value); }}
             onBlur={() => flush()}

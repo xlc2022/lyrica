@@ -456,7 +456,11 @@ pub fn copy_icon(ui: &mut Ui, salt: impl std::hash::Hash + std::fmt::Debug, text
     let id = ui.make_persistent_id(("copy", salt));
     let done = copied(ui, id);
     let c = p(ui);
-    let r = if done { quiet_icon_in(ui, "check", "Copied", true, Some(c.ok)) } else { quiet_icon(ui, "copy", "Copy", true) };
+    let r = if done {
+        quiet_icon_in(ui, "check", crate::shared::message("copied"), true, Some(c.ok))
+    } else {
+        quiet_icon(ui, "copy", crate::shared::message("copy"), true)
+    };
     if r.clicked() {
         mark_copied(ui, id, text);
     }
@@ -467,7 +471,7 @@ pub fn copy_icon(ui: &mut Ui, salt: impl std::hash::Hash + std::fmt::Debug, text
 /// for two seconds.
 pub fn copy_button(ui: &mut Ui, salt: impl std::hash::Hash + std::fmt::Debug, text: &str, label: &str) -> Response {
     let id = ui.make_persistent_id(("copy", salt));
-    let shown = if copied(ui, id) { "Copied" } else { label };
+    let shown = if copied(ui, id) { crate::shared::message("copied") } else { label };
     let r = secondary(ui, None, shown, true);
     if r.clicked() {
         mark_copied(ui, id, text);
