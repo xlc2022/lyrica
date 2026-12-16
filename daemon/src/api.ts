@@ -31,8 +31,8 @@ export type Task =
 export const THREAD_TASKS = ["chat", "subagent.cheap", "subagent.strong", "title", "watching", "image.fast", "image.create", "image.edit", "image.translate", "image.upscale", "video", "speech.transcribe", "speech.speak"] as const satisfies readonly Task[];
 export type ThreadTask = (typeof THREAD_TASKS)[number];
 
-/** One model on one endpoint, by its permanent offering ID, or a model group, which expands into its members in order. */
-export type ModelRef = { offeringId: string } | { groupId: string };
+/** One model on one endpoint, by its permanent offering ID. */
+export type ModelRef = { offeringId: string };
 export type ThinkingLevel = "off" | "low" | "medium" | "high";
 /** A preset's entry for a task: an ordered list, or another task's list (Same as). */
 export type Entry = ModelRef[] | { same: Task };
@@ -464,7 +464,7 @@ export interface LibraryEntry {
   key: string; name: string;
   /** For a finetune, merge or adapter, or a copy flagged as maybe one: the model it derives from. */
   base?: { key: string; name: string };
-  starred: boolean; groups: string[];
+  starred: boolean;
   copies: {
     offeringId: string; label: string;
     /** The file under the models folder, or the endpoint's model ID. */
@@ -473,7 +473,7 @@ export interface LibraryEntry {
     status: "listed" | "missing" | "gone";
     /** Lyrica downloaded it, so it can be deleted. */
     downloaded: boolean;
-    capabilities: Capabilities; groups: string[];
+    capabilities: Capabilities;
     /** Why it may not be this model. */
     flagged?: string;
     size?: number;
@@ -481,7 +481,7 @@ export interface LibraryEntry {
     speed?: { tokPerSec?: number; promptTokPerSec?: number };
   }[];
 }
-/** GET /api/u/:userId/library/text?search=&kind=&endpoint=&capability=&groups=1&offset=&limit= → TextLibrary. Starred first. */
+/** GET /api/u/:userId/library/text?search=&kind=&endpoint=&capability=&offset=&limit= → TextLibrary. Starred first. */
 export interface TextLibrary { total: number; entries: LibraryEntry[] }
 /** PUT /api/u/:userId/offerings/:offeringId/star { starred } → Ok. Per user. */
 /** PUT /api/u/:userId/offerings/:offeringId/separate { separate } → Ok. "Not this model"; an administrator for a shared endpoint. */
@@ -650,14 +650,12 @@ export type ModelUse =
   | { where: "preset"; presetId: string; name: string; task: Task }
   | { where: "column"; column: Column; task: Task }
   | { where: "thread"; pool: Pool; threadId: string; task: Task }
-  | { where: "workflow"; name: string }
-  | { where: "group"; groupId: string; name: string };
+  | { where: "workflow"; name: string };
 
-/** A stale endpoint, a gone model or a group left empty (exactly one is set: it is what Remove deletes), with where it is still used. */
+/** A stale endpoint or a gone model (exactly one is set: it is what Remove deletes), with where it is still used. */
 export interface CleanupItem {
   endpoint?: { id: string; name: string; shared: boolean; downSince?: string };
   offering?: OfferingInfo;
-  group?: { id: string; name: string; shared: boolean };
   label: string;
   usedIn: ModelUse[];
   /** How many other users' lists name it (shared only). */
@@ -669,23 +667,6 @@ export interface CleanupItem {
 /** GET /api/u/:userId/models/notice → ModelsNotice: lists rewritten since last dismissed. */
 export interface ModelsNotice { lines: string[] }
 /** DELETE /api/u/:userId/models/notice → Ok */
-
-/** Offerings from different endpoints declared the same model, in order. */
-export interface GroupInfo { id: string; name: string; shared: boolean; members: string[] }
-/** GET /api/u/:userId/groups → GroupInfo[] (own, then shared) */
-/** POST /api/u/:userId/groups → GroupInfo. `shared` needs an administrator and shared members. */
-export interface GroupInput { name: string; members: string[]; shared?: boolean }
-/** PATCH /api/u/:userId/groups/:groupId → GroupInfo. Rename, or reorder, add or remove members. */
-export interface GroupChange { name?: string; members?: string[] }
-/** DELETE /api/u/:userId/groups/:groupId → Ok. Lists that named it drop it. */
-/** GET /api/u/:userId/groups/:groupId → GroupDetail: how its copies differ. */
-export interface GroupDetail {
-  group: GroupInfo;
-  members: (OfferingInfo & { kind: "cloud" | "local"; stale: boolean })[];
-  warnings: string[];
-}
-/** GET /api/u/:userId/groups/suggestions → GroupSuggestion[]. Never made automatically. */
-export interface GroupSuggestion { name: string; members: string[]; strength: "strong" | "weak" }
 
 /** A named model preset, as the Models page lists it. */
 export interface PresetInfo {

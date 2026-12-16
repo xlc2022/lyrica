@@ -49,11 +49,6 @@ describe("the text library", () => {
     const abl = entries.find((e) => e.name === "qwen3-8b-abliterated")!;
     expect(abl.copies[0]!.flagged).toMatch(/abliterated/);
     expect(abl.base).toEqual({ key: "name:qwen3-8b", name: "qwen3-8b" });
-    // Nor is it suggested for the base's group.
-    const suggestions = s.models.groupSuggestions(s.ada.id);
-    const ablId = s.offering("Abliterated-Q4_K_M.gguf").id;
-    expect(suggestions.some((x) => x.members.includes(ablId))).toBe(false);
-    expect(suggestions.some((x) => x.members.includes(s.offering("Qwen3-8B-Q8_0.gguf").id) && x.members.includes(s.offering("Qwen3-8B-Q4_K_M.gguf").id))).toBe(true);
   });
 
   it("moves a copy out with Not this model (an administrator for a shared endpoint), and searches, filters, stars and pages", async () => {
@@ -66,7 +61,6 @@ describe("the text library", () => {
     expect(s.models.textLibrary(s.ada.id, { kind: "cloud" }).entries.map((e) => e.name)).toEqual(["deepseek-4.1-flash"]);
     expect(s.models.textLibrary(s.ada.id, { endpointId: s.smallEp.id }).total).toBe(2);
     expect(s.models.textLibrary(s.ada.id, { capability: "tools" }).entries.every((e) => e.copies.some((c) => c.capabilities.tools))).toBe(true);
-    expect(s.models.textLibrary(s.ada.id, { groupsOnly: true }).total).toBe(0);
     s.models.star(s.bob.id, s.offering("Coder-Q4_K_M.gguf").id, true);
     expect(s.models.textLibrary(s.bob.id).entries[0]).toMatchObject({ name: "qwen3-8b-coder", starred: true });
     expect(s.models.textLibrary(s.ada.id).entries[0]!.starred).toBe(false);
