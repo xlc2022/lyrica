@@ -906,7 +906,7 @@ export class Images {
         await this.downloads!.remove(file);
         deleted.push(file);
       } catch (e) {
-        kept.push({ file, reason: e instanceof HostError ? e.message : "Couldn't delete it." });
+        kept.push({ file, reason: e instanceof HostError ? e.message : "File not deleted." });
       }
     }
     if (deleted.length) this.runtime.scan();
@@ -923,10 +923,6 @@ export class Images {
     }
     const deleted: string[] = [];
     for (const file of candidates) {
-      if (!this.runtime.record.has(file)) {
-        kept.push({ file, reason: "Not downloaded by the host." });
-        continue;
-      }
       if (this.runtime.models.some((m) => m.id === file)) {
         kept.push({ file, reason: "Also a chat model." });
         continue;
@@ -935,7 +931,7 @@ export class Images {
         await this.downloads!.remove(file);
         deleted.push(file);
       } catch (e) {
-        kept.push({ file, reason: e instanceof HostError && /changed/.test(e.message) ? "Changed since it was downloaded." : e instanceof HostError ? e.message : "Couldn't delete it." });
+        kept.push({ file, reason: e instanceof HostError ? e.message : "File not deleted." });
       }
     }
     if (deleted.length) this.scan();

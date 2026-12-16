@@ -57,7 +57,22 @@ On systemd machines, `install.sh` installs the updater:
 - a copy of `update.sh` at `/usr/local/sbin/lyrica-host-update` (an update
   never replaces it)
 - `lyrica-host-update.path`, which runs the updater as root when host-api
-  writes a request into `/var/lib/lyrica-host-update/inbox/`
+  writes a request into `/var/lib/lyrica-host-update/inbox/`: an update
+  (`request.json`) or the person's delete of a model file outside
+  `lyrica/` (`delete.json`, `{ "id", "path", "root"? }`; `root` is an
+  extra folder's host path, which must be a `MODELS_EXTRA` path in `.env`
+  whose marker names it). For a delete, root
+  checks the path again (relative to that models folder, not in
+  `lyrica/`, no `..`, no symlink on any part, a regular file, still inside
+  the folder once resolved), removes it, and answers in
+  `status/delete.json` with the id and any error. Each folder from the
+  models folder down to the file must belong to root or the models
+  folder's owner, with no group or other write, so nobody else can swap a
+  folder for a link between the check and the delete. `lyrica/` is
+  fetch's, so fetch deletes there. A delete runs nothing else.
+- The updater never replaces itself, so an existing host gets deletes
+  outside `lyrica/` only after `install.sh` runs again (on NixOS, a
+  rebuild).
 
 On NixOS, the module declares the same updater from the Nix store, with a
 fixed PATH, and its units (On NixOS below). `install.sh` sees the path unit
@@ -534,6 +549,12 @@ and mounted read-only into the containers.
 - It can be a folder that a different program also uses, such as that of
   LM Studio.
 - Its `lyrica/` subfolder must be a folder, not a link.
+- It can't be or hold a system folder (`/etc`, `/var/lib`, `/nix` and the like),
+  nor be `/home`, `/srv`, `/opt`, `/mnt` or `/media` itself: the updater
+  deletes model files under it as root.
+- To delete a file outside `lyrica/` from Lyrica, the folders from the
+  models folder down to it must belong to root or the models folder's
+  owner, with no group or other write. Otherwise the delete is refused.
 - `install.sh` gives `lyrica/` to the user of the download service (10001)
   with mode 755. Thus the model servers, which run as other users, can read
   it.
@@ -693,18 +714,25 @@ through Lyrica in pieces of a maximum of 64 MiB to `lyrica/upload/<name>`.
 The **download record** (`GET /host/v1/files`) lists each file that was
 downloaded, with its size and checksum.
 
-- `DELETE /host/v1/files` removes only a file in the record, in `lyrica/`
-  with no symlink on the path, not changed since it was downloaded.
-- A loaded model is unloaded first.
-- Nothing else is ever deleted.
-- The dashboard reads the record when **Delete from host…** opens.
-  For a split GGUF it lists matching numbered shards and starts with the
-  first so the host checks whether the model is in use. Separate projectors,
-  drafts and adapters stay. For a model stored as a folder, only recorded
-  files under that folder are listed. The dashboard reads
-  `GET /host/v1/files/deleting` during deletion. Its percentage counts
-  bytes already removed plus those checked in the current file. A refusal
-  stops the operation and the dashboard reports the file and progress.
+### Deleting a model
+
+A delete is the person's own choice. It takes every file of the model,
+downloaded or not, and does not read them again.
+
+- `GET /host/v1/models/files?model=<id>` lists the model's files: its
+  folder's files, a split GGUF's numbered shards (the first one first, so
+  a model in use refuses before any file goes), or its one file. Symlinks
+  are left out. Separate projectors, drafts and adapters stay.
+- `DELETE /host/v1/models/files?model=<id>` deletes them. A loaded model
+  is unloaded first. Fetch deletes in `lyrica/` (and the record line). The
+  updater deletes elsewhere in the models folder, as root (see Updates).
+  A host without the updater refuses files outside `lyrica/`.
+- Nothing but a model's own files and an image recipe's unused parts is
+  deleted.
+- In the dashboard, **Delete from host…** lists the files first. While it
+  deletes, the row shows "Deleting" with a spinner in place of its
+  controls. A refusal after a file went is reported with the file and how
+  many went.
 
 ## Image models
 

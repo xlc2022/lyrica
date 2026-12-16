@@ -57,7 +57,7 @@ describe("the Models list", () => {
 });
 
 describe("deleting a recipe", () => {
-  it("deletes only what Lyrica downloaded and nothing else uses, and says why the rest stays", () => {
+  it("deletes what nothing else uses, downloaded or not, and says why the rest stays", () => {
     const r = recipe({ loras: [{ file: "lyrica/l/style.safetensors", strength: 0.8 }] });
     const parts = [
       part("lyrica/z/z_image_turbo_bf16.safetensors", { size: 12 * GB }),
@@ -67,12 +67,8 @@ describe("deleting a recipe", () => {
     ];
     const names: Record<string, string> = { r2: "Krea 2", r3: "FLUX dev" };
     const plan = deletePlan(r, parts, (id) => (names[id] ? { name: names[id], state: "confirmed" } : undefined));
-    expect(plan.goes.map((p) => p.file)).toEqual(["lyrica/z/z_image_turbo_bf16.safetensors", "lyrica/l/style.safetensors"]);
-    expect(plan.frees).toBe(12.5 * GB);
-    expect(plan.keeps).toEqual([
-      { file: "lyrica/z/qwen_3_4b.safetensors", why: "Krea 2 and FLUX dev use it" },
-      { file: "lyrica/z/ae.safetensors", why: "not Lyrica's" },
-    ]);
+    expect(plan.goes.map((p) => p.file)).toEqual(["lyrica/z/z_image_turbo_bf16.safetensors", "lyrica/z/ae.safetensors", "lyrica/l/style.safetensors"]);
+    expect(plan.keeps).toEqual([{ file: "lyrica/z/qwen_3_4b.safetensors", why: "Krea 2 and FLUX dev use it" }]);
   });
   it("counts an ignored recipe as no user, since the host deletes what only ignored recipes name", () => {
     const parts = [

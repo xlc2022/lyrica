@@ -343,11 +343,7 @@ describe("deleting", () => {
   it("deletes a downloaded file that hasn't changed", async () => {
     const { d, models } = await downloaded();
     const path = "lyrica/huggingface/org/repo/config.json";
-    const removing = d.remove(path);
-    expect(d.deleting()).toEqual([{ path, read: 0, of: statSync(join(models, path)).size }]);
-    await expect(d.remove(path)).rejects.toThrow("Deletion already in progress");
-    await removing;
-    expect(d.deleting()).toEqual([]);
+    await d.remove(path);
     expect(existsSync(join(models, "lyrica/huggingface/org/repo/config.json"))).toBe(false);
     expect(d.record().map((r) => r.path)).toEqual(["lyrica/huggingface/org/repo/model-Q4_K_M.gguf"]);
   });
@@ -364,17 +360,16 @@ describe("deleting", () => {
     expect(readFileSync(join(models, "elsewhere/model-Q4_K_M.gguf"), "utf8")).toBe("theirs");
   });
 
-  it("refuses a file put there by hand, and a downloaded file that changed", async () => {
+  it("deletes a file put there by hand, and a downloaded file that changed since, without reading either", async () => {
     const { d, models } = await downloaded();
     writeFileSync(join(models, "lyrica/by-hand.gguf"), "mine");
-    await expect(d.remove("lyrica/by-hand.gguf")).rejects.toThrow("Only files the host downloaded");
+    await d.remove("lyrica/by-hand.gguf");
+    expect(existsSync(join(models, "lyrica/by-hand.gguf"))).toBe(false);
     const path = join(models, "lyrica/huggingface/org/repo/model-Q4_K_M.gguf");
-    const changed = readFileSync(path);
-    changed[10] = 99;
-    writeFileSync(path, changed);
-    await expect(d.remove("lyrica/huggingface/org/repo/model-Q4_K_M.gguf")).rejects.toThrow("changed since it was downloaded");
-    expect(d.deleting()).toEqual([]);
-    expect(existsSync(path)).toBe(true);
+    writeFileSync(path, "changed");
+    await d.remove("lyrica/huggingface/org/repo/model-Q4_K_M.gguf");
+    expect(existsSync(path)).toBe(false);
+    expect(d.record().map((r) => r.path)).toEqual(["lyrica/huggingface/org/repo/config.json"]);
   });
 });
 

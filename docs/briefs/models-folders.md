@@ -228,8 +228,9 @@ models rows), on a host with two or more present folders.
 - **Scan** (`POST /host/v1/scan`) walks every present folder in order.
 - **Delete from host:** the ID is resolved to its folder; fetch's `remove`
   takes the folder and the path under `lyrica/`; the root updater's
-  `delete_request` takes the folder's index and the ID, and maps it to
-  the real path before its checks. The no-symlink check runs from the
+  `delete_request` takes the path and, for an extra folder, `root` (its
+  host path, checked against `MODELS_EXTRA` in `.env` and the folder's
+  marker), and checks from there. The no-symlink check runs from the
   folder down.
 - **Forget** (`POST /host/v1/forget`) works on a client's work in memory,
   not on files: no change.
@@ -298,7 +299,7 @@ status.
   generated `compose.folders.yaml` and ComfyUI paths file for a CPU-only
   and an NVIDIA set of files (host/test/install.test.ts).
 - update.sh: the list checked as root, a folder inside another refused,
-  rollback; `move_request` and `delete_request` with a folder index.
+  rollback; `delete_request` with an extra folder's `root` (built); `move_request` (part 2).
 - host-api: scan over two folders with the same ID in both (first wins,
   duplicate listed); `resolve` used by the llama.cpp preset, vLLM and
   sd.cpp arguments; status with two folders on one disk and a missing one;

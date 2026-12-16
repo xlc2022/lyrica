@@ -1,5 +1,5 @@
 import { execFile, execFileSync, spawn } from "node:child_process";
-import { chmodSync, existsSync, mkdirSync, readdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
@@ -103,6 +103,69 @@ fi
 }
 
 describe("lyrica-host-update", () => {
+  it("deletes one model file outside lyrica/ as asked, and refuses a path out of the folder, a link, a folder, lyrica/ and a folder others can write", async () => {
+    const w = await world();
+    const ask = async (id: string, path: string) => {
+      writeFileSync(join(w.dir, "inbox", "delete.json"), JSON.stringify({ id, path }));
+      const r = await w.run("--request");
+      expect(r.code, r.err).toBe(0);
+      expect(existsSync(join(w.dir, "inbox", "delete.json"))).toBe(false);
+      return JSON.parse(readFileSync(join(w.dir, "status", "delete.json"), "utf8"));
+    };
+    mkdirSync(join(w.modelsA, "lmstudio", "org"), { recursive: true });
+    writeFileSync(join(w.modelsA, "lmstudio", "org", "model.gguf"), "theirs");
+    // Whatever the umask, as an operator's folders are: nobody else writes them.
+    for (const d of [w.modelsA, join(w.modelsA, "lmstudio"), join(w.modelsA, "lmstudio", "org")]) chmodSync(d, 0o755);
+    writeFileSync(join(w.root, "outside.gguf"), "keep");
+    symlinkSync(w.root, join(w.modelsA, "escape"));
+    const id = (n: number) => `00000000-0000-4000-8000-00000000000${n}`;
+    expect(await ask(id(1), "../outside.gguf")).toMatchObject({ id: id(1), error: "Path outside the models folder." });
+    expect(await ask(id(2), "escape/outside.gguf")).toMatchObject({ id: id(2), error: "Path outside the models folder." });
+    expect(await ask(id(3), "lmstudio/org")).toMatchObject({ id: id(3), error: "Not a regular file." });
+    expect(existsSync(join(w.root, "outside.gguf"))).toBe(true);
+    // lyrica/ is fetch's, which could swap a folder there for a link before rm.
+    mkdirSync(join(w.modelsA, "lyrica"));
+    writeFileSync(join(w.modelsA, "lyrica", "mine.gguf"), "fetched");
+    expect(await ask(id(5), "lyrica/mine.gguf")).toMatchObject({ id: id(5), error: "Files in lyrica/ are deleted by the download service." });
+    expect(existsSync(join(w.modelsA, "lyrica", "mine.gguf"))).toBe(true);
+    // A folder on the way that others can write: they could swap it before rm.
+    mkdirSync(join(w.modelsA, "shared"));
+    writeFileSync(join(w.modelsA, "shared", "open.gguf"), "theirs");
+    chmodSync(join(w.modelsA, "shared"), 0o777);
+    expect(await ask(id(6), "shared/open.gguf")).toMatchObject({ id: id(6), error: "A folder on the path is writable by another user. File not deleted." });
+    expect(existsSync(join(w.modelsA, "shared", "open.gguf"))).toBe(true);
+    const ok = await ask(id(4), "lmstudio/org/model.gguf");
+    expect(ok.id).toBe(id(4));
+    expect(ok.error).toBeUndefined();
+    expect(existsSync(join(w.modelsA, "lmstudio", "org", "model.gguf"))).toBe(false);
+    // No update ran.
+    expect(w.installs()).toEqual([]);
+  });
+
+  it("deletes in an extra models folder only while .env names it and its marker says it is mounted", async () => {
+    const w = await world();
+    const fast = join(w.root, "fast");
+    mkdirSync(join(fast, "lyrica"), { recursive: true });
+    for (const d of [fast, join(fast, "lyrica")]) chmodSync(d, 0o755);
+    writeFileSync(join(fast, "big.gguf"), "theirs");
+    const ask = async (id: string, root: string) => {
+      writeFileSync(join(w.dir, "inbox", "delete.json"), JSON.stringify({ id, path: "big.gguf", root }));
+      expect((await w.run("--request")).code).toBe(0);
+      return JSON.parse(readFileSync(join(w.dir, "status", "delete.json"), "utf8"));
+    };
+    const id = (n: number) => `00000000-0000-4000-8000-00000000001${n}`;
+    // Not in .env: refused, whatever host-api sent.
+    expect(await ask(id(1), fast)).toMatchObject({ error: "The host's models folder isn't known." });
+    writeFileSync(join(w.current(), ".env"), `${readFileSync(join(w.current(), ".env"), "utf8")}MODELS_EXTRA=fast=${fast}\n`);
+    // Named, but no marker: the drive isn't mounted there.
+    expect(await ask(id(2), fast)).toMatchObject({ error: "The host's models folder isn't known." });
+    writeFileSync(join(fast, "lyrica", ".lyrica-folder"), fast);
+    expect(existsSync(join(fast, "big.gguf"))).toBe(true);
+    const ok = await ask(id(3), fast);
+    expect(ok.error).toBeUndefined();
+    expect(existsSync(join(fast, "big.gguf"))).toBe(false);
+  });
+
   it("keeps only the running tree and the one it replaced", async () => {
     const w = await world();
     const names = ["two", "three", "four"];
@@ -288,7 +351,9 @@ describe("lyrica-host-update --models", () => {
     execFileSync("ln", ["-s", "/etc", join(linked, "lyrica")]);
     for (const [path, error] of [
       [join(w.root, "nowhere"), "not a folder"], ["relative/path", "not a folder"], ["/", "a system folder"], ["/etc", "a system folder"],
-      ["/usr/share", "a system folder"], [w.root, "holds the host's own files"], [w.dir, "holds the host's own files"],
+      ["/usr/share", "a system folder"], ["/var", "holds a system folder"], ["/home", "a system folder"],
+      // The Nix store and database, on a NixOS host (a runner without Nix has no /nix).
+      ...(existsSync("/nix") ? [["/nix", "a system folder"], ["/nix/var", "a system folder"]] as const : []), [w.root, "holds the host's own files"], [w.dir, "holds the host's own files"],
       [join(w.checkout, "host"), "holds the host's own files"], [linked, "its lyrica subfolder isn't a folder"],
       [open, "someone else can change it"], [under, "someone else can change it"],
     ] as const) {

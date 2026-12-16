@@ -281,7 +281,7 @@ in {
     systemd.paths.lyrica-host-update = lib.mkIf cfg.updates.enable {
       description = "Lyrica model host: update requests";
       wantedBy = [ "multi-user.target" ];
-      pathConfig.PathExists = "/var/lib/lyrica-host-update/inbox/request.json";
+      pathConfig.PathExists = [ "/var/lib/lyrica-host-update/inbox/request.json" "/var/lib/lyrica-host-update/inbox/delete.json" ];
     };
 
     # As host/lyrica-host-egress.service, which install.sh installs on other

@@ -6,6 +6,7 @@ Description=Lyrica model host: update requests
 
 [Path]
 PathExists=/var/lib/lyrica-host-update/inbox/request.json
+PathExists=/var/lib/lyrica-host-update/inbox/delete.json
 Unit=lyrica-host-update.service
 
 [Install]

@@ -94,10 +94,74 @@ rgit() { git --git-dir="$REPO" "$@"; }
 
 # An update names a tag, a commit (Lyrica's latest merge), or both (the
 # tag's commit must be that one); a models folder comes alone.
+inside() { [ "$1" = "$2" ] || [[ $1 == "$2"/* ]]; } # path, folder
+SYSTEM_DIRS="/bin /boot /dev /etc /lib /lib32 /lib64 /libx32 /nix /proc /root /run /sbin /sys /usr /var/lib /var/log"
+
+# A person's Delete of a model file outside lyrica/ (fetch can write only
+# there): host-api names it in inbox/delete.json; root checks it again
+# (relative, inside the models folder, not under lyrica/, no symlink on the
+# way, every folder from the models folder down to the file's owned by root or
+# the models folder's owner with no group or other write, a regular file) and
+# answers in status/delete.json with the request's id. Nothing else runs.
+# lyrica/ is fetch's (uid 10001): it could swap a folder there for a link
+# between this check and rm, so only fetch deletes there. Elsewhere the
+# ownership rule means only root or the operator could, who can delete anyway.
+delete_request() {
+  local f=$UPDATE/inbox/delete.json id path root models dir rel at part err= owners uid mode sys entry
+  [ -e "$f" ] || [ -L "$f" ] || return 0
+  if [ -L "$f" ] || [ ! -f "$f" ] || [ "$(stat -c %s "$f")" -gt 8192 ]; then rm -f -- "$f"; say "refused a malformed delete request"; return 0; fi
+  id=$(jq -r '.id // empty' "$f" 2>/dev/null || true)
+  path=$(jq -r '.path // empty' "$f" 2>/dev/null || true)
+  # An extra models folder holding it, by its path on the host machine (docs/briefs/models-folders.md); none is the main one.
+  root=$(jq -r '.root // empty' "$f" 2>/dev/null || true)
+  rm -f -- "$f"
+  [[ $id =~ ^[0-9a-f-]{36}$ ]] || { say "refused a delete request with no id"; return 0; }
+  dir=$(cat "$UPDATE/current" 2>/dev/null || true)
+  models=$(sed -n 's/^MODELS_DIR=//p' "$dir/.env" 2>/dev/null | tail -n 1)
+  if [ -n "$root" ]; then
+    # Only a folder .env names, and only while its drive is mounted (its marker names it).
+    models=
+    IFS=: read -r -a entry <<<"$(sed -n 's/^MODELS_EXTRA=//p' "$dir/.env" 2>/dev/null | tail -n 1)"
+    for sys in "${entry[@]}"; do [ "${sys#*=}" = "$root" ] && models=$root; done
+    if [ -n "$models" ] && { [ -L "$models/lyrica" ] || [ "$(cat -- "$models/lyrica/.lyrica-folder" 2>/dev/null)" != "$root" ]; }; then models=; fi
+  fi
+  models=$(realpath -e -- "$models" 2>/dev/null || true)
+  if [ -z "$models" ] || [ ! -d "$models" ] || [ "$models" = / ]; then err="The host's models folder isn't known."
+  elif [[ $path == lyrica || $path == lyrica/* ]]; then err="Files in lyrica/ are deleted by the download service."
+  elif [ -z "$path" ] || [ "${#path}" -gt 4096 ] || [[ $path == /* ]] || [[ $path == *$'\n'* ]] || [[ $path =~ [[:cntrl:]] ]]; then err="Path outside the models folder."
+  else
+    for sys in $SYSTEM_DIRS; do inside "$sys" "$models" && err="The models folder holds a system folder."; done
+    owners=" 0 $(stat -c %u -- "$models") "
+    at=$models
+    IFS=/ read -r -a rel <<<"$path"
+    local i last=$(( ${#rel[@]} - 1 ))
+    for i in "${!rel[@]}"; do
+      part=${rel[$i]}
+      [ -z "$err" ] || break
+      if [ -z "$part" ] || [ "$part" = . ] || [ "$part" = .. ]; then err="Path outside the models folder."; break; fi
+      # The folder this step is in: nobody but root or the operator may change it before rm.
+      read -r uid mode < <(stat -c '%u %a' -- "$at")
+      if [[ $owners != *" $uid "* ]] || (( (8#$mode & 8#022) != 0 )); then err="A folder on the path is writable by another user. File not deleted."; break; fi
+      at=$at/$part
+      if [ -L "$at" ]; then err="Path outside the models folder."; break; fi
+      if [ "$i" -lt "$last" ] && [ ! -d "$at" ]; then err="Path outside the models folder."; break; fi
+    done
+    if [ -z "$err" ] && [ ! -f "$at" ]; then err="Not a regular file."; fi
+    # Resolved again just before it goes: still under the folder.
+    if [ -z "$err" ] && [[ $(realpath -e -- "$at" 2>/dev/null) != "$models"/* ]]; then err="Path outside the models folder."; fi
+    if [ -z "$err" ]; then rm -f -- "$at" || err="File not deleted."; fi
+  fi
+  write_json "$UPDATE/status/delete.json" --arg id "$id" --arg e "$err" --arg at "$(now)" \
+    '{ id: $id, at: $at } | if $e != "" then .error = $e else . end'
+  # Logs that a file went, never which (a model's name can say what the person runs).
+  if [ -z "$err" ]; then say "deleted a model file"; else say "refused a delete: $err"; fi
+}
+
 TAG= WANT= MODELS= EXTRA=-
 usage() { die "usage: $ME --request | --tag update/<name> [--commit <sha>] | --commit <sha> | --models DIR"; }
 case "${1:-}" in
   --request)
+    delete_request
     f=$UPDATE/inbox/request.json
     [ -e "$f" ] || [ -L "$f" ] || exit 0
     # Written by host-api, read by root: a small regular file, never a link.
@@ -144,7 +208,6 @@ OLD_TREE=$(dirname "$HOST_DIR")
 # --- A models folder: checked by root, whatever host-api checked ---
 # It must exist, and hold none of the host's own files (its settings, the
 # updater, its releases) nor lie in the system's: every model server reads it.
-inside() { [ "$1" = "$2" ] || [[ $1 == "$2"/* ]]; } # path, folder
 CHECKED=
 check_folder() { # a models folder asked for; sets CHECKED to its real path
   local dir=$1 own d uid mode owners
@@ -153,9 +216,12 @@ check_folder() { # a models folder asked for; sets CHECKED to its real path
   dir=$(realpath -e -- "$dir") || fail "not a folder"
   [ -d "$dir" ] || fail "not a folder"
   [ "$dir" != / ] || fail "a system folder"
-  for sys in /bin /boot /dev /etc /lib /lib32 /lib64 /libx32 /proc /root /run /sbin /sys /usr /var/lib /var/log; do
+  for sys in $SYSTEM_DIRS; do
     inside "$dir" "$sys" && fail "a system folder"
+    # Nor above one: the updater deletes model files under it as root.
+    inside "$sys" "$dir" && fail "holds a system folder"
   done
+  for top in /home /srv /opt /mnt /media; do [ "$dir" != "$top" ] || fail "a system folder"; done
   for own in "$UPDATE" "$RELEASES" "$(dirname "$KEY")" "$HOST_DIR"; do
     own=$(realpath -m -- "$own")
     inside "$own" "$dir" && fail "holds the host's own files"

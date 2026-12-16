@@ -43,17 +43,7 @@ export function useCleanupCount(userId: string): { count: number; reload: () => 
 export function useModelsPage(userId: string, reloadCleanup: () => void, showGeneral: boolean, showPrivate: boolean): ModelsState {
   const p = useLoad(() => get<ModelsPage>(u(userId, "models", "page")), [userId, showGeneral, showPrivate]);
   const reload = useCallback(() => { p.reload(); reloadCleanup(); }, [p.reload, reloadCleanup]);
-  const [deletions, setDeletions] = useState<ModelsState["deletions"]>([]);
-  const duringDeletion: ModelsState["duringDeletion"] = async (item, remove) => {
-    setDeletions((all) => [...all, item]);
-    try {
-      return await remove();
-    } finally {
-      setDeletions((all) => all.filter((d) => d !== item));
-      reload();
-    }
-  };
-  return { page: p.data, error: p.error, reload, set: p.set, deletions, duringDeletion };
+  return { page: p.data, error: p.error, reload, set: p.set };
 }
 
 type Endpoint = ModelsPage["endpoints"][number];
@@ -138,6 +128,7 @@ function updateFailure(step: string | undefined): string {
 function folderFailure(step: string | undefined): string {
   if (step === "not a folder") return "a folder isn't on the host";
   if (step === "a system folder") return "a folder is one of the system's folders";
+  if (step === "holds a system folder") return "a folder holds one of the system's folders";
   if (step === "holds the host's own files") return "a folder holds the host's own files";
   if (step === "someone else can change it") return "another user can write to a folder or one above it";
   if (step === "its lyrica subfolder isn't a folder") return "a folder's lyrica subfolder is a link or a file";

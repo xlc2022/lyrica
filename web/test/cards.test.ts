@@ -78,7 +78,7 @@ describe("welcome cards", () => {
       ],
       hosts: [{ endpointId: "local-ep", status: { state: "paused" } }],
     } as unknown as ModelsPage;
-    const html = renderToStaticMarkup(createElement(BackendCard, { ctx: { ...ctx, models: { page, error: "", reload: vi.fn(), set: vi.fn(), deletions: [], duringDeletion: vi.fn() } } }));
+    const html = renderToStaticMarkup(createElement(BackendCard, { ctx: { ...ctx, models: { page, error: "", reload: vi.fn(), set: vi.fn() } } }));
     expect(html).toContain('href="#/u/user/models">Models</a>');
     expect(html).toContain('class="facts"');
     for (const [kind, model, endpoint, preset] of [

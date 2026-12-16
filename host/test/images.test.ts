@@ -1962,7 +1962,7 @@ describe("the image API", () => {
     expect(vae).toMatchObject({ role: "vae", arch: "flux", downloaded: false, usedBy: [expect.any(String)] });
   });
 
-  it("deletes a recipe but keeps parts another recipe uses or that the host didn't download", async () => {
+  it("deletes a recipe but keeps parts another recipe uses, and says why a part couldn't go", async () => {
     const s = await stack();
     const { body } = await s.api("/host/v1/recipes");
     const z = body.recipes.find((r: Recipe) => r.arch === "z-image");
@@ -1973,7 +1973,8 @@ describe("the image API", () => {
     expect(deleted.body.kept).toHaveLength(3);
     expect(deleted.body.kept[0]).toEqual({ file: `${Z}/diffusion_models/z.safetensors`, reason: "Used by Z copy." });
     const second = await s.api(`/host/v1/recipes/${copy.body.id}`, { method: "DELETE" });
-    expect(second.body.kept.map((k: { reason: string }) => k.reason)).toEqual(["Not downloaded by the host.", "Not downloaded by the host.", "Not downloaded by the host."]);
+    // This test host runs no download service to delete through, so each part stays, and says so.
+    expect(second.body.kept.map((k: { reason: string }) => k.reason)).toEqual(Array(3).fill("File not deleted."));
   });
 
   it("keeps a part that is also a chat model when its recipe is deleted", async () => {

@@ -123,13 +123,29 @@ export async function fakeHost(opts: { name?: string; models?: HostModel[]; port
       if (req.method === "POST" && url.pathname === "/host/v1/resume") { paused = false; return json(res, 200, status()); }
       // The download record: files the host downloaded.
       if (req.method === "GET" && url.pathname === "/host/v1/files") return json(res, 200, [...models.filter((m) => m.downloaded).map((m) => m.id), ...record].map((path) => ({ path, size: 1, sha256: "00", verified: true })));
-      if (req.method === "DELETE" && url.pathname === "/host/v1/files") {
-        const path = url.searchParams.get("path");
-        if (busy.has(path!)) return json(res, 409, { error: { code: "in_use", message: "A request is running on this file." } });
-        const i = models.findIndex((m) => m.id === path && m.downloaded);
-        if (i < 0 && !record.includes(path!)) return json(res, 403, { error: { code: "refused", message: "Only files the host downloaded can be deleted." } });
-        if (i >= 0) models.splice(i, 1); else record.splice(record.indexOf(path!), 1);
-        return json(res, 200, { deleted: path, unloaded: [] });
+      // A model's files, downloaded or not: the model's own, then the other shards of a split GGUF in the record.
+      if (req.method === "GET" && url.pathname === "/host/v1/models/files") {
+        const m = models.find((x) => x.id === url.searchParams.get("model"));
+        if (!m) return json(res, 404, { error: { code: "not_found", message: "No such model." } });
+        return json(res, 200, { files: [{ path: m.id, size: 1, downloaded: !!m.downloaded }] });
+      }
+      if (req.method === "DELETE" && url.pathname === "/host/v1/models/files") {
+        const id = url.searchParams.get("model")!;
+        const i = models.findIndex((m) => m.id === id);
+        if (i < 0) return json(res, 404, { error: { code: "not_found", message: "No such model." } });
+        const split = /^(.*)-00001-of-(\d{5})\.gguf$/.exec(id);
+        const files = [id, ...record.filter((p) => !!split && p !== id && p.startsWith(split[1]!) && p.endsWith(`-of-${split[2]}.gguf`))];
+        const deleted: string[] = [];
+        for (const [n, path] of files.entries()) {
+          if (busy.has(path)) {
+            if (!deleted.length) return json(res, 409, { error: { code: "in_use", message: "A request is running on this file." } });
+            return json(res, 200, { deleted, unloaded: [], left: { files: files.slice(n), reason: "A request is running on this file." } });
+          }
+          if (path === id) models.splice(models.findIndex((m) => m.id === id), 1); else record.splice(record.indexOf(path), 1);
+          deleted.push(path);
+        }
+        void i;
+        return json(res, 200, { deleted, unloaded: [] });
       }
       if (req.method === "GET" && url.pathname === "/host/v1/hub/files") {
         tokens.push(req.headers["x-hub-token"] as string | undefined);

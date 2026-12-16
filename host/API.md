@@ -1048,20 +1048,20 @@ listed with the downloads (`source: "upload"`, no `url` or `repo`).
     "card": { "baseModel": ["Qwen/Qwen3-8B"], "baseModelRelation": "quantized" } }
   ```
 
-- `GET /host/v1/files/deleting` reports the checksum passes in progress
-  for deletions. Each entry gives the recorded path, bytes read and file
-  size, for example
-  `{ "files": [{ "path": "lyrica/atlas.gguf", "read": 512, "of": 1024 }] }`.
-  The list is empty between files and when idle. Only the DELETE response
-  confirms removal. A second removal during verification returns `in_use`.
-- `DELETE /host/v1/files?path=<path>`: deletes one file, only if it is in
-  the record, inside `lyrica/` after resolving `..` and symlinks, and has the
-  size and checksum it was downloaded with. A loaded model is unloaded first
-  (`in_use` if a request is running on it). Answers
-  `{ "deleted": "<path>", "unloaded": ["<model id>"] }`. Anything else is
-  `refused`, with the reason: "Only files the host downloaded can be
-  deleted.", "This file changed since it was downloaded.", or "That path is
-  outside the host's downloads."
+- `GET /host/v1/models/files?model=<id>`: the model's files, downloaded
+  or not, `{ "files": [{ "path": "...", "size": 1024, "downloaded": true }] }`:
+  its folder's files, a split GGUF's shards (the first one first), or its
+  one file; no symlinks. `not_found` for an unknown model.
+- `DELETE /host/v1/models/files?model=<id>`: deletes those files. The
+  person asked, so nothing checks their contents; a delete takes no
+  longer than the unload. A loaded model is unloaded first (`in_use` if a
+  request is running on it, before any file goes). Fetch deletes files in
+  `lyrica/`; the updater deletes the rest as root, in whichever models
+  folder holds the model (`unavailable` without
+  one, `updating` while an update runs). Answers
+  `{ "deleted": ["<path>"], "unloaded": ["<model id>"] }`, with
+  `"left": { "files": [...], "reason": "..." }` when a file after the
+  first was refused.
 
 ## Image models
 
@@ -1353,10 +1353,10 @@ Calls:
 
   Answers with the recipe.
 - `DELETE /host/v1/recipes/<id>`: deletes the recipe and the parts it used
-  that are in the download record, unchanged, and used by no other recipe.
+  that are in the download record and used by no other recipe.
   Answers `{ "deleted": ["<path>"], "kept": [{ "file": "<path>", "reason":
-  "Used by Z-Image Turbo, watercolour." }] }`. Other reasons: "Not
-  downloaded by the host." and "Changed since it was downloaded."
+  "Used by Z-Image Turbo, watercolour." }] }`. Another reason: "Not
+  downloaded by the host."
 
 ### Custom workflows
 

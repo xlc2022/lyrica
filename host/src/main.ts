@@ -121,7 +121,7 @@ const scheduler = new Scheduler({
 host.runtime = new Runtime({ scheduler, modelsDir, folders, state: host.state, log: stdoutLog });
 
 await host.listen(Number(env.TLS_PORT || 7443), Number(env.LOCAL_PORT || 7080), "0.0.0.0", Number(env.API_PORT || 7444));
-host.downloads = new Downloads({ url: env.FETCH_URL || "http://fetch:7300", runtime: host.runtime, log: stdoutLog });
+host.downloads = new Downloads({ url: env.FETCH_URL || "http://fetch:7300", runtime: host.runtime, log: stdoutLog, updates: host.updates });
 await host.downloads.start();
 const dataDir = env.DATA_DIR || "/data";
 const templates = loadTemplates(new URL("../workflows/", import.meta.url).pathname);
