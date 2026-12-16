@@ -1842,7 +1842,7 @@ export class HostedThread {
       case "message_end": {
         const m = e.message;
         if (m.role === "custom" && m.customType === "lyrica-turn") {
-          const recalled = turnRecall(m.content, m.details);
+          const recalled = turnRecall(m.details);
           if (recalled) this.emit(recalled);
         }
         // Delivered during a turn, as a follow-up.

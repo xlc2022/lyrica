@@ -306,8 +306,7 @@ The turn message keeps what recall showed, by ID (`details.recalled`: the
 hits as `lines`, the lines around them as `context`, the `pages`, `words`
 for a search by words only, and how the judge took part as `judge`). The
 "Recalled" marker of the thread comes from it: it lists the hits, not the
-lines around them. A turn stored before that record is read from its
-text, and each line of its sections counts.
+lines around them.
 
 After that, the agent looks with its tools. The prompt tells the agent to
 use `recall` before it says that it does not remember.

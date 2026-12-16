@@ -156,22 +156,14 @@ export function markersFor(tool: string, args: unknown, result: string): Marker[
 /**
  * The recall marker of the per-turn context message (`lyrica-turn`), which holds automatic recall; none when it
  * recalled nothing. Its `details.recalled` says what recall showed by ID: the marker lists the lines found about the
- * message, not the lines shown around them. A turn stored before that record has only its text: each line of its
- * page sections (`[p:…] "Title"`, then `- [l:…] text`) counts.
+ * message, not the lines shown around them.
  */
-export function turnRecall(content: unknown, details?: unknown): Marker | undefined {
+export function turnRecall(details: unknown): Marker | undefined {
   const shown = (details as { recalled?: { lines?: unknown; pages?: unknown; words?: unknown } } | undefined)?.recalled;
-  if (shown && Array.isArray(shown.lines)) {
-    const ids = shown.lines.filter((id): id is string => typeof id === "string");
-    const pages = Array.isArray(shown.pages) ? shown.pages.length : 0;
-    return ids.length ? { type: "recall", ids, ...(pages ? { pages } : {}), ...(shown.words === true ? { words: true as const } : {}) } : undefined;
-  }
-  const text = textOf(content as Content);
-  const recall = /<recall>([\s\S]*?)<\/recall>/.exec(text)?.[1] ?? "";
-  const ids = [...new Set([...recall.matchAll(/^- \[((?:general\/)?l:[^\]\s]+)\] /gm)].map((m) => m[1]!))];
-  if (!ids.length) return undefined;
-  const pages = new Set([...recall.matchAll(/^\[((?:general\/)?p:[^\]\s]+)\] "/gm)].map((m) => m[1]!)).size;
-  return { type: "recall", ids, ...(pages ? { pages } : {}), ...(recall.includes(WORDS_ONLY) ? { words: true as const } : {}) };
+  if (!shown || !Array.isArray(shown.lines)) return undefined;
+  const ids = shown.lines.filter((id): id is string => typeof id === "string");
+  const pages = Array.isArray(shown.pages) ? shown.pages.length : 0;
+  return ids.length ? { type: "recall", ids, ...(pages ? { pages } : {}), ...(shown.words === true ? { words: true as const } : {}) } : undefined;
 }
 
 /** In a subagent's thread, who sent its "user" messages: Lyrica, or a user by their current name. */
@@ -249,7 +241,7 @@ export function toMessages(threadId: string, pool: Pool, entries: { n: number; d
       continue;
     }
     if (e.type === "custom_message" && e.customType === "lyrica-turn") {
-      pendingRecall = turnRecall(e.content, (e as { details?: unknown }).details);
+      pendingRecall = turnRecall((e as { details?: unknown }).details);
       continue;
     }
     if (e.type === "custom_message" && e.customType === DELEGATE_MESSAGE) {
