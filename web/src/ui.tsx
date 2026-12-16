@@ -503,7 +503,7 @@ export function Dialog({ labelledBy, className, onCancel, onSubmit, children }: 
   labelledBy: string; className?: string; onCancel: () => void; onSubmit: () => void; children: React.ReactNode;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
-  useEffect(() => {
+  useLayoutEffect(() => {
     const el = ref.current;
     if (el && !el.open) el.showModal();
     return () => el?.close();

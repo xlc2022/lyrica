@@ -92,9 +92,10 @@ document.addEventListener("click", (e) => {
 });
 
 /** The ⋯ menu for a row's rare actions: [label, action, { danger }]. */
-function rowMenu(label, items) {
+function rowMenu(label, items, id) {
   const wrap = h("div", { class: "row-menu" });
   const toggle = h("button", { type: "button", class: "icon sm", "aria-label": `More for ${label}`, title: `More for ${label}`, "aria-haspopup": "menu", "aria-expanded": "false" }, icon("more"));
+  if (id) toggle.id = id;
   toggle.onclick = () => {
     const was = openMenu?.parentElement === wrap;
     closeMenu();
@@ -102,7 +103,11 @@ function rowMenu(label, items) {
     openMenu = h("div", { class: "menu", role: "menu" },
       items.filter(Boolean).map(([text, fn, opts = {}]) => h("button", { type: "button", role: "menuitem", class: opts.danger ? "danger" : undefined, title: opts.title,
         // A disabled item stays focusable and says why when pressed (its tooltip, which a phone never shows).
-        "aria-disabled": opts.disabled ? "true" : undefined, onclick: () => { closeMenu(); if (opts.disabled) { fn(); render(); } else act(fn)(); } }, text)));
+        "aria-disabled": opts.disabled ? "true" : undefined, onclick: () => {
+          closeMenu();
+          if (id) toggle.focus({ preventScroll: true });
+          if (opts.disabled) { fn(); render(); } else act(fn)();
+        } }, text)));
     wrap.append(openMenu);
     toggle.setAttribute("aria-expanded", "true");
     const rect = openMenu.getBoundingClientRect();
@@ -476,17 +481,19 @@ async function duringDeletion(key, name, remove) {
 
 /** Every file of the model, downloaded or not (the host lists its shards or its folder); the person asked. */
 async function deleteModel(m) {
-  const { files } = await api(`/host/v1/models/files?${new URLSearchParams({ model: m.id })}`);
+  const params = new URLSearchParams({ model: m.id });
+  const { files, folder, preview } = await api(`/host/v1/models/files?${params}`);
   if (!files.length) throw new Error("No files found for this model.");
   if (section() !== "text" || page() || $("confirm").open || drawer || deletingModels.has(m.id)) return;
   const load = m.state === "loaded" ? " The host unloads it first." : m.state === "loading" ? " Loading stops first." : "";
   const body = h("div", { class: "delete-model" },
     h("p", {}, "All connected servers lose this copy." + load),
-    facts(h("span", {}, plural(files.length, "file", "files")), num(size(files.reduce((sum, f) => sum + f.size, 0)))),
+    facts(folder ? h("span", {}, "Folder ", h("code", {}, folder)) : null, h("span", {}, plural(files.length, "file", "files")), num(size(files.reduce((sum, f) => sum + f.size, 0)))),
     h("div", { class: "delete-files" }, files.map((f) => h("code", {}, f.path))));
   if (!await confirmFirst(body, "Delete", true, `Delete ${short(m.id)} from ${S.me.name}?`)) return;
   await duringDeletion(m.id, short(m.id), async () => {
-    const done = await api(`/host/v1/models/files?${new URLSearchParams({ model: m.id })}`, { method: "DELETE" });
+    if (preview) params.set("preview", preview);
+    const done = await api(`/host/v1/models/files?${params}`, { method: "DELETE" });
     // A refusal after a file went: say how many went and which file stopped it. Keep it visible when act() refreshes.
     if (done.left) {
       failed(new Error(`${done.deleted.length} of ${files.length} files deleted. ${done.left.files[0]} — ${done.left.reason}`));
@@ -539,7 +546,7 @@ function textModels() {
             if (blocked) { UI.modelWhy = m.id; return; }
             return deleteModel(m);
           }, { danger: true, disabled: !!blocked, title: blocked }],
-        ])));
+        ], `model-menu-${encodeURIComponent(m.id)}`)));
   }) : h("li", { class: "empty" }, "No models match."))];
 }
 

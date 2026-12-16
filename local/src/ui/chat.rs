@@ -401,6 +401,9 @@ pub fn ui(s: &mut Session, rt: &tokio::runtime::Runtime, waker: &Waker, ui: &mut
                 });
             });
         });
+        if !s.settings.open {
+            s.retention_notice(ui, s.conversation().as_ref());
+        }
     });
     ui.separator();
 
@@ -425,12 +428,6 @@ pub fn ui(s: &mut Session, rt: &tokio::runtime::Runtime, waker: &Waker, ui: &mut
                 ui.add_space(side);
                 ui.vertical(|ui| {
                     ui.set_width(width - 32.0);
-                    let results: std::collections::HashMap<String, &Record> = v
-                        .records
-                        .iter()
-                        .filter(|r| r.role() == "tool")
-                        .filter_map(|r| r.msg["tool_call_id"].as_str().map(|k| (k.to_string(), r)))
-                        .collect();
                     let n = v.records.len();
                     // Where the agent's turn being drawn began: its operator message and the top of its first answer.
                     let (mut user_at, mut turn_top) = (None::<usize>, ui.cursor().min.y);
@@ -467,9 +464,8 @@ pub fn ui(s: &mut Session, rt: &tokio::runtime::Runtime, waker: &Waker, ui: &mut
                                 if r.stopped {
                                     ui.label(w::muted(ui, "Stopped"));
                                 }
-                                for call in r.msg["tool_calls"].as_array().into_iter().flatten() {
-                                    let result = call["id"].as_str().and_then(|k| results.get(k)).copied();
-                                    tool_line(ui, &store, call, result, busy, &mut open_image);
+                                for (j, (call, result)) in tool_calls(&v.records, i).enumerate() {
+                                    tool_line(ui, &store, (i, j), call, result, busy, &mut open_image);
                                 }
                                 ui.add_space(4.0);
                             }
@@ -598,21 +594,29 @@ enum Act {
 }
 
 /// A message's actions (the web's `.msg-actions`): quiet icon buttons under
-/// it, shown while the pointer is over the message or the row. `top` is
+/// it, shown on hover or when a button has keyboard focus. `top` is
 /// where the message began; `right` puts the row at the right, under the
 /// operator's block.
 fn actions_row(ui: &mut Ui, top: f32, right: bool, add: impl FnOnce(&mut Ui) -> Option<Act>) -> Option<Act> {
     let width = ui.available_width();
     let (row, _) = ui.allocate_exact_size(vec2(width, 30.0), egui::Sense::hover());
     let over = egui::Rect::from_min_max(egui::pos2(row.left(), top), row.max);
-    let focused = ui.memory(|m| m.focused()).is_some_and(|f| ui.ctx().read_response(f).is_some_and(|r| row.contains_rect(r.rect)));
-    if !ui.rect_contains_pointer(over) && !focused {
-        return None;
-    }
+    let focus = ui.memory(|m| m.focused());
+    let focused = focus.is_some_and(|f| ui.ctx().read_response(f).is_some_and(|r| row.contains_rect(r.rect)));
+    // Keep the controls in tab order when the pointer leaves the message.
+    let visible = ui.rect_contains_pointer(over) || focused;
     let layout = if right { Layout::right_to_left(Align::Center) } else { Layout::left_to_right(Align::Center) };
     ui.scope_builder(egui::UiBuilder::new().max_rect(row).layout(layout), |ui| {
+        if !visible {
+            ui.set_opacity(0.0);
+        }
         ui.spacing_mut().item_spacing.x = 2.0;
-        add(ui)
+        let result = add(ui);
+        // Tab can enter the row while its buttons are being laid out.
+        if !visible && ui.memory(|m| m.focused()) != focus {
+            ui.ctx().request_discard("Show the newly focused message actions");
+        }
+        result
     })
     .inner
 }
@@ -781,9 +785,27 @@ fn thinking(ui: &mut Ui, t: &str, salt: usize) {
         });
 }
 
+/// The agent saves results in call order immediately after this answer.
+/// Hosts can reuse a call ID in another answer, including the fallback call_0.
+fn tool_calls(records: &[Record], at: usize) -> impl Iterator<Item = (&Value, Option<&Record>)> {
+    let mut results = records[at + 1..].iter().take_while(|r| r.role() == "tool");
+    records[at].msg["tool_calls"].as_array().into_iter().flatten().map(move |call| {
+        let result = results.next().filter(|r| r.msg["tool_call_id"] == call["id"]);
+        (call, result)
+    })
+}
+
 /// One tool call, folded to the web marker's line: its name, its main
 /// argument in mono, then running, done or failed.
-fn tool_line(ui: &mut Ui, store: &Store, call: &Value, result: Option<&Record>, live: bool, open: &mut Option<String>) {
+fn tool_line(
+    ui: &mut Ui,
+    store: &Store,
+    position: (usize, usize),
+    call: &Value,
+    result: Option<&Record>,
+    live: bool,
+    open: &mut Option<String>,
+) {
     let c = w::p(ui);
     let name = call["function"]["name"].as_str().unwrap_or("tool");
     let args: Value = serde_json::from_str(call["function"]["arguments"].as_str().unwrap_or("{}")).unwrap_or(Value::Null);
@@ -811,18 +833,15 @@ fn tool_line(ui: &mut Ui, store: &Store, call: &Value, result: Option<&Record>, 
     }
     egui::Frame::new().fill(c.tool).corner_radius(8).inner_margin(egui::Margin::symmetric(8, 2)).show(ui, |ui| {
         ui.set_width(ui.available_width());
-        egui::CollapsingHeader::new(head).id_salt(("tool", call["id"].as_str().unwrap_or(""))).default_open(false).icon(w::chevron).show(
-            ui,
-            |ui| {
-                if let Some(p) = args["content"].as_str().or(args["new"].as_str()) {
-                    ui.add(egui::Label::new(w::mono(ui, p.chars().take(4000).collect::<String>())).wrap());
-                    ui.separator();
-                }
-                if let Some(r) = result {
-                    ui.add(egui::Label::new(w::mono(ui, r.text().chars().take(8000).collect::<String>())).wrap().selectable(true));
-                }
-            },
-        );
+        egui::CollapsingHeader::new(head).id_salt(("tool", position, &call["id"])).default_open(false).icon(w::chevron).show(ui, |ui| {
+            if let Some(p) = args["content"].as_str().or(args["new"].as_str()) {
+                ui.add(egui::Label::new(w::mono(ui, p.chars().take(4000).collect::<String>())).wrap());
+                ui.separator();
+            }
+            if let Some(r) = result {
+                ui.add(egui::Label::new(w::mono(ui, r.text().chars().take(8000).collect::<String>())).wrap().selectable(true));
+            }
+        });
         if let Some(r) = result {
             pictures(ui, store, &r.images, open);
         }
@@ -1013,4 +1032,65 @@ fn composer(s: &mut Session, rt: &tokio::runtime::Runtime, waker: &Waker, ui: &m
     v.input.clear();
     let images = std::mem::take(&mut v.attach);
     send(s, rt, waker, id, text, images);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Record, actions_row, theme, tool_calls, w};
+    use egui::{Context, Event, Key, Modifiers, RawInput};
+
+    #[test]
+    fn tool_ids_can_repeat_between_answers() {
+        use serde_json::json;
+
+        let record = |msg| Record { msg, images: vec![], thinking: None, stopped: false };
+        let answer = record(json!({"role": "assistant", "tool_calls": [{"id": "call_0"}]}));
+        let result = |text: &str| record(json!({"role": "tool", "tool_call_id": "call_0", "content": text}));
+        let records = [answer.clone(), result("first"), answer.clone(), result("second"), answer];
+        let shown = |at| tool_calls(&records, at).next().unwrap().1.map(Record::text);
+        assert_eq!(shown(0), Some("first"));
+        assert_eq!(shown(2), Some("second"));
+        assert_eq!(shown(4), None);
+    }
+
+    #[test]
+    fn tab_reveals_message_actions_without_a_pointer() {
+        let ctx = Context::default();
+        theme::install(&ctx);
+        let mut visited = Vec::new();
+        for step in 0..6 {
+            let mut input = RawInput::default();
+            if step > 0 {
+                input.events.push(Event::Key {
+                    key: Key::Tab,
+                    physical_key: None,
+                    pressed: true,
+                    repeat: false,
+                    modifiers: Modifiers::NONE,
+                });
+            }
+            let mut focused = None;
+            let mut frame = ctx.run_ui(input, |ui| {
+                egui::CentralPanel::default().show(ui, |ui| {
+                    if ui.button("Before").has_focus() {
+                        focused = Some("before");
+                    }
+                    let top = ui.cursor().top();
+                    ui.label("An example message");
+                    actions_row(ui, top, false, |ui| {
+                        if w::quiet_icon(ui, "edit", "Edit", true).has_focus() && ui.opacity() > 0.0 {
+                            focused = Some("edit");
+                        }
+                        None
+                    });
+                    if ui.button("After").has_focus() {
+                        focused = Some("after");
+                    }
+                });
+            });
+            frame.textures_delta.clear();
+            visited.extend(focused);
+        }
+        assert!(visited.windows(3).any(|w| w == ["before", "edit", "after"]), "{visited:?}");
+    }
 }

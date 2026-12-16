@@ -502,9 +502,12 @@ export interface LibraryEntry {
 export interface TextLibrary { total: number; entries: LibraryEntry[] }
 /** PUT /api/u/:userId/offerings/:offeringId/star { starred } → Ok. Per user. */
 /** PUT /api/u/:userId/offerings/:offeringId/separate { separate } → Ok. "Not this model"; an administrator for a shared endpoint. */
-/** POST /api/u/:userId/offerings/:offeringId/delete-copy { confirm? } → DeleteCopy. Without confirm, only where it's used. */
+/** POST /api/u/:userId/offerings/:offeringId/delete-copy { confirm?, preview? } → DeleteCopy. Send the preview back on confirmation. */
 export interface DeleteCopy {
   usedIn: ModelUse[];
+  /** Scanned folder name and the host's identifier for this exact file list. Absent on older hosts. */
+  folder?: string;
+  preview?: string;
   /** Before confirming, a text model's files on the host (its shards or folder), downloaded or not. */
   files?: { path: string; size: number; downloaded: boolean }[];
   deleted?: string[];

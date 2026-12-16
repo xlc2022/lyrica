@@ -1182,6 +1182,9 @@ test("a host with several models folders lists them, says which drive isn't moun
   await expect(folders.getByLabel("Path of Main")).toHaveValue("/srv/models");
   await expect(folders).toContainText("not mounted");
   await shot("drawer");
+  await page.keyboard.press("Escape");
+  await expect(card.getByRole("button", { name: "Edit" })).toBeFocused();
+  await card.getByRole("button", { name: "Edit" }).click();
   await folders.getByRole("button", { name: "Remove nvme3" }).click();
   await folders.getByLabel("Name of nvme2").fill("fast");
   await folders.getByRole("button", { name: "Add folder" }).click();
@@ -1195,8 +1198,11 @@ test("a host with several models folders lists them, says which drive isn't moun
   await drawer.getByRole("button", { name: "Save" }).click();
   const ask = page.getByRole("dialog");
   await expect(ask.getByRole("heading")).toHaveText("Change the models folders of box?");
-  await expect(ask).toContainText("This will add nvme4, remove nvme3 and rename nvme2 to fast. Models only in a folder that goes will leave every list. The host will pause once running jobs finish, then restart. No files will move.");
+  await expect(ask).toContainText("This will add nvme4, remove nvme3 and rename nvme2 to fast. Models stored only in removed folders disappear from lists. The host will pause once running jobs finish, then restart. No files will move.");
   await shot("dialog");
+  await page.keyboard.press("Escape");
+  await expect(drawer.getByRole("button", { name: "Save" })).toBeFocused();
+  await drawer.getByRole("button", { name: "Save" }).click();
   await ask.getByRole("button", { name: "Change" }).click();
   await expect.poll(() => asked).toEqual([{ path: "/srv/models", extra: [{ name: "fast", path: "/mnt/nvme2/models" }, { name: "nvme4", path: "/mnt/nvme4/models" }] }]);
 
@@ -1209,6 +1215,7 @@ test("a host with several models folders lists them, says which drive isn't moun
   await folder.selectOption({ label: "nvme2 · 1.50 TB free" });
   await expect(page.locator(".error, .warn-text, [role=alert]")).toHaveCount(0);
   await shot("download");
+  await expect(page.locator(".dl-foot button")).toHaveText(["Cancel", "Download"]);
   await noHorizontalScroll(page);
 
   // On NixOS the module sets them: Edit shows them read-only.
@@ -1273,7 +1280,7 @@ test("a host card has one facts line and Pause, Edit and ⋯; Edit opens a drawe
   const ask = page.getByRole("dialog");
   await shot("dialog");
   await expect(ask.getByRole("heading")).toHaveText("Change the models folders of box?");
-  await expect(ask).toContainText("This will move the main folder to /mnt/big/models. Models only in a folder that goes will leave every list.");
+  await expect(ask).toContainText("This will move the main folder to /mnt/big/models. Models stored only in removed folders disappear from lists.");
   await ask.getByRole("button", { name: "Cancel" }).click();
   expect(asked).toEqual([]);
   await drawer.getByRole("button", { name: "Save" }).click();
@@ -1864,6 +1871,7 @@ test("Image models: groups by architecture with Role and Where; a recipe opens t
   const startersList = page.getByRole("radiogroup", { name: "Starter recipes" });
   await expect(page.getByRole("group", { name: "Source" }).getByRole("button", { name: "Starter recipes" })).toHaveAttribute("aria-pressed", "true");
   await expect(startersList.locator("summary")).toHaveText([/^FLUX.*1 starter$/, /^Wan 2\.2.*2 starters$/, /^Z-Image.*1 starter · 1 added$/]);
+  await expect(page.locator(".dl-foot button")).toHaveText(["Cancel", "Add model"]);
   await expect(startersList.getByRole("radio")).toHaveCount(0);
   // Not currently installed leaves out the starters the host has made a recipe from.
   await page.getByRole("group", { name: "Show" }).getByRole("button", { name: /Not currently installed/ }).click();
@@ -4669,8 +4677,9 @@ test("deleting a copy in Lyrica shows the work in its dialog, which Close hides 
   const checking = new Promise<void>((resolve) => { release = resolve; });
   await page.route("**/offerings/off-atlas/delete-copy", async (route) => {
     if (!route.request().postDataJSON().confirm) {
-      return route.fulfill({ json: { usedIn: [], files: [{ path: "Atlas-00001-of-00002.gguf", size: 2 ** 30, downloaded: false }, { path: "Atlas-00002-of-00002.gguf", size: 2 ** 30, downloaded: false }] } });
+      return route.fulfill({ json: { usedIn: [], folder: "ssd", preview: "atlas-files", files: [{ path: "Atlas-00001-of-00002.gguf", size: 2 ** 30, downloaded: false }, { path: "Atlas-00002-of-00002.gguf", size: 2 ** 30, downloaded: false }] } });
     }
+    expect(route.request().postDataJSON()).toEqual({ confirm: true, preview: "atlas-files" });
     await checking;
     models.pop();
     return route.fulfill({ json: { usedIn: [], deleted: ["Atlas.gguf"] } });
@@ -4682,11 +4691,17 @@ test("deleting a copy in Lyrica shows the work in its dialog, which Close hides 
   await page.getByText("Delete from host…", { exact: true }).click();
   // What goes: every file, its total, and that a file Lyrica didn't download can't come back from here.
   const ask = page.getByRole("dialog");
+  await expect(ask).toContainText("Folder ssd");
   await expect(ask).toContainText("2 files are deleted from the host, which frees 2.0 GB.");
   await expect(ask).toContainText("Not downloaded by Lyrica: can't be downloaded again from here.");
   await expect(ask.locator(".delete-files code")).toHaveText(["Atlas-00001-of-00002.gguf", "Atlas-00002-of-00002.gguf"]);
   await noHorizontalScroll(page);
   if (process.env.SCREENSHOTS) await page.screenshot({ path: `${process.env.SCREENSHOTS}/delete-ask-${page.viewportSize()!.width}.png`, scale: "css" });
+  await page.keyboard.press("Escape");
+  const actions = row.getByRole("button", { name: "Actions for Atlas.gguf on box" });
+  await expect(actions).toBeFocused();
+  await actions.click();
+  await page.getByText("Delete from host…", { exact: true }).click();
   await ask.getByRole("button", { name: "Delete", exact: true }).click();
   const working = page.getByRole("dialog", { name: "Deleting Atlas from box" });
   try {
@@ -4721,7 +4736,8 @@ test("the model host deletes a model after confirmation, downloaded or not, with
   const removing = new Promise<void>((resolve) => { release = resolve; });
   await page.route("https://host.test/host/v1/models/files*", async (route) => {
     const id = new URL(route.request().url()).searchParams.get("model")!;
-    if (route.request().method() === "GET") return route.fulfill({ json: { files: filesOf[id] } });
+    if (route.request().method() === "GET") return route.fulfill({ json: { folder: "ssd", files: filesOf[id], preview: id + "-files" } });
+    expect(new URL(route.request().url()).searchParams.get("preview")).toBe(id + "-files");
     deletes.push(id);
     if (id === voice) return route.fulfill({ json: { deleted: [voice + "/model.onnx"], unloaded: [], left: { files: [voice + "/voices/sam.bin"], reason: "File not deleted." } } });
     if (id === first) await removing;
@@ -4738,6 +4754,7 @@ test("the model host deletes a model after confirmation, downloaded or not, with
   await atlas.click();
   await remove.click();
   const dialog = page.getByRole("dialog");
+  await expect(dialog).toContainText("Folder ssd");
   await expect(dialog).toContainText("2 files");
   await expect(dialog).toContainText("2.0 GB");
   await expect(dialog).toContainText(first);
@@ -4745,6 +4762,7 @@ test("the model host deletes a model after confirmation, downloaded or not, with
   if (process.env.SCREENSHOTS) await page.screenshot({ path: `${process.env.SCREENSHOTS}/host-delete-${page.viewportSize()!.width}.png`, scale: "css" });
   await dialog.getByRole("button", { name: "Cancel" }).click();
   await expect(dialog).toHaveCount(0);
+  await expect(atlas).toBeFocused();
   expect(deletes).toEqual([]);
   await atlas.click();
   await remove.click();

@@ -122,6 +122,20 @@ impl Store {
         Ok(r)
     }
 
+    /// Pair again replaces one pin. Keep the model each chat and task chose on that host.
+    pub fn save_pin(&self, pin: &Pin, replacing: Option<&str>) -> Result<()> {
+        self.update(|st| {
+            st.hosts.retain(|h| h.fingerprint != pin.fingerprint && Some(h.fingerprint.as_str()) != replacing);
+            st.hosts.push(pin.clone());
+            if let Some(old) = replacing {
+                let chats = st.chats.iter_mut().filter_map(|chat| chat.model.as_mut());
+                for r in st.settings.tasks.values_mut().chain(chats).filter(|r| r.host == old) {
+                    r.host.clone_from(&pin.fingerprint);
+                }
+            }
+        })
+    }
+
     /// The client's identity, made on first use.
     pub fn identity(&self) -> Result<Identity> {
         if let Some((c, k)) = self.state().identity.clone() {
@@ -265,6 +279,43 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let vault = Vault::create(Vault::folder(dir.path()).unwrap(), "correct horse battery").unwrap();
         (dir, Store::open(vault).unwrap())
+    }
+
+    #[test]
+    fn pair_again_keeps_each_chats_model_after_reopening() {
+        let (dir, s) = store();
+        let pin = |fp: &str| Pin { fingerprint: fp.into(), name: "Studio".into(), addresses: vec!["studio.local".into()] };
+        let model = |fp: &str, id: &str| ModelRef { host: fp.into(), model: id.into() };
+        s.save_pin(&pin("old"), None).unwrap();
+        s.update(|st| {
+            st.settings.tasks.insert("conversation".into(), model("old", "default"));
+            for (i, choice) in
+                [Some(model("old", "first")), Some(model("old", "second")), Some(model("other", "first")), None].into_iter().enumerate()
+            {
+                st.chats.push(ChatMeta {
+                    id: i.to_string(),
+                    title: String::new(),
+                    model: choice,
+                    system: String::new(),
+                    effort: None,
+                    updated: 0,
+                });
+            }
+        })
+        .unwrap();
+        s.save_pin(&pin("new"), Some("old")).unwrap();
+        drop(s);
+
+        let vault = Vault::unlock(Vault::folder(dir.path()).unwrap(), "correct horse battery").unwrap();
+        let reopened = Store::open(vault).unwrap();
+        let st = reopened.state();
+        assert_eq!(st.hosts.len(), 1);
+        assert_eq!(st.hosts[0].fingerprint, "new");
+        assert_eq!(st.settings.tasks["conversation"], model("new", "default"));
+        assert_eq!(st.chats[0].model, Some(model("new", "first")));
+        assert_eq!(st.chats[1].model, Some(model("new", "second")));
+        assert_eq!(st.chats[2].model, Some(model("other", "first")));
+        assert_eq!(st.chats[3].model, None);
     }
 
     #[test]

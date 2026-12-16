@@ -1711,11 +1711,16 @@ own token of a user in `user.db`, or one that an administrator shares in
 
 ### Deleting a copy
 
-`deleteCopy` first says where a copy is used. After the confirmation:
+`deleteCopy` first reports where a copy is used. For a text model it
+also requests the file list from `GET /host/v1/models/files?model=<id>`.
+Both the dashboard and Lyrica show the scanned folder and the files.
 
-- It asks the host to delete the model's files
-  (`DELETE /host/v1/models/files?model=<id>`), downloaded or not: the
-  person asked. The host finds them (folder, shards) and deletes them.
+- Confirmation sends the host's `preview` back with
+  `DELETE /host/v1/models/files?model=<id>&preview=<value>`. The host
+  checks the folder and file metadata again before deletion. Each shard
+  stays on that drive, even if a scan finds another copy during deletion.
+  Older hosts omit the folder and preview. Updated hosts require a
+  preview when several folders are configured.
 - A second delete of the same copy while one runs is refused (`in_use`).
 - A split GGUF starts with its first shard, so a busy model can refuse
   before any files go. A refusal stops deletion. If nothing went the

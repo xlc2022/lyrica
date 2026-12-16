@@ -1048,17 +1048,26 @@ listed with the downloads (`source: "upload"`, no `url` or `repo`).
     "card": { "baseModel": ["Qwen/Qwen3-8B"], "baseModelRelation": "quantized" } }
   ```
 
-- `GET /host/v1/models/files?model=<id>`: the model's files, downloaded
-  or not, `{ "files": [{ "path": "...", "size": 1024, "downloaded": true }] }`:
-  its folder's files, a split GGUF's shards (the first one first), or its
-  one file; no symlinks. `not_found` for an unknown model.
-- `DELETE /host/v1/models/files?model=<id>`: deletes those files. The
-  person asked, so nothing checks their contents; a delete takes no
-  longer than the unload. A loaded model is unloaded first (`in_use` if a
-  request is running on it, before any file goes). Fetch deletes files in
-  `lyrica/`; the updater deletes the rest as root, in whichever models
-  folder holds the model (`unavailable` without
-  one, `updating` while an update runs). Answers
+- `GET /host/v1/models/files?model=<id>` lists the files under the
+  folder selected by the scan. This includes manually installed files
+  and all shards of a split GGUF (first shard first). Symlinks and
+  partial downloads are excluded. An unknown model returns `not_found`.
+
+  ```json
+  { "folder": "ssd", "preview": "<opaque value>",
+    "files": [{ "path": "atlas.gguf", "size": 1024, "downloaded": true }] }
+  ```
+
+- `DELETE /host/v1/models/files?model=<id>&preview=<value>` deletes the
+  files in that folder. Send the preview from GET. It identifies the
+  folder, model ID, paths and file metadata. The host does not read the
+  weights. An unavailable folder or changed preview returns `refused`.
+  Request a fresh list and ask for confirmation again. Only hosts with
+  one configured folder accept a DELETE without a preview.
+  The host unloads a loaded model first (`in_use` if a request is
+  running, before any file goes). Fetch deletes files under `lyrica/`.
+  The updater deletes the rest as root in the same folder
+  (`unavailable` without an updater, `updating` during an update). Answers
   `{ "deleted": ["<path>"], "unloaded": ["<model id>"] }`, with
   `"left": { "files": [...], "reason": "..." }` when a file after the
   first was refused.

@@ -1400,20 +1400,28 @@ export class Models {
 
   /**
    * Deletes a copy from its model host, every file of it, downloaded or
-   * not: the person asked. Without `confirm`, it only says where the copy
-   * is used. The offering leaves a tombstone, so every list skips it.
+   * not: the person asked. Without `confirm`, it lists the files and where
+   * the copy is used. The offering leaves a tombstone, so every list skips it.
    */
-  async deleteCopy(actor: User, offeringId: string, opts: { confirm?: boolean } = {}): Promise<{ usedIn: Use[]; files?: { path: string; size: number; downloaded: boolean }[]; deleted?: string[]; left?: { files: string[]; reason: string } }> {
+  async deleteCopy(actor: User, offeringId: string, opts: { confirm?: boolean; preview?: string } = {}): Promise<{
+    usedIn: Use[];
+    folder?: string;
+    preview?: string;
+    files?: { path: string; size: number; downloaded: boolean }[];
+    deleted?: string[];
+    left?: { files: string[]; reason: string };
+  }> {
     const o = this.offering(actor.id, offeringId);
     if (!o) throw new NoModel(`no model ${offeringId}`);
     const ep = this.manageable(actor, o.endpoint.id);
     const usedIn = [...(this.uses(actor.id).get(offeringId) ?? []), ...(collectRefs(this.self()).get(offeringId) ?? [])];
+    const params = new URLSearchParams({ model: o.offering.modelId });
     if (!opts.confirm) {
       // What goes, for the dialog: an image recipe's parts come from the image library instead.
       if (o.offering.modelId.startsWith("recipe/")) return { usedIn };
-      const files = listIn<{ path: string; size: number; downloaded: boolean }>(
-        await this.hostCall(ep, "GET", `/host/v1/models/files?${new URLSearchParams({ model: o.offering.modelId })}`), "files") ?? [];
-      return { usedIn, files };
+      const listed = await this.hostCall(ep, "GET", `/host/v1/models/files?${params}`) as { folder?: string; preview?: string };
+      const files = listIn<{ path: string; size: number; downloaded: boolean }>(listed, "files") ?? [];
+      return { usedIn, files, folder: listed?.folder, preview: listed?.preview };
     }
     if (this.deletingCopies.has(offeringId)) throw new HostRefused("in_use", "Deletion already in progress.");
     // The host finds the model's files (its shards, its folder), wherever they came from, and deletes them first shard
@@ -1421,7 +1429,8 @@ export class Models {
     this.deletingCopies.add(offeringId);
     let result: { deleted?: string[]; left?: { files: string[]; reason: string } } | null;
     try {
-      result = await this.hostCall(ep, "DELETE", `/host/v1/models/files?${new URLSearchParams({ model: o.offering.modelId })}`, undefined, undefined, DELETE_TIMEOUT) as typeof result;
+      if (opts.preview) params.set("preview", opts.preview);
+      result = await this.hostCall(ep, "DELETE", `/host/v1/models/files?${params}`, undefined, undefined, DELETE_TIMEOUT) as typeof result;
     } finally {
       this.deletingCopies.delete(offeringId);
     }
