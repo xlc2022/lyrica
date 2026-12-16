@@ -132,6 +132,7 @@ pub fn mismatch(ui: &mut Ui, pass: &str, repeat: &str) {
 pub enum Dot {
     Up,
     Away,
+    Info,
     Down,
     Idle,
 }
@@ -142,6 +143,7 @@ pub fn status(ui: &mut Ui, dot: Dot, word: &str) {
     let color = match dot {
         Dot::Up => c.ok,
         Dot::Away => c.warn,
+        Dot::Info => c.info,
         Dot::Down => c.danger,
         Dot::Idle => c.muted,
     };

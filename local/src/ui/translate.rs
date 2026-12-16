@@ -8,6 +8,7 @@ use serde_json::{Value, json};
 
 use super::{Session, Waker, widgets as w};
 use crate::host::{Delta, Host, HostError};
+use crate::state::task_name;
 use crate::theme;
 
 pub const LANGUAGES: [(&str, &str); 8] = [
@@ -124,14 +125,15 @@ struct Job {
 
 impl Session {
     fn translate_job(&self) -> Result<Job, String> {
-        let pick = |task: &str, what: &str| -> Result<(Host, String), String> {
-            let r = self.task(task).ok_or_else(|| format!("No {what} model in Settings → Models."))?;
-            let h = self.hosts.get(&r.host).ok_or_else(|| format!("The {what} model's host isn't paired."))?;
+        let pick = |task: &str| -> Result<(Host, String), String> {
+            let what = task_name(task);
+            let r = self.task(task).ok_or_else(|| format!("Settings → Models → {what} has no model."))?;
+            let h = self.hosts.get(&r.host).ok_or_else(|| format!("{what}: the model's host isn't paired."))?;
             Ok((h.host.clone(), r.model))
         };
-        let (koharu, _) = pick("image_translation", "image translation")?;
-        let writer = pick("translation", "translation")?;
-        let reader = if self.translate.picture { Some(pick("vision", "Look at images")?) } else { None };
+        let (koharu, _) = pick("image_translation")?;
+        let writer = pick("translation")?;
+        let reader = if self.translate.picture { Some(pick("vision")?) } else { None };
         let (name, code) = LANGUAGES[self.translate.language];
         Ok(Job { koharu, reader, writer, language: (name.into(), code.into()) })
     }
