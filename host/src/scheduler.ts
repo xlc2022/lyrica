@@ -1004,8 +1004,14 @@ export class Scheduler {
       const l = this.loaded.get(id);
       if (!l || !l.ready) return true;
       if (l.active === 0) {
-        await this.unload(l);
-        this.kick();
+        // Out of service in this tick: a request that comes while the server
+        // stops waits, as for a load, and loads the model afresh after.
+        l.ready = false;
+        try {
+          await this.unload(l);
+        } finally {
+          this.kick();
+        }
         return true;
       }
       if (this.now() > until) return false;

@@ -231,7 +231,7 @@ export class Runtime {
       if (!client) throw refused("Only a paired client can forget its own work.");
       onlyFields(await readJson(req), []);
       sendJson(res, 202, {});
-      void this.forget(client);
+      this.forget(client).catch((err) => this.log("forget failed", { kind: err instanceof Error ? err.name : "unknown" }));
       return true;
     }
     if (pathname === "/v1/models" && method === "GET") {
@@ -606,7 +606,12 @@ export class Runtime {
       if (client && head.length < 256) head += chunk.subarray(0, 256 - head.length).toString("latin1");
     });
     const scan = /"scan":"([0-9a-f-]{36})"/.exec(head)?.[1];
-    if (client && scan) this.leftBy(client).scans.add(scan);
+    if (client && scan) {
+      // Headless Koharu keeps at most 8 scans, so older ids name nothing left to drop.
+      const scans = this.leftBy(client).scans;
+      scans.add(scan);
+      if (scans.size > 8) scans.delete(scans.values().next().value!);
+    }
     this.count(model.id, { requests: 1, seconds: (Date.now() - started) / 1000 });
   }
 

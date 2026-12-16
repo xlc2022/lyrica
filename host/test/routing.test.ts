@@ -170,7 +170,7 @@ describe("routing /v1 to the model servers", () => {
     const scheduler = new Scheduler({ monitor: gpus, backends: { llamacpp, vllm }, state: h.host.state, log });
     h.host.runtime = new Runtime({ scheduler, modelsDir: models, state: h.host.state, log });
     await h.host.runtime.start();
-    return { ...h, me: lyrica(), lines, serving, router, gpus, models };
+    return { ...h, me: lyrica(), lines, serving, router, gpus, models, llamacpp };
   }
 
   async function paired(s: Awaited<ReturnType<typeof stack>>) {
@@ -208,6 +208,27 @@ describe("routing /v1 to the model servers", () => {
     expect(s.router.status.get(id)).toBe("loaded");
     await forget();
     await expect.poll(() => s.router.status.get(id)).toBe("unloaded");
+    // A chat that comes while forget is unloading the model waits for the unload, loads it afresh and gets its whole answer.
+    await call({ port: s.tls, path: "/v1/chat/completions", identity: s.me, pinned, body: { model: id, messages: [{ role: "user", content: "x" }] } });
+    let release!: () => void;
+    const gate = new Promise<void>((r) => (release = r));
+    let unloading = false;
+    const unload = s.llamacpp.unload.bind(s.llamacpp);
+    s.llamacpp.unload = async (...args: Parameters<typeof unload>) => {
+      unloading = true;
+      await gate;
+      return unload(...args);
+    };
+    await forget();
+    await expect.poll(() => unloading).toBe(true);
+    const during = call({ port: s.tls, path: "/v1/chat/completions", identity: s.me, pinned, body: { model: id, messages: [{ role: "user", content: "during" }] } });
+    await new Promise((r) => setTimeout(r, 100));
+    expect(s.router.chats.at(-1)?.messages).not.toEqual([{ role: "user", content: "during" }]);
+    release();
+    const answer = await during;
+    expect(answer.status).toBe(200);
+    expect(answer.body.choices[0].message.content).toBe("echo: during");
+    expect(s.router.status.get(id)).toBe("loaded");
   });
 
   it("loads the model, streams the answer and counts tokens, with no text in logs or on disk", async () => {
