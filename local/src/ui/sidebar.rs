@@ -81,9 +81,11 @@ pub fn find(store: &Store, chats: &[ChatMeta], query: &str) -> Vec<Hit> {
 fn around(text: &str, q: &str) -> Option<(String, std::ops::Range<usize>)> {
     let flat: String = text.split_whitespace().collect::<Vec<_>>().join(" ");
     let lower = flat.to_lowercase();
-    // Lower case can change a character's length; then the match is found but not marked.
+    // Lower case can change a character's length (İ grows, ẞ shrinks); then
+    // the match is found but not marked, since its place in `flat` is unknown.
     let at = lower.find(q)?;
-    if lower.len() != flat.len() {
+    let same = flat.chars().all(|c| c.to_lowercase().map(char::len_utf8).sum::<usize>() == c.len_utf8());
+    if !same {
         let line: String = flat.chars().take(90).collect();
         return Some((line, 0..0));
     }
@@ -98,8 +100,9 @@ fn around(text: &str, q: &str) -> Option<(String, std::ops::Range<usize>)> {
 
 /// The Settings drawer's width (`settings::drawer`), which the sidebar gives way to.
 const DRAWER: f32 = 440.0;
-/// What the chat keeps beside the sidebar and the drawer.
-const CENTRE: f32 = 480.0;
+/// What the chat keeps beside the sidebar and the drawer: its header's
+/// pickers and about 140 px of title.
+const CENTRE: f32 = 570.0;
 
 pub fn show(s: &mut Session, ui: &mut Ui, folder: &str, waker: &Waker) {
     let c = w::p(ui);
@@ -413,6 +416,9 @@ mod tests {
         assert_eq!(&line[m], "harbour");
         assert!(!line.contains('\n'));
         assert!(around("nothing here", "harbour").is_none());
+        // One character grows and one shrinks: the lengths balance, the places don't.
+        let (_, m) = around("İẞ harbour", "harbour").unwrap();
+        assert_eq!(m, 0..0);
         let long = format!("{} harbour {}", "a ".repeat(100), "b ".repeat(100));
         let (line, m) = around(&long, "harbour").unwrap();
         assert!(line.starts_with('…') && line.ends_with('…'));
