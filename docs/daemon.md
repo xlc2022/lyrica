@@ -1743,7 +1743,11 @@ Plain-HTTP listeners stay HTTP/1.1.
   requires an active tailnet connection, MagicDNS on and the tailnet DNS
   name among the tailnet's certificate
   domains (each named when missing); it then fetches
-  `https://<dns name>/api/state` from this machine. If that answers, the
+  `https://<dns name>/api/state` from this machine. That check comes in
+  through `tailscale serve` before the mode is saved, so while a change is
+  applied and checked the plain listeners believe the new mode's proxy and
+  names as well as the saved ones' (the `web-front` files keep only what is
+  saved). If that answers, the
   previous listener closes; if this machine can't check it (it need not be on
   the deployment's tailnet), the mode is saved anyway and Direct, if on, stays on beside
   it, so nobody is locked out; turning Tailnet on again once it answers closes
