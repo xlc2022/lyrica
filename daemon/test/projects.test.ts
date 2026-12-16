@@ -1074,6 +1074,10 @@ describe("projects", () => {
     await ada.post(`${threadPath(id)}/messages`, { text: "Ask about the router." });
     await until(() => get(id), (t) => !!t.question);
     await settle();
+    // The person's latest message doesn't either, when they wrote it before the card opened (a turn woken by a thread).
+    const ref = { user: d.services!.users.get(rt.ada.id)!, pool: "general" as const, interface: "web" as const, threadId: project.id, view: d.services!.memory.openThreadView(rt.ada.id, "general"), call: d.services!.models.callContext(rt.ada.id, "general", project.id) };
+    try { expect(await d.services!.children.message(ref as never, id, "", { request: "hmm, a start" })).toBe("held"); } finally { ref.view.close(); }
+    expect((await get(id)).question).toBeDefined();
     // Words from before the card don't answer it: the forward waits in the thread, and the card stays open.
     script("chat").push(tool({ action: "message", id, request: "put it on the router after all" }), { text: "Passed on." });
     expect(JSON.stringify((await say("ok")).events)).toMatch(/waits on the person's own answer to a card/);

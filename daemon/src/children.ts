@@ -435,8 +435,10 @@ export class ChildThreads implements ThreadsHost {
       cleanRequest(words);
       if (sibling || !from.view.own.getThread(from.threadId)?.project) throw new Error(FORWARD_SOURCE_REFUSED);
       if (!quotesPerson(words, personWords(from.view.own, from.threadId))) throw new Error(REQUEST_REFUSED);
-      // Only the person's latest message here, the one this turn answers, can answer a card: typed words are new words.
-      answers = quotesPerson(words, latestPersonWords(from.view.own, from.threadId));
+      // Only the person's latest message here, written after the card opened, can answer it: typed words are new words.
+      const card = from.view.own.openQuestion(to);
+      const last = from.view.own.lastEntry(from.threadId, ["user"]);
+      answers = quotesPerson(words, latestPersonWords(from.view.own, from.threadId)) && (!card || (!!last && last.createdAt > card.asked));
       text = forwarded(words, text);
     }
     if (this.o.paused?.(userId, from.pool, target.parent)) throw new Error("this project is paused; its threads take no messages until the person resumes it");

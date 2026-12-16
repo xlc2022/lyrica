@@ -691,7 +691,7 @@ person wrote to one of its threads: `message({ id, request, text? })`.
   cannot pass its own words off as the person's.
 - A forward answers the thread's open question card, as words the person
   types in the thread do, only when it quotes the person's latest message
-  in the chat (`latestPersonWords`). A quote of an earlier message is held
+  in the chat (`latestPersonWords`), written after the card opened. A quote of an earlier message is held
   while the card is open, as any message is. A permission card always holds
   it: a quote cannot say which call it allows.
 - The UI shows it as **Forwarded from <thread>** (docs/ux.md).

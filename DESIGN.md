@@ -2451,7 +2451,7 @@ user and to an approval.
 
 - The message of a different thread is held until the user answers. One
   exception: a project chat's forward of the user's latest message there,
-  checked as a quote, answers a question card as words typed in the thread
+  written after the card opened and checked as a quote, answers a question card as words typed in the thread
   do. An approval still takes the user's tap.
 - No thread can resolve the wait. Thus the yes of a thread never replaces
   the yes of the user.
