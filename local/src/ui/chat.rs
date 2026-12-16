@@ -9,7 +9,7 @@ use tokio::sync::oneshot;
 use super::{Msg, Session, View, Waker, is_chat, widgets as w};
 use crate::agent::{self, Event, Record, Turn};
 use crate::shared;
-use crate::state::{ChatMeta, ModelRef, Store, now};
+use crate::state::{ChatMeta, Store, now};
 use crate::theme;
 use crate::tools::Tools;
 
@@ -201,38 +201,6 @@ fn stop(s: &mut Session, id: &str) {
     }
 }
 
-/// The model picker: chat models from every paired host, host muted.
-pub fn model_picker(
-    ui: &mut Ui,
-    s: &Session,
-    id_salt: &str,
-    current: &Option<ModelRef>,
-    want: impl Fn(&Value) -> bool,
-) -> Option<Option<ModelRef>> {
-    let choices = s.models(want);
-    let label = match current {
-        Some(r) => format!("{} · {}", super::short(&r.model), s.host_name(&r.host)),
-        None => "None".into(),
-    };
-    let mut picked = None;
-    w::combo(id_salt).selected_text(RichText::new(label).size(theme::META)).width(260.0).show_ui(ui, |ui| {
-        if ui.selectable_label(current.is_none(), "None").clicked() {
-            picked = Some(None);
-        }
-        for c in &choices {
-            let on = current.as_ref() == Some(&c.r);
-            let text = RichText::new(format!("{}  ·  {}", c.label, c.host)).size(theme::META);
-            if ui.selectable_label(on, text).on_hover_text(&c.tip).clicked() {
-                picked = Some(Some(c.r.clone()));
-            }
-        }
-        if choices.is_empty() {
-            ui.label(w::muted(ui, "No model on a paired host."));
-        }
-    });
-    picked
-}
-
 fn thinking_levels(entry: Option<&Value>) -> Vec<String> {
     entry
         .and_then(|e| e["capabilities"]["reasoning"].as_array())
@@ -280,7 +248,7 @@ pub fn ui(s: &mut Session, rt: &tokio::runtime::Runtime, waker: &Waker, ui: &mut
                         s.delete_chat = Some(id.to_string());
                     }
                 });
-                let current = m.model.clone().or_else(|| s.task("conversation"));
+                let current = s.conversation();
                 let entry = current.as_ref().and_then(|r| s.model_entry(r)).cloned();
                 let levels = thinking_levels(entry.as_ref());
                 if !levels.is_empty() {
@@ -301,8 +269,15 @@ pub fn ui(s: &mut Session, rt: &tokio::runtime::Runtime, waker: &Waker, ui: &mut
                         },
                     );
                 }
-                if let Some(p) = model_picker(ui, s, &format!("model-{id}"), &current, is_chat) {
-                    set_meta(s, id, |m| m.model = p);
+                let choices = s.models(is_chat);
+                let label = match &current {
+                    Some(r) => format!("{} · {}", super::short(&r.model), s.host_name(&r.host)),
+                    None => "None".into(),
+                };
+                let shown = RichText::new(label).size(theme::META);
+                if let Some(p) = w::model_select(ui, ("model", id), shown, 260.0, &choices, current.as_ref(), "No model on a paired host.")
+                {
+                    s.set_conversation(p.map(|i| (choices[i].r.clone(), choices[i].label.clone())));
                 }
                 // The title takes the room the controls leave, cut with an ellipsis.
                 ui.with_layout(Layout::left_to_right(Align::Center), |ui| {

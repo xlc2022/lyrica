@@ -40,6 +40,11 @@ pub fn reasoning(open: bool) -> &'static str {
     word("reasoning", if open { "hide" } else { "show" })
 }
 
+/// The model picker's search: its placeholder for `n` models and its line when nothing matches.
+pub fn model_search(n: usize) -> (String, &'static str) {
+    (word("modelSearch", "placeholder").replace("{n}", &n.to_string()), word("modelSearch", "none"))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -54,5 +59,6 @@ mod tests {
         }
         reasoning(true);
         reasoning(false);
+        model_search(2);
     }
 }

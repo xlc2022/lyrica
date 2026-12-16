@@ -111,7 +111,7 @@ async fn translate_lines(host: &Host, model: &str, lines: &[Line], language: &st
     let answer = ask(host, model, json!([{ "role": "system", "content": rule }, { "role": "user", "content": numbered }])).await?;
     let got = parse_translations(&answer);
     if got.is_empty() {
-        anyhow::bail!("The translation model's answer wasn't the asked list.");
+        anyhow::bail!("The Conversation model's answer wasn't the asked list.");
     }
     Ok(got)
 }
@@ -132,7 +132,8 @@ impl Session {
             Ok((h.host.clone(), r.model))
         };
         let (koharu, _) = pick("image_translation")?;
-        let writer = pick("translation")?;
+        // The Conversation model writes the translations, as the agent does on the web.
+        let writer = pick("conversation")?;
         let reader = if self.translate.picture { Some(pick("vision")?) } else { None };
         let (name, code) = LANGUAGES[self.translate.language];
         Ok(Job { koharu, reader, writer, language: (name.into(), code.into()) })
