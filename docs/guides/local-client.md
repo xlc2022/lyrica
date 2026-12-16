@@ -53,7 +53,7 @@ the binary in a writable directory outside `/nix/store`.
 ## First start
 
 1. Run `~/lyrica-local/lyrica-local`.
-2. Choose a passphrase of at least 12 characters. You need it each time
+2. Choose a passphrase and type it again under **Repeat**. You need it each time
    you start the app. **Losing the passphrase means losing access to
    your chats and files.**
 3. On the [host dashboard](model-hosts.md#the-dashboard), select
