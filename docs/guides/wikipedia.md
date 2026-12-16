@@ -1,41 +1,21 @@
-# Offline Wikipedia: search and read without the internet
+# Read Wikipedia offline
 
-<a id="offline-wikipedia-a-copy-she-searches-and-reads-without-the-internet"></a>
+A local copy of Wikipedia lets threads search and open articles when
+internet access is off. [Kiwix](https://kiwix.org/) distributes articles
+and a search index in a single ZIM archive. Lyrica uses one Kiwix server
+for all accounts.
 
-With this function, the agent searches and reads a copy of Wikipedia that
-is on your server. It does not need the internet. To start,
-[choose a dump](#choose-a-dump) for your language and your disk space.
-
-Kiwix supplies Wikipedia as one ZIM file with a full-text index.
-`kiwix-serve` serves that file through HTTP. `lyricad` uses one Kiwix
-instance for all users, as it does with SearXNG.
-
-The tools use the copy as follows:
-
-- **`web_search`.** A search lists the articles from the copy after the web
-  results. If no web search engine is set up, it lists only the articles
-  from the copy.
-- **A search that names Wikipedia.** Examples are "V24 engine wikipedia"
-  and `site:en.wikipedia.org`. This search uses only the copy. It goes to
-  the web only if the copy has no result.
-- **`web_fetch`.** A fetch of a wikipedia.org page reads the copy first and
-  the internet second. It includes the pictures if the copy has them.
-
-The two installs put kiwix-serve on the Lyrica server. Then these requests
-stay on that machine, and the function operates in these conditions:
-
-- The internet is off.
-- The thread is local-only.
-- All search engines are resting.
-
-If kiwix-serve is on a different machine, that machine gets the query and
-the article title, as a SearXNG instance does.
+Choose a [ZIM archive](#choose-a-dump) and configure
+[NixOS](#set-up-by-the-nixos-module), [Debian or Ubuntu](#set-up-by-installsh)
+or a [separate server](#host-it-elsewhere). For offline access on a
+single machine, run Kiwix on the Lyrica server. A remote Kiwix server
+receives search queries and article titles.
 
 ## Choose a dump
 
-The files are at https://download.kiwix.org/zim/wikipedia/. There is one
-file for each language and each type, and each file name has a date. These
-are the English files:
+In the [Kiwix Wikipedia directory](https://download.kiwix.org/zim/wikipedia/),
+choose a language, edition and date. English editions vary considerably
+in size.
 
 | File | Contents | Approximate size |
 |---|---|---|
@@ -44,13 +24,11 @@ are the English files:
 | `wikipedia_en_all_mini_<date>.zim` | The introduction of each article | 14 GB |
 | `wikipedia_en_simple_all_maxi_<date>.zim` | Simple English, with pictures | 0.3 GB |
 
-You can put other Kiwix ZIM files in the same folder, such as Wiktionary,
-Wikibooks or the Wikipedia of a different language. The search uses them
-too. Only results from a Wikipedia show as wikipedia.org links. The other
-results show as pages on kiwix-serve. Each file needs its own request for
-each search, thus keep only the books that the agent needs.
+The same directory can hold several languages, Wiktionary or Wikibooks.
+Each search sends one request per archive. Wikipedia results link to
+wikipedia.org. Other collections link to the local reader.
 
-Download the file as follows:
+### Download and verify the archive
 
 1. Use a tool that can continue a stopped download, such as `wget -c` or
    `curl -C -`.
@@ -59,52 +37,39 @@ Download the file as follows:
    This file is adjacent to the ZIM file on the server.
 4. Change the name of the file to `.zim`.
 
-The service serves each `.zim` in the folder. It skips a file that it
-cannot open and writes a line in its journal. Thus an incomplete `.zim` is
-missing until the next restart.
-
-A new dump replaces the old file in the folder. Restart the service after
-you replace the file.
+Restart the service after replacing an archive. Kiwix loads readable
+`.zim` files at startup and logs any file it cannot open.
 
 ## Set up by the NixOS module
 
-1. Put the file in a folder that all users can read, for example
-   `/srv/lyrica/zim`. Do not use a folder in `/home`: the service runs as
-   its own user and cannot read home folders.
-2. Set this option:
+1. Place the verified file in a directory readable by the service, such
+   as `/srv/lyrica/zim`. The service cannot read user home directories.
+2. Add the directory to your Lyrica configuration.
 
    ```nix
    services.lyrica.zimDir = "/srv/lyrica/zim";
    ```
 
-The module runs `lyrica-kiwix.service`:
+3. Rebuild the system. Run `nix/check-host.sh` to verify the catalog.
 
-- The service runs kiwix-serve from `kiwix-tools` on `127.0.0.1:8889`, as a
-  dynamic user.
-- It serves each `.zim` in the folder that kiwix can open at the start. It
-  does not show the kiwix search bar.
-- It writes `http://127.0.0.1:8889` to `/var/lib/lyrica/kiwix-address`.
+The module starts `lyrica-kiwix.service` under a dynamic user on
+`127.0.0.1:8889` and writes the local URL to `/var/lib/lyrica/kiwix-address`.
+At the first unlock, Lyrica uses that address if none is configured.
+Subsequent changes in **Administration → Web search** take precedence.
 
-When `lyricad` unlocks and no Kiwix address is set, it stores that address
-in **Administration → Web search**. It does this one time. If you clear or
-change the address there, `lyricad` keeps your value.
-
-`nix/check-host.sh` makes sure that kiwix-serve returns its catalog.
-
-If you set `zimDir` back to null, the module removes the service and the
-address file. It does not remove the address that `lyricad` stored.
+To remove the service, reset `zimDir` to `null`, rebuild and clear the
+Kiwix address in Administration.
 
 ## Set up by install.sh
 
-1. Make the folder `/var/lib/lyrica-kiwix` (`mkdir -p`).
-2. Put the file there.
-3. Run `install.sh` again.
+On Debian or Ubuntu, create `/var/lib/lyrica-kiwix`, put the verified
+archive there and rerun `daemon/deploy/install.sh`.
 
-To use a different folder, set `LYRICA_ZIM_DIR` on each run of the script.
-The script does not keep this value. A run without it finds no `.zim` in
-`/var/lib/lyrica-kiwix` and removes the service.
+**Custom directories require `LYRICA_ZIM_DIR` on every installer run.**
+If the installer finds no archive in the selected directory, it removes
+the service.
 
-If the folder contains a `.zim`, the script does these steps:
+### Installed files and service
 
 1. It installs the Debian package `kiwix-tools`.
 2. It writes `/etc/lyrica/kiwix.env`, which contains the folder and the
@@ -122,23 +87,18 @@ file. After you replace a dump, run `systemctl restart lyrica-kiwix`.
 
 ## Host it elsewhere
 
-kiwix-serve runs on any machine. Use the `kiwix-tools` package or the
-`ghcr.io/kiwix/kiwix-serve` image.
-
-1. Serve the folder on an address that the Lyrica server can connect to,
-   through the LAN or the tailnet.
-2. Enter that address as the **Kiwix address** in **Administration → Web
-   search**.
-
-The state shows **Reachable** after the catalog answers, and its tooltip
-gives the names of the books. In this configuration, the pictures go
-through that connection, thus keep the connection local.
-
-<a id="what-she-sees"></a>
+Use the `kiwix-tools` package or `ghcr.io/kiwix/kiwix-serve` container.
+Serve the archive over a trusted LAN or tailnet. Enter the **Kiwix
+address** in **Administration → Web search**. The status changes to
+**Reachable** when the catalog responds. The tooltip lists the books.
 
 ## Search results and articles
 
-After the web results, a search shows the results from the copy:
+A regular search appends offline matches to web results. A query naming
+Wikipedia or `site:en.wikipedia.org` checks the local collection first.
+If there are no local matches and web access is available, Lyrica can
+search online. When opening a wikipedia.org URL, Lyrica tries the archive
+first, including any available illustrations.
 
 ```
 Offline copy of Wikipedia 2026-06:

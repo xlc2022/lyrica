@@ -1,66 +1,46 @@
-# SearXNG: a search engine for Lyrica
+# Configure web search with SearXNG
 
-<a id="searxng-a-search-engine-for-her-web-search"></a>
+[SearXNG](https://docs.searxng.org/) sends a search query to several
+engines and combines their results. All accounts on the Lyrica server
+share the configured instance. The search engines receive the query
+text. Avoid including private information in a search.
 
-The `web_search` tool uses SearXNG. SearXNG is a search engine that you
-host. It sends a query to engines such as DuckDuckGo, Brave and Wikipedia,
-and it combines their results.
-
-`lyricad` uses one SearXNG instance for the queries of all users. Thus the
-engines get the query text, but they cannot tell which user sent it.
-
-There are three ways to set up SearXNG:
-
-- **NixOS.** The `services.lyrica` module runs SearXNG by default:
-  [Set up by the NixOS module](#set-up-by-the-nixos-module).
-- **Debian or Ubuntu.** `install.sh` can run SearXNG in Docker on the same
-  machine: [Set up by install.sh](#set-up-by-installsh).
-- **Your own instance.** Host SearXNG yourself
-  ([Where to run it](#where-to-run-it)), then set its address in
-  Administration: [Giving Lyrica the address](#giving-lyrica-the-address).
-
-The SearXNG documentation (docs.searxng.org) is the reference.
+| Installation | Configuration |
+| --- | --- |
+| Debian or Ubuntu | [Use the Docker service supplied by the installer](#set-up-by-installsh). |
+| NixOS | [Use the built-in module](#set-up-by-the-nixos-module). |
+| Existing SearXNG service | [Enable JSON](#configure-it) and [set the server address](#giving-lyrica-the-address). |
 
 ## Set up by install.sh
 
-`daemon/deploy/install.sh` asks if it must run SearXNG in Docker on this
-machine. The default answer is yes.
+Install Docker on the server before running `daemon/deploy/install.sh`.
+For Proxmox LXC, enable **Options → Features → Nesting**. If Docker is
+unavailable, installation continues without SearXNG.
 
-- To answer before the script asks, set `LYRICA_SEARXNG=yes` or
-  `LYRICA_SEARXNG=no`.
-- If there is no terminal and the variable is not set, the answer is no.
-- Docker must be installed (`docker` on the PATH). The script never
-  installs Docker. If Docker is not there, the script tells you and
-  continues.
-- In a Proxmox LXC container, Docker needs the **nesting** feature
-  (Options → Features).
+Accept the SearXNG prompt or set `LYRICA_SEARXNG=yes`. Set it to `no`
+to skip the service. The default is yes for interactive sessions and
+no for unattended installations.
 
-If the answer is yes, the script does these steps:
+### Service files
 
-1. It writes `/etc/lyrica/searxng/settings.yml` one time, from
-   `daemon/deploy/searxng-settings.yml`, with a random `secret_key`. The
-   settings are those in [Configure it](#configure-it): JSON on, limiter
-   off, five general engines and short rests.
-2. It pulls the official image at the tag and digest that the script pins.
-3. It runs the image as `lyrica-searxng.service`. The service starts at
-   boot. It uses the network of the machine, but it listens only on
-   `127.0.0.1:8888`. `/etc/lyrica/searxng.env` contains the image and the
-   port.
-4. It writes `http://127.0.0.1:8888` to `/var/lib/lyrica/searxng-address`.
+The installer creates `/etc/lyrica/searxng/settings.yml` from
+`daemon/deploy/searxng-settings.yml` with a random `secret_key`. It pulls
+the pinned Docker image and starts `lyrica-searxng.service` at boot.
+The container uses the host network and listens on `127.0.0.1:8888`.
+The image and port are in `/etc/lyrica/searxng.env`.
 
-When `lyricad` unlocks and no address is set, it stores that address in
-**Administration → Web search**. It does this one time. If you clear or
-change the address there, `lyricad` keeps your value.
+At the first unlock, Lyrica reads `/var/lib/lyrica/searxng-address` and
+sets the service address if none is configured. Subsequent changes in
+**Administration → Web search** take precedence. Rerunning the installer
+keeps the service and updates its image without prompting again.
 
-After the first setup, each run of `install.sh` keeps SearXNG and does not
-ask again. It also moves SearXNG to the image that the script pins.
-
-To change the settings:
+### Change the settings
 
 1. Edit `/etc/lyrica/searxng/settings.yml`.
 2. Run `systemctl restart lyrica-searxng`.
+3. [Check the JSON response](#testing-it).
 
-To remove SearXNG:
+### Remove the Docker service
 
 1. Run `systemctl disable --now lyrica-searxng`.
 2. Delete `/etc/lyrica/searxng`, `/etc/lyrica/searxng.env`,
@@ -71,8 +51,8 @@ To remove SearXNG:
 
 ## Set up by the NixOS module
 
-If `services.lyrica.enable` is set, `services.lyrica.searxng` is on. Set it
-to `false` to turn it off.
+The module enables SearXNG by default. To disable it, set
+`services.lyrica.searxng = false;` and rebuild the system.
 
 - **Service.** The option turns on the NixOS service `services.searx`. It
   does not use Docker. SearXNG runs in uWSGI with request logging off,
@@ -360,13 +340,12 @@ test with the public address. If you added basic auth, add
 ## Giving Lyrica the address
 
 1. Open **Administration → Web search**.
-2. Enter the **SearXNG address**. This is the base URL, without `/search`.
-3. Select **Save**.
+2. Enter the base URL in **SearXNG address**. Omit `/search`.
+3. Select **Save**. Check for **Reachable** after the test query.
 
-The status below the field shows **Reachable** after a test search returns
-JSON. If the test fails, it shows **Unreachable**, and its tooltip gives
-the cause. After that, each thread that has the Web search switch on has
-the `web_search` tool.
+If the status reads **Unreachable**, check its tooltip, then
+[test JSON output](#testing-it) from the Lyrica server. Enable web search
+in the thread that will use it.
 
 ## Through Mullvad
 

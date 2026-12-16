@@ -9,7 +9,7 @@
 # says so. `--purge` deletes those too, for good. It never removes an apt
 # package (bubblewrap, Node, tailscale, kiwix-tools and the rest), since
 # other things may use them. Run as root, from a checkout or from
-# /opt/lyrica/current/daemon/deploy. See docs/guides/getting-started.md,
+# /opt/lyrica/current/daemon/deploy. See docs/guides/server-administration.md,
 # "Uninstall".
 set -euo pipefail
 

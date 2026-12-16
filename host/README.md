@@ -1,45 +1,49 @@
 # Lyrica model host
 
-The model host changes a Linux GPU machine (NVIDIA or AMD) into a model
-host for Lyrica. It is a Docker Compose stack that Lyrica reaches through
-mutual TLS after pairing.
+Run text, speech, image and video models on a Linux GPU machine.
+The host runs as a Docker Compose stack. You can connect several Lyrica
+servers and Linux desktop clients to the same host. Each client pairs
+separately and connects with mutual TLS.
 
-- [PAIRING.md](PAIRING.md): how Lyrica and a host get trust in each other.
-- [API.md](API.md): what Lyrica can call.
+[Set up your first host](../docs/guides/model-hosts.md) ·
+[Connect Lyrica Local](../docs/guides/local-client.md#first-start) ·
+[Manage a host](../docs/guides/host-operations.md)
+
+| Reference | Contents |
+| --- | --- |
+| [Dashboard](#the-dashboard) | Sign in, configure models and manage downloads |
+| [Models and GPUs](#models-and-gpus) | Placement, memory and scheduling |
+| [Pairing](PAIRING.md) | Verify keys and establish trust |
+| [Host API](API.md) | Routes, credentials and request formats |
+| [Data retention](#what-a-request-leaves-behind) | Prompt caches, temporary files and swap |
 
 ## Install
 
-The machine needs:
+On Debian or Ubuntu, install the GPU driver, Git, iptables and Docker
+with the Compose plugin. Use Docker's iptables firewall backend. The
+stack requires Docker. For NVIDIA, install `nvidia-container-toolkit`.
+On [NixOS](#on-nixos), enable the host module first.
 
-- Debian or Ubuntu (other Linux distributions should work), with iptables,
-  or NixOS (see "On NixOS" below)
-- the GPU driver
-- Docker with the compose plugin, and its iptables firewall backend (the
-  default). Podman is not supported.
-- the GPU support of the container runtime. For NVIDIA, that is
-  `nvidia-container-toolkit`.
+Check the [storage and network requirements](../docs/guides/host-installation.md).
+Then run these commands on the GPU machine.
 
 ```sh
 git clone https://github.com/xlc2022/lyrica && cd lyrica
 host/install.sh
 ```
 
-`install.sh` does these steps:
+The installer checks the GPU, driver and container runtime. Enter a
+host name, private LAN address and models directory. The installer
+saves these values in `host/.env`, builds and starts the stack, then
+offers to set a dashboard password. Record the dashboard address and
+certificate fingerprint.
 
-1. It checks the GPU, the driver and the GPU support of the container
-   runtime.
-2. It asks for the name of the host, the LAN address and the models folder.
-3. It writes `host/.env`.
-4. It builds and starts the stack.
-5. It removes the images that its containers ran before and no longer run.
-   It removes only the images of this stack. Thus an update leaves no old
-   images, and a rollback builds or pulls its own again.
-6. It offers to set a dashboard password.
+[Open the dashboard](#the-dashboard) and [pair a client](#pairing).
+To change the configuration, rerun `install.sh` in the active release
+directory. Run `host/install.sh --help` to list the options.
 
-To change a setting, run `install.sh` again. To upgrade, press **Update**
-in the Models page of Lyrica (see Updates below), or run
-`git pull && host/install.sh`. For the options, run
-`host/install.sh --help`.
+Updates discard obsolete images from this stack. A rollback rebuilds
+or downloads them again.
 
 ### Updates
 
@@ -209,7 +213,7 @@ FP16/BF16 tensor math, unlocked at boot by the kernel module of
 - The two pin the same upstream commit and NVIDIA inputs
   (`nix/gpu-unlock.nix`). Change them together.
 
-See docs/guides/model-hosts.md, "Full-rate tensor math".
+See [Full-rate tensor math](../docs/guides/host-gpus.md#full-rate-tensor-math).
 
 ### CMP 100-210 unlock
 
@@ -418,91 +422,79 @@ the machine (`compose.tailscale-ssh.yaml`, `tailscale/serve-ssh.json`).
 
 ## The dashboard
 
-- **At the machine:** `http://127.0.0.1:7236`, with no login.
-- **From the LAN:** `https://<LAN address>:7236`, with the password. The
-  certificate is that of the host. Check its fingerprint against the one
-  that `install.sh` printed.
-- **Through Tailscale:** `https://NAME.<tailnet>.ts.net`, with the password
-  and the certificate of Tailscale.
+| Network | Address | Sign-in |
+| --- | --- | --- |
+| GPU machine | `http://127.0.0.1:7236` | No password |
+| LAN | `https://<LAN address>:7236` | Dashboard password |
+| Tailscale | `https://NAME.<tailnet>.ts.net` | Dashboard password |
 
-The dashboard follows [Lyrica's interface guide](../docs/ux.md). Its
-standalone styles and controls live in `src/dashboard/`. Keep keyboard
-focus, button states and phone sizing in sync with the web app.
+On the LAN, compare the certificate fingerprint with the one printed
+by `install.sh`. The tailnet address uses a Tailscale certificate.
+The **Dashboard** link in Lyrica opens the same site in a new tab.
 
-In **Text models**, use **Settings** beside a model to edit it. The
-drawer opens with focus on **Close**. Escape returns to the list.
-Only the fields scroll. **Save** applies changes at the next load.
-For a loaded model, **Save and reload** also reloads it now. Context
-length and batch size accept whole numbers within their limits.
+### The password
+
+Set the dashboard password on the GPU machine, either during installation
+or under **Password**. Until you set a password, only local access works.
+
+After five failed attempts from one address or 20 in total in a
+15-minute window, sign-in is locked for the rest of that window.
+The dashboard checks the Host and Origin of requests. A link can open
+the page from another site. Actions on it require the same origin.
+
+### The page
+
+Use the navigation on the left or scroll the row of tabs on a phone.
+The header shows host status. Use **Pause** to free the GPUs or **Resume**
+to accept requests. **⋯** contains **Restart…** and **Sign out**.
+
+| Task | Location |
+| --- | --- |
+| Set the GPU's servers, reserve memory or exclude the GPU | **Overview → Edit** |
+| Change placement, context length or batch size | **Text models → Settings** |
+| Check transfers or resume a download | **Downloads** |
+| View model use | **Usage** |
+| Revoke a pairing | **Lyrica servers** |
+
+Model settings open with focus on **Close**. Escape returns to the
+model list. **Save** applies changes on the next load. For an active
+model, **Save and reload** applies the changes immediately.
+
+**Deleting a model removes that copy for all connected clients.**
+Unpin the model and turn off API access for it first. In **Text models**,
+choose **⋯ → Delete from host…**. Check the host, files and total size
+before confirming. Progress appears beside the model while the host
+checks the files. Models installed by hand have no delete command.
+
+For an image or video recipe, use **Image models → ⋯ → Delete…**.
+Other recipes keep the parts they share. See
+[Delete a model](../docs/guides/model-hosts.md#delete-a-model) for
+verification failures and deletion from Lyrica.
 
 ### API access
 
-The **API access** of the dashboard lets the other programs of the operator
-use one model here through the OpenAI API.
+To use one model from an OpenAI-compatible program, open **API access**,
+choose the model and select **Turn on**. Copy the key before leaving
+the page. Anyone with this key can use the model. The dashboard displays
+it only once.
 
-1. Select the model.
-2. Select **Turn on**.
-3. Copy the key, which is shown one time.
+- On the LAN, use `https://<LAN address>:7237/v1`. Download the host
+  certificate and configure your client to trust it. Use `curl --cacert`,
+  `SSL_CERT_FILE` for the Python OpenAI SDK or `NODE_EXTRA_CA_CERTS`
+  for Node.js.
+- On the tailnet, use `https://NAME.<tailnet>.ts.net/v1`. Tailscale
+  supplies the certificate.
 
-The model then stays loaded. Point a client at one of these addresses:
+The model stays loaded while API access is on. The API uses a separate
+prompt cache unless you select **Share prompt cache**. On an older
+installation, run **Update…** to enable the port in Docker Compose.
+See [API access](API.md#api-access) for model-specific requirements.
 
-- `https://<LAN address>:7237/v1`. Trust the certificate that the section
-  offers (`curl --cacert`, `SSL_CERT_FILE` for the OpenAI SDK of Python,
-  `NODE_EXTRA_CA_CERTS` for Node).
-- `https://NAME.<tailnet>.ts.net/v1` on the tailnet, which needs nothing
-  installed.
+### Text starters
 
-Notes:
-
-- A host that was updated from an earlier version needs its compose files
-  from Update… for port 7237.
-- Each person with the key can use that model. Thus keep the key as safe as
-  the password.
-- The chats of Lyrica and the requests of the key do not share the prompt
-  cache unless **Share prompt cache** is selected (host/API.md, "API
-  access").
-
-#### The password
-
-The password is set at the machine, by `install.sh` or on the dashboard.
-Until it is set, the dashboard opens only at the machine.
-
-- Five incorrect tries in 15 minutes from one address, or 20 in total, lock
-  the login until the window is over.
-- The dashboard refuses requests whose Host or Origin is not that of the
-  host. Only its page itself opens from a link in a different place, such
-  as the **Dashboard** link of Lyrica. What the page then asks for is
-  same-origin.
-
-#### The page
-
-The page has the look of Lyrica (docs/ux.md), with its fonts served by the
-host itself.
-
-- **At the top:** the name, the state and the facts of the host, with
-  **Pause** or **Resume** and a ⋯ (Restart…, Sign out).
-- **Down the left** (a row on a phone), the sections: Overview (the GPUs
-  and the host), Text models, Image models, Downloads, Usage, Lyrica
-  servers, API access and Password.
-- **A GPU:** its servers, the memory that it keeps free, and Left out are
-  edited in its drawer (**Edit**).
-- **A model:** its placement and serving settings are edited in its
-  **Settings** drawer, where **Look up** reads its card.
-- **Removing a download.** Under **Text models**, open the model's
-  **⋯ → Delete from host…**. The dialog names the host, lists the
-  recorded files and shows their total size. Cancel keeps the files.
-  Delete removes this copy for all connected servers. The row shows
-  progress while the host checks each file. Unpin a pinned
-  model or turn off API access for a model it serves first. Manually
-  installed models have no delete command.
-- **Image models** keep **⋯ → Delete…**. Deleting a recipe keeps
-  parts used by other recipes.
-
-#### Text starters
-
-Below the model list, **Starters** offers models with which to start. The
-list is in `host/src/text-starters.ts`, and the Download text model of
-Lyrica also shows it. Each starter is downloaded at a pinned revision.
+In **Text models → Download text model**, open **Starters** to select
+a model. The host and Lyrica use the same
+[starter list](src/text-starters.ts). Each download uses a pinned revision.
 
 | Starter | What it is |
 |---|---|
@@ -521,7 +513,7 @@ Lyrica also shows it. Each starter is downloaded at a pinned revision.
 | Qwen3.5 4B and 2B | Q4_K_M with their projectors, for Look at images. |
 | Qwen3 Embedding 0.6B | Q8_0. |
 | Qwen3 Reranker 0.6B and 4B | Q8_0. The 4B is from the conversion of QuantFactory. |
-| Voice and dictation models | Those that docs/guides/model-hosts.md names. |
+| Voice and dictation models | See [Dictation and read aloud](../docs/guides/host-speech.md). |
 
 Only the starters that the servers of the host run are listed, on a GPU or
 on the CPU. A starter that is too large says so:
@@ -1410,16 +1402,16 @@ machine with an NVIDIA GPU, and makes samples for you to hear.
 
 ## Pairing
 
-1. On the dashboard, select **Pair with Lyrica**. A code such as
-   `7KQ2-M9XD-4RTB-W1HZ` appears there. It is never logged. It operates one
-   time, for 10 minutes.
-2. In Lyrica, add the host with its addresses (`192.168.1.20`, or the
-   tailnet name from `--tailscale NAME`) and the code. The steps are in the
-   [model hosts guide](../docs/guides/model-hosts.md#pair-it-with-lyrica).
+1. On the dashboard, choose **Pair with Lyrica**. The code expires in
+   ten minutes and works once. The host omits it from logs.
+2. On the client, choose [Add model host](../docs/guides/model-hosts.md#pair-it-with-lyrica)
+   in Lyrica or [Pair host…](../docs/guides/local-client.md#first-start)
+   in Lyrica Local. Enter the LAN address or the name you configured
+   with `--tailscale NAME`, then enter the code.
+3. Check that the client appears under **Lyrica servers** on the dashboard.
 
-Paired Lyrica servers are listed on the dashboard, where they can be
-revoked. A revoked server must pair again. When the host is removed in
-Lyrica, it is also unpaired here, if the host can be reached.
+[Revoke the pairing](../docs/guides/host-operations.md#revoke-and-unpair)
+to block the client. It will need a new code to reconnect.
 
 ## Models and GPUs
 
@@ -1911,7 +1903,8 @@ volume. Only the user of host-api can read them.
 
 ### What a request leaves behind
 
-**On disk: nothing.**
+The host keeps usage counts and pairing records. It keeps request content
+in memory. Encrypt swap to keep that content off unencrypted storage.
 
 - The model servers log nothing (the `none` driver of Docker) and write
   only to `tmpfs`.
@@ -1920,19 +1913,20 @@ volume. Only the user of host-api can read them.
   would keep the memory of a crashed server on disk, prompts and images
   included.
 
-**In memory,** until the process ends or the next job:
+The lifetime of cached data depends on the model server.
 
 | Service | What stays |
 |---|---|
 | host-api | Only while the request runs. |
-| llama.cpp | The prompt slots and the prompt cache (`cache-ram`, above). A paired client's forget erases the slots of the models that served it (API.md, "Forget"); what `cache-ram` saved of them stays until newer prompts push it out or the model unloads. It runs with `--no-slots` (no endpoint that shows what's being generated). Its slot save path is `/tmp`, a tmpfs, which only turns on the erase: only host-api reaches the server, and it never asks to save. |
+| llama.cpp | A [cleanup request](API.md#forget) asks to erase the slots of each model used by the client. Copies in the RAM prompt cache remain until replaced or the model unloads. `--no-slots` disables the status view. The erase route uses `slot-save-path` on the container's `/tmp` (tmpfs). |
 | vLLM | Its prefix cache. Its output is dropped after it answers. |
 | ComfyUI | Its node cache of the last job, and its last 300 console lines (the exception of a node that fails can contain prompt text). Its history is cleared after each job, and its uploads are blanked. Its folders are emptied each time that it starts or stops. It stops after its recipes were idle for 10 minutes. |
 | sd-server | A completed job, its prompt and its images, for ten minutes. It has no call to clear one. |
 | speech and whisper-server | Nothing after the request. |
 
-Memory, `tmpfs` included, can be written to swap. Encrypt swap on a host,
-as on the own server of Lyrica.
+The kernel can swap out memory, including `tmpfs`. See
+[network, memory and swap](../docs/guides/host-installation.md#network-memory-and-swap)
+for configuration and [Forget](API.md#forget) for client cache handling.
 
 ### Images, CI and tests
 

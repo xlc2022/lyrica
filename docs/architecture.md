@@ -1,25 +1,21 @@
 # Architecture map
 
-This page is a map of the code. It tells you which part does what, how
-the parts connect, where data and secrets are kept, and which files to
-read first for each area. It does not repeat the details. Each section
-links to the document that has them:
+This map lists the entry points, connections, storage locations and
+security boundaries of Lyrica's components. For a diagram of the
+system, see [How Lyrica works](overview.md).
 
-| Question | Document |
+| Topic | Reference |
 | --- | --- |
-| Why is it built this way? | [PRINCIPLES.md](../PRINCIPLES.md) |
-| What is the agreed design? | [DESIGN.md](../DESIGN.md) |
-| What is the exact interface between two parts? | [docs/contracts.md](contracts.md) |
-| How does one component work? | The component documents in `docs/` and the READMEs |
-| Where does a control go in the interface? | [docs/ux.md](ux.md) |
-| How does an operator install or run it? | [docs/guides/](guides/) |
-
-The [README](../README.md#architecture) has diagrams of the parts, of one
-turn and of a model host. Read them with this page.
+| Design principles | [Principles](../PRINCIPLES.md) |
+| Accepted decisions | [Design](../DESIGN.md) |
+| Interfaces between components | [Contracts](contracts.md) |
+| Implementation details | [Component documentation](./) and each component's README |
+| Controls and interaction patterns | [Interface guide](ux.md) |
+| Installation and everyday use | [User guides](guides/README.md) |
 
 ## The parts
 
-The harness has six parts. Each part has its own folder.
+Each component has a directory and an entry point.
 
 | Part | Folder | What it is | Where it runs | Entry point |
 | --- | --- | --- | --- | --- |
@@ -30,18 +26,18 @@ The harness has six parts. Each part has its own folder.
 | Lyrica Local | `local/` | A native Rust desktop client for model hosts. It does not use `lyricad`. | The desktop of the user | `local/src/main.rs` |
 | NixOS modules | `nix/`, `flake.nix` | The package and the modules for `lyricad`, a model host, Lyrica Local and the optional services | A NixOS machine | `flake.nix` (`nixosModules`) |
 
-Two folders are content, not code:
+Two other directories hold the default persona and evaluation scenarios.
 
 - `persona/` is the seed of the default persona. The first run imports it
   into `self.db` (`core/src/persona.ts`, DESIGN.md
   [Persona](../DESIGN.md#persona)).
 - `evals/` holds the continuity scenarios (`npm run evals`). A failure is
-  evidence, not a broken build.
+  a signal to investigate conversation quality. It does not fail the build.
 
 ## Inside `lyricad`
 
-`lyricad` is three npm workspaces in one process. A workspace imports
-only the workspaces below it:
+`lyricad` runs three npm workspaces in one process. Each workspace can
+import only those below it in the table.
 
 | Layer | Folder | What it holds | Depends on |
 | --- | --- | --- | --- |
@@ -57,8 +53,9 @@ imports five pure modules of core with no I/O: `mentions.ts`,
 
 ### One turn, in files
 
-The [README](../README.md#one-turn) shows the sequence. These are the
-files that each step goes through:
+The [sequence diagram](overview.md#one-turn) follows a message from
+the browser through the model and back. The steps below identify the
+files involved in each part of the turn.
 
 1. `daemon/src/routes.ts` receives the message. The request and event
    types are in `daemon/src/api.ts`.
@@ -158,15 +155,17 @@ details. The migrations of all databases are in `core/src/migrations.ts`.
 | `/var/lib/lyrica-host-update/` | The updater's inbox, status and current checkout |
 
 The serving containers log nothing (DESIGN.md, "No prompt logs and no
-Docker socket"). Lyrica Local asks a host to forget its work
-(`POST /host/v1/forget`, local/README.md "What a host keeps").
+Docker socket"). Lyrica Local sends a [cleanup request](../host/API.md#forget)
+when the user deletes a chat, locks the app or quits. The request leaves
+models loaded. See [host cache retention](guides/local-client.md#host-data).
 
 ### Lyrica Local
 
-Everything is in `.lyrica-local/` next to the binary: one header and
-sealed records for settings, hosts, chats and files (Argon2id and
-XChaCha20-Poly1305). Nothing is written in plain text
-([local/README.md](../local/README.md#the-folder)).
+The [encrypted store](../local/README.md#the-folder) lives in
+`.lyrica-local/` beside the executable. It holds a header and sealed
+records for settings, hosts, chats and files (Argon2id and
+XChaCha20-Poly1305). [Exports and any retained originals](guides/local-client.md#files)
+are unencrypted files outside the store.
 
 ## Start reading here
 
@@ -304,7 +303,9 @@ it.
   actions of the image tool.
 - `local/src/ui/translate.rs`: the Translate view of Lyrica Local.
 
-### Lyrica Local
+<a id="lyrica-local-1"></a>
+
+### Lyrica Local source
 
 - [local/README.md](../local/README.md),
   [docs/guides/local-client.md](guides/local-client.md).
