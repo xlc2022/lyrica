@@ -1,6 +1,11 @@
-# Lyrica architecture
+# How Lyrica works
 
-The browser connects to one server. The server holds the encrypted databases, runs conversations and sends model requests to the endpoints you configure.
+The browser connects to one server. The server manages the encrypted
+databases, runs conversations and sends model requests to the endpoints
+you configure.
+
+[One turn](#one-turn) · [Memory](#memory) · [Privacy](#privacy-and-the-cloud-boundary) ·
+[Tools](#tools-and-the-sandbox) · [Model hosts](#model-hosts)
 
 | Part | Function |
 | --- | --- |
@@ -46,23 +51,13 @@ flowchart LR
   core --> services
 ```
 
-## lyricad
+## The server
 
-`lyricad` is the only process that runs continuously
-([principle 8](../PRINCIPLES.md#8-small-surface-held-to-a-budget)).
-[docs/daemon.md](daemon.md) gives the details.
-
-- **Sessions.** `lyricad` includes [Pi](https://github.com/badlogic/pi-mono)
-  through the Pi SDK. Each active thread is a Pi session object in the
-  daemon.
-- **Pi.** Pi supplies the agent loop, the model providers, the tools and
-  compaction ([principle 3](../PRINCIPLES.md#3-lean-on-pi)).
-- **Lyrica extension.** The extension adds the persona, context assembly,
-  the memory tools, delegation and sleep.
-- **Scheduler.** The scheduler starts sleep, routines and wake-ups.
-- **Access.** `lyricad` serves the web interface. The operator selects who
-  can connect: this machine only, the LAN, a Tailscale node that `lyricad`
-  runs, or Caddy.
+The [daemon](daemon.md) serves the browser interface, schedules sleep
+and runs routines. Each active thread runs in a
+[Pi](https://github.com/badlogic/pi-mono) session. Pi manages the
+conversation loop, calls tools and summarizes long conversations. The
+Lyrica extension supplies the persona, memory and delegation tools.
 
 ## One turn
 
@@ -95,16 +90,17 @@ sequenceDiagram
   D->>D: Save the entries in the database of the pool
 ```
 
-- The system prompt changes only when its contents change. Recall and the
-  time are in a separate message for each turn. The model provider can
-  cache the start of the prompt ([extension/README.md](../extension/README.md)).
-- The agent can delegate work to subagents and start child threads
-  ([docs/delegation.md](delegation.md)). A subagent cannot get more
-  access than its parent has.
+Keeping the time and retrieved memories in a separate message lets
+the model provider reuse the beginning of the prompt. See
+[context assembly](../extension/README.md) for details.
+
+The agent can [delegate work](delegation.md) to subagents and create
+child threads. A subagent inherits at most the parent's access.
 
 ## Memory
 
-[Memory](memory.md) groups facts by subject. Each fact has a source, so a reader can follow it back to the conversation.
+[Memory](memory.md) groups facts by subject. Use the source on a line
+to follow it back to a conversation when one is available.
 
 | Record | Contents |
 | --- | --- |
@@ -114,26 +110,22 @@ sequenceDiagram
 | Journal | Reflection and dreams |
 
 At the start of a thread and after compaction, automatic recall combines
-full-text and vector search to find relevant page sections. The agent can
+keyword search with vector search when embeddings are available. An
+[optional reranker](guides/model-hosts.md#reranking) filters the results. The agent can
 search older messages with the memory tools. Projects have their own
 pages. A project's **Outside memory** setting controls access to other
 memory in the same scope.
 
 ## Sleep
 
-Sleep keeps the memory of one pool in order
-([docs/sleep.md](sleep.md)). By default, it runs each night for each
-pool that has new activity. Sleep has three steps:
+By default, [sleep](sleep.md) runs each night for each pool with new
+activity. It adds missing facts, combines duplicate lines and revises
+outdated ones. It can leave questions for you to review. It writes a
+private journal entry and updates WAKE for the next conversation.
 
-1. **Tidy.** Sleep adds what the pages do not have, merges duplicate lines
-   and corrects lines that changed. It can ask the user a question.
-2. **Dream.** Sleep writes the journal and proposals to change the persona.
-   Nothing else reads the journal.
-3. **Wake.** Sleep writes WAKE again.
-
-Sleep does not start a conversation. Its results stay in the sidebar.
-An administrator must approve each change to the
-persona.
+Open **Sleep** in the sidebar to review the result. The journal stays
+outside conversation search. Changes to the persona require an
+administrator's approval.
 
 ## Privacy and the cloud boundary
 
@@ -160,42 +152,34 @@ restrictions for all calls, including retries and delegation.
 - **Disk.** The harness always encrypts memory text and thread text before
   it writes them to the disk.
 
-The protection has limits
-([DESIGN.md](../DESIGN.md#storage-encryption-and-unlocking)):
-
-- The operator administers all accounts. Use a server whose operator you trust.
-- The root account on the server can read the data of a user whose
-  databases are unlocked.
-- An administrator who sets the password of a user can read the data of
-  that user.
-- Data that you send to a cloud model goes out of your server.
+**Choose a server whose operator you trust.** Root can read unlocked
+databases. An administrator who resets a user's password can open that
+account. A cloud provider receives the data sent to its models. See
+[storage, encryption and unlocking](../DESIGN.md#storage-encryption-and-unlocking).
 
 ## Tools and the sandbox
 
-The agent uses the Pi tools `read`, `write`, `edit` and `bash`. `lyricad`
-has the unlocked keys, thus these tools do not run in `lyricad`. Each tool
-call goes to one of two targets ([docs/workspace.md](workspace.md)):
+The agent uses `read`, `write`, `edit` and `bash` in an isolated
+[workspace](workspace.md). The tools run separately from the process
+that holds the database keys.
 
-- **The sandbox.** The sandbox uses bubblewrap with all namespaces
-  unshared. It contains only the folders that the thread can use and a small
-  read-only system. It cannot find `lyricad`. The network switches of the
-  thread give the sandbox its own isolated network. If the internet switch
-  is off, the sandbox has no DNS.
-- **A machine.** A tool call can name one of your computers. The call then
-  runs there through SSH, or on a Proxmox node through the Proxmox API. If
-  the connection fails, the call fails. It never runs on the server
-  as an alternative.
+- **Thread sandbox.** Bubblewrap isolates the thread. It sees its own
+  workspace, a small read-only system and the folders you grant. The
+  thread's [network settings](guides/thread-access.md#network) control
+  its connections.
+- **Remote machine.** A tool can target a computer over SSH or a
+  Proxmox node through the API. If the connection fails, the operation
+  stops. See [remote machines](guides/remote-machines.md).
 
-The mode of the thread and its command rules control which actions need
-your approval. The modes are Ask, Accept edits, Auto, Bypass permissions
-and Plan.
+The thread's permission mode and command rules determine which actions
+require approval.
 
 ## Model hosts
 
-A model host is a Docker Compose stack on a GPU machine
-([host/README.md](../host/README.md)). You pair it with `lyricad` one time
-([host/PAIRING.md](../host/PAIRING.md)). After that, `lyricad` connects to it
-with mutual TLS. A host supplies text, image, video and speech models.
+A [model host](../host/README.md) runs a Docker Compose stack on a GPU
+machine. [Pair](../host/PAIRING.md) each client once. Lyrica and Lyrica
+Local then connect to the host using mutual TLS. The host can serve
+text, image, video and speech models.
 
 ```mermaid
 flowchart LR
@@ -218,7 +202,8 @@ flowchart LR
 - `host-api` reads each prompt. Its container has no internet route.
 - Only the `fetch` container can connect to the internet. It downloads
   model files.
-- `lyricad` updates each host to the same build as its own.
+- When you [update a host from Lyrica](guides/host-operations.md#upgrade),
+  the host receives the same build as the server.
 - The GPU and the options that you select during installation control which
   model servers run ([docs/models.md](models.md)).
 
@@ -233,7 +218,7 @@ flowchart LR
 | `web/` | The web interface and its Playwright tests |
 | `host/` | The model host stack |
 | `local/` | The Linux desktop client for model hosts |
-| `nix/` | The NixOS module, the package and the sandbox tools |
+| `nix/` | The NixOS modules, packages and sandbox tools |
 | `persona/` | The seed of the default persona. The first run imports it. |
 | `evals/` | Continuity scenarios and the friction log |
 | `bin/lyrica` | The command line: `serve`, `admin`, `chat`, `mem`, `dev`, `version`, `smoke-test` |

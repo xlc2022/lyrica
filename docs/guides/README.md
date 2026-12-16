@@ -52,4 +52,4 @@ task lists and fallback. To run models on your own hardware, start with
 - [eBay listings](ebay-mcp.md)
 
 For development, see the [repository overview](../../README.md#development),
-[architecture](../architecture.md) and [CI runner setup](ci-runners.md).
+[architecture](../overview.md) and [CI runner setup](ci-runners.md).

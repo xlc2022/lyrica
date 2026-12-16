@@ -82,18 +82,22 @@ the encrypted store.
 
 ## Host data
 
-When you delete a chat, lock the app or quit, the app tells each host to
-forget its work. The host then erases the prompt slots of the llama.cpp
-models that served the app, and deletes its Headless Koharu scans. The
-models stay loaded. Copies in the RAM prompt cache of llama.cpp stay
-until newer prompts replace them, and the prefix cache of a vLLM model
-stays. Run **Update…** on each host to get this function.
+**Deleting a chat can leave text in the host's memory.** Deleting a
+chat, locking Lyrica Local or quitting sends a cleanup request to each
+paired host. The request covers work from this client since its previous
+request, including other chats. Models stay loaded.
 
-A successful response to [the cleanup request](../../host/API.md#forget)
-means the host accepted it. It cannot confirm that all copies of the
-text have left memory. The pairing record and usage counts remain.
-An offline or older host may keep cached data. See
-[what a host keeps](../../local/README.md#what-a-host-keeps).
+| Service | What happens on a compatible host |
+| --- | --- |
+| llama.cpp | The host asks to clear every prompt slot of each model the client used. Busy slots clear after the current request finishes. Copies in the RAM prompt cache can remain until new prompts replace them or the model unloads. |
+| vLLM | The host cannot clear the prefix cache on request. It can retain chat text until the model unloads. |
+| Headless Koharu | The host asks the translation server to discard this client's scans. |
+
+The host keeps usage totals and the pairing record. Offline or older
+hosts may miss the request. [Update each host](host-operations.md#upgrade)
+to enable cleanup. A successful [API response](../../host/API.md#forget)
+acknowledges the request before cleanup finishes. Administrators can check
+the [host log](host-operations.md#logs) for failed slot erasures.
 
 To disconnect a host, open **Settings → Hosts → ⋯ → Unpair…** or
 [revoke the pairing](host-operations.md#revoke-and-unpair) on its dashboard.
