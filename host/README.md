@@ -482,14 +482,16 @@ model, **Save and reload** applies the changes immediately.
 
 **Deleting a model removes that copy for all connected clients.**
 Unpin the model and turn off API access for it first. In **Text models**,
-choose **⋯ → Delete from host…**. Check the host, files and total size
-before confirming. Progress appears beside the model while the host
-checks the files. Models installed by hand have no delete command.
+choose **⋯ → Delete from host…**. This also works for models you installed
+by hand. Check the host, folder, files and total size before you confirm.
+The row shows **Deleting** while the host unloads the model and removes
+its files. If the folder or files have changed, open the dialog again
+and review the new list.
 
 For an image or video recipe, use **Image models → ⋯ → Delete…**.
 Other recipes keep the parts they share. See
 [Delete a model](../docs/guides/model-hosts.md#delete-a-model) for
-verification failures and deletion from Lyrica.
+partial deletions and deletion from Lyrica.
 
 ### API access
 
@@ -718,16 +720,19 @@ downloaded, with its size and checksum.
 
 ### Deleting a model
 
-A delete is the person's own choice. It takes every file of the model,
-downloaded or not, and does not read them again.
+The host deletes a model from the folder that supplied it in the scan.
+It checks file metadata without reading the model weights again.
 
 - `GET /host/v1/models/files?model=<id>` lists the model's files: its
   folder's files, a split GGUF's numbered shards (the first one first, so
   a model in use refuses before any file goes), or its one file. Symlinks
   are left out. Separate projectors, drafts and adapters stay.
-- `DELETE /host/v1/models/files?model=<id>` deletes them. A loaded model
-  is unloaded first. Fetch deletes in `lyrica/` (and the record line). The
-  updater deletes elsewhere in the models folder, as root (see Updates).
+  The response includes the folder name and a `preview` value.
+- `DELETE /host/v1/models/files?model=<id>&preview=<value>` checks the
+  preview and unloads the model before removing any files. A host with
+  several folders refuses a request without the preview. Fetch deletes
+  files in `lyrica/` and their download records. The updater deletes
+  files elsewhere in the same models folder as root (see Updates).
   A host without the updater refuses files outside `lyrica/`.
 - Nothing but a model's own files and an image recipe's unused parts is
   deleted.

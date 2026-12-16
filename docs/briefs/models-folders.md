@@ -228,8 +228,10 @@ models rows), on a host with two or more present folders.
 ## Delete, scan and other paths
 
 - **Scan** (`POST /host/v1/scan`) walks every present folder in order.
-- **Delete from host:** the ID is resolved to its folder; fetch's `remove`
-  takes the folder and the path under `lyrica/`; the root updater's
+- **Delete from host** uses the scanned folder for the entire model.
+  Both dialogs show its name and return the preview on confirmation.
+  The host checks the folder and file metadata again before deleting.
+  Fetch's `remove` takes the folder and the path under `lyrica/`. The updater's
   `delete_request` takes the path and, for an extra folder, `root` (its
   host path, checked against `MODELS_EXTRA` in `.env` and the folder's
   marker), and checks from there. The no-symlink check runs from the

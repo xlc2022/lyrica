@@ -1357,7 +1357,7 @@ function folderChanges(rows: FolderRow[], before: HostModelsFolder[]): ReactNode
   const leave = removed.length > 0 || main!.path.trim() !== before[0]!.path || kept.some((r) => r.path.trim() !== r.was!.path);
   return (
     <>This will {parts.map((p, i) => <Fragment key={i}>{i > 0 && (i === parts.length - 1 ? " and " : ", ")}{p}</Fragment>)}.
-      {leave && " Models only in a folder that goes will leave every list."} The host will pause once running jobs finish, then restart. No files will move.</>
+      {leave && " Models stored only in removed folders disappear from lists."} The host will pause once running jobs finish, then restart. No files will move.</>
   );
 }
 
@@ -1379,7 +1379,13 @@ function HostDrawer({ ctx, ep, host, onClose }: { ctx: MCtx; ep: Endpoint; host?
   const [run, busy, error] = useAction();
   const ref = useRef<HTMLElement>(null);
   useEffect(() => {
+    const opener = document.activeElement;
     ref.current?.querySelector("input")?.focus();
+    return () => {
+      if (opener instanceof HTMLElement && opener.isConnected) opener.focus({ preventScroll: true });
+    };
+  }, []);
+  useEffect(() => {
     const key = (e: KeyboardEvent) => e.key === "Escape" && !asking && onClose();
     addEventListener("keydown", key);
     return () => removeEventListener("keydown", key);

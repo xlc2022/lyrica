@@ -11,6 +11,7 @@ import { isPublic } from "../src/fetch/guard.ts";
 import { civitai, huggingFace, modelScope } from "../src/fetch/hubs.ts";
 import { Net } from "../src/fetch/net.ts";
 import { fetchServer } from "../src/fetch/server.ts";
+import { Folders, MARKER } from "../src/folders.ts";
 import { ggufBytes } from "../src/gguf.ts";
 import { Runtime } from "../src/runtime.ts";
 import { Scheduler } from "../src/scheduler.ts";
@@ -23,17 +24,25 @@ afterEach(async () => {
   for (const o of open.splice(0)) await o.close();
 });
 
-async function stack(opts: Parameters<typeof fakeHub>[0] = {}, updates?: ConstructorParameters<typeof Downloads>[0]["updates"]) {
+async function stack(opts: Parameters<typeof fakeHub>[0] = {}, updates?: ConstructorParameters<typeof Downloads>[0]["updates"], extra?: string) {
   const hub = await fakeHub(opts);
   // The hub serves a real GGUF header, so the scan finds a model.
   hub.files["model-Q4_K_M.gguf"] = Buffer.concat([ggufBytes({ "general.architecture": "llama", "llama.context_length": 4096, "general.basename": "Tiny", "tokenizer.ggml.model": "gpt2" }), Buffer.alloc(1000)]);
   open.push(hub);
   const models = mkdtempSync(join(tmpdir(), "lyrica-dl-models-"));
+  const folders = new Folders([{ name: "Main", dir: models, hostPath: models }]);
+  if (extra) {
+    mkdirSync(join(extra, "lyrica"));
+    writeFileSync(join(extra, "lyrica", MARKER), extra);
+    folders.list.push({ name: "ssd", dir: extra, hostPath: extra });
+  }
   const lines: string[] = [];
   const log = (event: string, fields?: object) => void lines.push(JSON.stringify({ event, ...fields }));
   const net = new Net({ allowed: (a) => a === "127.0.0.1" || a === "::1" || isPublic(a), ca: hub.ca });
   const downloader = new Downloader({
-    models, data: mkdtempSync(join(tmpdir(), "lyrica-dl-data-")), net,
+    // In compose only host-api knows the main folder's path on the machine. Fetch sees /models.
+    models, folders: new Folders([{ ...folders.main, hostPath: "/models" }, ...folders.list.slice(1)]),
+    data: mkdtempSync(join(tmpdir(), "lyrica-dl-data-")), net,
     hubs: { huggingface: huggingFace(net, hub.base), modelscope: modelScope(net, hub.base), civitai: civitai(net, hub.base) }, log, free: () => 1e12,
   });
   let callers = ["127.0.0.1"];
@@ -47,7 +56,7 @@ async function stack(opts: Parameters<typeof fakeHub>[0] = {}, updates?: Constru
   const gpus = new FakeGpus([24]);
   const backend = new FakeBackend(gpus);
   const scheduler = new Scheduler({ monitor: gpus, backends: { llamacpp: backend, vllm: backend }, state: h.host.state, log });
-  h.host.runtime = new Runtime({ scheduler, modelsDir: models, state: h.host.state, log });
+  h.host.runtime = new Runtime({ scheduler, modelsDir: models, folders, state: h.host.state, log });
   h.host.downloads = new Downloads({ url: fetchUrl, runtime: h.host.runtime, log, ...(updates ? { updates } : {}) });
   await h.host.downloads.start();
   await h.host.runtime.start();
@@ -108,6 +117,73 @@ describe("downloads through host-api", () => {
     await s.api("/host/v1/downloads", { body: { source: "url", url: "https://192.168.1.20/model.gguf" } });
     const [lan] = await finished(s.api);
     expect(lan).toMatchObject({ state: "failed", error: "192.168.1.20 is a private or local address, which downloads may not use." });
+  });
+
+  it("keeps the scanned drive for the preview and every shard, even after rescanning between deletions", async () => {
+    const ssd = mkdtempSync(join(tmpdir(), "lyrica-dl-extra-"));
+    const asked: string[] = [];
+    const updates = { deleteFile: async (file: string, _wait: number, root?: string) => {
+      expect(root).toBe(ssd);
+      asked.push(file);
+      unlinkSync(join(ssd, file));
+    } } as unknown as Updates;
+    const s = await stack({}, updates, ssd);
+    const scan = () => s.api("/host/v1/scan", { method: "POST" });
+    const api = (id: string) => `/host/v1/models/files?model=${encodeURIComponent(id)}`;
+    const header = ggufBytes({ "general.architecture": "llama", "tokenizer.ggml.model": "gpt2", "split.count": 2 });
+    // Main has an unrelated second shard. Exercise both the updater and the fetch service.
+    for (const prefix of ["", "lyrica/"]) {
+      const first = prefix + "Atlas-00001-of-00002.gguf", second = prefix + "Atlas-00002-of-00002.gguf";
+      mkdirSync(join(s.models, "lyrica"), { recursive: true });
+      writeFileSync(join(s.models, second), "other");
+      writeFileSync(join(ssd, first), header);
+      writeFileSync(join(ssd, second), Buffer.alloc(512));
+      await scan();
+      const { files, folder, preview } = (await s.api(api(first))).body;
+      expect(folder).toBe("ssd");
+      expect(files[1]).toMatchObject({ path: second, size: 512 });
+      expect((await s.api(api(first), { method: "DELETE" })).status).toBe(403);
+      const result = await s.api(api(first) + "&preview=" + preview, { method: "DELETE" });
+      expect(result.body.deleted).toEqual([first, second]);
+      expect(readFileSync(join(s.models, second), "utf8")).toBe("other");
+      expect(existsSync(join(ssd, second))).toBe(false);
+    }
+    expect(asked).toEqual(["Atlas-00001-of-00002.gguf", "Atlas-00002-of-00002.gguf"]);
+    // Reverse the drives. If the scanner switches to another copy, confirm it separately.
+    const main = "lyrica/Atlas-00001-of-00002.gguf", last = "lyrica/Atlas-00002-of-00002.gguf";
+    writeFileSync(join(ssd, main), header);
+    writeFileSync(join(ssd, last), "extra");
+    await scan();
+    const before = (await s.api(api(main))).body.preview;
+    writeFileSync(join(s.models, main), header);
+    await scan();
+    expect((await s.api(api(main) + "&preview=" + before, { method: "DELETE" })).status).toBe(403);
+    const listed = (await s.api(api(main))).body;
+    expect(listed.folder).toBe("Main");
+    expect((await s.api(api(main) + "&preview=" + listed.preview, { method: "DELETE" })).body.deleted).toEqual([main, last]);
+    expect(readFileSync(join(ssd, last), "utf8")).toBe("extra");
+
+    for (const dir of [ssd, s.models]) mkdirSync(join(dir, "Beryl"));
+    writeFileSync(join(s.models, "Beryl/notes.txt"), "other");
+    writeFileSync(join(ssd, "Beryl/config.json"), JSON.stringify({ architectures: ["LlamaForCausalLM"], model_type: "llama" }));
+    writeFileSync(join(ssd, "Beryl/model.safetensors"), Buffer.alloc(120));
+    await scan();
+    const path = api("Beryl");
+    const { files, preview } = (await s.api(path)).body;
+    expect(files.map((f: { path: string }) => f.path)).toEqual(["Beryl/config.json", "Beryl/model.safetensors"]);
+    // Changing the files invalidates confirmation. A missing drive cannot redirect the delete.
+    writeFileSync(join(ssd, "Beryl/model.safetensors"), Buffer.alloc(256));
+    expect((await s.api(path + "&preview=" + preview, { method: "DELETE" })).status).toBe(403);
+    const again = (await s.api(path)).body.preview;
+    unlinkSync(join(ssd, "lyrica", MARKER));
+    expect((await s.api(path + "&preview=" + again, { method: "DELETE" })).status).toBe(403);
+    expect(asked).toHaveLength(2);
+    expect(readFileSync(join(s.models, "Beryl/notes.txt"), "utf8")).toBe("other");
+    expect(existsSync(join(ssd, "Beryl/model.safetensors"))).toBe(true);
+    writeFileSync(join(ssd, "lyrica", MARKER), ssd);
+    const done = await s.api(path + "&preview=" + again, { method: "DELETE" });
+    expect(done.body.deleted).toEqual(["Beryl/config.json", "Beryl/model.safetensors"]);
+    expect(readFileSync(join(s.models, "Beryl/notes.txt"), "utf8")).toBe("other");
   });
 
   it("lists and deletes a model put in the shared folder by hand, all its shards, through the updater, and nothing else", async () => {

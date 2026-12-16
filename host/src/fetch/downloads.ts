@@ -794,13 +794,13 @@ export class Downloader {
    * Deletes one file inside lyrica/, with no symlink on the way, and its
    * line in the record if it has one.
    */
-  async remove(path: unknown): Promise<string> {
+  async remove(path: unknown, selectedRoot?: string | null): Promise<string> {
     const refuse = (m: string) => new DownloadError(m, 403);
     if (typeof path !== "string" || !path.startsWith("lyrica/") || path.includes("\\") || path.includes("\0")) throw refuse("That path is outside the host's downloads.");
     const parts = path.split("/").slice(1);
     if (parts.some((p) => p === ".." || p === "." || p === "")) throw refuse("That path is outside the host's downloads.");
-    // The first present folder that holds it, as host-api resolves an ID (folders.ts).
-    const folder = this.holder(path);
+    // null selects Main. Only older callers omit the choice and need a path lookup.
+    const folder = selectedRoot === undefined ? this.holder(path) : selectedRoot === null ? this.folders.main : this.folderOf({ root: selectedRoot });
     if (!folder) throw new DownloadError("No such file.", 404);
     const root = this.lyrica(folder);
     const full = resolve(root, ...parts);

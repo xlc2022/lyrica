@@ -697,10 +697,10 @@ export function DownloadText({ ctx }: { ctx: MCtx }) {
             </>}
           </>}
           <ErrorText error={problem || (source === "url" || source === "upload" || source === "starters" ? "" : look.error) || error} />
-          <div className={source === "starters" ? "row dl-foot" : "row"}>
+          <div className={source === "starters" ? "row dl-foot" : "row model-actions"}>
             {source === "starters" && <span className="dl-picked">{pickedStarter ? <><b>{pickedStarter.name}</b><span className="cap"><Size text={size(pickedStarter.size)} /> to download</span></> : <span className="cap">No starter picked</span>}</span>}
-            <button type="button" className="primary" disabled={busy || look.busy} onClick={download}>{source === "upload" ? "Upload" : "Download"}</button>
             <button type="button" onClick={() => { location.hash = back; }}>Cancel</button>
+            <button type="button" className="primary" disabled={busy || look.busy} onClick={download}>{source === "upload" ? "Upload" : "Download"}</button>
           </div>
         </div>
       )}

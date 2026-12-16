@@ -793,6 +793,11 @@ test("the project chat forwards the person's words to a thread, shown as theirs 
   await expect(block).not.toContainText("forwarded from the project chat:");
   if (process.env.SCREENSHOTS) await page.screenshot({ path: `${process.env.SCREENSHOTS}/forwarded-${page.viewportSize()!.width}.png` });
   await noHorizontalScroll(page);
+  if (phone(page)) {
+    for (const selector of [".from-head", ".subnote a", ".from-thread .who a"]) {
+      expect((await page.locator(selector).first().boundingBox())!.height).toBeGreaterThanOrEqual(44);
+    }
+  }
 });
 
 test("a refused suggestion shows as the failed call it is, never as the person's request", async ({ page, baseURL }) => {
