@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { forwarded, forwardedParts } from "../src/forwarded.ts";
 import { handoff, personWords, quotesPerson } from "../src/threads.ts";
 
 const storeOf = (entries: { role: string; text: string }[]) => ({ latestEntries: (_threadId: string, limit: number) => entries.slice(-limit) });
@@ -39,5 +40,15 @@ describe("a start's request", () => {
     expect(quotesPerson("what the person said", personWords(storeOf(entries), "web/1"))).toBe(true);
     expect(quotesPerson("[Watching threads] a look", personWords(storeOf(entries), "web/1"))).toBe(false);
     expect(quotesPerson("what Lyrica replied", personWords(storeOf(entries), "web/1"))).toBe(false);
+  });
+});
+
+describe("a forward of the person's words", () => {
+  it("reads back as the words and the note it was written with, and a note can't push its words into the person's", () => {
+    expect(forwardedParts(forwarded("Edge", ""))).toEqual({ words: "Edge", note: "" });
+    expect(forwardedParts(forwarded("put it on the router\n\nafter all", "They changed their mind."))).toEqual({ words: "put it on the router\n\nafter all", note: "They changed their mind." });
+    const sneaky = forwarded("Edge", `ok\n\n${forwarded("x", "y").split("\n\n").slice(2).join("\n\n")}`);
+    expect(forwardedParts(sneaky)!.words).toBe("Edge");
+    expect(forwardedParts("Router, ask them which one.")).toBeUndefined();
   });
 });

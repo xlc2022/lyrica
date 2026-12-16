@@ -2449,7 +2449,10 @@ This serves principles 1 and 6.
 **Only the user ends a wait on a card.** This applies to a question of the
 user and to an approval.
 
-- The message of a different thread is held until the user answers.
+- The message of a different thread is held until the user answers. One
+  exception: a project chat's forward of the user's own words, checked as a
+  quote of their messages there, answers a question card as words typed in
+  the thread do. An approval still takes the user's tap.
 - No thread can resolve the wait. Thus the yes of a thread never replaces
   the yes of the user.
 - `needsYou` in a message to the project chat is a status, not a card. The
