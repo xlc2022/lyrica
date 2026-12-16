@@ -66,14 +66,17 @@ permissions. A local model can still use a network tool you enable.
 
 Use a server whose operator you trust. The operator can access unlocked
 data. A cloud provider receives the content sent to its models. See
-[storage and model access](docs/architecture.md#privacy-and-the-cloud-boundary).
+[storage and model access](docs/overview.md#privacy-and-the-cloud-boundary).
+
+<a id="one-turn"></a>
 
 ## Architecture
 
 [`lyricad`](docs/daemon.md) serves the web interface, runs conversations
 and manages storage. The optional [model host](host/README.md) runs model
-servers on a GPU machine. The [architecture overview](docs/architecture.md)
-describes how messages, model requests and tool calls move through the system.
+servers on a GPU machine. The [architecture overview](docs/overview.md)
+shows [one turn](docs/overview.md#one-turn), memory and
+[the model host](docs/overview.md#model-hosts).
 
 The software is the **Lyrica harness**. It ships with a default
 [persona](persona/) also named Lyrica. You can change the displayed agent
@@ -92,6 +95,6 @@ npm run build
 ```
 
 Run `npm run evals` for the conversation continuity scenarios. See the
-[repository layout](docs/architecture.md#repository-layout),
+[repository layout](docs/overview.md#repository-layout),
 [design](DESIGN.md), [principles](PRINCIPLES.md),
 [component contracts](docs/contracts.md) and [contribution workflow](docs/workflow.md).
