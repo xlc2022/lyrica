@@ -2,7 +2,7 @@ import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { afterAll, describe, expect, it } from "vitest";
 import { CloudModelForbidden, NoModel } from "../src/index.ts";
-import { RERANK_INSTRUCTION, verdict } from "../src/models/rerank.ts";
+import { RERANK_CHARS, RERANK_INSTRUCTION, rerankAt, rerankPrompt, verdict } from "../src/models/rerank.ts";
 import { withModels } from "./helpers.ts";
 
 const servers: ReturnType<typeof createServer>[] = [];
@@ -76,5 +76,34 @@ describe("reranking", () => {
       await expect(s.models.rerank(ctx, "a quiet diagnosis", ["a quiet note"])).rejects.toThrow();
     }
     expect(s.api.server.heard).toEqual([]);
+  });
+
+  it("keeps a long message's end, where the request usually is, as well as its start", () => {
+    const preamble = Array.from({ length: 300 }, (_, i) => `step${i} ok`).join(" ").slice(0, 2950);
+    const query = /<Query>: ([\s\S]*)\n<Document>/.exec(rerankPrompt(`${preamble}\n\nthe gate code?`, "Gate: the gate code is 4417"))![1]!;
+    expect(query.length).toBeLessThanOrEqual(RERANK_CHARS.message);
+    expect(query.startsWith("step0 ok")).toBe(true);
+    expect(query.endsWith("the gate code?")).toBe(true);
+    // A message within the measured length reaches the judge as it is.
+    expect(rerankPrompt("My basil looks sick", "x")).toContain("<Query>: My basil looks sick\n");
+  });
+
+  it("stops at the first bad answer: no request is started after it, and those under way are aborted", async () => {
+    let started = 0, aborted = 0;
+    const fetch = (async (_url: string, init: RequestInit) => {
+      const n = started++;
+      if (n === 0) return new Response(JSON.stringify({ choices: [{ text: "maybe" }] }), { status: 200 });
+      // The others answer a moment later, unless they are aborted first.
+      const yes = JSON.stringify({ choices: [{ logprobs: { top_logprobs: [{ yes: -0.1, no: -3 }] } }] });
+      return await new Promise<Response>((resolve, reject) => {
+        const timer = setTimeout(() => resolve(new Response(yes, { status: 200 })), 30);
+        init.signal!.addEventListener("abort", () => { clearTimeout(timer); aborted++; reject(init.signal!.reason); });
+      });
+    }) as typeof globalThis.fetch;
+    const t = { fetch, baseUrl: "http://judge/v1", modelId: "Qwen3-Reranker-4B", name: "judge" };
+    await expect(rerankAt(t, "basil", Array.from({ length: 10 }, (_, i) => `memory ${i}`), { timeoutMs: 5_000 })).rejects.toThrow(/didn't answer yes or no/);
+    await new Promise((r) => setTimeout(r, 150));
+    expect(started).toBe(4);
+    expect(aborted).toBe(3);
   });
 });
