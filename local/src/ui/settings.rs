@@ -20,11 +20,30 @@ pub struct Drawer {
 }
 
 pub struct PairForm {
-    pub address: String,
+    /// One per line (or apart by spaces or commas), tried in order.
+    pub addresses: String,
     pub code: String,
     pub name: String,
     pub busy: bool,
     pub error: Option<String>,
+    /// Pair again: the host's pin being replaced, its addresses kept.
+    pub again: Option<(String, String)>,
+    /// Paired: the fingerprint, shown before the dialog closes.
+    pub done: Option<String>,
+}
+
+impl PairForm {
+    fn new(addresses: String, again: Option<(String, String)>) -> Self {
+        Self {
+            addresses,
+            code: String::new(),
+            name: format!("Lyrica Local on {}", host::machine_name()),
+            busy: false,
+            error: None,
+            again,
+            done: None,
+        }
+    }
 }
 
 #[derive(Default)]
@@ -44,20 +63,48 @@ pub fn paired(s: &mut Session, rt: &tokio::runtime::Runtime, waker: &Waker, r: R
     match r {
         Ok(pin) => {
             let fp = pin.fingerprint.clone();
+            // Pair again with a host whose key changed: its tasks follow the new pin.
+            let old = form.again.as_ref().map(|(f, _)| f.clone()).filter(|f| *f != fp);
             let saved = s.store.update(|st| {
-                st.hosts.retain(|h| h.fingerprint != fp);
+                st.hosts.retain(|h| h.fingerprint != fp && Some(&h.fingerprint) != old.as_ref());
                 st.hosts.push(pin.clone());
+                if let Some(old) = &old {
+                    for r in st.settings.tasks.values_mut().filter(|r| r.host == *old) {
+                        r.host = fp.clone();
+                    }
+                }
             });
             match saved.map_err(|e| e.to_string()).and_then(|_| Host::new(&s.id, pin).map_err(|e| e.to_string())) {
                 Ok(host) => {
+                    if let Some(old) = &old {
+                        s.hosts.remove(old);
+                    }
                     s.hosts.insert(fp.clone(), HostView { host, status: None, models: vec![], recipes: vec![] });
-                    s.settings.pair = None;
+                    form.done = Some(fp.clone());
                     super::refresh(rt, waker, s, &fp);
                 }
                 Err(e) => form.error = Some(e),
             }
         }
         Err(e) => form.error = Some(e),
+    }
+}
+
+/// A host's state as a dot, a word and a tooltip, as Settings → Hosts
+/// and the sidebar's foot show it.
+pub fn host_state(status: &Option<Result<serde_json::Value, String>>) -> (w::Dot, &'static str, String) {
+    match status {
+        None => (w::Dot::Idle, "Checking", String::new()),
+        Some(Ok(v)) if v["state"] == "running" => (w::Dot::Up, shared::host_state("running"), String::new()),
+        Some(Ok(v)) => {
+            let state = v["state"].as_str().unwrap_or("");
+            match state {
+                "restarting" => (w::Dot::Info, shared::host_state(state), String::new()),
+                "pausing" => (w::Dot::Away, shared::host_state(state), String::new()),
+                _ => (w::Dot::Away, shared::host_state("paused"), state.to_string()),
+            }
+        }
+        Some(Err(e)) => (w::Dot::Down, shared::host_state("unreachable"), e.clone()),
     }
 }
 
@@ -229,23 +276,15 @@ pub fn drawer(app: &mut App, ui: &mut Ui) -> bool {
                                 if ui.button("Read its models").clicked() {
                                     refresh = true;
                                 }
+                                if ui.button(shared::pairing("pairAgain")).clicked() {
+                                    let pin = &s.hosts[fp].host.pin;
+                                    s.settings.pair = Some(PairForm::new(pin.addresses.join("\n"), Some((fp.clone(), pin.name.clone()))));
+                                }
                                 if ui.button(RichText::new("Unpair…").color(c.danger)).clicked() {
                                     s.settings.unpair = Some(fp.clone());
                                 }
                             });
-                            let (dot, word, tip) = match &status {
-                                None => (w::Dot::Idle, "Checking", String::new()),
-                                Some(Ok(v)) if v["state"] == "running" => (w::Dot::Up, shared::host_state("running"), String::new()),
-                                Some(Ok(v)) => {
-                                    let state = v["state"].as_str().unwrap_or("");
-                                    match state {
-                                        "restarting" => (w::Dot::Info, shared::host_state(state), String::new()),
-                                        "pausing" => (w::Dot::Away, shared::host_state(state), String::new()),
-                                        _ => (w::Dot::Away, shared::host_state("paused"), state.to_string()),
-                                    }
-                                }
-                                Some(Err(e)) => (w::Dot::Down, shared::host_state("unreachable"), e.clone()),
-                            };
+                            let (dot, word, tip) = host_state(&status);
                             ui.allocate_ui_with_layout(egui::vec2(110.0, theme::TAP.1), Layout::left_to_right(Align::Center), |ui| {
                                 w::status(ui, dot, word)
                             })
@@ -274,13 +313,7 @@ pub fn drawer(app: &mut App, ui: &mut Ui) -> bool {
                     s.settings.still_paired.remove(i);
                 }
                 if w::secondary(ui, Some("plus"), "Pair host…", true).clicked() {
-                    s.settings.pair = Some(PairForm {
-                        address: String::new(),
-                        code: String::new(),
-                        name: format!("Lyrica Local on {}", host::machine_name()),
-                        busy: false,
-                        error: None,
-                    });
+                    s.settings.pair = Some(PairForm::new(String::new(), None));
                 }
                 ui.add_space(14.0);
                 w::eyebrow(ui, "Commands");
@@ -319,38 +352,74 @@ fn dialogs(s: &mut Session, rt: &tokio::runtime::Runtime, waker: &Waker, ui: &mu
     if let Some(f) = s.settings.pair.as_mut() {
         let mut close = false;
         let mut go = false;
+        let models = f.done.as_ref().and_then(|fp| s.hosts.get(fp)).map(|h| h.models.len() + h.recipes.len());
         w::modal(ui, "pair").show(ui.ctx(), |ui| {
             ui.set_width(420.0);
-            w::heading(ui, "Pair host", theme::CHAT);
-            ui.label(w::muted(ui, "Address"));
-            w::field(ui, &mut f.address, "10.0.0.2 or host.tailnet.ts.net", false, 420.0);
-            ui.label(w::muted(ui, "Pairing code"));
-            w::field(ui, &mut f.code, "From the host's dashboard", false, 420.0);
-            ui.label(w::muted(ui, "Name on the host"));
-            w::field(ui, &mut f.name, "", false, 420.0);
+            let heading = match &f.again {
+                Some((_, name)) => format!("Pair {name} again"),
+                None => "Pair host".into(),
+            };
+            w::heading(ui, &heading, theme::CHAT);
+            let list = host::addresses(&f.addresses);
+            ui.add_enabled_ui(!f.busy && f.done.is_none(), |ui| {
+                if f.again.is_some() {
+                    ui.add(egui::Label::new(w::mono(ui, list.join(" · ")).color(c.muted)).wrap());
+                } else {
+                    ui.label(w::muted(ui, shared::pairing("addresses")));
+                    let r = ui.add(
+                        egui::TextEdit::multiline(&mut f.addresses)
+                            .hint_text(w::mono(ui, "192.168.1.40\nblackwell.tailnet.ts.net").color(c.muted))
+                            .font(egui::FontId::monospace(theme::BODY))
+                            .desired_rows(3)
+                            // Ends where the fields under it end.
+                            .desired_width(400.0),
+                    );
+                    w::autofocus(ui, &r);
+                }
+                ui.label(w::muted(ui, shared::pairing("code")));
+                let r = w::field(ui, &mut f.code, "From the host's dashboard", false, 420.0);
+                if f.again.is_some() {
+                    w::autofocus(ui, &r);
+                }
+                if f.again.is_none() {
+                    ui.label(w::muted(ui, "Name on the host"));
+                    w::field(ui, &mut f.name, "", false, 420.0);
+                }
+            });
             if let Some(e) = &f.error {
                 w::error(ui, e);
             }
-            w::actions(ui, |ui| {
-                let ok = !f.busy
-                    && !f.address.trim().is_empty()
-                    && crate::pairing::normalise_code(&f.code).is_some()
-                    && !f.name.trim().is_empty();
-                if w::primary(ui, if f.busy { "Pairing…" } else { "Pair" }, ok).clicked() {
-                    go = true;
+            if let Some(fp) = &f.done {
+                ui.add_space(10.0);
+                w::eyebrow(ui, shared::pairing("fingerprint"));
+                ui.add(egui::Label::new(w::mono(ui, fp)).wrap());
+                if let Some(n) = models {
+                    ui.label(w::muted(ui, if n == 1 { "1 model".to_string() } else { format!("{n} models") }));
                 }
-                if w::cancel(ui) {
-                    close = true;
-                }
-            });
+                w::actions(ui, |ui| {
+                    if w::primary(ui, "Done", true).clicked() {
+                        close = true;
+                    }
+                });
+            } else {
+                w::actions(ui, |ui| {
+                    let ok = !f.busy && !list.is_empty() && crate::pairing::normalise_code(&f.code).is_some() && !f.name.trim().is_empty();
+                    if w::primary(ui, if f.busy { "Pairing…" } else { shared::pairing("pair") }, ok).clicked() {
+                        go = true;
+                    }
+                    if w::cancel(ui) {
+                        close = true;
+                    }
+                });
+            }
         });
         if go {
             f.busy = true;
             f.error = None;
-            let (id, address, code, name) = (s.id.clone(), f.address.trim().to_string(), f.code.clone(), f.name.trim().to_string());
+            let (id, list, code, name) = (s.id.clone(), host::addresses(&f.addresses), f.code.clone(), f.name.trim().to_string());
             let waker = waker.clone();
             rt.spawn(async move {
-                let r = host::pair(&id, &address, &code, &name).await.map_err(|e| e.to_string());
+                let r = host::pair(&id, &list, &code, &name).await.map_err(|e| e.to_string());
                 waker.send(Msg::Paired(r));
             });
         }

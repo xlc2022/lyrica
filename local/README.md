@@ -42,7 +42,7 @@ sound in Rust, so it needs no fontconfig, FreeType or ALSA.
 
 First start asks for a passphrase (any length) and creates
 the store; each later start asks for it again. **Settings → Hosts → Pair
-host…** pairs with a model host by its address and the pairing code its
+host…** pairs with a model host by its addresses and the pairing code its
 dashboard shows (host/PAIRING.md), then **Models** picks a model per task.
 
 ## The folder
@@ -197,7 +197,7 @@ The web interface is the reference. Three things hold the client to it:
 
 | Client control | Client file | Web original |
 |---|---|---|
-| Sidebar: name, New chat, views, chats, row menu | `ui/mod.rs` | `web/src/Shell.tsx` (sidebar, thread menu) |
+| Sidebar: name, New chat, views, Search, chats, rename in place, row menu with R and D, pulsing working dot, hosts' state at the foot, width drag | `ui/sidebar.rs` | `web/src/Shell.tsx` (sidebar, thread menu, Search, `Divider`), the status panel in `web/src/Shell.tsx` |
 | Chat header: title, model picker, Chat actions | `ui/chat.rs` | `web/src/Thread.tsx` header, `ModelBadge` in `web/src/Settings.tsx` |
 | Thinking | `ui/chat.rs` | Thinking in `ThreadSettings`, `web/src/Settings.tsx` |
 | Messages, Markdown, code blocks with Copy, inline pictures | `ui/chat.rs`, `ui/markdown.rs` | `web/src/Messages.tsx`, `web/src/CodeBlock.tsx`, `web/src/CopyButton.tsx`, `.inline-img` in `web/src/app.css` |
@@ -210,7 +210,8 @@ The web interface is the reference. Three things hold the client to it:
 | Settings drawer | `ui/settings.rs` | `DrawerClose`, `DrawerForm` in `web/src/ui.tsx` |
 | Settings → Models (a model per task) | `ui/settings.rs` | Models → Tasks, `web/src/Models.tsx`; `TaskSelect` in `web/src/Settings.tsx` |
 | Settings → Hosts, state words | `ui/settings.rs` | Hosts and endpoints, `stateOf` in `web/src/Models.tsx` |
-| Pair host… | `ui/settings.rs` | Add model host, `web/src/Models.tsx` |
+| Pair host…, Pair again…: Addresses, Pairing code, Fingerprint | `ui/settings.rs`, `host.rs` (`pair`, `addresses`) | `AddHost` in `web/src/Models.tsx` |
+| A model's short name (drops .gguf, .safetensors, .bin) | `ui/mod.rs` (`short`) | `shortModel` in `web/src/ModelLabel.tsx` |
 | Files: Files \| Images \| Videos, Search files, sort, New folder…, crumbs, rows, row menu (Attach to chat, Export…, Copy path, Rename…, Move to…, Delete…), selection bar | `ui/files.rs` | the Files panel, `web/src/Files.tsx`; `SortSelect` in `web/src/MediaTools.tsx` |
 | Dropping files on the window | `ui/mod.rs` (`dropped_here`, `drop_hint`), `ui/files.rs` (`import_dropped`), `dropped.rs` | the Files panel's and the composer's drop, `web/src/Files.tsx`, `web/src/Composer.tsx` |
 | Picture picker (Attach, Edit an image…, Image from the store) | `ui/files.rs` (`pick_picture`) | the composer's image picker, `web/src/Composer.tsx` |
