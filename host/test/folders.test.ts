@@ -63,7 +63,8 @@ it("reports each folder's space, a drive that isn't mounted, and folders on one 
   // Main and nvme2 are on one test file system: one disk number, counted once.
   expect(status[0]!.disk).toBe(1);
   expect(status[1]!.disk).toBe(1);
-  expect(folders.totalFree()).toBe(status[0]!.free);
+  // Other processes write to the same disk between the two reads: near one folder's free space, far from twice it.
+  expect(Math.abs(folders.totalFree()! - status[0]!.free!)).toBeLessThan(256 * 2 ** 20);
   expect(new Folders([{ name: "Main", dir: "/nonexistent-models", hostPath: "/x" }]).status()[0]).toMatchObject({ free: null });
 });
 
