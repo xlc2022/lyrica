@@ -402,14 +402,31 @@ export interface HostStatus {
    */
   systemRam?: { total: number; most: number; allowance: number; used: number; models: { id: string; name?: string; ram: number }[] };
   downloads: { active: number };
+  /** The main models folder alone, from hosts before modelsFolders (host/API.md). */
   modelsFolder: { path: string; free: number };
+  /**
+   * Every models folder, the main one ("Main") first, as paths on the host machine (host/API.md, "Models folders").
+   * `free`/`size` are null for a folder that isn't mounted (`unmounted`); folders on one file system share a `disk`
+   * number. Absent from hosts before this release.
+   */
+  modelsFolders?: HostModelsFolder[];
+  /** Paths two folders hold: the first folder's copy is used. */
+  duplicates?: { path: string; folders: string[] }[];
+  /** "nixos" when the host's NixOS configuration sets the extra folders: they can't be changed from Lyrica. */
+  modelsFoldersSetBy?: "nixos";
   /** API access (host/API.md): the model it serves while on, which the host keeps loaded. */
   apiAccess: { model: string } | null;
 }
 /** GET /api/u/:userId/hosts/:endpointId/status → HostStatus */
 /** POST /api/u/:userId/hosts/:endpointId/pause|resume|restart → HostStatus. A shared host needs an administrator. */
 /** POST /api/u/:userId/hosts/:endpointId/update → HostStatus. Asks the host to update to the release Lyrica runs (409 when it runs none). A shared host needs an administrator. */
-/** POST /api/u/:userId/hosts/:endpointId/models-folder { path } → HostStatus. Asks the host's updater to move it to another models folder, a path on the host machine. A shared host needs an administrator. */
+/** One of a host's models folders (HostStatus.modelsFolders). */
+export interface HostModelsFolder { name: string; path: string; free: number | null; size: number | null; disk?: number; unmounted?: true }
+/**
+ * POST /api/u/:userId/hosts/:endpointId/models-folder { path, extra? } → HostStatus. Asks the host's updater to change
+ * its models folders: `path` the main one, `extra` (when given) the whole list of extra ones as { name, path }, paths on
+ * the host machine. The host pauses, then restarts. A shared host needs an administrator.
+ */
 
 /** A model host's updater (host/API.md, "POST /host/v1/update"). */
 export interface HostUpdate {
@@ -500,23 +517,24 @@ export interface HubTokenInfo { hub: Hub; shared: boolean; last4: string }
 export interface HubTokenInput { token: string; shared?: boolean }
 /** GET /api/u/:userId/hosts/:endpointId/hub/files?source=&repo=&revision= → the host's answer (host/API.md). A shared host needs an administrator. */
 /** POST /api/u/:userId/hosts/:endpointId/downloads → the host's answer. GET lists them (a finished one becomes an offering at once); DELETE …/downloads/:id cancels or clears. */
-export type DownloadInput = { source: Hub; repo: string; revision?: string; files: string[] } | { source: "url"; url: string; sha256?: string };
+/** `folder`: one of the host's models folders by name (HostStatus.modelsFolders); absent, the one with the most free space. Also on UploadInput and the starters' download and install bodies. */
+export type DownloadInput = ({ source: Hub; repo: string; revision?: string; files: string[] } | { source: "url"; url: string; sha256?: string }) & { folder?: string };
 /**
  * POST /api/u/:userId/hosts/:endpointId/uploads → HostDownload: starts an upload of one file from the user's computer, or
  * answers the unfinished one with the same name and size, with what has arrived. A shared host needs an administrator.
  * PUT …/uploads/:uploadId?offset=<bytes>, body application/octet-stream of at most 64 MiB (the web app sends 32 MiB) → HostDownload: the
  * next piece, from `offset`, which must equal `received` (409 otherwise: ask POST again to learn where it stands).
  */
-export interface UploadInput { name: string; size: number }
+export interface UploadInput { name: string; size: number; folder?: string }
 /** GET /api/u/:userId/hosts/:endpointId/images → { recipes, parts by role }, as the host reports them. */
 /** POST /api/u/:userId/hosts/:endpointId/recipes/:recipeId → the host's answer. Confirmed recipes become image offerings. */
 export type RecipeUseFor = "fast" | "quality" | "both";
 /**
- * change { op: "useFor", useFor } saves a recipe's create tiers on the host; absent defaults to both. copy-to { host }
+ * change { op: "useFor", useFor } saves a recipe's create tiers on the host; absent defaults to both. copy-to { host, folder? }
  * copies the model to another host the user manages (host/API.md, "Copying a model to another host") and answers the
  * target's RecipeCopyPlan with `recipe`; with `check` it only plans.
  */
-export type RecipeAction = { do: "confirm" | "ignore" | "download-parts" | "delete" } | { do: "change"; change: Record<string, unknown> & { useFor?: RecipeUseFor } } | { do: "copy"; name: string } | { do: "copy-to"; host: string; check?: boolean };
+export type RecipeAction = { do: "confirm" | "ignore" | "download-parts" | "delete" } | { do: "change"; change: Record<string, unknown> & { useFor?: RecipeUseFor } } | { do: "copy"; name: string } | { do: "copy-to"; host: string; check?: boolean; folder?: string };
 /** Where each of a model's files comes from on the host it is copied to: there already, its hub, the other host, or neither. */
 export interface RecipeCopyPlan {
   placed: { file: string; to: string; how: "here" | "download" | "copy" | "unavailable"; size: number | null; origin: { source: Hub; repo: string; path: string } | null; reason?: string }[];
@@ -3028,6 +3046,8 @@ export interface HostDownload {
   verified: boolean | null;
   error: string | null;
   startedAt: string;
+  /** The extra models folder it goes into, by name (HostStatus.modelsFolders); absent for the main folder. */
+  folder?: string;
   /** An upload lyricad carries from another host, when a model is copied there (RecipeAction copy-to): that host's name. */
   copyFrom?: string;
   /** Why lyricad stopped carrying it; copying the model again carries on. */

@@ -47,9 +47,10 @@ const temporary = (e: unknown) => e instanceof HttpError && (e.status === 0 || e
  * Starts one file's upload on a host, or carries on the unfinished one with its name and size, and sends its pieces in
  * the background. Resolves once the host lists it, so the page can move on to Downloads.
  */
-export async function upload(userId: string, hostId: string, file: File): Promise<HostDownload> {
+export async function upload(userId: string, hostId: string, file: File, folder?: string): Promise<HostDownload> {
   const base = u(userId, "hosts", hostId, "uploads");
-  const first = await post<HostDownload>(base, { name: file.name, size: file.size });
+  // folder: one of the host's models folders by name; absent, the one with the most free space.
+  const first = await post<HostDownload>(base, { name: file.name, size: file.size, ...(folder ? { folder } : {}) });
   const k = key(hostId, first.id);
   if (sending.has(k)) return first;
   const stop = { stopped: false };

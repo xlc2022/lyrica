@@ -1140,6 +1140,83 @@ test("Copy to host… shows where each of a model's files would come from on the
   await page.unrouteAll({ behavior: "ignoreErrors" });
 });
 
+test("a host with several models folders lists them, says which drive isn't mounted, and changes them after asking", async ({ page, baseURL }) => {
+  const userId = await enter(page, baseURL!);
+  const json = (body: unknown) => ({ status: 200, contentType: "application/json", body: JSON.stringify(body) });
+  const shot = async (name: string) => { if (process.env.SCREENSHOTS) await page.screenshot({ path: `${process.env.SCREENSHOTS}/models-folders-${name}-${page.viewportSize()!.width}.png`, fullPage: true }); };
+  const T = 2 ** 40;
+  let nixos = false;
+  const status = () => ({
+    name: "box", version: "0.9.0", fingerprint: "SHA256:aaaa", state: "running", gpus: [], downloads: { active: 0 }, update: { available: true, state: "idle" },
+    modelsFolder: { path: "/srv/models", free: T / 2 },
+    modelsFolders: [
+      { name: "Main", path: "/srv/models", free: T / 2, size: T },
+      { name: "nvme2", path: "/mnt/nvme2/models", free: 1.5 * T, size: 2 * T },
+      { name: "nvme3", path: "/mnt/nvme3/models", free: null, size: null, unmounted: true },
+    ],
+    ...(nixos ? { modelsFoldersSetBy: "nixos" } : {}),
+  });
+  await page.route(/\/api\/u\/[^/]+\/models\/page$/, async (route) => {
+    const real = await (await fetchReal(route)).json() as { endpoints: Record<string, unknown>[]; hosts: unknown[] };
+    const local = real.endpoints.find((e) => e.kind === "local")!;
+    real.endpoints.push({ ...local, id: "ep-box", name: "box", api: "host", addresses: ["box.lan:7236"], fingerprint: "SHA256:aaaa", state: "up", shared: false, models: [] });
+    real.hosts.push({ endpointId: "ep-box", status: status() });
+    await route.fulfill(json(real));
+  });
+  const asked: unknown[] = [];
+  await page.route(/\/api\/u\/[^/]+\/hosts\/ep-box\/models-folder$/, async (route) => {
+    asked.push(route.request().postDataJSON());
+    await route.fulfill(json(status()));
+  });
+  await page.goto(`/#/u/${userId}/models/hosts`);
+  const card = page.locator("article.host[data-endpoint=ep-box]");
+  // The main folder, the others as +2, and free space over the mounted ones.
+  await expect(card.locator(".host-facts")).toContainText("models folders/srv/models+2");
+  await expect(card.locator(".host-facts")).toContainText("nvme3  /mnt/nvme3/models  not mounted·2.00 TB free");
+  await expect(card.getByRole("note")).toHaveText("Models folder nvme3 not mounted at /mnt/nvme3/models. Mount the drive, then restart the host.");
+  await shot("card");
+
+  await card.getByRole("button", { name: "Edit" }).click();
+  const drawer = page.getByRole("complementary", { name: "Edit box" });
+  const folders = drawer.getByRole("group", { name: "Models folders" });
+  await expect(folders.getByLabel("Path of Main")).toHaveValue("/srv/models");
+  await expect(folders).toContainText("not mounted");
+  await shot("drawer");
+  await folders.getByRole("button", { name: "Remove nvme3" }).click();
+  await folders.getByLabel("Name of nvme2").fill("fast");
+  await folders.getByRole("button", { name: "Add folder" }).click();
+  await expect(folders.getByRole("note")).toHaveText("Each path starts with /.");
+  await folders.getByLabel("Path of new folder").fill("/mnt/nvme4/models");
+  await expect(folders.getByRole("note")).toHaveText("Each extra folder needs a name.");
+  await folders.getByLabel("Name of new folder").fill("fast");
+  await expect(folders.getByRole("note")).toHaveText("Two folders are named fast.");
+  await expect(drawer.getByRole("button", { name: "Save" })).toBeDisabled();
+  await folders.getByLabel("Name of fast").last().fill("nvme4");
+  await drawer.getByRole("button", { name: "Save" }).click();
+  const ask = page.getByRole("dialog");
+  await expect(ask.getByRole("heading")).toHaveText("Change the models folders of box?");
+  await expect(ask).toContainText("This will add nvme4, remove nvme3 and rename nvme2 to fast. Models only in a folder that goes will leave every list. The host will pause once running jobs finish, then restart. No files will move.");
+  await shot("dialog");
+  await ask.getByRole("button", { name: "Change" }).click();
+  await expect.poll(() => asked).toEqual([{ path: "/srv/models", extra: [{ name: "fast", path: "/mnt/nvme2/models" }, { name: "nvme4", path: "/mnt/nvme4/models" }] }]);
+
+  // Download pages pick a folder, or the one with the most free space.
+  await page.goto(`/#/u/${userId}/models/downloads/text`);
+  const folder = page.getByLabel("Folder");
+  await expect(folder.locator("option")).toHaveText(["Most free space", "Main · 512.0 GB free", "nvme2 · 1.50 TB free"]);
+  await shot("download");
+  await noHorizontalScroll(page);
+
+  // On NixOS the module sets them: Edit shows them read-only.
+  nixos = true;
+  await page.goto(`/#/u/${userId}/models/hosts`);
+  await card.getByRole("button", { name: "Edit" }).click();
+  await expect(folders.getByLabel("Path of nvme2")).toBeDisabled();
+  await expect(folders.getByRole("button", { name: "Add folder" })).toHaveCount(0);
+  await expect(folders).toContainText("Set by services.lyrica-host.modelsDir and extraModelsDirs on the host.");
+  await noHorizontalScroll(page);
+});
+
 test("a host card has one facts line and Pause, Edit and ⋯; Edit opens a drawer that moves the models folder after asking, and Pair again… is a page", async ({ page, baseURL }) => {
   const userId = await enter(page, baseURL!);
   const json = (body: unknown) => ({ status: 200, contentType: "application/json", body: JSON.stringify(body) });
@@ -1181,13 +1258,13 @@ test("a host card has one facts line and Pause, Edit and ⋯; Edit opens a drawe
   await drawer.getByRole("button", { name: "Save" }).click();
   const ask = page.getByRole("dialog");
   await shot("dialog");
-  await expect(ask.getByRole("heading")).toHaveText("Move box to another models folder?");
-  await expect(ask).toContainText("restarts on /mnt/big/models");
+  await expect(ask.getByRole("heading")).toHaveText("Change the models folders of box?");
+  await expect(ask).toContainText("This will move the main folder to /mnt/big/models. Models only in a folder that goes will leave every list.");
   await ask.getByRole("button", { name: "Cancel" }).click();
   expect(asked).toEqual([]);
   await drawer.getByRole("button", { name: "Save" }).click();
-  await ask.getByRole("button", { name: "Move" }).click();
-  await expect(card.locator(".status-word")).toHaveText("Moving");
+  await ask.getByRole("button", { name: "Change" }).click();
+  await expect(card.locator(".status-word")).toHaveText("Changing folders");
   await shot("moving");
   expect(asked).toEqual([{ path: "/mnt/big/models" }]);
   await expect(drawer).toHaveCount(0);
@@ -1199,7 +1276,7 @@ test("a host card has one facts line and Pause, Edit and ⋯; Edit opens a drawe
   // A failed move says why.
   update = { available: true, state: "failed", models: "/etc", error: "a system folder" };
   await page.reload();
-  await expect(card.getByRole("note")).toHaveText("Moving to /etc failed: it's one of the system's folders.");
+  await expect(card.getByRole("note")).toHaveText("Folder change failed: a folder is one of the system's folders.");
   await shot("failed");
 
   // Pair again… is a page of its own for that host: only the code, then the fingerprint.

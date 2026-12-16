@@ -377,7 +377,9 @@ export class Images {
       if (!starter) throw notFound("No such starter.");
       // Installing a starter again returns its recipe, and downloads only what's still missing.
       const { recipe, toDownload } = this.book.fromStarter(starter, (p) => this.have(p), (p) => this.downloading(p));
-      const downloads = await this.download(toDownload, req);
+      const body = await readJson(req);
+      onlyFields(body, ["folder"]);
+      const downloads = await this.download(toDownload, req, body.folder);
       sendJson(res, 200, { recipe: this.describe(recipe, files), downloads });
       return true;
     }
@@ -750,7 +752,8 @@ export class Images {
     return made;
   }
 
-  private async download(parts: { source: string; repo: string; path: string; sha256: string }[], req: IncomingMessage): Promise<unknown[]> {
+  /** Downloads parts into the models folder named, or the one with the most free space (docs/briefs/models-folders.md). */
+  private async download(parts: { source: string; repo: string; path: string; sha256: string }[], req: IncomingMessage, folder?: unknown): Promise<unknown[]> {
     if (!parts.length) return [];
     if (!this.downloads) throw new HostError(503, "unavailable", "The download service isn't running.");
     // Hugging Face's or ModelScope's token, and Civitai's apart: each goes only to its own hub's parts.
@@ -770,7 +773,7 @@ export class Images {
           if (p.sha256 && f.sha256 && f.sha256 !== p.sha256) throw new HostError(403, "refused", `${p.path} on the hub isn't the known-good file.`);
         }
       }
-      const res = await this.downloads.request({ source, repo, files: group.map((p) => p.path) }, token);
+      const res = await this.downloads.request({ source, repo, files: group.map((p) => p.path), ...(folder === undefined ? {} : { folder }) }, token);
       made.push(...res.downloads);
     }
     return made;
@@ -784,7 +787,7 @@ export class Images {
    */
   private async importRecipe(req: IncomingMessage, res: ServerResponse, files: Set<string>): Promise<boolean> {
     const body = await readJson(req, WORKFLOW_LIMIT);
-    onlyFields(body, ["recipe", "workflow", "files", "check"]);
+    onlyFields(body, ["recipe", "workflow", "files", "check", "folder"]);
     const b = readBundle(body);
     const templates = this.book.templates;
     const w = b.workflow;
@@ -826,7 +829,7 @@ export class Images {
     }
     for (const group of groups.values()) {
       try {
-        downloads.push(...(await this.download(group.map((p) => ({ ...p.origin!, sha256: p.sha256 ?? "" })), req)));
+        downloads.push(...(await this.download(group.map((p) => ({ ...p.origin!, sha256: p.sha256 ?? "" })), req, body.folder)));
       } catch {
         for (const p of group) switchToCopy(p);
       }

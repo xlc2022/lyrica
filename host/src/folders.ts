@@ -108,10 +108,10 @@ export class Folders {
   }
 
   /** Each folder's free and total bytes; folders on one file system share a `disk` number. */
-  status(): { name: string; path: string; free: number | null; size: number | null; disk?: number; missing?: true }[] {
+  status(): { name: string; path: string; free: number | null; size: number | null; disk?: number; unmounted?: true }[] {
     const devices = new Map<number, number>();
     const rows = this.list.map((f) => {
-      if (!this.present(f)) return { name: f.name, path: f.hostPath, free: null, size: null, missing: true as const, dev: -1 };
+      if (!this.present(f)) return { name: f.name, path: f.hostPath, free: null, size: null, unmounted: true as const, dev: -1 };
       try {
         const s = statfsSync(f.dir);
         return { name: f.name, path: f.hostPath, free: s.bavail * s.bsize, size: s.blocks * s.bsize, dev: statSync(f.dir).dev };

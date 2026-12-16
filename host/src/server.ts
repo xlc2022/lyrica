@@ -262,8 +262,10 @@ export class Host {
       // Hugging Face's token, when Lyrica sends one, goes only to Hugging Face.
       const t = req.headers["x-hub-token"];
       const token = typeof t === "string" && t ? t : undefined;
+      const body = await readJson(req);
+      onlyFields(body, ["folder"]);
       const files = starterFiles(s, await this.downloads.list("huggingface", s.repo, s.revision, token));
-      const made = files.length ? await this.downloads.request({ source: "huggingface", repo: s.repo, revision: s.revision, files }, token) : { downloads: [] };
+      const made = files.length ? await this.downloads.request({ source: "huggingface", repo: s.repo, revision: s.revision, files, ...(body.folder === undefined ? {} : { folder: body.folder }) }, token) : { downloads: [] };
       this.opts.log("starter downloading", { starter: s.id, files: files.length });
       return sendJson(res, 202, made);
     }

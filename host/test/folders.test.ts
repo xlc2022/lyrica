@@ -55,11 +55,11 @@ it("resolves an ID in whichever folder holds it, first folder first, and never i
   expect(objects.duplicates).toEqual([{ path: "both.gguf", folders: ["Main", "nvme2"] }]);
 });
 
-it("reports each folder's space, a missing drive, and folders on one file system once in the total", () => {
+it("reports each folder's space, a drive that isn't mounted, and folders on one file system once in the total", () => {
   const { folders } = drives();
   const status = folders.status();
   expect(status.map((s) => s.name)).toEqual(["Main", "nvme2", "nvme3"]);
-  expect(status[2]).toEqual({ name: "nvme3", path: "/mnt/nvme3/models", free: null, size: null, missing: true });
+  expect(status[2]).toEqual({ name: "nvme3", path: "/mnt/nvme3/models", free: null, size: null, unmounted: true });
   // Main and nvme2 are on one test file system: one disk number, counted once.
   expect(status[0]!.disk).toBe(1);
   expect(status[1]!.disk).toBe(1);
@@ -111,7 +111,7 @@ it("serves a model on an extra drive from there, under the same ID, and lists th
   expect(readFileSync(join(serving, "llamacpp.ini"), "utf8")).toContain(`[chat/Big-Q4_K_M.gguf]\nmodel = ${extra}/chat/Big-Q4_K_M.gguf\n`);
 
   const status = await h.host.status();
-  expect(status.modelsFolders.map((f) => [f.name, f.missing ?? false])).toEqual([["Main", false], ["nvme2", false], ["nvme3", true]]);
+  expect(status.modelsFolders.map((f) => [f.name, f.unmounted ?? false])).toEqual([["Main", false], ["nvme2", false], ["nvme3", true]]);
   expect(status.duplicates).toEqual([{ path: "chat/Both-Q4_K_M.gguf", folders: ["Main", "nvme2"] }]);
   expect(h.host.runtime.models.filter((m) => m.id === "chat/Both-Q4_K_M.gguf").map((m) => h.host.runtime!.describe(m).folder)).toEqual(["Main"]);
 });
