@@ -321,7 +321,7 @@ pub fn ui(s: &mut Session, ui: &mut Ui, folder: &Path) {
                     let empty = if !v.search.trim().is_empty() {
                         "Nothing matches."
                     } else {
-                        ["No files. Drop files here or use Import….", "No images.", "No videos."][v.tab]
+                        ["No files. Drop files here, or use Import…", "No images.", "No videos."][v.tab]
                     };
                     ui.label(w::muted(ui, empty));
                 });
@@ -329,7 +329,7 @@ pub fn ui(s: &mut Session, ui: &mut Ui, folder: &Path) {
                 act = rows(ui, &store, v, &list);
             } else {
                 let paths: Vec<String> = list.iter().map(|e| e.path.clone()).collect();
-                if let Some(p) = grid(ui, &store, &paths, Some(&mut v.selected), 150.0) {
+                if let Some(p) = grid(ui, &store, &paths, Some(&mut v.selected), 150.0, 24.0) {
                     act = Some(Act::Open(p));
                 }
             }
@@ -412,90 +412,93 @@ fn rows(ui: &mut Ui, store: &Store, v: &mut FilesView, list: &[Entry]) -> Option
     let row_h = 40.0;
     ScrollArea::vertical().auto_shrink([false, false]).show_rows(ui, row_h, list.len(), |ui, range| {
         egui::Frame::new().inner_margin(egui::Margin::symmetric(16, 0)).show(ui, |ui| {
+            ui.spacing_mut().item_spacing.y = 0.0;
             for i in range {
                 let e = &list[i];
-                let (rect, r) = ui.allocate_exact_size(vec2(ui.available_width(), row_h), egui::Sense::click());
-                let picked = v.selected.contains(&e.path);
-                let hovered = r.hovered() || ui.rect_contains_pointer(rect);
-                if picked {
-                    ui.painter().rect_filled(rect, 8, c.selected);
-                } else if hovered {
-                    ui.painter().rect_filled(rect, 8, c.hover);
-                }
-                let thumb = egui::Rect::from_min_size(rect.min + vec2(10.0, 8.0), vec2(24.0, 24.0));
-                let pic = !e.dir && crate::tools::mime(&e.path).starts_with("image/");
-                match pic.then(|| super::viewer::image(ui, store, &e.path)).flatten() {
-                    Some(img) => {
-                        ui.put(thumb, img.fit_to_exact_size(thumb.size()).corner_radius(4));
+                // Ids from the path: hover-only icons would shift positional ones, and an open menu with them.
+                ui.push_id(e.path.as_str(), |ui| {
+                    let (rect, r) = ui.allocate_exact_size(vec2(ui.available_width(), row_h), egui::Sense::click());
+                    let picked = v.selected.contains(&e.path);
+                    let hovered = r.hovered() || ui.rect_contains_pointer(rect);
+                    if picked {
+                        ui.painter().rect_filled(rect, 8, c.selected);
+                    } else if hovered {
+                        ui.painter().rect_filled(rect, 8, c.hover);
                     }
-                    None => crate::icons::paint(
-                        ui,
-                        egui::Rect::from_center_size(thumb.center(), vec2(16.0, 16.0)),
-                        if e.dir { "folder" } else { "file" },
-                        c.muted,
-                    ),
-                }
-                let right = rect.right();
-                let name_w = (right - 230.0 - (rect.left() + 44.0)).max(40.0);
-                let mut job = egui::text::LayoutJob::simple_singleline(e.name.clone(), egui::FontId::proportional(theme::BODY), c.fg);
-                job.wrap = egui::text::TextWrapping::truncate_at_width(name_w);
-                let g = ui.fonts_mut(|f| f.layout_job(job));
-                ui.painter().galley(rect.min + vec2(44.0, (row_h - g.size().y) / 2.0), g, c.fg);
-                if e.modified > 0 {
+                    let thumb = egui::Rect::from_min_size(rect.min + vec2(10.0, 8.0), vec2(24.0, 24.0));
+                    let pic = !e.dir && crate::tools::mime(&e.path).starts_with("image/");
+                    match pic.then(|| super::viewer::image(ui, store, &e.path)).flatten() {
+                        Some(img) => cover(ui, img, thumb, 4),
+                        None => crate::icons::paint(
+                            ui,
+                            egui::Rect::from_center_size(thumb.center(), vec2(16.0, 16.0)),
+                            if e.dir { "folder" } else { "file" },
+                            c.muted,
+                        ),
+                    }
+                    let right = rect.right();
+                    let name_w = (right - 230.0 - (rect.left() + 44.0)).max(40.0);
+                    let mut job = egui::text::LayoutJob::simple_singleline(e.name.clone(), egui::FontId::proportional(theme::BODY), c.fg);
+                    job.wrap = egui::text::TextWrapping::truncate_at_width(name_w);
+                    let g = ui.fonts_mut(|f| f.layout_job(job));
+                    ui.painter().galley(rect.min + vec2(44.0, (row_h - g.size().y) / 2.0), g, c.fg);
+                    if e.modified > 0 {
+                        ui.painter().text(
+                            egui::pos2(right - 220.0, rect.center().y),
+                            egui::Align2::RIGHT_CENTER,
+                            w::when(e.modified),
+                            egui::FontId::monospace(theme::META),
+                            c.muted,
+                        );
+                    }
                     ui.painter().text(
-                        egui::pos2(right - 220.0, rect.center().y),
+                        egui::pos2(right - 134.0, rect.center().y),
                         egui::Align2::RIGHT_CENTER,
-                        w::when(e.modified),
+                        w::bytes(e.size),
                         egui::FontId::monospace(theme::META),
                         c.muted,
                     );
-                }
-                ui.painter().text(
-                    egui::pos2(right - 134.0, rect.center().y),
-                    egui::Align2::RIGHT_CENTER,
-                    w::bytes(e.size),
-                    egui::FontId::monospace(theme::META),
-                    c.muted,
-                );
-                if hovered {
-                    let at = |x: f32| egui::Rect::from_center_size(egui::pos2(right - x, rect.center().y), vec2(32.0, 32.0));
-                    if ui.put(at(107.0), |ui: &mut Ui| w::quiet_icon(ui, "edit", "Rename…", true)).clicked() {
-                        act = Some(Act::Rename(e.path.clone()));
-                    }
-                    if ui.put(at(70.0), |ui: &mut Ui| w::quiet_icon_in(ui, "trash", "Delete…", true, Some(c.danger))).clicked() {
-                        act = Some(Act::Delete(vec![e.path.clone()]));
-                    }
-                }
-                let more = ui
-                    .put(egui::Rect::from_center_size(egui::pos2(right - 24.0, rect.center().y), vec2(32.0, 32.0)), |ui: &mut Ui| {
-                        w::icon_button(ui, "more", "File actions")
+                    // ⋯ comes before the hover-only icons, so its id (and its open menu) holds.
+                    let more = ui
+                        .put(egui::Rect::from_center_size(egui::pos2(right - 24.0, rect.center().y), vec2(32.0, 32.0)), |ui: &mut Ui| {
+                            w::icon_button(ui, "more", "File actions")
+                        });
+                    egui::Popup::menu(&more).show(|ui| {
+                        act = act.take().or(entry_menu(ui, e));
                     });
-                egui::Popup::menu(&more).show(|ui| {
-                    act = act.take().or(entry_menu(ui, e));
-                });
-                r.context_menu(|ui| {
-                    act = act.take().or(entry_menu(ui, e));
-                });
-                if r.clicked() {
-                    let m = ui.input(|i| i.modifiers);
-                    if m.shift
-                        && let Some(a) = v.anchor.clone()
-                    {
-                        let (from, to) = (list.iter().position(|x| x.path == a).unwrap_or(i), i);
-                        for x in &list[from.min(to)..=from.max(to)] {
-                            v.selected.insert(x.path.clone());
+                    if hovered {
+                        let at = |x: f32| egui::Rect::from_center_size(egui::pos2(right - x, rect.center().y), vec2(32.0, 32.0));
+                        if ui.put(at(107.0), |ui: &mut Ui| w::quiet_icon(ui, "edit", "Rename…", true)).clicked() {
+                            act = Some(Act::Rename(e.path.clone()));
                         }
-                    } else if m.command {
-                        if !v.selected.remove(&e.path) {
-                            v.selected.insert(e.path.clone());
+                        if ui.put(at(70.0), |ui: &mut Ui| w::quiet_icon_in(ui, "trash", "Delete…", true, Some(c.danger))).clicked() {
+                            act = Some(Act::Delete(vec![e.path.clone()]));
                         }
-                        v.anchor = Some(e.path.clone());
-                    } else if e.dir {
-                        act = Some(Act::Enter(e.path.clone()));
-                    } else {
-                        act = Some(Act::Open(e.path.clone()));
                     }
-                }
+                    r.context_menu(|ui| {
+                        act = act.take().or(entry_menu(ui, e));
+                    });
+                    if r.clicked() {
+                        let m = ui.input(|i| i.modifiers);
+                        if m.shift
+                            && let Some(a) = v.anchor.clone()
+                        {
+                            let (from, to) = (list.iter().position(|x| x.path == a).unwrap_or(i), i);
+                            for x in &list[from.min(to)..=from.max(to)] {
+                                v.selected.insert(x.path.clone());
+                            }
+                        } else if m.command {
+                            if !v.selected.remove(&e.path) {
+                                v.selected.insert(e.path.clone());
+                            }
+                            v.anchor = Some(e.path.clone());
+                        } else if e.dir {
+                            act = Some(Act::Enter(e.path.clone()));
+                        } else {
+                            act = Some(Act::Open(e.path.clone()));
+                        }
+                    }
+                });
             }
         });
     });
@@ -552,7 +555,7 @@ fn selection_bar(ui: &mut Ui, c: &crate::theme::Palette, v: &mut FilesView) -> O
                         if w::icon_button_sm(ui, "close", "Clear the selection").clicked() {
                             v.selected.clear();
                         }
-                        if w::secondary(ui, None, &format!("Delete {}…", paths.len()), true).clicked() {
+                        if w::danger_link(ui, &format!("Delete {}…", paths.len())).clicked() {
                             act = Some(Act::Delete(paths.clone()));
                         }
                         if w::secondary(ui, None, "Move to…", true).clicked() {
@@ -571,31 +574,37 @@ fn selection_bar(ui: &mut Ui, c: &crate::theme::Palette, v: &mut FilesView) -> O
     act
 }
 
-/// Square tiles of pictures (or clips) on one grid, each fitted and
-/// centred, the name on hover (the web's `MediaGrid`). Ctrl-click picks a
+/// Square tiles of pictures (or clips) on one grid, each cropped to fill
+/// its tile, the name on hover (the web's `MediaGrid`). Ctrl-click picks a
 /// tile when `selected` is given; a click returns the path to open.
-pub fn grid(ui: &mut Ui, store: &Store, paths: &[String], mut selected: Option<&mut BTreeSet<String>>, tile: f32) -> Option<String> {
+pub fn grid(
+    ui: &mut Ui,
+    store: &Store,
+    paths: &[String],
+    mut selected: Option<&mut BTreeSet<String>>,
+    tile: f32,
+    inset: f32,
+) -> Option<String> {
     let c = w::p(ui);
     let mut open = None;
     let gap = 10.0;
-    let width = ui.available_width() - 48.0;
+    let width = ui.available_width() - 2.0 * inset;
     let per = ((width + gap) / (tile + gap)).floor().max(1.0) as usize;
     let rows = paths.len().div_ceil(per);
     ScrollArea::vertical().auto_shrink([false, false]).show_rows(ui, tile + gap, rows, |ui, range| {
-        ui.add_space(12.0);
+        ui.add_space(if inset > 0.0 { 12.0 } else { 4.0 });
         for row in range {
             ui.horizontal(|ui| {
-                ui.add_space(24.0);
+                ui.add_space(inset);
                 ui.spacing_mut().item_spacing.x = gap;
                 for p in paths.iter().skip(row * per).take(per) {
                     let (rect, r) = ui.allocate_exact_size(vec2(tile, tile), egui::Sense::click());
                     ui.painter().rect_filled(rect, 8.0, c.tool);
                     match super::viewer::image(ui, store, p) {
-                        Some(img) if crate::tools::mime(p).starts_with("image/") => {
-                            ui.put(rect, img.maintain_aspect_ratio(true).max_size(rect.size()).corner_radius(8));
-                        }
+                        Some(img) if crate::tools::mime(p).starts_with("image/") => cover(ui, img, rect, 8),
                         _ => crate::icons::paint(ui, egui::Rect::from_center_size(rect.center(), vec2(24.0, 24.0)), "play", c.muted),
                     }
+                    ui.painter().rect_stroke(rect, 8.0, egui::Stroke::new(1.0, c.line), egui::StrokeKind::Inside);
                     let picked = selected.as_ref().is_some_and(|s| s.contains(p));
                     if picked || r.has_focus() {
                         ui.painter().rect_stroke(rect.expand(3.0), 10.0, egui::Stroke::new(2.0, c.accent), egui::StrokeKind::Inside);
@@ -623,6 +632,25 @@ pub fn grid(ui: &mut Ui, store: &Store, paths: &[String], mut selected: Option<&
         }
     });
     open
+}
+
+/// Paints a picture filling `rect`, its middle cropped to the tile's
+/// shape (the web's `object-fit: cover`).
+fn cover(ui: &Ui, img: egui::Image<'static>, rect: egui::Rect, radius: u8) {
+    let size = img.load_for_size(ui.ctx(), rect.size()).ok().and_then(|t| t.size());
+    let Some(sz) = size.filter(|s| s.x > 0.0 && s.y > 0.0) else {
+        // Still loading: the tile shows its fill until the next frame.
+        return;
+    };
+    let (want, have) = (rect.width() / rect.height(), sz.x / sz.y);
+    let uv = if have > want {
+        let f = want / have;
+        egui::Rect::from_min_max(egui::pos2((1.0 - f) / 2.0, 0.0), egui::pos2((1.0 + f) / 2.0, 1.0))
+    } else {
+        let f = have / want;
+        egui::Rect::from_min_max(egui::pos2(0.0, (1.0 - f) / 2.0), egui::pos2(1.0, (1.0 + f) / 2.0))
+    };
+    img.uv(uv).corner_radius(radius).paint_at(ui, rect);
 }
 
 /// Seals what was dropped on the window into the store under `into`; the
@@ -702,7 +730,7 @@ pub fn dialogs(s: &mut Session, ui: &mut Ui) {
         w::modal(ui, "import").show(ui.ctx(), |ui| {
             ui.set_width(520.0);
             w::heading(ui, "Import", theme::CHAT);
-            ui.label(w::muted(ui, "Plain files in the app's folder, sealed into the store. Files can also be dropped on the window."));
+            ui.label(w::muted(ui, "Plain files in the app's folder, sealed into the store."));
             if imp.found.len() > 1 {
                 // All: ticks or clears every file; dashed while some are ticked.
                 let on = imp.found.iter().filter(|f| f.2).count();
@@ -930,8 +958,9 @@ pub fn pick_picture(button: &egui::Response, store: &Store) -> Option<String> {
             ui.label(w::muted(ui, "No images in the store. Drop one on the window to add it."));
             return;
         }
-        ui.allocate_ui(vec2(440.0, 320.0), |ui| {
-            if let Some(p) = grid(ui, store, &list, None, 92.0) {
+        let rows = list.len().div_ceil(4) as f32;
+        ui.allocate_ui(vec2(440.0, (rows * 108.0 + 8.0).min(330.0)), |ui| {
+            if let Some(p) = grid(ui, store, &list, None, 98.0, 0.0) {
                 picked = Some(p);
             }
         });

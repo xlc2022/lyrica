@@ -223,7 +223,7 @@ pub fn ui(s: &mut Session, rt: &tokio::runtime::Runtime, waker: &Waker, ui: &mut
         });
         None
     } else {
-        super::files::grid(ui, &store, &pictures, None, 180.0)
+        super::files::grid(ui, &store, &pictures, None, 180.0, 24.0)
     };
     // A picture dropped on the view goes into the store and is the one edited.
     if let Some(drop) = super::dropped_here(ui) {
