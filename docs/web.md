@@ -783,18 +783,13 @@ or `…/panel/t/<pool>/<project-thread>/threads`. A project's threads list is
   Text models (`src/TextModels.tsx`, its pure parts in `src/library.ts`)
   reads the whole library (`GET …/library/text`, 200 a request) and filters
   in the page, so the facts line ("<n> models · <c> copies on <e> endpoints
-  · <g> groups · <s> starred"), the search (name, raw name or label) and the
+  · <s> starred"), the search (name, raw name or label) and the
   chips (Any endpoint or one; Local, Cloud, Vision, Starred) see every
-  model; 40 rows at a time with Show more. An info banner names the models
-  whose copies are the same file on several hosts (the strong `GET
-  …/groups/suggestions`), each a link that opens its row. A row: **Star** or
+  model; 40 rows at a time with Show more. A row: **Star** or
   **Unstar** (`PUT …/star` on every copy), the name with finetune and gone
-  pills, "<kind> · group of <n> | <n> copies · built on <base> ·
-  <endpoints>", opening in place to a table of its copies, the group's
-  members first in order (Move up, Move down, Remove from the group, or a
-  member's row dragged as in Tasks: `PATCH …/groups/:id`), then the others (**Add to group** when the row's group is
-  the user's to change). A Copy cell: raw model name with its endpoint muted
-  after it, kind, status and "same file" pills (the Models page's checksum),
+  pills, "<kind> · <n> copies · built on <base> · <endpoints>", opening in
+  place to a table of its copies. A Copy cell: raw model name with its endpoint muted
+  after it, kind and status pills,
   "downloaded by Lyrica" or "shared folder", tok/s, the price and retirement
   day where the endpoint says (`Price` and `Retires` in src/ModelsFrame.tsx;
   the picker's facts line shows them too) and **Settings**; Context and Vision
@@ -809,9 +804,7 @@ or `…/panel/t/<pool>/<project-thread>/threads`. A project's threads list is
   `GET …/offerings/:offeringId/deleting`. When no byte count is available
   (including recipes and translation), the bar shows activity. The page
   refreshes the endpoint and Clean up lists when deletion ends. Under the table: the
-  group's warn lines, a note per suggestion with **Group** (a new group, or
-  into the row's), the lineage line, and "Group · shared with every user |
-  only you" with **Rename** and **Ungroup** (confirmed). A copy's
+  lineage line. A copy's
   **Settings** opens a drawer: **Sampling** (`GET|PUT …/settings`; **Yours**
   | **Everyone's** for an administrator on a shared endpoint; a row per key
   with its source word; an empty field's placeholder is what applies instead:
@@ -869,7 +862,7 @@ or `…/panel/t/<pool>/<project-thread>/threads`. A project's threads list is
   and `moreCloud` in `src/images.ts`): the daemon has no model by that ID
   to change.
   These use ux §3's controls, §4's names and §6's model blocks.
-  The facts line counts models, parts, hosts and the groups holding them,
+  The facts line counts models, parts and hosts,
   then links "<n> to review" when a host the user manages proposed
   anything. **Models** | **Parts** and a search (name or file) filter in the
   page; for Models, **Role** in the header (All, Generate, Edit, Upscale) and
@@ -970,14 +963,13 @@ or `…/panel/t/<pool>/<project-thread>/threads`. A project's threads list is
   after each answer while
   anything runs; that count is the Downloads link's, which elsewhere in the
   area is the hosts' own `downloads.active`. A running download has its
-  bar and **Cancel** (`DELETE …/downloads/:id`); a finished one its ending
-  and, once it is a model, its group or **Add to the group “<g>”** (a group
-  holding a copy the strong suggestions pair it with); **Clear finished**
+  bar and **Cancel** (`DELETE …/downloads/:id`); a finished one its ending;
+  **Clear finished**
   collects finished IDs in one walk over the pages, then deletes each once. **History** shows the 20
   newest finished downloads, with **Show all** beside its eyebrow while there
   are more, opening
   `…/models/downloads/history`: server-side search and numbered pages,
-  retaining the existing ending and group actions. The header has **Download text model** and
+  retaining the existing ending. The header has **Download text model** and
   **Download image model**. **Download text model**
   (`…/models/downloads/text`) looks the repository up on the chosen host
   (`GET …/hub/files`; owner/name or the page's link), offers each GGUF file
@@ -2074,8 +2066,7 @@ turns animations off.
   notification options (`question.test.ts`), the welcome cards' empty states,
   hidden sleep pools and backend presets (`cards.test.ts`), routine facts and paused
   schedules (`routines.test.ts`), the recorder's context
-  fallback and clip limit (`voice.test.ts`), and a text model group's warn
-  lines (`library.test.ts`), and flyout placement and hover intent (`flyout.test.ts`).
+  fallback and clip limit (`voice.test.ts`), and flyout placement and hover intent (`flyout.test.ts`).
 - `npm run e2e -w @lyrica/web` runs Playwright (after a build). The upload
   test needs `gocryptfs`, as `lyricad` does. The specs are
   `web/e2e/web-chat.spec.ts` (a thread's replies and their counts,
