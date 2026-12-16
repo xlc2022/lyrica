@@ -803,13 +803,16 @@ Used by Lyrica Local.
 
 `POST /host/v1/forget` with `{}`: only a paired client, and only for its
 own work. It answers `202 {}` at once; then the host lets go of what the
-client's requests left in memory since its last forget:
+client's requests left since its last forget:
 
-- each text model that served the client's `/v1/chat/completions` or
-  `/v1/completions` is unloaded once no request runs on it (at most 10
-  minutes later), which empties the server's prompt caches: llama.cpp's
-  slots and its RAM prompt cache, which no call can empty otherwise, and
-  vLLM's prefix cache. The next request for the model loads it again;
+- the prompt slots of each llama.cpp model that served the client's
+  `/v1/chat/completions` or `/v1/completions` are erased (llama.cpp's
+  `POST /slots/<id>?action=erase`, every slot of the model, each once its
+  request ends; the preset sets `slot-save-path` to the container's tmpfs
+  to turn the route on). The model stays loaded. What llama.cpp saved of
+  those slots in its RAM prompt cache stays until newer prompts push it
+  out or the model unloads: llama.cpp has no call that erases it. A vLLM
+  model's prefix cache has no erase either;
 - the client's Headless Koharu scans are dropped (`POST /drop` on the
   Headless Koharu server).
 

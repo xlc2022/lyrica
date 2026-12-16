@@ -1925,7 +1925,7 @@ volume. Only the user of host-api can read them.
 | Service | What stays |
 |---|---|
 | host-api | Only while the request runs. |
-| llama.cpp | The prompt cache (`cache-ram`, above). It runs with `--no-slots`, and no slot save path. |
+| llama.cpp | The prompt slots and the prompt cache (`cache-ram`, above). A paired client's forget erases the slots of the models that served it (API.md, "Forget"); what `cache-ram` saved of them stays until newer prompts push it out or the model unloads. It runs with `--no-slots` (no endpoint that shows what's being generated). Its slot save path is `/tmp`, a tmpfs, which only turns on the erase: only host-api reaches the server, and it never asks to save. |
 | vLLM | Its prefix cache. Its output is dropped after it answers. |
 | ComfyUI | Its node cache of the last job, and its last 300 console lines (the exception of a node that fails can contain prompt text). Its history is cleared after each job, and its uploads are blanked. Its folders are emptied each time that it starts or stops. It stops after its recipes were idle for 10 minutes. |
 | sd-server | A completed job, its prompt and its images, for ten minutes. It has no call to clear one. |
