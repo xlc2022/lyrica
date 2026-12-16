@@ -209,11 +209,11 @@ pub fn drawer(app: &mut App, ui: &mut Ui) -> bool {
                                 Some(Ok(v)) if v["state"] == "running" => (w::Dot::Up, shared::host_state("running"), String::new()),
                                 Some(Ok(v)) => {
                                     let state = v["state"].as_str().unwrap_or("");
-                                    let word = match state {
-                                        "pausing" | "restarting" => shared::host_state(state),
-                                        _ => shared::host_state("paused"),
-                                    };
-                                    (w::Dot::Away, word, state.to_string())
+                                    match state {
+                                        "restarting" => (w::Dot::Info, shared::host_state(state), String::new()),
+                                        "pausing" => (w::Dot::Away, shared::host_state(state), String::new()),
+                                        _ => (w::Dot::Away, shared::host_state("paused"), state.to_string()),
+                                    }
                                 }
                                 Some(Err(e)) => (w::Dot::Down, shared::host_state("unreachable"), e.clone()),
                             };

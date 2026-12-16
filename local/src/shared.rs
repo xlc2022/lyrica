@@ -35,6 +35,11 @@ pub fn host_state(state: &str) -> &'static str {
     word("hostStates", state)
 }
 
+/// The reasoning fold's words: "Show reasoning" while shut, "Hide reasoning" while open.
+pub fn reasoning(open: bool) -> &'static str {
+    word("reasoning", if open { "hide" } else { "show" })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -47,5 +52,7 @@ mod tests {
         for s in ["running", "paused", "pausing", "restarting", "unreachable"] {
             host_state(s);
         }
+        reasoning(true);
+        reasoning(false);
     }
 }
