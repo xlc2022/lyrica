@@ -1,5 +1,6 @@
 //! The coding tools a chat model may call (the brief's "Coding tools"):
-//! list, read, search, write, edit, run, image. Every path is a store path;
+//! list, read, search, write, edit, run, image, and read_text and
+//! translate (the web's image read and translate). Every path is a store path;
 //! nothing here touches the disk except through the sealed store.
 
 use std::collections::{BTreeMap, HashMap};
@@ -43,7 +44,19 @@ pub struct Tools {
     pub fast_images: Option<ModelRef>,
     pub quality_images: Option<ModelRef>,
     pub image_edits: Option<ModelRef>,
+    /// The Image translation pipeline (Headless Koharu) and the Look at
+    /// images model that reads a picture's lines.
+    pub image_translation: Option<ModelRef>,
+    pub vision: Option<ModelRef>,
 }
+
+/// How long a host keeps a reading (host/API.md, Koharu `read`).
+const SCAN_FOR: Duration = Duration::from_secs(15 * 60);
+
+/// The last reading of each picture: its host, the host's scan id, its
+/// line count and when. Ids and numbers only, never the lines' text.
+type Scan = (String, String, u64, std::time::Instant);
+static SCANS: std::sync::LazyLock<std::sync::Mutex<HashMap<String, Scan>>> = std::sync::LazyLock::new(Default::default);
 
 pub fn mime(path: &str) -> &'static str {
     match path.rsplit_once('.').map(|(_, e)| e.to_ascii_lowercase()).as_deref() {
@@ -137,6 +150,29 @@ impl Tools {
                 &["prompt"],
             ));
         }
+        if self.image_translation.is_some() {
+            list.push(tool(
+                "read_text",
+                "Reads the text in a workspace picture, in reading order, as numbered lines; translate then letters them. A comic page is read by the translation pipeline; any other picture's lines by the Look at images model.",
+                json!({
+                "image": { "type": "string" },
+                "as": { "type": "string", "enum": ["comic", "picture"], "description": "comic for a comic or manga page; picture for anything else with text in it (a sign, a document, a screenshot)." } }),
+                &["image", "as"],
+            ));
+            list.push(tool(
+                "translate",
+                "Letters your translations into the picture last read with read_text, by line number, and saves the result.",
+                json!({
+                "image": { "type": "string" },
+                "lines": { "type": "array", "items": { "type": "object", "properties": {
+                    "line": { "type": "integer" }, "to": { "type": "string" },
+                    "size": { "type": "integer", "description": "Only to fix a line: its size in pixels." },
+                    "fit": { "type": "string", "enum": ["shrink", "none"], "description": "Only to fix a line: shrink keeps it inside its balloon." } },
+                    "required": ["line", "to"] },
+                    "description": "Each line to change, with your translation. Leave out lines already in the target language, numbers and names that stay as they are." } }),
+                &["image", "lines"],
+            ));
+        }
         Value::Array(list)
     }
 
@@ -159,6 +195,8 @@ impl Tools {
             "edit" => self.edit(&args).map(Output::from),
             "run" if self.can_run => self.run(&args, events).await.map(Output::from),
             "image" => self.image(&args, events).await,
+            "read_text" if self.image_translation.is_some() => self.read_text(&args).await.map(Output::from),
+            "translate" if self.image_translation.is_some() => self.translate(&args).await,
             _ => bail!("No tool named {name}."),
         }
     }
@@ -323,6 +361,143 @@ impl Tools {
     }
 }
 
+impl Tools {
+    fn pick(&self, r: Option<&ModelRef>, task: &str) -> Result<(Host, String)> {
+        let what = crate::state::task_name(task);
+        let r = r.ok_or_else(|| anyhow!("Settings → Models → {what} has no model. Tell them; no other model stands in."))?;
+        let h = self.hosts.get(&r.host).ok_or_else(|| anyhow!("{what}: the model's host isn't paired."))?;
+        Ok((h.clone(), r.model.clone()))
+    }
+
+    /// The web's image `read`: the pipeline finds the lines, and for a
+    /// picture the Look at images model reads each one's crop.
+    async fn read_text(&self, args: &Value) -> Result<String> {
+        use base64::Engine;
+        let path = s(args, "image")?;
+        let picture = args["as"].as_str() == Some("picture");
+        let (koharu, _) = self.pick(self.image_translation.as_ref(), "image_translation")?;
+        let reader = if picture { Some(self.pick(self.vision.as_ref(), "vision")?) } else { None };
+        let bytes = self.store.read_file(path)?;
+        let b64 = base64::engine::general_purpose::STANDARD;
+        let read =
+            koharu.koharu_read(json!({ "image": b64.encode(&*bytes), "as": if picture { "picture" } else { "comic" } }), &token()).await?;
+        let lines = read["lines"].as_array().cloned().unwrap_or_default();
+        let scan = read["scan"].as_str().unwrap_or("").to_string();
+        {
+            let mut scans = SCANS.lock().unwrap_or_else(|p| p.into_inner());
+            scans.retain(|_, v| v.3.elapsed() < SCAN_FOR);
+            scans.insert(path.to_string(), (koharu.pin.fingerprint.clone(), scan, lines.len() as u64, std::time::Instant::now()));
+        }
+        if lines.is_empty() {
+            return Ok(format!("No text found in {path}."));
+        }
+        let mut out = Vec::new();
+        for l in &lines {
+            let text = match (l["text"].as_str(), l["crop"].as_str(), &reader) {
+                (Some(t), _, _) => t.to_string(),
+                (None, Some(crop), Some((h, m))) => {
+                    let msg = json!([{ "role": "user", "content": [
+                        { "type": "text", "text": "Write out the text in this image exactly. Answer with the text only." },
+                        { "type": "image_url", "image_url": { "url": format!("data:image/png;base64,{crop}") } } ] }]);
+                    let mut t = String::new();
+                    h.chat(json!({ "model": m, "messages": msg }), &token(), |d| {
+                        if let crate::host::Delta::Text(x) = d {
+                            t.push_str(&x);
+                        }
+                    })
+                    .await?;
+                    t.trim().to_string()
+                }
+                _ => String::new(),
+            };
+            let facts: Vec<&str> = [
+                l["vertical"].as_bool().unwrap_or(false).then_some("vertical"),
+                (l["kind"] == "sfx").then_some("sound effect"),
+                l["language"].as_str(),
+            ]
+            .into_iter()
+            .flatten()
+            .collect();
+            let facts = if facts.is_empty() { String::new() } else { format!(" {}", facts.join(", ")) };
+            out.push(format!("{}.{facts}: {}", l["line"].as_u64().unwrap_or(0), serde_json::to_string(&text)?));
+        }
+        Ok(format!(
+            "{} line{} in {path}, in reading order:\n{}\nThe reader can misread: fix a line from what you see before you translate it. Then call translate with this image and lines by number; this reading is kept for 15 minutes.",
+            lines.len(),
+            if lines.len() == 1 { "" } else { "s" },
+            out.join("\n")
+        ))
+    }
+
+    /// The web's image `translate`: the lines go back to the pipeline that
+    /// read the picture, which letters them in.
+    async fn translate(&self, args: &Value) -> Result<Output> {
+        let path = s(args, "image")?;
+        let held = SCANS.lock().unwrap_or_else(|p| p.into_inner()).get(path).cloned().filter(|v| v.3.elapsed() < SCAN_FOR);
+        let Some((fp, scan, count, _)) = held else {
+            bail!("Read {path} first (read_text), then translate its numbered lines.");
+        };
+        let koharu = self.hosts.get(&fp).ok_or_else(|| anyhow!("The host that read {path} isn't paired."))?;
+        let lines: Vec<Value> = args["lines"]
+            .as_array()
+            .ok_or_else(|| anyhow!("lines is a list of {{line, to}}."))?
+            .iter()
+            .map(|l| {
+                let mut o = json!({ "line": l["line"], "to": l["to"].as_str().unwrap_or("").trim() });
+                for k in ["size", "fit"] {
+                    if !l[k].is_null() {
+                        o[k] = l[k].clone();
+                    }
+                }
+                o
+            })
+            .collect();
+        let beyond: Vec<String> = lines.iter().filter_map(|l| l["line"].as_u64()).filter(|n| *n > count).map(|n| n.to_string()).collect();
+        if !beyond.is_empty() {
+            bail!("{path} has lines 1 to {count}; there is no line {}.", beyond.join(" or "));
+        }
+        let (png, report) = match koharu.koharu_letter(json!({ "scan": scan, "lines": lines }), &token()).await {
+            Err(e) if e.downcast_ref::<crate::host::HostError>().is_some_and(|h| h.code == "not_found") => {
+                bail!("The host no longer holds the reading of {path}. Read it again, then translate the new line numbers.")
+            }
+            r => r?,
+        };
+        let stem = path.rsplit_once('.').map(|(a, _)| a).unwrap_or(path);
+        let out = self.store.free_path(&format!("{stem}.translated"), "png");
+        self.store.write_file(&out, &png)?;
+        let said = |key: &str| -> Vec<String> {
+            report
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter(|l| l[key] == true && (key == "overflows" || l["overflows"] != true))
+                .map(|l| format!("{} ({} px)", l["line"], l["size"]))
+                .collect()
+        };
+        let (over, small) = (said("overflows"), said("small"));
+        let mut text = format!("Lettered {} line{}. Saved {out}.", lines.len(), if lines.len() == 1 { "" } else { "s" });
+        if !over.is_empty() {
+            text.push_str(&format!(
+                " Lines {} run past their balloon or box: translate each again alone, shorter, with a smaller size, or with fit shrink.",
+                over.join(", ")
+            ));
+        }
+        if !small.is_empty() {
+            text.push_str(&format!(
+                " Lines {} shrank under half their size to fit: check they read, and translate each again shorter if not.",
+                small.join(", ")
+            ));
+        }
+        Ok(Output { text, images: vec![out] })
+    }
+}
+
+fn token() -> String {
+    let mut b = [0u8; 16];
+    rand::fill(&mut b);
+    b.iter().map(|x| format!("{x:02x}")).collect()
+}
+
 /// An image job, its progress polled every second beside it.
 pub async fn image_job(host: &Host, edit: bool, body: Value, events: &(impl Fn(Event) + Send + Sync)) -> Result<Vec<Vec<u8>>> {
     let mut b = [0u8; 16];
@@ -383,6 +558,8 @@ mod tests {
             fast_images: None,
             quality_images: None,
             image_edits: None,
+            image_translation: None,
+            vision: None,
         };
         (dir, t)
     }

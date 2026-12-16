@@ -327,12 +327,13 @@ fn dialogs(s: &mut Session, ui: &mut Ui, folder: &Path) {
             let name = p.rsplit('/').next().unwrap_or(&p);
             let folder = !store.state().files.contains_key(&p);
             w::heading(ui, &format!("Delete {name}?"), theme::CHAT);
+            // The web's sentence (web/src/Files.tsx).
             ui.label(w::muted(
                 ui,
                 if folder {
-                    "Everything in the folder is erased from the store."
+                    format!("{name} and everything in it are deleted for good. This can't be undone.")
                 } else {
-                    "It is erased from the store. This can't be undone."
+                    format!("{name} is deleted for good. This can't be undone.")
                 },
             ));
             w::actions(ui, |ui| {
