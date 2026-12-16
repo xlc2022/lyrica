@@ -1810,7 +1810,7 @@ local/cloud chip and preset, then each model host's state as a dot and word.
   (Branch, Delete; not Edit), and one taller than twelve lines shows
   **Show more**. A forward of the person's words (`forwardedParts`,
   `core/src/forwarded.ts`) reads "Forwarded from <thread title>" and, open,
-  shows the words as a quote block headed "The person's words", then the
+  shows the words as a quote block headed by the person's name, then the
   chat's note. Deleting a thread with child threads asks
   whether to delete them too, ticked, in the thread menu's `ConfirmDialog`.
 - When a wake-up fires (from `threads later`), the wake-up note arrives as a message
