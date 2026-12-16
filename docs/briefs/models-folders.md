@@ -133,8 +133,8 @@ line uses today):
   tile, since a download must fit in one folder and the total can be more
   than any one has;
 - a missing folder: a warn line on the host card and the dashboard,
-  "Models folder `nvme3` is missing: `/mnt/nvme3/models`. Mount the drive,
-  then restart the host.", and "1 missing" in warn on the dashboard tile.
+  "Models folder `nvme3` not mounted at `/mnt/nvme3/models`. Mount the
+  drive, then restart the host.", and "1 missing" in warn on the dashboard tile.
   Its models show as missing, as any file that is gone.
 
 ## Downloads
@@ -190,16 +190,17 @@ a vLLM folder and a recipe's parts must be side by side), at
   does today. No files move.
 - **Edit drawer:** **Models folders** lists Main, then each extra folder:
   its name as mono text (fixed once saved), its path, its free space and
-  Remove. **Add folder** opens a new row with Name and Path and the line
-  "The name starts its models' IDs. It can't be changed later." A refused
+  Remove. **Add folder** opens a new row with Name and Path and the hint
+  "Prefix of every model ID in the folder. Fixed once saved." A refused
   name's error says the allowed characters.
 - **Confirm dialog:** "Change the models folders of <host>?", naming each
-  change ("Adds `nvme4`." "Removes `nvme3`: `12` models leave its lists."),
-  then "It pauses once running jobs finish and restarts. No files move.",
+  change ("Added: `nvme4`", "Removed: `nvme3` · `12` models off every
+  list"), then "Host pauses after running jobs, then restarts. Files stay
+  in place.",
   Cancel and **Change**. This replaces today's "Move <host> to another
   models folder?" for a new main folder too.
 - **State and failure:** the host reads **Changing folders** (blue) while
-  the updater works, and "Changing the models folders failed: <why>." after
+  the updater works, and "Folder change failed: <why>." after
   a failure, replacing today's **Moving** and "Moving to <folder> failed".
 - **NixOS:** `services.lyrica-host.extraModelsDirs`, an attribute set of
   name to path (`{ nvme2 = "/mnt/nvme2/models"; }`), next to `modelsDir`.
@@ -208,7 +209,7 @@ a vLLM folder and a recipe's parts must be side by side), at
   makes the mount points (`systemd.tmpfiles`), the `lyrica/` folders
   (owned by 10001) and the markers, adds `RequiresMountsFor=`, and passes
   the list to install.sh. Lyrica's Edit shows the folders read-only there,
-  with the muted line "Set in services.lyrica-host.modelsDir and
+  with the muted line "Set by services.lyrica-host.modelsDir and
   extraModelsDirs on the host." in view under the list.
 - The Blackwell host's hand-made bind mounts keep working (they are plain
   subfolders). To get downloads and free space there, the operator lists
