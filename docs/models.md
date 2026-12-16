@@ -95,7 +95,7 @@ as OpenRouter, is decreased to the small number that must be available.
 - The router skips the model. When the own list of a thread or a named
   model still holds it, the reason is "it is switched off in <endpoint>'s
   list".
-- No picker, library, group or `textModels` (the models that the agent can
+- No picker, library or `textModels` (the models that the agent can
   name for a subagent) shows it. `find` does not find it.
 - Only `offerings(userId, endpointId)`, the own list of the endpoint,
   returns it, with a mark. Thus the checkbox can be selected again with the
@@ -169,7 +169,7 @@ What each server reports:
 **Set by hand.** Anything can be set by hand (`setCapabilities`), which
 overrides discovery. When image, edit, upscale or transcribe is set to off,
 the model leaves the lists of that task in the presets and columns of the
-user (a group stays). Thus no list keeps an entry that the router would
+user. Thus no list keeps an entry that the router would
 skip.
 
 ### Probes
@@ -300,8 +300,7 @@ and the chat shows them in place of its dots (docs/ux.md).
 ### Host discovery
 
 **Discovery** reads `/host/v1/models`: the context length, tools, vision,
-embeddings, the checksum of the file (`digest`, for strong group
-suggestions), the server on which the model runs (`server`: llama.cpp or
+embeddings, the checksum of the file (`digest`), the server on which the model runs (`server`: llama.cpp or
 vLLM) and thinking.
 
 How thinking is read:
@@ -403,11 +402,11 @@ a plain endpoint. That is deliberate: none of it is a secret.
 
 ### The Clean up list
 
-`cleanup(userId)` lists the stale endpoints, the gone models and the empty
-groups that the user can see. For each, it gives:
+`cleanup(userId)` lists the stale endpoints and the gone models that the
+user can see. For each, it gives:
 
-- where it is used (the presets, columns, threads, saved workflows and
-  groups of the user, and shared groups)
+- where it is used (the presets, columns, threads and saved workflows of
+  the user)
 - how many lists of other users name it
 - the same model on a different endpoint, if there is one
 
@@ -426,7 +425,7 @@ groups that the user can see. For each, it gives:
 router follows them immediately.
 
 - The lists of each user (presets, columns, thread selections, saved
-  workflows, groups) are rewritten the next time that their `user.db` is
+  workflows) are rewritten the next time that their `user.db` is
   opened. For a user who is locked, this is at their next unlock.
 - The user gets a one-time notice (`notice`, `dismissNotice`) that names
   the old label.
@@ -438,17 +437,13 @@ router follows them immediately.
 applied to the lists of its owner immediately. Thus they are not stored.
 
 **Shared references.** `shared_refs` in `self.db` records which shared
-offerings the lists of each user name (models and groups), for Clean up and
+offerings the lists of each user name, for Clean up and
 the prune. It holds only IDs.
 
 **The earlier migration.** Existing `{ endpoint, model }` selections were
 migrated to offerings when a `user.db` was first opened, in one transaction
 with its endpoints. References to models that no longer existed were
 dropped and named in the notice.
-
-**Groups.** Redirects and tombstones also apply to group members. Shared
-groups change immediately. The own groups of a user change when their lists
-are rewritten. A group that becomes empty is listed in Clean up.
 
 **Forgotten threads.** The lists, the selections and the call records of a
 forgotten thread go with it (`forgetThread`).
@@ -457,35 +452,17 @@ forgotten thread go with it (`forgetThread`).
 
 | Database | Tables |
 |---|---|
-| `self.db` and `user.db` | `endpoints`, `offerings`, `offering_settings`, `model_groups` |
+| `self.db` and `user.db` | `endpoints`, `offerings`, `offering_settings` |
 | `self.db` | `offering_redirects`, `redirect_pending`, `shared_refs`, `shared_refs_indexed`, `host_pins` |
 | `user.db` | `model_presets`, `model_columns`, `thread_models`, `thread_choices`, `local_only_threads`, `starred_offerings`, `model_calls`, `call_totals` |
 
 See `core/src/models/schema.ts`.
 
-## Model groups
-
-A group is a set of offerings from different endpoints that a user declares
-to be the same model, in the sequence that they prefer. It has a permanent
-ID.
-
-- Administrators make shared groups, in `self.db`, from shared models only.
-- Each user can make their own groups from their own models and shared
-  models.
-- A list can name a group (`ModelRef` is `{ offeringId }` or
-  `{ groupId }`). The group expands in place into its members, in sequence.
-- `groupDetail` shows the members side by side. It warns where they
-  differ: kind, context window, tools, vision, thinking, or a member that
-  is missing, gone or on a stale endpoint.
-- `groupSuggestions` proposes groups and never makes them. It proposes
-  copies of the same kind on different endpoints with the same file
-  checksum (strong, when hosts report one) or the same base name (weak).
-
 ## Presets and lists
 
 The Tasks table has two columns, **Private threads** and **General
 threads**. Each column follows a **preset**. A preset is a named map from a
-task to an ordered list of models or groups, or to the list of a different
+task to an ordered list of models, or to the list of a different
 task (`{ same: task }`).
 
 ### Scopes
@@ -513,10 +490,8 @@ Each user has two built-in presets: **Local** (private) and **Cloud**
 - Private threads and local-only threads always resolve from the Private
   column, which can follow only a private preset.
 
-### Groups and the selections of a thread
+### The selections of a thread
 
-- A group in a private list or a general list needs a member of that kind.
-  Its other members are skipped.
 - The own selection of a general thread is a preset, through
   `setThreadPreset`. With none, the thread uses its column.
 - The own lists of a thread (`setThreadModel`) override the preset.
@@ -574,7 +549,7 @@ became a general preset with the name Mixed.
 `resolve(task, ctx, need?)` goes through the list that decides the task.
 That list is the list of the thread. If there is none, it is that of the
 preset of the thread, then that of its column (after `same`), then that of
-chat. `resolve` expands groups and follows redirects. It returns the first
+chat. `resolve` follows redirects. It returns the first
 model that can answer, with the models that it skipped and why.
 
 ### When a model is skipped
@@ -596,8 +571,7 @@ A model is skipped in these cases:
 
 ### Private and local-only contexts
 
-In a private context or a local-only context, the cloud members of a group
-are skipped. A cloud model that is named directly throws
+In a private context or a local-only context, a cloud model throws
 `CloudModelForbidden`, from whichever source it came.
 
 - The settings refuse a cloud model where it cannot be used.
@@ -610,9 +584,7 @@ A thread, the new threads of a project, the default of the user, and sleep
 each have a Fallback switch, on by default.
 
 - With the switch off (`ctx.fallback === false`), `resolve` uses only the
-  first entry of the list.
-- A group there still tries its copies, because the user declared them to
-  be the same model. But nothing after it answers.
+  first entry of the list. Nothing after it answers.
 - Thus a machine that is away makes the task `Offline`: the turn waits, the
   fallback of a call stops, and the retry of Pi is cancelled.
 - A model that cannot do the call gives a `NoModel` that ends with "and
@@ -674,7 +646,7 @@ partial one), with local endpoints only.
 - **With `named`** (the IDs that `namedImageModels` found): it keeps those
   on that host, in their sequence.
 - **Without `named`:** it gives the models on the lists of the tasks
-  (groups expanded) that are on the host and can do a task, in the sequence
+  that are on the host and can do a task, in the sequence
   of the list. The cause is that a model outside the lists answers only
   when it is named.
 - The models become `need.first`. Thus the usual list still follows, and a
@@ -1564,8 +1536,7 @@ context uses local models only.
 
 - A general context with no Dictation list of its own or in its column runs
   local-only (`dictationContext`). Thus the list of the Private column
-  answers. A cloud model, the cloud copy of a group included, hears nothing
-  that was not selected.
+  answers. A cloud model hears nothing that was not selected.
 - To select a cloud model is the consent. Nothing asks again.
 - `thread_choices.voice_cloud`, the old switch, is no longer read.
 
@@ -1609,14 +1580,14 @@ records hold the model and `audioSeconds`.
 ### Text models
 
 **Text models** (`textLibrary`, `core/src/models/library.ts`) has one entry
-for each model. The entry holds its copies on each endpoint, the groups in
-which they are, and if the user starred it (`star`, for each user, starred
+for each model. The entry holds its copies on each endpoint, and if the
+user starred it (`star`, for each user, starred
 first).
 
 - A copy shows its raw name: the file below the models folder of a host, or
   the model ID of the endpoint. Search also matches raw names.
-- The filters are kind, endpoint, capability (tools, vision, embeddings,
-  images) and groups only. The list has pages.
+- The filters are kind, endpoint and capability (tools, vision,
+  embeddings, images). The list has pages.
 
 **What counts as the same model.** The identity is the base name, the size
 and the finetune. It comes from the GGUF metadata of a host, the model card
@@ -1630,9 +1601,7 @@ of the hub, or the model ID.
   that the name of its model does not have. Versions, `instruct`, `chat`
   and such words are ignored. `base` counts, thus a base model is not put
   below its instruct model.
-- Such a copy is kept apart, flagged for a check, and never suggested for
-  the group of its base.
-- Weak group suggestions match on this identity.
+- Such a copy is kept apart and flagged for a check.
 
 **Not this model** (`notThisModel`) moves a copy to an entry of its own. An
 administrator decides for a shared endpoint, and the owner decides for a
@@ -1714,7 +1683,7 @@ A shared host needs an administrator.
   repository and files. Or it needs a link that is https, a maximum of 1024
   characters, with no user name or password.
 - A download that completed since the last look is read as an offering
-  immediately, and the group suggestions include it.
+  immediately.
 
 ### Uploads
 
@@ -2643,7 +2612,7 @@ thread, such as that of a subagent, its `CallContext`:
 - the local-only switch, the preset, the thinking level and the model
   selections of the parent
 - as its chat list, the `subagent.cheap` list or the `subagent.strong` list
-  of the parent, or a named model or group that the context of the parent
+  of the parent, or a named model that the context of the parent
   permits
 
 `inheritContext(parent, childThreadId)` gives a branch the same, chat list
