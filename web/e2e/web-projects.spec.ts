@@ -772,6 +772,29 @@ test("a suggested thread carries the person's request on its card, apart from th
   if (process.env.SCREENSHOTS) await page.screenshot({ path: `${process.env.SCREENSHOTS}/suggested-request-${page.viewportSize()!.width}.png` });
 });
 
+test("the project chat forwards the person's words to a thread, shown as theirs apart from the chat's note", async ({ page, baseURL }) => {
+  await enter(page, baseURL!);
+  if (phone(page)) await page.getByRole("button", { name: "Show threads" }).click();
+  await openListMenu(page.locator(".threads"));
+  await page.getByRole("menu", { name: "Thread list menu" }).getByRole("menuitem", { name: "New project" }).click();
+  await page.getByRole("menuitem", { name: "General" }).click();
+  await expect(page.getByRole("heading", { level: 1, name: "New project" })).toBeVisible();
+  await send(page, "start: Garden beds");
+  await expect(page.getByText("Started it.")).toBeVisible();
+  await send(page, "forward Garden beds: raised beds after all, cedar not pine");
+  await expect(page.getByText("Sent it.")).toBeVisible();
+  await page.locator(".tcard").filter({ hasText: "Garden beds" }).getByRole("link", { name: "View thread" }).click();
+  const view = phone(page) ? page : page.getByRole("complementary", { name: "Garden beds" });
+  await view.getByRole("button", { name: /^Forwarded from/ }).click();
+  const block = view.locator(".from-thread .body").last();
+  await expect(block.locator(".suggestion-request")).toContainText("The person's words");
+  await expect(block.locator(".suggestion-request")).toContainText("raised beds after all, cedar not pine");
+  await expect(block).toContainText("They changed their mind since the brief.");
+  await expect(block).not.toContainText("forwarded from the project chat:");
+  if (process.env.SCREENSHOTS) await page.screenshot({ path: `${process.env.SCREENSHOTS}/forwarded-${page.viewportSize()!.width}.png` });
+  await noHorizontalScroll(page);
+});
+
 test("a refused suggestion shows as the failed call it is, never as the person's request", async ({ page, baseURL }) => {
   await enter(page, baseURL!);
   if (phone(page)) await page.getByRole("button", { name: "Show threads" }).click();

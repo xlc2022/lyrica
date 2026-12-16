@@ -11,6 +11,7 @@ export * from "./prefs.ts";
 export * from "./shares.ts";
 export * from "./mentions.ts";
 export * from "./threads.ts";
+export * from "./forwarded.ts";
 export * from "./store/pool.ts";
 export * from "./store/artifacts.ts";
 export * from "./store/outputs.ts";
