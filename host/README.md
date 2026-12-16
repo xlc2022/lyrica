@@ -60,10 +60,14 @@ On systemd machines, `install.sh` installs the updater:
   writes a request into `/var/lib/lyrica-host-update/inbox/`: an update
   (`request.json`) or the person's delete of a model file outside
   `lyrica/` (`delete.json`, `{ "id", "path" }`). For a delete, root
-  checks the path again (relative to the models folder in `.env`, no `..`,
-  no symlink on any part, a regular file, still inside the folder once
-  resolved), removes it, and answers in `status/delete.json` with the id
-  and any error. A delete runs nothing else.
+  checks the path again (relative to the models folder in `.env`, not in
+  `lyrica/`, no `..`, no symlink on any part, a regular file, still inside
+  the folder once resolved), removes it, and answers in
+  `status/delete.json` with the id and any error. Each folder from the
+  models folder down to the file must belong to root or the models
+  folder's owner, with no group or other write, so nobody else can swap a
+  folder for a link between the check and the delete. `lyrica/` is
+  fetch's, so fetch deletes there. A delete runs nothing else.
 - The updater never replaces itself, so an existing host gets deletes
   outside `lyrica/` only after `install.sh` runs again (on NixOS, a
   rebuild).
@@ -540,6 +544,12 @@ and mounted read-only into the containers.
 - It can be a folder that a different program also uses, such as that of
   LM Studio.
 - Its `lyrica/` subfolder must be a folder, not a link.
+- It can't be or hold a system folder (`/etc`, `/var/lib` and the like),
+  nor be `/home`, `/srv`, `/opt`, `/mnt` or `/media` itself: the updater
+  deletes model files under it as root.
+- To delete a file outside `lyrica/` from Lyrica, the folders from the
+  models folder down to it must belong to root or the models folder's
+  owner, with no group or other write. Otherwise the delete is refused.
 - `install.sh` gives `lyrica/` to the user of the download service (10001)
   with mode 755. Thus the model servers, which run as other users, can read
   it.

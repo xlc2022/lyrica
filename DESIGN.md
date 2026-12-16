@@ -1508,7 +1508,9 @@ accepts requests from its owner.
   image recipe's parts no other recipe uses), never other files of the
   shared folder. Fetch, which can write only `lyrica/`, deletes there; the
   host's updater, as root, deletes elsewhere in the models folder after
-  checking the path again (inside the folder, no symlink, a regular file).
+  checking the path again (inside the folder, not in `lyrica/`, no symlink,
+  a regular file, every folder on the way writable only by root or the
+  folder's owner). A models folder can't hold a system folder.
   Fetch keeps a record of each download, with its path, size and checksum.
   It unloads a loaded model first. In the host dashboard, **Text models
   → ⋯ → Delete from host…** lists the model's files and their combined
