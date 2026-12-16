@@ -9,6 +9,7 @@ import { isChatModel, matchesModel } from "./ModelLabel.tsx";
 import { useMentionText } from "./mentions.ts";
 import { useDismiss, useInView } from "./ui.tsx";
 import { modelName } from "./ModelLabel.tsx";
+import SHARED_UI from "./shared.json";
 
 /** What a thread lets its messages do. Absent in a subagent's thread. */
 export interface Rewinder {
@@ -43,10 +44,10 @@ export function MessageActions({ n, role, rewinder, text, model, onEdit, readAlo
     <div className="msg-actions" role="group" aria-label="Message actions">
       <CopyIconButton text={text} />
       {role === "assistant" && (
-        <button type="button" className="icon-btn quiet" aria-label="Regenerate" title="Regenerate" disabled={busy}
+        <button type="button" className="icon-btn quiet" aria-label={SHARED_UI.messages.regenerate} title={SHARED_UI.messages.regenerate} disabled={busy}
           onClick={() => rewinder.rewind(n, { action: "regenerate" }, n)}><Icon name="refresh" /></button>
       )}
-      {role === "user" && onEdit && <button type="button" className="icon-btn quiet" aria-label="Edit" title="Edit" disabled={busy} onClick={onEdit}><Icon name="edit" /></button>}
+      {role === "user" && onEdit && <button type="button" className="icon-btn quiet" aria-label={SHARED_UI.messages.edit} title={SHARED_UI.messages.edit} disabled={busy} onClick={onEdit}><Icon name="edit" /></button>}
       <button type="button" className="icon-btn quiet" aria-label="Branch" title="Branch" onClick={() => rewinder.branch(n)}><Icon name="branch" /></button>
       {readAloud}
       {react}

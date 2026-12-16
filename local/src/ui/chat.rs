@@ -13,6 +13,9 @@ use crate::state::{ChatMeta, Store, now};
 use crate::theme;
 use crate::tools::Tools;
 
+/// What a select adds around its text: padding and the down icon.
+const PICKER_FRAME: f32 = 40.0;
+
 pub struct Live {
     pub text: String,
     pub thinking: String,
@@ -327,7 +330,7 @@ pub fn ui(s: &mut Session, rt: &tokio::runtime::Runtime, waker: &Waker, ui: &mut
                 if !levels.is_empty() {
                     let cur = m.effort.clone().map(|e| if e == "none" { "off".to_string() } else { e });
                     let default = match default_level(&levels) {
-                        Some(l) => format!("Default ({})", level_name(entry.as_ref(), &l)),
+                        Some(l) => crate::shared::thinking_default(&level_name(entry.as_ref(), &l)),
                         None => "Default".into(),
                     };
                     let shown = cur.as_deref().map(|l| level_name(entry.as_ref(), l)).unwrap_or_else(|| default.clone());
@@ -346,7 +349,7 @@ pub fn ui(s: &mut Session, rt: &tokio::runtime::Runtime, waker: &Waker, ui: &mut
                             }
                         })
                         .response
-                        .on_hover_text("Thinking time before each answer.");
+                        .on_hover_text(crate::shared::thinking_hint());
                 }
                 let choices = s.models(is_chat);
                 let label = match &current {
@@ -354,8 +357,15 @@ pub fn ui(s: &mut Session, rt: &tokio::runtime::Runtime, waker: &Waker, ui: &mut
                     None => "None".into(),
                 };
                 let shown = RichText::new(label).size(theme::META);
-                if let Some(p) = w::model_select(ui, ("model", id), shown, 260.0, &choices, current.as_ref(), "No model on a paired host.")
-                {
+                // The picker gives way before the title does: the title keeps room for a word or two.
+                // A select truncates to its ui's width (its own width is only a minimum).
+                let room = (ui.available_width() - 140.0).clamp(160.0, 260.0 + PICKER_FRAME);
+                let picked = ui
+                    .allocate_ui_with_layout(vec2(room, theme::TAP.1), Layout::right_to_left(Align::Center), |ui| {
+                        w::model_select(ui, ("model", id), shown, 120.0, &choices, current.as_ref(), "No model on a paired host.")
+                    })
+                    .inner;
+                if let Some(p) = picked {
                     s.set_conversation(p.map(|i| (choices[i].r.clone(), choices[i].label.clone())));
                 }
                 // The title takes the room the controls leave, cut with an ellipsis.
@@ -409,7 +419,7 @@ pub fn ui(s: &mut Session, rt: &tokio::runtime::Runtime, waker: &Waker, ui: &mut
                                     user_block(ui, &store, r, &mut open_image);
                                     let hit = actions_row(ui, top, true, |ui| {
                                         // Right to left: Copy then Edit, as the web's row reads.
-                                        let edit = w::quiet_icon(ui, "edit", "Edit", !busy).clicked();
+                                        let edit = w::quiet_icon(ui, "edit", crate::shared::message("edit"), !busy).clicked();
                                         w::copy_icon(ui, ("msg", i), r.text());
                                         edit.then_some(Act::Edit(i))
                                     });
@@ -451,7 +461,7 @@ pub fn ui(s: &mut Session, rt: &tokio::runtime::Runtime, waker: &Waker, ui: &mut
                             let hit = actions_row(ui, turn_top, false, |ui| {
                                 w::copy_icon(ui, ("msg", i), &text);
                                 if let Some(u) = user_at
-                                    && w::quiet_icon(ui, "refresh", "Regenerate", !busy).clicked()
+                                    && w::quiet_icon(ui, "refresh", crate::shared::message("regenerate"), !busy).clicked()
                                 {
                                     return Some(Act::Regenerate(u));
                                 }
@@ -476,9 +486,8 @@ pub fn ui(s: &mut Session, rt: &tokio::runtime::Runtime, waker: &Waker, ui: &mut
                             w::card(ui, |ui| {
                                 ui.horizontal(|ui| {
                                     crate::icons::icon(ui, "terminal", c.warn);
-                                    let first: String = cmd.lines().next().unwrap_or("").chars().take(60).collect();
-                                    ui.label(RichText::new(format!("Run {first}?")).font(theme::semibold(theme::BODY)))
-                                        .on_hover_text("Runs with no network, in a copy of the folder.");
+                                    ui.label(RichText::new("Run command").font(theme::semibold(theme::BODY)));
+                                    ui.label(w::muted(ui, "No network · copy of the folder"));
                                 });
                                 egui::Frame::new().fill(c.tool).corner_radius(8).inner_margin(10).show(ui, |ui| {
                                     ui.set_width(ui.available_width());
@@ -613,10 +622,10 @@ fn queued_row(ui: &mut Ui, text: &str) -> bool {
     ui.with_layout(Layout::top_down(Align::Max), |ui| {
         ui.horizontal(|ui| {
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                if w::link(ui, "Delete").on_hover_text("Removes the waiting message unsent.").clicked() {
+                if w::link(ui, "Delete").on_hover_text(crate::shared::message("deleteQueued")).clicked() {
                     gone = true;
                 }
-                ui.label(w::muted(ui, "Waiting"));
+                ui.label(w::muted(ui, format!("You · {}", crate::shared::message("waiting"))));
             });
         });
         egui::Frame::new().fill(c.user_block).corner_radius(12).inner_margin(egui::Margin::symmetric(14, 10)).show(ui, |ui| {
@@ -848,7 +857,7 @@ fn composer(s: &mut Session, rt: &tokio::runtime::Runtime, waker: &Waker, ui: &m
                     }
                     let r = ui.add(
                         egui::TextEdit::multiline(&mut v.input)
-                            .hint_text(if busy { "Add a follow-up" } else { "Message" })
+                            .hint_text(if busy { crate::shared::message("followUp") } else { "Message" })
                             .frame(egui::Frame::NONE)
                             .desired_rows(2)
                             .desired_width(f32::INFINITY)
@@ -875,7 +884,11 @@ fn composer(s: &mut Session, rt: &tokio::runtime::Runtime, waker: &Waker, ui: &m
                         if let (Some(used), Some(win)) = (v.used, window.filter(|w| *w > 0)) {
                             let pct = used * 100 / win;
                             let mut job = egui::text::LayoutJob::default();
-                            job.append("Context ", 0.0, egui::TextFormat::simple(egui::FontId::proportional(theme::CAPTION), c.muted));
+                            job.append(
+                                &format!("{} ", crate::shared::context()),
+                                0.0,
+                                egui::TextFormat::simple(egui::FontId::proportional(theme::CAPTION), c.muted),
+                            );
                             job.append(
                                 &format!("{pct}%"),
                                 0.0,

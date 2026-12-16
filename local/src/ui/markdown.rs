@@ -438,7 +438,8 @@ fn code_block(ui: &mut Ui, c: &Palette, code: &str, lang: &str, indent: f32) {
                             ui.label(RichText::new(lang).family(FontFamily::Monospace).size(theme::CAPTION).color(c.muted));
                         }
                         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                            crate::ui::widgets::copy_button(ui, ("code", code), code, "Copy").on_hover_text("Copy code");
+                            crate::ui::widgets::copy_button(ui, ("code", code), code, crate::shared::message("copy"))
+                                .on_hover_text(crate::shared::message("copyCode"));
                         });
                     });
                     let theme = super::viewer::code_theme(ui, c);

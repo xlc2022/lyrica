@@ -260,10 +260,10 @@ export function SettingsDrawer({ ctx, base, summary, settings, machines, onSetti
           </label>
           {/* One select for the model the thread talks on, as the header's badge. */}
           <TaskSelect task={talk} label="Conversation" value={settings.models[talk]} allowed={settings.allowed} onChange={(m) => change({ models: { [talk]: m } })} />
-          <label className="field" title="Thinking time before each answer.">
+          <label className="field" title={SHARED_UI.thinking.hint}>
             <span>Thinking</span>
             <select value={settings.thinkingSet ? settings.thinking : ""} onChange={(e) => change({ thinking: (e.target.value || null) as ThinkingLevel | null })}>
-              <option value="">{settings.thinkingSet ? "Default" : `Default (${modelLevel(settings.thinking)})`}</option>
+              <option value="">{settings.thinkingSet ? "Default" : SHARED_UI.thinking.default.replace("{level}", modelLevel(settings.thinking))}</option>
               {[...new Set([...settings.thinkingLevels, ...(settings.thinkingSet ? [settings.thinking] : [])])].map((l) => <option key={l} value={l}>{modelLevel(l)}</option>)}
             </select>
           </label>

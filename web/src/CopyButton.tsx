@@ -2,6 +2,7 @@
 // Copy failed where the browser refuses (docs/ux.md §1, §6 Code in a message).
 import { useEffect, useRef, useState } from "react";
 import { Icon } from "./icons.tsx";
+import SHARED_UI from "./shared.json";
 
 /** How long Copied (or Copy failed) stays before the label goes back. */
 const RESULT_MS = 2000;
@@ -12,7 +13,7 @@ export function CopyButton({ text, label, ariaLabel, className }: {
   className?: string;
 }) {
   const [state, copy] = useCopy(text);
-  const shown = state === "idle" ? label : state === "copied" ? "Copied" : "Copy failed";
+  const shown = state === "idle" ? label : state === "copied" ? SHARED_UI.messages.copied : SHARED_UI.messages.copyFailed;
   const aria = state === "idle" ? (ariaLabel ?? label) : shown;
   return <button type="button" className={className ? `sm ${className}` : "sm"} aria-label={aria} onClick={() => void copy()}>{shown}</button>;
 }
@@ -37,9 +38,9 @@ function useCopy(text: string) {
  * Copy as an icon button (docs/ux.md §2): the icon becomes a check and the name and tooltip Copied for 2 s, or Copy
  * failed where the browser refuses. A message's Copy (quiet, the default class) and the viewers' Copy path share it.
  */
-export function CopyIconButton({ text, label = "Copy", className = "icon-btn quiet" }: { text: string; label?: string; className?: string }) {
+export function CopyIconButton({ text, label = SHARED_UI.messages.copy, className = "icon-btn quiet" }: { text: string; label?: string; className?: string }) {
   const [state, copy] = useCopy(text);
-  const shown = state === "idle" ? label : state === "copied" ? "Copied" : "Copy failed";
+  const shown = state === "idle" ? label : state === "copied" ? SHARED_UI.messages.copied : SHARED_UI.messages.copyFailed;
   return (
     <button type="button" className={className} data-state={state} aria-label={shown} title={shown} onClick={() => void copy()}>
       <Icon name={state === "copied" ? "check" : state === "failed" ? "close" : "copy"} />

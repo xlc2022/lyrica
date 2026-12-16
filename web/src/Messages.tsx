@@ -160,13 +160,13 @@ function QueuedRow({ base, i, q, who, busy, onError }: { base: string; i: number
   return (
     <div className="msg user queued">
       <div className="who">
-        <span>{who} · waiting</span>
+        <span>{who} · {SHARED_UI.messages.waiting}</span>
         {/* While the agent works: into its turn after its current step, rather than after the turn. */}
         {busy && <button type="button" className="link sm steer" title={`Sent into the turn after the current step, not when the turn ends.`}
           onClick={() => post(`${base}/queue/${i}/steer`, { id: q.id }).catch((err: Error) => onError(err.message))}>Steer now</button>}
         {editing === undefined && <button type="button" className="link sm edit" title="Edits the waiting message. Keeps its place in the queue."
           onClick={() => setEditing(q.text)}>Edit</button>}
-        {editing === undefined && !q.generated && <button type="button" className="link sm" title="Removes the waiting message unsent."
+        {editing === undefined && !q.generated && <button type="button" className="link sm" title={SHARED_UI.messages.deleteQueued}
           onClick={() => del(`${base}/queue/${encodeURIComponent(q.id)}`).catch((err: Error) => onError(err.message))}>Delete</button>}
       </div>
       {editing === undefined ? <div className="body">{q.text}</div> : <EditBox text={editing} onCancel={() => setEditing(undefined)} onSend={save} />}
