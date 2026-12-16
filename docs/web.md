@@ -795,17 +795,19 @@ or `…/panel/t/<pool>/<project-thread>/threads`. A project's threads list is
   the picker's facts line shows them too) and **Settings**; Context and Vision
   cells tinted where the copies differ; a ⋯ with **Not this model** (`PUT
   …/separate`; the new row reads "Separated from <name> · Undo", the name
-  known for the visit, else "Separated") and **Delete from host…** (a dialog
-  from a first `delete-copy` without confirm: what goes and what it frees,
+  known for the visit, else "Separated") and, on a model host, **Delete from host…**, for any copy, downloaded or not (a dialog
+  from a first `delete-copy` without confirm, which also lists the host's
+  files for the model (`files`): the one file, or the count and paths, and
+  what they free; a sentence when Lyrica didn't download them,
   unloaded first when loaded, the lists that skip it, a shared host's
   sentence; a file the host kept goes to a toast). After confirmation
-  the Models header shows deletion progress across tabs. File copies
-  report the current file and percentage checked through
-  `GET …/offerings/:offeringId/deleting`. When no byte count is available
-  (including recipes and translation), the bar shows activity. The page
-  refreshes the endpoint and Clean up lists when deletion ends. Under the table: the
+  the dialog becomes **Deleting <name> from <host>** with the spinner line
+  **Removing files** and **Close** (`DeletingDialog`, the thread delete's
+  look); Close only hides it, the delete going on until the host
+  answers; recipes and translation do the same. The page refreshes the endpoint and Clean up lists when deletion
+  ends. Under the table: the
   lineage line. A copy's
-  **Settings** opens a drawer: **Sampling** (`GET|PUT …/settings`; **Yours**
+    **Settings** opens a drawer: **Sampling** (`GET|PUT …/settings`; **Yours**
   | **Everyone's** for an administrator on a shared endpoint; a row per key
   with its source word; an empty field's placeholder is what applies instead:
   the shared value ("shared"), else the model's own (`defaults`, "model's"),
@@ -903,8 +905,9 @@ or `…/panel/t/<pool>/<project-thread>/threads`. A project's threads list is
   (`addPart`) or a LoRA with its strength (`addLora`), by default into a
   copy named "<name> + <LoRA>" (`copy` first) so the recipe stays as it is.
   Its Strength is a number from -4 to 4, clamped when the field is left.
-  **Delete model…** (shown when Lyrica downloaded the recipe's main file) works
-  out from the parts' `downloaded` and `usedBy` what goes and what stays
+  **Delete model…** (shown for every recipe on a host the user manages) works
+  out from the parts' `usedBy` what goes (any part no other recipe uses,
+  downloaded or not) and what stays
   (an ignored recipe keeps nothing, as on the host), names the lists that skip it from a first `delete-copy` without confirm on
   its offering (`recipe/<id>`), then sends `delete`; a file the host kept
   goes to a toast. A recipe copied from another links to it. Parts lists

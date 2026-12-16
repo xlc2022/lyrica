@@ -410,8 +410,8 @@ export interface Recommended {
 /** A host's custom workflow routes, and a recipe's workflow (host/API.md, "Custom workflows"): a change to one changes its recipes, so discovery runs after. */
 /** The most of a file lyricad holds at once while carrying it between hosts: one piece. */
 const CARRY_PIECE = 32 * 1024 * 1024;
-// Removing a model reads its full checksum, sometimes hundreds of GB. Keep ordinary management calls short.
-const DELETE_TIMEOUT = 30 * 60_000;
+// Removing a model unloads it first, and a model server can take a while to stop. Keep ordinary management calls short.
+const DELETE_TIMEOUT = 5 * 60_000;
 const WORKFLOWS = /^\/host\/v1\/(workflows(\/(import|copy|nodes|custom-[0-9a-f]{8}(\/revisions(\/\d{1,6}(\/restore)?)?)?))?|recipes\/[0-9a-f-]{36}\/workflow)$/;
 const MANAGE = [/^\/host\/v1\/models\/(load|unload|pin|reload)$/, /^\/host\/v1\/gpus\/\d+$/, /^\/host\/v1\/memory$/, /^\/host\/v1\/scan$/, /^\/host\/v1\/usage$/, /^\/host\/v1\/starters\/headless-koharu$/, WORKFLOWS];
 
@@ -683,7 +683,8 @@ export class Models {
   /** An in-flight discovery may have read the host before a deletion. Discard that snapshot. */
   private readonly hostRemovals = new Map<string, number>();
   /** Only while a confirmed copy deletion is running. Sizes come from the host's download record. */
-  private readonly deletingCopies = new Map<string, { path: string; file: number; files: number; read: number; of: number }>();
+  /** Copies being deleted now, by offering, so a second Delete is refused. */
+  private readonly deletingCopies = new Set<string>();
   /** Users whose user.db was migrated and indexed since this process started. */
   private readonly ready = new Set<string>();
   /** Endpoint ID → whether it answered lately, from probes and calls. */
@@ -1398,57 +1399,36 @@ export class Models {
   }
 
   /**
-   * Deletes a copy Lyrica downloaded, from its host. Without `confirm`, it
-   * only says where the copy is used. Only files in the host's download
-   * record go; anything else (a shared models folder) is refused. The
-   * offering leaves a tombstone, so every list skips it.
+   * Deletes a copy from its model host, every file of it, downloaded or
+   * not: the person asked. Without `confirm`, it only says where the copy
+   * is used. The offering leaves a tombstone, so every list skips it.
    */
-  async deleteCopy(actor: User, offeringId: string, opts: { confirm?: boolean } = {}): Promise<{ usedIn: Use[]; deleted?: string[]; left?: { files: string[]; reason: string } }> {
+  async deleteCopy(actor: User, offeringId: string, opts: { confirm?: boolean } = {}): Promise<{ usedIn: Use[]; files?: { path: string; size: number; downloaded: boolean }[]; deleted?: string[]; left?: { files: string[]; reason: string } }> {
     const o = this.offering(actor.id, offeringId);
     if (!o) throw new NoModel(`no model ${offeringId}`);
     const ep = this.manageable(actor, o.endpoint.id);
     const usedIn = [...(this.uses(actor.id).get(offeringId) ?? []), ...(collectRefs(this.self()).get(offeringId) ?? [])];
-    if (!opts.confirm) return { usedIn };
-    const record = listIn<{ path: string; size: number }>(await this.hostCall(ep, "GET", "/host/v1/files"), "files") ?? [];
-    const files = record.filter((f) => copyFile(o.offering.modelId, f.path));
-    if (!files.length) throw new HostRefused("refused", "Only files Lyrica downloaded can be deleted.");
-    if (this.deletingCopies.has(offeringId)) throw new HostRefused("in_use", "Deletion already in progress.");
-    // A split GGUF is offered as its first shard; every shard goes. If one can't, the copy is gone anyway: say what's left.
-    // Check the first shard for active requests before touching any other shard, regardless of download order.
-    const first = files.findIndex((f) => f.path === o.offering.modelId);
-    if (first > 0) files.unshift(...files.splice(first, 1));
-    const of = files.reduce((n, f) => n + f.size, 0);
-    let read = 0;
-    const deleted: string[] = [];
-    let left: { files: string[]; reason: string } | undefined;
-    for (const [i, { path, size }] of files.entries()) {
-      this.deletingCopies.set(offeringId, { path, file: i + 1, files: files.length, read, of });
-      try {
-        await this.hostCall(ep, "DELETE", `/host/v1/files?${new URLSearchParams({ path })}`, undefined, undefined, DELETE_TIMEOUT);
-        deleted.push(path);
-        read += size;
-      } catch (e) {
-        if (!deleted.length) throw e;
-        left = { files: files.slice(i).map((f) => f.path), reason: (e as Error).message };
-        break;
-      } finally {
-        this.deletingCopies.delete(offeringId);
-      }
+    if (!opts.confirm) {
+      // What goes, for the dialog: an image recipe's parts come from the image library instead.
+      if (o.offering.modelId.startsWith("recipe/")) return { usedIn };
+      const files = listIn<{ path: string; size: number; downloaded: boolean }>(
+        await this.hostCall(ep, "GET", `/host/v1/models/files?${new URLSearchParams({ model: o.offering.modelId })}`), "files") ?? [];
+      return { usedIn, files };
     }
+    if (this.deletingCopies.has(offeringId)) throw new HostRefused("in_use", "Deletion already in progress.");
+    // The host finds the model's files (its shards, its folder), wherever they came from, and deletes them first shard
+    // first. If one can't go after another did, the copy is gone anyway: it says what's left.
+    this.deletingCopies.add(offeringId);
+    let result: { deleted?: string[]; left?: { files: string[]; reason: string } } | null;
+    try {
+      result = await this.hostCall(ep, "DELETE", `/host/v1/models/files?${new URLSearchParams({ model: o.offering.modelId })}`, undefined, undefined, DELETE_TIMEOUT) as typeof result;
+    } finally {
+      this.deletingCopies.delete(offeringId);
+    }
+    const deleted = result?.deleted ?? [];
+    const left = result?.left;
     this.removeOffering(actor, offeringId);
     return { usedIn, deleted, ...(left ? { left } : {}) };
-  }
-
-  /** Bytes already deleted plus the host's progress verifying the current file. Older hosts give file counts only. */
-  async deletingCopy(actor: User, offeringId: string) {
-    const current = this.deletingCopies.get(offeringId);
-    const o = current && this.offeringOrOff(actor.id, offeringId);
-    if (!current || !o) return {};
-    const ep = this.manageable(actor, o.endpoint.id);
-    const checks = await this.hostCall(ep, "GET", "/host/v1/files/deleting", undefined, undefined, 3000).catch(() => null);
-    const checking = listIn<{ path: string; read: number }>(checks, "files")?.find((f) => f.path === current.path);
-    const { file, files, read, of } = current;
-    return { file, files, ...(checking && of > 0 ? { read: read + checking.read, of } : {}) };
   }
 
   /** A host's image library: its recipes (with proposals and missing parts) and its parts by role. */
@@ -4193,13 +4173,6 @@ function downloadBody(b: unknown): { source: Hub; repo: string; revision?: strin
   if (!Array.isArray(d.files) || !d.files.length || !d.files.every((f) => typeof f === "string" && f)) throw new Error("say which files");
   if (d.revision !== undefined && (typeof d.revision !== "string" || !d.revision)) throw new Error("revision is a branch, tag or commit");
   return { source: d.source, repo: d.repo.trim(), files: d.files as string[], ...(d.revision ? { revision: d.revision as string } : {}) };
-}
-
-/** Whether a file in the download record belongs to a copy: its file, a file in its folder, or another shard of a split GGUF. */
-function copyFile(modelId: string, path: string): boolean {
-  if (path === modelId || path.startsWith(`${modelId}/`)) return true;
-  const split = /^(.*)-00001-of-(\d{5})\.gguf$/.exec(modelId);
-  return !!split && new RegExp(`^${split[1]!.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}-\\d{5}-of-${split[2]}\\.gguf$`).test(path);
 }
 
 type CallRow = {

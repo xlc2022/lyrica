@@ -2,16 +2,13 @@
 // src/Downloads.tsx): the page with its tabs at the left, the area's context, the words for tasks, presets and uses,
 // and a speaking model's Settings drawer.
 import { useEffect, useRef, useState } from "react";
-import { get, put, u, type CallInfo, type DeleteProgress, type HostStatus, type ModelsPage, type ModelUse, type OfferingInfo, type OfferingSettings, type Task } from "./api.ts";
+import { get, put, u, type CallInfo, type HostStatus, type ModelsPage, type ModelUse, type OfferingInfo, type OfferingSettings, type Task } from "./api.ts";
 import { href, type ModelsTab } from "./route.ts";
 import { PageHead, type ShellContext } from "./Shell.tsx";
 import { findThread } from "./Thread.tsx";
-import { DrawerClose, ErrorText, useAction, useLoad } from "./ui.tsx";
+import { Dialog, DrawerClose, ErrorText, useAction, useLoad } from "./ui.tsx";
 
-interface Deletion { name: string; offeringId?: string }
 export interface ModelsState {
-  deletions: Deletion[];
-  duringDeletion: <T>(item: Deletion, remove: () => Promise<T>) => Promise<T>;
   page?: ModelsPage;
   error: string;
   reload: () => void;
@@ -75,28 +72,20 @@ export const runningOnHosts = (p?: ModelsPage) => (p?.hosts ?? []).reduce((n, h)
  * The page: its header, the tabs at the left, and the tab's content. Downloads has a count while anything runs: the
  * hosts' own, or `running` from the Downloads tab, which watches them closer.
  */
-/** Deletion outlives its dialog and can outlive the tab. Only file downloads report bytes checked. */
-function DeletionProgress({ userId, item }: { userId: string; item: Deletion }) {
-  const [progress, setProgress] = useState<DeleteProgress>({});
-  useEffect(() => {
-    const id = item.offeringId;
-    if (!id) return;
-    let stopped = false;
-    const poll = async () => {
-      const current = await get<DeleteProgress>(u(userId, "offerings", id, "deleting")).catch(() => ({}));
-      if (stopped) return;
-      setProgress(current);
-      timer = window.setTimeout(poll, 750);
-    };
-    let timer = window.setTimeout(poll, 300);
-    return () => { stopped = true; window.clearTimeout(timer); };
-  }, [userId, item]);
-  const { file, files, read, of } = progress;
-  const percent = of && read != null ? Math.min(100, Math.floor(100 * read / of)) : undefined;
-  return <div className="delete-progress" role="status">
-    <span>Deleting {item.name}{files && files > 1 ? ` · ${file} of ${files}` : ""}{percent != null && ` · ${percent}%`}</span>
-    <progress aria-label={`Deleting ${item.name}`} max={100} value={percent} />
-  </div>;
+/**
+ * A delete dialog once confirmed, while the host unloads and removes the files (the thread delete's look). Close,
+ * Escape or the scrim only hide it: the delete goes on, and the list refreshes when the host answers.
+ */
+export function DeletingDialog({ title, onClose }: { title: string; onClose: () => void }) {
+  return (
+    <Dialog labelledBy="deleting-title" onCancel={onClose} onSubmit={onClose}>
+      <h2 id="deleting-title">{title}</h2>
+      <ol className="delete-steps" aria-live="polite">
+        <li className="now" aria-current="step"><span className="spinner" role="status" aria-label="Working" />Removing files</li>
+      </ol>
+      <div className="dlg-actions"><button type="submit" autoFocus>Close</button></div>
+    </Dialog>
+  );
 }
 
 export function Frame({ ctx, tab, title, facts, actions, running, children }: {
@@ -108,7 +97,6 @@ export function Frame({ ctx, tab, title, facts, actions, running, children }: {
   return (
     <main className="main">
       <PageHead ctx={ctx} title={title} facts={facts}>{actions && <div className="head-actions models-actions">{actions}</div>}</PageHead>
-      {ctx.models.deletions.map((item) => <DeletionProgress key={item.offeringId ?? item.name} userId={userId} item={item} />)}
       <div className="page-body">
         <nav className="subnav" aria-label="Models pages">
           {TABS.map((t) => (

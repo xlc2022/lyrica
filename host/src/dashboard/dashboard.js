@@ -447,67 +447,25 @@ const loadModel = (id) => post("/host/v1/models/load", { model: id }).catch((e) 
   if (e.code !== "load_cancelled") throw e;
 });
 
-/** Only recorded files belonging to this model. A GGUF's projector, adapters and draft can be shared. */
-function modelFiles(m, files) {
-  if (m.format === "safetensors" || m.format === "onnx") {
-    return files.filter((f) => f.path.startsWith(m.id + "/"));
-  }
-  const first = files.find((f) => f.path === m.id);
-  if (!first) return [];
-  const shard = /-(\d{5})-of-(\d{5})\.gguf$/;
-  const split = shard.exec(m.id);
-  if (!split || split[1] !== "00001") return [first];
-  const stem = m.id.slice(0, split.index);
-  const rest = files.filter(({ path }) => {
-    const part = shard.exec(path);
-    return part && part[2] === split[2] && Number(part[1]) > 1 && Number(part[1]) <= Number(part[2])
-      && path.slice(0, part.index) === stem;
-  });
-  // The first shard is the host's model ID. Its in-use check must run before any other shard goes.
-  return [first, ...rest];
-}
-
-// Keep the same live status through redraws. Only a recorded file has a measurable checksum pass.
+// Keep the same live status through redraws: the row's controls give way to it while the host unloads and removes files.
 const deletingModels = new Map();
-async function duringDeletion(key, name, remove, files = []) {
+async function duringDeletion(key, name, remove) {
   if (deletingModels.has(key)) return;
-  const label = h("span", {}, "Deleting");
-  const bar = h("progress", { max: 100, "aria-label": `Deleting ${name}` });
-  const row = h("div", { class: "delete-progress", role: "status" }, label, bar);
+  const row = h("div", { class: "delete-progress", role: "status", "aria-label": `Deleting ${name}` }, h("span", { class: "spinner", "aria-hidden": "true" }), h("span", {}, "Deleting"));
   deletingModels.set(key, row);
   render();
-  const total = files.reduce((sum, f) => sum + f.size, 0);
-  let index = 0, completed = 0, timer;
-  const caption = () => files.length > 1 ? `Deleting · ${index + 1} of ${files.length}` : "Deleting";
-  const check = async () => {
-    const current = files[index];
-    const result = await api("/host/v1/files/deleting").catch(() => null);
-    if (deletingModels.get(key) !== row) return;
-    const part = result?.files.find((f) => f.path === current.path);
-    if (part && current === files[index] && total > 0) {
-      bar.value = Math.floor(100 * (completed + part.read) / total);
-      label.textContent = `${caption()} · ${bar.value}%`;
-    }
-    timer = setTimeout(check, 750);
-  };
   try {
-    if (files.length) timer = setTimeout(check, 300);
-    await remove((i) => {
-      if (i) completed += files[i - 1].size;
-      index = i;
-      label.textContent = caption();
-      bar.removeAttribute("value");
-    });
+    await remove();
   } finally {
-    clearTimeout(timer);
     deletingModels.delete(key);
     render();
   }
 }
 
+/** Every file of the model, downloaded or not (the host lists its shards or its folder); the person asked. */
 async function deleteModel(m) {
-  const files = modelFiles(m, (await api("/host/v1/files")).files);
-  if (!files.length) throw new Error("No downloaded files found for this model.");
+  const { files } = await api(`/host/v1/models/files?${new URLSearchParams({ model: m.id })}`);
+  if (!files.length) throw new Error("No files found for this model.");
   if (section() !== "text" || page() || $("confirm").open || drawer || deletingModels.has(m.id)) return;
   const load = m.state === "loaded" ? " The host unloads it first." : m.state === "loading" ? " Loading stops first." : "";
   const body = h("div", { class: "delete-model" },
@@ -515,20 +473,14 @@ async function deleteModel(m) {
     facts(h("span", {}, plural(files.length, "file", "files")), num(size(files.reduce((sum, f) => sum + f.size, 0)))),
     h("div", { class: "delete-files" }, files.map((f) => h("code", {}, f.path))));
   if (!await confirmFirst(body, "Delete", true, `Delete ${short(m.id)} from ${S.me.name}?`)) return;
-  await duringDeletion(m.id, short(m.id), async (next) => {
-    for (const [i, file] of files.entries()) {
-      next(i);
-      try {
-        await api(`/host/v1/files?${new URLSearchParams({ path: file.path })}`, { method: "DELETE" });
-      } catch (e) {
-        // Stop at the first refusal. Keep the error visible when act() refreshes a partial deletion.
-        const progress = files.length > 1 ? `${i} of ${files.length} files deleted. ` : "";
-        failed(new Error(`${progress}${file.path} — ${e.message}`));
-        $("error").scrollIntoView({ block: "nearest" });
-        return;
-      }
+  await duringDeletion(m.id, short(m.id), async () => {
+    const done = await api(`/host/v1/models/files?${new URLSearchParams({ model: m.id })}`, { method: "DELETE" });
+    // A refusal after a file went: say how many went and which file stopped it. Keep it visible when act() refreshes.
+    if (done.left) {
+      failed(new Error(`${done.deleted.length} of ${files.length} files deleted. ${done.left.files[0]} — ${done.left.reason}`));
+      $("error").scrollIntoView({ block: "nearest" });
     }
-  }, files);
+  });
 }
 
 function textModels() {
@@ -570,7 +522,7 @@ function textModels() {
           m.apiAccess && m.pinned ? ["Unpin", () => { UI.modelWhy = m.id; }, { disabled: true, title: API_SERVES }]
             : [m.pinned ? "Unpin" : "Pin", () => post("/host/v1/models/pin", { model: m.id, pinned: !m.pinned })],
           m.state !== "unloaded" && ["Reload", () => post("/host/v1/models/reload", { model: m.id })],
-          m.downloaded && ["Delete from host…", () => {
+          ["Delete from host…", () => {
             if (blocked) { UI.modelWhy = m.id; return; }
             return deleteModel(m);
           }, { danger: true, disabled: !!blocked, title: blocked }],
@@ -928,7 +880,7 @@ function imageModels() {
       : lacks ? h("span", { class: "pill warn" }, `${lacks} part${lacks > 1 ? "s" : ""} missing`)
       : r.ready ? state("Ready", "up") : state("Not ready", "away");
     const key = `recipe:${r.id}`;
-    const del = ["Delete…", async () => (await confirmFirst(`Delete ${r.name}? Parts the host downloaded that no other recipe uses are deleted too.`, "Delete", true)) &&
+    const del = ["Delete…", async () => (await confirmFirst(`Delete ${r.name}? Its parts that no other recipe uses are deleted too.`, "Delete", true)) &&
       duringDeletion(key, r.name, () => api(`/host/v1/recipes/${r.id}`, { method: "DELETE" })), { danger: true }];
     const parts = ["Download parts", () => post(`/host/v1/recipes/${r.id}/download-parts`)];
     return h("li", {},

@@ -291,7 +291,7 @@ describe("endpoints and offerings", () => {
 describe("model hosts", () => {
   it("keeps the deleted copy out of the endpoint's model list after a confirmed deletion", async () => {
     const rt = await runtime();
-    const { base, d } = await daemon(rt);
+    const { base } = await daemon(rt);
     await browser(base).post("/api/unlock", { passphrase: "passphrase" });
     const ada = await login(base, "ada", "pw");
     const u = `/api/u/${rt.ada.id}`;
@@ -300,27 +300,8 @@ describe("model hosts", () => {
     const ep = (await ada.post<EndpointInfo>(`${u}/hosts`, { name: "studio", addresses: [host.address], code: host.newCode(), shared: true })).body;
     host.models.pop();
     const copy = `${u}/offerings/${ep.models.find((m) => m.modelId === path)!.id}`;
-    const models = d.services!.models;
-    const fetchFor = models.fetchFor.bind(models);
-    let start!: () => void, release!: () => void;
-    const started = new Promise<void>((resolve) => { start = resolve; });
-    const checking = new Promise<void>((resolve) => { release = resolve; });
-    vi.spyOn(models, "fetchFor").mockImplementation((endpoint) => {
-      const call = fetchFor(endpoint)!;
-      return async (input, init) => {
-        if (init?.method === "DELETE") { start(); await checking; }
-        return call(input, init);
-      };
-    });
-    expect((await ada.post(`${copy}/delete-copy`, {})).body).toEqual({ usedIn: [] });
-    const deleting = ada.post(`${copy}/delete-copy`, { confirm: true });
-    await started;
-    try {
-      // The paired test host predates byte reporting. The daemon still knows the file count.
-      expect((await ada.get(`${copy}/deleting`)).body).toEqual({ file: 1, files: 1 });
-    } finally { release(); }
-    expect((await deleting).body).toMatchObject({ deleted: [path] });
-    expect((await ada.get(`${copy}/deleting`)).body).toEqual({});
+    expect((await ada.post(`${copy}/delete-copy`, {})).body).toEqual({ usedIn: [], files: [{ path, size: 1, downloaded: true }] });
+    expect((await ada.post(`${copy}/delete-copy`, { confirm: true })).body).toMatchObject({ deleted: [path] });
     expect((await ada.post(`${u}/endpoints/${ep.id}/discover`, {})).status).toBe(200);
     const page = (await ada.get<ModelsPage>(`${u}/models/page`)).body;
     expect(page.endpoints.find((e) => e.id === ep.id)?.models).toMatchObject([{ modelId: "missing.gguf", status: "missing" }]);
