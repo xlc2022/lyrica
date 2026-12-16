@@ -9,6 +9,14 @@ export const FORWARD_HEAD = "The person's words, forwarded from the project chat
 /** The second part's heading: the chat's own words about them. */
 export const FORWARD_NOTE = "The project chat's note — its reading of their words, not their words:";
 
+/**
+ * Whether text carries the forward's heading anywhere, format characters (zero-width and the like) aside: a model reads
+ * the whole message, so a heading after a line, or behind a ZWSP, would still pass the chat's words off as the person's.
+ */
+export function posesAsForward(text: string): boolean {
+  return text.replace(/\p{Cf}/gu, "").includes(FORWARD_HEAD);
+}
+
 /** The message a forward carries: the quote, then the chat's note when it has one. */
 export function forwarded(words: string, note: string): string {
   return note.trim() ? `${FORWARD_HEAD}\n\n${words}\n\n${FORWARD_NOTE}\n\n${note.trim()}` : `${FORWARD_HEAD}\n\n${words}`;

@@ -685,12 +685,15 @@ person wrote to one of its threads: `message({ id, request, text? })`.
 - The thread gets two parts (`forwarded`, `core/src/forwarded.ts`): "The
   person's words, forwarded from the project chat", then the chat's note
   (`text`), which may be left out.
-- Any other message whose text opens with that heading is refused
-  (`FORWARD_MARK_REFUSED`). Thus the chat cannot pass its own words off as
-  the person's.
+- Any other message, and the task of any start, that carries that heading
+  anywhere is refused (`posesAsForward`, format characters such as a
+  zero-width space removed first; `FORWARD_MARK_REFUSED`). Thus the chat
+  cannot pass its own words off as the person's.
 - A forward answers the thread's open question card, as words the person
-  types in the thread do. A permission card still holds it: a quote cannot
-  say which call it allows.
+  types in the thread do, only when it quotes the person's latest message
+  in the chat (`latestPersonWords`). A quote of an earlier message is held
+  while the card is open, as any message is. A permission card always holds
+  it: a quote cannot say which call it allows.
 - The UI shows it as **Forwarded from <thread>** (docs/ux.md).
 
 **To the parent.** `message({ to: "parent", text, question? })` from a
@@ -1258,7 +1261,7 @@ the project chat is woken one time.
 - The project chat cannot resolve the thread. The `stop` of the project
   chat leaves the question open.
 - A yes from a different thread never replaces that of the user. The
-  user's own words, forwarded by the project chat ("Messages with the
+  user's latest words, forwarded by the project chat ("Messages with the
   person's words"), answer a question card; a permission card still holds
   them.
 - The `needsYou` flag alone is status, not a card. The message of the

@@ -982,7 +982,7 @@ Custom roles override built-ins by name.
   entry point enforces the cap, the no-file check, this source and the quote, so no caller upstream of it can
   talk a refused request into a thread — optional narrower `folders`,
   `readOnly`, `internet`, `base: true` for a project’s original checkout, and `preset` naming a model preset (by name, any case, or ID; `StartRequest.preset`) that the child follows instead of the parent's preset, with the model picks it copied from the parent cleared and New threads › Model not applied; its local-only switch stays as inherited, so a private or local-only child refuses a general preset, and a preset with no model the child can talk on is refused before the child is made, as is a `preset` naming none but naming (or looking like, `endpoint/model`) a model, pointed to `model`; and `model` naming a model the person named (`StartRequest.model`), matched as the `model` action matches it and set as the child's `chat` model in place of New threads › Model, a cloud model refused for a private or local-only child and a preset's name pointed to `preset`, both before the child is made; in a project a title matching an open thread's, or naming the same `#number`, is refused, naming it; `ThreadsHost.start` returns the child's `shared`, its `/shared/<id>` from `forThread(child).family().handover`, and the result names it as the one part of `/shared` the child writes), `message` (to a child, by ID or current title
-  (`pickThread`; a title two threads share is refused; from a project chat to one of its threads, an optional `request`: the person's words, checked as a start's is (`cleanRequest`, `quotesPerson`, in `ChildThreads.message`, refused from anywhere else with `FORWARD_SOURCE_REFUSED`), sent as `forwarded(words, text)` from `core/src/forwarded.ts`, `text` then being optional; a forward answers the thread's open question card as typed words do (not a permission card), and any message whose text opens with `FORWARD_HEAD` without one is refused, `FORWARD_MARK_REFUSED`), or `to: "parent"`
+  (`pickThread`; a title two threads share is refused; from a project chat to one of its threads, an optional `request`: the person's words, checked as a start's is (`cleanRequest`, `quotesPerson`, in `ChildThreads.message`, refused from anywhere else with `FORWARD_SOURCE_REFUSED`), sent as `forwarded(words, text)` from `core/src/forwarded.ts`, `text` then being optional; a forward that quotes the person's latest chat message (`latestPersonWords`) answers the thread's open question card as typed words do (never a permission card), and any other message or start task carrying `FORWARD_HEAD` anywhere, format characters aside (`posesAsForward`), is refused, `FORWARD_MARK_REFUSED`), or `to: "parent"`
   from a child; a child's message with no `to` and no `id`, or whose `id`
   names its parent, goes to the parent), `list` (`ChildInfo` with `ChildStatus`, and `worktrees` (branch and path) for a project thread's own worktrees), `read` (`id`,
   `last`: the latest messages of a listed, logged thread, or of one of the agent's subagent threads (`PoolReader.latestEntries`), `READ_DEFAULT`
@@ -1070,8 +1070,8 @@ Custom roles override built-ins by name.
   `held` (a card waits on the person there: an open question or a
   permission card; the message is saved through `appendParent` and starts
   nothing, so no thread's yes stands in for the person's; a forward of the
-  person's own words closes an open question first, so it is held only by a
-  permission card. A bare
+  person's latest words closes an open question first, so it is held only by
+  a permission card. A bare
   `needs_you` is not a card, so the message goes through, and the project
   chat's reply clears it),
   or, to a parent, `wakes` or `update`. `HostedThread.childWakeTurn` marks
