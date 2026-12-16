@@ -485,8 +485,6 @@ export interface LibraryEntry {
 export interface TextLibrary { total: number; entries: LibraryEntry[] }
 /** PUT /api/u/:userId/offerings/:offeringId/star { starred } → Ok. Per user. */
 /** PUT /api/u/:userId/offerings/:offeringId/separate { separate } → Ok. "Not this model"; an administrator for a shared endpoint. */
-/** GET /api/u/:userId/offerings/:offeringId/deleting → DeleteProgress. One-based file, bytes checked over the whole copy. Empty while idle. */
-export interface DeleteProgress { file?: number; files?: number; read?: number; of?: number }
 /** POST /api/u/:userId/offerings/:offeringId/delete-copy { confirm? } → DeleteCopy. Without confirm, only where it's used. */
 export interface DeleteCopy {
   usedIn: ModelUse[];

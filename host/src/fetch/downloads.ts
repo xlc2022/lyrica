@@ -108,13 +108,6 @@ const SLOW_WINDOW = 30_000;
 const SLOW_SHARE = 0.1;
 
 export class Downloader {
-  /** Live checksum readers, never written to the download record. */
-  private readonly checking = new Map<string, { stream: ReturnType<typeof createReadStream>; of: number }>();
-
-  deleting() {
-    return [...this.checking].map(([path, { stream, of }]) => ({ path, read: stream.bytesRead, of }));
-  }
-
   private readonly o: DownloaderOptions;
   private readonly root: string; // <models>/lyrica
   private downloads: Download[];
@@ -726,9 +719,8 @@ export class Downloader {
   }
 
   /**
-   * Deletes one downloaded file: only a path inside lyrica/ with no symlink
-   * on the way, listed in the record, with the size and checksum it was
-   * downloaded with.
+   * Deletes one file inside lyrica/, with no symlink on the way, and its
+   * line in the record if it has one.
    */
   async remove(path: unknown): Promise<string> {
     const refuse = (m: string) => new DownloadError(m, 403);
@@ -749,19 +741,8 @@ export class Downloader {
       }
       if (st.isSymbolicLink()) throw refuse("That path is outside the host's downloads.");
     }
-    const entry = this.record().find((r) => r.path === path);
-    if (!entry) throw refuse("Only files the host downloaded can be deleted.");
-    if (!statSync(full).isFile() || statSync(full).size !== entry.size) throw refuse("This file changed since it was downloaded.");
-    if (this.checking.has(path)) throw new DownloadError("Deletion already in progress.", 409);
-    const hash = createHash("sha256");
-    const stream = createReadStream(full);
-    this.checking.set(path, { stream, of: entry.size });
-    try {
-      await pipeline(stream, hash);
-    } finally {
-      this.checking.delete(path);
-    }
-    if (hash.digest("hex") !== entry.sha256) throw refuse("This file changed since it was downloaded.");
+    // The person asked for this file to go: no checksum pass (it read whole models, minutes on large ones), no other check.
+    if (!statSync(full).isFile()) throw refuse("That isn't a file.");
     unlinkSync(full);
     this.writeJson("record.json", this.record().filter((r) => r.path !== path));
     // Remove folders left empty, up to lyrica/.

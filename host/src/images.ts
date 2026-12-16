@@ -924,7 +924,7 @@ export class Images {
         await this.downloads!.remove(file);
         deleted.push(file);
       } catch (e) {
-        kept.push({ file, reason: e instanceof HostError && /changed/.test(e.message) ? "Changed since it was downloaded." : e instanceof HostError ? e.message : "Couldn't delete it." });
+        kept.push({ file, reason: e instanceof HostError ? e.message : "Couldn't delete it." });
       }
     }
     if (deleted.length) this.scan();

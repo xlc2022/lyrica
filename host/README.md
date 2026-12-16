@@ -652,18 +652,19 @@ through Lyrica in pieces of a maximum of 64 MiB to `lyrica/upload/<name>`.
 The **download record** (`GET /host/v1/files`) lists each file that was
 downloaded, with its size and checksum.
 
-- `DELETE /host/v1/files` removes only a file in the record, in `lyrica/`
-  with no symlink on the path, not changed since it was downloaded.
+- `DELETE /host/v1/files` removes one file in `lyrica/` with no symlink on
+  the path, and its line in the record. It does not read the file: the
+  person asked for it to go.
 - A loaded model is unloaded first.
-- Nothing else is ever deleted.
+- Nothing outside `lyrica/` is ever deleted.
 - The dashboard reads the record when **Delete from host…** opens.
   For a split GGUF it lists matching numbered shards and starts with the
   first so the host checks whether the model is in use. Separate projectors,
   drafts and adapters stay. For a model stored as a folder, only recorded
-  files under that folder are listed. The dashboard reads
-  `GET /host/v1/files/deleting` during deletion. Its percentage counts
-  bytes already removed plus those checked in the current file. A refusal
-  stops the operation and the dashboard reports the file and progress.
+  files under that folder are listed. While it deletes, the row shows
+  "Deleting" with a spinner (and "<n> of <m>" for several files) in place
+  of its controls. A refusal stops the operation and the dashboard reports
+  the file and how many went.
 
 ## Image models
 

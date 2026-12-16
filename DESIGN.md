@@ -1501,15 +1501,16 @@ accepts requests from its owner.
   tokens of Lyrica (see Accounts) and goes with each request. The host
   never stores it.
 - **Deletion.** The host deletes only files that fetch downloaded. Fetch
-  keeps a record of each download, with its path, size and checksum. It
-  deletes only a file in that record that did not change since. It never
-  deletes a file that a person put in the `lyrica` subfolder, or anything
-  in other parts of the shared folder, for example the files of LM Studio.
+  keeps a record of each download, with its path, size and checksum. A
+  delete is the person's own choice, so it does not check the file again
+  (a checksum pass took minutes on a large model). It deletes only inside
+  the `lyrica` subfolder, never in other parts of the shared folder, for
+  example the files of LM Studio.
   It unloads a loaded model first. In the host dashboard, **Text models
   → ⋯ → Delete from host…** lists the recorded files and their combined
   size before confirmation. A split model starts with the first shard so
   a model in use can refuse the operation before any file is removed.
-  Both interfaces show progress as the host checks files. Deleting a copy
+  Both interfaces show that deletion is running. Deleting a copy
   in the harness retires its entry on that endpoint. Only an unexplained
   disappearance needs a Missing entry.
 - **Other rules.** The host checks the free space first. A paused host

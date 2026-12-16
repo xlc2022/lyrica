@@ -1,9 +1,7 @@
 // host-api's side of downloads: it asks the fetch service, which alone has
 // a route out and write access to lyrica/. A hub token passes through, used
 // for that request only, and is never logged or kept.
-import http, { type IncomingMessage, type ServerResponse } from "node:http";
-import https from "node:https";
-import { text } from "node:stream/consumers";
+import type { IncomingMessage, ServerResponse } from "node:http";
 import { HostError, invalid, onlyFields, readJson, refused, sendJson } from "./http.ts";
 import type { Logger } from "./log.ts";
 import type { TextModel } from "./library.ts";
@@ -28,17 +26,6 @@ export interface RecordEntry {
 
 const SOURCES = ["huggingface", "modelscope", "civitai", "url"];
 
-/** A checksum of a large model can outlast fetch's five-minute wait for response headers. */
-async function deleteFile(url: URL, body: unknown): Promise<Response> {
-  const client = url.protocol === "https:" ? https : http;
-  const response = await new Promise<IncomingMessage>((resolve, reject) => {
-    client.request(url, {
-      method: "POST", headers: { "content-type": "application/json" }, signal: AbortSignal.timeout(30 * 60_000),
-    }, resolve).on("error", reject).end(JSON.stringify(body));
-  });
-  return new Response(await text(response), { status: response.statusCode });
-}
-
 export class Downloads {
   private readonly url: string;
   private readonly runtime: Runtime;
@@ -58,7 +45,7 @@ export class Downloads {
   private async call(path: string, init: { method?: string; body?: unknown; stream?: IncomingMessage } = {}): Promise<any> {
     let res: Response;
     try {
-      res = path === "/delete" ? await deleteFile(new URL(this.url + path), init.body) : await fetch(this.url + path, {
+      res = await fetch(this.url + path, {
         method: init.method ?? (init.body === undefined ? "GET" : "POST"),
         headers: { "content-type": init.stream ? "application/octet-stream" : "application/json" },
         body: init.stream ? (init.stream as unknown as ReadableStream) : init.body === undefined ? undefined : JSON.stringify(init.body),
@@ -263,10 +250,6 @@ export class Downloads {
     }
     if (path === "/host/v1/files" && method === "GET") {
       sendJson(res, 200, await this.call("/record"));
-      return true;
-    }
-    if (path === "/host/v1/files/deleting" && method === "GET") {
-      sendJson(res, 200, await this.call("/deleting"));
       return true;
     }
     if (path === "/host/v1/files" && method === "DELETE") {

@@ -168,7 +168,7 @@ describe("hub tokens and downloads", () => {
     expect(s.models.offerings(s.ada.id, s.bigEp.id).some((o) => o.id === held.id)).toBe(false);
   });
 
-  it("counts checked bytes across shards only for the host's manager, with a fallback on older hosts", async () => {
+  it("refuses a second delete of a copy while the first runs", async () => {
     const s = await setup();
     const first = "lyrica/test-00001-of-00002.gguf", second = "lyrica/test-00002-of-00002.gguf";
     s.big.models.push({ id: first, downloaded: true });
@@ -176,28 +176,20 @@ describe("hub tokens and downloads", () => {
     await s.models.discover(s.ada, s.bigEp.id);
     const split = s.offering(first);
     const fetchFor = s.models.fetchFor.bind(s.models);
-    let checked = false, older = false;
+    let checked = false;
     vi.spyOn(s.models, "fetchFor").mockImplementation((ep) => {
       const call = fetchFor(ep)!;
       return async (input, init) => {
         const url = new URL(String(input));
-        if (url.pathname === "/host/v1/files/deleting") {
-          if (older) return new Response(null, { status: 404 });
-          return Response.json({ files: [{ path: "other", read: 90 }, { path: second, read: 1 }] });
-        }
         if (url.pathname === "/host/v1/files" && init?.method === "DELETE" && url.searchParams.get("path") === second) {
-          await expect(s.models.deletingCopy(s.bob, split.id)).rejects.toThrow(Forbidden);
-          expect(await s.models.deletingCopy(s.ada, split.id)).toEqual({ file: 2, files: 2, read: 2, of: 2 });
-          older = true;
-          expect(await s.models.deletingCopy(s.ada, split.id)).toEqual({ file: 2, files: 2 });
+          await expect(s.models.deleteCopy(s.ada, split.id, { confirm: true })).rejects.toThrow("Deletion already in progress.");
           checked = true;
         }
         return call(input, init);
       };
     });
-    await s.models.deleteCopy(s.ada, split.id, { confirm: true });
+    expect(await s.models.deleteCopy(s.ada, split.id, { confirm: true })).toMatchObject({ deleted: [first, second] });
     expect(checked).toBe(true);
-    expect(await s.models.deletingCopy(s.ada, split.id)).toEqual({});
   });
 
   it("retires Koharu when a required file is deleted, but keeps a manually installed copy", async () => {

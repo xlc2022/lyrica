@@ -1898,12 +1898,11 @@ test("Image models: Translation lists Headless Koharu with its parts per host, d
   });
   await block.getByRole("button", { name: "Delete model…" }).click();
   await page.getByRole("dialog").getByRole("button", { name: "Delete", exact: true }).click();
-  const bar = page.getByRole("progressbar", { name: "Deleting Headless Koharu · box" });
+  const working = page.getByRole("dialog", { name: "Deleting Headless Koharu on box" });
   try {
-    await expect(bar).toBeVisible();
-    await expect(bar).not.toHaveAttribute("value");
+    await expect(working.locator("li[aria-current=step]")).toHaveText("Removing files");
   } finally { release(); }
-  await expect(bar).toHaveCount(0);
+  await expect(working).toHaveCount(0);
   await expect(block).toHaveCount(0);
 });
 
@@ -4562,7 +4561,7 @@ test("the model host drawer takes keyboard focus and saves a model's context and
   expect(writes).toEqual(["/host/v1/models/settings", "/host/v1/models/reload"]);
 });
 
-test("deleting a copy in Lyrica shows verification progress until the library refreshes", async ({ page, baseURL }) => {
+test("deleting a copy in Lyrica keeps its dialog, showing the work, until the library refreshes", async ({ page, baseURL }) => {
   const userId = await enter(page, baseURL!);
   const models = [{ id: "off-atlas", modelId: "Atlas.gguf", status: "listed", downloaded: true }];
   await fakeHost(page, [], models);
@@ -4584,21 +4583,20 @@ test("deleting a copy in Lyrica shows verification progress until the library re
     models.pop();
     return route.fulfill({ json: { usedIn: [], deleted: ["Atlas.gguf"] } });
   });
-  await page.route("**/offerings/off-atlas/deleting", (route) => route.fulfill({ json: { file: 1, files: 1, read: 1, of: 4 } }));
   await page.goto(`/#/u/${userId}/models/text`);
   const row = page.locator("li.lrow").filter({ hasText: "Atlas" });
   await row.locator(".lrow-main").click();
   await row.getByRole("button", { name: "Actions for Atlas.gguf on box" }).click();
   await page.getByText("Delete from host…", { exact: true }).click();
   await page.getByRole("dialog").getByRole("button", { name: "Delete", exact: true }).click();
-  const bar = page.getByRole("progressbar", { name: "Deleting Atlas · box" });
+  const working = page.getByRole("dialog", { name: "Deleting Atlas from box" });
   try {
-    await expect(bar).toHaveAttribute("value", "25");
-    await expect(page.getByText("Deleting Atlas · box · 25%")).toBeVisible();
+    await expect(working.locator("li[aria-current=step]")).toHaveText("Removing files");
+    await expect(working.getByRole("button")).toHaveCount(0);
     await noHorizontalScroll(page);
-    if (process.env.SCREENSHOTS) await page.screenshot({ path: `${process.env.SCREENSHOTS}/progress-${page.viewportSize()!.width}.png`, scale: "css" });
+    if (process.env.SCREENSHOTS) await page.screenshot({ path: `${process.env.SCREENSHOTS}/deleting-${page.viewportSize()!.width}.png`, scale: "css" });
   } finally { release(); }
-  await expect(bar).toHaveCount(0);
+  await expect(working).toHaveCount(0);
   await expect(row).toHaveCount(0);
 });
 
@@ -4616,8 +4614,6 @@ test("the model host deletes only a confirmed download, including its shards, an
   await serveDashboard(page, { "/host/v1/models": { models } });
   let release!: () => void;
   const checking = new Promise<void>((resolve) => { release = resolve; });
-  await page.route("https://host.test/host/v1/files/deleting", (route) =>
-    route.fulfill({ json: { files: [{ path: second, read: 2 ** 29, of: 2 ** 30 }] } }));
   await page.route("https://host.test/host/v1/files*", async (route) => {
     if (route.request().method() === "GET") return route.fulfill({ json: { files } });
     const path = new URL(route.request().url()).searchParams.get("path")!;
@@ -4652,10 +4648,9 @@ test("the model host deletes only a confirmed download, including its shards, an
   await remove.click();
   const confirm = dialog.getByRole("button", { name: "Delete", exact: true });
   await confirm.click();
-  const progress = page.getByRole("progressbar", { name: /Deleting Atlas/ });
+  const progress = page.getByRole("status", { name: /Deleting Atlas/ });
   try {
-    await expect(progress).toHaveAttribute("value", "75");
-    await expect(page.getByText("Deleting · 2 of 2 · 75%")).toBeVisible();
+    await expect(progress).toHaveText("Deleting · 2 of 2");
     await noHorizontalScroll(page);
     if (process.env.SCREENSHOTS) await page.screenshot({ path: `${process.env.SCREENSHOTS}/host-progress-${page.viewportSize()!.width}.png`, scale: "css" });
   } finally { release(); }
@@ -4693,10 +4688,9 @@ test("the last image model's Delete menu stays reachable outside its group", asy
   await page.getByRole("button", { name: "More for Blue sky" }).click();
   await remove.click();
   await dialog.getByRole("button", { name: "Delete", exact: true }).click();
-  const bar = page.getByRole("progressbar", { name: "Deleting Blue sky" });
+  const status = page.getByRole("status", { name: "Deleting Blue sky" });
   try {
-    await expect(bar).toBeVisible();
-    await expect(bar).not.toHaveAttribute("value");
+    await expect(status).toHaveText("Deleting");
   } finally { release(); }
-  await expect(bar).toHaveCount(0);
+  await expect(status).toHaveCount(0);
 });
