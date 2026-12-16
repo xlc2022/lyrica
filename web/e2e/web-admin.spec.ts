@@ -556,7 +556,7 @@ test("Text models: a row per model with starred first; a row opens to its copies
   await page.goto(`/#/u/${userId}/models/text`);
   await expect(page.getByRole("heading", { level: 1, name: "Text models" })).toBeVisible();
   const facts = page.locator(".head .cap");
-  await expect(facts).toHaveText(/^\d+ models · \d+ copies on 4 endpoints · \d+ groups? · 0 starred$/);
+  await expect(facts).toHaveText(/^\d+ models · \d+ copies on 4 endpoints · 0 starred$/);
   const rows = page.locator("li.lrow");
   const row = (name: string) => rows.filter({ has: page.getByRole("button", { name: new RegExp(`^(Un)?[Ss]tar ${name}$`) }) });
   const local = row("local-model");
@@ -1402,7 +1402,7 @@ test("a host's System RAM: off until set in its drawer, then a block on its card
   await page.route(/\/api\/u\/[^/]+\/library\/text(\?.*)?$/, async (route) => {
     const real = await (await fetchReal(route)).json() as { total: number; entries: { copies: Record<string, unknown>[] }[] };
     const copy = real.entries.flatMap((e) => e.copies).find((c) => c.offeringId === localOffering)!;
-    real.entries.unshift({ key: "big-moe", name: "Big-MoE-Q6_K", starred: false, groups: [],
+    real.entries.unshift({ key: "big-moe", name: "Big-MoE-Q6_K", starred: false,
       copies: [{ ...copy, offeringId: "off-big", label: "box", rawName: big, endpointId: "ep-box", endpointName: "box" }] } as never);
     real.total += 1;
     await route.fulfill(json(real));
@@ -1491,7 +1491,7 @@ test("a host's API access: its card names the served model, and that model's Pin
   await page.route(/\/api\/u\/[^/]+\/library\/text(\?.*)?$/, async (route) => {
     const real = await (await fetchReal(route)).json() as { total: number; entries: { copies: Record<string, unknown>[] }[] };
     const copy = real.entries.flatMap((e) => e.copies).find((c) => c.offeringId === localOffering)!;
-    real.entries.unshift({ key: "big-moe", name: "Big-MoE-Q6_K", starred: false, groups: [],
+    real.entries.unshift({ key: "big-moe", name: "Big-MoE-Q6_K", starred: false,
       copies: [{ ...copy, offeringId: "off-big", label: "box", rawName: big, endpointId: "ep-box", endpointName: "box" }] } as never);
     real.total += 1;
     await route.fulfill(json(real));
@@ -1557,7 +1557,7 @@ test("Image models: groups by architecture with Role and Where; a recipe opens t
   const post = (path: string) => images.asked.filter((a) => a.path === path).map((a) => a.body);
   await page.goto(`/#/u/${userId}/models/images`);
   await expect(page.getByRole("heading", { level: 1, name: "Image models" })).toBeVisible();
-  await expect(page.locator(".head .cap")).toHaveText("1 model (recipe) · 6 parts on 1 host · 0 groups · 1 to review");
+  await expect(page.locator(".head .cap")).toHaveText("1 model (recipe) · 6 parts on 1 host · 1 to review");
   await expect(page.getByRole("navigation", { name: "Models pages" }).getByRole("link", { name: "Image models" })).toHaveAttribute("aria-current", "page");
   // Scan in the header has each host read its models folder again.
   await page.getByRole("button", { name: "Scan", exact: true }).click();
@@ -4309,44 +4309,6 @@ test("Updates: Latest merge installs main's newest commit after a dialog that sa
   await dialog.getByRole("button", { name: "Update" }).click();
   await expect(section.getByRole("group", { name: "Update to the latest merge" })).toBeVisible();
   expect(posted).toEqual({ commit: head });
-});
-
-test("Text models: a group's copies reorder by dragging a row, as with Move up and Move down", async ({ page, baseURL }) => {
-  const userId = await enter(page, baseURL!);
-  const json = (body: unknown) => ({ status: 200, contentType: "application/json", body: JSON.stringify(body) });
-  // local-model as three copies in one group, the order kept by the routes below.
-  let members = ["c1", "c2", "c3"];
-  const patches: unknown[] = [];
-  await page.route(/\/api\/u\/[^/]+\/library\/text(\?.*)?$/, async (route) => {
-    const real = await (await fetchReal(route)).json() as { total: number; entries: { key: string; copies: Record<string, unknown>[]; groups: string[] }[] };
-    const e = real.entries.find((x) => x.key.includes("local-model"))!;
-    const c = e.copies[0]!;
-    e.copies = ["c1", "c2", "c3"].map((id, i) => ({ ...c, offeringId: id, rawName: `copy-${i + 1}`, groups: ["g1"] }));
-    e.groups = ["g1"];
-    await route.fulfill(json(real));
-  });
-  await page.route(/\/api\/u\/[^/]+\/groups$/, (route) => route.fulfill(json([{ id: "g1", name: "Trio", shared: false, members }])));
-  await page.route(/\/api\/u\/[^/]+\/groups\/suggestions$/, (route) => route.fulfill(json([])));
-  await page.route(/\/api\/u\/[^/]+\/groups\/g1$/, (route) => { const b = route.request().postDataJSON(); patches.push(b); members = b.members; return route.fulfill(json({ id: "g1", name: "Trio", shared: false, members })); });
-  await page.goto(`/#/u/${userId}/models/text`);
-  const row = page.locator("li.lrow").filter({ hasText: "local-model" }).first();
-  await row.locator(".lrow-main").click();
-  const trs = row.locator("tr[data-offering]");
-  await expect(trs).toHaveCount(3);
-  await trs.nth(1).evaluate((el) => el.scrollIntoView({ block: "center" }));
-  const a = (await trs.nth(0).locator(".copy-name").boundingBox())!, b = (await trs.nth(2).boundingBox())!;
-  await page.mouse.move(a.x + 4, a.y + a.height / 2);
-  await page.mouse.down();
-  for (let k = 1; k <= 8; k++) await page.mouse.move(a.x + 4, a.y + a.height / 2 + (b.y + b.height * 0.8 - a.y - a.height / 2) * k / 8);
-  // The rows between slide up while the lifted one is over the last place.
-  await expect(trs.nth(2)).toHaveAttribute("style", /translateY\(-/);
-  if (process.env.SCREENSHOTS) await page.waitForTimeout(300); // past the slide
-  if (process.env.SCREENSHOTS) await page.screenshot({ path: `${process.env.SCREENSHOTS}/text-models-group-drag-${page.viewportSize()!.width}.png`, fullPage: true });
-  await page.mouse.up();
-  await expect.poll(() => patches.length).toBe(1);
-  expect(patches[0]).toEqual({ members: ["c2", "c3", "c1"] });
-  await expect(trs.nth(2)).toContainText("copy-1");
-  await expect(trs.nth(0).locator("td").first()).toHaveText("1");
 });
 
 // Undo this night and Focus (docs/sleep.md, "Undo" and "Focus"). Last in the file, so its fixture night is not on the
