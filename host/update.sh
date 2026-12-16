@@ -118,7 +118,7 @@ delete_request() {
   models=$(realpath -e -- "$models" 2>/dev/null || true)
   if [ -z "$models" ] || [ ! -d "$models" ] || [ "$models" = / ]; then err="The host's models folder isn't known."
   elif [[ $path == lyrica || $path == lyrica/* ]]; then err="Files in lyrica/ are deleted by the download service."
-  elif [ -z "$path" ] || [ "${#path}" -gt 4096 ] || [[ $path == /* ]] || [[ $path == *$'\n'* ]] || [[ $path =~ [[:cntrl:]] ]]; then err="That path is outside the models folder."
+  elif [ -z "$path" ] || [ "${#path}" -gt 4096 ] || [[ $path == /* ]] || [[ $path == *$'\n'* ]] || [[ $path =~ [[:cntrl:]] ]]; then err="Path outside the models folder."
   else
     for sys in $SYSTEM_DIRS; do inside "$sys" "$models" && err="The models folder holds a system folder."; done
     owners=" 0 $(stat -c %u -- "$models") "
@@ -128,18 +128,18 @@ delete_request() {
     for i in "${!rel[@]}"; do
       part=${rel[$i]}
       [ -z "$err" ] || break
-      if [ -z "$part" ] || [ "$part" = . ] || [ "$part" = .. ]; then err="That path is outside the models folder."; break; fi
+      if [ -z "$part" ] || [ "$part" = . ] || [ "$part" = .. ]; then err="Path outside the models folder."; break; fi
       # The folder this step is in: nobody but root or the operator may change it before rm.
       read -r uid mode < <(stat -c '%u %a' -- "$at")
-      if [[ $owners != *" $uid "* ]] || (( (8#$mode & 8#022) != 0 )); then err="Someone else can change a folder on its path, so it isn't deleted as root."; break; fi
+      if [[ $owners != *" $uid "* ]] || (( (8#$mode & 8#022) != 0 )); then err="A folder on the path is writable by another user. File not deleted."; break; fi
       at=$at/$part
-      if [ -L "$at" ]; then err="That path is outside the models folder."; break; fi
-      if [ "$i" -lt "$last" ] && [ ! -d "$at" ]; then err="That path is outside the models folder."; break; fi
+      if [ -L "$at" ]; then err="Path outside the models folder."; break; fi
+      if [ "$i" -lt "$last" ] && [ ! -d "$at" ]; then err="Path outside the models folder."; break; fi
     done
-    if [ -z "$err" ] && [ ! -f "$at" ]; then err="That isn't a file."; fi
+    if [ -z "$err" ] && [ ! -f "$at" ]; then err="Not a regular file."; fi
     # Resolved again just before it goes: still under the folder.
-    if [ -z "$err" ] && [[ $(realpath -e -- "$at" 2>/dev/null) != "$models"/* ]]; then err="That path is outside the models folder."; fi
-    if [ -z "$err" ]; then rm -f -- "$at" || err="Couldn't delete it."; fi
+    if [ -z "$err" ] && [[ $(realpath -e -- "$at" 2>/dev/null) != "$models"/* ]]; then err="Path outside the models folder."; fi
+    if [ -z "$err" ]; then rm -f -- "$at" || err="File not deleted."; fi
   fi
   write_json "$UPDATE/status/delete.json" --arg id "$id" --arg e "$err" --arg at "$(now)" \
     '{ id: $id, at: $at } | if $e != "" then .error = $e else . end'

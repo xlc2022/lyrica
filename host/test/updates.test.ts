@@ -118,9 +118,9 @@ describe("lyrica-host-update", () => {
     writeFileSync(join(w.root, "outside.gguf"), "keep");
     symlinkSync(w.root, join(w.modelsA, "escape"));
     const id = (n: number) => `00000000-0000-4000-8000-00000000000${n}`;
-    expect(await ask(id(1), "../outside.gguf")).toMatchObject({ id: id(1), error: "That path is outside the models folder." });
-    expect(await ask(id(2), "escape/outside.gguf")).toMatchObject({ id: id(2), error: "That path is outside the models folder." });
-    expect(await ask(id(3), "lmstudio/org")).toMatchObject({ id: id(3), error: "That isn't a file." });
+    expect(await ask(id(1), "../outside.gguf")).toMatchObject({ id: id(1), error: "Path outside the models folder." });
+    expect(await ask(id(2), "escape/outside.gguf")).toMatchObject({ id: id(2), error: "Path outside the models folder." });
+    expect(await ask(id(3), "lmstudio/org")).toMatchObject({ id: id(3), error: "Not a regular file." });
     expect(existsSync(join(w.root, "outside.gguf"))).toBe(true);
     // lyrica/ is fetch's, which could swap a folder there for a link before rm.
     mkdirSync(join(w.modelsA, "lyrica"));
@@ -131,7 +131,7 @@ describe("lyrica-host-update", () => {
     mkdirSync(join(w.modelsA, "shared"));
     writeFileSync(join(w.modelsA, "shared", "open.gguf"), "theirs");
     chmodSync(join(w.modelsA, "shared"), 0o777);
-    expect(await ask(id(6), "shared/open.gguf")).toMatchObject({ id: id(6), error: "Someone else can change a folder on its path, so it isn't deleted as root." });
+    expect(await ask(id(6), "shared/open.gguf")).toMatchObject({ id: id(6), error: "A folder on the path is writable by another user. File not deleted." });
     expect(existsSync(join(w.modelsA, "shared", "open.gguf"))).toBe(true);
     const ok = await ask(id(4), "lmstudio/org/model.gguf");
     expect(ok.id).toBe(id(4));

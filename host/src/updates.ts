@@ -80,7 +80,7 @@ export class Updates {
   async deleteFile(path: string, waitMs = 60_000): Promise<void> {
     const now = this.status();
     if (!now.available) throw new HostError(409, "unavailable", `Files outside lyrica/ are deleted by the host's updater. ${now.reason!}`);
-    if (BUSY.has(now.state)) throw new HostError(409, "updating", "An update is running. Delete again once it ends.");
+    if (BUSY.has(now.state)) throw new HostError(409, "updating", "Update running. Delete again after it ends.");
     const id = randomUUID();
     const file = join(this.dir, "inbox", "delete.json");
     writeFileSync(`${file}.tmp`, JSON.stringify({ id, path }), { mode: 0o600 });

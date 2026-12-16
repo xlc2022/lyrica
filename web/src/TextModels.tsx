@@ -344,7 +344,7 @@ function DeleteDialog({ ctx, entry, copy, usedIn, files, loaded, busy, working, 
         {files.length > 1 ? <><span className="num">{files.length}</span> files are</> : <><code>{files[0]?.path ?? copy.rawName}</code> is</>} deleted
         from the host{bytes ? <>, which frees <span className="num">{gb(bytes)}</span> GB</> : null}.
         {loaded && " It's loaded now, so it's unloaded first."}
-        {files.some((f) => !f.downloaded) && " Not downloaded by Lyrica, so it can't be downloaded again from here."}
+        {files.some((f) => !f.downloaded) && " Not downloaded by Lyrica: can't be downloaded again from here."}
       </p>
       {files.length > 1 && <div className="delete-files">{files.map((f) => <code key={f.path}>{f.path}</code>)}</div>}
       <UsedIn ctx={ctx} usedIn={usedIn} />

@@ -1974,7 +1974,7 @@ describe("the image API", () => {
     expect(deleted.body.kept[0]).toEqual({ file: `${Z}/diffusion_models/z.safetensors`, reason: "Used by Z copy." });
     const second = await s.api(`/host/v1/recipes/${copy.body.id}`, { method: "DELETE" });
     // This test host runs no download service to delete through, so each part stays, and says so.
-    expect(second.body.kept.map((k: { reason: string }) => k.reason)).toEqual(Array(3).fill("Couldn't delete it."));
+    expect(second.body.kept.map((k: { reason: string }) => k.reason)).toEqual(Array(3).fill("File not deleted."));
   });
 
   it("keeps a part that is also a chat model when its recipe is deleted", async () => {
