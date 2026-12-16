@@ -727,9 +727,9 @@ or `…/panel/t/<pool>/<project-thread>/threads`. A project's threads list is
   **Plain prompt** switch, saved with Name as `plainPrompt`). Add endpoint suggests ChatGPT
   for that plan and OpenAI for api.openai.com without replacing a name the
   user typed. Kind **Claude Console** suggests `Claude-Console`, takes a
-  workspace API key instead of Base URL or Local and Cloud, and keeps the
+  workspace API key instead of OpenAI-compatible URL or Local and Cloud, and keeps the
   drawer open with the server's refusal if discovery fails. Edit has Name
-  and the existing key controls, without Base URL. Names preserve capitals. A plan whose sign-in lapsed
+  and the existing key controls, without OpenAI-compatible URL. Names preserve capitals. A plan whose sign-in lapsed
   reads **Signed out**; a Claude plan on a server without Claude Code reads **Not installed** (amber). Each row's ⋯: Clear limit (a limited plan), Sign out (a signed-in plan; confirmed in the row,
   `POST …/endpoints/:id/sign-out`, and a refusal shows under the confirm) or Sign in again (a signed-out plan), Read its models, Add a model by hand,
   Remove missing models… (while a model is missing or gone; one confirm,
@@ -1036,8 +1036,13 @@ or `…/panel/t/<pool>/<project-thread>/threads`. A project's threads list is
   **Create** posts `/api/setup` and the page continues signed in as that
   administrator: Tailnet (the state, an Auth key with Hostname and Advanced →
   Control server, **Connect**, then a **Web access over the tailnet** switch
-  applied on Continue; or Skip), Models (one endpoint, shared, its first
-  chat model set for the preset; or Skip), Done (the addresses to open the web UI
+  applied on Continue; or Skip), Models (a Kind segment: Model host, paired with Name, Addresses and
+  Pairing code through `POST …/hosts`, or a Local or Cloud endpoint with
+  Name, OpenAI-compatible URL and API key; each shared, as a line with the
+  threads its first chat model answers, then Continue or Add another; the
+  first local chat model goes to the General and Private columns' Conversation
+  task, a cloud one to General, and a local one never replaces a cloud one
+  there; or Skip), Done (the addresses to open the web UI
   at with the fingerprint, the administrator's login, the tailnet, and a
   sentence when the daemon starts locked), **Start a chat**. The current step's
   button is the one primary; a done step's turns secondary; the fields of a
