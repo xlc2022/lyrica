@@ -94,7 +94,7 @@ rgit() { git --git-dir="$REPO" "$@"; }
 # An update names a tag, a commit (Lyrica's latest merge), or both (the
 # tag's commit must be that one); a models folder comes alone.
 inside() { [ "$1" = "$2" ] || [[ $1 == "$2"/* ]]; } # path, folder
-SYSTEM_DIRS="/bin /boot /dev /etc /lib /lib32 /lib64 /libx32 /proc /root /run /sbin /sys /usr /var/lib /var/log"
+SYSTEM_DIRS="/bin /boot /dev /etc /lib /lib32 /lib64 /libx32 /nix /proc /root /run /sbin /sys /usr /var/lib /var/log"
 
 # A person's Delete of a model file outside lyrica/ (fetch can write only
 # there): host-api names it in inbox/delete.json; root checks it again

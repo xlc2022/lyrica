@@ -542,7 +542,7 @@ and mounted read-only into the containers.
 - It can be a folder that a different program also uses, such as that of
   LM Studio.
 - Its `lyrica/` subfolder must be a folder, not a link.
-- It can't be or hold a system folder (`/etc`, `/var/lib` and the like),
+- It can't be or hold a system folder (`/etc`, `/var/lib`, `/nix` and the like),
   nor be `/home`, `/srv`, `/opt`, `/mnt` or `/media` itself: the updater
   deletes model files under it as root.
 - To delete a file outside `lyrica/` from Lyrica, the folders from the

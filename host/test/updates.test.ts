@@ -299,7 +299,9 @@ describe("lyrica-host-update --models", () => {
     execFileSync("ln", ["-s", "/etc", join(linked, "lyrica")]);
     for (const [path, error] of [
       [join(w.root, "nowhere"), "not a folder"], ["relative/path", "not a folder"], ["/", "a system folder"], ["/etc", "a system folder"],
-      ["/usr/share", "a system folder"], ["/var", "holds a system folder"], ["/home", "a system folder"], [w.root, "holds the host's own files"], [w.dir, "holds the host's own files"],
+      ["/usr/share", "a system folder"], ["/var", "holds a system folder"], ["/home", "a system folder"],
+      // The Nix store and database, on a NixOS host (a runner without Nix has no /nix).
+      ...(existsSync("/nix") ? [["/nix", "a system folder"], ["/nix/var", "a system folder"]] as const : []), [w.root, "holds the host's own files"], [w.dir, "holds the host's own files"],
       [join(w.checkout, "host"), "holds the host's own files"], [linked, "its lyrica subfolder isn't a folder"],
       [open, "someone else can change it"], [under, "someone else can change it"],
     ] as const) {
