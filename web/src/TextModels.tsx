@@ -12,7 +12,7 @@ import {
 import { Icon } from "./icons.tsx";
 import { canon, reseedDraft, type LibraryCopy as Copy } from "./library.ts";
 import { RowMenu } from "./Machines.tsx";
-import { canEdit, Frame, GB, gb, hostOf, Kind, plural, Price, Retires, UsedIn, VoiceDrawer, type MCtx } from "./ModelsFrame.tsx";
+import { canEdit, DeletingDialog, Frame, GB, gb, hostOf, Kind, plural, Price, Retires, UsedIn, VoiceDrawer, type MCtx } from "./ModelsFrame.tsx";
 import { replyCap } from "../../core/src/models/settings.ts";
 import { go } from "./route.ts";
 import { SERVING_TIPS as TIPS } from "./serving-tips.ts";
@@ -80,7 +80,7 @@ export function TextModels({ ctx }: { ctx: MCtx }) {
   const [pendingCopy, setPendingCopy] = useState<string>();
   const [editing, setEditing] = useState<{ entry: Entry; copy: Copy }>();
   const [voice, setVoice] = useState<OfferingInfo>();
-  const [deleting, setDeleting] = useState<{ entry: Entry; copy: Copy; usedIn: ModelUse[] }>();
+  const [deleting, setDeleting] = useState<{ entry: Entry; copy: Copy; usedIn: ModelUse[]; files: NonNullable<DeleteCopy["files"]>; working?: boolean }>();
   const [separated, setSeparatedMap] = useState<Record<string, string | false>>({});
   const [toast, setToast] = useState("");
   const [run, busy, error] = useAction();
@@ -140,16 +140,21 @@ export function TextModels({ ctx }: { ctx: MCtx }) {
     // The first call only says where the copy is used, for the dialog; Delete confirms.
     onDelete: (entry, copy) => void run(async () => {
       const d = await post<DeleteCopy>(u(userId, "offerings", copy.offeringId, "delete-copy"), {});
-      setDeleting({ entry, copy, usedIn: d.usedIn });
+      setDeleting({ entry, copy, usedIn: d.usedIn, files: d.files ?? [] });
     }),
   };
+  // The dialog stays, showing the work, until the host answers.
   const remove = () => {
     const d = deleting!;
-    setDeleting(undefined);
+    setDeleting({ ...d, working: true });
     void run(async () => {
-      const done = await ctx.models.duringDeletion({ name: `${d.entry.name} · ${d.copy.endpointName}`, offeringId: d.copy.offeringId },
-        () => post<DeleteCopy>(u(userId, "offerings", d.copy.offeringId, "delete-copy"), { confirm: true }));
-      if (done.left) setToast(done.left.reason);
+      try {
+        const done = await post<DeleteCopy>(u(userId, "offerings", d.copy.offeringId, "delete-copy"), { confirm: true });
+        if (done.left) setToast(done.left.reason);
+      } finally {
+        setDeleting(undefined);
+        ctx.models.reload();
+      }
       await refresh();
     });
   };
@@ -202,7 +207,7 @@ export function TextModels({ ctx }: { ctx: MCtx }) {
       {voice && <VoiceDrawer userId={userId} model={voice} onClose={closeVoice} />}
       {voice && <div className="scrim drawer-scrim" aria-hidden="true" onClick={closeVoice} />}
       {deleting && (
-        <DeleteDialog ctx={ctx} entry={deleting.entry} copy={deleting.copy} usedIn={deleting.usedIn} busy={busy}
+        <DeleteDialog ctx={ctx} entry={deleting.entry} copy={deleting.copy} usedIn={deleting.usedIn} files={deleting.files} busy={busy} working={!!deleting.working}
           loaded={loadedOn(ctx, deleting.copy)} onConfirm={remove} onCancel={() => setDeleting(undefined)} />
       )}
       {toast && (
@@ -282,7 +287,7 @@ function Detail({ L, e }: { L: Lib; e: Entry }) {
               const host = L.onHost(c.endpointId);
               const menu = [
                 ...(e.copies.length > 1 && own ? [{ label: "Not this model", onPick: () => void separate(c, true) }] : []),
-                ...(c.downloaded && host && own ? [{ label: "Delete from host…", danger: true, onPick: () => L.onDelete(e, c) }] : []),
+                ...(host && own ? [{ label: "Delete from host…", danger: true, onPick: () => L.onDelete(e, c) }] : []),
               ];
               const cap = [
                 c.downloaded ? "downloaded by Lyrica" : host ? "shared folder" : null,
@@ -327,16 +332,21 @@ function Detail({ L, e }: { L: Lib; e: Entry }) {
 }
 
 /** Delete from host…: what goes, what it frees, and which lists skip it from now on. */
-function DeleteDialog({ ctx, entry, copy, usedIn, loaded, busy, onConfirm, onCancel }: {
-  ctx: MCtx; entry: Entry; copy: Copy; usedIn: ModelUse[]; loaded: boolean; busy: boolean; onConfirm: () => void; onCancel: () => void;
+function DeleteDialog({ ctx, entry, copy, usedIn, files, loaded, busy, working, onConfirm, onCancel }: {
+  ctx: MCtx; entry: Entry; copy: Copy; usedIn: ModelUse[]; files: NonNullable<DeleteCopy["files"]>; loaded: boolean; busy: boolean; working: boolean; onConfirm: () => void; onCancel: () => void;
 }) {
+  const bytes = files.length ? files.reduce((n, f) => n + f.size, 0) : copy.size;
+  if (working) return <DeletingDialog title={`Deleting ${entry.name} from ${copy.endpointName}`} onClose={onCancel} />;
   return (
     <Dialog labelledBy="delete-copy-title" onCancel={onCancel} onSubmit={onConfirm}>
       <h2 id="delete-copy-title">Delete {entry.name} from {copy.endpointName}?</h2>
       <p>
-        <code>{copy.rawName}</code> is deleted from the host{copy.size ? <>, which frees <span className="num">{gb(copy.size)}</span> GB</> : null}.
+        {files.length > 1 ? <><span className="num">{files.length}</span> files are</> : <><code>{files[0]?.path ?? copy.rawName}</code> is</>} deleted
+        from the host{bytes ? <>, which frees <span className="num">{gb(bytes)}</span> GB</> : null}.
         {loaded && " It's loaded now, so it's unloaded first."}
+        {files.some((f) => !f.downloaded) && " Not downloaded by Lyrica: can't be downloaded again from here."}
       </p>
+      {files.length > 1 && <div className="delete-files">{files.map((f) => <code key={f.path}>{f.path}</code>)}</div>}
       <UsedIn ctx={ctx} usedIn={usedIn} />
       {copy.shared && <p>This host is shared, so other people's lists skip it too.</p>}
       <div className="dlg-actions">

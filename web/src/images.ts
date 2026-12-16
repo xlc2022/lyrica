@@ -118,8 +118,8 @@ export function recipeRows(libs: HostLibrary[]): ImageRow[] {
 export const starredFirst = <T>(items: T[], starred: (x: T) => boolean): T[] => [...items.filter(starred), ...items.filter((x) => !starred(x))];
 
 /**
- * What deleting a recipe deletes: the parts Lyrica downloaded that no other recipe still in use needs. The rest stays,
- * each with why. An ignored recipe doesn't keep a file, as on the host (host/src/recipes.ts, `remove`).
+ * What deleting a recipe deletes: its parts on the host that no other recipe still in use needs, downloaded or not.
+ * The rest stays, each with why. An ignored recipe doesn't keep a file, as on the host (host/src/recipes.ts, `remove`).
  */
 export function deletePlan(r: HostRecipe, parts: HostPart[], recipeOf: (id: string) => Pick<HostRecipe, "name" | "state"> | undefined): { goes: HostPart[]; keeps: { file: string; why: string }[]; frees: number } {
   const goes: HostPart[] = [];
@@ -128,8 +128,8 @@ export function deletePlan(r: HostRecipe, parts: HostPart[], recipeOf: (id: stri
     if (!file) continue;
     const part = parts.find((p) => p.file === file);
     const others = (part?.usedBy ?? []).filter((id) => id !== r.id).map(recipeOf).flatMap((o) => (o && o.state !== "ignored" ? [o.name] : []));
-    if (part?.downloaded && !others.length) goes.push(part);
-    else keeps.push({ file, why: !part?.downloaded ? "not Lyrica's" : `${others.join(" and ")} ${others.length > 1 ? "use" : "uses"} it` });
+    if (part && !others.length) goes.push(part);
+    else if (others.length) keeps.push({ file, why: `${others.join(" and ")} ${others.length > 1 ? "use" : "uses"} it` });
   }
   return { goes, keeps, frees: goes.reduce((n, p) => n + p.size, 0) };
 }

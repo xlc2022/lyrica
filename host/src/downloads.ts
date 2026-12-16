@@ -1,14 +1,15 @@
 // host-api's side of downloads: it asks the fetch service, which alone has
 // a route out and write access to lyrica/. A hub token passes through, used
 // for that request only, and is never logged or kept.
-import http, { type IncomingMessage, type ServerResponse } from "node:http";
-import https from "node:https";
-import { text } from "node:stream/consumers";
+import { lstatSync, readdirSync } from "node:fs";
+import type { IncomingMessage, ServerResponse } from "node:http";
+import { join, posix } from "node:path";
 import { HostError, invalid, onlyFields, readJson, refused, sendJson } from "./http.ts";
 import type { Logger } from "./log.ts";
 import type { TextModel } from "./library.ts";
 import { parseRecipe, parseRepo, repoOf, type HubName, type Recommended } from "./recommended.ts";
 import type { Runtime } from "./runtime.ts";
+import type { Updates } from "./updates.ts";
 
 /** The most one upload request may carry (fetch holds the same limit). */
 const UPLOAD_PIECE = 64 * 1024 * 1024;
@@ -28,37 +29,68 @@ export interface RecordEntry {
 
 const SOURCES = ["huggingface", "modelscope", "civitai", "url"];
 
-/** A checksum of a large model can outlast fetch's five-minute wait for response headers. */
-async function deleteFile(url: URL, body: unknown): Promise<Response> {
-  const client = url.protocol === "https:" ? https : http;
-  const response = await new Promise<IncomingMessage>((resolve, reject) => {
-    client.request(url, {
-      method: "POST", headers: { "content-type": "application/json" }, signal: AbortSignal.timeout(30 * 60_000),
-    }, resolve).on("error", reject).end(JSON.stringify(body));
-  });
-  return new Response(await text(response), { status: response.statusCode });
-}
-
 export class Downloads {
   private readonly url: string;
   private readonly runtime: Runtime;
   private readonly log: Logger;
+  private readonly updates: Updates | undefined;
+  private readonly models: string;
   private watching: NodeJS.Timeout | null = null;
   private done = new Set<string>();
   active = 0;
   /** The paths being downloaded now (queued, downloading or verifying). */
   inFlight = new Set<string>();
 
-  constructor(o: { url: string; runtime: Runtime; log: Logger }) {
+  constructor(o: { url: string; runtime: Runtime; log: Logger; updates?: Updates; models?: string }) {
     this.url = o.url;
     this.runtime = o.runtime;
     this.log = o.log;
+    this.updates = o.updates;
+    this.models = o.models ?? "/models";
+  }
+
+  /**
+   * A model's files in the models folder, wherever they came from: its folder's files, a split GGUF's shards, or its
+   * one file, each with its size and whether fetch downloaded it. Symlinks are left out. Projectors, drafts and
+   * adapters beside it stay: other models may use them.
+   */
+  filesOf(id: string): { path: string; size: number; downloaded: boolean }[] {
+    const m = this.runtime.models.find((x) => x.id === id);
+    if (!m) throw new HostError(404, "not_found", "No such model.");
+    const out: { path: string; size: number }[] = [];
+    const walk = (rel: string) => {
+      let st;
+      try {
+        st = lstatSync(join(this.models, rel));
+      } catch {
+        return;
+      }
+      if (st.isSymbolicLink()) return;
+      // A partial download stays fetch's until it finishes or is cancelled.
+      if (st.isFile() && !rel.endsWith(".lyrica-part")) out.push({ path: rel, size: st.size });
+      else if (st.isDirectory()) for (const name of readdirSync(join(this.models, rel)).sort()) walk(posix.join(rel, name));
+    };
+    const split = /^(.*)-00001-of-(\d{5})\.gguf$/.exec(m.id);
+    if (split) {
+      const dir = posix.dirname(m.id), stem = posix.basename(split[1]!);
+      let names: string[] = [];
+      try {
+        names = readdirSync(join(this.models, dir));
+      } catch {}
+      for (const name of names.sort()) {
+        const part = /^(.*)-(\d{5})-of-(\d{5})\.gguf$/.exec(name);
+        if (part && part[1] === stem && part[3] === split[2]) walk(dir === "." ? name : posix.join(dir, name));
+      }
+      // The first shard is the host's model ID: its in-use check runs before any other shard goes.
+      out.sort((a, b) => (a.path === m.id ? -1 : b.path === m.id ? 1 : a.path.localeCompare(b.path)));
+    } else walk(m.id);
+    return out.map((f) => ({ ...f, downloaded: this.runtime.record.has(f.path) }));
   }
 
   private async call(path: string, init: { method?: string; body?: unknown; stream?: IncomingMessage } = {}): Promise<any> {
     let res: Response;
     try {
-      res = path === "/delete" ? await deleteFile(new URL(this.url + path), init.body) : await fetch(this.url + path, {
+      res = await fetch(this.url + path, {
         method: init.method ?? (init.body === undefined ? "GET" : "POST"),
         headers: { "content-type": init.stream ? "application/octet-stream" : "application/json" },
         body: init.stream ? (init.stream as unknown as ReadableStream) : init.body === undefined ? undefined : JSON.stringify(init.body),
@@ -121,7 +153,30 @@ export class Downloads {
     return made;
   }
 
-  /** Deletes one downloaded file, unloading any model that uses it first. */
+  /**
+   * Deletes a model's files (`filesOf`), the first shard first so a model in use refuses before any file goes. A
+   * refusal after that stops it and names what is left.
+   */
+  async removeModel(id: string): Promise<{ deleted: string[]; unloaded: string[]; left?: { files: string[]; reason: string } }> {
+    const files = this.filesOf(id).map((f) => f.path);
+    if (!files.length) throw new HostError(404, "not_found", "No files for this model.");
+    const deleted: string[] = [], unloaded = new Set<string>();
+    for (const [i, file] of files.entries()) {
+      try {
+        for (const u of (await this.remove(file)).unloaded) unloaded.add(u);
+        deleted.push(file);
+      } catch (e) {
+        if (!deleted.length) throw e;
+        return { deleted, unloaded: [...unloaded], left: { files: files.slice(i), reason: (e as Error).message } };
+      }
+    }
+    return { deleted, unloaded: [...unloaded] };
+  }
+
+  /**
+   * Deletes one file, unloading any model that uses it first: fetch in lyrica/, the updater, as root, anywhere else
+   * in the models folder. Callers name only a model's own file (`removeModel`) or a part an image recipe frees.
+   */
   async remove(file: string): Promise<{ deleted: string; unloaded: string[] }> {
     const unloaded: string[] = [];
     const served = this.runtime.state.get().apiAccess?.model;
@@ -134,7 +189,10 @@ export class Downloads {
         unloaded.push(m.id);
       }
     }
-    const { deleted } = await this.call("/delete", { body: { path: file } });
+    let deleted = file;
+    if (file.startsWith("lyrica/")) ({ deleted } = await this.call("/delete", { body: { path: file } }));
+    else if (this.updates) await this.updates.deleteFile(file);
+    else throw refused("This host can't delete files outside lyrica/.");
     this.log("file deleted", { unloaded: unloaded.length });
     await this.refresh().catch(() => {});
     this.runtime.scan();
@@ -265,15 +323,13 @@ export class Downloads {
       sendJson(res, 200, await this.call("/record"));
       return true;
     }
-    if (path === "/host/v1/files/deleting" && method === "GET") {
-      sendJson(res, 200, await this.call("/deleting"));
+    if (path === "/host/v1/models/files" && method === "GET") {
+      sendJson(res, 200, { files: this.filesOf(url.searchParams.get("model") ?? "") });
       return true;
     }
-    if (path === "/host/v1/files" && method === "DELETE") {
-      const file = url.searchParams.get("path");
-      if (!file) throw invalid("path is missing.");
-      // A request running on a model using it refuses the delete.
-      sendJson(res, 200, await this.remove(file));
+    if (path === "/host/v1/models/files" && method === "DELETE") {
+      // A request running on the model refuses the delete.
+      sendJson(res, 200, await this.removeModel(url.searchParams.get("model") ?? ""));
       return true;
     }
     return false;

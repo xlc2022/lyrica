@@ -162,7 +162,7 @@ describe("hub tokens and downloads", () => {
     expect(s.models.offerings(s.ada.id, s.bigEp.id).some((o) => o.id === held.id)).toBe(false);
   });
 
-  it("counts checked bytes across shards only for the host's manager, with a fallback on older hosts", async () => {
+  it("refuses a second delete of a copy while the first runs", async () => {
     const s = await setup();
     const first = "lyrica/test-00001-of-00002.gguf", second = "lyrica/test-00002-of-00002.gguf";
     s.big.models.push({ id: first, downloaded: true });
@@ -170,28 +170,20 @@ describe("hub tokens and downloads", () => {
     await s.models.discover(s.ada, s.bigEp.id);
     const split = s.offering(first);
     const fetchFor = s.models.fetchFor.bind(s.models);
-    let checked = false, older = false;
+    let checked = false;
     vi.spyOn(s.models, "fetchFor").mockImplementation((ep) => {
       const call = fetchFor(ep)!;
       return async (input, init) => {
         const url = new URL(String(input));
-        if (url.pathname === "/host/v1/files/deleting") {
-          if (older) return new Response(null, { status: 404 });
-          return Response.json({ files: [{ path: "other", read: 90 }, { path: second, read: 1 }] });
-        }
-        if (url.pathname === "/host/v1/files" && init?.method === "DELETE" && url.searchParams.get("path") === second) {
-          await expect(s.models.deletingCopy(s.bob, split.id)).rejects.toThrow(Forbidden);
-          expect(await s.models.deletingCopy(s.ada, split.id)).toEqual({ file: 2, files: 2, read: 2, of: 2 });
-          older = true;
-          expect(await s.models.deletingCopy(s.ada, split.id)).toEqual({ file: 2, files: 2 });
+        if (url.pathname === "/host/v1/models/files" && init?.method === "DELETE") {
+          await expect(s.models.deleteCopy(s.ada, split.id, { confirm: true })).rejects.toThrow("Deletion already in progress.");
           checked = true;
         }
         return call(input, init);
       };
     });
-    await s.models.deleteCopy(s.ada, split.id, { confirm: true });
+    expect(await s.models.deleteCopy(s.ada, split.id, { confirm: true })).toMatchObject({ deleted: [first, second] });
     expect(checked).toBe(true);
-    expect(await s.models.deletingCopy(s.ada, split.id)).toEqual({});
   });
 
   it("retires Koharu when a required file is deleted, but keeps a manually installed copy", async () => {
@@ -248,18 +240,19 @@ describe("hub tokens and downloads", () => {
     expect(fresh?.id).not.toBe(q8.id);
   });
 
-  it("deletes only a copy Lyrica downloaded, says where it's used first, and leaves every list working", async () => {
+  it("deletes a copy, downloaded or not, says where it's used first, and leaves every list working", async () => {
     const s = await setup();
     const q8 = s.offering("Qwen3-8B-Q8_0.gguf");
     const q4 = s.offering("Qwen3-8B-Q4_K_M.gguf");
     s.models.setColumnTask(s.ada.id, "private", "chat", [{ offeringId: q8.id }, { offeringId: q4.id }]);
     await expect(s.models.deleteCopy(s.bob, q8.id, { confirm: true })).rejects.toThrow(Forbidden);
-    expect(await s.models.deleteCopy(s.ada, q8.id)).toEqual({ usedIn: [{ where: "column", column: "private", task: "chat" }] });
-    await expect(s.models.deleteCopy(s.ada, q4.id, { confirm: true })).rejects.toThrow(HostRefused);
-    expect(s.small.models.some((m) => m.id === q4.modelId)).toBe(true);
+    expect(await s.models.deleteCopy(s.ada, q8.id)).toEqual({ usedIn: [{ where: "column", column: "private", task: "chat" }], files: [{ path: q8.modelId, size: 1, downloaded: true }] });
     expect((await s.models.deleteCopy(s.ada, q8.id, { confirm: true })).deleted).toEqual([q8.modelId]);
     expect(s.big.models.some((m) => m.id === q8.modelId)).toBe(false);
     expect(s.models.resolveModel("chat", { userId: s.ada.id, pool: "private", localOnly: true })).toEqual({ offeringId: q4.id });
+    // One the host didn't download goes too: the person asked.
+    expect((await s.models.deleteCopy(s.ada, q4.id, { confirm: true })).deleted).toEqual([q4.modelId]);
+    expect(s.small.models.some((m) => m.id === q4.modelId)).toBe(false);
   });
 });
 

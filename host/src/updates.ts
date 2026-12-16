@@ -3,6 +3,7 @@
 // root outside the container, fetches and checks the tag itself, and pauses
 // and resumes host-api through the dashboard port at the machine. The same
 // updater moves the host to another models folder, checked again as root.
+import { randomUUID } from "node:crypto";
 import { existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { HostError, invalid } from "./http.ts";
@@ -70,6 +71,30 @@ export class Updates {
   requestModels(path: unknown): UpdateStatus {
     if (typeof path !== "string" || !path.startsWith("/") || path.length > 4096 || /[\u0000-\u001f\u007f]/.test(path)) throw invalid("path must be an absolute path on the host machine.");
     return this.ask({ models: path });
+  }
+
+  /**
+   * Asks the updater, as root, to delete one file of the models folder outside lyrica/ (which fetch can't write):
+   * the person's own Delete. Root checks the path again (inside the folder, no symlink on the way, a regular file).
+   */
+  async deleteFile(path: string, waitMs = 60_000): Promise<void> {
+    const now = this.status();
+    if (!now.available) throw new HostError(409, "unavailable", `Files outside lyrica/ are deleted by the host's updater. ${now.reason!}`);
+    if (BUSY.has(now.state)) throw new HostError(409, "updating", "Update running. Delete again after it ends.");
+    const id = randomUUID();
+    const file = join(this.dir, "inbox", "delete.json");
+    writeFileSync(`${file}.tmp`, JSON.stringify({ id, path }), { mode: 0o600 });
+    renameSync(`${file}.tmp`, file);
+    for (const until = Date.now() + waitMs; Date.now() < until; await new Promise((r) => setTimeout(r, 200))) {
+      let done: { id?: string; error?: string } = {};
+      try {
+        done = JSON.parse(readFileSync(join(this.dir, "status", "delete.json"), "utf8"));
+      } catch {}
+      if (done.id !== id) continue;
+      if (done.error) throw new HostError(403, "refused", done.error);
+      return;
+    }
+    throw new HostError(504, "unavailable", "The host's updater didn't answer.");
   }
 
   private ask(request: { tag?: string; commit?: string } | { models: string }): UpdateStatus {
