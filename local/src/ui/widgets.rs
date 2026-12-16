@@ -411,7 +411,7 @@ pub fn quiet_icon(ui: &mut Ui, icon: &str, tip: &str, enabled: bool) -> Response
     quiet_icon_in(ui, icon, tip, enabled, None)
 }
 
-fn quiet_icon_in(ui: &mut Ui, icon: &str, tip: &str, enabled: bool, color: Option<Color32>) -> Response {
+pub fn quiet_icon_in(ui: &mut Ui, icon: &str, tip: &str, enabled: bool, color: Option<Color32>) -> Response {
     let c = p(ui);
     let (rect, resp) = ui.allocate_exact_size(vec2(30.0, 30.0), if enabled { Sense::click() } else { Sense::hover() });
     let hot = enabled && (resp.hovered() || resp.has_focus());
@@ -475,6 +475,30 @@ pub fn copy_button(ui: &mut Ui, salt: impl std::hash::Hash + std::fmt::Debug, te
     let r = secondary(ui, None, shown, true);
     if r.clicked() {
         mark_copied(ui, id, text);
+    }
+    r
+}
+
+/// A search box with the search icon, as the web's `input[type=search]`.
+pub fn search(ui: &mut Ui, id: &str, text: &mut String, hint: &str, width: f32) -> Response {
+    let c = p(ui);
+    let frame = egui::Frame::new()
+        .fill(c.bg)
+        .stroke(Stroke::new(1.0, c.edge))
+        .corner_radius(CornerRadius::same(8))
+        .inner_margin(egui::Margin { left: 30, right: 10, top: 7, bottom: 7 });
+    let r = ui.add(
+        egui::TextEdit::singleline(text)
+            .id_salt(id)
+            .hint_text(hint)
+            .frame(frame)
+            .desired_width(width - 40.0)
+            .font(egui::FontId::proportional(theme::META)),
+    );
+    icons::paint(ui, egui::Rect::from_center_size(r.rect.left_center() + vec2(16.0, 0.0), Vec2::splat(14.0)), "search", c.muted);
+    // Escape empties it, as the web's search boxes do.
+    if r.has_focus() && ui.input(|i| i.key_pressed(egui::Key::Escape)) {
+        text.clear();
     }
     r
 }

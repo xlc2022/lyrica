@@ -52,6 +52,31 @@ pub fn new_chat(s: &mut Session) {
     s.viewer = None;
 }
 
+/// Attaches store pictures to the newest chat (a new one if there is none)
+/// and opens it, as the web's Attach to message does.
+pub fn attach(s: &mut Session, paths: Vec<String>) {
+    let id = match &s.view {
+        View::Chat(id) => Some(id.clone()),
+        _ => s.store.state().chats.first().map(|c| c.id.clone()),
+    };
+    let id = match id {
+        Some(id) => id,
+        None => {
+            new_chat(s);
+            let View::Chat(id) = s.view.clone() else { return };
+            id
+        }
+    };
+    let v = s.chats.entry(id.clone()).or_default();
+    for p in paths {
+        if !v.attach.contains(&p) {
+            v.attach.push(p);
+        }
+    }
+    s.view = View::Chat(id);
+    s.viewer = None;
+}
+
 pub fn delete(s: &mut Session, rt: &tokio::runtime::Runtime, id: &str) {
     if let Some(v) = s.chats.remove(id)
         && let Some(l) = v.live
@@ -827,8 +852,29 @@ fn context_color(c: &theme::Palette, percent: u64) -> egui::Color32 {
 
 fn composer(s: &mut Session, rt: &tokio::runtime::Runtime, waker: &Waker, ui: &mut Ui, id: &str, window: Option<u64>) {
     let c = w::p(ui);
-    let images: Vec<String> =
-        s.store.list("").into_iter().map(|(p, _)| p).filter(|p| crate::tools::mime(p).starts_with("image/")).collect();
+    let store = s.store.clone();
+    // Files dropped on the chat go into the store: pictures are attached,
+    // other files named in the message for the agent to read.
+    if let Some(drop) = super::dropped_here(ui) {
+        let r = super::files::import_dropped(&store, &s.folder, &drop, "uploads");
+        let v = s.chats.get_mut(id).expect("loaded");
+        match r {
+            Ok(paths) => {
+                for p in paths {
+                    if crate::tools::mime(&p).starts_with("image/") {
+                        v.attach.push(p);
+                    } else {
+                        if !v.input.is_empty() && !v.input.ends_with(char::is_whitespace) {
+                            v.input.push(' ');
+                        }
+                        v.input.push_str(&p);
+                    }
+                }
+            }
+            Err(e) => v.error = Some(e.to_string()),
+        }
+    }
+    super::drop_hint(ui, "Drop to attach", "sealed into the store under uploads");
     let mut go = false;
     let mut halt = false;
     let width = ui.available_width().min(760.0);
@@ -869,18 +915,11 @@ fn composer(s: &mut Session, rt: &tokio::runtime::Runtime, waker: &Waker, ui: &m
                     }
                     ui.horizontal(|ui| {
                         let attach = w::icon_button_sm(ui, "plus", "Attach an image from the store");
-                        egui::Popup::menu(&attach).show(|ui| {
-                            if images.is_empty() {
-                                ui.label(w::muted(ui, "No images in the store."));
-                            }
-                            for p in &images {
-                                if ui.button(RichText::new(p).family(egui::FontFamily::Monospace).size(theme::META)).clicked()
-                                    && !v.attach.contains(p)
-                                {
-                                    v.attach.push(p.clone());
-                                }
-                            }
-                        });
+                        if let Some(p) = super::files::pick_picture(&attach, &store)
+                            && !v.attach.contains(&p)
+                        {
+                            v.attach.push(p);
+                        }
                         if let (Some(used), Some(win)) = (v.used, window.filter(|w| *w > 0)) {
                             let pct = used * 100 / win;
                             let mut job = egui::text::LayoutJob::default();
