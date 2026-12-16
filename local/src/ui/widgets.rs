@@ -503,12 +503,13 @@ pub fn search(ui: &mut Ui, id: &str, text: &mut String, hint: &str, width: f32) 
             .id_salt(id)
             .hint_text(hint)
             .frame(frame)
-            .desired_width(width - 40.0)
+            .desired_width(width)
             .font(egui::FontId::proportional(theme::META)),
     );
     icons::paint(ui, egui::Rect::from_center_size(r.rect.left_center() + vec2(16.0, 0.0), Vec2::splat(14.0)), "search", c.muted);
     // Escape empties it, as the web's search boxes do.
-    if r.has_focus() && ui.input(|i| i.key_pressed(egui::Key::Escape)) {
+    // egui gives up the focus on Escape before this runs, so a just-lost focus counts.
+    if (r.has_focus() || r.lost_focus()) && ui.input(|i| i.key_pressed(egui::Key::Escape)) {
         text.clear();
     }
     r

@@ -99,15 +99,42 @@ pub fn machine_name() -> String {
     rustix::system::uname().nodename().to_string_lossy().into_owned()
 }
 
-/// Pairs with the host at `address` (host/PAIRING.md, "The exchange").
-pub async fn pair(id: &Identity, address: &str, typed_code: &str, name: &str) -> Result<Pin> {
+/// Splits typed addresses: one per line, or apart by spaces or commas.
+pub fn addresses(typed: &str) -> Vec<String> {
+    let mut v: Vec<String> = Vec::new();
+    for a in typed.split(|c: char| c.is_whitespace() || c == ',').filter(|a| !a.is_empty()) {
+        if !v.iter().any(|b| b == a) {
+            v.push(a.to_string());
+        }
+    }
+    v
+}
+
+/// Pairs with the host at the first of `addresses` that answers
+/// (host/PAIRING.md, "The exchange"); the pin keeps them all.
+pub async fn pair(id: &Identity, addresses: &[String], typed_code: &str, name: &str) -> Result<Pin> {
     let code = pairing::normalise_code(typed_code).ok_or_else(|| anyhow!("Not a pairing code."))?;
+    if addresses.is_empty() {
+        bail!("The host has no address.");
+    }
     let seen = Arc::new(Mutex::new(None));
     let http = client(id, Trust::Pairing(seen.clone()), Some(Duration::from_secs(30)))?;
-    let url = base(address);
     // The handshake alone gives the host's fingerprint; the answer
-    // (401 unpaired) is not read.
-    http.get(format!("{url}/host/v1/status")).send().await.map_err(transport)?;
+    // (401 unpaired) is not read. Only a failed connection moves on.
+    let mut url = None;
+    let mut last = anyhow!("The host can't be reached.");
+    for a in addresses {
+        let u = base(a);
+        match http.get(format!("{u}/host/v1/status")).send().await {
+            Ok(_) => {
+                url = Some(u);
+                break;
+            }
+            Err(e) if e.is_connect() || e.is_timeout() => last = transport(e),
+            Err(e) => return Err(transport(e)),
+        }
+    }
+    let Some(url) = url else { return Err(last) };
     let host_fp = seen.lock().unwrap_or_else(|p| p.into_inner()).clone().ok_or_else(|| anyhow!("No host certificate."))?;
     let client_fp = id.fingerprint()?;
     let nonce = pairing::new_nonce();
@@ -129,8 +156,8 @@ pub async fn pair(id: &Identity, address: &str, typed_code: &str, name: &str) ->
     if !pairing::host_proof_ok(&code, &host_fp, &client_fp, &nonce, proof) {
         bail!("Pairing failed.");
     }
-    let host_name = v["host"]["name"].as_str().unwrap_or(address).chars().take(80).collect();
-    Ok(Pin { name: host_name, fingerprint: host_fp, addresses: vec![address.trim().to_string()] })
+    let host_name = v["host"]["name"].as_str().unwrap_or(&addresses[0]).chars().take(80).collect();
+    Ok(Pin { name: host_name, fingerprint: host_fp, addresses: addresses.to_vec() })
 }
 
 /// A connection to one paired host.
@@ -673,7 +700,7 @@ mod tests {
         let host_id = Identity::generate().unwrap();
         let client_id = Identity::generate().unwrap();
         let (port, _) = fake::start(&host_id, "7KQ2M9XD4RTBW1HZ").await;
-        let pin = pair(&client_id, &format!("127.0.0.1:{port}"), "7KQ2M9XD4RTBW1HZ", "t").await.unwrap();
+        let pin = pair(&client_id, &[format!("127.0.0.1:{port}")], "7KQ2M9XD4RTBW1HZ", "t").await.unwrap();
         let host = Host::new(&client_id, pin).unwrap();
         let dir = tempfile::tempdir().unwrap();
         let store = std::sync::Arc::new(
@@ -738,13 +765,21 @@ mod tests {
         let client_id = Identity::generate().unwrap();
         let (port, pinned) = fake::start(&host_id, "7KQ2M9XD4RTBW1HZ").await;
         let address = format!("127.0.0.1:{port}");
+        // An address that doesn't answer first: pairing moves on to the next.
+        let dead = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let dead_addr = format!("127.0.0.1:{}", dead.local_addr().unwrap().port());
+        drop(dead);
+        let both = addresses(&format!("{dead_addr}\n{address}, {address}"));
+        assert_eq!(both, [dead_addr.clone(), address.clone()]);
+        let address = [address];
 
         let err = pair(&client_id, &address, "7KQ2-M9XD-4RTB-W1HA", "Lyrica Local").await.unwrap_err();
         assert!(err.to_string().contains("pairing_failed"), "{err}");
         assert!(pair(&client_id, &address, "not a code", "x").await.is_err());
 
-        let pin = pair(&client_id, &address, "7kq2-m9xd-4rtb-wihz", "Lyrica Local").await.unwrap();
+        let pin = pair(&client_id, &both, "7kq2-m9xd-4rtb-wihz", "Lyrica Local").await.unwrap();
         assert_eq!(pin.name, "fake-host");
+        assert_eq!(pin.addresses, both);
         assert_eq!(pin.fingerprint, host_id.fingerprint().unwrap());
         assert_eq!(*pinned.lock().unwrap(), vec![client_id.fingerprint().unwrap()]);
 
