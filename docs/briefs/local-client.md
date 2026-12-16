@@ -69,8 +69,8 @@ persona, and principle 10 does not apply to it.
   natively: the colour tokens of `web/src/app.css` (both themes, the
   accent, the status colours), IBM Plex Sans and Mono with tabular
   figures, the type scale and spacing of docs/ux.md §2, the 16 px line
-  icons of `web/src/icons.tsx` (their paths drawn as vectors), the
-  radius, borderless secondary buttons, the drawer with its title and
+  icons of `web/src/icons.tsx` (their SVG paths rasterized and tinted,
+  stroked as the web strokes them), the radius, borderless secondary buttons, the drawer with its title and
   Close, and the layout of sidebar, conversation and message box. A small
   `theme.rs` holds these values, each with the CSS variable it copies, so
   a change in the web's tokens is easy to follow.
@@ -529,6 +529,10 @@ current state):
 - The chat loop is the client's own; pi-rust was not needed.
 - The icons pause and mute were added to `web/src/icons.tsx` too, and
   its comment names the icons the client copies.
+- Icons are the web's SVG paths rasterized and tinted (egui's SVG
+  loader), not stroked segment by segment: the joins matched the web's
+  only that way.
+- The per-chat system prompt is built: Chat actions → System prompt….
 
 Next, in a follow-up PR: the host route `POST /host/v1/forget` (the
 client already calls it on chat delete, Lock and quit, and ignores
