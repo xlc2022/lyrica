@@ -1009,19 +1009,13 @@ listed with the downloads (`source: "upload"`, no `url` or `repo`).
     "card": { "baseModel": ["Qwen/Qwen3-8B"], "baseModelRelation": "quantized" } }
   ```
 
-- `GET /host/v1/files/deleting` reports the checksum passes in progress
-  for deletions. Each entry gives the recorded path, bytes read and file
-  size, for example
-  `{ "files": [{ "path": "lyrica/atlas.gguf", "read": 512, "of": 1024 }] }`.
-  The list is empty between files and when idle. Only the DELETE response
-  confirms removal. A second removal during verification returns `in_use`.
-- `DELETE /host/v1/files?path=<path>`: deletes one file, only if it is in
-  the record, inside `lyrica/` after resolving `..` and symlinks, and has the
-  size and checksum it was downloaded with. A loaded model is unloaded first
-  (`in_use` if a request is running on it). Answers
+- `DELETE /host/v1/files?path=<path>`: deletes one file inside `lyrica/`
+  after resolving `..`, with no symlink on the path, and its line in the
+  record if it has one. The person asked for it, so nothing checks the
+  file's contents; a delete takes no longer than the unload. A loaded model
+  is unloaded first (`in_use` if a request is running on it). Answers
   `{ "deleted": "<path>", "unloaded": ["<model id>"] }`. Anything else is
-  `refused`, with the reason: "Only files the host downloaded can be
-  deleted.", "This file changed since it was downloaded.", or "That path is
+  `refused`, with the reason: "That isn't a file." or "That path is
   outside the host's downloads."
 
 ## Image models
@@ -1312,10 +1306,10 @@ Calls:
 
   Answers with the recipe.
 - `DELETE /host/v1/recipes/<id>`: deletes the recipe and the parts it used
-  that are in the download record, unchanged, and used by no other recipe.
+  that are in the download record and used by no other recipe.
   Answers `{ "deleted": ["<path>"], "kept": [{ "file": "<path>", "reason":
-  "Used by Z-Image Turbo, watercolour." }] }`. Other reasons: "Not
-  downloaded by the host." and "Changed since it was downloaded."
+  "Used by Z-Image Turbo, watercolour." }] }`. Another reason: "Not
+  downloaded by the host."
 
 ### Custom workflows
 

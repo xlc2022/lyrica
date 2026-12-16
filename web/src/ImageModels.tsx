@@ -16,7 +16,7 @@ import {
   type HostLibrary, type HostPart, type HostRecipe, type ImageRow, type RecipeCopy, type Role,
 } from "./images.ts";
 import { RowMenu } from "./Machines.tsx";
-import { canEdit, Frame, plural, UsedIn, type MCtx } from "./ModelsFrame.tsx";
+import { canEdit, DeletingFiles, Frame, plural, UsedIn, type MCtx } from "./ModelsFrame.tsx";
 import { agentName } from "./name.ts";
 import { go, href } from "./route.ts";
 import { ConfirmDialog, Dialog, DrawerClose, DrawerForm, ErrorText, useAction, useLoad, useLongPress, useSelection } from "./ui.tsx";
@@ -114,7 +114,7 @@ export function ImageModels({ ctx }: { ctx: MCtx }) {
   const [open, setOpen] = useState<string>();
   const [scrollTo, setScrollTo] = useState<string>();
   const [adding, setAdding] = useState<RecipeCopy>();
-  const [deleting, setDeleting] = useState<{ c: RecipeCopy; usedIn: ModelUse[] }>();
+  const [deleting, setDeleting] = useState<{ c: RecipeCopy; usedIn: ModelUse[]; working?: boolean }>();
   const [copying, setCopying] = useState<RecipeCopy>();
   const [resetting, setResetting] = useState<RecipeCopy>();
   const [toast, setToast] = useState("");
@@ -189,18 +189,23 @@ export function ImageModels({ ctx }: { ctx: MCtx }) {
       setDeleting({ c, usedIn: o ? (await post<DeleteCopy>(u(userId, "offerings", o.id, "delete-copy"), {})).usedIn : [] });
     }),
   };
+  // The dialog stays, showing the work, until the host answers.
   const remove = () => {
     const { c } = deleting!;
     const plan = deletePlan(c.recipe, L.libOf(c.hostId)?.parts ?? [], (id) => recipeOf(L, c.hostId, id));
-    setDeleting(undefined);
+    setDeleting({ ...deleting!, working: true });
     void run(async () => {
-      const done = await ctx.models.duringDeletion({ name: `${c.recipe.name} · ${c.host}` },
-        () => post<{ kept?: { file: string; reason: string }[] }>(u(userId, "hosts", c.hostId, "recipes", c.recipe.id), { do: "delete" }));
-      // A file the dialog said would go but the host kept (it changed since it was downloaded).
-      const kept = (done?.kept ?? []).filter((k) => plan.goes.some((g) => g.file === k.file));
-      if (kept.length) setToast(kept.map((k) => `${fileName(k.file)} was kept. ${k.reason}`).join(" "));
-      reloadLibs();
-      reloadGroups();
+      try {
+        const done = await post<{ kept?: { file: string; reason: string }[] }>(u(userId, "hosts", c.hostId, "recipes", c.recipe.id), { do: "delete" });
+        // A file the dialog said would go but the host kept (in use, or refused).
+        const kept = (done?.kept ?? []).filter((k) => plan.goes.some((g) => g.file === k.file));
+        if (kept.length) setToast(kept.map((k) => `${fileName(k.file)} was kept. ${k.reason}`).join(" "));
+      } finally {
+        setDeleting(undefined);
+        ctx.models.reload();
+        reloadLibs();
+        reloadGroups();
+      }
     });
   };
   const copyTo = (c: RecipeCopy, to: CopyTarget) => {
@@ -328,7 +333,7 @@ export function ImageModels({ ctx }: { ctx: MCtx }) {
         sentence={`Its steps, CFG, sampler, size and other settings on ${resetting.host} go back to the starter's. Its files and LoRAs stay as they are.`}
         confirm="Reset" onCancel={() => setResetting(undefined)}
         onConfirm={() => { const c = resetting; setResetting(undefined); L.act(c, { do: "change", change: { op: "starterDefaults" } }); }} />}
-      {deleting && <DeleteRecipe L={L} c={deleting.c} usedIn={deleting.usedIn} onConfirm={remove} onCancel={() => setDeleting(undefined)} />}
+      {deleting && <DeleteRecipe L={L} c={deleting.c} usedIn={deleting.usedIn} working={!!deleting.working} onConfirm={remove} onCancel={() => setDeleting(undefined)} />}
       {toast && (
         <div className="toast" role="status">
           <span>{toast}</span>
@@ -728,8 +733,14 @@ function AddPart({ L, c, onAdd, onCancel }: {
 }
 
 /** Delete a recipe: what goes and what it frees, what stays and why, and which lists skip it from now on. */
-function DeleteRecipe({ L, c, usedIn, onConfirm, onCancel }: { L: Lib; c: RecipeCopy; usedIn: ModelUse[]; onConfirm: () => void; onCancel: () => void }) {
+function DeleteRecipe({ L, c, usedIn, working, onConfirm, onCancel }: { L: Lib; c: RecipeCopy; usedIn: ModelUse[]; working: boolean; onConfirm: () => void; onCancel: () => void }) {
   const plan = deletePlan(c.recipe, L.libOf(c.hostId)?.parts ?? [], (id) => recipeOf(L, c.hostId, id));
+  if (working) return (
+    <Dialog labelledBy="delete-recipe-title" onCancel={() => {}} onSubmit={() => {}}>
+      <h2 id="delete-recipe-title">Deleting {c.recipe.name} from {c.host}</h2>
+      <DeletingFiles />
+    </Dialog>
+  );
   const names = (files: string[]) => files.map((f, i) => <Fragment key={f}>{i > 0 && ", "}<code>{fileName(f)}</code></Fragment>);
   return (
     <Dialog labelledBy="delete-recipe-title" onCancel={onCancel} onSubmit={onConfirm}>
@@ -1315,6 +1326,7 @@ function Translation({ ctx, hosts, filtered }: { ctx: MCtx; hosts: Endpoint[]; f
   const open = opened || filtered;
   const [rowOpen, setRowOpen] = useState(false);
   const [deleting, setDeleting] = useState<Endpoint>();
+  const [working, setWorking] = useState(false);
   const [run, busy, error] = useAction();
   const here = (found.data ?? []).filter((h): h is { ep: Endpoint; starter: HostStarter } => !!h.starter && h.starter.parts.some((p) => p.present));
   if (!here.length) return filtered && found.data ? <p className="empty">No translation models yet.</p> : null;
@@ -1322,11 +1334,15 @@ function Translation({ ctx, hosts, filtered }: { ctx: MCtx; hosts: Endpoint[]; f
   const fetchMissing = (ep: Endpoint) => void run(async () => { await post(u(userId, "hosts", ep.id, "starters", KOHARU_STARTER, "install"), {}); reload(); });
   const remove = () => {
     const ep = deleting!;
-    setDeleting(undefined);
+    setWorking(true);
     void run(async () => {
-      await ctx.models.duringDeletion({ name: `Headless Koharu · ${ep.name}` },
-        () => post(u(userId, "hosts", ep.id, "manage"), { method: "DELETE", path: `/host/v1/starters/${KOHARU_STARTER}` }));
-      setStamp((n) => n + 1);
+      try {
+        await post(u(userId, "hosts", ep.id, "manage"), { method: "DELETE", path: `/host/v1/starters/${KOHARU_STARTER}` });
+      } finally {
+        setWorking(false);
+        setDeleting(undefined);
+        reload();
+      }
     });
   };
   return (
@@ -1378,6 +1394,7 @@ function Translation({ ctx, hosts, filtered }: { ctx: MCtx; hosts: Endpoint[]; f
       <ErrorText error={error} />
       {deleting && <ConfirmDialog title={`Delete Headless Koharu on ${deleting.name}?`} danger confirm="Delete"
         sentence={`Its files on ${deleting.name} that the agent downloaded are deleted, and Image translation skips it there until it is downloaded again.`}
+        working={working ? { title: `Deleting Headless Koharu on ${deleting.name}`, body: <DeletingFiles /> } : undefined}
         onCancel={() => setDeleting(undefined)} onConfirm={remove} />}
     </section>
   );

@@ -804,11 +804,11 @@ or `…/panel/t/<pool>/<project-thread>/threads`. A project's threads list is
   from a first `delete-copy` without confirm: what goes and what it frees,
   unloaded first when loaded, the lists that skip it, a shared host's
   sentence; a file the host kept goes to a toast). After confirmation
-  the Models header shows deletion progress across tabs. File copies
-  report the current file and percentage checked through
-  `GET …/offerings/:offeringId/deleting`. When no byte count is available
-  (including recipes and translation), the bar shows activity. The page
-  refreshes the endpoint and Clean up lists when deletion ends. Under the table: the
+  the dialog stays as **Deleting <name> from <host>** with no buttons and
+  the spinner line **Removing files** (`DeletingFiles`, the thread
+  delete's look) until the host answers; recipes and translation do the
+  same. The page refreshes the endpoint and Clean up lists when deletion
+  ends. Under the table: the
   group's warn lines, a note per suggestion with **Group** (a new group, or
   into the row's), the lineage line, and "Group · shared with every user |
   only you" with **Rename** and **Ungroup** (confirmed). A copy's

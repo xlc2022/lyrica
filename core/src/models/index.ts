@@ -421,8 +421,8 @@ export interface Recommended {
 /** A host's custom workflow routes, and a recipe's workflow (host/API.md, "Custom workflows"): a change to one changes its recipes, so discovery runs after. */
 /** The most of a file lyricad holds at once while carrying it between hosts: one piece. */
 const CARRY_PIECE = 32 * 1024 * 1024;
-// Removing a model reads its full checksum, sometimes hundreds of GB. Keep ordinary management calls short.
-const DELETE_TIMEOUT = 30 * 60_000;
+// Removing a model unloads it first, and a model server can take a while to stop. Keep ordinary management calls short.
+const DELETE_TIMEOUT = 5 * 60_000;
 const WORKFLOWS = /^\/host\/v1\/(workflows(\/(import|copy|nodes|custom-[0-9a-f]{8}(\/revisions(\/\d{1,6}(\/restore)?)?)?))?|recipes\/[0-9a-f-]{36}\/workflow)$/;
 const MANAGE = [/^\/host\/v1\/models\/(load|unload|pin|reload)$/, /^\/host\/v1\/gpus\/\d+$/, /^\/host\/v1\/memory$/, /^\/host\/v1\/scan$/, /^\/host\/v1\/usage$/, /^\/host\/v1\/starters\/headless-koharu$/, WORKFLOWS];
 
@@ -698,7 +698,8 @@ export class Models {
   /** An in-flight discovery may have read the host before a deletion. Discard that snapshot. */
   private readonly hostRemovals = new Map<string, number>();
   /** Only while a confirmed copy deletion is running. Sizes come from the host's download record. */
-  private readonly deletingCopies = new Map<string, { path: string; file: number; files: number; read: number; of: number }>();
+  /** Copies being deleted now, by offering, so a second Delete is refused. */
+  private readonly deletingCopies = new Set<string>();
   /** Users whose user.db was migrated and indexed since this process started. */
   private readonly ready = new Set<string>();
   /** Endpoint ID → whether it answered lately, from probes and calls. */
@@ -1440,38 +1441,25 @@ export class Models {
     // Check the first shard for active requests before touching any other shard, regardless of download order.
     const first = files.findIndex((f) => f.path === o.offering.modelId);
     if (first > 0) files.unshift(...files.splice(first, 1));
-    const of = files.reduce((n, f) => n + f.size, 0);
-    let read = 0;
     const deleted: string[] = [];
     let left: { files: string[]; reason: string } | undefined;
-    for (const [i, { path, size }] of files.entries()) {
-      this.deletingCopies.set(offeringId, { path, file: i + 1, files: files.length, read, of });
-      try {
-        await this.hostCall(ep, "DELETE", `/host/v1/files?${new URLSearchParams({ path })}`, undefined, undefined, DELETE_TIMEOUT);
-        deleted.push(path);
-        read += size;
-      } catch (e) {
-        if (!deleted.length) throw e;
-        left = { files: files.slice(i).map((f) => f.path), reason: (e as Error).message };
-        break;
-      } finally {
-        this.deletingCopies.delete(offeringId);
+    this.deletingCopies.add(offeringId);
+    try {
+      for (const [i, { path }] of files.entries()) {
+        try {
+          await this.hostCall(ep, "DELETE", `/host/v1/files?${new URLSearchParams({ path })}`, undefined, undefined, DELETE_TIMEOUT);
+          deleted.push(path);
+        } catch (e) {
+          if (!deleted.length) throw e;
+          left = { files: files.slice(i).map((f) => f.path), reason: (e as Error).message };
+          break;
+        }
       }
+    } finally {
+      this.deletingCopies.delete(offeringId);
     }
     this.removeOffering(actor, offeringId);
     return { usedIn, deleted, ...(left ? { left } : {}) };
-  }
-
-  /** Bytes already deleted plus the host's progress verifying the current file. Older hosts give file counts only. */
-  async deletingCopy(actor: User, offeringId: string) {
-    const current = this.deletingCopies.get(offeringId);
-    const o = current && this.offeringOrOff(actor.id, offeringId);
-    if (!current || !o) return {};
-    const ep = this.manageable(actor, o.endpoint.id);
-    const checks = await this.hostCall(ep, "GET", "/host/v1/files/deleting", undefined, undefined, 3000).catch(() => null);
-    const checking = listIn<{ path: string; read: number }>(checks, "files")?.find((f) => f.path === current.path);
-    const { file, files, read, of } = current;
-    return { file, files, ...(checking && of > 0 ? { read: read + checking.read, of } : {}) };
   }
 
   /** A host's image library: its recipes (with proposals and missing parts) and its parts by role. */

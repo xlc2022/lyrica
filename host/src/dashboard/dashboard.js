@@ -467,39 +467,17 @@ function modelFiles(m, files) {
   return [first, ...rest];
 }
 
-// Keep the same live status through redraws. Only a recorded file has a measurable checksum pass.
+// Keep the same live status through redraws: the row's controls give way to it while the host unloads and removes files.
 const deletingModels = new Map();
 async function duringDeletion(key, name, remove, files = []) {
   if (deletingModels.has(key)) return;
   const label = h("span", {}, "Deleting");
-  const bar = h("progress", { max: 100, "aria-label": `Deleting ${name}` });
-  const row = h("div", { class: "delete-progress", role: "status" }, label, bar);
+  const row = h("div", { class: "delete-progress", role: "status", "aria-label": `Deleting ${name}` }, h("span", { class: "spinner", "aria-hidden": "true" }), label);
   deletingModels.set(key, row);
   render();
-  const total = files.reduce((sum, f) => sum + f.size, 0);
-  let index = 0, completed = 0, timer;
-  const caption = () => files.length > 1 ? `Deleting · ${index + 1} of ${files.length}` : "Deleting";
-  const check = async () => {
-    const current = files[index];
-    const result = await api("/host/v1/files/deleting").catch(() => null);
-    if (deletingModels.get(key) !== row) return;
-    const part = result?.files.find((f) => f.path === current.path);
-    if (part && current === files[index] && total > 0) {
-      bar.value = Math.floor(100 * (completed + part.read) / total);
-      label.textContent = `${caption()} · ${bar.value}%`;
-    }
-    timer = setTimeout(check, 750);
-  };
   try {
-    if (files.length) timer = setTimeout(check, 300);
-    await remove((i) => {
-      if (i) completed += files[i - 1].size;
-      index = i;
-      label.textContent = caption();
-      bar.removeAttribute("value");
-    });
+    await remove((i) => { label.textContent = files.length > 1 ? `Deleting · ${i + 1} of ${files.length}` : "Deleting"; });
   } finally {
-    clearTimeout(timer);
     deletingModels.delete(key);
     render();
   }

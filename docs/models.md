@@ -1746,11 +1746,7 @@ own token of a user in `user.db`, or one that an administrator shares in
 
 - It deletes only files in the download record of the host. Anything else,
   such as a shared models folder, is refused.
-- The manager can read `GET /api/u/:userId/offerings/:offeringId/deleting`
-  during deletion. It gives the current file number (starting at 1) and
-  file count (`file`, `files`). While the host verifies a checksum it also
-  gives bytes checked across the whole copy (`read`, `of`). Older hosts
-  give counts alone. The route returns `{}` when idle.
+- A second delete of the same copy while one runs is refused (`in_use`).
 - A split GGUF starts with its first shard, so a busy model can refuse
   before any files go. A refusal stops deletion. If nothing went the
   offering stays. After a partial deletion `left` names the remaining

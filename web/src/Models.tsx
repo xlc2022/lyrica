@@ -42,17 +42,7 @@ export function useCleanupCount(userId: string): { count: number; reload: () => 
 export function useModelsPage(userId: string, reloadCleanup: () => void, showGeneral: boolean, showPrivate: boolean): ModelsState {
   const p = useLoad(() => get<ModelsPage>(u(userId, "models", "page")), [userId, showGeneral, showPrivate]);
   const reload = useCallback(() => { p.reload(); reloadCleanup(); }, [p.reload, reloadCleanup]);
-  const [deletions, setDeletions] = useState<ModelsState["deletions"]>([]);
-  const duringDeletion: ModelsState["duringDeletion"] = async (item, remove) => {
-    setDeletions((all) => [...all, item]);
-    try {
-      return await remove();
-    } finally {
-      setDeletions((all) => all.filter((d) => d !== item));
-      reload();
-    }
-  };
-  return { page: p.data, error: p.error, reload, set: p.set, deletions, duringDeletion };
+  return { page: p.data, error: p.error, reload, set: p.set };
 }
 
 type Endpoint = ModelsPage["endpoints"][number];
