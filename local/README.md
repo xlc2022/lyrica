@@ -98,7 +98,10 @@ dashboard shows (host/PAIRING.md), then **Models** picks a model per task.
   `/run/media` or `/tmp` once links are resolved, nothing whose path has
   a hidden part (so not `~/.ssh` or `~/.config`), regular files only,
   links inside a dropped folder never followed, at most 1,000 files and
-  2 GiB a drop. The helper reads; it never writes or deletes. What it
+  2 GiB a drop. The checked path is opened once with no link allowed
+  anywhere on it (`openat2`, `RESOLVE_NO_SYMLINKS`), and everything after
+  that is read through the open handles, so swapping a folder for a link
+  after the check doesn't reach past the rule. The helper reads; it never writes or deletes. What it
   reads is sealed into the store at once and the original stays where it
   was. A compromised app could still ask it for any file that passes the
   rule, so the rule is the boundary: keep secrets in hidden folders.
