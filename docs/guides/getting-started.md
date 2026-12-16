@@ -85,8 +85,19 @@ administrator account.
    signs you in.
 5. To connect to a tailnet, enter an auth key and hostname. You can skip
    this step and [configure access later](server-access.md).
-6. Add a shared model endpoint or skip this step. If the endpoint lists
-   chat models, setup selects the first one.
+6. Add models, or skip this step:
+   - **Model host**: enter the name, the addresses and the pairing code
+     from the host's dashboard. Select **Pair**. Compare the fingerprint
+     with the dashboard.
+   - **Local endpoint** or **Cloud endpoint**: enter a name, the
+     OpenAI-compatible URL and the API key, if the server needs one.
+     Select **Add**.
+
+   Setup selects the first chat model of each one. The first local
+   model answers General and Private threads. A cloud model answers
+   General threads. A later local model answers only threads that have
+   no model yet. Select **Add another** to add more, then
+   **Continue**.
 7. Review the addresses and startup settings. Select **Start a chat**.
 
 If the code fails, check the current code in the terminal. Repeated
