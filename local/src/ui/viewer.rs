@@ -73,7 +73,6 @@ pub struct Viewer {
     pub source: bool,
     pub actual: bool,
     pub text: Option<Result<String, String>>,
-    pub md: egui_commonmark::CommonMarkCache,
     pub find: String,
     pub finding: bool,
     pub pdf: Option<super::pdf::Doc>,
@@ -87,7 +86,6 @@ pub fn open(s: &mut Session, path: &str) {
         source: false,
         actual: false,
         text: None,
-        md: Default::default(),
         find: String::new(),
         finding: false,
         pdf: None,
@@ -321,8 +319,13 @@ pub fn ui(s: &mut Session, ui: &mut Ui) {
                         ui.add_space(((ui.available_width() - width) / 2.0).max(16.0));
                         ui.vertical(|ui| {
                             ui.set_width(width - 32.0);
+                            ui.add_space(16.0);
                             // Pictures in Markdown aren't loaded: nothing is fetched or read from disk.
-                            egui_commonmark::CommonMarkViewer::new().show(ui, &mut v.md, &strip_images(&t));
+                            if let Some(p) = super::markdown::show(ui, &c, &t, theme::CHAT).and_then(|h| super::html::resolve(&path, &h))
+                                && store.state().files.contains_key(&p)
+                            {
+                                go = Some(p);
+                            }
                         });
                     });
                 });
@@ -369,30 +372,8 @@ pub fn ui(s: &mut Session, ui: &mut Ui) {
     }
 }
 
-/// Removes Markdown image syntax, keeping the alt text.
-fn strip_images(md: &str) -> String {
-    let mut out = String::with_capacity(md.len());
-    let mut rest = md;
-    while let Some(i) = rest.find("![") {
-        out.push_str(&rest[..i]);
-        let after = &rest[i + 2..];
-        match after.find("](").and_then(|j| after[j..].find(')').map(|k| (j, j + k))) {
-            Some((j, end)) => {
-                out.push_str(&after[..j]);
-                rest = &after[end + 1..];
-            }
-            None => {
-                out.push_str("![");
-                rest = after;
-            }
-        }
-    }
-    out.push_str(rest);
-    out
-}
-
 /// The web's code colors (`--hl-*` in app.css) on egui's highlighter.
-fn code_theme(ui: &Ui, c: &crate::theme::Palette) -> egui_extras::syntax_highlighting::CodeTheme {
+pub(crate) fn code_theme(ui: &Ui, c: &crate::theme::Palette) -> egui_extras::syntax_highlighting::CodeTheme {
     use egui_extras::syntax_highlighting::{CodeTheme, TokenType};
     let mut t = CodeTheme::from_style(ui.style());
     let [kw, string, comment, _number, function] = c.hl;
@@ -451,12 +432,6 @@ fn text_view(ui: &mut Ui, c: &crate::theme::Palette, text: &str, lang: &str, fin
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn markdown_pictures_are_dropped() {
-        assert_eq!(strip_images("a ![cat](http://x/y.png) b ![](z)"), "a cat b ");
-        assert_eq!(strip_images("no ![ end"), "no ![ end");
-    }
 
     #[test]
     fn kinds_by_extension() {

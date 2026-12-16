@@ -326,7 +326,7 @@ pub fn ui(s: &mut Session, rt: &tokio::runtime::Runtime, waker: &Waker, ui: &mut
                                     thinking(ui, t, false);
                                 }
                                 if !r.text().is_empty() {
-                                    ui.add(egui::Label::new(RichText::new(r.text()).size(theme::CHAT)).wrap().selectable(true));
+                                    reply(ui, &store, r.text(), &mut open_image);
                                 }
                                 if r.stopped {
                                     ui.label(w::muted(ui, "Stopped"));
@@ -345,7 +345,7 @@ pub fn ui(s: &mut Session, rt: &tokio::runtime::Runtime, waker: &Waker, ui: &mut
                             thinking(ui, &l.thinking, true);
                         }
                         if !l.text.is_empty() {
-                            ui.add(egui::Label::new(RichText::new(&l.text).size(theme::CHAT)).wrap());
+                            reply(ui, &store, &l.text, &mut open_image);
                         }
                         if let Some(p) = l.progress {
                             ui.add(egui::ProgressBar::new(p as f32).desired_width(240.0).show_percentage());
@@ -398,6 +398,16 @@ pub fn ui(s: &mut Session, rt: &tokio::runtime::Runtime, waker: &Waker, ui: &mut
         return;
     }
     composer(s, rt, waker, ui, id);
+}
+
+/// An agent reply as Markdown; a link to a store file opens it.
+fn reply(ui: &mut Ui, store: &Store, text: &str, open: &mut Option<String>) {
+    let c = w::p(ui);
+    if let Some(p) = super::markdown::show(ui, &c, text, theme::CHAT).and_then(|h| super::html::resolve("", &h))
+        && store.state().files.contains_key(&p)
+    {
+        *open = Some(p);
+    }
 }
 
 fn user_block(ui: &mut Ui, store: &Store, r: &Record, open: &mut Option<String>) {

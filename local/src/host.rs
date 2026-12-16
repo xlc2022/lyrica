@@ -565,7 +565,11 @@ mod tests {
                         chunk(json!({ "tool_calls": [{ "index": 0, "function": { "arguments": "th\":\"\"}" } }] }), Some("tool_calls")),
                     ]
                 } else {
-                    let text = if last["role"] == "tool" { "The folder holds those files." } else { "Hello." };
+                    let text = if last["role"] == "tool" {
+                        "The folder holds **three** files:\n\n- `notes.md`, the parser notes\n- [guide.md](guide.md)\n- `lighthouse.png`"
+                    } else {
+                        "Hello."
+                    };
                     vec![
                         chunk(json!({ "content": text }), Some("stop")),
                         json!({ "choices": [], "usage": { "prompt_tokens": 120, "completion_tokens": 8 } }),
@@ -641,7 +645,7 @@ mod tests {
         assert_eq!(saved[1].msg["tool_calls"][0]["function"]["arguments"], "{\"path\":\"\"}");
         assert_eq!(saved[1].thinking.as_deref(), Some("Look at the files first."));
         assert_eq!(saved[2].text(), "src/main.rs\t12");
-        assert_eq!(saved[3].text(), "The folder holds those files.");
+        assert!(saved[3].text().starts_with("The folder holds **three** files:"));
     }
 
     /// Serves the fake host for UI screenshots: `cargo test fake_host_for_screens -- --ignored --nocapture`.

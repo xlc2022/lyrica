@@ -125,7 +125,8 @@ a host keeps").
 | `src/ui/` | The window: sidebar, chat, Images, Translate, Files, Settings, the viewer |
 
 The viewer shows text (line numbers, the web's code colours on egui's
-highlighter, Ctrl-F), Markdown, pictures and SVG, PDF (`hayro`), HTML
+highlighter, Ctrl-F), Markdown (the client's own renderer over
+`pulldown-cmark`, also used for chat replies), pictures and SVG, PDF (`hayro`), HTML
 (Blitz: no scripts, nothing fetched; resources only from the store beside
 the page), MP4 clips with H.264 (`mp4`, OpenH264) and sound (`symphonia`;
 MP3, AAC, FLAC, Ogg Vorbis, WAV), played over the PulseAudio socket

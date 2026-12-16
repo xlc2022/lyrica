@@ -102,6 +102,12 @@ impl NetProvider for StoreNet {
     }
 }
 
+/// The store file a link in the file at `from` leads to, if any.
+pub fn resolve(from: &str, href: &str) -> Option<String> {
+    let base = url::Url::parse(ROOT).ok()?.join(from).ok()?;
+    store_path(&base.join(href).ok()?)
+}
+
 /// The store path a `file:///store/…` URL names.
 fn store_path(url: &url::Url) -> Option<String> {
     let s = url.as_str().strip_prefix(ROOT)?;

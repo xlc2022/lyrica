@@ -224,7 +224,7 @@ file is decrypted into memory only while it is shown.
 - **Text**: shown as text in IBM Plex Mono with line numbers, coloured by
   its language (`syntect`, its grammars built in), read-only, with
   find (Ctrl-F). Markdown renders as prose in a column of at most 760 px
-  (`egui_commonmark`), headings at 22, 15 and 14 px as docs/ux.md §2
+  (drawn by the client from `pulldown-cmark` events), headings at 22, 15 and 14 px as docs/ux.md §2
   says, images only from the store (never fetched); Source shows the
   text. (`inlyne` was weighed: it is a separate viewer program with its
   own window that fetches remote images, so it can't sit inside this
@@ -506,6 +506,9 @@ CI job for `local/`; the docs listed above.
 Decisions that changed during the build (local/README.md has the
 current state):
 
+- Markdown is drawn by the client itself over `pulldown-cmark`, in files
+  and chat replies: `egui_commonmark` has no bold face and drew bullets
+  off the text's line.
 - Code colours come from egui's own highlighter with the web's `--hl-*`
   colours; syntect was dropped.
 - TLS is rustls on aws-lc-rs with post-quantum key exchange

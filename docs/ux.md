@@ -454,7 +454,7 @@ change to a control below changes both.
 | Thing | Its home |
 | --- | --- |
 | Chats, Images, Translate, Files | the client's **sidebar**, as the web's: the app's name, **New chat**, **Images**, **Translate**, **Files**, then the chats newest first (right-click: Rename…, Delete…); the folder's path in mono and the **Settings** gear at the foot |
-| A chat's model and thinking | the chat's header: the title, the model picker (the web's: "model · host") and **Thinking** (Default, then the model's own levels, where it has any); a tool call folds to one line, a `run` that asks shows the command in mono with **Run** primary and **Decline** |
+| A chat's model and thinking | the chat's header: the title, the model picker (the web's: "model · host") and **Thinking** (Default, then the model's own levels, where it has any); replies render as Markdown as the web's do (tables, task lists, coloured code; raw HTML as text; a link to a store file opens it in the viewer); a tool call folds to one line, a `run` that asks shows the command in mono with **Run** primary and **Decline** |
 | A model per task | **Settings → Models**: **Conversation**, **Look at images**, **Translation**, **Fast images**, **Quality images**, **Image edits**, **Image translation**, one select each, listing only what a paired host can do, the host's name after a dot |
 | Paired hosts | **Settings → Hosts**: name, address in mono, a status dot and word (Ready, Paused, Unreachable), ⋯ (Refresh, Unpair…); **Pair host…** opens a dialog (Address, Pairing code, **Pair**) |
 | Commands | **Settings → Commands**: **Run approval**, Ask \| Allow |

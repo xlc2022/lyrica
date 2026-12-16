@@ -701,7 +701,9 @@ pub fn ui(ui: &mut Ui, c: &crate::theme::Palette, p: &mut Player, actual: bool) 
     if let Some(tex) = &p.texture {
         let size = tex.resolution_vec2();
         let shown = if actual { size } else { size * (room.x / size.x).min(room.y / size.y).min(1.0) };
-        egui::ScrollArea::both().max_height(room.y).auto_shrink([false, true]).show(ui, |ui| {
+        egui::ScrollArea::both().max_height(room.y).auto_shrink([false, false]).show(ui, |ui| {
+            // Centred in the room while it fits, as the web's viewer centres a clip.
+            ui.add_space(((room.y - shown.y) / 2.0).max(0.0));
             ui.horizontal(|ui| {
                 ui.add_space(((ui.available_width() - shown.x) / 2.0).max(0.0));
                 let r = ui.add(egui::Image::new((tex.id(), shown)).sense(egui::Sense::click()));

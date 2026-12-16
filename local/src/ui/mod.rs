@@ -6,6 +6,7 @@ pub mod chat;
 pub mod files;
 pub mod html;
 pub mod images;
+pub mod markdown;
 pub mod media;
 pub mod pdf;
 pub mod settings;

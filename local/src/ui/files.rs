@@ -251,6 +251,15 @@ fn dialogs(s: &mut Session, ui: &mut Ui, folder: &Path) {
             ui.set_width(520.0);
             w::heading(ui, "Import", theme::CHAT);
             ui.label(w::muted(ui, "Plain files in the app's folder, sealed into the store."));
+            if imp.found.len() > 1 {
+                // All: ticks or clears every file; dashed while some are ticked.
+                let on = imp.found.iter().filter(|f| f.2).count();
+                let mut all = on == imp.found.len();
+                let some = on > 0 && !all;
+                if ui.add(egui::Checkbox::new(&mut all, "All").indeterminate(some)).changed() {
+                    imp.found.iter_mut().for_each(|f| f.2 = all);
+                }
+            }
             ScrollArea::vertical().max_height(280.0).show(ui, |ui| {
                 if imp.found.is_empty() {
                     ui.label(w::muted(ui, "No plain files in the folder."));
