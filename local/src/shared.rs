@@ -25,28 +25,14 @@ fn word(group: &str, key: &str) -> &'static str {
 }
 
 /// A client task's name, as the web calls it.
-#[allow(dead_code)]
 pub fn task(client_key: &str) -> &'static str {
     let web = TASK_KEYS.iter().find(|(c, _)| *c == client_key).map(|(_, w)| *w).unwrap_or(client_key);
     word("tasks", web)
 }
 
-/// A host's state word (`running`, `paused`, `pausing`, `restarting`, `unreachable`, `unpaired`).
-#[allow(dead_code)]
+/// A host's state word (`running`, `paused`, `pausing`, `restarting`, `unreachable`).
 pub fn host_state(state: &str) -> &'static str {
     word("hostStates", state)
-}
-
-/// "Show reasoning" or "Hide reasoning".
-#[allow(dead_code)]
-pub fn reasoning(open: bool) -> &'static str {
-    word("reasoning", if open { "hide" } else { "show" })
-}
-
-/// The model search's placeholder for `n` models, and its empty line.
-#[allow(dead_code)]
-pub fn model_search(n: usize) -> (String, &'static str) {
-    (word("modelSearch", "placeholder").replace("{n}", &n.to_string()), word("modelSearch", "none"))
 }
 
 #[cfg(test)]
@@ -58,10 +44,8 @@ mod tests {
         for (_, web) in TASK_KEYS {
             assert!(SHARED["tasks"][web].is_string(), "no task {web} in web/src/shared.json");
         }
-        for s in ["running", "paused", "pausing", "restarting", "unreachable", "unpaired"] {
+        for s in ["running", "paused", "pausing", "restarting", "unreachable"] {
             host_state(s);
         }
-        reasoning(true);
-        assert_eq!(model_search(3).0, "Search 3 models");
     }
 }

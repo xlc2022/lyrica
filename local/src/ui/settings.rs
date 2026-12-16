@@ -5,7 +5,8 @@ use egui::{Align, Layout, RichText, ScrollArea, Ui};
 
 use super::{App, HostView, Msg, Session, Waker, is_chat, widgets as w};
 use crate::host::{self, Host, Pin};
-use crate::state::{ModelRef, RunApproval, TASKS};
+use crate::shared;
+use crate::state::{ModelRef, RunApproval, TASKS, task_name};
 use crate::theme;
 
 #[derive(Default)]
@@ -150,7 +151,8 @@ pub fn drawer(app: &mut App, ui: &mut Ui) -> bool {
             ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
                 ui.add_space(8.0);
                 w::eyebrow(ui, "Models");
-                for (key, label) in TASKS {
+                for key in TASKS {
+                    let label = task_name(key);
                     let cur = s.task(key);
                     let tip = match key {
                         "conversation" => "New chats; each chat can change its own",
@@ -204,9 +206,16 @@ pub fn drawer(app: &mut App, ui: &mut Ui) -> bool {
                             });
                             let (dot, word, tip) = match &status {
                                 None => (w::Dot::Idle, "Checking", String::new()),
-                                Some(Ok(v)) if v["state"] == "running" => (w::Dot::Up, "Ready", String::new()),
-                                Some(Ok(v)) => (w::Dot::Away, "Paused", v["state"].as_str().unwrap_or("").to_string()),
-                                Some(Err(e)) => (w::Dot::Down, "Unreachable", e.clone()),
+                                Some(Ok(v)) if v["state"] == "running" => (w::Dot::Up, shared::host_state("running"), String::new()),
+                                Some(Ok(v)) => {
+                                    let state = v["state"].as_str().unwrap_or("");
+                                    let word = match state {
+                                        "pausing" | "restarting" => shared::host_state(state),
+                                        _ => shared::host_state("paused"),
+                                    };
+                                    (w::Dot::Away, word, state.to_string())
+                                }
+                                Some(Err(e)) => (w::Dot::Down, shared::host_state("unreachable"), e.clone()),
                             };
                             ui.allocate_ui_with_layout(egui::vec2(110.0, theme::TAP.1), Layout::left_to_right(Align::Center), |ui| {
                                 w::status(ui, dot, word)
