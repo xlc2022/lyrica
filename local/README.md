@@ -156,4 +156,5 @@ cargo test                 # unit tests and the sandbox self-test
 cargo build --release
 ```
 
-CI runs these on any change under `local/` (docs/ci.md).
+CI runs these on any change under `local/`; pull requests skip the release
+build, which runs on main (docs/ci.md).

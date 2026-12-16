@@ -61,7 +61,8 @@ jobs:
             if outside "$docs"; then code=true; else code=false; fi
             if outside "$docs|^evals/|^web/e2e/|^(bin|daemon|extension|host|web)/test/"; then nix=true; else nix=false; fi
             if printf '%s\n' "$files" | grep -qE '^host/|^\.github/'; then host=true; else host=false; fi
-            if printf '%s\n' "$files" | grep -qE '^local/|^\.github/'; then local=true; else local=false; fi
+            # The local job reads nothing else below .github/ than ci.yml and the runner scripts.
+            if printf '%s\n' "$files" | grep -qE '^local/|^\.github/workflows/ci\.yml$|^\.github/runner/'; then local=true; else local=false; fi
             if printf '%s\n' "$files" | grep -qE '^\.github/'; then code=true nix=true; fi
           else
             code=true nix=true host=true local=true
@@ -332,14 +333,19 @@ jobs:
           sudo ./egress.sh remove || true
           sudo rm -f /etc/docker/daemon.json
           sudo systemctl restart docker
-  # Lyrica Local (local/README.md): format, lints, tests and the release
-  # build. The tests include the command sandbox's self-test, which needs
-  # user namespaces (Ubuntu's AppArmor blocks them unprivileged by default)
-  # and Landlock. Cargo's downloads and build are cached by Cargo.lock.
+  # Lyrica Local (local/README.md): format, lints, tests and, on main, the
+  # release build. The tests include the command sandbox's self-test, which
+  # needs user namespaces (Ubuntu's AppArmor blocks them unprivileged by
+  # default) and Landlock. Cargo's downloads and the compiled dependencies
+  # are cached by rustc version and Cargo.lock; only lyrica-local itself
+  # compiles again when neither changed.
   local:
     needs: changes
     if: needs.changes.outputs.local == 'true'
     runs-on: ubuntu-latest
+    env:
+      # Incremental files never help a fresh runner and make the cache larger.
+      CARGO_INCREMENTAL: 0
     defaults:
       run:
         working-directory: local
@@ -352,25 +358,30 @@ jobs:
         working-directory: .
       - run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
       - run: rustup toolchain install stable --profile minimal --component clippy,rustfmt && rustup default stable
+      # A new stable rustc rebuilds every crate, so the key names it with the lock file.
+      - id: rustc
+        run: echo "version=$(rustc -V | cut -d' ' -f2)" >> "$GITHUB_OUTPUT"
       - id: cargo-cache
         uses: actions/cache/restore@v6
         with:
           path: |
             ~/.cargo/registry
             local/target
-          key: local-${{ hashFiles('local/Cargo.lock') }}
-          restore-keys: local-
+          key: local-rustc${{ steps.rustc.outputs.version }}-${{ hashFiles('local/Cargo.lock') }}
+          restore-keys: local-rustc${{ steps.rustc.outputs.version }}-
       - run: cargo fmt --check
       - run: cargo clippy --locked --all-targets -- -D warnings
       - run: cargo test --locked
-      - run: cargo build --locked --release
+      # The release profile compiles every crate again; pull requests skip it.
+      - if: github.event_name == 'push'
+        run: cargo build --locked --release
       - if: steps.cargo-cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@v6
         with:
           path: |
             ~/.cargo/registry
             local/target
-          key: local-${{ hashFiles('local/Cargo.lock') }}
+          key: local-rustc${{ steps.rustc.outputs.version }}-${{ hashFiles('local/Cargo.lock') }}
   # One last job that always runs and passes when no job above failed or
   # was cancelled, skipped ones included. A docs-only diff skips every job
   # but changes, and a run of skips alone never reads as "all green" to

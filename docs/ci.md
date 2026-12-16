@@ -124,9 +124,11 @@ One runner runs one job at a time.
 | check and e2e | All changes but `docs/`, `local/` and the top-level Markdown files. `persona/` seeds the persona of Lyrica, thus it counts. |
 | nix | The same, less `evals/` and the tests that the flake omits from its source: `web/e2e/` and each `test/` but `core/test/`, which contains the sandbox tests that the job runs. |
 | host-stack | `host/` only |
-| local | `local/` only (Lyrica Local). The other jobs skip a diff that is only `local/`. |
+| local | `local/`, `.github/workflows/ci.yml` and `.github/runner/` (Lyrica Local). The other jobs skip a diff that is only `local/`. |
 
 - A change below `.github/`, or a diff that cannot be read, runs all of them.
+  The local job is the exception: of `.github/`, only `ci.yml` and
+  `runner/` start it.
 - A last job, `done`, always runs. It passes when none of the other jobs
   failed or was cancelled. Thus each run ends with a real result that
   passed. Before this, a run of only skips never woke the thread that
@@ -340,5 +342,11 @@ Switch runners only with the approval setting above in place.
   the other items collected) and removes the older copies.
 - Without this cache, the flake check fetched and built for approximately
   15 minutes.
+- The local job keeps Cargo's downloads and `local/target` in the Actions
+  cache. The key is made from the rustc version and `local/Cargo.lock`, so
+  the dependencies compile again only when one of them changes. It builds
+  without incremental files, which a fresh runner never uses.
+- The local job builds the release profile only on a push to main. A pull
+  request runs format, lints and tests.
 - The host-images jobs select their "Make room" step by the location where
   they run.
