@@ -80,7 +80,10 @@ const reportOf = (title: string) => [
 
 const setupCodeFile = (port: number) => join(tmpdir(), `lyrica-e2e-setup-code-${port}`);
 
-interface Chat { model: string; messages: { role: string; content?: unknown }[] }
+interface Chat { model: string; messages: { role: string; content?: unknown }[]; tools?: { function?: { name?: string } }[] }
+
+/** Tools only a sleep phase's session has (extension/src/sleep.ts sleepTools): Tidy's, the dream's and Wake's. */
+const SLEEP_TOOLS = new Set(["merge_lines", "write_journal", "write_wake"]);
 
 function fakeModel() {
   let speechDown = false;
@@ -408,7 +411,11 @@ function fakeModel() {
         const text = command ? "The command finished." : plan ? "On it." : skill ? "Saved it." : verbatim ?? `You said: ${said.slice(0, 200)}. This reply comes from the fake ${chat.model}, in a few pieces.`;
         // A message that says "slowly" streams slowly enough to be read aloud while it is written. Only a short
         // one: sleep's long instructions quote the conversations, and a sleep run paced so took ~8 s of a 10 s wait.
-        const pace = said.length < 1000 && /slowly/.test(said) ? 300 : 30;
+        // A sleep session isn't paced at all: nobody watches it stream, and Tidy runs one session for each project
+        // with something new, so on the spec's shared user, with every earlier test's projects, 30 ms a piece made
+        // one Sleep now take 11 sessions of ~0.7 s each and outlast a 10 s wait.
+        const sleeping = chat.tools?.some((t) => SLEEP_TOOLS.has(t.function?.name ?? "")) ?? false;
+        const pace = sleeping ? 0 : said.length < 1000 && /slowly/.test(said) ? 300 : 30;
         // "prefill slowly:" plays llama.cpp: the prompt's read in twelve steps (a 46,001-token cache, 2,212 new), then reasoning
         // with its per-token timings ("recall: <n> then prefill slowly" does so after its calls). "wait slowly:" says nothing for three seconds, then reasons with no counts, as a cloud model.
         const chunk = (o: object) => res.write(`data: ${JSON.stringify({ ...base, choices: [], ...o })}\n\n`);
