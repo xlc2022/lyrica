@@ -580,7 +580,7 @@ class Models {                                              // new Models(keyrin
   startUpload(actor, hostId, { name, size }) / uploadPiece(actor, hostId, uploadId, offset, bytes)   // host/API.md "Uploads"
   deleteCopy(actor, offeringId, { confirm? }): Promise<{ usedIn: Use[]; deleted?: string[]; left?: { files; reason } }>
   imageLibrary(userId, hostId): { recipes; parts (by role) } / recipe(actor, hostId, recipeId, action)
-  copyRecipe(actor, fromHostId, recipeId, toHostId, { check? })   // recipe action { do: "copy-to", host, check? }; both hosts manageable;
+  copyRecipe(actor, fromHostId, recipeId, toHostId, { check?, folder? })   // recipe action { do: "copy-to", host, check?, folder? }; both hosts manageable;
                                                             // the source's export to the target's import (host/API.md, "Copying a model to another host"),
                                                             // then each of its `copies` carried in 32 MiB pieces (parts/content → uploads), never written to disk;
                                                             // downloads(actor, hostId) marks a carried upload copyFrom (the source's name) and copyStopped (why)
@@ -982,7 +982,7 @@ Custom roles override built-ins by name.
   entry point enforces the cap, the no-file check, this source and the quote, so no caller upstream of it can
   talk a refused request into a thread — optional narrower `folders`,
   `readOnly`, `internet`, `base: true` for a project’s original checkout, and `preset` naming a model preset (by name, any case, or ID; `StartRequest.preset`) that the child follows instead of the parent's preset, with the model picks it copied from the parent cleared and New threads › Model not applied; its local-only switch stays as inherited, so a private or local-only child refuses a general preset, and a preset with no model the child can talk on is refused before the child is made, as is a `preset` naming none but naming (or looking like, `endpoint/model`) a model, pointed to `model`; and `model` naming a model the person named (`StartRequest.model`), matched as the `model` action matches it and set as the child's `chat` model in place of New threads › Model, a cloud model refused for a private or local-only child and a preset's name pointed to `preset`, both before the child is made; in a project a title matching an open thread's, or naming the same `#number`, is refused, naming it; `ThreadsHost.start` returns the child's `shared`, its `/shared/<id>` from `forThread(child).family().handover`, and the result names it as the one part of `/shared` the child writes), `message` (to a child, by ID or current title
-  (`pickThread`; a title two threads share is refused), or `to: "parent"`
+  (`pickThread`; a title two threads share is refused; from a project chat to one of its threads, an optional `request`: the person's words, checked as a start's is (`cleanRequest`, `quotesPerson`, in `ChildThreads.message`, refused from anywhere else with `FORWARD_SOURCE_REFUSED`), sent as `forwarded(words, text)` from `core/src/forwarded.ts`, `text` then being optional; a forward that quotes the person's latest chat message (`latestPersonWords`), written after the card opened, answers the thread's open question card as typed words do (never a permission card), and any other message or start task carrying `FORWARD_HEAD` anywhere, format characters aside (`posesAsForward`), is refused, `FORWARD_MARK_REFUSED`), or `to: "parent"`
   from a child; a child's message with no `to` and no `id`, or whose `id`
   names its parent, goes to the parent), `list` (`ChildInfo` with `ChildStatus`, and `worktrees` (branch and path) for a project thread's own worktrees), `read` (`id`,
   `last`: the latest messages of a listed, logged thread, or of one of the agent's subagent threads (`PoolReader.latestEntries`), `READ_DEFAULT`
@@ -1069,7 +1069,9 @@ Custom roles override built-ins by name.
   (a child-woken parent past `MAX_WAKE_ROUNDS` replies to its source child),
   `held` (a card waits on the person there: an open question or a
   permission card; the message is saved through `appendParent` and starts
-  nothing, so no thread's yes stands in for the person's. A bare
+  nothing, so no thread's yes stands in for the person's; a forward of the
+  person's latest words closes an open question first, so it is held only by
+  a permission card. A bare
   `needs_you` is not a card, so the message goes through, and the project
   chat's reply clears it),
   or, to a parent, `wakes` or `update`. `HostedThread.childWakeTurn` marks
@@ -2694,13 +2696,16 @@ interface ContextMeter { report(): ContextInfo | undefined; contextLines(): stri
       …/pause|resume|restart`; `POST …/update` (→ `HostStatus`, to what
       the daemon runs from the updater, a tagged release or the latest merge,
       `409` when it runs neither; administrators on a shared host);
-      `POST …/models-folder` (`{ path }` → `HostStatus`: the host's updater
-      moves it to that folder on the host machine; administrators on a
-      shared host);
+      `POST …/models-folder` (`{ path, extra? }` → `HostStatus`: the host's
+      updater moves it to that main folder on the host machine and, with
+      `extra` (`[{ name, path }]`, at most 8), makes those its extra models
+      folders; administrators on a shared host);
       `GET …/dashboard` (→ `{ url }`); `POST …/manage` (also a host's
       custom workflow routes, host/API.md "Custom workflows");
-      `GET …/hub/files`; `POST`/`GET …/downloads`, `DELETE …/downloads/:id`;
-      `POST …/uploads` (`UploadInput { name, size }` → `HostDownload`, or the
+      `GET …/hub/files`; `POST`/`GET …/downloads` (`DownloadInput` with an
+      optional `folder`, a models folder's name, as on uploads, the starters'
+      download and install bodies and copy-to), `DELETE …/downloads/:id`;
+      `POST …/uploads` (`UploadInput { name, size, folder? }` → `HostDownload`, or the
       unfinished upload with that name and size) and
       `PUT …/uploads/:uploadId?offset=` (raw bytes, at most 64 MiB, →
       `HostDownload`; held in memory for the request only, never written);
@@ -2712,7 +2717,7 @@ interface ContextMeter { report(): ContextInfo | undefined; contextLines(): stri
       `POST …/recipes/:recipeId` (including
       `{ do: "change", change: { op: "useFor", useFor: "fast" | "quality" | "both" } }`,
       saves on the host and refreshes discovery; `{ do: "copy-to", host,
-      check? }` copies the model to another host, answering the target's
+      check?, folder? }` copies the model to another host, answering the target's
       `RecipeCopyPlan`). Unpair is `DELETE
       endpoints/:id`. Types: `HostInput`, `HostRepair`, `HostAddresses`,
       `HostStatus` (with `commit` and `update` when the host has an updater,

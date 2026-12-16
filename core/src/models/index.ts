@@ -1349,7 +1349,7 @@ export class Models {
   }
 
   /** Starts downloads on a host (host/API.md): files from a repository, or one https link. */
-  async startDownload(actor: User, hostId: string, body: { source: Hub; repo: string; revision?: string; files: string[] } | { source: "url"; url: string; sha256?: string }): Promise<unknown> {
+  async startDownload(actor: User, hostId: string, body: ({ source: Hub; repo: string; revision?: string; files: string[] } | { source: "url"; url: string; sha256?: string }) & { folder?: string }): Promise<unknown> {
     const ep = this.manageable(actor, hostId);
     const checked = downloadBody(body);
     return this.hostCall(ep, "POST", "/host/v1/downloads", checked, checked.source === "url" ? undefined : this.hubHeader(actor.id, checked.source));
@@ -1376,12 +1376,12 @@ export class Models {
   }
 
   /** Starts an upload of one file from the user's computer on a host, or answers the unfinished one with that name and size (host/API.md, "Uploads"). */
-  async startUpload(actor: User, hostId: string, body: { name: string; size: number }): Promise<unknown> {
+  async startUpload(actor: User, hostId: string, body: { name: string; size: number; folder?: string }): Promise<unknown> {
     const ep = this.manageable(actor, hostId);
     const b = (body && typeof body === "object" ? body : {}) as Record<string, unknown>;
     if (typeof b.name !== "string" || !b.name || b.name.length > 255) throw new Error("say the file's name");
     if (typeof b.size !== "number" || !Number.isSafeInteger(b.size) || b.size <= 0) throw new Error("say the file's size in bytes");
-    return this.hostCall(ep, "POST", "/host/v1/uploads", { name: b.name, size: b.size });
+    return this.hostCall(ep, "POST", "/host/v1/uploads", { name: b.name, size: b.size, ...folderField(b) });
   }
 
   /** Passes one piece of an upload on to its host, as it came. */
@@ -1455,9 +1455,10 @@ export class Models {
   }
 
   /** Downloads a text starter at its pinned revision, with the user's Hugging Face token when one is saved. A shared host needs an administrator. */
-  async downloadTextStarter(actor: User, hostId: string, starterId: string): Promise<unknown> {
+  async downloadTextStarter(actor: User, hostId: string, starterId: string, body?: unknown): Promise<unknown> {
     const ep = this.manageable(actor, hostId);
-    return this.hostCall(ep, "POST", `/host/v1/text-starters/${encodeURIComponent(starterId)}/download`, {}, this.hubHeader(actor.id, "huggingface"));
+    const b = (body && typeof body === "object" ? body : {}) as Record<string, unknown>;
+    return this.hostCall(ep, "POST", `/host/v1/text-starters/${encodeURIComponent(starterId)}/download`, folderField(b), this.hubHeader(actor.id, "huggingface"));
   }
 
   /**
@@ -1466,13 +1467,15 @@ export class Models {
    * which becomes an offering. Again, it gives back the same recipe. A
    * shared host needs an administrator.
    */
-  async installStarter(actor: User, hostId: string, starterId: string): Promise<unknown> {
+  async installStarter(actor: User, hostId: string, starterId: string, body?: unknown): Promise<unknown> {
     const ep = this.manageable(actor, hostId);
     const all = listIn<{ id?: string; parts?: { source?: string; present?: boolean }[] }>(await this.hostCall(ep, "GET", "/host/v1/starters"), "starters") ?? [];
     const starter = all.find((s) => s.id === starterId);
     if (!starter) throw new Error(`${ep.name} has no starter ${starterId}`);
     const hubs = new Set((starter.parts ?? []).filter((p) => !p.present).map((p) => p.source));
-    const result = await this.hostCall(ep, "POST", `/host/v1/starters/${encodeURIComponent(starterId)}/install`, undefined, this.partsTokens(actor.id, hubs));
+    const b = (body && typeof body === "object" ? body : {}) as Record<string, unknown>;
+    const folder = folderField(b);
+    const result = await this.hostCall(ep, "POST", `/host/v1/starters/${encodeURIComponent(starterId)}/install`, folder.folder ? folder : undefined, this.partsTokens(actor.id, hubs));
     await this.rediscover(actor, hostId);
     return result;
   }
@@ -1484,8 +1487,8 @@ export class Models {
    * every part another recipe uses. A shared host needs an administrator.
    * Confirmed recipes become image offerings at once.
    */
-  async recipe(actor: User, hostId: string, recipeId: string, action: { do: "confirm" | "ignore" | "download-parts" | "delete" } | { do: "change"; change: Record<string, unknown> } | { do: "copy"; name: string } | { do: "copy-to"; host: string; check?: boolean }): Promise<unknown> {
-    if (action.do === "copy-to") return this.copyRecipe(actor, hostId, recipeId, String(action.host ?? ""), { check: action.check === true });
+  async recipe(actor: User, hostId: string, recipeId: string, action: { do: "confirm" | "ignore" | "download-parts" | "delete" } | { do: "change"; change: Record<string, unknown> } | { do: "copy"; name: string } | { do: "copy-to"; host: string; check?: boolean; folder?: string }): Promise<unknown> {
+    if (action.do === "copy-to") return this.copyRecipe(actor, hostId, recipeId, String(action.host ?? ""), { check: action.check === true, ...folderField(action as Record<string, unknown>) });
     const ep = this.manageable(actor, hostId);
     const path = `/host/v1/recipes/${encodeURIComponent(recipeId)}`;
     const result = action.do === "delete" ? await this.hostCall(ep, "DELETE", path, undefined, undefined, DELETE_TIMEOUT)
@@ -1507,7 +1510,8 @@ export class Models {
    * uploads. `check` only asks the target where each file would come from. Copying again carries on. Both hosts
    * must be ones the actor manages.
    */
-  async copyRecipe(actor: User, fromId: string, recipeId: string, toId: string, opts: { check?: boolean } = {}): Promise<unknown> {
+  /** `folder`: the target's models folder for the files it downloads or receives; absent, the one with the most free space. */
+  async copyRecipe(actor: User, fromId: string, recipeId: string, toId: string, opts: { check?: boolean; folder?: string } = {}): Promise<unknown> {
     const from = this.manageable(actor, fromId);
     const to = this.manageable(actor, toId);
     if (from.id === to.id) throw new Error("choose another host to copy it to");
@@ -1515,11 +1519,11 @@ export class Models {
       throw e.code === "not_found" && !/recipe/i.test(e.message) ? new HostRefused("refused", `Update ${from.name} to copy its models.`) : e;
     }) as { files?: { origin?: { source?: string } | null }[] };
     const hubs = new Set((bundle.files ?? []).map((f) => f.origin?.source));
-    const result = await this.hostCall(to, "POST", "/host/v1/recipes/import", { ...bundle, ...(opts.check ? { check: true } : {}) }, this.partsTokens(actor.id, hubs), 120_000).catch((e: HostRefused) => {
+    const result = await this.hostCall(to, "POST", "/host/v1/recipes/import", { ...bundle, ...(opts.check ? { check: true } : {}), ...(opts.folder ? { folder: opts.folder } : {}) }, this.partsTokens(actor.id, hubs), 120_000).catch((e: HostRefused) => {
       throw e.code === "not_found" ? new HostRefused("refused", `Update ${to.name} to copy models to it.`) : e;
     }) as { copies?: { file: string; name: string; size: number; to: string }[] };
     if (opts.check) return result;
-    for (const c of result.copies ?? []) void this.carry(from, to, c);
+    for (const c of result.copies ?? []) void this.carry(from, to, c, opts.folder);
     await this.rediscover(actor, toId);
     return result;
   }
@@ -1531,10 +1535,10 @@ export class Models {
    * Carries one file from a host's models folder to another host's uploads: each piece read from the source and
    * passed on as it came, five tries a piece. Stopped, the upload waits on the target: copying again carries on.
    */
-  private async carry(from: Endpoint, to: Endpoint, c: { file: string; name: string; size: number }): Promise<void> {
+  private async carry(from: Endpoint, to: Endpoint, c: { file: string; name: string; size: number }, folder?: string): Promise<void> {
     let d: { id: string; received: number; state: string };
     try {
-      d = (await this.hostCall(to, "POST", "/host/v1/uploads", { name: c.name, size: c.size })) as typeof d;
+      d = (await this.hostCall(to, "POST", "/host/v1/uploads", { name: c.name, size: c.size, ...(folder ? { folder } : {}) })) as typeof d;
     } catch {
       return;
     }
@@ -2080,13 +2084,14 @@ export class Models {
    * machine (host/README.md, "The models folder"). The host's updater checks
    * the folder as root, pauses the host and restarts it on the new folder.
    */
-  async hostModelsFolder(actor: User, id: string, path: string): Promise<unknown> {
+  /** Changes a host's models folders: the main one, and the extra ones when `extra` is given (host/API.md). */
+  async hostModelsFolder(actor: User, id: string, path: string, extra?: { name: string; path: string }[]): Promise<unknown> {
     const ep = this.needHost(actor.id, id);
     if (ep.shared && !this.users.get(actor.id)?.admin) throw new Forbidden("only an administrator can manage a shared model host");
-    if (!path.startsWith("/")) throw new Error("the models folder is an absolute path on the host machine");
-    await this.hostCall(ep, "POST", "/host/v1/models-folder", { path });
+    if (!path.startsWith("/") || extra?.some((e) => !e.path.startsWith("/"))) throw new Error("a models folder is an absolute path on the host machine");
+    await this.hostCall(ep, "POST", "/host/v1/models-folder", extra ? { path, extra } : { path });
     const status = await this.hostCall(ep, "GET", "/host/v1/status");
-    // It pauses and restarts as it moves: chats go elsewhere meanwhile.
+    // It pauses and restarts as its folders change: chats go elsewhere meanwhile.
     this.awayStatus.set(ep.id, status);
     this.reportDown(ep.id);
     return status;
@@ -4155,7 +4160,14 @@ function checkUrl(baseUrl: string, kind: "cloud" | "local"): string {
 const clean = (o: Record<string, unknown>) => Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined));
 
 /** A download request checked as the host would (host/API.md "Downloads"), so a bad one is refused here with the reason. */
-function downloadBody(b: unknown): { source: Hub; repo: string; revision?: string; files: string[] } | { source: "url"; url: string; sha256?: string } {
+/** A download's or upload's models folder by name (docs/briefs/models-folders.md); absent means the most free space. */
+function folderField(d: Record<string, unknown>): { folder?: string } {
+  if (d.folder === undefined) return {};
+  if (typeof d.folder !== "string" || !/^(Main|[a-z0-9][a-z0-9_-]{0,31})$/.test(d.folder)) throw new Error("folder is one of the host's models folders, by name");
+  return { folder: d.folder };
+}
+
+function downloadBody(b: unknown): ({ source: Hub; repo: string; revision?: string; files: string[] } | { source: "url"; url: string; sha256?: string }) & { folder?: string } {
   if (!b || typeof b !== "object" || Array.isArray(b)) throw new Error("send { source, repo, files } or { source: \"url\", url }");
   const d = b as Record<string, unknown>;
   if (d.source === "url") {
@@ -4166,13 +4178,13 @@ function downloadBody(b: unknown): { source: Hub; repo: string; revision?: strin
     if (url.length > 1024) throw new Error("a link is at most 1024 characters");
     if (u.username || u.password) throw new Error("a link can't carry a user name or password");
     if (d.sha256 !== undefined && (typeof d.sha256 !== "string" || !/^[0-9a-f]{64}$/i.test(d.sha256))) throw new Error("sha256 is 64 hex characters");
-    return { source: "url", url, ...(d.sha256 ? { sha256: d.sha256 as string } : {}) };
+    return { source: "url", url, ...(d.sha256 ? { sha256: d.sha256 as string } : {}), ...folderField(d) };
   }
   if (d.source !== "huggingface" && d.source !== "modelscope" && d.source !== "civitai") throw new Error("source is huggingface, modelscope, civitai or url");
   if (typeof d.repo !== "string" || !d.repo.trim()) throw new Error("say which repository");
   if (!Array.isArray(d.files) || !d.files.length || !d.files.every((f) => typeof f === "string" && f)) throw new Error("say which files");
   if (d.revision !== undefined && (typeof d.revision !== "string" || !d.revision)) throw new Error("revision is a branch, tag or commit");
-  return { source: d.source, repo: d.repo.trim(), files: d.files as string[], ...(d.revision ? { revision: d.revision as string } : {}) };
+  return { source: d.source, repo: d.repo.trim(), files: d.files as string[], ...(d.revision ? { revision: d.revision as string } : {}), ...folderField(d) };
 }
 
 type CallRow = {

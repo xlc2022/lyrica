@@ -35,6 +35,13 @@ import numpy as np
 RATE = 24000
 PORT = int(os.environ.get("SPEECH_PORT", "8000"))
 MODELS_DIR = os.environ.get("MODELS_DIR", "/models")
+# Extra models folders mount at /models-extra/<n> (docs/briefs/models-folders.md).
+MODELS_EXTRA = os.environ.get("MODELS_EXTRA_ROOT", "/models-extra")
+
+
+def in_models(real):
+    """Whether a resolved path is inside the main models folder or an extra one."""
+    return any(real.startswith(os.path.realpath(d) + os.sep) for d in (MODELS_DIR, MODELS_EXTRA))
 VOICES_DIR = os.environ.get("VOICES_DIR", "/opt/speech/voices")
 CHUNK = 8  # decoder steps per streamed chunk: about 0.67 s of audio
 HAN = re.compile(r"[㐀-鿿豈-﫿]")
@@ -341,8 +348,8 @@ class Handler(BaseHTTPRequestHandler):
             if not all(isinstance(x, str) and x for x in (name, folder)) or not isinstance(device, int) or isinstance(device, bool) or device < 0:
                 raise Refused(400, "invalid", "load needs name, folder and a GPU index.")
             real = os.path.realpath(folder)
-            if not real.startswith(os.path.realpath(MODELS_DIR) + os.sep) or not os.path.isfile(os.path.join(real, "config.json")):
-                raise Refused(400, "invalid", "The model must be a folder in the models folder.")
+            if not in_models(real) or not os.path.isfile(os.path.join(real, "config.json")):
+                raise Refused(400, "invalid", "The model must be a folder in a models folder.")
             with LOCK:
                 if EXITING:
                     raise Refused(503, "model_unavailable", "The speech server is restarting.")

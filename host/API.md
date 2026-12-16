@@ -10,9 +10,11 @@ client certificate unless it says otherwise.
 - Bodies are JSON (`Content-Type: application/json`) unless stated.
   Unknown fields in a request body are refused with `invalid`.
 - Sizes are bytes. Times are ISO 8601 UTC strings.
-- **Model IDs** and **file paths** are paths relative to the models folder,
-  with `/` separators, exactly as on disk:
-  `lyrica/huggingface/Qwen/Qwen3-8B-GGUF/Qwen3-8B-Q4_K_M.gguf`. A GGUF model
+- **Model IDs** and **file paths** are paths relative to the models folder
+  that holds them, with `/` separators, exactly as on disk:
+  `lyrica/huggingface/Qwen/Qwen3-8B-GGUF/Qwen3-8B-Q4_K_M.gguf`. A host can
+  read several models folders as one ("Models folders" below); no ID names
+  a folder, so a model keeps its ID in any of them. A GGUF model
   is its file (the first shard for split files); a safetensors model or a
   voice model is its folder. Lyrica gives each its own offering ID; the host has none.
 - Nothing the host returns or logs contains prompt or result text, except
@@ -288,8 +290,17 @@ Used by Lyrica Local.
   reserved memory share. A load-only API call does not count as a request.
 - `queue` counts the requests waiting for this GPU; a request for a split
   model waits for all of its GPUs.
-- `modelsFolder.path` is the folder on the host machine. `POST
-  /host/v1/models-folder` changes it.
+- `modelsFolder` `{ path, free }` is the main models folder alone, for a
+  Lyrica from before `modelsFolders`; it goes a release later.
+- `modelsFolders`: every models folder in order, the main one (`"Main"`)
+  first, each `{ name, path, free, size, disk?, unmounted? }`: `path` on
+  the host machine, `free` and `size` in bytes (null when `unmounted`, a
+  folder whose drive isn't mounted), `disk` a number shared by folders on
+  one file system (absent when it is the only one there). `duplicates`,
+  when any: `[{ path, folders }]`, paths two folders hold, the first
+  folder's copy served. `modelsFoldersSetBy: "nixos"` when the NixOS
+  module's `extraModelsDirs` sets the extra folders. `POST
+  /host/v1/models-folder` changes them.
 - `systemRam`: `{ total, most, allowance, used, models: [{ id, name?, ram }] }`,
   the system RAM allowance (see "System RAM" below) in bytes: the
   machine's memory, the most the allowance may be, the allowance (0 is
@@ -765,14 +776,19 @@ Only the repository's name and revision leave the host.
 - `POST /host/v1/models-folder` with `{ "path": "/mnt/big/models" }` (a
   paired Lyrica, or the dashboard): asks the updater to move the host to
   that folder on the host machine (README.md, "The models folder"), and
-  answers `202` with `{ "update": … }`. `400` for a path that isn't
-  absolute or holds a control character; `409 unavailable` when the host
+  answers `202` with `{ "update": … }`. With `extra`, a list of at most 8
+  `{ name, path }`, the extra folders become that list, in order (`[]`
+  removes them); without it they stay. A name is 1 to 32 of `a-z 0-9 - _`
+  starting with a letter or digit, never `main`, and unique. `400` for a
+  path that isn't absolute or holds a control character or `:`, or a
+  bad list; `409 unavailable` when the host
   has no updater; `409 updating` while one
   runs. While it moves, `update.models` is the folder asked for, and `state`
   goes through the same steps as an update; a refusal leaves `state`
   `failed` with `models` and `error`: `not a folder`, `a system folder`,
   `holds the host's own files`, `someone else can change it`, `its lyrica
-  subfolder isn't a folder`,
+  subfolder isn't a folder`, `not a folder name`, `more than 8 folders`,
+  `one folder inside another`, `set by the host's NixOS configuration`,
   `pause`, `drain`, `fetch` (the running commit wasn't in the updater's repository
   and couldn't be fetched) or `probation` (it went back to the old folder).
   `last` is then `{ models, commit, at, ok }`.
@@ -782,6 +798,29 @@ Only the repository's name and revision leave the host.
   falling for 2 s (30 s at most), a request that wouldn't fit there waits
   for it rather than failing with `too_big`, and a load that unloaded
   something to make room plans again once the memory is back.
+
+### Models folders
+
+A host reads its main models folder (`/models` in the containers) and up
+to 8 extra ones on other drives (`/models-extra/<n>`) as one
+(docs/briefs/models-folders.md, README.md "Extra models folders").
+
+- An ID is a path inside whichever folder holds it. When two folders hold
+  the same path, the first in the list wins; the others are listed in
+  `duplicates` and not served.
+- An extra folder counts only while its `lyrica/.lyrica-folder` marker
+  holds its own path on the host machine. Without it (a drive that isn't
+  mounted leaves an empty mount point) the folder is `unmounted`: nothing
+  is read from it or written to it, and its models come back, with the
+  same IDs, once the drive is mounted and the host restarts.
+- `GET /host/v1/models` gives each model its `folder` by name.
+- Downloads, uploads, text starters, starter installs and recipe imports
+  take `folder`, a folder's name: they go there, or, without it, into the
+  mounted folder with the most free space. One request's files go into one
+  folder; a file the host downloaded before is downloaded again where it
+  is (`409` naming that folder when another is asked for). `409` for a
+  folder that isn't mounted, `404` for a name the host doesn't have.
+  A download into an extra folder lists `folder`.
 
 ### Usage
 
@@ -964,14 +1003,14 @@ read the same list.
   downloads its files at the pinned revision from Hugging Face, those not
   here yet, with `X-Hub-Token` when sent. `404` for a starter this host
   doesn't list; `409 starter_gone` when the repository no longer has one
-  of its files.
+  of its files. Body `{ folder? }` ("Models folders").
 
 ### Uploads
 
 A file from the user's own computer comes through Lyrica in pieces and is
 listed with the downloads (`source: "upload"`, no `url` or `repo`).
 
-- `POST /host/v1/uploads` `{ "name": "mine-Q4_K_M.gguf", "size": 30000000000 }`:
+- `POST /host/v1/uploads` `{ "name": "mine-Q4_K_M.gguf", "size": 30000000000, "folder"?: "nvme2" }`:
   answers `201` with a download in state `uploading` and its `received`
   bytes. Only `.gguf` and `.safetensors` names, with no folder, go
   (`refused` otherwise); the file goes to `lyrica/upload/<name>`. Free space
@@ -1017,7 +1056,8 @@ listed with the downloads (`source: "upload"`, no `url` or `repo`).
   person asked, so nothing checks their contents; a delete takes no
   longer than the unload. A loaded model is unloaded first (`in_use` if a
   request is running on it, before any file goes). Fetch deletes files in
-  `lyrica/`; the updater deletes the rest as root (`unavailable` without
+  `lyrica/`; the updater deletes the rest as root, in whichever models
+  folder holds the model (`unavailable` without
   one, `updating` while an update runs). Answers
   `{ "deleted": ["<path>"], "unloaded": ["<model id>"] }`, with
   `"left": { "files": [...], "reason": "..." }` when a file after the
@@ -1227,8 +1267,10 @@ Calls:
   `translate`, a part per repository with its role, `detector`, `reader`,
   `clean-up`, `font detection`, `fonts`, `picture detector` (PP-OCRv5's
   text detector, ONNX) or `picture clean-up` (Big-LaMa)); installing it downloads its missing
-  files at their pinned commits and answers `{ downloads }` with no
-  recipe (Headless Koharu, below). A starter
+  files at their pinned commits, always into the main models folder (its
+  server reads only that one), and answers `{ downloads }` with no
+  recipe (Headless Koharu, below). Another starter's install takes
+  `{ folder? }` ("Models folders"). A starter
   with a `backend` (`comfyui` or `sdcpp`) is listed, and installs, only on
   hosts that make images that way (Krea 2 Turbo Q5 is `sdcpp`: the pinned
   ComfyUI-GGUF can't load a Krea 2 GGUF). An sd.cpp host also leaves out
@@ -1457,7 +1499,8 @@ and gives it to the other, and carries the files only it can get.
   null when the host lacks it, `sha256` from the download record (null
   otherwise), `origin` `{ source, repo, path }` when it was downloaded
   from Hugging Face, ModelScope or Civitai.
-- `POST /host/v1/recipes/import` with that body (up to 2 MB), and
+- `POST /host/v1/recipes/import` with that body (up to 2 MB), `folder`
+  for the files it downloads ("Models folders"), and
   `check: true` to only plan → `{ placed, problems, missingNodes, existing }`.
   Its defaults are checked against the template it runs on here (its
   `maxSide` included); a default a starter gave for a blank of that

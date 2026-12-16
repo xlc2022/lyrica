@@ -24,14 +24,12 @@ pub struct ModelRef {
 }
 
 /// The tasks of the Settings drawer's Models section, in its order.
-pub const TASKS: [(&str, &str); 6] = [
-    ("conversation", "Conversation"),
-    ("vision", "Look at images"),
-    ("fast_images", "Fast images"),
-    ("quality_images", "Quality images"),
-    ("image_edits", "Image edits"),
-    ("image_translation", "Image translation"),
-];
+pub const TASKS: [&str; 6] = ["conversation", "vision", "fast_images", "quality_images", "image_edits", "image_translation"];
+
+/// A task's name: the web's word for it (web/src/shared.json).
+pub fn task_name(key: &str) -> &'static str {
+    crate::shared::task(key)
+}
 
 #[derive(Clone, Copy, Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
 pub enum RunApproval {

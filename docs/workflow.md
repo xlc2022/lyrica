@@ -26,9 +26,14 @@ Each pull request, from each project, obeys these rules:
   for implementation and review. Include desktop and phone screenshots
   and a short list of any controls moved or grouped, with their new locations.
 - **Lyrica Local.** Review checks the AGENTS.md rule "Keep Lyrica Local
-  in step": a change to pairing, a host route the client uses, the shared
-  look, a model task or a control the client also has updates `local/`
-  in the same PR, or the body says why not.
+  in step" both ways. A change to pairing, a host route the client uses,
+  the shared look, a model task or a control the client also has updates
+  `local/` in the same PR, or the body says why not. A change under
+  `local/` opens the web file its row in local/README.md ("What copies
+  what") names and compares behaviour, not only screenshots: run the
+  client against the test host in `local/src/host.rs` and try each
+  touched control's search, keyboard, Escape and states. A word both apps
+  show is in `web/src/shared.json`, not a literal.
 - **Merge on green CI.** Green CI means that the last job of CI, `done`,
   passed. On a docs-only pull request, each job but `changes` and `done` is
   skipped, and the run takes approximately one minute. The builder checks

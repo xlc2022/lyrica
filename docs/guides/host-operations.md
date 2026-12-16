@@ -113,9 +113,11 @@ the images it needs.
 Use one of these procedures:
 
 - In Lyrica, select **Edit** on the card of the host in Models → Hosts and
-  endpoints. Set **Models folder** and select Save.
+  endpoints. Change the **Models folders** list and select **Change** in
+  the dialog. On NixOS this list is read-only.
 - On the host, run `sudo lyrica-host-update --models <folder>`.
-- On any host, run `host/install.sh --models <folder>`.
+- On any host, run `host/install.sh --models <folder>`. Add
+  `--models-extra` for [extra folders](host-installation.md#extra-models-folders).
 
 The updater pauses the host, and jobs that run are completed first. It
 installs the same commit again with the new folder. If `host-api` does not
@@ -126,7 +128,9 @@ of the lists.
 **Refused folders.** The updater refuses these folders:
 
 - a folder that is not there
-- a system folder (all of `/var/lib` included)
+- a system folder (all of `/var/lib` included), or a folder that holds one,
+  such as `/nix` or `/var`
+- `/home`, `/srv`, `/opt`, `/mnt` or `/media` itself
 - a folder that contains the files of the host itself
 - a folder that a different user can change
 

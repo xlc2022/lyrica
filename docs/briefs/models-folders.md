@@ -1,7 +1,8 @@
 # Brief: several models folders on one model host
 
 **Status:** The operator approved the design and mockup v5 (2026-12-16).
-Build next, in two PRs (see Handoff).
+Part 1 (folders, mounts, resolve, status, downloads, Edit) is built; part 2
+(Move to…) is next (see Handoff).
 
 **Thread:** "Support multiple model folders per host". **Branch:** one
 `claude/*` branch per PR.
@@ -61,13 +62,13 @@ can move between them without its ID changing.
 ## Container mounts
 
 - The main folder stays at `/models`. Extra folder *n* (1, 2, ...) is at
-  `/models-extra/<n>`. The mount path doesn't use the name, so a rename
-  changes nothing in the containers; a reorder or removal restarts the
-  stack, as any change of folders does.
+  `/models-extra/<n>`. The mount path doesn't use the name, but
+  `MODELS_EXTRA` (names and paths) is in host-api's and fetch's
+  environment, so every change, a rename too, reinstalls and restarts.
 - `install.sh` writes `compose.folders.yaml` in the host folder (not in
   git) and adds it last to `COMPOSE_FILE`. It is generated from the merged
   configuration of the files already chosen
-  (`docker compose config --format json`), so it names only services that
+  (`docker compose config --services`), so it names only services that
   run on this host:
   - every service with a `/models` mount (host-api, llama.cpp, vLLM, Maya,
     ComfyUI, sd.cpp, the speech servers, whisper.cpp, Koharu) gets
@@ -75,14 +76,16 @@ can move between them without its ID changing.
   - `fetch` gets `<path>/lyrica:/models-extra/<n>/lyrica` (read-write), as
     it has `<main>/lyrica:/models/lyrica` today. fetch still sees no model
     file outside a `lyrica/` folder;
-  - ComfyUI gets a generated `extra_model_paths.yaml` (one base path per
-    folder, each with every model type at `.`, as the built-in file does
-    for `/models`), mounted over the built-in one. ComfyUI then finds a
-    part by its ID in any folder.
-- Every mount is a bind mount in long syntax with `create_host_path:
-  false`, so a drive that isn't mounted can't make Docker create an empty
-  folder on the system disk.
-- host-api and the speech servers get `MODELS_FOLDERS=/models:/models-extra/1:...`.
+  - ComfyUI's built-in `extra_model_paths.yaml` has fixed entries
+    `lyrica_extra_1` to `_8` at `/models-extra/1` to `/8`, each with every
+    model type at `.`; ComfyUI skips a directory that doesn't exist
+    (`folder_paths.recursive_search`), and finds a part by its ID in any
+    folder, `/models` first.
+- Mounts use Compose's short syntax, so Docker makes an empty mount point
+  for a drive that isn't mounted; the marker check (A drive that isn't
+  mounted, below) keeps reads and writes out of it.
+- host-api and fetch get `MODELS_EXTRA`; the speech servers take any path
+  under `/models` or `/models-extra` (host-api sends them the resolved path).
 
 ## One lookup from ID to file
 
@@ -96,36 +99,40 @@ path inside the containers (`/models/<id>` or `/models-extra/<n>/<id>`):
   vLLM's and Maya's `--model`;
 - image parts for sd.cpp's arguments, part sizes and Koharu's files
   (ComfyUI resolves its own names through its paths file);
-- the speech servers and whisper.cpp: host-api sends the resolved path
-  where it sends an ID today, or the server looks the ID up in
-  `MODELS_FOLDERS` in the same order (the build picks one per server and
-  says which);
+- the speech servers and whisper.cpp: host-api sends the resolved path;
 - delete, move and Copy to host.
 
-No other code joins a models folder with an ID; a test greps for it.
+`host/src/folders.ts` holds `Folders` (`resolve`, `scan`, `status`); every
+server gets `modelAt(id)`. No other code joins a models folder with an ID;
+host/test/folders.test.ts checks every use of `modelsDir`.
 
 ## Duplicates
 
 When two folders hold the same path, the first folder in the list wins.
 The others are **duplicates**: not served, listed in status, and shown on
-the dashboard as one warn line, "2 duplicate files: the first folder's
-copy is used.", with the paths in its tooltip. A move never makes a
+the dashboard as one warn line, "2 files are in two folders: Main's copy
+is used. Delete one copy of each.", with **Show files** listing the paths in
+view. A move never makes a
 duplicate: it is refused when the target folder already has the path.
 
-## A missing drive
+## A drive that isn't mounted
 
-install writes a marker, `<path>/lyrica/.lyrica-folder` holding a random
-folder ID, into each extra folder, and `.env` keeps that ID beside the
-path. A folder whose marker is missing or holds another ID is **missing**:
+install writes a marker, `<path>/lyrica/.lyrica-folder` holding the
+folder's own path on the host machine, into each extra folder new to
+`MODELS_EXTRA` (built: a listed folder with no marker gets none, since
+every update runs install.sh and an empty mount point must stay unmarked). A folder
+whose marker is missing or holds another path is **not mounted** (one word
+for it everywhere; "missing" means a model that is gone):
 
 - host-api leaves it out of the scan, downloads and free space, and its
-  status says `missing: true`;
+  status says `unmounted: true`;
 - fetch refuses to write into it (the same check, inside fetch);
 - its models are missing, as any file that is gone, and come back by
   themselves (same IDs) once the drive is mounted and the host restarts.
 
-On NixOS the module adds `RequiresMountsFor=` for each extra path to the
-Docker service, so the containers wait for drives that boot mounts.
+On NixOS the module adds `WantsMountsFor=` for each extra path to the
+Docker service, so the containers wait for drives that boot mounts but
+still start without one that fails.
 
 ## Status and free space
 
@@ -135,7 +142,7 @@ Docker service, so the containers wait for drives that boot mounts.
 "modelsFolders": [
   { "name": "Main", "path": "/srv/models", "free": 512110190592, "size": 1000204886016 },
   { "name": "nvme2", "path": "/mnt/nvme2/models", "free": 1800000000000, "size": 2000398934016, "disk": 1 },
-  { "name": "nvme3", "path": "/mnt/nvme3/models", "free": 0, "size": 0, "missing": true }
+  { "name": "nvme3", "path": "/mnt/nvme3/models", "free": null, "size": null, "unmounted": true }
 ]
 ```
 
@@ -160,11 +167,11 @@ line uses today):
   than any one has;
 - a missing folder: a warn line on the host card and the dashboard,
   "Models folder `nvme3` not mounted at `/mnt/nvme3/models`. Mount the
-  drive, then restart the host.", and "1 missing" in warn on the dashboard
-  tile;
+  drive, then restart the host.", and "1 not mounted" in warn on the
+  dashboard tile;
 - a model's folder: on a host with two or more folders, its row's facts
-  end with the folder's name ("on `nvme2`"), in Lyrica's model list of the
-  host and the dashboard's Text models and Image models.
+  include the folder's name ("in `nvme2`") in the dashboard's Text models
+  (part 1) and with Move to… in Lyrica (part 2).
 
 ## Downloads
 
@@ -223,8 +230,9 @@ models rows), on a host with two or more present folders.
 - **Scan** (`POST /host/v1/scan`) walks every present folder in order.
 - **Delete from host:** the ID is resolved to its folder; fetch's `remove`
   takes the folder and the path under `lyrica/`; the root updater's
-  `delete_request` takes the folder's index and the ID, and maps it to
-  the real path before its checks. The no-symlink check runs from the
+  `delete_request` takes the path and, for an extra folder, `root` (its
+  host path, checked against `MODELS_EXTRA` in `.env` and the folder's
+  marker), and checks from there. The no-symlink check runs from the
   folder down.
 - **Forget** (`POST /host/v1/forget`) works on a client's work in memory,
   not on files: no change.
@@ -238,15 +246,16 @@ models rows), on a host with two or more present folders.
   (`update.sh --models`) takes the main folder and the extra list
   together, checks every path as root, rewrites `.env` and
   `compose.folders.yaml`, restarts and rolls back on failure, as a move of
-  the folder does today. No files move. A rename alone changes only
-  `.env` and needs no restart.
+  the folder does today. No files move. A rename restarts too.
 - **Edit drawer:** **Models folders** lists Main, then each extra folder:
   its name (an input), its path, its free space and Remove. **Add folder**
   opens a new row with Name and Path.
 - **Confirm dialog:** "Change the models folders of <host>?", then what
-  will happen: "This will add `nvme4` and remove `nvme3`, taking its `12`
-  models off every list. The host will pause once running jobs finish,
-  then restart. No files will move.", Cancel and **Change**. This replaces
+  will happen: "This will add `nvme4`, remove `nvme3` and rename `nvme2`
+  to `fast`. Models only in a folder that goes will leave every list. The
+  host will pause once running jobs finish, then restart. No files will
+  move.", Cancel and **Change**. (lyricad doesn't know which folder holds
+  each model, so the dialog gives no count.) This replaces
   today's "Move <host> to another models folder?" for a new main folder
   too.
 - **State and failure:** the host reads **Changing folders** (blue) while
@@ -255,9 +264,13 @@ models rows), on a host with two or more present folders.
 - **NixOS:** `services.lyrica-host.extraModelsDirs`, a list of
   `{ name; path; }` (`[ { name = "nvme2"; path = "/mnt/nvme2/models"; } ]`;
   a plain path string is allowed, its name then the path's last part),
-  next to `modelsDir`. The module makes the `lyrica/` folders (owned by
-  10001) and the markers, adds `RequiresMountsFor=`, and passes the list to
-  install.sh. Lyrica's Edit shows the folders read-only there, with the
+  next to `modelsDir`. The module writes the list to
+  `/etc/lyrica-host-folders`, which install.sh reads in place of
+  `--models-extra` (install.sh, not tmpfiles, makes the `lyrica/` folders
+  and markers: tmpfiles would make them on the root drive under a drive
+  that failed to mount), adds `WantsMountsFor=`, and the updater refuses a
+  change to the extra folders there. Status reports
+  `modelsFoldersSetBy: "nixos"`. Lyrica's Edit shows the folders read-only there, with the
   muted line "Set by services.lyrica-host.modelsDir and extraModelsDirs on
   the host." in view under the list.
 - The Blackwell host's hand-made bind mounts keep working (they are plain
@@ -288,7 +301,7 @@ status.
   generated `compose.folders.yaml` and ComfyUI paths file for a CPU-only
   and an NVIDIA set of files (host/test/install.test.ts).
 - update.sh: the list checked as root, a folder inside another refused,
-  rollback; `move_request` and `delete_request` with a folder index.
+  rollback; `delete_request` with an extra folder's `root` (built); `move_request` (part 2).
 - host-api: scan over two folders with the same ID in both (first wins,
   duplicate listed); `resolve` used by the llama.cpp preset, vLLM and
   sd.cpp arguments; status with two folders on one disk and a missing one;
@@ -309,7 +322,16 @@ select. Operator docs thread for the guides.
 
 ## Handoff
 
-- Done: this brief; mockup v5
+- Done (part 1, branch claude/project-thread-nxngzy): `host/src/folders.ts`,
+  install.sh `--models-extra` and `compose.folders.yaml`, the updater's
+  `extra`, fetch's folder choice, status `modelsFolders`/`duplicates`,
+  NixOS `extraModelsDirs`, Lyrica's host card, Edit list and dialog, the
+  Folder select (downloads, uploads, starters, Copy to host), the
+  dashboard. UI review's v5 notes on Move to… (a Folder select with free
+  space and a disabled too-small folder, the loaded-model wording, Cancel
+  on the row, where Move to… lives, image models) go into the mockup
+  before part 2.
+- Done earlier: this brief; mockup v5
   (https://claude.ai/artifact/XEjUjh4cGVDzZMTGfYQghq, source in the
   project's shared folder, mockups/models-folders/). UI review's ten
   corrections were applied in v2. v5 moves from IDs with the folder name

@@ -6,6 +6,7 @@ mod host;
 mod icons;
 mod pairing;
 mod sandbox;
+mod shared;
 mod state;
 mod store;
 mod theme;

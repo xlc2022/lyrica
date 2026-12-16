@@ -106,7 +106,7 @@ Lyrica Local"):
 
 | Route | For |
 |---|---|
-| `POST /pair/v1`, `DELETE /pair/v1` | Pairing and unpairing |
+| `POST /pair/v1`, `DELETE /pair/v1` | Pairing and unpairing (a host that can't be told is unpaired here anyway, with a reminder to revoke it on its dashboard) |
 | `GET /host/v1/status` | Name, state and version |
 | `GET /host/v1/models` | Models with their kind and capabilities |
 | `GET /host/v1/recipes?state=confirmed` | Image recipes |
@@ -145,6 +145,7 @@ for the limits of cleanup.
 | `src/agent.rs`, `src/tools.rs` | The chat loop and its tools (list, read, search, write, edit, run, image) |
 | `src/sandbox.rs` | Landlock for the app, the command helper and its namespaces |
 | `src/theme.rs`, `src/icons.rs` | The web's tokens, fonts and icons |
+| `src/shared.rs` | The words shared with the web (`web/src/shared.json`) |
 | `src/ui/` | The window: sidebar, chat, Images, Translate, Files, Settings, the viewer |
 
 The viewer shows text (line numbers, the web's code colours on egui's
@@ -158,12 +159,49 @@ server's cookie, if any, is read before confinement and kept in memory.
 
 ## Keeping it in step
 
-The look is copied, not shared: `theme.rs` keeps each token beside the
-CSS variable it copies, and a test reads `web/src/app.css` and fails when
-a value differs; `icons.rs` is checked against `web/src/icons.tsx` the
-same way. A change to pairing, a host route or field in the table above,
-the shared look, a model task or a control the client also has updates
-this folder in the same PR (AGENTS.md, "Keep Lyrica Local in step").
+The web interface is the reference. Three things hold the client to it:
+
+- **The look is checked.** `theme.rs` keeps each token beside the CSS
+  variable it copies, and a test reads `web/src/app.css` and fails when a
+  value differs; `icons.rs` is checked against `web/src/icons.tsx` the
+  same way.
+- **Shared words are one file.** Task names, host state words and the
+  other words both apps show live in `web/src/shared.json`. The web
+  imports it; `shared.rs` builds it into the binary and a test fails when
+  a word the client uses is missing. A word both apps show goes there,
+  never into either side's code.
+- **Each control names its original** in the table below. A PR that adds
+  or changes a client control updates its row and matches that web
+  control's behaviour (search, keyboard, Escape, states), or records the
+  difference in docs/ux.md's Lyrica Local section. A web PR that changes
+  a control in this table, pairing, a host route above, the look or a
+  model task updates this folder in the same PR (AGENTS.md, "Keep Lyrica
+  Local in step").
+
+### What copies what
+
+| Client control | Client file | Web original |
+|---|---|---|
+| Sidebar: name, New chat, views, chats, row menu | `ui/mod.rs` | `web/src/Shell.tsx` (sidebar, thread menu) |
+| Chat header: title, model picker, Chat actions | `ui/chat.rs` | `web/src/Thread.tsx` header, `ModelBadge` in `web/src/Settings.tsx` |
+| Thinking | `ui/chat.rs` | Thinking in `ThreadSettings`, `web/src/Settings.tsx` |
+| Messages, Markdown, code blocks | `ui/chat.rs`, `ui/markdown.rs` | `web/src/Messages.tsx`, `web/src/CodeBlock.tsx` |
+| Thinking and tool-call folds | `ui/chat.rs` | the marker in `web/src/Messages.tsx` |
+| Run approval card | `ui/chat.rs` | `PermissionPrompt` in `web/src/Messages.tsx` |
+| Message box, Send, Stop, attach | `ui/chat.rs` | `web/src/Composer.tsx` |
+| Settings drawer | `ui/settings.rs` | `DrawerClose`, `DrawerForm` in `web/src/ui.tsx` |
+| Settings → Models (a model per task) | `ui/settings.rs` | Models → Tasks, `web/src/Models.tsx`; `TaskSelect` in `web/src/Settings.tsx` |
+| Settings → Hosts, state words | `ui/settings.rs` | Hosts and endpoints, `stateOf` in `web/src/Models.tsx` |
+| Pair host… | `ui/settings.rs` | Add model host, `web/src/Models.tsx` |
+| Files: list, crumbs, row menu, Rename…, Delete… | `ui/files.rs` | the Files panel, `web/src/Files.tsx` |
+| Files → Images, the Images view's grid | `ui/files.rs`, `ui/images.rs` | `MediaGrid` in `web/src/Files.tsx` |
+| Viewer | `ui/viewer.rs`, `ui/media.rs`, `ui/pdf.rs`, `ui/html.rs` | `web/src/Viewer.tsx` |
+| Dialogs, times, sizes | `ui/widgets.rs` | `ConfirmDialog`, `clock` in `web/src/ui.tsx`; `size` in `web/src/Transfer.tsx` |
+| Images view: prompt box, Fast \| Quality, shape, count | `ui/images.rs` | Client only (the web makes images through the agent's image tool) |
+| Translate view | `ui/translate.rs` | Client only (the web translates through the agent's image tool, `extension/src/images.ts`) |
+| Unlock, Lock, Change passphrase…, Import…, Export… | `ui/mod.rs`, `ui/settings.rs`, `ui/files.rs` | Client only (the sealed store) |
+| Run approval, Ask \| Allow | `ui/settings.rs` | Client only (the web's permission modes cover more tools) |
+| System prompt… | `ui/mod.rs` | Client only |
 
 ## Checks
 

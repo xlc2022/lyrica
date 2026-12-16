@@ -59,8 +59,10 @@ On systemd machines, `install.sh` installs the updater:
 - `lyrica-host-update.path`, which runs the updater as root when host-api
   writes a request into `/var/lib/lyrica-host-update/inbox/`: an update
   (`request.json`) or the person's delete of a model file outside
-  `lyrica/` (`delete.json`, `{ "id", "path" }`). For a delete, root
-  checks the path again (relative to the models folder in `.env`, not in
+  `lyrica/` (`delete.json`, `{ "id", "path", "root"? }`; `root` is an
+  extra folder's host path, which must be a `MODELS_EXTRA` path in `.env`
+  whose marker names it). For a delete, root
+  checks the path again (relative to that models folder, not in
   `lyrica/`, no `..`, no symlink on any part, a regular file, still inside
   the folder once resolved), removes it, and answers in
   `status/delete.json` with the id and any error. Each folder from the
@@ -170,6 +172,7 @@ The updater has a fixed PATH that holds each command that `update.sh` and
      services.lyrica-host.gpu = "nvidia";      # or "amd", or "none"
      services.lyrica-host.checkout = "/srv/lyrica-host"; # where you clone the repo
      services.lyrica-host.modelsDir = "/srv/models";     # the default; created if missing
+     # services.lyrica-host.extraModelsDirs = [ { name = "nvme2"; path = "/mnt/nvme2/models"; } ];
      nixpkgs.config.allowUnfree = true;        # NVIDIA's driver is unfree
      users.users.you.extraGroups = [ "docker" ]; # the user who runs install.sh
    }
@@ -181,7 +184,11 @@ The updater has a fixed PATH that holds each command that `update.sh` and
    lyricad.
 4. Run `host/install.sh` from the checkout, as on Debian. Give it the same
    models folder as `modelsDir`. The module creates that folder and its
-   `lyrica/` subfolder.
+   `lyrica/` subfolder. With `extraModelsDirs`, install.sh reads the extra
+   folders from the module (`/etc/lyrica-host-folders`) and makes their
+   `lyrica/` and markers; Docker waits at boot for their drives to mount
+   (`WantsMountsFor=`). Run install.sh again after a rebuild that changes
+   them.
 
 Keep the two folders apart. The Lyrica checkout has a `flake.nix` of its
 own, which is not a system configuration. Thus never run `nixos-rebuild` or
@@ -552,11 +559,47 @@ and mounted read-only into the containers.
   with mode 755. Thus the model servers, which run as other users, can read
   it.
 
+### Extra models folders
+
+A host can read models from up to 8 extra folders on other drives, with
+the models folder as one (docs/briefs/models-folders.md):
+
+```sh
+host/install.sh --models /srv/models --models-extra nvme2=/mnt/nvme2/models --models-extra /mnt/sata/models
+```
+
+- Each `--models-extra` is `name=folder`, or a folder alone, named by its
+  last part. A name is a label: 1 to 32 of `a-z 0-9 - _`. The main folder
+  is **Main**. `--models-extra ''` removes them all; given once, the list
+  replaces the one in `.env` (`MODELS_EXTRA`).
+- install.sh refuses a folder that doesn't exist, one inside another, a
+  `:` in a path and a `lyrica/` that is a link.
+- A model's ID is its path inside whichever folder holds it, so a model
+  keeps its ID on any drive. When two folders hold one path, the first
+  folder's copy is used and the dashboard lists the duplicates.
+- The extra folders mount read-only at `/models-extra/<n>` in every
+  service that reads models (`compose.folders.yaml`, which install.sh
+  writes), and their `lyrica/` read-write in the download service.
+- install.sh writes a marker, `lyrica/.lyrica-folder`, into each folder
+  new to the list (every update runs install.sh, so a listed folder with
+  no marker stays unmarked and install.sh says it isn't mounted). A drive
+  that isn't mounted at start leaves an empty mount point without it:
+  the host reads and writes nothing there, Lyrica and the dashboard say
+  "Models folder <name> not mounted at <folder>", and its models come back
+  once the drive is mounted and the host restarts.
+- Downloads go into the folder with the most free space, or the one picked
+  in **Folder** (Lyrica's download pages, Upload, Copy to host, the
+  dashboard). Headless Koharu's files always go into the main folder.
+- Lyrica's Edit on the host card changes the list (as Change below). On
+  NixOS, set `services.lyrica-host.extraModelsDirs` instead (On NixOS
+  above); Lyrica then shows the folders read-only.
+
 ### Change the folder
 
-To change the folder, run `host/install.sh --models /new/path`, or use
-**Change** adjacent to the folder on the card of the host in the Models
-page of Lyrica.
+To change the folder or the extra folders, run `host/install.sh --models
+/new/path --models-extra …`, or use **Edit** on the card of the host in the
+Models page of Lyrica: its **Models folders** list, then **Change** in the
+dialog that says what will change.
 
 host-api cannot mount containers again itself, because it has no access to
 the Docker socket. Thus Change goes through the updater (Updates above), as
@@ -578,13 +621,17 @@ The last rule also refuses anything below a `lyrica/` subfolder. All other
 folders are for the paired server to select. The model servers and host-api
 then read the folder.
 
-**What Change does.**
+The updater checks each extra folder by the same rules, and refuses a
+bad name, more than 8 folders and one folder inside another. On NixOS with
+`extraModelsDirs` it refuses a change to the extra folders.
+
+**What Change does.** Every change, a rename too, restarts the host.
 
 1. It pauses the host.
 2. It installs the commit in operation again from its own tree, with
-   `install.sh --yes --models <folder>`.
-3. It goes back to the old folder if host-api does not answer with the new
-   one in 5 minutes.
+   `install.sh --yes --models <folder> --models-extra <list>`.
+3. It goes back to the old folders if host-api does not answer with the new
+   ones in 5 minutes.
 
 No files move. By hand: `sudo lyrica-host-update --models <folder>`.
 

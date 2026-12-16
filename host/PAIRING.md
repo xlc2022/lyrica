@@ -131,6 +131,8 @@ host proof   an8T3niOqqc4RbFGohVv7KASZd_iq2rLT4l6gaCy_l4
   sends it when it removes the last endpoint that pins this host, then
   forgets the pin; if the host can't be reached, Lyrica forgets the pin
   anyway and the client stays listed until it is revoked on the dashboard.
+  Lyrica Local sends it on Unpair… and does the same, with the same
+  reminder.
 - Pairing again from a client that is already paired replaces its name.
 - Only the dashboard can make a code or revoke another client. A paired
   client can't.

@@ -1,4 +1,5 @@
 // host-api's entry point, run in its container.
+import { foldersFromEnv } from "./folders.ts";
 import { lookup } from "node:dns/promises";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -33,6 +34,9 @@ function defaultGateway(): string[] {
 const env = process.env;
 const name = env.HOST_NAME || "lyrica-host";
 const modelsDir = env.MODELS_DIR || "/models";
+// Every models folder, read as one (folders.ts): the main one, then install.sh's --models-extra.
+const folders = foldersFromEnv(env);
+const modelAt = (id: string) => folders.resolve(id);
 const serving = env.SERVING_DIR || "/serving";
 const vendor = env.GPU_VENDOR || "none";
 // How the model servers reach the GPUs: CUDA, ROCm, or Vulkan (llama.cpp only,
@@ -51,6 +55,7 @@ const host = new Host({
   apiLanPort: Number(env.API_LAN_PORT || 7237),
   modelsDir,
   modelsHostPath: env.MODELS_HOST_PATH || modelsDir,
+  folders,
   log: stdoutLog,
 });
 
@@ -70,7 +75,7 @@ const sdcpp = env.SDCPP_URL
   ? new SdCpp(env.SDCPP_URL, { serving, status: env.SDCPP_STATUS || "/sdcpp-status/sdcpp.json" }, nvidiaGpus.find((g) => g.index === (comfyGpus[0] ?? 0))?.total ?? 0)
   : null;
 // Beside a CMP 100-210, install.sh adds whisper.cpp for dictation, which vLLM can't do there.
-const whispercpp = env.WHISPER_URL ? new WhisperCpp(env.WHISPER_URL, { serving, status: env.WHISPER_STATUS || "/whisper-status/whisper.json", models: modelsDir }) : null;
+const whispercpp = env.WHISPER_URL ? new WhisperCpp(env.WHISPER_URL, { serving, status: env.WHISPER_STATUS || "/whisper-status/whisper.json", models: modelAt }) : null;
 const cmpGpus = new Set(nvidiaGpus.filter((g) => isCmp(g.pciId)).map((g) => g.index));
 const computeCaps = vendor === "nvidia" ? await nvidiaComputeCaps() : new Map<number, number>();
 // The oldest compute capability each server's image has kernels for. llama.cpp's CUDA 12.8 image builds
@@ -85,7 +90,7 @@ const minCompute = { llamacpp: 5.0, vllm: 7.5, images: sdcpp ? 7.0 : 7.5, speech
 const gpuMonitor = vendor === "nvidia" ? nvidiaMonitor : vendor === "amd" ? amdMonitor("/sys", { order: backend === "vulkan" ? "pci" : "kfd" }) : noGpus;
 const scheduler = new Scheduler({
   // Without the models folder's own device, loads show no progress, and the log says why at start.
-  disk: diskReads(modelsDir, undefined, (reason) => stdoutLog("no load progress", { reason })) ?? undefined,
+  disk: diskReads(folders.list.map((f) => f.dir), undefined, (reason) => stdoutLog("no load progress", { reason })) ?? undefined,
   monitor: gpuMonitor,
   gpuBackend: backend,
   ...(vendor === "nvidia" ? { computeCap: (i: number) => computeCaps.get(i), minCompute } : {}),
@@ -98,14 +103,14 @@ const scheduler = new Scheduler({
   // when install.sh turned on unified memory (an APU without a discrete GPU).
   sharedMemory: backend === "vulkan" || (backend === "rocm" && env.LLAMA_UNIFIED_MEMORY === "1") ? ["llamacpp"] : [],
   backends: {
-    llamacpp: new LlamaCpp({ url: env.LLAMACPP_URL || "http://llamacpp:8080", serving, models: modelsDir, device: (i) => `${backend === "vulkan" ? "Vulkan" : backend === "rocm" ? "ROCm" : "CUDA"}${i}`, cmp: (i) => cmpGpus.has(i), log: stdoutLog, gpus: () => gpuMonitor.read() }),
-    vllm: new Vllm({ url: env.VLLM_URL || "http://vllm:{port}", serving, models: modelsDir }),
+    llamacpp: new LlamaCpp({ url: env.LLAMACPP_URL || "http://llamacpp:8080", serving, models: modelAt, device: (i) => `${backend === "vulkan" ? "Vulkan" : backend === "rocm" ? "ROCm" : "CUDA"}${i}`, cmp: (i) => cmpGpus.has(i), log: stdoutLog, gpus: () => gpuMonitor.read() }),
+    vllm: new Vllm({ url: env.VLLM_URL || "http://vllm:{port}", serving, models: modelAt }),
     // DeepSeek V4.1 Flash's GGUFs, on the Project Maya install.sh --maya adds (compose.maya.yaml). A first start builds the
     // model's pack (about a minute) and reads its experts into the GPUs and RAM, so it gets an hour.
-    ...(env.MAYA === "on" ? { maya: new Vllm({ url: env.MAYA_URL || "http://maya:{port}", serving, models: modelsDir, engine: "maya", loadTimeoutMs: 60 * 60_000 }) } : {}),
+    ...(env.MAYA === "on" ? { maya: new Vllm({ url: env.MAYA_URL || "http://maya:{port}", serving, models: modelAt, engine: "maya", loadTimeoutMs: 60 * 60_000 }) } : {}),
     comfyui: sdcpp ?? comfy,
     // Qwen3-TTS voices: their own server, on NVIDIA GPUs only (compose.nvidia.yaml).
-    speech: new Speech({ url: env.SPEECH_URL || "http://speech:8000", ...(backend === "cuda" ? { qwenUrl: env.SPEECH_QWEN_URL || "http://speech-qwen:8000" } : {}), models: modelsDir }),
+    speech: new Speech({ url: env.SPEECH_URL || "http://speech:8000", ...(backend === "cuda" ? { qwenUrl: env.SPEECH_QWEN_URL || "http://speech-qwen:8000" } : {}), models: modelAt }),
     ...(whispercpp ? { whispercpp } : {}),
     // Headless Koharu (host/koharu/): NVIDIA GPUs only, its libtorch being a CUDA build (compose.nvidia.yaml).
     ...(koharuHere ? { koharu: new Koharu({ url: env.KOHARU_URL || "http://koharu:8090" }) } : {}),
@@ -113,10 +118,10 @@ const scheduler = new Scheduler({
   state: host.state,
   log: stdoutLog,
 });
-host.runtime = new Runtime({ scheduler, modelsDir, state: host.state, log: stdoutLog });
+host.runtime = new Runtime({ scheduler, modelsDir, folders, state: host.state, log: stdoutLog });
 
 await host.listen(Number(env.TLS_PORT || 7443), Number(env.LOCAL_PORT || 7080), "0.0.0.0", Number(env.API_PORT || 7444));
-host.downloads = new Downloads({ url: env.FETCH_URL || "http://fetch:7300", runtime: host.runtime, log: stdoutLog, updates: host.updates, models: modelsDir });
+host.downloads = new Downloads({ url: env.FETCH_URL || "http://fetch:7300", runtime: host.runtime, log: stdoutLog, updates: host.updates });
 await host.downloads.start();
 const dataDir = env.DATA_DIR || "/data";
 const templates = loadTemplates(new URL("../workflows/", import.meta.url).pathname);

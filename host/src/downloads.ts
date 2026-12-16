@@ -34,23 +34,21 @@ export class Downloads {
   private readonly runtime: Runtime;
   private readonly log: Logger;
   private readonly updates: Updates | undefined;
-  private readonly models: string;
   private watching: NodeJS.Timeout | null = null;
   private done = new Set<string>();
   active = 0;
   /** The paths being downloaded now (queued, downloading or verifying). */
   inFlight = new Set<string>();
 
-  constructor(o: { url: string; runtime: Runtime; log: Logger; updates?: Updates; models?: string }) {
+  constructor(o: { url: string; runtime: Runtime; log: Logger; updates?: Updates }) {
     this.url = o.url;
     this.runtime = o.runtime;
     this.log = o.log;
     this.updates = o.updates;
-    this.models = o.models ?? "/models";
   }
 
   /**
-   * A model's files in the models folder, wherever they came from: its folder's files, a split GGUF's shards, or its
+   * A model's files in the models folder that holds it, wherever they came from: its folder's files, a split GGUF's shards, or its
    * one file, each with its size and whether fetch downloaded it. Symlinks are left out. Projectors, drafts and
    * adapters beside it stay: other models may use them.
    */
@@ -58,24 +56,26 @@ export class Downloads {
     const m = this.runtime.models.find((x) => x.id === id);
     if (!m) throw new HostError(404, "not_found", "No such model.");
     const out: { path: string; size: number }[] = [];
+    // The folder that holds the model (folders.ts): its files are all there, side by side.
+    const base = this.runtime.folders.folderOf(m.id).dir;
     const walk = (rel: string) => {
       let st;
       try {
-        st = lstatSync(join(this.models, rel));
+        st = lstatSync(join(base, rel));
       } catch {
         return;
       }
       if (st.isSymbolicLink()) return;
       // A partial download stays fetch's until it finishes or is cancelled.
       if (st.isFile() && !rel.endsWith(".lyrica-part")) out.push({ path: rel, size: st.size });
-      else if (st.isDirectory()) for (const name of readdirSync(join(this.models, rel)).sort()) walk(posix.join(rel, name));
+      else if (st.isDirectory()) for (const name of readdirSync(join(base, rel)).sort()) walk(posix.join(rel, name));
     };
     const split = /^(.*)-00001-of-(\d{5})\.gguf$/.exec(m.id);
     if (split) {
       const dir = posix.dirname(m.id), stem = posix.basename(split[1]!);
       let names: string[] = [];
       try {
-        names = readdirSync(join(this.models, dir));
+        names = readdirSync(join(base, dir));
       } catch {}
       for (const name of names.sort()) {
         const part = /^(.*)-(\d{5})-of-(\d{5})\.gguf$/.exec(name);
@@ -191,7 +191,11 @@ export class Downloads {
     }
     let deleted = file;
     if (file.startsWith("lyrica/")) ({ deleted } = await this.call("/delete", { body: { path: file } }));
-    else if (this.updates) await this.updates.deleteFile(file);
+    else if (this.updates) {
+      // The folder that holds it (folders.ts): an extra one is named by its path on the host machine.
+      const f = this.runtime.folders.folderOf(file);
+      await this.updates.deleteFile(file, undefined, f === this.runtime.folders.main ? undefined : f.hostPath);
+    }
     else throw refused("This host can't delete files outside lyrica/.");
     this.log("file deleted", { unloaded: unloaded.length });
     await this.refresh().catch(() => {});
@@ -283,7 +287,7 @@ export class Downloads {
     }
     if (path === "/host/v1/downloads" && method === "POST") {
       const body = await readJson(req);
-      onlyFields(body, ["source", "repo", "revision", "files", "url", "sha256"]);
+      onlyFields(body, ["source", "repo", "revision", "files", "url", "sha256", "folder"]);
       if (!SOURCES.includes(body.source as string)) throw invalid("source must be huggingface, modelscope, civitai or url.");
       // A hub token is for that hub: never sent along with a link.
       sendJson(res, 202, await this.request(body, body.source === "url" ? undefined : this.token(req)));
@@ -291,7 +295,7 @@ export class Downloads {
     }
     if (path === "/host/v1/uploads" && method === "POST") {
       const body = await readJson(req);
-      onlyFields(body, ["name", "size"]);
+      onlyFields(body, ["name", "size", "folder"]);
       const made = await this.call("/uploads", { body });
       this.log("upload started", {});
       await this.refresh().catch(() => {});

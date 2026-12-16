@@ -23,7 +23,9 @@ jobs:
   #   tests, and not evals/.
   # - host-stack: host/, the only directory its images and install read.
   # - local: local/, Lyrica Local, which nothing else builds or reads; the
-  #   other jobs skip a diff that is only local/.
+  #   other jobs skip a diff that is only local/. It also runs on the web
+  #   files the client builds in or tests against (app.css, icons.tsx,
+  #   shared.json), so a web change that breaks the client fails here.
   changes:
     runs-on: ubuntu-latest
     # Reads main's last passing run.
@@ -62,7 +64,7 @@ jobs:
             if outside "$docs|^evals/|^web/e2e/|^(bin|daemon|extension|host|web)/test/"; then nix=true; else nix=false; fi
             if printf '%s\n' "$files" | grep -qE '^host/|^\.github/'; then host=true; else host=false; fi
             # The local job reads nothing else below .github/ than ci.yml and the runner scripts.
-            if printf '%s\n' "$files" | grep -qE '^local/|^\.github/workflows/ci\.yml$|^\.github/runner/'; then local=true; else local=false; fi
+            if printf '%s\n' "$files" | grep -qE '^local/|^web/src/(app\.css|icons\.tsx|shared\.json)$|^\.github/workflows/ci\.yml$|^\.github/runner/'; then local=true; else local=false; fi
             if printf '%s\n' "$files" | grep -qE '^\.github/'; then code=true nix=true; fi
           else
             code=true nix=true host=true local=true

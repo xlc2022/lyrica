@@ -8,6 +8,7 @@ use tokio::sync::oneshot;
 
 use super::{Msg, Session, View, Waker, is_chat, widgets as w};
 use crate::agent::{self, Event, Record, Turn};
+use crate::shared;
 use crate::state::{ChatMeta, Store, now};
 use crate::theme;
 use crate::tools::Tools;
@@ -311,12 +312,12 @@ pub fn ui(s: &mut Session, rt: &tokio::runtime::Runtime, waker: &Waker, ui: &mut
                         .filter(|r| r.role() == "tool")
                         .filter_map(|r| r.msg["tool_call_id"].as_str().map(|k| (k.to_string(), r)))
                         .collect();
-                    for r in &v.records {
+                    for (i, r) in v.records.iter().enumerate() {
                         match r.role() {
                             "user" => user_block(ui, &store, r, &mut open_image),
                             "assistant" => {
                                 if let Some(t) = &r.thinking {
-                                    thinking(ui, t, false);
+                                    thinking(ui, t, i);
                                 }
                                 if !r.text().is_empty() {
                                     reply(ui, &store, r.text(), &mut open_image);
@@ -335,7 +336,7 @@ pub fn ui(s: &mut Session, rt: &tokio::runtime::Runtime, waker: &Waker, ui: &mut
                     }
                     if let Some(l) = &mut v.live {
                         if !l.thinking.is_empty() {
-                            thinking(ui, &l.thinking, true);
+                            thinking(ui, &l.thinking, v.records.len());
                         }
                         if !l.text.is_empty() {
                             reply(ui, &store, &l.text, &mut open_image);
@@ -415,11 +416,17 @@ fn user_block(ui: &mut Ui, store: &Store, r: &Record, open: &mut Option<String>)
     ui.add_space(8.0);
 }
 
-fn thinking(ui: &mut Ui, t: &str, live: bool) {
-    let title = if live { "Thinking…" } else { "Thought" };
-    egui::CollapsingHeader::new(w::muted(ui, title)).id_salt(ui.next_auto_id()).default_open(false).icon(w::chevron).show(ui, |ui| {
-        ui.add(egui::Label::new(w::muted(ui, t)).wrap());
-    });
+/// Reasoning, folded under the web marker's words (Show reasoning, Hide reasoning).
+fn thinking(ui: &mut Ui, t: &str, salt: usize) {
+    let id = ui.make_persistent_id(("thinking", salt));
+    let open = egui::collapsing_header::CollapsingState::load(ui.ctx(), id).is_some_and(|s| s.is_open());
+    egui::CollapsingHeader::new(w::muted(ui, shared::reasoning(open)))
+        .id_salt(("thinking", salt))
+        .default_open(false)
+        .icon(w::chevron)
+        .show(ui, |ui| {
+            ui.add(egui::Label::new(w::muted(ui, t)).wrap());
+        });
 }
 
 /// One tool call, folded to a line: its name and main argument.
