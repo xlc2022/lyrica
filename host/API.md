@@ -797,6 +797,25 @@ prompts, results or who asked.
 `audioSeconds` is the audio transcribed (from a WAV file's header; 0 for
 other formats) or spoken.
 
+### Forget
+
+Used by Lyrica Local.
+
+`POST /host/v1/forget` with `{}`: only a paired client, and only for its
+own work. It answers `202 {}` at once; then the host lets go of what the
+client's requests left in memory since its last forget:
+
+- each text model that served the client's `/v1/chat/completions` or
+  `/v1/completions` is unloaded once no request runs on it (at most 10
+  minutes later), which empties the server's prompt caches: llama.cpp's
+  slots and its RAM prompt cache, which no call can empty otherwise, and
+  vLLM's prefix cache. The next request for the model loads it again;
+- the client's Headless Koharu scans are dropped (`POST /drop` on the
+  Headless Koharu server).
+
+Lyrica Local calls it when a chat is deleted, when it locks and when it
+quits. The log says how many models and scans, never which.
+
 ## Downloads
 
 Fetching is done by the host's `fetch` service. It is the only part of

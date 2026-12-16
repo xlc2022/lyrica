@@ -12,6 +12,7 @@ import type { Gpu } from "../src/gpus.ts";
 import { FakeGpus, GIB, PNG } from "./fakes.ts";
 import { call, lyrica, pair, startHost } from "./helpers.ts";
 
+const SCAN = "0b5e3c1a-6f2d-4c8e-9a71-2d4f6e8b0c13";
 const dirs: string[] = [];
 const open: { close(): unknown }[] = [];
 afterEach(async () => {
@@ -75,7 +76,8 @@ describe("the Headless Koharu server through the host", () => {
         if (req.url === "/health") return answer(200, {});
         if (req.url === "/load") return (loads++, (device = 0), answer(200, {}));
         urls.push(req.url!);
-        if (req.url!.startsWith("/read")) return device === undefined ? answer(503, { error: "Headless Koharu isn't loaded" }) : answer(200, { scan: "s", lines: [] });
+        if (req.url!.startsWith("/read")) return device === undefined ? answer(503, { error: "Headless Koharu isn't loaded" }) : answer(200, { scan: SCAN, width: 1, height: 1, lines: [] });
+        if (req.url === "/drop") return res.writeHead(204).end();
         if (req.url === "/letter") return res.writeHead(200, { "content-type": "image/png", "koharu-lettered": '[{"line":1,"size":14,"fit":"shrink","overflows":false}]' }).end(PNG);
         answer(404, {});
       });
@@ -132,5 +134,16 @@ describe("the Headless Koharu server through the host", () => {
     expect(lettered.headers["koharu-lettered"]).toBe('[{"line":1,"size":14,"fit":"shrink","overflows":false}]');
     expect((await letter({ size: 2 })).body.error.message).toBe("size is the line's size in pixels, 4 to 400.");
     expect((await letter({ fit: "best" })).body.error.message).toBe("fit is shrink or none.");
+    // A forget drops the scans this client's reads made, at once, and nothing else.
+    const drops: string[] = [];
+    server.prependListener("request", (req) => {
+      if (req.url === "/drop") {
+        let d = "";
+        req.on("data", (c) => (d += c));
+        req.on("end", () => drops.push(d));
+      }
+    });
+    expect((await call({ port: h.tls, path: "/host/v1/forget", method: "POST", identity: me, pinned, body: {} })).status).toBe(202);
+    await expect.poll(() => drops).toEqual([JSON.stringify({ scans: [SCAN] })]);
   });
 });

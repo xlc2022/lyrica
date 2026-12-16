@@ -1,4 +1,4 @@
-//! Confinement (docs/briefs/local-client.md, "How the folder is confined"):
+//! Confinement (local/README.md, "Confinement"):
 //! Landlock on the app itself, and the sandbox that runs a command on a
 //! decrypted copy of a chat's files in memory, with no network.
 

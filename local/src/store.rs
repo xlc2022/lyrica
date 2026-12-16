@@ -1,5 +1,5 @@
-//! The sealed store in `<binary folder>/.lyrica-local/` (docs/briefs/local-client.md,
-//! "Where chats and files are stored"). Everything in it but `store` (the
+//! The sealed store in `<binary folder>/.lyrica-local/` (local/README.md,
+//! "The folder"). Everything in it but `store` (the
 //! salt and the sealed data key) is sealed with XChaCha20-Poly1305 under one
 //! random data key; the passphrase only seals that key, through Argon2id.
 

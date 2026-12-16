@@ -8,7 +8,8 @@
 //! of some of its lines, each with an optional size and fit, cleans those
 //! lines away (LaMa for comics, Big-LaMa for pictures) and letters the
 //! translations in, as Koharu places them, and answers the picture as a PNG
-//! with each lettered line's size and fit in a header.
+//! with each lettered line's size and fit in a header. `POST /drop` lets
+//! go of the scans it names at once, for a client that forgets its work.
 //!
 //! Nothing is written to a disk: projects are in-memory SQLite, the root
 //! file system is read-only, and nothing about a picture's text is logged
@@ -135,6 +136,12 @@ struct ReadQuery {
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
+struct DropRequest {
+    scans: Vec<Uuid>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
 struct LetterRequest {
     scan: Uuid,
     lines: Vec<Lettered>,
@@ -213,6 +220,7 @@ async fn main() -> Result<()> {
         .route("/health", get(|| async { "ok" }))
         .route("/read", post(read))
         .route("/letter", post(letter))
+        .route("/drop", post(drop_scans))
         .route("/load", post(load))
         .route("/unload", post(unload))
         .route("/reset", post(unload))
@@ -399,6 +407,16 @@ async fn load(Json(request): Json<LoadRequest>) -> Result<StatusCode, Failure> {
     }
     koharu_runtime::device().await.map_err(ours)?;
     Ok(StatusCode::NO_CONTENT)
+}
+
+/// Drops the named scans now, before their life ends; an unknown id is
+/// passed over (it has gone already).
+async fn drop_scans(State(app): State<Arc<App>>, Json(request): Json<DropRequest>) -> StatusCode {
+    let mut scans = app.scans.lock();
+    for id in &request.scans {
+        scans.remove(id);
+    }
+    StatusCode::NO_CONTENT
 }
 
 /// Lets go of the GPU: the process exits once it has answered, which frees
