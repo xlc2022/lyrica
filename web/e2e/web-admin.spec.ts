@@ -148,7 +148,7 @@ test("Models: the user menu's Models opens Overview, Hosts and endpoints lists t
   await expect(local).not.toBeChecked();
   await expect(cloud).not.toBeChecked();
   await add.getByLabel("Name").fill("lan-box");
-  await add.getByLabel("Base URL").fill("http://192.168.1.50:1234/v1");
+  await add.getByLabel("OpenAI-compatible URL").fill("http://192.168.1.50:1234/v1");
   await expect(add.getByRole("button", { name: "Save" })).toBeDisabled();
   await local.check();
   await expect(add.getByRole("note")).toContainText("Plain HTTP");
@@ -159,7 +159,7 @@ test("Models: the user menu's Models opens Overview, Hosts and endpoints lists t
   await local.check();
   await expect(cloud).not.toBeChecked();
   await shot("add-endpoint");
-  await add.getByLabel("Base URL").fill("http://127.0.0.1:1234/v1");
+  await add.getByLabel("OpenAI-compatible URL").fill("http://127.0.0.1:1234/v1");
   await expect(add.getByRole("note")).toHaveCount(0);
   if (phone(page)) await noHorizontalScroll(page);
   await add.getByRole("button", { name: "Close" }).click();
@@ -2622,7 +2622,7 @@ test("image providers run 3: endpoint facts, five pills and default names", asyn
   await expect(drawer.getByLabel("Name", { exact: true })).toHaveValue("Codex");
   await expect(drawer.getByRole("button", { name: "Sign in with Codex", exact: true })).toBeVisible();
   await drawer.getByRole("combobox", { name: "Kind", exact: true }).selectOption("custom");
-  await drawer.getByLabel("Base URL", { exact: true }).fill("https://api.openai.com/v1");
+  await drawer.getByLabel("OpenAI-compatible URL", { exact: true }).fill("https://api.openai.com/v1");
   await expect(drawer.getByLabel("Name", { exact: true })).toHaveValue("OpenAI");
   await drawer.getByLabel("Name", { exact: true }).fill("my-images");
   await drawer.getByRole("combobox", { name: "Kind", exact: true }).selectOption("chatgpt");
@@ -2695,7 +2695,7 @@ test("Claude Console takes a workspace key, reports a refusal and opens its disc
   await drawer.getByLabel("API key", { exact: true }).fill("synthetic-custom-key");
   await kind.selectOption({ label: "Claude Console" });
   await expect(drawer.getByLabel("Name", { exact: true })).toHaveValue("Claude-Console");
-  await expect(drawer.getByLabel("Base URL", { exact: true })).toHaveCount(0);
+  await expect(drawer.getByLabel("OpenAI-compatible URL", { exact: true })).toHaveCount(0);
   const key = drawer.getByLabel("API key", { exact: true });
   const save = drawer.getByRole("button", { name: "Save", exact: true });
   await expect(key).toHaveValue("");
@@ -2718,7 +2718,7 @@ test("Claude Console takes a workspace key, reports a refusal and opens its disc
   await row.getByRole("button", { name: "Edit", exact: true }).click();
   const edit = page.getByRole("complementary", { name: "Edit Claude-Console" });
   await expect(edit.getByLabel("API key", { exact: true })).toHaveValue("");
-  await expect(edit.getByLabel("Base URL", { exact: true })).toHaveCount(0);
+  await expect(edit.getByLabel("OpenAI-compatible URL", { exact: true })).toHaveCount(0);
   await expect(edit.getByRole("button", { name: "Save", exact: true })).toBeDisabled();
 });
 
