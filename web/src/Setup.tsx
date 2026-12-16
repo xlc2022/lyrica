@@ -11,6 +11,7 @@ import { Gate } from "./App.tsx";
 import { agentName, setAgentName } from "./name.ts";
 import { PronounFields, PRESETS } from "./Panel.tsx";
 import { tailnetReason, TailnetState } from "./Tailnet.tsx";
+import { isChatModel, modelName, shortModel } from "./ModelLabel.tsx";
 import { ErrorText, Switch } from "./ui.tsx";
 
 /** Like useAction, keeping the error itself, so its status can say what happened in the page's words. */
@@ -53,6 +54,7 @@ export function Setup({ userId, onCreated, onDone }: { userId?: string; onCreate
   const [name, setName] = useState(agentName());
   const [admin, setAdmin] = useState({ login: "", password: "", displayName: "", pronouns: PRESETS["she/her"]! as Pronouns });
   const [mismatch, setMismatch] = useState("");
+  const [noChatModel, setNoChatModel] = useState(false);
   const [run, busy, error] = useTry();
 
   const create = () => run(async () => {
@@ -102,8 +104,8 @@ export function Setup({ userId, onCreated, onDone }: { userId?: string; onCreate
         )}
 
         {at >= 3 && userId && <TailnetStep userId={userId} current={step === "tailnet"} name={name} onNext={() => setStep("models")} />}
-        {at >= 4 && userId && <ModelsStep userId={userId} current={step === "models"} onNext={() => setStep("done")} />}
-        {at >= 5 && userId && <DoneStep userId={userId} login={admin.login.trim()} unlocked={unlocked} onDone={onDone} />}
+        {at >= 4 && userId && <ModelsStep userId={userId} current={step === "models"} onNext={(none) => { setNoChatModel(none); setStep("done"); }} />}
+        {at >= 5 && userId && <DoneStep userId={userId} login={admin.login.trim()} unlocked={unlocked} noChatModel={noChatModel} onDone={onDone} />}
       </div>
     </Gate>
   );
@@ -155,49 +157,114 @@ function TailnetStep({ userId, current, name, onNext }: { userId: string; curren
   );
 }
 
-/** Models: one endpoint, shared, and its first model first in the administrator's column for the main conversation. */
-function ModelsStep({ userId, current, onNext }: { userId: string; current: boolean; onNext: () => void }) {
-  const [form, setForm] = useState({ kind: "cloud" as "cloud" | "local", baseUrl: "", apiKey: "", name: "" });
-  const [added, setAdded] = useState<EndpointInfo>();
+/** What setup adds: a paired model host, or an OpenAI-compatible endpoint on the LAN or tailnet, or one in the cloud. */
+type AddKind = "host" | "local" | "cloud";
+const KIND_TIP: Record<AddKind, string> = {
+  host: "A Lyrica model host, paired with the code its dashboard shows.",
+  local: "An OpenAI-compatible server on the LAN or tailnet: llama.cpp, LM Studio, Ollama, vLLM. Private threads can use it.",
+  cloud: "An OpenAI-compatible provider on the internet: OpenAI, OpenRouter. General threads only.",
+};
+/** One thing the step added, the name of the chat model it set (none: a host with no chat model yet) and the threads that model answers now. */
+interface Added { ep: EndpointInfo; model?: string; pools: Pool[] }
+type Pool = "general" | "private";
+
+/**
+ * Which threads an added model answers (docs/ux.md §6, Setting up Lyrica): a cloud one takes General threads; a local
+ * one takes only the threads no earlier line answers, so the first local model keeps General and Private until a
+ * cloud one takes General.
+ */
+function placeModel(added: readonly Added[], kind: "local" | "cloud"): Pool[] {
+  if (kind === "cloud") return ["general"];
+  return (["general", "private"] as const).filter((p) => !added.some((a) => a.pools.includes(p)));
+}
+
+/** Models: pair a model host or add an OpenAI-compatible endpoint, shared, each setting the Conversation model of the threads it serves. */
+function ModelsStep({ userId, current, onNext }: { userId: string; current: boolean; onNext: (noChatModel: boolean) => void }) {
+  const [kind, setKind] = useState<AddKind>("host");
+  const [form, setForm] = useState({ name: "", addresses: "", code: "", baseUrl: "", apiKey: "" });
+  const [added, setAdded] = useState<Added[]>([]);
+  const [adding, setAdding] = useState(true);
   const [run, busy, error] = useTry();
+  const addresses = form.addresses.split(/[\s,]+/).filter(Boolean);
+  const ready = !!form.name.trim() && (kind === "host" ? addresses.length > 0 && !!form.code.trim() : !!form.baseUrl.trim());
   const add = () => run(async () => {
-    const ep = await post<EndpointInfo>(u(userId, "endpoints"), { name: form.name.trim(), kind: form.kind, baseUrl: form.baseUrl.trim(), apiKey: form.apiKey || undefined, shared: true });
-    const first = ep.models[0];
-    if (!first) throw new Error(`No models listed at that address. Check the URL and the key.`);
-    await put(u(userId, "columns", form.kind === "cloud" ? "general" : "private", "chat"), { model: { offeringId: first.id } });
-    setAdded(ep);
-    onNext();
+    const ep = kind === "host"
+      ? await post<EndpointInfo>(u(userId, "hosts"), { name: form.name.trim(), addresses, code: form.code.trim(), shared: true })
+      : await post<EndpointInfo>(u(userId, "endpoints"), { name: form.name.trim(), kind, baseUrl: form.baseUrl.trim(), apiKey: form.apiKey || undefined, shared: true });
+    const first = ep.models.find((m) => m.status === "listed" && isChatModel(m));
+    if (!first && kind !== "host") throw new Error("No models listed at that address. Check the URL and the key.");
+    const pools = first ? placeModel(added, ep.kind) : [];
+    for (const pool of pools) await put(u(userId, "columns", pool, "chat"), { model: { offeringId: first!.id } });
+    setAdded([...added.map((a) => ({ ...a, pools: a.pools.filter((p) => !pools.includes(p)) })), { ep, model: first && (ep.api === "host" ? shortModel(modelName(first)) : modelName(first)), pools }]);
+    setForm({ name: "", addresses: "", code: "", baseUrl: "", apiKey: "" });
+    setAdding(false);
   });
+  const noChatModel = added.length > 0 && !added.some((a) => a.pools.length > 0);
+  const field = (key: keyof typeof form) => ({ value: form[key], disabled: !current || busy, onChange: (e: { target: { value: string } }) => setForm({ ...form, [key]: e.target.value }) });
   return (
-    <form className="step" aria-labelledby="s-models" onSubmit={(e) => { e.preventDefault(); if (current) void add(); }}>
+    <form className="step" aria-labelledby="s-models" onSubmit={(e) => { e.preventDefault(); if (current) void (adding ? add() : onNext(noChatModel)); }}>
       <h2 className="eyebrow" id="s-models">Models</h2>
-      {!added && (
+      {added.length > 0 && (
+        <ul className="plain setup-added">
+          {added.map((a) => (
+            <li key={a.ep.id}>
+              <span className="line">
+                <span className={`dot ${a.model ? "up" : "away"}`} aria-hidden="true" /><b>{a.ep.name}</b>
+                <span className={`kind ${a.ep.kind} small`}>{a.ep.kind}</span>
+                {a.model && <span className="muted small">· {a.pools.length === 2 ? "General and Private" : a.pools[0] === "general" ? "General" : a.pools[0] === "private" ? "Private" : "Not in use"}</span>}
+              </span>
+              {a.model
+                ? <span className="sub mono small">{a.model}</span>
+                : <span className="sub small warn-text">No chat model. Download one in Models → Downloads.</span>}
+              {a.ep.fingerprint && <span className="sub fp small"><span className="muted">fingerprint</span> <span className="mono">{a.ep.fingerprint}</span></span>}
+            </li>
+          ))}
+        </ul>
+      )}
+      {adding && (
         <>
           <div className="seg" role="group" aria-label="Kind">
-            {(["cloud", "local"] as const).map((k) => <button key={k} type="button" aria-pressed={form.kind === k} disabled={!current} onClick={() => setForm({ ...form, kind: k })}>{k === "cloud" ? "Cloud" : "Local"}</button>)}
+            {(["host", "local", "cloud"] as const).map((k) => (
+              <button key={k} type="button" title={KIND_TIP[k]} aria-description={KIND_TIP[k]} aria-pressed={kind === k} disabled={!current || busy} onClick={() => setKind(k)}>
+                {k === "host" ? "Model host" : k === "local" ? "Local endpoint" : "Cloud endpoint"}
+              </button>
+            ))}
           </div>
-          <label className="field"><span>Base URL</span><input className="mono" value={form.baseUrl} placeholder={form.kind === "cloud" ? "https://api.openai.com/v1" : "http://192.168.1.50:1234/v1"} disabled={!current} onChange={(e) => setForm({ ...form, baseUrl: e.target.value })} /></label>
-          <div className="row wrap">
-            <label className="field grow"><span>API key</span><input type="password" autoComplete="off" value={form.apiKey} disabled={!current} onChange={(e) => setForm({ ...form, apiKey: e.target.value })} /></label>
-            <label className="field grow"><span>Name</span><input value={form.name} disabled={!current} onChange={(e) => setForm({ ...form, name: e.target.value })} /></label>
-          </div>
+          <label className="field"><span>Name</span><input {...field("name")} /></label>
+          {kind === "host" ? (
+            <>
+              <label className="field"><span>Addresses</span><textarea className="mono" rows={3} autoCapitalize="none" placeholder={"192.168.1.40\nblackwell.tailnet.ts.net"} {...field("addresses")} /></label>
+              <label className="field"><span>Pairing code</span><input className="mono" autoComplete="off" autoCapitalize="none" {...field("code")} /></label>
+            </>
+          ) : (
+            <>
+              <label className="field"><span>OpenAI-compatible URL</span><input className="mono" inputMode="url" autoCapitalize="none" placeholder={kind === "cloud" ? "https://api.openai.com/v1" : "http://192.168.1.50:1234/v1"} {...field("baseUrl")} /></label>
+              <label className="field"><span>API key</span><input type="password" autoComplete="off" placeholder={kind === "local" ? "None for most local endpoints" : undefined} {...field("apiKey")} /></label>
+            </>
+          )}
         </>
       )}
-      {added && <span className="state-word"><span className="dot up" aria-hidden="true" /><span className="mono">{added.models[0]?.modelId}</span> · {added.name}</span>}
       {current && <ErrorText error={error?.message} />}
-      {current && (
+      {current && (adding ? (
         <div className="row">
-          <button className="primary" disabled={busy || !form.baseUrl.trim() || !form.name.trim()}>Add</button>
-          <button type="button" className="link" disabled={busy} onClick={onNext}>Skip</button>
+          <button className="primary" disabled={busy || !ready}>{kind === "host" ? "Pair" : "Add"}</button>
+          {added.length
+            ? <button type="button" className="link" disabled={busy} onClick={() => setAdding(false)}>Cancel</button>
+            : <button type="button" className="link" disabled={busy} onClick={() => onNext(false)}>Skip</button>}
         </div>
-      )}
-      {!current && !added && <span className="state-word muted">Skipped</span>}
+      ) : (
+        <div className="row">
+          <button className="primary">Continue</button>
+          <button type="button" className="link" onClick={() => setAdding(true)}>Add another</button>
+        </div>
+      ))}
+      {!current && !added.length && <span className="state-word muted">Skipped</span>}
     </form>
   );
 }
 
 /** Done: the facts that matter now, and Start a chat. */
-function DoneStep({ userId, login, unlocked, onDone }: { userId: string; login: string; unlocked: boolean; onDone: () => void }) {
+function DoneStep({ userId, login, unlocked, noChatModel, onDone }: { userId: string; login: string; unlocked: boolean; noChatModel: boolean; onDone: () => void }) {
   const [access, setAccess] = useState<WebAccess>();
   const [tn, setTn] = useState<Tailnet>();
   useEffect(() => {
@@ -217,6 +284,7 @@ function DoneStep({ userId, login, unlocked, onDone }: { userId: string; login: 
         <dt>Administrator</dt><dd className="mono">{login}</dd>
         {tn?.state === "connected" && <><dt>Tailnet</dt><dd className="mono">{tn.tailnet}{tn.dnsName ? ` · ${tn.dnsName}` : ""}</dd></>}
       </dl>
+      {noChatModel && <p className="warn-text">No chat model. Download one in Models → Downloads.</p>}
       {!unlocked && <p>The server starts locked after each restart, until the passphrase is entered.</p>}
       <div className="row"><button type="button" className="primary" onClick={onDone}>Start a chat</button></div>
     </section>

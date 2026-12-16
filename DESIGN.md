@@ -3352,8 +3352,11 @@ and serves a **Set up Lyrica** page where the unlock page usually is.
 
 1. The page creates `self.db`, the persona, the name of the agent and the
    first administrator in one step. It signs that administrator in.
-2. Then it joins the tailnet, sets web access to on, and adds one model
-   endpoint through the normal API.
+2. Then it joins the tailnet, sets web access to on, and pairs model hosts
+   or adds OpenAI-compatible endpoints through the normal API. The first
+   local chat model becomes the Conversation model of General and Private
+   threads. A cloud one takes General threads. A later local one takes
+   only threads that have no model yet (2026-12-16).
 
 **The setup code.** The page asks for a one-time **setup code**. `lyricad`
 logs the code at start, and the install script prints it.

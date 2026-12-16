@@ -653,7 +653,7 @@ export type ModelUse =
   | { where: "workflow"; name: string }
   | { where: "group"; groupId: string; name: string };
 
-/** A stale endpoint (no offering), a gone model, or a group left empty, with where it is still used. */
+/** A stale endpoint, a gone model or a group left empty (exactly one is set: it is what Remove deletes), with where it is still used. */
 export interface CleanupItem {
   endpoint?: { id: string; name: string; shared: boolean; downSince?: string };
   offering?: OfferingInfo;
