@@ -358,6 +358,7 @@ impl App {
                             }
                             ui.label(w::muted(ui, "Repeat"));
                             let r2 = w::field(ui, &mut self.gate.repeat, "", true, 360.0);
+                            w::mismatch(ui, &self.gate.pass, &self.gate.repeat);
                             let _ = r;
                             w::submitted(ui, &r2)
                         };

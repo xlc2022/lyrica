@@ -314,6 +314,7 @@ fn dialogs(s: &mut Session, rt: &tokio::runtime::Runtime, waker: &Waker, ui: &mu
                 ui.label(w::muted(ui, label));
                 w::field(ui, v, "", true, 380.0);
             }
+            w::mismatch(ui, &f.new, &f.repeat);
             if let Some(e) = &f.error {
                 w::error(ui, e);
             }
