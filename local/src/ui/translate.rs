@@ -290,7 +290,7 @@ pub fn ui(s: &mut Session, rt: &tokio::runtime::Runtime, waker: &Waker, ui: &mut
             Err(e) => s.translate.error = Some(e.to_string()),
         }
     }
-    super::drop_hint(ui, "Drop to translate", "sealed into the store under uploads");
+    super::drop_hint(ui, "Drop to translate", "will be sealed into the store under uploads");
     let mut go: Option<bool> = None;
     let mut open = None;
     egui::Frame::new().inner_margin(egui::Margin::symmetric(24, 10)).show(ui, |ui| {

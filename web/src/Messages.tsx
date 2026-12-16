@@ -751,7 +751,7 @@ function MessageImages({ part, env }: { part: ImagePart; env: Env }) {
             {!grid && made}
             <RowMenu label={`Image actions for ${basename(path)}`} items={[
               { label: "Download", onPick: () => { const a = document.createElement("a"); a.href = files.url(path); a.download = basename(path); a.click(); } },
-              { label: "Copy path", onPick: () => { void navigator.clipboard.writeText(path).catch((e: Error) => env.onError(e.message)); } },
+              { label: SHARED_UI.files.copyPath, onPick: () => { void navigator.clipboard.writeText(path).catch((e: Error) => env.onError(e.message)); } },
               { label: "Show in Files", onPick: () => go({ page: "files", userId: env.userId, pool: env.pool, threadId: env.threadId, path }) },
               { label: "Edit…", onPick: () => { ask<EditImageRequest>(EDIT_IMAGE_EVENT, { base: env.base, path }); } },
               { label: "Delete…", danger: true, onPick: () => setDeleting(path) },
@@ -798,7 +798,7 @@ function MessageVideo({ part, env }: { part: VideoPart; env: Env }) {
         <span className="cap">Made with {modelShown(part.model)} · <span className="num">{part.duration.toFixed(1)}</span> s{part.audio && <> · sound</>}</span>
         <RowMenu label={`Clip actions for ${name}`} items={[
           { label: "Download", onPick: () => { const a = document.createElement("a"); a.href = url; a.download = name; a.click(); } },
-          { label: "Copy path", onPick: () => { void navigator.clipboard.writeText(part.path).catch((e: Error) => env.onError(e.message)); } },
+          { label: SHARED_UI.files.copyPath, onPick: () => { void navigator.clipboard.writeText(part.path).catch((e: Error) => env.onError(e.message)); } },
           { label: "Show in Files", onPick: () => go({ page: "files", userId: env.userId, pool: env.pool, threadId: env.threadId, path: part.path }) },
           { label: "Delete…", danger: true, onPick: () => setDeleting(true) },
         ]} />

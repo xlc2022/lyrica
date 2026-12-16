@@ -115,9 +115,10 @@ pub enum Sort {
 
 impl Sort {
     /// The web's sort words (web/src/MediaTools.tsx `MEDIA_SORTS`).
-    const ALL: [(Sort, &'static str); 3] = [(Sort::Newest, "Newest"), (Sort::Oldest, "Oldest"), (Sort::Name, "Name")];
+    const ALL: [(Sort, &'static str); 3] = [(Sort::Newest, "newest"), (Sort::Oldest, "oldest"), (Sort::Name, "name")];
     fn label(self) -> &'static str {
-        Self::ALL.iter().find(|(s, _)| *s == self).map(|(_, l)| *l).unwrap_or("Newest")
+        let key = Self::ALL.iter().find(|(s, _)| *s == self).map(|(_, k)| *k).unwrap_or("newest");
+        crate::shared::files_in("sorts", key)
     }
 }
 
@@ -211,8 +212,8 @@ pub struct FilesView {
     pub import: Option<Import>,
     /// The path being renamed and its new name.
     pub rename: Option<(String, String)>,
-    /// The paths being moved and the folder they go to.
-    pub moving: Option<(Vec<String>, String)>,
+    /// The paths being moved and the folder picked for them ("" is the top).
+    pub moving: Option<(Vec<String>, Option<String>)>,
     pub delete: Vec<String>,
     pub new_folder: Option<String>,
     /// The last rename that went through, for the viewer to follow.
@@ -237,7 +238,10 @@ enum Act {
     Delete(Vec<String>),
 }
 
-const TABS: [&str; 3] = ["Files", "Images", "Videos"];
+fn tabs() -> [&'static str; 3] {
+    let t = |k| crate::shared::files_in("tabs", k);
+    [t("files"), t("images"), t("videos")]
+}
 
 pub fn ui(s: &mut Session, ui: &mut Ui, folder: &Path) {
     let c = w::p(ui);
@@ -251,7 +255,7 @@ pub fn ui(s: &mut Session, ui: &mut Ui, folder: &Path) {
                 ui.set_min_height(theme::TAP.1);
                 ui.label(RichText::new("Files").font(theme::semibold(theme::CHAT)));
                 ui.add_space(8.0);
-                if let Some(i) = w::segmented(ui, &TABS, v.tab) {
+                if let Some(i) = w::segmented(ui, &tabs(), v.tab) {
                     v.tab = i;
                     v.selected.clear();
                 }
@@ -266,15 +270,15 @@ pub fn ui(s: &mut Session, ui: &mut Ui, folder: &Path) {
                             delete_originals: true,
                         });
                     }
-                    if v.tab == 0 && w::secondary(ui, None, "New folder…", true).clicked() {
+                    if v.tab == 0 && w::secondary(ui, None, crate::shared::files("newFolder"), true).clicked() {
                         v.new_folder = Some(String::new());
                     }
                     w::combo("files-sort").selected_text(RichText::new(v.sort.label()).size(theme::META)).width(90.0).show_ui(ui, |ui| {
-                        for (s, l) in Sort::ALL {
-                            ui.selectable_value(&mut v.sort, s, l);
+                        for (s, _) in Sort::ALL {
+                            ui.selectable_value(&mut v.sort, s, s.label());
                         }
                     });
-                    w::search(ui, "files-search", &mut v.search, "Search files", 260.0)
+                    w::search(ui, "files-search", &mut v.search, crate::shared::files("search"), 260.0)
                         .on_hover_text("Finds files whose path has every word.");
                 });
             });
@@ -352,7 +356,7 @@ pub fn ui(s: &mut Session, ui: &mut Ui, folder: &Path) {
         } else {
             "the store".into()
         };
-        super::drop_hint(ui, &format!("Drop to import into {into}"), "sealed into the store");
+        super::drop_hint(ui, &format!("Drop to import into {into}"), "will be sealed into the store");
     }
 }
 
@@ -395,10 +399,7 @@ fn run(s: &mut Session, folder: &Path, a: Act) {
             let name = p.rsplit('/').next().unwrap_or(&p).to_string();
             v.rename = Some((p, name));
         }
-        Act::Move(paths) => {
-            let to = v.folder.clone();
-            v.moving = Some((paths, to));
-        }
+        Act::Move(paths) => v.moving = Some((paths, None)),
         Act::Delete(paths) => v.delete = paths,
     }
 }
@@ -461,7 +462,7 @@ fn rows(ui: &mut Ui, store: &Store, v: &mut FilesView, list: &[Entry]) -> Option
                     // ⋯ comes before the hover-only icons, so its id (and its open menu) holds.
                     let more = ui
                         .put(egui::Rect::from_center_size(egui::pos2(right - 24.0, rect.center().y), vec2(32.0, 32.0)), |ui: &mut Ui| {
-                            w::icon_button(ui, "more", "File actions")
+                            w::icon_button(ui, "more", crate::shared::files("actions"))
                         });
                     egui::Popup::menu(&more).show(|ui| {
                         act = act.take().or(entry_menu(ui, e));
@@ -516,14 +517,14 @@ fn entry_menu(ui: &mut Ui, e: &Entry) -> Option<Act> {
     if ui.button("Export…").clicked() {
         act = Some(Act::Export(one()));
     }
-    if ui.button("Copy path").clicked() {
+    if ui.button(crate::shared::files("copyPath")).clicked() {
         act = Some(Act::Copy(e.path.clone()));
     }
     ui.separator();
     if ui.button("Rename…").clicked() {
         act = Some(Act::Rename(e.path.clone()));
     }
-    if ui.button("Move to…").clicked() {
+    if ui.button(crate::shared::files("moveTo")).clicked() {
         act = Some(Act::Move(one()));
     }
     if ui.button(RichText::new("Delete…").color(c.danger)).clicked() {
@@ -558,7 +559,7 @@ fn selection_bar(ui: &mut Ui, c: &crate::theme::Palette, v: &mut FilesView) -> O
                         if w::danger_link(ui, &format!("Delete {}…", paths.len())).clicked() {
                             act = Some(Act::Delete(paths.clone()));
                         }
-                        if w::secondary(ui, None, "Move to…", true).clicked() {
+                        if w::secondary(ui, None, crate::shared::files("moveTo"), true).clicked() {
                             act = Some(Act::Move(paths.clone()));
                         }
                         if w::secondary(ui, None, "Export…", true).clicked() {
@@ -839,7 +840,14 @@ pub fn dialogs(s: &mut Session, ui: &mut Ui) {
     }
     if let Some((paths, to)) = v.moving.as_mut() {
         let mut done = None;
-        let all = folders(&store);
+        let parent = |p: &str| p.rsplit_once('/').map(|(d, _)| d.to_string()).unwrap_or_default();
+        // Where the items are now, when they share one folder.
+        let here = paths.first().map(|p| parent(p)).filter(|h| paths.iter().all(|p| parent(p) == *h));
+        let all: Vec<String> = std::iter::once(String::new())
+            .chain(folders(&store))
+            // Not where they already are, nor a folder into itself.
+            .filter(|f| here.as_ref() != Some(f) && !paths.iter().any(|p| f == p || f.starts_with(&format!("{p}/"))))
+            .collect();
         w::modal(ui, "move-files").show(ui.ctx(), |ui| {
             ui.set_width(420.0);
             let what = match paths.as_slice() {
@@ -847,18 +855,26 @@ pub fn dialogs(s: &mut Session, ui: &mut Ui) {
                 _ => format!("{} items", paths.len()),
             };
             w::heading(ui, &format!("Move {what}"), theme::CHAT);
+            if let Some(h) = &here {
+                ui.label(w::muted(ui, format!("In {}", if h.is_empty() { "Store" } else { h })));
+            }
             ScrollArea::vertical().max_height(260.0).auto_shrink([false, true]).show(ui, |ui| {
-                ui.selectable_value(to, String::new(), "Store");
+                if all.is_empty() {
+                    ui.label(w::muted(ui, "No other folder. Make one with New folder…"));
+                }
                 for f in &all {
-                    // A folder can't go into itself.
-                    if paths.iter().any(|p| f == p || f.starts_with(&format!("{p}/"))) {
-                        continue;
+                    let label = if f.is_empty() {
+                        RichText::new("Store")
+                    } else {
+                        RichText::new(f).family(egui::FontFamily::Monospace).size(theme::META)
+                    };
+                    if ui.selectable_label(to.as_ref() == Some(f), label).clicked() {
+                        *to = Some(f.clone());
                     }
-                    ui.selectable_value(to, f.clone(), RichText::new(f).family(egui::FontFamily::Monospace).size(theme::META));
                 }
             });
             w::actions(ui, |ui| {
-                if w::primary(ui, "Move", true).clicked() {
+                if w::primary(ui, "Move", to.is_some()).clicked() {
                     done = Some(true);
                 }
                 if w::cancel(ui) {
@@ -867,7 +883,7 @@ pub fn dialogs(s: &mut Session, ui: &mut Ui) {
             });
         });
         if let Some(ok) = done {
-            if ok {
+            if ok && let Some(to) = to.as_ref() {
                 for p in paths.iter() {
                     let name = p.rsplit('/').next().unwrap_or(p);
                     let target = if to.is_empty() { name.to_string() } else { format!("{to}/{name}") };
