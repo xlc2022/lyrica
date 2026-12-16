@@ -1,7 +1,8 @@
 # Brief: Project Maya as a host engine, for DeepSeek V4.1 Flash and GLM-5.3
 
-**Status:** The groundwork is merged (#1511). GLM-5.3's starter is in review.
-DeepSeek's starter waits for a 1214 build of Maya's own quant.
+**Status:** The groundwork is merged (#1511), and so are the GLM-5.3
+starters (#1537) and GLM 5.3 Flash Maya-L (#1540). DeepSeek's starter waits
+for a 1214 build of Maya's own quant. No Maya model has run on a GPU yet.
 
 Owner: the "Add Maya engine starters for Mystria" thread. Tests: the two-card
 Blackwell host (two RTX PRO 6000, 96 GB each, 96 GB of RAM, models on NVMe).

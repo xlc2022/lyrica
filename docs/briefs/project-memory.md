@@ -1,6 +1,7 @@
 # Brief: Memory as pages of cited lines
 
-**Status:** Agreed (2026-12-14); not built.
+**Status:** Agreed (2026-12-14). Parts 2 to 5 are merged (#1521, #1539,
+#1545). Parts 1 and 6, the eval runs, are not run yet (Handoff).
 **Thread:** Redesign Lyrica's memory recall (design, Fable). Build threads
 (Opus) take the parts in "Build plan".
 **Review:** PR review for each part (the store, migrations, sleep, the

@@ -551,8 +551,9 @@ Lyrica runs on a mixture of models: DeepSeek 4.1 Flash, GLM 5.3 Flash, Qwen
 3.8 27B and Qwen 3.8 Flash Next.
 
 - **Cloud:** through OpenRouter.
-- **Local:** through LM Studio or KoboldCpp. The Qwen models and a local
-  copy of DeepSeek run there.
+- **Local:** through model hosts, or an OpenAI-compatible server such as
+  LM Studio or KoboldCpp. The Qwen models and a local copy of DeepSeek run
+  there.
 
 **Lyrica Local** (`local/`, [local/README.md](local/README.md)) is a
 second client for model hosts that runs without lyricad: a native Linux
@@ -882,7 +883,7 @@ frequently need two or more tries.
 **What a removed turn removes.** The harness deletes the entries of the
 turn as it deletes forgotten entries.
 
-- Notes that were written in those turns go too. Sleep and search never get
+- Lines that were written in those turns go too. Sleep and search never get
   them. Pages that already use them are marked for a rewrite.
 - The harness stops and forgets subagents that started in those turns.
 - The harness deletes child threads that those turns started.

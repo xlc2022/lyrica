@@ -9,6 +9,10 @@ for review and merging, see
 
 ## Where things are
 
+Read [docs/architecture.md](docs/architecture.md) after this guide. It is
+the map of the code: the parts, how they connect, where data and secrets
+are kept, and which files to read first for each area.
+
 | Folder | What it holds | Its doc |
 | --- | --- | --- |
 | `core/` | Keys, users, encrypted stores, migrations, the sandbox | `core/README.md`, [docs/memory.md](docs/memory.md), [docs/workspace.md](docs/workspace.md) |
@@ -16,7 +20,7 @@ for review and merging, see
 | `daemon/` | `lyricad`: the HTTP API, routes, web access, install scripts | [docs/daemon.md](docs/daemon.md) |
 | `web/` | The web interface and its Playwright tests (`web/e2e/`) | [docs/web.md](docs/web.md), [docs/ux.md](docs/ux.md) |
 | `host/` | The model host stack | `host/README.md`, [docs/models.md](docs/models.md) |
-| `nix/` | The NixOS module | the guides in `docs/guides/` |
+| `nix/` | The NixOS modules: `lyricad`, the model host, Lyrica Local, optional services | [docs/daemon.md](docs/daemon.md#on-nixos), the guides in `docs/guides/` |
 | `local/` | Lyrica Local, the desktop client for model hosts (Rust) | [local/README.md](local/README.md) |
 | `persona/` | Lyrica's persona seed files | [docs/sleep.md](docs/sleep.md) for what sleep writes |
 | `evals/` | Continuity scenarios | |
@@ -86,9 +90,9 @@ reading them whole.
   unencrypted: no logs of message text, no temp files, no fixtures copied
   from real data.
 - **Docs never drift.** Agents learn this repo from its docs. A change
-  updates every doc it makes stale (its component doc, the contracts,
-  DESIGN, docs/ux.md, the guides, a brief that describes it) in the same
-  PR. Docs describe what exists, plainly and briefly; plans go in briefs.
+  updates every doc it makes stale (its component doc, the architecture
+  map, the contracts, DESIGN, docs/ux.md, the guides, a brief that
+  describes it) in the same PR. Docs describe what exists, plainly and briefly; plans go in briefs.
   If a doc and the code disagree, the PR isn't done, and a missing doc
   update blocks review. Whoever notices drift anywhere fixes it in a small
   docs PR or tells the thread that owns the doc.
