@@ -992,6 +992,33 @@ export class Scheduler {
     await this.unload(l);
   }
 
+  /**
+   * Unloads the model once no request runs on it, so its server's memory (a
+   * llama.cpp server's slots and RAM prompt cache, vLLM's prefix cache) goes
+   * with it: a client's forget (API.md, "Forget"). A model not loaded, or
+   * loading afresh, holds nothing to forget. Gives up after `limitMs`.
+   */
+  async unloadWhenIdle(id: string, limitMs = 10 * 60_000): Promise<boolean> {
+    const until = this.now() + limitMs;
+    for (;;) {
+      const l = this.loaded.get(id);
+      if (!l || !l.ready) return true;
+      if (l.active === 0) {
+        await this.unload(l);
+        this.kick();
+        return true;
+      }
+      if (this.now() > until) return false;
+      await new Promise((r) => setTimeout(r, 500));
+    }
+  }
+
+  /** A loaded model's server address, or null: for a call that must not load it. */
+  urlIfLoaded(model: TextModel): string | null {
+    const l = this.loaded.get(model.id);
+    return l?.ready ? this.backend(model).url(model) : null;
+  }
+
   /** Loads under way, by model: how to stop each, and when it has. */
   private readonly loads = new Map<string, { abort: AbortController; stopped: Promise<void> }>();
 

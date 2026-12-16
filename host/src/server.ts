@@ -246,7 +246,7 @@ export class Host {
     }
     // /v1 carries prompts: only a paired Lyrica server may use it.
     if (pathname.startsWith("/v1/") && access !== "client") throw refused("Only a paired Lyrica server can use /v1.");
-    if (this.runtime && (await this.runtime.route(req, res, pathname, method))) return;
+    if (this.runtime && (await this.runtime.route(req, res, pathname, method, access === "client" ? this.clientFingerprint(req) : null))) return;
     if (pathname === "/host/v1/text-starters" && method === "GET") return sendJson(res, 200, { starters: await this.textStarters() });
     const starter = pathname.match(/^\/host\/v1\/text-starters\/([a-z0-9.-]{1,80})\/download$/);
     if (starter && method === "POST" && this.downloads) {

@@ -186,6 +186,30 @@ describe("routing /v1 to the model servers", () => {
     return pair(s.tls, s.me, code);
   }
 
+  it("forgets a client's chats by unloading each model that served them, once idle", async () => {
+    const s = await stack();
+    const pinned = await paired(s);
+    const id = "lyrica/huggingface/Qwen/Qwen3-8B-GGUF/Qwen3-8B-Q4_K_M.gguf";
+    const forget = () => call({ port: s.tls, path: "/host/v1/forget", method: "POST", identity: s.me, pinned, body: {} });
+    // Nothing served yet: nothing to unload.
+    expect((await forget()).status).toBe(202);
+    await call({ port: s.tls, path: "/v1/chat/completions", identity: s.me, pinned, body: { model: id, messages: [{ role: "user", content: MARKER }] } });
+    expect(s.router.status.get(id)).toBe("loaded");
+    // Only what the request names is taken: a field is refused.
+    expect((await call({ port: s.tls, path: "/host/v1/forget", method: "POST", identity: s.me, pinned, body: { all: true } })).status).toBe(400);
+    expect((await forget()).status).toBe(202);
+    await expect.poll(() => s.router.status.get(id)).toBe("unloaded");
+    expect(s.host.runtime!.scheduler.placement(id)).toBeNull();
+    // The log says how many, never what.
+    await expect.poll(() => s.lines.some((l) => l.includes('"event":"forgot"'))).toBe(true);
+    expect(s.lines.join("\n")).not.toContain(MARKER);
+    // Loaded again by the next chat, which a second forget unloads again; a forget after it has nothing left.
+    await call({ port: s.tls, path: "/v1/chat/completions", identity: s.me, pinned, body: { model: id, messages: [{ role: "user", content: "x" }] } });
+    expect(s.router.status.get(id)).toBe("loaded");
+    await forget();
+    await expect.poll(() => s.router.status.get(id)).toBe("unloaded");
+  });
+
   it("loads the model, streams the answer and counts tokens, with no text in logs or on disk", async () => {
     const s = await stack();
     const pinned = await paired(s);
