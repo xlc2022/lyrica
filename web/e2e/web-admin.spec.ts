@@ -4564,6 +4564,42 @@ async function serveDashboard(page: Page, responses: Record<string, unknown>) {
   return writes;
 }
 
+test("the host dashboard lists its models folders, a drive that isn't mounted and duplicate files, and downloads into a picked folder", async ({ page }) => {
+  const T = 2 ** 40;
+  const shot = async (name: string) => { if (process.env.SCREENSHOTS) await page.screenshot({ path: `${process.env.SCREENSHOTS}/dashboard-folders-${name}-${page.viewportSize()!.width}.png`, fullPage: true }); };
+  const writes = await serveDashboard(page, {
+    "/host/v1/status": {
+      state: "running", gpus: [{ index: 0, name: "GPU", vram: { total: 2 ** 35, used: 0 }, settings: { servers: [] }, models: [], queue: { chat: 0, image: 0, background: 0 } }], servers: [],
+      modelsFolder: { path: "/srv/models", free: T / 2 },
+      modelsFolders: [
+        { name: "Main", path: "/srv/models", free: T / 2, size: T },
+        { name: "nvme2", path: "/mnt/nvme2/models", free: 1.5 * T, size: 2 * T },
+        { name: "nvme3", path: "/mnt/nvme3/models", free: null, size: null, unmounted: true },
+      ],
+      duplicates: [{ path: "lyrica/huggingface/org/repo/model.gguf", folders: ["Main", "nvme2"] }],
+    },
+  });
+  await page.goto("https://host.test/#overview");
+  await expect(page.locator("#facts")).toContainText("models folders /srv/models +2");
+  const banner = page.locator("#problems");
+  await expect(banner).toContainText("Models folder nvme3 not mounted at /mnt/nvme3/models. Mount the drive, then restart the host.");
+  await expect(banner).toContainText("1 file is in two folders: Main's copy is used. Delete one copy of each.");
+  await banner.getByRole("button", { name: "Show files" }).click();
+  await expect(banner.locator(".dups")).toHaveText("lyrica/huggingface/org/repo/model.gguf in Main and nvme2");
+  await expect(page.locator(".tile").filter({ hasText: "Models folders" })).toContainText("nvme3 not mounted");
+  await shot("overview");
+  await noHorizontalScroll(page);
+
+  await page.goto("https://host.test/#download-text");
+  await page.getByRole("button", { name: "Link" }).click();
+  await page.getByLabel("Folder").selectOption("nvme2");
+  await page.getByLabel("Link").fill("https://example.com/model.gguf");
+  const sent = page.waitForRequest((r) => r.method() === "POST" && r.url().endsWith("/host/v1/downloads"));
+  await page.getByRole("button", { name: "Download" }).click();
+  expect((await sent).postDataJSON()).toEqual({ source: "url", url: "https://example.com/model.gguf", folder: "nvme2" });
+  expect(writes).toContain("/host/v1/downloads");
+});
+
 test("the model host drawer takes keyboard focus and saves a model's context and batch size", async ({ page }) => {
   const id = "studio-chat.gguf";
   const config = { contextLength: 32768, batchSize: 512 };

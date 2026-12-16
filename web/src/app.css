@@ -605,7 +605,7 @@ button.jump-latest { background: var(--panel); box-shadow: 0 2px 12px rgb(0 0 0 
 .drawer select { border-color: transparent; background-color: var(--tool); text-overflow: ellipsis; }
 .drawer select:hover:enabled { border-color: var(--edge); }
 /* A host's models folders in its Edit drawer: name, free space and Remove on one line, the path under them. */
-.folders { display: grid; gap: 10px; }
+.folders { display: grid; gap: 16px; }
 .folder-row { display: grid; grid-template-columns: minmax(0, 1fr) auto var(--tap); gap: 4px 6px; align-items: center; }
 .folder-row .folder-path { grid-column: 1 / -1; }
 .folder-main { font-size: 14px; padding-left: 2px; }
