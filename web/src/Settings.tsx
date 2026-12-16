@@ -13,12 +13,12 @@ import { mullvadHint } from "./WebSearch.tsx";
 import { Icon } from "./icons.tsx";
 import { agentName } from "./name.ts";
 import { aboveParent, modeOrder, MODES, parentLine } from "./Modes.tsx";
-import { LANGUAGES, TASK_WORD, VoiceDrawer } from "./ModelsFrame.tsx";
+import { LANGUAGES, VoiceDrawer } from "./ModelsFrame.tsx";
 import SHARED_UI from "./shared.json";
 import type { ShellContext } from "./Shell.tsx";
 import { DrawerClose, DrawerMenu, ErrorText, Switch, useAction, useDismiss, useInView, useLoad } from "./ui.tsx";
 
-export const TASK_LABELS: Record<ThreadTask, string> = TASK_WORD;
+export const TASK_LABELS: Record<ThreadTask, string> = SHARED_UI.tasks;
 /** The drawer's Models section after Conversation, Thinking and Fallback: its two quiet groups. */
 const HELPER_TASKS: readonly ThreadTask[] = ["subagent.cheap", "subagent.strong", "title", "watching"];
 const MEDIA_TASKS: readonly ThreadTask[] = ["image.fast", "image.create", "image.edit", "image.translate", "image.upscale", "video", "speech.transcribe", "speech.speak"];
