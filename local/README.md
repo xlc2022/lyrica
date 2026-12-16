@@ -142,7 +142,7 @@ for the limits of cleanup.
 | `src/store.rs` | The sealed store |
 | `src/state.rs` | Settings, hosts, chats and the file index on top of the store |
 | `src/tls.rs`, `src/pairing.rs`, `src/host.rs` | Pinned mutual TLS, pairing, the host client |
-| `src/agent.rs`, `src/tools.rs` | The chat loop and its tools (list, read, search, write, edit, run, image) |
+| `src/agent.rs`, `src/tools.rs` | The chat loop and its tools (list, read, search, write, edit, run, image, read_text and translate; the last two need an Image translation model and do what the web agent's `image` tool's read and translate actions do, `extension/src/images.ts`) |
 | `src/sandbox.rs` | Landlock for the app, the command helper and its namespaces |
 | `src/theme.rs`, `src/icons.rs` | The web's tokens, fonts and icons |
 | `src/shared.rs` | The words shared with the web (`web/src/shared.json`) |
@@ -185,10 +185,13 @@ The web interface is the reference. Three things hold the client to it:
 | Sidebar: name, New chat, views, chats, row menu | `ui/mod.rs` | `web/src/Shell.tsx` (sidebar, thread menu) |
 | Chat header: title, model picker, Chat actions | `ui/chat.rs` | `web/src/Thread.tsx` header, `ModelBadge` in `web/src/Settings.tsx` |
 | Thinking | `ui/chat.rs` | Thinking in `ThreadSettings`, `web/src/Settings.tsx` |
-| Messages, Markdown, code blocks | `ui/chat.rs`, `ui/markdown.rs` | `web/src/Messages.tsx`, `web/src/CodeBlock.tsx` |
+| Messages, Markdown, code blocks with Copy, inline pictures | `ui/chat.rs`, `ui/markdown.rs` | `web/src/Messages.tsx`, `web/src/CodeBlock.tsx`, `web/src/CopyButton.tsx`, `.inline-img` in `web/src/app.css` |
+| Message actions: Copy, Edit, Regenerate | `ui/chat.rs` | `MessageActions` in `web/src/Rewind.tsx` |
+| Call line under a working reply | `ui/chat.rs` | `callLine` in `web/src/CallStats.tsx` |
+| Context N% | `ui/chat.rs` | `web/src/ContextMeter.tsx` (no compaction: the chat stops at 95%) |
 | Thinking and tool-call folds | `ui/chat.rs` | the marker in `web/src/Messages.tsx` |
 | Run approval card | `ui/chat.rs` | `PermissionPrompt` in `web/src/Messages.tsx` |
-| Message box, Send, Stop, attach | `ui/chat.rs` | `web/src/Composer.tsx` |
+| Message box, Send, Stop, attach, queued follow-ups | `ui/chat.rs` | `web/src/Composer.tsx` (no Steer now) |
 | Settings drawer | `ui/settings.rs` | `DrawerClose`, `DrawerForm` in `web/src/ui.tsx` |
 | Settings → Models (a model per task) | `ui/settings.rs` | Models → Tasks, `web/src/Models.tsx`; `TaskSelect` in `web/src/Settings.tsx` |
 | Settings → Hosts, state words | `ui/settings.rs` | Hosts and endpoints, `stateOf` in `web/src/Models.tsx` |
@@ -201,7 +204,7 @@ The web interface is the reference. Three things hold the client to it:
 | Translate view | `ui/translate.rs` | Client only (the web translates through the agent's image tool, `extension/src/images.ts`) |
 | Unlock, Lock, Change passphrase…, Import…, Export… | `ui/mod.rs`, `ui/settings.rs`, `ui/files.rs` | Client only (the sealed store) |
 | Run approval, Ask \| Allow | `ui/settings.rs` | Client only (the web's permission modes cover more tools) |
-| System prompt… | `ui/mod.rs` | Client only |
+| System prompt…, Settings → Models → System prompt | `ui/mod.rs`, `ui/settings.rs` | Client only |
 
 ## Checks
 

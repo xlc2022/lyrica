@@ -2,6 +2,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { ContextInfo, PaceInfo } from "./api.ts";
 import { shortTime, useDismiss, useInView } from "./ui.tsx";
+import SHARED_UI from "./shared.json";
 
 type PartName = ContextInfo["parts"][number]["name"];
 
@@ -51,7 +52,7 @@ export function ContextFact({ context, footer, opener }: {
   return (
     <span className="picker-anchor" ref={anchor}>
       <button type="button" className="link" aria-haspopup="dialog" aria-expanded={open} onClick={() => setOpen(!open)}>
-        Context <span className="num ctx-pct" data-level={contextLevel(context.percent)}>{context.percent}%</span> <span className="caret" aria-hidden="true">▾</span>
+        {SHARED_UI.context.label} <span className="num ctx-pct" data-level={contextLevel(context.percent)}>{context.percent}%</span> <span className="caret" aria-hidden="true">▾</span>
       </button>
       {open && (
         <div className="picker ctx-pop" role="dialog" aria-label="Context">

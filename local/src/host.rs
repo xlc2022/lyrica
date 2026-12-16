@@ -158,7 +158,27 @@ pub enum Delta {
         prompt: u64,
         completion: u64,
     },
+    /// llama.cpp's counts while it reads and writes (`return_progress`,
+    /// `timings_per_token`): numbers only, never text.
+    Stats(Stats),
     Finish(String),
+}
+
+/// What a server says of a request as it runs; each field only where it says.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Stats {
+    /// The whole prompt in tokens.
+    pub prompt: Option<u64>,
+    /// The prompt's tokens taken from the server's cache.
+    pub cached: Option<u64>,
+    /// Of the prompt's new tokens, how many are read so far.
+    pub read: Option<u64>,
+    /// Prompt tokens read per second.
+    pub read_rate: Option<f64>,
+    /// Tokens written so far.
+    pub output: Option<u64>,
+    /// Tokens written per second.
+    pub output_rate: Option<f64>,
 }
 
 impl Host {
@@ -339,6 +359,30 @@ pub fn parse_chunk(v: &Value) -> Vec<Delta> {
         if let Some(f) = choice["finish_reason"].as_str() {
             out.push(Delta::Finish(f.to_string()));
         }
+    }
+    let mut stats = Stats::default();
+    let p = &v["prompt_progress"];
+    // llama.cpp: `processed` counts the cached tokens too, and `time_ms` runs from the read's start.
+    if let (Some(total), Some(processed)) = (p["total"].as_u64(), p["processed"].as_u64()) {
+        let cache = p["cache"].as_u64().unwrap_or(0);
+        let read = processed.saturating_sub(cache);
+        stats.prompt = Some(total);
+        stats.cached = Some(cache);
+        stats.read = Some(read);
+        stats.read_rate = p["time_ms"].as_f64().filter(|ms| *ms > 0.0 && read > 0).map(|ms| read as f64 * 1000.0 / ms);
+    }
+    let t = &v["timings"];
+    if let Some(n) = t["predicted_n"].as_u64().filter(|n| *n > 0) {
+        stats.output = Some(n);
+        stats.output_rate = t["predicted_per_second"].as_f64().filter(|r| *r > 0.0);
+    }
+    if t.is_object() {
+        stats.read_rate = stats.read_rate.or(t["prompt_per_second"].as_f64().filter(|r| *r > 0.0));
+        stats.cached = stats.cached.or(t["cache_n"].as_u64());
+        stats.read = stats.read.or(t["prompt_n"].as_u64());
+    }
+    if stats != Stats::default() {
+        out.push(Delta::Stats(stats));
     }
     if let Some(u) = v.get("usage").filter(|u| u.is_object()) {
         out.push(Delta::Usage {
@@ -537,8 +581,10 @@ mod tests {
                 json(json!({ "name": "fake-host", "state": "running" }))
             } else if line.starts_with("GET /host/v1/models") {
                 json(json!({ "models": [
-                    { "id": "lyrica/huggingface/Qwen/Qwen4-35B-A3B-GGUF/Qwen4-35B-A3B-Q4_K_M.gguf", "kind": "chat",
-                      "capabilities": { "tools": true, "vision": true, "reasoning": ["off", "low", "medium", "high"] } },
+                    { "id": "lyrica/huggingface/Qwen/Qwen4-35B-A3B-GGUF/Qwen4-35B-A3B-Q4_K_M.gguf", "kind": "chat", "server": "llamacpp",
+                      "contextLength": 32768,
+                      "capabilities": { "tools": true, "vision": true, "reasoning": ["off", "low", "medium", "high"],
+                        "efforts": { "low": "low", "medium": "high", "high": "xhigh" } } },
                     { "id": "lyrica/huggingface/Qwen/Qwen3-8B-GGUF/Qwen3-8B-Q4_K_M.gguf", "kind": "chat",
                       "capabilities": { "tools": true, "vision": false, "reasoning": ["off", "on"] } },
                     { "id": "lyrica/huggingface/Qwen/Qwen3-Embedding-0.6B-GGUF/Qwen3-Embedding-0.6B-Q8_0.gguf", "kind": "embedding", "capabilities": {} },
@@ -554,7 +600,15 @@ mod tests {
                 let chunk =
                     |delta: serde_json::Value, finish: Option<&str>| json!({ "choices": [{ "delta": delta, "finish_reason": finish }] });
                 let system = req["messages"][0]["content"].as_str().unwrap_or("");
-                let chunks = if system.starts_with("Translate") {
+                let chunks = if last["content"].to_string().contains("snippet") {
+                    vec![
+                        chunk(
+                            json!({ "content": "Run it with:\n\n```sh\ncargo test --quiet\n```\n\nThe page it reads:\n\n![lighthouse](lighthouse.png)" }),
+                            Some("stop"),
+                        ),
+                        json!({ "choices": [], "usage": { "prompt_tokens": 26100, "completion_tokens": 40 } }),
+                    ]
+                } else if system.starts_with("Translate") {
                     vec![chunk(
                         json!({ "content": "[{\"line\": 1, \"to\": \"Lighthouse\"}, {\"line\": 2, \"to\": \"Dusk\"}]" }),
                         Some("stop"),
@@ -635,11 +689,23 @@ mod tests {
             fast_images: None,
             quality_images: None,
             image_edits: None,
+            image_translation: None,
+            vision: None,
         };
         let chat = crate::store::Vault::new_id();
         let first = Record::user("What's in the folder?", vec![]);
         store.vault.append_chat(&chat, &first).unwrap();
-        let turn = Turn { chat: chat.clone(), host, model: "m".into(), system: String::new(), effort: None, tools: true, vision: false };
+        let turn = Turn {
+            chat: chat.clone(),
+            host,
+            model: "m".into(),
+            system: String::new(),
+            effort: None,
+            tools: true,
+            vision: false,
+            llama: false,
+            opens_thinking: false,
+        };
         let errors = std::sync::Mutex::new(Vec::new());
         agent::run(turn, store.clone(), vec![first], tools, |e| {
             if let Event::Error(e) = e {

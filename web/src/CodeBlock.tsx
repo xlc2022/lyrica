@@ -2,6 +2,7 @@
 import type { ComponentProps } from "react";
 import type { ExtraProps } from "react-markdown";
 import { CopyButton } from "./CopyButton.tsx";
+import SHARED_UI from "./shared.json";
 
 type Node = NonNullable<ExtraProps["node"]>;
 type Child = Node["children"][number];
@@ -28,7 +29,7 @@ export function CodeBlock({ node, children }: ComponentProps<"pre"> & ExtraProps
     <div className="code-block">
       <div className="code-head">
         {lang && <span className="code-lang">{lang}</span>}
-        <CopyButton text={text} label="Copy" ariaLabel="Copy code" className="code-copy" />
+        <CopyButton text={text} label={SHARED_UI.messages.copy} ariaLabel={SHARED_UI.messages.copyCode} className="code-copy" />
       </div>
       <pre>{children}</pre>
     </div>
