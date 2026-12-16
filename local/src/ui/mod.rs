@@ -587,8 +587,9 @@ impl App {
             let c = w::p(ui);
             w::modal(ui, "delete-chat").show(ui.ctx(), |ui| {
                 ui.set_width(360.0);
+                let title = s.store.state().chats.iter().find(|m| m.id == id).map(|m| m.title.clone()).unwrap_or_default();
                 w::heading(ui, "Delete chat?", theme::CHAT);
-                ui.label(w::muted(ui, "Its messages are erased from the store. Files stay."));
+                ui.label(w::muted(ui, format!("{title}'s messages are deleted for good. Files stay. This can't be undone.")));
                 w::actions(ui, |ui| {
                     let b = egui::Button::new(RichText::new("Delete").color(egui::Color32::WHITE).font(theme::semibold(theme::BODY)))
                         .stroke(egui::Stroke::NONE)

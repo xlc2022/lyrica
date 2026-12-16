@@ -48,6 +48,9 @@ pub struct Settings {
     pub task_names: BTreeMap<String, String>,
     #[serde(default)]
     pub run_approval: RunApproval,
+    /// The system prompt each new chat starts with (Settings → Models).
+    #[serde(default)]
+    pub system_prompt: String,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]

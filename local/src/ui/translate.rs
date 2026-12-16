@@ -111,7 +111,7 @@ async fn translate_lines(host: &Host, model: &str, lines: &[Line], language: &st
     let answer = ask(host, model, json!([{ "role": "system", "content": rule }, { "role": "user", "content": numbered }])).await?;
     let got = parse_translations(&answer);
     if got.is_empty() {
-        anyhow::bail!("The Conversation model's answer wasn't the asked list.");
+        anyhow::bail!("No line list in the model's answer.");
     }
     Ok(got)
 }
@@ -230,7 +230,7 @@ fn start(s: &mut Session, rt: &tokio::runtime::Runtime, waker: &Waker, reread: b
                     letter(&lines).await?.0
                 }
                 Err(e) if e.downcast_ref::<HostError>().is_some_and(|h| h.code == "not_found") => {
-                    anyhow::bail!("The host let go of the scan (15 minutes). Translate again.")
+                    anyhow::bail!("Scan expired after 15 minutes. Translate again.")
                 }
                 Err(e) => return Err(e),
             };

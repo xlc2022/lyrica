@@ -209,6 +209,28 @@ impl Vault {
         Ok(())
     }
 
+    /// Keeps a chat's first `keep` records and drops the rest (Regenerate,
+    /// Edit). Each record stays sealed under its own place, so what is kept
+    /// opens as before; the rest is cut from the file's end.
+    pub fn truncate_chat(&self, id: &str, keep: usize) -> Result<()> {
+        let chats = self.dir.open_dir("chats")?;
+        let name = Self::chat_name(id)?;
+        if !chats.exists(&name) {
+            return Ok(());
+        }
+        let bytes = chats.read(&name)?;
+        let (mut at, mut n) = (0usize, 0usize);
+        while n < keep && at < bytes.len() {
+            let len = u32::from_le_bytes(bytes.get(at..at + 4).ok_or_else(|| anyhow!("A chat file is cut short."))?.try_into()?) as usize;
+            at += 4 + len;
+            n += 1;
+        }
+        let f = chats.open_with(&name, cap_std::fs::OpenOptions::new().write(true))?;
+        f.set_len(at.min(bytes.len()) as u64)?;
+        f.sync_data()?;
+        Ok(())
+    }
+
     fn read_chat_raw(&self, id: &str) -> Result<Vec<Zeroizing<Vec<u8>>>> {
         let chats = self.dir.open_dir("chats")?;
         let name = Self::chat_name(id)?;
@@ -360,6 +382,22 @@ mod tests {
     }
 
     const PASS: &str = "correct horse battery";
+
+    /// Regenerate and Edit cut a chat back: what is kept still opens, and
+    /// what comes after it is sealed in the cut records' places.
+    #[test]
+    fn a_chat_cut_back_keeps_its_start_and_takes_new_records() {
+        let (_t, dir) = temp();
+        let v = Vault::create(dir, PASS).unwrap();
+        let id = Vault::new_id();
+        for t in ["one", "two", "three"] {
+            v.append_chat(&id, &serde_json::json!({ "text": t })).unwrap();
+        }
+        v.truncate_chat(&id, 1).unwrap();
+        v.append_chat(&id, &serde_json::json!({ "text": "two again" })).unwrap();
+        let got: Vec<serde_json::Value> = v.read_chat(&id).unwrap();
+        assert_eq!(got.iter().map(|r| r["text"].as_str().unwrap()).collect::<Vec<_>>(), ["one", "two again"]);
+    }
 
     #[test]
     fn a_chat_round_trips_and_none_of_its_text_is_on_disk() {

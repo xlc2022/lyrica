@@ -1,15 +1,21 @@
 //! GitHub Markdown drawn as prose (docs/ux.md, "Tables and other Markdown
 //! in a message"): bold in Plex SemiBold, lists with their markers on the
 //! text's first line, code coloured as the viewer colours it, tables, task
-//! lists and quotes. Raw HTML shows as its text and pictures as their alt
-//! text: nothing is fetched or read from disk.
+//! lists and quotes. Raw HTML shows as its text. A picture in the store
+//! shows inline, as the web's (at most 420 by 320 px, a click opens it);
+//! any other picture shows as its alt text: nothing is fetched.
 
 use egui::text::{LayoutJob, TextFormat};
 use egui::{Align, FontFamily, FontId, Layout, RichText, Sense, Stroke, Ui, Vec2};
 use pulldown_cmark::{Alignment, CodeBlockKind, Event, HeadingLevel, Options, Parser, Tag, TagEnd};
 use std::ops::Range;
 
+use crate::state::Store;
 use crate::theme::{self, Palette};
+
+/// Where a picture's path is looked up: the store, and the path of the file
+/// the text is in (`""` for a chat), which relative paths start from.
+pub type Pictures<'a> = Option<(&'a Store, &'a str)>;
 
 /// A table cell laid out, with its links.
 type Cell = (std::sync::Arc<egui::Galley>, Vec<(Range<usize>, String)>);
@@ -60,13 +66,16 @@ struct State<'a> {
     code: Option<(String, String)>,
     table: Option<Table>,
     in_image: bool,
+    /// The picture being read was drawn, so its alt text is left out.
+    drawn: bool,
+    pics: Pictures<'a>,
     blocks: usize,
     item_open: bool,
     clicked: Option<String>,
 }
 
 /// Draws `text`; returns the target of a link the user clicked.
-pub fn show(ui: &mut Ui, c: &Palette, text: &str, size: f32) -> Option<String> {
+pub fn show(ui: &mut Ui, c: &Palette, text: &str, size: f32, pics: Pictures) -> Option<String> {
     let mut opts = Options::empty();
     opts.insert(Options::ENABLE_TABLES | Options::ENABLE_STRIKETHROUGH | Options::ENABLE_TASKLISTS);
     let mut s = State {
@@ -82,6 +91,8 @@ pub fn show(ui: &mut Ui, c: &Palette, text: &str, size: f32) -> Option<String> {
         code: None,
         table: None,
         in_image: false,
+        drawn: false,
+        pics,
         blocks: 0,
         item_open: false,
         clicked: None,
@@ -114,6 +125,9 @@ impl State<'_> {
     }
 
     fn push(&mut self, text: &str) {
+        if self.in_image && self.drawn {
+            return;
+        }
         let c = self.c;
         let mut f = TextFormat::simple(self.font(), if self.quote > 0 { c.muted } else { c.fg });
         f.italics = self.inline.emphasis;
@@ -275,7 +289,21 @@ impl State<'_> {
                     self.href.push(dest_url.to_string());
                     self.inline.link = true;
                 }
-                Tag::Image { .. } => self.in_image = true,
+                Tag::Image { dest_url, .. } => {
+                    self.in_image = true;
+                    self.drawn = false;
+                    if let Some((store, from)) = self.pics
+                        && let Some(p) = super::html::resolve(from, &dest_url)
+                        && let Some(img) = super::viewer::image(ui, store, &p)
+                    {
+                        self.flush(ui);
+                        self.gap(ui, false);
+                        if picture(ui, self.c, img, &p, self.indent()) {
+                            self.clicked = Some(dest_url.to_string());
+                        }
+                        self.drawn = true;
+                    }
+                }
                 _ => {}
             },
             Event::End(end) => match end {
@@ -317,7 +345,10 @@ impl State<'_> {
                     self.href.pop();
                     self.inline.link = !self.href.is_empty();
                 }
-                TagEnd::Image => self.in_image = false,
+                TagEnd::Image => {
+                    self.in_image = false;
+                    self.drawn = false;
+                }
                 _ => {}
             },
             Event::Text(t) => self.push(&t),
@@ -367,19 +398,62 @@ fn paragraph(ui: &mut Ui, c: &Palette, run: Run) -> Option<String> {
     if r.clicked() { r.interact_pointer_pos().and_then(at) } else { None }
 }
 
+/// A store picture inline, as the web's `.inline-img`; true when clicked.
+fn picture(ui: &mut Ui, c: &Palette, img: egui::Image<'static>, path: &str, indent: f32) -> bool {
+    ui.horizontal_top(|ui| {
+        ui.add_space(indent);
+        let max = Vec2::new(ui.available_width().min(420.0) - 2.0, 320.0);
+        let r = egui::Frame::new()
+            .fill(c.tool)
+            .stroke(Stroke::new(1.0, c.line))
+            .corner_radius(8)
+            .inner_margin(1)
+            .show(ui, |ui| ui.add(img.fit_to_original_size(1.0).max_size(max).corner_radius(7).sense(Sense::click())))
+            .inner;
+        if r.hovered() {
+            ui.ctx().set_cursor_icon(egui::CursorIcon::ZoomIn);
+        }
+        r.on_hover_text(path).clicked()
+    })
+    .inner
+}
+
+/// A fenced block as the web's `.code-block`: its language and Copy in a
+/// strip along the top, the code under it scrolling sideways.
 fn code_block(ui: &mut Ui, c: &Palette, code: &str, lang: &str, indent: f32) {
+    // Copied without the parser's last newline: pasted into a terminal, it would run the command.
     let code = code.strip_suffix('\n').unwrap_or(code);
     ui.horizontal_top(|ui| {
         ui.add_space(indent);
-        egui::Frame::new().fill(c.tool).corner_radius(theme::CONTROL_RADIUS).inner_margin(egui::Margin::same(10)).show(ui, |ui| {
-            ui.set_width(ui.available_width());
-            let theme = super::viewer::code_theme(ui, c);
-            let job =
-                egui_extras::syntax_highlighting::highlight(ui.ctx(), ui.style(), &theme, code, if lang.is_empty() { "txt" } else { lang });
-            egui::ScrollArea::horizontal().id_salt(ui.next_auto_id()).show(ui, |ui| {
-                ui.add(egui::Label::new(job).extend().selectable(true));
+        egui::Frame::new()
+            .fill(c.tool)
+            .stroke(Stroke::new(1.0, c.line))
+            .corner_radius(8)
+            .inner_margin(egui::Margin { left: 12, right: 4, top: 4, bottom: 10 })
+            .show(ui, |ui| {
+                ui.set_width(ui.available_width());
+                ui.vertical(|ui| {
+                    ui.horizontal(|ui| {
+                        if !lang.is_empty() {
+                            ui.label(RichText::new(lang).family(FontFamily::Monospace).size(theme::CAPTION).color(c.muted));
+                        }
+                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                            crate::ui::widgets::copy_button(ui, ("code", code), code, "Copy").on_hover_text("Copy code");
+                        });
+                    });
+                    let theme = super::viewer::code_theme(ui, c);
+                    let job = egui_extras::syntax_highlighting::highlight(
+                        ui.ctx(),
+                        ui.style(),
+                        &theme,
+                        code,
+                        if lang.is_empty() { "txt" } else { lang },
+                    );
+                    egui::ScrollArea::horizontal().id_salt(ui.next_auto_id()).show(ui, |ui| {
+                        ui.add(egui::Label::new(job).extend().selectable(true));
+                    });
+                });
             });
-        });
     });
 }
 
@@ -478,6 +552,8 @@ mod tests {
                 code: None,
                 table: None,
                 in_image: false,
+                drawn: false,
+                pics: None,
                 blocks: 0,
                 item_open: false,
                 clicked: None,
