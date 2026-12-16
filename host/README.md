@@ -580,7 +580,9 @@ host/install.sh --models /srv/models --models-extra nvme2=/mnt/nvme2/models --mo
 - The extra folders mount read-only at `/models-extra/<n>` in every
   service that reads models (`compose.folders.yaml`, which install.sh
   writes), and their `lyrica/` read-write in the download service.
-- install.sh writes a marker, `lyrica/.lyrica-folder`, into each. A drive
+- install.sh writes a marker, `lyrica/.lyrica-folder`, into each folder
+  new to the list (every update runs install.sh, so a listed folder with
+  no marker stays unmarked and install.sh says it isn't mounted). A drive
   that isn't mounted at start leaves an empty mount point without it:
   the host reads and writes nothing there, Lyrica and the dashboard say
   "Models folder <name> not mounted at <folder>", and its models come back

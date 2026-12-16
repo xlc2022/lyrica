@@ -67,6 +67,8 @@ HOST_API_IP=$(env_value HOST_API_IP)
 LAN_GIVEN=0
 MODELS=$(env_value MODELS_DIR)
 EXTRA=$(env_value MODELS_EXTRA) EXTRA_GIVEN=0
+# The list before this run: a folder already on it gets no new marker (below).
+OLD_EXTRA=$EXTRA
 VENDOR=$(env_value GPU_VENDOR)
 AMD_BACKEND=$(env_value GPU_BACKEND)
 HSA_OVERRIDE=$(env_value HSA_OVERRIDE_GFX_VERSION)
@@ -362,7 +364,7 @@ for entry in "${entries[@]}"; do
   [[ $name != main ]] || fail "\"main\" is the models folder's own name: give $dir another."
   [[ $dir == /* && -d $dir ]] || fail "$dir doesn't exist. Create it, or mount its drive."
   dir=$(cd "$dir" && pwd -P)
-  [[ $dir != *:* ]] || fail "$dir has a : in its path, which .env can't hold."
+  [[ $dir != *[:\$\#\"\'\\]* && $dir != *[[:cntrl:]]* ]] || fail "$dir has a character .env and compose files can't hold (: \$ # \" ' or \\)."
   [[ ! -L $dir/lyrica && ( ! -e $dir/lyrica || -d $dir/lyrica ) ]] || fail "$dir/lyrica must be a folder, not a link or a file."
   for other in "$MODELS" "${EXTRA_DIRS[@]}"; do
     { inside "$dir" "$other" || inside "$other" "$dir"; } && fail "$dir and $other overlap: no models folder may be inside another."
@@ -372,6 +374,19 @@ for entry in "${entries[@]}"; do
 done
 EXTRA=
 for i in "${!EXTRA_DIRS[@]}"; do EXTRA+=${EXTRA:+:}${EXTRA_NAMES[$i]}=${EXTRA_DIRS[$i]}; done
+# Which folders get a marker. Every update runs this, and a listed folder with
+# no marker is a drive that isn't mounted: its empty mount point stays
+# unmarked, so nothing fills the drive under it. Only a folder new to the list
+# gets one; MARKED is every folder that has or gets one.
+NEW_EXTRA=() MARKED=()
+for i in "${!EXTRA_DIRS[@]}"; do
+  dir=${EXTRA_DIRS[$i]}
+  if [[ -f $dir/lyrica/.lyrica-folder ]]; then MARKED+=("$i")
+  elif [[ ":$OLD_EXTRA:" == *"=$dir:"* ]]; then
+    say "Models folder ${EXTRA_NAMES[$i]} isn't mounted at $dir: mount its drive, then restart the host."
+  else NEW_EXTRA+=("$i") MARKED+=("$i")
+  fi
+done
 
 if [[ -n $TS_HOSTNAME && -z $TS_AUTHKEY && $YES == 0 && ! -f .tailscale-joined ]]; then
   read -r -s -p "Tailscale auth key for $TS_HOSTNAME (from the admin console; used once): " TS_AUTHKEY
@@ -566,12 +581,12 @@ folder_mounts() {
     grep -qx "$s" <<<"$services" || continue
     echo "  $s:"
     echo "    volumes:"
-    for i in "${!EXTRA_DIRS[@]}"; do echo "      - ${EXTRA_DIRS[$i]}:/models-extra/$((i + 1)):ro"; done
+    for i in "${!EXTRA_DIRS[@]}"; do echo "      - \"${EXTRA_DIRS[$i]}:/models-extra/$((i + 1)):ro\""; done
     [[ $s == host-api ]] && printf '    environment:\n      MODELS_EXTRA: ${MODELS_EXTRA:-}\n      MODELS_EXTRA_SET_BY: "%s"\n' "$SET_BY"
   done
   echo "  fetch:"
   echo "    volumes:"
-  for i in "${!EXTRA_DIRS[@]}"; do echo "      - ${EXTRA_DIRS[$i]}/lyrica:/models-extra/$((i + 1))/lyrica"; done
+  for i in "${!EXTRA_DIRS[@]}"; do echo "      - \"${EXTRA_DIRS[$i]}/lyrica:/models-extra/$((i + 1))/lyrica\""; done
   echo "    environment:"
   echo "      MODELS_EXTRA: \${MODELS_EXTRA:-}"
 }
@@ -730,9 +745,10 @@ else
 fi
 
 mkdir -p "$MODELS/lyrica"
-# Each extra folder's lyrica/, with its marker: the folder's own path, which
-# host-api and fetch check before they read or write there.
-for dir in "${EXTRA_DIRS[@]}"; do
+# Each extra folder's lyrica/, with its marker (NEW_EXTRA, above): the folder's
+# own path, which host-api and fetch check before they read or write there.
+for i in "${NEW_EXTRA[@]}"; do
+  dir=${EXTRA_DIRS[$i]}
   "${SUDO[@]}" mkdir -p "$dir/lyrica"
   printf '%s\n' "$dir" | "${SUDO[@]}" tee "$dir/lyrica/.lyrica-folder" >/dev/null
   "${SUDO[@]}" chmod 644 "$dir/lyrica/.lyrica-folder"
@@ -748,7 +764,7 @@ BEFORE_IMAGES=$(stack_images)
 "${COMPOSE[@]}" run --rm --no-deps -T --user 0 --cap-add CHOWN --entrypoint chown fetch 10001:10001 /models/lyrica
 # The model servers run as other users and read it: 755, whatever the umask made it.
 "${COMPOSE[@]}" run --rm --no-deps -T --entrypoint chmod fetch 755 /models/lyrica
-for i in "${!EXTRA_DIRS[@]}"; do
+for i in "${MARKED[@]}"; do
   "${COMPOSE[@]}" run --rm --no-deps -T --user 0 --cap-add CHOWN --entrypoint chown fetch 10001:10001 "/models-extra/$((i + 1))/lyrica"
   "${COMPOSE[@]}" run --rm --no-deps -T --entrypoint chmod fetch 755 "/models-extra/$((i + 1))/lyrica"
 done

@@ -132,6 +132,7 @@ function folderFailure(step: string | undefined): string {
   if (step === "holds the host's own files") return "a folder holds the host's own files";
   if (step === "someone else can change it") return "another user can write to a folder or one above it";
   if (step === "its lyrica subfolder isn't a folder") return "a folder's lyrica subfolder is a link or a file";
+  if (step === "an unsafe character") return "a folder's path holds $, #, a quote or a backslash";
   if (step === "not a folder name") return "a folder's name isn't 1 to 32 of a-z, 0-9, - and _";
   if (step === "more than 8 folders") return "more than 8 extra folders";
   if (step === "one folder inside another") return "one folder is inside another";
@@ -145,6 +146,10 @@ function folderHow(s: HostStatus): string | undefined {
   if (s.modelsFoldersSetBy === "nixos") return NIX_FOLDERS;
   if (s.update?.available) return undefined;
   return "Set on the host with host/install.sh --models <folder> --models-extra <name>=<folder>.";
+}
+/** Why the models folders can't be edited here, shown under them. */
+function folderLocked(s: HostStatus): string {
+  return hostUpdating(s) && s.modelsFoldersSetBy !== "nixos" ? "Editable once the running update finishes." : folderHow(s) ?? "";
 }
 const NIX_FOLDERS = "Set by services.lyrica-host.modelsDir and extraModelsDirs on the host.";
 /** A folder's line in the host card's tooltip: its name, path and free space. */
@@ -1422,13 +1427,14 @@ function HostDrawer({ ctx, ep, host, onClose }: { ctx: MCtx; ep: Endpoint; host?
           <label className="field"><span>Name</span><input value={name} onChange={(e) => setName(e.target.value)} /></label>
           <label className="field"><span>Addresses</span><textarea className="mono" rows={3} autoCapitalize="none" spellCheck={false} value={addresses} onChange={(e) => setAddresses(e.target.value)} /></label>
           {status && !several && (
-            <label className="field"><span title={folderHow(status) ?? "No files move."}>Models folder</span>
+            <label className="field"><span title={folderHow(status)}>Models folder</span>
               <input className="mono" autoCapitalize="none" spellCheck={false} disabled={!changesFolder} value={rows[0]?.path ?? ""} onChange={(e) => setRow(0, { path: e.target.value })} />
+              {!changesFolder && <span className="muted">{folderLocked(status)}</span>}
             </label>
           )}
           {status && several && (
             <div className="field" role="group" aria-labelledby={`${ep.id}-folders`}>
-              <span id={`${ep.id}-folders`} title={folderHow(status) ?? "No files move."}>Models folders</span>
+              <span id={`${ep.id}-folders`} title={folderHow(status)}>Models folders</span>
               <div className="folders">
                 {rows.map((r, i) => (
                   <div key={r.key} className="folder-row">
@@ -1442,9 +1448,9 @@ function HostDrawer({ ctx, ep, host, onClose }: { ctx: MCtx; ep: Endpoint; host?
                     <input className="mono folder-path" aria-label={`Path of ${i === 0 ? "Main" : r.name || "new folder"}`} placeholder="/mnt/drive/models" autoCapitalize="none" spellCheck={false} disabled={!changesFolder} value={r.path} onChange={(e) => setRow(r.key, { path: e.target.value })} />
                   </div>
                 ))}
-                {status.modelsFoldersSetBy === "nixos"
-                  ? <p className="muted">{NIX_FOLDERS}</p>
-                  : changesFolder && rows.length < 9 && <div><button type="button" className="link add" onClick={() => { setRows([...rows, { key: nextKey, name: "", path: "" }]); setNextKey(nextKey + 1); }}>Add folder</button></div>}
+                {!changesFolder
+                  ? <p className="muted">{folderLocked(status)}</p>
+                  : rows.length < 9 && rows.length < 9 && <div><button type="button" className="link add" onClick={() => { setRows([...rows, { key: nextKey, name: "", path: "" }]); setNextKey(nextKey + 1); }}>Add folder</button></div>}
                 {problem && <p className="warn-text" role="note">{problem}</p>}
               </div>
             </div>

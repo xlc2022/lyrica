@@ -212,6 +212,8 @@ CHECKED=
 check_folder() { # a models folder asked for; sets CHECKED to its real path
   local dir=$1 own d uid mode owners
   [[ $dir == /* && ${#dir} -le 4096 && $dir != *[[:cntrl:]]* && $dir != *:* ]] || fail "not a folder"
+  # .env and the compose files hold it unescaped.
+  [[ $dir != *[\$\#\"\'\\]* ]] || fail "an unsafe character"
   [ -d "$dir" ] || fail "not a folder"
   dir=$(realpath -e -- "$dir") || fail "not a folder"
   [ -d "$dir" ] || fail "not a folder"

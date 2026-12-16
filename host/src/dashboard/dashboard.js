@@ -291,7 +291,7 @@ function renderHead() {
     ...unmounted.map((f) => h("p", { class: "warn-text" }, "Models folder ", h("code", {}, f.name), " not mounted at ", h("code", {}, f.path), ". Mount the drive, then restart the host.")),
     // A path two folders hold: the first folder's copy is the one served.
     ...(dups.length ? [h("p", { class: "warn-text" }, `${dups.length} ${dups.length === 1 ? "file is" : "files are"} in two folders: `,
-      h("code", {}, dups[0].folders[0]), "'s copy is used. Delete one copy of each. ",
+      dups[0].folders[0] === "Main" ? "Main" : h("code", {}, dups[0].folders[0]), `'s copy is used, and the other once it goes. Delete one copy${dups.length === 1 ? "" : " of each"}. `,
       h("button", { type: "button", class: "link", "aria-expanded": String(!!UI.dupsOpen), onclick: () => { UI.dupsOpen = !UI.dupsOpen; render(); } }, UI.dupsOpen ? "Hide files" : "Show files")),
     UI.dupsOpen ? h("ul", { class: "dups" }, dups.map((d) => h("li", {}, h("code", {}, d.path), " ", h("span", { class: "cap" }, `in ${d.folders.join(" and ")}`)))) : null] : []));
 
@@ -365,7 +365,7 @@ function overview() {
       dots(pinned ? [num(pinned), " pinned"] : null, loading ? [num(loading), " loading"] : null, plural(images, "image model", "image models"))),
     ((folders, free) => tile("#downloads", folders.length > 1 ? "Models folders" : "Models folder", [h("b", {}, free.split(" ")[0]), " ", num(free.split(" ")[1]), " free"],
       h("span", {}, folders.length > 1 ? h("span", { class: "flist" }, folders.map((f) => h("span", f.unmounted ? { class: "warn-text" } : {}, f.name, " ", ...(f.unmounted ? ["not mounted"] : [num(size(f.free ?? 0)), " free"])))) : null,
-        h("span", {}, ...dots(folders.some((f) => f.unmounted) ? h("span", { class: "warn-text" }, num(folders.filter((f) => f.unmounted).length), " not mounted") : null, running ? [num(running), " downloading"] : "no downloads running")))))(foldersOf(), size(totalFree())));
+        h("span", {}, running ? [num(running), " downloading"] : "no downloads running"))))(foldersOf(), size(totalFree())));
   if (!list.length) return [head, tiles, h("p", { class: "empty" }, "No GPUs found."), ...cpu(), ...systemRam()];
   return [head, tiles, ...list.map((g) => {
     const allowed = SERVERS.filter(([s]) => servers.includes(s) && g.settings.servers.includes(s)).map(([, l]) => l);

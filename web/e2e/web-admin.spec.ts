@@ -1145,9 +1145,9 @@ test("a host with several models folders lists them, says which drive isn't moun
   const json = (body: unknown) => ({ status: 200, contentType: "application/json", body: JSON.stringify(body) });
   const shot = async (name: string) => { if (process.env.SCREENSHOTS) await page.screenshot({ path: `${process.env.SCREENSHOTS}/models-folders-${name}-${page.viewportSize()!.width}.png`, fullPage: true }); };
   const T = 2 ** 40;
-  let nixos = false;
+  let nixos = false, updater = true;
   const status = () => ({
-    name: "box", version: "0.9.0", fingerprint: "SHA256:aaaa", state: "running", gpus: [], downloads: { active: 0 }, update: { available: true, state: "idle" },
+    name: "box", version: "0.9.0", fingerprint: "SHA256:aaaa", state: "running", gpus: [], downloads: { active: 0 }, update: { available: updater, state: "idle" },
     modelsFolder: { path: "/srv/models", free: T / 2 },
     modelsFolders: [
       { name: "Main", path: "/srv/models", free: T / 2, size: T },
@@ -1201,9 +1201,13 @@ test("a host with several models folders lists them, says which drive isn't moun
   await expect.poll(() => asked).toEqual([{ path: "/srv/models", extra: [{ name: "fast", path: "/mnt/nvme2/models" }, { name: "nvme4", path: "/mnt/nvme4/models" }] }]);
 
   // Download pages pick a folder, or the one with the most free space.
+  await page.route(/\/api\/u\/[^/]+\/hosts\/ep-box\/text-starters$/, (route) => route.fulfill(json({ starters: [] })));
+  await page.route(/\/api\/u\/[^/]+\/hosts\/ep-box\/downloads(\?.*)?$/, (route) => route.fulfill(json({ downloads: [] })));
   await page.goto(`/#/u/${userId}/models/downloads/text`);
   const folder = page.getByLabel("Folder");
   await expect(folder.locator("option")).toHaveText(["Most free space", "Main · 512.0 GB free", "nvme2 · 1.50 TB free"]);
+  await folder.selectOption({ label: "nvme2 · 1.50 TB free" });
+  await expect(page.locator(".error, .warn-text, [role=alert]")).toHaveCount(0);
   await shot("download");
   await noHorizontalScroll(page);
 
@@ -1215,6 +1219,16 @@ test("a host with several models folders lists them, says which drive isn't moun
   await expect(folders.getByRole("button", { name: "Add folder" })).toHaveCount(0);
   await expect(folders).toContainText("Set by services.lyrica-host.modelsDir and extraModelsDirs on the host.");
   await noHorizontalScroll(page);
+
+  // A host with no updater: read-only, with how to change them in view.
+  nixos = false;
+  updater = false;
+  await page.keyboard.press("Escape");
+  await page.reload();
+  await card.getByRole("button", { name: "Edit" }).click();
+  await expect(folders.getByLabel("Path of nvme2")).toBeDisabled();
+  await expect(folders).toContainText("Set on the host with host/install.sh --models <folder> --models-extra <name>=<folder>.");
+  await shot("drawer-locked");
 });
 
 test("a host card has one facts line and Pause, Edit and ⋯; Edit opens a drawer that moves the models folder after asking, and Pair again… is a page", async ({ page, baseURL }) => {
@@ -4583,7 +4597,7 @@ test("the host dashboard lists its models folders, a drive that isn't mounted an
   await expect(page.locator("#facts")).toContainText("models folders /srv/models +2");
   const banner = page.locator("#problems");
   await expect(banner).toContainText("Models folder nvme3 not mounted at /mnt/nvme3/models. Mount the drive, then restart the host.");
-  await expect(banner).toContainText("1 file is in two folders: Main's copy is used. Delete one copy of each.");
+  await expect(banner).toContainText("1 file is in two folders: Main's copy is used, and the other once it goes. Delete one copy.");
   await banner.getByRole("button", { name: "Show files" }).click();
   await expect(banner.locator(".dups")).toHaveText("lyrica/huggingface/org/repo/model.gguf in Main and nvme2");
   await expect(page.locator(".tile").filter({ hasText: "Models folders" })).toContainText("nvme3 not mounted");

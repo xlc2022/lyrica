@@ -161,6 +161,18 @@ describe("lyrica-host-update", () => {
     expect(await ask(id(2), fast)).toMatchObject({ error: "The host's models folder isn't known." });
     writeFileSync(join(fast, "lyrica", ".lyrica-folder"), fast);
     expect(existsSync(join(fast, "big.gguf"))).toBe(true);
+    // The same checks, from that folder: its lyrica/ is fetch's, and a link out of it is refused.
+    writeFileSync(join(fast, "lyrica", "mine.gguf"), "fetched");
+    writeFileSync(join(w.dir, "inbox", "delete.json"), JSON.stringify({ id: id(4), path: "lyrica/mine.gguf", root: fast }));
+    expect((await w.run("--request")).code).toBe(0);
+    expect(JSON.parse(readFileSync(join(w.dir, "status", "delete.json"), "utf8"))).toMatchObject({ error: "Files in lyrica/ are deleted by the download service." });
+    expect(existsSync(join(fast, "lyrica", "mine.gguf"))).toBe(true);
+    writeFileSync(join(w.root, "outside.gguf"), "keep");
+    symlinkSync(w.root, join(fast, "escape"));
+    writeFileSync(join(w.dir, "inbox", "delete.json"), JSON.stringify({ id: id(5), path: "escape/outside.gguf", root: fast }));
+    expect((await w.run("--request")).code).toBe(0);
+    expect(JSON.parse(readFileSync(join(w.dir, "status", "delete.json"), "utf8"))).toMatchObject({ error: "Path outside the models folder." });
+    expect(existsSync(join(w.root, "outside.gguf"))).toBe(true);
     const ok = await ask(id(3), fast);
     expect(ok.error).toBeUndefined();
     expect(existsSync(join(fast, "big.gguf"))).toBe(false);

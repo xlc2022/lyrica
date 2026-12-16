@@ -118,7 +118,9 @@ duplicate: it is refused when the target folder already has the path.
 ## A drive that isn't mounted
 
 install writes a marker, `<path>/lyrica/.lyrica-folder` holding the
-folder's own path on the host machine, into each extra folder. A folder
+folder's own path on the host machine, into each extra folder new to
+`MODELS_EXTRA` (built: a listed folder with no marker gets none, since
+every update runs install.sh and an empty mount point must stay unmarked). A folder
 whose marker is missing or holds another path is **not mounted** (one word
 for it everywhere; "missing" means a model that is gone):
 
