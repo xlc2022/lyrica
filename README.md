@@ -156,7 +156,7 @@ sequenceDiagram
 
 ### Memory
 
-Memory has five layers ([docs/memory.md](docs/memory.md)):
+Memory has four layers ([docs/memory.md](docs/memory.md)):
 
 | Layer | Contents |
 | --- | --- |
@@ -301,7 +301,8 @@ flowchart LR
 | `daemon/deploy/` | `install.sh`, the systemd units, the updater |
 | `web/` | The web interface and its Playwright tests |
 | `host/` | The model host stack |
-| `nix/` | The NixOS module, the package and the sandbox tools |
+| `local/` | Lyrica Local, the desktop client for model hosts (Rust) |
+| `nix/` | The NixOS modules, the package and the sandbox tools |
 | `persona/` | The seed of the default persona. The first run imports it. |
 | `evals/` | Continuity scenarios and the friction log |
 | `bin/lyrica` | The command line: `serve`, `admin`, `chat`, `mem`, `dev`, `version`, `smoke-test` |
@@ -315,6 +316,7 @@ design:
 | Document | Contents |
 | --- | --- |
 | [PRINCIPLES.md](PRINCIPLES.md) | The reasons for the design |
+| [docs/architecture.md](docs/architecture.md) | A map of the code: the parts, the connections, where data is kept, where to start reading |
 | [DESIGN.md](DESIGN.md) | The agreed design |
 | [docs/contracts.md](docs/contracts.md) | The interfaces between components |
 | [docs/](docs/) | One document for each component |
