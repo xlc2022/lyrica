@@ -422,6 +422,33 @@ describe("web access, Tailnet beside built-in Caddy", () => {
     return { ...s, ts, serves: () => ts.calls().map((c) => c.args.slice(2).join(" ")).filter((c) => c.startsWith("serve")) };
   }
 
+  it("lets its own self-check in through tailscale serve while switching from Direct to Tailnet", async () => {
+    // As first-run setup does it: Direct on, then Tailnet. The check reaches lyricad as `tailscale serve` sends it,
+    // before the change is saved, so the serve port must already believe that proxy and accept the ts.net name.
+    const rt = await runtime();
+    const dir = mkdtempSync(join(tmpdir(), "lyrica-ts-"));
+    cleanup.push(() => rmSync(dir, { recursive: true, force: true }));
+    const ts = fakeTailscale(KEY, dir);
+    let servePort = 0;
+    const seen: number[] = [];
+    const fetchState = async (u: string) => {
+      const host = new URL(u).hostname;
+      const status = await raw(servePort, "GET", "/api/state", { host, "x-forwarded-proto": "https", "x-forwarded-host": host });
+      seen.push(status);
+      return { ok: status === 200, status };
+    };
+    const { d, ada, url } = await setup(undefined, rt, { tailnet: { binary: ts.bin, socket: join(rt.home, "tailscaled.sock") }, web: { directPort: await freePort(), fetchState } });
+    servePort = d.servePort;
+    await ada.put(`/api/u/${rt.ada.id}/admin/tailnet`, { authKey: KEY });
+    expect((await ada.put(url, { mode: "direct" })).status).toBe(200);
+    const on = await ada.put<WebAccess>(url, { mode: "tailnet" });
+    expect(on.status).toBe(200);
+    expect(seen).toEqual([200]);
+    expect(on.body.tailnet).toEqual({ dnsName: "lyrica.example.ts.net", certificates: true });
+    // Saved, the pending change's trust is the saved one's; another name is still refused.
+    expect(await raw(servePort, "GET", "/api/state", { host: "evil.example", "x-forwarded-proto": "https" })).toBe(403);
+  });
+
   it("serves the server's ts.net name and the hostname together, and only the hostname once Tailnet is off", async () => {
     const { d, ada, url, rt, serves, httpsPort, caddy } = await both();
     expect((await ada.put(url, { mode: "tailnet" })).status).toBe(200);

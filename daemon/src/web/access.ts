@@ -130,6 +130,17 @@ export function writeFront(path: string, front: Front, names: string[] = []): vo
 
 /** Whether `tailscale serve` is on: the Tailnet mode, or Built-in with Tailnet beside it. */
 const tailnetOn = (s: Stored): boolean => !!s.tailnet && (s.mode === "tailnet" || (s.mode === "builtin" && !!s.tailnet.beside));
+/** The names a setup's proxies are reached by (WebAccess.frontNames). */
+const namesOf = (s: Stored): string[] => [
+  ...(s.mode === "builtin" ? [s.name.toLowerCase()] : []),
+  ...(tailnetOn(s) ? [s.tailnet!.dnsName.toLowerCase(), ...(s.tailnet!.address ? [s.tailnet!.address] : [])] : []),
+];
+/** Both fronts: each proxy that is in front in either. */
+const union = (a: Front, b?: Front): Front => {
+  const builtin = a === "builtin" || a === "both" || b === "builtin" || b === "both";
+  const tailnet = a === "tailnet" || a === "both" || b === "tailnet" || b === "both";
+  return builtin && tailnet ? "both" : builtin ? "builtin" : tailnet ? "tailnet" : "none";
+};
 const frontOf = (s: Stored): Front => (s.mode === "builtin" ? (tailnetOn(s) ? "both" : "builtin") : s.mode === "tailnet" ? "tailnet" : "none");
 /** How long a new name may take to get its certificate before the change is undone. */
 export const CERT_WAIT_MS = 90_000;
@@ -285,6 +296,8 @@ export interface WebAccessOptions {
   frontFile?: string;
   /** How long to wait for a new name's certificate. */
   certWaitMs?: number;
+  /** How the self-check fetches https://<name>/api/state: fetch, unless a test stands in for `tailscale serve`. */
+  fetchState?: (url: string) => Promise<{ ok: boolean; status: number }>;
   /** How often Tailnet beside Built-in asks the harness's tailscaled for its certificate again (12 hours outside tests). */
   renewMs?: number;
   /** Extra CA to trust when checking the certificate (tests). */
@@ -410,10 +423,15 @@ export class WebAccess {
   private async change(change: Api.WebAccessChange): Promise<Api.WebAccess> {
     const prev = this.load();
     const { next, external } = await this.validate(change, prev);
+    // While it is checked, the new setup's proxy is believed as well as the old one's: its own
+    // self-check comes in through it, before the change is saved.
+    this.setPending(next);
     try {
       await this.apply(next, prev, external);
     } catch (err) {
       throw new Error(this.redact((err as Error).message, next));
+    } finally {
+      this.setPending(undefined);
     }
     this.save({ ...next, appliedAt: Date.now() });
     this.rememberFront();
@@ -422,13 +440,21 @@ export class WebAccess {
 
   /** Which plain listener has its proxy in front now. Asked on every request, so it is read once per change. */
   private cachedFront: Front | undefined;
-  front(): Front { return this.cachedFront ??= frontOf(this.load()); }
+  front(): Front { return this.cachedFront ??= union(frontOf(this.load()), this.pending && frontOf(this.pending)); }
 
-  /** Writes the front to its file, so the listeners know it before the next unlock. */
+  /** The setup a change is applying and checking, until it is saved or undone. */
+  private pending: Stored | undefined;
+  private setPending(s: Stored | undefined): void {
+    this.pending = s;
+    this.cachedFront = undefined;
+    this.cachedNames = undefined;
+  }
+
+  /** Writes the front to its file, so the listeners know it before the next unlock. Only what is saved: never a pending change's. */
   rememberFront(): Front {
-    const f = this.front();
-    if (this.o.frontFile) writeFront(this.o.frontFile, f, this.frontNames());
-    return f;
+    const s = this.load();
+    if (this.o.frontFile) writeFront(this.o.frontFile, frontOf(s), namesOf(s));
+    return this.front();
   }
 
   /**
@@ -438,10 +464,7 @@ export class WebAccess {
    * check is there to refuse a name that isn't (DNS rebinding).
    */
   frontNames(): string[] {
-    return this.cachedNames ??= ((s) => [
-      ...(s.mode === "builtin" ? [s.name.toLowerCase()] : []),
-      ...(tailnetOn(s) ? [s.tailnet!.dnsName.toLowerCase(), ...(s.tailnet!.address ? [s.tailnet!.address] : [])] : []),
-    ])(this.load());
+    return this.cachedNames ??= [...new Set([...namesOf(this.load()), ...(this.pending ? namesOf(this.pending) : [])])];
   }
   private cachedNames: string[] | undefined;
 
@@ -526,7 +549,7 @@ export class WebAccess {
     if (next.mode === "tailnet") {
       const t = next.tailnet!;
       await this.o.tailnet!.serve(this.o.servePort!);
-      const why = await answers(t.dnsName, this.o.certWaitMs ?? CERT_WAIT_MS);
+      const why = await answers(t.dnsName, this.o.certWaitMs ?? CERT_WAIT_MS, this.o.fetchState);
       t.certificates = !why;
       if (why) {
         // This machine may not be on the server's tailnet, so it can't always check: Direct, if on, stays on
@@ -571,7 +594,7 @@ export class WebAccess {
       if (ts) {
         // `tailscale serve` (the Tailnet mode) may hold 443 on the server's address; with it reset, the harness's tailscaled hands 443 to Caddy on 127.0.0.1, which now has both names.
         await this.o.tailnet!.serveReset().catch((err: Error) => this.o.log(`tailscale serve didn't reset: ${err.message}`));
-        next.tailnet!.certificates = !(await answers(next.tailnet!.dnsName, 5000));
+        next.tailnet!.certificates = !(await answers(next.tailnet!.dnsName, 5000, this.o.fetchState));
       }
       return;
     }
@@ -705,7 +728,7 @@ export class WebAccess {
     const dir = this.o.external.direct();
     if (dir) out.direct = { listening: this.o.external.listeningOn(), port: dir.port, fingerprint: certOf(dir.tls.cert).fingerprint };
     if (tailnetOn(s) && s.tailnet) {
-      const why = await answers(s.tailnet.dnsName, 5000);
+      const why = await answers(s.tailnet.dnsName, 5000, this.o.fetchState);
       out.tailnet = { dnsName: s.tailnet.dnsName, answers: !why, ...(why ? { error: why } : {}) };
       // The certificate often issues after the switch (the first one takes a while): once the name answers, the panel says so.
       if (!why && !s.tailnet.certificates) this.save({ ...s, tailnet: { ...s.tailnet, certificates: true } });
@@ -801,12 +824,12 @@ function certOf(pem: string): { fingerprint: string; pem: string } {
  * verifies, trying until `waitMs` (the first certificate can take a while).
  * The reason if not.
  */
-async function answers(name: string, waitMs: number): Promise<string | undefined> {
+async function answers(name: string, waitMs: number, get: (url: string) => Promise<{ ok: boolean; status: number }> = (url) => fetch(url, { signal: AbortSignal.timeout(5000) })): Promise<string | undefined> {
   const deadline = Date.now() + waitMs;
   let why = "no answer";
   for (;;) {
     try {
-      const res = await fetch(`https://${name}/api/state`, { signal: AbortSignal.timeout(5000) });
+      const res = await get(`https://${name}/api/state`);
       if (res.ok) return undefined;
       why = `it answered ${res.status}`;
     } catch (err) {

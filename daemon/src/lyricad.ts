@@ -75,6 +75,8 @@ export interface LyricadOptions {
     resolve?: (name: string) => Promise<string[]>;
     /** How long a new name may take to get its certificate (default 90 s). */
     certWaitMs?: number;
+    /** Stands in for `tailscale serve` in the Tailnet self-check (tests). */
+    fetchState?: (url: string) => Promise<{ ok: boolean; status: number }>;
     /** How often the server's tailnet certificate is read again for Caddy (tests). */
     renewMs?: number;
     /** An extra CA trusted when checking that certificate (tests). */
@@ -546,7 +548,7 @@ export class Lyricad implements Drainable {
       self: () => keyring.self(), tailnet: this.tailnet, servePort: this.servePort, directPort: w.directPort,
       caddy: { socket: w.caddySocket ?? "/run/lyrica-caddy/admin.sock", tlsLog: w.tlsLog ?? "/run/lyrica-caddy/tls.log" },
       httpsPort: w.httpsPort ?? 443, upstream: this.port, reserved: [this.port, this.servePort], addresses: w.addresses, resolve: w.resolve,
-      external: this.external, frontFile: this.frontFile, certWaitMs: w.certWaitMs, renewMs: w.renewMs, trustCa: w.trustCa, log: this.log,
+      external: this.external, frontFile: this.frontFile, certWaitMs: w.certWaitMs, fetchState: w.fetchState, renewMs: w.renewMs, trustCa: w.trustCa, log: this.log,
     });
     this.frontSaved = web.rememberFront();
     this.frontNamesSaved = web.frontNames();
