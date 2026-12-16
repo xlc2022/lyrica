@@ -8,7 +8,7 @@ import { Fragment, useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import {
   del, get, HttpError, patch, post, put, u,
-  type CallInfo, type ClaudePlanStatus, type CleanupItem, type Column, type ColumnState, type ColumnTaskChange, type EndpointChange, type EndpointInfo, type Entry, type GroupInfo, type HostStatus, type ModelsNotice, type ModelsPage,
+  type CallInfo, type ClaudePlanStatus, type CleanupItem, type Column, type ColumnState, type ColumnTaskChange, type EndpointChange, type EndpointInfo, type Entry, type HostStatus, type ModelsNotice, type ModelsPage,
   type ModelRef, type OfferingInfo, type PlanSignInStarted, type PresetInfo, type Presets, type PresetScope, type RemovedEndpoint, type Task, type ThreadSummary,
 } from "./api.ts";
 import { HistoryList } from "./History.tsx";
@@ -263,15 +263,14 @@ const columnEntries = (col: ColumnState): Partial<Record<Task, Entry>> => col.pr
 /** A column's scope: its preset's, or the column's kind when Custom. */
 const columnScope = (col: ColumnState): PresetScope => col.preset?.scope ?? col.column;
 
-/** A column's chat list's first model, following Same as; a group stays as its ID for the caller to expand. */
-type FirstChat = { groupId: string } | { model: string; endpoint: string; kind: "local" | "cloud" } | undefined;
+/** A column's chat list's first model, following Same as. */
+type FirstChat = { model: string; endpoint: string; kind: "local" | "cloud" } | undefined;
 function firstChat(p: ModelsPage, col: ColumnState): FirstChat {
   const entries = columnEntries(col);
   let entry = entries.chat;
   for (let i = 0; entry && !Array.isArray(entry) && i < 5; i++) entry = entries[entry.same];
   const ref = Array.isArray(entry) ? entry[0] : undefined;
   if (!ref) return undefined;
-  if ("groupId" in ref) return { groupId: ref.groupId };
   for (const ep of p.endpoints) {
     const m = ep.models.find((o) => o.id === ref.offeringId);
     if (m) return { model: modelName(m), endpoint: ep.name, kind: ep.kind };
@@ -285,23 +284,13 @@ export function BackendCard({ ctx }: { ctx: ShellContext }) {
   const userId = ctx.user.id;
   const general = p && firstChat(p, p.presets.columns.general);
   const local = p && firstChat(p, p.presets.columns.private);
-  const needGroups = !!(general && "groupId" in general) || !!(local && "groupId" in local);
-  const groups = useLoad(() => (needGroups ? get<GroupInfo[]>(u(userId, "groups")) : Promise.resolve([])), [userId, needGroups]);
   const line = (c: FirstChat, col: ColumnState) => {
-    if (c && "groupId" in c) {
-      const groupId = c.groupId;
-      const group = groups.data?.find((g) => g.id === groupId);
-      c = group?.members.flatMap((id) => (p?.endpoints ?? []).flatMap((ep) => {
-        const m = ep.models.find((m) => m.id === id);
-        return m ? [{ model: modelName(m), endpoint: ep.name, kind: ep.kind }] : [];
-      }))[0];
-    }
-    return <>{c && "model" in c ? <><span className={`badge kind ${c.kind}`}>{c.kind}</span> <ModelLabel model={c.model} endpoint={c.endpoint} /></> : "No model"} · {col.preset?.name ?? "Custom"}</>;
+    return <>{c ? <><span className={`badge kind ${c.kind}`}>{c.kind}</span> <ModelLabel model={c.model} endpoint={c.endpoint} /></> : "No model"} · {col.preset?.name ?? "Custom"}</>;
   };
   return (
     <section className="card" aria-labelledby="h-home-backend">
       <div className="section-head"><h2 id="h-home-backend">Backend</h2><a href={href({ page: "models", userId })}>Models</a></div>
-      <ErrorText error={models.error || groups.error} />
+      <ErrorText error={models.error} />
       {p && <dl className="facts">
         <dt>General threads</dt><dd>{line(general, p.presets.columns.general)}</dd>
         <dt>Private threads</dt><dd>{line(local, p.presets.columns.private)}</dd>
@@ -325,10 +314,7 @@ function Tiles({ ctx, p }: { ctx: MCtx; p: ModelsPage }) {
   const generalCol = p.presets.columns.general, privateCol = p.presets.columns.private;
   const general = firstChat(p, generalCol);
   const local = firstChat(p, privateCol);
-  const needGroups = !!(general && "groupId" in general) || !!(local && "groupId" in local);
-  const groups = useLoad(() => (needGroups ? get<GroupInfo[]>(u(userId, "groups")) : Promise.resolve([])), [userId, needGroups]);
   const line = (c: FirstChat) => !c ? "No model"
-    : "groupId" in c ? groups.data?.find((g) => g.id === c.groupId)?.name ?? "A group"
     : <ModelLabel model={c.model} endpoint={c.endpoint} />;
   const cleanup = p.cleanup;
   return (
@@ -514,27 +500,26 @@ function copies(p: ModelsPage): Map<string, Copy> {
 }
 const answers = (p: ModelsPage, c: Copy) => c.ep.state === "up" && !c.ep.stale && c.m.status !== "gone" && !c.ep.pausedAt && !paused(hostOf(p, c.ep.id));
 
-/** A list entry's models: an offering, or a group's members. A private table's groups hold only local members, so none are skipped here. */
-function membersOf(ref: ModelRef, all: Map<string, Copy>, groups: GroupInfo[]): Copy[] {
-  const ids = "offeringId" in ref ? [ref.offeringId] : groups.find((g) => g.id === ref.groupId)?.members ?? [];
-  return ids.flatMap((id) => { const c = all.get(id); return c ? [c] : []; });
+/** A list entry's model, if it still exists. */
+function copiesOf(ref: ModelRef, all: Map<string, Copy>): Copy[] {
+  const c = all.get(ref.offeringId);
+  return c ? [c] : [];
 }
 const refUp = (p: ModelsPage, ms: Copy[]) => ms.some((c) => answers(p, c));
 /** Whether a list entry makes images of a tier: a model tagged for the other tier only is skipped (core/models unfit). */
 const takesTier = (ms: Copy[], tier: Tier) => ms.some((c) => forTier(c.m, tier));
 /** A task's list as it runs: a create list without the other tier's models, and Fast images with none of its own going down Quality images' (core/models listFor). */
-function tierList(table: ReturnType<typeof columnEntries>, task: Task, all: Map<string, Copy>, groups: GroupInfo[]): ModelRef[] {
+function tierList(table: ReturnType<typeof columnEntries>, task: Task, all: Map<string, Copy>): ModelRef[] {
   const tier = tierOf(task);
   if (!tier) return listOf(table, task);
   const own = entryOf(table, task);
   const list = own ? listOf(table, task) : task === "image.fast" ? listOf(table, "image.create") : [];
-  return list.filter((r) => takesTier(membersOf(r, all, groups), tier));
+  return list.filter((r) => takesTier(copiesOf(r, all), tier));
 }
 const refKind = (ms: Copy[]) => ms[0]?.ep.kind;
-const refKey = (r: ModelRef) => ("offeringId" in r ? r.offeringId : `g:${r.groupId}`);
+const refKey = (r: ModelRef) => r.offeringId;
 
-function RefLabel({ refx, all, groups }: { refx: ModelRef; all: Map<string, Copy>; groups: GroupInfo[] }) {
-  if ("groupId" in refx) return <>{groups.find((g) => g.id === refx.groupId)?.name ?? "A group"}</>;
+function RefLabel({ refx, all }: { refx: ModelRef; all: Map<string, Copy> }) {
   const c = all.get(refx.offeringId);
   return c ? <><ModelLabel model={modelName(c.m)} endpoint={c.ep.name} />{c.m.status === "gone" && <span className="pill bad">gone</span>}</> : <>A model that no longer exists</>;
 }
@@ -547,37 +532,35 @@ const contextWord = (n: number) => (n >= 1024 ? `${Math.round(n / 1024)}k` : Str
 function Tasks({ ctx }: { ctx: MCtx }) {
   const userId = ctx.user.id;
   const p = ctx.models.page;
-  const groups = useLoad(() => get<GroupInfo[]>(u(userId, "groups")), [userId]);
   const [editing, setEditing] = useState<{ column: Column; task: Task }>();
   const [presetDrawer, setPresetDrawer] = useState<{ column: Column; mode: "new" | "saveAs" | "edit"; preset?: PresetInfo }>();
   const close = useCallback(() => setEditing(undefined), []);
   const closePreset = useCallback(() => setPresetDrawer(undefined), []);
   const [run, , error] = useAction();
   const all = p ? copies(p) : new Map<string, Copy>();
-  const gs = groups.data ?? [];
   const apply = (next: Presets) => { const cur = ctx.models.page; if (cur) ctx.models.set({ ...cur, presets: next }); };
   const cell = (column: Column, task: Task) => {
     const col = p!.presets.columns[column];
     const table = columnEntries(col);
     const mixed = columnScope(col) === "general";
     const entry = entryOf(table, task);
-    const own = tierList(table, task, all, gs);
+    const own = tierList(table, task, all);
     // Dictation with no General list uses the Private column's, local-only (core/models dictationContext).
     const privateDictation = task === "speech.transcribe" && column === "general" && !own.length;
-    const list = privateDictation ? tierList(columnEntries(p!.presets.columns.private), task, all, gs) : own;
+    const list = privateDictation ? tierList(columnEntries(p!.presets.columns.private), task, all) : own;
     const first = list[0];
     const rest = list.length - 1;
-    const ups = list.map((r) => refUp(p!, membersOf(r, all, gs)));
+    const ups = list.map((r) => refUp(p!, copiesOf(r, all)));
     // Reranking is optional: with no model, recall works as it did, so its empty cell is not set, not down.
     const unset = !first && task === "rerank";
     const dot = unset ? "" : !first ? "down" : ups[0] ? "up" : ups.some(Boolean) ? "away" : "down";
-    const kind = first && mixed ? refKind(membersOf(first, all, gs)) : undefined;
+    const kind = first && mixed ? refKind(copiesOf(first, all)) : undefined;
     const on = editing?.column === column && editing.task === task;
     return (
       <td>
         <button type="button" className="cell" data-col={column === "private" ? "Private threads" : "General threads"} aria-pressed={on}
           onClick={() => setEditing(on ? undefined : { column, task })}>
-          <span className="m">{!unset && <span className={`dot ${dot}`} aria-hidden="true" />}<span className={unset ? "muted" : undefined}>{first ? <RefLabel refx={first} all={all} groups={gs} /> : "No model"}</span>{kind && <Kind kind={kind} />}</span>
+          <span className="m">{!unset && <span className={`dot ${dot}`} aria-hidden="true" />}<span className={unset ? "muted" : undefined}>{first ? <RefLabel refx={first} all={all} /> : "No model"}</span>{kind && <Kind kind={kind} />}</span>
           <span className="sub">
             {privateDictation ? "= Private" : entry && !Array.isArray(entry) ? `= ${TASK_WORD[entry.same]}`
               : rest > 0 ? <>+<span className="num">{rest}</span> {rest > 1 ? "fallbacks" : "fallback"}</>
@@ -599,7 +582,7 @@ function Tasks({ ctx }: { ctx: MCtx }) {
       <Switch label="Free models only" hint="Every list skips a model known to cost money, including Claude Console. Unknown billing isn't skipped."
         checked={p.presets.freeOnly} onChange={(freeOnly) => run(async () => apply(await patch<Presets>(u(userId, "presets"), { freeOnly })))} />
     </div>)}>
-      <ErrorText error={ctx.models.error || groups.error || error} />
+      <ErrorText error={ctx.models.error || error} />
       {p && (
         <div className="tablewrap tasks">
           <table className="ttable">
@@ -629,13 +612,13 @@ function Tasks({ ctx }: { ctx: MCtx }) {
       )}
       {editing && p && (
         <>
-          <TaskDrawer key={`${editing.column}:${editing.task}`} ctx={ctx} p={p} all={all} groups={gs} column={editing.column} task={editing.task} onClose={close} />
+          <TaskDrawer key={`${editing.column}:${editing.task}`} ctx={ctx} p={p} all={all} column={editing.column} task={editing.task} onClose={close} />
           <div className="scrim drawer-scrim" aria-hidden="true" onClick={close} />
         </>
       )}
       {presetDrawer && p && (
         <>
-          <PresetDrawer key={`${presetDrawer.mode}:${presetDrawer.column}:${presetDrawer.preset?.id ?? ""}`} ctx={ctx} p={p} all={all} groups={gs}
+          <PresetDrawer key={`${presetDrawer.mode}:${presetDrawer.column}:${presetDrawer.preset?.id ?? ""}`} ctx={ctx} p={p} all={all}
             column={presetDrawer.column} mode={presetDrawer.mode} preset={presetDrawer.preset} onClose={closePreset} />
           <div className="scrim drawer-scrim" aria-hidden="true" onClick={closePreset} />
         </>
@@ -769,8 +752,8 @@ function PresetMenu({ ctx, column, col, onNew, onSaveAs, onEdit, onApply }: {
 }
 
 /** Edit a task: its own list or Same as another task, saved at once; Add… opens the picker inside the drawer. */
-function TaskDrawer({ ctx, p, all, groups, column, task, onClose }: {
-  ctx: MCtx; p: ModelsPage; all: Map<string, Copy>; groups: GroupInfo[]; column: Column; task: Task; onClose: () => void;
+function TaskDrawer({ ctx, p, all, column, task, onClose }: {
+  ctx: MCtx; p: ModelsPage; all: Map<string, Copy>; column: Column; task: Task; onClose: () => void;
 }) {
   const userId = ctx.user.id;
   const [run, busy, error] = useAction();
@@ -793,7 +776,7 @@ function TaskDrawer({ ctx, p, all, groups, column, task, onClose }: {
   const entry = entryOf(table, task);
   const own = !entry || Array.isArray(entry);
   const tier = tierOf(task);
-  const list = tierList(table, task, all, groups);
+  const list = tierList(table, task, all);
   const name = TASK_WORD[task];
   const followers = TASK_ORDER.filter((t) => { const e = table[t]; return !!e && !Array.isArray(e) && e.same === task; });
   // Same as: a task of the same kind that doesn't itself follow another. Conversation can't follow a task that follows Conversation.
@@ -842,11 +825,10 @@ function TaskDrawer({ ctx, p, all, groups, column, task, onClose }: {
             {list.length > 0 && (
               <ol ref={reorder.list} className="olist" data-reordering={reorder.active ? "" : undefined} aria-label={`${name} list`}>
                 {list.map((r, i) => {
-                  const ms = membersOf(r, all, groups);
+                  const ms = copiesOf(r, all);
                   const kind = refKind(ms);
                   const cross = mixed && prevKind && kind && kind !== prevKind;
                   prevKind = kind ?? prevKind;
-                  const group = "groupId" in r ? groups.find((g) => g.id === r.groupId) : undefined;
                   return (
                     <Fragment key={refKey(r)}>
                       {cross && <li className="crossline">Falls back to {kind} from here</li>}
@@ -854,19 +836,10 @@ function TaskDrawer({ ctx, p, all, groups, column, task, onClose }: {
                         <span className="onum num">{i + 1}</span>
                         <div className="obody">
                           <div className="oname">
-                            {!group && <span className={`dot ${refUp(p, ms) ? "up" : "away"}`} aria-hidden="true" />}
+                            <span className={`dot ${refUp(p, ms) ? "up" : "away"}`} aria-hidden="true" />
                             {mixed && kind && <Kind kind={kind} />}
-                            {group ? <><b>{group.name}</b><span className="cap">group of <span className="num">{ms.length}</span></span></> : <span><RefLabel refx={r} all={all} groups={groups} /></span>}
+                            <span><RefLabel refx={r} all={all} /></span>
                           </div>
-                          {group && (
-                            <div className="members">
-                              {ms.map((c) => (
-                                <span key={c.m.id}>
-                                  <span className={`dot${answers(p, c) ? " up" : " away"}`} aria-hidden="true" /> <ModelLabel model={modelName(c.m)} endpoint={c.ep.name} />
-                                </span>
-                              ))}
-                            </div>
-                          )}
                         </div>
                         <div className="octl">
                           <button type="button" className="icon sm" aria-label="Move up" disabled={busy || i === 0} onClick={() => move(i, -1)}><Icon name="up" /></button>
@@ -880,7 +853,7 @@ function TaskDrawer({ ctx, p, all, groups, column, task, onClose }: {
               </ol>
             )}
             {picking
-              ? <Picker p={p} groups={groups} column={column} task={task} tier={tier} name={name} list={list} q={q} setQ={setQ} busy={busy} onAdd={add} onCancel={() => { setPicking(false); setQ(""); }} />
+              ? <Picker p={p} column={column} task={task} tier={tier} name={name} list={list} q={q} setQ={setQ} busy={busy} onAdd={add} onCancel={() => { setPicking(false); setQ(""); }} />
               : <div className="actions"><button type="button" disabled={busy} onClick={() => setPicking(true)}>Add…</button></div>}
           </>
         )}
@@ -889,9 +862,9 @@ function TaskDrawer({ ctx, p, all, groups, column, task, onClose }: {
   );
 }
 
-/** Add…: suitable models of the column's kinds, by endpoint, with a search; groups with a suitable member as chips. */
-function Picker({ p, groups, column, task, tier, name, list, q, setQ, busy, onAdd, onCancel }: {
-  p: ModelsPage; groups: GroupInfo[]; column: Column; task: Task; tier?: Tier; name: string; list: ModelRef[]; q: string; setQ: (q: string) => void;
+/** Add…: suitable models of the column's kinds, by endpoint, with a search. */
+function Picker({ p, column, task, tier, name, list, q, setQ, busy, onAdd, onCancel }: {
+  p: ModelsPage; column: Column; task: Task; tier?: Tier; name: string; list: ModelRef[]; q: string; setQ: (q: string) => void;
   busy: boolean; onAdd: (r: ModelRef) => void; onCancel: () => void;
 }) {
   const kindOk = (k: "local" | "cloud") => column === "general" || k === "local";
@@ -902,17 +875,10 @@ function Picker({ p, groups, column, task, tier, name, list, q, setQ, busy, onAd
     ep,
     models: ep.models.filter((m) => !m.disabled && fit(m) && !taken.has(m.id) && (!needle || `${modelName(m)} ${m.modelId} ${ep.name}`.toLowerCase().includes(needle))),
   })).filter((x) => x.models.length);
-  const all = copies(p);
-  const gs = groups.filter((g) => !taken.has(`g:${g.id}`) && g.members.some((id) => { const c = all.get(id); return !!c && kindOk(c.ep.kind) && fit(c.m); }));
   const count = eps.reduce((n, x) => n + x.models.length, 0);
   return (
     <section className="pick" aria-label={`Add to ${name}`}>
       <div className="section-head"><h3>Add to {name}</h3><button type="button" className="sm" onClick={onCancel}>Cancel</button></div>
-      {gs.length > 0 && (
-        <div className="pick-groups">
-          {gs.map((g) => <button key={g.id} type="button" className="chip" disabled={busy} onClick={() => onAdd({ groupId: g.id })}>+ Group: {g.name}</button>)}
-        </div>
-      )}
       <input type="search" aria-label="Search models" autoFocus placeholder={`Search ${count} models`} value={q} onChange={(e) => setQ(e.target.value)} />
       <div className="list picklist">
         {eps.length ? eps.map(({ ep, models }) => (
@@ -942,8 +908,8 @@ function Picker({ p, groups, column, task, tier, name, list, q, setQ, busy, onAd
 }
 
 /** New preset, Save as preset, or a preset's Edit: Name, then (creating) the column's table it will copy, then Save; Edit adds Delete preset…. */
-function PresetDrawer({ ctx, p, all, groups, column, mode, preset, onClose }: {
-  ctx: MCtx; p: ModelsPage; all: Map<string, Copy>; groups: GroupInfo[]; column: Column; mode: "new" | "saveAs" | "edit"; preset?: PresetInfo; onClose: () => void;
+function PresetDrawer({ ctx, p, all, column, mode, preset, onClose }: {
+  ctx: MCtx; p: ModelsPage; all: Map<string, Copy>; column: Column; mode: "new" | "saveAs" | "edit"; preset?: PresetInfo; onClose: () => void;
 }) {
   const userId = ctx.user.id;
   const [name, setName] = useState(preset?.name ?? "");
@@ -996,7 +962,7 @@ function PresetDrawer({ ctx, p, all, groups, column, mode, preset, onClose }: {
         </label>
         {taken && <p className="error" role="alert">A preset called {trimmed} already exists.</p>}
         {reserved && <p className="error" role="alert">A preset can't be called Custom.</p>}
-        {mode !== "edit" && <PresetSummary entries={table} all={all} groups={groups} />}
+        {mode !== "edit" && <PresetSummary entries={table} all={all} />}
         <ErrorText error={error} />
       </DrawerForm>
       {deleting && (
@@ -1009,11 +975,11 @@ function PresetDrawer({ ctx, p, all, groups, column, mode, preset, onClose }: {
 }
 
 /** A read-only summary of the column's table a new preset will copy: task, first model, "+N fallbacks". */
-function PresetSummary({ entries, all, groups }: { entries: Table; all: Map<string, Copy>; groups: GroupInfo[] }) {
+function PresetSummary({ entries, all }: { entries: Table; all: Map<string, Copy> }) {
   const rows = TASK_ORDER.flatMap((task) => {
     const list = listOf(entries, task);
     if (!list.length) return [];
-    return [{ task, node: <RefLabel refx={list[0]!} all={all} groups={groups} />, extra: list.length > 1 ? `+${list.length - 1} ${list.length > 2 ? "fallbacks" : "fallback"}` : "" }];
+    return [{ task, node: <RefLabel refx={list[0]!} all={all} />, extra: list.length > 1 ? `+${list.length - 1} ${list.length > 2 ? "fallbacks" : "fallback"}` : "" }];
   });
   return (
     <ul className="preset-summary" aria-label="This column's table">
@@ -1211,7 +1177,7 @@ function useEndpointActions(ctx: MCtx, ep: Endpoint, others: Endpoint[], onSignI
     )}
     <ErrorText error={error} />
     {asking === "reset" && (
-      <ConfirmDialog title={`Reset IDs of ${ep.name}?`} sentence="Its models get new IDs. Own lists and groups follow at once; other users' at their next unlock."
+      <ConfirmDialog title={`Reset IDs of ${ep.name}?`} sentence="Its models get new IDs. Own lists follow at once; other users' at their next unlock."
         confirm="Reset IDs" onCancel={() => setAsking(undefined)}
         onConfirm={() => { setAsking(undefined); void run(async () => { await post(`${path}/reset-ids`); done(); }); }} />
     )}
@@ -1812,7 +1778,7 @@ function Cleanup({ ctx }: { ctx: MCtx }) {
   const words = useWords(ctx);
   const list = items.data ?? [];
   const done = () => { items.reload(); ctx.models.reload(); };
-  const removePath = (it: CleanupItem) => it.endpoint ? u(userId, "endpoints", it.endpoint.id) : it.offering ? u(userId, "offerings", it.offering.id) : u(userId, "groups", it.group!.id);
+  const removePath = (it: CleanupItem) => it.endpoint ? u(userId, "endpoints", it.endpoint.id) : u(userId, "offerings", it.offering!.id);
   const facts = items.data && plural(list.length, "thing to decide", "things to decide");
   return (
     <Frame ctx={ctx} tab="cleanup" title="Clean up" facts={facts}>
@@ -1826,14 +1792,14 @@ function Cleanup({ ctx }: { ctx: MCtx }) {
       {items.data && (
         <ul className="list cleanup">
           {list.length ? list.map((it) => {
-            const pill = it.endpoint ? "stale" : it.offering ? (it.offering.status === "listed" ? "gone" : it.offering.status) : "empty";
-            const shared = it.endpoint?.shared ?? it.group?.shared ?? it.offering?.label.startsWith("shared.") ?? false;
+            const pill = it.endpoint ? "stale" : it.offering!.status === "listed" ? "gone" : it.offering!.status;
+            const shared = it.endpoint?.shared ?? it.offering?.label.startsWith("shared.") ?? false;
             const since = it.endpoint?.downSince ?? it.offering?.missingSince;
-            const detail = it.endpoint ? "Unreachable" : it.offering ? "Missing" : "No members left";
+            const detail = it.endpoint ? "Unreachable" : "Missing";
             const used = it.usedIn.map(words.use);
             if (it.otherUsers > 0) used.push(`${it.otherUsers} other ${it.otherUsers === 1 ? "person's" : "people's"} lists`);
             return (
-              <li key={it.endpoint?.id ?? it.offering?.id ?? it.group?.id} className="ep-row" data-cleanup={pill}>
+              <li key={it.endpoint?.id ?? it.offering?.id} className="ep-row" data-cleanup={pill}>
                 <div className="main-col">
                   <span className="name">{it.label}<span className={`pill ${pill === "stale" ? "bad" : "warn"}`} title={pill === "stale" ? "Unreachable for 14 days or more" : pill === "gone" ? "Missing for 30 days or more" : undefined}>{pill}</span></span>
                   <span className="meta muted">

@@ -4,7 +4,7 @@
 // management, so a shared host's need an administrator, and only those hosts are listed. Its pure parts are in
 // src/downloads.ts.
 import { Fragment, useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
-import { del, get, patch, post, put, u, type DownloadHistory, type GroupInfo, type GroupSuggestion, type HostStatus, type Hub, type HubTokenInfo, type ModelsPage, type TextStarter } from "./api.ts";
+import { del, get, post, put, u, type DownloadHistory, type HostStatus, type Hub, type HubTokenInfo, type ModelsPage, type TextStarter } from "./api.ts";
 import { HistoryHead, HistoryList } from "./History.tsx";
 import { civitaiModel, clearFinished, companionsOf, downloadWords, fileChoices, fileLink, HUB_WORD, isRunning, repoName, resumeProblem, size, speed, speeds, toSend, type HostDownload, type HubFiles } from "./downloads.ts";
 import { Icon } from "./icons.tsx";
@@ -45,8 +45,6 @@ export function Downloads({ ctx, history = false, route }: { ctx: MCtx; history?
     catch (e) { return { ep, downloads: [], error: `${ep.name}: ${(e as Error).message}` }; }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   })), [userId, key]);
-  const groups = useLoad(() => get<GroupInfo[]>(u(userId, "groups")), [userId]);
-  const suggestions = useLoad(() => get<GroupSuggestion[]>(u(userId, "groups", "suggestions")), [userId]);
   const [run, busy, error] = useAction();
   const sendingNow = useSending();
   const items = useMemo(() => (lists.data ?? []).flatMap(({ ep, downloads }) => downloads.map((d) => ({ ep, d })))
@@ -58,7 +56,7 @@ export function Downloads({ ctx, history = false, route }: { ctx: MCtx; history?
   const rates = useMemo(() => speeds(active.map(({ ep, d }) => ({ ...d, id: `${ep.id}/${d.id}` })), seen.current, Date.now()),
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [lists.data]);
-  const { reload } = lists, { reload: reloadModels } = ctx.models, { reload: reloadGroups } = groups, { reload: reloadSuggestions } = suggestions;
+  const { reload } = lists, { reload: reloadModels } = ctx.models;
   // An upload no tab is sending only waits, so it isn't read again for.
   // One lyricad carries from another host is paused only once it stopped.
   const paused = (ep: Endpoint, d: HostDownload) => d.state === "uploading" && (d.copyFrom ? !!d.copyStopped : !isSending(ep.id, d.id));
@@ -73,13 +71,13 @@ export function Downloads({ ctx, history = false, route }: { ctx: MCtx; history?
     const t = setTimeout(reload, 2000);
     return () => clearTimeout(t);
   }, [lists.data, moving, reload]);
-  // A download that finished is a model now: the page's endpoints and the groups learn of it.
+  // A download that finished is a model now: the page's endpoints learn of it.
   const was = useRef(new Set<string>());
   useEffect(() => {
     const now = new Set(active.map(({ d }) => d.id));
-    if ([...was.current].some((id) => !now.has(id))) { reloadModels(); reloadGroups(); reloadSuggestions(); }
+    if ([...was.current].some((id) => !now.has(id))) reloadModels();
     was.current = now;
-  }, [active, reloadModels, reloadGroups, reloadSuggestions]);
+  }, [active, reloadModels]);
 
   const cancel = (ep: Endpoint, d: HostDownload) => run(async () => { stopSending(ep.id, d.id); await del(u(userId, "hosts", ep.id, "downloads", d.id)); reload(); });
   // The browser can't reopen a file by itself, so Resume… asks for it again; the host carries on from what arrived.
@@ -95,29 +93,7 @@ export function Downloads({ ctx, history = false, route }: { ctx: MCtx; history?
     );
     reload();
   });
-  const addToGroup = (g: GroupInfo, offeringId: string) => run(async () => {
-    await patch(u(userId, "groups", g.id), { members: [...g.members, offeringId] });
-    reloadGroups(); reloadSuggestions();
-  });
-  /** A finished download's model, its group, or a group of the same model it could join. */
-  const groupOf = (ep: Endpoint, d: HostDownload) => {
-    const offering = ep.models.find((m) => m.modelId === d.path);
-    if (!offering || d.state !== "done") return undefined;
-    const all = groups.data ?? [];
-    const inGroup = all.find((g) => g.members.includes(offering.id));
-    if (inGroup) return { group: inGroup };
-    const same = (suggestions.data ?? []).filter((s) => s.members.includes(offering.id)).flatMap((s) => s.members);
-    const join = all.find((g) => canEdit(ctx, g) && g.members.some((m) => same.includes(m)));
-    return join ? { join, offeringId: offering.id } : undefined;
-  };
-
-  const finishedRow = (ep: Endpoint, d: HostDownload) => {
-    const g = groupOf(ep, d);
-    return <Item key={`${ep.id}/${d.id}`} ep={ep} d={d} busy={busy}>
-      {g?.group && <>{SEP}in the group “{g.group.name}”</>}
-      {g?.join && <>{SEP}<button type="button" className="link" disabled={busy} onClick={() => void addToGroup(g.join, g.offeringId)}>Add to the group “{g.join.name}”</button></>}
-    </Item>;
-  };
+  const finishedRow = (ep: Endpoint, d: HostDownload) => <Item key={`${ep.id}/${d.id}`} ep={ep} d={d} busy={busy} />;
 
   // Every finished download across the hosts, from each host's true total when it gave one (its list may be truncated).
   const finishedCount = lists.data?.reduce((n, l) => n + (l.finishedTotal ?? l.downloads.filter((d) => !isRunning(d)).length), 0);
@@ -172,7 +148,7 @@ const pausedWhy = (ep: Endpoint, d: HostDownload) => d.copyFrom ? d.copyStopped 
  * One download: its file, where from and to, and its progress and speed with Cancel (and Resume… for a paused upload,
  * which asks for the same file again), or how it ended.
  */
-function Item({ ep, d, busy, rate, paused, onCancel, onResume, children }: { ep: Endpoint; d: HostDownload; busy: boolean; rate?: number; paused?: boolean; onCancel?: () => void; onResume?: (f: File) => void; children?: React.ReactNode }) {
+function Item({ ep, d, busy, rate, paused, onCancel, onResume }: { ep: Endpoint; d: HostDownload; busy: boolean; rate?: number; paused?: boolean; onCancel?: () => void; onResume?: (f: File) => void }) {
   const w = downloadWords(d, ep.name, paused);
   const picker = useRef<HTMLInputElement>(null);
   return (
@@ -196,7 +172,7 @@ function Item({ ep, d, busy, rate, paused, onCancel, onResume, children }: { ep:
         <p className="dl-end">
           <Dot dot={w.ending.dot} word={w.ending.word} />
           {w.ending.note && <span className="muted"> {w.ending.note}</span>}
-          {d.state === "done" && <>{SEP}<Size text={size(d.size ?? d.received)} />{SEP}<Dot dot="up" word="Ready" />{children}</>}
+          {d.state === "done" && <>{SEP}<Size text={size(d.size ?? d.received)} />{SEP}<Dot dot="up" word="Ready" /></>}
         </p>
       )}
     </li>

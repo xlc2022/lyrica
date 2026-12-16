@@ -60,13 +60,10 @@ describe("ordered fallbacks", () => {
     expect(r.ref).toEqual(s.router2.ref);
     s.models.recordCall(s.ada.id, { pool: "general", threadId: "web/g", task: "chat", resolution: r });
     expect(s.models.recentCalls(s.ada.id)[0]!.fallback).toMatch(/so router2\/qwen\/qwen3.8-27b answered, a cloud model$/);
-    // A private thread's own list refuses a cloud model, named or in a group.
+    // A private thread's own list refuses a cloud model.
     expect(() => s.models.setThreadModel(s.ada.id, "private", "web/t", "chat", [s.router2.ref])).toThrow(CloudModelForbidden);
-    const cloudGroup = s.models.addGroup(s.ada, { name: "cloud qwen", members: [s.router2.ref.offeringId] });
-    expect(() => s.models.setThreadModel(s.ada.id, "private", "web/t", "chat", [{ groupId: cloudGroup.id }])).toThrow(/no local copy/);
     // A general thread's own list mixes kinds freely.
-    const localGroup = s.models.addGroup(s.ada, { name: "local qwen", members: [s.blackwell.ref.offeringId] });
-    s.models.setThreadModel(s.ada.id, "general", "web/t", "chat", [{ groupId: localGroup.id }, { groupId: cloudGroup.id }]);
+    s.models.setThreadModel(s.ada.id, "general", "web/t", "chat", [s.blackwell.ref, s.router2.ref]);
     s.models.setThreadModel(s.ada.id, "general", "web/t", "chat", [s.blackwell.ref, s.spare.ref]);
     expect(s.models.resolveModel("chat", s.models.callContext(s.ada.id, "general", "web/t"))).toEqual(s.spare.ref);
   });
@@ -232,85 +229,6 @@ describe("a general column's table", () => {
   });
 });
 
-describe("model groups", () => {
-  it("expands in place, in order, and fails over through its members", async () => {
-    const s = await setup();
-    const g = s.models.addGroup(s.ada, { name: "Qwen 3.8 27B", members: [s.blackwell.ref.offeringId, s.spare.ref.offeringId, s.localRef.offeringId] });
-    s.models.setColumnTask(s.ada.id, "private", "chat", [{ groupId: g.id }]);
-    const priv = s.ctx({ pool: "private", localOnly: true });
-    expect(s.models.resolveModel("chat", priv)).toEqual(s.blackwell.ref);
-    s.models.reportDown(s.blackwell.ep.id);
-    expect(s.models.resolveModel("chat", priv)).toEqual(s.spare.ref);
-    s.models.reportDown(s.spare.ep.id);
-    expect(s.models.resolveModel("chat", priv)).toEqual(s.localRef);
-    expect(() => s.models.addGroup(s.ada, { name: "x", members: [s.blackwell.ref.offeringId, s.models.addModel(s.ada, s.blackwell.ep.id, { modelId: "other" }).id] })).toThrow(/one copy per endpoint/);
-  });
-
-  it("skips a member that can't handle the call", async () => {
-    const s = await setup();
-    s.models.setCapabilities(s.ada, s.blackwell.ref.offeringId, { tools: false });
-    const g = s.models.addGroup(s.ada, { name: "Qwen", members: [s.blackwell.ref.offeringId, s.spare.ref.offeringId, s.localRef.offeringId] });
-    s.models.setColumnTask(s.ada.id, "private", "chat", [{ groupId: g.id }]);
-    const priv = s.ctx({ pool: "private", localOnly: true });
-    const r = s.models.resolve("chat", priv, { tools: true, tokens: 20_000 });
-    expect(r.ref).toEqual(s.localRef);
-    expect(r.skipped.map((x) => x.reason)).toEqual(["it can't use tools", "its context window (8192 tokens) is smaller than the conversation"]);
-  });
-
-  it("never gives a private thread a group's cloud member", async () => {
-    const s = await setup();
-    const g = s.models.addGroup(s.ada, { name: "Qwen anywhere", members: [s.router2.ref.offeringId, s.blackwell.ref.offeringId] });
-    s.models.setColumnTask(s.ada.id, "private", "chat", [{ groupId: g.id }]);
-    const priv = s.ctx({ pool: "private", localOnly: true });
-    expect(s.models.resolveModel("chat", priv)).toEqual(s.blackwell.ref);
-    s.models.reportDown(s.blackwell.ep.id);
-    expect(() => s.models.resolveModel("chat", priv)).toThrow(NoModel);
-    // Handed in as an override, the same.
-    expect(() => s.models.resolveModel("chat", { ...priv, overrides: { chat: [{ groupId: g.id }] } })).toThrow(NoModel);
-    // A group with no local copy can't go in a local list at all.
-    const cloudOnly = s.models.addGroup(s.ada, { name: "cloud only", members: [s.router2.ref.offeringId] });
-    expect(() => s.models.setColumnTask(s.ada.id, "private", "chat", [{ groupId: cloudOnly.id }])).toThrow(CloudModelForbidden);
-    expect(() => s.models.setThreadModel(s.ada.id, "private", "web/p", "chat", [{ groupId: cloudOnly.id }])).toThrow(CloudModelForbidden);
-    // Its detail warns that it mixes kinds.
-    expect(s.models.groupDetail(s.ada.id, g.id).warnings).toContain("It mixes local and cloud copies, so as a whole it can only be used in a general preset or a Custom column; elsewhere only the copies of the right kind are used.");
-  });
-
-  it("drops a member removed while its user was locked, when they unlock; an empty group is flagged in Clean up", async () => {
-    const s = await setup();
-    const lan = s.models.addEndpoint(s.ada, { name: "lan", kind: "local", baseUrl: s.blackwell.ep.baseUrl }, { shared: true });
-    const lan2 = s.models.addEndpoint(s.ada, { name: "lan2", kind: "local", baseUrl: s.spare.ep.baseUrl }, { shared: true });
-    const [a] = await s.models.discover(s.ada, lan.id);
-    const [b] = await s.models.discover(s.ada, lan2.id);
-    const mine = s.models.addGroup(s.bob, { name: "Qwen", members: [a!.id, b!.id] });
-    const shared = s.models.addGroup(s.ada, { name: "Shared Qwen", members: [a!.id] }, { shared: true });
-    expect(() => s.models.addGroup(s.bob, { name: "nope", members: [a!.id] }, { shared: true })).toThrow(/administrator/);
-    expect(() => s.models.addGroup(s.ada, { name: "nope", members: [s.localRef.offeringId] }, { shared: true })).toThrow(/shared models only/);
-    s.keyring.lockUser(s.bob.id);
-    s.models.removeEndpoint(s.ada, lan.id);
-    // Shared groups change at once.
-    expect(s.models.group(s.ada.id, shared.id)!.members).toEqual([]);
-    expect(s.models.cleanup(s.ada.id).map((c) => c.label)).toContain("shared.Shared Qwen");
-    await s.users.authenticate("bob", "pw");
-    expect(s.models.group(s.bob.id, mine.id)!.members).toEqual([b!.id]);
-    expect(s.models.notice(s.bob.id)).toEqual(["shared.lan/qwen3.8-27b was removed in the group Qwen."]);
-  });
-
-  it("suggests groups but never makes them, and removing one tidies lists", async () => {
-    const s = await setup();
-    const suggested = s.models.groupSuggestions(s.ada.id);
-    expect(suggested).toContainEqual({ name: "qwen3.8-27b", members: expect.arrayContaining([s.blackwell.ref.offeringId, s.spare.ref.offeringId, s.localRef.offeringId]), strength: "weak" });
-    // The cloud copy is never suggested with the local ones.
-    expect(suggested.some((x) => x.members.includes(s.router2.ref.offeringId) && x.members.includes(s.blackwell.ref.offeringId))).toBe(false);
-    expect(s.models.groups(s.ada.id)).toEqual([]);
-    const g = s.models.addGroup(s.ada, { name: "Qwen", members: [s.blackwell.ref.offeringId, s.spare.ref.offeringId, s.localRef.offeringId] });
-    expect(s.models.groupSuggestions(s.ada.id).some((x) => x.members.includes(s.blackwell.ref.offeringId))).toBe(false);
-    expect(s.models.groupDetail(s.ada.id, g.id).warnings).toContain("Its copies differ in context window.");
-    s.models.setColumnTask(s.ada.id, "private", "chat", [{ groupId: g.id }, s.localRef]);
-    s.models.removeGroup(s.ada, g.id);
-    expect(s.models.column(s.ada.id, "private").entries.chat).toEqual([s.localRef]);
-  });
-});
-
 describe("thinking", () => {
   it("runs a model at the level asked when it offers it, and says so when it can't", async () => {
     const s = await setup();
@@ -444,17 +362,6 @@ describe("Fallback off", () => {
     const out = await s.models.callWithFallback("title", priv, {}, async (r) => { seen.push(r.label); throw refused; }).catch((e: unknown) => e);
     expect(out).toBeInstanceOf(Offline);
     expect(seen).toEqual(["blackwell/qwen3.8-27b"]);
-  });
-
-  it("keeps a group's copies when the group is the first entry", async () => {
-    const s = await setup();
-    const g = s.models.addGroup(s.ada, { name: "Qwen", members: [s.blackwell.ref.offeringId, s.spare.ref.offeringId] });
-    s.models.setColumnTask(s.ada.id, "private", "chat", [{ groupId: g.id }, s.localRef]);
-    const priv = s.ctx({ pool: "private", localOnly: true, fallback: false });
-    s.models.reportDown(s.blackwell.ep.id);
-    expect(s.models.resolve("chat", priv).ref).toEqual(s.spare.ref);
-    s.models.reportDown(s.spare.ep.id);
-    expect(() => s.models.resolve("chat", priv)).toThrow(Offline);
   });
 
   it("is on by default, set per thread or as the default, and a child starts with its parent's", async () => {
