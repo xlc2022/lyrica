@@ -69,6 +69,9 @@ fn main() {
     if let Err(e) = sandbox::start_runner() {
         eprintln!("{e}");
     }
+    // Other processes of the user can't read this one's memory (the key,
+    // decrypted text) through ptrace or /proc.
+    let _ = rustix::process::set_dumpable_behavior(rustix::process::DumpableBehavior::NotDumpable);
     // The sound server's cookie lives in the home folder, which the app
     // can't read once confined: read it now, keep it in memory.
     let _ = SOUND_COOKIE.set(pulseaudio::cookie_path_from_env().and_then(|p| std::fs::read(p).ok()).map(zeroize::Zeroizing::new));

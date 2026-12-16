@@ -190,7 +190,7 @@ fn worker(html: String, base: String, store: Arc<Store>, asks: Receiver<Ask>, an
                 renderer
                     .render_to_vec(|scene| blitz_paint::paint_scene(scene, &mut doc, f64::from(s), pw, ph, 0, (top * s) as u32), &mut buf);
                 // On white, as a browser shows a page with no background.
-                for px in buf.chunks_exact_mut(4) {
+                for px in buf.as_chunks_mut::<4>().0 {
                     let a = u32::from(px[3]);
                     for c in &mut px[..3] {
                         *c = (u32::from(*c) + (255 - a)) as u8;

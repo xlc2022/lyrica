@@ -310,7 +310,7 @@ fn stage1(probe: bool) -> Result<i32> {
 }
 
 fn stage2() -> Result<i32> {
-    use rustix::mount::{MountFlags, MountPropagationFlags, mount, mount_change};
+    use rustix::mount::{MountPropagationFlags, mount_change};
     mount_change("/", MountPropagationFlags::REC | MountPropagationFlags::PRIVATE)?;
     let mut input = Vec::new();
     std::io::stdin().read_to_end(&mut input)?;
@@ -329,9 +329,7 @@ fn stage2() -> Result<i32> {
             _ => {}
         }
     }
-    let opts = std::ffi::CString::new(format!("size={tmpfs},mode=0755"))?;
-    mount("tmpfs", "/tmp", "tmpfs", MountFlags::NOSUID | MountFlags::NODEV, opts.as_c_str())?;
-    mount("proc", "/proc", "proc", MountFlags::NOSUID | MountFlags::NODEV | MountFlags::NOEXEC, None)?;
+    new_root(tmpfs)?;
     let work = Path::new("/tmp/work");
     std::fs::create_dir_all(work)?;
     let mut before = BTreeMap::new();
@@ -344,19 +342,16 @@ fn stage2() -> Result<i32> {
         std::fs::write(&p, data)?;
         before.insert(path.clone(), *data);
     }
-    // Landlock: the tmpfs read and write; the system read and run; nothing
-    // else, and no TCP at all (the network namespace is empty anyway).
+    // Landlock: /tmp read and write; the rest of the new root read and run;
+    // no TCP at all (the network namespace is empty anyway).
     let all = AccessFs::from_all(ABI_NEEDED);
     let ruleset = Ruleset::default()
         .set_compatibility(CompatLevel::HardRequirement)
         .handle_access(all)?
         .handle_access(AccessNet::from_all(ABI_NEEDED))?
         .create()?;
-    let sys: Vec<PathBuf> = ["/usr", "/lib", "/lib64", "/bin", "/etc", "/nix/store", "/run/current-system", "/proc", "/dev"]
-        .iter()
-        .map(PathBuf::from)
-        .collect();
-    let ruleset = add_paths(ruleset, &sys, AccessFs::from_read(ABI_NEEDED))?;
+    // The root holds only what new_root put there, so all of it may be read.
+    let ruleset = add_paths(ruleset, &[PathBuf::from("/")], AccessFs::from_read(ABI_NEEDED))?;
     let ruleset = add_paths(ruleset, &[PathBuf::from("/dev/null")], AccessFs::from_read(ABI_NEEDED) | AccessFs::WriteFile)?;
     add_paths(ruleset, &[PathBuf::from("/tmp")], all)?.restrict_self()?;
 
@@ -406,6 +401,9 @@ fn stage2() -> Result<i32> {
         }
         std::thread::sleep(Duration::from_millis(20));
     };
+    // Whatever the command left running (`sleep 30 &`) holds the output
+    // pipes open: as PID 1 of the namespace, end every other process.
+    kill_the_rest();
     for r in readers {
         let _ = r.join();
     }
@@ -430,6 +428,83 @@ fn stage2() -> Result<i32> {
     }
     std::io::stdout().write_all(&out)?;
     Ok(0)
+}
+
+/// Makes a root of its own on a tmpfs and moves into it: the system's
+/// folders bound read-only, a new `/proc`, a few devices, `/tmp` on the same
+/// tmpfs, and nothing else. Landlock doesn't cover `connect()` on a Unix
+/// socket, so no socket outside (D-Bus, the display, the sound server,
+/// an agent) may be reachable by path at all.
+fn new_root(size: u64) -> Result<()> {
+    use rustix::mount::{MountFlags, UnmountFlags, mount, mount_bind_recursive, mount_remount, unmount};
+    let root = Path::new("/tmp");
+    let opts = std::ffi::CString::new(format!("size={size},mode=0755"))?;
+    mount("tmpfs", root, "tmpfs", MountFlags::NOSUID | MountFlags::NODEV, opts.as_c_str())?;
+    for dir in ["/usr", "/bin", "/sbin", "/lib", "/lib32", "/lib64", "/etc", "/nix/store", "/run/current-system", "/opt"] {
+        let src = Path::new(dir);
+        let dst = root.join(&dir[1..]);
+        let Ok(meta) = std::fs::symlink_metadata(src) else { continue };
+        if let Some(parent) = dst.parent() {
+            std::fs::create_dir_all(parent)?;
+        }
+        if meta.file_type().is_symlink() {
+            // Merged /usr and NixOS links stay links, pointing at what is bound.
+            std::os::unix::fs::symlink(std::fs::read_link(src)?, &dst)?;
+        } else if meta.is_dir() {
+            std::fs::create_dir_all(&dst)?;
+            mount_bind_recursive(src, &dst)?;
+            mount_remount(&dst, MountFlags::BIND | MountFlags::RDONLY | MountFlags::NOSUID | MountFlags::NODEV, "")?;
+        }
+    }
+    std::fs::create_dir_all(root.join("tmp"))?;
+    std::fs::create_dir_all(root.join("proc"))?;
+    mount("proc", root.join("proc"), "proc", MountFlags::NOSUID | MountFlags::NODEV | MountFlags::NOEXEC, None)?;
+    let dev = root.join("dev");
+    std::fs::create_dir_all(&dev)?;
+    for name in ["null", "zero", "full", "random", "urandom", "tty"] {
+        let (src, dst) = (Path::new("/dev").join(name), dev.join(name));
+        if src.exists() {
+            std::fs::write(&dst, b"")?;
+            if mount_bind_recursive(&src, &dst).is_err() {
+                std::fs::remove_file(&dst)?;
+            }
+        }
+    }
+    for (name, target) in
+        [("fd", "/proc/self/fd"), ("stdin", "/proc/self/fd/0"), ("stdout", "/proc/self/fd/1"), ("stderr", "/proc/self/fd/2")]
+    {
+        std::os::unix::fs::symlink(target, dev.join(name))?;
+    }
+    std::fs::create_dir_all(root.join("old"))?;
+    rustix::process::pivot_root(root, root.join("old"))?;
+    std::env::set_current_dir("/")?;
+    unmount("/old", UnmountFlags::DETACH)?;
+    std::fs::remove_dir("/old")?;
+    Ok(())
+}
+
+/// Ends every process in this PID namespace but this one (PID 1).
+fn kill_the_rest() {
+    for _ in 0..50 {
+        let pids: Vec<i32> = std::fs::read_dir("/proc")
+            .into_iter()
+            .flatten()
+            .flatten()
+            .filter_map(|e| e.file_name().to_str()?.parse().ok())
+            .filter(|&p| p > 1)
+            .collect();
+        if pids.is_empty() {
+            return;
+        }
+        for p in pids {
+            if let Some(pid) = rustix::process::Pid::from_raw(p) {
+                let _ = rustix::process::kill_process(pid, rustix::process::Signal::KILL);
+            }
+        }
+        // Reap them: PID 1 is every orphan's parent.
+        while rustix::process::waitpid(None, rustix::process::WaitOptions::NOHANG).ok().flatten().is_some() {}
+        std::thread::sleep(Duration::from_millis(10));
+    }
 }
 
 fn collect(root: &Path, dir: &Path, out: &mut BTreeMap<String, Vec<u8>>) -> Result<()> {
@@ -476,5 +551,32 @@ pub fn selftest(outside: &str) -> Result<()> {
     anyhow::ensure!(!r.output.contains("NET"), "network: {:?}", r.output);
     let r = run(&BTreeMap::new(), "sleep 5", &RunLimits { timeout: Duration::from_secs(1), ..Default::default() })?;
     anyhow::ensure!(r.timed_out, "timeout");
+    // A Unix socket outside the copy can't be reached: its path isn't there.
+    let sock = std::path::PathBuf::from(format!("{outside}.sock"));
+    anyhow::ensure!(std::os::unix::net::UnixListener::bind(&sock).is_ok() || sock.exists(), "socket made");
+    let s = sock.display();
+    let r = run(
+        &BTreeMap::new(),
+        &format!(
+            "test -e '{s}' && echo SEEN; command -v python3 >/dev/null && python3 -c \"import socket; socket.socket(socket.AF_UNIX).connect('{s}')\" 2>/dev/null && echo CONNECTED; ls /run /home 2>/dev/null | head -3"
+        ),
+        &RunLimits::default(),
+    )?;
+    anyhow::ensure!(r.output.trim().is_empty(), "socket outside: {:?}", r.output);
+    // Something left running in the background ends with the command.
+    let started = Instant::now();
+    let r = run(
+        &BTreeMap::new(),
+        "sleep 30 & sleep infinity & echo started",
+        &RunLimits { timeout: Duration::from_secs(2), ..Default::default() },
+    )?;
+    anyhow::ensure!(
+        r.output == "started\n" && started.elapsed() < Duration::from_secs(10),
+        "background: {:?} {:?}",
+        r.output,
+        started.elapsed()
+    );
+    let r = run(&BTreeMap::new(), "echo again", &RunLimits::default())?;
+    anyhow::ensure!(r.output == "again\n", "after background: {:?}", r.output);
     Ok(())
 }

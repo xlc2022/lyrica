@@ -653,7 +653,7 @@ async fn speaker_task(sh: Arc<Shared>, rate: u32, channels: usize, mut cmds: tok
                     }
                 }
             }
-            for (c, b) in frame.chunks_exact_mut(4).enumerate() {
+            for (c, b) in frame.as_chunks_mut::<4>().0.iter_mut().enumerate() {
                 b.copy_from_slice(&take[c].to_le_bytes());
             }
         }

@@ -44,6 +44,8 @@ struct Header {
 type Key = Zeroizing<[u8; 32]>;
 
 fn derive(pass: &str, salt: &[u8], kdf: Kdf) -> Result<Key> {
+    // A changed header can't make every start allocate without bound.
+    anyhow::ensure!(kdf.m <= 1 << 20 && kdf.t <= 16 && kdf.p <= 16, "The store's header asks for more than the app allows.");
     let params = argon2::Params::new(kdf.m, kdf.t, kdf.p, Some(32)).map_err(|e| anyhow!("{e}"))?;
     let argon = argon2::Argon2::new(argon2::Algorithm::Argon2id, argon2::Version::V0x13, params);
     let mut out = Zeroizing::new([0u8; 32]);
@@ -284,6 +286,13 @@ impl Vault {
         let total = self.blob_len(id)?;
         let end = (offset + len as u64).min(total);
         let mut out = Zeroizing::new(Vec::with_capacity((end.saturating_sub(offset)) as usize));
+        if total == 0 {
+            // An empty blob is still one sealed chunk: a file cut short fails here.
+            let mut sealed = vec![0u8; NONCE + TAG];
+            self.dir.open_dir("files")?.open(Self::chat_name(id)?)?.read_exact(&mut sealed)?;
+            open(&self.key, &chunk_ad(id, 0, true), &sealed)?;
+            return Ok(out);
+        }
         if offset >= end {
             return Ok(out);
         }
@@ -409,6 +418,10 @@ mod tests {
         let bytes = std::fs::read(&path).unwrap();
         std::fs::write(&path, &bytes[..SEALED_CHUNK * 2]).unwrap();
         assert!(v.read_blob(&id).is_err());
+        // Any blob cut to nothing fails too, rather than reading as empty.
+        std::fs::write(&path, b"").unwrap();
+        assert!(v.read_blob(&id).is_err());
+        assert!(v.read_blob_range(&id, 0, 0).is_err());
     }
 
     fn walk(p: &std::path::Path) -> Vec<std::path::PathBuf> {
