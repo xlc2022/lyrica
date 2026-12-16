@@ -501,8 +501,8 @@ export function apiRoutes(d: Lyricad): Route[] {
       return { ok: true };
     }),
     route("POST", `${u}/offerings/:offeringId/delete-copy`, async (r): Promise<Api.DeleteCopy> => {
-      const { confirm } = await r.json<{ confirm?: boolean }>();
-      return s().models.deleteCopy(d.userFor(r), r.params.offeringId!, { confirm: !!confirm });
+      const { confirm, preview } = await r.json<{ confirm?: boolean; preview?: string }>();
+      return s().models.deleteCopy(d.userFor(r), r.params.offeringId!, { confirm: !!confirm, preview });
     }),
     route("GET", `${u}/hub-tokens`, (r): Api.HubTokenInfo[] => s().models.hubTokens(d.userFor(r).id)),
     route("PUT", `${u}/hub-tokens/:hub`, async (r): Promise<Api.HubTokenInfo[]> => {

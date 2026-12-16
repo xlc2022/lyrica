@@ -67,6 +67,12 @@ If the app cannot confine itself with Landlock, it stops at startup.
 The `--no-landlock` option disables this protection. With confinement
 disabled, the window displays a warning.
 
+If a host’s key changes, check the host address and get a fresh code
+from its dashboard. Choose **Settings → Hosts → ⋯ → Pair again…**.
+Check the new fingerprint against the dashboard. Existing chats and
+tasks keep their model choices on that host. If a model is no longer
+available, select another one in the chat header or **Settings → Models**.
+
 ## Files
 
 **Import deletes the originals by default.** Copy files into the app's
@@ -85,7 +91,8 @@ the encrypted store.
 **Deleting a chat can leave text in the host's memory.** Deleting a
 chat, locking Lyrica Local or quitting sends a cleanup request to each
 paired host. The request covers work from this client since its previous
-request, including other chats. Models stay loaded.
+request, including other chats. Models stay loaded. When you choose
+a vLLM model, the chat header and **Settings → Models** show a reminder.
 
 | Service | What happens on a compatible host |
 | --- | --- |

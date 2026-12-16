@@ -96,8 +96,13 @@ administrator account.
    Setup selects the first chat model of each one. The first local
    model answers General and Private threads. A cloud model answers
    General threads. A later local model answers only threads that have
-   no model yet. Select **Add another** to add more, then
-   **Continue**.
+   no model yet.
+
+   If no conversation model appears, the endpoint is already saved.
+   Make a chat model available on the server, then select **Read its
+   models** beside the endpoint. You can also choose a model later
+   under **Models → Tasks**. Select **Add another** to add more
+   endpoints, then **Continue**.
 7. Review the addresses and startup settings. Select **Start a chat**.
 
 If the code fails, check the current code in the terminal. Repeated

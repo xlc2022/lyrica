@@ -63,17 +63,8 @@ pub fn paired(s: &mut Session, rt: &tokio::runtime::Runtime, waker: &Waker, r: R
     match r {
         Ok(pin) => {
             let fp = pin.fingerprint.clone();
-            // Pair again with a host whose key changed: its tasks follow the new pin.
             let old = form.again.as_ref().map(|(f, _)| f.clone()).filter(|f| *f != fp);
-            let saved = s.store.update(|st| {
-                st.hosts.retain(|h| h.fingerprint != fp && Some(&h.fingerprint) != old.as_ref());
-                st.hosts.push(pin.clone());
-                if let Some(old) = &old {
-                    for r in st.settings.tasks.values_mut().filter(|r| r.host == *old) {
-                        r.host = fp.clone();
-                    }
-                }
-            });
+            let saved = s.store.save_pin(&pin, old.as_deref());
             match saved.map_err(|e| e.to_string()).and_then(|_| Host::new(&s.id, pin).map_err(|e| e.to_string())) {
                 Ok(host) => {
                     if let Some(old) = &old {
@@ -220,7 +211,11 @@ pub fn drawer(app: &mut App, ui: &mut Ui) -> bool {
                         _ => "Headless Koharu pipeline",
                     };
                     let saved = s.store.state().settings.task_names.get(key).cloned();
-                    let Some(p) = w::row(ui, label, tip, |ui| task_picker(ui, s, key, &cur, saved.as_ref())) else { continue };
+                    let picked = w::row(ui, label, tip, |ui| task_picker(ui, s, key, &cur, saved.as_ref()));
+                    if conversation || key == "vision" {
+                        s.retention_notice(ui, cur.as_ref());
+                    }
+                    let Some(p) = picked else { continue };
                     if conversation {
                         s.set_conversation(p);
                     } else {
@@ -364,6 +359,7 @@ fn dialogs(s: &mut Session, rt: &tokio::runtime::Runtime, waker: &Waker, ui: &mu
             ui.add_enabled_ui(!f.busy && f.done.is_none(), |ui| {
                 if f.again.is_some() {
                     ui.add(egui::Label::new(w::mono(ui, list.join(" · ")).color(c.muted)).wrap());
+                    ui.label(w::muted(ui, "Pairing again reconnects existing chats and tasks to this host."));
                 } else {
                     ui.label(w::muted(ui, shared::pairing("addresses")));
                     let r = ui.add(

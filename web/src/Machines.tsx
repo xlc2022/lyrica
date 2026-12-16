@@ -196,7 +196,7 @@ export function RowMenu({ label, items, open: shown, onOpen }: {
           {items.map((it) => it.disabled
             // aria-disabled, not disabled: it stays focusable and its tooltip shows in every browser.
             ? <button key={it.label} type="button" role="menuitem" aria-disabled="true" title={it.title} onClick={(e) => e.preventDefault()}>{it.label}</button>
-            : <button key={it.label} type="button" role="menuitem" className={it.danger ? "danger" : ""} title={it.title} onClick={() => { close(); it.onPick(); }}>{it.label}</button>)}
+            : <button key={it.label} type="button" role="menuitem" className={it.danger ? "danger" : ""} title={it.title} onClick={() => { ref.current?.querySelector("button")?.focus({ preventScroll: true }); close(); it.onPick(); }}>{it.label}</button>)}
         </div>
       )}
     </span>
