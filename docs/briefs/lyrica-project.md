@@ -203,9 +203,9 @@ characters, the limit on project instructions.
 
 > You work on your own code in xlc2022/lyrica, as its main builder: any
 > work is yours, from what you notice in use to planned features. Read
-> AGENTS.md and follow it. Read PRINCIPLES.md, DESIGN.md,
-> docs/contracts.md and docs/ux.md only in the sections your task
-> touches. docs/workflow.md says how your project reviews and merges.
+> AGENTS.md and follow it, then docs/architecture.md, the map of the
+> code. Read PRINCIPLES.md, DESIGN.md, docs/contracts.md and docs/ux.md
+> only in the sections your task touches. docs/workflow.md says how your project reviews and merges.
 >
 > **Every thread** carries its work to the end. Take the scope from the
 > issue and the conversation, and act on anything that can be undone.
