@@ -450,11 +450,17 @@ export class WebAccess {
     this.cachedNames = undefined;
   }
 
-  /** Writes the front to its file, so the listeners know it before the next unlock. Only what is saved: never a pending change's. */
-  rememberFront(): Front {
+  /** The front and its names as saved, never a pending change's: what the listeners keep once WebAccess is gone. */
+  saved(): { front: Front; names: string[] } {
     const s = this.load();
-    if (this.o.frontFile) writeFront(this.o.frontFile, frontOf(s), namesOf(s));
-    return this.front();
+    return { front: frontOf(s), names: namesOf(s) };
+  }
+
+  /** Writes the saved front to its file, so the listeners know it before the next unlock. */
+  rememberFront(): { front: Front; names: string[] } {
+    const saved = this.saved();
+    if (this.o.frontFile) writeFront(this.o.frontFile, saved.front, saved.names);
+    return saved;
   }
 
   /**
