@@ -121,6 +121,7 @@ export async function fakeLlamaRouter(loadState = "loaded", opts: { serving?: st
   const chats: Record<string, unknown>[] = [];
   // Each slot erase, as "<model> <slot>".
   const erased: string[] = [];
+  let refuseErase = false;
   const server = http.createServer(async (req, res) => {
     const chunks: Buffer[] = [];
     for await (const c of req) chunks.push(c as Buffer);
@@ -181,7 +182,7 @@ export async function fakeLlamaRouter(loadState = "loaded", opts: { serving?: st
     }
     const slot = /^\/slots\/(\d+)$/.exec(url.pathname);
     if (slot && url.searchParams.get("action") === "erase") {
-      if (status.get(body.model) !== "loaded") return json(400, { error: { message: "model not loaded" } });
+      if (status.get(body.model) !== "loaded" || refuseErase) return json(400, { error: { message: "model not loaded" } });
       erased.push(`${body.model} ${slot[1]}`);
       return json(200, { id_slot: Number(slot[1]), n_erased: 7 });
     }
@@ -189,7 +190,7 @@ export async function fakeLlamaRouter(loadState = "loaded", opts: { serving?: st
     json(404, {});
   });
   await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
-  return { server, status, memory, chats, erased, url: `http://127.0.0.1:${(server.address() as AddressInfo).port}` };
+  return { server, status, memory, chats, erased, refuseErase: (on: boolean) => void (refuseErase = on), url: `http://127.0.0.1:${(server.address() as AddressInfo).port}` };
 }
 
 export const TOKEN = "hf_marker_token_8812";

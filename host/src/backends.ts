@@ -45,8 +45,9 @@ export interface Backend {
    * Erases the server's prompt slots for the model, each once its request
    * ends; what the server saved of them elsewhere (llama.cpp's RAM prompt
    * cache) stays until newer prompts push it out or the model unloads.
+   * Answers how many slots it couldn't erase.
    */
-  eraseSlots?(model: TextModel): Promise<void>;
+  eraseSlots?(model: TextModel): Promise<number>;
   /**
    * Unloads the model. With `release`, another server is about to size itself
    * from what is free on these GPUs: resolve only once all of this server's
@@ -229,15 +230,23 @@ export class LlamaCpp implements Backend {
     throw new HostError(503, "model_unavailable", res.status === 400 ? "llama.cpp doesn't know this model." : "llama.cpp didn't answer.");
   }
 
-  /** Erases each of the model's slots (`parallel` of them); a busy one is erased by llama.cpp once its request ends. */
-  async eraseSlots(model: TextModel): Promise<void> {
+  /**
+   * Erases each of the model's slots (`parallel` of them); a busy one is erased by llama.cpp once its request ends.
+   * b12973 serves POST /slots/<id> whenever slot-save-path is set (server-context.cpp, post_slots): --no-slots turns
+   * off only GET /slots. The router passes the path and query on to the model's server. Answers how many failed.
+   */
+  async eraseSlots(model: TextModel): Promise<number> {
     const p = this.placed.get(model.id);
-    if (!p) return;
+    if (!p) return 0;
     const slots = concurrentOf(model, p.settings) ?? 1;
+    let failed = 0;
     for (let i = 0; i < slots; i++) {
       // autoload=false: a model unloaded meanwhile isn't loaded again only to be erased.
-      await fetch(`${this.o.url}/slots/${i}?action=erase&autoload=false`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ model: model.id }) }).catch(() => {});
+      const res = await fetch(`${this.o.url}/slots/${i}?action=erase&autoload=false`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ model: model.id }) }).catch(() => null);
+      if (!res?.ok) failed++;
+      await res?.body?.cancel().catch(() => {});
     }
+    return failed;
   }
 
   /** Makes the router read the preset file again. */

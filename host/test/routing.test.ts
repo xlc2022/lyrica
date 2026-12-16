@@ -209,6 +209,11 @@ describe("routing /v1 to the model servers", () => {
     await forget();
     await new Promise((r) => setTimeout(r, 50));
     expect(s.router.erased).toHaveLength(1);
+    // An erase llama.cpp refuses is counted in the log, not passed over.
+    await call({ port: s.tls, path: "/v1/chat/completions", identity: s.me, pinned, body: { model: id, messages: [{ role: "user", content: "x" }] } });
+    s.router.refuseErase(true);
+    await forget();
+    await expect.poll(() => s.lines.some((l) => l.includes('"event":"forgot"') && l.includes('"failed":1'))).toBe(true);
   });
 
   it("loads the model, streams the answer and counts tokens, with no text in logs or on disk", async () => {
