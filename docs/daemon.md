@@ -1901,7 +1901,7 @@ may use it, else `<runtime>/lyricad.sock`.
 checkout outside `/opt/lyrica`, installs or upgrades everything. Running it
 again installs that checkout's commit as a release, the way an update does
 ("Updates" below). `daemon/deploy/uninstall.sh` takes it all off again
-(docs/guides/getting-started.md, "Uninstall"). On NixOS, the expected deployment
+([Uninstall](guides/server-administration.md#uninstall)). On NixOS, the expected deployment
 platform, the flake's module does the same ("On NixOS" below).
 
 Both lyricad units set `LimitCORE=0`, so a crash leaves no core dump of
@@ -2045,7 +2045,7 @@ encrypt.
   or rebuild NixOS. Nothing falls back to the disk. After an update on
   Debian, Updates lists `lyricad.service` as stale until `install.sh` runs;
   on NixOS the module comes with `nixos-rebuild`, not with Update…. Memory
-  can go to swap, so encrypt the swap (docs/guides/getting-started.md).
+  can go to swap, so [encrypt swap](guides/install-debian.md#verify-the-sandbox).
 - **Deploy check:** `grep NoNewPrivs /proc/$(systemctl show -p MainPID --value lyricad)/status`
   must show `0`.
 - **Caddy's unit** runs `caddy run --resume`, starting from

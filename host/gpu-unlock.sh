@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Installs, or removes, gpu-unlock on a Debian or Ubuntu model host: full-rate
 # FP16/BF16 tensor math on GeForce RTX 20/30/40 cards, unlocked at every boot
-# before the NVIDIA driver loads (docs/guides/model-hosts.md, "Full-rate
+# before the NVIDIA driver loads (docs/guides/host-gpus.md, "Full-rate
 # tensor math"). Optional: install.sh and updates never run it. On NixOS, set
 # services.lyrica-host.gpuUnlock.enable instead.
 set -euo pipefail

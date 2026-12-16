@@ -1,18 +1,22 @@
 # Lyrica Local
 
-A desktop app that talks straight to Lyrica model hosts, without lyricad:
-several chats, simple coding tasks on its own files, image generation and
-edits, and image text translation (Headless Koharu). One Rust binary,
-Linux only. It has no memory system, no internet access and no browser
-engine, and it uses no cloud service of any kind. Everything it writes
-stays in the folder that holds the binary.
+Lyrica Local is a Linux desktop client for [model hosts](../host/README.md).
+It connects directly to a paired host for chat, file editing, image
+generation and translation. It keeps chats and imported files in an
+encrypted store beside the executable. There is no dependency on
+`lyricad`, cloud services, a browser engine or cross-chat memory.
+
+[Install and pair](../docs/guides/local-client.md) ·
+[File storage](#the-folder) · [Confinement](#confinement) ·
+[Host data](#what-a-host-keeps) · [Development checks](#checks)
 
 ## Build and run
 
 ```sh
 cd local
-cargo build --release          # target/release/lyrica-local
-cp target/release/lyrica-local ~/lyrica-local/   # any folder of its own
+cargo build --release
+mkdir -p ~/lyrica-local
+cp target/release/lyrica-local ~/lyrica-local/
 ~/lyrica-local/lyrica-local
 ```
 
