@@ -88,7 +88,8 @@ touch. See §5 for exceptions.
 state, status, confirmation or error says what the control or action does,
 or what is wrong, and makes sense on its own. Keep labels short. Use nouns
 for things and direct verbs for actions. Use factual states such as
-“Paused since 20:38”. Follow the [existing names](#names-in-use). Omit
+“Paused since 20:38”. Follow the [existing names](#names-in-use); a
+name Lyrica Local shows too lives in `web/src/shared.json`. Omit
 explanatory captions. Put extra detail in a tooltip. Before an action can
 remove, share or replace data, state the consequence.
 
@@ -453,8 +454,11 @@ with the action it describes. Apply §4 to copy when changing a control.
 
 ### Lyrica Local
 
-The desktop client (local/README.md) copies the web's look natively; a
-change to a control below changes both.
+The desktop client (local/README.md) copies the web natively: each
+control below is the web control its row in local/README.md ("What
+copies what") names, with the same behaviour and words, except where a
+row here says how it differs. A change to a control below changes both.
+Words both apps show come from `web/src/shared.json`.
 
 | Thing | Its home |
 | --- | --- |

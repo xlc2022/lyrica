@@ -1,0 +1,34 @@
+{
+  "tasks": {
+    "chat": "Conversation",
+    "subagent.cheap": "Cheap subagents",
+    "subagent.strong": "Strong subagents",
+    "compaction": "Compaction",
+    "title": "Titles",
+    "watching": "Watching threads",
+    "embedding": "Embeddings",
+    "rerank": "Reranking",
+    "sleep.tidy": "Sleep: tidy",
+    "sleep.dream": "Sleep: dream",
+    "sleep.wake": "Sleep: wake",
+    "vision": "Look at images",
+    "image.fast": "Fast images",
+    "image.create": "Quality images",
+    "image.edit": "Image edits",
+    "image.translate": "Image translation",
+    "image.upscale": "Image upscaling",
+    "video": "Videos",
+    "speech.transcribe": "Dictation",
+    "speech.speak": "Read aloud"
+  },
+  "hostStates": {
+    "running": "Online",
+    "pausing": "Pausing",
+    "paused": "Paused",
+    "restarting": "Restarting",
+    "unreachable": "Unreachable",
+    "unpaired": "Unpaired"
+  },
+  "reasoning": { "show": "Show reasoning", "hide": "Hide reasoning" },
+  "modelSearch": { "placeholder": "Search {n} models", "none": "No models match." }
+}

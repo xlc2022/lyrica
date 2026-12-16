@@ -13,25 +13,12 @@ import { mullvadHint } from "./WebSearch.tsx";
 import { Icon } from "./icons.tsx";
 import { agentName } from "./name.ts";
 import { aboveParent, modeOrder, MODES, parentLine } from "./Modes.tsx";
-import { LANGUAGES, VoiceDrawer } from "./ModelsFrame.tsx";
+import { LANGUAGES, TASK_WORD, VoiceDrawer } from "./ModelsFrame.tsx";
+import SHARED_UI from "./shared.json";
 import type { ShellContext } from "./Shell.tsx";
 import { DrawerClose, DrawerMenu, ErrorText, Switch, useAction, useDismiss, useInView, useLoad } from "./ui.tsx";
 
-export const TASK_LABELS: Record<ThreadTask, string> = {
-  chat: "Conversation",
-  "subagent.cheap": "Cheap subagents",
-  "subagent.strong": "Strong subagents",
-  title: "Titles",
-  watching: "Watching threads",
-  "image.fast": "Fast images",
-  "image.create": "Quality images",
-  "image.edit": "Image edits",
-  "image.translate": "Image translation",
-  "image.upscale": "Image upscaling",
-  video: "Videos",
-  "speech.transcribe": "Dictation",
-  "speech.speak": "Read aloud",
-};
+export const TASK_LABELS: Record<ThreadTask, string> = TASK_WORD;
 /** The drawer's Models section after Conversation, Thinking and Fallback: its two quiet groups. */
 const HELPER_TASKS: readonly ThreadTask[] = ["subagent.cheap", "subagent.strong", "title", "watching"];
 const MEDIA_TASKS: readonly ThreadTask[] = ["image.fast", "image.create", "image.edit", "image.translate", "image.upscale", "video", "speech.transcribe", "speech.speak"];
@@ -110,7 +97,7 @@ function ModelPicker({ base, settings, task, onChange, onEscape }: {
     <div className="picker model-pick" role="dialog" aria-label={`Model for ${TASK_LABELS[task].toLowerCase()}`} onKeyDown={move}>
       {settings.localOnly && <p className="muted small">Only local models: this thread is {settings.parent ? "under a local-only thread" : "local-only"}.</p>}
       {count > 0 && (
-        <input type="search" aria-label="Search models" placeholder={`Search ${count} models`} autoFocus value={q} onChange={(e) => setQ(e.target.value)}
+        <input type="search" aria-label="Search models" placeholder={SHARED_UI.modelSearch.placeholder.replace("{n}", String(count))} autoFocus value={q} onChange={(e) => setQ(e.target.value)}
           onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); const first = shown[0]?.models[0]; if (first && !busy) choose({ offeringId: first.id }); } }} />
       )}
       {shown.map(({ ep, models }) => (
@@ -128,7 +115,7 @@ function ModelPicker({ base, settings, task, onChange, onEscape }: {
           {!ep.models.length && <p className="muted small">No models. Add one in the control panel.</p>}
         </div>
       ))}
-      {q.trim() && !shown.length && <p className="muted small">No models match.</p>}
+      {q.trim() && !shown.length && <p className="muted small">{SHARED_UI.modelSearch.none}</p>}
       {!settings.allowed.length && <p className="muted small">No endpoints yet. Add one in the control panel.</p>}
       <button type="button" className="picker-item" aria-pressed={current.source !== "thread"} disabled={busy} onClick={() => choose(null)}>
         Use the preset's choice

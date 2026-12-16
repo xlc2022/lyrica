@@ -104,12 +104,22 @@ reading them whole.
   implementation notes in the component docs.
 - **Keep Lyrica Local in step.** Lyrica Local is a desktop client that
   talks to model hosts without lyricad ([local/README.md](local/README.md)).
-  A PR that changes pairing, a host route or field the client uses
-  (host/API.md marks them "Used by Lyrica Local"), the shared look (the
-  tokens in `web/src/app.css`, `web/src/icons.tsx`, docs/ux.md §§2–4 and
-  §7), a model task or its name, or a web control that the client also
-  has, updates `local/` in the same PR, or says in its body why the
-  client needs nothing. Review checks it as it checks docs.
+  It copies the web interface, so the web is the reference both ways:
+  - Words both apps show (task names, state words, shared labels) live
+    once, in `web/src/shared.json`; the web imports it and the client
+    builds it in (`local/src/shared.rs`). Add a shared word there, never
+    as a literal on either side.
+  - A PR that changes pairing, a host route or field the client uses
+    (host/API.md marks them "Used by Lyrica Local"), the shared look (the
+    tokens in `web/src/app.css`, `web/src/icons.tsx`, docs/ux.md §§2–4 and
+    §7), a model task or its name, or a web control that the client also
+    has, updates `local/` in the same PR, or says in its body why the
+    client needs nothing.
+  - A PR under `local/` that adds or changes a control names the web
+    control it copies (its row in local/README.md, "What copies what")
+    and matches its behaviour, not only its look, or records the
+    difference in docs/ux.md's Lyrica Local section.
+  Review checks both as it checks docs.
 - **Tests protect what the user would notice:** context assembly, memory
   round trips, the privacy and cloud boundaries, and sleep output. Don't add
   a test for every hypothetical. A test feeds the changed code what its

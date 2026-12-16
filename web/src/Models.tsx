@@ -26,6 +26,7 @@ import {
 import { go, href, type ModelsPageUnder, type ModelsTab, type Route } from "./route.ts";
 import type { ShellContext } from "./Shell.tsx";
 import { agentName } from "./name.ts";
+import SHARED_UI from "./shared.json";
 import { TextModels } from "./TextModels.tsx";
 import { clock, ConfirmDialog, Dialog, DrawerClose, DrawerForm, ErrorText, hidden, moved, shortTime, Switch, useAction, useDismiss, useLoad, useReorder } from "./ui.tsx";
 
@@ -80,17 +81,17 @@ export function stateOf(ep: Endpoint, host?: Host): { dot: string; word: string;
       const u = host.status.update!;
       return u.models ? { dot: "info", word: "Changing folders" } : { dot: "info", word: UPDATE_STEPS[u.state] ?? "Updating", ...(u.tag ? { tip: `Updating to ${releaseName(u.tag)}` } : {}) };
     }
-    if (s === "running") return ep.listError ? listNotRead(ep.listError) : { dot: "up", word: "Online" };
-    if (s === "restarting") return { dot: "info", word: "Restarting" };
-    return { dot: "away", word: s === "pausing" ? "Pausing" : "Paused" };
+    if (s === "running") return ep.listError ? listNotRead(ep.listError) : { dot: "up", word: SHARED_UI.hostStates.running };
+    if (s === "restarting") return { dot: "info", word: SHARED_UI.hostStates.restarting };
+    return { dot: "away", word: s === "pausing" ? SHARED_UI.hostStates.pausing : SHARED_UI.hostStates.paused };
   }
   if (ep.pausedAt) return { dot: "away", word: "Paused" };
-  if (unpaired(host)) return { dot: "down", word: "Unpaired" };
+  if (unpaired(host)) return { dot: "down", word: SHARED_UI.hostStates.unpaired };
   if (ep.notInstalled) return { dot: "away", word: "Not installed", tip: "Claude needs Claude Code installed on this server." };
   if (ep.signedOut) return { dot: "down", word: "Signed out" };
   if (limited(ep)) return { dot: "away", word: "Limit reached until", since: clock(ep.limitedUntil!) };
-  if (ep.state === "up") return ep.listError ? listNotRead(ep.listError) : { dot: "up", word: ep.api === "host" ? "Online" : "Up" };
-  return { dot: "down", word: "Unreachable", since };
+  if (ep.state === "up") return ep.listError ? listNotRead(ep.listError) : { dot: "up", word: ep.api === "host" ? SHARED_UI.hostStates.running : "Up" };
+  return { dot: "down", word: SHARED_UI.hostStates.unreachable, since };
 }
 
 /** Up, but its model list wasn't read again after a change, so the list may be stale: the error is the tooltip. */

@@ -10,6 +10,7 @@ import { useMentionText, useMentionTitles, useThreadMentions } from "./mentions.
 import { GoAheadMenu } from "./Modes.tsx";
 import { ScheduleText } from "./Routines.tsx";
 import { Icon } from "./icons.tsx";
+import SHARED_UI from "./shared.json";
 import { go, href, idHref, recalledHref } from "./route.ts";
 import { RowMenu } from "./Machines.tsx";
 import { ask, EDIT_MESSAGE_EVENT, type EditMessageRequest, EDIT_IMAGE_EVENT, type EditImageRequest } from "./links.ts";
@@ -885,7 +886,7 @@ function Marker({ part, env }: { part: Exclude<MessagePart, { type: "text" | "im
   let body: React.ReactNode;
   switch (part.type) {
     case "thinking":
-      label = open ? "Hide reasoning" : "Show reasoning";
+      label = open ? SHARED_UI.reasoning.hide : SHARED_UI.reasoning.show;
       body = <p className="thought">{part.text}</p>;
       break;
     case "recall": {
