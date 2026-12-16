@@ -877,7 +877,7 @@ function Marker({ part, env }: { part: Exclude<MessagePart, { type: "text" | "im
     if (action === "draft") return <a href={href({ page: "project", userId: env.userId, pool: env.pool, threadId: env.threadId })}>Project settings</a>;
     // The card is the suggestion's, and it shows only once the call ran clean: a refused or still-running suggestion shows
     // as the call it is, never as the person's words with a Start under them.
-    if (action === "suggest" && part.result !== undefined && !part.isError) return <SuggestedCard part={part} userId={env.userId} pool={env.pool} projectId={env.threadId} env={env.project ?? env.parentProject} />;
+    if (action === "suggest" && part.result !== undefined && !part.isError) return <SuggestedCard part={part} you={env.you} userId={env.userId} pool={env.pool} projectId={env.threadId} env={env.project ?? env.parentProject} />;
     // The agent's checklist shows in the header's facts line; its call is a marker like any tool's.
     if (action !== "steps" && action !== "suggest") return <ThreadsCard part={part} env={env} />;
   }
