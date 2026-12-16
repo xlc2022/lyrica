@@ -84,7 +84,7 @@ export function TextModels({ ctx }: { ctx: MCtx }) {
   const [pendingCopy, setPendingCopy] = useState<string>();
   const [editing, setEditing] = useState<{ entry: Entry; copy: Copy }>();
   const [voice, setVoice] = useState<OfferingInfo>();
-  const [deleting, setDeleting] = useState<{ entry: Entry; copy: Copy; usedIn: ModelUse[]; working?: boolean }>();
+  const [deleting, setDeleting] = useState<{ entry: Entry; copy: Copy; usedIn: ModelUse[]; files: NonNullable<DeleteCopy["files"]>; working?: boolean }>();
   const [separated, setSeparatedMap] = useState<Record<string, string | false>>({});
   const [toast, setToast] = useState("");
   const [run, busy, error] = useAction();
@@ -147,7 +147,7 @@ export function TextModels({ ctx }: { ctx: MCtx }) {
     // The first call only says where the copy is used, for the dialog; Delete confirms.
     onDelete: (entry, copy) => void run(async () => {
       const d = await post<DeleteCopy>(u(userId, "offerings", copy.offeringId, "delete-copy"), {});
-      setDeleting({ entry, copy, usedIn: d.usedIn });
+      setDeleting({ entry, copy, usedIn: d.usedIn, files: d.files ?? [] });
     }),
   };
   // The dialog stays, showing the work, until the host answers.
@@ -226,7 +226,7 @@ export function TextModels({ ctx }: { ctx: MCtx }) {
       {voice && <VoiceDrawer userId={userId} model={voice} onClose={closeVoice} />}
       {voice && <div className="scrim drawer-scrim" aria-hidden="true" onClick={closeVoice} />}
       {deleting && (
-        <DeleteDialog ctx={ctx} entry={deleting.entry} copy={deleting.copy} usedIn={deleting.usedIn} busy={busy} working={!!deleting.working}
+        <DeleteDialog ctx={ctx} entry={deleting.entry} copy={deleting.copy} usedIn={deleting.usedIn} files={deleting.files} busy={busy} working={!!deleting.working}
           loaded={loadedOn(ctx, deleting.copy)} inGroup={deleting.copy.groups.length > 0} onConfirm={remove} onCancel={() => setDeleting(undefined)} />
       )}
       {toast && (
@@ -420,17 +420,21 @@ function Detail({ L, e, group }: { L: Lib; e: Entry; group?: GroupInfo }) {
 }
 
 /** Delete from host…: what goes, what it frees, and which lists skip it from now on. */
-function DeleteDialog({ ctx, entry, copy, usedIn, loaded, inGroup, busy, working, onConfirm, onCancel }: {
-  ctx: MCtx; entry: Entry; copy: Copy; usedIn: ModelUse[]; loaded: boolean; inGroup: boolean; busy: boolean; working: boolean; onConfirm: () => void; onCancel: () => void;
+function DeleteDialog({ ctx, entry, copy, usedIn, files, loaded, inGroup, busy, working, onConfirm, onCancel }: {
+  ctx: MCtx; entry: Entry; copy: Copy; usedIn: ModelUse[]; files: NonNullable<DeleteCopy["files"]>; loaded: boolean; inGroup: boolean; busy: boolean; working: boolean; onConfirm: () => void; onCancel: () => void;
 }) {
+  const bytes = files.length ? files.reduce((n, f) => n + f.size, 0) : copy.size;
   if (working) return <DeletingDialog title={`Deleting ${entry.name} from ${copy.endpointName}`} onClose={onCancel} />;
   return (
     <Dialog labelledBy="delete-copy-title" onCancel={onCancel} onSubmit={onConfirm}>
       <h2 id="delete-copy-title">Delete {entry.name} from {copy.endpointName}?</h2>
       <p>
-        <code>{copy.rawName}</code> is deleted from the host{copy.size ? <>, which frees <span className="num">{gb(copy.size)}</span> GB</> : null}.
+        {files.length > 1 ? <><span className="num">{files.length}</span> files are</> : <><code>{files[0]?.path ?? copy.rawName}</code> is</>} deleted
+        from the host{bytes ? <>, which frees <span className="num">{gb(bytes)}</span> GB</> : null}.
         {loaded && " It's loaded now, so it's unloaded first."}
+        {files.some((f) => !f.downloaded) && " Not downloaded by Lyrica, so it can't be downloaded again from here."}
       </p>
+      {files.length > 1 && <div className="delete-files">{files.map((f) => <code key={f.path}>{f.path}</code>)}</div>}
       <UsedIn ctx={ctx} usedIn={usedIn} more={inGroup ? ", and the group keeps its other copies" : ""} />
       {copy.shared && <p>This host is shared, so other people's lists skip it too.</p>}
       <div className="dlg-actions">

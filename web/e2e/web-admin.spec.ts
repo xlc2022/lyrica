@@ -1717,10 +1717,11 @@ test("Image models: groups by architecture with Role and Where; a recipe opens t
   if (phone(page)) await expect(async () => expect((await strength.boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(44)).toPass();
   await noHorizontalScroll(page);
 
-  // Delete model…: what goes and what it frees, and that no list uses it.
+  // Delete model…: what goes (downloaded or not) and what it frees, the part that can't come back, and that no list uses it.
   await block.getByRole("button", { name: "Delete model…" }).click();
   const del = page.getByRole("dialog", { name: "Delete Z-Image Turbo from box?" });
-  await expect(del).toContainText("Deletes z_image_turbo_bf16.safetensors, qwen_3_4b.safetensors, ae.safetensors, which frees 20.6 GB.");
+  await expect(del).toContainText("Deletes z_image_turbo_bf16.safetensors, qwen_3_4b.safetensors, ae.safetensors, pixel-art.safetensors, which frees 20.8 GB.");
+  await expect(del).toContainText("Not downloaded by Lyrica, so it can't be downloaded again from here: pixel-art.safetensors.");
   await expect(del).toContainText("No own list uses it.");
   await del.getByRole("button", { name: "Delete" }).click();
   await expect.poll(() => post(`recipes/${images.zi}`).at(-1)).toEqual({ do: "delete" });
@@ -4578,7 +4579,9 @@ test("deleting a copy in Lyrica shows the work in its dialog, which Close hides 
   let release!: () => void;
   const checking = new Promise<void>((resolve) => { release = resolve; });
   await page.route("**/offerings/off-atlas/delete-copy", async (route) => {
-    if (!route.request().postDataJSON().confirm) return route.fulfill({ json: { usedIn: [] } });
+    if (!route.request().postDataJSON().confirm) {
+      return route.fulfill({ json: { usedIn: [], files: [{ path: "Atlas-00001-of-00002.gguf", size: 2 ** 30, downloaded: false }, { path: "Atlas-00002-of-00002.gguf", size: 2 ** 30, downloaded: false }] } });
+    }
     await checking;
     models.pop();
     return route.fulfill({ json: { usedIn: [], deleted: ["Atlas.gguf"] } });
@@ -4588,7 +4591,14 @@ test("deleting a copy in Lyrica shows the work in its dialog, which Close hides 
   await row.locator(".lrow-main").click();
   await row.getByRole("button", { name: "Actions for Atlas.gguf on box" }).click();
   await page.getByText("Delete from host…", { exact: true }).click();
-  await page.getByRole("dialog").getByRole("button", { name: "Delete", exact: true }).click();
+  // What goes: every file, its total, and that a file Lyrica didn't download can't come back from here.
+  const ask = page.getByRole("dialog");
+  await expect(ask).toContainText("2 files are deleted from the host, which frees 2.0 GB.");
+  await expect(ask).toContainText("Not downloaded by Lyrica, so it can't be downloaded again from here.");
+  await expect(ask.locator(".delete-files code")).toHaveText(["Atlas-00001-of-00002.gguf", "Atlas-00002-of-00002.gguf"]);
+  await noHorizontalScroll(page);
+  if (process.env.SCREENSHOTS) await page.screenshot({ path: `${process.env.SCREENSHOTS}/delete-ask-${page.viewportSize()!.width}.png`, scale: "css" });
+  await ask.getByRole("button", { name: "Delete", exact: true }).click();
   const working = page.getByRole("dialog", { name: "Deleting Atlas from box" });
   try {
     await expect(working.locator("li[aria-current=step]")).toHaveText("Removing files");

@@ -252,7 +252,7 @@ describe("hub tokens and downloads", () => {
     const q4 = s.offering("Qwen3-8B-Q4_K_M.gguf");
     s.models.setColumnTask(s.ada.id, "private", "chat", [{ offeringId: q8.id }, { offeringId: q4.id }]);
     await expect(s.models.deleteCopy(s.bob, q8.id, { confirm: true })).rejects.toThrow(Forbidden);
-    expect(await s.models.deleteCopy(s.ada, q8.id)).toEqual({ usedIn: [{ where: "column", column: "private", task: "chat" }] });
+    expect(await s.models.deleteCopy(s.ada, q8.id)).toEqual({ usedIn: [{ where: "column", column: "private", task: "chat" }], files: [{ path: q8.modelId, size: 1, downloaded: true }] });
     expect((await s.models.deleteCopy(s.ada, q8.id, { confirm: true })).deleted).toEqual([q8.modelId]);
     expect(s.big.models.some((m) => m.id === q8.modelId)).toBe(false);
     expect(s.models.resolveModel("chat", { userId: s.ada.id, pool: "private", localOnly: true })).toEqual({ offeringId: q4.id });

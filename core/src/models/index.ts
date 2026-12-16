@@ -1426,12 +1426,18 @@ export class Models {
    * not: the person asked. Without `confirm`, it only says where the copy
    * is used. The offering leaves a tombstone, so every list skips it.
    */
-  async deleteCopy(actor: User, offeringId: string, opts: { confirm?: boolean } = {}): Promise<{ usedIn: Use[]; deleted?: string[]; left?: { files: string[]; reason: string } }> {
+  async deleteCopy(actor: User, offeringId: string, opts: { confirm?: boolean } = {}): Promise<{ usedIn: Use[]; files?: { path: string; size: number; downloaded: boolean }[]; deleted?: string[]; left?: { files: string[]; reason: string } }> {
     const o = this.offering(actor.id, offeringId);
     if (!o) throw new NoModel(`no model ${offeringId}`);
     const ep = this.manageable(actor, o.endpoint.id);
     const usedIn = [...(this.uses(actor.id).get(offeringId) ?? []), ...(collectRefs(this.self()).get(offeringId) ?? [])];
-    if (!opts.confirm) return { usedIn };
+    if (!opts.confirm) {
+      // What goes, for the dialog: an image recipe's parts come from the image library instead.
+      if (o.offering.modelId.startsWith("recipe/")) return { usedIn };
+      const files = listIn<{ path: string; size: number; downloaded: boolean }>(
+        await this.hostCall(ep, "GET", `/host/v1/models/files?${new URLSearchParams({ model: o.offering.modelId })}`), "files") ?? [];
+      return { usedIn, files };
+    }
     if (this.deletingCopies.has(offeringId)) throw new HostRefused("in_use", "Deletion already in progress.");
     // The host finds the model's files (its shards, its folder), wherever they came from, and deletes them first shard
     // first. If one can't go after another did, the copy is gone anyway: it says what's left.

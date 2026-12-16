@@ -488,6 +488,8 @@ export interface TextLibrary { total: number; entries: LibraryEntry[] }
 /** POST /api/u/:userId/offerings/:offeringId/delete-copy { confirm? } → DeleteCopy. Without confirm, only where it's used. */
 export interface DeleteCopy {
   usedIn: ModelUse[];
+  /** Before confirming, a text model's files on the host (its shards or folder), downloaded or not. */
+  files?: { path: string; size: number; downloaded: boolean }[];
   deleted?: string[];
   /** Shards of a split file the host wouldn't delete (say, in use), with its reason. The copy is gone from every list anyway. */
   left?: { files: string[]; reason: string };

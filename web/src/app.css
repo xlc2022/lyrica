@@ -687,6 +687,8 @@ dialog::backdrop { background: rgb(0 0 0 / 0.35); }
 @keyframes spin { to { transform: rotate(360deg); } }
 .wipe-busy { font-size: 13px; }
 /* A thread's delete as it runs (docs/ux.md §6 "Deleting a thread"): its three steps, done ones with a check, the current one with the spinner. */
+.delete-files { display: grid; gap: 6px; max-height: min(28dvh, 200px); overflow-y: auto; margin: 0 0 12px; }
+.delete-files code { white-space: pre-wrap; overflow-wrap: anywhere; }
 .delete-steps { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
 .delete-steps li { display: flex; gap: 10px; align-items: flex-start; color: var(--muted); }
 .delete-steps li.done { color: var(--fg); }
