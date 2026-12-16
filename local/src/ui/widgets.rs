@@ -193,6 +193,75 @@ pub fn combo<'a>(id: impl egui::AsIdSalt) -> egui::ComboBox<'a> {
     })
 }
 
+/// Whether every word of a search is in a choice's name, id or host, as
+/// the web's `matchesModel`.
+fn matches(q: &str, c: &super::Choice) -> bool {
+    let hay = format!("{} {} {}", c.label, c.r.model, c.host).to_lowercase();
+    q.to_lowercase().split_whitespace().all(|w| hay.contains(w))
+}
+
+/// A model select as the web's picker: a search box (Enter takes the first
+/// match), None, then each choice as "model · host". Returns the pick:
+/// `Some(None)` for None, `Some(Some(i))` for `choices[i]`.
+pub fn model_select(
+    ui: &mut Ui,
+    salt: impl std::hash::Hash + std::fmt::Debug,
+    shown: RichText,
+    width: f32,
+    choices: &[super::Choice],
+    current: Option<&crate::state::ModelRef>,
+    empty: &str,
+) -> Option<Option<usize>> {
+    let qid = ui.make_persistent_id((&salt, "search"));
+    let (placeholder, none) = crate::shared::model_search(choices.len());
+    let mut picked = None;
+    let open = combo(egui::IdSalt::new(&salt))
+        .selected_text(shown)
+        .width(width)
+        // A click in the search box keeps the list open.
+        .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
+        .show_ui(ui, |ui| {
+            let kept = ui.data(|d| d.get_temp::<String>(qid));
+            let mut q = kept.clone().unwrap_or_default();
+            if !choices.is_empty() {
+                let f = field(ui, &mut q, &placeholder, false, ui.available_width());
+                if kept.is_none() {
+                    f.request_focus();
+                }
+                if submitted(ui, &f) {
+                    picked = choices.iter().position(|c| matches(&q, c)).map(Some);
+                }
+            }
+            if ui.selectable_label(current.is_none(), RichText::new("None").size(theme::META)).clicked() {
+                picked = Some(None);
+            }
+            let mut any = false;
+            for (i, c) in choices.iter().enumerate().filter(|(_, c)| matches(&q, c)) {
+                any = true;
+                let text = RichText::new(format!("{}  ·  {}", c.label, c.host)).size(theme::META);
+                if ui.selectable_label(current == Some(&c.r), text).on_hover_text(&c.tip).clicked() {
+                    picked = Some(Some(i));
+                }
+            }
+            if choices.is_empty() {
+                ui.label(muted(ui, empty));
+            } else if !any {
+                ui.label(muted(ui, none));
+            }
+            ui.data_mut(|d| d.insert_temp(qid, q));
+            if picked.is_some() {
+                ui.close();
+            }
+        })
+        .inner
+        .is_some();
+    // The search starts empty each time the list opens.
+    if !open {
+        ui.data_mut(|d| d.remove::<String>(qid));
+    }
+    picked
+}
+
 /// A disclosure's icon from the one set: right while closed, down while open.
 pub fn chevron(ui: &mut Ui, openness: f32, r: &Response) {
     let c = p(ui);
