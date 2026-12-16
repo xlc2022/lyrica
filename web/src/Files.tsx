@@ -18,11 +18,12 @@ import { go } from "./route.ts";
 import { Crumbs, Main, PanelButtons, usePanel, type ShellContext } from "./Shell.tsx";
 import { SEARCH_TIP } from "./CommandOutput.tsx";
 import { ConfirmDialog, Dialog, ErrorText, InlineRename, menuArrows, nameFocus, useLongPress, useSelection } from "./ui.tsx";
+import SHARED_UI from "./shared.json";
 
 type Tab = "files" | MediaTab | "artifacts";
 /** The tabs that are a grid of one kind of file, each the route that lists them. */
 type MediaTab = "images" | "videos";
-const TAB_LABEL: Record<Tab, string> = { files: "Files", images: "Images", videos: "Videos", artifacts: "Artifacts" };
+const TAB_LABEL: Record<Tab, string> = { files: SHARED_UI.files.tabs.files, images: SHARED_UI.files.tabs.images, videos: SHARED_UI.files.tabs.videos, artifacts: "Artifacts" };
 const isMedia = (t: Tab): t is MediaTab => t === "images" || t === "videos";
 type Filter = "all" | "uploaded" | "made";
 
@@ -633,7 +634,7 @@ export function FilesPage({ ctx, pool, threadId, threads, path }: { ctx: ShellCo
       {tab === "files" ? (
         <>
           <div className="fsearch">
-            <input type="search" aria-label="Search files" placeholder="Search files" title={SEARCH_TIP} value={q} onChange={(e) => setQ(e.target.value)} />
+            <input type="search" aria-label={SHARED_UI.files.search} placeholder={SHARED_UI.files.search} title={SEARCH_TIP} value={q} onChange={(e) => setQ(e.target.value)} />
           </div>
           {q.trim() && <div className="fsearch-error"><ErrorText error={searchError} /></div>}
           <div className="fbody">
@@ -930,7 +931,7 @@ function FileMenu({ at, writable, canEdit, inGrant, shownName, onClose, onAttach
         <Item label="Show in thread" kbd="G" onClick={() => onShow(t.entry.path)} />
         <Item label="Download" kbd="S" onClick={() => onDownload(paths)} />
         <Item label="Copy" kbd="C" onClick={() => onCopyFiles(paths)} />
-        <Item label="Copy path" kbd="P" onClick={() => onCopy(paths)} />
+        <Item label={SHARED_UI.files.copyPath} kbd="P" onClick={() => onCopy(paths)} />
         {editable && (
           <>
             <div className="sep" role="separator" />
@@ -949,13 +950,13 @@ function FileMenu({ at, writable, canEdit, inGrant, shownName, onClose, onAttach
         {writable(dir) ? (
           <>
             <Item label="Upload…" kbd="U" onClick={() => onUpload(dir)} />
-            <Item label="New folder…" kbd="N" onClick={() => { setDraft(""); setSub("newfolder"); }} />
+            <Item label={SHARED_UI.files.newFolder} kbd="N" onClick={() => { setDraft(""); setSub("newfolder"); }} />
             {canPaste && <Item label="Paste" kbd="V" onClick={() => void run(onPaste(dir))} />}
           </>
         ) : !editable && <p className="empty">Read-only</p>}
         {t.kind === "folder" && <Item label="Download as zip" kbd="S" onClick={() => onDownload(paths)} />}
         {t.kind === "folder" && !root && <Item label="Copy" kbd="C" onClick={() => onCopyFiles(paths)} />}
-        <Item label="Copy path" kbd="P" onClick={() => onCopy([dir])} />
+        <Item label={SHARED_UI.files.copyPath} kbd="P" onClick={() => onCopy([dir])} />
         {t.kind === "folder" && !root && editable && (
           <>
             <div className="sep" role="separator" />
@@ -967,7 +968,7 @@ function FileMenu({ at, writable, canEdit, inGrant, shownName, onClose, onAttach
     );
   }
   return (
-    <div ref={ref} className="ctx-menu" role="menu" aria-label="File actions" style={{ left: at.x, top: at.y }}>
+    <div ref={ref} className="ctx-menu" role="menu" aria-label={SHARED_UI.files.actions} style={{ left: at.x, top: at.y }}>
       {body}
       <ErrorText error={error} />
     </div>

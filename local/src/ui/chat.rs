@@ -884,7 +884,7 @@ fn composer(s: &mut Session, rt: &tokio::runtime::Runtime, waker: &Waker, ui: &m
             Err(e) => v.error = Some(e.to_string()),
         }
     }
-    super::drop_hint(ui, "Drop to attach", "sealed into the store under uploads");
+    super::drop_hint(ui, "Drop to attach", "will be sealed into the store under uploads");
     let mut go = false;
     let mut halt = false;
     let width = ui.available_width().min(760.0);

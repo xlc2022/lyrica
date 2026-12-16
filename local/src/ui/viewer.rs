@@ -178,9 +178,9 @@ pub fn ui(s: &mut Session, ui: &mut Ui) {
                     close = true;
                 }
                 // File actions, as the web viewer's ⋯.
-                let more = w::icon_button(ui, "more", "File actions");
+                let more = w::icon_button(ui, "more", crate::shared::files("actions"));
                 egui::Popup::menu(&more).show(|ui| {
-                    if ui.button("Copy path").clicked() {
+                    if ui.button(crate::shared::files("copyPath")).clicked() {
                         menu = Some("copy");
                     }
                     ui.separator();

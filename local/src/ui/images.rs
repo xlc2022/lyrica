@@ -235,7 +235,7 @@ pub fn ui(s: &mut Session, rt: &tokio::runtime::Runtime, waker: &Waker, ui: &mut
             Err(e) => s.images.error = Some(e.to_string()),
         }
     }
-    super::drop_hint(ui, "Drop to edit", "sealed into the store under uploads");
+    super::drop_hint(ui, "Drop to edit", "will be sealed into the store under uploads");
     if let Some(p) = open {
         super::viewer::open(s, &p);
     }

@@ -61,6 +61,17 @@ pub fn thinking_hint() -> &'static str {
     word("thinking", "hint")
 }
 
+/// A word of the Files view (web/src/shared.json `files`): search,
+/// newFolder, actions, moveTo, copyPath.
+pub fn files(key: &str) -> &'static str {
+    word("files", key)
+}
+
+/// A Files tab's or sort's name: `files_in("tabs", "videos")`, `files_in("sorts", "newest")`.
+pub fn files_in(group: &str, key: &str) -> &'static str {
+    SHARED["files"][group][key].as_str().unwrap_or_else(|| panic!("web/src/shared.json has no files.{group}.{key}"))
+}
+
 /// The context meter's word.
 pub fn context() -> &'static str {
     word("context", "label")
@@ -85,6 +96,15 @@ mod tests {
         thinking_default("High");
         thinking_hint();
         context();
+        for k in ["search", "newFolder", "actions", "moveTo", "copyPath"] {
+            files(k);
+        }
+        for k in ["files", "images", "videos"] {
+            files_in("tabs", k);
+        }
+        for k in ["newest", "oldest", "name"] {
+            files_in("sorts", k);
+        }
         reasoning(false);
         model_search(2);
     }

@@ -8,6 +8,7 @@ import type { Element, Root, Text } from "hast";
 import { threadPath, u, type Pool, type ThreadSummary } from "./api.ts";
 import { href } from "./route.ts";
 import { CopyIconButton } from "./CopyButton.tsx";
+import SHARED_UI from "./shared.json";
 
 export const WORKDIR = "/workspace";
 export const SHARED = "/shared";
@@ -270,7 +271,7 @@ export function Lightbox({ path, url, onClose, bare }: { path: string; url: stri
         {dims && <span className="lb-facts muted num">{dims}{formatOf(name) && <> {formatOf(name)}</>}</span>}
         <ActualSize fit={fit} />
         <button type="button" className="icon sm" aria-label="Download" title="Download" onClick={() => { const a = document.createElement("a"); a.href = url; a.download = name; a.click(); }}><Icon name="download" /></button>
-        <CopyIconButton text={path} label="Copy path" className="icon sm" />
+        <CopyIconButton text={path} label={SHARED_UI.files.copyPath} className="icon sm" />
         <button type="button" className="icon sm" aria-label="Close" title="Close" onClick={onClose}><Icon name="close" /></button>
       </div>
       <div className="lb-img"><img ref={fit.ref} src={url} alt={name} data-fit={fit.over ? (fit.actual ? "out" : "in") : undefined} onClick={fit.click} onLoad={(e) => { const { naturalWidth: w, naturalHeight: h } = e.currentTarget; setDims(w > 0 && h > 0 ? `${w}×${h}` : undefined); }} /></div>

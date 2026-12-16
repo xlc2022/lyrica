@@ -12,9 +12,10 @@ import { Viewer } from "./Viewer.tsx";
 import { AutoNameDrawer, IMAGE_NAME, VIDEO_NAME, SortSelect, sortMedia, useMediaSort } from "./MediaTools.tsx";
 import type { ShellContext } from "./Shell.tsx";
 import { ConfirmDialog, DrawerClose, DrawerForm, ErrorText, InlineRename, shortTime, useAction } from "./ui.tsx";
+import SHARED_UI from "./shared.json";
 
 type Tab = "files" | "images" | "videos";
-const TAB_LABEL: Record<Tab, string> = { files: "Files", images: "Images", videos: "Videos" };
+const TAB_LABEL: Record<Tab, string> = { files: SHARED_UI.files.tabs.files, images: SHARED_UI.files.tabs.images, videos: SHARED_UI.files.tabs.videos };
 type Filter = "all" | "uploaded" | "made";
 
 /** How many folders Move to… lists at most. */
@@ -120,9 +121,9 @@ export function FilesSection({ ctx, pool, threadId }: { ctx: ShellContext; pool:
   };
   const menu = (e: FileEntry) => [
     { label: e.kind === "folder" ? "Download as zip" : "Download", onPick: () => void download(e) },
-    { label: "Copy path", onPick: () => void run(() => navigator.clipboard.writeText(e.path)) },
+    { label: SHARED_UI.files.copyPath, onPick: () => void run(() => navigator.clipboard.writeText(e.path)) },
     { label: "Rename…", onPick: () => setRenaming(e.path) },
-    { label: "Move to…", onPick: () => setMoving(e) },
+    { label: SHARED_UI.files.moveTo, onPick: () => setMoving(e) },
     ...(e.kind !== "folder" && (IMAGE_NAME.test(e.name) || VIDEO_NAME.test(e.name)) ? [{ label: "Auto-name…", onPick: () => setNaming([e.path]) }] : []),
     { label: "Delete…", danger: true, onPick: () => setDeleting(e) },
   ];

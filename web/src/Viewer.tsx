@@ -11,6 +11,7 @@ import { ActualSize, clipLength, formatOf, useFit, type Fit } from "./paths.tsx"
 import { PanelFrame, useWide, type ShellContext } from "./Shell.tsx";
 import { Thread, findThread } from "./Thread.tsx";
 import { ErrorText, fullTime, Prose, shortTime, useLoad } from "./ui.tsx";
+import SHARED_UI from "./shared.json";
 
 /** Text this large is shown; anything bigger is offered as a download. */
 export const TEXT_LIMIT = 512 * 1024;
@@ -128,7 +129,7 @@ export function Viewer({ ctx, threads, file, base, shownPath, thread, list, onSt
           actions={(copy) => <>
             <button type="button" className="icon sm" aria-label="Download" title="Download" onClick={download}><Icon name="download" /></button>
             {from ? from.actions : copy}
-            {onMenu && <button type="button" className="icon sm" aria-label="File actions" aria-haspopup="menu" title="File actions" onClick={onMenu}><Icon name="more" /></button>}
+            {onMenu && <button type="button" className="icon sm" aria-label={SHARED_UI.files.actions} aria-haspopup="menu" title={SHARED_UI.files.actions} onClick={onMenu}><Icon name="more" /></button>}
             {known && <button type="button" className="sm" title={`Thread: ${known.title || "New thread"}`} aria-pressed={showThread} onClick={toggleThread}>Thread</button>}
           </>}
           // With the thread beside, Close moves to the end of its header, the far right of the viewer.
@@ -208,7 +209,7 @@ function FilePane({ file, shownPath, contentUrl, viewUrl, settingsUrl, steps, he
           {!raw && (kind === "image" || kind === "video") && <ActualSize fit={fit} />}
           {actions(text !== undefined
             ? <CopyIconButton key="text" text={text} label="Copy" className="icon sm" />
-            : <CopyIconButton key="path" text={file.path} label="Copy path" className="icon sm" />)}
+            : <CopyIconButton key="path" text={file.path} label={SHARED_UI.files.copyPath} className="icon sm" />)}
         </span>
         {close}
       </div>

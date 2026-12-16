@@ -54,5 +54,22 @@
   },
   "context": {
     "label": "Context"
+  },
+  "files": {
+    "tabs": {
+      "files": "Files",
+      "images": "Images",
+      "videos": "Videos"
+    },
+    "search": "Search files",
+    "newFolder": "New folder…",
+    "actions": "File actions",
+    "moveTo": "Move to…",
+    "copyPath": "Copy path",
+    "sorts": {
+      "newest": "Newest",
+      "oldest": "Oldest",
+      "name": "Name"
+    }
   }
 }
