@@ -40,7 +40,7 @@ sound in Rust, so it needs no fontconfig, FreeType or ALSA.
   from any folder; a package in `/nix/store` isn't offered, since the
   store is read-only and can't be the app's folder.
 
-First start asks for a passphrase (12 characters or more) and creates
+First start asks for a passphrase (any length) and creates
 the store; each later start asks for it again. **Settings → Hosts → Pair
 host…** pairs with a model host by its address and the pairing code its
 dashboard shows (host/PAIRING.md), then **Models** picks a model per task.

@@ -16,7 +16,6 @@ use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use zeroize::Zeroizing;
 
 pub const STORE_DIR: &str = ".lyrica-local";
-pub const MIN_PASSPHRASE: usize = 12;
 /// Plain bytes per sealed file chunk.
 pub const CHUNK: usize = 64 * 1024;
 const NONCE: usize = 24;
@@ -344,8 +343,8 @@ fn read_full(src: &mut impl Read, buf: &mut [u8]) -> Result<usize> {
 }
 
 fn check_new(pass: &str) -> Result<()> {
-    if pass.chars().count() < MIN_PASSPHRASE {
-        bail!("At least {MIN_PASSPHRASE} characters.");
+    if pass.is_empty() {
+        bail!("Passphrase is empty.");
     }
     Ok(())
 }
