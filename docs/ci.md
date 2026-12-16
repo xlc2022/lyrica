@@ -124,7 +124,7 @@ One runner runs one job at a time.
 | check and e2e | All changes but `docs/`, `local/` and the top-level Markdown files. `persona/` seeds the persona of Lyrica, thus it counts. |
 | nix | The same, less `evals/` and the tests that the flake omits from its source: `web/e2e/` and each `test/` but `core/test/`, which contains the sandbox tests that the job runs. |
 | host-stack | `host/` only |
-| local | `local/`, `.github/workflows/ci.yml` and `.github/runner/` (Lyrica Local). The other jobs skip a diff that is only `local/`. |
+| local | `local/`, the web files the client builds in or tests against (`web/src/app.css`, `web/src/icons.tsx`, `web/src/shared.json`), `.github/workflows/ci.yml` and `.github/runner/` (Lyrica Local). The other jobs skip a diff that is only `local/`. |
 
 - A change below `.github/`, or a diff that cannot be read, runs all of them.
   The local job is the exception: of `.github/`, only `ci.yml` and

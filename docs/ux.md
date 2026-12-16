@@ -88,7 +88,8 @@ touch. See §5 for exceptions.
 state, status, confirmation or error says what the control or action does,
 or what is wrong, and makes sense on its own. Keep labels short. Use nouns
 for things and direct verbs for actions. Use factual states such as
-“Paused since 20:38”. Follow the [existing names](#names-in-use). Omit
+“Paused since 20:38”. Follow the [existing names](#names-in-use); a
+name Lyrica Local shows too lives in `web/src/shared.json`. Omit
 explanatory captions. Put extra detail in a tooltip. Before an action can
 remove, share or replace data, state the consequence.
 
@@ -453,15 +454,18 @@ with the action it describes. Apply §4 to copy when changing a control.
 
 ### Lyrica Local
 
-The desktop client (local/README.md) copies the web's look natively; a
-change to a control below changes both.
+The desktop client (local/README.md) copies the web natively: each
+control below is the web control its row in local/README.md ("What
+copies what") names, with the same behaviour and words, except where a
+row here says how it differs. A change to a control below changes both.
+Words both apps show come from `web/src/shared.json`.
 
 | Thing | Its home |
 | --- | --- |
 | Chats, Images, Translate, Files | the client's **sidebar**, as the web's: the app's name, **New chat**, **Images**, **Translate**, **Files**, then the chats newest first (right-click: Rename…, Delete…; a working chat has an info dot, tooltip Working); the folder's path in mono and the **Settings** gear at the foot |
 | A chat's model and thinking | the chat's header: the title (cut short, the whole title in its tooltip), the model picker (the web's: "model · host"; a vLLM model's tooltip adds "The host keeps a chat's text in memory after the chat is deleted, until the model unloads."), **Thinking** (Default, then the model's own levels, where it has any) and ⋯ **Chat actions** (Rename…, System prompt…, Delete…); **System prompt…** opens a dialog with one field, sent before every message of the chat; while a reply runs, a round **Stop** takes Send's place; replies render as Markdown as the web's do (tables, task lists, coloured code; raw HTML as text; a link to a store file opens it in the viewer); a tool call folds to one line, a `run` that asks shows the command in mono with **Allow** primary and **Deny** |
 | A model per task | **Settings → Models**: **Conversation**, **Look at images**, **Translation**, **Fast images**, **Quality images**, **Image edits**, **Image translation**, one select each, listing only what a paired host can do, the host's name after a dot; a pick whose host is unreachable or no longer lists it shows its last known name, muted |
-| Paired hosts | **Settings → Hosts**: name, address in mono, a status dot and word (Ready, Paused, Unreachable), ⋯ (Refresh, Unpair…); after Unpair… on a host that couldn't be told, a warn line "Unpaired <host>, but the host still lists this client. Revoke it on the host's dashboard." with an ✕ (Dismiss) until closed; **Pair host…** opens a dialog (Address, Pairing code, **Pair**) |
+| Paired hosts | **Settings → Hosts**: name, address in mono, a status dot and word (the web's words and dots from web/src/shared.json: Online, Pausing, Paused, Restarting with the info dot, Unreachable; Checking while it asks), ⋯ (Refresh, Unpair…); after Unpair… on a host that couldn't be told, a warn line "Unpaired <host>, but the host still lists this client. Revoke it on the host's dashboard." with an ✕ (Dismiss) until closed; **Pair host…** opens a dialog (Address, Pairing code, **Pair**) |
 | Commands | **Settings → Commands**: **Run approval**, Ask \| Allow |
 | Passphrase and Lock | **Settings → Folder**: the folder in mono, **Change passphrase…** (Current, New, Repeat), **Lock**; Unlock (or Create at first start) is the window's only screen while locked |
 | Making images | the **Images** view: the prompt box with Fast \| Quality, the shape, the count, **Edit an image…** and **Create** (**Stop** while it works); results in a grid of square tiles, each opening in the viewer |
