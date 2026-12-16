@@ -49,6 +49,7 @@ These parts are optional:
 | Wikipedia without the internet | [Offline Wikipedia](docs/guides/wikipedia.md) |
 | NixOS packages, options and flakes | [mcp-nixos](docs/guides/nixos-mcp.md) |
 | eBay listings | [eBay MCP server](docs/guides/ebay-mcp.md) |
+| A desktop app for your model hosts, without `lyricad` | [Lyrica Local](docs/guides/local-client.md) |
 
 ## Architecture
 
