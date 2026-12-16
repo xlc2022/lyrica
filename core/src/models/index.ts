@@ -426,8 +426,9 @@ const DELETE_TIMEOUT = 30 * 60_000;
 const WORKFLOWS = /^\/host\/v1\/(workflows(\/(import|copy|nodes|custom-[0-9a-f]{8}(\/revisions(\/\d{1,6}(\/restore)?)?)?))?|recipes\/[0-9a-f-]{36}\/workflow)$/;
 const MANAGE = [/^\/host\/v1\/models\/(load|unload|pin|reload)$/, /^\/host\/v1\/gpus\/\d+$/, /^\/host\/v1\/memory$/, /^\/host\/v1\/scan$/, /^\/host\/v1\/usage$/, /^\/host\/v1\/starters\/headless-koharu$/, WORKFLOWS];
 
+/** Exactly one of endpoint, offering and group is set: it is what Remove deletes. */
 export interface CleanupItem {
-  /** For a stale endpoint, its uses are those of all its models. */
+  /** A stale endpoint; its uses are those of all its models. */
   endpoint?: Endpoint;
   offering?: Offering;
   /** A group left with no members. */
@@ -2443,7 +2444,7 @@ export class Models {
       if (offering.status !== "gone" || endpoint.stale) continue;
       const same = this.sameModel(userId, offering.id)[0];
       items.push({
-        endpoint, offering, label: labelOf(endpoint, offering), usedIn: uses.get(offering.id) ?? [], otherUsers: others([offering.id]),
+        offering, label: labelOf(endpoint, offering), usedIn: uses.get(offering.id) ?? [], otherUsers: others([offering.id]),
         ...(same ? { suggestion: { offeringId: same.offeringId, label: this.label(userId, same.offeringId)! } } : {}),
       });
     }

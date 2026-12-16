@@ -440,6 +440,8 @@ describe("redirects, tombstones and Clean up", () => {
 
     const items = models.cleanup(bob.id);
     expect(items.map((i) => i.label)).toEqual(["shared.lan2", "shared.lan/qwen3.8-27b", "shared.lan/qwen3.8-flash"]);
+    // Each item carries only what its Remove deletes: a gone model's never names its endpoint.
+    expect(items.map((i) => [!!i.endpoint, !!i.offering])).toEqual([[true, false], [false, true], [false, true]]);
     expect(items[0]).toMatchObject({ usedIn: [{ where: "thread", pool: "private", threadId: "web/b", task: "title" }], otherUsers: 0 });
     expect(items[1]).toMatchObject({ usedIn: [{ where: "column", column: "private", task: "chat" }], otherUsers: 1 });
     // The same model elsewhere is suggested, but never a stale endpoint's.
