@@ -79,6 +79,30 @@ pub fn eyebrow(ui: &mut Ui, text: &str) {
     ui.label(RichText::new(text.to_uppercase()).font(theme::semibold(theme::EYEBROW)).color(c.muted).extra_letter_spacing(0.66));
 }
 
+/// Muted text with its numbers (sizes, times, counts, "640×400") in Plex
+/// Mono, as docs/ux.md §2 sets numbers.
+pub fn muted_facts(ui: &Ui, text: &str, size: f32) -> egui::text::LayoutJob {
+    let c = p(ui);
+    let mut job = egui::text::LayoutJob::default();
+    let numeric = |ch: char| ch.is_ascii_digit() || "×:.,".contains(ch);
+    let mut rest = text;
+    while !rest.is_empty() {
+        // The next run: a number with its joiners, or everything up to one.
+        let start_num = rest.starts_with(|ch: char| ch.is_ascii_digit());
+        let end = if start_num {
+            let e = rest.find(|ch: char| !numeric(ch)).unwrap_or(rest.len());
+            // A trailing "." or "," ends the sentence, not the number.
+            rest[..e].trim_end_matches(['.', ',', ':']).len()
+        } else {
+            rest.find(|ch: char| ch.is_ascii_digit()).unwrap_or(rest.len())
+        };
+        let font = if start_num { egui::FontId::monospace(size - 1.0) } else { egui::FontId::proportional(size) };
+        job.append(&rest[..end], 0.0, egui::TextFormat::simple(font, c.muted));
+        rest = &rest[end..];
+    }
+    job
+}
+
 pub fn muted(ui: &Ui, text: impl Into<String>) -> RichText {
     RichText::new(text.into()).color(p(ui).muted).size(theme::META)
 }
@@ -157,6 +181,18 @@ pub fn combo<'a>(id: impl egui::AsIdSalt) -> egui::ComboBox<'a> {
         let c = p(ui);
         icons::paint(ui, egui::Rect::from_center_size(rect.center(), Vec2::splat(16.0)), "down", c.muted);
     })
+}
+
+/// A disclosure's icon from the one set: right while closed, down while open.
+pub fn chevron(ui: &mut Ui, openness: f32, r: &Response) {
+    let c = p(ui);
+    let rect = egui::Rect::from_center_size(r.rect.center(), Vec2::splat(14.0));
+    icons::paint(ui, rect, if openness > 0.5 { "down" } else { "right" }, c.muted);
+}
+
+/// A dialog's Cancel: clicked, or Escape pressed while the dialog is open.
+pub fn cancel(ui: &mut Ui) -> bool {
+    secondary(ui, None, "Cancel", false).clicked() || ui.input(|i| i.key_pressed(egui::Key::Escape))
 }
 
 /// Enter in a single-line field: pressed while it had focus.
@@ -264,22 +300,28 @@ pub fn card<R>(ui: &mut Ui, add: impl FnOnce(&mut Ui) -> R) -> R {
         .inner
 }
 
-/// A time as `2026-12-15 14:02` (UTC).
+/// A moment in local time.
 pub fn when(secs: u64) -> String {
-    let s = crate::tools::stamp(secs);
-    format!("{}-{}-{} {}:{}", &s[0..4], &s[4..6], &s[6..8], &s[9..11], &s[11..13])
+    // The user's own clock, as the web shows a time: "23:27" today, else "15 Dec 23:27".
+    let tz = jiff::tz::TimeZone::system();
+    let Ok(t) = jiff::Timestamp::from_second(secs as i64) else { return String::new() };
+    let at = t.to_zoned(tz.clone());
+    let hm = at.strftime("%H:%M").to_string();
+    if at.date() == jiff::Timestamp::now().to_zoned(tz).date() { hm } else { format!("{} {} {hm}", at.day(), at.strftime("%b")) }
 }
 
-/// Bytes as the web writes them (KB, MB, GB with one decimal).
+/// Bytes as the web writes them (`size` in web/src/Transfer.tsx): binary
+/// units, one decimal below 10.
 pub fn bytes(n: u64) -> String {
-    let n = n as f64;
-    if n < 1000.0 {
-        format!("{n} B")
-    } else if n < 1e6 {
-        format!("{:.1} KB", n / 1e3)
-    } else if n < 1e9 {
-        format!("{:.1} MB", n / 1e6)
-    } else {
-        format!("{:.1} GB", n / 1e9)
+    if n < 1024 {
+        return format!("{n} B");
     }
+    let mut v = n as f64 / 1024.0;
+    let mut unit = 0;
+    const UNITS: [&str; 4] = ["KiB", "MiB", "GiB", "TiB"];
+    while v >= 1024.0 && unit < UNITS.len() - 1 {
+        v /= 1024.0;
+        unit += 1;
+    }
+    if v < 10.0 { format!("{v:.1} {}", UNITS[unit]) } else { format!("{} {}", v.round(), UNITS[unit]) }
 }

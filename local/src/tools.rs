@@ -128,10 +128,10 @@ impl Tools {
         if self.fast_images.is_some() || self.quality_images.is_some() || self.image_edits.is_some() {
             list.push(tool(
                 "image",
-                "Makes a picture from a prompt, or edits a workspace picture.",
+                "Makes an image from a prompt, or edits a workspace image.",
                 json!({
                 "prompt": { "type": "string" },
-                "source": { "type": "string", "description": "Picture to edit; leave out to make a new one." },
+                "source": { "type": "string", "description": "Image to edit; leave out to make a new one." },
                 "quality": { "type": "boolean", "description": "Slower, better model." },
                 "width": { "type": "integer" }, "height": { "type": "integer" } }),
                 &["prompt"],

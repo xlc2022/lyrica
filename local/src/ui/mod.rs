@@ -89,6 +89,8 @@ pub struct Session {
     pub translate: translate::TranslateView,
     pub can_run: bool,
     pub rename: Option<(String, String)>,
+    /// A chat's system prompt being edited: its ID and the text.
+    pub system_prompt: Option<(String, String)>,
     pub delete_chat: Option<String>,
     pub rt: tokio::runtime::Handle,
 }
@@ -237,6 +239,7 @@ impl App {
                 can_run: crate::sandbox::can_run_commands(),
                 rename: None,
                 delete_chat: None,
+                system_prompt: None,
                 rt: self.rt.handle().clone(),
             })
         })();
@@ -479,7 +482,7 @@ impl App {
                     if w::primary(ui, "Rename", !title.trim().is_empty()).clicked() || (enter && !title.trim().is_empty()) {
                         done = Some(true);
                     }
-                    if w::secondary(ui, None, "Cancel", false).clicked() {
+                    if w::cancel(ui) {
                         done = Some(false);
                     }
                 });
@@ -494,6 +497,42 @@ impl App {
                     });
                 }
                 s.rename = None;
+            }
+        }
+        if let Some((id, text)) = s.system_prompt.as_mut() {
+            let mut done = None;
+            w::modal(ui, "system-prompt").show(ui.ctx(), |ui| {
+                ui.set_width(520.0);
+                w::heading(ui, "System prompt", theme::CHAT);
+                ui.label(w::muted(ui, "Sent before every message of this chat."));
+                ui.add_space(6.0);
+                let r = ui.add(
+                    egui::TextEdit::multiline(text)
+                        .hint_text("None")
+                        .desired_rows(8)
+                        .desired_width(f32::INFINITY)
+                        .font(egui::FontId::proportional(theme::BODY)),
+                );
+                w::autofocus(ui, &r);
+                w::actions(ui, |ui| {
+                    if w::primary(ui, "Save", true).clicked() {
+                        done = Some(true);
+                    }
+                    if w::cancel(ui) {
+                        done = Some(false);
+                    }
+                });
+            });
+            if let Some(ok) = done {
+                if ok {
+                    let (id, text) = (id.clone(), text.trim().to_string());
+                    let _ = s.store.update(|st| {
+                        if let Some(m) = st.chats.iter_mut().find(|m| m.id == id) {
+                            m.system = text;
+                        }
+                    });
+                }
+                s.system_prompt = None;
             }
         }
         if let Some(id) = s.delete_chat.clone() {
@@ -511,7 +550,7 @@ impl App {
                     if ui.add(b).clicked() {
                         done = Some(true);
                     }
-                    if w::secondary(ui, None, "Cancel", false).clicked() {
+                    if w::cancel(ui) {
                         done = Some(false);
                     }
                 });

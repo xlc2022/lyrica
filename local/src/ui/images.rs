@@ -23,11 +23,23 @@ pub struct ImagesView {
     pub busy: bool,
     pub progress: Option<f64>,
     pub error: Option<String>,
+    /// The running job, so Stop can end it.
+    pub task: Option<tokio::task::JoinHandle<()>>,
 }
 
 impl Default for ImagesView {
     fn default() -> Self {
-        Self { prompt: String::new(), quality: false, shape: 0, count: 1, source: None, busy: false, progress: None, error: None }
+        Self {
+            prompt: String::new(),
+            quality: false,
+            shape: 0,
+            count: 1,
+            source: None,
+            busy: false,
+            progress: None,
+            error: None,
+            task: None,
+        }
     }
 }
 
@@ -39,6 +51,7 @@ pub fn handle(s: &mut Session, m: Msg) {
         Msg::Progress(p) => v.progress = p,
         Msg::Done(r) => {
             v.busy = false;
+            v.task = None;
             v.progress = None;
             if let Err(e) = r {
                 v.error = Some(e);
@@ -81,7 +94,7 @@ fn start(s: &mut Session, rt: &tokio::runtime::Runtime, waker: &Waker) {
     v.busy = true;
     v.error = None;
     let (host, store, waker) = (h.host.clone(), s.store.clone(), waker.clone());
-    rt.spawn(async move {
+    v.task = Some(rt.spawn(async move {
         let w2 = waker.clone();
         let events = move |e: Event| {
             if let Event::Progress(p) = e {
@@ -99,7 +112,7 @@ fn start(s: &mut Session, rt: &tokio::runtime::Runtime, waker: &Waker) {
             Ok(saved)
         });
         waker.send(super::Msg::Images(Msg::Done(r)));
-    });
+    }));
 }
 
 pub fn ui(s: &mut Session, rt: &tokio::runtime::Runtime, waker: &Waker, ui: &mut Ui) {
@@ -114,7 +127,10 @@ pub fn ui(s: &mut Session, rt: &tokio::runtime::Runtime, waker: &Waker, ui: &mut
     };
     let mut go = false;
     egui::Frame::new().inner_margin(egui::Margin::symmetric(24, 10)).show(ui, |ui| {
-        ui.label(RichText::new("Images").font(theme::semibold(theme::CHAT)));
+        ui.horizontal(|ui| {
+            ui.set_min_height(theme::TAP.1);
+            ui.label(RichText::new("Images").font(theme::semibold(theme::CHAT)));
+        });
     });
     ui.separator();
     let width = ui.available_width().min(760.0);
@@ -131,14 +147,14 @@ pub fn ui(s: &mut Session, rt: &tokio::runtime::Runtime, waker: &Waker, ui: &mut
                         ui.horizontal(|ui| {
                             ui.label(w::muted(ui, "Edit"));
                             ui.label(w::mono(ui, &src));
-                            if w::icon_button_sm(ui, "close", "Make a new picture instead").clicked() {
+                            if w::icon_button_sm(ui, "close", "Make a new image instead").clicked() {
                                 v.source = None;
                             }
                         });
                     }
                     ui.add(
                         egui::TextEdit::multiline(&mut v.prompt)
-                            .hint_text(if v.source.is_some() { "What to change" } else { "Describe the picture" })
+                            .hint_text(if v.source.is_some() { "What to change" } else { "Describe the image" })
                             .frame(egui::Frame::NONE)
                             .desired_rows(2)
                             .desired_width(f32::INFINITY)
@@ -160,8 +176,8 @@ pub fn ui(s: &mut Session, rt: &tokio::runtime::Runtime, waker: &Waker, ui: &mut
                                 .response
                                 .on_hover_text("Aspect ratio");
                         }
-                        ui.add(egui::DragValue::new(&mut v.count).range(1..=4).prefix("× ")).on_hover_text("Pictures, at most 4");
-                        let pick = w::secondary(ui, Some("image"), "Edit a picture…", true);
+                        ui.add(egui::DragValue::new(&mut v.count).range(1..=4).prefix("× ")).on_hover_text("Images, at most 4");
+                        let pick = w::secondary(ui, Some("image"), "Edit an image…", true);
                         egui::Popup::menu(&pick).show(|ui| {
                             ScrollArea::vertical().max_height(300.0).show(ui, |ui| {
                                 for p in &pictures {
@@ -170,21 +186,25 @@ pub fn ui(s: &mut Session, rt: &tokio::runtime::Runtime, waker: &Waker, ui: &mut
                                     }
                                 }
                                 if pictures.is_empty() {
-                                    ui.label(w::muted(ui, "No pictures in the store."));
+                                    ui.label(w::muted(ui, "No images in the store."));
                                 }
                             });
                         });
                         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                            let ready = !v.busy && !v.prompt.trim().is_empty();
-                            let label = if v.busy {
-                                "Working…"
-                            } else if v.source.is_some() {
-                                "Edit"
+                            if v.busy {
+                                // Stop in Create's place, as the chat has it in Send's.
+                                if w::secondary(ui, Some("stop"), "Stop", true).clicked() {
+                                    if let Some(t) = v.task.take() {
+                                        t.abort();
+                                    }
+                                    v.busy = false;
+                                    v.progress = None;
+                                }
                             } else {
-                                "Create"
-                            };
-                            if w::primary(ui, label, ready).clicked() {
-                                go = true;
+                                let label = if v.source.is_some() { "Edit" } else { "Create" };
+                                if w::primary(ui, label, !v.prompt.trim().is_empty()).clicked() {
+                                    go = true;
+                                }
                             }
                         });
                     });
@@ -212,10 +232,10 @@ pub fn ui(s: &mut Session, rt: &tokio::runtime::Runtime, waker: &Waker, ui: &mut
             ui.spacing_mut().item_spacing = vec2(8.0, 8.0);
             for p in &pictures {
                 if let Some(img) = super::viewer::image(ui, &store, p) {
-                    let r = ui.add_sized(
-                        [180.0, 180.0],
-                        img.maintain_aspect_ratio(true).max_size(vec2(180.0, 180.0)).corner_radius(8).sense(egui::Sense::click()),
-                    );
+                    // Square tiles on one grid, each image fitted and centred in its tile.
+                    let (rect, r) = ui.allocate_exact_size(vec2(180.0, 180.0), egui::Sense::click());
+                    ui.painter().rect_filled(rect, 8.0, c.tool);
+                    ui.put(rect, img.maintain_aspect_ratio(true).max_size(vec2(180.0, 180.0)).corner_radius(8));
                     if r.on_hover_text(p).clicked() {
                         open = Some(p.clone());
                     }

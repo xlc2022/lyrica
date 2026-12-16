@@ -263,8 +263,22 @@ pub fn ui(s: &mut Session, rt: &tokio::runtime::Runtime, waker: &Waker, ui: &mut
     // Header: title, model, thinking.
     egui::Frame::new().inner_margin(egui::Margin::symmetric(24, 10)).show(ui, |ui| {
         ui.horizontal(|ui| {
-            ui.add(egui::Label::new(RichText::new(&m.title).font(theme::semibold(theme::CHAT))).truncate());
+            // Every view's header is one control tall, so titles line up.
+            ui.set_min_height(theme::TAP.1);
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                // Chat actions, as the web's Thread actions: the same as the sidebar row's right-click.
+                let more = w::icon_button(ui, "more", "Chat actions");
+                egui::Popup::menu(&more).show(|ui| {
+                    if ui.button("Rename…").clicked() {
+                        s.rename = Some((id.to_string(), m.title.clone()));
+                    }
+                    if ui.button("System prompt…").clicked() {
+                        s.system_prompt = Some((id.to_string(), m.system.clone()));
+                    }
+                    if ui.button(RichText::new("Delete…").color(w::p(ui).danger)).clicked() {
+                        s.delete_chat = Some(id.to_string());
+                    }
+                });
                 let current = m.model.clone().or_else(|| s.task("conversation"));
                 let entry = current.as_ref().and_then(|r| s.model_entry(r)).cloned();
                 let levels = thinking_levels(entry.as_ref());
@@ -289,6 +303,10 @@ pub fn ui(s: &mut Session, rt: &tokio::runtime::Runtime, waker: &Waker, ui: &mut
                 if let Some(p) = model_picker(ui, s, &format!("model-{id}"), &current, is_chat) {
                     set_meta(s, id, |m| m.model = p);
                 }
+                // The title takes the room the controls leave, cut with an ellipsis.
+                ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
+                    ui.add(egui::Label::new(RichText::new(&m.title).font(theme::semibold(theme::CHAT))).truncate()).on_hover_text(&m.title);
+                });
             });
         });
     });
@@ -362,10 +380,10 @@ pub fn ui(s: &mut Session, rt: &tokio::runtime::Runtime, waker: &Waker, ui: &mut
                                     ui.add(egui::Label::new(w::mono(ui, cmd)).wrap().selectable(true));
                                 });
                                 ui.horizontal(|ui| {
-                                    if w::primary(ui, "Run", true).clicked() {
+                                    if w::primary(ui, "Allow", true).clicked() {
                                         answer = Some(true);
                                     }
-                                    if w::secondary(ui, None, "Decline", false).clicked() {
+                                    if w::secondary(ui, None, "Deny", false).clicked() {
                                         answer = Some(false);
                                     }
                                 });
@@ -424,7 +442,7 @@ fn user_block(ui: &mut Ui, store: &Store, r: &Record, open: &mut Option<String>)
 
 fn thinking(ui: &mut Ui, t: &str, live: bool) {
     let title = if live { "Thinking…" } else { "Thought" };
-    egui::CollapsingHeader::new(w::muted(ui, title)).id_salt(ui.next_auto_id()).default_open(false).show(ui, |ui| {
+    egui::CollapsingHeader::new(w::muted(ui, title)).id_salt(ui.next_auto_id()).default_open(false).icon(w::chevron).show(ui, |ui| {
         ui.add(egui::Label::new(w::muted(ui, t)).wrap());
     });
 }
@@ -444,20 +462,23 @@ fn tool_line(ui: &mut Ui, store: &Store, call: &Value, result: Option<&Record>, 
     });
     egui::Frame::new().fill(c.tool).corner_radius(8).inner_margin(egui::Margin::symmetric(8, 2)).show(ui, |ui| {
         ui.set_width(ui.available_width());
-        egui::CollapsingHeader::new(head).id_salt(("tool", call["id"].as_str().unwrap_or(""))).default_open(false).show(ui, |ui| {
-            if let Some(p) = args["content"].as_str().or(args["new"].as_str()) {
-                ui.add(egui::Label::new(w::mono(ui, p.chars().take(4000).collect::<String>())).wrap());
-                ui.separator();
-            }
-            match result {
-                Some(r) => {
-                    ui.add(egui::Label::new(w::mono(ui, r.text().chars().take(8000).collect::<String>())).wrap().selectable(true));
+        egui::CollapsingHeader::new(head).id_salt(("tool", call["id"].as_str().unwrap_or(""))).default_open(false).icon(w::chevron).show(
+            ui,
+            |ui| {
+                if let Some(p) = args["content"].as_str().or(args["new"].as_str()) {
+                    ui.add(egui::Label::new(w::mono(ui, p.chars().take(4000).collect::<String>())).wrap());
+                    ui.separator();
                 }
-                None => {
-                    ui.label(w::muted(ui, "Running"));
+                match result {
+                    Some(r) => {
+                        ui.add(egui::Label::new(w::mono(ui, r.text().chars().take(8000).collect::<String>())).wrap().selectable(true));
+                    }
+                    None => {
+                        ui.label(w::muted(ui, "Running"));
+                    }
                 }
-            }
-        });
+            },
+        );
         if let Some(r) = result {
             pictures(ui, store, &r.images, open);
         }
@@ -526,10 +547,10 @@ fn composer(s: &mut Session, rt: &tokio::runtime::Runtime, waker: &Waker, ui: &m
                         go = true;
                     }
                     ui.horizontal(|ui| {
-                        let attach = w::icon_button_sm(ui, "plus", "Attach a picture from the store");
+                        let attach = w::icon_button_sm(ui, "plus", "Attach an image from the store");
                         egui::Popup::menu(&attach).show(|ui| {
                             if images.is_empty() {
-                                ui.label(w::muted(ui, "No pictures in the store."));
+                                ui.label(w::muted(ui, "No images in the store."));
                             }
                             for p in &images {
                                 if ui.button(RichText::new(p).family(egui::FontFamily::Monospace).size(theme::META)).clicked()
@@ -540,12 +561,25 @@ fn composer(s: &mut Session, rt: &tokio::runtime::Runtime, waker: &Waker, ui: &m
                             }
                         });
                         if let Some((p, q)) = v.tokens {
-                            ui.label(w::muted(ui, format!("{p} in · {q} out")).size(theme::CAPTION))
+                            ui.label(w::muted_facts(ui, &format!("{p} in · {q} out"), theme::CAPTION))
                                 .on_hover_text("Tokens of the last answer");
                         }
                         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                             if v.live.is_some() {
-                                if w::icon_button(ui, "stop", "Stop").clicked() {
+                                // Stop in Send's place and shape, as the web has it.
+                                let b = egui::Button::new("")
+                                    .stroke(egui::Stroke::NONE)
+                                    .fill(c.accent)
+                                    .corner_radius(16)
+                                    .min_size(vec2(32.0, 32.0));
+                                let r = ui.add(b).on_hover_text("Stop");
+                                crate::icons::paint(
+                                    ui,
+                                    egui::Rect::from_center_size(r.rect.center(), vec2(16.0, 16.0)),
+                                    "stop",
+                                    c.accent_fg,
+                                );
+                                if r.clicked() {
                                     halt = true;
                                 }
                             } else {

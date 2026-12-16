@@ -140,6 +140,8 @@ pub fn ui(s: &mut Session, ui: &mut Ui, folder: &Path) {
     let mut open = None;
     egui::Frame::new().inner_margin(egui::Margin::symmetric(24, 10)).show(ui, |ui| {
         ui.horizontal(|ui| {
+            // Every view's header is one control tall, so titles line up.
+            ui.set_min_height(theme::TAP.1);
             ui.label(RichText::new("Files").font(theme::semibold(theme::CHAT)));
             ui.add_space(8.0);
             if let Some(i) = w::segmented(ui, &["Files", "Images"], usize::from(v.images)) {
@@ -260,7 +262,7 @@ fn dialogs(s: &mut Session, ui: &mut Ui, folder: &Path) {
                     imp.found.iter_mut().for_each(|f| f.2 = all);
                 }
             }
-            ScrollArea::vertical().max_height(280.0).show(ui, |ui| {
+            ScrollArea::vertical().max_height(280.0).auto_shrink([false, true]).show(ui, |ui| {
                 if imp.found.is_empty() {
                     ui.label(w::muted(ui, "No plain files in the folder."));
                 }
@@ -279,7 +281,7 @@ fn dialogs(s: &mut Session, ui: &mut Ui, folder: &Path) {
                 if w::primary(ui, &format!("Import {n}"), n > 0).clicked() {
                     done = Some(true);
                 }
-                if w::secondary(ui, None, "Cancel", false).clicked() {
+                if w::cancel(ui) {
                     done = Some(false);
                 }
             });
@@ -306,7 +308,7 @@ fn dialogs(s: &mut Session, ui: &mut Ui, folder: &Path) {
                 if w::primary(ui, "Rename", !to.trim().is_empty() && to != from).clicked() {
                     done = Some(true);
                 }
-                if w::secondary(ui, None, "Cancel", false).clicked() {
+                if w::cancel(ui) {
                     done = Some(false);
                 }
             });
@@ -322,8 +324,17 @@ fn dialogs(s: &mut Session, ui: &mut Ui, folder: &Path) {
         let mut done = None;
         w::modal(ui, "delete-file").show(ui.ctx(), |ui| {
             ui.set_width(380.0);
-            w::heading(ui, "Delete?", theme::CHAT);
-            ui.label(w::mono(ui, &p));
+            let name = p.rsplit('/').next().unwrap_or(&p);
+            let folder = !store.state().files.contains_key(&p);
+            w::heading(ui, &format!("Delete {name}?"), theme::CHAT);
+            ui.label(w::muted(
+                ui,
+                if folder {
+                    "Everything in the folder is erased from the store."
+                } else {
+                    "It is erased from the store. This can't be undone."
+                },
+            ));
             w::actions(ui, |ui| {
                 let b = egui::Button::new(RichText::new("Delete").color(egui::Color32::WHITE).font(theme::semibold(theme::BODY)))
                     .stroke(egui::Stroke::NONE)
@@ -332,7 +343,7 @@ fn dialogs(s: &mut Session, ui: &mut Ui, folder: &Path) {
                 if ui.add(b).clicked() {
                     done = Some(true);
                 }
-                if w::secondary(ui, None, "Cancel", false).clicked() {
+                if w::cancel(ui) {
                     done = Some(false);
                 }
             });

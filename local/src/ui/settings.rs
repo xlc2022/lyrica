@@ -145,10 +145,10 @@ pub fn drawer(app: &mut App, ui: &mut Ui) -> bool {
                     let cur = s.task(key);
                     let tip = match key {
                         "conversation" => "New chats; each chat can change its own",
-                        "vision" => "Reads pictures and the crops of a picture to translate",
-                        "translation" => "Writes translations of a picture's lines",
-                        "fast_images" | "quality_images" => "Recipe for new pictures",
-                        "image_edits" => "Recipe for edits of a picture",
+                        "vision" => "Reads images and the crops of an image to translate",
+                        "translation" => "Writes translations of an image's lines",
+                        "fast_images" | "quality_images" => "Recipe for new images",
+                        "image_edits" => "Recipe for image edits",
                         _ => "Headless Koharu pipeline",
                     };
                     if let Some(p) = w::row(ui, label, tip, |ui| task_picker(ui, s, key, &cur)) {
@@ -219,7 +219,7 @@ pub fn drawer(app: &mut App, ui: &mut Ui) -> bool {
                 ui.add_space(14.0);
                 w::eyebrow(ui, "Commands");
                 let cur = s.store.state().settings.run_approval;
-                w::row(ui, "Run approval", "Whether a command asks before it runs", |ui| {
+                w::row(ui, "Run approval", "Ask: a card before each command. Allow: commands run without a card.", |ui| {
                     if let Some(i) = w::segmented(ui, &["Ask", "Allow"], usize::from(cur == RunApproval::Allow)) {
                         let a = if i == 1 { RunApproval::Allow } else { RunApproval::Ask };
                         let _ = s.store.update(|st| st.settings.run_approval = a);
@@ -273,7 +273,7 @@ fn dialogs(s: &mut Session, rt: &tokio::runtime::Runtime, waker: &Waker, ui: &mu
                 if w::primary(ui, if f.busy { "Pairing…" } else { "Pair" }, ok).clicked() {
                     go = true;
                 }
-                if w::secondary(ui, None, "Cancel", false).clicked() {
+                if w::cancel(ui) {
                     close = true;
                 }
             });
@@ -310,7 +310,7 @@ fn dialogs(s: &mut Session, rt: &tokio::runtime::Runtime, waker: &Waker, ui: &mu
                 if w::primary(ui, if f.busy { "Changing…" } else { "Change" }, ok).clicked() {
                     go = true;
                 }
-                if w::secondary(ui, None, "Cancel", false).clicked() {
+                if w::cancel(ui) {
                     close = true;
                 }
             });
@@ -344,7 +344,7 @@ fn dialogs(s: &mut Session, rt: &tokio::runtime::Runtime, waker: &Waker, ui: &mu
                 if ui.add(b).clicked() {
                     done = Some(true);
                 }
-                if w::secondary(ui, None, "Cancel", false).clicked() {
+                if w::cancel(ui) {
                     done = Some(false);
                 }
             });

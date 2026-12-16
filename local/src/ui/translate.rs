@@ -45,6 +45,8 @@ pub struct TranslateView {
     pub result: Option<String>,
     pub stage: Option<&'static str>,
     pub error: Option<String>,
+    /// The running job, so Stop can end it.
+    pub task: Option<tokio::task::JoinHandle<()>>,
 }
 
 pub fn handle(s: &mut Session, m: Msg) {
@@ -57,6 +59,7 @@ pub fn handle(s: &mut Session, m: Msg) {
         }
         Msg::Lettered(r) => {
             v.stage = None;
+            v.task = None;
             match r {
                 Ok(p) => {
                     v.result = Some(p);
@@ -162,7 +165,7 @@ fn start(s: &mut Session, rt: &tokio::runtime::Runtime, waker: &Waker, reread: b
         v.scan = None;
     }
     let (store, waker) = (s.store.clone(), waker.clone());
-    rt.spawn(async move {
+    v.task = Some(rt.spawn(async move {
         let r: anyhow::Result<String> = async {
             use base64::Engine;
             let b64 = base64::engine::general_purpose::STANDARD;
@@ -183,7 +186,7 @@ fn start(s: &mut Session, rt: &tokio::runtime::Runtime, waker: &Waker, reread: b
                             (None, Some(crop), Some((h, m))) => {
                                 waker.send(super::Msg::Translate(Msg::Stage("Reading lines")));
                                 let msg = json!([{ "role": "user", "content": [
-                                    { "type": "text", "text": "Write out the text in this picture exactly. Answer with the text only." },
+                                    { "type": "text", "text": "Write out the text in this image exactly. Answer with the text only." },
                                     { "type": "image_url", "image_url": { "url": format!("data:image/png;base64,{crop}") } } ] }]);
                                 ask(h, m, msg).await?.trim().to_string()
                             }
@@ -234,7 +237,7 @@ fn start(s: &mut Session, rt: &tokio::runtime::Runtime, waker: &Waker, reread: b
         }
         .await;
         waker.send(super::Msg::Translate(Msg::Lettered(r.map_err(|e| e.to_string()))));
-    });
+    }));
 }
 
 fn panel(ui: &mut Ui, s: &Session, title: &str, path: Option<&str>, size: egui::Vec2, open: &mut Option<String>) {
@@ -272,10 +275,12 @@ pub fn ui(s: &mut Session, rt: &tokio::runtime::Runtime, waker: &Waker, ui: &mut
     let mut open = None;
     egui::Frame::new().inner_margin(egui::Margin::symmetric(24, 10)).show(ui, |ui| {
         ui.horizontal(|ui| {
+            // Every view's header is one control tall, so titles line up.
+            ui.set_min_height(theme::TAP.1);
             ui.label(RichText::new("Translate").font(theme::semibold(theme::CHAT)));
             ui.add_space(12.0);
             let v = &mut s.translate;
-            let shown = v.source.clone().unwrap_or_else(|| "Picture…".into());
+            let shown = v.source.clone().unwrap_or_else(|| "Image…".into());
             w::combo("tr-source")
                 .selected_text(RichText::new(shown).family(egui::FontFamily::Monospace).size(theme::META))
                 .width(260.0)
@@ -295,11 +300,11 @@ pub fn ui(s: &mut Session, rt: &tokio::runtime::Runtime, waker: &Waker, ui: &mut
                         }
                     }
                     if pictures.is_empty() {
-                        ui.label(w::muted(ui, "No pictures in the store."));
+                        ui.label(w::muted(ui, "No images in the store."));
                     }
                 })
                 .response
-                .on_hover_text("Picture from the store");
+                .on_hover_text("Image from the store");
             if let Some(i) = w::segmented(ui, &["Comic", "Picture"], usize::from(v.picture)) {
                 v.picture = i == 1;
                 v.scan = None;
@@ -311,8 +316,17 @@ pub fn ui(s: &mut Session, rt: &tokio::runtime::Runtime, waker: &Waker, ui: &mut
                 }
             });
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                let busy = v.stage.is_some();
-                if w::primary(ui, if busy { v.stage.unwrap_or("") } else { "Translate" }, !busy && v.source.is_some()).clicked() {
+                if let Some(stage) = v.stage {
+                    // Stop in Translate's place, the stage beside it.
+                    if w::secondary(ui, Some("stop"), "Stop", false).clicked() {
+                        if let Some(t) = v.task.take() {
+                            t.abort();
+                        }
+                        v.stage = None;
+                    }
+                    ui.spinner();
+                    ui.label(w::muted(ui, stage));
+                } else if w::primary(ui, "Translate", v.source.is_some()).clicked() {
                     go = Some(true);
                 }
             });

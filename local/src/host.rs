@@ -555,6 +555,11 @@ mod tests {
                         json!({ "content": "[{\"line\": 1, \"to\": \"Lighthouse\"}, {\"line\": 2, \"to\": \"Dusk\"}]" }),
                         Some("stop"),
                     )]
+                } else if req["tools"].is_array() && last["role"] == "user" && last["content"].to_string().contains("tests") {
+                    vec![chunk(
+                        json!({ "tool_calls": [{ "index": 0, "id": "c2", "function": { "name": "run", "arguments": "{\"command\":\"cd parser && cargo test --quiet\"}" } }] }),
+                        Some("tool_calls"),
+                    )]
                 } else if req["tools"].is_array() && last["role"] == "user" {
                     vec![
                         chunk(json!({ "reasoning_content": "Look at the files first." }), None),

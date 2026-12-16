@@ -168,7 +168,7 @@ pub fn ui(s: &mut Session, ui: &mut Ui) {
                 {
                     facts.push(format!("Image {} of {n}", i + 1));
                 }
-                ui.label(w::muted(ui, facts.join(" · ")));
+                ui.label(w::muted_facts(ui, &facts.join(" · "), theme::META));
             });
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 if w::icon_button(ui, "close", "Close").clicked() || ui.input(|i| i.key_pressed(egui::Key::Escape)) {
@@ -267,43 +267,54 @@ pub fn ui(s: &mut Session, ui: &mut Ui) {
         },
         (Kind::Picture, _) | (Kind::Svg, false) => {
             if let Some(img) = image(ui, &store, &path) {
-                ui.horizontal(|ui| {
-                    if at.is_some_and(|i| i > 0)
-                        && (w::icon_button(ui, "back", "Previous").clicked() || ui.input(|i| i.key_pressed(egui::Key::ArrowLeft)))
-                    {
+                // The picture between two 56 px margins; Previous and Next at
+                // mid-height on its two sides, as the web's viewer has them.
+                let area = egui::Rect::from_min_size(ui.cursor().min, vec2(ui.available_width(), room.y - 8.0));
+                ui.allocate_rect(area, egui::Sense::hover());
+                let inner = area.shrink2(vec2(56.0, 0.0));
+                let stepping = pics.len() > 1 && at.is_some();
+                if stepping {
+                    let mid = area.center().y;
+                    let first = at.is_some_and(|i| i == 0);
+                    let last = at.is_some_and(|i| i + 1 >= pics.len());
+                    let b = egui::Rect::from_center_size(egui::pos2(area.left() + 28.0, mid), vec2(36.0, 36.0));
+                    let prev =
+                        ui.put(b, |ui: &mut Ui| ui.add_enabled_ui(!first, |ui| w::icon_button(ui, "back", "Previous image (Left)")).inner);
+                    let b = egui::Rect::from_center_size(egui::pos2(area.right() - 28.0, mid), vec2(36.0, 36.0));
+                    let next =
+                        ui.put(b, |ui: &mut Ui| ui.add_enabled_ui(!last, |ui| w::icon_button(ui, "right", "Next image (Right)")).inner);
+                    let typing = ui.ctx().memory(|m| m.focused().is_some());
+                    if !first && (prev.clicked() || !typing && ui.input(|i| i.key_pressed(egui::Key::ArrowLeft))) {
                         go = at.map(|i| pics[i - 1].clone());
                     }
-                    let side = ui.available_width() - 48.0;
-                    ui.allocate_ui(vec2(side, room.y - 8.0), |ui| {
-                        if v.actual {
-                            ScrollArea::both().auto_shrink([false, false]).show(ui, |ui| {
-                                // Centred while smaller than the room, scrolled when larger.
-                                let room = ui.available_size();
-                                let size = match img.load_for_size(ui.ctx(), egui::Vec2::splat(f32::INFINITY)) {
-                                    Ok(egui::load::TexturePoll::Ready { texture }) => texture.size,
-                                    _ => egui::Vec2::ZERO,
-                                };
-                                ui.add_space(((room.y - size.y) / 2.0).max(0.0));
-                                ui.horizontal(|ui| {
-                                    ui.add_space(((room.x - size.x) / 2.0).max(0.0));
-                                    ui.add(img.fit_to_original_size(1.0));
-                                });
-                            });
-                        } else {
-                            ui.centered_and_justified(|ui| {
-                                // Fitted, never enlarged; a click on a picture larger than its room shows its own pixels.
-                                let r =
-                                    ui.add(img.max_size(vec2(side, room.y - 8.0)).fit_to_original_size(1.0).sense(egui::Sense::click()));
-                                if r.clicked() {
-                                    v.actual = true;
-                                }
-                            });
-                        }
-                    });
-                    if at.is_some_and(|i| i + 1 < pics.len())
-                        && (w::icon_button(ui, "right", "Next").clicked() || ui.input(|i| i.key_pressed(egui::Key::ArrowRight)))
-                    {
+                    if !last && (next.clicked() || !typing && ui.input(|i| i.key_pressed(egui::Key::ArrowRight))) {
                         go = at.map(|i| pics[i + 1].clone());
+                    }
+                }
+                let side = inner.width();
+                ui.scope_builder(egui::UiBuilder::new().max_rect(inner), |ui| {
+                    if v.actual {
+                        ScrollArea::both().auto_shrink([false, false]).show(ui, |ui| {
+                            // Centred while smaller than the room, scrolled when larger.
+                            let room = ui.available_size();
+                            let size = match img.load_for_size(ui.ctx(), egui::Vec2::splat(f32::INFINITY)) {
+                                Ok(egui::load::TexturePoll::Ready { texture }) => texture.size,
+                                _ => egui::Vec2::ZERO,
+                            };
+                            ui.add_space(((room.y - size.y) / 2.0).max(0.0));
+                            ui.horizontal(|ui| {
+                                ui.add_space(((room.x - size.x) / 2.0).max(0.0));
+                                ui.add(img.fit_to_original_size(1.0));
+                            });
+                        });
+                    } else {
+                        ui.centered_and_justified(|ui| {
+                            // Fitted, never enlarged; a click on a picture larger than its room shows its own pixels.
+                            let r = ui.add(img.max_size(vec2(side, inner.height())).fit_to_original_size(1.0).sense(egui::Sense::click()));
+                            if r.clicked() {
+                                v.actual = true;
+                            }
+                        });
                     }
                 });
             } else {
