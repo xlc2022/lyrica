@@ -121,13 +121,21 @@ Docker service, so the containers wait for drives that boot mounts.
 - `modelsFolder` stays for one release with the main folder only, so an
   older lyricad still reads it (expand, then contract).
 
-Lyrica and the host dashboard show:
+Lyrica and the host dashboard show (sizes in mono, in the unit the facts
+line uses today):
 
 - one folder: as today, "models folder `/srv/models` · 512 GB free";
-- two or more: "models folders 3 · 2.3 TB free" (total over present
-  disks), each folder's name, path and free space in the tooltip;
+- two or more: "models folders `/srv/models` +2 · 2.9 TB free" (the address
+  pattern: the main folder, the rest as +n), the total over present disks,
+  each folder's name, path and free space in the tooltip;
+- each folder's free space in view as well: at the end of its row in the
+  host's Edit drawer, and listed in the dashboard's **Models folders**
+  tile, since a download must fit in one folder and the total can be more
+  than any one has;
 - a missing folder: a warn line on the host card and the dashboard,
-  "Models folder nvme2 is missing: /mnt/nvme2/models."
+  "Models folder `nvme3` is missing: `/mnt/nvme3/models`. Mount the drive,
+  then restart the host.", and "1 missing" in warn on the dashboard tile.
+  Its models show as missing, as any file that is gone.
 
 ## Downloads
 
@@ -142,7 +150,10 @@ a vLLM folder and a recipe's parts must be side by side), at
   `folder: "<name>"` (`""` for the main folder). Lyrica's and the
   dashboard's download pages show a **Folder** select only while the host
   has two or more present folders: "Most free space" (the default), then
-  each folder as "<name> · <GB> free".
+  each folder as "<name> · <GB> free" (the main folder is "Main"
+  everywhere). Upload and Copy to host get the same select.
+- On a host with several folders, a download's row says which folder it
+  went to ("from Hugging Face · to `nvme2`").
 - A starter's **not enough space** pill compares with the largest free
   folder (or the chosen one).
 - A resumed download stays in the folder it started in (its path says so).
@@ -177,6 +188,19 @@ a vLLM folder and a recipe's parts must be side by side), at
   extra list together, checks every path as root, rewrites `.env` and
   `compose.folders.yaml`, restarts and rolls back on failure, as a move
   does today. No files move.
+- **Edit drawer:** **Models folders** lists Main, then each extra folder:
+  its name as mono text (fixed once saved), its path, its free space and
+  Remove. **Add folder** opens a new row with Name and Path and the line
+  "The name starts its models' IDs. It can't be changed later." A refused
+  name's error says the allowed characters.
+- **Confirm dialog:** "Change the models folders of <host>?", naming each
+  change ("Adds `nvme4`." "Removes `nvme3`: `12` models leave its lists."),
+  then "It pauses once running jobs finish and restarts. No files move.",
+  Cancel and **Change**. This replaces today's "Move <host> to another
+  models folder?" for a new main folder too.
+- **State and failure:** the host reads **Changing folders** (blue) while
+  the updater works, and "Changing the models folders failed: <why>." after
+  a failure, replacing today's **Moving** and "Moving to <folder> failed".
 - **NixOS:** `services.lyrica-host.extraModelsDirs`, an attribute set of
   name to path (`{ nvme2 = "/mnt/nvme2/models"; }`), next to `modelsDir`.
   An attribute set, not a list, because each folder's name is part of its
@@ -184,8 +208,8 @@ a vLLM folder and a recipe's parts must be side by side), at
   makes the mount points (`systemd.tmpfiles`), the `lyrica/` folders
   (owned by 10001) and the markers, adds `RequiresMountsFor=`, and passes
   the list to install.sh. Lyrica's Edit shows the folders read-only there,
-  with the tooltip saying to change them in the configuration (as
-  `folderHow` does for the main folder today).
+  with the muted line "Set in services.lyrica-host.modelsDir and
+  extraModelsDirs on the host." in view under the list.
 - The Blackwell host's hand-made bind mounts keep working (they are plain
   subfolders). To get downloads and free space there, the operator lists
   them in `extraModelsDirs` with the **same names** as the bind-mount
@@ -237,7 +261,12 @@ the Folder select. Operator docs thread for the guides.
 ## Handoff
 
 - Done: this brief.
-- Next: mockup of the Edit drawer's Models folders, the host card's facts,
-  the dashboard's Overview tile and the Folder select; UI review; the
-  operator's approval; then the build (one PR).
-- Open: none beyond the mockup's approval.
+- Done: mockup v2 (https://claude.ai/artifact/XEjUjh4cGVDzZMTGfYQghq,
+  source in the project's shared folder, mockups/models-folders/) with UI
+  review's ten corrections applied.
+- Next: the operator's approval; then the build (one PR). The delete
+  through the root updater (PR #1563's follow-up) must map `<name>/rest`
+  to the folder's real path; whichever PR merges second adds it.
+- New labels for docs/ux.md's Names in use: Models folders, Add folder,
+  Folder, Most free space, Main, Change, Changing folders, the missing
+  line.
