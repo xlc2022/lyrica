@@ -71,5 +71,17 @@
       "oldest": "Oldest",
       "name": "Name"
     }
+  },
+  "sidebar": {
+    "search": "Search",
+    "searchHint": "Search titles and messages",
+    "nothing": "Nothing matches."
+  },
+  "pairing": {
+    "addresses": "Addresses",
+    "code": "Pairing code",
+    "pair": "Pair",
+    "pairAgain": "Pair again…",
+    "fingerprint": "Fingerprint"
   }
 }

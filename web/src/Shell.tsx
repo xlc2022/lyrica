@@ -25,6 +25,7 @@ import { stateTitle, ProjectPage, ThreadsPage, stateWord } from "./Project.tsx";
 import { SearchGroups, searchable, useMessageSearch } from "./Search.tsx";
 import { ask, JUMP_EVENT, JUMP_KEY, keep, type JumpRequest } from "./links.ts";
 import { browserZone, clock, dateText, dayNumber, ErrorText, hidden, sendsOnEnter, hourOf, setTimeZone, InlineRename, menuArrows, shortTime, Toast, useAction, useDismiss, useLoad, useNow } from "./ui.tsx";
+import SHARED_UI from "./shared.json";
 
 export interface ShellContext {
   user: UserCard;
@@ -743,9 +744,9 @@ function Sidebar({ ctx, users, route, trail, threads, error, checkedAt, onAuthCh
       <nav className="side-nav" aria-label="Pages">
         <NewButtons open={newOpen} onOpen={showNew} onCreate={create} onCreateProject={createProject} />
         <details open={searchOpen} onToggle={(e) => { const on = e.currentTarget.open; setSearchOpen(on); if (on) setNewOpen(""); }}>
-          <summary><Icon name="search" />Search</summary>
+          <summary><Icon name="search" />{SHARED_UI.sidebar.search}</summary>
           <div>
-            <input type="search" aria-label="Search titles and messages" placeholder="Search titles and messages" value={query} onChange={(e) => setQuery(e.target.value)}
+            <input type="search" aria-label={SHARED_UI.sidebar.searchHint} placeholder={SHARED_UI.sidebar.searchHint} value={query} onChange={(e) => setQuery(e.target.value)}
               onKeyDown={(e) => { if (e.key === "Escape" && query) { e.preventDefault(); setQuery(""); } }} />
           </div>
         </details>
@@ -810,7 +811,7 @@ function Sidebar({ ctx, users, route, trail, threads, error, checkedAt, onAuthCh
           );
         })}
         {!threads.length && !error && <li className="muted empty">No threads yet.</li>}
-        {nothing && <li className="muted empty">Nothing matches.</li>}
+        {nothing && <li className="muted empty">{SHARED_UI.sidebar.nothing}</li>}
       </ul>
       {menu.at && (
         <ThreadMenu at={menu.at} userId={user.id} route={route} groups={ctx.groups} onGroups={ctx.refreshGroups} onChange={ctx.refreshThreads} onToast={ctx.toast} onOpenBeside={openBeside} onClose={menu.close} />
