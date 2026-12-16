@@ -16,10 +16,24 @@ const AT_ONCE = 4;
 /** The task the judge is given; the model card's own is for web search, and scores nearly everything in one person's memory as a match. */
 export const RERANK_INSTRUCTION = "Given a message in a conversation, judge whether the stored memory is about the same specific subject, so that recalling it would help answer the message";
 
+/** Of a longer message, how much of its start the judge reads; the rest of RERANK_CHARS.message is its end. */
+const MESSAGE_START = 1000;
+
+/**
+ * The message as the judge reads it: whole up to RERANK_CHARS.message, else its start and its end, so a request after
+ * a long pasted text still reaches the judge.
+ */
+export function judgedMessage(message: string): string {
+  const max = RERANK_CHARS.message;
+  if (message.length <= max) return message;
+  const gap = "\n…\n";
+  return `${message.slice(0, MESSAGE_START)}${gap}${message.slice(message.length - (max - MESSAGE_START - gap.length))}`;
+}
+
 /** The model card's prompt, whose next token is the verdict. */
 export const rerankPrompt = (query: string, document: string): string =>
   '<|im_start|>system\nJudge whether the Document meets the requirements based on the Query and the Instruct provided. Note that the answer can only be "yes" or "no".<|im_end|>\n<|im_start|>user\n'
-  + `<Instruct>: ${RERANK_INSTRUCTION}\n<Query>: ${query.slice(0, RERANK_CHARS.message)}\n<Document>: ${document.slice(0, RERANK_CHARS.memory)}`
+  + `<Instruct>: ${RERANK_INSTRUCTION}\n<Query>: ${judgedMessage(query)}\n<Document>: ${document.slice(0, RERANK_CHARS.memory)}`
   + "<|im_end|>\n<|im_start|>assistant\n<think>\n\n</think>\n\n";
 
 /**
@@ -52,7 +66,9 @@ export function verdict(body: unknown): number | undefined {
 export async function rerankAt(t: EmbedTarget, query: string, documents: string[], opts: { signal?: AbortSignal; timeoutMs?: number } = {}): Promise<number[]> {
   if (documents.length > RERANK_BATCH) throw new Error(`at most ${RERANK_BATCH} texts per call`);
   const timeout = AbortSignal.timeout(opts.timeoutMs ?? 30_000);
-  const signal = opts.signal ? AbortSignal.any([opts.signal, timeout]) : timeout;
+  // The first failure stops the rest: no request starts after it, and those under way are aborted.
+  const stop = new AbortController();
+  const signal = AbortSignal.any([stop.signal, timeout, ...(opts.signal ? [opts.signal] : [])]);
   const one = async (document: string): Promise<number> => {
     const res = await t.fetch(`${t.baseUrl}/completions`, {
       method: "POST", headers: { ...bearer(t.apiKey), "content-type": "application/json" },
@@ -67,7 +83,15 @@ export async function rerankAt(t: EmbedTarget, query: string, documents: string[
   const out: number[] = new Array(documents.length);
   let next = 0;
   await Promise.all(Array.from({ length: Math.min(AT_ONCE, documents.length) }, async () => {
-    while (next < documents.length) { const i = next++; out[i] = await one(documents[i]!); }
+    while (next < documents.length && !stop.signal.aborted) {
+      const i = next++;
+      try {
+        out[i] = await one(documents[i]!);
+      } catch (err) {
+        if (!stop.signal.aborted) stop.abort(err);
+        throw err;
+      }
+    }
   }));
   return out;
 }

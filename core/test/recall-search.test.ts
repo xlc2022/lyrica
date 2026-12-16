@@ -41,8 +41,8 @@ describe("search by meaning", () => {
         // As the extension asks when something is hidden from the thread: four times the places.
         expect(own.search("zzz", { kinds: ["line"], limit: 40, areas: [null], vector, hide: () => false }).map((h) => h.id)).toEqual([line]);
         // Hidden lines never take its place either.
-        const hidden = new Set(elsewhere.slice(0, 50));
-        expect(own.search("zzz", { kinds: ["line"], limit: 10, vector, hide: (id) => hidden.has(id) }).map((h) => h.id)).toContain(line);
+        const hidden = new Set(elsewhere);
+        expect(own.search("zzz", { kinds: ["line"], limit: 10, vector, hide: (id) => hidden.has(id) }).map((h) => h.id)).toEqual([line]);
       } finally {
         vectorCacheLimits.bytes = VECTOR_CACHE_BYTES;
         forgetVectors("/");
