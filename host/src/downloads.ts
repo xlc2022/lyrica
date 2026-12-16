@@ -66,7 +66,8 @@ export class Downloads {
         return;
       }
       if (st.isSymbolicLink()) return;
-      if (st.isFile()) out.push({ path: rel, size: st.size });
+      // A partial download stays fetch's until it finishes or is cancelled.
+      if (st.isFile() && !rel.endsWith(".lyrica-part")) out.push({ path: rel, size: st.size });
       else if (st.isDirectory()) for (const name of readdirSync(join(this.models, rel)).sort()) walk(posix.join(rel, name));
     };
     const split = /^(.*)-00001-of-(\d{5})\.gguf$/.exec(m.id);

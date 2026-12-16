@@ -12,7 +12,7 @@ import {
 import { Icon } from "./icons.tsx";
 import { canon, groupWarnings, reseedDraft, type LibraryCopy as Copy } from "./library.ts";
 import { RowMenu } from "./Machines.tsx";
-import { canEdit, DeletingFiles, Frame, GB, gb, hostOf, Kind, plural, Price, Retires, UsedIn, VoiceDrawer, type MCtx } from "./ModelsFrame.tsx";
+import { canEdit, DeletingDialog, Frame, GB, gb, hostOf, Kind, plural, Price, Retires, UsedIn, VoiceDrawer, type MCtx } from "./ModelsFrame.tsx";
 import { replyCap } from "../../core/src/models/settings.ts";
 import { go } from "./route.ts";
 import { SERVING_TIPS as TIPS } from "./serving-tips.ts";
@@ -423,12 +423,7 @@ function Detail({ L, e, group }: { L: Lib; e: Entry; group?: GroupInfo }) {
 function DeleteDialog({ ctx, entry, copy, usedIn, loaded, inGroup, busy, working, onConfirm, onCancel }: {
   ctx: MCtx; entry: Entry; copy: Copy; usedIn: ModelUse[]; loaded: boolean; inGroup: boolean; busy: boolean; working: boolean; onConfirm: () => void; onCancel: () => void;
 }) {
-  if (working) return (
-    <Dialog labelledBy="delete-copy-title" onCancel={() => {}} onSubmit={() => {}}>
-      <h2 id="delete-copy-title">Deleting {entry.name} from {copy.endpointName}</h2>
-      <DeletingFiles />
-    </Dialog>
-  );
+  if (working) return <DeletingDialog title={`Deleting ${entry.name} from ${copy.endpointName}`} onClose={onCancel} />;
   return (
     <Dialog labelledBy="delete-copy-title" onCancel={onCancel} onSubmit={onConfirm}>
       <h2 id="delete-copy-title">Delete {entry.name} from {copy.endpointName}?</h2>
