@@ -154,6 +154,8 @@ impl InlineThinking {
     /// The server sent thinking apart from the text.
     pub fn dedicated(&mut self) {
         self.dedicated = true;
+        // No thought opens in the text now; held text is the reply.
+        self.undecided = false;
     }
 
     pub fn feed(&mut self, t: &str) -> Vec<Delta> {
@@ -427,5 +429,12 @@ mod tests {
         // With no tag at all, held text is the reply.
         assert_eq!(run(true, &["Just ", "text"]), ("Just text".into(), String::new()));
         assert_eq!(run(false, &["a < b"]), ("a < b".into(), String::new()));
+        // A server that sends thinking apart streams the text at once, even mid-thought.
+        let mut s = InlineThinking::new(true);
+        assert!(s.feed("Held ").is_empty());
+        s.dedicated();
+        let out = s.feed("reply");
+        assert!(matches!(&out[..], [Delta::Text(t)] if t == "Held reply"), "{:?}", out.len());
+        assert!(s.finish().is_empty());
     }
 }
