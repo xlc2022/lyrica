@@ -89,6 +89,8 @@ Tailscale address. See the [pairing protocol](../../host/PAIRING.md).
 
 1. On the dashboard, open **Text models → Download text model**.
    Select a starter that fits the GPU and start the download.
+   A host with [extra models folders](host-installation.md#extra-models-folders)
+   also shows **Folder**. **Most free space** is the default.
    If you already have a GGUF file, copy it into the models directory
    and choose **Scan the folder**.
 2. Wait for the download to finish. Find the model in **Text models**.
