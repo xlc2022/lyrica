@@ -1,4 +1,4 @@
-import type { PinnedText } from "./assemble.ts";
+import { DEFAULT_BUDGETS, type PinnedText } from "./assemble.ts";
 import { ABOUT_USER, kindOf, lookPointer, pageText, projectSection, readView, resolve, scopeOf, searchView, type Hit, type RecallHow, type SearchOptions, type PoolView, type Profile, type Scope, type StoredEntry, type Item } from "@lyrica/core";
 
 /** What memory contributes to the prompt. Every field is optional. */
@@ -17,6 +17,8 @@ export interface MemorySections {
   project?: string;
   /** Page sections about the message: only on a thread's first message and the first after a compaction. */
   recall?: string;
+  /** What `recall` shows, by ID: the turn keeps it, for the "Recalled" marker and the eval. */
+  recalled?: RecallShown;
   /** The item from sleep this thread was started from: the agent opens with it. No other thread sees items. */
   opening?: string;
   lastTalk?: Date;
@@ -40,6 +42,8 @@ export interface MemoryContext {
    * undefined or a throw means no reranker now, and recall shows its hits as found.
    */
   rerank?: (message: string, texts: string[]) => Promise<number[] | undefined>;
+  /** The most characters automatic recall's section holds (the prompt's `recall` budget). */
+  recallBudget?: number;
   /** Sleep's sessions only: the scope a Tidy works in, in place of the thread's own. */
   scope?: () => Scope;
   /** Count the lines and pages the agent reaches, for Status's Memory use card. Off for sleep's threads. */
@@ -98,21 +102,30 @@ const RERANK_FROM = 10;
 const RERANK_BAR = 0.8;
 
 /**
- * Automatic recall's last step: of the hits found, those the reranker says are about the message, the surest first,
- * so fewer than five come up, or none. Without a reranker, or when it is away or slow, the first five as found.
+ * How the judge took part in a recall: `off` with no Reranking model, `away` when it gave no answer (none usable now),
+ * `timeout` when it was too slow, `failed` when it answered something else, `judged` when its scores chose the hits.
+ * Kept with the turn, IDs and words alone, for the eval to count (docs/memory.md, "Reranking").
  */
-export async function aboutMessage<H extends Hit>(ctx: Pick<MemoryContext, "rerank">, message: string, found: H[]): Promise<Omit<H, "text">[]> {
+export type JudgeOutcome = "off" | "away" | "timeout" | "failed" | "judged";
+
+/**
+ * Automatic recall's last step: of the hits found, those the reranker says are about the message, the surest first,
+ * so fewer than five come up, or none. Without a reranker, or when it is away, slow or fails, the first five as found.
+ */
+export async function aboutMessage<H extends Hit>(ctx: Pick<MemoryContext, "rerank">, message: string, found: H[]): Promise<{ hits: Omit<H, "text">[]; judge: JudgeOutcome }> {
   const plain = (hits: H[]) => hits.slice(0, RECALL_HITS).map(({ text: _text, ...h }) => h);
-  if (!ctx.rerank || !found.length) return plain(found);
+  if (!ctx.rerank) return { hits: plain(found), judge: "off" };
+  if (!found.length) return { hits: [], judge: "judged" };
   let scores: number[] | undefined;
   try {
     scores = await ctx.rerank(message, found.map((h) => h.text ?? h.snippet));
-  } catch {
-    return plain(found);
+  } catch (err) {
+    return { hits: plain(found), judge: (err as Error)?.name === "TimeoutError" || (err as Error)?.name === "AbortError" ? "timeout" : "failed" };
   }
-  if (scores?.length !== found.length) return plain(found);
+  if (!scores) return { hits: plain(found), judge: "away" };
+  if (scores.length !== found.length) return { hits: plain(found), judge: "failed" };
   const sure = scores;
-  return plain(found.map((h, i) => ({ h, score: sure[i]! })).filter((x) => x.score >= RERANK_BAR).sort((a, b) => b.score - a.score).map((x) => x.h));
+  return { hits: plain(found.map((h, i) => ({ h, score: sure[i]! })).filter((x) => x.score >= RERANK_BAR).sort((a, b) => b.score - a.score).map((x) => x.h)), judge: "judged" };
 }
 
 /** Whether two lines are the same words, ignoring case, citations and spacing. */
@@ -157,8 +170,11 @@ export async function memorySections(view: PoolView, prompt: string, ctx: Memory
     const text = pageText((store.get(ABOUT_USER)?.lines ?? []).filter((l) => shown(prefix + l.id)));
     return text ? [{ id: prefix + ABOUT_USER, text }] : [];
   });
-  const recalled = ctx.recall && prompt.trim() ? await recallSections(view, at, prompt, ctx) : undefined;
-  ctx.reached?.([...(recalled?.ids ?? []), ...about.map((p) => p.id)]);
+  // What the prompt already holds whole: recall never spends a place on it.
+  const supplied = new Set(outside.filter(({ prefix }) => shown(prefix + ABOUT_USER)).flatMap(({ prefix, store }) => (store.get(ABOUT_USER)?.lines ?? []).map((l) => prefix + l.id)));
+  if (mainPage) for (const l of own.get(mainPage)?.lines ?? []) supplied.add(l.id);
+  const recalled = ctx.recall && prompt.trim() ? await recallSections(view, at, prompt, ctx, supplied) : undefined;
+  ctx.reached?.([...(recalled?.shown ? [...recalled.shown.lines, ...recalled.shown.context] : []), ...about.map((p) => p.id)]);
   const item = own.itemForThread(ctx.threadId);
   return {
     notice: own.getThread(ctx.threadId)?.unlogged ? UNLOGGED_NOTICE : undefined,
@@ -168,32 +184,88 @@ export async function memorySections(view: PoolView, prompt: string, ctx: Memory
     pinned: pinnedOf(own, ctx.threadId),
     project: projectSection(own, ctx.threadId, ctx.projectThreads, ctx.hide),
     recall: recalled?.text,
+    recalled: recalled?.shown,
     opening: item ? `You're starting this conversation. Bring this up, in your own words: ${item.text}${item.source ? ` [${item.source}]` : ""}` : undefined,
     lastTalk: own.lastUserMessage(),
   };
 }
 
+/** What automatic recall showed, by ID: the hits it chose, the lines around them it added, and their pages. */
+export interface RecallShown {
+  /** The lines found about the message, the best first. These are counted as recalled. */
+  lines: string[];
+  /** The lines shown around them, for their subject. */
+  context: string[];
+  /** The pages they are on, in the order shown. */
+  pages: string[];
+  /** The search ran by words alone. */
+  words?: true;
+  judge: JudgeOutcome;
+}
+
 /**
- * Automatic recall: the lines nearest the message, each shown as its section of its page (the lines around it), so a
- * fact comes with its subject. Lines of one page come as one section. Never a past message: `recall` finds those.
+ * Automatic recall: the lines nearest the message, each shown on its page with the lines around it, so a fact comes
+ * with its subject. Never a past message (`recall` finds those), and never a line the prompt already holds whole
+ * (`supplied`). The pages come in the order of their best hit, each page's lines in its own order, ranges merged and
+ * a gap marked. Every hit is placed before any neighbour, and neighbours only while the budget has room, so a cut
+ * never drops a fact that was chosen.
  */
-async function recallSections(view: PoolView, at: Scope, prompt: string, ctx: MemoryContext): Promise<{ text?: string; ids: string[] }> {
+async function recallSections(view: PoolView, at: Scope, prompt: string, ctx: MemoryContext, supplied: ReadonlySet<string>): Promise<{ text?: string; shown?: RecallShown }> {
   const vector = await queryVector(ctx, prompt);
-  const found = search(at, prompt, { kinds: ["line"], limit: ctx.rerank ? RERANK_FROM : RECALL_HITS, text: !!ctx.rerank, ...(vector ? { vector } : {}) }, ctx.hide);
-  const hits = await aboutMessage(ctx, prompt, found);
-  countRecalls(view, hits.map((h) => h.id), "recalled", ctx);
-  const pages = new Map<string, { title: string; lines: Map<string, string> }>();
+  const hide = (id: string) => supplied.has(id) || !!ctx.hide?.(id);
+  const found = search(at, prompt, { kinds: ["line"], limit: ctx.rerank ? RERANK_FROM : RECALL_HITS, text: !!ctx.rerank, ...(vector ? { vector } : {}) }, hide);
+  const { hits, judge } = await aboutMessage(ctx, prompt, found);
+  const note = vector ? "" : WORDS_ONLY;
+  const budget = (ctx.recallBudget ?? DEFAULT_BUDGETS.recall) - (note ? note.length + 2 : 0);
+
+  // Each hit's page, whole and in order, so its neighbours and the order of its lines are known.
+  const pages = new Map<string, { title: string; lines: { id: string; text: string }[]; chosen: Set<number> }>();
+  const placed: { page: string; at: number }[] = [];
   for (const h of hits) {
-    const found = resolve(at, h.id);
-    const section = found?.store.pageSection(found.id, SECTION_RADIUS);
-    if (!found || !section) continue;
-    const key = found.prefix + section.page;
-    const page = pages.get(key) ?? { title: section.title, lines: new Map<string, string>() };
-    for (const l of section.lines) if (!ctx.hide?.(found.prefix + l.id)) page.lines.set(found.prefix + l.id, l.text);
+    const where = resolve(at, h.id);
+    const section = where?.store.pageSection(where.id, 0);
+    if (!where || !section) continue;
+    const key = where.prefix + section.page;
+    const page = pages.get(key) ?? { title: section.title, lines: (where.store.get(section.page)?.lines ?? []).map((l) => ({ id: where.prefix + l.id, text: l.text })).filter((l) => !ctx.hide?.(l.id)), chosen: new Set<number>() };
+    const i = page.lines.findIndex((l) => l.id === h.id);
+    if (i < 0) continue;
     pages.set(key, page);
+    placed.push({ page: key, at: i });
   }
-  const text = [...pages].map(([id, p]) => `[${id}] "${p.title}"\n${[...p.lines].map(([line, words]) => `- [${line}] ${words}`).join("\n")}`).join("\n\n");
-  return { text: [text, text && !vector ? WORDS_ONLY : ""].filter(Boolean).join("\n\n") || undefined, ids: hits.map((h) => h.id) };
+  const render = () => [...pages].filter(([, p]) => p.chosen.size).map(([id, p]) => {
+    const order = [...p.chosen].sort((a, b) => a - b);
+    const rows = order.flatMap((n, k) => [...(k > 0 && n > order[k - 1]! + 1 ? ["- …"] : []), `- [${p.lines[n]!.id}] ${p.lines[n]!.text}`]);
+    return `[${id}] "${p.title}"\n${rows.join("\n")}`;
+  }).join("\n\n");
+  // The hits first, the best first; one that doesn't fit is left out whole, never cut.
+  const kept: typeof placed = [];
+  for (const h of placed) {
+    const page = pages.get(h.page)!;
+    page.chosen.add(h.at);
+    if (render().length > budget) page.chosen.delete(h.at);
+    else kept.push(h);
+  }
+  // Then the lines around them, the best hit's first, while there is room.
+  const hitLines = new Set(kept.map((h) => pages.get(h.page)!.lines[h.at]!.id));
+  for (let step = 1; step <= SECTION_RADIUS; step++) {
+    for (const h of kept) {
+      const page = pages.get(h.page)!;
+      for (const n of [h.at - step, h.at + step]) {
+        if (n < 0 || n >= page.lines.length || page.chosen.has(n) || supplied.has(page.lines[n]!.id)) continue;
+        page.chosen.add(n);
+        if (render().length > budget) page.chosen.delete(n);
+      }
+    }
+  }
+  const text = render();
+  const lines = [...hitLines];
+  countRecalls(view, lines, "recalled", ctx);
+  const shownPages = [...pages].filter(([, p]) => p.chosen.size);
+  const context = shownPages.flatMap(([, p]) => [...p.chosen].map((n) => p.lines[n]!.id)).filter((id) => !hitLines.has(id));
+  return {
+    text: text ? `${text}${note ? `\n\n${note}` : ""}` : undefined,
+    shown: { lines, context, pages: shownPages.map(([id]) => id), ...(vector ? {} : { words: true as const }), judge },
+  };
 }
 
 /** A thread's pinned messages, for the pinned section: only the user's messages and the agent's replies. */

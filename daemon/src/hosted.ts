@@ -1689,8 +1689,11 @@ export class HostedThread {
               const limit = new AbortController(), timer = setTimeout(() => limit.abort(), RERANK_WAIT_MS);
               try {
                 return (await models.rerank(call, message, texts, { signal: limit.signal })).scores;
-              } catch {
-                return undefined;
+              } catch (err) {
+                // How it failed is kept with the turn (aboutMessage's outcome): none set, too slow, or a bad answer.
+                if (limit.signal.aborted) throw Object.assign(new Error("the reranker was too slow"), { name: "TimeoutError" });
+                if (err instanceof NoModel || err instanceof CloudModelForbidden || err instanceof Offline) return undefined;
+                throw err;
               } finally {
                 clearTimeout(timer);
               }
@@ -1839,7 +1842,7 @@ export class HostedThread {
       case "message_end": {
         const m = e.message;
         if (m.role === "custom" && m.customType === "lyrica-turn") {
-          const recalled = turnRecall(m.content);
+          const recalled = turnRecall(m.content, m.details);
           if (recalled) this.emit(recalled);
         }
         // Delivered during a turn, as a follow-up.

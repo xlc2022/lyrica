@@ -1042,14 +1042,16 @@ export class PoolReader {
 
   /**
    * The `limit` items nearest the vector by cosine, from `model`'s vectors, at or above VECTOR_FLOOR; `score` is the similarity.
+   * With `kinds`, only those kinds compete for the places.
    * From memory when the pool's vectors fit the cache (vector-cache.ts), else read whole from disk.
    */
-  nearest(model: string, values: Float32Array, limit: number): { id: string; kind: Kind; score: number }[] {
+  nearest(model: string, values: Float32Array, limit: number, kinds?: readonly Kind[]): { id: string; kind: Kind; score: number }[] {
     if (limit <= 0 || !values.length) return [];
     const q = unit(values);
-    const held = nearestInMemory(this.db, model, q, limit, VECTOR_FLOOR);
+    const held = nearestInMemory(this.db, model, q, limit, VECTOR_FLOOR, kinds);
     if (held) return held;
-    const rows = this.db.prepare("SELECT id, kind, vec FROM vectors WHERE model = ? AND vec IS NOT NULL").all(model) as { id: string; kind: Kind; vec: Buffer }[];
+    const rows = this.db.prepare("SELECT id, kind, vec FROM vectors WHERE model = ? AND vec IS NOT NULL AND (? IS NULL OR kind IN (SELECT value FROM json_each(?)))")
+      .all(model, kinds ? 1 : null, JSON.stringify(kinds ?? [])) as { id: string; kind: Kind; vec: Buffer }[];
     return exactScores(rows, q, VECTOR_FLOOR).slice(0, limit);
   }
 
@@ -1082,10 +1084,15 @@ export class PoolReader {
     }
     if (!opts.vector) return byWords;
     // Rank fusion: each list's ranks count, so an item found both ways rises, and one found only by meaning still comes up.
-    const byMeaning = this.nearest(opts.vector.model, opts.vector.values, Math.min(SCAN, limit * 8))
-      .filter((n) => fits(n.id, n.kind))
-      .map((n) => this.hit(n.id, n.kind, words, n.score, opts))
-      .filter((h, i, all): h is Hit => !!h && all.findIndex((o) => o?.id === h.id) === i).slice(0, limit);
+    // Only the kinds asked for are neighbours; when the scope or `hide` leaves too few, the scan widens, up to SCAN.
+    let byMeaning: Hit[] = [];
+    for (let size = Math.min(SCAN, limit * 8); ; size = Math.min(SCAN, size * 2)) {
+      const near = this.nearest(opts.vector.model, opts.vector.values, size, opts.kinds);
+      byMeaning = near.filter((n) => fits(n.id, n.kind))
+        .map((n) => this.hit(n.id, n.kind, words, n.score, opts))
+        .filter((h, i, all): h is Hit => !!h && all.findIndex((o) => o?.id === h.id) === i).slice(0, limit);
+      if (byMeaning.length >= limit || near.length < size || size >= SCAN) break;
+    }
     const fused = new Map<string, Hit>();
     for (const list of [byWords, byMeaning]) {
       list.forEach((h, rank) => {

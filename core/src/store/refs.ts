@@ -100,6 +100,30 @@ function contentWords(query: string): string[] {
   return kept.length ? kept : all;
 }
 
+/** The most words a free-text query searches for. */
+const QUERY_WORDS = 32;
+/** Of a longer query, the words of its end that are kept: a pasted preamble comes first, the request last. */
+const LAST_WORDS = 16;
+/** Of a longer query, the quoted words that are kept whatever their place. */
+const QUOTED_WORDS = 8;
+
+/**
+ * The words a query searches for. A query of more than QUERY_WORDS content words keeps its quoted words ("…" or
+ * `…`), the last words it says (where a request after a pasted text is), then its first (its opening subject).
+ */
+function keptWords(query: string): string[] {
+  const words = contentWords(query);
+  if (words.length <= QUERY_WORDS) return words;
+  const quoted = [...query.matchAll(/"([^"\n]{1,120})"|`([^`\n]{1,120})`|\u201c([^\u201d\n]{1,120})\u201d/g)].flatMap((m) => contentWords(m[1] ?? m[2] ?? m[3] ?? ""));
+  const all = query.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [];
+  const last: string[] = [];
+  for (let i = all.length - 1; i >= 0 && last.length < LAST_WORDS; i--) if (!STOP.has(all[i]!) && !last.includes(all[i]!)) last.push(all[i]!);
+  const kept = new Set(quoted.filter((w) => words.includes(w)).slice(0, QUOTED_WORDS));
+  for (const w of last.reverse()) kept.add(w);
+  for (const w of words) { if (kept.size >= QUERY_WORDS) break; kept.add(w); }
+  return [...kept];
+}
+
 /**
  * An FTS5 query for free text: every word, OR'd. A user's name found in the
  * query adds that user's token as one more alternative, so "Al" finds
@@ -107,7 +131,7 @@ function contentWords(query: string): string[] {
  * searches them as they are.
  */
 export function ftsQuery(query: string, profiles: Map<UserId, Profile>): string | undefined {
-  const words = contentWords(query).slice(0, 32);
+  const words = keptWords(query);
   const users = [...new Set(queryTokens(query, profiles).map((m) => userWord(m.userId)))];
   // A word with an English ending also matches by its stem, as a prefix: "recipes" finds "recipe".
   const stems = [...new Set(words.map(stem).filter((s): s is string => !!s && !words.includes(s)))];
