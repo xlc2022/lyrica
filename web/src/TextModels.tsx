@@ -1,22 +1,22 @@
-// The Models area's Text models tab (docs/ux.md §6, "A text model's copies, groups and settings"): one row per model
-// from GET …/library/text, starred first, opening in place to its copies, where groups are made, ordered and undone;
+// The Models area's Text models tab (docs/ux.md §6, "A text model's copies and settings"): one row per model
+// from GET …/library/text, starred first, opening in place to its copies;
 // each copy's Settings drawer has Sampling and, on a model host, Serving. The whole library is read at once (200 a
 // request), so the header's counts, the search and the chips (Starred among them) work here; the list shows 40 rows at a time.
 import { ModelLabel } from "./ModelLabel.tsx";
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
-  del, get, HttpError, patch, post, put, u,
-  type AnswerSettings, type DeleteCopy, type GroupInfo, type GroupSuggestion, type LibraryEntry, type ModelUse,
+  get, HttpError, patch, post, put, u,
+  type AnswerSettings, type DeleteCopy, type LibraryEntry, type ModelUse,
   type OfferingInfo, type OfferingSettings, type ServingSettings, type TextLibrary,
 } from "./api.ts";
 import { Icon } from "./icons.tsx";
-import { canon, groupWarnings, reseedDraft, type LibraryCopy as Copy } from "./library.ts";
+import { canon, reseedDraft, type LibraryCopy as Copy } from "./library.ts";
 import { RowMenu } from "./Machines.tsx";
 import { canEdit, Frame, GB, gb, hostOf, Kind, plural, Price, Retires, UsedIn, VoiceDrawer, type MCtx } from "./ModelsFrame.tsx";
 import { replyCap } from "../../core/src/models/settings.ts";
 import { go } from "./route.ts";
 import { SERVING_TIPS as TIPS } from "./serving-tips.ts";
-import { ConfirmDialog, Dialog, DrawerClose, ErrorText, moved, useAction, useDismiss, useLoad, useReorder } from "./ui.tsx";
+import { Dialog, DrawerClose, ErrorText, useAction, useDismiss, useLoad } from "./ui.tsx";
 import { companionsOf, fileChoices, HUB_WORD, size, type FileChoice, type HubFiles } from "./downloads.ts";
 
 type Entry = LibraryEntry;
@@ -56,8 +56,6 @@ interface Lib {
   entries: Entry[];
   byKey: Map<string, Entry>;
   byCopy: Map<string, { entry: Entry; copy: Copy }>;
-  groups: GroupInfo[];
-  suggestions: GroupSuggestion[];
   /** The Models page's record of an offering: its checksum and whether it was separated. */
   offering: (id: string) => OfferingInfo | undefined;
   onHost: (endpointId: string) => boolean;
@@ -75,8 +73,6 @@ export function TextModels({ ctx }: { ctx: MCtx }) {
   const userId = ctx.user.id;
   const p = ctx.models.page;
   const lib = useLoad(() => wholeLibrary(userId), [userId, ctx.changed]);
-  const groups = useLoad(() => get<GroupInfo[]>(u(userId, "groups")), [userId]);
-  const suggestions = useLoad(() => get<GroupSuggestion[]>(u(userId, "groups", "suggestions")), [userId]);
   const [f, setF] = useState<Filters>(NO_FILTERS);
   const [shown, setShown] = useState(PAGE);
   const [open, setOpen] = useState<string>();
@@ -93,11 +89,8 @@ export function TextModels({ ctx }: { ctx: MCtx }) {
   const byKey = useMemo(() => new Map(entries.map((e) => [e.key, e])), [entries]);
   const byCopy = useMemo(() => new Map(entries.flatMap((entry) => entry.copies.map((copy) => [copy.offeringId, { entry, copy }] as const))), [entries]);
   const offerings = useMemo(() => new Map((p?.endpoints ?? []).flatMap((ep) => ep.models.map((m) => [m.id, m] as const))), [p]);
-  const { set: setLib } = lib, { set: setGroups } = groups, { set: setSuggestions } = suggestions;
-  const refresh = useCallback(async () => {
-    const [l, g, s] = await Promise.all([wholeLibrary(userId), get<GroupInfo[]>(u(userId, "groups")), get<GroupSuggestion[]>(u(userId, "groups", "suggestions"))]);
-    setLib(l); setGroups(g); setSuggestions(s);
-  }, [userId, setLib, setGroups, setSuggestions]);
+  const { set: setLib } = lib;
+  const refresh = useCallback(async () => { setLib(await wholeLibrary(userId)); }, [userId, setLib]);
   const filter = (next: Partial<Filters>) => { setF({ ...f, ...next }); setShown(PAGE); };
   // Opening a row from a link elsewhere on the tab: clear the filters if they hide it, show enough pages to reach it.
   const reveal = useCallback((key: string) => {
@@ -134,7 +127,7 @@ export function TextModels({ ctx }: { ctx: MCtx }) {
     await refresh();
   });
   const L: Lib = {
-    ctx, entries, byKey, byCopy, groups: groups.data ?? [], suggestions: suggestions.data ?? [],
+    ctx, entries, byKey, byCopy,
     offering: (id) => offerings.get(id),
     onHost: (endpointId) => p?.endpoints.find((ep) => ep.id === endpointId)?.api === "host",
     separated, setSeparated: (id, from) => setSeparatedMap((m) => ({ ...m, [id]: from })),
@@ -165,26 +158,14 @@ export function TextModels({ ctx }: { ctx: MCtx }) {
   const endpoints = new Map<string, string>();
   for (const e of entries) for (const c of e.copies) endpoints.set(c.endpointId, c.endpointName);
   const copyCount = entries.reduce((n, e) => n + e.copies.length, 0);
-  const groupCount = (groups.data ?? []).filter((g) => g.members.some((m) => byCopy.has(m))).length;
   const facts = lib.data && <>
-    {plural(entries.length, "model", "models")} · {plural(copyCount, "copy", "copies")} on {plural(endpoints.size, "endpoint", "endpoints")} · {plural(groupCount, "group", "groups")} · <span className="num">{entries.filter((e) => e.starred).length}</span> starred
+    {plural(entries.length, "model", "models")} · {plural(copyCount, "copy", "copies")} on {plural(endpoints.size, "endpoint", "endpoints")} · <span className="num">{entries.filter((e) => e.starred).length}</span> starred
   </>;
-  // The same file on several hosts: the strong suggestions, by the row that holds them.
-  const same = [...new Map((suggestions.data ?? []).filter((s) => s.strength === "strong")
-    .flatMap((s) => { const at = byCopy.get(s.members[0]!); return at ? [[at.entry.key, at.entry] as const] : []; })).values()];
   const chip = (label: React.ReactNode, on: boolean, onClick: () => void) => <button type="button" className="chip" aria-pressed={on} onClick={onClick}>{label}</button>;
   return (
     <Frame ctx={ctx} tab="text" title="Text models" facts={facts}
       actions={<button type="button" className="primary" onClick={() => go({ page: "models", userId, tab: "downloads", add: "text" })}>Download model</button>}>
-      <ErrorText error={lib.error || groups.error || suggestions.error || error} />
-      {same.length > 0 && (
-        <div className="banner info" role="status">
-          <span className="dot info" aria-hidden="true" />
-          <span>The same file is on several hosts for {same.map((e, i) => (
-            <Fragment key={e.key}>{i > 0 && ", "}<button type="button" className="link" onClick={() => reveal(e.key)}>{e.name}</button></Fragment>
-          ))}. Group them?</span>
-        </div>
-      )}
+      <ErrorText error={lib.error || error} />
       {lib.data && <>
         <div className="lib-filters">
           <input type="search" aria-label="Search models" placeholder="Search by name or file" value={f.q} onChange={(e) => filter({ q: e.target.value })} />
@@ -222,7 +203,7 @@ export function TextModels({ ctx }: { ctx: MCtx }) {
       {voice && <div className="scrim drawer-scrim" aria-hidden="true" onClick={closeVoice} />}
       {deleting && (
         <DeleteDialog ctx={ctx} entry={deleting.entry} copy={deleting.copy} usedIn={deleting.usedIn} busy={busy}
-          loaded={loadedOn(ctx, deleting.copy)} inGroup={deleting.copy.groups.length > 0} onConfirm={remove} onCancel={() => setDeleting(undefined)} />
+          loaded={loadedOn(ctx, deleting.copy)} onConfirm={remove} onCancel={() => setDeleting(undefined)} />
       )}
       {toast && (
         <div className="toast" role="status">
@@ -246,12 +227,11 @@ const kindWords = (copies: Copy[]) => { const k = [...new Set(copies.map((c) => 
 
 /** One model: its star, its name with its pills and a facts line, opening in place to its copies. */
 function EntryRow({ L, e, open, busy, onStar, onToggle }: { L: Lib; e: Entry; open: boolean; busy: boolean; onStar: () => void; onToggle: () => void }) {
-  const group = L.groups.find((g) => g.id === e.groups[0]);
   const eps = [...new Set(e.copies.map((c) => c.endpointName))];
   const pills = [...(e.base ? ["finetune"] : []), ...(e.copies.every((c) => c.status === "gone") ? ["gone"] : [])];
   const facts = [
     kindWords(e.copies),
-    group ? <>group of <span className="num">{group.members.length}</span></> : plural(e.copies.length, "copy", "copies"),
+    plural(e.copies.length, "copy", "copies"),
     e.base ? `built on ${e.base.name}` : null,
     <>{eps.slice(0, 3).join(", ")}{eps.length > 3 && <> and <span className="num">{eps.length - 3}</span> more</>}</>,
   ].filter(Boolean);
@@ -265,70 +245,45 @@ function EntryRow({ L, e, open, busy, onStar, onToggle }: { L: Lib; e: Entry; op
         <span className="meta">{facts.map((x, i) => <Fragment key={i}>{i > 0 && " · "}{x}</Fragment>)}</span>
         <Icon name="right" className="lchev" />
       </button>
-      {open && <Detail L={L} e={e} group={group} />}
+      {open && <Detail L={L} e={e} />}
     </li>
   );
 }
 
-/**
- * A model's copies side by side, its group's order first; how the group's copies differ; Lyrica's suggestion to group
- * them; what it is a finetune of; and the group with Rename and Ungroup.
- */
-function Detail({ L, e, group }: { L: Lib; e: Entry; group?: GroupInfo }) {
+/** A model's copies side by side, and what it is a finetune of. */
+function Detail({ L, e }: { L: Lib; e: Entry }) {
   const { ctx } = L;
   const userId = ctx.user.id;
   const [run, busy, error] = useAction();
-  const [renaming, setRenaming] = useState<string>();
-  const [ungrouping, setUngrouping] = useState(false);
-  const members = group ? group.members.flatMap((id) => { const at = L.byCopy.get(id); return at ? [at.copy] : []; }) : [];
-  const rows: { c: Copy; order?: number }[] = [
-    ...members.map((c) => ({ c, order: group!.members.indexOf(c.offeringId) })),
-    ...e.copies.filter((c) => !group?.members.includes(c.offeringId)).map((c) => ({ c })),
-  ];
-  const differs = (f: (c: Copy) => unknown) => new Set(rows.map(({ c }) => JSON.stringify(f(c) ?? null))).size > 1;
+  const differs = (f: (c: Copy) => unknown) => new Set(e.copies.map((c) => JSON.stringify(f(c) ?? null))).size > 1;
   const diffContext = differs((c) => c.capabilities.contextWindow), diffVision = differs((c) => !!c.capabilities.vision);
-  const editGroup = !!group && canEdit(ctx, group);
-  const digest = (id: string) => L.offering(id)?.digest;
-  const setMembers = (next: string[]) => run(async () => { await patch(u(userId, "groups", group!.id), { members: next }); await L.refresh(); });
-  const move = (at: number, by: number) => { const next = [...group!.members]; [next[at], next[at + by]] = [next[at + by]!, next[at]!]; void setMembers(next); };
-  const reorder = useReorder(editGroup ? members.length : 0, group?.members.join(" ") ?? "", busy, (from, to) => void setMembers(moved(group!.members, rows[from]!.order!, rows[to]!.order!)));
   const separate = (c: Copy, on: boolean) => run(async () => {
     await put(u(userId, "offerings", c.offeringId, "separate"), { separate: on });
     L.setSeparated(c.offeringId, on ? e.name : false);
     await L.refresh();
     L.revealCopy(c.offeringId);
   });
-  const ids = new Set(e.copies.map((c) => c.offeringId));
-  const suggested = L.suggestions.filter((s) => s.members.some((m) => ids.has(m)));
-  const makeGroup = (s: GroupSuggestion) => run(async () => {
-    if (group && editGroup) await patch(u(userId, "groups", group.id), { members: [...group.members, ...s.members.filter((m) => !group.members.includes(m))] });
-    else await post(u(userId, "groups"), { name: s.name, members: s.members });
-    await L.refresh();
-  });
   const base = e.base && L.byKey.get(e.base.key);
   const finetunes = L.entries.filter((x) => x.base?.key === e.key);
   const only = e.copies.length === 1 ? e.copies[0] : undefined;
   const from = only && L.separated[only.offeringId];
   const isSeparate = !!only && (from !== undefined ? from !== false : !!L.offering(only.offeringId)?.separate);
-  const rename = () => run(async () => { await patch(u(userId, "groups", group!.id), { name: renaming!.trim() }); setRenaming(undefined); await L.refresh(); });
   const link = (x: Entry) => <button type="button" className="link" onClick={() => L.reveal(x.key)}>{x.name}</button>;
   return (
     <div className="ldetail">
       <div className="tablewrap">
         <table className="stack-table copies">
           <thead>
-            <tr>{group && <th>Order</th>}<th>Copy</th><th>Context</th><th>Vision</th><th><span className="sr-only">Actions</span></th></tr>
+            <tr><th>Copy</th><th>Context</th><th>Vision</th><th><span className="sr-only">Actions</span></th></tr>
           </thead>
-          <tbody ref={reorder.list} data-reordering={reorder.active ? "" : undefined}>
-            {rows.map(({ c, order }, i) => {
+          <tbody>
+            {e.copies.map((c) => {
               const own = canEdit(ctx, c);
               const host = L.onHost(c.endpointId);
-              const sameFile = order === undefined && !!group && !!digest(c.offeringId) && group.members.some((m) => digest(m) === digest(c.offeringId));
               const menu = [
-                ...(order === undefined && e.copies.length > 1 && own ? [{ label: "Not this model", onPick: () => void separate(c, true) }] : []),
+                ...(e.copies.length > 1 && own ? [{ label: "Not this model", onPick: () => void separate(c, true) }] : []),
                 ...(c.downloaded && host && own ? [{ label: "Delete from host…", danger: true, onPick: () => L.onDelete(e, c) }] : []),
               ];
-              const canAdd = order === undefined && editGroup && !c.flagged && (!group!.shared || c.shared);
               const cap = [
                 c.downloaded ? "downloaded by Lyrica" : host ? "shared folder" : null,
                 c.speed?.tokPerSec ? <><span className="num">{Math.round(c.speed.tokPerSec)}</span> tok/s</> : null,
@@ -338,30 +293,19 @@ function Detail({ L, e, group }: { L: Lib; e: Entry; group?: GroupInfo }) {
                 c.flagged ? <span className="warn-text" title={c.flagged}>the file records no finetune, but its name suggests one</span> : null,
               ].filter(Boolean);
               return (
-                <tr key={c.offeringId} data-offering={c.offeringId} {...(order !== undefined && editGroup ? reorder.row(i) : {})}>
-                  {group && <td className="num" data-h="Order">{order !== undefined ? order + 1 : null}</td>}
+                <tr key={c.offeringId} data-offering={c.offeringId}>
                   <td className="copy">
                     <div className="copy-name">
                       <ModelLabel model={c.rawName} endpoint={c.endpointName} raw /> <Kind kind={c.kind} />
                       {c.status !== "listed" && <span className={`pill ${c.status === "gone" ? "bad" : "warn"}`}>{c.status}</span>}
-                      {sameFile && <span className="pill">same file</span>}
                     </div>
                     <span className="cap">{cap.map((x, i) => <Fragment key={i}>{i > 0 && "\u00a0· "}{x}</Fragment>)}</span>
                   </td>
                   <td className={`num${diffContext ? " differs" : ""}`} data-h="Context">{c.capabilities.contextWindow ? tokensK(c.capabilities.contextWindow) : "—"}</td>
                   <td className={diffVision ? "differs" : undefined} data-h="Vision">{c.capabilities.vision ? "yes" : "no"}</td>
                   <td className="act">
-                    {((order !== undefined && editGroup) || canAdd || menu.length > 0) && <div className="octl">
-                      {order !== undefined && editGroup && <>
-                        <button type="button" className="icon sm" aria-label="Move up" disabled={busy || order === 0} onClick={() => move(order, -1)}><Icon name="up" /></button>
-                        <button type="button" className="icon sm" aria-label="Move down" disabled={busy || order === group!.members.length - 1} onClick={() => move(order, 1)}><Icon name="arrow-down" /></button>
-                        <button type="button" className="icon sm" aria-label="Remove from the group" title="Remove from the group" disabled={busy || group!.members.length === 1}
-                          onClick={() => void setMembers(group!.members.filter((m) => m !== c.offeringId))}><Icon name="close" /></button>
-                      </>}
-                      {canAdd && (
-                        <button type="button" className="sm" disabled={busy} onClick={() => void setMembers([...group!.members, c.offeringId])}>Add to group</button>
-                      )}
-                      {menu.length > 0 && <RowMenu label={`Actions for ${c.rawName} on ${c.endpointName}`} items={menu} />}
+                    {menu.length > 0 && <div className="octl">
+                      <RowMenu label={`Actions for ${c.rawName} on ${c.endpointName}`} items={menu} />
                     </div>}
                   </td>
                 </tr>
@@ -371,16 +315,6 @@ function Detail({ L, e, group }: { L: Lib; e: Entry; group?: GroupInfo }) {
         </table>
       </div>
       <ErrorText error={error} />
-      {group && groupWarnings(members).map((w) => <p key={w} className="warn-text">{w}</p>)}
-      {suggested.map((s) => {
-        const sum = s.strength === "strong" ? digest(s.members[0]!) : undefined;
-        return (
-          <div key={s.members.join(" ")} className="note suggestion">
-            <span className="meta">{s.strength === "strong" ? <>Same file on each host{sum && <> · checksum <span className="mono">{sum.slice(0, 8)}</span>…</>}</> : "Same name only"}</span>
-            <div className="actions"><button type="button" className="sm" disabled={busy} onClick={() => void makeGroup(s)}>Group</button></div>
-          </div>
-        );
-      })}
       {isSeparate ? (
         <p className="meta">{from ? `Separated from ${from}` : "Separated"} · <button type="button" className="link" disabled={busy || !canEdit(ctx, only!)} onClick={() => void separate(only!, false)}>Undo</button></p>
       ) : e.base ? (
@@ -388,35 +322,13 @@ function Detail({ L, e, group }: { L: Lib; e: Entry; group?: GroupInfo }) {
       ) : finetunes.length > 0 && (
         <p className="meta">Finetunes: {finetunes.map((x, i) => <Fragment key={x.key}>{i > 0 && ", "}{link(x)}</Fragment>)}.</p>
       )}
-      {group && (renaming === undefined ? (
-        <div className="group-line">
-          <span className="meta">Group · {group.shared ? "shared with every user" : "only you"}</span>
-          {editGroup && (
-            <div className="actions">
-              <button type="button" className="sm" disabled={busy} onClick={() => setRenaming(group.name)}>Rename</button>
-              <button type="button" className="sm" disabled={busy} onClick={() => setUngrouping(true)}>Ungroup</button>
-            </div>
-          )}
-        </div>
-      ) : (
-        <form className="inline" onSubmit={(ev) => { ev.preventDefault(); void rename(); }}>
-          <label className="field grow"><span>Name</span><input autoFocus value={renaming} onChange={(ev) => setRenaming(ev.target.value)} /></label>
-          <button className="sm" disabled={busy || !renaming.trim() || renaming.trim() === group.name}>Save</button>
-          <button type="button" className="sm" onClick={() => setRenaming(undefined)}>Cancel</button>
-        </form>
-      ))}
-      {ungrouping && group && (
-        <ConfirmDialog title={`Ungroup ${group.name}?`} sentence="Lists that name the group drop it. Its copies stay where they are." confirm="Ungroup" danger
-          onCancel={() => setUngrouping(false)}
-          onConfirm={() => { setUngrouping(false); void run(async () => { await del(u(userId, "groups", group.id)); await L.refresh(); }); }} />
-      )}
     </div>
   );
 }
 
 /** Delete from host…: what goes, what it frees, and which lists skip it from now on. */
-function DeleteDialog({ ctx, entry, copy, usedIn, loaded, inGroup, busy, onConfirm, onCancel }: {
-  ctx: MCtx; entry: Entry; copy: Copy; usedIn: ModelUse[]; loaded: boolean; inGroup: boolean; busy: boolean; onConfirm: () => void; onCancel: () => void;
+function DeleteDialog({ ctx, entry, copy, usedIn, loaded, busy, onConfirm, onCancel }: {
+  ctx: MCtx; entry: Entry; copy: Copy; usedIn: ModelUse[]; loaded: boolean; busy: boolean; onConfirm: () => void; onCancel: () => void;
 }) {
   return (
     <Dialog labelledBy="delete-copy-title" onCancel={onCancel} onSubmit={onConfirm}>
@@ -425,7 +337,7 @@ function DeleteDialog({ ctx, entry, copy, usedIn, loaded, inGroup, busy, onConfi
         <code>{copy.rawName}</code> is deleted from the host{copy.size ? <>, which frees <span className="num">{gb(copy.size)}</span> GB</> : null}.
         {loaded && " It's loaded now, so it's unloaded first."}
       </p>
-      <UsedIn ctx={ctx} usedIn={usedIn} more={inGroup ? ", and the group keeps its other copies" : ""} />
+      <UsedIn ctx={ctx} usedIn={usedIn} />
       {copy.shared && <p>This host is shared, so other people's lists skip it too.</p>}
       <div className="dlg-actions">
         <button type="button" onClick={onCancel}>Cancel</button>

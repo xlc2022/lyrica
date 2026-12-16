@@ -15,8 +15,7 @@ name. In **Models → Tasks**, list copies of the same model in order of
 preference. With fallback enabled, Lyrica can skip a host that is off,
 paused, restarting or busy in under 30 seconds.
 
-Group suggestions compare file checksums across hosts. **Clean up**
-matches models on different endpoints by name. You can use one saved
+**Clean up** matches models on different endpoints by name. You can use one saved
 Hub token for downloads on all hosts.
 
 ### Sharing a host

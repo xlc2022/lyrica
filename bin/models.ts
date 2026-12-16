@@ -1,4 +1,4 @@
-import { checkTask, Models, refId, TASKS, type Entry, type Keyring, type ModelRef, type Offering, type User, type Users } from "@lyrica/core";
+import { checkTask, Models, TASKS, type Entry, type Keyring, type ModelRef, type Offering, type User, type Users } from "@lyrica/core";
 
 export const MODELS_USAGE = `  lyrica admin models endpoints add <name> cloud|local <base-url> [--shared | --user <login>]
   lyrica admin models endpoints list|remove|probe [<name>] [--shared | --user <login>]
@@ -91,7 +91,7 @@ export async function modelsAdmin(keyring: Keyring, users: Users, args: string[]
         if (!p) throw new Error(`no preset ${name}`);
         return p.id;
       };
-      const name = (r: ModelRef) => models.label(actor.id, refId(r)) ?? "(a model that no longer exists)";
+      const name = (r: ModelRef) => models.label(actor.id, r.offeringId) ?? "(a model that no longer exists)";
       const taskLine = (task: (typeof TASKS)[number], e: Entry | undefined) => `${task}: ${!e ? "(the chat list)" : Array.isArray(e) ? e.map(name).join(", ") : `same as ${e.same}`}`;
       if (action === "list" && rest.length === 0) {
         const columns = { private: models.column(actor.id, "private").preset?.name ?? "Custom", general: models.column(actor.id, "general").preset?.name ?? "Custom" };

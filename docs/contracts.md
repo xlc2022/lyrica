@@ -397,8 +397,7 @@ interface Offering extends Capabilities {   // one model on one endpoint, with a
   llamaServer?;                                              // a plain llama-server described it on /props at the last discovery: its one level is the template's switch
   server?: "llama.cpp" | "vllm";                             // the server a model host runs it on (its /host/v1/models `server`)
 }
-type ModelRef = { offeringId: string } | { groupId: string };
-interface Group { id; name; shared; members: string[] }      // offering IDs, in order, one per endpoint
+type ModelRef = { offeringId: string };
 type Entry = ModelRef[] | { same: Task };                   // an ordered list, or another task's list
 type Profiles = Partial<Record<Task, Entry>>;              // a preset's or column's table
 type Column = "private" | "general";                       // the Tasks table's two columns
@@ -428,11 +427,12 @@ interface AnswerSettings { temperature?; topP?; topK?; minP?; repeatPenalty?; pr
 type SettingSource = "shared" | "yours";                   // absent: the server's default
 type Hub = "huggingface" | "modelscope" | "civitai";
 interface ModelIdentity { basename?; sizeLabel?; finetune?; baseModels?: { name?; organization?; repoUrl? }[]; card?: { baseModel?: string[]; baseModelRelation? } }
-interface LibraryEntry { key; name; base?: { key; name }; starred; groups: string[]; copies: { offeringId; label; rawName;
-                         endpointId; endpointName; kind; shared; status; downloaded; capabilities; groups; flagged?; size? }[] }
+interface LibraryEntry { key; name; base?: { key; name }; starred; copies: { offeringId; label; rawName;
+                         endpointId; endpointName; kind; shared; status; downloaded; capabilities; flagged?; size? }[] }
 type Use = { where: "preset"; presetId; name; task } | { where: "column"; column; task }
-         | { where: "thread"; pool; threadId; task } | { where: "workflow"; name } | { where: "group"; groupId; name };
-interface CleanupItem { endpoint?; offering?; group?; label; usedIn: Use[]; otherUsers: number; suggestion?: { offeringId; label } }
+         | { where: "thread"; pool; threadId; task } | { where: "workflow"; name };
+interface CleanupItem { endpoint?; offering?; label;   // exactly one of endpoint and offering: what Remove deletes
+                         usedIn: Use[]; otherUsers: number; suggestion?: { offeringId; label } }
 
 class Models {                                              // new Models(keyring, users)
   // Endpoints and IDs
@@ -458,10 +458,6 @@ class Models {                                              // new Models(keyrin
   replace(actor, fromId, toId) / removeOffering(actor, offeringId) / resetIds(actor, endpointId): string / merge(actor, fromId, intoId)
   cleanup(userId): CleanupItem[] / prune(now?) / notice(userId): string[] / dismissNotice(userId)
   workflowSpec(userId, spec) / reindex(userId)              // Delegation: labels to offering IDs; re-index shared_refs
-  // Groups
-  groups(userId) / group(userId, id) / addGroup(actor, { name, members }, { shared? }) / editGroup(actor, id, { name?, members? }) / removeGroup(actor, id)
-  groupDetail(userId, id): { group; members: (Offering & { label; kind; stale })[]; warnings: string[] }
-  groupSuggestions(userId): { name; members; strength: "strong" | "weak" }[]   // never made automatically
   // Presets, columns, thread choices and resolve
   presets(userId): Preset[] / preset(userId, id): Preset | undefined
   addPreset(userId, { name, scope }, from: Column): Preset  // a new preset copying a column's table; it does not make the column follow it
@@ -577,7 +573,7 @@ class Models {                                              // new Models(keyrin
   readDaily(userId): boolean / setReadDaily(userId, on)   // Read model lists daily; on by default
   setOfferingSettings(actor, offeringId, change, scope: "shared" | "mine" = "mine")   // null clears a value
   // Library, tokens, downloads, delete
-  textLibrary(userId, { search?, kind?, endpointId?, capability?, groupsOnly?, offset?, limit? }): { total; entries: LibraryEntry[] }
+  textLibrary(userId, { search?, kind?, endpointId?, capability?, offset?, limit? }): { total; entries: LibraryEntry[] }
   star(userId, offeringId, on) / starredIds(userId): Set<offeringId> / notThisModel(actor, offeringId, separate = true)
   hubTokens(userId): { hub; shared; last4 }[] / setHubToken(actor, hub, token, { shared? }) / removeHubToken(actor, hub, { shared? })
   hubFiles(actor, hostId, { source, repo, revision? }) / startDownload(actor, hostId, body) / downloads(actor, hostId) / cancelDownload(actor, hostId, downloadId)
@@ -613,7 +609,7 @@ class Models {                                              // new Models(keyrin
 // HostRefused (with `code`), PairingFailed, HostIdentityChanged, namesTranscriber(modelId);
 // SPEECH_FORMAT (s16le, 24 kHz, mono), SPEECH_CONTENT_TYPE, MAX_CLIP_SECONDS (600), MAX_CLIP_BYTES, MAX_SPEAK_CHARS, wavData, wavSeconds, pcmSeconds, LANGUAGE;
 // STALE_DAYS, GONE_DAYS, HEALTH_MS, CAPABILITIES, ANSWER_SETTINGS, TASKS, TASK_NAMES (each task in words, for messages), THINKING_LEVELS; isRestricted,
-// checkTask, refId, baseName, acceptedSettings(endpoint), payloadFields(…); fingerprint, normaliseCode, pairingProofs,
+// checkTask, baseName, acceptedSettings(endpoint), payloadFields(…); fingerprint, normaliseCode, pairingProofs,
 // hostOrigin; probeUrl(baseUrl, apiKey, timeoutMs?, fetchImpl?), discoverModels, addressesOutside.
 ```
 
@@ -621,12 +617,12 @@ class Models {                                              // new Models(keyrin
   and a private thread is always local-only (`setLocalOnly(…, false)` and
   `setThreadPreset` to a general preset on one throw). In a restricted
   context `allowed` returns local endpoints only, `resolve` uses the Private
-  column whatever `ctx.preset` says, a group's cloud members are skipped,
-  and a cloud model named directly throws `CloudModelForbidden`. Nothing
+  column whatever `ctx.preset` says, and a cloud model throws
+  `CloudModelForbidden`. Nothing
   falls back across the local/cloud line: outside a general column a list
   keeps to one kind (local where restricted, cloud in the Cloud preset,
   else its first model's). A private preset, and the Private column's
-  Custom entries, refuse any cloud model or a group with no local member
+  Custom entries, refuse any cloud model
   (`CloudModelForbidden`) on every write path, including `savePreset`,
   `replace` and `merge`.
 - **Offline** is the one shape for "every model in a task's list is away",
@@ -694,8 +690,8 @@ class Models {                                              // new Models(keyrin
   log or call record. Call records hold model metadata, never prompt text.
 - **Lists.** The entry that decides a task is the thread's list, else the
   thread's preset, else its column's, after one level of `same`, else
-  chat's (not for `embedding` or the image tasks). `resolve` expands groups
-  in place, follows redirects, drops tombstoned entries, and skips a model
+  chat's (not for `embedding` or the image tasks). `resolve` follows
+  redirects, drops tombstoned entries, and skips a model
   that is gone, on a stale or down endpoint, or unfit for the `need`
   (tools, context window, image or edit). `checkThreadList` and
   `setColumnTask` refuse a list the router would refuse, before anything is
@@ -719,10 +715,10 @@ class Models {                                              // new Models(keyrin
   OpenAI's set for other cloud endpoints); `dropped` names the rest.
   Settings follow redirects and are pruned with their offerings.
 - **Where things live.** In `self.db`: `endpoints`, `offerings`,
-  `model_groups`, `offering_settings`, `hub_tokens` (shared), plus
+  `offering_settings`, `hub_tokens` (shared), plus
   `offering_redirects`, `redirect_pending`, `shared_refs`,
   `shared_refs_indexed`, `host_pins` and `host_identity`. In each
-  `user.db`: the same first five (the user's own), `model_presets`,
+  `user.db`: the same first four (the user's own), `model_presets`,
   `model_columns`, `thread_models`, `thread_choices`, `local_only_threads`,
   `starred_offerings`, `model_calls` and `call_totals`, with the default thinking level
   and the notice in its `settings`. Shared rows change only with an
@@ -2732,14 +2728,12 @@ interface ContextMeter { report(): ContextInfo | undefined; contextLines(): stri
       (`sources`, `dropped`, `contextWindow` with its source),
       `OfferingSettingsChange` (`scope: "shared" | "mine"`), `DeleteCopy`
       (`usedIn`, `deleted`, `left`), `ServingSettings`.
-    - **Groups and presets:** `GET`/`POST groups`; `GET groups/suggestions`;
-      `GET`/`PATCH`/`DELETE groups/:id`; `GET`/`PATCH presets` (`thinking`,
+    - **Presets:** `GET`/`PATCH presets` (`thinking`,
       `fallback`, `readAloudLive`, `freeOnly`, `readDaily`); `POST presets`
       (`{ name, column }`); `PATCH`/`DELETE presets/:id` (`{ name }`);
       `PUT columns/:column` (`{ preset }`); `PUT columns/:column/:task`
       (`{ models }`, `{ same }` or `{ model }`); `POST columns/:column/save`
-      (`{ preset }` or `{ name }`). Types: `GroupInfo`, `GroupInput`,
-      `GroupChange`, `GroupDetail`, `GroupSuggestion`, `PresetInfo`,
+      (`{ preset }` or `{ name }`). Types: `PresetInfo`,
       `Presets` (the presets, the two columns, `thinking`, `fallback`,
       `readAloudLive`, `freeOnly` and `readDaily`), `ColumnTaskChange`,
       `PresetsChange`.

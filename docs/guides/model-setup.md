@@ -40,9 +40,9 @@ The API workspace pays for these calls. For a Claude Code subscription,
 ## An OpenAI-compatible endpoint
 
 1. Choose **Models → Hosts and endpoints → Add endpoint**.
-2. Enter a name. Set **Kind** to **Custom** and enter the base URL
-   and API key.
-3. Select **Local** or **Cloud**. Only mark an endpoint local if you
+2. Enter a name. Set **Kind** to **Custom**.
+3. Enter the **OpenAI-compatible URL** and the API key.
+4. Select **Local** or **Cloud**. Only mark an endpoint local if you
    trust it to handle private messages.
 
 Only administrators can add shared endpoints. A shared endpoint is
@@ -81,7 +81,7 @@ uses the endpoint form instead.
 
 ## llama-server, LM Studio, KoboldCpp
 
-- For a local server, a base URL such as `192.168.1.50:1234` is enough.
+- For a local server, a URL such as `192.168.1.50:1234` is enough.
   Lyrica supplies `http://` and `/v1`.
 - For tool calls, start llama-server and KoboldCpp with `--jinja`.
   KoboldCpp also needs `--jinja_tools`.
@@ -136,10 +136,10 @@ Hosts and endpoints:
 - **ChatGPT plan.** Select Add endpoint, set Kind to ChatGPT plan, and sign
   in. Images count against the limits of the plan. Edits with a mask skip
   the plan. Edits without a mask operate.
-- **OpenAI API key.** Select Add endpoint, set Kind to Custom, set the Base
-  URL to `https://api.openai.com/v1`, select Cloud, and enter the key. The
-  default name is **OpenAI**. You can change the name. The examples below
-  use `openai-images`.
+- **OpenAI API key.** Select Add endpoint and set Kind to Custom. Set the
+  OpenAI-compatible URL to `https://api.openai.com/v1`, select Cloud and
+  enter the key. The default name is **OpenAI**. You can change the name.
+  The examples below use `openai-images`.
 
 **ChatGPT Images.** A signed-in ChatGPT plan shows one image model,
 **ChatGPT Images**, below Cloud on Models, Image models. OpenAI does not
