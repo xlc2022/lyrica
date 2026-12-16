@@ -540,9 +540,9 @@ export function apiRoutes(d: Lyricad): Route[] {
     route("DELETE", `${u}/hosts/:endpointId/downloads/:downloadId`, async (r) => s().models.cancelDownload(d.userFor(r), r.params.endpointId!, r.params.downloadId!)),
     route("GET", `${u}/hosts/:endpointId/images`, async (r) => s().models.imageLibrary(d.userFor(r).id, r.params.endpointId!)),
     route("GET", `${u}/hosts/:endpointId/text-starters`, async (r) => s().models.textStarters(d.userFor(r).id, r.params.endpointId!)),
-    route("POST", `${u}/hosts/:endpointId/text-starters/:starterId/download`, async (r) => s().models.downloadTextStarter(d.userFor(r), r.params.endpointId!, r.params.starterId!)),
+    route("POST", `${u}/hosts/:endpointId/text-starters/:starterId/download`, async (r) => s().models.downloadTextStarter(d.userFor(r), r.params.endpointId!, r.params.starterId!, await r.json<unknown>())),
     route("GET", `${u}/hosts/:endpointId/starters`, async (r) => ({ starters: await s().models.starters(d.userFor(r).id, r.params.endpointId!) })),
-    route("POST", `${u}/hosts/:endpointId/starters/:starterId/install`, async (r) => s().models.installStarter(d.userFor(r), r.params.endpointId!, r.params.starterId!)),
+    route("POST", `${u}/hosts/:endpointId/starters/:starterId/install`, async (r) => s().models.installStarter(d.userFor(r), r.params.endpointId!, r.params.starterId!, await r.json<unknown>())),
     route("POST", `${u}/hosts/:endpointId/recipes/:recipeId`, async (r) => {
       const a = await r.json<Api.RecipeAction>();
       if (!["confirm", "ignore", "download-parts", "delete", "change", "copy", "copy-to"].includes(a.do)) throw new HttpError(400, "a recipe can be confirmed, ignored, changed, copied, copied to another host, deleted, or have its parts downloaded");
@@ -592,9 +592,13 @@ export function apiRoutes(d: Lyricad): Route[] {
       return (await s().models.hostUpdate(d.userFor(r), r.params.endpointId!, release)) as Api.HostStatus;
     }),
     route("POST", `${u}/hosts/:endpointId/models-folder`, async (r) => {
-      const path = (await r.json<{ path?: unknown } | null>())?.path;
+      const body = await r.json<{ path?: unknown; extra?: unknown } | null>();
+      const path = body?.path, extra = body?.extra;
       if (typeof path !== "string" || !path.trim()) throw new HttpError(400, "path is the models folder on the host machine");
-      return (await s().models.hostModelsFolder(d.userFor(r), r.params.endpointId!, path.trim())) as Api.HostStatus;
+      const folder = (e: unknown) => typeof (e as { name?: unknown })?.name === "string" && typeof (e as { path?: unknown })?.path === "string";
+      if (extra !== undefined && (!Array.isArray(extra) || extra.length > 8 || !extra.every(folder))) throw new HttpError(400, "extra is a list of at most 8 { name, path }");
+      const list = (extra as { name: string; path: string }[] | undefined)?.map((e) => ({ name: e.name.trim(), path: e.path.trim() }));
+      return (await s().models.hostModelsFolder(d.userFor(r), r.params.endpointId!, path.trim(), list)) as Api.HostStatus;
     }),
     route("POST", `${u}/hosts/:endpointId/:action`, async (r) => {
       const action = r.params.action;

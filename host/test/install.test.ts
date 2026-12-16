@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -8,6 +8,11 @@ import { expect, it, onTestFinished } from "vitest";
 const host = fileURLToPath(new URL("..", import.meta.url));
 
 function install(caps: string, ...args: string[]) {
+  return installWith("", caps, ...args);
+}
+
+/** install.sh in a fresh tree whose .env also holds `env` (lines), as the updater carries settings. */
+function installWith(env: string, caps: string, ...args: string[]) {
   const dir = mkdtempSync(join(tmpdir(), "lyrica-host-install-"));
   onTestFinished(() => rmSync(dir, { recursive: true }));
   const bin = join(dir, "bin"), models = join(dir, "models");
@@ -16,7 +21,7 @@ function install(caps: string, ...args: string[]) {
   for (const f of ["install.sh", "prebuilt.sh"]) copyFileSync(join(host, f), join(dir, f));
   for (const f of ["llamacpp", "whispercpp", "sdcpp", "speech-qwen", "koharu"]) symlinkSync(join(host, f), join(dir, f));
   // Like the updater, carry settings into a release tree and run install.sh --yes.
-  writeFileSync(join(dir, ".env"), `HOST_NAME=test-host\nGPU_VENDOR=nvidia\nMODELS_DIR=${models}\nTS_HOSTNAME=test-host\n`);
+  writeFileSync(join(dir, ".env"), `HOST_NAME=test-host\nGPU_VENDOR=nvidia\nMODELS_DIR=${models}\nTS_HOSTNAME=test-host\n${env}`);
   const stub = (name: string, script: string) => writeFileSync(join(bin, name), `#!/usr/bin/env bash\n${script}\n`, { mode: 0o755 });
   stub("nvidia-smi", `case "$1" in
     -L) exit 0 ;;
@@ -35,6 +40,7 @@ function install(caps: string, ...args: string[]) {
     'compose version'|info) ;;
     *'.Runtimes'*) echo nvidia ;;
     *'.FirewallBackend.Driver'*) echo iptables ;;
+    *'config --services') printf 'host-api\\nfetch\\nllamacpp\\ncomfyui\\n' ;;
     'pull -q '*) echo "$3" >>pulls; exit 1 ;;
     *) exit 99 ;;
   esac`);
@@ -53,7 +59,8 @@ function install(caps: string, ...args: string[]) {
       LYRICA_HOST_REGISTRY: "registry.example/test",
     },
   });
-  return { ...result, settings: readFileSync(join(dir, ".env"), "utf8"), pulls: readFileSync(join(dir, "pulls"), "utf8") };
+  const folders = join(dir, "compose.folders.yaml");
+  return { ...result, settings: readFileSync(join(dir, ".env"), "utf8"), pulls: readFileSync(join(dir, "pulls"), "utf8"), folders: existsSync(folders) ? readFileSync(folders, "utf8") : null };
 }
 
 it("skips Koharu on a 7.0-only NVIDIA host and continues installation", () => {
@@ -87,4 +94,48 @@ it("still aborts when the NVIDIA compute query fails", () => {
   expect(run.status, run.stdout + run.stderr).toBe(3);
   expect(run.stderr).toContain("compute query failed");
   expect(run.settings).not.toContain("COMPOSE_FILE=");
+});
+
+it("mounts each extra models folder in the services that read models, and its lyrica/ in fetch", () => {
+  const drives = mkdtempSync(join(tmpdir(), "lyrica-host-drives-"));
+  onTestFinished(() => rmSync(drives, { recursive: true }));
+  for (const d of ["nvme2", "Big Disk"]) mkdirSync(join(drives, d));
+  const run = install("8.6", "--no-start", "--models-extra", `fast=${drives}/nvme2`, "--models-extra", `${drives}/Big Disk`);
+  expect(run.status, run.stdout + run.stderr).toBe(0);
+  expect(run.settings).toContain(`MODELS_EXTRA=fast=${drives}/nvme2:big-disk=${drives}/Big Disk\n`);
+  expect(run.settings).toContain(":compose.folders.yaml");
+  expect(run.folders).toContain(`  llamacpp:\n    volumes:\n      - "${drives}/nvme2:/models-extra/1:ro"\n      - "${drives}/Big Disk:/models-extra/2:ro"\n`);
+  expect(run.folders).toContain(`  fetch:\n    volumes:\n      - "${drives}/nvme2/lyrica:/models-extra/1/lyrica"\n`);
+  expect(run.folders).toContain("MODELS_EXTRA: ${MODELS_EXTRA:-}");
+  // Only services this host runs: the stub's config lists no vLLM.
+  expect(run.folders).not.toContain("vllm:");
+});
+
+it("leaves a listed folder with no marker unmarked, as a drive that isn't mounted, and marks a new one", () => {
+  const drives = mkdtempSync(join(tmpdir(), "lyrica-host-drives-"));
+  onTestFinished(() => rmSync(drives, { recursive: true }));
+  for (const d of ["old", "new", "kept/lyrica"]) mkdirSync(join(drives, d), { recursive: true });
+  writeFileSync(join(drives, "kept", "lyrica", ".lyrica-folder"), `${drives}/kept\n`);
+  const run = installWith(`MODELS_EXTRA=old=${drives}/old:kept=${drives}/kept\n`, "8.6", "--no-start");
+  expect(run.status, run.stdout + run.stderr).toBe(0);
+  expect(run.stdout).toContain(`Models folder old isn't mounted at ${drives}/old: mount its drive, then restart the host.`);
+  expect(run.stdout).not.toContain("Models folder kept isn't mounted");
+  const added = installWith(`MODELS_EXTRA=old=${drives}/old\n`, "8.6", "--no-start", "--models-extra", `old=${drives}/old`, "--models-extra", `new=${drives}/new`);
+  expect(added.stdout).not.toContain("Models folder new isn't mounted");
+  expect(added.stdout).toContain("Models folder old isn't mounted");
+});
+
+it("refuses an extra models folder whose path .env or the compose files can't hold", () => {
+  const drives = mkdtempSync(join(tmpdir(), "lyrica-host-drives-"));
+  onTestFinished(() => rmSync(drives, { recursive: true }));
+  mkdirSync(join(drives, "a#b"));
+  const run = install("8.6", "--no-start", "--models-extra", `odd=${drives}/a#b`);
+  expect(run.status).toBe(1);
+  expect(run.stderr).toContain("has a character");
+});
+
+it("refuses an extra models folder inside the models folder", () => {
+  const run = install("8.6", "--no-start", "--models-extra", "inner=/");
+  expect(run.status).toBe(1);
+  expect(run.stderr).toContain("overlap");
 });

@@ -296,3 +296,7 @@ details.other[open] { display: grid; gap: 6px; }
   td:empty { display: none; }
   td::before { content: attr(data-label) " "; font-family: var(--ui); color: var(--muted); }
 }
+/* Models folders: each folder's free space on the Overview tile, and the files two folders hold under the banner's line. */
+.tile .flist { display: grid; font-size: 12px; }
+.tile .flist .num, .dups code { font-family: var(--mono); }
+.dups { margin: 4px 0 0; padding-left: 20px; font-size: 13px; }

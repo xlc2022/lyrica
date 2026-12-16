@@ -4,17 +4,18 @@
 // The shell polls GET …/models/cleanup for the sidebar's count; GET …/models/page, which probes every
 // endpoint, is shared by Shell and polled every 30 s (10 s while a host updates); opening Models and Hosts tab changes reload it.
 import { ModelLabel, modelName, shortModel } from "./ModelLabel.tsx";
-import { Fragment, useCallback, useEffect, useRef, useState } from "react";
+import { Fragment, useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import {
   del, get, HttpError, patch, post, put, u,
-  type CallInfo, type ClaudePlanStatus, type CleanupItem, type Column, type ColumnState, type ColumnTaskChange, type EndpointChange, type EndpointInfo, type Entry, type HostStatus, type ModelsNotice, type ModelsPage,
+  type CallInfo, type ClaudePlanStatus, type CleanupItem, type Column, type ColumnState, type ColumnTaskChange, type EndpointChange, type EndpointInfo, type Entry, type HostModelsFolder, type HostStatus, type ModelsNotice, type ModelsPage,
   type ModelRef, type OfferingInfo, type PlanSignInStarted, type PresetInfo, type Presets, type PresetScope, type RemovedEndpoint, type Task, type ThreadSummary,
 } from "./api.ts";
 import { HistoryList } from "./History.tsx";
 import { Icon } from "./icons.tsx";
 import { Downloads, DownloadText, Size } from "./Downloads.tsx";
 import { size } from "./downloads.ts";
+import { foldersOf, totalFree } from "./folders.ts";
 import { DownloadImage, ImageModels, ImageReview } from "./ImageModels.tsx";
 import { EditWorkflow } from "./Workflows.tsx";
 import { duration, RowMenu } from "./Machines.tsx";
@@ -26,7 +27,7 @@ import { go, href, type ModelsPageUnder, type ModelsTab, type Route } from "./ro
 import type { ShellContext } from "./Shell.tsx";
 import { agentName } from "./name.ts";
 import { TextModels } from "./TextModels.tsx";
-import { clock, ConfirmDialog, DrawerClose, DrawerForm, ErrorText, hidden, moved, shortTime, Switch, useAction, useDismiss, useLoad, useReorder } from "./ui.tsx";
+import { clock, ConfirmDialog, Dialog, DrawerClose, DrawerForm, ErrorText, hidden, moved, shortTime, Switch, useAction, useDismiss, useLoad, useReorder } from "./ui.tsx";
 
 /** The sidebar's Clean up count, from GET …/models/cleanup: a plain read, so the shell can poll it without probing any endpoint. */
 export function useCleanupCount(userId: string): { count: number; reload: () => void } {
@@ -77,7 +78,7 @@ export function stateOf(ep: Endpoint, host?: Host): { dot: string; word: string;
     const s = host.status.state;
     if (hostUpdating(host.status)) {
       const u = host.status.update!;
-      return u.models ? { dot: "info", word: "Moving" } : { dot: "info", word: UPDATE_STEPS[u.state] ?? "Updating", ...(u.tag ? { tip: `Updating to ${releaseName(u.tag)}` } : {}) };
+      return u.models ? { dot: "info", word: "Changing folders" } : { dot: "info", word: UPDATE_STEPS[u.state] ?? "Updating", ...(u.tag ? { tip: `Updating to ${releaseName(u.tag)}` } : {}) };
     }
     if (s === "running") return ep.listError ? listNotRead(ep.listError) : { dot: "up", word: "Online" };
     if (s === "restarting") return { dot: "info", word: "Restarting" };
@@ -123,21 +124,49 @@ function updateFailure(step: string | undefined): string {
   if (step?.startsWith("not ")) return "the host refused the release, so nothing changed";
   return step ? `the host's updater stopped at "${step}", so nothing changed` : "something went wrong on the host, so nothing changed";
 }
-/** Why moving a host to another models folder failed, from the updater's step. */
+/** Why changing a host's models folders failed, from the updater's step. */
 function folderFailure(step: string | undefined): string {
-  if (step === "not a folder") return "it isn't a folder on the host";
-  if (step === "a system folder") return "it's one of the system's folders";
-  if (step === "holds the host's own files") return "it holds the host's own files";
-  if (step === "someone else can change it") return "another user can write to it or a folder above it";
-  if (step === "its lyrica subfolder isn't a folder") return "its lyrica subfolder is a link or a file";
-  if (step === "probation") return "the host didn't start on it, so it went back to the folder before";
+  if (step === "not a folder") return "a folder isn't on the host";
+  if (step === "a system folder") return "a folder is one of the system's folders";
+  if (step === "holds a system folder") return "a folder holds one of the system's folders";
+  if (step === "holds the host's own files") return "a folder holds the host's own files";
+  if (step === "someone else can change it") return "another user can write to a folder or one above it";
+  if (step === "its lyrica subfolder isn't a folder") return "a folder's lyrica subfolder is a link or a file";
+  if (step === "an unsafe character") return "a folder's path holds $, #, a quote or a backslash";
+  if (step === "not a folder name") return "a folder's name isn't 1 to 32 of a-z, 0-9, - and _";
+  if (step === "more than 8 folders") return "more than 8 extra folders";
+  if (step === "one folder inside another") return "one folder is inside another";
+  if (step === "set by the host's NixOS configuration") return "the host's NixOS configuration sets its extra folders";
+  if (step === "probation") return "the host didn't start on the new folders, so it went back to the ones before";
   if (step === "not on main") return "the host runs a version the updater can't install, so nothing changed";
   return updateFailure(step);
 }
 /** How a host's models folder changes when Lyrica can't change it: the tooltip on its facts. */
 function folderHow(s: HostStatus): string | undefined {
+  if (s.modelsFoldersSetBy === "nixos") return NIX_FOLDERS;
   if (s.update?.available) return undefined;
-  return "Set on the host with host/install.sh --models <folder>.";
+  return "Set on the host with host/install.sh --models <folder> --models-extra <name>=<folder>.";
+}
+/** Why the models folders can't be edited here, shown under them. */
+function folderLocked(s: HostStatus): string {
+  return hostUpdating(s) && s.modelsFoldersSetBy !== "nixos" ? "Editable once the running update finishes." : folderHow(s) ?? "";
+}
+const NIX_FOLDERS = "Set by services.lyrica-host.modelsDir and extraModelsDirs on the host.";
+/** A folder's line in the host card's tooltip: its name, path and free space. */
+const folderLine = (f: HostModelsFolder) => `${f.name}  ${f.path}  ${f.unmounted ? "not mounted" : `${size(f.free ?? 0)} free`}`;
+
+/** The host card's models folder facts: the main folder, any others as +n (each listed in the tooltip), and the free space over them all. */
+function FolderFacts({ status }: { status: HostStatus }) {
+  const folders = foldersOf(status);
+  const tip = folders.length > 1 ? folders.map(folderLine).join("\n") : folderHow(status);
+  return (
+    <>
+      <span className="sep">·</span><span title={tip}>{folders.length > 1 ? "models folders" : "models folder"}</span><code>{folders[0]!.path}</code>
+      {folders.length > 1 && <span title={tip}>+<span className="num">{folders.length - 1}</span></span>}
+      {tip && <span className="sr-only">. {tip}</span>}
+      <span className="sep">·</span><span><Size text={size(totalFree(status))} /> free</span>
+    </>
+  );
 }
 /** A release by its name: its update tag, or "the latest merge" for a commit with none (the updater labels it "main"). */
 const releaseName = (tag: string | undefined) => (tag?.startsWith("update/") ? tag : "the latest merge");
@@ -1258,17 +1287,18 @@ function HostCard({ ctx, ep, host, others, onVoice, onEdit }: { ctx: MCtx; ep: E
         {addresses.length > 0 && <><code title={addresses.join("\n")}>{addresses[0]}</code>
           {addresses.length > 1 && <span title={addresses.slice(1).join("\n")}>+<span className="num">{addresses.length - 1}</span></span>}</>}
         {status && <><span className="sep">·</span><span title={why}>version</span><code>{status.version}</code>{why && <span className="sr-only">. {why}</span>}</>}
-        {editable && status && <><span className="sep">·</span><span title={folderHow(status)}>models folder</span><code>{status.modelsFolder.path}</code>
-          {folderHow(status) && <span className="sr-only">. {folderHow(status)}</span>}
-          <span className="sep">·</span><span><Size text={size(status.modelsFolder.free)} /> free</span></>}
+        {editable && status && <FolderFacts status={status} />}
         {status?.apiAccess && <><span className="sep">·</span><span title="Other programs use this model through the host's own API access, with a key. Set on the host's dashboard.">API access</span><code title={status.apiAccess.model}>{shortId(status.apiAccess.model)}</code></>}
         <span className="sep">·</span><span>{ep.shared ? "shared" : "only you"}</span>
         <span className="sep">·</span><button type="button" className="link sm" aria-expanded={open} onClick={() => setOpen(!open)}>{plural(ep.models.length, "model", "models")}</button>
         {editable && <><span className="sep">·</span><DashboardButton ctx={ctx} ep={ep} /></>}
       </div>
       <ErrorText error={error} />
+      {editable && status && foldersOf(status).filter((f) => f.unmounted).map((f) => (
+        <p key={f.name} className="warn-text" role="note">Models folder <code>{f.name}</code> not mounted at <code>{f.path}</code>. Mount the drive, then restart the host.</p>
+      ))}
       {failed && (failed.models
-        ? <p className="warn-text" role="note">Moving to <code>{failed.models}</code> failed: {folderFailure(failed.error)}.</p>
+        ? <p className="warn-text" role="note">Folder change failed: {folderFailure(failed.error)}.</p>
         : <p className="warn-text" role="note">The update to {failed.tag?.startsWith("update/") ? <code>{failed.tag}</code> : "the latest merge"} failed: {updateFailure(failed.error)}.</p>)}
       {actions.forms}
       {confirming && offer && (offer.tag
@@ -1289,13 +1319,59 @@ function HostCard({ ctx, ep, host, others, onVoice, onEdit }: { ctx: MCtx; ep: E
 
 const RAM_TIP = "Memory a llama.cpp model may keep in system RAM when it doesn't fit the GPUs. It runs slower. Empty is off. vLLM and image models don't use it.";
 
-/** Edit on a host card: its name, addresses, models folder and system RAM allowance, with one Save. A new folder is asked about first, since the host restarts on it. */
+/** One row of the models folder list in a host's Edit: the main folder's has no name of its own. */
+type FolderRow = { key: number; name: string; path: string; was?: HostModelsFolder };
+/** An extra folder's name, as the host takes it (host/src/folders.ts). */
+const FOLDER_NAME = /^[a-z0-9][a-z0-9_-]{0,31}$/;
+
+/** What is wrong with a folder list, or nothing. */
+function folderProblem(rows: FolderRow[]): string | undefined {
+  const seen = new Set<string>(["main"]);
+  if (rows.some((r) => !r.path.trim().startsWith("/"))) return "Each path starts with /.";
+  for (const r of rows.slice(1)) {
+    const name = r.name.trim();
+    if (!FOLDER_NAME.test(name)) return name ? `${name} isn't a folder name: 1 to 32 of a-z, 0-9, - and _.` : "Each extra folder needs a name.";
+    if (seen.has(name)) return name === "main" ? "main is the main folder's name." : `Two folders are named ${name}.`;
+    seen.add(name);
+  }
+  return undefined;
+}
+
+/** The confirm dialog's sentence for a folder change: what is added, removed, renamed or moved, with names in mono. */
+function folderChanges(rows: FolderRow[], before: HostModelsFolder[]): ReactNode {
+  const parts: ReactNode[] = [];
+  const mono = (t: string) => <code key={t}>{t}</code>;
+  const list = (items: string[]) => items.map((t, i) => <Fragment key={t}>{i > 0 && (i === items.length - 1 ? " and " : ", ")}{mono(t)}</Fragment>);
+  const [main, ...extra] = rows;
+  if (main!.path.trim() !== before[0]!.path) parts.push(<>move the main folder to {mono(main!.path.trim())}</>);
+  const added = extra.filter((r) => !r.was).map((r) => r.name.trim());
+  const kept = extra.filter((r) => r.was);
+  const removed = before.slice(1).filter((f) => !kept.some((r) => r.was === f)).map((f) => f.name);
+  if (added.length) parts.push(<>add {list(added)}</>);
+  if (removed.length) parts.push(<>remove {list(removed)}</>);
+  for (const r of kept) {
+    if (r.name.trim() !== r.was!.name) parts.push(<>rename {mono(r.was!.name)} to {mono(r.name.trim())}</>);
+    if (r.path.trim() !== r.was!.path) parts.push(<>point {mono(r.name.trim())} at {mono(r.path.trim())}</>);
+  }
+  const leave = removed.length > 0 || main!.path.trim() !== before[0]!.path || kept.some((r) => r.path.trim() !== r.was!.path);
+  return (
+    <>This will {parts.map((p, i) => <Fragment key={i}>{i > 0 && (i === parts.length - 1 ? " and " : ", ")}{p}</Fragment>)}.
+      {leave && " Models only in a folder that goes will leave every list."} The host will pause once running jobs finish, then restart. No files will move.</>
+  );
+}
+
+/** Edit on a host card: its name, addresses, models folders and system RAM allowance, with one Save. A folder change is asked about first, since the host restarts on it. */
 function HostDrawer({ ctx, ep, host, onClose }: { ctx: MCtx; ep: Endpoint; host?: Host; onClose: () => void }) {
   const userId = ctx.user.id;
   const status = host && "status" in host ? host.status : undefined;
   const [name, setName] = useState(ep.name);
   const [addresses, setAddresses] = useState((ep.addresses ?? []).join("\n"));
-  const [folder, setFolder] = useState(status?.modelsFolder.path ?? "");
+  // The folders as the drawer opened: what a change is measured against.
+  const [before] = useState(() => (status ? foldersOf(status) : []));
+  const [rows, setRows] = useState<FolderRow[]>(() => before.map((f, key) => ({ key, name: f.name, path: f.path, was: f })));
+  const [nextKey, setNextKey] = useState(before.length);
+  // A host from before several folders takes only a new main folder.
+  const several = !!status?.modelsFolders;
   const ram = status?.systemRam;
   const [allowance, setAllowance] = useState(ram?.allowance ? String(Math.round(ram.allowance / GB)) : "");
   const [asking, setAsking] = useState(false);
@@ -1310,12 +1386,15 @@ function HostDrawer({ ctx, ep, host, onClose }: { ctx: MCtx; ep: Endpoint; host?
   const list = addresses.split(/[\s,]+/).filter(Boolean);
   const renamed = name.trim() !== ep.name;
   const readdressed = list.join(" ") !== (ep.addresses ?? []).join(" ");
-  const changesFolder = !!status?.update?.available && !hostUpdating(status);
-  const moved = !!status && changesFolder && folder.trim() !== status.modelsFolder.path;
+  const changesFolder = !!status?.update?.available && !hostUpdating(status) && status.modelsFoldersSetBy !== "nixos";
+  const listed = (r: FolderRow[]) => r.map((x, i) => `${i ? x.name.trim() : ""}=${x.path.trim()}`).join(":");
+  const moved = !!status && changesFolder && listed(rows) !== listed(before.map((f, key) => ({ key, name: f.name, path: f.path })));
+  const problem = moved ? folderProblem(rows) : undefined;
+  const setRow = (key: number, change: Partial<FolderRow>) => setRows(rows.map((r) => (r.key === key ? { ...r, ...change } : r)));
   const most = ram ? Math.floor(ram.most / GB) : 0;
   const wanted = allowance.trim() ? Math.min(most, Math.max(0, Math.round(Number(allowance)))) * GB : 0;
   const reallowed = !!ram && Number.isFinite(wanted) && wanted !== ram.allowance;
-  const ready = !!name.trim() && list.length > 0 && (!moved || folder.trim().startsWith("/")) && (renamed || readdressed || moved || reallowed);
+  const ready = !!name.trim() && list.length > 0 && !problem && (renamed || readdressed || moved || reallowed);
   const save = () => run(async () => {
     if (renamed) await patch(u(userId, "endpoints", ep.id), { name: name.trim() } satisfies EndpointChange);
     if (readdressed) await put(u(userId, "hosts", ep.id, "addresses"), { addresses: list });
@@ -1325,7 +1404,8 @@ function HostDrawer({ ctx, ep, host, onClose }: { ctx: MCtx; ep: Endpoint; host?
       if (p) ctx.models.set({ ...p, hosts: p.hosts.map((h) => (h.endpointId === ep.id && "status" in h ? { endpointId: ep.id, status: { ...h.status, systemRam } } : h)) });
     }
     if (moved) {
-      const next = await post<HostStatus>(u(userId, "hosts", ep.id, "models-folder"), { path: folder.trim() });
+      const [main, ...extra] = rows;
+      const next = await post<HostStatus>(u(userId, "hosts", ep.id, "models-folder"), several ? { path: main!.path.trim(), extra: extra.map((r) => ({ name: r.name.trim(), path: r.path.trim() })) } : { path: main!.path.trim() });
       const p = ctx.models.page;
       if (p) ctx.models.set({ ...p, hosts: p.hosts.map((h) => (h.endpointId === ep.id ? { endpointId: ep.id, status: next } : h)) });
     }
@@ -1346,10 +1426,34 @@ function HostDrawer({ ctx, ep, host, onClose }: { ctx: MCtx; ep: Endpoint; host?
         <fieldset className="group" disabled={busy}>
           <label className="field"><span>Name</span><input value={name} onChange={(e) => setName(e.target.value)} /></label>
           <label className="field"><span>Addresses</span><textarea className="mono" rows={3} autoCapitalize="none" spellCheck={false} value={addresses} onChange={(e) => setAddresses(e.target.value)} /></label>
-          {status && (
-            <label className="field"><span title={folderHow(status) ?? "No files move."}>Models folder</span>
-              <input className="mono" autoCapitalize="none" spellCheck={false} disabled={!changesFolder} value={folder} onChange={(e) => setFolder(e.target.value)} />
+          {status && !several && (
+            <label className="field"><span title={folderHow(status)}>Models folder</span>
+              <input className="mono" autoCapitalize="none" spellCheck={false} disabled={!changesFolder} value={rows[0]?.path ?? ""} onChange={(e) => setRow(0, { path: e.target.value })} />
+              {!changesFolder && <span className="muted">{folderLocked(status)}</span>}
             </label>
+          )}
+          {status && several && (
+            <div className="field" role="group" aria-labelledby={`${ep.id}-folders`}>
+              <span id={`${ep.id}-folders`} title={folderHow(status)}>Models folders</span>
+              <div className="folders">
+                {rows.map((r, i) => (
+                  <div key={r.key} className="folder-row">
+                    {i === 0
+                      ? <span className="folder-main">Main</span>
+                      : <input className="mono" aria-label={`Name of ${r.name || "new folder"}`} placeholder="Name" autoCapitalize="none" spellCheck={false} disabled={!changesFolder} value={r.name} onChange={(e) => setRow(r.key, { name: e.target.value })} />}
+                    <span className="folder-free">{r.was?.unmounted ? <span className="warn-text">not mounted</span> : r.was && r.was.free !== null ? <><Size text={size(r.was.free)} /> free</> : null}</span>
+                    {i > 0 && changesFolder
+                      ? <button type="button" className="icon" aria-label={`Remove ${r.name || "new folder"}`} title="Remove" onClick={() => setRows(rows.filter((x) => x.key !== r.key))}><Icon name="close" /></button>
+                      : <span />}
+                    <input className="mono folder-path" aria-label={`Path of ${i === 0 ? "Main" : r.name || "new folder"}`} placeholder="/mnt/drive/models" autoCapitalize="none" spellCheck={false} disabled={!changesFolder} value={r.path} onChange={(e) => setRow(r.key, { path: e.target.value })} />
+                  </div>
+                ))}
+                {!changesFolder
+                  ? <p className="muted">{folderLocked(status)}</p>
+                  : rows.length < 9 && rows.length < 9 && <div><button type="button" className="link add" onClick={() => { setRows([...rows, { key: nextKey, name: "", path: "" }]); setNextKey(nextKey + 1); }}>Add folder</button></div>}
+                {problem && <p className="warn-text" role="note">{problem}</p>}
+              </div>
+            </div>
           )}
           {ram && (
             <label className="field">
@@ -1366,9 +1470,14 @@ function HostDrawer({ ctx, ep, host, onClose }: { ctx: MCtx; ep: Endpoint; host?
         <ErrorText error={error} />
       </DrawerForm>
       {asking && (
-        <ConfirmDialog title={`Move ${ep.name} to another models folder?`}
-          sentence={`It pauses once running jobs finish and restarts on ${folder.trim()}. No files move; models that aren't in that folder leave its lists.`}
-          confirm="Move" onCancel={() => setAsking(false)} onConfirm={() => { setAsking(false); void save(); }} />
+        <Dialog labelledBy="folders-title" onCancel={() => setAsking(false)} onSubmit={() => { setAsking(false); void save(); }}>
+          <h2 id="folders-title">Change the models folders of {ep.name}?</h2>
+          <p>{folderChanges(rows, before)}</p>
+          <div className="dlg-actions">
+            <button type="button" onClick={() => setAsking(false)}>Cancel</button>
+            <button type="submit" className="primary" autoFocus>Change</button>
+          </div>
+        </Dialog>
       )}
     </aside>
   );

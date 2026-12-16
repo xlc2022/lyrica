@@ -48,7 +48,7 @@ async function stack(opts: Parameters<typeof fakeHub>[0] = {}, updates?: Constru
   const backend = new FakeBackend(gpus);
   const scheduler = new Scheduler({ monitor: gpus, backends: { llamacpp: backend, vllm: backend }, state: h.host.state, log });
   h.host.runtime = new Runtime({ scheduler, modelsDir: models, state: h.host.state, log });
-  h.host.downloads = new Downloads({ url: fetchUrl, runtime: h.host.runtime, log, models, ...(updates ? { updates } : {}) });
+  h.host.downloads = new Downloads({ url: fetchUrl, runtime: h.host.runtime, log, ...(updates ? { updates } : {}) });
   await h.host.downloads.start();
   await h.host.runtime.start();
 

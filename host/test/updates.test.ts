@@ -56,7 +56,7 @@ async function world() {
 
   // host-api: its state, and the commit the last install left it on.
   const api = { state: "running", calls: [] as string[] };
-  const running = join(fake, "running"), folder = join(fake, "folder");
+  const running = join(fake, "running"), folder = join(fake, "folder"), extras = join(fake, "extras");
   writeFileSync(running, first);
   writeFileSync(folder, modelsA);
   const commitNow = () => readFileSync(running, "utf8").trim();
@@ -66,7 +66,8 @@ async function world() {
     if (req.url === "/host/v1/pause") api.state = "paused";
     if (req.url === "/host/v1/resume") api.state = "running";
     res.setHeader("content-type", "application/json");
-    res.end(JSON.stringify({ state: api.state, commit: commitNow(), modelsFolder: { path: folderNow() } }));
+    const extra = (existsSync(extras) ? readFileSync(extras, "utf8").trim() : "").split(":").filter(Boolean).map((e) => ({ name: e.split("=")[0], path: e.slice(e.indexOf("=") + 1) }));
+    res.end(JSON.stringify({ state: api.state, commit: commitNow(), modelsFolder: { path: folderNow() }, modelsFolders: [{ name: "Main", path: folderNow() }, ...extra] }));
   });
   await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
   cleanup.push(() => new Promise<void>((r) => server.close(() => r())));
@@ -79,7 +80,7 @@ echo "$(cat version) $PWD $(cat .env | head -n 1) $*" >>"${fake}/installs"
 echo "$LYRICA_HOST_COMMIT" >"${running}"
 if [ "\${2:-}" = --models ]; then
   sed -i "s#^MODELS_DIR=.*#MODELS_DIR=$3#" .env
-  [ -e "$3/BROKEN" ] || echo "$3" >"${folder}"
+  [ -e "$3/BROKEN" ] || { echo "$3" >"${folder}"; echo "\${5:-}" >"${extras}"; }
 fi
 `);
   chmodSync(join(fake, "install"), 0o755);
@@ -139,6 +140,42 @@ describe("lyrica-host-update", () => {
     expect(existsSync(join(w.modelsA, "lmstudio", "org", "model.gguf"))).toBe(false);
     // No update ran.
     expect(w.installs()).toEqual([]);
+  });
+
+  it("deletes in an extra models folder only while .env names it and its marker says it is mounted", async () => {
+    const w = await world();
+    const fast = join(w.root, "fast");
+    mkdirSync(join(fast, "lyrica"), { recursive: true });
+    for (const d of [fast, join(fast, "lyrica")]) chmodSync(d, 0o755);
+    writeFileSync(join(fast, "big.gguf"), "theirs");
+    const ask = async (id: string, root: string) => {
+      writeFileSync(join(w.dir, "inbox", "delete.json"), JSON.stringify({ id, path: "big.gguf", root }));
+      expect((await w.run("--request")).code).toBe(0);
+      return JSON.parse(readFileSync(join(w.dir, "status", "delete.json"), "utf8"));
+    };
+    const id = (n: number) => `00000000-0000-4000-8000-00000000001${n}`;
+    // Not in .env: refused, whatever host-api sent.
+    expect(await ask(id(1), fast)).toMatchObject({ error: "The host's models folder isn't known." });
+    writeFileSync(join(w.current(), ".env"), `${readFileSync(join(w.current(), ".env"), "utf8")}MODELS_EXTRA=fast=${fast}\n`);
+    // Named, but no marker: the drive isn't mounted there.
+    expect(await ask(id(2), fast)).toMatchObject({ error: "The host's models folder isn't known." });
+    writeFileSync(join(fast, "lyrica", ".lyrica-folder"), fast);
+    expect(existsSync(join(fast, "big.gguf"))).toBe(true);
+    // The same checks, from that folder: its lyrica/ is fetch's, and a link out of it is refused.
+    writeFileSync(join(fast, "lyrica", "mine.gguf"), "fetched");
+    writeFileSync(join(w.dir, "inbox", "delete.json"), JSON.stringify({ id: id(4), path: "lyrica/mine.gguf", root: fast }));
+    expect((await w.run("--request")).code).toBe(0);
+    expect(JSON.parse(readFileSync(join(w.dir, "status", "delete.json"), "utf8"))).toMatchObject({ error: "Files in lyrica/ are deleted by the download service." });
+    expect(existsSync(join(fast, "lyrica", "mine.gguf"))).toBe(true);
+    writeFileSync(join(w.root, "outside.gguf"), "keep");
+    symlinkSync(w.root, join(fast, "escape"));
+    writeFileSync(join(w.dir, "inbox", "delete.json"), JSON.stringify({ id: id(5), path: "escape/outside.gguf", root: fast }));
+    expect((await w.run("--request")).code).toBe(0);
+    expect(JSON.parse(readFileSync(join(w.dir, "status", "delete.json"), "utf8"))).toMatchObject({ error: "Path outside the models folder." });
+    expect(existsSync(join(w.root, "outside.gguf"))).toBe(true);
+    const ok = await ask(id(3), fast);
+    expect(ok.error).toBeUndefined();
+    expect(existsSync(join(fast, "big.gguf"))).toBe(false);
   });
 
   it("keeps only the running tree and the one it replaced", async () => {
@@ -271,7 +308,7 @@ describe("lyrica-host-update --models", () => {
     expect(r.code, r.err).toBe(0);
     expect(w.folderNow()).toBe(b);
     expect(w.commitNow()).toBe(w.first);
-    expect(w.installs()).toEqual([`one ${join(w.releases, w.first, "host")} HOST_NAME=box --yes --models ${b}`]);
+    expect(w.installs()).toEqual([`one ${join(w.releases, w.first, "host")} HOST_NAME=box --yes --models ${b} --models-extra`]);
     expect(w.current()).toBe(join(w.releases, w.first, "host"));
     expect(readFileSync(join(w.current(), ".env"), "utf8")).toContain(`MODELS_DIR=${b}\n`);
     expect(existsSync(join(w.fake, "checkout-ran"))).toBe(false);
@@ -286,6 +323,33 @@ describe("lyrica-host-update --models", () => {
     expect((await w.run("--models", c)).code).toBe(0);
     expect(w.folderNow()).toBe(c);
     expect(w.current()).toBe(join(w.releases, w.first, "host"));
+  });
+
+  it("adds extra models folders with the same checks, keeps them on a later change of the main folder, and refuses overlaps", async () => {
+    const w = await world();
+    const fast = join(w.root, "fast");
+    mkdirSync(fast);
+    writeFileSync(join(w.dir, "inbox", "request.json"), JSON.stringify({ models: w.modelsA, extra: `fast=${fast}/` }));
+    const r = await w.run("--request");
+    expect(r.code, r.err).toBe(0);
+    expect(w.installs().at(-1)).toContain(`--models ${w.modelsA} --models-extra fast=${fast}`);
+    writeFileSync(join(w.current(), ".env"), `${readFileSync(join(w.current(), ".env"), "utf8")}MODELS_EXTRA=fast=${fast}\n`);
+
+    // A request without extra keeps them.
+    const b = join(w.root, "models-b");
+    mkdirSync(b);
+    writeFileSync(join(w.dir, "inbox", "request.json"), JSON.stringify({ models: b }));
+    expect((await w.run("--request")).code).toBe(0);
+    expect(w.installs().at(-1)).toContain(`--models ${b} --models-extra fast=${fast}`);
+
+    // Nothing changes for a folder inside another, a bad name or a folder twice.
+    const before = w.installs().length;
+    for (const extra of [`inner=${b}/sub`, `Bad=${fast}`, `a=${fast}:b=${fast}`]) {
+      if (extra.startsWith("inner")) mkdirSync(join(b, "sub"), { recursive: true });
+      writeFileSync(join(w.dir, "inbox", "request.json"), JSON.stringify({ models: b, extra }));
+      expect((await w.run("--request")).code).not.toBe(0);
+    }
+    expect(w.installs().length).toBe(before);
   });
 
   it("refuses a folder that doesn't exist, a system folder or one holding the host's own files, and changes nothing", async () => {
@@ -322,7 +386,7 @@ describe("lyrica-host-update --models", () => {
     const r = await w.run("--models", b);
     expect(r.code).not.toBe(0);
     expect(w.folderNow()).toBe(w.modelsA);
-    expect(w.installs().map((l) => l.split(" ").at(-1))).toEqual([b, w.modelsA]);
+    expect(w.installs().map((l) => l.split(" --models ")[1]!.split(" ")[0])).toEqual([b, w.modelsA]);
     expect(readFileSync(join(w.current(), ".env"), "utf8")).toContain(`MODELS_DIR=${w.modelsA}\n`);
     expect(w.api.state).toBe("running");
     expect(w.state()).toMatchObject({ state: "failed", error: "probation", models: b, last: { models: b, ok: false } });

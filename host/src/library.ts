@@ -50,8 +50,10 @@ export const MAYA_ARCHITECTURES: readonly string[] = ["deepseek41", "glm-dsa"];
 export const MAYA_OWN_ARCHITECTURES: readonly string[] = ["glm5-next", "glm5next"];
 
 export interface TextModel {
-  /** Path relative to the models folder, with `/`. */
+  /** Path relative to the models folder that holds it, with `/`: the same in every folder (folders.ts). */
   id: string;
+  /** The name of the models folder that holds it, once scanned over every folder. */
+  folder?: string;
   kind: "chat" | "embedding" | "rerank" | "image" | "transcribe" | "speak" | "translate";
   /** ComfyUI runs image recipes, which the scheduler places like models. */
   server: "llamacpp" | "vllm" | "comfyui" | "speech" | "whispercpp" | "koharu";
