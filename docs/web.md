@@ -801,7 +801,9 @@ or `…/panel/t/<pool>/<project-thread>/threads`. A project's threads list is
   cells tinted where the copies differ; a ⋯ with **Not this model** (`PUT
   …/separate`; the new row reads "Separated from <name> · Undo", the name
   known for the visit, else "Separated") and, on a model host, **Delete from host…**, for any copy, downloaded or not (a dialog
-  from a first `delete-copy` without confirm: what goes and what it frees,
+  from a first `delete-copy` without confirm, which also lists the host's
+  files for the model (`files`): the one file, or the count and paths, and
+  what they free; a sentence when Lyrica didn't download them,
   unloaded first when loaded, the lists that skip it, a shared host's
   sentence; a file the host kept goes to a toast). After confirmation
   the dialog becomes **Deleting <name> from <host>** with the spinner line

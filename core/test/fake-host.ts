@@ -124,6 +124,11 @@ export async function fakeHost(opts: { name?: string; models?: HostModel[]; port
       // The download record: files the host downloaded.
       if (req.method === "GET" && url.pathname === "/host/v1/files") return json(res, 200, [...models.filter((m) => m.downloaded).map((m) => m.id), ...record].map((path) => ({ path, size: 1, sha256: "00", verified: true })));
       // A model's files, downloaded or not: the model's own, then the other shards of a split GGUF in the record.
+      if (req.method === "GET" && url.pathname === "/host/v1/models/files") {
+        const m = models.find((x) => x.id === url.searchParams.get("model"));
+        if (!m) return json(res, 404, { error: { code: "not_found", message: "No such model." } });
+        return json(res, 200, { files: [{ path: m.id, size: 1, downloaded: !!m.downloaded }] });
+      }
       if (req.method === "DELETE" && url.pathname === "/host/v1/models/files") {
         const id = url.searchParams.get("model")!;
         const i = models.findIndex((m) => m.id === id);
