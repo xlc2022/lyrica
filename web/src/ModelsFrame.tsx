@@ -112,23 +112,22 @@ export function Frame({ ctx, tab, title, facts, actions, running, children }: {
   );
 }
 
-/** Where a model is used, in words: a preset, a column, a thread's title, a workflow or a group. */
+/** Where a model is used, in words: a preset, a column, a thread's title or a workflow. */
 export function useWords(ctx: MCtx) {
   const thread = (pool: CallInfo["pool"], id: string) => findThread(ctx.threads, pool, id);
   const use = (w: ModelUse): string => {
     if (w.where === "preset") return `the ${w.name} preset (${TASK_WORD[w.task]})`;
     if (w.where === "column") return `the ${w.column === "private" ? "Private" : "General"} column (${TASK_WORD[w.task]})`;
     if (w.where === "thread") return `${thread(w.pool, w.threadId)?.title || "a thread"} (${TASK_WORD[w.task]})`;
-    if (w.where === "workflow") return `the workflow ${w.name}`;
-    return `the group ${w.name}`;
+    return `the workflow ${w.name}`;
   };
   return { thread, use };
 }
 
 /** Where a model is used, as the dialog that deletes it says: "Used in …. Those lists skip it from now on." */
-export function UsedIn({ ctx, usedIn, more = "" }: { ctx: MCtx; usedIn: ModelUse[]; more?: string }) {
+export function UsedIn({ ctx, usedIn }: { ctx: MCtx; usedIn: ModelUse[] }) {
   const words = useWords(ctx);
-  return usedIn.length ? <p>Used in {usedIn.map(words.use).join(", ")}. Those lists skip it from now on{more}.</p> : <p className="muted">No own list uses it.</p>;
+  return usedIn.length ? <p>Used in {usedIn.map(words.use).join(", ")}. Those lists skip it from now on.</p> : <p className="muted">No own list uses it.</p>;
 }
 
 /* ---- A speaking model's Settings drawer (from an endpoint's models in Hosts and endpoints, and from Text models) ---- */

@@ -24,7 +24,7 @@ import { copyIdentity } from "./library.ts";
 import { acceptedSettings, ANSWER_SETTINGS, checkSettings, DEFAULT_CONTEXT, type AnswerSettings, type SettingSource } from "./settings.ts";
 import { checkClaudeConsoleKey, CLAUDE_CONSOLE_URL, claudeMessagesFetch, discoverClaudeConsole, probeClaudeConsole } from "./claude-console.ts";
 // The endpoint's key is read here, so a key this release cannot send is refused before any request goes out.
-import { collectRefs, isList, mapMembers, moveSettings, refId, rewrite, type Entry, type Use } from "./refs.ts";
+import { collectRefs, isList, moveSettings, rewrite, type Entry, type Use } from "./refs.ts";
 import type { Named } from "./match.ts";
 import { addNotice, NOTICE } from "./schema.ts";
 import { MAX_CLIP_BYTES, MAX_CLIP_SECONDS, MAX_SPEAK_CHARS, speakAt, transcribeAt, wavSeconds, type SpeechTarget } from "./speech.ts";
@@ -39,7 +39,7 @@ export { baseName } from "./identity.ts";
 export { acceptedSettings, ANSWER_SETTINGS, payloadFields, replyCap, DEFAULT_CONTEXT, type AnswerSettings, type SettingSource } from "./settings.ts";
 export { fingerprint, HostIdentityChanged, HostRefused, hostOrigin, normaliseCode, PairingFailed, pairingProofs } from "./host.ts";
 export { useTailnetProxy } from "./tailnet.ts";
-export { refId, type Entry, type Use } from "./refs.ts";
+export { type Entry, type Use } from "./refs.ts";
 export { claudeAlias, claudePlanModel, isClaudeModel, matchModel, meansClaude, namedOutright, sameModelName, singledOut, unmatched, type ClaudeAlias, type Match, type Named } from "./match.ts";
 export { MAX_CLIP_BYTES, MAX_CLIP_SECONDS, MAX_SPEAK_CHARS, pcmSeconds, SPEECH_CONTENT_TYPE, SPEECH_FORMAT, wavData, wavSeconds } from "./speech.ts";
 export { EMBED_BATCH, queryText, type EmbedTarget } from "./embed.ts";
@@ -318,15 +318,6 @@ export interface Offering extends Capabilities {
   anthropicAdaptive?: true;
 }
 
-/** Offerings from different endpoints declared the same model, in preferred order. */
-export interface Group {
-  id: string;
-  name: string;
-  shared: boolean;
-  /** Offering IDs, in order. */
-  members: string[];
-}
-
 export type Profiles = Partial<Record<Task, Entry>>;
 export type Hub = "huggingface" | "modelscope" | "civitai";
 
@@ -358,7 +349,6 @@ export interface LibraryEntry {
   /** For a finetune, merge or adapter (or a copy flagged as maybe one): the model it derives from. */
   base?: { key: string; name: string };
   starred: boolean;
-  groups: string[];
   copies: {
     offeringId: string; label: string;
     /** The file under the models folder, or the endpoint's model ID. */
@@ -368,7 +358,6 @@ export interface LibraryEntry {
     /** Lyrica downloaded it, so it can be deleted. */
     downloaded: boolean;
     capabilities: Capabilities;
-    groups: string[];
     flagged?: string;
     size?: number;
     /** Its median speeds over the user's last twenty measured calls to it. */
@@ -426,15 +415,13 @@ const DELETE_TIMEOUT = 5 * 60_000;
 const WORKFLOWS = /^\/host\/v1\/(workflows(\/(import|copy|nodes|custom-[0-9a-f]{8}(\/revisions(\/\d{1,6}(\/restore)?)?)?))?|recipes\/[0-9a-f-]{36}\/workflow)$/;
 const MANAGE = [/^\/host\/v1\/models\/(load|unload|pin|reload)$/, /^\/host\/v1\/gpus\/\d+$/, /^\/host\/v1\/memory$/, /^\/host\/v1\/scan$/, /^\/host\/v1\/usage$/, /^\/host\/v1\/starters\/headless-koharu$/, WORKFLOWS];
 
-/** Exactly one of endpoint, offering and group is set: it is what Remove deletes. */
+/** Exactly one of endpoint and offering is set: it is what Remove deletes. */
 export interface CleanupItem {
   /** A stale endpoint; its uses are those of all its models. */
   endpoint?: Endpoint;
   offering?: Offering;
-  /** A group left with no members. */
-  group?: Group;
   label: string;
-  /** Where the asking user's own lists (and shared groups) use it. */
+  /** Where the asking user's own lists use it. */
   usedIn: Use[];
   /** How many other users' lists name it (shared only). */
   otherUsers: number;
@@ -611,7 +598,6 @@ async function localWarning(ep: Endpoint): Promise<string | undefined> {
 
 interface EndpointRow { id: string; name: string; kind: "cloud" | "local"; api: string; base_url: string; api_key: string | null; down_since: string | null; addresses: string | null; pin: string | null; paused_at: string | null }
 interface OfferingRow { id: string; endpoint: string; model: string; found: string; hand: string; manual: number; missing_since: string | null }
-interface GroupRow { id: string; name: string; members: string }
 interface PresetRow { id: string; name: string; scope: PresetScope; builtin: "local" | "cloud" | null; entries: string; updated_at: string }
 
 const toEndpoint = (r: EndpointRow, shared: boolean, now = Date.now()): Endpoint => {
@@ -671,26 +657,24 @@ const toOffering = (r: OfferingRow, now = Date.now()): Offering => {
     ...(caps.anthropicAdaptive ? { anthropicAdaptive: true as const } : {}),
   };
 };
-const toGroup = (r: GroupRow, shared: boolean): Group => ({ id: r.id, name: r.name, shared, members: JSON.parse(r.members) });
 const factsOf = (m: DiscoveredModel): Capabilities => {
   const { modelId: _m, ...caps } = m;
   return Object.fromEntries(Object.entries(caps).filter(([, v]) => v !== undefined));
 };
 
-/** Every endpoint, offering and group one user can see, read once. */
+/** Every endpoint and offering one user can see, read once. */
 interface Catalog {
   endpoints: Map<string, Endpoint>;
   /** The models the rest of Lyrica sees: never a disabled one. */
   offerings: Map<string, Offering>;
   /** The models switched off in their endpoint's list, seen only there. */
   disabled: Map<string, Offering>;
-  groups: Map<string, Group>;
 }
 
 /**
- * Endpoints, offerings, groups, presets and the router. Shared endpoints
- * and groups live in self.db and change only with an administrator actor; a
- * user's own endpoints, groups, presets and thread choices live in their
+ * Endpoints, offerings, presets and the router. Shared endpoints live in
+ * self.db and change only with an administrator actor; a user's own
+ * endpoints, presets and thread choices live in their
  * user.db, so the user must be unlocked. Opening a user's user.db first
  * applies any redirects they haven't applied yet, so their lists follow
  * replacements and removals made while they were locked.
@@ -962,7 +946,7 @@ export class Models {
   /**
    * Switches models off or on in their endpoint's list. A disabled model
    * leaves every task list in this user's presets and columns, and the rest of Lyrica
-   * never sees it: not the router, the pickers, the libraries, groups or the
+   * never sees it: not the router, the pickers, the libraries or the
    * models the agent may name. An administrator decides for a shared endpoint, its
    * owner for a personal one.
    */
@@ -997,22 +981,18 @@ export class Models {
 
   /**
    * How a model is named to people and to Lyrica: `<endpoint>/<model>`, with
-   * shared endpoints as `shared.<name>` so the two never collide. A group is
-   * named by its name.
+   * shared endpoints as `shared.<name>` so the two never collide.
    */
   label(userId: string, id: string): string | undefined {
     const c = this.catalog(userId);
     const o = c.offerings.get(id);
-    if (o) return labelOf(c.endpoints.get(o.endpointId)!, o);
-    const g = c.groups.get(id);
-    return g && `${g.shared ? SHARED : ""}${g.name}`;
+    return o && labelOf(c.endpoints.get(o.endpointId)!, o);
   }
 
-  /** Finds an offering by its ID or its label, or a group by its ID. */
+  /** Finds an offering by its ID or its label. */
   find(userId: string, idOrLabel: string): ModelRef | undefined {
     const c = this.catalog(userId);
     if (c.offerings.has(idOrLabel)) return { offeringId: idOrLabel };
-    if (c.groups.has(idOrLabel)) return { groupId: idOrLabel };
     const i = idOrLabel.indexOf("/");
     if (i <= 0) return undefined;
     const ep = this.findEndpoint(userId, idOrLabel.slice(0, i));
@@ -1067,15 +1047,15 @@ export class Models {
   /**
    * A model that can no longer do a task leaves that task's lists in this
    * user's presets and columns, so a list never holds an entry the router
-   * would skip and the user couldn't remove. Groups stay: other copies may fit.
+   * would skip and the user couldn't remove.
    */
   private dropFromLists(userId: string, offeringId: string, tasks: Task[]): void {
     this.editLists(userId, (table) => {
       let changed = false;
       for (const task of tasks) {
         const e = table[task];
-        if (!isList(e) || !e.some((r) => "offeringId" in r && r.offeringId === offeringId)) continue;
-        const kept = e.filter((r) => !("offeringId" in r && r.offeringId === offeringId));
+        if (!isList(e) || !e.some((r) => r.offeringId === offeringId)) continue;
+        const kept = e.filter((r) => r.offeringId !== offeringId);
         if (kept.length) table[task] = kept; else delete table[task];
         changed = true;
       }
@@ -1236,9 +1216,9 @@ export class Models {
         }
         for (const task of ["image.fast", "image.create", "image.edit"] as const) {
           const e = table[task];
-          if (!isList(e) || !e.some((r) => "offeringId" in r && before.has(r.offeringId))) continue;
+          if (!isList(e) || !e.some((r) => before.has(r.offeringId))) continue;
           const seen = new Set<string>();
-          table[task] = e.map((r) => ("offeringId" in r && before.has(r.offeringId) ? { offeringId: to } : r)).filter((r) => !("offeringId" in r) || (!seen.has(r.offeringId) && !!seen.add(r.offeringId)));
+          table[task] = e.map((r) => (before.has(r.offeringId) ? { offeringId: to } : r)).filter((r) => !seen.has(r.offeringId) && !!seen.add(r.offeringId));
           changed = true;
         }
         return changed;
@@ -1266,29 +1246,26 @@ export class Models {
 
   /**
    * The text library: one entry per model with its copies on every endpoint,
-   * the groups they're in, and whether the user starred it. Search matches
-   * names and raw names; filters by kind, endpoint, capability, groups only.
+   * and whether the user starred it. Search matches names and raw names;
+   * filters by kind, endpoint and capability.
    * Starred entries come first. Image recipes are in the image library.
    */
-  textLibrary(userId: string, q: { search?: string; kind?: "cloud" | "local"; endpointId?: string; capability?: "tools" | "vision" | "embedding" | "image" | "transcribe" | "speak"; groupsOnly?: boolean; offset?: number; limit?: number } = {}): { total: number; entries: LibraryEntry[] } {
+  textLibrary(userId: string, q: { search?: string; kind?: "cloud" | "local"; endpointId?: string; capability?: "tools" | "vision" | "embedding" | "image" | "transcribe" | "speak"; offset?: number; limit?: number } = {}): { total: number; entries: LibraryEntry[] } {
     const c = this.catalog(userId);
     const starred = this.starredIds(userId);
-    const inGroups = new Map<string, string[]>();
-    for (const g of c.groups.values()) for (const m of g.members) inGroups.set(m, [...(inGroups.get(m) ?? []), g.id]);
     const entries = new Map<string, LibraryEntry>();
     const measured = this.speedsByOffering(userId);
     for (const o of c.offerings.values()) {
       if (o.recipe) continue;
       const ep = c.endpoints.get(o.endpointId)!;
       const id = copyIdentity(o);
-      const e = entries.get(id.key) ?? { key: id.key, name: id.name, ...(id.base ? { base: id.base } : {}), starred: false, copies: [], groups: [] };
+      const e = entries.get(id.key) ?? { key: id.key, name: id.name, ...(id.base ? { base: id.base } : {}), starred: false, copies: [] };
       e.copies.push({
         offeringId: o.id, label: labelOf(ep, o), rawName: o.modelId, endpointId: ep.id, endpointName: ep.name, kind: ep.kind, shared: ep.shared,
         status: o.status, downloaded: !!o.downloaded, capabilities: Object.fromEntries(CAPABILITIES.filter((k) => o[k] !== undefined).map((k) => [k, o[k]])) as Capabilities,
-        groups: inGroups.get(o.id) ?? [], ...(id.flagged ? { flagged: id.flagged } : {}), ...(o.size ? { size: o.size } : {}),
+        ...(id.flagged ? { flagged: id.flagged } : {}), ...(o.size ? { size: o.size } : {}),
         ...(measured.get(o.id) ? { speed: measured.get(o.id) } : {}),
       });
-      for (const g of inGroups.get(o.id) ?? []) if (!e.groups.includes(g)) e.groups.push(g);
       if (starred.has(o.id)) e.starred = true;
       entries.set(id.key, e);
     }
@@ -1298,7 +1275,6 @@ export class Models {
       if (q.kind && !e.copies.some((x) => x.kind === q.kind)) return false;
       if (q.endpointId && !e.copies.some((x) => x.endpointId === q.endpointId)) return false;
       if (q.capability && !e.copies.some((x) => x.capabilities[q.capability!])) return false;
-      if (q.groupsOnly && !e.groups.length) return false;
       return true;
     }).sort((a, b) => Number(b.starred) - Number(a.starred) || a.name.localeCompare(b.name));
     const offset = Math.max(0, q.offset ?? 0);
@@ -1381,7 +1357,7 @@ export class Models {
 
   /**
    * A host's downloads. A download that finished since the last look is read
-   * as a new offering at once, and the group suggestions pick it up.
+   * as a new offering at once.
    */
   async downloads(actor: User, hostId: string): Promise<{ downloads: { id: string; state: string }[] }> {
     const ep = this.manageable(actor, hostId);
@@ -2287,120 +2263,11 @@ export class Models {
       .map((x) => ({ offeringId: x.id }));
   }
 
-  // --- Groups ---
-
-  /** The user's own groups, then the shared ones. */
-  groups(userId: string): Group[] {
-    return [...this.catalog(userId).groups.values()];
-  }
-
-  group(userId: string, id: string): Group | undefined {
-    return this.catalog(userId).groups.get(id);
-  }
-
-  /**
-   * Declares offerings from different endpoints the same model, in order.
-   * A shared group (administrators only) takes shared offerings only.
-   */
-  addGroup(actor: User, input: { name: string; members: string[] }, opts: { shared?: boolean } = {}): Group {
-    const members = this.checkMembers(actor.id, input.members, !!opts.shared);
-    const name = checkGroupName(input.name);
-    const id = randomUUID();
-    this.place(actor, !!opts.shared, (db) => {
-      db.prepare("INSERT INTO model_groups (id, name, members, created_at) VALUES (?, ?, ?, ?)").run(id, name, JSON.stringify(members), new Date().toISOString());
-    });
-    if (!opts.shared) this.withUser(actor.id, (db) => this.index(actor.id, db));
-    return this.group(actor.id, id)!;
-  }
-
-  /** Renames a group, or reorders, adds or removes its members. */
-  editGroup(actor: User, id: string, change: { name?: string; members?: string[] }): Group {
-    const g = this.group(actor.id, id);
-    if (!g) throw new NoModel(`no group ${id}`);
-    const members = change.members && this.checkMembers(actor.id, change.members, g.shared);
-    const name = change.name === undefined ? g.name : checkGroupName(change.name);
-    this.place(actor, g.shared, (db) => {
-      db.prepare("UPDATE model_groups SET name = ?, members = ? WHERE id = ?").run(name, JSON.stringify(members ?? g.members), id);
-    });
-    if (!g.shared) this.withUser(actor.id, (db) => this.index(actor.id, db));
-    return this.group(actor.id, id)!;
-  }
-
-  /** Undoes a group. Lists that named it drop it, through a tombstone like a removed model. */
-  removeGroup(actor: User, id: string): void {
-    const g = this.group(actor.id, id);
-    if (!g) throw new NoModel(`no group ${id}`);
-    this.retire(actor, g.shared, () => [[id, null]], (db) => { db.prepare("DELETE FROM model_groups WHERE id = ?").run(id); });
-  }
-
-  /**
-   * A group's members side by side, with warnings where they differ in a way
-   * that matters: kind, context window, tools, vision, thinking, or a member
-   * that is missing, gone or on a stale endpoint.
-   */
-  groupDetail(userId: string, id: string): { group: Group; members: (Offering & { label: string; kind: "cloud" | "local"; stale: boolean })[]; warnings: string[] } {
-    const c = this.catalog(userId);
-    const group = c.groups.get(id);
-    if (!group) throw new NoModel(`no group ${id}`);
-    const members = group.members.flatMap((m) => {
-      const o = c.offerings.get(m);
-      if (!o) return [];
-      const ep = c.endpoints.get(o.endpointId)!;
-      return [{ ...o, label: labelOf(ep, o), kind: ep.kind, stale: ep.stale }];
-    });
-    const warnings: string[] = [];
-    const differ = (what: string, f: (m: (typeof members)[number]) => unknown) => {
-      if (new Set(members.map((m) => JSON.stringify(f(m) ?? null))).size > 1) warnings.push(`Its copies differ in ${what}.`);
-    };
-    if (new Set(members.map((m) => m.kind)).size > 1) warnings.push("It mixes local and cloud copies, so as a whole it can only be used in a general preset or a Custom column; elsewhere only the copies of the right kind are used.");
-    differ("context window", (m) => m.contextWindow);
-    differ("tool support", (m) => m.tools);
-    differ("vision", (m) => m.vision);
-    differ("thinking", (m) => m.reasoning);
-    for (const m of members) {
-      if (m.status !== "listed") warnings.push(`${m.label} is ${m.status}.`);
-      if (m.stale) warnings.push(`${m.label}'s endpoint hasn't answered for ${STALE_DAYS} days.`);
-    }
-    if (!members.length) warnings.push("It has no members left.");
-    return { group, members, warnings };
-  }
-
-  /**
-   * Suggested groups, never made automatically: copies on different
-   * endpoints of the same kind with the same file checksum (strong) or the
-   * same name (weak), not already grouped together.
-   */
-  groupSuggestions(userId: string): { name: string; members: string[]; strength: "strong" | "weak" }[] {
-    const c = this.catalog(userId);
-    const live = [...c.offerings.values()].filter((o) => o.status !== "gone" && !c.endpoints.get(o.endpointId)!.stale);
-    const out: { name: string; members: string[]; strength: "strong" | "weak" }[] = [];
-    const covered = (ids: string[]) => [...c.groups.values()].some((g) => ids.every((id) => g.members.includes(id)));
-    const bucket = (key: (o: Offering) => string | undefined, strength: "strong" | "weak") => {
-      const by = new Map<string, Offering[]>();
-      for (const o of live) {
-        const k = key(o);
-        if (!k) continue;
-        const b = `${c.endpoints.get(o.endpointId)!.kind}\u0000${k}`;
-        by.set(b, [...(by.get(b) ?? []), o]);
-      }
-      for (const list of by.values()) {
-        // One copy per endpoint: the first.
-        const one = list.filter((o, i) => list.findIndex((x) => x.endpointId === o.endpointId) === i);
-        const ids = one.map((o) => o.id);
-        if (one.length > 1 && !covered(ids) && !out.some((s) => ids.every((id) => s.members.includes(id)))) out.push({ name: baseName(one[0]!.modelId), members: ids, strength });
-      }
-    };
-    bucket((o) => o.digest, "strong");
-    // Same entry in the library, never a flagged or separated copy: a finetune is never suggested for its base's group.
-    bucket((o) => { const id = copyIdentity(o); return id.flagged || id.key.startsWith("copy:") ? undefined : id.key; }, "weak");
-    return out;
-  }
-
   // --- Clean up, redirects and tombstones ---
 
   /**
-   * Stale endpoints, gone models and empty groups this user can see, with
-   * where their own lists (and shared groups) use them and how many other
+   * Stale endpoints and gone models this user can see, with
+   * where their own lists use them and how many other
    * users' lists do.
    */
   cleanup(userId: string): CleanupItem[] {
@@ -2408,7 +2275,7 @@ export class Models {
     const uses = this.uses(userId);
     for (const [id, list] of collectRefs(this.self())) uses.set(id, [...(uses.get(id) ?? []), ...list]);
     const others = (ids: string[]) => {
-      const shared = ids.filter((id) => c.endpoints.get(c.offerings.get(id)?.endpointId ?? "")?.shared || c.groups.get(id)?.shared);
+      const shared = ids.filter((id) => c.endpoints.get(c.offerings.get(id)?.endpointId ?? "")?.shared);
       if (!shared.length) return 0;
       return (this.self().prepare(`SELECT count(DISTINCT user) AS n FROM shared_refs WHERE user != ? AND ref IN (${shared.map(() => "?").join(",")})`)
         .get(userId, ...shared) as { n: number }).n;
@@ -2428,16 +2295,12 @@ export class Models {
         ...(same ? { suggestion: { offeringId: same.offeringId, label: this.label(userId, same.offeringId)! } } : {}),
       });
     }
-    for (const group of c.groups.values()) {
-      if (group.members.length) continue;
-      items.push({ group, label: this.label(userId, group.id)!, usedIn: uses.get(group.id) ?? [], otherUsers: others([group.id]) });
-    }
     return items;
   }
 
   /**
    * Replaces a model everywhere: it is deleted, and a redirect sends every
-   * list and group that named it to the replacement. The replacement must be
+   * list that named it to the replacement. The replacement must be
    * of the same kind, and for a shared model, shared too.
    */
   replace(actor: User, fromId: string, toId: string): void {
@@ -2451,7 +2314,7 @@ export class Models {
     this.retire(actor, from.endpoint.shared, () => [[fromId, toId]], (db) => { db.prepare("DELETE FROM offerings WHERE id = ?").run(fromId); });
   }
 
-  /** Removes a model, a switched-off one included. A tombstone makes every list and group that named it drop it. */
+  /** Removes a model, a switched-off one included. A tombstone makes every list that named it drop it. */
   removeOffering(actor: User, offeringId: string): void {
     const o = this.offeringOrOff(actor.id, offeringId);
     if (!o) throw new NoModel(`no model ${offeringId}`);
@@ -2508,7 +2371,7 @@ export class Models {
 
   /**
    * Housekeeping, run nightly: removes gone models nothing refers to. For a
-   * shared model that means no user's lists and no shared group name it,
+   * shared model that means no user's lists name it,
    * which needs every user to have been indexed; a user's own gone models go
    * while they are unlocked. A shared model gone for SHARED_GONE_DAYS goes
    * even while lists name it, leaving a tombstone that locked users' lists
@@ -2521,8 +2384,8 @@ export class Models {
     if (expired.length) this.retireShared(() => expired.map((id) => [id, null]), (db) => { for (const id of expired) db.prepare("DELETE FROM offerings WHERE id = ?").run(id); });
     const allIndexed = this.users.all().every((u) => self.prepare("SELECT 1 FROM shared_refs_indexed WHERE user = ?").get(u.id));
     if (allIndexed) {
-      const inGroups = collectRefs(self);
-      for (const r of gone(self)) if (!inGroups.has(r.id) && !self.prepare("SELECT 1 FROM shared_refs WHERE ref = ?").get(r.id)) self.prepare("DELETE FROM offerings WHERE id = ?").run(r.id);
+      const named = collectRefs(self);
+      for (const r of gone(self)) if (!named.has(r.id) && !self.prepare("SELECT 1 FROM shared_refs WHERE ref = ?").get(r.id)) self.prepare("DELETE FROM offerings WHERE id = ?").run(r.id);
     }
     // After the shared models are pruned, so their settings, and users' layers over them, go the same night.
     self.prepare("DELETE FROM offering_settings WHERE offering NOT IN (SELECT id FROM offerings)").run();
@@ -3005,15 +2868,12 @@ export class Models {
    * otherwise), following `same` one level. A task with neither uses the
    * chat list, except embeddings and images.
    *
-   * Groups expand in place into their members. Redirects are followed, and a
-   * removed model counts as not there. A model is skipped when it is gone,
+   * A removed model counts as not there. A model is skipped when it is gone,
    * its endpoint is stale or known to be down, or it can't handle the call
    * (tools, context window, images). A general preset mixes freely, each
-   * model marked; in a private or local-only context, a group's cloud
-   * members are skipped and a cloud model named directly throws
+   * model marked; in a private or local-only context a cloud model throws
    * CloudModelForbidden. With Fallback off (`ctx.fallback === false`) only
-   * the list's first entry can answer: a group there keeps its copies, and
-   * nothing after it is tried. With Free models only on, a model whose price
+   * the list's first entry can answer, and nothing after it is tried. With Free models only on, a model whose price
    * is known and isn't free is skipped.
    */
   resolve(task: Task, ctx: CallContext, need: Need = {}, opts: ResolveOptions = {}): Resolution {
@@ -3022,21 +2882,16 @@ export class Models {
     const listed = this.listFor(task, ctx, c);
     if (!listed && !need.first?.length && !need.after?.length) throw new NoModel(`no model is set for ${TASK_NAMES[task]} in ${this.columnName(ctx)}`);
     const found = { source: "column" as const, profile: "Custom", ...listed, list: [...(need.first ?? []).map((offeringId) => ({ offeringId })), ...need.only ? [] : [...listed?.list ?? [], ...(need.after ?? []).map((offeringId) => ({ offeringId }))]] };
-    const candidates: { id: string; grouped: boolean }[] = [];
     const cut = ctx.fallback === false && found.list.length > 1;
-    for (const ref of cut ? found.list.slice(0, 1) : found.list) {
-      if ("offeringId" in ref) candidates.push({ id: ref.offeringId, grouped: false });
-      else for (const m of c.groups.get(ref.groupId)?.members ?? []) { const id = this.follow(m); if (id) candidates.push({ id, grouped: true }); }
-    }
     const seen = new Set<string>();
-    const unique = candidates.filter((x) => !seen.has(x.id) && !!seen.add(x.id));
+    const unique = (cut ? found.list.slice(0, 1) : found.list).map((ref) => ref.offeringId).filter((id) => !seen.has(id) && !!seen.add(id));
     const skipped: { label: string; reason: string }[] = [];
     const passedOver: { label: string; reason: string }[] = [];
     const freeOnly = this.freeOnly(ctx.userId);
     let away = false;
     let free: { label: string; reason: string } | undefined;
     for (let i = 0; i < unique.length; i++) {
-      const { id, grouped } = unique[i]!;
+      const id = unique[i]!;
       const o = c.offerings.get(id);
       const named = !!need.first?.includes(id);
       if (!o) {
@@ -3047,10 +2902,7 @@ export class Models {
       }
       const ep = c.endpoints.get(o.endpointId)!;
       const label = labelOf(ep, o);
-      if (restricted && ep.kind !== "local") {
-        if (!grouped) throw new CloudModelForbidden(`${label} is a cloud model, and only local models are allowed here`);
-        continue;
-      }
+      if (restricted && ep.kind !== "local") throw new CloudModelForbidden(`${label} is a cloud model, and only local models are allowed here`);
       // Unfit first: a model that couldn't take the call even with its machine up doesn't make the task offline.
       // A model asked for by name answers whatever the tier.
       const unfit = this.unfit(task, o, ep, named ? { ...need, imageTier: undefined } : need);
@@ -3185,7 +3037,7 @@ export class Models {
     if (!listed && !need.first?.length && !need.after?.length) return undefined;
     const found = { source: "column" as const, profile: "Custom", ...listed, list: [...(need.first ?? []).map((offeringId) => ({ offeringId })), ...need.only ? [] : [...listed?.list ?? [], ...(need.after ?? []).map((offeringId) => ({ offeringId }))]] };
     const list = ctx.fallback === false ? found.list.slice(0, 1) : found.list;
-    const ids = list.flatMap(ref => "offeringId" in ref ? [ref.offeringId] : catalog.groups.get(ref.groupId)?.members ?? []);
+    const ids = list.map((ref) => ref.offeringId);
     let passed = false;
     for (const raw of ids) {
       const id = this.follow(raw), offering = id ? catalog.offerings.get(id) : undefined;
@@ -3228,7 +3080,7 @@ export class Models {
   namedImageModels(ctx: CallContext, action: "create" | "edit" | "translate" | "upscale", name: string): { ids: string[]; names: string[]; unable?: string } {
     const task = `image.${action}` as Task, c = this.catalog(ctx.userId);
     const flat = (s: string) => s.toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
-    const order = (this.listFor(task, ctx, c)?.list ?? []).flatMap((r) => "offeringId" in r ? [r.offeringId] : c.groups.get(r.groupId)?.members ?? []);
+    const order = (this.listFor(task, ctx, c)?.list ?? []).map((r) => r.offeringId);
     const reachable = [...c.offerings.values()].flatMap((o) => {
       const ep = c.endpoints.get(o.endpointId);
       return ep && !(isRestricted(ctx) && ep.kind !== "local") ? [{ o, ep }] : [];
@@ -3250,8 +3102,8 @@ export class Models {
   /**
    * The models on a local host a name asks for ("mystria"), for one call, so a recipe on several hosts runs on the one
    * they chose. The host's name matches as a model's does, an exact match winning over a partial one. With `named`
-   * (models asked for by name), those on the host, in their order; without, the models on the tasks' lists (groups
-   * expanded) that are on the host and can do a task, in list order: a model off the lists answers only when asked
+   * (models asked for by name), those on the host, in their order; without, the models on the tasks' lists
+   * that are on the host and can do a task, in list order: a model off the lists answers only when asked
    * for by name. `hosts`: those it matched; `known`: every host with a model for the tasks, for the error the agent reads.
    */
   modelsOnHost(ctx: CallContext, tasks: readonly Task[], host: string, named?: readonly string[]): { ids: string[]; hosts: string[]; known: string[] } {
@@ -3264,13 +3116,13 @@ export class Models {
     const on = exact.length ? exact : want ? eps.filter((ep) => flat(ep.name).includes(want)) : [];
     const ids = new Set(on.map((ep) => ep.id));
     const onHost = (id: string | undefined) => { const o = id ? c.offerings.get(id) : undefined; return !!o && ids.has(o.endpointId) && fits(o, c.endpoints.get(o.endpointId)!); };
-    const listed = tasks.flatMap((t) => (this.listFor(t, ctx, c)?.list ?? []).flatMap((r) => "offeringId" in r ? [r.offeringId] : c.groups.get(r.groupId)?.members ?? []).map((raw) => this.follow(raw)));
+    const listed = tasks.flatMap((t) => (this.listFor(t, ctx, c)?.list ?? []).map((r) => this.follow(r.offeringId)));
     const found = (named ?? listed).filter((id): id is string => onHost(id));
     return { ids: [...new Set(found)], hosts: on.map((ep) => ep.name), known: eps.map((ep) => ep.name) };
   }
 
   /**
-   * The models on the context's Images lists (create, edit and upscale, groups expanded) that can do
+   * The models on the context's Images lists (create, edit and upscale) that can do
    * their list's task, by name in list order: what each does here and, for create and edit, how many
    * reference images it takes (0: none; unknown when its host doesn't say) and the local hosts it is on. For the
    * image tool's description, so the agent names only models and hosts that exist; no model is called.
@@ -3279,18 +3131,16 @@ export class Models {
     const c = this.catalog(ctx.userId), out = new Map<string, { name: string; actions: ("create" | "edit" | "translate" | "upscale")[]; references?: number; hosts: string[] }>();
     for (const [action, task] of [["create", "image.fast"], ["create", "image.create"], ["edit", "image.edit"], ["translate", "image.translate"], ["upscale", "image.upscale"]] as const) {
       for (const ref of this.listFor(task, ctx, c)?.list ?? []) {
-        for (const raw of "offeringId" in ref ? [ref.offeringId] : c.groups.get(ref.groupId)?.members ?? []) {
-          const id = this.follow(raw), o = id ? c.offerings.get(id) : undefined, ep = o && c.endpoints.get(o.endpointId);
-          if (!o || !ep || (isRestricted(ctx) && ep.kind !== "local") || this.unfit(task, o, ep, {})) continue;
-          const name = modelName(o), m = out.get(name) ?? { name, actions: [], hosts: [] };
-          if (!m.actions.includes(action)) m.actions.push(action);
-          if (ep.kind === "local" && !m.hosts.includes(ep.name)) m.hosts.push(ep.name);
-          if (action === "create" || action === "edit") {
-            const takes = ep.kind === "cloud" ? (CLOUD_IMAGE_PROVIDERS[ep.api]?.references ? undefined : 0) : o.references;
-            if (takes !== undefined) m.references = Math.max(m.references ?? 0, takes);
-          }
-          out.set(name, m);
+        const id = this.follow(ref.offeringId), o = id ? c.offerings.get(id) : undefined, ep = o && c.endpoints.get(o.endpointId);
+        if (!o || !ep || (isRestricted(ctx) && ep.kind !== "local") || this.unfit(task, o, ep, {})) continue;
+        const name = modelName(o), m = out.get(name) ?? { name, actions: [], hosts: [] };
+        if (!m.actions.includes(action)) m.actions.push(action);
+        if (ep.kind === "local" && !m.hosts.includes(ep.name)) m.hosts.push(ep.name);
+        if (action === "create" || action === "edit") {
+          const takes = ep.kind === "cloud" ? (CLOUD_IMAGE_PROVIDERS[ep.api]?.references ? undefined : 0) : o.references;
+          if (takes !== undefined) m.references = Math.max(m.references ?? 0, takes);
         }
+        out.set(name, m);
       }
     }
     return [...out.values()];
@@ -3318,7 +3168,7 @@ export class Models {
    */
   private referenceModels(ctx: CallContext, refs: number, task: Task): string[] {
     const c = this.catalog(ctx.userId);
-    return (this.listFor("image.edit", ctx, c)?.list ?? []).flatMap((r) => "offeringId" in r ? [r.offeringId] : c.groups.get(r.groupId)?.members ?? []).filter((raw) => {
+    return (this.listFor("image.edit", ctx, c)?.list ?? []).map((r) => r.offeringId).filter((raw) => {
       const id = this.follow(raw), o = id ? c.offerings.get(id) : undefined, ep = o && c.endpoints.get(o.endpointId);
       return !!o && ep?.kind === "local" && (o.references ?? 0) >= refs && !this.unfit(task, o, ep, {});
     });
@@ -3332,7 +3182,7 @@ export class Models {
    */
   loraModels(ctx: CallContext, task: "image.fast" | "image.create" | "image.edit" | "video", asks: readonly LoraAsk[]): { ids: string[]; names: string[] } {
     const c = this.catalog(ctx.userId);
-    const order = (this.listFor(task, ctx, c)?.list ?? []).flatMap((r) => "offeringId" in r ? [r.offeringId] : c.groups.get(r.groupId)?.members ?? []);
+    const order = (this.listFor(task, ctx, c)?.list ?? []).map((r) => r.offeringId);
     const able = [...c.offerings.values()].filter((o) => {
       const ep = c.endpoints.get(o.endpointId);
       return ep && ep.kind === "local" && o.loras?.length && !this.unfit(task, o, ep, {});
@@ -3415,11 +3265,9 @@ export class Models {
   firstVideoModel(ctx: CallContext): { name: string; longestSeconds?: number; extend: boolean; sound: boolean } | undefined {
     const c = this.catalog(ctx.userId);
     for (const ref of this.listFor("video", ctx, c)?.list ?? []) {
-      for (const raw of "offeringId" in ref ? [ref.offeringId] : c.groups.get(ref.groupId)?.members ?? []) {
-        const id = this.follow(raw), o = id ? c.offerings.get(id) : undefined, ep = o && c.endpoints.get(o.endpointId);
-        if (!o || !ep || this.unfit("video", o, ep, { animate: false }) || this.away(ep, {}, o)) continue;
-        return { name: modelName(o), ...(o.longestSeconds ? { longestSeconds: o.longestSeconds } : {}), extend: !!o.extend, sound: !!o.sound };
-      }
+      const id = this.follow(ref.offeringId), o = id ? c.offerings.get(id) : undefined, ep = o && c.endpoints.get(o.endpointId);
+      if (!o || !ep || this.unfit("video", o, ep, { animate: false }) || this.away(ep, {}, o)) continue;
+      return { name: modelName(o), ...(o.longestSeconds ? { longestSeconds: o.longestSeconds } : {}), extend: !!o.extend, sound: !!o.sound };
     }
     return undefined;
   }
@@ -3876,9 +3724,8 @@ export class Models {
       const table = honored?.entries ?? columnPreset?.entries ?? col.entries;
       const profile = honored?.name ?? columnPreset?.name ?? "Custom";
       const live = (list: ModelRef[] | undefined) => list?.flatMap((r): ModelRef[] => {
-        const id = this.follow(refId(r));
-        if (!id) return [];
-        return "groupId" in r ? (c.groups.has(id) ? [{ groupId: id }] : []) : [{ offeringId: id }];
+        const id = this.follow(r.offeringId);
+        return id ? [{ offeringId: id }] : [];
       });
       const of = (t: Task, threadOverride = true): { list: ModelRef[]; source: "thread" | "preset" | "column"; profile: string } | undefined => {
         const own = threadOverride ? live(ctx.overrides?.[t]) : undefined;
@@ -3897,8 +3744,7 @@ export class Models {
   /**
    * The context Dictation runs in: as given when it has a Dictation list
    * (the thread's or its column's); otherwise made local-only, so the
-   * Private column's list answers and every cloud model, a group's cloud
-   * copy included, is skipped. A cloud model hears a voice only when it was picked.
+   * Private column's list answers and every cloud model is skipped. A cloud model hears a voice only when it was picked.
    */
   dictationContext(ctx: CallContext): CallContext {
     return isRestricted(ctx) || this.listFor("speech.transcribe", ctx) ? ctx : { ...ctx, localOnly: true };
@@ -3974,7 +3820,7 @@ export class Models {
 
   /**
    * Checks a list before it is saved: every entry exists; `kind` local takes
-   * local models only (a group needs a member of it); image and speech tasks
+   * local models only; image and speech tasks
    * take models that can do the job.
    */
   private checkList(userId: string, list: ModelRef[], opts: { kind?: "local"; task: Task }): ModelRef[] {
@@ -3983,26 +3829,15 @@ export class Models {
     const fits = (o: Offering) => (opts.task === "vision" ? !!o.vision : opts.task === "rerank" ? !!o.rerank : creates(opts.task) ? !!o.image : opts.task === "image.edit" ? !!o.edit : opts.task === "image.translate" ? !!o.translates : opts.task === "image.upscale" ? !!o.upscale
       : opts.task === "video" ? !!(o.video || o.animate || o.motion || o.videoEdit) : opts.task === "speech.transcribe" ? !!o.transcribe : opts.task === "speech.speak" ? !!o.speak?.voices.length : true);
     for (const ref of list) {
-      const id = ref && typeof ref === "object" ? refId(ref) : undefined;
-      if (!id || typeof id !== "string") throw new NoModel("a list holds models or groups");
-      if (out.some((r) => refId(r) === id)) continue;
-      if ("groupId" in ref) {
-        const g = c.groups.get(ref.groupId);
-        if (!g) throw new NoModel(`no group ${ref.groupId}`);
-        const members = g.members.map((m) => c.offerings.get(m)).filter((o): o is Offering => !!o);
-        if (opts.kind === "local" && !members.some((o) => c.endpoints.get(o.endpointId)!.kind === "local")) {
-          throw new CloudModelForbidden(`the group ${g.name} has no local copy, and only local models are allowed here`);
-        }
-        if (!members.some(fits)) throw new Error(`no copy in the group ${g.name} can do ${opts.task}`);
-        out.push({ groupId: g.id });
-      } else {
-        const o = c.offerings.get(ref.offeringId);
-        if (!o) throw new NoModel(`no model ${ref.offeringId}`);
-        const ep = c.endpoints.get(o.endpointId)!;
-        if (opts.kind === "local" && ep.kind !== "local") throw new CloudModelForbidden(`${labelOf(ep, o)} is a cloud model, and only local models are allowed here`);
-        if (!fits(o)) throw new Error(`${labelOf(ep, o)} can't do ${opts.task}`);
-        out.push({ offeringId: o.id });
-      }
+      const id = ref && typeof ref === "object" ? ref.offeringId : undefined;
+      if (!id || typeof id !== "string") throw new NoModel("a list holds models");
+      if (out.some((r) => r.offeringId === id)) continue;
+      const o = c.offerings.get(id);
+      if (!o) throw new NoModel(`no model ${id}`);
+      const ep = c.endpoints.get(o.endpointId)!;
+      if (opts.kind === "local" && ep.kind !== "local") throw new CloudModelForbidden(`${labelOf(ep, o)} is a cloud model, and only local models are allowed here`);
+      if (!fits(o)) throw new Error(`${labelOf(ep, o)} can't do ${opts.task}`);
+      out.push({ offeringId: o.id });
     }
     return out;
   }
@@ -4011,7 +3846,7 @@ export class Models {
     this.checkList(userId, [ref], { kind: localOnly ? "local" : undefined, task: "chat" });
   }
 
-  /** Follows redirects. Undefined for a removed model or group. */
+  /** Follows redirects. Undefined for a removed model. */
   private follow(id: string): string | undefined {
     const db = this.self();
     for (let hops = 0; hops < 16; hops++) {
@@ -4030,7 +3865,6 @@ export class Models {
     const read = (db: Db, shared: boolean) => ({
       endpoints: (db.prepare("SELECT * FROM endpoints ORDER BY name").all() as EndpointRow[]).map((r) => toEndpoint(r, shared, now)),
       offerings: (db.prepare("SELECT * FROM offerings ORDER BY model").all() as OfferingRow[]).map((r) => toOffering(r, now)),
-      groups: (db.prepare("SELECT * FROM model_groups ORDER BY name").all() as GroupRow[]).map((r) => toGroup(r, shared)),
     });
     const own = this.withUser(userId, (db) => read(db, false));
     const shared = read(this.self(), true);
@@ -4044,25 +3878,7 @@ export class Models {
       endpoints: new Map([...own.endpoints, ...shared.endpoints].map((e) => [e.id, e])),
       offerings: new Map(all.filter((o) => !o.disabled).map((o) => [o.id, o])),
       disabled: new Map(all.filter((o) => o.disabled).map((o) => [o.id, o])),
-      groups: new Map([...own.groups, ...shared.groups].map((g) => [g.id, g])),
     };
-  }
-
-  /** Members must exist, be on different endpoints, and for a shared group be shared. */
-  private checkMembers(userId: string, members: string[], shared: boolean): string[] {
-    const c = this.catalog(userId);
-    const endpoints = new Set<string>();
-    const out: string[] = [];
-    for (const id of members) {
-      const o = c.offerings.get(id);
-      if (!o) throw new NoModel(`no model ${id}`);
-      const ep = c.endpoints.get(o.endpointId)!;
-      if (shared && !ep.shared) throw new Error("a shared group takes shared models only");
-      if (endpoints.has(ep.id)) throw new Error(`a group holds one copy per endpoint, and ${ep.name} is already in it`);
-      endpoints.add(ep.id);
-      out.push(id);
-    }
-    return out;
   }
 
   /**
@@ -4089,7 +3905,7 @@ export class Models {
     const name = (v: unknown) => {
       const ref = typeof v === "string" ? this.find(userId, v) : undefined;
       if (!ref) throw new NoModel(`no model ${String(v)}; name it as <endpoint>/<model>`);
-      return refId(ref);
+      return ref.offeringId;
     };
     const s = JSON.parse(JSON.stringify(spec ?? {})) as { chain?: { model?: string }[]; council?: { models?: string[] } };
     for (const step of s.chain ?? []) if (step.model) step.model = name(step.model);
@@ -4158,10 +3974,10 @@ export class Models {
     this.index(userId, db);
   }
 
-  /** Records which shared models and groups this user's lists name: shared offerings and groups, and redirected IDs, only. */
+  /** Records which shared models this user's lists name: shared offerings and redirected IDs only. */
   private index(userId: string, db: Db): void {
     const self = this.self();
-    const shared = new Set((self.prepare("SELECT id FROM offerings UNION SELECT id FROM model_groups UNION SELECT from_id FROM offering_redirects").all() as { id: string }[]).map((r) => r.id));
+    const shared = new Set((self.prepare("SELECT id FROM offerings UNION SELECT from_id FROM offering_redirects").all() as { id: string }[]).map((r) => r.id));
     const refs = [...collectRefs(db).keys()].filter((id) => shared.has(id));
     self.transaction(() => {
       self.prepare("DELETE FROM shared_refs WHERE user = ?").run(userId);
@@ -4173,29 +3989,27 @@ export class Models {
     })();
   }
 
-  /** Where this user's own lists use each offering or group. */
+  /** Where this user's own lists use each offering. */
   private uses(userId: string): Map<string, Use[]> {
     return this.withUser(userId, (db) => collectRefs(db));
   }
 
-  /** A model's or group's label as stored in `db`, with `prefix` (`shared.` for self.db). */
+  /** A model's label as stored in `db`, with `prefix` (`shared.` for self.db). */
   private labelIn(db: Db, id: string, prefix = SHARED): string | undefined {
     const o = db.prepare("SELECT e.name, o.model FROM offerings o JOIN endpoints e ON e.id = o.endpoint WHERE o.id = ?").get(id) as { name: string; model: string } | undefined;
-    if (o) return `${prefix}${o.name}/${o.model}`;
-    const g = db.prepare("SELECT name FROM model_groups WHERE id = ?").get(id) as { name: string } | undefined;
-    return g && `the group ${prefix}${g.name}`;
+    return o && `${prefix}${o.name}/${o.model}`;
   }
 
   /**
-   * Retires offerings or groups: `pairs` lists each from → to (null for
+   * Retires offerings: `pairs` lists each from → to (null for
    * removed), then `change` runs in the same transaction. A personal one's
    * owner rewrites their lists at once; a shared one's redirects are followed
    * at once and wait for each user, who rewrites their lists at their next
-   * open. Shared groups are rewritten at once.
+   * open.
    */
   private retire(actor: User, shared: boolean, pairs: (db: Db) => [string, string | null][], change: (db: Db) => void): void {
     if (shared) {
-      if (!this.users.get(actor.id)?.admin) throw new Forbidden("only an administrator can change shared endpoints and groups");
+      if (!this.users.get(actor.id)?.admin) throw new Forbidden("only an administrator can change shared endpoints");
       this.retireShared(pairs, change);
       return;
     }
@@ -4210,7 +4024,7 @@ export class Models {
     });
   }
 
-  /** The shared half of retire: redirects every user's lists catch up with, and shared groups rewritten now. */
+  /** The shared half of retire: redirects every user's lists catch up with. */
   private retireShared(pairs: (db: Db) => [string, string | null][], change: (db: Db) => void): void {
     const self = this.self();
     const users = this.users.all();
@@ -4226,10 +4040,6 @@ export class Models {
       change(self);
       const map = new Map(list);
       moveSettings(self, map);
-      for (const g of self.prepare("SELECT id, members FROM model_groups").all() as { id: string; members: string }[]) {
-        const next = mapMembers(JSON.parse(g.members), map);
-        if (next) self.prepare("UPDATE model_groups SET members = ? WHERE id = ?").run(JSON.stringify(next), g.id);
-      }
     })();
   }
 
@@ -4247,7 +4057,7 @@ export class Models {
 
   private place(actor: User, shared: boolean, fn: (db: Db) => void): void {
     if (!shared) return this.withUser(actor.id, fn);
-    if (!this.users.get(actor.id)?.admin) throw new Forbidden("only an administrator can change shared endpoints and groups");
+    if (!this.users.get(actor.id)?.admin) throw new Forbidden("only an administrator can change shared endpoints");
     fn(this.self());
   }
 }
@@ -4288,12 +4098,6 @@ function checkAddresses(addresses: string[]): string[] {
   if (!list.length) throw new Error("a model host needs at least one address");
   for (const a of list) hostOrigin(a);
   return list;
-}
-
-function checkGroupName(name: string): string {
-  const n = String(name ?? "").trim();
-  if (!n || n.length > 80) throw new Error("a group needs a name of up to 80 characters");
-  return n;
 }
 
 function checkPresetName(name: string): string {

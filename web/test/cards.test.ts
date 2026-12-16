@@ -68,7 +68,7 @@ describe("welcome cards", () => {
         ],
         columns: {
           private: { column: "private", preset: local, fromPreset: null, entries: {} },
-          general: { column: "general", preset: null, fromPreset: null, entries: { chat: { same: "compaction" }, compaction: [{ groupId: "group" }] } },
+          general: { column: "general", preset: null, fromPreset: null, entries: { chat: { same: "compaction" }, compaction: [{ offeringId: "cloud" }] } },
         },
         thinking: "off", fallback: true, readAloudLive: false, freeOnly: false,
       },
@@ -78,7 +78,6 @@ describe("welcome cards", () => {
       ],
       hosts: [{ endpointId: "local-ep", status: { state: "paused" } }],
     } as unknown as ModelsPage;
-    vi.mocked(useLoad).mockReturnValueOnce(loaded([{ id: "group", members: ["cloud"] }]));
     const html = renderToStaticMarkup(createElement(BackendCard, { ctx: { ...ctx, models: { page, error: "", reload: vi.fn(), set: vi.fn() } } }));
     expect(html).toContain('href="#/u/user/models">Models</a>');
     expect(html).toContain('class="facts"');

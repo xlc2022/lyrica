@@ -58,7 +58,7 @@ each version and checks them against the SHA-256 of Civitai. If a model
 needs a Civitai token, put the token in Downloads → Accounts.
 
 **The queue.** Models, **Downloads** shows the queue of each host, with
-Cancel, Clear finished and Add to the group.
+Cancel and Clear finished.
 
 - A download can lose its connection, stall or find a busy server. It then
   tries again automatically from the point where it stopped, for
