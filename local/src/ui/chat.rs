@@ -40,6 +40,8 @@ pub struct ChatView {
     pub queued: Vec<String>,
     /// The operator's message being edited: its record's index and the text.
     pub editing: Option<(usize, String)>,
+    /// The message box's height last frame, kept clear below the messages.
+    pub composer_h: f32,
 }
 
 pub fn new_chat(s: &mut Session) {
@@ -405,7 +407,7 @@ pub fn ui(s: &mut Session, rt: &tokio::runtime::Runtime, waker: &Waker, ui: &mut
     let store = s.store.clone();
     let window = s.conversation().and_then(|r| s.model_entry(&r).and_then(|e| e["contextLength"].as_u64()));
     let v = s.chats.get_mut(id).expect("loaded above");
-    let composer_h = 120.0;
+    let composer_h = v.composer_h.max(120.0);
     let mut open_image: Option<String> = None;
     let mut answer: Option<bool> = None;
     let mut act: Option<Act> = None;
@@ -575,7 +577,15 @@ pub fn ui(s: &mut Session, rt: &tokio::runtime::Runtime, waker: &Waker, ui: &mut
         super::viewer::open(s, &p);
         return;
     }
+    let top = ui.cursor().top();
     composer(s, rt, waker, ui, id, window);
+    let h = ui.cursor().top() - top;
+    if let Some(v) = s.chats.get_mut(id)
+        && (v.composer_h - h).abs() > 0.5
+    {
+        v.composer_h = h;
+        ui.ctx().request_repaint();
+    }
 }
 
 /// What a message's actions asked for.
