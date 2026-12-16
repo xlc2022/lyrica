@@ -226,13 +226,20 @@ export class Runtime {
   }
 
   /** Handles /v1 and the management routes. Returns false for anything else. */
-  async route(req: IncomingMessage, res: ServerResponse, pathname: string, method: string): Promise<boolean> {
+  async route(req: IncomingMessage, res: ServerResponse, pathname: string, method: string, client: string | null = null): Promise<boolean> {
+    if (pathname === "/host/v1/forget" && method === "POST") {
+      if (!client) throw refused("Only a paired client can forget its own work.");
+      onlyFields(await readJson(req), []);
+      sendJson(res, 202, {});
+      this.forget(client).catch((err) => this.log("forget failed", { kind: err instanceof Error ? err.name : "unknown" }));
+      return true;
+    }
     if (pathname === "/v1/models" && method === "GET") {
       sendJson(res, 200, { object: "list", data: this.models.map((m) => ({ id: m.id, object: "model", created: 0, owned_by: "lyrica-host" })) });
       return true;
     }
     if ((pathname === "/v1/chat/completions" || pathname === "/v1/embeddings" || pathname === "/v1/completions") && method === "POST") {
-      await this.proxy(req, res, pathname);
+      await this.proxy(req, res, pathname, client);
       return true;
     }
     if (pathname === "/v1/audio/transcriptions" && method === "POST") {
@@ -244,7 +251,7 @@ export class Runtime {
       return true;
     }
     if (pathname === "/host/v1/koharu/read" && method === "POST") {
-      await this.koharuRead(req, res);
+      await this.koharuRead(req, res, client);
       return true;
     }
     if (pathname === "/host/v1/koharu/letter" && method === "POST") {
@@ -476,7 +483,36 @@ export class Runtime {
     return model;
   }
 
-  private async proxy(req: IncomingMessage, res: ServerResponse, path: string): Promise<void> {
+  /** What each paired client's work left in a server's memory, by its fingerprint: for its forget (API.md, "Forget"). */
+  private readonly left = new Map<string, { models: Set<string>; scans: Set<string> }>();
+
+  private leftBy(client: string) {
+    let l = this.left.get(client);
+    if (!l) this.left.set(client, (l = { models: new Set(), scans: new Set() }));
+    return l;
+  }
+
+  /**
+   * A client's forget: its Headless Koharu scans are dropped, and each text
+   * model that served its chats is unloaded once idle, which empties the
+   * server's prompt caches (llama.cpp's RAM cache has no other way out).
+   */
+  async forget(client: string): Promise<void> {
+    const l = this.left.get(client);
+    this.left.delete(client);
+    if (!l) return;
+    const koharu = this.models.find((m) => m.id === KOHARU_ID);
+    const url = koharu && l.scans.size ? this.scheduler.urlIfLoaded(koharu) : null;
+    if (url) {
+      const body = JSON.stringify({ scans: [...l.scans] });
+      await fetch(`${url}/drop`, { method: "POST", headers: { "content-type": "application/json" }, body }).catch(() => {});
+    }
+    let kept = 0;
+    for (const id of l.models) if (!(await this.scheduler.unloadWhenIdle(id).catch(() => false))) kept++;
+    this.log("forgot", { models: l.models.size, scans: l.scans.size, ...(kept ? { busy: kept } : {}) });
+  }
+
+  private async proxy(req: IncomingMessage, res: ServerResponse, path: string, client: string | null = null): Promise<void> {
     let raw = await readRaw(req);
     let body: { model?: unknown; stream?: unknown; reasoning_effort?: unknown; chat_template_kwargs?: unknown; loras?: unknown };
     try {
@@ -491,6 +527,8 @@ export class Runtime {
     if (body.loras !== undefined) raw = Buffer.from(JSON.stringify(withLoras(JSON.parse(raw.toString("utf8")), model)));
     const started = Date.now();
     const sniffer = new UsageSniffer(body.stream === true);
+    // Embeddings are never cached; a chat or a completion may be.
+    if (client && path !== "/v1/embeddings") this.leftBy(client).models.add(model.id);
     await this.pass(req, res, model, path, raw, "application/json", (chunk) => sniffer.feed(chunk));
     sniffer.done();
     this.count(model.id, {
@@ -551,7 +589,7 @@ export class Runtime {
    * is: a comic's page, whose lines Koharu's OCR reads, or any other picture, whose lines come back with their boxes for the
    * caller to read. The picture goes to the Headless Koharu server as bytes; its answer passes back as is and is never logged.
    */
-  private async koharuRead(req: IncomingMessage, res: ServerResponse): Promise<void> {
+  private async koharuRead(req: IncomingMessage, res: ServerResponse, client: string | null = null): Promise<void> {
     const body = await readJson(req, IMAGE_BASE64 + 4096);
     onlyFields(body, ["image", "as", "recognizer"]);
     const image = inputImage(body.image, "image");
@@ -562,7 +600,18 @@ export class Runtime {
     const started = Date.now();
     // Style detection is the model's setting on this host (`styles`), off by default as in the desktop app.
     const query = new URLSearchParams({ as: body.as, ...(body.recognizer ? { recognizer: body.recognizer } : {}), ...(this.scheduler.settings(model).styles ? { style: "true" } : {}) }).toString();
-    await this.pass(req, res, model, `/read?${query}`, image, "application/octet-stream");
+    // The answer's scan id, for the client's forget: it opens the JSON, so the first chunk holds it.
+    let head = "";
+    await this.pass(req, res, model, `/read?${query}`, image, "application/octet-stream", (chunk) => {
+      if (client && head.length < 256) head += chunk.subarray(0, 256 - head.length).toString("latin1");
+    });
+    const scan = /"scan":"([0-9a-f-]{36})"/.exec(head)?.[1];
+    if (client && scan) {
+      // Headless Koharu keeps at most 8 scans, so older ids name nothing left to drop.
+      const scans = this.leftBy(client).scans;
+      scans.add(scan);
+      if (scans.size > 8) scans.delete(scans.values().next().value!);
+    }
     this.count(model.id, { requests: 1, seconds: (Date.now() - started) / 1000 });
   }
 

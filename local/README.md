@@ -111,10 +111,20 @@ Lyrica Local"):
 | `GET /host/v1/jobs/<token>` | An image job's progress |
 | `POST /host/v1/koharu/read`, `/letter` | Image text translation |
 
-It also calls `POST /host/v1/forget` (erase what a host keeps for it)
-when a chat is deleted, on Lock and on quit; a host without the route
-answers 404, which the client ignores (docs/briefs/local-client.md, "What
-a host keeps").
+### What a host keeps
+
+Nothing of the content on disk: job forms are parsed in memory, ComfyUI's
+input and output are on a tmpfs and blanked after each job, and no host
+log holds prompt or result text. The host keeps the pairing record (the
+client's fingerprint, name, when paired and last seen) and usage counts.
+In memory, a model server's prompt caches hold a chat's tokens after a
+reply, and Headless Koharu keeps a scan for 15 minutes. The client calls
+`POST /host/v1/forget` when a chat is deleted, on Lock and on quit: the
+host unloads each text model that served the client once it is idle,
+which empties those caches, and drops the client's scans (host/API.md,
+"Forget"). A host without the route answers 404, which the client
+ignores. A host's memory can still be swapped to disk if its machine has
+unencrypted swap; that is the host operator's to encrypt.
 
 ## Inside
 
