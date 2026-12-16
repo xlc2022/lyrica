@@ -67,7 +67,8 @@ export function downloadWords(d: HostDownload, host: string, paused = false): {
 } {
   const label = d.path.split("/").pop() || d.path;
   const site = d.copyFrom ? d.copyFrom : d.source === "upload" ? "your computer" : d.source === "url" ? (d.url ? hostname(d.url) : d.path.split("/")[2]) || "a link" : HUB_WORD[d.source];
-  const from = `from ${site} to ${host}`;
+  // A download into an extra models folder names it (the main folder goes unnamed, as on a host with one).
+  const from = `from ${site} to ${host}${d.folder ? ` in ${d.folder}` : ""}`;
   if (isRunning(d)) {
     const phase = d.state === "uploading" && paused ? "Paused" : d.state === "uploading" && d.copyFrom ? "Copying" : d.source === "upload" && d.state === "verifying" ? "Checking the file" : PHASE[d.state as keyof typeof PHASE];
     return {

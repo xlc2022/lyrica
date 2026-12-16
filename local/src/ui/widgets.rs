@@ -132,6 +132,7 @@ pub fn mismatch(ui: &mut Ui, pass: &str, repeat: &str) {
 pub enum Dot {
     Up,
     Away,
+    Info,
     Down,
     Idle,
 }
@@ -142,6 +143,7 @@ pub fn status(ui: &mut Ui, dot: Dot, word: &str) {
     let color = match dot {
         Dot::Up => c.ok,
         Dot::Away => c.warn,
+        Dot::Info => c.info,
         Dot::Down => c.danger,
         Dot::Idle => c.muted,
     };
@@ -211,6 +213,7 @@ pub fn model_select(
     empty: &str,
 ) -> Option<Option<usize>> {
     let qid = ui.make_persistent_id((&salt, "search"));
+    let (placeholder, none) = crate::shared::model_search(choices.len());
     let mut picked = None;
     let open = combo(egui::IdSalt::new(&salt))
         .selected_text(shown)
@@ -221,13 +224,7 @@ pub fn model_select(
             let kept = ui.data(|d| d.get_temp::<String>(qid));
             let mut q = kept.clone().unwrap_or_default();
             if !choices.is_empty() {
-                let f = field(
-                    ui,
-                    &mut q,
-                    &format!("Search {} model{}", choices.len(), if choices.len() == 1 { "" } else { "s" }),
-                    false,
-                    ui.available_width(),
-                );
+                let f = field(ui, &mut q, &placeholder, false, ui.available_width());
                 if kept.is_none() {
                     f.request_focus();
                 }
@@ -249,7 +246,7 @@ pub fn model_select(
             if choices.is_empty() {
                 ui.label(muted(ui, empty));
             } else if !any {
-                ui.label(muted(ui, "No models match."));
+                ui.label(muted(ui, none));
             }
             ui.data_mut(|d| d.insert_temp(qid, q));
             if picked.is_some() {

@@ -269,8 +269,10 @@ function renderHead() {
   $("state").replaceWith(Object.assign(state(word, dot, why), { id: "state" }));
   $("facts").replaceChildren(...facts(
     status.version ? h("span", {}, "version ", h("code", {}, status.version)) : null,
-    h("span", { title: "To change it, run host/install.sh --models /new/path on this machine, or use Edit on this host in Lyrica." }, "models folder ", h("code", {}, status.modelsFolder.path)),
-    h("span", {}, num(size(status.modelsFolder.free)), " free"),
+    ((list) => list.length > 1
+      ? h("span", { title: list.map(folderLine).join("\n") }, "models folders ", h("code", {}, list[0].path), " +", num(list.length - 1))
+      : h("span", { title: status.modelsFoldersSetBy === "nixos" ? NIX_FOLDERS : FOLDER_HOW }, "models folder ", h("code", {}, list[0].path)))(foldersOf()),
+    h("span", {}, num(size(totalFree())), " free"),
     status.backend ? h("span", {}, BACKENDS[status.backend] ?? status.backend) : null,
   ).childNodes);
   const running = status.state === "running";
@@ -282,8 +284,16 @@ function renderHead() {
     ]),
   );
   const problems = status.problems ?? [];
-  $("problems").hidden = !problems.length;
-  $("problems").replaceChildren(...problems.map((p) => h("p", { class: "warn-text" }, p)));
+  const unmounted = foldersOf().filter((f) => f.unmounted);
+  const dups = status.duplicates ?? [];
+  $("problems").hidden = !problems.length && !unmounted.length && !dups.length;
+  $("problems").replaceChildren(...problems.map((p) => h("p", { class: "warn-text" }, p)),
+    ...unmounted.map((f) => h("p", { class: "warn-text" }, "Models folder ", h("code", {}, f.name), " not mounted at ", h("code", {}, f.path), ". Mount the drive, then restart the host.")),
+    // A path two folders hold: the first folder's copy is the one served.
+    ...(dups.length ? [h("p", { class: "warn-text" }, `${dups.length} ${dups.length === 1 ? "file is" : "files are"} in two folders: `,
+      dups[0].folders[0] === "Main" ? "Main" : h("code", {}, dups[0].folders[0]), `'s copy is used, and the other once it goes. Delete one copy${dups.length === 1 ? "" : " of each"}. `,
+      h("button", { type: "button", class: "link", "aria-expanded": String(!!UI.dupsOpen), onclick: () => { UI.dupsOpen = !UI.dupsOpen; render(); } }, UI.dupsOpen ? "Hide files" : "Show files")),
+    UI.dupsOpen ? h("ul", { class: "dups" }, dups.map((d) => h("li", {}, h("code", {}, d.path), " ", h("span", { class: "cap" }, `in ${d.folders.join(" and ")}`)))) : null] : []));
 
   const queue = S.downloads.filter(going).length;
   const current = section();
@@ -339,7 +349,7 @@ function loadingWord(id) {
 }
 
 function overview() {
-  const { gpus: list, servers, modelsFolder } = S.status;
+  const { gpus: list, servers } = S.status;
   const loaded = S.models.filter((m) => m.state === "loaded").length, loading = S.models.filter((m) => m.state === "loading").length;
   const pinned = S.models.filter((m) => m.pinned || m.apiAccess).length, images = S.recipes.filter((r) => r.state === "confirmed").length;
   const used = list.reduce((n, g) => n + g.vram.used, 0), total = list.reduce((n, g) => n + g.vram.total, 0);
@@ -353,7 +363,9 @@ function overview() {
     list.length ? tile(null, "GPU memory", [h("b", {}, size(used).split(" ")[0]), " of ", num(size(total))], plural(list.length, "GPU", "GPUs")) : null,
     tile("#text", "Models", [h("b", {}, String(loaded)), " of ", num(S.models.length), " loaded"],
       dots(pinned ? [num(pinned), " pinned"] : null, loading ? [num(loading), " loading"] : null, plural(images, "image model", "image models"))),
-    tile("#downloads", "Models folder", [h("b", {}, size(modelsFolder.free).split(" ")[0]), " ", num(size(modelsFolder.free).split(" ")[1]), " free"], running ? [num(running), " downloading"] : "no downloads running"));
+    ((folders, free) => tile("#downloads", folders.length > 1 ? "Models folders" : "Models folder", [h("b", {}, free.split(" ")[0]), " ", num(free.split(" ")[1]), " free"],
+      h("span", {}, folders.length > 1 ? h("span", { class: "flist" }, folders.map((f) => h("span", f.unmounted ? { class: "warn-text" } : {}, f.name, " ", ...(f.unmounted ? ["not mounted"] : [num(size(f.free ?? 0)), " free"])))) : null,
+        h("span", {}, running ? [num(running), " downloading"] : "no downloads running"))))(foldersOf(), size(totalFree())));
   if (!list.length) return [head, tiles, h("p", { class: "empty" }, "No GPUs found."), ...cpu(), ...systemRam()];
   return [head, tiles, ...list.map((g) => {
     const allowed = SERVERS.filter(([s]) => servers.includes(s) && g.settings.servers.includes(s)).map(([, l]) => l);
@@ -507,6 +519,7 @@ function textModels() {
         h("div", { class: "name" }, shortName(m.id), m.pinned ? h("span", { class: "pill" }, "pinned") : null,
           m.apiAccess ? h("a", { class: "pill", href: "#api", title: API_SERVES }, "API") : null),
         facts(h("span", {}, KINDS[m.kind] ?? m.kind), h("span", {}, serverName(m)), num(size(m.size)), h("span", {}, where),
+          foldersOf().length > 1 && m.folder ? h("span", {}, "in ", h("code", {}, m.folder)) : null,
           m.capabilities?.speak ? h("span", {}, num(m.capabilities.speak.voices.length), " voices") : null,
           m.contextLength ? h("span", {}, num(m.contextLength), " context") : null,
           m.stretch ? h("span", {}, "stretch ×", num(m.stretch)) : null,
@@ -531,13 +544,13 @@ function textModels() {
 }
 
 /** Downloads a starter's files at its pinned revision (host/src/text-starters.ts). */
-const getStarter = (s) => post(`/host/v1/text-starters/${encodeURIComponent(s.id)}/download`, {});
+const getStarter = (s) => post(`/host/v1/text-starters/${encodeURIComponent(s.id)}/download`, withFolder({}));
 
 const STARTER_GROUPS = { chat: "Chat", embedding: "Embedding", speak: "Voice", transcribe: "Voice" };
 
 /** The text starters the host lists for its servers (host/API.md, "Text starters"), as the download page's choices: a model's sizes share a row. */
 function textStarters() {
-  const free = S.status.modelsFolder.free;
+  const free = freeFor(pickedFolder());
   return S.textStarters.map((s) => {
     const kinds = [KINDS[s.kind], s.vision ? "vision" : null];
     const installed = s.state !== "available";
@@ -926,7 +939,7 @@ function translationGroup() {
 
 /** The host's starter recipes, as the download page's choices: a model's variants share a row. */
 function imageStarters() {
-  const free = S.status.modelsFolder.free;
+  const free = freeFor(pickedFolder());
   return S.starters.map((s) => {
     const lacks = s.parts.filter((p) => !p.present);
     const bytes = lacks.reduce((n, p) => n + (p.size ?? 0), 0);
@@ -937,7 +950,7 @@ function imageStarters() {
       facts: [...does, s.useFor, plural(s.parts.length, "part", "parts"), lacks.length ? [num(size(bytes)), " to download"] : "every part is on this host"],
       pill: here ? h("span", { class: "pill" }, "existing") : bytes > free ? h("span", { class: "pill warn", title: `${size(bytes)} to download, ${size(free)} free.` }, "not enough space") : null,
       off: here || bytes > free,
-      get: () => post(`/host/v1/starters/${s.id}/install`),
+      get: () => post(`/host/v1/starters/${s.id}/install`, withFolder({})),
     };
   });
 }
@@ -1003,6 +1016,40 @@ function starterPicker(kind, all) {
   ];
 }
 
+/* ---- Models folders (docs/briefs/models-folders.md): the main one, "Main", and extra ones on other drives, read as one ---- */
+
+/** Every models folder, the main one first; a host from before several folders reports the main one alone. */
+const foldersOf = () => S.status.modelsFolders?.length ? S.status.modelsFolders : [{ name: "Main", path: S.status.modelsFolder.path, free: S.status.modelsFolder.free }];
+const mounted = () => foldersOf().filter((f) => !f.unmounted);
+/** Free bytes over the mounted folders, one file system counted once. */
+function totalFree() {
+  const disks = new Set();
+  let total = 0;
+  for (const f of mounted()) {
+    if (f.free == null || (f.disk !== undefined && disks.has(f.disk))) continue;
+    if (f.disk !== undefined) disks.add(f.disk);
+    total += f.free;
+  }
+  return total;
+}
+/** What one download can use: the picked folder's free space, or the largest. */
+const freeFor = (folder) => { const list = mounted(); const f = folder && list.find((x) => x.name === folder); return f ? f.free ?? 0 : Math.max(0, ...list.map((x) => x.free ?? 0)); };
+/** The picked folder while it is mounted; otherwise none, which means the most free space. */
+const pickedFolder = () => (UI.folder && mounted().some((f) => f.name === UI.folder) ? UI.folder : undefined);
+const withFolder = (body) => (pickedFolder() ? { ...body, folder: pickedFolder() } : body);
+const folderLine = (f) => `${f.name}  ${f.path}  ${f.unmounted ? "not mounted" : `${size(f.free ?? 0)} free`}`;
+const FOLDER_HOW = "To change them, run host/install.sh --models <folder> --models-extra <name>=<folder> on this machine, or use Edit on this host in Lyrica.";
+const NIX_FOLDERS = "Set by services.lyrica-host.modelsDir and extraModelsDirs on the host.";
+/** Folder: on a host with two or more mounted folders, where a download goes. */
+function folderSelect() {
+  const list = mounted();
+  if (list.length < 2) return null;
+  const select = h("select", { id: "download-folder", onchange: (e) => { UI.folder = e.target.value || undefined; render(); } },
+    h("option", { value: "", selected: !pickedFolder() }, "Most free space"),
+    list.map((f) => h("option", { value: f.name, selected: pickedFolder() === f.name }, `${f.name} · ${size(f.free ?? 0)} free`)));
+  return field("Folder", select);
+}
+
 const hubHeaders = () => ({ ...(S.hub.token ? { "x-hub-token": S.hub.token } : {}) });
 const bound = (key, props = {}) => h("input", { ...props, id: `hub-${key}`, value: S.hub[key], oninput: (e) => (S.hub[key] = e.target.value) });
 
@@ -1012,7 +1059,7 @@ function downloadPage(kind) {
   const pick = ([source, label]) => toggle(`source-${source}`, label, UI.source === source, () => { UI.source = source; hub.listing = null; if (source !== "starters") hub.source = source; });
   const form = UI.source === "starters" ? starterPicker(kind, kind === "text" ? textStarters() : imageStarters())
     : UI.source === "url"
-    ? [h("form", { class: "row", onsubmit: (e) => { e.preventDefault(); act(async () => { await post("/host/v1/downloads", { source: "url", url: hub.url.trim(), ...(hub.sha.trim() ? { sha256: hub.sha.trim() } : {}) }); hub.url = hub.sha = ""; location.hash = "#downloads"; })(); } },
+    ? [h("form", { class: "row", onsubmit: (e) => { e.preventDefault(); act(async () => { await post("/host/v1/downloads", withFolder({ source: "url", url: hub.url.trim(), ...(hub.sha.trim() ? { sha256: hub.sha.trim() } : {}) })); hub.url = hub.sha = ""; location.hash = "#downloads"; })(); } },
       field("Link", bound("url", { type: "url", required: true, placeholder: "https://…/model.gguf" }), "A .gguf or .safetensors file."),
       field("SHA-256", bound("sha", { class: "num" }), "If the page lists one."),
       h("button", { type: "submit", class: "primary" }, "Download"))]
@@ -1021,17 +1068,17 @@ function downloadPage(kind) {
       field("Access token", bound("token", { type: "password", autocomplete: "off" }), "Only for a gated repository. Used for this download, never kept."),
       h("button", { type: "submit", class: "primary" }, "List files"))];
   const listing = UI.source === "starters" ? null : hub.listing;
-  const folder = S.status.modelsFolder;
+  const one = foldersOf().length === 1 ? foldersOf()[0] : null;
   return [
     h("a", { class: "link back", href: kind === "text" ? "#text" : "#images" }, icon("right"), kind === "text" ? "Text models" : "Image models"),
-    sectionHead(h("h2", {}, kind === "text" ? "Download text model" : "Download image model"), facts(h("span", {}, num(size(folder.free)), " free in ", h("code", {}, folder.path)))),
-    h("section", { class: `card download${UI.source === "starters" ? " picking" : ""}` },
+    sectionHead(h("h2", {}, kind === "text" ? "Download text model" : "Download image model"), facts(one ? h("span", {}, num(size(one.free)), " free in ", h("code", {}, one.path)) : h("span", {}, num(size(totalFree())), " free in ", num(mounted().length), " folders"))),
+    h("section", { class: `card download${UI.source === "starters" ? " picking" : ""}` }, folderSelect(),
       h("div", { class: "seg", role: "group", "aria-label": "Source" }, [["starters", kind === "text" ? "Starters" : "Starter recipes"], ["huggingface", "Hugging Face"], ["modelscope", "ModelScope"], ["url", "Link"]].map(pick)), form),
     listing ? h("div", { class: "section-head" }, h("h3", {}, h("code", {}, listing.repo)), h("span", { class: "facts" }, "revision ", h("code", {}, listing.revision.slice(0, 12)))) : null,
     listing ? h("ul", { class: "list" }, listing.files.length ? listing.files.map((f) =>
       h("li", {}, h("div", { class: "main" }, h("div", { class: "name" }, h("code", {}, f.path)), facts(num(size(f.size)))),
         h("div", { class: "actions" }, !f.allowed ? h("span", { class: "facts" }, f.reason) : f.present ? state("Here", "up") : !f.fits ? h("span", { class: "pill warn" }, "too big for the free space")
-          : button("Download", () => fetch("/host/v1/downloads", { method: "POST", headers: { "content-type": "application/json", ...hubHeaders() }, credentials: "same-origin", body: JSON.stringify({ source: hub.source, repo: listing.repo, revision: listing.revision, files: [f.path] }) })
+          : button("Download", () => fetch("/host/v1/downloads", { method: "POST", headers: { "content-type": "application/json", ...hubHeaders() }, credentials: "same-origin", body: JSON.stringify(withFolder({ source: hub.source, repo: listing.repo, revision: listing.revision, files: [f.path] })) })
             .then((r) => r.json().then((b) => (r.ok ? b : Promise.reject(new Error(b.error?.message)))))))))
       : h("li", { class: "empty" }, "No files.")) : null,
   ];
@@ -1057,7 +1104,7 @@ function downloadsSection() {
   const clear = () => Promise.all(finished.map((d) => api(`/host/v1/downloads/${encodeURIComponent(d.id)}`, { method: "DELETE" })));
   const part = (label, list) => (list.length ? h("ul", { class: "list" }, h("li", { class: "eyebrow part" }, label), list.map(downloadRow)) : null);
   return [
-    sectionHead(h("h2", {}, "Downloads"), facts(h("span", {}, num(running.length), " running"), h("span", {}, num(finished.length), " finished"), h("span", {}, num(size(S.status.modelsFolder.free)), " free")),
+    sectionHead(h("h2", {}, "Downloads"), facts(h("span", {}, num(running.length), " running"), h("span", {}, num(finished.length), " finished"), h("span", {}, num(size(totalFree())), " free")),
       h("a", { class: "button", href: "#download-text" }, "Download text model"), h("a", { class: "button", href: "#download-image" }, "Download image model")),
     h("div", { class: "section-head" }, h("h3", {}, "Queue"), finished.length ? h("button", { type: "button", class: "link", onclick: act(clear) }, "Clear finished") : null),
     S.downloads.length ? null : h("ul", { class: "list" }, h("li", { class: "empty" }, "Nothing downloaded yet.")),
@@ -1076,7 +1123,7 @@ function downloadRow(d) {
   let from = SOURCES[d.source] ?? d.source;
   if (d.url) try { from = new URL(d.url).hostname; } catch { /* keeps the source's name */ }
   return h("li", {},
-    h("div", { class: "main" }, h("div", { class: "name" }, h("span", { title: d.url ?? d.path }, d.path.split("/").pop()), from ? h("span", { class: "cap" }, `from ${from}`) : null),
+    h("div", { class: "main" }, h("div", { class: "name" }, h("span", { title: d.url ?? d.path }, d.path.split("/").pop()), from ? h("span", { class: "cap" }, `from ${from}${d.folder ? ` to ${d.folder}` : ""}`) : null),
       moving && pct != null ? h("div", { class: "progress" }, h("span", { style: `width:${pct}%` })) : null,
       facts(word, d.size ? h("span", {}, ...(moving ? [num(size(d.received)), " of "] : []), num(size(d.size))) : null)),
     h("div", { class: "actions" }, button(going(d) ? "Cancel" : "Clear", () => api(`/host/v1/downloads/${encodeURIComponent(d.id)}`, { method: "DELETE" }))),

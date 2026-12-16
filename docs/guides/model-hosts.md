@@ -89,6 +89,8 @@ Tailscale address. See the [pairing protocol](../../host/PAIRING.md).
 
 1. On the dashboard, open **Text models → Download text model**.
    Select a starter that fits the GPU and start the download.
+   A host with [extra models folders](host-installation.md#extra-models-folders)
+   also shows **Folder**. **Most free space** is the default.
    If you already have a GGUF file, copy it into the models directory
    and choose **Scan the folder**.
 2. Wait for the download to finish. Find the model in **Text models**.
@@ -114,10 +116,18 @@ will no longer appear as **Missing**. Other copies stay available.
 
 **Deleting files affects every client that uses this host.** Unpin
 the model or turn off API access for it first. The host unloads the model
-and checks each file against its download record. During verification
-the bar shows the current file and the percentage checked when available.
-If a file is in use or has changed, deletion stops. Files already removed
-stay deleted. Files installed by hand have no delete command.
+and then deletes all of its files. Lyrica does not check the files first.
+A model that you installed by hand can also be deleted. The dialog says
+**Not downloaded by Lyrica** for such a model, because you cannot download
+it again from Lyrica. If a file is in use, deletion stops. Files already
+removed stay deleted, and the error names the remaining files.
+
+**Files outside the `lyrica/` subfolder.** The host deletes these only if
+its updater has the delete function. On an existing host, run
+`host/install.sh` again. On NixOS, rebuild the system. Each folder from the
+models folder down to the file must belong to root or to the owner of the
+models folder. No group or other user can have write access. Otherwise the
+host refuses the delete.
 
 For an image or video recipe, use **Image models → ⋯ → Delete…**.
 Parts used by other recipes stay on disk. For Headless Koharu, use the

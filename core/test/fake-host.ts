@@ -153,8 +153,8 @@ export async function fakeHost(opts: { name?: string; models?: HostModel[]; port
       }
       if (req.method === "POST" && url.pathname === "/host/v1/downloads") {
         tokens.push(req.headers["x-hub-token"] as string | undefined);
-        const body = JSON.parse(raw) as { repo: string; files: string[] };
-        const made = body.files.map((f) => ({ id: randomBytes(4).toString("hex"), path: `lyrica/huggingface/${body.repo}/${f}`, state: "downloading" }));
+        const body = JSON.parse(raw) as { repo: string; files: string[]; folder?: string };
+        const made = body.files.map((f) => ({ id: randomBytes(4).toString("hex"), path: `lyrica/huggingface/${body.repo}/${f}`, state: "downloading", ...(body.folder ? { folder: body.folder } : {}) }));
         downloads.push(...made);
         return json(res, 202, { downloads: made });
       }

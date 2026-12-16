@@ -42,6 +42,8 @@ pub enum Msg {
     Images(images::Msg),
     Translate(translate::Msg),
     PassChanged(Result<(), String>),
+    /// The name of a host unpaired here that couldn't be told.
+    StillPaired(String),
 }
 
 /// Sends a `Msg` and wakes the window.
@@ -357,6 +359,7 @@ impl App {
             Msg::Images(m) => images::handle(s, m),
             Msg::Translate(m) => translate::handle(s, m),
             Msg::PassChanged(r) => settings::pass_changed(s, r),
+            Msg::StillPaired(name) => s.settings.still_paired.push(name),
             Msg::Opened(_) => {}
         }
     }

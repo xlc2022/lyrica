@@ -3,6 +3,7 @@
 //   mutual TLS, pairing, and the dashboard behind its password.
 // - Plain HTTP on 7080 (published on 127.0.0.1:7236): the dashboard at the
 //   machine, accepted only from the address Docker's port publishing uses.
+import { Folders } from "./folders.ts";
 import { readFileSync, statfsSync } from "node:fs";
 import http, { type IncomingMessage, type ServerResponse } from "node:http";
 import https from "node:https";
@@ -42,6 +43,8 @@ export interface HostOptions {
   /** The models folder inside the container, and as the host machine sees it. */
   modelsDir: string;
   modelsHostPath: string;
+  /** Every models folder, the main one first (folders.ts); the main folder alone when left out. */
+  folders?: Folders;
   log: Logger;
   now?: () => number;
 }
@@ -87,6 +90,10 @@ export class Host {
   private readonly isOurs: (name: string) => boolean;
 
   readonly opts: HostOptions;
+  /** The models folders: the runtime's once it runs, else the main folder alone. */
+  get folders(): Folders {
+    return this.runtime?.folders ?? this.opts.folders ?? new Folders([{ name: "Main", dir: this.opts.modelsDir, hostPath: this.opts.modelsHostPath }]);
+  }
   private readonly machine = readMachine();
 
   constructor(opts: HostOptions) {
@@ -239,8 +246,8 @@ export class Host {
     }
     if (pathname === "/host/v1/models-folder" && method === "POST") {
       const body = await readJson(req);
-      onlyFields(body, ["path"]);
-      const update = this.updates.requestModels(body.path);
+      onlyFields(body, ["path", "extra"]);
+      const update = this.updates.requestModels(body.path, body.extra);
       this.opts.log("models folder requested", {});
       return sendJson(res, 202, { update });
     }
@@ -255,8 +262,10 @@ export class Host {
       // Hugging Face's token, when Lyrica sends one, goes only to Hugging Face.
       const t = req.headers["x-hub-token"];
       const token = typeof t === "string" && t ? t : undefined;
+      const body = await readJson(req);
+      onlyFields(body, ["folder"]);
       const files = starterFiles(s, await this.downloads.list("huggingface", s.repo, s.revision, token));
-      const made = files.length ? await this.downloads.request({ source: "huggingface", repo: s.repo, revision: s.revision, files }, token) : { downloads: [] };
+      const made = files.length ? await this.downloads.request({ source: "huggingface", repo: s.repo, revision: s.revision, files, ...(body.folder === undefined ? {} : { folder: body.folder }) }, token) : { downloads: [] };
       this.opts.log("starter downloading", { starter: s.id, files: files.length });
       return sendJson(res, 202, made);
     }
@@ -300,7 +309,11 @@ export class Host {
       ...(this.runtime ? { systemRam: ((r) => ({ ...r, models: r.models.map(named) }))(this.runtime.scheduler.ramStatus()) } : {}),
       problems: [...(this.runtime?.scheduler.problems ?? []), ...(this.images?.problems ?? [])],
       downloads: { active: this.downloads?.active ?? 0 },
+      // The main folder alone, for a lyricad from before modelsFolders; drop it a release later.
       modelsFolder: { path: this.opts.modelsHostPath, free },
+      modelsFolders: this.folders.status(),
+      ...(this.folders.setBy ? { modelsFoldersSetBy: this.folders.setBy } : {}),
+      ...(this.runtime?.duplicates.length ? { duplicates: this.runtime.duplicates } : {}),
       // Only that it is on, and its model: never the key, addresses or certificate.
       apiAccess: this.state.get().apiAccess ? { model: this.state.get().apiAccess!.model } : null,
     };

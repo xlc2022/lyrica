@@ -2,6 +2,7 @@
 // src/Downloads.tsx): the page with its tabs at the left, the area's context, the words for tasks, presets and uses,
 // and a speaking model's Settings drawer.
 import { useEffect, useRef, useState } from "react";
+import SHARED_UI from "./shared.json";
 import { get, put, u, type CallInfo, type HostStatus, type ModelsPage, type ModelUse, type OfferingInfo, type OfferingSettings, type Task } from "./api.ts";
 import { href, type ModelsTab } from "./route.ts";
 import { PageHead, type ShellContext } from "./Shell.tsx";
@@ -31,11 +32,8 @@ const TABS: { tab: ModelsTab; label: string }[] = [
   { tab: "calls", label: "Recent calls" },
 ];
 
-export const TASK_WORD: Record<Task, string> = {
-  chat: "Conversation", "subagent.cheap": "Cheap subagents", "subagent.strong": "Strong subagents", compaction: "Compaction",
-  title: "Titles", watching: "Watching threads", embedding: "Embeddings", rerank: "Reranking", "sleep.tidy": "Sleep: tidy", "sleep.dream": "Sleep: dream", "sleep.wake": "Sleep: wake",
-  vision: "Look at images", "image.fast": "Fast images", "image.create": "Quality images", "image.edit": "Image edits", "image.translate": "Image translation", "image.upscale": "Image upscaling", video: "Videos", "speech.transcribe": "Dictation", "speech.speak": "Read aloud",
-};
+/** Each task's name, shared with Lyrica Local (web/src/shared.json). */
+export const TASK_WORD: Record<Task, string> = SHARED_UI.tasks;
 
 export const GB = 2 ** 30;
 export const gb = (bytes: number) => (bytes / GB).toFixed(1);

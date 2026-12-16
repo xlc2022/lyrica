@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { Downloader } from "../src/fetch/downloads.ts";
+import { MARKER, foldersFromEnv } from "../src/folders.ts";
 import { isPublic } from "../src/fetch/guard.ts";
 import { civitai, huggingFace, modelScope } from "../src/fetch/hubs.ts";
 import { Net } from "../src/fetch/net.ts";
@@ -369,5 +370,50 @@ describe("deleting", () => {
     await d.remove("lyrica/huggingface/org/repo/model-Q4_K_M.gguf");
     expect(existsSync(path)).toBe(false);
     expect(d.record().map((r) => r.path)).toEqual(["lyrica/huggingface/org/repo/config.json"]);
+  });
+});
+
+describe("models folders", () => {
+  /** A main folder and two extras, the second's drive not mounted (no marker); free bytes per folder. */
+  function folders(hub: { base: string; ca: string }, free: Record<string, number>) {
+    const root = mkdtempSync(join(tmpdir(), "lyrica-fetch-folders-"));
+    const data = mkdtempSync(join(tmpdir(), "lyrica-fetch-data-"));
+    for (const d of ["main", "extra/1/lyrica", "extra/2/lyrica"]) mkdirSync(join(root, d), { recursive: true });
+    writeFileSync(join(root, "extra/1/lyrica", MARKER), "/mnt/nvme2/models\n");
+    const set = foldersFromEnv({ MODELS_DIR: join(root, "main"), MODELS_EXTRA: "nvme2=/mnt/nvme2/models:nvme3=/mnt/nvme3/models" }, join(root, "extra"));
+    const net = new Net({ allowed: (a) => a === "127.0.0.1" || a === "::1", ca: hub.ca });
+    const d = new Downloader({ models: join(root, "main"), folders: set, data, net, hubs: { huggingface: huggingFace(net, hub.base), modelscope: modelScope(net, hub.base), civitai: civitai(net, hub.base) }, log: () => {}, free: (dir) => free[dir.slice(root.length + 1)] ?? 0, retryDelays: [10] });
+    return { root, d };
+  }
+
+  it("downloads into the folder with the most free space, or the one named, and deletes it there", async () => {
+    const hub = await fakeHub();
+    const { root, d } = folders(hub, { main: 10 * 1024 ** 3, "extra/1": 50 * 1024 ** 3 });
+    const [named] = await d.request({ source: "huggingface", repo: "org/repo", files: ["config.json"], folder: "Main" });
+    await settle(d);
+    expect(d.shown(d.get(named!.id)!)).not.toHaveProperty("folder");
+    expect(existsSync(join(root, "main/lyrica/huggingface/org/repo/config.json"))).toBe(true);
+
+    const [gguf] = await d.request({ source: "huggingface", repo: "org/repo", files: ["model-Q4_K_M.gguf"] });
+    await settle(d);
+    expect(existsSync(join(root, "extra/1/lyrica/huggingface/org/repo/model-Q4_K_M.gguf"))).toBe(true);
+    expect(d.shown(d.get(gguf!.id)!)).toMatchObject({ state: "done", folder: "nvme2" });
+    expect(d.record().map((r) => r.root)).toEqual([undefined, "/mnt/nvme2/models"]);
+
+    // The same path in another folder would be a duplicate.
+    await expect(d.request({ source: "huggingface", repo: "org/repo", files: ["model-Q4_K_M.gguf"], folder: "Main" })).rejects.toThrow("is already in nvme2");
+    await d.remove("lyrica/huggingface/org/repo/model-Q4_K_M.gguf");
+    expect(existsSync(join(root, "extra/1/lyrica/huggingface/org/repo/model-Q4_K_M.gguf"))).toBe(false);
+  });
+
+  it("never writes into a folder whose drive isn't mounted, or one that doesn't exist", async () => {
+    const hub = await fakeHub();
+    const { d } = folders(hub, { main: 10 * 1024 ** 3, "extra/2": 900 * 1024 ** 3 });
+    await expect(d.request({ source: "huggingface", repo: "org/repo", files: ["model-Q4_K_M.gguf"], folder: "nvme3" })).rejects.toThrow("isn't mounted");
+    await expect(d.request({ source: "huggingface", repo: "org/repo", files: ["model-Q4_K_M.gguf"], folder: "nvme9" })).rejects.toThrow("no models folder named nvme9");
+    // nvme3 reports the most space, but isn't mounted: the download goes elsewhere.
+    const [made] = await d.request({ source: "huggingface", repo: "org/repo", files: ["model-Q4_K_M.gguf"] });
+    expect(made!.root).toBeUndefined();
+    await settle(d);
   });
 });

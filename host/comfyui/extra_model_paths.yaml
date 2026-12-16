@@ -1,8 +1,106 @@
 # Every model type is looked up in the whole models folder, so a recipe's
 # part names are their paths relative to it. SeedVR2 finds its files by name
 # in one folder, which host-api fills with links on the serving volume.
+# The extra models folders (install.sh --models-extra, at most 8) are
+# /models-extra/1 to /8, read the same way; ComfyUI skips those not mounted.
 lyrica:
   base_path: /models
+  checkpoints: .
+  diffusion_models: .
+  unet: .
+  text_encoders: .
+  clip: .
+  vae: .
+  loras: .
+  latent_upscale_models: .
+  frame_interpolation: .
+  clip_vision: .
+lyrica_extra_1:
+  base_path: /models-extra/1
+  checkpoints: .
+  diffusion_models: .
+  unet: .
+  text_encoders: .
+  clip: .
+  vae: .
+  loras: .
+  latent_upscale_models: .
+  frame_interpolation: .
+  clip_vision: .
+lyrica_extra_2:
+  base_path: /models-extra/2
+  checkpoints: .
+  diffusion_models: .
+  unet: .
+  text_encoders: .
+  clip: .
+  vae: .
+  loras: .
+  latent_upscale_models: .
+  frame_interpolation: .
+  clip_vision: .
+lyrica_extra_3:
+  base_path: /models-extra/3
+  checkpoints: .
+  diffusion_models: .
+  unet: .
+  text_encoders: .
+  clip: .
+  vae: .
+  loras: .
+  latent_upscale_models: .
+  frame_interpolation: .
+  clip_vision: .
+lyrica_extra_4:
+  base_path: /models-extra/4
+  checkpoints: .
+  diffusion_models: .
+  unet: .
+  text_encoders: .
+  clip: .
+  vae: .
+  loras: .
+  latent_upscale_models: .
+  frame_interpolation: .
+  clip_vision: .
+lyrica_extra_5:
+  base_path: /models-extra/5
+  checkpoints: .
+  diffusion_models: .
+  unet: .
+  text_encoders: .
+  clip: .
+  vae: .
+  loras: .
+  latent_upscale_models: .
+  frame_interpolation: .
+  clip_vision: .
+lyrica_extra_6:
+  base_path: /models-extra/6
+  checkpoints: .
+  diffusion_models: .
+  unet: .
+  text_encoders: .
+  clip: .
+  vae: .
+  loras: .
+  latent_upscale_models: .
+  frame_interpolation: .
+  clip_vision: .
+lyrica_extra_7:
+  base_path: /models-extra/7
+  checkpoints: .
+  diffusion_models: .
+  unet: .
+  text_encoders: .
+  clip: .
+  vae: .
+  loras: .
+  latent_upscale_models: .
+  frame_interpolation: .
+  clip_vision: .
+lyrica_extra_8:
+  base_path: /models-extra/8
   checkpoints: .
   diffusion_models: .
   unet: .

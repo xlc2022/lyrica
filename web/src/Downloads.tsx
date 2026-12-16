@@ -8,6 +8,7 @@ import { del, get, post, put, u, type DownloadHistory, type HostStatus, type Hub
 import { HistoryHead, HistoryList } from "./History.tsx";
 import { civitaiModel, clearFinished, companionsOf, downloadWords, fileChoices, fileLink, HUB_WORD, isRunning, repoName, resumeProblem, size, speed, speeds, toSend, type HostDownload, type HubFiles } from "./downloads.ts";
 import { Icon } from "./icons.tsx";
+import { freeFor, mountedFolders, totalFree } from "./folders.ts";
 import { canEdit, Frame, hostOf, plural, type MCtx } from "./ModelsFrame.tsx";
 import { cameFrom, go, href, type Route } from "./route.ts";
 import { ErrorText, useAction, useLoad } from "./ui.tsx";
@@ -264,11 +265,28 @@ export function HostField({ hosts, value, onChange }: { hosts: { ep: Endpoint; s
   return (
     <label className="field"><span title={isPaused(chosen) ? "Uses no GPU: runs on a paused host too." : undefined}>Download to</span>
       <select value={value} title={chosen?.modelsFolder.path} onChange={(e) => onChange(e.target.value)}>
-        {hosts.map(({ ep, status }) => <option key={ep.id} value={ep.id}>{ep.name}{isPaused(status) ? " · paused" : ""} · {size(status!.modelsFolder.free)} free</option>)}
+        {hosts.map(({ ep, status }) => <option key={ep.id} value={ep.id}>{ep.name}{isPaused(status) ? " · paused" : ""} · {size(totalFree(status!))} free</option>)}
       </select>
     </label>
   );
 }
+
+/** Folder: which of a host's models folders a download, upload or copy goes into, on a host with two or more mounted ones. */
+export function FolderField({ status, value, onChange }: { status: HostStatus; value?: string; onChange: (folder: string | undefined) => void }) {
+  const list = mountedFolders(status);
+  if (list.length < 2) return null;
+  return (
+    <label className="field"><span>Folder</span>
+      <select value={value ?? ""} onChange={(e) => onChange(e.target.value || undefined)}>
+        <option value="">Most free space</option>
+        {list.map((f) => <option key={f.name} value={f.name}>{f.name} · {size(f.free ?? 0)} free</option>)}
+      </select>
+    </label>
+  );
+}
+
+/** The picked folder while the host still has it mounted; otherwise none, which means the most free space. */
+export const pickedFolder = (status: HostStatus | undefined, folder: string | undefined) => (status && folder && mountedFolders(status).some((f) => f.name === folder) ? folder : undefined);
 
 /** A repository on a hub, looked up on a host: what was typed, and the host's answer for it. */
 export function useLookup(userId: string, hostId: string | undefined, source: Hub | "url") {
@@ -381,8 +399,8 @@ export function uploadProblem(files: File[], free: number, host: string, unfinis
 }
 
 /** Starts each picked file's upload; the sending carries on in the background while the page moves to Downloads. */
-export async function startUploads(userId: string, hostId: string, files: File[]) {
-  for (const f of files) await upload(userId, hostId, f);
+export async function startUploads(userId: string, hostId: string, files: File[], folder?: string) {
+  for (const f of files) await upload(userId, hostId, f, folder);
 }
 
 /** Why a link can't be downloaded, or "" when it can. */
@@ -556,6 +574,8 @@ export function DownloadText({ ctx }: { ctx: MCtx }) {
   const [keep, setKeep] = useState(true);
   const [link, setLink] = useState("");
   const [sha, setSha] = useState("");
+  const [chosenFolder, setFolder] = useState<string>();
+  const folder = pickedFolder(host?.status, chosenFolder);
   const [problem, setProblem] = useState("");
   const [run, busy, error] = useAction();
   const [back] = useState(() => wayBack(href({ page: "models", userId, tab: "downloads" })));
@@ -589,16 +609,16 @@ export function DownloadText({ ctx }: { ctx: MCtx }) {
   const download = () => {
     if (!host) return;
     if (source === "upload") {
-      const why = uploadProblem(files, host.status!.modelsFolder.free, host.ep.name, unfinished);
+      const why = uploadProblem(files, freeFor(host.status!, folder), host.ep.name, unfinished);
       setProblem(why);
-      if (!why) void run(async () => { await startUploads(userId, host.ep.id, files); setFiles([]); ctx.toast(started(files.length === 1 ? files[0]!.name : `${files.length} files`, host.ep.name, true)); });
+      if (!why) void run(async () => { await startUploads(userId, host.ep.id, files, folder); setFiles([]); ctx.toast(started(files.length === 1 ? files[0]!.name : `${files.length} files`, host.ep.name, true)); });
       return;
     }
     if (source === "starters") {
       if (!pickedStarter) { setProblem("No starter chosen."); return; }
       setProblem("");
       void run(async () => {
-        await post(u(userId, "hosts", host.ep.id, "text-starters", pickedStarter.id, "download"), {});
+        await post(u(userId, "hosts", host.ep.id, "text-starters", pickedStarter.id, "download"), folder ? { folder } : {});
         setStarter(undefined);
         starters.reload();
         ctx.models.reload();
@@ -610,15 +630,15 @@ export function DownloadText({ ctx }: { ctx: MCtx }) {
     if (source === "url") {
       const why = linkProblem(link, sha);
       if (why) { setProblem(why); return; }
-      body = { source: "url", url: link.trim(), ...(sha.trim() ? { sha256: sha.trim() } : {}) };
+      body = { source: "url", url: link.trim(), ...(sha.trim() ? { sha256: sha.trim() } : {}), ...(folder ? { folder } : {}) };
     } else {
       const chosen = (offered?.choices ?? []).filter((c) => picked.includes(c.key));
       const total = chosen.reduce((n, c) => n + c.size, 0);
       const why = !found ? "Repository not looked up yet." : !chosen.length ? "No file chosen."
         : found.gated && !saved && !token.trim() ? "Repository needs a token."
-        : total > found.free ? `Not enough space on ${host.ep.name}.` : "";
+        : total > (folder ? freeFor(host.status!, folder) : found.free) ? `Not enough space ${folder ? `in ${folder}` : `on ${host.ep.name}`}.` : "";
       if (why || !found || !chosen.length) { setProblem(why); return; }
-      body = { source, repo: found.repo, files: chosen.flatMap((c) => c.files) };
+      body = { source, repo: found.repo, files: chosen.flatMap((c) => c.files), ...(folder ? { folder } : {}) };
     }
     setProblem("");
     void run(async () => {
@@ -639,6 +659,7 @@ export function DownloadText({ ctx }: { ctx: MCtx }) {
       {host && (
         <div className="card dl-form">
           <HostField hosts={hosts} value={host.ep.id} onChange={setHostId} />
+          <FolderField status={host.status!} value={folder} onChange={setFolder} />
           <div className="seg" role="group" aria-label="Source">
             {(["starters", "huggingface", "modelscope", "url", "upload"] as const).map((s) => (
               <button key={s} type="button" aria-pressed={source === s} onClick={() => { setSource(s); setProblem(""); }}>{s === "starters" ? "Starters" : s === "url" ? "Link" : s === "upload" ? "Upload" : HUB_WORD[s]}</button>
@@ -646,9 +667,9 @@ export function DownloadText({ ctx }: { ctx: MCtx }) {
           </div>
           {source === "starters" ? <>
             <ErrorText error={starters.error} />
-            {starters.data && <TextStarters list={starters.data.starters} picked={starter} setPicked={(id) => { setStarter(id); setProblem(""); }} free={host.status!.modelsFolder.free} />}
+            {starters.data && <TextStarters list={starters.data.starters} picked={starter} setPicked={(id) => { setStarter(id); setProblem(""); }} free={freeFor(host.status!, folder)} />}
           </>
-          : source === "upload" ? <UploadFields files={files} setFiles={(f) => { setFiles(f); setProblem(""); }} free={host.status!.modelsFolder.free} unfinished={unfinished} />
+          : source === "upload" ? <UploadFields files={files} setFiles={(f) => { setFiles(f); setProblem(""); }} free={freeFor(host.status!, folder)} unfinished={unfinished} />
           : source === "url" ? <LinkFields link={link} setLink={(t) => { setLink(t); setProblem(""); }} sha={sha} setSha={setSha} /> : <>
             <RepoField look={look} placeholder={source === "huggingface" ? "unsloth/Qwen3.8-27B-GGUF, or the page's link" : "Qwen/Qwen3.8-27B-GGUF, or the page's link"} />
             {found && offered && <>

@@ -64,7 +64,12 @@ sudo mkdir -p /srv/models && sudo chown "$USER" /srv/models
   `lyrica/` subfolder. Give the same folder to the script.
 - **A shared folder.** The folder can be one that a different program
   already uses, such as the folder of LM Studio. The stack mounts it
-  read-only and writes only into `lyrica/`.
+  read-only and downloads only into `lyrica/`. If you delete a model from
+  Lyrica, the updater deletes its files there as root.
+- **Folders that you cannot use.** The script refuses a system folder, a
+  folder that holds one (such as `/nix` or `/var`), and `/home`, `/srv`,
+  `/opt`, `/mnt` or `/media` itself. Use a subfolder such as
+  `/srv/models`.
 - **A different folder later.** Refer to
   [Operating a host](host-operations.md).
 
@@ -83,6 +88,45 @@ each ComfyUI recipe fails with `prompt_outputs_failed_validation`.
 - If the problem already occurred, restart the containers of the stack:
   `docker restart $(docker ps -q --filter
   label=com.docker.compose.project=lyrica-host)`.
+
+### Extra models folders
+
+A host can read models from up to 8 extra folders, for example on other
+drives. Downloads go to the folder with the most free space, unless you
+select a different **Folder**.
+
+1. Give each folder a name. A name has 1 to 32 characters from `a-z`,
+   `0-9`, `-` and `_`. The name `main` is taken by the models folder.
+2. On Debian, add one `--models-extra NAME=DIR` for each folder:
+
+   ```sh
+   host/install.sh --models /srv/models --models-extra nvme2=/mnt/nvme2/models
+   ```
+
+3. On NixOS, set `services.lyrica-host.extraModelsDirs` and rebuild:
+
+   ```nix
+   services.lyrica-host.extraModelsDirs = [
+     { name = "nvme2"; path = "/mnt/nvme2/models"; }
+   ];
+   ```
+
+4. Check that the dashboard lists each folder.
+
+Obey these rules:
+
+- A path cannot contain `:`, `$`, `#`, quotes or backslashes.
+- Each folder must exist and cannot be inside a different one.
+- A given `--models-extra` list replaces the stored list.
+  `--models-extra ''` removes all extra folders.
+- An existing host must run `install.sh` again (NixOS: rebuild) one time
+  before extra folders work.
+
+**A drive that is not mounted.** The script writes a marker file,
+`lyrica/.lyrica-folder`, into each new folder. If the marker is missing at
+start, the host does not use that folder. Lyrica and the dashboard show
+"Models folder NAME not mounted at PATH". Mount the drive and restart the
+host. On NixOS, Docker waits for these mounts.
 
 ### Network, memory and swap
 
@@ -235,6 +279,7 @@ Use these options for a second run or a run without questions
 | Option | Use |
 |---|---|
 | `--name NAME`, `--lan ADDRESS`, `--models DIR` | The three answers, as flags. |
+| `--models-extra NAME=DIR` | Adds an extra models folder. Repeat it for up to 8 folders. `--models-extra ''` removes them all. Refer to [Extra models folders](#extra-models-folders). |
 | `--tailscale NAME` | Also joins the tailnet as the device `NAME`. Asks one time for an auth key. After the device joins, the script removes the key from `.env` and from the environment of the tailscale container. The device sends no client logs to Tailscale (`TS_NO_LOGS_NO_SUPPORT`), thus Tailscale support cannot read them. |
 | `--no-lan` | Available through Tailscale only (needs `--tailscale`). |
 | `--no-tailscale` | Leaves the tailnet. |
