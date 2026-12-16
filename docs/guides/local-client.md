@@ -75,6 +75,12 @@ of paired servers. To remove it, unpair it in the app or revoke it on the
 dashboard of the host ([Revoke and
 unpair](model-hosts.md#revoke-and-unpair)).
 
+When you delete a chat, lock the app or quit, the app tells each host to
+forget its work. The host then unloads the text models that served the
+app, when they are idle, and deletes its Headless Koharu scans. Thus the
+next request loads the model again. Run **Update…** on each host to get
+this function.
+
 ## Files
 
 - **Import…** seals the plain files that you put into the folder of the
