@@ -993,30 +993,12 @@ export class Scheduler {
   }
 
   /**
-   * Unloads the model once no request runs on it, so its server's memory (a
-   * llama.cpp server's slots and RAM prompt cache, vLLM's prefix cache) goes
-   * with it: a client's forget (API.md, "Forget"). A model not loaded, or
-   * loading afresh, holds nothing to forget. Gives up after `limitMs`.
+   * Erases the prompt slots of a loaded model's server, where the server can
+   * (llama.cpp): a client's forget (API.md, "Forget"). Loads nothing.
    */
-  async unloadWhenIdle(id: string, limitMs = 10 * 60_000): Promise<boolean> {
-    const until = this.now() + limitMs;
-    for (;;) {
-      const l = this.loaded.get(id);
-      if (!l || !l.ready) return true;
-      if (l.active === 0) {
-        // Out of service in this tick: a request that comes while the server
-        // stops waits, as for a load, and loads the model afresh after.
-        l.ready = false;
-        try {
-          await this.unload(l);
-        } finally {
-          this.kick();
-        }
-        return true;
-      }
-      if (this.now() > until) return false;
-      await new Promise((r) => setTimeout(r, 500));
-    }
+  async eraseSlots(id: string): Promise<void> {
+    const l = this.loaded.get(id);
+    if (l?.ready) await this.backend(l.model).eraseSlots?.(l.model);
   }
 
   /** A loaded model's server address, or null: for a call that must not load it. */

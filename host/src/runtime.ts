@@ -493,9 +493,10 @@ export class Runtime {
   }
 
   /**
-   * A client's forget: its Headless Koharu scans are dropped, and each text
-   * model that served its chats is unloaded once idle, which empties the
-   * server's prompt caches (llama.cpp's RAM cache has no other way out).
+   * A client's forget: its Headless Koharu scans are dropped, and the prompt
+   * slots of each llama.cpp model that served its chats are erased. Models
+   * stay loaded; what llama.cpp saved in its RAM prompt cache stays until
+   * newer prompts push it out, and vLLM's prefix cache has no erase.
    */
   async forget(client: string): Promise<void> {
     const l = this.left.get(client);
@@ -507,9 +508,8 @@ export class Runtime {
       const body = JSON.stringify({ scans: [...l.scans] });
       await fetch(`${url}/drop`, { method: "POST", headers: { "content-type": "application/json" }, body }).catch(() => {});
     }
-    let kept = 0;
-    for (const id of l.models) if (!(await this.scheduler.unloadWhenIdle(id).catch(() => false))) kept++;
-    this.log("forgot", { models: l.models.size, scans: l.scans.size, ...(kept ? { busy: kept } : {}) });
+    for (const id of l.models) await this.scheduler.eraseSlots(id).catch(() => {});
+    this.log("forgot", { models: l.models.size, scans: l.scans.size });
   }
 
   private async proxy(req: IncomingMessage, res: ServerResponse, path: string, client: string | null = null): Promise<void> {

@@ -145,7 +145,12 @@ impl Session {
                 let id = m["id"].as_str().unwrap_or("").to_string();
                 out.push(Choice {
                     label: short(&id),
-                    tip: id.clone(),
+                    // A host's forget erases llama.cpp slots; vLLM's prefix cache has no erase (host/API.md, "Forget").
+                    tip: if m["server"] == "vllm" {
+                        format!("{id}\nPrefix cache stays on the host after the chat is deleted.")
+                    } else {
+                        id.clone()
+                    },
                     r: ModelRef { host: fp.clone(), model: id },
                     host: h.host.pin.name.clone(),
                 });

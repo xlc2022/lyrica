@@ -119,6 +119,8 @@ export async function fakeLlamaRouter(loadState = "loaded", opts: { serving?: st
   const memory = new Map<string, { status: string; min?: unknown }>();
   // Each chat request's body, as the router got it.
   const chats: Record<string, unknown>[] = [];
+  // Each slot erase, as "<model> <slot>".
+  const erased: string[] = [];
   const server = http.createServer(async (req, res) => {
     const chunks: Buffer[] = [];
     for await (const c of req) chunks.push(c as Buffer);
@@ -177,11 +179,17 @@ export async function fakeLlamaRouter(loadState = "loaded", opts: { serving?: st
       res.write(`data: ${JSON.stringify({ choices: [], usage, timings })}\n\n`);
       return res.end("data: [DONE]\n\n");
     }
+    const slot = /^\/slots\/(\d+)$/.exec(url.pathname);
+    if (slot && url.searchParams.get("action") === "erase") {
+      if (status.get(body.model) !== "loaded") return json(400, { error: { message: "model not loaded" } });
+      erased.push(`${body.model} ${slot[1]}`);
+      return json(200, { id_slot: Number(slot[1]), n_erased: 7 });
+    }
     if (url.pathname === "/v1/embeddings") return json(200, { data: [{ embedding: [0.1, 0.2] }], usage: { prompt_tokens: 2, total_tokens: 2 } });
     json(404, {});
   });
   await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
-  return { server, status, memory, chats, url: `http://127.0.0.1:${(server.address() as AddressInfo).port}` };
+  return { server, status, memory, chats, erased, url: `http://127.0.0.1:${(server.address() as AddressInfo).port}` };
 }
 
 export const TOKEN = "hf_marker_token_8812";

@@ -170,7 +170,7 @@ describe("routing /v1 to the model servers", () => {
     const scheduler = new Scheduler({ monitor: gpus, backends: { llamacpp, vllm }, state: h.host.state, log });
     h.host.runtime = new Runtime({ scheduler, modelsDir: models, state: h.host.state, log });
     await h.host.runtime.start();
-    return { ...h, me: lyrica(), lines, serving, router, gpus, models, llamacpp };
+    return { ...h, me: lyrica(), lines, serving, router, gpus, models };
   }
 
   async function paired(s: Awaited<ReturnType<typeof stack>>) {
@@ -186,49 +186,29 @@ describe("routing /v1 to the model servers", () => {
     return pair(s.tls, s.me, code);
   }
 
-  it("forgets a client's chats by unloading each model that served them, once idle", async () => {
+  it("forgets a client's chats by erasing the slots of each model that served them, which stays loaded", async () => {
     const s = await stack();
     const pinned = await paired(s);
     const id = "lyrica/huggingface/Qwen/Qwen3-8B-GGUF/Qwen3-8B-Q4_K_M.gguf";
     const forget = () => call({ port: s.tls, path: "/host/v1/forget", method: "POST", identity: s.me, pinned, body: {} });
-    // Nothing served yet: nothing to unload.
+    // Nothing served yet: nothing to erase.
     expect((await forget()).status).toBe(202);
     await call({ port: s.tls, path: "/v1/chat/completions", identity: s.me, pinned, body: { model: id, messages: [{ role: "user", content: MARKER }] } });
-    expect(s.router.status.get(id)).toBe("loaded");
     // Only what the request names is taken: a field is refused.
     expect((await call({ port: s.tls, path: "/host/v1/forget", method: "POST", identity: s.me, pinned, body: { all: true } })).status).toBe(400);
     expect((await forget()).status).toBe(202);
-    await expect.poll(() => s.router.status.get(id)).toBe("unloaded");
-    expect(s.host.runtime!.scheduler.placement(id)).toBeNull();
+    // Its one slot (parallel 1) is erased, and the model stays loaded.
+    await expect.poll(() => s.router.erased).toEqual([`${id} 0`]);
+    expect(s.router.status.get(id)).toBe("loaded");
+    // The preset turns the slot routes on, with saves on the container's tmpfs.
+    expect(readFileSync(join(s.serving, "llamacpp.ini"), "utf8")).toMatch(/\[\*\]\n[^[]*\nslot-save-path = \/tmp\n/);
     // The log says how many, never what.
     await expect.poll(() => s.lines.some((l) => l.includes('"event":"forgot"'))).toBe(true);
     expect(s.lines.join("\n")).not.toContain(MARKER);
-    // Loaded again by the next chat, which a second forget unloads again; a forget after it has nothing left.
-    await call({ port: s.tls, path: "/v1/chat/completions", identity: s.me, pinned, body: { model: id, messages: [{ role: "user", content: "x" }] } });
-    expect(s.router.status.get(id)).toBe("loaded");
+    // A forget with nothing served since erases nothing more.
     await forget();
-    await expect.poll(() => s.router.status.get(id)).toBe("unloaded");
-    // A chat that comes while forget is unloading the model waits for the unload, loads it afresh and gets its whole answer.
-    await call({ port: s.tls, path: "/v1/chat/completions", identity: s.me, pinned, body: { model: id, messages: [{ role: "user", content: "x" }] } });
-    let release!: () => void;
-    const gate = new Promise<void>((r) => (release = r));
-    let unloading = false;
-    const unload = s.llamacpp.unload.bind(s.llamacpp);
-    s.llamacpp.unload = async (...args: Parameters<typeof unload>) => {
-      unloading = true;
-      await gate;
-      return unload(...args);
-    };
-    await forget();
-    await expect.poll(() => unloading).toBe(true);
-    const during = call({ port: s.tls, path: "/v1/chat/completions", identity: s.me, pinned, body: { model: id, messages: [{ role: "user", content: "during" }] } });
-    await new Promise((r) => setTimeout(r, 100));
-    expect(s.router.chats.at(-1)?.messages).not.toEqual([{ role: "user", content: "during" }]);
-    release();
-    const answer = await during;
-    expect(answer.status).toBe(200);
-    expect(answer.body.choices[0].message.content).toBe("echo: during");
-    expect(s.router.status.get(id)).toBe("loaded");
+    await new Promise((r) => setTimeout(r, 50));
+    expect(s.router.erased).toHaveLength(1);
   });
 
   it("loads the model, streams the answer and counts tokens, with no text in logs or on disk", async () => {
