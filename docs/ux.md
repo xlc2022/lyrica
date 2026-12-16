@@ -97,13 +97,20 @@ remove, share or replace data, state the consequence.
   or say what will happen: “This will move the model's files to the
   chosen folder.” A bare “It …” under a question title reads as an answer
   to that question.
+- Never use she, her or another pronoun for the agent. When an actor is
+  needed, use “the agent”, “the server” or “the host”. The installed name
+  belongs where the agent is the thing shown, such as the author of an
+  image, a lock status or a question on a card.
+- Give a state before its effect only when the opposite is unclear
+  (“Off: …”).
 - Keep established names that identify a person or network, including
   **Your password**, **Your personas**, **Only you**, **Shared with you**,
   **Waiting on you**, **Your network** and **Outside your network**.
   Wipe memory and Delete user may address the person whose data changes.
 - An error names the problem and any direct fix or limit. Include reasons
   or advice only for possible data loss or data leaving the server.
-  Review every new string, including the dashboard and server errors.
+  Review every new or changed string, including the dashboard and server
+  errors. Strings already in the app change only when their screen does.
 
 | Context | Copy |
 | --- | --- |
