@@ -126,7 +126,9 @@ of the lists.
 **Refused folders.** The updater refuses these folders:
 
 - a folder that is not there
-- a system folder (all of `/var/lib` included)
+- a system folder (all of `/var/lib` included), or a folder that holds one,
+  such as `/nix` or `/var`
+- `/home`, `/srv`, `/opt`, `/mnt` or `/media` itself
 - a folder that contains the files of the host itself
 - a folder that a different user can change
 
