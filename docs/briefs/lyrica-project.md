@@ -257,8 +257,8 @@ characters, the limit on project instructions.
 >
 > **Lyrica Local.** A PR that changes pairing, a host route the desktop
 > client uses, the shared look, a model task or a control the client
-> also has updates the client (or its brief, docs/briefs/local-client.md)
-> in the same PR, or says why it needs nothing.
+> also has updates `local/` (local/README.md) in the same PR, or says
+> why it needs nothing.
 >
 > **UX taste.** Labels are nouns, with no captions; what must stay goes
 > in a tooltip. Numbers are typed, with the max shown. Drawers edit in

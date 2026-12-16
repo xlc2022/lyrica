@@ -193,7 +193,7 @@ in {
     };
   };
 
-  imports = [ ./mcp-nixos-module.nix ];
+  imports = [ ./mcp-nixos-module.nix ./local-client-module.nix ];
 
   config = lib.mkIf cfg.enable {
     services.lyrica-mcp-nixos.enable = lib.mkIf cfg.mcpNixos true;

@@ -554,6 +554,15 @@ Lyrica runs on a mixture of models: DeepSeek 4.1 Flash, GLM 5.3 Flash, Qwen
 - **Local:** through LM Studio or KoboldCpp. The Qwen models and a local
   copy of DeepSeek run there.
 
+**Lyrica Local** (`local/`, [local/README.md](local/README.md)) is a
+second client for model hosts that runs without lyricad: a native Linux
+app with several chats, image making, image text translation and
+commands confined to its own folder. It pairs with each host as lyricad
+does (host/PAIRING.md), calls only the host routes host/API.md marks
+"Used by Lyrica Local", and uses no cloud model, no memory and no other
+network. Everything it keeps is sealed under a passphrase in the folder
+that holds the binary.
+
 ### Endpoints
 
 The user declares a Custom endpoint as **cloud** or **local**. Paired model

@@ -1,0 +1,52 @@
+[package]
+name = "lyrica-local"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+anyhow = "1.0.105"
+argon2 = "0.6.0"
+base64 = "0.23.1"
+cap-std = "4.0.3"
+chacha20poly1305 = { version = "0.11.0", features = ["alloc"] }
+egui = "0.38.1"
+eframe = { version = "0.38.1", default-features = false, features = ["glow", "x11", "wayland", "accesskit", "clipboard"] }
+egui_extras = { version = "0.38.1", default-features = false, features = ["image", "gif", "webp", "svg"] }
+pulldown-cmark = { version = "0.13.6", default-features = false }
+futures = "0.3.34"
+hkdf = "0.13.0"
+hmac = "0.13.0"
+image = { version = "0.25.10", default-features = false, features = ["png", "jpeg", "webp", "gif"] }
+landlock = "0.4.8"
+rand = "0.10.5"
+rcgen = { version = "0.14.12", default-features = false, features = ["aws_lc_rs", "pem"] }
+regex = "1.13.2"
+reqwest = { version = "0.12", default-features = false, features = ["json", "stream", "rustls-tls-manual-roots-no-provider", "multipart"] }
+rustix = { version = "1.1.6", features = ["mount", "thread", "process", "fs", "system"] }
+rustls = { version = "0.23.49", default-features = false, features = ["aws_lc_rs", "prefer-post-quantum", "std"] }
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = "1.0.157"
+sha2 = "0.11.3"
+subtle = "2.6.1"
+tokio = { version = "1.54.2", features = ["rt-multi-thread", "macros", "sync", "time", "net", "io-util"] }
+x509-parser = "0.18.1"
+zeroize = "1.9.2"
+hayro = "0.10.0"
+blitz-dom = { version = "0.3.0-beta.7", default-features = false, features = ["svg"] }
+blitz-html = "0.3.0-beta.7"
+blitz-paint = { version = "0.3.0-beta.7", default-features = false, features = ["svg"] }
+blitz-traits = "0.3.0-beta.7"
+anyrender_vello_cpu = "0.20.0"
+anyrender = "0.16.0"
+parley = { version = "0.14.0", default-features = false, features = ["std"] }
+url = "2"
+bytes = "1"
+pulseaudio = "0.3.2"
+mp4 = "0.14.0"
+openh264 = "0.9.10"
+symphonia = { version = "0.6.1", default-features = false, features = ["aac", "isomp4", "mp3", "flac", "ogg", "vorbis", "pcm", "wav", "opt-simd"] }
+jiff = "0.2"
+
+[dev-dependencies]
+tempfile = "3.27.0"
+tokio-rustls = { version = "0.26.6", default-features = false, features = ["aws_lc_rs"] }
