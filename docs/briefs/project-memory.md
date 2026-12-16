@@ -242,7 +242,27 @@ updates the docs that it makes stale.
 6. **The yardstick again.** Run the evals of part 1 on the result and
    record the numbers here. If the local model does not call `recall`
    after a change of subject, report to the user before any change to
-   recall once.
+   recall once. Then compare automatic recall four ways, with the chat
+   model, the privacy boundaries and the `recall` budget the same in each:
+   search alone, search with the reranker (bar 0.8), and both after the
+   retrieval and packing fixes of the memory review (2026-12-16). A
+   freshness tie-break (for questions about current work, dates or
+   changing plans, never for lasting preferences) is a fifth run only if
+   the four leave room for it. No tags, importance scores or promotion by
+   recall counts. Add cases for short requests, long pasted text,
+   corrections, no match, hits on one page, project isolation, private
+   threads and models that are away. Measure:
+   - whether a useful fact was among the ten candidates, and whether it
+     reached the prompt;
+   - whether the answer was better;
+   - how often an unrelated memory came up on a turn with no match;
+   - characters shown twice (in recall and elsewhere in the prompt);
+   - the judge's outcomes (`details.recalled.judge` of each turn);
+   - p95 time to the first token;
+   - visibility violations, which must be zero.
+   Calibrate a model's bar only on representative cases that the user
+   approves, run locally, with aggregate numbers only. Made-up cases are
+   for correctness.
 
 Parts 3 and 4 can not merge apart, because sleep reads the store. Build
 them as one stack.

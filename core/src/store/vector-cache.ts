@@ -217,10 +217,11 @@ function catchUp(db: Db, path: string, c: Cache): Cache | undefined {
 
 /**
  * The `limit` items nearest `q` (already of length one) by cosine at or
- * above `floor`, from memory; undefined when this pool's vectors can't be
- * held, for the caller to read them from disk instead.
+ * above `floor`, from memory, only of `kinds` when given (before the cut, so
+ * nearer items of another kind never take the places); undefined when this
+ * pool's vectors can't be held, for the caller to read them from disk instead.
  */
-export function nearestInMemory(db: Db, model: string, q: Float32Array, limit: number, floor: number): { id: string; kind: Kind; score: number }[] | undefined {
+export function nearestInMemory(db: Db, model: string, q: Float32Array, limit: number, floor: number, kinds?: readonly Kind[]): { id: string; kind: Kind; score: number }[] | undefined {
   if (db.memory) return undefined;
   const path = db.name;
   const big = tooBig.get(path);
@@ -238,7 +239,7 @@ export function nearestInMemory(db: Db, model: string, q: Float32Array, limit: n
   let worst = -Infinity;
   for (let at = 0; at < c.ids.length; at++) {
     const step = c.scales[at]!;
-    if (!step) continue;
+    if (!step || (kinds && !kinds.includes(c.kinds[at]!))) continue;
     let dot = 0;
     const base = at * c.dim;
     for (let i = 0; i < c.dim; i++) dot += c.codes[base + i]! * q[i]!;

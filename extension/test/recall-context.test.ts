@@ -44,7 +44,8 @@ describe("automatic recall", () => {
     const got = await memorySections(view, "a lighthouse by the railway", { ...ctx, recall: true, reached: (ids) => reached.push(...ids) });
     // The line comes with the lines around it, under its page, so the fact has its subject.
     expect(got.recall).toBe(`[p:the-coast] "The coast"\n- [${before}] The harbour is small\n- [${line}] The lighthouse by the railway is red and white\n- [${after}] The keeper is called Sam\n\n${WORDS_ONLY}`);
-    expect(reached).toEqual([line]);
+    // Every line shown is reached: the hit and the lines around it.
+    expect(reached).toEqual([line, before, after]);
     // Not asked to recall (a later message of the thread): nothing is searched.
     expect((await memorySections(view, "a lighthouse by the railway", { ...ctx, recall: false })).recall).toBeUndefined();
   });

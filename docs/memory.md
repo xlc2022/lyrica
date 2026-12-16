@@ -286,12 +286,27 @@ the first message, so recall runs for it and not for the first message that
 the user sends there later. The agent uses `recall` then.
 
 1. It searches the lines of the scope for the message, by words and by
-   meaning (below). Past messages are not searched.
+   meaning (below). Past messages are not searched. Lines that the prompt
+   already holds whole (the page about the user, the main page of the
+   project) are left out before the search takes its best ones, so they
+   never take the place of a new fact.
 2. With a Reranking model, the model selects the lines that are about the
    message ("Reranking" below).
-3. Each line is shown as its section of its page: the line, and the line
-   before and after it. Lines of one page come as one section, under the
-   title of the page.
+3. Each line is shown on its page, with the line before and after it.
+   Lines of one page come as one section, under the title of the page, in
+   the order of the page. Ranges that touch are merged, and `- …` marks a
+   gap between ranges apart. The pages come in the order of their best
+   hit.
+4. The section fits the `recall` budget (8,000 characters). The hits go in
+   first, the best first; then the lines around them, while there is room.
+   A hit that does not fit is left out whole. Thus no cut drops a chosen
+   fact, and the budget never cuts the section.
+
+The turn message keeps what recall showed, by ID (`details.recalled`: the
+hits as `lines`, the lines around them as `context`, the `pages`, `words`
+for a search by words only, and how the judge took part as `judge`). The
+"Recalled" marker of the thread comes from it: it lists the hits, not the
+lines around them.
 
 After that, the agent looks with its tools. The prompt tells the agent to
 use `recall` before it says that it does not remember.
@@ -312,6 +327,10 @@ A subagent gets `recall` and `read_memory` only.
 against the lines and the logged entries. The row of a line also contains
 the title of its page. Thus a search for the subject finds its lines.
 
+- A query of more than 32 content words searches 32 of them: its quoted
+  words (`"…"`, `` `…` ``, up to 8), its last 16 words, then its first.
+  Thus a question after a long pasted text is still searched. The query
+  by meaning uses the whole message.
 - A thread never finds its own entries that are still in its context
   (`excludeThread`, `keepBefore`).
 - The entries of sleep's own threads and of unlogged threads are never
@@ -357,6 +376,12 @@ first, and an item that shares no word with the question is still found.
 
 - `kinds`, the areas of the scope, `excludeThread` and `hide` apply to the
   two sides.
+- On the side of meaning, only the `kinds` asked for are neighbours: the
+  scan skips the others before it keeps the nearest, in memory and on
+  disk. The search takes the nearest `limit × 8`. When the areas or `hide`
+  leave fewer than `limit`, it takes twice as many, up to `SCAN` (2,000).
+  Thus nearer messages, or lines in another project, never push out a line
+  that fits.
 
 **One model for each index.** Vectors are compared only in one model.
 `putVectors(model, rows)` removes the rows of all other models. Thus a
@@ -429,11 +454,24 @@ A message that nothing is about brings up nothing.
 **The model.** The model is a Qwen3-Reranker, which answers one prompt with
 "yes" or "no" (`core/src/models/rerank.ts`).
 
-- The prompt is that of the model card, with the instruction of Lyrica, the
-  first 2,000 characters of the message and the first 1,500 characters of
-  the memory.
+- The prompt is that of the model card, with the instruction of Lyrica,
+  the message and the first 1,500 characters of the memory. A message of
+  more than 2,000 characters is sent as its first 1,000 and its last 997
+  characters, with `…` between (`judgedMessage`). Thus the request after a
+  long pasted text reaches the judge. Only lines that recall may show are
+  sent.
 - It is sent to `/v1/completions` for one token and its alternatives.
 - The score is p(yes) / (p(yes) + p(no)).
+
+**One failure stops the call.** The model gets four requests at a time.
+At the first error or bad answer, no other request starts, and those under
+way are aborted. Recall then shows its hits as found.
+
+**What the judge did** is kept with the turn as `judge`, IDs and words
+alone: `off` (no Reranking model), `away` (none usable now), `timeout`
+(too slow), `failed` (an error or an answer that is not a verdict) or
+`judged` (its scores chose the hits, also when it chose none). Thus the
+eval can count each case.
 
 **Without a reranker.** The first five hits are shown as found in these
 cases:
@@ -461,7 +499,7 @@ and page, for each hour, in `recalls`:
 
 | Count | When |
 |---|---|
-| `recalled` | Automatic recall brought the memory into a turn. |
+| `recalled` | Automatic recall brought the memory into a turn as a hit, after the budget. The lines shown around it are not counted. |
 | `searched` | A `recall` search found it. |
 | `opened` | `read_memory` opened it fully. |
 
