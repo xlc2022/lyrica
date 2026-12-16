@@ -307,6 +307,7 @@ change.
 | `caddyPackage` | | The Caddy package. |
 | `sandboxPackages` | | The tools that sandboxed commands can use. |
 | `claudeCodePackage` | nixpkgs `claude-code` | The Claude Code package for the Claude plan. |
+| `localClient.enable` | off | The program loader and libraries for the Lyrica Local desktop app ([local-client.md](local-client.md)). |
 
 - **`sandboxPackages`.** NixOS has no `/usr` to share. Thus the module
   builds one directory from this list. By default, the list includes git,
