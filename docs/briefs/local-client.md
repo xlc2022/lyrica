@@ -458,8 +458,7 @@ The operator asked that handoffs and instructions keep the client up to
 date with every change, UI changes included. This brief's PR already adds
 the rule "Keep Lyrica Local in step" to AGENTS.md, the review list in
 docs/workflow.md, the checklist in docs/ux.md §10 and the agent's
-instructions in docs/briefs/lyrica-project.md; until `local/` exists, a
-PR updates this brief instead. The build then makes it concrete:
+instructions in docs/briefs/lyrica-project.md. The build makes it concrete:
 
 - **AGENTS.md**'s rule points at `local/README.md`: a PR that changes anything the client
   depends on updates `local/` in the same PR, or says in its body why
@@ -487,7 +486,7 @@ and the keep-current rule (above); docs/briefs/lyrica-project.md; host/API.md's
 paired client; DESIGN.md, "Models and endpoints", one paragraph on the
 client; docs/ux.md, a short catalogue section for the client's controls;
 docs/guides/, installing and pairing it (the Operator docs thread). This
-brief is deleted when the build merges.
+brief is deleted when the `forget` follow-up merges.
 
 ## Open questions for the operator
 
@@ -497,8 +496,38 @@ brief is deleted when the build merges.
 
 ## Handoff
 
-Done: this brief, reworked on the operator's asks: a native GUI (no
-browser engine), a settings drawer with a model per task, the existing
-design, one binary, everything in the binary's folder. Next: the mockup, the operator's approval, then the
-build on its own branch, then PR review (host boundary, security) and
-UI review.
+Done, on branch `claude/project-thread-38r6hf` (the build PR): `local/`
+with chats, coding with confined commands, Images, Translate, Files and
+the viewer (pictures, SVG, code, Markdown, text, PDF, HTML, clips,
+sound), the sealed store and passphrase change, pairing, Settings; the
+NixOS option `services.lyrica.localClient.enable` (nix-ld libraries); a
+CI job for `local/`; the docs listed above.
+
+Decisions that changed during the build (local/README.md has the
+current state):
+
+- Code colours come from egui's own highlighter with the web's `--hl-*`
+  colours; syntect was dropped.
+- TLS is rustls on aws-lc-rs with post-quantum key exchange
+  (X25519MLKEM768); ring was dropped.
+- Sound plays through a pure-Rust PulseAudio client (PipeWire serves the
+  same socket); cpal was dropped because it links ALSA. The PulseAudio
+  cookie is read before Landlock closes the home folder.
+- Clips decode with OpenH264 built from source, with flushing turned off
+  so clips with B-frames play.
+- No fontconfig: fonts are read directly, IBM Plex from the binary plus
+  the first system CJK font found.
+- Images go to the host as JSON with base64, as lyricad sends them.
+- Commands run through a helper process started before Landlock, so each
+  command gets its own namespaces and Landlock again.
+- The chat loop is the client's own; pi-rust was not needed.
+- The icons pause and mute were added to `web/src/icons.tsx` too, and
+  its comment names the icons the client copies.
+
+Next, in a follow-up PR: the host route `POST /host/v1/forget` (the
+client already calls it on chat delete, Lock and quit, and ignores
+the answer), which erases the llama.cpp slots that served the client
+and its Headless Koharu scans, with host/API.md; and the vLLM tooltip in
+the model picker. It is separate because it is host code and llama.cpp's
+slot use and RAM cache need checking on a real host first. Then a run
+against a real host and the Operator docs guide.

@@ -1,14 +1,17 @@
 # Pairing a model host
 
-How a Lyrica server (`lyricad`) and a model host come to trust each other,
-and how every later connection is checked. Both sides implement exactly this.
+How a client and a model host come to trust each other, and how every
+later connection is checked. The clients are a Lyrica server (`lyricad`)
+and Lyrica Local (local/README.md), a desktop app that pairs on its own.
+Both sides implement exactly this.
 
 ## Keys
 
 - Each side has one long-lived key and a self-signed X.509 certificate for
   it. ECDSA P-256 is recommended; Ed25519 and RSA of 2048 bits or more also
   work. The host makes its own at first start, in its data volume, readable
-  only by its user. `lyricad` keeps one per server in `self.db`.
+  only by its user. `lyricad` keeps one per server in `self.db`; Lyrica
+  Local keeps one in its sealed store.
 - Trust is in the **key**, not the certificate or the address. A side's
   **fingerprint** is the SHA-256 of the DER `SubjectPublicKeyInfo` of the
   certificate it presents, written as 64 lowercase hex characters.
@@ -121,7 +124,7 @@ host proof   an8T3niOqqc4RbFGohVv7KASZd_iq2rLT4l6gaCy_l4
 - The host lists paired clients on its dashboard (name, fingerprint, when
   paired, last seen) and can revoke any of them. Revoking takes effect on
   the next request, including on open connections.
-- A host can be paired with several Lyrica servers.
+- A host can be paired with several clients.
 - A paired client can unpair itself: `DELETE /pair/v1` drops the pin of
   the certificate it presents and answers `200 {}`. A client that isn't
   paired gets the usual `401 unpaired`, which it can read as done. Lyrica

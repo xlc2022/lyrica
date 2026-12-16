@@ -63,6 +63,10 @@
       # The model host's prerequisites (host/README.md, "On NixOS").
       nixosModules.model-host = ./nix/host-module.nix;
 
+      # Lyrica Local's loader and libraries alone, for a desktop that runs no
+      # lyricad (local/README.md). nixosModules.default has the same option.
+      nixosModules.local-client = ./nix/local-client-module.nix;
+
       # mcp-nixos alone, for a machine that only runs the MCP server for the agent
       # (docs/guides/nixos-mcp.md). services.lyrica.mcpNixos runs it beside lyricad.
       nixosModules.mcp-nixos = {
@@ -101,6 +105,7 @@
             {
               services.lyrica.enable = true;
               services.lyrica.mcpNixos = true;
+              services.lyrica.localClient.enable = true;
               boot.loader.grub.enable = false;
               fileSystems."/" = { device = "/dev/null"; fsType = "ext4"; };
               system.stateVersion = "26.05";

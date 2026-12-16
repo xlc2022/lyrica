@@ -121,11 +121,12 @@ One runner runs one job at a time.
 
 | Job | Runs for |
 |---|---|
-| check and e2e | All changes but `docs/` and the top-level Markdown files. `persona/` seeds the persona of Lyrica, thus it counts. |
+| check and e2e | All changes but `docs/`, `local/` and the top-level Markdown files. `persona/` seeds the persona of Lyrica, thus it counts. |
 | nix | The same, less `evals/` and the tests that the flake omits from its source: `web/e2e/` and each `test/` but `core/test/`, which contains the sandbox tests that the job runs. |
 | host-stack | `host/` only |
+| local | `local/` only (Lyrica Local). The other jobs skip a diff that is only `local/`. |
 
-- A change below `.github/`, or a diff that cannot be read, runs all three.
+- A change below `.github/`, or a diff that cannot be read, runs all of them.
 - A last job, `done`, always runs. It passes when none of the other jobs
   failed or was cancelled. Thus each run ends with a real result that
   passed. Before this, a run of only skips never woke the thread that

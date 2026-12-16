@@ -1,6 +1,8 @@
 # Model host API
 
-What a paired Lyrica server can call on a model host. Pairing and the TLS
+What a paired client (lyricad or Lyrica Local, `local/`) can call on a model
+host. Routes and fields Lyrica Local uses say "Used by Lyrica Local"; a
+change to one updates `local/` in the same PR. Pairing and the TLS
 checks are in [PAIRING.md](PAIRING.md); everything here needs a pinned
 client certificate unless it says otherwise.
 
@@ -61,6 +63,8 @@ to 15 minutes, long enough to load a very large model or to wait out
 another recipe's images, and leaves the queue when its client goes.
 
 ## OpenAI-compatible: `/v1`
+
+Used by Lyrica Local (`/v1/chat/completions`, streamed).
 
 Only for a paired client: the dashboard gets `refused`. Passed to the
 server holding the model (llama.cpp for GGUF, vLLM for a safetensors
@@ -179,6 +183,8 @@ load (`too_big`) turns API access off again, with the reason as
 
 ### `GET /host/v1/status`
 
+Used by Lyrica Local.
+
 ```json
 {
   "name": "lyrica-blackwell",
@@ -291,6 +297,8 @@ load (`too_big`) turns API access off again, with the reason as
   that keeps part of itself there also has `ram`.
 
 ### Models
+
+Used by Lyrica Local (`GET /host/v1/models`).
 
 - `GET /host/v1/models`: the text and speech library, `{ "models": [...] }`
   with one entry per model file or folder:
@@ -1109,6 +1117,8 @@ as `{ "parts": [...] }`, each entry like this:
 
 ### Recipes
 
+Used by Lyrica Local (`GET /host/v1/recipes?state=confirmed`).
+
 ```json
 {
   "id": "<uuid>",
@@ -1481,6 +1491,8 @@ results, either way:
 
 ### Making images
 
+Used by Lyrica Local (`create` and `edit`).
+
 All three answer `{ "images": [{ "png": "<base64>", "width": 1024,
 "height": 1024, "seed": 1234 }], "loras": [{ "file": "<path>", "strength":
 0.7 }], "seconds": 6.2, "sampling": { "seconds": 4.8, "steps": 8 } }`.
@@ -1725,6 +1737,8 @@ newer host made, read after a rollback).
 
 ### Headless Koharu
 
+Used by Lyrica Local.
+
 On an NVIDIA host with Headless Koharu's model (`koharu`, kind
 `translate`; host/README.md), at image priority. Both refuse with
 `model_unavailable` while it can't load, and pass the server's own fixed
@@ -1803,6 +1817,8 @@ again.
 downloaded, answering `{ deleted, kept }` (a file kept says why).
 
 ### Job progress
+
+Used by Lyrica Local.
 
 A client may tag an image or video job, or a `/v1` request, with
 `X-Lyrica-Job: <token>` (16 to 64 letters, digits, `-` or `_`, random and
