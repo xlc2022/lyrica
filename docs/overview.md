@@ -9,7 +9,7 @@ you configure.
 
 | Part | Function |
 | --- | --- |
-| `lyricad` | One daemon on one server. It runs all conversations and owns all databases. |
+| `lyricad` | One daemon on one server. It runs server conversations and manages their databases. |
 | Web interface | The browser application. `lyricad` serves it. |
 | Model host | An optional GPU machine. It supplies local models to paired clients. |
 | [Lyrica Local](guides/local-client.md) | A Linux desktop app with its own encrypted store. It connects directly to model hosts. |
@@ -200,26 +200,17 @@ flowchart LR
 ```
 
 - `host-api` reads each prompt. Its container has no internet route.
-- Only the `fetch` container can connect to the internet. It downloads
-  model files.
+- Within the model stack, only `fetch` can initiate internet connections.
+  It downloads model files.
 - When you [update a host from Lyrica](guides/host-operations.md#upgrade),
   the host receives the same build as the server.
 - The GPU and the options that you select during installation control which
   model servers run ([docs/models.md](models.md)).
 
-## Repository layout
+<a id="repository-layout"></a>
 
-| Path | Contents |
-| --- | --- |
-| `core/` | Keys, users, encrypted stores, migrations, the model router, the workspace |
-| `extension/` | The Lyrica extension for Pi: context, memory tools, delegation, sleep |
-| `daemon/` | `lyricad`: the HTTP API, the local socket, the scheduler, web access |
-| `daemon/deploy/` | `install.sh`, the systemd units, the updater |
-| `web/` | The web interface and its Playwright tests |
-| `host/` | The model host stack |
-| `local/` | The Linux desktop client for model hosts |
-| `nix/` | The NixOS modules, packages and sandbox tools |
-| `persona/` | The seed of the default persona. The first run imports it. |
-| `evals/` | Continuity scenarios and the friction log |
-| `bin/lyrica` | The command line: `serve`, `admin`, `chat`, `mem`, `dev`, `version`, `smoke-test` |
-| `docs/` | Component documents, operator guides and briefs |
+## Source code
+
+The [architecture map](architecture.md) lists each component and its
+entry point. Follow [one turn through the code](architecture.md#one-turn-in-files)
+to see how the server handles a message.

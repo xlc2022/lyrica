@@ -84,8 +84,9 @@ name independently of its persona.
 
 ## Development
 
-Read [AGENTS.md](AGENTS.md) before making changes. From the repository root,
-install dependencies and run the checks with Node.js 24.15 or later in the 24.x series.
+Read [AGENTS.md](AGENTS.md) and the [architecture map](docs/architecture.md)
+for the repository layout and entry points. Use Node.js 24.15 or later
+in the 24.x series. Run these commands from the repository root.
 
 ```sh
 npm ci
@@ -95,6 +96,5 @@ npm run build
 ```
 
 Run `npm run evals` for the conversation continuity scenarios. See the
-[repository layout](docs/overview.md#repository-layout),
-[design](DESIGN.md), [principles](PRINCIPLES.md),
-[component contracts](docs/contracts.md) and [contribution workflow](docs/workflow.md).
+[design](DESIGN.md), [principles](PRINCIPLES.md), [component contracts](docs/contracts.md)
+and [contribution workflow](docs/workflow.md).
