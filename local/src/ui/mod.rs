@@ -147,7 +147,7 @@ impl Session {
                     label: short(&id),
                     // A host's forget erases llama.cpp slots; vLLM's prefix cache has no erase (host/API.md, "Forget").
                     tip: if m["server"] == "vllm" {
-                        format!("{id}\nPrefix cache stays on the host after the chat is deleted.")
+                        format!("{id}\nThe host keeps a chat's text in memory after the chat is deleted, until the model unloads.")
                     } else {
                         id.clone()
                     },
