@@ -121,6 +121,9 @@ pub fn ui(s: &mut Session, ui: &mut Ui) {
     let mut close = false;
     let mut go: Option<String> = None;
     let mut export = false;
+    let mut menu: Option<&str> = None;
+    // Escape closes the viewer, not while a dialog over it is open.
+    let no_dialog = ui.ctx().memory(|m| m.top_modal_layer().is_none());
 
     // Header: path, facts, then the actions.
     egui::Frame::new().inner_margin(egui::Margin::symmetric(24, 10)).show(ui, |ui| {
@@ -171,9 +174,23 @@ pub fn ui(s: &mut Session, ui: &mut Ui) {
                 ui.label(w::muted_facts(ui, &facts.join(" · "), theme::META));
             });
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                if w::icon_button(ui, "close", "Close").clicked() || ui.input(|i| i.key_pressed(egui::Key::Escape)) {
+                if w::icon_button(ui, "close", "Close").clicked() || (no_dialog && ui.input(|i| i.key_pressed(egui::Key::Escape))) {
                     close = true;
                 }
+                // File actions, as the web viewer's ⋯.
+                let more = w::icon_button(ui, "more", "File actions");
+                egui::Popup::menu(&more).show(|ui| {
+                    if ui.button("Copy path").clicked() {
+                        menu = Some("copy");
+                    }
+                    ui.separator();
+                    if ui.button("Rename…").clicked() {
+                        menu = Some("rename");
+                    }
+                    if ui.button(RichText::new("Delete…").color(c.danger)).clicked() {
+                        menu = Some("delete");
+                    }
+                });
                 if w::secondary(ui, Some("download"), "Export…", true).on_hover_text("Plain copy into the app's folder").clicked() {
                     export = true;
                 }
@@ -377,6 +394,20 @@ pub fn ui(s: &mut Session, ui: &mut Ui) {
     if export {
         let r = super::files::export(&store, &s.folder, &path);
         s.files.notice = Some(r.map(|p| format!("Exported as {p} (not encrypted).")).unwrap_or_else(|e| e.to_string()));
+    }
+    match menu {
+        Some("copy") => s.copy_text = Some(path.clone()),
+        Some("rename") => s.files.rename = Some((path.clone(), path.rsplit('/').next().unwrap_or(&path).to_string())),
+        Some("delete") => s.files.delete = vec![path.clone()],
+        _ => {}
+    }
+    super::files::dialogs(s, ui);
+    // A renamed file stays open under its new name; a deleted one closes next frame.
+    if let Some((from, to)) = s.files.renamed.take()
+        && from == path
+        && let Some(v) = s.viewer.as_mut()
+    {
+        v.path = to;
     }
     if let Some(n) = go {
         open(s, &n);
