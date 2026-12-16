@@ -1,16 +1,13 @@
-# CI runners: adding a machine that runs the checks
+# Self-hosted GitHub Actions runners
 
-This guide tells you how to set up your own GitHub Actions runners with the
-label `lyrica-ci`. At this time, all workflows run on the hosted runners of
-GitHub, and your own runners are idle.
+Lyrica's workflows use GitHub-hosted runners. Registering a runner with
+the `lyrica-ci` label leaves it idle until a workflow requests that
+label. This setup is for maintainers who operate their own build machines.
 
-The guide follows `.github/runner/setup.sh`. [docs/ci.md](../ci.md) gives
-the reasons for this setup and tells you what a runner can and cannot
-connect to.
-
-This guide has been used on real machines. On 2026-10-11, the script set up
-two runner VMs. They ran each pull request and each push to `main` until CI
-moved to the hosted runners of GitHub.
+Use a dedicated VM. A workflow can execute code from a pull request,
+and the runner account has Docker access and passwordless sudo. Keep
+credentials, personal data and other workloads off the machine. Review
+[network isolation](../ci.md) before registering it.
 
 ## The machine
 

@@ -1076,8 +1076,7 @@ nothing.
   A cloud model is in the list only if the person put it there.
 - **No list.** With no list set, only local models are tried.
 - The Qwen3.5 4B and 2B starters of the host are small vision models for
-  this list (docs/guides/model-hosts.md, "Eyes for a model without
-  vision").
+  this list. See [Use a separate vision model](guides/model-hosts.md#use-a-separate-vision-model).
 
 **Auto-name.** The **Auto-name** of the Files panel calls the same task
 with the own context of the thread, one image or clip poster for each call.
@@ -1504,7 +1503,7 @@ Resend and Try of the message still operate.
 
 The owner-checked file API of the daemon is documented in
 [daemon.md](daemon.md#images). Endpoint setup is in
-[the operator guide](guides/getting-started.md#image-models).
+[the operator guide](guides/model-setup.md#image-models).
 
 ## Speech
 

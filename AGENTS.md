@@ -92,6 +92,12 @@ reading them whole.
   If a doc and the code disagree, the PR isn't done, and a missing doc
   update blocks review. Whoever notices drift anywhere fixes it in a small
   docs PR or tells the thread that owns the doc.
+- **Write guides for the people using Lyrica.** Start with the task and
+  its prerequisites. Use the labels in the running app, give the steps in
+  order and show how to verify the result. Put data loss or disclosure
+  warnings before the action. Link each topic from the
+  [guide index](docs/guides/README.md). Keep design discussions and
+  implementation notes in the component docs.
 - **Keep Lyrica Local in step.** Lyrica Local is a desktop client that
   talks to model hosts without lyricad ([local/README.md](local/README.md)).
   A PR that changes pairing, a host route or field the client uses
@@ -128,7 +134,7 @@ reading them whole.
 ```sh
 npm install
 npm run typecheck
-npx vitest run <file>        # one unit test file; add -t "<name>" for one test
+npx vitest run "<file>"       # use -t "<name>" to select a test within the file
 npm test                      # the whole unit suite; CI runs it too
 npm run evals                 # continuity scenarios; a failure is evidence, not a broken build
 npm run build && npm run e2e -w @lyrica/web   # the web UI's Playwright tests
