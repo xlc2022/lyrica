@@ -1898,7 +1898,7 @@ test("Image models: Translation lists Headless Koharu with its parts per host, d
   });
   await block.getByRole("button", { name: "Delete model…" }).click();
   await page.getByRole("dialog").getByRole("button", { name: "Delete", exact: true }).click();
-  const working = page.getByRole("dialog", { name: "Deleting Headless Koharu on box" });
+  const working = page.getByRole("dialog", { name: "Deleting Headless Koharu from box" });
   try {
     await expect(working.locator("li[aria-current=step]")).toHaveText("Removing files");
   } finally { release(); }
@@ -4561,7 +4561,7 @@ test("the model host drawer takes keyboard focus and saves a model's context and
   expect(writes).toEqual(["/host/v1/models/settings", "/host/v1/models/reload"]);
 });
 
-test("deleting a copy in Lyrica keeps its dialog, showing the work, until the library refreshes", async ({ page, baseURL }) => {
+test("deleting a copy in Lyrica shows the work in its dialog, which Close hides while the delete goes on", async ({ page, baseURL }) => {
   const userId = await enter(page, baseURL!);
   const models = [{ id: "off-atlas", modelId: "Atlas.gguf", status: "listed", downloaded: true }];
   await fakeHost(page, [], models);
@@ -4592,11 +4592,14 @@ test("deleting a copy in Lyrica keeps its dialog, showing the work, until the li
   const working = page.getByRole("dialog", { name: "Deleting Atlas from box" });
   try {
     await expect(working.locator("li[aria-current=step]")).toHaveText("Removing files");
-    await expect(working.getByRole("button")).toHaveCount(0);
+    // Close hides it; the delete goes on, and the row leaves once the host answers.
+    await expect(working.getByRole("button", { name: "Close" })).toBeFocused();
     await noHorizontalScroll(page);
     if (process.env.SCREENSHOTS) await page.screenshot({ path: `${process.env.SCREENSHOTS}/deleting-${page.viewportSize()!.width}.png`, scale: "css" });
+    await working.getByRole("button", { name: "Close" }).click();
+    await expect(working).toHaveCount(0);
+    await expect(row).toBeVisible();
   } finally { release(); }
-  await expect(working).toHaveCount(0);
   await expect(row).toHaveCount(0);
 });
 

@@ -16,7 +16,7 @@ import {
   type HostLibrary, type HostPart, type HostRecipe, type ImageRow, type RecipeCopy, type Role,
 } from "./images.ts";
 import { RowMenu } from "./Machines.tsx";
-import { canEdit, DeletingFiles, Frame, plural, UsedIn, type MCtx } from "./ModelsFrame.tsx";
+import { canEdit, DeletingDialog, Frame, plural, UsedIn, type MCtx } from "./ModelsFrame.tsx";
 import { agentName } from "./name.ts";
 import { go, href } from "./route.ts";
 import { ConfirmDialog, Dialog, DrawerClose, DrawerForm, ErrorText, useAction, useLoad, useLongPress, useSelection } from "./ui.tsx";
@@ -735,12 +735,7 @@ function AddPart({ L, c, onAdd, onCancel }: {
 /** Delete a recipe: what goes and what it frees, what stays and why, and which lists skip it from now on. */
 function DeleteRecipe({ L, c, usedIn, working, onConfirm, onCancel }: { L: Lib; c: RecipeCopy; usedIn: ModelUse[]; working: boolean; onConfirm: () => void; onCancel: () => void }) {
   const plan = deletePlan(c.recipe, L.libOf(c.hostId)?.parts ?? [], (id) => recipeOf(L, c.hostId, id));
-  if (working) return (
-    <Dialog labelledBy="delete-recipe-title" onCancel={() => {}} onSubmit={() => {}}>
-      <h2 id="delete-recipe-title">Deleting {c.recipe.name} from {c.host}</h2>
-      <DeletingFiles />
-    </Dialog>
-  );
+  if (working) return <DeletingDialog title={`Deleting ${c.recipe.name} from ${c.host}`} onClose={onCancel} />;
   const names = (files: string[]) => files.map((f, i) => <Fragment key={f}>{i > 0 && ", "}<code>{fileName(f)}</code></Fragment>);
   return (
     <Dialog labelledBy="delete-recipe-title" onCancel={onCancel} onSubmit={onConfirm}>
@@ -1392,9 +1387,9 @@ function Translation({ ctx, hosts, filtered }: { ctx: MCtx; hosts: Endpoint[]; f
         </li>
       </ul>}
       <ErrorText error={error} />
-      {deleting && <ConfirmDialog title={`Delete Headless Koharu on ${deleting.name}?`} danger confirm="Delete"
+      {deleting && working && <DeletingDialog title={`Deleting Headless Koharu from ${deleting.name}`} onClose={() => { setDeleting(undefined); setWorking(false); }} />}
+      {deleting && !working && <ConfirmDialog title={`Delete Headless Koharu on ${deleting.name}?`} danger confirm="Delete"
         sentence={`Its files on ${deleting.name} that the agent downloaded are deleted, and Image translation skips it there until it is downloaded again.`}
-        working={working ? { title: `Deleting Headless Koharu on ${deleting.name}`, body: <DeletingFiles /> } : undefined}
         onCancel={() => setDeleting(undefined)} onConfirm={remove} />}
     </section>
   );

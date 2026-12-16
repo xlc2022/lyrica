@@ -6,7 +6,7 @@ import { get, put, u, type CallInfo, type HostStatus, type ModelsPage, type Mode
 import { href, type ModelsTab } from "./route.ts";
 import { PageHead, type ShellContext } from "./Shell.tsx";
 import { findThread } from "./Thread.tsx";
-import { DrawerClose, ErrorText, useAction, useLoad } from "./ui.tsx";
+import { Dialog, DrawerClose, ErrorText, useAction, useLoad } from "./ui.tsx";
 
 export interface ModelsState {
   page?: ModelsPage;
@@ -72,11 +72,20 @@ export const runningOnHosts = (p?: ModelsPage) => (p?.hosts ?? []).reduce((n, h)
  * The page: its header, the tabs at the left, and the tab's content. Downloads has a count while anything runs: the
  * hosts' own, or `running` from the Downloads tab, which watches them closer.
  */
-/** A delete dialog's body once confirmed, while the host unloads and removes the files (the thread delete's look). */
-export function DeletingFiles() {
-  return <ol className="delete-steps" aria-live="polite">
-    <li className="now" aria-current="step"><span className="spinner" role="status" aria-label="Working" />Removing files</li>
-  </ol>;
+/**
+ * A delete dialog once confirmed, while the host unloads and removes the files (the thread delete's look). Close,
+ * Escape or the scrim only hide it: the delete goes on, and the list refreshes when the host answers.
+ */
+export function DeletingDialog({ title, onClose }: { title: string; onClose: () => void }) {
+  return (
+    <Dialog labelledBy="deleting-title" onCancel={onClose} onSubmit={onClose}>
+      <h2 id="deleting-title">{title}</h2>
+      <ol className="delete-steps" aria-live="polite">
+        <li className="now" aria-current="step"><span className="spinner" role="status" aria-label="Working" />Removing files</li>
+      </ol>
+      <div className="dlg-actions"><button type="submit" autoFocus>Close</button></div>
+    </Dialog>
+  );
 }
 
 export function Frame({ ctx, tab, title, facts, actions, running, children }: {
