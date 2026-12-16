@@ -26,7 +26,7 @@ use serde_json::Value;
 use crate::agent;
 use crate::host::{Host, Pin};
 use crate::state::{ModelRef, Store};
-use crate::store::{MIN_PASSPHRASE, Vault};
+use crate::store::Vault;
 use crate::theme;
 use crate::tls::Identity;
 use widgets as w;
@@ -352,12 +352,13 @@ impl App {
                             w::submitted(ui, &r)
                         } else {
                             ui.label(w::muted(ui, "New passphrase"));
-                            let r = w::field(ui, &mut self.gate.pass, &format!("At least {MIN_PASSPHRASE} characters"), true, 360.0);
+                            let r = w::field(ui, &mut self.gate.pass, "", true, 360.0);
                             if ui.memory(|m| m.focused().is_none()) {
                                 w::autofocus(ui, &r);
                             }
                             ui.label(w::muted(ui, "Repeat"));
                             let r2 = w::field(ui, &mut self.gate.repeat, "", true, 360.0);
+                            w::mismatch(ui, &self.gate.pass, &self.gate.repeat);
                             let _ = r;
                             w::submitted(ui, &r2)
                         };
@@ -376,7 +377,7 @@ impl App {
                             && if exists {
                                 !self.gate.pass.is_empty()
                             } else {
-                                self.gate.pass.chars().count() >= MIN_PASSPHRASE && self.gate.pass == self.gate.repeat
+                                !self.gate.pass.is_empty() && self.gate.pass == self.gate.repeat
                             };
                         w::actions(ui, |ui| {
                             let label = if self.gate.busy {

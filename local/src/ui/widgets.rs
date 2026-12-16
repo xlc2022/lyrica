@@ -120,6 +120,14 @@ pub fn error(ui: &mut Ui, text: &str) {
     ui.add(egui::Label::new(RichText::new(text).color(c.danger)).wrap());
 }
 
+/// A warn line under a passphrase's Repeat field while the two differ.
+pub fn mismatch(ui: &mut Ui, pass: &str, repeat: &str) {
+    if !repeat.is_empty() && pass != repeat {
+        let c = p(ui);
+        ui.label(RichText::new("The two passphrases differ.").color(c.warn).size(theme::META));
+    }
+}
+
 #[derive(Clone, Copy)]
 pub enum Dot {
     Up,
