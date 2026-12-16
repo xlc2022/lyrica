@@ -55,13 +55,6 @@ CREATE TABLE IF NOT EXISTS hub_tokens (
   hub   TEXT PRIMARY KEY,
   token TEXT NOT NULL
 );
--- Offerings declared the same model, in preferred order (members: a JSON list of offering IDs).
-CREATE TABLE IF NOT EXISTS model_groups (
-  id         TEXT PRIMARY KEY,
-  name       TEXT NOT NULL,
-  members    TEXT NOT NULL,
-  created_at TEXT NOT NULL
-);
 `;
 
 /** Redirects and their bookkeeping, in self.db only. */

@@ -4,7 +4,7 @@ import { imageRetryOptions } from "./image-retry.ts";
 import { autoNames } from "./auto-name.ts";
 import { randomUUID } from "node:crypto";
 import {
-  ANSWER, CLOUD_IMAGE_PROVIDERS, Locked, recentWorkAllowed, WELCOME_LIMITS, describe, AuthError, isPlan, type PlanKind, WrongPassword, isEmoji, WORKDIR, CAPABILITIES, FilesRefused, checkTask, isRestricted, refId, THINKING_LEVELS, publicKeyOf, authorizedKeysLine, proxmoxAddress, CloudModelForbidden, FROM_PARENT, NoModel, WAKEUP, ROUTINE, WATCHING, PRONOUN_PRESETS, projectSlug,
+  ANSWER, CLOUD_IMAGE_PROVIDERS, Locked, recentWorkAllowed, WELCOME_LIMITS, describe, AuthError, isPlan, type PlanKind, WrongPassword, isEmoji, WORKDIR, CAPABILITIES, FilesRefused, checkTask, isRestricted, THINKING_LEVELS, publicKeyOf, authorizedKeysLine, proxmoxAddress, CloudModelForbidden, FROM_PARENT, NoModel, WAKEUP, ROUTINE, WATCHING, PRONOUN_PRESETS, projectSlug,
   citationsIn, exportMemories, exportSkills, importSkills, firstLine, GIT_KINDS, kindOf, mcpCommand, mcpCommandLine, mcpEnv, mcpLimit, mcpPlace, sentenceCiting, splitId, HomeFileMissing, MAX_IMAGE_BYTES, MEMORY_SORTS, type MemorySort, MEMORY_CAPS, ABOUT_USER,
   type Author, type Column, type Endpoint, type ModelRef, type Offering, type Hit, type Item, type GitAccountConfig, type MachineConfig, type McpServerConfig, type OwnerView, type Pool, type PoolStore, type SleepItem, type SleepRunRecord, type Thread, type ThreadPref, type User,
   botChecks, setBotChecks, mullvadConfig, setMullvadConfig, searxngThroughMullvad, setSearxngThroughMullvad, searxngAddress, searxngStatus, searxngView, setSearxngAddress, kiwixAddress, kiwixArticle, kiwixPicture, kiwixStatus, setKiwixAddress, forgetKiwixBooks, modelName,
@@ -487,7 +487,7 @@ export function apiRoutes(d: Lyricad): Route[] {
       return s().models.textLibrary(d.userFor(r).id, {
         ...(q.get("search") ? { search: q.get("search")! } : {}), ...(kind ? { kind: kind as "cloud" | "local" } : {}),
         ...(q.get("endpoint") ? { endpointId: q.get("endpoint")! } : {}), ...(capability ? { capability: capability as "tools" } : {}),
-        groupsOnly: q.get("groups") === "1", offset: Number(q.get("offset") ?? 0) || 0, limit: Number(q.get("limit") ?? 50) || 50,
+        offset: Number(q.get("offset") ?? 0) || 0, limit: Number(q.get("limit") ?? 50) || 50,
       });
     }),
     route("PUT", `${u}/offerings/:offeringId/star`, async (r) => {
@@ -652,7 +652,6 @@ export function apiRoutes(d: Lyricad): Route[] {
       return s().models.cleanup(user.id).map((c) => ({
         ...(c.endpoint ? { endpoint: { id: c.endpoint.id, name: c.endpoint.name, shared: c.endpoint.shared, ...(c.endpoint.downSince ? { downSince: c.endpoint.downSince } : {}) } } : {}),
         ...(c.offering ? { offering: offeringInfo(d, user.id, c.offering.id) } : {}),
-        ...(c.group ? { group: { id: c.group.id, name: c.group.name, shared: c.group.shared } } : {}),
         label: c.label, usedIn: c.usedIn, otherUsers: c.otherUsers, ...(c.suggestion ? { suggestion: c.suggestion } : {}),
       }));
     }),
@@ -746,26 +745,6 @@ export function apiRoutes(d: Lyricad): Route[] {
       }
       return presets(d, user.id);
     }),
-
-    // --- Model groups ---
-    route("GET", `${u}/groups`, (r): Api.GroupInfo[] => s().models.groups(d.userFor(r).id)),
-    route("GET", `${u}/groups/suggestions`, (r): Api.GroupSuggestion[] => s().models.groupSuggestions(d.userFor(r).id)),
-    route("POST", `${u}/groups`, async (r): Promise<Api.GroupInfo> => {
-      const g = await r.json<Api.GroupInput>();
-      return s().models.addGroup(d.userFor(r), { name: String(g.name ?? ""), members: ids(g.members) }, { shared: !!g.shared });
-    }),
-    route("GET", `${u}/groups/:groupId`, (r): Api.GroupDetail => {
-      const user = d.userFor(r);
-      const detail = s().models.groupDetail(user.id, r.params.groupId!);
-      return { ...detail, members: detail.members.map((m) => ({ ...offeringInfo(d, user.id, m.id), kind: m.kind, stale: m.stale })) };
-    }),
-    route("PATCH", `${u}/groups/:groupId`, async (r): Promise<Api.GroupInfo> => {
-      const c = await r.json<Api.GroupChange>();
-      return s().models.editGroup(d.userFor(r), r.params.groupId!, {
-        ...(c.name !== undefined ? { name: String(c.name) } : {}), ...(c.members !== undefined ? { members: ids(c.members) } : {}),
-      });
-    }),
-    route("DELETE", `${u}/groups/:groupId`, (r) => { s().models.removeGroup(d.userFor(r), r.params.groupId!); return { ok: true }; }),
 
     // --- Subagent roles and saved workflows, in the user's user.db ---
     route("GET", `${u}/roles`, (r) => roles(d, d.userFor(r).id)),
@@ -3007,12 +2986,11 @@ function presets(d: Lyricad, userId: string): Api.Presets {
   };
 }
 
-/** A model reference from a request: an offering or a group, nothing else. */
+/** A model reference from a request: an offering, nothing else. */
 function toRef(r: unknown): ModelRef {
   const o = (r ?? {}) as Record<string, unknown>;
   if (typeof o.offeringId === "string") return { offeringId: o.offeringId };
-  if (typeof o.groupId === "string") return { groupId: o.groupId };
-  throw new HttpError(400, "a model is { offeringId } or { groupId }");
+  throw new HttpError(400, "a model is { offeringId }");
 }
 
 function toRefs(list: unknown): ModelRef[] {
@@ -3022,11 +3000,6 @@ function toRefs(list: unknown): ModelRef[] {
 
 function strings(list: unknown): string[] {
   if (!Array.isArray(list) || list.some((x) => typeof x !== "string")) throw new HttpError(400, "expected a list of addresses");
-  return list as string[];
-}
-
-function ids(list: unknown): string[] {
-  if (!Array.isArray(list) || list.some((x) => typeof x !== "string")) throw new HttpError(400, "members are a list of offering IDs");
   return list as string[];
 }
 
@@ -3427,7 +3400,7 @@ function threadSettings(d: Lyricad, user: User, pool: Pool, threadId: string): A
       };
     } catch (err) {
       if (!(err instanceof NoModel) && !(err instanceof CloudModelForbidden)) throw err;
-      const label = override?.[0] && models.label(user.id, refId(override[0]));
+      const label = override?.[0] && models.label(user.id, override[0].offeringId);
       // An optional task nobody set says "nothing set" in its select; only the thread's own model, a choice made here, or a refusal is a problem.
       const quiet = err instanceof NoModel && !override?.length && task !== "chat";
       return { ...list, ...(label ? { label } : {}), source: override?.length ? "thread" : "none", ...(quiet ? {} : { problem: (err as Error).message }) };
@@ -3735,8 +3708,8 @@ async function rewind(d: Lyricad, user: User, r: Request, req: Api.RewindRequest
   });
   // Regenerate with…: the router checks the model before anything is removed, and a preview only checks it. It is
   // saved as the thread's conversation model in the held turn, so a cancelled or refused rewind leaves the thread's model alone.
-  const m = req.action === "regenerate" && req.model ? req.model as { offeringId?: unknown; groupId?: unknown } : undefined;
-  const chosen = m && (m.groupId !== undefined ? { groupId: String(m.groupId) } : { offeringId: String(m.offeringId) });
+  const m = req.action === "regenerate" && req.model ? req.model as { offeringId?: unknown } : undefined;
+  const chosen = m && { offeringId: String(m.offeringId) };
   if (chosen) models.checkThreadList(models.callContext(user.id, pool, thread.id), "chat", [chosen]);
   if (req.preview) return removal(d, user, pool, thread.id, from).then(({ changes: _, ...plan }) => plan);
   if (then !== undefined) d.refuseWhileDraining();
