@@ -124,9 +124,11 @@ client's fingerprint, name, when paired and last seen) and usage counts.
 In memory, a model server's prompt caches hold a chat's tokens after a
 reply, and Headless Koharu keeps a scan for 15 minutes. The client calls
 `POST /host/v1/forget` when a chat is deleted, on Lock and on quit: the
-host unloads each text model that served the client once it is idle,
-which empties those caches, and drops the client's scans (host/API.md,
-"Forget"). A host without the route answers 404, which the client
+host erases the prompt slots of each llama.cpp model that served the
+client and drops its scans (host/API.md, "Forget"). Copies llama.cpp
+saved in its RAM prompt cache stay until newer prompts push them out or
+the model unloads, and a vLLM model's prefix cache can't be erased; the
+model picker's tooltip for a vLLM model says "The host keeps a chat's text in memory after the chat is deleted, until the model unloads." A host without the route answers 404, which the client
 ignores. A host's memory can still be swapped to disk if its machine has
 unencrypted swap; that is the host operator's to encrypt.
 

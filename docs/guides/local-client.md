@@ -83,10 +83,11 @@ the encrypted store.
 ## Host data
 
 When you delete a chat, lock the app or quit, the app tells each host to
-forget its work. The host then unloads the text models that served the
-app, when they are idle, and deletes its Headless Koharu scans. Thus the
-next request loads the model again. Run **Update…** on each host to get
-this function.
+forget its work. The host then erases the prompt slots of the llama.cpp
+models that served the app, and deletes its Headless Koharu scans. The
+models stay loaded. Copies in the RAM prompt cache of llama.cpp stay
+until newer prompts replace them, and the prefix cache of a vLLM model
+stays. Run **Update…** on each host to get this function.
 
 A successful response to [the cleanup request](../../host/API.md#forget)
 means the host accepted it. It cannot confirm that all copies of the
