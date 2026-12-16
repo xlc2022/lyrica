@@ -3,6 +3,7 @@
 // start-up arguments, so host/whispercpp/gate.sh starts it for the model and
 // GPU host-api names in serving/whisper.json and stops it when none is
 // loaded. It answers OpenAI's /v1/audio/transcriptions itself.
+import { modelAt, type ModelsAt } from "./folders.ts";
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -15,11 +16,11 @@ const cant = () => new HostError(503, "model_unavailable", "whisper.cpp couldn't
 
 export class WhisperCpp implements Backend {
   private readonly base: string;
-  private readonly o: { serving: string; status: string; models: string; startMs?: number };
+  private readonly o: { serving: string; status: string; models: ModelsAt; startMs?: number };
   private readonly state: string;
   private running: string | null = null;
 
-  constructor(base: string, o: { serving: string; status: string; models: string; startMs?: number }) {
+  constructor(base: string, o: { serving: string; status: string; models: ModelsAt; startMs?: number }) {
     this.base = base;
     this.o = o;
     this.state = join(o.serving, "whisper.json");
@@ -43,7 +44,7 @@ export class WhisperCpp implements Backend {
   async load(model: TextModel, at: Option): Promise<void> {
     const attempt = randomUUID();
     this.running = null;
-    this.ask({ attempt, args: ["-m", `${this.o.models}/${model.id}`, "--device", String(at.gpus[0] ?? 0)] });
+    this.ask({ attempt, args: ["-m", modelAt(this.o.models, model.id), "--device", String(at.gpus[0] ?? 0)] });
     try {
       await poll(async () => {
         const g = this.gate();

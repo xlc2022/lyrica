@@ -225,7 +225,7 @@ export class Downloads {
     }
     if (path === "/host/v1/downloads" && method === "POST") {
       const body = await readJson(req);
-      onlyFields(body, ["source", "repo", "revision", "files", "url", "sha256"]);
+      onlyFields(body, ["source", "repo", "revision", "files", "url", "sha256", "folder"]);
       if (!SOURCES.includes(body.source as string)) throw invalid("source must be huggingface, modelscope, civitai or url.");
       // A hub token is for that hub: never sent along with a link.
       sendJson(res, 202, await this.request(body, body.source === "url" ? undefined : this.token(req)));
@@ -233,7 +233,7 @@ export class Downloads {
     }
     if (path === "/host/v1/uploads" && method === "POST") {
       const body = await readJson(req);
-      onlyFields(body, ["name", "size"]);
+      onlyFields(body, ["name", "size", "folder"]);
       const made = await this.call("/uploads", { body });
       this.log("upload started", {});
       await this.refresh().catch(() => {});

@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -35,6 +35,7 @@ function install(caps: string, ...args: string[]) {
     'compose version'|info) ;;
     *'.Runtimes'*) echo nvidia ;;
     *'.FirewallBackend.Driver'*) echo iptables ;;
+    *'config --services') printf 'host-api\\nfetch\\nllamacpp\\ncomfyui\\n' ;;
     'pull -q '*) echo "$3" >>pulls; exit 1 ;;
     *) exit 99 ;;
   esac`);
@@ -53,7 +54,8 @@ function install(caps: string, ...args: string[]) {
       LYRICA_HOST_REGISTRY: "registry.example/test",
     },
   });
-  return { ...result, settings: readFileSync(join(dir, ".env"), "utf8"), pulls: readFileSync(join(dir, "pulls"), "utf8") };
+  const folders = join(dir, "compose.folders.yaml");
+  return { ...result, settings: readFileSync(join(dir, ".env"), "utf8"), pulls: readFileSync(join(dir, "pulls"), "utf8"), folders: existsSync(folders) ? readFileSync(folders, "utf8") : null };
 }
 
 it("skips Koharu on a 7.0-only NVIDIA host and continues installation", () => {
@@ -87,4 +89,25 @@ it("still aborts when the NVIDIA compute query fails", () => {
   expect(run.status, run.stdout + run.stderr).toBe(3);
   expect(run.stderr).toContain("compute query failed");
   expect(run.settings).not.toContain("COMPOSE_FILE=");
+});
+
+it("mounts each extra models folder in the services that read models, and its lyrica/ in fetch", () => {
+  const drives = mkdtempSync(join(tmpdir(), "lyrica-host-drives-"));
+  onTestFinished(() => rmSync(drives, { recursive: true }));
+  for (const d of ["nvme2", "Big Disk"]) mkdirSync(join(drives, d));
+  const run = install("8.6", "--no-start", "--models-extra", `fast=${drives}/nvme2`, "--models-extra", `${drives}/Big Disk`);
+  expect(run.status, run.stdout + run.stderr).toBe(0);
+  expect(run.settings).toContain(`MODELS_EXTRA=fast=${drives}/nvme2:big-disk=${drives}/Big Disk\n`);
+  expect(run.settings).toContain(":compose.folders.yaml");
+  expect(run.folders).toContain(`  llamacpp:\n    volumes:\n      - ${drives}/nvme2:/models-extra/1:ro\n      - ${drives}/Big Disk:/models-extra/2:ro\n`);
+  expect(run.folders).toContain(`  fetch:\n    volumes:\n      - ${drives}/nvme2/lyrica:/models-extra/1/lyrica\n`);
+  expect(run.folders).toContain("MODELS_EXTRA: ${MODELS_EXTRA:-}");
+  // Only services this host runs: the stub's config lists no vLLM.
+  expect(run.folders).not.toContain("vllm:");
+});
+
+it("refuses an extra models folder inside the models folder", () => {
+  const run = install("8.6", "--no-start", "--models-extra", "inner=/");
+  expect(run.status).toBe(1);
+  expect(run.stderr).toContain("overlap");
 });

@@ -11,7 +11,23 @@ const SECTOR = 512;
  * as btrfs or ZFS, reports a device of its own). Loads then report no
  * progress rather than another disk's reads.
  */
-export function diskReads(folder: string, diskstats = "/proc/diskstats", why: (reason: string) => void = () => {}): (() => number) | null {
+export function diskReads(folders: string | string[], diskstats = "/proc/diskstats", why: (reason: string) => void = () => {}): (() => number) | null {
+  // Several models folders (folders.ts): the reads of each device that holds one, counted once. The main folder's
+  // device must be readable; an extra folder's that isn't (a drive not mounted, a multi-device filesystem) is left out.
+  const list = typeof folders === "string" ? [folders] : folders;
+  const readers = new Map<string, () => number>();
+  for (const [i, folder] of list.entries()) {
+    const r = deviceReads(folder, diskstats, i === 0 ? why : () => {});
+    if (!r) {
+      if (i === 0) return null;
+      continue;
+    }
+    readers.set(r.key, r.read);
+  }
+  return () => [...readers.values()].reduce((n, read) => n + read(), 0);
+}
+
+function deviceReads(folder: string, diskstats: string, why: (reason: string) => void): { key: string; read: () => number } | null {
   let device: { major: bigint; minor: bigint };
   try {
     const dev = statSync(folder, { bigint: true }).dev;
@@ -38,9 +54,12 @@ export function diskReads(folder: string, diskstats = "/proc/diskstats", why: (r
     why(`${diskstats} can't be read`);
     return null;
   }
-  return () => {
-    const n = read();
-    if (n === null) throw new Error("the models folder's device is no longer listed");
-    return n;
+  return {
+    key: `${device.major}:${device.minor}`,
+    read: () => {
+      const n = read();
+      if (n === null) throw new Error("the models folder's device is no longer listed");
+      return n;
+    },
   };
 }

@@ -88,12 +88,13 @@ api() { curl -fsS --max-time 10 -X "$1" "$API$2" 2>/dev/null; }
 api_logged() { local out; out=$(curl -sS --fail-with-body --max-time 10 -X "$1" "$API$2" 2>&1) || { say "$1 $2: $(printf '%s' "$out" | tr -d '[:cntrl:]' | cut -c1-300)"; return 1; }; }
 host_state() { api GET /host/v1/status | jq -r '.state // empty' 2>/dev/null || true; }
 host_commit() { api GET /host/v1/status | jq -r '.commit // empty' 2>/dev/null || true; }
-host_models() { api GET /host/v1/status | jq -r '.modelsFolder.path // empty' 2>/dev/null || true; }
+# The models folder and the extra folders (name=path joined by ":") host-api reports, as "folder|extras".
+host_models() { api GET /host/v1/status | jq -r '"\(.modelsFolder.path // "")|\([.modelsFolders[1:][]? | "\(.name)=\(.path)"] | join(":"))"' 2>/dev/null || true; }
 rgit() { git --git-dir="$REPO" "$@"; }
 
 # An update names a tag, a commit (Lyrica's latest merge), or both (the
 # tag's commit must be that one); a models folder comes alone.
-TAG= WANT= MODELS=
+TAG= WANT= MODELS= EXTRA=-
 usage() { die "usage: $ME --request | --tag update/<name> [--commit <sha>] | --commit <sha> | --models DIR"; }
 case "${1:-}" in
   --request)
@@ -104,6 +105,8 @@ case "${1:-}" in
     TAG=$(jq -r '.tag // empty' "$f" 2>/dev/null || true)
     WANT=$(jq -r '.commit // empty' "$f" 2>/dev/null || true)
     MODELS=$(jq -r '.models // empty' "$f" 2>/dev/null || true)
+    # The extra models folders, name=path joined by ":"; "-" (or none) keeps them.
+    EXTRA=$(jq -r 'if has("extra") then .extra else "-" end' "$f" 2>/dev/null || echo -)
     rm -f -- "$f" ;;
   --tag|--commit)
     while [ $# -gt 0 ]; do
@@ -134,6 +137,7 @@ HOST_DIR=$(cat "$UPDATE/current" 2>/dev/null || true)
 # The commit to go back to, from the installed folder's settings: root's to choose, not host-api's.
 OLD=$(sed -n 's/^HOST_COMMIT=\([0-9a-f]\{40\}\)$/\1/p' "$HOST_DIR/.env" | tail -n 1)
 OLD_MODELS=$(sed -n 's/^MODELS_DIR=//p' "$HOST_DIR/.env" | tail -n 1)
+OLD_EXTRA=$(sed -n 's/^MODELS_EXTRA=//p' "$HOST_DIR/.env" | tail -n 1)
 # The tree this run replaces, kept for going back one release.
 OLD_TREE=$(dirname "$HOST_DIR")
 
@@ -141,19 +145,21 @@ OLD_TREE=$(dirname "$HOST_DIR")
 # It must exist, and hold none of the host's own files (its settings, the
 # updater, its releases) nor lie in the system's: every model server reads it.
 inside() { [ "$1" = "$2" ] || [[ $1 == "$2"/* ]]; } # path, folder
-if [ -n "$MODELS" ]; then
-  [[ $MODELS == /* && ${#MODELS} -le 4096 && $MODELS != *[[:cntrl:]]* ]] || fail "not a folder"
-  [ -d "$MODELS" ] || fail "not a folder"
-  MODELS=$(realpath -e -- "$MODELS") || fail "not a folder"
-  [ -d "$MODELS" ] || fail "not a folder"
-  [ "$MODELS" != / ] || fail "a system folder"
+CHECKED=
+check_folder() { # a models folder asked for; sets CHECKED to its real path
+  local dir=$1 own d uid mode owners
+  [[ $dir == /* && ${#dir} -le 4096 && $dir != *[[:cntrl:]]* && $dir != *:* ]] || fail "not a folder"
+  [ -d "$dir" ] || fail "not a folder"
+  dir=$(realpath -e -- "$dir") || fail "not a folder"
+  [ -d "$dir" ] || fail "not a folder"
+  [ "$dir" != / ] || fail "a system folder"
   for sys in /bin /boot /dev /etc /lib /lib32 /lib64 /libx32 /proc /root /run /sbin /sys /usr /var/lib /var/log; do
-    inside "$MODELS" "$sys" && fail "a system folder"
+    inside "$dir" "$sys" && fail "a system folder"
   done
   for own in "$UPDATE" "$RELEASES" "$(dirname "$KEY")" "$HOST_DIR"; do
     own=$(realpath -m -- "$own")
-    inside "$own" "$MODELS" && fail "holds the host's own files"
-    inside "$MODELS" "$own" && fail "holds the host's own files"
+    inside "$own" "$dir" && fail "holds the host's own files"
+    inside "$dir" "$own" && fail "holds the host's own files"
   done
   # Nobody else may change the path between this check and install.sh: the
   # folder and every folder above it are real folders, owned by root or by
@@ -163,19 +169,42 @@ if [ -n "$MODELS" ]; then
   # people's folders, and anything under a lyrica/ subfolder, which fetch
   # (10001) owns.
   owners=" 0 $(stat -c %u -- "$OLD_MODELS" 2>/dev/null || true) "
-  d=$MODELS
+  d=$dir
   while :; do
     [ -d "$d" ] && [ ! -L "$d" ] || fail "someone else can change it"
     read -r uid mode < <(stat -c '%u %a' -- "$d")
     [[ $owners == *" $uid "* ]] || fail "someone else can change it"
-    if [ "$d" = "$MODELS" ]; then (( (8#$mode & 8#022) == 0 )) || fail "someone else can change it"
+    if [ "$d" = "$dir" ]; then (( (8#$mode & 8#022) == 0 )) || fail "someone else can change it"
     else (( (8#$mode & 8#022) == 0 || (8#$mode & 8#1000) != 0 )) || fail "someone else can change it"; fi
     [ "$d" = / ] && break
     d=$(dirname -- "$d")
   done
   # Downloads go into its lyrica/ subfolder: a real folder, never a link.
-  [ ! -L "$MODELS/lyrica" ] && { [ ! -e "$MODELS/lyrica" ] || [ -d "$MODELS/lyrica" ]; } || fail "its lyrica subfolder isn't a folder"
-  if [ "$MODELS" = "$OLD_MODELS" ]; then set_state idle; say "$MODELS is already the models folder"; exit 0; fi
+  [ ! -L "$dir/lyrica" ] && { [ ! -e "$dir/lyrica" ] || [ -d "$dir/lyrica" ]; } || fail "its lyrica subfolder isn't a folder"
+  CHECKED=$dir
+}
+if [ -n "$MODELS" ]; then
+  check_folder "$MODELS"
+  MODELS=$CHECKED
+  # The extra folders (docs/briefs/models-folders.md): name=path entries, each
+  # checked as the models folder is, none inside another.
+  if [ "$EXTRA" = "-" ]; then EXTRA=$OLD_EXTRA; fi
+  # On NixOS, extraModelsDirs sets them (nix/host-module.nix): install.sh reads them from there.
+  [ ! -f /etc/lyrica-host-folders ] || [ "$EXTRA" = "$OLD_EXTRA" ] || fail "set by the host's NixOS configuration"
+  [ "${#EXTRA}" -le 40000 ] || fail "not a folder"
+  IFS=: read -r -a entries <<<"$EXTRA"
+  [ "${#entries[@]}" -le 8 ] || fail "more than 8 folders"
+  EXTRA= dirs=("$MODELS") names=" main "
+  for entry in "${entries[@]}"; do
+    [ -n "$entry" ] || continue
+    name=${entry%%=*}
+    [[ $entry == *=* && $name =~ ^[a-z0-9][a-z0-9_-]{0,31}$ && $names != *" $name "* ]] || fail "not a folder name"
+    check_folder "${entry#*=}"
+    for other in "${dirs[@]}"; do { inside "$CHECKED" "$other" || inside "$other" "$CHECKED"; } && fail "one folder inside another"; done
+    dirs+=("$CHECKED") names+="$name "
+    EXTRA+=${EXTRA:+:}$name=$CHECKED
+  done
+  if [ "$MODELS" = "$OLD_MODELS" ] && [ "$EXTRA" = "$OLD_EXTRA" ]; then set_state idle; say "$MODELS is already the models folder"; exit 0; fi
   [ -n "$OLD" ] && [ -n "$OLD_MODELS" ] || fail "no installed host (run install.sh)"
 fi
 
@@ -244,14 +273,14 @@ carry() { # from, to
     if [ -f "$1/$f" ] && [ ! -L "$1/$f" ]; then install -m 0600 "$1/$f" "$2/$f"; fi
   done
 }
-switch() { # commit, version, then optional models folder: install it from its tree; true once host-api answers with it
+switch() { # commit, version, then optional models folder and extra folders: install it from its tree; true once host-api answers with it
   local dir waited=0 version=$2
   dir=$(tree "$1") || return 1
   carry "$HOST_DIR" "$dir"
   # A models folder alone keeps the version the running install recorded.
   [ -n "${3:-}" ] && version=$(sed -n 's/^HOST_VERSION=//p' "$dir/.env" | tail -n 1)
-  ( cd "$dir" && LYRICA_HOST_UPDATING=1 LYRICA_HOST_COMMIT=$1 LYRICA_HOST_VERSION=${version:-$2} "${LYRICA_HOST_INSTALL:-./install.sh}" --yes ${3:+--models "$3"} </dev/null ) || return 1
-  until [ "$(host_commit)" = "$1" ] && { [ -z "${3:-}" ] || [ "$(host_models)" = "$3" ]; }; do
+  ( cd "$dir" && LYRICA_HOST_UPDATING=1 LYRICA_HOST_COMMIT=$1 LYRICA_HOST_VERSION=${version:-$2} "${LYRICA_HOST_INSTALL:-./install.sh}" --yes ${3:+--models "$3" --models-extra "${4:-}"} </dev/null ) || return 1
+  until [ "$(host_commit)" = "$1" ] && { [ -z "${3:-}" ] || [ "$(host_models)" = "$3|${4:-}" ]; }; do
     [ "$waited" -lt "$PROBATION_SECONDS" ] || return 1
     sleep "$POLL"; waited=$((waited + POLL))
   done
@@ -275,7 +304,7 @@ last() { # ok
   jq -n --arg t "$TAG" --arg c "$COMMIT" --arg m "$MODELS" --arg at "$(now)" --argjson ok "$1" \
     '{commit: $c, at: $at, ok: $ok} + (if $m != "" then {models: $m} else {tag: $t} end)'
 }
-if switch "$COMMIT" "${VERSION:-$TAG}" "$MODELS"; then
+if switch "$COMMIT" "${VERSION:-$TAG}" "$MODELS" "$EXTRA"; then
   resume
   prune
   write_json "$STATE_FILE" --arg s idle --arg at "$(now)" --argjson l "$(last true)" \
@@ -287,7 +316,7 @@ fi
 if [ -n "$MODELS" ]; then
   say "the host didn't come up on $MODELS; going back to $OLD_MODELS"
   set_state rolling-back "$TAG"
-  switch "$OLD" "${OLD:0:12}" "$OLD_MODELS" || say "it didn't come up on $OLD_MODELS either: run install.sh in $HOST_DIR by hand"
+  switch "$OLD" "${OLD:0:12}" "$OLD_MODELS" "$OLD_EXTRA" || say "it didn't come up on $OLD_MODELS either: run install.sh in $HOST_DIR by hand"
 else
   say "${COMMIT:0:12} didn't come up; going back to ${OLD:0:12}"
   set_state rolling-back "$TAG"

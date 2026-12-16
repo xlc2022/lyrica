@@ -5,6 +5,7 @@
 // updater moves the host to another models folder, checked again as root.
 import { existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { FOLDER_NAME } from "./folders.ts";
 import { HostError, invalid } from "./http.ts";
 
 export type UpdateState = "idle" | "requested" | "fetching" | "draining" | "building" | "rolling-back" | "failed";
@@ -66,13 +67,31 @@ export class Updates {
     return this.ask({ ...(tag !== undefined ? { tag: tag as string } : {}), ...(commit !== undefined ? { commit: commit as string } : {}) });
   }
 
-  /** Asks the updater to move the host to another models folder. It checks the folder again, as root. */
-  requestModels(path: unknown): UpdateStatus {
-    if (typeof path !== "string" || !path.startsWith("/") || path.length > 4096 || /[\u0000-\u001f\u007f]/.test(path)) throw invalid("path must be an absolute path on the host machine.");
-    return this.ask({ models: path });
+  /**
+   * Asks the updater to move the host to another models folder, or to change its extra folders
+   * (docs/briefs/models-folders.md): a list of { name, path }, which replaces the current one. It checks every folder
+   * again, as root.
+   */
+  requestModels(path: unknown, extra?: unknown): UpdateStatus {
+    const folder = (p: unknown, what: string) => {
+      if (typeof p !== "string" || !p.startsWith("/") || p.length > 4096 || p.includes(":") || /[\u0000-\u001f\u007f]/.test(p)) throw invalid(`${what} must be an absolute path on the host machine, without ":".`);
+      return p;
+    };
+    folder(path, "path");
+    if (extra === undefined) return this.ask({ models: path as string });
+    if (!Array.isArray(extra) || extra.length > 8) throw invalid("extra must be a list of at most 8 folders.");
+    const names = new Set<string>(["main"]);
+    const list = extra.map((e: unknown) => {
+      const { name, path: p } = (e ?? {}) as { name?: unknown; path?: unknown };
+      if (typeof name !== "string" || !FOLDER_NAME.test(name)) throw invalid("A folder's name is 1 to 32 of a-z, 0-9, - and _, starting with a letter or digit.");
+      if (names.has(name)) throw invalid(`Two folders are named ${name}.`);
+      names.add(name);
+      return `${name}=${folder(p, "A folder")}`;
+    });
+    return this.ask({ models: path as string, extra: list.join(":") });
   }
 
-  private ask(request: { tag?: string; commit?: string } | { models: string }): UpdateStatus {
+  private ask(request: { tag?: string; commit?: string } | { models: string; extra?: string }): UpdateStatus {
     const now = this.status();
     if (!now.available) throw new HostError(409, "unavailable", now.reason!);
     if (BUSY.has(now.state)) throw new HostError(409, "updating", "An update is already running.");

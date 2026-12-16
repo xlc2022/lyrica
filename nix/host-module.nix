@@ -93,6 +93,26 @@ in {
       description = "The models folder (install.sh's --models), created if missing.";
     };
 
+    extraModelsDirs = lib.mkOption {
+      type = lib.types.listOf (lib.types.either lib.types.str (lib.types.submodule {
+        options = {
+          name = lib.mkOption { type = lib.types.str; description = "The folder's label: 1 to 32 of a-z, 0-9, - and _."; };
+          path = lib.mkOption { type = lib.types.str; description = "The folder, usually on another drive."; };
+        };
+      }));
+      default = [ ];
+      example = [ { name = "nvme2"; path = "/mnt/nvme2/models"; } "/mnt/nvme3/models" ];
+      description = ''
+        Extra models folders (install.sh's --models-extra), read with
+        modelsDir as one, in this order after it, at most 8 (host/README.md,
+        "Extra models folders"). A plain path is named by its last part.
+        When set, install.sh takes the list from the module, and Lyrica
+        shows the folders read-only. The drives mount at boot; Docker waits
+        for them, but starts without a drive that fails to mount, whose
+        folder then counts as missing.
+      '';
+    };
+
     updates.enable = lib.mkOption {
       type = lib.types.bool;
       default = true;
@@ -222,6 +242,15 @@ in {
     # of the updater's host-api (10001) can write; /etc/lyrica-host holds the
     # deploy key and known_hosts (NixOS leaves unmanaged files in /etc alone);
     # /opt/lyrica-host the release trees.
+    # The extra models folders, as install.sh's --models-extra reads them.
+    # install.sh, not tmpfiles, makes their lyrica/ and markers: tmpfiles
+    # would make them on the root drive under a drive that failed to mount.
+    environment.etc."lyrica-host-folders" = lib.mkIf (cfg.extraModelsDirs != [ ]) {
+      text = lib.concatMapStringsSep ":" (d: if builtins.isString d then d else "${d.name}=${d.path}") cfg.extraModelsDirs + "\n";
+    };
+    systemd.services.docker.unitConfig.WantsMountsFor =
+      lib.mkIf (cfg.extraModelsDirs != [ ]) (map (d: if builtins.isString d then d else d.path) cfg.extraModelsDirs);
+
     systemd.tmpfiles.rules = [
       "d ${cfg.modelsDir} 0755 root root -"
       "d ${cfg.modelsDir}/lyrica 0755 10001 10001 -"

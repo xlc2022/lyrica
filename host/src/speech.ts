@@ -3,6 +3,7 @@
 // load and unload voice models through the same small API, and their
 // OpenAI-compatible /v1/audio/speech is what runtime.ts passes requests to.
 // A Qwen3-TTS model goes to the second, every other voice model to the first.
+import { modelAt, type ModelsAt } from "./folders.ts";
 import { HostError } from "./http.ts";
 import { poll, type Backend } from "./backends.ts";
 import type { TextModel } from "./library.ts";
@@ -12,7 +13,7 @@ export interface SpeechOptions {
   url: string; // e.g. http://speech:8000
   /** The Qwen3-TTS speech server, on a host with NVIDIA GPUs; e.g. http://speech-qwen:8000. */
   qwenUrl?: string;
-  models: string; // the models folder as the speech server sees it
+  models: ModelsAt; // the models folder as the speech server sees it, or a lookup from ID to path
   loadTimeoutMs?: number;
   /** How long a load waits for the server to answer, while it starts again. */
   startMs?: number;
@@ -58,7 +59,7 @@ export class Speech implements Backend {
     if (model.qwenTts && !at.gpus.length) throw new HostError(503, "model_unavailable", "Qwen3-TTS voices run on a GPU, and none is free for them here.");
     // A server that let go of its GPU exits once nothing is loaded; Docker starts it again.
     await poll(async () => (await fetch(`${base}/health`, { signal: AbortSignal.timeout(5_000) })).ok, this.o.startMs, "The speech server");
-    const folder = `${this.o.models}/${model.id}`;
+    const folder = modelAt(this.o.models, model.id);
     await this.post("/load", model.qwenTts
       ? { name: model.id, folder, device: at.gpus[0] }
       : { name: model.id, folder, file: model.onnx, device: at.gpus.length ? at.gpus[0] : "cpu" }, this.o.loadTimeoutMs, base);

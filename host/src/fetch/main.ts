@@ -2,6 +2,7 @@
 import { lookup } from "node:dns/promises";
 import { civitai, huggingFace, modelScope } from "./hubs.ts";
 import { Downloader } from "./downloads.ts";
+import { foldersFromEnv } from "../folders.ts";
 import { Net } from "./net.ts";
 import { fetchServer } from "./server.ts";
 
@@ -11,6 +12,8 @@ const log = (event: string, fields: Record<string, string | number | boolean | n
 const net = new Net();
 const downloader = new Downloader({
   models: process.env.MODELS_DIR || "/models",
+  // Every models folder (folders.ts); fetch sees only their lyrica/ subfolders.
+  folders: foldersFromEnv(process.env),
   data: process.env.DATA_DIR || "/data",
   net,
   hubs: { huggingface: huggingFace(net), modelscope: modelScope(net), civitai: civitai(net) },

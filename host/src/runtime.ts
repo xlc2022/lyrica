@@ -1,5 +1,6 @@
 // The text models and their routes: the OpenAI-compatible /v1, and the
 // management calls in API.md ("Status and control").
+import { Folders } from "./folders.ts";
 import http, { type IncomingMessage, type ServerResponse } from "node:http";
 import type { RecordEntry } from "./downloads.ts";
 import { HostError, invalid, notFound, onlyFields, readJson, refused, sendJson } from "./http.ts";
@@ -131,15 +132,18 @@ export class Runtime {
   readonly scheduler: Scheduler;
   /** Jobs a client tagged with X-Lyrica-Job, text and image alike, for their progress. */
   readonly jobs = new Jobs();
-  private readonly modelsDir: string;
+  /** The models folders, read as one (folders.ts). */
+  readonly folders: Folders;
+  /** Paths found in more than one folder: the first folder's copy is used. */
+  duplicates: { path: string; folders: string[] }[] = [];
   readonly state: StateFile;
   private readonly log: Logger;
   private readonly pending = new Map<string, Usage>();
   private readonly flusher: NodeJS.Timeout;
 
-  constructor(o: { scheduler: Scheduler; modelsDir: string; state: StateFile; log: Logger }) {
+  constructor(o: { scheduler: Scheduler; modelsDir: string; folders?: Folders; state: StateFile; log: Logger }) {
     this.scheduler = o.scheduler;
-    this.modelsDir = o.modelsDir;
+    this.folders = o.folders ?? new Folders([{ name: "Main", dir: o.modelsDir, hostPath: o.modelsDir }]);
     this.state = o.state;
     this.log = o.log;
     this.flusher = setInterval(() => this.flush(), 60_000);
@@ -148,9 +152,13 @@ export class Runtime {
 
   scan(): { models: number; parts: number; proposals: number } {
     const adapters: Adapter[] = [];
-    this.models = scanTextModels(this.modelsDir, adapters).map((m) => this.scheduler.withEngine(m)).filter((m) => this.scheduler.serves(m));
-    this.adapters = adapters.sort((a, b) => a.path.localeCompare(b.path));
-    this.projectors = projectorFiles(this.modelsDir);
+    const text = this.folders.scan((dir) => scanTextModels(dir, adapters), (m) => m.id);
+    this.models = text.items.map((m) => this.scheduler.withEngine(m)).filter((m) => this.scheduler.serves(m));
+    const seen = new Set<string>();
+    this.adapters = adapters.filter((a) => !seen.has(a.path) && seen.add(a.path)).sort((a, b) => a.path.localeCompare(b.path));
+    const projectors = this.folders.scan((dir) => projectorFiles(dir), (p) => p.path);
+    this.projectors = projectors.items.map(({ folder: _, ...p }) => p);
+    this.duplicates = [...text.duplicates, ...projectors.duplicates];
     this.matched.clear();
     for (const m of this.models) {
       this.matched.set(m.id, m.mmproj ? { path: m.mmproj, size: m.mmprojSize ?? 0 } : null);
@@ -441,6 +449,8 @@ export class Runtime {
       id: m.id,
       kind: m.kind,
       server: m.server,
+      // The models folder that holds it, by name (folders.ts).
+      ...(m.folder ? { folder: m.folder } : {}),
       // Maya serves it in llama.cpp's place (install.sh --maya).
       ...(m.engine ? { engine: m.engine } : {}),
       format: m.format,
