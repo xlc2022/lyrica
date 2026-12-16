@@ -323,13 +323,16 @@ Three layers, each enough for the case it covers:
 3. **Commands** (the `run` tool) run in a child that the core sandboxes
    itself, so no `bwrap` is needed: the same binary started as a helper
    in new user, mount, PID and network namespaces (an empty network
-   namespace: no network at all). The helper mounts a private tmpfs
-   (`/work`, capped at 2 GiB by default), receives the chat's files
+   namespace: no network at all). The helper makes a root of its own on
+   a private tmpfs (capped at 2 GiB by default; the system folders bound
+   read-only, a new `/proc`, a few devices, no `/run` or home, because
+   Landlock doesn't cover `connect()` on a Unix socket), receives the chat's files
    decrypted over a pipe from the app and writes them there, applies
    Landlock (read and write in `/work` and a fresh `/tmp` only, the
    system read only, nothing of the binary's folder), then runs the
    command with `/work` as its working folder, a time limit (2 minutes
-   by default) and an output cap. Afterwards it sends back the files the
+   by default) and an output cap, and kills whatever the command left
+   running. Afterwards it sends back the files the
    command made or changed, which the app seals into the store, and the
    tmpfs goes with the namespace. Plain text exists only in that tmpfs's
    memory, for the run. Where unprivileged user namespaces are turned off

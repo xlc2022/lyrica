@@ -78,14 +78,18 @@ dashboard shows (host/PAIRING.md), then **Models** picks a model per task.
   the desktop's sound server.
 - **Commands**: a helper started before Landlock (a confined process
   can't mount) runs each command in new user, mount, network and PID
-  namespaces: no network at all, a fresh tmpfs at `/tmp` holding a copy
-  of the files the command works on, Landlock again (write only to
-  `/tmp`), 120 s and 64 KiB of output at most. Changed and new files
+  namespaces: no network at all, and a root of its own on a tmpfs (the
+  system folders bound read-only, a new `/proc`, a few devices, no `/run`
+  or home folder, so no outside Unix socket can be reached), with
+  `/tmp/work` holding a copy of the files the command works on, Landlock
+  again (write only to `/tmp`), 120 s and 64 KiB of output at most.
+  When the command ends, anything it left running is killed. Changed and new files
   come back into the store; nothing else does. **Run approval** (Ask or
   Allow) decides whether each command waits for a click.
 - `cargo test` runs the sandbox's self-test (`tests/sandbox.rs`): the
   command can't read outside, can't open a TCP connection (to the
-  internet or to a host), and times out.
+  internet or to a host) or reach a Unix socket outside, times out, and
+  leaves nothing running.
 
 ## Hosts
 
