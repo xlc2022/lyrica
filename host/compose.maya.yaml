@@ -16,10 +16,10 @@ services:
 
   maya:
     restart: unless-stopped
-    image: lyrica-host-maya:1.2.16
+    image: lyrica-host-maya:1.2.21
     build:
-      # v1.2.16. A full commit, so the source can't change under the tag.
-      context: https://github.com/mw00/project-maya.git#58ad9406b09306780e809c23f8ec70463f398b73
+      # v1.2.21. A full commit, so the source can't change under the tag.
+      context: https://github.com/mw00/project-maya.git#e625ac9a3438a1bc647d616028f574f738eb926e
       dockerfile: docker/Dockerfile
       args:
         CUDA_VERSION: "13.0.0"
@@ -30,7 +30,7 @@ services:
     init: true
     environment:
       ENGINE: maya
-      MAYA_COMMIT: 58ad9406b09306780e809c23f8ec70463f398b73
+      MAYA_COMMIT: e625ac9a3438a1bc647d616028f574f738eb926e
       CUDA_DEVICE_ORDER: PCI_BUS_ID
       HF_HUB_OFFLINE: "1"
       # Its count of tokens served (savings.py) is kept in memory only; the image already turns off its update check.

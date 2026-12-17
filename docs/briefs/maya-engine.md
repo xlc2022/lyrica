@@ -1,40 +1,34 @@
 # Brief: Project Maya as a host engine, for DeepSeek V4.1 Flash and GLM-5.3
 
-**Status:** The groundwork is merged (#1511), and so are the GLM-5.3
-starters (#1537) and GLM 5.3 Flash Maya-L (#1540). DeepSeek's starter waits
-for a 1214 build of Maya's own quant. No Maya model has run on a GPU yet.
+**Status.** The host supports the GLM starters and DeepSeek V4.1 Flash
+1214 Maya-S. The 1214 headers pass the packer’s dry run. GPU performance,
+concurrent requests and tool use still need a hardware test.
 
 Owner: the "Add Maya engine starters for Mystria" thread. Tests: the two-card
 Blackwell host (two RTX PRO 6000, 96 GB each, 96 GB of RAM, models on NVMe).
 
 ## Why
 
-DeepSeek V4.1 Flash 1214 (2026-12-14, MIT) is a 552B backbone plus a 196B
-Engram lookup table, 763B parameters in all. The official checkpoint is FP8, about 475 GiB
-([model card](https://huggingface.co/deepseek-ai/DeepSeek-V4.1-Flash-1214)).
-On the two-card host only a 2-bit GGUF fits. Today the host can serve one on
-llama.cpp (b12973 has `deepseek41`): Unsloth's UD-Q2_K_XL, with about 10 GiB of
-experts in RAM. Other users measured about 55 tok/s for it on two RTX PRO 6000s
-([AWolf81](https://github.com/AWolf81/runpod-deepseek-v41-flash)).
+[DeepSeek V4.1 Flash 1214](https://huggingface.co/deepseek-ai/DeepSeek-V4.1-Flash-1214)
+has a 552B backbone and a 196B Engram lookup table. The
+[Maya-S quantization](https://huggingface.co/peasantsmith/DeepSeek-V4.1-Flash-1214-Maya-GGUF)
+keeps all experts. The publisher reports 98.5% of the full model’s mean
+score on five tasks with thinking off. The evaluation does not measure
+agent tool use.
 
-[Project Maya](https://github.com/mw00/project-maya) (MIT) has its own engine
-for this model, `maya-ds4`, and its own quant, Maya-S:
-
-- **Its fit:** experts in 2–3 bits, 92.6% the same next token as the
-  original. Its files, except the Engram tables, are 178 GB (about
-  166 GiB), so they fit both cards whole. It reads the tables (Q6_K, 161 GB)
-  a few rows per token from the SSD (`tools/ds4/download_gguf.json` at v1.2.16).
-- **Its speed:** users report 72 tok/s from one RTX PRO 6000 with Maya-S
-  (the README's table).
-- **Its placement:** it puts the most-used experts on the GPUs itself, the
-  next ones in RAM and leaves the rest on the SSD.
+The first four shards contain 149,315,368,672 bytes. The last two hold
+161,284,798,884 bytes of Q6_K tables read on demand. The starter estimates
+150 GiB of working memory for one conversation, allowing room above the
+weights for the 256K cache and overhead. Maya estimates 1,126 bytes per
+token per GPU for this cache. The host leaves the vision tower and
+drafter off.
 
 Principle 1: a stronger local model on a host Lyrica already has.
 
 ## The engine
 
-- **Source:** `mw00/project-maya` v1.2.16,
-  commit `58ad9406b09306780e809c23f8ec70463f398b73`. It is built on the host
+- **Source:** `mw00/project-maya` v1.2.21,
+  commit `e625ac9a3438a1bc647d616028f574f738eb926e`. It is built on the host
   from that commit with the repository's own `docker/Dockerfile` (CUDA 13.0,
   `CUDA_ARCHITECTURES` from the host's cards, `LLAMA_CPP_COMMIT`
   `3cf03257f219afbe7334045ff7c6a06ac68c627d` as its `setup.py` pins). A build
@@ -49,7 +43,7 @@ Principle 1: a stronger local model on a host Lyrica already has.
   the geometry, the tensor offsets, the Engram hash tables and the tokenizer.
   The models folder is read-only to model servers, so packs go to their own
   volume.
-- **Safety review (2026-12-14, v1.2.16):**
+- **Safety review (2026-12-17, v1.2.21):**
   - **Network:** nothing goes out unless asked. The update check is a git
     fetch, which the image turns off (`MAYA_UPDATE_CHECK=0`). MCP runs only
     with `--mcp-config`. `telemetry.py` only reads the hardware.
@@ -72,7 +66,7 @@ Principle 1: a stronger local model on a host Lyrica already has.
    These add the `maya` service, the image built as above, and the
    `maya-status` and `maya-packs` volumes. They also set `MAYA=on` for
    host-api.
-2. **The supervisor** (`host/maya/supervisor.py`, in the image's venv). It
+2. **The supervisor** (`host/vllm/supervisor.py`, in the image's venv). It
    uses the vLLM supervisor's file protocol: `/serving/maya.json` in,
    `/status/maya.json` out, one entry per placed model with its id, folder,
    GPUs, context and requests at once. For each model it builds the pack
@@ -93,9 +87,12 @@ Principle 1: a stronger local model on a host Lyrica already has.
    - **Names:** Lyrica and the host dashboard name its server "Maya"
      (`engine` on the models list, the starters and the serving settings).
      It takes DeepSeek's tool parser, so Lyrica sees it can use tools.
-4. **The starter** (after the groundwork): "DeepSeek V4.1 Flash · Maya-S",
-   from `peasantsmith`'s repository once it has a 1214 build. It is listed
-   only on a host with Maya.
+4. **DeepSeek V4.1 Flash 1214 Maya-S** appears only on Maya hosts.
+   Its revision `318f8d53de5c915e23bdbf1c9cb1d5e7336a256e` and all
+   six shard sizes and SHA-256 values match Maya’s
+   [1214 manifest](https://github.com/mw00/project-maya/blob/e625ac9a3438a1bc647d616028f574f738eb926e/tools/ds4/download_1214.json).
+   The 1214 encoder marks template control tokens. Release 1.2.20 also
+   fixed interference between concurrent NVIDIA conversations.
 
 ## Out of scope
 
@@ -113,10 +110,7 @@ Principle 1: a stronger local model on a host Lyrica already has.
 
 - A floor for Maya's need: when other programs fill the GPUs, its need
   falls to 0 and the placement still fits, so Maya starts with almost no
-  memory. Add a floor (the size of its dense weights) once a 1214 pack gives
-  the real number. GLM-5.3's is about 17 GB (Maya's `dense_gb` for Maya-XS).
-- Whether 1214 needs a new Maya release. The architecture is the same as 1017,
-  but the Engram tables and tokenizer may differ. `pack_gguf.py` checks them.
+  memory. Add a floor (the size of its dense weights) after measuring it on hardware. GLM-5.3's is about 17 GB (Maya's `dense_gb` for Maya-XS).
 - Whether a pack built for the Engram tables on the NVMe reads fast enough
   with 96 GB of RAM. Measure it against llama.cpp's Q2_K_XL on the same prompts.
 - The CUDA 13 image needs driver 580 or newer. Mystria's driver is newer
@@ -124,10 +118,10 @@ Principle 1: a stronger local model on a host Lyrica already has.
 
 ## Handoff
 
-Done: research, this brief, and the groundwork PR (install flag
-`--maya`, `compose.maya.yaml` built from the pinned commit, the supervisor's
-pack-and-run path, the `maya` engine in the scheduler, placement and labels,
-tests and docs). Not run on a GPU yet: no 1214 Maya-S pack exists.
+The host scanner recognized the six 1214 shard headers as one
+`deepseek41` chat model with tools. Maya’s `pack_gguf.py --dry-run --sizes`
+accepted their headers and identified both Engram tables. No model
+weights were loaded for inference.
 
 GLM-5.3 (operator, 12/15): the starter "GLM 5.3 Maya-XS"
 (`peasantsmith/GLM-5.3-Maya-GGUF@2fb34fe`, 4 shards, 170.0 GB, the revision
@@ -149,8 +143,6 @@ flag, compose files, supervisor path and labels are gone. Only GGUFs with `maya.
 to Maya, so unsloth's Flash GGUFs keep llama.cpp and their projector. Text
 only: the image has no vision encoder (Maya builds it apart, tools/vision).
 
-Next: when `peasantsmith`'s repository (or a new one) lists 1214 files, add
-the starter, run `host/install.sh --maya` on the Blackwell host, load it and
-compare speed with llama.cpp's Q2_K_XL. Check then whether Maya's streamed
-answers carry usage the way the host expects from vLLM, and whether
-`pack_gguf.py` accepts Maya-S shards as they are or needs the source GGUF.
+Next, load the starter on the two-card host. Measure time to first token,
+generation speed and tool calls against llama.cpp’s Q2_K_XL with the same
+prompts. Check streamed usage counts and simultaneous conversations.
