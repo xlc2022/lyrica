@@ -165,6 +165,19 @@ pub fn drop_hint(ui: &Ui, title: &str, what: &str) {
     ui.ctx().request_repaint();
 }
 
+/// Use the host's display name as written, including any slashes or file extensions.
+fn model_label(entry: &Value, id: &str) -> String {
+    entry["displayName"].as_str().filter(|s| !s.is_empty()).map(str::to_owned).unwrap_or_else(|| short(id))
+}
+
+#[test]
+fn display_names_leave_the_model_path_intact() {
+    let id = "models/qwen.gguf";
+    let entry = serde_json::json!({"id": id, "displayName": "Qwen / Work"});
+    assert_eq!(model_label(&entry, id), "Qwen / Work");
+    assert_eq!(model_label(&serde_json::json!({"id": id}), id), "qwen");
+}
+
 /// A model's short name: its file or folder name without `.gguf`.
 pub fn short(id: &str) -> String {
     if id == "koharu" {
@@ -194,7 +207,7 @@ impl Session {
             for m in h.models.iter().filter(|m| want(m)) {
                 let id = m["id"].as_str().unwrap_or("").to_string();
                 out.push(Choice {
-                    label: short(&id),
+                    label: model_label(m, &id),
                     // A host's forget erases llama.cpp slots; vLLM's prefix cache has no erase (host/API.md, "Forget").
                     tip: if m["server"] == "vllm" { format!("{id}\n{RETENTION}") } else { id.clone() },
                     r: ModelRef { host: fp.clone(), model: id },

@@ -245,7 +245,7 @@ describe("what llama.cpp is told", () => {
       await llama.load(textModel("moe.gguf", 30, { layers: 48 }), { ...at, ram: 10 * GIB, cpuMoe: 18 }, { ...ON, placement: { mode: "auto" } });
       await llama.load(textModel("dense.gguf", 30, { layers: 60 }), { ...at, ram: 10 * GIB, gpuLayers: 41 }, { ...ON, placement: { mode: "auto" } });
       const ini = readFileSync(join(serving, "llamacpp.ini"), "utf8");
-      expect(ini).toMatch(/\[moe\.gguf\][^[]*n-gpu-layers = 999\nflash-attn = auto\nn-cpu-moe = 18\n/);
+      expect(ini).toMatch(/\[moe\.gguf\][^[]*n-gpu-layers = 999\nflash-attn = on\nn-cpu-moe = 18\n/);
       expect(ini).toMatch(/\[dense\.gguf\][^[]*n-gpu-layers = 41\n/);
       expect(ini.match(/n-cpu-moe/g)).toHaveLength(1);
       // Experts in RAM cross to the GPU once per prompt step, so the step is the whole batch; layers on the GPUs keep llama.cpp's step.

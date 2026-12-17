@@ -39,7 +39,7 @@ function piModel(ep: Endpoint, m: Offering, limit?: number): ProviderModelConfig
   // A reply cap too small for the smallest thinking budget and an answer beside it gets no thinking.
   const consoleThinks = ep.api === "claude-console" && !!m.reasoning?.length && replyRoom(ep, m, contextWindow) >= MIN_BUDGET + MIN_ANSWER;
   if (ep.api === "claude-console") return {
-    id: m.modelId, name: m.modelId, input: m.vision ? ["text", "image"] : ["text"], cost: FREE, reasoning: consoleThinks,
+    id: m.modelId, name: modelName(m), input: m.vision ? ["text", "image"] : ["text"], cost: FREE, reasoning: consoleThinks,
     contextWindow, maxTokens: replyRoom(ep, m, contextWindow),
     // The conversation lives in Lyrica, not in Anthropic's beta message threads. What the model itself takes
     // comes from Pi's catalogue for that ID: adaptive thinking, native tool changes and strict tools are per model.
@@ -50,7 +50,7 @@ function piModel(ep: Endpoint, m: Offering, limit?: number): ProviderModelConfig
   const compat = ep.api === "host" || toggle ? { ...LOCAL_COMPAT, ...(toggle ? { thinkingFormat: "qwen-chat-template" as const } : { supportsReasoningEffort: reasoning }) }
     : ep.kind === "local" ? { ...LOCAL_COMPAT, supportsReasoningEffort: reasoning } : undefined;
   return {
-    id: m.modelId, name: m.modelId, input: m.vision ? ["text", "image"] : ["text"], cost: FREE, reasoning,
+    id: m.modelId, name: modelName(m), input: m.vision ? ["text", "image"] : ["text"], cost: FREE, reasoning,
     // LM Studio thinks unless asked not to: off is `reasoning_effort: "none"`. So is a host model with efforts and an
     // off (Qwen 4), which the host turns into the template's switch.
     ...((m.lmStudio || (ep.api === "host" && !toggle)) && reasoning && !m.alwaysThinks ? { thinkingLevelMap: { off: "none" } } : {}),
@@ -139,8 +139,8 @@ export async function modelRuntimeFor(models: Models, ctx: CallContext, opts: {
   onGpuWait?: (w: GpuWait | null) => void; live?: boolean;
   /** Hosted Pi session requests only (including compaction), not calls made directly on its runtime. */
   beforeDispatch?: () => void;
-  /** The thread's LoRA strengths as they are now, read at each request (a drawer change applies at the next); `ctx.loras` without it. */
-  loras?: () => CallContext["loras"];
+  /** Read the thread's LoRA and ablation choices again at each request. */
+  threadSettings?: () => Pick<CallContext, "loras" | "ablate">;
 } = {}): Promise<ModelRuntime> {
   const allowed = models.allowed(ctx);
   const kinds = new Map(allowed.map(({ endpoint }) => [endpoint.id, endpoint.kind]));
@@ -176,14 +176,18 @@ export async function modelRuntimeFor(models: Models, ctx: CallContext, opts: {
     const now = found && models.offering(ctx.userId, found.offering.id)?.offering;
     if (now) follow(model, found.endpoint, now, ctx.contextLimit);
     if (found) {
-      const values = models.offeringSettings(ctx.userId, found.offering.id).values;
+      // A DSpark benchmark can take two loads before the one that serves this request.
+      if (found.endpoint.api === "host" && (now ?? found.offering).dspark) prepared.options.timeoutMs = 75 * 60_000;
+      const { values, ablate: defaultAblation } = models.offeringSettings(ctx.userId, found.offering.id);
       // A thread's own turns ask a server that can say more while it streams to say it (live-call.ts).
       const live = opts.live ? now ?? found.offering : undefined;
       // The thread's own LoRA strengths go to the host copy they were chosen for (only a host's copy has LoRAs to choose),
       // which maps them to llama.cpp's ids (host/API.md).
-      const chosen = opts.loras ? opts.loras() : ctx.loras;
+      const settings = opts.threadSettings?.() ?? ctx;
+      const chosen = settings.loras;
+      const ablate = defaultAblation === undefined ? undefined : settings.ablate ?? defaultAblation;
       const loras = chosen?.offering === found.offering.id ? chosen.list : undefined;
-      if (Object.keys(values).length || live || loras) {
+      if (Object.keys(values).length || live || loras || ablate !== undefined) {
         const before = prepared.options.onPayload;
         const repetition = found.endpoint.kind === "local" && found.endpoint.api !== "host" ? "repeat_penalty" : "repetition_penalty";
         prepared.options.onPayload = async (payload, m) => {
@@ -193,7 +197,7 @@ export async function modelRuntimeFor(models: Models, ctx: CallContext, opts: {
             const { stop, ...rest } = fields;
             return { ...params, ...rest, ...(stop ? { stop_sequences: stop } : {}) };
           }
-          return { ...params, ...fields, ...(live ? liveFields(live, params) : {}), ...(loras ? { loras } : {}) };
+          return { ...params, ...fields, ...(live ? liveFields(live, params) : {}), ...(loras ? { loras } : {}), ...(ablate !== undefined ? { ablate } : {}) };
         };
       }
     }
@@ -220,7 +224,7 @@ export async function modelRuntimeFor(models: Models, ctx: CallContext, opts: {
           const m = catalog.get(o.modelId);
           if (!m) return [];
           const contextWindow = windowOf({ ...o, contextWindow: o.contextWindow ?? m.contextWindow }, ctx.contextLimit);
-          return [{ ...m, name: o.modelId, contextWindow, maxTokens: Math.min(m.maxTokens, replyRoom(endpoint, o, contextWindow)) }];
+          return [{ ...m, name: modelName(o), contextWindow, maxTokens: Math.min(m.maxTokens, replyRoom(endpoint, o, contextWindow)) }];
         }),
         streamSimple: claudePlanProvider(ctx.userId, () => models.plainPrompt(ctx.userId, endpoint.id), (message) => models.reportPlanLimit(endpoint.id, planLimitReset(message))),
       });

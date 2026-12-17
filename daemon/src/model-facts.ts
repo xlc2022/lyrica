@@ -87,7 +87,7 @@ export function modelFacts(calls: CallInfo[], pools: Pool[], now: number = Date.
   const r = reset === undefined ? NaN : Date.parse(reset);
   const since = Number.isFinite(r) && r > start ? Math.min(r, until) : start;
   const shown = new Set<Pool>(pools);
-  type Group = { id: string; at: number; label: string; endpointName: string; kind: Fact["kind"]; calls: number; speeds: number[]; prompts: number[]; samples: Sample[]; output: number; made: number; madeCalls: number; clips: number; audio: number; audioCalls: number; fallbacks: number };
+  type Group = { id: string; at: number; label: string; displayName?: string; endpointName: string; kind: Fact["kind"]; calls: number; speeds: number[]; prompts: number[]; samples: Sample[]; output: number; made: number; madeCalls: number; clips: number; audio: number; audioCalls: number; fallbacks: number };
   const groups = new Map<string, Group>();
   const points: Point[] = [];
   for (const c of calls) {
@@ -95,9 +95,9 @@ export function modelFacts(calls: CallInfo[], pools: Pool[], now: number = Date.
     const at = Date.parse(c.at);
     if (!Number.isFinite(at) || at < since || at > until) continue;
     let g = groups.get(c.offeringId);
-    if (!g) groups.set(c.offeringId, g = { id: c.offeringId, at, label: c.label, endpointName: c.endpointName, kind: c.kind, calls: 0, speeds: [], prompts: [], samples: [], output: 0, made: 0, madeCalls: 0, clips: 0, audio: 0, audioCalls: 0, fallbacks: 0 });
+    if (!g) groups.set(c.offeringId, g = { id: c.offeringId, at, label: c.label, displayName: c.displayName, endpointName: c.endpointName, kind: c.kind, calls: 0, speeds: [], prompts: [], samples: [], output: 0, made: 0, madeCalls: 0, clips: 0, audio: 0, audioCalls: 0, fallbacks: 0 });
     // The name it goes by now, from the newest row: labels are kept with old rows for history's sake.
-    else if (at > g.at) { g.at = at; g.label = c.label; g.endpointName = c.endpointName; g.kind = c.kind; }
+    else if (at > g.at) { g.at = at; g.label = c.label; g.displayName = c.displayName; g.endpointName = c.endpointName; g.kind = c.kind; }
     const [speed] = measuredSpeed(c), [output] = outputOf(c), fallback = hasFallback(c);
     g.calls += 1;
     if (speed !== undefined) g.speeds.push(speed);
@@ -120,7 +120,7 @@ export function modelFacts(calls: CallInfo[], pools: Pool[], now: number = Date.
       ...(pixels !== undefined ? { pixels } : {}), samples: g.samples.length, unit: g.samples.filter((s) => s.clip).length * 2 > g.samples.length ? "clip" : "image",
     } : undefined;
     return {
-      offeringId: g.id, label: g.label, endpointName: g.endpointName, kind: g.kind, calls: g.calls,
+      offeringId: g.id, label: g.label, ...(g.displayName ? { displayName: g.displayName } : {}), endpointName: g.endpointName, kind: g.kind, calls: g.calls,
       ...(med !== undefined ? { medianTokPerSec: med } : {}), speedSamples: g.speeds.length,
       ...(prompt !== undefined ? { medianPromptTokPerSec: prompt } : {}), promptSamples: g.prompts.length,
       ...(sampling ? { sampling } : {}),

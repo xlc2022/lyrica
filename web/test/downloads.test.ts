@@ -79,7 +79,7 @@ describe("what a repository offers", () => {
   const file = (path: string, size: number, more: Partial<HubFiles["files"][number]> = {}) => ({ path, size, allowed: true, reason: null, present: false, fits: true, ...more });
   it("offers each GGUF file, a split one once with its shards, and says which are here or too big", () => {
     const list: HubFiles = { source: "huggingface", repo: "a/b", gated: false, free: 20 * GB, files: [
-      file("README.md", 4000, { allowed: false, reason: "Only GGUF, safetensors and ONNX files, and the small files a model folder needs, are downloaded." }),
+      file("README.md", 4000, { allowed: false, reason: "Unsupported file type." }),
       file("m-Q4_K_M.gguf", 5 * GB, { present: true }),
       file("m-Q8_0.gguf", 30 * GB, { fits: false }),
       file("big/m-Q6_K-00002-of-00002.gguf", 8 * GB),
@@ -112,8 +112,8 @@ describe("what a repository offers", () => {
   it("offers a safetensors repository whole, and names the big files it leaves out", () => {
     const list: HubFiles = { source: "huggingface", repo: "a/b", gated: false, free: 10 * GB, files: [
       file("model.safetensors", 16 * GB), file("config.json", 1000),
-      file("pytorch_model.bin", 16 * GB, { allowed: false, reason: "Pickle files can run code when loaded." }),
-      file("training_args.bin", 20 * 2 ** 20, { allowed: false, reason: "Pickle files can run code when loaded." }),
+      file("model.pt", 16 * GB, { allowed: false, reason: "Pickle files can run code when loaded." }),
+      file("training_args.pkl", 20 * 2 ** 20, { allowed: false, reason: "Pickle files can run code when loaded." }),
     ] };
     expect(fileChoices(list)).toEqual({
       choices: [{ key: "*", label: "Whole repository", files: ["model.safetensors", "config.json"], size: 16 * GB + 1000, present: false, fits: false }],

@@ -1412,8 +1412,11 @@ the PCIe link of a CMP 100-210 at each boot, before Docker starts.
 **Project Maya, optional.** On NVIDIA hosts, `install.sh --maya` builds
 Project Maya's image from one pinned commit. It runs as vLLM does (models
 network, no logs) and serves DeepSeek V4.1 and GLM-5.3 GGUFs, and its own GLM-5.3-Flash quants, in llama.cpp's place,
-taking its GPUs whole (host/README.md, "Project Maya";
-docs/briefs/maya-engine.md).
+taking its GPUs whole. The host pairs each model with its supported files.
+Vision and drafting apply to a load. DeepSeek's automatic DSpark choice
+uses Maya's speed calibration. Refusal ablation is a request field. The
+clients resolve a thread override over a personal default for that copy,
+initially on. See [Project Maya](host/README.md#project-maya).
 
 #### One way in
 
@@ -1466,13 +1469,14 @@ accepts requests from its owner.
   no GPU and no path to the other containers. `host-api` asks it to list
   the files of a repository and to download one. Thus nothing needs the
   Docker socket.
-- **Accepted files.** The host accepts only GGUF, safetensors and ONNX
-  files, with the small files that a model folder needs, the raw
-  `voices/*.bin` arrays of a voice model, and the `ggml-*.bin` files of
-  whisper.cpp. It checks the format of each file on arrival.
-- **Refused files.** Pickle formats (`.bin`, `.pt`, `.ckpt`) can run code
-  when they load. Thus the host refuses them. The host never runs a model
-  that needs `trust_remote_code`.
+- **Accepted files.** The host accepts GGUF, safetensors, ONNX, `.bin`
+  and model support files. It checks known formats, including the
+  `voices/*.bin` arrays and `ggml-*.bin` whisper.cpp models. Other `.bin`
+  files can contain arbitrary data, including executable pickles. The
+  person installing a file decides whether to trust the publisher.
+- **Refused files.** The host refuses code and explicit pickle formats
+  (`.pt`, `.pth`, `.ckpt`, `.pkl`, `.pickle`). It never runs a model that
+  needs `trust_remote_code`.
 - **Checksums.** The host checks each file against the checksum that its
   hub publishes, or against one that is given with a link. A link without a
   checksum gets the mark **unverified**. A file downloads with a temporary

@@ -495,6 +495,11 @@ export function apiRoutes(d: Lyricad): Route[] {
       s().models.star(d.userFor(r).id, r.params.offeringId!, !!starred);
       return { ok: true };
     }),
+    route("PUT", `${u}/offerings/:offeringId/display-name`, async (r) => {
+      const { displayName } = await r.json<{ displayName: string | null }>();
+      await s().models.setDisplayName(d.userFor(r), r.params.offeringId!, displayName);
+      return { ok: true };
+    }),
     route("PUT", `${u}/offerings/:offeringId/separate`, async (r) => {
       const { separate } = await r.json<{ separate: boolean }>();
       s().models.notThisModel(d.userFor(r), r.params.offeringId!, !!separate);
@@ -1312,12 +1317,14 @@ export function apiRoutes(d: Lyricad): Route[] {
       const thread = owner(d, user, (o) => threadOf(o, r));
       const ref = { user, pool: poolOf(r), threadId: thread.id };
       const runs = s().delegation.store.runs(user.id, ref.pool, { parent: thread.id });
+      const { byId } = s().models.displayNames(user.id);
       // Each subagent's thread is titled "<role>: <title>" when it starts; the drawer shows the title after the role.
       const titles = owner(d, user, (o) => new Map(runs.map((x) => [x.thread, o[ref.pool].getThread(x.thread)?.title ?? ""])));
       return {
         runs: runs.map(({ pool: _p, parent: _t, pick: _k, narrowing: _n, ...run }) => {
           const title = titles.get(run.thread) ?? "";
-          return { ...run, title: title.startsWith(`${run.role}: `) ? title.slice(run.role.length + 2) : title };
+          const named = run.offeringId && byId.get(run.offeringId);
+          return { ...run, ...(named ? { model: named.label, displayName: named.displayName } : {}), title: title.startsWith(`${run.role}: `) ? title.slice(run.role.length + 2) : title };
         }),
         usage: s().delegation.usage(ref),
       };
@@ -1368,8 +1375,13 @@ export function apiRoutes(d: Lyricad): Route[] {
           const kept = step?.tool === ROOT_TOOL && typeof step.step.machine === "string" ? s().workspace.passwordKept(user.id, step.step.machine) : undefined;
           return kept ? { ...q, kept } : q;
         });
+        const { byId, byModel } = s().models.displayNames(user.id);
+        const started = s().delegation.store.runs(user.id, poolOf(r), { parent: thread.id }).map((run) => {
+          const named = run.offeringId && byId.get(run.offeringId);
+          return named ? { ...run, model: named.label } : run;
+        });
         return { messages: toMessages(thread.id, poolOf(r), page.entries,
-          s().delegation.store.runs(user.id, poolOf(r), { parent: thread.id }), names, { ...(thread.child && thread.parent ? { parent: thread.parent } : {}), userId: user.id, userName: user.profile.displayName }), hasMore: page.hasMore, ...(questions.length ? { questions } : {}) };
+          started, names, { byModel, ...(thread.child && thread.parent ? { parent: thread.parent } : {}), userId: user.id, userName: user.profile.displayName }), hasMore: page.hasMore, ...(questions.length ? { questions } : {}) };
       });
     }),
     route("GET", `${t}/image-calls/:toolCallId`, async (r): Promise<Api.ImageRetryOptions> => {
@@ -2240,10 +2252,11 @@ export function apiRoutes(d: Lyricad): Route[] {
           const last = o[pool].listSleepRuns(10).find((run) => run.finishedAt && run.status !== "skipped")?.finishedAt;
           if (last && (!slept || last > slept)) slept = last;
           // Counts only, never text; the model as the embedder resolves it (Private: a local one).
-          const model = d.services!.models.embeddingModel({ userId: user.id, pool, localOnly: pool === "private" })?.model;
+          const embedding = d.services!.models.embeddingModel({ userId: user.id, pool, localOnly: pool === "private" });
+          const model = embedding?.model;
           const v = o[pool].vectorCount(model ?? "");
           const reranker = d.services!.models.rerankModel({ userId: user.id, pool, localOnly: pool === "private" });
-          embedded.push({ pool, ...(model ? { model } : {}), done: model ? v.done : 0, total: v.done + v.left, ...(model && v.refused ? { refused: v.refused } : {}), ...(reranker ? { reranker } : {}) });
+          embedded.push({ pool, ...(model ? { model: embedding?.displayName ?? model } : {}), done: model ? v.done : 0, total: v.done + v.left, ...(model && v.refused ? { refused: v.refused } : {}), ...(reranker ? { reranker } : {}) });
         }
         return { pages, lines, caps: { ...MEMORY_CAPS }, ...(slept ? { slept } : {}), embedded };
       });
@@ -3380,6 +3393,7 @@ function threadSettings(d: Lyricad, user: User, pool: Pool, threadId: string): A
   const isUnlogged = owner(d, user, (o) => o[pool].getThread(threadId)?.unlogged ?? false);
   let thinkingLevels: Api.ThinkingLevel[] = ["off"];
   let thinkingNames: Partial<Record<Api.ThinkingLevel, string>> = {};
+  let ablate: Api.ThreadSettings["ablate"];
   let loras: Api.LoraStrength[] | undefined;
   const taskModel = (task: Api.ThreadTask): Api.TaskModel => {
     const override = ctx.overrides?.[task];
@@ -3395,6 +3409,7 @@ function threadSettings(d: Lyricad, user: User, pool: Pool, threadId: string): A
         const toggle = levels.length === 1 && (r.endpoint.api === "host" || !!r.offering.lmStudio || !!r.offering.llamaServer);
         thinkingNames = toggle ? { [levels[0]!]: "On" } : { ...r.offering.levelNames };
         loras = loraStrengths(r.offering, ctx.loras);
+        if (r.endpoint.api === "host" && r.offering.ablate) ablate = { value: ctx.ablate ?? null, default: models.offeringSettings(user.id, r.offering.id).ablate ?? true };
       }
       return {
         model: r.ref, ...list, kind: r.endpoint.kind, endpointName: r.endpoint.name, label: r.label, modelId: r.offering.modelId, name: modelName(r.offering),
@@ -3417,6 +3432,7 @@ function threadSettings(d: Lyricad, user: User, pool: Pool, threadId: string): A
     models: Object.fromEntries(THREAD_TASKS.map((task) => [task, taskModel(task)])) as Api.ThreadSettings["models"],
     profile: effective?.name ?? "Custom", preset: ctx.preset ?? null, thinking: ctx.thinking ?? DEFAULT_THINKING, thinkingSet: !ctx.thinkingUnset, thinkingLevels, thinkingNames,
     ...(loras ? { loras } : {}),
+    ...(ablate ? { ablate } : {}),
     ...(answered ? { answered } : {}),
     ...(threadId ? contextOf(d, user, pool, threadId, answered) ?? {} : {}),
     localOnly: ctx.localOnly,
@@ -3494,6 +3510,7 @@ function changeSettings(d: Lyricad, user: User, pool: Pool, thread: Thread, chan
     if (!p) throw new Error(`no preset ${change.preset}`);
     if (localOnly && p.scope !== "private") throw new CloudModelForbidden("a private or local-only thread can use only private presets");
   }
+  if (change.ablate != null && typeof change.ablate !== "boolean") throw new Error("ablate is true, false or null");
   if (change.thinking !== undefined && change.thinking !== null && !THINKING_LEVELS.includes(change.thinking)) throw new Error("thinking is off, low, medium or high");
   const overrides = { ...current.overrides };
   for (const [task, ref] of Object.entries(change.models ?? {})) {
@@ -3526,6 +3543,7 @@ function changeSettings(d: Lyricad, user: User, pool: Pool, thread: Thread, chan
     for (const id of childThreads(d, user, pool, thread.id)) models.setLocalOnly(user.id, pool, id, change.localOnly);
   }
   if (change.preset !== undefined) models.setThreadPreset(user.id, pool, thread.id, change.preset);
+  if (change.ablate !== undefined) models.setThreadAblation(user.id, thread.id, change.ablate);
   if (change.thinking !== undefined) models.setThinking(user.id, thread.id, change.thinking);
   for (const task of Object.keys(change.models ?? {})) models.setThreadModel(user.id, pool, thread.id, task as Api.ThreadTask, overrides[task as Api.ThreadTask]);
   if (change.unlogged !== undefined) owner(d, user, (o) => o[pool].setUnlogged(thread.id, !!change.unlogged));

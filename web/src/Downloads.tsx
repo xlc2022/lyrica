@@ -164,7 +164,7 @@ function Item({ ep, d, busy, rate, paused, onCancel, onResume }: { ep: Endpoint;
           <span className="row">
             {onResume && <>
               <button type="button" className="sm" aria-label={`Resume ${w.label}`} title="Resumes with the same file." disabled={busy} onClick={() => picker.current?.click()}>Resume…</button>
-              <input ref={picker} type="file" hidden aria-label={`File to resume ${w.label}`} accept=".gguf,.safetensors" onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; if (f) onResume(f); }} />
+              <input ref={picker} type="file" hidden aria-label={`File to resume ${w.label}`} accept=".gguf,.safetensors,.bin" onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; if (f) onResume(f); }} />
             </>}
             <button type="button" className="sm" aria-label={`Cancel ${w.label}`} disabled={busy} onClick={onCancel}>Cancel</button>
           </span>
@@ -371,7 +371,7 @@ export function UploadFields({ files, setFiles, free, unfinished }: { files: Fil
       <div className="row">
         <button type="button" className="sm" aria-describedby={id} onClick={() => picker.current?.click()}>Choose files…</button>
       </div>
-      <input ref={picker} type="file" multiple hidden aria-labelledby={id} accept=".gguf,.safetensors" onChange={(e) => { setFiles([...(e.target.files ?? [])]); e.target.value = ""; }} />
+      <input ref={picker} type="file" multiple hidden aria-labelledby={id} accept=".gguf,.safetensors,.bin" onChange={(e) => { setFiles([...(e.target.files ?? [])]); e.target.value = ""; }} />
       {files.length > 0 && (
         <ul className="choices" aria-labelledby={id}>
           {files.map((f) => (
@@ -392,7 +392,7 @@ export function UploadFields({ files, setFiles, free, unfinished }: { files: Fil
 /** Why the picked files can't be uploaded to a host, or "" when they can. */
 export function uploadProblem(files: File[], free: number, host: string, unfinished?: HostDownload[]): string {
   if (!files.length) return "No file chosen.";
-  if (files.some((f) => !/\.(gguf|safetensors)$/i.test(f.name))) return "Only .gguf and .safetensors files can be uploaded.";
+  if (files.some((f) => !/\.(gguf|safetensors|bin)$/i.test(f.name))) return "Only .gguf, .safetensors and .bin files can be uploaded.";
   if (new Set(files.map((f) => f.name)).size < files.length) return "Two files have the same name.";
   if (toSend(files, unfinished) + MARGIN > free) return `Not enough space on ${host}.`;
   return "";
@@ -405,7 +405,7 @@ export async function startUploads(userId: string, hostId: string, files: File[]
 
 /** Why a link can't be downloaded, or "" when it can. */
 export function linkProblem(link: string, sha: string): string {
-  if (!fileLink(link)) return "Needs an https link to one .gguf or .safetensors file.";
+  if (!fileLink(link)) return "Needs an https link to one .gguf, .safetensors or .bin file.";
   if (sha.trim() && !/^[0-9a-f]{64}$/i.test(sha.trim())) return "A SHA-256 is 64 hex characters.";
   return "";
 }

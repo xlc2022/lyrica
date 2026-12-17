@@ -2,7 +2,9 @@
 // the ones a thread may use, or the closest few when no one model fits.
 
 /** A model as the agent sees it: its offering ID and its `endpoint/model` label. */
-export interface Named { id: string; label: string }
+export interface Named { id: string; label: string; originalLabel?: string }
+
+const labels = (m: Named) => m.originalLabel ? [m.label, m.originalLabel] : [m.label];
 
 export type Match = { model: Named } | { closest: Named[] };
 
@@ -41,14 +43,15 @@ function likeness(a: string, b: string): number {
  */
 export function matchModel(name: string, models: Named[], closest = 3): Match {
   const q = name.trim().toLowerCase();
-  const exact = models.find((m) => m.id === name || m.label.toLowerCase() === q);
+  const exact = models.find((m) => m.id === name || m.originalLabel?.toLowerCase() === q)
+    ?? models.find((m) => m.label.toLowerCase() === q);
   if (exact) return { model: exact };
   const pick = (list: Named[]): Match | undefined => (list.length === 1 ? { model: list[0]! } : list.length ? { closest: list.slice(0, Math.max(closest, 5)) } : undefined);
-  const byModel = pick(models.filter((m) => modelPart(m.label).toLowerCase() === q));
+  const byModel = pick(models.filter((m) => labels(m).some((l) => modelPart(l).toLowerCase() === q)));
   if (byModel) return byModel;
   const want = words(name);
   if (want.length) {
-    const holding = pick(models.filter((m) => { const l = compact(m.label); return want.every((w) => l.includes(w)); }));
+    const holding = pick(models.filter((m) => { const l = compact(labels(m).join(" ")); return want.every((w) => l.includes(w)); }));
     if (holding) return holding;
   }
   const c = compact(name);
@@ -65,9 +68,11 @@ export function matchModel(name: string, models: Named[], closest = 3): Match {
  */
 export function singledOut(text: string, model: Named, models: Named[]): boolean {
   const said = compact(text);
-  if (said.includes(compact(model.label))) return true;
-  const name = own(model.label);
-  return !!name && said.includes(name) && !models.some((m) => m.id !== model.id && own(m.label) === name);
+  return labels(model).some((label) => {
+    if (said.includes(compact(label))) return true;
+    const name = own(label);
+    return !!name && said.includes(name) && !models.some((m) => m.id !== model.id && labels(m).some((l) => own(l) === name));
+  });
 }
 
 /** What the agent is told when a name fits no one model: the closest, and to ask. */
@@ -104,7 +109,7 @@ export function isClaudeModel(label: string): boolean {
 /** Whether `name` names one of the models outright: its offering ID or its whole `endpoint/model` label. */
 export function namedOutright(name: string, models: Named[]): boolean {
   const q = name.trim().toLowerCase();
-  return models.some((m) => m.id === name || m.label.toLowerCase() === q);
+  return models.some((m) => m.id === name || labels(m).some((l) => l.toLowerCase() === q));
 }
 
 /**
@@ -119,5 +124,5 @@ export function claudePlanModel<T extends Named & { claudePlan?: boolean }>(name
   const m = matchModel(name, plan);
   if ("model" in m) return plan.find((x) => x.id === m.model.id);
   const alias = claudeAlias(name);
-  return (alias && plan.find((x) => x.label.toLowerCase().includes(alias))) || plan[0];
+  return (alias && plan.find((x) => (x.originalLabel ?? x.label).toLowerCase().includes(alias))) || plan[0];
 }

@@ -42,7 +42,7 @@ const UNFINISHED: DownloadState[] = ["queued", "downloading", "uploading", "veri
 /** The most one upload request may carry. The browser sends 32 MiB pieces. */
 export const UPLOAD_PIECE = 64 * 1024 * 1024;
 /** What can be uploaded: model weights, never the small files of a folder. */
-const UPLOADABLE = [".gguf", ".safetensors"];
+const UPLOADABLE = [".gguf", ".safetensors", ".bin"];
 
 export interface Download {
   id: string;
@@ -473,7 +473,7 @@ export class Downloader {
   startUpload(req: { name?: unknown; size?: unknown; folder?: unknown }): Download {
     const { name, size } = req;
     if (typeof name !== "string" || !name || name.length > 255 || /[/\\\0]/.test(name) || name.startsWith(".")) throw new DownloadError("That isn't a file name.");
-    if (!UPLOADABLE.some((e) => name.toLowerCase().endsWith(e))) throw new DownloadError("Only GGUF and safetensors files can be uploaded.", 403);
+    if (!UPLOADABLE.some((e) => name.toLowerCase().endsWith(e))) throw new DownloadError("Only GGUF, safetensors and .bin files can be uploaded.", 403);
     if (typeof size !== "number" || !Number.isSafeInteger(size) || size <= 0) throw new DownloadError("size must be the file's size in bytes.");
     const path = posix.join("lyrica", "upload", name);
     const going = this.downloads.find((d) => d.path === path && UNFINISHED.includes(d.state));

@@ -58,7 +58,7 @@ export function ModelBadge({ base, settings, onChange, readOnly, opener }: {
   const label = (
     <>
       <span className={`k ${chat.kind ?? ""}`}>{chat.kind ?? "no model"}</span>
-      <span className="name">{chat.model ? (chat.modelId ? <ModelLabel model={chat.modelId} endpoint={chat.endpointName ?? ""} /> : named(chat)) : "Choose a model"}</span>
+      <span className="name">{chat.model ? (chat.modelId ? <ModelLabel model={chat.name ?? chat.modelId} id={chat.name && chat.name !== chat.modelId ? chat.modelId : undefined} endpoint={chat.endpointName ?? ""} /> : named(chat)) : "Choose a model"}</span>
       {chat.problem && <span className="warn" title={chat.problem}> ⚠</span>}
     </>
   );
@@ -66,7 +66,7 @@ export function ModelBadge({ base, settings, onChange, readOnly, opener }: {
   return (
     <span className="picker-anchor" ref={anchor}>
       <button ref={button} type="button" className="badge model" data-kind={chat.kind} aria-haspopup="dialog" aria-expanded={open}
-        aria-label={`Model: ${chat.model ? (chat.modelId ? `${chat.modelId}, ${chat.kind}, ${chat.endpointName}` : named(chat)) : "none"}. Change`}
+        aria-label={`Model: ${chat.model ? (chat.modelId ? `${chat.name ?? chat.modelId}, ${chat.kind}, ${chat.endpointName}` : named(chat)) : "none"}. Change`}
         onClick={() => setOpen(!open)}>{label}</button>
       {open && <ModelPicker base={base} settings={settings} task={task} onChange={(s) => { onChange(s); setOpen(false); }}
         onEscape={() => { close(); button.current?.focus(); }} />}
@@ -108,7 +108,7 @@ function ModelPicker({ base, settings, task, onChange, onEscape }: {
             const on = current.source === "thread" && refKey(current.model) === refKey(ref_);
             return (
               <button key={m.id} type="button" className="picker-item" aria-pressed={on} disabled={busy} onClick={() => choose(ref_)}>
-                <ModelLabel model={modelName(m)} endpoint={ep.name} />{on && <Icon name="check" />}
+                <ModelLabel model={m} endpoint={ep.name} />{on && <Icon name="check" />}
               </button>
             );
           })}
@@ -164,13 +164,14 @@ function RestoreDefaults({ userId, summary, settings, presets, busy, change }: {
     });
   }
   const state = (on?: boolean) => on == null ? undefined : on ? "On" : "Off";
+  if (settings.ablate?.value != null) items.push({ label: SHARED_UI.ablation.label, detail: state(settings.ablate.default), onPick: () => change({ ablate: null }) });
   if (settings.fallback != null) items.push({ label: "Fallback", detail: state(presets?.fallback), onPick: () => change({ fallback: null }) });
   for (const key of keys) {
     const value = network.data?.[key];
     const detail = Array.isArray(value) ? (value.length > 1 ? `${value.length} hosts` : value[0] ?? "None") : state(value);
     items.push({ label: networkLabels[key], detail, onPick: () => change({ [key]: null }) });
   }
-  return <DrawerMenu text label="Restore defaults" items={items} disabled={busy} />;
+  return <DrawerMenu text label={SHARED_UI.ablation.restore} items={items} disabled={busy} />;
 }
 
 export function SettingsDrawer({ ctx, base, summary, settings, machines, onSettings, onSummary, onClose, id = "thread-settings" }: {
@@ -222,7 +223,7 @@ export function SettingsDrawer({ ctx, base, summary, settings, machines, onSetti
       <div key={task} className="speak">
         <div className="inline speak-row">
           {select}
-          <button ref={voiceLink} type="button" className="link sm" aria-label={`${speaking.modelId} settings`} onClick={() => setVoice(speaking)}>Settings</button>
+          <button ref={voiceLink} type="button" className="link sm" aria-label={`${modelName(speaking)} settings`} onClick={() => setVoice(speaking)}>Settings</button>
         </div>
         <VoicePick userId={userId} model={speaking} allowed={settings.allowed} read={voiceRead}
           onModel={(id) => change({ models: { "speech.speak": { offeringId: id } } })} />
@@ -240,7 +241,7 @@ export function SettingsDrawer({ ctx, base, summary, settings, machines, onSetti
     <aside id={id} ref={ref} tabIndex={-1} className="drawer thread-settings" aria-label="Thread settings">
       <div className="drawer-head">
         <div>
-          <h2>Thread settings</h2>
+          <h2>{SHARED_UI.ablation.thread}</h2>
           <p className="cap drawer-context"><span className={pool}>{pool === "private" ? "Private" : "General"}</span> · {summary.title || (summary.project ? "New project" : "New thread")}</p>
         </div>
         {!sub && <RestoreDefaults userId={userId} summary={summary} settings={settings} presets={presets.data} busy={busy} change={change} />}
@@ -267,6 +268,9 @@ export function SettingsDrawer({ ctx, base, summary, settings, machines, onSetti
               {[...new Set([...settings.thinkingLevels, ...(settings.thinkingSet ? [settings.thinking] : [])])].map((l) => <option key={l} value={l}>{modelLevel(l)}</option>)}
             </select>
           </label>
+          {settings.ablate && <Switch label={SHARED_UI.ablation.label}
+            hint={`${SHARED_UI.ablation.hint}${settings.ablate.value === null ? " " + SHARED_UI.ablation.following : ""}`}
+            checked={settings.ablate.value ?? settings.ablate.default} onChange={(ablate) => change({ ablate })} />}
           {settings.loras && <LoraStrengths loras={settings.loras} onChange={(list) => change({ loras: list })} />}
           <NetSwitch label="Fallback" hint="Off: only the first model in each list answers; if it can't, the message waits." value={settings.fallback} effective={settings.fallbackOn}
             onChange={(v) => change({ fallback: v })} />
@@ -364,7 +368,7 @@ export function TaskSelect({ task, label, value, allowed, onChange }: {
         <option value="">Preset ({fromPreset})</option>
         {allowed.filter((ep) => ep.models.some((m) => fits(task, m))).map((ep) => (
           <optgroup key={ep.id} label={`${ep.name} (${ep.kind})`}>
-            {ep.models.filter((m) => fits(task, m)).map((m) => <option key={m.id} value={m.id}>{ep.kind} · {shortModel(modelName(m))} · {ep.name}</option>)}
+            {ep.models.filter((m) => fits(task, m)).map((m) => <option key={m.id} value={m.id}>{ep.kind} · {shortModel(m)} · {ep.name}</option>)}
           </optgroup>
         ))}
         {/* A thread choice that is no longer allowed still shows, so the select says what's set. */}
@@ -400,7 +404,7 @@ function VoicePick({ userId, model, allowed, read, onModel }: {
   if (everyLanguage(model)) {
     const others = allowed.flatMap((ep) => ep.models).filter((m) => m.id !== model.id && everyLanguage(m));
     // Named as in the Read aloud select: the model, then its endpoint.
-    const where = (m: OfferingInfo) => `${shortModel(modelName(m))} · ${allowed.find((ep) => ep.models.includes(m))?.name ?? ""}`;
+    const where = (m: OfferingInfo) => `${shortModel(m)} · ${allowed.find((ep) => ep.models.includes(m))?.name ?? ""}`;
     const current = languages.every((l) => chosen[l] === chosen[languages[0]!]) ? chosen[languages[0]!] ?? "" : "";
     const pick = (value: string) => run(async () => {
       const [id, voice] = [value.slice(0, value.indexOf("|")), value.slice(value.indexOf("|") + 1)];

@@ -12,6 +12,8 @@ use crate::theme;
 #[derive(Default)]
 pub struct Drawer {
     pub open: bool,
+    /// The chat that opened Thread settings. The sidebar opens app settings instead.
+    pub thread: Option<String>,
     pub pair: Option<PairForm>,
     pub pass: Option<PassForm>,
     pub unpair: Option<String>,
@@ -159,6 +161,36 @@ fn task_picker(ui: &mut Ui, s: &Session, task: &str, current: &Option<ModelRef>,
     Some(p.map(|i| (list[i].r.clone(), list[i].label.clone())))
 }
 
+/// A personal default per model copy, plus an optional override in this chat.
+fn ablation(ui: &mut Ui, s: &Session, model: &ModelRef, thread: Option<&str>) {
+    let (default, choice) = {
+        let st = s.store.state();
+        let choice = thread.and_then(|id| st.chats.iter().find(|m| m.id == id)).and_then(|m| m.ablate);
+        (!st.settings.ablation_off.contains(model), choice)
+    };
+    let mut on = choice.unwrap_or(default);
+    if let Some(id) = thread {
+        if choice.is_some() && ui.link(shared::ablation("restore")).clicked() {
+            super::chat::set_meta(s, id, |m| m.ablate = None);
+        }
+        if ui.checkbox(&mut on, shared::ablation("label")).changed() {
+            super::chat::set_meta(s, id, |m| m.ablate = Some(on));
+        }
+        if choice.is_none() {
+            ui.small(shared::ablation("following"));
+        }
+    } else if ui.checkbox(&mut on, shared::ablation("default")).changed() {
+        let _ = s.store.update(|st| {
+            if on {
+                st.settings.ablation_off.remove(model);
+            } else {
+                st.settings.ablation_off.insert(model.clone());
+            }
+        });
+    }
+    ui.small(shared::ablation("hint"));
+}
+
 /// Draws the drawer while open. Returns true when Lock was pressed.
 pub fn drawer(app: &mut App, ui: &mut Ui) -> bool {
     let c = w::p(ui);
@@ -168,6 +200,15 @@ pub fn drawer(app: &mut App, ui: &mut Ui) -> bool {
         return false;
     };
     if !s.settings.open {
+        return false;
+    }
+    let thread = s.settings.thread.clone();
+    let model = s.conversation().filter(|r| s.model_entry(r).is_some_and(|m| m["capabilities"]["ablate"] == true));
+    if let Some(id) = &thread
+        && (!matches!(&s.view, super::View::Chat(chat) if chat == id) || model.is_none())
+    {
+        s.settings.open = false;
+        s.settings.thread = None;
         return false;
     }
     // Escape closes the innermost open surface (docs/ux.md §3): a dialog or menu first, then the drawer.
@@ -187,7 +228,8 @@ pub fn drawer(app: &mut App, ui: &mut Ui) -> bool {
         .frame(egui::Frame::new().fill(c.panel).stroke(egui::Stroke::new(1.0, c.line)).inner_margin(egui::Margin::symmetric(20, 14)))
         .show(ui, |ui| {
             ui.horizontal(|ui| {
-                ui.label(RichText::new("Settings").font(theme::semibold(theme::CHAT)));
+                let title = if thread.is_some() { shared::ablation("thread") } else { "Settings" };
+                ui.label(RichText::new(title).font(theme::semibold(theme::CHAT)));
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     if w::icon_button(ui, "close", "Close").clicked() {
                         s.settings.open = false;
@@ -197,6 +239,10 @@ pub fn drawer(app: &mut App, ui: &mut Ui) -> bool {
             ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
                 ui.add_space(8.0);
                 w::eyebrow(ui, "Models");
+                if let (Some(id), Some(model)) = (&thread, &model) {
+                    ablation(ui, s, model, Some(id));
+                    return;
+                }
                 for key in TASKS {
                     let label = task_name(key);
                     let conversation = key == "conversation";
@@ -212,6 +258,9 @@ pub fn drawer(app: &mut App, ui: &mut Ui) -> bool {
                     };
                     let saved = s.store.state().settings.task_names.get(key).cloned();
                     let picked = w::row(ui, label, tip, |ui| task_picker(ui, s, key, &cur, saved.as_ref()));
+                    if conversation && let Some(model) = &model {
+                        ablation(ui, s, model, None);
+                    }
                     if conversation || key == "vision" {
                         s.retention_notice(ui, cur.as_ref());
                     }

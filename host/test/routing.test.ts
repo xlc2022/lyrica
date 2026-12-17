@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, readFileSync, readdirSync, statSync, unlinkSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, readdirSync, statSync, truncateSync, unlinkSync, writeFileSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
@@ -76,16 +76,32 @@ function modelsFolder(): string {
 it("gives a DeepSeek V4.1 or GLM-5.3 GGUF to Maya where install.sh added it, and to llama.cpp elsewhere", () => {
   const dir = mkdtempSync(join(tmpdir(), "lyrica-models-"));
   mkdirSync(join(dir, "ds"));
-  for (const n of [1, 2]) writeFileSync(join(dir, `ds/DS-Maya-S-0000${n}-of-00002.gguf`), ggufBytes({ "general.architecture": "deepseek41", "tokenizer.ggml.model": "gpt2" }));
+  for (const n of [1, 2]) writeFileSync(join(dir, `ds/DS-Maya-S-0000${n}-of-00002.gguf`), ggufBytes({ "general.architecture": "deepseek41", "general.name": "DeepSeek-V4.1-Flash-1214 Maya-S", "tokenizer.ggml.model": "gpt2" }));
   mkdirSync(join(dir, "glm"));
-  for (const n of [1, 2]) writeFileSync(join(dir, `glm/GLM-5.3-Maya-XS-0000${n}-of-00002.gguf`), ggufBytes({ "general.architecture": "glm-dsa", "tokenizer.ggml.model": "gpt2" }));
+  for (const n of [1, 2]) writeFileSync(join(dir, `glm/GLM-5.3-Maya-XS-0000${n}-of-00002.gguf`), ggufBytes({ "general.architecture": "glm-dsa", "glm-dsa.nextn_predict_layers": 1, "tokenizer.ggml.model": "gpt2" }));
   // GLM-5.3-Flash: Maya's own quant (its header has maya.recipe) goes to Maya; another keeps llama.cpp (and its projector).
-  writeFileSync(join(dir, "glm/Flash-Maya-L.gguf"), ggufBytes({ "general.architecture": "glm5-next", "maya.recipe": "{}", "tokenizer.ggml.model": "gpt2" }));
+  writeFileSync(join(dir, "glm/Flash-Maya-L.gguf"), ggufBytes({ "general.architecture": "glm5-next", "glm5-next.nextn_predict_layers": 1, "maya.recipe": "{}", "tokenizer.ggml.model": "gpt2" }));
   writeFileSync(join(dir, "glm/Flash-UD-Q3.gguf"), ggufBytes({ "general.architecture": "glm5-next", "tokenizer.ggml.model": "gpt2" }));
   writeFileSync(join(dir, "qwen.gguf"), ggufBytes({ "general.architecture": "qwen3", "tokenizer.ggml.model": "gpt2" }));
   const vllm = new Vllm({ url: "http://127.0.0.1:1/{port}", serving: mkdtempSync(join(tmpdir(), "lyrica-serving-")), models: "/models" });
   const llamacpp = new LlamaCpp({ url: "http://127.0.0.1:1", serving: mkdtempSync(join(tmpdir(), "lyrica-serving-")), models: "/models", device: (i) => `CUDA${i}` });
   const state = { get: () => ({}) } as never;
+  mkdirSync(join(dir, "vision"));
+  writeFileSync(join(dir, "vision/vision.bin"), "");
+  truncateSync(join(dir, "vision/vision.bin"), 970_536_960);
+  expect(scanTextModels(dir)[0]?.mayaParts?.vision).toBeFalsy();
+  writeFileSync(join(dir, "vision/vision.json"), Buffer.alloc(19_786));
+  const direction = (model: string) => ggufBytes({ "general.architecture": "controlvector", "maya.ablate.model": model });
+  const shared = "lyrica/huggingface/peasantsmith/GLM-5.3-Maya-GGUF/refusal-directions";
+  mkdirSync(join(dir, shared), { recursive: true });
+  writeFileSync(join(dir, shared, "GLM-5.3-refusal-direction.gguf"), direction("GLM-5.3-Flash"));
+  expect(scanTextModels(dir).find((m) => m.architecture === "glm-dsa")?.mayaParts?.direction).toBeUndefined();
+  writeFileSync(join(dir, shared, "GLM-5.3-refusal-direction.gguf"), direction("GLM-5.3"));
+  for (const [file, size] of [["GLM-5.3-Flash-vocab.gguf", 9_426_880], ["mmproj-GLM-5.3-Flash-F16.gguf", 1_128_046_944]] as const) {
+    const path = join(dir, "vision", file);
+    writeFileSync(path, ggufBytes({ "general.architecture": "glm5-next", "tokenizer.ggml.model": "gpt2" }));
+    truncateSync(path, size);
+  }
   const models = scanTextModels(dir);
   const without = new Scheduler({ monitor: new FakeGpus([]), backends: { llamacpp, vllm }, state, log: stdoutLog });
   expect(models.map((m) => without.withEngine(m).engine)).toEqual([undefined, undefined, undefined, undefined, undefined]);
@@ -94,7 +110,13 @@ it("gives a DeepSeek V4.1 or GLM-5.3 GGUF to Maya where install.sh added it, and
   const [ds, flashMaya, flashUd, glm, qwen] = models.map((m) => withIt.withEngine(m));
   // One model for the split, by its first shard; still a llama.cpp model to the GPUs' Servers.
   expect(ds).toMatchObject({ id: "ds/DS-Maya-S-00001-of-00002.gguf", server: "llamacpp", engine: "maya" });
-  expect(glm).toMatchObject({ architecture: "glm-dsa", engine: "maya" });
+  expect(ds!.capabilities.vision).toBe(true);
+  expect(without.withEngine(models[0]!).capabilities.vision).toBe(false);
+  expect(ds!.sampling).toEqual({ temperature: 1, topP: 1 });
+  expect(glm).toMatchObject({ architecture: "glm-dsa", engine: "maya", builtInMtp: true, capabilities: { ablate: true, vision: false } });
+  expect(flashMaya).toMatchObject({ builtInMtp: true, capabilities: { vision: true } });
+  expect(flashMaya!.capabilities.ablate).toBeUndefined();
+  expect(flashUd!.mayaParts).toBeUndefined();
   expect(flashMaya).toMatchObject({ id: "glm/Flash-Maya-L.gguf", mayaQuant: true, engine: "maya" });
   expect(flashUd!.id).toBe("glm/Flash-UD-Q3.gguf");
   expect(flashUd!.engine).toBeUndefined();
@@ -241,7 +263,7 @@ describe("routing /v1 to the model servers", () => {
     await s.host.runtime!.scheduler.loadNow(scanTextModels(modelsFolder()).find((m) => m.id === id)!);
 
     // llama.cpp got a preset for the model on GPU 0, at its trained 40960 tokens: with none saved, the largest that fits.
-    expect(readFileSync(join(s.serving, "llamacpp.ini"), "utf8")).toContain(`[${id}]\nmodel = /models/${id}\ndevice = CUDA0\nsplit-mode = none\nc = 40960\nn-gpu-layers = 999\nflash-attn = auto\nparallel = 1\nkv-unified = true`);
+    expect(readFileSync(join(s.serving, "llamacpp.ini"), "utf8")).toContain(`[${id}]\nmodel = /models/${id}\ndevice = CUDA0\nsplit-mode = none\nc = 40960\nn-gpu-layers = 999\nflash-attn = on\nparallel = 1\nkv-unified = true`);
     const status = await call({ port: s.tls, path: "/host/v1/status", identity: s.me, pinned });
     expect(status.body.gpus[0].models[0]).toMatchObject({ id, state: "loaded", busy: false });
 
@@ -337,6 +359,21 @@ describe("routing /v1 to the model servers", () => {
     expect(status).toBe(403);
   });
 
+  it("shares display names without changing the inference ID or requiring a reload", async () => {
+    const s = await stack();
+    const pinned = await paired(s);
+    const model = "lyrica/huggingface/Qwen/Qwen3-8B-GGUF/Qwen3-8B-Q4_K_M.gguf";
+    const auth = { port: s.tls, identity: s.me, pinned };
+    const put = (displayName: unknown) => call({ ...auth, path: "/host/v1/models/display-name", method: "PUT", body: { model, displayName } });
+    const read = async () => (await call({ ...auth, path: "/host/v1/models" })).body.models.find((m: { id: string }) => m.id === model);
+    const original = await read();
+    expect((await put("  Qwen at home  ")).status).toBe(200);
+    expect(await read()).toEqual({ ...original, displayName: "Qwen at home" });
+    for (const invalid of [true, "a".repeat(121), "two\nlines", "shared/embed-Q8_0.gguf"]) expect((await put(invalid)).status).toBe(400);
+    expect((await put(null)).status).toBe(200);
+    expect(await read()).toEqual(original);
+  });
+
   it("saves a model's settings, refuses an impossible placement, and applies them on Reload", async () => {
     const s = await stack();
     const pinned = await paired(s);
@@ -348,11 +385,12 @@ describe("routing /v1 to the model servers", () => {
     const got = await call({ port: s.tls, path: `/host/v1/models/settings?model=${encodeURIComponent(id)}`, identity: s.me, pinned });
     expect(got.body.settings).toEqual({ placement: { mode: "gpus", gpus: [0] }, contextLength: 16384, kvCacheType: "q8_0", flashAttention: "on", parallel: 2 });
     await call({ port: s.tls, path: "/host/v1/models/load", identity: s.me, pinned, body: { model: id } });
-    await put({ placement: { mode: "gpus", gpus: [0] }, contextLength: 8192 });
+    await put({ placement: { mode: "gpus", gpus: [0] }, contextLength: 8192, flashAttention: "off" });
     // Saved settings wait for the next load; Reload applies them now.
     expect(readFileSync(join(s.serving, "llamacpp.ini"), "utf8")).toContain("c = 16384");
     await call({ port: s.tls, path: "/host/v1/models/reload", identity: s.me, pinned, body: { model: id } });
     expect(readFileSync(join(s.serving, "llamacpp.ini"), "utf8")).toContain("c = 8192");
+    expect(readFileSync(join(s.serving, "llamacpp.ini"), "utf8")).toContain("flash-attn = off");
     expect(readFileSync(join(s.serving, "llamacpp.ini"), "utf8")).not.toContain("cache-type-k");
   });
 
@@ -654,7 +692,7 @@ describe("the compose files", () => {
     const maya = readFileSync(new URL("../compose.maya.yaml", import.meta.url), "utf8").split("\n  maya:\n")[1]!;
     expect(maya).toMatch(/logging: \{ driver: none \}[^\n]*\n[\s\S]*ulimits: \{ core: 0[,} ]/);
     expect(maya).toMatch(/\n    networks: \[models\]\n/);
-    expect(maya).toMatch(/context: https:\/\/github\.com\/mw00\/project-maya\.git#[0-9a-f]{40}\n/);
+    expect(maya).toMatch(/maya-context: https:\/\/github\.com\/mw00\/project-maya\.git#[0-9a-f]{40}\n/);
     expect(maya).toMatch(/MAYA_SAVINGS_PATH: "off"/);
     // host-api and speech hold prompts in memory too.
     const base = readFileSync(new URL("../compose.yaml", import.meta.url), "utf8");

@@ -25,8 +25,23 @@ async function setup() {
   const idle = () => expect.poll(() => host.busy(uid, "general", thread.id)).toBe(false);
   const calls = () => models.recentCalls(uid, { threadId: thread.id }).map(c => c.offeringId);
   const sent = async () => (await ada.get<MessagePage>(`${path}/messages`)).body.messages.filter(m => m.role === "user");
-  return { local, cloud, localRef, cloudRef, cloudId: remote.body.id, models, save, say, idle, calls, sent };
+  return { ada, path, u, local, cloud, localRef, cloudRef, cloudId: remote.body.id, models, save, say, idle, calls, sent };
 }
+
+it("uses the copy's name in settings and old replies but sends the provider's model ID", async () => {
+  const { ada, path, u, cloud, cloudRef, say, idle } = await setup();
+  const rename = (displayName: unknown) => ada.put(`${u}/offerings/${cloudRef.offeringId}/display-name`, { displayName });
+  expect((await rename({})).status).toBe(400);
+  expect((await rename("Research")).status).toBe(200);
+  expect((await ada.get(`${path}/settings`)).body).toMatchObject({ models: { chat: { modelId: "cloud", name: "Research" } } });
+  await say("Check the fixture");
+  await idle();
+  expect(cloud.requests[0]).toMatchObject({ model: "cloud" });
+  const answer = async () => (await ada.get<MessagePage>(`${path}/messages`)).body.messages.find((m) => m.role === "assistant");
+  expect(await answer()).toMatchObject({ model: "cloud", modelDisplayName: "Research" });
+  expect((await rename(null)).status).toBe(200);
+  expect((await answer())?.modelDisplayName).toBeUndefined();
+});
 
 it.each(["model preparation", "provider preparation"])("uses a model saved during %s for the pending turn", async (stage) => {
   const s = await setup();

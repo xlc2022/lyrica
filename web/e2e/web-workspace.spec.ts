@@ -1185,6 +1185,28 @@ test("linked users share a browser; logging in as anyone else signs this browser
   expect(state.users.map((x) => x.login)).toEqual(["sam"]);
 });
 
+test("a thread can override and restore the model copy's refusal ablation default", async ({ page, baseURL }) => {
+  await enter(page, baseURL!);
+  let value: boolean | null = null;
+  await page.route(/\/threads\/general\/[^/]+\/settings(\?.*)?$/, async (route) => {
+    if (route.request().method() === "PATCH") value = route.request().postDataJSON().ablate;
+    const response = await route.fetch({ method: "GET", postData: undefined });
+    await route.fulfill({ response, json: { ...await response.json(), ablate: { value, default: true } } });
+  });
+  await newThread(page, "General");
+  const drawer = await openSettings(page);
+  const choice = drawer.getByLabel("Refusal ablation", { exact: true });
+  await expect(choice).toBeChecked();
+  await choice.click();
+  await expect(choice).not.toBeChecked();
+  await noHorizontalScroll(page);
+  if (process.env.SCREENSHOTS) await page.screenshot({ path: `${process.env.SCREENSHOTS}/maya-thread-${page.viewportSize()!.width}.png`, scale: "css" });
+  await drawer.getByRole("button", { name: "Restore defaults" }).click();
+  await drawer.getByRole("menuitem", { name: /^Refusal ablation/ }).click();
+  await expect(choice).toBeChecked();
+  expect(value).toBeNull();
+});
+
 test("Fallback follows its default again from the drawer's Restore defaults menu", async ({ page, baseURL }) => {
   await enter(page, baseURL!);
   await newThread(page, "General");

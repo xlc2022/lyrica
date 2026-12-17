@@ -69,7 +69,7 @@ export function SubagentsDrawer({ id, userId, pool, data, error, tasks, onClose 
                     <span className="tstate" data-state={state}>{word}</span>
                     {taskLine && <span className="task" title={taskLine}>{taskLine}</span>}
                     <span className="sub-facts">
-                      <span className="num" title={r.model}>{shortModel(r.model)}</span> · <span className="num" title={fullTime(r.startedAt)}>{wakeTime(r.startedAt)}</span> · <span className="num">{tokenCount(r.inputTokens + r.outputTokens)}</span> tokens
+                      <span className="num" title={r.model}>{r.displayName ?? shortModel(r.model)}</span> · <span className="num" title={fullTime(r.startedAt)}>{wakeTime(r.startedAt)}</span> · <span className="num">{tokenCount(r.inputTokens + r.outputTokens)}</span> tokens
                     </span>
                   </a>
                 </li>

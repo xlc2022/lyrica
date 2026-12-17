@@ -80,7 +80,7 @@ export function threadSessionId(userId: string, pool: string, threadId: string):
 export async function openThreadSession(o: ThreadSessionOptions): Promise<ThreadSession> {
   const { thread } = o;
   const runtime = await modelRuntimeFor(o.models, thread.call, { ...(o.onGpuWait ? { onGpuWait: o.onGpuWait } : {}), ...(o.onLiveCall ? { live: true } : {}),
-    ...(o.beforeDispatch ? { beforeDispatch: o.beforeDispatch } : {}), loras: () => o.models.callContext(thread.user.id, thread.pool, thread.threadId).loras });
+    ...(o.beforeDispatch ? { beforeDispatch: o.beforeDispatch } : {}), threadSettings: () => o.models.callContext(thread.user.id, thread.pool, thread.threadId) });
   // Any model will do to open with, even one whose machine is down: each turn picks again (prepare).
   const task = o.task?.() ?? "chat";
   const { ref: chat, model } = piModelFor(runtime, o.models, task, thread.call, o.models.resolve(task, thread.call, {}, { evenIfDown: true }));

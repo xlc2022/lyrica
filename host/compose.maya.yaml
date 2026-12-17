@@ -1,6 +1,5 @@
-# Project Maya for DeepSeek V4.1 Flash's GGUFs (install.sh --maya; docs/briefs/maya-engine.md): its own server and
-# engine (maya-ds4), built here from mw00/project-maya at the commit below with the repository's own
-# docker/Dockerfile, for this host's cards (MAYA_ARCHS). Like vLLM it runs one server per model from
+# Project Maya for DeepSeek and GLM (install.sh --maya; docs/briefs/maya-engine.md). Build both engines
+# and GLM's separate vision encoder for this host's cards. Like vLLM it runs one server per model from
 # /serving/maya.json through host/vllm/supervisor.py (ENGINE=maya), on the models network with no route out,
 # logging nothing. A model's pack, Maya's index of its shards, is kept in the maya-packs volume.
 volumes:
@@ -16,11 +15,13 @@ services:
 
   maya:
     restart: unless-stopped
-    image: lyrica-host-maya:1.2.16
+    image: lyrica-host-maya:1.2.21-vision
     build:
-      # v1.2.16. A full commit, so the source can't change under the tag.
-      context: https://github.com/mw00/project-maya.git#58ad9406b09306780e809c23f8ec70463f398b73
-      dockerfile: docker/Dockerfile
+      # v1.2.21. A full commit, so the source can't change under the tag.
+      context: ./vllm
+      dockerfile: Dockerfile.maya
+      additional_contexts:
+        maya-context: https://github.com/mw00/project-maya.git#e625ac9a3438a1bc647d616028f574f738eb926e
       args:
         CUDA_VERSION: "13.0.0"
         CUDA_ARCHITECTURES: ${MAYA_ARCHS:?run install.sh}
@@ -30,7 +31,7 @@ services:
     init: true
     environment:
       ENGINE: maya
-      MAYA_COMMIT: 58ad9406b09306780e809c23f8ec70463f398b73
+      MAYA_COMMIT: e625ac9a3438a1bc647d616028f574f738eb926e
       CUDA_DEVICE_ORDER: PCI_BUS_ID
       HF_HUB_OFFLINE: "1"
       # Its count of tokens served (savings.py) is kept in memory only; the image already turns off its update check.

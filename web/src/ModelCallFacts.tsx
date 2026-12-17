@@ -49,10 +49,12 @@ function outputOf(m: Facts["models"][number]): { unit: string; amount: number } 
 /** Output's units in the order they group, whichever way the column sorts: tokens, then what was made, then audio. */
 const unitRank = (unit: string) => unit === "tokens" ? 0 : unit === "audio" ? 2 : 1;
 
+const factName = (m: Facts["models"][number]) => m.displayName ?? shortModel(m.label);
+
 /** The number a metric column sorts by: the one its cell shows (an image model's Output its images, a speech one's its seconds of audio). */
 function sortValue(m: Facts["models"][number], key: SortKey): number | string | undefined {
   switch (key) {
-    case "model": return shortModel(m.label);
+    case "model": return factName(m);
     case "calls": return m.calls;
     case "output": return outputOf(m).amount;
     case "speed": return m.medianTokPerSec;
@@ -70,7 +72,7 @@ function sortValue(m: Facts["models"][number], key: SortKey): number | string | 
  */
 export function sortedModels(models: Facts["models"], key: SortKey, dir: 1 | -1): Facts["models"] {
   const byName = (a: Facts["models"][number], b: Facts["models"][number]) =>
-    shortModel(a.label).localeCompare(shortModel(b.label), undefined, { sensitivity: "base" }) || a.endpointName.localeCompare(b.endpointName);
+    factName(a).localeCompare(factName(b), undefined, { sensitivity: "base" }) || a.endpointName.localeCompare(b.endpointName);
   return [...models].sort((a, b) => {
     if (key === "model") return dir * byName(a, b);
     // Tokens, images and seconds of audio aren't one number: Output groups rows by unit, then sorts within each.
@@ -149,12 +151,11 @@ export function colourSlots(keptIds: string[], remembered: Readonly<Record<strin
 export function seriesOf(models: Facts["models"], theme: "dark" | "light", other: string, slots: Readonly<Record<string, number>> = {}): Series[] {
   const kept = keptOf(models);
   const slot = colourSlots(kept.map((m) => m.offeringId), slots);
-  const short = (m: Facts["models"][number]) => shortModel(m.label);
-  const dup = (m: Facts["models"][number]) => models.filter((x) => short(x) === short(m)).length > 1;
-  const folded = models.filter((m) => !kept.includes(m)).map((m) => short(m));
+  const dup = (m: Facts["models"][number]) => models.filter((x) => factName(x) === factName(m)).length > 1;
+  const folded = models.filter((m) => !kept.includes(m)).map(factName);
   const otherTitle = `The least used share grey: ${[...new Set(folded)].join(", ")}`;
   return models.map((m) => kept.includes(m)
-    ? { offeringId: m.offeringId, name: dup(m) ? `${short(m)} · ${m.endpointName}` : short(m), title: `${m.label} · ${m.endpointName}`, color: SERIES[theme][slot[m.offeringId]!]! }
+    ? { offeringId: m.offeringId, name: dup(m) ? `${factName(m)} · ${m.endpointName}` : factName(m), title: `${m.label} · ${m.endpointName}`, color: SERIES[theme][slot[m.offeringId]!]! }
     : { offeringId: m.offeringId, name: OTHER, title: otherTitle, color: other });
 }
 
@@ -528,7 +529,7 @@ export function ModelCallFacts({ facts, window = { days: 1 }, onWindow, onReset 
           const sampled = speed === undefined && m.sampling ? samplingWords(m.sampling) : undefined;
           const audio = m.audioSeconds !== undefined && !m.outputTokens ? audioWords(m.audioSeconds) : undefined;
           return <div role="row" key={m.offeringId} className={off.has(s.name) ? "off" : undefined}>
-            <span role="cell" className="mt-model" title={`${m.label} · ${m.endpointName}${s.name === OTHER ? "\nIn Other on the charts: only the busiest eleven get a colour of their own." : ""}${off.has(s.name) ? "\nOff the charts." : ""}`}><span className="swatch" style={{ "--sw": s.color } as CSSProperties} aria-hidden="true" />{shortModel(m.label)} <span className="muted">· {m.endpointName}</span></span>
+            <span role="cell" className="mt-model" title={`${m.label} · ${m.endpointName}${s.name === OTHER ? "\nIn Other on the charts: only the busiest eleven get a colour of their own." : ""}${off.has(s.name) ? "\nOff the charts." : ""}`}><span className="swatch" style={{ "--sw": s.color } as CSSProperties} aria-hidden="true" />{factName(m)} <span className="muted">· {m.endpointName}</span></span>
             <span role="cell" className="num" data-label="Calls">{m.calls}</span>
             <span role="cell" className="num" data-label="Output" title={m.made && !m.outputTokens ? MADE_WHY : audio ? AUDIO_WHY : undefined}>{m.made && !m.outputTokens
               ? <>{m.made.count.toLocaleString()} <span className="muted">{m.made.count === 1 ? m.made.unit : `${m.made.unit}s`}</span></>
