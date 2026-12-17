@@ -59,14 +59,13 @@ reading them whole.
 6. **Write little.** An issue says the problem, what done looks like and
    what is out of bounds; it doesn't diagnose. A pull request has one
    description and, at merge, one comment. No status comments, no working
-   history, no brief for a small change. For a UI change, two screenshots:
-   phone and desktop.
+   history, no brief for a small change.
 7. **Say what it cost.** The pull request description ends with the tokens
    the change took, where your tool reports them (in Lyrica, the thread's
    status line or Tokens popover).
 8. **Clean up after merging.** Once your pull request merges, remove what
    you downloaded or generated for it: `node_modules`, build and test
-   output, screenshots already attached to the PR, `/tmp` copies, your
+   output, temporary screenshots, `/tmp` copies, your
    npm caches and the clean, merged worktree. First check that nothing
    is left uncommitted or unpushed
    ([docs/workflow.md](docs/workflow.md) has the steps). The disk is shared.
@@ -79,8 +78,9 @@ reading them whole.
   [the UX rules](docs/ux.md) §§1–5, the relevant catalogue rows linked
   from §6 and [the checklist](docs/ux.md#10-the-checklist-for-a-pr-that-touches-the-interface).
   Reuse the project tree, borderless secondary actions and shared drawers.
-  Check the workflow on desktop and phone. In the PR and handoff, list
-  any controls you moved or grouped and where to find them now.
+  Check the workflow on desktop and phone. Keep any screenshots local.
+  In the PR and handoff, list any controls you moved or grouped and where
+  to find them now.
 - **Respect the budgets in principle 8.** Going over one takes an agreed
   change to DESIGN.md, or removing something else.
 - **Keep the boundaries structural.** Private memory is reached only through
