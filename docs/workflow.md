@@ -23,15 +23,16 @@ Each pull request, from each project, obeys these rules:
   needed an update). It gives the tokens that the change used, where the
   tool reports them.
 - **Interface.** Use [the UX checklist](ux.md#10-the-checklist-for-a-pr-that-touches-the-interface)
-  for implementation and review. Include desktop and phone screenshots
-  and a short list of any controls moved or grouped, with their new locations.
+  for implementation and review. Check the workflow on desktop and phone.
+  List any controls moved or grouped and where to find them. Keep local
+  screenshots and their paths out of PR descriptions and comments.
 - **Lyrica Local.** Review checks the AGENTS.md rule "Keep Lyrica Local
   in step" both ways. A change to pairing, a host route the client uses,
   the shared look, a model task or a control the client also has updates
   `local/` in the same PR, or the body says why not. A change under
   `local/` opens the web file its row in local/README.md ("What copies
-  what") names and compares behaviour, not only screenshots: run the
-  client against the test host in `local/src/host.rs` and try each
+  what") names and compares behaviour. Run the client against the test
+  host in `local/src/host.rs` and try each
   touched control's search, keyboard, Escape and states. A word both apps
   show is in `web/src/shared.json`, not a literal.
 - **Merge on green CI.** Green CI means that the last job of CI, `done`,
@@ -72,8 +73,8 @@ same thread.
   builder records that in the merge comment.
 - **The owner.** A pull request that touches boundary code also waits for
   the approval of the owner, and says so in its first line.
-- **UI changes.** A UI change has two screenshots: phone and desktop. There
-  is no UI review thread.
+- **UI changes.** The builder checks the interface. There is no separate
+  UI review thread.
 - **Reports.** A thread reports to the project chat one time, when it is
   done or fully blocked. Only a decision that the owner must make goes to
   the owner, as a card.
@@ -98,7 +99,7 @@ the disk was full (#1436).
    - `node_modules`
    - build output and test output (`web/dist`, `test-results`,
      `playwright-report`)
-   - screenshots that are already attached to the PR
+   - temporary screenshots
    - your `/tmp` copies
    - your npm caches and tool caches (for example `~/.npm/_cacache`,
      `~/.npm/_npx`, `~/.cache/node-gyp`)
