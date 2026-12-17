@@ -868,12 +868,19 @@ test("Downloads History: the queue shows progress with Cancel and how each ended
   await expect(page.getByText("Downloading a/m-GGUF to box. Progress in Downloads.")).toBeVisible();
   await expect(files.getByRole("checkbox").first()).not.toBeChecked();
   expect(started).toEqual([{ starter: "small-4b" }, { source: "huggingface", repo: "a/m-GGUF", files: ["m-Q4_K_M.gguf", "mmproj-F16.gguf"] }]);
-  // A link must be https and name one model file.
+  // The same .bin companion can be queued over HTTPS only.
   await page.goto(`/#/u/${userId}/models/downloads/text`);
   await page.getByRole("group", { name: "Source" }).getByRole("button", { name: "Link" }).click();
-  await page.getByLabel("Link to the file").fill("http://example.org/m.bin");
-  await page.getByRole("button", { name: "Download", exact: true }).click();
-  await expect(page.getByRole("alert").filter({ hasText: "Needs an https link to one .gguf or .safetensors file." })).toHaveText("Needs an https link to one .gguf or .safetensors file.");
+  const link = page.getByLabel("Link to the file");
+  const download = page.getByRole("button", { name: "Download", exact: true });
+  const before = started.length;
+  await link.fill("http://example.org/m.bin");
+  await download.click();
+  await expect(page.locator(".dl-form").getByRole("alert")).toBeVisible();
+  expect(started).toHaveLength(before);
+  await link.fill("https://example.org/m.bin");
+  await download.click();
+  await expect.poll(() => started.slice(before)).toEqual([{ source: "url", url: "https://example.org/m.bin" }]);
 });
 
 test("Downloads History previews the 20 newest finished entries, newest first, and Show all reaches the older ones", async ({ page, baseURL }) => {
