@@ -163,19 +163,18 @@ describe("reading a card through fetch", () => {
     return { d, models };
   }
 
-  it("returns README.md as text with its revision, and writes nothing", async () => {
+  it("reads a model card with its revision but refuses to download it", async () => {
     const { d, models } = await downloader({ readme: HYBRID_CARD });
     const read = await d.readFile("huggingface", "org/repo", undefined, "README.md");
     expect(read).toMatchObject({ revision: "abc123", text: HYBRID_CARD, card: { baseModel: ["org/base"] } });
+    await expect(d.request({ source: "huggingface", repo: "org/repo", files: ["README.md"] })).rejects.toMatchObject({ status: 403 });
     expect(scanTextModels(models)).toEqual([]);
     expect(d.record()).toEqual([]);
   });
 
   it("refuses a file over 1 MB, and any file but the three a lookup reads", async () => {
     const { d } = await downloader({ readme: "x".repeat(2 * 1024 * 1024) });
-    await expect(d.readFile("huggingface", "org/repo", undefined, "README.md")).rejects.toThrow("README.md is larger than 1 MB.");
-    await expect(d.readFile("huggingface", "org/repo", undefined, "modeling.py")).rejects.toThrow("Only config.json, generation_config.json, README.md can be read.");
-    // A card is readable, and still never downloadable.
-    await expect(d.request({ source: "huggingface", repo: "org/repo", files: ["README.md"] })).rejects.toThrow("Only GGUF, safetensors and ONNX files");
+    await expect(d.readFile("huggingface", "org/repo", undefined, "README.md")).rejects.toMatchObject({ status: 403 });
+    await expect(d.readFile("huggingface", "org/repo", undefined, "modeling.py")).rejects.toMatchObject({ status: 403 });
   });
 });

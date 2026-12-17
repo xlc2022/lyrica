@@ -79,7 +79,7 @@ describe("what a repository offers", () => {
   const file = (path: string, size: number, more: Partial<HubFiles["files"][number]> = {}) => ({ path, size, allowed: true, reason: null, present: false, fits: true, ...more });
   it("offers each GGUF file, a split one once with its shards, and says which are here or too big", () => {
     const list: HubFiles = { source: "huggingface", repo: "a/b", gated: false, free: 20 * GB, files: [
-      file("README.md", 4000, { allowed: false, reason: "Only GGUF, safetensors and ONNX files, and the small files a model folder needs, are downloaded." }),
+      file("README.md", 4000, { allowed: false, reason: "Unsupported file type." }),
       file("m-Q4_K_M.gguf", 5 * GB, { present: true }),
       file("m-Q8_0.gguf", 30 * GB, { fits: false }),
       file("big/m-Q6_K-00002-of-00002.gguf", 8 * GB),
