@@ -177,6 +177,8 @@ def maya_ds4_config(spec, pack):
         "exe": f"{MAYA}/build/maya-ds4", "args": args, "cwd": MAYA,
         "tokenizer": os.path.join(pack, "maya-ds4", "tokenizer"), "model_name": spec["name"],
         "gpu": list(spec["gpus"]), "port": int(spec["port"]),
+        # Match maya.py's write_config_ds4. Requests can still override sampling or turn thinking off.
+        **({"sampling": spec["sampling"]} if "sampling" in spec else {}), "reasoning_effort": "high",
         # An API server alone: no web page, no model management, no MCP.
         "web_ui": False, "model_management": False,
     }

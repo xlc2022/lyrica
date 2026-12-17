@@ -718,7 +718,7 @@ async function editModel(m) {
   const tableRow = llama && info.layerTableBytes ? srow("Embedding table", table,
     { title: `${TIPS.tableDisk}${allowance || d.layerTable === "ram" ? ` RAM loads it whole, ${gbText(info.layerTableBytes)} GB of the host's allowance.` : ""} ${TIPS.tableGpu}` }) : null;
   const flash = h("input", { type: "checkbox" });
-  flash.onchange = () => set("flashAttention", flash.checked ? "on" : undefined);
+  flash.onchange = () => set("flashAttention", flash.checked ? "on" : "off");
   const projector = h("select", { "aria-label": "Projector" },
     h("option", { value: "" }, info.matchedProjector ? `By name: ${fileName(info.matchedProjector)}` : "By name: none"),
     (info.projectors ?? []).map((p) => h("option", { value: p.path }, `${(info.projectors ?? []).some((x) => x.path !== p.path && fileName(x.path) === fileName(p.path)) ? p.path.split("/").slice(-2).join("/") : fileName(p.path)} · ${size(p.size)}`)));
@@ -758,7 +758,8 @@ async function editModel(m) {
     ramLimit.hidden = !ramBox.checked;
     if (ramBox.checked && document.activeElement !== ramGb) ramGb.value = String(Math.round(d.systemRam / GiB));
     table.value = d.layerTable ?? "disk";
-    flash.checked = d.flashAttention === "on";
+    flash.checked = (d.flashAttention ?? "on") === "on";
+    flash.disabled = kv.value === "q8_0" || kv.value === "q4_0";
     projector.value = typeof d.mmproj === "string" ? d.mmproj : "";
     vision.checked = d.vision !== false;
     mtp.checked = d.mtp !== false;

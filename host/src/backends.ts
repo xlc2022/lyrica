@@ -171,7 +171,7 @@ export class LlamaCpp implements Backend {
       lines.push(`c = ${servedContext(model, s)}`);
       // YaRN, as the publisher's card gives it for llama-server.
       if (s.stretch) lines.push("rope-scaling = yarn", `rope-scale = ${s.stretch.factor}`, `yarn-orig-ctx = ${s.stretch.originalContext}`);
-      lines.push(`n-gpu-layers = ${at.gpuLayers ?? s.gpuLayers ?? 999}`, `flash-attn = ${s.flashAttention ?? "auto"}`);
+      lines.push(`n-gpu-layers = ${at.gpuLayers ?? s.gpuLayers ?? 999}`, `flash-attn = ${s.flashAttention ?? "on"}`);
       // Experts of the first layers kept in system RAM, when the model doesn't fit its GPUs.
       if (at.cpuMoe) lines.push(`n-cpu-moe = ${at.cpuMoe}`);
       // A per-layer embedding table loaded whole onto the model's first GPU: llama.cpp keeps input tensors on the CPU
@@ -478,6 +478,7 @@ export class Vllm implements Backend {
         model: modelAt(this.o.models, m.id), name: m.id, attempt, port, gpus: at.gpus, embedding: m.kind === "embedding",
         // Maya picks its engine by it (deepseek41: maya-ds4; glm-dsa: maya).
         architecture: m.architecture ?? null,
+        ...(m.engine === "maya" && m.mayaSampling ? { sampling: { temperature: m.mayaSampling.temperature, top_p: m.mayaSampling.topP } } : {}),
         toolCallParser: m.kind === "chat" ? m.toolCallParser ?? null : null,
         reasoningParser: m.kind === "chat" ? m.reasoningParser ?? null : null,
         tensorParallel: at.parallel === "tensor" ? at.gpus.length : 1,

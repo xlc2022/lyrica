@@ -543,7 +543,7 @@ export function validate(model: TextModel, body: Record<string, unknown>, gpus: 
   oneOf(body.kvCacheType, ["f16", "q8_0", "q4_0"], "kvCacheType");
   oneOf(body.flashAttention, ["auto", "on", "off"], "flashAttention");
   // llama.cpp needs flash attention for a quantized V cache.
-  if ((body.kvCacheType === "q8_0" || body.kvCacheType === "q4_0") && body.flashAttention !== "on") {
+  if ((body.kvCacheType === "q8_0" || body.kvCacheType === "q4_0") && (body.flashAttention ?? "on") !== "on") {
     throw invalid("A q8_0 or q4_0 KV cache needs flashAttention set to on.");
   }
   int(body.gpuLayers, 0, 999, "gpuLayers");

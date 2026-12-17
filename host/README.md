@@ -288,6 +288,11 @@ estimates 150 GiB for the other four files, the 256K context cache and
 working space. Two 96 GiB cards should hold those weights. Allow more
 memory for longer contexts or simultaneous requests.
 
+The [Maya-S defaults](https://github.com/mw00/project-maya/blob/e625ac9a3438a1bc647d616028f574f738eb926e/tools/maya_quants.py)
+are temperature 1.0, top-p 1.0 and high reasoning. Maya's Balanced
+preset for 1214 applies only to Maya-XS. A request can override the
+defaults.
+
 The GLM starters are "GLM 5.3 Flash Maya-L" (Maya's largest quant of GLM-5.3-Flash, 156.3 GB, which two
 96 GB cards hold whole) and "GLM 5.3", in two
 variants: Maya-XS (Maya's own quant, 170.0 GB) and IQ2_M (unsloth's,
@@ -1540,7 +1545,7 @@ or through the API.
 | Setting | Notes |
 |---|---|
 | Context length | By default, the largest that fits its GPUs. A chat model whose files don't give its trained length isn't loaded until this is set. 16k for dictation. More with a YaRN stretch. |
-| KV-cache type, flash attention, GPU layers | |
+| KV-cache type, flash attention (on by default), GPU layers | |
 | System RAM | A limit in GB, off unless set: how much of the allowance of the host the model can use. |
 | Embedding table | Disk, RAM or GPU: where llama.cpp reads an embedding table for each layer that is larger than 4 GiB. RAM takes it from the allowance. GPU puts all of it on the first GPU of the model. |
 | Parallel requests | |

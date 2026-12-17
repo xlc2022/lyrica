@@ -16,6 +16,11 @@ keeps all experts. The publisher reports 98.5% of the full model’s mean
 score on five tasks with thinking off. The evaluation does not measure
 agent tool use.
 
+Maya's setup reads `tools/maya_quants.py`. For 1214 Maya-S, the
+DeepSeek family defaults apply (temperature 1.0, top-p 1.0, high
+reasoning). The host recognizes the quant by its GGUF name and reports
+these sampling values to Lyrica. Only Maya-XS uses Balanced.
+
 The first four shards contain 149,315,368,672 bytes. The last two hold
 161,284,798,884 bytes of Q6_K tables read on demand. The starter estimates
 150 GiB of working memory for one conversation, allowing room above the
@@ -138,8 +143,7 @@ similar cards: measure both.
 
 GLM-5.3-Flash (operator, 12/15): "GLM 5.3 Flash Maya-L" replaces the NVFP4
 starter (`peasantsmith/GLM-5.3-Flash-Maya-GGUF@6f6c6a8`, 4 shards, 156.3 GB,
-the sha256 Maya's setup checks). The host no longer runs SGLang: its install
-flag, compose files, supervisor path and labels are gone. Only GGUFs with `maya.recipe` go
+the sha256 Maya's setup checks). Only GGUFs with `maya.recipe` go
 to Maya, so unsloth's Flash GGUFs keep llama.cpp and their projector. Text
 only: the image has no vision encoder (Maya builds it apart, tools/vision).
 

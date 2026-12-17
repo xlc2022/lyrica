@@ -558,7 +558,7 @@ embeddings and dictation receive neither parser.
 {
   "placement": { "mode": "gpus", "gpus": [0, 1], "split": [3, 1] },
   "contextLength": 32768,
-  "kvCacheType": "q8_0", "flashAttention": "auto", "gpuLayers": 999,
+  "kvCacheType": "q8_0", "flashAttention": "on", "gpuLayers": 999,
   "parallel": 2, "batchSize": 2048,
   "chatTemplate": "{% for message in messages %}...{% endfor %}"
 }
@@ -596,7 +596,7 @@ embeddings and dictation receive neither parser.
   `full_attention_interval`, else every layer; a GGUF's
   `full_attention_interval` the same way.
 - llama.cpp only: `kvCacheType` (`f16`, `q8_0`, `q4_0`), `flashAttention`
-  (`auto`, `on`, `off`), `gpuLayers` (0 to 999: layers on the GPUs, the
+  (`on` by default, `off`, or `auto` to let llama.cpp decide), `gpuLayers` (0 to 999: layers on the GPUs, the
   rest with their cache in system RAM, counted by the fit check against
   the System RAM allowance), `systemRam` (bytes, from 1 GiB: the most of the
   model that may stay in the allowance; left out, the model stays on its GPUs
@@ -609,7 +609,7 @@ embeddings and dictation receive neither parser.
   no allowance; `"gpu"` loads the table alone whole onto the model's first
   GPU, counted in that GPU's need, needing no allowance), `parallel` (requests
   served at once, 1 to 64; see below). A `q8_0` or `q4_0` KV cache needs
-  `flashAttention` set to `on`. `vision: false` loads it without its
+  `flashAttention` left at the default or set to `on`. `vision: false` loads it without its
   projector (less memory, no images). `mmproj` is a projector picked by
   hand, a path from `projectors`, for a fine-tune whose name doesn't match
   its base's projector; it applies at the next load, and a path not in the

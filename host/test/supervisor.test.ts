@@ -154,7 +154,7 @@ describe.skipIf(!python)("the vLLM supervisor", () => {
     // Another split in the same folder isn't this model's.
     writeFileSync(join(models, "ds/Maya-S/Other-00001-of-00001.gguf"), "x");
     const id = "ds/Maya-S/DS-Maya-S-00001-of-00002.gguf";
-    const spec = { model: join(models, id), name: id, attempt: "a1", port: 8000, gpus: [0, 1], maxModelLen: 262144, maxNumSeqs: 2 };
+    const spec = { model: join(models, id), name: id, attempt: "a1", port: 8000, gpus: [0, 1], maxModelLen: 262144, maxNumSeqs: 2, sampling: { temperature: 1, top_p: 1 } };
     const state = join(dir, "maya.json");
     const status = join(dir, "status.json");
     const write = (servers: object, generation = 0) => writeFileSync(state, JSON.stringify({ generation, servers }));
@@ -171,6 +171,7 @@ describe.skipIf(!python)("the vLLM supervisor", () => {
       expect(run.args).toEqual(["--engine", "maya", "--config", expect.stringMatching(/\/run\.json$/), "--host", "0.0.0.0", "--port", "8000"]);
       // Its run config as maya.py's setup writes one: served under the model's ID, an API server alone.
       expect(run.cfg).toMatchObject({
+        sampling: { temperature: 1, top_p: 1 }, reasoning_effort: "high",
         exe: `${root}/build/maya-ds4`, model_name: id, gpu: [0, 1], port: 8000, web_ui: false, model_management: false,
         args: ["--pack", expect.stringMatching(/maya-ds4$/), "--max-context", "262144", "--tp", "1", "--parallel", "2", "--vision", "off", "--dspark", "none"],
       });

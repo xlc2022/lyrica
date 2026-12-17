@@ -823,7 +823,7 @@ function CopyDrawer({ ctx, entry, copy, onClose, onSaved }: { ctx: MCtx; entry: 
             </select>
           </SRow>
         )}
-        <label className="check"><input type="checkbox" checked={draft.flashAttention === "on"} onChange={(e) => set("flashAttention", e.target.checked ? "on" : undefined)} /> Flash attention</label>
+        <label className="check"><input type="checkbox" checked={(draft.flashAttention ?? "on") === "on"} disabled={draft.kvCacheType === "q8_0" || draft.kvCacheType === "q4_0"} onChange={(e) => set("flashAttention", e.target.checked ? "on" : "off")} /> Flash attention</label>
         {!!sv.projectors?.length && (
           <SRow label="Projector" title={PROJECTOR_TIP} word={typeof draft.mmproj === "string" ? "yours" : undefined}>
             <select aria-label="Projector" title={typeof draft.mmproj === "string" ? draft.mmproj : sv.matchedProjector ?? undefined}

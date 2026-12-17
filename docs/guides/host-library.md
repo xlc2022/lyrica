@@ -98,6 +98,10 @@ weights can be slower.
    The first load builds an index. Check that the server is **Maya**,
    then select the model for **Conversation** under **Models → Tasks**.
 
+Maya starts this model with temperature **1.0**, top-p **1.0** and
+**High** reasoning. In Lyrica, leave **Sampling** at the model defaults
+to use these values. The thread's thinking setting takes precedence.
+
 The starter supports text and tools. For pictures, set a separate
 **Look at images** model. The starter omits the vision encoder and
 DSpark drafter.

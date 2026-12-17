@@ -69,6 +69,8 @@ export interface TextModel {
   architecture?: string;
   /** A GGUF quantized by Project Maya (its header has `maya.recipe`). */
   mayaQuant?: true;
+  /** Maya's own sampling when the quant's GGUF omits it. */
+  mayaSampling?: { temperature: number; topP: number };
   /** The LoRA adapters it loads, in order (llama.cpp's ids): those its settings name that are on the host, set by the host. */
   loras?: { file: string; strength: number }[];
   /** Their bytes, counted with its weights. */
@@ -340,6 +342,9 @@ function ggufModel(root: string, path: string, siblings: string[], adapters?: Ad
     format: "gguf",
     architecture: arch,
     ...(meta["maya.recipe"] !== undefined ? { mayaQuant: true as const } : {}),
+    // tools/maya_quants.py at the compose pin. 1214 Maya-S uses the family defaults. Only XS uses Balanced.
+    ...(arch === "deepseek41" && meta["general.name"] === "DeepSeek-V4.1-Flash-1214 Maya-S"
+      ? { mayaSampling: { temperature: 1, topP: 1 } } : {}),
     size,
     identity: {
       basename: str(meta["general.basename"]),
