@@ -1126,6 +1126,8 @@ test("switching Web access away from Direct says which addresses stop answering"
   const section = page.getByRole("region", { name: "Web access", exact: true });
   await expect(section.getByRole("radio", { name: /^Direct/ })).toBeChecked();
   await section.getByRole("radio", { name: /^Tailnet/ }).check();
+  // The ts.net name shows before Tailnet is saved.
+  await expect(section.getByRole("definition").filter({ hasText: "https://lyrica.example.ts.net" })).toBeVisible();
   await section.getByRole("button", { name: "Apply" }).click();
   const dialog = page.getByRole("dialog", { name: "Switch to Tailnet?" });
   await expect(dialog).toContainText("This will turn off Direct once https://lyrica.example.ts.net answers. https://192.168.1.5:7340 will then stop answering.");

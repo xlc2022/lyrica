@@ -69,7 +69,7 @@ function lossWarning(access: WebAccess, status: WebAccessStatus | undefined, cha
   const label = MODES.find((m) => m.mode === change.mode)!.label;
   const directLost = !!(status?.direct?.listening.length || access.mode === "direct") && change.mode !== "direct";
   // Tailnet turns Direct off only once the tailnet name answers from this machine.
-  const once = directLost && change.mode === "tailnet" ? ` once ${tsName ? origin(tsName) : "the tailnet name"} answers` : "";
+  const once = directLost && change.mode === "tailnet" ? ` once ${origin(tsName ?? "")} answers` : "";
   const was = directLost ? "Direct" : switching && access.mode !== "external" ? MODES.find((m) => m.mode === access.mode)!.label : "";
   return {
     title: switching ? `Switch to ${label}?` : "Apply the change?",
@@ -235,7 +235,7 @@ function WebAccessForm({ path, access, status, tsName, onSaved }: { path: string
 
       <ErrorText error={error} />
       {busy && <p className="muted" role="status">Applying… {elapsed} s. A new hostname can take up to 90 s while its certificate is checked; the old setup keeps running until then.</p>}
-      <div className="row"><button className="primary" disabled={busy || (NAMED.includes(mode) && !name.trim())}>Apply</button></div>
+      <div className="row"><button className="primary" disabled={busy || (NAMED.includes(mode) && !name.trim()) || (mode === "tailnet" && !tsName)}>Apply</button></div>
     </form>
     {warning && (
       <ConfirmDialog title={warning.title} sentence={warning.sentence} confirm={warning.confirm}
