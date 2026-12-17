@@ -614,6 +614,9 @@ mod tests {
                         "efforts": { "low": "low", "medium": "high", "high": "xhigh" } } },
                     { "id": "lyrica/huggingface/Qwen/Qwen3-8B-GGUF/Qwen3-8B-Q4_K_M.gguf", "kind": "chat",
                       "capabilities": { "tools": true, "vision": false, "reasoning": ["off", "on"] } },
+                    { "id": "Maya-L/GLM-5.3-Flash-Maya-L-00001-of-00004.gguf", "displayName": "GLM 5.3 Flash Maya-L",
+                      "kind": "chat", "server": "llamacpp", "engine": "maya", "contextLength": 262144,
+                      "capabilities": { "tools": true, "vision": true, "ablate": true } },
                     { "id": "lyrica/huggingface/Qwen/Qwen3-Embedding-0.6B-GGUF/Qwen3-Embedding-0.6B-Q8_0.gguf", "kind": "embedding", "capabilities": {} },
                     { "id": "koharu", "kind": "translate", "capabilities": {} } ] }))
             } else if line.starts_with("GET /host/v1/recipes") {
@@ -627,7 +630,10 @@ mod tests {
                 let chunk =
                     |delta: serde_json::Value, finish: Option<&str>| json!({ "choices": [{ "delta": delta, "finish_reason": finish }] });
                 let system = req["messages"][0]["content"].as_str().unwrap_or("");
-                let chunks = if last["content"].to_string().contains("snippet") {
+                let chunks = if req["model"].as_str().is_some_and(|id| id.starts_with("Maya-L/")) {
+                    // Show the wire value in the manual UI test, including a missing field.
+                    vec![chunk(json!({ "content": format!("ablate = {}", req["ablate"]) }), Some("stop"))]
+                } else if last["content"].to_string().contains("snippet") {
                     vec![
                         chunk(
                             json!({ "content": "Run it with:\n\n```sh\ncargo test --quiet\n```\n\nThe page it reads:\n\n![lighthouse](lighthouse.png)" }),
@@ -728,6 +734,7 @@ mod tests {
             model: "m".into(),
             system: String::new(),
             effort: None,
+            ablate: None,
             tools: true,
             vision: false,
             llama: false,

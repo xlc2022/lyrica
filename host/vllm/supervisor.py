@@ -154,7 +154,7 @@ def maya_pack_dir(name):
 
 def maya_stamp(shards):
     """What the pack was built from: each shard's name, size and time, and the Maya tree it was built with."""
-    files = [[os.path.basename(f), os.stat(f).st_size, int(os.stat(f).st_mtime)] for f in shards]
+    files = [[f, os.stat(f).st_size, os.stat(f).st_mtime_ns] for f in shards]
     return {"files": files, "maya": os.environ.get("MAYA_COMMIT", "")}
 
 
@@ -163,17 +163,87 @@ GLM_DSA = "glm-dsa"
 GLM_FLASH = ("glm5-next", "glm5next")
 
 
-def maya_ds4_config(spec, pack):
+def maya_direction(spec, cfg):
+    """Maya's ablate_step loads the direction at the file's scale. The client chooses per generation."""
+    direction = spec.get("refusalDirection")
+    if direction:
+        cfg["ablate"] = {"file": direction, "default": False}
+        cfg["args"] += ["--ablate", direction, "--ablate-default", "off"]
+
+
+def maya_ds4_parts(spec):
+    """The repo layout at the 1214 pin. The host only sets a control when its files are complete."""
+    repo = os.path.dirname(os.path.dirname(spec["model"]))
+    files, args = [], []
+    if "dspark" in spec:
+        stem = os.path.join(repo, "dspark", "dspark-xs2")
+        files += [stem + ".json", stem + ".bin"]
+        args += ["--drafter", stem + ".json"]
+    if "vision" in spec:
+        folder = os.path.join(repo, "vision")
+        files += [os.path.join(folder, f) for f in ("vision.json", "vision.bin")]
+        args += ["--vision", folder]
+    return files, args
+
+
+def maya_calibrate(spec, cfg, stamp):
+    """Use Maya's own warm-up, requests and decision. Persist only the speeds and outcome in the status volume."""
+    mode = spec.get("dspark")
+    if mode != "auto":
+        return mode == "on"
+    path = STATUS + "." + hashlib.sha256(spec["name"].encode()).hexdigest()
+    # GPU indices survive a card swap. Include the devices when the container has NVIDIA's utility.
+    try:
+        devices = subprocess.check_output(
+            ["nvidia-smi", "-i", ",".join(map(str, cfg["gpu"])), "--query-gpu=uuid", "--format=csv,noheader"],
+            timeout=5, stderr=subprocess.DEVNULL, text=True).splitlines()
+    except (OSError, subprocess.SubprocessError):
+        devices = []
+    key = hashlib.sha256(json.dumps([stamp, cfg["gpu"], devices, cfg["args"]], sort_keys=True).encode()).hexdigest()
+
+    def report(state, **result):
+        try:
+            with open(path + ".tmp", "w") as f:
+                json.dump(dict(key=key, attempt=spec.get("attempt"), state=state, **result), f)
+            os.replace(path + ".tmp", path)
+        except OSError:
+            pass
+
+    try:
+        with open(path) as f:
+            previous = json.load(f)
+        if previous.get("key") == key and previous.get("state") == "complete":
+            return previous["enabled"] is True
+    except (OSError, ValueError, KeyError, AttributeError):
+        pass
+
+    report("calibrating")
+    try:
+        sys.path.insert(0, f"{MAYA}/tools")
+        import calibrate_ds4 as cds  # Maya's speed_calibration_ds4 in maya.py
+        if not cds.has_drafter(cfg):
+            raise RuntimeError("the pack contains no DSpark tensors")
+        result = cds.run(cfg, say=lambda *args: None)
+        keep = result["keep"] == "dspark"
+        report("complete", enabled=keep, withDraft=result["dspark"]["tok_s"], withoutDraft=result["none"]["tok_s"])
+        return keep
+    except Exception:  # The model can still answer. The next automatic load can try again.
+        report("failed")
+        return False
+
+
+def maya_ds4_config(spec, pack, stamp):
     """Maya's run config for a DeepSeek V4.1 model, as write_config_ds4 writes it: the pack, the context, the layers split across
-    the GPUs (--tp 1: a GGUF's experts split only in whole blocks), vision and the drafter off for now."""
+    the GPUs (--tp 1: a GGUF's experts split only in whole blocks), and any companions the quant has."""
     args = ["--pack", os.path.join(pack, "maya-ds4"), "--max-context", str(int(spec.get("maxModelLen") or 32768)), "--tp", "1"]
     if len(spec["gpus"]) <= 1:
         args += ["--threads", "on"]
     seqs = int(spec.get("maxNumSeqs") or 1)
     if seqs > 1:
         args += ["--parallel", str(min(seqs, 8))]
-    args += ["--vision", "off", "--dspark", "none"]
-    return {
+    if not spec.get("vision"):
+        args += ["--vision", "off"]
+    cfg = {
         "exe": f"{MAYA}/build/maya-ds4", "args": args, "cwd": MAYA,
         "tokenizer": os.path.join(pack, "maya-ds4", "tokenizer"), "model_name": spec["name"],
         "gpu": list(spec["gpus"]), "port": int(spec["port"]),
@@ -182,6 +252,9 @@ def maya_ds4_config(spec, pack):
         # An API server alone: no web page, no model management, no MCP.
         "web_ui": False, "model_management": False,
     }
+    maya_direction(spec, cfg)
+    args += ["--dspark", "on" if maya_calibrate(spec, cfg, stamp) else "none"]
+    return cfg
 
 
 def maya_glm_pack(pack):
@@ -211,7 +284,7 @@ def maya_glm_config(spec, pack, dsa):
     """Maya's run config for GLM-5.3 and GLM-5.3-Flash, as write_config writes it on CUDA: the expert pool and prompt
     chunk sized by the engine, the attention cache wholly in VRAM for GLM-5.3 (--kv-streaming off, its default) and in
     RAM with a window in VRAM for GLM-5.3-Flash (on, its default), the model cards' sampling and default thinking
-    level (Max), drafting with the model's own MTP block, the expert profile Maya picks for the pack, no vision."""
+    level (Max), drafting with the model's own MTP block, the expert profile Maya picks for the pack, and Flash's optional vision encoder."""
     glm = maya_glm_pack(pack)
     args = ["--glm-pack", glm, "--max-context", str(int(spec.get("maxModelLen") or 32768)),
             "--expert-cache", "auto", "--prefill", "auto", "--kv-streaming", "off" if dsa else "on"]
@@ -223,7 +296,7 @@ def maya_glm_config(spec, pack, dsa):
     seqs = int(spec.get("maxNumSeqs") or 1)
     if seqs > 1:
         args += ["--parallel", str(min(seqs, 8))]
-    return {
+    cfg = {
         "exe": f"{MAYA}/build/maya", "args": args, "cwd": MAYA,
         "tokenizer": os.path.join(glm, "tokenizer"), "model_name": spec["name"],
         "gpu": list(spec["gpus"]), "port": int(spec["port"]),
@@ -232,6 +305,16 @@ def maya_glm_config(spec, pack, dsa):
         # An API server alone: no web page, no model management, no MCP.
         "web_ui": False, "model_management": False,
     }
+    if not dsa and spec.get("vision"):
+        vision = os.path.join(os.path.dirname(os.path.dirname(spec["model"])), "vision")
+        cfg["vision"] = {"exe": f"{MAYA}/build-vision/bin/maya-vision", "gpu": True,
+                         "mmproj": os.path.join(vision, "mmproj-GLM-5.3-Flash-F16.gguf"),
+                         "model": os.path.join(vision, "GLM-5.3-Flash-vocab.gguf")}
+    if "mtp" in spec:
+        # Without an override, Maya decides from the GPU count and parallelism (glm_mtp.cu).
+        cfg["env"] = {"MAYA_GLM_MTP_DECODE" if spec["mtp"] else "MAYA_GLM_NO_MTP": "1"}
+    maya_direction(spec, cfg)
+    return cfg
 
 
 def maya_run(spec):
@@ -242,21 +325,22 @@ def maya_run(spec):
         if not shards or not all(os.path.isfile(f) for f in shards):
             raise RuntimeError(f"{spec['name']}: its GGUF files aren't all here")
         pack = maya_pack_dir(spec["name"])
-        stamp = maya_stamp(shards)
+        arch = spec.get("architecture")
+        glm, dsa = arch == GLM_DSA or arch in GLM_FLASH, arch == GLM_DSA
+        parts, pack_args = ([], []) if glm else maya_ds4_parts(spec)
+        stamp = maya_stamp(shards + parts)
         stamp_file = os.path.join(pack, "lyrica-stamp.json")
         try:
             with open(stamp_file) as f:
                 built = json.load(f) == stamp
         except (OSError, ValueError):
             built = False
-        arch = spec.get("architecture")
-        glm, dsa = arch == GLM_DSA or arch in GLM_FLASH, arch == GLM_DSA
         if not built:
             shutil.rmtree(pack, ignore_errors=True)
             os.makedirs(pack)
             done = maya_glm_build(shards, pack, dsa) if glm else subprocess.run(
                 [MAYA_PYTHON, f"{MAYA}/tools/ds4/pack_gguf.py", "--model", os.path.dirname(shards[0]),
-                 "--out", os.path.join(pack, "maya-ds4"), "--shards", *[os.path.basename(f) for f in shards]],
+                 "--out", os.path.join(pack, "maya-ds4"), "--shards", *[os.path.basename(f) for f in shards], *pack_args],
                 cwd=MAYA, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
             if done.returncode != 0:
                 lines = [ln for ln in done.stdout.decode("utf-8", "replace").splitlines() if ln.strip()]
@@ -265,7 +349,7 @@ def maya_run(spec):
                 json.dump(stamp, f)
         config = os.path.join(pack, "run.json")
         with open(config, "w") as f:
-            json.dump(maya_glm_config(spec, pack, dsa) if glm else maya_ds4_config(spec, pack), f)
+            json.dump(maya_glm_config(spec, pack, dsa) if glm else maya_ds4_config(spec, pack, stamp), f)
     except Exception as e:  # noqa: BLE001 - said once, for host-api
         print(f"MayaError: {e}", flush=True)
         sys.exit(1)

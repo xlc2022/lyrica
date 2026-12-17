@@ -23,10 +23,9 @@ these sampling values to Lyrica. Only Maya-XS uses Balanced.
 
 The first four shards contain 149,315,368,672 bytes. The last two hold
 161,284,798,884 bytes of Q6_K tables read on demand. The starter estimates
-150 GiB of working memory for one conversation, allowing room above the
-weights for the 256K cache and overhead. Maya estimates 1,126 bytes per
-token per GPU for this cache. The host leaves the vision tower and
-drafter off.
+155 GiB of working memory for one conversation including DSpark XS2,
+vision and the 256K cache. Maya estimates 1,126 bytes per token per GPU
+for this cache. The eleven files total 315,822,570,040 bytes.
 
 Principle 1: a stronger local model on a host Lyrica already has.
 
@@ -34,15 +33,27 @@ Principle 1: a stronger local model on a host Lyrica already has.
 
 - **Source:** `mw00/project-maya` v1.2.21,
   commit `e625ac9a3438a1bc647d616028f574f738eb926e`. It is built on the host
-  from that commit with the repository's own `docker/Dockerfile` (CUDA 13.0,
+  from that commit with `host/vllm/Dockerfile.maya` (CUDA 13.0,
   `CUDA_ARCHITECTURES` from the host's cards, `LLAMA_CPP_COMMIT`
   `3cf03257f219afbe7334045ff7c6a06ac68c627d` as its `setup.py` pins). A build
-  takes 20–40 minutes. Maya publishes no image.
+  also produces `maya-vision` after applying the upstream vision patches
+  to llama.cpp. Maya publishes no image.
 - **What runs:** `serve/server.py --engine maya --config <cfg>`, Maya's own
   OpenAI-compatible server, which starts `build/maya-ds4`. The config is the
   one `maya.py`'s `write_config_ds4` writes: `--pack`, `--max-context`,
   `--tp 1` (a GGUF's experts don't split evenly, so its layers are split
-  across the cards), `--vision off` and `--dspark none` to start, and `gpu`.
+  across the cards) and `gpu`. Vision uses the indexed tower unless
+  disabled. With DSpark on Automatic, `tools/calibrate_ds4.py` tests
+  chat, code and tool calls with and without drafting. A gain above
+  5% selects `--dspark on`. Otherwise the engine uses `--dspark none`.
+  The status volume stores speeds and the decision keyed by the pack
+  inputs, GPU selection and engine arguments. Failure leaves drafting
+  off for this load. On and Off bypass measurement.
+- **Refusal directions.** The scanner checks the direction's control
+  vector metadata against the model family. The engine loads the
+  file at its published scale with `--ablate-default off`. Lyrica
+  and Local send the user's `ablate` value per request, initially true.
+  A thread override takes precedence over the copy preference.
 - **The pack:** `tools/ds4/pack_gguf.py --model <folder> --out <pack>`
   indexes the shards in place (about a minute, no GPU) and writes a small folder:
   the geometry, the tensor offsets, the Engram hash tables and the tokenizer.
@@ -75,7 +86,7 @@ Principle 1: a stronger local model on a host Lyrica already has.
    uses the vLLM supervisor's file protocol: `/serving/maya.json` in,
    `/status/maya.json` out, one entry per placed model with its id, folder,
    GPUs, context and requests at once. For each model it builds the pack
-   when it is missing or older than the shards. It then writes the config
+   when the shards, indexed companions or Maya revision change. It then writes the config
    with `model_name` set to the model's id and runs the server on the
    model's port. It reports the cause when the server exits.
 3. **The backend.** The `Vllm` class is reused with `engine: "maya"` (named
@@ -105,8 +116,6 @@ Principle 1: a stronger local model on a host Lyrica already has.
   later, but each needs its own config writer. GLM-5.3 (744B, `glm-dsa`) and
   GLM-5.3-Flash (Maya's own quants only) have one since the operator asked
   (12/15).
-- Vision and the DSpark drafter: both are off at first. Each is a follow-up
-  once the text path is measured.
 - AMD: Maya's HIP build isn't part of the Docker recipe.
 - A NixOS module option: on NixOS, run `host/install.sh --maya` once, as for
   the other flags.
@@ -125,27 +134,25 @@ Principle 1: a stronger local model on a host Lyrica already has.
 
 The host scanner recognized the six 1214 shard headers as one
 `deepseek41` chat model with tools. Maya’s `pack_gguf.py --dry-run --sizes`
-accepted their headers and identified both Engram tables. No model
-weights were loaded for inference.
+accepted the headers with the published sizes and companion indexes,
+including both Engram tables, the vision tower and DSpark XS2. This dry
+run checked 48,795 tensors without loading the weights for inference.
 
-GLM-5.3 (operator, 12/15): the starter "GLM 5.3 Maya-XS"
-(`peasantsmith/GLM-5.3-Maya-GGUF@2fb34fe`, 4 shards, 170.0 GB, the revision
-Maya's setup pins), served by Maya's `maya` engine with the run config its
-setup writes on CUDA. Maya's figures: every expert stays in memory from
-about 176 GB, plus 64,352 bytes a token of cache, so the Blackwell host
-(two 102.6 GB cards) holds it whole in VRAM at a 256K context. Unsloth's
-UD-IQ2_M (238.6 GB, closer to the original) is the second variant (operator,
-12/15): it needs about 245 GB of VRAM and RAM, so on that host about 57 GB of
-experts stay in Maya's own RAM; the starter list compares a Maya starter
-with the GPUs and the machine's memory together, as Maya's setup does.
-Neither is run on a GPU yet, and Maya publishes no speed for either on
-similar cards: measure both.
+All three GLM starter headers have a NextN layer. Automatic leaves
+MTP to Maya. Explicit on sets `MAYA_GLM_MTP_DECODE=1` and requires
+Parallel 1. Off sets `MAYA_GLM_NO_MTP=1`.
 
-GLM-5.3-Flash (operator, 12/15): "GLM 5.3 Flash Maya-L" replaces the NVFP4
-starter (`peasantsmith/GLM-5.3-Flash-Maya-GGUF@6f6c6a8`, 4 shards, 156.3 GB,
-the sha256 Maya's setup checks). Only GGUFs with `maya.recipe` go
-to Maya, so unsloth's Flash GGUFs keep llama.cpp and their projector. Text
-only: the image has no vision encoder (Maya builds it apart, tools/vision).
+- GLM 5.3 Maya-XS uses `peasantsmith/GLM-5.3-Maya-GGUF@c6e77d1`.
+  Its four shards (170.0 GB) match Maya's original pin. This revision
+  also supplies the full GLM refusal direction for Unsloth IQ2_M
+  (238.6 GB). Neither model has vision. Allow about 176 GB and 245 GB
+  respectively, plus 64,352 bytes per token for the attention cache.
+- GLM 5.3 Flash Maya-L uses
+  `peasantsmith/GLM-5.3-Flash-Maya-GGUF@6f6c6a8`. Its four shards,
+  Flash-specific direction, vocabulary and projector total 157.5 GB.
+  The pinned encoder built on CPU and encoded a 192-pixel test image
+  into 49 tokens. Other Flash quants without `maya.recipe` stay on
+  llama.cpp with their own projectors.
 
 Next, load the starter on the two-card host. Measure time to first token,
 generation speed and tool calls against llama.cpp’s Q2_K_XL with the same

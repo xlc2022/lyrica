@@ -11,6 +11,7 @@ afterEach(async () => { await Promise.all(servers.splice(0).map((s) => new Promi
 
 export interface HostModel {
   displayName?: string;
+  ablate?: boolean;
   id: string; kind?: "chat" | "embedding" | "rerank" | "transcribe" | "speak"; contextLength?: number; tools?: boolean; reasoning?: string[] | null; opensThinking?: boolean; efforts?: Record<string, string>; loras?: { file: string; strength: number }[]; sha256?: string | null;
   downloaded?: boolean; folder?: string; identity?: Record<string, unknown> | null;
   /** The sampling its file recommends. */
@@ -35,7 +36,7 @@ export async function fakeHost(opts: { name?: string; models?: HostModel[]; port
   let badProof = false;
   let lieAboutKey = false;
   const pinned = new Map<string, string>();
-  const chats: { model: string; reasoning_effort?: unknown; chat_template_kwargs?: unknown; client: string }[] = [];
+  const chats: { model: string; ablate?: boolean; reasoning_effort?: unknown; chat_template_kwargs?: unknown; client: string }[] = [];
   const recipes: Recipe[] = [];
   const served = new Map<string, unknown>();
   const parts: { file: string; role: string; downloaded: boolean }[] = [];
@@ -111,7 +112,7 @@ export async function fakeHost(opts: { name?: string; models?: HostModel[]; port
         return json(res, 200, { models: models.map((m) => ({
           id: m.id, displayName: m.displayName, kind: m.kind ?? "chat", server: "llamacpp", format: "gguf", size: 1, sha256: m.sha256 ?? null, downloaded: m.downloaded ?? false, identity: m.identity ?? null,
           capabilities: {
-            tools: m.tools ?? false, vision: false, embedding: m.kind === "embedding", reasoning: m.reasoning ?? null, ...(m.opensThinking ? { opensThinking: true } : {}), ...(m.efforts ? { efforts: m.efforts } : {}),
+            ...(m.ablate ? { ablate: true } : {}), tools: m.tools ?? false, vision: false, embedding: m.kind === "embedding", reasoning: m.reasoning ?? null, ...(m.opensThinking ? { opensThinking: true } : {}), ...(m.efforts ? { efforts: m.efforts } : {}),
             ...(m.kind === "transcribe" ? { transcribe: true } : {}), ...(m.kind === "speak" ? { speak: { voices: m.voices ?? [] } } : {}),
           },
           ...(m.loras ? { loras: m.loras } : {}),
@@ -286,8 +287,8 @@ export async function fakeHost(opts: { name?: string; models?: HostModel[]; port
       }
       if (req.method === "POST" && url.pathname === "/v1/chat/completions") {
         if (paused) return json(res, 503, { error: { code: "paused", message: "The model host is paused." } });
-        const chat = JSON.parse(raw) as { model: string; reasoning_effort?: unknown; chat_template_kwargs?: unknown };
-        chats.push({ model: chat.model, reasoning_effort: chat.reasoning_effort, chat_template_kwargs: chat.chat_template_kwargs, client: clientFp });
+        const chat = JSON.parse(raw) as { model: string; ablate?: boolean; reasoning_effort?: unknown; chat_template_kwargs?: unknown };
+        chats.push({ model: chat.model, ...(chat.ablate === undefined ? {} : { ablate: chat.ablate }), reasoning_effort: chat.reasoning_effort, chat_template_kwargs: chat.chat_template_kwargs, client: clientFp });
         const base = { id: "chatcmpl-1", object: "chat.completion.chunk", created: 0, model: chat.model };
         res.writeHead(200, { "content-type": "text/event-stream" });
         const send = (o: unknown) => res.write(`data: ${JSON.stringify(o)}\n\n`);

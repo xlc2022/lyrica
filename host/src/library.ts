@@ -5,6 +5,7 @@
 // server. Reads headers only.
 import { closeSync, existsSync, lstatSync, openSync, readFileSync, readSync, readdirSync, statSync } from "node:fs";
 import { basename, dirname, join, relative } from "node:path";
+import { mayaParts, type MayaParts } from "./maya.ts";
 import { readGguf, readGgufTensorBytes, type GgufValue } from "./gguf.ts";
 import { isKoharuFolder, koharuModel } from "./koharu.ts";
 
@@ -18,6 +19,8 @@ export interface Identity {
 }
 
 export interface Capabilities {
+  ablate?: boolean;
+  dspark?: boolean;
   tools: boolean;
   vision: boolean;
   embedding: boolean;
@@ -69,6 +72,7 @@ export interface TextModel {
   architecture?: string;
   /** A GGUF quantized by Project Maya (its header has `maya.recipe`). */
   mayaQuant?: true;
+  mayaParts?: MayaParts;
   /** Maya's own sampling when the quant's GGUF omits it. */
   mayaSampling?: { temperature: number; topP: number };
   /** The LoRA adapters it loads, in order (llama.cpp's ids): those its settings name that are on the host, set by the host. */
@@ -153,7 +157,7 @@ const SHARD = /-(\d{5})-of-(\d{5})\.gguf$/;
 export function isCompanion(path: string): boolean {
   const parts = path.split("/");
   const name = parts[parts.length - 1]!.toLowerCase();
-  return name.includes("mmproj") || /^mtp[-_.]/.test(name) || parts.slice(0, -1).some((p) => p.toLowerCase() === "mtp");
+  return name === "glm-5.3-flash-vocab.gguf" || name.includes("mmproj") || /^mtp[-_.]/.test(name) || parts.slice(0, -1).some((p) => p.toLowerCase() === "mtp");
 }
 
 const ggufs = (dir: string): string[] => {
@@ -292,7 +296,7 @@ export interface Adapter {
   alpha: number | null;
 }
 
-function ggufModel(root: string, path: string, siblings: string[], adapters?: Adapter[]): TextModel | null {
+function ggufModel(root: string, path: string, siblings: string[], adapters?: Adapter[], resolve?: (id: string) => string): TextModel | null {
   const meta = readGguf(path);
   if (meta["general.type"] === "adapter") {
     const architecture = str(meta["general.architecture"]);
@@ -342,6 +346,8 @@ function ggufModel(root: string, path: string, siblings: string[], adapters?: Ad
     format: "gguf",
     architecture: arch,
     ...(meta["maya.recipe"] !== undefined ? { mayaQuant: true as const } : {}),
+    mayaParts: MAYA_OWN_ARCHITECTURES.includes(arch) && meta["maya.recipe"] === undefined
+      ? undefined : mayaParts(root, path, arch, str(meta["general.name"]), resolve),
     // tools/maya_quants.py at the compose pin. 1214 Maya-S uses the family defaults. Only XS uses Balanced.
     ...(arch === "deepseek41" && meta["general.name"] === "DeepSeek-V4.1-Flash-1214 Maya-S"
       ? { mayaSampling: { temperature: 1, topP: 1 } } : {}),
@@ -672,7 +678,7 @@ function qwenTtsModel(root: string, dir: string, entries: string[]): TextModel |
  * Every text and speech model under `root`. Unreadable files are skipped.
  * `adapters`, when given, gets the LoRA adapters found on the way.
  */
-export function scanTextModels(root: string, adapters?: Adapter[]): TextModel[] {
+export function scanTextModels(root: string, adapters?: Adapter[], resolve?: (id: string) => string): TextModel[] {
   const found: TextModel[] = [];
   const walk = (dir: string, depth: number) => {
     if (depth > 12) return;
@@ -717,7 +723,7 @@ export function scanTextModels(root: string, adapters?: Adapter[]): TextModel[] 
           if (present < total) continue;
         }
         try {
-          const model = ggufModel(root, path, entries, adapters);
+          const model = ggufModel(root, path, entries, adapters, resolve);
           if (model) found.push(model);
         } catch {}
       } else if (st.isFile() && WHISPER_FILE.test(e)) {

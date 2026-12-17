@@ -164,13 +164,14 @@ function RestoreDefaults({ userId, summary, settings, presets, busy, change }: {
     });
   }
   const state = (on?: boolean) => on == null ? undefined : on ? "On" : "Off";
+  if (settings.ablate?.value != null) items.push({ label: SHARED_UI.ablation.label, detail: state(settings.ablate.default), onPick: () => change({ ablate: null }) });
   if (settings.fallback != null) items.push({ label: "Fallback", detail: state(presets?.fallback), onPick: () => change({ fallback: null }) });
   for (const key of keys) {
     const value = network.data?.[key];
     const detail = Array.isArray(value) ? (value.length > 1 ? `${value.length} hosts` : value[0] ?? "None") : state(value);
     items.push({ label: networkLabels[key], detail, onPick: () => change({ [key]: null }) });
   }
-  return <DrawerMenu text label="Restore defaults" items={items} disabled={busy} />;
+  return <DrawerMenu text label={SHARED_UI.ablation.restore} items={items} disabled={busy} />;
 }
 
 export function SettingsDrawer({ ctx, base, summary, settings, machines, onSettings, onSummary, onClose, id = "thread-settings" }: {
@@ -240,7 +241,7 @@ export function SettingsDrawer({ ctx, base, summary, settings, machines, onSetti
     <aside id={id} ref={ref} tabIndex={-1} className="drawer thread-settings" aria-label="Thread settings">
       <div className="drawer-head">
         <div>
-          <h2>Thread settings</h2>
+          <h2>{SHARED_UI.ablation.thread}</h2>
           <p className="cap drawer-context"><span className={pool}>{pool === "private" ? "Private" : "General"}</span> · {summary.title || (summary.project ? "New project" : "New thread")}</p>
         </div>
         {!sub && <RestoreDefaults userId={userId} summary={summary} settings={settings} presets={presets.data} busy={busy} change={change} />}
@@ -267,6 +268,9 @@ export function SettingsDrawer({ ctx, base, summary, settings, machines, onSetti
               {[...new Set([...settings.thinkingLevels, ...(settings.thinkingSet ? [settings.thinking] : [])])].map((l) => <option key={l} value={l}>{modelLevel(l)}</option>)}
             </select>
           </label>
+          {settings.ablate && <Switch label={SHARED_UI.ablation.label}
+            hint={`${SHARED_UI.ablation.hint}${settings.ablate.value === null ? " " + SHARED_UI.ablation.following : ""}`}
+            checked={settings.ablate.value ?? settings.ablate.default} onChange={(ablate) => change({ ablate })} />}
           {settings.loras && <LoraStrengths loras={settings.loras} onChange={(list) => change({ loras: list })} />}
           <NetSwitch label="Fallback" hint="Off: only the first model in each list answers; if it can't, the message waits." value={settings.fallback} effective={settings.fallbackOn}
             onChange={(v) => change({ fallback: v })} />

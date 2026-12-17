@@ -51,6 +51,11 @@ pub fn message(key: &str) -> &'static str {
     word("messages", key)
 }
 
+/// Refusal ablation in the model list and thread drawer.
+pub fn ablation(key: &str) -> &'static str {
+    word("ablation", key)
+}
+
 /// Thinking's Default with the level it stands for, as the web's Settings shows it.
 pub fn thinking_default(level: &str) -> String {
     word("thinking", "default").replace("{level}", level)

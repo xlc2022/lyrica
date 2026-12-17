@@ -1,4 +1,12 @@
 {
+  "ablation": {
+    "thread": "Thread settings",
+    "label": "Refusal ablation",
+    "default": "Refusal ablation by default",
+    "hint": "Uses the model’s refusal direction to reduce refusals. This can change answer quality.",
+    "restore": "Restore defaults",
+    "following": "Following the model default."
+  },
   "tasks": {
     "chat": "Conversation",
     "subagent.cheap": "Cheap subagents",

@@ -91,7 +91,7 @@ describe("downloads through host-api", () => {
     const s = await stack({ gated: true });
     const listed = await s.api("/host/v1/hub/files?source=huggingface&repo=org/repo", { headers: { "x-hub-token": TOKEN } });
     expect(listed.status).toBe(200);
-    expect(listed.body.files.map((f: { path: string; allowed: boolean }) => [f.path, f.allowed])).toContainEqual(["pytorch_model.bin", false]);
+    expect(listed.body.files.map((f: { path: string; allowed: boolean }) => [f.path, f.allowed])).toContainEqual(["pytorch_model.bin", true]);
 
     const started = await s.api("/host/v1/downloads", { body: { source: "huggingface", repo: "org/repo", files: ["model-Q4_K_M.gguf"] }, headers: { "x-hub-token": TOKEN } });
     expect(started.status).toBe(202);
@@ -110,7 +110,7 @@ describe("downloads through host-api", () => {
 
   it("refuses a pickle file and a link to the LAN", async () => {
     const s = await stack();
-    const pickle = await s.api("/host/v1/downloads", { body: { source: "huggingface", repo: "org/repo", files: ["pytorch_model.bin"] } });
+    const pickle = await s.api("/host/v1/downloads", { body: { source: "huggingface", repo: "org/repo", files: ["model.pkl"] } });
     expect(pickle.status).toBe(403);
     expect(pickle.body.error.code).toBe("refused");
     expect(pickle.body.error.message).toContain("Pickle files can run code");
@@ -268,7 +268,7 @@ describe("downloads through host-api", () => {
     const file = Buffer.concat([ggufBytes({ "general.architecture": "llama", "general.basename": "Mine", "tokenizer.ggml.model": "gpt2" }), Buffer.alloc(3000, 7)]);
     const piece = (id: string, offset: number, bytes: Buffer) => s.api(`/host/v1/uploads/${id}?offset=${offset}`, { method: "PUT", raw: bytes, headers: { "content-type": "application/octet-stream" } });
 
-    expect((await s.api("/host/v1/uploads", { body: { name: "model.bin", size: 10 } })).body.error.code).toBe("refused");
+    expect((await s.api("/host/v1/uploads", { body: { name: "model.pt", size: 10 } })).body.error.code).toBe("refused");
     expect((await s.api("/host/v1/uploads", { body: { name: "../x.gguf", size: 10 } })).body.error.code).toBe("invalid");
     const started = await s.api("/host/v1/uploads", { body: { name: "mine.gguf", size: file.length } });
     expect(started.status).toBe(201);

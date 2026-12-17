@@ -139,8 +139,8 @@ export async function modelRuntimeFor(models: Models, ctx: CallContext, opts: {
   onGpuWait?: (w: GpuWait | null) => void; live?: boolean;
   /** Hosted Pi session requests only (including compaction), not calls made directly on its runtime. */
   beforeDispatch?: () => void;
-  /** The thread's LoRA strengths as they are now, read at each request (a drawer change applies at the next); `ctx.loras` without it. */
-  loras?: () => CallContext["loras"];
+  /** Read the thread's LoRA and ablation choices again at each request. */
+  threadSettings?: () => Pick<CallContext, "loras" | "ablate">;
 } = {}): Promise<ModelRuntime> {
   const allowed = models.allowed(ctx);
   const kinds = new Map(allowed.map(({ endpoint }) => [endpoint.id, endpoint.kind]));
@@ -176,14 +176,18 @@ export async function modelRuntimeFor(models: Models, ctx: CallContext, opts: {
     const now = found && models.offering(ctx.userId, found.offering.id)?.offering;
     if (now) follow(model, found.endpoint, now, ctx.contextLimit);
     if (found) {
-      const values = models.offeringSettings(ctx.userId, found.offering.id).values;
+      // A DSpark benchmark can take two loads before the one that serves this request.
+      if (found.endpoint.api === "host" && (now ?? found.offering).dspark) prepared.options.timeoutMs = 75 * 60_000;
+      const { values, ablate: defaultAblation } = models.offeringSettings(ctx.userId, found.offering.id);
       // A thread's own turns ask a server that can say more while it streams to say it (live-call.ts).
       const live = opts.live ? now ?? found.offering : undefined;
       // The thread's own LoRA strengths go to the host copy they were chosen for (only a host's copy has LoRAs to choose),
       // which maps them to llama.cpp's ids (host/API.md).
-      const chosen = opts.loras ? opts.loras() : ctx.loras;
+      const settings = opts.threadSettings?.() ?? ctx;
+      const chosen = settings.loras;
+      const ablate = defaultAblation === undefined ? undefined : settings.ablate ?? defaultAblation;
       const loras = chosen?.offering === found.offering.id ? chosen.list : undefined;
-      if (Object.keys(values).length || live || loras) {
+      if (Object.keys(values).length || live || loras || ablate !== undefined) {
         const before = prepared.options.onPayload;
         const repetition = found.endpoint.kind === "local" && found.endpoint.api !== "host" ? "repeat_penalty" : "repetition_penalty";
         prepared.options.onPayload = async (payload, m) => {
@@ -193,7 +197,7 @@ export async function modelRuntimeFor(models: Models, ctx: CallContext, opts: {
             const { stop, ...rest } = fields;
             return { ...params, ...rest, ...(stop ? { stop_sequences: stop } : {}) };
           }
-          return { ...params, ...fields, ...(live ? liveFields(live, params) : {}), ...(loras ? { loras } : {}) };
+          return { ...params, ...fields, ...(live ? liveFields(live, params) : {}), ...(loras ? { loras } : {}), ...(ablate !== undefined ? { ablate } : {}) };
         };
       }
     }

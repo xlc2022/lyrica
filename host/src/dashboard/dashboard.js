@@ -350,7 +350,9 @@ const MAYA_PARALLEL = 8;
 
 /** "loading, 64%", as Lyrica's host card says it: how much of the model's files the server has read from disk. */
 function loadingWord(id) {
-  const l = S.models.find((m) => m.id === id)?.loading;
+  const model = S.models.find((m) => m.id === id);
+  if (model?.calibrating) return "calibrating DSpark";
+  const l = model?.loading;
   return l?.of ? `loading, ${Math.min(100, Math.floor((100 * l.read) / l.of))}%` : "loading";
 }
 
@@ -389,7 +391,7 @@ function overview() {
         g.models.map((m) => h("span", { class: m.pinned ? "seg-pinned" : "seg-loaded", style: `width:${Math.min(100, (100 * m.vram) / g.vram.total)}%`, title: `${m.name ?? short(m.id)}: ${size(m.vram)}` }))),
       g.models.length ? h("ul", { class: "model-list" }, g.models.map((m) =>
         h("li", {}, loadedName(m),
-          h("span", { class: "muted" }, `(${[m.pinned ? "pinned" : m.state === "loading" ? loadingWord(m.id) : "loaded", m.busy ? "busy" : null, m.gpus.length > 1 ? `split over GPUs ${m.gpus.join(" and ")}` : null].filter(Boolean).join(" · ")})`),
+          h("span", { class: "muted" }, `(${[m.state === "loading" ? loadingWord(m.id) : m.pinned ? "pinned" : "loaded", m.busy ? "busy" : null, m.gpus.length > 1 ? `split over GPUs ${m.gpus.join(" and ")}` : null].filter(Boolean).join(" · ")})`),
           h("span", { class: "num muted" }, size(m.vram)),
           m.pinned ? null : button(m.state === "loading" ? "Cancel" : "Unload", () => post("/host/v1/models/unload", { model: m.id }))))) : null,
       waiting.length ? h("p", { class: "facts" }, `Waiting: ${waiting.join(", ")}`) : null);
@@ -519,7 +521,7 @@ function textModels() {
     const where = cpu.includes(m.server) ? "CPU" : m.placement.mode === "auto" ? "placed automatically" : `GPU ${m.placement.gpus.join("+")}`;
     // While loading, how much of the model has been read from disk; a model already in the page cache reads nothing and shows no percent.
     const pct = m.state === "loading" && m.loading?.of ? Math.min(100, Math.floor((100 * m.loading.read) / m.loading.of)) : null;
-    const [word, dot] = m.state === "loaded" ? ["Loaded", "up"] : m.state === "loading" ? [pct == null ? "Loading" : h("span", {}, "Loading ", num(`${pct}%`)), "info"] : ["Unloaded", ""];
+    const [word, dot] = m.state === "loaded" ? ["Loaded", "up"] : m.state === "loading" ? [m.calibrating ? "Calibrating DSpark" : pct == null ? "Loading" : h("span", {}, "Loading ", num(`${pct}%`)), "info"] : ["Unloaded", ""];
     const reading = pct == null ? undefined : `${size(m.loading.read)} of ${size(m.loading.of)} read from disk`;
     const blocked = m.apiAccess ? API_SERVES : m.pinned ? "Unpin before deleting." : null;
     return h("li", {},
@@ -594,7 +596,7 @@ const TIPS = {
 /** The settings that size a model's memory: the Memory group's Reset takes them back to the host's defaults. */
 const MEMORY_KEYS = ["contextLength", "stretch", "kvCacheType", "gpuLayers", "systemRam", "layerTable", "flashAttention", "vision", "mmproj", "mtp", "draftMax", "loras"];
 /** The settings with a control in the drawer; Other settings holds the rest. */
-const CONTROLLED = ["placement", "contextLength", "stretch", "kvCacheType", "systemRam", "layerTable", "flashAttention", "mmproj", "loras", "vision", "mtp", "draftMax", "parallel", "batchSize", "maxSeqs", "dtype", "memoryShare", "chatTemplate"];
+const CONTROLLED = ["placement", "contextLength", "stretch", "kvCacheType", "systemRam", "layerTable", "flashAttention", "mmproj", "loras", "vision", "mtp", "draftMax", "dspark", "parallel", "batchSize", "maxSeqs", "dtype", "memoryShare", "chatTemplate"];
 const GiB = 2 ** 30;
 const tokensK = (n) => `${Math.round(n / 1024).toLocaleString("en")}k`;
 const gbText = (bytes) => (bytes / GiB).toFixed(1);
@@ -789,12 +791,32 @@ async function editModel(m) {
     repoPop, lookError,
     info.contextLength != null ? h("label", { class: "srow" }, h("span", { class: "lbl" }, h("span", {}, "Context length")), h("span", { class: "with-unit" }, ctx, h("span", { class: "unit" }, ctxUnit))) : null,
     m.kind === "chat" && !maya ? [stretchRow, originalRow] : null,
+    maya && info.extras?.vision ? checkRow("Vision", vision, "Load the vision tower so this model can read images.") : null,
     llama ? [srow("KV cache", kv), ramRow, tableRow, checkRow("Flash attention", flash), projectorRow, loras,
       info.extras?.vision ? checkRow("Vision", vision, TIPS.vision) : null,
       info.extras?.mtp ? [checkRow("MTP", mtp, info.extras.mtp === "file" ? TIPS.mtpFile : TIPS.mtpBuiltIn), draftRow] : null].flat() : null);
 
   // ---- Throughput ----
+  const mayaMtp = h("select", { "aria-label": "MTP drafting" },
+    h("option", { value: "auto" }, "Automatic"), h("option", { value: "on" }, "On"), h("option", { value: "off" }, "Off"));
+  mayaMtp.onchange = () => set("mtp", mayaMtp.value === "auto" ? undefined : mayaMtp.value === "on");
+  refresh.push(() => { mayaMtp.value = d.mtp === undefined ? "auto" : d.mtp ? "on" : "off"; });
+  const dspark = h("select", { "aria-label": "DSpark drafter" },
+    h("option", { value: "auto" }, "Automatic"), h("option", { value: "on" }, "On"), h("option", { value: "off" }, "Off"));
+  const calibration = h("p", { class: "cap" });
+  dspark.onchange = () => set("dspark", dspark.value === "auto" ? undefined : dspark.value);
+  refresh.push(() => {
+    const r = info.calibration;
+    dspark.value = d.dspark ?? "auto";
+    calibration.textContent = d.dspark === "on" ? "Always load the drafter." : d.dspark === "off" ? "Skip drafting and calibration."
+      : r?.state === "complete" ? `Last calibration chose ${r.enabled ? "On" : "Off"}. ${r.withDraft.toFixed(1)} tok/s with drafting, ${r.withoutDraft.toFixed(1)} without.`
+      : r?.state === "failed" ? "Calibration failed. Drafting is off until Maya retries on the next load."
+      : r?.state === "calibrating" ? "Calibrating DSpark… This usually takes 10–30 minutes."
+      : "Maya tests drafting on the first load (10–30 minutes) and keeps it if it’s faster.";
+  });
   const throughput = h("fieldset", { class: "sgroup" }, h("legend", { class: "eyebrow" }, "Throughput"),
+    maya && info.extras?.mtp === "built-in" ? srow("MTP drafting", mayaMtp, { title: "Automatic follows Maya’s default for this GPU setup. On requires Parallel set to 1." }) : null,
+    maya && info.extras?.dspark ? [srow("DSpark drafter", dspark), calibration] : null,
     maya ? srow("Parallel", numberInput("Parallel", d.parallel, { min: 1, max: MAYA_PARALLEL, placeholder: "1", onValue: (v) => set("parallel", v) }), { unit: `of ${MAYA_PARALLEL}` })
     : llama ? [
       srow("Parallel", numberInput("Parallel", d.parallel, { min: 1, max: 64, placeholder: "1", onValue: (v) => set("parallel", v) }), { unit: "of 64" }),
@@ -1083,7 +1105,7 @@ function downloadPage(kind) {
   const form = UI.source === "starters" ? starterPicker(kind, kind === "text" ? textStarters() : imageStarters())
     : UI.source === "url"
     ? [h("form", { class: "row", onsubmit: (e) => { e.preventDefault(); act(async () => { await post("/host/v1/downloads", withFolder({ source: "url", url: hub.url.trim(), ...(hub.sha.trim() ? { sha256: hub.sha.trim() } : {}) })); hub.url = hub.sha = ""; location.hash = "#downloads"; })(); } },
-      field("Link", bound("url", { type: "url", required: true, placeholder: "https://…/model.gguf" }), "A .gguf or .safetensors file."),
+      field("Link", bound("url", { type: "url", required: true, placeholder: "https://…/model.gguf" }), "A .gguf, .safetensors or .bin file."),
       field("SHA-256", bound("sha", { class: "num" }), "If the page lists one."),
       h("button", { type: "submit", class: "primary" }, "Download"))]
     : [h("form", { class: "row", onsubmit: (e) => { e.preventDefault(); listFiles().catch(failed); } },

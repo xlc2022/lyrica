@@ -73,6 +73,22 @@ Check the new fingerprint against the dashboard. Existing chats and
 tasks keep their model choices on that host. If a model is no longer
 available, select another one in the chat header or **Settings → Models**.
 
+## Change refusal ablation
+
+On a [Maya model](host-library.md#set-up-a-maya-model) with a refusal
+direction, ablation reduces how often the model refuses a request. It
+starts on and can change answer quality.
+
+- In **Settings → Models**, select the model for **Conversation**.
+  Change **Refusal ablation by default** to set your preference for
+  that copy in Lyrica Local.
+- For one chat, open **Chat actions → Thread settings** and change
+  **Refusal ablation**. Choose **Restore defaults** to follow the
+  model's default again.
+
+The next message uses the new setting. For vision and drafting, use
+the host dashboard. Those settings apply to everyone using the model.
+
 ## Files
 
 **Import deletes the originals by default.** Copy files into the app's

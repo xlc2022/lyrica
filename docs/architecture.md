@@ -287,10 +287,14 @@ it.
 
 - [host/README.md](../host/README.md#project-maya),
   [docs/briefs/maya-engine.md](briefs/maya-engine.md).
-- `host/compose.maya.yaml`: the image, built from one pinned commit.
-- `host/vllm/supervisor.py` (`ENGINE=maya`): packs and runs a model.
-- `host/src/text-starters.ts`, `placement.ts`, `scheduler.ts`: the Maya
-  starters and their placement.
+- `host/compose.maya.yaml` and `host/vllm/Dockerfile.maya` build both
+  language engines and the Flash vision encoder from pinned sources.
+- `host/vllm/supervisor.py` (`ENGINE=maya`) packs and serves models.
+  It uses Maya's DSpark calibration and caches the result in `maya-status`.
+- `host/src/text-starters.ts` and `maya.ts` list starters and match
+  companion files. `placement.ts` and `scheduler.ts` handle serving
+  settings and load progress. Clients apply refusal ablation per request
+  on copies that advertise it.
 
 ### Headless Koharu (image text translation)
 

@@ -280,12 +280,12 @@ together.
 This is optional, for DeepSeek V4.1 Flash, GLM-5.3 (744B) and GLM-5.3-Flash
 on NVIDIA cards ([engine notes](../docs/briefs/maya-engine.md)).
 
-**DeepSeek V4.1 Flash 1214 Maya-S** is a text-only starter. Its six
-[GGUF files](https://huggingface.co/peasantsmith/DeepSeek-V4.1-Flash-1214-Maya-GGUF/tree/318f8d53de5c915e23bdbf1c9cb1d5e7336a256e/Maya-S)
-total 310.6 GB (289.3 GiB). Choose a folder on a fast SSD. Maya reads
-the last two files, the 161.3 GB Engram tables, as needed. The starter
-estimates 150 GiB for the other four files, the 256K context cache and
-working space. Two 96 GiB cards should hold those weights. Allow more
+**DeepSeek V4.1 Flash 1214 Maya-S** includes six
+[GGUF shards](https://huggingface.co/peasantsmith/DeepSeek-V4.1-Flash-1214-Maya-GGUF/tree/318f8d53de5c915e23bdbf1c9cb1d5e7336a256e),
+the vision tower, DSpark XS2 drafter and refusal direction. The 11 files
+total 315.8 GB. Use a fast SSD for the 161.3 GB Engram tables Maya reads
+on demand. Allow about 155 GiB for the other weights, the 256K context
+cache and working space. Two 96 GiB cards should suffice. Allow more
 memory for longer contexts or simultaneous requests.
 
 The [Maya-S defaults](https://github.com/mw00/project-maya/blob/e625ac9a3438a1bc647d616028f574f738eb926e/tools/maya_quants.py)
@@ -293,7 +293,7 @@ are temperature 1.0, top-p 1.0 and high reasoning. Maya's Balanced
 preset for 1214 applies only to Maya-XS. A request can override the
 defaults.
 
-The GLM starters are "GLM 5.3 Flash Maya-L" (Maya's largest quant of GLM-5.3-Flash, 156.3 GB, which two
+The GLM starters are "GLM 5.3 Flash Maya-L" (Maya's largest quant of GLM-5.3-Flash, 157.5 GB, which two
 96 GB cards hold whole) and "GLM 5.3", in two
 variants: Maya-XS (Maya's own quant, 170.0 GB) and IQ2_M (unsloth's,
 238.6 GB, closer to the original). On two 96 GB cards Maya-XS stays in
@@ -310,7 +310,8 @@ slower.
   says why and omits it.
 - On NixOS, run it one time by hand, as for the other flags.
 
-**The image.** The host builds it from the Dockerfile of
+**The image.** The host uses [Dockerfile.maya](vllm/Dockerfile.maya) to build both
+language engines and the Flash image encoder from
 [mw00/project-maya](https://github.com/mw00/project-maya), pinned to one
 commit (v1.2.21), for the GPUs of this host. The image runs below
 `vllm/supervisor.py` (`ENGINE=maya`): models network, no logs, no core
@@ -325,29 +326,35 @@ llama.cpp, which reads their vision projector.
 - The first load packs the GGUF into the `maya-packs` volume. A later load
   reuses the pack while the files and the Maya commit are unchanged.
 - DeepSeek V4.1 runs on Maya's `maya-ds4` engine, packed by its
-  `pack_gguf.py`, with `--tp 1` (layers split across the cards), vision and
-  the DSpark drafter off.
-- GLM-5.3 runs on Maya's `maya` engine, packed by its `iq_pack.py`. Maya
-  reads the shards from the pack's parent folder, so the pack sits in a
-  folder of links to them. The run config is the one Maya's setup writes
-  on CUDA: the whole attention cache in VRAM (INT8, 64,352 bytes a token),
-  drafting with the model's own NextN block, the model card's sampling
-  (temperature 1.0, top-p 0.95) and its default thinking level, Max. It
-  reads text only.
-- GLM-5.3-Flash runs on the same engine and config, but with its cache in
-  RAM and a window of it in VRAM (`--kv-streaming on`, Maya's default for
-  it). It reads text only here: Maya's image encoder is not in its image.
+  `pack_gguf.py`, with `--tp 1` (layers split across the cards). The pack
+  indexes the vision tower and drafter when both files of each are present.
+- GLM-5.3 uses `maya` and `iq_pack.py`. Its pack sits beside links to the
+  shards. The attention cache stays in VRAM (INT8, 64,352 bytes a token).
+  The defaults are temperature 1.0, top-p 0.95 and Max thinking.
+- GLM-5.3-Flash uses the same engine with a window of its RAM cache in
+  VRAM (`--kv-streaming on`). Maya-L includes a vocabulary file and
+  projector for the separate `maya-vision` encoder.
 - It takes the GPUs that allow llama.cpp, whole, and fits itself to their
   free memory. Thus nothing else loads beside it: load or pin the
   embedding and reranker models first, or a later one unloads it.
-- Its settings are the GPUs, Context length and Parallel (1 to 8, Maya's
-  `--parallel`). The host refuses the others.
+- The GPU selection, context length and Parallel (1–8) apply to all Maya
+  models. **Vision** starts on where supported. **MTP drafting** follows
+  Maya's GPU policy for GLM models with NextN layers. Forcing it on needs
+  Parallel set to 1.
+- **DSpark drafter → Automatic** runs Maya's calibration on the first
+  load. It keeps drafting if it gains more than 5%. Allow 10–30 minutes.
+  The host caches the decision and both speeds in `maya-status` for the
+  same files, GPUs and engine arguments. A failed calibration turns off
+  drafting for that load. **On** and **Off** skip calibration.
+- Each starter includes a matching refusal direction. The two full GLM
+  variants share one. Lyrica and Lyrica Local enable ablation per request
+  by default. See [Maya settings and upgrades](../docs/guides/host-library.md#set-up-a-maya-model).
 - Lyrica and the dashboard name its server "Maya".
 - Maya plans its own system RAM (locked, `memlock` unlimited). The host's
   System RAM allowance does not limit it.
 - Conversation slots stay off (`MAYA_DS4_SLOT_KEEP=0`): Maya keeps no
   conversation state on disk.
-- The commit pin does not make the image reproducible: Maya's Dockerfile
+- The commit pin does not make the image reproducible: the build
   installs its Python packages without versions and takes the CUDA base
   image by tag.
 
@@ -545,9 +552,9 @@ a model. The host and Lyrica use the same
 | Qwen4 35B-A3B Unbound Q3, IQ4_XS, Q4, Q6 and Q8 | Unbound 1.4 of nokeep labs: Qwen4 without refusals, with fewer replies in the wrong language and steadier tool calls. Its own GGUFs, each in two parts with the projector: approximately 31, 33, 38, 54 and 61 GB. The second part is the n-gram table. Each drafts with its own MTP layers. They need 21, 23.5, 26, 34 and 40 GiB. Thus Q3 and IQ4_XS fit a 24 GB GPU. A hosted service that offers it must name "Qwen4-35B-A3B-Unbound by nokeep" (its NOTICE). |
 | GLM 5.3 Flash Q3 | The UD-Q3_K_XL of Unsloth in four parts with its projector, approximately 149 GB, for two 96 GB GPUs. |
 | GLM 5.3 Flash Q4 | UD-Q4_K_XL in six parts, approximately 201 GB, for two 96 GB GPUs with a system RAM allowance. |
-| GLM 5.3 Flash Maya-L | The largest quant of Project Maya, in four parts, approximately 156 GB, text only, for two 96 GB GPUs. It is listed only where Maya runs. |
-| GLM 5.3 Maya-XS and IQ2_M | GLM-5.3 (744B): the own quant of Project Maya in four parts, approximately 170 GB, and the UD-IQ2_M of Unsloth in six parts, approximately 239 GB, text only. They are listed only where Maya runs. IQ2_M keeps part of its experts in the RAM of Maya. |
-| DeepSeek V4.1 Flash 1214 Maya-S | [Project Maya](#project-maya) only. Six parts, 310.6 GB on SSD, text and tools. |
+| GLM 5.3 Flash Maya-L | Four shards, image projector, vocabulary and refusal direction. About 157.5 GB for two 96 GB GPUs. Supports MTP on Maya. |
+| GLM 5.3 Maya-XS and IQ2_M | Text only, with built-in MTP and a shared refusal direction. Maya-XS uses four shards (170 GB). Unsloth IQ2_M uses six (239 GB) and keeps some experts in RAM on two 96 GB GPUs. |
+| DeepSeek V4.1 Flash 1214 Maya-S | [Project Maya](#project-maya) only. Eleven files, 315.8 GB on SSD, with vision, DSpark XS2 and a refusal direction. |
 | Qwen3.5 9B | Q4_K_M with its projector. |
 | Qwen3.5 4B and 2B | Q4_K_M with their projectors, for Look at images. |
 | Qwen3 Embedding 0.6B | Q8_0. |
@@ -672,10 +679,11 @@ of the models folder, below `lyrica/<source>/<repository>/`.
 
 ### What is downloaded
 
-- Only GGUF, safetensors and ONNX files are downloaded, with the small
-  files that a model folder needs and the voices of a voice model (plain
-  arrays of numbers, checked when they arrive).
-- Pickle formats and code are refused.
+- Install only trusted files. The host accepts GGUF, safetensors, ONNX,
+  `.bin` and supporting files. It checks the formats of voice arrays and
+  whisper.cpp models. Other `.bin` files can contain arbitrary data,
+  including pickles that execute code in a loader.
+- The host refuses code and `.pt`, `.pth`, `.ckpt`, `.pkl` and `.pickle` files.
 - Each file arrives with a temporary name. It is checked against the
   checksum of the hub (SHA-256, or the git hash for small files) before it
   appears.
@@ -723,7 +731,7 @@ started again. It resumes from its partial file.
 
 ### Uploads
 
-A GGUF file or a safetensors file from the computer of the user comes
+An uploaded `.gguf`, `.safetensors` or `.bin` file comes
 through Lyrica in pieces of a maximum of 64 MiB to `lyrica/upload/<name>`.
 
 - Fetch writes it as it writes a download, and it is listed with the

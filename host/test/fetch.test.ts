@@ -63,13 +63,13 @@ describe("connections", () => {
 });
 
 describe("downloads", () => {
-  it("lists a repository, marking pickle files refused", async () => {
+  it("lists generic .bin files as available", async () => {
     const hub = await fakeHub();
     const { d } = setup(hub);
     const listing = await d.listRepo("huggingface", "org/repo", undefined);
     expect(listing.revision).toBe("abc123");
     expect(listing.card).toEqual({ baseModel: ["org/base"], baseModelRelation: "quantized" });
-    expect(listing.files.find((f) => f.path === "pytorch_model.bin")).toMatchObject({ allowed: false, reason: "Pickle files can run code when loaded." });
+    expect(listing.files.find((f) => f.path === "pytorch_model.bin")).toMatchObject({ allowed: true, reason: null });
     expect(listing.files.find((f) => f.path === "model-Q4_K_M.gguf")).toMatchObject({ allowed: true, present: false, fits: true });
   });
 
@@ -97,10 +97,12 @@ describe("downloads", () => {
     expect(d.get(x!.id)!.error).toMatch(/checksum/i);
   });
 
-  it("refuses a pickle file", async () => {
+  it("downloads a .bin file and checks its digest, but refuses explicit pickle extensions", async () => {
     const hub = await fakeHub();
     const { d } = setup(hub);
-    await expect(d.request({ source: "huggingface", repo: "org/repo", files: ["pytorch_model.bin"] })).rejects.toThrow("Pickle files can run code");
+    const [bin] = await d.request({ source: "huggingface", repo: "org/repo", files: ["pytorch_model.bin"] });
+    await settle(d);
+    expect(d.get(bin!.id)).toMatchObject({ state: "done", verified: true });
     await expect(d.request({ source: "url", url: "https://example.com/model.ckpt" })).rejects.toThrow("Pickle");
   });
 
@@ -285,7 +287,7 @@ describe("tokens and sizes", () => {
     const { d, models } = setup(hub);
     const listing = await d.listRepo("huggingface", "org/repo", undefined);
     expect(listing.files.find((f) => f.path === "voices/af_heart.bin")).toMatchObject({ allowed: true });
-    expect(listing.files.find((f) => f.path === "pytorch_model.bin")).toMatchObject({ allowed: false });
+    expect(listing.files.find((f) => f.path === "pytorch_model.bin")).toMatchObject({ allowed: true });
     const [onnx, voice, pickled, fake] = await d.request({ source: "huggingface", repo: "org/repo", files: ["onnx/model.onnx", "voices/af_heart.bin", "voices/zf_pickled.bin", "fake.onnx"] });
     await settle(d);
     expect(d.get(onnx!.id)).toMatchObject({ state: "done", verified: true });

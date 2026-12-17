@@ -535,6 +535,7 @@ class Models {                                              // new Models(keyrin
   modelsOnHost(ctx, tasks: Task[], host: string, named?: string[]): { ids; hosts; known }   // the models on a local host a name asks for: those of `named` there, or the tasks' listed models there, for `first`; no call
   // Thinking and call records
   defaultThinking(userId) / setDefaultThinking(userId, level) / setThinking(userId, threadId, level | null)
+  setThreadAblation(userId, threadId, boolean | null)    // thread.ablate.<thread>, on or off, null follows the copy. forgetThread removes it.
   setThreadLoras(userId, threadId, ThreadLoras | null)   // settings key thread.loras.<thread>; checkLoras: up to 8, each once, 0 to 2; forgetThread removes it
   thinkingFor(resolution, asked, unset?): { level; note? }   // asked defaults to DEFAULT_THINKING ("medium"), also the per-user default; unset (CallContext.thinkingUnset) or an opensThinking model with no levels drops the can't-think note
   mandatoryThinking(offering) / mustThink(offeringId)   // a model whose provider refused thinking off: medium or the nearest level; in memory for the run
@@ -564,7 +565,7 @@ class Models {                                              // new Models(keyrin
   speechModel(task, ctx): { label; kind } | { reason: "none" | "down"; problem }
   dictationContext(ctx): CallContext        // ctx as given when it has a Dictation list; otherwise local-only
   // Settings
-  offeringSettings(userId, offeringId): { values: AnswerSettings; sources: Partial<Record<keyof AnswerSettings, SettingSource>>;
+  offeringSettings(userId, offeringId): { ablate?: boolean; values: AnswerSettings; sources: Partial<Record<keyof AnswerSettings, SettingSource>>;
                                           dropped: (keyof AnswerSettings)[]; defaults: ModelDefaults;   // the sampling the model reports as its own
                                           contextWindow: { value; source: "host" | "hand" | "discovered" | "assumed" } }   // assumed: DEFAULT_CONTEXT, 131,072; a turn refuses it (ContextUnknown)
   refreshServed(userId, offeringId, timeoutMs = 1500): Promise<void>   // LM Studio's loaded context, parallel slots, vision and thinking, read again (before each turn, on Settings)
@@ -572,6 +573,7 @@ class Models {                                              // new Models(keyrin
   rereadDaily(now?): Promise<void>   // each endpoint not read for a day discovered again, for unlocked users with readDaily on; shared ones by an administrator (lyricad, hourly)
   readDaily(userId): boolean / setReadDaily(userId, on)   // Read model lists daily; on by default
   setOfferingSettings(actor, offeringId, change, scope: "shared" | "mine" = "mine")   // null clears a value
+  // ablate is personal only. For a supporting host copy, textLibrary returns copies[].ablate, default true.
   // Library, tokens, downloads, delete
   textLibrary(userId, { search?, kind?, endpointId?, capability?, offset?, limit? }): { total; entries: LibraryEntry[] }
   setDisplayName(actor, offeringId, displayName: string | null): Promise<void>
@@ -579,6 +581,7 @@ class Models {                                              // new Models(keyrin
   star(userId, offeringId, on) / starredIds(userId): Set<offeringId> / notThisModel(actor, offeringId, separate = true)
   hubTokens(userId): { hub; shared; last4 }[] / setHubToken(actor, hub, token, { shared? }) / removeHubToken(actor, hub, { shared? })
   hubFiles(actor, hostId, { source, repo, revision? }) / startDownload(actor, hostId, body) / downloads(actor, hostId) / cancelDownload(actor, hostId, downloadId)
+  // A single .gguf, .safetensors or .bin. Arbitrary .bin files require a trusted source.
   startUpload(actor, hostId, { name, size }) / uploadPiece(actor, hostId, uploadId, offset, bytes)   // host/API.md "Uploads"
   deleteCopy(actor, offeringId, { confirm?, preview? }): Promise<{ usedIn: Use[]; folder?: string; files?: { path; size; downloaded }[]; preview?: string; deleted?: string[]; left?: { files; reason } }>
                                                             // Return the host's preview on confirmation. A stale preview leaves the offering in place.
@@ -596,6 +599,8 @@ class Models {                                              // new Models(keyrin
                                                             // and recipes/<id>/workflow (host/API.md, "Custom workflows"), rediscovering after a change
   workflowHosts(actor, ctx): { id, name }[]                 // hosts with recipes the actor manages, for the models tool; [] when private or local-only
   servingSettings(userId, offeringId) / setServingSettings(actor, offeringId, settings) / reloadModel(actor, offeringId)
+  // Maya extras.vision, extras.mtp ("built-in") and extras.dspark gate vision?: boolean, mtp?: boolean
+  // and dspark?: "auto" | "on" | "off". Omit mtp for automatic. See host/API.md for calibration results.
   // settings may carry stretch: { type: "yarn"; factor; originalContext } (host models only); servingSettings returns
   // recommended: { native, stretched?, factor?, originalContext?, source: { hub, repo, revision, at } } | null
   lookupRecommended(actor, offeringId, repo?)               // reads the card through the host's fetch service; administrator (shared) or owner
@@ -705,12 +710,26 @@ class Models {                                              // new Models(keyrin
   `HostIdentityChanged`'s message and marks the host down; `paused`, `busy`,
   `restarting`, `unavailable` and `unpaired` answers mark it down too. A
   `/v1` POST is tagged with `X-Lyrica-Job` (a random token unless the
-  caller set one), so the host keeps it queued up to 15 minutes before
-  `busy`; it and an image or video job have no limit on waiting
-  for the answer's headers. A
+  caller set one). The queue limit is 15 minutes, or an hour with
+  automatic DSpark calibration. The transport lets the caller set the
+  wait for response headers on model loads, pins, reloads, inference,
+  image jobs and video jobs. A
   host's refusal is a `HostRefused` carrying the host's own `code`. Lyrica's
   key and certificate live in `self.db` (`host_identity`). `undici` 8.13.1
   is a direct dependency of core for this.
+- **Maya companions.** The host reports `capabilities.vision` for an
+  enabled tower, `capabilities.dspark` for the drafter and
+  `capabilities.ablate` for a matching refusal direction. The latter
+  two are discovered, never inferred from a name or user edits.
+  `PUT …/offerings/:id/settings` takes `{scope: "mine", values: {ablate: boolean | null}}`
+  on supported host copies only. Null restores true. This preference
+  stays separate from sampling and shared serving settings.
+  `ThreadSettings.ablate?` is `{value: boolean | null, default: boolean}`
+  for a supported conversation model. `ThreadSettingsChange.ablate`
+  accepts true, false or null. The runtime sends `ablate` on each
+  supported chat request, resolving the thread override before the
+  current user's copy default. Other models omit it. Local resolves
+  the same precedence from its sealed store.
 - **Settings** per offering are layered: a shared offering's values in
   `self.db` (administrators), the user's own in `user.db` over them. Only
   values that are set are sent, and only those the endpoint's API takes
@@ -1372,7 +1391,7 @@ modelRuntimeFor(models, ctx, { onGpuWait?, live? }?): Promise<ModelRuntime>   //
 // and to a host's vLLM model stream_options.continuous_usage_stats (liveFields); no other server is sent either.
 // onGpuWait(GpuWait { busyWith?; loading? } | null), passed for a thread's own turns (HostedThread; not sleep, subagents or watching): a host's chat requests go through waitingFetch(fetch, origin, onWait), tagged with
 // X-Lyrica-Job, and their job is read every 2 s while queued; onWait hears the latest one waiting and null once none does.
-// Every /v1 request to a host (sleep, subagents and watching too) waits for the GPU up to 15 minutes: hostFetch tags it.
+// hostFetch tags /v1 requests. The GPU wait is up to 15 minutes, or 60 during automatic DSpark calibration.
 piModelFor(runtime, models, task, ctx, resolution?): { ref; model; resolution }
 prepareTurn({ session, runtime, models, call, pool, threadId, task?, thinking?, retry?, deferRecord? }): Promise<Resolution>
 openThreadSession({ thread, models, cwd, extensions, settings?, task?: () => Task, onGpuWait?, onLiveCall?, beforeDispatch?, holdEntries? }): Promise<ThreadSession>

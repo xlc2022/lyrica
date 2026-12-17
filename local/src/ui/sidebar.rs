@@ -220,7 +220,8 @@ fn body(s: &mut Session, ui: &mut Ui, folder: &str, waker: &Waker) {
             ui.add(egui::Label::new(w::mono(ui, folder).color(c.muted).size(theme::CAPTION)).truncate()).on_hover_text(folder);
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 if w::icon_button(ui, "gear", "Settings").clicked() {
-                    s.settings.open = !s.settings.open;
+                    s.settings.open = !s.settings.open || s.settings.thread.is_some();
+                    s.settings.thread = None;
                 }
             });
         });
@@ -430,7 +431,15 @@ mod tests {
         use crate::store::Vault;
         let dir = tempfile::tempdir().unwrap();
         let store = Store::open(Vault::create(Vault::folder(dir.path()).unwrap(), "pass").unwrap()).unwrap();
-        let meta = |id: &str| ChatMeta { id: id.into(), title: "t".into(), model: None, system: String::new(), effort: None, updated: 0 };
+        let meta = |id: &str| ChatMeta {
+            id: id.into(),
+            title: "t".into(),
+            model: None,
+            system: String::new(),
+            effort: None,
+            ablate: None,
+            updated: 0,
+        };
         let (a, b) = (crate::store::Vault::new_id(), crate::store::Vault::new_id());
         for n in 0..5 {
             store.vault.append_chat(&a, &Record::user(&format!("Harbour walk {n}"), vec![])).unwrap();

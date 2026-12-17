@@ -3393,6 +3393,7 @@ function threadSettings(d: Lyricad, user: User, pool: Pool, threadId: string): A
   const isUnlogged = owner(d, user, (o) => o[pool].getThread(threadId)?.unlogged ?? false);
   let thinkingLevels: Api.ThinkingLevel[] = ["off"];
   let thinkingNames: Partial<Record<Api.ThinkingLevel, string>> = {};
+  let ablate: Api.ThreadSettings["ablate"];
   let loras: Api.LoraStrength[] | undefined;
   const taskModel = (task: Api.ThreadTask): Api.TaskModel => {
     const override = ctx.overrides?.[task];
@@ -3408,6 +3409,7 @@ function threadSettings(d: Lyricad, user: User, pool: Pool, threadId: string): A
         const toggle = levels.length === 1 && (r.endpoint.api === "host" || !!r.offering.lmStudio || !!r.offering.llamaServer);
         thinkingNames = toggle ? { [levels[0]!]: "On" } : { ...r.offering.levelNames };
         loras = loraStrengths(r.offering, ctx.loras);
+        if (r.endpoint.api === "host" && r.offering.ablate) ablate = { value: ctx.ablate ?? null, default: models.offeringSettings(user.id, r.offering.id).ablate ?? true };
       }
       return {
         model: r.ref, ...list, kind: r.endpoint.kind, endpointName: r.endpoint.name, label: r.label, modelId: r.offering.modelId, name: modelName(r.offering),
@@ -3430,6 +3432,7 @@ function threadSettings(d: Lyricad, user: User, pool: Pool, threadId: string): A
     models: Object.fromEntries(THREAD_TASKS.map((task) => [task, taskModel(task)])) as Api.ThreadSettings["models"],
     profile: effective?.name ?? "Custom", preset: ctx.preset ?? null, thinking: ctx.thinking ?? DEFAULT_THINKING, thinkingSet: !ctx.thinkingUnset, thinkingLevels, thinkingNames,
     ...(loras ? { loras } : {}),
+    ...(ablate ? { ablate } : {}),
     ...(answered ? { answered } : {}),
     ...(threadId ? contextOf(d, user, pool, threadId, answered) ?? {} : {}),
     localOnly: ctx.localOnly,
@@ -3507,6 +3510,7 @@ function changeSettings(d: Lyricad, user: User, pool: Pool, thread: Thread, chan
     if (!p) throw new Error(`no preset ${change.preset}`);
     if (localOnly && p.scope !== "private") throw new CloudModelForbidden("a private or local-only thread can use only private presets");
   }
+  if (change.ablate != null && typeof change.ablate !== "boolean") throw new Error("ablate is true, false or null");
   if (change.thinking !== undefined && change.thinking !== null && !THINKING_LEVELS.includes(change.thinking)) throw new Error("thinking is off, low, medium or high");
   const overrides = { ...current.overrides };
   for (const [task, ref] of Object.entries(change.models ?? {})) {
@@ -3539,6 +3543,7 @@ function changeSettings(d: Lyricad, user: User, pool: Pool, thread: Thread, chan
     for (const id of childThreads(d, user, pool, thread.id)) models.setLocalOnly(user.id, pool, id, change.localOnly);
   }
   if (change.preset !== undefined) models.setThreadPreset(user.id, pool, thread.id, change.preset);
+  if (change.ablate !== undefined) models.setThreadAblation(user.id, thread.id, change.ablate);
   if (change.thinking !== undefined) models.setThinking(user.id, thread.id, change.thinking);
   for (const task of Object.keys(change.models ?? {})) models.setThreadModel(user.id, pool, thread.id, task as Api.ThreadTask, overrides[task as Api.ThreadTask]);
   if (change.unlogged !== undefined) owner(d, user, (o) => o[pool].setUnlogged(thread.id, !!change.unlogged));

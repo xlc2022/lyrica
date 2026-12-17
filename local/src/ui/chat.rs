@@ -48,7 +48,7 @@ pub fn new_chat(s: &mut Session) {
     let id = crate::store::Vault::new_id();
     let model = s.task("conversation");
     let system = s.store.state().settings.system_prompt.clone();
-    let meta = ChatMeta { id: id.clone(), title: "New chat".into(), model, system, effort: None, updated: now() };
+    let meta = ChatMeta { id: id.clone(), title: "New chat".into(), model, system, effort: None, ablate: None, updated: now() };
     let _ = s.store.update(|st| st.chats.insert(0, meta));
     s.view = View::Chat(id);
     s.viewer = None;
@@ -148,7 +148,7 @@ fn meta(s: &Session, id: &str) -> Option<ChatMeta> {
     s.store.state().chats.iter().find(|m| m.id == id).cloned()
 }
 
-fn set_meta(s: &Session, id: &str, f: impl FnOnce(&mut ChatMeta)) {
+pub(super) fn set_meta(s: &Session, id: &str, f: impl FnOnce(&mut ChatMeta)) {
     let _ = s.store.update(|st| {
         if let Some(m) = st.chats.iter_mut().find(|m| m.id == id) {
             f(m);
@@ -200,6 +200,7 @@ fn start(s: &mut Session, rt: &tokio::runtime::Runtime, waker: &Waker, id: &str)
         model: model.model.clone(),
         system: m.system.clone(),
         effort,
+        ablate: (caps["ablate"] == true).then(|| m.ablate.unwrap_or_else(|| !s.store.state().settings.ablation_off.contains(&model))),
         tools: caps["tools"].as_bool().unwrap_or(false),
         vision: caps["vision"].as_bool().unwrap_or(false),
         llama: entry["server"] == "llamacpp" && entry["engine"].is_null(),
@@ -339,10 +340,18 @@ pub fn ui(s: &mut Session, rt: &tokio::runtime::Runtime, waker: &Waker, ui: &mut
             ui.set_min_height(theme::TAP.1);
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 // Chat actions, as the web's Thread actions: the same as the sidebar row's right-click.
+                let current = s.conversation();
+                let entry = current.as_ref().and_then(|r| s.model_entry(r)).cloned();
                 let more = w::icon_button(ui, "more", "Chat actions");
                 egui::Popup::menu(&more).show(|ui| {
                     if ui.button("Rename…").clicked() {
                         s.rename = Some((id.to_string(), m.title.clone()));
+                    }
+                    if entry.as_ref().is_some_and(|m| m["capabilities"]["ablate"] == true)
+                        && ui.button(crate::shared::ablation("thread")).clicked()
+                    {
+                        s.settings.thread = Some(id.to_owned());
+                        s.settings.open = true;
                     }
                     if ui.button("System prompt…").clicked() {
                         s.system_prompt = Some((id.to_string(), m.system.clone()));
@@ -351,8 +360,6 @@ pub fn ui(s: &mut Session, rt: &tokio::runtime::Runtime, waker: &Waker, ui: &mut
                         s.delete_chat = Some(id.to_string());
                     }
                 });
-                let current = s.conversation();
-                let entry = current.as_ref().and_then(|r| s.model_entry(r)).cloned();
                 let levels = thinking_levels(entry.as_ref());
                 if !levels.is_empty() {
                     let cur = m.effort.clone().map(|e| if e == "none" { "off".to_string() } else { e });

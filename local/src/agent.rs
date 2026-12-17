@@ -77,6 +77,8 @@ pub struct Turn {
     pub model: String,
     pub system: String,
     pub effort: Option<String>,
+    /// Only models with a loaded refusal direction accept this request field.
+    pub ablate: Option<bool>,
     /// Whether the model takes tools.
     pub tools: bool,
     /// Whether the model reads pictures.
@@ -293,6 +295,9 @@ async fn steps(
         });
         if turn.tools {
             body["tools"] = tools.schema();
+        }
+        if let Some(on) = turn.ablate {
+            body["ablate"] = json!(on);
         }
         if let Some(e) = &turn.effort {
             body["reasoning_effort"] = json!(e);

@@ -171,6 +171,17 @@ describe("Maya's placement", () => {
     expect(autoContext(ds, { placement: { mode: "auto" } }, pair, all)).toBe(262144);
     expect(() => validate(ds, { placement: { mode: "auto" }, kvCacheType: "q8_0" }, pair, all)).toThrow(/kvCacheType is for llama.cpp; Maya serves this model/);
     expect(validate(ds, { placement: { mode: "auto" }, parallel: 2, contextLength: 131072 }, pair, all)).toMatchObject({ parallel: 2, contextLength: 131072 });
+    const full = { ...ds, mayaParts: { dspark: true, vision: true, direction: "refusal.bin" } };
+    const controls = { placement: { mode: "auto" }, dspark: "off", vision: false };
+    expect(validate(full, controls, pair, all)).toMatchObject(controls);
+    for (const bad of [{ dspark: "yes" }, { ablate: true }, { vision: "no" }]) {
+      expect(() => validate(full, { ...controls, ...bad }, pair, all)).toThrow();
+    }
+    for (const m of [ds, { ...full, engine: undefined }]) {
+      for (const setting of [{ dspark: "on" }, { ablate: true }]) {
+        expect(() => validate(m, { placement: controls.placement, ...setting }, pair, all)).toThrow();
+      }
+    }
     expect(() => validate(ds, { placement: { mode: "auto" }, parallel: 9 }, pair, all)).toThrow(/8 requests at once at most/);
     expect(() => validate(ds, { placement: { mode: "auto" }, memoryShare: 0.5 }, pair, all)).toThrow(/memoryShare/);
   });

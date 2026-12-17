@@ -211,7 +211,9 @@ export class Scheduler {
   /** The model as this host serves it: a DeepSeek V4.1 or GLM-5.3 GGUF, or Maya's own GLM-5.3-Flash quant, is Maya's where install.sh added Maya (docs/briefs/maya-engine.md), else llama.cpp's. */
   withEngine(model: TextModel): TextModel {
     return this.o.backends.maya && model.format === "gguf" && !!model.architecture && (MAYA_ARCHITECTURES.includes(model.architecture) || (!!model.mayaQuant && MAYA_OWN_ARCHITECTURES.includes(model.architecture))) && model.kind === "chat"
-      ? { ...model, engine: "maya", ...(model.mayaSampling ? { sampling: model.mayaSampling } : {}) } : model;
+      ? { ...model, engine: "maya", capabilities: { ...model.capabilities, vision: !!model.mayaParts?.vision,
+        ...(model.mayaParts?.dspark ? { dspark: true } : {}), ...(model.mayaParts?.direction ? { ablate: true } : {}) },
+        ...(model.mayaSampling ? { sampling: model.mayaSampling } : {}) } : model;
   }
 
   onCpu(model: TextModel): boolean {
@@ -271,6 +273,10 @@ export class Scheduler {
     const gpu = this.gpus.find((g) => g.index === index);
     const cc = this.o.computeCap?.(index) ?? (isCmp(gpu?.pciId) ? CMP_COMPUTE : undefined);
     return cc !== undefined && cc < min ? min : null;
+  }
+
+  calibration(model: TextModel) {
+    if (model.engine === "maya" && model.mayaParts?.dspark) return this.o.backends.maya?.calibration?.(model.id);
   }
 
   settings(model: TextModel): ModelSettings {
@@ -552,7 +558,8 @@ export class Scheduler {
           this.queue = this.queue.filter((j) => j !== job);
           reject(new HostError(503, "busy", `The GPU is busy with ${this.busyWith(job.waitingOn)}.`));
           this.kick();
-        }, opts.waitLimit ?? this.limits[priority]),
+        }, model.engine === "maya" && model.mayaParts?.dspark && (this.settings(model).dspark ?? "auto") === "auto" && opts.waitLimit
+          ? 60 * 60_000 : opts.waitLimit ?? this.limits[priority]),
       };
       // A request whose client has gone leaves the queue and loads nothing.
       signal?.addEventListener("abort", () => {
@@ -852,7 +859,7 @@ export class Scheduler {
     const key = this.vramKey(model, o, settings);
     const entry: Loaded = { model, option: o, vram: { ...this.needOf(model, o, settings) }, settings, auto, ready: false, active: 0, lastUsed: this.now(), warmed: false };
     // A llama.cpp load reads the model's files once (its projector and MTP draft with them); the disk's count says how far it has got.
-    const of = model.server === "llamacpp" ? model.size + (usesVision(model, settings) ? model.mmprojSize ?? 0 : 0) + (usesMtp(model, settings) ? model.mtpSize ?? 0 : 0) : 0;
+    const of = model.server === "llamacpp" && model.engine !== "maya" ? model.size + (usesVision(model, settings) ? model.mmprojSize ?? 0 : 0) + (usesMtp(model, settings) ? model.mtpSize ?? 0 : 0) : 0;
     const read0 = of && this.o.disk ? this.readDisk() : null;
     if (read0 !== null) entry.loading = { read0, of };
     this.loaded.set(model.id, entry);
@@ -1238,7 +1245,7 @@ export class Scheduler {
             id: l.model.id,
             kind: l.model.kind,
             state: l.ready ? "loaded" : "loading",
-            ...(l.loading ? { loading: this.progressOf(l) } : {}),
+            ...this.loadProgress(l),
             gpus: l.option.gpus,
             pinned: this.pinned(l.model.id),
             busy: l.active > 0,
@@ -1308,9 +1315,9 @@ export class Scheduler {
   }
 
   /** Where a model is, for the library listing, and how far its load has got. */
-  placement(id: string): { state: "loading" | "loaded"; gpus: number[]; loading?: Loading } | null {
+  placement(id: string): { state: "loading" | "loaded"; gpus: number[]; loading?: Loading; calibrating?: boolean } | null {
     const l = this.loaded.get(id);
-    return l ? { state: l.ready ? "loaded" : "loading", gpus: l.option.gpus, ...(l.loading ? { loading: this.progressOf(l) } : {}) } : null;
+    return l ? { state: l.ready ? "loaded" : "loading", gpus: l.option.gpus, ...this.loadProgress(l) } : null;
   }
 
   /** The disk's read total now; the last known when it can't be read. */
@@ -1324,8 +1331,10 @@ export class Scheduler {
   }
   private diskRead = 0;
 
-  private progressOf(l: Loaded): Loading {
-    const { read0, of } = l.loading!;
-    return { read: Math.min(Math.max(0, this.readDisk() - read0), of), of };
+  private loadProgress(l: Loaded) {
+    if (!l.ready && this.calibration(l.model)?.state === "calibrating") return { calibrating: true };
+    if (!l.loading) return {};
+    const { read0, of } = l.loading;
+    return { loading: { read: Math.min(Math.max(0, this.readDisk() - read0), of), of } };
   }
 }

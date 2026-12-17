@@ -61,20 +61,28 @@ is ignored there. Lyrica sends no priority, so its requests, sleep and subagents
 A queued request waits at most 120 seconds (`chat`), 300 (`image`) or 900
 (`background`) for room, then fails with `busy`. A request tagged with
 `X-Lyrica-Job` (see Job progress), `/v1` or an image or video job, waits up
-to 15 minutes, long enough to load a very large model or to wait out
-another recipe's images, and leaves the queue when its client goes.
+to 15 minutes. A tagged request or explicit load for a Maya model with
+automatic DSpark calibration can wait up to an hour. Disconnecting
+removes the request from the queue.
 
 ## OpenAI-compatible: `/v1`
 
 Used by Lyrica Local (`/v1/chat/completions`, streamed).
 
 Only for a paired client: the dashboard gets `refused`. Passed to the
-server holding the model (llama.cpp for GGUF, vLLM for a safetensors
+server holding the model (llama.cpp or Maya for GGUF, vLLM for a safetensors
 folder, the speech server for a voice model), loading it first where its
 placement says. Request and response bodies are passed
 through unchanged, including streaming (`text/event-stream`) and tool calls.
 A client that disconnects cancels its request, queued or running; an answer
 the model server cuts short is cut short too.
+
+On a model with `capabilities.ablate: true`, `POST /v1/chat/completions`
+accepts `ablate` (boolean). It applies the model's refusal direction to
+that request at its published strength. The server leaves ablation off
+when omitted. Lyrica and Lyrica Local send the thread's choice or the
+user's default for this copy (initially true). Other models receive no
+`ablate` field from the clients.
 
 - `GET /v1/models`: every model in the models folder (chat, embedding,
   reranker, dictation and voice), loaded or not, as `{ "object": "list", "data":
@@ -276,7 +284,8 @@ Used by Lyrica Local.
   (`gpus` names them all). A model's `kind` is `chat`, `embedding`, `rerank`,
   `image`, `transcribe` or `speak`; an `image` model's `id` is `recipe:<recipe id>`
   (`@gpu<n>` follows on a host with several image GPUs) and its `name` is the recipe's
-  current name; `state` is `loading` or `loaded`; while a llama.cpp model is
+  current name. A Maya model reports `calibrating: true` while its DSpark
+  speed test runs. Its `state` is `loading` or `loaded`; while a llama.cpp model is
   `loading`, `loading` is `{ read, of }`: the bytes the server has read of the model's files (its
   projector and MTP draft with them) from the models disk, by `/proc/diskstats`, of the bytes to
   read (a model already in the page cache reads nothing and shows no progress); `vram` is what it takes on
@@ -365,6 +374,11 @@ Used by Lyrica Local (`GET /host/v1/models`).
     `general.size_label`, `general.finetune`, `general.base_model.*`); any
     of it may be `null`. `card` is from the model card's `base_model` and
     `base_model_relation`, kept with a download; `null` for other files.
+  - Maya reports `capabilities.ablate: true` for a matching refusal
+    direction and `capabilities.dspark: true` for a complete DSpark pair.
+    Vision requires the image encoder's files and an enabled `vision`
+    setting. A vocabulary GGUF, projector or direction never appears as
+    a separate chat model.
   - `capabilities` are what the host can tell from the file (the chat
     template's tool and thinking support, a vision projector next to it,
     pooling for embeddings). `reasoning` is `null` or the levels it takes:
@@ -440,7 +454,7 @@ Used by Lyrica Local (`GET /host/v1/models`).
   - `loras`: the LoRAs a llama.cpp chat model loads, in order, `[{ file,
     strength }]` (only those on the host); absent when none.
   - `state`: `unloaded`, `loading` or `loaded`; `gpus` lists where it is
-    loaded; `loading` `{ read, of }` while loading, as in Status.
+    loaded. During loading, `loading` or `calibrating` is as in Status.
   - `vram`: bytes measured on each GPU, per placement it has been loaded
     with (keyed like `0`, `0+1:1,1` or `2@0.4`, with `/moe12` or `/ngl40`
     when part of it is in system RAM). Saving its settings
@@ -543,6 +557,24 @@ embeddings and dictation receive neither parser.
   download record, or null when the host didn't download it), where a
   missing projector or MTP file can be looked up with `hub/files` and
   downloaded beside it.
+
+  On `engine: "maya"` the host accepts placement, context length and
+  `parallel` (1–8). These additional serving settings apply at load time
+  only when the corresponding file or layer is present.
+
+  | Available in `extras` | Setting | Default |
+  | --- | --- | --- |
+  | `vision: true` | `vision?: boolean` | On for DeepSeek's tower or GLM Flash's projector and vocabulary |
+  | `mtp: "built-in"` | `mtp?: boolean` | Absent lets Maya decide. True requires `parallel` 1. False disables GLM NextN drafting. |
+  | `dspark: true` | `dspark?: "auto"`, `"on"` or `"off"` | `auto` measures DeepSeek with and without DSpark and keeps it above a 5% gain. |
+
+  The response for a DSpark model can include `calibration`. A
+  `state` of `calibrating` refers to the current load. A `failed` test
+  leaves drafting off until the next automatic load. A `complete` result
+  contains `enabled` (boolean) and `withDraft` and `withoutDraft` in
+  tokens per second. The host reuses the result while the pack inputs,
+  GPUs and engine arguments match. Explicit on or off skips calibration.
+
 - `PUT /host/v1/models/settings` `{ "model": "<id>", "settings": { ... },
   "anyway": true }` saves them, whole, and answers with the model's entry. A
   stretch above the factor the card documents is refused
@@ -887,14 +919,13 @@ servers) has a route out.
   missing parts can come from two hubs: Hugging Face's or ModelScope's
   token is `X-Hub-Token`, and Civitai's travels apart in `X-Civitai-Token`,
   each used only for its own hub's parts.
-- Allowed files: `.gguf`, `.safetensors` and `.onnx`, plus the small files
-  a model folder needs (`.json`, `.txt`, `.jinja`, `.model`, `.tiktoken`).
-  Pickle formats (`.bin`, `.pt`, `.pth`, `.ckpt`, `.pkl`, `.pickle`) and
-  code (`.py`) are refused, as is anything else. The one exception is a
-  voice model's voices, `voices/<name>.bin`: plain float32 arrays the
-  speech server reads as numbers. Once downloaded, a voice that is a
-  pickle, a zip or not whole 4-byte numbers is deleted, as is an `.onnx`
-  file that doesn't start like one.
+- Allowed weights include `.gguf`, `.safetensors`, `.onnx` and `.bin`.
+  Model folders may include `.json`, `.txt`, `.jinja`, `.model` and
+  `.tiktoken`. The host refuses code and `.pt`, `.pth`, `.ckpt`,
+  `.pkl` and `.pickle`. It checks the float32 arrays in `voices/*.bin`
+  and whisper.cpp's `ggml-*.bin` files. Other `.bin` files are opaque,
+  including those from direct links and uploads. Only accept them from
+  trusted publishers. A checksum cannot rule out malicious code.
 - Each file goes to `lyrica/<source>/<repo>/<path>` (for a link,
   `lyrica/url/<hostname>/<file name>`) in the models folder. It downloads
   under a temporary name, is checked against the hub's SHA-256 (or the one
@@ -933,7 +964,7 @@ servers) has a route out.
     "allowed": true, "reason": null,
     "present": false, "fits": true
   }, {
-    "path": "pytorch_model.bin", "size": 16000000000, "sha256": null,
+    "path": "pytorch_model.pt", "size": 16000000000, "sha256": null,
     "allowed": false, "reason": "Pickle files can run code when loaded.",
     "present": false, "fits": true
   }]
@@ -1004,16 +1035,19 @@ read the same list.
   RAM, outside the allowance). A model's sizes share
   `variantOf`, each with its `variant` label (`Q3`, `9B`). `size` is the
   bytes to download, `needs` the GPU memory it wants loaded. `state` is
-  `here` once its model is in the folder, `downloading` while one of its
-  repository's files is on the way, else `available`. `fits` is `gpu`,
-  `ram` (llama.cpp only: too big for the GPUs that allow it together, but
-  not with the System RAM allowance), `cpu` (its server runs on the CPU
-  here) or `too_big`.
+  `here` once the model and its Maya companions, where applicable, are
+  present. It is `downloading` while a repository or companion file is on
+  the way, otherwise `available`. `fits` is `gpu`, `ram` (system RAM plus
+  GPU memory), `cpu` or `too_big`.
 - `POST /host/v1/text-starters/<id>/download` → `202 { downloads }`:
   downloads its files at the pinned revision from Hugging Face, those not
   here yet, with `X-Hub-Token` when sent. `404` for a starter this host
   doesn't list; `409 starter_gone` when the repository no longer has one
-  of its files. Body `{ folder? }` ("Models folders").
+  of its files. Body `{ folder? }` ("Models folders"). A partial Maya
+  install uses its existing folder. A different selection returns
+  `409 folder`. The GLM IQ2_M starter also fetches the shared direction
+  from the pinned Maya-XS repository. Downloading the starter again skips
+  recorded files with matching checksums.
 
 ### Uploads
 
@@ -1022,7 +1056,7 @@ listed with the downloads (`source: "upload"`, no `url` or `repo`).
 
 - `POST /host/v1/uploads` `{ "name": "mine-Q4_K_M.gguf", "size": 30000000000, "folder"?: "nvme2" }`:
   answers `201` with a download in state `uploading` and its `received`
-  bytes. Only `.gguf` and `.safetensors` names, with no folder, go
+  bytes. Only `.gguf`, `.safetensors` and `.bin` names, with no folder, go
   (`refused` otherwise); the file goes to `lyrica/upload/<name>`. Free space
   is checked for the whole file (`no_space`). Asking again with the same
   name and size while that upload is unfinished answers the same upload with

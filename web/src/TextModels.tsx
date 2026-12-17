@@ -2,6 +2,7 @@
 // from GET …/library/text, starred first, opening in place to its copies;
 // each copy's Settings drawer has Sampling and, on a model host, Serving. The whole library is read at once (200 a
 // request), so the header's counts, the search and the chips (Starred among them) work here; the list shows 40 rows at a time.
+import SHARED_UI from "./shared.json";
 import { ModelLabel } from "./ModelLabel.tsx";
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
@@ -262,6 +263,10 @@ function Detail({ L, e }: { L: Lib; e: Entry }) {
   const [renaming, setRenaming] = useState<Copy>();
   const differs = (f: (c: Copy) => unknown) => new Set(e.copies.map((c) => JSON.stringify(f(c) ?? null))).size > 1;
   const diffContext = differs((c) => c.capabilities.contextWindow), diffVision = differs((c) => !!c.capabilities.vision);
+  const ablation = (c: Copy, on: boolean) => run(async () => {
+    await put(u(userId, "offerings", c.offeringId, "settings"), { scope: "mine", values: { ablate: on } });
+    await L.refresh();
+  });
   const separate = (c: Copy, on: boolean) => run(async () => {
     await put(u(userId, "offerings", c.offeringId, "separate"), { separate: on });
     L.setSeparated(c.offeringId, on ? e.name : false);
@@ -307,6 +312,10 @@ function Detail({ L, e }: { L: Lib; e: Entry }) {
                       {c.status !== "listed" && <span className={`pill ${c.status === "gone" ? "bad" : "warn"}`}>{c.status}</span>}
                     </div>
                     <span className="cap">{cap.map((x, i) => <Fragment key={i}>{i > 0 && "\u00a0· "}{x}</Fragment>)}</span>
+                    {c.ablate !== undefined && <label className="check" title={SHARED_UI.ablation.hint}>
+                      <input type="checkbox" checked={c.ablate} disabled={busy} onChange={(event) => void ablation(c, event.target.checked)} />
+                      {SHARED_UI.ablation.default}
+                    </label>}
                   </td>
                   <td className={`num${diffContext ? " differs" : ""}`} data-h="Context">{c.capabilities.contextWindow ? tokensK(c.capabilities.contextWindow) : "—"}</td>
                   <td className={diffVision ? "differs" : undefined} data-h="Vision">{c.capabilities.vision ? "yes" : "no"}</td>
@@ -624,7 +633,7 @@ function CopyDrawer({ ctx, entry, copy, onClose, onSaved }: { ctx: MCtx; entry: 
   const loaded = here.length > 0, pinned = here.some((m) => m.pinned);
   // The host's API access keeps this model loaded: its pin isn't Lyrica's to change.
   const served = (() => { const h = ctx.models.page && hostOf(ctx.models.page, copy.endpointId); return !!h && "status" in h && h.status.apiAccess?.model === copy.rawName; })();
-  // Maya serves a DeepSeek V4.1 GGUF in llama.cpp's place. Its only settings are the GPUs, Context length and Parallel.
+  // Maya chooses its own companions for DeepSeek and GLM.
   const maya = sv?.engine === "maya";
   const llama = /\.gguf$/i.test(copy.rawName) && !maya;
   const server = maya ? "Maya" : llama ? "llama.cpp" : "vLLM";
@@ -884,12 +893,35 @@ function CopyDrawer({ ctx, entry, copy, onClose, onSaved }: { ctx: MCtx; entry: 
           )}
         </>}
       </>}
+      {maya && sv.extras?.vision && <label className="check" title="Load the vision tower so this model can read images.">
+        <input type="checkbox" checked={draft.vision !== false} onChange={(e) => set("vision", e.target.checked ? undefined : false)} /> Vision
+      </label>}
     </fieldset>
     {llama && sv.origin && serveOwn && (!sv.extras?.vision || !sv.extras.mtp) && (
       <MissingCompanions userId={userId} hostId={copy.endpointId} model={copy.rawName} origin={sv.origin} lacks={{ vision: !sv.extras?.vision, mtp: !sv.extras?.mtp }} onStarted={onSaved} />
     )}
     <fieldset className="sgroup" disabled={busy || !serveOwn}>
       <legend className="eyebrow">Throughput</legend>
+      {maya && sv.extras?.mtp === "built-in" && (
+        <SRow label="MTP drafting" title="Automatic follows Maya’s default for this GPU setup. On requires Parallel set to 1.">
+          <select aria-label="MTP drafting" value={draft.mtp === undefined ? "auto" : draft.mtp ? "on" : "off"}
+            onChange={(e) => set("mtp", e.target.value === "auto" ? undefined : e.target.value === "on")}>
+            <option value="auto">Automatic</option><option value="on">On</option><option value="off">Off</option>
+          </select>
+        </SRow>
+      )}
+      {maya && sv.extras?.dspark && <>
+        <SRow label="DSpark drafter">
+          <select aria-label="DSpark drafter" value={String(draft.dspark ?? "auto")} onChange={(e) => set("dspark", e.target.value === "auto" ? undefined : e.target.value)}>
+            <option value="auto">Automatic</option><option value="on">On</option><option value="off">Off</option>
+          </select>
+        </SRow>
+        <p className="cap">{draft.dspark === "on" ? "Always load the drafter." : draft.dspark === "off" ? "Skip drafting and calibration."
+          : sv.calibration?.state === "complete" ? `Last calibration chose ${sv.calibration.enabled ? "On" : "Off"}. ${sv.calibration.withDraft.toFixed(1)} tok/s with drafting, ${sv.calibration.withoutDraft.toFixed(1)} without.`
+          : sv.calibration?.state === "failed" ? "Calibration failed. Drafting is off until Maya retries on the next load."
+          : sv.calibration?.state === "calibrating" ? "Calibrating DSpark… This usually takes 10–30 minutes."
+          : "Maya tests drafting on the first load (10–30 minutes) and keeps it if it’s faster."}</p>
+      </>}
       {maya ? (
         <SRow label="Parallel" unit={`of ${MAYA_PARALLEL}`}>
           <input type="number" min={1} max={MAYA_PARALLEL} step={1} aria-label="Parallel" placeholder="1" value={num("parallel")} onChange={(e) => setNum("parallel", e.target.value)} onBlur={() => clamp("parallel", 1, MAYA_PARALLEL)} />
