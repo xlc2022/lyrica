@@ -7,7 +7,7 @@ import { HostError, invalid, notFound, onlyFields, readJson, refused, sendJson }
 import { Scrubber } from "./api-access.ts";
 import { projectorFiles, scanTextModels, type Adapter, type TextModel } from "./library.ts";
 import type { Logger } from "./log.ts";
-import { SERVER_NAMES, SERVERS, concurrentOf, contextOf, maxContextOf, serverOf, sizes, tableBytes, hasMayaMtp, hasVision, usesVision, validate, type Server } from "./placement.ts";
+import { SERVER_NAMES, SERVERS, concurrentOf, contextOf, maxContextOf, serverOf, tableBytes, hasMayaMtp, hasVision, usesVision, validate, type Server } from "./placement.ts";
 import { PRIORITIES, type Priority, type Scheduler } from "./scheduler.ts";
 import { Jobs } from "./jobs.ts";
 import { IMAGE_BASE64, inputImage } from "./images.ts";
@@ -416,16 +416,15 @@ export class Runtime {
   servingEntry(m: TextModel) {
     const settings = this.scheduler.settings(m);
     const served = this.scheduler.served(m);
-    const sized = m.kind === "image" || m.kind === "speak" || m.kind === "translate" ? null : sizes(m, served);
     return {
       model: m.id,
       // Maya serves it in llama.cpp's place (install.sh --maya).
       ...(m.engine ? { engine: m.engine } : {}),
       settings,
-      contextLength: this.scheduler.contextFor(m),
+      contextLength: contextOf(m, served),
       maxContextLength: maxContextOf(m, settings),
       trainedContextLength: m.contextLength,
-      kvBytes: sized && m.kvPerToken !== null ? sized.kv : null,
+      kvBytes: this.scheduler.cacheBytes(m, served),
       // What it would keep in the host's system RAM, not fitting the GPUs.
       ramBytes: this.scheduler.expectedRam(m),
       // A per-layer embedding table llama.cpp would read from the file as needed, with the input embeddings: what layerTable "ram" keeps in RAM.

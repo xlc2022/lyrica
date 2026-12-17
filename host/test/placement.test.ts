@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { autoContext, concurrentOf, defaultGpu, neverFits, options, validate, type GpuSettings } from "../src/placement.ts";
+import { autoContext, concurrentOf, contextOf, defaultGpu, neverFits, options, validate, type GpuSettings } from "../src/placement.ts";
 import type { Gpu } from "../src/gpus.ts";
 import { GIB, textModel } from "./fakes.ts";
 
@@ -159,7 +159,27 @@ describe("the context with none saved", () => {
 });
 
 describe("Maya's placement", () => {
-  it("takes every GPU that allows llama.cpp whole, at a 256K context, with none of llama.cpp's own settings", () => {
+  it("fits the cache to the available memory in 1K steps, including every parallel chat", () => {
+    const glm = textModel("glm.gguf", 158, { engine: "maya", architecture: "glm-dsa", mayaQuant: true, contextLength: 1_048_576 });
+    const pair = [gpu(0, 96), gpu(1, 96)];
+    const auto = { placement: { mode: "auto" as const } };
+    const single = { placement: { mode: "gpus" as const, gpus: [0] } };
+    expect(autoContext(glm, auto, pair, all)).toBe(1_048_576);
+    const one = autoContext(glm, single, pair, all);
+    expect(one).toBeGreaterThan(524_288);
+    expect(one).toBeLessThan(600_000);
+    expect(one % 1024).toBe(0);
+    expect(autoContext(glm, { ...single, parallel: 4 }, pair, all)).toBe(Math.floor(one / 2048) * 1024);
+    expect(autoContext(glm, auto, pair, () => ({ ...defaultGpu(), keepFree: 70 * GIB }))).toBe(262_144);
+    expect(autoContext({ ...glm, contextLength: 400_000 }, auto, pair, all)).toBe(400_000);
+    expect(autoContext({ ...glm, contextLength: 131_072 }, auto, pair, all)).toBe(131_072);
+    // Flash streams the long part of its cache through RAM. Full GLM keeps its cache on the GPUs.
+    const flash = { ...glm, architecture: "glm5-next" };
+    expect(autoContext(flash, auto, pair, all, 0)).toBe(262_144);
+    expect(autoContext(flash, auto, pair, all, 16 * GIB)).toBe(1_048_576);
+  });
+
+  it("takes every GPU that allows llama.cpp whole, with none of llama.cpp's own settings", () => {
     const ds = textModel("ds/DS-Maya-S-00001-of-00006.gguf", 316, { engine: "maya", architecture: "deepseek41", contextLength: 1_048_576, layers: 43 });
     const pair = [gpu(0, 95.6, "RTX PRO 6000 Blackwell Workstation Edition"), gpu(1, 95.6, "RTX PRO 6000 Blackwell Max-Q Workstation Edition")];
     const all = (): GpuSettings => ({ servers: ["llamacpp", "vllm", "images", "speech"], keepFree: GIB, excluded: false });
@@ -169,9 +189,12 @@ describe("Maya's placement", () => {
     expect(found).toEqual([{ gpus: [0, 1], split: null, parallel: null, share: null, need: { 0: 93.6 * GIB, 1: 93.6 * GIB } }]);
     expect(neverFits(ds, { placement: { mode: "auto" } }, found[0]!, pair, all)).toBeNull();
     expect(autoContext(ds, { placement: { mode: "auto" } }, pair, all)).toBe(262144);
+    expect(contextOf(ds, { placement: { mode: "auto" } })).toBe(262144);
+    expect(contextOf({ ...ds, contextLength: 131072 }, { placement: { mode: "auto" } })).toBe(131072);
     expect(() => validate(ds, { placement: { mode: "auto" }, kvCacheType: "q8_0" }, pair, all)).toThrow(/kvCacheType is for llama.cpp; Maya serves this model/);
     expect(validate(ds, { placement: { mode: "auto" }, parallel: 2, contextLength: 131072 }, pair, all)).toMatchObject({ parallel: 2, contextLength: 131072 });
     const full = { ...ds, mayaParts: { dspark: true, vision: true, direction: "refusal.bin" } };
+    expect(autoContext(full, { placement: { mode: "auto" } }, pair, all)).toBe(1_048_576);
     const controls = { placement: { mode: "auto" }, dspark: "off", vision: false };
     expect(validate(full, controls, pair, all)).toMatchObject(controls);
     for (const bad of [{ dspark: "yes" }, { ablate: true }, { vision: "no" }]) {

@@ -91,10 +91,7 @@ export interface GpuSettings {
 export const ramMost = (total: number) => Math.max(0, total - Math.min(64 * 1024 ** 3, Math.max(8 * 1024 ** 3, total / 8)) - 8 * 1024 ** 3);
 
 export const DEFAULT_CONTEXT = 32768;
-/**
- * Maya's context unless set: the 256K maya.py's setup recommends where VRAM and RAM hold the model
- * (ds4_recommended_context). Maya fits itself to the memory it finds, so the host's fit says nothing about this.
- */
+/** The floor for Maya's automatic context, up to the trained limit. */
 export const MAYA_CONTEXT = 262144;
 /** The settings Maya and llama.cpp share. */
 const MAYA_KEYS: readonly string[] = ["parallel", "vision", "mtp"];
@@ -102,7 +99,10 @@ const MAYA_KEYS: readonly string[] = ["parallel", "vision", "mtp"];
 export const MAYA_PARALLEL = 8;
 /** Dictation's default: about 20 minutes of Voxtral's audio (12.5 tokens a second), so it fits a 16 GB card. */
 export const TRANSCRIBE_CONTEXT = 16384;
-const defaultContext = (model: TextModel) => (model.kind === "transcribe" ? TRANSCRIBE_CONTEXT : DEFAULT_CONTEXT);
+const defaultContext = (model: TextModel) => {
+  if (model.engine === "maya") return MAYA_CONTEXT;
+  return model.kind === "transcribe" ? TRANSCRIBE_CONTEXT : DEFAULT_CONTEXT;
+};
 const GIB = 1024 ** 3;
 /** llama.cpp reads a per-layer embedding table larger than this from the file as needed, unless it is kept in RAM. */
 export const LAZY_TABLE = 4 * GIB;
@@ -147,10 +147,53 @@ export function maxContextOf(model: TextModel, s: ModelSettings): number | null 
   return base === null ? null : base * (s.stretch?.factor ?? 1);
 }
 
+/** Maya's cache per token across all slots. DeepSeek's upper bound counts a copy on each GPU. */
+export function mayaKvPerToken(model: TextModel, s: ModelSettings, cards: number): number {
+  const bytes = model.architecture === "glm-dsa" ? 64_352 : model.architecture === "deepseek41" ? 1126 * cards : 7427;
+  return bytes * (concurrentOf(model, s) ?? 1);
+}
+
+/**
+ * Maya places experts itself, so its GPU reservation is the same at every context.
+ * Estimate cache space using the pinned maya.py and serve/glm_dsa_product.py.
+ * Count each parallel conversation's full window. The running engine confirms
+ * the chosen length on load.
+ */
+function mayaContext(model: TextModel, s: ModelSettings, gpus: Gpu[], settings: (i: number) => GpuSettings, max: number, availableRam: number) {
+  const placement = gpuOptions(model, s, gpus, settings)[0];
+  if (!placement) return MAYA_CONTEXT;
+  const free = Object.values(placement.need);
+  const vram = free.reduce((sum, bytes) => sum + bytes, 0);
+  const perToken = mayaKvPerToken(model, s, free.length);
+  let tokens: number;
+  if (model.architecture === "glm-dsa") {
+    // g53_contexts: all KV stays on the GPUs. Leave 10% for experts, the dense
+    // weights, and each card's workspace and driver reserve.
+    const dense = (model.mayaQuant ? 17 : 14.5) * GIB;
+    const room = 0.9 * vram - dense - free.length * (0.8 * GIB + 700 * 1024 ** 2);
+    tokens = room / perToken;
+  } else {
+    // Never count an integrated GPU's shared memory twice.
+    const shared = gpus.some((g) => g.integrated && placement.gpus.includes(g.index));
+    const ram = shared ? 0 : availableRam;
+    if (model.architecture === "deepseek41") {
+      // ds4_recommended_context counts each GPU's copy of the cache. Maya-S's
+      // 154 GiB working set excludes the two Engram shards read from disk.
+      const weights = model.mayaParts ? 154 * GIB : model.size;
+      tokens = Math.min(vram + ram - weights, Math.min(...free) * free.length) / perToken;
+    } else {
+      // GLM Flash streams KV beyond the first 32K to RAM (GLM_FIT_KV_RESIDENT).
+      tokens = Math.min((vram + ram - model.size) / perToken, 32_768 + ram / perToken);
+    }
+  }
+  return Math.min(max, MAX_CONTEXT, Math.max(MAYA_CONTEXT, Math.floor(tokens / 1024) * 1024));
+}
+
 /**
  * The context for a chat model with no saved one: the largest that fits some
  * way it may run with its GPUs as given, in steps of 1024 from 4096 up to its
- * maximum. A llama.cpp model whose System RAM is on gets the largest that its
+ * maximum. Maya starts at 256K and counts free system RAM in place of
+ * llama.cpp's allowance. A llama.cpp model whose System RAM is on gets the largest that its
  * GPUs and that RAM hold together (`allowance`: what is left of the host's
  * allowance for it, within the model's own limit); it keeps nothing there
  * when its GPUs hold its maximum. An embedding table kept in RAM takes from
@@ -161,8 +204,8 @@ export function maxContextOf(model: TextModel, s: ModelSettings): number | null 
 export function autoContext(model: TextModel, s: ModelSettings, gpus: Gpu[], settings: (i: number) => GpuSettings, allowance = 0, overhead?: Overhead): number {
   const max = maxContextOf(model, s);
   const fallback = Math.min(defaultContext(model), max ?? Infinity);
-  if (model.engine === "maya") return Math.min(MAYA_CONTEXT, max ?? MAYA_CONTEXT);
   if (max === null || model.kind !== "chat") return fallback;
+  if (model.engine === "maya") return max > MAYA_CONTEXT ? mayaContext(model, s, gpus, settings, max, allowance) : fallback;
   // `ram`: what the model may move to system RAM to fit; `held`: what it may keep there at all, which an
   // embedding table in RAM takes from even when nothing else moves.
   const largest = (ram: number, most: number, held = ram) => {
@@ -193,7 +236,7 @@ export function autoContext(model: TextModel, s: ModelSettings, gpus: Gpu[], set
 export const WINDOW_BATCH = 512;
 export const batchOf = (model: TextModel, s: ModelSettings): number | null => s.batchSize ?? (model.kvWindows ? WINDOW_BATCH : null);
 
-/** The context the model is served with: its setting, else 32k (16k for dictation), never past its maximum. */
+/** The selected context or the engine's default, capped at the model's maximum. */
 export function contextOf(model: TextModel, s: ModelSettings): number {
   return Math.min(s.contextLength ?? defaultContext(model), maxContextOf(model, s) ?? Infinity);
 }
@@ -215,6 +258,7 @@ export function concurrentOf(model: TextModel, s: ModelSettings): number | null 
   if (model.kind !== "chat") return null;
   const set = model.server === "vllm" ? s.maxSeqs : s.parallel;
   if (set) return set;
+  if (model.engine === "maya" && s.mtp === true) return 1;
   const context = contextOf(model, s);
   return context >= 500_000 ? 4 : context >= 200_000 ? 2 : 1;
 }
