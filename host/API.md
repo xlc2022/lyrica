@@ -412,9 +412,15 @@ Used by Lyrica Local (`GET /host/v1/models`).
     Base model's the clips the Qwen3-TTS speech server carries (`Friend`);
     each is listed under both `en` and `zh`. One still downloading isn't
     listed.
-  - `contextLength` is the context it is served with: its setting, else,
-    for a chat model, the largest that fits its GPUs once the host's other
-    unpinned models are unloaded, loaded embedding models and rerankers staying (Lyrica
+  - `contextLength` is the context served. For Maya, omitting the
+    setting fits the largest estimated window in steps of 1024 tokens
+    between 262144 and 1048576, capped at the trained limit. A saved
+    length overrides this range on the next load. The running model
+    keeps its verified length until then. If the trained limit is
+    unknown, save an explicit length before loading (`context_unknown`).
+    Other chat models use the saved value or the largest that fits
+    their GPUs once the host's other unpinned models are unloaded,
+    loaded embedding models and rerankers staying (Lyrica
     embeds and reranks on every turn, so a chat model filling the GPUs would swap with
     it on each call; in steps of 1024, from 4096), never more than the
     trained length times the stretch; 32768 when nothing fits (the load is
@@ -559,7 +565,19 @@ embeddings and dictation receive neither parser.
   downloaded beside it.
 
   On `engine: "maya"` the host accepts placement, context length and
-  `parallel` (1–8). These additional serving settings apply at load time
+  `parallel` (1–8). Each parallel chat gets its own cache. Automatic
+  sizing keeps the slot count at the 256K floor (two for the starters,
+  one with MTP forced on) unless `parallel` is set. `kvBytes` includes
+  every slot. DeepSeek counts the cache on each GPU as an upper bound.
+  GLM Flash streams its longer cache through RAM. Full GLM keeps the
+  entire cache in VRAM.
+
+  Before routing a request, the host checks Maya's
+  `/v1/models` entry for the loaded model. An absent, invalid or shorter
+  context fails the load with `503 model_unavailable`. A larger window
+  leaves the requested budget unchanged.
+
+  These additional serving settings apply at load time
   only when the corresponding file or layer is present.
 
   | Available in `extras` | Setting | Default |
@@ -621,8 +639,8 @@ embeddings and dictation receive neither parser.
     or eight) or `"pipeline"`; by default tensor where the GPUs match, else
     pipeline.
 - `contextLength`: 512 up to what the model was trained for, times its
-  stretch. Unset by default: the host then serves a chat model at the
-  largest context that fits (see `contextLength` under Models). Over it: "This model was trained for 262144
+  stretch. When unset, the host sizes the window (see `contextLength`
+  under Models). Over it: "This model was trained for 262144
   tokens; with a stretch of 4 it serves 1048576 at most."
 - `stretch`: `{ "type": "yarn", "factor": 4, "originalContext": 262144 }`,
   off unless set. The factor is 1 to 8 (whole for llama.cpp; 1 is no
@@ -672,7 +690,7 @@ embeddings and dictation receive neither parser.
   each GPU (`too_big` otherwise, saying to lower the context length or
   raise the share). A vLLM server that exits while starting fails its load
   at once (`model_unavailable`), rather than after the load timeout.
-- Requests a chat model serves at once: `parallel` (llama.cpp) or
+- Requests a llama.cpp or vLLM chat model serves at once: `parallel` (llama.cpp) or
   `maxSeqs` (vLLM), else by the context it is served with: 1 below 200k
   tokens, 2 from 200k, 4 from 500k. They share one cache of the whole
   context (llama.cpp gets `kv-unified = true`), and the model list reports

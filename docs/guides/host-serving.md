@@ -21,6 +21,25 @@ automation, use `PUT /api/u/<user id>/offerings/<offering id>/serving`.
 | The host reports `context_unknown` | Enter the model's supported **Context length**. The host could not read it from the files. |
 | A model leaves too little room for other tasks | Review the KV cache type or, for vLLM, reduce the GPU memory share. |
 
+### Maya context length
+
+Open **Text models**, expand the model and choose **Settings → Serving**.
+On the host dashboard, open **Model settings**.
+
+Leave **Context length** blank. At load time the host estimates the
+largest window that will fit. For Maya starters the range is 256K to
+1M tokens. The host respects the model's trained limit. To use a fixed
+length, enter the number of tokens. For example, enter `262144` for 256K.
+Clear the field to return to automatic sizing.
+
+Each parallel chat needs its own cache. Reducing **Parallel** can leave
+more memory for a longer window. Choose **Save and reload** for a running
+model. Check **Context** on the expanded copy after it loads.
+
+If Maya reports a smaller window than requested, the host stops the load
+before sending a message. Free GPU memory or enter a shorter length and
+try again. You can set a length below 256K by hand.
+
 ### System RAM
 
 A host can give a part of its system RAM to llama.cpp models. Then a model
@@ -104,7 +123,7 @@ before it changes a setting.
   that the model serves.
 - **Original context** is the length from which YaRN scales. Its default is
   the trained length.
-- With no setting, a chat model gets the largest context that goes onto its
+- With no setting, a llama.cpp or vLLM chat model gets the largest context that goes onto its
   GPUs, to a maximum of its trained length. If the host cannot find the
   trained length, it does not load the model. Set a Context length.
 - Only a model with its own System RAM selected keeps a part of itself in

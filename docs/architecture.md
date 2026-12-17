@@ -293,8 +293,11 @@ it.
   It uses Maya's DSpark calibration and caches the result in `maya-status`.
 - `host/src/text-starters.ts` and `maya.ts` list starters and match
   companion files. `placement.ts` and `scheduler.ts` handle serving
-  settings and load progress. Clients apply refusal ablation per request
-  on copies that advertise it.
+  settings and load progress. With no saved length, the host sizes
+  the context for the available memory and the number of parallel chats.
+  `backends.ts` checks Maya's reported context against the requested
+  length before releasing a queued chat. Clients apply refusal ablation
+  per request on copies that advertise it.
 
 ### Headless Koharu (image text translation)
 

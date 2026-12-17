@@ -235,7 +235,7 @@ def maya_calibrate(spec, cfg, stamp):
 def maya_ds4_config(spec, pack, stamp):
     """Maya's run config for a DeepSeek V4.1 model, as write_config_ds4 writes it: the pack, the context, the layers split across
     the GPUs (--tp 1: a GGUF's experts split only in whole blocks), and any companions the quant has."""
-    args = ["--pack", os.path.join(pack, "maya-ds4"), "--max-context", str(int(spec.get("maxModelLen") or 32768)), "--tp", "1"]
+    args = ["--pack", os.path.join(pack, "maya-ds4"), "--max-context", str(spec["maxModelLen"]), "--tp", "1"]
     if len(spec["gpus"]) <= 1:
         args += ["--threads", "on"]
     seqs = int(spec.get("maxNumSeqs") or 1)
@@ -286,7 +286,7 @@ def maya_glm_config(spec, pack, dsa):
     RAM with a window in VRAM for GLM-5.3-Flash (on, its default), the model cards' sampling and default thinking
     level (Max), drafting with the model's own MTP block, the expert profile Maya picks for the pack, and Flash's optional vision encoder."""
     glm = maya_glm_pack(pack)
-    args = ["--glm-pack", glm, "--max-context", str(int(spec.get("maxModelLen") or 32768)),
+    args = ["--glm-pack", glm, "--max-context", str(spec["maxModelLen"]),
             "--expert-cache", "auto", "--prefill", "auto", "--kv-streaming", "off" if dsa else "on"]
     sys.path.insert(0, f"{MAYA}/tools/strata")
     import maya_sync  # noqa: E402 - Maya's own choice of profile (tools/strata/maya_sync.py)
@@ -321,6 +321,9 @@ def maya_run(spec):
     """Builds the model's pack if it is missing or older than its shards, writes the run config, then becomes Maya's
     server. A failure ends with one "MayaError: ..." line, which watch() keeps for host-api."""
     try:
+        # The host resolves Auto and explicit settings before launch. Never pack or calibrate for a guessed window.
+        if type(spec.get("maxModelLen")) is not int or spec["maxModelLen"] <= 0:
+            raise RuntimeError("Maya needs a positive context length from the host")
         shards = maya_shards(spec["model"])
         if not shards or not all(os.path.isfile(f) for f in shards):
             raise RuntimeError(f"{spec['name']}: its GGUF files aren't all here")
