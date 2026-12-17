@@ -714,7 +714,7 @@ async function editModel(m) {
   const base = () => info.trainedContextLength ?? rec()?.originalContext ?? null;
   const maxContext = () => (base() ? (d.stretch?.originalContext ?? base()) * (d.stretch?.factor ?? 1) : info.maxContextLength);
   // Native form validation counts steps from min. Both context values accept any integer from 512.
-  const ctx = numberInput("Context length", d.contextLength, { min: 512, max: maxContext() ?? Infinity, placeholder: String(info.contextLength ?? ""), onValue: (v) => set("contextLength", v) });
+  const ctx = numberInput("Context length", d.contextLength, { min: 512, max: maxContext() ?? Infinity, placeholder: maya && info.settings.contextLength !== undefined ? "Auto-fit" : String(info.contextLength ?? ""), onValue: (v) => set("contextLength", v) });
   const ctxUnit = h("span", {});
   const factor = numberInput("Stretch", d.stretch?.factor, { min: 1, max: 8, step: llama ? 1 : 0.5, whole: llama, placeholder: "Off",
     onValue: (v) => set("stretch", v === undefined ? undefined : { type: "yarn", factor: v, ...(d.stretch?.originalContext ? { originalContext: d.stretch.originalContext } : !info.trainedContextLength && rec()?.originalContext ? { originalContext: rec().originalContext } : {}) }) });
@@ -790,6 +790,7 @@ async function editModel(m) {
       h("button", { type: "button", class: "link sm", onclick: () => lookUp() }, "Look up"), reset),
     repoPop, lookError,
     info.contextLength != null ? h("label", { class: "srow" }, h("span", { class: "lbl" }, h("span", {}, "Context length")), h("span", { class: "with-unit" }, ctx, h("span", { class: "unit" }, ctxUnit))) : null,
+    maya && maxContext() > 262144 ? h("p", { class: "cap" }, "Leave blank to fit at least 256K tokens when the model loads.") : null,
     m.kind === "chat" && !maya ? [stretchRow, originalRow] : null,
     maya && info.extras?.vision ? checkRow("Vision", vision, "Load the vision tower so this model can read images.") : null,
     llama ? [srow("KV cache", kv), ramRow, tableRow, checkRow("Flash attention", flash), projectorRow, loras,
@@ -817,7 +818,7 @@ async function editModel(m) {
   const throughput = h("fieldset", { class: "sgroup" }, h("legend", { class: "eyebrow" }, "Throughput"),
     maya && info.extras?.mtp === "built-in" ? srow("MTP drafting", mayaMtp, { title: "Automatic follows Maya’s default for this GPU setup. On requires Parallel set to 1." }) : null,
     maya && info.extras?.dspark ? [srow("DSpark drafter", dspark), calibration] : null,
-    maya ? srow("Parallel", numberInput("Parallel", d.parallel, { min: 1, max: MAYA_PARALLEL, placeholder: "1", onValue: (v) => set("parallel", v) }), { unit: `of ${MAYA_PARALLEL}` })
+    maya ? srow("Parallel", numberInput("Parallel", d.parallel, { min: 1, max: MAYA_PARALLEL, placeholder: "Auto", onValue: (v) => set("parallel", v) }), { unit: `of ${MAYA_PARALLEL}` })
     : llama ? [
       srow("Parallel", numberInput("Parallel", d.parallel, { min: 1, max: 64, placeholder: "1", onValue: (v) => set("parallel", v) }), { unit: "of 64" }),
       srow("Batch size", numberInput("Batch size", d.batchSize, { min: 32, max: 65536, onValue: (v) => set("batchSize", v) }), { unit: "tokens" }),

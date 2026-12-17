@@ -717,6 +717,14 @@ class Models {                                              // new Models(keyrin
   host's refusal is a `HostRefused` carrying the host's own `code`. Lyrica's
   key and certificate live in `self.db` (`host_identity`). `undici` 8.13.1
   is a direct dependency of core for this.
+- **Maya context.** The host passes the selected length to the supervisor
+  as `maxModelLen`. Omitting `contextLength` fits the largest estimated
+  window in 1024-token steps from 262144 to 1048576, capped at the
+  trained limit. Explicit lengths can be smaller. Each parallel chat
+  gets a full cache. The host verifies `context_length` or `meta.n_ctx` on
+  load. A missing, invalid or smaller window fails the load with
+  `model_unavailable`. The model list reports the verified budget until
+  the next load, including after a settings change.
 - **Maya companions.** The host reports `capabilities.vision` for an
   enabled tower, `capabilities.dspark` for the drafter and
   `capabilities.ablate` for a matching refusal direction. The latter

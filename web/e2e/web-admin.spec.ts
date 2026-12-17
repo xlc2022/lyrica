@@ -4685,8 +4685,8 @@ test("a Maya copy has a personal ablation default and shared DSpark and vision s
     await noHorizontalScroll(page);
     if (process.env.SCREENSHOTS) await page.screenshot({ path: `${process.env.SCREENSHOTS}/maya-${name}-${page.viewportSize()!.width}.png`, scale: "css" });
   };
-  const serving = { model: id, engine: "maya", settings: { placement: { mode: "auto" } }, contextLength: 262144, maxContextLength: 1048576,
-    trainedContextLength: 1048576, ramBytes: 0, kvBytes: null, recommended: null, extras: { vision: true, dspark: true, mtp: null } };
+  const serving = { model: id, engine: "maya", settings: { placement: { mode: "auto" } }, contextLength: 1048576, maxContextLength: 1048576,
+    trainedContextLength: 1048576, ramBytes: 0, kvBytes: 4722786304, recommended: null, extras: { vision: true, dspark: true, mtp: null } };
   await fakeHost(page, [], [{ id: "off-maya", modelId: id, status: "listed" }]);
   let ablate = true;
   await page.route(/\/api\/u\/[^/]+\/library\/text(\?.*)?$/, async (route) => {
@@ -4720,7 +4720,11 @@ test("a Maya copy has a personal ablation default and shared DSpark and vision s
   await expect(draft).toHaveValue("auto");
   await expect(drawer.getByText(/10–30 minutes/)).toBeVisible();
   await expect(drawer.getByLabel("Vision")).toBeChecked();
-  await draft.scrollIntoViewIfNeeded();
+  const length = drawer.getByLabel("Context length", { exact: true });
+  await length.fill("32768");
+  await length.clear();
+  await expect(length).toHaveAttribute("placeholder", String(serving.contextLength));
+  await length.scrollIntoViewIfNeeded();
   await shot("serving");
   await draft.selectOption("off");
   await drawer.getByLabel("Vision").uncheck();
@@ -4730,13 +4734,17 @@ test("a Maya copy has a personal ablation default and shared DSpark and vision s
 
   await serveDashboard(page, {
     "/host/v1/models": { models: [{ id, engine: "maya", server: "llamacpp", kind: "chat", state: "loaded", placement: { mode: "auto" }, size: 310_600_167_556 }] },
-    "/host/v1/models/settings": { ...serving, calibration: { state: "complete", enabled: true, withDraft: 24, withoutDraft: 20 } },
+    "/host/v1/models/settings": { ...serving, settings: { ...serving.settings, contextLength: 32768 }, contextLength: 32768, kvBytes: 73793536, calibration: { state: "complete", enabled: true, withDraft: 24, withoutDraft: 20 } },
   });
   await page.goto("https://host.test/#text");
   await page.getByRole("button", { name: "Settings", exact: true }).click();
   const host = page.getByRole("dialog", { name: "Model settings" });
   await expect(host.getByText(/24.0 tok.*20.0 without/)).toBeVisible();
-  await host.getByLabel("DSpark drafter").scrollIntoViewIfNeeded();
+  const hostLength = host.getByLabel("Context length", { exact: true });
+  await expect(hostLength).toHaveValue("32768");
+  await hostLength.clear();
+  await expect(hostLength).toHaveValue("");
+  await hostLength.blur();
   await shot("host");
   await host.getByLabel("DSpark drafter").selectOption("on");
   await host.getByRole("checkbox", { name: /^Vision/ }).uncheck();

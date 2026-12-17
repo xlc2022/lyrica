@@ -68,6 +68,12 @@ Principle 1: a stronger local model on a host Lyrica already has.
     that field. It also keeps a token-count ledger, with counts but no text,
     which `MAYA_SAVINGS_PATH=off` turns off. It logs a request only with
     `MAYA_DEBUG`, which is never set.
+  - **Conversation slots.** Compose sets `MAYA_DS4_SLOT_KEEP=0` explicitly.
+    With persistence enabled, DeepSeek could write a conversation's KV
+    state and token IDs to `<pack>/slots` on the `maya-packs` volume.
+    The token IDs can be decoded back into text. With refusal ablation
+    on, `ds4_main.cpp` skips both saved slots and separate shared-prefix
+    checkpoints. Matching requests can still reuse a live conversation.
   - **Containment:** it runs like every model server: on the models network
     with no route out, Docker logging off, no core dumps. `memlock` is
     unlimited because it pins the experts it copies into RAM.
@@ -96,8 +102,13 @@ Principle 1: a stronger local model on a host Lyrica already has.
      serves it, as it does today.
    - **Placement:** Maya takes the GPUs that allow llama.cpp, whole, and
      nothing else loads beside it, as Maya asks.
-   - **Memory:** Maya fits itself to what is free, so the host doesn't plan
-     its memory. The host counts it as needing each GPU's free memory less
+   - **Context.** A blank context length fits the largest estimated
+     window between 256K and 1M, capped at the trained limit. The
+     operator may enter a smaller length. Both engines require an explicit
+     value in the launch file. The host checks the running model's
+     context before routing a chat and stops a load that falls short.
+   - **Memory.** Maya places the weights itself. For scheduling the
+     host counts it as needing each GPU's free memory less
      Keep free, so nothing else is placed beside it. An embedding or
      reranker model loaded after it unloads it: pin those first.
    - **Names:** Lyrica and the host dashboard name its server "Maya"

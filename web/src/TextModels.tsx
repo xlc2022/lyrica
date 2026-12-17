@@ -820,9 +820,10 @@ function CopyDrawer({ ctx, entry, copy, onClose, onSaved }: { ctx: MCtx; entry: 
       </div>
       <ErrorText error={lookError} />
       <SRow label="Context length" unit={maxContext ? `of ${tokensK(maxContext)}` : "tokens"}>
-        <input type="number" min={512} max={maxContext ?? undefined} step={1024} aria-label="Context length" placeholder={String(sv.contextLength)} value={num("contextLength")}
+        <input type="number" min={512} max={maxContext ?? undefined} step={1024} aria-label="Context length" placeholder={maya && sv.settings.contextLength !== undefined ? "Auto-fit" : String(sv.contextLength)} value={num("contextLength")}
           onChange={(e) => setNum("contextLength", e.target.value)} onBlur={() => clamp("contextLength", 512, maxContext ?? Infinity)} />
       </SRow>
+      {maya && (maxContext ?? 0) > 262144 && <p className="cap">Leave blank to fit at least 256K tokens when the model loads.</p>}
       {!maya && <>
       <SRow label="Stretch" title={`${TIPS.stretch}${rec?.factor ? ` The model's card suggests ${rec.factor}×.` : ""}`}
         word={stretch ? "yours" : undefined} unit="×">
@@ -924,7 +925,7 @@ function CopyDrawer({ ctx, entry, copy, onClose, onSaved }: { ctx: MCtx; entry: 
       </>}
       {maya ? (
         <SRow label="Parallel" unit={`of ${MAYA_PARALLEL}`}>
-          <input type="number" min={1} max={MAYA_PARALLEL} step={1} aria-label="Parallel" placeholder="1" value={num("parallel")} onChange={(e) => setNum("parallel", e.target.value)} onBlur={() => clamp("parallel", 1, MAYA_PARALLEL)} />
+          <input type="number" min={1} max={MAYA_PARALLEL} step={1} aria-label="Parallel" placeholder="Auto" value={num("parallel")} onChange={(e) => setNum("parallel", e.target.value)} onBlur={() => clamp("parallel", 1, MAYA_PARALLEL)} />
         </SRow>
       ) : llama ? <>
         <SRow label="Parallel" unit="of 64">

@@ -845,8 +845,10 @@ or `…/panel/t/<pool>/<project-thread>/threads`. A project's threads list is
   or MTP file, `GET …/hosts/:id/hub/files` for its repository, the missing
   companions with the one the host would pair first, and **Download**,
   `POST …/hosts/:id/downloads`), Throughput and Template (a custom
-  file read in the browser). Maya models have Placement, Context length
-  and Parallel (up to 8), plus Vision, MTP drafting or DSpark drafter
+  file read in the browser). Maya models use the same **Context length**
+  field as other engines. Clearing it restores automatic sizing on the
+  next load (256K to 1M on the starters). Maya also offers Placement,
+  Parallel (up to 8), Vision, MTP drafting or DSpark drafter
   and its last calibration when the host reports those features. The
   expanded copy has **Refusal ablation by default** when `ablate` is
   present. It writes only that user's offering settings. **Thread

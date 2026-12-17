@@ -12,7 +12,8 @@ import { stdoutLog, type Logger } from "../src/log.ts";
 import { readRaw, Runtime, withoutResume } from "../src/runtime.ts";
 import { HostError } from "../src/http.ts";
 import { Scheduler } from "../src/scheduler.ts";
-import { FakeGpus, fakeLlamaRouter } from "./fakes.ts";
+import { StateFile } from "../src/state.ts";
+import { FakeBackend, FakeGpus, fakeLlamaRouter, textModel } from "./fakes.ts";
 import { call, lyrica, pair, startHost } from "./helpers.ts";
 
 const open: { close(): unknown }[] = [];
@@ -497,6 +498,52 @@ describe("a request larger than the host takes", () => {
     expect(err).toMatchObject({ status: 413, code: "too_large" });
     expect((await readRaw((async function* () { yield chunk; })())).length).toBe(1 << 20);
   });
+});
+
+it("keeps a chat off a short Maya context unless the user selected it", async () => {
+  const serving = mkdtempSync(join(tmpdir(), "lyrica-serving-"));
+  const id = "Maya-S/chat.gguf";
+  const requests: number[] = [];
+  let reported: number | undefined = 32768;
+  const server = createServer((_req, res) => {
+    const entry = JSON.parse(readFileSync(join(serving, "maya.json"), "utf8")).servers[id];
+    // The supervisor closes the port when the host removes the entry during reload.
+    if (!entry) return res.destroy();
+    requests.push(entry.maxModelLen);
+    res.end(JSON.stringify({ data: [{ id, status: { value: "loaded" }, context_length: reported, meta: { n_ctx: reported } }] }));
+  });
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  open.push({ close: () => new Promise<void>((resolve) => server.close(() => resolve())) });
+  const maya = new Vllm({ engine: "maya", serving, models: "/models", url: "http://127.0.0.1:{port}",
+    basePort: (server.address() as AddressInfo).port, loadTimeoutMs: 2500 });
+  const monitor = new FakeGpus([96, 96]);
+  const scheduler = new Scheduler({ monitor, state: new StateFile(serving), log: () => {},
+    backends: { maya, llamacpp: new FakeBackend(monitor), vllm: new FakeBackend(monitor) } });
+  const model = scheduler.withEngine(textModel(id, 316, { architecture: "deepseek41", contextLength: 1048576, mayaParts: { direction: undefined } }));
+  await scheduler.start([model]);
+  let calls = 0;
+  const chat = () => scheduler.run(model, "chat", async () => ++calls);
+  await expect(chat()).rejects.toMatchObject({ code: "model_unavailable" });
+  expect(requests).toEqual([1048576]);
+  expect(scheduler.placement(id)).toBeNull();
+  expect(JSON.parse(readFileSync(maya.statePath, "utf8")).servers).toEqual({});
+  reported = undefined;
+  await expect(chat()).rejects.toMatchObject({ code: "model_unavailable" });
+  expect(calls).toBe(0);
+  scheduler.saveSettings(model, { placement: { mode: "auto" }, contextLength: 32768 });
+  reported = 32768;
+  await expect(chat()).resolves.toBe(1);
+  expect(requests).toEqual([1048576, 1048576, 32768]);
+  // Clearing the length takes effect on reload. The running server still has only 32K.
+  scheduler.saveSettings(model, { placement: { mode: "auto" } });
+  expect(scheduler.contextFor(model)).toBe(32768);
+  reported = 1048576;
+  await scheduler.reload(model);
+  expect(requests.at(-1)).toBe(1048576);
+  expect(scheduler.contextFor(model)).toBe(1048576);
+  expect(scheduler.served(model).parallel).toBe(2);
+  expect(scheduler.cacheBytes(model, scheduler.served(model))).toBe(1126 * 2 * 2 * 1048576);
+  expect(scheduler.settings(model)).toEqual({ placement: { mode: "auto" } });
 });
 
 describe("the vLLM backend", () => {

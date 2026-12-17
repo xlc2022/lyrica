@@ -6,14 +6,14 @@
 // holds its GPUs against lower ones. Idle models are unloaded least recently
 // used first, never a pinned one or one in use. A model that can't fit fails
 // with a plain reason instead of running out of memory.
-import { totalmem } from "node:os";
+import { freemem, totalmem } from "node:os";
 import { HostError, invalid } from "./http.ts";
 import { loadCancelled, type Backend, type LoadProgress, type Measured } from "./backends.ts";
 import { isCmp, type Gpu, type GpuMonitor } from "./gpus.ts";
 import { MAYA_ARCHITECTURES, MAYA_OWN_ARCHITECTURES, type Engine, type TextModel } from "./library.ts";
 import type { Logger } from "./log.ts";
 import {
-  autoContext, contextOf, CPU_OPTION, maxContextOf, defaultGpu, neverFits, options, OVERHEAD, overheadOn, placementKey, ramMost, servedContext, serverOf, sizes, SERVER_NAMES, SERVERS, usesMtp, usesVision,
+  autoContext, concurrentOf, contextOf, mayaKvPerToken, CPU_OPTION, maxContextOf, defaultGpu, neverFits, options, OVERHEAD, overheadOn, placementKey, ramMost, servedContext, serverOf, sizes, SERVER_NAMES, SERVERS, usesMtp, usesVision,
   type GpuSettings, type ModelSettings, type Option, type Overhead, type Server,
 } from "./placement.ts";
 import type { StateFile } from "./state.ts";
@@ -45,8 +45,8 @@ interface Loaded {
   vram: Record<number, number>;
   /** What it was loaded with: its saved settings, with the context in effect. */
   settings: ModelSettings;
-  /** It had no saved context, so `settings.contextLength` is the automatic one. */
-  auto: boolean;
+  /** The original settings, before automatic context and parallelism, to restore if a reload fails. */
+  saved: ModelSettings;
   ready: boolean;
   active: number;
   lastUsed: number;
@@ -317,11 +317,16 @@ export class Scheduler {
    * allowance only when it can't fit the GPUs at all (autoContext), kept while it stays loaded.
    */
   served(model: TextModel): ModelSettings {
+    const l = this.loaded.get(model.id);
+    // Maya verified this window on load. Saving a different one takes effect only on the next load.
+    if (l && model.engine === "maya") return l.settings;
     const s = this.settings(model);
     if (s.contextLength !== undefined || model.kind !== "chat" || this.onCpu(model)) return s;
-    const l = this.loaded.get(model.id);
-    if (l?.auto) return { ...s, contextLength: l.settings.contextLength };
-    return { ...s, contextLength: autoContext(model, s, this.othersView(model), (i) => this.gpuSettings(i), this.ramFor(model), this.overheads.get(model.id)) };
+    if (l && l.saved.contextLength === undefined) return { ...s, contextLength: l.settings.contextLength };
+    const contextLength = autoContext(model, s, this.othersView(model), (i) => this.gpuSettings(i), this.ramFor(model), this.overheads.get(model.id));
+    // Maya allocates a full cache per slot. Use the parallelism we sized for even above the 500K threshold.
+    if (model.engine === "maya") return { ...s, contextLength, parallel: concurrentOf(model, s)! };
+    return { ...s, contextLength };
   }
 
   /** The context Lyrica may fill: the one it is served with. */
@@ -331,6 +336,8 @@ export class Scheduler {
 
   /** The system RAM allowance left for a model once Lyrica's unpinned models are unloaded: what pinned and embedding models keep there stays taken. */
   private ramFor(model: TextModel): number {
+    // Maya manages its own RAM. Leave 8 GiB for the OS, as in ramMost.
+    if (model.engine === "maya") return Math.max(0, freemem() - 8 * 1024 ** 3);
     const stays = [...this.loaded.values()].filter((x) => x.model.id !== model.id && (this.pinned(x.model.id) || recalls(x.model)));
     return Math.max(0, this.ramAllowance - stays.reduce((n, x) => n + (x.option.ram ?? 0), 0));
   }
@@ -854,10 +861,10 @@ export class Scheduler {
     job.reject(error);
   }
 
-  private async load(model: TextModel, o: Option, settings = this.served(model), auto = this.settings(model).contextLength === undefined, signal?: AbortSignal): Promise<void> {
+  private async load(model: TextModel, o: Option, settings = this.served(model), saved = this.settings(model), signal?: AbortSignal): Promise<void> {
     const before = Object.fromEntries((await this.readGpus()).map((g) => [g.index, g.used]));
     const key = this.vramKey(model, o, settings);
-    const entry: Loaded = { model, option: o, vram: { ...this.needOf(model, o, settings) }, settings, auto, ready: false, active: 0, lastUsed: this.now(), warmed: false };
+    const entry: Loaded = { model, option: o, vram: { ...this.needOf(model, o, settings) }, settings, saved, ready: false, active: 0, lastUsed: this.now(), warmed: false };
     // A llama.cpp load reads the model's files once (its projector and MTP draft with them); the disk's count says how far it has got.
     const of = model.server === "llamacpp" && model.engine !== "maya" ? model.size + (usesVision(model, settings) ? model.mmprojSize ?? 0 : 0) + (usesMtp(model, settings) ? model.mtpSize ?? 0 : 0) : 0;
     const read0 = of && this.o.disk ? this.readDisk() : null;
@@ -1070,6 +1077,8 @@ export class Scheduler {
       // is checked against the GPUs as read.
       await this.released(plan.option.gpus);
       try {
+        // The old Maya process held system RAM as well as VRAM. Size its replacement once both are free.
+        if (model.engine === "maya") settings = this.served(model);
         let next = plan;
         for (let round = 0; ; round++) {
           for (const l of next.evict) await this.unload(l, l.model.server !== model.server);
@@ -1093,10 +1102,9 @@ export class Scheduler {
           this.o.log("load cancelled", { model: model.id });
           throw loadCancelled();
         }
-        const { contextLength: _, ...rest } = previous.settings;
-        this.saveSettings(model, previous.auto ? rest : previous.settings);
+        this.saveSettings(model, previous.saved);
         // A failed restoration must not hide the replacement's load error.
-        await this.load(model, previous.option, previous.settings, previous.auto).catch((r) =>
+        await this.load(model, previous.option, previous.settings, previous.saved).catch((r) =>
           this.o.log("restore failed", { model: model.id, error: r instanceof Error ? r.name : "error", message: r instanceof Error ? r.message : "" }),
         );
         throw e;
@@ -1256,6 +1264,16 @@ export class Scheduler {
         queue,
       };
     });
+  }
+
+  /** Estimate the cache for the same window and GPU count used to serve the model. */
+  cacheBytes(model: TextModel, s: ModelSettings): number | null {
+    if (model.engine === "maya") {
+      const option = this.loaded.get(model.id)?.option ?? this.serverOptions({ model })[0];
+      return option ? mayaKvPerToken(model, s, option.gpus.length) * contextOf(model, s) : null;
+    }
+    if (model.kvPerToken === null || model.kind === "image" || model.kind === "speak" || model.kind === "translate") return null;
+    return sizes(model, s).kv;
   }
 
   /** Bytes the model would keep in system RAM where it loads first, on empty GPUs; 0 when it fits them or can't load. */
