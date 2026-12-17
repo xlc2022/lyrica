@@ -228,6 +228,8 @@ export interface Voice { id: string; language: string }
 
 /** One model an endpoint offers. */
 export interface OfferingInfo extends Capabilities {
+  /** A shared label. Requests always use modelId. */
+  displayName?: string;
   /** Permanent. */
   id: string;
   /** The endpoint's own model ID. */
@@ -479,6 +481,8 @@ export type Hub = "huggingface" | "modelscope" | "civitai";
 /** One model in the text library, with its copies on every endpoint. */
 export interface LibraryEntry {
   key: string; name: string;
+  /** Original group name while a copy supplies the title. */
+  defaultName?: string;
   /** For a finetune, merge or adapter, or a copy flagged as maybe one: the model it derives from. */
   base?: { key: string; name: string };
   starred: boolean;
@@ -486,6 +490,7 @@ export interface LibraryEntry {
     offeringId: string; label: string;
     /** The file under the models folder, or the endpoint's model ID. */
     rawName: string;
+    displayName?: string;
     endpointId: string; endpointName: string; kind: "cloud" | "local"; shared: boolean;
     status: "listed" | "missing" | "gone";
     /** Lyrica downloaded it, so it can be deleted. */
@@ -757,6 +762,7 @@ export interface ContextInfo {
 
 /** Which model answered a call. Never any of the conversation's text. */
 export interface CallInfo {
+  displayName?: string;
   at: string; pool: Pool; threadId: string; task: Task; offeringId: string;
   /** Kept with the ID, so history reads correctly after the model is gone. */
   label: string; endpointName: string; kind: "cloud" | "local";
@@ -1714,8 +1720,9 @@ export interface Message {
   from?: { kind: "routine"; schedule: string } | { kind: "lyrica" } | { kind: "watching"; told?: Told[] } | { kind: "wakeup"; setAt: string; dueAt?: string } | { kind: "user"; userId: string; name: string } | { kind: "parent"; threadId: string } | { kind: "thread"; threadId: string };
   parts: MessagePart[];
   createdAt: string;
-  /** The model that wrote an assistant message. */
+  /** The model that wrote an assistant message. Keep the ID for Regenerate with. */
   model?: string;
+  modelDisplayName?: string;
   /** A model that costs money wrote this turn because a free one earlier in the list couldn't: the line shown under its last reply. */
   paid?: string;
   error?: string;
@@ -2097,7 +2104,7 @@ export type ThreadEvent =
   | { type: "renamed" }
   | { type: "turn_start" }
   /** A new assistant message begins. */
-  | { type: "message_start"; model?: string }
+  | { type: "message_start"; model?: string; modelDisplayName?: string }
   | { type: "text"; delta: string }
   | { type: "thinking"; delta: string }
   /** The model has started writing a tool call: shown at once, its arguments filling in (`tool_args`) and final when it runs (`tool_start`). */
@@ -2235,6 +2242,7 @@ export interface PermissionRequest {
 // --- Subagents ---
 
 export interface SubagentRun {
+  displayName?: string;
   run: string;
   /** The subagent's thread, nested under this one. */
   thread: string;
@@ -2484,7 +2492,7 @@ export interface ModelCallFacts {
   from: string;
   since: string; until: string; pools: Pool[];
   models: {
-    offeringId: string; label: string; endpointName: string; kind: "cloud" | "local"; calls: number;
+    offeringId: string; label: string; displayName?: string; endpointName: string; kind: "cloud" | "local"; calls: number;
     /** Median of recorded pace.tokPerSec; absent when speedSamples is zero. */
     medianTokPerSec?: number; speedSamples: number;
     /** Median of recorded pace.promptTokPerSec; absent when promptSamples is zero. */

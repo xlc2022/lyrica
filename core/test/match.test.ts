@@ -10,6 +10,16 @@ const models = [
 const pick = (name: string) => { const m = matchModel(name, models); return "model" in m ? m.model.label : m.closest.map((x) => x.label); };
 
 describe("naming a model in plain words", () => {
+  it("finds a renamed model by either name and keeps the original identity for paid-model checks", () => {
+    const model = { id: "5", label: "router/Writing", originalLabel: "router/anthropic/claude-opus" };
+    for (const q of ["router/Writing", "Writing", "router/anthropic/claude-opus", "Claude Opus"]) {
+      expect(matchModel(q, [model])).toEqual({ model });
+    }
+    expect(namedOutright(model.originalLabel, [model])).toBe(true);
+    expect(singledOut("Please use Writing", model, [model])).toBe(true);
+    expect(singledOut("Please use Claude Opus", model, [model])).toBe(true);
+  });
+
   it("finds the one model a name fits", () => {
     expect(pick("gpu/qwen3.8-27b")).toBe("gpu/qwen3.8-27b");
     expect(pick("GPT-6.1-Sol")).toBe("chatgpt/gpt-6.1-sol");

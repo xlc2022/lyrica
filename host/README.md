@@ -485,10 +485,15 @@ to accept requests. **⋯** contains **Restart…** and **Sign out**.
 | Task | Location |
 | --- | --- |
 | Set the GPU's servers, reserve memory or exclude the GPU | **Overview → Edit** |
+| Rename a copy for all clients | **Text models → ⋯ → Rename…** |
 | Change placement, context length or batch size | **Text models → Settings** |
 | Check transfers or resume a download | **Downloads** |
 | View model use | **Usage** |
 | Revoke a pairing | **Lyrica servers** |
+
+A display name takes effect on the next refresh. It leaves the file,
+model ID and running server alone. Clear the field to restore the file
+name. Lyrica and Lyrica Local read the same name from the host.
 
 Model settings open with focus on **Close**. Escape returns to the
 model list. **Save** applies changes on the next load. For an active

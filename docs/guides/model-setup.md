@@ -4,6 +4,23 @@ Open **Models → Hosts and endpoints** to connect a server or provider.
 Use **Models → Tasks** to choose which model answers each request. For
 a machine running Lyrica's GPU software, see [Pair a model host](model-hosts.md#pair-it-with-lyrica).
 
+## Rename a model
+
+1. Open **Models → Text models** and expand the model. Search by file
+   name if the list shows an unfamiliar name.
+2. Find the copy on the endpoint you want and select **⋯ → Rename…**.
+3. Enter a **Display name** and select **Save**. To restore the original
+   name, clear the field and save.
+
+You can rename models on your own endpoints. Only an administrator
+can rename one on a shared endpoint. Everyone using that copy sees
+the new name. On a model host, the name also appears on the dashboard
+and in Lyrica Local after their next refresh.
+
+The file, API model ID and task assignments stay the same. Expand the
+row to see the original path and any link to a base model. A fine-tune
+keeps its own row.
+
 ## Presets and fallback
 
 Each user has a **General threads** column and a **Private threads**

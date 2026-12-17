@@ -380,7 +380,9 @@ pub fn ui(s: &mut Session, rt: &tokio::runtime::Runtime, waker: &Waker, ui: &mut
                 }
                 let choices = s.models(is_chat);
                 let label = match &current {
-                    Some(r) => format!("{} · {}", super::short(&r.model), s.host_name(&r.host)),
+                    Some(r) => {
+                        format!("{} · {}", super::model_label(entry.as_ref().unwrap_or(&Value::Null), &r.model), s.host_name(&r.host))
+                    }
                     None => "None".into(),
                 };
                 let shown = RichText::new(label).size(theme::META);

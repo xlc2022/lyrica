@@ -382,7 +382,7 @@ interface Capabilities { contextWindow?; tools?; vision?; embedding?; rerank?; i
                          transcribe?: boolean; speak?: { voices: Voice[]; instruct?: true }; useFor?: "fast" | "quality" | "both" }
 interface Voice { id; language }                             // language: a primary tag, "en" or "zh"
 interface Offering extends Capabilities {   // one model on one endpoint, with a permanent id
-  id; endpointId; modelId; manual: boolean;
+  id; endpointId; modelId; displayName?; manual: boolean;
   status: "listed" | "missing" | "gone"; missingSince?;      // gone: missing for GONE_DAYS (30)
   disabled?: true;                                           // switched off in its endpoint's list: only offerings(userId, endpointId) returns it
   digest?; identity?: ModelIdentity; downloaded?; size?; recipe?; separate?;   // reported by a host; useFor inherited from Capabilities
@@ -420,14 +420,14 @@ interface Need { tools?; tokens?; imageTier?: "fast" | "quality"; imageMask?; im
 interface Resolution { ref: { offeringId }; endpoint; offering; label; profile: string;   // the preset's name, or "Custom"
                        source: "thread" | "preset" | "column"; skipped: { label; reason }[]; remaining: number }
 interface Pace { promptTokens; readTokens?; outputTokens; window; ttftMs; genMs; processed }   // counts and times only; a request refused before it read anything isn't counted
-interface CallRecord { at; pool; threadId; task; offeringId; label; endpointName; kind; fallback?; note?; pace?: Pace; audioSeconds? }
+interface CallRecord { at; pool; threadId; task; offeringId; label; displayName?; endpointName; kind; fallback?; note?; pace?: Pace; audioSeconds? }
 interface AnswerSettings { temperature?; topP?; topK?; minP?; repeatPenalty?; presencePenalty?;
                            frequencyPenalty?; maxTokens?; seed?; stop?: string[];
                            voices?: Record<language, voiceId>; speed? }   // the last two for speak models
 type SettingSource = "shared" | "yours";                   // absent: the server's default
 type Hub = "huggingface" | "modelscope" | "civitai";
 interface ModelIdentity { basename?; sizeLabel?; finetune?; baseModels?: { name?; organization?; repoUrl? }[]; card?: { baseModel?: string[]; baseModelRelation? } }
-interface LibraryEntry { key; name; base?: { key; name }; starred; copies: { offeringId; label; rawName;
+interface LibraryEntry { key; name; defaultName?; base?: { key; name }; starred; copies: { offeringId; label; rawName; displayName?;
                          endpointId; endpointName; kind; shared; status; downloaded; capabilities; flagged?; size? }[] }
 type Use = { where: "preset"; presetId; name; task } | { where: "column"; column; task }
          | { where: "thread"; pool; threadId; task } | { where: "workflow"; name };
@@ -574,6 +574,8 @@ class Models {                                              // new Models(keyrin
   setOfferingSettings(actor, offeringId, change, scope: "shared" | "mine" = "mine")   // null clears a value
   // Library, tokens, downloads, delete
   textLibrary(userId, { search?, kind?, endpointId?, capability?, offset?, limit? }): { total; entries: LibraryEntry[] }
+  setDisplayName(actor, offeringId, displayName: string | null): Promise<void>
+  displayNames(userId)                          // current overrides by offering ID, original label and endpoint/model ID
   star(userId, offeringId, on) / starredIds(userId): Set<offeringId> / notThisModel(actor, offeringId, separate = true)
   hubTokens(userId): { hub; shared; last4 }[] / setHubToken(actor, hub, token, { shared? }) / removeHubToken(actor, hub, { shared? })
   hubFiles(actor, hostId, { source, repo, revision? }) / startDownload(actor, hostId, body) / downloads(actor, hostId) / cancelDownload(actor, hostId, downloadId)
@@ -2726,8 +2728,15 @@ interface ContextMeter { report(): ContextInfo | undefined; contextLines(): stri
       `HostUpdate` (`available`, `reason`, `state`, `tag`,
       `models`, `error`, `last`),
       `HostManage`, `DownloadInput`, `RecipeAction`, `RecipeCopyPlan`.
+    - `PUT offerings/:id/display-name` takes `{ displayName: string | null }`
+      from the owner or shared endpoint administrator. The trimmed name
+      is one line of up to 120 characters, unique on the endpoint.
+      Blank or null clears it. Host edits go through
+      `PUT /host/v1/models/display-name` and discovery. Other endpoints
+      keep it in `hand`. Messages and `message_start` may include
+      `modelDisplayName` alongside the provider's `model` ID.
     - **Offerings:** `PATCH`/`DELETE offerings/:id`; `POST …/replace`; `GET
-      …/same`; `GET`/`PUT …/settings`; `PUT …/star`; `PUT …/separate`; `POST
+      …/same`; `GET`/`PUT …/settings`; `PUT …/star`; `PUT …/display-name`; `PUT …/separate`; `POST
       …/delete-copy`; `GET`/`PUT …/serving`; `POST …/reload`; `POST
       …/lookup`. Types:
       `CapabilitiesChange`, `ReplaceInput`, `AnswerSettings`, `OfferingSettings`

@@ -5,7 +5,7 @@ import type { ContextAsk, ContextInfo, GpuWait, LiveCall, Making, Message, Messa
 export type LiveItem =
   | { role: "user"; text: string; afterN?: number }
   /** `error`: why this reply failed, shown under it as its stored copy shows it. */
-  | { role: "assistant"; model?: string; parts: MessagePart[]; error?: string }
+  | { role: "assistant"; model?: string; modelDisplayName?: string; parts: MessagePart[]; error?: string }
   /** Delivered into the thread, such as a background subagent run's result. */
   | { role: "notice"; text: string; status?: string; threads?: ThreadRef[]; told?: Told[] }
   /** The context window question, answered: `model`'s window set to `tokens`. Shown under the message it held until the turn is stored. */
@@ -133,7 +133,7 @@ export function liveReducer(s: Live, e: LiveAction): Live {
       return { ...s, busy: true, errors: [], offline: undefined };
     case "message_start":
       // A model answering (a retry that got through, say) means one can be reached.
-      return { ...s, offline: undefined, items: [...s.items, { role: "assistant", model: e.model, parts: [] }] };
+      return { ...s, offline: undefined, items: [...s.items, { role: "assistant", model: e.model, modelDisplayName: e.modelDisplayName, parts: [] }] };
     case "text":
     case "thinking":
       return withParts(s, (parts) => {

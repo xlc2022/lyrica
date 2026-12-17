@@ -38,7 +38,7 @@ const NO_FILTERS: Filters = { q: "", endpoint: "", vision: false, starred: false
 /** As the route's own search: the name, a raw name or a label; a copy on the endpoint, of the kind, that sees images. */
 function matches(e: Entry, f: Filters): boolean {
   const q = f.q.trim().toLowerCase();
-  if (q && !e.name.toLowerCase().includes(q) && !e.copies.some((c) => c.rawName.toLowerCase().includes(q) || c.label.toLowerCase().includes(q))) return false;
+  if (q && !e.name.toLowerCase().includes(q) && !e.defaultName?.toLowerCase().includes(q) && !e.copies.some((c) => c.rawName.toLowerCase().includes(q) || c.label.toLowerCase().includes(q))) return false;
   if (f.endpoint && !e.copies.some((c) => c.endpointId === f.endpoint)) return false;
   if (f.kind && !e.copies.some((c) => c.kind === f.kind)) return false;
   if (f.vision && !e.copies.some((c) => c.capabilities.vision)) return false;
@@ -134,7 +134,7 @@ export function TextModels({ ctx }: { ctx: MCtx }) {
     refresh, reveal, revealCopy: setPendingCopy,
     onSettings: (entry, copy) => {
       if (copy.capabilities.speak?.voices.length) {
-        setVoice(offerings.get(copy.offeringId) ?? { id: copy.offeringId, modelId: copy.rawName, label: copy.label, manual: false, status: copy.status, ...copy.capabilities });
+        setVoice(offerings.get(copy.offeringId) ?? { id: copy.offeringId, modelId: copy.rawName, displayName: copy.displayName, label: copy.label, manual: false, status: copy.status, ...copy.capabilities });
       } else setEditing({ entry, copy });
     },
     // Show the host’s preview and send it back when the user confirms.
@@ -233,11 +233,10 @@ const kindWords = (copies: Copy[]) => { const k = [...new Set(copies.map((c) => 
 /** One model: its star, its name with its pills and a facts line, opening in place to its copies. */
 function EntryRow({ L, e, open, busy, onStar, onToggle }: { L: Lib; e: Entry; open: boolean; busy: boolean; onStar: () => void; onToggle: () => void }) {
   const eps = [...new Set(e.copies.map((c) => c.endpointName))];
-  const pills = [...(e.base ? ["finetune"] : []), ...(e.copies.every((c) => c.status === "gone") ? ["gone"] : [])];
+  const gone = e.copies.every((c) => c.status === "gone");
   const facts = [
     kindWords(e.copies),
     plural(e.copies.length, "copy", "copies"),
-    e.base ? `built on ${e.base.name}` : null,
     <>{eps.slice(0, 3).join(", ")}{eps.length > 3 && <> and <span className="num">{eps.length - 3}</span> more</>}</>,
   ].filter(Boolean);
   return (
@@ -246,7 +245,7 @@ function EntryRow({ L, e, open, busy, onStar, onToggle }: { L: Lib; e: Entry; op
         <Icon name="star" />
       </button>
       <button type="button" className="lrow-main" aria-expanded={open} onClick={onToggle}>
-        <span className="name">{e.name}{pills.map((x) => <span key={x} className={`pill${x === "gone" ? " bad" : ""}`}>{x}</span>)}</span>
+        <span className="name">{e.name}{gone && <span className="pill bad">gone</span>}</span>
         <span className="meta">{facts.map((x, i) => <Fragment key={i}>{i > 0 && " · "}{x}</Fragment>)}</span>
         <Icon name="right" className="lchev" />
       </button>
@@ -260,6 +259,7 @@ function Detail({ L, e }: { L: Lib; e: Entry }) {
   const { ctx } = L;
   const userId = ctx.user.id;
   const [run, busy, error] = useAction();
+  const [renaming, setRenaming] = useState<Copy>();
   const differs = (f: (c: Copy) => unknown) => new Set(e.copies.map((c) => JSON.stringify(f(c) ?? null))).size > 1;
   const diffContext = differs((c) => c.capabilities.contextWindow), diffVision = differs((c) => !!c.capabilities.vision);
   const separate = (c: Copy, on: boolean) => run(async () => {
@@ -286,6 +286,7 @@ function Detail({ L, e }: { L: Lib; e: Entry }) {
               const own = canEdit(ctx, c);
               const host = L.onHost(c.endpointId);
               const menu = [
+                ...(own && (!host || c.status === "listed") ? [{ label: "Rename…", onPick: () => setRenaming(c) }] : []),
                 ...(e.copies.length > 1 && own ? [{ label: "Not this model", onPick: () => void separate(c, true) }] : []),
                 ...(host && own ? [{ label: "Delete from host…", danger: true, onPick: () => L.onDelete(e, c) }] : []),
               ];
@@ -294,12 +295,13 @@ function Detail({ L, e }: { L: Lib; e: Entry }) {
                 c.speed?.tokPerSec ? <><span className="num">{Math.round(c.speed.tokPerSec)}</span> tok/s</> : null,
                 L.offering(c.offeringId)?.price ? <Price m={L.offering(c.offeringId)!} /> : null,
                 L.offering(c.offeringId)?.retiresAt ? <Retires m={L.offering(c.offeringId)!} /> : null,
-                <button type="button" className="link sm" aria-label={`Settings for ${c.rawName} on ${c.endpointName}`} onClick={() => L.onSettings(e, c)}>Settings</button>,
+                <button type="button" className="link sm" aria-label={`Settings for ${c.displayName ?? c.rawName} on ${c.endpointName}`} onClick={() => L.onSettings(e, c)}>Settings</button>,
                 c.flagged ? <span className="warn-text" title={c.flagged}>the file records no finetune, but its name suggests one</span> : null,
               ].filter(Boolean);
               return (
                 <tr key={c.offeringId} data-offering={c.offeringId}>
                   <td className="copy">
+                    {c.displayName && c.displayName !== e.name && <strong>{c.displayName}</strong>}
                     <div className="copy-name">
                       <ModelLabel model={c.rawName} endpoint={c.endpointName} raw /> <Kind kind={c.kind} />
                       {c.status !== "listed" && <span className={`pill ${c.status === "gone" ? "bad" : "warn"}`}>{c.status}</span>}
@@ -310,7 +312,7 @@ function Detail({ L, e }: { L: Lib; e: Entry }) {
                   <td className={diffVision ? "differs" : undefined} data-h="Vision">{c.capabilities.vision ? "yes" : "no"}</td>
                   <td className="act">
                     {menu.length > 0 && <div className="octl">
-                      <RowMenu label={`Actions for ${c.rawName} on ${c.endpointName}`} items={menu} />
+                      <RowMenu label={`Actions for ${c.displayName ?? c.rawName} on ${c.endpointName}`} items={menu} />
                     </div>}
                   </td>
                 </tr>
@@ -320,6 +322,7 @@ function Detail({ L, e }: { L: Lib; e: Entry }) {
         </table>
       </div>
       <ErrorText error={error} />
+      {renaming && <RenameDialog L={L} copy={renaming} original={e.defaultName ?? e.name} onClose={() => setRenaming(undefined)} />}
       {isSeparate ? (
         <p className="meta">{from ? `Separated from ${from}` : "Separated"} · <button type="button" className="link" disabled={busy || !canEdit(ctx, only!)} onClick={() => void separate(only!, false)}>Undo</button></p>
       ) : e.base ? (
@@ -331,15 +334,46 @@ function Detail({ L, e }: { L: Lib; e: Entry }) {
   );
 }
 
+function RenameDialog({ L, copy, original, onClose }: { L: Lib; copy: Copy; original: string; onClose: () => void }) {
+  const [name, setName] = useState(copy.displayName ?? "");
+  const [run, busy, error] = useAction();
+  const host = L.onHost(copy.endpointId);
+  const save = () => void run(async () => {
+    await put(u(L.ctx.user.id, "offerings", copy.offeringId, "display-name"), { displayName: name.trim() || null });
+    L.ctx.models.reload();
+    await L.refresh();
+    L.revealCopy(copy.offeringId);
+    onClose();
+  });
+  return (
+    <Dialog labelledBy="rename-copy-title" onCancel={onClose} onSubmit={save}>
+      <h2 id="rename-copy-title">Rename model</h2>
+      <label className="field">Display name
+        <input autoFocus maxLength={120} value={name} placeholder={original} onChange={(e) => setName(e.target.value)} />
+      </label>
+      <p className="cap">
+        {(host || copy.shared) && <>Everyone using {copy.endpointName} will see this name. </>}
+        Clear the field to restore the original name.
+      </p>
+      <p className="cap"><code>{copy.rawName}</code></p>
+      <ErrorText error={error} />
+      <div className="dlg-actions">
+        <button type="button" onClick={onClose}>Cancel</button>
+        <button type="submit" className="primary" disabled={busy || name.trim() === (copy.displayName ?? "")}>Save</button>
+      </div>
+    </Dialog>
+  );
+}
+
 /** Delete from host…: what goes, what it frees, and which lists skip it from now on. */
 function DeleteDialog({ ctx, entry, copy, usedIn, folder, files, loaded, busy, working, onConfirm, onCancel }: {
   ctx: MCtx; entry: Entry; copy: Copy; usedIn: ModelUse[]; folder?: string; files: NonNullable<DeleteCopy["files"]>; loaded: boolean; busy: boolean; working: boolean; onConfirm: () => void; onCancel: () => void;
 }) {
   const bytes = files.length ? files.reduce((n, f) => n + f.size, 0) : copy.size;
-  if (working) return <DeletingDialog title={`Deleting ${entry.name} from ${copy.endpointName}`} onClose={onCancel} />;
+  if (working) return <DeletingDialog title={`Deleting ${copy.displayName ?? entry.name} from ${copy.endpointName}`} onClose={onCancel} />;
   return (
     <Dialog labelledBy="delete-copy-title" onCancel={onCancel} onSubmit={onConfirm}>
-      <h2 id="delete-copy-title">Delete {entry.name} from {copy.endpointName}?</h2>
+      <h2 id="delete-copy-title">Delete {copy.displayName ?? entry.name} from {copy.endpointName}?</h2>
       <p>
         {files.length > 1 ? <><span className="num">{files.length}</span> files are</> : <><code>{files[0]?.path ?? copy.rawName}</code> is</>} deleted
         from the host{bytes ? <>, which frees <span className="num">{gb(bytes)}</span> GB</> : null}.
@@ -681,7 +715,7 @@ function CopyDrawer({ ctx, entry, copy, onClose, onSaved }: { ctx: MCtx; entry: 
     }
     if (pinChanged) await post(u(userId, "hosts", copy.endpointId, "manage"), { method: "POST", path: "/host/v1/models/pin", body: { model: copy.rawName, pinned: pin } });
     if (reload) await post(u(userId, "offerings", id, "reload"));
-    onSaved(reload ? `Saved. Reloading ${entry.name} with the new settings.` : "Saved.");
+    onSaved(reload ? `Saved. Reloading ${copy.displayName ?? entry.name} with the new settings.` : "Saved.");
   });
   const changed = samplingChanged || servingChanged || pinChanged;
   const serveOwn = own && !!sv;
@@ -892,9 +926,9 @@ function CopyDrawer({ ctx, entry, copy, onClose, onSaved }: { ctx: MCtx; entry: 
   </>;
 
   return (
-    <aside ref={ref} tabIndex={-1} className="drawer copy-drawer" aria-label={`Settings for ${entry.name}`}>
+    <aside ref={ref} tabIndex={-1} className="drawer copy-drawer" aria-label={`Settings for ${copy.displayName ?? entry.name}`}>
       <div className="drawer-head">
-        <div className="copy-title"><h2>{entry.name}</h2><span className="cap">{copy.endpointName} <Kind kind={copy.kind} /> · <code>{copy.rawName}</code></span></div>
+        <div className="copy-title"><h2>{copy.displayName ?? entry.name}</h2><span className="cap">{copy.endpointName} <Kind kind={copy.kind} /> · <code>{copy.rawName}</code></span></div>
         <DrawerClose onClose={onClose} />
       </div>
       <div className="drawer-body">

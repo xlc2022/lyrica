@@ -87,7 +87,7 @@ export function commandList(env: CommandEnv): Command[] {
       tip: "Contents of the context window.", run: () => { env.openContext!(); return ""; },
     },
     {
-      name: "model", arg: "[name]", label: "Conversation", value: current.modelId ? shortModel(current.modelId) : current.name, bare: "run",
+      name: "model", arg: "[name]", label: "Conversation", value: current.modelId && current.name === current.modelId ? shortModel(current.modelId) : current.name ?? current.modelId, bare: "run",
       tip: "Conversation model for this thread. A name picks the first match.",
       choices: models,
       run: async (arg) => {

@@ -338,6 +338,21 @@ describe("routing /v1 to the model servers", () => {
     expect(status).toBe(403);
   });
 
+  it("shares display names without changing the inference ID or requiring a reload", async () => {
+    const s = await stack();
+    const pinned = await paired(s);
+    const model = "lyrica/huggingface/Qwen/Qwen3-8B-GGUF/Qwen3-8B-Q4_K_M.gguf";
+    const auth = { port: s.tls, identity: s.me, pinned };
+    const put = (displayName: unknown) => call({ ...auth, path: "/host/v1/models/display-name", method: "PUT", body: { model, displayName } });
+    const read = async () => (await call({ ...auth, path: "/host/v1/models" })).body.models.find((m: { id: string }) => m.id === model);
+    const original = await read();
+    expect((await put("  Qwen at home  ")).status).toBe(200);
+    expect(await read()).toEqual({ ...original, displayName: "Qwen at home" });
+    for (const invalid of [true, "a".repeat(121), "two\nlines", "shared/embed-Q8_0.gguf"]) expect((await put(invalid)).status).toBe(400);
+    expect((await put(null)).status).toBe(200);
+    expect(await read()).toEqual(original);
+  });
+
   it("saves a model's settings, refuses an impossible placement, and applies them on Reload", async () => {
     const s = await stack();
     const pinned = await paired(s);

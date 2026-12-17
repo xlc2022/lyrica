@@ -317,6 +317,7 @@ Used by Lyrica Local (`GET /host/v1/models`).
   ```json
   {
     "id": "lyrica/huggingface/Qwen/Qwen3-8B-GGUF/Qwen3-8B-Q4_K_M.gguf",
+    "displayName": "Qwen 3 8B",
     "kind": "chat",
     "server": "llamacpp",
     "format": "gguf",
@@ -343,6 +344,9 @@ Used by Lyrica Local (`GET /host/v1/models`).
   }
   ```
 
+  - `displayName` is optional. Use it for display and search. Keep `id`
+    for settings, file operations and inference. Loaded entries in GPU
+    and RAM status expose the current name as `name`.
   - `server`: `llamacpp` (GGUF), `vllm` (a safetensors folder with a
     `config.json`) or `speech` (a voice model: see below). `engine`:
     `maya` on a `llamacpp` model Maya
@@ -441,6 +445,11 @@ Used by Lyrica Local (`GET /host/v1/models`).
     with (keyed like `0`, `0+1:1,1` or `2@0.4`, with `/moe12` or `/ngl40`
     when part of it is in system RAM). Saving its settings
     forgets these, and it is measured again at its next load.
+- `PUT /host/v1/models/display-name` saves a name for all clients of
+  the host. Send `{ "model": "<id>", "displayName": "Qwen 3 8B" }`.
+  Use one line of up to 120 characters. A name already in use by
+  another model on the host is refused. A blank string or `null`
+  clears it. Returns `{ "ok": true }` without a reload.
 - `POST /host/v1/scan`: reads the models folder again (text models and image
   parts). Returns `{ "models": 12, "parts": 30, "proposals": 2 }`. The host
   also scans at start and after each download.
@@ -824,8 +833,9 @@ to 8 extra ones on other drives (`/models-extra/<n>`) as one
 
 ### Usage
 
-`GET /host/v1/usage`: counts since the host first started, per model. Never
-prompts, results or who asked.
+`GET /host/v1/usage`: counts since the host first started, per model.
+Renamed models include `displayName` alongside the original `id`. The
+counts exclude prompts, results and who asked.
 
 ```json
 { "since": "2026-10-01T00:00:00Z",

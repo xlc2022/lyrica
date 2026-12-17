@@ -51,6 +51,51 @@ describe("the text library", () => {
     expect(abl.base).toEqual({ key: "name:qwen3-8b", name: "qwen3-8b" });
   });
 
+  it("shares a copy's display name, preserving its ID, grouping and original lookup", async () => {
+    const s = await setup();
+    const o = s.offering("Coder-Q4_K_M.gguf");
+    const before = s.models.textLibrary(s.bob.id, { search: "coder" }).entries[0]!;
+    await expect(s.models.setDisplayName(s.bob, o.id, "Oops")).rejects.toThrow(Forbidden);
+    await expect(s.models.setDisplayName(s.ada, o.id, "bad\nname")).rejects.toThrow();
+    await s.models.setDisplayName(s.ada, o.id, "  Work Coder  ");
+    await s.models.discover(s.ada, s.bigEp.id);
+    const label = s.models.label(s.bob.id, o.id)!;
+    expect(label).toMatch(/blackwell\/Work Coder$/);
+    for (const name of [label, before.copies[0]!.label]) expect(s.models.find(s.bob.id, name)).toEqual({ offeringId: o.id });
+    for (const search of ["Work Cod", before.name, o.modelId]) {
+      expect(s.models.textLibrary(s.bob.id, { search }).entries).toMatchObject([{
+        name: "Work Coder", key: before.key, base: before.base,
+        copies: [{ displayName: "Work Coder", rawName: o.modelId, offeringId: o.id }],
+      }]);
+    }
+    await s.models.setDisplayName(s.ada, o.id, null);
+    expect(s.models.textLibrary(s.bob.id, { search: "coder" }).entries).toEqual([before]);
+  });
+
+  it("keeps personal names through discovery and applies them to prior calls without splitting usage", async () => {
+    const s = await setup();
+    const id = s.localRef.offeringId;
+    const turn = () => {
+      const resolution = s.models.resolve("chat", s.ctx({ overrides: { chat: [s.localRef] } }));
+      s.models.recordCall(s.ada.id, { pool: "general", threadId: "test", task: "chat", resolution });
+      s.models.recordPace(s.ada.id, "test", { promptTokens: 3, outputTokens: 2, window: 64, ttftMs: 1, genMs: 1, processed: 3 });
+      return resolution;
+    };
+    const before = turn();
+    await expect(s.models.setDisplayName(s.bob, id, "someone else's model")).rejects.toThrow(NoModel);
+    await s.models.setDisplayName(s.ada, id, "Work / Qwen");
+    await s.models.discover(s.ada, s.gpu.id);
+    const after = turn();
+    expect(after.offering.modelId).toBe(before.offering.modelId);
+    expect(after.label).toBe("gpu/Work / Qwen");
+    const calls = (q: string) => s.models.callHistory(s.ada.id, { pools: ["general"], q, offset: 0, limit: 5 });
+    expect(calls("Work")).toMatchObject({ total: 2, entries: [{ label: after.label }, { label: after.label }] });
+    expect(calls(before.offering.modelId).total).toBe(2);
+    expect(s.models.usage(s.ada.id, "general", ["test"])).toMatchObject([{ label: after.label, tokens: 10 }]);
+    await s.models.setDisplayName(s.ada, id, "");
+    expect(s.models.recentCalls(s.ada.id).map((c) => c.label)).toEqual([before.label, before.label]);
+  });
+
   it("moves a copy out with Not this model (an administrator for a shared endpoint), and searches, filters, stars and pages", async () => {
     const s = await setup();
     const odd = s.offering("odd-name.gguf");

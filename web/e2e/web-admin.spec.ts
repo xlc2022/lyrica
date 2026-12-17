@@ -4670,6 +4670,74 @@ test("the model host drawer takes keyboard focus and saves a model's context and
   expect(writes).toEqual(["/host/v1/models/settings", "/host/v1/models/reload"]);
 });
 
+test("a model display name follows its copy and the relationship stays inside details", async ({ page, baseURL }) => {
+  const userId = await enter(page, baseURL!);
+  const modelId = "lyrica/Qwen3.6-35B-A3B-HauhauCS/Qwen3.6-35B-A3B-HauhauCS-Aggressive-Q8_K_P.gguf";
+  const model = { id: "off-qwen", modelId, status: "listed", displayName: null as string | null };
+  const original = "kl0.0764-35b-a3b-3ref";
+  await fakeHost(page, [], [model]);
+  await page.route(/\/api\/u\/[^/]+\/library\/text(\?.*)?$/, async (route) => {
+    const real = await (await fetchReal(route)).json();
+    real.entries.unshift({ key: "tune", name: model.displayName ?? original, defaultName: original, starred: false,
+      base: { key: "qwen", name: "Qwen3.6 35B" },
+      copies: [{ ...real.entries[0].copies[0], kind: "local", shared: true, offeringId: model.id, label: "box/" + (model.displayName ?? modelId),
+        displayName: model.displayName, rawName: modelId, endpointId: "ep-box", endpointName: "box", capabilities: { vision: true, contextWindow: 262144 } }] });
+    real.total++;
+    await route.fulfill({ json: real });
+  });
+  await page.route("**/offerings/off-qwen/display-name", (route) => {
+    expect(route.request().method()).toBe("PUT");
+    model.displayName = route.request().postDataJSON().displayName;
+    return route.fulfill({ json: { ok: true } });
+  });
+  await page.goto(`/#/u/${userId}/models/text`);
+  const row = page.locator('[data-entry="tune"]');
+  await expect(row).toContainText(original);
+  await expect(row).not.toContainText(/finetune|built on/i);
+  await row.locator(".lrow-main").click();
+  await expect(row).toContainText("Finetune of Qwen3.6 35B");
+  const rename = async (name: string) => {
+    await row.getByRole("button", { name: /^Actions for/ }).click();
+    await page.getByText("Rename…", { exact: true }).click();
+    const dialog = page.getByRole("dialog", { name: "Rename model" });
+    await expect(dialog).toContainText("Everyone using box");
+    await dialog.getByLabel("Display name").fill(name);
+    await noHorizontalScroll(page);
+    if (name && process.env.SCREENSHOTS) await page.screenshot({ path: `${process.env.SCREENSHOTS}/rename-${page.viewportSize()!.width}.png`, scale: "css" });
+    await dialog.getByRole("button", { name: "Save" }).click();
+    await expect(row.locator(".lrow-main")).toContainText(name || original);
+    await expect(row.locator(".copy")).toContainText(modelId);
+  };
+  await rename("Qwen 3.6 35B · HauhauCS");
+  await noHorizontalScroll(page);
+  if (process.env.SCREENSHOTS) await page.screenshot({ path: `${process.env.SCREENSHOTS}/named-${page.viewportSize()!.width}.png`, scale: "css" });
+  await rename("");
+  expect(model.displayName).toBeNull();
+});
+
+test("the host dashboard renames a loaded model without reloading it", async ({ page }) => {
+  const id = "my-folder/qwen-3ref.gguf";
+  const model = { id, server: "llamacpp", kind: "chat", size: 2 ** 33, state: "loaded", placement: { mode: "auto" }, displayName: undefined as string | undefined };
+  const writes = await serveDashboard(page, { "/host/v1/models": { models: [model] } });
+  await page.route("https://host.test/host/v1/models/display-name", (route) => {
+    expect(route.request().postDataJSON()).toEqual({ model: id, displayName: "Qwen / Work" });
+    model.displayName = "Qwen / Work";
+    return route.fulfill({ json: { ok: true } });
+  });
+  await page.goto("https://host.test/#text");
+  await page.getByRole("button", { name: "More for qwen-3ref" }).click();
+  await page.getByRole("menuitem", { name: "Rename…" }).click();
+  const drawer = page.getByRole("dialog", { name: "Rename model" });
+  await expect(drawer).toContainText(id);
+  await drawer.getByLabel("Display name").fill("Qwen / Work");
+  await noHorizontalScroll(page);
+  if (process.env.SCREENSHOTS) await page.screenshot({ path: `${process.env.SCREENSHOTS}/host-rename-${page.viewportSize()!.width}.png`, scale: "css" });
+  await drawer.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(page.getByRole("button", { name: "More for Qwen / Work" })).toBeVisible();
+  await expect(page.getByText("Qwen / Work", { exact: true })).toHaveAttribute("title", id);
+  expect(writes).toEqual([]);
+});
+
 test("deleting a copy in Lyrica shows the work in its dialog, which Close hides while the delete goes on", async ({ page, baseURL }) => {
   const userId = await enter(page, baseURL!);
   const models = [{ id: "off-atlas", modelId: "Atlas.gguf", status: "listed", downloaded: true }];

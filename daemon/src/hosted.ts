@@ -1819,7 +1819,12 @@ export class HostedThread {
     if (d && !d.accepted && e.type !== "auto_retry_start") { d.events.push(e); return; }
     switch (e.type) {
       case "message_start": {
-        if (e.message.role === "assistant") { this.limitCut = undefined; this.emit({ type: "message_start", model: e.message.model }); }
+        if (e.message.role === "assistant") {
+          this.limitCut = undefined;
+          const { model, provider } = e.message;
+          const modelDisplayName = this.o.models.displayNames(this.userId).byModel.get(provider + "/" + model);
+          this.emit({ type: "message_start", model, ...(modelDisplayName ? { modelDisplayName } : {}) });
+        }
         if (e.message.role === "user") this.took(textOf(e.message.content));
         break;
       }

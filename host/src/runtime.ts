@@ -277,10 +277,30 @@ export class Runtime {
     if (pathname === "/host/v1/usage" && method === "GET") {
       this.flush();
       const s = this.state.get();
-      sendJson(res, 200, { since: s.usageSince, models: Object.entries(s.usage).map(([id, u]) => ({ id, ...u })) });
+      sendJson(res, 200, { since: s.usageSince, models: Object.entries(s.usage).map(([id, u]) => ({ id, ...u, displayName: s.displayNames?.[id] })) });
       return true;
     }
     const s = this.scheduler;
+    if (pathname === "/host/v1/models/display-name" && method === "PUT") {
+      const body = await readJson(req);
+      onlyFields(body, ["model", "displayName"]);
+      const { id } = this.find(body.model);
+      const value = body.displayName;
+      if (value !== null && (typeof value !== "string" || /[\p{Cc}\p{Zl}\p{Zp}]/u.test(value) || value.trim().length > 120)) {
+        throw invalid("Use a single line of up to 120 characters for the display name.");
+      }
+      const name = value?.trim();
+      this.state.update((state) => {
+        const names = state.displayNames ?? {};
+        if (name && this.models.some((m) => m.id !== id && (m.id === name || names[m.id] === name))) {
+          throw invalid("Another model on this host already uses that name.");
+        }
+        if (name && name !== id) state.displayNames = { ...names, [id]: name };
+        else delete names[id];
+      });
+      sendJson(res, 200, { ok: true });
+      return true;
+    }
     if (pathname === "/host/v1/models/settings" && method === "GET") {
       const model = this.find(new URL(req.url ?? "/", "http://host").searchParams.get("model"));
       sendJson(res, 200, this.servingEntry(model));
@@ -447,6 +467,7 @@ export class Runtime {
     const folder = m.format !== "gguf" ? [...this.record.values()].find((r) => r.path.startsWith(`${m.id}/`)) : undefined;
     return {
       id: m.id,
+      ...(s.displayNames?.[m.id] ? { displayName: s.displayNames[m.id] } : {}),
       kind: m.kind,
       server: m.server,
       // The models folder that holds it, by name (folders.ts).

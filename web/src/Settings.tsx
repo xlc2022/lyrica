@@ -58,7 +58,7 @@ export function ModelBadge({ base, settings, onChange, readOnly, opener }: {
   const label = (
     <>
       <span className={`k ${chat.kind ?? ""}`}>{chat.kind ?? "no model"}</span>
-      <span className="name">{chat.model ? (chat.modelId ? <ModelLabel model={chat.modelId} endpoint={chat.endpointName ?? ""} /> : named(chat)) : "Choose a model"}</span>
+      <span className="name">{chat.model ? (chat.modelId ? <ModelLabel model={chat.name ?? chat.modelId} id={chat.name && chat.name !== chat.modelId ? chat.modelId : undefined} endpoint={chat.endpointName ?? ""} /> : named(chat)) : "Choose a model"}</span>
       {chat.problem && <span className="warn" title={chat.problem}> ⚠</span>}
     </>
   );
@@ -66,7 +66,7 @@ export function ModelBadge({ base, settings, onChange, readOnly, opener }: {
   return (
     <span className="picker-anchor" ref={anchor}>
       <button ref={button} type="button" className="badge model" data-kind={chat.kind} aria-haspopup="dialog" aria-expanded={open}
-        aria-label={`Model: ${chat.model ? (chat.modelId ? `${chat.modelId}, ${chat.kind}, ${chat.endpointName}` : named(chat)) : "none"}. Change`}
+        aria-label={`Model: ${chat.model ? (chat.modelId ? `${chat.name ?? chat.modelId}, ${chat.kind}, ${chat.endpointName}` : named(chat)) : "none"}. Change`}
         onClick={() => setOpen(!open)}>{label}</button>
       {open && <ModelPicker base={base} settings={settings} task={task} onChange={(s) => { onChange(s); setOpen(false); }}
         onEscape={() => { close(); button.current?.focus(); }} />}
@@ -108,7 +108,7 @@ function ModelPicker({ base, settings, task, onChange, onEscape }: {
             const on = current.source === "thread" && refKey(current.model) === refKey(ref_);
             return (
               <button key={m.id} type="button" className="picker-item" aria-pressed={on} disabled={busy} onClick={() => choose(ref_)}>
-                <ModelLabel model={modelName(m)} endpoint={ep.name} />{on && <Icon name="check" />}
+                <ModelLabel model={m} endpoint={ep.name} />{on && <Icon name="check" />}
               </button>
             );
           })}
@@ -222,7 +222,7 @@ export function SettingsDrawer({ ctx, base, summary, settings, machines, onSetti
       <div key={task} className="speak">
         <div className="inline speak-row">
           {select}
-          <button ref={voiceLink} type="button" className="link sm" aria-label={`${speaking.modelId} settings`} onClick={() => setVoice(speaking)}>Settings</button>
+          <button ref={voiceLink} type="button" className="link sm" aria-label={`${modelName(speaking)} settings`} onClick={() => setVoice(speaking)}>Settings</button>
         </div>
         <VoicePick userId={userId} model={speaking} allowed={settings.allowed} read={voiceRead}
           onModel={(id) => change({ models: { "speech.speak": { offeringId: id } } })} />
@@ -364,7 +364,7 @@ export function TaskSelect({ task, label, value, allowed, onChange }: {
         <option value="">Preset ({fromPreset})</option>
         {allowed.filter((ep) => ep.models.some((m) => fits(task, m))).map((ep) => (
           <optgroup key={ep.id} label={`${ep.name} (${ep.kind})`}>
-            {ep.models.filter((m) => fits(task, m)).map((m) => <option key={m.id} value={m.id}>{ep.kind} · {shortModel(modelName(m))} · {ep.name}</option>)}
+            {ep.models.filter((m) => fits(task, m)).map((m) => <option key={m.id} value={m.id}>{ep.kind} · {shortModel(m)} · {ep.name}</option>)}
           </optgroup>
         ))}
         {/* A thread choice that is no longer allowed still shows, so the select says what's set. */}
@@ -400,7 +400,7 @@ function VoicePick({ userId, model, allowed, read, onModel }: {
   if (everyLanguage(model)) {
     const others = allowed.flatMap((ep) => ep.models).filter((m) => m.id !== model.id && everyLanguage(m));
     // Named as in the Read aloud select: the model, then its endpoint.
-    const where = (m: OfferingInfo) => `${shortModel(modelName(m))} · ${allowed.find((ep) => ep.models.includes(m))?.name ?? ""}`;
+    const where = (m: OfferingInfo) => `${shortModel(m)} · ${allowed.find((ep) => ep.models.includes(m))?.name ?? ""}`;
     const current = languages.every((l) => chosen[l] === chosen[languages[0]!]) ? chosen[languages[0]!] ?? "" : "";
     const pick = (value: string) => run(async () => {
       const [id, voice] = [value.slice(0, value.indexOf("|")), value.slice(value.indexOf("|") + 1)];

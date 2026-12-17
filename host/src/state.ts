@@ -48,6 +48,8 @@ export interface HostState {
   gpuSettings: Record<number, GpuSettings>;
   /** Model ID → its placement and serving settings; a model not listed is Auto with defaults. */
   models: Record<string, ModelSettings>;
+  /** Library labels, independent of serving settings and the IDs sent to engines. */
+  displayNames?: Record<string, string>;
   /** Model ID → what its publisher's card recommends, from a download or a Look up. */
   recommended: Record<string, Recommended>;
   /** Model IDs kept loaded. */
