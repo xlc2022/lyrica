@@ -121,10 +121,13 @@ export const TEXT_STARTERS: TextStarter[] = [
     repo: "unsloth/GLM-5.3-GGUF", revision: "346b3591c7f28d1a23716f97a065ecf12ec14771",
     files: [1, 2, 3, 4, 5, 6].map((n) => `UD-IQ2_M/GLM-5.3-UD-IQ2_M-0000${n}-of-00006.gguf`),
     size: 9_428_677 + 49_223_976_800 + 3 * 49_143_176_640 + 41_914_650_304, needs: 244 * GiB },
-  { id: "deepseek-v4-flash", model: "lyrica/huggingface/unsloth/DeepSeek-V4-Flash-GGUF/UD-Q4_K_XL/DeepSeek-V4-Flash-UD-Q4_K_XL-00001-of-00005.gguf", name: "DeepSeek V4 Flash", kind: "chat", server: "llamacpp",
-    repo: "unsloth/DeepSeek-V4-Flash-GGUF", revision: "e3aa0d6a5fa4f820d9e132ac1fd1d01e1b2b49e0",
-    files: [1, 2, 3, 4, 5].map((n) => `UD-Q4_K_XL/DeepSeek-V4-Flash-UD-Q4_K_XL-0000${n}-of-00005.gguf`),
-    size: 155_095_840_320, needs: 168 * GiB },
+  // Project Maya's tools/ds4/download_1214.json pins these six shards. The last two hold Q6_K Engram tables
+  // read from SSD. Allow 150 GiB for 149.3 GB of weights, the 256K cache and working space. Text only.
+  { id: "deepseek-v4.1-flash-1214-maya-s", name: "DeepSeek V4.1 Flash 1214 Maya-S", kind: "chat", server: "llamacpp", engine: "maya",
+    repo: "peasantsmith/DeepSeek-V4.1-Flash-1214-Maya-GGUF", revision: "318f8d53de5c915e23bdbf1c9cb1d5e7336a256e",
+    model: "lyrica/huggingface/peasantsmith/DeepSeek-V4.1-Flash-1214-Maya-GGUF/Maya-S/DeepSeek-V4.1-Flash-1214-Maya-S-IQ2_XXS-00001-of-00006.gguf",
+    files: [1, 2, 3, 4, 5, 6].map((n) => `Maya-S/DeepSeek-V4.1-Flash-1214-Maya-S-IQ2_XXS-0000${n}-of-00006.gguf`),
+    size: 47_502_366_464 + 47_964_269_056 + 47_955_645_344 + 5_893_087_808 + 80_641_295_472 + 80_643_503_412, needs: 150 * GiB },
   { id: "qwen3.5-9b", model: "lyrica/huggingface/unsloth/Qwen3.5-9B-GGUF/Qwen3.5-9B-Q4_K_M.gguf", name: "Qwen3.5 9B", variantOf: "Qwen3.5", variant: "9B", kind: "chat", server: "llamacpp",
     repo: "unsloth/Qwen3.5-9B-GGUF", revision: "3885219b6810b007914f3a7950a8d1b469d598a5", files: ["Qwen3.5-9B-Q4_K_M.gguf", "mmproj-F16.gguf"],
     size: 5_680_522_464 + 918_166_080, needs: 8 * GiB },

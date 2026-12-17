@@ -210,7 +210,7 @@ and the model name for each pool.
 
 ### Use a separate vision model
 
-A chat model that cannot see images (for example, DeepSeek V4 Flash) gets
+A chat model that cannot see images (for example, DeepSeek V4.1 Flash 1214 Maya-S) gets
 the **look** tool. The tool shows images, clip stills and screenshots to
 the first model in the **Look at images** row of Models, Tasks. It gives
 the words of that model back to the chat model.

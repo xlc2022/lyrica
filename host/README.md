@@ -278,8 +278,17 @@ together.
 ### Project Maya
 
 This is optional, for DeepSeek V4.1 Flash, GLM-5.3 (744B) and GLM-5.3-Flash
-on NVIDIA cards (`docs/briefs/maya-engine.md`). Its starters are "GLM 5.3
-Flash Maya-L" (Maya's largest quant of GLM-5.3-Flash, 156.3 GB, which two
+on NVIDIA cards ([engine notes](../docs/briefs/maya-engine.md)).
+
+**DeepSeek V4.1 Flash 1214 Maya-S** is a text-only starter. Its six
+[GGUF files](https://huggingface.co/peasantsmith/DeepSeek-V4.1-Flash-1214-Maya-GGUF/tree/318f8d53de5c915e23bdbf1c9cb1d5e7336a256e/Maya-S)
+total 310.6 GB (289.3 GiB). Choose a folder on a fast SSD. Maya reads
+the last two files, the 161.3 GB Engram tables, as needed. The starter
+estimates 150 GiB for the other four files, the 256K context cache and
+working space. Two 96 GiB cards should hold those weights. Allow more
+memory for longer contexts or simultaneous requests.
+
+The GLM starters are "GLM 5.3 Flash Maya-L" (Maya's largest quant of GLM-5.3-Flash, 156.3 GB, which two
 96 GB cards hold whole) and "GLM 5.3", in two
 variants: Maya-XS (Maya's own quant, 170.0 GB) and IQ2_M (unsloth's,
 238.6 GB, closer to the original). On two 96 GB cards Maya-XS stays in
@@ -298,7 +307,7 @@ slower.
 
 **The image.** The host builds it from the Dockerfile of
 [mw00/project-maya](https://github.com/mw00/project-maya), pinned to one
-commit (v1.2.16), for the GPUs of this host. The image runs below
+commit (v1.2.21), for the GPUs of this host. The image runs below
 `vllm/supervisor.py` (`ENGINE=maya`): models network, no logs, no core
 dumps, the savings ledger off (`MAYA_SAVINGS_PATH=off`) and no update check.
 
@@ -528,7 +537,7 @@ a model. The host and Lyrica use the same
 | GLM 5.3 Flash Q4 | UD-Q4_K_XL in six parts, approximately 201 GB, for two 96 GB GPUs with a system RAM allowance. |
 | GLM 5.3 Flash Maya-L | The largest quant of Project Maya, in four parts, approximately 156 GB, text only, for two 96 GB GPUs. It is listed only where Maya runs. |
 | GLM 5.3 Maya-XS and IQ2_M | GLM-5.3 (744B): the own quant of Project Maya in four parts, approximately 170 GB, and the UD-IQ2_M of Unsloth in six parts, approximately 239 GB, text only. They are listed only where Maya runs. IQ2_M keeps part of its experts in the RAM of Maya. |
-| DeepSeek V4 Flash | The UD-Q4_K_XL of Unsloth in five parts, approximately 155 GB, text only, for two 96 GB GPUs. |
+| DeepSeek V4.1 Flash 1214 Maya-S | [Project Maya](#project-maya) only. Six parts, 310.6 GB on SSD, text and tools. |
 | Qwen3.5 9B | Q4_K_M with its projector. |
 | Qwen3.5 4B and 2B | Q4_K_M with their projectors, for Look at images. |
 | Qwen3 Embedding 0.6B | Q8_0. |
@@ -539,8 +548,9 @@ Only the starters that the servers of the host run are listed, on a GPU or
 on the CPU. A starter that is too large says so:
 
 - For llama.cpp, it is too large for all the GPUs that permit it together,
-  because llama.cpp divides a model across them. This also applies to
-  Maya.
+  because llama.cpp divides a model across them. The system RAM allowance
+  can hold part of the model.
+- Maya checks the GPUs and system RAM together. It manages RAM separately.
 - For the other servers, it is too large for each one of them.
 
 ## The models folder

@@ -47,6 +47,24 @@ describe("text starters", () => {
     expect(small.get("glm-5.3-iq2-m")!.fits).toBe("too_big");
   });
 
+  it("offers the 1214 Maya-S split only with Maya and keeps the SSD tables out of the memory estimate", () => {
+    const id = "deepseek-v4.1-flash-1214-maya-s";
+    expect(TEXT_STARTERS.filter((s) => s.name.startsWith("DeepSeek")).map((s) => s.id)).toEqual([id]);
+    const two = host({ gpus: [gpu(96), gpu(96)] });
+    expect(byId(listStarters(two, new Set(), new Set())).has(id)).toBe(false);
+    const maya = { ...two, engines: ["maya"] };
+    const s = TEXT_STARTERS.find((x) => x.id === id)!;
+    const paths = [1, 2, 3, 4, 5, 6].map((i) => `Maya-S/DeepSeek-V4.1-Flash-1214-Maya-S-IQ2_XXS-0000${i}-of-00006.gguf`);
+    const listed = byId(listStarters(maya, new Set(), new Set())).get(id);
+    expect(listed).toMatchObject({ kind: "chat", server: "llamacpp", engine: "maya", vision: false, fits: "gpu",
+      repo: "peasantsmith/DeepSeek-V4.1-Flash-1214-Maya-GGUF", size: 310_600_167_556 });
+    expect(s.model).toBe(`lyrica/huggingface/${s.repo}/${paths[0]}`);
+    const files = [...paths, "Maya-XS/other.gguf", "dspark/dspark-xs2.bin", "vision/vision.bin"].map((path) => ({ path }));
+    expect(starterFiles(s, { files })).toEqual(paths);
+    expect(() => starterFiles(s, { files: files.slice(0, 5) })).toThrow(/00006-of-00006/);
+    expect(byId(listStarters(maya, new Set([s.model]), new Set())).get(id)?.state).toBe("here");
+  });
+
   it("marks a starter here once its model is in the folder, and downloading while its files are on the way", () => {
     const qwen = TEXT_STARTERS.find((s) => s.id === "qwen3.5-9b")!;
     const list = byId(listStarters(host(), new Set([qwen.model]), new Set(["lyrica/huggingface/Qwen/Qwen3-Embedding-0.6B-GGUF/Qwen3-Embedding-0.6B-Q8_0.gguf"])));

@@ -77,6 +77,31 @@ a gated repository, unless you clear **Save token**.
 **Revisions.** The page uses the `main` branch of a repository. The same
 download API (`…/hosts/<endpoint id>/downloads`) also accepts a revision.
 
+## DeepSeek V4.1 Flash 1214 Maya-S
+
+Use a [Maya host](host-installation.md) with NVIDIA driver 580 or later.
+Allow at least 312 GB of free space on one fast SSD. The six files
+total 310.6 GB (289.3 GiB). Maya reads 161.3 GB of lookup tables from
+the SSD as needed. The remaining weights take 149.3 GB before the
+context cache and working space. Two 96 GiB cards should fit the model
+at the default 256K context. A host that uses system RAM for some
+weights can be slower.
+
+1. If you use an embedding model or reranker on the same GPUs, pin
+   those models first. Loading another model can unload Maya.
+2. In Lyrica, open **Models → Text models → Download model**. Select
+   the Maya host and the SSD folder. On the host dashboard, open
+   **Text models → Download text model** instead.
+3. Under **Starters**, search for **1214**, select **DeepSeek V4.1
+   Flash 1214 Maya-S** and choose **Download**.
+4. After all six files finish, open **Text models** and select **Load**.
+   The first load builds an index. Check that the server is **Maya**,
+   then select the model for **Conversation** under **Models → Tasks**.
+
+The starter supports text and tools. For pictures, set a separate
+**Look at images** model. The starter omits the vision encoder and
+DSpark drafter.
+
 ## Upload from your computer
 
 The two Download pages have **Upload**.
