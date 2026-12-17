@@ -1589,12 +1589,25 @@ first).
 - The filters are kind, endpoint and capability (tools, vision,
   embeddings, images). The list has pages.
 
+**Display names.** The owner or shared endpoint administrator can
+[rename a copy](guides/model-setup.md#rename-a-model). A host stores
+the override by model ID in `displayNames` and reports it through
+discovery. Other endpoints keep it with the copy's hand edits.
+A single distinct name supplies the group title. If names differ,
+the group keeps its original title and each copy shows its own name.
+Search matches either name and the raw ID.
+
+The label follows the copy into pickers, conversation headers,
+assistant replies and usage. Lyrica keeps the original ID for inference,
+vector indexes and saved messages. It applies names when reading call
+counts, so renaming a copy preserves its history.
+
 **What counts as the same model.** The identity is the base name, the size
 and the finetune. It comes from the GGUF metadata of a host, the model card
 of the hub, or the model ID.
 
 - Only the `quantized` relation of a card joins a copy to its base.
-- A finetune, a merge or an adapter is an entry of its own, linked to its
+- A fine-tune, merge or adapter has its own entry. Expand it to see its
   base. The base is the model that the `base_model.*` of its file names,
   when it names one.
 - Sometimes the file of a copy records no finetune, but its name has words

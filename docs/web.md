@@ -786,14 +786,16 @@ or `…/panel/t/<pool>/<project-thread>/threads`. A project's threads list is
   · <s> starred"), the search (name, raw name or label) and the
   chips (Any endpoint or one; Local, Cloud, Vision, Starred) see every
   model; 40 rows at a time with Show more. A row: **Star** or
-  **Unstar** (`PUT …/star` on every copy), the name with finetune and gone
-  pills, "<kind> · <n> copies · built on <base> · <endpoints>", opening in
-  place to a table of its copies. A Copy cell: raw model name with its endpoint muted
+  **Unstar** (`PUT …/star` on every copy), the name, a gone pill when
+  needed and "<kind> · <n> copies · <endpoints>". Expand a row to see
+  its copies and any link to a base model or fine-tune. A Copy cell: raw model name with its endpoint muted
   after it, kind and status pills,
   "downloaded by Lyrica" or "shared folder", tok/s, the price and retirement
   day where the endpoint says (`Price` and `Retires` in src/ModelsFrame.tsx;
   the picker's facts line shows them too) and **Settings**; Context and Vision
-  cells tinted where the copies differ; a ⋯ with **Not this model** (`PUT
+  cells tinted where the copies differ. The copy’s ⋯ menu offers
+  **Rename…** (`PUT …/display-name`, clear to restore the original),
+  **Not this model** (`PUT
   …/separate`; the new row reads "Separated from <name> · Undo", the name
   known for the visit, else "Separated") and, on a model host, **Delete from host…**, for any copy, downloaded or not (a dialog
   from a first `delete-copy` without confirm, which also lists the host's

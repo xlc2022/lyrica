@@ -39,7 +39,7 @@ function piModel(ep: Endpoint, m: Offering, limit?: number): ProviderModelConfig
   // A reply cap too small for the smallest thinking budget and an answer beside it gets no thinking.
   const consoleThinks = ep.api === "claude-console" && !!m.reasoning?.length && replyRoom(ep, m, contextWindow) >= MIN_BUDGET + MIN_ANSWER;
   if (ep.api === "claude-console") return {
-    id: m.modelId, name: m.modelId, input: m.vision ? ["text", "image"] : ["text"], cost: FREE, reasoning: consoleThinks,
+    id: m.modelId, name: modelName(m), input: m.vision ? ["text", "image"] : ["text"], cost: FREE, reasoning: consoleThinks,
     contextWindow, maxTokens: replyRoom(ep, m, contextWindow),
     // The conversation lives in Lyrica, not in Anthropic's beta message threads. What the model itself takes
     // comes from Pi's catalogue for that ID: adaptive thinking, native tool changes and strict tools are per model.
@@ -50,7 +50,7 @@ function piModel(ep: Endpoint, m: Offering, limit?: number): ProviderModelConfig
   const compat = ep.api === "host" || toggle ? { ...LOCAL_COMPAT, ...(toggle ? { thinkingFormat: "qwen-chat-template" as const } : { supportsReasoningEffort: reasoning }) }
     : ep.kind === "local" ? { ...LOCAL_COMPAT, supportsReasoningEffort: reasoning } : undefined;
   return {
-    id: m.modelId, name: m.modelId, input: m.vision ? ["text", "image"] : ["text"], cost: FREE, reasoning,
+    id: m.modelId, name: modelName(m), input: m.vision ? ["text", "image"] : ["text"], cost: FREE, reasoning,
     // LM Studio thinks unless asked not to: off is `reasoning_effort: "none"`. So is a host model with efforts and an
     // off (Qwen 4), which the host turns into the template's switch.
     ...((m.lmStudio || (ep.api === "host" && !toggle)) && reasoning && !m.alwaysThinks ? { thinkingLevelMap: { off: "none" } } : {}),
@@ -220,7 +220,7 @@ export async function modelRuntimeFor(models: Models, ctx: CallContext, opts: {
           const m = catalog.get(o.modelId);
           if (!m) return [];
           const contextWindow = windowOf({ ...o, contextWindow: o.contextWindow ?? m.contextWindow }, ctx.contextLimit);
-          return [{ ...m, name: o.modelId, contextWindow, maxTokens: Math.min(m.maxTokens, replyRoom(endpoint, o, contextWindow)) }];
+          return [{ ...m, name: modelName(o), contextWindow, maxTokens: Math.min(m.maxTokens, replyRoom(endpoint, o, contextWindow)) }];
         }),
         streamSimple: claudePlanProvider(ctx.userId, () => models.plainPrompt(ctx.userId, endpoint.id), (message) => models.reportPlanLimit(endpoint.id, planLimitReset(message))),
       });

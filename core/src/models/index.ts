@@ -257,6 +257,8 @@ export const CAPABILITIES = ["contextWindow", "tools", "vision", "embedding", "r
 
 /** One model on one endpoint, with a permanent ID. */
 export interface Offering extends Capabilities {
+  /** A shared label. Requests always use modelId. */
+  displayName?: string;
   id: string;
   endpointId: string;
   /** The endpoint's own model ID, sent in requests. */
@@ -346,6 +348,8 @@ export interface ColumnState {
 export interface LibraryEntry {
   key: string;
   name: string;
+  /** Original group name while a copy supplies the title. */
+  defaultName?: string;
   /** For a finetune, merge or adapter (or a copy flagged as maybe one): the model it derives from. */
   base?: { key: string; name: string };
   starred: boolean;
@@ -353,6 +357,7 @@ export interface LibraryEntry {
     offeringId: string; label: string;
     /** The file under the models folder, or the endpoint's model ID. */
     rawName: string;
+    displayName?: string;
     endpointId: string; endpointName: string; kind: "cloud" | "local"; shared: boolean;
     status: Offering["status"];
     /** Lyrica downloaded it, so it can be deleted. */
@@ -472,6 +477,7 @@ export interface CallRecord {
   offeringId: string;
   /** Kept with the ID, so history reads correctly after the model is gone. */
   label: string;
+  displayName?: string;
   endpointName: string;
   kind: "cloud" | "local";
   /** Why the first model in the list didn't answer, when it didn't. */
@@ -619,7 +625,7 @@ const toEndpoint = (r: EndpointRow, shared: boolean, now = Date.now()): Endpoint
   };
 };
 const toOffering = (r: OfferingRow, now = Date.now()): Offering => {
-  const caps: Capabilities & { digest?: string; identity?: ModelIdentity; downloaded?: boolean; size?: number; recipe?: string; mask?: boolean; references?: number; loras?: string[]; extend?: boolean; upscalesClips?: boolean; longestSeconds?: number; sound?: boolean; useFor?: Offering["useFor"]; chatLoras?: Offering["chatLoras"]; separate?: boolean; servedContext?: number; servedParallel?: number; opensThinking?: boolean; alwaysThinks?: boolean; levelNames?: Offering["levelNames"]; lmStudio?: boolean; llamaServer?: boolean; server?: string; price?: ModelPrice; retiresAt?: string; maxOutput?: number; anthropicAdaptive?: true; disabled?: boolean } = { ...JSON.parse(r.found), ...JSON.parse(r.hand) };
+  const caps: Capabilities & { displayName?: string; digest?: string; identity?: ModelIdentity; downloaded?: boolean; size?: number; recipe?: string; mask?: boolean; references?: number; loras?: string[]; extend?: boolean; upscalesClips?: boolean; longestSeconds?: number; sound?: boolean; useFor?: Offering["useFor"]; chatLoras?: Offering["chatLoras"]; separate?: boolean; servedContext?: number; servedParallel?: number; opensThinking?: boolean; alwaysThinks?: boolean; levelNames?: Offering["levelNames"]; lmStudio?: boolean; llamaServer?: boolean; server?: string; price?: ModelPrice; retiresAt?: string; maxOutput?: number; anthropicAdaptive?: true; disabled?: boolean } = { ...JSON.parse(r.found), ...JSON.parse(r.hand) };
   // A host's serving settings decide its context window, over one set by hand and one discovered.
   const served = (JSON.parse(r.found) as { servedContext?: number }).servedContext;
   if (served) caps.contextWindow = served;
@@ -630,6 +636,7 @@ const toOffering = (r: OfferingRow, now = Date.now()): Offering => {
     status: gone ? "gone" : r.missing_since ? "missing" : "listed",
     ...(r.missing_since ? { missingSince: r.missing_since } : {}),
     ...(caps.disabled === true ? { disabled: true as const } : {}),
+    ...(caps.displayName ? { displayName: caps.displayName } : {}),
     ...(typeof caps.digest === "string" ? { digest: caps.digest } : {}),
     ...(caps.identity ? { identity: caps.identity } : {}),
     ...(caps.downloaded !== undefined ? { downloaded: caps.downloaded } : {}),
@@ -989,6 +996,30 @@ export class Models {
     return o && labelOf(c.endpoints.get(o.endpointId)!, o);
   }
 
+  /** Current names for history. Read just overrides, once per page, without touching saved messages or counts. */
+  displayNames(userId: string) {
+    const byId = new Map<string, { label: string; displayName: string }>();
+    const byLabel = new Map<string, string>();
+    const byModel = new Map<string, string>();
+    const read = (db: Db, shared: boolean) => {
+      const rows = db.prepare(`SELECT o.id, o.model, o.endpoint, e.name,
+          coalesce(json_extract(o.hand, '$.displayName'), json_extract(o.found, '$.displayName')) AS displayName
+        FROM offerings o JOIN endpoints e ON e.id = o.endpoint
+        WHERE instr(o.hand, '"displayName"') OR instr(o.found, '"displayName"')`).all() as
+        { id: string; model: string; endpoint: string; name: string; displayName: string | null }[];
+      for (const r of rows) {
+        if (!r.displayName) continue;
+        const prefix = (shared ? SHARED : "") + r.name + "/";
+        byId.set(r.id, { label: prefix + r.displayName, displayName: r.displayName });
+        byLabel.set(prefix + r.model, prefix + r.displayName);
+        byModel.set(r.endpoint + "/" + r.model, r.displayName);
+      }
+    };
+    this.withUser(userId, (db) => read(db, false));
+    read(this.self(), true);
+    return { byId, byLabel, byModel };
+  }
+
   /** Finds an offering by its ID or its label. */
   find(userId: string, idOrLabel: string): ModelRef | undefined {
     const c = this.catalog(userId);
@@ -998,8 +1029,8 @@ export class Models {
     const ep = this.findEndpoint(userId, idOrLabel.slice(0, i));
     const model = idOrLabel.slice(i + 1);
     const on = ep ? [...c.offerings.values()].filter((x) => x.endpointId === ep.id) : [];
-    // A recipe's label uses its name; its `recipe/<id>` model ID still works.
-    const o = on.find((x) => x.modelId === model) ?? on.find((x) => x.recipe === model);
+    // Keep the original ID usable, with priority over labels.
+    const o = on.find((x) => x.modelId === model) ?? on.find((x) => x.recipe === model) ?? on.find((x) => x.displayName === model);
     return o && { offeringId: o.id };
   }
 
@@ -1261,7 +1292,7 @@ export class Models {
       const id = copyIdentity(o);
       const e = entries.get(id.key) ?? { key: id.key, name: id.name, ...(id.base ? { base: id.base } : {}), starred: false, copies: [] };
       e.copies.push({
-        offeringId: o.id, label: labelOf(ep, o), rawName: o.modelId, endpointId: ep.id, endpointName: ep.name, kind: ep.kind, shared: ep.shared,
+        offeringId: o.id, label: labelOf(ep, o), rawName: o.modelId, ...(o.displayName ? { displayName: o.displayName } : {}), endpointId: ep.id, endpointName: ep.name, kind: ep.kind, shared: ep.shared,
         status: o.status, downloaded: !!o.downloaded, capabilities: Object.fromEntries(CAPABILITIES.filter((k) => o[k] !== undefined).map((k) => [k, o[k]])) as Capabilities,
         ...(id.flagged ? { flagged: id.flagged } : {}), ...(o.size ? { size: o.size } : {}),
         ...(measured.get(o.id) ? { speed: measured.get(o.id) } : {}),
@@ -1269,9 +1300,20 @@ export class Models {
       if (starred.has(o.id)) e.starred = true;
       entries.set(id.key, e);
     }
+    // Group by model identity first. Conflicting copy names stay on their own rows.
+    for (const e of entries.values()) {
+      const names = new Set(e.copies.flatMap((copy) => copy.displayName ? [copy.displayName] : []));
+      if (names.size === 1) {
+        e.defaultName = e.name;
+        e.name = [...names][0]!;
+      }
+    }
+    for (const e of entries.values()) {
+      if (e.base) e.base.name = entries.get(e.base.key)?.name ?? e.base.name;
+    }
     const needle = q.search?.toLowerCase().trim();
     const list = [...entries.values()].filter((e) => {
-      if (needle && !e.name.includes(needle) && !e.copies.some((x) => x.rawName.toLowerCase().includes(needle) || x.label.toLowerCase().includes(needle))) return false;
+      if (needle && !e.name.toLowerCase().includes(needle) && !e.defaultName?.toLowerCase().includes(needle) && !e.copies.some((x) => x.rawName.toLowerCase().includes(needle) || x.label.toLowerCase().includes(needle))) return false;
       if (q.kind && !e.copies.some((x) => x.kind === q.kind)) return false;
       if (q.endpointId && !e.copies.some((x) => x.endpointId === q.endpointId)) return false;
       if (q.capability && !e.copies.some((x) => x.capabilities[q.capability!])) return false;
@@ -1279,6 +1321,32 @@ export class Models {
     }).sort((a, b) => Number(b.starred) - Number(a.starred) || a.name.localeCompare(b.name));
     const offset = Math.max(0, q.offset ?? 0);
     return { total: list.length, entries: list.slice(offset, offset + Math.min(200, Math.max(1, q.limit ?? 50))) };
+  }
+
+  /** Paired hosts own their names so every client sees them. Other endpoints keep them with hand edits. */
+  async setDisplayName(actor: User, offeringId: string, value: unknown): Promise<void> {
+    const o = this.offering(actor.id, offeringId);
+    if (!o || o.offering.recipe) throw new NoModel("Choose a model in Text models.");
+    if (value !== null && (typeof value !== "string" || /[\p{Cc}\p{Zl}\p{Zp}]/u.test(value) || value.trim().length > 120)) {
+      throw new NoModel("Use a single line of up to 120 characters for the display name.");
+    }
+    const displayName = value?.trim() || null;
+    const ep = o.endpoint;
+    if (displayName && this.offerings(actor.id, ep.id).some((m) => m.id !== offeringId && (m.modelId === displayName || modelName(m) === displayName))) {
+      throw new NoModel("Another model on this endpoint already uses that name.");
+    }
+    if (ep.api === "host") {
+      await this.hostCall(this.manageable(actor, ep.id), "PUT", "/host/v1/models/display-name", { model: o.offering.modelId, displayName });
+      await this.discover(actor, ep.id);
+      return;
+    }
+    this.write(actor, ep.id, (db) => {
+      const row = db.prepare("SELECT hand FROM offerings WHERE id = ?").get(offeringId) as { hand: string };
+      const hand = JSON.parse(row.hand) as Record<string, unknown>;
+      if (displayName && displayName !== o.offering.modelId) hand.displayName = displayName;
+      else delete hand.displayName;
+      db.prepare("UPDATE offerings SET hand = ? WHERE id = ?").run(JSON.stringify(hand), offeringId);
+    });
   }
 
   /** The models this user starred, by offering ID. */
@@ -1671,7 +1739,7 @@ export class Models {
       .filter(({ endpoint }) => endpoint.api === "host" && (!endpoint.shared || admin))
       .flatMap(({ endpoint, offerings }) => offerings
         .filter((o) => o.status === "listed" && !o.recipe && !o.embedding && !o.rerank && !o.transcribe && !o.speak && !o.image && !o.translates)
-        .map((o) => ({ offering: o.id, name: o.identity?.basename ?? o.modelId.split("/").pop()!.replace(/\.gguf$/, ""), host: endpoint.name })));
+        .map((o) => ({ offering: o.id, name: o.displayName ?? o.identity?.basename ?? o.modelId.split("/").pop()!.replace(/\.gguf$/, ""), host: endpoint.name })));
   }
 
   /**
@@ -1698,7 +1766,7 @@ export class Models {
       .filter(({ endpoint }) => endpoint.kind === "local" && endpoint.api !== "host" && !isPlan(endpoint.api) && (!endpoint.shared || admin))
       .flatMap(({ endpoint, offerings }) => offerings
         .filter((o) => o.status === "listed" && o.lmStudio && !o.embedding && !o.rerank && !o.transcribe && !o.speak && !o.image && !o.translates)
-        .map((o) => ({ offering: o.id, name: o.modelId, host: endpoint.name })));
+        .map((o) => ({ offering: o.id, name: modelName(o), host: endpoint.name })));
   }
 
   /** An LM Studio model's loaded context and its maximum; null when its server isn't LM Studio. */
@@ -2144,7 +2212,7 @@ export class Models {
   /** A host's text models, from its library (host/API.md "Models"). */
   private async hostModels(ep: Endpoint): Promise<DiscoveredModel[]> {
     const list = listIn<{
-      id: string; kind?: string; server?: string; sha256?: string | null; contextLength?: number | null; parallel?: number | null; size?: number; downloaded?: boolean; identity?: ModelIdentity | null; sampling?: Record<string, unknown> | null;
+      id: string; displayName?: string; kind?: string; server?: string; sha256?: string | null; contextLength?: number | null; parallel?: number | null; size?: number; downloaded?: boolean; identity?: ModelIdentity | null; sampling?: Record<string, unknown> | null;
       loras?: { file?: unknown; strength?: unknown }[];
       capabilities?: { tools?: boolean; vision?: boolean; embedding?: boolean; reasoning?: string[] | null; opensThinking?: boolean; efforts?: Record<string, unknown>; transcribe?: boolean; speak?: { voices?: unknown; instruct?: unknown } | null };
     }>(await this.hostCall(ep, "GET", "/host/v1/models"), "models");
@@ -2167,6 +2235,7 @@ export class Models {
       const reasoning = levels.filter((l): l is "low" | "medium" | "high" => ["low", "medium", "high"].includes(l));
       return {
         modelId: m.id,
+        ...(typeof m.displayName === "string" && m.displayName ? { displayName: m.displayName } : {}),
         ...(m.server === "llamacpp" ? { server: "llama.cpp" } : m.server === "vllm" ? { server: "vllm" } : {}),
         ...(m.contextLength ? { servedContext: m.contextLength } : {}),
         ...(m.parallel ? { servedParallel: m.parallel } : {}),
@@ -3431,10 +3500,10 @@ export class Models {
   }
 
   /** The model the context's Embeddings list resolves to now, without calling it (its model ID and whether its endpoint is local), or undefined when it has none usable. */
-  embeddingModel(ctx: CallContext): { model: string; local: boolean } | undefined {
+  embeddingModel(ctx: CallContext): { model: string; local: boolean; displayName?: string } | undefined {
     try {
       const r = this.resolve("embedding", ctx);
-      return { model: r.offering.modelId, local: r.endpoint.kind === "local" };
+      return { model: r.offering.modelId, local: r.endpoint.kind === "local", ...(r.offering.displayName ? { displayName: r.offering.displayName } : {}) };
     } catch (err) {
       if (err instanceof NoModel || err instanceof CloudModelForbidden) return undefined;
       throw err;
@@ -3444,7 +3513,7 @@ export class Models {
   /** The model the context's Reranking list resolves to now, without calling it, or undefined when it has none usable. */
   rerankModel(ctx: CallContext): string | undefined {
     try {
-      return this.resolve("rerank", ctx).offering.modelId;
+      return modelName(this.resolve("rerank", ctx).offering);
     } catch (err) {
       if (err instanceof NoModel || err instanceof CloudModelForbidden) return undefined;
       throw err;
@@ -3520,19 +3589,21 @@ export class Models {
    */
   recordCall(userId: string, call: { pool: Pool; threadId: string; task: Task; resolution: Resolution; note?: string; audioSeconds?: number; images?: number; clip?: boolean }, opts: { retry?: boolean } = {}): number {
     const r = call.resolution;
+    // call_totals groups by label, so renaming must never split a model's counts.
+    const label = r.offering.displayName ? originalLabel(r.endpoint, r.offering) : r.label;
     const first = r.skipped[0];
     const fallback = first && `${first.label} was skipped (${first.reason.replace(/^it /, "")}), so ${r.label} answered${r.endpoint.kind === "cloud" && r.profile === "Custom" ? ", a cloud model" : ""}`;
     return this.withUser(userId, (db) => {
       const last = opts.retry ? (db.prepare("SELECT max(id) AS id FROM model_calls WHERE pool = ? AND thread = ? AND task = ?").get(call.pool, call.threadId, call.task) as { id: number | null }).id : null;
       if (last !== null) {
         db.prepare("UPDATE model_calls SET offering = ?, label = ?, endpoint = ?, kind = ?, fallback = ?, note = ? WHERE id = ?")
-          .run(r.offering.id, r.label, r.endpoint.name, r.endpoint.kind, fallback ?? null, call.note ?? null, last);
+          .run(r.offering.id, label, r.endpoint.name, r.endpoint.kind, fallback ?? null, call.note ?? null, last);
         return last;
       }
       const seconds = call.audioSeconds !== undefined && Number.isFinite(call.audioSeconds) ? Math.max(0, Math.round(call.audioSeconds * 10) / 10) : null;
       const images = call.images !== undefined && Number.isFinite(call.images) ? Math.max(1, Math.round(call.images)) : null;
       return Number(db.prepare("INSERT INTO model_calls (at, pool, thread, task, offering, label, endpoint, kind, fallback, note, audio_seconds, images, clip) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
-        .run(new Date().toISOString(), call.pool, call.threadId, call.task, r.offering.id, r.label, r.endpoint.name, r.endpoint.kind, fallback ?? null, call.note ?? null, seconds, images, call.clip ? 1 : null).lastInsertRowid);
+        .run(new Date().toISOString(), call.pool, call.threadId, call.task, r.offering.id, label, r.endpoint.name, r.endpoint.kind, fallback ?? null, call.note ?? null, seconds, images, call.clip ? 1 : null).lastInsertRowid);
     });
   }
 
@@ -3563,7 +3634,9 @@ export class Models {
       ...(opts.speech === false ? ["task NOT LIKE 'speech.%'"] : [])];
     const rows = this.withUser(userId, (db) => db.prepare(`SELECT * FROM model_calls ${where.length ? `WHERE ${where.join(" AND ")}` : ""} ORDER BY id DESC LIMIT @limit`)
       .all({ ...(opts.pool ? { pool: opts.pool } : {}), ...(opts.threadId ? { thread: opts.threadId } : {}), ...(opts.threadIds ? { threads: JSON.stringify(opts.threadIds) } : {}), limit: opts.limit ?? 50 })) as CallRow[];
-    return rows.map(toCall);
+    if (!rows.length) return [];
+    const { byId } = this.displayNames(userId);
+    return rows.map((r) => ({ ...toCall(r), ...byId.get(r.offering) }));
   }
 
   /** How many times each endpoint answered, counted over `model_calls` in these pools rather than over any preview list,
@@ -3595,13 +3668,15 @@ export class Models {
 
   /** Paged call metadata, restricted to the displayed pools before counting. */
   callHistory(userId: string, opts: { limit: number; offset: number; q: string; pools: Pool[]; threadIds?: string[] }) {
-    const where = "pool IN (SELECT value FROM json_each(@pools)) AND instr(lower(label || ' ' || endpoint || ' ' || task || ' ' || thread || ' ' || at || ' ' || coalesce(fallback, '') || ' ' || coalesce(note, '')), lower(@q)) > 0" +
+    const { byId } = this.displayNames(userId);
+    const matching = opts.q ? [...byId].filter(([, m]) => m.label.toLowerCase().includes(opts.q.toLowerCase())).map(([id]) => id) : [];
+    const where = "pool IN (SELECT value FROM json_each(@pools)) AND (offering IN (SELECT value FROM json_each(@matching)) OR instr(lower(label || ' ' || endpoint || ' ' || task || ' ' || thread || ' ' || at || ' ' || coalesce(fallback, '') || ' ' || coalesce(note, '')), lower(@q)) > 0)" +
       (opts.threadIds ? " AND thread IN (SELECT value FROM json_each(@threads))" : "");
-    const params = { pools: JSON.stringify(opts.pools), q: opts.q, ...(opts.threadIds ? { threads: JSON.stringify(opts.threadIds) } : {}) };
+    const params = { pools: JSON.stringify(opts.pools), matching: JSON.stringify(matching), q: opts.q, ...(opts.threadIds ? { threads: JSON.stringify(opts.threadIds) } : {}) };
     return this.withUser(userId, (db) => {
       const total = (db.prepare(`SELECT count(*) AS n FROM model_calls WHERE ${where}`).get(params) as { n: number }).n;
       const rows = db.prepare(`SELECT * FROM model_calls WHERE ${where} ORDER BY id DESC LIMIT @limit OFFSET @offset`).all({ ...params, limit: opts.limit, offset: opts.offset }) as CallRow[];
-      return { total, entries: rows.map(toCall) };
+      return { total, entries: rows.map((r) => ({ ...toCall(r), ...byId.get(r.offering) })) };
     });
   }
 
@@ -3680,6 +3755,8 @@ export class Models {
       const row = result.find(x => x.threadId === g.threadId && x.label === g.label && x.kind !== "cloud");
       if (row) row.gpuMs = (row.gpuMs ?? 0) + g.gpuMs;
     }
+    const { byLabel } = this.displayNames(userId);
+    for (const row of result) row.label = byLabel.get(row.label) ?? row.label;
     return result;
   }
 
@@ -3709,7 +3786,7 @@ export class Models {
   textModels(ctx: CallContext): (Named & { local: boolean; vision: boolean; paid: boolean; claudePlan?: true })[] {
     return this.allowed(ctx).flatMap(({ endpoint, offerings }) => offerings
       .filter((o) => o.status === "listed" && o.tools !== false && !o.embedding && !o.rerank && !o.image && !o.transcribe && !o.speak && !o.recipe && !o.translates)
-      .map((o) => ({ id: o.id, label: labelOf(endpoint, o), local: endpoint.kind === "local", vision: !!o.vision, paid: knownPaid(endpoint, o), ...(endpoint.api === "claude" ? { claudePlan: true as const } : {}) })));
+      .map((o) => ({ id: o.id, label: labelOf(endpoint, o), ...(o.displayName ? { originalLabel: originalLabel(endpoint, o) } : {}), local: endpoint.kind === "local", vision: !!o.vision, paid: knownPaid(endpoint, o), ...(endpoint.api === "claude" ? { claudePlan: true as const } : {}) })));
   }
 
   /** Every endpoint and model a context may use. For a restricted context, local endpoints only. */
@@ -4096,12 +4173,14 @@ function checkCredential(c: PlanCredential): PlanCredential {
 const DROPPABLE: [Task, (o: Offering) => boolean][] = [
   ["image.fast", (o) => !!o.image], ["image.create", (o) => !!o.image], ["image.edit", (o) => !!o.edit], ["image.translate", (o) => !!o.translates], ["image.upscale", (o) => !!o.upscale], ["speech.transcribe", (o) => !!o.transcribe],
 ];
-/** What to call a model: an image model (a host recipe, or a plan's image tool) by its name, anything else by its model ID. */
-export const modelName = (o: { modelId: string; recipe?: string }) => o.recipe ?? o.modelId;
+/** The human-readable name, never the routing key. */
+export const modelName = (o: { modelId: string; recipe?: string; displayName?: string }) => o.recipe ?? o.displayName ?? o.modelId;
 
 /** Console bills the workspace even though its Models API does not list rates. */
 const knownPaid = (ep: Endpoint, o: Offering): boolean => ep.api === "claude-console" || (!!o.price && !o.price.free);
 const labelOf = (ep: Endpoint, o: Offering) => `${ep.shared ? SHARED : ""}${ep.name}/${modelName(o)}`;
+/** The stable label for counts and history, independent of a display-name edit. */
+export const originalLabel = (ep: Endpoint, o: Offering) => labelOf(ep, { ...o, displayName: undefined });
 
 function checkName(name: string): void {
   if (!NAME.test(name)) throw new Error("endpoint names use letters, digits and '-'");

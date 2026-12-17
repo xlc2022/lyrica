@@ -495,6 +495,11 @@ export function apiRoutes(d: Lyricad): Route[] {
       s().models.star(d.userFor(r).id, r.params.offeringId!, !!starred);
       return { ok: true };
     }),
+    route("PUT", `${u}/offerings/:offeringId/display-name`, async (r) => {
+      const { displayName } = await r.json<{ displayName: string | null }>();
+      await s().models.setDisplayName(d.userFor(r), r.params.offeringId!, displayName);
+      return { ok: true };
+    }),
     route("PUT", `${u}/offerings/:offeringId/separate`, async (r) => {
       const { separate } = await r.json<{ separate: boolean }>();
       s().models.notThisModel(d.userFor(r), r.params.offeringId!, !!separate);
@@ -1312,12 +1317,14 @@ export function apiRoutes(d: Lyricad): Route[] {
       const thread = owner(d, user, (o) => threadOf(o, r));
       const ref = { user, pool: poolOf(r), threadId: thread.id };
       const runs = s().delegation.store.runs(user.id, ref.pool, { parent: thread.id });
+      const { byId } = s().models.displayNames(user.id);
       // Each subagent's thread is titled "<role>: <title>" when it starts; the drawer shows the title after the role.
       const titles = owner(d, user, (o) => new Map(runs.map((x) => [x.thread, o[ref.pool].getThread(x.thread)?.title ?? ""])));
       return {
         runs: runs.map(({ pool: _p, parent: _t, pick: _k, narrowing: _n, ...run }) => {
           const title = titles.get(run.thread) ?? "";
-          return { ...run, title: title.startsWith(`${run.role}: `) ? title.slice(run.role.length + 2) : title };
+          const named = run.offeringId && byId.get(run.offeringId);
+          return { ...run, ...(named ? { model: named.label, displayName: named.displayName } : {}), title: title.startsWith(`${run.role}: `) ? title.slice(run.role.length + 2) : title };
         }),
         usage: s().delegation.usage(ref),
       };
@@ -1368,8 +1375,13 @@ export function apiRoutes(d: Lyricad): Route[] {
           const kept = step?.tool === ROOT_TOOL && typeof step.step.machine === "string" ? s().workspace.passwordKept(user.id, step.step.machine) : undefined;
           return kept ? { ...q, kept } : q;
         });
+        const { byId, byModel } = s().models.displayNames(user.id);
+        const started = s().delegation.store.runs(user.id, poolOf(r), { parent: thread.id }).map((run) => {
+          const named = run.offeringId && byId.get(run.offeringId);
+          return named ? { ...run, model: named.label } : run;
+        });
         return { messages: toMessages(thread.id, poolOf(r), page.entries,
-          s().delegation.store.runs(user.id, poolOf(r), { parent: thread.id }), names, { ...(thread.child && thread.parent ? { parent: thread.parent } : {}), userId: user.id, userName: user.profile.displayName }), hasMore: page.hasMore, ...(questions.length ? { questions } : {}) };
+          started, names, { byModel, ...(thread.child && thread.parent ? { parent: thread.parent } : {}), userId: user.id, userName: user.profile.displayName }), hasMore: page.hasMore, ...(questions.length ? { questions } : {}) };
       });
     }),
     route("GET", `${t}/image-calls/:toolCallId`, async (r): Promise<Api.ImageRetryOptions> => {
@@ -2240,10 +2252,11 @@ export function apiRoutes(d: Lyricad): Route[] {
           const last = o[pool].listSleepRuns(10).find((run) => run.finishedAt && run.status !== "skipped")?.finishedAt;
           if (last && (!slept || last > slept)) slept = last;
           // Counts only, never text; the model as the embedder resolves it (Private: a local one).
-          const model = d.services!.models.embeddingModel({ userId: user.id, pool, localOnly: pool === "private" })?.model;
+          const embedding = d.services!.models.embeddingModel({ userId: user.id, pool, localOnly: pool === "private" });
+          const model = embedding?.model;
           const v = o[pool].vectorCount(model ?? "");
           const reranker = d.services!.models.rerankModel({ userId: user.id, pool, localOnly: pool === "private" });
-          embedded.push({ pool, ...(model ? { model } : {}), done: model ? v.done : 0, total: v.done + v.left, ...(model && v.refused ? { refused: v.refused } : {}), ...(reranker ? { reranker } : {}) });
+          embedded.push({ pool, ...(model ? { model: embedding?.displayName ?? model } : {}), done: model ? v.done : 0, total: v.done + v.left, ...(model && v.refused ? { refused: v.refused } : {}), ...(reranker ? { reranker } : {}) });
         }
         return { pages, lines, caps: { ...MEMORY_CAPS }, ...(slept ? { slept } : {}), embedded };
       });

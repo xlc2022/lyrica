@@ -287,9 +287,9 @@ export class Host {
       const s = statfsSync(this.opts.modelsDir);
       free = s.bavail * s.bsize;
     } catch {}
-    // An image model's id is its recipe's (`recipe:<id>`): add the recipe's name, which can change, for the UIs to show.
+    // Look up names at display time, even for models loaded before a rename.
     const named = <M extends { id: string }>(m: M): M & { name?: string } => {
-      const name = this.images?.recipeName(m.id);
+      const name = this.images?.recipeName(m.id) ?? this.state.get().displayNames?.[m.id];
       return name ? { ...m, name } : m;
     };
     return {

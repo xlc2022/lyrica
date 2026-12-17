@@ -294,7 +294,7 @@ const columnEntries = (col: ColumnState): Partial<Record<Task, Entry>> => col.pr
 const columnScope = (col: ColumnState): PresetScope => col.preset?.scope ?? col.column;
 
 /** A column's chat list's first model, following Same as. */
-type FirstChat = { model: string; endpoint: string; kind: "local" | "cloud" } | undefined;
+type FirstChat = { model: OfferingInfo; endpoint: string; kind: "local" | "cloud" } | undefined;
 function firstChat(p: ModelsPage, col: ColumnState): FirstChat {
   const entries = columnEntries(col);
   let entry = entries.chat;
@@ -303,7 +303,7 @@ function firstChat(p: ModelsPage, col: ColumnState): FirstChat {
   if (!ref) return undefined;
   for (const ep of p.endpoints) {
     const m = ep.models.find((o) => o.id === ref.offeringId);
-    if (m) return { model: modelName(m), endpoint: ep.name, kind: ep.kind };
+    if (m) return { model: m, endpoint: ep.name, kind: ep.kind };
   }
   return undefined;
 }
@@ -551,7 +551,7 @@ const refKey = (r: ModelRef) => r.offeringId;
 
 function RefLabel({ refx, all }: { refx: ModelRef; all: Map<string, Copy> }) {
   const c = all.get(refx.offeringId);
-  return c ? <><ModelLabel model={modelName(c.m)} endpoint={c.ep.name} />{c.m.status === "gone" && <span className="pill bad">gone</span>}</> : <>A model that no longer exists</>;
+  return c ? <><ModelLabel model={c.m} endpoint={c.ep.name} />{c.m.status === "gone" && <span className="pill bad">gone</span>}</> : <>A model that no longer exists</>;
 }
 
 /** "A", "A and B", "A, B and C". */
@@ -917,7 +917,7 @@ function Picker({ p, column, task, tier, name, list, q, setQ, busy, onAdd, onCan
             {models.map((m) => (
               <div key={m.id} className="pick-row" data-offering={m.id}>
                 <div className="main-col">
-                  <span className="name"><ModelLabel model={modelName(m)} endpoint={ep.name} /></span>
+                  <span className="name"><ModelLabel model={m} endpoint={ep.name} /></span>
                   <span className="meta muted">
                     {[
                       m.contextWindow ? <><span className="num">{contextWord(m.contextWindow)}</span> context</> : null,
@@ -1120,10 +1120,10 @@ function ModelList({ ctx, ep, onVoice }: { ctx: MCtx; ep: EndpointInfo; onVoice:
             {canEdit(ctx, ep)
               ? <input type="checkbox" aria-label={`Enabled: ${modelName(m)}`} checked={!m.disabled} disabled={busy} onChange={(e) => enable(m, e.target.checked)} />
               : m.disabled && <span className="pill">off</span>}
-            {m.recipe ? <ModelLabel model={m.recipe} endpoint={ep.name} id={m.modelId} /> : <ModelLabel model={m.modelId} endpoint={ep.name} raw />}
+            <ModelLabel model={m} endpoint={ep.name} raw={!m.recipe && !m.displayName} />
             {m.status !== "listed" && <span className="pill warn">{m.status}</span>}
             {m.transcribe && ep.api !== "host" && <span className="pill info" title="Usable for Dictation.">dictation</span>}
-            {m.speak?.voices.length ? <button type="button" className="link sm" aria-label={`${m.modelId} settings`} onClick={() => onVoice(m)}>Settings</button> : null}
+            {m.speak?.voices.length ? <button type="button" className="link sm" aria-label={`${modelName(m)} settings`} onClick={() => onVoice(m)}>Settings</button> : null}
             {m.status !== "listed" && canEdit(ctx, ep) && <button type="button" className="link sm" aria-label={`Remove ${modelName(m)}`} disabled={busy} onClick={() => setRemoving(m)}>Remove</button>}
           </li>
         ))}
@@ -1289,7 +1289,7 @@ function HostCard({ ctx, ep, host, others, onVoice, onEdit }: { ctx: MCtx; ep: E
           {addresses.length > 1 && <span title={addresses.slice(1).join("\n")}>+<span className="num">{addresses.length - 1}</span></span>}</>}
         {status && <><span className="sep">·</span><span title={why}>version</span><code>{status.version}</code>{why && <span className="sr-only">. {why}</span>}</>}
         {editable && status && <FolderFacts status={status} />}
-        {status?.apiAccess && <><span className="sep">·</span><span title="Other programs use this model through the host's own API access, with a key. Set on the host's dashboard.">API access</span><code title={status.apiAccess.model}>{shortId(status.apiAccess.model)}</code></>}
+        {status?.apiAccess && <><span className="sep">·</span><span title="Other programs use this model through the host's own API access, with a key. Set on the host's dashboard.">API access</span><code title={status.apiAccess.model}>{ep.models.find((m) => m.modelId === status.apiAccess!.model)?.displayName ?? shortId(status.apiAccess.model)}</code></>}
         <span className="sep">·</span><span>{ep.shared ? "shared" : "only you"}</span>
         <span className="sep">·</span><button type="button" className="link sm" aria-expanded={open} onClick={() => setOpen(!open)}>{plural(ep.models.length, "model", "models")}</button>
         {editable && <><span className="sep">·</span><DashboardButton ctx={ctx} ep={ep} /></>}
@@ -1991,7 +1991,7 @@ function CallsTable({ ctx, calls, limit }: { ctx: MCtx; calls: CallInfo[]; limit
                   {t ? <a href={href({ page: "thread", userId: ctx.user.id, pool: c.pool, threadId: c.threadId })}>{t.title || "New thread"}</a> : "a forgotten thread"}
                 </td>
                 <td data-h="Task">{TASK_WORD[c.task] ?? c.task}</td>
-                <td data-h="Answered by" title={modelAndEndpoint(c.label, c.endpointName)}>{modelAndEndpoint(c.label, c.endpointName, true)}</td>
+                <td data-h="Answered by" title={modelAndEndpoint(c.label, c.endpointName)}>{modelAndEndpoint(c.label, c.endpointName, !c.displayName)}</td>
                 <td data-h="Note" className="warn-text">{c.fallback ?? c.note}</td>
               </tr>
             );

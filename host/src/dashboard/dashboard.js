@@ -326,7 +326,8 @@ function render() {
 /** A section's head: its title, a facts line under it, its actions at the right. */
 const sectionHead = (title, sub, ...actions) => h("div", { class: "section-head" }, h("div", { class: "st" }, title, sub), actions);
 /** A model as a line shows it, as Lyrica does: its file's name without the extension, the whole ID as the tooltip. */
-const short = (id) => id.split("/").pop().replace(/\.(gguf|safetensors|bin)$/i, "") || id;
+const shortFile = (id) => id.split("/").pop().replace(/\.(gguf|safetensors|bin)$/i, "") || id;
+const short = (id) => S.models.find((m) => m.id === id)?.displayName || shortFile(id);
 const shortName = (id) => h("span", { title: short(id) === id ? undefined : id }, short(id));
 /** A loaded model from the status: an image recipe by its name (its ID in the tooltip), a file by its short ID. */
 const loadedName = (m) => (m.name ? h("span", { title: m.id }, m.name) : shortName(m.id));
@@ -510,7 +511,7 @@ function textModels() {
   if (!S.models.length) return [head, h("ul", { class: "list" }, h("li", { class: "empty" }, "No text or voice models in the models folder."))];
   const cpu = S.status.cpuServers ?? [];
   const words = UI.textQ.trim().toLowerCase().split(" ").filter(Boolean);
-  const kept = (UI.textShow === "loaded" ? loaded : S.models).filter((m) => words.every((w) => `${m.id} ${KINDS[m.kind] ?? m.kind} ${serverName(m)}`.toLowerCase().includes(w)));
+  const kept = (UI.textShow === "loaded" ? loaded : S.models).filter((m) => words.every((w) => `${m.id} ${m.displayName ?? ""} ${KINDS[m.kind] ?? m.kind} ${serverName(m)}`.toLowerCase().includes(w)));
   const filters = h("div", { class: "filters" }, search("text-q", "textQ", "Search text models", "Search by name"),
     h("div", { class: "chip-row", role: "group", "aria-label": "Show" },
       [["all", "All", S.models.length], ["loaded", "Loaded", loaded.length]].map(([k, label, count]) => toggle(`text-show-${k}`, [label, " ", num(count)], UI.textShow === k, () => (UI.textShow = k), "chip"))));
@@ -539,6 +540,7 @@ function textModels() {
           : h("button", { type: "button", class: "sm", disabled: m.pinned, title: m.pinned ? "Unpin it first." : undefined, onclick: act(() => post("/host/v1/models/unload", { model: m.id })) }, m.state === "loading" ? "Cancel" : "Unload"),
         h("button", { type: "button", class: "link sm", onclick: () => editModel(m).catch(failed) }, "Settings"),
         rowMenu(short(m.id), [
+          ["Rename…", () => renameModel(m)],
           m.apiAccess && m.pinned ? ["Unpin", () => { UI.modelWhy = m.id; }, { disabled: true, title: API_SERVES }]
             : [m.pinned ? "Unpin" : "Pin", () => post("/host/v1/models/pin", { model: m.id, pinned: !m.pinned })],
           m.state !== "unloaded" && ["Reload", () => post("/host/v1/models/reload", { model: m.id })],
@@ -615,6 +617,19 @@ function numberInput(label, value, { min, max, step = 1, placeholder, whole = tr
     onValue(n);
   };
   return el;
+}
+
+function renameModel(m) {
+  const name = h("input", { value: m.displayName ?? "", placeholder: shortFile(m.id), maxlength: 120 });
+  openDrawer({
+    title: "Rename model",
+    sub: [h("code", {}, m.id)],
+    fields: [
+      field("Display name", name),
+      h("p", { class: "cap" }, "Everyone using this host will see this name. Clear the field to restore the original name."),
+    ],
+    save: () => api("/host/v1/models/display-name", { method: "PUT", body: JSON.stringify({ model: m.id, displayName: name.value.trim() || null }) }),
+  });
 }
 
 /**
@@ -837,7 +852,7 @@ async function editModel(m) {
 
   sync();
   openDrawer({
-    title: "Model settings",
+    title: m.displayName ?? "Model settings",
     saveTitle: "Applies at the next load",
     sub: [h("code", {}, m.id)],
     fields: [placementGroup, memoryGroup, throughput, maya ? null : templateGroup, otherGroup],
@@ -1146,7 +1161,7 @@ function usageSection() {
     sectionHead(h("h2", { title: "Counts only: never prompts, results or who asked. Nothing leaves this machine." }, "Usage"), null),
     S.usage.length ? h("div", { class: "table" }, h("table", {},
       h("thead", {}, h("tr", {}, h("th", { scope: "col" }, "Model"), ["Requests", "Tokens", "Images", "Audio", "Busy"].map((l) => h("th", { scope: "col", class: "num" }, l)))),
-      h("tbody", {}, S.usage.map((u) => h("tr", {}, h("th", { scope: "row" }, shortName(u.id)),
+      h("tbody", {}, S.usage.map((u) => h("tr", {}, h("th", { scope: "row" }, u.displayName ? h("span", { title: u.id }, u.displayName) : shortName(u.id)),
         cell("Requests", u.requests.toLocaleString("en")),
         cell("Tokens", u.promptTokens + u.completionTokens ? (u.promptTokens + u.completionTokens).toLocaleString("en") : null),
         cell("Images", u.images ? u.images.toLocaleString("en") : null),

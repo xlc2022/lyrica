@@ -324,13 +324,14 @@ function conversationNodes(stored: Message[], liveItems: LiveItem[], busy: boole
       const at = fold.untilParts;
       const before = agentParts.slice(0, at);
       const model = m?.model ?? (e.live?.role === "assistant" ? e.live.model : undefined);
+      const modelDisplayName = m?.modelDisplayName ?? (e.live?.role === "assistant" ? e.live.modelDisplayName : undefined);
       const seenBefore = new Set(shown);
       for (const p of before) if (p.type === "image") for (const path of p.paths) shown.add(path);
       const imagesOf = (from: number, to: number): SortedImages | undefined => own && {
         parts: new Map([...own.parts].filter(([i]) => i >= from && i < to).map(([i, v]) => [i - from, v])),
         groups: new Map([...own.groups].filter(([i]) => i >= from && i < to).map(([i, v]) => [i - from, v])),
       };
-      fold.turns.push(<Parts key={`${e.key}-folded`} parts={before} env={m ? env : liveEnv} model={model} at={m?.createdAt} shown={seenBefore} images={imagesOf(0, at)} />);
+      fold.turns.push(<Parts key={`${e.key}-folded`} parts={before} env={m ? env : liveEnv} model={model} modelDisplayName={modelDisplayName} at={m?.createdAt} shown={seenBefore} images={imagesOf(0, at)} />);
       if (m) fold.ns.push(m.n);
       endFold();
       agentParts = agentParts.slice(at);
@@ -424,7 +425,7 @@ function StoredMessage({ m, env, you, cards, told, folded, shown, images, source
   }
   return (
     <>
-      <Parts parts={m.parts} env={env} model={m.model} n={m.n} at={m.createdAt} folded={folded} reactions={m.reactions} shown={shown} images={images} sources={sources} />
+      <Parts parts={m.parts} env={env} model={m.model} modelDisplayName={m.modelDisplayName} n={m.n} at={m.createdAt} folded={folded} reactions={m.reactions} shown={shown} images={images} sources={sources} />
       {m.error && <p className="error turn-error">{m.error}</p>}
       {m.paid && <p className="warn-text turn-paid">{m.paid}</p>}
       {after}
@@ -493,7 +494,7 @@ function LiveMessage({ item, env, you, streaming, shown, images, sources }: { it
   if (item.role === "context") return <ContextAnswered model={item.model} tokens={item.tokens} />;
   return (
     <>
-      <Parts parts={item.parts} env={env} model={item.model} streaming={streaming && !item.error} shown={shown} images={images} sources={sources} />
+      <Parts parts={item.parts} env={env} model={item.model} modelDisplayName={item.modelDisplayName} streaming={streaming && !item.error} shown={shown} images={images} sources={sources} />
       {item.error && <p className="error turn-error" role="alert">{item.error}</p>}
     </>
   );
@@ -646,7 +647,7 @@ function Sources({ sources, env }: { sources: Source[]; env: Pick<Env, "userId" 
   );
 }
 
-function Parts({ parts, env, model, streaming, n, at, folded, reactions, bare, shown, images, sources = [] }: { parts: MessagePart[]; env: Env; model?: string; streaming?: boolean; n?: number; at?: string; folded?: boolean; reactions?: Reaction[]; bare?: boolean; shown?: ReadonlySet<string>; images?: SortedImages; sources?: Source[] }) {
+function Parts({ parts, env, model, modelDisplayName, streaming, n, at, folded, reactions, bare, shown, images, sources = [] }: { parts: MessagePart[]; env: Env; model?: string; modelDisplayName?: string; streaming?: boolean; n?: number; at?: string; folded?: boolean; reactions?: Reaction[]; bare?: boolean; shown?: ReadonlySet<string>; images?: SortedImages; sources?: Source[] }) {
   const out: React.ReactNode[] = [];
   let prose: string[] = [];
   const flush = (key: number) => {
@@ -696,7 +697,7 @@ function Parts({ parts, env, model, streaming, n, at, folded, reactions, bare, s
     <section className="turn" id={n !== undefined ? `m-${n}` : undefined} aria-label={model ? `${who} (${model})` : who}>
       <div className="who sent">
         <span className="who-head">
-          <span className="who-name" title={model ?? who}>{who}{model && <span className="muted"><Sep />{shortModel(model)}</span>}</span>
+          <span className="who-name" title={model ?? who}>{who}{model && <span className="muted"><Sep />{modelDisplayName ?? shortModel(model)}</span>}</span>
           {at && <SentAt at={at} />}
         </span>
         {env.rewinder && n !== undefined && env.rewinder.pinned.has(n) && <span className="badge pin-badge">pinned</span>}

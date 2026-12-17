@@ -2,6 +2,7 @@
 // src/Downloads.tsx): the page with its tabs at the left, the area's context, the words for tasks, presets and uses,
 // and a speaking model's Settings drawer.
 import { useEffect, useRef, useState } from "react";
+import { modelName } from "./ModelLabel.tsx";
 import SHARED_UI from "./shared.json";
 import { get, put, u, type CallInfo, type HostStatus, type ModelsPage, type ModelUse, type OfferingInfo, type OfferingSettings, type Task } from "./api.ts";
 import { href, type ModelsTab } from "./route.ts";
@@ -162,9 +163,9 @@ export function VoiceDrawer({ userId, model, onClose }: { userId: string; model:
     void save({ speed: Math.min(MAX_SPEED, Math.max(MIN_SPEED, n)) });
   };
   return (
-    <aside ref={ref} tabIndex={-1} className="drawer" aria-label={`${model.modelId} settings`}>
+    <aside ref={ref} tabIndex={-1} className="drawer" aria-label={`${modelName(model)} settings`}>
       <div className="drawer-head">
-        <h2>{model.modelId}</h2>
+        <h2>{modelName(model)}</h2>
         <DrawerClose onClose={onClose} />
       </div>
       <div className="drawer-body">

@@ -14,7 +14,7 @@ const READ_LINES = 60;
 const READ_CHARS = 6000;
 
 type Content = string | { type: string; text?: string; thinking?: string; id?: string; name?: string; arguments?: unknown }[];
-interface PiMessage { role: string; content?: Content; toolCallId?: string; toolName?: string; isError?: boolean; model?: string; stopReason?: string; errorMessage?: string; customType?: string; details?: unknown }
+interface PiMessage { role: string; content?: Content; toolCallId?: string; toolName?: string; isError?: boolean; provider?: string; model?: string; stopReason?: string; errorMessage?: string; customType?: string; details?: unknown }
 
 /** Image result metadata only: the PNG bytes remain in Pi's encrypted tool result and home. */
 export function imagePart(tool: string, details: unknown): Extract<MessagePart, { type: "image" }> | undefined {
@@ -181,7 +181,7 @@ export function toReactions(raw: StoredReaction[] | undefined, userId: string): 
 }
 
 /** `opts.userId`: whose view it is, so reactions show as `you` and `agent`; without it they are left out. */
-export function toMessages(threadId: string, pool: Pool, entries: { n: number; data: unknown; createdAt: string; pinned?: boolean; reactions?: StoredReaction[] }[], started?: Started[], subagent?: SubagentThread, opts: { parent?: string; userId?: string; userName?: string } = {}): Message[] {
+export function toMessages(threadId: string, pool: Pool, entries: { n: number; data: unknown; createdAt: string; pinned?: boolean; reactions?: StoredReaction[] }[], started?: Started[], subagent?: SubagentThread, opts: { byModel?: Map<string, string>; parent?: string; userId?: string; userName?: string } = {}): Message[] {
   const out: Message[] = [];
   const calls = new Map<string, { part: Extract<MessagePart, { type: "tool" }>; owner: Message }>();
   let pendingRecall: Marker | undefined;
@@ -324,6 +324,8 @@ export function toMessages(threadId: string, pool: Pool, entries: { n: number; d
       out.push({ ...base, role: "user", ...(subagent ? { from: { kind: "lyrica" as const } } : {}), parts: [{ type: "text", text: textOf(m.content) }] });
     } else if (m.role === "assistant") {
       const msg: Message = { ...base, role: "assistant", parts: [], ...(m.model ? { model: m.model } : {}) };
+      const name = m.provider && m.model && opts.byModel?.get(m.provider + "/" + m.model);
+      if (name) msg.modelDisplayName = name;
       if (pendingRecall) msg.parts.push(pendingRecall);
       pendingRecall = undefined;
       for (const p of Array.isArray(m.content) ? m.content : [{ type: "text", text: m.content ?? "" }]) {

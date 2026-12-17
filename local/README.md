@@ -124,7 +124,7 @@ Lyrica Local"):
 |---|---|
 | `POST /pair/v1`, `DELETE /pair/v1` | Pairing and unpairing (a host that can't be told is unpaired here anyway, with a reminder to revoke it on its dashboard) |
 | `GET /host/v1/status` | Name, state and version |
-| `GET /host/v1/models` | Models with their kind and capabilities |
+| `GET /host/v1/models` | Models with their kind and capabilities. The chat header and task pickers use the host’s `displayName` when present. Search also matches the original ID, which stays in the tooltip and saved selection. |
 | `GET /host/v1/recipes?state=confirmed` | Image recipes |
 | `POST /v1/chat/completions` | Chats, coding, reading crops, translating lines (streamed) |
 | `POST /host/v1/images/create`, `/edit` | Images (JSON with base64) |
