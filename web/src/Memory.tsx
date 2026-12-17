@@ -1,4 +1,4 @@
-// The Memory page (docs/ux.md §6, "Memory"; docs/memory.md): one scope at a time (General, Private, or a project),
+// The Memory page (docs/ux.md, docs/memory.md): one scope at a time (General, Private, or a project),
 // its pages listed beside the page being read, each page its short lines with the message each came from, and
 // every line edited, restored or deleted in place. Everything comes from the owner view through lyricad; text lives
 // in React state, never in browser storage.
@@ -6,17 +6,18 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } fro
 import type { Components } from "react-markdown";
 import {
   del, get, patch, post, threadPath, u,
-  type Display, type MemoryDetail, type MemoryFind, type MemoryHistory, type MemoryHit, type MemoryItem, type MemoryLink, type MemoryOverview, type MemoryRevision, type Pool, type ThreadSummary, type UserMap,
+  type Display, type MemoryDetail, type MemoryFind, type MemoryHistory, type MemoryHit, type MemoryItem, type MemoryLink, type MemoryOverview, type MemoryProject, type MemoryRevision, type Pool, type ThreadSummary, type UserMap,
 } from "./api.ts";
 import { HistoryHead, HistoryList } from "./History.tsx";
 import { Icon } from "./icons.tsx";
 import { JUMP_KEY, keep } from "./links.ts";
 import { KIND_WORD, dateWord, linkCitations, longDate, plainWords, poolWord, wordDiff, type Word } from "./memory.ts";
+import { OtherPages, ProjectIndex, useProjectIndex } from "./MemoryProjects.tsx";
 import { fromEditable, readable, readableLinks, toEditable } from "./mentions.ts";
 import { go, href, type Route } from "./route.ts";
 import { Main, PageHead, usePanel, type ShellContext } from "./Shell.tsx";
 import { ImportMemory } from "./Transfer.tsx";
-import { clock, ConfirmDialog, dateText, Dialog, ErrorText, hidden, Prose, useAction, useDismiss, useLoad } from "./ui.tsx";
+import { clock, ConfirmDialog, dateText, Dialog, ErrorText, hidden, Prose, useAction, useDismiss, useLoad, usePhone } from "./ui.tsx";
 
 /** A scope: a pool outside projects, or one project of it. */
 export interface Scope { pool: Pool; project?: string }
@@ -48,7 +49,7 @@ function authorWord(author: string, userId: string, users: UserMap): string {
   return author === "sleep" ? "sleep" : "the agent";
 }
 
-/** Every project of the thread list, children's included, for the Scope select. */
+/** Every project of the thread list, children's included, for a link back to the project. */
 function projectsOf(threads: ThreadSummary[]): ThreadSummary[] {
   return threads.flatMap((t) => [...(t.project ? [t] : []), ...projectsOf(t.children)]);
 }
@@ -66,30 +67,44 @@ function Marked({ text, query }: { text: string; query: string }) {
   return <>{parts}</>;
 }
 
-export function Memory({ ctx, pool, id, project }: { ctx: ShellContext; pool?: Pool; id?: string; project?: string }) {
+export function Memory({ ctx, pool, id, project, projects }: { ctx: ShellContext; pool?: Pool; id?: string; project?: string; projects?: true }) {
   const userId = ctx.user.id;
   const display = ctx.me.display;
   const inPanel = !!usePanel();
+  const phone = usePhone();
   const firstPool: Pool = pool ?? (display.showGeneral || !display.showPrivate ? "general" : "private");
-  const [scope, setScope] = useState<Scope>({ pool: firstPool, ...(project ? { project } : {}) });
-  // The address names the scope when no page is open; an open page names its own (onScope).
-  useEffect(() => { if (!id) setScope({ pool: firstPool, ...(project ? { project } : {}) }); }, [id, firstPool, project]);
-  /** Bumped after this page changes memory, so the list and counts read again at once. */
   const [edits, setEdits] = useState(0);
   const edited = useCallback(() => setEdits((n) => n + 1), []);
-  const [making, setMaking] = useState(false);
-  useEffect(() => setMaking(false), [id]);
+  // A citation names just a pool and an item. Let the item locate its project before offering scope actions.
+  const [opened, setOpened] = useState<Scope & { id?: string }>();
+  const onScope = useCallback((s: Scope) => setOpened((was) => was && was.id === id && sameScope(was, s) ? was : { ...s, id }), [id]);
+  const resolved = !id || (opened?.id === id && opened.pool === pool);
+  const [making, setMaking] = useState<Scope>();
+  const wanted = id && opened?.pool === pool ? opened?.project : project;
+  const browsing = !inPanel && !!(projects || wanted || (id && !resolved && opened?.project));
+  const index = useProjectIndex(ctx, browsing, edits);
+  // Keep the page being read through a resort or a live update. Only pick the first row if it left the results.
+  const preview = projects && !phone ? index.rows.find(({ p }) => opened && sameScope(p, opened)) ?? index.rows[0] : undefined;
+  const selected = making ? index.all.find((p) => sameScope(p, making)) : preview?.p ??
+    (wanted && resolved ? index.all.find((p) => p.pool === pool && p.project === wanted) : undefined);
+  const scope: Scope = { pool: selected?.pool ?? firstPool, project: selected?.project ?? wanted };
+  const current = id ?? preview?.id ?? selected?.main.id;
+  const [searching, setSearching] = useState(false);
+  useEffect(() => { setMaking(undefined); setSearching(false); }, [id, pool, project, projects]);
   const [dialog, setDialog] = useState<"export" | { file: File }>();
   const picker = useRef<HTMLInputElement>(null);
-  const overview = useLoad(() => get<MemoryOverview>(`${u(userId, "memory")}?${scopeQuery(scope)}`), [userId, scope.pool, scope.project, display.showGeneral, display.showPrivate, edits], [ctx.changed]);
+  const plain = resolved && !browsing && !inPanel && !hidden(display, firstPool);
+  const overview = useLoad(async () => plain ? get<MemoryOverview>(`${u(userId, "memory")}?${scopeQuery(scope)}`) : undefined,
+    [userId, plain, scope.pool, scope.project], [edits, ctx.changed]);
   const caps = overview.data?.caps ?? CAPS;
-  const onScope = useCallback((s: Scope) => setScope((was) => (sameScope(was, s) ? was : s)), []);
-
-  const reading = !!(id && pool) || making;
-  const detail = making ? <NewPage userId={userId} scope={scope} onDone={(made) => { setMaking(false); if (made) { edited(); go({ page: "memory", userId, pool: made.pool, id: made.id }); } }} />
-    : id && pool && hidden(display, pool) ? <p className="muted empty">{poolWord(pool)} hidden. Shown from the Sort menu of the thread list.</p>
-    : id && pool ? <Reader key={`${pool}/${id}`} ctx={ctx} pool={pool} id={id} caps={caps} onScope={onScope} onEdited={edited} />
-    : <p className="muted empty">No page open.</p>;
+  const newPage = () => setMaking(scope);
+  const reading = !!(current || making || project);
+  const detail = hidden(display, scope.pool) ? <p className="muted empty">{poolWord(scope.pool)} hidden. Shown from the Sort menu of the thread list.</p>
+    : making ? <NewPage userId={userId} scope={making} onDone={(made) => { setMaking(undefined); if (made) { edited(); go({ page: "memory", userId, pool: made.pool, id: made.id }); } }} />
+    : current ? <Reader key={`${scope.pool}/${current}`} ctx={ctx} pool={scope.pool} id={current} caps={caps} onScope={onScope} onEdited={edited}
+        projectInfo={selected} onNew={newPage} />
+    : project && index.error ? <ErrorText error={index.error} />
+    : <p className="muted empty">{project ? index.loading ? "Loading…" : "Project memory unavailable." : browsing ? "" : "No page open."}</p>;
 
   if (inPanel) {
     return (
@@ -99,14 +114,25 @@ export function Memory({ ctx, pool, id, project }: { ctx: ShellContext; pool?: P
       </Main>
     );
   }
-  const facts = overview.data && <>{plural(overview.data.pages, "page")} · {plural(overview.data.lines, "line")}</>;
+  const facts = plain && overview.data && <>{plural(overview.data.pages, "page")} · {plural(overview.data.lines, "line")}</>;
+  const back: Route = browsing ? { page: "memory", userId, projects: true } : { page: "memory", userId, pool: firstPool };
   return (
     <Main className="main memory">
       <PageHead ctx={ctx} title="Memory" facts={facts}>
+        {!(phone && reading) && <div className="seg mem-tabs" role="group" aria-label="Scope">
+          {(["general", "private"] as const).map((p) => !hidden(display, p) && (
+            <button type="button" className={p} key={p} aria-pressed={!browsing && firstPool === p}
+              onClick={() => go({ page: "memory", userId, pool: p })}>{poolWord(p)}</button>
+          ))}
+          <button type="button" aria-pressed={browsing} onClick={() => go({ page: "memory", userId, projects: true })}>Projects</button>
+        </div>}
         <div className="head-actions mem-actions">
-          <button type="button" className="sm" aria-label="New page" title="New page" onClick={() => setMaking(true)}><Icon name="plus" /><span className="long">New page</span></button>
+          {resolved && selected && !making && <button type="button" className="icon sm" aria-label="Search project memory" title="Search project memory"
+            onClick={() => setSearching(true)}><Icon name="search" /></button>}
+          {!making && (plain || (resolved && selected)) &&
+            <button type="button" className="sm mem-new" aria-label="New page" title="New page" onClick={newPage}><Icon name="plus" /><span className="long">New page</span></button>}
           {/* A project's memory travels in the project's own export. */}
-          {!scope.project && (
+          {plain && (
             <MoreMenu label="Memory actions">
               <button type="button" role="menuitem" onClick={() => setDialog("export")}>Export…</button>
               <button type="button" role="menuitem" onClick={() => picker.current?.click()}>Import…</button>
@@ -117,19 +143,30 @@ export function Memory({ ctx, pool, id, project }: { ctx: ShellContext; pool?: P
         </div>
       </PageHead>
       <div className="mem" data-reading={reading}>
-        <Browse ctx={ctx} scope={scope} current={id} edits={edits} />
-        <div className="mem-read">
-          {reading && <a className="sm mem-back" href={href({ page: "memory", userId, pool: scope.pool, ...(scope.project ? { project: scope.project } : {}) })}><Icon name="back" />Memory</a>}
+        {browsing ? <ProjectIndex userId={userId} index={index} selected={selected} />
+          : !hidden(display, firstPool) && <Browse key={firstPool} ctx={ctx} scope={scope} current={id} edits={edits} />}
+        <div className="mem-read" key={making ? "new" : current}>
+          {reading && !making && <a className="sm mem-back" aria-label={browsing ? "Projects" : "Memory"} href={href(back)}><Icon name="back" />{browsing ? "Projects" : "Memory"}
+              {browsing && scope.pool === "private" && <span className="mp-private"><Icon name="lock" /> Private</span>}</a>}
           {detail}
         </div>
       </div>
+      {searching && selected && (
+        <Dialog labelledBy="search-project" className="mp-dialog" onCancel={() => setSearching(false)} onSubmit={() => {}}>
+          <h2 id="search-project">Search project memory</h2>
+          <div onClick={(e) => { if ((e.target as Element).closest("a")) setSearching(false); }}>
+            <Browse ctx={ctx} scope={scope} current={current} edits={edits} />
+          </div>
+          <div className="actions"><button type="button" onClick={() => setSearching(false)}>Close</button></div>
+        </Dialog>
+      )}
       {dialog === "export" && <ExportMemory userId={userId} pool={scope.pool} counts={overview.data} onClose={() => setDialog(undefined)} />}
       {dialog && dialog !== "export" && <ImportMemory userId={userId} file={dialog.file} onImported={edited} onClose={() => setDialog(undefined)} />}
     </Main>
   );
 }
 
-/** The browse pane: Scope, search, the layer segment, Sort, and the list in its groups. */
+/** The browse pane: search, the layer segment, Sort, and the list in its groups. */
 function Browse({ ctx, scope, current, edits }: { ctx: ShellContext; scope: Scope; current?: string; edits: number }) {
   const userId = ctx.user.id;
   const { display } = ctx.me;
@@ -138,8 +175,6 @@ function Browse({ ctx, scope, current, edits }: { ctx: ShellContext; scope: Scop
   const [layer, setLayer] = useState<Layer>("page");
   const [sort, setSort] = useState<Sort>("changed");
   useEffect(() => { const t = setTimeout(() => setQuery(q.trim()), 250); return () => clearTimeout(t); }, [q]);
-  // A project has pages only.
-  useEffect(() => { if (scope.project) setLayer("page"); }, [scope.project]);
   const shown = query ? undefined : layer;
   const list = useLoad(async () => {
     if (!shown) return [];
@@ -149,13 +184,6 @@ function Browse({ ctx, scope, current, edits }: { ctx: ShellContext; scope: Scop
   const found = useLoad(async () => (query ? get<MemoryFind>(`${u(userId, "memory", "find")}?q=${encodeURIComponent(query)}&${scopeQuery(scope)}`) : undefined),
     [userId, query, scope.pool, scope.project, edits]);
 
-  const projects = projectsOf(ctx.threads).filter((t) => !hidden(display, t.pool));
-  const scopeValue = scope.project ? `${scope.pool}:${scope.project}` : scope.pool;
-  const pickScope = (value: string) => {
-    const [p, ...rest] = value.split(":");
-    const project = rest.join(":");
-    go({ page: "memory", userId, pool: p as Pool, ...(project ? { project } : {}) });
-  };
   const row = (h: MemoryHit) => (
     <a key={`${h.pool}/${h.id}`} href={href({ page: "memory", userId, pool: h.pool, id: h.id })} aria-current={current === h.id ? "true" : undefined}>
       <span className="t"><span>{h.kind === "wake" ? "WAKE" : h.kind === "journal" ? longDate(h.updatedAt ?? "") : h.title}</span>{h.updatedAt && <span className="when num">{dateWord(h.updatedAt)}</span>}</span>
@@ -168,16 +196,7 @@ function Browse({ ctx, scope, current, edits }: { ctx: ShellContext; scope: Scop
   const always = rows.filter((h) => h.always), others = rows.filter((h) => !h.always);
   return (
     <section className="mem-pane" aria-label="Browse memory">
-      <select aria-label="Scope" className="mem-scope" value={scopeValue} onChange={(e) => pickScope(e.target.value)}>
-        {!hidden(display, "general") && <option value="general">General</option>}
-        {!hidden(display, "private") && <option value="private">Private</option>}
-        {projects.length > 0 && (
-          <optgroup label="Projects">
-            {projects.map((t) => <option key={`${t.pool}:${t.id}`} value={`${t.pool}:${t.id}`}>{t.title || "New project"}{t.pool === "private" ? " · private" : ""}</option>)}
-          </optgroup>
-        )}
-      </select>
-      <input type="search" aria-label="Search memory" placeholder="Search memory" value={q} onChange={(e) => setQ(e.target.value)} />
+      <input type="search" autoFocus={!!scope.project} aria-label="Search memory" placeholder="Search memory" value={q} onChange={(e) => setQ(e.target.value)} />
       {found.data?.wordsOnly && (
         <p className="warnline" role="status">Embeddings model not answering. Searching by words only. <a href={href({ page: "models", userId, tab: "tasks" })}>Models</a></p>
       )}
@@ -233,26 +252,36 @@ function ThreadHit({ userId, hit, query }: { userId: string; hit: MemoryHit; que
 }
 
 /** What the address opens: a page (or a line, on its page), WAKE or a journal entry. */
-function Reader({ ctx, pool, id, caps, onScope, onEdited }: { ctx: ShellContext; pool: Pool; id: string; caps: MemoryOverview["caps"]; onScope: (s: Scope) => void; onEdited: () => void }) {
+function Reader({ ctx, pool, id, caps, onScope, onEdited, projectInfo, onNew }: { projectInfo?: MemoryProject; onNew: () => void; ctx: ShellContext; pool: Pool; id: string; caps: MemoryOverview["caps"]; onScope: (s: Scope) => void; onEdited: () => void }) {
   const userId = ctx.user.id;
   const { display } = ctx.me;
-  // A line opens its page, at the line.
+  // A project can be browsed before its first memory is saved.
+  const blank = projectInfo?.main.unsaved && projectInfo.main.id === id ? projectInfo : undefined;
   const d = useLoad(async () => {
+    if (blank) {
+      const { title, updatedAt } = blank.main;
+      const detail: MemoryDetail = {
+        item: { kind: "page", pool, id, project: blank.project, always: true, title, summary: "", text: "", createdAt: updatedAt, updatedAt },
+        cameFrom: [], usedIn: [], links: {}, revisions: [], users: {},
+      };
+      return { detail, focus: undefined };
+    }
+    // A line opens its page, at the line.
     const first = await get<MemoryDetail>(u(userId, "memory", pool, id));
     return first.item.kind === "line" && first.item.page ? { detail: await get<MemoryDetail>(u(userId, "memory", pool, first.item.page)), focus: id } : { detail: first, focus: undefined };
-  }, [userId, pool, id, display.showGeneral, display.showPrivate], [ctx.changed]);
+  }, [userId, pool, id, display.showGeneral, display.showPrivate, blank?.project, blank?.main.title], [ctx.changed]);
   const item = d.data?.detail.item;
   useEffect(() => { if (item) onScope({ pool: item.pool, ...(item.project ? { project: item.project } : {}) }); }, [item?.pool, item?.project, onScope]);
   useEffect(() => { if (item?.kind === "page" && item.title) TITLES.set(`${pool}/${id}`, readable(item.title, d.data!.detail.users)); }, [item?.title, pool, id]);
   if (/^no such memory/i.test(d.error)) return <p className="muted empty">Deleted.</p>;
   if (!d.data || !item) return <ErrorText error={d.error} />;
   const set = (detail: MemoryDetail) => { d.set({ detail, focus: d.data!.focus }); onEdited(); };
-  if (item.kind === "page") return <PageView ctx={ctx} detail={d.data.detail} focus={d.data.focus} caps={caps} onChange={set} onDeleted={() => { onEdited(); go({ page: "memory", userId, pool: item.pool, ...(item.project ? { project: item.project } : {}) }); }} />;
+  if (item.kind === "page") return <PageView ctx={ctx} projectInfo={projectInfo} onNew={onNew} detail={d.data.detail} focus={d.data.focus} caps={caps} onChange={set} onDeleted={() => { onEdited(); go({ page: "memory", userId, pool: item.pool, ...(item.project ? { project: item.project } : {}) }); }} />;
   return <TextView ctx={ctx} detail={d.data.detail} onChange={set} onDeleted={() => { onEdited(); go({ page: "memory", userId, pool: item.pool }); }} />;
 }
 
 /** One page: its head, its facts, its lines and Add line. */
-function PageView({ ctx, detail, focus, caps, onChange, onDeleted }: { ctx: ShellContext; detail: MemoryDetail; focus?: string; caps: MemoryOverview["caps"]; onChange: (d: MemoryDetail) => void; onDeleted: () => void }) {
+function PageView({ ctx, detail, focus, caps, onChange, onDeleted, projectInfo, onNew }: { projectInfo?: MemoryProject; onNew: () => void; ctx: ShellContext; detail: MemoryDetail; focus?: string; caps: MemoryOverview["caps"]; onChange: (d: MemoryDetail) => void; onDeleted: () => void }) {
   const userId = ctx.user.id;
   const { item, users } = detail;
   const lines = item.lines ?? [];
@@ -264,23 +293,37 @@ function PageView({ ctx, detail, focus, caps, onChange, onDeleted }: { ctx: Shel
   const project = item.project ? projectsOf(ctx.threads).find((t) => t.id === item.project && t.pool === item.pool) : undefined;
   // A project's main page holds its instructions too: it goes only with the project.
   const main = !!item.project && !!item.always;
+  const standalone = !usePanel();
+  const child = !!item.project && !main;
+  const unsaved = main && projectInfo?.main.unsaved;
+  const create = (change: { title: string; summary: string } | { text: string }) => post<MemoryDetail>(u(userId, "memory", item.pool, "pages"),
+    { project: item.project, slug: item.id.slice(2), title: item.title, summary: "", text: "", ...change });
   const cap = item.id === ABOUT_USER ? caps.about : caps.page;
   const title = readable(item.title ?? "", users);
   return (
     <article className="mem-item" aria-labelledby="mem-title">
+      {standalone && <div className="mp-crumb">
+        {child ? <a href={href({ page: "memory", userId, pool: item.pool, project: item.project })}>
+          <Icon name="back" />{projectInfo?.main.title || project?.title || "Project memory"}
+        </a> : main ? <a className="mp-home" href={href({ page: "project", userId, pool: item.pool, threadId: item.project!, section: "project" })}>
+          <Icon name="folder" />Project memory{projectInfo?.name && projectInfo.name !== title ? ` · ${projectInfo.name}` : ""}
+        </a> : <span className="mp-home"><Icon name="memory" />{poolWord(item.pool)} memory</span>}
+        {item.project && item.pool === "private" && <span className="mp-private"><Icon name="lock" />Private</span>}
+      </div>}
       <div className="pg-head">
         <h2 id="mem-title">{title}</h2>
         {!editing && (
           <div className="actions">
-            <button type="button" className="sm" title="Title and summary" onClick={() => setEditing(true)}>Edit</button>
-            {!main && <button type="button" className="sm danger" onClick={() => setDeleting(true)}>Delete…</button>}
+            <button type="button" className="sm" title="Title and summary" onClick={() => setEditing(true)}>{standalone && <Icon name="edit" />}Edit</button>
+            {(!item.project || (!standalone && !main)) && <button type="button" className="sm danger" onClick={() => setDeleting(true)}>Delete…</button>}
           </div>
         )}
         {editing
           ? <PageEdit item={item} users={users} busy={busy} error={error} onCancel={() => setEditing(false)}
-              onSave={(change) => void run(async () => { onChange(await patch<MemoryDetail>(path, change)); setEditing(false); })} />
-          : item.summary && <p className="sum">{readable(item.summary, users)}</p>}
-        <div className="tfacts">
+              onDelete={standalone && child ? () => setDeleting(true) : undefined}
+              onSave={(change) => void run(async () => { onChange(await (unsaved ? create(change) : patch<MemoryDetail>(path, change))); setEditing(false); })} />
+          : (item.summary || standalone) && <p className="sum">{item.summary ? readable(item.summary, users) : "No summary yet"}</p>}
+        {(!standalone || !item.project || editing) && <div className="tfacts">
           <span className={`kind ${item.pool}`}>{item.pool}</span>
           {project && <a href={href({ page: "project", userId, pool: project.pool, threadId: project.id, section: "project" })}>{project.title || "New project"}</a>}
           <span>{plural(lines.length, "line")}</span>
@@ -288,20 +331,27 @@ function PageView({ ctx, detail, focus, caps, onChange, onDeleted }: { ctx: Shel
             <span className="num">{pageSize(lines).toLocaleString()} of {cap.toLocaleString()}</span> characters
           </span>
           <span>changed <span className="num">{dateWord(item.updatedAt)}</span></span>
-        </div>
+        </div>}
       </div>
+      {standalone && <div className="mp-section">
+        <h3 title={`${pageSize(lines).toLocaleString()} of ${cap.toLocaleString()} characters · changed ${dateWord(item.updatedAt)}`}>
+          {item.always ? "Always read" : "Memory lines"} <span className="num">{lines.length}</span>
+        </h3>
+        {!adding && <button type="button" className="sm" onClick={() => setAdding(true)}><Icon name="plus" />Add line</button>}
+      </div>}
       {lines.length > 0 || adding ? (
         <ul className="lines" aria-label="Lines">
           {lines.map((l) => <LineRow key={l.id} ctx={ctx} detail={detail} line={l} focused={focus === l.id} cap={caps.line} onChange={onChange} />)}
           {adding && (
             <li className="ln">
               <LineBox label="New line" initial="" cap={caps.line} confirm="Add" users={users}
-                onCancel={() => setAdding(false)} onSave={async (text) => { onChange(await post<MemoryDetail>(`${path}/lines`, { text })); setAdding(false); }} />
+                onCancel={() => setAdding(false)} onSave={async (text) => { onChange(await (unsaved ? create({ text: `- ${text}` }) : post<MemoryDetail>(`${path}/lines`, { text }))); setAdding(false); }} />
             </li>
           )}
         </ul>
       ) : <p className="muted">No lines yet.</p>}
-      {!adding && <div className="pg-foot"><button type="button" className="sm" onClick={() => setAdding(true)}>Add line</button></div>}
+      {!standalone && !adding && <div className="pg-foot"><button type="button" className="sm" onClick={() => setAdding(true)}>Add line</button></div>}
+      {standalone && main && projectInfo && <OtherPages userId={userId} project={projectInfo} onNew={onNew} />}
       {deleting && (
         <ConfirmDialog title={`Delete ${title}?`} confirm="Delete" danger error={error} onCancel={() => setDeleting(false)}
           sentence="Every line on it goes too. The agent won't write them again from the same messages. The threads stay."
@@ -312,7 +362,7 @@ function PageView({ ctx, detail, focus, caps, onChange, onDeleted }: { ctx: Shel
 }
 
 /** Edit on a page: its title and its one-line summary. */
-function PageEdit({ item, users, busy, error, onSave, onCancel }: { item: MemoryItem; users: UserMap; busy: boolean; error: string; onSave: (c: { title: string; summary: string }) => void; onCancel: () => void }) {
+function PageEdit({ item, users, busy, error, onSave, onCancel, onDelete }: { onDelete?: () => void; item: MemoryItem; users: UserMap; busy: boolean; error: string; onSave: (c: { title: string; summary: string }) => void; onCancel: () => void }) {
   const [title, setTitle] = useState(() => toEditable(item.title ?? "", users));
   const [summary, setSummary] = useState(() => toEditable(item.summary ?? "", users));
   return (
@@ -321,6 +371,7 @@ function PageEdit({ item, users, busy, error, onSave, onCancel }: { item: Memory
       <label className="field"><span>Summary</span><input value={summary} title="One line, in the page index." onChange={(e) => setSummary(e.target.value)} /></label>
       <ErrorText error={error} />
       <div className="actions">
+        {onDelete && <button type="button" className="sm danger" disabled={busy} onClick={onDelete}>Delete…</button>}
         <button type="button" className="sm" onClick={onCancel}>Cancel</button>
         <button type="submit" className="primary sm" disabled={busy || !title.trim()}>Save</button>
       </div>
@@ -365,6 +416,8 @@ function LineRow({ ctx, detail, line, focused, cap, onChange }: { ctx: ShellCont
   const path = u(userId, "memory", item.pool, line.id);
   const links = useMemo(() => readableLinks(detail.links, users), [detail.links, users]);
   const reload = async () => onChange(await get<MemoryDetail>(u(userId, "memory", item.pool, item.id)));
+  const inPanel = !!usePanel();
+  const compact = !!item.project && !inPanel;
   const versions = line.revisions > 1;
   const sources = line.sources.filter((s) => links[s]).slice(0, 3);
   if (mode === "edit") return (
@@ -378,11 +431,12 @@ function LineRow({ ctx, detail, line, focused, cap, onChange }: { ctx: ShellCont
       <span className="tx"><MemoryProse text={line.text} pool={item.pool} userId={userId} links={links} users={users} display={display} /></span>
       <span className="src">
         {line.user
-          ? <span className="yours" tabIndex={0} title="Own line. Never changed by the agent or sleep.">yours</span>
+          ? !compact && <span className="yours" tabIndex={0} title="Own line. Never changed by the agent or sleep.">yours</span>
           : sources.map((s) => <SourceMark key={s} userId={userId} pool={item.pool} source={s} link={links[s]!} users={users} />)}
         {versions && <button type="button" className="link" aria-expanded={mode === "history"} onClick={() => setMode(mode === "history" ? undefined : "history")}>History <span className="num">{line.revisions}</span></button>}
       </span>
       <MoreMenu label="Line actions">
+        {compact && line.user && <span role="presentation" className="cap" title="Own line. Never changed by the agent or sleep.">Written by you</span>}
         <button type="button" role="menuitem" onClick={() => setMode("edit")}>Edit</button>
         {versions && <button type="button" role="menuitem" onClick={() => setMode("history")}>History</button>}
         <button type="button" role="menuitem" className="danger" onClick={() => setMode("delete")}>Delete…</button>

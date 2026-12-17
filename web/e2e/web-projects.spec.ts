@@ -708,9 +708,8 @@ test("a project: New project, suggested threads start into cards, the Threads po
   if (process.env.SCREENSHOTS) await page.screenshot({ path: `${process.env.SCREENSHOTS}/project-memory-switch-${page.viewportSize()!.width}.png` });
   await page.getByRole("link", { name: "Project memory" }).click();
   // The project's scope: its main page read always, no Journal or WAKE, and no Export… (the project's own file carries it).
-  await expect(page.getByRole("combobox", { name: "Scope" })).toHaveValue(/^general:/);
-  const browse = page.getByRole("region", { name: "Browse memory" });
-  await expect(browse.getByText("Always read")).toBeVisible();
+  if (!phone(page)) await expect(page.getByRole("group", { name: "Scope" }).getByRole("button", { name: "Projects" })).toHaveAttribute("aria-pressed", "true");
+  await expect(page.getByRole("article").getByRole("heading", { name: /^Always read/ })).toBeVisible();
   await expect(page.getByRole("group", { name: "Layer" })).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Memory actions" })).toHaveCount(0);
   if (process.env.SCREENSHOTS) await page.screenshot({ path: `${process.env.SCREENSHOTS}/project-memory-${page.viewportSize()!.width}.png` });
@@ -2955,4 +2954,75 @@ test("project tree keeps unpinned projects together above recent conversations",
   await page.keyboard.press("Escape");
   await expect(drawer).toHaveCount(0);
   await expect(pane.getByRole("heading", { level: 1, name: "Cover art" })).toBeVisible();
+});
+
+test("project memory lists visible projects and opens their own summary, lines and pages", async ({ page, baseURL }) => {
+  const userId = await enter(page, baseURL!);
+  await page.evaluate(async (uid) => {
+    for (const [pool, title] of [["private", "Kyoto in spring"], ["general", "Home lab"]]) {
+      const r = await fetch(`/api/u/${uid}/threads`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ pool, project: true, title }) });
+      if (!r.ok) throw new Error(`project: ${r.status}`);
+    }
+  }, userId);
+  await page.goto(`/#/u/${userId}/memory`);
+  await page.getByRole("group", { name: "Scope" }).getByRole("button", { name: "Projects" }).click();
+  const list = page.getByRole("region", { name: "Browse projects" });
+  const lab = list.getByRole("link", { name: /Home lab/ });
+  const article = page.getByRole("article");
+  await expect(list.getByRole("link", { name: /Kyoto in spring.*Private project/ })).toBeVisible();
+  await expect(lab).toContainText("No summary yet");
+  if (phone(page)) await expect(article).toBeHidden();
+  else await expect(article.getByRole("heading", { name: "Home lab" })).toBeVisible();
+  await list.getByLabel("Sort projects").selectOption("title");
+  await lab.click();
+  await article.getByRole("button", { name: "Edit", exact: true }).click();
+  await article.getByLabel("Summary").fill("Moving backups and model storage to the new server in the study.");
+  await article.getByRole("button", { name: "Save" }).click();
+  await expect(article).toContainText("Moving backups");
+  const add = async (text: string) => {
+    await article.getByRole("button", { name: "Add line" }).click();
+    await article.getByLabel("New line").fill(text);
+    await article.getByRole("button", { name: "Add", exact: true }).click();
+    await expect(article.getByRole("list")).toContainText(text);
+  };
+  await add("Keep an offline copy of the music library.");
+  await page.getByRole("button", { name: "New page" }).click();
+  const form = page.locator("form.new-page");
+  await form.getByLabel("Title").fill("Storage");
+  await form.getByLabel("Summary").fill("Disk layout and partitions.");
+  await form.getByRole("button", { name: "Add", exact: true }).click();
+  await expect(article.getByRole("heading", { name: "Storage" })).toBeVisible();
+  await add("Leave room for snapshots.");
+  await article.getByRole("link", { name: "Home lab" }).click();
+  await expect(article.getByRole("heading", { name: "Always read 1" })).toBeVisible();
+  await expect(article.getByRole("link", { name: /Storage/ })).toContainText("Disk layout");
+  await noHorizontalScroll(page);
+  await page.getByRole("button", { name: "Search project memory" }).click();
+  const dialog = page.getByRole("dialog");
+  await dialog.getByRole("searchbox").fill("snapshots");
+  await expect(dialog.getByRole("link", { name: /snapshots/ })).toBeVisible();
+  await dialog.getByRole("button", { name: "Close", exact: true }).click();
+  if (phone(page)) await page.getByRole("link", { name: "Projects", exact: true }).click();
+  await expect(lab).toContainText("2 pages · 2 lines");
+  await expect(list.getByLabel("Sort projects")).toHaveValue("title");
+  await list.getByRole("searchbox").fill("snapshots");
+  await expect(lab).toContainText("snapshots");
+  await lab.click();
+  await expect(article.getByRole("heading", { name: "Storage" })).toBeVisible();
+  await expect(article.locator("[data-focused]")).toContainText("snapshots");
+  await article.getByRole("button", { name: "Line actions" }).click();
+  await expect(article.getByRole("menu")).toContainText("Written by you");
+  await page.keyboard.press("Escape");
+  await article.getByRole("button", { name: "Edit", exact: true }).click();
+  await article.getByRole("button", { name: "Delete…" }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Delete", exact: true }).click();
+  await expect(article.getByRole("heading", { name: "Other pages 0" })).toBeVisible();
+  if (phone(page)) await page.getByRole("link", { name: "Projects", exact: true }).click();
+  await list.getByRole("searchbox").clear();
+  await list.getByRole("link", { name: /Kyoto in spring/ }).click();
+  await expect(article.getByRole("heading", { name: "Kyoto in spring" })).toBeVisible();
+  await add("Reserve a place at the pottery workshop.");
+  await page.reload();
+  await expect(article.getByRole("list")).toContainText("pottery workshop");
+  await noHorizontalScroll(page);
 });

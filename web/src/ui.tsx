@@ -59,6 +59,18 @@ export function useLoad<T>(fn: () => Promise<T>, deps: unknown[], refresh: unkno
   return { data, error, reload: useCallback(() => setTick((t) => t + 1), []), set: setData };
 }
 
+/** Below the shell's phone breakpoint (app.css). */
+export function usePhone(): boolean {
+  const [phone, setPhone] = useState(() => matchMedia("(max-width: 760px)").matches);
+  useEffect(() => {
+    const mq = matchMedia("(max-width: 760px)");
+    const on = () => setPhone(mq.matches);
+    mq.addEventListener("change", on);
+    return () => mq.removeEventListener("change", on);
+  }, []);
+  return phone;
+}
+
 /** Closes a popup on Escape or a click outside `ref`. */
 export function useDismiss(ref: React.RefObject<HTMLElement | null>, open: boolean, close: () => void) {
   useEffect(() => {

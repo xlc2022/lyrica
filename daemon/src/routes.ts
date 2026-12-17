@@ -2261,6 +2261,27 @@ export function apiRoutes(d: Lyricad): Route[] {
         return { pages, lines, caps: { ...MEMORY_CAPS }, ...(slept ? { slept } : {}), embedded };
       });
     }),
+    route("GET", `${u}/memory/projects`, (r): Api.MemoryProject[] => {
+      const user = d.userFor(r);
+      const show = display(d, user.id);
+      const q = r.query.get("q")?.trim();
+      return owner(d, user, (o) => shownPools(show).flatMap((pool) => {
+        const grouped = new Map<string, Api.MemoryProject>();
+        for (const { project, name, createdAt, page, match } of o[pool].projectPages(show.showHidden, q)) {
+          let entry = grouped.get(project);
+          if (!entry) {
+            const main = { id: `p:${projectSlug(project)}`, title: name, summary: "", lines: 0, updatedAt: createdAt, unsaved: true as const };
+            entry = { pool, project, name, main, pages: [], lines: 0, updatedAt: page?.updatedAt ?? createdAt, ...(match ? { match } : {}) };
+            grouped.set(project, entry);
+          }
+          if (!page) continue;
+          if (page.id === entry.main.id) entry.main = page;
+          else entry.pages.push(page);
+          entry.lines += page.lines;
+        }
+        return [...grouped.values()];
+      }));
+    }),
     route("GET", `${u}/memory/search`, (r) => {
       const user = d.userFor(r);
       const q = r.query.get("q")?.trim() ?? "";

@@ -1222,6 +1222,34 @@ export class PoolReader {
 
 /** Read and write access to one pool database. */
 export class PoolStore extends PoolReader {
+  /** Metadata for the owner's project browser. The prompt index stays limited to main-page summaries. */
+  projectPages(includeHidden = false, query = "") {
+    if (this.c.mode !== "owner") throw new Error("Project browsing requires the owner view");
+    // Keep one local word hit per project. A busy project mustn't crowd other matches out of the list.
+    const hits = new Map<string, { id: string; page: string; snippet: string }>();
+    const fts = query && ftsQuery(query, this.c.profiles());
+    if (fts) {
+      const words = queryWords(query);
+      const matches = this.db.prepare(`SELECT id, page, project, text FROM (
+        SELECT l.id, l.page, p.project, l.text,
+          row_number() OVER (PARTITION BY p.project ORDER BY l.updated_at DESC, l.id) AS n
+        FROM search JOIN lines l ON l.id = search.id JOIN pages p ON p.slug = l.page JOIN threads t ON t.id = p.project
+        WHERE search MATCH ? AND search.kind = 'line' AND t.project = 1 AND t.unlogged = 0 AND (t.hidden = 0 OR ?)
+      ) WHERE n = 1`).all(fts, includeHidden ? 1 : 0) as { id: string; page: string; project: string; text: string }[];
+      for (const m of matches) hits.set(m.project, { id: m.id, page: `p:${m.page}`, snippet: snippet(this.render(m.text), words) });
+    }
+    const rows = this.db.prepare(`SELECT t.id, t.title AS name, t.created_at, p.slug, p.title, p.summary, p.updated_at,
+      (SELECT count(*) FROM lines WHERE page = p.slug) AS lines
+      FROM threads t LEFT JOIN pages p ON t.id = p.project
+      WHERE t.project = 1 AND t.unlogged = 0 AND (t.hidden = 0 OR ?)
+      ORDER BY p.updated_at DESC, p.slug`).all(includeHidden ? 1 : 0) as
+      { id: string; name: string | null; created_at: string; slug: string | null; title: string | null; summary: string | null; updated_at: string | null; lines: number }[];
+    return rows.map((r) => ({
+      project: r.id, name: r.name || "New project", createdAt: r.created_at, match: hits.get(r.id),
+      page: r.slug ? { id: `p:${r.slug}`, title: this.render(r.title!), summary: this.render(r.summary!), lines: r.lines, updatedAt: r.updated_at! } : undefined,
+    }));
+  }
+
   // Threads and entries
 
   /** A daughter of an unlogged thread is always unlogged. Only a top-level thread can be a project. */

@@ -424,7 +424,7 @@ test("Search closes when another page is opened, a second page of one area too, 
 /** Adds a page from the Memory screen, a line at a time, and waits for each line to show. */
 async function addPage(page: Page, userId: string, title: string, lines: string, pool?: "private"): Promise<string> {
   await page.goto(`/#/u/${userId}/memory${pool ? `/${pool}` : ""}`);
-  if (pool) await expect(page.getByRole("combobox", { name: "Scope" })).toHaveValue(pool);
+  if (pool) await expect(page.getByRole("group", { name: "Scope" }).getByRole("button", { name: "Private" })).toHaveAttribute("aria-pressed", "true");
   await page.getByRole("button", { name: "New page" }).click();
   const form = page.locator("form.new-page");
   await form.getByLabel("Title").fill(title);
@@ -447,8 +447,9 @@ test("the Memory page: the scope's counts, Pages, WAKE and Journal, and Sort by 
   await addPage(page, userId, "Fixture kettle a", "The kettle is copper.");
   await page.goto(`/#/u/${userId}/memory`);
   await expect(page.locator(".head")).toContainText(/\d+ pages? · \d+ lines?/);
-  const scope = page.getByRole("combobox", { name: "Scope" });
-  await expect(scope).toHaveValue("general");
+  const scope = page.getByRole("group", { name: "Scope" });
+  await expect(scope.getByRole("button")).toHaveText(["General", "Private", "Projects"]);
+  await expect(scope.getByRole("button", { name: "General" })).toHaveAttribute("aria-pressed", "true");
   const layers = page.getByRole("group", { name: "Layer" });
   await expect(layers.getByRole("button")).toHaveText(["Pages", "WAKE", "Journal"]);
   const sort = page.getByRole("combobox", { name: "Sort" });
