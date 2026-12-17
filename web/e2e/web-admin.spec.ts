@@ -868,12 +868,19 @@ test("Downloads History: the queue shows progress with Cancel and how each ended
   await expect(page.getByText("Downloading a/m-GGUF to box. Progress in Downloads.")).toBeVisible();
   await expect(files.getByRole("checkbox").first()).not.toBeChecked();
   expect(started).toEqual([{ starter: "small-4b" }, { source: "huggingface", repo: "a/m-GGUF", files: ["m-Q4_K_M.gguf", "mmproj-F16.gguf"] }]);
-  // A link must be https and name one model file.
+  // The same .bin companion can be queued over HTTPS only.
   await page.goto(`/#/u/${userId}/models/downloads/text`);
   await page.getByRole("group", { name: "Source" }).getByRole("button", { name: "Link" }).click();
-  await page.getByLabel("Link to the file").fill("http://example.org/m.bin");
-  await page.getByRole("button", { name: "Download", exact: true }).click();
-  await expect(page.getByRole("alert").filter({ hasText: "Needs an https link to one .gguf or .safetensors file." })).toHaveText("Needs an https link to one .gguf or .safetensors file.");
+  const link = page.getByLabel("Link to the file");
+  const download = page.getByRole("button", { name: "Download", exact: true });
+  const before = started.length;
+  await link.fill("http://example.org/m.bin");
+  await download.click();
+  await expect(page.locator(".dl-form").getByRole("alert")).toBeVisible();
+  expect(started).toHaveLength(before);
+  await link.fill("https://example.org/m.bin");
+  await download.click();
+  await expect.poll(() => started.slice(before)).toEqual([{ source: "url", url: "https://example.org/m.bin" }]);
 });
 
 test("Downloads History previews the 20 newest finished entries, newest first, and Show all reaches the older ones", async ({ page, baseURL }) => {
@@ -1511,6 +1518,14 @@ test("a host's System RAM: off until set in its drawer, then a block on its card
   await row.locator(".ldetail").getByRole("button", { name: /^Settings for .*Big-MoE-Q6_K/ }).click();
   const settings = page.getByRole("complementary", { name: /^Settings for Big-MoE-Q6_K/ });
   await settings.getByRole("button", { name: "Serving" }).click();
+  const flash = settings.getByRole("checkbox", { name: "Flash attention" });
+  await expect(flash).toBeChecked();
+  await flash.uncheck();
+  await settings.getByLabel("KV cache", { exact: true }).selectOption("q8_0");
+  await expect(flash).toBeChecked();
+  await expect(flash).toBeDisabled();
+  await settings.getByLabel("KV cache", { exact: true }).selectOption("f16");
+  await expect(flash).toBeEnabled();
   const ramOn = settings.getByRole("checkbox", { name: /^System RAM/ });
   const limit = settings.getByLabel("System RAM limit");
   await expect(ramOn).toBeChecked();
@@ -4638,6 +4653,9 @@ test("the model host drawer takes keyboard focus and saves a model's context and
   await expect(drawer).toHaveCount(0);
   await expect(settings).toBeFocused();
   await settings.click();
+  const flash = drawer.getByRole("checkbox", { name: "Flash attention" });
+  await expect(flash).toBeChecked();
+  await flash.uncheck();
   const choose = drawer.getByRole("button", { name: "Choose GPUs" });
   if (phone(page)) expect(await hitHeight(choose)).toBeGreaterThanOrEqual(44);
   await choose.click();
@@ -4654,9 +4672,166 @@ test("the model host drawer takes keyboard focus and saves a model's context and
   await expect(drawer.getByRole("button", { name: "Save", exact: true })).toBeInViewport({ ratio: 1 });
   const save = page.waitForRequest((r) => r.method() === "PUT");
   await drawer.getByRole("button", { name: "Save and reload" }).click();
-  expect((await save).postDataJSON()).toMatchObject({ model: id, settings: { ...config, placement: { gpus: [0] } } });
+  expect((await save).postDataJSON()).toMatchObject({ model: id, settings: { ...config, flashAttention: "off", placement: { gpus: [0] } } });
   await expect(drawer).toHaveCount(0);
   expect(writes).toEqual(["/host/v1/models/settings", "/host/v1/models/reload"]);
+});
+
+test("a Maya copy has a personal ablation default and shared DSpark and vision settings", async ({ page, baseURL }) => {
+  const userId = await enter(page, baseURL!);
+  const id = "Maya-S/DeepSeek-V4.1-Flash-1214-Maya-S-IQ2_XXS-00001-of-00006.gguf";
+  const title = "DeepSeek V4.1 Flash 1214 Maya-S";
+  const shot = async (name: string) => {
+    await noHorizontalScroll(page);
+    if (process.env.SCREENSHOTS) await page.screenshot({ path: `${process.env.SCREENSHOTS}/maya-${name}-${page.viewportSize()!.width}.png`, scale: "css" });
+  };
+  const serving = { model: id, engine: "maya", settings: { placement: { mode: "auto" } }, contextLength: 262144, maxContextLength: 1048576,
+    trainedContextLength: 1048576, ramBytes: 0, kvBytes: null, recommended: null, extras: { vision: true, dspark: true, mtp: null } };
+  await fakeHost(page, [], [{ id: "off-maya", modelId: id, status: "listed" }]);
+  let ablate = true;
+  await page.route(/\/api\/u\/[^/]+\/library\/text(\?.*)?$/, async (route) => {
+    const real = await (await fetchReal(route)).json();
+    real.entries.unshift({ key: "maya", name: title, starred: false,
+      copies: [{ ...real.entries[0].copies[0], kind: "local", shared: true, offeringId: "off-maya", label: "box/" + id,
+        rawName: id, endpointId: "ep-box", endpointName: "box", ablate, capabilities: { vision: true, contextWindow: 262144 } }] });
+    real.total++;
+    await route.fulfill({ json: real });
+  });
+  await page.route("**/offerings/off-maya/settings", async (route) => {
+    if (route.request().method() === "PUT") {
+      expect(route.request().postDataJSON()).toEqual({ scope: "mine", values: { ablate: false } });
+      ablate = false;
+    }
+    await route.fulfill({ json: { ablate, values: {}, sources: {}, defaults: {}, dropped: [], contextWindow: { value: 262144, source: "host" } } });
+  });
+  await page.route("**/offerings/off-maya/serving", (route) => route.fulfill({ json: serving }));
+  await page.goto(`/#/u/${userId}/models/text`);
+  const row = page.locator('[data-entry="maya"]');
+  await row.locator(".lrow-main").click();
+  const box = row.getByLabel("Refusal ablation by default");
+  await expect(box).toBeChecked();
+  await shot("copy");
+  await box.click();
+  await expect(box).not.toBeChecked();
+  await row.getByRole("button", { name: /^Settings for/ }).click();
+  const drawer = page.getByRole("complementary", { name: "Settings for " + title });
+  await drawer.getByRole("button", { name: "Serving" }).click();
+  const draft = drawer.getByLabel("DSpark drafter");
+  await expect(draft).toHaveValue("auto");
+  await expect(drawer.getByText(/10–30 minutes/)).toBeVisible();
+  await expect(drawer.getByLabel("Vision")).toBeChecked();
+  await draft.scrollIntoViewIfNeeded();
+  await shot("serving");
+  await draft.selectOption("off");
+  await drawer.getByLabel("Vision").uncheck();
+  const save = page.waitForRequest((r) => r.method() === "PUT" && r.url().endsWith("/serving"));
+  await drawer.getByRole("button", { name: "Save", exact: true }).click();
+  expect((await save).postDataJSON().settings).toEqual({ ...serving.settings, dspark: "off", vision: false });
+
+  await serveDashboard(page, {
+    "/host/v1/models": { models: [{ id, engine: "maya", server: "llamacpp", kind: "chat", state: "loaded", placement: { mode: "auto" }, size: 310_600_167_556 }] },
+    "/host/v1/models/settings": { ...serving, calibration: { state: "complete", enabled: true, withDraft: 24, withoutDraft: 20 } },
+  });
+  await page.goto("https://host.test/#text");
+  await page.getByRole("button", { name: "Settings", exact: true }).click();
+  const host = page.getByRole("dialog", { name: "Model settings" });
+  await expect(host.getByText(/24.0 tok.*20.0 without/)).toBeVisible();
+  await host.getByLabel("DSpark drafter").scrollIntoViewIfNeeded();
+  await shot("host");
+  await host.getByLabel("DSpark drafter").selectOption("on");
+  await host.getByRole("checkbox", { name: /^Vision/ }).uncheck();
+  const hostSave = page.waitForRequest((r) => r.method() === "PUT");
+  await host.getByRole("button", { name: "Save", exact: true }).click();
+  expect((await hostSave).postDataJSON().settings).toEqual({ ...serving.settings, dspark: "on", vision: false });
+});
+
+test("a GLM Maya copy can use built-in MTP without a separate drafter or vision", async ({ page }) => {
+  const id = "Maya-XS/GLM-5.3-Maya-XS-00001-of-00004.gguf";
+  const settings = { placement: { mode: "auto" } };
+  await serveDashboard(page, {
+    "/host/v1/models": { models: [{ id, engine: "maya", server: "llamacpp", kind: "chat", state: "loaded", placement: settings.placement, size: 169_990_267_456 }] },
+    "/host/v1/models/settings": { model: id, engine: "maya", settings, contextLength: 262144, maxContextLength: 1048576,
+      trainedContextLength: 1048576, ramBytes: 0, kvBytes: null, recommended: null, extras: { vision: false, mtp: "built-in" } },
+  });
+  await page.goto("https://host.test/#text");
+  await page.getByRole("button", { name: "Settings", exact: true }).click();
+  const host = page.getByRole("dialog", { name: "Model settings" });
+  await expect(host.getByLabel("DSpark drafter")).toHaveCount(0);
+  await expect(host.getByRole("checkbox", { name: /^Vision/ })).toHaveCount(0);
+  const mtp = host.getByLabel("MTP drafting");
+  await expect(mtp).toHaveValue("auto");
+  await mtp.selectOption("on");
+  const save = page.waitForRequest((r) => r.method() === "PUT");
+  await host.getByRole("button", { name: "Save", exact: true }).click();
+  expect((await save).postDataJSON().settings).toEqual({ ...settings, mtp: true });
+});
+
+test("a model display name follows its copy and the relationship stays inside details", async ({ page, baseURL }) => {
+  const userId = await enter(page, baseURL!);
+  const modelId = "lyrica/Qwen3.6-35B-A3B-HauhauCS/Qwen3.6-35B-A3B-HauhauCS-Aggressive-Q8_K_P.gguf";
+  const model = { id: "off-qwen", modelId, status: "listed", displayName: null as string | null };
+  const original = "kl0.0764-35b-a3b-3ref";
+  await fakeHost(page, [], [model]);
+  await page.route(/\/api\/u\/[^/]+\/library\/text(\?.*)?$/, async (route) => {
+    const real = await (await fetchReal(route)).json();
+    real.entries.unshift({ key: "tune", name: model.displayName ?? original, defaultName: original, starred: false,
+      base: { key: "qwen", name: "Qwen3.6 35B" },
+      copies: [{ ...real.entries[0].copies[0], kind: "local", shared: true, offeringId: model.id, label: "box/" + (model.displayName ?? modelId),
+        displayName: model.displayName, rawName: modelId, endpointId: "ep-box", endpointName: "box", capabilities: { vision: true, contextWindow: 262144 } }] });
+    real.total++;
+    await route.fulfill({ json: real });
+  });
+  await page.route("**/offerings/off-qwen/display-name", (route) => {
+    expect(route.request().method()).toBe("PUT");
+    model.displayName = route.request().postDataJSON().displayName;
+    return route.fulfill({ json: { ok: true } });
+  });
+  await page.goto(`/#/u/${userId}/models/text`);
+  const row = page.locator('[data-entry="tune"]');
+  await expect(row).toContainText(original);
+  await expect(row).not.toContainText(/finetune|built on/i);
+  await row.locator(".lrow-main").click();
+  await expect(row).toContainText("Finetune of Qwen3.6 35B");
+  const rename = async (name: string) => {
+    await row.getByRole("button", { name: /^Actions for/ }).click();
+    await page.getByText("Rename…", { exact: true }).click();
+    const dialog = page.getByRole("dialog", { name: "Rename model" });
+    await expect(dialog).toContainText("Everyone using box");
+    await dialog.getByLabel("Display name").fill(name);
+    await noHorizontalScroll(page);
+    if (name && process.env.SCREENSHOTS) await page.screenshot({ path: `${process.env.SCREENSHOTS}/rename-${page.viewportSize()!.width}.png`, scale: "css" });
+    await dialog.getByRole("button", { name: "Save" }).click();
+    await expect(row.locator(".lrow-main")).toContainText(name || original);
+    await expect(row.locator(".copy")).toContainText(modelId);
+  };
+  await rename("Qwen 3.6 35B · HauhauCS");
+  await noHorizontalScroll(page);
+  if (process.env.SCREENSHOTS) await page.screenshot({ path: `${process.env.SCREENSHOTS}/named-${page.viewportSize()!.width}.png`, scale: "css" });
+  await rename("");
+  expect(model.displayName).toBeNull();
+});
+
+test("the host dashboard renames a loaded model without reloading it", async ({ page }) => {
+  const id = "my-folder/qwen-3ref.gguf";
+  const model = { id, server: "llamacpp", kind: "chat", size: 2 ** 33, state: "loaded", placement: { mode: "auto" }, displayName: undefined as string | undefined };
+  const writes = await serveDashboard(page, { "/host/v1/models": { models: [model] } });
+  await page.route("https://host.test/host/v1/models/display-name", (route) => {
+    expect(route.request().postDataJSON()).toEqual({ model: id, displayName: "Qwen / Work" });
+    model.displayName = "Qwen / Work";
+    return route.fulfill({ json: { ok: true } });
+  });
+  await page.goto("https://host.test/#text");
+  await page.getByRole("button", { name: "More for qwen-3ref" }).click();
+  await page.getByRole("menuitem", { name: "Rename…" }).click();
+  const drawer = page.getByRole("dialog", { name: "Rename model" });
+  await expect(drawer).toContainText(id);
+  await drawer.getByLabel("Display name").fill("Qwen / Work");
+  await noHorizontalScroll(page);
+  if (process.env.SCREENSHOTS) await page.screenshot({ path: `${process.env.SCREENSHOTS}/host-rename-${page.viewportSize()!.width}.png`, scale: "css" });
+  await drawer.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(page.getByRole("button", { name: "More for Qwen / Work" })).toBeVisible();
+  await expect(page.getByText("Qwen / Work", { exact: true })).toHaveAttribute("title", id);
+  expect(writes).toEqual([]);
 });
 
 test("deleting a copy in Lyrica shows the work in its dialog, which Close hides while the delete goes on", async ({ page, baseURL }) => {

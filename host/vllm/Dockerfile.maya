@@ -1,0 +1,48 @@
+# syntax=docker/dockerfile:1
+# Project Maya's docker/Dockerfile builds the language engines. GLM-5.3-Flash also needs the
+# separate image encoder built by maya.py's compile_vision, against the same llama.cpp.
+ARG CUDA_VERSION=13.0.0
+FROM nvidia/cuda:${CUDA_VERSION}-devel-ubuntu24.04 AS build
+ARG CUDA_ARCHITECTURES
+ARG LLAMA_CPP_COMMIT
+RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates ccache cmake curl git ninja-build python3 unzip
+RUN test -n "$LLAMA_CPP_COMMIT" && curl -fsSL -o /tmp/llama.zip "https://github.com/ggml-org/llama.cpp/archive/${LLAMA_CPP_COMMIT}.zip" \
+    && unzip -q /tmp/llama.zip -d /tmp && mv "/tmp/llama.cpp-${LLAMA_CPP_COMMIT}" /llama.cpp
+COPY --from=maya-context . /src
+WORKDIR /src
+ENV CCACHE_MAXSIZE=30G CCACHE_COMPILERCHECK=content
+RUN --mount=type=cache,id=project-maya-ccache,target=/root/.cache/ccache <<'BUILD'
+set -eu
+jobs=$(( $(nproc) / 2 ))
+[ "$jobs" -gt 0 ] || jobs=1
+configure() {
+    cmake -G Ninja -DCMAKE_BUILD_TYPE=Release -DMAYA_PORTABLE=ON "-DCMAKE_CUDA_ARCHITECTURES=${CUDA_ARCHITECTURES}" \
+        -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache -DCMAKE_CUDA_COMPILER_LAUNCHER=ccache "$@"
+}
+configure -S . -B /build -DMAYA_ENABLE_CUDA=ON -DMAYA_NATIVE_EXPERTS=ON -DMAYA_BUILD_TESTS=OFF -DMAYA_GGML_DIR=/llama.cpp
+cmake --build /build --target maya maya-ds4 -j "$jobs"
+python3 tools/vision/glm5next_patch.py /llama.cpp
+python3 tools/vision/inkling2v_patch.py /llama.cpp
+configure -S tools/vision -B /vision -DLLAMA_DIR=/llama.cpp -DMAYA_VISION_CUDA=ON
+cmake --build /vision --target maya-vision -j "$jobs"
+BUILD
+
+FROM nvidia/cuda:${CUDA_VERSION}-runtime-ubuntu24.04
+ENV PYTHONUNBUFFERED=1 LANG=C.UTF-8 MAYA_UPDATE_CHECK=0
+RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates python3 python3-venv && rm -rf /var/lib/apt/lists/*
+WORKDIR /opt/maya
+COPY --from=build /src .
+COPY --from=build /llama.cpp/gguf-py ./third_party/llama.cpp/gguf-py
+COPY --from=build /build/maya /build/maya-ds4 ./build/
+COPY --from=build /vision/bin/maya-vision ./build-vision/bin/
+# Take the Python requirements from the same revision as the server and pack builders.
+RUN python3 - > /tmp/packages.txt <<'PY'
+import ast, re
+tree = ast.parse(open("setup.py", encoding="utf-8").read())
+packages, = [ast.literal_eval(n.value) for n in tree.body if isinstance(n, ast.Assign)
+             and any(isinstance(t, ast.Name) and t.id == "PY_PACKAGES" for t in n.targets)]
+for package in packages:
+    if re.split(r"[<>=!~;\[ ]", package, maxsplit=1)[0].lower() not in ("cmake", "ninja"):
+        print(package)
+PY
+RUN python3 -m venv .venv && .venv/bin/pip install --no-cache-dir --upgrade pip && .venv/bin/pip install --no-cache-dir -r /tmp/packages.txt

@@ -103,6 +103,16 @@ uploads and copying between hosts. For additional tasks, use
 [dictation and voices](host-speech.md), [image and translation models](host-images.md)
 or [video models](host-video.md).
 
+## Rename a model on the host
+
+On the dashboard, open **Text models** and select **⋯ → Rename…** on
+the model's row. Enter a name and select **Save**. Every client of
+the host uses that name after it refreshes its model list. To undo
+the change, clear the field and save.
+
+You can also [rename a copy in Lyrica](model-setup.md#rename-a-model).
+Keep using the original model ID in API requests.
+
 ## Delete a model
 
 **Deleting a model removes its files for everyone who uses the host.**
@@ -210,7 +220,7 @@ and the model name for each pool.
 
 ### Use a separate vision model
 
-A chat model that cannot see images (for example, DeepSeek V4 Flash) gets
+A chat model that cannot see images (for example, GLM 5.3 Maya-XS) gets
 the **look** tool. The tool shows images, clip stills and screenshots to
 the first model in the **Look at images** row of Models, Tasks. It gives
 the words of that model back to the chat model.

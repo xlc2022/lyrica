@@ -51,6 +51,8 @@ export interface CallContext {
   contextLimit?: number;
   /** LoRA strengths the thread chose for its conversation model (that offering only), sent as a request's `loras`. */
   loras?: ThreadLoras;
+  /** This thread's refusal ablation override. Absent follows the user's setting. */
+  ablate?: boolean;
 }
 
 /** A thread's or project's own LoRA strengths, for one model-host offering: an adapter left out keeps the model's strength. */

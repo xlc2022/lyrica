@@ -653,6 +653,25 @@ describe("modes and switches", () => {
 });
 
 describe("the thread's model", () => {
+  it("lets a supported thread follow, override and restore the user's refusal ablation default", async () => {
+    const { rt, ada, path } = await setup();
+    const base = `/api/u/${rt.ada.id}`;
+    const host = await fakeHost({ name: "lyrica-maya", models: [{ id: "ds/model.gguf", kind: "chat", ablate: true }] });
+    const ep = (await ada.post<EndpointInfo>(`${base}/hosts`, { name: "box", addresses: [host.address], code: host.newCode() })).body;
+    const change = async (body: object) => (await ada.patch<ThreadSettings>(`${path}/settings`, body)).body.ablate;
+    expect((await ada.get<ThreadSettings>(`${path}/settings`)).body.ablate).toBeUndefined();
+    expect(await change({ models: { chat: { offeringId: ep.models[0]!.id } } })).toEqual({ value: null, default: true });
+    expect(await change({ ablate: true })).toEqual({ value: true, default: true });
+    const defaults = `${base}/offerings/${ep.models[0]!.id}/settings`;
+    expect((await ada.put(defaults, { scope: "mine", values: { ablate: false } })).status).toBe(200);
+    expect((await ada.put(defaults, { scope: "shared", values: { ablate: true } })).status).toBe(400);
+    expect((await ada.get<ThreadSettings>(`${path}/settings`)).body.ablate).toEqual({ value: true, default: false });
+    expect(await change({ ablate: null })).toEqual({ value: null, default: false });
+    expect((await ada.patch(`${path}/settings`, { ablate: "on" })).status).toBe(400);
+    expect(await change({ models: { chat: null } })).toBeUndefined();
+    await host.stop();
+  });
+
   it("offers the LoRAs its host model loads, keeps this thread's strengths for that model only, and refuses another file", async () => {
     const { rt, ada, path } = await setup();
     const host = await fakeHost({ name: "lyrica-loras", models: [{ id: "z/qwen4-Q4.gguf", kind: "chat", loras: [{ file: "loras/a.gguf", strength: 0.6 }, { file: "loras/b.gguf", strength: 1 }] }] });

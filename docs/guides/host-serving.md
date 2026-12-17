@@ -70,8 +70,9 @@ models.
 
 ### Projector
 
-A GGUF chat model loads the vision projector whose name is nearest to its
-own name.
+For [Maya starters](host-library.md#set-up-a-maya-model), use the
+**Vision** switch in **Serving**. On llama.cpp, a GGUF chat model
+loads the vision projector whose name is nearest to its own name.
 
 - For a fine-tune with a name that is different from its base, select a
   different projector in **Projector**, in the drawer of the model in

@@ -2,6 +2,7 @@
 // downloaded at a pinned revision into the models folder. The dashboard and
 // Lyrica's Download text model page both read this list (host/API.md,
 // "Text starters"); image starters are recipes (recipes.ts).
+import { FLASH_FILES, GLM_DIRECTION, MAYA_FILES } from "./maya.ts";
 import { HostError } from "./http.ts";
 import type { Engine } from "./library.ts";
 
@@ -25,6 +26,8 @@ export interface TextStarter {
   repo: string;
   revision: string;
   files: string[];
+  /** A companion from another pinned repository, shared between quants. */
+  companion?: { repo: string; revision: string; files: string[] };
   /** Matches the rest of a folder's files. */
   also?: RegExp;
   /** Bytes to download. */
@@ -96,23 +99,24 @@ export const TEXT_STARTERS: TextStarter[] = [
     size: 199_707_321_472 + 1_128_047_296, needs: 208 * GiB },
   // Maya-L, Project Maya's largest quant of GLM-5.3-Flash (from Z.ai's FP8 release; 99.2% of its zero-shot accuracy,
   // the same next token 90% of the time: Maya's docs/MODELS.md), on the Maya install.sh --maya adds: its 4 shards at the
-  // repo's commit that holds the sha256 Maya's setup checks (maya.py MODELS["Maya-L"]). Text only: the image's Maya has
-  // no vision encoder. Needs: its weights, the MTP draft's ~4 GB (Maya's docs/MEMORY.md) and working memory; its
+  // repo's commit that holds the sha256 Maya's setup checks (maya.py MODELS["Maya-L"]). Allow for its weights,
+  // projector, the MTP draft's ~4 GB (Maya's docs/MEMORY.md) and working memory. Its
   // attention cache stays in RAM (--kv-streaming on), so the context barely changes it.
   { id: "glm-5.3-flash-maya-l", model: "lyrica/huggingface/peasantsmith/GLM-5.3-Flash-Maya-GGUF/Maya-L/GLM-5.3-Flash-Maya-L-IQ3_S-00001-of-00004.gguf",
     name: "GLM 5.3 Flash Maya-L", variantOf: "GLM 5.3 Flash", variant: "Maya-L", kind: "chat", server: "llamacpp", engine: "maya",
     repo: "peasantsmith/GLM-5.3-Flash-Maya-GGUF", revision: "6f6c6a8394c32f556c09bea0a06dce0b76a3dc37",
-    files: [1, 2, 3, 4].map((n) => `Maya-L/GLM-5.3-Flash-Maya-L-IQ3_S-0000${n}-of-00004.gguf`),
-    size: 47_718_550_176 + 47_957_222_464 + 47_305_387_552 + 13_338_053_216, needs: 156 * GiB },
+    files: [1, 2, 3, 4].map((n) => `Maya-L/GLM-5.3-Flash-Maya-L-IQ3_S-0000${n}-of-00004.gguf`).concat(Object.keys(FLASH_FILES)),
+    size: 47_718_550_176 + 47_957_222_464 + 47_305_387_552 + 13_338_053_216
+      + Object.values(FLASH_FILES).reduce((a, b) => a + b, 0), needs: 157 * GiB },
   // GLM-5.3 (744B, 40B active) in Project Maya's own Maya-XS quant, on the Maya install.sh --maya adds (host/README.md,
-  // "Project Maya"): its 4 shards at the revision Maya's setup pins (maya.py G53_MODELS; sizes and sha256 match the
-  // repo). Needs: Maya's 176 GB that keep every expert in memory, plus its INT8 attention cache at the 256K context
+  // "Project Maya"). The pin adds the refusal direction to the same four shards as maya.py G53_MODELS.
+  // Needs: Maya's 176 GB that keep every expert in memory, plus its INT8 attention cache at the 256K context
   // the host starts it with (64,352 bytes a token, docs/GLM53.md).
   { id: "glm-5.3-maya-xs", model: "lyrica/huggingface/peasantsmith/GLM-5.3-Maya-GGUF/Maya-XS/GLM-5.3-Maya-XS-00001-of-00004.gguf", name: "GLM 5.3 Maya-XS",
     variantOf: "GLM 5.3", variant: "Maya-XS", kind: "chat", server: "llamacpp", engine: "maya",
-    repo: "peasantsmith/GLM-5.3-Maya-GGUF", revision: "2fb34fe0d9398f33782b6ece7dca1bb798f8b168",
-    files: [1, 2, 3, 4].map((n) => `Maya-XS/GLM-5.3-Maya-XS-0000${n}-of-00004.gguf`),
-    size: 47_680_896_576 + 47_406_972_992 + 47_620_593_024 + 27_281_804_864, needs: 180 * GiB },
+    repo: GLM_DIRECTION.repo, revision: GLM_DIRECTION.revision,
+    files: [1, 2, 3, 4].map((n) => `Maya-XS/GLM-5.3-Maya-XS-0000${n}-of-00004.gguf`).concat(GLM_DIRECTION.files),
+    size: 47_680_896_576 + 47_406_972_992 + 47_620_593_024 + 27_281_804_864 + GLM_DIRECTION.size, needs: 180 * GiB },
   // Unsloth's UD-IQ2_M of the same model, closer to the original, at the revision Maya's setup pins (G53_MODELS): its 6
   // shards. Needs: Maya's 245 GB of VRAM and RAM together that keep every expert in memory (glm_dsa_product.py
   // MEMORY_GB), plus the same cache at 256K. On two 96 GB cards about 57 GB of experts stay in Maya's own RAM.
@@ -120,11 +124,15 @@ export const TEXT_STARTERS: TextStarter[] = [
     variantOf: "GLM 5.3", variant: "IQ2_M", kind: "chat", server: "llamacpp", engine: "maya",
     repo: "unsloth/GLM-5.3-GGUF", revision: "346b3591c7f28d1a23716f97a065ecf12ec14771",
     files: [1, 2, 3, 4, 5, 6].map((n) => `UD-IQ2_M/GLM-5.3-UD-IQ2_M-0000${n}-of-00006.gguf`),
-    size: 9_428_677 + 49_223_976_800 + 3 * 49_143_176_640 + 41_914_650_304, needs: 244 * GiB },
-  { id: "deepseek-v4-flash", model: "lyrica/huggingface/unsloth/DeepSeek-V4-Flash-GGUF/UD-Q4_K_XL/DeepSeek-V4-Flash-UD-Q4_K_XL-00001-of-00005.gguf", name: "DeepSeek V4 Flash", kind: "chat", server: "llamacpp",
-    repo: "unsloth/DeepSeek-V4-Flash-GGUF", revision: "e3aa0d6a5fa4f820d9e132ac1fd1d01e1b2b49e0",
-    files: [1, 2, 3, 4, 5].map((n) => `UD-Q4_K_XL/DeepSeek-V4-Flash-UD-Q4_K_XL-0000${n}-of-00005.gguf`),
-    size: 155_095_840_320, needs: 168 * GiB },
+    companion: GLM_DIRECTION, size: 9_428_677 + 49_223_976_800 + 3 * 49_143_176_640 + 41_914_650_304 + GLM_DIRECTION.size, needs: 244 * GiB },
+  // Project Maya's tools/ds4/download_1214.json pins these six shards. The last two hold Q6_K Engram tables
+  // read from SSD. Allow 155 GiB for 149.3 GB of weights, DSpark, vision, the 256K cache and working space.
+  { id: "deepseek-v4.1-flash-1214-maya-s", name: "DeepSeek V4.1 Flash 1214 Maya-S", kind: "chat", server: "llamacpp", engine: "maya",
+    repo: "peasantsmith/DeepSeek-V4.1-Flash-1214-Maya-GGUF", revision: "318f8d53de5c915e23bdbf1c9cb1d5e7336a256e",
+    model: "lyrica/huggingface/peasantsmith/DeepSeek-V4.1-Flash-1214-Maya-GGUF/Maya-S/DeepSeek-V4.1-Flash-1214-Maya-S-IQ2_XXS-00001-of-00006.gguf",
+    vision: true, files: [...[1, 2, 3, 4, 5, 6].map((n) => `Maya-S/DeepSeek-V4.1-Flash-1214-Maya-S-IQ2_XXS-0000${n}-of-00006.gguf`), ...Object.keys(MAYA_FILES)],
+    size: 47_502_366_464 + 47_964_269_056 + 47_955_645_344 + 5_893_087_808 + 80_641_295_472 + 80_643_503_412
+      + Object.values(MAYA_FILES).reduce((a, b) => a + b, 0), needs: 155 * GiB },
   { id: "qwen3.5-9b", model: "lyrica/huggingface/unsloth/Qwen3.5-9B-GGUF/Qwen3.5-9B-Q4_K_M.gguf", name: "Qwen3.5 9B", variantOf: "Qwen3.5", variant: "9B", kind: "chat", server: "llamacpp",
     repo: "unsloth/Qwen3.5-9B-GGUF", revision: "3885219b6810b007914f3a7950a8d1b469d598a5", files: ["Qwen3.5-9B-Q4_K_M.gguf", "mmproj-F16.gguf"],
     size: 5_680_522_464 + 918_166_080, needs: 8 * GiB },
@@ -223,7 +231,8 @@ export function listStarters(host: StarterHost, models: Set<string>, inFlight: S
     && (s.server === "whispercpp" || host.servers.includes(s.server) || host.cpuServers.includes(s.server));
   return TEXT_STARTERS.filter(serves).map((s) => {
     const prefix = `lyrica/huggingface/${s.repo}/`;
-    const state = models.has(s.model) ? "here" : [...inFlight].some((p) => p.startsWith(prefix)) ? "downloading" : "available";
+    const pending = [...inFlight].some((p) => p.startsWith(prefix) || s.companion?.files.some((f) => p === `lyrica/huggingface/${s.companion!.repo}/${f}`));
+    const state = models.has(s.model) ? "here" : pending ? "downloading" : "available";
     const fits = host.cpuServers.includes(s.server) ? "cpu" : s.needs <= room(s) ? "gpu"
       : s.server === "llamacpp" && !s.engine && s.needs <= room(s) + ram ? "ram"
       // Maya keeps what its GPUs don't hold in its own RAM, outside the allowance (host/README.md, "Project Maya"),
@@ -236,8 +245,17 @@ export function listStarters(host: StarterHost, models: Set<string>, inFlight: S
   });
 }
 
+/** Maya finds the drafter and vision beside the weights. Keep a partial or older starter together. */
+export function starterFolder(s: TextStarter, existing: string | undefined, selected: unknown) {
+  if (s.engine !== "maya" || existing === undefined) return selected;
+  if (selected !== undefined && selected !== existing) throw new HostError(409, "folder", `Choose ${existing} to install the remaining files beside ${s.name}.`);
+  return existing;
+}
+
 /** The files to download for a starter, from the repository's listing at its revision; refuses one the repository no longer has. */
-export function starterFiles(s: TextStarter, listing: { files: { path: string; allowed?: boolean; present?: boolean }[] }): string[] {
+export function starterFiles(s: Pick<TextStarter, "repo" | "files" | "also">, listing: { files: { path: string; allowed?: boolean; present?: boolean }[] }): string[] {
+  const blocked = listing.files.find((f) => s.files.includes(f.path) && f.allowed === false && !f.present);
+  if (blocked) throw new HostError(403, "refused", `This host cannot download ${blocked.path}.`);
   const missing = s.files.filter((f) => !listing.files.some((x) => x.path === f));
   if (missing.length) throw new HostError(409, "starter_gone", `${s.repo} no longer has ${missing.join(", ")}.`);
   return listing.files.filter((f) => f.allowed !== false && !f.present && (s.files.includes(f.path) || s.also?.test(f.path))).map((f) => f.path);

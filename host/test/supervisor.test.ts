@@ -151,10 +151,23 @@ describe.skipIf(!python)("the vLLM supervisor", () => {
     const models = join(dir, "models");
     mkdirSync(join(models, "ds/Maya-S"), { recursive: true });
     for (const n of [1, 2]) writeFileSync(join(models, `ds/Maya-S/DS-Maya-S-0000${n}-of-00002.gguf`), "x");
+    for (const file of ["dspark/dspark-xs2.json", "dspark/dspark-xs2.bin", "vision/vision.json", "vision/vision.bin",
+      "refusal-directions/DeepSeek-V4.1-Flash-1214-refusal-direction.bin"]) {
+      mkdirSync(join(models, "ds", file.split("/")[0]!), { recursive: true });
+      writeFileSync(join(models, "ds", file), "x");
+    }
+    writeFileSync(join(root, "tools/calibrate_ds4.py"), [
+      "def has_drafter(cfg): return True",
+      "def run(cfg, say):",
+      `    open(${JSON.stringify(join(dir, "measurements"))}, "a").write("measured\\n")`,
+      "    if cfg['gpu'] == [2]: raise RuntimeError('no room')",
+      "    return {'keep': 'dspark' if len(cfg['gpu']) > 1 else 'none', 'none': {'tok_s': 10}, 'dspark': {'tok_s': 14 if len(cfg['gpu']) > 1 else 10.1}}",
+    ].join("\n"));
     // Another split in the same folder isn't this model's.
     writeFileSync(join(models, "ds/Maya-S/Other-00001-of-00001.gguf"), "x");
     const id = "ds/Maya-S/DS-Maya-S-00001-of-00002.gguf";
-    const spec = { model: join(models, id), name: id, attempt: "a1", port: 8000, gpus: [0, 1], maxModelLen: 262144, maxNumSeqs: 2 };
+    const direction = join(models, "ds/refusal-directions/DeepSeek-V4.1-Flash-1214-refusal-direction.bin");
+    const spec = { model: join(models, id), name: id, attempt: "a1", port: 8000, gpus: [0, 1], dspark: "auto", vision: true, refusalDirection: direction, maxModelLen: 262144, maxNumSeqs: 2, sampling: { temperature: 1, top_p: 1 } };
     const state = join(dir, "maya.json");
     const status = join(dir, "status.json");
     const write = (servers: object, generation = 0) => writeFileSync(state, JSON.stringify({ generation, servers }));
@@ -166,22 +179,49 @@ describe.skipIf(!python)("the vLLM supervisor", () => {
       await until(() => lines("runs").length === 1);
       // The pack: this split's two shards, indexed in place, written to its own folder in the packs volume.
       expect(lines("packs.log")).toHaveLength(1);
-      expect(lines("packs.log")[0]).toMatch(new RegExp(`^--model ${join(models, "ds/Maya-S")} --out ${join(dir, "packs")}/\\S+-[0-9a-f]{12}/maya-ds4 --shards DS-Maya-S-00001-of-00002.gguf DS-Maya-S-00002-of-00002.gguf$`));
+      expect(lines("packs.log")[0]).toMatch(new RegExp(`^--model ${join(models, "ds/Maya-S")} --out ${join(dir, "packs")}/\\S+-[0-9a-f]{12}/maya-ds4 --shards DS-Maya-S-00001-of-00002.gguf DS-Maya-S-00002-of-00002.gguf`));
+      expect(lines("packs.log")[0]).toContain(`--drafter ${models}/ds/dspark/dspark-xs2.json`);
+      expect(lines("packs.log")[0]).toContain(`--vision ${models}/ds/vision`);
       const run = JSON.parse(lines("runs")[0]!);
       expect(run.args).toEqual(["--engine", "maya", "--config", expect.stringMatching(/\/run\.json$/), "--host", "0.0.0.0", "--port", "8000"]);
       // Its run config as maya.py's setup writes one: served under the model's ID, an API server alone.
       expect(run.cfg).toMatchObject({
+        sampling: { temperature: 1, top_p: 1 }, reasoning_effort: "high",
         exe: `${root}/build/maya-ds4`, model_name: id, gpu: [0, 1], port: 8000, web_ui: false, model_management: false,
-        args: ["--pack", expect.stringMatching(/maya-ds4$/), "--max-context", "262144", "--tp", "1", "--parallel", "2", "--vision", "off", "--dspark", "none"],
+        ablate: { file: expect.stringMatching(/1214-refusal-direction.bin$/), default: false },
+        args: expect.arrayContaining(["--pack", expect.stringMatching(/maya-ds4$/), "--max-context", "262144", "--tp", "1", "--parallel", "2", "--ablate", "--ablate-default", "off"]),
       });
+      const option = (n: number, key: string) => {
+        const args = JSON.parse(lines("runs")[n]!).cfg.args;
+        return args.includes(key) ? args[args.indexOf(key) + 1] : undefined;
+      };
+      expect(option(0, "--vision")).toBeUndefined();
+      expect(option(0, "--dspark")).toBe("on");
+      expect(option(0, "--ablate")).toBe(run.cfg.ablate.file);
+      expect(lines("measurements")).toHaveLength(1);
       // A new generation restarts the server, but the pack, still matching its shards, isn't built again.
       write({ [id]: { ...spec, attempt: "a2" } }, 1);
       await until(() => lines("runs").length === 2);
       expect(lines("packs.log")).toHaveLength(1);
+      expect(option(1, "--dspark")).toBe("on");
+      expect(lines("measurements")).toHaveLength(1);
+      write({ [id]: { ...spec, dspark: "off", vision: false } }, 2);
+      await until(() => lines("runs").length === 3);
+      expect(option(2, "--vision")).toBe("off");
+      expect(option(2, "--dspark")).toBe("none");
+      expect(JSON.parse(lines("runs")[2]!).cfg.ablate.default).toBe(false);
+      expect(lines("measurements")).toHaveLength(1);
+      // Remeasure on a different GPU. A marginal win or a failed measurement leaves drafting off.
+      for (const gpu of [1, 2]) {
+        write({ [id]: { ...spec, gpus: [gpu] } }, 2 + gpu);
+        await until(() => lines("runs").length === 3 + gpu);
+        expect(option(2 + gpu, "--dspark")).toBe("none");
+      }
+      expect(lines("measurements")).toHaveLength(3);
       // A model whose pack can't be built fails with the builder's reason, for host-api.
       mkdirSync(join(models, "bad"));
       writeFileSync(join(models, "bad/x.gguf"), "x");
-      write({ "bad/x.gguf": { ...spec, model: join(models, "bad/x.gguf"), name: "bad/x.gguf", attempt: "b1" } }, 2);
+      write({ "bad/x.gguf": { port: 8000, gpus: [0], model: join(models, "bad/x.gguf"), name: "bad/x.gguf", attempt: "b1" } }, 2);
       await until(() => existsSync(status) && !!JSON.parse(readFileSync(status, "utf8")).failed?.["bad/x.gguf"]);
       expect(JSON.parse(readFileSync(status, "utf8")).failed["bad/x.gguf"]).toMatchObject({ attempt: "b1", error: "MayaError: its pack couldn't be built: SystemExit: not a DeepSeek-V4.1 GGUF" });
     } finally {
@@ -246,13 +286,20 @@ describe.skipIf(!python)("the vLLM supervisor", () => {
       // GLM-5.3-Flash (Maya's own quant): the same engine, its cache in RAM with a window in VRAM, GLM-5's template and Flash's profile.
       for (const n of [1, 2]) writeFileSync(join(models, `glm/Maya-XS/GLM-5.3-Flash-Maya-L-IQ3_S-0000${n}-of-00002.gguf`), "x");
       const flash = "glm/Maya-XS/GLM-5.3-Flash-Maya-L-IQ3_S-00001-of-00002.gguf";
+      const direction = join(models, "glm/GLM-5.3-Flash-refusal-direction.gguf");
+      writeFileSync(direction, "x");
       writeFileSync(state, JSON.stringify({ generation: 1, servers: { [flash]: {
+        vision: true, mtp: false, refusalDirection: direction,
         model: join(models, flash), name: flash, attempt: "f1", port: 8000, gpus: [0, 1], maxModelLen: 262144, maxNumSeqs: 1, architecture: "glm5-next" } } }));
       await until(() => lines("runs").length === 2);
       const fcfg = JSON.parse(lines("runs")[1]!);
       expect(fcfg).toMatchObject({ exe: `${root}/build/maya`, model_name: flash,
+        env: { MAYA_GLM_NO_MTP: "1" },
+        ablate: { file: direction, default: false },
+        vision: { exe: `${root}/build-vision/bin/maya-vision`, gpu: true,
+          model: join(models, "glm/vision/GLM-5.3-Flash-vocab.gguf"), mmproj: join(models, "glm/vision/mmproj-GLM-5.3-Flash-F16.gguf") },
         args: ["--glm-pack", expect.stringMatching(/\/gguf\/pack$/), "--max-context", "262144", "--expert-cache", "auto", "--prefill", "auto",
-          "--kv-streaming", "on", "--expert-profile", `${root}/data/expert-profile-glm.bin`] });
+          "--kv-streaming", "on", "--expert-profile", `${root}/data/expert-profile-glm.bin`, "--ablate", direction, "--ablate-default", "off"] });
       expect(readFileSync(join(fcfg.tokenizer, "chat_template.jinja"), "utf8")).toBe("glm-5 template");
     } finally {
       proc.kill("SIGTERM");

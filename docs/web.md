@@ -786,14 +786,16 @@ or `…/panel/t/<pool>/<project-thread>/threads`. A project's threads list is
   · <s> starred"), the search (name, raw name or label) and the
   chips (Any endpoint or one; Local, Cloud, Vision, Starred) see every
   model; 40 rows at a time with Show more. A row: **Star** or
-  **Unstar** (`PUT …/star` on every copy), the name with finetune and gone
-  pills, "<kind> · <n> copies · built on <base> · <endpoints>", opening in
-  place to a table of its copies. A Copy cell: raw model name with its endpoint muted
+  **Unstar** (`PUT …/star` on every copy), the name, a gone pill when
+  needed and "<kind> · <n> copies · <endpoints>". Expand a row to see
+  its copies and any link to a base model or fine-tune. A Copy cell: raw model name with its endpoint muted
   after it, kind and status pills,
   "downloaded by Lyrica" or "shared folder", tok/s, the price and retirement
   day where the endpoint says (`Price` and `Retires` in src/ModelsFrame.tsx;
   the picker's facts line shows them too) and **Settings**; Context and Vision
-  cells tinted where the copies differ; a ⋯ with **Not this model** (`PUT
+  cells tinted where the copies differ. The copy’s ⋯ menu offers
+  **Rename…** (`PUT …/display-name`, clear to restore the original),
+  **Not this model** (`PUT
   …/separate`; the new row reads "Separated from <name> · Undo", the name
   known for the visit, else "Separated") and, on a model host, **Delete from host…**, for any copy, downloaded or not (a dialog
   from a first `delete-copy` without confirm, which also lists the host's
@@ -819,8 +821,8 @@ or `…/panel/t/<pool>/<project-thread>/threads`. A project's threads list is
   marked "loaded" (LM Studio) or "unknown" when nothing says (no
   placeholder then),
   `PATCH …/offerings/:id`) and, on a model host, **Serving** (`GET|PUT
-  …/serving`, the server read from the raw name: a `.gguf` is llama.cpp,
-  else vLLM): Placement (Auto or Choose GPUs, Split ratio or Parallelism,
+  …/serving`, Maya when `engine` is `maya`, otherwise llama.cpp for
+  `.gguf` and vLLM for folders): Placement (Auto or Choose GPUs, Split ratio or Parallelism,
   Memory share, Pinned through the host's pin route (ticked and fixed, with
   "API access serves this model." under it, while the host's
   `status.apiAccess.model` is this model), the KV cache estimate,
@@ -831,7 +833,8 @@ or `…/panel/t/<pool>/<project-thread>/threads`. A project's threads list is
   the model has a limit), **Embedding table** (Disk, RAM or GPU, the setting
   `layerTable`, shown when the host reports `layerTableBytes`, RAM only with
   an allowance; the system RAM estimate leaves a table kept there out),
-  Flash attention, **Projector** (the setting `mmproj`, picked
+  Flash attention (on by default, required with Q8_0 or Q4_0),
+  **Projector** (the setting `mmproj`, picked
   from the host's `projectors`), **LoRAs** (`LorasRow`: the setting `loras`,
   `[{ file, strength }]`, Add… picking from the host's `adapters` for the
   model's architecture, each Strength 0 to 2 clamped when the field is left,
@@ -842,9 +845,12 @@ or `…/panel/t/<pool>/<project-thread>/threads`. A project's threads list is
   or MTP file, `GET …/hosts/:id/hub/files` for its repository, the missing
   companions with the one the host would pair first, and **Download**,
   `POST …/hosts/:id/downloads`), Throughput and Template (a custom
-  file read in the browser). A model Maya serves (`engine: "maya"`) shows
-  only Placement (Auto or Choose GPUs, Pinned), Context length and
-  Parallel "of 8". The foot: Cancel, **Save and reload** (`POST
+  file read in the browser). Maya models have Placement, Context length
+  and Parallel (up to 8), plus Vision, MTP drafting or DSpark drafter
+  and its last calibration when the host reports those features. The
+  expanded copy has **Refusal ablation by default** when `ablate` is
+  present. It writes only that user's offering settings. **Thread
+  settings** can override it for one conversation. The foot: Cancel, **Save and reload** (`POST
   …/reload`) when the model is loaded and the serving draft changed, **Save
   anyway** after `above_recommended` (it repeats the refused save, reload
   included), and Save; a toast after. A speaking model's Settings opens its

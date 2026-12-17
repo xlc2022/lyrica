@@ -123,11 +123,11 @@ export function civitaiModel(text: string): string | undefined {
   return t.match(/^https?:\/\/(?:www\.)?civitai\.(?:com|red)\/models\/(\d{1,12})(?:[/?#].*)?$/i)?.[1];
 }
 
-/** An https link to one .gguf or .safetensors file. */
+/** An https link to one .gguf, .safetensors or .bin file. */
 export function fileLink(text: string): boolean {
   try {
     const url = new URL(text.trim());
-    return url.protocol === "https:" && /\.(gguf|safetensors)$/i.test(url.pathname);
+    return url.protocol === "https:" && /\.(gguf|safetensors|bin)$/i.test(url.pathname);
   } catch { return false; }
 }
 

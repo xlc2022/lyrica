@@ -180,7 +180,7 @@ export class ChildThreads implements ThreadsHost {
     const match = m ? { model: m } : matchModel(name, list);
     if (!("closest" in match)) {
       const picked = list.find((x) => x.id === match.model.id) ?? match.model;
-      if (!outright && !("local" in picked && picked.local) && isClaudeModel(picked.label) && !("claudePlan" in picked && picked.claudePlan) && !singledOut(said, picked, list)) {
+      if (!outright && !("local" in picked && picked.local) && isClaudeModel(picked.originalLabel ?? picked.label) && !("claudePlan" in picked && picked.claudePlan) && !singledOut(said, picked, list)) {
         throw new Error(`"${name}" would be ${picked.label}, a Claude on a paid endpoint, not the Claude plan (which this thread doesn't have). Check with the person that they meant that one before using it; if they do, name it by its whole label.`);
       }
       return picked;

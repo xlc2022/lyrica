@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { TEXT_STARTERS, listStarters, starterFiles, type StarterHost } from "../src/text-starters.ts";
+import { TEXT_STARTERS, listStarters, starterFiles, starterFolder, type StarterHost } from "../src/text-starters.ts";
 
 const GiB = 2 ** 30;
 const gpu = (gb: number, servers = ["llamacpp", "vllm", "speech"]) => ({ vram: { total: gb * GiB }, settings: { servers, keepFree: 0, excluded: false } });
@@ -38,13 +38,41 @@ describe("text starters", () => {
     const two = { gpus: [gpu(96), gpu(96)], systemRam: { allowance: 32 * GiB }, machine: { memory: 96 * GiB } };
     expect(listStarters(host(two), new Set(), new Set()).map((s) => s.id)).not.toContain("glm-5.3-maya-xs");
     const maya = byId(listStarters(host({ ...two, engines: ["maya"] }), new Set(), new Set()));
-    expect(maya.get("glm-5.3-flash-maya-l")).toMatchObject({ variantOf: "GLM 5.3 Flash", engine: "maya", vision: false, fits: "gpu", size: 156_319_213_408 });
-    expect(maya.get("glm-5.3-maya-xs")).toMatchObject({ variantOf: "GLM 5.3", server: "llamacpp", engine: "maya", vision: false, fits: "gpu", size: 169_990_267_456 });
+    expect(maya.get("glm-5.3-flash-maya-l")).toMatchObject({ variantOf: "GLM 5.3 Flash", engine: "maya", vision: true, fits: "gpu", size: 157_456_704_160 });
+    expect(maya.get("glm-5.3-maya-xs")).toMatchObject({ variantOf: "GLM 5.3", server: "llamacpp", engine: "maya", vision: false, fits: "gpu", size: 169_990_292_448 });
     // The allowance alone wouldn't hold IQ2_M's rest; Maya's RAM, the machine's, does.
-    expect(maya.get("glm-5.3-iq2-m")).toMatchObject({ variantOf: "GLM 5.3", variant: "IQ2_M", fits: "ram", size: 238_577_585_701 });
+    expect(maya.get("glm-5.3-iq2-m")).toMatchObject({ variantOf: "GLM 5.3", variant: "IQ2_M", fits: "ram", size: 238_577_610_693 });
+    const companion = TEXT_STARTERS.find((s) => s.id === "glm-5.3-iq2-m")!.companion!;
+    expect(companion.files).toEqual(["refusal-directions/GLM-5.3-refusal-direction.gguf"]);
+    expect(TEXT_STARTERS.find((s) => s.id === "glm-5.3-maya-xs")!.files).toContain(companion.files[0]);
     const small = byId(listStarters(host({ gpus: [gpu(96), gpu(48)], machine: { memory: 64 * GiB }, engines: ["maya"] }), new Set(), new Set()));
     expect(small.get("glm-5.3-maya-xs")!.fits).toBe("ram");
     expect(small.get("glm-5.3-iq2-m")!.fits).toBe("too_big");
+  });
+
+  it("offers the 1214 Maya-S split only with Maya and keeps the SSD tables out of the memory estimate", () => {
+    const id = "deepseek-v4.1-flash-1214-maya-s";
+    expect(TEXT_STARTERS.filter((s) => s.name.startsWith("DeepSeek")).map((s) => s.id)).toEqual([id]);
+    const two = host({ gpus: [gpu(96), gpu(96)] });
+    expect(byId(listStarters(two, new Set(), new Set())).has(id)).toBe(false);
+    const maya = { ...two, engines: ["maya"] };
+    const s = TEXT_STARTERS.find((x) => x.id === id)!;
+    expect(starterFolder(s, "SSD", undefined)).toBe("SSD");
+    expect(starterFolder(s, undefined, "Main")).toBe("Main");
+    expect(() => starterFolder(s, "SSD", "Main")).toThrow(/SSD/);
+    const paths = [1, 2, 3, 4, 5, 6].map((i) => `Maya-S/DeepSeek-V4.1-Flash-1214-Maya-S-IQ2_XXS-0000${i}-of-00006.gguf`);
+    paths.push("dspark/dspark-xs2.bin", "dspark/dspark-xs2.json", "vision/vision.bin", "vision/vision.json",
+      "refusal-directions/DeepSeek-V4.1-Flash-1214-refusal-direction.bin");
+    const listed = byId(listStarters(maya, new Set(), new Set())).get(id);
+    expect(listed).toMatchObject({ kind: "chat", server: "llamacpp", engine: "maya", vision: true, fits: "gpu",
+      repo: "peasantsmith/DeepSeek-V4.1-Flash-1214-Maya-GGUF", size: 315_822_570_040 });
+    expect(s.model).toBe(`lyrica/huggingface/${s.repo}/${paths[0]}`);
+    const files = [...paths, "Maya-XS/other.gguf", "dspark/dspark.bin"].map((path) => ({ path }));
+    expect(starterFiles(s, { files })).toEqual(paths);
+    expect(starterFiles(s, { files: files.map((f, i) => ({ ...f, present: i < 6 })) })).toEqual(paths.slice(6));
+    expect(() => starterFiles(s, { files: files.map((f) => ({ ...f, allowed: f.path !== "vision/vision.bin" })) })).toThrow(/vision.bin/);
+    expect(() => starterFiles(s, { files: files.slice(0, 5) })).toThrow(/00006-of-00006/);
+    expect(byId(listStarters(maya, new Set([s.model]), new Set())).get(id)?.state).toBe("here");
   });
 
   it("marks a starter here once its model is in the folder, and downloading while its files are on the way", () => {

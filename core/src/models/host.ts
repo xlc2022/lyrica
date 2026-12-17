@@ -224,7 +224,7 @@ export function hostFetch(id: Identity, host: { addresses: string[]; pin: string
         try {
           // undici's own fetch, so the dispatcher and the fetch are the same version.
           // DELETE can verify large model files before answering. Its caller sets the time limit.
-          const job = v1 || method === "DELETE" || (method === "POST" && /^\/host\/v1\/(images|videos)\//.test(url.pathname));
+          const job = v1 || method === "DELETE" || (method === "POST" && /^\/host\/v1\/((images|videos)\/|models\/(load|reload|pin)$)/.test(url.pathname));
           const res = (await undiciFetch(new URL(url.pathname + url.search, origin), { ...(sendable() as object), dispatcher: job ? jobs : dispatcher })) as unknown as Response;
           reached?.(origin);
           const err = await hostError(res);

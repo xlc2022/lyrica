@@ -3,7 +3,7 @@ import { EventEmitter } from "node:events";
 import { posix } from "node:path";
 import type { AgentSession, ExtensionFactory, SessionEntry } from "@earendil-works/pi-coding-agent";
 import {
-  DelegationStore, isRestricted, sandboxHas, sandboxTools, LIVE_STATUSES, claudePlanModel, isClaudeModel, latestPersonWords, matchModel, namedOutright, renderThreadMentions, sameModelName, singledOut, unmatched,
+  DelegationStore, isRestricted, sandboxHas, sandboxTools, LIVE_STATUSES, claudePlanModel, isClaudeModel, latestPersonWords, matchModel, namedOutright, renderThreadMentions, originalLabel, sameModelName, singledOut, unmatched,
   type CallContext, type CouncilSpec, type Grant, type LoopSpec, type Memory, type ModelRef, type Models, type Pool, type PoolStore, type Role,
   type ExecutionTarget, type Step, type SubagentRecord, type SubagentStatus, type Tier, type Usage, type User, type Users, type Workflow, type WorkflowSpec, type Workspace,
 } from "@lyrica/core";
@@ -975,10 +975,10 @@ export class Delegation {
     if (!fresh || !picked || picked.local) return ref;
     // A Claude served by an endpoint (Anthropic's API, OpenRouter) spends the user's money, where the Claude plan doesn't:
     // in words it runs only when the person's own words single it out; naming it outright says the agent checked.
-    if (isClaudeModel(picked.label) && !picked.claudePlan && !namedOutright(name, list) && !singledOut(this.personSaid(run), picked, list)) {
+    if (isClaudeModel(picked.originalLabel ?? picked.label) && !picked.claudePlan && !namedOutright(name, list) && !singledOut(this.personSaid(run), picked, list)) {
       throw new Error(`"${name}" would be ${picked.label}, a Claude on a paid endpoint, not the Claude plan (which this thread doesn't have). Check with the person that they meant that one before using it; if they do, name it by its whole label.`);
     }
-    const twin = list.find((x) => x.local && sameModelName(x.label, picked.label));
+    const twin = list.find((x) => x.local && sameModelName(x.originalLabel ?? x.label, picked.originalLabel ?? picked.label));
     return twin && !singledOut(this.personSaid(run), picked, list) ? { offeringId: twin.id } : ref;
   }
 
@@ -1013,7 +1013,7 @@ export class Delegation {
   }
 
   /** The chat models this thread may name for its subagents, as it is now, local first. */
-  models(parent: ThreadContext): { id: string; label: string; local: boolean; vision: boolean; paid: boolean; claudePlan?: true }[] {
+  models(parent: ThreadContext): { id: string; label: string; originalLabel?: string; local: boolean; vision: boolean; paid: boolean; claudePlan?: true }[] {
     const { models } = this.o;
     return models.textModels(models.callContext(parent.user.id, parent.pool, parent.threadId)).sort((a, b) => Number(b.local) - Number(a.local));
   }
@@ -1197,7 +1197,7 @@ export class Delegation {
       // Passes over a model whose machine is away, and records the call. The role keeps its own thinking level.
       const chat = await opened.prepare({ thinking: false }).catch((err) => { opened.dispose(); throw err; });
       sub = new Subagent(this, run, ctx, role, chat.label, chat.endpoint.kind !== "local", (me) => piBody(this, me, opened.session, opened.dispose), () => { release(); closeBrowser(); }, usedBefore(earlier));
-      return this.begin(run, sub, child, pick, narrowing, earlier, chat.ref.offeringId);
+      return this.begin(run, sub, child, pick, narrowing, earlier, chat.ref.offeringId, originalLabel(chat.endpoint, chat.offering));
     } catch (err) {
       release();
       view.close();
@@ -1206,14 +1206,14 @@ export class Delegation {
   }
 
   /** A new or continued subagent joins its run: recorded, announced, and stopped at once if the run already was. */
-  private begin(run: Run, sub: Subagent, child: { id: string; title?: string | null }, pick: ModelPick, narrowing: Narrowing, earlier: SubagentRecord | undefined, offeringId?: string): Subagent {
+  private begin(run: Run, sub: Subagent, child: { id: string; title?: string | null }, pick: ModelPick, narrowing: Narrowing, earlier: SubagentRecord | undefined, offeringId: string, model: string): Subagent {
     const { parent } = run;
     run.subagents.push(sub);
     if (earlier) {
-      this.store.update(parent.user.id, parent.pool, child.id, { status: "running", model: sub.model, ...(offeringId ? { offeringId } : {}) });
+      this.store.update(parent.user.id, parent.pool, child.id, { status: "running", model, offeringId });
     } else {
       this.store.record(parent.user.id, {
-        pool: parent.pool, thread: child.id, run: run.id, parent: parent.threadId, role: sub.role.name, model: sub.model, ...(offeringId ? { offeringId } : {}),
+        pool: parent.pool, thread: child.id, run: run.id, parent: parent.threadId, role: sub.role.name, model, offeringId,
         background: run.background, status: "running", startedAt: new Date().toISOString(),
         pick: "model" in pick ? { model: pick.model.offeringId } : pick, narrowing: compact(narrowing),
       });

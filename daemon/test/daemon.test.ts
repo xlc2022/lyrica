@@ -300,6 +300,8 @@ describe("model hosts", () => {
     const ep = (await ada.post<EndpointInfo>(`${u}/hosts`, { name: "studio", addresses: [host.address], code: host.newCode(), shared: true })).body;
     host.models.pop();
     const copy = `${u}/offerings/${ep.models.find((m) => m.modelId === path)!.id}`;
+    expect((await ada.put(`${copy}/display-name`, { displayName: "Atlas at home" })).status).toBe(200);
+    expect(host.models[0]).toMatchObject({ id: path, displayName: "Atlas at home" });
     const { body: listed } = await ada.post<{ preview: string }>(`${copy}/delete-copy`, {});
     expect(listed).toEqual({ usedIn: [], folder: "ssd", preview: "ssd/" + path, files: [{ path, size: 1, downloaded: true }] });
     expect((await ada.post(`${copy}/delete-copy`, { confirm: true, preview: "stale" })).status).toBe(403);

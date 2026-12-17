@@ -198,7 +198,7 @@ function ModelsStep({ userId, current, onNext }: { userId: string; current: bool
           await put(u(userId, "columns", pool, "chat"), { model: { offeringId: first.id } });
           pools.push(pool);
         }
-        model = ep.api === "host" ? shortModel(modelName(first)) : modelName(first);
+        model = ep.api === "host" ? shortModel(first) : modelName(first);
       }
     } finally {
       const saved = { ep, model, pools };

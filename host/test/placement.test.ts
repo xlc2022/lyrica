@@ -73,7 +73,10 @@ describe("placements, as they are saved", () => {
     for (const split of [[1e400, 1], [0, 1], [0.001, 1], [1, -1]]) {
       expect(() => validate(llama, { placement: { mode: "gpus", gpus: [0, 1], split } }, gpus, all)).toThrow("split must give a ratio from 0.01 to 1000");
     }
-    expect(() => validate(llama, { placement: { mode: "auto" }, kvCacheType: "q8_0" }, gpus, all)).toThrow("needs flashAttention set to on");
+    expect(() => validate(llama, { placement: { mode: "auto" }, kvCacheType: "q8_0" }, gpus, all)).not.toThrow();
+    for (const flashAttention of ["off", "auto"]) {
+      expect(() => validate(llama, { placement: { mode: "auto" }, kvCacheType: "q8_0", flashAttention }, gpus, all)).toThrow("needs flashAttention set to on");
+    }
     expect(() => validate(llama, { placement: { mode: "auto" }, kvCacheType: "q4_0", flashAttention: "on" }, gpus, all)).not.toThrow();
   });
 
@@ -168,6 +171,17 @@ describe("Maya's placement", () => {
     expect(autoContext(ds, { placement: { mode: "auto" } }, pair, all)).toBe(262144);
     expect(() => validate(ds, { placement: { mode: "auto" }, kvCacheType: "q8_0" }, pair, all)).toThrow(/kvCacheType is for llama.cpp; Maya serves this model/);
     expect(validate(ds, { placement: { mode: "auto" }, parallel: 2, contextLength: 131072 }, pair, all)).toMatchObject({ parallel: 2, contextLength: 131072 });
+    const full = { ...ds, mayaParts: { dspark: true, vision: true, direction: "refusal.bin" } };
+    const controls = { placement: { mode: "auto" }, dspark: "off", vision: false };
+    expect(validate(full, controls, pair, all)).toMatchObject(controls);
+    for (const bad of [{ dspark: "yes" }, { ablate: true }, { vision: "no" }]) {
+      expect(() => validate(full, { ...controls, ...bad }, pair, all)).toThrow();
+    }
+    for (const m of [ds, { ...full, engine: undefined }]) {
+      for (const setting of [{ dspark: "on" }, { ablate: true }]) {
+        expect(() => validate(m, { placement: controls.placement, ...setting }, pair, all)).toThrow();
+      }
+    }
     expect(() => validate(ds, { placement: { mode: "auto" }, parallel: 9 }, pair, all)).toThrow(/8 requests at once at most/);
     expect(() => validate(ds, { placement: { mode: "auto" }, memoryShare: 0.5 }, pair, all)).toThrow(/memoryShare/);
   });

@@ -1,7 +1,7 @@
 import { join } from "node:path";
 import type { ExtensionFactory } from "@earendil-works/pi-coding-agent";
 import type { ExtensionCommandContext } from "@earendil-works/pi-coding-agent";
-import { Memory, Models, PersonaProposals, PersonaStore, TASKS, Workspace, type Keyring, type Pool, type User, type Users } from "@lyrica/core";
+import { Memory, modelName, Models, PersonaProposals, PersonaStore, TASKS, Workspace, type Keyring, type Pool, type User, type Users } from "@lyrica/core";
 import { createDelegateExtension, createImageExtension, createLyricaExtension, createWorkspaceExtension, Delegation, openThreadSession, Sleep, syncEntries, type ThreadContext } from "@lyrica/extension";
 
 export interface BenchOptions {
@@ -40,7 +40,7 @@ export async function openBench(keyring: Keyring, users: Users, user: User, opts
     try {
       const ref = models.resolveModel(task, call);
       const { endpoint: ep, offering } = models.offering(user.id, ref.offeringId)!;
-      return `[lyrica] ${task}: ${offering.modelId} on ${ep.name} (${ep.kind})`;
+      return `[lyrica] ${task}: ${modelName(offering)} on ${ep.name} (${ep.kind})`;
     } catch (err) {
       return `[lyrica] ${task}: ${(err as Error).message}`;
     }

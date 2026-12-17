@@ -20,7 +20,7 @@ import type { Downloads } from "./downloads.ts";
 import type { Images } from "./images.ts";
 import type { Runtime } from "./runtime.ts";
 import { StateFile } from "./state.ts";
-import { TEXT_STARTERS, listStarters, starterFiles } from "./text-starters.ts";
+import { TEXT_STARTERS, listStarters, starterFiles, starterFolder } from "./text-starters.ts";
 import { Updates } from "./updates.ts";
 
 export interface HostOptions {
@@ -264,10 +264,17 @@ export class Host {
       const token = typeof t === "string" && t ? t : undefined;
       const body = await readJson(req);
       onlyFields(body, ["folder"]);
-      const files = starterFiles(s, await this.downloads.list("huggingface", s.repo, s.revision, token));
-      const made = files.length ? await this.downloads.request({ source: "huggingface", repo: s.repo, revision: s.revision, files, ...(body.folder === undefined ? {} : { folder: body.folder }) }, token) : { downloads: [] };
-      this.opts.log("starter downloading", { starter: s.id, files: files.length });
-      return sendJson(res, 202, made);
+      const folder = starterFolder(s, this.runtime?.models.find((m) => m.id === s.model)?.folder, body.folder);
+      const downloads: unknown[] = [];
+      for (const part of s.companion ? [s.companion, s] : [s]) {
+        const { repo, revision } = part;
+        const files = starterFiles(part, await this.downloads.list("huggingface", repo, revision, token));
+        if (!files.length) continue;
+        const made = await this.downloads.request({ source: "huggingface", repo, revision, files, ...(folder === undefined ? {} : { folder }) }, token);
+        downloads.push(...made.downloads);
+      }
+      this.opts.log("starter downloading", { starter: s.id, files: downloads.length });
+      return sendJson(res, 202, { downloads });
     }
     if (this.downloads && (await this.downloads.route(req, res, url, method))) return;
     if (this.images && (await this.images.route(req, res, url, method))) return;
@@ -277,7 +284,8 @@ export class Host {
   /** The text starters this host can serve, each with its state here (host/API.md, "Text starters"). */
   private async textStarters() {
     const status = await this.status();
-    const models = new Set((this.runtime?.models ?? []).map((m) => m.id));
+    // Offer the starter again if a companion download was interrupted. Fetch skips files already here.
+    const models = new Set((this.runtime?.models ?? []).filter((m) => m.engine !== "maya" || !m.mayaParts || Object.values(m.mayaParts).every(Boolean)).map((m) => m.id));
     return listStarters(status as Parameters<typeof listStarters>[0], models, this.downloads?.inFlight ?? new Set());
   }
 
@@ -287,9 +295,9 @@ export class Host {
       const s = statfsSync(this.opts.modelsDir);
       free = s.bavail * s.bsize;
     } catch {}
-    // An image model's id is its recipe's (`recipe:<id>`): add the recipe's name, which can change, for the UIs to show.
+    // Look up names at display time, even for models loaded before a rename.
     const named = <M extends { id: string }>(m: M): M & { name?: string } => {
-      const name = this.images?.recipeName(m.id);
+      const name = this.images?.recipeName(m.id) ?? this.state.get().displayNames?.[m.id];
       return name ? { ...m, name } : m;
     };
     return {

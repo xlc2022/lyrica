@@ -1,4 +1,4 @@
-import { checkTask, Models, TASKS, type Entry, type Keyring, type ModelRef, type Offering, type User, type Users } from "@lyrica/core";
+import { checkTask, modelName, Models, TASKS, type Entry, type Keyring, type ModelRef, type Offering, type User, type Users } from "@lyrica/core";
 
 export const MODELS_USAGE = `  lyrica admin models endpoints add <name> cloud|local <base-url> [--shared | --user <login>]
   lyrica admin models endpoints list|remove|probe [<name>] [--shared | --user <login>]
@@ -160,5 +160,5 @@ async function discover(models: Models, actor: User, endpointId: string): Promis
 
 function describe(m: Offering): string {
   const facts = [m.contextWindow ? `${m.contextWindow} tokens` : "", m.tools === undefined ? "" : m.tools ? "tools" : "no tools", m.manual ? "by hand" : "", m.status === "listed" ? "" : m.status];
-  return [m.modelId, facts.filter(Boolean).join(", ")].filter(Boolean).join(": ");
+  return [m.displayName ? `${modelName(m)} (${m.modelId})` : modelName(m), facts.filter(Boolean).join(", ")].filter(Boolean).join(": ");
 }

@@ -228,6 +228,8 @@ export interface Voice { id: string; language: string }
 
 /** One model an endpoint offers. */
 export interface OfferingInfo extends Capabilities {
+  /** A shared label. Requests always use modelId. */
+  displayName?: string;
   /** Permanent. */
   id: string;
   /** The endpoint's own model ID. */
@@ -391,7 +393,7 @@ export interface HostStatus {
     /** `ram`: bytes it keeps in the host's system RAM, when it didn't fit its GPUs. */
     /** `loading`, while the state is `loading`: bytes read from the models disk so far, of the bytes the load reads. */
     /** `name`: an image model's recipe name; absent for other models. */
-    models: { id: string; name?: string; kind: string; state: string; loading?: { read: number; of: number }; pinned: boolean; busy: boolean; vram: number | null; ram?: number; lastUsed: string | null }[];
+    models: { id: string; name?: string; kind: string; state: string; calibrating?: boolean; loading?: { read: number; of: number }; pinned: boolean; busy: boolean; vram: number | null; ram?: number; lastUsed: string | null }[];
     queue: { chat: number; image: number; background: number };
   }[];
   /**
@@ -456,6 +458,7 @@ export interface AnswerSettings {
 export interface ModelDefaults { temperature?: number; topP?: number; topK?: number; minP?: number; repeatPenalty?: number; frequencyPenalty?: number; presencePenalty?: number }
 /** GET /api/u/:userId/offerings/:offeringId/settings → OfferingSettings: each value with its source. */
 export interface OfferingSettings {
+  ablate?: boolean;
   values: AnswerSettings;
   /** shared: the shared model's value; yours: your own, which wins for you only. Anything absent is the server's default. */
   sources: Partial<Record<keyof AnswerSettings, "shared" | "yours">>;
@@ -471,7 +474,7 @@ export interface OfferingSettings {
  * `shared` sets a shared model's values for everyone (administrators);
  * `mine` (the default) sets your own. null clears a value.
  */
-export interface OfferingSettingsChange { scope?: "shared" | "mine"; values: { [K in keyof AnswerSettings]?: AnswerSettings[K] | null } }
+export interface OfferingSettingsChange { scope?: "shared" | "mine"; values: { ablate?: boolean | null } & { [K in keyof AnswerSettings]?: AnswerSettings[K] | null } }
 
 // --- The model libraries, downloads and host management ---
 
@@ -479,6 +482,8 @@ export type Hub = "huggingface" | "modelscope" | "civitai";
 /** One model in the text library, with its copies on every endpoint. */
 export interface LibraryEntry {
   key: string; name: string;
+  /** Original group name while a copy supplies the title. */
+  defaultName?: string;
   /** For a finetune, merge or adapter, or a copy flagged as maybe one: the model it derives from. */
   base?: { key: string; name: string };
   starred: boolean;
@@ -486,11 +491,13 @@ export interface LibraryEntry {
     offeringId: string; label: string;
     /** The file under the models folder, or the endpoint's model ID. */
     rawName: string;
+    displayName?: string;
     endpointId: string; endpointName: string; kind: "cloud" | "local"; shared: boolean;
     status: "listed" | "missing" | "gone";
     /** Lyrica downloaded it, so it can be deleted. */
     downloaded: boolean;
     capabilities: Capabilities;
+    ablate?: boolean;
     /** Why it may not be this model. */
     flagged?: string;
     size?: number;
@@ -606,7 +613,8 @@ export interface ServingSettings {
   recommended: { native: number | null; stretched?: number; factor?: number; originalContext?: number; source: { hub: Hub; repo: string; revision: string; at: string } } | null;
   stretchUntested: boolean;
   /** What the drawer's Vision and MTP switches can turn off: a vision projector, and an MTP file or the model's own MTP layers. */
-  extras?: { vision: boolean; mtp: "file" | "built-in" | null };
+  extras?: { vision: boolean; mtp: "file" | "built-in" | null; dspark?: boolean };
+  calibration?: { state: "calibrating" | "failed" } | { state: "complete"; enabled: boolean; withDraft: number; withoutDraft: number };
   /**
    * A GGUF chat model's companions: the projector it loads (picked in its
    * settings' `mmproj`, or matched by name), the one its name matches, every
@@ -757,6 +765,7 @@ export interface ContextInfo {
 
 /** Which model answered a call. Never any of the conversation's text. */
 export interface CallInfo {
+  displayName?: string;
   at: string; pool: Pool; threadId: string; task: Task; offeringId: string;
   /** Kept with the ID, so history reads correctly after the model is gone. */
   label: string; endpointName: string; kind: "cloud" | "local";
@@ -1444,6 +1453,8 @@ export interface ThreadSettings {
   thinking: ThinkingLevel;
   /** Whether the thread chose `thinking`; false follows the user's default. */
   thinkingSet: boolean;
+  /** Only when the conversation model has a refusal direction. null follows this copy’s personal default. */
+  ablate?: { value: boolean | null; default: boolean };
   /** The levels the current chat model offers: off unless it always thinks. */
   thinkingLevels: ThinkingLevel[];
   /** What the model calls a level, where that differs from the level ("On" for a template's switch; GLM-5.3's High and Max). */
@@ -1530,6 +1541,7 @@ export interface ThreadSettingsChange {
   preset?: string | null;
   /** null follows the user's default. */
   thinking?: ThinkingLevel | null;
+  ablate?: boolean | null;
   /** This thread's strengths for its conversation model's LoRAs, by file (0 to 2; one left out keeps the model's); null or [] clears them. */
   loras?: { file: string; strength: number }[] | null;
   localOnly?: boolean;
@@ -1714,8 +1726,9 @@ export interface Message {
   from?: { kind: "routine"; schedule: string } | { kind: "lyrica" } | { kind: "watching"; told?: Told[] } | { kind: "wakeup"; setAt: string; dueAt?: string } | { kind: "user"; userId: string; name: string } | { kind: "parent"; threadId: string } | { kind: "thread"; threadId: string };
   parts: MessagePart[];
   createdAt: string;
-  /** The model that wrote an assistant message. */
+  /** The model that wrote an assistant message. Keep the ID for Regenerate with. */
   model?: string;
+  modelDisplayName?: string;
   /** A model that costs money wrote this turn because a free one earlier in the list couldn't: the line shown under its last reply. */
   paid?: string;
   error?: string;
@@ -2097,7 +2110,7 @@ export type ThreadEvent =
   | { type: "renamed" }
   | { type: "turn_start" }
   /** A new assistant message begins. */
-  | { type: "message_start"; model?: string }
+  | { type: "message_start"; model?: string; modelDisplayName?: string }
   | { type: "text"; delta: string }
   | { type: "thinking"; delta: string }
   /** The model has started writing a tool call: shown at once, its arguments filling in (`tool_args`) and final when it runs (`tool_start`). */
@@ -2235,6 +2248,7 @@ export interface PermissionRequest {
 // --- Subagents ---
 
 export interface SubagentRun {
+  displayName?: string;
   run: string;
   /** The subagent's thread, nested under this one. */
   thread: string;
@@ -2484,7 +2498,7 @@ export interface ModelCallFacts {
   from: string;
   since: string; until: string; pools: Pool[];
   models: {
-    offeringId: string; label: string; endpointName: string; kind: "cloud" | "local"; calls: number;
+    offeringId: string; label: string; displayName?: string; endpointName: string; kind: "cloud" | "local"; calls: number;
     /** Median of recorded pace.tokPerSec; absent when speedSamples is zero. */
     medianTokPerSec?: number; speedSamples: number;
     /** Median of recorded pace.promptTokPerSec; absent when promptSamples is zero. */
