@@ -223,7 +223,7 @@ the action row reachable above the safe area.
       badge count, units and limits.
 - [ ] Verify folding, editing, saving, cancelling, errors and Escape.
       Check that a model reset leaves network and access controls alone.
-- [ ] Capture the actual workflow at 1280 and 390 px. Check for overflow,
+- [ ] Test the actual workflow at 1280 and 390 px. Check for overflow,
       44 px targets, long press and a short viewport with the keyboard up.
 - [ ] Make the same change in Lyrica Local where the client has the
       control, the token or the icon (AGENTS.md, "Keep Lyrica Local in
