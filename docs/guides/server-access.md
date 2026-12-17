@@ -2,7 +2,8 @@
 
 Open **Administration → Web access** to choose where the browser can
 connect. Keep the current browser session open until you have tested
-the new address.
+the new address. When **Apply** stops an address that answers now, a
+dialog shows each such address first. Select **Cancel** to keep it.
 
 | Mode | Use |
 | --- | --- |
@@ -77,8 +78,10 @@ To limit access to the web service, restrict the device to TCP port 443
 in the tailnet ACL.
 
 1. Enter a Tailscale auth key during setup or in **Administration → Tailnet**.
-2. In **Web access**, select **Tailnet**. Lyrica uses `tailscale serve`
-   to publish the interface at its `ts.net` name.
+2. In **Web access**, select **Tailnet** and then **Apply**. Lyrica uses
+   `tailscale serve` to publish the interface at its `ts.net` name. If
+   Direct is on, a dialog shows the addresses that stop answering. Direct
+   turns off only after the `ts.net` name answers. Select **Switch**.
 3. Open the address from another device on the tailnet.
 
 With built-in Caddy, enable **Tailnet name** to serve the `ts.net` name

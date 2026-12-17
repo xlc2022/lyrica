@@ -2,10 +2,10 @@
 import { useEffect, useState } from "react";
 import {
   get, put, u,
-  type WebAccess, type WebAccessChange, type WebAccessSnippet, type WebAccessStatus, type WebMode,
+  type Tailnet, type WebAccess, type WebAccessChange, type WebAccessSnippet, type WebAccessStatus, type WebMode,
 } from "./api.ts";
 import { agentName } from "./name.ts";
-import { ErrorText, Switch, useAction, useLoad } from "./ui.tsx";
+import { ConfirmDialog, ErrorText, Switch, useAction, useLoad } from "./ui.tsx";
 
 const MODES: { mode: WebMode; label: string; hint: () => string }[] = [
   { mode: "off", label: "Only this machine", hint: () => `Nothing listens beyond 127.0.0.1. On a tailnet, its devices still reach that port at the server's tailnet address, where nobody can log in.` },
@@ -21,10 +21,13 @@ export function WebAccessSection({ userId }: { userId: string }) {
   const path = u(userId, "admin", "web-access");
   const access = useLoad(() => get<WebAccess>(path), [path]);
   const status = useLoad(() => get<WebAccessStatus>(`${path}/status`), [path]);
+  // The server's ts.net name while Tailnet is off, for the confirm before switching to it.
+  const tailnet = useLoad(() => get<Tailnet>(u(userId, "admin", "tailnet")), [userId]);
   if (!access.data) return <ErrorText error={access.error} />;
   return (
     <>
-      <WebAccessForm key={JSON.stringify(access.data)} path={path} access={access.data}
+      <WebAccessForm key={JSON.stringify(access.data)} path={path} access={access.data} status={status.data}
+        tsName={access.data.tailnet?.dnsName ?? tailnet.data?.dnsName}
         onSaved={(a) => { access.set(a); status.reload(); }} />
       <Status status={status.data} error={status.error} onRefresh={status.reload}
         staging={access.data.mode === "builtin" && !!access.data.builtin?.staging} />
@@ -33,7 +36,53 @@ export function WebAccessSection({ userId }: { userId: string }) {
   );
 }
 
-function WebAccessForm({ path, access, onSaved }: { path: string; access: WebAccess; onSaved: (a: WebAccess) => void }) {
+/** One https address, an IPv6 one in brackets, as a browser writes its origin. */
+const origin = (host: string, port?: number) => `https://${host.includes(":") ? `[${host}]` : host}${port && port !== 443 ? `:${port}` : ""}`;
+
+/** The addresses that answer now: Direct's as status reads them (it stays on beside a Tailnet whose name couldn't be checked). */
+function answering(access: WebAccess, status?: WebAccessStatus): string[] {
+  const dir = status?.direct ? status.direct.listening.map((a) => origin(a, status.direct!.port))
+    : access.mode === "direct" && access.direct ? access.direct.addresses.map((a) => origin(a, access.direct!.port)) : [];
+  return [...dir, ...(access.tailnet ? [origin(access.tailnet.dnsName)] : []), ...(NAMED.includes(access.mode) && access.name ? [origin(access.name)] : [])];
+}
+
+/** The addresses a change would serve. */
+function serving(access: WebAccess, change: WebAccessChange, tsName?: string): string[] {
+  const ts = tsName ? [origin(tsName)] : [];
+  switch (change.mode) {
+    case "direct": return access.direct ? access.direct.addresses.map((a) => origin(a, access.direct!.port)) : [];
+    case "tailnet": return ts;
+    case "builtin": return [origin(change.name ?? ""), ...(change.tailnet ? ts : [])];
+    case "external": return [origin(change.name ?? "")];
+    default: return [];
+  }
+}
+
+const list = (xs: string[]) => xs.length < 2 ? xs.join("") : `${xs.slice(0, -1).join(", ")} and ${xs[xs.length - 1]}`;
+
+/** The confirm before a change stops an address that answers now, or none when nothing is lost. */
+function lossWarning(access: WebAccess, status: WebAccessStatus | undefined, change: WebAccessChange, here: string, tsName?: string) {
+  const next = serving(access, change, tsName);
+  const lost = answering(access, status).filter((a) => !next.includes(a));
+  if (!lost.length) return null;
+  const switching = change.mode !== access.mode;
+  const label = MODES.find((m) => m.mode === change.mode)!.label;
+  const directLost = !!(status?.direct?.listening.length || access.mode === "direct") && change.mode !== "direct";
+  // Tailnet turns Direct off only once the tailnet name answers from this machine.
+  const once = directLost && change.mode === "tailnet" ? ` once ${origin(tsName ?? "")} answers` : "";
+  const was = directLost ? "Direct" : switching && access.mode !== "external" ? MODES.find((m) => m.mode === access.mode)!.label : "";
+  return {
+    title: switching ? `Switch to ${label}?` : "Apply the change?",
+    confirm: switching ? "Switch" : "Apply",
+    sentence: [
+      was && `This will turn off ${was}${once}.`,
+      `${list(lost)} will ${once ? "then " : ""}stop answering.`,
+      lost.includes(here) && "This page will lose its connection.",
+    ].filter(Boolean).join(" "),
+  };
+}
+
+function WebAccessForm({ path, access, status, tsName, onSaved }: { path: string; access: WebAccess; status?: WebAccessStatus; tsName?: string; onSaved: (a: WebAccess) => void }) {
   const [mode, setMode] = useState(access.mode);
   const [name, setName] = useState(access.name);
   const b = access.builtin;
@@ -55,7 +104,9 @@ function WebAccessForm({ path, access, onSaved }: { path: string; access: WebAcc
   const chosen = access.providers.find((p) => p.id === provider);
   const saved = (field: string) => b?.provider === provider && b.credentials[field]?.set;
 
-  const save = () => run(async () => {
+  const [warning, setWarning] = useState<{ title: string; confirm: string; sentence: string; change: WebAccessChange } | null>(null);
+
+  const changeOf = (): WebAccessChange => {
     const change: WebAccessChange = { mode, ...(NAMED.includes(mode) && { name: name.trim() }) };
     if (mode === "builtin") {
       // Secret fields left empty keep their saved values.
@@ -69,11 +120,19 @@ function WebAccessForm({ path, access, onSaved }: { path: string; access: WebAcc
         proxies: proxies.split(/[\s,]+/).filter(Boolean),
       };
     }
-    onSaved(await put<WebAccess>(path, change));
-  });
+    return change;
+  };
+  const save = (change: WebAccessChange) => run(async () => { onSaved(await put<WebAccess>(path, change)); });
+  const apply = () => {
+    const change = changeOf();
+    const w = lossWarning(access, status, change, location.origin, tsName);
+    if (w) setWarning({ ...w, change });
+    else void save(change);
+  };
 
   return (
-    <form className="stack" onSubmit={(ev) => { ev.preventDefault(); void save(); }}>
+    <>
+    <form className="stack" onSubmit={(ev) => { ev.preventDefault(); apply(); }}>
       <fieldset className="group" disabled={busy}>
         <legend>How {agentName()} is reached</legend>
         {MODES.map((m) => (
@@ -93,7 +152,7 @@ function WebAccessForm({ path, access, onSaved }: { path: string; access: WebAcc
       )}
       {mode === "tailnet" && (
         <dl className="facts" aria-label="Tailnet">
-          <dt>Name</dt><dd>{access.tailnet ? <span className="mono">https://{access.tailnet.dnsName}</span> : <span className="muted">Not on a tailnet yet: join one under Tailnet first.</span>}</dd>
+          <dt>Name</dt><dd>{tsName ? <span className="mono">https://{tsName}</span> : <span className="muted">Not on a tailnet yet: join one under Tailnet first.</span>}</dd>
           {access.tailnet && <><dt>Certificate</dt><dd>{access.tailnet.certificates ? "From Tailscale" : "Not issued yet"}</dd></>}
         </dl>
       )}
@@ -176,8 +235,13 @@ function WebAccessForm({ path, access, onSaved }: { path: string; access: WebAcc
 
       <ErrorText error={error} />
       {busy && <p className="muted" role="status">Applying… {elapsed} s. A new hostname can take up to 90 s while its certificate is checked; the old setup keeps running until then.</p>}
-      <div className="row"><button className="primary" disabled={busy || (NAMED.includes(mode) && !name.trim())}>Apply</button></div>
+      <div className="row"><button className="primary" disabled={busy || (NAMED.includes(mode) && !name.trim()) || (mode === "tailnet" && !tsName)}>Apply</button></div>
     </form>
+    {warning && (
+      <ConfirmDialog title={warning.title} sentence={warning.sentence} confirm={warning.confirm}
+        onCancel={() => setWarning(null)} onConfirm={() => { setWarning(null); void save(warning.change); }} />
+    )}
+    </>
   );
 }
 
