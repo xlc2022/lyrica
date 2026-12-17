@@ -259,17 +259,25 @@ cache. Thus the next model in the list answers.
   the process.
 - `probe` reads `/host/v1/status` and counts only `running` as up.
 
+### Maya models
+
+The host discovers vision, drafting and refusal directions from the
+model and its companion files. See [Maya starters](guides/host-library.md#set-up-a-maya-model).
+The host controls vision and drafting at load time. Only a copy that
+reports `capabilities.ablate` gets an `ablate` field on chat requests.
+A thread choice wins over the user's preference for that copy. The
+default is on. An unsupported copy ignores the thread choice.
+
 ### Waiting for the GPU
 
-Each `/v1` request to a host has the tag `X-Lyrica-Job` (`hostFetch` adds a
-random one). Thus the host keeps the request queued for a maximum of 15
-minutes, not 120 s, before `busy`. Stop ends that of a turn sooner. There
-is no undici limit on the wait for the first byte.
+Each `/v1` request to a host has a random `X-Lyrica-Job` tag from
+`hostFetch`. The queue limit is 15 minutes, or 60 for a Maya copy
+with automatic DSpark calibration. Stop cancels a turn earlier.
+The transport sets no timeout on the response headers.
 
-- Pi stops a request whose answer did not start in 5 minutes. The runtime
-  of the extension gives the requests of a host 30 minutes
-  (`HOST_ANSWER_MS`): the 15 for the GPU and then the read of the prompt.
-  This also applies to sleep, subagents and watching.
+- Pi allows 30 minutes for a host to start answering (`HOST_ANSWER_MS`),
+  including prompt processing. For copies advertising `dspark` it allows
+  75 minutes to include both calibration runs.
 - The chat requests of a thread go through the `waitingFetch` of the
   extension, which reads the job each 2 s while it is queued.
 - The `gpu_wait` event of the thread says what it waits for: other work

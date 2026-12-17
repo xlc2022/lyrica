@@ -2,7 +2,7 @@
 //! chat list and the file index), and the file tree built on the store's
 //! blobs. Paths are store paths (`sandbox::check_rel`), never disk paths.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Mutex, MutexGuard};
 
 use anyhow::{Result, anyhow, bail};
@@ -43,6 +43,9 @@ pub struct Settings {
     /// A model (or recipe) per task, by the task's key in `TASKS`.
     #[serde(default)]
     pub tasks: BTreeMap<String, ModelRef>,
+    /// Refusal ablation defaults to on, separately for each copy.
+    #[serde(default)]
+    pub ablation_off: BTreeSet<ModelRef>,
     /// Each task's model name as last listed, shown while its host is away.
     #[serde(default)]
     pub task_names: BTreeMap<String, String>,
@@ -65,6 +68,9 @@ pub struct ChatMeta {
     pub system: String,
     #[serde(default)]
     pub effort: Option<String>,
+    /// None follows the current model's personal default.
+    #[serde(default)]
+    pub ablate: Option<bool>,
     /// Seconds since the epoch.
     pub updated: u64,
 }
@@ -128,6 +134,15 @@ impl Store {
             st.hosts.retain(|h| h.fingerprint != pin.fingerprint && Some(h.fingerprint.as_str()) != replacing);
             st.hosts.push(pin.clone());
             if let Some(old) = replacing {
+                st.settings.ablation_off = std::mem::take(&mut st.settings.ablation_off)
+                    .into_iter()
+                    .map(|mut r| {
+                        if r.host == old {
+                            r.host.clone_from(&pin.fingerprint);
+                        }
+                        r
+                    })
+                    .collect();
                 let chats = st.chats.iter_mut().filter_map(|chat| chat.model.as_mut());
                 for r in st.settings.tasks.values_mut().chain(chats).filter(|r| r.host == old) {
                     r.host.clone_from(&pin.fingerprint);
@@ -289,6 +304,7 @@ mod tests {
         s.save_pin(&pin("old"), None).unwrap();
         s.update(|st| {
             st.settings.tasks.insert("conversation".into(), model("old", "default"));
+            st.settings.ablation_off.insert(model("old", "first"));
             for (i, choice) in
                 [Some(model("old", "first")), Some(model("old", "second")), Some(model("other", "first")), None].into_iter().enumerate()
             {
@@ -298,6 +314,7 @@ mod tests {
                     model: choice,
                     system: String::new(),
                     effort: None,
+                    ablate: (i == 0).then_some(true),
                     updated: 0,
                 });
             }
@@ -311,6 +328,10 @@ mod tests {
         let st = reopened.state();
         assert_eq!(st.hosts.len(), 1);
         assert_eq!(st.hosts[0].fingerprint, "new");
+        assert!(st.settings.ablation_off.contains(&model("new", "first")));
+        assert!(!st.settings.ablation_off.contains(&model("other", "first")));
+        assert_eq!(st.chats[0].ablate, Some(true));
+        assert_eq!(st.chats[1].ablate, None);
         assert_eq!(st.settings.tasks["conversation"], model("new", "default"));
         assert_eq!(st.chats[0].model, Some(model("new", "first")));
         assert_eq!(st.chats[1].model, Some(model("new", "second")));

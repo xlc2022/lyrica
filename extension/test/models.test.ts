@@ -550,6 +550,25 @@ describe("thinking on a host", () => {
     expect(host.chats[0]!.chat_template_kwargs).toBeUndefined();
   });
 
+  it("sends refusal ablation only for a host that advertises it, reading the thread on each request", async () => {
+    const s = await setup();
+    const host = await fakeHost({ name: "maya", models: [{ id: "ds/model.gguf", kind: "chat", contextLength: 32768, tools: true, ablate: true }] });
+    const ep = await s.models.pairHost(s.ada, { name: "maya", addresses: [host.address], code: host.newCode() });
+    const [o] = await s.models.discover(s.ada, ep.id);
+    s.models.setColumnTask(s.ada.id, "private", "chat", [{ offeringId: o!.id }]);
+    const thread = s.thread("private");
+    const { session, prepare, dispose } = await s.open(thread);
+    try {
+      await prepare();
+      await session.prompt("hello");
+      s.models.setThreadAblation(s.ada.id, thread.threadId, false);
+      await session.prompt("hello again");
+      expect(host.chats.map((c) => c.ablate)).toEqual([true, false]);
+    } finally {
+      dispose();
+    }
+  });
+
   it("asks a host model with levels and an off (Qwen 4) for none when thinking is off", async () => {
     const s = await setup();
     const host = await fakeHost({ name: "qwen4", models: [
@@ -570,6 +589,7 @@ describe("thinking on a host", () => {
         dispose();
       }
     }
+    expect(host.chats[0]!.ablate).toBeUndefined();
     expect(host.chats.map((c) => c.reasoning_effort)).toEqual(["medium", "none"]);
   });
 });

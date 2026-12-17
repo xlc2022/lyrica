@@ -11,7 +11,7 @@ import { HostError } from "./http.ts";
 import type { Gpu } from "./gpus.ts";
 import type { TextModel } from "./library.ts";
 import type { LogFields, Logger } from "./log.ts";
-import { batchOf, concurrentOf, contextOf, servedContext, tableInRam, tableOnGpu, usesMtp, usesVision, type ModelSettings, type Option } from "./placement.ts";
+import { batchOf, concurrentOf, contextOf, servedContext, tableInRam, tableOnGpu, hasMayaMtp, usesMtp, usesVision, type ModelSettings, type Option } from "./placement.ts";
 
 /** What the server says a model takes on a GPU with a placement: all of it, and the part that isn't weights (cache and compute buffers). */
 /**
@@ -20,6 +20,8 @@ import { batchOf, concurrentOf, contextOf, servedContext, tableInRam, tableOnGpu
  * and in system RAM together (`cacheAll`).
  */
 export interface Measured { bytes: number; extra: number; cache?: number; cacheAll?: number }
+
+export type Calibration = { state: "calibrating" | "failed" } | { state: "complete"; enabled: boolean; withDraft: number; withoutDraft: number };
 
 /** How far a load's reading has got: bytes read from the models disk since it began (uncapped), and the bytes it has to read. */
 export interface LoadProgress { read(): number; of: number }
@@ -40,6 +42,8 @@ export interface Backend {
    * measure before loading. One that measures and can't refuses the load.
    */
   measure?(model: TextModel, placement: Option, settings: ModelSettings, signal?: AbortSignal): Promise<Record<number, Measured> | null>;
+  /** Maya's last DSpark measurement, or the one in progress for this load. */
+  calibration?(id: string): Calibration | undefined;
   /** Forgets a placement that was measured but won't be loaded. */
   forget?(model: TextModel): void;
   /**
@@ -479,6 +483,10 @@ export class Vllm implements Backend {
         // Maya picks its engine by it (deepseek41: maya-ds4; glm-dsa: maya).
         architecture: m.architecture ?? null,
         ...(m.engine === "maya" && m.mayaSampling ? { sampling: { temperature: m.mayaSampling.temperature, top_p: m.mayaSampling.topP } } : {}),
+        ...(m.engine === "maya" && m.mayaParts?.dspark ? { dspark: s.dspark ?? "auto" } : {}),
+        ...(m.engine === "maya" && m.mayaParts?.vision ? { vision: usesVision(m, s) } : {}),
+        ...(m.engine === "maya" && m.mayaParts?.direction ? { refusalDirection: modelAt(this.o.models, m.mayaParts.direction) } : {}),
+        ...(hasMayaMtp(m) && s.mtp !== undefined ? { mtp: s.mtp } : {}),
         toolCallParser: m.kind === "chat" ? m.toolCallParser ?? null : null,
         reasoningParser: m.kind === "chat" ? m.reasoningParser ?? null : null,
         tensorParallel: at.parallel === "tensor" ? at.gpus.length : 1,
@@ -492,6 +500,17 @@ export class Vllm implements Backend {
     }
     writeAtomic(this.statePath, JSON.stringify({ generation: this.generation, servers }, null, 2));
     this.templates.done();
+  }
+
+  calibration(id: string): Calibration | undefined {
+    try {
+      const file = this.o.statusPath + "." + createHash("sha256").update(id).digest("hex");
+      const r = JSON.parse(readFileSync(file, "utf8"));
+      if (r.state === "complete" && typeof r.enabled === "boolean" && Number.isFinite(r.withDraft) && Number.isFinite(r.withoutDraft))
+        return { state: "complete", enabled: r.enabled, withDraft: r.withDraft, withoutDraft: r.withoutDraft };
+      if (r.state === "failed" || (r.state === "calibrating" && r.attempt === this.placed.get(id)?.attempt)) return { state: r.state };
+    } catch { /* No measurement yet. */ }
+    return undefined;
   }
 
   private base(port: number): string {

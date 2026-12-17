@@ -124,9 +124,9 @@ Lyrica Local"):
 |---|---|
 | `POST /pair/v1`, `DELETE /pair/v1` | Pairing and unpairing (a host that can't be told is unpaired here anyway, with a reminder to revoke it on its dashboard) |
 | `GET /host/v1/status` | Name, state and version |
-| `GET /host/v1/models` | Models with their kind and capabilities. The chat header and task pickers use the host’s `displayName` when present. Search also matches the original ID, which stays in the tooltip and saved selection. |
+| `GET /host/v1/models` | Models with their kind and capabilities. A matching `capabilities.ablate` enables the copy default and chat override. The chat header and task pickers use the host’s `displayName` when present. Search also matches the original ID, which stays in the tooltip and saved selection. |
 | `GET /host/v1/recipes?state=confirmed` | Image recipes |
-| `POST /v1/chat/completions` | Chats, coding, reading crops, translating lines (streamed) |
+| `POST /v1/chat/completions` | Chats, coding, reading crops, translating lines (streamed). Supported chats send `ablate` from the chat override or copy default, initially true. |
 | `POST /host/v1/images/create`, `/edit` | Images (JSON with base64) |
 | `GET /host/v1/jobs/<token>` | An image job's progress |
 | `POST /host/v1/koharu/read`, `/letter` | Image text translation |
@@ -201,6 +201,7 @@ The web interface is the reference. Three things hold the client to it:
 |---|---|---|
 | Sidebar: name, New chat, views, Search, chats, rename in place, row menu with R and D, pulsing working dot, hosts' state at the foot, width drag | `ui/sidebar.rs` | `web/src/Shell.tsx` (sidebar, thread menu, Search, `Divider`), the status panel in `web/src/Shell.tsx` |
 | Chat header: title, model picker, Chat actions | `ui/chat.rs` | `web/src/Thread.tsx` header, `ModelBadge` in `web/src/Settings.tsx` |
+| Refusal ablation | `ui/chat.rs`, `ui/settings.rs`, `ui/sidebar.rs` | Thread settings in `web/src/Settings.tsx` and the copy default in `web/src/TextModels.tsx`. Local keeps the latter under Settings → Models for the selected conversation model. Both preferences are sealed with the app state. |
 | Thinking | `ui/chat.rs` | Thinking in `ThreadSettings`, `web/src/Settings.tsx` |
 | Messages, Markdown, code blocks with Copy, inline pictures | `ui/chat.rs`, `ui/markdown.rs` | `web/src/Messages.tsx`, `web/src/CodeBlock.tsx`, `web/src/CopyButton.tsx`, `.inline-img` in `web/src/app.css` |
 | Message actions: Copy, Edit, Regenerate | `ui/chat.rs` | `MessageActions` in `web/src/Rewind.tsx` |

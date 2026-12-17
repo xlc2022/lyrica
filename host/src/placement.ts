@@ -46,7 +46,9 @@ export interface ModelSettings {
   chatTemplate?: string;
   /** YaRN: raises the context's limit to the trained length times the factor. Off unless set. */
   stretch?: Stretch;
-  /** llama.cpp: false leaves the vision projector out (less memory, no images). On when the model has one. */
+  /** Maya: a missing dspark setting lets the speed calibration choose. */
+  dspark?: "auto" | "on" | "off";
+  /** False leaves the vision projector or tower out. On when the model has one. */
   vision?: boolean;
   /** llama.cpp: a projector picked by hand, relative to the models folder, instead of the one its name matches. */
   mmproj?: string;
@@ -62,7 +64,9 @@ export interface ModelSettings {
 }
 
 /** Whether a model runs with its projector and with MTP, under its settings. */
-export const usesVision = (model: TextModel, s: ModelSettings) => !!model.mmproj && s.vision !== false;
+export const hasVision = (model: TextModel) => model.engine === "maya" ? !!model.mayaParts?.vision : !!model.mmproj;
+export const hasMayaMtp = (model: TextModel) => model.engine === "maya" && model.architecture !== "deepseek41" && !!model.builtInMtp;
+export const usesVision = (model: TextModel, s: ModelSettings) => hasVision(model) && s.vision !== false;
 export const usesMtp = (model: TextModel, s: ModelSettings) => (!!model.mtp || !!model.builtInMtp) && s.mtp !== false;
 
 export interface Stretch {
@@ -92,8 +96,8 @@ export const DEFAULT_CONTEXT = 32768;
  * (ds4_recommended_context). Maya fits itself to the memory it finds, so the host's fit says nothing about this.
  */
 export const MAYA_CONTEXT = 262144;
-/** The llama.cpp settings Maya has as well: requests at once (its --parallel). */
-const MAYA_KEYS: readonly string[] = ["parallel"];
+/** The settings Maya and llama.cpp share. */
+const MAYA_KEYS: readonly string[] = ["parallel", "vision", "mtp"];
 /** The most requests Maya serves at once: its --parallel takes 1 to 8. */
 export const MAYA_PARALLEL = 8;
 /** Dictation's default: about 20 minutes of Voxtral's audio (12.5 tokens a second), so it fits a 16 GB card. */
@@ -472,7 +476,7 @@ const oneOf = (v: unknown, values: readonly string[], what: string) => {
 
 const LLAMA_ONLY = ["kvCacheType", "flashAttention", "gpuLayers", "systemRam", "layerTable", "parallel", "vision", "mmproj", "mtp", "draftMax", "loras"] as const;
 const VLLM_ONLY = ["memoryShare", "maxSeqs", "dtype"] as const;
-const KEYS = ["placement", "contextLength", "batchSize", "chatTemplate", "stretch", "styles", ...LLAMA_ONLY, ...VLLM_ONLY];
+const KEYS = ["dspark", "placement", "contextLength", "batchSize", "chatTemplate", "stretch", "styles", ...LLAMA_ONLY, ...VLLM_ONLY];
 
 const MAX_CONTEXT = 1_048_576;
 
@@ -507,6 +511,9 @@ export const CPU_OPTION: Option = { gpus: [], split: null, parallel: null, share
 export function validate(model: TextModel, body: Record<string, unknown>, gpus: Gpu[], settings: (i: number) => GpuSettings, onCpu = false, allowance = 0): ModelSettings {
   for (const k of Object.keys(body)) if (!KEYS.includes(k)) throw invalid(`Unknown setting: ${k}.`);
   const server = serverOf(model);
+  const parts = model.engine === "maya" ? model.mayaParts : undefined;
+  if (body.dspark !== undefined && (!parts?.dspark || !["auto", "on", "off"].includes(body.dspark as string)))
+    throw invalid("dspark needs a Maya drafter and must be auto, on or off.");
   if (model.kind === "translate") {
     const extra = Object.keys(body).find((k) => k !== "placement" && k !== "styles");
     if (extra) throw invalid(`${extra} isn't a setting for Headless Koharu; it has a placement and styles only.`);
@@ -524,6 +531,8 @@ export function validate(model: TextModel, body: Record<string, unknown>, gpus: 
     if (body[k] !== undefined) throw invalid(`${k} is for ${server === "vllm" ? "llama.cpp" : "vLLM"} models.`);
   }
   if (model.engine === "maya") {
+    if (body.mtp !== undefined && !hasMayaMtp(model)) throw invalid("This model has no built-in Maya MTP block.");
+    if (body.mtp === true && Number(body.parallel) > 1) throw invalid("Maya MTP needs Parallel set to 1.");
     const k = LLAMA_ONLY.find((x) => body[x] !== undefined && !MAYA_KEYS.includes(x));
     if (k) throw invalid(`${k} is for llama.cpp; Maya serves this model.`);
     for (const x of ["batchSize", "chatTemplate", "stretch"]) if (body[x] !== undefined) throw invalid(`${x} is for llama.cpp; Maya serves this model.`);
@@ -558,7 +567,7 @@ export function validate(model: TextModel, body: Record<string, unknown>, gpus: 
   }
   for (const k of ["vision", "mtp"] as const) if (body[k] !== undefined && typeof body[k] !== "boolean") throw invalid(`${k} is true or false.`);
   if (body.mmproj !== undefined && (typeof body.mmproj !== "string" || model.kind !== "chat")) throw invalid("mmproj is a projector's path, for a chat model.");
-  if (body.vision !== undefined && !model.mmproj) throw invalid("This model has no vision projector.");
+  if (body.vision !== undefined && !hasVision(model)) throw invalid("This model has no vision projector.");
   if (body.mtp !== undefined && !model.mtp && !model.builtInMtp) throw invalid("This model has no MTP file or layers.");
   int(body.draftMax, 1, 6, "draftMax");
   if (body.loras !== undefined) {

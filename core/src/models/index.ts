@@ -15,6 +15,7 @@ import { checkLoras, DEFAULT_THINKING, TASK_NAMES, TASKS, THINKING_LEVELS, type 
 
 /** A thread's own LoRA strengths, in the user's settings: `thread.loras.<thread>`. */
 const LORAS_KEY = "thread.loras.";
+const ABLATE_KEY = "thread.ablate.";
 import { selfName } from "../persona.ts";
 import { Forbidden, type User, type Users } from "../users.ts";
 import { addressesOutside, discoverModels, llamaServerModel, type LlamaServerModel, modelDefaults, lmStudioLoad, lmStudioModel, lmStudioModels, probeUrl, type DiscoveredModel, type ModelDefaults, type ModelIdentity, type ModelPrice } from "./http.ts";
@@ -220,6 +221,10 @@ export type ClaudeSignedIn = { claude: true; email?: string };
 
 /** What a model can do. Discovered where the endpoint says, else set by hand. */
 export interface Capabilities {
+  /** The host accepts ablate on individual chat requests. */
+  ablate?: boolean;
+  /** A DSpark drafter may need calibration before the first answer. */
+  dspark?: boolean;
   contextWindow?: number;
   tools?: boolean;
   vision?: boolean;
@@ -363,6 +368,7 @@ export interface LibraryEntry {
     /** Lyrica downloaded it, so it can be deleted. */
     downloaded: boolean;
     capabilities: Capabilities;
+    ablate?: boolean;
     flagged?: string;
     size?: number;
     /** Its median speeds over the user's last twenty measured calls to it. */
@@ -389,7 +395,8 @@ export interface ServingEntry {
   /** vLLM's stretch is untested (vllm#58870). */
   stretchUntested: boolean;
   /** A vision projector, and an MTP file or the model's own MTP layers, that settings can turn off. */
-  extras?: { vision: boolean; mtp: "file" | "built-in" | null };
+  extras?: { vision: boolean; mtp: "file" | "built-in" | null; dspark?: boolean };
+  calibration?: { state: "calibrating" | "failed" } | { state: "complete"; enabled: boolean; withDraft: number; withoutDraft: number };
   /**
    * A GGUF chat model's companions: the projector it loads (picked in its
    * settings' `mmproj`, or matched by name), the one its name matches, every
@@ -417,6 +424,8 @@ export interface Recommended {
 const CARRY_PIECE = 32 * 1024 * 1024;
 // Removing a model unloads it first, and a model server can take a while to stop. Keep ordinary management calls short.
 const DELETE_TIMEOUT = 5 * 60_000;
+// Maya can spend up to an hour loading and calibrating DSpark. Wait for the host's answer.
+const LOAD_TIMEOUT = 65 * 60_000;
 const WORKFLOWS = /^\/host\/v1\/(workflows(\/(import|copy|nodes|custom-[0-9a-f]{8}(\/revisions(\/\d{1,6}(\/restore)?)?)?))?|recipes\/[0-9a-f-]{36}\/workflow)$/;
 const MANAGE = [/^\/host\/v1\/models\/(load|unload|pin|reload)$/, /^\/host\/v1\/gpus\/\d+$/, /^\/host\/v1\/memory$/, /^\/host\/v1\/scan$/, /^\/host\/v1\/usage$/, /^\/host\/v1\/starters\/headless-koharu$/, WORKFLOWS];
 
@@ -651,6 +660,8 @@ const toOffering = (r: OfferingRow, now = Date.now()): Offering => {
     ...(Array.isArray(caps.loras) && caps.loras.length ? { loras: caps.loras.filter((f): f is string => typeof f === "string") } : {}),
     ...(Array.isArray(caps.chatLoras) && caps.chatLoras.length ? { chatLoras: caps.chatLoras } : {}),
     ...(caps.separate ? { separate: true } : {}),
+    ...(caps.dspark === true ? { dspark: true } : {}),
+    ...(caps.ablate === true ? { ablate: true } : {}),
     ...(caps.opensThinking ? { opensThinking: true } : {}),
     ...(caps.alwaysThinks ? { alwaysThinks: true } : {}),
     ...(caps.levelNames ? { levelNames: caps.levelNames } : {}),
@@ -1294,6 +1305,7 @@ export class Models {
       e.copies.push({
         offeringId: o.id, label: labelOf(ep, o), rawName: o.modelId, ...(o.displayName ? { displayName: o.displayName } : {}), endpointId: ep.id, endpointName: ep.name, kind: ep.kind, shared: ep.shared,
         status: o.status, downloaded: !!o.downloaded, capabilities: Object.fromEntries(CAPABILITIES.filter((k) => o[k] !== undefined).map((k) => [k, o[k]])) as Capabilities,
+        ...(ep.api === "host" && o.ablate ? { ablate: this.offeringSettings(userId, o.id).ablate } : {}),
         ...(id.flagged ? { flagged: id.flagged } : {}), ...(o.size ? { size: o.size } : {}),
         ...(measured.get(o.id) ? { speed: measured.get(o.id) } : {}),
       });
@@ -1661,7 +1673,8 @@ export class Models {
   async manageHost(actor: User, hostId: string, method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE", path: string, body?: unknown): Promise<unknown> {
     if (!MANAGE.some((re) => re.test(path.split("?")[0]!))) throw new Error(`${path} isn't host management Lyrica passes on`);
     const removeTranslation = method === "DELETE" && path.split("?")[0] === "/host/v1/starters/headless-koharu";
-    const result = await this.hostCall(this.manageable(actor, hostId), method, path, body, undefined, removeTranslation ? DELETE_TIMEOUT : undefined);
+    const load = method === "POST" && /^\/host\/v1\/models\/(load|reload|pin)$/.test(path.split("?")[0]!);
+    const result = await this.hostCall(this.manageable(actor, hostId), method, path, body, undefined, removeTranslation ? DELETE_TIMEOUT : load ? LOAD_TIMEOUT : undefined);
     // Koharu requires every part. If the host kept all of them (e.g. installed by hand), it still serves the model.
     if (removeTranslation && listIn<string>(result, "deleted")?.length) {
       const removed = this.offerings(actor.id, hostId).find((o) => o.modelId === "koharu");
@@ -1877,7 +1890,7 @@ export class Models {
   async reloadModel(actor: User, offeringId: string): Promise<unknown> {
     const { endpoint, offering } = this.hostOffering(actor.id, offeringId);
     this.manageable(actor, endpoint.id);
-    return this.hostCall(endpoint, "POST", "/host/v1/models/reload", { model: offering.modelId });
+    return this.hostCall(endpoint, "POST", "/host/v1/models/reload", { model: offering.modelId }, undefined, LOAD_TIMEOUT);
   }
 
   private hostOffering(userId: string, offeringId: string): { endpoint: Endpoint; offering: Offering } {
@@ -1932,6 +1945,8 @@ export class Models {
    * where that comes from.
    */
   offeringSettings(userId: string, offeringId: string): {
+    /** Personal default for requests to a host copy with a refusal direction. */
+    ablate?: boolean;
     values: AnswerSettings; sources: Partial<Record<keyof AnswerSettings, SettingSource>>;
     /** Saved values this endpoint's API doesn't take, so they aren't sent. */
     dropped: (keyof AnswerSettings)[];
@@ -1944,10 +1959,10 @@ export class Models {
     if (!o) throw new NoModel(`no model ${offeringId}`);
     const read = (db: Db) => {
       const row = db.prepare("SELECT settings FROM offering_settings WHERE offering = ?").get(offeringId) as { settings: string } | undefined;
-      return row ? (JSON.parse(row.settings) as AnswerSettings) : {};
+      return row ? (JSON.parse(row.settings) as AnswerSettings & { ablate?: boolean }) : {};
     };
     const shared = o.endpoint.shared ? read(this.self()) : {};
-    const yours = this.withUser(userId, read);
+    const { ablate, ...yours } = this.withUser(userId, read);
     const values: AnswerSettings = { ...shared, ...yours };
     // A voice is chosen per language: yours for one language leaves the shared one for another.
     if (shared.voices && yours.voices) values.voices = { ...shared.voices, ...yours.voices };
@@ -1960,6 +1975,7 @@ export class Models {
     const served = JSON.parse(raw.found).servedContext as number | undefined;
     const accepted = acceptedSettings(o.endpoint);
     return {
+      ...(o.endpoint.api === "host" && o.offering.ablate ? { ablate: ablate ?? true } : {}),
       values, sources, dropped: ANSWER_SETTINGS.filter((k) => values[k] !== undefined && !accepted.includes(k)),
       defaults: (JSON.parse(raw.found).defaults as ModelDefaults | undefined) ?? {},
       contextWindow: served ? { value: served, source: "host" } : hand ? { value: hand, source: "hand" } : found ? { value: found, source: "discovered" } : { value: DEFAULT_CONTEXT, source: "assumed" },
@@ -1974,7 +1990,13 @@ export class Models {
   setOfferingSettings(actor: User, offeringId: string, change: Record<string, unknown>, scope: "shared" | "mine" = "mine"): void {
     const o = this.offering(actor.id, offeringId);
     if (!o) throw new NoModel(`no model ${offeringId}`);
-    const checked = checkSettings(change);
+    const { ablate, ...sampling } = change;
+    const checked: Record<string, unknown> = checkSettings(sampling);
+    if (ablate !== undefined) {
+      if (scope !== "mine" || o.endpoint.api !== "host" || !o.offering.ablate) throw new Error("Refusal ablation needs a personal setting on a supported model.");
+      if (ablate !== null && typeof ablate !== "boolean") throw new Error("ablate is true, false or null");
+      checked.ablate = ablate;
+    }
     if (scope === "shared" && !o.endpoint.shared) throw new Error("only a shared model has shared settings");
     if (scope === "shared" && !this.users.get(actor.id)?.admin) throw new Forbidden("only an administrator can change a shared model's settings");
     const apply = (db: Db) => {
@@ -2214,7 +2236,7 @@ export class Models {
     const list = listIn<{
       id: string; displayName?: string; kind?: string; server?: string; sha256?: string | null; contextLength?: number | null; parallel?: number | null; size?: number; downloaded?: boolean; identity?: ModelIdentity | null; sampling?: Record<string, unknown> | null;
       loras?: { file?: unknown; strength?: unknown }[];
-      capabilities?: { tools?: boolean; vision?: boolean; embedding?: boolean; reasoning?: string[] | null; opensThinking?: boolean; efforts?: Record<string, unknown>; transcribe?: boolean; speak?: { voices?: unknown; instruct?: unknown } | null };
+      capabilities?: { dspark?: boolean; ablate?: boolean; tools?: boolean; vision?: boolean; embedding?: boolean; reasoning?: string[] | null; opensThinking?: boolean; efforts?: Record<string, unknown>; transcribe?: boolean; speak?: { voices?: unknown; instruct?: unknown } | null };
     }>(await this.hostCall(ep, "GET", "/host/v1/models"), "models");
     if (!list) throw new Error(`${ep.name} didn't return a model list`);
     // Image and video models are recipes: only confirmed ones become offerings, so a proposal never resolves.
@@ -2251,6 +2273,8 @@ export class Models {
         ...(levels.length && !m.capabilities?.reasoning?.includes("off") ? { alwaysThinks: true } : {}),
         // The template's own words for the levels, so the thinking picker names what the model is given.
         ...(m.capabilities?.efforts ? { levelNames: Object.fromEntries((["low", "medium", "high"] as const).flatMap((l) => typeof m.capabilities!.efforts![l] === "string" ? [[l, m.capabilities!.efforts![l] as string]] : [])) } : {}),
+        ...(m.capabilities?.dspark === true ? { dspark: true } : {}),
+        ...(m.capabilities?.ablate === true ? { ablate: true } : {}),
         ...(m.capabilities?.opensThinking ? { opensThinking: true } : {}),
         ...(m.sha256 ? { digest: m.sha256 } : {}),
         ...(m.identity ? { identity: m.identity } : {}),
@@ -2721,6 +2745,12 @@ export class Models {
     return since;
   }
 
+  setThreadAblation(userId: string, threadId: string, on: boolean | null): void {
+    const key = `${ABLATE_KEY}${threadId}`;
+    if (on === null) this.withUser(userId, (db) => db.prepare("DELETE FROM settings WHERE key = ?").run(key));
+    else this.setSetting(userId, key, on ? "on" : "off");
+  }
+
   /** The thinking level threads use unless they choose. Medium by default. */
   defaultThinking(userId: string): ThinkingLevel {
     const v = this.setting(userId, "thinking") as ThinkingLevel | undefined;
@@ -2866,7 +2896,7 @@ export class Models {
       db.prepare("DELETE FROM call_totals WHERE pool = ? AND thread = ?").run(pool, threadId);
       db.prepare("DELETE FROM thread_choices WHERE thread = ?").run(threadId);
       db.prepare("DELETE FROM local_only_threads WHERE thread = ?").run(threadId);
-      db.prepare("DELETE FROM settings WHERE key = ?").run(`${LORAS_KEY}${threadId}`);
+      db.prepare("DELETE FROM settings WHERE key IN (?, ?)").run(`${LORAS_KEY}${threadId}`, `${ABLATE_KEY}${threadId}`);
       this.index(userId, db);
     })());
   }
@@ -2879,12 +2909,14 @@ export class Models {
       const choice = db.prepare("SELECT preset, thinking, fallback, context FROM thread_choices WHERE thread = ?").get(threadId) as { preset: string | null; thinking: string | null; fallback: number | null; context: number | null } | undefined;
       const setting = (key: string) => (db.prepare("SELECT value FROM settings WHERE key = ?").get(key) as { value: string } | undefined)?.value;
       const loras = setting(`${LORAS_KEY}${threadId}`);
+      const ablate = setting(`${ABLATE_KEY}${threadId}`);
       const chosen = choice?.thinking ?? setting("thinking");
       const thinking = (chosen ?? DEFAULT_THINKING) as ThinkingLevel;
       const fallback = choice?.fallback !== null && choice?.fallback !== undefined ? choice.fallback === 1 : setting("fallback") !== "off";
       return {
         userId, pool, localOnly, ...(choice?.preset ? { preset: choice.preset } : {}), thinking: THINKING_LEVELS.includes(thinking) ? thinking : DEFAULT_THINKING, ...(chosen ? {} : { thinkingUnset: true }), fallback,
         ...(choice?.context ? { contextLimit: choice.context } : {}),
+        ...(ablate ? { ablate: ablate === "on" } : {}),
         ...(loras ? { loras: JSON.parse(loras) as ThreadLoras } : {}),
         overrides: Object.fromEntries(rows.map((r) => [r.task, JSON.parse(r.entry) as ModelRef[]])),
       };

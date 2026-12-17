@@ -821,8 +821,8 @@ or `…/panel/t/<pool>/<project-thread>/threads`. A project's threads list is
   marked "loaded" (LM Studio) or "unknown" when nothing says (no
   placeholder then),
   `PATCH …/offerings/:id`) and, on a model host, **Serving** (`GET|PUT
-  …/serving`, the server read from the raw name: a `.gguf` is llama.cpp,
-  else vLLM): Placement (Auto or Choose GPUs, Split ratio or Parallelism,
+  …/serving`, Maya when `engine` is `maya`, otherwise llama.cpp for
+  `.gguf` and vLLM for folders): Placement (Auto or Choose GPUs, Split ratio or Parallelism,
   Memory share, Pinned through the host's pin route (ticked and fixed, with
   "API access serves this model." under it, while the host's
   `status.apiAccess.model` is this model), the KV cache estimate,
@@ -845,9 +845,12 @@ or `…/panel/t/<pool>/<project-thread>/threads`. A project's threads list is
   or MTP file, `GET …/hosts/:id/hub/files` for its repository, the missing
   companions with the one the host would pair first, and **Download**,
   `POST …/hosts/:id/downloads`), Throughput and Template (a custom
-  file read in the browser). A model Maya serves (`engine: "maya"`) shows
-  only Placement (Auto or Choose GPUs, Pinned), Context length and
-  Parallel "of 8". The foot: Cancel, **Save and reload** (`POST
+  file read in the browser). Maya models have Placement, Context length
+  and Parallel (up to 8), plus Vision, MTP drafting or DSpark drafter
+  and its last calibration when the host reports those features. The
+  expanded copy has **Refusal ablation by default** when `ablate` is
+  present. It writes only that user's offering settings. **Thread
+  settings** can override it for one conversation. The foot: Cancel, **Save and reload** (`POST
   …/reload`) when the model is loaded and the serving draft changed, **Save
   anyway** after `above_recommended` (it repeats the refused save, reload
   included), and Save; a toast after. A speaking model's Settings opens its

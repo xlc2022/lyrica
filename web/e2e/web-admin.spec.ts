@@ -4670,6 +4670,95 @@ test("the model host drawer takes keyboard focus and saves a model's context and
   expect(writes).toEqual(["/host/v1/models/settings", "/host/v1/models/reload"]);
 });
 
+test("a Maya copy has a personal ablation default and shared DSpark and vision settings", async ({ page, baseURL }) => {
+  const userId = await enter(page, baseURL!);
+  const id = "Maya-S/DeepSeek-V4.1-Flash-1214-Maya-S-IQ2_XXS-00001-of-00006.gguf";
+  const title = "DeepSeek V4.1 Flash 1214 Maya-S";
+  const shot = async (name: string) => {
+    await noHorizontalScroll(page);
+    if (process.env.SCREENSHOTS) await page.screenshot({ path: `${process.env.SCREENSHOTS}/maya-${name}-${page.viewportSize()!.width}.png`, scale: "css" });
+  };
+  const serving = { model: id, engine: "maya", settings: { placement: { mode: "auto" } }, contextLength: 262144, maxContextLength: 1048576,
+    trainedContextLength: 1048576, ramBytes: 0, kvBytes: null, recommended: null, extras: { vision: true, dspark: true, mtp: null } };
+  await fakeHost(page, [], [{ id: "off-maya", modelId: id, status: "listed" }]);
+  let ablate = true;
+  await page.route(/\/api\/u\/[^/]+\/library\/text(\?.*)?$/, async (route) => {
+    const real = await (await fetchReal(route)).json();
+    real.entries.unshift({ key: "maya", name: title, starred: false,
+      copies: [{ ...real.entries[0].copies[0], kind: "local", shared: true, offeringId: "off-maya", label: "box/" + id,
+        rawName: id, endpointId: "ep-box", endpointName: "box", ablate, capabilities: { vision: true, contextWindow: 262144 } }] });
+    real.total++;
+    await route.fulfill({ json: real });
+  });
+  await page.route("**/offerings/off-maya/settings", async (route) => {
+    if (route.request().method() === "PUT") {
+      expect(route.request().postDataJSON()).toEqual({ scope: "mine", values: { ablate: false } });
+      ablate = false;
+    }
+    await route.fulfill({ json: { ablate, values: {}, sources: {}, defaults: {}, dropped: [], contextWindow: { value: 262144, source: "host" } } });
+  });
+  await page.route("**/offerings/off-maya/serving", (route) => route.fulfill({ json: serving }));
+  await page.goto(`/#/u/${userId}/models/text`);
+  const row = page.locator('[data-entry="maya"]');
+  await row.locator(".lrow-main").click();
+  const box = row.getByLabel("Refusal ablation by default");
+  await expect(box).toBeChecked();
+  await shot("copy");
+  await box.click();
+  await expect(box).not.toBeChecked();
+  await row.getByRole("button", { name: /^Settings for/ }).click();
+  const drawer = page.getByRole("complementary", { name: "Settings for " + title });
+  await drawer.getByRole("button", { name: "Serving" }).click();
+  const draft = drawer.getByLabel("DSpark drafter");
+  await expect(draft).toHaveValue("auto");
+  await expect(drawer.getByText(/10–30 minutes/)).toBeVisible();
+  await expect(drawer.getByLabel("Vision")).toBeChecked();
+  await draft.scrollIntoViewIfNeeded();
+  await shot("serving");
+  await draft.selectOption("off");
+  await drawer.getByLabel("Vision").uncheck();
+  const save = page.waitForRequest((r) => r.method() === "PUT" && r.url().endsWith("/serving"));
+  await drawer.getByRole("button", { name: "Save", exact: true }).click();
+  expect((await save).postDataJSON().settings).toEqual({ ...serving.settings, dspark: "off", vision: false });
+
+  await serveDashboard(page, {
+    "/host/v1/models": { models: [{ id, engine: "maya", server: "llamacpp", kind: "chat", state: "loaded", placement: { mode: "auto" }, size: 310_600_167_556 }] },
+    "/host/v1/models/settings": { ...serving, calibration: { state: "complete", enabled: true, withDraft: 24, withoutDraft: 20 } },
+  });
+  await page.goto("https://host.test/#text");
+  await page.getByRole("button", { name: "Settings", exact: true }).click();
+  const host = page.getByRole("dialog", { name: "Model settings" });
+  await expect(host.getByText(/24.0 tok.*20.0 without/)).toBeVisible();
+  await host.getByLabel("DSpark drafter").scrollIntoViewIfNeeded();
+  await shot("host");
+  await host.getByLabel("DSpark drafter").selectOption("on");
+  await host.getByRole("checkbox", { name: /^Vision/ }).uncheck();
+  const hostSave = page.waitForRequest((r) => r.method() === "PUT");
+  await host.getByRole("button", { name: "Save", exact: true }).click();
+  expect((await hostSave).postDataJSON().settings).toEqual({ ...serving.settings, dspark: "on", vision: false });
+});
+
+test("a GLM Maya copy can use built-in MTP without a separate drafter or vision", async ({ page }) => {
+  const id = "Maya-XS/GLM-5.3-Maya-XS-00001-of-00004.gguf";
+  const settings = { placement: { mode: "auto" } };
+  await serveDashboard(page, {
+    "/host/v1/models": { models: [{ id, engine: "maya", server: "llamacpp", kind: "chat", state: "loaded", placement: settings.placement, size: 169_990_267_456 }] },
+    "/host/v1/models/settings": { model: id, engine: "maya", settings, contextLength: 262144, maxContextLength: 1048576,
+      trainedContextLength: 1048576, ramBytes: 0, kvBytes: null, recommended: null, extras: { vision: false, mtp: "built-in" } },
+  });
+  await page.goto("https://host.test/#text");
+  await page.getByRole("button", { name: "Settings", exact: true }).click();
+  const host = page.getByRole("dialog", { name: "Model settings" });
+  await expect(host.getByLabel("DSpark drafter")).toHaveCount(0);
+  await expect(host.getByRole("checkbox", { name: /^Vision/ })).toHaveCount(0);
+  const mtp = host.getByLabel("MTP drafting");
+  await expect(mtp).toHaveValue("auto");
+  await mtp.selectOption("on");
+  const save = page.waitForRequest((r) => r.method() === "PUT");
+  await host.getByRole("button", { name: "Save", exact: true }).click();
+  expect((await save).postDataJSON().settings).toEqual({ ...settings, mtp: true });
+});
+
 test("a model display name follows its copy and the relationship stays inside details", async ({ page, baseURL }) => {
   const userId = await enter(page, baseURL!);
   const modelId = "lyrica/Qwen3.6-35B-A3B-HauhauCS/Qwen3.6-35B-A3B-HauhauCS-Aggressive-Q8_K_P.gguf";

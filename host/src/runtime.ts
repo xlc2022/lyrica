@@ -7,7 +7,7 @@ import { HostError, invalid, notFound, onlyFields, readJson, refused, sendJson }
 import { Scrubber } from "./api-access.ts";
 import { projectorFiles, scanTextModels, type Adapter, type TextModel } from "./library.ts";
 import type { Logger } from "./log.ts";
-import { SERVER_NAMES, SERVERS, concurrentOf, contextOf, maxContextOf, serverOf, sizes, tableBytes, usesVision, validate, type Server } from "./placement.ts";
+import { SERVER_NAMES, SERVERS, concurrentOf, contextOf, maxContextOf, serverOf, sizes, tableBytes, hasMayaMtp, hasVision, usesVision, validate, type Server } from "./placement.ts";
 import { PRIORITIES, type Priority, type Scheduler } from "./scheduler.ts";
 import { Jobs } from "./jobs.ts";
 import { IMAGE_BASE64, inputImage } from "./images.ts";
@@ -152,7 +152,7 @@ export class Runtime {
 
   scan(): { models: number; parts: number; proposals: number } {
     const adapters: Adapter[] = [];
-    const text = this.folders.scan((dir) => scanTextModels(dir, adapters), (m) => m.id);
+    const text = this.folders.scan((dir) => scanTextModels(dir, adapters, (id) => this.folders.resolve(id)), (m) => m.id);
     this.models = text.items.map((m) => this.scheduler.withEngine(m)).filter((m) => this.scheduler.serves(m));
     const seen = new Set<string>();
     this.adapters = adapters.filter((a) => !seen.has(a.path) && seen.add(a.path)).sort((a, b) => a.path.localeCompare(b.path));
@@ -180,7 +180,7 @@ export class Runtime {
    * still here, else the one its name matches. Its sight follows.
    */
   private pickProjector(m: TextModel, picked: string | undefined): void {
-    if (m.server !== "llamacpp" || m.kind !== "chat") return;
+    if (m.engine === "maya" || m.server !== "llamacpp" || m.kind !== "chat") return;
     const p = (picked ? this.projectors.find((x) => x.path === picked) : undefined) ?? this.matched.get(m.id) ?? null;
     m.mmproj = p?.path ?? null;
     if (p) m.mmprojSize = p.size;
@@ -434,7 +434,12 @@ export class Runtime {
       // vLLM 0.30 misreads the original context on Qwen3.5-style M-RoPE (vllm#58870).
       stretchUntested: m.server === "vllm",
       // What the Vision and MTP switches can turn off: a projector, and an MTP file or the model's own MTP layers.
-      extras: { vision: !!m.mmproj, mtp: m.mtp ? "file" : m.builtInMtp ? "built-in" : null },
+      ...(m.engine === "maya" && m.mayaParts?.dspark ? { calibration: this.scheduler.calibration(m) } : {}),
+      extras: {
+        vision: hasVision(m),
+        mtp: m.engine === "maya" ? (hasMayaMtp(m) ? "built-in" : null) : m.mtp ? "file" : m.builtInMtp ? "built-in" : null,
+        ...(m.engine === "maya" && m.mayaParts?.dspark ? { dspark: true } : {}),
+      },
       ...(m.server === "llamacpp" && m.kind === "chat" ? this.companionFacts(m) : {}),
     };
   }
@@ -480,7 +485,7 @@ export class Runtime {
       downloaded: !!(entry ?? folder),
       identity: { ...m.identity, card: (entry ?? folder)?.card ?? null },
       // A projector left out by its setting takes the model's sight with it.
-      capabilities: { ...m.capabilities, ...(m.mmproj ? { vision: usesVision(m, this.scheduler.settings(m)) } : {}) },
+      capabilities: { ...m.capabilities, ...(hasVision(m) ? { vision: usesVision(m, this.scheduler.settings(m)) } : {}) },
       // The context it is served with; maxContextLength is what it was trained for.
       contextLength: m.kind === "image" || m.kind === "speak" || m.kind === "translate" ? null : this.scheduler.contextFor(m),
       maxContextLength: m.contextLength,
@@ -492,6 +497,7 @@ export class Runtime {
       stretch: this.scheduler.settings(m).stretch?.factor ?? null,
       state: at?.state ?? "unloaded",
       ...(at?.loading ? { loading: at.loading } : {}),
+      ...(at?.calibrating ? { calibrating: true } : {}),
       gpus: at?.gpus ?? null,
       placement: this.scheduler.settings(m).placement,
       // The LoRAs it loads, in order, with their strengths: a request's `loras` can set others.

@@ -23,14 +23,17 @@ the hosts you manage. The host also scans on startup and after downloads.
 
 ## Download on the dashboard
 
+**Only install files from publishers you trust.** A `.bin` file can contain
+code that runs when a program loads it. A matching checksum confirms you
+received the published file. It cannot tell you whether the file is safe.
+
 Open **Text models → Download text model** or **Image models → Download
 image model**. Choose a starter, enter a Hugging Face or ModelScope
 repository, or paste an HTTPS link. The host saves downloads under
 `lyrica/<source>/<repository>/` in the models directory.
 
-- The host accepts only GGUF, safetensors and ONNX files, the small files
-  that a model folder needs, and OTF or TTF fonts. It refuses pickles and
-  code.
+- The host accepts GGUF, safetensors, ONNX and `.bin` files, supporting
+  files for model folders, and OTF and TTF fonts.
 - The host checks each file against the checksum of the hub.
 - The host uses the token of a gated repository for that download and never
   keeps it.
@@ -49,8 +52,8 @@ The download starts on that host.
 
 - When you select a GGUF model, Lyrica also selects its vision projector
   and its MTP file. They have the marks **Vision** and **MTP**.
-- A link to one `.gguf` or `.safetensors` file, with an optional SHA-256,
-  also operates.
+- For a single `.gguf`, `.safetensors` or `.bin` file, you can paste an
+  HTTPS link and enter the SHA-256 checksum.
 
 **Image models.** In Image models, **Download model** also accepts a
 **Civitai** model by its number or its page link. Lyrica lists the files of
@@ -80,37 +83,77 @@ download API (`…/hosts/<endpoint id>/downloads`) also accepts a revision.
 ## DeepSeek V4.1 Flash 1214 Maya-S
 
 Use a [Maya host](host-installation.md) with NVIDIA driver 580 or later.
-Allow at least 312 GB of free space on one fast SSD. The six files
-total 310.6 GB (289.3 GiB). Maya reads 161.3 GB of lookup tables from
-the SSD as needed. The remaining weights take 149.3 GB before the
-context cache and working space. Two 96 GiB cards should fit the model
-at the default 256K context. A host that uses system RAM for some
-weights can be slower.
+Allow 320 GB on a fast SSD. The 11 files total 315.8 GB. Maya reads
+161.3 GB of lookup tables from the SSD as needed. Allow about 155 GiB
+of GPU memory and system RAM combined for one conversation at 256K.
+Two 96 GiB cards should fit the model. Using system RAM can slow it down.
 
-1. If you use an embedding model or reranker on the same GPUs, pin
-   those models first. Loading another model can unload Maya.
-2. In Lyrica, open **Models → Text models → Download model**. Select
-   the Maya host and the SSD folder. On the host dashboard, open
-   **Text models → Download text model** instead.
+1. Pin any embedding model and reranker that use the same GPUs. Loading
+   another model later can unload Maya.
+2. In **Models → Text models → Download model**, select the Maya host
+   and the SSD folder. On the host dashboard, use **Text models →
+   Download text model**.
 3. Under **Starters**, search for **1214**, select **DeepSeek V4.1
    Flash 1214 Maya-S** and choose **Download**.
-4. After all six files finish, open **Text models** and select **Load**.
-   The first load builds an index. Check that the server is **Maya**,
-   then select the model for **Conversation** under **Models → Tasks**.
+4. Once the downloads finish, open **Text models** and select **Load**.
+   Maya builds an index and tests the drafter. Allow 10–30 minutes for
+   the test. The host shows **Calibrating DSpark** while it runs.
+5. Check that the server is **Maya** and the copy shows **Vision** as
+   **yes**. In **Models → Tasks**, select it for **Conversation**.
 
-Maya starts this model with temperature **1.0**, top-p **1.0** and
-**High** reasoning. In Lyrica, leave **Sampling** at the model defaults
-to use these values. The thread's thinking setting takes precedence.
+Leave **Sampling** at the model defaults for temperature **1.0** and
+top-p **1.0**. Maya uses **High** reasoning unless the thread overrides it.
 
-The starter supports text and tools. For pictures, set a separate
-**Look at images** model. The starter omits the vision encoder and
-DSpark drafter.
+## Set up a Maya model
+
+| Starter | Reads images | Drafting | Refusal ablation |
+| --- | --- | --- | --- |
+| DeepSeek V4.1 Flash 1214 Maya-S | Yes | DSpark XS2 | Yes |
+| GLM 5.3 Flash Maya-L | Yes | Built-in MTP | Yes |
+| GLM 5.3 Maya-XS | No | Built-in MTP | Yes |
+| GLM 5.3 IQ2_M | No | Built-in MTP | Yes |
+
+If you installed a starter before these files were included, update the
+host and select the starter again. Choose the folder with the existing
+weights. The host skips files it already downloaded at the same checksum.
+When the downloads finish, reload the model and refresh the endpoint in
+Lyrica. The two full GLM models share one refusal direction.
+
+In **Models → Text models**, expand the model and open **Settings →
+Serving** for the copy. Changes here apply to everyone using that copy
+after it reloads. Only available controls appear.
+
+- **Vision** starts on. Turn it off to leave out the image encoder.
+- **DSpark drafter** starts on **Automatic**. Maya compares speed with
+  and without drafting. It keeps DSpark if the gain exceeds 5%. The
+  drawer shows both speeds. If the test fails, the model runs without
+  drafting and Maya tries again on the next load. Choose **On** or
+  **Off** to skip the test.
+- **MTP drafting** uses the model's own multi-token prediction layer.
+  **Automatic** lets Maya choose for the GPUs in use. To force **On**,
+  set **Parallel** to **1**.
+
+### Change refusal ablation
+
+Refusal ablation uses a direction file to reduce how often a model
+refuses a request. It can change answer quality. It starts on.
+
+- To change your default, expand the model in **Models → Text models**
+  and change **Refusal ablation by default** under the copy's **Settings**
+  link. This affects only your use of that copy.
+- To change one conversation, open **Thread settings** and change
+  **Refusal ablation**. Choose **Restore defaults → Refusal ablation**
+  to follow the model default again.
+
+The change applies to the next message. No reload is needed.
+[Lyrica Local](local-client.md#change-refusal-ablation) keeps its own
+preferences.
 
 ## Upload from your computer
 
 The two Download pages have **Upload**.
 
-1. Select `.gguf` or `.safetensors` files.
+1. Select `.gguf`, `.safetensors` or trusted `.bin` files.
 2. Select the host in **Download to**.
 3. Keep the tab open until the upload is complete. The browser asks before
    it closes the tab.

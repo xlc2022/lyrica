@@ -112,8 +112,8 @@ describe("what a repository offers", () => {
   it("offers a safetensors repository whole, and names the big files it leaves out", () => {
     const list: HubFiles = { source: "huggingface", repo: "a/b", gated: false, free: 10 * GB, files: [
       file("model.safetensors", 16 * GB), file("config.json", 1000),
-      file("pytorch_model.bin", 16 * GB, { allowed: false, reason: "Pickle files can run code when loaded." }),
-      file("training_args.bin", 20 * 2 ** 20, { allowed: false, reason: "Pickle files can run code when loaded." }),
+      file("model.pt", 16 * GB, { allowed: false, reason: "Pickle files can run code when loaded." }),
+      file("training_args.pkl", 20 * 2 ** 20, { allowed: false, reason: "Pickle files can run code when loaded." }),
     ] };
     expect(fileChoices(list)).toEqual({
       choices: [{ key: "*", label: "Whole repository", files: ["model.safetensors", "config.json"], size: 16 * GB + 1000, present: false, fits: false }],
