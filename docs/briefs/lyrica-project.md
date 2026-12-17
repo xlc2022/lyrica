@@ -137,8 +137,8 @@ release passed probation there.
      deployment's account. It tells the project chat, which starts the work.
 
    The builder checks UI changes against [the UX checklist](../ux.md#10-the-checklist-for-a-pr-that-touches-the-interface),
-   includes phone and desktop screenshots and reports any controls moved
-   or grouped. There is no UI review thread. Standing threads never
+   tests the workflow on phone and desktop and reports any controls
+   moved or grouped. There is no UI review thread. Standing threads never
    resolve themselves: one that hits a blocker reports it to the project
    chat and stays open.
 
@@ -243,7 +243,7 @@ characters, the limit on project instructions.
 > first; boundary code also waits for the owner's approval and says so
 > in its first line. A PR has one description (what and why, out of
 > scope, docs updated, tokens it took) and one merge comment. No status
-> comments. A UI change carries two screenshots, phone and desktop.
+> comments. Check UI changes on phone and desktop. Keep screenshots local.
 > Never ask the owner before opening or merging a PR: act, then report.
 > Ask only before what can't be undone, and only for a real decision, as
 > a card.
