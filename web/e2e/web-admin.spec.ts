@@ -1511,6 +1511,14 @@ test("a host's System RAM: off until set in its drawer, then a block on its card
   await row.locator(".ldetail").getByRole("button", { name: /^Settings for .*Big-MoE-Q6_K/ }).click();
   const settings = page.getByRole("complementary", { name: /^Settings for Big-MoE-Q6_K/ });
   await settings.getByRole("button", { name: "Serving" }).click();
+  const flash = settings.getByRole("checkbox", { name: "Flash attention" });
+  await expect(flash).toBeChecked();
+  await flash.uncheck();
+  await settings.getByLabel("KV cache", { exact: true }).selectOption("q8_0");
+  await expect(flash).toBeChecked();
+  await expect(flash).toBeDisabled();
+  await settings.getByLabel("KV cache", { exact: true }).selectOption("f16");
+  await expect(flash).toBeEnabled();
   const ramOn = settings.getByRole("checkbox", { name: /^System RAM/ });
   const limit = settings.getByLabel("System RAM limit");
   await expect(ramOn).toBeChecked();
@@ -4638,6 +4646,9 @@ test("the model host drawer takes keyboard focus and saves a model's context and
   await expect(drawer).toHaveCount(0);
   await expect(settings).toBeFocused();
   await settings.click();
+  const flash = drawer.getByRole("checkbox", { name: "Flash attention" });
+  await expect(flash).toBeChecked();
+  await flash.uncheck();
   const choose = drawer.getByRole("button", { name: "Choose GPUs" });
   if (phone(page)) expect(await hitHeight(choose)).toBeGreaterThanOrEqual(44);
   await choose.click();
@@ -4654,7 +4665,7 @@ test("the model host drawer takes keyboard focus and saves a model's context and
   await expect(drawer.getByRole("button", { name: "Save", exact: true })).toBeInViewport({ ratio: 1 });
   const save = page.waitForRequest((r) => r.method() === "PUT");
   await drawer.getByRole("button", { name: "Save and reload" }).click();
-  expect((await save).postDataJSON()).toMatchObject({ model: id, settings: { ...config, placement: { gpus: [0] } } });
+  expect((await save).postDataJSON()).toMatchObject({ model: id, settings: { ...config, flashAttention: "off", placement: { gpus: [0] } } });
   await expect(drawer).toHaveCount(0);
   expect(writes).toEqual(["/host/v1/models/settings", "/host/v1/models/reload"]);
 });

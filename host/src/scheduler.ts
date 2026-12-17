@@ -210,7 +210,8 @@ export class Scheduler {
 
   /** The model as this host serves it: a DeepSeek V4.1 or GLM-5.3 GGUF, or Maya's own GLM-5.3-Flash quant, is Maya's where install.sh added Maya (docs/briefs/maya-engine.md), else llama.cpp's. */
   withEngine(model: TextModel): TextModel {
-    return this.o.backends.maya && model.format === "gguf" && !!model.architecture && (MAYA_ARCHITECTURES.includes(model.architecture) || (!!model.mayaQuant && MAYA_OWN_ARCHITECTURES.includes(model.architecture))) && model.kind === "chat" ? { ...model, engine: "maya" } : model;
+    return this.o.backends.maya && model.format === "gguf" && !!model.architecture && (MAYA_ARCHITECTURES.includes(model.architecture) || (!!model.mayaQuant && MAYA_OWN_ARCHITECTURES.includes(model.architecture))) && model.kind === "chat"
+      ? { ...model, engine: "maya", ...(model.mayaSampling ? { sampling: model.mayaSampling } : {}) } : model;
   }
 
   onCpu(model: TextModel): boolean {

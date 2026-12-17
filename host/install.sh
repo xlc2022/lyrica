@@ -768,9 +768,8 @@ for i in "${MARKED[@]}"; do
   "${COMPOSE[@]}" run --rm --no-deps -T --user 0 --cap-add CHOWN --entrypoint chown fetch 10001:10001 "/models-extra/$((i + 1))/lyrica"
   "${COMPOSE[@]}" run --rm --no-deps -T --entrypoint chmod fetch 755 "/models-extra/$((i + 1))/lyrica"
 done
-# A service the compose files now turn off (compose.novllm.yaml's vLLM,
-# compose.sdcpp.yaml's ComfyUI, SGLang, which the host no longer runs) keeps its container from an earlier install:
-# remove it, so its image goes with the others below.
+# Changing profiles can leave a disabled service running (vLLM or ComfyUI).
+# Remove its container so its image goes with the others below.
 ACTIVE=$("${COMPOSE[@]}" config --services)
 for s in $(docker ps -a --filter label=com.docker.compose.project=lyrica-host --format '{{.Label "com.docker.compose.service"}}' | sort -u); do
   grep -qx "$s" <<<"$ACTIVE" || docker ps -aq --filter label=com.docker.compose.project=lyrica-host --filter "label=com.docker.compose.service=$s" | xargs -r docker rm -f >/dev/null
