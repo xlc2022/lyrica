@@ -78,11 +78,14 @@ To limit access to the web service, restrict the device to TCP port 443
 in the tailnet ACL.
 
 1. Enter a Tailscale auth key during setup or in **Administration → Tailnet**.
-2. In **Web access**, select **Tailnet** and then **Apply**. Lyrica uses
-   `tailscale serve` to publish the interface at its `ts.net` name. If
-   Direct is on, a dialog shows the addresses that stop answering. Direct
-   turns off only after the `ts.net` name answers. Select **Switch**.
-3. Open the address from another device on the tailnet.
+2. In **Web access**, select **Tailnet**. **Apply** stays unavailable
+   until the server joins a tailnet.
+3. Select **Apply**. Lyrica uses `tailscale serve` to publish the
+   interface at its `ts.net` name.
+4. If Direct is on, a dialog shows the addresses that stop answering.
+   Select **Switch**. Direct turns off only after the `ts.net` name
+   answers.
+5. Open the address from another device on the tailnet.
 
 With built-in Caddy, enable **Tailnet name** to serve the `ts.net` name
 alongside your own domain. Leaving the tailnet disables the `ts.net`
