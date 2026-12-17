@@ -1109,6 +1109,38 @@ test("an administrator sees how Lyrica is reached", async ({ page, baseURL }) =>
   await shot("web-access-served");
 });
 
+test("switching Web access away from Direct says which addresses stop answering", async ({ page, baseURL }) => {
+  const userId = await enter(page, baseURL!);
+  const direct = { addresses: ["192.168.1.5"], port: 7340, fingerprint: "AB:CD", pem: "" };
+  let puts = 0;
+  await page.route("**/admin/web-access", async (r) => {
+    if (r.request().method() === "PUT") { puts++; return r.fulfill({ status: 500, json: { error: "not in this test" } }); }
+    const real = await (await r.fetch()).json();
+    await r.fulfill({ json: { ...real, mode: "direct", direct, tailnet: null } });
+  });
+  await page.route("**/admin/web-access/status", (r) => r.fulfill({ json: {
+    mode: "direct", name: "", direct: { listening: ["192.168.1.5"], port: 7340, fingerprint: "AB:CD" },
+  } }));
+  await page.route("**/admin/tailnet", (r) => r.fulfill({ json: { state: "connected", dnsName: "lyrica.example.ts.net" } }));
+  await page.goto(`/#/u/${userId}/admin/web`);
+  const section = page.getByRole("region", { name: "Web access", exact: true });
+  await expect(section.getByRole("radio", { name: /^Direct/ })).toBeChecked();
+  await section.getByRole("radio", { name: /^Tailnet/ }).check();
+  await section.getByRole("button", { name: "Apply" }).click();
+  const dialog = page.getByRole("dialog", { name: "Switch to Tailnet?" });
+  await expect(dialog).toContainText("This will turn off Direct once https://lyrica.example.ts.net answers. https://192.168.1.5:7340 will then stop answering.");
+  if (process.env.SCREENSHOTS) await page.screenshot({ path: `${process.env.SCREENSHOTS}/web-access-leave-direct-${page.viewportSize()!.width}.png` });
+  await dialog.getByRole("button", { name: "Cancel" }).click();
+  await expect(dialog).toBeHidden();
+  expect(puts).toBe(0);
+  // Only this machine stops every address too; nothing is sent before Switch.
+  await section.getByLabel("Only this machine").check();
+  await section.getByRole("button", { name: "Apply" }).click();
+  await expect(page.getByRole("dialog", { name: "Switch to Only this machine?" })).toContainText("This will turn off Direct. https://192.168.1.5:7340 will stop answering.");
+  await page.getByRole("dialog").getByRole("button", { name: "Switch" }).click();
+  await expect.poll(() => puts).toBe(1);
+});
+
 test("linked users share a browser; logging in as anyone else signs this browser out first", async ({ page, baseURL }) => {
   const userId = await enter(page, baseURL!);
   const admin = (path: string, data: unknown) => page.evaluate(async ([path, data]) => {
