@@ -1301,7 +1301,12 @@ Dictation and Read aloud (see [models.md](models.md) Speech). Types are in
 ## Memory browser and settings
 
 The memory browser goes through `openOwnerView`, opened and closed per
-request. Memories are sent in stored form, with mention tokens, plus a map of
+request. `GET …/memory/projects` returns project and page metadata from
+shown pools. Names in page summaries are rendered for display. A query
+adds matching line snippets using local word search. Browsing leaves
+empty projects unwritten and does not change the agent's project index.
+
+Individual memories are sent in stored form, with mention tokens, plus a map of
 users, so the UI renders current names and edits keep the tokens. It covers
 one scope at a time (a pool, or a project), search by meaning and words,
 lines edited and added one at a time, each line's history and restore,

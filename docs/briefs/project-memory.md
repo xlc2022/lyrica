@@ -278,32 +278,29 @@ string must follow it too.
 
 **Memory page.**
 
-- Header: **Memory**, then the counts of the scope in mono ("38 pages ·
-  412 lines"). At the right, **New page** and **⋯** (Memory actions) with
-  **Export…** and **Import…**. A project scope has no ⋯: the memory of a
-  project travels in the export of the project.
-- Browse pane, from the top: a **Scope** select (General, Private, then a
-  group **Projects** with each project; a private project reads
-  "<name> · private"); the search box, "Search memory"; a segmented
-  **Pages | WAKE | Journal** (not in a project scope, which has pages
-  only); **Sort** (Last changed, Title); the list.
-- The list has two groups. **Always read** holds the page that each
-  prompt of the scope contains complete: the page about the user, or the
-  main page of the project. **Pages** holds the others. A row shows the
-  title, the date of the last change and the one-line summary.
-- A page: its title, **Edit** (title and summary) and **Delete…**; the
-  summary; one facts line with the pool, the project if there is one, the
-  count of lines, "<n> of 16,000 characters" in mono and the date of the
-  last change. Then the lines in order, and **Add line**.
-- A line: its text; a source mark; **History** with the count of
-  revisions, when it has any; **⋯** (Line actions) with **Edit**,
-  **History** and **Delete…**. On a phone the text takes the full width,
-  and the marks go below it.
+- The **Memory** header groups **General**, **Private** and **Projects**.
+  The first two show page and line counts, **New page** and the memory
+  actions menu with **Export…** and **Import…**. A project's pages travel
+  with its own export.
+- General and Private show **Search memory**, **Pages**, **WAKE** and
+  **Journal**. Sort pages by Last changed or Title. The page about the
+  user comes first under **Always read**.
+- **Projects** has a searchable list with a lock on private projects.
+  Each row shows a title, last change, summary and counts. Sort by
+  Last changed, Title or Most lines. The main page shows **Always read**
+  lines above **Other pages**. **Search project memory** opens a search
+  for lines and messages in that project. On phones **Projects** returns
+  to the list and **New page** sits beside **Other pages**.
+- **Edit** changes the title and summary. On project pages it also shows
+  the page size, last change, project link and **Delete…** for secondary
+  pages. The main page stays with the project.
+- **Add line** sits beside the line count. Each line has its source,
+  revision history when available and a **⋯** menu with **Edit**,
+  **History** when available and **Delete…**.
 - The source mark of a line from a thread is the date in mono. On hover
   or focus it shows "Thread · <title> · <date>" and the quoted entry, and
   it opens the thread at that entry. A line that the user wrote or edited
-  shows **yours** (tooltip "Own line. Never changed by the
-  agent or sleep.").
+  shows **yours** or, on project pages, **Written by you** in its menu.
 - **Edit** changes the line in its position: a text box, the count
   "<n> of 500" in mono, Cancel and **Save**. **Add line** is the same box
   at the end of the page, with **Add**. A write above a cap is refused
@@ -468,12 +465,13 @@ the user approved on 2026-12-14. docs/ux.md ("A user's memory",
 "Exporting and importing memory", the markers, Project settings) and
 docs/web.md (Memory) describe what exists. In short:
 
-- The Memory page shows one scope (General, Private or a project), with
-  Always read and Pages, lines with source marks or "yours", each line's
+- The Memory page groups General, Private and Projects, with
+  Always read, links to pages, lines with attribution, each line's
   history and Restore, Edit and Add line in one line box, and Delete… with
   the tombstone sentence. The interim page, Recent, User introduced, the
   selection bar and Add a memory are gone.
-- New routes: `GET memory?pool=&project=` (scope counts and the caps),
+- The browser uses `GET memory/projects` (visible project summaries and
+  counts), `GET memory?pool=&project=` (scope counts and the caps),
   `GET memory/find` (search by meaning and words in a scope, with
   `wordsOnly`), `POST memory/:pool/:page/lines`, `GET memory/:pool/marked`
   (the markers' lines). The Memory page's Export… and Import… use a

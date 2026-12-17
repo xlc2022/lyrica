@@ -759,18 +759,24 @@ The user edits memory in the memory browser, through the owner view
 The Memory page of the web UI reads through the owner view. Its layout is
 in [ux.md](ux.md), and its routes are in [daemon.md](daemon.md).
 
-- **Scope.** General, Private, or one project. The counts, the list and
-  the search are of the scope (`?pool=&project=`). A project has pages
-  only.
-- **Layers.** Pages, WAKE and Journal. Pages are in two groups: **Always
-  read** (the page about the user, or the project's main page, which
-  each prompt of the scope holds whole) and the others.
-- **Search** finds lines and messages in the scope, by meaning and words
-  (`GET memory/find`). A line hit opens its page at the line; a message
-  hit opens its thread at the message.
+- **General** and **Private** show pages outside projects, WAKE and
+  Journal for the selected pool. The page about the user appears under
+  **Always read**.
+- **Projects** lists summaries and page and line counts across visible
+  pools. A lock identifies private projects. **Search projects** matches
+  names, page titles, summaries and lines. The list omits unlogged projects
+  and respects Show hidden. Opening a project with no main page yet
+  leaves memory untouched. Saving a summary or the first line creates it.
+- **Always read** on a project shows the lines included in each prompt
+  in that project. **Other pages** lists the rest of its pages. Project
+  instructions remain in Project settings.
+- **Search memory** and **Search project memory** find lines and messages
+  in the selected scope by meaning and words (`GET memory/find`). A line
+  hit opens its page at the line. A message hit opens the thread at that
+  message.
 - **A page** shows its lines, each with the messages that it came from as
-  dated source marks (or "yours"), its count of revisions, and its own
-  history and Restore.
+  dated source marks or an indication that you wrote it, its revision
+  count, and its own history and Restore.
 - **Markers.** A thread's recall and remember markers read their lines
   and pages through `GET memory/:pool/marked`; Undo on a remembered line
   deletes it as Delete… does.

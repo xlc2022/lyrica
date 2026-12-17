@@ -223,6 +223,7 @@ describe("projects", () => {
     expect(ids(searchView(at, "cedar"))).toEqual([]);
     expect(ids(searchView(at, "June launch"))).toEqual([]);
     for (const id of [w.hull, "p:hull", main, w.chat.entry]) expect(readView(at, id), id).toBeUndefined();
+    expect(() => w.own.projectPages()).toThrow();
     expect(w.own.projectsIndex()).toEqual([{ project: w.project, title: "Boat", summary: "Building a cedar boat" }]);
     expect(w.own.indexText([null])).toBe('- [p:the-cat] The cat: About The cat\n- Project "Boat": Building a cedar boat');
     // An unlogged project's title never leaves it.

@@ -81,13 +81,28 @@ If the resource is missing, see [folder permissions](thread-access.md#folders),
 
 ## Memory
 
-Open **Memory** in the sidebar. Each page covers a subject. A saved fact
-occupies one line. When a source is available, select it to open the
-conversation that supplied the fact.
+Open **Memory** in the sidebar. **General** and **Private** show pages
+outside projects. Choose **Projects** to browse project summaries. A lock
+marks a private project. If you hide a pool in the sidebar, its projects
+also disappear from the list.
+
+Select a project to read its summary and the lines under **Always read**.
+Every conversation in the project receives those lines. **Other pages**
+lists the remaining pages with a short description of each. On a phone,
+tap the project name above a page to return to the summary. To remove
+a secondary page, open it and choose **Edit → Delete…**.
+
+Use **Search projects** to find a project by name, page or saved fact.
+To search messages as well, open a project and select the magnifying
+glass in the header.
+
+Each saved fact occupies one line. When a source is available, select
+it to open the conversation that supplied the fact.
 
 To correct a fact, open the line's **⋯** menu, select **Edit**, change
-the text and select **Save**. The line is marked **yours**. The agent and
-its overnight maintenance leave your wording alone. Use **History** to
+the text and select **Save**. The line is marked **yours**. On project
+pages, open **⋯** to see **Written by you**. The agent and its overnight
+maintenance leave your wording alone. Use **History** to
 review earlier versions when available.
 
 Lyrica looks for relevant page sections on the first message in a thread
