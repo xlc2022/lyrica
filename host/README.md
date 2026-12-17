@@ -338,7 +338,9 @@ llama.cpp, which reads their vision projector.
   free memory. Thus nothing else loads beside it: load or pin the
   embedding and reranker models first, or a later one unloads it.
 - The GPU selection, context length and Parallel (1–8) apply to all Maya
-  models. **Vision** starts on where supported. **MTP drafting** follows
+  models. Clear **Context length** to fit the largest window at the
+  next load. The host budgets one full cache per parallel chat.
+  **Vision** starts on where supported. **MTP drafting** follows
   Maya's GPU policy for GLM models with NextN layers. Forcing it on needs
   Parallel set to 1.
 - **DSpark drafter → Automatic** runs Maya's calibration on the first
@@ -352,8 +354,12 @@ llama.cpp, which reads their vision projector.
 - Lyrica and the dashboard name its server "Maya".
 - Maya plans its own system RAM (locked, `memlock` unlimited). The host's
   System RAM allowance does not limit it.
-- Conversation slots stay off (`MAYA_DS4_SLOT_KEEP=0`): Maya keeps no
-  conversation state on disk.
+- Compose sets `MAYA_DS4_SLOT_KEEP=0` to keep DeepSeek from saving
+  conversation checkpoints to disk. Those files would include the
+  conversation's token IDs. With refusal ablation on, DeepSeek skips
+  these checkpoints even if the engine allows them. A matching chat
+  can still reuse its live state. After a restart or when another chat
+  replaces that state, DeepSeek reads the prompt again.
 - The commit pin does not make the image reproducible: the build
   installs its Python packages without versions and takes the CUDA base
   image by tag.
@@ -1557,7 +1563,7 @@ or through the API.
 
 | Setting | Notes |
 |---|---|
-| Context length | By default, the largest that fits its GPUs. A chat model whose files don't give its trained length isn't loaded until this is set. 16k for dictation. More with a YaRN stretch. |
+| Context length | Leave blank to fit a chat model to the available memory. [Maya starters](../docs/guides/host-serving.md#maya-context-length) fit between 256K and 1M. Set a length if the model files omit the trained limit. Dictation defaults to 16K. |
 | KV-cache type, flash attention (on by default), GPU layers | |
 | System RAM | A limit in GB, off unless set: how much of the allowance of the host the model can use. |
 | Embedding table | Disk, RAM or GPU: where llama.cpp reads an embedding table for each layer that is larger than 4 GiB. RAM takes it from the allowance. GPU puts all of it on the first GPU of the model. |
@@ -1882,8 +1888,11 @@ process group.
   dropped.
 
 Maya (`--maya`) runs below the same supervisor in its own container, from
-`maya.json`. It reports to the `maya-status` volume. It packs the model
-first, then answers after it prints "ready:".
+`maya.json`. It reports to the `maya-status` volume. Each launch requires
+the host's selected context in `maxModelLen`. The host checks the live
+window in Maya's `/v1/models` response before accepting a chat. If the
+window is missing or too short, the host stops the load. See
+[Maya context length](../docs/guides/host-serving.md#maya-context-length).
 
 #### VRAM readings
 

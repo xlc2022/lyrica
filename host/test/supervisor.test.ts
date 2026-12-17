@@ -221,7 +221,7 @@ describe.skipIf(!python)("the vLLM supervisor", () => {
       // A model whose pack can't be built fails with the builder's reason, for host-api.
       mkdirSync(join(models, "bad"));
       writeFileSync(join(models, "bad/x.gguf"), "x");
-      write({ "bad/x.gguf": { port: 8000, gpus: [0], model: join(models, "bad/x.gguf"), name: "bad/x.gguf", attempt: "b1" } }, 2);
+      write({ "bad/x.gguf": { port: 8000, gpus: [0], model: join(models, "bad/x.gguf"), name: "bad/x.gguf", attempt: "b1", maxModelLen: 262144 } }, 2);
       await until(() => existsSync(status) && !!JSON.parse(readFileSync(status, "utf8")).failed?.["bad/x.gguf"]);
       expect(JSON.parse(readFileSync(status, "utf8")).failed["bad/x.gguf"]).toMatchObject({ attempt: "b1", error: "MayaError: its pack couldn't be built: SystemExit: not a DeepSeek-V4.1 GGUF" });
     } finally {

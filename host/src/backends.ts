@@ -536,8 +536,20 @@ export class Vllm implements Backend {
             : `${this.o.name} couldn't start ${model.id} with these settings; try a lower context length or a larger memory share.`);
         }
         const res = await fetch(`${this.base(port)}/v1/models`);
-        const body = (await res.json()) as { data: { id: string }[] };
-        return body.data.some((m) => m.id === model.id);
+        const body = (await res.json()) as { data: { id: string; status?: { value: string }; context_length?: number; meta?: { n_ctx?: number } }[] };
+        const found = body.data.find((m) => m.id === model.id);
+        if (!found) return false;
+        if (this.o.engine === "maya") {
+          // Maya reports the running engine's window here. Lyrica budgets the prompt against the requested one.
+          if (found.status?.value === "unloaded") return false;
+          const actual = found.context_length ?? found.meta?.n_ctx;
+          const requested = contextOf(model, settings);
+          if (actual === undefined || !Number.isSafeInteger(actual) || actual <= 0)
+            throw new HostError(503, "model_unavailable", `Maya did not report a valid context length for ${model.id}. The host requested ${requested} tokens.`);
+          if (actual < requested)
+            throw new HostError(503, "model_unavailable", `Maya reported a context of ${actual} tokens for ${model.id}. The host requested ${requested}. Free GPU memory or set a shorter Context length in Serving.`);
+        }
+        return true;
       }, this.o.loadTimeoutMs, this.o.name, 2000);
     } catch (e) {
       // Take it out of the supervisor's file, so it stops retrying.
