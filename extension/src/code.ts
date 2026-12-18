@@ -7,12 +7,11 @@ Check what the request literally asked for (a single-file page opened from disk 
 export const CODING_GUIDELINE = "For a coding job outside a project chat, code in this thread: start a child thread for it only if the user asks for one, and delegate a small change on the side to the coder role. "
   + "Requested code children get their own worktrees and branches; keep the base and merge their branches here, starting a merge thread only if the user asks for one.";
 /**
- * Execution rules for models that stop on a plan, answer from memory or fill in results they didn't get
+ * Execution rules for models that answer from memory or fill in results they didn't get
  * (seen on the local models in the coding runs; hermes-agent gives its open-weight and GPT models the same).
  * Claude models don't need them, so they don't pay for them.
  */
-export const EXECUTION_GUIDELINES = `Every reply either calls a tool that moves the work on or gives the final result: never end a reply on a plan or a promise.
-Read file contents, git state, test results, dates and sums with a tool, never from memory.
+export const EXECUTION_GUIDELINES = `Read file contents, git state, test results, dates and sums with a tool, never from memory.
 If a tool, install or check fails and blocks the real path, say so and try another way; never write output, data or results you didn't get.`;
 /** Whether a model gets EXECUTION_GUIDELINES: every model but Claude, by its ID or name. */
 export function needsExecutionGuidelines(model: { id?: string; name?: string } | undefined): boolean {

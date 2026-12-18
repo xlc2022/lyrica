@@ -6,7 +6,7 @@ import { cpSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createLyricaExtension, createThreadsExtension, createSubagentExtension, BUILTIN_ROLES } from "../extension/src/index.ts";
-import { CODE_GUIDELINES, CODING_GUIDELINE } from "../extension/src/code.ts";
+import { CODE_GUIDELINES, CODING_GUIDELINE, EXECUTION_GUIDELINES } from "../extension/src/code.ts";
 import { withMemory } from "../extension/test/helpers.ts";
 
 // Scripted evidence only. No environment variable can enable a real model here.
@@ -18,6 +18,7 @@ const persona: Persona = { core: [
 
 /** Tools a thread with a repository once lost; registered ahead, so a turn that turned them off would show it. */
 const KEPT_TOOLS = ["models", "download_model", "model_files", "image", "react"];
+const EXECUTION_MARK = EXECUTION_GUIDELINES.split("\n")[0]!;
 
 function fakePi() {
   const handlers = new Map<string, Function[]>();
@@ -64,7 +65,7 @@ describe("a thread with a repository, scripted", () => {
     for (const part of ["SOUL-SENTINEL", "STYLE-SENTINEL", "REGISTER-SENTINEL"]) expect(first.options.customPrompt).toContain(part);
     for (const present of ["TOPIC-SENTINEL", "ABOUT-SENTINEL", "INSTRUCTIONS-SENTINEL", "RULES-SENTINEL", "fixture: feature/fix"]) expect(first.text).toContain(present);
     expect(first.text).toContain("check that a library is already used");
-    expect(first.text).toContain("never end a reply on a plan or a promise");
+    expect(first.text).toContain(EXECUTION_MARK);
     expect(first.text).toContain(CODING_GUIDELINE);
     for (const absent of ["Code task", "Goal, in the person's words", "code mode"]) expect(first.text).not.toContain(absent);
     for (const tool of KEPT_TOOLS) expect(first.active).toContain(tool);
@@ -78,13 +79,13 @@ describe("a thread with a repository, scripted", () => {
 
     // On Claude, no execution guidelines.
     const claude = await f.turn("fixture", { id: "claude-opus-5-5", name: "Claude Opus 5.5" });
-    expect(claude.text).not.toContain("never end a reply on a plan or a promise");
+    expect(claude.text).not.toContain(EXECUTION_MARK);
 
     // The repository removed: the next turn has the persona and none of the coding sections.
     repository = false;
     const plain = await f.turn("fixture");
     for (const part of ["SOUL-SENTINEL", "STYLE-SENTINEL", "REGISTER-SENTINEL"]) expect(plain.options.customPrompt).toContain(part);
-    for (const absent of ["RULES-SENTINEL", "fixture: feature/fix", CODE_GUIDELINES.slice(0, 60), "never end a reply on a plan or a promise"]) expect(plain.text).not.toContain(absent);
+    for (const absent of ["RULES-SENTINEL", "fixture: feature/fix", CODE_GUIDELINES.slice(0, 60), EXECUTION_MARK]) expect(plain.text).not.toContain(absent);
     expect(plain.text).toContain(CODING_GUIDELINE);
     for (const tool of KEPT_TOOLS) expect(plain.active).toContain(tool);
     // Added back: the next turn follows.
@@ -117,11 +118,11 @@ describe("a thread with a repository, scripted", () => {
     const prompt = await sub.turn("fixture", { id: "qwen3.8-27b", name: "Qwen3.8 27B" });
     expect(prompt.text).toContain("PROJECT-SENTINEL");
     expect(prompt.text).toContain("never report success you didn't achieve");
-    expect(prompt.text).toContain("never end a reply on a plan or a promise");
+    expect(prompt.text).toContain(EXECUTION_MARK);
     expect(prompt.text).not.toContain("Code task");
     expect(prompt.text).not.toContain("SOUL-SENTINEL");
     const onClaude = await sub.turn("fixture", { id: "claude-opus-5-5", name: "Claude Opus 5.5" });
-    expect(onClaude.text).not.toContain("never end a reply on a plan or a promise");
+    expect(onClaude.text).not.toContain(EXECUTION_MARK);
     t.view.close();
   });
 
