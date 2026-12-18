@@ -719,7 +719,7 @@ dialog::backdrop { background: rgb(0 0 0 / 0.35); }
 .wipe-busy ul { margin: 6px 0 0; padding-left: 18px; max-height: 160px; overflow-y: auto; }
 
 /* ---- Memory, the notebook (docs/ux.md §6): a browse pane with the layer segment and the list, the memory beside it. ---- */
-.mem { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(300px, 360px) minmax(0, 1fr); }
+.mem { flex: 1; min-height: 0; display: grid; background: var(--panel); grid-template-columns: min(42%, clamp(326px, 29vw, 404px)) minmax(0, 1fr); }
 .mem-pane { border-right: 1px solid var(--line); overflow-y: auto; padding: 12px 14px; display: grid; gap: 10px; align-content: start; min-width: 0; background: var(--panel); position: relative; }
 .mem-pane input[type="search"] { width: 100%; min-height: 34px; }
 /* A grid track in a scrolling pane can shrink an overflow-hidden item to nothing once the list below it overflows; the control keeps its height, and wraps where it can't fit. */
@@ -779,7 +779,6 @@ dialog::backdrop { background: rgb(0 0 0 / 0.35); }
 .mem-edit textarea { width: 100%; border: 1px solid var(--edge); border-radius: 10px; padding: 10px 12px; font: 15px/1.6 var(--ui); background: var(--bg); color: var(--fg); resize: vertical; }
 .import-memory .picked, .import-skills .picked { overflow-wrap: anywhere; }
 /* Memory as pages of lines (docs/ux.md §6): the scope, the page's head, a row per line with its source marks, the line box. */
-.mem-scope { width: 100%; min-height: 34px; }
 .mem-sort { display: flex; gap: 8px; align-items: center; font-size: 13px; color: var(--muted); justify-self: start; }
 .mem-sort select { min-height: 30px; font-size: 13px; padding: 2px 8px; }
 .mem-list .hit { font-size: 13px; color: var(--fg); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
@@ -812,7 +811,100 @@ dialog::backdrop { background: rgb(0 0 0 / 0.35); }
   .ln .tx { grid-column: 1 / -1; }
   .ln .src { justify-self: start; }
 }
-@media (pointer: coarse) { .ln .src { min-height: 44px; } .mem-scope, .mem-pane input[type="search"] { min-height: 44px; } .ln button.sm, .pg-foot button.sm, .recalled button.sm, .pg-head > .actions button.sm, .mem-edit .actions button.sm, .ln .src button.link { min-height: var(--tap); } }
+@media (pointer: coarse) { .ln .src { min-height: 44px; } .mem-pane input[type="search"] { min-height: 44px; } .ln button.sm, .pg-foot button.sm, .recalled button.sm, .pg-head > .actions button.sm, .mem-edit .actions button.sm, .ln .src button.link { min-height: var(--tap); } }
+
+/* Memory scopes, project index and full-page reader. The thread panel keeps its compact reader. */
+.memory:has(> .mem) { container-type: inline-size; }
+.memory:has(> .mem) .head { gap: 24px; padding: 10px 26px; min-height: 70px; flex-wrap: wrap; }
+.memory:has(> .mem) .head-title { flex: none; }
+.mem-actions { margin-left: auto; align-self: center; align-items: center; }
+.mem-tabs button { padding: 0 16px; }
+.mem-projects { display: flex; flex-direction: column; min-height: 0; border-right: 1px solid var(--line); }
+.mp-tools { padding: 22px 20px 0; }
+.mp-search { display: flex; gap: 9px; align-items: center; padding: 0 11px; border: 1px solid var(--edge); border-radius: 9px; color: var(--muted); }
+.mp-search input[type="search"] { font: inherit; color: var(--fg); background: none; border: 0; outline: 0; width: 100%; min-width: 0; min-height: max(36px, var(--tap)); padding: 0; }
+.mp-search input::placeholder { color: var(--muted); }
+.mp-search:focus-within, .mp-order label:focus-within { outline: 2px solid var(--accent); outline-offset: 1px; }
+.mp-order { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; margin: 13px -5px 5px 0; }
+.mp-order label { position: relative; display: flex; align-items: center; gap: 5px; min-height: var(--tap); padding: 0 6px; color: var(--muted); font-size: 13px; border-radius: 7px; }
+.mp-order select { position: absolute; inset: 0; opacity: 0; width: 100%; cursor: pointer; }
+.mp-list { overflow-y: auto; padding: 0 10px 24px; }
+.mp-list .empty { padding: 18px 12px; }
+.mp-list a { display: block; padding: 12px; margin-bottom: 3px; border-radius: 10px; color: var(--fg); }
+.mp-order label:hover, .mp-list a:hover, .mp-pages a:hover { background: var(--tool); text-decoration: none; }
+.mp-list a[aria-current] { background: color-mix(in oklab, var(--accent) 10%, var(--panel)); }
+.mp-list a[aria-current] .mp-top, .mp-pages a:hover strong { color: var(--accent); }
+.mp-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 15px; font-weight: 600; overflow-wrap: anywhere; line-height: 1.35; }
+.mp-top time, .mp-count, .mp-pages .num, .mp-section .num { color: var(--muted); font-size: 12px; font-weight: 400; white-space: nowrap; }
+.mp-private { color: var(--private); }
+.mp-top .ic { width: 14px; height: 14px; vertical-align: -2px; margin-left: 6px; }
+.mp-desc { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; color: var(--muted); line-height: 1.45; text-wrap: pretty; overflow-wrap: anywhere; }
+.mp-list .mp-desc { margin: 5px 0 7px; }
+.mp-count { display: block; }
+.mp-dialog .mem-pane { border: 0; padding: 3px 7px; max-height: 60dvh; }
+.mem > .mem-read { grid-column: -2; grid-template-columns: minmax(0, 1fr); gap: 0; padding: 25px clamp(24px, 3.35vw, 54px) 48px; }
+.mem .mem-item { width: 100%; max-width: 714px; margin: 0 auto; }
+.mem .mem-item:has(.mp-crumb) { gap: 0; }
+.mp-crumb, .mp-crumb > *, .mem .mem-back { align-items: center; gap: 7px; color: var(--accent); font-size: 13px; font-weight: 500; overflow-wrap: anywhere; }
+.mp-crumb, .mp-crumb > * { display: flex; }
+.mp-crumb .mp-private { color: var(--private); flex: none; }
+.mem .pg-head { margin: 10px 0 0; gap: 5px 10px; }
+.mem .pg-head .sum { line-height: 1.52; overflow-wrap: anywhere; text-wrap: pretty; }
+.mem .pg-head > .actions, .mp-section button { margin-right: -8px; }
+.mem .pg-head > .actions button:not(.danger), .mp-section button { color: var(--accent); }
+.mp-section { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 30px; margin: 29px 0 4px; }
+.mp-section h3 { display: flex; align-items: center; gap: 7px; color: var(--fg); font-size: 15px; text-transform: none; letter-spacing: normal; }
+.mem .lines, .mem .ln:first-child { border: 0; }
+.mem .ln { padding: 11px 0 12px; }
+.mem .ln .tx { position: relative; font-size: 14px; line-height: 1.55; padding: 0 0 0 16px; }
+.mem .ln .tx::before { content: ""; position: absolute; left: 0; top: .6em; width: 5px; height: 5px; background: var(--accent); border-radius: 50%; }
+.mem .ln .src:empty { display: none; }
+.mem .ln .row-menu { grid-column: 3; margin: -4px -7px 0 0; }
+.mem .ln .src { margin-top: -4px; }
+.mem-item .mp-pages { gap: 0; }
+.mp-pages > a { display: flex; align-items: center; gap: 12px; border-radius: 8px; padding: 11px 9px; margin: 0 -9px; min-height: 64px; color: var(--fg); }
+.mp-pages > a > .ic { color: var(--muted); }
+.mp-pages > a > span:first-of-type { display: grid; flex: 1; min-width: 0; gap: 2px; overflow-wrap: anywhere; }
+.mp-pages strong { font-weight: 500; }
+.mp-pages .mp-desc { font-size: 13px; }
+.mp-new { display: none; }
+.pg-edit .actions .danger { margin-right: auto; }
+@container (max-width: 760px) {
+  .memory .head:has(.mem-actions) { gap: 4px 8px; min-height: auto; padding: 7px 16px 10px 10px; }
+  .mem-tabs { order: 3; width: calc(100% - 6px); margin-left: 6px; }
+  .mem-tabs button { min-height: 44px; flex: 1; font-size: 14px; padding: 0 8px; }
+  .mp-tools { padding: 16px 16px 0; }
+  .mp-order { margin: 6px -5px 2px 0; }
+  .mp-list { padding: 0 8px 30px; }
+  .mp-list a { margin: 0; padding: 13px 8px 15px; }
+}
+@container (max-width: 860px) {
+  .mem > .mem-read { padding: 8px 16px 30px; }
+  .mem .ln { grid-template-columns: minmax(0, 1fr) auto; gap: 4px 10px; padding: 11px 0 10px; }
+  .mem .ln .tx { grid-column: 1; font-size: 15px; }
+  .mem .ln .src { grid-column: 1 / -1; grid-row: 2; padding-left: 16px; flex-wrap: wrap; margin: 0; }
+  .mem .ln .row-menu { grid-column: 2; grid-row: 1; }
+  .mp-pages a .num { display: none; }
+  .mp-section { margin-top: 19px; flex-wrap: wrap; }
+  .mem .pg-head:has(> .actions .danger) { grid-template-columns: minmax(0, 1fr); }
+  .mem .pg-head > .actions:has(.danger) { grid-row: 2; }
+}
+@media (pointer: coarse) {
+  .mp-section button.sm, .mem-tabs button, .mp-crumb a { min-height: 44px; }
+  .mem .ln .row-menu { margin: -10px -9px 0 0; }
+}
+@media (max-width: 760px) {
+  .mem[data-reading="true"] .mem-projects, .mem-read:has(.mp-crumb a:not(.mp-home)) .mem-back, .mp-crumb .mp-home { display: none; }
+  .mem-projects { border: 0; }
+  .mp-list a { border-bottom: 1px solid var(--line); border-radius: 0; }
+  .mp-new { display: inline-flex; }
+  .memory:has(.mp-new) .mem-new { display: none; }
+  .memory:has(.mem[data-reading="true"]) .head { padding-bottom: 7px; }
+  .mem .pg-head { margin: 0; align-items: center; }
+  .mem .mem-back { padding-left: 0; }
+  .mp-crumb:has(.mp-home) { display: none; }
+}
+
 
 /* ---- Narrow screens: the sidebar and drawer become overlays, the section list a row ---- */
 @media (max-width: 760px) {

@@ -2343,6 +2343,21 @@ export interface MemoryHit {
  */
 export interface MemoryFind { lines: MemoryHit[]; threads: MemoryHit[]; /** No Embeddings model answered: by words only. */ wordsOnly: boolean }
 
+/** GET /api/u/:userId/memory/projects → MemoryProject[] for logged projects in visible pools.
+ * An optional q adds the first matching line per project for the project picker. */
+export interface MemoryPageInfo { id: string; title: string; summary: string; lines: number; updatedAt: string }
+export interface MemoryProject {
+  pool: Pool;
+  project: string;
+  name: string;
+  /** A project with no main page yet starts with its name and an empty summary. Browsing never creates it. */
+  main: MemoryPageInfo & { unsaved?: true };
+  pages: MemoryPageInfo[];
+  lines: number;
+  updatedAt: string;
+  match?: { id: string; page: string; snippet: string };
+}
+
 /**
  * GET /api/u/:userId/memory?pool=&project= → MemoryOverview, over the pools the display shows. With `pool`, `pages`
  * and `lines` count one scope: that pool outside projects, or the project `project` (docs/memory.md, "Projects").

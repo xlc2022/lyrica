@@ -22,7 +22,7 @@ import { ModelBadge, SettingsDrawer } from "./Settings.tsx";
 import { shortModel } from "./ModelLabel.tsx";
 import { Crumbs, Main, PanelButtons, usePanel, useWide, type ShellContext } from "./Shell.tsx";
 import { ThreadMenu, type MenuAt } from "./ThreadMenu.tsx";
-import { clock, ErrorText, InlineRename, useAction, useDismiss, useInView, useLoad, wakeTime } from "./ui.tsx";
+import { clock, ErrorText, InlineRename, useAction, useDismiss, useInView, useLoad, usePhone, wakeTime } from "./ui.tsx";
 import { stopReading } from "./Voice.tsx";
 import { Tombstone } from "./Tombstone.tsx";
 
@@ -539,18 +539,6 @@ function WakeupsFact({ base, wakeups, onChange }: { base: string; wakeups: Wakeu
       )}
     </span>
   );
-}
-
-/** Below the shell's phone breakpoint (app.css). */
-function usePhone(): boolean {
-  const [phone, setPhone] = useState(() => matchMedia("(max-width: 760px)").matches);
-  useEffect(() => {
-    const mq = matchMedia("(max-width: 760px)");
-    const on = () => setPhone(mq.matches);
-    mq.addEventListener("change", on);
-    return () => mq.removeEventListener("change", on);
-  }, []);
-  return phone;
 }
 
 /** An update's text without its first line, the head Lyrica reads ("Update from child thread …:"). */

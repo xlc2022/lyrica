@@ -17,8 +17,8 @@ export type Route =
   | { page: "project"; userId: string; pool: Pool; threadId: string; section?: string }
   /** A project's threads list (`…/t/<pool>/<thread>/threads`): what the panel shows beside its chat, and this page on its own below the split width. */
   | { page: "threads"; userId: string; pool: Pool; threadId: string }
-  /** The Memory page: a page or line of `pool` (`…/memory/<pool>/<id>`), or a scope with nothing open: a pool (`…/memory/<pool>`), or a project of it (`?project=`). */
-  | { page: "memory"; userId: string; pool?: Pool; id?: string; project?: string }
+  /** The Memory page: a page or line of `pool` (`…/memory/<pool>/<id>`), a pool (`…/memory/<pool>`), the project index (`…/memory/projects`), or a project’s main page (`?project=`). */
+  | { page: "memory"; userId: string; pool?: Pool; id?: string; project?: string; projects?: true }
   | { page: "sleep"; userId: string }
   /** A history page. `q` and `at` (the page number) ride in the address as `?q=&page=` so Back returns to the same search and page. */
   | { page: "history"; userId: string; kind: "sleep" | "memory" | "journal"; pool?: Pool; id?: string; q?: string; at?: number }
@@ -95,6 +95,7 @@ export function parse(hash: string): Route {
   if (section === "history" && a === "sleep") return { page: "history", userId, kind: "sleep", ...(q ? { q } : {}), ...(pageNum ? { at: pageNum } : {}) };
   if (section === "history" && a === "journal") return { page: "history", userId, kind: "journal", ...(b === "general" || b === "private" ? { pool: b } : {}), ...(q ? { q } : {}), ...(pageNum ? { at: pageNum } : {}) };
   if (section === "history" && a === "memory" && (b === "general" || b === "private") && c) return { page: "history", userId, kind: "memory", pool: b, id: c, ...(q ? { q } : {}), ...(pageNum ? { at: pageNum } : {}) };
+  if (section === "memory" && a === "projects") return { page: "memory", userId, projects: true };
   if (section === "memory") return { page: "memory", userId, pool, id: pool ? b : undefined, ...(pool && !b && params.get("project") ? { project: params.get("project")! } : {}) };
   if (section === "sleep") return { page: "sleep", userId };
   if (section === "notifications") return { page: "notifications", userId };
@@ -138,7 +139,7 @@ export function href(r: Route): string {
     case "files": return `#/u/${e(r.userId)}/t/${r.pool}/${e(r.threadId)}/files` + (r.path ? `/${e(r.path)}` : "");
     case "project": return `#/u/${e(r.userId)}/p/${r.pool}/${e(r.threadId)}` + (r.section ? `/${e(r.section)}` : "");
     case "threads": return `#/u/${e(r.userId)}/t/${r.pool}/${e(r.threadId)}/threads`;
-    case "memory": return `#/u/${e(r.userId)}/memory` + (r.pool && r.id ? `/${r.pool}/${e(r.id)}` : r.pool ? `/${r.pool}${r.project ? `?project=${e(r.project)}` : ""}` : "");
+    case "memory": return `#/u/${e(r.userId)}/memory` + (r.projects ? "/projects" : r.pool && r.id ? `/${r.pool}/${e(r.id)}` : r.pool ? `/${r.pool}${r.project ? `?project=${e(r.project)}` : ""}` : "");
     case "history": return `#/u/${e(r.userId)}/history/${r.kind}` + (r.kind === "memory" && r.pool && r.id ? `/${r.pool}/${e(r.id)}` : r.kind === "journal" && r.pool ? `/${r.pool}` : "") + pageQuery(r);
     case "sleep": return `#/u/${e(r.userId)}/sleep`;
     case "notifications": return `#/u/${e(r.userId)}/notifications`;

@@ -567,23 +567,34 @@ or `…/panel/t/<pool>/<project-thread>/threads`. A project's threads list is
   Asking, Done, Failed, Stopped, Interrupted), its task on one line (unless the title is only its start) when
   its `delegate` card is loaded (`delegateTasks` in `src/Messages.tsx`),
   then the model's short name, start time and tokens in mono.
-- **Memory** (`src/Memory.tsx`, `src/memory.ts`; [memory.md](memory.md), The
-  memory browser): one scope at a time, General, Private or a project
-  (`#/u/<user>/memory/<pool>?project=<id>`; an open page names its own
-  scope). The header counts the scope (`GET memory?pool=&project=`, which
-  also returns the caps the counters use); its ⋯ has Export… and Import…
-  outside projects. The browse pane: the Scope select, the search
-  (`GET memory/find`, 250 ms after typing stops; "<n> lines" and
-  "<n> threads", the query's words marked without a pattern over the text,
-  and the by-words-only warning line), the Pages | WAKE | Journal segment
-  (Journal previews one entry with Show all beside its History eyebrow),
-  Sort (Last changed, Title) and the list under Always read and Pages
-  (`MemoryHit.always`). A page shows its facts (size of `pageText` against
-  `caps.page`, or `caps.about` for the about-user page) and its lines
-  (`LineRow`): text with citations as titles and hover previews
+- **Memory** (`src/Memory.tsx`, `src/MemoryProjects.tsx`, `src/memory.ts`).
+  **General** and **Private** cover the selected pool outside projects.
+  The header shows counts (`GET memory?pool=&project=`) and the memory
+  actions menu offers Export… and Import….
+  **Projects** (`#/u/<user>/memory/projects`) lists the visible projects
+  from `GET memory/projects`. The first result opens beside the list
+  on desktop. On a phone the reader replaces the list. Choosing a project
+  opens `#/u/<user>/memory/<pool>?project=<id>`, its main page and
+  links to its other pages. Saving the first edit on an empty project
+  uses `POST memory/:pool/pages` with its main page slug. Page and line
+  addresses still determine their own scope.
+  Search projects filters metadata immediately and requests word matches
+  in lines after 250 ms. The magnifying glass opens the search for an
+  individual project. Both it and the pool browser call `GET memory/find`
+  after typing stops. The results group matching lines and threads and
+  highlight the search words. A warning appears when only word search
+  is available.
+  General and Private also have a Pages / WAKE / Journal control. Journal
+  previews one entry and links to the full history. Pages offers Last
+  changed and Title sorting and groups the list under Always read and
+  Pages (`MemoryHit.always`).
+  Page details include the character count against `caps.page` or
+  `caps.about`. Project pages show these details in Edit.
+  Each `LineRow` shows text with citations as titles and hover previews
   (`linkCitations`, words from `MemoryDetail.links`, mention tokens
   rendered by `readableLinks`), source marks that open the thread at the
-  message (the `JUMP_KEY` jump), "yours", History <n> (`revisions`) opening
+  message (the `JUMP_KEY` jump), “yours” (in the Line actions menu as
+  “Written by you” on project pages), History <n> (`revisions`) opening
   the line's versions with `wordDiff` and Restore, and the Line actions ⋯.
   Edit and Add line share `LineBox` (count against `caps.line`, the
   store's refusal shown under it). A line address opens its page focused
