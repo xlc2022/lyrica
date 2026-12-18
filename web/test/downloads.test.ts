@@ -1,6 +1,6 @@
 // A download's words, a repository's name and the files it offers (web/src/downloads.ts), as the Downloads tab shows them.
 import { describe, expect, it } from "vitest";
-import { civitaiModel, clearFinished, companionsOf, downloadWords, fileChoices, repoName, resumeProblem, size, speed, speeds, toSend, type HostDownload, type HubFiles } from "../src/downloads.ts";
+import { civitaiModel, clearFinished, companionsOf, downloadWords, fileChoices, repoName, resumeProblem, secondsLeft, size, speed, speeds, timeLeft, toSend, type HostDownload, type HubFiles } from "../src/downloads.ts";
 
 const GB = 2 ** 30;
 const download = (d: Partial<HostDownload>): HostDownload => ({
@@ -132,6 +132,37 @@ it("shows a download's speed from one look to the next, smoothed", () => {
   expect(speed(1.5 * 2 ** 30)).toBe("1.5 GB/s");
   expect(speeds([{ id: "a", state: "verifying", received: 0 }], seen, 6000).size).toBe(0);
   expect(seen.size).toBe(0);
+});
+
+it("estimates the time left from bytes remaining and the observed speed, and drops it without enough data", () => {
+  const d = { size: 4.7 * GB, received: 1.2 * GB };
+  expect(secondsLeft(d, 50 * 2 ** 20)).toBeCloseTo((3.5 * GB) / (50 * 2 ** 20), 6);
+  expect(secondsLeft(d, undefined)).toBeUndefined();
+  expect(secondsLeft(d, 0)).toBeUndefined();
+  expect(secondsLeft({ size: null, received: 1.2 * GB }, 50 * 2 ** 20)).toBeUndefined();
+  expect(secondsLeft({ size: 4.7 * GB, received: 4.7 * GB }, 50 * 2 ** 20)).toBeUndefined();
+  expect(secondsLeft({ size: 4.7 * GB, received: 4.8 * GB }, 50 * 2 ** 20)).toBeUndefined();
+  expect(timeLeft(45)).toBe("45 s");
+  expect(timeLeft(119)).toBe("2 min");
+  expect(timeLeft(3600)).toBe("1 h");
+  expect(timeLeft(3 * 86400)).toBe("3 days");
+});
+
+it("shortens a download's time left as more arrives and the observed speed rises", () => {
+  const seen = new Map();
+  const GBps = 2 ** 20;
+  const d = (received: number) => [{ id: "a", state: "downloading" as const, received, size: 10 * GB }];
+  expect(speeds(d(GB), seen, 0).get("a")).toBeUndefined();
+  const first = GB + 100 * GBps;
+  const rate1 = speeds(d(first), seen, 2000).get("a")!;
+  const left1 = secondsLeft({ received: first, size: 10 * GB }, rate1)!;
+  expect(left1).toBeCloseTo((10 * GB - first) / (50 * GBps), 6);
+  expect(timeLeft(left1)).toBe("3 min");
+  const second = 1.5 * GB;
+  const rate2 = speeds(d(second), seen, 4000).get("a")!;
+  const left2 = secondsLeft({ received: second, size: 10 * GB }, rate2)!;
+  expect(left2).toBeLessThan(left1);
+  expect(timeLeft(left2)).toBe("1 min");
 });
 
 it("clears every finished ID once after walking the pages, even if deletes leave the list unchanged", async () => {

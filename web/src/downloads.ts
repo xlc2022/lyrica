@@ -32,6 +32,29 @@ export function speed(bytesPerSecond: number): string {
 }
 
 /**
+ * Seconds still to come for a download with a known size at an observed speed (bytes/second), or undefined while the
+ * size, speed or bytes still missing can't give an estimate.
+ */
+export function secondsLeft(d: Pick<HostDownload, "size" | "received">, rate: number | undefined): number | undefined {
+  if (rate === undefined || !Number.isFinite(rate) || rate <= 0) return undefined;
+  if (d.size == null) return undefined;
+  const rest = d.size - d.received;
+  if (!(rest > 0)) return undefined;
+  const seconds = rest / rate;
+  return Number.isFinite(seconds) ? seconds : undefined;
+}
+
+/** A rough time left from a number of seconds: "45 s", "3 min", "2 h" or "3 days". */
+export function timeLeft(seconds: number): string {
+  if (seconds < 60) return `${Math.max(1, Math.round(seconds))} s`;
+  const min = Math.round(seconds / 60);
+  if (min < 60) return `${Math.max(1, min)} min`;
+  const h = Math.round(min / 60);
+  if (h < 48) return `${h} h`;
+  return `${Math.round(h / 24)} days`;
+}
+
+/**
  * Each running download's speed, from two looks at it: what arrived since the last look over the time between them,
  * smoothed so one slow poll doesn't jump the number. `seen` carries the last look per download, and is updated.
  */
