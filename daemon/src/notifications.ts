@@ -168,14 +168,24 @@ function collect(d: Lyricad, user: User, show: Api.Display): Api.Notification[] 
         actions: [{ label: "Drop", method: "DELETE", path: `${u}/proposals/${dr.id}`, danger: true }],
       });
     }
-    // The agent's skills waiting for approval, in the pools the display shows.
+    // The agent's skills waiting for approval, in the pools the display shows. A draft from a project thread keeps its
+    // project: it offers a project skill and a universal one; outside a project it offers Approve and Decline.
     for (const sk of pools.flatMap((p) => o[p].skills.all())) {
       if (sk.state !== "waiting") continue;
       const path = `${u}/skills/${sk.pool}/${encodeURIComponent(sk.name)}`;
+      const projectTitle = sk.project ? (o[sk.pool].getThread(sk.project)?.title || "Project") : undefined;
       out.push({
-        id: `skill:${sk.pool}/${sk.name}`, type: "suggestion", title: `A new skill: ${sk.name}`, detail: sk.description.slice(0, DETAIL),
+        id: `skill:${sk.pool}/${sk.name}`, type: "suggestion",
+        title: projectTitle ? `A new skill for ${projectTitle}: ${sk.name}` : `A new skill: ${sk.name}`, detail: sk.description.slice(0, DETAIL),
         scope: sk.pool, decision: true, section: "settings/skills", ...(sk.thread ? { thread: { pool: sk.pool, id: sk.thread } } : {}), at: sk.at,
-        actions: [{ label: "Approve", method: "POST", path: `${path}/approve` }, { label: "Decline", method: "POST", path: `${path}/decline`, danger: true }],
+        actions: sk.project ? [
+          { label: "Save project skill", method: "POST", path: `${path}/approve`, body: { scope: "project" } },
+          { label: "Save universal skill", method: "POST", path: `${path}/approve`, body: { scope: "universal" } },
+          { label: "Decline", method: "POST", path: `${path}/decline`, danger: true },
+        ] : [
+          { label: "Approve", method: "POST", path: `${path}/approve` },
+          { label: "Decline", method: "POST", path: `${path}/decline`, danger: true },
+        ],
       });
     }
     // An update that failed its probation and was rolled back (administrators, for a week).

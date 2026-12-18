@@ -77,8 +77,9 @@ passwords, models, endpoints, settings and the persona. Backups and
 update snapshots still contain the old data.
 
 1. Open **Administration → Reset → Wipe memory…**.
-2. Leave **Keep everyone's skills** selected to preserve skills.
-   Clearing it deletes them for all accounts.
+2. Leave **Keep universal skills** selected to preserve universal skills;
+   project skills go with their projects. Clearing it deletes every skill for
+   all accounts.
 3. Confirm the scope and enter your password. The server stops active
    work and lists any tasks it is waiting for before continuing.
 

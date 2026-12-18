@@ -126,9 +126,9 @@ describe("wiping memory", () => {
     expect(existsSync(join(rt.home, "users", rt.ada.id, "general.db"))).toBe(true);
   });
 
-  it("keeps active skills when asked, for an unlocked user at once and a locked one at their next unlock", async () => {
+  it("keeps active universal skills when asked, for an unlocked user at once and a locked one at their next unlock, and drops project skills", async () => {
     const rt = await runtime();
-    const { base } = await daemon(rt);
+    const { base, d } = await daemon(rt);
     await browser(base).post("/api/unlock", { passphrase: "passphrase" });
     const ada = await login(base, "ada", "pw");
     const sam = await login(base, "sam", "pw2");
@@ -139,12 +139,22 @@ describe("wiping memory", () => {
     await ada.post(`${au}/skills`, { ...skill("secret-recipe"), pool: "private" });
     await sam.post(`${su}/skills`, skill("sams-way"));
     await ada.post<ThreadSummary>(`${au}/threads`, { pool: "general", title: "Miso the cat" });
+    // A project's own skill is dropped; a universal skill a project thread saved is kept.
+    const view = d.services!.memory.openThreadView(rt.ada.id, "general");
+    try {
+      const project = view.own.createThread({ interface: "web", title: "Garden", project: true });
+      const k = view.own.skills;
+      k.propose(skill("garden-water"), project.id, "call-w", project.id);
+      k.approve("garden-water", "project");
+      k.propose(skill("garden-all"), project.id, "call-u", project.id);
+      k.approve("garden-all", "universal");
+    } finally { view.close(); }
     await sam.post(`${su}/lock`, {});
 
     expect((await ada.post<WipeResult>(`${au}/admin/wipe`, { password: "pw", understood: true, keepSkills: true })).body.wiped).toBe(true);
     expect((await ada.get<ThreadSummary[]>(`${au}/threads`)).body).toEqual([]);
     const names = async (c: typeof ada, u: string) => (await c.get<Skills>(`${u}/skills`)).body.skills.map((k) => `${k.pool}/${k.name}`);
-    expect(await names(ada, au)).toEqual(["general/release", "private/secret-recipe"]);
+    expect(await names(ada, au)).toEqual(["general/garden-all", "general/release", "private/secret-recipe"]);
     expect(existsSync(join(rt.home, "users", rt.sam.id, "general.keep.db"))).toBe(true);
     const sam2 = await login(base, "sam", "pw2");
     expect(await names(sam2, su)).toEqual(["general/sams-way"]);

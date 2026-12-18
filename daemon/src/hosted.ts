@@ -1623,6 +1623,9 @@ export class HostedThread {
     try {
       const thread = view.own.getThread(this.threadId);
       if (!thread) throw new Error("no such thread");
+      // The project chat this thread belongs to (its own if it is one, or the ancestor's for a subagent): a skill it
+      // proposes is offered as that project's skill or a universal one.
+      const skillProject = view.own.projectFor(this.threadId);
       const call = models.callContext(this.userId, this.pool, this.threadId);
       // A project chat coordinates: its folders and clones are read-only to it, and its threads make the changes.
       const tools = workspace.forThread({ userId: this.userId, pool: this.pool, threadId: this.threadId, project: view.own.projectOf(this.threadId), coordinates: !!thread.project });
@@ -1701,14 +1704,15 @@ export class HostedThread {
             codeRepositories: () => codeRepositories(tools.target(), workspace.repositoriesFor({ userId: this.userId, pool: this.pool, threadId: this.threadId }), this.o.codePulls?.(this.userId, this.pool, this.threadId)),
             repoRules: () => repoRules(tools.target(), checkoutsOf(tools.settings(), workspace.repositoriesFor({ userId: this.userId, pool: this.pool, threadId: this.threadId }))),
             skills: {
-              // The skills in this thread's own pool, then those it reads (a Private thread's General ones), then each
-              // checkout's own (DESIGN.md, "Skills"). A name in its own pool wins. Lyrica's own skills come
+              // The universal skills in this thread's own pool and the pools it reads (a Private thread's General ones),
+              // its project's own when it is in one, then each checkout's own (DESIGN.md, "Skills"). A name in its own
+              // pool wins, and the project skill wins over a universal one of the same name. Lyrica's own skills come
               // after the library's, unless a library skill takes the name: add-machine in every thread, since
               // the person asks for it where there is no machine yet, pdf in every thread, since a PDF can come up
               // in any, and model-host, secrets, gentoo and nixos while the thread has an SSH machine.
               index: async () => {
                 const checkouts = checkoutsOf(tools.settings(), workspace.repositoriesFor({ userId: this.userId, pool: this.pool, threadId: this.threadId }));
-                const library = librarySkills(view);
+                const library = librarySkills(view, skillProject);
                 const ssh = tools.machines?.().some((m) => m.kind === "ssh");
                 const own = ["add-machine", "pdf", ...ssh ? ["model-host", "secrets", "gentoo", "nixos"] : []].filter((name) => !library.some((s) => s.name === name));
                 return skillsIndex([
@@ -1717,8 +1721,8 @@ export class HostedThread {
                   ...checkouts.length ? await repoSkills(tools.target(), checkouts, repoSkillsSeen) : [],
                 ]);
               },
-              read: (name) => [view.own, ...view.reads].map((p) => p.skills.read(name)).find(Boolean)?.body ?? BUILTIN_SKILLS[name]?.body,
-              propose: (input, call) => view.own.skills.propose(input, this.threadId, call, workspace.settings(this.userId).skillsAutoApprove()),
+              read: (name) => [view.own.skills.read(name, skillProject), ...view.reads.map((r) => r.skills.read(name))].find(Boolean)?.body ?? BUILTIN_SKILLS[name]?.body,
+              propose: (input, call) => view.own.skills.propose(input, this.threadId, call, skillProject),
             },
             persona: () => persona.read(), profile: () => users.get(this.userId)!.profile, meter,
             // A local-only thread's words never reach a cloud model: while this one may call one, recall and read_memory skip them.
@@ -2142,10 +2146,15 @@ export class Busy extends Error {}
 /** A message carries a mark only lyricad may put on it. */
 export class MarkedText extends Error {}
 
-/** The active skills a thread's view sees: its own pool's, then the pools it reads, a name listed once. */
-function librarySkills(view: PoolView): Skill[] {
+/**
+ * The active skills a thread's view sees: its own pool's universal and project skills, its project's own winning a
+ * same name, then the universal skills of the pools it reads; a name once. A thread outside projects reads no
+ * project skill.
+ */
+function librarySkills(view: PoolView, project?: string): Skill[] {
   const seen = new Set<string>();
-  return [view.own, ...view.reads].flatMap((p) => p.skills.active()).filter((s) => !seen.has(s.name) && !!seen.add(s.name));
+  return [...view.own.skills.visible(project), ...view.reads.flatMap((r) => r.skills.visible())]
+    .filter((s) => !seen.has(s.name) && !!seen.add(s.name));
 }
 
 function refusal(err: unknown): string {
