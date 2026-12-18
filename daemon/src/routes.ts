@@ -9,7 +9,7 @@ import {
   type Author, type Column, type Endpoint, type ModelRef, type Offering, type Hit, type Item, type GitAccountConfig, type MachineConfig, type McpServerConfig, type OwnerView, type Pool, type PoolStore, type SleepItem, type SleepRunRecord, type Thread, type ThreadPref, type User,
   botChecks, setBotChecks, mullvadConfig, setMullvadConfig, searxngThroughMullvad, setSearxngThroughMullvad, searxngAddress, searxngStatus, searxngView, setSearxngAddress, kiwixAddress, kiwixArticle, kiwixPicture, kiwixStatus, setKiwixAddress, forgetKiwixBooks, modelName,
   codexSignedIn, codexSignIn, codexSignOut, type CodexBox, type CodexSignIn, serverZone, zoneOf, imageTask,
-  ChangesUnavailable, type ByteRange, commitFiles, fileSides, repositoryChanges, type ExecutionTarget,
+  ChangesUnavailable, type ByteRange, commitFiles, fileSides, fileSidesMany, FILE_BATCH_MAX, type FileRead, repositoryChanges, type ExecutionTarget,
   KEEP_PASSWORD_MINUTES, ROOT_TOOL, SECRET_LIMITS,
 } from "@lyrica/core";
 import type * as Api from "./api.ts";
@@ -2025,6 +2025,18 @@ export function apiRoutes(d: Lyricad): Route[] {
       const checkout = checkouts.find((c) => c.path === repo)!;
       const pull = checkout.kind === "clone" ? s().forge.openPull(thread.userId, thread.pool, thread.threadId, checkout.name) : undefined;
       return unavailable(() => fileSides(target, repo, r.query.get("path") ?? "", r.query.get("old") || undefined, r.query.get("commit") || "all", pull && { branch: pull.branch, sha: pull.head, base: pull.baseSha }));
+    }),
+    route("GET", `${t}/changes/files`, async (r): Promise<Api.FileSidesList> => {
+      const { target, thread, checkouts } = changesOf(r);
+      const repo = checkoutIn(checkouts, r.query.get("repo"));
+      const checkout = checkouts.find((c) => c.path === repo)!;
+      const pull = checkout.kind === "clone" ? s().forge.openPull(thread.userId, thread.pool, thread.threadId, checkout.name) : undefined;
+      let files: FileRead[];
+      try { files = JSON.parse(r.query.get("files") ?? "[]") as FileRead[]; } catch { throw new HttpError(400, "files must be a JSON list of paths"); }
+      if (!Array.isArray(files) || !files.length || files.length > FILE_BATCH_MAX || files.some((f) => !f || typeof f.path !== "string" || (f.oldPath !== undefined && typeof f.oldPath !== "string"))) {
+        throw new HttpError(400, `files must be a list of 1 to ${FILE_BATCH_MAX} paths with an optional oldPath`);
+      }
+      return unavailable(() => fileSidesMany(target, repo, files, r.query.get("commit") || "all", pull && { branch: pull.branch, sha: pull.head, base: pull.baseSha })).then((sides) => ({ sides }));
     }),
     // --- Speech: Dictation and Read aloud ---
     route("GET", `${u}/speech`, (r): Api.Speech => {

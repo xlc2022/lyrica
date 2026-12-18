@@ -3,8 +3,8 @@
 // size with the files at the left, the commits under them and each file's differences at the right, unified or
 // side by side. The daemon reads git where the thread's tools run (docs/daemon.md "Changes"); the lines are
 // compared here (diff.ts) and nothing is stored.
-import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { get, type ChangedFile, type CheckResult, type CommitChanges, type FileSides, type OpenPull, type RepositoryChangesInfo, type ThreadChanges } from "./api.ts";
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { get, type ChangedFile, type CheckResult, type CommitChanges, type FileSides, type FileSidesList, type OpenPull, type RepositoryChangesInfo, type ThreadChanges } from "./api.ts";
 import { blocks, FOLD_STEP, lineDiff, sideBySide, type Line } from "./diff.ts";
 import { Icon } from "./icons.tsx";
 import type { DiffOp } from "./memory.ts";
@@ -61,6 +61,14 @@ export function ChangesFact({ base, activity }: { base: string; activity: number
 }
 
 type Pick = "all" | "working" | string;
+type Loaded = { kind: "loading" } | { kind: "sides"; lines: Line[]; note?: string } | { kind: "error"; message: string };
+
+const sideKey = (commit: Pick, file: ChangedFile) => `${commit}\0${file.path}\0${file.oldPath ?? ""}`;
+const sidesToLoaded = (s: FileSides): Loaded => {
+  if (s.binary) return { kind: "sides", lines: [], note: "Binary file" };
+  if (s.tooLarge) return { kind: "sides", lines: [], note: "Too large to show here (over 512 KB)" };
+  return { kind: "sides", lines: lineDiff(s.before ?? "", s.after ?? "") };
+};
 
 /** The dialog: the files and commits at the left, each file's differences at the right. */
 export function ChangesView({ base, repo, onClose }: { base: string; repo: RepositoryChangesInfo; onClose: () => void }) {
@@ -75,6 +83,29 @@ export function ChangesView({ base, repo, onClose }: { base: string; repo: Repos
   const picked = useLoad(() => (pick === "all" ? Promise.resolve({ files: repo.files }) : get<CommitChanges>(`${base}/changes/commit?repo=${encodeURIComponent(repo.path)}&hash=${encodeURIComponent(pick)}`)), [base, repo.path, repo.files, pick]);
   const files = picked.data?.files;
   const totals = sum(files ?? []);
+  // The first forty files' sides are one batch request, not one request per card; a file folded past them reads alone when opened.
+  const repoPath = repo.path;
+  const [sides, setSides] = useState<Map<string, Loaded>>(() => new Map());
+  const asked = useRef(new Set<string>());
+  const load = useCallback((list: ChangedFile[], commit: Pick) => {
+    const wanted = list.filter((f) => !f.binary && !asked.current.has(sideKey(commit, f)));
+    if (!wanted.length) return;
+    const keys = wanted.map((f) => sideKey(commit, f));
+    for (const k of keys) asked.current.add(k);
+    setSides((prev) => { const next = new Map(prev); for (const k of keys) next.set(k, { kind: "loading" }); return next; });
+    const query = wanted.map((f) => ({ path: f.path, ...(f.oldPath ? { oldPath: f.oldPath } : {}) }));
+    const url = `${base}/changes/files?repo=${encodeURIComponent(repoPath)}&commit=${encodeURIComponent(commit)}&files=${encodeURIComponent(JSON.stringify(query))}`;
+    get<FileSidesList>(url).then((r) => {
+      setSides((prev) => {
+        const next = new Map(prev);
+        r.sides.forEach((s, i) => { const k = keys[i]; if (k) next.set(k, sidesToLoaded(s)); });
+        return next;
+      });
+    }, (e: Error) => {
+      setSides((prev) => { const next = new Map(prev); for (const k of keys) next.set(k, { kind: "error", message: e.message }); return next; });
+    });
+  }, [base, repoPath]);
+  useEffect(() => { if (files) load(files.slice(0, OPEN_AT_ONCE), pick); }, [files, pick, load]);
   const listRef = useRef<HTMLDivElement>(null);
   const jump = (i: number) => listRef.current?.querySelector(`[data-file="${i}"]`)?.scrollIntoView({ block: "start" });
   const checks = repo.pull && checksState(repo.pull.checks);
@@ -130,7 +161,7 @@ export function ChangesView({ base, repo, onClose }: { base: string; repo: Repos
           </nav>
           <div className="changes-list" ref={listRef}>
             <ErrorText error={picked.error} />
-            {files?.map((f, i) => <FileSection key={`${pick}:${f.path}`} index={i} base={base} repoPath={repo.path} file={f} commit={pick} split={split} startOpen={i < OPEN_AT_ONCE} />)}
+            {files?.map((f, i) => <FileSection key={`${pick}:${f.path}`} index={i} file={f} commit={pick} split={split} startOpen={i < OPEN_AT_ONCE} state={sides.get(sideKey(pick, f)) ?? { kind: "loading" }} load={load} />)}
           </div>
         </div>
       </section>
@@ -138,28 +169,17 @@ export function ChangesView({ base, repo, onClose }: { base: string; repo: Repos
   );
 }
 
-type Loaded = { kind: "loading" } | { kind: "sides"; lines: Line[]; note?: string } | { kind: "error"; message: string };
-
 /** One file: its head line to fold it, then its differences with the unchanged stretches folded. */
-function FileSection({ index, base, repoPath, file, commit, split, startOpen }: {
-  index: number; base: string; repoPath: string; file: ChangedFile; commit: Pick; split: boolean; startOpen: boolean;
+function FileSection({ index, file, commit, split, startOpen, state, load }: {
+  index: number; file: ChangedFile; commit: Pick; split: boolean; startOpen: boolean; state: Loaded; load: (list: ChangedFile[], commit: Pick) => void;
 }) {
   const [open, setOpen] = useState(startOpen);
-  const [state, setState] = useState<Loaded>({ kind: "loading" });
   const [unfolded, setUnfolded] = useState<ReadonlyMap<number, number>>(new Map());
-  const wanted = open && !file.binary;
+  // Files past the fortieth start folded and read alone when opened; the first forty come in the dialog's one batch.
+  const wanted = open && !file.binary && !startOpen;
   useEffect(() => {
-    if (!wanted) return;
-    let live = true;
-    const q = `repo=${encodeURIComponent(repoPath)}&path=${encodeURIComponent(file.path)}${file.oldPath ? `&old=${encodeURIComponent(file.oldPath)}` : ""}&commit=${encodeURIComponent(commit)}`;
-    get<FileSides>(`${base}/changes/file?${q}`).then((s) => {
-      if (!live) return;
-      if (s.binary) setState({ kind: "sides", lines: [], note: "Binary file" });
-      else if (s.tooLarge) setState({ kind: "sides", lines: [], note: "Too large to show here (over 512 KB)" });
-      else setState({ kind: "sides", lines: lineDiff(s.before ?? "", s.after ?? "") });
-    }, (e: Error) => { if (live) setState({ kind: "error", message: e.message }); });
-    return () => { live = false; };
-  }, [wanted, base, repoPath, file.path, file.oldPath, commit]);
+    if (wanted) load([file], commit);
+  }, [wanted, load, commit, file.path, file.oldPath]);
   const shown = useMemo(() => (state.kind === "sides" ? blocks(state.lines, unfolded) : []), [state, unfolded]);
   const unfold = (from: number) => setUnfolded((m) => new Map(m).set(from, (m.get(from) ?? 0) + FOLD_STEP));
   const name = file.path.split("/").pop(), dir = file.path.includes("/") ? file.path.slice(0, file.path.lastIndexOf("/")) : "";
