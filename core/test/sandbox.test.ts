@@ -706,9 +706,10 @@ describe.skipIf(!runnable || !nixTools)("the sandbox with the NixOS tools", () =
     }
     const tools = findNix({ tools: nixTools!, closure: process.env.LYRICA_SANDBOX_CLOSURE!, paths: closure, prefix: p("prefix") })!;
     const sandbox = new Sandbox({ workdir: p("work"), grants: grants(), network: OFF, self: [], nix: { dir, tools, seeding: true } });
-    const r = await sh("ls /nix/store", sandbox);
+    // Into a file: the listing is longer than the output a command may show.
+    const r = await sh("ls /nix/store > /workspace/store.txt", sandbox);
     if (r.code !== 0) throw new Error(`the sandbox didn't start: ${r.out.trim()}`);
-    expect(r.out.split("\n").filter(Boolean).sort()).toEqual(closure.map((c) => c.slice("/nix/store/".length)).sort());
+    expect(readFileSync(p("work", "store.txt"), "utf8").split("\n").filter(Boolean).sort()).toEqual(closure.map((c) => c.slice("/nix/store/".length)).sort());
   });
 
   it("has the Rust toolchain, CMake, clang with libclang and pkg-config", async () => {
