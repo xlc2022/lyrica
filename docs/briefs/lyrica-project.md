@@ -209,12 +209,10 @@ characters, the limit on project instructions.
 >
 > **Every thread** carries its work to the end. Take the scope from the
 > issue and the conversation, and act on anything that can be undone.
-> Never end a turn on a plan, an offer to continue, or a question that
-> reading the code would answer. What the owner says wins over a skill;
-> if a skill or a doc makes you stop, quote its line. Send independent
-> reading to scouts side by side when that saves time. Write short,
-> plain paragraphs, main point first; use lists and tables only for
-> parallel items.
+> What the owner says wins over a skill; if a skill or a doc makes you
+> stop, quote its line. Send independent reading to scouts side by side
+> when that saves time. Write short, plain paragraphs, main point first;
+> use lists and tables only for parallel items.
 >
 > **The project chat** routes; threads build. For each piece of work it
 > files or finds one issue, assigned to you: the problem in the owner's
@@ -459,3 +457,10 @@ from 4,000 (the owner), and the project section's budget grew by 1,000
 (10,000 to 11,000 characters) so notes, threads and the page keep their
 room. A deployment needs this release before text over 4,000 characters
 can be pasted.
+
+2026-12-18, no never-end command (the owner): the project instructions no
+longer tell a thread never to end a turn on a plan, an offer to continue or
+a question. `EXECUTION_GUIDELINES` in `extension/src/code.ts` drops the
+matching "never end a reply on a plan or a promise" line, so a model reads
+what it is sent before it starts work. The block above changed; the project
+chat sends the new text as a draft.
