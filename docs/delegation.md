@@ -359,7 +359,7 @@ credited in `roles.ts`).
 - The coder uses the five coding guidelines plus the rules of the worker
   on decisions, honest reports and its final report (`CODER_PROMPT`).
 - On a model that is not Claude, the prompt of the coder also contains the
-  three execution guidelines (`EXECUTION_GUIDELINES`, below).
+  two execution guidelines (`EXECUTION_GUIDELINES`, below).
 
 **A task with no role.**
 
