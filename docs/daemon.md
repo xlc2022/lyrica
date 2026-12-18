@@ -1193,10 +1193,12 @@ thread's worktrees (a project thread's, or the ancestor's it works in), its
 cloned repositories, and the writable granted folders no worktree replaces;
 a folder that isn't a git repository is left out when read. The core module
 is `core/src/workspace/git-changes.ts`; types and routes are documented in
-`daemon/src/api.ts`, "Changes". Each read runs its git commands in one
-sandboxed shell run whose output is framed by length, so a checkout's changes
-take two starts and a batch of files' sides shares one resolution and one
-read, rather than one sandbox start per git command and per file. A project
+`daemon/src/api.ts`, "Changes". Each read batches its git commands into
+sandboxed shell runs whose output is framed by length: a checkout's changes
+take two starts (resolve, collect), a commit's files one, and a batch of
+files' sides shares one resolution and one read for `all` (two starts; a
+commit hash or the working tree takes one), rather than one sandbox start
+per git command and per file. A project
 thread's summary (`ThreadSummary`
 in the thread list and the project's overview) also carries `pull`, its
 open pull request from the watcher's last poll (`ForgeWatcher.openPulls`,
@@ -1233,9 +1235,10 @@ badge reloads, and its project chat a `child` event for its card.
   A binary side, or one over 512 KB, is said and not sent. `GET
   …/changes/files?repo=&commit=&files=<JSON list of {path, oldPath?}>` →
   `FileSidesList` (`{ sides }`), the sides of 1 to 100 files in the list's
-  order, read together in one run (`fileSidesMany`); `fileSides` is one file
-  through it. `repo` must be one of the thread's checkouts (404 otherwise),
-  and a path with `..`, over 100 files or a bad hash is refused.
+  order, read together in one run after the shared resolution for `all`
+  (`fileSidesMany`); `fileSides` is one file through it. `repo` must be one
+  of the thread's checkouts (404 otherwise), and a path with `..`, over 100
+  files or a bad hash is refused.
 
 ## Speech
 
