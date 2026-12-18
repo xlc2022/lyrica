@@ -2897,7 +2897,9 @@ names) looked up on every call, so changing a thread's settings applies at
 once. Commands typed with `!` in the terminal run in the sandbox. A short
 `workspace` prompt section tells the agent the working directory, grants,
 internet access and available machines. It also lists the programs the
-sandbox has on this host (`sandboxTools` in `sandbox.ts`), with the Python
+sandbox has on this host (`sandboxTools` in `sandbox.ts`), including the Rust
+toolchain (rustc, cargo, rustfmt, clippy), CMake, Clang and `pkg-config`
+when present, with the Python
 libraries its Python can import (beautifulsoup4, lxml, requests, html5lib,
 PyYAML, those of them present in Debian's dist-packages or the Nix
 environment's site-packages; `pythonLibraries`), telling the agent those are all there are besides the standard library,
@@ -2913,11 +2915,16 @@ a Nix store, says Nix is there with flakes on, that what it builds lasts in
 get the same section. Every run's environment has `SSL_CERT_FILE`, `NODE_EXTRA_CA_CERTS`
 and `REQUESTS_CA_BUNDLE` set to the real path of the host's
 `/etc/ssl/certs/ca-certificates.crt` (on NixOS its store path, which the
-sandbox mounts; never the `/etc/static` link, which it doesn't), and `CHROME_PATH` and `PUPPETEER_EXECUTABLE_PATH` set to the
+sandbox mounts; never the `/etc/static` link, which it doesn't), `CHROME_PATH` and `PUPPETEER_EXECUTABLE_PATH` set to the
 sandbox's Chromium, with `PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD` and
 `PUPPETEER_SKIP_DOWNLOAD`, so npm, pip and browser libraries use what is
-there instead of failing on certificates or downloading a browser
-(`toolEnv` in `sandbox.ts`). Every run also has the usage-report switches
+there instead of failing on certificates or downloading a browser, and
+`LIBCLANG_PATH` pointing at the sandbox's `libclang.so` (`/usr/lib` on NixOS;
+`libclang-dev`'s `/usr/lib/llvm-<version>/lib` on Debian and Ubuntu), so
+bindgen finds libclang (`toolEnv` in `sandbox.ts`). On NixOS it also has
+`PKG_CONFIG_PATH` set to `/usr/lib/pkgconfig:/usr/share/pkgconfig`, the tools'
+`.pc` folders, since `pkg-config`'s own search path is in its store. Every run
+also has the usage-report switches
 of the tools a sandbox most often installs: `DO_NOT_TRACK=1` and
 `HF_HUB_DISABLE_TELEMETRY=1` (Hugging Face's libraries),
 `GRADIO_ANALYTICS_ENABLED=False` and `NEXT_TELEMETRY_DISABLED=1`

@@ -10,8 +10,11 @@
 # (Noto Sans CJK, the variable font, for Chinese, Japanese and Korean),
 # and take screenshots of the web UI (web/e2e/shot.ts). gnumake and gcc,
 # with python3, build native npm modules (node-gyp) when no prebuilt binary
-# fits, as Debian's build-essential does there. python3 comes with a baseline
-# for scraping and data work (beautifulsoup4, lxml, requests, html5lib,
+# fits, as Debian's build-essential does there. clang, its libclang library and
+# headers, the Rust toolchain (rustc, cargo, rustfmt, clippy), cmake and
+# pkg-config are for Rust and native projects, as install.sh installs them on
+# Debian and Ubuntu.
+# python3 comes with a baseline for scraping and data work (beautifulsoup4, lxml, requests, html5lib,
 # PyYAML), the same as install.sh's python3-* packages; the agent's prompt names the
 # ones present (sandboxTools in core/src/workspace/sandbox.ts). shellcheck
 # is on lyricad's PATH from here, to check the agent's bash calls before they run
@@ -34,12 +37,18 @@ let
   fpdf2 = pkgs.python3Packages.fpdf2.overridePythonAttrs { doCheck = false; };
   ocrmypdf = pkgs.python3Packages.toPythonApplication
     ((pkgs.python3Packages.ocrmypdf.override { inherit tesseract fpdf2; }).overridePythonAttrs { doCheck = false; });
+  # clang's libclang.so and its C API headers are in separate outputs; the
+  # tools link them into /usr/lib and /usr/include (sandbox-env.nix), where
+  # bindgen finds libclang through LIBCLANG_PATH (core/src/workspace/sandbox.ts).
+  libclangLib = pkgs.lib.getLib pkgs.libclang;
+  libclangDev = pkgs.lib.getDev pkgs.libclang;
 in
 with pkgs; [
   bashInteractive coreutils findutils gnugrep gnused gawk diffutils patch
   gnutar gzip xz bzip2 zstd unzip which file less procps util-linux xxd bc
   zip tree fd sqlite yq poppler-utils rsync wget lsof strace pandoc
-  getent git gh tea nodejs_24 openssh openssl curl cacert jq ripgrep gnumake gcc imagemagick shellcheck
+  getent git gh tea nodejs_24 openssh openssl curl cacert jq ripgrep gnumake gcc
+  clang rustc cargo rustfmt clippy cmake pkg-config libclangLib libclangDev imagemagick shellcheck
   (python3.withPackages (ps: with ps; [ beautifulsoup4 lxml requests html5lib pyyaml
     pypdf pdfplumber pillow reportlab pandas numpy pypdfium2 ]))
   qpdf tesseract ocrmypdf
