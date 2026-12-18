@@ -1919,10 +1919,15 @@ export interface RepositoryChangesInfo extends RepositoryChanges { pull?: OpenPu
  * GET …/changes/commit?repo=<path>&hash=<commit> → CommitChanges, one
  * commit's files. GET …/changes/file?repo=<path>&path=<file>[&old=<path>]
  * &commit=all|<hash> → FileSides, both sides as text (a side over 512 KB,
- * or a binary file, is said and not sent). `repo` is a checkout's `path`.
+ * or a binary file, is said and not sent). GET …/changes/files?repo=<path>
+ * &commit=all|<hash>&files=<JSON list of {path, oldPath?}> → FileSidesList,
+ * the sides of every file in the list's order, read in one sandboxed run
+ * after a shared resolution for `all`.
+ * `repo` is a checkout's `path`.
  */
 export interface ThreadChanges { repositories: RepositoryChangesInfo[] }
 export interface CommitChanges { files: ChangedFile[] }
+export interface FileSidesList { sides: FileSides[] }
 
 /**
  * PUT /api/u/:userId/threads/:pool/:threadId/messages/:n/pin → Pin, and DELETE to unpin.
@@ -3122,7 +3127,7 @@ export interface PushInfo {
 }
 export type { PushSettings } from "@lyrica/core";
 export type { ChangedFile, ChangeCommit, CheckResult, FileSides, RepositoryChanges } from "@lyrica/core";
-import type { ChangedFile, CheckResult, RepositoryChanges } from "@lyrica/core";
+import type { ChangedFile, CheckResult, FileSides, RepositoryChanges } from "@lyrica/core";
 
 /** GET /api/u/:userId/events: text-free list invalidation; hello on every connection. */
 export type UserEvent = { type: "hello" } | { type: "changed" };

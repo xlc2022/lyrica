@@ -2670,10 +2670,14 @@ interface ContextMeter { report(): ContextInfo | undefined; contextLines(): stri
     `from` and `resend`, never text);
   - changes: `GET /api/u/:userId/threads/:pool/:threadId/changes` →
     `ThreadChanges`, `…/changes/commit?repo=&hash=` → `CommitChanges`,
-    `…/changes/file?repo=&path=&old=&commit=` → `FileSides` (docs/daemon.md
-    "Changes"): git run where the thread's tools run, through
-    `Workspace.checkouts(t)` and `core/src/workspace/git-changes.ts`
-    (`repositoryChanges`, `commitFiles`, `fileSides`); the open pull request
+    `…/changes/file?repo=&path=&old=&commit=` → `FileSides`,
+    `…/changes/files?repo=&commit=&files=<JSON list of {path, oldPath?}>` →
+    `FileSidesList` (`{ sides }`) (docs/daemon.md "Changes"): git run where
+    the thread's tools run, through `Workspace.checkouts(t)` and
+    `core/src/workspace/git-changes.ts` (`repositoryChanges`, `commitFiles`,
+    `fileSidesMany`, `fileSides`), each read batching its git commands into
+    sandboxed shell runs whose output is framed by length; the
+    open pull request
     from `ForgeWatcher.openPull(userId, pool, thread, repo)`, the last poll's
     number, head commit and branch, base commit, URL, draft flag and checks; `ForgeWatcher.openPulls(userId, pool,
     thread)` lists them all for a project thread's `ThreadSummary.pull`, and

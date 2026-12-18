@@ -1,10 +1,15 @@
-import { posix } from "node:path";
 import type { ExecutionTarget } from "./ops.ts";
 
 // The changes view (docs/ux.md §6, "The changes a thread made"): what a
 // thread's checkout holds against its base branch, read with fixed git argv
 // where its tools run, for the web's Changes dialog. Nothing is written,
 // stored or logged; the texts go to the user's own browser and nowhere else.
+// Each read batches its git commands into sandboxed shell runs whose output is
+// framed by length: repositoryChanges takes two starts (resolve, collect),
+// commitFiles one, and fileSidesMany two for "all" (one shared resolution
+// and one read) or one for a commit hash or the working tree. Opening the
+// dialog spends a handful of sandbox starts rather than one for every git
+// command and every file.
 
 /** One file the branch changed, against its base, or in one commit. */
 export interface ChangedFile {
@@ -40,9 +45,14 @@ export interface RepositoryChanges {
 /** Both sides of one file, as text; absent where the file didn't exist on that side. */
 export interface FileSides { before?: string; after?: string; binary?: boolean; tooLarge?: boolean }
 
+/** One file asked for in a batch or a single sides read: its path, and where it was for a rename. */
+export interface FileRead { path: string; oldPath?: string }
+
 export const COMMITS = 100;
 /** A side bigger than this isn't sent. */
 export const SIDE_LIMIT = 512 * 1024;
+/** Most files one batch read takes. */
+export const FILE_BATCH_MAX = 100;
 const TIMEOUT_MS = 15_000;
 
 export class ChangesUnavailable extends Error {}
@@ -79,109 +89,193 @@ export function parseLog(out: string): ChangeCommit[] {
 
 export const LOG_FORMAT = "--format=%H%x1f%s%x1f%an%x1f%cI%x1e";
 
-type Run = (args: string[]) => Promise<{ code: number | null; out: string }>;
+type Frame = { code: number; out: Buffer };
+type Frames = Map<string, Frame>;
 
-function runner(target: ExecutionTarget, repo: string): Run {
-  if (!target.run) throw new ChangesUnavailable("this thread's tools run where git can't be read");
-  return async (args) => {
-    const r = await target.run!(["git", "-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false", "-C", repo, ...args], { timeoutMs: TIMEOUT_MS });
-    return { code: r.code, out: r.stdout.toString() };
-  };
-}
+const PRELUDE = [
+  `repo=$1; shift`,
+  `g() { git -c core.hooksPath=/dev/null -c core.fsmonitor=false -C "$repo" "$@"; }`,
+  `emit() { local name="$1" code="$2" file="$3" size; size=$(wc -c < "$file"); printf '%s\\0%s\\0%s\\0' "$name" "$code" "$size"; cat -- "$file"; }`,
+  `emitstr() { local name="$1" code="$2" text="$3" t; t=$(mktemp); printf '%s' "$text" > "$t"; emit "$name" "$code" "$t"; rm -f -- "$t"; }`,
+  `runf() { local name="$1"; shift; local t c; t=$(mktemp); g "$@" > "$t" 2>/dev/null; c=$?; emit "$name" "$c" "$t"; rm -f -- "$t"; }`,
+].join("\n");
 
-/** Origin's default branch as a ref ("origin/main"), or the first of the usual names that exists. */
-async function baseOf(run: Run): Promise<string | undefined> {
-  const head = await run(["symbolic-ref", "--short", "refs/remotes/origin/HEAD"]);
-  if (head.code === 0 && head.out.trim()) return head.out.trim();
-  for (const name of ["origin/main", "origin/master", "main", "master"]) {
-    if ((await run(["rev-parse", "--verify", "--quiet", `${name}^{commit}`])).code === 0) return name;
+/** Reads the length-framed sections a script printed: name, code, byte length, bytes. */
+function framed(out: Buffer): Frames {
+  const map: Frames = new Map();
+  let at = 0;
+  while (at < out.length) {
+    const nameEnd = out.indexOf(0, at);
+    if (nameEnd < 0) throw new ChangesUnavailable("git's answer couldn't be read");
+    const codeStart = nameEnd + 1;
+    const codeEnd = out.indexOf(0, codeStart);
+    const sizeStart = codeEnd + 1;
+    const sizeEnd = out.indexOf(0, sizeStart);
+    if (codeEnd < 0 || sizeEnd < 0) throw new ChangesUnavailable("git's answer couldn't be read");
+    const name = out.subarray(at, nameEnd).toString();
+    const code = Number(out.subarray(codeStart, codeEnd).toString());
+    const size = Number(out.subarray(sizeStart, sizeEnd).toString());
+    const bodyStart = sizeEnd + 1;
+    if (!Number.isFinite(code) || !Number.isFinite(size) || bodyStart + size > out.length) throw new ChangesUnavailable("git's answer couldn't be read");
+    map.set(name, { code, out: out.subarray(bodyStart, bodyStart + size) });
+    at = bodyStart + size;
   }
-  return undefined;
+  return map;
 }
+
+async function section(target: ExecutionTarget, repo: string, body: string, args: string[]): Promise<Frames> {
+  if (!target.run) throw new ChangesUnavailable("this thread's tools run where git can't be read");
+  const r = await target.run(["bash", "-c", `${PRELUDE}\n${body}\nexit 0`, "sh", repo, ...args], { timeoutMs: TIMEOUT_MS });
+  if (r.code !== 0) throw new ChangesUnavailable("git couldn't be read now");
+  return framed(r.stdout);
+}
+
+const text = (frames: Frames, name: string): string => frames.get(name)?.out.toString("utf8").trim() ?? "";
 
 /** A pull request as the forge reports it: its head branch's name, the commit it points at, and its base's commit. */
 export interface PullHead { branch?: string; sha?: string; base?: string }
 
 const isSha = (s?: string): s is string => !!s && /^[0-9a-f]{40}$/.test(s);
 
-/**
- * Where a branch's changes start: its merge base with origin's default branch. Once the pull request is merged there,
- * that merge base is the head itself and the changes would read as nothing; then (`pull` given, its base commit in the
- * clone) the merge base with the base the pull request was opened against is used, so it still reads as its changes.
- */
-async function fromOf(run: Run, base: string | undefined, read: string, pull?: PullHead): Promise<string> {
-  const mb = base ? await run(["merge-base", base, read]) : undefined;
-  const from = mb?.code === 0 && mb.out.trim() ? mb.out.trim() : "HEAD";
-  if (from === "HEAD" || !isSha(pull?.base)) return from;
-  const tip = await run(["rev-parse", "--verify", "--quiet", `${read}^{commit}`]);
-  if (tip.code !== 0 || tip.out.trim() !== from) return from;
-  const opened = await run(["merge-base", pull.base, read]);
-  return opened.code === 0 && opened.out.trim() ? opened.out.trim() : from;
-}
+interface Resolved { branch: string; branchCode: number; named?: { name: string; ref: string }; base?: string; from: string }
 
 /**
- * The pull request's head to read in place of the checkout, when the checkout isn't on its branch: the local branch,
- * else origin's copy of it, else the head commit itself, whichever is there first. Full refs, so a same-named tag
- * can't shadow the branch in git's reads.
+ * Resolves in one sandboxed run which ref to read and where its changes start, exactly like `headBranchOf`, `baseOf` and
+ * `fromOf`. `head` reads the pull request's head in place of the checkout when the checkout isn't on its branch: the
+ * local branch, else origin's copy of it, else the head commit, whichever is there first. `base` is origin's default
+ * branch (or the first usual name that exists). Once the pull request's head is merged into the base, the merge base with
+ * the pull request's own base commit is used instead, so it still reads as its changes.
  */
-async function headBranchOf(run: Run, head?: PullHead): Promise<{ name: string; ref: string } | undefined> {
-  const branch = head?.branch, sha = isSha(head?.sha) ? head.sha : undefined;
-  if (!branch && !sha) return undefined;
-  const on = await run(["branch", "--show-current"]);
-  if (on.code !== 0 || (branch && on.out.trim() === branch)) return undefined;
-  const refs = [...(branch ? [`refs/heads/${branch}`, `refs/remotes/origin/${branch}`] : []), ...(sha ? [sha] : [])];
-  for (const ref of refs) {
-    if ((await run(["rev-parse", "--verify", "--quiet", `${ref}^{commit}`])).code === 0) return { name: branch ?? "", ref };
-  }
-  return undefined;
+async function resolve(target: ExecutionTarget, repo: string, head: PullHead | undefined, useBase: boolean, useNamed: boolean): Promise<Resolved> {
+  const branchName = head?.branch ?? "";
+  const sha = isSha(head?.sha) ? head.sha : "";
+  const pullBase = isSha(head?.base) ? head.base : "";
+  const frames = await section(target, repo, [
+    `hb="$1"; hs="$2"; pbase="$3"; usebase="$4"; usenamed="$5"`,
+    `bt=$(mktemp)`,
+    `g branch --show-current > "$bt" 2>/dev/null`,
+    `bc=$?`,
+    `emit branch "$bc" "$bt"`,
+    `on=$(cat -- "$bt"); rm -f -- "$bt"`,
+    `name=""; ref=""`,
+    `if [ "$usenamed" = 1 ] && { [ -n "$hb" ] || [ -n "$hs" ]; } && [ "$bc" -eq 0 ] && { [ -z "$hb" ] || [ "$on" != "$hb" ]; }; then`,
+    `  if [ -n "$hb" ]; then`,
+    `    for c in "refs/heads/$hb" "refs/remotes/origin/$hb"; do`,
+    `      if [ -z "$ref" ] && g rev-parse --verify --quiet "\${c}^{commit}" >/dev/null 2>&1; then ref="$c"; fi`,
+    `    done`,
+    `  fi`,
+    `  if [ -z "$ref" ] && [ -n "$hs" ] && g rev-parse --verify --quiet "\${hs}^{commit}" >/dev/null 2>&1; then ref="$hs"; fi`,
+    `  if [ -n "$ref" ]; then name="$hb"; fi`,
+    `fi`,
+    `base=""`,
+    `if [ "$usebase" = 1 ]; then`,
+    `  sym=$(g symbolic-ref --short refs/remotes/origin/HEAD 2>/dev/null); sc=$?`,
+    `  if [ "$sc" -eq 0 ] && [ -n "$sym" ]; then base="$sym"; else`,
+    `    for n in origin/main origin/master main master; do`,
+    `      if [ -z "$base" ] && g rev-parse --verify --quiet "\${n}^{commit}" >/dev/null 2>&1; then base="$n"; fi`,
+    `    done`,
+    `  fi`,
+    `fi`,
+    `read="\${ref:-HEAD}"`,
+    `from="HEAD"`,
+    `if [ "$usebase" = 1 ]; then`,
+    `  if [ -n "$base" ]; then mb=$(g merge-base "$base" "$read" 2>/dev/null); mc=$?; if [ "$mc" -eq 0 ] && [ -n "$mb" ]; then from="$mb"; fi; fi`,
+    `  if [ "$from" != "HEAD" ] && [ -n "$pbase" ] && { [ -n "$ref" ] || { [ -n "$hb" ] && [ "$on" = "$hb" ]; }; }; then`,
+    `    tip=$(g rev-parse --verify --quiet "\${read}^{commit}" 2>/dev/null); tc=$?`,
+    `    if [ "$tc" -eq 0 ] && [ "$tip" = "$from" ]; then`,
+    `      opened=$(g merge-base "$pbase" "$read" 2>/dev/null); oc=$?`,
+    `      if [ "$oc" -eq 0 ] && [ -n "$opened" ]; then from="$opened"; fi`,
+    `    fi`,
+    `  fi`,
+    `fi`,
+    `emitstr name 0 "$name"; emitstr ref 0 "$ref"; emitstr base 0 "$base"; emitstr from 0 "$from"`,
+  ].join("\n"), [branchName, sha, pullBase, useBase ? "1" : "0", useNamed ? "1" : "0"]);
+  const branchFrame = frames.get("branch");
+  if (!branchFrame) throw new ChangesUnavailable("git's answer was incomplete");
+  const ref = text(frames, "ref"), base = text(frames, "base");
+  return {
+    branch: branchFrame.out.toString("utf8").trim(), branchCode: branchFrame.code,
+    ...(ref ? { named: { name: text(frames, "name"), ref } } : {}),
+    ...(base ? { base } : {}),
+    from: text(frames, "from") || "HEAD",
+  };
 }
 
-/** `added` and `deleted` where a side is missing: numstat alone can't tell a new file from a changed one. */
-async function withKinds(run: Run, from: string, files: ChangedFile[]): Promise<ChangedFile[]> {
-  if (!files.length) return files;
-  const before = await run(["ls-tree", "-r", "-z", "--name-only", from, "--"]);
-  const had = new Set(before.code === 0 ? before.out.split("\0") : []);
-  return files.map((f) => (f.kind === "renamed" || had.has(f.path) ? f : { ...f, kind: "added" }));
-}
+const UNTRACKED_SHELL = [
+  `ut=$(mktemp)`,
+  `g ls-files --others --exclude-standard -z > "$ut" 2>/dev/null`,
+  `i=0`,
+  `while IFS= read -r -d '' path && [ "$i" -lt 200 ]; do`,
+  `  if [ -n "$path" ]; then`,
+  `    rec=$(mktemp)`,
+  `    printf '%s\\0' "$path" > "$rec"`,
+  `    g diff --numstat --no-index -z -- /dev/null "$repo/$path" >> "$rec" 2>/dev/null`,
+  `    emit "u:$i" 0 "$rec"`,
+  `    rm -f -- "$rec"`,
+  `    i=$((i+1))`,
+  `  fi`,
+  `done < "$ut"`,
+  `rm -f -- "$ut"`,
+].join("\n");
 
 /** Files git doesn't track yet, counted as added, with their line counts (each read once; at most 200). */
-async function untracked(run: Run, repo: string): Promise<ChangedFile[]> {
-  const r = await run(["ls-files", "--others", "--exclude-standard", "-z"]);
-  if (r.code !== 0) return [];
-  const paths = r.out.split("\0").filter(Boolean).slice(0, 200);
+function parseUntracked(frames: Frames): ChangedFile[] {
+  const rows = [...frames.entries()].flatMap(([name, frame]) => {
+    const m = /^u:(\d+)$/.exec(name);
+    return m ? [{ i: Number(m[1]), frame }] : [];
+  }).sort((a, b) => a.i - b.i);
   const out: ChangedFile[] = [];
-  for (const path of paths) {
-    const d = await run(["diff", "--numstat", "--no-index", "-z", "--", "/dev/null", posix.join(repo, path)]);
-    const f = parseNumstat(d.out)[0];
+  for (const { frame } of rows) {
+    const cut = frame.out.indexOf(0);
+    if (cut < 0) continue;
+    const path = frame.out.subarray(0, cut).toString("utf8");
+    if (!path) continue;
+    const f = parseNumstat(frame.out.subarray(cut + 1).toString("utf8"))[0];
     out.push({ path, kind: "added", added: f?.added ?? 0, removed: 0, ...(f?.binary ? { binary: true } : {}) });
   }
   return out;
 }
 
+/** `added` and `deleted` where a side is missing: numstat alone can't tell a new file from a changed one. */
+function withKinds(from: Frame, files: ChangedFile[]): ChangedFile[] {
+  const had = new Set(from.code === 0 ? from.out.toString("utf8").split("\0") : []);
+  return files.map((f) => (f.kind === "renamed" || had.has(f.path) ? f : { ...f, kind: "added" as const }));
+}
+
 /** Everything a branch holds against its base, uncommitted work included; `head` reads a pull request's head branch in place of the checkout's. */
 export async function repositoryChanges(target: ExecutionTarget, repo: { name: string; path: string }, head?: PullHead): Promise<RepositoryChanges> {
-  const run = runner(target, repo.path);
-  const branch = await run(["branch", "--show-current"]);
-  if (branch.code !== 0) throw new ChangesUnavailable(`${repo.name} can't be read now`);
-  // A clone checked out on its base's branch (say `main`) while the pull request's work sits on the head branch (in
-  // a worktree, or pushed and left) reads as nothing: its merge base with the base is itself. There the head is
-  // what is read, so the badge and the view show the pull request's changes, not the clone's empty state.
-  const named = await headBranchOf(run, head);
-  const base = await baseOf(run);
+  const res = await resolve(target, repo.path, head, true, true);
+  if (res.branchCode !== 0) throw new ChangesUnavailable(`${repo.name} can't be read now`);
+  const named = res.named;
   const read = named?.ref ?? "HEAD";
-  // The pull request's own base counts only where its head is what is read: a checkout on another branch isn't it.
-  const onPull = named || (head?.branch && branch.out.trim() === head.branch) ? head : undefined;
-  const from = await fromOf(run, base, read, onPull);
-  const log = from === read ? { code: 0, out: "" } : await run(["log", `-${COMMITS}`, LOG_FORMAT, `${from}..${read}`, "--"]);
-  const status = named ? { code: 0, out: "" } : await run(["status", "--porcelain", "-z", "--untracked-files=normal"]);
-  const numstat = await run(["diff", "--numstat", "-M", "-z", from, ...(named ? [named.ref] : []), "--"]);
-  const deleted = await run(["diff", "--name-only", "--diff-filter=D", "-z", from, ...(named ? [named.ref] : []), "--"]);
-  const gone = new Set(deleted.code === 0 ? deleted.out.split("\0") : []);
-  const tracked = (await withKinds(run, from, parseNumstat(numstat.out))).map((f) => (gone.has(f.path) ? { ...f, kind: "deleted" as const } : f));
-  const files = [...tracked, ...(named ? [] : await untracked(run, repo.path))].sort((a, b) => a.path.localeCompare(b.path));
+  const frames = await section(target, repo.path, [
+    `from="$1"; read="$2"; named="$3"`,
+    `logt=$(mktemp)`,
+    `if [ "$from" = "$read" ]; then : > "$logt"; lc=0; else g log "-${COMMITS}" "${LOG_FORMAT}" "$from..$read" -- > "$logt" 2>/dev/null; lc=$?; fi`,
+    `emit log "$lc" "$logt"; rm -f -- "$logt"`,
+    `statt=$(mktemp)`,
+    `if [ "$named" = 1 ]; then : > "$statt"; sc=0; else g status --porcelain -z --untracked-files=normal > "$statt" 2>/dev/null; sc=$?; fi`,
+    `emit status "$sc" "$statt"; rm -f -- "$statt"`,
+    `if [ "$named" = 1 ]; then`,
+    `  runf numstat diff --numstat -M -z "$from" "$read" --`,
+    `  runf deleted diff --name-only --diff-filter=D -z "$from" "$read" --`,
+    `else`,
+    `  runf numstat diff --numstat -M -z "$from" --`,
+    `  runf deleted diff --name-only --diff-filter=D -z "$from" --`,
+    `fi`,
+    `runf ls-tree ls-tree -r -z --name-only "$from" --`,
+    `if [ "$named" = 0 ]; then`,
+    ...UNTRACKED_SHELL.split("\n"),
+    `fi`,
+  ].join("\n"), [res.from, read, named ? "1" : "0"]);
+  const log = frames.get("log"), status = frames.get("status"), numstat = frames.get("numstat"), deleted = frames.get("deleted"), tree = frames.get("ls-tree");
+  if (!log || !status || !numstat || !deleted || !tree) throw new ChangesUnavailable("git's answer was incomplete");
+  const gone = new Set(deleted.code === 0 ? deleted.out.toString("utf8").split("\0") : []);
+  const tracked = withKinds(tree, parseNumstat(numstat.out.toString("utf8"))).map((f) => (gone.has(f.path) ? { ...f, kind: "deleted" as const } : f));
+  const files = [...tracked, ...(named ? [] : parseUntracked(frames))].sort((a, b) => a.path.localeCompare(b.path));
   return {
-    name: repo.name, path: repo.path, branch: named?.name ?? branch.out.trim(), ...(base ? { base } : {}),
-    commits: parseLog(log.code === 0 ? log.out : ""), uncommitted: status.code === 0 && status.out.length > 0, files,
+    name: repo.name, path: repo.path, branch: named ? named.name : res.branch, ...(res.base ? { base: res.base } : {}),
+    commits: parseLog(log.code === 0 ? log.out.toString("utf8") : ""), uncommitted: status.code === 0 && status.out.length > 0, files,
   };
 }
 
@@ -190,23 +284,32 @@ export const WORKING = "working";
 
 /** One commit's files, or the uncommitted ones. */
 export async function commitFiles(target: ExecutionTarget, repo: string, hash: string): Promise<ChangedFile[]> {
-  const run = runner(target, repo);
   if (hash === WORKING) {
-    const numstat = await run(["diff", "--numstat", "-M", "-z", "HEAD", "--"]);
+    const frames = await section(target, repo, [
+      `runf numstat diff --numstat -M -z HEAD --`,
+      `runf deleted diff --name-only --diff-filter=D -z HEAD --`,
+      `runf ls-tree ls-tree -r -z --name-only HEAD --`,
+      ...UNTRACKED_SHELL.split("\n"),
+    ].join("\n"), []);
+    const numstat = frames.get("numstat"), deleted = frames.get("deleted"), tree = frames.get("ls-tree");
+    if (!numstat || !deleted || !tree) throw new ChangesUnavailable(`${repo} can't be read now`);
     if (numstat.code !== 0) throw new ChangesUnavailable(`${repo} can't be read now`);
-    const deleted = await run(["diff", "--name-only", "--diff-filter=D", "-z", "HEAD", "--"]);
-    const gone = new Set(deleted.code === 0 ? deleted.out.split("\0") : []);
-    const tracked = (await withKinds(run, "HEAD", parseNumstat(numstat.out))).map((f) => (gone.has(f.path) ? { ...f, kind: "deleted" as const } : f));
-    return [...tracked, ...(await untracked(run, repo))].sort((a, b) => a.path.localeCompare(b.path));
+    const gone = new Set(deleted.code === 0 ? deleted.out.toString("utf8").split("\0") : []);
+    const tracked = withKinds(tree, parseNumstat(numstat.out.toString("utf8"))).map((f) => (gone.has(f.path) ? { ...f, kind: "deleted" as const } : f));
+    return [...tracked, ...parseUntracked(frames)].sort((a, b) => a.path.localeCompare(b.path));
   }
   if (!/^[0-9a-f]{7,40}$/.test(hash)) throw new ChangesUnavailable("not a commit");
-  const r = await run(["show", "--numstat", "-M", "-z", "--format=", "--diff-filter=ACDMR", hash, "--"]);
-  if (r.code !== 0) throw new ChangesUnavailable("that commit can't be read");
-  const files = parseNumstat(r.out);
-  const kinds = await run(["show", "--name-status", "-z", "--format=", "--diff-filter=AD", hash, "--"]);
+  const frames = await section(target, repo, [
+    `runf numstat show --numstat -M -z --format= --diff-filter=ACDMR "$1" --`,
+    `runf kinds show --name-status -z --format= --diff-filter=AD "$1" --`,
+  ].join("\n"), [hash]);
+  const numstat = frames.get("numstat"), kinds = frames.get("kinds");
+  if (!numstat || !kinds) throw new ChangesUnavailable("git's answer was incomplete");
+  if (numstat.code !== 0) throw new ChangesUnavailable("that commit can't be read");
+  const files = parseNumstat(numstat.out.toString("utf8"));
   const status = new Map<string, string>();
   if (kinds.code === 0) {
-    const parts = kinds.out.split("\0");
+    const parts = kinds.out.toString("utf8").split("\0");
     for (let i = 0; i + 1 < parts.length; i += 2) status.set(parts[i + 1]!, parts[i]!);
   }
   return files.map((f) => (status.get(f.path) === "A" ? { ...f, kind: "added" as const } : status.get(f.path) === "D" ? { ...f, kind: "deleted" as const } : f)).sort((a, b) => a.path.localeCompare(b.path));
@@ -218,37 +321,64 @@ const isBinary = (b: Buffer) => b.subarray(0, 8000).includes(0);
  * A file's two sides: against the base (`commit` "all": the base's version and the working tree's — or a pull
  * request's head's, when `head` names one the checkout isn't on), uncommitted (WORKING: the last commit's
  * and the working tree's) or in one commit (its parent's version and its own). A side that doesn't exist is left out.
+ * Several files share one resolution and one sandboxed run.
  */
-export async function fileSides(target: ExecutionTarget, repo: string, path: string, oldPath: string | undefined, commit: string, head?: PullHead): Promise<FileSides> {
+export async function fileSidesMany(target: ExecutionTarget, repo: string, files: FileRead[], commit: string, head?: PullHead): Promise<FileSides[]> {
   if (!target.run) throw new ChangesUnavailable("this thread's tools run where git can't be read");
-  for (const p of [path, oldPath ?? path]) if (p.startsWith("/") || p.split("/").includes("..")) throw new ChangesUnavailable("not a path in the repository");
-  const run = runner(target, repo);
-  const sideOf = async (argv: string[]): Promise<Buffer | undefined> => {
-    const r = await target.run!(argv, { timeoutMs: TIMEOUT_MS });
-    return r.code === 0 ? r.stdout : undefined;
-  };
-  const show = (ref: string, p: string) => sideOf(["git", "-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false", "-C", repo, "show", `${ref}:${p}`]);
-  let before: Buffer | undefined, after: Buffer | undefined;
+  if (!files.length) return [];
+  if (files.length > FILE_BATCH_MAX) throw new ChangesUnavailable(`at most ${FILE_BATCH_MAX} files in one read`);
+  for (const f of files) for (const p of [f.path, f.oldPath ?? f.path]) {
+    if (p.startsWith("/") || p.split("/").includes("..")) throw new ChangesUnavailable("not a path in the repository");
+  }
+  let before: string, after: string;
   if (commit === "all" || commit === WORKING) {
-    const named = commit === "all" ? await headBranchOf(run, head) : undefined;
-    if (named) {
-      // The head branch stands in for the working tree, which belongs to the branch the checkout is on.
-      before = await show(await fromOf(run, await baseOf(run), named.ref, head), oldPath ?? path);
-      after = await show(named.ref, path);
+    if (commit === WORKING) {
+      before = "HEAD"; after = "";
     } else {
-      const base = commit === "all" ? await baseOf(run) : undefined;
-      const on = head?.branch && commit === "all" ? (await run(["branch", "--show-current"])).out.trim() : "";
-      const from = await fromOf(run, base, "HEAD", on && on === head?.branch ? head : undefined);
-      before = await show(from, oldPath ?? path);
-      // A symlink reads as its target's path, as git keeps it, never as what it points at.
-      after = await sideOf(["sh", "-c", 'if [ -L "$1" ]; then readlink -- "$1"; else cat -- "$1"; fi', "sh", posix.join(repo, path)]);
+      const res = await resolve(target, repo, head, true, true);
+      before = res.from;
+      after = res.named ? res.named.ref : "";
     }
   } else {
     if (!/^[0-9a-f]{7,40}$/.test(commit)) throw new ChangesUnavailable("not a commit");
-    before = await show(`${commit}^`, oldPath ?? path);
-    after = await show(commit, path);
+    before = `${commit}^`; after = commit;
   }
-  if ((before && isBinary(before)) || (after && isBinary(after))) return { binary: true };
-  if ((before?.length ?? 0) > SIDE_LIMIT || (after?.length ?? 0) > SIDE_LIMIT) return { tooLarge: true };
-  return { ...(before ? { before: before.toString("utf8") } : {}), ...(after ? { after: after.toString("utf8") } : {}) };
+  const args = files.flatMap((f) => [f.path, f.oldPath ?? ""]);
+  const frames = await section(target, repo, [
+    `before="$1"; after="$2"; n="$3"; shift 3`,
+    `i=0`,
+    `while [ "$i" -lt "$n" ]; do`,
+    `  path="$1"; old="$2"; shift 2`,
+    `  bp="$old"; if [ -z "$bp" ]; then bp="$path"; fi`,
+    `  bt=$(mktemp)`,
+    `  g show "$before:$bp" > "$bt" 2>/dev/null`,
+    `  c=$?; emit "b:$i" "$c" "$bt"; rm -f -- "$bt"`,
+    `  at=$(mktemp)`,
+    `  if [ -n "$after" ]; then`,
+    `    g show "$after:$path" > "$at" 2>/dev/null`,
+    `    c=$?`,
+    `  elif [ -L "$repo/$path" ]; then`,
+    `    readlink -- "$repo/$path" > "$at" 2>/dev/null`,
+    `    c=$?`,
+    `  else`,
+    `    cat -- "$repo/$path" > "$at" 2>/dev/null`,
+    `    c=$?`,
+    `  fi`,
+    `  emit "a:$i" "$c" "$at"; rm -f -- "$at"`,
+    `  i=$((i+1))`,
+    `done`,
+  ].join("\n"), [before, after, String(files.length), ...args]);
+  return files.map((_, i) => {
+    const b = frames.get(`b:${i}`), a = frames.get(`a:${i}`);
+    if (!b || !a) throw new ChangesUnavailable("git's answer was incomplete");
+    const before = b.code === 0 ? b.out : undefined, after = a.code === 0 ? a.out : undefined;
+    if ((before && isBinary(before)) || (after && isBinary(after))) return { binary: true };
+    if ((before?.length ?? 0) > SIDE_LIMIT || (after?.length ?? 0) > SIDE_LIMIT) return { tooLarge: true };
+    return { ...(before ? { before: before.toString("utf8") } : {}), ...(after ? { after: after.toString("utf8") } : {}) };
+  });
+}
+
+/** One file's two sides; see `fileSidesMany`. */
+export async function fileSides(target: ExecutionTarget, repo: string, path: string, oldPath: string | undefined, commit: string, head?: PullHead): Promise<FileSides> {
+  return (await fileSidesMany(target, repo, [{ path, ...(oldPath ? { oldPath } : {}) }], commit, head))[0]!;
 }

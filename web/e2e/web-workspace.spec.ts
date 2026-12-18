@@ -1355,9 +1355,15 @@ test("a thread's branch shows as a badge that opens the changes view: files, com
     "docs/models.md": { before: "# Models\n", after: "# Models\n" },
     "web/src/Usage.tsx": { after: "export function Totals() {\n  return null;\n}\n" },
   };
+  let batches = 0;
   await page.route("**/changes", (route) => route.fulfill({ json: changes }));
   await page.route("**/changes/commit?*", (route) => route.fulfill({ json: { files: files.slice(1, 3) } }));
-  await page.route("**/changes/file?*", (route) => route.fulfill({ json: sides[new URL(route.request().url()).searchParams.get("path")!] ?? {} }));
+  await page.route("**/changes/files?*", (route) => {
+    const url = new URL(route.request().url());
+    const list = JSON.parse(url.searchParams.get("files") ?? "[]") as { path: string }[];
+    batches++;
+    route.fulfill({ json: { sides: list.map((f) => sides[f.path] ?? {}) } });
+  });
   await newThread(page, "General");
   await send(page, "Show me the branch");
   const badge = page.locator("button.badge.changes");
@@ -1378,6 +1384,9 @@ test("a thread's branch shows as a badge that opens the changes view: files, com
   await expect(dialog.locator(".cline.ins mark.ins").first()).toContainText("as input");
   await expect(dialog.getByText("docs/model.md → docs/models.md")).toBeVisible();
   await expect(dialog.getByText("No differences in the text.")).toBeVisible();
+  // The five open files' sides came in one batch, and every card is past Loading.
+  await expect(dialog.locator(".cnote", { hasText: "Loading…" })).toHaveCount(0);
+  expect(batches).toBe(1);
   // A long unchanged stretch folds, and a press shows twenty more lines of it.
   const fold = dialog.getByRole("button", { name: "26 unmodified lines" });
   await expect(fold).toBeVisible();
