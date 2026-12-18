@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
@@ -170,6 +170,21 @@ describe("databases from before the floor", () => {
   });
 });
 
+function oldFloorPool(db: Db): void {
+  db.exec(`
+    CREATE TABLE skills (
+      name TEXT NOT NULL, state TEXT NOT NULL, description TEXT NOT NULL, body TEXT NOT NULL,
+      author TEXT NOT NULL, thread TEXT, call TEXT, at TEXT NOT NULL, PRIMARY KEY (name, state)
+    );
+    CREATE INDEX skills_call ON skills(call);
+    INSERT INTO skills (name, state, description, body, author, thread, call, at)
+      VALUES ('release', 'active', 'When cutting a release.', 'Tag it.', 'user', NULL, NULL, '2026-01-01');
+    CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+    INSERT INTO meta (key, value) VALUES ('min_reader', '25');
+  `);
+  db.pragma("user_version = 25");
+}
+
 describe("skills gain a scope", () => {
   it("migrates a floor pool's skills into scoped rows, keeping each existing skill universal", () => {
     const db = scratchDb();
@@ -201,6 +216,40 @@ describe("skills gain a scope", () => {
     expect(skills.read("release", "web/p1")?.body).toBe("Do it here.");
     expect(skills.read("release")?.body).toBe("Tag it.");
     db.close();
+  });
+});
+
+describe("older pools before the scope step", () => {
+  async function adaWithOldPool(file: string, kept = false) {
+    const keyring = await freshKeyring();
+    const users = new Users(keyring);
+    const ada = await users.createUser("ada", "pw", profile("Ada"), { admin: true });
+    await users.authenticate("ada", "pw");
+    const path = join(users.userDir(ada.id), file);
+    const db = openEncrypted(path, { raw: keyring.subkey(ada.id, "pool:general") });
+    oldFloorPool(db);
+    db.close();
+    return { keyring, users, ada, path, kept };
+  }
+
+  it("migrates an older general pool before a private thread reads its skills through the read-only handle", async () => {
+    const { keyring, users, ada } = await adaWithOldPool("general.db");
+    const memory = new Memory(keyring, users);
+    const view = memory.openThreadView(ada.id, "private");
+    try {
+      expect(view.reads[0]!.skills.visible().map((k) => [k.name, k.body])).toEqual([["release", "Tag it."]]);
+      expect(view.reads[0]!.skills.read("release")).toMatchObject({ name: "release", body: "Tag it." });
+      expect(view.reads[0]!.skills.read("release")?.project).toBeUndefined();
+    } finally { view.close(); }
+  });
+
+  it("migrates a kept older pool before carrySkills reads its active skills", async () => {
+    const { keyring, users, ada, path } = await adaWithOldPool("general.keep.db");
+    const memory = new Memory(keyring, users);
+    memory.carrySkills(ada.id);
+    const view = memory.openThreadView(ada.id, "general");
+    try { expect(view.own.skills.read("release")?.body).toBe("Tag it."); } finally { view.close(); }
+    expect(existsSync(path)).toBe(false);
   });
 });
 

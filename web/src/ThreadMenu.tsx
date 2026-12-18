@@ -228,7 +228,7 @@ export function ThreadMenu({ at, userId, route, groups, onGroups, onChange, onTo
       <ConfirmDialog title="Delete this thread?" danger confirm="Delete" onCancel={onClose} onConfirm={([keep, kids]) => void forget(!!kids, !!keep)}
         error={error} working={deleting && { title: `Deleting ${t.title || "this thread"}`, body: <DeleteProgress now={deleting} /> }}
         sentence={([keep]) => keep
-          ? `Its messages are deleted. Memories and universal skills learned from it stay; project skills are deleted. This can't be undone.`
+          ? `Its messages are deleted. Memories and universal skills learned from it stay; ${t.project ? "project skills are deleted" : "project skills it saved are deleted"}. This can't be undone.`
           : `Its messages, memories learned only from it, and skills it saved are deleted. This can't be undone.`}
         options={[{ label: "Keep memories", ticked: false }, ...(children > 0 ? [{ label: `Also delete its ${children === 1 ? "child thread" : `${children} child threads`}`, ticked: true }] : [])]} />
     );

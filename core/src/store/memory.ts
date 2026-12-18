@@ -8,7 +8,7 @@ import type { Pool } from "../types.ts";
 import type { Users } from "../users.ts";
 import { PoolReader, PoolStore, type Areas, type Hit, type Item, type SearchOptions, type StoredEntry } from "./pool.ts";
 import { kindOf, splitId } from "./refs.ts";
-import { checkReadable, migrate } from "../migrations.ts";
+import { checkReadable, migrate, SCHEMA, schemaOf } from "../migrations.ts";
 import { SkillLibrary, type Skill } from "../skills.ts";
 import { watchVectors } from "./vector-cache.ts";
 
@@ -80,6 +80,7 @@ export class Memory {
       const kept = openEncrypted(path, { raw: this.keyring.subkey(userId, `pool:${pool}`) });
       let skills: Skill[] = [];
       try {
+        migrate(kept, "pool");
         if (kept.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'skills'").get()) skills = new SkillLibrary(kept, pool).active();
       } finally { kept.close(); }
       const view = this.openThreadView(userId, pool);
@@ -113,9 +114,25 @@ export class Memory {
       try { migrate(made, "pool"); } finally { made.close(); }
     }
     if (readonly) {
-      const db = openEncrypted(path, key, { readonly: true });
-      try { checkReadable(db, "pool"); } catch (err) { db.close(); throw err; }
-      return db;
+      let db: Db | undefined;
+      try {
+        db = openEncrypted(path, key, { readonly: true });
+        checkReadable(db, "pool");
+        // A read-only handle never migrates, but a pool opened at an older schema must be brought up before a
+        // private thread reads its skills or pages (the writable path migrates; this cross-pool reader must too).
+        if (schemaOf(db).version < SCHEMA.pool) {
+          db.close();
+          db = undefined;
+          const write = openEncrypted(path, key);
+          try { migrate(write, "pool"); } finally { write.close(); }
+          db = openEncrypted(path, key, { readonly: true });
+          checkReadable(db, "pool");
+        }
+        return db;
+      } catch (err) {
+        try { db?.close(); } catch { /* already closed */ }
+        throw err;
+      }
     }
     const db = openEncrypted(path, key);
     try {

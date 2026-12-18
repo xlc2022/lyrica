@@ -131,7 +131,7 @@ export class SkillLibrary {
   put(input: unknown): ListedSkill {
     const draft = checkSkill(input);
     return this.db.transaction((): ListedSkill => {
-      this.limit(draft.name);
+      this.cap("name = @name AND project = ''", { name: draft.name }, 1);
       this.db.prepare("DELETE FROM skills WHERE name = ? AND state IN ('active', 'waiting') AND project = ''").run(draft.name);
       return { ...this.insert({ ...draft, pool: this.pool, state: "active", author: "user", at: this.now().toISOString() }), state: "active" };
     })();
@@ -145,7 +145,7 @@ export class SkillLibrary {
     const draft = checkSkill(input);
     if (project && !this.hasProject(project)) throw new Error(`${project} isn't a project`);
     return this.db.transaction(() => {
-      this.limit(draft.name);
+      this.cap("name = @name AND state = 'waiting'", { name: draft.name }, 1);
       this.db.prepare("DELETE FROM skills WHERE name = ? AND state = 'waiting'").run(draft.name);
       return this.insert({ ...draft, pool: this.pool, state: "waiting", author: "lyrica", thread, call, at: this.now().toISOString(), ...(project ? { project } : {}) });
     })();
@@ -170,6 +170,7 @@ export class SkillLibrary {
         if (scope === "project") throw new Error("This skill is not from a project thread.");
         if (scope === "universal") target = "";
       }
+      this.cap("name = @name AND state = 'active' AND project = @project", { name, project: target }, 0);
       this.db.prepare("DELETE FROM skills WHERE name = ? AND state = 'active' AND project = ?").run(name, target);
       this.db.prepare("UPDATE skills SET state = 'active', project = ? WHERE name = ? AND state = 'waiting'").run(target, name);
       return this.toSkill(this.db.prepare("SELECT * FROM skills WHERE name = ? AND state = 'active' AND project = ?").get(name, target) as Row);
@@ -216,7 +217,7 @@ export class SkillLibrary {
         const suffix = `-${n}`;
         name = `${draft.name.slice(0, SKILL_LIMITS.name - suffix.length).replace(/-+$/, "")}${suffix}`;
       }
-      this.limit(name);
+      this.cap("0", {}, 1);
       this.db.prepare("DELETE FROM skills WHERE name = ? AND state = 'declined' AND project = ?").run(name, scope);
       this.insert({ ...draft, name, pool: this.pool, state: "active", author: "user", at: this.now().toISOString(), ...(project ? { project } : {}) });
       return { name, duplicate: false };
@@ -228,9 +229,13 @@ export class SkillLibrary {
     this.db.prepare("DELETE FROM skills WHERE name = ?").run(name);
   }
 
-  private limit(name: string): void {
-    const { n } = this.db.prepare("SELECT count(*) AS n FROM skills WHERE state IN ('active', 'waiting') AND name != ?").get(name) as { n: number };
-    if (n >= SKILL_LIMITS.library) throw new Error(`A pool holds at most ${SKILL_LIMITS.library} skills: remove one first.`);
+  /**
+   * Checks the pool's cap (active and waiting skills together) after removing only the rows `exclude` names and
+   * adding `add` rows. Other scopes of the same name still count.
+   */
+  private cap(exclude: string, params: Record<string, string>, add: number): void {
+    const { n } = this.db.prepare(`SELECT count(*) AS n FROM skills WHERE state IN ('active', 'waiting') AND NOT (${exclude})`).get(params) as { n: number };
+    if (n + add > SKILL_LIMITS.library) throw new Error(`A pool holds at most ${SKILL_LIMITS.library} skills: remove one first.`);
   }
 
   private insert(s: Skill): Skill {

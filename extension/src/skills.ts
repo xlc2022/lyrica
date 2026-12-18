@@ -98,7 +98,7 @@ const text = (t: string) => ({ content: [{ type: "text" as const, text: t }], de
 export const SKILL_TOOL_TEXT = {
   description: "Save a skill: a procedure for a job that comes up again. Saving a name replaces that skill in the same scope.",
   snippet: "save a reusable procedure as a skill",
-  guideline: "Save a skill with save_skill after a job you'll do again worked, or when asked to remember how to do something: the steps that worked, no credentials and no facts of the person (those are notes). In a project thread the person chooses whether it applies to that project or to every thread.",
+  guideline: "Save a skill with save_skill after a job you'll do again worked, or when asked to remember how to do something: the steps that worked, no credentials and no facts about the person (those are notes). In a project thread the person chooses whether it applies to that project or to every thread.",
   name: "Lowercase words joined by -, such as render-check.",
   when: `One line, at most ${SKILL_LIMITS.description} characters: when to use it.`,
   body: `The steps in Markdown, at most ${SKILL_LIMITS.body} characters.`,

@@ -88,6 +88,21 @@ describe("skills", () => {
     s.put(draft("one-more"));
   });
 
+  it("hold at most 100 skills per pool across scopes and refuse a new one when full", () => {
+    const { db, skills: s } = library();
+    project(db, "web/p1");
+    for (let i = 0; i < 99; i++) s.put(draft(`s${i}`));
+    s.propose(draft("x"), "web/t1", "call-x", "web/p1");
+    s.approve("x", "project");
+    expect(s.active().length).toBe(100);
+    expect(() => s.put(draft("x"))).toThrow(/at most 100/);
+    expect(() => s.propose(draft("y"), "web/t2", "call-y")).toThrow(/at most 100/);
+    expect(() => s.importSkill(draft("y"))).toThrow(/at most 100/);
+    s.remove("x");
+    s.put(draft("x"));
+    expect(s.active().filter((k) => k.name === "x")).toMatchObject([{ name: "x", pool: "general" }]);
+  });
+
   it("restore after a wipe keeps universal skills and drops project skills", () => {
     const from = library();
     project(from.db, "web/p1");

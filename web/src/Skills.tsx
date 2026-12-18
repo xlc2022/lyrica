@@ -28,7 +28,7 @@ export function SkillsSection({ ctx }: { ctx: ShellContext }) {
   const act = (fn: () => Promise<Skills>) => run(async () => page.set(await fn()));
   const saveScope = (s: SkillInfo, scope: "project" | "universal") => act(() => post<Skills>(`${skillPath(userId, s)}/approve`, { scope }));
   return (
-    <Section title="Skills" hint={`Procedures for recurring jobs. Universal skills are in every thread's context; a project skill only in its project's threads; the steps are read when a job calls for them.`}>
+    <Section title="Skills" hint={`Procedures for recurring jobs. Universal skills are in the context of every thread in their pool; a project skill only in its project's threads; the steps are read when a job calls for them.`}>
       <ErrorText error={page.error || error} />
       {page.data && !page.data.skills.length && <p className="muted">No skills yet.</p>}
       <ul className="list">
@@ -136,7 +136,7 @@ function ImportSkills({ userId, onImported, onDone }: { userId: string; onImport
         setPending(undefined);
         onImported();
       })}
-      sentence={`These skills belong to a project that isn't in this pool, so they are dropped and will not be imported: ${pending.dropped.map((d) => d.name).join(", ")}.`} />}
+      sentence={`These skills belong to a project that isn't in their target pool, so they are dropped and will not be imported: ${pending.dropped.map((d) => d.name).join(", ")}.`} />}
     </>
   );
 }
@@ -160,7 +160,7 @@ function Steps({ id, body }: { id: string; body: string }) {
 }
 
 function SkillHead({ skill: s }: { skill: SkillInfo }) {
-  const scope = s.project ? `Project · ${s.projectTitle ?? "Untitled project"}` : "Universal";
+  const scope = s.project ? `Project · ${s.projectTitle ?? "New project"}` : "Universal";
   return (
     <div className="row skill-head">
       <b className="mono">{s.name}</b>
@@ -220,7 +220,7 @@ export function SkillCard({ args, call, userId }: { args: unknown; call: string;
     <div className={waiting ? "permission skill-card" : "subagent delivered skill-card"} role="group" aria-label={`Skill ${a.name}`} {...(waiting ? { "data-pending": "Skill" } : {})}>
       <div className="sub-head">
         <b>New skill</b><span className="mono">{a.name}</span>
-        {waiting && skill?.project && <span className="muted small">Project · {skill.projectTitle ?? "Untitled project"}</span>}
+        {waiting && skill?.project && <span className="muted small">Project · {skill.projectTitle ?? "New project"}</span>}
         {outcome && <span className="status-word"><span className={`dot ${skill?.state === "active" ? "up" : "down"}`} aria-hidden="true" />{outcome}</span>}
       </div>
       {a.description && <p>{a.description}</p>}

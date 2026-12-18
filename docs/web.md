@@ -1177,7 +1177,7 @@ or `…/panel/t/<pool>/<project-thread>/threads`. A project's threads list is
   and Cancel (`POST …/skills`); its ⋯ holds **Export all** (`POST …/skills/export`,
   the file made in the browser from the response) and **Import…** (Choose files…,
   Pool, Import and Cancel; `POST …/skills/import/check` first, and when it drops
-  project skills whose project isn't in the pool, a **ConfirmDialog** "Project
+  project skills whose project isn't in their target pool, a **ConfirmDialog** "Project
   skills won't be imported?" names them before `POST …/skills/import`, then a
   status line and Done). Empty: "No skills yet." In the conversation, the
   `save_skill` call is a card (`SkillCard`): **New skill**, the name in mono, the
