@@ -5,7 +5,7 @@ import { autoNames } from "./auto-name.ts";
 import { randomUUID } from "node:crypto";
 import {
   ANSWER, CLOUD_IMAGE_PROVIDERS, Locked, recentWorkAllowed, WELCOME_LIMITS, describe, AuthError, isPlan, type PlanKind, WrongPassword, isEmoji, WORKDIR, CAPABILITIES, FilesRefused, checkTask, isRestricted, THINKING_LEVELS, publicKeyOf, authorizedKeysLine, proxmoxAddress, CloudModelForbidden, FROM_PARENT, NoModel, WAKEUP, ROUTINE, WATCHING, PRONOUN_PRESETS, projectSlug,
-  citationsIn, exportMemories, exportSkills, importSkills, firstLine, GIT_KINDS, kindOf, mcpCommand, mcpCommandLine, mcpEnv, mcpLimit, mcpPlace, sentenceCiting, splitId, HomeFileMissing, MAX_IMAGE_BYTES, MEMORY_SORTS, type MemorySort, MEMORY_CAPS, ABOUT_USER,
+  citationsIn, exportMemories, exportSkills, importSkills, checkImport, firstLine, GIT_KINDS, kindOf, mcpCommand, mcpCommandLine, mcpEnv, mcpLimit, mcpPlace, sentenceCiting, splitId, HomeFileMissing, MAX_IMAGE_BYTES, MEMORY_SORTS, type MemorySort, MEMORY_CAPS, ABOUT_USER,
   type Author, type Column, type Endpoint, type ModelRef, type Offering, type Hit, type Item, type GitAccountConfig, type MachineConfig, type McpServerConfig, type OwnerView, type Pool, type PoolStore, type SleepItem, type SleepRunRecord, type Thread, type ThreadPref, type User,
   botChecks, setBotChecks, mullvadConfig, setMullvadConfig, searxngThroughMullvad, setSearxngThroughMullvad, searxngAddress, searxngStatus, searxngView, setSearxngAddress, kiwixAddress, kiwixArticle, kiwixPicture, kiwixStatus, setKiwixAddress, forgetKiwixBooks, modelName,
   codexSignedIn, codexSignIn, codexSignOut, type CodexBox, type CodexSignIn, serverZone, zoneOf, imageTask,
@@ -4017,8 +4017,9 @@ function pushInfo(d: Lyricad, user: User): Api.PushInfo {
 }
 
 /**
- * The user's skills: list, add their own, approve or decline the agent's, remove, and auto-approve. Each pool's skills live
- * in that pool's database and are reached through its view; only the pools the display shows are listed or changed.
+ * The user's skills: list, add their own, approve or decline the agent's, remove, and export or import. Each pool's
+ * skills live in that pool's database and are reached through its view; only the pools the display shows are listed or
+ * changed. A project skill names its project chat, whose title the page adds.
  */
 function skillRoutes(d: Lyricad, u: string): Route[] {
   const s = () => d.services!;
@@ -4027,10 +4028,16 @@ function skillRoutes(d: Lyricad, u: string): Route[] {
     try { return fn(view.own.skills); } finally { view.close(); }
   };
   const page = (userId: string): Api.Skills => {
-    const pools = shownPools(display(d, userId)).map((p) => inPool(userId, p, (k) => ({ skills: k.all(), declined: k.declinedCalls() })));
+    const pools = shownPools(display(d, userId)).map((p) => {
+      const view = s().memory.openThreadView(userId, p);
+      try {
+        const skills = view.own.skills.all().map((sk) => sk.project ? { ...sk, projectTitle: view.own.getThread(sk.project)?.title } : sk);
+        return { skills: skills as Api.SkillInfo[], declined: view.own.skills.declinedCalls() };
+      } finally { view.close(); }
+    });
     const skills = pools.flatMap((p) => p.skills);
-    skills.sort((a, b) => Number(b.state === "waiting") - Number(a.state === "waiting") || a.name.localeCompare(b.name) || a.pool.localeCompare(b.pool));
-    return { skills, declined: pools.flatMap((p) => p.declined), autoApprove: s().workspace.settings(userId).skillsAutoApprove() };
+    skills.sort((a, b) => Number(b.state === "waiting") - Number(a.state === "waiting") || a.name.localeCompare(b.name) || a.pool.localeCompare(b.pool) || (a.project ?? "").localeCompare(b.project ?? ""));
+    return { skills, declined: pools.flatMap((p) => p.declined) };
   };
   /** A shown pool from the path, or 404. */
   const pool = (r: Request, userId: string): Pool => {
@@ -4040,6 +4047,13 @@ function skillRoutes(d: Lyricad, u: string): Route[] {
   };
   const refused = <T>(fn: () => T, status = 400): T => {
     try { return fn(); } catch (err) { throw err instanceof HttpError ? err : new HttpError(status, (err as Error).message); }
+  };
+  const importBody = async (r: Request): Promise<{ texts: string[]; to?: Pool }> => {
+    const body = await r.json<Api.SkillsImport>();
+    if (!Array.isArray(body.files) || !body.files.length) throw new HttpError(400, "files lists the files to import");
+    const to = body.pool === undefined ? undefined : body.pool;
+    if (to !== undefined && to !== "general" && to !== "private") throw new HttpError(400, "the pool is general or private");
+    return { texts: body.files.map((f) => String(f?.text ?? "")), to };
   };
   return [
     route("GET", `${u}/skills`, (r): Api.Skills => page(d.userFor(r).id)),
@@ -4055,27 +4069,33 @@ function skillRoutes(d: Lyricad, u: string): Route[] {
       const user = d.userFor(r);
       return exportSkills(shownPools(display(d, user.id)).flatMap((p) => inPool(user.id, p, (k) => k.active())));
     }),
-    route("POST", `${u}/skills/import`, async (r): Promise<Api.SkillsImportResult> => {
+    route("POST", `${u}/skills/import/check`, async (r): Promise<Api.SkillsImportCheck> => {
       const user = d.userFor(r);
-      const body = await r.json<Api.SkillsImport>();
-      if (!Array.isArray(body.files) || !body.files.length) throw new HttpError(400, "files lists the files to import");
-      const to = body.pool === undefined ? undefined : body.pool;
-      if (to !== undefined && to !== "general" && to !== "private") throw new HttpError(400, "the pool is general or private");
+      const { texts, to } = await importBody(r);
       const o = s().memory.openOwnerView(user.id);
       try {
-        return refused(() => importSkills({ general: o.general.skills, private: o.private.skills }, body.files.map((f) => String(f?.text ?? "")), to));
+        return refused(() => checkImport({ general: o.general.skills, private: o.private.skills }, texts, to));
       } finally { o.close(); }
     }),
-    route("PUT", `${u}/skills/auto-approve`, async (r): Promise<Api.Skills> => {
+    route("POST", `${u}/skills/import`, async (r): Promise<Api.SkillsImportResult> => {
       const user = d.userFor(r);
-      const { autoApprove } = await r.json<Api.SkillsAutoApprove>();
-      if (typeof autoApprove !== "boolean") throw new HttpError(400, "autoApprove is true or false");
-      s().workspace.settings(user.id).setSkillsAutoApprove(autoApprove);
-      return page(user.id);
+      const { texts, to } = await importBody(r);
+      const o = s().memory.openOwnerView(user.id);
+      try {
+        return refused(() => importSkills({ general: o.general.skills, private: o.private.skills }, texts, to));
+      } finally { o.close(); }
     }),
-    route("POST", `${u}/skills/:pool/:name/approve`, (r): Api.Skills => {
+    route("POST", `${u}/skills/:pool/:name/approve`, async (r): Promise<Api.Skills> => {
       const user = d.userFor(r);
-      refused(() => inPool(user.id, pool(r, user.id), (k) => k.approve(r.params.name!)), 404);
+      const p = pool(r, user.id);
+      const body = await r.json<Api.SkillApprove>();
+      if (body.scope !== undefined && body.scope !== "project" && body.scope !== "universal") throw new HttpError(400, "scope is project or universal");
+      refused(() => inPool(user.id, p, (k) => {
+        const waiting = k.all().find((sk) => sk.state === "waiting" && sk.name === r.params.name);
+        if (!waiting) throw new HttpError(404, "not found");
+        if (waiting.project && body.scope === undefined) throw new HttpError(400, "Choose a project skill or a universal skill.");
+        k.approve(r.params.name!, body.scope);
+      }), 404);
       return page(user.id);
     }),
     route("POST", `${u}/skills/:pool/:name/decline`, (r): Api.Skills => {

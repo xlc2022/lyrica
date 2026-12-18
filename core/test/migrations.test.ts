@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import {
-  checkReadable, FLOOR, Keyring, Memory, migrate, MigrationFailed, MIN_READER, openEncrypted, SCHEMA, schemaOf, SchemaTooNew, SchemaTooOld, STEPS, Users, WorkspaceSettings,
+  checkReadable, FLOOR, Keyring, Memory, migrate, MigrationFailed, MIN_READER, openEncrypted, SCHEMA, schemaOf, SchemaTooNew, SchemaTooOld, SkillLibrary, STEPS, Users, WorkspaceSettings,
   type Db, type DbKind, type MigrationStep,
 } from "../src/index.ts";
 import { ARGON2, freshKeyring, KDF_ITER, profile } from "./helpers.ts";
@@ -167,6 +167,40 @@ describe("databases from before the floor", () => {
     keyring.self().pragma(`user_version = ${FLOOR.self - 1}`);
     await expect(keyring.unlockSelf("passphrase")).rejects.toBeInstanceOf(SchemaTooOld);
     await expect(keyring.unlockSelf("wrong")).rejects.toThrow("wrong password");
+  });
+});
+
+describe("skills gain a scope", () => {
+  it("migrates a floor pool's skills into scoped rows, keeping each existing skill universal", () => {
+    const db = scratchDb();
+    db.exec(`
+      CREATE TABLE skills (
+        name TEXT NOT NULL, state TEXT NOT NULL, description TEXT NOT NULL, body TEXT NOT NULL,
+        author TEXT NOT NULL, thread TEXT, call TEXT, at TEXT NOT NULL, PRIMARY KEY (name, state)
+      );
+      CREATE INDEX skills_call ON skills(call);
+      CREATE TABLE threads (id TEXT PRIMARY KEY, interface TEXT NOT NULL, project INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL);
+      INSERT INTO skills (name, state, description, body, author, thread, call, at)
+        VALUES ('release', 'active', 'When cutting a release.', 'Tag it.', 'user', NULL, NULL, '2026-01-01');
+      INSERT INTO skills (name, state, description, body, author, thread, call, at)
+        VALUES ('release', 'waiting', 'Another way.', 'Do it twice.', 'lyrica', 'web/t1', 'call-1', '2026-01-02');
+      CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+      INSERT INTO meta (key, value) VALUES ('min_reader', '25');
+    `);
+    db.pragma("user_version = 25");
+    expect(migrate(db, "pool")).toEqual({ from: 25, to: SCHEMA.pool });
+    const skills = new SkillLibrary(db, "general");
+    expect(skills.read("release")).toMatchObject({ name: "release", body: "Tag it.", author: "user", state: "active" });
+    expect(skills.read("release")?.project).toBeUndefined();
+    expect(skills.byCall("call-1")).toMatchObject({ name: "release", body: "Do it twice.", state: "waiting", author: "lyrica", thread: "web/t1" });
+    expect(skills.byCall("call-1")?.project).toBeUndefined();
+    // The new key lets a project skill share the name with the universal one.
+    db.prepare("INSERT INTO threads (id, interface, project, created_at) VALUES ('web/p1', 'web', 1, '2026-01-01')").run();
+    skills.propose({ name: "release", description: "Project way.", body: "Do it here." }, "web/p1", "call-2", "web/p1");
+    skills.approve("release", "project");
+    expect(skills.read("release", "web/p1")?.body).toBe("Do it here.");
+    expect(skills.read("release")?.body).toBe("Tag it.");
+    db.close();
   });
 });
 
