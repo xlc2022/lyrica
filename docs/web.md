@@ -1164,23 +1164,28 @@ or `…/panel/t/<pool>/<project-thread>/threads`. A project's threads list is
   Listings contain no notes. Empty: "No routines."
   **Skills** (`src/Skills.tsx`, `GET …/skills`, the pools the display
   shows), after Routines, its explanation the heading's tooltip
-  (`Section`'s `hint`): the
-  **Approve skills automatically** switch (`PUT …/skills/auto-approve`),
-  then each active or waiting skill with its name in mono, Waiting as a state, Yours
-  or the agent's name, Private when it is, its description and its steps folded under
+  (`Section`'s `hint`): each active or waiting skill with its name in mono,
+  Waiting as a state, Yours or the agent's name, **Universal** or **Project ·
+  <title>** and Private when it is, its description and its steps folded under
   **Steps** (a button with the chevron turning down while open, `--tap` tall
-  on touch). A waiting one has plain **Approve** and **Decline**
-  (`POST …/skills/:pool/:name/approve|decline`), and a declined one leaves the
-  list (`Skills.declined` keeps only its call, for its card); the others have **Remove**,
-  confirmed in place (`DELETE`). **Add skill** opens Name, When to use it and
-  Steps with Save and Cancel (`POST …/skills`); its ⋯ holds **Export all**
-  (`POST …/skills/export`, the file made in the browser from the response)
-  and **Import…** (Choose files…, Pool, Import and Cancel, then a status
-  line and Done; `POST …/skills/import`). Empty: "No skills yet." In
-  the conversation, the `save_skill` call is a card (`SkillCard`): **New
-  skill**, the name in mono, the description and the folded steps, with
-  Approve primary and Decline while it waits, and otherwise its outcome as a dot and
-  words (**Saved to skills**, **Declined**, **Replaced or removed**).
+  on touch). A waiting skill from a project thread has plain **Save project
+  skill**, **Save universal skill** and **Decline**; one outside a project has
+  plain **Approve** and **Decline** (`POST …/skills/:pool/:name/approve|decline`,
+  the scopes carrying `scope`). A declined one leaves the list (`Skills.declined`
+  keeps only its call, for its card); the others have **Remove**, confirmed in
+  place (`DELETE`). **Add skill** opens Name, When to use it and Steps with Save
+  and Cancel (`POST …/skills`); its ⋯ holds **Export all** (`POST …/skills/export`,
+  the file made in the browser from the response) and **Import…** (Choose files…,
+  Pool, Import and Cancel; `POST …/skills/import/check` first, and when it drops
+  project skills whose project isn't in their target pool, a **ConfirmDialog** "Project
+  skills won't be imported?" names them before `POST …/skills/import`, then a
+  status line and Done). Empty: "No skills yet." In the conversation, the
+  `save_skill` call is a card (`SkillCard`): **New skill**, the name in mono, the
+  description and the folded steps; a project thread's draft shows **Project ·
+  <title>**, plain **Save project skill** and **Save universal skill** and
+  **Decline** while it waits, while one outside a project has Approve primary and
+  Decline, and afterwards its outcome as a dot and words (**Saved to skills** or
+  **Saved to project skills**, **Declined**, **Replaced or removed**).
 - **Administration**, for administrators: Status (`StatusSection` in
   `Panel.tsx`, four cards: Status, Model hosts, Model calls, Memory use, in two
   `.status-col` columns inside `.status-grid` (side by side once each can be 560 px,
@@ -1266,7 +1271,7 @@ or `…/panel/t/<pool>/<project-thread>/threads`. A project's threads list is
   file now and the proposed text side by side, rendered as Markdown
   (who sent them, whether they edited them, and a confirmation when the file
   changed since), and **Reset** (`src/Wipe.tsx`): **Wipe memory…** opens a
-  dialog with its sentence, **Keep everyone's skills** (ticked; `keepSkills`), an unticked "I understand this can't be undone",
+  dialog with its sentence (project skills go with their projects), **Keep universal skills** (ticked; `keepSkills`, tooltip "Project skills go with their projects."), an unticked "I understand this can't be undone",
   **Your password**, Cancel and **Wipe memory**, enabled once both are given
   (`POST …/admin/wipe`; a 401 says "Wrong password."). When
   something was running the same dialog becomes **Stopping everything**: a
@@ -1275,7 +1280,7 @@ or `…/panel/t/<pool>/<project-thread>/threads`. A project's threads list is
   nothing runs, when it says **Everything has stopped** and **Wipe memory**
   enables again. Done, the section says "Memory wiped.". **Updates** comes last. Settings ends with
   its own **Reset**: **Wipe my memory…** opens the same dialog, "Wipe your
-  memory?", with **Keep my skills**, on `POST`/`GET …/me/wipe`, which wipes and lists only the user's
+  memory?", with **Keep universal skills**, on `POST`/`GET …/me/wipe`, which wipes and lists only the user's
   own; its stopping state is titled **Stopping your work**. The web UI uses
   the configured agent name (`agentName()` in `src/name.ts`) wherever it names
   the agent, including in the tab title. **Tailnet** (`src/Tailnet.tsx`; docs/ux.md §6 "The tailnet"): a

@@ -112,6 +112,17 @@ describe("skills", () => {
     expect(result.content[0].text).toMatch(/card for the person to approve/);
   });
 
+  it("tell the agent a project draft waits for the person to choose its scope", async () => {
+    const m = await withMemory();
+    const { tools } = load(m, {
+      index: async () => undefined,
+      read: () => undefined,
+      propose: (input, call) => ({ ...input, pool: "general", state: "waiting", author: "lyrica", project: "web/garden", call, at: "" } as Skill),
+    });
+    const result = await tools.get("save_skill")!.execute("call-project", { name: "water-beds", description: "When the beds are dry.", body: "Water them." });
+    expect(result.content[0].text).toMatch(/choose its project or every thread.*approve/);
+  });
+
   it("leave the section and save_skill out without skills", async () => {
     const { turn, tools } = load(await withMemory(), undefined);
     expect((await turn()).skills).toBeUndefined();

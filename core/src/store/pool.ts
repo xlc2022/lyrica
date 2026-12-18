@@ -2163,6 +2163,16 @@ export class PoolStore extends PoolReader {
   private forgetOne(threadId: string, author: Author, opts: { children?: boolean; keepMemories?: boolean }, gone: string[]): void {
     const thread = this.mustThread(threadId);
     const keep = !!opts.keepMemories;
+    // Skills the agent saved from this thread: universal ones stay only with keepMemories (active, without links to the
+    // thread), and project-specific ones go even then. A project chat's deletion takes every skill scoped to it.
+    if (thread.project) this.db.prepare("DELETE FROM skills WHERE project = ?").run(threadId);
+    this.db.prepare("DELETE FROM skills WHERE thread = ? AND project != ''").run(threadId);
+    if (keep) {
+      this.db.prepare("DELETE FROM skills WHERE thread = ? AND project = '' AND state != 'active'").run(threadId);
+      this.db.prepare("UPDATE skills SET thread = NULL, call = NULL WHERE thread = ? AND project = ''").run(threadId);
+    } else {
+      this.db.prepare("DELETE FROM skills WHERE thread = ? AND project = ''").run(threadId);
+    }
     // A project forgotten with its threads takes its pages, the user's words on them too.
     if (thread.project && opts.children && !keep) for (const r of this.db.prepare("SELECT slug FROM pages WHERE project = ?").all(threadId) as { slug: string }[]) {
       const lines = this.linesOf(r.slug).map((l) => l.id);

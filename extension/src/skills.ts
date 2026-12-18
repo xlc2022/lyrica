@@ -88,7 +88,7 @@ export async function repoSkills(target: ExecutionTarget, checkouts: string[], c
 }
 
 export interface SkillToolOptions {
-  /** Saves the agent's draft from this call: active at once with the person's auto-approve, otherwise waiting. */
+  /** Saves the agent's draft from this call: always waiting for the person's approval. */
   propose(input: { name: string; description: string; body: string }, toolCallId: string): Skill;
 }
 
@@ -96,9 +96,9 @@ const text = (t: string) => ({ content: [{ type: "text" as const, text: t }], de
 
 /** save_skill's words in every thread's prompt and tool list, which the daemon's context headroom counts. */
 export const SKILL_TOOL_TEXT = {
-  description: "Save a skill: a procedure for a job that comes up again. Saving a name you have replaces that skill.",
+  description: "Save a skill: a procedure for a job that comes up again. Saving a name replaces that skill in the same scope.",
   snippet: "save a reusable procedure as a skill",
-  guideline: "Save a skill with save_skill after a job you'll do again worked, or when asked to remember how to do something: the steps that worked, no credentials and no facts about the person (those are notes).",
+  guideline: "Save a skill with save_skill after a job you'll do again worked, or when asked to remember how to do something: the steps that worked, no credentials and no facts about the person (those are notes). In a project thread the person chooses whether it applies to that project or to every thread.",
   name: "Lowercase words joined by -, such as render-check.",
   when: `One line, at most ${SKILL_LIMITS.description} characters: when to use it.`,
   body: `The steps in Markdown, at most ${SKILL_LIMITS.body} characters.`,
@@ -119,8 +119,8 @@ export function registerSkillTool(pi: ExtensionAPI, o: SkillToolOptions): void {
     }),
     async execute(toolCallId, params) {
       const s = o.propose(params, toolCallId);
-      return text(s.state === "active"
-        ? `Saved ${s.name}: it's in your skills now.`
+      return text(s.project
+        ? `Saved ${s.name} as a draft: it's on a card for the person to choose its project or every thread, and you can use it once they approve it.`
         : `Saved ${s.name} as a draft: it's on a card for the person to approve, and you can use it once they do.`);
     },
   });

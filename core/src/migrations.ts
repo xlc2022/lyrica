@@ -7,7 +7,7 @@ import { ARTIFACTS_SCHEMA } from "./store/artifacts.ts";
 import { OUTPUTS_SCHEMA } from "./store/outputs.ts";
 import { DREAM_READS_SCHEMA, POOL_SCHEMA, RECALLS_SCHEMA, RENAMES_SCHEMA, ROUTINES_SCHEMA, TONES_SCHEMA, VECTORS_SCHEMA, WAKEUPS_SCHEMA, WATCHES_SCHEMA } from "./store/schema.ts";
 import { CHANGES_SCHEMA } from "./workspace/changes.ts";
-import { SKILLS_SCHEMA } from "./skills.ts";
+import { SKILLS_SCHEMA, skillsTableSql } from "./skills.ts";
 import { MACHINES_SCHEMA, ORIGINS_SCHEMA, WORKSPACE_SCHEMA } from "./workspace/settings.ts";
 
 // Every encrypted database's schema history. Each database records its schema
@@ -232,6 +232,21 @@ export const STEPS: Record<DbKind, MigrationStep[]> = {
     run(db) {
       db.exec(POOL_SCHEMA + WAKEUPS_SCHEMA + ROUTINES_SCHEMA + WATCHES_SCHEMA + SKILLS_SCHEMA + VECTORS_SCHEMA + RENAMES_SCHEMA + RECALLS_SCHEMA
         + ARTIFACTS_SCHEMA + OUTPUTS_SCHEMA + TONES_SCHEMA + DREAM_READS_SCHEMA);
+    },
+  }, {
+    // Skills gain a scope (DESIGN.md, "Skills"): universal (project '') or one project chat. Adds a column and makes
+    // the key include it, so a project skill and a universal skill can share a name. Existing skills become universal.
+    version: 26,
+    run(db) {
+      const cols = db.prepare("SELECT name, pk FROM pragma_table_info('skills')").all() as { name: string; pk: number }[];
+      const key = cols.filter((c) => c.pk > 0).sort((a, b) => a.pk - b.pk).map((c) => c.name).join(",");
+      if (cols.some((c) => c.name === "project") && key === "name,state,project") return;
+      const hasProject = cols.some((c) => c.name === "project");
+      db.exec("DROP INDEX IF EXISTS skills_call");
+      db.exec(skillsTableSql("skills_scoped"));
+      db.prepare(`INSERT INTO skills_scoped (name, state, project, description, body, author, thread, call, at)
+        SELECT name, state, ${hasProject ? "project" : "''"}, description, body, author, thread, call, at FROM skills`).run();
+      db.exec("DROP TABLE skills; ALTER TABLE skills_scoped RENAME TO skills; CREATE INDEX skills_call ON skills(call);");
     },
   }],
 };

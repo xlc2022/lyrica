@@ -3026,3 +3026,72 @@ test("project memory lists visible projects and opens their own summary, lines a
   await expect(article.getByRole("list")).toContainText("pottery workshop");
   await noHorizontalScroll(page);
 });
+
+test("a project thread's proposed skill offers Save project skill and Save universal skill in the card, Notifications and Settings, and import warns before dropping it", async ({ page, baseURL }) => {
+  const userId = await enter(page, baseURL!);
+  const project = await page.evaluate(async (uid) => {
+    const r = await fetch(`/api/u/${uid}/threads`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ pool: "general", project: true, title: "Garden" }) });
+    if (!r.ok) throw new Error(`project: ${r.status}`);
+    return await r.json() as { id: string };
+  }, userId);
+  const shot = async (name: string) => {
+    if (!process.env.SCREENSHOTS) return;
+    for (const colorScheme of ["light", "dark"] as const) {
+      await page.emulateMedia({ colorScheme });
+      await page.screenshot({ path: `${process.env.SCREENSHOTS}/${name}-${page.viewportSize()!.width}-${colorScheme}.png` });
+    }
+    await page.emulateMedia({ colorScheme: null });
+  };
+  const path = `t/general/${encodeURIComponent(project.id)}`;
+  await page.goto(`/#/u/${userId}/${path}`);
+  await send(page, "skill: render-check | Before saying a scene renders. | 1. Take a screenshot.");
+  await expect(page.getByText("Saved it.")).toBeVisible();
+  const card = page.getByRole("group", { name: "Skill render-check" });
+  await expect(card).toHaveAttribute("data-pending", "Skill");
+  await expect(card).toContainText("Project · Garden");
+  await expect(card.getByRole("button", { name: "Save project skill" })).toBeVisible();
+  await expect(card.getByRole("button", { name: "Save universal skill" })).toBeVisible();
+  await expect(card.getByRole("button", { name: "Approve" })).toHaveCount(0);
+  await shot("project-skill-card");
+
+  // The other two places a project draft can be approved keep its project and both choices.
+  await page.goto(`/#/u/${userId}/notifications`);
+  const row = page.locator(".nrow").filter({ hasText: "A new skill for Garden: render-check" });
+  await expect(row).toHaveCount(1);
+  await expect(row.getByRole("button", { name: "Save project skill" })).toBeVisible();
+  await expect(row.getByRole("button", { name: "Save universal skill" })).toBeVisible();
+  await page.goto(`/#/u/${userId}/settings/skills`);
+  const section = page.getByRole("region", { name: "Skills" });
+  const waiting = section.locator(".skill").filter({ hasText: "render-check" });
+  await expect(waiting).toContainText("Project · Garden");
+  await expect(waiting.getByRole("button", { name: "Save project skill" })).toBeVisible();
+  await expect(waiting.getByRole("button", { name: "Save universal skill" })).toBeVisible();
+
+  // Saving on the card makes it the project's skill, which Settings marks as such.
+  await page.goto(`/#/u/${userId}/${path}`);
+  await card.getByRole("button", { name: "Save project skill" }).click();
+  await expect(card.getByText("Saved to project skills")).toBeVisible();
+  await expect(card.getByRole("button", { name: "Save project skill" })).toHaveCount(0);
+  await page.goto(`/#/u/${userId}/settings/skills`);
+  const active = section.locator(".skill").filter({ hasText: "render-check" });
+  await expect(active).toContainText("Project · Garden");
+  await expect(active.getByRole("button", { name: "Remove" })).toBeVisible();
+  await shot("project-skill-settings");
+
+  // Exporting carries the project; importing into Private, which has no Garden, warns that it will drop the skill.
+  await section.getByRole("button", { name: "More skill actions" }).click();
+  const saving = page.waitForEvent("download");
+  await section.getByRole("menuitem", { name: "Export all" }).click();
+  const file = await saving;
+  await section.getByRole("button", { name: "More skill actions" }).click();
+  await section.getByRole("menuitem", { name: "Import…" }).click();
+  await section.locator("form.import-skills input[type=file]").setInputFiles(await file.path());
+  await section.locator("form.import-skills select").selectOption("private");
+  await section.locator("form.import-skills").getByRole("button", { name: "Import" }).click();
+  const dialog = page.getByRole("dialog", { name: "Project skills won't be imported?" });
+  await expect(dialog).toContainText("dropped and will not be imported: render-check");
+  await dialog.getByRole("button", { name: "Import", exact: true }).click();
+  await expect(section.getByRole("status")).toHaveText("Nothing new to import · 1 skipped");
+  await section.getByRole("button", { name: "Done" }).click();
+  await noHorizontalScroll(page);
+});

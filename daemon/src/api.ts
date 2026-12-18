@@ -2612,7 +2612,7 @@ export interface NewUser { login: string; password: string; displayName: string;
 export interface AdminPassword { password: string; /** The administrator's own password, asked again. */ yourPassword: string }
 export interface AdminFlag { admin: boolean }
 /** POST /api/u/:userId/admin/wipe → WipeResult. The administrator's own password, and the ticked box. */
-export interface WipeRequest { password: string; understood: boolean; /** Keep every user's active skills (DESIGN.md, "Wiping memory"). */ keepSkills?: boolean }
+export interface WipeRequest { password: string; understood: boolean; /** Keep every user's active universal skills; project skills go with their projects (DESIGN.md, "Skills"). */ keepSkills?: boolean }
 /** Something running that a wipe waits for: whose, what kind and in which pool. No thread titles: they may be another user's. */
 export interface WipeBusy { kind: BusyItem["kind"]; user: string; pool?: Pool }
 /**
@@ -3023,8 +3023,10 @@ export interface CodexStatus { installed: boolean; signedIn: boolean; signIn?: {
 // --- Image files ---
 /** GET /api/u/:userId/threads/:pool/:threadId/file?path=… → sniffed file bytes, no-store; thread folder only. */
 /**
- * A skill in the user's library (DESIGN.md, "Skills"): the person's ("user") or the agent's ("lyrica"). The agent's waits
- * for approval unless auto-approve is on; `call` is the agent's save_skill call, whose card in `thread` shows its state.
+ * A skill in the user's library (DESIGN.md, "Skills"): the person's ("user") or the agent's ("lyrica"). The agent's always
+ * waits for approval; `call` is the agent's save_skill call, whose card in `thread` shows its state. `project` is the
+ * project chat the skill belongs to, or that a waiting draft came from; absent means universal. `projectTitle` is its
+ * title, for the screens that show it.
  */
 export interface SkillInfo {
   pool: Pool;
@@ -3033,6 +3035,8 @@ export interface SkillInfo {
   description: string;
   body: string;
   author: "user" | "lyrica";
+  project?: string;
+  projectTitle?: string;
   thread?: string;
   call?: string;
   at: string;
@@ -3041,22 +3045,29 @@ export interface SkillInfo {
  * GET /api/u/:userId/skills → Skills: the active and waiting skills. A declined draft isn't listed; `declined` holds
  * only the save_skill calls of declined drafts, so their cards can say Declined.
  */
-export interface Skills { skills: SkillInfo[]; declined: string[]; autoApprove: boolean }
-/** POST /api/u/:userId/skills: the person's own skill, active at once (400 with the reason when it doesn't fit) → SkillInfo. */
+export interface Skills { skills: SkillInfo[]; declined: string[] }
+/** POST /api/u/:userId/skills: the person's own universal skill, active at once (400 with the reason when it doesn't fit) → SkillInfo. */
 export interface SkillChange { name: string; description: string; body: string; pool?: Pool }
-/** PUT /api/u/:userId/skills/auto-approve → Skills. The agent's drafts are active at once while it is on. */
-export interface SkillsAutoApprove { autoApprove: boolean }
 /** POST /api/u/:userId/skills/export → SkillsExport: the active skills of the pools the display shows, as one Markdown file. */
 export interface SkillsExport { name: string; markdown: string; count: number }
 /**
+ * POST /api/u/:userId/skills/import/check → SkillsImportCheck: the project skills in the files whose project chat isn't in
+ * the pool they would go to, for the warning before Import.
+ */
+export interface SkillsImportCheck { dropped: { name: string }[] }
+/**
  * POST /api/u/:userId/skills/import → SkillsImportResult. Files as read in the browser (1 MiB in all), into `pool`,
  * or each skill's exported pool when left out (private when the file doesn't say). Each is the person's and active;
- * nothing is replaced: the same name with other steps takes `name-2`.
+ * a project skill keeps its project chat when that project is in the chosen pool, and is skipped otherwise. Nothing is
+ * replaced: the same name with other steps in that scope takes `name-2`.
  */
 export interface SkillsImport { files: { name?: string; text: string }[]; pool?: Pool }
-export interface SkillsImportResult { imported: { pool: Pool; name: string }[]; duplicates: number; renamed: number; skipped: number }
-// POST /api/u/:userId/skills/:pool/:name/approve and …/decline (404 when none waits) → Skills;
-// DELETE /api/u/:userId/skills/:pool/:name removes every version of it → Skills.
+export interface SkillsImportResult { imported: { pool: Pool; name: string; project?: string }[]; duplicates: number; renamed: number; skipped: number }
+/** POST /api/u/:userId/skills/:pool/:name/approve: `project` saves the draft for the project its thread was in, `universal`
+ * for every thread. A draft from a project thread must name one; outside a project the scope is absent. → Skills. */
+export interface SkillApprove { scope?: "project" | "universal" }
+// POST /api/u/:userId/skills/:pool/:name/decline (404 when none waits) → Skills;
+// DELETE /api/u/:userId/skills/:pool/:name removes every version of it in every scope → Skills.
 
 /** Routine metadata only; notes stay in the thread. */
 export interface RoutineInfo { id: number; pool: Pool; threadId: string; threadTitle: string; title?: string; description?: string; newThread: boolean; schedule: string; nextAt: string; paused: boolean }
