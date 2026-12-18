@@ -1,9 +1,13 @@
-import { Workspace } from "@lyrica/core";
+import { execFileSync, spawnSync } from "node:child_process";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { Workspace, type ExecutionTarget } from "@lyrica/core";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { apiRoutes } from "../src/routes.ts";
 import { match, statusOf, type Request } from "../src/http.ts";
 import { Lyricad } from "../src/lyricad.ts";
-import type { GitAccountInfo, Me, ThreadSettings, ThreadSummary } from "../src/api.ts";
+import type { FileSidesList, GitAccountInfo, Me, ThreadChanges, ThreadSettings, ThreadSummary } from "../src/api.ts";
 import { browser, daemon, login, runtime } from "./helpers.ts";
 
 afterEach(() => { vi.restoreAllMocks(); });
@@ -130,6 +134,53 @@ describe("lyricad's network self-test", () => {
     expect(logs.some((l) => l.startsWith("network is off"))).toBe(false);
     // A general thread has internet on by default.
     expect(d.services!.workspace.network(thread(rt.ada.id)).internet).toBe(true);
+  });
+});
+
+describe("Changes routes", () => {
+  it("read a checkout's changes and a batch of file sides through lyricad", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "changes-route-"));
+    try {
+      execFileSync("git", ["init", "-q", "-b", "main", dir]);
+      const inDir = (...args: string[]) => execFileSync("git", ["-C", dir, "-c", "user.name=Ada", "-c", "user.email=ada@example.test", ...args]).toString();
+      writeFileSync(join(dir, "a.txt"), "one\n");
+      writeFileSync(join(dir, "old.txt"), "old\n");
+      inDir("add", "-A"); inDir("commit", "-q", "-m", "Start");
+      inDir("checkout", "-q", "-b", "feature/view");
+      writeFileSync(join(dir, "a.txt"), "one\ntwo\n");
+      inDir("mv", "old.txt", "moved.txt");
+      inDir("add", "-A"); inDir("commit", "-q", "-m", "Branch");
+      let runs = 0;
+      const target = { name: "sandbox", run: async (argv: string[]) => {
+        runs++;
+        const r = spawnSync(argv[0]!, argv.slice(1), { maxBuffer: 64 * 1024 * 1024 });
+        return { code: r.status, stdout: r.stdout, stderr: r.stderr };
+      } } as unknown as ExecutionTarget;
+      vi.spyOn(Workspace.prototype, "targetFor").mockReturnValue(target);
+      vi.spyOn(Workspace.prototype, "checkouts").mockReturnValue([{ name: "garden/controller", path: dir, kind: "grant" }]);
+      const rt = await runtime();
+      homes();
+      const { base } = await daemon(rt);
+      await browser(base).post("/api/unlock", { passphrase: "passphrase" });
+      const ada = await login(base, "ada", "pw");
+      const thread = (await ada.post<ThreadSummary>(`/api/u/${rt.ada.id}/threads`, { pool: "general", title: "changes" })).body;
+      const url = `/api/u/${rt.ada.id}/threads/general/${encodeURIComponent(thread.id)}`;
+
+      const changes = await ada.get<ThreadChanges>(`${url}/changes`);
+      expect(changes.status).toBe(200);
+      expect(changes.body.repositories.map((r) => r.files.map((f) => f.path))).toEqual([["a.txt", "moved.txt"]]);
+      expect(runs).toBe(2);
+
+      runs = 0;
+      const query = encodeURIComponent(JSON.stringify([{ path: "a.txt" }, { path: "moved.txt", oldPath: "old.txt" }]));
+      const sides = await ada.get<FileSidesList>(`${url}/changes/files?repo=${encodeURIComponent(dir)}&commit=all&files=${query}`);
+      expect(sides.status).toBe(200);
+      expect(sides.body).toEqual({ sides: [{ before: "one\n", after: "one\ntwo\n" }, { before: "old\n", after: "old\n" }] });
+      expect(runs).toBe(2);
+
+      const bad = await ada.get(`${url}/changes/files?repo=${encodeURIComponent(dir)}&commit=all&files=${encodeURIComponent("{}")}`);
+      expect(bad.status).toBe(400);
+    } finally { rmSync(dir, { recursive: true, force: true }); }
   });
 });
 
