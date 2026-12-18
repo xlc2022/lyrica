@@ -3424,9 +3424,9 @@ repository also gets, from its first turn:
   a cap, and with a list of its nested instruction files. Thus the agent
   follows the rules of each repository as Claude Code and Codex do
   (decided 2026-10-20);
-- five coding guidelines. On all models but Claude, also three execution
-  guidelines: act or finish, read facts with a tool, and never invent a
-  result that a failure blocked;
+- five coding guidelines. On all models but Claude, also two execution
+  guidelines: read facts with a tool, and never invent a result that a
+  failure blocked;
 - one time in each turn, the repository branches, a maximum of ten commit
   subjects since the default base, and the cached checks of open pull
   requests.
