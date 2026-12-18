@@ -3067,7 +3067,7 @@ export interface SkillsImportResult { imported: { pool: Pool; name: string; proj
  * for every thread. A draft from a project thread must name one; outside a project the scope is absent. → Skills. */
 export interface SkillApprove { scope?: "project" | "universal" }
 // POST /api/u/:userId/skills/:pool/:name/decline (404 when none waits) → Skills;
-// DELETE /api/u/:userId/skills/:pool/:name removes every version of it → Skills.
+// DELETE /api/u/:userId/skills/:pool/:name removes every version of it in every scope → Skills.
 
 /** Routine metadata only; notes stay in the thread. */
 export interface RoutineInfo { id: number; pool: Pool; threadId: string; threadTitle: string; title?: string; description?: string; newThread: boolean; schedule: string; nextAt: string; paused: boolean }

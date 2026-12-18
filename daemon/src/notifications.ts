@@ -173,7 +173,7 @@ function collect(d: Lyricad, user: User, show: Api.Display): Api.Notification[] 
     for (const sk of pools.flatMap((p) => o[p].skills.all())) {
       if (sk.state !== "waiting") continue;
       const path = `${u}/skills/${sk.pool}/${encodeURIComponent(sk.name)}`;
-      const projectTitle = sk.project ? (o[sk.pool].getThread(sk.project)?.title || "Project") : undefined;
+      const projectTitle = sk.project ? (o[sk.pool].getThread(sk.project)?.title || "New project") : undefined;
       out.push({
         id: `skill:${sk.pool}/${sk.name}`, type: "suggestion",
         title: projectTitle ? `A new skill for ${projectTitle}: ${sk.name}` : `A new skill: ${sk.name}`, detail: sk.description.slice(0, DETAIL),

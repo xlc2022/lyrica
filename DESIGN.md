@@ -3552,7 +3552,7 @@ comes from the built-in skills, a granted repository's `.claude/skills` or
   thread goes with the thread unless **Keep memories** is selected; then it
   stays active without a link to the thread. A project skill goes when its
   project is deleted, even with Keep memories, or when its own thread is
-  deleted. A wipe removes skills with its pools; with **Keep skills** it
+  deleted. A wipe removes skills with its pools; with **Keep universal skills** it
   carries active universal skills into the fresh pools and drops project
   skills.
 - **Export and import.** Settings → Skills exports the active skills of
