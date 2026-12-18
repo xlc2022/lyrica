@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import type { CallInfo, DownloadHistory, HostDownload, HistoryPage, MemoryDetail, MemoryHistory, MemoryHit, SleepOverview, SleepRunInfo } from "../src/api.ts";
+import type { CallInfo, DownloadHistory, HostDownload, HistoryPage, MemoryDetail, MemoryHistory, MemoryHit, MemoryProject, SleepOverview, SleepRunInfo } from "../src/api.ts";
 import { Memory, Models, Users } from "@lyrica/core";
 import { freshKeyring, profile } from "../../core/test/helpers.ts";
 import { HttpError, match, statusOf, type Request } from "../src/http.ts";
@@ -47,6 +47,45 @@ async function setup() {
 }
 
 describe("server-side history", () => {
+  it("indexes the owner's logged projects and counts their pages without exposing hidden memory", async () => {
+    const s = await setup();
+    const view = s.d.services!.memory.openOwnerView(s.rt.ada.id);
+    const author = `user:${s.rt.ada.id}` as const;
+    try {
+      for (const pool of ["general", "private"] as const) {
+        const store = view[pool];
+        const project = store.createThread({ interface: "web", title: "Boat", project: true }).id;
+        const main = store.mainPage(project, author);
+        store.editPage(main, { summary: `The ${pool} boat` }, author);
+        store.addLine(main, "Sail on Sunday", { author });
+        const other = store.createPage({ title: "Hull", summary: "Materials", project }, author);
+        store.addLine(other, "Use cedar planks", { author });
+        store.createPage({ title: "Outside", summary: "Outside projects" }, author);
+        const quiet = store.createThread({ interface: "web", project: true, unlogged: true });
+        store.mainPage(quiet.id, author);
+        const hidden = store.createThread({ interface: "web", title: "Hidden", project: true });
+        store.setHidden(hidden.id, true);
+      }
+    } finally { view.close(); }
+    const path = `${s.u}/memory/projects`;
+    const both = (await s.ada.get<MemoryProject[]>(path)).body;
+    expect(both).toHaveLength(2);
+    for (const p of both) {
+      expect(p.main).toMatchObject({ title: "Boat", summary: `The ${p.pool} boat`, lines: 1 });
+      expect(p.pages).toMatchObject([{ title: "Hull", summary: "Materials", lines: 1 }]);
+      expect(p.updatedAt).toBe(p.pages[0]!.updatedAt);
+      expect(p.lines).toBe(2);
+    }
+    expect(JSON.stringify(both)).not.toContain("cedar");
+    await s.ada.patch(`${s.u}/me/display`, { showPrivate: false });
+    const shown = (await s.ada.get<MemoryProject[]>(`${path}?q=cedar&all=1`)).body;
+    expect(shown).toMatchObject([{ pool: "general", match: { snippet: expect.stringContaining("cedar") } }]);
+    expect(shown[0]!.match!.page).toBe(shown[0]!.pages[0]!.id);
+    await s.ada.patch(`${s.u}/me/display`, { showHidden: true });
+    const withHidden = (await s.ada.get<MemoryProject[]>(path)).body;
+    expect(withHidden.find((p) => p.name === "Hidden")?.main).toMatchObject({ unsaved: true, lines: 0 });
+  });
+
   it("pages sleep metadata across pools, searches before counting, and excludes hidden pools", async () => {
     const s = await setup();
     for (const pool of ["general", "private"] as const) {

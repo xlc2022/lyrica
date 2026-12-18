@@ -3607,12 +3607,15 @@ their lines, WAKE, journal) in a memory browser in the web UI.
 **The browser reads as a notebook** (2026-10-11, after Obsidian;
 docs/memory.md, "The memory browser"; docs/ux.md, "A user's memory"):
 
-- **Scope.** The browser shows one scope: General, Private or one
-  project. A project's memory is never mixed with memory outside it.
-- **Browse pane.** A browse pane lists memory by layer (Pages, WAKE,
-  Journal; a project has pages only), with search above it. Thus the user
-  can read memory without a search. The page each prompt of the scope
-  holds whole is listed first, under Always read.
+- **Scope.** General and Private show each pool's memory outside
+  projects. Projects lists the visible projects in both pools, with a
+  lock on private projects. Opening a page keeps its own scope.
+- **Browse pane.** In a pool, search sits above Pages, WAKE and Journal.
+  Under Pages, the page about the user comes first under Always read.
+  In Projects, the list shows summaries and page and line counts.
+  The reader shows the selected project's summary, the lines every
+  conversation in it receives, then links to its other pages.
+  On a phone the reader takes the place of the list.
 - **Links.** In the text of a page, a page link reads as the title of the
   page. The source of a line reads as a small dated source mark. A thread
   citation reads as the title of the thread. Each shows a preview on hover
