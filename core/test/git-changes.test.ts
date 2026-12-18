@@ -5,7 +5,7 @@ import { mkdtempSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
-import { commitFiles, fileSides, parseLog, parseNumstat, repositoryChanges, WORKING, type ExecutionTarget } from "../src/index.ts";
+import { commitFiles, fileSides, fileSidesMany, parseLog, parseNumstat, repositoryChanges, WORKING, type ExecutionTarget } from "../src/index.ts";
 
 const local = { name: "sandbox", run: async (argv: string[]) => {
   const r = spawnSync(argv[0]!, argv.slice(1), { maxBuffer: 64 * 1024 * 1024 });
@@ -96,6 +96,10 @@ describe("the changes a thread made", () => {
     expect(pull.files.map((f) => [f.path, f.kind, f.added, f.removed])).toEqual([["a.txt", "modified", 1, 0], ["sort.ts", "added", 1, 0]]);
 
     expect(await fileSides(local, sub, "a.txt", undefined, "all", head)).toEqual({ before: "one\n", after: "one\ntwo changed\n" });
+    expect(await fileSidesMany(local, sub, [{ path: "a.txt" }, { path: "sort.ts" }], "all", head)).toEqual([
+      { before: "one\n", after: "one\ntwo changed\n" },
+      { after: "export const byName = (a: string, b: string) => a.localeCompare(b);\n" },
+    ]);
     // The working tree stays the checked-out branch's: "all" reads the head branch, WORKING still reads the
     // local commit and the working tree, even with the pull request's head branch off the checkout.
     writeFileSync(join(sub, "a.txt"), "one\ntwo\nlocal edit\n");
@@ -136,6 +140,45 @@ describe("the changes a thread made", () => {
     expect(await fileSides(local, sub, "a.txt", undefined, "all", { ...head, base: openedOn })).toEqual({ before: "one\n", after: "one\ntwo changed\n" });
     inSub("checkout", "-q", "main");
     expect((await repositoryChanges(local, { name: "garden/controller", path: sub }, { branch: "feature/other", sha: "0".repeat(40), base: openedOn })).files).toEqual([]);
+  });
+
+  it("reads a checkout's changes and several files' sides in two sandbox runs, not one per git command", async () => {
+    const sub = join(dir, "batch");
+    execFileSync("git", ["init", "-q", "-b", "main", sub]);
+    const inSub = (...args: string[]) => execFileSync("git", ["-C", sub, "-c", "user.name=Ada", "-c", "user.email=ada@example.test", ...args]).toString();
+    writeFileSync(join(sub, "a.txt"), "one\ntwo\n");
+    writeFileSync(join(sub, "old.txt"), "old\n");
+    inSub("add", "-A"); inSub("commit", "-q", "-m", "Start");
+    inSub("checkout", "-q", "-b", "feature/batch");
+    writeFileSync(join(sub, "a.txt"), "one\ntwo changed\nthree\n");
+    writeFileSync(join(sub, "new.txt"), "fresh\n");
+    writeFileSync(join(sub, "pic.png"), Buffer.from([0x89, 0x50, 0x4e, 0x47, 0, 1, 2]));
+    inSub("mv", "old.txt", "moved.txt");
+    inSub("add", "-A"); inSub("commit", "-q", "-m", "Batch");
+    let runs = 0;
+    const counting = { name: "sandbox", run: async (argv: string[]) => {
+      runs++;
+      const r = spawnSync(argv[0]!, argv.slice(1), { maxBuffer: 64 * 1024 * 1024 });
+      return { code: r.status, stdout: r.stdout, stderr: r.stderr };
+    } } as unknown as ExecutionTarget;
+
+    const changes = await repositoryChanges(counting, { name: "garden/controller", path: sub });
+    expect(runs).toBe(2);
+    expect(changes.files.map((f) => [f.path, f.kind, f.added, f.removed])).toEqual([
+      ["a.txt", "modified", 2, 1], ["moved.txt", "renamed", 0, 0], ["new.txt", "added", 1, 0], ["pic.png", "added", 0, 0],
+    ]);
+    runs = 0;
+    const sides = await fileSidesMany(counting, sub, [{ path: "a.txt" }, { path: "moved.txt", oldPath: "old.txt" }, { path: "new.txt" }, { path: "pic.png" }], "all");
+    expect(runs).toBe(2);
+    expect(sides).toEqual([
+      { before: "one\ntwo\n", after: "one\ntwo changed\nthree\n" },
+      { before: "old\n", after: "old\n" },
+      { after: "fresh\n" },
+      { binary: true },
+    ]);
+    runs = 0;
+    expect(await fileSidesMany(counting, sub, [{ path: "a.txt" }], changes.commits[0]!.hash)).toEqual([{ before: "one\ntwo\n", after: "one\ntwo changed\nthree\n" }]);
+    expect(runs).toBe(1);
   });
 
   it("parses numstat with renames and binaries, and the log format", () => {
