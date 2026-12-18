@@ -2295,9 +2295,10 @@ system with the module on. Only x86_64-linux.
   host's updater takes only a whole commit on `main`); `LYRICA_BUILD` and
   the version shown stay its first 12 characters.
 - **Sandboxes.** NixOS has no `/usr` to share. The module sets
-  `LYRICA_SANDBOX_TOOLS` to one directory of `sandboxPackages`
-  (`nix/sandbox-tools.nix`: a shell, the usual command-line tools, git,
-  OpenSSH, OpenSSL, curl, jq, ripgrep, file, bc, xxd, zip, tree, fd, sqlite3, yq,
+  `LYRICA_SANDBOX_TOOLS` to one directory of the main outputs of
+  `sandboxPackages` (its `bin` output, else `out`; `nix/sandbox-tools.nix`:
+  a shell, the usual command-line tools, git, OpenSSH, OpenSSL, curl, jq,
+  ripgrep, file, bc, xxd, zip, tree, fd, sqlite3, yq,
   pdftotext, rsync, wget, lsof, strace, pandoc, Python with beautifulsoup4, lxml,
   requests, html5lib and PyYAML, and for the `pdf` skill qpdf, Tesseract
   (English, Simplified and Traditional Chinese and orientation only, from the

@@ -169,7 +169,9 @@ in {
       default = import ./sandbox-tools.nix pkgs;
       defaultText = lib.literalMD "a shell, the usual command-line tools, git, curl, Python, Chromium and fonts, build tools (make, gcc, clang with libclang, the Rust toolchain, CMake, pkg-config), and bubblewrap, passt and nftables";
       description = ''
-        The tools the sandboxes have, mounted as their /usr. Add to it with
+        The tools the sandboxes have, mounted as their /usr. The tools directory
+        links each package's main output (its `bin` output, else `out`), not
+        its separate man or doc outputs. Add to it with
         `services.lyrica.sandboxPackages = options.services.lyrica.sandboxPackages.default ++ [ … ];`.
         bubblewrap, passt, nftables, bash, coreutils and util-linux must stay:
         lyricad and its self-test use them. The sandboxes see only these
