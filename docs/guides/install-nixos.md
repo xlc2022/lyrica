@@ -136,11 +136,14 @@ No output is expected. If networking is disabled, see
 | `localClient.enable` | off | Install the program loader and libraries for [Lyrica Local](local-client.md#on-nixos). |
 
 - **`sandboxPackages`.** The module builds a single tools directory
-  from this list for the sandbox. By default, the list includes git,
-  gh, tea, Node 24, Codex, and the build tools: make, gcc, clang with
-  libclang, the Rust toolchain (rustc, cargo, rustfmt, clippy), CMake and
-  pkg-config. Add packages to the list for more tools. Codex is the version
-  in nixpkgs, not the version that install.sh pins.
+  from this list for the sandbox, linking each package's main output (its
+  `bin` output, else `out`) and not its separate man or doc outputs. No store
+  path in the tools closure is a symlink; Chromium's wrapper points at the
+  browser's `sandbox` directory output. By default, the list includes git,
+  gh, tea, Node 24, Codex, and the build
+  tools: make, gcc, clang with libclang, the Rust toolchain (rustc, cargo,
+  rustfmt, clippy), CMake and pkg-config. Add packages to the list for more
+  tools. Codex is the version in nixpkgs, not the version that install.sh pins.
 - **`claudeCodePackage`.** The module gives this package to `lyricad`
   through `LYRICA_CLAUDE_CODE`. The package is unfree, but the module
   allows it explicitly. A system-wide `allowUnfree` setting is unnecessary.

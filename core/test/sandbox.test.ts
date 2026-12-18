@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { createServer as createHttpServer } from "node:http";
 import { connect as connectTcp, createServer, type Server } from "node:net";
 import { lookup } from "node:dns/promises";
@@ -687,6 +687,29 @@ describe.skipIf(!runnable || !nixTools)("the sandbox with the NixOS tools", () =
     const own = process.env.LYRICA_SANDBOX_CLOSURE!.split("/").slice(0, 4).join("/");
     expect((await sh(`ls ${own}`)).code).not.toBe(0);
     expect((await sh("ls /usr/bin/bash")).code).toBe(0);
+  });
+
+  it("starts over a pool's Nix store that already holds its closure's store paths", async () => {
+    const closure = readFileSync(process.env.LYRICA_SANDBOX_CLOSURE!, "utf8").split("\n").filter(Boolean);
+    // No store path in the tools closure is a symlink: a pool build can already
+    // hold the same store path, and bubblewrap refuses to mount onto a symlink
+    // destination.
+    expect(closure.filter((c) => lstatSync(c).isSymbolicLink())).toEqual([]);
+    const dir = p("pool-store");
+    mkdirSync(join(dir, "store"), { recursive: true });
+    // The pool's Nix store holds store paths a nix build in the pool realized;
+    // the closure is mounted over them read-only, and the sandbox has to start.
+    for (const c of closure) {
+      const dest = join(dir, "store", c.slice("/nix/store/".length));
+      if (statSync(c).isDirectory()) mkdirSync(dest);
+      else writeFileSync(dest, readFileSync(c));
+    }
+    const tools = findNix({ tools: nixTools!, closure: process.env.LYRICA_SANDBOX_CLOSURE!, paths: closure, prefix: p("prefix") })!;
+    const sandbox = new Sandbox({ workdir: p("work"), grants: grants(), network: OFF, self: [], nix: { dir, tools, seeding: true } });
+    // Into a file: the listing is longer than the output a command may show.
+    const r = await sh("ls /nix/store > /workspace/store.txt", sandbox);
+    if (r.code !== 0) throw new Error(`the sandbox didn't start: ${r.out.trim()}`);
+    expect(readFileSync(p("work", "store.txt"), "utf8").split("\n").filter(Boolean).sort()).toEqual(closure.map((c) => c.slice("/nix/store/".length)).sort());
   });
 
   it("has the Rust toolchain, CMake, clang with libclang and pkg-config", async () => {

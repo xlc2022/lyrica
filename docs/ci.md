@@ -59,7 +59,8 @@ the repository: Actions, Runners, New self-hosted runner.
   installed on the VM between runs.
 - It then runs `nix flake check` and the sandbox tests in "the sandbox with
   the NixOS tools", which need the NixOS sandbox tools and closure
-  (docs/daemon.md "On NixOS"). These check that a sandbox sees only the closure
+  (docs/daemon.md "On NixOS"). These check that a sandbox starts over a pool's
+  Nix store that already holds the closure's store paths, sees only the closure
   in `/nix/store`, runs an unpatched program through the usual ELF loader, has
   the Rust toolchain, CMake, clang with libclang and pkg-config, and refuses
   tools from outside the closure.

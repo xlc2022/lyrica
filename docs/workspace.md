@@ -3057,7 +3057,14 @@ off, because each run's `/nix` was gone when it ended.
   as `lyricad`'s user, with no daemon or build users.
 - **Where Nix comes from.** On NixOS, `nix` among the sandbox tools
   (`nix/sandbox-tools.nix`): its closure is already mounted read-only at
-  its `/nix/store` paths, now over the pool's store. On Debian and Ubuntu,
+  its `/nix/store` paths, now over the pool's store. No store path in the
+  tools closure is a symlink: the tools directory links each package's main
+  output (its `bin` output, else `out`), not separate man or doc outputs
+  (`nix/sandbox-env.nix`), and Chromium's wrapper points at the browser's
+  `sandbox` directory output rather than its symlink `sandbox` output
+  (`nix/sandbox-tools.nix`). A pool store may hold a symlink store path from a
+  `nix build` there, and bubblewrap refuses to mount onto a symlink
+  destination. On Debian and Ubuntu,
   install.sh unpacks the official Nix binary tarball (pinned version and
   sha256) into the sandbox tool prefix at `/opt/lyrica/tools/lib/nix`; each run
   mounts its store paths read-only at their `/nix/store` paths and puts
