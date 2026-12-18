@@ -3521,6 +3521,47 @@ reads.
 - A thread outside projects sees one line for each project and nothing
   else of it.
 
+### Skills
+
+A skill is a named procedure with a description, steps and an author. It
+comes from the built-in skills, a granted repository's `.claude/skills` or
+`.agents/skills` (`SKILL.md`), the person (Settings → Skills), or the agent
+(`save_skill`). It serves principles 1, 2 and 8.
+
+- **Storage and scope.** Skills live in each pool's database (`skills`),
+  at most 100 per pool, reached only through `openThreadView`. A skill is
+  **universal** or belongs to **one project chat** (`project`). Universal
+  skills are read by every thread in their pool, its project threads
+  included, and private threads read general universal skills as today. A
+  project skill is read only by that project chat and its child threads;
+  threads outside projects never see it. A project skill wins over a
+  universal skill of the same name in that project. Saving replaces the
+  skill of that name and scope only. Existing skills are universal.
+- **Approval.** The person's own skill is active at once. A skill the agent
+  saves always waits for the person's approval; there is no automatic
+  approval. A draft from a project thread keeps its project and offers
+  **Save project skill** and **Save universal skill** on its card, in
+  Settings → Skills and in Notifications; a draft outside a project offers
+  **Approve**. **Decline** leaves it out of Settings. A waiting draft is
+  beside the active skill of its name and scope.
+- **In the prompt.** A stable `skills` section lists each visible skill as
+  its name and description, capped at 40 skills and 4,000 characters. The
+  agent reads steps with `read_memory` and `s:<name>`, or with `read` at the
+  path of a repository skill. Subagents do not get the list.
+- **Deletion and wipe.** A universal skill the agent saved from a deleted
+  thread goes with the thread unless **Keep memories** is selected; then it
+  stays active without a link to the thread. A project skill goes when its
+  project is deleted, even with Keep memories, or when its own thread is
+  deleted. A wipe removes skills with its pools; with **Keep universal skills** it
+  carries active universal skills into the fresh pools and drops project
+  skills.
+- **Export and import.** Settings → Skills exports the active skills of
+  shown pools as one Markdown file; a project skill names its project chat.
+  Import keeps a project skill for that project when it exists in the chosen
+  pool; otherwise a warning dialog names the skills that will be dropped,
+  and they are not imported. Nothing already there is replaced; a clash in
+  the same scope takes `name-2`.
+
 ### Recall
 
 **Recall once** (the owner, 2026-12-14). Automatic recall runs on the first
@@ -3658,6 +3699,10 @@ again after a deletion, and nothing waits for the next sleep.
   its messages, as a source. A rewind does the same for the messages that
   it removes. A line that sleep merged from more than one conversation goes
   when any of them goes.
+- **Skills.** A universal skill the agent saved from a deleted thread goes
+  with it unless Keep memories is selected; then it stays active without
+  the thread link. A project skill goes with its project or its thread,
+  even with Keep memories.
 - **Tombstones.** A line that the user deletes leaves a **tombstone** that
   contains no text, only IDs. Thus sleep does not write the same fact again
   from a thread that still exists.

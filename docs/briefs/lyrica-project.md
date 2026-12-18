@@ -117,8 +117,8 @@ release passed probation there.
    --ignore-scripts` from its lockfile, then each package's install script
    on its own, so re2 has its binary (docs/workspace.md, "Dependencies").
    Code threads read the repository's AGENTS.md on their own. Skills the agent
-   saves for recurring jobs (a CI fix, a release) wait for approval in
-   Settings → Skills unless auto-approve is on (DESIGN.md, "Skills").
+   saves for recurring jobs (a CI fix, a release) always wait for approval in
+   Settings → Skills (DESIGN.md, "Skills").
 2. Paste the **Project instructions** below into Project settings →
    Project → Instructions (the count shows it is under 5,000), and turn on
    **Ask first** there, so the agent's changes wait as drafts for the

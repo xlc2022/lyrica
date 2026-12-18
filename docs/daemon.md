@@ -454,6 +454,11 @@ Each active thread is one Pi session from `openThreadSession`, with
   (`ThreadTombstone`: ID, deletion time, the memories citing it; `404` when
   none) answers where the thread was. `linkFor` gives a citation of it
   `deleted: true`.
+  A universal skill the agent saved from a forgotten thread goes with the thread
+  unless `keepMemories` is true; then it stays active without the thread link
+  (waiting and declined drafts go). A project skill goes when its thread is
+  forgotten, and a project chat's deletion removes every skill scoped to it,
+  even with `keepMemories`.
   Its settings (grants, machines, allowed commands) and the Files panel's notes for it go at once from user.db.
   Its files go at once while the home is mounted (`forgetThreadFiles`,
   daemon/src/sweep.ts): the change records of what its calls did and their
@@ -666,10 +671,13 @@ things are".
   is one list over what waits for the user, built from where each thing
   lives: shares, question cards, permission requests in hosted threads,
   child thread updates and threads waiting on them, items from sleep (not a
-  persona item, which its suggestion or approval stands for), persona
-  suggestions, and, for administrators, persona changes to approve and an
-  update that failed its probation and rolled back (`rollback`, for seven
-  days after it, leading to Administration → Updates). Each
+  persona item, which its suggestion or approval stands for), the agent's
+  waiting skills (a project draft's title names its project and offers Save
+  project skill, Save universal skill and Decline; one outside a project
+  offers Approve and Decline), persona suggestions, and, for administrators,
+  persona changes to approve and an update that failed its probation and
+  rolled back (`rollback`, for seven days after it, leading to
+  Administration → Updates). Each
   item has its type, pool, time, whether it is a decision, where it leads,
   and its actions as requests the UI sends as they are. A sleep item's title is
   the full item text, not a shortened copy: the row clamps it and opens it in place; `total` counts the
@@ -1340,16 +1348,23 @@ proposals.
 
 **Skills** (DESIGN.md, "Skills") live in each pool's database and are
 reached through that pool's `openThreadView`, one per request, only for the
-pools the display shows (another pool is 404). `GET …/skills` → `Skills`
-(the active and waiting skills, waiting ones first, `declined` with the
-save_skill calls of declined drafts, which aren't listed, and the
-auto-approve switch); `POST …/skills` (`SkillChange`, `pool` defaulting to General) adds
-the person's own, active at once, → `SkillInfo`, 400 with the reason when it
-doesn't fit `SKILL_LIMITS`; `PUT …/skills/auto-approve`
-(`SkillsAutoApprove`), `POST …/skills/:pool/:name/approve`, `…/decline` and
-`DELETE …/skills/:pool/:name` answer the new `Skills`. `POST …/skills/export`
-(the shown pools' active skills) and `…/skills/import` (through the owner
-view) move them as Markdown held in memory, never written to disk.
+pools the display shows (another pool is 404). A skill is universal or belongs
+to one project chat; `GET …/skills` → `Skills` returns the active and waiting
+skills, waiting ones first by name and project, `declined` with the save_skill
+calls of declined drafts (which aren't listed), and `projectTitle` on a project
+row. `POST …/skills` (`SkillChange`, `pool` defaulting to General) adds the
+person's own universal skill, active at once, → `SkillInfo`, 400 with the reason
+when it doesn't fit `SKILL_LIMITS`. `POST …/skills/:pool/:name/approve`
+(`SkillApprove`) with `scope` `"project"` or `"universal"` saves the agent's
+waiting draft; a draft from a project thread requires a scope, otherwise the
+scope is absent and it is universal. `…/decline` and `DELETE …/skills/:pool/:name`
+(every version in every scope) answer the new `Skills`. `POST …/skills/export`
+(the shown pools' active skills, project ones carrying their project) and
+`POST …/skills/import/check` (`SkillsImport` → `SkillsImportCheck`, the project
+skills whose project chat isn't in the pool they would go to) and
+`…/skills/import` (through the owner view; a project skill whose project chat
+isn't in that pool is skipped) move them as Markdown held in memory, never
+written to disk.
 
 GET `…/admin/status` also returns `modelFacts`, without changing its existing
 facts: all retained `model_calls` in the authenticated administrator's own
@@ -1477,7 +1492,9 @@ server's (`/api/u/:userId/admin/settings/…`, administrators).
 - **What it holds** is named table by table and key by key in
   `USER_PARTS` and `SERVER_PARTS` (core), with each secret column marked: a
   table or key that isn't listed never leaves. The daemon adds what isn't a
-  database row: the profile, active skills and Codex's `auth.json` for a
+  database row: the profile, active skills (universal and project ones, each
+  project skill carrying its project chat; on import one is kept only when
+  that project chat is in the target pool) and Codex's `auth.json` for a
   user; the deployment name, the persona files and Web access's name and DNS settings
   for the server. State that is one server's own (an endpoint's
   `down_since`, a machine's state) is cleared, the default mode Bypass
@@ -1551,9 +1568,9 @@ deletes every user's threads and memories in both pools (DESIGN.md,
   only the number of users.
 - With `keepSkills`, `wipePools` renames each pool (and its WAL files) to
   `<pool>.keep.db` instead of deleting it, and `finishWipe` first calls
-  `Memory.carrySkills`, which copies its active skills into the fresh pool
-  (`SkillLibrary.restore`) and deletes the set-aside files. A pool and its
-  WAL files are set aside together. If they can't be read, a count-free line
+  `Memory.carrySkills`, which copies its active universal skills into the fresh
+  pool (`SkillLibrary.restore`) and deletes the set-aside files; project skills
+  go with their projects. A pool and its WAL files are set aside together. If they can't be read, a count-free line
   is logged, the files wait for the next unlock and the rest of the wipe
   still finishes. A wipe without it deletes set-aside files too.
 - `lyrica admin wipe` does the first half from a terminal while lyricad is

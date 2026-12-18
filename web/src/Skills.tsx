@@ -1,12 +1,12 @@
-// Principles 3 and 6: the agent's skills wait for the person unless they chose otherwise (DESIGN.md, "Skills").
+// Principles 3 and 6: the agent's skills always wait for the person (DESIGN.md, "Skills").
 import { useEffect, useRef, useState } from "react";
-import { del, get, post, put, u, type Pool, type SkillInfo, type Skills, type SkillsExport, type SkillsImportResult } from "./api.ts";
+import { del, get, post, u, type Pool, type SkillInfo, type Skills, type SkillsExport, type SkillsImportCheck, type SkillsImportResult } from "./api.ts";
 import { Icon } from "./icons.tsx";
 import { RowMenu } from "./Machines.tsx";
 import { agentName } from "./name.ts";
 import { Section } from "./Panel.tsx";
 import type { ShellContext } from "./Shell.tsx";
-import { Confirm, ErrorText, Switch, useAction, useLoad } from "./ui.tsx";
+import { Confirm, ConfirmDialog, ErrorText, useAction, useLoad } from "./ui.tsx";
 
 const LIMITS = { name: 64, description: 200, body: 8000 };
 const NAME = /^[a-z0-9]+(-[a-z0-9]+)*$/;
@@ -26,23 +26,26 @@ export function SkillsSection({ ctx }: { ctx: ShellContext }) {
   const [run, busy, error] = useAction();
   const [adding, setAdding] = useState<"" | "skill" | "import">("");
   const act = (fn: () => Promise<Skills>) => run(async () => page.set(await fn()));
+  const saveScope = (s: SkillInfo, scope: "project" | "universal") => act(() => post<Skills>(`${skillPath(userId, s)}/approve`, { scope }));
   return (
-    <Section title="Skills" hint={`Procedures for recurring jobs. Each name and description is in every thread's context; the steps are read when a job calls for them.`}>
-      {page.data && <Switch label={"Approve skills automatically"} hint={`Off: a skill the agent saves waits on a card in its thread and here.`}
-        checked={page.data.autoApprove} disabled={busy} onChange={(on) => act(() => put<Skills>(u(userId, "skills", "auto-approve"), { autoApprove: on }))} />}
+    <Section title="Skills" hint={`Procedures for recurring jobs. Universal skills are in the context of every thread in their pool; a project skill only in its project's threads; the steps are read when a job calls for them.`}>
       <ErrorText error={page.error || error} />
       {page.data && !page.data.skills.length && <p className="muted">No skills yet.</p>}
       <ul className="list">
         {(page.data?.skills ?? []).map((s) => (
-          <li key={`${s.pool}/${s.name}/${s.state}`} className="stack skill" data-state={s.state}>
+          <li key={`${s.pool}/${s.name}/${s.state}/${s.project ?? "universal"}`} className="stack skill" data-state={s.state}>
             <SkillHead skill={s} />
             <p>{s.description}</p>
-            <Steps id={`${s.pool}/${s.name}/${s.state}`} body={s.body} />
+            <Steps id={`${s.pool}/${s.name}/${s.state}/${s.project ?? "universal"}`} body={s.body} />
             <div className="row">
-              {s.state === "waiting" && <>
+              {s.state === "waiting" && (s.project ? <>
+                <button type="button" disabled={busy} onClick={() => saveScope(s, "project")}>Save project skill</button>
+                <button type="button" disabled={busy} onClick={() => saveScope(s, "universal")}>Save universal skill</button>
+                <button type="button" disabled={busy} onClick={() => act(() => post<Skills>(`${skillPath(userId, s)}/decline`))}>Decline</button>
+              </> : <>
                 <button type="button" disabled={busy} onClick={() => act(() => post<Skills>(`${skillPath(userId, s)}/approve`))}>Approve</button>
                 <button type="button" disabled={busy} onClick={() => act(() => post<Skills>(`${skillPath(userId, s)}/decline`))}>Decline</button>
-              </>}
+              </>)}
               {s.state !== "waiting" && <Confirm label="Remove" danger confirm="Remove" question={`Remove ${s.name}? It leaves every thread's context.`}
                 onConfirm={() => act(() => del<Skills>(skillPath(userId, s)))} />}
             </div>
@@ -78,6 +81,7 @@ function ImportSkills({ userId, onImported, onDone }: { userId: string; onImport
   const [files, setFiles] = useState<File[]>([]);
   const [pool, setPool] = useState<"" | Pool>("");
   const [result, setResult] = useState<SkillsImportResult>();
+  const [pending, setPending] = useState<{ body: { files: { name?: string; text: string }[]; pool?: Pool }; dropped: { name: string }[] }>();
   const picker = useRef<HTMLInputElement>(null);
   const [run, busy, error] = useAction();
   if (result) {
@@ -95,11 +99,15 @@ function ImportSkills({ userId, onImported, onDone }: { userId: string; onImport
     );
   }
   return (
+    <>
     <form className="stack import-skills" onSubmit={(e) => {
       e.preventDefault();
       void run(async () => {
         const read = await Promise.all(files.map(async (f) => ({ name: f.name, text: await f.text() })));
-        setResult(await post<SkillsImportResult>(u(userId, "skills", "import"), { files: read, ...(pool ? { pool } : {}) }));
+        const body = { files: read, ...(pool ? { pool } : {}) };
+        const check = await post<SkillsImportCheck>(u(userId, "skills", "import", "check"), body);
+        if (check.dropped.length) { setPending({ body, dropped: check.dropped }); return; }
+        setResult(await post<SkillsImportResult>(u(userId, "skills", "import"), body));
         onImported();
       });
     }}>
@@ -121,6 +129,15 @@ function ImportSkills({ userId, onImported, onDone }: { userId: string; onImport
         <button type="button" onClick={onDone}>Cancel</button>
       </div>
     </form>
+    {pending && <ConfirmDialog title="Project skills won't be imported?" confirm="Import" cancel="Cancel" error={error}
+      onCancel={() => setPending(undefined)}
+      onConfirm={() => void run(async () => {
+        setResult(await post<SkillsImportResult>(u(userId, "skills", "import"), pending.body));
+        setPending(undefined);
+        onImported();
+      })}
+      sentence={`These skills belong to a project that isn't in their target pool, so they are dropped and will not be imported: ${pending.dropped.map((d) => d.name).join(", ")}.`} />}
+    </>
   );
 }
 
@@ -143,11 +160,12 @@ function Steps({ id, body }: { id: string; body: string }) {
 }
 
 function SkillHead({ skill: s }: { skill: SkillInfo }) {
+  const scope = s.project ? `Project · ${s.projectTitle ?? "New project"}` : "Universal";
   return (
     <div className="row skill-head">
       <b className="mono">{s.name}</b>
       {s.state === "waiting" && <span className="status-word"><span className="dot away" aria-hidden="true" />Waiting</span>}
-      <span className="muted small">{s.author === "user" ? "Yours" : agentName()}{s.pool === "private" ? " · Private" : ""}</span>
+      <span className="muted small">{s.author === "user" ? "Yours" : agentName()} · {scope}{s.pool === "private" ? " · Private" : ""}</span>
     </div>
   );
 }
@@ -177,7 +195,8 @@ function AddSkill({ userId, onDone }: { userId: string; onDone: (saved: boolean)
   );
 }
 
-/** The agent's save_skill call in the conversation: the draft, and Approve or Decline while it waits. */
+/** The agent's save_skill call in the conversation: the draft, and Approve or Decline while it waits; a project's
+ * draft offers Save project skill and Save universal skill, and keeps its project in sight. */
 /** Sent once an Approve or Decline on a card is answered. */
 const SKILLS_CHANGED = "lyrica:skills-changed";
 
@@ -189,24 +208,28 @@ export function SkillCard({ args, call, userId }: { args: unknown; call: string;
   // before an Approve pressed on the old one is answered: every card reloads once the answer comes.
   const { reload } = page;
   useEffect(() => { addEventListener(SKILLS_CHANGED, reload); return () => removeEventListener(SKILLS_CHANGED, reload); }, [reload]);
-  const answer = (verb: "approve" | "decline") => run(async () => {
-    page.set(await post<Skills>(`${skillPath(userId, skill!)}/${verb}`));
+  const answer = (verb: "approve" | "decline", scope?: "project" | "universal") => run(async () => {
+    page.set(await post<Skills>(`${skillPath(userId, skill!)}/${verb}`, scope ? { scope } : {}));
     dispatchEvent(new Event(SKILLS_CHANGED));
   });
   const skill = page.data?.skills.find((s) => s.call === call);
   if (!a.name) return null;
   const waiting = skill?.state === "waiting";
-  const outcome = !page.data ? "" : skill ? (skill.state === "active" ? "Saved to skills" : "") : page.data.declined.includes(call) ? "Declined" : "Replaced or removed";
+  const outcome = !page.data ? "" : skill ? (skill.state === "active" ? (skill.project ? "Saved to project skills" : "Saved to skills") : "") : page.data.declined.includes(call) ? "Declined" : "Replaced or removed";
   return (
     <div className={waiting ? "permission skill-card" : "subagent delivered skill-card"} role="group" aria-label={`Skill ${a.name}`} {...(waiting ? { "data-pending": "Skill" } : {})}>
       <div className="sub-head">
         <b>New skill</b><span className="mono">{a.name}</span>
+        {waiting && skill?.project && <span className="muted small">Project · {skill.projectTitle ?? "New project"}</span>}
         {outcome && <span className="status-word"><span className={`dot ${skill?.state === "active" ? "up" : "down"}`} aria-hidden="true" />{outcome}</span>}
       </div>
       {a.description && <p>{a.description}</p>}
       <Steps id={`call:${call}`} body={a.body ?? ""} />
       {waiting && <div className="row">
-        <button type="button" className="primary" disabled={busy} onClick={() => answer("approve")}>Approve</button>
+        {skill?.project ? <>
+          <button type="button" disabled={busy} onClick={() => answer("approve", "project")}>Save project skill</button>
+          <button type="button" disabled={busy} onClick={() => answer("approve", "universal")}>Save universal skill</button>
+        </> : <button type="button" className="primary" disabled={busy} onClick={() => answer("approve")}>Approve</button>}
         <button type="button" disabled={busy} onClick={() => answer("decline")}>Decline</button>
       </div>}
       <ErrorText error={page.error || error} />

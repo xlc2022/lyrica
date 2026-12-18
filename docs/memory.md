@@ -615,6 +615,10 @@ is the same in the two pools.
   "Project" and holds only the instructions.
 - **Forgetting a project with its threads** deletes its pages, the words
   of the user on them included.
+- **Skills of a project** are project skills in the pool's skills table. Only
+  the project chat and its threads read them; universal skills are read by
+  every thread. A project's skills go when it is forgotten, even when its
+  memories are kept (DESIGN.md, "Skills").
 
 ## Threads that aren't logged
 
@@ -685,10 +689,10 @@ nothing waits for the next sleep.
 |---|---|
 | **A line** | Its text, its history, its search row and its vector. A tombstone stays. |
 | **A page** | The page and each line on it, as above. |
-| **A thread** ("Forget") | The thread, its entries and its subagents. Each line that has the thread or one of its messages as a source goes too, with its history. |
+| **A thread** ("Forget") | The thread, its entries and its subagents. Each line that has the thread or one of its messages as a source goes too, with its history. A universal skill the agent saved from it goes unless Keep memories is selected, when it stays active without the thread link; a project skill it saved goes even then. |
 | **Turns** (a rewind: Delete from here, Regenerate, Edit) | The entries from one entry on, and each line that has one of them as a source. |
-| **A project with its threads** | The above for each thread, and each page of the project. |
-| **A project, with its threads or its memories kept** | The project chat, as a thread above, and the instructions of the project. The pages of the project become pages outside projects in the same pool, with their lines. A page that then has no line goes. |
+| **A project with its threads** | The above for each thread, each page of the project, and every skill scoped to the project. |
+| **A project, with its threads or its memories kept** | The project chat, as a thread above, and the instructions of the project. The pages of the project become pages outside projects in the same pool, with their lines. A page that then has no line goes. Every skill scoped to the project goes, even with its memories kept; universal skills its threads saved stay only with Keep memories. |
 
 - **A merged line** has the sources of each line that Tidy merged into it.
   It goes when any of its sources goes. A fact that was merged from two

@@ -1,6 +1,6 @@
 // Administration → Reset and Settings → Reset (docs/ux.md §6 "Wiping memory", and Settings' Sweep orphan data):
 // Wipe memory… (everyone's) or Wipe my memory… (the user's own) opens a dialog
-// with its sentence, Keep skills (ticked), an unticked box and the person's own password.
+// with its sentence, Keep universal skills (ticked), an unticked box and the person's own password.
 // While anything runs, the server sends it a stop and the dialog waits, showing
 // what it is stopping, until the wipe can go ahead.
 import { useEffect, useState } from "react";
@@ -57,7 +57,7 @@ export function cleanedUp(c: CleanUpResult): string {
 
 function WipeDialog({ userId, mine, onCancel, onWiped }: { userId: string; mine: boolean; onCancel: () => void; onWiped: () => void }) {
   const [understood, setUnderstood] = useState(false);
-  // Skills are procedures, not what was said: kept unless the person unticks it.
+  // Universal skills are procedures, not what was said: kept unless the person unticks them; project skills go.
   const [keepSkills, setKeepSkills] = useState(true);
   const [password, setPassword] = useState("");
   const [busy, setBusy] = useState(false);
@@ -108,9 +108,9 @@ function WipeDialog({ userId, mine, onCancel, onWiped }: { userId: string; mine:
         <>
           <h2 id="wipe-title">{mine ? "Wipe your memory?" : "Wipe all memory?"}</h2>
           <p>{mine
-            ? "Your threads, projects and memories in General and Private are deleted, with their thread files. Your password, endpoints, models and settings stay. This can't be undone."
-            : "Every user's threads, projects and memories in General and Private are deleted, with their thread files. Users, passwords, endpoints, models and settings stay. This can't be undone."}</p>
-          <label className="check"><input type="checkbox" checked={keepSkills} onChange={(e) => setKeepSkills(e.target.checked)} /> {mine ? "Keep my skills" : "Keep everyone's skills"}</label>
+            ? "Your threads, projects and memories in General and Private are deleted, with their thread files and project skills. Your password, endpoints, models and settings stay. This can't be undone."
+            : "Every user's threads, projects and memories in General and Private are deleted, with their thread files and project skills. Users, passwords, endpoints, models and settings stay. This can't be undone."}</p>
+          <label className="check" title="Project skills go with their projects."><input type="checkbox" checked={keepSkills} onChange={(e) => setKeepSkills(e.target.checked)} /> Keep universal skills</label>
           <label className="check"><input type="checkbox" checked={understood} onChange={(e) => setUnderstood(e.target.checked)} /> I understand this can't be undone</label>
           <label className="field"><span>Your password</span><input type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} /></label>
         </>
