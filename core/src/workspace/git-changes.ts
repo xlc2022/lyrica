@@ -4,9 +4,12 @@ import type { ExecutionTarget } from "./ops.ts";
 // thread's checkout holds against its base branch, read with fixed git argv
 // where its tools run, for the web's Changes dialog. Nothing is written,
 // stored or logged; the texts go to the user's own browser and nowhere else.
-// Each read runs its git commands in one sandboxed shell run and frames their
-// output by length, so opening the dialog spends a handful of sandbox starts
-// rather than one for every git command and every file.
+// Each read batches its git commands into sandboxed shell runs whose output is
+// framed by length: repositoryChanges takes two starts (resolve, collect),
+// commitFiles one, and fileSidesMany two for "all" (one shared resolution
+// and one read) or one for a commit hash or the working tree. Opening the
+// dialog spends a handful of sandbox starts rather than one for every git
+// command and every file.
 
 /** One file the branch changed, against its base, or in one commit. */
 export interface ChangedFile {

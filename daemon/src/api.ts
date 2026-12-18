@@ -1921,7 +1921,8 @@ export interface RepositoryChangesInfo extends RepositoryChanges { pull?: OpenPu
  * &commit=all|<hash> → FileSides, both sides as text (a side over 512 KB,
  * or a binary file, is said and not sent). GET …/changes/files?repo=<path>
  * &commit=all|<hash>&files=<JSON list of {path, oldPath?}> → FileSidesList,
- * the sides of every file in the list's order, read together in one git run.
+ * the sides of every file in the list's order, read in one sandboxed run
+ * after a shared resolution for `all`.
  * `repo` is a checkout's `path`.
  */
 export interface ThreadChanges { repositories: RepositoryChangesInfo[] }
