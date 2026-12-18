@@ -143,9 +143,36 @@ it("estimates the time left from bytes remaining and the observed speed, and dro
   expect(secondsLeft({ size: 4.7 * GB, received: 4.7 * GB }, 50 * 2 ** 20)).toBeUndefined();
   expect(secondsLeft({ size: 4.7 * GB, received: 4.8 * GB }, 50 * 2 ** 20)).toBeUndefined();
   expect(timeLeft(45)).toBe("45 s");
+  expect(timeLeft(59.6)).toBe("1 min");
   expect(timeLeft(119)).toBe("2 min");
+  expect(timeLeft(3599)).toBe("1 h");
   expect(timeLeft(3600)).toBe("1 h");
   expect(timeLeft(3 * 86400)).toBe("3 days");
+  // The estimate follows the speed the row displays: below half a megabyte a second it reads 0 MB/s and shows none.
+  expect(speed(0.49 * 2 ** 20)).toBe("0 MB/s");
+  expect(secondsLeft(d, 0.49 * 2 ** 20)).toBeUndefined();
+  expect(speed(0.5 * 2 ** 20)).toBe("1 MB/s");
+  expect(secondsLeft(d, 0.5 * 2 ** 20)).toBeCloseTo((3.5 * GB) / (0.5 * 2 ** 20), 6);
+});
+
+it("drops a stalled download's estimate once the speed the row shows is 0 MB/s", () => {
+  const seen = new Map();
+  const MiB = 2 ** 20;
+  const start = GB + 100 * MiB;
+  const d = (received: number) => [{ id: "a", state: "downloading" as const, received, size: 47 * GB }];
+  speeds(d(GB), seen, 0);
+  let rate = speeds(d(start), seen, 2000).get("a")!;
+  expect(speed(rate)).toBe("50 MB/s");
+  let at = 2000;
+  // Six two-second reads with no new bytes halve the smoothed speed to 0.78125 MB/s, still shown as 1 MB/s with an estimate.
+  for (let i = 0; i < 6; i++) rate = speeds(d(start), seen, at += 2000).get("a")!;
+  expect(speed(rate)).toBe("1 MB/s");
+  expect(secondsLeft({ received: start, size: 47 * GB }, rate)).toBeDefined();
+  expect(timeLeft(secondsLeft({ received: start, size: 47 * GB }, rate)!)).toBe("17 h");
+  // The next read reads 0 MB/s: no estimate is shown rather than an unbounded days figure.
+  rate = speeds(d(start), seen, at += 2000).get("a")!;
+  expect(speed(rate)).toBe("0 MB/s");
+  expect(secondsLeft({ received: start, size: 47 * GB }, rate)).toBeUndefined();
 });
 
 it("shortens a download's time left as more arrives and the observed speed rises", () => {

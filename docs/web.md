@@ -991,8 +991,9 @@ or `…/panel/t/<pool>/<project-thread>/threads`. A project's threads list is
   as "about <n> s left", "about <n> min left", "about <n> h left" or "about <n> days left" with the
   tooltip "Estimated from the current speed; it updates as the download
   progresses.", refreshed with each answer; no estimate appears before the
-  second answer, without a size, at zero speed, while paused or when nothing
-  remains. A finished one has its ending; **Clear finished**
+  second answer, without a size, while paused, when nothing remains or when
+  the displayed speed is 0 MB/s (below 0.5 MB/s, which rounds to that). A
+  finished one has its ending; **Clear finished**
   collects finished IDs in one walk over the pages, then deletes each once. **History** shows the 20
   newest finished downloads, with **Show all** beside its eyebrow while there
   are more, opening
