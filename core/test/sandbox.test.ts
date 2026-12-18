@@ -691,16 +691,17 @@ describe.skipIf(!runnable || !nixTools)("the sandbox with the NixOS tools", () =
 
   it("starts over a pool's Nix store that already holds its closure's store paths", async () => {
     const closure = readFileSync(process.env.LYRICA_SANDBOX_CLOSURE!, "utf8").split("\n").filter(Boolean);
+    // No store path in the tools closure is a symlink: a pool build can already
+    // hold the same store path, and bubblewrap refuses to mount onto a symlink
+    // destination.
+    expect(closure.filter((c) => lstatSync(c).isSymbolicLink())).toEqual([]);
     const dir = p("pool-store");
     mkdirSync(join(dir, "store"), { recursive: true });
-    // The pool's Nix store holds store paths a nix build in the pool realized.
-    // A wrapper package's man output is a symlink there; the closure is mounted
-    // over them read-only, and the sandbox has to start.
+    // The pool's Nix store holds store paths a nix build in the pool realized;
+    // the closure is mounted over them read-only, and the sandbox has to start.
     for (const c of closure) {
       const dest = join(dir, "store", c.slice("/nix/store/".length));
-      const stat = lstatSync(c);
-      if (stat.isSymbolicLink()) symlinkSync(realpathSync(c), dest);
-      else if (stat.isDirectory()) mkdirSync(dest);
+      if (statSync(c).isDirectory()) mkdirSync(dest);
       else writeFileSync(dest, readFileSync(c));
     }
     const tools = findNix({ tools: nixTools!, closure: process.env.LYRICA_SANDBOX_CLOSURE!, paths: closure, prefix: p("prefix") })!;
@@ -708,7 +709,6 @@ describe.skipIf(!runnable || !nixTools)("the sandbox with the NixOS tools", () =
     const r = await sh("ls /nix/store", sandbox);
     if (r.code !== 0) throw new Error(`the sandbox didn't start: ${r.out.trim()}`);
     expect(r.out.split("\n").filter(Boolean).sort()).toEqual(closure.map((c) => c.slice("/nix/store/".length)).sort());
-    expect(closure.filter((c) => lstatSync(c).isSymbolicLink())).toEqual([]);
   });
 
   it("has the Rust toolchain, CMake, clang with libclang and pkg-config", async () => {

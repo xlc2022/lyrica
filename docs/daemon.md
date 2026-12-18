@@ -2310,7 +2310,10 @@ system with the module on. Only x86_64-linux.
   ffmpeg (headless, with ffprobe), Chromium with IBM Plex and DejaVu fonts for
   sandbox screenshots, bubblewrap, passt, nftables) and
   `LYRICA_SANDBOX_CLOSURE` to the store paths of their closure, Node's and
-  the CA bundle's (`closureInfo`). The tools always include
+  the CA bundle's (`closureInfo`). No store path in the closure is a symlink:
+  the tools directory links only main outputs (`nix/sandbox-env.nix`), and
+  Chromium's wrapper points at the browser's `sandbox` directory output
+  (`nix/sandbox-tools.nix`). The tools always include
   `nix/sandbox-ld.nix` (nix-ld and its default libraries), whatever
   `sandboxPackages` holds, so unpatched programs find the usual ELF loader.
   See docs/workspace.md.

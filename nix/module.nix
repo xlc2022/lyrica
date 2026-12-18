@@ -171,7 +171,9 @@ in {
       description = ''
         The tools the sandboxes have, mounted as their /usr. The tools directory
         links each package's main output (its `bin` output, else `out`), not
-        its separate man or doc outputs. Add to it with
+        its separate man or doc outputs. No store path in the tools closure is
+        a symlink; Chromium's wrapper points at the browser's `sandbox`
+        directory output. Add to it with
         `services.lyrica.sandboxPackages = options.services.lyrica.sandboxPackages.default ++ [ … ];`.
         bubblewrap, passt, nftables, bash, coreutils and util-linux must stay:
         lyricad and its self-test use them. The sandboxes see only these
