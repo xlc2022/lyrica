@@ -985,8 +985,14 @@ or `…/panel/t/<pool>/<project-thread>/threads`. A project's threads list is
   after each answer while
   anything runs; that count is the Downloads link's, which elsewhere in the
   area is the hosts' own `downloads.active`. A running download has its
-  bar and **Cancel** (`DELETE …/downloads/:id`); a finished one its ending;
-  **Clear finished**
+  bar and **Cancel** (`DELETE …/downloads/:id`); with a size and two or more
+  answers at rising bytes, `speeds` gives its smoothed speed and `secondsLeft`
+  the time left from the bytes still missing at that speed, shown by `timeLeft`
+  as "about <n> s left", "about <n> min left", "about <n> h left" or "about <n> days left" with the
+  tooltip "Estimated from the current speed; it updates as the download
+  progresses.", refreshed with each answer; no estimate appears before the
+  second answer, without a size, at zero speed, while paused or when nothing
+  remains. A finished one has its ending; **Clear finished**
   collects finished IDs in one walk over the pages, then deletes each once. **History** shows the 20
   newest finished downloads, with **Show all** beside its eyebrow while there
   are more, opening

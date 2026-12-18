@@ -6,7 +6,7 @@
 import { Fragment, useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { del, get, post, put, u, type DownloadHistory, type HostStatus, type Hub, type HubTokenInfo, type ModelsPage, type TextStarter } from "./api.ts";
 import { HistoryHead, HistoryList } from "./History.tsx";
-import { civitaiModel, clearFinished, companionsOf, downloadWords, fileChoices, fileLink, HUB_WORD, isRunning, repoName, resumeProblem, size, speed, speeds, toSend, type HostDownload, type HubFiles } from "./downloads.ts";
+import { civitaiModel, clearFinished, companionsOf, downloadWords, fileChoices, fileLink, HUB_WORD, isRunning, repoName, resumeProblem, secondsLeft, size, speed, speeds, timeLeft, toSend, type HostDownload, type HubFiles } from "./downloads.ts";
 import { Icon } from "./icons.tsx";
 import { freeFor, mountedFolders, totalFree } from "./folders.ts";
 import { canEdit, Frame, hostOf, plural, type MCtx } from "./ModelsFrame.tsx";
@@ -139,6 +139,13 @@ const Dot = ({ dot, word }: { dot: string; word: string }) => <span className="s
 /** "16.8 GB" with the number in mono. */
 export const Size = ({ text }: { text: string }) => { const [n, unit] = text.split(" "); return <><span className="num">{n}</span> {unit}</>; };
 const SEP = "\u00a0· ";
+/** The estimate's tooltip, on every time-left it appears beside. */
+const LEFT_TIP = "Estimated from the current speed; it updates as the download progresses.";
+/** "about 3 min left", the number in mono; only while size, speed and progress give an estimate. */
+const Left = ({ seconds }: { seconds: number }) => {
+  const [n, unit] = timeLeft(seconds).split(" ");
+  return <span title={LEFT_TIP}>about <span className="num">{n}</span> {unit} left</span>;
+};
 
 /** How to carry on a paused copy, for its phase's tooltip. */
 const pausedTip = (ep: Endpoint, d: HostDownload) => d.copyFrom ? `Resumes when the model is copied to ${ep.name} again.` : undefined;
@@ -151,6 +158,7 @@ const pausedWhy = (ep: Endpoint, d: HostDownload) => d.copyFrom ? d.copyStopped 
  */
 function Item({ ep, d, busy, rate, paused, onCancel, onResume }: { ep: Endpoint; d: HostDownload; busy: boolean; rate?: number; paused?: boolean; onCancel?: () => void; onResume?: (f: File) => void }) {
   const w = downloadWords(d, ep.name, paused);
+  const left = rate === undefined ? undefined : secondsLeft(d, rate);
   const picker = useRef<HTMLInputElement>(null);
   return (
     <li className="dl" data-download={d.id}>
@@ -160,7 +168,7 @@ function Item({ ep, d, busy, rate, paused, onCancel, onResume }: { ep: Endpoint;
           <span className="seg-loaded" style={{ width: `${w.percent ?? 0}%` }} />
         </div>
         <div className="dl-foot">
-          <span className="meta"><span title={paused ? pausedTip(ep, d) : undefined}>{w.progress.phase}</span> · <Size text={w.progress.got} />{w.progress.of && <> of <Size text={w.progress.of} /></>}{rate !== undefined && <> · <Size text={speed(rate)} /></>}{paused && pausedWhy(ep, d) && <span className="muted"> · {pausedWhy(ep, d)}</span>}</span>
+          <span className="meta"><span title={paused ? pausedTip(ep, d) : undefined}>{w.progress.phase}</span> · <Size text={w.progress.got} />{w.progress.of && <> of <Size text={w.progress.of} /></>}{rate !== undefined && <> · <Size text={speed(rate)} /></>}{left !== undefined && <> · <Left seconds={left} /></>}{paused && pausedWhy(ep, d) && <span className="muted"> · {pausedWhy(ep, d)}</span>}</span>
           <span className="row">
             {onResume && <>
               <button type="button" className="sm" aria-label={`Resume ${w.label}`} title="Resumes with the same file." disabled={busy} onClick={() => picker.current?.click()}>Resume…</button>
