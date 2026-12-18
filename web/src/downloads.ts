@@ -25,10 +25,38 @@ export function size(bytes: number): string {
   return `${Math.max(1, Math.round(bytes / 2 ** 20))} MB`;
 }
 
+const MB = 2 ** 20;
+/** Whole megabytes a second as the row shows them; a rate below half a megabyte rounds to 0. */
+const shownMb = (bytesPerSecond: number) => Math.max(0, Math.round(bytesPerSecond / MB));
+
 /** A download's speed: "42 MB/s", or "1.2 GB/s" from a gigabyte a second. */
 export function speed(bytesPerSecond: number): string {
   if (bytesPerSecond >= 2 ** 30) return `${(bytesPerSecond / 2 ** 30).toFixed(1)} GB/s`;
-  return `${Math.max(0, Math.round(bytesPerSecond / 2 ** 20))} MB/s`;
+  return `${shownMb(bytesPerSecond)} MB/s`;
+}
+
+/**
+ * Seconds still to come for a download with a known size at an observed speed (bytes/second), or undefined while the
+ * size, bytes still missing, or the speed the row displays (0 MB/s) can't give an estimate.
+ */
+export function secondsLeft(d: Pick<HostDownload, "size" | "received">, rate: number | undefined): number | undefined {
+  if (rate === undefined || !Number.isFinite(rate) || shownMb(rate) <= 0) return undefined;
+  if (d.size == null) return undefined;
+  const rest = d.size - d.received;
+  if (!(rest > 0)) return undefined;
+  const seconds = rest / rate;
+  return Number.isFinite(seconds) ? seconds : undefined;
+}
+
+/** A rough time left from a number of seconds: "45 s", "3 min", "2 h" or "3 days". */
+export function timeLeft(seconds: number): string {
+  const sec = Math.max(1, Math.round(seconds));
+  if (sec < 60) return `${sec} s`;
+  const min = Math.max(1, Math.round(sec / 60));
+  if (min < 60) return `${min} min`;
+  const h = Math.round(min / 60);
+  if (h < 48) return `${h} h`;
+  return `${Math.round(h / 24)} days`;
 }
 
 /**
