@@ -84,12 +84,18 @@ apt-get update -qq
 apt-get install -y -qq --no-install-recommends \
   bubblewrap gocryptfs fuse3 passt nftables openssl ca-certificates curl unzip xz-utils rsync imagemagick ffmpeg \
   build-essential python3 python3-venv git gh openssh-client jq shellcheck \
+  rustc cargo rustfmt rust-clippy cmake clang libclang-dev pkg-config \
   ripgrep file bc xxd bsdextrautils zip tree fd-find sqlite3 yq poppler-utils \
   wget lsof strace pandoc \
   python3-bs4 python3-lxml python3-requests python3-html5lib python3-yaml \
   fonts-noto-cjk qpdf tesseract-ocr ocrmypdf python3-pil python3-reportlab python3-pandas python3-numpy \
   python3-cryptography python3-charset-normalizer >/dev/null
-# shellcheck checks the agent's bash calls before they run (core/src/workspace/shellcheck.ts).
+# The shellcheck tool checks the agent's bash calls before they run (core/src/workspace/shellcheck.ts).
+# rustc, cargo, rustfmt, rust-clippy, cmake, clang, libclang-dev and pkg-config
+# are the sandbox's Rust and native build tools; libclang-dev puts clang-c headers in
+# /usr/lib/llvm-<version>/include/clang-c and libclang.so in its lib folder,
+# where LIBCLANG_PATH in core/src/workspace/sandbox.ts points bindgen.
+# nix/sandbox-tools.nix gives NixOS the same.
 # ripgrep, file, bc, xxd, bsdextrautils (hexdump, column), zip, tree, fd,
 # sqlite3, yq, poppler-utils (pdftotext), wget, lsof, strace and pandoc are
 # everyday tools the sandbox would otherwise lack on a minimal install

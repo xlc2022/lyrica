@@ -137,8 +137,10 @@ No output is expected. If networking is disabled, see
 
 - **`sandboxPackages`.** The module builds a single tools directory
   from this list for the sandbox. By default, the list includes git,
-  gh, tea, Node 24 and Codex. Add packages to the list for more tools.
-  Codex is the version in nixpkgs, not the version that install.sh pins.
+  gh, tea, Node 24, Codex, and the build tools: make, gcc, clang with
+  libclang, the Rust toolchain (rustc, cargo, rustfmt, clippy), CMake and
+  pkg-config. Add packages to the list for more tools. Codex is the version
+  in nixpkgs, not the version that install.sh pins.
 - **`claudeCodePackage`.** The module gives this package to `lyricad`
   through `LYRICA_CLAUDE_CODE`. The package is unfree, but the module
   allows it explicitly. A system-wide `allowUnfree` setting is unnecessary.
