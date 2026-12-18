@@ -883,6 +883,38 @@ test("Downloads History: the queue shows progress with Cancel and how each ended
   await expect.poll(() => started.slice(before)).toEqual([{ source: "url", url: "https://example.org/m.bin" }]);
 });
 
+test("Downloads ETA: a running download shows an estimate from its observed speed, labelled as one, and it shortens as progress arrives", async ({ page, baseURL }) => {
+  const userId = await enter(page, baseURL!);
+  const GB = 2 ** 30;
+  const downloads = [{ id: "eta-1", source: "huggingface", repo: "a/m-GGUF", url: null, path: "lyrica/huggingface/a/m-GGUF/m-Q4_K_M.gguf", size: 47 * GB, received: GB,
+    state: "downloading", verified: null, error: null, startedAt: new Date().toISOString() }];
+  await fakeHost(page, downloads);
+  await page.goto(`/#/u/${userId}/models/downloads`);
+  const running = page.locator("li.dl[data-download=eta-1]");
+  await expect(running).toContainText("Downloading · 1.0 GB of 47.0 GB");
+  // One look gives no speed or estimate.
+  await expect(running).not.toContainText("left");
+  // The next read observes progress: the estimate appears, labelled as an estimate with its explanation in the tooltip.
+  downloads[0]!.received = GB + 100 * 2 ** 20;
+  const eta = running.locator('.meta span[title^="Estimated"]');
+  await expect(eta).toContainText(/^about \d+ min left$/);
+  await expect(eta).toHaveAttribute("title", "Estimated from the current speed; it updates as the download progresses.");
+  const first = await eta.textContent();
+  // More bytes arrive at a higher rate: the estimate updates and shortens.
+  downloads[0]!.received = 12 * GB;
+  await expect(eta).not.toHaveText(first!);
+  await expect(eta).toContainText(/^about \d+ s left$/);
+  await expect(running).toContainText("Downloading · 12.0 GB of 47.0 GB");
+  await noHorizontalScroll(page);
+  if (process.env.SCREENSHOTS) {
+    await page.screenshot({ path: `${process.env.SCREENSHOTS}/downloads-eta-${page.viewportSize()!.width}-light.png`, fullPage: true });
+    await page.emulateMedia({ colorScheme: "dark" });
+    await page.waitForTimeout(100);
+    await page.screenshot({ path: `${process.env.SCREENSHOTS}/downloads-eta-${page.viewportSize()!.width}-dark.png`, fullPage: true });
+    await page.emulateMedia({ colorScheme: "light" });
+  }
+});
+
 test("Downloads History previews the 20 newest finished entries, newest first, and Show all reaches the older ones", async ({ page, baseURL }) => {
   const userId = await enter(page, baseURL!);
   const GB = 2 ** 30;
