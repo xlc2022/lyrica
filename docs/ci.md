@@ -57,12 +57,14 @@ the repository: Actions, Runners, New self-hosted runner.
 
 - The job installs Nix one time, with a pinned installer. Nix stays
   installed on the VM between runs.
-- It then runs `nix flake check` and the two sandbox tests that need the
-  NixOS sandbox tools and closure (docs/daemon.md "On NixOS"). These tests
-  check that a sandbox sees only the closure in `/nix/store`, and that it
-  refuses tools from outside the closure.
+- It then runs `nix flake check` and the sandbox tests in "the sandbox with
+  the NixOS tools", which need the NixOS sandbox tools and closure
+  (docs/daemon.md "On NixOS"). These check that a sandbox sees only the closure
+  in `/nix/store`, runs an unpatched program through the usual ELF loader, has
+  the Rust toolchain, CMake, clang with libclang and pkg-config, and refuses
+  tools from outside the closure.
 - The other sandbox tests run in the check job with the tools of Ubuntu.
-- The flake check and the two tests run at the same time in one step. The
+- The flake check and those tests run at the same time in one step. The
   check runs in the background, and its log is printed when the step ends.
   The cause is that the check uses the CPU and the tests mostly wait.
 - If an install was cancelled before it was complete, the job stops and

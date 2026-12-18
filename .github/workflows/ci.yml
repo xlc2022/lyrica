@@ -248,9 +248,10 @@ jobs:
           path: ~/.cache/lyrica-ci/fixed
           key: claude-code-2-${{ hashFiles('flake.lock') }}
       # The flake check (a minute, mostly the web build on the CPU) and the
-      # sandbox tests that need the NixOS tools (the two in "the sandbox
-      # with the NixOS tools": only the closure in /nix/store, and no tools
-      # from outside it; the check job runs the rest) run side by side: the
+      # sandbox tests in "the sandbox with the NixOS tools" (only the closure
+      # in /nix/store, an unpatched program through the usual ELF loader, the
+      # Rust/CMake/clang/libclang/pkg-config build tools, and no tools from
+      # outside the closure; the check job runs the rest) run side by side: the
       # check in the background, its log kept and printed when the step
       # ends, whatever ended it, so the two don't interleave. Two nix
       # commands share the daemon's locks, so neither builds twice.
