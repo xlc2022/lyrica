@@ -167,7 +167,7 @@ in {
     sandboxPackages = lib.mkOption {
       type = lib.types.listOf lib.types.package;
       default = import ./sandbox-tools.nix pkgs;
-      defaultText = lib.literalMD "a shell, the usual command-line tools, git, curl, Python, Chromium and fonts, and bubblewrap, passt and nftables";
+      defaultText = lib.literalMD "a shell, the usual command-line tools, git, curl, Python, Chromium and fonts, build tools (make, gcc, clang with libclang, the Rust toolchain, CMake, pkg-config), and bubblewrap, passt and nftables";
       description = ''
         The tools the sandboxes have, mounted as their /usr. Add to it with
         `services.lyrica.sandboxPackages = options.services.lyrica.sandboxPackages.default ++ [ … ];`.
@@ -175,6 +175,9 @@ in {
         lyricad and its self-test use them. The sandboxes see only these
         packages' closure in /nix/store, plus Node's and the CA bundle's.
         Chromium and fonts render HTML/SVG diagrams offline and take screenshots.
+        Clang with libclang, the Rust toolchain (rustc, cargo, rustfmt, clippy),
+        CMake and pkg-config build Rust and native projects, like install.sh's
+        packages on Debian.
       '';
     };
 
