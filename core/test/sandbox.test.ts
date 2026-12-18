@@ -689,6 +689,32 @@ describe.skipIf(!runnable || !nixTools)("the sandbox with the NixOS tools", () =
     expect((await sh("ls /usr/bin/bash")).code).toBe(0);
   });
 
+  it("has the Rust toolchain, CMake, clang with libclang and pkg-config", async () => {
+    const r = await sh(`set -e
+      for c in rustc cargo rustfmt cargo-clippy cmake clang clang++ pkg-config; do command -v "$c" >/dev/null; done
+      rustfmt --version >/dev/null
+      cargo clippy --version >/dev/null
+      mkdir -p /tmp/build-tools/rust/src /tmp/build-tools/cpp/src && cd /tmp/build-tools
+      printf '%s\\n' '[package]' 'name = "demo"' 'version = "0.1.0"' 'edition = "2021"' > rust/Cargo.toml
+      printf '%s\\n' 'fn main() { println!("rust-ok"); }' > rust/src/main.rs
+      (cd rust && CARGO_HOME=/tmp/build-tools/cargo-home cargo build --offline --quiet && ./target/debug/demo)
+      printf '%s\\n' 'cmake_minimum_required(VERSION 3.16)' 'project(demo CXX)' 'add_executable(demo src/main.cpp)' > cpp/CMakeLists.txt
+      printf '%s\\n' '#include <iostream>' 'int main() { std::cout << "clang-ok\\n"; }' > cpp/src/main.cpp
+      (cd cpp && cmake -S . -B build -DCMAKE_CXX_COMPILER=clang++ >/dev/null && cmake --build build >/dev/null && ./build/demo)
+      printf '%s\\n' '#include <clang-c/Index.h>' 'int main() { CXIndex i = clang_createIndex(0, 1); if (!i) return 1; clang_disposeIndex(i); return 0; }' > clang-api.c
+      clang -o clang-api clang-api.c -lclang && ./clang-api
+      python3 -c 'import ctypes; lib = ctypes.CDLL("/usr/lib/libclang.so"); assert hasattr(lib, "clang_getClangVersion"); print("libclang-ok")'
+      pkg-config --exists python3 && echo pkg-config-ok
+      printf 'LIBCLANG_PATH=%s\\nPKG_CONFIG_PATH=%s\\n' "$LIBCLANG_PATH" "$PKG_CONFIG_PATH"`);
+    expect(r.code).toBe(0);
+    expect(r.out).toContain("rust-ok");
+    expect(r.out).toContain("clang-ok");
+    expect(r.out).toContain("libclang-ok");
+    expect(r.out).toContain("pkg-config-ok");
+    expect(r.out).toContain("LIBCLANG_PATH=/usr/lib");
+    expect(r.out).toContain("PKG_CONFIG_PATH=/usr/lib/pkgconfig:/usr/share/pkgconfig");
+  });
+
   // A program built for an ordinary distribution with its C++ runtime, as tools
   // ship them (7-Zip's 7zz in an npm or NuGet package): built here with the
   // host's own compiler, where the host has one and the usual loader.

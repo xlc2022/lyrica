@@ -195,6 +195,7 @@ as a new release. See [Upgrading from a checkout](server-administration.md#upgra
 | Checks and cuts of clips | ffmpeg, with ffprobe |
 | The script itself | openssl, curl, unzip, rsync |
 | Release builds and update fetches | build-essential, python3, git, openssh-client, jq |
+| Rust and native builds in the sandbox | rustc, cargo, rustfmt, rust-clippy, cmake, clang, libclang-dev, pkg-config |
 | A check of sandbox commands before they run. Without it, the harness refuses commands that delete or move files. | shellcheck |
 | Python dependencies of clones | python3-venv |
 | The Python baseline of the sandbox for scraping and data work (the prompt names the packages that are there) | python3-bs4, python3-lxml, python3-requests, python3-html5lib, python3-yaml |
@@ -208,6 +209,12 @@ as a new release. See [Upgrading from a checkout](server-administration.md#upgra
   Chinese and orientation there.
 - **`tea`.** The script installs `tea` only where a package is available.
   Without it, Gitea and Forgejo accounts operate through git only.
+- **Rust and native builds.** `rustc`, `cargo`, `rustfmt` and `rust-clippy` are
+  the Rust toolchain, `cmake` and `pkg-config` configure and build native
+  projects, and `clang` with `libclang-dev` gives the compiler, libclang's C
+  API library and headers. `libclang.so` is in `/usr/lib/llvm-<version>/lib`, which the
+  sandbox names in `LIBCLANG_PATH` so bindgen loads it. On Debian 12 and
+  Ubuntu 24.04 these are the distributions' older versions.
 - **Claude plan.** The Claude plan runs the Claude Code that comes with
   Lyrica.
 - **Tailscale.** If the Tailscale binaries are missing, the script adds the

@@ -1919,7 +1919,10 @@ encrypt.
 - It installs the packages (bubblewrap, gocryptfs, FUSE, passt, nftables,
   openssl, rsync, ImageMagick, ffmpeg (with ffprobe, so the agent can check clips),
   shellcheck (for checking bash calls), gh and, where packaged, tea, and for the updater build-essential, python3, git,
-  openssh-client and jq, python3-venv for clones' Python dependencies, and
+  openssh-client and jq, and for the sandbox's Rust and native builds rustc, cargo,
+  rustfmt, rust-clippy, cmake, clang, libclang-dev (whose libclang.so is in
+  `/usr/lib/llvm-<version>/lib`, where `LIBCLANG_PATH` in `sandbox.ts` points
+  bindgen) and pkg-config, python3-venv for clones' Python dependencies, and
   the sandbox's Python baseline for scraping and data work: python3-bs4,
   python3-lxml, python3-requests, python3-html5lib and python3-yaml, and
   everyday tools the sandbox would otherwise lack: ripgrep, file, bc, xxd,
@@ -2274,8 +2277,10 @@ system with the module on. Only x86_64-linux.
   large tessdata files), OCRmyPDF built against it, and pypdf, pdfplumber,
   Pillow, reportlab, pandas, NumPy and pypdfium2, Noto Sans CJK (the
   variable font) for Chinese, Japanese and Korean, make and gcc (for native npm
-  modules), ImageMagick, ffmpeg (headless, with ffprobe), Chromium with IBM Plex
-  and DejaVu fonts for sandbox screenshots, bubblewrap, passt, nftables) and
+  modules), the Rust toolchain (rustc, cargo, rustfmt, clippy), cmake, clang
+  with libclang (its shared library and headers), pkg-config, ImageMagick,
+  ffmpeg (headless, with ffprobe), Chromium with IBM Plex and DejaVu fonts for
+  sandbox screenshots, bubblewrap, passt, nftables) and
   `LYRICA_SANDBOX_CLOSURE` to the store paths of their closure, Node's and
   the CA bundle's (`closureInfo`). The tools always include
   `nix/sandbox-ld.nix` (nix-ld and its default libraries), whatever
