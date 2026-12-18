@@ -2295,9 +2295,10 @@ system with the module on. Only x86_64-linux.
   host's updater takes only a whole commit on `main`); `LYRICA_BUILD` and
   the version shown stay its first 12 characters.
 - **Sandboxes.** NixOS has no `/usr` to share. The module sets
-  `LYRICA_SANDBOX_TOOLS` to one directory of `sandboxPackages`
-  (`nix/sandbox-tools.nix`: a shell, the usual command-line tools, git,
-  OpenSSH, OpenSSL, curl, jq, ripgrep, file, bc, xxd, zip, tree, fd, sqlite3, yq,
+  `LYRICA_SANDBOX_TOOLS` to one directory of the main outputs of
+  `sandboxPackages` (its `bin` output, else `out`; `nix/sandbox-tools.nix`:
+  a shell, the usual command-line tools, git, OpenSSH, OpenSSL, curl, jq,
+  ripgrep, file, bc, xxd, zip, tree, fd, sqlite3, yq,
   pdftotext, rsync, wget, lsof, strace, pandoc, Python with beautifulsoup4, lxml,
   requests, html5lib and PyYAML, and for the `pdf` skill qpdf, Tesseract
   (English, Simplified and Traditional Chinese and orientation only, from the
@@ -2309,7 +2310,10 @@ system with the module on. Only x86_64-linux.
   ffmpeg (headless, with ffprobe), Chromium with IBM Plex and DejaVu fonts for
   sandbox screenshots, bubblewrap, passt, nftables) and
   `LYRICA_SANDBOX_CLOSURE` to the store paths of their closure, Node's and
-  the CA bundle's (`closureInfo`). The tools always include
+  the CA bundle's (`closureInfo`). No store path in the closure is a symlink:
+  the tools directory links only main outputs (`nix/sandbox-env.nix`), and
+  Chromium's wrapper points at the browser's `sandbox` directory output
+  (`nix/sandbox-tools.nix`). The tools always include
   `nix/sandbox-ld.nix` (nix-ld and its default libraries), whatever
   `sandboxPackages` holds, so unpatched programs find the usual ELF loader.
   See docs/workspace.md.

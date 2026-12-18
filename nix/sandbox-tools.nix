@@ -42,6 +42,24 @@ let
   # bindgen finds libclang through LIBCLANG_PATH (core/src/workspace/sandbox.ts).
   libclangLib = pkgs.lib.getLib pkgs.libclang;
   libclangDev = pkgs.lib.getDev pkgs.libclang;
+  # The chromium wrapper's `sandbox` output is a symlink to the browser's
+  # `sandbox` output, and its `out/bin/chromium` embeds that symlink store path
+  # in CHROME_DEVEL_SANDBOX. Point the wrapper at the browser's sandbox directory
+  # directly and leave the symlink output out, so the tools closure has no
+  # symlink store paths (bubblewrap refuses to mount onto a symlink destination).
+  chromiumWrapped = pkgs.chromium.overrideAttrs (old: {
+    outputs = [ "out" ];
+    buildCommand = pkgs.lib.replaceStrings
+      [
+        "export CHROME_DEVEL_SANDBOX=\"$sandbox/bin/${pkgs.chromium.sandboxExecutableName}\""
+        "ln -sv \"${pkgs.chromium.browser.sandbox}\" \"$sandbox\""
+      ]
+      [
+        "export CHROME_DEVEL_SANDBOX=\"${pkgs.chromium.browser.sandbox}/bin/${pkgs.chromium.sandboxExecutableName}\""
+        ""
+      ]
+      old.buildCommand;
+  });
 in
 with pkgs; [
   bashInteractive coreutils findutils gnugrep gnused gawk diffutils patch
@@ -53,7 +71,7 @@ with pkgs; [
     pypdf pdfplumber pillow reportlab pandas numpy pypdfium2 ]))
   qpdf tesseract ocrmypdf
   ffmpeg-headless
-  chromium ibm-plex dejavu_fonts noto-fonts-cjk-sans
+  chromiumWrapped ibm-plex dejavu_fonts noto-fonts-cjk-sans
   bubblewrap passt nftables nix
   codex
 ]
