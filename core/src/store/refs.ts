@@ -1,6 +1,6 @@
 import { queryTokens, type UserId } from "../mentions.ts";
 import type { Profile } from "../profile.ts";
-import type { Pool } from "../types.ts";
+import type { Pool } from "../types/index.ts";
 
 // Memory IDs and inline citations (docs/contracts.md, "IDs and citations").
 //   e:<thread>#<n>  an entry       t:<thread>  a whole thread

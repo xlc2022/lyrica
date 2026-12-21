@@ -6,12 +6,15 @@ import { readFileSync } from "node:fs";
 import { posix } from "node:path";
 import {
   BROWSE_READS, ROOT_TOOL, SECRET_TOOL, OUTSIDE_GUIDELINE, browseFormText, foldOutput, browseFormWarning, type Browser, type BrowseCall, decideAll, sourcedFiles, SCRIPT_LIMIT, SCRIPTS_READ, type CommandRule, type ScriptText, type Verdict, withoutNoMachine, holdsSecret, librariesLine, JOB_LIMITS, jobLine, OUTPUT_LIMITS, outputPage, sleepWait, cutOutput, type JobInfo, malformedCommand, mcpNamespace, onFloor, sandboxNix, sandboxTools, PROXMOX_READS, PROXMOX_SUSPECT, SANDBOX_ALLOW, MACHINE_USE, stricterMode, suspectCommand, suspectKey, discardingGit, discardsKnown, generatedRemovals, removedFolders, SHARED, FAMILY_ROOT, WORKDIR, writtenFiles, type ExecutionTarget, type ProxmoxAction, type Network, type NewChange, type PermissionMode, type ThreadGitRepository, type ThreadMachine, type ThreadRepository, type ThreadWorkspace, type ToolOps,
+  GO_AHEAD, type GoAhead,
 } from "@lyrica/core";
 import { Type } from "typebox";
 import { setToolsOff } from "./gate.ts";
 import { proxmoxTool } from "./proxmox.ts";
 import { bundleOut, pageTool } from "./page.ts";
 import { copyDestination, copyTool } from "./copy.ts";
+export { GO_AHEAD } from "@lyrica/core";
+export type { GoAhead } from "@lyrica/core";
 
 /** What the workspace tools need for one thread. `Workspace` from core provides it. */
 /** An artifact as the agent's page tool says it (DESIGN.md, "Artifacts"). */
@@ -131,12 +134,9 @@ export interface PlanRequest {
   plan: string;
 }
 
-/** The modes an approved plan can go ahead in. */
 /** The turn's message of what holds for that turn only: what the person changed in the Files panel, and git problems. */
 export const WORKSPACE_NOTES = "lyrica-workspace-notes";
 
-export const GO_AHEAD = ["ask", "acceptEdits", "auto"] as const satisfies readonly PermissionMode[];
-export type GoAhead = (typeof GO_AHEAD)[number];
 export const MODE_LABELS: Record<PermissionMode, string> = { bypass: "Bypass permissions", ask: "Ask", acceptEdits: "Accept edits", auto: "Auto", plan: "Plan" };
 
 type Create = (cwd: string, options: { operations: never }) => ToolDefinition;

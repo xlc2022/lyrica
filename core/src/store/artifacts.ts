@@ -4,7 +4,8 @@
 import { randomUUID } from "node:crypto";
 import { posix } from "node:path";
 import type { Db } from "../db.ts";
-import type { Pool } from "../types.ts";
+import type { Pool, ArtifactKind } from "../types/index.ts";
+export type { ArtifactKind } from "../types/index.ts";
 
 export const ARTIFACTS_SCHEMA = `
 CREATE TABLE IF NOT EXISTS artifacts (
@@ -28,8 +29,6 @@ CREATE TABLE IF NOT EXISTS artifact_versions (
 );
 `;
 
-/** What an artifact is: a page, a drawing, a document, or a React component built into a page. */
-export type ArtifactKind = "html" | "svg" | "markdown" | "react";
 /** Who made a version: the agent's `page publish`, or the person's import or restore. */
 export type ArtifactAuthor = "lyrica" | "user";
 

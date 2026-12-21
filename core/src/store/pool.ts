@@ -10,17 +10,17 @@ import type { ForgeKind, ForgeWatchState } from "../forge/types.ts";
 import type { Db } from "../db.ts";
 import { render, toStored, type UserId } from "../mentions.ts";
 import type { Profile } from "../profile.ts";
-import type { Interface, Pool } from "../types.ts";
+import type { Interface, Pool, Origin, SkipReason, SleepPhase } from "../types/index.ts";
 import { askOfCall, isQuestionCall, type Ask, FROM_PARENT, ROUTINE, WAKEUP, WATCHING, type ThreadStep } from "../threads.ts";
 import { citationsIn, ftsQuery, indexText, kindOf, queryWords, searchWords, snippet, stripCitations, type Kind } from "./refs.ts";
 import { MEMORY_CAPS } from "./caps.ts";
+export type { Origin, SkipReason, SleepPhase } from "../types/index.ts";
 
 /** A user-role entry lyricad wrote: a message from another of the agent's threads (a parent's or sibling's), a watch, a wake-up or a routine. The agent's, not the person's. */
 const isMarked = (text: string) => [FROM_PARENT, WATCHING, WAKEUP, ROUTINE].some((m) => m.test(text));
 
 /** Who made a change. Thread views write as `lyrica` or `sleep`; the owner view as `user:<id>`. */
 export type Author = "lyrica" | "sleep" | `user:${string}`;
-export type Origin = "lyrica" | "sleep" | "user";
 /** The browse pane's orders (docs/memory.md, The memory browser): last changed, newest, oldest, most used (the 31 days of recall counts), title (pages). */
 export const MEMORY_SORTS = ["changed", "added", "oldest", "used", "title"] as const;
 export type MemorySort = (typeof MEMORY_SORTS)[number];
@@ -311,9 +311,6 @@ export interface Edited {
 }
 
 export type SleepStatus = "running" | "complete" | "partial" | "skipped";
-/** `undone`: a person took the night back (`undoSleepRun`), so it counts as a skip. */
-export type SkipReason = "no-key" | "endpoint-down" | "no-activity" | "plan-limit" | "undone";
-export type SleepPhase = "tidy" | "dream" | "wake";
 /** The limit a sleep phase stopped at. */
 export type SleepLimit = "turns" | "tokens" | "time";
 

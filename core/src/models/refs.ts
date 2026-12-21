@@ -2,10 +2,8 @@
 // thread choices and saved workflows.
 
 import type { Borrowed } from "../db.ts";
-import type { Column, ModelRef, Pool, Task } from "../types.ts";
-
-/** A preset's (or a column's) entry for a task: an ordered list, or another task's list. */
-export type Entry = ModelRef[] | { same: Task };
+import type { Column, ModelRef, Pool, Task, Entry } from "../types/index.ts";
+export type { Entry } from "../types/index.ts";
 
 /** Where a list names a model. */
 export type Use =
