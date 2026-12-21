@@ -9,7 +9,7 @@
   # Fetched over git, not github:, so a machine or sandbox that allows git
   # reads but not GitHub's API or tarballs can still lock and build it.
   inputs.mcp-nixos = {
-    url = "git+https://github.com/utensils/mcp-nixos?ref=refs/tags/v3.1.1&shallow=1";
+    url = "git+https://github.com/utensils/mcp-nixos?ref=refs/tags/v3.2.0&shallow=1";
     inputs.nixpkgs.follows = "nixpkgs";
     inputs.flake-parts.url = "git+https://github.com/hercules-ci/flake-parts?shallow=1";
     inputs.flake-parts.inputs.nixpkgs-lib.follows = "nixpkgs";

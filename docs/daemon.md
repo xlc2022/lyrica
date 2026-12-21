@@ -2334,7 +2334,7 @@ system with the module on. Only x86_64-linux.
   on (off by default) it declares `lyrica-mcp-nixos.service` through
   `nix/mcp-nixos-module.nix` (`services.lyrica-mcp-nixos`, also exported
   as `nixosModules.mcp-nixos` for a machine that runs only the server):
-  `mcp-nixos` 3.1.1 from the flake's `mcp-nixos` input (nixpkgs' 2.4.3
+  `mcp-nixos` 3.2.0 from the flake's `mcp-nixos` input (nixpkgs' 2.4.3
   looks only under retired search.nixos.org indexes and reports 25.11 as
   stable) in HTTP mode on `127.0.0.1:8001`, path `/mcp`, a
   dynamic user with `nix` on its path and `CacheDirectory`
