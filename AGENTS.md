@@ -167,8 +167,9 @@ Lyrica Local has its own checks, in `local/`: `cargo fmt --check`,
 `cargo clippy --all-targets -- -D warnings`, `cargo test` (one test:
 `cargo test <name>`) and `cargo build --release` (local/README.md).
 
-Run one test suite at a time. One run peaks at about 5.4 GB of memory; two
-side by side froze a 30 GB machine. A test host needs `openssl` and `bash`
+Run one test suite at a time. `npm test` uses at most eight workers and
+peaks at about 3.5 GiB; with a worker for every core it reached 5.4 GB, and
+two such runs side by side froze a 30 GB machine. A test host needs `openssl` and `bash`
 on its PATH; sandbox tests (`LYRICA_SANDBOX_TESTS=require`) also need
 `bubblewrap`, `gocryptfs`, `fuse3`, `passt`, `shellcheck`, and unprivileged
 user namespaces, and Playwright e2e tests need Chromium installed

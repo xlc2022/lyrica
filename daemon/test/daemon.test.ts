@@ -30,7 +30,8 @@ describe("lyricad, locked", () => {
   it("answers a request a proxy sent on an idle connection while it was busy for several seconds", async () => {
     const rt = await runtime();
     const { d } = await daemon(rt);
-    for (const port of [d.port, d.servePort]) {
+    // Both listeners at once, so one busy spell covers both: it has to outlast Node's five-second default to prove anything.
+    const proxies = [d.port, d.servePort].map((port) => {
       // Caddy's pooled connection, from another process: one request answered, then idle, then reused while
       // lyricad's one thread is busy (as a long synchronous read holds it), past Node's five-second default.
       const proxy = spawn(process.execPath, ["-e", `
@@ -42,13 +43,15 @@ describe("lyricad, locked", () => {
         s.on("close", () => { console.log("closed"); process.exit(0); });
         ask();`]);
       let out = "";
-      const said = (word: string) => new Promise<void>((resolve) => proxy.stdout.on("data", (b) => { out += b; if (out.includes(word)) resolve(); }));
-      await said("idle");
-      const busy = Date.now();
-      while (Date.now() - busy < 7_000) { /* busy */ }
-      await new Promise((resolve) => proxy.on("exit", resolve));
-      expect(out.trim().split("\n").at(-1)).toBe("answered");
-    }
+      const idle = new Promise<void>((resolve) => proxy.stdout.on("data", (b) => { out += b; if (out.includes("idle")) resolve(); }));
+      const exited = new Promise((resolve) => proxy.on("exit", resolve));
+      return { idle, exited, said: () => out.trim().split("\n").at(-1) };
+    });
+    await Promise.all(proxies.map((p) => p.idle));
+    const busy = Date.now();
+    while (Date.now() - busy < 7_000) { /* busy */ }
+    await Promise.all(proxies.map((p) => p.exited));
+    expect(proxies.map((p) => p.said())).toEqual(["answered", "answered"]);
   }, 40_000);
 
   it("starts unlocked, with users' keys, from saved credentials", async () => {

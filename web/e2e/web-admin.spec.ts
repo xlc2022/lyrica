@@ -1352,6 +1352,8 @@ test("a host card has one facts line and Pause, Edit and ⋯; Edit opens a drawe
 });
 
 test("Remove on a host says it unpairs, and says so when the host couldn't unpair this server", async ({ page, baseURL }) => {
+  // A fake clock that runs on its own, so the check that the toast stays can jump past a passing toast's four seconds.
+  await page.clock.install();
   const userId = await enter(page, baseURL!);
   const shot = async (name: string) => { if (process.env.SCREENSHOTS) await page.screenshot({ path: `${process.env.SCREENSHOTS}/remove-host-${name}-${page.viewportSize()!.width}.png` }); };
   await fakeHost(page, []);
@@ -1373,7 +1375,7 @@ test("Remove on a host says it unpairs, and says so when the host couldn't unpai
   expect(removed).toBe(true);
   await shot("toast");
   // It asks the person to act, so it stays until they close it.
-  await page.waitForTimeout(4500);
+  await page.clock.fastForward(4500);
   await expect(page.locator(".toast")).toBeVisible();
   await page.locator(".toast").getByRole("button", { name: "Dismiss" }).click();
   await expect(page.locator(".toast")).toHaveCount(0);
