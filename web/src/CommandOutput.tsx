@@ -333,10 +333,12 @@ export function MemoryFact({ base }: { base: string }) {
     const t = setInterval(read, MEMORY_POLL_MS);
     return () => { live = false; clearInterval(t); };
   }, [base, tick, failed]);
-  if (!memory || !memory.current) return null;
+  if (failed || !memory || !memory.current) return null;
+  // From 80 % the limit is in view too, since a phone shows no tooltip.
+  const warn = memory.current >= memory.high * 0.8;
   return (
     <span className="mem-fact" title={memoryTitle(memory)}>
-      RAM <span className="num mem-num" data-level={memory.current >= memory.high * 0.8 ? "warn" : undefined}>{memoryWords(memory.current)}</span>
+      RAM <span className="num mem-num" data-level={warn ? "warn" : undefined}>{warn ? `${memoryWords(memory.current)} of ${memoryWords(memory.high)}` : memoryWords(memory.current)}</span>
     </span>
   );
 }
