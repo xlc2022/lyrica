@@ -19,7 +19,7 @@ describe("question cards", () => {
     const view = new Memory(keyring, users).openThreadView(user.id, "private");
     const parent = view.own.createThread({ interface: "web", project: true });
     const child = view.own.createThread({ interface: "web", parent: parent.id, child: true });
-    const db = users.openUserDb(user.id);
+    const db = users.userDb(user.id);
     db.prepare("INSERT INTO child_threads (pool, thread, parent, started_at) VALUES ('private', ?, ?, '2026-01-01')").run(child.id, parent.id);
     const put = (id: string) => {
       const n = view.own.nextEntryN(child.id);
@@ -44,6 +44,6 @@ describe("question cards", () => {
     db.prepare("UPDATE child_threads SET needs_you = 1").run();
     view.own.truncateThread(child.id, second, "lyrica");
     expect(db.prepare("SELECT needs_you FROM child_threads").get()).toEqual({ needs_you: 1 });
-    db.close(); view.close();
+    view.close();
   });
 });

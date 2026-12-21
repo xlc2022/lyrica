@@ -135,4 +135,42 @@ describe("the embedder", () => {
     expect(general.own.nearest(model, Float32Array.from([0, 1, 0, 0]), 10).map((n) => n.id)).toEqual([changed]);
     general.close();
   });
+  it("never sends a local-only thread's words to a cloud model after the local embedder in the list, and keeps the local model's vectors while it is away", async () => {
+    const m = await withModels();
+    const { models, ada, users, keyring } = m;
+    const memory = new Memory(keyring, users);
+    const add = async (name: string, kind: "cloud" | "local", id: string) => {
+      const server = await fakeEmbed({ label: name, models: [{ id }] });
+      const ep = models.addEndpoint(ada, { name, kind, baseUrl: server.baseUrl });
+      const found = await models.discover(ada, ep.id);
+      return { server, ref: { offeringId: models.setCapabilities(ada, found[0]!.id, { embedding: true }).id } };
+    };
+    // A local embedder first, a cloud one after it: the list resolves to the local one.
+    const local = await add("cpu", "local", "local-embed");
+    const cloud = await add("api", "cloud", "cloud-embed");
+    models.setColumnTask(ada.id, "general", "embedding", [local.ref, cloud.ref]);
+    const general = memory.openThreadView(ada.id, "general");
+    const open = general.own.createThread({ interface: "cli" });
+    const quiet = general.own.createThread({ interface: "cli" });
+    models.setLocalOnly(ada.id, "general", quiet.id, true);
+    const message = (thread: string, text: string, piId: string) => general.own.appendEntry(thread, { piId, role: "user", data: { type: "message", message: { role: "user", content: text } }, text });
+    message(open.id, "what should I cook tonight?", "a1");
+    message(quiet.id, "the first quiet diagnosis", "b1");
+    const embedder = new Embedder({ users, memory, models, hasKey: (id) => keyring.hasUserKey(id), log: () => {} });
+    await embedder.tick();
+    expect(general.own.vectorCount("local-embed")).toMatchObject({ done: 2, left: 0 });
+    // The local embedder goes away with new words waiting, a local-only thread's among them.
+    message(open.id, "a recipe for mushroom soup", "a2");
+    const later = message(quiet.id, "the second quiet diagnosis", "b2");
+    await local.server.stop();
+    await embedder.tick(Date.now() + 61_000);
+    // Again at once, while the local endpoint is still marked down.
+    await embedder.tick(Date.now() + 122_000);
+    expect(JSON.stringify(cloud.server.heard)).not.toMatch(/diagnosis/);
+    // Nothing went to the cloud model at all: its vectors would replace the local model's whole index.
+    expect(cloud.server.heard).toEqual([]);
+    expect(general.own.vectorCount("local-embed")).toMatchObject({ done: 2, refused: 0 });
+    expect(general.own.unembedded("local-embed", 10).map((p) => p.id)).toContain(later);
+    general.close();
+  });
 });
