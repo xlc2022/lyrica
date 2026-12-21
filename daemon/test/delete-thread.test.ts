@@ -1,13 +1,13 @@
 // Deleting a thread (docs/memory.md, "Deletion"; principle 1): nothing of it is
 // left in user.db or its pool, whatever table a later change adds.
 import { describe, expect, it } from "vitest";
-import type { Db } from "@lyrica/core";
+import type { Borrowed, Db } from "@lyrica/core";
 import { fakeOpenAI } from "../../core/test/fake-openai.ts";
 import type { ThreadEvent, ThreadSummary } from "../src/api.ts";
 import { browser, daemon, enc, localModel, login, runtime } from "./helpers.ts";
 
 /** Every table and column of `db` that still holds `needle`, as `table.column`. */
-function holding(db: Db, needle: string): string[] {
+function holding(db: Borrowed, needle: string): string[] {
   const tables = (db.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'").all() as { name: string }[]).map((r) => r.name);
   return tables.flatMap((t) => (db.prepare(`SELECT name FROM pragma_table_info('${t}')`).all() as { name: string }[])
     .filter(({ name }) => (db.prepare(`SELECT count(*) AS n FROM "${t}" WHERE instr(CAST("${name}" AS TEXT), ?) > 0`).get(needle) as { n: number }).n > 0)
@@ -40,7 +40,7 @@ describe("deleting a thread", () => {
     // The agent's write record, while the home isn't mounted: the record goes at once, a snapshot at the sweep.
     d.services!.workspace.changes(rt.ada.id).record("general", thread.id, { toolCall: "c1", target: "sandbox", path: "/workspace/miso.md", before: undefined, after: "x" });
 
-    const userDb = () => d.services!.users.openUserDb(rt.ada.id);
+    const userDb = () => d.services!.users.userDb(rt.ada.id);
     const poolDb = () => {
       const o = d.services!.memory.openOwnerView(rt.ada.id);
       return { db: (o.general as unknown as { db: Db }).db, close: () => o.close() };
@@ -50,7 +50,7 @@ describe("deleting a thread", () => {
     try {
       expect(holding(before, thread.id).length).toBeGreaterThan(3);
       expect(holding(p.db, thread.id)).toContain("entries.thread");
-    } finally { before.close(); p.close(); }
+    } finally { p.close(); }
 
     expect((await ada.del(path)).status).toBe(200);
     const after = userDb();
@@ -60,7 +60,7 @@ describe("deleting a thread", () => {
       expect(holding(q.db, thread.id)).toEqual([]);
       expect(holding(q.db, "Miso")).toEqual([]);
       expect(holding(q.db, "miso")).toEqual([]);
-    } finally { after.close(); q.close(); }
+    } finally { q.close(); }
   });
 
   it("sweeps the settings an older release left for threads that are gone, and keeps a live thread's", async () => {
@@ -73,10 +73,8 @@ describe("deleting a thread", () => {
     settings.setThread("web/gone", "general", { webSearch: false });
     settings.noteFiles("web/gone", "added", ["a.md"]);
     expect((await d.sweepUser(rt.ada.id)).records).toBe(2);
-    const db = d.services!.users.openUserDb(rt.ada.id);
-    try {
-      expect(holding(db, "web/gone")).toEqual([]);
-      expect(holding(db, thread.id)).toEqual(["thread_workspaces.thread_id"]);
-    } finally { db.close(); }
+    const db = d.services!.users.userDb(rt.ada.id);
+    expect(holding(db, "web/gone")).toEqual([]);
+    expect(holding(db, thread.id)).toEqual(["thread_workspaces.thread_id"]);
   });
 });

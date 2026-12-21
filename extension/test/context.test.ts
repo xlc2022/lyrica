@@ -56,13 +56,16 @@ describe("the agent's context lines", () => {
     expect(line(75)).toMatch(/^Your context is filling up\. Finish the current step, save what matters with remember, then call threads with action "compact" and a summary/);
     expect(line(89)).toMatch(/filling up/);
     expect(line(90)).toMatch(/^Your context is nearly full\. Compact now/);
-    expect(contextLines(measured(10_000))).not.toMatch(/\n/);
+    // Nothing below 60%: each turn's line stays in the conversation, and there is nothing to act on yet.
+    expect(contextLines(measured(10_000))).toBe("");
+    expect(contextLines(measured(19_000))).toBe("");
+    expect(contextLines(measured(21_000))).not.toMatch(/\n/);
     expect(contextLines(measured(30_000)).split("\n")).toHaveLength(2);
-    // Before a session's first measured turn, only what the thread has used, when it has used any.
+    // Before a session's first measured turn, nothing: the tokens used are in each sandbox command's LYRICA_TOKENS_USED.
     expect(contextLines(new ContextMeter())).toBe("");
     const resumed = new ContextMeter();
     resumed.spent = () => 12_600_000;
-    expect(contextLines(resumed)).toBe("12.6M tokens used in this thread");
+    expect(contextLines(resumed)).toBe("");
   });
 
   it("follow Pi's edge on small windows, so the agent hears before Pi compacts", () => {

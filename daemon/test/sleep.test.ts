@@ -98,24 +98,25 @@ describe("sleep in lyricad", () => {
     expect(await runs()).toBe(2); // general and private, each once
   });
 
-  it("leaves queued users for after a drain that begins while an earlier user sleeps", async () => {
+  it("sleeps users side by side, and leaves a user's next pool for after a drain that begins while their first sleeps", async () => {
     const s = await setup();
     await s.talk();
     let release!: () => void;
     const hold = new Promise<void>((r) => { release = r; });
     s.model.respond((c) => night(c, { note: s.note, hold }));
     const run = vi.spyOn(s.d.services!.sleep, "run");
-    const slept = () => run.mock.calls.map(([userId]) => userId);
+    const slept = () => run.mock.calls.map(([userId, pool]) => `${userId}/${pool}`);
     const queued = s.d.sleepNight([s.rt.ada.id, s.rt.sam.id]);
     await expect.poll(() => s.d.services!.sleep.working()).toContain(s.rt.ada.id);
+    // Sam's night doesn't wait for Ada's, still in its Tidy.
+    await expect.poll(slept).toContain(`${s.rt.sam.id}/general`);
     s.d.draining = true;
     release();
     await queued;
-    expect(slept()).not.toContain(s.rt.sam.id);
+    expect(slept()).not.toContain(`${s.rt.ada.id}/private`);
     s.d.draining = false;
     s.d.undrained();
-    await s.d.sleepNight([]);
-    expect(slept()).toContain(s.rt.sam.id);
+    await expect.poll(slept).toContain(`${s.rt.ada.id}/private`);
   });
 
   it("in manual mode sleeps only on /sleep, and asks first", async () => {
@@ -181,16 +182,23 @@ describe("sleep in lyricad", () => {
     expect((await s.ada.patch<SleepOverview>(`${s.u}/sleep/private`, { mode: "manual" })).body.pools.private).toEqual({ mode: "manual", time: "04:00", fallback: true });
     expect((await s.ada.patch(`${s.u}/sleep/general`, { time: "25:00" })).status).toBe(400);
     const tick = (at: string) => (s.d as unknown as { tick(now: Date): void }).tick(new Date(at));
+    const runs = async () => (await s.ada.get<SleepOverview>(`${s.u}/sleep`)).body.runs.map((r) => [r.pool, r.status]);
+    const total = async () => (await s.ada.get<HistoryPage<SleepRunInfo>>(`${s.u}/sleep/history`)).body.total;
     tick("2026-11-16T04:00:00Z");
-    await s.d.sleepNight([]);
-    expect((await s.ada.get<SleepOverview>(`${s.u}/sleep`)).body.runs).toEqual([]);
-    tick("2026-11-16T02:30:00Z");
-    await s.d.sleepNight([]);
-    expect((await s.ada.get<SleepOverview>(`${s.u}/sleep`)).body.runs.map((r) => [r.pool, r.status])).toEqual([["general", "complete"]]);
-    // The same minute again doesn't sleep it twice.
-    tick("2026-11-16T02:30:30Z");
-    await s.d.sleepNight([]);
-    expect((await s.ada.get<HistoryPage<SleepRunInfo>>(`${s.u}/sleep/history`)).body.total).toBe(1);
+    await new Promise((r) => setTimeout(r, 200));
+    expect(await runs()).toEqual([]);
+    // A tick that comes late (a stalled event loop) still sleeps it, once.
+    tick("2026-11-16T02:35:40Z");
+    await expect.poll(runs).toEqual([["general", "complete"]]);
+    tick("2026-11-16T02:36:00Z");
+    await new Promise((r) => setTimeout(r, 200));
+    expect(await total()).toBe(1);
+    // Past SLEEP_DUE_MS it waits for the next night: a time changed to one already past doesn't sleep at once.
+    await s.ada.patch(`${s.u}/sleep/general`, { time: "01:00" });
+    tick("2026-11-16T02:37:00Z");
+    await new Promise((r) => setTimeout(r, 200));
+    expect(await total()).toBe(1);
+    await s.ada.patch(`${s.u}/sleep/general`, { time: "02:30" });
     // The server's time again: the pool follows it from then on.
     expect((await s.ada.patch<SleepOverview>(`${s.u}/sleep/general`, { time: "04:00" })).body.pools.general.time).toBe("04:00");
     await s.ada.put(`${s.u}/admin/sleep`, { time: "05:15" });

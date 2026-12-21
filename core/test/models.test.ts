@@ -1,11 +1,11 @@
 import { describe, expect, it, vi } from "vitest";
-import { addressesOutside, CloudModelForbidden, Forbidden, NoModel, baseName, type Db } from "../src/index.ts";
+import { addressesOutside, CloudModelForbidden, Forbidden, NoModel, baseName, type Borrowed } from "../src/index.ts";
 import { deadUrl, fakeOpenAI } from "./fake-openai.ts";
 import { profile, withModels } from "./helpers.ts";
 
 const UUID = /^[0-9a-f-]{36}$/;
 const daysAgo = (n: number) => new Date(Date.now() - n * 86_400_000).toISOString();
-const set = (db: Db, sql: string, ...args: unknown[]) => db.prepare(sql).run(...args);
+const set = (db: Borrowed, sql: string, ...args: unknown[]) => db.prepare(sql).run(...args);
 
 /** Ada plus Bob (not an administrator), and a shared local endpoint "lan" serving qwen3.8-27b and a second copy "lan2". */
 async function withShared() {
@@ -256,18 +256,16 @@ describe("endpoints", () => {
     const off = models.addEndpoint(ada, { name: "off", kind: "local", baseUrl: await deadUrl() });
     expect(await models.probe(ada.id, off.id)).toEqual({ state: "down" });
     expect(models.endpoint(ada.id, off.id)).toMatchObject({ downSince: expect.any(String), stale: false });
-    const db = users.openUserDb(ada.id);
+    const db = users.userDb(ada.id);
     set(db, "UPDATE endpoints SET down_since = ? WHERE id = ?", daysAgo(15), off.id);
-    db.close();
     expect(models.endpoint(ada.id, off.id)!.stale).toBe(true);
     void keyring;
   });
 
   it("never lets a working endpoint go stale: a successful call clears its down time", async () => {
     const { models, ada, gpu, users } = await withModels();
-    const db = users.openUserDb(ada.id);
+    const db = users.userDb(ada.id);
     set(db, "UPDATE endpoints SET down_since = ? WHERE id = ?", daysAgo(20), gpu.id);
-    db.close();
     expect(models.endpoint(ada.id, gpu.id)!.stale).toBe(true);
     models.reportUp(ada.id, gpu.id);
     expect(models.endpoint(ada.id, gpu.id)).toMatchObject({ stale: false });

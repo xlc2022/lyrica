@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { AuthError, Forbidden, Keyring, PRONOUN_PRESETS, Users, WrongPassword } from "../src/index.ts";
+import { AuthError, Forbidden, Keyring, Locked, PRONOUN_PRESETS, Users, WrongPassword } from "../src/index.ts";
 import { ARGON2, freshKeyring, KDF_ITER, profile } from "./helpers.ts";
 
 describe("users and keys", () => {
@@ -10,7 +10,7 @@ describe("users and keys", () => {
     await users.createUser("ada", "right", profile("Ada"), { admin: true });
     await expect(users.authenticate("ada", "wrong")).rejects.toBeInstanceOf(AuthError);
     await expect(users.authenticate("nobody", "right")).rejects.toBeInstanceOf(AuthError);
-    expect(() => users.openUserDb(users.find("ada")!.id)).toThrow(/locked/);
+    expect(() => users.userDb(users.find("ada")!.id)).toThrow(/locked/);
   });
 
   it("refuses a wrong self.db passphrase", async () => {
@@ -25,18 +25,38 @@ describe("users and keys", () => {
     const users = new Users(keyring);
     const ada = await users.createUser("ada", "old", profile("Ada"), { admin: true });
     await users.authenticate("ada", "old");
-    const db = users.openUserDb(ada.id);
+    const db = users.userDb(ada.id);
     db.prepare("INSERT INTO settings (key, value) VALUES ('favourite', 'Satie')").run();
-    db.close();
     keyring.lockUser(ada.id);
 
     await expect(users.changePassword(ada, "wrong", "new")).rejects.toBeInstanceOf(AuthError);
     await users.changePassword(ada, "old", "new");
     await expect(users.authenticate("ada", "old")).rejects.toBeInstanceOf(AuthError);
     await users.authenticate("ada", "new");
-    const reopened = users.openUserDb(ada.id);
+    const reopened = users.userDb(ada.id);
     expect(reopened.prepare("SELECT value FROM settings WHERE key = 'favourite'").get()).toEqual({ value: "Satie" });
-    reopened.close();
+  });
+
+  it("shares one user.db connection per user, closed when the user is locked or deleted", async () => {
+    const keyring = await freshKeyring();
+    const users = new Users(keyring);
+    const ada = await users.createUser("ada", "pw", profile("Ada"), { admin: true });
+    const sam = await users.createUser("sam", "pw2", profile("Sam"), { admin: false });
+    await users.authenticate("ada", "pw");
+    await users.authenticate("sam", "pw2");
+    const db = users.userDb(ada.id);
+    expect(users.userDb(ada.id)).toBe(db);
+    users.setStayUnlocked(ada.id, false);
+    keyring.lockUser(ada.id);
+    // Locked: the connection is gone with the key, and nothing opens another.
+    expect((db as { open: boolean }).open).toBe(false);
+    expect(() => users.userDb(ada.id)).toThrow(Locked);
+    await users.authenticate("ada", "pw");
+    expect(users.userDb(ada.id)).not.toBe(db);
+    expect(users.stayUnlocked(ada.id)).toBe(false);
+    const samDb = users.userDb(sam.id);
+    users.deleteUser(ada, sam);
+    expect((samDb as { open: boolean }).open).toBe(false);
   });
 
   it("never writes user data in plaintext", async () => {

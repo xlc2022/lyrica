@@ -1,10 +1,10 @@
 // The web UI against a real lyricad (e2e/serve.ts) and a fake model server, at phone and desktop sizes.
-// Chats: a thread's replies and their counts, routines, the sidebar, skills, images and clips.
+// Chats: a thread's replies and their counts, routines, the sidebar, skills, images and clips, dictation and Read aloud.
 // Tests run in order on this file's own lyricad per size. web-messages.spec.ts has a message's menu and actions,
 // tool-call runs, child threads, models and modes; web-workspace.spec.ts has the rest of a chat's UI.
 import { deflateSync } from "node:zlib";
 import { expect, test } from "@playwright/test";
-import { phone, enter, newThread, send, threadIdOf, noHorizontalScroll } from "./helpers.ts";
+import { phone, enter, newThread, send, openSettings, threadIdOf, noHorizontalScroll } from "./helpers.ts";
 
 test.describe.configure({ mode: "serial" });
 
@@ -917,5 +917,307 @@ test("a model with no known context window asks for it under the message, and th
     const prior = before.columns.general.entries.chat;
     await api("PUT", `${u}/columns/general/chat`, prior === undefined ? { models: null } : Array.isArray(prior) ? { models: prior } : prior);
     await api("DELETE", `${u}/endpoints/${ep.id}`);
+  }
+});
+
+
+test("with Read aloud while agent writes on, a reply can be read aloud as it streams, and the agent's stored copy takes the reading over", async ({ page, baseURL }) => {
+  const userId = await enter(page, baseURL!);
+  const shot = async (name: string) => {
+    if (!process.env.SCREENSHOTS) return;
+    for (const colorScheme of ["light", "dark"] as const) {
+      await page.emulateMedia({ colorScheme });
+      await page.screenshot({ path: `${process.env.SCREENSHOTS}/${name}-${page.viewportSize()!.width}-${colorScheme}.png` });
+    }
+    await page.emulateMedia({ colorScheme: null });
+  };
+  // Off by default: a reply being written has no Read aloud.
+  await newThread(page, "General");
+  const message = page.getByLabel("Message", { exact: true });
+  await message.fill("Say this slowly");
+  await page.getByRole("button", { name: "Send" }).click();
+  await expect(page.getByText("You said: Say this slowly")).toBeVisible();
+  // The reply being written is the one turn with no stored time yet.
+  await expect(page.locator(".turn").filter({ hasNot: page.locator(".who time") }).getByRole("button", { name: "Read aloud" })).toHaveCount(0);
+  await expect(page.getByText("in a few pieces.")).toBeVisible({ timeout: 15_000 });
+
+  // The setting is under Speech in Settings, Appearance.
+  await page.goto(`/#/u/${encodeURIComponent(userId)}/settings/appearance`);
+  const live = page.getByLabel("Read aloud while agent writes");
+  await expect(live).not.toBeChecked();
+  await live.click();
+  await expect(live).toBeChecked();
+  await shot("read-aloud-live-setting");
+  await page.reload();
+  await expect(page.getByLabel("Read aloud while agent writes")).toBeChecked();
+
+  // On: Read aloud appears on the reply being written and follows it; the stored copy then owns the reading.
+  await page.goBack();
+  await page.goBack();
+  await expect(message).toBeVisible();
+  await message.fill("Say this slowly too");
+  await page.getByRole("button", { name: "Send" }).click();
+  const writing = page.locator(".turn").filter({ hasNot: page.locator(".who time") });
+  await expect(writing.getByRole("button", { name: "Read aloud" })).toBeEnabled();
+  await writing.getByRole("button", { name: "Read aloud" }).click();
+  await expect(writing.getByRole("button", { name: "Stop reading" })).toBeVisible();
+  await shot("read-aloud-live");
+  await expect(page.getByText("You said: Say this slowly too. This reply comes from the fake cloud-model, in a few pieces.")).toBeVisible({ timeout: 20_000 });
+  const stored = page.locator(".turn").last();
+  await expect(stored).not.toContainText("Lyrica is thinking");
+  // The reading goes on past the end of the text; the stored copy's button is the one to stop it.
+  const button = stored.getByRole("button", { name: /Stop reading|Read aloud/ });
+  await expect(button).toBeVisible();
+  if ((await button.getAttribute("aria-label")) === "Stop reading") {
+    await button.click();
+    await expect(stored.getByRole("button", { name: "Read aloud" })).toBeVisible();
+  }
+  await expect(page.locator(".turn").getByRole("button", { name: "Stop reading" })).toHaveCount(0, { timeout: 15_000 });
+  await noHorizontalScroll(page);
+});
+
+
+test("dictation goes in at the caret, Read aloud plays the agent's reply, and a speech server that is down disables both", async ({ page, baseURL, request }) => {
+  const userId = await enter(page, baseURL!);
+  // The test before may have left Read aloud while agent writes on for this user.
+  await page.evaluate((u) => fetch(`/api/u/${encodeURIComponent(u)}/presets`, { method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify({ readAloudLive: false }) }), userId);
+  await newThread(page, "General");
+  const shot = async (name: string) => {
+    if (!process.env.SCREENSHOTS) return;
+    for (const colorScheme of ["light", "dark"] as const) {
+      await page.emulateMedia({ colorScheme });
+      await page.screenshot({ path: `${process.env.SCREENSHOTS}/${name}-${page.viewportSize()!.width}-${colorScheme}.png` });
+    }
+    await page.emulateMedia({ colorScheme: null });
+  };
+  const message = page.getByLabel("Message", { exact: true });
+  // With no General Dictation list, Dictation is the Private column's model, even in a cloud-profile thread.
+  const mic = page.getByRole("button", { name: "Dictate" });
+  await expect(mic).toBeEnabled();
+  // Dictation and Read aloud selects in the drawer's Models, offering only models that transcribe or speak; a cloud pick is this thread's.
+  let drawer = await openSettings(page);
+  await drawer.getByRole("group", { name: "Images and speech" }).locator("summary").click();
+  const dictation = drawer.getByRole("combobox", { name: "Dictation" });
+  await expect(dictation.locator("option")).toHaveText(["Preset (local · whisper · speech)", "cloud · whisper · openai", "local · whisper · speech"]);
+  await expect(drawer.getByLabel("Voice to cloud")).toHaveCount(0);
+  // A cloud pick is the consent: no dialog.
+  await dictation.selectOption({ label: "cloud · whisper · openai" });
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect(dictation.locator("option:checked")).toHaveText("cloud · whisper · openai");
+  await shot("dictation-select");
+  await drawer.getByRole("button", { name: "Close" }).click();
+  await expect(mic).toBeEnabled();
+
+  // Recording: the placeholder says so, and the time runs beside the mic. Escape throws the clip away.
+  await mic.click();
+  await expect(message).toHaveAttribute("placeholder", "Listening…");
+  await expect(page.locator(".mic .elapsed")).toHaveText(/0:0[1-9]/);
+  await shot("recording");
+  await message.press("Escape");
+  await expect(mic).toBeEnabled();
+  await expect(message).toHaveValue("");
+  // Enter in the box stops and transcribes; the text lands at the caret.
+  await message.fill("Please note:");
+  await mic.click();
+  await expect(message).toHaveAttribute("placeholder", "Listening…");
+  await page.waitForTimeout(500);
+  await message.press("Enter");
+  await expect(page.getByRole("button", { name: "Transcribing" })).toBeDisabled();
+  await shot("transcribing");
+  await expect(message).toHaveValue("Please note: hello from the fake", { timeout: 15_000 });
+  await expect(mic).toBeEnabled();
+
+  // Read aloud on the agent's reply is Stop reading while it plays, then comes back.
+  await page.getByRole("button", { name: "Send" }).click();
+  await expect(page.getByText("in a few pieces.")).toBeVisible();
+  // The agent's stored copy, once it has finished (its time appears when it is stored): the one Read aloud on the page.
+  await expect(page.locator(".turn .who time")).toBeVisible({ timeout: 15_000 });
+  await page.getByRole("button", { name: "Read aloud" }).click();
+  const stop = page.getByRole("button", { name: "Stop reading" });
+  await expect(stop).toBeVisible();
+  await shot("read-aloud");
+  await expect(page.getByRole("button", { name: "Read aloud" })).toBeVisible({ timeout: 15_000 });
+  await noHorizontalScroll(page);
+
+  // With the speech server down, a clip's failure shows in the error line, and the mic and Read aloud are then disabled with the reason.
+  const models = `http://127.0.0.1:${Number(new URL(baseURL!).port) + 10}`;
+  await request.post(`${models}/speech/down`);
+  try {
+    await page.getByRole("button", { name: "Dictate" }).click();
+    await expect(message).toHaveAttribute("placeholder", "Listening…");
+    await page.waitForTimeout(600);
+    await page.getByRole("button", { name: "Stop and transcribe" }).click();
+    await expect(page.getByRole("alert").filter({ hasText: /be reached now/ })).toBeVisible({ timeout: 15_000 });
+    await page.reload();
+    await expect(mic).toBeDisabled();
+    await expect(mic).toHaveAttribute("title", /be reached now/);
+    await expect(page.getByRole("button", { name: "Read aloud" })).toBeDisabled();
+    await expect(page.getByRole("button", { name: "Read aloud" })).toHaveAttribute("title", /be reached now/);
+    await shot("speech-down");
+    await noHorizontalScroll(page);
+    // The thread's own choice held.
+    drawer = await openSettings(page);
+    await drawer.getByRole("group", { name: "Images and speech" }).locator("summary").click();
+    const picked = drawer.getByRole("combobox", { name: "Dictation" });
+    await expect(picked.locator("option:checked")).toHaveText("cloud · whisper · openai");
+    await picked.selectOption({ index: 0 });
+    await expect(picked.locator("option:checked")).toHaveText("Preset (local · whisper · speech)");
+  } finally {
+    await request.post(`${models}/speech/up`);
+  }
+});
+
+
+test("a speaking model's Settings drawer sets its voice and clamps its speed; General Dictation follows Private until set", async ({ page, baseURL }) => {
+  const userId = await enter(page, baseURL!);
+  await page.goto(`/#/u/${encodeURIComponent(userId)}/models/tasks`);
+  await expect(page.getByRole("heading", { level: 1, name: "Tasks" })).toBeVisible();
+  // General Dictation with no list of its own shows and uses the Private column's model.
+  await expect(page.locator('tr[data-task="speech.transcribe"] [data-col="Private threads"]')).toContainText("whisper");
+  await expect(page.locator('tr[data-task="speech.transcribe"] [data-col="General threads"]')).toContainText("whisper");
+  await expect(page.locator('tr[data-task="speech.transcribe"] [data-col="General threads"]')).toContainText("= Private");
+  if (process.env.SCREENSHOTS) await page.locator('tr[data-task="speech.transcribe"]').screenshot({ path: `${process.env.SCREENSHOTS}/tasks-dictation-${page.viewportSize()!.width}.png` });
+  await expect(page.locator('tr[data-task="speech.speak"] [data-col="Private threads"]')).toContainText("kokoro");
+  await expect(page.locator('tr[data-task="speech.speak"] [data-col="General threads"]')).toContainText("kokoro");
+  // Read aloud's picker offers only models that speak: kokoro on speech is already in the list, so nothing else is left.
+  await page.locator('tr[data-task="speech.speak"] [data-col="Private threads"]').click();
+  const tasks = page.getByRole("complementary", { name: "Edit Read aloud" });
+  await tasks.getByRole("button", { name: "Add…" }).click();
+  await expect(tasks.getByText("No models match.")).toBeVisible();
+  await tasks.getByRole("button", { name: "Close" }).click();
+
+  // The speech endpoint's models, under Models → Hosts and endpoints.
+  await page.goto(`/#/u/${encodeURIComponent(userId)}/models/hosts`);
+  await page.locator("li.ep-row").filter({ hasText: /^speech/ }).getByRole("button", { name: /models$/ }).click();
+  // whisper's name marks it for Dictation.
+  await expect(page.locator('ul[aria-label="speech models"] li').filter({ hasText: "whisper" }).locator(".pill", { hasText: "dictation" })).toBeVisible();
+  if (process.env.SCREENSHOTS) await page.locator('ul[aria-label="speech models"]').screenshot({ path: `${process.env.SCREENSHOTS}/model-list-dictation-${page.viewportSize()!.width}.png` });
+  await page.getByRole("button", { name: "kokoro settings" }).first().click();
+  const drawer = page.getByRole("complementary", { name: "kokoro settings" });
+  await drawer.evaluate((el) => Promise.all(el.getAnimations().map((a) => a.finished)));
+  const english = drawer.getByLabel("English");
+  await expect(english).toHaveValue("");
+  await english.selectOption("af_heart");
+  await expect(drawer.getByRole("group", { name: /^Voice/ })).toContainText("yours");
+  const speed = drawer.getByRole("spinbutton");
+  await speed.fill("9");
+  await speed.press("Enter");
+  await expect(speed).toHaveValue("4");
+  await expect(drawer.getByRole("group", { name: /^Speed/ })).toContainText("yours");
+  await noHorizontalScroll(page);
+  if (process.env.SCREENSHOTS) await page.screenshot({ path: `${process.env.SCREENSHOTS}/voice-drawer-${page.viewportSize()!.width}.png` });
+  // Reset takes each section back to the shared or default value.
+  await drawer.getByRole("group", { name: /^Speed/ }).getByRole("button", { name: "Reset" }).click();
+  await expect(speed).toHaveValue("");
+  await drawer.getByRole("button", { name: "Close" }).click();
+  await expect(drawer).toHaveCount(0);
+});
+
+
+test("the thread drawer's Read aloud has a Settings link opening the voice drawer of the column's model, or of the thread's pick; Escape closes that drawer first", async ({ page, baseURL }) => {
+  const userId = await enter(page, baseURL!);
+  // The dictation test leaves the speech server marked down for a while, so nothing answers Read aloud: reading its models again says it is up.
+  await page.evaluate(async (base) => {
+    const eps = await (await fetch(`${base}/endpoints`)).json() as { id: string; name: string }[];
+    for (const ep of eps.filter((e) => e.name === "speech" || e.name === "openai")) await fetch(`${base}/endpoints/${ep.id}/discover`, { method: "POST", headers: { "content-type": "application/json" } });
+  }, `/api/u/${encodeURIComponent(userId)}`);
+  await newThread(page, "General");
+  const drawer = await openSettings(page);
+  await drawer.getByRole("group", { name: "Images and speech" }).locator("summary").click();
+  const read = drawer.getByRole("combobox", { name: "Read aloud", exact: true });
+  const valueOf = (label: string) => read.evaluate((el: HTMLSelectElement, label) => [...el.options].find((o) => o.text === label)?.value, label);
+  const cloud = await valueOf("cloud · kokoro · openai");
+  const local = await valueOf("local · kokoro · speech");
+  expect(cloud && local && cloud !== local).toBeTruthy();
+  const link = drawer.getByRole("button", { name: "kokoro settings" });
+  const voice = page.getByRole("complementary", { name: "kokoro settings" });
+  const opened = () => page.waitForRequest((r) => /\/offerings\/[^/]+\/settings$/.test(r.url())).then((r) => decodeURIComponent(r.url().split("/offerings/")[1]!.split("/")[0]!));
+
+  // Nothing picked: the General column's model, kokoro on the cloud endpoint.
+  await expect(read).toHaveValue("");
+  let asked = opened();
+  await link.click();
+  expect(await asked).toBe(cloud);
+  await voice.evaluate((el) => Promise.all(el.getAnimations().map((a) => a.finished)));
+  await expect(voice.getByLabel("English")).toBeVisible();
+  await noHorizontalScroll(page);
+  await page.keyboard.press("Escape");
+  await expect(voice).toHaveCount(0);
+  await expect(drawer).toBeVisible();
+  await expect(link).toBeFocused();
+
+  // The thread's own pick: the link follows it.
+  await read.selectOption(local!);
+  await expect(read).toHaveValue(local!);
+  const media = drawer.getByRole("group", { name: "Images and speech" }).locator("summary");
+  await media.press("Enter");
+  await expect(read).toBeHidden();
+  await media.press("Space");
+  await expect(read).toHaveValue(local!);
+  asked = opened();
+  await link.click();
+  expect(await asked).toBe(local);
+  await voice.getByRole("button", { name: "Close" }).click();
+  await expect(voice).toHaveCount(0);
+  await read.selectOption("");
+  await expect(read).toHaveValue("");
+  await drawer.getByRole("button", { name: "Close" }).click();
+  await expect(drawer).toHaveCount(0);
+});
+
+
+test("Read aloud's Voice select lists every voice that speaks all its model's languages, and one on another model switches Read aloud to it; a model with a voice per language has a select per language", async ({ page, baseURL }) => {
+  const userId = await enter(page, baseURL!);
+  const base = `/api/u/${encodeURIComponent(userId)}`;
+  // Two more endpoints on the fake speech server, their kokoro given voices that speak English and Mandarin alike, as Qwen3-TTS's do.
+  const ids = await page.evaluate(async (base) => {
+    const json = { "content-type": "application/json" };
+    const eps = await (await fetch(`${base}/endpoints`)).json() as { id: string; name: string; baseUrl: string }[];
+    const speech = eps.find((e) => e.name === "speech")!;
+    await fetch(`${base}/endpoints/${speech.id}/discover`, { method: "POST", headers: json });
+    const made: Record<string, string> = {};
+    for (const [name, voices] of [["customvoice", ["Sohee", "Ryan"]], ["clone", ["Friend"]]] as const) {
+      const ep = await (await fetch(`${base}/endpoints`, { method: "POST", headers: json, body: JSON.stringify({ name, kind: "local", baseUrl: speech.baseUrl }) })).json() as { id: string };
+      const found = await (await fetch(`${base}/endpoints/${ep.id}/discover`, { method: "POST", headers: json })).json() as { models: { id: string; modelId: string }[] };
+      const kokoro = found.models.find((m) => m.modelId === "kokoro")!.id;
+      await fetch(`${base}/offerings/${kokoro}`, { method: "PATCH", headers: json, body: JSON.stringify({ speak: { voices: voices.flatMap((id) => [{ id, language: "en" }, { id, language: "zh" }]) } }) });
+      made[name] = ep.id;
+    }
+    return made;
+  }, base);
+  try {
+    await newThread(page, "General");
+    const drawer = await openSettings(page);
+    await drawer.getByRole("group", { name: "Images and speech" }).locator("summary").click();
+    const read = drawer.getByRole("combobox", { name: "Read aloud", exact: true });
+    const voice = drawer.getByRole("combobox", { name: "Voice", exact: true });
+    await read.selectOption({ label: "local · kokoro · customvoice" });
+    // One select: this model's voices first, then the other model's, each group named as in Read aloud.
+    await expect(voice.locator("optgroup").first()).toHaveAttribute("label", "kokoro · customvoice");
+    await expect(voice.locator("optgroup").nth(1)).toHaveAttribute("label", "kokoro · clone");
+    await expect(voice.locator("option")).toHaveText(["Default", "Sohee", "Ryan", "Friend"]);
+    await expect(drawer.getByRole("combobox", { name: "English", exact: true })).toHaveCount(0);
+    await voice.selectOption({ label: "Ryan" });
+    await expect(voice.locator("option:checked")).toHaveText("Ryan");
+    await expect(read.locator("option:checked")).toHaveText("local · kokoro · customvoice");
+    // Friend lives on the other model: picking it switches Read aloud there.
+    await voice.selectOption({ label: "Friend" });
+    await expect(read.locator("option:checked")).toHaveText("local · kokoro · clone");
+    await expect(voice.locator("option:checked")).toHaveText("Friend");
+    await expect(voice.locator("optgroup").first()).toHaveAttribute("label", "kokoro · clone");
+    await noHorizontalScroll(page);
+    if (process.env.SCREENSHOTS) await voice.evaluate((el) => el.scrollIntoView({ block: "center" }));
+    if (process.env.SCREENSHOTS) await page.screenshot({ path: `${process.env.SCREENSHOTS}/voice-select-${page.viewportSize()!.width}.png` });
+    // Back to the model whose voices speak one language each: a select per language, named for it.
+    await read.selectOption({ label: "local · kokoro · speech" });
+    await expect(voice).toHaveCount(0);
+    await expect(drawer.getByRole("combobox", { name: "English", exact: true })).toBeVisible();
+    await expect(drawer.getByRole("combobox", { name: "Mandarin", exact: true })).toBeVisible();
+    await read.selectOption("");
+    await drawer.getByRole("button", { name: "Close" }).click();
+  } finally {
+    await page.evaluate(async ([base, ids]) => {
+      for (const id of Object.values(ids)) await fetch(`${base}/endpoints/${id}`, { method: "DELETE" });
+    }, [base, ids] as const);
   }
 });

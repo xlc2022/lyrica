@@ -114,12 +114,14 @@ jobs:
         env:
           LYRICA_SANDBOX_TESTS: require
   # Playwright drives the web UI against a real lyricad (web/e2e/serve.ts).
-  # One job per spec file, each running its phone and desktop projects: a
-  # spec's tests run one after another against one lyricad, so its own
-  # length is the floor, and seven browsers on one 4-core runner took 8.6
-  # minutes where the longest spec alone takes less. The chat tests are
-  # three files (chat, messages, workspace) for the same reason. The setup page
-  # rides with the shortest spec.
+  # One job per spec file, each running its phone and desktop projects side
+  # by side: a spec's tests run one after another against one lyricad, so its
+  # own length is the floor, and seven browsers on one 4-core runner took 8.6
+  # minutes where the longest spec alone takes less. The specs are cut so that
+  # none runs much over two and a half minutes, under the nix job's length:
+  # the chat tests are three files (chat, messages, workspace), the project
+  # tests two (projects, files) and the administration tests two (models,
+  # admin). The setup page rides with the shortest spec.
   e2e:
     needs: changes
     if: needs.changes.outputs.code == 'true'
@@ -127,9 +129,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        spec: [chat, messages, workspace, projects, admin]
+        spec: [chat, messages, workspace, projects, files, models, admin]
     env:
-      E2E_PROJECTS: phone-${{ matrix.spec }},desktop-${{ matrix.spec }}${{ matrix.spec == 'projects' && ',setup' || '' }}
+      E2E_PROJECTS: phone-${{ matrix.spec }},desktop-${{ matrix.spec }}${{ matrix.spec == 'files' && ',setup' || '' }}
       # The tests that need a thread's real sandbox skip where it can't run (inside Lyrica's own); never here.
       LYRICA_SANDBOX_TESTS: require
     steps:
@@ -278,8 +280,10 @@ jobs:
         env:
           LYRICA_SANDBOX_TESTS: require
       # Each run's builds are one generation of a profile; the 3 newest stay, the rest are collected.
-      # On a hosted runner this is what the store cache above saves.
+      # On a hosted runner this is what the store cache above saves, and only main saves it, so a
+      # pull request on one skips this (about 20 seconds); a self-hosted runner keeps its store, so it always runs.
       - name: Keep the last 3 builds
+        if: github.event_name == 'push' || runner.environment != 'github-hosted'
         run: |
           nix() { command nix --extra-experimental-features "nix-command flakes" "$@"; }
           profile="$HOME/.local/state/nix/profiles/lyrica-ci"

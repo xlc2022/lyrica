@@ -7,7 +7,7 @@ import {
   sandboxHas, sandboxTools, createTask, type ChildStatus, type JobProgress, type Memory, type Models, type PersonaStore, type Pool, type PoolView, type Skill, type Users, type Workspace,
 } from "@lyrica/core";
 import {
-  BUILTIN_SKILLS, checkoutsOf, codeRepositories, hasRepository, repoSkills, skillsIndex, type ListedSkill, createChecksExtension, createSyntaxExtension, formatEntry, repoRules, appendUserMessage, executeImage, ContextMeter, createDelegateExtension, createDownloadsExtension, createImageExtension, createLookExtension, createAttachExtension, attachImages, type AttachTools, createLyricaExtension, createMcpServersExtension, createModelsExtension, createReactExtension, createThreadsExtension, createTopExtension, createWebExtension, createPageReader, type WebTools, createWorkspaceExtension, createWaitForReportsExtension, localOnlyWords, DELEGATE_MESSAGE, EMPTY_REPLY_NOTICE, TURN_TOOL_NOTICE, OPENING, openThreadSession, type ClipMade, piModelFor, syncEntries, timedReply,
+  BUILTIN_SKILLS, checkoutsOf, codeRepositories, hasRepository, repoSkills, skillsIndex, type ListedSkill, createChecksExtension, createSyntaxExtension, formatEntry, repoRules, type RulesCache, appendUserMessage, executeImage, ContextMeter, createDelegateExtension, createDownloadsExtension, createImageExtension, imageReach, isHarnessRepository, createLookExtension, createAttachExtension, attachImages, type AttachTools, createLyricaExtension, createMcpServersExtension, createDeferredToolsExtension, createModelsExtension, createReactExtension, createThreadsExtension, createTopExtension, createWebExtension, createPageReader, type WebTools, createWorkspaceExtension, createWaitForReportsExtension, localOnlyWords, DELEGATE_MESSAGE, EMPTY_REPLY_NOTICE, TURN_TOOL_NOTICE, OPENING, openThreadSession, type ClipMade, piModelFor, syncEntries, timedReply,
   GO_AHEAD, grantKey, MODE_LABELS, type Approval, type ApprovalRequest, type ThreadsHost, type Delegation, type DelegationEvent, type GoAhead, type DownloadsHost, type HubListing, type ModelsHost, type PlanRequest, type SubagentApproval, type ThreadContext, type UserReaction,
   type ToneNote, type Tones,
 } from "@lyrica/extension";
@@ -1639,7 +1639,10 @@ export class HostedThread {
       // The project chat this thread belongs to (its own if it is one, or the ancestor's for a subagent): a skill it
       // proposes is offered as that project's skill or a universal one.
       const skillProject = view.own.projectFor(this.threadId);
+      // The context the session's models were chosen in. A switch to local-only while a turn runs reopens the session
+      // only after the turn, so calls made meanwhile go by `live()`, the thread's settings now.
       const call = models.callContext(this.userId, this.pool, this.threadId);
+      const live = () => models.callContext(this.userId, this.pool, this.threadId);
       // A project chat coordinates: its folders and clones are read-only to it, and its threads make the changes.
       const tools = workspace.forThread({ userId: this.userId, pool: this.pool, threadId: this.threadId, project: view.own.projectOf(this.threadId), coordinates: !!thread.project });
       // Page reader: while the thread's switch is on, web_fetch answers through the thread's Cheap subagents model.
@@ -1647,6 +1650,9 @@ export class HostedThread {
       const ctx: ThreadContext = { user, pool: this.pool, interface: thread.interface, threadId: this.threadId, view, call };
       // delegate is offered where the depth limit allows; it attaches itself, so background results reach this session.
       const canDelegate = delegation.depth(ctx) < delegation.limits.depth;
+      // The models tool and the download tools: general threads only, for a user who can manage a host. Never a subagent's.
+      const offersModels = !thread.subagent && (models.hostCopies(user, call).length > 0 || models.localCopies(user, call).length > 0 || models.workflowHosts(user, call).length > 0);
+      const managesHosts = offersModels || (!thread.subagent && models.downloadHosts(user, call).length > 0);
       const meter = new ContextMeter();
       // What this thread has used so far, so the agent can say what a change cost.
       meter.spent = () => models.usage(this.userId, this.pool, [this.threadId]).reduce((n, r) => n + r.tokens, 0);
@@ -1659,6 +1665,8 @@ export class HostedThread {
       };
       // Repository skills by checkout and HEAD, so an unchanged checkout costs one git call a turn.
       const repoSkillsSeen = new Map<string, ListedSkill[]>();
+      // Repository instructions the same way, by checkout, HEAD and when AGENTS.md and CLAUDE.md last changed.
+      const rulesSeen: RulesCache = new Map();
       // Tone notes for Read aloud (docs/memory.md, "Tone notes are not memory"): asked for and kept only while the thread's Read aloud
       // model takes a tone, and lifted out of every reply of the agent's own threads (never a subagent's or sleep's).
       const own = !thread.subagent && thread.interface !== "sleep";
@@ -1679,6 +1687,7 @@ export class HostedThread {
       };
       const plainPrompt = (provider: string | undefined) => !!provider && models.endpoint(this.userId, provider)?.api === "claude" && models.plainPrompt(this.userId, provider);
       const tones = () => own && models.speaksWithTone(models.callContext(this.userId, this.pool, this.threadId));
+      let lyrica: ReturnType<typeof createLyricaExtension>;
       const { session, runtime, prepare, dispose, tones: toneNotes } = await openThreadSession({
         ...(own ? { tones } : {}),
         thread: ctx, models, cwd: this.o.cwd,
@@ -1689,22 +1698,23 @@ export class HostedThread {
         beforeDispatch: () => this.beforeDispatch(),
         holdEntries: () => this.holdingDispatch(),
         extensions: [
-          createLyricaExtension(ctx, {
+          lyrica = createLyricaExtension(ctx, {
             build: { version: BUILD.version ?? "0", build: BUILD.build ?? "dev" },
             repository,
             plainPrompt,
             // Recall by meaning: the message as a vector from the thread's Embeddings list, in a few seconds or not at all.
             embed: async (text) => {
-              const { model, vectors } = await models.embed(call, [text], { query: true, timeoutMs: 8_000 });
+              const { model, vectors } = await models.embed(live(), [text], { query: true, timeoutMs: 8_000 });
               return vectors[0] ? { model, values: vectors[0] } : undefined;
             },
             // Recall's last step: the thread's Reranking list says which hits are about the message. With no reranker
-            // set, or none answering within a few seconds, recall shows its hits as found. Giving up is this call's own
-            // abort, not a timeout, so a reranker still loading doesn't mark its host as away.
+            // set, recall doesn't ask (`hasReranker`); with none answering within a few seconds, it shows its hits as
+            // found. Giving up is this call's own abort, not a timeout, so a reranker still loading doesn't mark its host as away.
+            hasReranker: () => models.hasList("rerank", live()),
             rerank: async (message, texts) => {
               const limit = new AbortController(), timer = setTimeout(() => limit.abort(), RERANK_WAIT_MS);
               try {
-                return (await models.rerank(call, message, texts, { signal: limit.signal })).scores;
+                return (await models.rerank(live(), message, texts, { signal: limit.signal })).scores;
               } catch (err) {
                 // How it failed is kept with the turn (aboutMessage's outcome): none set, too slow, or a bad answer.
                 if (limit.signal.aborted) throw Object.assign(new Error("the reranker was too slow"), { name: "TimeoutError" });
@@ -1715,19 +1725,23 @@ export class HostedThread {
               }
             },
             codeRepositories: () => codeRepositories(tools.target(), workspace.repositoriesFor({ userId: this.userId, pool: this.pool, threadId: this.threadId }), this.o.codePulls?.(this.userId, this.pool, this.threadId)),
-            repoRules: () => repoRules(tools.target(), checkoutsOf(tools.settings(), workspace.repositoriesFor({ userId: this.userId, pool: this.pool, threadId: this.threadId }))),
+            harnessRepository: () => workspace.repositoriesFor({ userId: this.userId, pool: this.pool, threadId: this.threadId }).some((r) => isHarnessRepository(r.name)),
+            repoRules: () => repoRules(tools.target(), checkoutsOf(tools.settings(), workspace.repositoriesFor({ userId: this.userId, pool: this.pool, threadId: this.threadId })), rulesSeen),
             skills: {
               // The universal skills in this thread's own pool and the pools it reads (a Private thread's General ones),
               // its project's own when it is in one, then each checkout's own (DESIGN.md, "Skills"). A name in its own
               // pool wins, and the project skill wins over a universal one of the same name. Lyrica's own skills come
               // after the library's, unless a library skill takes the name: add-machine in every thread, since
               // the person asks for it where there is no machine yet, pdf in every thread, since a PDF can come up
-              // in any, and model-host, secrets, gentoo and nixos while the thread has an SSH machine.
+              // in any, model-host, secrets, gentoo and nixos while the thread has an SSH machine, and video and
+              // image-translate while the image tool offers clips or translation, whose guidance they hold (images.ts).
               index: async () => {
                 const checkouts = checkoutsOf(tools.settings(), workspace.repositoriesFor({ userId: this.userId, pool: this.pool, threadId: this.threadId }));
                 const library = librarySkills(view, skillProject);
                 const ssh = tools.machines?.().some((m) => m.kind === "ssh");
-                const own = ["add-machine", "pdf", ...ssh ? ["model-host", "secrets", "gentoo", "nixos"] : []].filter((name) => !library.some((s) => s.name === name));
+                const reach = tools.settings().images ? imageReach(models, models.callContext(this.userId, this.pool, this.threadId)) : undefined;
+                const own = ["add-machine", "pdf", ...ssh ? ["model-host", "secrets", "gentoo", "nixos"] : [], ...reach?.video ? ["video"] : [], ...reach?.translate ? ["image-translate"] : []]
+                  .filter((name) => !library.some((s) => s.name === name));
                 return skillsIndex([
                   ...library.map((s) => ({ name: s.name, description: s.description, at: `s:${s.name}` })),
                   ...own.map((name) => BUILTIN_SKILLS[name]!.listed),
@@ -1739,7 +1753,9 @@ export class HostedThread {
             },
             persona: () => persona.read(), profile: () => users.get(this.userId)!.profile, meter,
             // A local-only thread's words never reach a cloud model: while this one may call one, recall and read_memory skip them.
-            keepOut: () => models.callContext(this.userId, this.pool, this.threadId).localOnly ? undefined : localOnlyWords(view, models.localOnlyThreads(this.userId)),
+            // Only a thread local-only both when its session opened and now may read them: a session opened before the
+            // switch still talks to the models chosen then until its turn ends.
+            keepOut: () => call.localOnly && live().localOnly ? undefined : localOnlyWords(view, models.localOnlyThreads(this.userId)),
             recentWork: () => this.recentWork(view),
             tones,
             reactions: () => this.dispatch && !this.dispatch.accepted
@@ -1796,11 +1812,15 @@ export class HostedThread {
           // The agent's reactions. Never a subagent's: the messages there are the parent agent's.
           ...(!thread.subagent ? [createReactExtension(ctx, { reacted: (n, reactions) => this.reacted(n, toReactions(reactions, this.userId) ?? []) })] : []),
           // The models tool: general threads only, for a user who can manage a host. Never a subagent's.
-          ...(!thread.subagent && (models.hostCopies(user, call).length || models.localCopies(user, call).length || models.workflowHosts(user, call).length) ? [createModelsExtension(this.modelsHost())] : []),
+          ...(offersModels ? [createModelsExtension(this.modelsHost())] : []),
           // Downloading models when asked: general threads only, for a user who can manage a host. Never a subagent's.
           ...(!thread.subagent && models.downloadHosts(user, call).length ? [createDownloadsExtension(this.downloadsHost())] : []),
+          // Those tools are loaded with tool_search when a turn needs them: the MCP extension registers it where there is a server.
+          ...(managesHosts ? [createDeferredToolsExtension({ search: !tools.settings().mcpServers.length })] : []),
           // A project chat with Check on threads off doesn't wait in its turn: its threads' reports wake it.
           ...(thread.project ? [createWaitForReportsExtension(() => !!this.o.waitsForReports?.(this.userId, this.pool, this.threadId))] : []),
+          // After every extension that sets sections or turns tools on or off: the tool guidance for the tools on now, and the meter's count.
+          lyrica.finish,
           // Last, after every extension that sets sections: the top stays as the model has it until a compaction, so its cache holds.
           createTopExtension(plainPrompt),
         ],
@@ -1810,8 +1830,9 @@ export class HostedThread {
       // Its machine away: the next title model tries; with none left, the thread stays untitled until a later turn.
       const title = async () => {
         const said = view.own.loadEntries(this.threadId).map(conversationLine).filter(Boolean).slice(0, 4).join("\n");
-        const reply = await models.callWithFallback("title", call, {}, async (resolution) => {
-          const { model } = piModelFor(runtime, models, "title", call, resolution);
+        const now = live();
+        const reply = await models.callWithFallback("title", now, {}, async (resolution) => {
+          const { model } = piModelFor(runtime, models, "title", now, resolution);
           models.recordCall(this.userId, { pool: this.pool, threadId: this.threadId, task: "title", resolution });
           const { reply: r, pace } = await timedReply(runtime.streamSimple(model, {
             systemPrompt: "Write a short title, at most six words, for the conversation below. Reply with the title only, no quotes.",
@@ -2057,8 +2078,17 @@ export class HostedThread {
     try {
       if (opened.view.own.getThread(this.threadId)?.title) return;
       const title = await opened.title();
-      if (!title || this.closed || opened.view.own.getThread(this.threadId)?.title) return;
-      opened.view.own.setTitle(this.threadId, title);
+      if (!title || this.closed) return;
+      // The session may have closed while the title model worked (a settings change during the turn, or idle), and its
+      // view with it: the title is written through a view of its own.
+      const view = this.o.memory.openThreadView(this.userId, this.pool);
+      try {
+        const thread = view.own.getThread(this.threadId);
+        if (!thread || thread.title) return;
+        view.own.setTitle(this.threadId, title);
+      } finally {
+        view.close();
+      }
       this.emit({ type: "title", title });
     } catch (err) {
       this.o.log(`title for a ${this.pool} thread failed: ${(err as Error).name}`);
@@ -2072,11 +2102,27 @@ export class HostedThread {
    * or the turn running now is itself one of those: switches never chain.
    */
   reload(goOn?: string): boolean {
+    // A thread switched to local-only while its turn runs on a cloud model: the turn stops before its next request,
+    // since no more of a local-only thread may reach a cloud model (DESIGN.md, "Local-only threads"). A turn whose
+    // first request isn't sent yet is retried on a fresh session with the new settings instead (`superseded`).
+    if (this.busy && !(this.dispatch && !this.dispatch.accepted) && this.cloudAfterLocalOnly()) {
+      this.emit({ type: "notice", text: "This turn was stopped because the thread is now local-only and its model is a cloud model.", status: "error" });
+      this.stale = true;
+      void this.stop().catch((err: Error) => this.o.log(`stopping a turn after local-only failed: ${err.name}`));
+      return false;
+    }
     if (this.busy) { this.stale = true; if (goOn && !this.goingOn) this.goOn = goOn; }
     else this.dispose();
     // A message waiting for a model tries the new settings at once.
     if (this.held) this.waitForModel(0);
     return !!goOn && this.goOn === goOn;
+  }
+
+  /** The thread is local-only now, and its open session talks to a model that isn't on a local endpoint. */
+  private cloudAfterLocalOnly(): boolean {
+    const provider = this.opened?.session.model?.provider;
+    if (!provider || !this.o.models.callContext(this.userId, this.pool, this.threadId).localOnly) return false;
+    return this.o.models.endpoint(this.userId, provider)?.kind !== "local";
   }
 
   /** Delivered into the stored thread or the live session: shown once either way. */

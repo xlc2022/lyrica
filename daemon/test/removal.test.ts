@@ -38,7 +38,7 @@ async function setup() {
   const ws = join(root, "ws");
   mkdirSync(home);
   mkdirSync(ws);
-  const changes = new FileChanges(users.openUserDb(ada.id), () => home);
+  const changes = new FileChanges(() => users.userDb(ada.id), () => home);
   const target = localTarget(ws);
   /** Runs a write through the recording wrapper, as the agent's write tool would in tool call `call`. */
   const write = (call: string, path: string, text: string) =>
@@ -232,7 +232,7 @@ describe("the sweep of change records", () => {
     }
   });
 
-  it("empties a wiped home's folders, browser profiles and its pools' Nix stores, read-only store paths included", () => {
+  it("empties a wiped home's folders, browser profiles and its pools' Nix stores, read-only store paths included", async () => {
     const home = realpathSync(mkdtempSync(join(tmpdir(), "lyrica-wipe-home-")));
     try {
       const path = join(home, "nix", "general", "store", "00000000000000000000000000000000-source");
@@ -244,7 +244,7 @@ describe("the sweep of change records", () => {
       mkdirSync(join(home, "claude", "web%2Ft"), { recursive: true });
       mkdirSync(join(home, "browser", "web%2Ft"), { recursive: true });
       writeFileSync(join(home, "browser", "web%2Ft", "Cookies"), "a login");
-      emptyHome(home, []);
+      await emptyHome(home, []);
       for (const dir of ["threads", "claude", "browser", "nix"]) expect(readdirSync(join(home, dir))).toEqual([]);
     } finally { rmSync(home, { recursive: true, force: true }); }
   });

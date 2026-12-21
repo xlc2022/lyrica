@@ -61,8 +61,7 @@ export class Push {
   private busy = new Set<string>();
   constructor(private d: Lyricad, private transport = postPush, private target = (url: string, admin: boolean) => pushTarget(url, admin, resolveHost, this.d.services?.web.frontDoor().hosts), private pause = (ms: number) => new Promise<void>(r => setTimeout(r, ms))) {}
   private store<T>(user: User, fn: (s: PushStore) => T): T {
-    const db = this.d.services!.users.openUserDb(user.id);
-    try { return fn(new PushStore(db)); } finally { db.close(); }
+    return fn(new PushStore(this.d.services!.users.userDb(user.id)));
   }
   async send(user: User, settings: PushSettings, body: string): Promise<PushResult> {
     let result: PushResult = { status: 0, reason: "Push destination refused." };

@@ -33,10 +33,11 @@ function triggerRegex(trigger: string): RegExp {
 export class TopicRouter {
   private readonly active = new Map<string, { base: number; turnsLeft: number }>();
 
-  route(topics: Topic[], text: string): RoutedTopic[] {
+  /** `always`: topics routed this turn whatever the text says, by ID (the self-primer in a thread with the harness's repository). */
+  route(topics: Topic[], text: string, always: readonly string[] = []): RoutedTopic[] {
     const candidates: RoutedTopic[] = [];
     for (const topic of topics) {
-      const score = scoreTopic(topic, text);
+      const score = Math.max(scoreTopic(topic, text), always.includes(topic.id) ? 1 + topic.priority : 0);
       const prev = this.active.get(topic.id);
       if (score > 0) {
         this.active.set(topic.id, { base: score, turnsLeft: PERSIST_TURNS });

@@ -118,7 +118,7 @@ function grow(c: Cache, want: number): boolean {
   const have = c.scales.length;
   if (want <= have) return true;
   const next = Math.max(want, Math.ceil(have * 1.25), 64);
-  if (!makeRoom(next * (c.dim + 4), c)) return false;
+  if (!makeRoom(next * (c.dim + 4) + (next - have) * ENTRY_OVERHEAD, c)) return false;
   const codes = new Int8Array(next * c.dim); codes.set(c.codes);
   const scales = new Float32Array(next); scales.set(c.scales);
   c.codes = codes; c.scales = scales;
@@ -177,8 +177,8 @@ function load(db: Db, path: string, model: string): Cache | undefined {
   const first = db.prepare("SELECT length(vec) AS n FROM vectors WHERE model = ? AND vec IS NOT NULL LIMIT 1").get(model) as { n: number } | undefined;
   if (first) {
     c.dim = first.n / 4;
-    // Every row, skipped ones too: an upper bound that the primary key's small index counts without reading the vectors.
-    const count = (db.prepare("SELECT count(*) AS n FROM vectors").get() as { n: number }).n;
+    // The rows that hold a vector, by vectors_held: skipped items (tool results, messages with no words) take no slot.
+    const count = (db.prepare("SELECT count(*) AS n FROM vectors WHERE model = ? AND vec IS NOT NULL").get(model) as { n: number }).n;
     if (!grow(c, count)) return tooLarge(path, model);
   }
   const rows = db.prepare("SELECT id, kind, vec FROM vectors WHERE model = ? AND vec IS NOT NULL").iterate(model) as IterableIterator<{ id: string; kind: Kind; vec: Buffer }>;
@@ -217,11 +217,13 @@ function catchUp(db: Db, path: string, c: Cache): Cache | undefined {
 
 /**
  * The `limit` items nearest `q` (already of length one) by cosine at or
- * above `floor`, from memory, only of `kinds` when given (before the cut, so
- * nearer items of another kind never take the places); undefined when this
+ * above `floor`, from memory, only of `kinds` and only those `accept` takes
+ * when given (before the cut, so nearer items that don't fit never take the
+ * places, and one scan is enough); `accept` is asked only of an item close
+ * enough to be kept. Undefined when this
  * pool's vectors can't be held, for the caller to read them from disk instead.
  */
-export function nearestInMemory(db: Db, model: string, q: Float32Array, limit: number, floor: number, kinds?: readonly Kind[]): { id: string; kind: Kind; score: number }[] | undefined {
+export function nearestInMemory(db: Db, model: string, q: Float32Array, limit: number, floor: number, kinds?: readonly Kind[], accept?: (id: string, kind: Kind) => boolean): { id: string; kind: Kind; score: number }[] | undefined {
   if (db.memory) return undefined;
   const path = db.name;
   const big = tooBig.get(path);
@@ -245,6 +247,7 @@ export function nearestInMemory(db: Db, model: string, q: Float32Array, limit: n
     for (let i = 0; i < c.dim; i++) dot += c.codes[base + i]! * q[i]!;
     const score = dot * step;
     if (score < cut || (picked.length >= keep && score <= worst)) continue;
+    if (accept && !accept(c.ids[at]!, c.kinds[at]!)) continue;
     picked.push({ at, score });
     if (picked.length > keep * 4) { picked.sort((a, b) => b.score - a.score); picked = picked.slice(0, keep); worst = picked.at(-1)!.score; }
   }
