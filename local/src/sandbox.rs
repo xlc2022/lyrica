@@ -164,11 +164,14 @@ fn server() -> Result<i32> {
         }
         let mut req = vec![0u8; u64::from_le_bytes(len) as usize];
         stdin.read_exact(&mut req)?;
-        // A dropped path to read (crate::dropped), else a command to run.
-        let (out, code) = match req.split_first() {
-            Some((b'F', path)) => (dropped_frames(&String::from_utf8_lossy(path)), 0),
-            _ => stage1_child(req)?,
-        };
+        // A dropped path to read (crate::dropped), streamed as it is read;
+        // else a command to run.
+        if let Some((b'F', path)) = req.split_first() {
+            stream_dropped(&String::from_utf8_lossy(path), &mut stdout)?;
+            stdout.flush()?;
+            continue;
+        }
+        let (out, code) = stage1_child(req)?;
         stdout.write_all(&(out.len() as u64).to_le_bytes())?;
         stdout.write_all(&out)?;
         stdout.write_all(&code.to_le_bytes())?;
@@ -251,54 +254,96 @@ pub fn run(files: &BTreeMap<String, Vec<u8>>, command: &str, limits: &RunLimits)
     Ok(res)
 }
 
-fn dropped_frames(path: &str) -> Vec<u8> {
-    let mut out = Vec::new();
-    match crate::dropped::read(path) {
-        Ok(files) => {
-            for (name, data) in files {
-                put(&mut out, b'p', name.as_bytes());
-                put(&mut out, b'd', &data);
-            }
+/// A dropped path's files on `out`, each as it is read: a `p` frame
+/// with its name, then `D`, its length and that many raw bytes; the end is
+/// a `Z` frame, or an `e` frame with why it stopped (after which the
+/// files already sent don't count).
+fn stream_dropped(path: &str, out: &mut impl Write) -> Result<()> {
+    let mut io_failed = None;
+    let r = crate::dropped::read(path, &mut |name, len, r| {
+        let mut head = Vec::new();
+        put(&mut head, b'p', name.as_bytes());
+        head.push(b'D');
+        head.extend_from_slice(&len.to_le_bytes());
+        out.write_all(&head).map_err(|e| anyhow!(io_failed.insert(e.to_string()).clone()))?;
+        // The length is promised: a file that fails part way is padded to
+        // it, and the `e` frame after it voids the drop.
+        let sent = std::io::copy(r, out);
+        let short = len - sent.as_ref().copied().unwrap_or(0).min(len);
+        if short > 0 {
+            std::io::copy(&mut std::io::repeat(0).take(short), out).map_err(|e| anyhow!(io_failed.insert(e.to_string()).clone()))?;
         }
-        Err(e) => put(&mut out, b'e', e.to_string().as_bytes()),
+        sent.map(|_| ()).map_err(|e| anyhow!("{e}"))
+    });
+    if let Some(e) = io_failed {
+        // The app's end of the pipe is gone: nothing more can be said.
+        bail!("{e}");
     }
-    out
+    let mut end = Vec::new();
+    match r {
+        Ok(()) => put(&mut end, b'Z', b""),
+        Err(e) => put(&mut end, b'e', e.to_string().as_bytes()),
+    }
+    out.write_all(&end)?;
+    Ok(())
+}
+
+/// Reads one frame's tag and length from the helper.
+fn frame_head(r: &mut impl Read) -> Result<(u8, u64)> {
+    let mut head = [0u8; 9];
+    r.read_exact(&mut head).context("The command helper stopped.")?;
+    Ok((head[0], u64::from_le_bytes(head[1..].try_into()?)))
 }
 
 /// The files at `path`, dropped on the window from outside the folder,
-/// read by the helper (crate::dropped has its rules).
-pub fn read_dropped(path: &Path) -> Result<Vec<(String, Vec<u8>)>> {
-    let out = match RUNNER.get() {
-        Some(r) => {
-            let mut req = vec![b'F'];
-            req.extend_from_slice(path.as_os_str().as_encoded_bytes());
-            let mut io = r.io.lock().unwrap_or_else(|p| p.into_inner());
-            io.0.write_all(&(req.len() as u64).to_le_bytes())?;
-            io.0.write_all(&req)?;
-            io.0.flush()?;
-            let mut len = [0u8; 8];
-            io.1.read_exact(&mut len).context("The command helper stopped.")?;
-            let mut out = vec![0u8; u64::from_le_bytes(len) as usize];
-            io.1.read_exact(&mut out)?;
-            let mut code = [0u8; 4];
-            io.1.read_exact(&mut code)?;
-            out
-        }
+/// read by the helper (crate::dropped has its rules) and handed to `sink`
+/// one at a time as they arrive. An error from `sink` stops the drop, but
+/// the rest of the helper's answer is still read, so the next request
+/// starts clean.
+pub fn read_dropped(path: &Path, sink: &mut crate::dropped::Emit) -> Result<()> {
+    let Some(r) = RUNNER.get() else {
         // Without the helper (--no-landlock), the app isn't confined and reads them itself.
-        None => return crate::dropped::read(&path.to_string_lossy()),
+        return crate::dropped::read(&path.to_string_lossy(), sink);
     };
-    let mut files = Vec::new();
-    let mut frames = Frames(&out[..]);
-    let mut name: Option<String> = None;
-    while let Some((tag, body)) = frames.next() {
+    let mut req = vec![b'F'];
+    req.extend_from_slice(path.as_os_str().as_encoded_bytes());
+    let mut io = r.io.lock().unwrap_or_else(|p| p.into_inner());
+    io.0.write_all(&(req.len() as u64).to_le_bytes())?;
+    io.0.write_all(&req)?;
+    io.0.flush()?;
+    read_frames(&mut io.1, sink)
+}
+
+/// The helper's answer to a drop, frame by frame, into `sink`.
+fn read_frames(from: &mut impl Read, sink: &mut crate::dropped::Emit) -> Result<()> {
+    let (mut name, mut failed) = (String::new(), None::<anyhow::Error>);
+    loop {
+        let (tag, len) = frame_head(from)?;
         match tag {
-            b'p' => name = Some(String::from_utf8_lossy(body).into_owned()),
-            b'd' => files.extend(name.take().map(|n| (n, body.to_vec()))),
-            b'e' => bail!("{}", String::from_utf8_lossy(body)),
-            _ => {}
+            b'p' => {
+                let mut b = vec![0u8; usize::try_from(len)?.min(64 << 10)];
+                from.read_exact(&mut b)?;
+                name = String::from_utf8_lossy(&b).into_owned();
+            }
+            b'D' => {
+                let mut body = from.take(len);
+                if failed.is_none()
+                    && let Err(e) = sink(&name, len, &mut body)
+                {
+                    failed = Some(e);
+                }
+                // Whatever the sink left unread.
+                std::io::copy(&mut body, &mut std::io::sink())?;
+            }
+            b'Z' => return failed.map_or(Ok(()), Err),
+            b'e' => {
+                let mut b = vec![0u8; usize::try_from(len)?.min(64 << 10)];
+                from.read_exact(&mut b)?;
+                bail!("{}", String::from_utf8_lossy(&b));
+            }
+            _ => bail!("The command helper sent something unexpected."),
         }
     }
-    Ok(files)
 }
 
 /// A path in the store: relative, no `..`, no empty parts.
@@ -658,4 +703,56 @@ pub fn selftest(outside: &str) -> Result<()> {
     let r = run(&BTreeMap::new(), "echo again", &RunLimits::default())?;
     anyhow::ensure!(r.output == "again\n", "after background: {:?}", r.output);
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    type Got = Vec<(String, Vec<u8>)>;
+
+    fn drop_through_the_pipe(path: &Path, fail_on: Option<&str>) -> (Result<()>, Got, Vec<u8>) {
+        let mut wire = Vec::new();
+        stream_dropped(&path.to_string_lossy(), &mut wire).unwrap();
+        // The next answer on the same pipe, which must still be read whole.
+        put(&mut wire, b'Z', b"");
+        let mut got = Vec::new();
+        let mut from = &wire[..];
+        let r = read_frames(&mut from, &mut |n, _, r| {
+            if Some(n) == fail_on {
+                bail!("disk full");
+            }
+            let mut d = Vec::new();
+            r.read_to_end(&mut d)?;
+            got.push((n.to_string(), d));
+            Ok(())
+        });
+        let next = read_frames(&mut from, &mut |_, _, _| Ok(()));
+        assert!(next.is_ok() && from.is_empty(), "the pipe stays in step");
+        (r, got, wire)
+    }
+
+    /// A drop crosses the helper's pipe a file at a time, in step even when
+    /// the app's side fails part way or the helper refuses the drop.
+    #[test]
+    fn a_drop_streams_over_the_helpers_pipe_and_stays_in_step() {
+        let dir = tempfile::Builder::new().prefix("lyrica-drop-").tempdir_in("/tmp").unwrap();
+        let big: Vec<u8> = (0..3_000_000u32).map(|i| i as u8).collect();
+        std::fs::create_dir(dir.path().join("pages")).unwrap();
+        std::fs::write(dir.path().join("pages/a.bin"), &big).unwrap();
+        std::fs::write(dir.path().join("pages/b.txt"), b"bee").unwrap();
+        let (r, got, _) = drop_through_the_pipe(&dir.path().join("pages"), None);
+        r.unwrap();
+        assert_eq!(got.len(), 2);
+        assert_eq!((got[0].0.as_str(), got[0].1 == big), ("pages/a.bin", true));
+        assert_eq!((got[1].0.as_str(), &got[1].1[..]), ("pages/b.txt", &b"bee"[..]));
+        // The app's side fails on the first file: the drop fails, the rest is still read.
+        let (r, got, _) = drop_through_the_pipe(&dir.path().join("pages"), Some("pages/a.bin"));
+        assert_eq!(r.unwrap_err().to_string(), "disk full");
+        assert!(got.is_empty());
+        // The helper refuses (a hidden file).
+        std::fs::write(dir.path().join(".hidden"), b"no").unwrap();
+        let (r, _, _) = drop_through_the_pipe(&dir.path().join(".hidden"), None);
+        assert!(r.unwrap_err().to_string().contains("Hidden"));
+    }
 }

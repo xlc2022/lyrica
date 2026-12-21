@@ -118,6 +118,25 @@ fn write_atomic(dir: &Dir, name: &str, bytes: &[u8]) -> Result<()> {
     Ok(())
 }
 
+/// How many `u32 length || sealed` frames a chat file holds, by seeking
+/// from length to length.
+fn count_frames(f: &mut cap_std::fs::File) -> Result<usize> {
+    use std::io::{Seek, SeekFrom};
+    let end = f.metadata()?.len();
+    let (mut at, mut n) = (0u64, 0usize);
+    let mut len = [0u8; 4];
+    while at < end {
+        f.seek(SeekFrom::Start(at))?;
+        f.read_exact(&mut len).map_err(|_| anyhow!("A chat file is cut short."))?;
+        at += 4 + u64::from(u32::from_le_bytes(len));
+        n += 1;
+    }
+    if at != end {
+        bail!("A chat file is cut short.");
+    }
+    Ok(n)
+}
+
 /// An open store: its folder and the data key.
 pub struct Vault {
     dir: Dir,
@@ -219,13 +238,15 @@ impl Vault {
     pub fn append_chat<T: Serialize>(&self, id: &str, record: &T) -> Result<()> {
         let chats = self.dir.open_dir("chats")?;
         let name = Self::chat_name(id)?;
-        let seq = self.read_chat_raw(id)?.len();
-        let plain = Zeroizing::new(serde_json::to_vec(record)?);
-        let sealed = seal(&self.key, &format!("chat:{id}:{seq}"), &plain);
         let mut f = {
             use cap_std::fs::OpenOptionsExt;
-            chats.open_with(&name, cap_std::fs::OpenOptions::new().create(true).append(true).mode(0o600))?
+            chats.open_with(&name, cap_std::fs::OpenOptions::new().read(true).create(true).append(true).mode(0o600))?
         };
+        // The record's place: counted from the frames' lengths, nothing
+        // opened (each append used to open the whole chat).
+        let seq = count_frames(&mut f)?;
+        let plain = Zeroizing::new(serde_json::to_vec(record)?);
+        let sealed = seal(&self.key, &format!("chat:{id}:{seq}"), &plain);
         f.write_all(&(sealed.len() as u32).to_le_bytes())?;
         f.write_all(&sealed)?;
         f.sync_data()?;

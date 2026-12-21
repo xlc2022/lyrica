@@ -282,17 +282,28 @@ fn pick_source(v: &mut TranslateView, p: String) {
     v.result = None;
 }
 
+/// A drop on Translate, sealed: its first picture is the one translated.
+pub fn dropped(s: &mut Session, r: Result<Vec<String>, String>) {
+    match r {
+        Ok(paths) => match paths.into_iter().find(|p| crate::tools::mime(p).starts_with("image/")) {
+            Some(p) => pick_source(&mut s.translate, p),
+            None => s.translate.error = Some("No image in what was dropped.".into()),
+        },
+        Err(e) => s.translate.error = Some(e),
+    }
+}
+
 pub fn ui(s: &mut Session, rt: &tokio::runtime::Runtime, waker: &Waker, ui: &mut Ui) {
     let store = s.store.clone();
     // A picture dropped on the view goes into the store and is the one translated.
     if let Some(drop) = super::dropped_here(ui) {
-        match super::files::import_dropped(&store, &s.folder, &drop, "uploads") {
-            Ok(paths) => match paths.into_iter().find(|p| crate::tools::mime(p).starts_with("image/")) {
-                Some(p) => pick_source(&mut s.translate, p),
-                None => s.translate.error = Some("No image in what was dropped.".into()),
-            },
-            Err(e) => s.translate.error = Some(e.to_string()),
-        }
+        let n = drop.len();
+        s.in_background(
+            "Importing",
+            n,
+            move |store, folder| super::files::import_dropped(store, folder, &drop, "uploads").map_err(|e| e.to_string()),
+            |r| super::Msg::Dropped(super::Dropped::Translate, r),
+        );
     }
     super::drop_hint(ui, "Drop to translate", "will be sealed into the store under uploads");
     let mut go: Option<bool> = None;

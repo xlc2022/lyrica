@@ -119,6 +119,8 @@ pub struct Store {
     state: Mutex<State>,
     /// Set by Lock: work still holding the store stops at its next step.
     closed: std::sync::atomic::AtomicBool,
+    /// Counts changes made through `update`, for views that keep a list drawn from the state.
+    changes: std::sync::atomic::AtomicU64,
 }
 
 impl Store {
@@ -131,9 +133,14 @@ impl Store {
         self.closed.load(std::sync::atomic::Ordering::SeqCst)
     }
 
+    /// Changes so far: a list drawn from the state is current while this stays the same.
+    pub fn generation(&self) -> u64 {
+        self.changes.load(std::sync::atomic::Ordering::SeqCst)
+    }
+
     pub fn open(vault: Vault) -> Result<Self> {
         let state: State = vault.read_state()?;
-        Ok(Self { vault, state: Mutex::new(state), closed: Default::default() })
+        Ok(Self { vault, state: Mutex::new(state), closed: Default::default(), changes: Default::default() })
     }
 
     pub fn state(&self) -> MutexGuard<'_, State> {
@@ -144,6 +151,7 @@ impl Store {
     pub fn update<R>(&self, f: impl FnOnce(&mut State) -> R) -> Result<R> {
         let mut s = self.state();
         let r = f(&mut s);
+        self.changes.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
         self.vault.write_state(&*s)?;
         Ok(r)
     }
@@ -191,6 +199,13 @@ impl Store {
     }
 
     pub fn write_file(&self, path: &str, bytes: &[u8]) -> Result<()> {
+        self.check_file_path(path)?;
+        let (blob, size) = self.vault.write_blob(bytes)?;
+        self.add_file(path, blob, size)
+    }
+
+    /// Whether a file may be written at `path`.
+    pub fn check_file_path(&self, path: &str) -> Result<()> {
         check_rel(path)?;
         let prefix = format!("{path}/");
         {
@@ -207,7 +222,12 @@ impl Store {
                 p = parent;
             }
         }
-        let (blob, size) = self.vault.write_blob(bytes)?;
+        Ok(())
+    }
+
+    /// Files a sealed blob under `path`, in place of what was there.
+    pub fn add_file(&self, path: &str, blob: String, size: u64) -> Result<()> {
+        self.check_file_path(path)?;
         let old = self.update(|s| s.files.insert(path.to_string(), FileEntry { blob, size, modified: now() }))?;
         if let Some(old) = old {
             let _ = self.vault.delete_blob(&old.blob);
