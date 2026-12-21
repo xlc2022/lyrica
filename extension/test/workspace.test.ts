@@ -91,6 +91,8 @@ interface Run {
   /** The thread's repositories, and what cloning them at the turn's start says failed. */
   repositories?: ThreadGitRepository[];
   cloneProblems?: string[];
+  /** What the person changed in the Files panel since the agent's last turn, taken once. */
+  fileNotes?: { added: string[]; removed: string[] };
   /** The pool's Git accounts, by name; with none, there is nothing to add a repository from. */
   gitAccounts?: string[];
   /** Repositories add_repository added. */
@@ -134,6 +136,8 @@ async function run(mode: ThreadWorkspace["mode"], calls: ReturnType<typeof fauxT
   const files = new Map([["/workspace/notes.txt", "one\ntwo\n"], ...Object.entries(o.files ?? {})]);
   const commands: string[] = [];
   const system: string[] = [];
+  /** Each request's messages other than the system ones. */
+  const sent: string[] = [];
   /** The tools on offer at each model call. */
   const offered: string[][] = [];
   const results: string[] = [];
@@ -144,6 +148,7 @@ async function run(mode: ThreadWorkspace["mode"], calls: ReturnType<typeof fauxT
   faux.setResponses([
     ...steps.map((step) => (ctx: { messages: unknown[] }) => {
       system.push(JSON.stringify(ctx.messages.filter((m) => (m as { role: string }).role === "system")));
+      sent.push(JSON.stringify(ctx.messages.filter((m) => (m as { role: string }).role !== "system")));
       offered.push(session!.getActiveToolNames());
       return fauxAssistantMessage(step);
     }),
@@ -161,6 +166,7 @@ async function run(mode: ThreadWorkspace["mode"], calls: ReturnType<typeof fauxT
     machines: () => o.machines ?? [],
     proxmox: async (machine, action, vm) => { commands.push(`${machine}: proxmox ${action}${vm ? ` ${vm}` : ""}`); return `${action} done`; },
     allowedInThread: (machine, command) => (o.allowed ?? []).includes(`${machine}: ${command}`) || (command === MACHINE_USE && !o.firstUse), network: () => ({ internet: false, services: false, hosts: ["nas.lan:8080"] }),
+    ...(o.fileNotes ? { fileNotes: () => { const n = o.fileNotes; o.fileNotes = undefined; return n ?? { added: [], removed: [] }; } } : {}),
     approve: o.approve, ...(o.browser ? { browser: o.browser } : {}), ...(o.tokensUsed ? { tokensUsed: o.tokensUsed } : {}), proposePlan: o.proposePlan, setMode: (m) => { settings.mode = m; },
     ...(o.sameFile ? { sameFile: o.sameFile } : {}),
     ...(o.artifacts ? { artifacts: o.artifacts } : {}),
@@ -208,7 +214,7 @@ async function run(mode: ThreadWorkspace["mode"], calls: ReturnType<typeof fauxT
   } finally {
     session.dispose();
   }
-  return { files, commands, system: system.join("\n"), offered, results, settings, entries };
+  return { files, commands, system: system.join("\n"), sent, offered, results, settings, entries };
 }
 
 it("tells a sandbox command that reaches one of the agent's machines over ssh to name the machine instead", () => {
@@ -946,15 +952,25 @@ describe("the proxmox tool", () => {
 describe("Git in a thread", () => {
   const lyrica: ThreadGitRepository = { name: "xlc2022/lyrica", account: "ada", kind: "github", host: "github.com", path: "/workspace/repos/lyrica", reachable: true };
 
-  it("puts the Git guide and the thread's repositories in the prompt of every turn of a thread that has any, with what failed at its start", async () => {
-    const { system } = await run("auto", [], { repositories: [lyrica, { ...lyrica, name: "ada/notes", path: "/workspace/repos/notes", reachable: false }], cloneProblems: ["ada/notes: this thread can't reach github.com"] });
+  it("puts the Git guide and the thread's repositories in the prompt of every turn of a thread that has any, and what failed at its start in the turn", async () => {
+    const { system, sent } = await run("auto", [], { repositories: [lyrica, { ...lyrica, name: "ada/notes", path: "/workspace/repos/notes", reachable: false }], cloneProblems: ["ada/notes: this thread can't reach github.com"] });
     expect(system).toContain("Never commit on the default branch");
     expect(system).toContain("The project's instructions win wherever they say otherwise.");
     expect(system).toContain("- xlc2022/lyrica on github.com, through your account ada, cloned at /workspace/repos/lyrica");
     expect(system).toContain("ada/notes on github.com, through your account ada, cloned at /workspace/repos/notes (its host isn't reachable");
-    // The system prompt is recorded as JSON.
-    expect(system).toContain("At the start of this turn:\\n- ada/notes: this thread can't reach github.com");
+    // Only this turn's: in the prompt, it changed the Git section twice, so each was sent again whole. Recorded as JSON.
+    expect(system).not.toContain("At the start of this turn");
+    expect(sent[0]).toContain("<workspace-notes>\\nAt the start of this turn, git:\\n- ada/notes: this thread can't reach github.com");
     expect((await run("auto", [])).system).not.toContain("Working with Git");
+  });
+
+  it("tells the agent what the person changed in the Files panel in that turn's message, not the prompt", async () => {
+    const { system, sent } = await run("auto", [], { fileNotes: { added: ["/workspace/uploads/plan.pdf"], removed: [] }, again: true, steps: [[], []] });
+    expect(system).not.toContain("Files panel");
+    expect(sent[0]).toContain("<workspace-notes>\\nSince your last turn, in the Files panel, the person added /workspace/uploads/plan.pdf.");
+    // Once: the next turn neither repeats it nor sends a section without it.
+    expect(sent).toHaveLength(2);
+    expect(sent[1]!.match(/Files panel/g)).toHaveLength(1);
   });
 
   it("adds a repository only after the person approves, even in Auto, and offers it only with a Git account of the pool", async () => {
