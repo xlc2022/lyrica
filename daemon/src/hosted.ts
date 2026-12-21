@@ -3,13 +3,13 @@ import { BUILD } from "./build.ts";
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
 import { SessionManager, type AgentSession, type AgentSessionEvent } from "@earendil-works/pi-coding-agent";
 import {
-  ANSWER, answerMark, callArgs, recentWorkAllowed, WELCOME_LIMITS, alwaysAllowPrefix, CloudModelForbidden, ContextUnknown, FROM_PARENT, fromParent, HEALTH_MS, isPlan, isPlanLimit, isUnreachable, planLimitReset, NoModel, Offline, PlanWaiting, SANDBOX_ALLOW, MACHINE_USE, suspectKey, ROUTINE, WAKEUP, WATCHING, WATCHING_MARK,
+  ANSWER, answerMark, callArgs, recentWorkAllowed, WELCOME_LIMITS, alwaysAllowPrefix, CloudModelForbidden, ContextUnknown, FROM_PARENT, fromParent, HEALTH_MS, isPlan, isPlanLimit, isUnreachable, planLimitReset, NoModel, Offline, PlanWaiting, ROUTINE, WAKEUP, WATCHING, WATCHING_MARK,
   sandboxHas, sandboxTools, createTask, type ChildStatus, type JobProgress, type Memory, type Models, type PersonaStore, type Pool, type PoolView, type Skill, type Users, type Workspace,
 } from "@lyrica/core";
 import {
   BUILTIN_SKILLS, checkoutsOf, codeRepositories, hasRepository, repoSkills, skillsIndex, type ListedSkill, createChecksExtension, createSyntaxExtension, formatEntry, repoRules, type RulesCache, appendUserMessage, executeImage, ContextMeter, createDelegateExtension, createDownloadsExtension, createImageExtension, imageReach, isHarnessRepository, createLookExtension, createAttachExtension, attachImages, type AttachTools, createLyricaExtension, createMcpServersExtension, createDeferredToolsExtension, createModelsExtension, createReactExtension, createThreadsExtension, createTopExtension, createWebExtension, createPageReader, type WebTools, createWorkspaceExtension, createWaitForReportsExtension, localOnlyWords, DELEGATE_MESSAGE, EMPTY_REPLY_NOTICE, TURN_TOOL_NOTICE, OPENING, openThreadSession, type ClipMade, piModelFor, syncEntries, timedReply,
-  GO_AHEAD, grantKey, MODE_LABELS, type Approval, type ApprovalRequest, type ThreadsHost, type Delegation, type DelegationEvent, type GoAhead, type DownloadsHost, type HubListing, type ModelsHost, type PlanRequest, type SubagentApproval, type ThreadContext, type UserReaction,
-  type ToneNote, type Tones,
+  grantKey, MODE_LABELS, type Approval, type ApprovalRequest, type ThreadsHost, type Delegation, type DelegationEvent, type GoAhead, type DownloadsHost, type HubListing, type ModelsHost, type PlanRequest, type SubagentApproval, type ThreadContext, type UserReaction,
+  type Tones,
 } from "@lyrica/extension";
 import type * as Api from "./api.ts";
 import type { PermissionRequest, Queued, ThreadEvent } from "./api.ts";
@@ -67,7 +67,9 @@ export interface HostOptions {
 /** The agent's next turn after a plan's usage limit cut one off, on another model now or once the plan resets. */
 export { PLAN_LIMIT_RESUME } from "./wakeups.ts";
 import { PLAN_LIMIT_RESUME } from "./wakeups.ts";
-import { approvalSummary } from "./approvals.ts";
+import { ThreadStream, type Client } from "./hosted/stream.ts";
+import { Steering, type ImageContent, type Steer } from "./hosted/steering.ts";
+import { heldNote, NOT_HELD, PermissionQueue, shownIn, type Done, type Ended } from "./hosted/permissions.ts";
 
 const CHILD_WAKE = "lyrica-child-wake";
 
@@ -79,57 +81,10 @@ const CHILD_WAKE_NOTE = "Read the child thread notices since your last reply, an
 
 /** An image call that makes something, so the chat shows its placeholder while it runs; sorting attempts makes nothing. */
 const makes = (tool: string, args: unknown) => tool === "image" && ["create", "edit", "upscale", "video", "animate", "motion", "edit_video", "extend", "upscale_video"].includes((args as { action?: string } | null)?.action ?? "");
-/** Events kept for reconnecting streams. Older ones reload from stored entries. */
-const BUFFER = 500;
-/** Each lyricad run gets its own epoch, so an event ID from before a restart is never mistaken for a current one. */
-const EPOCH = randomBytes(4).toString("hex");
-/** Besides text and reasoning, the events that draw a message being written (web/src/live.ts). */
-const WRITING = new Set<ThreadEvent["type"]>(["tool_call", "tool_start", "tool_end", "recall", "remember"]);
-/** How often a call's arguments are sent while the agent writes them. */
-const DRAFT_MS = 250;
 /** How long a turn waits for the reranker before recall goes on without it. */
 const RERANK_WAIT_MS = 5_000;
-/** How often a running command's new output goes to the open views. */
-const OUTPUT_MS = 200;
-/** The most of a command's output one batch carries, its latest characters: a flood (`yes`) costs the views no more. */
-const OUTPUT_BATCH_CHARS = 64 * 1024;
 
-type Client = (id: string, event: ThreadEvent) => void;
-/** How a request ended: "held" kept it on the card past the turn, and "withdrawn" is a later held request replacing it. */
-type Outcome = "answered" | "timeout" | "stopped" | "held" | "withdrawn";
-/** How a request on a card ended. */
-type Ended = Exclude<Outcome, "held">;
-type Done = (allowed: boolean, reason: Ended, mode?: GoAhead) => void;
 
-/** Requests that time out rather than wait: a form or a file for a page is for the moment it was asked in. */
-const NOT_HELD = new Set(["browse"]);
-
-/** The threads a request shows in: the one its call runs in, and a subagent's parent. */
-const shownIn = (where: string, r: PermissionRequest): string[] =>
-  r.subagent && r.subagent.parentThreadId !== where ? [where, r.subagent.parentThreadId] : [where];
-
-/** What the agent is told when the person answers a held request: a subagent's goes to its parent, which continues it. */
-function heldNote(r: PermissionRequest, allowed: boolean): string {
-  const args = (r.args ?? {}) as Record<string, unknown>;
-  const what = `${r.tool}${r.machine ? ` on ${r.machine}` : ""}${typeof args.command === "string" ? `: ${args.command}` : typeof args.path === "string" ? ` ${args.path}` : ""}`;
-  if (r.subagent) {
-    return allowed
-      ? `The person allowed the call your ${r.subagent.role} subagent (t:${r.subagent.threadId}) was waiting on (${what}). Continue it with delegate's message: that same call runs there once without asking.`
-      : `The person declined the call your ${r.subagent.role} subagent (t:${r.subagent.threadId}) was waiting on (${what}). Tell it so with delegate's message if it should carry on without it; don't do it another way.`;
-  }
-  return allowed
-    ? `The person allowed the call that was waiting for them (${what}). Make that same call again now: it runs once without asking.`
-    : `The person declined the call that was waiting for them (${what}). Don't do it another way or guess why; carry on without it, or ask what to do instead.`;
-}
-
-/**
- * A marked message (from another thread, or a look) for the running or next
- * turn: `handed` once it is in Pi's steering queue, `prompt` while it is the
- * message a turn starts with.
- */
-type ImageContent = Awaited<ReturnType<typeof attachImages>>[number];
-
-interface Steer { text: string; handed: boolean; prompt: boolean; /** The person's own follow-up, moved in with Steer now. */ person?: true; /** The images it names, for a model that sees (attach.ts). */ images?: ImageContent[] }
 type PendingText = Omit<Queued, "id">;
 
 function joinPending(items: readonly PendingText[]): PendingText | undefined {
@@ -421,17 +376,16 @@ export class HostedThread {
   private retrying: Promise<unknown> | undefined;
   private opening: Promise<Opened> | undefined;
   private dispatch: PendingDispatch | undefined;
-  private readonly buffer: { n: number; event: ThreadEvent }[] = [];
-  private n = 0;
-  private readonly clients = new Set<Client>();
-  /** Requests on this thread's cards: `held` ones outlived their turn and wait for the person (`ThreadHost.hold`). */
-  private readonly pending = new Map<string, { request: PermissionRequest; done: Done; held?: true }>();
+  /** The event stream its open views read (hosted/stream.ts). */
+  private readonly stream: ThreadStream;
+  /** Its permission requests, live and held (hosted/permissions.ts). */
+  private readonly permissionQueue: PermissionQueue;
   /** The person's follow-ups (and a message held for a model): shown as waiting, and Stop gives them back. Each is named by an `id` that stays with it while it waits. */
   private queued: Queued[] = [];
   /** An old action must not name a new item after this thread's live record is recreated. */
   private queueItem(input: PendingText): Queued { return { ...input, id: randomUUID() }; }
-  /** Marked messages no turn has taken yet. Never dropped: what no turn takes is kept in the stored thread. */
-  private steering: Steer[] = [];
+  /** Marked messages on their way into a turn (hosted/steering.ts). */
+  private readonly steering = new Steering();
   /** The latest model reply of the running turn ended in an error. */
   private failed = false;
   /** The plan whose usage limit ended the latest reply, while no later reply has started. */
@@ -465,11 +419,21 @@ export class HostedThread {
   toolLimited = false;
   /** The chat request waiting for a model host's GPU now, if one is. */
   private gpuWait: Api.GpuWait | null = null;
-  /** The model request a turn waits on now, if one is. */
-  private liveCall: { call: Api.LiveCall; at: number } | null = null;
 
   constructor(private readonly o: HostOptions, readonly userId: string, readonly pool: Pool, readonly threadId: string,
-    private readonly release: () => void, private readonly host: ThreadHost) {
+    private readonly release: () => void, host: ThreadHost) {
+    this.stream = new ThreadStream((event) => this.o.onEvent?.(this.userId, this.pool, this.threadId, event));
+    this.permissionQueue = new PermissionQueue({
+      pool, threadId, permissionMs: o.permissionMs,
+      emit: (event) => this.emit(event),
+      ended: () => { if (!this.busy && !this.asking && !this.stream.size) this.startIdle(); },
+      hold: (request) => host.hold(userId, pool, threadId, request),
+      settings: () => o.workspace.settings(userId),
+      projectFor: (id) => {
+        const view = o.memory.openThreadView(userId, pool);
+        try { return view.own.projectFor(id); } finally { view.close(); }
+      },
+    });
     this.startIdle();
   }
 
@@ -495,122 +459,32 @@ export class HostedThread {
 
   /** Subscribes a stream. Replays what came after `lastEventId`, or starts with `reset` if that's gone. */
   subscribe(client: Client, lastEventId?: string): () => void {
-    const hello: ThreadEvent = { type: "hello", busy: this.busy, queued: [...this.queued], permissions: [...this.pending.values()].map((p) => p.request),
-      making: [...this.making.values(), ...this.o.clipsMaking?.(this.userId, this.pool, this.threadId) ?? []], ...(this.gpuWait ? { gpuWait: this.gpuWait } : {}), ...(this.contextAsk ? { contextAsk: this.contextAsk } : {}), ...(this.liveCall ? { liveCall: { ...this.liveCall.call, ms: this.liveCall.call.ms + Date.now() - this.liveCall.at } } : {}) };
-    let replayed = false;
-    if (lastEventId) {
-      const [epoch, num] = lastEventId.split("-");
-      const after = Number(num);
-      const oldest = this.buffer[0]?.n ?? this.n + 1;
-      if (epoch !== EPOCH || !Number.isInteger(after) || after < oldest - 1 || after > this.n) client(this.id(this.n), { type: "reset" });
-      else { for (const b of this.buffer) if (b.n > after) client(this.id(b.n), b.event); replayed = true; }
-    }
-    // A view that opens mid-message (the person came back to the thread, or the buffer ran out) gets the message so far,
-    // its reasoning and text each as one delta, so it doesn't start in the middle of a sentence.
-    if (!replayed) for (const event of this.writing) client(this.id(this.n), event);
-    client(this.id(this.n), hello);
-    this.clients.add(client);
+    const liveCall = this.stream.liveCall;
+    const hello: ThreadEvent = { type: "hello", busy: this.busy, queued: [...this.queued], permissions: this.permissionQueue.requests,
+      making: [...this.making.values(), ...this.o.clipsMaking?.(this.userId, this.pool, this.threadId) ?? []], ...(this.gpuWait ? { gpuWait: this.gpuWait } : {}), ...(this.contextAsk ? { contextAsk: this.contextAsk } : {}), ...(liveCall ? { liveCall: { ...liveCall.call, ms: liveCall.call.ms + Date.now() - liveCall.at } } : {}) };
+    this.stream.add(client, hello, lastEventId);
     this.stopIdle();
     return () => {
-      this.clients.delete(client);
-      if (!this.clients.size && !this.busy) this.startIdle();
+      this.stream.remove(client);
+      if (!this.stream.size && !this.busy) this.startIdle();
     };
   }
-
-  private id(n: number): string { return `${EPOCH}-${n}`; }
 
   private emit(event: ThreadEvent): void {
     // A turn that ended without ending a call (stopped mid-call, say) leaves no placeholder behind.
     if (event.type === "turn_end") for (const id of [...this.making.keys()]) { this.making.delete(id); this.emit({ type: "made", toolCallId: id }); }
     if (event.type === "turn_end" && this.gpuWait) { this.gpuWait = null; this.emit({ type: "gpu_wait", wait: null }); }
-    if (event.type === "turn_end" && this.liveCall) this.liveCallChanged(null);
-    this.track(event);
-    this.o.onEvent?.(this.userId, this.pool, this.threadId, event);
-    const n = ++this.n;
-    this.buffer.push({ n, event });
-    if (this.buffer.length > BUFFER) this.buffer.shift();
-    for (const c of this.clients) c(this.id(n), event);
-  }
-
-  /**
-   * The request's counts and times change several times a second: sent to the open views as they are, never
-   * buffered, so they don't push real events out of the replay. A view that opens later gets the latest in `hello`.
-   */
-  /** The arguments last sent for each call being written, and when: Pi parses them anew at every delta. */
-  private drafts = new Map<string, { at: number; json: string }>();
-
-  /**
-   * A call's arguments as the agent writes them, parsed so far by Pi: sent at most every DRAFT_MS, and once whole at its end,
-   * so a long write shows its path and content growing instead of `{}`. Like live_call, never buffered: a view
-   * that reconnects gets the next one, and one that opens later gets the latest with the message so far.
-   */
-  private drafted(toolCallId: string, args: unknown, whole: boolean): void {
-    const now = Date.now();
-    const last = this.drafts.get(toolCallId);
-    if (!whole && last && now - last.at < DRAFT_MS) return;
-    if (!args || typeof args !== "object" || !Object.keys(args).length) return;
-    const json = JSON.stringify(args);
-    if (json === last?.json) return;
-    this.drafts.set(toolCallId, { at: now, json });
-    const event: ThreadEvent = { type: "tool_args", toolCallId, args };
-    if (this.writing.length) {
-      const i = this.writing.findIndex((e) => e.type === "tool_args" && e.toolCallId === toolCallId);
-      if (i >= 0) this.writing[i] = event; else this.writing.push(event);
-    }
-    for (const c of this.clients) c(this.id(this.n), event);
-  }
-
-  private liveCallChanged(call: Api.LiveCall | null): void {
-    this.liveCall = call && { call, at: Date.now() };
-    const event: ThreadEvent = { type: "live_call", call };
-    for (const c of this.clients) c(this.id(this.n), event);
-  }
-
-  // --- The agent's message as it is written, for Read aloud ---
-
-  /** The agent's message being written now: its text so far (in memory only), and who is following it. */
-  private live: { text: string; done: boolean; wake: Set<() => void> } | undefined;
-
-  /**
-   * The message being written now, as the events that drew it (in memory only), with runs of text and of reasoning
-   * each joined into one: what a view that opens mid-message is sent before `hello`. Emptied when the turn ends.
-   */
-  private writing: ThreadEvent[] = [];
-
-  private track(event: ThreadEvent): void {
-    if (event.type === "message_start") { this.writing = [event]; this.drafts.clear(); }
-    else if (event.type === "turn_end" || event.type === "rewound" || event.type === "reset") this.writing = [];
-    else if (this.writing.length && (event.type === "text" || event.type === "thinking")) {
-      const last = this.writing.at(-1)!;
-      if (last.type === event.type) this.writing[this.writing.length - 1] = { type: event.type, delta: last.delta + event.delta };
-      else this.writing.push(event);
-    } else if (this.writing.length && WRITING.has(event.type)) this.writing.push(event);
-    const end = () => { if (this.live) { this.live.done = true; for (const w of this.live.wake) w(); } };
-    if (event.type === "message_start") { end(); this.live = { text: "", done: false, wake: new Set() }; }
-    else if (event.type === "text" && this.live && !this.live.done) { this.live.text += event.delta; for (const w of this.live.wake) w(); }
-    else if (event.type === "turn_end" || event.type === "rewound" || event.type === "reset") { end(); this.live = undefined; }
+    if (event.type === "turn_end" && this.stream.liveCall) this.stream.liveCallChanged(null);
+    this.stream.publish(event);
   }
 
   /**
    * Follows the agent's message still being written: its text so far, its tone
    * notes, and a wait for more. Undefined when nothing is being written.
    */
-  following(): { text: () => string; tones: () => readonly ToneNote[]; done: () => boolean; more: (signal: AbortSignal) => Promise<void> } | undefined {
-    const live = this.live;
-    if (!live || live.done) return undefined;
+  following(): ReturnType<ThreadStream["following"]> {
     // Its tone notes, added to as they are found (in memory only): the reply's own list, taken while it is written.
-    const notes = this.opened?.tones.live ?? [];
-    return {
-      text: () => live.text,
-      tones: () => notes,
-      done: () => live.done || this.closed,
-      more: (signal) => new Promise<void>((resolve) => {
-        if (live.done || signal.aborted) return resolve();
-        const wake = () => { live.wake.delete(wake); signal.removeEventListener("abort", wake); resolve(); };
-        live.wake.add(wake);
-        signal.addEventListener("abort", wake, { once: true });
-      }),
-    };
+    return this.stream.following(this.opened?.tones.live ?? [], () => this.closed);
   }
 
   // --- Turns ---
@@ -706,7 +580,7 @@ export class HostedThread {
       return { queued: true };
     }
     const steer: Steer | undefined = marked ? { text, handed: false, prompt: false } : undefined;
-    if (steer) this.steering.push(steer);
+    if (steer) this.steering.add(steer);
     // The person's messages held while no model could be reached go first, with this one; marked ones go apart.
     const held = this.queued.splice(0);
     if (held.length) this.emit({ type: "queue", queued: [] });
@@ -714,14 +588,14 @@ export class HostedThread {
       return await this.start(joinPending(marked ? held : [...held, input]));
     } catch (err) {
       // The sender is told it failed.
-      if (steer) this.steering = this.steering.filter((s) => s !== steer);
+      if (steer) this.steering.remove(steer);
       throw err;
     }
   }
 
   /** Starts a turn with the person's text, or else with the first marked message waiting. */
   private async start(input: PendingText | undefined): Promise<{ queued: boolean }> {
-    const first = input === undefined ? this.steering[0] : undefined;
+    const first = input === undefined ? this.steering.first() : undefined;
     const prompt = input?.text ?? first?.text;
     if (prompt === undefined) return { queued: false };
     if (first) first.prompt = true;
@@ -789,9 +663,6 @@ export class HostedThread {
     return true;
   }
 
-  /** Steers in the order they came, while one waits on its images. */
-  private steers: Promise<unknown> = Promise.resolve();
-
   /**
    * A steer with the images it names on lines of their own: Pi's steers skip the input event, so lyricad reads them
    * here, as attach.ts reads a prompt's, through the thread's own files. If the turn ended while they were read, it
@@ -804,42 +675,19 @@ export class HostedThread {
       if (opened && (!this.busy || this.opened !== opened)) return this.post({ text, generated }, !person);
       this.steer(text, person, images);
     };
-    const done = this.steers.then(go, go);
-    this.steers = done.catch(() => {});
-    return done;
+    return this.steering.inOrder(go);
   }
 
   /** A message for the running turn: into Pi's steering queue if the session is open, else at the next turn's start. */
   private steer(text: string, person?: true, images?: ImageContent[]): void {
     const s: Steer = { text, handed: false, prompt: false, ...(person && { person }), ...(images?.length ? { images } : {}) };
-    this.steering.push(s);
-    if (this.opened) this.hand(this.opened, s);
-  }
-
-  /**
-   * Pi takes a steer after the current tool call, or after the reply being
-   * written, and stores it as a user message. It goes straight to the
-   * agent's queue, so nothing in it is expanded and it is queued at once.
-   */
-  private hand(opened: Opened, s: Steer): void {
-    s.handed = true;
-    opened.session.agent.steer({ role: "user", content: [{ type: "text", text: s.text }, ...s.images ?? []], timestamp: Date.now() });
+    this.steering.add(s);
+    if (this.opened) this.steering.hand(this.opened, s);
   }
 
   /** Pi took a user message: a marked one shows in the views now. */
   private took(text: string): void {
-    const i = this.steering.findIndex((s) => (s.handed || s.prompt) && s.text === text);
-    if (i < 0) return;
-    this.steering.splice(i, 1);
-    this.emit({ type: "received", text });
-  }
-
-  /** After a turn: the steers it didn't take come out of Pi's queue, to go into the next turn or be kept. */
-  private untake(opened: Opened | undefined): void {
-    opened?.session.agent.clearSteeringQueue();
-    // A turn's own first message went with it.
-    this.steering = this.steering.filter((s) => !s.prompt);
-    for (const s of this.steering) s.handed = false;
+    if (this.steering.took(text)) this.emit({ type: "received", text });
   }
 
   /**
@@ -850,8 +698,8 @@ export class HostedThread {
    */
   private keep(): void {
     const opened = this.opened;
-    this.untake(opened);
-    const kept = this.steering.splice(0);
+    this.steering.untake(opened);
+    const kept = this.steering.takeAll();
     if (!kept.length) return;
     try {
       const view = this.o.memory.openThreadView(this.userId, this.pool);
@@ -877,21 +725,16 @@ export class HostedThread {
   settled(): Promise<void> { return this.imageRetryDone ?? this.running; }
 
   /** Waiting for an answer to a permission request, a held one included. */
-  get waiting(): boolean { return this.pending.size > 0; }
+  get waiting(): boolean { return this.permissionQueue.waiting; }
 
   /** A request waits inside a turn: the record and its session stay. A held one keeps neither. */
-  private get asking(): boolean { return [...this.pending.values()].some((p) => !p.held); }
+  private get asking(): boolean { return this.permissionQueue.asking; }
 
   /** Whether the request is held past its turn. */
-  isHeld(requestId: string): boolean { return !!this.pending.get(requestId)?.held; }
+  isHeld(requestId: string): boolean { return this.permissionQueue.isHeld(requestId); }
 
   /** Shows a held request here (`ThreadHost.hold`), or takes over one already shown, with what settles it now. */
-  markHeld(request: PermissionRequest, done: Done): void {
-    request = { ...request, summary: approvalSummary(request) };
-    this.pending.set(request.requestId, { request, done, held: true });
-    // Open views replace their card with this one, so it stays when the turn ends.
-    this.emit({ type: "permission", ...request });
-  }
+  markHeld(request: PermissionRequest, done: Done): void { this.permissionQueue.markHeld(request, done); }
 
   /** Answers to held requests the agent hasn't been told yet, each with the thread whose grant its yes left. */
   private answers: { note: string; grant?: string }[] = [];
@@ -927,7 +770,7 @@ export class HostedThread {
   private clearGrant(thread: string): void {
     try { this.o.workspace.settings(this.userId).clearGrant(thread); } catch { /* locked: nothing to use it either */ }
   }
-  get permissions(): PermissionRequest[] { return [...this.pending.values()].map((p) => p.request); }
+  get permissions(): PermissionRequest[] { return this.permissionQueue.requests; }
 
   /** A turn runs, or a message waits for a model to answer. */
   get working(): boolean { return this.busy || !!this.held; }
@@ -1001,7 +844,7 @@ export class HostedThread {
 
   private discardDispatch(): void {
     // The discarded session may already have drained its steering queue. Nothing took those messages yet.
-    for (const s of this.steering) s.handed = false;
+    this.steering.unhand();
     this.dispose();
   }
 
@@ -1020,7 +863,7 @@ export class HostedThread {
         if (this.superseded(d)) continue;
         if (this.closed || this.aborted) return;
         // Marked messages that came while no session was open: Pi takes them after this turn's first message.
-        for (const s of this.steering) if (!s.handed && !s.prompt) this.hand(opened, s);
+        this.steering.handWaiting(opened);
         if (!started) {
           this.emit({ type: "turn_start" });
           this.limitNoticed.clear();
@@ -1076,7 +919,7 @@ export class HostedThread {
         } catch (err) {
           if (!(err instanceof Offline) && !(err instanceof PlanWaiting) && !(err instanceof ContextUnknown)) throw err;
           // Nothing is stored yet: the messages wait, and go once a model answers again. Marked ones wait apart.
-          const marked = this.steering.find((s) => s.prompt);
+          const marked = this.steering.prompted();
           if (marked) marked.prompt = false;
           // A wake (a child's notices, a job's end, a wake-up) isn't a message: it is kept apart and goes as a wake.
           if (next === CHILD_WAKE) this.heldWake = wake ?? this.heldWake ?? CHILD_WAKE_NOTE;
@@ -1097,7 +940,7 @@ export class HostedThread {
         this.endGrants();
         await this.afterTurn(opened, aborted);
         // What the turn didn't take goes next, or, if it was stopped or failed, is kept in the stored thread.
-        this.untake(opened);
+        this.steering.untake(opened);
         if (aborted || this.failed) this.keep();
         this.emit({ type: "turn_end", aborted });
         if (this.limitCut && !aborted) this.resumeAfterLimit(this.limitCut);
@@ -1154,7 +997,7 @@ export class HostedThread {
       this.emit({ type: "queue", queued: [] });
       return { ...input, person: true };
     }
-    const s = this.steering[0];
+    const s = this.steering.first();
     if (!s) return { person: false };
     s.prompt = true;
     return { text: s.text, person: !!s.person };
@@ -1188,14 +1031,14 @@ export class HostedThread {
   }
 
   private hasHeldInput(): boolean {
-    return this.queued.length > 0 || this.steering.length > 0 || this.heldWake !== undefined;
+    return this.queued.length > 0 || this.steering.size > 0 || this.heldWake !== undefined;
   }
 
   /** What waits goes now: the messages in one turn, or a held wake alone as a wake. */
   private sendHeld(): void {
     const wake = this.heldWake;
     this.heldWake = undefined;
-    if (!this.queued.length && !this.steering.length && wake) return void this.wakeChild(wake).catch(() => {});
+    if (!this.queued.length && !this.steering.size && wake) return void this.wakeChild(wake).catch(() => {});
     const held = this.queued.splice(0);
     if (held.length) this.emit({ type: "queue", queued: [] });
     void this.start(joinPending(held)).catch(() => {});
@@ -1371,7 +1214,7 @@ export class HostedThread {
    * undone) that came while the thread was held are dropped, so no turn starts on them afterwards.
    */
   dropMarked(threads: ReadonlySet<string>): void {
-    this.steering = this.steering.filter((s) => { const m = FROM_PARENT.exec(s.text); return !m || !threads.has(m[1]!); });
+    this.steering.dropFrom(threads);
   }
 
   /**
@@ -1392,7 +1235,7 @@ export class HostedThread {
     this.heldWake = undefined;
     this.imageRetryAbort?.abort();
     // A held request stays for the person, unless it is the person's own Stop, which also takes any unused yes.
-    for (const p of [...this.pending.values()]) if (!p.held || withdrawQuestion) p.done(false, "stopped");
+    this.permissionQueue.stop(withdrawQuestion);
     if (withdrawQuestion) { this.dropAnswers(); this.clearGrant(this.threadId); }
     if (this.queued.length) {
       this.queued = [];
@@ -1498,7 +1341,7 @@ export class HostedThread {
       limit: (tokens) => { models.setContextLimit(this.userId, this.threadId, tokens); this.reload(); this.publish({ type: "settings" }); },
       serving: (offering) => models.servingSettings(this.userId, mine(offering)),
       lookup: (offering, repo) => models.lookupRecommended(actor(), mine(offering), repo),
-      propose: async (p) => (await this.ask(p.toolCallId, "models", { action: "propose", name: p.name, host: p.host, contextLength: p.contextLength, stretch: p.stretch, kvBytes: p.kvBytes, documented: p.documented ?? null, ...(p.now ? { now: true } : {}) })).allowed,
+      propose: async (p) => (await this.permissionQueue.ask(p.toolCallId, "models", { action: "propose", name: p.name, host: p.host, contextLength: p.contextLength, stretch: p.stretch, kvBytes: p.kvBytes, documented: p.documented ?? null, ...(p.now ? { now: true } : {}) })).allowed,
       apply: async (offering, settings, anyway) => {
         await models.setServingSettings(actor(), mine(offering), settings, { anyway });
         // Loaded and idle: reload now. In use or not loaded: it applies at the next load.
@@ -1534,54 +1377,21 @@ export class HostedThread {
 
   /** Asks every open view of the thread. Stop denies; a timeout answers "timeout", so the tool's result says nobody answered. */
   private async approve(r: ApprovalRequest): Promise<Approval> {
-    const { allowed, reason } = await this.ask(r.toolCallId, r.tool, r.input, { ...onMachine(r), ...commandApproval(r) }, !NOT_HELD.has(r.tool));
+    const { allowed, reason } = await this.permissionQueue.ask(r.toolCallId, r.tool, r.input, { ...onMachine(r), ...commandApproval(r) }, !NOT_HELD.has(r.tool));
     return allowed || (reason === "timeout" || reason === "held" ? reason : false);
   }
 
   /** A plan, the same way: approving it says which mode to go ahead in; anything else keeps planning. */
   private async proposePlan(r: PlanRequest): Promise<GoAhead | undefined | "held"> {
-    const { allowed, mode, reason } = await this.ask(r.toolCallId, "propose_plan", { plan: r.plan }, {}, true);
+    const { allowed, mode, reason } = await this.permissionQueue.ask(r.toolCallId, "propose_plan", { plan: r.plan }, {}, true);
     return reason === "held" ? "held" : allowed ? mode : undefined;
   }
 
-  /**
-   * Asks every open view. Nobody answering within `permissionMs` denies it,
-   * or, if `holdable`, holds it: the card stays and the agent's turn goes on to end
-   * (`ThreadHost.hold`). A holdable request has no `expiresAt`.
-   */
-  private ask(toolCallId: string, tool: string, args: unknown, where: Partial<PermissionRequest> = {}, holdable = false): Promise<{ allowed: boolean; reason: Outcome; mode?: GoAhead }> {
-    const requestId = randomBytes(8).toString("hex");
-    const request: PermissionRequest = { requestId, toolCallId, tool, args, ...where, askedAt: new Date().toISOString(), ...(holdable ? {} : { expiresAt: new Date(Date.now() + this.o.permissionMs).toISOString() }) };
-    return new Promise((resolve) => {
-      const hold = () => {
-        if (!this.pending.has(requestId)) return;
-        if (!this.host.hold(this.userId, this.pool, this.threadId, request)) return done(false, "timeout");
-        resolve({ allowed: false, reason: "held" });
-      };
-      const timer = setTimeout(() => (holdable ? hold() : done(false, "timeout")), this.o.permissionMs);
-      const done: Done = (allowed, reason, mode) => {
-        if (!this.pending.has(requestId)) return;
-        clearTimeout(timer);
-        this.endPermission(requestId, allowed, reason);
-        resolve({ allowed, reason, mode });
-      };
-      this.addPermission(request, done);
-    });
-  }
-
   /** Shows a request in this thread's views; `done` settles it, here and wherever else it shows. */
-  addPermission(request: PermissionRequest, done: Done): void {
-    request = { ...request, summary: approvalSummary(request) };
-    this.pending.set(request.requestId, { request, done });
-    this.emit({ type: "permission", ...request });
-  }
+  addPermission(request: PermissionRequest, done: Done): void { this.permissionQueue.add(request, done); }
 
   /** The request was settled: its prompt goes from this thread's views. */
-  endPermission(requestId: string, allowed: boolean, reason: Ended): void {
-    if (!this.pending.delete(requestId)) return;
-    this.emit({ type: "permission_end", requestId, allowed, reason });
-    if (!this.busy && !this.asking && !this.clients.size) this.startIdle();
-  }
+  endPermission(requestId: string, allowed: boolean, reason: Ended): void { this.permissionQueue.end(requestId, allowed, reason); }
 
   /**
    * Answers a permission request; approving a plan needs the mode to go ahead
@@ -1590,32 +1400,7 @@ export class HostedThread {
    * longer waiting.
    */
   answer(requestId: string, allow: boolean, mode?: GoAhead, allowInThread?: boolean, alwaysAllow?: boolean): boolean {
-    const p = this.pending.get(requestId);
-    if (!p) return false;
-    if (p.request.tool === "propose_plan" && allow && !GO_AHEAD.includes(mode!)) throw new Error("say which mode to go ahead in: ask, acceptEdits or auto");
-    if (allow && alwaysAllow && allowInThread) throw new Error("Choose Always allow or Allow in this thread, not both.");
-    if (allow && alwaysAllow) {
-      if (!p.request.alwaysAllow || p.request.machine || p.request.tool !== "bash") throw new Error("This request cannot always allow a command.");
-      // Into the project's list in a project, the user's own list outside one.
-      const view = this.o.memory.openThreadView(this.userId, this.pool);
-      let project: string | undefined;
-      try { project = view.own.projectFor(p.request.subagent?.threadId ?? this.threadId); } finally { view.close(); }
-      this.o.workspace.settings(this.userId).addCommandRule(this.pool, project, { prefix: p.request.alwaysAllow, decision: "allow" });
-    }
-    if (allow && allowInThread) {
-      // Stored for the thread the call runs in: a subagent's own, never its parent's.
-      const where = p.request.subagent?.threadId ?? this.threadId;
-      const settings = this.o.workspace.settings(this.userId);
-      if (p.request.server && p.request.serverTool) settings.allowToolInThread(where, p.request.server, p.request.serverTool);
-      else if (!p.request.suspect && !p.request.firstUse) throw new Error("only a suspect command, a machine's first call or an MCP tool can be allowed in this thread");
-      else {
-        // A machine's first call: that machine stops asking for it here; a suspect command: that exact command. A call can be both.
-        if (p.request.firstUse && p.request.machine) settings.allowInThread(where, p.request.machine, MACHINE_USE);
-        if (p.request.suspect) settings.allowInThread(where, p.request.machine ?? SANDBOX_ALLOW, suspectKey(p.request.tool, p.request.args));
-      }
-    }
-    p.done(allow, "answered", allow ? mode : undefined);
-    return true;
+    return this.permissionQueue.answer(requestId, allow, mode, allowInThread, alwaysAllow);
   }
 
   // --- The Pi session ---
@@ -1696,7 +1481,7 @@ export class HostedThread {
         // A reply waiting for a host's GPU (up to 15 minutes, then the next model) has the views say what it waits for.
         onGpuWait: (wait) => { this.gpuWait = wait; this.emit({ type: "gpu_wait", wait }); },
         // The request it waits on, as counts and times, in place of the dots until the reply's words start.
-        onLiveCall: (call) => this.liveCallChanged(call),
+        onLiveCall: (call) => this.stream.liveCallChanged(call),
         beforeDispatch: () => this.beforeDispatch(),
         holdEntries: () => this.holdingDispatch(),
         extensions: [
@@ -1880,7 +1665,7 @@ export class HostedThread {
         }
         if (a.type === "toolcall_delta" || a.type === "toolcall_end") {
           const call = a.type === "toolcall_end" ? a.toolCall : a.partial.content[a.contentIndex];
-          if (call?.type === "toolCall" && call.id) this.drafted(call.id, call.arguments, a.type === "toolcall_end");
+          if (call?.type === "toolCall" && call.id) this.stream.drafted(call.id, call.arguments, a.type === "toolcall_end");
         }
         break;
       }
@@ -2133,31 +1918,10 @@ export class HostedThread {
   publish(event: ThreadEvent): void { this.emit(event); }
 
   /** An event for the open views now, never kept for replay: a view that opens later reads the state instead. */
-  unbuffered(event: ThreadEvent): void { for (const c of this.clients) c(this.id(this.n), event); }
-
-  /** Output of running commands not yet sent, by id: sent together every OUTPUT_MS, so a chatty command is a few events a second. */
-  private pendingOutput = new Map<string, Api.OutputEvent>();
-  private outputTimer: NodeJS.Timeout | undefined;
+  unbuffered(event: ThreadEvent): void { this.stream.unbuffered(event); }
 
   /** A running command printed something (docs/workspace.md, "Command output"): to the open views, a few times a second. */
-  output(e: Api.OutputEvent): void {
-    if (!this.clients.size) return;
-    const was = this.pendingOutput.get(e.id);
-    // Pieces of one command come in order and join; past the batch's limit only its latest characters go, `at` moved on.
-    let next = was ? { ...was, to: e.to, data: was.data + e.data } : e;
-    if (next.data.length > OUTPUT_BATCH_CHARS) {
-      let data = next.data.slice(next.data.length - OUTPUT_BATCH_CHARS);
-      if (/^[\udc00-\udfff]/.test(data)) data = data.slice(1);
-      next = { ...next, at: next.to - Buffer.byteLength(data), data };
-    }
-    this.pendingOutput.set(e.id, next);
-    this.outputTimer ??= setTimeout(() => {
-      this.outputTimer = undefined;
-      const all = [...this.pendingOutput.values()];
-      this.pendingOutput.clear();
-      for (const o of all) this.unbuffered({ type: "output", ...o });
-    }, OUTPUT_MS);
-  }
+  output(e: Api.OutputEvent): void { this.stream.output(e); }
 
   /** Images and clips the agent's image calls are making now, by call (docs/ux.md, "An image the agent made"). */
   private readonly making = new Map<string, Api.Making>();
@@ -2180,7 +1944,7 @@ export class HostedThread {
       if (this.held) return this.startIdle();
       if (this.busy || this.asking || this.opening) return;
       this.dispose();
-      if (!this.clients.size) this.release();
+      if (!this.stream.size) this.release();
     }, this.o.idleMs);
     this.idle.unref();
   }
@@ -2197,7 +1961,7 @@ export class HostedThread {
     await this.opening?.catch(() => {});
     this.dispose();
     this.emit({ type: "reset" });
-    this.clients.clear();
+    this.stream.clear();
   }
 }
 
