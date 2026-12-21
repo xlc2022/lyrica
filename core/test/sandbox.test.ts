@@ -316,7 +316,7 @@ describe.skipIf(!sandboxRunnable)("the sandbox", () => {
     await sh("echo body > /tmp/issue.md", chat);
     expect((await sh("cat /tmp/issue.md", chat)).out).toBe("body\n");
     expect((await chat.ops().read.readFile("/tmp/issue.md")).toString()).toBe("body\n");
-    // What must never outlast a run (tea's login, web_fetch's Chromium) has a tmpfs of the run's own beside it.
+    // What must never outlast a run (tea's login, web_fetch's Camoucat) has a tmpfs of the run's own beside it.
     await sh("echo login > /run/lyrica/tmp/x", chat);
     expect((await sh("ls -A /run/lyrica/tmp", chat)).out).toBe("");
     expect(readdirSync(p("chat-tmp"))).toEqual(["issue.md"]);
@@ -344,8 +344,13 @@ describe.skipIf(!sandboxRunnable)("the sandbox", () => {
     for (const d of ["home", "root", "var", "srv", "mnt", "boot"]) expect(top).not.toContain(d);
     // /run holds only the run's own empty tmpfs, never the host's /run.
     expect((await sh("ls -A /run /run/lyrica /run/lyrica/tmp")).out).toBe("/run:\nlyrica\n\n/run/lyrica:\ntmp\n\n/run/lyrica/tmp:\n");
-    // /opt holds only the offline libraries, read-only.
-    expect((await sh("ls /opt")).out).toBe("libs\n");
+    // Only the read-only libraries and, on a conventional install, the sandbox tools.
+    const installed = !nixTools && existsSync("/opt/lyrica/tools");
+    expect((await sh("ls -A /opt")).out).toBe(installed ? "libs\nlyrica\n" : "libs\n");
+    if (installed) {
+      expect((await sh("ls -A /opt/lyrica")).out).toBe("tools\n");
+      expect((await sh("test ! -w /opt/lyrica/tools")).code).toBe(0);
+    }
     expect((await sh("ls /opt/libs/three/build/three.module.js")).code).toBe(0);
     expect((await sh("touch /opt/libs/three/x")).code).not.toBe(0);
   });
@@ -807,11 +812,7 @@ describe.skipIf(!sandboxRunnable || !nixTools)("the sandbox with the NixOS tools
   });
 });
 
-// The agent's screenshots (web/e2e/shot.ts) need a headless Chromium in the sandbox's
-// /usr: the NixOS tools' chromium, or the one install.sh links. Skipped where
-// neither is installed.
-const chromium = nixTools ? `${nixTools}/bin/chromium` : ["/usr/local/bin/chromium-headless-shell", "/usr/bin/chromium"].find((f) => existsSync(f));
-describe.skipIf(!sandboxRunnable || !chromium || !existsSync(chromium))("a browser in the sandbox", () => {
+describe.skipIf(!sandboxRunnable)("the browsers in the sandbox", () => {
   it("runs the browse tool's driver, which reads a page and clicks on it with internet off", async () => {
     mkdirSync(p("browser-run"), { recursive: true });
     const box = new Sandbox({ grants: [], network: OFF, self: [], browserDir: p("browser-run") });
@@ -825,13 +826,11 @@ describe.skipIf(!sandboxRunnable || !chromium || !existsSync(chromium))("a brows
     }
     // The profile is the mounted folder's, so a login outlasts the run.
     expect(readdirSync(p("browser-run")).length).toBeGreaterThan(0);
-    // A machine's first start of Chromium can take 10 to 30 seconds on a busy runner (browse.test.ts).
   }, 120_000);
 
   it("renders a page to PNG with internet off", async () => {
     writeFileSync(p("work", "page.html"), "<p style='font: 32px sans-serif'>Hello</p>");
-    const bin = nixTools ? "/usr/bin/chromium" : chromium;
-    const r = await sh(`${bin} --headless --no-sandbox --disable-gpu --window-size=320,200 --screenshot=/workspace/page.png file:///workspace/page.html`);
+    const r = await sh(`"$CHROME_PATH" --headless --no-sandbox --disable-gpu --window-size=320,200 --screenshot=/workspace/page.png file:///workspace/page.html`);
     expect(r.code).toBe(0);
     expect(readFileSync(p("work", "page.png")).subarray(0, 8)).toEqual(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]));
   });

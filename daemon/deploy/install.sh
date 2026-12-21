@@ -123,26 +123,14 @@ install -d -m 0755 "$TOOLS" "$TOOLS/bin" "$TOOLS/lib"
 # Debian names fd's program fdfind; the agent calls it fd, as on NixOS.
 ln -sfn /usr/bin/fdfind "$TOOLS/bin/fd"
 
-# --- A browser for the agent's screenshots ---
-# Principle 1: render HTML/SVG diagrams offline in the thread sandbox.
-# Playwright's headless Chromium, at the version this checkout's Playwright
-# expects, with the libraries it needs; the sandbox sees it as
-# chromium-headless-shell on its PATH (web/e2e/shot.ts). Ubuntu ships
-# Chromium only as a snap, so Debian and Ubuntu both get this one. IBM Plex is
-# the web UI's font.
+# --- Sandbox browsers ---
+# Live pages use Camoucat. Chromium renders local HTML and diagrams offline.
+# Use the Playwright headless shell on both distributions (Ubuntu ships
+# Chromium as a snap). IBM Plex is the web UI's font.
 apt-get install -y -qq --no-install-recommends fonts-ibm-plex >/dev/null 2>&1 \
   || say "fonts-ibm-plex isn't packaged here: screenshots use a fallback font."
-BROWSERS=$TOOLS/lib/chromium
-PW_VERSION=$(jq -r '.devDependencies["@playwright/test"]' "$SRC/web/package.json")
-if [ "$(cat "$BROWSERS/version" 2>/dev/null)" != "$PW_VERSION" ]; then
-  say "Installing headless Chromium for screenshots..."
-  PLAYWRIGHT_BROWSERS_PATH=$BROWSERS npx -y "playwright@$PW_VERSION" install --with-deps chromium-headless-shell >/dev/null \
-    || die "installing headless Chromium failed"
-  SHELL_BIN=$(find "$BROWSERS" -type f \( -name headless_shell -o -name chrome-headless-shell \) -perm -u+x | sort -V | tail -1)
-  [ -n "$SHELL_BIN" ] || die "headless Chromium installed, but its binary isn't in $BROWSERS"
-  ln -sfn "$SHELL_BIN" "$TOOLS/bin/chromium-headless-shell"
-  printf '%s\n' "$PW_VERSION" >"$BROWSERS/version"
-fi
+say "Installing Camoucat for web tools and Chromium for previews..."
+bash "$SRC/tools/install-browsers.sh" "$TOOLS"
 
 # --- Codex ---
 # OpenAI's `codex` program, which makes ChatGPT Images with the user's own

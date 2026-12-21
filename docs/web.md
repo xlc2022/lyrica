@@ -1263,7 +1263,7 @@ or `…/panel/t/<pool>/<project-thread>/threads`. A project's threads list is
   dot and a word, what failed as its tooltip; then **Kiwix address** in mono
   (the offline copy of Wikipedia) and its own state word, whose
   Reachable tooltip lists the books kiwix-serve has; one Save for both,
-  enabled once either changed; then the **Tick bot checks** switch, saved
+  enabled once either changed; then the **Try bot checks** switch, saved
   when toggled; then **Mullvad**: a Server row, Not set up with Set up…, or
   the server in mono with the tunnel's state word (Connected with the city,
   Connecting, Not connected with the reason on a line under it), Replace… and Remove… (a
@@ -1594,6 +1594,13 @@ local/cloud chip and preset, then each model host's state as a dot and word.
   someone wrote to a subagent), as a `notice` event and stored as a
   `notice` message, shows as a card headed by what it is, linking to the
   subagent.
+- A browser handover shows **Open browser** and **Cancel**. The drawer
+  (`BrowserHandover.tsx`) paints the latest frame into a canvas and maps
+  pointer positions to browser coordinates. A narrow drawer requests a
+  matching viewport on connection. **Keyboard** opens the phone
+  keyboard. **Close** hides the drawer and stops polling. **Resume** drains
+  queued input before returning the tab. The caller sees the site origin
+  above the page and confirms document submissions in the drawer.
 - Permission requests appear inline with Allow and Deny and the time left.
   Answers use the existing permission route with `{ allow }`, including for subagents.
   The `models` tool's proposal is worded as its question ("Serve

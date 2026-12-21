@@ -10,7 +10,7 @@
 set -euo pipefail
 
 # Process names (ps comm) the jobs start; tsx and npx run as node.
-LEFTOVER='^(node|lyricad|headless_shell|chrome.*|vitest|gocryptfs|passt|bwrap|sshd)$'
+LEFTOVER='^(node|lyricad|headless_shell|chrome.*|camoucat(-bin)?|vitest|gocryptfs|passt|bwrap|sshd)$'
 me=$(id -u)
 user_systemd=" $(pgrep -u "$me" -x systemd | tr '\n' ' ' || true)"
 

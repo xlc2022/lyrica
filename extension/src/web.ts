@@ -18,11 +18,11 @@ export interface WebTools {
   kiwix?(): string | null | undefined;
   /** The thread's sandbox, looked up on every call: web_fetch runs there, under the thread's network switches. */
   target(): ExecutionTarget;
-  /** Whether the sandbox has Chromium and node, to render a page built by JavaScript. */
-  canRender?(): boolean;
   /** The thread's browser, in its sandbox. Without it (a subagent), there is no browse. */
   browser?(): Pick<Browser, "act">;
-  /** Whether browse may tick a simple bot-check box: an administrator's switch, read on every call. */
+  /** Only the user's own thread can pause for direct interaction with its live tab. */
+  handover?(id: string, signal?: AbortSignal): Promise<boolean>;
+  /** Whether browse tells the agent it may try a bot check and its follow-up steps: an administrator's switch, read on every call. */
   botChecks?(): boolean;
   /** Counts a page a tool got, and how a site refused it: status and bot check only (WebTally). */
   tally?(tool: "web_fetch" | "render" | "browse", refused?: { status?: number; check?: string }): void;
@@ -39,10 +39,8 @@ const REFUSING = new Set([401, 403, 429]);
 /** How much of a page one browse action answers with; `read` with an offset goes on. */
 const BROWSE_CHARS = 12_000;
 
-/** A check box on a page that asks whether the visitor is a person, as browse's page text shows it. */
-const BOT_BOX = /\[\d+\] checkbox "[^"\n]*\b(robot|human|bot)\b/i;
-/** What browse adds, outside the markers, when the administrator allows it and the page shows such a box. */
-const BOT_ALLOWED = "The administrator lets you tick a simple check box that asks whether you are a robot: click it, then read the page again.";
+/** This applies throughout the turn, including challenges that appear after navigation or only in an image. */
+const BOT_ALLOWED = "This turn, the administrator allows you to try bot verification challenges, including follow-up steps, where the site permits automated assistance. Stop for any step that requires a person.";
 
 /** What a refused fetch adds when the thread has browse. */
 const FETCH_REFUSED = "The site refused a plain fetch and may answer a browser: open the same address with browse.";
@@ -165,8 +163,8 @@ export function createWebExtension(web: WebTools): ExtensionFactory {
           };
           let page: FetchedPage = await fetchedPage(url.href, await run(fetchArgv(url.href), 30_000), signal);
           if (page.status) web.tally?.("web_fetch", page.refused || page.check ? { status: page.status, check: page.check } : undefined);
-          // A page built by JavaScript: render it in the sandbox's Chromium, under the same switches, and keep what reads longer.
-          if (page.thin && web.canRender?.()) {
+          // A page built by JavaScript: render it in the sandbox's Camoucat, under the same switches, and keep what reads longer.
+          if (page.thin) {
             const r = await run(renderArgv(url.href), RENDER_MS).catch(() => undefined);
             const rendered = r && renderedPage(url.href, r);
             if (rendered) web.tally?.("render", rendered.check ? { check: rendered.check } : undefined);
@@ -186,6 +184,15 @@ export function createWebExtension(web: WebTools): ExtensionFactory {
       },
     });
 
+    // Keep the instruction outside site content, once per turn regardless of the page's language or layout.
+    let toldBotChecks = false;
+    pi.on("agent_start", () => { toldBotChecks = false; });
+    const verificationNote = () => {
+      if (!web.botChecks?.() || toldBotChecks) return "";
+      toldBotChecks = true;
+      return `\n${BOT_ALLOWED}${web.handover ? " Use handover to let the user complete that step." : " Tell the user what blocked you."}`;
+    };
+
     if (web.browser) pi.registerTool({
       name: "browse",
       label: "Browse",
@@ -194,7 +201,7 @@ export function createWebExtension(web: WebTools): ExtensionFactory {
       promptGuidelines: [OUTSIDE_GUIDELINE],
       annotations: { openWorldHint: true },
       parameters: Type.Object({
-        action: StringEnum(BROWSE_ACTIONS, { description: "open: go to url. read: the page again, from offset. click: the numbered thing. type: text into the numbered field, replacing what it holds. select: the option named by text in the numbered select. attach: a file of this conversation's (path) into the numbered file field, which asks the user first. scroll: a screen down or up, for a page that loads more as it scrolls. back: the page before. screenshot: the visible part as an image. close: close the browser, keeping its logins." }),
+        action: StringEnum(web.handover ? [...BROWSE_ACTIONS, "handover"] as const : BROWSE_ACTIONS, { description: "open: go to url. read: the page again, from offset. click: the numbered thing. type: text into the numbered field, replacing what it holds. select: the option named by text in the numbered select. attach: a file of this conversation's (path) into the numbered file field, which asks the user first. scroll: a screen down or up, for a page that loads more as it scrolls. back: the page before. screenshot: the visible part as an image. close: close the browser, keeping its logins." + (web.handover ? " handover: pause and offer the live page to the user when they need to sign in, complete a human check or take control. Never ask them to send credentials in chat." : "") }),
         url: Type.Optional(Type.String({ description: "open: an http or https URL." })),
         ref: Type.Optional(Type.Integer({ description: "click, type, select: the number in brackets before the thing, from the latest page text." })),
         text: Type.Optional(Type.String({ description: "type: the text. select: the option's name." })),
@@ -214,27 +221,30 @@ export function createWebExtension(web: WebTools): ExtensionFactory {
         if (numbered && p.ref === undefined) return text(`${p.action} needs ref: the number of the thing on the page.`, true);
         if ((p.action === "type" || p.action === "select") && p.text === undefined) return text(`${p.action} needs text.`, true);
         try {
+          if (p.action === "handover") {
+            return await web.handover?.(id, signal)
+              ? text("The user returned control. Read the current page to see where they left off.")
+              : text("The user did not return control. Stop here and tell them. Do not repeat the request.", true);
+          }
           const r = await web.browser!().act(id, {
             action: p.action, ...(url ? { url: url.href } : {}), ...(numbered ? { ref: p.ref } : {}),
             ...(p.text !== undefined ? { text: p.text } : {}), ...(p.action === "attach" ? { path: p.path } : {}), ...(p.submit ? { submit: true } : {}), ...(p.direction ? { direction: p.direction } : {}),
           }, signal);
           if (p.action === "close") return text("The browser is closed. Its logins are kept.");
           if (p.action === "open" && r.status !== undefined) web.tally?.("browse", REFUSING.has(r.status) || r.check ? { status: r.status, check: r.check } : undefined);
-          if (r.image) return { content: [{ type: "text" as const, text: `A screenshot of ${r.url}` }, { type: "image" as const, data: r.image, mimeType: "image/jpeg" }], details: undefined };
+          if (r.image) return { content: [{ type: "text" as const, text: `A screenshot of ${r.url}${verificationNote()}` }, { type: "image" as const, data: r.image, mimeType: "image/jpeg" }], details: undefined };
           if (r.text === undefined) return text(`Couldn't ${p.action}: ${r.fail ?? "the browser gave no page"}.`, true);
           // The page's own words, a message box's included, go between the markers; what is ours stays outside them.
           const whole = [`${r.title}\n${r.url}`, ...(r.notes?.length ? [r.notes.join("\n")] : []), r.text || "The page shows no text."].join("\n\n");
           const part = cutPage(whole, BROWSE_CHARS, p.action === "read" ? p.offset ?? 0 : 0);
           if (part.isError) return text(part.text, true);
-          // Off, nothing is said about such a box (the owner's rule); on, the note is ours, so a page can't fake it.
-          const allowed = web.botChecks?.() && BOT_BOX.test(r.text) ? `\n${BOT_ALLOWED}` : "";
           // What was downloaded is ours to say, after the markers; the site's name for a file is cut short.
           const saved = (r.downloads ?? []).map((d) => {
             const name = JSON.stringify(d.name.slice(0, 80));
             if (d.going) return `Still downloading ${name} (${size(d.bytes ?? 0)} so far); a later browse action, read included, says when it is saved.`;
             return d.path ? `Downloaded ${name} to ${d.path}${d.bytes !== undefined ? ` (${size(d.bytes)})` : ""}.` : `Couldn't download ${name}: ${d.fail ?? "it failed"}.`;
           });
-          return text(`${r.fail ? `${r.fail}\n` : ""}${outside(r.url ?? "the browser", withSections(part))}${part.note ? `\n${part.note}` : ""}${saved.length ? `\n${saved.join("\n")}` : ""}${allowed}`, !!r.fail);
+          return text(`${r.fail ? `${r.fail}\n` : ""}${outside(r.url ?? "the browser", withSections(part))}${part.note ? `\n${part.note}` : ""}${saved.length ? `\n${saved.join("\n")}` : ""}${verificationNote()}`, !!r.fail);
         } catch (err) {
           return text(`Couldn't ${p.action}: ${(err as Error).message}.`, true);
         }

@@ -84,7 +84,7 @@ export class PermissionQueue {
    * (`ThreadHost.hold`). A holdable request has no `expiresAt`.
    */
   ask(toolCallId: string, tool: string, args: unknown, where: Partial<PermissionRequest> = {}, holdable = false): Promise<{ allowed: boolean; reason: Outcome; mode?: GoAhead }> {
-    const requestId = randomBytes(8).toString("hex");
+    const requestId = where.requestId ?? randomBytes(8).toString("hex");
     const request: PermissionRequest = { requestId, toolCallId, tool, args, ...where, askedAt: new Date().toISOString(), ...(holdable ? {} : { expiresAt: new Date(Date.now() + this.t.permissionMs).toISOString() }) };
     return new Promise((resolve) => {
       const hold = () => {

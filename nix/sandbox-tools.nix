@@ -71,7 +71,7 @@ with pkgs; [
     pypdf pdfplumber pillow reportlab pandas numpy pypdfium2 ]))
   qpdf tesseract ocrmypdf
   ffmpeg-headless
-  chromiumWrapped ibm-plex dejavu_fonts noto-fonts-cjk-sans
+  (callPackage ./camoucat.nix { }) chromiumWrapped ibm-plex dejavu_fonts noto-fonts-cjk-sans
   bubblewrap passt nftables nix
   codex
 ]

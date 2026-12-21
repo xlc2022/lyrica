@@ -3,11 +3,9 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { Users, Workspace } from "../src/index.ts";
 import { freshKeyring, profile } from "./helpers.ts";
-import { has, homeRunnable } from "./tools.ts";
+import { homeRunnable } from "./tools.ts";
 
-const chromium = has("chromium") || has("chromium-headless-shell") || has("chromium-browser");
-
-describe.skipIf(!chromium || !homeRunnable)("offline image rendering (principles 1 and 2)", () => {
+describe.skipIf(!homeRunnable)("offline image rendering (principles 1 and 2)", () => {
   it("renders HTML to PNG inside the encrypted thread folder with internet off", async () => {
     const keyring = await freshKeyring(); const users = new Users(keyring);
     const ada = await users.createUser("ada", "pw", profile("Ada"), { admin: true }); await users.authenticate("ada", "pw");
@@ -20,7 +18,7 @@ describe.skipIf(!chromium || !homeRunnable)("offline image rendering (principles
       const target = workspace.targetFor(thread); const ops = target.ops();
       // Geometry alone: no conversation or prompt text is written to a fixture.
       await ops.write.writeFile("/workspace/diagram.html", "<!doctype html><style>body{margin:0;background:#fff}div{width:200px;height:100px;background:#3050a0}</style><div></div>");
-      const command = 'mkdir -p images; browser=$(command -v chromium || command -v chromium-headless-shell || command -v chromium-browser); "$browser" --headless --no-sandbox --disable-gpu --disable-dev-shm-usage --no-first-run --no-default-browser-check --user-data-dir=/tmp/chromium --screenshot=/workspace/images/diagram.png --window-size=800,600 file:///workspace/diagram.html';
+      const command = 'mkdir -p images; "$CHROME_PATH" --headless --no-sandbox --disable-gpu --disable-dev-shm-usage --no-first-run --no-default-browser-check --user-data-dir=/tmp/chromium --screenshot=/workspace/images/diagram.png --window-size=800,600 file:///workspace/diagram.html';
       const result = await ops.bash.exec(command, "/workspace", { onData: () => {} });
       expect(result.exitCode).toBe(0);
       const bytes = readFileSync(join(workspace.threadDir(thread), "images", "diagram.png"));

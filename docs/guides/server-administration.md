@@ -204,6 +204,12 @@ use the server's time zone.
 
 ### Updates
 
+**Upgrading from Chromium-only browsing.** On Debian and Ubuntu, use
+[Upgrading from a checkout](#upgrading-from-a-checkout) for the first
+release with Camoucat. On NixOS, [rebuild the system](install-nixos.md#updates-and-rollback).
+An application update alone leaves the sandbox tools unchanged.
+Sign in to websites again in each thread that needs a login.
+
 Open **Administration → Updates**. **Check** looks for a release and
 displays its notes. **Update** installs the selected release. Releases
 use annotated `update/<name>` tags on `main`.

@@ -2109,7 +2109,16 @@ export type DelegationEvent =
   | (RunRef & { type: "interrupted" })
   | (RunRef & { type: "usage"; inputTokens: number; outputTokens: number });
 
+/** POST …/permissions/:requestId/browser. The viewer token stays with the open drawer. */
+export type { BrowserFrame, BrowserInput } from "@lyrica/core";
+export type BrowserRequest = { viewer: string } & (
+  | { action: "view"; events: import("@lyrica/core").BrowserInput[]; size?: import("@lyrica/core").BrowserSize }
+  | { action: "resume" }
+);
+
 export interface PermissionRequest {
+  /** A live browser handover. Only the viewer can resume it. */
+  browserSite?: string;
   alwaysAllow?: string;
   requestId: string;
   toolCallId: string;
@@ -2690,7 +2699,7 @@ export interface WebSearch {
   kiwixState: "reachable" | "unreachable" | "unset";
   kiwixReason?: string;
   books: { name: string; title: string; language: string; date: string }[];
-  /** Whether browse may tick a simple "I'm not a robot" check box it meets; off unless an administrator turns it on. */
+  /** Whether browse tells the agent it may try a bot check and its follow-up steps; off unless an administrator turns it on. */
   botChecks: boolean;
   /** Whether a Mullvad WireGuard configuration is set, and the server it names (its Endpoint). */
   mullvad: boolean;

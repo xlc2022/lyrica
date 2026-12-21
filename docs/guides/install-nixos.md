@@ -151,7 +151,8 @@ with a current flake input. `check-host.sh` does not do this check.
   `bin` output, else `out`) and not its separate man or doc outputs. No store
   path in the tools closure is a symlink; Chromium's wrapper points at the
   browser's `sandbox` directory output. By default, the list includes git,
-  gh, tea, Node 24, Codex, and the build
+  gh, tea, Node 24, Codex, Camoucat for web tools, Chromium for offline
+  previews, and the build
   tools: make, gcc, clang with libclang, the Rust toolchain (rustc, cargo,
   rustfmt, clippy), CMake and pkg-config. Add packages to the list for more
   tools. Codex is the version in nixpkgs, not the version that install.sh pins.

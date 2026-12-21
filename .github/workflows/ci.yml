@@ -114,6 +114,10 @@ jobs:
           sudo apt-get install -y build-essential bubblewrap gocryptfs fuse3 openssh-server passt nftables shellcheck
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
       - run: npm ci
+      - name: Install the sandbox browsers and Node
+        run: |
+          sudo env "PATH=$PATH" bash tools/install-browsers.sh
+          sudo install -m 0755 "$(command -v node)" /opt/lyrica/tools/bin/node
       - run: npm run typecheck
         if: matrix.shard == 1
       - run: npm test -- --shard=${{ matrix.shard }}/3
@@ -277,7 +281,7 @@ jobs:
           tools=$(nix build --no-link --print-out-paths .#sandbox-tools)
           closure=$(nix build --no-link --print-out-paths .#sandbox-closure)/store-paths
           tests=0
-          PATH="$tools/bin:$PATH" LYRICA_SANDBOX_TOOLS="$tools" LYRICA_SANDBOX_CLOSURE="$closure" npx vitest --run core/test/sandbox.test.ts -t "the sandbox with the NixOS tools" || tests=$?
+          PATH="$tools/bin:$PATH" LYRICA_SANDBOX_TOOLS="$tools" LYRICA_SANDBOX_CLOSURE="$closure" npx vitest --run core/test/sandbox.test.ts -t "the sandbox with the NixOS tools|the browsers in the sandbox" || tests=$?
           wait "$check" || checked=$?
           waited=1
           [ -z "$checked" ] || echo "::error::nix flake check failed (exit $checked); its log is in the group below"

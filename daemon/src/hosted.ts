@@ -4,7 +4,7 @@ import type { AgentMessage } from "@earendil-works/pi-agent-core";
 import { SessionManager, type AgentSession, type AgentSessionEvent } from "@earendil-works/pi-coding-agent";
 import {
   ANSWER, answerMark, callArgs, recentWorkAllowed, WELCOME_LIMITS, alwaysAllowPrefix, CloudModelForbidden, ContextUnknown, FROM_PARENT, fromParent, HEALTH_MS, isPlan, isPlanLimit, isUnreachable, planLimitReset, NoModel, Offline, PlanWaiting, ROUTINE, WAKEUP, WATCHING, WATCHING_MARK,
-  sandboxHas, sandboxTools, createTask, type ChildStatus, type JobProgress, type Memory, type Models, type PersonaStore, type Pool, type PoolView, type Skill, type Users, type Workspace,
+  createTask, type ChildStatus, type JobProgress, type Memory, type Models, type PersonaStore, type Pool, type PoolView, type Skill, type Users, type Workspace,
 } from "@lyrica/core";
 import {
   BUILTIN_SKILLS, checkoutsOf, codeRepositories, hasRepository, repoSkills, skillsIndex, type ListedSkill, createChecksExtension, createSyntaxExtension, formatEntry, repoRules, type RulesCache, appendUserMessage, executeImage, ContextMeter, createDelegateExtension, createDownloadsExtension, createImageExtension, imageReach, isHarnessRepository, createLookExtension, createAttachExtension, attachImages, type AttachTools, createLyricaExtension, createMcpServersExtension, createDeferredToolsExtension, createModelsExtension, createReactExtension, createThreadsExtension, createTopExtension, createWebExtension, createPageReader, type WebTools, createWorkspaceExtension, createWaitForReportsExtension, localOnlyWords, DELEGATE_MESSAGE, TURN_TOOL_NOTICE, OPENING, openThreadSession, type ClipMade, piModelFor, syncEntries, timedReply,
@@ -37,7 +37,7 @@ export interface HostOptions {
   searxng?: () => string | null;
   /** The server's kiwix-serve address: the offline copy of Wikipedia, in web_search and web_fetch. */
   kiwix?: () => string | null;
-  /** Whether browse may tick a simple bot-check box (Administration → Web search). */
+  /** Whether browse tells the agent it may try a bot check and its follow-up steps (Administration → Web search). */
   botChecks?: () => boolean;
   /** Counts the pages its web tools got and the refused ones (WebTally). */
   tally?: WebTools["tally"];
@@ -69,6 +69,7 @@ export { PLAN_LIMIT_RESUME } from "./wakeups.ts";
 import { PLAN_LIMIT_RESUME } from "./wakeups.ts";
 import { ThreadStream, type Client } from "./hosted/stream.ts";
 import { Steering, type ImageContent, type Steer } from "./hosted/steering.ts";
+import { BrowserHandover } from "./hosted/browser.ts";
 import { heldNote, NOT_HELD, PermissionQueue, shownIn, type Done, type Ended } from "./hosted/permissions.ts";
 
 const CHILD_WAKE = "lyrica-child-wake";
@@ -378,6 +379,7 @@ export class HostedThread {
   private dispatch: PendingDispatch | undefined;
   /** The event stream its open views read (hosted/stream.ts). */
   private readonly stream: ThreadStream;
+  readonly handover = new BrowserHandover();
   /** Its permission requests, live and held (hosted/permissions.ts). */
   private readonly permissionQueue: PermissionQueue;
   /** The person's follow-ups (and a message held for a model): shown as waiting, and Stop gives them back. Each is named by an `id` that stays with it while it waits. */
@@ -1398,6 +1400,7 @@ export class HostedThread {
    * longer waiting.
    */
   answer(requestId: string, allow: boolean, mode?: GoAhead, allowInThread?: boolean, alwaysAllow?: boolean): boolean {
+    if (allow && this.handover.waiting(requestId)) return false;
     return this.permissionQueue.answer(requestId, allow, mode, allowInThread, alwaysAllow);
   }
 
@@ -1579,9 +1582,12 @@ export class HostedThread {
           createAttachExtension({ files: this.attachFiles = workspace.imageFiles({ userId: this.userId, pool: this.pool, threadId: this.threadId, coordinates: !!thread.project }) }),
           // web_search and web_fetch, behind the Web search switch; a fetch runs in the thread's sandbox.
           // browse too: the thread's own browser, in a sandbox with its network and nothing else of the thread's. A project chat has it too (the owner, 2026-11-11); a subagent's is its own (delegate/runs.ts).
-          createWebExtension({ searxng: () => this.o.searxng?.(), kiwix: () => this.o.kiwix?.(), botChecks: () => !!this.o.botChecks?.(), tally: (tool, refused) => this.o.tally?.(tool, refused), target: () => tools.target(), canRender: () => !!sandboxTools().browser && sandboxHas("node"),
+          createWebExtension({ searxng: () => this.o.searxng?.(), kiwix: () => this.o.kiwix?.(), botChecks: () => !!this.o.botChecks?.(), tally: (tool, refused) => this.o.tally?.(tool, refused), target: () => tools.target(),
             reader: () => (tools.network().pageReader ? reader : undefined),
-            ...(!thread.subagent && sandboxTools().browser && sandboxHas("node") ? { browser: () => tools.browser() } : {}) }),
+            ...(!thread.subagent ? { browser: () => tools.browser(),
+              handover: (id: string, signal?: AbortSignal) => tools.browser().handover((origin, view, closed) =>
+                this.handover.offer(this.permissionQueue, id, origin, view, signal ? AbortSignal.any([signal, closed]) : closed)),
+            } : {}) }),
           // A file the agent wrote that doesn't parse is said in the write's own result.
           createSyntaxExtension({ target: (m) => tools.target(m) }),
           // The project's checks, run when a turn that changed something ends in a thread with a repository. Never in a project chat or a subagent.

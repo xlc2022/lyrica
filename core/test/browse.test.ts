@@ -1,17 +1,14 @@
-import { spawn } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { execFile, spawn } from "node:child_process";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { promisify } from "node:util";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
-import { BOT_MARKERS, Browser, BROWSE_SCRIPT, BROWSE_UNAPPROVED, BROWSE_UNAPPROVED_FILE, browseFormText, browseFormWarning, sandboxTools, type BrowserProcess } from "../src/index.ts";
+import { BOT_MARKERS, Browser, BROWSE_SCRIPT, BROWSE_UNAPPROVED, BROWSE_UNAPPROVED_FILE, browseFormText, browseFormWarning, renderArgv, renderedPage, type BrowserProcess } from "../src/index.ts";
 
-// The browse tool's driver against a real Chromium and a site on loopback (DESIGN.md, "The `browse` tool"). The driver runs
-// here as it does in the sandbox, without the sandbox: what is checked is what the user would notice, a form
-// that is never sent without their yes and a login that lasts. Skipped where no Chromium is installed.
-const chromium = [process.env.CHROME_PATH, sandboxTools().browser, "/usr/bin/google-chrome", "/usr/bin/chromium", "/usr/bin/chromium-browser"].find((f) => f && existsSync(f));
-
+// Exercise the actual Camoucat driver against a loopback site.
 const SHOP = `<title>Shop</title><h1>Shop</h1><p>Welcome to the <a href="/two">second page</a>.</p>
 <form action="/find"><input type="search" name="q" placeholder="Search"><button>Go</button></form>
 <form method="post" action="/login"><label>Email: <input name="email"></label><label for="pw">Password</label><input id="pw" type="password" name="pw">
@@ -24,7 +21,7 @@ const SHOP = `<title>Shop</title><h1>Shop</h1><p>Welcome to the <a href="/two">s
 <div id="js" style="cursor:pointer">Poster</div><div style="display:none">hidden words</div>
 <script>document.getElementById("js").addEventListener("click", () => { const f = document.createElement("form"); f.method = "post"; f.action = "/login"; document.body.append(f); f.submit(); });</script>`;
 
-describe.skipIf(!chromium)("the browse tool's browser", () => {
+describe("the browse tool's browser", () => {
   let server: Server, site: string, dir: string;
   const posts: string[] = [];
   const browsers: Browser[] = [];
@@ -47,8 +44,20 @@ describe.skipIf(!chromium)("the browse tool's browser", () => {
 <form method="post" action="/ask"><input name="a" placeholder="First"><input name="b" placeholder="Second"><button>Send it</button></form>
 <div id="p" style="cursor:pointer">Poster</div><script>document.getElementById("p").addEventListener("click", () => { const f = document.createElement("form"); f.method = "post"; f.action = "/ask"; document.body.append(f); f.submit(); });</script>`);
         if (url.pathname === "/report") { res.setHeader("content-type", "application/pdf"); res.setHeader("content-disposition", 'attachment; filename="report.pdf"'); return res.end("%PDF-1.4 a report"); }
+        if (url.pathname === "/batch") return res.end(`<button onclick="for (const a of document.links) a.click()">All</button>${[0, 1, 2, 3, 4].map(i => `<a download href="/part?i=${i}">Save</a>`).join("")}`);
+        if (url.pathname === "/part") {
+          const n = Number(url.searchParams.get("i"));
+          res.setHeader("content-disposition", 'attachment; filename="same.txt"');
+          if (n === 1) res.setHeader("content-length", "2000000001");
+          res.write(`${n}`);
+          setTimeout(() => res.end("!"), (5 - n) * 250);
+          return;
+        }
+        if (url.pathname === "/manual") return res.end(`<form action="/login" method="post"><input name="q" style="position:fixed;left:0;top:0;width:100px;height:40px"><input type="password" name="password"><button>Enter</button></form>`);
+        if (url.pathname === "/thin") return res.end(`<main></main><script>document.querySelector("main").textContent = "Rendered for " + (document.cookie || "a visitor")</script>`);
         if (url.pathname === "/files") return res.end(`<title>Files</title><p><a href="/report">The report</a></p>`);
         if (url.pathname === "/upload") return res.end(`<title>Upload</title><form method="post" action="/ask" enctype="multipart/form-data"><label>Your file <input type="file" name="doc"></label><button>Upload it</button></form>`);
+        if (url.pathname === "/popup") return res.end(`<button onclick="if (!confirm('Continue?')) window.open('/two')">Other window</button>`);
         if (url.pathname === "/agent") return res.end(`<title>Agent</title><p>${req.headers["user-agent"]}</p><p>${req.headers["sec-ch-ua"]}</p><p>${req.headers["accept-language"]}</p>`);
         if (url.pathname === "/blocked") { res.statusCode = 403; return res.end(`<title>Just a moment...</title><script>window._cf_chl_opt = {};</script>`); }
         if (url.pathname === "/two") return res.end(`<title>Two</title><p>Cookie: ${req.headers.cookie ?? "none"}</p>`);
@@ -57,8 +66,7 @@ describe.skipIf(!chromium)("the browse tool's browser", () => {
     });
     await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
     site = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
-    // A machine's first start of Chromium reads all of it from disk: 10 to 30 seconds on a busy CI runner, against
-    // about one second afterwards. It is paid here, once, so each test's limit measures the test.
+    // Pay the cold start once before timing individual actions.
     const first = browser("warm");
     await first.act("0", { action: "open", url: site });
     await first.close();
@@ -67,8 +75,12 @@ describe.skipIf(!chromium)("the browse tool's browser", () => {
   afterEach(async () => { await Promise.all(browsers.splice(0).map((b) => b.close())); posts.length = 0; });
   afterAll(() => { server.close(); rmSync(dir, { recursive: true, force: true }); });
 
+  const start = (profile: string, markers = "{}"): BrowserProcess =>
+    spawn(process.execPath, ["-e", BROWSE_SCRIPT, join(dir, profile), markers], {
+      stdio: ["pipe", "pipe", "ignore"], env: { ...process.env, LYRICA_BROWSER_TMP: dir },
+    });
   const browser = (profile: string, markers = "{}") => {
-    const b = new Browser(async () => spawn(process.execPath, ["-e", BROWSE_SCRIPT, join(dir, profile), markers], { stdio: ["pipe", "pipe", "ignore"], env: { ...process.env, CHROME_PATH: chromium } }) as BrowserProcess);
+    const b = new Browser(async () => start(profile, markers));
     browsers.push(b);
     return b;
   };
@@ -91,14 +103,51 @@ describe.skipIf(!chromium)("the browse tool's browser", () => {
     expect((await b.act("4", { action: "screenshot" })).image).toBeTruthy();
   }, 60_000);
 
-  it("presents as the desktop Chromium it is, and says how a refusing site answered", async () => {
+  it("hands the live page to one user, gates a form, then returns the same signed-in tab", async () => {
+    const b = browser("manual");
+    await b.act("open", { action: "open", url: site + "/manual" });
+    await b.handover(async (origin, view) => {
+      expect(origin).toBe(site);
+      expect((await b.act("agent", { action: "read" })).fail).toBeTruthy();
+      let shot = await view([], { width: 390, height: 640 });
+      for (let i = 0; !shot.image && i < 30; i++) {
+        await new Promise((resolve) => setTimeout(resolve, 100));
+        shot = await view([]);
+      }
+      expect(shot.image?.startsWith("/9j/")).toBe(true);
+      expect(shot).toMatchObject({ width: 390, height: 640 });
+      await view([{ kind: "click", x: 20, y: 15 }, { kind: "text", text: "testing" }, { kind: "key", key: "Enter" }]);
+      for (let i = 0; !shot.post && i < 30; i++) {
+        await new Promise((resolve) => setTimeout(resolve, 100));
+        shot = await view([]);
+      }
+      expect(shot.post?.origin).toBe(site);
+      expect(posts).toHaveLength(0);
+      await view([{ kind: "form", id: shot.post!.id, allow: true }]);
+      await new Promise((resolve) => setTimeout(resolve, 600));
+      return true;
+    });
+    expect(posts).toEqual(["q=testing&password="]);
+    expect((await b.act("after", { action: "read" })).title).toBe("In");
+    await b.handover(async (_origin, view) => { await view([]); return false; });
+    expect(b.running).toBe(false);
+  }, 60_000);
+
+  it("uses Camoucat and reports the status and check of a refusing site", async () => {
     const b = browser("agent", JSON.stringify(BOT_MARKERS));
     const page = await b.act("1", { action: "open", url: `${site}/agent` });
-    expect(page.text).toMatch(/AppleWebKit\/537\.36 \(KHTML, like Gecko\) Chrome\/\d+\.0\.0\.0 Safari/);
-    expect(page.text).not.toMatch(/Headless|Firefox/);
-    expect(page.text).toContain("en-US,en;q=0.9");
+    expect(page.text).toMatch(/Firefox\/\d+/);
     expect(page.status).toBe(200);
     expect(await b.act("2", { action: "open", url: `${site}/blocked` })).toMatchObject({ status: 403, check: "cloudflare" });
+  }, 60_000);
+
+  it("declines a question and shows the new window in the same tab", async () => {
+    const b = browser("popup");
+    const page = await b.act("1", { action: "open", url: `${site}/popup` });
+    const r = await b.act("2", { action: "click", ref: ref(page.text, "Other window") });
+    expect(r.notes?.join(" ")).toContain("answered no");
+    expect(r.title).toBe("Two");
+    expect((await b.act("3", { action: "read" })).url).toBe(`${site}/two`);
   }, 60_000);
 
   it("waits out an Anubis check and reads the page it leads to", async () => {
@@ -138,9 +187,20 @@ describe.skipIf(!chromium)("the browse tool's browser", () => {
     expect(posts).toEqual(["a=Ada&b="]);
   }, 90_000);
 
+  it("stops only the oversized download among five with the same name", async () => {
+    const saved: string[] = [];
+    const b = new Browser(async () => start("batch"),
+      undefined, undefined, async (file) => { saved.push(readFileSync(join(dir, "batch", "downloads", file), "utf8")); return file; });
+    browsers.push(b);
+    const page = await b.act("1", { action: "open", url: `${site}/batch` });
+    const r = await b.act("2", { action: "click", ref: ref(page.text, "All") });
+    expect(r.downloads?.filter(d => d.fail)).toEqual([{ name: "same.txt", fail: "it is over 2.0 GB" }]);
+    expect(saved.sort()).toEqual(["0!", "2!", "3!", "4!"]);
+  }, 60_000);
+
   it("saves a file a page offers, from a link or its address, and hands it on", async () => {
     const saved: [string, string][] = [];
-    const b = new Browser(async () => spawn(process.execPath, ["-e", BROWSE_SCRIPT, join(dir, "dl"), "{}"], { stdio: ["pipe", "pipe", "ignore"], env: { ...process.env, CHROME_PATH: chromium } }) as BrowserProcess,
+    const b = new Browser(async () => start("dl"),
       undefined, undefined, async (file, name) => { saved.push([readFileSync(join(dir, "dl", "downloads", file), "utf8"), name]); return `/workspace/downloads/${name}`; });
     browsers.push(b);
     const page = await b.act("1", { action: "open", url: `${site}/files` });
@@ -152,7 +212,7 @@ describe.skipIf(!chromium)("the browse tool's browser", () => {
   }, 60_000);
 
   it("attaches a thread file to a file field only with the user's yes, and shows it on the form's card", async () => {
-    const b = new Browser(async () => spawn(process.execPath, ["-e", BROWSE_SCRIPT, join(dir, "up"), "test"], { stdio: ["pipe", "pipe", "ignore"], env: { ...process.env, CHROME_PATH: chromium } }) as BrowserProcess,
+    const b = new Browser(async () => start("up"),
       undefined, undefined, undefined, async (path) => { const file = join(dir, "staged-notes.txt"); writeFileSync(file, `the notes from ${path}`); return file; });
     browsers.push(b);
     let page = await b.act("1", { action: "open", url: `${site}/upload` });
@@ -241,16 +301,22 @@ describe.skipIf(!chromium)("the browse tool's browser", () => {
     await b.act("2", { action: "click", ref: ref(page.text, "Sign in") });
     await b.act("3", { action: "close" });
     expect(b.running).toBe(false);
+    // The other web tool sees a fresh session even on the same site.
+    const url = `${site}/thin`;
+    const { stdout } = await promisify(execFile)(process.execPath, renderArgv(url).slice(1), {
+      env: { ...process.env, LYRICA_BROWSER_TMP: dir }, encoding: "buffer", timeout: 36_500,
+    });
+    expect(renderedPage(url, { code: 0, stdout })?.text).toContain("Rendered for a visitor");
     expect((await b.act("4", { action: "open", url: `${site}/two` })).text).toMatch(/Cookie: (?=.*sid=abc)(?=.*visit=now)/);
   }, 60_000);
   it("keeps a fresh login when the browser is killed", async () => {
-    let child: ReturnType<typeof spawn> | undefined;
-    const b = new Browser(async () => (child = spawn(process.execPath, ["-e", BROWSE_SCRIPT, join(dir, "e"), "test"], { stdio: ["pipe", "pipe", "ignore"], env: { ...process.env, CHROME_PATH: chromium } })) as BrowserProcess);
+    let child: BrowserProcess | undefined;
+    const b = new Browser(async () => (child = start("e")));
     browsers.push(b);
     const page = await b.act("1", { action: "open", url: site });
     b.approve("2");
     await b.act("2", { action: "click", ref: ref(page.text, "Sign in") });
-    // Killed at once, before Chromium has written its own cookie store.
+    // Killed at once, before Camoucat has written its own cookie store.
     child!.kill("SIGKILL");
     await new Promise((r) => setTimeout(r, 1000));
     expect((await b.act("3", { action: "open", url: `${site}/two` })).text).toMatch(/Cookie: (?=.*sid=abc)(?=.*visit=now)/);

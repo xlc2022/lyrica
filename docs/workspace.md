@@ -62,7 +62,7 @@ check and read, then the write) plus the snapshot read before the write.
   at `/opt/libs`, read-only ([Tools](#tools)), and on Debian and Ubuntu
   the sandbox tool prefix `/opt/lyrica/tools` when the host has one, read-only,
   its `bin` first on the PATH (`TOOLS_PREFIX`: where install.sh puts
-  Codex and headless Chromium, and an operator a local MCP
+  Codex, Camoucat and headless Chromium, and an operator a local MCP
   server, so sandbox-only tools don't go into the host's `/usr`), and where
   the host's sandboxes have Nix, the pool's Nix store at `/nix`,
   read-write ([Nix](#nix)). Its
@@ -1135,7 +1135,7 @@ fixed actions, the token never shown to the agent.
   it. When the thread's work ends, it is emptied with the thread's
   packages ([Dependencies](#dependencies)), and it goes when the thread is
   forgotten. What must never outlast one run, such as `tea`'s login file
-  and the Chromium of `web_fetch`, goes to `/run/lyrica/tmp` (`RUN_TMP`)
+  and the temporary browser for `web_fetch`, goes to `/run/lyrica/tmp` (`RUN_TMP`)
   instead: a tmpfs that each run gets empty.
 - `cache/<pool>` there is the pool's download cache
   (`Workspace.cacheDir`), mounted at `/run/lyrica/cache` in the runs that
@@ -1486,8 +1486,7 @@ then run this through `bash` (replace the input filename for SVG):
 
 ```sh
 mkdir -p images
-browser=$(command -v chromium || command -v chromium-headless-shell || command -v chromium-browser)
-"$browser" --headless --no-sandbox --disable-gpu --disable-dev-shm-usage \
+"$CHROME_PATH" --headless --no-sandbox --disable-gpu --disable-dev-shm-usage \
   --no-first-run --no-default-browser-check --user-data-dir=/tmp/chromium \
   --screenshot=/workspace/images/diagram.png --window-size=800,600 \
   file:///workspace/diagram.html
@@ -1499,8 +1498,7 @@ profile is on its temporary tmpfs. NixOS includes Chromium and fonts through
 `daemon/deploy/install.sh` installs `chromium-headless-shell` into the sandbox tool prefix
 `/opt/lyrica/tools`.
 `npx vitest run core/test/image-render.test.ts` renders inside a real encrypted
-home with internet off, using `describe.skipIf` when Chromium or the encrypted
-sandbox prerequisites are missing.
+home with internet off when the encrypted sandbox prerequisites are available.
 
 ### Rejected attempts
 
@@ -1867,10 +1865,14 @@ form out). Such a run:
   `GIT_SSL_CAINFO` and `NIX_SSL_CERT_FILE` pointing at the system's
   authorities followed by the run's (`/run/lyrica/certs/bundle.pem`;
   `NODE_EXTRA_CA_CERTS` the run's alone) (`relayEnv` in sandbox.ts);
-- gives Chromium (`web_fetch`'s render and `browse`) the relay as its
-  proxy and the key of the relay's host certificates
-  (`LYRICA_PROXY`, `LYRICA_PROXY_KEY`; `chromium-agent.cjs`), since
-  Chromium's own store ignores the system's.
+- sets `LYRICA_PROXY` for Camoucat. When the relay terminates TLS,
+  `sandbox.ts` mounts the current CA and a certificate installation
+  policy read-only under `/run/lyrica/certs/`. A symlink at
+  `browser/distribution/policies.json` points at that policy. The target
+  stays absent without a relay CA. Firefox saves imported roots, so each
+  launch under the profile lock removes the dedicated profile's
+  `cert9.db` and its SQLite sidecars before opening it. The browser
+  validates certificates normally. Cookies survive the reset.
 
 The relay (`readOnlyInternet` in relay.ts) ends TLS for any host with the
 run's authority, as it does for a Git host, and passes on only a GET,
@@ -1890,7 +1892,7 @@ only to that repository: its Git paths and its own REST API
 (`ownRepository`), plus GraphQL queries and gh's `createPullRequest`
 (which the relay can't pin to a repository); another repository's
 issue, a gist or any other mutation is refused. The web path needs no
-capability, because Chromium can't send one: no other sandbox can reach
+capability. Camoucat uses the proxy without a password. No other sandbox can reach
 a relay's port, since every run's firewall and pasta exclude the ports of
 all relays open then but its own (`relayPorts`).
 
@@ -1911,7 +1913,7 @@ the sandbox's internet is its run's relay and nothing else, and the relay
 makes every connection for the run through Mullvad (principle 2: the
 boundary is structural, so nothing goes out from this machine's own address
 by mistake). Such a run gets what a run with Uploads off gets (no DNS, no
-direct connection out, the proxy variables, `LYRICA_PROXY` for Chromium),
+direct connection out, the proxy variables, `LYRICA_PROXY` for Camoucat),
 and the relay (`RelaySpec.mullvad` in relay.ts):
 - with uploads on, passes a CONNECT through as it is, without ending its
   TLS (so no run authority and no `LYRICA_PROXY_KEY`), and a plain-http
@@ -2022,14 +2024,15 @@ The **Web search** switch enables two tools (`extension/src/web.ts`,
   reached by lyricad like SearXNG, outside the thread's switches, and sees
   the query and the article's title.
 - `browse` uses a page instead of only reading it: a click, a field, a
-  login, several steps. It drives one Chromium per thread
-  (`core/src/browse.cjs` on the sandbox's node, over the DevTools pipe),
+  login, several steps. It drives one Camoucat per thread
+  (`core/src/browse.cjs` on the sandbox's Node, through Playwright),
   started at the first call in a sandbox of its own: the thread's
   internet switch, local services switch and allowed hosts, the
   browser's profile at `/run/lyrica/browser`, and nothing else, so a page
   has no folder, file or credential of the thread's to reach. The profile
-  is `browser/<thread>` in the user's encrypted home, which is how a
-  login outlasts the browser; the driver also keeps the cookies in a file
+  is `browser/<thread>/camoucat` in the user's encrypted home. The
+  first launch leaves any earlier Chromium profile alone. Sign in again
+  on sites that require it. The driver also keeps the cookies in a file
   there after each action and gives them back at the next start, so a
   login with no end date, or a browser that was killed, keeps them too.
   The sweep removes it with the thread. The
@@ -2048,8 +2051,8 @@ The **Web search** switch enables two tools (`extension/src/web.ts`,
   one-line comment or chat box is sent the same way. Such a form still
   asks when it says it deletes or removes: in a button's name, the box's
   name, the address it goes to or a hidden `_method`, in English. Any other
-  page load that posts without a yes is answered "no content" inside the
-  browser, so nothing reaches the site, and the same click asks from
+  page load that posts without a yes is stopped by the browser before it
+  reaches the site. The same click asks from
   then on. A plain click can still make a page's script send something,
   as a command in the sandbox can. A file a page offers (a link, a
   button or its address) is saved in the thread's `downloads/` (a project
@@ -2060,8 +2063,10 @@ The **Web search** switch enables two tools (`extension/src/web.ts`,
   at once is cancelled.
   An action waits up to 45 seconds for a download it started; one still
   going is answered with its size so far, goes on, and is answered again
-  after a later action. The browser saves it in its profile and `lyricad`
-  moves it (renamed, never copied, so a large file never takes its room
+  after a later action. Playwright deletes its own downloads on close.
+  The driver monitors each file in `incoming/` by its artifact path,
+  checks the final size, and moves it to `downloads/` in the profile
+  before close. Then `lyricad` moves it (renamed, never copied, so a large file never takes its room
   twice), so the browser still reaches nothing else of the thread's. `attach` puts a file from the thread's folder (a path read as
   `read` reads it, at most 100 MB) into a file field: it asks first in
   every mode, naming the file and the site, and `lyricad` copies the file
@@ -2070,14 +2075,20 @@ The **Web search** switch enables two tools (`extension/src/web.ts`,
   shows is read where it stands, from its own site or another, between
   "[frame from <site>]" and "[end of frame]", up to 3 deep and 20 in a
   page (one too small to see is left out); what is in it gets numbers like
-  the page's own, and a form in it asks the same way, naming its site. A
-  check box in the page or a frame that names a robot, human or bot gets
-  a line after the page telling the agent it may tick the box, only while an
-  administrator has turned on **Tick bot checks** (Administration → Web
-  search, off by default); off, there is no such line. The main
-  conversation and a project chat have it, and a subagent whose role
-  lists it (the researcher): its browser and profile are its own, with
-  none of its parent's logins, and close when it ends.
+  the page's own, and a form in it asks the same way, naming its site.
+  With **Try bot checks** on (Administration → Web search, off by default),
+  the first page or screenshot returned each turn tells the agent it may
+  try verification challenges where the site allows automated assistance.
+  This includes standalone pages and follow-up checks. If a person is
+  required, the agent can offer the live tab with `handover` even if
+  the switch is off. This action pauses the turn outside Plan mode in
+  regular threads and project chats. The existing browser and network
+  restrictions stay in place. Only the person controls the page until
+  **Resume**. See [Take control of a web page](guides/thread-access.md#take-control-of-a-web-page).
+  `browse` is available in the main conversation, in project chats and
+  to subagents whose role includes it (the researcher). A subagent has
+  its own browser and profile without its parent's logins. Its browser
+  closes when the subagent finishes.
 - `web_fetch` otherwise runs `curl` in the thread's sandbox, the URL one argument,
   so the internet switch and allowed hosts above decide what it can reach:
   a private thread with internet off reads only its allowed hosts. It
@@ -2092,18 +2103,16 @@ The **Web search** switch enables two tools (`extension/src/web.ts`,
   text page by page in a child process that is killed past 30 seconds or
   768 MB of memory, so a hostile file can't take `lyricad` down,
   passes text and JSON through, and refuses other types. A page that is
-  nearly empty and has scripts is opened again in the sandbox's Chromium
-  (when it has Chromium and node), under the same network switches,
-  without images or media, and the fuller text is kept. Chromium, there
-  and in `browse`, presents as the desktop Chromium it is (Chrome's
-  user agent and client hints for its version, not headless), so a site
-  never sees one browser's name on another's engine. The result is cut
+  nearly empty and has scripts gets one render attempt in a fresh
+  Camoucat session under the same network switches. It has no thread
+  cookies and loads no images, media or fonts. The fuller text wins.
+  If rendering fails, `web_fetch` keeps the curl result. The result is cut
   to `maxChars`, and the note says which `offset` reads on. When the site
   refuses the fetch (401, 403 or 429, or Anubis's proof-of-work check
   page) and the thread has `browse`, the failure says to open the same
   address with `browse`, which waits up to 30 seconds for an Anubis check
   to pass and reads the page it leads to. Nothing is
-  written to disk: Chromium writes only to the run's own `/run/lyrica/tmp`
+  written to disk. Camoucat writes only to the run's own `/run/lyrica/tmp`
   (`RUN_TMP`), which is in memory and gone when the run ends, never to the
   thread's lasting `/tmp`.
 - Both tools put what they return between two markers holding a code
@@ -2587,9 +2596,7 @@ the GitHub account is general.
   requires them too. `nix flake check`
   and `nix build` run there too, in the thread pool's Nix store ([Nix](#nix)), so
   a change to the flake or `nix/` is checked before CI's nix job. The e2e tests use
-  Playwright's own Chromium where it is downloaded and can run, and the
-  sandbox's (`CHROME_PATH`) where it isn't or can't: on NixOS, which has
-  no `/lib64/ld-linux-x86-64.so.2`, the download can't start.
+  the sandbox's `CHROME_PATH` when set and Playwright's Chromium elsewhere.
 - **CI wakes.** A pull request the agent opens through the run's relay
   (`gh pr create`, `tea pr create`, or the REST create) is watched (DESIGN.md "CI wakes"): when every check on its head commit
   finishes, or someone else reviews or comments, the thread gets one turn,
@@ -2982,10 +2989,10 @@ libraries its Python can import (beautifulsoup4, lxml, requests, html5lib,
 PyYAML, those of them present in Debian's dist-packages or the Nix
 environment's site-packages; `pythonLibraries`), telling the agent those are all there are besides the standard library,
 so it doesn't pip install into a
-sandbox that is new for each command, and, only when it
-finds Chromium, points the agent to `page preview` for checking a page, says how
-Playwright or Puppeteer use that browser, and that a static page is checked
-once it parses and one preview looks right. It then names the offline
+sandbox that is new for each command. It points the agent to
+`page preview` for checking a page and explains how Playwright and Puppeteer
+use Chromium. A static page is checked once it parses and one preview
+looks right. It then names the offline
 libraries with their versions (`librariesLine`), and, where the sandbox has
 a Nix store, says Nix is there with flakes on, that what it builds lasts in
 `/nix`, not to install Nix separately or copy into `/nix/store`, and that

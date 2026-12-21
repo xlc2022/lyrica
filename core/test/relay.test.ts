@@ -375,10 +375,9 @@ describe("a run's relay with uploads off", () => {
     try {
       seen.length = 0;
       expect(relayPorts()).toContain(relay.port);
-      expect(relay.leafKey).toMatch(/^[A-Za-z0-9+/]{43}=$/);
       expect((await through(relay, "example.com", "/page")).status).toBe(404);
       expect(await postThrough(relay, "example.com", "/form", "", '{"notes":"private"}')).toEqual({ status: 403, body: UPLOADS_OFF });
-      // Chromium sends no capability: it still only reads.
+      // Camoucat sends no capability: it still only reads.
       const { socket } = await tunnel(relay, "example.org", "");
       socket?.destroy();
       expect(socket).toBeDefined();

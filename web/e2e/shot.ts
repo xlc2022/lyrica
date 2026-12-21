@@ -10,13 +10,12 @@
 // A page is ada's route without `#/u/<id>/` (`settings`, `models/hosts`,
 // `memory`; nothing for home), or a whole `#/...` route.
 // Each picture is <out>/<page>-<width>-<theme>.png (out defaults to shots/);
-// their paths are printed. The browser is $LYRICA_CHROMIUM, else the first of
-// chromium-headless-shell, chromium or chromium-browser on the PATH, else
-// Playwright's own.
+// their paths are printed. Use $LYRICA_CHROMIUM, the sandbox's $CHROME_PATH,
+// or Playwright's Chromium.
 import { spawn } from "node:child_process";
 import { existsSync, mkdirSync } from "node:fs";
 import { createServer } from "node:net";
-import { delimiter, join, resolve } from "node:path";
+import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { chromium } from "@playwright/test";
 
@@ -41,8 +40,7 @@ const sizes = [{ name: "390", width: 390, height: 844, mobile: true }, { name: "
 const themes = (["light", "dark"] as const).filter((t) => (!only.light && !only.dark) || only[t]);
 
 const freePort = () => new Promise<number>((ok) => { const s = createServer().listen(0, "127.0.0.1", () => { const { port } = s.address() as { port: number }; s.close(() => ok(port)); }); });
-const onPath = (name: string) => process.env.PATH?.split(delimiter).map((d) => join(d, name)).find((f) => existsSync(f));
-const executablePath = process.env.LYRICA_CHROMIUM || ["chromium-headless-shell", "chromium", "chromium-browser"].map(onPath).find(Boolean);
+const executablePath = process.env.LYRICA_CHROMIUM || process.env.CHROME_PATH;
 
 const port = await freePort();
 const modelPort = await freePort();

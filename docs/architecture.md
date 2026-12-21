@@ -277,6 +277,13 @@ it.
 - `core/src/workspace/index.ts` (`Workspace`): what a thread can reach.
 - `core/src/workspace/sandbox.ts`, `net.ts`, `relay.ts`: the sandbox and
   its network.
+- `core/src/camoucat.cjs` starts the web browser for `browse.cjs` and
+  `web-render.cjs`. [Browser installation](../tools/camoucat/README.md)
+  covers the pinned browser and Node launcher.
+  During handover, `daemon/src/hosted/browser.ts` connects the thread's
+  live tab to `web/src/BrowserHandover.tsx`. The permission stream carries
+  the request. Authenticated, uncached HTTP requests carry input and frames.
+  The offline `page-preview.cjs` uses Chromium.
 - `core/src/workspace/home.ts`: the encrypted home.
 - `core/src/workspace/rules.ts`, `machines.ts`, `root.ts`: approvals,
   suspect commands, root steps.

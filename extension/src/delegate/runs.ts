@@ -3,7 +3,7 @@ import { EventEmitter } from "node:events";
 import { posix } from "node:path";
 import type { AgentSession, ExtensionFactory, SessionEntry } from "@earendil-works/pi-coding-agent";
 import {
-  DelegationStore, MACHINE_USE, isRestricted, sandboxHas, sandboxTools, LIVE_STATUSES, claudePlanModel, isClaudeModel, latestPersonWords, matchModel, namedOutright, renderThreadMentions, originalLabel, sameModelName, singledOut, unmatched,
+  DelegationStore, MACHINE_USE, isRestricted, LIVE_STATUSES, claudePlanModel, isClaudeModel, latestPersonWords, matchModel, namedOutright, renderThreadMentions, originalLabel, sameModelName, singledOut, unmatched,
   type CallContext, type CouncilSpec, type Grant, type LoopSpec, type Memory, type ModelRef, type Models, type Pool, type PoolStore, type Role,
   type ExecutionTarget, type Step, type SubagentRecord, type SubagentStatus, type Tier, type Usage, type User, type Users, type Workflow, type WorkflowSpec, type Workspace,
   type RunRef,
@@ -74,7 +74,7 @@ export interface DelegationOptions {
   searxng?: () => string | null;
   /** The server's kiwix-serve address, the offline copy of Wikipedia, for a subagent's web tools. */
   kiwix?: () => string | null;
-  /** Whether a subagent's browse may tick a simple bot-check box (Administration → Web search). */
+  /** Whether a subagent's browse tells the agent it may try a bot check and its follow-up steps (Administration → Web search). */
   botChecks?: () => boolean;
   /** Counts the pages its web tools got and the refused ones (WebTally). */
   tally?: WebTools["tally"];
@@ -1176,11 +1176,11 @@ export class Delegation {
         }));
         // Its role says whether it searches and browses; its Web search switch is its parent's or off. Its browser is
         // its own, under its own network, with a profile of its own: it has none of its parent's logins.
-        const browses = role.tools.includes("browse") && !!tools.browser && !!sandboxTools().browser && sandboxHas("node");
+        const browses = role.tools.includes("browse") && !!tools.browser;
         if (browses) closeBrowser = () => { void tools.browser!().close().catch(() => {}); };
         // Its Page reader follows its own network (a child can't turn off its parent's), on its parent's model rules.
         const reader = createPageReader({ models: this.o.models, threadId: child.id, call: () => lookContext(this.o.models.callContext(parent.user.id, parent.pool, child.id), this.parentCall(run)) });
-        extensions.push(createWebExtension({ searxng: () => this.o.searxng?.(), kiwix: () => this.o.kiwix?.(), botChecks: () => !!this.o.botChecks?.(), tally: (tool, refused) => this.o.tally?.(tool, refused), target: () => tools.target(), canRender: () => !!sandboxTools().browser && sandboxHas("node"),
+        extensions.push(createWebExtension({ searxng: () => this.o.searxng?.(), kiwix: () => this.o.kiwix?.(), botChecks: () => !!this.o.botChecks?.(), tally: (tool, refused) => this.o.tally?.(tool, refused), target: () => tools.target(),
           reader: () => (tools.network().pageReader ? reader : undefined),
           ...(browses ? { browser: () => tools.browser!() } : {}) }));
         // Its parent's MCP servers, read live, so one taken from the parent goes from it too; its calls ask in both threads.

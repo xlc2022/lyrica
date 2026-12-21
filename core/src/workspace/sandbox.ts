@@ -108,7 +108,7 @@ export interface Credentials {
 // that happen to be world-readable stay out.
 const SYSTEM_DIRS = ["/usr", "/bin", "/sbin", "/lib", "/lib32", "/lib64"];
 const ETC = [
-  "alternatives", "ssl", "ca-certificates", "pki", "nsswitch.conf", "localtime",
+  "alternatives", "fonts", "ssl", "ca-certificates", "pki", "nsswitch.conf", "localtime",
   "passwd", "group", "ld.so.cache", "ld.so.conf", "ld.so.conf.d", "os-release",
 ].map((f) => `/etc/${f}`);
 // /usr/sbin is for nft, which runs in the new namespaces before bwrap; the sandbox's PATH is the same.
@@ -183,7 +183,7 @@ function inRange(address: string, range: string): boolean {
 }
 
 /** The environment that sends a run with uploads off or Mullvad on through its relay. */
-export function relayEnv(relay: Pick<Relay, "port" | "capability" | "leafKey" | "ca">, hosts: string[]): Record<string, string> {
+export function relayEnv(relay: Pick<Relay, "port" | "capability" | "ca">, hosts: string[]): Record<string, string> {
   const proxy = `http://lyrica:${relay.capability}@127.0.0.1:${relay.port}`;
   const direct = ["localhost", "127.0.0.1", "::1", ...hosts.flatMap((h) => { try { return [parseHost(h).host]; } catch { return []; } })].join(",");
   const bundle = `${CERTS}/bundle.pem`;
@@ -191,11 +191,10 @@ export function relayEnv(relay: Pick<Relay, "port" | "capability" | "leafKey" | 
     HTTPS_PROXY: proxy, HTTP_PROXY: proxy, https_proxy: proxy, http_proxy: proxy, NO_PROXY: direct, no_proxy: direct,
     SSL_CERT_FILE: bundle, CURL_CA_BUNDLE: bundle, REQUESTS_CA_BUNDLE: bundle, PIP_CERT: bundle, GIT_SSL_CAINFO: bundle, NIX_SSL_CERT_FILE: bundle,
     ...relay.ca ? { NODE_EXTRA_CA_CERTS: `${CERTS}/run.pem` } : {}, NODE_USE_ENV_PROXY: "1",
-    LYRICA_PROXY: `http://127.0.0.1:${relay.port}`, ...relay.leafKey ? { LYRICA_PROXY_KEY: relay.leafKey } : {},
+    LYRICA_PROXY: `http://127.0.0.1:${relay.port}`,
   };
 }
 
-const BROWSERS = ["chromium", "chromium-headless-shell", "chromium-browser"];
 // Programs the agent's prompt names when present, by the name it uses.
 const LISTED: [string[], string][] = [[["git"], "git"], [["curl"], "curl"], [["jq"], "jq"], [["rg"], "ripgrep"], [["node"], "Node"], [["npm"], "npm"], [["rustc"], "rustc"], [["cargo"], "cargo"], [["rustfmt"], "rustfmt"], [["cargo-clippy"], "clippy"], [["cmake"], "cmake"], [["clang"], "clang"], [["pkg-config"], "pkg-config"], [["python3"], "Python 3"], [["magick", "convert"], "ImageMagick"], [["ffmpeg"], "ffmpeg"], [["ffprobe"], "ffprobe"]];
 const binDirs = () => (tools() ? [`${tools()}/bin`] : binPath().split(":"));
@@ -217,11 +216,11 @@ function pythonLibDirs(): string[] {
 export function pythonLibraries(dirs = pythonLibDirs()): string[] {
   return PYTHON_LISTED.filter(([mod]) => dirs.some((d) => existsSync(`${d}/${mod}`))).map(([, label]) => label);
 }
-/** What the sandbox has on this host: the programs the agent's prompt names, the Python libraries it names, and Chromium's path if there is one. */
-export function sandboxTools(): { programs: string[]; python?: string[]; browser?: string } {
+/** What the sandbox has on this host: the programs and Python libraries the agent's prompt names. */
+export function sandboxTools(): { programs: string[]; python?: string[] } {
   const programs = LISTED.filter(([names]) => find(names)).map(([, label]) => label);
   const python = programs.includes("Python 3") ? pythonLibraries() : [];
-  return { programs, ...python.length ? { python } : {}, browser: find(BROWSERS) };
+  return { programs, ...python.length ? { python } : {} };
 }
 /** Where the sandbox's libclang.so is, so clang-sys and bindgen load it: /usr/lib on NixOS, where the tools link clang's lib output, or libclang-dev's llvm lib folder on Debian and Ubuntu. */
 function libclangDir(): string | undefined {
@@ -248,8 +247,9 @@ export function toolEnv(): Record<string, string> {
   }
   // nix-ld starts the tools' own loader with their libraries (nix/sandbox-ld.nix).
   if (loaders().length > 0) Object.assign(env, { NIX_LD: "/usr/share/nix-ld/lib/ld.so", NIX_LD_LIBRARY_PATH: "/usr/share/nix-ld/lib" });
-  const browser = find(BROWSERS);
-  if (browser) Object.assign(env, { CHROME_PATH: browser, PUPPETEER_EXECUTABLE_PATH: browser, PUPPETEER_SKIP_DOWNLOAD: "1", PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: "1" });
+  const browser = tools() ? "/usr/bin/chromium" : `${TOOLS_PREFIX}/bin/chromium-headless-shell`;
+  env.LYRICA_CAMOUCAT = `${tools() ? "/usr" : TOOLS_PREFIX}/lib/camoucat`;
+  Object.assign(env, { CHROME_PATH: browser, PUPPETEER_EXECUTABLE_PATH: browser, PUPPETEER_SKIP_DOWNLOAD: "1", PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: "1" });
   return env;
 }
 // The gh and tea wrappers for a run with repositories (forge.sh), first on its PATH.
@@ -258,7 +258,7 @@ const FORGE = readFileSync(new URL("./forge.sh", import.meta.url), "utf8");
 /**
  * A tmpfs of each run's own, gone when it ends, for what must never outlast it
  * now that a thread's /tmp lasts between commands: the forge wrappers' config
- * (tea's login file) and the Chromium that web_fetch renders with.
+ * (tea's login file) and the temporary Camoucat profile for web_fetch.
  */
 export const RUN_TMP = "/run/lyrica/tmp";
 // The run's certificate authority, which git, gh and tea trust for its Git hosts (relay.ts).
@@ -634,14 +634,14 @@ export class Sandbox implements ExecutionTarget {
       ...forge && c!.identity ? gitIdentityEnv(c!.identity) : {},
     };
     // Uploads off or Mullvad on: every tool that reads proxy variables goes through the relay and trusts its authority
-    // beside the system's; allowed hosts and loopback go direct. Chromium is told the proxy and, when the relay ends TLS,
-    // the certificates' key (chromium-agent.cjs).
+    // beside the system's; allowed hosts and loopback go direct. Camoucat imports the run CA via its packaged policy symlink.
     const proxyEnv = viaRelay ? relayEnv(relay!, hosts) : {};
     const data: (readonly [string, string, string?])[] = [
       ["/etc/hosts", ["127.0.0.1 localhost", "::1 localhost", ...resolved.pinned].join("\n") + "\n"],
       ["/etc/resolv.conf", internet ? `nameserver ${SANDBOX_GATEWAY}\n` : ""],
       ...forge ? [[`${FORGE_BIN}/gh`, FORGE, "0555"], [`${FORGE_BIN}/tea`, FORGE, "0555"]] as const : [],
       ...relay?.ca && (forge || viaRelay) ? [[`${CERTS}/run.pem`, relay.ca]] as const : [],
+      ...viaRelay && relay?.ca ? [[`${CERTS}/policies.json`, JSON.stringify({ policies: { Certificates: { Install: [`${CERTS}/run.pem`] } } })]] as const : [],
       ...viaRelay ? [[`${CERTS}/bundle.pem`, `${systemCAs()}${relay!.ca ?? ""}`]] as const : [],
     ];
     const fds: number[] = [];

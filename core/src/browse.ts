@@ -1,25 +1,21 @@
 import { readFileSync } from "node:fs";
 import type { Readable, Writable } from "node:stream";
-import { BOT_MARKERS, CHROMIUM_AGENT } from "./web.ts";
+import { BOT_MARKERS, CAMOUCAT_DRIVER } from "./web.ts";
 import { BROWSER_PROFILE } from "./workspace/sandbox.ts";
 
-// The `browse` tool's browser (DESIGN.md, "The `browse` tool"): one Chromium per
+// The `browse` tool's browser (DESIGN.md, "The `browse` tool"): one Camoucat per
 // thread, in its sandbox, driven by browse.cjs there. lyricad talks to the
 // driver over the process's stdin and stdout, one JSON line each way.
 
 /** The driver, run by the sandbox's node (browse.cjs). */
-export const BROWSE_SCRIPT = CHROMIUM_AGENT + readFileSync(new URL("./browse.cjs", import.meta.url), "utf8");
+export const BROWSE_SCRIPT = CAMOUCAT_DRIVER + readFileSync(new URL("./browse.cjs", import.meta.url), "utf8");
 /** A browser nobody used for this long is closed; its profile stays. */
 export const BROWSE_IDLE_MS = 10 * 60_000;
-/**
- * How long one action, or the browser's start, may take before it is taken as stuck and closed. A first start
- * reads all of Chromium from disk, which took 10 to 30 seconds on a busy machine (CI's runners), so a start
- * gets as long as an action does.
- */
+/** Allow the same time for a cold start and a single action. */
 export const BROWSE_MS = 90_000;
 
 /** The command that starts the driver. */
-export const browseArgv = (): string[] => ["node", "-e", BROWSE_SCRIPT, BROWSER_PROFILE, JSON.stringify(BOT_MARKERS)];
+export const browseArgv = (): string[] => ["flock", "-n", "-F", BROWSER_PROFILE, "node", "-e", BROWSE_SCRIPT, BROWSER_PROFILE, JSON.stringify(BOT_MARKERS)];
 
 export const BROWSE_ACTIONS = ["open", "read", "click", "type", "select", "attach", "scroll", "back", "screenshot", "close"] as const;
 export type BrowseAction = typeof BROWSE_ACTIONS[number];
@@ -37,6 +33,24 @@ export interface BrowseReply { url?: string; title?: string; text?: string; note
 export interface BrowseDownload { name: string; file?: string; bytes?: number; path?: string; fail?: string; going?: boolean }
 export interface BrowseCall { action: BrowseAction; url?: string; ref?: number; text?: string; submit?: boolean; direction?: "up" | "down"; path?: string }
 
+/** Live user input is separate from BrowseCall. Never give these operations to the model. */
+export type BrowserInput =
+  | { kind: "click" | "down" | "move" | "up"; x: number; y: number }
+  | { kind: "wheel"; x: number; y: number; dx: number; dy: number }
+  | { kind: "text"; text: string }
+  | { kind: "key"; key: string }
+  | { kind: "form"; id: number; allow: boolean };
+export interface BrowserFrame {
+  origin: string;
+  image?: string;
+  width?: number;
+  height?: number;
+  post?: { id: number; origin: string; method: string };
+}
+export interface BrowserSize { width: number; height: number }
+export type BrowserView = (events: BrowserInput[], size?: BrowserSize) => Promise<BrowserFrame>;
+export type BrowserOffer = (origin: string, view: BrowserView, closed: AbortSignal) => Promise<boolean>;
+
 export type BrowserProcess = { stdin: Writable; stdout: Readable; kill(signal?: NodeJS.Signals): boolean; on(event: "close", listener: () => void): unknown };
 
 /** What the approval card shows for a form: where it goes, then each field. */
@@ -53,6 +67,7 @@ export const BROWSE_UNAPPROVED = "That would send a form, which needs the user's
 export const BROWSE_UNAPPROVED_FILE = "Attaching a file gives it to the site, which needs the user's go-ahead. Nothing was attached.";
 
 export class Browser {
+  private manual?: AbortController;
   private child: BrowserProcess | undefined;
   private starting: Promise<BrowserProcess> | undefined;
   private next = 1;
@@ -95,6 +110,8 @@ export class Browser {
 
   /** One action. Without a yes for this call, the driver sends no form. */
   async act(toolCallId: string, call: BrowseCall, signal?: AbortSignal): Promise<BrowseReply> {
+    if (this.manual) return { fail: "The user has control of the browser." };
+    if (!BROWSE_ACTIONS.includes(call.action)) return { fail: "Unknown browser action." };
     const approved = this.approved.delete(toolCallId);
     if (call.action === "close") { await this.close(); return {}; }
     const { action, ...rest } = call;
@@ -114,6 +131,31 @@ export class Browser {
       delete d.file;
     }
     return r;
+  }
+
+  /** Reserve the existing tab until Resume. Cancel closes a viewed page so unfinished input isn't read back. */
+  async handover(offer: BrowserOffer): Promise<boolean> {
+    const child = this.child;
+    if (!child || this.manual || this.waiting.size) throw new Error("Open a page and finish other browser actions first.");
+    const control = this.manual = new AbortController();
+    let viewed = false, resumed = false;
+    const exchange = async (op: string, events?: BrowserInput[], size?: BrowserSize) => {
+      if (this.child !== child || this.manual !== control) throw new Error("Browser handover ended.");
+      const r = await this.ask({ op, events, size }, undefined, control) as BrowseReply & { frame?: BrowserFrame };
+      if (!r.frame || r.fail) throw new Error("The browser could not share this page.");
+      return r.frame;
+    };
+    try {
+      const { origin } = await exchange("site");
+      if (await offer(origin, (events, size) => { viewed = true; return exchange("view", events, size); }, control.signal) && viewed) {
+        await exchange("release");
+        resumed = true;
+      }
+      return resumed;
+    } finally {
+      try { if (viewed && !resumed && this.child === child) await this.close(); }
+      finally { this.manual = undefined; }
+    }
   }
 
   /** Closes the browser, letting it write its cookies first. */
@@ -137,7 +179,10 @@ export class Browser {
       child.stdin.on("error", () => {});
       child.stdout.on("data", (d: Buffer) => this.read(d));
       child.on("close", () => {
-        if (this.child === child) this.child = undefined;
+        if (this.child === child) {
+          this.manual?.abort();
+          this.child = undefined;
+        }
         clearTimeout(this.idle);
         this.buffer = "";
         for (const w of this.waiting.values()) w.reject(new Error("the browser closed"));
@@ -167,8 +212,9 @@ export class Browser {
     }
   }
 
-  private async ask(op: Record<string, unknown>, signal?: AbortSignal): Promise<BrowseReply> {
+  private async ask(op: Record<string, unknown>, signal?: AbortSignal, control?: AbortController): Promise<BrowseReply> {
     const child = await this.open();
+    if (this.manual !== control || control?.signal.aborted) throw new Error("The browser changed hands.");
     clearTimeout(this.idle);
     const id = this.next++;
     try {
