@@ -201,6 +201,18 @@ describe.skipIf(!runnable)("the sandbox", () => {
     expect((await sh("echo $PATH")).out.startsWith(nixTools ? `${nixTools}/bin:` : "/opt/lyrica/tools/bin:/usr/local/bin:")).toBe(true);
   });
 
+  it("joins its thread's cgroup before bwrap starts, and a cgroup it can't join ends the run", async () => {
+    // A plain file stands in for cgroup.procs: the launcher writes "0" (itself) there, then becomes bwrap.
+    mkdirSync(p("cgroup"), { recursive: true });
+    writeFileSync(p("cgroup", "cgroup.procs"), "");
+    const joined = new Sandbox({ workdir: p("work"), grants: [], network: OFF, self: [], cgroup: p("cgroup") });
+    const r = await joined.run(["sh", "-c", "echo ran"]);
+    expect({ code: r.code, out: r.stdout.toString() }).toEqual({ code: 0, out: "ran\n" });
+    expect(readFileSync(p("cgroup", "cgroup.procs"), "utf8")).toBe("0\n");
+    const gone = await new Sandbox({ workdir: p("work"), grants: [], network: OFF, self: [], cgroup: p("no-cgroup") }).run(["sh", "-c", "echo ran"]);
+    expect({ code: gone.code, out: gone.stdout.toString() }).toEqual({ code: 125, out: "" });
+  });
+
   it("commits in a fresh clone as the repository's account, without a git config of the agent's own", async () => {
     const git = new Sandbox({ workdir: p("work"), grants: grants(), network: OFF, self: [], credentials: {
       forge: [{ name: "ada/home", account: { kind: "forgejo", host: "forge.lan", account: "ada", token: "forge-token" } }],

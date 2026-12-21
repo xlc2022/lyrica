@@ -3216,7 +3216,12 @@ tmpRoot(userId): string                   // where the user's threads keep their
   // Throws Locked while the home isn't mounted, and an error naming the fix when threadTmp is unset or not a tmpfs (isTmpfs)
 tmpDir(t): string                         // a thread's lasting /tmp, <folderThread(t)> in tmpRoot (SandboxSpec.tmp), in targetFor for every thread;
   // the sweep and forgetting remove it. RUN_TMP (/run/lyrica/tmp) is a tmpfs each run gets empty: the forge wrappers' config, web_fetch's Chromium
-emptyTmp(t): Promise<boolean>             // removes t's folder in tmpRoot when t has its own folder and no job of it runs; called beside removePackages
+emptyTmp(t): Promise<boolean>             // removes t's folder in tmpRoot when t has its own folder and no job of it runs; called beside removePackages.
+  // Also removes t's cgroup (Cgroups.drop) once nothing runs in it
+memoryOf(t): CgroupMemory | undefined     // what t's commands use now, from the cgroup of its folder thread (Cgroups.usage): current, high, anon, shmem,
+  // cache in bytes; undefined without cgroups or before its first command. GET …/threads/:id/memory returns it (Api.ThreadMemory, or null).
+  // WorkspaceOptions.cgroups: Cgroups.open() (lyricad's delegated cgroup), or { refused } (every sandbox refuses with that reason), or unset
+  // (tests). Each Sandbox lyricad's Workspace makes has SandboxSpec.cgroup: its thread's leaf, or sandboxes/other
 cacheDir(userId, pool): string            // the pool's download cache, cache/<pool> in the home (SandboxSpec.cache, mounted read-write at
   // CACHE_DIR /run/lyrica/cache with CACHE_ENV: npm_config_cache, UV_CACHE_DIR, UV_LINK_MODE=copy; packages.ts). In targetFor
   // for every run but a project chat's, and for the clone run (fetching) of every thread. liveRuns(dir) counts the runs alive that mount it.
