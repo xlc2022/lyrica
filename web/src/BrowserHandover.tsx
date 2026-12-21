@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
+import { useEffect, useRef, useState, type CompositionEvent, type FormEvent, type KeyboardEvent, type PointerEvent } from "react";
 import { createPortal } from "react-dom";
 import { request, type BrowserFrame, type BrowserInput } from "./api.ts";
 import { Dialog, DrawerClose, ErrorText } from "./ui.tsx";
@@ -40,6 +40,8 @@ function Viewer({ path, site, viewer, left, cancel, close, error }: {
   const [zoom, setZoom] = useState(false);
   const [drag, setDrag] = useState(false);
   const [ending, setEnding] = useState(false);
+  /** A word the phone's keyboard or an input method is still making in the hidden field: sent when it ends. */
+  const composing = useRef(false);
   const pointer = useRef<{ start: Point; last: Point; moved: boolean; drag: boolean } | null>(null);
 
   // One request in flight. Drain pending input before Resume. Never replay input on a failed request.
@@ -147,13 +149,28 @@ function Viewer({ path, site, viewer, left, cancel, close, error }: {
   function key(e: KeyboardEvent) {
     // Leave Tab available to move focus back to the drawer controls.
     if (e.key === "Tab") return;
-    if (e.nativeEvent.isComposing || e.key === "Process" || e.key === "Unidentified") return;
+    // Safari ends the word before the key that accepted it, which only its key code 229 then tells apart.
+    if (e.nativeEvent.isComposing || e.nativeEvent.keyCode === 229 || e.key === "Process" || e.key === "Unidentified") return;
     if ((e.ctrlKey || e.metaKey) && e.key === "a") send({ kind: "key", key: "Control+a" });
     else if (keys.includes(e.key)) send({ kind: "key", key: e.key });
     else if (e.target === canvas.current && !e.metaKey && !e.ctrlKey && e.key.length === 1) send({ kind: "text", text: e.key });
     else return;
     e.preventDefault();
     e.stopPropagation();
+  }
+  /** Sends what the hidden field holds past its leading space, which a Backspace deletes, and clears it. */
+  function typed(e: FormEvent<HTMLInputElement> | CompositionEvent<HTMLInputElement>) {
+    const field = e.currentTarget;
+    const text = field.value.startsWith(" ") ? field.value.slice(1) : field.value;
+    if (!field.value) send({ kind: "key", key: "Backspace" });
+    else if (text) send({ kind: "text", text });
+    field.value = " ";
+  }
+  /** Ends a word still being made, so it goes before the button pressed; leaving the field ends it, and going back keeps the phone's keyboard open. */
+  function settle() {
+    if (!composing.current) return;
+    keyboard.current?.blur();
+    keyboard.current?.focus({ preventScroll: true });
   }
   return <Dialog labelledBy="browser-site" className="browser-dialog" onCancel={close} onSubmit={() => {}}>
     <div className="drawer">
@@ -178,19 +195,15 @@ function Viewer({ path, site, viewer, left, cancel, close, error }: {
         <button type="button" disabled={!enabled} aria-pressed={drag} onClick={() => setDrag(!drag)}>Drag</button>
         <button type="button" disabled={!enabled} onClick={() => keyboard.current?.focus({ preventScroll: true })}>Keyboard</button>
         <input ref={keyboard} className="browser-keys" tabIndex={-1} aria-label="Type in browser" defaultValue=" " autoCorrect="off" autoCapitalize="off" autoComplete="off" spellCheck={false}
-          onKeyDown={key} onInput={(e) => {
-            if ((e.nativeEvent as InputEvent).isComposing) return;
-            const field = e.currentTarget;
-            if (!field.value) send({ kind: "key", key: "Backspace" });
-            else send({ kind: "text", text: field.value.startsWith(" ") ? field.value.slice(1) : field.value });
-            field.value = " ";
-          }}/>
-        <button type="button" disabled={!enabled} onClick={() => send({ kind: "key", key: "Tab" })}>Tab</button>
-        <button type="button" disabled={!enabled} onClick={() => send({ kind: "key", key: "Enter" })}>Enter</button>
+          onKeyDown={key} onCompositionStart={() => { composing.current = true; }}
+          onCompositionEnd={(e) => { composing.current = false; typed(e); }}
+          onInput={(e) => { if (!composing.current && !(e.nativeEvent as InputEvent).isComposing) typed(e); }} />
+        <button type="button" disabled={!enabled} onClick={() => { settle(); send({ kind: "key", key: "Tab" }); }}>Tab</button>
+        <button type="button" disabled={!enabled} onClick={() => { settle(); send({ kind: "key", key: "Enter" }); }}>Enter</button>
       </div>}
       <div className="drawer-foot">
         <button type="button" onClick={cancel}>Cancel</button>
-        <button type="button" className="primary" disabled={!enabled || !!post} onClick={() => { finish.current = true; setEnding(true); }}>Resume</button>
+        <button type="button" className="primary" disabled={!enabled || !!post} onClick={() => { settle(); finish.current = true; setEnding(true); }}>Resume</button>
       </div>
     </div>
   </Dialog>;

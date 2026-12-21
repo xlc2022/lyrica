@@ -2,7 +2,7 @@
 //! Landlock on the app itself, and the sandbox that runs a command on a
 //! decrypted copy of a chat's files in memory, with no network.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -527,22 +527,19 @@ fn stage2() -> Result<i32> {
         Some(s) => put(&mut out, b'x', &s.code().unwrap_or(-1).to_le_bytes()),
         None => put(&mut out, b't', b""),
     }
-    let mut after = BTreeMap::new();
-    let (mut count, mut total) = (0usize, 0u64);
-    if let Err(e) = collect(work, work, &mut after, &mut count, &mut total, MAX_COLLECT_FILES, MAX_COLLECT_BYTES) {
+    let mut after = Collected::new(&before, MAX_COLLECT_FILES, MAX_COLLECT_BYTES);
+    if let Err(e) = after.walk(work, work) {
         let mut err = Vec::new();
         put(&mut err, b'e', e.to_string().as_bytes());
         std::io::stdout().write_all(&err)?;
         return Ok(1);
     }
-    for (path, data) in &after {
-        if before.get(path).map(|b| *b != &data[..]).unwrap_or(true) {
-            put(&mut out, b'p', path.as_bytes());
-            put(&mut out, b'd', data);
-        }
+    for (path, data) in &after.changed {
+        put(&mut out, b'p', path.as_bytes());
+        put(&mut out, b'd', data);
     }
     for path in before.keys() {
-        if !after.contains_key(path) {
+        if !after.changed.contains_key(path) && !after.kept.contains(path) {
             put(&mut out, b'r', path.as_bytes());
         }
     }
@@ -627,41 +624,65 @@ fn kill_the_rest() {
     }
 }
 
-/// Maximum total file bytes collected back from a command sandbox run (256 MiB).
+/// Most bytes of changed and new files collected back from a command (256 MiB).
 const MAX_COLLECT_BYTES: u64 = 256 << 20;
-/// Maximum number of files collected back from a command sandbox run.
+/// Most changed and new files collected back from a command.
 const MAX_COLLECT_FILES: usize = 10_000;
 
-fn collect(
-    root: &Path,
-    dir: &Path,
-    out: &mut BTreeMap<String, Vec<u8>>,
-    count: &mut usize,
-    total: &mut u64,
+/// What a command left in its work folder, against the files it was given:
+/// a file it didn't change doesn't count towards the caps.
+struct Collected<'a> {
+    before: &'a BTreeMap<String, &'a [u8]>,
+    /// Files still as they were.
+    kept: BTreeSet<String>,
+    changed: BTreeMap<String, Vec<u8>>,
+    total: u64,
     max_files: usize,
     max_bytes: u64,
-) -> Result<()> {
-    for e in std::fs::read_dir(dir)? {
-        let e = e?;
-        let ft = e.file_type()?;
-        let p = e.path();
-        if ft.is_dir() {
-            collect(root, &p, out, count, total, max_files, max_bytes)?;
-        } else if ft.is_file() {
-            *count += 1;
-            if *count > max_files {
-                bail!("Command wrote more than {max_files} files.");
-            }
-            let len = e.metadata()?.len();
-            *total = total.saturating_add(len);
-            if *total > max_bytes {
-                bail!("Command output files exceed the {} MiB limit.", max_bytes >> 20);
-            }
-            let rel = p.strip_prefix(root)?.to_string_lossy().into_owned();
-            out.insert(rel, std::fs::read(&p)?);
-        }
+}
+
+impl<'a> Collected<'a> {
+    fn new(before: &'a BTreeMap<String, &'a [u8]>, max_files: usize, max_bytes: u64) -> Self {
+        Self { before, kept: BTreeSet::new(), changed: BTreeMap::new(), total: 0, max_files, max_bytes }
     }
-    Ok(())
+
+    fn walk(&mut self, root: &Path, dir: &Path) -> Result<()> {
+        for e in std::fs::read_dir(dir)? {
+            let e = e?;
+            let ft = e.file_type()?;
+            let p = e.path();
+            if ft.is_dir() {
+                self.walk(root, &p)?;
+            } else if ft.is_file() {
+                let len = e.metadata()?.len();
+                let rel = p.strip_prefix(root)?.to_string_lossy().into_owned();
+                // Only a file of the length it had can be unchanged, so a new, huge one is refused unread.
+                let was = self.before.get(&rel).filter(|b| b.len() as u64 == len);
+                let mut data = None;
+                if let Some(b) = was {
+                    let now = std::fs::read(&p)?;
+                    if now == **b {
+                        self.kept.insert(rel);
+                        continue;
+                    }
+                    data = Some(now);
+                }
+                if self.changed.len() >= self.max_files {
+                    bail!("Command wrote more than {} files.", self.max_files);
+                }
+                self.total = self.total.saturating_add(len);
+                if self.total > self.max_bytes {
+                    bail!("Command output files exceed the {} MiB limit.", self.max_bytes >> 20);
+                }
+                let data = match data {
+                    Some(d) => d,
+                    None => std::fs::read(&p)?,
+                };
+                self.changed.insert(rel, data);
+            }
+        }
+        Ok(())
+    }
 }
 
 /// Checks the sandbox end to end from the real binary (debug builds only;
@@ -791,19 +812,20 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         std::fs::write(dir.path().join("a.bin"), vec![1u8; 64]).unwrap();
         std::fs::write(dir.path().join("b.bin"), vec![2u8; 64]).unwrap();
-        let mut out = BTreeMap::new();
-        let (mut count, mut total) = (0usize, 0u64);
-        assert!(collect(dir.path(), dir.path(), &mut out, &mut count, &mut total, 10, 200).is_ok());
-        assert_eq!(out.len(), 2);
-
-        let mut out = BTreeMap::new();
-        let (mut count, mut total) = (0usize, 0u64);
-        let err = collect(dir.path(), dir.path(), &mut out, &mut count, &mut total, 10, 100).unwrap_err();
+        let none = BTreeMap::new();
+        let collect = |before, files, bytes| {
+            let mut c = Collected::new(before, files, bytes);
+            c.walk(dir.path(), dir.path()).map(|()| (c.changed.len(), c.kept.len()))
+        };
+        assert_eq!(collect(&none, 10, 200).unwrap(), (2, 0));
+        let err = collect(&none, 10, 100).unwrap_err();
         assert!(err.to_string().contains("exceed"), "{err}");
-
-        let mut out = BTreeMap::new();
-        let (mut count, mut total) = (0usize, 0u64);
-        let err = collect(dir.path(), dir.path(), &mut out, &mut count, &mut total, 1, 1024).unwrap_err();
+        let err = collect(&none, 1, 1024).unwrap_err();
         assert!(err.to_string().contains("more than 1 files"), "{err}");
+
+        // Files the command was given and left alone don't count: only b.bin changed.
+        let (a, b) = (vec![1u8; 64], vec![9u8; 64]);
+        let before: BTreeMap<String, &[u8]> = [("a.bin".to_string(), &a[..]), ("b.bin".to_string(), &b[..])].into();
+        assert_eq!(collect(&before, 1, 64).unwrap(), (1, 1));
     }
 }

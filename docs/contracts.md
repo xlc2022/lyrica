@@ -536,7 +536,7 @@ class Models {                                              // new Models(keyrin
   // The `image.upscale` task's list; only a host recipe that lists `upscale_video` (Offering.upscalesClips) answers ("it doesn't
   // upscale clips"). POST /host/v1/videos/upscale with explicit fields only; two hours at most (VIDEO_TIMEOUT_MS).
   firstVideoModel(ctx): { name; longestSeconds?; extend; sound } | undefined   // the Videos list's first usable model, for the image tool's duration and prompt; no call
-  hasVideoModel(ctx): boolean   // the Videos list holds a model that can make a clip, its host away or not: the image tool offers its clip actions by it (imageReach); no call
+  hasVideoModel(ctx): boolean   // the Videos list holds a model that can make a clip of any kind (from a prompt, a first frame, a driving clip or a clip to edit), its host away or not: the image tool offers its clip actions by it (imageReach); no call
   loraModels(ctx, "image.fast" | "image.create" | "image.edit" | "video", asks: LoraAsk[]): { ids; names }   // local models taking every LoRA asked, list order first, for `first`; names: every LoRA they take (loraName); no call
   readImage(ctx, request: { image: ImageInput; as: "comic" | "picture" }, { signal?, beforeSend?, first? }?): Promise<{ scan: string; lines: ReadLine[]; resolution }>
   letterImage(ctx, request: { offeringId; scan; lines: LetterLine[] }, { signal?, beforeSend? }?): Promise<{ image: GeneratedImage; lettered: Lettered[]; resolution }>

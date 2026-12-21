@@ -15,9 +15,17 @@ use crate::theme;
 
 /// Decrypted pictures held for drawing, least recently drawn first, with
 /// their estimated decoded CPU+VRAM sizes: at most `KEEP` bytes and
-/// `KEEP_COUNT` entries, so scrolling hundreds of compressed 4K pictures
-/// doesn't exhaust RAM or VRAM.
-static INCLUDED: Mutex<VecDeque<(String, usize)>> = Mutex::new(VecDeque::new());
+/// `KEEP_COUNT` entries past the ones on screen, so scrolling hundreds of
+/// compressed 4K pictures doesn't exhaust RAM or VRAM.
+static INCLUDED: Mutex<VecDeque<Held>> = Mutex::new(VecDeque::new());
+
+struct Held {
+    uri: String,
+    bytes: usize,
+    /// The window pass it was last drawn in.
+    pass: u64,
+}
+
 const KEEP: usize = 256 << 20;
 const KEEP_COUNT: usize = 64;
 /// Shown in place of a file whose reader stopped on an internal error.
@@ -48,31 +56,35 @@ pub fn image(ui: &Ui, store: &Store, path: &str) -> Option<egui::Image<'static>>
     let blob = store.state().files.get(path)?.blob.clone();
     let ext = path.rsplit_once('.').map(|(_, e)| e.to_ascii_lowercase()).unwrap_or_default();
     let uri = format!("bytes://store/{blob}.{ext}");
+    let pass = ui.ctx().cumulative_pass_nr();
     let mut held = INCLUDED.lock().unwrap_or_else(|p| p.into_inner());
-    if let Some(at) = held.iter().position(|(u, _)| *u == uri) {
-        let e = held.remove(at).expect("found");
-        held.push_back(e);
+    if let Some(at) = held.iter().position(|h| h.uri == uri) {
+        let mut h = held.remove(at).expect("found");
+        h.pass = pass;
+        held.push_back(h);
     } else {
-        let bytes = store.read_file(path).ok()?;
-        let n = decoded_bytes(&bytes);
-        ui.ctx().include_bytes(uri.clone(), bytes.to_vec());
-        held.push_back((uri.clone(), n));
-        for gone in evicted(&mut held, KEEP, KEEP_COUNT) {
-            ui.ctx().forget_image(&gone);
-        }
+        let plain = store.read_file(path).ok()?;
+        held.push_back(Held { uri: uri.clone(), bytes: decoded_bytes(&plain), pass });
+        ui.ctx().include_bytes(uri.clone(), plain.to_vec());
+    }
+    for gone in evicted(&mut held, KEEP, KEEP_COUNT, pass) {
+        ui.ctx().forget_image(&gone);
     }
     Some(egui::Image::new(uri))
 }
 
 /// Drops the least recently drawn pictures past `keep` bytes or `keep_count`
-/// entries, never the newest; their URIs.
-fn evicted(held: &mut VecDeque<(String, usize)>, keep: usize, keep_count: usize) -> Vec<String> {
-    let mut total: usize = held.iter().map(|(_, n)| n).sum();
+/// entries; their URIs. One drawn in this pass or the one before is on
+/// screen and stays, whatever its size: dropped, the next pass would
+/// decrypt and decode it again, and drop another for it, without end.
+fn evicted(held: &mut VecDeque<Held>, keep: usize, keep_count: usize, pass: u64) -> Vec<String> {
+    let mut total: usize = held.iter().map(|h| h.bytes).sum();
     let mut out = Vec::new();
-    while (total > keep || held.len() > keep_count) && held.len() > 1 {
-        let (u, n) = held.pop_front().expect("more than one");
-        total -= n;
-        out.push(u);
+    while (total > keep || held.len() > keep_count)
+        && let Some(h) = held.pop_front_if(|h| h.pass + 1 < pass)
+    {
+        total -= h.bytes;
+        out.push(h.uri);
     }
     out
 }
@@ -530,13 +542,26 @@ mod tests {
 mod cache_tests {
     use super::*;
 
+    fn held(list: &[(&str, usize, u64)]) -> VecDeque<Held> {
+        list.iter().map(|&(uri, bytes, pass)| Held { uri: uri.into(), bytes, pass }).collect()
+    }
+
     #[test]
     fn the_least_recently_drawn_pictures_go_first() {
-        let mut held: VecDeque<(String, usize)> =
-            [("a", 100), ("b", 100), ("c", 100)].into_iter().map(|(u, n)| (u.to_string(), n)).collect();
-        assert_eq!(evicted(&mut held, 250, 64), ["a"]);
-        assert_eq!(evicted(&mut held, 50, 64), ["b"], "the newest stays");
-        assert_eq!(held.len(), 1);
+        let mut h = held(&[("a", 100, 1), ("b", 100, 2), ("c", 100, 9)]);
+        assert_eq!(evicted(&mut h, 250, 64, 9), ["a"]);
+        assert_eq!(evicted(&mut h, 50, 64, 9), ["b"], "the one on screen stays");
+        assert_eq!(h.len(), 1);
+    }
+
+    /// More on screen than the cap holds: every one stays, so none is decoded again each pass.
+    #[test]
+    fn pictures_on_screen_are_never_dropped() {
+        let mut h = held(&[("a", 100, 8), ("b", 100, 8), ("c", 100, 9)]);
+        assert!(evicted(&mut h, 50, 1, 9).is_empty(), "a and b are still to be drawn in pass 9");
+        // Scrolled away: they go once a later pass draws without them.
+        h[2].pass = 10;
+        assert_eq!(evicted(&mut h, 50, 1, 10), ["a", "b"]);
     }
 
     #[test]
@@ -548,8 +573,8 @@ mod cache_tests {
         assert!(png.len() < 64 * 1024);
         assert_eq!(decoded_bytes(&png), 512 * 512 * 4 * 2);
 
-        let mut held: VecDeque<(String, usize)> = [("a", 10), ("b", 10), ("c", 10)].into_iter().map(|(u, n)| (u.to_string(), n)).collect();
-        assert_eq!(evicted(&mut held, 1000, 2), ["a"]);
-        assert_eq!(held.len(), 2);
+        let mut h = held(&[("a", 10, 1), ("b", 10, 1), ("c", 10, 1)]);
+        assert_eq!(evicted(&mut h, 1000, 2, 9), ["a"]);
+        assert_eq!(h.len(), 2);
     }
 }

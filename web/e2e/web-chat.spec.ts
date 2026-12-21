@@ -1275,10 +1275,18 @@ test("the live browser scales input to the page, asks before sending a form and 
   await drawer.getByRole("button", { name: "Fit" }).click();
   await drawer.getByRole("button", { name: "Keyboard" }).click();
   await page.keyboard.insertText("hello");
+  // A phone's keyboard or an input method makes a word first: only the finished word goes, once.
+  const cdp = await page.context().newCDPSession(page);
+  const typed = () => events.filter((e) => e.kind === "text").map((e) => e.text);
+  await cdp.send("Input.imeSetComposition", { text: "ni", selectionStart: 2, selectionEnd: 2 });
+  await cdp.send("Input.insertText", { text: "你" });
+  await expect.poll(typed).toEqual(["hello", "你"]);
+  // Pressing a button ends a word still being made, before the button's own key.
+  await cdp.send("Input.imeSetComposition", { text: "wor", selectionStart: 3, selectionEnd: 3 });
   await drawer.getByRole("button", { name: "Enter" }).click();
   const resume = drawer.getByRole("button", { name: "Resume" });
   await expect(drawer.getByText("Send this form", { exact: false })).toBeVisible();
-  expect(events.some((e) => e.text === "hello")).toBe(true);
+  expect(typed()).toEqual(["hello", "你", "wor"]);
   await expect(resume).toBeDisabled();
   await drawer.getByRole("button", { name: "Send form" }).click();
   await expect(resume).toBeEnabled();
