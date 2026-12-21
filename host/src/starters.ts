@@ -136,8 +136,28 @@ export interface TextStarterFile {
   companions: Companion[];
 }
 
-export function loadTextStarterFiles(dir: string, companions: Companion[]): TextStarterFile[] {
-  return read(dir).map(({ id, file, body }) => {
+/**
+ * The order lists show text starters in (newest and best first, then by kind): `order`, a JSON list of every file's id
+ * once (host/starters/text-order.json).
+ */
+function ordered<T extends { id: string; file: string }>(files: T[], order: string): T[] {
+  let ids: unknown;
+  try {
+    ids = JSON.parse(readFileSync(order, "utf8"));
+  } catch (e) {
+    throw new StarterFileError(`${order}: ${(e as Error).message}`);
+  }
+  if (!Array.isArray(ids) || ids.some((id) => typeof id !== "string") || new Set(ids).size !== ids.length) throw new StarterFileError(`${order}: must be a list of ids, each once.`);
+  const unlisted = files.find((f) => !ids.includes(f.id));
+  if (unlisted) throw new StarterFileError(`${order}: add "${unlisted.id}" where ${unlisted.file} should show.`);
+  const gone = (ids as string[]).find((id) => !files.some((f) => f.id === id));
+  if (gone) throw new StarterFileError(`${order}: no starter file "${gone}".`);
+  return (ids as string[]).map((id) => files.find((f) => f.id === id)!);
+}
+
+export function loadTextStarterFiles(dir: string, companions: Companion[], order?: string): TextStarterFile[] {
+  const files = read(dir);
+  return (order ? ordered(files, order) : files).map(({ id, file, body }) => {
     const o = check(file, "", body, {
       $schema: SCHEMA, notes: NOTES, ...VARIANT_RULES,
       name: [true, text(), "the name lists show"],

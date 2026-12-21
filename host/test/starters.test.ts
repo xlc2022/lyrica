@@ -20,7 +20,9 @@ describe("starter files", () => {
   it("loads every shipped starter, each image starter's template and defaults included", () => {
     const companions = loadCompanions(join(STARTERS_DIR, "companions"));
     expect(companions.map((c) => c.family).sort()).toEqual(["DeepSeek-V4.1-Flash-1214", "GLM-5.3", "GLM-5.3-Flash"]);
-    expect(loadTextStarterFiles(join(STARTERS_DIR, "text"), companions).length).toBeGreaterThan(20);
+    // Lists show them in text-order.json's order, which names every file once.
+    const text = loadTextStarterFiles(join(STARTERS_DIR, "text"), companions, join(STARTERS_DIR, "text-order.json"));
+    expect(text.slice(0, 2).map((s) => s.id)).toEqual(["qwen3.8-27b", "qwen4-35b-a3b-q3"]);
     expect(loadStarters(join(STARTERS_DIR, "image"), templates).length).toBeGreaterThan(40);
     expect(loadKoharu(join(STARTERS_DIR, "koharu/headless-koharu.json")).groups.map((g) => g.role)).toContain("fonts");
   });
@@ -38,5 +40,8 @@ describe("starter files", () => {
     expect(loadTextStarterFiles(folderWith("sam.json", text), [])[0]).toMatchObject({ id: "sam", companions: [] });
     expect(() => loadTextStarterFiles(folderWith("sam.json", { ...text, files: [{ path: "../one.gguf", size: 1 }] }), [])).toThrow(/sam\.json, files\[0\]: "path"/);
     expect(() => loadTextStarterFiles(folderWith("sam.json", { ...text, companions: ["glm-5.3-maya"] }), [])).toThrow(/no companion "glm-5\.3-maya"/);
+    const dir = folderWith("sam.json", text);
+    writeFileSync(join(dir, "order"), "[]");
+    expect(() => loadTextStarterFiles(dir, [], join(dir, "order"))).toThrow(/add "sam" where/);
   });
 });

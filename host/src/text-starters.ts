@@ -39,8 +39,8 @@ export interface TextStarter {
 
 const GiB = 2 ** 30;
 
-export function textStarters(dir: string): TextStarter[] {
-  return loadTextStarterFiles(dir, COMPANIONS).map((s) => ({
+export function textStarters(dir: string, order?: string): TextStarter[] {
+  return loadTextStarterFiles(dir, COMPANIONS, order).map((s) => ({
     id: s.id, name: s.name, ...(s.variantOf ? { variantOf: s.variantOf, variant: s.variant } : {}), kind: s.kind, server: s.server,
     ...(s.engine ? { engine: s.engine } : {}),
     vision: s.vision ?? (s.files.some((f) => f.path.includes("mmproj")) || s.companions.some((c) => c.files.some((f) => f.use === "vision"))),
@@ -52,7 +52,7 @@ export function textStarters(dir: string): TextStarter[] {
   }));
 }
 
-export const TEXT_STARTERS: TextStarter[] = textStarters(join(STARTERS_DIR, "text"));
+export const TEXT_STARTERS: TextStarter[] = textStarters(join(STARTERS_DIR, "text"), join(STARTERS_DIR, "text-order.json"));
 
 /** What the host's status says that decides which starters it lists and whether each fits. */
 export interface StarterHost {
