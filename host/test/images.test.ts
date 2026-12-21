@@ -208,6 +208,12 @@ describe("FLUX klein parts", () => {
     expect(b.all().filter((x) => x.parts.some((q) => q.file?.startsWith("flux-2-klein")))).toEqual([]);
   });
 
+  it("lets ComfyUI load every node of our own that its image copies in", () => {
+    const docker = readFileSync(new URL("../comfyui/Dockerfile", import.meta.url), "utf8");
+    const allowed = docker.slice(docker.indexOf("--whitelist-custom-nodes"));
+    for (const [, node] of docker.matchAll(/^COPY host\/comfyui\/\S+ \S+\/custom_nodes\/(\S+)$/gm)) expect(allowed).toContain(`"${node}"`);
+  });
+
   it("puts APG and FreSca on Qwen-Image 2.1's model path only when a recipe sets them", () => {
     const t = TEMPLATES.get("qwen-image-2.1")!;
     const p = (role: Recipe["parts"][number]["role"], file: string, slot: string | null = null) => ({ role, slot, file, added: false });
