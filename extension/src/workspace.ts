@@ -106,6 +106,8 @@ export interface ThreadTools {
     id: string; push(data: Buffer): void; end(r: { state: "exited" | "failed" | "timed out" | "stopped"; exitCode?: number | null; reason?: string }): { bytes: number; dropped: number };
   };
   stopJob?(id: string): boolean;
+  /** Every token the thread has used so far, as its Tokens popover counts them: each sandbox command gets it as LYRICA_TOKENS_USED. */
+  tokensUsed?(): number;
 }
 
 export interface ApprovalRequest {
@@ -440,8 +442,10 @@ export function createWorkspaceExtension(tools: ThreadTools): ExtensionFactory {
           bound(id, name, rest, machine, machine ? cwd : undefined);
           // A bash call's whole output is kept as it comes (tee'd before the cut the result gets), for the agent and the person to read.
           const keep = name === "bash" ? tools.keepOutput?.({ call: id, place: machine ?? "sandbox", command: String(rest.command ?? ""), cwd }) : undefined;
+          // A sandbox command reads what the thread has used so far, so a pull request can say what the change cost.
+          const vars = name === "bash" && !machine && tools.tokensUsed ? { LYRICA_TOKENS_USED: String(tools.tokensUsed()) } : undefined;
           const ops = name === "write" || name === "edit" ? recording(target, target.ops()[name], id, tools.recordChange)
-            : keep ? { exec: (c: string, dir: string, o: Parameters<ToolOps["bash"]["exec"]>[2]) => target.ops().bash.exec(c, dir, { ...o, onRaw: keep.push }) }
+            : keep || vars ? { exec: (c: string, dir: string, o: Parameters<ToolOps["bash"]["exec"]>[2]) => target.ops().bash.exec(c, dir, { ...o, ...(keep ? { onRaw: keep.push } : {}), ...(vars ? { vars } : {}) }) }
             : target.ops()[name];
           const tool = create(cwd, { operations: ops as never });
           // Pi resolves paths against the session's cwd, which is on the host; use the target's.

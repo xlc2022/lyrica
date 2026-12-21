@@ -61,8 +61,9 @@ reading them whole.
    description and, at merge, one comment. No status comments, no working
    history, no brief for a small change.
 7. **Say what it cost.** The pull request description ends with the tokens
-   the change took, where your tool reports them (in Lyrica, the thread's
-   status line or Tokens popover).
+   the change took, where your tool reports them. In Lyrica, every sandbox
+   command has the thread's count so far in `$LYRICA_TOKENS_USED`, so write
+   it into the description in the command that opens the pull request.
 8. **Clean up after merging.** Once your pull request merges, remove what
    you downloaded or generated for it: `node_modules`, build and test
    output, temporary screenshots, `/tmp` copies, your
