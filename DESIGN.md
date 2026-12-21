@@ -2308,7 +2308,7 @@ source thread.
   intact.
 - The source conversation stays in its original thread. That turn asks for
   drafts, and has no directions to suggest a fold of the source.
-- These back-end operations are in `daemon/src/routes.ts`.
+- These back-end operations are in `daemon/src/routes/threads.ts`.
 
 **Starters.** An empty project chat shows three secondary starters:
 
