@@ -1,6 +1,6 @@
 # Camoucat for Lyrica’s web tools
 
-**Ready for implementation.** Checked against `main` at `113a031f`.
+**Implementation brief.** Checked against `main` at `113a031f`.
 Start from current `main`. Read `AGENTS.md`, `docs/architecture.md`,
 `docs/workflow.md`, the browser sections of `DESIGN.md`, `docs/workspace.md`
 and `docs/contracts.md`, and the interface rules in `docs/ux.md`.
@@ -24,38 +24,64 @@ profile migration, separate browser service or comparative benchmark.
 Existing users sign in again when a site requires it. Leave old Chromium
 profiles untouched.
 
-## What the spike established
+## Tested versions
 
-The supplied `camoucat-spike-findings.md` tested Linux x86-64 inside
-bubblewrap with Node 22.23.5. The tests exercised Lyrica’s relay and
-page script. Full Lyrica integration, upgrades, NixOS and ARM64 remain
-to be verified. The spike gives no production site success rate.
+**Keep Playwright 1.65.1 across Lyrica.** Use the following set for the
+implementation. The launchers still declare `playwright-core <1.63`.
+Running 1.65.1 requires a scoped override and is outside upstream’s
+declared compatibility range. Pin the exact versions together.
 
-| Component | Tested version |
+| Component | Version tested on Linux x86-64 |
 | --- | --- |
-| [Browser release](https://github.com/daijro/camoucat/releases/tag/v159.0-beta.48) | `159.0-beta.48-712e6b1c` |
-| [Node launcher](https://github.com/CamouBrowser/camoucore/blob/main/typescript/camoucat/docs/README.md) | `camoucat@0.5.12` |
-| Launcher core | `camoucore@0.8.3` |
-| Browser driver | `playwright-core@1.62.1` |
+| [Browser](https://github.com/daijro/camoucat/releases/tag/v159.0-beta.51) | `159.0-beta.51` |
+| [Node launcher](https://registry.npmjs.org/camoucat/0.5.13-beta.3) | `camoucat@0.5.13-beta.3` |
+| [Launcher core](https://registry.npmjs.org/camoucore/0.9.0) | `camoucore@0.9.0` |
+| Driver | `playwright-core@1.65.1`, matching `web/`’s `@playwright/test` |
 
-**Prove concurrent download handling first.** The spike demonstrated
-progress, cancellation and a safe file handoff individually. It did not
-establish reliable attribution of live byte counts to simultaneous
-downloads. See “Files” below before committing to a driver design.
+The supplied spike used beta.48, camoucat 0.5.12, camoucore 0.8.3 and
+Playwright 1.62.1 on Node 22.23.5. Beta.51 includes the Firefox protocol
+changes for [request interception](https://github.com/daijro/camoucat/pull/976)
+and [download options](https://github.com/daijro/camoucat/pull/1171).
+The follow-up ran on Debian 13 with Node 24.22.3 and npm 11.19.1 in
+network-isolated bubblewrap. Both persistent and temporary contexts
+opened headlessly. The test used loopback fixtures, Lyrica’s `PAGE`
+script and its real relay. It did not run the complete Lyrica drivers,
+a live site, an upgrade, NixOS or ARM64.
+
+**Resolve two issues before shipping.** Relay trust survived profile
+reuse, and the driver could not associate a live byte count with a
+specific concurrent download. See “Relay trust” and “Files” below.
 
 ## 1. Install once and remove discovery
 
-- Pin the tested set and per-architecture artifact hashes. Document how
-  to update the set for Firefox security fixes. Isolate the
-  launcher’s production dependencies in a read-only tool package with
-  its own lockfile. [Camoucat 0.5.12](https://registry.npmjs.org/camoucat/0.5.12)
-  requires `playwright-core <1.63`. **1.63.0 is excluded.** Use the
-  spike’s `1.62.1` for Camoucat. Keep `web/` on `@playwright/test@1.65.1`.
-  Debian’s installer also reads that web version to select Chromium.
-  A global downgrade to 1.62.1 would take its headless shell from
-  Chromium 159 back to 151. Verify both dependency trees after installation.
-  Resolve modules from the installed driver. The sandbox’s `node -e`
-  cannot rely on a checkout or its `node_modules`.
+Keep `web/` and its Chromium version unchanged. Install the browser
+driver as a read-only production tool with its own lockfile. Resolve
+modules from that tool inside the sandbox. The sandbox’s `node -e`
+cannot rely on a checkout or its `node_modules`. Use this fragment in
+the tool package’s root `package.json`.
+
+```json
+{
+  "dependencies": {
+    "camoucat": "0.5.13-beta.3",
+    "playwright-core": "1.65.1"
+  },
+  "overrides": {
+    "camoucat": { "playwright-core": "$playwright-core" },
+    "camoucore": { "playwright-core": "$playwright-core" }
+  }
+}
+```
+
+- Commit the lockfile. In the test package, `npm ci --omit=dev --ignore-scripts`
+  succeeded and `npm ls playwright-core --omit=dev` showed one version.
+  Recheck the protocol, routing, trust and download cases on each upgrade.
+  Remove the overrides once both peer ranges include the selected version.
+- Pin browser archives by architecture. The verified SHA-256 for
+  `camoucat-159.0-beta.51-lin.x86_64.zip` is
+  `7076c29f16d28f913f2d1822b85a79f5fae45074319764dc65c6274a5050db22`.
+  Verify the arm64 archive separately. Document how to refresh the set
+  for Firefox security fixes.
 - Cover Debian/Ubuntu amd64 and arm64 in `daemon/deploy/install.sh`.
   Use the root-owned tools prefix. In `daemon/deploy/updater/lyrica-update`,
   account for `npm prune --omit=dev` and upgrades from installations
@@ -67,11 +93,10 @@ downloads. See “Files” below before committing to a driver design.
   archive for `x86_64-linux` and `aarch64-linux`. The current flake names
   x86-64 explicitly. Retain #1593’s rule that each mounted store path
   must itself be a real output. A symlink inside an output is fine.
-- Budget about 1.34 GB for the archive, 2.7 GB unpacked (2.1 GB of fonts)
-  and 211 MB for fpgen. Allow room for upgrades. Ship the required
-  libraries, fonts and data. Omit the unused 125 MB GeoIP database that
-  `camoucat fetch` can pull in. First use must work without downloads,
-  cache population from the network or a display server.
+- Budget 1.34 GB for the x86-64 archive and 2.62 GB unpacked, plus
+  room for upgrades. Include the libraries, fonts and bundled
+  `browserforge-js@2.0.1` data. This launcher worked offline without
+  beta.48’s separate fpgen data, a GeoIP database or a display server.
 
 ### Remove these gates
 
@@ -90,21 +115,17 @@ result available. Never silently hide tools or switch engines.
 
 ## 2. Launch inside the sandbox
 
-Share the launch configuration between the two drivers. Use an explicit
-`executable_path` and read-only `CAMOUCAT_FPGEN_DATA`. Start with
-`headless: true`, `os: "linux"`, `canvas_noise: true` and
-`disable_coop: false`. The spike’s Linux default launched a second browser
-for GPU discovery even with `canvas_noise: false`. The single-launch
-configuration retained WebGL and fit the existing timeouts. Keep the
-current per-thread memory cgroup and RAM accounting.
+Share the launch configuration between the two drivers. Set
+`executable_path` to the installed `camoucat` executable. The beta.51
+test used `headless: true`, `os: "linux"`, `canvas_noise: true`,
+`disable_coop: false`, `geoip: false`, `telemetry: false`,
+`CAMOUCAT_TELEMETRY=0`, `DO_NOT_TRACK=1` and `exclude_addons: ["UBO"]`.
 
-Set `geoip: false` explicitly. The launcher otherwise treated the loopback
-relay at `127.0.0.1` as an external proxy and attempted a public IP lookup.
-Use `telemetry: false`, `CAMOUCAT_TELEMETRY=0`, `DO_NOT_TRACK=1` and
-`exclude_addons: ["UBO"]` as in the spike. The spike used
-`i_know_what_im_doing: true` to silence a proxy warning. That flag
-provides no isolation. Verify denied traffic at the sandbox boundary,
-including DNS and UDP.
+The earlier spike found an extra GPU discovery launch with the Linux
+defaults and a public IP lookup with a loopback proxy. Keep the explicit
+settings. Check process count, WebGL and memory on the packaged build.
+Preserve the per-thread memory cgroup and RAM accounting. Verify denied
+traffic at the sandbox boundary, including DNS and UDP.
 
 ### Relay trust
 
@@ -123,11 +144,26 @@ For uploads-off HTTPS, the spike verified this arrangement with
 
    `{"policies":{"Certificates":{"Install":["/run/lyrica/certs/run.pem"]}}}`
 
-3. Without a relay CA, leave the policy target absent. Verify a trusted
-   GET, a denied upload and rejection of an unrelated certificate. Reopen
-   the same persistent profile with a different CA and then without one.
-   Verify that earlier relay trust cannot outlive its run. Keep normal
-   TLS validation enabled. Fail closed if the required relay cannot work.
+3. Without a relay CA, leave the policy target absent. Keep normal TLS
+   validation enabled. Fail closed if the required relay cannot work.
+
+**Give each run a fresh certificate database.** Beta.51 imported relay
+roots into the persistent profile. With policy B active, the browser
+still accepted relay A. Removing the policy left both A and B trusted.
+A fresh profile rejected A. Merely unmounting the policy at shutdown
+does not revoke trust.
+
+In a dedicated test profile, removing `cert9.db` and its SQLite sidecars
+(`-journal`, `-wal`, `-shm`) before each launch preserved the login cookie
+and rejected old roots. The current relay still returned 200 for GET and
+403 for POST. An unrelated HTTPS certificate failed throughout. Setting
+`security.nocertdb` alone also broke the current relay’s GET.
+
+Use a run-local database or reset only those files in Lyrica’s dedicated
+Camoucat profile while holding exclusive access before launch. Never
+modify a user’s own browser profile. Test crash recovery and concurrent
+launch protection. The follow-up used temporary policy files under
+`/run`. Repeat the rotation test with the actual read-only sandbox mounts.
 
 ## 3. Port the drivers and keep the user experience
 
@@ -155,8 +191,9 @@ forget and job stop. Test a fresh login through close and forced termination.
 Plan mode and the existing search and single-field exceptions. Install
 context-wide routing before navigation. Stop unapproved document requests
 other than GET and HEAD, including script-created and framed submissions.
-The spike blocked six of six POST cases with `route.abort("aborted")`,
-kept both documents intact and observed one approved POST. Keep approval
+Both spikes blocked all six POST cases with `route.abort("aborted")` and
+observed one approved POST. Beta.51 covered form and script submissions
+in the main document and same-origin and cross-origin frames. Keep approval
 single-use and tied to the call. Do not extend this result to all scripted
 network traffic. Keep **Tick bot checks** off by default.
 
@@ -182,8 +219,16 @@ identifies the file and site. Retain the 100 MB limit and staging cleanup.
 
 Set Playwright’s `downloadsPath` to a private scratch directory on the same
 filesystem as `BROWSER_PROFILE/downloads`. Listen for download events
-before navigation. The spike observed live UUID files for fixed-length
-and chunked responses. Public `download.path()` resolves only on completion.
+before navigation. In beta.51, five simultaneous downloads with the same
+suggested name produced five growing files. Cancelling one chunked
+transfer removed only its partial file. The other four finished out of
+order with the correct bytes. Three renamed files survived context close,
+which removed the fourth.
+
+While all five bodies were still streaming, no `download.path()` had
+resolved. The sampled `createReadStream()` was also pending. Cancellation
+by download handle worked, but the test could not tell which handle
+owned a growing file using the public API.
 
 - Establish a deterministic link from each active download to its file.
   Test simultaneous starts, identical suggested names, out-of-order
