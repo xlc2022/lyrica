@@ -35,7 +35,7 @@ export async function runtime() {
 export async function daemon(rt: Awaited<ReturnType<typeof runtime>>, opts: Partial<LyricadOptions> = {}) {
   const logs: string[] = [];
   const d = new Lyricad({
-    home: rt.home, port: 0, argon2: ARGON2, kdfIter: KDF_ITER, selfTest: false, webDir: join(rt.home, "no-web"), threadTmp: "home",
+    home: rt.home, port: 0, argon2: ARGON2, kdfIter: KDF_ITER, selfTest: false, webDir: join(rt.home, "no-web"), threadTmp: "home", cgroups: "none",
     credentials: new SystemdCredentials(rt.sealed, async (id, secret, out) => { rt.secrets.set(id, Buffer.from(secret)); writeFileSync(out, "sealed"); }, async (id) => {
       const secret = rt.secrets.get(id);
       if (!secret) throw new Error("bad sealed credential");

@@ -23,6 +23,7 @@ import { BROWSER_PROFILE, FAMILY_ROOT, liveRuns, Sandbox, sandboxHas, sandboxNix
 import { CACHE_DIR, CACHE_LIMIT_KIB, CLEAN_SCRIPT, cleanupReason, HOME_CACHES, TRIM_SCRIPT } from "./packages.ts";
 import { NIX_MIN_FREE } from "./nix.ts";
 export { FAMILY_ROOT } from "./sandbox.ts";
+export { Cgroups, type CgroupMemory } from "./cgroups.ts";
 import type { Dialer } from "./mullvad.ts";
 import { SETUP_SCRIPT, SetupFailures, setupOutcome } from "./setup.ts";
 import type { CodexBox } from "../models/codex.ts";
@@ -47,6 +48,7 @@ import { scriptRunner, secretCommand, sudoRunCommand } from "./root.ts";
 export const KEEP_PASSWORD_MINUTES = 60;
 import { KeptOutput, LiveText, readSearch, searchTest, sortOutputs, type CommandOutput, type CommandOutputs, type OutputSort } from "../store/outputs.ts";
 import { sandboxedTransport, type SshTransport } from "./transport.ts";
+import { OTHER, type CgroupMemory, type Cgroups } from "./cgroups.ts";
 import { foldOutput } from "./terminal.ts";
 
 export * from "./worktree.ts";
@@ -118,6 +120,12 @@ export interface WorkspaceOptions {
    * slower) for tests and dev tools. Without it, commands are refused.
    */
   threadTmp?: string | "home";
+  /**
+   * lyricad's delegated cgroups (cgroups.ts), where each thread's commands
+   * run under a memory.high, or why there are none: then every command is
+   * refused with that reason. None at all in tests and dev tools.
+   */
+  cgroups?: Cgroups | { refused: string };
   /**
    * lyricad's own ports (its HTTP API): never reachable from a sandbox, on any
    * address. Required, so forgetting it can't leave them open; pass [] for none.
@@ -320,7 +328,7 @@ export class Workspace {
       },
     });
     this.sshTransport = opts.sshTransport
-      ?? sandboxedTransport(() => ({ ...this.door(), bwrap: this.opts.bwrap, pasta: this.opts.pasta, refused: this.networkRefused }));
+      ?? sandboxedTransport(() => ({ ...this.door(), ...this.cg(), bwrap: this.opts.bwrap, pasta: this.opts.pasta, refused: this.networkRefused }));
   }
 
   settings(userId: string): WorkspaceSettings {
@@ -418,6 +426,28 @@ export class Workspace {
     return c;
   }
 
+  /**
+   * The cgroup a sandbox's runs join (cgroups.ts): its thread's, keyed like
+   * its /tmp (a subagent in its parent's folder shares it), or OTHER for one
+   * that belongs to no thread. Throws while lyricad has no cgroups to give.
+   */
+  private cg(t?: WorkspaceThread): { cgroup?: string } {
+    const c = this.opts.cgroups;
+    if (!c) return {};
+    if ("refused" in c) throw new Error(c.refused);
+    return { cgroup: c.leaf(t ? this.cgroupKey(t) : OTHER) };
+  }
+
+  private cgroupKey(t: WorkspaceThread): string {
+    return `${t.userId}:${this.settings(t.userId).folderThread(t.threadId)}`;
+  }
+
+  /** What a thread's commands use in memory now (its cgroup's figures), or nothing while it has none. */
+  memoryOf(t: WorkspaceThread): CgroupMemory | undefined {
+    const c = this.opts.cgroups;
+    return c && !("refused" in c) ? c.usage(this.cgroupKey(t)) : undefined;
+  }
+
   /** The front door and excluded ports as they are now. */
   private door(): { exclude: number[]; front: number[]; frontHosts: string[]; mullvad?: Dialer; warn?: (line: string) => void } {
     const d = this.opts.frontDoor?.();
@@ -509,7 +539,7 @@ export class Workspace {
     if (!pairs.length) return 0;
     const sharedDir = shared ? this.sharedDir(t) : undefined;
     const family = [...moving ? [{ path: this.threadDir(t), dest: OLD }] : [], ...sharedDir ? [{ path: sharedDir, dest: OLD_SHARED }] : []];
-    const box = new Sandbox({ workdir: this.folderDir(t.userId, t.threadId), family, grants: [], network: { internet: false, services: false, hosts: [] }, bwrap: this.opts.bwrap });
+    const box = new Sandbox({ workdir: this.folderDir(t.userId, t.threadId), family, grants: [], network: { internet: false, services: false, hosts: [] }, ...this.cg(t), bwrap: this.opts.bwrap });
     // Only a regular file, never one already at the new path; each copy made is printed, NUL-ended.
     const copy = 'if [ -f "$1" ] && [ ! -L "$1" ] && [ ! -e "$2" ] && [ ! -L "$2" ]; then mkdir -p -- "$(dirname -- "$2")" && cp -p -- "$1" "$2" && printf "%s\\0" "$2"; fi; exit 0';
     const r = await box.run(["xargs", "-0", "-n", "2", "sh", "-c", copy, "sh"], { input: Buffer.from(pairs.map((p) => `${p}\0`).join("")), timeoutMs: KEEP_FILES_TIMEOUT_MS });
@@ -534,7 +564,7 @@ export class Workspace {
     const folder = s.folderThread(t.threadId);
     const part = (dir: BundledFiles["dir"], from: string, names?: string[]): BundledFiles => {
       const FROM = `${FAMILY_ROOT}/from`;
-      const box = new Sandbox({ family: [{ path: from, dest: FROM }], grants: [], network: { internet: false, services: false, hosts: [] }, bwrap: this.opts.bwrap });
+      const box = new Sandbox({ family: [{ path: from, dest: FROM }], grants: [], network: { internet: false, services: false, hosts: [] }, ...this.cg(t), bwrap: this.opts.bwrap });
       const list = names
         ? `xargs -0 -r -n 1 sh -c '[ -f "$1" ] && [ ! -L "$1" ] && printf "%s\\0" "$1"; exit 0' sh`
         : `find . -mindepth 1 '(' -path ./repos -o -path ./worktrees -o -name node_modules -o -name ${PANEL_DIR} ')' -prune -o -type f -print0`;
@@ -575,7 +605,7 @@ export class Workspace {
    * there or nowhere. Write the tar to `stdin`; `done` settles when it is unpacked.
    */
   async unbundleFiles(t: WorkspaceThread, dir: BundledFiles["dir"]): Promise<{ stdin: Writable; done: Promise<void> }> {
-    const box = new Sandbox({ workdir: this.folderDir(t.userId, t.threadId), grants: [], network: { internet: false, services: false, hosts: [] }, bwrap: this.opts.bwrap });
+    const box = new Sandbox({ workdir: this.folderDir(t.userId, t.threadId), grants: [], network: { internet: false, services: false, hosts: [] }, ...this.cg(t), bwrap: this.opts.bwrap });
     const child = await box.start(["sh", "-c", 'mkdir -p -- "$1" && exec tar --extract --file=- -C "$1" --no-same-owner --no-same-permissions', "sh", dir ? `${WORKDIR}/${dir}` : WORKDIR]);
     const err: Buffer[] = [];
     child.stderr.on("data", (d: Buffer) => { if (err.length < 16) err.push(d); });
@@ -717,6 +747,9 @@ export class Workspace {
   async emptyTmp(t: WorkspaceThread): Promise<boolean> {
     if (this.settings(t.userId).folderThread(t.threadId) !== t.threadId) return false;
     if (this.jobs.list(t).some((j) => j.state === "running")) return false;
+    // Its cgroup goes too, once nothing runs in it; what it held is charged to the sandboxes' cgroup.
+    const c = this.opts.cgroups;
+    if (c && !("refused" in c)) c.drop(this.cgroupKey(t));
     const name = encodeURIComponent(t.threadId);
     if (!name || name === "." || name === "..") return false;
     const dir = join(this.tmpRoot(t.userId), name);
@@ -990,7 +1023,7 @@ export class Workspace {
     const overlapped = this.sharedRuns(t, [dir, ...shared ? [join(shared, part)] : []], since, until);
     const roots = [...workdir && !overlapped.has(dir) ? [WORKDIR] : [], ...shared && !overlapped.has(join(shared, part)) ? [`${SHARED}/${part}`] : []];
     if (!roots.length) return;
-    const box = new Sandbox({ workdir, shared, readOnly: true, grants: [], network: { internet: false, services: false, hosts: [] }, bwrap: this.opts.bwrap });
+    const box = new Sandbox({ workdir, shared, readOnly: true, grants: [], network: { internet: false, services: false, hosts: [] }, ...this.cg(t), bwrap: this.opts.bwrap });
     // When /workspace also holds /shared, this alias is entirely read-only in the command's sandbox.
     const skipSharedAlias = shared === join(dir, "shared") ? ` -o -path ${WORKDIR}/shared` : "";
     const stamp = (at: Date) => (at.getTime() / 1000).toFixed(3);
@@ -1044,7 +1077,7 @@ export class Workspace {
     const box = new Sandbox({
       // Its family's folders too, read-only, so a link to another thread's file (/thread-workspaces/<id>/…) opens.
       workdir: this.threadDir(t), workdirAlias: this.workdirAlias(t), shared, family, grants: tw.grants, network: { internet: false, services: false, hosts: [] },
-      check: (g) => checkGrant(s.allowed(), t.pool, g), bwrap: this.opts.bwrap,
+      check: (g) => checkGrant(s.allowed(), t.pool, g), ...this.cg(t), bwrap: this.opts.bwrap,
     });
     // What the panel uploads is the panel's thread's; what it renames or deletes takes its record along.
     return new ThreadFiles(box, tw.grants, (kind, names) => s.noteFiles(t.threadId, kind, names), WORKDIR, {
@@ -1098,7 +1131,7 @@ export class Workspace {
       // One allowed host that answers nothing: enough to start pasta and load the rules.
       const box = new Sandbox({
         workdir: dir, grants: [], network: { internet: false, services: false, hosts: ["192.0.2.1:9"] },
-        ...this.door(), bwrap: this.opts.bwrap, pasta: this.opts.pasta,
+        ...this.door(), ...this.cg(), bwrap: this.opts.bwrap, pasta: this.opts.pasta,
       });
       const r = await box.run(["bash", "-c", probe], { timeoutMs: 30_000 });
       const out = r.stdout.toString();
@@ -1188,7 +1221,7 @@ export class Workspace {
       home, inner: WORKDIR, installed: sandboxHas("codex"),
       start: async (args, cwd) => {
         if (this.networkRefused) throw new Error(`Codex needs the network: ${this.networkRefused}`);
-        return new Sandbox(spec).start(["env", `CODEX_HOME=${WORKDIR}`, "codex", ...args], cwd);
+        return new Sandbox({ ...spec, ...this.cg() }).start(["env", `CODEX_HOME=${WORKDIR}`, "codex", ...args], cwd);
       },
     };
   }
@@ -1275,7 +1308,7 @@ export class Workspace {
     const installed = (() => { try { return readdirSync(repos).some((r) => existsSync(join(repos, r, ".git", "lyrica-setup"))); } catch { return false; } })();
     if (!installed && !(ownHome && HOME_CACHES.some((c) => existsSync(join(own, c))))) return Promise.resolve(0);
     const job = (async () => {
-      const box = new Sandbox({ workdir: ownHome ? own : repos, grants: [], network: { internet: false, services: false, hosts: [] }, bwrap: this.opts.bwrap });
+      const box = new Sandbox({ workdir: ownHome ? own : repos, grants: [], network: { internet: false, services: false, hosts: [] }, ...this.cg(), bwrap: this.opts.bwrap });
       const out = await box.run(["sh", "-c", CLEAN_SCRIPT, "sh", ownHome ? `${WORKDIR}/repos` : WORKDIR, ownHome ? WORKDIR : ""], { timeoutMs: 30 * 60_000 });
       if (out.code !== 0) throw new Error(cleanupReason(out.code, out.stderr.toString()));
       return Number(/^lyrica-clean (\d+)$/m.exec(out.stdout.toString())?.[1] ?? 0);
@@ -1294,7 +1327,7 @@ export class Workspace {
     const home = this.homeDir(userId);
     const dir = join(home, "cache", pool);
     if (!isMounted(home) || !existsSync(dir) || liveRuns(dir) > 0) return false;
-    const box = new Sandbox({ grants: [], network: { internet: false, services: false, hosts: [] }, cache: dir, bwrap: this.opts.bwrap });
+    const box = new Sandbox({ grants: [], network: { internet: false, services: false, hosts: [] }, cache: dir, ...this.cg(), bwrap: this.opts.bwrap });
     const out = await box.run(["sh", "-c", TRIM_SCRIPT, "sh", CACHE_DIR, String(CACHE_LIMIT_KIB)], { timeoutMs: 30 * 60_000 });
     if (out.code !== 0) throw new Error(cleanupReason(out.code, out.stderr.toString()));
     return /^lyrica-cache emptied$/m.test(out.stdout.toString());
@@ -1322,7 +1355,7 @@ export class Workspace {
     const collected = time(`${dir}.collected`) ?? 0;
     const idle = used !== undefined && now.getTime() - used >= idleMs && collected < used;
     if (!low && !idle) return false;
-    const box = new Sandbox({ grants: [], network: { internet: false, services: false, hosts: [] }, nix: { dir, tools }, bwrap: this.opts.bwrap });
+    const box = new Sandbox({ grants: [], network: { internet: false, services: false, hosts: [] }, nix: { dir, tools }, ...this.cg(), bwrap: this.opts.bwrap });
     const out = await box.run(["nix-collect-garbage"], { timeoutMs: 60 * 60_000 });
     if (out.code !== 0) throw new Error(cleanupReason(out.code, out.stderr.toString()));
     // Marked after the run's own use mark, so an idle store isn't collected again until a thread uses it.
@@ -1350,7 +1383,7 @@ export class Workspace {
   private async startBrowser(t: WorkspaceThread): Promise<BrowserProcess> {
     if (!sandboxTools().browser || !sandboxHas("node")) throw new Error("this server's sandbox has no Chromium and node to browse with");
     this.settings(t.userId).checkInherited(t.threadId, t.pool);
-    const box = new Sandbox({ grants: [], network: this.network(t), browserDir: this.browserDir(t), ...this.door(), bwrap: this.opts.bwrap, pasta: this.opts.pasta });
+    const box = new Sandbox({ grants: [], network: this.network(t), browserDir: this.browserDir(t), ...this.door(), ...this.cg(t), bwrap: this.opts.bwrap, pasta: this.opts.pasta });
     let child: BrowserProcess | undefined;
     const slot = this.jobs.hold(t, "browser", () => child?.kill("SIGKILL"), "browser");
     try {
@@ -1482,6 +1515,7 @@ export class Workspace {
       onPullCreate: this.opts.onPullCreate && ((pr) => this.opts.onPullCreate!(t, pr)),
       ...this.door(),
       check: (g) => checkGrant(s.allowed(), t.pool, g),
+      ...this.cg(t),
       bwrap: this.opts.bwrap,
       pasta: this.opts.pasta,
     });
@@ -1505,6 +1539,7 @@ export class Workspace {
       reposReadOnly: true,
       readOnly: true,
       check: (g) => checkGrant(s.allowed(), t.pool, g),
+      ...this.cg(t),
       bwrap: this.opts.bwrap,
     });
   }
@@ -1889,7 +1924,7 @@ export class Workspace {
       const env = input.env ?? {};
       return probeMcpCommand(async () => {
         const dir = mkdtempSync(join(tmpdir(), "lyrica-mcp-"));
-        const box = new Sandbox({ workdir: dir, grants: [], network: { internet: false, services: false, hosts: [] }, ...this.door(), bwrap: this.opts.bwrap, pasta: this.opts.pasta });
+        const box = new Sandbox({ workdir: dir, grants: [], network: { internet: false, services: false, hosts: [] }, ...this.door(), ...this.cg(), bwrap: this.opts.bwrap, pasta: this.opts.pasta });
         const child = await box.start(command, WORKDIR, env);
         child.on("close", () => rmSync(dir, { recursive: true, force: true }));
         return child;
@@ -2444,7 +2479,7 @@ export class Workspace {
     const take = incoming ? 'ln -- "$4" "$3/$n"' : '(set -C; cat > "$3/$n")';
     const script = `mkdir -p "$3" && n="$1$2" && i=2 && until ${take} 2>/dev/null; do ` +
       '[ "$i" -gt 999 ] && exit 1; n="$1-$i$2"; i=$((i+1)); done && printf %s "$n"' + (incoming ? ' && rm -f -- "$4"' : "");
-    const box = new Sandbox({ workdir: base, grants: [], network: { internet: false, services: false, hosts: [] }, bwrap: this.opts.bwrap });
+    const box = new Sandbox({ workdir: base, grants: [], network: { internet: false, services: false, hosts: [] }, ...this.cg(t), bwrap: this.opts.bwrap });
     let r;
     try {
       r = await box.run(["sh", "-c", script, "sh", stem, ext, folder, ...(incoming ? [incoming] : [])], Buffer.isBuffer(from) ? { input: from } : {});

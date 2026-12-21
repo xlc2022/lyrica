@@ -72,6 +72,8 @@ export interface HelperSandbox {
   frontHosts?: string[];
   /** Told when a front-door name doesn't resolve (SandboxSpec). */
   warn?: (line: string) => void;
+  /** The cgroup the helper joins (SandboxSpec): the one for sandboxes of no thread. */
+  cgroup?: string;
   bwrap?: string;
   pasta?: string;
   /** Why the sandbox self-test refused network: then no helper starts and the call fails. */
@@ -172,6 +174,7 @@ export function helperSandbox(address: string, port: number, o: HelperSandbox): 
     frontHosts: self.length === hostAddresses().length ? o.frontHosts : [...(o.frontHosts ?? []), address],
     warn: o.warn,
     files: (files ??= helperFiles()),
+    cgroup: o.cgroup,
     bwrap: o.bwrap,
     pasta: o.pasta,
   });

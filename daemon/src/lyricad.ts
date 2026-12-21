@@ -10,7 +10,7 @@ import type { AddressInfo, Server as NetServer } from "node:net";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
-  adoptLocalKiwix, adoptLocalSearxng, bootstrap, botChecks, kiwixAddress, isMounted, isTmpfs, codexImage, DEFAULT_NAME, HostRefused, isRestricted, WebTally, Keyring, Memory, Models, Offline, PersonaProposals, PersonaStore, PRONOUN_PRESETS, searxngAddress, selfName, setSelfName,
+  adoptLocalKiwix, adoptLocalSearxng, bootstrap, Cgroups, botChecks, kiwixAddress, isMounted, isTmpfs, codexImage, DEFAULT_NAME, HostRefused, isRestricted, WebTally, Keyring, Memory, Models, Offline, PersonaProposals, PersonaStore, PRONOUN_PRESETS, searxngAddress, selfName, setSelfName,
   SystemdCredentials, ThreadPrefs, ThreadShares, Users, WrongPassword, Workspace, finishWipe, jobNotice, STOPPED_BY_AGENT, homeWiped, homeWipePending, useTailnetProxy, wipePending, wipePools, forgetVectors,
   localDate, localTime, serverZone, wall, zonedTime, zoneOf,
   type Argon2Params, type CredentialStore, type Pool, type ThreadsLimits, type User,
@@ -61,6 +61,8 @@ const REFUSE: Dialer = () => Promise.reject(new Error("Lyrica is locked"));
 export interface LyricadOptions {
   /** Tests and e2e only: "home" keeps threads' /tmp in the encrypted home instead of the unit's tmpfs (THREAD_TMP). */
   threadTmp?: "home";
+  /** Tests and e2e only: "none" runs sandboxes in lyricad's own cgroup, with no memory.high (Cgroups). */
+  cgroups?: "none";
   /** LYRICA_HOME: self.db, users/, and the Unix socket. */
   home: string;
   /** TCP port on 127.0.0.1. 0 picks a free one. */
@@ -601,9 +603,18 @@ export class Lyricad implements Drainable {
     // Threads' lasting /tmp: the unit's tmpfs (TemporaryFileSystem=). Without it their commands are refused, never moved to disk.
     const threadTmp = this.opts.threadTmp ?? join(this.opts.home, THREAD_TMP);
     if (threadTmp !== "home" && !isTmpfs(threadTmp)) this.log(`threads' commands are refused: ${threadTmp} is not a tmpfs; re-run daemon/deploy/install.sh (Debian) or rebuild NixOS (docs/daemon.md, "Deployment")`);
+    // Each thread's commands in a cgroup of their own under a memory.high (Delegate= in the unit). Without one they are refused.
+    let cgroups: Cgroups | { refused: string } | undefined;
+    if (this.opts.cgroups !== "none") {
+      try { cgroups = Cgroups.open(); } catch (err) {
+        cgroups = { refused: (err as Error).message };
+        this.log(`threads' commands are refused: ${cgroups.refused}`);
+      }
+    }
     // Where the front door is, read at every sandbox start, so a change in web access applies to the next command.
     const workspace = new Workspace(keyring, users, {
       threadTmp,
+      ...cgroups ? { cgroups } : {},
       excludePorts: this.sandboxExcluded, frontDoor: () => web.frontDoor(), log: this.log, bwrap: this.opts.bwrap, pasta: this.opts.pasta,
       mullvad: () => (this.mullvad.configured ? { dial: this.mullvad.dial, port: this.mullvad.port } : undefined),
       // Whether a thread's calls stay local, for what its family's folders may read. Asked at each run, once the models below exist.
