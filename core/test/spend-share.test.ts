@@ -18,7 +18,7 @@ async function withUsageModels() {
 describe("spend share", () => {
   it("sums every request, old records and nested runs, keeps totals through pruning, and forgets them", async () => {
     const { users, ada, models, localRef } = await withUsageModels();
-    const db = users.openUserDb(ada.id);
+    const db = users.userDb(ada.id);
     const call = db.prepare(`INSERT INTO model_calls (at, pool, thread, task, offering, label, endpoint, kind, prompt_tokens, read_tokens, output_tokens, ttft_ms, gen_ms)
       VALUES ('2026-01-01', ?, ?, 'chat', ?, ?, 'test', ?, ?, ?, ?, 100, 200)`);
     call.run("general", "chat", localRef.offeringId, "Local", "local", 10, 30, 5);
@@ -69,12 +69,11 @@ describe("spend share", () => {
     models.forgetThread(ada.id, "general", "chat");
     expect(models.usage(ada.id, "general", ["chat"])).toEqual([]);
     expect(models.usage(ada.id, "private", ["work"]).reduce((n, r) => n + r.tokens, 0)).toBe(1980);
-    db.close();
   });
 
   it("keeps the cache's share of input from the calls that measured it, a subagent's under its parent", async () => {
     const { users, ada, models, localRef } = await withUsageModels();
-    const db = users.openUserDb(ada.id);
+    const db = users.userDb(ada.id);
     const call = db.prepare(`INSERT INTO model_calls (at, pool, thread, task, offering, label, endpoint, kind, prompt_tokens, read_tokens, processed, output_tokens)
       VALUES ('2026-01-01', 'general', ?, 'chat', ?, 'Local', 'test', 'local', 10, ?, ?, 5)`);
     call.run("work", localRef.offeringId, 1000, 100);
@@ -90,12 +89,11 @@ describe("spend share", () => {
     const both = models.usage(ada.id, "general", ["work", "sub"]);
     expect(both.reduce((n, r) => n + (r.measured ?? 0), 0)).toBe(4000);
     expect(models.usage(ada.id, "general", ["sub"]).some(r => r.measured)).toBe(false);
-    db.close();
   });
 
   it("records read tokens independently of context size and filters recent calls by pool", async () => {
     const { users, ada, models, localRef } = await withUsageModels();
-    const db = users.openUserDb(ada.id);
+    const db = users.userDb(ada.id);
     for (const pool of ["general", "private"]) db.prepare(`INSERT INTO model_calls (at, pool, thread, task, offering, label, endpoint, kind) VALUES ('2026-01-01', ?, 'same', 'chat', 'gone', 'Local', 'test', 'local')`).run(pool);
     models.recordPace(ada.id, "same", { promptTokens: 20, readTokens: 70, outputTokens: 5, window: 100, ttftMs: 100, genMs: 200, processed: 10 }, "chat", "general");
     expect(models.recentCalls(ada.id, { pool: "general", threadIds: ["same"] })[0]?.pace?.readTokens).toBe(70);
@@ -106,7 +104,6 @@ describe("spend share", () => {
     models.recordCall(ada.id, { pool: "general", threadId: "same", task: "chat", resolution }, { retry: true });
     expect(models.recentCalls(ada.id, { pool: "general", threadId: "same" })[0]?.label).toBe(resolution.label);
     expect(models.recentCalls(ada.id, { pool: "private", threadId: "same" })[0]?.label).toBe("Local");
-    db.close();
   });
 
   it("shows Claude Code's tokens, counted by its relay, as the thread's own cloud row", async () => {
@@ -118,7 +115,7 @@ describe("spend share", () => {
   });
   it("keeps every call record of the last 31 days, at least the latest 500 and at most 20,000, folding the rest into totals", async () => {
     const { users, ada, models } = await withUsageModels();
-    const db = users.openUserDb(ada.id);
+    const db = users.userDb(ada.id);
     const now = Date.parse("2026-06-01T12:00:00Z"), day = 86_400_000;
     const insert = db.prepare(`INSERT INTO model_calls (at, pool, thread, task, offering, label, endpoint, kind, output_tokens) VALUES (?, 'general', 'old', 'chat', 'm', 'M', 'test', 'local', 1)`);
     const add = (at: number, n: number) => db.transaction(() => { for (let i = 0; i < n; i++) insert.run(new Date(at).toISOString()); })();
@@ -138,6 +135,5 @@ describe("spend share", () => {
     models.prune(now);
     expect(count()).toBe(20_000);
     expect(db.prepare("SELECT sum(calls) AS n FROM call_totals WHERE thread = 'old'").get()).toEqual({ n: 140 });
-    db.close();
   });
 });

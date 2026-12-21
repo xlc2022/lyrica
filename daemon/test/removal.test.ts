@@ -38,7 +38,7 @@ async function setup() {
   const ws = join(root, "ws");
   mkdirSync(home);
   mkdirSync(ws);
-  const changes = new FileChanges(users.openUserDb(ada.id), () => home);
+  const changes = new FileChanges(() => users.userDb(ada.id), () => home);
   const target = localTarget(ws);
   /** Runs a write through the recording wrapper, as the agent's write tool would in tool call `call`. */
   const write = (call: string, path: string, text: string) =>
