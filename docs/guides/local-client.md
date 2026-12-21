@@ -108,17 +108,23 @@ the encrypted store.
 chat, locking Lyrica Local or quitting sends a cleanup request to each
 paired host. The request covers work from this client since its previous
 request, including other chats. Models stay loaded. When you choose
-a vLLM model, the chat header and **Settings → Models** show a reminder.
+a vLLM or Maya model, the chat header and **Settings → Models** show a
+reminder.
 
 | Service | What happens on a compatible host |
 | --- | --- |
 | llama.cpp | The host asks to clear every prompt slot of each model the client used. Busy slots clear after the current request finishes. Copies in the RAM prompt cache can remain until new prompts replace them or the model unloads. |
 | vLLM | The host cannot clear the prefix cache on request. It can retain chat text until the model unloads. |
+| Maya | Same as vLLM. |
 | Headless Koharu | The host asks the translation server to discard this client's scans. |
 
 The host keeps usage totals and the pairing record. Offline or older
 hosts may miss the request. [Update each host](host-operations.md#upgrade)
-to enable cleanup. A successful [API response](../../host/API.md#forget)
+to enable cleanup. A host that is off, or a computer that loses power,
+gets no cleanup request.
+
+**Copy puts text on the desktop's clipboard.** Lock does not clear the
+clipboard. A successful [API response](../../host/API.md#forget)
 acknowledges the request before cleanup finishes. Administrators can check
 the [host log](host-operations.md#logs) for failed slot erasures.
 
