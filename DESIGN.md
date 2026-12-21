@@ -1126,7 +1126,10 @@ turn.
 - the tokens that the thread used until now, as its Tokens popover counts
   them
 
-Thus the agent can say what a change cost.
+A session's first turn has no measurement yet, so its line holds only the
+tokens. The line is taken when the turn starts. Each sandbox command also
+gets the count at its own start, as `LYRICA_TOKENS_USED`. Thus the agent can
+say what a change cost, also in the turn that made the change.
 
 **When the agent is told to compact.**
 
@@ -3543,7 +3546,9 @@ comes from the built-in skills, a granted repository's `.claude/skills` or
   **Save project skill** and **Save universal skill** on its card, in
   Settings → Skills and in Notifications; a draft outside a project offers
   **Approve**. **Decline** leaves it out of Settings. A waiting draft is
-  beside the active skill of its name and scope.
+  beside the active skill of its name and scope. One draft of a name waits
+  at a time: the thread that saved it can revise it, and another thread's
+  draft of that name is refused, so the agent picks another name.
 - **In the prompt.** A stable `skills` section lists each visible skill as
   its name and description, capped at 40 skills and 4,000 characters. The
   agent reads steps with `read_memory` and `s:<name>`, or with `read` at the

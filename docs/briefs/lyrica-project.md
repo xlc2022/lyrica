@@ -240,7 +240,8 @@ characters, the limit on project instructions.
 > contracts or docs/ux.md goes with its head to your Review thread
 > first; boundary code also waits for the owner's approval and says so
 > in its first line. A PR has one description (what and why, out of
-> scope, docs updated, tokens it took) and one merge comment. No status
+> scope, docs updated, tokens it took: `$LYRICA_TOKENS_USED`, read in the
+> command that opens it) and one merge comment. No status
 > comments. Check UI changes on phone and desktop. Keep screenshots local.
 > Never ask the owner before opening or merging a PR: act, then report.
 > Ask only before what can't be undone, and only for a real decision, as
@@ -464,3 +465,10 @@ a question. `EXECUTION_GUIDELINES` in `extension/src/code.ts` drops the
 matching "never end a reply on a plan or a promise" line, so a model reads
 what it is sent before it starts work. The block above changed; the project
 chat sends the new text as a draft.
+
+2026-12-21, token counts (the owner): PR descriptions often said no token
+count was reported. The status line reached the agent only when its live
+session had measured an earlier turn, so a new thread's first turn, or one
+after 15 idle minutes, had none, and a line that did come was taken before
+the turn's work. Each sandbox command now carries `LYRICA_TOKENS_USED`, and the
+block above names it; the project chat sends the new text as a draft.
