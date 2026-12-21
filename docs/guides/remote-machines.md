@@ -125,13 +125,13 @@ accept the machine as a target.
 **The first use of a machine asks.** The agent works in the sandbox first.
 The first command of a thread on a machine asks, in all modes, also in
 **Bypass permissions**. The card shows "<machine> isn't allowed in this
-thread yet."
+thread yet. Allow covers this reply only."
 
 - Select **Allow** to let the agent use the machine for the rest of that
   reply.
 - Select **Allow in this thread** to let the agent use the machine in that
   thread, and in its subagents, without this card again.
-- After either answer, the limit of the machine continues to apply.
+- After either answer, the **Mode limit** of the machine continues to apply.
 
 If the agent names a machine that the thread does not have, Lyrica refuses
 the command. The refusal tells the agent which machines the thread has.
