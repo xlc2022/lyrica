@@ -12,6 +12,7 @@ import { syncEntries, toStoredEntry } from "../record.ts";
 import { localOnlyWords } from "../memory.ts";
 import { PaceTracker } from "../context.ts";
 import { openThreadSession } from "../session.ts";
+import { createTopExtension } from "../top.ts";
 import { piModelFor } from "../models.ts";
 import { createMcpServersExtension } from "../mcp.ts";
 import { createWebExtension, type WebTools } from "../web.ts";
@@ -1196,6 +1197,10 @@ export class Delegation {
       extensions.unshift(createSubagentExtension(ctx, role, hooks, allowed, this.o.name?.() ?? "Lyrica", rules, parentMachines,
         // A local-only thread's words never reach a cloud model: a subagent that may call one recalls without them.
         () => (call.localOnly ? undefined : localOnlyWords(view, this.o.models.localOnlyThreads(parent.user.id)))));
+      // Last, after every extension that sets sections: a subagent that goes on past a question or a message keeps the top
+      // its model has, so a local model doesn't read the whole conversation again (principle 8).
+      const uid = parent.user.id;
+      extensions.push(createTopExtension((provider) => !!provider && models.endpoint(uid, provider)?.api === "claude" && models.plainPrompt(uid, provider), { markTurns: true }));
       const opened = await openThreadSession({ thread: ctx, models, cwd: this.o.cwd, extensions });
       opened.session.setThinkingLevel(role.thinking);
       // Passes over a model whose machine is away, and records the call. The role keeps its own thinking level.
