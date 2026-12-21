@@ -2572,7 +2572,7 @@ budget.
 | **Instructions** | Text on the main page of the project in memory, apart from its lines |
 | **Main page** | The lines of the main page of the project (`p:project-<id>`), whole: what each thread of the project must know. The agent saves on it in any thread of the project, and Tidy keeps it short. |
 | **Page index** | The other pages of the project, one line each |
-| Thread list (project chat only) | The threads with their state, what each waits for, and the first line of its last update |
+| Thread list (project chat only) | The threads with their state, what each waits for, and when each was last active. It changes with every step of a thread, so it comes in the turn's message, again only when it changed, not in the prompt with the rest |
 
 **Instructions.**
 

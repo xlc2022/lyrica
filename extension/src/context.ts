@@ -310,15 +310,6 @@ export function registerContext(pi: ExtensionAPI, meter: ContextMeter): void {
   });
 }
 
-const NUDGES = new Set(["lyrica-ask-nudge", "lyrica-empty-reply-retry", "lyrica-text-tool-call-retry"]);
-
-/** A hidden nudge belongs only to the agent run that consumed it. */
-export function dropNudges<T extends { role: string; customType?: string }>(messages: T[]): T[] {
-  const boundary = messages.findLastIndex(m => m.role === "user" || m.customType === "lyrica-turn");
-  const kept = messages.filter((m, i) => !NUDGES.has(m.customType ?? "") || i > boundary);
-  return kept.length === messages.length ? messages : kept;
-}
-
 /** Marks only lyricad writes: another thread's message, a watch, a wake-up, a routine. */
 const MARKS = [FROM_PARENT, WATCHING, WAKEUP, ROUTINE];
 export const MID_TURN = "This arrived while you were working. It doesn't replace your task unless it says so.\n\n";

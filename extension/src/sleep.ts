@@ -517,11 +517,12 @@ export class Sleep {
       const read = new Set<string>();
       const hide = hiddenBy(phase === "wake" ? hideFromWake : undefined, keepOut);
       const tools: SleepTools = { view, scope, runId, threadId: thread.id, read, proposals: this.o.proposals, done, user: user.profile.displayName, hide };
+      let lyrica: ReturnType<typeof createLyricaExtension>;
       const { session, dispose } = await openThreadSession({
         thread: ctx, models: this.o.models, cwd: this.o.cwd,
         settings: { retry: { enabled: this.limits.retries > 0, maxRetries: this.limits.retries, baseDelayMs: this.limits.retryDelayMs } },
         extensions: [
-          createLyricaExtension(ctx, {
+          lyrica = createLyricaExtension(ctx, {
             persona: () => this.o.persona.read(), profile: () => this.o.users.get(userId)!.profile,
             // The session reads the scope sleep gives it, and nothing is recalled for it: its instruction says what to read.
             memoryTools: "read", scope: () => scope, autoRecall: false,
@@ -531,6 +532,7 @@ export class Sleep {
             ...(phase === "dream" ? { reached: (ids: string[]) => { for (const id of ids) read.add(id); } } : {}), ...(hide ? { hide } : {}),
           }),
           sleepTools(phase, tools),
+          lyrica.finish,
         ],
       });
       let turns = 0;

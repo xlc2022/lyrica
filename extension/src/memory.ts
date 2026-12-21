@@ -30,8 +30,6 @@ export interface MemoryContext {
   user: { id: string; profile: Profile };
   /** Memories this thread must not see (a local-only thread's words, for a thread that may call a cloud model). */
   hide?: (id: string) => boolean;
-  /** In a project chat: its threads, one line each, from lyricad. */
-  projectThreads?: () => string | undefined;
   /**
    * The user's message or a recall query as a vector from the Embeddings model. Undefined (or a throw) means there is
    * none now: the search is by words alone, and its result says so.
@@ -182,7 +180,7 @@ export async function memorySections(view: PoolView, prompt: string, ctx: Memory
     about: about.map((p) => p.text).join("\n\n") || undefined,
     pageIndex: index || undefined,
     pinned: pinnedOf(own, ctx.threadId),
-    project: projectSection(own, ctx.threadId, ctx.projectThreads, ctx.hide),
+    project: projectSection(own, ctx.threadId, ctx.hide),
     recall: recalled?.text,
     recalled: recalled?.shown,
     opening: item ? `You're starting this conversation. Bring this up, in your own words: ${item.text}${item.source ? ` [${item.source}]` : ""}` : undefined,
