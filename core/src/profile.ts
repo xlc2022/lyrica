@@ -1,12 +1,6 @@
 import { validZone } from "./zone.ts";
-
-export interface Pronouns {
-  subj: string;
-  obj: string;
-  poss: string;
-  possPro: string;
-  refl: string;
-}
+import type { Pronouns } from "./types/index.ts";
+export type { Pronouns } from "./types/index.ts";
 
 export interface Profile {
   displayName: string;

@@ -12,6 +12,8 @@ import type { ByteRange } from "./images.ts";
 import { looksLikeText, sniffImage } from "./ops.ts";
 import { OUTPUT_OVER, SHARED, Sandbox, SandboxDenied, WORKDIR } from "./sandbox.ts";
 import type { Grant } from "./settings.ts";
+import type { FileRoot } from "../types/index.ts";
+export type { FileRoot } from "../types/index.ts";
 
 /** One row of a listing: `path` is the file's path as the agent sees it. */
 export interface FileEntry {
@@ -24,12 +26,6 @@ export interface FileEntry {
   /** ISO time of the last change. */
   modified: string;
 }
-
-/**
- * A top of the panel's tree: the thread's folder, the family's /shared, each granted folder, and in a project chat
- * each of its threads' folders (`member`, read-only, at /thread-workspaces/<id>, with that thread's id).
- */
-export interface FileRoot { path: string; writable: boolean; kind: "thread" | "shared" | "grant" | "member"; threadId?: string }
 
 export interface FileListing { entries: FileEntry[]; /** The listing stopped at the cap. */ more: boolean }
 

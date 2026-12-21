@@ -1,6 +1,6 @@
 import type { Db } from "./db.ts";
 import { removeSecrets } from "./secrets.ts";
-import type { Pool } from "./types.ts";
+import type { Pool } from "./types/index.ts";
 
 // Skills (DESIGN.md, "Skills"): named procedures, kept in each pool's own database like the
 // rest of its memory, so a Private thread's skill can't reach a General thread. Each skill is universal

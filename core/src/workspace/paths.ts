@@ -1,6 +1,6 @@
 import { realpathSync, statSync } from "node:fs";
 import type { Db } from "../db.ts";
-import type { Pool } from "../types.ts";
+import type { Pool } from "../types/index.ts";
 import { Forbidden, type User, type Users } from "../users.ts";
 import { cleanPath, overlaps } from "./settings.ts";
 
