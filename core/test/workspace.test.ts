@@ -9,6 +9,9 @@ import { afterAll, afterEach, describe, expect, it, vi } from "vitest";
 import { testMcpServer } from "./mcp-server.ts";
 import { gitEnv, hostAddresses, keepResult, noReplyEmail, MCP_RESULT_BYTES, generateSshKey, helperSandbox, nftRules, resolveAddresses, Sandbox, sandboxedTransport, SshTarget, subnetOf, pathRewriter, workspacePaths, Users, Workspace, type HelperSandbox, type MachineConfig, type SandboxSpec } from "../src/index.ts";
 import { freshKeyring, profile } from "./helpers.ts";
+import { typeByName } from "../src/workspace/files.ts";
+import { looksLikeText } from "../src/workspace/ops.ts";
+import { removeTrees } from "../src/remove-tree.ts";
 
 const dirs: string[] = [];
 afterEach(() => { for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true }); });
@@ -1203,5 +1206,55 @@ describe("the sweep after the agent's command", () => {
       await workspace.madeDuring(a, new Date(100_710), new Date(101_000), found);
       expect(found.mock.calls).toEqual([[["/workspace/notes.md", "/shared/web%2Fa/mine.txt"]]]);
     } finally { run.mockRestore(); }
+  });
+});
+
+// The file viewer shows a file as text when its type is text (docs/ux.md, A file opened from a library).
+describe("a served file's type", () => {
+  const header = Buffer.from("#pragma once\nnamespace nzxt::api { struct Frame; }\n");
+  it("is plain text for a source file whatever its extension", () => {
+    expect(typeByName("/workspace/include/protocol.hpp", header)).toBe("text/plain; charset=utf-8");
+    expect(typeByName("/workspace/Makefile", Buffer.from("all:\n\tcc main.c\n"))).toBe("text/plain; charset=utf-8");
+    expect(typeByName("/workspace/empty.cfg", Buffer.alloc(0))).toBe("text/plain; charset=utf-8");
+  });
+  it("stays a download for binary bytes", () => {
+    expect(typeByName("/workspace/model.bin", Buffer.from([0x7f, 0x45, 0x4c, 0x46, 0x02, 0x00]))).toBe("application/octet-stream");
+    expect(typeByName("/workspace/blob.dat", Buffer.from([0xc3, 0x28, 0x41]))).toBe("application/octet-stream");
+  });
+  it("keeps the types it knows by name", () => {
+    expect(typeByName("/workspace/a.json", header)).toBe("application/json");
+    expect(typeByName("/workspace/a.mp4", header)).toBe("video/mp4");
+    expect(typeByName("/workspace/page.html")).toBe("text/plain; charset=utf-8");
+  });
+  it("allows a character cut off at the end of the sample", () => {
+    const sample = Buffer.from("café ☕");
+    expect(looksLikeText(sample.subarray(0, sample.length - 1))).toBe(true);
+    expect(looksLikeText(Buffer.from("a\0b"))).toBe(false);
+  });
+});
+
+describe("removeTrees", () => {
+  it("removes folders on a worker thread without following a symlink out of them", async () => {
+    const root = realpathSync(mkdtempSync(join(tmpdir(), "lyrica-remove-")));
+    try {
+      const outside = join(root, "outside");
+      mkdirSync(outside);
+      writeFileSync(join(outside, "keep.txt"), "not the thread's");
+      const thread = join(root, "threads", "web%2Ft");
+      mkdirSync(join(thread, "repos", "node_modules", "pkg"), { recursive: true });
+      writeFileSync(join(thread, "repos", "node_modules", "pkg", "index.js"), "");
+      symlinkSync(outside, join(thread, "link"));
+      // A Nix store path is read-only until `writable` gives it back.
+      const store = join(root, "nix", "general", "store", "0-source");
+      mkdirSync(store, { recursive: true });
+      writeFileSync(join(store, "f"), "");
+      chmodSync(store, 0o555);
+      chmodSync(join(root, "nix", "general", "store"), 0o555);
+      await removeTrees([thread, join(root, "missing")]);
+      await removeTrees([join(root, "nix", "general")], { writable: true });
+      expect(existsSync(thread)).toBe(false);
+      expect(existsSync(join(root, "nix", "general"))).toBe(false);
+      expect(existsSync(join(outside, "keep.txt"))).toBe(true);
+    } finally { rmSync(root, { recursive: true, force: true }); }
   });
 });
