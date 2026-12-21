@@ -37,6 +37,12 @@ const UNLISTED = new Set(["/api/u/:userId/threads/:pool/:threadId/draft"]);
 /** What an idle thread is woken with when one of its background commands ends: the notice above it says which. */
 const JOB_WAKE_MS = 5000;
 const POOLS = ["general", "private"] as const satisfies readonly Pool[];
+/**
+ * How long after its time a pool's scheduled sleep can still start. lyricad ticks every 20 seconds; this covers a
+ * tick held up by a stalled event loop, and a sleep time the clocks skip on the night summer time starts.
+ */
+export const SLEEP_DUE_MS = 15 * 60_000;
+
 /** One user's pool, due its scheduled sleep. */
 export interface Sleeper { userId: string; pool: Pool }
 const JOB_WAKE = "A background command ended: its notice is above (and any others that ended with it). Carry on with what it was for, or say what it found.";
@@ -248,8 +254,6 @@ export class Lyricad implements Drainable {
   private sleptOn = "";
   /** Each user's pool's own date and time its scheduled sleep last ran, in their time zone, by `userId/pool`. */
   private readonly userSleptOn = new Map<string, string>();
-  /** Scheduled sleeps run one at a time, whichever zones they come from. */
-  private sleeping: Promise<void> = Promise.resolve();
   /** When sleep's old phase threads were last forgotten: once an hour. */
   private prunedAt = 0;
   /** The night's chores came due during an update's drain: they run at undrain. */
@@ -1069,13 +1073,14 @@ export class Lyricad implements Drainable {
     }
     const sleepers: Sleeper[] = [];
     for (const u of this.services.users.all()) {
-      const zone = zoneOf(u.profile), clock = localTime(now, zone), date = localDate(now, zone);
       for (const pool of POOLS) {
-        // Marked with the time too: a locked user's pool with its own time sleeps (skipped, no key) at the server's
-        // time, and still sleeps at its own once the key is back the same day.
-        const key = `${u.id}/${pool}`, at = this.poolSleepTime(u.id, pool), mark = `${date} ${at}`;
-        if (clock !== at || this.userSleptOn.get(key) === mark) continue;
-        this.userSleptOn.set(key, mark);
+        // Due once its time has passed, within SLEEP_DUE_MS: a tick late by a stalled event loop, or a time that the
+        // clocks skip that night (a change to summer time), still sleeps. Marked by that instant: a locked user's pool
+        // with its own time sleeps (skipped, no key) at the server's time, and still sleeps at its own once the key is
+        // back the same day.
+        const key = `${u.id}/${pool}`, due = this.lastSleepAt(u.id, pool, now);
+        if (now.getTime() - Date.parse(due) >= SLEEP_DUE_MS || this.userSleptOn.get(key) === due) continue;
+        this.userSleptOn.set(key, due);
         sleepers.push({ userId: u.id, pool });
       }
     }
@@ -1125,21 +1130,26 @@ export class Lyricad implements Drainable {
 
   /**
    * The scheduled sleep: these users' pools (a bare user ID: both pools;
-   * every user's when left out), one at a time, after any scheduled sleep
-   * still running. A user without a key is skipped (no-key); a pool in
-   * manual mode isn't run; a pool with nothing new is skipped (no-activity).
+   * every user's when left out). Each user's pools sleep one after the other,
+   * and users side by side: one user's long night never holds up another's
+   * (Sleep queues each user's runs; a model host queues work for its GPUs).
+   * A user without a key is skipped (no-key); a pool in manual mode isn't
+   * run, nor one already asked for or sleeping; a pool with nothing new is
+   * skipped (no-activity).
    */
-  sleepNight(who?: (string | Sleeper)[]): Promise<void> {
-    this.sleeping = this.sleeping.then(() => this.sleepUsers(who)).catch((err: Error) => this.log(`sleep failed: ${err.name}`));
-    return this.sleeping;
-  }
-
-  private async sleepUsers(who?: (string | Sleeper)[]): Promise<void> {
+  async sleepNight(who?: (string | Sleeper)[]): Promise<void> {
     const s = this.services;
     if (!s) return;
     const known = new Set(s.users.all().map((u) => u.id));
     const due = (who ?? [...known]).flatMap((x): Sleeper[] => (typeof x === "string" ? POOLS.map((pool) => ({ userId: x, pool })) : [x]))
       .filter((x) => known.has(x.userId));
+    const byUser = new Map<string, Sleeper[]>();
+    for (const x of due) byUser.set(x.userId, [...(byUser.get(x.userId) ?? []), x]);
+    await Promise.all([...byUser.values()].map((mine) => this.sleepUser(mine)));
+  }
+
+  private async sleepUser(due: Sleeper[]): Promise<void> {
+    const s = this.services!;
     for (const [i, x] of due.entries()) {
       // A drain or a wipe that began while earlier pools slept: the rest wait for undrained().
       if (this.draining || this.wipingNow) {
@@ -1147,6 +1157,8 @@ export class Lyricad implements Drainable {
         return;
       }
       if (this.keyring.hasUserKey(x.userId) && s.sleep.mode(x.userId, x.pool) === "manual") continue;
+      // Already asked for (Sleep now, a catch-up at unlock): a second run would only record a no-activity skip.
+      if (s.sleep.busy(x.userId, x.pool)) continue;
       await s.sleep.run(x.userId, x.pool, "scheduled").catch((err: Error) => this.log(`sleep failed: ${err.name}`));
     }
   }
