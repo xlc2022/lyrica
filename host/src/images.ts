@@ -800,7 +800,9 @@ export class Images {
     // may also fill a blank of its template no request sets (P-H3-Image's sigmas and editMegapixels): a copy keeps those.
     const blanks = base ? JSON.stringify(base.workflow) : "";
     for (const [k, v] of Object.entries(b.recipe.defaults)) {
-      if (DEFAULT_KEYS.includes(k)) checkDefault(k, v, base?.maxSide);
+      // Qwen-Image 2.1 recipes from before `editMegapixels` carry their old edit size, which no template takes now.
+      if (k === "resolution" && b.recipe.template === "qwen-image-2.1") delete b.recipe.defaults[k];
+      else if (DEFAULT_KEYS.includes(k)) checkDefault(k, v, base?.maxSide);
       else if (!blanks.includes(`"$${k}"`)) throw invalid(`Unknown default: ${k}.`);
       else if (!(typeof v === "number" && Number.isFinite(v)) && !(typeof v === "string" && v.length <= 4096)) throw invalid(`${k} must be a number or text.`);
     }
@@ -1008,6 +1010,11 @@ export class Images {
     // The text encoder sees the edited image, except where a masked part is replaced: then only the prompt
     // and references guide it, so the model draws the new thing rather than reshaping what was there.
     if (action === "edit" && !body.replace) values.seen = 1;
+    // A photo is edited at its own size, from one megapixel to the recipe's most: smaller loses its skin and fabric texture.
+    if (action === "edit" && values.editMegapixels !== undefined) {
+      const size = imageSize(uploads.image!)!;
+      values.editSize = Math.min(Number(values.editMegapixels), Math.max(1, (size.width * size.height) / 1024 ** 2));
+    }
     if (action === "upscale") {
       const scale = num(body, "scale", 1, 4) ?? Number(values.scale);
       values.maxSize = int(body, "maxSize", 256, 8192) ?? values.maxSize!;

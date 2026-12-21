@@ -212,7 +212,7 @@ describe("FLUX klein parts", () => {
     const t = TEMPLATES.get("qwen-image-2.1")!;
     const p = (role: Recipe["parts"][number]["role"], file: string, slot: string | null = null) => ({ role, slot, file, added: false });
     const parts = [p("diffusion", "q.safetensors"), p("text_encoder", "e.safetensors", "qwen3vl_8b"), p("vae", "v.safetensors")];
-    const base = { prompt: "x", negativePrompt: "", seed: 1, steps: 25, cfg: 3, sampler: "euler", scheduler: "simple", count: 1, width: 1024, height: 1024, resolution: 0,
+    const base = { prompt: "x", negativePrompt: "", seed: 1, steps: 25, cfg: 3, sampler: "euler", scheduler: "simple", count: 1, width: 1024, height: 1024,
       apgNormThreshold: 5, apgMomentum: 0, frescaLow: 1, frescaCutoff: 20 };
     const plain = fill(t, parts, [], base);
     expect(Object.keys(plain)).not.toContain("apg");
@@ -813,9 +813,12 @@ describe("recipes", () => {
       { role: "diffusion", slot: null, file: "q.safetensors", added: false },
       { role: "text_encoder", slot: "qwen3vl_8b", file: "vl.safetensors", added: false },
       { role: "vae", slot: null, file: "v.safetensors", added: false },
-    ], [], { negativePrompt: "", ...starter.defaults, prompt: "x", count: 2, seed: 1, image: "lyrica-image.png", reference1: "lyrica-ref.png", seen: 1 });
+    ], [], { negativePrompt: "", ...starter.defaults, prompt: "x", count: 2, seed: 1, image: "lyrica-image.png", reference1: "lyrica-ref.png", seen: 1, editSize: 3.5 });
     expect(qi21.load_clip).toEqual({ class_type: "CLIPLoader", inputs: { clip_name: "vl.safetensors", type: "qwen_image" } });
-    expect(qi21.encode!.inputs).toMatchObject({ "images.image_1": ["seen", 0], "images.image_2": ["ref1", 0], resolution: 1024 });
+    expect(qi21.encode!.inputs).toMatchObject({ "images.image_1": ["sized", 0], "images.image_2": ["ref1_sized", 0], resolution: 0 });
+    // The photo keeps the size the job worked out for it; a reference is scaled to a megapixel.
+    expect(qi21.sized!.inputs).toMatchObject({ image: ["load", 0], megapixels: 3.5, resolution_steps: 32 });
+    expect(qi21.ref1_sized!.inputs).toMatchObject({ image: ["ref1", 0], megapixels: 1 });
     expect(qi21.encode!.inputs).not.toHaveProperty("images.image_3");
     expect(qi21.sigmas!.inputs.sigmas).toMatch(/^1\.0, .*, 0$/);
     expect(qi21.batch!.inputs).toEqual({ samples: ["encode", 2], amount: 2 });
@@ -823,24 +826,28 @@ describe("recipes", () => {
     expect(qi21.save!.inputs.images).toEqual(["decode", 0]);
     expect(Object.keys(qi21)).not.toContain("inpaint");
     expect(JSON.stringify(qi21)).not.toContain("$");
-    // A masked edit goes through LanPaint at about a megapixel, and only the masked part goes back into the original.
-    const qi21Masked = fill(TEMPLATES.get("qwen-image-2.1")!, qi21Parts, [], { negativePrompt: "", ...starter.defaults, prompt: "x", count: 2, seed: 1, image: "lyrica-image.png", mask: "lyrica-mask.png", seen: 1 });
+    // A masked edit goes through LanPaint on the part of the image around the mask, and only the masked part goes back into the original.
+    const qi21Masked = fill(TEMPLATES.get("qwen-image-2.1")!, qi21Parts, [], { negativePrompt: "", ...starter.defaults, prompt: "x", count: 2, seed: 1, image: "lyrica-image.png", mask: "lyrica-mask.png", seen: 1, maskMegapixels: 1.5, editSize: 3.5 });
     // The mask grows a little, so the old outline at its edge is redrawn too.
     expect(qi21Masked.grown!.inputs).toMatchObject({ mask: ["mask", 0], expand: 24 });
-    expect(qi21Masked.masked!.inputs).toMatchObject({ image: ["fit", 0], mask: ["grown", 0] });
+    expect(qi21Masked.masked!.inputs).toMatchObject({ image: ["crop", 2], mask: ["crop", 1] });
+    expect(qi21Masked.crop!.inputs).toEqual({ image: ["load", 0], mask: ["grown", 0], megapixels: 1.5 });
     expect(qi21Masked.batch!.inputs.samples).toEqual(["masked", 0]);
     expect(qi21Masked.inpaint!.class_type).toBe("LanPaint_SamplerCustomAdvanced");
     expect(qi21Masked.inpaint!.inputs).toMatchObject({ guider: ["guider", 0], sigmas: ["sigmas", 0], latent_image: ["batch", 0] });
-    expect(qi21Masked.merged!.inputs).toMatchObject({ blend_overlap: 31, samples: ["inpaint", 0], image: ["originals", 0], mask: ["grown", 0] });
+    expect(qi21Masked.merged!.inputs).toMatchObject({ blend_overlap: 31, samples: ["inpaint", 0], image: ["originals", 0], mask: ["crop", 1] });
+    expect(qi21Masked.pasted!.inputs).toMatchObject({ destination: ["whole", 0], source: ["merged", 0], x: ["crop", 3], y: ["crop", 4] });
     // The merge keeps as many images as the original has, so a batch repeats it.
-    expect(qi21Masked.originals!.inputs).toEqual({ image: ["load", 0], amount: 2 });
-    expect(qi21Masked.save!.inputs.images).toEqual(["merged", 0]);
-    expect(qi21Masked.encode!.inputs["images.image_1"]).toEqual(["seen", 0]);
+    expect(qi21Masked.originals!.inputs).toEqual({ image: ["crop", 0], amount: 2 });
+    expect(qi21Masked.whole!.inputs).toEqual({ image: ["load", 0], amount: 2 });
+    expect(qi21Masked.save!.inputs.images).toEqual(["pasted", 0]);
+    expect(qi21Masked.encode!.inputs["images.image_1"]).toEqual(["shown", 0]);
+    expect(Object.keys(qi21Masked)).not.toContain("sized");
     expect(JSON.stringify(qi21Masked)).not.toContain("$");
     // Replacing the masked part: the encoder doesn't see the image, so the old object's shape doesn't come back.
-    const qi21Replace = fill(TEMPLATES.get("qwen-image-2.1")!, qi21Parts, [], { negativePrompt: "", ...starter.defaults, prompt: "x", count: 1, seed: 1, image: "lyrica-image.png", mask: "lyrica-mask.png" });
+    const qi21Replace = fill(TEMPLATES.get("qwen-image-2.1")!, qi21Parts, [], { negativePrompt: "", ...starter.defaults, prompt: "x", count: 1, seed: 1, image: "lyrica-image.png", mask: "lyrica-mask.png", maskMegapixels: 1.5 });
     expect(qi21Replace.encode!.inputs).not.toHaveProperty("images.image_1");
-    expect(qi21Replace.masked!.inputs.image).toEqual(["fit", 0]);
+    expect(qi21Replace.masked!.inputs.image).toEqual(["crop", 2]);
 
     // P-H3-Image: an edit at the image's own shape, scaled to 4 MP, with references after it; a create on the recipe's canvas
     // at its native 8 MP, past the 2048 other templates stop at.

@@ -58,6 +58,7 @@ COPY host/comfyui/extra_model_paths.yaml /opt/comfyui/extra_model_paths.yaml
 COPY host/comfyui/websocket_video_save.py /opt/comfyui/custom_nodes/websocket_video_save.py
 COPY host/comfyui/video_frames.py /opt/comfyui/custom_nodes/video_frames.py
 COPY host/comfyui/clip_chain.py /opt/comfyui/custom_nodes/clip_chain.py
+COPY host/comfyui/mask_crop.py /opt/comfyui/custom_nodes/mask_crop.py
 COPY host/comfyui/gate.py /opt/gate.py
 # /status is a volume gate.py writes to; a new volume takes this folder's owner.
 # The SeedVR2 node's upscaler creates models/SEEDVR2 under ComfyUI's models

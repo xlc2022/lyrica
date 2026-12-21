@@ -46,7 +46,6 @@
     "frescaLow": 1,
     "frescaCutoff": 8,
     "width": 2048,
-    "height": 2048,
-    "resolution": 1024
+    "height": 2048
   }
 }
