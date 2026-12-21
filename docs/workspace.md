@@ -192,8 +192,9 @@ existed before became general machines at Ask.
   `__pycache__` and a few more), the `rm` is plain (no wrapper in front)
   and comes before any other work on the line, and a line that `cd`s to a
   written folder joins every step with `&&` alone. Then the sandbox checks
-  each folder before anyone is asked (`regenerable`): a real folder, not a
-  link, inside the thread's folder (`/workspace` or its worktree root) and
+  each folder before anyone is asked (`regenerable`): read without its
+  trailing slashes, a real folder, not a link (`rm -rf link/` would empty
+  the folder it points to), inside the thread's folder (`/workspace` or its worktree root) and
   outside `.lyrica-saved`, with no `.git` of its own, in a git checkout
   that ignores it and tracks nothing in it; a folder that isn't there
   passes when its parent is. Anything else, or a check that fails, keeps
