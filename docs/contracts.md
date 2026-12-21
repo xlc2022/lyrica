@@ -1407,7 +1407,7 @@ openThreadSession({ thread, models, cwd, extensions, settings?, task?: () => Tas
 // deltas and message_end: numbers only, a delta's text measured by its length; sent when what it shows changes and at most every 500 ms
 // otherwise, null when the request ends. Also turns on modelRuntimeFor's `live`.
 interface ThreadSession { session; runtime; chat: { offeringId }; prepare(opts?: { thinking?; retry?; deferRecord? }): Promise<Resolution>; dispose() }
-interface ContextMeter { report(): ContextInfo | undefined; contextLines(): string; pending?: { summary }; onProgress?(): void; spent?(): number }   // LyricaOptions.meter; onProgress runs after each request that goes on with tools; spent is the thread's tokens so far (Models.usage), shown on the context status line
+interface ContextMeter { report(): ContextInfo | undefined; contextLines(): string; pending?: { summary }; onProgress?(): void; spent?(): number }   // LyricaOptions.meter; onProgress runs after each request that goes on with tools; spent is the thread's tokens so far (Models.usage), shown on the context status line (alone before the session's first measurement) and passed to each sandbox command as LYRICA_TOKENS_USED (ThreadTools.tokensUsed)
 ```
 
 - A hosted turn compares its saved `conversationRoute` immediately before
@@ -2139,7 +2139,10 @@ interface ContextMeter { report(): ContextInfo | undefined; contextLines(): stri
     machines?(), allowedInThread?(machine, command), proxmox?(machine, action, vm?),
     mcpServers?(), toolAllowedInThread?(server, tool), mcpBypass?(server), approve?, browser?(), setMode?,
     proposePlan?(PlanRequest), recordChange?(NewChange), sameFile?(path, inserts?), madeFiles?(paths), commandStarted?(since), madeDuring?(since, until), fileNotes?(),
-    startJob?(command, machine?, timeoutS?, { name?, call? }), jobs?(), jobOutput?(id), stopJob?(id), keepOutput?(…) }`.
+    startJob?(command, machine?, timeoutS?, { name?, call? }), jobs?(), jobOutput?(id), stopJob?(id), keepOutput?(…), tokensUsed?() }`.
+    `tokensUsed()` (lyricad: the meter's `spent`) is read as each sandbox `bash` call starts and goes to the target's
+    `bash.exec` as `vars: { LYRICA_TOKENS_USED }`, which the sandbox sets inside it (`Sandbox.run`'s `vars`, `start`'s
+    `extra`); Pi's `env` option is never passed on, and machines ignore `vars`.
     `sameFile(path, inserts)` runs in `tool_call` for a sandbox `write` or `edit`
     (`inserts` when `insertsOnly`: every replacement of the edit keeps its
     old text whole at the start or end of the new), and for each file a sandbox `bash` plainly writes (`writtenFiles`),

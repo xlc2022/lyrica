@@ -1126,7 +1126,10 @@ turn.
 - the tokens that the thread used until now, as its Tokens popover counts
   them
 
-Thus the agent can say what a change cost.
+A session's first turn has no measurement yet, so its line holds only the
+tokens. The line is taken when the turn starts. Each sandbox command also
+gets the count at its own start, as `LYRICA_TOKENS_USED`. Thus the agent can
+say what a change cost, also in the turn that made the change.
 
 **When the agent is told to compact.**
 
