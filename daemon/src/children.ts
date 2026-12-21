@@ -125,6 +125,12 @@ export class ChildThreads implements ThreadsHost {
    * stored without joining its turn; `late`: those of them that reported, which wake it again after.
    */
   private readonly parentWakes = new Map<string, { userId: string; pool: Pool; parent: string; children: Set<string>; running: boolean; at: number; timer?: NodeJS.Timeout; unseen: Set<string>; late: Set<string> }>();
+  /**
+   * A parent's last message to each child that the child hasn't answered yet, by `user/pool/child`: the parent's turn it was
+   * sent in, and how many of the parent's turns had carried the person's words by then. Anything the child sends its parent
+   * (a report, an update, an error) clears it. In memory only.
+   */
+  private readonly unanswered = new Map<string, { turn: number; person: number }>();
   /** Turns a child-woken parent started in each child since the person last wrote in either, by `user/pool/child`. */
   private readonly rounds = new Map<string, number>();
   /** Projects whose last turn was stopped, by `user/pool/project`: the idle watch leaves them alone until a turn there ends otherwise. */
@@ -349,6 +355,9 @@ export class ChildThreads implements ThreadsHost {
     }
     try {
       this.task(userId, parent.pool, child.id);
+      // Its task is a message it owes an answer to, as a parent's message is.
+      const at = this.o.host().get(userId, parent.pool, parent.threadId);
+      this.unanswered.set(`${userId}/${parent.pool}/${child.id}`, { turn: at.turns, person: at.personTurns });
       await this.o.host().get(userId, parent.pool, child.id).send(first, { fromParent: parent.threadId });
     } catch (err) {
       this.tasked.delete(`${userId}/${parent.pool}/${child.id}`);
@@ -443,9 +452,19 @@ export class ChildThreads implements ThreadsHost {
     }
     if (this.o.paused?.(userId, from.pool, target.parent)) throw new Error("this project is paused; its threads take no messages until the person resumes it");
     if (target.queued) throw new Error(`[t:${to}] is queued and hasn't started; it starts when another thread finishes`);
-    this.o.messaged?.(userId, from.pool, from.threadId, to);
     const host = this.o.host();
     const key = `${userId}/${from.pool}/${to}`;
+    // Nothing changed for a child that hasn't answered a message from an earlier turn, with no word from the person since:
+    // another would only repeat it. Several messages in one turn still go (a long one sent in parts), and so does any
+    // after the person wrote here, or that forwards their words.
+    const parent = host.get(userId, from.pool, from.threadId);
+    const turn = !sibling && task ? { turn: parent.turns, person: parent.personTurns } : undefined;
+    const sent = this.unanswered.get(key);
+    if (turn && opts.request === undefined && sent && sent.turn !== turn.turn && sent.person === turn.person) {
+      throw new Error(`[t:${to}] hasn't answered your last message, from an earlier turn, and neither it nor the person has said anything since, so nothing changed for it: send it nothing now. Its report wakes you.`);
+    }
+    this.o.messaged?.(userId, from.pool, from.threadId, to);
+    if (turn) this.unanswered.set(key, turn);
     // Only the person answers what a thread waits on a card for: another thread's message is kept for later and starts nothing, so its yes can't stand in for theirs.
     // The person's latest words, forwarded and checked, answer a question card as their words typed in the thread do.
     // A permission card still takes their tap: a quote can't say which call it allows.
@@ -479,7 +498,13 @@ export class ChildThreads implements ThreadsHost {
       this.wakeWaiting(userId);
       return this.waiting.has(key) ? "queued" : "started";
     }
-    await host.get(userId, from.pool, to).send(text, sibling ? { fromThread: from.threadId } : { fromParent: from.threadId });
+    try {
+      await host.get(userId, from.pool, to).send(text, sibling ? { fromThread: from.threadId } : { fromParent: from.threadId });
+    } catch (err) {
+      // It never reached the child, so the child owes it no answer.
+      if (turn) { if (sent) this.unanswered.set(key, sent); else this.unanswered.delete(key); }
+      throw err;
+    }
     return busy ? "running" : "started";
   }
 
@@ -1310,7 +1335,7 @@ export class ChildThreads implements ThreadsHost {
 
   /** Drops the records of forgotten threads, and of the children they kept, which are threads of their own now. */
   forget(userId: string, pool: Pool, threads: string[]): void {
-    for (const t of threads) { this.parentWakes.delete(`${userId}/${pool}/${t}`); this.waiting.delete(`${userId}/${pool}/${t}`); this.rounds.delete(`${userId}/${pool}/${t}`); this.reports.delete(`${userId}/${pool}/${t}`); this.tasked.delete(`${userId}/${pool}/${t}`); this.noticed.delete(`${userId}/${pool}/${t}`); this.idleWakes.delete(`${userId}/${pool}/${t}`); this.stoppedProjects.delete(`${userId}/${pool}/${t}`); }
+    for (const t of threads) { this.parentWakes.delete(`${userId}/${pool}/${t}`); this.waiting.delete(`${userId}/${pool}/${t}`); this.rounds.delete(`${userId}/${pool}/${t}`); this.unanswered.delete(`${userId}/${pool}/${t}`); this.reports.delete(`${userId}/${pool}/${t}`); this.tasked.delete(`${userId}/${pool}/${t}`); this.noticed.delete(`${userId}/${pool}/${t}`); this.idleWakes.delete(`${userId}/${pool}/${t}`); this.stoppedProjects.delete(`${userId}/${pool}/${t}`); }
     this.db(userId, (db) => db.prepare("DELETE FROM child_threads WHERE pool = @pool AND (thread IN (SELECT value FROM json_each(@t)) OR parent IN (SELECT value FROM json_each(@t)))")
       .run({ pool, t: JSON.stringify(threads) }));
   }
@@ -1400,6 +1425,7 @@ export class ChildThreads implements ThreadsHost {
     const running = this.parentWakes.get(`${userId}/${pool}/${parent}`);
     const joinRunning = wake === "now" && !!running?.running;
     if (running?.running && !joinRunning) running.unseen.add(child);
+    this.unanswered.delete(`${userId}/${pool}/${child}`);
     const details = { childDelivery: true, joinRunning, status, threads: [child], id: randomBytes(8).toString("hex") };
     try {
       this.o.delegation.deliver(ref, content, details);
@@ -1408,8 +1434,11 @@ export class ChildThreads implements ThreadsHost {
     } catch { /* locked */ }
   }
 
-  /** A rewind of `parent` undid what it told `children`: a wake waiting for their notices, which went with it, is dropped. */
+  /** A rewind of `parent` undid what it told `children`: a wake waiting for their notices, which went with it, is dropped, and they owe it no answer. */
   dropWakes(userId: string, pool: Pool, parent: string, children: Iterable<string>): void {
+    children = [...children];
+    // What the removed turns told them went with them too.
+    for (const c of children) this.unanswered.delete(`${userId}/${pool}/${c}`);
     const key = `${userId}/${pool}/${parent}`;
     const wake = this.parentWakes.get(key);
     if (!wake || wake.running) return;

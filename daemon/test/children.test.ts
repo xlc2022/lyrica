@@ -914,6 +914,26 @@ describe("child notices waking a parent", () => {
     answer.release();
   });
 
+  it("a parent's later turn can't message a child that hasn't answered it when neither it nor the person said anything since", async () => {
+    const { parent, child, say, path, messages } = await setup();
+    const a = held({ text: "A done." });
+    parent.push(start("A", "Plan bed A."), { text: "Started A." });
+    child.push(a.first);
+    const idA = toolEnd(await say("start A"))!.threads![0]!.id;
+    await a.busy;
+    // The person wrote again: a message to A goes, though A hasn't answered its task yet. B asks its parent something, which wakes it.
+    parent.push({ tools: [start("B", "Plan bed B.").tools![0]!, { name: "threads", args: { action: "message", id: idA, text: "Use tulips." } }] }, { text: "Started B." });
+    child.push({ tools: [{ name: "threads", args: { action: "message", to: "parent", text: "Which soil?", question: true } }] }, { text: "B waits." });
+    const second = await say("start B, and tell A to use tulips");
+    expect(second.filter((e) => e.type === "tool_end").map((e) => (e as { isError: boolean }).isError)).toEqual([false, false]);
+    // The wake is B's: A still owes an answer and the person said nothing, so a nudge to A is refused; B's answer goes.
+    parent.push({ tools: [{ name: "threads", args: { action: "message", id: idA, text: "Anything yet?" } }] }, { text: "Waiting on A." });
+    const woke = await until(() => messages(path), (m) => m.some((x) => x.role === "assistant" && x.parts.some((p) => p.type === "text" && p.text === "Waiting on A.")));
+    const nudge = woke.flatMap((m) => m.parts).filter((p) => p.type === "tool").at(-1);
+    expect(nudge).toMatchObject({ name: "threads", isError: true, result: expect.stringContaining("hasn't answered your last message") });
+    a.release();
+  });
+
   it("coalesces three questions and the final report into one running parent turn", async () => {
     const { ada, parent, child, say, childPath, path, messages, stream, idleParent } = await setup();
     const turn = held({ text: "Ready." });

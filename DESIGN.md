@@ -813,6 +813,11 @@ child thread and speaks in it as in any thread.
   maximum of three rounds. After that, the harness only saves the reply,
   until the person writes in one of the two threads. Thus two threads
   cannot keep each other in operation.
+- A parent sends nothing more to a child that has not answered its last
+  message, from an earlier turn, until the child sends something or the
+  person writes in the parent (2026-12-21, after parents kept messaging
+  threads the person had already answered). The harness refuses it, so
+  the rule does not depend on the model.
 - If the limit of concurrent children is full, the harness saves a message
   to an idle child. The child wakes when a slot becomes free.
 - The tool tells the agent which of these cases occurred.
@@ -2531,6 +2536,9 @@ events, batched across threads:
 - The look is kept in the project chat as a short entry, without a turn.
   The entry says which threads the look was about and why, and who was told
   what. It never contains the quoted words.
+- A look that told no thread and raised nothing is not kept (2026-12-21).
+  It changed nothing, and its entry only repeated what the threads had
+  posted.
 - Only a raise starts a turn of the project chat, on the model of the chat,
   with that entry and the raised line.
 
