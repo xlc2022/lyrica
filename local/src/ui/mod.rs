@@ -32,11 +32,12 @@ use crate::theme;
 use crate::tls::Identity;
 use widgets as w;
 
-/// How long Lock and Quit wait for the hosts to forget, all of them together.
+/// How long Lock and Quit wait for the work to stop, and then for the hosts to forget, all of them together.
 const FORGET_FOR: Duration = Duration::from_secs(3);
 
-/// Stops `tasks` and waits until each has let go of its connection and the
-/// store, then runs `forgets` side by side, all within `deadline`.
+/// Stops `tasks` and waits, up to `deadline` in all, until each has let go
+/// of its connection and the store; then runs `forgets` side by side, up
+/// to `deadline` again (about twice it at worst).
 async fn teardown<F>(tasks: Vec<tokio::task::JoinHandle<()>>, forgets: impl IntoIterator<Item = F>, deadline: Duration)
 where
     F: std::future::Future<Output = anyhow::Result<()>>,
@@ -460,6 +461,7 @@ impl App {
             tasks.extend(s.translate.task.take());
             s.store.close();
             crate::tools::forget_scans();
+            crate::slots::forget();
             let hosts: Vec<Host> = s.hosts.values().map(|h| h.host.clone()).collect();
             drop(s);
             self.rt.block_on(teardown(tasks, hosts.into_iter().map(|h| async move { h.forget().await.map(|_| ()) }), FORGET_FOR));
@@ -724,21 +726,11 @@ pub fn nav(ui: &mut Ui, icon: Option<&str>, label: &str, on: bool) -> egui::Resp
         crate::icons::paint(ui, egui::Rect::from_min_size(egui::pos2(x, rect.center().y - 8.0), egui::Vec2::splat(16.0)), i, c.muted);
         x += 24.0;
     }
-    let galley = ui.painter().layout(
-        label.to_string(),
-        if on { theme::semibold(theme::BODY) } else { egui::FontId::proportional(theme::BODY) },
-        c.fg,
-        rect.right() - x - 24.0,
-    );
-    let row = galley.rows.first().map(|r| r.row.clone());
-    let galley = match row {
-        Some(_) if galley.rows.len() > 1 => ui.painter().layout_no_wrap(
-            format!("{}…", label.chars().take(28).collect::<String>()),
-            egui::FontId::proportional(theme::BODY),
-            c.fg,
-        ),
-        _ => galley,
-    };
+    // One line, cut with … at whatever width the sidebar is dragged to.
+    let font = if on { theme::semibold(theme::BODY) } else { egui::FontId::proportional(theme::BODY) };
+    let mut job = egui::text::LayoutJob::simple_singleline(label.to_string(), font, c.fg);
+    job.wrap = egui::text::TextWrapping::truncate_at_width(rect.right() - x - 24.0);
+    let galley = ui.painter().layout_job(job);
     ui.painter().galley(egui::pos2(x, rect.center().y - galley.size().y / 2.0), galley, c.fg);
     r
 }

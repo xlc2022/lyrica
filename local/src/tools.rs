@@ -48,6 +48,19 @@ pub struct Tools {
     /// images model that reads a picture's lines.
     pub image_translation: Option<ModelRef>,
     pub vision: Option<ModelRef>,
+    /// How the Look at images model is asked (refusal ablation, thinking).
+    pub vision_how: crate::agent::Plain,
+    /// The chat's own model sees pictures: `read` gives it the picture.
+    pub sees: bool,
+}
+
+/// Most pictures one `look` takes (the web's look takes 4 files).
+const MAX_LOOK: usize = 4;
+/// extension/src/vision.ts, `NO_VISION`.
+const NO_VISION: &str = "You can't see this image: your model has no vision and no vision model is set up to look for you. Don't describe it or say you checked it. Say you couldn't look.";
+
+fn is_picture(path: &str) -> bool {
+    mime(path).starts_with("image/")
 }
 
 /// How long a host keeps a reading (host/API.md, Koharu `read`).
@@ -108,7 +121,7 @@ impl Tools {
             ),
             tool(
                 "read",
-                "A text file, or lines of it.",
+                "A text file, or lines of it. A picture (PNG, JPEG, WebP, GIF) is shown to you, if your model sees pictures.",
                 json!({
                 "path": { "type": "string" },
                 "from": { "type": "integer", "description": "First line, from 1." },
@@ -138,6 +151,16 @@ impl Tools {
                 &["path", "old", "new"],
             ),
         ];
+        if self.vision.is_some() {
+            list.push(tool(
+                "look",
+                "Look at workspace pictures your model can't see: the Look at images model answers your question about them in words. At most 4 pictures (PNG, JPEG, WebP or GIF). Ask exactly what you need, such as \"describe this photo\" or \"read all the text\".",
+                json!({
+                "paths": { "type": "array", "items": { "type": "string" }, "maxItems": MAX_LOOK, "description": "The pictures, at most 4." },
+                "question": { "type": "string", "description": "What you need to know about them." } }),
+                &["paths", "question"],
+            ));
+        }
         if self.can_run {
             list.push(tool("run", "Runs a shell command on a copy of a workspace folder, with no network, for at most 2 minutes. Files it makes or changes are saved back.", json!({
                 "command": { "type": "string" },
@@ -189,7 +212,14 @@ impl Tools {
         };
         match name {
             "list" => self.list(&args).map(Output::from),
-            "read" => self.read(&args).map(Output::from),
+            "read" => {
+                let path = s(&args, "path")?;
+                if is_picture(path) {
+                    return self.read_picture(path);
+                }
+                self.read(&args).map(Output::from)
+            }
+            "look" => self.look(&args).await.map(Output::from),
             "search" => self.search(&args).map(Output::from),
             "write" => {
                 let path = s(&args, "path")?;
@@ -202,7 +232,16 @@ impl Tools {
             "image" => self.image(&args, events).await,
             "read_text" if self.image_translation.is_some() => self.read_text(&args).await.map(Output::from),
             "translate" if self.image_translation.is_some() => self.translate(&args).await,
-            _ => bail!("No tool named {name}."),
+            _ => {
+                let have: Vec<String> = self
+                    .schema()
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .filter_map(|t| t["function"]["name"].as_str().map(String::from))
+                    .collect();
+                bail!("There is no {name} tool. Your tools: {}.", have.join(", "))
+            }
         }
     }
 
@@ -224,6 +263,52 @@ impl Tools {
             out.push(format!("… and {} more", files.len() - LIST_MAX));
         }
         Ok(out.join("\n"))
+    }
+
+    /// `read` on a picture: shown to a model that sees, else a pointer to
+    /// `look` (the web's read does the same, extension/src/vision.ts).
+    fn read_picture(&self, path: &str) -> Result<Output> {
+        if !self.store.state().files.contains_key(path) {
+            bail!("No file {path}");
+        }
+        if self.sees {
+            return Ok(Output { text: format!("{path} is shown below."), images: vec![path.to_string()] });
+        }
+        if self.vision.is_some() {
+            bail!("You can't see {path} yourself: ask look about it.");
+        }
+        bail!("{NO_VISION}")
+    }
+
+    /// The web's look: the Look at images model answers a question about
+    /// pictures in words.
+    async fn look(&self, args: &Value) -> Result<String> {
+        use base64::Engine;
+        let question = s(args, "question")?.trim();
+        if question.is_empty() {
+            bail!("Say what you need to know about them.");
+        }
+        let mut paths: Vec<&str> = args["paths"].as_array().into_iter().flatten().filter_map(|p| p.as_str()).collect();
+        paths.dedup();
+        if paths.is_empty() {
+            bail!("Give paths.");
+        }
+        if paths.len() > MAX_LOOK {
+            bail!("Give at most {MAX_LOOK} paths.");
+        }
+        let (h, m) = self.pick(self.vision.as_ref(), "vision")?;
+        let mut content = vec![json!({ "type": "text", "text": question })];
+        for p in paths {
+            if !is_picture(p) {
+                bail!("{p} isn't a picture.");
+            }
+            let bytes = self.store.read_file(p)?;
+            let b64 = zeroize::Zeroizing::new(base64::engine::general_purpose::STANDARD.encode(&*bytes));
+            content.push(json!({ "type": "text", "text": p }));
+            content.push(json!({ "type": "image_url", "image_url": { "url": format!("data:{};base64,{}", mime(p), b64.as_str()) } }));
+        }
+        let answer = crate::agent::answer(&h, &m, json!([{ "role": "user", "content": content }]), &self.vision_how, &token()).await?;
+        Ok(answer.trim().to_string())
     }
 
     fn read(&self, args: &Value) -> Result<String> {
@@ -404,14 +489,7 @@ impl Tools {
                     let msg = json!([{ "role": "user", "content": [
                         { "type": "text", "text": "Write out the text in this image exactly. Answer with the text only." },
                         { "type": "image_url", "image_url": { "url": format!("data:image/png;base64,{crop}") } } ] }]);
-                    let mut t = String::new();
-                    h.chat(json!({ "model": m, "messages": msg }), &token(), |d| {
-                        if let crate::host::Delta::Text(x) = d {
-                            t.push_str(&x);
-                        }
-                    })
-                    .await?;
-                    t.trim().to_string()
+                    crate::agent::answer(h, m, msg, &self.vision_how, &token()).await?.trim().to_string()
                 }
                 _ => String::new(),
             };
@@ -565,6 +643,8 @@ mod tests {
             image_edits: None,
             image_translation: None,
             vision: None,
+            vision_how: Default::default(),
+            sees: false,
         };
         (dir, t)
     }
