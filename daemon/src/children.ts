@@ -1508,7 +1508,7 @@ export class ChildThreads implements ThreadsHost {
   }
 
   private row(userId: string, pool: Pool, thread: string): Row | undefined {
-    return this.rows(userId).find((r) => r.pool === pool && r.thread === thread);
+    return this.db(userId, (db) => db.prepare("SELECT * FROM child_threads WHERE pool = ? AND thread = ?").get(pool, thread)) as Row | undefined;
   }
 
   /** Child threads with updates the user hasn't seen, or waiting on them. */
