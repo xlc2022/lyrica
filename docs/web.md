@@ -787,10 +787,13 @@ or `…/panel/t/<pool>/<project-thread>/threads`. A project's threads list is
   a muted endpoint name after each model, truncating the endpoint first.
   `ModelLabel.tsx` shares that display. A model shows by `shortModel`: a
   local model's ID is often its file's path, so the file's name without its
-  extension ("Qwen3.8-27B-UD-Q4_K_M"), with the whole ID as the tooltip; the
-  thread header's chip, a reply's header line, the Backend card and the
-  thread drawer's selects (the select's tooltip holds the chosen model's
-  whole ID) all use it.
+  folders, extension or shard suffix, dashes as spaces, then its
+  quantisation ("Qwen3.8 27B · UD-Q4_K_M"), with the whole ID as the
+  tooltip; `shortLabel` does the same for a `[shared.]<endpoint>/<model>`
+  label and adds the endpoint. The thread header's chip, a reply's header
+  line, the Backend card, the Tokens popover, Clean up, an endpoint's model
+  list, Text models copies and the thread drawer's selects (the select's
+  tooltip holds the chosen model's whole ID) all use it.
   `…/settings/profiles` remains a redirect to Tasks.
   Text models (`src/TextModels.tsx`, its pure parts in `src/library.ts`)
   reads the whole library (`GET …/library/text`, 200 a request) and filters

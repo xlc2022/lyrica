@@ -1308,7 +1308,8 @@ test("a host card has one facts line and Pause, Edit and ⋯; Edit opens a drawe
   // Its model list names a recipe by its name, its ID in the tooltip.
   await card.getByRole("button", { name: "2 models" }).click();
   const models = card.getByRole("list", { name: "box models" }).locator(".model-name");
-  await expect(models).toHaveText(["qwen.gguf", "Z-Image Turbo"]);
+  await expect(models).toHaveText(["qwen", "Z-Image Turbo"]);
+  await expect(models.nth(0)).toHaveAttribute("title", "qwen.gguf");
   await expect(models.nth(1)).toHaveAttribute("title", "recipe/28b4fe9a");
   await card.getByRole("button", { name: "2 models" }).click();
   await card.getByRole("button", { name: "Edit" }).click();
@@ -1523,7 +1524,7 @@ test("a host's System RAM: off until set in its drawer, then a block on its card
   expect(asked).toEqual([{ method: "PUT", path: "/host/v1/memory", body: { systemRam: 48 * GB } }]);
   const ram = card.locator("[data-ram]");
   await expect(ram.locator(".gpu-line")).toHaveText("System RAM18.0 / 48 GB");
-  await expect(ram).toContainText("Big-MoE-Q6_K (18.0 GB)");
+  await expect(ram).toContainText("Big MoE · Q6_K (18.0 GB)");
   await expect(ram).toContainText("llama.cpp · Edit");
   await expect(page.locator(".legend")).toContainText("In system RAM");
   await shot("card");
@@ -1624,7 +1625,7 @@ test("a host's API access: its card names the served model, and that model's Pin
   });
   await page.goto(`/#/u/${userId}/models/hosts`);
   const card = page.locator("article.host[data-endpoint=ep-box]");
-  await expect(card).toContainText("API accessBig-MoE-Q6_K");
+  await expect(card).toContainText("API accessBig MoE · Q6_K");
   await card.scrollIntoViewIfNeeded();
   await shot("card");
 
@@ -3951,7 +3952,7 @@ test("Status shows each model host's state and its GPUs, and refreshes itself wh
   const box = hosts.locator(".status-host").filter({ hasText: "box" });
   await expect(box.locator(".status-word")).toHaveText("Online");
   await expect(box.locator(".gpu-line")).toHaveText(["GPU 0 · Fixture GPU13.0 / 16 GB", "CPU8 cores · 16 threads · 64 GB RAM"]);
-  await expect(box).toContainText("Fixture-27B-Q4_K_M (loaded)");
+  await expect(box).toContainText("Fixture 27B · Q4_K_M (loaded)");
   // An image model shows its recipe's name, not its recipe ID.
   await expect(box).toContainText("Fixture Image (loaded)");
   await expect(box).not.toContainText("recipe:");
@@ -4842,7 +4843,8 @@ test("a model display name follows its copy and the relationship stays inside de
     if (name && process.env.SCREENSHOTS) await page.screenshot({ path: `${process.env.SCREENSHOTS}/rename-${page.viewportSize()!.width}.png`, scale: "css" });
     await dialog.getByRole("button", { name: "Save" }).click();
     await expect(row.locator(".lrow-main")).toContainText(name || original);
-    await expect(row.locator(".copy")).toContainText(modelId);
+    await expect(row.locator(".copy .model-name")).toHaveText("Qwen3.6 35B A3B HauhauCS Aggressive · Q8_K_P");
+    await expect(row.locator(".copy .model-name")).toHaveAttribute("title", modelId);
   };
   await rename("Qwen 3.6 35B · HauhauCS");
   await noHorizontalScroll(page);
@@ -4861,7 +4863,7 @@ test("the host dashboard renames a loaded model without reloading it", async ({ 
     return route.fulfill({ json: { ok: true } });
   });
   await page.goto("https://host.test/#text");
-  await page.getByRole("button", { name: "More for qwen-3ref" }).click();
+  await page.getByRole("button", { name: "More for qwen 3ref" }).click();
   await page.getByRole("menuitem", { name: "Rename…" }).click();
   const drawer = page.getByRole("dialog", { name: "Rename model" });
   await expect(drawer).toContainText(id);
