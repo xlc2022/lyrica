@@ -238,7 +238,7 @@ pub async fn read_aloud(voice: Voice, markdown: String) -> Result<()> {
 async fn play(pcm: Arc<Mutex<Pcm>>) -> Result<()> {
     use pulseaudio::AsPlaybackSource;
     use pulseaudio::protocol;
-    let none = || anyhow::anyhow!("No sound server to play on.");
+    let none = || anyhow::anyhow!("No sound server found. Start PipeWire or PulseAudio, then press Read aloud again.");
     let socket = pulseaudio::socket_path_from_env().ok_or_else(none)?;
     let socket = std::os::unix::net::UnixStream::connect(socket).map_err(|_| none())?;
     let client = pulseaudio::Client::new_unix(c"Lyrica Local", socket, crate::sound_cookie()).map_err(|_| none())?;
