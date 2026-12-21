@@ -618,7 +618,7 @@ test("a run card's Notifications row opens the card in place and takes the passw
   const res = await ran;
   expect(res.status()).toBe(200);
   expect((await res.json() as { job: string }).job).toBe("j-fixture");
-  // Run closes the question (daemon/src/routes.ts), and the card's change reloads the list, so the row goes.
+  // Run closes the question (daemon/src/routes/conversation.ts), and the card's change reloads the list, so the row goes.
   await expect(row).toHaveCount(0);
 });
 

@@ -308,7 +308,7 @@ describe("tone notes", () => {
     // Every reader of a thread (the agent's context, sleep, recall, search, export, the web UI) reads entries, which never hold a
     // note; the notes' own table is read in one place.
     const readers = execFileSync("git", ["grep", "-l", "-E", "\\.tones\\(", "--", "core/src", "daemon/src", "extension/src", "web/src"], { cwd: join(import.meta.dirname, "..", ".."), encoding: "utf8" });
-    expect(readers.trim().split("\n")).toEqual(["daemon/src/routes.ts", "daemon/src/speech.ts"]);
+    expect(readers.trim().split("\n")).toEqual(["daemon/src/routes/speech.ts", "daemon/src/speech.ts"]);
   });
 
   it("puts a note's mark at the end of its line, so headings and lists still read, and takes it out again", () => {
