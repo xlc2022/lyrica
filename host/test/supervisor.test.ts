@@ -3,17 +3,10 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, wr
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
+import { until } from "../../core/test/tools.ts";
 
 const python = spawnSync("python3", ["--version"]).status === 0;
 const SUPERVISOR = new URL("../vllm/supervisor.py", import.meta.url).pathname;
-
-async function until(check: () => boolean, ms = 10_000) {
-  const end = Date.now() + ms;
-  while (!check()) {
-    if (Date.now() > end) throw new Error("timed out");
-    await new Promise((r) => setTimeout(r, 100));
-  }
-}
 
 describe.skipIf(!python)("the vLLM supervisor", () => {
   it("starts a server per model on its GPUs, side by side, from the state file", async () => {

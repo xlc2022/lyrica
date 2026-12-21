@@ -1,6 +1,10 @@
 import { describe, expect, it } from "vitest";
-import type { CallInfo, PaceInfo } from "../src/api.ts";
+import type { CallInfo, PaceInfo, ProjectOverview, ThreadUsage, AdminStatus, AdminStatusReset } from "../src/api.ts";
 import { factsWindow, MODEL_FACTS_MAX_MS, MODEL_FACTS_WINDOW_MS, modelFacts } from "../src/model-facts.ts";
+import { apiRoutes } from "../src/routes.ts";
+import { match, statusOf, type Request } from "../src/http.ts";
+import { Lyricad } from "../src/lyricad.ts";
+import { runtime, ARGON2, KDF_ITER } from "./helpers.ts";
 
 // Synthetic rows only: no text of any real conversation, and nothing copied from real data.
 const NOW = Date.UTC(2026, 9, 25, 12, 0, 0);
@@ -218,4 +222,137 @@ describe("model facts for the last 24 hours", () => {
     expect(r.models).toHaveLength(60);
     expect(r.models.reduce((n, m) => n + m.calls, 0)).toBe(120);
   });
+});
+
+// Real route handlers, sessions and encrypted stores; no sockets or model requests.
+describe("spend-share routes", () => {
+  it("uses the same durable total in usage and overview, sorts thread shares, and filters calls by project and pool", async () => {
+    const rt = await runtime();
+    const d = new Lyricad({ home: rt.home, port: 0, selfTest: false, log: () => {}, argon2: { memoryCost: 1024, timeCost: 1, parallelism: 1 }, kdfIter: 1 });
+    await d.unlock("passphrase");
+    try {
+      await d.services!.users.authenticate("ada", "pw");
+      await d.services!.users.authenticate("sam", "pw2");
+      const cookie = d.sessions.login(undefined, rt.ada.id, () => false).id;
+      const other = d.sessions.login(undefined, rt.sam.id, () => false).id;
+      const routes = apiRoutes(d);
+      const request = async <T>(path: string, session: string | undefined = cookie) => {
+        const url = new URL(path, "http://localhost");
+        const found = match(routes, "GET", url.pathname);
+        if (!found || found === "method") throw new Error("route not found");
+        const req = { params: found.params, query: url.searchParams, cookie: session } as Request;
+        try { return { status: 200, body: await found.route.handler(req) as T }; }
+        catch (err) { return { status: statusOf(err), body: undefined }; }
+      };
+      const view = d.services!.memory.openThreadView(rt.ada.id, "general");
+      const project = view.own.createThread({ interface: "web", title: "Usage project", project: true });
+      const work = view.own.createThread({ interface: "web", title: "Counted work", parent: project.id, child: true });
+      view.close();
+      const u = `/api/u/${rt.ada.id}`;
+      const path = `${u}/threads/general/${encodeURIComponent(project.id)}`;
+      const db = d.services!.users.userDb(rt.ada.id);
+      const call = db.prepare(`INSERT INTO model_calls (at, pool, thread, task, offering, label, endpoint, kind, prompt_tokens, read_tokens, output_tokens, ttft_ms, gen_ms)
+        VALUES ('2026-01-01', ?, ?, 'chat', 'test', 'Test', 'fake', ?, 5, ?, 2, 10, 20)`);
+      call.run("general", project.id, "local", 10);
+      call.run("general", work.id, "cloud", 30);
+      call.run("private", work.id, "local", 900);
+      call.run("general", "unrelated", "local", 900);
+      db.prepare("INSERT INTO call_totals (pool, thread, label, kind, tokens, gpu_ms, calls) VALUES ('general', ?, 'Old', 'local', 50, 100, 1)").run(work.id);
+      db.prepare(`INSERT INTO subagent_runs (pool, thread, run, parent, role, model, background, status, input_tokens, output_tokens, started_at)
+        VALUES ('general', 'sub', 'run', ?, 'worker', 'Gone', 0, 'done', 7, 3, '2026-01-01')`).run(work.id);
+      const usage = (await request<ThreadUsage>(`${path}/usage`)).body!;
+      expect(usage.tokens).toBe(104);
+      expect(usage.gpuMs).toBe(130);
+      // Input and output split the total, except the 50 folded before the split was kept, which count in tokens alone.
+      expect(usage.threads).toEqual([{ threadId: project.id, tokens: 12, input: 10, output: 2, gpuMs: 30 }, { threadId: work.id, tokens: 92, input: 37, output: 5, gpuMs: 100 }]);
+      expect([usage.input, usage.output]).toEqual([47, 7]);
+      expect((await request<ProjectOverview>(`${path}/overview`)).body?.tokens).toBe(usage.tokens);
+      const calls = (await request<CallInfo[]>(`${u}/models/calls?project=${encodeURIComponent(project.id)}&pool=general`)).body!;
+      expect(calls.map(c => [c.pool, c.threadId])).toEqual([["general", work.id], ["general", project.id]]);
+      const thread = (await request<ThreadUsage>(`${u}/threads/general/${encodeURIComponent(work.id)}/usage`)).body!;
+      expect(thread.tokens).toBe(92);
+      expect(thread.threads).toBeUndefined();
+      expect(thread.models.find(m => m.kind === "cloud")?.gpuMs).toBeUndefined();
+      expect((await request(`${u}/threads/general/missing/usage`)).status).toBe(404);
+      expect((await request(`${path}/usage`, "no-session")).status).toBe(401);
+      expect((await request(`${path}/usage`, other)).status).toBe(401);
+    } finally { await d.stop(); }
+  });
+});
+
+it("Status reads all retained calls, but only this administrator's displayed pools, with existing facts intact", async () => {
+  const rt = await runtime();
+  const d = new Lyricad({ home: rt.home, port: 0, selfTest: false, log: () => {}, argon2: ARGON2, kdfIter: KDF_ITER });
+  await d.unlock("passphrase");
+  try {
+    const users = d.services!.users;
+    await users.authenticate("ada", "pw");
+    await users.authenticate("sam", "pw2");
+    const cookie = d.sessions.login(undefined, rt.ada.id, () => false).id;
+    const routes = apiRoutes(d);
+    const request = async (userId: string, session = cookie) => {
+      const url = new URL(`/api/u/${userId}/admin/status`, "http://localhost");
+      const found = match(routes, "GET", url.pathname);
+      if (!found || found === "method") throw new Error("route not found");
+      try { return { status: 200, body: await found.route.handler({ params: found.params, query: url.searchParams, cookie: session } as Request) as AdminStatus }; }
+      catch (err) { return { status: statusOf(err), body: undefined }; }
+    };
+    const now = new Date().toISOString();
+    for (const [userId, offering, count, pool] of [[rt.ada.id, "visible", 125, "general"], [rt.ada.id, "private-only", 80, "private"], [rt.sam.id, "other-user-only", 20, "general"]] as const) {
+      const db = users.userDb(userId);
+      const insert = db.prepare("INSERT INTO model_calls (at, pool, thread, task, offering, label, endpoint, kind) VALUES (?, ?, 'fixture', 'chat', ?, ?, 'fixture', 'local')");
+      for (let i = 0; i < count; i++) insert.run(now, pool, offering, offering);
+    }
+    const both = (await request(rt.ada.id)).body!;
+    expect(both.savedPassphrase).toBeTypeOf("boolean");
+    expect(both.credentials).toHaveProperty("available");
+    expect(both.modelFacts!.models.map((m) => [m.offeringId, m.calls])).toEqual([["private-only", 80], ["visible", 125]]);
+    const db = users.userDb(rt.ada.id);
+    db.prepare("INSERT OR REPLACE INTO settings (key, value) VALUES ('display', ?)").run(JSON.stringify({ showPrivate: false }));
+    const shown = (await request(rt.ada.id)).body!.modelFacts!;
+    expect(shown.pools).toEqual(["general"]);
+    expect(shown.models).toEqual([{ offeringId: "visible", label: "visible", endpointName: "fixture", kind: "local", calls: 125, speedSamples: 0, promptSamples: 0, outputTokens: 0, fallbacks: 0 }]);
+    expect(shown.calls).toHaveLength(125);
+    expect(JSON.stringify(shown)).not.toContain("private-only");
+    expect(JSON.stringify(both)).not.toContain("other-user-only");
+    // A signed-in normal user and a cross-account request cannot read the admin facts.
+    const normalCookie = d.sessions.login(undefined, rt.sam.id, () => false).id;
+    expect((await request(rt.sam.id, normalCookie)).status).toBe(403);
+    expect((await request(rt.sam.id)).status).not.toBe(200);
+    const emptyDb = users.userDb(rt.ada.id);
+    emptyDb.prepare("INSERT OR REPLACE INTO settings (key, value) VALUES ('display', ?)").run(JSON.stringify({ showGeneral: false, showPrivate: false }));
+    expect((await request(rt.ada.id)).body!.modelFacts).toMatchObject({ pools: [], models: [] });
+  } finally { await d.stop(); }
+});
+
+it("Reset on Model calls counts only later calls and keeps the records", async () => {
+  const rt = await runtime();
+  const d = new Lyricad({ home: rt.home, port: 0, selfTest: false, log: () => {}, argon2: ARGON2, kdfIter: KDF_ITER });
+  await d.unlock("passphrase");
+  try {
+    const users = d.services!.users;
+    await users.authenticate("ada", "pw");
+    const cookie = d.sessions.login(undefined, rt.ada.id, () => false).id;
+    const routes = apiRoutes(d);
+    const call = async <T>(method: string, path: string) => {
+      const url = new URL(`/api/u/${rt.ada.id}/admin/${path}`, "http://localhost");
+      const found = match(routes, method, url.pathname);
+      if (!found || found === "method") throw new Error("route not found");
+      return await found.route.handler({ params: found.params, query: url.searchParams, cookie, json: async () => ({}) } as unknown as Request) as T;
+    };
+    const insert = (at: string, n: number) => {
+      const db = users.userDb(rt.ada.id);
+      for (let i = 0; i < n; i++) db.prepare("INSERT INTO model_calls (at, pool, thread, task, offering, label, endpoint, kind) VALUES (?, 'general', 'fixture', 'chat', 'm', 'm', 'fixture', 'local')").run(at);
+    };
+    insert(new Date(Date.now() - 60_000).toISOString(), 3);
+    expect((await call<AdminStatus>("GET", "status")).modelFacts!.models[0]!.calls).toBe(3);
+    const { since } = await call<AdminStatusReset>("POST", "status/reset");
+    const after = (await call<AdminStatus>("GET", "status")).modelFacts!;
+    expect(after.since).toBe(since);
+    expect(after.models).toEqual([]);
+    insert(new Date(Date.parse(since) + 1).toISOString(), 2);
+    expect((await call<AdminStatus>("GET", "status")).modelFacts!.models[0]!.calls).toBe(2);
+    // The records themselves stay for thread usage, speeds and history.
+    expect(d.services!.models.callHistory(rt.ada.id, { limit: -1, offset: 0, q: "", pools: ["general"] }).total).toBe(5);
+  } finally { await d.stop(); }
 });

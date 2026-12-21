@@ -1,8 +1,8 @@
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach } from "vitest";
-import { Keyring, Models, PRONOUN_PRESETS, Users, type CallContext, type PoolStore, type Profile } from "../src/index.ts";
+import { Keyring, Models, PRONOUN_PRESETS, SystemdCredentials, Users, type CallContext, type PoolStore, type Profile } from "../src/index.ts";
 import { fakeOpenAI } from "./fake-openai.ts";
 
 const dirs: string[] = [];
@@ -50,4 +50,19 @@ export function lineOn(store: PoolStore, title: string, text: string, from?: { t
   const page = store.pageIndex([project ?? null]).find((p) => p.title === title)?.id
     ?? store.createPage({ title, summary: `About ${title}`, ...(project ? { project } : {}) }, author);
   return store.addLine(page, text, { author, ...(from && author === "lyrica" ? { thread: from.thread } : {}), sources: from?.entry ? [from.entry] : [] });
+}
+
+/**
+ * A credential store that seals into `secrets` in memory instead of calling systemd-creds; the sealed file on disk
+ * only says "sealed". A secret missing from the map fails to unseal, as a credential sealed on another machine does.
+ */
+export function memoryCredentials(dir: string, secrets = new Map<string, Buffer>(), log: (line: string) => void = () => {}): SystemdCredentials {
+  return new SystemdCredentials(dir, async (id, secret, out) => {
+    secrets.set(id, Buffer.from(secret));
+    writeFileSync(out, "sealed");
+  }, async (id) => {
+    const secret = secrets.get(id);
+    if (!secret) throw new Error("cannot decrypt");
+    return Buffer.from(secret);
+  }, log);
 }

@@ -8,6 +8,7 @@ import { Scheduler, type Priority, type QueuePhase } from "../src/scheduler.ts";
 import { sizes } from "../src/placement.ts";
 import { StateFile } from "../src/state.ts";
 import { FakeBackend, FakeGpus, GIB, textModel } from "./fakes.ts";
+import { until } from "../../core/test/tools.ts";
 
 type Srv = "llamacpp" | "vllm" | "images";
 function setup(totals = [24], opts: { waitLimits?: Record<Priority, number>; dir?: string; servers?: Srv[]; gpuBackend?: "rocm" | "vulkan"; sharedMemory?: Srv[]; log?: Logger; disk?: () => number; quietMs?: number; computeCap?: (i: number) => number | undefined; minCompute?: Partial<Record<Srv, number>> } = {}) {
@@ -18,14 +19,6 @@ function setup(totals = [24], opts: { waitLimits?: Record<Priority, number>; dir
   const state = new StateFile(dir);
   const scheduler = new Scheduler({ monitor: gpus, backends: { llamacpp, vllm }, state, log: opts.log ?? (() => {}), waitLimits: opts.waitLimits, servers: opts.servers, gpuBackend: opts.gpuBackend, sharedMemory: opts.sharedMemory, disk: opts.disk, quietMs: opts.quietMs, computeCap: opts.computeCap, minCompute: opts.minCompute });
   return { dir, gpus, llamacpp, vllm, state, scheduler };
-}
-
-async function until(check: () => boolean, ms = 2000) {
-  const end = Date.now() + ms;
-  while (!check()) {
-    if (Date.now() > end) throw new Error("timed out");
-    await new Promise((r) => setTimeout(r, 10));
-  }
 }
 
 /** Starts a request that holds the model until `release` is called. */

@@ -195,6 +195,14 @@ export class Host {
     const { pathname } = url;
     const method = req.method ?? "GET";
 
+    if (pathname === "/serving-tips.js" && method === "GET") {
+      // The serving settings' tooltips, shared with Lyrica's web interface, as the dashboard's TIPS.
+      const tips = readFileSync(new URL("./dashboard/serving-tips.json", import.meta.url), "utf8").trim();
+      res.writeHead(200, { "content-type": "text/javascript; charset=utf-8", "cache-control": "no-store", ...SECURITY_HEADERS });
+      res.end(`const TIPS = ${tips};\n`);
+      return;
+    }
+
     const page = STATIC[pathname];
     if (page && method === "GET") {
       res.writeHead(200, { "content-type": page[1], "cache-control": "no-store", ...SECURITY_HEADERS });

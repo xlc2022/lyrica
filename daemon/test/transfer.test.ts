@@ -1,14 +1,13 @@
 // Thread and project export and import (docs/daemon.md, "Export and import of threads and projects"): a Lyrica file brings a thread back as it
 // was, a private file lands only in Private, local-only and "Do not log" survive, a file that was cut off or
 // changed leaves nothing, and Markdown is the conversation alone.
-import { execFileSync } from "node:child_process";
-import { existsSync } from "node:fs";
 import { gunzipSync, gzipSync } from "node:zlib";
 import { describe, expect, it, vi } from "vitest";
 import type { Lyricad } from "../src/lyricad.ts";
 import type { LyricaFileHeader, ThreadExportInfo, ThreadImported, ThreadMarkdown, ThreadSummary } from "../src/api.ts";
 import { browser, daemon, enc, login, runtime } from "./helpers.ts";
 import { lineOn } from "../../core/test/helpers.ts";
+import { homeRunnable } from "../../core/test/tools.ts";
 
 type Pool = "general" | "private";
 const octets = { "content-type": "application/octet-stream" };
@@ -181,8 +180,6 @@ describe("thread export and import", () => {
   });
 });
 
-const has = (cmd: string) => { try { execFileSync("which", [cmd], { stdio: "ignore" }); return true; } catch { return false; } };
-const homeRunnable = process.getuid?.() !== 0 && has("bwrap") && has("gocryptfs") && has("fusermount3") && existsSync("/dev/fuse");
 
 describe.skipIf(!homeRunnable)("a Lyrica file's files and artifacts", () => {
   it("come back in the thread's own folder, without its clones, and never outside it", async () => {

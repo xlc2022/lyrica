@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import type { LoginResponse, LogoutResponse, Me, NotificationPage, PersonaProposal, ProposalDraft, State, UserCard } from "../src/api.ts";
-import { browser, daemon, login, runtime } from "./helpers.ts";
+import type { LoginResponse, LogoutResponse, Me, NotificationPage, PersonaProposal, ProposalDraft, State, UserCard, ThreadSummary, AdminStatus } from "../src/api.ts";
+import { browser, daemon, login, runtime, enc } from "./helpers.ts";
 
 // Users may be different people: one browser holds one person's (linked)
 // users, logout can drop the key, and persona proposals wait for the
@@ -212,5 +212,103 @@ describe("persona proposals", () => {
     expect((await ada.post(`${url}/${id}`, { approve: true, overwrite: true })).status).toBe(200);
     expect(d.services!.persona.files().get("SOUL.md")).toBe("a new soul");
     lt.view.close();
+  });
+});
+
+// An administrator sets a user's password without losing their data
+// (DESIGN.md, "Users"): the server keeps a recovery copy of each user's key.
+
+describe("an administrator sets a password", () => {
+  it("keeps the user's data, tells them until they change it, and is for administrators only", async () => {
+    const rt = await runtime();
+    const { base } = await daemon(rt);
+    await browser(base).post("/api/unlock", { passphrase: "passphrase" });
+    const ada = await login(base, "ada", "pw");
+    const lu = `/api/u/${rt.ada.id}`;
+    const su = `/api/u/${rt.sam.id}`;
+    // Sam has a thread and stays logged in.
+    let sam = await login(base, "sam", "pw2");
+    const t = (await sam.post<ThreadSummary>(`${su}/threads`, { pool: "private", title: "Sam's notes" })).body;
+    expect((await sam.put(`${su}/admin/users/${rt.ada.id}/password`, { password: "x", yourPassword: "pw2" })).status).toBe(403);
+    // Ada sets a new one, with their own password: the old stops working, Sam's session ends, and the new opens the same data.
+    expect((await ada.put(`${lu}/admin/users/${rt.sam.id}/password`, { password: "", yourPassword: "pw" })).status).toBe(400);
+    expect((await ada.put(`${lu}/admin/users/${rt.sam.id}/password`, { password: "fresh-pw", yourPassword: "not-ada" })).status).toBe(401);
+    expect((await sam.get(`${su}/threads`)).status).toBe(200);
+    expect((await ada.put(`${lu}/admin/users/${rt.sam.id}/password`, { password: "fresh-pw", yourPassword: "pw" })).status).toBe(200);
+    expect((await sam.get(`${su}/threads`)).status).toBe(401);
+    expect((await browser(base).post("/api/login", { login: "sam", password: "pw2" })).status).toBe(401);
+    sam = await login(base, "sam", "fresh-pw");
+    expect((await sam.get<ThreadSummary[]>(`${su}/threads`)).body.map((x) => x.title)).toEqual(["Sam's notes"]);
+    expect((await sam.get(`${su}/threads/private/${enc(t.id)}/messages`)).status).toBe(200);
+    // Sam is told who set it, until they change it themselves.
+    expect((await sam.get<Me>(`${su}/me`)).body.warning).toMatch(/^Ada set your password on \d{4}-\d{2}-\d{2}\. Change it in Settings → Password\.$/);
+    expect((await sam.post(`${su}/me/password`, { oldPassword: "fresh-pw", newPassword: "mine-again" })).status).toBe(200);
+    expect((await sam.get<Me>(`${su}/me`)).body.warning).toBeUndefined();
+    expect((await login(base, "sam", "mine-again")).cookie).toBeDefined();
+    // Guessing the administrator's password from an open session counts on the limiter.
+    const tries: number[] = [];
+    for (let i = 0; i < 4; i++) tries.push((await ada.put(`${lu}/admin/users/${rt.sam.id}/password`, { password: "guess-pw", yourPassword: `wrong-${i}` })).status);
+    expect(tries[0]).toBe(401);
+    expect(tries.at(-1)).toBe(429);
+  });
+});
+
+// Changing the self.db passphrase (POST …/admin/passphrase/change, `lyrica admin passphrase`).
+
+describe("changing the self.db passphrase", () => {
+  it("is for administrators, refuses a wrong current passphrase and an empty new one, and takes effect at once", async () => {
+    const rt = await runtime();
+    const { base } = await daemon(rt);
+    await browser(base).post("/api/unlock", { passphrase: "passphrase" });
+    const ada = await login(base, "ada", "pw");
+    const sam = await login(base, "sam", "pw2");
+    const lu = `/api/u/${rt.ada.id}`;
+    // Sam is logged in as herself, so she reaches the admin gate and fails it; posting into Ada's namespace would be a 401 first.
+    expect((await sam.post(`/api/u/${rt.sam.id}/admin/passphrase/change`, { current: "passphrase", next: "fresh" })).status).toBe(403);
+    const wrong = await ada.post<{ error: string }>(`${lu}/admin/passphrase/change`, { current: "not-it", next: "fresh" });
+    expect(wrong.status).toBe(403);
+    expect(wrong.body.error).toBe("That isn't the current passphrase.");
+    expect((await ada.post(`${lu}/admin/passphrase/change`, { current: "passphrase", next: "" })).status).toBe(400);
+    // The change answers AdminStatus; her threads still answer on the open connection.
+    const changed = await ada.post<AdminStatus>(`${lu}/admin/passphrase/change`, { current: "passphrase", next: "fresh" });
+    expect(changed.status).toBe(200);
+    expect(changed.body.savedPassphrase).toBe(false);
+    expect((await ada.get(`/api/u/${rt.ada.id}/threads`)).status).toBe(200);
+  });
+
+  it("slows down guessing the passphrase through Save, as through a change", async () => {
+    const rt = await runtime();
+    const { base } = await daemon(rt, { rateLimit: { free: 2, baseMs: 60_000, maxMs: 600_000 } });
+    await browser(base).post("/api/unlock", { passphrase: "passphrase" });
+    const ada = await login(base, "ada", "pw");
+    const url = `/api/u/${rt.ada.id}/admin/passphrase`;
+    expect((await ada.put(url, { save: true, passphrase: "guess1" })).status).toBe(401);
+    expect((await ada.put(url, { save: true, passphrase: "guess2" })).status).toBe(401);
+    // The third try waits, even with the right passphrase; the change shares the same limit.
+    expect((await ada.put(url, { save: true, passphrase: "passphrase" })).status).toBe(429);
+    expect((await ada.post(`${url}/change`, { current: "passphrase", next: "fresh" })).status).toBe(429);
+  });
+
+  it("rekeys the file: after a restart only the new passphrase opens it, and a saved one is re-saved", async () => {
+    const rt = await runtime();
+    const { base, stop } = await daemon(rt);
+    await browser(base).post("/api/unlock", { passphrase: "passphrase" });
+    const ada = await login(base, "ada", "pw");
+    expect((await ada.post(`/api/u/${rt.ada.id}/admin/passphrase/change`, { current: "passphrase", next: "fresh" })).status).toBe(200);
+    await stop();
+    const lockedAgain = await daemon(rt);
+    const stopAgain = lockedAgain.stop;
+    expect(lockedAgain.d.locked).toBe(true);
+    expect((await browser(lockedAgain.base).post("/api/unlock", { passphrase: "passphrase" })).status).toBe(401);
+    expect((await browser(lockedAgain.base).post("/api/unlock", { passphrase: "fresh" })).status).toBe(200);
+    // A saved passphrase is re-saved with the new one, so the server still starts unlocked.
+    const ada2 = await login(lockedAgain.base, "ada", "pw");
+    expect((await ada2.put(`/api/u/${rt.ada.id}/admin/passphrase`, { save: true, passphrase: "fresh" })).status).toBe(200);
+    // Changing it again re-saves the saved copy with the newer passphrase.
+    expect((await ada2.post(`/api/u/${rt.ada.id}/admin/passphrase/change`, { current: "fresh", next: "fresher" })).status).toBe(200);
+    expect(rt.secrets.get("lyrica_self")?.toString()).toBe("fresher");
+    await stopAgain();
+    const restarted = await daemon(rt);
+    expect(restarted.d.locked).toBe(false);
   });
 });
