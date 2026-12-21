@@ -336,9 +336,14 @@ export function MemoryFact({ base }: { base: string }) {
   if (failed || !memory || !memory.current) return null;
   // From 80 % the limit is in view too, since a phone shows no tooltip.
   const warn = memory.current >= memory.high * 0.8;
+  if (!warn) return <span className="mem-fact" title={memoryTitle(memory)}>RAM <span className="num">{memoryWords(memory.current)}</span></span>;
+  // "13.4 of 15.0 GiB": the unit once when both share it, "900 MiB of 1.0 GiB" when they don't; "of" in the text face.
+  const used = memoryWords(memory.current), limit = memoryWords(memory.high);
+  const unit = (w: string) => w.slice(w.lastIndexOf(" "));
+  const shown = unit(used) === unit(limit) ? used.slice(0, used.lastIndexOf(" ")) : used;
   return (
     <span className="mem-fact" title={memoryTitle(memory)}>
-      RAM <span className="num mem-num" data-level={warn ? "warn" : undefined}>{warn ? `${memoryWords(memory.current)} of ${memoryWords(memory.high)}` : memoryWords(memory.current)}</span>
+      RAM <span className="mem-warn"><span className="num">{shown}</span> of <span className="num">{limit}</span></span>
     </span>
   );
 }
