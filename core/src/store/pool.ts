@@ -14,6 +14,7 @@ import type { Interface, Pool } from "../types.ts";
 import { askOfCall, isQuestionCall, type Ask, FROM_PARENT, ROUTINE, WAKEUP, WATCHING, type ThreadStep } from "../threads.ts";
 import { citationsIn, ftsQuery, indexText, kindOf, queryWords, searchWords, snippet, stripCitations, type Kind } from "./refs.ts";
 import { MEMORY_CAPS } from "./caps.ts";
+import { fingerprint, sameFact } from "./fingerprint.ts";
 
 /** A user-role entry lyricad wrote: a message from another of the agent's threads (a parent's or sibling's), a watch, a wake-up or a routine. The agent's, not the person's. */
 const isMarked = (text: string) => [FROM_PARENT, WATCHING, WAKEUP, ROUTINE].some((m) => m.test(text));
@@ -371,6 +372,8 @@ export interface StoreContext {
   profiles: () => Map<UserId, Profile>;
   /** "thread" writes as lyrica or sleep; "owner" as the user. */
   mode: "thread" | "owner";
+  /** The pool's own key for tombstone fingerprints (`tombstone:<pool>`), never the database's. */
+  tombstoneKey: Buffer;
 }
 
 const now = () => new Date().toISOString();
@@ -1220,7 +1223,7 @@ export class PoolReader {
   }
 
   /**
-   * How often the agent reached each note and page per hour from `since` (an ISO time) on, oldest first (docs/memory.md,
+   * How often the agent reached each line and page per hour from `since` (an ISO time) on, oldest first (docs/memory.md,
    * "Recall counts"). Another pool's memory keeps its prefix (`general/n:…`). Numbers and IDs only.
    */
   recallCounts(since: string): RecallCount[] {
@@ -1241,11 +1244,16 @@ export class PoolReader {
     return { total, entries: rows.map((r): MemoryRevision => ({ id: r.id, item: r.item, body: revisionBody(r.body), author: r.author, createdAt: r.created_at })) };
   }
 
-  /** Whether a deleted memory came from this entry (or its whole thread), so sleep mustn't extract it again. */
-  isTombstoned(entry: string): boolean {
-    const thread = /^e:(.+)#\d+$/.exec(entry)?.[1];
-    return !!this.db.prepare("SELECT 1 FROM tombstones, json_each(tombstones.sources) WHERE value = ? OR value = ? LIMIT 1")
-      .get(entry, thread ? `t:${thread}` : entry);
+  /**
+   * Whether `text`, written from this entry, is a fact the user deleted from it (docs/memory.md, "Tombstones"): a
+   * deleted line with the entry among its sources and the same fact by its fingerprint. Another fact of the same message
+   * is not, so sleep may still write it.
+   */
+  isTombstoned(entry: string, text: string): boolean {
+    const rows = this.db.prepare("SELECT t.fingerprint FROM tombstones t, json_each(t.sources) j WHERE j.value = ?").all(entry) as { fingerprint: Buffer }[];
+    if (!rows.length) return false;
+    const candidate = fingerprint(this.c.tombstoneKey, text);
+    return rows.some((r) => sameFact(r.fingerprint, candidate));
   }
 
   /** Whether anyone but sleep deleted memory or a thread in this window: WAKE may still say what went, so the pool sleeps again. */
@@ -2192,6 +2200,7 @@ export class PoolStore extends PoolReader {
       const gone: string[] = [];
       for (const id of threadIds) if (this.getThread(id)) this.forgetOne(id, author, opts, gone);
       if (!opts.keepMemories && gone.length) this.forgetCiting(gone.map((t) => `t:${t}`), gone);
+      if (gone.length) this.pruneTombstones();
     });
   }
 
@@ -2265,6 +2274,7 @@ export class PoolStore extends PoolReader {
       this.outputs.forgetCalls(threadId, this.callsSince(threadId, fromN), since);
       this.artifacts.forgetSince(threadId, since);
       this.db.prepare("DELETE FROM entries WHERE thread = ? AND n >= ?").run(threadId, fromN);
+      this.pruneTombstones();
       this.db.prepare("UPDATE threads SET cut = max(cut, ?) WHERE id = ?").run(rows.at(-1)!.n, threadId);
       return { removed: rows.length, pins: rows.filter((r) => r.pinned).length, subagents };
     }));
@@ -2309,7 +2319,7 @@ export class PoolStore extends PoolReader {
   /** `bySleep`: a night's own change, kept in its undo record, so it doesn't end what can be undone. */
   private forgetPage(page: string, bySleep = false): void {
     this.db.prepare("DELETE FROM pages WHERE slug = ?").run(page.slice(2));
-    for (const sql of ["DELETE FROM revisions WHERE item = ?", "DELETE FROM citations WHERE src = ?", "DELETE FROM recalls WHERE id = ?"]) this.db.prepare(sql).run(page);
+    for (const sql of ["DELETE FROM revisions WHERE item = ?", "DELETE FROM recalls WHERE id = ?"]) this.db.prepare(sql).run(page);
     this.forgetDreamsReading([page]);
     if (!bySleep) this.clearUndo();
   }
@@ -2327,7 +2337,7 @@ export class PoolStore extends PoolReader {
     for (const id of ids) {
       this.db.prepare("DELETE FROM journal WHERE id = ?").run(id);
       this.db.prepare("DELETE FROM dream_reads WHERE journal = ?").run(id);
-      for (const sql of ["DELETE FROM revisions WHERE item = ?", "DELETE FROM citations WHERE src = ?"]) this.db.prepare(sql).run(id);
+      this.db.prepare("DELETE FROM revisions WHERE item = ?").run(id);
     }
     if (ids.length && !bySleep) this.clearUndo();
   }
@@ -2340,10 +2350,32 @@ export class PoolStore extends PoolReader {
     return there.length;
   }
 
-  /** A text-free tombstone for a line a user deleted: its sources, so sleep doesn't write it again from them. */
+  /**
+   * A text-free tombstone for a line a user deleted: its sources and its fingerprint, so sleep doesn't write the same
+   * fact again from them. A line with no source message needs no fingerprint: nothing could write it again.
+   */
   private tombstone(id: string, author: Author): void {
     const sources = this.cameFrom(id).filter((c) => /^e:/.test(c));
-    this.db.prepare("INSERT OR REPLACE INTO tombstones (id, kind, sources, deleted_by, deleted_at) VALUES (?, 'line', ?, ?, ?)").run(id, JSON.stringify(sources), author, now());
+    const text = (this.db.prepare("SELECT text FROM lines WHERE id = ?").get(id) as { text: string } | undefined)?.text ?? "";
+    const print = sources.length ? fingerprint(this.c.tombstoneKey, text) : Buffer.alloc(0);
+    this.db.prepare("INSERT OR REPLACE INTO tombstones (id, kind, sources, fingerprint, deleted_by, deleted_at) VALUES (?, 'line', ?, ?, ?, ?)").run(id, JSON.stringify(sources), print, author, now());
+  }
+
+  /**
+   * After messages go: each tombstone keeps only the sources that still exist (an entry, or a branch's copy of it), and
+   * one with none left loses its fingerprint too. A fingerprint so lives only while the message it came from does.
+   */
+  private pruneTombstones(): void {
+    const rows = this.db.prepare("SELECT id, sources FROM tombstones WHERE sources != '[]'").all() as { id: string; sources: string }[];
+    const entry = this.db.prepare("SELECT 1 FROM entries WHERE thread = ? AND n = ?");
+    const copy = this.db.prepare("SELECT 1 FROM entries WHERE orig = ? LIMIT 1");
+    for (const r of rows) {
+      const sources = JSON.parse(r.sources) as string[];
+      const kept = sources.filter((s) => { const m = /^e:(.+)#(\d+)$/.exec(s); return !!m && !!(entry.get(m[1], Number(m[2])) ?? copy.get(s)); });
+      if (kept.length === sources.length) continue;
+      if (kept.length) this.db.prepare("UPDATE tombstones SET sources = ? WHERE id = ?").run(JSON.stringify(kept), r.id);
+      else this.db.prepare("UPDATE tombstones SET sources = '[]', fingerprint = x'' WHERE id = ?").run(r.id);
+    }
   }
 
   /** Undo data may hold what was just deleted: no night before now can be undone. */

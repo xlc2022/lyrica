@@ -90,7 +90,7 @@ export class Memory {
   }
 
   private context(userId: UserId, pool: Pool, mode: "thread" | "owner", readonly = false) {
-    return { db: this.open(userId, pool, readonly), pool, owner: userId, profiles: () => this.profiles(), mode, questionChange: <T>(db: Db, thread: string, fn: () => T): T => {
+    return { db: this.open(userId, pool, readonly), pool, owner: userId, profiles: () => this.profiles(), mode, tombstoneKey: this.keyring.subkey(userId, `tombstone:${pool}`), questionChange: <T>(db: Db, thread: string, fn: () => T): T => {
       // Attach only for this short synchronous change. The pool connection never
       // exposes user.db to callers; both waiting flags commit in one transaction.
       db.prepare(`ATTACH DATABASE ? AS question_user KEY "x'${this.keyring.userKey(userId).toString("hex")}'"`).run(join(this.users.userDir(userId), "user.db"));

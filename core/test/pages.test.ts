@@ -125,7 +125,7 @@ describe("pages and lines", () => {
     owner.general.edit(page, { text: "- No peanuts\n- No kiwi, ever" }, me);
     expect(owner.general.get(page)!.lines!.map((l) => [l.id === peanuts!.id, l.text, l.user])).toEqual([[true, "No peanuts", true], [false, "No kiwi, ever", true]]);
     expect(owner.general.get(other)).toBeUndefined();
-    expect(owner.general.isTombstoned(t.entry)).toBe(true);
+    expect(owner.general.isTombstoned(t.entry, "No kiwi")).toBe(true);
     view.close();
     owner.close();
   });
@@ -373,7 +373,7 @@ describe("deletion", () => {
     owner.general.delete(line, me);
     expect(owner.general.get(line)).toBeUndefined();
     expect(owner.general.get("p:plans")).toBeUndefined();
-    expect(owner.general.isTombstoned(a.entry)).toBe(true);
+    expect(owner.general.isTombstoned(a.entry, "The party is on Friday")).toBe(true);
     expect(owner.general.search("party", { kinds: ["line"] })).toEqual([]);
     owner.close();
     view.close();
@@ -385,6 +385,65 @@ describe("deletion", () => {
     expect(JSON.stringify(rows)).not.toMatch(/MARKERSECRET|party/);
     for (const table of ["lines", "revisions", "citations"]) expect(JSON.stringify(raw.prepare(`SELECT * FROM ${table}`).all())).not.toMatch(/MARKERSECRET/);
     raw.close();
+  });
+
+  it("blocks the deleted fact, reworded too, and no other fact of the same message; forgets its fingerprint when the message goes", async () => {
+    const { memory, ada, me, keyring, users } = await setup();
+    const view = memory.openThreadView(ada.id, "general");
+    const a = said(view.own, "I take my coffee with oat milk, and I fly to Lisbon on March 3 for the conference.");
+    const coffee = remember(view, a, "Coffee", "{user} takes their coffee with oat milk");
+    remember(view, a, "Travel", "{user} flies to Lisbon on March 3 for a conference");
+    const owner = memory.openOwnerView(ada.id);
+    owner.general.delete(coffee, me);
+    // The deleted fact, as written and reworded, padded with words around it, or as one word of a pair.
+    for (const again of ["{user} takes their coffee with oat milk", "Ada likes oat milk in her coffee", "Every morning {user} drinks a coffee made with oat milk at home", "Oat milk coffee"]) {
+      expect(view.own.isTombstoned(a.entry, again)).toBe(true);
+    }
+    // Other facts of the same message are free, and the message's other facts keep their lines.
+    for (const other of ["{user} flies to Lisbon on March 3", "{user} is going to a conference in Lisbon"]) expect(view.own.isTombstoned(a.entry, other)).toBe(false);
+    // Another message is never blocked by it.
+    expect(view.own.isTombstoned(said(view.own, "oat milk again").entry, "{user} takes their coffee with oat milk")).toBe(false);
+
+    // The fingerprint is numbers of 12 bits, made with the pool's tombstone key, never the database's: no word of the line.
+    const { openEncrypted } = await import("../src/index.ts");
+    const { join } = await import("node:path");
+    const { contentWords, FINGERPRINT_BITS } = await import("../src/store/fingerprint.ts");
+    const read = () => {
+      const raw = openEncrypted(join(users.userDir(ada.id), "general.db"), { raw: keyring.subkey(ada.id, "pool:general") });
+      try { return raw.prepare("SELECT sources, fingerprint FROM tombstones WHERE kind = 'line'").get() as { sources: string; fingerprint: Buffer }; } finally { raw.close(); }
+    };
+    const row = read();
+    expect(row.fingerprint.length).toBeGreaterThan(0);
+    expect(row.fingerprint.length).toBeLessThanOrEqual(contentWords("{user} takes their coffee with oat milk").length * 2);
+    for (let i = 0; i < row.fingerprint.length; i += 2) expect(row.fingerprint.readUInt16BE(i)).toBeLessThan(1 << FINGERPRINT_BITS);
+    expect(row.fingerprint.toString("latin1")).not.toMatch(/coffee|oat|milk|take/);
+    expect(JSON.parse(row.sources)).toEqual([a.entry]);
+
+    // Once the message is gone, the tombstone keeps neither its source nor its fingerprint.
+    owner.general.forgetThread(a.thread, me, { keepMemories: true });
+    expect(read()).toEqual({ sources: "[]", fingerprint: Buffer.alloc(0) });
+    owner.close();
+    view.close();
+  });
+
+  it("forgets a fingerprint whose message a rewind removed, and keeps one a branch still holds", async () => {
+    const { memory, ada, me } = await setup();
+    const view = memory.openThreadView(ada.id, "general");
+    const a = said(view.own, "my bike is green");
+    const b = said(view.own, "my boat is blue");
+    const bike = remember(view, a, "Things", "{user}'s bike is green");
+    const boat = remember(view, b, "Things", "{user}'s boat is blue");
+    view.own.branchThread(b.thread, 1);
+    const owner = memory.openOwnerView(ada.id);
+    owner.general.delete(bike, me);
+    owner.general.delete(boat, me);
+    owner.close();
+    view.own.truncateThread(a.thread, 1, "lyrica");
+    view.own.truncateThread(b.thread, 1, "lyrica");
+    expect(view.own.isTombstoned(a.entry, "{user}'s bike is green")).toBe(false);
+    // The branch's copy still says it: the tombstone stays.
+    expect(view.own.isTombstoned(b.entry, "{user}'s boat is blue")).toBe(true);
+    view.close();
   });
 
   it("deletes the dreams that read what was deleted, and no others; the journal is never searched", async () => {
