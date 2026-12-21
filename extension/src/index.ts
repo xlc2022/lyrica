@@ -1,8 +1,8 @@
-import type { BeforeAgentStartEvent, BuildSystemPromptOptions, ExtensionCommandContext, ExtensionContext, ExtensionFactory } from "@earendil-works/pi-coding-agent";
+import type { BeforeAgentStartEvent, BuildSystemPromptOptions, ExtensionAPI, ExtensionCommandContext, ExtensionContext, ExtensionFactory } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
 import { isThreadView, type CallContext, type Interface, type Persona, type Pool, type PoolView, type Profile, type User } from "@lyrica/core";
 import { assemble, DEFAULT_BUDGETS, turnTime, type Budgets, type Section } from "./assemble.ts";
-import { dropNudges, frameMidTurn, contextLines, registerContext, type ContextMeter } from "./context.ts";
+import { frameMidTurn, contextLines, registerContext, type ContextMeter } from "./context.ts";
 import { setToolsOff } from "./gate.ts";
 import { earlierText, hiddenBy, keptFrom, memorySections, type MemoryContext } from "./memory.ts";
 import { CODE_GUIDELINES, CODING_GUIDELINE, EXECUTION_GUIDELINES, needsExecutionGuidelines } from "./code.ts";
@@ -10,7 +10,7 @@ import { RULES_IN_ALL } from "./code-repositories.ts";
 import { registerSkillTool, SKILLS_IN_ALL, type SkillToolOptions } from "./skills.ts";
 import { SELF_PRIMER } from "./primer.ts";
 import { TopicRouter, type RoutedTopic } from "./routing.ts";
-import { freshTopics, TURN_MESSAGE } from "./top.ts";
+import { freshTopics, PROJECT_THREADS, TURN_MESSAGE } from "./top.ts";
 import { reactionLines, type UserReaction } from "./react.ts";
 import { registerMemoryTools } from "./tools.ts";
 export { RECALL_GUIDELINES } from "./tools.ts";
@@ -92,7 +92,7 @@ export interface LyricaOptions {
   sleep?: (ctx: ExtensionCommandContext) => Promise<void>;
   /** lyricad's meter for this thread: measures each turn, adds the agent's status line; the `threads` tool compacts with it. */
   meter?: ContextMeter;
-  /** In a project chat: its threads with their state, one line each, read every turn. */
+  /** In a project chat: its threads with their state, one line each, read every turn and told in the turn's message when they change. */
   projectThreads?: () => string | undefined;
   /** Selected recent work for this turn only, supplied by lyricad. */
   recentWork?: () => string | undefined;
@@ -116,14 +116,46 @@ export interface LyricaOptions {
   plainPrompt?: (provider: string | undefined) => boolean;
 }
 
-/** The Lyrica Pi extension for one thread. */
-export function createLyricaExtension(thread: ThreadContext, opts: LyricaOptions): ExtensionFactory {
+/** The sections the Lyrica extension sets and reports itself; the meter counts every other section as tools. */
+const OWN_SECTIONS = new Set(["tools", "notice", "wake", "about", "pages", "project", "pinned", "user", "repo_rules", "earlier", "skills"]);
+
+/**
+ * The Lyrica Pi extension for one thread. Its `finish` is the step that reads the
+ * turn's whole prompt: the tool guidance for the tools on now, the meter's
+ * count, the debug view. Register `finish` after every other extension that sets
+ * sections or turns tools on or off, and before the top extension
+ * (docs/contracts.md, `before_agent_start`). Where nothing does, it may be left
+ * out, and the extension finishes its own turn.
+ */
+export function createLyricaExtension(thread: ThreadContext, opts: LyricaOptions): ExtensionFactory & { finish: ExtensionFactory } {
   // Only a view from openThreadView may reach a session: never the owner view, never a lookalike.
   if (!isThreadView(thread.view) || thread.view.pool !== thread.pool) throw new Error("the extension needs this thread's own view from openThreadView");
   const { view } = thread;
   // Sleep's own reading isn't the agent reaching for a memory: Memory use counts only conversation threads.
   const who = () => ({ threadId: thread.threadId, user: { id: thread.user.id, profile: opts.profile() }, hide: hiddenBy(opts.hide, opts.keepOut?.()), embed: opts.embed, scope: opts.scope, countRecalls: thread.interface !== "sleep", reached: opts.reached });
-  return (pi) => {
+  /** Whether `finish` was registered as an extension of its own; otherwise the extension finishes its own turn. */
+  let late = false;
+  /** What this turn's start left for `finish`. */
+  let pending: { code: boolean; report: Section[]; topics: RoutedTopic[]; said: string } | undefined;
+  const finishTurn = (pi: ExtensionAPI, event: BeforeAgentStartEvent, ctx: ExtensionContext) => {
+    const p = pending;
+    pending = undefined;
+    if (!p) return;
+    const options = event.systemPromptOptions;
+    // The guidance of the tools on now, after every extension's gate: Pi declares the live loadout.
+    const active = pi.getActiveTools();
+    const tools = toolGuidance({ ...options, selectedTools: active }, [...CONTINUATION_GUIDELINES, ...WORK_GUIDELINES, CODING_GUIDELINE, ...(p.code ? [CODE_GUIDELINES, ...(needsExecutionGuidelines(ctx.model) ? [EXECUTION_GUIDELINES] : [])] : [])]);
+    const { tools: _old, ...rest } = options.sections ?? {};
+    options.sections = { ...(tools ? { tools } : {}), ...rest };
+    if (opts.meter) {
+      const defs = pi.getAllTools().filter((t) => active.includes(t.name)).map((t) => ({ name: t.name, description: t.description, parameters: t.parameters }));
+      // Sections other extensions set (workspace, git, MCP servers, the thread) are guidance for the tools too.
+      const others = Object.entries(rest).filter(([name]) => !OWN_SECTIONS.has(name)).reduce((a, [, text]) => a + text.length, 0);
+      opts.meter.setPrompt(p.report, tools.length + others + JSON.stringify(defs).length);
+    }
+    if (opts.debugPrompt) showDebug(ctx, p.topics, p.report, `${event.systemPrompt}\n\n--- this turn ---\n${p.said}`);
+  };
+  const factory = (pi: ExtensionAPI) => {
     const router = new TopicRouter();
     registerMemoryTools(pi, view, who, { readOnly: opts.memoryTools === "read", skill: opts.skills?.read });
     const saving = opts.memoryTools !== "read" && !!opts.skills?.propose;
@@ -144,13 +176,15 @@ export function createLyricaExtension(thread: ThreadContext, opts: LyricaOptions
     }
     if (opts.sleep) pi.registerCommand("sleep", { description: "Sleep now: tidy, dream and wake, for this pool", handler: (_args, ctx) => opts.sleep!(ctx) });
     pi.on("context_with_system", (event, ctx) => {
-      const messages = frameMidTurn(dropNudges(event.messages));
+      // A nudge stays where it was (principle 8): taking it out of an earlier turn changed the request from there on, so a
+      // local model read that whole turn again.
+      const messages = frameMidTurn(event.messages);
       const recentWork = opts.plainPrompt?.(ctx.model?.provider) ? undefined : opts.recentWork?.();
       // A model that takes no later system message has Pi fold this one into the top of the prompt, where a local model
       // would read the whole conversation again for it, twice: it goes after the conversation as a message instead.
       const role = (ctx?.model?.compat as { supportsMidConvoSystemMessages?: boolean } | undefined)?.supportsMidConvoSystemMessages ? "system" as const : "user" as const;
       if (recentWork) return { messages: [...messages, { role, content: `Selected recent work for this turn:\n\n${recentWork}`, timestamp: Date.now() } as (typeof messages)[number]] };
-      // Leave Pi's request alone unless a nudge was removed or a message framed.
+      // Leave Pi's request alone unless a message was framed.
       return messages !== event.messages ? { messages } : undefined;
     });
     pi.on("before_agent_start", async (event, ctx) => {
@@ -163,7 +197,7 @@ export function createLyricaExtension(thread: ThreadContext, opts: LyricaOptions
       }
       // A thread with a repository gets the coding context from its first turn; lyricad decides, never the model.
       const code = await opts.repository?.() ?? false;
-      const memory = await memorySections(view, startText(event), { ...who(), projectThreads: opts.projectThreads, rerank: opts.rerank, recallBudget: (opts.budgets ?? DEFAULT_BUDGETS).recall, recall: opts.autoRecall !== false && firstMessage(event, ctx.sessionManager?.getBranch() ?? []) });
+      const memory = await memorySections(view, startText(event), { ...who(), rerank: opts.rerank, recallBudget: (opts.budgets ?? DEFAULT_BUDGETS).recall, recall: opts.autoRecall !== false && firstMessage(event, ctx.sessionManager?.getBranch() ?? []) });
       // An unlogged thread isn't offered remember at all.
       if (opts.memoryTools !== "read") setToolsOff(pi, ctx, "unlogged", memory.notice ? ["remember", ...(saving ? ["save_skill"] : [])] : []);
       const { customPrompt, sections, topics: topicTexts, turn, report } = assemble(
@@ -173,11 +207,10 @@ export function createLyricaExtension(thread: ThreadContext, opts: LyricaOptions
 
       // Edit Pi's prompt options rather than replacing the prompt: Pi keeps the
       // prefix stable and appends only what changed, so it stays cacheable.
+      // The tool guidance waits for finish, once every extension has turned its tools on or off.
       const options = event.systemPromptOptions;
-      options.selectedTools = pi.getActiveTools();
-      const tools = toolGuidance(options, [...CONTINUATION_GUIDELINES, ...WORK_GUIDELINES, CODING_GUIDELINE, ...(code ? [CODE_GUIDELINES, ...(needsExecutionGuidelines(ctx.model) ? [EXECUTION_GUIDELINES] : [])] : [])]);
       options.customPrompt = customPrompt;
-      options.sections = { ...(tools ? { tools } : {}), ...options.sections, ...sections };
+      options.sections = { ...options.sections, ...sections };
       if (code) {
         const rules = await opts.repoRules?.();
         if (rules) {
@@ -201,26 +234,32 @@ export function createLyricaExtension(thread: ThreadContext, opts: LyricaOptions
       } else delete options.sections.skills;
 
       // A topic comes once, with the message that first routes it since the top was built; the top extension holds the rest.
-      const routed = freshTopics(ctx, topicTexts);
-      for (const t of routed.topics) report.push({ name: "topics", text: t.text, budget: t.text.length, truncated: false, place: "turn" });
+      // A project chat's threads come the same way, again whenever they change: in the top, each change resent the whole project section.
+      const lines = opts.projectThreads?.();
+      const threads = lines ? [{ id: PROJECT_THREADS, text: `<project-threads>\n${lines}\n</project-threads>` }] : [];
+      const routed = freshTopics(ctx, [...topicTexts, ...threads]);
+      for (const t of routed.topics) report.push({ name: t.id === PROJECT_THREADS ? "project" : "topics", text: t.text, budget: t.text.length, truncated: false, place: "turn" });
 
       // The user's reactions since the agent's last turn, then its status line, from the last turn's measurement, and the line telling it to prepare or compact.
       const repositories = code ? await opts.codeRepositories?.() : undefined;
       if (repositories) report.push({ name: "recall", text: repositories, budget: repositories.length, truncated: false, place: "turn" });
       const said = [...routed.topics.map((t) => t.text), turn, repositories && `<repositories>\n${repositories}\n</repositories>`, reactionLines(opts.reactions?.() ?? [], thread.threadId, opts.profile().displayName)].filter(Boolean).join("\n\n");
       let full = said;
-      if (opts.meter) {
-        const defs = pi.getAllTools().filter((t) => pi.getActiveTools().includes(t.name)).map((t) => ({ name: t.name, description: t.description, parameters: t.parameters }));
-        opts.meter.setPrompt(report, tools.length + JSON.stringify(defs).length);
-        const lines = contextLines(opts.meter);
-        if (lines) full = [said, `<context>\n${lines}\n</context>`].filter(Boolean).join("\n\n");
-      }
+      const status = opts.meter && contextLines(opts.meter);
+      if (status) full = [said, `<context>\n${status}\n</context>`].filter(Boolean).join("\n\n");
 
-      if (opts.debugPrompt) showDebug(ctx, topics, report, `${event.systemPrompt}\n\n--- this turn ---\n${full}`);
+      pending = { code, report, topics, said: full };
+      if (!late) finishTurn(pi, event, ctx);
       // What automatic recall showed, by ID, for the "Recalled" marker (lyricad's turnRecall) and the eval.
       return { message: { customType: TURN_MESSAGE, content: full, display: false, details: { told: routed.told, ...(memory.recalled ? { recalled: memory.recalled } : {}) } } };
     });
   };
+  return Object.assign(factory, {
+    finish: (pi: ExtensionAPI) => {
+      late = true;
+      pi.on("before_agent_start", (event, ctx) => { finishTurn(pi, event, ctx); });
+    },
+  });
 }
 
 /** Operational conduct for the agent's own turns only, not persona policy or a runtime continuation loop. Subagents never get it. */
