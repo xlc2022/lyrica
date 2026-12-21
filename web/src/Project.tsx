@@ -3,6 +3,7 @@
 // Suggested threads card, and the Project settings page.
 import { LoraStrengths } from "./LoraStrengths.tsx";
 import { SERVING_TIPS } from "./serving-tips.ts";
+import SHARED_UI from "./shared.json";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import {
   del, get, patch, post, put, STARTS_MAX, threadPath, u,
@@ -489,7 +490,7 @@ export function ThreadsSection({ base, summary, settings, onSummary }: SectionPr
         </select>
       </Row>
       {loras && !modelChanged && (
-        <Row label="LoRAs" hint={SERVING_TIPS.chatLoras}>
+        <Row label={SHARED_UI.loras.label} hint={SERVING_TIPS.chatLoras}>
           <LoraStrengths bare loras={loras} onChange={(list) => setLoras(loras.map((l) => ({ ...l, strength: list.find((x) => x.file === l.file)?.strength ?? null })))} />
         </Row>
       )}

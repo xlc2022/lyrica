@@ -113,6 +113,8 @@ pub struct Turn {
     /// The template writes `<think>` itself, so a reply can start mid-thought
     /// with only `</think>` (host/API.md, `opensThinking`).
     pub opens_thinking: bool,
+    /// This chat's own LoRA strengths, sent as `loras`.
+    pub loras: Option<Vec<crate::state::LoraStrength>>,
 }
 
 /// One model request as it runs: numbers only, never text.
@@ -453,6 +455,9 @@ async fn steps(
         }
         if let Some(on) = turn.ablate {
             body["ablate"] = json!(on);
+        }
+        if let Some(l) = &turn.loras {
+            body["loras"] = json!(l.iter().map(|x| json!({ "file": x.file, "strength": x.strength })).collect::<Vec<_>>());
         }
         if let Some(e) = &turn.effort {
             body["reasoning_effort"] = json!(e);

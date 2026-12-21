@@ -101,7 +101,7 @@ fn start(s: &mut Session, rt: &tokio::runtime::Runtime, waker: &Waker) {
                 w2.send(super::Msg::Images(Msg::Progress(p)));
             }
         };
-        let r = image_job(&host, edit, body, &events).await.map_err(|e| e.to_string()).and_then(|pngs| {
+        let r = image_job(&host, if edit { "edit" } else { "create" }, body, &events).await.map_err(|e| e.to_string()).and_then(|pngs| {
             let stem = format!("images/{}", stamp(crate::state::now()));
             let mut saved = Vec::new();
             for png in pngs {

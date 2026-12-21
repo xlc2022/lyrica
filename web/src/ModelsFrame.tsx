@@ -131,7 +131,7 @@ export function UsedIn({ ctx, usedIn }: { ctx: MCtx; usedIn: ModelUse[] }) {
 
 /* ---- A speaking model's Settings drawer (from an endpoint's models in Hosts and endpoints, and from Text models) ---- */
 
-export const LANGUAGES: Record<string, string> = { en: "English", zh: "Mandarin" };
+export const LANGUAGES: Record<string, string> = { en: SHARED_UI.voice.en, zh: SHARED_UI.voice.zh };
 const MAX_SPEED = 4;
 const MIN_SPEED = 0.25;
 
@@ -171,11 +171,11 @@ export function VoiceDrawer({ userId, model, onClose }: { userId: string; model:
       <div className="drawer-body">
         <ErrorText error={settings.error || error} />
         <fieldset className="group" disabled={!s || busy}>
-          <legend>Voice{source("voices")}</legend>
+          <legend>{SHARED_UI.voice.voice}{source("voices")}</legend>
           {languages.map((lang) => (
             <label key={lang} className="field"><span>{LANGUAGES[lang] ?? lang}</span>
               <select value={s?.values.voices?.[lang] ?? ""} onChange={(e) => save({ voices: { ...s?.values.voices, [lang]: e.target.value } })}>
-                {!s?.values.voices?.[lang] && <option value="">Default</option>}
+                {!s?.values.voices?.[lang] && <option value="">{SHARED_UI.voice.default}</option>}
                 {voices.filter((v) => v.language === lang).map((v) => <option key={v.id} value={v.id}>{v.id}</option>)}
               </select>
             </label>
@@ -183,13 +183,13 @@ export function VoiceDrawer({ userId, model, onClose }: { userId: string; model:
           {s?.sources.voices === "yours" && <button type="button" className="link sm" onClick={() => save({ voices: null })}>Reset</button>}
         </fieldset>
         <fieldset className="group" disabled={!s || busy}>
-          <legend>Speed{source("speed")}</legend>
+          <legend>{SHARED_UI.voice.speed}{source("speed")}</legend>
           <div className="field">
             <span className="unit-field">
               <input type="number" inputMode="decimal" min={MIN_SPEED} max={MAX_SPEED} step={0.05} placeholder="1" aria-label="Speed"
                 value={speed ?? s?.values.speed ?? ""} onChange={(e) => setSpeed(e.target.value)} onBlur={commitSpeed}
                 onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); commitSpeed(); } }} />
-              <span className="muted meta">of {MAX_SPEED}</span>
+              <span className="muted meta">{SHARED_UI.voice.of}</span>
             </span>
           </div>
           {s?.sources.speed === "yours" && <button type="button" className="link sm" onClick={() => save({ speed: null })}>Reset</button>}

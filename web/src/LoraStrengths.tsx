@@ -1,6 +1,6 @@
 import { useState } from "react";
 import type { LoraStrength } from "./api.ts";
-import { SERVING_TIPS } from "./serving-tips.ts";
+import SHARED_UI from "./shared.json";
 
 /** An adapter's name: its file name without `.gguf`. */
 const loraName = (file: string) => (file.split("/").pop() ?? file).replace(/\.gguf$/i, "");
@@ -31,7 +31,7 @@ export function LoraStrengths({ loras, disabled, bare, onChange }: {
   const differs = loras.some((l) => l.strength !== null && l.strength !== l.modelStrength);
   return (
     <div className={bare ? "lora-strengths" : "field lora-strengths"}>
-      {!bare && <span title={SERVING_TIPS.chatLoras}>LoRAs</span>}
+      {!bare && <span title={SHARED_UI.loras.tip}>{SHARED_UI.loras.label}</span>}
       {loras.map((l) => (
         <label key={l.file} className="lora-strength">
           <code className="raw" title={l.file}>{loraName(l.file)}</code>
@@ -39,11 +39,11 @@ export function LoraStrengths({ loras, disabled, bare, onChange }: {
             <input type="number" min={0} max={2} step={0.1} disabled={disabled} aria-label={`Strength of ${loraName(l.file)}`} placeholder={String(l.modelStrength)}
               value={shown(l)} onChange={(e) => setTexts((t) => ({ ...t, [l.file]: e.target.value }))} onBlur={() => commit(l.file)}
               onKeyDown={(e) => { if (e.key === "Enter") commit(l.file); }} />
-            <span className="unit">of 2</span>
+            <span className="unit">{SHARED_UI.loras.of}</span>
           </span>
         </label>
       ))}
-      {differs && <p className="meta muted">Chats with other strengths on this model take turns, and each reads its prompt again.</p>}
+      {differs && <p className="meta muted">{SHARED_UI.loras.differs}</p>}
     </div>
   );
 }

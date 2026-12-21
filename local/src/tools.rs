@@ -44,6 +44,7 @@ pub struct Tools {
     pub fast_images: Option<ModelRef>,
     pub quality_images: Option<ModelRef>,
     pub image_edits: Option<ModelRef>,
+    pub image_upscale: Option<ModelRef>,
     /// The Image translation pipeline (Headless Koharu) and the Look at
     /// images model that reads a picture's lines.
     pub image_translation: Option<ModelRef>,
@@ -54,6 +55,8 @@ pub struct Tools {
     pub sees: bool,
 }
 
+/// SeedVR2's colour matching (core/src/models/images.ts, `COLOR_MATCH`).
+const COLOR_MATCH: [&str; 6] = ["lab", "wavelet", "wavelet_adaptive", "hsv", "adain", "none"];
 /// Most pictures one `look` takes (the web's look takes 4 files).
 const MAX_LOOK: usize = 4;
 /// extension/src/vision.ts, `NO_VISION`.
@@ -166,16 +169,30 @@ impl Tools {
                 "command": { "type": "string" },
                 "path": { "type": "string", "description": "Folder copied in as the working folder; empty for all." } }), &["command"]));
         }
-        if self.fast_images.is_some() || self.quality_images.is_some() || self.image_edits.is_some() {
+        let makes = self.fast_images.is_some() || self.quality_images.is_some();
+        let actions: Vec<&str> = [("create", makes), ("edit", self.image_edits.is_some()), ("upscale", self.image_upscale.is_some())]
+            .into_iter()
+            .filter_map(|(a, on)| on.then_some(a))
+            .collect();
+        if !actions.is_empty() {
+            // As the web's image tool (extension/src/images.ts): one object, each field naming the actions that take it.
             list.push(tool(
                 "image",
-                "Makes an image from a prompt, or edits a workspace image.",
+                "Makes an image from a prompt, edits a workspace image, or upscales one. Saves the result in images/.",
                 json!({
-                "prompt": { "type": "string" },
-                "source": { "type": "string", "description": "Image to edit; leave out to make a new one." },
-                "quality": { "type": "boolean", "description": "Slower, better model." },
-                "width": { "type": "integer" }, "height": { "type": "integer" } }),
-                &["prompt"],
+                "action": { "type": "string", "enum": actions },
+                "prompt": { "type": "string", "description": "For create: what to draw, as one detailed paragraph." },
+                "tier": { "type": "string", "enum": ["fast", "quality"], "description": "For create: fast (the default), or quality when the image matters: a finished picture, a portrait, something to keep." },
+                "image": { "type": "string", "description": "For edit and upscale: the image's path." },
+                "instruction": { "type": "string", "description": "For edit: the change, and what stays the same. The edited image is image 1; references are image 2 and on." },
+                "mask": { "type": "string", "description": "For edit: a mask image's path, white where it may change." },
+                "replace": { "type": "boolean", "description": "For a masked edit: true when what's under the mask becomes something new; omit when it changes what's there." },
+                "references": { "type": "array", "items": { "type": "string" }, "maxItems": 16, "description": "For create and edit: reference images' paths." },
+                "size": { "type": "object", "properties": { "width": { "type": "integer" }, "height": { "type": "integer" } }, "description": "For create: exact pixels." },
+                "scale": { "type": "number", "minimum": 1, "maximum": 4, "description": "For upscale: the factor." },
+                "maxSize": { "type": "integer", "minimum": 256, "maximum": 8192, "description": "For upscale: the longest side's limit." },
+                "colorMatch": { "type": "string", "enum": COLOR_MATCH, "description": "For upscale: how the result's colours are matched to the original; omit for the model's own." } }),
+                &["action"],
             ));
         }
         if self.image_translation.is_some() {
@@ -417,29 +434,64 @@ impl Tools {
 
     async fn image(&self, args: &Value, events: &(impl Fn(Event) + Send + Sync)) -> Result<Output> {
         use base64::Engine;
-        let prompt = s(args, "prompt")?;
-        let source = args["source"].as_str();
-        let target = if source.is_some() {
-            self.image_edits.as_ref()
-        } else if args["quality"].as_bool() == Some(true) {
-            self.quality_images.as_ref().or(self.fast_images.as_ref())
-        } else {
-            self.fast_images.as_ref().or(self.quality_images.as_ref())
+        let b64 = |path: &str| -> Result<String> { Ok(base64::engine::general_purpose::STANDARD.encode(&*self.store.read_file(path)?)) };
+        let references = || -> Result<Vec<String>> {
+            args["references"].as_array().into_iter().flatten().take(16).map(|p| b64(p.as_str().unwrap_or(""))).collect()
         };
-        let target = target.ok_or_else(|| anyhow!("No image model is set for this in Settings."))?;
-        let host = self.hosts.get(&target.host).ok_or_else(|| anyhow!("The image model's host isn't paired."))?;
-        let mut body = json!({ "recipe": target.model, "prompt": prompt });
-        if let Some(src) = source {
-            let bytes = self.store.read_file(src)?;
-            body["image"] = json!(base64::engine::general_purpose::STANDARD.encode(&*bytes));
-        } else {
-            for k in ["width", "height"] {
-                if let Some(v) = args[k].as_u64() {
-                    body[k] = json!(v.clamp(256, 2048) / 16 * 16);
+        let action = args["action"].as_str().unwrap_or(if args["image"].is_string() { "edit" } else { "create" });
+        let (task, target) = match action {
+            "create" if args["tier"] == "quality" => ("quality_images", self.quality_images.as_ref().or(self.fast_images.as_ref())),
+            "create" => ("fast_images", self.fast_images.as_ref().or(self.quality_images.as_ref())),
+            "edit" => ("image_edits", self.image_edits.as_ref()),
+            "upscale" => ("image_upscale", self.image_upscale.as_ref()),
+            other => bail!("The image tool can't {other}: its actions are create, edit and upscale."),
+        };
+        let (host, recipe) = self.pick(target, task)?;
+        let mut body = json!({ "recipe": recipe });
+        let pngs = match action {
+            "create" => {
+                body["prompt"] = json!(s(args, "prompt")?);
+                for k in ["width", "height"] {
+                    if let Some(v) = args["size"][k].as_u64() {
+                        body[k] = json!(v.clamp(256, 2048) / 16 * 16);
+                    }
                 }
+                let refs = references()?;
+                if !refs.is_empty() {
+                    body["references"] = json!(refs);
+                }
+                image_job(&host, "create", body, events).await?
             }
-        }
-        let pngs = image_job(host, source.is_some(), body, events).await?;
+            "edit" => {
+                body["prompt"] =
+                    json!(args["instruction"].as_str().or(args["prompt"].as_str()).ok_or_else(|| anyhow!("Missing instruction."))?);
+                body["image"] = json!(b64(s(args, "image")?)?);
+                if let Some(m) = args["mask"].as_str() {
+                    body["mask"] = json!(b64(m)?);
+                    if args["replace"] == true {
+                        body["replace"] = json!(true);
+                    }
+                }
+                let refs = references()?;
+                if !refs.is_empty() {
+                    body["references"] = json!(refs);
+                }
+                image_job(&host, "edit", body, events).await?
+            }
+            _ => {
+                body["image"] = json!(b64(s(args, "image")?)?);
+                if let Some(x) = args["scale"].as_f64() {
+                    body["scale"] = json!(x.clamp(1.0, 4.0));
+                }
+                if let Some(x) = args["maxSize"].as_u64() {
+                    body["maxSize"] = json!(x.clamp(256, 8192));
+                }
+                if let Some(c) = args["colorMatch"].as_str().filter(|c| COLOR_MATCH.contains(c)) {
+                    body["colorMatch"] = json!(c);
+                }
+                image_job(&host, "upscale", body, events).await?
+            }
+        };
         let stem = format!("images/{}", stamp(crate::state::now()));
         let mut saved = Vec::new();
         for png in pngs {
@@ -581,8 +633,9 @@ fn token() -> String {
     b.iter().map(|x| format!("{x:02x}")).collect()
 }
 
-/// An image job, its progress polled every second beside it.
-pub async fn image_job(host: &Host, edit: bool, body: Value, events: &(impl Fn(Event) + Send + Sync)) -> Result<Vec<Vec<u8>>> {
+/// An image job (`create`, `edit` or `upscale`), its progress polled every
+/// second beside it and sent as events.
+pub async fn image_job(host: &Host, action: &str, body: Value, events: &(impl Fn(Event) + Send + Sync)) -> Result<Vec<Vec<u8>>> {
     let mut b = [0u8; 16];
     rand::fill(&mut b);
     let token: String = b.iter().map(|x| format!("{x:02x}")).collect();
@@ -599,7 +652,12 @@ pub async fn image_job(host: &Host, edit: bool, body: Value, events: &(impl Fn(E
             }
         }
     });
-    let job = host.image(edit, body, &token);
+    let job = async {
+        match action {
+            "upscale" => host.upscale(body, &token).await,
+            a => host.image(a == "edit", body, &token).await,
+        }
+    };
     tokio::pin!(job);
     let r = loop {
         tokio::select! {
@@ -639,6 +697,7 @@ mod tests {
             approval: RunApproval::Ask,
             can_run: false,
             fast_images: None,
+            image_upscale: None,
             quality_images: None,
             image_edits: None,
             image_translation: None,

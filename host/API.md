@@ -67,7 +67,8 @@ removes the request from the queue.
 
 ## OpenAI-compatible: `/v1`
 
-Used by Lyrica Local (`/v1/chat/completions`, streamed).
+Used by Lyrica Local (`/v1/chat/completions`, streamed, with `ablate` and
+`loras`; `/v1/audio/speech`).
 
 Only for a paired client: the dashboard gets `refused`. Passed to the
 server holding the model (llama.cpp or Maya for GGUF, vLLM for a safetensors
@@ -114,7 +115,8 @@ user's default for this copy (initially true). Other models receive no
   and `temperature`. Up to 64 MB. The form is passed to the server unchanged;
   host-api reads `model`, checks that `file` is there, and for usage reads a
   WAV file's header. Answers `{ "text": "..." }`.
-- `POST /v1/audio/speech`: speech synthesis on a `speak` model.
+- `POST /v1/audio/speech`: speech synthesis on a `speak` model. Used by
+  Lyrica Local (Read aloud).
   `{ "model", "input", "voice", "speed"?, "instruct"?, "response_format"? }`: `input` is
   1 to 4096 characters, `voice` one of the model's voices (an unknown one is
   `invalid`, naming some that exist), `speed` 0.25 to 4 (default 1),
@@ -1629,7 +1631,7 @@ results, either way:
 
 ### Making images
 
-Used by Lyrica Local (`create` and `edit`).
+Used by Lyrica Local (`create`, `edit` and `upscale`).
 
 All three answer `{ "images": [{ "png": "<base64>", "width": 1024,
 "height": 1024, "seed": 1234 }], "loras": [{ "file": "<path>", "strength":
