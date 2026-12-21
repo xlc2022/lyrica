@@ -1223,7 +1223,8 @@ as `{ "parts": [...] }`, each entry like this:
   sd.cpp's flow shift alike, and defaults to the model's own 1.15),
   `qwen-image-2.1` (create and edit from one recipe, with
   the Turbo's 8-step `sigmas` from the recipe's defaults, or, for a recipe
-  without them such as the base model, its `steps` on its `scheduler`), `p-h3-image`
+  without them such as the base model, its `steps` on its `scheduler`; an
+  edit near the picture's own size, up to `editMegapixels`), `p-h3-image`
   (create and edit from one recipe, up to 3 references, one image per
   request; the picture to edit scaled to the recipe's `editMegapixels`
   first and its sigmas from the recipe's defaults), `minimax-h3-image`
@@ -1581,7 +1582,8 @@ and gives it to the other, and carries the files only it can get.
   Its defaults are checked against the template it runs on here (its
   `maxSide` included); a default a starter gave for a blank of that
   template no request sets, such as P-H3-Image's `sigmas` and
-  `editMegapixels`, is kept;
+  `editMegapixels`, is kept, and an older Qwen-Image 2.1 recipe's
+  `resolution`, which no template takes now, is dropped;
   without it, the model is made as `confirmed` and the answer is `{
   recipe, placed, downloads, copies, missingNodes }`. Each of `placed` is
   `{ file, to, how, size, origin, sha256, reason? }`, `how` one of:
@@ -1687,16 +1689,19 @@ the action is `invalid`.
   `references` only for a template that takes them (otherwise `invalid`).
 - `POST /host/v1/images/edit`: as create without `width` and `height`, plus
   `"image": "<base64>"` and an optional `"mask": "<base64>"` (its white
-  part is changed). The result is about one megapixel, at the nearest
-  shape the model was trained on (Qwen-Image-Edit) or the image's own
-  shape on a 32-pixel grid (Qwen-Image 2.1); about the recipe's
+  part is changed). Qwen-Image 2.1 gives the image's own size on a
+  32-pixel grid, but at least one megapixel and at most the recipe's
+  `editMegapixels` (4 by default), with each reference scaled to one
+  megapixel. The result is about the recipe's
   `editMegapixels` (4 by default) in the image's own shape on a 32-pixel
   grid for P-H3-Image and MiniMax-H3-Image, so a small image comes back
-  larger. Up to two `references` for Qwen-Image-Edit, three for Qwen-Image
-  2.1, P-H3-Image and MiniMax-H3-Image. Qwen-Image 2.1 runs a masked
-  edit through LanPaint's sampler on an image of about one megapixel, with
-  the mask grown by 24 pixels, then puts only that part back into the
-  original at its own size, blended over 31 pixels at its edge. With a
+  larger. Up to three `references` for Qwen-Image 2.1, P-H3-Image and
+  MiniMax-H3-Image. Qwen-Image 2.1 grows a mask by 24 pixels, cuts out the
+  part of the image around it (twice the mask's width and height, at least
+  1024 pixels a side where the image has them) and runs LanPaint's sampler
+  on that part at its own size, from one megapixel up to the recipe's
+  `maskMegapixels` (1.5 by default). It then puts only the masked part back
+  into the original, blended over 31 pixels at its edge. With a
   mask, `"replace": true` says the masked part becomes something new: its
   text encoder then gets only the prompt and references, not the image,
   so the old object's outline doesn't come back as a panel. Without it the
