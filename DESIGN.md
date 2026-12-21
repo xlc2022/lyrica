@@ -3543,7 +3543,9 @@ comes from the built-in skills, a granted repository's `.claude/skills` or
   **Save project skill** and **Save universal skill** on its card, in
   Settings → Skills and in Notifications; a draft outside a project offers
   **Approve**. **Decline** leaves it out of Settings. A waiting draft is
-  beside the active skill of its name and scope.
+  beside the active skill of its name and scope. One draft of a name waits
+  at a time: the thread that saved it can revise it, and another thread's
+  draft of that name is refused, so the agent picks another name.
 - **In the prompt.** A stable `skills` section lists each visible skill as
   its name and description, capped at 40 skills and 4,000 characters. The
   agent reads steps with `read_memory` and `s:<name>`, or with `read` at the
