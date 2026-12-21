@@ -14,7 +14,7 @@ import { openThreadSession } from "./session.ts";
 // Sleep (docs/sleep.md): tidy → dream → wake, each an agentic Pi session in a
 // `sleep` thread of the pool, with the persona and memory tools only. Tidy
 // runs once for each scope with something new: memory outside projects, and
-// each project. Runs go one at a time, across pools and users.
+// each project. Each user's runs go one at a time; different users' runs go side by side.
 
 export const PHASES: readonly SleepPhase[] = ["tidy", "dream", "wake"];
 
@@ -52,6 +52,9 @@ export interface SleepOptions {
 }
 
 export type SleepMode = "scheduled" | "manual";
+
+/** What a run does (Sleep.plan): its phases, the time it covers to, its material, and the scopes a stopped Tidy finished. */
+interface Plan { phases: SleepPhase[]; until: string; material: SleepMaterial; resume?: SleepRunRecord; tidied: Record<string, string> }
 export type SleepRun = SleepRunRecord;
 
 interface Who { userId: string; pool: Pool; runId: string }
@@ -72,7 +75,8 @@ const CLOCK = /^([01]\d|2[0-3]):[0-5]\d$/;
 export class Sleep {
   readonly events = new EventEmitter();
   readonly limits: SleepLimits;
-  private queue: Promise<unknown> = Promise.resolve();
+  /** Each user's runs, one at a time: their pools never sleep side by side. Other users' runs don't wait for them. */
+  private readonly queues = new Map<string, Promise<unknown>>();
   private readonly running = new Map<string, { pool: Pool; stopped: boolean; abort?: () => Promise<void>; done: Promise<unknown> }>();
   /** Runs asked for and not yet begun, by `userId/pool`: they wait for the run going now. */
   private readonly pending = new Map<string, number>();
@@ -148,18 +152,21 @@ export class Sleep {
     }
   }
 
-  /** Sleeps one pool, after whatever run is going now. Never throws for a skip: it is the run's status. */
+  /** Sleeps one pool, after whatever run of the same user's is going now. Never throws for a skip: it is the run's status. */
   run(userId: string, pool: Pool, reason: SleepRun["reason"]): Promise<SleepRun> {
     const key = `${userId}/${pool}`;
     this.pending.set(key, (this.pending.get(key) ?? 0) + 1);
     // Until it begins (behind another run, for as long as that takes), the pool says it waits, so a page shows it.
     this.emit({ type: "queued", userId, pool, runId: "", reason });
-    const next = this.queue.then(() => {
+    const next = (this.queues.get(userId) ?? Promise.resolve()).then(() => {
       const n = (this.pending.get(key) ?? 1) - 1;
       if (n > 0) this.pending.set(key, n); else this.pending.delete(key);
       return this.runNow(userId, pool, reason);
     });
-    this.queue = next.catch(() => {});
+    const tail = next.catch(() => {});
+    this.queues.set(userId, tail);
+    // The last run of a user's queue leaves no entry behind.
+    void tail.then(() => { if (this.queues.get(userId) === tail) this.queues.delete(userId); });
     return next;
   }
 
@@ -287,7 +294,13 @@ export class Sleep {
 
       const runId = plan.resume?.id ?? view.own.startSleepRun(reason, plan.until, begun);
       this.active.add(runId);
-      const phases = { ...(plan.resume?.phases ?? {}) };
+      const phases: SleepRun["phases"] = { ...(plan.resume?.phases ?? {}) };
+      // Tidy's scopes are recorded as each finishes, so a run stopped part way doesn't tidy them again (plan).
+      const scopes: Record<string, string> = { ...plan.tidied };
+      const tidied = (key: string) => {
+        scopes[key] = plan.until;
+        view.own.updateSleepRun(runId, { phases: { ...phases, tidy: { thread: phases.tidy?.thread ?? "", done: false, scopes } } });
+      };
       view.own.updateSleepRun(runId, { status: "running" });
       this.emit({ type: "started", userId, pool, runId, reason });
       let ok = true;
@@ -295,10 +308,13 @@ export class Sleep {
         if (state.stopped) { ok = false; break; }
         this.emit({ type: "phase", userId, pool, runId, phase, state: "started" });
         const began = new Date().toISOString();
-        const result = await this.phase(view, userId, pool, runId, phase, plan.material, state, keepOut);
+        const result = await this.phase(view, userId, pool, runId, phase, plan.material, state, keepOut, { tidied });
         // The person's line for tonight is spent once a dream that saw it has written its entry.
         if (phase === "dream" && result.ok) view.own.clearSleepFocus(began);
-        phases[phase] = { thread: result.thread, done: result.ok, ...(result.limit ? { limit: result.limit } : {}) };
+        phases[phase] = {
+          thread: result.thread, done: result.ok, ...(result.limit ? { limit: result.limit } : {}),
+          ...(phase === "tidy" && !result.ok && Object.keys(scopes).length ? { scopes } : {}),
+        };
         view.own.updateSleepRun(runId, { phases });
         this.emit({ type: "phase", userId, pool, runId, phase, state: result.ok ? "done" : "stopped" });
         if (!result.ok) { ok = false; break; }
@@ -383,26 +399,55 @@ export class Sleep {
   }
 
   /**
-   * What this run does: resume a partial run whose tidy finished, or
-   * cover everything since the watermark. Undefined when there's nothing to do.
+   * What this run does, or undefined when there's nothing to do (docs/sleep.md, "Watermark and limits"):
+   *
+   * - Anything new since the watermark: a whole night over it. A run stopped after its Tidy is then left as it is,
+   *   since this night's Dream and Wake cover its time too, rather than waiting a night behind it.
+   * - Nothing new, and the last run stopped after its Tidy: that run's Dream and Wake.
+   *
+   * A Tidy stopped part way kept the scopes it finished (`scopes`): each of those is tidied again only for what
+   * came after the time it covered. Only a deletion new since the watermark: Tidy (which has nothing to do, and so
+   * moves the watermark) and Wake, so WAKE stops saying what went; no dream.
    */
-  private plan(view: PoolView, keepOut?: (id: string) => boolean): { phases: SleepPhase[]; until: string; material: SleepMaterial; resume?: SleepRun } | undefined {
+  private plan(view: PoolView, keepOut?: (id: string) => boolean): Plan | undefined {
     const last = view.own.listSleepRuns(20).find((r) => r.status !== "skipped");
     if (last?.status === "running" && this.active.has(last.id)) return undefined;
-    if (last?.status === "running") view.own.updateSleepRun(last.id, { status: "partial", finished: true });
-    const unfinished = last && last.status !== "complete" && last.phases.tidy?.done ? last : undefined;
-    if (unfinished) {
-      return { phases: PHASES.filter((p) => !unfinished.phases[p]?.done), until: unfinished.until, material: emptySleepMaterial(), resume: unfinished };
-    }
+    if (last?.status === "running") { view.own.updateSleepRun(last.id, { status: "partial", finished: true }); last.status = "partial"; }
+    const since = view.own.watermark();
     const until = new Date().toISOString();
-    const material = view.own.sleepMaterial(view.own.watermark(), until);
+    const tidied = last && last.status !== "complete" && !last.phases.tidy?.done ? { ...last.phases.tidy?.scopes } : {};
+    const material = this.material(view, since, until, tidied);
     if (keepOut) {
       material.threads = material.threads.filter((t) => !keepOut(`t:${t.id}`));
       material.edited = material.edited.filter((e) => !keepOut(e.id));
     }
     // A line the person left for tonight is reason enough to sleep.
-    const any = material.threads.length || material.edited.length || view.own.sleepFocus();
-    return any ? { phases: [...PHASES], until, material } : undefined;
+    if (material.threads.length || material.edited.length || view.own.sleepFocus()) return { phases: [...PHASES], until, material, tidied };
+    if (view.own.deletedSince(since, until)) return { phases: ["tidy", "wake"], until, material, tidied };
+    const unfinished = last && last.status !== "complete" && last.phases.tidy?.done ? last : undefined;
+    if (unfinished) return { phases: PHASES.filter((p) => !unfinished.phases[p]?.done), until: unfinished.until, material: emptySleepMaterial(), resume: unfinished, tidied: {} };
+    return undefined;
+  }
+
+  /**
+   * The night's material from the watermark, except for the scopes a stopped Tidy finished: theirs is only what came
+   * after the time it covered. A thread's scope is its project's (or "" outside projects); a page or line's, its page's.
+   */
+  private material(view: PoolView, since: string | undefined, until: string, tidied: Record<string, string>): SleepMaterial {
+    const all = view.own.sleepMaterial(since, until);
+    if (!Object.keys(tidied).length) return all;
+    const later = new Map<string, SleepMaterial>();
+    for (const at of new Set(Object.values(tidied))) later.set(at, view.own.sleepMaterial(at, until));
+    const scopeOfId = (id: string) => view.own.get(id, { raw: true })?.project ?? "";
+    const pick = <T>(key: (m: SleepMaterial) => T[], scope: (x: T) => string): T[] => [
+      ...key(all).filter((x) => tidied[scope(x)] === undefined),
+      ...[...later].flatMap(([at, m]) => key(m).filter((x) => tidied[scope(x)] === at)),
+    ];
+    return {
+      threads: pick((m) => m.threads, (t) => t.project ?? ""),
+      edited: pick((m) => m.edited, (e) => scopeOfId(e.id)),
+      changed: pick((m) => m.changed, scopeOfId).sort(),
+    };
   }
 
   /**
@@ -443,13 +488,15 @@ export class Sleep {
    * memory outside projects only.
    */
   private async phase(view: PoolView, userId: string, pool: Pool, runId: string, phase: SleepPhase, material: SleepMaterial,
-    state: { stopped: boolean; abort?: () => Promise<void> }, keepOut?: (id: string) => boolean): Promise<{ thread: string; ok: boolean; limit?: SleepLimit }> {
+    state: { stopped: boolean; abort?: () => Promise<void> }, keepOut: ((id: string) => boolean) | undefined,
+    progress: { tidied: (scope: string) => void }): Promise<{ thread: string; ok: boolean; limit?: SleepLimit }> {
     if (phase !== "tidy") return this.session(view, userId, pool, runId, phase, tidyScope(view), material, state, keepOut);
     let first: { thread: string; ok: boolean; limit?: SleepLimit } | undefined;
     for (const project of tidyScopes(view, material)) {
       const result = await this.session(view, userId, pool, runId, phase, tidyScope(view, project), material, state, keepOut);
       first ??= result;
       if (!result.ok) return { ...result, thread: first.thread };
+      progress.tidied(project ?? "");
     }
     return first ?? { thread: "", ok: !state.stopped };
   }
@@ -478,6 +525,9 @@ export class Sleep {
             persona: () => this.o.persona.read(), profile: () => this.o.users.get(userId)!.profile,
             // The session reads the scope sleep gives it, and nothing is recalled for it: its instruction says what to read.
             memoryTools: "read", scope: () => scope, autoRecall: false,
+            // Tidy's instruction holds the page about the user and the page index, with line IDs; WAKE is no use to it.
+            // Left in the system prompt too, they'd be sent twice on every turn (docs/sleep.md, "Tidy").
+            ...(phase === "tidy" ? { omit: ["wake", "about", "pageIndex"] as const } : {}),
             ...(phase === "dream" ? { reached: (ids: string[]) => { for (const id of ids) read.add(id); } } : {}), ...(hide ? { hide } : {}),
           }),
           sleepTools(phase, tools),
