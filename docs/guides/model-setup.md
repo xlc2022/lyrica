@@ -232,6 +232,10 @@ access. Mount your home workspace before signing in.
 4. Paste it in **Code** and select **Finish**. Choose a Claude model in
    **Models → Tasks** or for a single General thread.
 
+When Anthropic adds a model, an update of Lyrica brings the Claude Code
+that knows it. The plan then shows the model after the daily model list
+check. To see it at once, select **⋯ → Read its models**.
+
 If the page shows **Not installed**, check the Claude Code installation
 on the server. On NixOS, check `claudeCodePackage`.
 
