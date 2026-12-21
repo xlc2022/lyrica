@@ -6,7 +6,8 @@ import { afterEach, describe, expect, it } from "vitest";
 import { Comfy, ComfyGpus } from "../src/comfy.ts";
 import { Images } from "../src/images.ts";
 import type { Part } from "../src/parts.ts";
-import { loadStarters, RecipeBook } from "../src/recipes.ts";
+import { RecipeBook } from "../src/recipes.ts";
+import { loadStarters } from "../src/starters.ts";
 import { Runtime } from "../src/runtime.ts";
 import { Scheduler } from "../src/scheduler.ts";
 import { fill, loadTemplates, type Template } from "../src/templates.ts";
@@ -15,7 +16,7 @@ import { FakeBackend, FakeGpus, fakeComfy, safetensors } from "./fakes.ts";
 import { call, lyrica, pair, startHost } from "./helpers.ts";
 
 const TEMPLATES = () => loadTemplates(new URL("../workflows/", import.meta.url).pathname);
-const STARTERS = loadStarters(new URL("../recipes/", import.meta.url).pathname);
+const STARTERS = loadStarters(new URL("../starters/image/", import.meta.url).pathname);
 const MARKER = "teal-heron-8812";
 
 const open: { close(): unknown }[] = [];

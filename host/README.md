@@ -300,6 +300,15 @@ variants: Maya-XS (Maya's own quant, 170.0 GB) and IQ2_M (unsloth's,
 VRAM, and IQ2_M keeps about 57 GB of its experts in Maya's own RAM, which is
 slower.
 
+**Companions.** The extra files Maya wants beside a family's models (the
+vision files, the DSpark drafter and the refusal direction) are listed in
+[starters/companions/](starters/companions/), one file per family. A Maya
+starter names its companion; its download fetches the companion's files
+too, and the size it shows includes them. When a model loads, the host
+reads the same files to see whether the drafter and vision are complete
+and where the direction is. Maya-XS and IQ2_M share GLM-5.3's direction
+from the Maya-XS repository.
+
 **Install.**
 
 - `host/install.sh --maya` adds `compose.maya.yaml`. `--no-maya` removes it
@@ -547,8 +556,9 @@ See [API access](API.md#api-access) for model-specific requirements.
 ### Text starters
 
 In **Text models → Download text model**, open **Starters** to select
-a model. The host and Lyrica use the same
-[starter list](src/text-starters.ts). Each download uses a pinned revision.
+a model. The host and Lyrica use the same list, one file per starter in
+[starters/text/](starters/text/) ([Starter files](#starter-files)). Each
+download uses a pinned revision.
 
 | Starter | What it is |
 |---|---|
@@ -775,6 +785,46 @@ It checks file metadata without reading the model weights again.
   controls. A refusal after a file went is reported with the file and how
   many went.
 
+## Starter files
+
+Every starter is one JSON file in [starters/](starters/). The file name
+is the starter's id.
+
+| Folder | What it holds | Schema |
+|---|---|---|
+| `image/` | Image and video starters: known-good recipes ([Starters](#starters)) | `image.schema.json` |
+| `text/` | Chat, embedding, reranker, voice and dictation starters ([Text starters](#text-starters)). `text-order.json` lists every one's id once, in the order lists show them. | `text.schema.json` |
+| `companions/` | The extra files Maya wants beside a family's models ([Project Maya](#project-maya)) | `companion.schema.json` |
+| `koharu/` | Headless Koharu's files, a group per repository, and the optional Manga OCR AR reader ([Headless Koharu](#headless-koharu)) | `koharu.schema.json` |
+
+- Each file names its schema in `$schema`, so an editor completes and
+  checks its fields. `notes` holds where its values come from.
+- A text starter, companion or Koharu group pins a repository at a
+  revision and lists each file with its size, and its SHA-256 when the
+  file is in Git LFS. The host works out a text starter's model id (its
+  first file for llama.cpp and whisper.cpp, its repository folder for
+  vLLM and speech) and its size (its files and its companions').
+- `host-api` checks every file when it starts (`src/starters.ts`): the
+  fields and their values, an image starter's template and defaults, and
+  each companion a starter names. A file that fails stops the host with
+  the file's name and the field. `test/starters.test.ts` loads every
+  shipped file, so CI catches it first.
+- `starters/check.ts` compares every file with its hub. CI runs it in
+  `starters.yml` when `starters/` changes.
+
+**To add a starter:**
+
+1. Copy a similar file in the same folder, and name it for the new
+   starter's id (lower-case letters, digits, dots and dashes).
+2. Change the name, repository, revision, files and settings. Leave out
+   `sha256` and `size`. Write in `notes` where each value comes from.
+   For a text starter, add its id to `text-order.json` where lists
+   should show it.
+3. Run `node host/starters/check.ts --write`. It fills in each file's
+   SHA-256 and size from the hub and reports a missing file.
+4. Run `npx vitest run host/test/starters.test.ts`, then open a pull
+   request.
+
 ## Image models
 
 ComfyUI makes images from **recipes**. A recipe is a diffusion model (or a
@@ -820,8 +870,8 @@ starts, before its first job. It is kept in `<data>/comfy-nodes.json`.
 
 ### Starters
 
-**Starters** (`recipes/`) are known-good recipes, with the checksum of each
-part.
+**Starters** (`starters/image/`, [Starter files](#starter-files)) are
+known-good recipes, with the checksum of each part.
 
 - Install downloads only the parts that are not here.
 - Each starter names its `family`. A variant of a different model names
@@ -1411,7 +1461,10 @@ back in. It never translates.
   (`koharu/textfind/`).
 
 **The model.** The library lists one model, `koharu` (kind `translate`),
-when each pinned file is in the models folder at its size.
+when each pinned file is in the models folder at its size. The files are
+listed in `starters/koharu/headless-koharu.json`, a group per repository
+with its role; the optional Manga OCR AR reader's are in
+`starters/koharu/manga-ocr-ar.json` ([Starter files](#starter-files)).
 
 - host-api places it on one GPU that permits **images** and has compute
   capability 7.5 or newer (approximately 2.5 GB). A CMP 100-210 can run

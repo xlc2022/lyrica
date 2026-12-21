@@ -1,8 +1,8 @@
 name: Host images
 # The model host's ComfyUI images (CUDA and ROCm) and the speech server's
 # CUDA image are large, so they build only when what goes into them changes.
-# (The speech server's CPU image builds in CI's host-stack job; the starter
-# recipes are checked in starters.yml, so a recipe change builds no image.)
+# (The speech server's CPU image builds in CI's host-stack job; the starters
+# are checked in starters.yml, so a starter change builds no image.)
 on:
   pull_request:
     paths: ["host/comfyui/**", "host/speech/**", "host/compose.nvidia.yaml", "host/compose.amd.yaml", ".github/workflows/host-images.yml", ".github/runner/make-room.sh"]

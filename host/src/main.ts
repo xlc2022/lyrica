@@ -8,7 +8,8 @@ import { LlamaCpp, Vllm } from "./backends.ts";
 import { Comfy, ComfyGpus } from "./comfy.ts";
 import { Downloads } from "./downloads.ts";
 import { Images } from "./images.ts";
-import { RecipeBook, loadStarters } from "./recipes.ts";
+import { RecipeBook } from "./recipes.ts";
+import { loadStarters, STARTERS_DIR } from "./starters.ts";
 import { loadTemplates } from "./templates.ts";
 import { Workflows } from "./workflows.ts";
 import { amdMonitor, isCmp, noGpus, nvidiaComputeCaps, nvidiaMonitor } from "./gpus.ts";
@@ -128,7 +129,7 @@ const templates = loadTemplates(new URL("../workflows/", import.meta.url).pathna
 // Custom workflows join the built-in templates (host/src/workflows.ts); each ComfyUI start refreshes the node list they're checked against.
 const workflows = new Workflows(dataDir, templates);
 for (const c of comfy.byGpu.values()) c.onNodes = (info) => workflows.saveNodes(info);
-const book = new RecipeBook(dataDir, templates, loadStarters(new URL("../recipes/", import.meta.url).pathname));
+const book = new RecipeBook(dataDir, templates, loadStarters(STARTERS_DIR + "image/", templates));
 host.images = new Images({ book, workflows, runtime: host.runtime, comfy, sdcpp, downloads: host.downloads, modelsDir, serving, log: stdoutLog, koharu: koharuHere });
 host.runtime.afterScan = () => host.images!.scan();
 await host.runtime.start();
