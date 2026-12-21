@@ -10,9 +10,10 @@ import { toldLines } from "./messages.ts";
 // threads. A look is one call to the `watching` model with a small prompt:
 // what was said (quoted, read from the pool when it fires), the project, its
 // threads and what the last looks told them. Its answer names threads to tell
-// and, rarely, something to raise with the person. The look is stored in the
-// project chat as a short entry with no quotes: which threads it was about,
-// and who was told what. Only a raise starts a project-chat turn. A failure or
+// and, rarely, something to raise with the person. A look that told a thread
+// or raised something is stored in the project chat as a short entry with no
+// quotes: which threads it was about, and who was told what; one that did
+// neither is not kept at all. Only a raise starts a project-chat turn. A failure or
 // a wait is said only while it still holds: when the look is built (a thread
 // working again, or an approval answered, drops its line) and again before a
 // raise goes, which is kept unsaid if the state it was built on has changed.
@@ -247,6 +248,8 @@ export class Watcher {
     let changed: string[] = [];
     try { changed = answer.raise ? this.changed(userId, pool, built.held) : []; } catch { return; /* locked */ }
     const raise = changed.length ? undefined : answer.raise;
+    // A look that told no thread and raised nothing changed nothing: kept, it would only repeat what the threads posted.
+    if (!told.length && !raise) return;
     const text = [built.summary, [
       ...(told.length ? told.map((t) => `Told [t:${t.thread}]: ${JSON.stringify(t.text)}`) : ["Told no thread."]),
       ...(raise ? [`Raised: ${JSON.stringify(raise)}`] : []),

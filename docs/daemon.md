@@ -551,8 +551,11 @@ Each active thread is one Pi session from `openThreadSession`, with
   look was about unless it is waiting for an approval or its update asked
   for the person (`details.status: "waiting"`), checked in code) goes through
   `ChildThreads.tellFromProject`, the project chat's `threads message`
-  path, marked `[From t:<project chat>]`. The look is then kept in the
-  project chat: with no `raise`, as a delivered entry (`storeLook`, the
+  path, marked `[From t:<project chat>]`. A look that told no thread and
+  raises nothing (or whose raise no longer holds) is not kept: it changed
+  nothing, and kept it would only repeat what the threads posted.
+  Otherwise the look is kept in the project chat: with no `raise`, as a
+  delivered entry (`storeLook`, the
   delivery path, `details.status: "watching"`), with no turn; with a
   `raise`, as the message of one project-chat turn marked `[Watching
   threads]`. Either way the text is `In [t:<id>]: <what happened>.` lines,
@@ -561,9 +564,10 @@ Each active thread is one Pi session from `openThreadSession`, with
   from the state at the look: a failure whose thread is working or has
   started a turn since, and a wait with no approval open, are left out (no
   call when nothing is left). Before a raise goes, the failures and waits
-  it was built on are checked again; if one no longer holds, the raise is
-  kept as `Not raised, since [t:<id>] is working again: "<line>"` (or
-  `…'s approval was answered`) and starts no turn. The digest's quotes
+  it was built on are checked again; if one no longer holds, the raise
+  starts no turn, and a look that told a thread keeps it as `Not raised,
+  since [t:<id>] is working again: "<line>"` (or `…'s approval was
+  answered`). The digest's quotes
   are never stored, but a failure's line keeps its error (`it stopped with
   an error: "<error>"`), since those are the provider's or lyricad's words,
   not the user's. Every look counts toward the run of 3 without the
