@@ -306,7 +306,7 @@ fn lora_strengths(ui: &mut Ui, s: &mut Session, id: &str, model: &ModelRef, load
         super::chat::set_meta(s, id, |m| m.loras = (!list.is_empty()).then_some(crate::state::ChatLoras { model, list }));
     }
     if chosen.iter().any(|x| loaded.iter().any(|(f, own)| *f == x.file && *own != x.strength)) {
-        ui.small(shared::loras("differs"));
+        ui.label(w::muted(ui, shared::loras("differs")));
     }
 }
 
