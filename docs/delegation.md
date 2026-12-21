@@ -1113,8 +1113,8 @@ idle thread.
 
 ### Check on threads
 
-This is the project setting `checkInOnThreads`, on by default. It is a
-settings row `project.checkIn.<pool>/<project>`. The one switch of the web
+This is the project setting `checkInOnThreads`, on by default. It is the
+`check_in` column of the project's `project_settings` row. The one switch of the web
 UI sets it together with `watchThreads`.
 
 When it is off:

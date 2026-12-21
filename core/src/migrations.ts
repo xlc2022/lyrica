@@ -90,6 +90,8 @@ CREATE TABLE IF NOT EXISTS pinned_threads (
 );
 -- A project's settings: paused, the model (JSON ModelRef or list), thinking and Fallback (null: the project chat's) its new threads start with, and whether the project chat watches its threads;
 -- its command rules, its welcome drafts, its checks (the person's commands run when a turn ends in a thread with a repository) and its setup command (which installs a clone's dependencies).
+-- Step 32 adds check_in (Check on threads, on unless 0), ask_first (Ask first), starts (child threads per request, null: the
+-- default) and loras (JSON LoRA strengths its new threads start with, null: none).
 CREATE TABLE IF NOT EXISTS project_settings (
   pool     TEXT NOT NULL,
   thread   TEXT NOT NULL,
@@ -224,6 +226,17 @@ export const STEPS: Record<DbKind, MigrationStep[]> = {
       db.prepare("INSERT INTO model_presets (id, name, scope, builtin, entries, updated_at) VALUES ('builtin.local', 'Local', 'private', 'local', '{}', ?)").run(now);
       db.prepare("INSERT INTO model_presets (id, name, scope, builtin, entries, updated_at) VALUES ('builtin.cloud', 'Cloud', 'general', 'cloud', '{}', ?)").run(now);
       db.exec("INSERT INTO model_columns (column, preset, from_preset, entries) VALUES ('private', 'builtin.local', NULL, '{}'), ('general', 'builtin.cloud', NULL, '{}')");
+    },
+  }, {
+    // A project's Check on threads, Ask first, start limit and LoRA strengths move from `settings` keys into columns of
+    // its row, so a forgotten project's row takes them along. The old keys are not copied (decided 2026-12-21: every
+    // deployment starts from empty databases after this round of refactors).
+    version: 32,
+    run(db) {
+      db.exec(`ALTER TABLE project_settings ADD COLUMN check_in INTEGER NOT NULL DEFAULT 1;
+        ALTER TABLE project_settings ADD COLUMN ask_first INTEGER NOT NULL DEFAULT 0;
+        ALTER TABLE project_settings ADD COLUMN starts INTEGER;
+        ALTER TABLE project_settings ADD COLUMN loras TEXT;`);
     },
   }],
   pool: [{

@@ -10,9 +10,9 @@
 // whichever spoke last. `egress` is a second SOCKS5 listener, on a fixed port,
 // for SearXNG: through Mullvad while Administration's switch is on, direct
 // otherwise, so the switch needs no restart of SearXNG.
-import { spawn, spawnSync, type ChildProcess } from "node:child_process";
-import { constants, mkdtempSync, rmSync } from "node:fs";
-import { open } from "node:fs/promises";
+import { execFile, spawn, type ChildProcess } from "node:child_process";
+import { constants } from "node:fs";
+import { mkdtemp, open, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { randomBytes } from "node:crypto";
@@ -282,18 +282,20 @@ export class Mullvad {
     this.socks = { port, user: "lyrica", password: randomBytes(24).toString("base64url") };
     // The configuration (its private key, and the SOCKS login) goes through a FIFO in a folder only lyricad can open,
     // so it is never written to disk; wireproxy can't open a pipe Node made as its stdin (a socket).
-    const dir = mkdtempSync(join(tmpdir(), "lyrica-mullvad-"));
+    const dir = await mkdtemp(join(tmpdir(), "lyrica-mullvad-"));
     const fifo = join(dir, "wireproxy.conf");
-    const made = spawnSync("mkfifo", ["-m", "0600", fifo]);
-    if (made.status !== 0) {
-      rmSync(dir, { recursive: true, force: true });
+    const gone = () => void rm(dir, { recursive: true, force: true }).catch((err: Error) => this.opts.log?.(`Mullvad: the configuration folder wasn't removed: ${err.message}`));
+    const made = await new Promise<boolean>((done) => execFile("mkfifo", ["-m", "0600", fifo], (err) => done(!err)));
+    if (!made) {
+      gone();
       this.state = "failed";
       this.reason = "mkfifo didn't run, so wireproxy can't be given its configuration.";
       return;
     }
+    // Stopped or started again while the FIFO was made: this start is over.
+    if (generation !== this.generation || !this.conf) { gone(); return; }
     const child = spawn(this.opts.binary ?? "wireproxy", ["-s", "-c", fifo], { stdio: ["ignore", "ignore", "pipe"] });
     this.child = child;
-    const gone = () => rmSync(dir, { recursive: true, force: true });
     let last = "";
     // wireproxy's log holds no traffic, only the tunnel's own events; its last line is kept as the reason it stopped.
     child.stderr!.setEncoding("utf8").on("data", (c: string) => { last = (last + c).slice(-2000); });
