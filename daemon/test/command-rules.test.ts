@@ -6,6 +6,7 @@ import { DEFAULT_COMMAND_RULES, Sandbox, Workspace, type ExecutionTarget } from 
 import { fakeOpenAI } from "../../core/test/fake-openai.ts";
 import { browser, daemon, enc, localModel, login, runtime } from "./helpers.ts";
 import type { EndpointInfo, MessagePage, PermissionRequest, ThreadSettings, ThreadSummary } from "../src/api.ts";
+import { approvalSummary } from "../src/approvals.ts";
 
 afterEach(() => vi.restoreAllMocks());
 async function setup(runCommand = (_command: string) => Buffer.from("ran")) {
@@ -285,5 +286,28 @@ describe("project checks through lyricad", () => {
     // The checks ran once on the agent's reply, and passed.
     await vi.waitFor(async () => expect(await notices()).toEqual([{ type: "delegation", text: "`npm test`", status: "checks-passed" }]));
     expect(s.runs.filter((r) => r.some((a) => a.includes("npm test")))).toEqual([["sh", "-c", "cd \"$1\" && sh -c \"$2\" 2>&1", "sh", "/workspace/repos/garden", "npm test"]]);
+  });
+});
+
+const summary = (command: string) => approvalSummary({ tool: "bash", args: { command } });
+
+describe("an approval's summary", () => {
+  it("distinguishes the commands the project chat had to open threads to see", () => {
+    expect(summary('cd "/workspace/repos/beds" && gh pr merge 7 --merge --body "Private notes"')).toBe("bash: gh pr merge #7");
+    expect(summary('gh issue create --title "Beds" --body "Private notes"')).toBe("bash: gh issue create");
+    expect(summary("du -sh /var/lib && df -h")).toBe("bash: du (disk usage)");
+    expect(summary("cd /thread-workspaces/web%2Ffake/repos/beds && git status")).toBe("bash: git status in another thread’s workspace");
+    expect(approvalSummary({ tool: "bash", args: { command: "git push origin --delete lyrica/beds" }, suspect: true, warning: "This deletes a branch, or a stash with its changes." })).toBe("bash: git push (branch or stash deletion)");
+  });
+
+  it("does not repeat a short body, a secret in a path, or a value in an unknown tool's arguments", () => {
+    expect(summary('gh issue create --body "PRIVATE"')).toBe("bash: gh issue create");
+    expect(summary('curl --header "Authorization: Bearer PRIVATE" https://example.test/token/PRIVATE')).toBe("bash: shell command");
+    expect(summary("echo PRIVATE\ngh pr merge 7")).toBe("bash: shell command");
+    expect(approvalSummary({ tool: "read", args: { path: "/thread-workspaces/web%2Ffake/PRIVATE" } })).toBe("read: file in another thread’s workspace");
+    expect(approvalSummary({ tool: "write", args: { path: "/tmp/PRIVATE", content: "PRIVATE" } })).toBe("write: file");
+    expect(approvalSummary({ tool: "browse", args: { browse: "Send form with PRIVATE" } })).toBe("browse: browser action");
+    expect(approvalSummary({ tool: "create_issue", args: { body: "PRIVATE" }, serverTool: "create_issue" })).toBe("create_issue");
+    expect(approvalSummary({ tool: "propose_plan", args: { plan: "PRIVATE" } })).toBe("Plan");
   });
 });

@@ -2,10 +2,11 @@ import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { Keyring, PersonaStore, PRONOUN_PRESETS, SystemdCredentials, Users } from "@lyrica/core";
+import { Keyring, PersonaStore, PRONOUN_PRESETS, Users } from "@lyrica/core";
 import { afterEach } from "vitest";
 import type { EndpointInfo, ThreadEvent } from "../src/api.ts";
 import { Lyricad, type LyricadOptions } from "../src/lyricad.ts";
+import { memoryCredentials } from "../../core/test/helpers.ts";
 
 export const ARGON2 = { memoryCost: 1024, timeCost: 1, parallelism: 1 };
 /** One SQLCipher round for the self.db passphrase: lyricad must open it with the same count. */
@@ -36,11 +37,7 @@ export async function daemon(rt: Awaited<ReturnType<typeof runtime>>, opts: Part
   const logs: string[] = [];
   const d = new Lyricad({
     home: rt.home, port: 0, argon2: ARGON2, kdfIter: KDF_ITER, selfTest: false, webDir: join(rt.home, "no-web"), threadTmp: "home", cgroups: "none",
-    credentials: new SystemdCredentials(rt.sealed, async (id, secret, out) => { rt.secrets.set(id, Buffer.from(secret)); writeFileSync(out, "sealed"); }, async (id) => {
-      const secret = rt.secrets.get(id);
-      if (!secret) throw new Error("bad sealed credential");
-      return Buffer.from(secret);
-    }, (line) => logs.push(line)),
+    credentials: memoryCredentials(rt.sealed, rt.secrets, (line) => logs.push(line)),
     // A child's report wakes its parent at once unless a test is about batching them.
     log: (l) => logs.push(l), childWakeMs: 0, ...opts,
   });

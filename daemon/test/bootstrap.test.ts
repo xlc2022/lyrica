@@ -5,11 +5,12 @@ import { connect as tcpConnect, createServer as createTcp } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { bootstrap, Keyring, PersonaStore, PRONOUN_PRESETS, SystemdCredentials } from "@lyrica/core";
+import { bootstrap, Keyring, PersonaStore, PRONOUN_PRESETS } from "@lyrica/core";
 import { afterEach, describe, expect, it } from "vitest";
 import type { LoginResponse, State, Tailnet, WebAccess } from "../src/api.ts";
 import { Lyricad, type LyricadOptions } from "../src/lyricad.ts";
 import { browser, fakeTailscale, login } from "./helpers.ts";
+import { memoryCredentials } from "../../core/test/helpers.ts";
 
 const ARGON2 = { memoryCost: 1024, timeCost: 1, parallelism: 1 };
 const KDF_ITER = 1;
@@ -46,7 +47,7 @@ async function fresh(opts: Partial<LyricadOptions> & { home?: string; secrets?: 
   const directPort = await freePort();
   const d = new Lyricad({
     home, port: 0, argon2: ARGON2, kdfIter: KDF_ITER, selfTest: false, webDir: join(home, "no-web"),
-    credentials: new SystemdCredentials(sealed, async (id, secret, out) => { secrets.set(id, Buffer.from(secret)); writeFileSync(out, "sealed"); }, async (id) => Buffer.from(secrets.get(id) ?? []), (line) => logs.push(line)),
+    credentials: memoryCredentials(sealed, secrets, (line) => logs.push(line)),
     web: { addresses: () => [{ address: "127.0.0.1", kind: "lan", interface: "eth0" }], directPort, caddySocket: join(home, "no-caddy.sock"), certWaitMs: 300 },
     tailnet: { binary: ts.bin, socket: join(home, "tailscaled.sock") },
     rateLimit: { free: 1, baseMs: 60_000, maxMs: 600_000 },

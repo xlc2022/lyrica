@@ -8,14 +8,13 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { fakeOpenAI } from "../../core/test/fake-openai.ts";
 import { freshKeyring, profile } from "../../core/test/helpers.ts";
 import { openBench } from "../bench.ts";
+import { homeRunnable } from "../../core/test/tools.ts";
 
 // What `lyrica dev` runs, driven headless against a fake OpenAI-compatible
 // server instead of the TUI. Like the sandbox tests, it runs only as an
 // unprivileged user with bubblewrap and gocryptfs installed. Pi may run the
 // tool calls in parallel, so the read can see the file before or after the edit.
 
-const has = (cmd: string) => { try { execFileSync("sh", ["-c", `command -v ${cmd}`]); return true; } catch { return false; } };
-const runnable = process.getuid?.() !== 0 && has("bwrap") && has("gocryptfs") && has("fusermount3") && existsSync("/dev/fuse");
 
 const dirs: string[] = [];
 afterEach(() => { for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true }); });
@@ -44,7 +43,7 @@ async function setup() {
   return { host, keyring, users, tester, server, models };
 }
 
-describe.skipIf(!runnable)("lyrica dev", () => {
+describe.skipIf(!homeRunnable)("lyrica dev", () => {
   it("reads, edits and runs commands in a granted folder, and is refused outside it", async () => {
     const { host, keyring, users, tester, server } = await setup();
     server.reply({ tools: [

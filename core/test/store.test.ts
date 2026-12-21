@@ -1,9 +1,10 @@
-import { readdirSync, readFileSync } from "node:fs";
+import { readdirSync, readFileSync, mkdtempSync, rmSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { describe, expect, it } from "vitest";
-import { isThreadView, Memory, openEncrypted, projectSlug, readView, searchView, Users, type PoolStore } from "../src/index.ts";
+import { describe, expect, it, afterEach } from "vitest";
+import { isThreadView, Memory, openEncrypted, projectSlug, readView, searchView, Users, type PoolStore, PushStore, migrate, wipePools, type Keyring } from "../src/index.ts";
 import { stem } from "../src/store/refs.ts";
 import { freshKeyring, profile } from "./helpers.ts";
+import { tmpdir } from "node:os";
 
 async function setup() {
   const keyring = await freshKeyring();
@@ -399,3 +400,51 @@ describe("sleep history", () => {
   });
 });
 
+const dirs: string[] = [];
+afterEach(() => { for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true }); });
+const scratchDb = () => { const dir = mkdtempSync(join(tmpdir(), "lyrica-push-")); dirs.push(dir); return openEncrypted(join(dir, "user.db"), { raw: Buffer.alloc(32, 7) }); };
+
+it("keeps durable text-free delivery IDs", () => {
+  const db = scratchDb();
+  migrate(db, "user");
+  const store = new PushStore(db);
+  store.save({ url: "https://receiver.example/secret", token: "secret", link: false, origin: "https://app.example" });
+  expect(new PushStore(db).settings()?.token).toBe("secret");
+  store.sent(["question:1"], 100);
+  expect(new PushStore(db).pending(["question:1", "question:2"], 200)).toEqual(["question:2"]);
+  store.pending([], 300);
+  expect(store.pending(["question:1"], 400)).toEqual(["question:1"]);
+  store.sent(["question:1"], 100);
+  expect(store.pending(["question:1"], 31 * 86400_000)).toEqual(["question:1"]);
+  store.off();
+  expect(store.settings()).toBeUndefined();
+  db.close();
+});
+
+/** A user's folder holding the given files, and the keyring and users wipePools needs. */
+function home(files: string[]) {
+  const root = mkdtempSync(join(tmpdir(), "lyrica-wipe-")); dirs.push(root);
+  const dir = join(root, "ada"); mkdirSync(dir);
+  for (const f of files) writeFileSync(join(dir, f), f);
+  const self = openEncrypted(join(root, "self.db"), { raw: Buffer.alloc(32, 7) });
+  migrate(self, "self");
+  const keyring = { self: () => self } as unknown as Keyring;
+  const users = { all: () => [{ id: "ada" }], userDir: () => dir } as unknown as Users;
+  return { dir, wipe: (keep: boolean) => wipePools(keyring, users, undefined, keep), files: () => readdirSync(dir).sort() };
+}
+
+describe("wipePools keeping skills", () => {
+  it("sets each pool aside with its WAL files, whatever order the folder lists them in", () => {
+    const h = home(["general.db-wal", "general.db", "general.db-shm", "private.db", "user.db"]);
+    h.wipe(true);
+    expect(h.files()).toEqual(["general.keep.db", "general.keep.db-shm", "general.keep.db-wal", "private.keep.db", "user.db"]);
+  });
+
+  it("leaves a pool already set aside as it is, and a wipe without keeping deletes it", () => {
+    const h = home(["general.keep.db", "general.keep.db-wal", "general.db", "general.db-wal", "user.db"]);
+    h.wipe(true);
+    expect(h.files()).toEqual(["general.keep.db", "general.keep.db-wal", "user.db"]);
+    h.wipe(false);
+    expect(h.files()).toEqual(["user.db"]);
+  });
+});

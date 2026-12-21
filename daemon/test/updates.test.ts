@@ -8,6 +8,7 @@ import { fakeOpenAI } from "../../core/test/fake-openai.ts";
 import type { AdminStatus, Drain, Health, ThreadSummary, Updates } from "../src/api.ts";
 import { smokeTest } from "../src/smoke.ts";
 import { browser, daemon, enc, localModel, login, runtime } from "./helpers.ts";
+import { releaseVersion } from "../src/build.ts";
 
 function sock<T>(path: string, method: string, url: string): Promise<T> {
   return new Promise((resolve, reject) => {
@@ -198,5 +199,16 @@ describe("the smoke test", () => {
     await expect(smokeTest(web)).rejects.toThrow("not empty");
     rmSync(dir, { recursive: true, force: true });
     rmSync(web, { recursive: true, force: true });
+  });
+});
+
+// The version lyricad shows comes from the RELEASE.json an updater wrote, an older updater's too (it records the tag
+// and commit, and its version field is whatever the build said): the same names as the model hosts'.
+describe("releaseVersion", () => {
+  it("names a release by its update tag, or main and the commit for the latest merge", () => {
+    expect(releaseVersion("update/2026-11-08", "967e065e1407e667cc5bb7c4d94ad8744d0eae1d")).toBe("2026-11-08");
+    expect(releaseVersion("main", "967e065e1407e667cc5bb7c4d94ad8744d0eae1d")).toBe("main-967e065e1407");
+    expect(releaseVersion(undefined, "967e065e1407e667cc5bb7c4d94ad8744d0eae1d")).toBeUndefined();
+    expect(releaseVersion("main", "dirty")).toBeUndefined();
   });
 });
