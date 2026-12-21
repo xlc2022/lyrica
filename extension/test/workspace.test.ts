@@ -12,7 +12,7 @@ import { BUILD_THERE, bashDescription, callEnd, checkUnder, keptLine, sandboxRea
 import { testMcpServer } from "../../core/test/mcp-server.ts";
 import { cleanRepos, git, localTarget, repo, saved } from "./git-repo.ts";
 import { freshKeyring, profile } from "../../core/test/helpers.ts";
-import { DEFAULT_COMMAND_RULES, Users, Workspace } from "@lyrica/core";
+import { DEFAULT_COMMAND_RULES, MACHINE_USE, Users, Workspace } from "@lyrica/core";
 
 // Runs the workspace tools in a real Pi session against pi-ai's fake model,
 // with a target that records what it is asked to do.
@@ -62,6 +62,8 @@ function fakeTarget(files: Map<string, string>, commands: string[], machine?: st
 }
 
 interface Run {
+  /** The thread's machines aren't allowed in it yet, so the first call on each asks; by default they are. */
+  firstUse?: boolean;
   /** Kept command output: each call's id, place and command, then its bytes and end. */
   kept?: string[];
   rules?: import("@lyrica/core").CommandRule[];
@@ -152,7 +154,7 @@ async function run(mode: ThreadWorkspace["mode"], calls: ReturnType<typeof fauxT
     target: (machine) => (!machine && o.sandbox) || fakeTarget(files, commands, machine, o.secrets), settings: () => settings,
     machines: () => o.machines ?? [],
     proxmox: async (machine, action, vm) => { commands.push(`${machine}: proxmox ${action}${vm ? ` ${vm}` : ""}`); return `${action} done`; },
-    allowedInThread: (machine, command) => (o.allowed ?? []).includes(`${machine}: ${command}`), network: () => ({ internet: false, services: false, hosts: ["nas.lan:8080"] }),
+    allowedInThread: (machine, command) => (o.allowed ?? []).includes(`${machine}: ${command}`) || (command === MACHINE_USE && !o.firstUse), network: () => ({ internet: false, services: false, hosts: ["nas.lan:8080"] }),
     approve: o.approve, ...(o.browser ? { browser: o.browser } : {}), proposePlan: o.proposePlan, setMode: (m) => { settings.mode = m; },
     ...(o.sameFile ? { sameFile: o.sameFile } : {}),
     ...(o.artifacts ? { artifacts: o.artifacts } : {}),
@@ -720,10 +722,41 @@ describe("workspace tools on a machine", () => {
     expect(system).toContain("pi (works freely, in /srv), laptop (asks like Ask at most, logged in as the person's own account)");
   });
 
-  it("refuse a machine the thread wasn't given", async () => {
+  it("refuse a machine the thread wasn't given, naming the ones it has", async () => {
     const { commands, results } = await run("auto", [fauxToolCall("bash", { command: "uptime", machine: "nope" }, { id: "1" })], { machines: [nas], approve: yes });
     expect(commands).toEqual([]);
-    expect(results[0]).toContain("nope isn't one of this thread's machines");
+    expect(asked).toEqual([]);
+    expect(results[0]).toContain("nope isn't one of this thread's machines. Its machines: nas. Leave machine out to run in the sandbox.");
+    const none = await run("bypass", [fauxToolCall("read", { path: "/etc/hosts", machine: "nautica" }, { id: "1" })], { approve: yes });
+    expect(none.results[0]).toContain("nautica isn't one of this thread's machines. It has no machines.");
+    expect(none.system).toContain("No machines were given to you in this conversation: every call runs in the sandbox.");
+  });
+
+  it("ask before the thread's first call on a machine in every mode, until the person allows it in the thread", async () => {
+    const pi: ThreadMachine = { name: "pi", kind: "ssh", limit: "auto", root: null };
+    const requests: ApprovalRequest[] = [];
+    const approve: ThreadTools["approve"] = async (r) => { requests.push(r); return true; };
+    // Bypass and a machine limited to Auto ask nothing else, so only the first use asks, once a turn.
+    const first = await run("bypass", [
+      fauxToolCall("bash", { command: "uptime", machine: "pi" }, { id: "1" }),
+      fauxToolCall("bash", { command: "df -h", machine: "pi" }, { id: "2" }),
+    ], { machines: [pi], firstUse: true, approve });
+    expect(requests.map((r) => [r.toolCallId, r.machine, r.firstUse])).toEqual([["1", "pi", true]]);
+    expect(first.commands).toEqual(["pi: uptime", "pi: df -h"]);
+    // Declined, it doesn't run, and the agent hears not to find another way.
+    requests.length = 0;
+    const declined = await run("auto", [fauxToolCall("read", { path: "/etc/hosts", machine: "pi" }, { id: "1" })], { machines: [pi], firstUse: true, approve: async () => false });
+    expect(declined.commands).toEqual([]);
+    expect(declined.results[0]).toContain("Not approved: the person declined it.");
+    // Allowed in the thread, the machine asks no more there.
+    const allowed = await run("bypass", [fauxToolCall("bash", { command: "uptime", machine: "pi" }, { id: "1" })], { machines: [pi], firstUse: true, allowed: [`pi: ${MACHINE_USE}`], approve });
+    expect(requests).toEqual([]);
+    expect(allowed.commands).toEqual(["pi: uptime"]);
+    // The sandbox never asks for it.
+    const sandbox = await run("bypass", [fauxToolCall("bash", { command: "uptime" }, { id: "1" })], { machines: [pi], firstUse: true, approve });
+    expect(requests).toEqual([]);
+    expect(sandbox.commands).toEqual(["uptime"]);
+    expect(sandbox.system).toContain("Work in the sandbox unless the task needs one of them: your first call on each machine in this conversation asks the person.");
   });
 
   it("run in the sandbox when the machine argument means none, as some models send it", async () => {

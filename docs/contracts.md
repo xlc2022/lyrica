@@ -2193,8 +2193,11 @@ interface ContextMeter { report(): ContextInfo | undefined; contextLines(): stri
     blocked with that refusal before any card, in the sandbox and on a machine; a
     suspect `bash` (`suspectCommand(command, "machine" | "sandbox")`) asks in every mode unless
     `allowedInThread(machine, command)`, where a sandbox command's machine is `SANDBOX_ALLOW`; a sandbox `bash` that will run git throwing work away (`discardingGit(command)`, the rules marked `discards`) first runs `saveBeforeDiscard(target, dirs)`, which commits each folder's changes under `refs/lyrica/saved/<time>-<sha>` without touching its tree or index (a folder whose save failed comes back `failed: true`); when that git is the line's only suspect command (`suspectCommand(command, "saved")` finds nothing) and `discardsKnown(command)` says each saved folder is the one git acts on, the save runs first and the suspect card shows only if a save failed, and one running `rm -r` (`removedFolders(command)`) first runs `saveBeforeRemove(target, dirs)`, which bundles each checkout in them with unsaved work or unpushed commits into `SAVED_BUNDLES`; each returns `SavedWork[]`, and the call's result ends with `savedNote(saves)`; the first call on a machine in a turn asks if
-    anything earlier ran elsewhere. `ApprovalRequest` is `{ toolCallId,
-    tool, input, machine?, cwd?, warning?, server?, serverTool? }` (`warning` set for a suspect command wherever it runs), and the call runs only if its
+    anything earlier ran elsewhere; the thread's first call on a machine asks in every mode, Bypass included,
+    unless `allowedInThread(machine, MACHINE_USE)` (a plain Allow covers the rest of the turn); a call naming a
+    machine the thread doesn't have is refused with `unknownMachine(name, machines, proxmox)`, which names the
+    thread's machines. `ApprovalRequest` is `{ toolCallId,
+    tool, input, machine?, cwd?, warning?, firstUse?, server?, serverTool? }` (`warning` set for a suspect command wherever it runs, `firstUse` for the thread's first call on that machine), and the call runs only if its
     arguments are still exactly what was approved. With `proxmox`, the
     `proxmox` tool is registered, and offered only while `machines()` has a
     Proxmox machine; the prompt names Proxmox machines only then. A
@@ -2314,9 +2317,10 @@ interface ContextMeter { report(): ContextInfo | undefined; contextLines(): stri
   `proposePlan` (answered a mode, undefined or `"held"`)
   takes the same path: `PermissionAnswer { allow, mode?: GoAhead,
   allowInThread?, alwaysAllow?: true }`, and approving a plan without `mode` is `400`. A
-  request on a machine carries `machine` and `cwd`, a suspect one `suspect:
-  true` and `warning`, an MCP one `server` and `serverTool`;
-  `allowInThread` stores that exact command, or that server's tool, for the
+  request on a machine carries `machine` and `cwd`, the thread's first call
+  there `firstUse: true`, a suspect one `suspect: true` and `warning`, an MCP
+  one `server` and `serverTool`; `allowInThread` stores that exact command,
+  the machine's first use (`MACHINE_USE`), or that server's tool, for the
   thread it runs in and is refused on any other request. A plan switching the mode, or a
   settings change, sends the thread a `{ type: "settings" }` event.
 - A sandbox `bash` permission request in a project can carry
@@ -3234,7 +3238,7 @@ settings(userId): WorkspaceSettings       // per-pool defaults, per-thread overr
 //   / setHostKey / setOffNetwork / confirmOffNetwork / machineState(name, kind) / removeMachine / allowInThread(threadId, machine, command) / allowedInThread(threadId)
 // A thread's `machines: string[]` (the sandbox is always there); setThread refuses a machine of the other pool;
 //   inheritSettings takes a subset; effective() keeps only machines every ancestor grants.
-// SUSPECT_COMMANDS (each with `everywhere?` for the sandbox too and `discards?` for git throwing work away), suspectCommand(command, where = "machine"), discardingGit(command) (the folders where such git runs), removedFolders(command) (the folders `rm -r` deletes), SANDBOX_ALLOW (the machine key Allow in this thread stores for a sandbox command),
+// SUSPECT_COMMANDS (each with `everywhere?` for the sandbox too and `discards?` for git throwing work away), suspectCommand(command, where = "machine"), discardingGit(command) (the folders where such git runs), removedFolders(command) (the folders `rm -r` deletes), SANDBOX_ALLOW (the machine key Allow in this thread stores for a sandbox command), MACHINE_USE (the command key it stores for a machine's first use),
 //   writtenFiles(command) (the targets of its redirections and tee), onFloor(path), cleanOutput(onData), maskKeys(buf) (shares removePrivateKeys from core/src/secrets.ts),
 //   authorizedKeysLine(publicKey), machineSetup(account, keyLine, asUser?), machineSudo(account), machineCleanup(machine) (Remove machine's optional clean-up steps, machine-cleanup.ts, free of Node modules), unwrapped(words) (a simple command past its
 //   wrappers and the shell's keywords): core/src/workspace/machines.ts
@@ -3482,7 +3486,8 @@ selfTest(): Promise<string | undefined>   // lyricad calls this at startup
   `offNetwork` is a private machine the harness refuses to access because its address
   left the user's network, which `confirm-off-network` ends, as it does a
   Git account's and an MCP server's. Thread settings carry
-  `machines`; permission events carry `machine`, `cwd`, and for a suspect
+  `machines`; permission events carry `machine`, `cwd`, `firstUse: true` on
+  the thread's first call on that machine, and for a suspect
   command `suspect: true` and `warning`; an answer may carry
   `allowInThread: true`. Proxmox: `kind: "proxmox"` on probe and confirm,
   `token` in place of `draft`, the certificate's fingerprint as `hostKey`;

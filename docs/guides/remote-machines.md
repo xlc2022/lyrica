@@ -122,6 +122,20 @@ for a second confirmation.
 A thread gets a machine as it gets a folder. The tools of the agent then
 accept the machine as a target.
 
+**The first use of a machine asks.** The agent works in the sandbox first.
+The first command of a thread on a machine asks, in all modes, also in
+**Bypass permissions**. The card shows "<machine> isn't allowed in this
+thread yet."
+
+- Select **Allow** to let the agent use the machine for the rest of that
+  reply.
+- Select **Allow in this thread** to let the agent use the machine in that
+  thread, and in its subagents, without this card again.
+- After either answer, the limit of the machine continues to apply.
+
+If the agent names a machine that the thread does not have, Lyrica refuses
+the command. The refusal tells the agent which machines the thread has.
+
 **Commands that always ask.** A command that can destroy the machine always
 asks with a warning, in all modes. Examples are a deletion of `/` or a home
 folder, `mkfs`, `dd` to a device and `shutdown`.

@@ -3,7 +3,7 @@ import { BUILD } from "./build.ts";
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
 import { SessionManager, type AgentSession, type AgentSessionEvent } from "@earendil-works/pi-coding-agent";
 import {
-  ANSWER, answerMark, callArgs, recentWorkAllowed, WELCOME_LIMITS, alwaysAllowPrefix, CloudModelForbidden, ContextUnknown, FROM_PARENT, fromParent, HEALTH_MS, isPlan, isPlanLimit, isUnreachable, planLimitReset, NoModel, Offline, PlanWaiting, SANDBOX_ALLOW, suspectKey, ROUTINE, WAKEUP, WATCHING, WATCHING_MARK,
+  ANSWER, answerMark, callArgs, recentWorkAllowed, WELCOME_LIMITS, alwaysAllowPrefix, CloudModelForbidden, ContextUnknown, FROM_PARENT, fromParent, HEALTH_MS, isPlan, isPlanLimit, isUnreachable, planLimitReset, NoModel, Offline, PlanWaiting, SANDBOX_ALLOW, MACHINE_USE, suspectKey, ROUTINE, WAKEUP, WATCHING, WATCHING_MARK,
   sandboxHas, sandboxTools, createTask, type ChildStatus, type JobProgress, type Memory, type Models, type PersonaStore, type Pool, type PoolView, type Skill, type Users, type Workspace,
 } from "@lyrica/core";
 import {
@@ -1595,9 +1595,14 @@ export class HostedThread {
     if (allow && allowInThread) {
       // Stored for the thread the call runs in: a subagent's own, never its parent's.
       const where = p.request.subagent?.threadId ?? this.threadId;
-      if (p.request.server && p.request.serverTool) this.o.workspace.settings(this.userId).allowToolInThread(where, p.request.server, p.request.serverTool);
-      else if (!p.request.suspect) throw new Error("only a suspect command or an MCP tool can be allowed in this thread");
-      else this.o.workspace.settings(this.userId).allowInThread(where, p.request.machine ?? SANDBOX_ALLOW, suspectKey(p.request.tool, p.request.args));
+      const settings = this.o.workspace.settings(this.userId);
+      if (p.request.server && p.request.serverTool) settings.allowToolInThread(where, p.request.server, p.request.serverTool);
+      else if (!p.request.suspect && !p.request.firstUse) throw new Error("only a suspect command, a machine's first call or an MCP tool can be allowed in this thread");
+      else {
+        // A machine's first call: that machine stops asking for it here; a suspect command: that exact command. A call can be both.
+        if (p.request.firstUse && p.request.machine) settings.allowInThread(where, p.request.machine, MACHINE_USE);
+        if (p.request.suspect) settings.allowInThread(where, p.request.machine ?? SANDBOX_ALLOW, suspectKey(p.request.tool, p.request.args));
+      }
     }
     p.done(allow, "answered", allow ? mode : undefined);
     return true;
@@ -2179,12 +2184,12 @@ function conversationLine(entry: unknown): string {
   return text.trim() && text !== OPENING ? `${m.role}: ${text.trim().slice(0, 500)}` : "";
 }
 
-/** A call on a machine: its name and folder; and for a suspect command, wherever it runs, the warning. A browse question carries its warning only. */
+/** A call on a machine: its name and folder, and whether it is the thread's first there; and for a suspect command, wherever it runs, the warning. A browse question carries its warning only. */
 function onMachine(r: ApprovalRequest): Partial<PermissionRequest> {
   if (r.server) return { server: r.server, ...(r.serverTool ? { serverTool: r.serverTool } : {}) };
   const suspect = r.warning && r.tool !== "browse" ? { suspect: true as const, warning: r.warning } : r.warning ? { warning: r.warning } : {};
   if (!r.machine) return suspect;
-  return { machine: r.machine, ...(r.cwd ? { cwd: r.cwd } : {}), ...suspect };
+  return { machine: r.machine, ...(r.cwd ? { cwd: r.cwd } : {}), ...(r.firstUse ? { firstUse: true as const } : {}), ...suspect };
 }
 
 /** Project ownership follows subagent parents, at every depth. */
