@@ -198,6 +198,31 @@ impl Store {
         self.vault.read_blob(&blob)
     }
 
+    /// Seals what `src` gives into a new blob, stopping at the next chunk once Lock closes the store.
+    pub fn seal_blob(&self, src: impl std::io::Read) -> Result<(String, u64)> {
+        self.vault.write_blob(UntilClosed { store: self, src })
+    }
+
+    /// Writes the file's plain bytes to `out` a piece at a time, stopping once Lock closes the store.
+    pub fn copy_file(&self, path: &str, out: &mut impl std::io::Write) -> Result<()> {
+        const PIECE: usize = 1 << 20;
+        check_rel(path)?;
+        let blob = self.state().files.get(path).map(|e| e.blob.clone()).ok_or_else(|| anyhow!("No file {path}"))?;
+        let len = self.vault.blob_len(&blob)?;
+        let mut at = 0;
+        loop {
+            if self.is_closed() {
+                anyhow::bail!("The store was locked.");
+            }
+            let piece = self.vault.read_blob_range(&blob, at, PIECE)?;
+            out.write_all(&piece)?;
+            at += piece.len() as u64;
+            if at >= len || piece.is_empty() {
+                return Ok(());
+            }
+        }
+    }
+
     pub fn write_file(&self, path: &str, bytes: &[u8]) -> Result<()> {
         self.check_file_path(path)?;
         let (blob, size) = self.vault.write_blob(bytes)?;
@@ -326,6 +351,21 @@ impl Store {
     }
 }
 
+/// A reader that fails once the store is closed, so sealing stops within a chunk of Lock.
+struct UntilClosed<'a, R> {
+    store: &'a Store,
+    src: R,
+}
+
+impl<R: std::io::Read> std::io::Read for UntilClosed<'_, R> {
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        if self.store.is_closed() {
+            return Err(std::io::Error::other("The store was locked."));
+        }
+        self.src.read(buf)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -334,6 +374,32 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let vault = Vault::create(Vault::folder(dir.path()).unwrap(), "correct horse battery").unwrap();
         (dir, Store::open(vault).unwrap())
+    }
+
+    /// Store work in flight stops at its next chunk once Lock closes the store.
+    #[test]
+    fn lock_stops_sealing_and_copying_mid_file() {
+        let (_dir, s) = store();
+        let big = vec![7u8; 3 << 20];
+        let (blob, size) = s.seal_blob(&big[..]).unwrap();
+        s.add_file("big.bin", blob, size).unwrap();
+        // Lock lands while the file is read: the reader closes the store after its first piece.
+        struct LocksAfterFirst<'a>(&'a Store, &'a [u8]);
+        impl std::io::Read for LocksAfterFirst<'_> {
+            fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+                let n = buf.len().min(self.1.len());
+                buf[..n].copy_from_slice(&self.1[..n]);
+                self.1 = &self.1[n..];
+                self.0.close();
+                Ok(n)
+            }
+        }
+        assert!(s.seal_blob(LocksAfterFirst(&s, &big)).is_err());
+        let left = std::fs::read_dir(_dir.path().join(".lyrica-local/files")).unwrap().count();
+        assert_eq!(left, 1, "only the first file's blob; the cut seal left nothing");
+        let mut out = Vec::new();
+        assert!(s.copy_file("big.bin", &mut out).is_err());
+        assert!(out.is_empty(), "nothing decrypted after Lock");
     }
 
     #[test]
