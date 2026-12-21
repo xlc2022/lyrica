@@ -71,8 +71,10 @@ files involved in each part of the turn.
 1. `daemon/src/routes/conversation.ts` receives the message. The request and event
    types are in `daemon/src/api.ts`.
 2. `daemon/src/hosted.ts` (`ThreadHost`, `HostedThread`) holds the thread
-   and its Pi session. It handles approvals, queued messages and the event
-   stream.
+   and its Pi session, and runs its turns and queued messages. Its event
+   stream is in `daemon/src/hosted/stream.ts`, its permission cards in
+   `hosted/permissions.ts`, and the marked messages on their way into a
+   turn in `hosted/steering.ts`.
 3. `extension/src/session.ts` (`openThreadSession`) makes the Pi session
    in memory, from the entries in the pool database.
 4. `extension/src/index.ts` (`createLyricaExtension`) runs
@@ -100,7 +102,7 @@ review.
 | Keys on disk | Memory and thread text from the disk | SQLCipher databases, the gocryptfs home, no logs of text | DESIGN.md [Storage](../DESIGN.md#storage-encryption-and-unlocking) |
 | Sandbox | Tools from `lyricad` and its unlocked keys | `core/src/workspace/sandbox.ts`: bubblewrap with all namespaces unshared, pasta and nftables for the network (`net.ts`) | [workspace.md](workspace.md#where-the-tools-run) |
 | Machines | `lyricad` from SSH servers | One sandboxed helper process for each SSH connection (`ssh-helper.ts`, `transport.ts`). Proxmox only through its API with a narrow token (`proxmox.ts`). | [workspace.md](workspace.md#machines) |
-| Approvals | Actions from the model without a yes | The permission modes in `extension/src/workspace.ts`. The command rules in `core/src/workspace/rules.ts`, the suspect commands in `machines.ts`. The permission cards in `daemon/src/hosted.ts`. | DESIGN.md [Modes](../DESIGN.md#modes) |
+| Approvals | Actions from the model without a yes | The permission modes in `extension/src/workspace.ts`. The command rules in `core/src/workspace/rules.ts`, the suspect commands in `machines.ts`. The permission cards in `daemon/src/hosted/permissions.ts`. | DESIGN.md [Modes](../DESIGN.md#modes) |
 | Login and origin | Other users and other sites from the API | The `__Host-` session cookie (`daemon/src/auth.ts`). `checkOrigin` refuses a state-changing request from another origin (`daemon/src/http.ts`). | [daemon.md](daemon.md), the comment at the top of `daemon/src/api.ts` |
 | Outside content | Instructions in fetched text from the agent | `extension/src/outside.ts` marks the content | [workspace.md](workspace.md#outside-content) |
 | Host network | Prompts from the internet | The model servers are only on the internal `models` network. `host-api` is also on `edge`, where the published ports arrive. `edge` has no masquerade, and `egress.sh` drops each new connection that `host-api` starts there. `fetch` alone is on `egress`, and `host/src/fetch/guard.ts` lets it connect to public addresses only. The optional `tailscale` container has its own route out, and reaches `host-api` only over an internal network. | `host/compose.yaml`, `host/compose.tailscale.yaml`, [host/README.md](../host/README.md), DESIGN.md [Model hosts](../DESIGN.md#model-hosts) |
@@ -201,7 +203,11 @@ it.
   module gets from `apiRoutes`; `shared.ts` and `thread-helpers.ts` hold
   the helpers that several modules use. `daemon/src/http.ts`: the router.
 - `daemon/src/lyricad.ts`: what starts, and the services that it holds.
-- `daemon/src/hosted.ts`: one hosted thread and its turns.
+- `daemon/src/hosted.ts`: one hosted thread and its turns. `HostedThread`
+  coordinates three parts in `daemon/src/hosted/`: `stream.ts` (the event
+  stream, its replay buffer and what is being written), `permissions.ts`
+  (the permission cards, live and held) and `steering.ts` (marked messages
+  on their way into a turn).
 - `daemon/src/children.ts`, `wakeups.ts`, `routines.ts`, `watch.ts`:
   child threads, wake-ups, routines and watching.
 - `daemon/src/web/access.ts`, `caddy.ts`, `daemon/src/tailnet.ts`: how
