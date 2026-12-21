@@ -7,7 +7,7 @@
     "./types": "./src/types/index.ts"
   },
   "dependencies": {
-    "@earendil-works/pi-mcp": "1.6.0",
+    "@earendil-works/pi-mcp": "1.10.0",
     "@mozilla/readability": "0.6.0",
     "@node-rs/argon2": "2.2.2",
     "@tailwindcss/browser": "4.3.5",

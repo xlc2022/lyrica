@@ -242,7 +242,7 @@ sent to a host whose key changed.
 - `modelRuntimeFor` gives the Pi provider of each host this fetch. Thus
   chat, tools and streaming go through the `/v1` of the host.
 - To do so, it wraps the `prepareRequest` of the runtime. This is an
-  internal of the `ModelRuntime` of Pi, checked against Pi 1.6.0. Check it
+  internal of the `ModelRuntime` of Pi, checked against Pi 1.10.0. Check it
   again when Pi is upgraded.
 - The same wrapper adds the saved settings of each offering.
 
