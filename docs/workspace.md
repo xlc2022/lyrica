@@ -29,6 +29,16 @@ background ([below](#background-commands)).
 That matters because `lyricad` holds the unlocked keys in memory and owns the
 database files. A command that could see either one could read everything.
 
+In the sandbox, `read`, `write` and `edit` run their file operations with no
+network at all, whatever the thread's switches: no relay, no namespace
+firewall and no `pasta` (`Sandbox.file`), so they start several times faster
+and hold no credentials. Only `bash` gets the thread's network. Pi's `read`
+checks a file, sniffs its type and reads it, and its `edit` checks it and
+reads it: the check reads the file in the same run, and the next steps of
+that one tool call use those bytes (`Sandbox.ops`, whose object the extension
+asks for once per call). A read is one sandbox run, and an edit two (its
+check and read, then the write) plus the snapshot read before the write.
+
 | Target | What it is | How the tools are confined |
 |---|---|---|
 | **Sandbox** (always there) | Each command runs on the Lyrica host inside bubblewrap. | The sandbox is described below. |

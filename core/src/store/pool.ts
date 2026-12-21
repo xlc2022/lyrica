@@ -422,9 +422,10 @@ export class PoolReader {
   /** This pool's kept command output (docs/workspace.md, "Command output"). A reader's connection is read-only, so only its reads work. */
   get outputs(): CommandOutputs { return new CommandOutputs(this.db); }
 
+  /** Profiles are read (from self.db) only for text that names someone: most text names nobody, and a page index renders hundreds of strings. */
   protected render(text: string): string {
-    const profiles = this.c.profiles();
-    return render(text, (id) => profiles.get(id));
+    let profiles: Map<UserId, Profile> | undefined;
+    return render(text, (id) => (profiles ??= this.c.profiles()).get(id));
   }
 
   /**
