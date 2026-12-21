@@ -126,7 +126,7 @@ describe("signing in to the Claude plan", () => {
 
     // The endpoint keeps only that it is signed in, and the account.
     const plan = m.models.addPlan(m.ada, { name: "Claude", plan: "claude", credential });
-    const db = m.users.openUserDb(m.ada.id);
+    const db = m.users.userDb(m.ada.id);
     try {
       const stored = db.prepare("SELECT api_key FROM endpoints WHERE id = ?").get(plan.id) as { api_key: string };
       expect(JSON.parse(stored.api_key)).toEqual({ claude: true, email: "ada@example.com" });
@@ -135,7 +135,6 @@ describe("signing in to the Claude plan", () => {
       const row = gatherSettings(db, USER_PARTS, true).find((r) => r.t === "row" && r.table === "endpoints" && r.row.id === plan.id);
       expect(row).toMatchObject({ row: { api: "claude", api_key: null } });
     } finally {
-      db.close();
     }
     expect(m.models.planAccount(m.ada.id, plan.id)).toBe("ada@example.com");
     expect(() => m.models.addPlan(m.ada, { name: "Claude-2", plan: "claude", credential: { access: "a", refresh: "r", expires: 1 } as never })).toThrow(/signs in with Claude Code/);

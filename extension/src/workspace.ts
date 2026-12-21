@@ -132,6 +132,9 @@ export interface PlanRequest {
 }
 
 /** The modes an approved plan can go ahead in. */
+/** The turn's message of what holds for that turn only: what the person changed in the Files panel, and git problems. */
+export const WORKSPACE_NOTES = "lyrica-workspace-notes";
+
 export const GO_AHEAD = ["ask", "acceptEdits", "auto"] as const satisfies readonly PermissionMode[];
 export type GoAhead = (typeof GO_AHEAD)[number];
 export const MODE_LABELS: Record<PermissionMode, string> = { bypass: "Bypass permissions", ask: "Ask", acceptEdits: "Accept edits", auto: "Auto", plan: "Plan" };
@@ -791,11 +794,15 @@ export function createWorkspaceExtension(tools: ThreadTools): ExtensionFactory {
       // Each turn starts from the forge as it is now; what failed is said, and the turn goes on.
       const problems = tools.repositories?.().length && tools.cloneRepositories ? await tools.cloneRepositories().catch((err: Error) => [err.message]) : [];
       const options = event.systemPromptOptions;
-      const git = gitSection(tools, problems);
+      const git = gitSection(tools);
       const start = await Promise.resolve().then(() => tools.target().cwd()).catch(() => WORKDIR);
       // Pi's own <cwd> section is the session's folder, lyricad's on the host, which the agent's tools never see: name theirs.
       options.cwd = start;
       options.sections = { ...options.sections, workspace: describe(tools, start), ...(git ? { git } : {}) };
+      // What holds for this turn only goes in its message: in a section, it changed the section twice, so each was resent whole (principle 8).
+      const notes = [...fileNotes(tools.fileNotes?.()), ...(git && problems.length ? [`At the start of this turn, git:\n${problems.map((p) => `- ${p}`).join("\n")}`] : [])];
+      if (notes.length) return { message: { customType: WORKSPACE_NOTES, content: `<workspace-notes>\n${notes.join("\n\n")}\n</workspace-notes>`, display: false } };
+      return undefined;
     });
   };
 }
@@ -1026,7 +1033,6 @@ export function describe(tools: ThreadTools, start = WORKDIR): string {
     ...(!all.length ? ["No machines were given to you in this conversation: every call runs in the sandbox."] : []),
     // Named only where the proxmox tool is: a subagent keeps its parent's machines but has no such tool.
     ...(pves.length && tools.proxmox ? [`Proxmox machines you can manage with the proxmox tool: ${pves.join(", ")}.`] : []),
-    ...fileNotes(tools.fileNotes?.()),
   ].join("\n");
 }
 
@@ -1072,11 +1078,11 @@ export const OFFLINE_LINE = "Public CDNs and package registries are out of reach
 export const GIT_GUIDE = readFileSync(new URL("./git.md", import.meta.url), "utf8").trim();
 
 /** The Git guide and the thread's repositories, for every turn of a thread that has any. */
-export function gitSection(tools: ThreadTools, problems: string[] = []): string | undefined {
+export function gitSection(tools: ThreadTools): string | undefined {
   const repos = tools.repositories?.() ?? [];
   if (!repos.length) return undefined;
   const line = (r: ThreadGitRepository) => `- ${r.name} on ${r.host}, through your account ${r.account}, cloned at ${r.path}${r.reachable ? "" : " (its host isn't reachable from this conversation's sandbox, so you can't push or fetch)"}`;
-  return [GIT_GUIDE, `Your repositories here:\n${repos.map(line).join("\n")}`, ...(problems.length ? [`At the start of this turn:\n${problems.map((p) => `- ${p}`).join("\n")}`] : [])].join("\n\n");
+  return [GIT_GUIDE, `Your repositories here:\n${repos.map(line).join("\n")}`].join("\n\n");
 }
 
 /** One line naming what the person added, removed or renamed in the Files panel since the agent's last turn. */

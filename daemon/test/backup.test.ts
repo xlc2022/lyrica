@@ -16,9 +16,9 @@ async function setup() {
   await browser(base).post("/api/unlock", { passphrase: "passphrase" });
   const ada = await login(base, "ada", "pw");
   const sam = await login(base, "sam", "pw2");
-  const db = <T>(userId: string, fn: (db: ReturnType<NonNullable<typeof d.services>["users"]["openUserDb"]>) => T): T => {
-    const opened = d.services!.users.openUserDb(userId);
-    try { return fn(opened); } finally { opened.close(); }
+  const db = <T>(userId: string, fn: (db: ReturnType<NonNullable<typeof d.services>["users"]["userDb"]>) => T): T => {
+    const opened = d.services!.users.userDb(userId);
+    return fn(opened);
   };
   /** An endpoint with a key and one model, a preset that picks the model, and a machine. */
   const seed = (userId: string, ids = { endpoint: "11111111-aaaa-4aaa-8aaa-111111111111", offering: "22222222-bbbb-4bbb-8bbb-222222222222" }) => db(userId, (u) => {

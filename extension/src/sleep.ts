@@ -62,6 +62,8 @@ export type SleepEvent =
   | ({ type: "finished"; status: SleepRun["status"]; skipReason?: SkipReason } & Who);
 
 /** The wake phase's hidden memory: the old WAKE, which its instruction shows beside the lines written since. */
+/** How long a recall waits for its query's vector before searching by words alone, as in a conversation. */
+const EMBED_WAIT_MS = 8_000;
 const hideFromWake = (id: string): boolean => id === "wake";
 
 const SETTING = "sleep.mode";
@@ -123,13 +125,9 @@ export class Sleep {
   /** Null follows the server's sleep time again. */
   setTime(userId: string, pool: Pool, time: string | null): void {
     if (time !== null && (typeof time !== "string" || !CLOCK.test(time))) throw new Error("sleep time is HH:MM");
-    const db = this.o.users.openUserDb(userId);
-    try {
-      if (time === null) db.prepare("DELETE FROM settings WHERE key = ?").run(`${TIME}.${pool}`);
-      else db.prepare("INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)").run(`${TIME}.${pool}`, time);
-    } finally {
-      db.close();
-    }
+    const db = this.o.users.userDb(userId);
+    if (time === null) db.prepare("DELETE FROM settings WHERE key = ?").run(`${TIME}.${pool}`);
+    else db.prepare("INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)").run(`${TIME}.${pool}`, time);
     this.times.delete(userId);
   }
 
@@ -139,13 +137,9 @@ export class Sleep {
   }
 
   private setting(userId: string, key: string, value?: string): string | undefined {
-    const db = this.o.users.openUserDb(userId);
-    try {
-      if (value !== undefined) db.prepare("INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)").run(key, value);
-      return (db.prepare("SELECT value FROM settings WHERE key = ?").get(key) as { value: string } | undefined)?.value;
-    } finally {
-      db.close();
-    }
+    const db = this.o.users.userDb(userId);
+    if (value !== undefined) db.prepare("INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)").run(key, value);
+    return (db.prepare("SELECT value FROM settings WHERE key = ?").get(key) as { value: string } | undefined)?.value;
   }
 
   /** Sleeps one pool, after whatever run is going now. Never throws for a skip: it is the run's status. */
@@ -470,17 +464,25 @@ export class Sleep {
       const read = new Set<string>();
       const hide = hiddenBy(phase === "wake" ? hideFromWake : undefined, keepOut);
       const tools: SleepTools = { view, scope, runId, threadId: thread.id, read, proposals: this.o.proposals, done, user: user.profile.displayName, hide };
+      let lyrica: ReturnType<typeof createLyricaExtension>;
       const { session, dispose } = await openThreadSession({
         thread: ctx, models: this.o.models, cwd: this.o.cwd,
         settings: { retry: { enabled: this.limits.retries > 0, maxRetries: this.limits.retries, baseDelayMs: this.limits.retryDelayMs } },
         extensions: [
-          createLyricaExtension(ctx, {
+          lyrica = createLyricaExtension(ctx, {
             persona: () => this.o.persona.read(), profile: () => this.o.users.get(userId)!.profile,
             // The session reads the scope sleep gives it, and nothing is recalled for it: its instruction says what to read.
             memoryTools: "read", scope: () => scope, autoRecall: false,
+            // Recall by meaning, as in a conversation: the pool's Embeddings list. General sleep never sees a local-only
+            // thread's words (`keepOut`), so the queries it writes may go to a cloud embedder as its prompt may.
+            embed: async (text: string) => {
+              const { model, vectors } = await this.o.models.embed(call, [text], { query: true, timeoutMs: EMBED_WAIT_MS });
+              return vectors[0] ? { model, values: vectors[0] } : undefined;
+            },
             ...(phase === "dream" ? { reached: (ids: string[]) => { for (const id of ids) read.add(id); } } : {}), ...(hide ? { hide } : {}),
           }),
           sleepTools(phase, tools),
+          lyrica.finish,
         ],
       });
       let turns = 0;

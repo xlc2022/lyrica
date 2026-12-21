@@ -67,4 +67,24 @@ describe("automatic recall", () => {
     // Without the switch, it is all there.
     expect(JSON.stringify(await memorySections(view, "zebra diagnosis", { threadId, user: { id: m.user.id, profile: m.user.profile }, recall: true }))).toMatch(/benign/);
   });
+  it("keeps a local-only project's title, summary and pages from a thread that may call a cloud model, a person's lines and empty pages too", async () => {
+    const m = await withMemory();
+    const { view, threadId } = m.thread();
+    const own = view.own;
+    const project = own.createThread({ interface: "web", project: true, title: "Otter sanctuary" }).id;
+    const main = own.mainPage(project, "lyrica");
+    own.editPage(main, { summary: "Plans for the otter sanctuary" }, "lyrica");
+    // A person's own line cites no thread, and an empty page has no lines to judge it by: both are the project's.
+    const owner = m.memory.openOwnerView(m.user.id);
+    const notes = owner.general.createPage({ project, title: "Otter permits", summary: "Which permits the otters need" }, `user:${m.user.id}`);
+    const typed = owner.general.addLine(notes, "The otter permit costs 40 euros", { author: `user:${m.user.id}` });
+    const empty = owner.general.createPage({ project, title: "Otter budget", summary: "" }, `user:${m.user.id}`);
+    owner.close();
+    const hide = localOnlyWords(view, [project]);
+    for (const id of [main, notes, typed, empty]) expect(hide?.(id), id).toBe(true);
+    const got = await memorySections(view, "otter", { threadId, user: { id: m.user.id, profile: m.user.profile }, recall: true, hide });
+    expect(JSON.stringify(got)).not.toMatch(/otter/i);
+    // Not local-only: the project is listed for threads outside it.
+    expect((await memorySections(view, "otter", { threadId, user: { id: m.user.id, profile: m.user.profile }, recall: false })).pageIndex).toMatch(/Otter sanctuary": Plans for the otter sanctuary/);
+  });
 });
