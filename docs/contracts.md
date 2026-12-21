@@ -1602,7 +1602,10 @@ interface ContextMeter { report(): ContextInfo | undefined; contextLines(): stri
   - Each section has a size budget.
 - **The top stays as the model has it** (`createTopExtension()` in
   `extension/src/top.ts`, registered after every extension that sets
-  sections). A local model folds every changed section into the leading
+  sections, in a thread's session and in a subagent's). A subagent has no
+  `lyrica-turn` message, so with `markTurns` the extension marks each of
+  its turns with a `lyrica-turn-mark` custom entry, after the hold is
+  decided. A local model folds every changed section into the leading
   system message, so any change made it re-read the whole conversation. On
   each turn it puts back the sections the transcript's system message holds,
   so Pi sends no change, and returns what changed since the last update as

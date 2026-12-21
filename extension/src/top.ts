@@ -9,6 +9,8 @@ import { buildSessionContext, type ExtensionContext, type ExtensionFactory } fro
 export const TURN_MESSAGE = "lyrica-turn";
 /** A turn's message with the sections of the top that changed since the agent was last told. */
 export const TOP_MESSAGE = "lyrica-top";
+/** Marks a turn where no turn's message does (a subagent's): an entry the model never sees. */
+const TURN_MARK = "lyrica-turn-mark";
 
 /** The id a project chat's thread list is told under, as a topic is: in the turn's message, again only when it changes. */
 export const PROJECT_THREADS = "project-threads";
@@ -36,7 +38,7 @@ export function sinceTop(ctx: ExtensionContext, customType: string): { details?:
   if (!sm) return undefined;
   const branch = sm.getBranch();
   const compaction = branch.findLastIndex((e) => e.type === "compaction");
-  const turn = branch.findLastIndex((e) => e.type === "custom_message" && e.customType === TURN_MESSAGE);
+  const turn = branch.findLastIndex((e) => (e.type === "custom_message" && e.customType === TURN_MESSAGE) || (e.type === "custom" && e.customType === TURN_MARK));
   if (turn < 0 || compaction > turn) return undefined;
   const at = branch.findLastIndex((e) => (e.type === "custom_message" || e.type === "custom") && e.customType === customType);
   if (at <= compaction) return "none";
@@ -114,8 +116,9 @@ export const toolOff = (name: string) => `${name} is off in this conversation fo
  * sends the sections and tools as they are now. Pi's cwd (where the agent's
  * commands start, which the workspace extension sets) is held the same way: a
  * new folder is told as a `<cwd>` update, so the top keeps the old one.
+ * With `markTurns` (a subagent, which has no turn's message) it marks each turn itself.
  */
-export function createTopExtension(plainPrompt?: (provider: string | undefined) => boolean): ExtensionFactory {
+export function createTopExtension(plainPrompt?: (provider: string | undefined) => boolean, o: { markTurns?: boolean } = {}): ExtensionFactory {
   return (pi) => {
     /** Tools the model still has declared that are switched off this run: a call to one is refused. */
     let off = new Set<string>();
@@ -157,5 +160,7 @@ export function createTopExtension(plainPrompt?: (provider: string | undefined) 
       const text = [updates.text, tools].filter(Boolean).join("\n\n");
       return text ? { message: { customType: TOP_MESSAGE, content: text, display: false, details: { told: updates.told, off: offNow } } } : undefined;
     });
+    // Registered after the hold, so it runs after it, as Pi appends a turn's message after this event: the turn just starting isn't counted yet.
+    if (o.markTurns) pi.on("before_agent_start", (_event, ctx) => { if (ctx.sessionManager) pi.appendEntry(TURN_MARK, {}); });
   };
 }
