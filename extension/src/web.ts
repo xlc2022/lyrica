@@ -20,7 +20,7 @@ export interface WebTools {
   target(): ExecutionTarget;
   /** The thread's browser, in its sandbox. Without it (a subagent), there is no browse. */
   browser?(): Pick<Browser, "act">;
-  /** Whether browse may tick a simple bot-check box: an administrator's switch, read on every call. */
+  /** Whether browse tells the agent it may try a bot check and its follow-up steps: an administrator's switch, read on every call. */
   botChecks?(): boolean;
   /** Counts a page a tool got, and how a site refused it: status and bot check only (WebTally). */
   tally?(tool: "web_fetch" | "render" | "browse", refused?: { status?: number; check?: string }): void;
@@ -40,7 +40,7 @@ const BROWSE_CHARS = 12_000;
 /** A check box on a page that asks whether the visitor is a person, as browse's page text shows it. */
 const BOT_BOX = /\[\d+\] checkbox "[^"\n]*\b(robot|human|bot)\b/i;
 /** What browse adds, outside the markers, when the administrator allows it and the page shows such a box. */
-const BOT_ALLOWED = "The administrator lets you tick a simple check box that asks whether you are a robot: click it, then read the page again.";
+const BOT_ALLOWED = "The administrator allows you to try this verification checkbox and any follow-up challenges the site permits agents to complete. If a step requires a person, stop and ask the user to take over.";
 
 /** What a refused fetch adds when the thread has browse. */
 const FETCH_REFUSED = "The site refused a plain fetch and may answer a browser: open the same address with browse.";

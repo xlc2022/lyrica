@@ -2126,8 +2126,10 @@ interface ContextMeter { report(): ContextInfo | undefined; contextLines(): stri
     tool answers with title, URL, notes and text inside `outside`'s
     markers, cut by `cutPage` to 12,000 characters (`read` takes
     `offset`). With `botChecks()` on and a `checkbox` line naming a
-    robot, human or bot, a line after the markers says the administrator
-    lets the agent tick it; off, nothing is said. **Forms:** `Browser.look(call)` asks the driver what a
+    robot, human or bot, a line after the markers tells the agent it may
+    try the checkbox and follow-up challenges the site allows agents to
+    complete. It asks the agent to hand human-only steps to the user.
+    With the switch off, browse adds no instruction. **Forms:** `Browser.look(call)` asks the driver what a
     `click`, or a `type` with `submit`, would do: `form` (a `BrowseForm`:
     site, where it goes, method, button, fields) when it would send one,
     and the action in words. A form sent by GET to a stated `action` or

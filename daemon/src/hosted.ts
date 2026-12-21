@@ -37,7 +37,7 @@ export interface HostOptions {
   searxng?: () => string | null;
   /** The server's kiwix-serve address: the offline copy of Wikipedia, in web_search and web_fetch. */
   kiwix?: () => string | null;
-  /** Whether browse may tick a simple bot-check box (Administration → Web search). */
+  /** Whether browse tells the agent it may try a bot check and its follow-up steps (Administration → Web search). */
   botChecks?: () => boolean;
   /** Counts the pages its web tools got and the refused ones (WebTally). */
   tally?: WebTools["tally"];

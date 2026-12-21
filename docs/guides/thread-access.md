@@ -75,8 +75,10 @@ thread that needs access. Closing the browser keeps those logins.
 When `web_fetch` needs JavaScript, it opens a temporary session without
 the thread's cookies.
 
-**Tick bot checks** is off by default. Enabling it allows the agent to select simple
-verification checkboxes on a page.
+**Tick bot checks** is off by default. When you turn it on, Lyrica tells the
+agent it may try a verification checkbox and any follow-up challenges the
+site allows agents to complete. If a step requires a person, the agent
+should ask you to take over.
 
 For search and article access without an internet connection, install
 [offline Wikipedia](wikipedia.md). Check the **Kiwix address** in

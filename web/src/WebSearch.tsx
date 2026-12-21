@@ -1,6 +1,6 @@
 // Administration → Web search (docs/ux.md §6 "A web search provider"): the
 // server's one SearXNG address, the kiwix-serve with its offline copy of Wikipedia, whether browse may
-// tick a simple bot-check box, and Mullvad (docs/ux.md, "Mullvad"): the WireGuard configuration the
+// suggest trying a bot check and its follow-up steps, and Mullvad (docs/ux.md, "Mullvad"): the WireGuard configuration the
 // threads' Mullvad switch uses, its state, and whether SearXNG goes through it too.
 import { useEffect, useRef, useState } from "react";
 import { get, put, u, type WebSearch } from "./api.ts";
@@ -51,7 +51,7 @@ export function WebSearchSection({ ctx }: { ctx: ShellContext }) {
         {s && s.kiwixState !== "unset" && state("kiwix", s.kiwixState === "reachable", s.kiwixState === "reachable" ? books : s.kiwixReason)}
         <div className="inline"><button className="primary" disabled={busy || !changed}>Save</button></div>
       </form>
-      {s && <Switch label="Tick bot checks" hint={`On: the agent may tick a simple “I'm not a robot” check box on a browsed page. Off: the agent isn't told about them.`}
+      {s && <Switch label="Tick bot checks" hint={`Lets the agent try a verification checkbox and follow-up challenges where the site allows automated assistance. It asks you to take over if a person is required.`}
         checked={s.botChecks} disabled={busy} onChange={(on) => run(async () => search.set(await put<WebSearch>(path, { botChecks: on })))} />}
       {s && <MullvadPart s={s} apply={async (c) => { const next = await put<WebSearch>(path, c); search.set(next); ctx.setMe({ ...ctx.me, mullvad: next.mullvad }); }} />}
     </section>
