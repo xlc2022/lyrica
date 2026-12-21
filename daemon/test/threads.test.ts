@@ -496,7 +496,8 @@ describe("machines", () => {
     await ada.post(`${path}/messages`, { text: "restart it" });
     await stream.until(is("permission"));
     const request = stream.events.find((e) => e.event.type === "permission")!.event as PermissionRequest;
-    expect(request).toMatchObject({ tool: "bash", machine: "nas", suspect: true, warning: "This shuts the machine down or restarts it." });
+    // The thread's first call on nas, and a suspect one: Allow in this thread allows both, nas and that command.
+    expect(request).toMatchObject({ tool: "bash", machine: "nas", firstUse: true, suspect: true, warning: "This shuts the machine down or restarts it." });
     await ada.post(`${path}/permissions/${request.requestId}`, { allow: true, allowInThread: true });
     await stream.until(is("turn_end"));
     // The same command in the same thread no longer asks; it runs (and fails to connect, with no fallback).

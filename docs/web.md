@@ -1601,6 +1601,10 @@ local/cloud chip and preset, then each model host's state as a dot and word.
   path or Proxmox action and VM in mono; a suspect command (`suspect`,
   `warning`) adds its warning sentence above the command and a third,
   secondary **Allow in this thread**, which answers with `allowInThread`.
+  The thread's first call on a machine (`firstUse`) adds the muted line
+  "<machine> isn't allowed in this thread yet. Allow covers this reply only." (the name in mono) under the title and the
+  same **Allow in this thread** (tooltip "Uses <machine> in this thread from
+  now on without this question. Its Mode limit still applies.").
   An MCP call (`server`, `serverTool`) leads with the server's name and
   the tool in mono, shows the arguments as JSON, and has Allow, **Allow in
   this thread** and Deny. Its tool marker names the server, then the tool.
