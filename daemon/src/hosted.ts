@@ -7,7 +7,7 @@ import {
   sandboxHas, sandboxTools, createTask, type ChildStatus, type JobProgress, type Memory, type Models, type PersonaStore, type Pool, type PoolView, type Skill, type Users, type Workspace,
 } from "@lyrica/core";
 import {
-  BUILTIN_SKILLS, checkoutsOf, codeRepositories, hasRepository, repoSkills, skillsIndex, type ListedSkill, createChecksExtension, createSyntaxExtension, formatEntry, repoRules, type RulesCache, appendUserMessage, executeImage, ContextMeter, createDelegateExtension, createDownloadsExtension, createImageExtension, imageReach, isHarnessRepository, createLookExtension, createAttachExtension, attachImages, type AttachTools, createLyricaExtension, createMcpServersExtension, createDeferredToolsExtension, createModelsExtension, createReactExtension, createThreadsExtension, createTopExtension, createWebExtension, createPageReader, type WebTools, createWorkspaceExtension, createWaitForReportsExtension, localOnlyWords, DELEGATE_MESSAGE, EMPTY_REPLY_NOTICE, TURN_TOOL_NOTICE, OPENING, openThreadSession, type ClipMade, piModelFor, syncEntries, timedReply,
+  BUILTIN_SKILLS, checkoutsOf, codeRepositories, hasRepository, repoSkills, skillsIndex, type ListedSkill, createChecksExtension, createSyntaxExtension, formatEntry, repoRules, type RulesCache, appendUserMessage, executeImage, ContextMeter, createDelegateExtension, createDownloadsExtension, createImageExtension, imageReach, isHarnessRepository, createLookExtension, createAttachExtension, attachImages, type AttachTools, createLyricaExtension, createMcpServersExtension, createDeferredToolsExtension, createModelsExtension, createReactExtension, createThreadsExtension, createTopExtension, createWebExtension, createPageReader, type WebTools, createWorkspaceExtension, createWaitForReportsExtension, localOnlyWords, DELEGATE_MESSAGE, TURN_TOOL_NOTICE, OPENING, openThreadSession, type ClipMade, piModelFor, syncEntries, timedReply,
   grantKey, MODE_LABELS, type Approval, type ApprovalRequest, type ThreadsHost, type Delegation, type DelegationEvent, type GoAhead, type DownloadsHost, type HubListing, type ModelsHost, type PlanRequest, type SubagentApproval, type ThreadContext, type UserReaction,
   type Tones,
 } from "@lyrica/extension";
@@ -15,7 +15,7 @@ import type * as Api from "./api.ts";
 import type { PermissionRequest, Queued, ThreadEvent } from "./api.ts";
 import { progressOf } from "./clips.ts";
 import type { SameFile } from "./same-file.ts";
-import { artifactPart, delegateThreads, delegationPart, clipCall, imagePart, imageRefusal, rootPart, videoPart, markersFor, plainError, replyError, shortResult, toReactions, turnRecall, type Started } from "./messages.ts";
+import { delegationPart, markersFor, noticeEvent, plainError, replyError, toolEndEvent, toReactions, turnNoticeEvent, turnRecall, type Started } from "./messages.ts";
 
 export interface HostOptions {
   users: Users;
@@ -1290,14 +1290,12 @@ export class HostedThread {
         }, id, { ...args, model: undefined }, controller.signal, (p) => this.makingNow({ ...making, ...progressOf(p) }));
       } catch (err) { result = { content: [{ type: "text" as const, text: plainError((err as Error).message) }], isError: true, details: undefined }; }
       finally { this.making.delete(id); this.emit({ type: "made", toolCallId: id }); }
-      const text = shortResult(result.content);
       const isError = "isError" in result && !!result.isError;
       const manager = SessionManager.inMemory(this.o.cwd, undefined, view.own.loadEntries(this.threadId) as never);
       manager.appendCustomMessageEntry("lyrica-image-retry", result.content, true,
         { toolCallId: id, args, result: { details: result.details, isError }, userMessageN });
       syncEntries(manager, view.own, this.threadId);
-      this.emit({ type: "tool_end", toolCallId: id, name: "image", result: text, isError,
-        image: imagePart("image", result.details), imageRefusal: imageRefusal("image", result.details) });
+      this.emit(toolEndEvent({ toolCallId: id, toolName: "image", isError, result }, this.pool));
     } finally {
       view.close(); this.imageRetryAbort = undefined; this.busy = false;
       this.o.onTurn?.(this.userId, this.pool, this.threadId, false);
@@ -1677,7 +1675,7 @@ export class HostedThread {
         }
         // Delivered during a turn, as a follow-up.
         if (m.role === "custom" && m.customType === DELEGATE_MESSAGE) this.notice(m.content, m.details);
-        if (m.role === "custom" && m.customType === TURN_TOOL_NOTICE) { this.toolLimited = true; this.emit({ type: "notice", text: String(m.content), status: "limit" }); }
+        if (m.role === "custom" && m.customType === TURN_TOOL_NOTICE) this.turnNotice(m.customType, m.content);
         if (m.role === "assistant") {
           this.failed = m.stopReason === "error";
           const u = m.usage;
@@ -1702,9 +1700,8 @@ export class HostedThread {
       case "entry_appended": {
         // Delivered while the agent was idle: appended straight to the session.
         const entry = e.entry as { type: string; customType?: string; content?: unknown; details?: unknown };
-        if (entry.type === "custom_message" && entry.customType === TURN_TOOL_NOTICE) { this.toolLimited = true; this.emit({ type: "notice", text: String(entry.content), status: "limit" }); }
         // Two replies with only thinking: the turn failed, so a project hears it as it would an error.
-        if (entry.type === "custom_message" && entry.customType === EMPTY_REPLY_NOTICE) this.emit({ type: "error", message: String(entry.content), reply: true });
+        if (entry.type === "custom_message") this.turnNotice(entry.customType, entry.content);
         if (entry.type === "custom_message" && entry.customType === DELEGATE_MESSAGE) this.notice(entry.content, entry.details);
         break;
       }
@@ -1762,15 +1759,9 @@ export class HostedThread {
         // A clip made in the background keeps its placeholder: its clip job reports it from here.
         if (this.making.delete(e.toolCallId) && (e.result as { details?: { clip?: string } } | undefined)?.details?.clip !== "started") this.emit({ type: "made", toolCallId: e.toolCallId });
         const content = (e.result as { content?: unknown } | undefined)?.content;
-        const result = shortResult(content, e.toolName, !!e.isError);
-        const threads = delegateThreads(e.toolName, (e.result as { details?: unknown } | undefined)?.details, this.pool, e.toolName === "delegate" ? this.started() : undefined);
-        const image = !e.isError ? imagePart(e.toolName, (e.result as { details?: unknown } | undefined)?.details) : undefined;
-        const video = !e.isError ? videoPart(e.toolName, (e.result as { details?: unknown } | undefined)?.details) : undefined;
-        const refusedImage = imageRefusal(e.toolName, (e.result as { details?: unknown } | undefined)?.details);
-        const root = !e.isError ? rootPart(e.toolName, (e.result as { details?: unknown } | undefined)?.details) : undefined;
-        const artifact = !e.isError ? artifactPart(e.toolName, (e.result as { details?: unknown } | undefined)?.details) : undefined;
-        const question = !e.isError ? this.questionState((e.result as { details?: { question?: unknown } } | undefined)?.details?.question, root) : undefined;
-        this.emit({ type: "tool_end", ...(artifact ? { artifact } : {}), ...(question ? { question } : {}), ...(refusedImage ? { imageRefusal: refusedImage } : {}), toolCallId: e.toolCallId, name: e.toolName, result, isError: e.isError, ...(threads ? { threads } : {}), ...(image ? { image } : {}), ...(video ? { video } : {}), ...(root ? { root } : {}) });
+        const ended = toolEndEvent(e, this.pool, e.toolName === "delegate" ? this.started() : undefined);
+        const question = !e.isError ? this.questionState((e.result as { details?: { question?: unknown } } | undefined)?.details?.question, ended.root) : undefined;
+        this.emit({ ...ended, ...(question ? { question } : {}) });
         const full = Array.isArray(content) ? content.map((p: { text?: string }) => p.text ?? "").join("\n") : String(content ?? "");
         for (const m of markersFor(e.toolName, (e as { args?: unknown }).args, full)) this.emit(m);
         break;
@@ -1849,10 +1840,15 @@ export class HostedThread {
     if (this.noticed.has(key)) return;
     this.noticed.add(key);
     if (this.noticed.size > 100) this.noticed.delete(this.noticed.values().next().value!);
-    const threads = delegateThreads("delegate", details, this.pool, this.started());
-    const video = notice.status === "clip" ? videoPart("image", details) : undefined;
-    const call = video ? clipCall(details, content) : undefined;
-    this.emit({ type: "notice", ...notice, ...(threads ? { threads } : {}), ...(video ? { video } : {}), ...(call ? { call } : {}) });
+    this.emit(noticeEvent(content, details, this.pool, this.started()));
+  }
+
+  /** The turn's tool-call limit or empty-reply failure, live; the limit also ends the turn's tool calls. */
+  private turnNotice(customType: string | undefined, content: unknown): void {
+    const event = turnNoticeEvent(customType, content);
+    if (!event) return;
+    if (customType === TURN_TOOL_NOTICE) this.toolLimited = true;
+    this.emit(event);
   }
 
   /** The subagents this thread started, for their cards' roles and models; none while the user is locked. */
