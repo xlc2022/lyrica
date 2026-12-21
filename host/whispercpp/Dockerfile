@@ -7,8 +7,8 @@ ARG DEVEL=nvidia/cuda:12.8.1-devel-ubuntu24.04@sha256:520292dbb4f755fd360766059e
 ARG RUNTIME=nvidia/cuda:12.8.1-runtime-ubuntu24.04@sha256:ebef3c171eeef0298e4eb2e4be843105edf3b8b0ac45e0b43acee358e8046867
 
 FROM ${DEVEL} AS build
-# v1.9.5
-ARG COMMIT=d1be6fde11ac6e0407606b4e42fe72d34add8037
+# v1.9.6
+ARG COMMIT=96ec4d9823e9d0211944172da35f9f29134af990
 # The host's GPUs' compute capabilities, as install.sh found them (e.g. 70-real).
 ARG CUDA_ARCHS
 RUN apt-get update && apt-get install -y --no-install-recommends build-essential cmake git ca-certificates && rm -rf /var/lib/apt/lists/*

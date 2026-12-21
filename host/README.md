@@ -1298,7 +1298,7 @@ model is.
 100-210. Thus `install.sh` adds `compose.whisper.yaml`, and dictation runs
 on whisper.cpp.
 
-- `whisper-server` (`whispercpp/Dockerfile`, v1.9.5 built with
+- `whisper-server` (`whispercpp/Dockerfile`, v1.9.6 built with
   `GGML_CUDA_FORCE_MMQ`, pulled or built as the llama.cpp of the CMP)
   serves whisper.cpp model files with flash attention on. The files are
   `ggml-*.bin`, checked for the magic of ggml when they are downloaded and
