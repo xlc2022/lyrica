@@ -182,28 +182,18 @@ impl Session {
     }
 }
 
-/// While a background import or export runs: the drop zone's card, with a
-/// spinner, so the window stays usable and says what it is doing.
-pub fn busy_card(ui: &Ui, busy: &std::collections::VecDeque<(&'static str, usize)>) {
+/// While a background import or export runs: a row at the foot of the
+/// sidebar, over no control, with a spinner, the work and its count.
+pub fn busy_row(ui: &mut Ui, busy: &std::collections::VecDeque<(&'static str, usize)>) {
     let Some(&(word, n)) = busy.front() else { return };
-    let c = widgets::p(ui);
-    let rect = ui.clip_rect().shrink(16.0);
-    let painter = ui.ctx().layer_painter(egui::LayerId::new(egui::Order::Foreground, egui::Id::unique("busy-card")));
-    let head = painter.layout_no_wrap(format!("{word}…"), theme::semibold(theme::BODY), c.fg);
-    let sub = painter.layout_no_wrap(
-        if n == 1 { "1 item".into() } else { format!("{n} items") },
-        egui::FontId::proportional(theme::META),
-        c.muted,
-    );
-    let size = vec2(head.size().x.max(sub.size().x) + 36.0 + 24.0, head.size().y + sub.size().y + 28.0);
-    let card = egui::Rect::from_center_size(egui::pos2(rect.center().x, rect.bottom() - size.y), size);
-    painter.rect(card, 10.0, c.panel, egui::Stroke::new(1.0, c.line), egui::StrokeKind::Inside);
-    let spin = egui::Rect::from_center_size(egui::pos2(card.left() + 22.0, card.center().y), vec2(16.0, 16.0));
-    egui::Spinner::new().size(16.0).paint_at(ui, spin);
-    painter.galley(egui::pos2(card.left() + 40.0, card.top() + 12.0), head, c.fg);
-    let y = card.bottom() - 12.0 - sub.size().y;
-    painter.galley(egui::pos2(card.left() + 40.0, y), sub, c.muted);
-    ui.ctx().request_repaint();
+    ui.horizontal(|ui| {
+        ui.set_height(22.0);
+        ui.add_space(10.0);
+        ui.spacing_mut().item_spacing.x = 6.0;
+        ui.add(egui::Spinner::new().size(12.0));
+        ui.label(RichText::new(format!("{word}…")).font(theme::semibold(theme::META)));
+        ui.label(widgets::muted(ui, if n == 1 { "1 item".to_string() } else { format!("{n} items") }));
+    });
 }
 
 #[derive(Default)]
@@ -855,7 +845,6 @@ impl eframe::App for App {
                     files::ui(s, ui, &f)
                 }
             }
-            busy_card(ui, &s.busy);
         });
         self.dialogs(ui);
         if let Some(t) = self.session.as_mut().and_then(|s| s.copy_text.take()) {

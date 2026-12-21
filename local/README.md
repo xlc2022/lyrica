@@ -72,8 +72,8 @@ dashboard shows (host/PAIRING.md), then **Models** picks a model per task.
   in the folder, deleting the originals by default and any folders that
   leaves empty) and copied out with **Export…** (a plain copy beside the
   binary, `-2` added to a name that's taken). Import, Export and drops
-  run off the window's thread, one at a time, under a card at the bottom
-  of the window that names the work and its file count; each file is
+  run off the window's thread, one at a time, with a row at the foot
+  of the sidebar that names the work and its item count; each file is
   sealed as it is read, so a drop holds one file's chunk in memory, not
   the whole drop.
 - **Chats** append without reading the chat back: adding a record reads
@@ -208,7 +208,8 @@ MP3, AAC, FLAC, Ogg Vorbis, WAV), played over the PulseAudio socket
 server's cookie, if any, is read before confinement and kept in memory.
 PDF, HTML and clips are read on threads of their own (a clip's headers
 too), so a slow file doesn't hold the window; a reader that stops on an
-internal error shows "The viewer stopped on an internal error." in place
+internal error shows "The viewer stopped on an internal error. Close the file and
+open it again." in place
 of the file. Pictures drawn inside Markdown and HTML are kept for redraw
 up to 256 MiB, the least recently drawn going first.
 

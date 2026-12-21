@@ -19,7 +19,7 @@ use crate::theme;
 static INCLUDED: Mutex<VecDeque<(String, usize)>> = Mutex::new(VecDeque::new());
 const KEEP: usize = 256 << 20;
 /// Shown in place of a file whose reader stopped on an internal error.
-pub const STOPPED: &str = "The viewer stopped on an internal error.";
+pub const STOPPED: &str = "The viewer stopped on an internal error. Close the file and open it again.";
 
 /// Forgets every decrypted picture (on Lock).
 pub fn forget(ctx: &egui::Context) {
