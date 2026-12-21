@@ -1,8 +1,8 @@
-import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
 import { createServer, type Server } from "node:http";
 import { join } from "node:path";
 import type { BusyItem, Health, KeptRelease, LatestMerge, RollbackInfo, UpdateNote, Updates, UpdaterState, UpdateStep } from "./api.ts";
-import { HttpError, sendJson } from "./http.ts";
+import { HttpError, listenSocket, sendJson } from "./http.ts";
 
 // lyricad's side of updates (docs/daemon.md "Updates"). The updater runs as
 // root, outside lyricad: it reads health and drains over update.sock, picks up
@@ -181,7 +181,6 @@ export interface Drainable {
  * lyricad.sock; no login, since only root and the service user can connect.
  */
 export async function listenUpdateSocket(path: string, d: Drainable, log: (line: string) => void): Promise<Server> {
-  rmSync(path, { force: true });
   const server = createServer((req, res) => {
     void (async () => {
       const route = `${req.method} ${new URL(req.url ?? "/", "http://update").pathname}`;
@@ -205,12 +204,5 @@ export async function listenUpdateSocket(path: string, d: Drainable, log: (line:
       }
     })();
   });
-  const umask = process.umask(0o177);
-  try {
-    await new Promise<void>((resolve, reject) => { server.once("error", reject); server.listen(path, resolve); });
-  } finally {
-    process.umask(umask);
-  }
-  chmodSync(path, 0o600);
-  return server;
+  return listenSocket(server, path, 0o600);
 }

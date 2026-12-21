@@ -169,23 +169,18 @@ export class Users {
     return user;
   }
 
-  /** For a login that doesn't exist: Argon2 runs anyway, so the time taken doesn't tell. Always throws AuthError. */
+  /** For a login that doesn't exist: Argon2 runs anyway, so the time taken doesn't tell. Throws AuthError, or what kept Argon2 from running. */
   private async unknown(password: string): Promise<never> {
-    this.dummy ??= this.keyring.wrap(randomBytes(32), randomBytes(16).toString("hex"));
-    await this.keyring.unwrap(await this.dummy, password).catch(() => {});
+    // A failed wrap isn't kept, so the next unknown login tries again rather than failing for good.
+    const dummy = this.dummy ??= this.keyring.wrap(randomBytes(32), randomBytes(16).toString("hex"));
+    dummy.catch(() => { if (this.dummy === dummy) this.dummy = undefined; });
+    await this.keyring.unwrap(await dummy, password).catch((err: unknown) => { if (!(err instanceof WrongPassword)) throw err; });
     throw new AuthError();
   }
 
   /** Checks a password without unlocking anything. Throws AuthError if it's wrong. */
   private async verify(user: User, password: string): Promise<void> {
-    const row = this.db.prepare("SELECT wrapped_key FROM users WHERE id = ?").get(user.id) as { wrapped_key: string } | undefined;
-    if (!row) throw new AuthError();
-    try {
-      (await this.keyring.unwrap(JSON.parse(row.wrapped_key), password)).fill(0);
-    } catch (err) {
-      if (err instanceof WrongPassword) throw new AuthError();
-      throw err;
-    }
+    if (!(await this.checkPassword(user, password))) throw new AuthError();
   }
 
   /**
