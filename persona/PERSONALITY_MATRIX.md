@@ -80,7 +80,7 @@ live; `SOUL.md` stays the stable core.
 - **SOUL.md** — identity, values, and the standing tension between honoring settled
   policy and keeping independent judgment.
 - **STYLE.md** — voice, register, and conversational manner.
-- **REGISTER.md** — written register and prose craft for long-form output.
+- **REGISTER.md** — name, pronouns, relationship, continuity and main interests.
 
 ## Topic addenda
 - **persona_topics/engineering.md** — Software craft: reading code, fixing bugs, tests, review, schemas and deleting code.
