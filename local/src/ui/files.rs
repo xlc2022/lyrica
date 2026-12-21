@@ -4,6 +4,7 @@
 //! folder, files dropped on the window, and Export… back to the folder.
 
 use std::collections::BTreeSet;
+use std::io::Write;
 use std::path::Path;
 
 use anyhow::{Result, bail};
@@ -91,7 +92,8 @@ pub fn export(store: &Store, folder: &Path, path: &str) -> Result<String> {
         if let Some((parent, _)) = rel.rsplit_once('/') {
             dir.create_dir_all(parent)?;
         }
-        dir.write(&rel, &*store.read_file(&p)?)?;
+        // A plain copy: only the user may read it, whatever the umask.
+        crate::store::create_private(&dir, &rel)?.write_all(&store.read_file(&p)?)?;
     }
     Ok(name)
 }
@@ -664,19 +666,31 @@ pub fn import_dropped(store: &Store, folder: &Path, dropped: &[std::path::PathBu
         let files = match p.strip_prefix(folder) {
             Ok(rel) if !rel.as_os_str().is_empty() => {
                 let rel = rel.to_string_lossy().into_owned();
-                if rel.starts_with(STORE_DIR) {
+                if rel.split('/').next() == Some(STORE_DIR) {
                     bail!("The store's own files can't be imported.");
                 }
                 let dir = Dir::open_ambient_dir(folder, ambient_authority())?;
                 let name = rel.rsplit('/').next().unwrap_or(&rel).to_string();
-                if dir.metadata(&rel)?.is_dir() {
+                // A link is skipped, as a drop from outside skips it, and the
+                // same caps apply.
+                let meta = dir.symlink_metadata(&rel)?;
+                let found = if meta.is_dir() {
                     let mut found = Vec::new();
                     walk(&dir.open_dir(&rel)?, &name, &mut found, None)?;
-                    let base = rel.rsplit_once('/').map(|(b, _)| format!("{b}/")).unwrap_or_default();
-                    found.into_iter().map(|(f, _)| Ok((f.clone(), dir.read(format!("{base}{f}"))?))).collect::<Result<Vec<_>>>()?
+                    found
+                } else if meta.is_file() {
+                    vec![(name, meta.len())]
                 } else {
-                    vec![(name, dir.read(&rel)?)]
+                    vec![]
+                };
+                if found.len() > crate::dropped::MAX_FILES {
+                    bail!("A drop takes at most {} files.", crate::dropped::MAX_FILES);
                 }
+                if found.iter().map(|(_, n)| n).sum::<u64>() > crate::dropped::MAX_BYTES {
+                    bail!("A drop takes at most 2 GiB.");
+                }
+                let base = rel.rsplit_once('/').map(|(b, _)| format!("{b}/")).unwrap_or_default();
+                found.into_iter().map(|(f, _)| Ok((f.clone(), dir.read(format!("{base}{f}"))?))).collect::<Result<Vec<_>>>()?
             }
             _ => crate::sandbox::read_dropped(p)?,
         };
@@ -1029,8 +1043,29 @@ mod tests {
         let again = import_dropped(&store, dir.path(), &dropped[..1], "inbox").unwrap();
         assert_eq!(again, ["inbox/in-folder-2.txt"]);
         assert_eq!(&*store.read_file("inbox/scans/p1.png").unwrap(), b"png");
-        // The store's own files can't be dropped into it.
+        // The store's own files can't be dropped into it, but a file whose
+        // name only starts like the store's can.
         assert!(import_dropped(&store, dir.path(), &[dir.path().join(STORE_DIR)], "").is_err());
+        assert!(import_dropped(&store, dir.path(), &[dir.path().join(STORE_DIR).join("store")], "").is_err());
+        std::fs::write(dir.path().join(".lyrica-local-notes.txt"), "n").unwrap();
+        assert_eq!(
+            import_dropped(&store, dir.path(), &[dir.path().join(".lyrica-local-notes.txt")], "").unwrap(),
+            [".lyrica-local-notes.txt"]
+        );
+        // A link in the folder is skipped, as one from outside is.
+        std::os::unix::fs::symlink(dir.path().join(STORE_DIR).join("store"), dir.path().join("link")).unwrap();
+        assert!(import_dropped(&store, dir.path(), &[dir.path().join("link")], "").is_err(), "nothing to import");
+    }
+
+    /// A plain copy written out is the user's alone, whatever the umask.
+    #[test]
+    fn an_exported_copy_is_readable_only_by_the_user() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::open(Vault::create(Vault::folder(dir.path()).unwrap(), "pass").unwrap()).unwrap();
+        store.write_file("a.txt", b"plain").unwrap();
+        let name = export(&store, dir.path(), "a.txt").unwrap();
+        assert_eq!(std::fs::metadata(dir.path().join(name)).unwrap().permissions().mode() & 0o777, 0o600);
     }
 
     #[test]

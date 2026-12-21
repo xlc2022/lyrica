@@ -57,6 +57,15 @@ pub struct PassForm {
     pub error: Option<String>,
 }
 
+impl Drop for PassForm {
+    fn drop(&mut self) {
+        use zeroize::Zeroize;
+        self.current.zeroize();
+        self.new.zeroize();
+        self.repeat.zeroize();
+    }
+}
+
 pub fn paired(s: &mut Session, rt: &tokio::runtime::Runtime, waker: &Waker, r: Result<Pin, String>) {
     let Some(form) = s.settings.pair.as_mut() else {
         return;
@@ -500,7 +509,7 @@ fn dialogs(s: &mut Session, rt: &tokio::runtime::Runtime, waker: &Waker, ui: &mu
             f.busy = true;
             f.error = None;
             let (cur, new) = (zeroize::Zeroizing::new(std::mem::take(&mut f.current)), zeroize::Zeroizing::new(std::mem::take(&mut f.new)));
-            f.repeat.clear();
+            zeroize::Zeroize::zeroize(&mut f.repeat);
             let (store, waker) = (s.store.clone(), waker.clone());
             std::thread::spawn(move || {
                 let r = store.vault.change_passphrase(&cur, &new).map_err(|e| e.to_string());
