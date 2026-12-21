@@ -217,6 +217,8 @@ jobs:
       # On a self-hosted runner Nix stays between runs, like the apt packages.
       # The installer is pinned by hash and checks its own download.
       - name: Install Nix
+        env:
+          RUNNER_KIND: ${{ runner.environment }}
         run: |
           if [ ! -x /nix/var/nix/profiles/default/bin/nix ]; then
             # A cancelled install leaves these, and the installer then refuses to run.
@@ -231,8 +233,8 @@ jobs:
             echo "bf6d12da4aeaae38ab509dc736df648597bcdee051046ea76d3d53d5b18fa54a  $RUNNER_TEMP/nix-install" | sha256sum -c -
             sh "$RUNNER_TEMP/nix-install" --daemon --yes
           fi
-          # Collecting garbage keeps what the kept builds were built from, so they stay cached.
-          if ! grep -qx 'keep-outputs = true' /etc/nix/nix.conf; then
+          # Keep all build dependencies only on persistent runners.
+          if [[ "$RUNNER_KIND" != github-hosted ]] && ! grep -qx 'keep-outputs = true' /etc/nix/nix.conf; then
             echo 'keep-outputs = true' | sudo tee -a /etc/nix/nix.conf >/dev/null
             sudo systemctl restart nix-daemon
           fi
@@ -260,47 +262,22 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y build-essential gocryptfs fuse3
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
-      # The flake check (a minute, mostly the web build on the CPU) and the
-      # sandbox tests in "the sandbox with the NixOS tools" (starting over a
-      # pool store that holds the closure's store paths, only the closure in
-      # /nix/store, an unpatched program through the usual ELF loader, the
-      # Rust/CMake/clang/libclang/pkg-config build tools, and no tools from
-      # outside the closure; the check job runs the rest) run side by side: the
-      # check in the background, its log kept and printed when the step
-      # ends, whatever ended it, so the two don't interleave. Two nix
-      # commands share the daemon's locks, so neither builds twice.
       - name: Flake check and the sandbox tests that need the NixOS tools
-        run: |
-          nix() { command nix --extra-experimental-features "nix-command flakes" "$@"; }
-          nix flake check -L >"$RUNNER_TEMP/flake-check.log" 2>&1 &
-          check=$!
-          checked= waited=
-          # Prints the check's log however the step ends, waiting for the check first if nothing has yet.
-          finish() { [ -n "$waited" ] || { wait "$check" || checked=$?; }; echo "::group::nix flake check (exit ${checked:-0})"; cat "$RUNNER_TEMP/flake-check.log"; echo "::endgroup::"; }
-          trap finish EXIT
-          npm ci
-          tools=$(nix build --no-link --print-out-paths .#sandbox-tools)
-          closure=$(nix build --no-link --print-out-paths .#sandbox-closure)/store-paths
-          tests=0
-          PATH="$tools/bin:$PATH" LYRICA_SANDBOX_TOOLS="$tools" LYRICA_SANDBOX_CLOSURE="$closure" npx vitest --run core/test/sandbox.test.ts -t "the sandbox with the NixOS tools|the browsers in the sandbox" || tests=$?
-          wait "$check" || checked=$?
-          waited=1
-          [ -z "$checked" ] || echo "::error::nix flake check failed (exit $checked); its log is in the group below"
-          [ "$tests" = 0 ] || echo "::error::sandbox tests failed (exit $tests)"
-          [ -z "$checked" ] && [ "$tests" = 0 ]
+        timeout-minutes: 45
+        run: .github/runner/check-nix.sh
         env:
           LYRICA_SANDBOX_TESTS: require
-      # Each run's builds are one generation of a profile; the 3 newest stay, the rest are collected.
-      # On a hosted runner this is what the store cache above saves, and only main saves it, so a
-      # pull request on one skips this (about 20 seconds); a self-hosted runner keeps its store, so it always runs.
-      - name: Keep the last 3 builds
+      # Only main saves the hosted cache. A self-hosted runner keeps its own store.
+      - name: Keep the current build in cache and the last 3 on persistent runners
         if: github.event_name == 'push' || runner.environment != 'github-hosted'
+        env:
+          KEEP: ${{ runner.environment == 'github-hosted' && '1' || '3' }}
         run: |
           nix() { command nix --extra-experimental-features "nix-command flakes" "$@"; }
           profile="$HOME/.local/state/nix/profiles/lyrica-ci"
           mkdir -p "${profile%/*}"
           nix build --profile "$profile" .#checks.x86_64-linux.roots
-          nix-env --profile "$profile" --delete-generations +3
+          nix-env --profile "$profile" --delete-generations "+$KEEP"
           nix store gc
   # The model host's Compose stack, without a GPU: install, then check the networks.
   host-stack:
