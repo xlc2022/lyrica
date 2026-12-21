@@ -5,7 +5,7 @@ import {
 import { readFileSync } from "node:fs";
 import { posix } from "node:path";
 import {
-  BROWSE_READS, OUTSIDE_GUIDELINE, browseFormText, foldOutput, browseFormWarning, type Browser, type BrowseCall, decideAll, sourcedFiles, SCRIPT_LIMIT, SCRIPTS_READ, type CommandRule, type ScriptText, type Verdict, withoutNoMachine, holdsSecret, librariesLine, JOB_LIMITS, jobLine, OUTPUT_LIMITS, outputPage, sleepWait, cutOutput, type JobInfo, malformedCommand, mcpNamespace, onFloor, sandboxNix, sandboxTools, PROXMOX_READS, PROXMOX_SUSPECT, SANDBOX_ALLOW, stricterMode, suspectCommand, suspectKey, discardingGit, discardsKnown, generatedRemovals, removedFolders, SHARED, FAMILY_ROOT, WORKDIR, writtenFiles, type ExecutionTarget, type ProxmoxAction, type Network, type NewChange, type PermissionMode, type ThreadGitRepository, type ThreadMachine, type ThreadRepository, type ThreadWorkspace, type ToolOps,
+  BROWSE_READS, OUTSIDE_GUIDELINE, browseFormText, foldOutput, browseFormWarning, type Browser, type BrowseCall, decideAll, sourcedFiles, SCRIPT_LIMIT, SCRIPTS_READ, type CommandRule, type ScriptText, type Verdict, withoutNoMachine, holdsSecret, librariesLine, JOB_LIMITS, jobLine, OUTPUT_LIMITS, outputPage, sleepWait, cutOutput, type JobInfo, malformedCommand, mcpNamespace, onFloor, sandboxNix, sandboxTools, PROXMOX_READS, PROXMOX_SUSPECT, SANDBOX_ALLOW, MACHINE_USE, stricterMode, suspectCommand, suspectKey, discardingGit, discardsKnown, generatedRemovals, removedFolders, SHARED, FAMILY_ROOT, WORKDIR, writtenFiles, type ExecutionTarget, type ProxmoxAction, type Network, type NewChange, type PermissionMode, type ThreadGitRepository, type ThreadMachine, type ThreadRepository, type ThreadWorkspace, type ToolOps,
 } from "@lyrica/core";
 import { Type } from "typebox";
 import { setToolsOff } from "./gate.ts";
@@ -106,6 +106,8 @@ export interface ThreadTools {
     id: string; push(data: Buffer): void; end(r: { state: "exited" | "failed" | "timed out" | "stopped"; exitCode?: number | null; reason?: string }): { bytes: number; dropped: number };
   };
   stopJob?(id: string): boolean;
+  /** Every token the thread has used so far, as its Tokens popover counts them: each sandbox command gets it as LYRICA_TOKENS_USED. */
+  tokensUsed?(): number;
 }
 
 export interface ApprovalRequest {
@@ -117,6 +119,8 @@ export interface ApprovalRequest {
   cwd?: string;
   /** A suspect command's warning (which may be allowed in this thread), or a browse question. */
   warning?: string;
+  /** The thread's first call on this machine, which asks in every mode: the answer may allow the machine in this thread (`MACHINE_USE`). */
+  firstUse?: true;
   /** An MCP call: the server's name and the tool's own name on it. The answer may allow that tool in this thread. */
   server?: string;
   serverTool?: string;
@@ -270,6 +274,18 @@ export function sandboxReachesMachine(command: string, machines: string[]): stri
     if (ssh.test(command) || rsync.test(command)) return m;
   }
   return undefined;
+}
+
+/**
+ * Why a call naming a machine the thread doesn't have didn't run: the machines it has, by name, so the agent
+ * doesn't guess another, and the sandbox as the way on.
+ */
+export function unknownMachine(name: string, machines: ThreadMachine[], proxmox: boolean): string {
+  const kind = proxmox ? "Proxmox machines" : "machines";
+  const names = machines.filter((m) => (m.kind === "proxmox") === proxmox).map((m) => m.name);
+  const has = names.length ? `Its ${kind}: ${names.join(", ")}.` : `It has no ${kind}.`;
+  const on = proxmox ? "" : " Leave machine out to run in the sandbox.";
+  return `${name} isn't one of this thread's ${kind}. ${has}${on} Don't try another name: if the work needs a machine that isn't listed, ask the person.`;
 }
 
 /** Why a command that ssh'es to one of the agent's machines didn't run, and the call that does it. */
@@ -426,8 +442,10 @@ export function createWorkspaceExtension(tools: ThreadTools): ExtensionFactory {
           bound(id, name, rest, machine, machine ? cwd : undefined);
           // A bash call's whole output is kept as it comes (tee'd before the cut the result gets), for the agent and the person to read.
           const keep = name === "bash" ? tools.keepOutput?.({ call: id, place: machine ?? "sandbox", command: String(rest.command ?? ""), cwd }) : undefined;
+          // A sandbox command reads what the thread has used so far, so a pull request can say what the change cost.
+          const vars = name === "bash" && !machine && tools.tokensUsed ? { LYRICA_TOKENS_USED: String(tools.tokensUsed()) } : undefined;
           const ops = name === "write" || name === "edit" ? recording(target, target.ops()[name], id, tools.recordChange)
-            : keep ? { exec: (c: string, dir: string, o: Parameters<ToolOps["bash"]["exec"]>[2]) => target.ops().bash.exec(c, dir, { ...o, onRaw: keep.push }) }
+            : keep || vars ? { exec: (c: string, dir: string, o: Parameters<ToolOps["bash"]["exec"]>[2]) => target.ops().bash.exec(c, dir, { ...o, ...(keep ? { onRaw: keep.push } : {}), ...(vars ? { vars } : {}) }) }
             : target.ops()[name];
           const tool = create(cwd, { operations: ops as never });
           // Pi resolves paths against the session's cwd, which is on the host; use the target's.
@@ -673,7 +691,7 @@ export function createWorkspaceExtension(tools: ThreadTools): ExtensionFactory {
       const named = place && place !== "sandbox" ? tools.machines?.().find((m) => m.name === place) : undefined;
       const machine = named && (named.kind === "proxmox") === pve ? named : undefined;
       // A machine of the other kind is the thread's: the refusal names the tool that reaches it, so the agent doesn't ask for a machine it has.
-      if (place && place !== "sandbox" && !machine) return { block: true, reason: !named ? `${place} isn't one of this thread's ${pve ? "Proxmox " : ""}machines.${pve ? "" : " Leave machine out to run in the sandbox."}`
+      if (place && place !== "sandbox" && !machine) return { block: true, reason: !named ? unknownMachine(place, tools.machines?.() ?? [], pve)
         : pve ? `${place} is an SSH machine: bash and the file tools reach it, not the proxmox tool.`
         : `${place} is a Proxmox machine, reached only with the proxmox tool: it has no shell and no files.` };
       // On a machine, the stricter of the thread's mode and the machine's limit.
@@ -720,6 +738,9 @@ export function createWorkspaceExtension(tools: ThreadTools): ExtensionFactory {
       const suspect = !!warning && !tools.allowedInThread?.(machine?.name ?? SANDBOX_ALLOW, suspectKey(event.toolName, input));
       // The first call on a machine in a turn asks if anything earlier ran somewhere else, so output from one place can't steer the agent onto another.
       const moved = !!machine && !places.has(machine.name) && places.size > 0;
+      // The thread's first call on a machine asks in every mode, Bypass too, until the person allows that machine in the thread:
+      // the sandbox comes first, and the agent never starts work on a machine nobody asked for. A plain Allow covers the rest of the turn.
+      const firstUse = !!machine && !places.has(machine.name) && !tools.allowedInThread?.(machine.name, MACHINE_USE);
       const save = async () => {
         const saves = [...(discards.length ? discarded ?? await saveBeforeDiscard(tools.target(), discards) : []), ...(removes.length ? await saveBeforeRemove(tools.target(), removes) : [])];
         if (saves.length) saved.set(event.toolCallId, saves);
@@ -727,7 +748,7 @@ export function createWorkspaceExtension(tools: ThreadTools): ExtensionFactory {
       // An opaque command (rule prefix "") asks because Forbid rules can't see inside it; with no card in Bypass, it's refused.
       if (bypass && !machine && rule?.decision === "ask" && rule.prefix === "") return { block: true, reason: opaqueReason(rule) };
       const skip = bypass && !machine && !irreversible && rule?.decision !== "ask";
-      if (skip || (!irreversible && !suspect && !moved && rule?.decision !== "ask" && ((rule?.decision === "allow" && !machine) || !ASKS[mode].includes(as)))) {
+      if (skip || (!irreversible && !suspect && !moved && !firstUse && rule?.decision !== "ask" && ((rule?.decision === "allow" && !machine) || !ASKS[mode].includes(as)))) {
         if (place) places.add(place);
         await save();
         return undefined;
@@ -737,6 +758,7 @@ export function createWorkspaceExtension(tools: ThreadTools): ExtensionFactory {
       const cwd = machine && !pve ? await tools.target(machine.name).cwd().catch(() => undefined) : undefined;
       if (machine) Object.assign(request, { machine: machine.name }, cwd ? { cwd } : {});
       if (suspect) request.warning = warning;
+      if (firstUse) request.firstUse = true;
       // The person's later yes to this same call, held past an earlier turn, answers it once.
       const granted = !!tools.takeGrant?.(grantKey(event.toolName, input, request.machine, request.cwd));
       const answer = granted || (tools.approve ? await tools.approve(request) : await approve(ctx, request));
@@ -1000,7 +1022,8 @@ export function describe(tools: ThreadTools, start = WORKDIR): string {
     network(tools.network()),
     ...[toolsLine(), librariesLine()].filter(Boolean),
     ...(!s.coordinates && sandboxNix() ? [NIX_LINE] : []),
-    ...(machines.length ? [`Machines you can work on over SSH, with the machine argument, which runs a call on the machine itself (never ssh to one yourself): ${machines.join(", ")}. The sandbox's network settings don't apply there.`] : []),
+    ...(machines.length ? [`Machines you can work on over SSH, with the machine argument, which runs a call on the machine itself (never ssh to one yourself): ${machines.join(", ")}. Work in the sandbox unless the task needs one of them: your first call on each machine in this conversation asks the person. The sandbox's network settings don't apply there.`] : []),
+    ...(!all.length ? ["No machines were given to you in this conversation: every call runs in the sandbox."] : []),
     // Named only where the proxmox tool is: a subagent keeps its parent's machines but has no such tool.
     ...(pves.length && tools.proxmox ? [`Proxmox machines you can manage with the proxmox tool: ${pves.join(", ")}.`] : []),
     ...fileNotes(tools.fileNotes?.()),

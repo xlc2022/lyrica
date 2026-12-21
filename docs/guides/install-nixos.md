@@ -119,6 +119,17 @@ journalctl -u lyricad _SYSTEMD_INVOCATION_ID=$(systemctl show -p InvocationID --
 No output is expected. If networking is disabled, see
 [sandbox diagnostics](install-debian.md#verify-the-sandbox).
 
+Then check that the daemon has its own cgroup for the memory limit of
+each thread:
+
+```sh
+cat /proc/$(systemctl show -p MainPID --value lyricad)/cgroup
+```
+
+It must print a line that ends in `/lyricad.service/daemon`. If it does
+not, the commands of the threads are refused. Run `nixos-rebuild switch`
+with a current flake input. `check-host.sh` does not do this check.
+
 ## Options for `services.lyrica`
 
 | Option | Default | Function |

@@ -342,6 +342,11 @@ on. **Allow in this thread** applies to that tool in the thread of the
 subagent. An allow that was given in the thread of its parent, or higher,
 also applies to the subagent.
 
+**A machine's first call.** The first call of a subagent on one of its
+machines asks, as in a thread (docs/workspace.md, "Machines"), unless the
+person allowed that machine in the thread of the subagent, its parent or
+higher.
+
 ## Roles
 
 | Role | Tier | Tools | Writes |

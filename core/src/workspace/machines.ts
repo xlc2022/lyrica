@@ -32,6 +32,8 @@ export interface SuspectCommand {
 export type SuspectWhere = "machine" | "sandbox" | "saved";
 /** What Allow in this thread stores as the machine for a sandbox command (no machine's name has a colon). */
 export const SANDBOX_ALLOW = ":sandbox";
+/** What Allow in this thread stores as the command for a machine's first use: that machine stops asking for its first call in that thread (no command is this word). */
+export const MACHINE_USE = ":use";
 
 const TOP_FOLDERS = "bin|boot|dev|etc|home|lib|lib32|lib64|opt|proc|root|run|sbin|srv|sys|usr|var";
 /** `/`, `/*`, a home folder or a top-level system folder, with or without a trailing `/` or `/*`. */

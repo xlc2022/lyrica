@@ -1619,12 +1619,14 @@ export function PermissionPrompt({ base, p, env }: { base: string; p: Permission
     <div className="permission" role="group" data-pending="Approval" aria-label={`Allow ${p.tool}${p.machine ? ` on ${p.machine}` : ""}${sub ? ` for the ${sub.role} subagent` : ""}?`}>
       <p>{p.machine && <><b className="mono">{p.machine}</b> · </>}{who} to use <b>{p.summary ?? p.tool}</b>{p.machine && p.cwd ? <> in <span className="mono">{p.cwd}</span></> : null}</p>
       {p.warning && <p role="alert">{p.warning}</p>}
+      {p.firstUse && p.machine && <p className="muted"><span className="mono">{p.machine}</span> isn't allowed in this thread yet. Allow covers this reply only.</p>}
       <PermissionArgs tool={p.tool} args={p.args} env={env} />
       <div className="row">
         <button type="button" className="primary" disabled={busy} onClick={() => answer(true)}>Allow</button>
         {p.alwaysAllow && <button type="button" className="always-allow" disabled={busy} onClick={() => answer(true, undefined, undefined, true)}>Always allow <span className="mono">{p.alwaysAllow}</span></button>}
         <button type="button" disabled={busy} onClick={() => answer(false)}>Deny</button>
-        {p.suspect && <button type="button" disabled={busy} onClick={() => answer(true, undefined, true)}>Allow in this thread</button>}
+        {(p.suspect || (p.firstUse && p.machine)) && <button type="button" disabled={busy} title={p.suspect ? undefined : `Uses ${p.machine} in this thread from now on without this question. Its Mode limit still applies.`}
+          onClick={() => answer(true, undefined, true)}>Allow in this thread</button>}
         <span className="muted">{left}</span>
       </div>
       <ErrorText error={error} />

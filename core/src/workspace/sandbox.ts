@@ -13,6 +13,7 @@ import { cleanPath, repositoryUrl, within, type GitAccountConfig, type Grant, ty
 import { libraryDirs, LIBS } from "./page.ts";
 import { NIX_CONFIG, nixTools, registration, REGISTERED, SEED, type NixTools } from "./nix.ts";
 import { CACHE_DIR, CACHE_ENV } from "./packages.ts";
+import { joinCgroup } from "./cgroups.ts";
 
 /** The thread's folder in the home workspace, as the agent sees it. */
 export const WORKDIR = "/workspace";
@@ -85,6 +86,11 @@ export interface SandboxSpec {
    * at CACHE_DIR, with CACHE_ENV pointing npm and uv at it (packages.ts).
    */
   cache?: string;
+  /**
+   * Host path of the cgroup its runs join before bwrap starts (Cgroups.leaf):
+   * the thread's, held to its memory.high. None in tests.
+   */
+  cgroup?: string;
   bwrap?: string;
   pasta?: string;
 }
@@ -417,6 +423,8 @@ interface RunOptions {
   timeoutMs?: number;
   /** Most output bytes (stdout and stderr together) kept or passed on; past it the command is killed and the run fails. */
   maxBytes?: number;
+  /** The program's own variables (`start`'s `extra`): the sandbox's own win over them. */
+  vars?: Record<string, string>;
 }
 
 /** What a run says when its output passed `maxBytes`: a web page that inflates to gigabytes can't fill lyricad's memory. */
@@ -498,7 +506,7 @@ export class Sandbox implements ExecutionTarget {
 
   /** Runs argv inside a fresh sandbox. */
   async run(argv: string[], o: RunOptions = {}): Promise<{ code: number | null; signal: NodeJS.Signals | null; stdout: Buffer; stderr: Buffer }> {
-    const child = await this.start(argv, o.cwd);
+    const child = await this.start(argv, o.cwd, o.vars);
     return new Promise((resolve, reject) => {
       const out: Buffer[] = [];
       const err: Buffer[] = [];
@@ -576,7 +584,7 @@ export class Sandbox implements ExecutionTarget {
     const key = `${nix.dir}\0${reg.id}`;
     let p = seeding.get(key);
     if (!p) {
-      const box = new Sandbox({ grants: [], network: { internet: false, services: false, hosts: [] }, nix: { ...nix, seeding: true }, bwrap: this.spec.bwrap });
+      const box = new Sandbox({ grants: [], network: { internet: false, services: false, hosts: [] }, nix: { ...nix, seeding: true }, cgroup: this.spec.cgroup, bwrap: this.spec.bwrap });
       p = box.run(["sh", "-c", SEED, "sh", reg.id, ...nix.tools.roots], { input: reg.text }).then((r) => {
         if (r.code !== 0) throw new Error(r.stderr.toString().trim().slice(-500) || `exit ${r.code}`);
       }).finally(() => seeding.delete(key));
@@ -666,6 +674,8 @@ export class Sandbox implements ExecutionTarget {
       });
       cmd = ["unshare", "--user", "--map-root-user", "--net", "--", "bash", "--norc", "-c", HOLD, "bash", rules, String(ready), String(ready + 1), ...cmd];
     }
+    // Into the thread's cgroup first, so everything the command starts is charged there (cgroups.ts).
+    if (this.spec.cgroup) cmd = joinCgroup(this.spec.cgroup, cmd);
     const child = spawn(cmd[0]!, cmd.slice(1), {
       // LYRICA_SANDBOX tells a command it is in here, as the sandbox tests check before nesting one.
       env: own,
@@ -821,12 +831,12 @@ export class Sandbox implements ExecutionTarget {
         },
       },
       bash: {
-        exec: async (command, cwd, { onData, onRaw, signal, timeout }) => {
+        exec: async (command, cwd, { onData, onRaw, signal, timeout, vars }) => {
           // The run's tokens are hidden before anything reaches the agent or is kept (a token split across chunks too).
           const out = capOutput(onData);
           const masked = secretMasker(this.secrets(), (d) => { out.push(d); onRaw?.(d); });
           const r = await this.run(["bash", "-c", command], {
-            cwd: posix.normalize(cwd), onData: (d) => masked.push(d), signal, timeoutMs: timeout ? timeout * 1000 : undefined,
+            cwd: posix.normalize(cwd), onData: (d) => masked.push(d), signal, timeoutMs: timeout ? timeout * 1000 : undefined, ...(vars ? { vars } : {}),
           });
           masked.end();
           out.end();

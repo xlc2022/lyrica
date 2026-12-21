@@ -1624,6 +1624,11 @@ export function apiRoutes(d: Lyricad): Route[] {
       try { return s().workspace.jobList({ userId: user.id, pool, threadId: thread.id }, r.query.get("q") ?? "", sort as OutputSort); }
       catch (e) { if (/^pattern /.test((e as Error).message)) throw new HttpError(400, (e as Error).message); throw e; }
     }),
+    route("GET", `${t}/memory`, (r): Api.ThreadMemory | null => {
+      const user = d.userFor(r), pool = poolOf(r);
+      const thread = owner(d, user, (o) => threadOf(o, r));
+      return s().workspace.memoryOf({ userId: user.id, pool, threadId: thread.id }) ?? null;
+    }),
     route("PUT", `${t}/pin`, (r) => pinThread(d, d.userFor(r), r, true)),
     route("DELETE", `${t}/pin`, (r) => pinThread(d, d.userFor(r), r, false)),
     route("POST", `${t}/detach`, async (r) => detachThread(d, d.userFor(r), r)),

@@ -1,7 +1,7 @@
 // Command output (docs/ux.md §6, "Command output" and "Background jobs"): a bash call's whole output in its open row,
 // and the thread's background jobs in the Jobs dropdown on the facts line, each streaming while it runs.
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { get, type CommandOutputInfo, type CommandOutputText, type OutputEvent } from "./api.ts";
+import { get, type CommandOutputInfo, type CommandOutputText, type OutputEvent, type ThreadMemory } from "./api.ts";
 import { Terminal } from "../../core/src/workspace/terminal.ts";
 import { CopyButton } from "./CopyButton.tsx";
 import { Icon } from "./icons.tsx";
@@ -297,6 +297,53 @@ export function JobsFact({ base }: { base: string }) {
           })}
         </div>
       )}
+    </span>
+  );
+}
+
+/** Bytes as the facts line says them: "340 MiB" below a GiB, then "1.2 GiB". */
+export function memoryWords(bytes: number): string {
+  const mib = bytes / 2 ** 20;
+  return mib < 1024 ? `${Math.round(mib)} MiB` : `${(mib / 1024).toFixed(1)} GiB`;
+}
+
+/** The RAM fact's tooltip: what the figure is made of, and where commands slow down. */
+export function memoryTitle(m: ThreadMemory): string {
+  return `Programs ${memoryWords(m.anon)} · /tmp ${memoryWords(m.shmem)} · Cache ${memoryWords(m.cache)}. Commands slow down past ${memoryWords(m.high)}.`;
+}
+
+/** How often the figure is read again while the page is in view. */
+const MEMORY_POLL_MS = 5000;
+
+/**
+ * **RAM** on the thread's facts line (docs/ux.md, "A thread's RAM"; not the agent's memory): what the thread's commands
+ * use now, from their cgroup, in warn from 80 % of the point where they slow down. Shown once the thread has run something; read
+ * again when a job starts or ends and every few seconds while the page is in view, stopping at an error.
+ */
+export function MemoryFact({ base }: { base: string }) {
+  const [memory, setMemory] = useState<ThreadMemory | null>(null);
+  const [tick, setTick] = useState(0);
+  const [failed, setFailed] = useState(false);
+  useEffect(() => { setFailed(false); return listen(jobsListeners, base, () => setTick((n) => n + 1)); }, [base]);
+  useEffect(() => {
+    if (failed) return;
+    let live = true;
+    const read = () => { if (document.visibilityState === "visible") get<ThreadMemory | null>(`${base}/memory`).then((m) => { if (live) setMemory(m); }, () => { if (live) setFailed(true); }); };
+    read();
+    const t = setInterval(read, MEMORY_POLL_MS);
+    return () => { live = false; clearInterval(t); };
+  }, [base, tick, failed]);
+  if (failed || !memory || !memory.current) return null;
+  // From 80 % the limit is in view too, since a phone shows no tooltip.
+  const warn = memory.current >= memory.high * 0.8;
+  if (!warn) return <span className="mem-fact" title={memoryTitle(memory)}>RAM <span className="num">{memoryWords(memory.current)}</span></span>;
+  // "13.4 of 15.0 GiB": the unit once when both share it, "900 MiB of 1.0 GiB" when they don't; "of" in the text face.
+  const used = memoryWords(memory.current), limit = memoryWords(memory.high);
+  const unit = (w: string) => w.slice(w.lastIndexOf(" "));
+  const shown = unit(used) === unit(limit) ? used.slice(0, used.lastIndexOf(" ")) : used;
+  return (
+    <span className="mem-fact" title={memoryTitle(memory)}>
+      RAM <span className="mem-warn"><span className="num">{shown}</span> of <span className="num">{limit}</span></span>
     </span>
   );
 }

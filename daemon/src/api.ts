@@ -1951,7 +1951,10 @@ export interface PermissionAnswer {
   alwaysAllow?: true;
   allow: boolean;
   mode?: GoAhead;
-  /** For a suspect command: that exact command stops asking in the thread it runs in, and nowhere else. */
+  /**
+   * For a suspect command: that exact command stops asking in the thread it runs in, and nowhere else. For a
+   * machine's first call (`firstUse`): that machine's first call stops asking there; its mode limit still applies.
+   */
   allowInThread?: boolean;
 }
 
@@ -2074,6 +2077,13 @@ export interface LiveCall { ms: number; prompt?: number; cached?: number; read?:
 /** A piece of a running command's output (docs/workspace.md, "Command output"). */
 /** `at` and `to` are the bytes of the command's output before and after `data`; a gap before `at` was skipped. */
 export interface OutputEvent { id: string; call?: string; job?: true; at: number; to: number; data: string }
+
+/**
+ * What a thread's commands use in memory now, in bytes, from their cgroup (GET …/memory; docs/workspace.md, "Memory
+ * per thread"): `current` is what `high` holds them to, the sum of programs (`anon`), files on a tmpfs such as
+ * /tmp (`shmem`), file cache (`cache`) and the kernel's own. `null` while the thread has run nothing.
+ */
+export interface ThreadMemory { current: number; high: number; anon: number; shmem: number; cache: number }
 
 /** One command and what it printed, as the Jobs dropdown and a bash row read it; `output` is what is kept (GET …/outputs/:id). */
 export interface CommandOutputInfo {
@@ -2239,6 +2249,8 @@ export interface PermissionRequest {
   cwd?: string;
   /** A suspect command, with its warning sentence: the card offers Allow in this thread. */
   suspect?: true;
+  /** The thread's first call on `machine`, which asks in every mode: the card offers Allow in this thread, for that machine. */
+  firstUse?: true;
   warning?: string;
   /** Set for a call to an MCP tool its server doesn't mark read-only: the server's name and the tool's own name there. The card offers Allow in this thread. */
   server?: string;
