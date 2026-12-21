@@ -1639,7 +1639,10 @@ export class HostedThread {
       // The project chat this thread belongs to (its own if it is one, or the ancestor's for a subagent): a skill it
       // proposes is offered as that project's skill or a universal one.
       const skillProject = view.own.projectFor(this.threadId);
+      // The context the session's models were chosen in. A switch to local-only while a turn runs reopens the session
+      // only after the turn, so calls made meanwhile go by `live()`, the thread's settings now.
       const call = models.callContext(this.userId, this.pool, this.threadId);
+      const live = () => models.callContext(this.userId, this.pool, this.threadId);
       // A project chat coordinates: its folders and clones are read-only to it, and its threads make the changes.
       const tools = workspace.forThread({ userId: this.userId, pool: this.pool, threadId: this.threadId, project: view.own.projectOf(this.threadId), coordinates: !!thread.project });
       // Page reader: while the thread's switch is on, web_fetch answers through the thread's Cheap subagents model.
@@ -1701,16 +1704,17 @@ export class HostedThread {
             plainPrompt,
             // Recall by meaning: the message as a vector from the thread's Embeddings list, in a few seconds or not at all.
             embed: async (text) => {
-              const { model, vectors } = await models.embed(call, [text], { query: true, timeoutMs: 8_000 });
+              const { model, vectors } = await models.embed(live(), [text], { query: true, timeoutMs: 8_000 });
               return vectors[0] ? { model, values: vectors[0] } : undefined;
             },
             // Recall's last step: the thread's Reranking list says which hits are about the message. With no reranker
-            // set, or none answering within a few seconds, recall shows its hits as found. Giving up is this call's own
-            // abort, not a timeout, so a reranker still loading doesn't mark its host as away.
+            // set, recall doesn't ask (`hasReranker`); with none answering within a few seconds, it shows its hits as
+            // found. Giving up is this call's own abort, not a timeout, so a reranker still loading doesn't mark its host as away.
+            hasReranker: () => models.hasList("rerank", live()),
             rerank: async (message, texts) => {
               const limit = new AbortController(), timer = setTimeout(() => limit.abort(), RERANK_WAIT_MS);
               try {
-                return (await models.rerank(call, message, texts, { signal: limit.signal })).scores;
+                return (await models.rerank(live(), message, texts, { signal: limit.signal })).scores;
               } catch (err) {
                 // How it failed is kept with the turn (aboutMessage's outcome): none set, too slow, or a bad answer.
                 if (limit.signal.aborted) throw Object.assign(new Error("the reranker was too slow"), { name: "TimeoutError" });
@@ -1749,7 +1753,9 @@ export class HostedThread {
             },
             persona: () => persona.read(), profile: () => users.get(this.userId)!.profile, meter,
             // A local-only thread's words never reach a cloud model: while this one may call one, recall and read_memory skip them.
-            keepOut: () => models.callContext(this.userId, this.pool, this.threadId).localOnly ? undefined : localOnlyWords(view, models.localOnlyThreads(this.userId)),
+            // Only a thread local-only both when its session opened and now may read them: a session opened before the
+            // switch still talks to the models chosen then until its turn ends.
+            keepOut: () => call.localOnly && live().localOnly ? undefined : localOnlyWords(view, models.localOnlyThreads(this.userId)),
             recentWork: () => this.recentWork(view),
             tones,
             reactions: () => this.dispatch && !this.dispatch.accepted
@@ -1824,8 +1830,9 @@ export class HostedThread {
       // Its machine away: the next title model tries; with none left, the thread stays untitled until a later turn.
       const title = async () => {
         const said = view.own.loadEntries(this.threadId).map(conversationLine).filter(Boolean).slice(0, 4).join("\n");
-        const reply = await models.callWithFallback("title", call, {}, async (resolution) => {
-          const { model } = piModelFor(runtime, models, "title", call, resolution);
+        const now = live();
+        const reply = await models.callWithFallback("title", now, {}, async (resolution) => {
+          const { model } = piModelFor(runtime, models, "title", now, resolution);
           models.recordCall(this.userId, { pool: this.pool, threadId: this.threadId, task: "title", resolution });
           const { reply: r, pace } = await timedReply(runtime.streamSimple(model, {
             systemPrompt: "Write a short title, at most six words, for the conversation below. Reply with the title only, no quotes.",
@@ -2071,8 +2078,17 @@ export class HostedThread {
     try {
       if (opened.view.own.getThread(this.threadId)?.title) return;
       const title = await opened.title();
-      if (!title || this.closed || opened.view.own.getThread(this.threadId)?.title) return;
-      opened.view.own.setTitle(this.threadId, title);
+      if (!title || this.closed) return;
+      // The session may have closed while the title model worked (a settings change during the turn, or idle), and its
+      // view with it: the title is written through a view of its own.
+      const view = this.o.memory.openThreadView(this.userId, this.pool);
+      try {
+        const thread = view.own.getThread(this.threadId);
+        if (!thread || thread.title) return;
+        view.own.setTitle(this.threadId, title);
+      } finally {
+        view.close();
+      }
       this.emit({ type: "title", title });
     } catch (err) {
       this.o.log(`title for a ${this.pool} thread failed: ${(err as Error).name}`);
@@ -2086,11 +2102,27 @@ export class HostedThread {
    * or the turn running now is itself one of those: switches never chain.
    */
   reload(goOn?: string): boolean {
+    // A thread switched to local-only while its turn runs on a cloud model: the turn stops before its next request,
+    // since no more of a local-only thread may reach a cloud model (DESIGN.md, "Local-only threads"). A turn whose
+    // first request isn't sent yet is retried on a fresh session with the new settings instead (`superseded`).
+    if (this.busy && !(this.dispatch && !this.dispatch.accepted) && this.cloudAfterLocalOnly()) {
+      this.emit({ type: "notice", text: "This turn was stopped because the thread is now local-only and its model is a cloud model.", status: "error" });
+      this.stale = true;
+      void this.stop().catch((err: Error) => this.o.log(`stopping a turn after local-only failed: ${err.name}`));
+      return false;
+    }
     if (this.busy) { this.stale = true; if (goOn && !this.goingOn) this.goOn = goOn; }
     else this.dispose();
     // A message waiting for a model tries the new settings at once.
     if (this.held) this.waitForModel(0);
     return !!goOn && this.goOn === goOn;
+  }
+
+  /** The thread is local-only now, and its open session talks to a model that isn't on a local endpoint. */
+  private cloudAfterLocalOnly(): boolean {
+    const provider = this.opened?.session.model?.provider;
+    if (!provider || !this.o.models.callContext(this.userId, this.pool, this.threadId).localOnly) return false;
+    return this.o.models.endpoint(this.userId, provider)?.kind !== "local";
   }
 
   /** Delivered into the stored thread or the live session: shown once either way. */
