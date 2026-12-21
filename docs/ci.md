@@ -73,7 +73,9 @@ the repository: Actions, Runners, New self-hosted runner.
   manual remove them.
 - Each run ends with these steps: it keeps its builds as one generation of
   a profile (`~/.local/state/nix/profiles/lyrica-ci`), deletes all but the
-  3 newest generations, and collects garbage.
+  3 newest generations, and collects garbage. A pull request on a hosted
+  runner skips them: only a push to main saves the store cache, so the
+  steps would change nothing that stays.
 - `keep-outputs` in `/etc/nix/nix.conf` keeps the sources of those 3
   builds. Thus the next run still finds them in the cache.
 
@@ -164,20 +166,32 @@ same time.
 **Playwright tests.**
 
 - e2e is one job for each spec file: `e2e (chat)`, `e2e (messages)`,
-  `e2e (workspace)`, `e2e (projects)`, `e2e (admin)`.
+  `e2e (workspace)`, `e2e (projects)`, `e2e (files)`, `e2e (models)`,
+  `e2e (admin)`.
 - Each job runs one `web/e2e/web-*.spec.ts` file at phone size and at
   desktop size. These are two Playwright projects that run at the same
   time, each with its own lyricad.
-- The `projects` job also runs the setup page.
+- The `files` job also runs the setup page.
 - The tests of a spec run one after the other. Thus the longest spec sets
-  the time of the run.
-- The chat tests were the longest. They are now three files:
+  the time of the e2e jobs. Each spec runs in approximately 2.5 minutes or
+  less, so the e2e jobs end before the nix job, which sets the time of
+  most runs.
+- A spec that grows past that is cut in two, with a job of its own:
 
   | File | Contents |
   |---|---|
-  | `web-chat.spec.ts` | The replies of a thread, routines, skills, images and clips |
+  | `web-chat.spec.ts` | The replies of a thread, routines, skills, images and clips, dictation and Read aloud |
   | `web-messages.spec.ts` | The menu and actions of a message, tool-call runs, child threads, models and modes |
   | `web-workspace.spec.ts` | The composer and header, search, memory, settings, accounts, project threads, sources |
+  | `web-projects.spec.ts` | The home page, the sidebar, projects, the split view, sharing and sleep |
+  | `web-files.spec.ts` | Project files, the Files panel, Auto-name, the file viewer, export and import |
+  | `web-models.spec.ts` | Models: endpoints, tasks, text and image models, downloads, model hosts and their dashboard, cloud providers and plans |
+  | `web-admin.spec.ts` | The phone check, web search, Administration, question and run cards, moving threads into projects, push, users, Reset, Status, updates and backup |
+
+- A new spec file goes in `SPECS` (`web/playwright.config.ts`) and in the
+  matrix of the e2e job. Each spec at each size has its own lyricad port;
+  five specs fill a block of ten ports (17341 to 17350, then 17441 to
+  17450).
 
 - The job selects its projects with `E2E_PROJECTS`
   (`web/playwright.config.ts`). This also prevents the start of the other
