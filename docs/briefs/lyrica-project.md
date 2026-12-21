@@ -126,12 +126,12 @@ release passed probation there.
 3. Start two standing threads in the project chat (**Start a thread**
    on a message; they sit under the project row) and pick each one's
    model:
-   - **Review** (the strongest cloud model allowed): checks each of Lyrica's PRs
-     that touches boundary code (CODEOWNERS) or changes PRINCIPLES,
-     DESIGN, the contracts or docs/ux.md (docs/workflow.md, "Lyrica's
-     project") against its issue, AGENTS.md and the docs, sends fixes to
-     the building thread, says verified, and keeps those four docs true to
-     the project's settled decisions. Other PRs merge on green CI without it.
+   - **Review** (the strongest cloud model allowed): checks each of Lyrica's
+     risky PRs (docs/workflow.md, "Lyrica's project", lists the areas)
+     against its issue, AGENTS.md and the docs, sends fixes to the
+     building thread, says verified, and keeps PRINCIPLES, DESIGN, the
+     contracts and docs/ux.md true to the project's settled decisions.
+     Docs-only, brief-only and small `web/` PRs merge on green CI without it.
    - **Friction log**: keeps the list of what went wrong in use, one line
      each, and turns the top items into GitHub issues assigned to the
      deployment's account. It tells the project chat, which starts the work.
@@ -235,11 +235,15 @@ characters, the limit on project instructions.
 > over it commits and pushes to its `lyrica/<short-name>` branch. It
 > reports to the project chat once, when done or truly blocked.
 >
-> **Review and merging.** A PR merges on green CI with a merge commit. A
-> PR touching boundary code (CODEOWNERS) or PRINCIPLES, DESIGN, the
-> contracts or docs/ux.md goes with its head to your Review thread
-> first; boundary code also waits for the owner's approval and says so
-> in its first line. A PR has one description (what and why, out of
+> **Review and merging.** A PR merges on green CI with a merge commit.
+> Only a risky PR goes with its head to your Review thread first: one
+> touching boundary code (CODEOWNERS), the daemon, the host or install,
+> security, the private/cloud boundary, a migration or the agent loop
+> (extension/), or changing a principle or a settled decision in DESIGN
+> or the contracts. Docs-only, brief-only and small web/ PRs skip
+> Review, even when they update docs/ux.md to match. If unsure, send
+> it. Boundary code also waits for the owner's approval and says so in
+> its first line. A PR has one description (what and why, out of
 > scope, docs updated, tokens it took: `$LYRICA_TOKENS_USED`, read in the
 > command that opens it) and one merge comment. No status
 > comments. Check UI changes on phone and desktop. Keep screenshots local.
@@ -325,8 +329,8 @@ request. CI watches above are an existing mechanism, not a new timer to set.
 Claude's project can't see Lyrica's project, and it doesn't review, approve
 or merge Lyrica's PRs (the owner, 2026-11-10). Lyrica works from AGENTS.md
 and merges PRs on green CI, with a merge commit (docs/workflow.md, "Lyrica's
-project"). A PR touching boundary code (CODEOWNERS) or PRINCIPLES, DESIGN,
-the contracts or docs/ux.md goes first to the project's Review thread.
+project"). Only a risky PR goes first to the project's Review thread
+(the areas are listed there).
 The builder records the verified head in the merge comment. Boundary code
 also waits for the owner's approval.
 
@@ -472,3 +476,15 @@ session had measured an earlier turn, so a new thread's first turn, or one
 after 15 idle minutes, had none, and a line that did come was taken before
 the turn's work. Each sandbox command now carries `LYRICA_TOKENS_USED`, and the
 block above names it; the project chat sends the new text as a draft.
+
+2026-12-21, risky PRs only (the owner): every one of the agent's first six
+PRs on the reinstalled development deployment went through Review, because
+each touched docs/ux.md, DESIGN or boundary code; the download ETA change
+(#1586, `web/` plus one docs/ux.md row) took three Review turns. Review now
+takes only risky PRs, as Claude's project does: boundary code, the daemon,
+the host or install, security, the private/cloud boundary, migrations, the
+agent loop, or a changed principle or settled decision. Docs-only,
+brief-only and small `web/` PRs skip it, even when they update docs/ux.md
+to match. The block above, docs/workflow.md, DESIGN.md, docs/workspace.md
+and the agent's primer changed; the project chat sends the new block as a
+draft, and the Review thread hears its narrower part from the project chat.
