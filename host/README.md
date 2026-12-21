@@ -793,7 +793,7 @@ is the starter's id.
 | Folder | What it holds | Schema |
 |---|---|---|
 | `image/` | Image and video starters: known-good recipes ([Starters](#starters)) | `image.schema.json` |
-| `text/` | Chat, embedding, reranker, voice and dictation starters ([Text starters](#text-starters)) | `text.schema.json` |
+| `text/` | Chat, embedding, reranker, voice and dictation starters ([Text starters](#text-starters)). `text-order.json` lists every one's id once, in the order lists show them. | `text.schema.json` |
 | `companions/` | The extra files Maya wants beside a family's models ([Project Maya](#project-maya)) | `companion.schema.json` |
 | `koharu/` | Headless Koharu's files, a group per repository, and the optional Manga OCR AR reader ([Headless Koharu](#headless-koharu)) | `koharu.schema.json` |
 
@@ -818,6 +818,8 @@ is the starter's id.
    starter's id (lower-case letters, digits, dots and dashes).
 2. Change the name, repository, revision, files and settings. Leave out
    `sha256` and `size`. Write in `notes` where each value comes from.
+   For a text starter, add its id to `text-order.json` where lists
+   should show it.
 3. Run `node host/starters/check.ts --write`. It fills in each file's
    SHA-256 and size from the hub and reports a missing file.
 4. Run `npx vitest run host/test/starters.test.ts`, then open a pull
