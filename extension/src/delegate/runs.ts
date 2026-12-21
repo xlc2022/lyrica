@@ -74,7 +74,7 @@ export interface DelegationOptions {
   searxng?: () => string | null;
   /** The server's kiwix-serve address, the offline copy of Wikipedia, for a subagent's web tools. */
   kiwix?: () => string | null;
-  /** Whether a subagent's browse may tick a simple bot-check box (Administration → Web search). */
+  /** Whether a subagent's browse tells the agent it may try a bot check and its follow-up steps (Administration → Web search). */
   botChecks?: () => boolean;
   /** Counts the pages its web tools got and the refused ones (WebTally). */
   tally?: WebTools["tally"];

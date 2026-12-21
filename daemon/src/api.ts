@@ -2690,7 +2690,7 @@ export interface WebSearch {
   kiwixState: "reachable" | "unreachable" | "unset";
   kiwixReason?: string;
   books: { name: string; title: string; language: string; date: string }[];
-  /** Whether browse may tick a simple "I'm not a robot" check box it meets; off unless an administrator turns it on. */
+  /** Whether browse tells the agent it may try a bot check and its follow-up steps; off unless an administrator turns it on. */
   botChecks: boolean;
   /** Whether a Mullvad WireGuard configuration is set, and the server it names (its Endpoint). */
   mullvad: boolean;

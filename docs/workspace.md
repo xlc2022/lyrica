@@ -2075,11 +2075,12 @@ The **Web search** switch enables two tools (`extension/src/web.ts`,
   shows is read where it stands, from its own site or another, between
   "[frame from <site>]" and "[end of frame]", up to 3 deep and 20 in a
   page (one too small to see is left out); what is in it gets numbers like
-  the page's own, and a form in it asks the same way, naming its site. A
-  check box in the page or a frame that names a robot, human or bot gets
-  a line after the page telling the agent it may tick the box, only while an
-  administrator has turned on **Tick bot checks** (Administration → Web
-  search, off by default); off, there is no such line. The main
+  the page's own, and a form in it asks the same way, naming its site.
+  With **Tick bot checks** on (Administration → Web search, off by default),
+  a checkbox that mentions a robot, human or bot on the page or in a frame
+  triggers an instruction after the page. The agent may try the checkbox
+  and follow-up challenges the site allows agents to complete. It should
+  ask the user to take over if a step requires a person. The main
   conversation and a project chat have it, and a subagent whose role
   lists it (the researcher): its browser and profile are its own, with
   none of its parent's logins, and close when it ends.

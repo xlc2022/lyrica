@@ -16,7 +16,7 @@ import type { Db } from "./db.ts";
 const KEY = "web.searxng";
 const BOT_CHECKS = "web.botChecks";
 
-/** Whether browse may tick a simple bot-check box (self.db `settings`; Administration → Web search). Off unless set. */
+/** Whether browse tells the agent it may try a bot check and its follow-up steps (self.db `settings`; Administration → Web search). Off unless set. */
 export function botChecks(self: Db): boolean {
   return (self.prepare("SELECT value FROM settings WHERE key = ?").get(BOT_CHECKS) as { value: string } | undefined)?.value === "1";
 }
