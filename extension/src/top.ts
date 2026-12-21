@@ -10,7 +10,10 @@ export const TURN_MESSAGE = "lyrica-turn";
 /** A turn's message with the sections of the top that changed since the agent was last told. */
 export const TOP_MESSAGE = "lyrica-top";
 
-/** Pi's own sections, which follow its options rather than ours. */
+/** The id a project chat's thread list is told under, as a topic is: in the turn's message, again only when it changes. */
+export const PROJECT_THREADS = "project-threads";
+
+/** Pi's own sections, which follow its options rather than ours (cwd too, but the top holds it: see createTopExtension). */
 const PI_SECTIONS = new Set(["preamble", "cwd", "project_context", "addendum", "rules", "docs"]);
 
 /** What each section or topic held when the agent was last told it, by a short hash: kept on the turn's messages, so a reopened session knows. */
@@ -47,8 +50,13 @@ export function freshTopics(ctx: ExtensionContext, topics: { id: string; text: s
   return { topics: fresh, told: { ...told, ...Object.fromEntries(fresh.map((t) => [t.id, hash(t.text)])) } };
 }
 
-/** The top the model has now: its persona core, its tools, and its sections as the extensions set them, untagged. */
-function heldTop(ctx: ExtensionContext): { preamble?: string; tools: Tool[]; sections: Record<string, string> } | undefined {
+const untag = (name: string, text: string) => {
+  const open = `<${name}>\n`, close = `\n</${name}>`;
+  return text.startsWith(open) && text.endsWith(close) ? text.slice(open.length, -close.length) : text;
+};
+
+/** The top the model has now: its persona core, its tools, its folder (Pi's cwd) and its sections as the extensions set them, untagged. */
+function heldTop(ctx: ExtensionContext): { preamble?: string; cwd?: string; tools: Tool[]; sections: Record<string, string> } | undefined {
   const sm = ctx.sessionManager;
   const { messages } = buildSessionContext(sm.getEntries(), sm.getLeafId());
   const system = getCurrentSystemMessage(messages);
@@ -56,10 +64,10 @@ function heldTop(ctx: ExtensionContext): { preamble?: string; tools: Tool[]; sec
   const sections: Record<string, string> = {};
   for (const [name, text] of Object.entries(system.sections)) {
     if (PI_SECTIONS.has(name) || text == null) continue;
-    const open = `<${name}>\n`, close = `\n</${name}>`;
-    sections[name] = text.startsWith(open) && text.endsWith(close) ? text.slice(open.length, -close.length) : text;
+    sections[name] = untag(name, text);
   }
-  return { ...(system.sections.preamble ? { preamble: system.sections.preamble } : {}), tools: getCurrentTools(messages), sections };
+  const cwd = system.sections.cwd;
+  return { ...(system.sections.preamble ? { preamble: system.sections.preamble } : {}), ...(cwd ? { cwd: untag("cwd", cwd) } : {}), tools: getCurrentTools(messages), sections };
 }
 
 /** What changed since the agent was last told: each section that differs, in full, and a line for each that went. */
@@ -101,7 +109,9 @@ export const toolOff = (name: string) => `${name} is off in this conversation fo
  * call to it is refused, and the turn says it is off and later back on. With
  * nothing held (a new thread, or after a compaction), or when the persona core
  * changed or a tool is new or changed (which the model re-reads anyway), Pi
- * sends the sections and tools as they are now.
+ * sends the sections and tools as they are now. Pi's cwd (where the agent's
+ * commands start, which the workspace extension sets) is held the same way: a
+ * new folder is told as a `<cwd>` update, so the top keeps the old one.
  */
 export function createTopExtension(plainPrompt?: (provider: string | undefined) => boolean): ExtensionFactory {
   return (pi) => {
@@ -125,13 +135,16 @@ export function createTopExtension(plainPrompt?: (provider: string | undefined) 
         && [...held].every(([n, s]) => registered.get(n) === s);
       if (!last || !top || !same || top.preamble !== options.customPrompt) {
         // Pi sends the sections as they are now: note that the agent has them, so they aren't sent again as updates.
-        if (ctx.sessionManager) pi.appendEntry(TOP_MESSAGE, { told: toldOf(options.sections ?? {}), off: [] });
+        if (ctx.sessionManager) pi.appendEntry(TOP_MESSAGE, { told: toldOf({ ...options.sections, cwd: options.cwd }), off: [] });
         return undefined;
       }
-      const told = typeof last === "object" ? last.details?.told ?? toldOf(top.sections) : toldOf(top.sections);
+      const was = toldOf({ ...top.sections, ...(top.cwd !== undefined ? { cwd: top.cwd } : {}) });
+      // A session whose updates were recorded before cwd was held has the folder only in the top.
+      const told = typeof last === "object" && last.details?.told ? { ...(was.cwd ? { cwd: was.cwd } : {}), ...last.details.told } : was;
       const toldOff = typeof last === "object" ? last.details?.off ?? [] : [];
-      const updates = topUpdates(told, options.sections ?? {});
+      const updates = topUpdates(told, { ...options.sections, cwd: options.cwd });
       options.sections = top.sections;
+      if (top.cwd !== undefined) options.cwd = top.cwd;
       // The tools the model has stay declared, in its order; those switched off are refused instead.
       off = new Set([...held.keys()].filter((n) => !active.has(n)));
       // Set live: Pi takes an edit of selectedTools only when it differs from its own last list.

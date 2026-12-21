@@ -21,7 +21,9 @@ prompt. It does three things.
 **2. It builds the tools section again.** The default tool list and the
 rules of Pi are dropped with the preamble. Thus `toolGuidance` builds them
 again into a `tools` section, from the own snippet and guidelines of each
-tool.
+tool. It does so in `finish`, the extension's last step, registered after
+every extension that turns tools on or off, so the section lists the tools
+on at the turn's start.
 
 The prompt of Lyrica (never that of a subagent) also gets operational
 continuation rules:
