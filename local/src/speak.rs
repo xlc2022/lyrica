@@ -115,10 +115,12 @@ fn split(line: &str) -> Vec<String> {
 
 /// A sentence longer than PIECE, cut at a comma, else a space.
 fn cut(s: &str) -> Vec<String> {
+    let all: Vec<char> = s.chars().collect();
     let mut out = Vec::new();
-    let mut rest: Vec<char> = s.chars().collect();
-    while rest.len() > PIECE {
-        let head = &rest[..PIECE];
+    // One cursor over the sentence: each piece is looked at once.
+    let mut at = 0;
+    while all.len() - at > PIECE {
+        let head = &all[at..at + PIECE];
         let comma = (0..PIECE - 1).rev().find(|&k| (head[k] == ',' && head[k + 1] == ' ') || head[k] == '，' || head[k] == '、');
         let space = (0..PIECE).rev().find(|&k| head[k] == ' ');
         let end = match (comma, space) {
@@ -126,11 +128,15 @@ fn cut(s: &str) -> Vec<String> {
             (_, Some(k)) if k > PIECE / 3 => k,
             _ => PIECE,
         };
-        out.push(rest[..end].iter().collect::<String>().trim().to_string());
-        rest = rest[end..].iter().collect::<String>().trim().chars().collect();
+        out.push(head[..end].iter().collect::<String>().trim().to_string());
+        at += end;
+        while at < all.len() && all[at].is_whitespace() {
+            at += 1;
+        }
     }
+    let rest: String = all[at..].iter().collect::<String>().trim_end().to_string();
     if !rest.is_empty() {
-        out.push(rest.into_iter().collect());
+        out.push(rest);
     }
     out
 }
@@ -188,7 +194,7 @@ impl Voice {
 
 /// The samples waiting for the sound server, and whether the last has come.
 #[derive(Default)]
-struct Pcm {
+pub(crate) struct Pcm {
     bytes: VecDeque<u8>,
     done: bool,
 }
@@ -196,16 +202,34 @@ struct Pcm {
 /// Reads `markdown` aloud; returns when it has played out, or with the
 /// first error. Aborting the task stops the reading.
 pub async fn read_aloud(voice: Voice, markdown: String) -> Result<()> {
+    read_with(voice, markdown, play).await
+}
+
+/// The player task, stopped when the reading is: a dropped `JoinHandle`
+/// only detaches its task, so Stop and Lock would leave it playing.
+struct Player(tokio::task::JoinHandle<Result<()>>);
+
+impl Drop for Player {
+    fn drop(&mut self) {
+        self.0.abort();
+    }
+}
+
+pub(crate) async fn read_with<P, F>(voice: Voice, markdown: String, play: P) -> Result<()>
+where
+    P: FnOnce(Arc<Mutex<Pcm>>) -> F,
+    F: std::future::Future<Output = Result<()>> + Send + 'static,
+{
     let list = sentences(&speakable(&markdown));
     if list.is_empty() {
         return Ok(());
     }
     let pcm = Arc::new(Mutex::new(Pcm::default()));
-    let player = tokio::spawn(play(pcm.clone()));
+    let mut player = Player(tokio::spawn(play(pcm.clone())));
     let fetched = async {
         let mut from = 0;
         // A player that stopped (no sound server) ends the reading.
-        while from < list.len() && !player.is_finished() {
+        while from < list.len() && !player.0.is_finished() {
             let n = piece(&list, from);
             let text = piece_text(&list, from, n);
             let mut body = json!({ "model": voice.model, "input": text, "response_format": "pcm" });
@@ -226,11 +250,8 @@ pub async fn read_aloud(voice: Voice, markdown: String) -> Result<()> {
     }
     .await;
     pcm.lock().unwrap_or_else(|p| p.into_inner()).done = true;
-    if fetched.is_err() {
-        player.abort();
-        return fetched;
-    }
-    player.await.unwrap_or(Ok(()))
+    fetched?;
+    (&mut player.0).await.unwrap_or(Ok(()))
 }
 
 /// One playback stream on the sound server, fed from `pcm` until it is
