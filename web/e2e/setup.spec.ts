@@ -74,7 +74,7 @@ test("the setup page takes the code, the agent's name and the first administrato
   // A host's first chat model, not its embedding model, answers both kinds of thread while nothing else is added.
   const studio = models.getByRole("listitem").filter({ hasText: "studio" });
   await expect(studio).toContainText("General and Private");
-  await expect(studio).toContainText("Qwen4-35B-A3B");
+  await expect(studio).toContainText("Qwen4 35B A3B");
   await expect(studio).toContainText("fingerprint SHA256:ab12cd34");
   expect(hostBody).toEqual({ name: "studio", addresses: ["192.168.1.40"], code: "K7QD2M9XW4RPA3TE", shared: true });
   expect(set).toEqual(["general o-chat", "private o-chat"]);

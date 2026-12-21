@@ -3,7 +3,7 @@
 // up and Recent calls, with its sections listed at the left (the frame and what the tabs share are in ModelsFrame.tsx).
 // The shell polls GET …/models/cleanup for the sidebar's count; GET …/models/page, which probes every
 // endpoint, is shared by Shell and polled every 30 s (10 s while a host updates); opening Models and Hosts tab changes reload it.
-import { ModelLabel, modelName, shortModel } from "./ModelLabel.tsx";
+import { labelParts, ModelLabel, shortLabel, modelName, shortModel } from "./ModelLabel.tsx";
 import { Fragment, useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import {
@@ -51,15 +51,14 @@ type Endpoint = ModelsPage["endpoints"][number];
 type Gpu = HostStatus["gpus"][number];
 
 const gbTotal = (bytes: number) => String(Math.round(bytes / GB));
-/** A host model's file name, without its folders and extension. */
-const shortId = (id: string) => (id.split("/").pop() ?? id).replace(/\.(gguf|safetensors)$/i, "");
 /** A loaded model as the host cards name it: an image recipe by its name, a file by its short ID. */
-const loadedName = (m: { id: string; name?: string }) => m.name ?? shortId(m.id);
+const loadedName = (m: { id: string; name?: string }) => m.name ?? shortModel(m.id);
 /** A label (`[shared.]<endpoint>/<model>`) as "<model> · <endpoint>". */
 function modelAndEndpoint(label: string, endpointName?: string, short = false): string {
-  const m = /^(?:shared\.)?([^/]+)\/(.+)$/s.exec(label);
-  if (!m) return endpointName ? `${short ? shortModel(label) : label} · ${endpointName}` : short ? shortModel(label) : label;
-  return `${short ? shortModel(m[2]!) : m[2]} · ${endpointName ?? m[1]}`;
+  const { endpoint, model } = labelParts(label);
+  const where = endpointName ?? endpoint;
+  const name = short ? shortModel(model) : model;
+  return where ? `${name} · ${where}` : name;
 }
 
 /** A text model: not one that draws, films, embeds, hears or speaks, and not gone. */
@@ -1120,7 +1119,7 @@ function ModelList({ ctx, ep, onVoice }: { ctx: MCtx; ep: EndpointInfo; onVoice:
             {canEdit(ctx, ep)
               ? <input type="checkbox" aria-label={`Enabled: ${modelName(m)}`} checked={!m.disabled} disabled={busy} onChange={(e) => enable(m, e.target.checked)} />
               : m.disabled && <span className="pill">off</span>}
-            <ModelLabel model={m} endpoint={ep.name} raw={!m.recipe && !m.displayName} />
+            <ModelLabel model={m} endpoint={ep.name} />
             {m.status !== "listed" && <span className="pill warn">{m.status}</span>}
             {m.transcribe && ep.api !== "host" && <span className="pill info" title="Usable for Dictation.">dictation</span>}
             {m.speak?.voices.length ? <button type="button" className="link sm" aria-label={`${modelName(m)} settings`} onClick={() => onVoice(m)}>Settings</button> : null}
@@ -1289,7 +1288,7 @@ function HostCard({ ctx, ep, host, others, onVoice, onEdit }: { ctx: MCtx; ep: E
           {addresses.length > 1 && <span title={addresses.slice(1).join("\n")}>+<span className="num">{addresses.length - 1}</span></span>}</>}
         {status && <><span className="sep">·</span><span title={why}>version</span><code>{status.version}</code>{why && <span className="sr-only">. {why}</span>}</>}
         {editable && status && <FolderFacts status={status} />}
-        {status?.apiAccess && <><span className="sep">·</span><span title="Other programs use this model through the host's own API access, with a key. Set on the host's dashboard.">API access</span><code title={status.apiAccess.model}>{ep.models.find((m) => m.modelId === status.apiAccess!.model)?.displayName ?? shortId(status.apiAccess.model)}</code></>}
+        {status?.apiAccess && <><span className="sep">·</span><span title="Other programs use this model through the host's own API access, with a key. Set on the host's dashboard.">API access</span><code title={status.apiAccess.model}>{ep.models.find((m) => m.modelId === status.apiAccess!.model)?.displayName ?? shortModel(status.apiAccess.model)}</code></>}
         <span className="sep">·</span><span>{ep.shared ? "shared" : "only you"}</span>
         <span className="sep">·</span><button type="button" className="link sm" aria-expanded={open} onClick={() => setOpen(!open)}>{plural(ep.models.length, "model", "models")}</button>
         {editable && <><span className="sep">·</span><DashboardButton ctx={ctx} ep={ep} /></>}
@@ -1517,7 +1516,7 @@ export function RamBlock({ status, onEdit }: { status: HostStatus; onEdit?: () =
         {r.models.map((m) => <span key={m.id} className="seg-ram" style={{ width: `${Math.min(100, (m.ram / r.allowance) * 100)}%` }} />)}
       </div>
       <span className="meta">
-        {r.models.length ? r.models.map((m, i) => <Fragment key={m.id}>{i > 0 && " · "}{loadedName(m)} <span className="cap">(<span className="num">{gb(m.ram)}</span> GB)</span></Fragment>) : "nothing spilled"}
+        {r.models.length ? r.models.map((m, i) => <Fragment key={m.id}>{i > 0 && " · "}<span title={m.id}>{loadedName(m)}</span> <span className="cap">(<span className="num">{gb(m.ram)}</span> GB)</span></Fragment>) : "nothing spilled"}
       </span>
       <span className="gpu-foot cap">llama.cpp{onEdit && <> · <button type="button" className="link sm" onClick={onEdit}>Edit</button></>}</span>
     </div>
@@ -1532,7 +1531,7 @@ export function GpuBlock({ g }: { g: Gpu }) {
       <Bar gpus={[g]} />
       <span className="meta">
         {g.models.length ? g.models.map((m, i) => (
-          <Fragment key={m.id}>{i > 0 && " · "}{loadedName(m)} <span className="cap">({m.calibrating ? "calibrating DSpark" : m.pinned ? "pinned" : m.state === "loading" ? <>loading{m.loading?.of ? <>, <span className="num">{Math.min(100, Math.floor((100 * m.loading.read) / m.loading.of))}%</span></> : null}</> : g.role === "vllm" ? "vLLM" : "loaded"})</span></Fragment>
+          <Fragment key={m.id}>{i > 0 && " · "}<span title={m.id}>{loadedName(m)}</span> <span className="cap">({m.calibrating ? "calibrating DSpark" : m.pinned ? "pinned" : m.state === "loading" ? <>loading{m.loading?.of ? <>, <span className="num">{Math.min(100, Math.floor((100 * m.loading.read) / m.loading.of))}%</span></> : null}</> : g.role === "vllm" ? "vLLM" : "loaded"})</span></Fragment>
         )) : "nothing loaded"}
       </span>
       {queued.length > 0 && <span className="cap">Waiting: {queued.map((k, i) => <Fragment key={k}>{i > 0 && " · "}<span className="num">{g.queue[k]}</span> {k}</Fragment>)}</span>}
@@ -1917,7 +1916,7 @@ function Cleanup({ ctx }: { ctx: MCtx }) {
             return (
               <li key={it.endpoint?.id ?? it.offering?.id} className="ep-row" data-cleanup={pill}>
                 <div className="main-col">
-                  <span className="name">{it.label}<span className={`pill ${pill === "stale" ? "bad" : "warn"}`} title={pill === "stale" ? "Unreachable for 14 days or more" : pill === "gone" ? "Missing for 30 days or more" : undefined}>{pill}</span></span>
+                  <span className="name">{it.offering ? <span title={it.label}>{shortLabel(it.label)}</span> : it.label}<span className={`pill ${pill === "stale" ? "bad" : "warn"}`} title={pill === "stale" ? "Unreachable for 14 days or more" : pill === "gone" ? "Missing for 30 days or more" : undefined}>{pill}</span></span>
                   <span className="meta muted">
                     {detail}{since && <> for <span className="num">{duration(Date.now() - Date.parse(since))}</span></>}. {used.length ? `Used in ${used.join(", ")}.` : "Nothing uses it."}
                   </span>
@@ -1927,7 +1926,7 @@ function Cleanup({ ctx }: { ctx: MCtx }) {
                     {it.offering && it.suggestion && (
                       <button type="button" className="sm" disabled={busy} title="Leaves a redirect, so other people's settings follow at once."
                         onClick={() => void run(async () => { await post(u(userId, "offerings", it.offering!.id, "replace"), { with: it.suggestion!.offeringId }); done(); })}>
-                        Replace with {modelAndEndpoint(it.suggestion.label)}
+                        Replace with {shortLabel(it.suggestion.label)}
                       </button>
                     )}
                     <button type="button" className="sm danger" disabled={busy} onClick={() => setRemoving(it)}>Remove</button>

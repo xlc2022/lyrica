@@ -214,7 +214,7 @@ The web interface is the reference. Three things hold the client to it:
 | Settings → Models (a model per task) | `ui/settings.rs` | Models → Tasks, `web/src/Models.tsx`; `TaskSelect` in `web/src/Settings.tsx` |
 | Settings → Hosts, state words | `ui/settings.rs` | Hosts and endpoints, `stateOf` in `web/src/Models.tsx` |
 | Pair host…, Pair again…: Addresses, Pairing code, Fingerprint | `ui/settings.rs`, `host.rs` (`pair`, `addresses`) | `AddHost` in `web/src/Models.tsx` |
-| A model's short name (drops .gguf, .safetensors, .bin) | `ui/mod.rs` (`short`) | `shortModel` in `web/src/ModelLabel.tsx` |
+| A model's short name: name · quantisation, without folders, extension or shard suffix (docs/ux.md §4) | `ui/mod.rs` (`short`) | `shortModel` in `web/src/ModelLabel.tsx` |
 | Files: Files \| Images \| Videos, Search files, sort, New folder…, crumbs, rows, row menu (Attach to chat, Export…, Copy path, Rename…, Move to…, Delete…), selection bar | `ui/files.rs` | the Files panel, `web/src/Files.tsx`; `SortSelect` in `web/src/MediaTools.tsx` |
 | Dropping files on the window | `ui/mod.rs` (`dropped_here`, `drop_hint`), `ui/files.rs` (`import_dropped`), `dropped.rs` | the Files panel's and the composer's drop, `web/src/Files.tsx`, `web/src/Composer.tsx` |
 | Picture picker (Attach, Edit an image…, Image from the store) | `ui/files.rs` (`pick_picture`) | the composer's image picker, `web/src/Composer.tsx` |

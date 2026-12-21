@@ -326,7 +326,19 @@ function render() {
 /** A section's head: its title, a facts line under it, its actions at the right. */
 const sectionHead = (title, sub, ...actions) => h("div", { class: "section-head" }, h("div", { class: "st" }, title, sub), actions);
 /** A model as a line shows it, as Lyrica does: its file's name without the extension, the whole ID as the tooltip. */
-const shortFile = (id) => id.split("/").pop().replace(/\.(gguf|safetensors|bin)$/i, "") || id;
+const WEIGHTS = /\.(gguf|safetensors|bin)$/i;
+/** A quantisation at the end of a file's name, as Lyrica's shortModel (web/src/ModelLabel.tsx). */
+const QUANT = /[-_.]((?:UD-)?(?:I?Q\d(?:_[A-Z0-9]+)*|BF16|F16|F32|FP8|FP16|MXFP4(?:_MOE)?|NVFP4|AWQ|GPTQ|INT[48]))$/i;
+/** A file's short name, as Lyrica's: "DeepSeek V4.1 Flash · IQ2_XXS", without folders, extension or shard suffix. */
+const shortFile = (id) => {
+  const last = id.split("/").pop() || id;
+  const file = WEIGHTS.test(last);
+  const stem = last.replace(WEIGHTS, "").replace(/-\d{5}-of-\d{5}$/, "");
+  const q = QUANT.exec(stem);
+  const base = (q && q.index > 0 ? stem.slice(0, q.index) : stem) || stem;
+  const name = file ? base.replaceAll(/[-_]+/g, " ").trim() || base : base;
+  return q && q.index > 0 ? `${name} · ${q[1]}` : name;
+};
 const short = (id) => S.models.find((m) => m.id === id)?.displayName || shortFile(id);
 const shortName = (id) => h("span", { title: short(id) === id ? undefined : id }, short(id));
 /** A loaded model from the status: an image recipe by its name (its ID in the tooltip), a file by its short ID. */

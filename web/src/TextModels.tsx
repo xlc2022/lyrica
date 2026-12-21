@@ -308,7 +308,7 @@ function Detail({ L, e }: { L: Lib; e: Entry }) {
                   <td className="copy">
                     {c.displayName && c.displayName !== e.name && <strong>{c.displayName}</strong>}
                     <div className="copy-name">
-                      <ModelLabel model={c.rawName} endpoint={c.endpointName} raw /> <Kind kind={c.kind} />
+                      <ModelLabel model={c.rawName} endpoint={c.endpointName} /> <Kind kind={c.kind} />
                       {c.status !== "listed" && <span className={`pill ${c.status === "gone" ? "bad" : "warn"}`}>{c.status}</span>}
                     </div>
                     <span className="cap">{cap.map((x, i) => <Fragment key={i}>{i > 0 && "\u00a0· "}{x}</Fragment>)}</span>

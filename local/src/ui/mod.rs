@@ -178,21 +178,57 @@ fn display_names_leave_the_model_path_intact() {
     assert_eq!(model_label(&serde_json::json!({"id": id}), id), "qwen");
 }
 
-/// A model's short name: its file or folder name without `.gguf`.
+/// A quantisation at the end of a file's name ("Q4_K_M", "UD-Q2_K_XL",
+/// "IQ2_XXS", "BF16"), as the web's shortModel (web/src/ModelLabel.tsx).
+static QUANT: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
+    regex::Regex::new(r"(?i)[-_.]((?:UD-)?(?:I?Q\d(?:_[A-Z0-9]+)*|BF16|F16|F32|FP8|FP16|MXFP4(?:_MOE)?|NVFP4|AWQ|GPTQ|INT[48]))$")
+        .expect("quant pattern")
+});
+static SHARD: std::sync::LazyLock<regex::Regex> =
+    std::sync::LazyLock::new(|| regex::Regex::new(r"-\d{5}-of-\d{5}$").expect("shard pattern"));
+
+/// A model's short name, as the web's: a file's name and quantisation
+/// ("DeepSeek V4.1 Flash · IQ2_XXS"), without its folders, extension or
+/// shard suffix, dashes as spaces; any other ID's last part as written.
 pub fn short(id: &str) -> String {
     if id == "koharu" {
         return "Headless Koharu".into();
     }
-    let last = id.rsplit('/').next().unwrap_or(id);
-    // As the web's shortModel: drop a weights suffix, any case.
+    let last = id.rsplit('/').next().filter(|l| !l.is_empty()).unwrap_or(id);
+    // Drop a weights suffix, any case.
     let cut = [".gguf", ".safetensors", ".bin"].iter().find_map(|x| {
         let n = last.len().checked_sub(x.len())?;
         (last.is_char_boundary(n) && last[n..].eq_ignore_ascii_case(x)).then_some(n)
     });
-    match cut {
-        Some(0) | None => last.to_string(),
-        Some(n) => last[..n].to_string(),
+    let (stem, file) = match cut {
+        Some(0) | None => (last, false),
+        Some(n) => (&last[..n], true),
+    };
+    let stem = SHARD.replace(stem, "");
+    let quant = QUANT.captures(&stem).filter(|c| c.get(0).is_some_and(|m| m.start() > 0));
+    let base = match &quant {
+        Some(c) => &stem[..c.get(0).map_or(stem.len(), |m| m.start())],
+        None => &stem[..],
+    };
+    let name = if file {
+        let spaced = base.split(['-', '_']).filter(|w| !w.is_empty()).collect::<Vec<_>>().join(" ");
+        if spaced.is_empty() { base.to_string() } else { spaced }
+    } else {
+        base.to_string()
+    };
+    match quant.and_then(|c| c.get(1)) {
+        Some(q) => format!("{name} · {}", q.as_str()),
+        None => name,
     }
+}
+
+#[test]
+fn short_names_read_as_name_and_quantisation() {
+    let split = "lyrica/huggingface/peasantsmith/DeepSeek-V4.1-Flash-1214-Maya-GGUF/Maya-S/DeepSeek-V4.1-Flash-1214-Maya-S-IQ2_XXS-00001-of-00006.gguf";
+    assert_eq!(short(split), "DeepSeek V4.1 Flash 1214 Maya S · IQ2_XXS");
+    assert_eq!(short("a/Qwen4-35B-A3B-UD-Q4_K_XL.gguf"), "Qwen4 35B A3B · UD-Q4_K_XL");
+    assert_eq!(short("models/qwen.gguf"), "qwen");
+    assert_eq!(short("gpt-6.1-sol"), "gpt-6.1-sol");
 }
 
 impl Session {
