@@ -797,6 +797,13 @@ export function conversationRoutes(c: RouteContext): Route[] {
       }
       return { ok: true };
     }),
+    route("POST", `${t}/permissions/:requestId/browser`, async (r) => {
+      const user = d.userFor(r);
+      const thread = owner(d, user, (o) => threadOf(o, r));
+      const hosted = s().host.peek(user.id, poolOf(r), thread.id);
+      if (!hosted) throw new HttpError(404, "This browser request has ended.");
+      return hosted.handover.exchange(r.params.requestId!, await r.json<Api.BrowserRequest>());
+    }),
     route("POST", `${t}/permissions/:requestId`, async (r) => {
       const user = d.userFor(r);
       const { allow, mode, allowInThread, alwaysAllow } = await r.json<Api.PermissionAnswer>();

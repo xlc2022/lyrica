@@ -2109,7 +2109,16 @@ export type DelegationEvent =
   | (RunRef & { type: "interrupted" })
   | (RunRef & { type: "usage"; inputTokens: number; outputTokens: number });
 
+/** POST …/permissions/:requestId/browser. The viewer token stays with the open drawer. */
+export type { BrowserFrame, BrowserInput } from "@lyrica/core";
+export type BrowserRequest = { viewer: string } & (
+  | { action: "view"; events: import("@lyrica/core").BrowserInput[]; size?: import("@lyrica/core").BrowserSize }
+  | { action: "resume" }
+);
+
 export interface PermissionRequest {
+  /** A live browser handover. Only the viewer can resume it. */
+  browserSite?: string;
   alwaysAllow?: string;
   requestId: string;
   toolCallId: string;

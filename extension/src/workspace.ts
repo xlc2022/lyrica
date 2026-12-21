@@ -649,6 +649,8 @@ export function createWorkspaceExtension(tools: ThreadTools): ExtensionFactory {
         return answer === true ? undefined : refusal(answer);
       }
       if (event.toolName === "browse") {
+        // The handover card itself requires the person, even in bypass mode.
+        if (input.action === "handover" && tools.settings().mode !== "plan") return undefined;
         const call = input as unknown as BrowseCall;
         const mode = tools.settings().mode;
         const acts = !BROWSE_READS.has(call.action);

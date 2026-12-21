@@ -1,5 +1,6 @@
 import { createServer } from "node:http";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+import { Browser } from "@lyrica/core";
 import { fakeHost } from "../../core/test/fake-host.ts";
 import { fakeOpenAI } from "../../core/test/fake-openai.ts";
 import { fakeProxmox, TOKEN as PVE_TOKEN } from "../../core/test/fake-proxmox.ts";
@@ -29,6 +30,42 @@ async function waiting(stream: ReturnType<typeof sse>, length: number) {
 }
 
 describe("a conversation", () => {
+  it("reserves a browser handover for one viewer of this thread and keeps input and frames out of chat", async () => {
+    const { ada, model, path, base, logs } = await setup({ permissionMs: 5_000 });
+    const origin = "https://shop.example";
+    const events: unknown[] = [];
+    const handover = vi.spyOn(Browser.prototype, "handover").mockImplementation(async (offer) => offer(origin, async (input) => {
+      events.push(...input);
+      return { origin, image: "private-frame", width: 900, height: 500 };
+    }, new AbortController().signal));
+    const stream = ada.events(`${path}/events`);
+    try {
+      await stream.ready;
+      model.reply({ tools: [{ name: "browse", args: { action: "handover" } }] }, { text: "Done." });
+      await ada.post(`${path}/messages`, { text: "Let me sign in" });
+      await stream.until(is("permission"));
+      const p = stream.events.find((e) => e.event.type === "permission")!.event as PermissionRequest;
+      expect(p.browserSite).toBe(origin);
+      const card = `${path}/permissions/${p.requestId}`;
+      const url = card + "/browser";
+      const viewer = "a".repeat(32);
+      const open = { action: "view", viewer, events: [] };
+      expect((await browser(base).post(url, open)).status).toBe(401);
+      expect((await ada.post(card, { allow: true })).status).not.toBe(200);
+      expect((await ada.post(url, { viewer, action: "resume" })).status).toBe(409);
+      expect((await ada.post(url, open)).body).toMatchObject({ origin, image: "private-frame" });
+      expect((await ada.post(url, { ...open, viewer: "b".repeat(32) })).status).toBe(409);
+      expect((await ada.post(url, { ...open, events: [{ kind: "open" }] })).status).toBe(400);
+      const typing = { kind: "text", text: "private-input" };
+      expect((await ada.post(url, { ...open, events: [typing] })).status).toBe(200);
+      expect(events).toEqual([typing]);
+      expect((await ada.post(url, { viewer, action: "resume" })).status).toBe(200);
+      await stream.until(is("turn_end"));
+      expect((await ada.post(url, open)).status).toBe(404);
+      expect(JSON.stringify([model.requests, stream.events, logs])).not.toMatch(/private-input|private-frame/);
+    } finally { handover.mockRestore(); stream.close(); }
+  });
+
   it("streams a reply, stores it, and still has it after a restart", async () => {
     const { rt, ada, model, path, stop } = await setup();
     model.reply({ text: "Hello, Ada." });

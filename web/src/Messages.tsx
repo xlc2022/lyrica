@@ -1,4 +1,5 @@
 // The conversation: stored messages, then what's streaming now.
+import { BrowserPrompt } from "./BrowserHandover.tsx";
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { del, get, post, put, threadPath, u, type GoAhead, type ImagePart, type LiveCall, type Making, type Queued, type VideoPart, type ImageRetryOptions, type MemoryDetail, type MemoryMarked, type Message, type MessagePage, type MessagePart, type PermissionRequest, type Pool, type QuestionState, type Reaction, type SendResponse, type Speech, type ThreadRef, type ThreadSummary } from "./api.ts";
@@ -1573,7 +1574,8 @@ function permissionText(args: unknown): string | undefined {
 export function PermissionPrompt({ base, p, env }: { base: string; p: PermissionRequest; env: Env }) {
   const [run, busy, error] = useAction();
   const answer = (allow: boolean, mode?: GoAhead, allowInThread?: boolean, alwaysAllow?: true) => run(() => post(`${base}/permissions/${encodeURIComponent(p.requestId)}`, { allow, mode, allowInThread, alwaysAllow }));
-  const left = useCountdown(p.expiresAt);
+  const left = useCountdown(p.expiresAt, !!p.browserSite);
+  if (p.browserSite) return <BrowserPrompt path={`${base}/permissions/${encodeURIComponent(p.requestId)}/browser`} site={p.browserSite} left={left} cancel={() => answer(false)} error={error} />;
   if (p.tool === "propose_plan" && !p.subagent) {
     // The agent's plan, from Plan mode: going ahead switches the thread to the mode picked.
     const plan = String((p.args as { plan?: unknown } | null)?.plan ?? "");
@@ -1677,12 +1679,14 @@ function ServingPrompt({ p, answer, busy, left, error }: { p: PermissionRequest;
 }
 
 /** A request that times out says when; one that waits for the person (no `expiresAt`) shows nothing. */
-function useCountdown(iso: string | undefined) {
+function useCountdown(iso: string | undefined, browser: boolean) {
   const [now, setNow] = useState(Date.now());
   useEffect(() => { if (!iso) return; const t = setInterval(() => setNow(Date.now()), 1000); return () => clearInterval(t); }, [iso]);
   if (!iso) return "";
   const s = Math.max(0, Math.round((Date.parse(iso) - now) / 1000));
-  return s > 0 ? `Denied in ${s >= 60 ? `${Math.floor(s / 60)} min ` : ""}${s % 60} s if nobody answers` : "Denying…";
+  const duration = `${s >= 60 ? `${Math.floor(s / 60)} min ` : ""}${s % 60} s`;
+  if (browser) return s > 0 ? `Expires in ${duration}` : "Closing…";
+  return s > 0 ? `Denied in ${duration} if nobody answers` : "Denying…";
 }
 
 const tokens = (n: number) => (n >= 1000 ? `${Math.round(n / 1000)}k` : String(n));

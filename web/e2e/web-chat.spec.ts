@@ -1221,3 +1221,69 @@ test("Read aloud's Voice select lists every voice that speaks all its model's la
     }, [base, ids] as const);
   }
 });
+
+test("the live browser scales input to the page, asks before sending a form and resumes the turn", async ({ page, baseURL }) => {
+  const userId = await enter(page, baseURL!);
+  await newThread(page, "General");
+  await send(page, "Read the page");
+  await expect(page.getByText("You said: Read the page")).toBeVisible();
+  const base = `/api/u/${userId}/threads/general/${encodeURIComponent(threadIdOf(page.url()))}`;
+  const origin = "https://shop.example";
+  const p = { requestId: "test", toolCallId: "browse", tool: "browse", browserSite: origin, args: {}, askedAt: new Date().toISOString() };
+  const image = await page.evaluate(() => {
+    const c = document.createElement("canvas");
+    c.width = 1280; c.height = 720;
+    const ctx = c.getContext("2d")!;
+    ctx.fillStyle = "#fff";
+    ctx.fillRect(0, 0, 1280, 720);
+    ctx.fillStyle = "#333";
+    ctx.font = "32px sans-serif";
+    ctx.fillText("Sign in", 580, 360);
+    return c.toDataURL("image/jpeg").split(",")[1];
+  });
+  let resumed = false, form = false;
+  const events: { kind: string; x: number; y: number; text: string; allow?: boolean }[] = [];
+  await page.route(`**${base}/events`, (route) => route.fulfill({ contentType: "text/event-stream",
+    body: `event: hello\ndata: ${JSON.stringify({ type: "hello", busy: !resumed, queued: [], permissions: resumed ? [] : [p], making: [] })}\n\n` }));
+  await page.route(`**${base}/permissions/test/browser`, (route) => {
+    const body = route.request().postDataJSON();
+    if (body.action === "resume") {
+      resumed = true;
+      return route.fulfill({ json: { ok: true } });
+    }
+    for (const ev of body.events) {
+      events.push(ev);
+      if (ev.key === "Enter") form = true;
+      if (ev.kind === "form") form = false;
+    }
+    return route.fulfill({ json: { origin, width: 1280, height: 720, image, post: form ? { method: "POST", id: 5, origin } : undefined } });
+  });
+  await page.reload();
+  await page.getByRole("button", { name: "Open browser" }).click();
+  const drawer = page.getByRole("dialog", { name: origin });
+  const screen = drawer.locator("canvas");
+  await expect(screen).toBeVisible();
+  await noHorizontalScroll(page);
+  if (phone(page)) await screen.tap();
+  else await screen.click();
+  await expect.poll(() => events.length).toBeGreaterThan(0);
+  expect(events[0]?.kind).toBe(phone(page) ? "click" : "down");
+  expect(Math.abs(events[0]!.x - 640)).toBeLessThan(5);
+  expect(Math.abs(events[0]!.y - 360)).toBeLessThan(5);
+  await drawer.getByRole("button", { name: "Zoom" }).click();
+  expect((await screen.boundingBox())!.width).toBeGreaterThanOrEqual(1280);
+  await drawer.getByRole("button", { name: "Fit" }).click();
+  await drawer.getByRole("button", { name: "Keyboard" }).click();
+  await page.keyboard.insertText("hello");
+  await drawer.getByRole("button", { name: "Enter" }).click();
+  const resume = drawer.getByRole("button", { name: "Resume" });
+  await expect(drawer.getByText("Send this form", { exact: false })).toBeVisible();
+  expect(events.some((e) => e.text === "hello")).toBe(true);
+  await expect(resume).toBeDisabled();
+  await drawer.getByRole("button", { name: "Send form" }).click();
+  await expect(resume).toBeEnabled();
+  expect(events.some((e) => e.kind === "form" && e.allow)).toBe(true);
+  await resume.click();
+  await expect.poll(() => resumed).toBe(true);
+  await expect(drawer).toHaveCount(0);
+});

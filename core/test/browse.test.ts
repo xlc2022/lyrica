@@ -53,6 +53,7 @@ describe("the browse tool's browser", () => {
           setTimeout(() => res.end("!"), (5 - n) * 250);
           return;
         }
+        if (url.pathname === "/manual") return res.end(`<form action="/login" method="post"><input name="q" style="position:fixed;left:0;top:0;width:100px;height:40px"><input type="password" name="password"><button>Enter</button></form>`);
         if (url.pathname === "/thin") return res.end(`<main></main><script>document.querySelector("main").textContent = "Rendered for " + (document.cookie || "a visitor")</script>`);
         if (url.pathname === "/files") return res.end(`<title>Files</title><p><a href="/report">The report</a></p>`);
         if (url.pathname === "/upload") return res.end(`<title>Upload</title><form method="post" action="/ask" enctype="multipart/form-data"><label>Your file <input type="file" name="doc"></label><button>Upload it</button></form>`);
@@ -100,6 +101,36 @@ describe("the browse tool's browser", () => {
     // A number from the page before is gone, and never means something on this one.
     expect((await b.act("3", { action: "click", ref: ref(page.text, "Go") })).fail).toContain("isn't on the page any more");
     expect((await b.act("4", { action: "screenshot" })).image).toBeTruthy();
+  }, 60_000);
+
+  it("hands the live page to one user, gates a form, then returns the same signed-in tab", async () => {
+    const b = browser("manual");
+    await b.act("open", { action: "open", url: site + "/manual" });
+    await b.handover(async (origin, view) => {
+      expect(origin).toBe(site);
+      expect((await b.act("agent", { action: "read" })).fail).toBeTruthy();
+      let shot = await view([], { width: 390, height: 640 });
+      for (let i = 0; !shot.image && i < 30; i++) {
+        await new Promise((resolve) => setTimeout(resolve, 100));
+        shot = await view([]);
+      }
+      expect(shot.image?.startsWith("/9j/")).toBe(true);
+      expect(shot).toMatchObject({ width: 390, height: 640 });
+      await view([{ kind: "click", x: 20, y: 15 }, { kind: "text", text: "testing" }, { kind: "key", key: "Enter" }]);
+      for (let i = 0; !shot.post && i < 30; i++) {
+        await new Promise((resolve) => setTimeout(resolve, 100));
+        shot = await view([]);
+      }
+      expect(shot.post?.origin).toBe(site);
+      expect(posts).toHaveLength(0);
+      await view([{ kind: "form", id: shot.post!.id, allow: true }]);
+      await new Promise((resolve) => setTimeout(resolve, 600));
+      return true;
+    });
+    expect(posts).toEqual(["q=testing&password="]);
+    expect((await b.act("after", { action: "read" })).title).toBe("In");
+    await b.handover(async (_origin, view) => { await view([]); return false; });
+    expect(b.running).toBe(false);
   }, 60_000);
 
   it("uses Camoucat and reports the status and check of a refusing site", async () => {

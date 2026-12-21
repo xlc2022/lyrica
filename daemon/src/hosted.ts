@@ -69,6 +69,7 @@ export { PLAN_LIMIT_RESUME } from "./wakeups.ts";
 import { PLAN_LIMIT_RESUME } from "./wakeups.ts";
 import { ThreadStream, type Client } from "./hosted/stream.ts";
 import { Steering, type ImageContent, type Steer } from "./hosted/steering.ts";
+import { BrowserHandover } from "./hosted/browser.ts";
 import { heldNote, NOT_HELD, PermissionQueue, shownIn, type Done, type Ended } from "./hosted/permissions.ts";
 
 const CHILD_WAKE = "lyrica-child-wake";
@@ -378,6 +379,7 @@ export class HostedThread {
   private dispatch: PendingDispatch | undefined;
   /** The event stream its open views read (hosted/stream.ts). */
   private readonly stream: ThreadStream;
+  readonly handover = new BrowserHandover();
   /** Its permission requests, live and held (hosted/permissions.ts). */
   private readonly permissionQueue: PermissionQueue;
   /** The person's follow-ups (and a message held for a model): shown as waiting, and Stop gives them back. Each is named by an `id` that stays with it while it waits. */
@@ -1398,6 +1400,7 @@ export class HostedThread {
    * longer waiting.
    */
   answer(requestId: string, allow: boolean, mode?: GoAhead, allowInThread?: boolean, alwaysAllow?: boolean): boolean {
+    if (allow && this.handover.waiting(requestId)) return false;
     return this.permissionQueue.answer(requestId, allow, mode, allowInThread, alwaysAllow);
   }
 
@@ -1581,7 +1584,10 @@ export class HostedThread {
           // browse too: the thread's own browser, in a sandbox with its network and nothing else of the thread's. A project chat has it too (the owner, 2026-11-11); a subagent's is its own (delegate/runs.ts).
           createWebExtension({ searxng: () => this.o.searxng?.(), kiwix: () => this.o.kiwix?.(), botChecks: () => !!this.o.botChecks?.(), tally: (tool, refused) => this.o.tally?.(tool, refused), target: () => tools.target(),
             reader: () => (tools.network().pageReader ? reader : undefined),
-            ...(!thread.subagent ? { browser: () => tools.browser() } : {}) }),
+            ...(!thread.subagent ? { browser: () => tools.browser(),
+              handover: (id: string, signal?: AbortSignal) => tools.browser().handover((origin, view, closed) =>
+                this.handover.offer(this.permissionQueue, id, origin, view, signal ? AbortSignal.any([signal, closed]) : closed)),
+            } : {}) }),
           // A file the agent wrote that doesn't parse is said in the write's own result.
           createSyntaxExtension({ target: (m) => tools.target(m) }),
           // The project's checks, run when a turn that changed something ends in a thread with a repository. Never in a project chat or a subagent.

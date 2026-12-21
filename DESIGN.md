@@ -3041,7 +3041,7 @@ different. With nobody to ask, the harness denies the call.
 - An unused yes ends with that turn, or with the Stop or Resolve of the
   person.
 - A no also wakes the thread.
-- A browse form or file applies to the moment in which it was asked. Thus
+- A browser handover, form or file applies to the moment in which it was asked. Thus
   it still has a time limit.
 - There is no "allow from now on", with one exception below.
 
@@ -4111,6 +4111,15 @@ docs/workspace.md).
   use it. A screenshot is an image as all others are.
 - The profile is a folder in the encrypted home of the user. Thus a login
   stays.
+
+**Browser handover.** A person can take control of the thread's live tab
+for a login, verification or another interactive step. The agent offers
+the tab in a card and waits. A drawer shows the current site and streams
+the page. On a phone it fills the screen. The browser stays headless.
+The person confirms each document submission other than GET and HEAD.
+**Resume** returns the same tab to the agent. **Cancel** or timeout closes
+the browser if the person opened the view. The request is never held for
+a later turn. Subagents and Plan mode cannot offer a handover.
 
 **Forms.**
 
