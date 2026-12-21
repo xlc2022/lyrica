@@ -3,16 +3,11 @@ import { randomBytes } from "node:crypto";
 import { commandRules as checkCommandRules, DEFAULT_COMMAND_RULES, type CommandRule } from "./rules.ts";
 import { isAbsolute, posix } from "node:path";
 import type { UserDb } from "../users.ts";
-import type { Pool } from "../types.ts";
+import type { Pool, Grant, PermissionMode, Network, MachineLimit, GitKind } from "../types/index.ts";
 import { parseHost } from "./net.ts";
 import { checkMcpEnv, MCP_NAME, mcpCommand, mcpCommandLine, mcpNamespace, mcpUrl, type McpStateKind } from "./mcp.ts";
 import { certFingerprint } from "./proxmox.ts";
-
-/** A folder a thread may touch. It is mounted at the same path inside the sandbox. */
-export interface Grant {
-  path: string;
-  writable: boolean;
-}
+export type { Grant, PermissionMode, Network, MachineLimit, GitKind } from "../types/index.ts";
 
 /**
  * How much the agent may do: "auto" works freely inside the grants, "acceptEdits"
@@ -22,39 +17,12 @@ export interface Grant {
 /** What the Files panel did since the agent's last turn: paths as the agent sees them. */
 export interface FileNotes { added: string[]; removed: string[]; renamed: { from: string; to: string }[] }
 
-/** `bypass` (Bypass permissions) asks nothing; only a user who turned on Allow bypass can choose it. */
-export type PermissionMode = "bypass" | "auto" | "acceptEdits" | "ask" | "plan";
 /** From the least strict to the most. */
 export const PERMISSION_MODES: readonly PermissionMode[] = ["bypass", "auto", "acceptEdits", "ask", "plan"];
 const MODE_RANK = Object.fromEntries(PERMISSION_MODES.map((m, i) => [m, i])) as Record<PermissionMode, number>;
 /** The stricter of the two. */
 export const stricterMode = (a: PermissionMode, b: PermissionMode): PermissionMode => (MODE_RANK[a] >= MODE_RANK[b] ? a : b);
 const BYPASS_OFF = "Bypass permissions needs Allow bypass on in Settings";
-
-/** What a thread's tools may reach on the network. */
-export interface Network {
-  /** Anything off this machine. */
-  internet: boolean;
-  /** This machine's loopback services. */
-  services: boolean;
-  /** Hosts reachable even with internet off: IPs, CIDR ranges or hostnames, each with an optional port. */
-  hosts: string[];
-  /**
-   * With internet on, whether it may send as well as read. False: the internet is reached only through the run's
-   * relay, which passes GET, HEAD and OPTIONS (and a git fetch), so nothing can be uploaded. Left out, it may.
-   */
-  uploads?: boolean;
-  /**
-   * Whether web_fetch hands the page to the thread's Cheap subagents model, which answers the agent's question about it, so
-   * the agent gets only its answer (docs/workspace.md, "Page reader"). Left out, it doesn't.
-   */
-  pageReader?: boolean;
-  /**
-   * Whether the internet goes through Mullvad (docs/workspace.md, "Mullvad"): reached only through the run's relay,
-   * which connects through the one Mullvad tunnel lyricad runs, and refused while that is down. Left out, it doesn't.
-   */
-  mullvad?: boolean;
-}
 
 export interface ThreadWork {
   base?: boolean;
@@ -91,8 +59,6 @@ export interface ThreadWorkspace {
   parent: string | null;
 }
 
-/** The loosest mode the agent may use on a machine. */
-export type MachineLimit = Exclude<PermissionMode, "plan" | "bypass">;
 export const MACHINE_LIMITS: readonly MachineLimit[] = ["auto", "acceptEdits", "ask"];
 
 /** How a machine is reached: SSH with a key, or Proxmox's API with a token. */
@@ -144,8 +110,6 @@ export interface ThreadRepository {
   readOnly?: boolean;
 }
 
-/** What a Git account's host runs: its API and command-line client follow (`gh` for GitHub, `tea` for Gitea and Forgejo, plain git for Other). */
-export type GitKind = "github" | "forgejo" | "gitea" | "other";
 export const GIT_KINDS: readonly GitKind[] = ["github", "forgejo", "gitea", "other"];
 
 /** A token for one account on one Git host, reached over HTTPS. */

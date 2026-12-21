@@ -5,7 +5,7 @@ with Vite into `web/dist`, which `lyricad` serves under its Content Security
 Policy (`serveStatic`: a `HEAD` gets the headers alone, and a file that
 can't be read ends only its own response). It talks to the API in `daemon/src/api.ts` with `fetch` and one
 `EventSource` per open thread plus one for the signed-in user, and imports
-only its types (and `STARTS_MAX` and `THREAD_TASKS`), plus a few pure modules of core with no
+only its types (and `STARTS_MAX` and `THREAD_TASKS`; the shared ones are defined in `core/src/types/`), plus a few pure modules of core with no
 I/O: `mentions.ts` (to render mention tokens), `workspace/terminal.ts`
 (command output), `workspace/sudoers.ts` and `workspace/machine-cleanup.ts`
 (the Machines page's commands) and `models/settings.ts` (`replyCap`).

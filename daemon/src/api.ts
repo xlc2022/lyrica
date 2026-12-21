@@ -15,43 +15,23 @@
 // - Path segments are URI-encoded: thread IDs contain "/" (`web/3f7a2c`), so
 //   `/threads/general/web%2F3f7a2c`.
 
-// --- Shared vocabulary (mirrors @lyrica/core, kept here so the UI needs no core import) ---
+// --- Shared vocabulary: defined once in core/src/types/ (no Node or browser imports), re-exported here ---
 
-export type Pool = "general" | "private";
-export type Interface = "web" | "cli" | "matrix" | "forum" | "sleep";
-/** What a model preset may hold: private is local models only; general mixes freely. */
-export type PresetScope = "private" | "general";
-/** The Models page's two columns. */
-export type Column = "private" | "general";
-export type Task =
-  | "chat" | "subagent.cheap" | "subagent.strong" | "compaction"
-  | "title" | "watching" | "embedding" | "rerank" | "sleep.tidy" | "sleep.dream" | "sleep.wake"
-  | "vision" | "image.fast" | "image.create" | "image.edit" | "image.translate" | "image.upscale" | "video" | "speech.transcribe" | "speech.speak";
-/** The tasks a thread can choose models for. Compaction isn't one: Pi compacts with the thread's chat model. */
-export const THREAD_TASKS = ["chat", "subagent.cheap", "subagent.strong", "title", "watching", "image.fast", "image.create", "image.edit", "image.translate", "image.upscale", "video", "speech.transcribe", "speech.speak"] as const satisfies readonly Task[];
-export type ThreadTask = (typeof THREAD_TASKS)[number];
+export { THREAD_TASKS } from "@lyrica/core/types";
+export type {
+  AnswerSettings, ArtifactKind, Column, ColumnState, Entry, FileRoot, GitKind, GoAhead, GpuWait, Grant, Hub,
+  ImagePart, Interface, LiveCall, MachineLimit, MachineProbe, ModelDefaults, ModelRef, Network, Origin,
+  OutputEvent, PermissionMode, Pool, PresetScope, Pronouns, Role, RootStep, RunRef, SkipReason, SleepMode,
+  SleepPhase, Task, Thinking, ThinkingLevel, ThreadStep, ThreadTask, VideoPart, Voice
+} from "@lyrica/core/types";
+import type {
+  AnswerSettings, ArtifactKind, Column, ColumnState, CommandRule, Entry, FileRoot, GitKind, GoAhead, GpuWait, Grant, Hub,
+  ImagePart, Interface, LiveCall, MachineLimit, MachineProbe, ModelDefaults, ModelRef, Network, Origin,
+  OutputEvent, PermissionMode, Pool, Preset, PresetScope, Pronouns, Role, RootStep, RunRef, SkipReason, SleepMode,
+  SleepPhase, Task, Thinking, ThinkingLevel, ThreadStep, ThreadTask, VideoPart, Voice
+} from "@lyrica/core/types";
 
-/** One model on one endpoint, by its permanent offering ID. */
-export type ModelRef = { offeringId: string };
-export type ThinkingLevel = "off" | "low" | "medium" | "high";
-/** A preset's entry for a task: an ordered list, or another task's list (Same as). */
-export type Entry = ModelRef[] | { same: Task };
-export interface Pronouns { subj: string; obj: string; poss: string; possPro: string; refl: string }
 export type Theme = "device" | "light" | "dark";
-/**
- * "bypass" asks nothing in the sandbox (only with Allow bypass on); "auto" works freely inside the grants;
- * "acceptEdits" asks before bash; "ask" before bash, write and edit; "plan" only reads.
- */
-export type PermissionMode = "bypass" | "auto" | "acceptEdits" | "ask" | "plan";
-/** The modes an approved plan can go ahead in. */
-export type GoAhead = "ask" | "acceptEdits" | "auto";
-/**
- * `uploads` false: with internet on, commands, fetches and the browser can only read from it (docs/workspace.md, "Uploads").
- * `pageReader` true: web_fetch answers a question about the page through the Cheap subagents model ("Page reader").
- * `mullvad` true: with internet on, commands, fetches and the browser reach it only through the server's Mullvad tunnel ("Mullvad").
- */
-export interface Network { internet: boolean; services: boolean; hosts: string[]; uploads?: boolean; pageReader?: boolean; mullvad?: boolean }
-export interface Grant { path: string; writable: boolean }
 
 export interface ApiError { error: string }
 export interface Ok { ok: true }
@@ -223,8 +203,6 @@ export interface Capabilities {
   /** Text to speech (Read aloud): its voices, each with the language it speaks ("en", "zh"); `instruct` when each request may ask for a tone. */
   speak?: { voices: Voice[]; instruct?: true };
 }
-/** One of a speech model's voices, with the language it speaks: a primary tag such as "en" or "zh". */
-export interface Voice { id: string; language: string }
 
 /** One model an endpoint offers. */
 export interface OfferingInfo extends Capabilities {
@@ -445,17 +423,6 @@ export interface HostUpdate {
   last?: { tag?: string; models?: string; commit: string; at: string; ok: boolean };
 }
 
-/** How a model answers. Unset values aren't sent, so the server's default applies. */
-export interface AnswerSettings {
-  temperature?: number; topP?: number; topK?: number; minP?: number; repeatPenalty?: number;
-  presencePenalty?: number; frequencyPenalty?: number; maxTokens?: number; seed?: number; stop?: string[];
-  /** A speech model's voice per language tag, from its `speak.voices`: { en: "af_heart", zh: "zf_xiaobei" }. Yours for one language leaves the shared one for another. */
-  voices?: Record<string, string>;
-  /** A speech model's speed, 0.25 to 4. */
-  speed?: number;
-}
-/** Sampling a model reports as its own, under the settings' names. */
-export interface ModelDefaults { temperature?: number; topP?: number; topK?: number; minP?: number; repeatPenalty?: number; frequencyPenalty?: number; presencePenalty?: number }
 /** GET /api/u/:userId/offerings/:offeringId/settings → OfferingSettings: each value with its source. */
 export interface OfferingSettings {
   ablate?: boolean;
@@ -478,7 +445,6 @@ export interface OfferingSettingsChange { scope?: "shared" | "mine"; values: { a
 
 // --- The model libraries, downloads and host management ---
 
-export type Hub = "huggingface" | "modelscope" | "civitai";
 /** One model in the text library, with its copies on every endpoint. */
 export interface LibraryEntry {
   key: string; name: string;
@@ -697,24 +663,8 @@ export interface CleanupItem {
 export interface ModelsNotice { lines: string[] }
 /** DELETE /api/u/:userId/models/notice → Ok */
 
-/** A named model preset, as the Models page lists it. */
-export interface PresetInfo {
-  id: string;
-  name: string;
-  scope: PresetScope;
-  /** local or cloud for the built-ins; null for a user preset. */
-  builtin: "local" | "cloud" | null;
-  entries: Partial<Record<Task, Entry>>;
-  updatedAt: string;
-}
-
-/** One column's state on the Models page: the preset it follows, or Custom with its own entries and the preset they came from. */
-export interface ColumnState {
-  column: Column;
-  preset: PresetInfo | null;
-  fromPreset: PresetInfo | null;
-  entries: Partial<Record<Task, Entry>>;
-}
+/** A named model preset, as the Models page lists it (core Preset). */
+export type PresetInfo = Preset;
 
 /** GET /api/u/:userId/presets → Presets */
 export interface Presets {
@@ -803,9 +753,6 @@ export interface ModeDefault { mode: PermissionMode; bypass: boolean }
 /** GET /api/u/:userId/paths → AllowedPaths: the folders this user may grant, set by an administrator. */
 export type AllowedPaths = Record<Pool, string[]>;
 
-/** The loosest mode the agent may use on a machine. */
-export type MachineLimit = "ask" | "acceptEdits" | "auto";
-
 export interface MachineInfo {
   name: string;
   kind: "ssh" | "proxmox";
@@ -864,24 +811,6 @@ export interface MachineProbeInput {
   /** Proxmox with `asUser`: the user's own Proxmox user (user@realm) the setup block puts the token on. */
   user?: string;
 }
-export interface MachineProbe {
-  /** SSH only. */
-  draft?: string;
-  /** SSH only. */
-  keyLine?: string;
-  /** The setup steps, one command chain to paste on the machine as a user with sudo (for Proxmox, as root on the node); with `asUser`, as the user's own account without sudo (for Proxmox still as root on the node, for a token on the user's own Proxmox user). */
-  setup: string;
-  /** NixOS: `nixos-rebuild switch`, then the fingerprint; `setup` is then the module, and `sudo` holds `security.sudo.extraRules` lines for it. */
-  rebuild?: string;
-  /** SSH on the agent's own account only: sudo for everything, and sudo with a password the user chooses (typed on each root step's card), each a command to paste on its own that adds its line to /etc/sudoers.d/lyrica, checked by visudo. */
-  sudo?: { everything: string; password: string };
-  /** The host key, or for Proxmox the certificate's SHA-256 fingerprint. */
-  fingerprint?: string;
-  /** Whether the agent's key was accepted. Always false for Proxmox. */
-  login: boolean;
-  problem?: string;
-  offNetwork: boolean;
-}
 /**
  * POST /api/u/:userId/machines → MachineInfo. Confirm: saves the machine with
  * its probe's key and the host key the user confirmed. A private machine off network
@@ -916,9 +845,6 @@ export interface MachineChange { address?: string; root?: string | null; pool?: 
 export interface MachineKey { hostKey: string; token?: string; draft?: string }
 /** POST /api/u/:userId/machines/:name/confirm-off-network → MachineInfo. A private machine gone off network can be used again: its offNetwork state ends. */
 /** DELETE /api/u/:userId/machines/:name → Ok. Every thread's grant of it goes too. */
-
-/** What a Git account's host runs: GitHub, Forgejo, Gitea, or Other (plain git over HTTPS). */
-export type GitKind = "github" | "forgejo" | "gitea" | "other";
 
 /** GET /api/u/:userId/git-accounts → GitAccountInfo[]. The token is never sent back. */
 export interface GitAccountInfo {
@@ -1086,15 +1012,12 @@ export interface ThreadSummary {
   subagents?: number;
 }
 
-/** One step of a thread's checklist: done, under way, or not started. */
-export interface ThreadStep { text: string; state: "done" | "doing" | "todo" }
-
 /**
  * A command rule. GET /api/u/:userId/command-rules → CommandRule[]: the user's own list, for every thread of theirs
  * in a project or not; it starts empty. PUT with the whole list (at most 100) → the
  * list as saved. A project's own list (ProjectSettingsInfo) applies on top: each list decides, and the strictest wins.
  */
-export interface CommandRule { prefix: string; decision: "allow" | "ask" | "forbid" }
+export type { CommandRule } from "@lyrica/core/types";
 
 export interface ProjectSettingsInfo {
   draftInstructions?: string;
@@ -1207,7 +1130,7 @@ export interface ProjectOverview {
  * PATCH /api/u/:userId/thread-groups/:groupId (NewThreadGroup) → ThreadGroup
  * DELETE /api/u/:userId/thread-groups/:groupId → Ok. Its threads are in no group afterwards.
  */
-export interface ThreadGroup { id: string; name: string }
+export type { ThreadGroup } from "@lyrica/core/types";
 export interface NewThreadGroup { name: string }
 /**
  * DELETE /api/u/:userId/threads/:pool/:threadId → Ok. Forgets the thread (memory.md, "Deletion"),
@@ -1613,14 +1536,8 @@ export interface Transcription { text: string; seconds: number; model: string }
 
 /** One part of a stored message, as the UI draws it. */
 export interface ImageRefusal { code: "image_refusal"; offeringId: string; endpointId: string }
-export interface ImageRetryOptions { next?: { offeringId: string; label: string }; userMessage?: { n: number; text: string }; canEdit: boolean }
 /** GET …/image-calls/:toolCallId: current retry choices. POST { next?: boolean }: retry the stored call. */
-/** `picked`: the agent's pick among its attempts (the image tool's pick), shown again last; `model` is then empty, the earlier part has it. */
-export interface ImagePart { type: "image"; paths: string[]; model: string; tier?: "fast" | "quality"; picked?: true }
-/** A clip the agent made, played from `path`; its poster is its thumbnail (`…/files/thumb`). `duration` is seconds. */
-export interface VideoPart { type: "video"; path: string; model: string; width: number; height: number; duration: number; audio: boolean }
-
-export type ArtifactKind = "html" | "svg" | "markdown" | "react";
+export interface ImageRetryOptions { next?: { offeringId: string; label: string }; userMessage?: { n: number; text: string }; canEdit: boolean }
 
 /**
  * Artifacts (DESIGN.md, "Artifacts"): pages the agent published with `page publish` or the user imported, each kept with
@@ -1683,19 +1600,6 @@ export type MessagePart =
   | { type: "delegation"; text: string; runId?: string; status?: string; threads?: ThreadRef[]; told?: Told[] }
   /** The thread was compacted: tokens before and (estimated) after, and the summary that replaced the older messages. */
   | { type: "compacted"; before: number; after?: number; summary: string };
-
-/** A root step's card (core RootStep): the script the agent wrote on a machine, its hash, the command that checks it and runs it, and any sudoers lines offered with the command that adds them. */
-export interface RootStep {
-  machine: string; path: string; sha256: string; command: string; script: string; why: string;
-  sudoers?: { line: string; warning?: string }[];
-  /** With `sudoers`: the command that adds the lines, checked by visudo first. */
-  sudoersCommand?: string;
-  /** With `sudoers` on a NixOS machine, in place of `sudoersCommand`: the security.sudo.extraRules lines and the rebuild. */
-  sudoersNixos?: string;
-  /** A run_with_secret card: the secret's name, the field's label; `lines` asks for a box of several lines. */
-  secret?: string;
-  lines?: boolean;
-}
 
 /** A `delegate` call's subagent threads, so its card can open them; a subagent's carries its role and the model it ran on. */
 export interface ThreadRef { pool: Pool; id: string; role?: string; model?: string }
@@ -1974,11 +1878,6 @@ export interface UploadResponse { path: string }
  */
 export interface FileEntry { name: string; path: string; kind: "file" | "folder" | "link" | "other"; size: number; contentsSize?: number; modified: string; madeBy?: string }
 /**
- * A top of the panel's tree: the thread's folder (`/workspace`), the family's /shared where it is a root of its own,
- * each granted folder, and in a project chat each of its threads' folders (`member`, read-only, with that thread's id).
- */
-export interface FileRoot { path: string; writable: boolean; kind: "thread" | "shared" | "grant" | "member"; threadId?: string }
-/**
  * GET /api/u/:userId/threads/:pool/:threadId/files?dir=<path>[&sizes=1] → FileListing.
  * One folder at a time (the thread's folder without `dir`), folders first;
  * `more` when the listing stopped at its cap (2,000). The panel's own
@@ -2057,26 +1956,12 @@ export interface FileCopyResponse { paths: string[] }
  */
 export interface Making { toolCallId: string; startedAt: string; queued?: true; progress?: number; stage?: "decoding" | "upscaling" | "encoding" }
 
-/** What a reply waiting for a model host's GPU waits for: other work on it (`busyWith`, in plain words, "a chat model"), or its model loading. */
-export interface GpuWait { busyWith?: string; loading?: true }
 /**
  * The turn's model has no known context window, so nothing was sent: the
  * thread's waiting messages go once the person sets one (POST `/context`).
  * `canSet` is false on a shared endpoint for someone who isn't an administrator.
  */
 export interface ContextAsk { offeringId: string; model: string; canSet: boolean; /** Not now: shown as a line, and Save still answers it. */ dismissed?: true }
-
-/**
- * The model request a turn waits on, as counts and times only, never text (extension `LiveCall`): `ms` since it went out
- * when sent; `prompt` its tokens (the server's count once it says, else the context's estimate), `cached` those from the
- * server's cache, `read` the new ones read so far and `readRate` per second (llama.cpp); `output` tokens written and
- * `outputRate` per second, `counted` when Lyrica counted them from the characters; `writing` thinking or a tool call.
- */
-export interface LiveCall { ms: number; prompt?: number; cached?: number; read?: number; readRate?: number; output?: number; outputRate?: number; counted?: true; writing?: "thinking" | "tool" }
-
-/** A piece of a running command's output (docs/workspace.md, "Command output"). */
-/** `at` and `to` are the bytes of the command's output before and after `data`; a gap before `at` was skipped. */
-export interface OutputEvent { id: string; call?: string; job?: true; at: number; to: number; data: string }
 
 /**
  * What a thread's commands use in memory now, in bytes, from their cgroup (GET …/memory; docs/workspace.md, "Memory
@@ -2212,8 +2097,6 @@ export type ThreadEvent =
   /** Messages from entry `from` on were removed (a rewind): drop them, and reload. `resend`: a message is being sent in their place. */
   | { type: "rewound"; from: number; resend?: true };
 
-/** Which run and subagent thread an event is about, and its parent thread. */
-export interface RunRef { userId: string; pool: Pool; parentThreadId: string; runId: string; threadId: string }
 export type DelegationEvent =
   | (RunRef & { type: "started"; role: string; model: string; title: string })
   | (RunRef & { type: "output"; delta: string })
@@ -2284,17 +2167,6 @@ export interface SubagentRun {
 /** GET /api/u/:userId/threads/:pool/:threadId/subagents → Subagents: the thread's runs, newest first, and their total tokens. */
 export interface Subagents { runs: SubagentRun[]; usage: { inputTokens: number; outputTokens: number } }
 
-export type Thinking = "off" | "minimal" | "low" | "medium" | "high" | "xhigh";
-export interface Role {
-  name: string;
-  description: string;
-  prompt: string;
-  tier: "cheap" | "strong";
-  /** Tool names it may use. */
-  tools: string[];
-  readOnly: boolean;
-  thinking: Thinking;
-}
 export interface Step { task: string; role?: string; tier?: "cheap" | "strong"; model?: string }
 export type WorkflowSpec =
   | { chain: Step[] }
@@ -2317,7 +2189,6 @@ export interface RoleInfo extends Role { custom: boolean }
 // --- Memory browser (the owner view) ---
 
 export type MemoryKind = "line" | "page" | "journal" | "wake" | "entry" | "thread";
-export type Origin = "lyrica" | "sleep" | "user";
 
 /** A user as mention tokens (`[[u:ID]]`, `[[u:ID:obj]]`…) render: current name and pronouns. */
 export type UserMap = Record<string, { displayName: string; pronouns: Pronouns }>;
@@ -2858,11 +2729,6 @@ export interface ProposalDecision { approve: boolean; overwrite?: boolean }
 // What sleep did each night, per pool, and what the agent would like to raise. Text is in
 // stored form, with mention tokens: render it with `users`, as in the memory browser.
 
-export type SleepMode = "scheduled" | "manual";
-export type SleepPhase = "tidy" | "dream" | "wake";
-/** `undone`: a person took the night back. */
-export type SkipReason = "no-key" | "endpoint-down" | "no-activity" | "plan-limit" | "undone";
-
 export interface SleepRunInfo {
   pool: Pool;
   id: string;
@@ -3113,7 +2979,6 @@ export interface HostDownload {
   /** Why lyricad stopped carrying it; copying the model again carries on. */
   copyStopped?: string;
 }
-
 
 /** Finished downloads, newest first across manageable hosts. */
 export interface DownloadHistory extends HistoryPage<{ endpointId: string; download: HostDownload }> {}

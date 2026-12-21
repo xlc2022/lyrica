@@ -146,6 +146,13 @@ A subagent gets a short preamble plus the prompt of its role, in place of
 the persona of Lyrica. It gets `recall` and `read_memory` (never
 `remember`), `ask_parent`, and only the tools that its role lists.
 
+A subagent keeps its top across its turns, as a thread does
+(docs/contracts.md, "The top stays as the model has it"). A subagent can
+go on after `ask_parent` or a `message`. Then the top stays as its model
+has it, and a changed section (the project section, the parent's
+machines) comes as an update in the turn. Thus a local model does not
+read the whole conversation again.
+
 ## The tool
 
 `delegate({ action?, ... })`. The default action, `run`, accepts exactly

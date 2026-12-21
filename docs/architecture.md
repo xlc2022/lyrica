@@ -45,11 +45,22 @@ import only those below it in the table.
 | Extension | `extension/src/` | The Lyrica extension for Pi: context assembly, the memory tools, the workspace tools, the permission modes, delegation, child threads, sleep, the Claude plan bridge | core, Pi |
 | Core | `core/src/` | Keys, users, encrypted stores, migrations, the model router, the workspace and the sandbox | Only Pi's MCP client (`pi-mcp`, in `core/src/workspace/mcp.ts`). No agent loop. |
 
+The vocabulary that every layer and the web interface share (pools,
+tasks, model references, permission modes, grants, message parts and
+other small types, with pure constants such as `THREAD_TASKS`) is defined
+once, in `core/src/types/` (`@lyrica/core/types`). That folder imports
+nothing outside it and no Node or browser module, and its own
+`tsconfig.json`, run by `npm run typecheck`, checks that. Core uses it
+directly, and `core/src/index.ts` exports it for the extension.
+`daemon/src/api.ts` re-exports it beside the request, response and event
+shapes, which stay in `api.ts`.
+
 The web interface imports from `daemon/src/api.ts` only: its types, and
 the constants `STARTS_MAX` and `THREAD_TASKS` (`web/src/api.ts`). It also
 imports five pure modules of core with no I/O: `mentions.ts`,
 `models/settings.ts`, `workspace/terminal.ts`, `workspace/sudoers.ts` and
-`workspace/machine-cleanup.ts`. It imports no other daemon or core code.
+`workspace/machine-cleanup.ts`. It imports no other daemon or core code,
+except through these and `core/src/types/`.
 
 ### One turn, in files
 
@@ -178,6 +189,7 @@ it.
 - [docs/daemon.md](daemon.md): starting and unlocking, login, threads, the
   event stream, files, web access, deployment.
 - `daemon/src/api.ts`: every route, request, response and event type.
+  The shared vocabulary it re-exports is in `core/src/types/`.
 - `daemon/src/routes.ts`: the routes. `daemon/src/http.ts`: the router.
 - `daemon/src/lyricad.ts`: what starts, and the services that it holds.
 - `daemon/src/hosted.ts`: one hosted thread and its turns.

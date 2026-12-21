@@ -777,7 +777,7 @@ class Models {                                              // new Models(keyrin
   preset starts it following `subagent.cheap`, and a stored preset with
   no entry for it reads as following `subagent.cheap` too (unless that
   itself follows another task). It is a thread task (`THREAD_TASKS` in
-  daemon/src/api.ts) for project chats only: the project chat can choose
+  core/src/types/models.ts) for project chats only: the project chat can choose
   its own, and `PATCH …/settings` choosing it for any other thread is 400.
 - **Images in a thread.** `image.fast` (Fast images), `image.create`
   (Quality images), `image.edit`, `image.translate`, `image.upscale` and `video` are thread
@@ -1602,7 +1602,10 @@ interface ContextMeter { report(): ContextInfo | undefined; contextLines(): stri
   - Each section has a size budget.
 - **The top stays as the model has it** (`createTopExtension()` in
   `extension/src/top.ts`, registered after every extension that sets
-  sections). A local model folds every changed section into the leading
+  sections, in a thread's session and in a subagent's). A subagent has no
+  `lyrica-turn` message, so with `markTurns` the extension marks each of
+  its turns with a `lyrica-turn-mark` custom entry, after the hold is
+  decided. A local model folds every changed section into the leading
   system message, so any change made it re-read the whole conversation. On
   each turn it puts back the sections the transcript's system message holds,
   so Pi sends no change, and returns what changed since the last update as

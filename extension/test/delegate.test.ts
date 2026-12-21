@@ -896,6 +896,28 @@ describe("talking with subagents", () => {
     await picked.run.ended;
   });
 
+  it("keeps a subagent's top across its turns and tells it what changed", async () => {
+    const s = await setup();
+    const chat = s.thread();
+    chat.view.own.setProject(chat.threadId);
+    chat.view.own.setProjectInstructions(chat.threadId, "PROJECT-ONE", "lyrica");
+    const { id } = chat.view.own.createThread({ interface: "cli", parent: chat.threadId, child: true });
+    const parent: ThreadContext = { ...chat, threadId: id, call: s.models.callContext(s.ada.id, "general", id) };
+    s.cloud.respond((r) => (JSON.stringify(r.messages).includes("Blue.") ? { text: "Painted it blue." } : { tools: [{ name: "ask_parent", args: { question: "Which colour?" } }] }));
+    const run = await s.run(parent, { task: "paint the shed", role: "coder" });
+    expect(run.status).toBe("question");
+    chat.view.own.setProjectInstructions(chat.threadId, "PROJECT-TWO", "lyrica");
+    run.answer("Blue.");
+    await run.checkpoint();
+    expect(run.result).toBe("Painted it blue.");
+    const system = (r: ChatRequest) => r.messages.filter((m) => m.role === "system").map(said).join("\n");
+    const [first, second] = [s.cloud.requests[0]!, s.cloud.requests.at(-1)!];
+    expect(system(first)).toContain("PROJECT-ONE");
+    // The top is the one the model has; the change comes as an update after it.
+    expect(system(second)).toBe(system(first));
+    expect(second.messages.filter((m) => m.role !== "system").map(said).join("\n")).toMatch(/<prompt-update>[\s\S]*PROJECT-TWO/);
+  });
+
   it("gives an ended run's last replies to a wait, and nothing for a live run or another thread's", async () => {
     const s = await setup();
     s.cloud.respond(async () => ({ text: "The trowel is in the shed." }));

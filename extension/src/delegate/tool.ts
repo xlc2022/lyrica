@@ -272,7 +272,6 @@ export function createSubagentExtension(thread: ThreadContext, role: Role, hooks
         o.sections.project = memory.project ?? "";
         const rules = await repoRules?.();
         if (rules) o.sections.repo_rules = rules;
-        if (memory.recall) return { message: { customType: "lyrica-coder-turn", content: `<recall>\n${memory.recall}\n</recall>`, display: false } };
       }
     });
   };

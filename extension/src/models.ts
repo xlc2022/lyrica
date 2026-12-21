@@ -2,7 +2,7 @@ import { createAssistantMessageEventStream, type Api, type AssistantMessageEvent
 import { estimateTokens, ModelRuntime, type ProviderModelConfig } from "@earendil-works/pi-coding-agent";
 import type { AgentSession } from "@earendil-works/pi-coding-agent";
 import { claudePlanProvider, PlanCredentials, planProvider } from "./plans.ts";
-import { acceptedSettings, DEFAULT_CONTEXT, replyCap, isPlan, planLimitReset, CloudModelForbidden, isRestricted, NoModel, PlanWaiting, ContextUnknown, modelName, payloadFields, withProgress, type CallContext, type Endpoint, type JobProgress, type Models, type Offering, type Pool, type Resolution, type Task } from "@lyrica/core";
+import { acceptedSettings, DEFAULT_CONTEXT, replyCap, isPlan, planLimitReset, CloudModelForbidden, isRestricted, NoModel, PlanWaiting, ContextUnknown, modelName, payloadFields, withProgress, type CallContext, type Endpoint, type JobProgress, type Models, type Offering, type Pool, type Resolution, type Task, type GpuWait } from "@lyrica/core";
 import { streamSimple as streamAnthropic } from "@earendil-works/pi-ai/api/anthropic-messages";
 import { anthropicProvider } from "@earendil-works/pi-ai/providers/anthropic";
 import { streamWithInlineThinking } from "./inline-thinking.ts";
@@ -12,6 +12,7 @@ import { reserveFor } from "./context.ts";
 import { liveFields } from "./live-call.ts";
 import { PLAN_API } from "./claude-plan/convert.ts";
 import { claudePlanModels } from "./claude-plan/index.ts";
+export type { GpuWait } from "@lyrica/core";
 
 const FREE = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 };
 
@@ -96,9 +97,6 @@ export function startsMidThought(o: Offering | undefined, level: string | undefi
  */
 /** How long a model host's request may take to start its answer: its 15 minutes for the GPU, then the prompt's read. */
 export const HOST_ANSWER_MS = 30 * 60_000;
-
-/** A chat request waiting for a model host's GPU: what holds it (`busyWith`, in plain words), or its model loading. */
-export interface GpuWait { busyWith?: string; loading?: true }
 
 /**
  * A host's fetch whose chat requests are tagged with X-Lyrica-Job, so each waits for the GPU up to 15 minutes
