@@ -23,7 +23,7 @@ in
       # (flake.nix), which finds search.nixos.org's current indexes; nixpkgs'
       # own 2.4.3 looks only under retired ones and reports 25.11 as stable.
       default = pkgs.mcp-nixos;
-      defaultText = lib.literalExpression "mcp-nixos 3.1.1, from the flake's mcp-nixos input";
+      defaultText = lib.literalExpression "mcp-nixos 3.2.0, from the flake's mcp-nixos input";
       description = "The mcp-nixos to run.";
     };
 
