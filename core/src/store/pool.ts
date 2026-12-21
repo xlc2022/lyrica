@@ -396,6 +396,10 @@ const sleepHistoryCutoff = () => new Date(Date.now() - SLEEP_HISTORY_DAYS * 24 *
 export const INSTRUCTIONS_LIMIT = 5000;
 /** The most candidates a search scans per query for hits in its areas. */
 const SCAN = 2000;
+/** The kinds the search indexes hold, each in its own FTS5 table, with `search_rows` saying where each item's row is. */
+const INDEXED = ["line", "entry"] as const;
+type Indexed = (typeof INDEXED)[number];
+const FTS: Record<Indexed, string> = { line: "search_lines", entry: "search_entries" };
 /** The most of an item's text that is embedded. */
 const EMBED_CHARS = 1500;
 /** Rank fusion: a hit scores 1 / (RRF_K + rank) from each list it is in; a hit on both lists outranks one on either. */
@@ -642,8 +646,9 @@ export class PoolReader {
 
   /** When the user last spoke in this pool, in any thread. */
   lastUserMessage(): Date | undefined {
-    const row = this.db.prepare("SELECT max(created_at) AS at FROM entries WHERE role = 'user' AND unlogged = 0 AND text != '' AND text NOT LIKE '[Watching threads]%' AND text NOT LIKE '[Wake-up, set %' AND text NOT LIKE '[Routine, %'").get() as { at: string | null };
-    return row.at ? new Date(row.at) : undefined;
+    // Newest first by the index of the user's messages: stops at the first spoken one, where max() would read every row.
+    const row = this.db.prepare("SELECT created_at AS at FROM entries INDEXED BY entries_user_at WHERE role = 'user' AND unlogged = 0 AND text != '' AND text NOT LIKE '[Watching threads]%' AND text NOT LIKE '[Wake-up, set %' AND text NOT LIKE '[Routine, %' ORDER BY created_at DESC LIMIT 1").get() as { at: string } | undefined;
+    return row ? new Date(row.at) : undefined;
   }
 
   /**
@@ -1042,17 +1047,19 @@ export class PoolReader {
 
   /**
    * The `limit` items nearest the vector by cosine, from `model`'s vectors, at or above VECTOR_FLOOR; `score` is the similarity.
-   * With `kinds`, only those kinds compete for the places.
+   * With `kinds`, only those kinds compete for the places, and with `accept` only the items it accepts, so one scan
+   * finds `limit` that fit however many nearer ones don't.
    * From memory when the pool's vectors fit the cache (vector-cache.ts), else read whole from disk.
    */
-  nearest(model: string, values: Float32Array, limit: number, kinds?: readonly Kind[]): { id: string; kind: Kind; score: number }[] {
+  nearest(model: string, values: Float32Array, limit: number, kinds?: readonly Kind[], accept?: (id: string, kind: Kind) => boolean): { id: string; kind: Kind; score: number }[] {
     if (limit <= 0 || !values.length) return [];
     const q = unit(values);
-    const held = nearestInMemory(this.db, model, q, limit, VECTOR_FLOOR, kinds);
+    const held = nearestInMemory(this.db, model, q, limit, VECTOR_FLOOR, kinds, accept);
     if (held) return held;
     const rows = this.db.prepare("SELECT id, kind, vec FROM vectors WHERE model = ? AND vec IS NOT NULL AND (? IS NULL OR kind IN (SELECT value FROM json_each(?)))")
       .all(model, kinds ? 1 : null, JSON.stringify(kinds ?? [])) as { id: string; kind: Kind; vec: Buffer }[];
-    return exactScores(rows, q, VECTOR_FLOOR).slice(0, limit);
+    const scored = exactScores(rows, q, VECTOR_FLOOR);
+    return (accept ? scored.filter((r) => accept(r.id, r.kind)) : scored).slice(0, limit);
   }
 
   /**
@@ -1067,29 +1074,36 @@ export class PoolReader {
     const fits = (id: string, kind: Kind) => (!opts.kinds || opts.kinds.includes(kind)) && !opts.hide?.(id) && this.inAreas(id, opts.areas);
     const byWords: Hit[] = [];
     if (fts) {
-      const rows = this.db.prepare("SELECT id, kind, bm25(search) AS rank FROM search WHERE search MATCH ? ORDER BY rank LIMIT ? OFFSET ?");
-      // Out-of-area candidates are skipped before the cut; batches double, and the scan stops at SCAN candidates.
-      for (let offset = 0, size = limit * 4; ; ) {
-        const batch = rows.all(fts, size, offset) as { id: string; kind: Kind; rank: number }[];
-        for (const r of batch) {
-          if (!fits(r.id, r.kind)) continue;
-          const hit = this.hit(r.id, r.kind, words, -r.rank, opts);
-          if (hit && !byWords.some((h) => h.id === hit.id)) byWords.push(hit);
-          if (byWords.length >= limit) break;
+      // Each index ranks its own rows; asked for both, the two lists merge by score (BM25), as two pools' hits do.
+      for (const kind of INDEXED) {
+        if (opts.kinds && !opts.kinds.includes(kind)) continue;
+        const rows = this.db.prepare(`SELECT id, bm25(${FTS[kind]}) AS rank FROM ${FTS[kind]} WHERE ${FTS[kind]} MATCH ? ORDER BY rank LIMIT ? OFFSET ?`);
+        const found: Hit[] = [];
+        // Out-of-area candidates are skipped before the cut; batches double, and the scan stops at SCAN candidates.
+        for (let offset = 0, size = limit * 4; ; ) {
+          const batch = rows.all(fts, size, offset) as { id: string; rank: number }[];
+          for (const r of batch) {
+            if (!fits(r.id, kind)) continue;
+            const hit = this.hit(r.id, kind, words, -r.rank, opts);
+            if (hit && !found.some((h) => h.id === hit.id)) found.push(hit);
+            if (found.length >= limit) break;
+          }
+          offset += batch.length;
+          if (found.length >= limit || batch.length < size || offset >= SCAN) break;
+          size = Math.min(size * 2, SCAN - offset);
         }
-        offset += batch.length;
-        if (byWords.length >= limit || batch.length < size || offset >= SCAN) break;
-        size = Math.min(size * 2, SCAN - offset);
+        byWords.push(...found);
       }
+      byWords.sort((a, b) => b.score - a.score).splice(limit);
     }
     if (!opts.vector) return byWords;
     // Rank fusion: each list's ranks count, so an item found both ways rises, and one found only by meaning still comes up.
-    // Only the kinds asked for are neighbours; when the scope or `hide` leaves too few, the scan widens, up to SCAN.
+    // The scan keeps only what fits (the kinds, areas and `hide`), so nearer items that don't never take the places; it
+    // widens, up to SCAN, only when hits it kept turn out empty (a message with no words, one still in context).
     let byMeaning: Hit[] = [];
-    for (let size = Math.min(SCAN, limit * 8); ; size = Math.min(SCAN, size * 2)) {
-      const near = this.nearest(opts.vector.model, opts.vector.values, size, opts.kinds);
-      byMeaning = near.filter((n) => fits(n.id, n.kind))
-        .map((n) => this.hit(n.id, n.kind, words, n.score, opts))
+    for (let size = limit * 2; ; size = Math.min(SCAN, size * 2)) {
+      const near = this.nearest(opts.vector.model, opts.vector.values, size, opts.kinds, fits);
+      byMeaning = near.map((n) => this.hit(n.id, n.kind, words, n.score, opts))
         .filter((h, i, all): h is Hit => !!h && all.findIndex((o) => o?.id === h.id) === i).slice(0, limit);
       if (byMeaning.length >= limit || near.length < size || size >= SCAN) break;
     }
@@ -1131,7 +1145,7 @@ export class PoolReader {
   searchMessages(query: string, opts: { limit: number; before?: string; threads?: string[] }): MessageHit[] {
     const words = searchWords(query);
     if (!words.length) return [];
-    const ids = (this.db.prepare("SELECT id FROM search WHERE search MATCH ? AND kind = 'entry'")
+    const ids = (this.db.prepare("SELECT id FROM search_entries WHERE search_entries MATCH ?")
       .all(words.map((w) => `"${w}"*`).join(" ")) as { id: string }[]).map((r) => r.id);
     if (!ids.length) return [];
     const at = { thread: "substr(i.value, 3, instr(i.value, '#') - 3)", n: "CAST(substr(i.value, instr(i.value, '#') + 1) AS INTEGER)" };
@@ -1233,8 +1247,8 @@ export class PoolStore extends PoolReader {
       const matches = this.db.prepare(`SELECT id, page, project, text FROM (
         SELECT l.id, l.page, p.project, l.text,
           row_number() OVER (PARTITION BY p.project ORDER BY l.updated_at DESC, l.id) AS n
-        FROM search JOIN lines l ON l.id = search.id JOIN pages p ON p.slug = l.page JOIN threads t ON t.id = p.project
-        WHERE search MATCH ? AND search.kind = 'line' AND t.project = 1 AND t.unlogged = 0 AND (t.hidden = 0 OR ?)
+        FROM search_lines s JOIN lines l ON l.id = s.id JOIN pages p ON p.slug = l.page JOIN threads t ON t.id = p.project
+        WHERE search_lines MATCH ? AND t.project = 1 AND t.unlogged = 0 AND (t.hidden = 0 OR ?)
       ) WHERE n = 1`).all(fts, includeHidden ? 1 : 0) as { id: string; page: string; project: string; text: string }[];
       for (const m of matches) hits.set(m.project, { id: m.id, page: `p:${m.page}`, snippet: snippet(this.render(m.text), words) });
     }
@@ -1550,8 +1564,7 @@ export class PoolStore extends PoolReader {
         update.run(data, text, threadId, r.n);
         changed.push(r.n);
         const id = entryId(threadId, r.n);
-        if (text !== r.text && this.db.prepare("SELECT 1 FROM search WHERE id = ?").get(id)) {
-          this.db.prepare("DELETE FROM search WHERE id = ?").run(id);
+        if (text !== r.text && this.db.prepare("SELECT 1 FROM search_rows WHERE id = ?").get(id)) {
           this.indexEntryText(id, r.role === "toolResult" ? text.slice(0, TOOL_TEXT_LIMIT) : text);
         }
       }
@@ -1979,7 +1992,6 @@ export class PoolStore extends PoolReader {
       this.tombstone(id, author);
       this.forgetLines([id]);
       this.dropIfEmpty(`p:${row.page}`);
-      this.optimize();
     });
   }
 
@@ -1993,7 +2005,6 @@ export class PoolStore extends PoolReader {
       for (const l of lines) this.tombstone(l, author);
       this.forgetLines(lines);
       this.forgetPage(id);
-      this.optimize();
     });
   }
 
@@ -2119,7 +2130,6 @@ export class PoolStore extends PoolReader {
         else if (kind === "journal") this.forgetJournal([id]);
         else if (kind === "wake") { this.db.prepare("DELETE FROM wake").run(); this.db.prepare("DELETE FROM revisions WHERE item = 'wake'").run(); this.clearUndo(); }
       }
-      this.optimize();
     });
   }
 
@@ -2144,19 +2154,17 @@ export class PoolStore extends PoolReader {
    * A project forgotten with `children` and without `keepMemories` takes its pages; forgotten any other way, its pages
    * become memory outside projects.
    */
-  forgetThread(threadId: string, author: Author, opts: { children?: boolean; keepMemories?: boolean; optimize?: boolean } = {}): void {
+  forgetThread(threadId: string, author: Author, opts: { children?: boolean; keepMemories?: boolean } = {}): void {
     this.forgetThreads([threadId], author, opts);
   }
 
-  /** forgetThread for several threads, in one transaction, with one pass over the search rows. A thread already gone is skipped. */
-  forgetThreads(threadIds: string[], author: Author, opts: { children?: boolean; keepMemories?: boolean; optimize?: boolean } = {}): void {
+  /** forgetThread for several threads, in one transaction. A thread already gone is skipped. */
+  forgetThreads(threadIds: string[], author: Author, opts: { children?: boolean; keepMemories?: boolean } = {}): void {
     this.checkAuthor(author);
     this.tx(() => {
       const gone: string[] = [];
       for (const id of threadIds) if (this.getThread(id)) this.forgetOne(id, author, opts, gone);
-      if (gone.length) this.db.prepare("DELETE FROM search WHERE kind = 'entry' AND substr(id, 3, instr(id, '#') - 3) IN (SELECT value FROM json_each(?))").run(JSON.stringify(gone));
       if (!opts.keepMemories && gone.length) this.forgetCiting(gone.map((t) => `t:${t}`), gone);
-      if (opts.optimize !== false) this.optimize();
     });
   }
 
@@ -2193,6 +2201,8 @@ export class PoolStore extends PoolReader {
     this.db.prepare("UPDATE threads SET parent = NULL, child = 0 WHERE parent = ? AND subagent = 0").run(threadId);
     if (keep) this.db.prepare("INSERT OR REPLACE INTO tombstones (id, kind, sources, deleted_by, deleted_at) VALUES (?, 'thread', '[]', ?, ?)").run(`t:${threadId}`, author, now());
     // Entry IDs are `e:<thread>#<n>`, and '$' sorts right after '#': a range the primary key finds, where LIKE reads every row.
+    const ids = (this.db.prepare("SELECT id FROM search_rows WHERE id >= ? AND id < ?").all(`e:${threadId}#`, `e:${threadId}$`) as { id: string }[]).map((r) => r.id);
+    this.unindex(ids);
     this.db.prepare("DELETE FROM vectors WHERE id >= ? AND id < ?").run(`e:${threadId}#`, `e:${threadId}$`);
     this.db.prepare("DELETE FROM entries WHERE thread = ?").run(threadId);
     this.db.prepare("DELETE FROM wakeups WHERE thread = ?").run(threadId);
@@ -2212,17 +2222,16 @@ export class PoolStore extends PoolReader {
     this.mustThread(threadId);
     return this.questionChange(threadId, () => this.tx(() => {
       const subagents = this.subagentsSince(threadId, fromN);
-      if (subagents.length) this.forgetThreads(subagents, author, { optimize: false });
+      if (subagents.length) this.forgetThreads(subagents, author);
       const rows = this.db.prepare("SELECT n, pinned FROM entries WHERE thread = ? AND n >= ? ORDER BY n").all(threadId, fromN) as { n: number; pinned: number }[];
-      if (!rows.length) { this.optimize(); return { removed: 0, pins: 0, subagents }; }
+      if (!rows.length) return { removed: 0, pins: 0, subagents };
       const removed = rows.map((r) => entryId(threadId, r.n));
       const copied = new Set((this.db.prepare("SELECT DISTINCT orig FROM entries WHERE orig IN (SELECT value FROM json_each(?))")
         .all(JSON.stringify(removed)) as { orig: string }[]).map((r) => r.orig));
       const went = removed.filter((id) => !copied.has(id));
       this.forgetCiting(went, []);
-      const gone = JSON.stringify(went);
-      this.db.prepare("DELETE FROM search WHERE kind = 'entry' AND id IN (SELECT value FROM json_each(?))").run(gone);
-      this.db.prepare("DELETE FROM vectors WHERE id IN (SELECT value FROM json_each(?))").run(gone);
+      this.unindex(went);
+      this.db.prepare("DELETE FROM vectors WHERE id IN (SELECT value FROM json_each(?))").run(JSON.stringify(went));
       this.db.prepare("DELETE FROM questions WHERE thread = ? AND n >= ?").run(threadId, fromN);
       // What the removed turns' commands printed and the artifact versions they published go with them.
       const since = (this.db.prepare("SELECT created_at FROM entries WHERE thread = ? AND n = ?").get(threadId, rows[0]!.n) as { created_at: string }).created_at;
@@ -2230,7 +2239,6 @@ export class PoolStore extends PoolReader {
       this.artifacts.forgetSince(threadId, since);
       this.db.prepare("DELETE FROM entries WHERE thread = ? AND n >= ?").run(threadId, fromN);
       this.db.prepare("UPDATE threads SET cut = max(cut, ?) WHERE id = ?").run(rows.at(-1)!.n, threadId);
-      this.optimize();
       return { removed: rows.length, pins: rows.filter((r) => r.pinned).length, subagents };
     }));
   }
@@ -2259,7 +2267,8 @@ export class PoolStore extends PoolReader {
 
   private dropLine(id: string): void {
     this.db.prepare("DELETE FROM lines WHERE id = ?").run(id);
-    for (const sql of ["DELETE FROM revisions WHERE item = ?", "DELETE FROM citations WHERE src = ?", "DELETE FROM search WHERE id = ?", "DELETE FROM vectors WHERE id = ?", "DELETE FROM recalls WHERE id = ?"]) this.db.prepare(sql).run(id);
+    this.unindex([id]);
+    for (const sql of ["DELETE FROM revisions WHERE item = ?", "DELETE FROM citations WHERE src = ?", "DELETE FROM vectors WHERE id = ?", "DELETE FROM recalls WHERE id = ?"]) this.db.prepare(sql).run(id);
   }
 
   /** A page with no lines left, no words of a user (its title or summary) and no instructions goes, as its lines did. */
@@ -2290,7 +2299,7 @@ export class PoolStore extends PoolReader {
     for (const id of ids) {
       this.db.prepare("DELETE FROM journal WHERE id = ?").run(id);
       this.db.prepare("DELETE FROM dream_reads WHERE journal = ?").run(id);
-      for (const sql of ["DELETE FROM revisions WHERE item = ?", "DELETE FROM citations WHERE src = ?", "DELETE FROM search WHERE id = ?", "DELETE FROM vectors WHERE id = ?"]) this.db.prepare(sql).run(id);
+      for (const sql of ["DELETE FROM revisions WHERE item = ?", "DELETE FROM citations WHERE src = ?"]) this.db.prepare(sql).run(id);
     }
     if (ids.length) this.clearUndo();
   }
@@ -2299,7 +2308,7 @@ export class PoolStore extends PoolReader {
   forgetDreams(ids: string[], author: Author): number {
     this.checkAuthor(author);
     const there = ids.filter((id) => kindOf(id) === "journal" && this.load(id));
-    if (there.length) this.tx(() => { this.forgetJournal(there); this.optimize(); });
+    if (there.length) this.tx(() => this.forgetJournal(there));
     return there.length;
   }
 
@@ -2506,7 +2515,6 @@ export class PoolStore extends PoolReader {
       }
       this.db.prepare("UPDATE sleep_items SET dismissed = 1 WHERE run = ?").run(runId);
       this.db.prepare("UPDATE sleep_runs SET status = 'skipped', skip_reason = 'undone', undo = NULL WHERE id = ?").run(runId);
-      this.optimize();
     });
     return { removed, restored };
   }
@@ -2670,15 +2678,31 @@ export class PoolStore extends PoolReader {
   }
 
   private indexEntryText(id: string, text: string): void {
-    this.db.prepare("INSERT INTO search (id, kind, text) VALUES (?, 'entry', ?)").run(id, indexText(text));
+    this.indexRow(id, "entry", indexText(text));
+  }
+
+  /** A line's search row, with its page's title, so a search for the subject finds it. */
+  private indexLine(id: string, text: string, title: string): void {
+    this.indexRow(id, "line", indexText(`${title}: ${text}`));
+  }
+
+  /** An item's row in its index, in place of any it had; a vector it had goes, so the embedder makes one from the new text. */
+  private indexRow(id: string, kind: Indexed, text: string): void {
+    this.unindex([id]);
+    const row = this.db.prepare(`INSERT INTO ${FTS[kind]} (id, text) VALUES (?, ?)`).run(id, text).lastInsertRowid;
+    this.db.prepare("INSERT INTO search_rows (id, kind, row) VALUES (?, ?, ?)").run(id, kind, row);
     this.db.prepare("DELETE FROM vectors WHERE id = ?").run(id);
   }
 
-  /** A line's search row, with its page's title, so a search for the subject finds it; a vector it had goes, so the embedder makes one from the new text. */
-  private indexLine(id: string, text: string, title: string): void {
-    this.db.prepare("DELETE FROM search WHERE id = ?").run(id);
-    this.db.prepare("INSERT INTO search (id, kind, text) VALUES (?, 'line', ?)").run(id, indexText(`${title}: ${text}`));
-    this.db.prepare("DELETE FROM vectors WHERE id = ?").run(id);
+  /** Takes items out of the search indexes, each by its row: a point delete, whose words secure-delete removes at once. */
+  private unindex(ids: readonly string[]): void {
+    const find = this.db.prepare("SELECT kind, row FROM search_rows WHERE id = ?");
+    for (const id of ids) {
+      const r = find.get(id) as { kind: Indexed; row: number } | undefined;
+      if (!r) continue;
+      this.db.prepare(`DELETE FROM ${FTS[r.kind]} WHERE rowid = ?`).run(r.row);
+      this.db.prepare("DELETE FROM search_rows WHERE id = ?").run(id);
+    }
   }
 
   /**
@@ -2740,16 +2764,18 @@ export class PoolStore extends PoolReader {
    * the item hasn't changed meanwhile.
    */
   unembedded(model: string, limit: number, excludeThreads: string[] = []): { id: string; kind: Kind; text: string; seen: string; row: number }[] {
-    // json_each has an `id` column of its own, so the index's is named.
-    const rows = this.db.prepare(`SELECT s.rowid AS row, s.id, s.kind, s.text FROM search s WHERE s.id NOT IN (SELECT id FROM vectors WHERE model = @model)
-      AND s.id NOT LIKE 'e:sleep/%' AND NOT EXISTS (SELECT 1 FROM json_each(@threads) t WHERE s.id LIKE 'e:' || t.value || '#%')
-      AND NOT (s.kind = 'line' AND EXISTS (SELECT 1 FROM citations c, json_each(@threads) t WHERE c.src = s.id AND (c.dst LIKE 'e:' || t.value || '#%' OR c.dst = 't:' || t.value))) LIMIT @limit`)
-      .all({ model, threads: JSON.stringify(excludeThreads), limit }) as { row: number; id: string; kind: Kind; text: string }[];
+    // What waits is read by `search_rows`' model index (none yet, or another model's), not by reading every row. Three
+    // ranges, as SQLite takes `!=` on an index only spelt so. json_each has an `id` column of its own, so the index's is named.
+    const rows = this.db.prepare(`SELECT m.id, m.kind, m.row FROM search_rows m WHERE (m.model IS NULL OR m.model < @model OR m.model > @model)
+      AND NOT EXISTS (SELECT 1 FROM json_each(@threads) t WHERE m.id LIKE 'e:' || t.value || '#%')
+      AND NOT (m.kind = 'line' AND EXISTS (SELECT 1 FROM citations c, json_each(@threads) t WHERE c.src = m.id AND (c.dst LIKE 'e:' || t.value || '#%' OR c.dst = 't:' || t.value))) LIMIT @limit`)
+      .all({ model, threads: JSON.stringify(excludeThreads), limit }) as { id: string; kind: Indexed; row: number }[];
     return rows.map((r) => {
-      if (r.kind !== "entry") return { id: r.id, kind: r.kind, text: r.text.slice(0, EMBED_CHARS), seen: r.text, row: r.row };
+      const seen = (this.db.prepare(`SELECT text FROM ${FTS[r.kind]} WHERE rowid = ?`).get(r.row) as { text: string }).text;
+      if (r.kind !== "entry") return { id: r.id, kind: r.kind, text: seen.slice(0, EMBED_CHARS), seen, row: r.row };
       const [entry] = this.entryWindow(r.id, 0);
       const said = entry && ENTRY_ORIGIN[entry.role] ? this.saidText(r.id) : "";
-      return { id: r.id, kind: r.kind, text: said.trim().slice(0, EMBED_CHARS), seen: r.text, row: r.row };
+      return { id: r.id, kind: r.kind, text: said.trim().slice(0, EMBED_CHARS), seen, row: r.row };
     });
   }
 
@@ -2761,12 +2787,16 @@ export class PoolStore extends PoolReader {
    */
   putVectors(model: string, rows: { id: string; kind: Kind; vec?: Float32Array; refused?: boolean; seen?: string; row?: number }[]): void {
     const put = this.db.prepare("INSERT OR REPLACE INTO vectors (id, kind, model, vec, refused) VALUES (?, ?, ?, ?, ?)");
-    const current = this.db.prepare("SELECT 1 FROM search WHERE rowid = ? AND id = ? AND text = ?");
+    const done = this.db.prepare("UPDATE search_rows SET model = ? WHERE id = ?");
+    const current = (r: { id: string; kind: Kind; seen: string; row?: number }) => (r.kind === "line" || r.kind === "entry")
+      && !!this.db.prepare(`SELECT 1 FROM search_rows m JOIN ${FTS[r.kind]} s ON s.rowid = m.row WHERE m.id = ? AND m.row = ? AND s.id = m.id AND s.text = ?`).get(r.id, r.row ?? -1, r.seen);
     this.db.transaction(() => {
+      // Another model's rows go; `search_rows` still names that model, so what they were for waits for this one.
       this.db.prepare("DELETE FROM vectors WHERE model != ?").run(model);
       for (const r of rows) {
-        if (r.seen !== undefined && !current.get(r.row ?? -1, r.id, r.seen)) continue;
+        if (r.seen !== undefined && !current({ ...r, seen: r.seen })) continue;
         put.run(r.id, r.kind, model, r.vec ? Buffer.from(r.vec.buffer, r.vec.byteOffset, r.vec.byteLength) : null, r.refused ? 1 : 0);
+        done.run(model, r.id);
       }
     })();
   }
@@ -2777,14 +2807,9 @@ export class PoolStore extends PoolReader {
    * local-only thread waiting for a local model counts as left.
    */
   vectorCount(model: string): { done: number; refused: number; left: number } {
-    const { done, refused } = this.db.prepare("SELECT count(*) AS done, coalesce(sum(refused), 0) AS refused FROM vectors WHERE model = ? AND id NOT LIKE 'e:sleep/%'").get(model) as { done: number; refused: number };
-    const total = (this.db.prepare("SELECT count(*) AS n FROM search WHERE id NOT LIKE 'e:sleep/%'").get() as { n: number }).n;
+    const { done, refused } = this.db.prepare("SELECT count(*) AS done, coalesce(sum(refused), 0) AS refused FROM vectors WHERE model = ?").get(model) as { done: number; refused: number };
+    const total = (this.db.prepare("SELECT count(*) AS n FROM search_rows").get() as { n: number }).n;
     return { done, refused, left: Math.max(0, total - done) };
-  }
-
-  /** Merges old segments so deleted text doesn't linger in the index. */
-  private optimize(): void {
-    this.db.prepare("INSERT INTO search (search) VALUES ('optimize')").run();
   }
 
   private checkAuthor(author: Author): void {
