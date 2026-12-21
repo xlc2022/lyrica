@@ -4,7 +4,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
-  callArgs, cleanOutput, discardingGit, discardsKnown, machineSetup, machineSudo, removedFolders, generateSshKey, maskKeys, RemoteMissing, suspectCommand, Users, writtenFiles, Workspace,
+  callArgs, cleanOutput, discardingGit, discardsKnown, generatedRemovals, machineSetup, machineSudo, removedFolders, generateSshKey, maskKeys, RemoteMissing, suspectCommand, Users, writtenFiles, Workspace,
   type NewMachine, type SshSession, type SshTransport,
 } from "../src/index.ts";
 import { freshKeyring, profile } from "./helpers.ts";
@@ -387,6 +387,20 @@ describe("suspect commands", () => {
     expect(removedFolders("cd repos; rm -r -f -- lyrica /work/old")).toEqual(["repos/lyrica", "/work/old"]);
     expect(removedFolders("rm --recursive --force build")).toEqual(["build"]);
     for (const c of ["rm notes.txt", "rm -f a b", "rm -rf $DIR", "git rm -r src"]) expect(removedFolders(c), c).toEqual([]);
+  });
+  it("name the build output a line deletes, only when nothing else on it is suspect and its folders are sure", () => {
+    expect(generatedRemovals("rm -rf node_modules dist && npm ci")).toEqual(["node_modules", "dist"]);
+    expect(generatedRemovals("cd /workspace/lyrica && rm -rf -- web/dist test-results local/target/")).toEqual(["/workspace/lyrica/web/dist", "/workspace/lyrica/test-results", "/workspace/lyrica/local/target/"]);
+    expect(generatedRemovals("cd web && rm -r node_modules 2>&1")).toEqual(["web/node_modules"]);
+    expect(generatedRemovals("rm -rf dist >/dev/null 2> log")).toEqual(["dist"]);
+    // Brace expansion is read as the shell expands it.
+    expect(generatedRemovals("rm -rf {dist,build}")).toEqual(["dist", "build"]);
+    for (const c of [
+      "ls", "rm -f dist", "rm -rf src", "rm -rf node_modules src", "rm -rf $OUT/dist", "rm -rf ~/node_modules", "rm -rf */node_modules",
+      "sudo rm -rf dist", "X=1 rm -rf dist", "xargs rm -rf dist", "npm run build && rm -rf dist", "rm -rf dist && git push --force",
+      "cd $D && rm -rf dist", "cd web; rm -rf dist", "cd web || rm -rf dist", "(cd web && rm -rf dist)", "cd web && rm -rf dist &", "cd a && pushd b && popd && rm -rf dist",
+      "CDPATH=/x cd web && rm -rf dist", "cd web | rm -rf dist", "rm -rf dist; bash clean.sh; rm -rf build",
+    ]) expect(generatedRemovals(c), c).toBeUndefined();
   });
   it("catch the commands on the list however they're written", () => {
     for (const c of ["rm -rf /", "sudo rm -rf --no-preserve-root /", "rm -rf /*", "rm -rf ~", "rm -rf ~/", "rm -fr $HOME", "rm -r /home/ada", "rm -rf /etc/",
