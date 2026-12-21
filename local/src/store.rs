@@ -85,15 +85,36 @@ fn random_id() -> String {
     b.iter().map(|x| format!("{x:02x}")).collect()
 }
 
+/// Opens a new file only its owner can read (0600), whatever the umask:
+/// the store's files, and plain copies the app writes out.
+pub fn create_private(dir: &Dir, name: impl AsRef<std::path::Path>) -> std::io::Result<cap_std::fs::File> {
+    use cap_std::fs::OpenOptionsExt;
+    dir.open_with(name, cap_std::fs::OpenOptions::new().write(true).create(true).truncate(true).mode(0o600))
+}
+
+/// Makes `name` in `dir` a folder only its owner can open (0700), or
+/// tightens it if it is there already.
+fn private_dir(dir: &Dir, name: &str) -> Result<()> {
+    use cap_std::fs::{DirBuilderExt, PermissionsExt};
+    if dir.exists(name) {
+        dir.set_permissions(name, cap_std::fs::Permissions::from_mode(0o700))?;
+    } else {
+        dir.create_dir_with(name, cap_std::fs::DirBuilder::new().mode(0o700))?;
+    }
+    Ok(())
+}
+
 /// Writes `bytes` as `name` in `dir` through a temporary name and a rename,
-/// so a crash leaves the old file or the new one.
+/// so a crash leaves the old file or the new one; the folder is synced so
+/// the rename itself survives a power cut.
 fn write_atomic(dir: &Dir, name: &str, bytes: &[u8]) -> Result<()> {
     let tmp = format!("{name}.{}.tmp", random_id());
-    let mut f = dir.create(&tmp)?;
+    let mut f = create_private(dir, &tmp)?;
     f.write_all(bytes)?;
     f.sync_all()?;
     drop(f);
     dir.rename(&tmp, dir, name)?;
+    dir.open(".")?.sync_all()?;
     Ok(())
 }
 
@@ -107,14 +128,13 @@ impl Vault {
     /// `.lyrica-local` inside `folder`, made if missing.
     pub fn folder(folder: &std::path::Path) -> Result<Dir> {
         let parent = Dir::open_ambient_dir(folder, ambient_authority()).context("The app's folder can't be opened.")?;
-        if !parent.exists(STORE_DIR) {
-            parent.create_dir(STORE_DIR)?;
-        }
+        // Only the user may open the store: not even its size, file count
+        // or times show to another account (a store made before this is
+        // tightened here).
+        private_dir(&parent, STORE_DIR)?;
         let dir = parent.open_dir(STORE_DIR)?;
         for sub in ["chats", "files"] {
-            if !dir.exists(sub) {
-                dir.create_dir(sub)?;
-            }
+            private_dir(&dir, sub)?;
         }
         Ok(dir)
     }
@@ -202,7 +222,10 @@ impl Vault {
         let seq = self.read_chat_raw(id)?.len();
         let plain = Zeroizing::new(serde_json::to_vec(record)?);
         let sealed = seal(&self.key, &format!("chat:{id}:{seq}"), &plain);
-        let mut f = chats.open_with(&name, cap_std::fs::OpenOptions::new().create(true).append(true))?;
+        let mut f = {
+            use cap_std::fs::OpenOptionsExt;
+            chats.open_with(&name, cap_std::fs::OpenOptions::new().create(true).append(true).mode(0o600))?
+        };
         f.write_all(&(sealed.len() as u32).to_le_bytes())?;
         f.write_all(&sealed)?;
         f.sync_data()?;
@@ -269,7 +292,7 @@ impl Vault {
         let files = self.dir.open_dir("files")?;
         let id = random_id();
         let tmp = format!("{id}.tmp");
-        let mut out = files.create(&tmp)?;
+        let mut out = create_private(&files, &tmp)?;
         let mut buf = Zeroizing::new(vec![0u8; CHUNK]);
         let (mut index, mut total) = (0u64, 0u64);
         let mut filled = read_full(&mut src, &mut buf)?;
@@ -382,6 +405,35 @@ mod tests {
     }
 
     const PASS: &str = "correct horse battery";
+
+    /// Another account on the machine can't open the store, list its
+    /// files or read their sizes, whatever the umask; an older, looser
+    /// store is tightened when it opens.
+    #[test]
+    fn only_the_user_can_open_the_store() {
+        use std::os::unix::fs::PermissionsExt;
+        let t = tempfile::tempdir().unwrap();
+        let mode = |p: &std::path::Path| std::fs::metadata(p).unwrap().permissions().mode() & 0o777;
+        std::fs::create_dir(t.path().join(STORE_DIR)).unwrap();
+        std::fs::set_permissions(t.path().join(STORE_DIR), std::fs::Permissions::from_mode(0o755)).unwrap();
+        let v = Vault::create(Vault::folder(t.path()).unwrap(), PASS).unwrap();
+        let id = Vault::new_id();
+        v.append_chat(&id, &serde_json::json!({ "text": "hi" })).unwrap();
+        v.write_state(&serde_json::json!({})).unwrap();
+        let (blob, _) = v.write_blob(&b"data"[..]).unwrap();
+        let root = t.path().join(STORE_DIR);
+        for d in [root.clone(), root.join("chats"), root.join("files")] {
+            assert_eq!(mode(&d), 0o700, "{d:?}");
+        }
+        for f in [
+            root.join("store"),
+            root.join("state"),
+            root.join("chats").join(Vault::chat_name(&id).unwrap()),
+            root.join("files").join(&blob),
+        ] {
+            assert_eq!(mode(&f), 0o600, "{f:?}");
+        }
+    }
 
     /// Regenerate and Edit cut a chat back: what is kept still opens, and
     /// what comes after it is sealed in the cut records' places.

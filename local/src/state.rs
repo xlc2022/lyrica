@@ -100,6 +100,15 @@ pub struct State {
     pub folders: std::collections::BTreeSet<String>,
 }
 
+/// The client's private key doesn't outlive the state in memory.
+impl Drop for State {
+    fn drop(&mut self) {
+        if let Some((_, key)) = &mut self.identity {
+            zeroize::Zeroize::zeroize(key);
+        }
+    }
+}
+
 pub fn now() -> u64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0)
 }
@@ -108,12 +117,23 @@ pub fn now() -> u64 {
 pub struct Store {
     pub vault: Vault,
     state: Mutex<State>,
+    /// Set by Lock: work still holding the store stops at its next step.
+    closed: std::sync::atomic::AtomicBool,
 }
 
 impl Store {
+    /// Marks the store locked, for work running off the window's thread.
+    pub fn close(&self) {
+        self.closed.store(true, std::sync::atomic::Ordering::SeqCst);
+    }
+
+    pub fn is_closed(&self) -> bool {
+        self.closed.load(std::sync::atomic::Ordering::SeqCst)
+    }
+
     pub fn open(vault: Vault) -> Result<Self> {
         let state: State = vault.read_state()?;
-        Ok(Self { vault, state: Mutex::new(state) })
+        Ok(Self { vault, state: Mutex::new(state), closed: Default::default() })
     }
 
     pub fn state(&self) -> MutexGuard<'_, State> {

@@ -79,7 +79,19 @@ dashboard shows (host/PAIRING.md), then **Models** picks a model per task.
   write only its folder, read the system's library, font, GPU and
   configuration paths, and open TCP connections only to port 7236 (the
   model hosts). Unix sockets aren't covered, which is how sound reaches
-  the desktop's sound server.
+  the desktop's sound server; it also means the app could connect to
+  any socket under `XDG_RUNTIME_DIR` (D-Bus, an SSH or GPG agent,
+  PipeWire), which the desktop needs it to reach. The app and the
+  command helper aren't dumpable (no core dumps, no ptrace or
+  `/proc/<pid>/mem` for other processes of the user), and a panic names
+  only the source line.
+- **The store** (`.lyrica-local/` and its `chats/` and `files/`) is
+  0700 and every file in it 0600, whatever the umask; a looser store is
+  tightened when it opens. A plain copy from **Export…** is 0600.
+- **Lock** wipes, besides the key, the passphrase fields, the client's
+  private key, each chat's text and the search results as they are
+  freed. Text the window's own caches drew and text put on the clipboard
+  with Copy aren't wiped.
 - **Commands**: a helper started before Landlock (a confined process
   can't mount) runs each command in new user, mount, network and PID
   namespaces: no network at all, and a root of its own on a tmpfs (the
@@ -92,11 +104,13 @@ dashboard shows (host/PAIRING.md), then **Models** picks a model per task.
   come back into the store; nothing else does. **Run approval** (Ask or
   Allow) decides whether each command waits for a click.
 - **Dropped files**: files dropped on the window from inside the folder
-  are read by the app. Files from outside it are read by the same
+  are read by the app (links skipped, the same caps as below, never the
+  store's own folder). Files from outside it are read by the same
   helper, which isn't confined, so its own rule decides what it reads
   (`src/dropped.rs`): only under the home folder, `/media`, `/mnt`,
   `/run/media` or `/tmp` once links are resolved, nothing whose path has
-  a hidden part (so not `~/.ssh` or `~/.config`), regular files only,
+  a hidden part (so not `~/.ssh` or `~/.config`), only the user's own
+  files under `/tmp`, regular files only,
   links inside a dropped folder never followed, at most 1,000 files and
   2 GiB a drop. The checked path is opened once with no link allowed
   anywhere on it (`openat2`, `RESOLVE_NO_SYMLINKS`), and everything after
@@ -145,9 +159,14 @@ The host asks llama.cpp to erase the slots of the models that served the
 client and asks Headless Koharu to drop its scans. The models stay loaded.
 The client ignores a 404 response from a host without this route.
 
-The request cannot remove copies in llama.cpp's RAM prompt cache or a
-vLLM prefix cache. The picker warns about vLLM retention in the tooltip
-and below a selected vLLM model in the chat header and Settings. See [host data](../docs/guides/local-client.md#host-data)
+Lock and Quit first stop every reply, Images job and Translate job (and
+wait for each to let go of its connection), then ask every host at once,
+all within 3 seconds, so nothing new reaches a host after it forgets.
+
+The request cannot remove copies in llama.cpp's RAM prompt cache or the
+prefix cache of a vLLM or Maya model (Maya runs as vLLM does, with no
+erase). The picker warns about this in the tooltip and below a selected
+vLLM or Maya model in the chat header and Settings. See [host data](../docs/guides/local-client.md#host-data)
 for the limits of cleanup.
 
 ## Inside

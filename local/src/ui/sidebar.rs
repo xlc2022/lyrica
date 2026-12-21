@@ -50,6 +50,13 @@ pub struct Hit {
     pub more: usize,
 }
 
+impl Drop for Hit {
+    fn drop(&mut self) {
+        use zeroize::Zeroize;
+        self.lines.iter_mut().for_each(|(l, _)| l.zeroize());
+    }
+}
+
 /// The messages of `chats` that hold `query`, ignoring case, newest chat first.
 pub fn find(store: &Store, chats: &[ChatMeta], query: &str) -> Vec<Hit> {
     let q = query.trim().to_lowercase();
@@ -58,6 +65,9 @@ pub fn find(store: &Store, chats: &[ChatMeta], query: &str) -> Vec<Hit> {
     }
     let mut out = Vec::new();
     for meta in chats {
+        if store.is_closed() {
+            return vec![];
+        }
         let Ok(records) = store.vault.read_chat::<Record>(&meta.id) else { continue };
         let mut lines = Vec::new();
         let mut count = 0;
@@ -277,6 +287,8 @@ fn close_search(s: &mut Session) {
     s.sidebar.open = false;
     s.sidebar.query.clear();
     s.sidebar.typed = None;
+    s.sidebar.asked.clear();
+    s.sidebar.hits.clear();
 }
 
 pub fn found(s: &mut Session, query: String, hits: Vec<Hit>) {
