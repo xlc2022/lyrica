@@ -306,9 +306,11 @@ Each active thread is one Pi session from `openThreadSession`, with
 - **Context status line.** Each turn's context message carries one line of
   numbers in `<context>`, such as
   `Context 64% of 32k · 6.6k free · 38 tok/s · 2.1k tok/s prompt · 3.4M tokens used in this thread`.
-  The tokens are what the thread's Tokens popover counts. A session's first
-  turn (a new thread, or one whose idle session closed) has no measurement,
-  so its line is only the tokens, when there are any. The line is taken as
+  The tokens are what the thread's Tokens popover counts. The line appears
+  only once the context is 60% full (`STATUS_FROM`), or from the edge of the
+  first warning below when that comes earlier, and never before the
+  session's first measurement (a new thread, or one whose idle session
+  closed); below that the turn carries no `<context>`. The line is taken as
   the turn starts; for the count at a later moment, each sandbox command
   has it in `LYRICA_TOKENS_USED` (docs/workspace.md). Free is
   what's left before Pi's own compaction. A second line tells the agent to finish
@@ -474,7 +476,7 @@ Each active thread is one Pi session from `openThreadSession`, with
   Its files go at once while the home is mounted (`forgetThreadFiles`,
   daemon/src/sweep.ts): the change records of what its calls did and their
   snapshots (the records go even when it isn't, and the snapshots at the next sweep), its folder under `threads/`, its lasting `/tmp`, its own `/shared/<id>/`, its Claude plan transcripts and pointers and its browser profile,
-  removed without holding up `lyricad`. The nightly sweep, or Sweep orphan data in Settings → Reset, takes any folder
+  removed on a worker thread ([Removing folders](#removing-folders)). The nightly sweep, or Sweep orphan data in Settings → Reset, takes any folder
   left behind. While the delete runs, `GET …/deleting` says which step it is on (stopping its work, its messages
   and memories, its files) for the delete dialog, and a second delete of it is refused.
 - **Child threads** (`ChildThreads`, [delegation.md](delegation.md#child-threads)):
@@ -1432,10 +1434,18 @@ drafted against: if the file has changed since, approving it needs
 Vectors for recall by meaning (docs/memory.md, "Recall by meaning") are
 made in the background by `Embedder` (`daemon/src/embedder.ts`) on the
 20-second tick: for each unlocked user and each pool, it resolves the
-pool's Embeddings model (`models.embeddingModel`, a private pool's context
-being local-only), takes up to `EMBED_BATCH` (32) indexed items without a
-vector from it, embeds them in one call through `models.embed`, and stores
-them with `putVectors`, which also drops any other model's rows. An item
+pool's Embeddings model (`models.embeddingModel(ctx, { evenIfDown: true })`,
+a private pool's context being local-only), takes up to `EMBED_BATCH` (32)
+indexed items without a vector from it, embeds them in one call through
+`models.embed` with `only` set to that model, and stores them with
+`putVectors`, which also drops any other model's rows. The batch goes to
+that model alone, with no fallback: a local model's batch can hold a
+local-only thread's words, which a cloud model later in the list must
+never get, and one index holds one model's vectors, so an answer from a
+fallback would replace the whole index during a short outage. The model
+counts even while its machine is marked down, and a pass that can't reach
+it stores nothing and rests. To move the index to another model, change
+the Embeddings list. An item
 deleted or rewritten while the model worked gets no vector (each row carries
 the index text it was read with), and the next pass embeds its new text. An item
 with no spoken words (a tool result) is marked skipped without a call, and
@@ -1489,8 +1499,9 @@ is recorded as a call and only counts are logged.
   `POST …/sleep/:pool/runs/:runId/undo` undoes it and returns the detail, and
   answers `409` in the store's words, or while sleep runs for that user.
   `GET …/sleep/events` streams `queued`, `started`, `phase`, `finished` and `thread`.
-  Runs go one at a time, across pools and users: a pool asked to sleep behind
-  another run is in the overview's `waiting` until its run begins, and a
+  The runs of one user go one at a time, and different users sleep side by
+  side: a pool asked to sleep behind its user's other pool is in the
+  overview's `waiting` until its run begins, and a
   `POST …/sleep/:pool` for a pool already waiting or sleeping answers
   `started` and adds no run.
 
@@ -1549,7 +1560,9 @@ server's (`/api/u/:userId/admin/settings/…`, administrators).
   mode. Web search's Mullvad configuration is applied as the page's own
   save does.
 - The file and the passphrase are held in memory only, and neither is
-  logged. One import per user, and one of the server's, runs at a time
+  logged. It is packed and unpacked on libuv's threadpool (`zlib.gzip`,
+  `zlib.gunzip`), never on `lyricad`'s one thread: a file at the limits
+  (24 MiB packed, 96 MiB unpacked) takes about 0.13 s to unpack. One import per user, and one of the server's, runs at a time
   (409), and none while an update drains.
 
 ## Wiping memory
@@ -1581,7 +1594,7 @@ deletes every user's threads and memories in both pools (DESIGN.md,
   by git first, branches kept), the Claude plan's transcripts, pointers
   and `tmp` (its sign-in stays), lasting `/tmp`,
   browser profile (cookies, logins, downloads), snapshot and pool Nix store
-  (`emptyHome`). Whatever is
+  (`emptyHome`, on a worker thread: [Removing folders](#removing-folders)). Whatever is
   left finishes at the user's next unlock, in `keyAvailable`, before
   scheduled turns load; the home part then runs the nightly sweep, so
   threads made since keep their folders. Nobody is logged out, and it logs
@@ -1604,6 +1617,24 @@ deletes every user's threads and memories in both pools (DESIGN.md,
   pools, the `thread_shares` rows they sent or were sent and the persona
   suggestions they sent, and marks only them. New turns are still refused
   for everyone while the call runs.
+
+## Removing folders
+
+A thread's folder can hold installed packages or a Nix store: hundreds of
+thousands of files. `removeTrees` (core/src/remove-tree.ts) removes folder
+trees on a worker thread, so `lyricad`'s one thread keeps answering
+requests. Neither `rmSync` nor `fs/promises` `rm` can do that: on Node
+22.23, 100,000 small files held the event loop for 0.7 s with either one,
+and for 4 ms with the worker. Its removal is `rmSync`'s: a symlink is
+removed, never followed, and a missing path is no error. With `writable`
+it first gives read-only folders their owner's write permission back (a
+Nix store). Everything that removes a thread's or a user's folders uses
+it: forgetting a thread (`forgetThreadFiles`), the nightly sweep, a
+memory wipe (`emptyHome`), deleting a user (`removeUserFiles`), a failed
+import's folder, a thread's lasting `/tmp` and a locked user's tmpfs
+folder. Installed packages, download caches and Nix garbage are removed
+in a sandbox, a process of their own ([workspace.md](workspace.md),
+"Dependencies").
 
 ## Deleting a user
 
@@ -1634,8 +1665,8 @@ checked on the login limiter like **Change password…**; without
   the `wipe.pending` and `wipe.home` marks; it adds them to
   `delete.pending`. Their folder is unreadable from here, since no copy of
   the key is left. `Keyring.dropSavedKey` removes a saved key, and
-  `finishDeletes` removes `users/<id>/` (pools, user.db, `home.crypt`) and
-  clears the mark. A folder that couldn't go (a busy mount, a crash) is
+  `finishDeletes` removes `users/<id>/` (pools, user.db, `home.crypt`) on a
+  worker thread ([Removing folders](#removing-folders)) and clears the mark. A folder that couldn't go (a busy mount, a crash) is
   removed at the next unlock, before saved keys load. It logs one line
   without the user's name.
 - Threads they shared that another user already accepted are that user's

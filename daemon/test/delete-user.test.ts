@@ -46,9 +46,8 @@ describe("deleting a user", () => {
     expect((await sam.put(`${su}/me/credentials`, { save: true })).status).toBe(200);
     d.keyring.self().prepare("INSERT INTO user_links (a, b) VALUES (?, ?)").run(...[rt.ada.id, rt.sam.id].sort());
     // Sam sends on a persona suggestion, as PersonaProposals.send does from a draft in their user.db.
-    const db = d.services!.users.openUserDb(rt.sam.id);
+    const db = d.services!.users.userDb(rt.sam.id);
     const draft = Number(db.prepare("INSERT INTO persona_drafts (path, text, original, reason, author, base, created_at) VALUES ('soul.md', 'x', 'x', 'y', 'lyrica', 0, ?)").run(new Date().toISOString()).lastInsertRowid);
-    db.close();
     d.services!.proposals.send(rt.sam.id, draft);
     // Sam set someone's password once (only an administrator can; the column is all that matters here).
     d.keyring.self().prepare("UPDATE users SET password_set_by = ?, password_set_at = ? WHERE id = ?").run(rt.sam.id, "2026-10-26T00:00:00Z", rt.ada.id);

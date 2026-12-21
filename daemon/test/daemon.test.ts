@@ -1,6 +1,7 @@
 import { existsSync, mkdirSync, writeFileSync, statSync } from "node:fs";
 import { spawn } from "node:child_process";
 import { connect, createServer, type AddressInfo } from "node:net";
+import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import { fakeHost } from "../../core/test/fake-host.ts";
 import { fakeOpenAI } from "../../core/test/fake-openai.ts";
@@ -50,6 +51,23 @@ describe("lyricad, locked", () => {
       expect(out.trim().split("\n").at(-1)).toBe("answered");
     }
   }, 40_000);
+
+  it("keeps running when a web file can't be read, and answers HEAD without a body", async () => {
+    const rt = await runtime();
+    const web = join(rt.home, "web");
+    mkdirSync(web);
+    writeFileSync(join(web, "index.html"), "<!doctype html>");
+    // A socket passes the existence check but can't be opened, as a file swapped out by an update can't.
+    const sock = createServer();
+    await new Promise<void>((resolve) => sock.listen(join(web, "app.js"), resolve));
+    const { base } = await daemon(rt, { webDir: web });
+    await expect(fetch(`${base}/app.js`).then((r) => r.text())).rejects.toThrow();
+    const head = await fetch(`${base}/`, { method: "HEAD" });
+    expect(head.status).toBe(200);
+    expect(await head.text()).toBe("");
+    expect((await fetch(`${base}/api/state`)).status).toBe(200);
+    sock.close();
+  });
 
   it("starts unlocked, with users' keys, from saved credentials", async () => {
     const rt = await runtime();

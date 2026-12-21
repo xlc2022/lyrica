@@ -57,32 +57,39 @@ export function sleepInstruction(phase: SleepPhase, c: { view: PoolView; scope: 
     const changed = m.changed.filter(inScope);
     const whole = new Set<string>();
     let room = PAGES_SHOWN;
-    const pages = changed.flatMap((id) => {
+    const render = (id: string) => {
       const page = own.get(id);
-      if (!page?.lines) return [];
+      if (!page?.lines) return undefined;
       const size = pageText(page.lines).length;
-      if (size > room) return [];
+      if (size > room) return undefined;
       room -= size;
       whole.add(id);
       const cap = id === ABOUT_USER ? MEMORY_CAPS.about : MEMORY_CAPS.page;
-      return [`[${id}] "${page.title}": ${page.summary || "(no summary yet)"} (${pageText(page.lines).length} of ${cap} characters)\n`
-        + page.lines.filter((l) => shown(l.id)).map((l) => `- [${l.id}]${l.user ? ` (${user}'s)` : ""} ${l.text}`).join("\n")];
-    });
+      return `[${id}] "${page.title}": ${page.summary || "(no summary yet)"} (${size} of ${cap} characters)\n`
+        + page.lines.filter((l) => shown(l.id)).map((l) => `- [${l.id}]${l.user ? ` (${user}'s)` : ""} ${l.text}`).join("\n");
+    };
+    // The session's system prompt has no page about the user, page index or WAKE (Sleep leaves them out of Tidy's), so
+    // this instruction is the one place Tidy reads them: outside projects, the page about the user is here whole, changed or not.
+    const aboutPage = !project && shown(ABOUT_USER) ? render(ABOUT_USER) : undefined;
+    const pages = changed.filter((id) => id !== ABOUT_USER || project).flatMap((id) => render(id) ?? []);
     const rest = changed.filter((id) => !whole.has(id) && shown(id) && own.get(id)?.lines);
     if (rest.length) pages.push(`…and ${rest.map((id) => `[${id}]`).join(", ")}: open them with read_memory.`);
     const others = own.pageIndex(areas).filter((p) => !whole.has(p.id) && shown(p.id)).map((p) => `- [${p.id}] ${p.title}: ${p.summary}`);
     const chat = project ? own.getThread(project) : undefined;
     // A project chat that isn't logged keeps its title out of sleep.
     const where = project ? `the project ${chat?.title && !chat.unlogged ? `"${chat.title}" ` : ""}[t:${project}]` : "memory outside projects";
-    const about = !project && view.pool === "private" && view.reads.some((r) => r.pool === "general" && r.get(ABOUT_USER))
-      ? `Every private conversation also reads general memory's page about ${user} [general/${ABOUT_USER}]: your ${ABOUT_USER} holds only what that one doesn't say.` : "";
+    const general = !project && view.pool === "private" ? view.reads.find((r) => r.pool === "general")?.get(ABOUT_USER) : undefined;
+    const generalText = general?.lines ? pageText(general.lines) : "";
+    const about = generalText
+      ? `Every private conversation also reads general memory's page about ${user} [general/${ABOUT_USER}]: your ${ABOUT_USER} holds only what that one doesn't say. It reads:\n${generalText}` : "";
     return [
       `It's night, and you're asleep. This is Tidy, the first part of sleep, for ${where} in your ${view.pool} memory. Nobody is waiting for a reply: work with your tools, then end with a line or two on what you did.${privateNote}`,
       project ? `Everything you read and write here is this project's alone: its pages and its conversations. Nothing from outside it belongs on its pages. Its main page is [p:${projectSlug(project)}]: every thread of the project starts with it whole, so keep on it what all of them need to know, and its summary one line on what the project is, since that line is all a conversation outside the project sees of it.` : "",
       section("Conversations with something new (skim them with read_memory)", threads),
       section(`Memory ${user} changed or added (authoritative)`, edited),
+      aboutPage ? `The page about ${user}, with its lines:\n\n${aboutPage}` : "",
       pages.length ? `Pages that changed since you last slept, with their lines:\n\n${pages.join("\n\n")}` : "",
-      section("The other pages here (untouched: leave them unless a line belongs there)", others),
+      section("The other pages here, your page index (untouched: leave them unless a line belongs there)", others),
       about,
       [
         "What to do:",

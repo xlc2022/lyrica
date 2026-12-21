@@ -16,7 +16,6 @@ async function setup(wakeMs = 0) {
   const memory = new Memory(keyring, users);
   const models = new Models(keyring, users);
   const workspace = new Workspace(keyring, users, { excludePorts: [], threadTmp: "home" });
-  close.push(() => workspace.settings(user.id).close());
   const view = memory.openThreadView(user.id, "general");
   close.push(() => view.close());
   const parent = view.own.createThread({ interface: "web", project: true });
@@ -69,13 +68,12 @@ describe("child wake guards", () => {
     await s.flush();
     expect(s.wakes).toEqual([s.parent.id]);
     expect(s.notices).toHaveLength(1);
-    const db = s.users.openUserDb(s.user.id);
+    const db = s.users.userDb(s.user.id);
     expect(db.prepare("SELECT needs_you FROM child_threads WHERE thread = ?").get(s.child.id)).toEqual({ needs_you: 1 });
     s.children.setResolved(s.user.id, "general", s.child.id, true);
     expect(store.openQuestion(s.child.id)).toBeUndefined();
     expect(store.questions(s.child.id)[0]).toMatchObject({ n, answer: "withdrawn" });
     expect(db.prepare("SELECT needs_you FROM child_threads WHERE thread = ?").get(s.child.id)).toEqual({ needs_you: 0 });
-    db.close();
   });
 
   it("only the person clears an open card: another thread's message is held, and the parent can't stop or resolve it away", async () => {
@@ -90,7 +88,7 @@ describe("child wake guards", () => {
     expect(s.replies).toEqual(["You have a yes for the whole job."]);
     expect(s.sends).toEqual([]);
     expect(store.openQuestion(s.child.id)?.n).toBe(n);
-    const db = s.users.openUserDb(s.user.id);
+    const db = s.users.userDb(s.user.id);
     expect(db.prepare("SELECT needs_you FROM child_threads WHERE thread = ?").get(s.child.id)).toEqual({ needs_you: 1 });
     await expect(s.children.resolve(s.parentFrom, s.child.id, true)).rejects.toThrow(/only the person can answer it/);
     s.busy.add(s.child.id);
@@ -100,7 +98,6 @@ describe("child wake guards", () => {
     // The person answers: messages go through again.
     s.children.userWrote(s.user.id, "general", s.child.id);
     expect(db.prepare("SELECT needs_you FROM child_threads WHERE thread = ?").get(s.child.id)).toEqual({ needs_you: 0 });
-    db.close();
     expect(await s.children.message(s.parentFrom, s.child.id, "Thanks.")).toBe("started");
     // A permission card waiting holds it the same way.
     s.busy.delete(s.child.id);
@@ -112,7 +109,7 @@ describe("child wake guards", () => {
   it("a bare needsYou is attention: the project chat's reply reaches the thread, settles it, and it may then resolve it", async () => {
     const s = await setup();
     await s.children.message(s.from, "parent", "Which router? The person must say.", { needsYou: true });
-    const db = s.users.openUserDb(s.user.id);
+    const db = s.users.userDb(s.user.id);
     const waiting = () => (db.prepare("SELECT needs_you FROM child_threads WHERE thread = ?").get(s.child.id) as { needs_you: number }).needs_you;
     expect(waiting()).toBe(1);
     // Another thread of the project reaches it too, and isn't the project chat settling its own request.
@@ -128,7 +125,6 @@ describe("child wake guards", () => {
     expect(waiting()).toBe(0);
     s.busy.delete(s.child.id);
     await expect(s.children.resolve(s.parentFrom, s.child.id, true)).resolves.toBeUndefined();
-    db.close();
   });
 
   it("a root step's card holds a thread until the person answers it", async () => {
@@ -288,9 +284,8 @@ describe("child wake guards", () => {
 
   it("a queued child that did not start before restart wakes its parent", async () => {
     const s = await setup();
-    const db = s.users.openUserDb(s.user.id);
-    try { db.prepare("UPDATE child_threads SET queued = 1 WHERE thread = ?").run(s.child.id); }
-    finally { db.close(); }
+    const db = s.users.userDb(s.user.id);
+    db.prepare("UPDATE child_threads SET queued = 1 WHERE thread = ?").run(s.child.id);
     s.children.recover(s.user.id);
     await s.flush();
     expect(s.notices[0]).toContain("didn't start");

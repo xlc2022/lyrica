@@ -86,6 +86,14 @@ the Files panel kept since the last run (`renames`; docs/workspace.md,
 - The journal is not respelled.
 - The renames are then cleared (`PoolStore.applyRenames`).
 
+A respelled line's page counts as changed, as for each other edit of a line.
+The step makes one rewriter for each set of renames, and reads only the
+lines that a rename reaches.
+
+A respelling is applied even when it makes a line longer than its cap
+(`MEMORY_CAPS.line`): a link to the old path would be wrong, and plain code
+cannot shorten a fact. The next write to that page shows Tidy the size.
+
 This step runs each time sleep runs with the key, also when the night has
 nothing else to do. The start of the run is recorded before this step.
 Thus the changes of the run list these edits, and a night that is skipped
@@ -96,7 +104,10 @@ for no other activity still opens to show them.
 Tidy is one session for each scope that has something new since the last
 sleep (`tidyScopes`): first the memory outside projects, then each project
 alone. A scope has something new when one of its conversations has new
-messages, or one of its pages or lines changed.
+messages, or the user changed one of its pages or lines. A page that only
+the agent changed is not enough. Its change came from a conversation, which
+is already new. A change by sleep is last night's Tidy: if it counted, each
+Tidy would make work for the next one.
 
 A session reads and writes only its scope. The session of a project sees
 the pages and the conversations of that project and nothing else, and the
@@ -107,10 +118,21 @@ session for the memory outside projects sees no page of a project.
 - the conversations of the scope with new messages, with the messages
   that the user pinned
 - the memory that the user changed or added, which is authoritative
+- outside projects, the page about the user, whole, with its lines,
+  changed or not; in private Tidy, also the text of the general page about
+  the user
 - the pages that changed since the last sleep, with their lines and their
-  size against the cap (whole until they come to 48,000 characters;
-  `read_memory` has the others)
+  size against the cap (whole until they come to 48,000 characters, the
+  page about the user included; `read_memory` has the others)
 - the other pages of the scope, as index lines
+
+The system prompt of a Tidy session has no WAKE, page about the user or
+page index (the `omit` option of `createLyricaExtension`). The instruction
+holds the page about the user and the page index, with the IDs of the
+lines, and WAKE is of no use to Tidy. Each turn sends the system prompt and
+the instruction again, so a copy in both would cost its size on each turn.
+The dream and Wake keep these sections in their system prompts, as a
+conversation does.
 
 **What the agent does:**
 
@@ -228,7 +250,10 @@ records how it was (`sleep_runs.undo`). An undo puts each back:
 - A line or a page that the night made goes without a tombstone. Nothing
   was forgotten deliberately, and the next sleep can write it again.
 - A line that the night merged away comes back, with its history.
-- The journal entries of the night go.
+- The journal entries of the night go. That is not a deletion by the
+  user, so the night before it stays undoable.
+- The lines of a page whose title is put back are searched under that
+  title again.
 - The respellings of the renamed-files step stay. They record real
   renames.
 - The items of the night are dismissed. A persona proposal stays, because
@@ -239,8 +264,10 @@ records how it was (`sleep_runs.undo`). An undo puts each back:
 
 **When an undo is refused.** The refusal says why.
 
-- A line or WAKE that the night changed was changed again since. The
-  refusal names it, and the person restores it from its History.
+- A line, a page's title or summary, or WAKE that the night changed was
+  changed again since. The refusal names it, and the person restores it
+  from its History. (A page's own time moves with its lines, so its title
+  and summary are judged by its newest revision.)
 - Memory was deleted after the night. The record of the run is cleared at
   each deletion by the user, so an undo can never bring deleted words
   back. The message is "Memory was deleted after that night, so it can't
@@ -308,7 +335,7 @@ administrator.
 
 | Mode | Behavior |
 |---|---|
-| `scheduled` (default) | Each night at the time of the pool (`sleep.time`, 04:00, unless the pool has its own) in the time zone of the user, when the pool has new activity. `/sleep` also operates. |
+| `scheduled` (default) | Each night at the time of the pool (`sleep.time`, 04:00, unless the pool has its own) in the time zone of the user, when the pool has new activity or the user deleted memory. `/sleep` also operates. |
 | `manual` | Operates as Monika does: the pool sleeps only on `/sleep`, which asks for confirmation, then sleeps. It opens no thread. |
 
 ## When the endpoint is offline
@@ -322,7 +349,8 @@ pool with a cheap request (for example, a list of models).
   again at the next due time. The watermark does not move, thus nothing is
   lost. The next sleep includes a longer period.
 - **Endpoint drops during the run:** phases that are already complete stay
-  complete. The other phases run next time.
+  complete, and so do the scopes of Tidy that completed. The other phases
+  run next time.
 - **Manual `/sleep` with the endpoint down:** an immediate, plain error.
 
 Sleep never falls back outside the model list of the phase. With the
@@ -363,10 +391,10 @@ Start a chat opens a new thread in that pool, where the agent starts with
 that item. All items link into the memory browser.
 
 **Sleep now.** The **Sleep now** of a pool starts its sleep immediately.
-Runs go one at a time. While a different run goes, the pool sleeps after
-it. The card of the pool then reads "Waiting for General's sleep" (or
-"Waiting for another sleep", behind a run of a different user). Its **Sleep
-now** is greyed until its run starts.
+The two pools of a user sleep one at a time. While the other pool sleeps,
+the pool sleeps after it, and its card reads "Waiting for General's sleep"
+(or Private's). Its **Sleep now** is greyed until its run starts. A run of
+a different user never holds it up.
 
 **Time.** The time of a pool defaults to the **Sleep time** of the
 administrator. Each time is in the **Time zone** of the user (Settings →
@@ -402,10 +430,13 @@ the run).
   usage left. A run that the limit of a plan stops ends partial. Each of
   them waits (`planWaits`). It runs again from the tick of `lyricad` after
   the plan resets or the user falls back (`resumeWaiting`).
-- **Queue.** Runs queue. Thus pools and users sleep one at a time. A queued
-  run is emitted as `queued` and listed by `queued(userId)` until it
-  starts. `busy(userId, pool)` says that a run is already requested or in
-  progress.
+- **Queue.** Each user has a queue. Thus the two pools of a user sleep one
+  at a time, and different users sleep side by side. One user's long night
+  never holds up another user. Where two users' phases use one model host,
+  the host queues the work for its GPUs, as it does for two conversations.
+  A queued run is emitted as `queued` and listed by `queued(userId)` until
+  it starts. `busy(userId, pool)` says that a run is already requested or
+  in progress.
 - **`check()`** says immediately what would stop a run, for `/sleep`.
 - **`stop(userId)`** (Lock, shutdown) aborts the phase and marks the run
   partial.
@@ -459,9 +490,23 @@ Phases are threads (`interface: "sleep"`, with the title `Sleep: <phase>`).
 ### Watermark and limits
 
 - **Watermark.** A run records `until` (its start). The watermark is the
-  latest `until` whose Tidy completed (each of its sessions). If Dream or
-  Wake did not complete, the next run first resumes the remaining phases of
-  that run.
+  latest `until` whose Tidy completed (each of its sessions).
+- **What the next run does** (`plan`):
+  - When something is new since the watermark, a whole night over it. A run
+    that stopped after its Tidy stays partial: the Dream and Wake of this
+    night cover its time too. Thus the new material does not wait one more
+    night behind the old run.
+  - When nothing is new and the last run stopped after its Tidy, the
+    remaining phases of that run.
+  - When only a deletion is new (a tombstone written by anyone but sleep
+    since the watermark), Tidy and Wake, with no dream. Tidy has no scope
+    and completes, so the watermark moves. Wake writes WAKE again, so WAKE
+    stops saying what went.
+- **A Tidy that stopped part way.** As each scope completes, the run records
+  it in `phases.tidy.scopes` with the time that its material ran to
+  (`until`). The next run shows that scope only what came after that time,
+  and visits it only if something is new there. Other scopes start again
+  from the watermark.
 - **Limits.** Each session has a turn limit (40), a token limit and a
   timeout (20 minutes).
 - **Token limit.** The limit applies to the input plus the output, added
@@ -481,7 +526,12 @@ Phases are threads (`interface: "sleep"`, with the title `Sleep: <phase>`).
 - A retry of an interrupted opening answers the existing last opening user
   entry. It does not append a second one.
 - **`lyricad`** runs the pools of each user at the time of each pool, in
-  the time zone of the user. A pool in manual mode is omitted. `lyricad`
+  the time zone of the user. A pool is due when a tick comes within 15
+  minutes after that time (`SLEEP_DUE_MS`), once for that time. Thus a tick
+  that a stalled event loop holds up, or a time that the clocks skip at the
+  start of summer time, still sleeps. A time changed to one more than 15
+  minutes in the past waits for the next night. A pool in manual mode is
+  omitted, and so is a pool whose run is already asked for. `lyricad`
   serves the API of the Sleep section and its event stream. It accepts
   `/sleep` typed in a thread. See [daemon.md](daemon.md#sleep).
 - The bench offers `/sleep` as a Pi command.

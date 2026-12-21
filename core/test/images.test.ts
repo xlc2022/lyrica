@@ -260,11 +260,9 @@ describe("image calls through the router (principles 1 and 2)", () => {
     expect((await s.models.image(s.ctx(), { action: "create", prompt: "A garden", tier: "quality" })).resolution.ref).toEqual(s.ref);
     s.models.setCapabilities(s.ada, fast.offeringId, { useFor: "both", edit: false });
     expect(s.models.offering(s.ada.id, fast.offeringId)!.offering).toMatchObject({ useFor: "both", image: true, edit: false });
-    const db = s.users.openUserDb(s.ada.id);
-    try {
-      const hand = db.prepare("SELECT hand FROM offerings WHERE id = ?").get(fast.offeringId) as { hand: string };
-      expect(JSON.parse(hand.hand)).toMatchObject({ useFor: "both", image: true, edit: false });
-    } finally { db.close(); }
+    const db = s.users.userDb(s.ada.id);
+    const hand = db.prepare("SELECT hand FROM offerings WHERE id = ?").get(fast.offeringId) as { hand: string };
+    expect(JSON.parse(hand.hand)).toMatchObject({ useFor: "both", image: true, edit: false });
     expect(() => s.models.setCapabilities(s.ada, fast.offeringId, { useFor: "slow" as "fast" })).toThrow(/useFor/);
   });
   it("makes ChatGPT Images with the user's own Codex for create and maskless edits, never in restricted threads", async () => {

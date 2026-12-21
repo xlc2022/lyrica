@@ -2,7 +2,7 @@
 // a thread marked unread. These live in user.db, never in the pool, so a
 // shared or exported thread carries none of them (DESIGN.md, "Where things are").
 import { randomUUID } from "node:crypto";
-import type { Db } from "./db.ts";
+import type { UserDb } from "./users.ts";
 import type { Pool } from "./types.ts";
 
 export const PREFS_SCHEMA = `
@@ -25,19 +25,14 @@ CREATE TABLE IF NOT EXISTS thread_prefs (
 export interface ThreadGroup { id: string; name: string }
 export interface ThreadPref { group?: string; unread: boolean }
 
-/** Opens the user's user.db (it must be unlocked). */
-export type OpenUserDb = (userId: string) => Db;
+/** The user's shared user.db (Users.userDb; it must be unlocked). */
+export type OpenUserDb = (userId: string) => UserDb;
 
 export class ThreadPrefs {
   constructor(private readonly open: OpenUserDb) {}
 
-  private with<T>(userId: string, fn: (db: Db) => T): T {
-    const db = this.open(userId);
-    try {
-      return fn(db);
-    } finally {
-      db.close();
-    }
+  private with<T>(userId: string, fn: (db: UserDb) => T): T {
+    return fn(this.open(userId));
   }
 
   groups(userId: string): ThreadGroup[] {
