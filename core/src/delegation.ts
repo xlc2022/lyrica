@@ -114,7 +114,7 @@ const toRecord = (r: RunRow): SubagentRecord => ({
   ...(r.offering ? { offeringId: r.offering } : {}),
 });
 
-/** One user's roles, workflows and subagent runs. Opens user.db per call, so the user must be unlocked. */
+/** One user's roles, workflows and subagent runs. In their user.db (Users.userDb), so the user must be unlocked. */
 export class DelegationStore {
   constructor(private readonly users: Users) {}
 
