@@ -1,5 +1,5 @@
 import { DEFAULT_BUDGETS, type PinnedText } from "./assemble.ts";
-import { ABOUT_USER, kindOf, projectSlug, lookPointer, pageText, projectSection, readView, resolve, scopeOf, searchView, type Hit, type RecallHow, type SearchOptions, type PoolView, type Profile, type Scope, type StoredEntry, type Item } from "@lyrica/core";
+import { ABOUT_USER, kindOf, projectSlug, lookPointer, pageText, projectSection, readView, resolve, scopeOf, searchView, wordsOnlyPools, type Hit, type Pool, type QueryVectors, type RecallHow, type ViewSearchOptions, type PoolView, type Profile, type Scope, type StoredEntry, type Item } from "@lyrica/core";
 
 /** What memory contributes to the prompt. Every field is optional. */
 export interface MemorySections {
@@ -31,10 +31,11 @@ export interface MemoryContext {
   /** Memories this thread must not see (a local-only thread's words, for a thread that may call a cloud model). */
   hide?: (id: string) => boolean;
   /**
-   * The user's message or a recall query as a vector from the Embeddings model. Undefined (or a throw) means there is
-   * none now: the search is by words alone, and its result says so.
+   * The user's message or a recall query as a vector for each pool it searches, each from the model that pool's
+   * vectors were made with (`Models.queryVectors`). A pool left out (or a throw) is searched by words alone now, and
+   * the result says so.
    */
-  embed?: (text: string) => Promise<{ model: string; values: Float32Array } | undefined>;
+  embed?: (text: string, pools: readonly Pool[]) => Promise<QueryVectors>;
   /**
    * For automatic recall: how much each text is about the message, 0 to 1 in order, from the Reranking model. Absent,
    * undefined or a throw means no reranker now, and recall shows its hits as found.
@@ -68,13 +69,13 @@ export function countRecalls(view: PoolView, ids: readonly string[], how: Recall
   }
 }
 
-/** The query's vector, or nothing: an embedding model that is away or slow never holds up a turn. */
-export async function queryVector(ctx: Pick<MemoryContext, "embed">, text: string): Promise<{ model: string; values: Float32Array } | undefined> {
-  if (!ctx.embed || !text.trim()) return undefined;
+/** The query's vector for each pool of the scope that has one now: an embedding model away or slow never holds up a turn. */
+export async function queryVectors(ctx: Pick<MemoryContext, "embed">, text: string, at: Scope): Promise<QueryVectors> {
+  if (!ctx.embed || !text.trim()) return {};
   try {
-    return await ctx.embed(text);
+    return await ctx.embed(text, [...new Set(at.stores.map((s) => s.store.pool))]);
   } catch {
-    return undefined;
+    return {};
   }
 }
 
@@ -83,6 +84,21 @@ export async function queryVector(ctx: Pick<MemoryContext, "embed">, text: strin
  * worded differently, so the agent is told rather than left to think nothing is there (docs/memory.md, "Search").
  */
 export const WORDS_ONLY = "(Searched by words only: the Embeddings model isn't answering, so a memory worded differently may be missed. Try other words before saying you don't remember.)";
+
+/**
+ * What a search says when some of its pools had no vector: WORDS_ONLY when none had one, else which pool was searched
+ * by words alone (its Embeddings model is a cloud one in a private or local-only thread, or isn't answering). Empty
+ * when every pool was searched by meaning too.
+ */
+export function wordsOnlyNote(pools: readonly Pool[], of: readonly Pool[]): string {
+  if (!pools.length) return "";
+  if (pools.length >= new Set(of).size) return WORDS_ONLY;
+  const name = pools.map((p) => (p === "general" ? "General" : "Private")).join(" and ");
+  return `(${name} memory was searched by words only: its Embeddings model can't be used in this thread now, so a memory there worded differently may be missed. Try other words before saying you don't remember.)`;
+}
+
+/** Whether a search's result says that some of it ran by words alone (`wordsOnlyNote`), for the recall marker. */
+export const saysWordsOnly = (text: string): boolean => text.includes(WORDS_ONLY) || /^\((?:General|Private)(?: and (?:General|Private))? memory was searched by words only:/m.test(text);
 
 export const UNLOGGED_NOTICE =
   "This thread isn't being remembered: nothing said here goes into memory, and you can't save to it. " +
@@ -210,11 +226,12 @@ export interface RecallShown {
  * never drops a fact that was chosen.
  */
 async function recallSections(view: PoolView, at: Scope, prompt: string, ctx: MemoryContext, supplied: ReadonlySet<string>): Promise<{ text?: string; shown?: RecallShown }> {
-  const vector = await queryVector(ctx, prompt);
+  const vectors = await queryVectors(ctx, prompt, at);
   const hide = (id: string) => supplied.has(id) || !!ctx.hide?.(id);
-  const found = search(at, prompt, { kinds: ["line"], limit: ctx.rerank ? RERANK_FROM : RECALL_HITS, text: !!ctx.rerank, ...(vector ? { vector } : {}) }, hide);
+  const found = search(at, prompt, { kinds: ["line"], limit: ctx.rerank ? RERANK_FROM : RECALL_HITS, text: !!ctx.rerank, vectors }, hide);
   const { hits, judge } = await aboutMessage(ctx, prompt, found);
-  const note = vector ? "" : WORDS_ONLY;
+  const wordsOnly = wordsOnlyPools(at, vectors);
+  const note = wordsOnlyNote(wordsOnly, at.stores.map((s) => s.store.pool));
   const budget = (ctx.recallBudget ?? DEFAULT_BUDGETS.recall) - (note ? note.length + 2 : 0);
 
   // Each hit's page, whole and in order, so its neighbours and the order of its lines are known.
@@ -263,7 +280,7 @@ async function recallSections(view: PoolView, at: Scope, prompt: string, ctx: Me
   const context = shownPages.flatMap(([, p]) => [...p.chosen].map((n) => p.lines[n]!.id)).filter((id) => !hitLines.has(id));
   return {
     text: text ? `${text}${note ? `\n\n${note}` : ""}` : undefined,
-    shown: { lines, context, pages: shownPages.map(([id]) => id), ...(vector ? {} : { words: true as const }), judge },
+    shown: { lines, context, pages: shownPages.map(([id]) => id), ...(wordsOnly.length ? { words: true as const } : {}), judge },
   };
 }
 
@@ -311,7 +328,7 @@ export function hiddenBy(...hides: (((id: string) => boolean) | undefined)[]): (
 }
 
 /** searchView, minus what the thread must not see. */
-export function search(at: Scope, query: string, opts: Omit<SearchOptions, "areas">, hide?: (id: string) => boolean): Hit[] {
+export function search(at: Scope, query: string, opts: ViewSearchOptions, hide?: (id: string) => boolean): Hit[] {
   if (!hide) return searchView(at, query, opts);
   const limit = opts.limit ?? 8;
   return searchView(at, query, { ...opts, hide, limit: limit * 4 }).filter((h) => !hide(h.id)).slice(0, limit);
