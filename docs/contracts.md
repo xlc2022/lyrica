@@ -1131,7 +1131,7 @@ Custom roles override built-ins by name.
   When a reply ends with a question next to 2–4 list items (before or after
   it), the thread can ask, no question is open and the run made no `ask`
   call, the extension sends one hidden follow-up (`lyrica-ask-nudge`,
-  `display: false`, `deliverAs: "followUp"`) asking the agent to use a card if the choice blocks further work. Context assembly drops it at the next turn (`dropNudges`).
+  `display: false`, `deliverAs: "followUp"`) asking the agent to use a card if the choice blocks further work. It stays in the conversation where it was, as every hidden nudge does: taking one out at the next turn changed the request from that point on, so a local model read that whole turn again, and a Claude plan session forked (principle 8).
   Ask once on the card, recommend the first option, continue reversible work
   on that option, and end the turn before an irreversible step. Answers
   arrive in later turns. Routine and wake-up turns may ask in their thread.
@@ -1556,10 +1556,21 @@ interface ContextMeter { report(): ContextInfo | undefined; contextLines(): stri
     one reply; no re-reading a file that hasn't changed; long output to a
     file).
   - It returns content that changes every turn as the result's `message`
-    (`lyrica-turn`): the opening, recall hits, the time, and each topic
-    routed for the first time since the top was built (`freshTopics`, the
+    (`lyrica-turn`): the opening, recall hits, the time, each topic
+    routed for the first time since the top was built, and in a project chat
+    its threads when they changed (`freshTopics`, the
     topics told kept as hashes in the message's `details`). That way it sits
     in the transcript, not in the prefix.
+  - Its last step, `finish` (`createLyricaExtension(…).finish`), is an
+    extension of its own, registered after every other extension that sets
+    sections or turns tools on or off (workspace, look, web, MCP servers,
+    delegate, threads) and before the top extension. It builds the `tools`
+    section from the tools on then, gives the context meter the whole
+    prompt (sections other extensions set count as its tools part) and
+    shows `debugPrompt`. Pi declares the live tool loadout: the extension
+    never sets `selectedTools`, since Pi takes an explicit edit over every
+    later `setActiveTools`. A session that registers no `finish` (sleep's
+    own, the tests', the evals') has the extension finish its own turn.
   - Each section has a size budget.
 - **The top stays as the model has it** (`createTopExtension()` in
   `extension/src/top.ts`, registered after every extension that sets
@@ -1580,10 +1591,13 @@ interface ContextMeter { report(): ContextInfo | undefined; contextLines(): stri
   not have or whose declaration changed (which the model re-reads anyway),
   build the top from the sections and tools as they are then, and record what the agent has
   then as a `lyrica-top` custom entry (`pi.appendEntry`, not sent to the
-  model), so those sections aren't sent again as updates. Pi's own sections (`preamble`,
-  `cwd`) follow its options as before. The workspace extension sets Pi's
+  model), so those sections aren't sent again as updates. Pi's own `preamble`
+  follows its options as before (a persona change rebuilds the top). The workspace extension sets Pi's
   `cwd` option to the folder where the agent's commands start (docs/workspace.md), not
-  lyricad's folder on the host, so it stays the same from turn to turn.
+  lyricad's folder on the host. That folder changes when a thread gets a
+  worktree or a repository, so the top holds `<cwd>` too: it puts back the
+  folder the model has, and a new one comes as a `<cwd>` update in
+  `<prompt-update>`, hashed with the sections.
 - **Turn tool limits** (`extension/src/turn-tools.ts`, installed first by
   `openThreadSession`): one prompt/agent run, including model continuations
   and nested tool calls, permits at most 2,500 attempted tool calls
@@ -1619,7 +1633,7 @@ interface ContextMeter { report(): ContextInfo | undefined; contextLines(): stri
 - **Replies with only thinking** (same extension): a reply that isn't an
   error or a stop and has no text and no tool call would end the run with
   nothing said or done. The first in a run gets one hidden follow-up
-  (`lyrica-empty-reply-retry`, `CARRY_ON`, dropped at the next turn like
+  (`lyrica-empty-reply-retry`, `CARRY_ON`, kept where it was like
   `lyrica-ask-nudge`) asking the agent to carry on. If that reply ran into the
   reply limit while thinking (`stopReason: "length"`), the retry goes with
   thinking off, and the run's level comes back at its end. A second in a row
@@ -1639,8 +1653,8 @@ interface ContextMeter { report(): ContextInfo | undefined; contextLines(): stri
   `<function=…>` then `<parameter=`). The run would end on it as the agent's
   reply. Calls the repair extension can read and run never get here.
   The first in a run, with no real tool call beside it, gets one hidden
-  follow-up (`lyrica-text-tool-call-retry`, `CALL_THE_TOOL`, dropped at
-  the next turn like the others) asking the agent to make the call. A second
+  follow-up (`lyrica-text-tool-call-retry`, `CALL_THE_TOOL`, kept where it
+  was like the others) asking the agent to make the call. A second
   stores a `lyrica-empty-reply` message with `TEXT_TOOL_CALL`, so the
   turn fails visibly instead of sitting idle.
 - **Exit codes** (`extension/src/exit-codes.ts`, threads and subagents):
@@ -2169,7 +2183,9 @@ interface ContextMeter { report(): ContextInfo | undefined; contextLines(): stri
     `user_bash` is never checked. A new project starts with `DEFAULT_COMMAND_RULES`.
     `settings()` is the thread's effective settings. `fileNotes()` returns
     `{ added, removed }` paths the Files panel changed since the agent's last turn,
-    which the `workspace` prompt section names in one line. `madeFiles`
+    which the turn's `lyrica-workspace-notes` message (`WORKSPACE_NOTES`, `<workspace-notes>`)
+    names in one line, with what failed cloning or fetching at the turn's start; neither is in a
+    prompt section, where each changed the section twice and so resent it whole. `madeFiles`
     hears of what a sandbox `write` or `edit` wrote, `commandStarted(since)`
     of a foreground sandbox `bash` call's start, and `madeDuring(since, until)`
     of its start and finish, whether or not it succeeded. `Workspace` notes
@@ -2267,11 +2283,13 @@ interface ContextMeter { report(): ContextInfo | undefined; contextLines(): stri
   project's New threads model, drops its strengths.
 - **Projects:** a `project` section in `assemble` (`projectSection`), with
   its own `DEFAULT_BUDGETS.project` (25,000 characters, about 6,250 tokens):
-  the project's instructions (at most 5,000 characters), (in the
-  project chat only) its threads with their state from
-  `LyricaOptions.projectThreads`, and last the project's main page, whole
-  (`MEMORY_CAPS.page`). Filled for a project chat
-  and each of its threads; empty elsewhere.
+  the project's instructions (at most 5,000 characters), then the project's
+  main page, whole (`MEMORY_CAPS.page`). Filled for a project chat
+  and each of its threads; empty elsewhere. The project chat's threads with
+  their state (`LyricaOptions.projectThreads`) change with every thread's
+  step, so they are not in the section: they come in the turn's message as
+  `<project-threads>`, told as a topic is (`PROJECT_THREADS`, hashed in the
+  message's `details.told`), again only when they change.
 
 ## daemon
 

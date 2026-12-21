@@ -1178,7 +1178,8 @@ fixed actions, the token never shown to the agent.
   Ctrl+V) land under a free name, as in the message box. A paste from another thread is the browser reading
   one thread's file and uploading it to the other; its refusals (private into general, local-only into a thread that
   isn't) guard the user's own action, as a download and upload by hand would, and are not a boundary. Adds, removes and renames are noted (`panel_files` in
-  `user.db`) and included once in the agent's next turn, by `ThreadTools.fileNotes`.
+  `user.db`) and included once in the agent's next turn, by `ThreadTools.fileNotes`, in that turn's
+  `<workspace-notes>` message rather than the `workspace` section, which would change twice for it.
 - **Renaming keeps links.** A file or folder renamed or moved in the panel
   (the thread's Files panel, or a project's Files and images) keeps its real
   name on disk, since that is the path the tools use, and every stored
@@ -1314,7 +1315,9 @@ their subagents, at any depth (`familyRoot`, `WorkspaceSettings.family`).
   `/workspace`, or a subagent's start folder (docs/delegation.md, "Where
   commands start"). Pi's own `<cwd>` section names the same folder: the
   extension sets Pi's `cwd` option to it, since the session's own folder is
-  lyricad's on the host, which the sandbox doesn't have.
+  lyricad's on the host, which the sandbox doesn't have. The top extension
+  holds `<cwd>` as the model has it, and a new folder comes as an update
+  (docs/contracts.md, "The top stays as the model has it").
 - Another line (`LINK_LINE`), in every thread and the project chat, tells
   the agent that a `/workspace` or `/shared` path is a link the person can open, and to
   link a file by its absolute path, never a relative one (docs/web.md, Chat).
@@ -2173,7 +2176,7 @@ come from the user's Git accounts (DESIGN.md, "Updates and self-editing").
   mounted at `/workspace/repos`; a subagent uses its parent's, read-only
   unless it is an unnarrowed writer) or fetches
   it, in the sandbox with that run's credential. A clone that fails is a
-  line in the turn's prompt, not an error, in git's last words except
+  line in the turn's `<workspace-notes>` message, not an error, in git's last words except
   a redirect loop, which says the host kept redirecting git. A clone stays when its
   repository leaves the thread, since it may hold unpushed work; it goes
   with the thread's folder when the sweep removes it. Two threads never
