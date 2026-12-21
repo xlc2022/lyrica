@@ -45,15 +45,21 @@ RestartSec=5
 #   MemoryDenyWriteExecute, RestrictRealtime, RestrictSUIDSGID,
 #   LockPersonality. Also off: DynamicUser (it implies several of these) and
 #   PrivateUsers (fusermount3 needs the real user).
-# The three kept are mount-namespace options with no seccomp filter. After
+#   ProtectControlGroups too: lyricad writes its own delegated cgroups (below).
+# The two kept are mount-namespace options with no seccomp filter. After
 # installing, check: grep NoNewPrivs /proc/$(systemctl show -p MainPID --value lyricad)/status
 # must say 0.
-ProtectControlGroups=yes
 PrivateTmp=yes
 # Threads' lasting /tmp (THREAD_TMP in daemon/src/lyricad.ts): in memory, at
 # most a quarter of it, seen only by lyricad and gone when it stops. lyricad
 # makes a 0700 folder per user inside.
 TemporaryFileSystem=/var/lib/lyrica/thread-tmp:mode=1777,size=25%
+# Each thread's commands in a cgroup of their own under a memory.high
+# (core/src/workspace/cgroups.ts): systemd hands lyricad its cgroup with the
+# memory controller and starts it in the "daemon" subgroup; lyricad puts every
+# sandbox under "sandboxes" beside it. Without this, commands are refused.
+Delegate=memory
+DelegateSubgroup=daemon
 # No core dump of lyricad: one would hold unlocked keys and decrypted memory,
 # unencrypted on disk (docs/daemon.md, "Deployment").
 LimitCORE=0

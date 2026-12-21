@@ -499,12 +499,15 @@ in {
         # Hardening as in daemon/deploy/lyricad.service: bubblewrap and pasta need
         # unprivileged user namespaces and gocryptfs the setuid fusermount3, so
         # NoNewPrivileges and every option that implies it (seccomp filters)
-        # stay off. NixOS adds none by default.
-        ProtectControlGroups = true;
+        # stay off. NixOS adds none by default. ProtectControlGroups is off too: lyricad writes its own cgroups.
         PrivateTmp = true;
         # Threads' lasting /tmp (THREAD_TMP in lyricad.ts): in memory, at most a quarter of it, seen only by lyricad
         # and gone when it stops. lyricad makes a 0700 folder per user inside.
         TemporaryFileSystem = "${state}/thread-tmp:mode=1777,size=25%";
+        # Each thread's commands in a cgroup of their own under a memory.high (core/src/workspace/cgroups.ts): lyricad
+        # runs in the "daemon" subgroup and puts every sandbox under "sandboxes" beside it. Without this, commands are refused.
+        Delegate = "memory";
+        DelegateSubgroup = "daemon";
         # No core dump of lyricad: one would hold unlocked keys and decrypted memory, unencrypted on disk.
         LimitCORE = 0;
       };

@@ -13,6 +13,7 @@ import { cleanPath, repositoryUrl, within, type GitAccountConfig, type Grant, ty
 import { libraryDirs, LIBS } from "./page.ts";
 import { NIX_CONFIG, nixTools, registration, REGISTERED, SEED, type NixTools } from "./nix.ts";
 import { CACHE_DIR, CACHE_ENV } from "./packages.ts";
+import { joinCgroup } from "./cgroups.ts";
 
 /** The thread's folder in the home workspace, as the agent sees it. */
 export const WORKDIR = "/workspace";
@@ -85,6 +86,11 @@ export interface SandboxSpec {
    * at CACHE_DIR, with CACHE_ENV pointing npm and uv at it (packages.ts).
    */
   cache?: string;
+  /**
+   * Host path of the cgroup its runs join before bwrap starts (Cgroups.leaf):
+   * the thread's, held to its memory.high. None in tests.
+   */
+  cgroup?: string;
   bwrap?: string;
   pasta?: string;
 }
@@ -576,7 +582,7 @@ export class Sandbox implements ExecutionTarget {
     const key = `${nix.dir}\0${reg.id}`;
     let p = seeding.get(key);
     if (!p) {
-      const box = new Sandbox({ grants: [], network: { internet: false, services: false, hosts: [] }, nix: { ...nix, seeding: true }, bwrap: this.spec.bwrap });
+      const box = new Sandbox({ grants: [], network: { internet: false, services: false, hosts: [] }, nix: { ...nix, seeding: true }, cgroup: this.spec.cgroup, bwrap: this.spec.bwrap });
       p = box.run(["sh", "-c", SEED, "sh", reg.id, ...nix.tools.roots], { input: reg.text }).then((r) => {
         if (r.code !== 0) throw new Error(r.stderr.toString().trim().slice(-500) || `exit ${r.code}`);
       }).finally(() => seeding.delete(key));
@@ -666,6 +672,8 @@ export class Sandbox implements ExecutionTarget {
       });
       cmd = ["unshare", "--user", "--map-root-user", "--net", "--", "bash", "--norc", "-c", HOLD, "bash", rules, String(ready), String(ready + 1), ...cmd];
     }
+    // Into the thread's cgroup first, so everything the command starts is charged there (cgroups.ts).
+    if (this.spec.cgroup) cmd = joinCgroup(this.spec.cgroup, cmd);
     const child = spawn(cmd[0]!, cmd.slice(1), {
       // LYRICA_SANDBOX tells a command it is in here, as the sandbox tests check before nesting one.
       env: own,

@@ -827,6 +827,9 @@ name, command or output (read by `readSearch`: text, a wildcard anywhere, or
 `sort` one of `newest` (the default), `oldest`,
 `longest`, `name` (`400` otherwise), running jobs always first. They read the thread's pool through
 its thread view (docs/workspace.md, Command output).
+`GET …/threads/:pool/:threadId/memory` → `ThreadMemory | null`, what the
+thread's commands use now from their cgroup (docs/workspace.md, "Memory per
+thread"), `null` while they have none.
 `live_call` carries the model request a turn waits on as counts and times
 (the extension's `onLiveCall`, docs/models.md, Live counts), at most every
 500 ms while it changes and null when it ends. It goes to the open views
@@ -2070,7 +2073,18 @@ encrypt.
   systemd set it for a non-root service, because they install seccomp filters
   (listed in the unit; `ProtectHostname` is one of them). `RestrictNamespaces`
   and `PrivateUsers` also break bubblewrap and pasta. The unit keeps only
-  `PrivateTmp`, `ProtectControlGroups` and `TemporaryFileSystem`.
+  `PrivateTmp` and `TemporaryFileSystem`; `ProtectControlGroups` would make
+  the cgroups below read-only.
+- **Memory per thread.** `Delegate=memory` hands lyricad its unit's cgroup
+  with the memory controller, and `DelegateSubgroup=daemon` starts lyricad
+  in its `daemon` subgroup. lyricad puts every sandbox in
+  `sandboxes/<thread>` beside it, each under a `memory.high`
+  (docs/workspace.md, "Memory per thread"). systemd still stops the whole
+  subtree with the unit. When lyricad isn't in a delegated cgroup (an older
+  unit, or `lyrica serve` started by hand), it logs that at start and
+  refuses threads' commands with an error that says to re-run `install.sh`
+  or rebuild NixOS. After an update on Debian, Updates lists
+  `lyricad.service` as stale until `install.sh` runs.
 - **Threads' lasting `/tmp`.** `TemporaryFileSystem=` gives lyricad a tmpfs
   at `/var/lib/lyrica/thread-tmp` (`THREAD_TMP`, made by `StateDirectory=` so
   the mount point exists), at most a quarter of the

@@ -2075,6 +2075,13 @@ export interface LiveCall { ms: number; prompt?: number; cached?: number; read?:
 /** `at` and `to` are the bytes of the command's output before and after `data`; a gap before `at` was skipped. */
 export interface OutputEvent { id: string; call?: string; job?: true; at: number; to: number; data: string }
 
+/**
+ * What a thread's commands use in memory now, in bytes, from their cgroup (GET …/memory; docs/workspace.md, "Memory
+ * per thread"): `current` is what `high` holds them to, the sum of programs (`anon`), files on a tmpfs such as
+ * /tmp (`shmem`), file cache (`cache`) and the kernel's own. `null` while the thread has run nothing.
+ */
+export interface ThreadMemory { current: number; high: number; anon: number; shmem: number; cache: number }
+
 /** One command and what it printed, as the Jobs dropdown and a bash row read it; `output` is what is kept (GET …/outputs/:id). */
 export interface CommandOutputInfo {
   /** `c<n>` for a bash call, `j<n>` for a background job. */

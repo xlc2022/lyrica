@@ -87,6 +87,31 @@ database files. A command that could see either one could read everything.
   since a nested sandbox can't see what its `/usr` links to. `lyricad`'s
   own ports stay closed even on a sandbox's loopback, so the e2e servers
   use 17341 and up.
+- **Memory per thread.** Each thread's commands run in a memory cgroup of
+  their own (`core/src/workspace/cgroups.ts`), so one runaway build slows
+  itself down instead of `lyricad` and the other threads. lyricad's unit
+  delegates its cgroup (`Delegate=memory`, `DelegateSubgroup=daemon`,
+  docs/daemon.md): `lyricad` runs in `<unit>/daemon`, and at start it makes
+  `<unit>/sandboxes`, whose `memory.high` is 75 % of the machine's memory
+  (`ALL_SHARE`), and in it one cgroup per thread folder
+  (`<user>:<folderThread>`, so a subagent shares its parent's), each with a
+  `memory.high` of 50 % (`THREAD_SHARE`). Past `memory.high` the kernel
+  reclaims the cgroup's cache first and then slows its programs down; it
+  kills nothing. The thread's `/tmp` (a tmpfs) counts against the thread
+  that wrote it. Sandboxes of no thread (sweeps, the self-test, the SSH
+  helper, Codex) share `sandboxes/other`. Every run joins its cgroup before
+  bubblewrap starts (`SandboxSpec.cgroup`, `joinCgroup`): a bash on the
+  host writes itself into `cgroup.procs` and then becomes the command, so
+  everything the command starts is counted there; a cgroup it can't join
+  ends the run with code 125. When the work of a thread ends (`emptyTmp`),
+  its cgroup goes too, once no command runs in it. Without the delegation
+  (an older unit, or `lyrica serve` started by hand), lyricad logs why at
+  start and every command is refused with that reason: nothing runs
+  uncapped in lyricad's own cgroup. Tests and dev tools pass
+  `cgroups: "none"` (`LyricadOptions.cgroups`). On systemd before 254,
+  which has no `DelegateSubgroup=`, lyricad moves itself into `daemon`.
+  The thread header shows what the commands use (docs/ux.md, "A thread's
+  RAM"; `GET …/threads/:id/memory`, `Workspace.memoryOf`).
 - **A reply's calls run in order when one can change files.** Pi runs the
   tool calls of one reply at the same time, unless one of them is `write`,
   `edit`, `bash`, `copy`, `page` or `image` (`ORDERED`, Pi's
