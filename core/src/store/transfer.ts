@@ -1,4 +1,4 @@
-import type { Pool } from "../types.ts";
+import type { Pool } from "../types/index.ts";
 import type { OwnerView } from "./memory.ts";
 import type { Author, Origin, PoolStore } from "./pool.ts";
 import { citationsIn, firstLine, kindOf, splitId, type Kind } from "./refs.ts";

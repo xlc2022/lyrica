@@ -6,12 +6,14 @@ import {
   DelegationStore, MACHINE_USE, isRestricted, sandboxHas, sandboxTools, LIVE_STATUSES, claudePlanModel, isClaudeModel, latestPersonWords, matchModel, namedOutright, renderThreadMentions, originalLabel, sameModelName, singledOut, unmatched,
   type CallContext, type CouncilSpec, type Grant, type LoopSpec, type Memory, type ModelRef, type Models, type Pool, type PoolStore, type Role,
   type ExecutionTarget, type Step, type SubagentRecord, type SubagentStatus, type Tier, type Usage, type User, type Users, type Workflow, type WorkflowSpec, type Workspace,
+  type RunRef,
 } from "@lyrica/core";
 import type { ThreadContext } from "../index.ts";
 import { syncEntries, toStoredEntry } from "../record.ts";
 import { localOnlyWords } from "../memory.ts";
 import { PaceTracker } from "../context.ts";
 import { openThreadSession } from "../session.ts";
+import { createTopExtension } from "../top.ts";
 import { piModelFor } from "../models.ts";
 import { createMcpServersExtension } from "../mcp.ts";
 import { createWebExtension, type WebTools } from "../web.ts";
@@ -24,6 +26,7 @@ import { createWorkspaceExtension, type Approval, type ApprovalRequest } from ".
 import { rolesFor } from "./roles.ts";
 import { createDelegateExtension, createSubagentExtension } from "./tool.ts";
 import { makeWorktrees, removeWorktrees, worktreeGrants, worktreeNote, type Worktree } from "./worktree.ts";
+export type { RunRef } from "@lyrica/core";
 
 // Runs: one delegate call each, with one or more subagents. A subagent is a
 // Pi session in this process, on a thread of its own under the parent's.
@@ -107,8 +110,6 @@ export type Request = Narrowing & (
 
 // --- Events ---
 
-/** Which run and subagent thread an event is about, and where its parent lives. */
-export interface RunRef { userId: string; pool: Pool; parentThreadId: string; runId: string; threadId: string }
 export type DelegationEvent =
   | (RunRef & { type: "started"; role: string; model: string; title: string })
   | (RunRef & { type: "output"; delta: string })
@@ -1196,6 +1197,10 @@ export class Delegation {
       extensions.unshift(createSubagentExtension(ctx, role, hooks, allowed, this.o.name?.() ?? "Lyrica", rules, parentMachines,
         // A local-only thread's words never reach a cloud model: a subagent that may call one recalls without them.
         () => (call.localOnly ? undefined : localOnlyWords(view, this.o.models.localOnlyThreads(parent.user.id)))));
+      // Last, after every extension that sets sections: a subagent that goes on past a question or a message keeps the top
+      // its model has, so a local model doesn't read the whole conversation again (principle 8).
+      const uid = parent.user.id;
+      extensions.push(createTopExtension((provider) => !!provider && models.endpoint(uid, provider)?.api === "claude" && models.plainPrompt(uid, provider), { markTurns: true }));
       const opened = await openThreadSession({ thread: ctx, models, cwd: this.o.cwd, extensions });
       opened.session.setThinkingLevel(role.thinking);
       // Passes over a model whose machine is away, and records the call. The role keeps its own thinking level.
