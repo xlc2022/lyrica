@@ -823,7 +823,7 @@ export class Lyricad implements Drainable {
     }
     // A wipe made while this user was locked finishes before anything reads their threads.
     try {
-      this.finishWipe(userId);
+      await this.finishWipe(userId);
     } catch (err) {
       this.log(`finishing a memory wipe failed: ${(err as Error).name}`);
     }
@@ -928,7 +928,7 @@ export class Lyricad implements Drainable {
       const n = wipePools(this.keyring, s.users, only, keepSkills);
       for (const id of unlocked) {
         try {
-          this.finishWipe(id, true);
+          await this.finishWipe(id, true);
           s.wakeups.load(id);
           s.routines.load(id);
           s.forge.load(id);
@@ -989,7 +989,7 @@ export class Lyricad implements Drainable {
     for (const id of s.users.pendingDeletes()) {
       try {
         if (existsSync(s.users.userDir(id)) && isMounted(s.workspace.homeDir(id))) await s.workspace.unmountHome(id);
-        s.users.removeUserFiles(id);
+        await s.users.removeUserFiles(id);
       } catch (err) {
         this.log(`removing a deleted user's folder failed: ${firstLine(err as Error)}`);
       }
@@ -1003,7 +1003,7 @@ export class Lyricad implements Drainable {
    * nightly sweep does, only the folders of threads that don't exist, so
    * threads made since keep theirs.
    */
-  private finishWipe(userId: string, now = false): void {
+  private async finishWipe(userId: string, now = false): Promise<void> {
     const s = this.services!;
     const self = this.keyring.self();
     // Skills a wipe set aside to keep go into the fresh pools first. A failure leaves the set-aside files for the
@@ -1018,7 +1018,7 @@ export class Lyricad implements Drainable {
     }
     if (!homeWipePending(self, userId) || !isMounted(s.workspace.homeDir(userId))) return;
     if (now) {
-      wipeHome(s, userId);
+      await wipeHome(s, userId);
       homeWiped(self, userId);
     } else {
       // As the nightly sweep, without holding up the unlock; a failure leaves the wipe pending for the next one.
@@ -1327,7 +1327,7 @@ export class Lyricad implements Drainable {
         return;
       }
       if (!path.startsWith("/api/")) {
-        if ((method === "GET" || method === "HEAD") && serveStatic(this.opts.webDir ?? DEFAULT_WEB, path, res)) return;
+        if ((method === "GET" || method === "HEAD") && serveStatic(this.opts.webDir ?? DEFAULT_WEB, path, res, method === "HEAD")) return;
         throw new HttpError(404, "not found");
       }
       const found = match(this.routes, method, path);

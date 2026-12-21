@@ -265,8 +265,8 @@ const TYPES: Record<string, string> = {
   ".ico": "image/x-icon", ".woff2": "font/woff2", ".txt": "text/plain; charset=utf-8", ".map": "application/json",
 };
 
-/** Serves the built web UI. Unknown paths without an extension get index.html, for client-side routes. */
-export function serveStatic(dir: string, path: string, res: ServerResponse): boolean {
+/** Serves the built web UI. Unknown paths without an extension get index.html, for client-side routes. A HEAD gets the headers alone. */
+export function serveStatic(dir: string, path: string, res: ServerResponse, head = false): boolean {
   if (!existsSync(dir)) return false;
   const root = normalize(dir);
   let file = normalize(join(root, decodeURIComponent(path)));
@@ -282,6 +282,8 @@ export function serveStatic(dir: string, path: string, res: ServerResponse): boo
     "content-type": TYPES[extname(file)] ?? "application/octet-stream",
     "cache-control": hashed ? "public, max-age=31536000, immutable" : "no-cache",
   });
-  createReadStream(file).pipe(res);
+  if (head) { res.end(); return true; }
+  // A file that can't be read after all (an update swapping the folder, a socket) ends this response; unheard, its error would stop lyricad.
+  createReadStream(file).on("error", () => res.destroy()).pipe(res);
   return true;
 }

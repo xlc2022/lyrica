@@ -1124,9 +1124,15 @@ export function apiRoutes(d: Lyricad): Route[] {
         const local = !!projectId && s().models.callContext(user.id, pool, projectId).localOnly;
         const top = Number(r.query.get("top") ?? 10);
         if (!Number.isInteger(top) || top < 1 || top > 10) throw new HttpError(400, "top is 1 to 10");
-        return view.own.listThreads().filter(th => recentWorkAllowed(th, s().models.callContext(user.id, pool, th.id).localOnly, local))
-          .map(th => summary(d, user, pool, view.own, th, []))
-          .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)).slice(0, top);
+        // Newest first by the summary's own updatedAt, then only as many as are shown: each check and summary reads the databases.
+        const look = lookups(d, user), prefs = s().prefs.all(user.id);
+        const newest = view.own.listThreads().map((th) => ({ th, at: view.own.lastEntry(th.id)?.createdAt ?? th.createdAt })).sort((a, b) => b.at.localeCompare(a.at));
+        const out: Api.ThreadSummary[] = [];
+        for (const { th } of newest) {
+          if (out.length >= top) break;
+          if (recentWorkAllowed(th, s().models.callContext(user.id, pool, th.id).localOnly, local)) out.push(summary(d, user, pool, view.own, th, [], look, prefs));
+        }
+        return out;
       } finally { view.close(); }
     }),
     route("POST", `${t}/fold`, async (r) => {
