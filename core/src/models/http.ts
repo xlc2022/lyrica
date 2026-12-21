@@ -4,6 +4,8 @@ import { lookup } from "node:dns/promises";
 import { BlockList, isIP } from "node:net";
 import { bearer } from "./host.ts";
 import { viaTailnet } from "./tailnet.ts";
+import type { ModelDefaults } from "../types/index.ts";
+export type { ModelDefaults } from "../types/index.ts";
 
 // the operator's own network: loopback, private ranges, and the Tailscale tailnet.
 const OWN_NETWORK = new BlockList();
@@ -115,9 +117,6 @@ export function openRouterReasoning(r: unknown): { levels: ("low" | "medium" | "
   if (!levels.length) return undefined;
   return { levels, alwaysThinks: o.mandatory === true };
 }
-
-/** Sampling a model reports as its own, under the settings' names. */
-export interface ModelDefaults { temperature?: number; topP?: number; topK?: number; minP?: number; repeatPenalty?: number; frequencyPenalty?: number; presencePenalty?: number }
 
 /** The finite numbers among `read`'s answers for each default, or undefined when there are none. */
 export function modelDefaults(read: (key: keyof ModelDefaults) => unknown): ModelDefaults | undefined {

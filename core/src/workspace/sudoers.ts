@@ -2,10 +2,11 @@
 // to the agent's sudoers file. Free of Node modules, so the web interface builds the
 // Add machine page's Sudo, exact commands block from the same code.
 
+import type { SudoersLine } from "../types/index.ts";
+export type { SudoersLine } from "../types/index.ts";
+
 /** A script's size, the reason's length, and how many sudoers lines one card offers. */
 export const ROOT_LIMITS = { scriptBytes: 16 * 1024, why: 600, sudoers: 8, line: 300 };
-
-export interface SudoersLine { line: string; warning?: string }
 
 /** The file the offered lines go to, and what the card's command does with them. */
 export const SUDOERS_FILE = "/etc/sudoers.d/lyrica";

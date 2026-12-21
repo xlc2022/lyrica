@@ -4,12 +4,14 @@ import {
   pronounLabel, ABOUT_USER, CORE_LIMIT, projectSlug, emptySleepMaterial, dreamsOnDeleted, kindOf, NoModel, CloudModelForbidden, resolve, sleepInstruction, tidyScope, tidyScopes,
   type CallContext, type Memory, type Models, type PersonaProposals, type PersonaStore, type Pool, type PoolView, type Scope,
   type SkipReason, type SleepItem, type SleepMaterial, type SleepLimit, type SleepPhase, type SleepRunRecord, type Users,
+  type SleepMode,
 } from "@lyrica/core";
 import { Type } from "typebox";
 import { createLyricaExtension, type ThreadContext } from "./index.ts";
 import { hiddenBy, localOnlyWords, nearCopy } from "./memory.ts";
 import { saveLine } from "./tools.ts";
 import { openThreadSession } from "./session.ts";
+export type { SleepMode } from "@lyrica/core";
 
 // Sleep (docs/sleep.md): tidy → dream → wake, each an agentic Pi session in a
 // `sleep` thread of the pool, with the persona and memory tools only. Tidy
@@ -50,8 +52,6 @@ export interface SleepOptions {
   /** Status lines only: never text. */
   log?: (line: string) => void;
 }
-
-export type SleepMode = "scheduled" | "manual";
 
 /** What a run does (Sleep.plan): its phases, the time it covers to, its material, and the scopes a stopped Tidy finished. */
 interface Plan { phases: SleepPhase[]; until: string; material: SleepMaterial; resume?: SleepRunRecord; tidied: Record<string, string> }

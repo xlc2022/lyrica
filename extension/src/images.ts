@@ -1,16 +1,13 @@
 // Principles 1, 2 and 8: one image tool, which also makes clips, routed through the thread's own models.
 import type { ExtensionContext, ExtensionFactory } from "@earendil-works/pi-coding-agent";
 import { CloudModelForbidden, HostRefused, ratioSize, isRestricted, NoModel, loraName, MAX_LORAS, modelName, type AppliedLora, type CallContext, type LoraAsk, type ImageRequest, type JobProgress, type Models, type Resolution,
-  type ThreadImages, type VideoRequest, type VideoUpscaleRequest, LONGEST_VIDEO_SECONDS, MAX_INPUT_IMAGE_BYTES, MAX_IMAGE_COUNT, MAX_SEED, MAX_UPSCALE_SEED, MAX_READ_LINES, LINE_SIZES, PICTURE_KINDS, COLOR_MATCH, JOB_SETTINGS, type JobSettings, imageTask, type Task } from "@lyrica/core";
+  type ThreadImages, type VideoRequest, type VideoUpscaleRequest, LONGEST_VIDEO_SECONDS, MAX_INPUT_IMAGE_BYTES, MAX_IMAGE_COUNT, MAX_SEED, MAX_UPSCALE_SEED, MAX_READ_LINES, LINE_SIZES, PICTURE_KINDS, COLOR_MATCH, JOB_SETTINGS, type JobSettings, imageTask, type Task, type ImagePart, type VideoPart } from "@lyrica/core";
 import { Type, type Static } from "typebox";
 import { StringEnum } from "./string-enum.ts";
 import { ORDERED } from "./workspace.ts";
 import { fitImage, readLines } from "./look.ts";
+export type { ImagePart, VideoPart } from "@lyrica/core";
 
-/** `picked`: the agent's pick among attempts made earlier, shown again last; its model is the earlier part's, so empty here. */
-export interface ImagePart { type: "image"; paths: string[]; model: string; tier?: "fast" | "quality"; picked?: true }
-/** A clip the agent made; its poster is the clip's thumbnail. */
-export interface VideoPart { type: "video"; path: string; model: string; width: number; height: number; duration: number; audio: boolean }
 export interface ImageTools {
   models: Models;
   call(): CallContext;
