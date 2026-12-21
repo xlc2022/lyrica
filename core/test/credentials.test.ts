@@ -9,6 +9,7 @@ vi.mock("node:child_process", () => ({ spawn: vi.fn() }));
 import { spawn } from "node:child_process";
 import { Keyring, WrongPassword } from "../src/keyring.ts";
 import { SystemdCredentials } from "../src/credentials.ts";
+import { ARGON2, KDF_ITER } from "./helpers.ts";
 
 const dirs: string[] = [];
 afterEach(() => { vi.resetAllMocks(); for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true }); });
@@ -56,7 +57,7 @@ describe("saved credentials", () => {
       if (!secret) throw new Error("cannot decrypt");
       return Buffer.from(secret);
     }, () => {});
-    const first = new Keyring(home);
+    const first = new Keyring(home, ARGON2, KDF_ITER);
     first.credentials = store;
     await first.initSelf("made-up-passphrase");
     await first.saveSelfPassphrase("made-up-passphrase");
@@ -64,7 +65,7 @@ describe("saved credentials", () => {
     await store.save("user-ada", dataKey);
     first.closeSelf();
 
-    const started = new Keyring(home);
+    const started = new Keyring(home, ARGON2, KDF_ITER);
     started.credentials = store;
     try {
       expect(await started.unlockSaved()).toBe(true);
@@ -129,7 +130,7 @@ describe("saved credentials", () => {
 describe("changing the passphrase", () => {
   it("rekeys self.db so only the new passphrase opens it, and the open handle keeps working", async () => {
     const home = directory();
-    const keyring = new Keyring(home);
+    const keyring = new Keyring(home, ARGON2, KDF_ITER);
     await keyring.initSelf("old-passphrase");
     keyring.self().prepare("INSERT INTO settings (key, value) VALUES ('self.name', 'Lyrica')").run();
     await keyring.changeSelfPassphrase("old-passphrase", "new-passphrase");
@@ -137,7 +138,7 @@ describe("changing the passphrase", () => {
     const row = keyring.self().prepare("SELECT value FROM settings WHERE key = 'self.name'").get() as { value: string };
     expect(row.value).toBe("Lyrica");
     keyring.closeSelf();
-    const started = new Keyring(home);
+    const started = new Keyring(home, ARGON2, KDF_ITER);
     await started.unlockSelf("new-passphrase");
     const row2 = started.self().prepare("SELECT value FROM settings WHERE key = 'self.name'").get() as { value: string };
     expect(row2.value).toBe("Lyrica");
@@ -147,12 +148,12 @@ describe("changing the passphrase", () => {
 
   it("changes nothing on a wrong current passphrase or an empty new one", async () => {
     const home = directory();
-    const keyring = new Keyring(home);
+    const keyring = new Keyring(home, ARGON2, KDF_ITER);
     await keyring.initSelf("old-passphrase");
     await expect(keyring.changeSelfPassphrase("not-it", "new-passphrase")).rejects.toBeInstanceOf(WrongPassword);
     await expect(keyring.changeSelfPassphrase("old-passphrase", "")).rejects.toThrow("must not be empty");
     keyring.closeSelf();
-    const started = new Keyring(home);
+    const started = new Keyring(home, ARGON2, KDF_ITER);
     await started.unlockSelf("old-passphrase");
     started.closeSelf();
   });
@@ -160,7 +161,7 @@ describe("changing the passphrase", () => {
   it("re-saves a saved passphrase, so the next start unlocks with the new one", async () => {
     const home = directory();
     const { secrets, store } = fakeStore(home);
-    const keyring = new Keyring(home);
+    const keyring = new Keyring(home, ARGON2, KDF_ITER);
     keyring.credentials = store;
     await keyring.initSelf("old-passphrase");
     await keyring.saveSelfPassphrase("old-passphrase");
@@ -169,7 +170,7 @@ describe("changing the passphrase", () => {
     await keyring.changeSelfPassphrase("old-passphrase", "new-passphrase");
     expect(secrets.get("lyrica_self")?.toString()).toBe("new-passphrase");
     keyring.closeSelf();
-    const started = new Keyring(home);
+    const started = new Keyring(home, ARGON2, KDF_ITER);
     started.credentials = store;
     expect(await started.unlockSaved()).toBe(true);
     started.closeSelf();
@@ -178,7 +179,7 @@ describe("changing the passphrase", () => {
   it("keeps the change when the saved copy can't be re-saved, and removes the stale copy", async () => {
     const home = directory();
     const { secrets, store } = fakeStore(home);
-    const keyring = new Keyring(home);
+    const keyring = new Keyring(home, ARGON2, KDF_ITER);
     keyring.credentials = store;
     await keyring.initSelf("old-passphrase");
     await keyring.saveSelfPassphrase("old-passphrase");
@@ -188,7 +189,7 @@ describe("changing the passphrase", () => {
     store.save = save;
     expect(keyring.hasSavedPassphrase()).toBe(false);
     keyring.closeSelf();
-    const again = new Keyring(home);
+    const again = new Keyring(home, ARGON2, KDF_ITER);
     await expect(again.unlockSelf("old-passphrase")).rejects.toThrow();
     await again.unlockSelf("new-passphrase");
     again.closeSelf();
@@ -197,7 +198,7 @@ describe("changing the passphrase", () => {
   it("leaves a saved passphrase alone when there is none", async () => {
     const home = directory();
     const { secrets, store } = fakeStore(home);
-    const keyring = new Keyring(home);
+    const keyring = new Keyring(home, ARGON2, KDF_ITER);
     keyring.credentials = store;
     await keyring.initSelf("old-passphrase");
     await keyring.changeSelfPassphrase("old-passphrase", "new-passphrase");
