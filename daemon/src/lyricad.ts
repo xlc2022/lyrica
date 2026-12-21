@@ -49,7 +49,7 @@ const JOB_WAKE = "A background command ended: its notice is above (and any other
 /** What an idle thread is woken with when a clip the agent started is made, or fails. */
 const CLIP_WAKE = "A clip you started in the background is done: its notice is above, and the chat shows the clip. Tell them it's ready, or why it failed.";
 import {
-  checkOrigin, fromLoopback, HttpError, makeRequest, match, plainAddress, readBody, secureServer, SECURITY_HEADERS, sendJson, serveStatic, statusOf, Updating, wrongDoor,
+  checkOrigin, fromLoopback, HttpError, listenSocket, makeRequest, match, plainAddress, readBody, secureServer, SECURITY_HEADERS, sendJson, serveStatic, statusOf, Updating, wrongDoor,
   type Listener, type Request, type Route, type TrustForwarded,
 } from "./http.ts";
 import { TailnetControl } from "./tailnet.ts";
@@ -312,20 +312,6 @@ export class Lyricad implements Drainable {
   private get codePath(): string { return join(this.opts.home, "setup-code"); }
   private get namePath(): string { return join(this.opts.home, "name"); }
 
-  /** A Unix socket serving the API, created with `mode` and no wider window. */
-  private async listenLocal(path: string, mode: number) {
-    rmSync(path, { force: true });
-    const server = createServer((req, res) => void this.handle(req, res));
-    const umask = process.umask(0o777 & ~mode);
-    try {
-      await new Promise<void>((resolve, reject) => { server.once("error", reject); server.listen(path, resolve); });
-    } finally {
-      process.umask(umask);
-    }
-    chmodSync(path, mode);
-    return server;
-  }
-
   /** Listens, then unseals a saved passphrase and unlocks if it is available. */
   async start(): Promise<void> {
     const tcp = proxied(createServer((req, res) => void this.handle(req, res, this.behind("builtin"), undefined, true)));
@@ -334,19 +320,10 @@ export class Lyricad implements Drainable {
     this.servers.push(tcp);
     const socket = this.socketPath;
     if (socket) {
-      rmSync(socket, { force: true });
-      const local = createServer((req, res) => void this.handle(req, res));
-      // Created owner-only, then made explicit: no window where others could connect.
-      const umask = process.umask(0o177);
-      try {
-        await new Promise<void>((resolve, reject) => { local.once("error", reject); local.listen(socket, resolve); });
-      } finally {
-        process.umask(umask);
-      }
-      chmodSync(socket, 0o600);
-      this.servers.push(local);
+      // Owner-only from the start: no window where others could connect.
+      this.servers.push(await listenSocket(createServer((req, res) => void this.handle(req, res)), socket, 0o600));
     }
-    if (this.opts.clientSocket) this.servers.push(await this.listenLocal(this.opts.clientSocket, 0o660));
+    if (this.opts.clientSocket) this.servers.push(await listenSocket(createServer((req, res) => void this.handle(req, res)), this.opts.clientSocket, 0o660));
     const updateSocket = this.opts.update?.socket === false ? undefined : this.opts.update?.socket ?? join(this.opts.home, "update.sock");
     if (updateSocket) this.servers.push(await listenUpdateSocket(updateSocket, this, this.log));
     // Only the harness's tailscaled `serve` targets this one, so a request on it came through the server's tailnet address.

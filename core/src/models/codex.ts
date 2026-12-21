@@ -2,7 +2,8 @@
 // Codex runs in Lyrica's sandbox with only its home, which is in the user's encrypted home workspace; prompts go over stdin, never argv or logs.
 import type { ChildProcess } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, rmSync } from "node:fs";
+import { mkdir, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { join, posix } from "node:path";
 import type { Readable, Writable } from "node:stream";
 import { HostRefused } from "./host.ts";
@@ -32,8 +33,8 @@ export interface CodexBox {
 export const CODEX_DISABLED = ["shell_tool", "unified_exec", "view_image", "browser_use", "browser_use_external", "computer_use", "in_app_browser", "apps", "plugins", "memories", "goals", "multi_agent"];
 
 interface Run { code: number | null; out: string; stopped?: boolean }
-/** Runs Codex; `enough`, checked every second, stops it early (`stopped`) once it has what was asked for. */
-async function run(box: CodexBox, args: string[], input: string, signal?: AbortSignal, timeoutMs = 600_000, cwd?: string, enough?: () => boolean): Promise<Run> {
+/** Runs Codex; `enough`, checked every second (one check at a time), stops it early (`stopped`) once it has what was asked for. */
+async function run(box: CodexBox, args: string[], input: string, signal?: AbortSignal, timeoutMs = 600_000, cwd?: string, enough?: () => Promise<boolean>): Promise<Run> {
   let child: Awaited<ReturnType<CodexBox["start"]>>;
   try { child = await box.start(args, cwd); } catch { return { code: -1, out: "" }; }
   return new Promise((done, fail) => {
@@ -44,7 +45,12 @@ async function run(box: CodexBox, args: string[], input: string, signal?: AbortS
     const stop = () => { aborted = true; child.kill("SIGKILL"); };
     const timer = setTimeout(() => child.kill("SIGKILL"), timeoutMs);
     let stopped = false;
-    const watch = enough && setInterval(() => { if (!stopped && enough()) { stopped = true; child.kill("SIGTERM"); } }, 1000);
+    let checking = false;
+    const watch = enough && setInterval(() => {
+      if (stopped || checking) return;
+      checking = true;
+      void enough().then((yes) => { if (yes && !stopped) { stopped = true; child.kill("SIGTERM"); } }, () => {}).finally(() => { checking = false; });
+    }, 1000);
     signal?.addEventListener("abort", stop, { once: true });
     if (signal?.aborted) stop();
     child.on("error", () => {});
@@ -128,47 +134,53 @@ function instructions(r: Exclude<ImageRequest, { action: "upscale" }>, reference
   return `${what} with the image generation tool, exactly once. Don't run commands, read files or write files. ${extra}\nWhen it's done, reply "done".\n\nPrompt:\n${r.prompt}`;
 }
 
+/** Codex's JSON events, one per line of its output; any other line is skipped. Read once per run. */
+type CodexEvent = { type?: unknown; item?: { type?: unknown; text?: unknown } };
+function events(out: string): CodexEvent[] {
+  const list: CodexEvent[] = [];
+  for (const line of out.split("\n")) {
+    if (!line.startsWith("{")) continue;
+    try { const e: unknown = JSON.parse(line); if (e && typeof e === "object" && !Array.isArray(e)) list.push(e as CodexEvent); } catch { /* not an event */ }
+  }
+  return list;
+}
+
 /** The saved image's path from Codex's JSON events: the deepest `saved_path` it reports. */
-function savedPaths(out: string): string[] {
+function savedPaths(list: CodexEvent[]): string[] {
   const paths: string[] = [];
   const walk = (v: unknown): void => {
     if (Array.isArray(v)) v.forEach(walk);
     else if (v && typeof v === "object") for (const [k, x] of Object.entries(v)) k === "saved_path" && typeof x === "string" ? paths.push(x) : walk(x);
   };
-  for (const line of out.split("\n")) { try { walk(JSON.parse(line)); } catch { /* not an event */ } }
+  list.forEach(walk);
   return [...new Set(paths)];
 }
 
 /** Codex's last reply in words, on one line and at most 300 characters. */
-function lastReply(out: string): string | undefined {
+function lastReply(list: CodexEvent[]): string | undefined {
   let text: string | undefined;
-  for (const line of out.split("\n")) {
-    try {
-      const e = JSON.parse(line) as { type?: unknown; item?: { type?: unknown; text?: unknown } };
-      if (e.type === "item.completed" && e.item?.type === "agent_message" && typeof e.item.text === "string") text = e.item.text;
-    } catch { /* not an event */ }
-  }
+  for (const e of list) if (e.type === "item.completed" && e.item?.type === "agent_message" && typeof e.item.text === "string") text = e.item.text;
   const one = text?.replace(/\s+/g, " ").trim();
   return one ? (one.length > 300 ? `${one.slice(0, 299)}…` : one) : undefined;
 }
 
-/** Every image file under `dir`, newest last. */
-function imageFiles(dir: string): string[] {
-  if (!existsSync(dir)) return [];
-  const files = (readdirSync(dir, { recursive: true, withFileTypes: true }) as import("node:fs").Dirent[])
-    .filter((e) => e.isFile() && /\.(png|jpe?g|webp)$/i.test(e.name)).map((e) => join(e.parentPath, e.name));
-  return files.sort((a, b) => statSync(a).mtimeMs - statSync(b).mtimeMs);
+/** Every image file under `dir` with its size, newest last. */
+async function imageFiles(dir: string): Promise<{ path: string; size: number }[]> {
+  const entries = await readdir(dir, { recursive: true, withFileTypes: true }).catch((err: NodeJS.ErrnoException) => {
+    if (err.code === "ENOENT") return [];
+    throw err;
+  });
+  const files = await Promise.all(entries.filter((e) => e.isFile() && /\.(png|jpe?g|webp)$/i.test(e.name))
+    .map(async (e) => { const path = join(e.parentPath, e.name); const s = await stat(path); return { path, size: s.size, at: s.mtimeMs }; }));
+  return files.sort((a, b) => a.at - b.at).map(({ path, size }) => ({ path, size }));
 }
 
 /** What a run's events were, by type only: "thread.started, item.completed:image_generation, …". */
-function eventShape(out: string): string {
+function eventShape(list: CodexEvent[]): string {
   const types: string[] = [];
-  for (const line of out.split("\n")) {
-    try {
-      const e = JSON.parse(line) as { type?: unknown; item?: { type?: unknown } };
-      const t = typeof e.type === "string" ? e.type + (typeof e.item?.type === "string" ? `:${e.item.type}` : "") : undefined;
-      if (t && /^[\w.:-]{1,60}$/.test(t) && types.at(-1) !== t) types.push(t);
-    } catch { /* not an event */ }
+  for (const e of list) {
+    const t = typeof e.type === "string" ? e.type + (typeof e.item?.type === "string" ? `:${e.item.type}` : "") : undefined;
+    if (t && /^[\w.:-]{1,60}$/.test(t) && types.at(-1) !== t) types.push(t);
   }
   return types.slice(0, 20).join(", ") || "none";
 }
@@ -211,19 +223,19 @@ export async function codexImage(box: CodexBox, r: ImageRequest, signal?: AbortS
       const id = randomUUID();
       const call = join(box.home, "calls", id), inner = posix.join(box.inner, "calls", id);
       // Calls here run one at a time, so any other call's folder is one a restart cut short, with its inputs: it goes.
-      rmSync(join(box.home, "calls"), { recursive: true, force: true });
-      mkdirSync(call, { recursive: true, mode: 0o700 });
+      await rm(join(box.home, "calls"), { recursive: true, force: true });
+      await mkdir(call, { recursive: true, mode: 0o700 });
       // Codex saves under generated_images/<session>/, by a name that varies between
       // versions. Calls here run one at a time, so everything there is this call's:
       // it starts empty and is removed after, with the call's inputs.
       const generated = join(box.home, "generated_images");
-      rmSync(generated, { recursive: true, force: true });
+      await rm(generated, { recursive: true, force: true });
       try {
-        const inputs = [...(r.action === "edit" ? [r.image] : []), ...(r.references ?? [])].map((i, k) => {
+        const inputs = await Promise.all([...(r.action === "edit" ? [r.image] : []), ...(r.references ?? [])].map(async (i, k) => {
           const name = `input-${k}.${ext(i)}`;
-          writeFileSync(join(call, name), i.bytes, { mode: 0o600 });
+          await writeFile(join(call, name), i.bytes, { mode: 0o600 });
           return posix.join(inner, name);
-        });
+        }));
         // Codex's own sandbox can't start inside Lyrica's, which is the fence.
         const args = ["exec", "--json", "--color", "never", "--ephemeral", "--skip-git-repo-check", "--ignore-user-config", "--ignore-rules",
           "--sandbox", "danger-full-access", "-c", 'approval_policy="never"', "-c", "analytics.enabled=false", "--enable", "image_generation",
@@ -232,9 +244,8 @@ export async function codexImage(box: CodexBox, r: ImageRequest, signal?: AbortS
         // One image per run: once a saved image stops growing, Codex is stopped, so a second
         // image-tool call can't spend more of the user's plan.
         let size = -1;
-        const enough = () => {
-          const last = imageFiles(generated).at(-1);
-          const now = last ? statSync(last).size : -1;
+        const enough = async () => {
+          const now = (await imageFiles(generated)).at(-1)?.size ?? -1;
           const settled = now > 0 && now === size;
           size = now;
           return settled;
@@ -242,24 +253,25 @@ export async function codexImage(box: CodexBox, r: ImageRequest, signal?: AbortS
         const { code, out, stopped } = await run(box, args, instructions(r, r.action === "edit" ? inputs.length - 1 : inputs.length), signal, undefined, inner, enough);
         signal?.throwIfAborted();
         // A saved_path Codex reports, mapped back to the host and only inside its home; else the newest image it saved.
-        const reported = savedPaths(out).map((p) => posix.relative(box.inner, posix.resolve(inner, p)))
+        const list = events(out);
+        const reported = savedPaths(list).map((p) => posix.relative(box.inner, posix.resolve(inner, p)))
           .filter((p) => p && !p.startsWith("..")).map((p) => join(box.home, p)).filter((p) => existsSync(p));
-        const found = imageFiles(generated);
-        const file = reported.at(-1) ?? found.at(-1);
-        box.log?.(`codex exec: ${stopped ? "stopped after its image" : `exit ${code}`}, ${found.length} image file${found.length === 1 ? "" : "s"} saved, events: ${eventShape(out)}`);
+        const found = await imageFiles(generated);
+        const file = reported.at(-1) ?? found.at(-1)?.path;
+        box.log?.(`codex exec: ${stopped ? "stopped after its image" : `exit ${code}`}, ${found.length} image file${found.length === 1 ? "" : "s"} saved, events: ${eventShape(list)}`);
         if (code !== 0 && !file) throw failure(out);
         // A finished run with words and no image is Codex declining; its reply says why. It goes
         // only to the tool result, never the journal.
-        const reply = lastReply(out);
+        const reply = lastReply(list);
         if (!file && reply) throw new HostRefused("image_refusal", `Codex made no image (image_refusal). It said: "${reply}"`);
         if (!file) throw new HostRefused("unavailable", "Codex returned no image.");
-        images.push(cleanPng(readFileSync(file)));
+        images.push(cleanPng(await readFile(file)));
       } finally {
-        rmSync(call, { recursive: true, force: true });
-        rmSync(generated, { recursive: true, force: true });
+        await rm(call, { recursive: true, force: true });
+        await rm(generated, { recursive: true, force: true });
         // --ephemeral keeps no session, but Codex still opens its databases (state, logs,
         // goals, memories), which can hold a prompt; only auth.json needs to outlast a call.
-        for (const f of readdirSync(box.home)) if (/\.sqlite(-wal|-shm|-journal)?$/.test(f)) rmSync(join(box.home, f), { force: true });
+        for (const f of await readdir(box.home)) if (/\.sqlite(-wal|-shm|-journal)?$/.test(f)) await rm(join(box.home, f), { force: true });
       }
     } } catch (e) {
       if (images.length && e instanceof HostRefused && !signal?.aborted) throw new ImagesCut(images, e);

@@ -1597,7 +1597,9 @@ export class HostedThread {
     if (allow && alwaysAllow) {
       if (!p.request.alwaysAllow || p.request.machine || p.request.tool !== "bash") throw new Error("This request cannot always allow a command.");
       // Into the project's list in a project, the user's own list outside one.
-      const project = projectFor(this.o, this.userId, this.pool, p.request.subagent?.threadId ?? this.threadId);
+      const view = this.o.memory.openThreadView(this.userId, this.pool);
+      let project: string | undefined;
+      try { project = view.own.projectFor(p.request.subagent?.threadId ?? this.threadId); } finally { view.close(); }
       this.o.workspace.settings(this.userId).addCommandRule(this.pool, project, { prefix: p.request.alwaysAllow, decision: "allow" });
     }
     if (allow && allowInThread) {
@@ -2245,16 +2247,6 @@ function onMachine(r: ApprovalRequest): Partial<PermissionRequest> {
   const suspect = r.warning && r.tool !== "browse" ? { suspect: true as const, warning: r.warning } : r.warning ? { warning: r.warning } : {};
   if (!r.machine) return suspect;
   return { machine: r.machine, ...(r.cwd ? { cwd: r.cwd } : {}), ...(r.firstUse ? { firstUse: true as const } : {}), ...suspect };
-}
-
-/** Project ownership follows subagent parents, at every depth. */
-function projectFor(o: HostOptions, userId: string, pool: Pool, threadId: string): string | undefined {
-  const view = o.memory.openThreadView(userId, pool);
-  try {
-    let id = threadId;
-    while (view.own.getThread(id)?.subagent && view.own.getThread(id)?.parent) id = view.own.getThread(id)!.parent!;
-    return view.own.projectOf(id);
-  } finally { view.close(); }
 }
 
 /** Always allow for a plain sandbox command, in a project or not; a suspect command gets no such choice, since the rule couldn't lift its warning anyway. */
