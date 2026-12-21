@@ -135,8 +135,14 @@ name is logged once, up to 64 names.
 - When unlocked it builds `Workspace` with its own two ports as `excludePorts`, and
   runs `selfTest()`. If network is refused, the reason is logged and shown to
   administrators (`GET …/admin/status`).
-- On SIGTERM it stops every subagent run, sleep and turn, disposes sessions,
-  unmounts home workspaces, drops keys, closes `self.db` and exits.
+- On SIGTERM it stops its nightly timer (no sweep, routine or sleep starts
+  after it), closes every listener and the connections still open on them
+  (SearXNG's open tunnels included), stops every subagent run, sleep and
+  turn, disposes sessions, unmounts home workspaces, drops keys, closes
+  `self.db` and exits. It must finish within the unit's `TimeoutStopSec`
+  (30 s), or systemd kills it before running turns are kept. A step that
+  takes over two seconds is logged by name (`stopping: threads took 4.1 s`),
+  and the last line is `lyricad stopped in N s`.
 
 ## Saving credentials
 

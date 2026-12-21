@@ -371,9 +371,14 @@ function listening(port: number): Promise<boolean> {
  * SearXNG's way out: a SOCKS5 listener (no login: SearXNG's settings can't hold a secret made here) on loopback,
  * kept from every sandbox. Each connection goes through `route()` when it gives a dialer (Mullvad on for SearXNG,
  * failing while the tunnel is down rather than going direct), or straight to the host otherwise.
+ * `closeAllConnections` ends every open tunnel, as an HTTP server's does: SearXNG keeps idle ones in its pool,
+ * and `close()` alone waits for them, which held lyricad's stop past systemd's timeout.
  */
-export function egress(route: () => Dialer | undefined, port = EGRESS_PORT, host = "127.0.0.1"): Promise<Server> {
-  const server = createServer((client) => {
+export function egress(route: () => Dialer | undefined, port = EGRESS_PORT, host = "127.0.0.1"): Promise<Server & { closeAllConnections(): void }> {
+  const tunnels = new Set<Socket>();
+  const server = Object.assign(createServer((client) => {
+    tunnels.add(client);
+    client.on("close", () => tunnels.delete(client));
     client.on("error", () => client.destroy());
     // A client that never finishes its greeting doesn't keep a socket.
     const idle = setTimeout(() => client.destroy(), 15_000);
@@ -408,7 +413,7 @@ export function egress(route: () => Dialer | undefined, port = EGRESS_PORT, host
       up.pipe(client).pipe(up);
       client.resume();
     })().catch(() => client.destroy());
-  });
+  }), { closeAllConnections: () => { for (const s of tunnels) s.destroy(); } });
   return new Promise((resolve, reject) => { server.once("error", reject).listen(port, host, () => resolve(server)); });
 }
 
