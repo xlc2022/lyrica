@@ -2438,8 +2438,7 @@ Lyrica works on `xlc2022/lyrica` the way Claude's feature threads do: in
 the "Lyrica" project, from the deployment's GitHub
 account (docs/briefs/lyrica-project.md), on `lyrica/*` branches, through
 pull requests the agent merges on green CI, after the Review thread's
-verification when one touches boundary code or the design docs
-(docs/workflow.md). No change reaches the running server without an
+verification when one is risky (docs/workflow.md, "Lyrica's project"). No change reaches the running server without an
 administrator's Update. A private thread can't have the repository, since
 the GitHub account is general.
 
