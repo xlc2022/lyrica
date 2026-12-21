@@ -118,6 +118,25 @@ fn write_atomic(dir: &Dir, name: &str, bytes: &[u8]) -> Result<()> {
     Ok(())
 }
 
+/// How many `u32 length || sealed` frames a chat file holds, by seeking
+/// from length to length.
+fn count_frames(f: &mut cap_std::fs::File) -> Result<usize> {
+    use std::io::{Seek, SeekFrom};
+    let end = f.metadata()?.len();
+    let (mut at, mut n) = (0u64, 0usize);
+    let mut len = [0u8; 4];
+    while at < end {
+        f.seek(SeekFrom::Start(at))?;
+        f.read_exact(&mut len).map_err(|_| anyhow!("A chat file is cut short."))?;
+        at += 4 + u64::from(u32::from_le_bytes(len));
+        n += 1;
+    }
+    if at != end {
+        bail!("A chat file is cut short.");
+    }
+    Ok(n)
+}
+
 /// An open store: its folder and the data key.
 pub struct Vault {
     dir: Dir,
@@ -219,13 +238,15 @@ impl Vault {
     pub fn append_chat<T: Serialize>(&self, id: &str, record: &T) -> Result<()> {
         let chats = self.dir.open_dir("chats")?;
         let name = Self::chat_name(id)?;
-        let seq = self.read_chat_raw(id)?.len();
-        let plain = Zeroizing::new(serde_json::to_vec(record)?);
-        let sealed = seal(&self.key, &format!("chat:{id}:{seq}"), &plain);
         let mut f = {
             use cap_std::fs::OpenOptionsExt;
-            chats.open_with(&name, cap_std::fs::OpenOptions::new().create(true).append(true).mode(0o600))?
+            chats.open_with(&name, cap_std::fs::OpenOptions::new().read(true).create(true).append(true).mode(0o600))?
         };
+        // The record's place: counted from the frames' lengths, nothing
+        // opened (each append used to open the whole chat).
+        let seq = count_frames(&mut f)?;
+        let plain = Zeroizing::new(serde_json::to_vec(record)?);
+        let sealed = seal(&self.key, &format!("chat:{id}:{seq}"), &plain);
         f.write_all(&(sealed.len() as u32).to_le_bytes())?;
         f.write_all(&sealed)?;
         f.sync_data()?;
@@ -293,24 +314,35 @@ impl Vault {
         let id = random_id();
         let tmp = format!("{id}.tmp");
         let mut out = create_private(&files, &tmp)?;
-        let mut buf = Zeroizing::new(vec![0u8; CHUNK]);
-        let (mut index, mut total) = (0u64, 0u64);
-        let mut filled = read_full(&mut src, &mut buf)?;
-        loop {
-            let mut next = Zeroizing::new(vec![0u8; CHUNK]);
-            let next_filled = if filled == CHUNK { read_full(&mut src, &mut next)? } else { 0 };
-            let last = next_filled == 0;
-            out.write_all(&seal(&self.key, &chunk_ad(&id, index, last), &buf[..filled]))?;
-            total += filled as u64;
-            index += 1;
-            if last {
-                break;
+        // A seal cut short (a read error, Lock) leaves no partial file behind.
+        let r = (|| -> Result<u64> {
+            let mut buf = Zeroizing::new(vec![0u8; CHUNK]);
+            let (mut index, mut total) = (0u64, 0u64);
+            let mut filled = read_full(&mut src, &mut buf)?;
+            loop {
+                let mut next = Zeroizing::new(vec![0u8; CHUNK]);
+                let next_filled = if filled == CHUNK { read_full(&mut src, &mut next)? } else { 0 };
+                let last = next_filled == 0;
+                out.write_all(&seal(&self.key, &chunk_ad(&id, index, last), &buf[..filled]))?;
+                total += filled as u64;
+                index += 1;
+                if last {
+                    break;
+                }
+                buf = next;
+                filled = next_filled;
             }
-            buf = next;
-            filled = next_filled;
-        }
-        out.sync_all()?;
+            out.sync_all()?;
+            Ok(total)
+        })();
         drop(out);
+        let total = match r {
+            Ok(t) => t,
+            Err(e) => {
+                let _ = files.remove_file(&tmp);
+                return Err(e);
+            }
+        };
         files.rename(&tmp, &files, &id)?;
         Ok((id, total))
     }

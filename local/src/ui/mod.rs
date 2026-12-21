@@ -83,6 +83,22 @@ pub enum Msg {
     StillPaired(String),
     /// Messages found for a sidebar search: the query and its hits.
     Search(String, Vec<sidebar::Hit>),
+    /// A drop sealed into the store off the window's thread: where it
+    /// landed and the paths it took.
+    Dropped(Dropped, Result<Vec<String>, String>),
+    /// Plain copies written out (their names), or files imported (a count).
+    Exported(Result<Vec<String>, String>),
+    Imported(Result<usize, String>),
+    /// A background job's answer and the unlock it belongs to.
+    Job(u64, Box<Msg>),
+}
+
+/// The view a drop landed on, which takes what it sealed.
+pub enum Dropped {
+    Files,
+    Chat(String),
+    Images,
+    Translate,
 }
 
 /// Sends a `Msg` and wakes the window.
@@ -137,6 +153,59 @@ pub struct Session {
     /// Text a menu asked to put on the clipboard.
     pub copy_text: Option<String>,
     pub rt: tokio::runtime::Handle,
+    pub waker: Waker,
+    /// Imports and exports running off the window's thread, oldest first:
+    /// the word for each (Importing, Exporting) and how many items.
+    pub busy: std::collections::VecDeque<(&'static str, usize)>,
+    /// Those jobs' threads, for Lock to wait on.
+    jobs: Vec<std::thread::JoinHandle<()>>,
+    /// Which unlock this session is: a job's answer that comes after Lock
+    /// carries an older one and is dropped.
+    epoch: u64,
+}
+
+/// Imports and exports take turns.
+static STORE_WORK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+/// Counts unlocks, for `Session::epoch`.
+static UNLOCKS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+/// How long Lock waits for store work to reach its next chunk.
+const JOBS_FOR: Duration = Duration::from_secs(2);
+
+impl Session {
+    /// Runs store work that can take seconds (a 2 GiB drop) off the
+    /// window's thread; `done` turns its result into a `Msg`.
+    pub fn in_background<R: Send + 'static>(
+        &mut self,
+        word: &'static str,
+        count: usize,
+        work: impl FnOnce(&Store, &std::path::Path) -> R + Send + 'static,
+        done: impl FnOnce(R) -> Msg + Send + 'static,
+    ) {
+        self.busy.push_back((word, count));
+        self.jobs.retain(|j| !j.is_finished());
+        let (store, folder, waker, epoch) = (self.store.clone(), self.folder.clone(), self.waker.clone(), self.epoch);
+        self.jobs.push(std::thread::spawn(move || {
+            // One at a time, so two drops never pick the same free name.
+            let _one = STORE_WORK.lock().unwrap_or_else(|p| p.into_inner());
+            let r = work(&store, &folder);
+            drop(store);
+            waker.send(Msg::Job(epoch, Box::new(done(r))));
+        }));
+    }
+}
+
+/// While a background import or export runs: a row at the foot of the
+/// sidebar, over no control, with a spinner, the work and its count.
+pub fn busy_row(ui: &mut Ui, busy: &std::collections::VecDeque<(&'static str, usize)>) {
+    let Some(&(word, n)) = busy.front() else { return };
+    ui.horizontal(|ui| {
+        ui.set_height(22.0);
+        ui.add_space(10.0);
+        ui.spacing_mut().item_spacing.x = 6.0;
+        ui.add(egui::Spinner::new().size(12.0));
+        ui.label(RichText::new(format!("{word}…")).font(theme::semibold(theme::META)));
+        ui.label(widgets::muted(ui, if n == 1 { "1 item".to_string() } else { format!("{n} items") }));
+    });
 }
 
 #[derive(Default)]
@@ -430,6 +499,10 @@ impl App {
                 copy_text: None,
                 system_prompt: None,
                 rt: self.rt.handle().clone(),
+                waker: self.waker.clone(),
+                busy: Default::default(),
+                jobs: Vec::new(),
+                epoch: UNLOCKS.fetch_add(1, std::sync::atomic::Ordering::SeqCst) + 1,
             })
         })();
         match r {
@@ -456,10 +529,21 @@ impl App {
     /// decrypted picture the window holds go.
     pub fn lock(&mut self, ctx: &egui::Context) {
         if let Some(mut s) = self.session.take() {
+            settings::flush_system(&mut s);
             let mut tasks: Vec<tokio::task::JoinHandle<()>> = s.chats.values_mut().filter_map(|c| c.live.take().map(|l| l.task)).collect();
             tasks.extend(s.images.task.take());
             tasks.extend(s.translate.task.take());
             s.store.close();
+            // Store work stops at its next chunk; wait for it, so no thread holds the key past Lock.
+            let until = Instant::now() + JOBS_FOR;
+            for j in std::mem::take(&mut s.jobs) {
+                while !j.is_finished() && Instant::now() < until {
+                    std::thread::sleep(Duration::from_millis(10));
+                }
+                if j.is_finished() {
+                    let _ = j.join();
+                }
+            }
             crate::tools::forget_scans();
             crate::slots::forget();
             let hosts: Vec<Host> = s.hosts.values().map(|h| h.host.clone()).collect();
@@ -511,6 +595,28 @@ impl App {
             Msg::PassChanged(r) => settings::pass_changed(s, r),
             Msg::StillPaired(name) => s.settings.still_paired.push(name),
             Msg::Search(q, hits) => sidebar::found(s, q, hits),
+            Msg::Job(epoch, m) => {
+                if epoch == s.epoch {
+                    self.handle(ctx, *m);
+                }
+            }
+            Msg::Dropped(at, r) => {
+                s.busy.pop_front();
+                match at {
+                    Dropped::Files => files::dropped(s, r),
+                    Dropped::Chat(id) => chat::dropped(s, &id, r),
+                    Dropped::Images => images::dropped(s, r),
+                    Dropped::Translate => translate::dropped(s, r),
+                }
+            }
+            Msg::Exported(r) => {
+                s.busy.pop_front();
+                files::exported(s, r);
+            }
+            Msg::Imported(r) => {
+                s.busy.pop_front();
+                files::imported(s, r);
+            }
             Msg::Opened(_) => {}
         }
     }

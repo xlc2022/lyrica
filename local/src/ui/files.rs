@@ -4,8 +4,9 @@
 //! folder, files dropped on the window, and Export… back to the folder.
 
 use std::collections::BTreeSet;
-use std::io::Write;
+use std::io::Read;
 use std::path::Path;
+use std::sync::Arc;
 
 use anyhow::{Result, bail};
 use cap_std::ambient_authority;
@@ -46,14 +47,47 @@ fn walk(dir: &Dir, prefix: &str, out: &mut Vec<(String, u64)>, skip: Option<&str
     Ok(())
 }
 
+/// A drop on Files, sealed.
+pub fn dropped(s: &mut Session, r: Result<Vec<String>, String>) {
+    s.files.notice = Some(r.map(|n| format!("{} imported.", n.len())).unwrap_or_else(|e| e));
+}
+
+pub fn exported(s: &mut Session, r: Result<Vec<String>, String>) {
+    s.files.notice = Some(match r {
+        Ok(names) => match names.as_slice() {
+            [one] => format!("Exported as {one} (not encrypted)."),
+            _ => format!("{} exported (not encrypted).", names.len()),
+        },
+        Err(e) => e,
+    });
+}
+
+pub fn imported(s: &mut Session, r: Result<usize, String>) {
+    s.files.notice = Some(match r {
+        Ok(n) => format!("{n} imported."),
+        Err(e) => e,
+    });
+}
+
+/// Stops store work once Lock has closed the store.
+fn open_store(store: &Store) -> Result<()> {
+    if store.is_closed() {
+        bail!("The store was locked.");
+    }
+    Ok(())
+}
+
 /// Seals the chosen plain files into the store under `into`.
 fn import(store: &Store, folder: &Path, files: &[String], into: &str, delete: bool) -> Result<usize> {
     let dir = Dir::open_ambient_dir(folder, ambient_authority())?;
     let into = into.trim_matches('/');
     for f in files {
-        let bytes = zeroize::Zeroizing::new(dir.read(f)?);
+        open_store(store)?;
         let target = if into.is_empty() { f.clone() } else { format!("{into}/{f}") };
-        store.write_file(&target, &bytes)?;
+        store.check_file_path(&target)?;
+        // Sealed as it is read, never held whole.
+        let (blob, size) = store.seal_blob(dir.open(f)?)?;
+        store.add_file(&target, blob, size)?;
         if delete {
             dir.remove_file(f)?;
             // Folders the import emptied go too.
@@ -88,12 +122,13 @@ pub fn export(store: &Store, folder: &Path, path: &str) -> Result<String> {
         bail!("No file {path}");
     }
     for (p, _) in files {
+        open_store(store)?;
         let rel = if p == path { name.clone() } else { format!("{name}{}", &p[path.len()..]) };
         if let Some((parent, _)) = rel.rsplit_once('/') {
             dir.create_dir_all(parent)?;
         }
         // A plain copy: only the user may read it, whatever the umask.
-        crate::store::create_private(&dir, &rel)?.write_all(&store.read_file(&p)?)?;
+        store.copy_file(&p, &mut crate::store::create_private(&dir, &rel)?)?;
     }
     Ok(name)
 }
@@ -220,7 +255,11 @@ pub struct FilesView {
     pub new_folder: Option<String>,
     /// The last rename that went through, for the viewer to follow.
     pub renamed: Option<(String, String)>,
+    /// The list last drawn and what it was drawn from: rebuilt only when either changes.
+    shown: Option<(ListKey, Arc<Vec<Entry>>)>,
 }
+
+type ListKey = (u64, usize, String, String, Sort);
 
 pub struct Import {
     pub found: Vec<(String, u64, bool)>,
@@ -308,10 +347,18 @@ pub fn ui(s: &mut Session, ui: &mut Ui, folder: &Path) {
         });
         ui.separator();
         let bar = !v.selected.is_empty();
-        let list = match v.tab {
-            1 => media(&store, "image/", &v.search, v.sort),
-            2 => media(&store, "video/", &v.search, v.sort),
-            _ => entries(&store, &v.folder, &v.search, v.sort),
+        let key = (store.generation(), v.tab, v.folder.clone(), v.search.clone(), v.sort);
+        let list = match &v.shown {
+            Some((k, list)) if *k == key => list.clone(),
+            _ => {
+                let list = Arc::new(match v.tab {
+                    1 => media(&store, "image/", &v.search, v.sort),
+                    2 => media(&store, "video/", &v.search, v.sort),
+                    _ => entries(&store, &v.folder, &v.search, v.sort),
+                });
+                v.shown = Some((key, list.clone()));
+                list
+            }
         };
         // Escape clears the selection first.
         if bar && ui.input(|i| i.key_pressed(egui::Key::Escape)) && ui.ctx().memory(|m| m.top_modal_layer().is_none()) {
@@ -345,13 +392,18 @@ pub fn ui(s: &mut Session, ui: &mut Ui, folder: &Path) {
         }
     }
     if let Some(a) = act {
-        run(s, folder, a);
+        run(s, a);
     }
     dialogs(s, ui);
     if let Some(drop) = super::dropped_here(ui) {
         let into = if s.files.tab == 0 && s.files.search.trim().is_empty() { s.files.folder.clone() } else { String::new() };
-        s.files.notice =
-            Some(import_dropped(&store, folder, &drop, &into).map(|n| format!("{} imported.", n.len())).unwrap_or_else(|e| e.to_string()));
+        let n = drop.len();
+        s.in_background(
+            "Importing",
+            n,
+            move |store, folder| import_dropped(store, folder, &drop, &into).map_err(|e| e.to_string()),
+            |r| super::Msg::Dropped(super::Dropped::Files, r),
+        );
     } else {
         let into = if s.files.tab == 0 && !s.files.folder.is_empty() {
             s.files.folder.rsplit('/').next().unwrap_or("").to_string()
@@ -362,8 +414,7 @@ pub fn ui(s: &mut Session, ui: &mut Ui, folder: &Path) {
     }
 }
 
-fn run(s: &mut Session, folder: &Path, a: Act) {
-    let store = s.store.clone();
+fn run(s: &mut Session, a: Act) {
     let v = &mut s.files;
     match a {
         Act::Open(p) => super::viewer::open(s, &p),
@@ -377,20 +428,13 @@ fn run(s: &mut Session, folder: &Path, a: Act) {
             super::chat::attach(s, paths);
         }
         Act::Export(paths) => {
-            let mut names = Vec::new();
-            for p in &paths {
-                match export(&store, folder, p) {
-                    Ok(n) => names.push(n),
-                    Err(e) => {
-                        v.notice = Some(e.to_string());
-                        return;
-                    }
-                }
-            }
-            v.notice = Some(match names.as_slice() {
-                [one] => format!("Exported as {one} (not encrypted)."),
-                _ => format!("{} exported (not encrypted).", names.len()),
-            });
+            let n = paths.len();
+            s.in_background(
+                "Exporting",
+                n,
+                move |store, folder| paths.iter().map(|p| export(store, folder, p)).collect::<Result<Vec<_>>>().map_err(|e| e.to_string()),
+                super::Msg::Exported,
+            );
         }
         Act::Copy(p) => {
             // Set by the menu, which has no Ui of its own once closed.
@@ -661,46 +705,70 @@ fn cover(ui: &Ui, img: egui::Image<'static>, rect: egui::Rect, radius: u8) {
 /// by the helper (crate::dropped).
 pub fn import_dropped(store: &Store, folder: &Path, dropped: &[std::path::PathBuf], into: &str) -> Result<Vec<String>> {
     let into = into.trim_matches('/');
-    let mut written = Vec::new();
-    for p in dropped {
-        let files = match p.strip_prefix(folder) {
-            Ok(rel) if !rel.as_os_str().is_empty() => {
-                let rel = rel.to_string_lossy().into_owned();
-                if rel.split('/').next() == Some(STORE_DIR) {
-                    bail!("The store's own files can't be imported.");
-                }
-                let dir = Dir::open_ambient_dir(folder, ambient_authority())?;
-                let name = rel.rsplit('/').next().unwrap_or(&rel).to_string();
-                // A link is skipped, as a drop from outside skips it, and the
-                // same caps apply.
-                let meta = dir.symlink_metadata(&rel)?;
-                let found = if meta.is_dir() {
-                    let mut found = Vec::new();
-                    walk(&dir.open_dir(&rel)?, &name, &mut found, None)?;
-                    found
-                } else if meta.is_file() {
-                    vec![(name, meta.len())]
-                } else {
-                    vec![]
-                };
-                if found.len() > crate::dropped::MAX_FILES {
-                    bail!("A drop takes at most {} files.", crate::dropped::MAX_FILES);
-                }
-                if found.iter().map(|(_, n)| n).sum::<u64>() > crate::dropped::MAX_BYTES {
-                    bail!("A drop takes at most 2 GiB.");
-                }
-                let base = rel.rsplit_once('/').map(|(b, _)| format!("{b}/")).unwrap_or_default();
-                found.into_iter().map(|(f, _)| Ok((f.clone(), dir.read(format!("{base}{f}"))?))).collect::<Result<Vec<_>>>()?
-            }
-            _ => crate::sandbox::read_dropped(p)?,
+    // Each file is sealed as it is read, never held whole; they join the
+    // store's index only once the whole drop is read, so a refused drop
+    // adds nothing.
+    let mut sealed: Vec<(String, String, u64)> = Vec::new();
+    let r = (|| -> Result<()> {
+        let mut seal = |name: &str, _len: u64, r: &mut dyn Read| -> Result<()> {
+            open_store(store)?;
+            let (blob, size) = store.seal_blob(r)?;
+            sealed.push((name.to_string(), blob, size));
+            Ok(())
         };
-        for (name, bytes) in files {
-            let bytes = zeroize::Zeroizing::new(bytes);
-            let target = if into.is_empty() { name } else { format!("{into}/{name}") };
-            let target = free_name(store, &target);
-            store.write_file(&target, &bytes)?;
-            written.push(target);
+        for p in dropped {
+            match p.strip_prefix(folder) {
+                Ok(rel) if !rel.as_os_str().is_empty() => {
+                    let rel = rel.to_string_lossy().into_owned();
+                    if rel.split('/').next() == Some(STORE_DIR) {
+                        bail!("The store's own files can't be imported.");
+                    }
+                    let dir = Dir::open_ambient_dir(folder, ambient_authority())?;
+                    let name = rel.rsplit('/').next().unwrap_or(&rel).to_string();
+                    // A link is skipped, as a drop from outside skips it, and the
+                    // same caps apply.
+                    let meta = dir.symlink_metadata(&rel)?;
+                    let found = if meta.is_dir() {
+                        let mut found = Vec::new();
+                        walk(&dir.open_dir(&rel)?, &name, &mut found, None)?;
+                        found
+                    } else if meta.is_file() {
+                        vec![(name, meta.len())]
+                    } else {
+                        vec![]
+                    };
+                    if found.len() > crate::dropped::MAX_FILES {
+                        bail!("A drop takes at most {} files.", crate::dropped::MAX_FILES);
+                    }
+                    if found.iter().map(|(_, n)| n).sum::<u64>() > crate::dropped::MAX_BYTES {
+                        bail!("A drop takes at most 2 GiB.");
+                    }
+                    let base = rel.rsplit_once('/').map(|(b, _)| format!("{b}/")).unwrap_or_default();
+                    for (f, len) in found {
+                        let mut file = dir.open(format!("{base}{f}"))?.take(len);
+                        seal(&f, len, &mut file)?;
+                    }
+                }
+                _ => crate::sandbox::read_dropped(p, &mut seal)?,
+            }
         }
+        Ok(())
+    })();
+    if let Err(e) = r {
+        for (_, blob, _) in &sealed {
+            let _ = store.vault.delete_blob(blob);
+        }
+        return Err(e);
+    }
+    let mut written = Vec::new();
+    for (name, blob, size) in sealed {
+        let target = if into.is_empty() { name } else { format!("{into}/{name}") };
+        let target = free_name(store, &target);
+        if let Err(e) = store.add_file(&target, blob.clone(), size) {
+            let _ = store.vault.delete_blob(&blob);
+            return Err(e);
+        }
+        written.push(target);
     }
     if written.is_empty() {
         bail!("Nothing to import.");
@@ -738,7 +806,6 @@ fn folders(store: &Store) -> Vec<String> {
 pub fn dialogs(s: &mut Session, ui: &mut Ui) {
     let c = w::p(ui);
     let store = s.store.clone();
-    let folder = s.folder.clone();
     let v = &mut s.files;
     if let Some(imp) = v.import.as_mut() {
         let mut done: Option<bool> = None;
@@ -782,11 +849,16 @@ pub fn dialogs(s: &mut Session, ui: &mut Ui) {
         if let Some(ok) = done {
             if ok {
                 let chosen: Vec<String> = imp.found.iter().filter(|f| f.2).map(|f| f.0.clone()).collect();
-                let r = import(&store, &folder, &chosen, &imp.into, imp.delete_originals);
-                v.notice = Some(match r {
-                    Ok(n) => format!("{n} imported."),
-                    Err(e) => e.to_string(),
-                });
+                let (into, delete) = (imp.into.clone(), imp.delete_originals);
+                s.files.import = None;
+                let n = chosen.len();
+                s.in_background(
+                    "Importing",
+                    n,
+                    move |store, folder| import(store, folder, &chosen, &into, delete).map_err(|e| e.to_string()),
+                    super::Msg::Imported,
+                );
+                return;
             }
             v.import = None;
         }
@@ -982,7 +1054,15 @@ pub fn pick_picture(button: &egui::Response, store: &Store) -> Option<String> {
             f.request_focus();
             ui.data_mut(|d| d.insert_temp(qid.with("focused"), true));
         }
-        let list: Vec<String> = media(store, "image/", &q, Sort::Newest).into_iter().map(|e| e.path).collect();
+        let key = (store.generation(), q.clone());
+        let list = match ui.data(|d| d.get_temp::<((u64, String), Arc<Vec<String>>)>(qid.with("list"))) {
+            Some((k, list)) if k == key => list,
+            _ => {
+                let list: Arc<Vec<String>> = Arc::new(media(store, "image/", &q, Sort::Newest).into_iter().map(|e| e.path).collect());
+                ui.data_mut(|d| d.insert_temp(qid.with("list"), (key, list.clone())));
+                list
+            }
+        };
         ui.data_mut(|d| d.insert_temp(qid, q));
         if list.is_empty() {
             ui.label(w::muted(ui, "No images in the store. Drop one on the window to add it."));
