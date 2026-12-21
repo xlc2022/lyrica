@@ -38,7 +38,8 @@ pub struct ChatView {
     /// Tokens the last call used, prompt and reply together: the context's fill.
     pub used: Option<u64>,
     /// Follow-ups written while a reply runs, sent one per turn when it ends.
-    pub queued: Vec<String>,
+    /// Follow-ups waiting behind the reply: their text and attached pictures.
+    pub queued: Vec<(String, Vec<String>)>,
     /// The operator's message being edited: its record's index and the text.
     pub editing: Option<(usize, String)>,
     /// The message box's height last frame, kept clear below the messages.
@@ -205,6 +206,7 @@ fn start(s: &mut Session, rt: &tokio::runtime::Runtime, waker: &Waker, id: &str)
         tools: caps["tools"].as_bool().unwrap_or(false),
         vision: caps["vision"].as_bool().unwrap_or(false),
         llama: entry["server"] == "llamacpp" && entry["engine"].is_null(),
+        parallel: entry["parallel"].as_u64().unwrap_or(1) as usize,
         opens_thinking: caps["opensThinking"].as_bool().unwrap_or(false),
     };
     let st = s.store.state();
@@ -218,6 +220,13 @@ fn start(s: &mut Session, rt: &tokio::runtime::Runtime, waker: &Waker, id: &str)
         image_edits: st.settings.tasks.get("image_edits").cloned(),
         image_translation: st.settings.tasks.get("image_translation").cloned(),
         vision: st.settings.tasks.get("vision").cloned(),
+        sees: turn.vision,
+        vision_how: st
+            .settings
+            .tasks
+            .get("vision")
+            .map(|r| agent::Plain::of(s.model_entry(r), r, &st.settings.ablation_off))
+            .unwrap_or_default(),
     };
     drop(st);
     let Some(v) = s.chats.get_mut(id) else { return };
@@ -268,11 +277,19 @@ fn stop(s: &mut Session, id: &str) {
     let Some(l) = v.live.take() else { return };
     // Stop drops the follow-ups, so their text goes back into the message box.
     if !v.queued.is_empty() {
-        let mut back = std::mem::take(&mut v.queued);
+        let (mut back, mut pictures): (Vec<String>, Vec<String>) = (Vec::new(), Vec::new());
+        for (t, p) in std::mem::take(&mut v.queued) {
+            back.push(t);
+            pictures.extend(p);
+        }
         if !v.input.trim().is_empty() {
             back.push(std::mem::take(&mut v.input));
         }
         v.input = back.join("\n\n");
+        // Their pictures go back to the box too, before any attached since.
+        pictures.retain(|p| !v.attach.contains(p));
+        pictures.append(&mut v.attach);
+        v.attach = pictures;
     }
     l.task.abort();
     if !l.text.is_empty() || !l.thinking.is_empty() {
@@ -330,8 +347,8 @@ pub fn ui(s: &mut Session, rt: &tokio::runtime::Runtime, waker: &Waker, ui: &mut
     }
     // A follow-up goes once the reply it waited behind has ended.
     if v.live.is_none() && v.error.is_none() && !v.queued.is_empty() {
-        let next = v.queued.remove(0);
-        send(s, rt, waker, id, next, vec![]);
+        let (next, images) = v.queued.remove(0);
+        send(s, rt, waker, id, next, images);
     }
 
     // Header: title, model, thinking.
@@ -546,7 +563,7 @@ pub fn ui(s: &mut Session, rt: &tokio::runtime::Runtime, waker: &Waker, ui: &mut
                         }
                     }
                     for (k, q) in v.queued.iter().enumerate() {
-                        if queued_row(ui, q) {
+                        if queued_row(ui, &q.0) {
                             act = Some(Act::Unqueue(k));
                         }
                     }
@@ -1028,7 +1045,8 @@ fn composer(s: &mut Session, rt: &tokio::runtime::Runtime, waker: &Waker, ui: &m
     }
     if v.live.is_some() {
         // A follow-up waits behind the reply, as the web's does.
-        v.queued.push(text);
+        let images = std::mem::take(&mut v.attach);
+        v.queued.push((text, images));
         v.input.clear();
         return;
     }
