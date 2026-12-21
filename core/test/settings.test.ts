@@ -84,9 +84,8 @@ describe("how a model answers", () => {
     s.models.removeOffering(s.ada, s.qwen.id);
     s.models.prune();
     expect(s.keyring.self().prepare("SELECT count(*) AS n FROM offering_settings").get()).toEqual({ n: 0 });
-    const db = s.users.openUserDb(s.bob.id);
+    const db = s.users.userDb(s.bob.id);
     expect(db.prepare("SELECT count(*) AS n FROM offering_settings").get()).toEqual({ n: 0 });
-    db.close();
   });
 
   it("sends a cloud API only what it accepts, says what isn't sent, and never asks for a longer reply than fits", async () => {

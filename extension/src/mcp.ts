@@ -144,3 +144,42 @@ export function createMcpServersExtension(host: McpServersHost): ExtensionFactor
     await createToolSearchExtension()(pi);
   };
 }
+
+/**
+ * Tools few turns need, declared to the model only once tool_search loads them (principle 8): the tools for managing
+ * model hosts. Each says what it is for in the deferred_tools section, so the agent knows to load it. daemon_version
+ * stays declared: at about 30 tokens it costs less than tool_search would where it is the only one.
+ */
+export const DEFERRED_TOOLS: Readonly<Record<string, string>> = {
+  models: "a model host's models: context lookups, loads, custom ComfyUI workflows",
+  model_files: "the files a Hugging Face or ModelScope repository offers",
+  download_model: "downloading a model to a model host",
+};
+
+/** The deferred_tools section, naming those of DEFERRED_TOOLS the thread has. */
+export const deferredLine = (names: readonly string[]) =>
+  `These tools load only when needed: call tool_search with the tool's name, then use it. ${names.map((n) => `${n} (${DEFERRED_TOOLS[n]})`).join("; ")}.`;
+
+/**
+ * Keeps the thread's deferred tools reachable: tool_search on, what it loaded in an earlier session loaded again, and
+ * the section that names them. `search` registers tool_search, which the MCP extension does where the thread has a
+ * server. Register it after the extensions that register the deferred tools.
+ */
+export function createDeferredToolsExtension(o: { search: boolean }): ExtensionFactory {
+  return async (pi) => {
+    const present = () => pi.getAllTools().map((t) => t.name).filter((n) => n in DEFERRED_TOOLS);
+    const restore = (ctx: ExtensionContext) => {
+      const names = present();
+      if (names.length) bringBack(pi, ctx, ["tool_search", ...loadedTools(ctx.sessionManager.getBranch()).filter((n) => names.includes(n))]);
+    };
+    pi.on("session_start", (_event, ctx) => restore(ctx));
+    pi.on("before_agent_start", (event, ctx) => {
+      restore(ctx);
+      const names = present();
+      const sections = event.systemPromptOptions.sections ??= {};
+      if (names.length) sections.deferred_tools = deferredLine(names);
+      else delete sections.deferred_tools;
+    });
+    if (o.search) await createToolSearchExtension()(pi);
+  };
+}

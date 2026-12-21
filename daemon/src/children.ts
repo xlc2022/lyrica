@@ -1,6 +1,6 @@
 import { randomBytes } from "node:crypto";
 import {
-  makeWorktrees, zoneOf, worktreeGrants, removeWorktrees, DEFAULT_THREADS_LIMITS, claudePlanModel, handoff, isClaudeModel, isRestricted, latestPersonWords, matchModel, namedOutright, personWords, singledOut, quotesPerson, REQUEST_REFUSED, REQUEST_SOURCE_REFUSED, posesAsForward, FORWARD_MARK_REFUSED, FORWARD_SOURCE_REFUSED, forwarded, unmatched, type ChildInfo, type Memory, type ModelRef, type Models, type Pool, type StartRequest, type ThreadsLimits, type ThreadState, type ThreadStep, type Users, type Workspace,
+  makeWorktrees, zoneOf, worktreeGrants, removeWorktrees, DEFAULT_THREADS_LIMITS, claudePlanModel, handoff, isClaudeModel, isRestricted, latestPersonWords, matchModel, namedOutright, personWords, singledOut, quotesPerson, REQUEST_REFUSED, REQUEST_SOURCE_REFUSED, posesAsForward, FORWARD_MARK_REFUSED, FORWARD_SOURCE_REFUSED, forwarded, unmatched, type ChildInfo, type Memory, type ModelRef, type Models, type Pool, type StartRequest, type ThreadsLimits, type ThreadState, type ThreadStep, type Users, type Workspace, type UserDb, type PoolStore,
 } from "@lyrica/core";
 import { appendNotice, CHECK_ROUNDS, cleanRequest, INTERRUPTED, INTERRUPTED_NOTICE, type Delegation, type Delivery, type InstructionsResult, type ThreadContext, type ThreadsHost } from "@lyrica/extension";
 import { waitingApproval } from "./approvals.ts";
@@ -63,7 +63,8 @@ export interface ChildOptions {
    * What the thread waits on that will wake it, in words: its running background commands, its pull requests whose
    * checks haven't been reported on their head (or that weren't polled since `since`), and its wake-ups. Empty when nothing.
    */
-  waits?: (userId: string, pool: Pool, thread: string, since?: number) => string[];
+  /** `own`: the pool's store when the caller has it open, so the answer needs no view of its own. */
+  waits?: (userId: string, pool: Pool, thread: string, since?: number, own?: PoolStore) => string[];
 }
 
 /**
@@ -860,13 +861,8 @@ export class ChildThreads implements ThreadsHost {
 
   /** The user's Checklists switch; off, no list or summary carries steps. */
   private checklists(userId: string): boolean {
-    const db = this.o.users.openUserDb(userId);
-    try {
-      const row = db.prepare("SELECT value FROM settings WHERE key = 'display'").get() as { value: string } | undefined;
-      return !row || (JSON.parse(row.value) as { checklists?: boolean }).checklists !== false;
-    } finally {
-      db.close();
-    }
+    const row = this.o.users.userDb(userId).prepare("SELECT value FROM settings WHERE key = 'display'").get() as { value: string } | undefined;
+    return !row || (JSON.parse(row.value) as { checklists?: boolean }).checklists !== false;
   }
 
   /**
@@ -989,7 +985,7 @@ export class ChildThreads implements ThreadsHost {
         ))) ? waitingApproval(this.o.host().approvals(userId, pool, r.thread)) : undefined;
         return {
           id: r.thread, ...(t.title ? { title: t.title } : {}), status, state: hold ? "held" : state, ...(hold ? { held: { thread: hold.other, ...(view.own.getThread(hold.other)?.title ? { title: view.own.getThread(hold.other)!.title! } : {}), path: hold.path } } : {}), ...(r.needs_you ? { needsYou: true } : {}),
-          ...(approval ? { approval } : {}), ...(reason ? { worktreeReason: reason } : {}), ...(worktrees.length ? { worktrees } : {}), ...(state === "idle" && !hold ? this.waitsOn(userId, pool, r.thread) : {}),
+          ...(approval ? { approval } : {}), ...(reason ? { worktreeReason: reason } : {}), ...(worktrees.length ? { worktrees } : {}), ...(state === "idle" && !hold ? this.waitsOn(userId, pool, r.thread, view.own) : {}),
           updatedAt: view.own.lastEntry(r.thread)?.createdAt ?? t.createdAt, unseen: r.unseen, ...(on ? stepsOf(view.own.steps(r.thread)) : {}),
           ...(r.anchor !== null ? { anchor: r.anchor } : {}), ...(r.resolved_at ? { resolvedAt: r.resolved_at } : {}),
         };
@@ -1000,9 +996,9 @@ export class ChildThreads implements ThreadsHost {
   }
 
   /** What an idle thread waits on that will wake it, for its card and its line. */
-  private waitsOn(userId: string, pool: Pool, thread: string): { waitsOn?: string[] } {
+  private waitsOn(userId: string, pool: Pool, thread: string, own?: PoolStore): { waitsOn?: string[] } {
     let waits: string[] = [];
-    try { waits = this.o.waits?.(userId, pool, thread) ?? []; } catch { /* locked meanwhile */ }
+    try { waits = this.o.waits?.(userId, pool, thread, undefined, own) ?? []; } catch { /* locked meanwhile */ }
     return waits.length ? { waitsOn: waits } : {};
   }
 
@@ -1512,7 +1508,7 @@ export class ChildThreads implements ThreadsHost {
   }
 
   private row(userId: string, pool: Pool, thread: string): Row | undefined {
-    return this.rows(userId).find((r) => r.pool === pool && r.thread === thread);
+    return this.db(userId, (db) => db.prepare("SELECT * FROM child_threads WHERE pool = ? AND thread = ?").get(pool, thread)) as Row | undefined;
   }
 
   /** Child threads with updates the user hasn't seen, or waiting on them. */
@@ -1524,13 +1520,8 @@ export class ChildThreads implements ThreadsHost {
     return this.db(userId, (db) => db.prepare("SELECT * FROM child_threads ORDER BY started_at").all()) as Row[];
   }
 
-  private db<T>(userId: string, fn: (db: ReturnType<Users["openUserDb"]>) => T): T {
-    const db = this.o.users.openUserDb(userId);
-    try {
-      return fn(db);
-    } finally {
-      db.close();
-    }
+  private db<T>(userId: string, fn: (db: UserDb) => T): T {
+    return fn(this.o.users.userDb(userId));
   }
 }
 

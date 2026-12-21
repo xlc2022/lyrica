@@ -7,6 +7,8 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { deadUrl, type ChatRequest, type Reply } from "../../core/test/fake-openai.ts";
 import { lineOn, profile, withModels } from "../../core/test/helpers.ts";
 import { memorySections, Sleep, type SleepLimits } from "../src/index.ts";
+import { WORDS_ONLY } from "../src/memory.ts";
+import { fakeEmbed } from "../../core/test/fake-embed.ts";
 import { asUserToken } from "../src/sleep.ts";
 
 // Sleep against scripted fake model servers. Each phase is told apart by the
@@ -73,6 +75,25 @@ async function setup(limits: Partial<SleepLimits> = {}) {
 }
 
 describe("a night's sleep", () => {
+  it("searches memory by meaning with the pool's Embeddings model, as a conversation does", async () => {
+    const s = await setup();
+    const server = await fakeEmbed();
+    const ep = s.models.addEndpoint(s.ada, { name: "embed", kind: "local", baseUrl: server.baseUrl });
+    const found = await s.models.discover(s.ada, ep.id);
+    s.models.setColumnTask(s.ada.id, "general", "embedding", [{ offeringId: s.models.setCapabilities(s.ada, found[0]!.id, { embedding: true }).id }]);
+    const v = s.view();
+    s.talk(v, "We went to the old railway station.", "{user} likes the old railway station", "Trips");
+    let result = "";
+    s.script({
+      tidy: [call("recall", { query: "locomotive" }), (c) => { result = said(c); return { text: "Done." }; }],
+    });
+    await s.sleep.run(s.ada.id, "general", "manual");
+    expect(server.heard.flatMap((h) => h.input)).toContainEqual(expect.stringContaining("locomotive"));
+    expect(result).toContain("likes the old railway station");
+    expect(result).not.toContain(WORDS_ONLY.slice(0, 40));
+    v.close();
+  });
+
   it("tidies lines on their pages, dreams for the person alone, and writes WAKE last, which the next thread outside a project wakes up with", async () => {
     const s = await setup();
     const v = s.view();
@@ -456,6 +477,8 @@ describe("a night's sleep", () => {
     expect(run).toMatchObject({ status: "skipped", skipReason: "no-activity" });
     expect(v.own.get(said.note!)?.text).toContain("/workspace/uploads/tabby.png");
     expect(v.own.revisions(said.note!).at(-1)?.author).toBe("sleep");
+    // Its page counts as changed too, as any other edit of a line makes it.
+    expect(v.own.get("p:notes")!.updatedAt).toBe(v.own.get(said.note!)!.updatedAt);
     // The skipped run began before its renamed-files step, so its changes name the line.
     expect(run.startedAt < run.finishedAt!).toBe(true);
     expect(v.own.sleepChanges(run.startedAt, run.finishedAt!).edited).toEqual([said.note]);
@@ -601,6 +624,130 @@ describe("a night's sleep", () => {
     expect(v.own.getWake()).toMatch(/^Ada is planning the garden\./);
     expect(v.own.listItems().map((i) => i.text)).toEqual(["Ada owes me a decision on the beds"]);
     v.close();
+  });
+});
+
+describe("sleep that costs less", () => {
+  const system = (c: ChatRequest) => String(c.messages.find((m) => m.role === "system")?.content ?? "");
+  const count = (text: string, part: string) => text.split(part).length - 1;
+
+  it("shows Tidy the page about the user and the page index once, in its instruction, and no WAKE", async () => {
+    const s = await setup();
+    const v = s.view();
+    const talked = s.talk(v, "I prefer tea to coffee.", "{user} prefers tea to coffee", "Drinks");
+    v.own.aboutPage("lyrica");
+    const about = v.own.addLine("p:about-user", "{user} is an early riser", { author: "lyrica", thread: talked.thread, sources: [talked.entry] });
+    lineOn(v.own, "Garden", "{user} grows tomatoes");
+    s.script({ wake: [call("write_wake", { text: `I remember the tomatoes. ${words(400)}` })] });
+    expect(await s.sleep.run(s.ada.id, "general", "manual")).toMatchObject({ status: "complete" });
+    // The next night: the garden page is untouched, so Tidy finds it in the page index.
+    s.talk(v, "I'd like a herbal tea now and then.", "{user} likes herbal tea now and then", "Drinks");
+    const seen = s.script({});
+    expect(await s.sleep.run(s.ada.id, "general", "manual")).toMatchObject({ status: "complete" });
+    const [first] = seen.tidy;
+    expect(system(first!)).not.toMatch(/<wake>|<about>|<pages>/);
+    expect(system(first!)).not.toContain("I remember the tomatoes");
+    // Each once, with its line's ID, where Tidy can act on it.
+    expect(count(said(first!), "Ada is an early riser")).toBe(1);
+    expect(said(first!)).toContain(`- [${about}] Ada is an early riser`);
+    expect(count(said(first!), "[p:garden] Garden")).toBe(1);
+    // The dream and Wake still wake up as a conversation does.
+    expect(system(seen.dream[0]!)).toContain("<about>");
+    v.close();
+  });
+
+  it("after a Tidy stopped part way, tidies a finished scope again only for what is newer", async () => {
+    const s = await setup();
+    const v = s.view();
+    const before = s.talk(v, "My cat is called Miso.", "{user}'s cat is called Miso", "Pets");
+    const chat = v.own.createThread({ interface: "web", project: true, title: "Garden app" });
+    const inProject = v.own.createThread({ interface: "web", parent: chat.id, child: true });
+    v.own.appendEntry(inProject.id, { piId: "p1", role: "user", data: {}, text: "Use SQLite." });
+    // Outside projects finishes; the project's session fails.
+    s.script({ tidy: [{ text: "Done." }, { status: 500 }] });
+    const stopped = await s.sleep.run(s.ada.id, "general", "scheduled");
+    expect(stopped).toMatchObject({ status: "partial", phases: { tidy: { done: false, scopes: { "": stopped.until } } } });
+    expect(v.own.watermark()).toBeUndefined();
+
+    const after = s.talk(v, "Miso likes boxes.", "{user}'s cat Miso likes boxes", "Pets");
+    const seen = s.script({});
+    const run = await s.sleep.run(s.ada.id, "general", "scheduled");
+    expect(run.status).toBe("complete");
+    expect(seen.tidy.map(said).filter((t) => t.includes("for memory outside projects"))).toHaveLength(1);
+    const outside = seen.tidy.map(said).find((t) => t.includes("for memory outside projects"))!;
+    expect(outside).toContain(`[t:${after.thread}]`);
+    expect(outside).not.toContain(`[t:${before.thread}]`);
+    expect(seen.tidy.map(said).some((t) => t.includes(`[t:${inProject.id}]`))).toBe(true);
+    expect(v.own.watermark()).toBe(run.until);
+    v.close();
+  });
+
+  it("sleeps a new night whole after a run stopped past its Tidy, rather than finishing that run first and waiting a night", async () => {
+    const s = await setup();
+    const v = s.view();
+    s.talk(v, "Hello there.", "{user} said hello");
+    s.script({ dream: [{ status: 500 }] });
+    const partial = await s.sleep.run(s.ada.id, "general", "scheduled");
+    expect(partial).toMatchObject({ status: "partial", phases: { tidy: { done: true }, dream: { done: false } } });
+
+    const next = s.talk(v, "We moved house.", "{user} moved house");
+    const seen = s.script({});
+    const run = await s.sleep.run(s.ada.id, "general", "scheduled");
+    expect(run).toMatchObject({ status: "complete" });
+    expect(run.id).not.toBe(partial.id);
+    expect(said(seen.tidy[0]!)).toContain(`[t:${next.thread}]`);
+    expect(seen.dream.length).toBeGreaterThan(0);
+    expect(v.own.watermark()).toBe(run.until);
+    await expect(s.sleep.check(s.ada.id, "general")).resolves.toMatchObject({ skip: "no-activity" });
+    v.close();
+  });
+
+  it("sleeps after the person deletes memory, so WAKE stops saying it, without a dream", async () => {
+    const s = await setup();
+    const v = s.view();
+    const { note } = s.talk(v, "I'm planning a surprise for Sam.", "{user} is planning a surprise for Sam");
+    s.script({ wake: [call("write_wake", { text: `The surprise for Sam is coming up. ${words(400)}` })] });
+    expect(await s.sleep.run(s.ada.id, "general", "scheduled")).toMatchObject({ status: "complete" });
+    await expect(s.sleep.check(s.ada.id, "general")).resolves.toMatchObject({ skip: "no-activity" });
+
+    const owner = s.memory.openOwnerView(s.ada.id);
+    owner.general.delete(note!, `user:${s.ada.id}`);
+    owner.close();
+    const seen = s.script({ wake: [call("write_wake", { text: `A quiet week. ${words(400)}` })] });
+    const run = await s.sleep.run(s.ada.id, "general", "scheduled");
+    expect(run).toMatchObject({ status: "complete" });
+    expect(Object.keys(run.phases)).toEqual(["tidy", "wake"]);
+    expect(seen.dream).toHaveLength(0);
+    expect(v.own.getWake()).not.toContain("surprise");
+    expect(v.own.watermark()).toBe(run.until);
+    await expect(s.sleep.check(s.ada.id, "general")).resolves.toMatchObject({ skip: "no-activity" });
+    v.close();
+  });
+
+  it("sleeps different users side by side, and one user's pools one at a time", async () => {
+    const s = await setup();
+    const va = s.view();
+    s.talk(va, "Hello.", "{user} said hello");
+    const vp = s.view("private");
+    s.talk(vp, "A secret.", "{user} told a secret");
+    const journal = call("write_journal", { text: "A quiet night." });
+    const wake = call("write_wake", { text: words(400) });
+    s.script({ dream: [journal, { text: "Done." }, journal], wake: [wake, { text: "Done." }, wake] });
+    const order: string[] = [];
+    const general = s.sleep.run(s.ada.id, "general", "manual").then((r) => { order.push("ada/general"); return r; });
+    const priv = s.sleep.run(s.ada.id, "private", "manual").then((r) => { order.push("ada/private"); return r; });
+    // Ada's private waits for her general.
+    expect(s.sleep.queued(s.ada.id)).toEqual(["general", "private"]);
+    const other = await s.users.createUser("sam", "pw2", profile("Sam"), { admin: false });
+    const sam = s.sleep.run(other.id, "general", "manual").then((r) => { order.push("sam/general"); return r; });
+    expect((await general).status).toBe("complete");
+    expect((await priv).status).toBe("complete");
+    expect((await sam).status).toBe("skipped");
+    // Sam's run wasn't held behind Ada's two.
+    expect(order[0]).toBe("sam/general");
+    expect(order.slice(1)).toEqual(["ada/general", "ada/private"]);
+    va.close();
+    vp.close();
   });
 });
 

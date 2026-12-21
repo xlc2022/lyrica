@@ -1,12 +1,14 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { fauxAssistantMessage, fauxProvider, fauxToolCall } from "@earendil-works/pi-ai";
+import { fauxAssistantMessage, fauxProvider, fauxThinking, fauxToolCall } from "@earendil-works/pi-ai";
 import { createAgentSession, DefaultResourceLoader, SessionManager, SettingsManager, type ExtensionFactory } from "@earendil-works/pi-coding-agent";
 import { DEFAULT_THREADS_LIMITS, MEMORY_CAPS, PRONOUN_PRESETS, type Persona, type Profile } from "@lyrica/core";
 import { Type } from "typebox";
 import { afterEach, describe, expect, it } from "vitest";
-import { createLyricaExtension, createThreadsExtension, createTopExtension, ASK_NUDGE, recordEntries, type ThreadContext } from "../src/index.ts";
+import { CODING_GUIDELINE, OUTPUT_TO_FILE, createLyricaExtension, createThreadsExtension, createTopExtension, createTurnToolsExtension, ASK_NUDGE, recordEntries, type LyricaOptions, type ThreadContext } from "../src/index.ts";
+import { CARRY_ON } from "../src/turn-tools.ts";
+import { ContextMeter } from "../src/context.ts";
 import { setToolsOff } from "../src/gate.ts";
 import { withMemory } from "./helpers.ts";
 
@@ -25,9 +27,9 @@ afterEach(() => { for (const d of dirs.splice(0)) rmSync(d, { recursive: true, f
 type Step = (ctx: { messages: unknown[] }) => ReturnType<typeof fauxAssistantMessage> | Promise<ReturnType<typeof fauxAssistantMessage>>;
 
 /** A Pi session for the thread, run by pi-ai's fake model, with its entries recorded in the pool. */
-async function session(thread: ThreadContext, steps?: Step[], extra: ExtensionFactory[] = [], dir = mkdtempSync(join(tmpdir(), "lyrica-pi-"))) {
+async function session(thread: ThreadContext, steps?: Step[], extra: ExtensionFactory[] = [], dir = mkdtempSync(join(tmpdir(), "lyrica-pi-")), opts: Partial<LyricaOptions> = {}) {
   dirs.push(dir);
-  const seen: { system: string; turn: string; last: string }[] = [];
+  const seen: { system: string; turn: string; last: string; all: string[] }[] = [];
   const faux = fauxProvider({ provider: "faux", models: [{ id: "echo" }] });
   const record = (ctx: { messages: unknown[] }) => {
     const text = (m: unknown) => JSON.stringify(m);
@@ -36,6 +38,8 @@ async function session(thread: ThreadContext, steps?: Step[], extra: ExtensionFa
       // This turn's messages only: from the last that carries the time.
       turn: ctx.messages.slice(Math.max(0, ctx.messages.findLastIndex((m) => text(m).includes("<time>")))).map(text).join("\n"),
       last: text(ctx.messages.findLast((m) => (m as { role: string }).role === "user")),
+      // Every message as sent, for whether a request starts with the one before it (what a prompt cache reuses).
+      all: ctx.messages.map(text),
     });
   };
   const reply: Step = (ctx) => { record(ctx); return fauxAssistantMessage("ok"); };
@@ -43,11 +47,11 @@ async function session(thread: ThreadContext, steps?: Step[], extra: ExtensionFa
 
   let minute = 0;
   const lyrica = createLyricaExtension(thread, {
-    persona: () => persona, profile: () => profile, now: () => new Date(Date.UTC(2026, 9, 9, 12, minute++)),
+    persona: () => persona, profile: () => profile, now: () => new Date(Date.UTC(2026, 9, 9, 12, minute++)), ...opts,
   });
   const loader = new DefaultResourceLoader({
     cwd: dir, agentDir: dir, noContextFiles: true, noSkills: true, noExtensions: true, noPromptTemplates: true,
-    extensionFactories: [(pi) => pi.registerProvider(faux.provider), lyrica, ...extra, createTopExtension()],
+    extensionFactories: [(pi) => pi.registerProvider(faux.provider), lyrica, ...extra, lyrica.finish, createTopExtension()],
   });
   await loader.reload();
   const { session } = await createAgentSession({
@@ -277,6 +281,161 @@ describe("in a Pi session", () => {
     const stored = JSON.stringify(s.messages.filter((m) => m.role === "user"));
     expect(stored).toContain("[From t:abc]\\n\\nFYI");
     expect(stored).not.toContain("arrived while");
+  });
+
+  it("keeps the top when the folder commands start in changes, and tells the agent the new one in the turn", async () => {
+    let cwd = "/workspace";
+    // The workspace extension sets Pi's cwd option each turn to where the agent's commands start.
+    const place: ExtensionFactory = (pi) => { pi.on("before_agent_start", (event) => { event.systemPromptOptions.cwd = cwd; }); };
+    const { session: s, seen } = await session((await withMemory()).thread().context, undefined, [place]);
+    try {
+      await s.prompt("hello");
+      cwd = "/workspace/repos/app";
+      await s.prompt("and now?");
+    } finally {
+      s.dispose();
+    }
+    expect(seen[0]!.system).toContain("<cwd>\\n/workspace\\n</cwd>");
+    expect(seen[1]!.system).toBe(seen[0]!.system);
+    expect(seen[1]!.all.slice(0, seen[0]!.all.length)).toEqual(seen[0]!.all);
+    expect(seen[1]!.turn).toContain("<cwd>\\n/workspace/repos/app\\n</cwd>");
+  });
+
+  it("tells a project chat its threads in the turn, again only when they change, never resending the project's instructions", async () => {
+    const m = await withMemory();
+    const chat = m.thread();
+    chat.view.own.setProject(chat.threadId);
+    chat.view.own.setProjectInstructions(chat.threadId, "Always measure in metric.", "lyrica");
+    let lines = '- [t:a1] "Move DNS": working, last active 2026-10-09T12:00:00.000Z';
+    const { session: s, seen } = await session(chat.context, Array.from({ length: 3 }, () => () => fauxAssistantMessage("ok")), [], undefined, { projectThreads: () => lines });
+    try {
+      await s.prompt("hello");
+      lines = '- [t:a1] "Move DNS": idle, last active 2026-10-09T12:05:00.000Z';
+      await s.prompt("how are they doing?");
+      await s.prompt("and now?");
+    } finally {
+      s.dispose();
+    }
+    const [first, changed, same] = seen;
+    expect(first!.system).toContain("Always measure in metric.");
+    expect(first!.system).not.toContain("Move DNS");
+    expect(first!.turn).toContain("working, last active");
+    expect(changed!.system).toBe(first!.system);
+    expect(changed!.turn).toContain("idle, last active");
+    expect(changed!.turn).not.toContain("Always measure in metric.");
+    expect(changed!.turn).not.toContain("These sections");
+    expect(same!.turn).not.toContain("Move DNS");
+  });
+
+  it("tells a code thread its repositories in the turn again only when they change", async () => {
+    let status = "garden/controller: feature/fix (base origin/main)\nAdd check";
+    const { session: s, seen } = await session((await withMemory()).thread().context, Array.from({ length: 3 }, () => () => fauxAssistantMessage("ok")), [], undefined,
+      { repository: async () => true, codeRepositories: async () => status });
+    try {
+      await s.prompt("fix the test");
+      await s.prompt("and the docs");
+      status = "garden/controller: feature/fix (base origin/main)\nFix docs\nAdd check";
+      await s.prompt("push it");
+    } finally {
+      s.dispose();
+    }
+    const [first, same, changed] = seen;
+    // As sent, in JSON.
+    const json = (t: string) => JSON.stringify(t).slice(1, -1);
+    expect(first!.turn).toContain(json("<repositories>\ngarden/controller: feature/fix (base origin/main)\nAdd check\n</repositories>"));
+    expect(same!.turn).not.toContain("<repositories>");
+    expect(changed!.turn).toContain(json("Fix docs\nAdd check\n</repositories>"));
+  });
+
+  it("gives the agent the coding guideline outside a project chat, and long output to a file only without the jobs tool", async () => {
+    const m = await withMemory();
+    const guidance = async (opts: Partial<LyricaOptions>, extensions: ExtensionFactory[] = []) => {
+      const { session: s, seen } = await session(m.thread().context, [() => fauxAssistantMessage("ok")], extensions, undefined, opts);
+      try { await s.prompt("hello"); } finally { s.dispose(); }
+      return seen[0]!.system;
+    };
+    const jobs: ExtensionFactory = (pi) => { pi.registerTool({ name: "jobs", label: "jobs", description: "jobs", parameters: Type.Object({}), execute: async () => ({ content: [], details: undefined }) }); };
+    const plain = await guidance({});
+    expect(plain).toContain(CODING_GUIDELINE);
+    expect(plain).toContain(OUTPUT_TO_FILE);
+    const chat = await guidance({ projectThreads: () => undefined }, [jobs]);
+    expect(chat).not.toContain(CODING_GUIDELINE);
+    expect(chat).not.toContain(OUTPUT_TO_FILE);
+  });
+
+  it("keeps a nudge where it was, so the next turn's request starts with the one before it", async () => {
+    const { session: s, seen } = await session((await withMemory()).thread().context, [
+      () => fauxAssistantMessage(fauxThinking("Hmm.")),
+      () => fauxAssistantMessage("Done."),
+      () => fauxAssistantMessage("ok"),
+    ], [createTurnToolsExtension()]);
+    try {
+      await s.prompt("hello");
+      await s.prompt("and now?");
+    } finally {
+      s.dispose();
+    }
+    const [, retried, next] = seen;
+    expect(retried!.all.join("\n")).toContain(CARRY_ON.slice(0, 30));
+    expect(next!.all.slice(0, retried!.all.length)).toEqual(retried!.all);
+  });
+
+  it("lists in the top the guidance of a tool another extension turns on as the turn starts", async () => {
+    let on = true;
+    const probe: ExtensionFactory = (pi) => {
+      pi.registerTool({
+        name: "probe", label: "Probe", description: "Probe the thing.", parameters: Type.Object({}),
+        promptSnippet: "probe the thing", promptGuidelines: ["Probe only when the person asks."],
+        execute: async () => ({ content: [{ type: "text" as const, text: "probed" }], details: undefined }),
+      });
+      pi.on("session_start", (_e, ctx) => setToolsOff(pi, ctx, "test", ["probe"]));
+      pi.on("before_agent_start", (_e, ctx) => setToolsOff(pi, ctx, "test", on ? [] : ["probe"]));
+    };
+    const { session: s, seen } = await session((await withMemory()).thread().context, undefined, [probe]);
+    try {
+      await s.prompt("hello");
+      await s.prompt("and now?");
+    } finally {
+      s.dispose();
+    }
+    expect(seen[0]!.system).toContain("Probe only when the person asks.");
+    expect(seen[1]!.system).toBe(seen[0]!.system);
+    expect(seen[1]!.turn).not.toContain("These sections");
+  });
+
+  it("keeps a tool another extension turns off as the turn starts off, after the agent's own gate changed the tools", async () => {
+    const m = await withMemory();
+    const t = m.thread(undefined, { unlogged: true });
+    let ran = 0;
+    const probe: ExtensionFactory = (pi) => {
+      pi.registerTool({
+        name: "probe", label: "Probe", description: "Probe the thing.", parameters: Type.Object({}),
+        execute: async () => { ran++; return { content: [{ type: "text" as const, text: "probed" }], details: undefined }; },
+      });
+      pi.on("before_agent_start", (_e, ctx) => setToolsOff(pi, ctx, "test", ["probe"]));
+    };
+    const { session: s } = await session(t.context, [() => fauxAssistantMessage([fauxToolCall("probe", {})]), () => fauxAssistantMessage("ok")], [probe]);
+    try {
+      await s.prompt("probe it");
+    } finally {
+      s.dispose();
+    }
+    expect(ran).toBe(0);
+  });
+
+  it("counts the sections other extensions set, and the tools they turn on, in the meter's tools", async () => {
+    const meter = new ContextMeter();
+    const workspace: ExtensionFactory = (pi) => { pi.on("before_agent_start", (event) => {
+      event.systemPromptOptions.sections = { ...event.systemPromptOptions.sections, workspace: "w".repeat(20_000) };
+    }); };
+    const { session: s } = await session((await withMemory()).thread().context, undefined, [workspace], undefined, { meter });
+    try {
+      await s.prompt("hello");
+    } finally {
+      s.dispose();
+    }
+    meter.measure(null, 100_000, 0);
+    expect(meter.report()!.parts.find((p) => p.name === "tools")!.tokens).toBeGreaterThan(5000);
   });
 
   it("keeps the tools' own prompt guidance", async () => {

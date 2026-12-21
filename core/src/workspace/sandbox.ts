@@ -425,6 +425,8 @@ interface RunOptions {
   maxBytes?: number;
   /** The program's own variables (`start`'s `extra`): the sandbox's own win over them. */
   vars?: Record<string, string>;
+  /** No network of any kind, whatever the sandbox's: no relay, no namespace firewall, no pasta. File operations (`ops`). */
+  offline?: boolean;
 }
 
 /** What a run says when its output passed `maxBytes`: a web page that inflates to gigabytes can't fill lyricad's memory. */
@@ -506,7 +508,7 @@ export class Sandbox implements ExecutionTarget {
 
   /** Runs argv inside a fresh sandbox. */
   async run(argv: string[], o: RunOptions = {}): Promise<{ code: number | null; signal: NodeJS.Signals | null; stdout: Buffer; stderr: Buffer }> {
-    const child = await this.start(argv, o.cwd, o.vars);
+    const child = await this.start(argv, o.cwd, o.vars, { offline: o.offline });
     return new Promise((resolve, reject) => {
       const out: Buffer[] = [];
       const err: Buffer[] = [];
@@ -546,8 +548,10 @@ export class Sandbox implements ExecutionTarget {
    * HOME and the rest stay the sandbox's, and nothing of it reaches the
    * launcher on the host.
    */
-  async start(argv: string[], cwd?: string, extra: Record<string, string> = {}): Promise<Sandboxed> {
+  async start(argv: string[], cwd?: string, extra: Record<string, string> = {}, o: { offline?: boolean } = {}): Promise<Sandboxed> {
     if (this.spec.nix && !this.spec.nix.seeding) await this.seedNix(this.spec.nix);
+    // Offline: the sandbox's folders and tools as always, and no way out at all. No relay, so no credentials either.
+    if (o.offline) return this.launch(argv, cwd, [], undefined, extra, true);
     let forward = this.spec.forward ?? [];
     const c = this.spec.credentials;
     const readOnly = uploadsOff(this.spec.network), mullvad = throughMullvad(this.spec.network);
@@ -599,9 +603,10 @@ export class Sandbox implements ExecutionTarget {
     return (address) => /^(127\.|0\.)/.test(address) || own.some((o) => inRange(address, o));
   }
 
-  private async launch(argv: string[], cwd: string | undefined, forward: number[], relay: Relay | undefined, extra: Record<string, string>): Promise<Sandboxed> {
+  private async launch(argv: string[], cwd: string | undefined, forward: number[], relay: Relay | undefined, extra: Record<string, string>, offline = false): Promise<Sandboxed> {
     let { internet } = this.spec.network;
-    const { services, hosts } = this.spec.network;
+    const { services, hosts } = offline ? { services: false, hosts: [] } : this.spec.network;
+    if (offline) internet = false;
     // Uploads off or Mullvad on: no way out of its own but the relay, which only reads, or goes through Mullvad, or both.
     const viaRelay = (uploadsOff(this.spec.network) || throughMullvad(this.spec.network)) && !!relay;
     if (viaRelay) internet = false;
@@ -797,25 +802,42 @@ export class Sandbox implements ExecutionTarget {
     }
   }
 
-  /** Runs a file operation and throws its error output if it fails. */
+  /**
+   * Runs a file operation and throws its error output if it fails. Offline, whatever the sandbox's network: reading or
+   * writing a file needs none, and a run without the relay, firewall and pasta starts several times faster.
+   */
   private async file(argv: string[], input?: string | Buffer): Promise<Buffer> {
-    const r = await this.run(argv, { input });
+    const r = await this.run(argv, { input, offline: true });
     if (r.code !== 0) throw new Error(r.stderr.toString().trim() || `${argv[0]} failed`);
     return r.stdout;
   }
 
+  /**
+   * One tool call's file operations (the extension asks for them once per call). Pi's read checks a file, sniffs its
+   * type and then reads it, and its edit checks it and then reads it: here the check reads the file in the same run,
+   * and the type and the read take those bytes, so a read is one sandbox run instead of three and an edit's check and
+   * read are one. The bytes are kept only by this call's object, so another call reads the file afresh.
+   */
   ops(): ToolOps {
+    const checked = new Map<string, Promise<Buffer>>();
+    const check = (key: string, script: string, p: string) => {
+      const read = this.file(["sh", "-c", script, "sh", p]);
+      checked.set(key, read);
+      read.catch(() => checked.delete(key));
+      return read;
+    };
+    const take = (key: string) => { const read = checked.get(key); checked.delete(key); return read; };
     const rawRead = async (p: string) => this.file(["cat", "--", this.allow(p, false)]);
     // read hides the run's tokens; edit reads the file as it is, so writing it back keeps them.
-    const readFile = async (p: string) => maskSecrets(await rawRead(p), this.secrets());
+    const readFile = async (p: string) => maskSecrets(await (take(`read\0${p}`) ?? rawRead(p)), this.secrets());
     const writeFile = async (p: string, content: string | Buffer) => {
       await this.file(["sh", "-c", WRITE, "sh", this.allow(p, true)], content);
     };
     return {
       read: {
         readFile,
-        access: async (p) => { await this.file(["sh", "-c", 'test -e "$1" || { echo "no such file yet: $1" >&2; exit 1; }; test -r "$1" || { echo "cannot read $1" >&2; exit 1; }', "sh", this.allow(p, false)]); },
-        detectImageMimeType: async (p) => sniffImage(await this.file(["head", "-c", "16", "--", this.allow(p, false)])),
+        access: async (p) => { await check(`read\0${p}`, 'test -e "$1" || { echo "no such file yet: $1" >&2; exit 1; }; test -r "$1" || { echo "cannot read $1" >&2; exit 1; }; exec cat -- "$1"', this.allow(p, false)); },
+        detectImageMimeType: async (p) => sniffImage((await checked.get(`read\0${p}`))?.subarray(0, 16) ?? await this.file(["head", "-c", "16", "--", this.allow(p, false)])),
       },
       write: {
         writeFile,
@@ -824,10 +846,10 @@ export class Sandbox implements ExecutionTarget {
         mkdir: async (dir) => { await this.file(["mkdir", "-p", "--", this.allow(dir, true)]); },
       },
       edit: {
-        readFile: rawRead,
+        readFile: async (p) => take(`edit\0${p}`) ?? rawRead(p),
         writeFile,
         access: async (p) => {
-          await this.file(["sh", "-c", 'test -r "$1" && test -w "$1" || { echo "cannot edit $1" >&2; exit 1; }', "sh", this.allow(p, true)]);
+          await check(`edit\0${p}`, 'test -r "$1" && test -w "$1" || { echo "cannot edit $1" >&2; exit 1; }; exec cat -- "$1"', this.allow(p, true));
         },
       },
       bash: {

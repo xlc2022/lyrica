@@ -2,7 +2,8 @@
 
 The browser interface to `lyricad`, in `web/`: React and TypeScript, built
 with Vite into `web/dist`, which `lyricad` serves under its Content Security
-Policy. It talks to the API in `daemon/src/api.ts` with `fetch` and one
+Policy (`serveStatic`: a `HEAD` gets the headers alone, and a file that
+can't be read ends only its own response). It talks to the API in `daemon/src/api.ts` with `fetch` and one
 `EventSource` per open thread plus one for the signed-in user, and imports
 only its types (and `STARTS_MAX` and `THREAD_TASKS`), plus a few pure modules of core with no
 I/O: `mentions.ts` (to render mention tokens), `workspace/terminal.ts`
@@ -2120,16 +2121,20 @@ turns animations off.
 - `npm run e2e -w @lyrica/web` runs Playwright (after a build). The upload
   test needs `gocryptfs`, as `lyricad` does. The specs are
   `web/e2e/web-chat.spec.ts` (a thread's replies and their counts,
-  routines, the sidebar, skills, images and clips),
+  routines, the sidebar, skills, images and clips, dictation and Read aloud),
   `web-messages.spec.ts` (a message's menu, pins and reactions, runs of
   tool calls, removing turns, child threads, models and modes, scrolling),
   `web-workspace.spec.ts` (the composer and header, search, memory,
   settings, accounts, machines and users, project threads, sources),
-  `web-projects.spec.ts` and `web-admin.spec.ts`, sharing
+  `web-projects.spec.ts` (the home page, the sidebar, projects, the split
+  view, sharing and sleep), `web-files.spec.ts` (project files, the Files
+  panel, the file viewer, export and import), `web-models.spec.ts` (Models,
+  model hosts and cloud providers) and `web-admin.spec.ts` (Administration,
+  question and run cards, push, users, Reset, Status and updates), sharing
   `web/e2e/helpers.ts`, plus `setup.spec.ts`. Each runs its tests in
   order. Each project in `playwright.config.ts` (every `web-*` spec at phone
   390×844 with touch and at desktop 1280×800, and a desktop one for
-  first-run setup, on ports 17341 to 17350 and 17391, clear of `lyricad`'s own
+  first-run setup, on ports 17341 to 17350, 17441 to 17450 and 17391, clear of `lyricad`'s own
   ports, which a sandbox can't reach even on its loopback) gets its own real `lyricad` from
   `web/e2e/serve.ts`, on a temporary runtime with a fake model server, which
   also serves a fake speech endpoint (whisper and kokoro, under `/speech/v1`,

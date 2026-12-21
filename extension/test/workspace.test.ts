@@ -7,7 +7,7 @@ import { createAgentSession, DefaultResourceLoader, SessionManager, SettingsMana
 import type { ExecutionTarget, ThreadGitRepository, ThreadMachine, ThreadMcpServer, ThreadRepository, ThreadWorkspace, ToolOps } from "@lyrica/core";
 import { Type } from "typebox";
 import { afterEach, describe, expect, it } from "vitest";
-import { BASH_TIMEOUT_S, createDownloadsExtension, pageTool, createMcpServersExtension, createModelsExtension, filesFor, type DownloadsHost, createWorkspaceExtension, setToolsOff, toolsLine, type ApprovalRequest, type ModelsHost, type ServingProposal, type ThreadTools } from "../src/index.ts";
+import { BASH_TIMEOUT_S, createDeferredToolsExtension, createDownloadsExtension, pageTool, createMcpServersExtension, createModelsExtension, filesFor, type DownloadsHost, createWorkspaceExtension, setToolsOff, toolsLine, type ApprovalRequest, type ModelsHost, type ServingProposal, type ThreadTools } from "../src/index.ts";
 import { BUILD_THERE, bashDescription, callEnd, checkUnder, keptLine, sandboxReachesMachine, sshRefusal, editArguments, FORMATS_LINE, grantKey, pathArguments, insertsOnly, LINK_LINE, READ_ONLY_CHAT, describe as describePrompt } from "../src/workspace.ts";
 import { testMcpServer } from "../../core/test/mcp-server.ts";
 import { cleanRepos, git, localTarget, repo, saved } from "./git-repo.ts";
@@ -91,6 +91,8 @@ interface Run {
   /** The thread's repositories, and what cloning them at the turn's start says failed. */
   repositories?: ThreadGitRepository[];
   cloneProblems?: string[];
+  /** What the person changed in the Files panel since the agent's last turn, taken once. */
+  fileNotes?: { added: string[]; removed: string[] };
   /** The pool's Git accounts, by name; with none, there is nothing to add a repository from. */
   gitAccounts?: string[];
   /** Repositories add_repository added. */
@@ -128,12 +130,17 @@ const others: ExtensionFactory = (pi) => {
 const run2 = (mode: ThreadWorkspace["mode"], command: string, files: Record<string, string>, approve: ThreadTools["approve"]) =>
   run(mode, [fauxToolCall("bash", { command })], { rules: [...DEFAULT_COMMAND_RULES], files, approve });
 
+/** Deferred tools on from the start, as in a thread where tool_search loaded them earlier. */
+const loaded = (...names: string[]): ExtensionFactory => (pi) => { pi.on("session_start", () => { pi.setActiveTools([...pi.getActiveTools(), ...names]); }); };
+
 async function run(mode: ThreadWorkspace["mode"], calls: ReturnType<typeof fauxToolCall>[], o: Run = {}) {
   const dir = mkdtempSync(join(tmpdir(), "lyrica-ws-"));
   dirs.push(dir);
   const files = new Map([["/workspace/notes.txt", "one\ntwo\n"], ...Object.entries(o.files ?? {})]);
   const commands: string[] = [];
   const system: string[] = [];
+  /** Each request's messages other than the system ones. */
+  const sent: string[] = [];
   /** The tools on offer at each model call. */
   const offered: string[][] = [];
   const results: string[] = [];
@@ -144,6 +151,7 @@ async function run(mode: ThreadWorkspace["mode"], calls: ReturnType<typeof fauxT
   faux.setResponses([
     ...steps.map((step) => (ctx: { messages: unknown[] }) => {
       system.push(JSON.stringify(ctx.messages.filter((m) => (m as { role: string }).role === "system")));
+      sent.push(JSON.stringify(ctx.messages.filter((m) => (m as { role: string }).role !== "system")));
       offered.push(session!.getActiveToolNames());
       return fauxAssistantMessage(step);
     }),
@@ -161,6 +169,7 @@ async function run(mode: ThreadWorkspace["mode"], calls: ReturnType<typeof fauxT
     machines: () => o.machines ?? [],
     proxmox: async (machine, action, vm) => { commands.push(`${machine}: proxmox ${action}${vm ? ` ${vm}` : ""}`); return `${action} done`; },
     allowedInThread: (machine, command) => (o.allowed ?? []).includes(`${machine}: ${command}`) || (command === MACHINE_USE && !o.firstUse), network: () => ({ internet: false, services: false, hosts: ["nas.lan:8080"] }),
+    ...(o.fileNotes ? { fileNotes: () => { const n = o.fileNotes; o.fileNotes = undefined; return n ?? { added: [], removed: [] }; } } : {}),
     approve: o.approve, ...(o.browser ? { browser: o.browser } : {}), ...(o.tokensUsed ? { tokensUsed: o.tokensUsed } : {}), proposePlan: o.proposePlan, setMode: (m) => { settings.mode = m; },
     ...(o.sameFile ? { sameFile: o.sameFile } : {}),
     ...(o.artifacts ? { artifacts: o.artifacts } : {}),
@@ -208,7 +217,7 @@ async function run(mode: ThreadWorkspace["mode"], calls: ReturnType<typeof fauxT
   } finally {
     session.dispose();
   }
-  return { files, commands, system: system.join("\n"), offered, results, settings, entries };
+  return { files, commands, system: system.join("\n"), sent, offered, results, settings, entries };
 }
 
 it("tells a sandbox command that reaches one of the agent's machines over ssh to name the machine instead", () => {
@@ -541,7 +550,13 @@ describe("workspace tools in a Pi session", () => {
       fauxToolCall("models", { action: "lookup", offering: "o1" }, { id: "1" }),
       fauxToolCall("models", { action: "propose", offering: "o1", contextLength: 1010000, stretch: 4 }, { id: "2" }),
     ];
-    const denied = await run("ask", calls, { extensions: [createModelsExtension(host)], approve: async (r) => { asked.push(r.tool); return true; } });
+    // The tool is deferred: tool_search declares it for the next model call, and the section names it until then.
+    const denied = await run("ask", [], { steps: [[fauxToolCall("tool_search", { query: "models" }, { id: "0" })], calls], extensions: [createModelsExtension(host), createDeferredToolsExtension({ search: true })], approve: async (r) => { asked.push(r.tool); return true; } });
+    expect(denied.offered[0]).toContain("tool_search");
+    expect(denied.offered[0]).not.toContain("models");
+    expect(denied.offered[1]).toContain("models");
+    expect(denied.system).toContain("models (a model host's models");
+    denied.results.shift();
     // Numbers only, never the card's text.
     expect(JSON.parse(denied.results[0]!.slice("models: ".length))).toMatchObject({ recommended: { factor: 4, stretched: 1010000, repo: "Qwen/M" }, kvBytesAtRecommended: Math.round((2 * 1024 ** 3 / 32768) * 1010000) });
     expect(cards).toEqual([{ toolCallId: "2", offering: "o1", name: "M", host: "blackwell", contextLength: 1010000, stretch: { factor: 4, originalContext: 262144 }, kvBytes: Math.round((2 * 1024 ** 3 / 32768) * 1010000) }]);
@@ -549,11 +564,11 @@ describe("workspace tools in a Pi session", () => {
     // Its own card is the question: the generic approval never asks.
     expect(asked).toEqual([]);
     allow = true;
-    await run("ask", [fauxToolCall("models", { action: "propose", offering: "o1", contextLength: 1010000, stretch: 6 }, { id: "3" })], { extensions: [createModelsExtension(host)] });
+    await run("ask", [fauxToolCall("models", { action: "propose", offering: "o1", contextLength: 1010000, stretch: 6 }, { id: "3" })], { extensions: [createModelsExtension(host), loaded("models")] });
     expect(cards.at(-1)!.documented).toEqual({ factor: 4, by: "Qwen" });
     expect(applied).toEqual([[{ placement: { mode: "auto" }, contextLength: 1010000, stretch: { type: "yarn", factor: 6, originalContext: 262144 } }, true]]);
     // Not a copy the agent may manage: refused, naming the ones it may.
-    const other = await run("ask", [fauxToolCall("models", { action: "lookup", offering: "nope" }, { id: "4" })], { extensions: [createModelsExtension(host)] });
+    const other = await run("ask", [fauxToolCall("models", { action: "lookup", offering: "nope" }, { id: "4" })], { extensions: [createModelsExtension(host), loaded("models")] });
     expect(other.results[0]).toContain("o1 (M on blackwell)");
   });
 
@@ -575,7 +590,7 @@ describe("workspace tools in a Pi session", () => {
       apply: async (_o, settings) => { applied.push(settings); return { reloaded: true }; },
     };
     // One call a step, so they run in order.
-    const results = (await run("ask", [], { extensions: [createModelsExtension(host)], steps: [16384, 32768, 300000, 131072].map((contextLength, i) => [
+    const results = (await run("ask", [], { extensions: [createModelsExtension(host), loaded("models")], steps: [16384, 32768, 300000, 131072].map((contextLength, i) => [
       fauxToolCall("models", { action: "propose", contextLength }, { id: String(i + 1) }),
     ]) })).results;
     // No offering named: the thread's own model. Lowering limits this thread, with no card; its full window clears the limit.
@@ -598,7 +613,7 @@ describe("workspace tools in a Pi session", () => {
       serving: async () => { throw new Error("not a host"); }, lookup: async () => { throw new Error("not a host"); },
       propose: async (p) => { cards.push(p); return true; }, apply: async () => ({ reloaded: false }),
     };
-    const results = (await run("ask", [], { extensions: [createModelsExtension(host)], steps: [
+    const results = (await run("ask", [], { extensions: [createModelsExtension(host), loaded("models")], steps: [
       [fauxToolCall("models", { action: "propose", contextLength: 65536 }, { id: "1" })],
       [fauxToolCall("models", { action: "propose", contextLength: 200000 }, { id: "2" })],
       [fauxToolCall("models", { action: "lookup" }, { id: "3" })],
@@ -629,7 +644,7 @@ describe("workspace tools in a Pi session", () => {
       copies: () => [], localCopies: () => [], current: () => undefined, window: () => undefined, localContext: async () => null, loadLocal: async () => {}, limit: () => {},
       serving: async () => { throw new Error("no"); }, lookup: async () => { throw new Error("no"); }, propose: async () => false, apply: async () => ({ reloaded: false }),
     };
-    const results = (await run("ask", [], { extensions: [createModelsExtension(host)], steps: [
+    const results = (await run("ask", [], { extensions: [createModelsExtension(host), loaded("models")], steps: [
       [fauxToolCall("models", { action: "workflows" }, { id: "1" })],
       [fauxToolCall("models", { action: "read_workflow", host: "h1", workflow: "custom-0a1b2c3d" }, { id: "2" })],
       [fauxToolCall("models", { action: "edit_workflow", host: "h1", workflow: "custom-0a1b2c3d", changes: [{ node: "3", input: "denoise", value: 0.85 }] }, { id: "3" })],
@@ -670,19 +685,19 @@ describe("workspace tools in a Pi session", () => {
     let allow = false;
     const approve = async (r: ApprovalRequest) => { asked.push(r.tool); return allow; };
     // Two hosts and none named: the agent asks which.
-    const which = await run("auto", [fauxToolCall("model_files", { repo: "org/M-GGUF" }, { id: "1" })], { extensions: [createDownloadsExtension(host)], approve });
+    const which = await run("auto", [fauxToolCall("model_files", { repo: "org/M-GGUF" }, { id: "1" })], { extensions: [createDownloadsExtension(host), loaded("model_files", "download_model")], approve });
     expect(which.results[0]).toContain("Ask which host to download to: blackwell, laptop.");
-    const listed = await run("auto", [fauxToolCall("model_files", { host: "Blackwell", repo: "https://huggingface.co/org/M-GGUF" }, { id: "2" })], { extensions: [createDownloadsExtension(host)], approve });
+    const listed = await run("auto", [fauxToolCall("model_files", { host: "Blackwell", repo: "https://huggingface.co/org/M-GGUF" }, { id: "2" })], { extensions: [createDownloadsExtension(host), loaded("model_files", "download_model")], approve });
     expect(JSON.parse(listed.results[0]!.slice("model_files: ".length)).files).toContainEqual({ path: "mmproj-F16.gguf", sizeGB: 0.5, kind: "vision" });
     expect(asked).toEqual([]);
     // A download always asks, even in auto; refused, nothing starts.
     hosts = [hosts[0]!];
     const call = fauxToolCall("download_model", { repo: "org/M-GGUF", files: ["M-Q4_K_M.gguf"] }, { id: "3" });
-    await run("auto", [call], { extensions: [createDownloadsExtension(host)], approve });
+    await run("auto", [call], { extensions: [createDownloadsExtension(host), loaded("model_files", "download_model")], approve });
     expect(asked).toEqual(["download_model"]);
     expect(started).toEqual([]);
     allow = true;
-    await run("auto", [call], { extensions: [createDownloadsExtension(host)], approve });
+    await run("auto", [call], { extensions: [createDownloadsExtension(host), loaded("model_files", "download_model")], approve });
     expect(started).toEqual([["h1", "org/M-GGUF", ["M-Q4_K_M.gguf", "mmproj-F16.gguf", "MTP/mtp-M-Q4_K_M.gguf"]]]);
   });
 
@@ -946,15 +961,25 @@ describe("the proxmox tool", () => {
 describe("Git in a thread", () => {
   const lyrica: ThreadGitRepository = { name: "xlc2022/lyrica", account: "ada", kind: "github", host: "github.com", path: "/workspace/repos/lyrica", reachable: true };
 
-  it("puts the Git guide and the thread's repositories in the prompt of every turn of a thread that has any, with what failed at its start", async () => {
-    const { system } = await run("auto", [], { repositories: [lyrica, { ...lyrica, name: "ada/notes", path: "/workspace/repos/notes", reachable: false }], cloneProblems: ["ada/notes: this thread can't reach github.com"] });
+  it("puts the Git guide and the thread's repositories in the prompt of every turn of a thread that has any, and what failed at its start in the turn", async () => {
+    const { system, sent } = await run("auto", [], { repositories: [lyrica, { ...lyrica, name: "ada/notes", path: "/workspace/repos/notes", reachable: false }], cloneProblems: ["ada/notes: this thread can't reach github.com"] });
     expect(system).toContain("Never commit on the default branch");
     expect(system).toContain("The project's instructions win wherever they say otherwise.");
     expect(system).toContain("- xlc2022/lyrica on github.com, through your account ada, cloned at /workspace/repos/lyrica");
     expect(system).toContain("ada/notes on github.com, through your account ada, cloned at /workspace/repos/notes (its host isn't reachable");
-    // The system prompt is recorded as JSON.
-    expect(system).toContain("At the start of this turn:\\n- ada/notes: this thread can't reach github.com");
+    // Only this turn's: in the prompt, it changed the Git section twice, so each was sent again whole. Recorded as JSON.
+    expect(system).not.toContain("At the start of this turn");
+    expect(sent[0]).toContain("<workspace-notes>\\nAt the start of this turn, git:\\n- ada/notes: this thread can't reach github.com");
     expect((await run("auto", [])).system).not.toContain("Working with Git");
+  });
+
+  it("tells the agent what the person changed in the Files panel in that turn's message, not the prompt", async () => {
+    const { system, sent } = await run("auto", [], { fileNotes: { added: ["/workspace/uploads/plan.pdf"], removed: [] }, again: true, steps: [[], []] });
+    expect(system).not.toContain("Files panel");
+    expect(sent[0]).toContain("<workspace-notes>\\nSince your last turn, in the Files panel, the person added /workspace/uploads/plan.pdf.");
+    // Once: the next turn neither repeats it nor sends a section without it.
+    expect(sent).toHaveLength(2);
+    expect(sent[1]!.match(/Files panel/g)).toHaveLength(1);
   });
 
   it("adds a repository only after the person approves, even in Auto, and offers it only with a Git account of the pool", async () => {
@@ -1401,6 +1426,23 @@ describe("the page tool", () => {
     expect(one(/^page: Published version 2 of a1 /)).toHaveLength(1);
     expect(one(/An artifact is an .html, .svg, .md, .jsx or .tsx file/)).toHaveLength(1);
     expect(results).toContain('page: a1 "The site" (html, version 2, from /workspace/site/one.html)');
+  });
+
+  it("offers the machine argument, copy and the root and secret cards only to a thread with a machine (principle 8)", async () => {
+    // The threads extension registers the cards; the workspace's gate decides whether they're on.
+    let tools: { name: string; parameters: { properties: Record<string, unknown> } }[] = [];
+    const cards: ExtensionFactory = (pi) => {
+      for (const name of ["run_as_root", "run_with_secret"]) pi.registerTool({ name, label: name, description: name, parameters: Type.Object({}), execute: async () => ({ content: [], details: undefined }) });
+      pi.on("before_agent_start", () => { tools = pi.getAllTools() as never; });
+    };
+    const machineOf = (name: string) => Object.keys(tools.find((t) => t.name === name)!.parameters.properties).includes("machine");
+    const none = await run("auto", [], { after: [cards] });
+    for (const name of ["copy", "run_as_root", "run_with_secret"]) expect(none.offered[0]).not.toContain(name);
+    expect(["read", "write", "edit", "bash"].filter(machineOf)).toEqual([]);
+    const box = { name: "box", kind: "ssh" as const, limit: "auto" as const, root: null };
+    const one = await run("auto", [], { after: [cards], machines: [box] });
+    for (const name of ["copy", "run_as_root", "run_with_secret"]) expect(one.offered[0]).toContain(name);
+    expect(["read", "write", "edit", "bash"].filter(machineOf)).toEqual(["read", "write", "edit", "bash"]);
   });
 
   it("copies a file from a machine into copied/<machine>/ without it reaching the agent's context", async () => {

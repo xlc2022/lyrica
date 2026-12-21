@@ -28,7 +28,14 @@ async function setup() {
     expect(summary.question).toBeDefined();
     return summary.question!.n;
   };
-  return { ...dm, rt, ada, model, u, path, stream, question };
+  return { ...dm, rt, ada, model, u, thread, path, stream, question };
+}
+
+/** Grants the thread an SSH machine "box": root steps and secrets are offered only with one (principle 8). */
+function grantBox(s: Awaited<ReturnType<typeof setup>>) {
+  const ws = s.d.services!.workspace.settings(s.rt.ada.id);
+  ws.addMachine({ name: "box", host: "127.0.0.1", port: 22, username: "lyrica", root: null, pool: "general", limit: "ask", privateKey: "fake", offNetwork: false }, `SHA256:${"A".repeat(43)}`);
+  ws.setThread(s.thread.id, "general", { machines: ["box"] });
 }
 
 describe("question answers", () => {
@@ -133,6 +140,7 @@ describe("question answers", () => {
 describe("root steps", () => {
   it("put a script the agent wrote on a machine on a question card, with its hash, and refuse a sudoers line that runs anything", async () => {
     const s = await setup();
+    grantBox(s);
     const script = "#!/bin/bash\nset -e\napt-get install -y docker.io\n";
     const read: string[] = [];
     s.d.services!.workspace.rootScript = async (_t, machine, path) => { read.push(`${machine}:${path}`); return { bytes: Buffer.from(script), account: "lyrica" }; };
@@ -189,6 +197,7 @@ describe("a NixOS root step", () => {
 describe("secrets on a card", () => {
   it("take a secret as raw bytes into one run of the hashed script, never into the agent's conversation, and keep Run off Notifications", async () => {
     const s = await setup();
+    grantBox(s);
     const script = "#!/bin/bash\nIFS= read -r TS_AUTHKEY\necho joined\n";
     s.d.services!.workspace.rootScript = async () => ({ bytes: Buffer.from(script), account: "lyrica" });
     const runs: { step: unknown; secret: string; keep?: number }[] = [];

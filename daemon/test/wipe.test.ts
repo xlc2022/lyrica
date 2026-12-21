@@ -38,8 +38,8 @@ describe("wiping memory", () => {
     // Ada stays signed in, with no threads in either pool and the endpoint still there.
     expect((await ada.get<ThreadSummary[]>(`${au}/threads`)).body).toEqual([]);
     expect((await ada.get<EndpointInfo[]>(`${au}/endpoints`)).body.map((e) => e.name)).toContain("gpu");
-    const db = d.services!.users.openUserDb(rt.ada.id);
-    try { expect(db.prepare("SELECT count(*) AS n FROM pinned_threads").get()).toEqual({ n: 0 }); } finally { db.close(); }
+    const db = d.services!.users.userDb(rt.ada.id);
+    expect(db.prepare("SELECT count(*) AS n FROM pinned_threads").get()).toEqual({ n: 0 });
     // Sam's pools are gone while they're locked; logging in still works, and opens empty pools.
     expect(existsSync(join(rt.home, "users", rt.sam.id, "general.db"))).toBe(false);
     const sam2 = await login(base, "sam", "pw2");
@@ -121,8 +121,8 @@ describe("wiping memory", () => {
     // Sam's threads are gone from both pools; Ada's thread and pin stay, and Sam is still signed in.
     expect((await sam.get<ThreadSummary[]>(`${su}/threads`)).body).toEqual([]);
     expect((await ada.get<ThreadSummary[]>(`${au}/threads`)).body.map((t) => t.title)).toEqual(["Ada's garden"]);
-    const db = d.services!.users.openUserDb(rt.ada.id);
-    try { expect(db.prepare("SELECT count(*) AS n FROM pinned_threads").get()).toEqual({ n: 1 }); } finally { db.close(); }
+    const db = d.services!.users.userDb(rt.ada.id);
+    expect(db.prepare("SELECT count(*) AS n FROM pinned_threads").get()).toEqual({ n: 1 });
     expect(existsSync(join(rt.home, "users", rt.ada.id, "general.db"))).toBe(true);
   });
 
@@ -182,8 +182,8 @@ describe("wiping memory", () => {
     expect((await sam2.get<ThreadSummary[]>(`${su}/threads`)).body).toEqual([]);
     expect(existsSync(kept)).toBe(true);
     expect(logs.join("\n")).toContain("keeping skills through a wipe failed");
-    const db = d.services!.users.openUserDb(rt.sam.id);
-    try { expect(db.prepare("SELECT count(*) AS n FROM pinned_threads").get()).toEqual({ n: 0 }); } finally { db.close(); }
+    const db = d.services!.users.userDb(rt.sam.id);
+    expect(db.prepare("SELECT count(*) AS n FROM pinned_threads").get()).toEqual({ n: 0 });
   });
 
   it("names every user.db table as wiped or kept", async () => {
@@ -191,10 +191,8 @@ describe("wiping memory", () => {
     const { base, d } = await daemon(rt);
     await browser(base).post("/api/unlock", { passphrase: "passphrase" });
     await login(base, "ada", "pw");
-    const db = d.services!.users.openUserDb(rt.ada.id);
-    try {
-      const tables = (db.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'").all() as { name: string }[]).map((t) => t.name).sort();
-      expect(tables).toEqual([...WIPED_USER_TABLES, ...KEPT_USER_TABLES].sort());
-    } finally { db.close(); }
+    const db = d.services!.users.userDb(rt.ada.id);
+    const tables = (db.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'").all() as { name: string }[]).map((t) => t.name).sort();
+    expect(tables).toEqual([...WIPED_USER_TABLES, ...KEPT_USER_TABLES].sort());
   });
 });

@@ -1,7 +1,8 @@
 import { createCipheriv, createDecipheriv, randomBytes, randomUUID } from "node:crypto";
-import { mkdirSync, rmSync } from "node:fs";
+import { mkdirSync } from "node:fs";
 import { join } from "node:path";
-import { openEncrypted, type Db } from "./db.ts";
+import { openEncrypted, type Borrowed, type Db } from "./db.ts";
+import { removeTrees } from "./remove-tree.ts";
 import { migrate } from "./migrations.ts";
 import { WrongPassword, type Keyring, type WrappedKey } from "./keyring.ts";
 import { checkProfile, type Profile } from "./profile.ts";
@@ -14,6 +15,12 @@ export interface User {
   admin: boolean;
   profile: Profile;
 }
+
+/**
+ * A user's user.db as Users shares it: open from first use until the user is
+ * locked or deleted, so callers never close it, and the type has no close.
+ */
+export type UserDb = Borrowed;
 
 /** null clears the accent, monogram or time zone. */
 export type ProfileChange = Partial<Pick<Profile, "displayName" | "pronouns">> & { accent?: string | null; monogram?: string | null; timeZone?: string | null };
@@ -51,8 +58,12 @@ export class Users {
   private dummy: Promise<WrappedKey> | undefined;
   /** Users whose user.db this process has already migrated. */
   private readonly migrated = new Set<string>();
+  /** Each unlocked user's open user.db (`userDb`). Closed before their key is dropped. */
+  private readonly userDbs = new Map<string, Db>();
 
-  constructor(private readonly keyring: Keyring) {}
+  constructor(private readonly keyring: Keyring) {
+    keyring.onLock((userId) => this.closeUserDb(userId));
+  }
 
   private get db(): Db { return this.keyring.self(); }
 
@@ -207,21 +218,11 @@ export class Users {
 
   /** Whether logging out keeps the user's key in memory (so sleep can run). Their choice, in their user.db; on by default. */
   stayUnlocked(userId: string): boolean {
-    const db = this.openUserDb(userId);
-    try {
-      return (db.prepare("SELECT value FROM settings WHERE key = 'stay_unlocked'").get() as { value: string } | undefined)?.value !== "off";
-    } finally {
-      db.close();
-    }
+    return (this.userDb(userId).prepare("SELECT value FROM settings WHERE key = 'stay_unlocked'").get() as { value: string } | undefined)?.value !== "off";
   }
 
   setStayUnlocked(userId: string, on: boolean): void {
-    const db = this.openUserDb(userId);
-    try {
-      db.prepare("INSERT OR REPLACE INTO settings (key, value) VALUES ('stay_unlocked', ?)").run(on ? "on" : "off");
-    } finally {
-      db.close();
-    }
+    this.userDb(userId).prepare("INSERT OR REPLACE INTO settings (key, value) VALUES ('stay_unlocked', ?)").run(on ? "on" : "off");
   }
 
   /** Rewraps the same data key under the new password. Data is not re-encrypted. */
@@ -294,14 +295,29 @@ export class Users {
     return row && toUser(row);
   }
 
-  /** Opens the user's user.db, migrated to this release's schema the first time in this process. The user must be unlocked. */
-  openUserDb(userId: string): Db {
-    const db = openEncrypted(join(this.userDir(userId), "user.db"), { raw: this.keyring.userKey(userId) });
+  /**
+   * The user's user.db, migrated to this release's schema the first time in
+   * this process. The user must be unlocked (Locked if not). One connection
+   * per user is opened at first use and shared by every caller until the
+   * user is locked (Keyring.onLock) or deleted: callers never close it.
+   */
+  userDb(userId: string): UserDb {
+    const key = this.keyring.userKey(userId);
+    const open = this.userDbs.get(userId);
+    if (open?.open) return open;
+    const db = openEncrypted(join(this.userDir(userId), "user.db"), { raw: key });
     if (!this.migrated.has(userId)) {
       try { migrate(db, "user"); } catch (err) { db.close(); throw err; }
       this.migrated.add(userId);
     }
+    this.userDbs.set(userId, db);
     return db;
+  }
+
+  /** Closes the user's shared user.db, if open. At Lock (through Keyring.onLock) and when the user is deleted. */
+  closeUserDb(userId: string): void {
+    this.userDbs.get(userId)?.close();
+    this.userDbs.delete(userId);
   }
 
   /**
@@ -314,6 +330,7 @@ export class Users {
    */
   deleteUser(actor: User, target: User): void {
     const id = this.checkDelete(actor, target).id, db = this.db;
+    this.closeUserDb(id);
     const secure = db.pragma("secure_delete", { simple: true });
     db.pragma("secure_delete = ON");
     try {
@@ -357,11 +374,15 @@ export class Users {
     return getList(this.db, DELETE_PENDING);
   }
 
-  /** Removes a deleted user's folder and clears their mark. Their home must be unmounted. */
-  removeUserFiles(userId: string): void {
+  /**
+   * Removes a deleted user's folder and clears their mark. Their home must be unmounted. The folder holds their
+   * encrypted home, so it can be hundreds of thousands of files: it goes on a worker thread (removeTrees).
+   */
+  async removeUserFiles(userId: string): Promise<void> {
     if (this.get(userId)) throw new Error("this user hasn't been deleted");
+    this.closeUserDb(userId);
     forgetVectors(this.userDir(userId) + "/");
-    rmSync(this.userDir(userId), { recursive: true, force: true });
+    await removeTrees([this.userDir(userId)]);
     setList(this.db, DELETE_PENDING, getList(this.db, DELETE_PENDING).filter((x) => x !== userId));
   }
 

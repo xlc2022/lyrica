@@ -10,7 +10,7 @@
 import {
   decideWatch, forgejoPullRequest, githubPullRequest,
   type ForgeKind, type ForgePollResult, type ForgePullRequest, type ForgeWakeNote, type ForgeWatchState,
-  type Memory, type Pool, type Watch, type Workspace,
+  type Memory, type Pool, type PoolStore, type Watch, type Workspace,
 } from "@lyrica/core";
 import type { Wakeups } from "./wakeups.ts";
 import type { OpenPull } from "./api.ts";
@@ -145,11 +145,15 @@ export class ForgeWatcher {
   /**
    * A thread's watched pull requests whose checks it hasn't been told of yet: never polled, a head not reported on,
    * or not polled since `since` (a turn's end, whose push may have moved the head). What its next CI wake answers.
+   * `own`: the pool's store, when the caller already has it open (a project's thread list).
    */
-  pending(userId: string, pool: Pool, threadId: string, since = 0): Watch[] {
-    const view = this.o.memory.openThreadView(userId, pool);
+  pending(userId: string, pool: Pool, threadId: string, since = 0, own?: PoolStore): Watch[] {
     let watches: Watch[];
-    try { watches = view.own.watches(threadId); } finally { view.close(); }
+    if (own) watches = own.watches(threadId);
+    else {
+      const view = this.o.memory.openThreadView(userId, pool);
+      try { watches = view.own.watches(threadId); } finally { view.close(); }
+    }
     // Notified keys are `<head>:<what was told>` (core/src/forge/decide.ts).
     return watches.filter((w) => !w.head || !w.notifiedHeads.some((k) => k.startsWith(`${w.head}:`)) || (this.lastPoll.get(`${userId}/${pool}/${w.id}`) ?? 0) < since);
   }

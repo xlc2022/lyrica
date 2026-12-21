@@ -5,7 +5,7 @@ import { StringEnum } from "../string-enum.ts";
 import { memorySections } from "../memory.ts";
 import { EXECUTION_GUIDELINES, needsExecutionGuidelines } from "../code.ts";
 import { setToolsOff } from "../gate.ts";
-import { startsRequest, startText, toolGuidance, WORK_GUIDELINES, type ThreadContext } from "../index.ts";
+import { OUTPUT_TO_FILE, startsRequest, startText, toolGuidance, WORK_GUIDELINES, type ThreadContext } from "../index.ts";
 import { syncEntries } from "../record.ts";
 import { registerMemoryTools } from "../tools.ts";
 import { registerExitCodes } from "../exit-codes.ts";
@@ -260,7 +260,8 @@ export function createSubagentExtension(thread: ThreadContext, role: Role, hooks
     });
     pi.on("before_agent_start", async (event, ctx) => {
       const o = event.systemPromptOptions;
-      const tools = toolGuidance(o, [...WORK_GUIDELINES, ...(role.name === "coder" && needsExecutionGuidelines(ctx.model) ? [EXECUTION_GUIDELINES] : [])]);
+      // A subagent has no jobs tool, so its long output goes to a file to be read past the cut.
+      const tools = toolGuidance(o, [...WORK_GUIDELINES, OUTPUT_TO_FILE, ...(role.name === "coder" && needsExecutionGuidelines(ctx.model) ? [EXECUTION_GUIDELINES] : [])]);
       o.customPrompt = subagentPrompt(role, name);
       o.sections = { ...(tools ? { tools } : {}), ...o.sections };
       const machines = parentMachines?.() ?? [];

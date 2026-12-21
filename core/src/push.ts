@@ -1,4 +1,4 @@
-import type { Db } from "./db.ts";
+import type { Borrowed } from "./db.ts";
 
 export interface PushSettings { url: string; token?: string; link: boolean; origin: string }
 export interface PushFailure { at: string; status: number }
@@ -6,7 +6,7 @@ export const PUSH_LIMITS = { window: 30_000, minimumGap: 60_000, timeout: 10_000
 
 /** Secrets and delivery IDs live only in the user's encrypted database (principle 2). */
 export class PushStore {
-  constructor(private db: Db) {}
+  constructor(private db: Borrowed) {}
   private read<T>(key: string): T | undefined {
     const row = this.db.prepare("SELECT value FROM settings WHERE key = ?").get(key) as { value: string } | undefined;
     return row ? JSON.parse(row.value) : undefined;

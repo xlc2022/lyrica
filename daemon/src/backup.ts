@@ -1,7 +1,8 @@
 import { createHash } from "node:crypto";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { gunzipSync, gzipSync } from "node:zlib";
+import { promisify } from "node:util";
+import { gunzip as gunzipCb, gzip as gzipCb } from "node:zlib";
 import {
   applySettings, BackupEndpointConflict, BACKUP_PASSPHRASE_MIN, BackupRefused, exportSkills, forgetKiwixBooks, gatherSettings, importSkills, mullvadConfig, newSeal, openText, sealText,
   searxngThroughMullvad, SERVER_PARTS, SETTINGS_FORMAT, USER_PARTS, WrongPassword, zoneOf,
@@ -19,6 +20,8 @@ import { BUILD, type Lyricad } from "./lyricad.ts";
 /** The most a settings file may hold, packed and unpacked. */
 export const SETTINGS_FILE_LIMIT = 24 * 1024 * 1024;
 const UNPACKED_LIMIT = 96 * 1024 * 1024;
+// On libuv's threadpool: a file at the limits takes about 0.13 s to unpack, which would hold every other request.
+const gzip = promisify(gzipCb), gunzip = promisify(gunzipCb);
 
 /** The parts of each file in the order the page lists them. A part with no table or key of core's is the daemon's own (an extra). */
 const ORDER: Record<Api.SettingsScope, string[]> = {
@@ -77,8 +80,7 @@ function gather(d: Lyricad, user: User, scope: Api.SettingsScope, secrets: boole
   let rows: BackupRecord[];
   if (scope === "server") rows = gatherSettings(d.keyring.self(), SERVER_PARTS, secrets);
   else {
-    const db = services(d).users.openUserDb(user.id);
-    try { rows = gatherSettings(db, USER_PARTS, secrets); } finally { db.close(); }
+    rows = gatherSettings(services(d).users.userDb(user.id), USER_PARTS, secrets);
   }
   const all = [...rows, ...extras(d, user, scope, secrets)];
   return ORDER[scope].flatMap((part) => all.filter((r) => r.part === part));
@@ -112,11 +114,11 @@ export async function settingsFile(d: Lyricad, user: User, scope: Api.SettingsSc
     t: "lyrica", format: SETTINGS_FORMAT, kind: "settings", scope, exportedAt: at.toISOString(), version: BUILD.version ?? "0", secrets, ...facts(records, scope), ...(seal ? { sealed: seal } : {}),
   };
   const first = JSON.stringify(header);
-  const body = records.map((r) => JSON.stringify(r)).join("\n");
-  const lines = [first, ...(seal ? [JSON.stringify({ t: "sealed", data: await sealText(body, passphrase, seal, first) })] : records.map((r) => JSON.stringify(r)))];
+  const rows = records.map((r) => JSON.stringify(r));
+  const lines = [first, ...(seal ? [JSON.stringify({ t: "sealed", data: await sealText(rows.join("\n"), passphrase, seal, first) })] : rows)];
   const text = `${lines.join("\n")}\n`;
   const end = JSON.stringify({ t: "end", lines: lines.length, sha256: createHash("sha256").update(text).digest("hex") });
-  return { name: `lyrica-${scope === "server" ? "server" : "settings"}-${at.toISOString().slice(0, 10)}.lyrica`, bytes: gzipSync(`${text}${end}\n`) };
+  return { name: `lyrica-${scope === "server" ? "server" : "settings"}-${at.toISOString().slice(0, 10)}.lyrica`, bytes: await gzip(`${text}${end}\n`) };
 }
 
 const refused = (message: string) => new HttpError(400, message);
@@ -124,7 +126,7 @@ const refused = (message: string) => new HttpError(400, message);
 /** A file's first line and its records, checked: the count and SHA-256 of its last line, its kind, its version, whose it is, and its seal. */
 async function read(file: Buffer, scope: Api.SettingsScope, passphrase: string | undefined): Promise<{ header: Api.SettingsFileHeader; records: BackupRecord[] }> {
   let text: string;
-  try { text = gunzipSync(file, { maxOutputLength: UNPACKED_LIMIT }).toString("utf8"); } catch { throw refused("Not a Lyrica file."); }
+  try { text = (await gunzip(file, { maxOutputLength: UNPACKED_LIMIT })).toString("utf8"); } catch { throw refused("Not a Lyrica file."); }
   const cut = refused("File is cut off.");
   if (!text.endsWith("\n")) throw cut;
   const at = text.lastIndexOf("\n", text.length - 2);
@@ -189,8 +191,7 @@ export async function importSettings(d: Lyricad, user: User, scope: Api.Settings
     };
     if (scope === "server") counts = apply(d.keyring.self());
     else {
-      const db = s.users.openUserDb(user.id);
-      try { counts = apply(db); } finally { db.close(); }
+      counts = apply(s.users.userDb(user.id));
     }
     let skipped = [...counts.values()].reduce((n, c) => n + c.skipped, 0);
     const done = new Set([...counts].filter(([, c]) => c.imported).map(([part]) => part));

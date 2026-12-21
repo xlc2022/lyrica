@@ -214,7 +214,6 @@ async function setupStore(pool: Pool = "general", project = false, concurrency =
   const memory = new Memory(keyring, users);
   const models = new Models(keyring, users);
   const workspace = new Workspace(keyring, users, { excludePorts: [], threadTmp: "home" });
-  close.push(() => workspace.settings(user.id).close());
   const own = <T>(fn: (s: PoolStore) => T) => {
     const view = memory.openThreadView(user.id, pool);
     try { return fn(view.own); } finally { view.close(); }
@@ -276,12 +275,12 @@ describe("routine storage and guards", () => {
     s.busy.clear();
     s.own(o => o.removeRoutine(s.thread.id, o.routines()[0]!.id));
     const id = s.add(false, child);
-    const db = s.users.openUserDb(s.user.id);
-    try { db.prepare("UPDATE child_threads SET queued = 1 WHERE thread = ?").run(child); } finally { db.close(); }
+    const db = s.users.userDb(s.user.id);
+    db.prepare("UPDATE child_threads SET queued = 1 WHERE thread = ?").run(child);
     await s.tick(1);
     expect(s.sent).toHaveLength(1);
-    const db2 = s.users.openUserDb(s.user.id);
-    try { db2.prepare("UPDATE child_threads SET queued = 0 WHERE thread = ?").run(child); } finally { db2.close(); }
+    const db2 = s.users.userDb(s.user.id);
+    db2.prepare("UPDATE child_threads SET queued = 0 WHERE thread = ?").run(child);
     s.own(o => o.pauseRoutine(child, id, true));
     await s.tick(1);
     expect(s.sent).toHaveLength(1);

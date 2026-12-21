@@ -2,7 +2,7 @@ import type { Worktree } from "./worktree.ts";
 import { randomBytes } from "node:crypto";
 import { commandRules as checkCommandRules, DEFAULT_COMMAND_RULES, type CommandRule } from "./rules.ts";
 import { isAbsolute, posix } from "node:path";
-import type { Db } from "../db.ts";
+import type { UserDb } from "../users.ts";
 import type { Pool } from "../types.ts";
 import { parseHost } from "./net.ts";
 import { checkMcpEnv, MCP_NAME, mcpCommand, mcpCommandLine, mcpNamespace, mcpUrl, type McpStateKind } from "./mcp.ts";
@@ -483,9 +483,10 @@ export class WorkspaceSettings {
     })();
   }
 
-  constructor(private readonly db: Db, readonly allowed: () => Record<Pool, string[]>) {}
+  /** `open`: the user's shared user.db (Users.userDb), asked at each use, so a locked user's settings throw Locked. */
+  constructor(private readonly open: () => UserDb, readonly allowed: () => Record<Pool, string[]>) {}
 
-  close(): void { this.db.close(); }
+  private get db(): UserDb { return this.open(); }
 
   private setting(key: string): string | undefined {
     return (this.db.prepare("SELECT value FROM settings WHERE key = ?").get(key) as { value: string } | undefined)?.value;
