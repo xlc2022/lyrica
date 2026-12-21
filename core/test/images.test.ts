@@ -528,6 +528,15 @@ describe("video calls through the router (principles 1 and 2)", () => {
     const ids = s.models.offerings(s.ada.id, s.workstation.ep.id).map((o) => o.modelId);
     expect(ids).toContain("recipe/moves");
   });
+  it("offers clips for a Videos list whose only model animates, moves or edits, and for none without one", async () => {
+    const s = await setup(), ctx = s.ctx({ pool: "private", localOnly: true });
+    for (const [ref, has] of [[s.workstation.clip, true], [s.workstation.moves, true], [s.workstation.restyle, true]] as const) {
+      s.models.setColumnTask(s.ada.id, "private", "video", [ref]);
+      expect(s.models.hasVideoModel(ctx)).toBe(has);
+    }
+    s.models.setColumnTask(s.ada.id, "private", "video", []);
+    expect(s.models.hasVideoModel(ctx)).toBe(false);
+  });
   it("edits a clip only on a recipe that edits clips, at the clip's own shape and length", async () => {
     const s = await setup(), ctx = s.ctx({ pool: "private", localOnly: true });
     s.models.setColumnTask(s.ada.id, "private", "video", [s.workstation.clip, s.workstation.restyle]);

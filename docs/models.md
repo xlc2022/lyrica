@@ -1443,7 +1443,8 @@ for the text of actions that it cannot use.
 
 - The clip actions (`video`, `animate`, `motion`, `edit_video`, `extend`,
   `upscale_video`) and the `video` and `duration` fields: only when the
-  Videos list has a model that can make a clip (`hasVideoModel`). A host
+  Videos list has a model that can make a clip of any kind, such as one that
+  only animates an image or edits a clip (`hasVideoModel`). A host
   that is away for a time does not change this.
 - `read` and `translate`, and the `as` and `lines` fields: only when the
   Image translation list has a model.

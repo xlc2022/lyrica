@@ -1598,7 +1598,8 @@ local/cloud chip and preset, then each model host's state as a dot and word.
   (`BrowserHandover.tsx`) paints the latest frame into a canvas and maps
   pointer positions to browser coordinates. A narrow drawer requests a
   matching viewport on connection. **Keyboard** opens the phone
-  keyboard. **Close** hides the drawer and stops polling. **Resume** drains
+  keyboard. A word that the keyboard or an input method is still making
+  is sent once, when it is finished or a button is pressed. **Close** hides the drawer and stops polling. **Resume** drains
   queued input before returning the tab. The caller sees the site origin
   above the page and confirms document submissions in the drawer.
 - Permission requests appear inline with Allow and Deny and the time left.

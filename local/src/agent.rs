@@ -180,7 +180,7 @@ impl Plain {
         Self {
             ablate: (caps["ablate"] == true).then(|| !ablation_off.contains(model)),
             opens_thinking: caps["opensThinking"].as_bool().unwrap_or(false),
-            no_thinking: caps["efforts"].as_array().is_some_and(|a| a.iter().any(|v| v == "off")),
+            no_thinking: caps["reasoning"].as_array().is_some_and(|a| a.iter().any(|v| v == "off")),
         }
     }
 }
@@ -681,9 +681,10 @@ mod tests {
     fn plain_turns_thinking_off_only_when_model_advertises_off() {
         let mref = crate::state::ModelRef { host: "h".into(), model: "qwen".into() };
         let empty = std::collections::BTreeSet::new();
-        let with_off = json!({ "capabilities": { "ablate": true, "efforts": ["off", "on"] } });
+        let with_off = json!({ "capabilities": { "ablate": true, "reasoning": ["off", "low", "medium", "high"],
+            "efforts": { "low": "low", "medium": "high", "high": "xhigh" } } });
         assert!(Plain::of(Some(&with_off), &mref, &empty).no_thinking);
-        let without_off = json!({ "capabilities": { "efforts": ["low", "medium", "high"] } });
+        let without_off = json!({ "capabilities": { "reasoning": ["low", "medium", "high"] } });
         assert!(!Plain::of(Some(&without_off), &mref, &empty).no_thinking);
         assert!(!Plain::of(None, &mref, &empty).no_thinking);
     }
