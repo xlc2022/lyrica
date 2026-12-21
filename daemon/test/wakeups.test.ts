@@ -136,7 +136,7 @@ describe("a plan's usage limit", () => {
     const s = await setup();
     const models = s.d.services!.models, actor = s.d.services!.users.get(s.rt.ada.id)!;
     const plan = models.addPlan(actor, { name: "chatgpt", plan: "chatgpt", credential: { access: "fake-access", refresh: "fake-refresh", expires: Date.now() + 3_600_000 } });
-    const planModel = models.addModel(actor, plan.id, { modelId: "gpt-5", tools: true });
+    const planModel = models.addModel(actor, plan.id, { modelId: "gpt-6.2-sol", tools: true });
     const local = models.resolve("chat", models.callContext(s.rt.ada.id, "general", s.thread.id)).ref;
     models.setColumnTask(s.rt.ada.id, "general", "chat", [{ offeringId: planModel.id }, local]);
     const realFetch = globalThis.fetch;

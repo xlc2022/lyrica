@@ -38,7 +38,7 @@ buildNpmPackage {
     cp web/package.json $out/lib/lyrica/web/
     makeWrapper ${nodejs_24}/bin/node $out/bin/lyrica --add-flags $out/lib/lyrica/bin/lyrica
     # The Agent SDK's own Claude Code is linked for other Linux systems and is about 300 MB:
-    # on NixOS the Claude plan runs the module's claudeCodePackage instead (LYRICA_CLAUDE_CODE).
+    # on NixOS the Claude plan runs nix/claude-code.nix, the same version, instead (LYRICA_CLAUDE_CODE).
     rm -rf $out/lib/lyrica/node_modules/@anthropic-ai/claude-agent-sdk-linux-*
     runHook postInstall
   '';

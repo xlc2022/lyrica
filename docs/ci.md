@@ -354,10 +354,6 @@ Switch runners only with the approval setting above in place.
 
 - The "Stop what earlier jobs left running" step finds nothing.
 - The nix job installs Nix on each run.
-- Claude Code is unfree, thus no binary cache has it. Its download answers
-  429 when each run fetches it. Thus the nix job keeps the file in the
-  Actions cache, with `flake.lock` as the key. It adds the file to the
-  store before the build (`.github/runner/seed-claude-code.sh`).
 - The nix job also keeps the Nix store in the Actions cache
   (`nix-community/cache-nix-action`). The key is made from `flake.nix`,
   `flake.lock`, `nix/` and `package-lock.json`.

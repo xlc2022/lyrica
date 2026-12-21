@@ -3327,8 +3327,8 @@ Code in the sandbox and the `claude` delegate role.
   as Claude Code with an MCP server, and its cache is shared across
   threads. The cost is that the persona and automatic recall are not there.
 - **Installed** with Lyrica. This is the bundled copy of the Agent SDK. On
-  NixOS, it is the `claude-code` package of nixpkgs, which is unfree,
-  through `claudeCodePackage`.
+  NixOS, it is the same copy linked for NixOS, through
+  `claudeCodePackage`.
 
 ## Storage, encryption and unlocking
 
