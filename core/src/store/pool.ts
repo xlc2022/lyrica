@@ -324,8 +324,12 @@ export interface SleepRunRecord {
   skipReason?: SkipReason;
   /** Entries written before this are what the run covers. */
   until: string;
-  /** Each phase's thread, whether it finished, and the limit it stopped at, if one. */
-  phases: Partial<Record<SleepPhase, { thread: string; done: boolean; limit?: SleepLimit }>>;
+  /**
+   * Each phase's thread, whether it finished, and the limit it stopped at, if one. A Tidy that stopped part way also
+   * keeps `scopes`: each scope it finished ("" for memory outside projects, else the project's ID), with the time its
+   * material ran to, so the next run tidies only what is newer there.
+   */
+  phases: Partial<Record<SleepPhase, { thread: string; done: boolean; limit?: SleepLimit; scopes?: Record<string, string> }>>;
   startedAt: string;
   finishedAt?: string;
 }
@@ -1211,6 +1215,11 @@ export class PoolReader {
     const thread = /^e:(.+)#\d+$/.exec(entry)?.[1];
     return !!this.db.prepare("SELECT 1 FROM tombstones, json_each(tombstones.sources) WHERE value = ? OR value = ? LIMIT 1")
       .get(entry, thread ? `t:${thread}` : entry);
+  }
+
+  /** Whether anyone but sleep deleted memory or a thread in this window: WAKE may still say what went, so the pool sleeps again. */
+  deletedSince(since: string | undefined, until: string): boolean {
+    return !!this.db.prepare("SELECT 1 FROM tombstones WHERE deleted_by != 'sleep' AND deleted_at >= ? AND deleted_at < ? LIMIT 1").get(since ?? "", until);
   }
 
   /** Memories a user changed after `since` (an ISO time), newest change per item. Sleep treats these as authoritative. */
@@ -2580,22 +2589,38 @@ export class PoolStore extends PoolReader {
       if (dst.startsWith("e:") && dst.includes("#")) return dst.slice(2, dst.lastIndexOf("#"));
       return undefined;
     };
+    const renamed = new Set(rows.flatMap((r) => (r.thread === null ? [] : [r.thread])));
+    const grant = rows.some((r) => r.thread === null);
     const cites = new Map<string, Set<string>>();
     for (const c of this.db.prepare("SELECT src, dst FROM citations").all() as { src: string; dst: string }[]) {
       const t = threadOf(c.dst);
-      if (!t) continue;
+      if (!t || !renamed.has(t)) continue;
       cites.set(c.src, (cites.get(c.src) ?? new Set()).add(t));
     }
-    const items = this.db.prepare("SELECT id, text FROM lines").all() as { id: string; text: string }[];
+    // Only the lines a rename reaches: every line for a grant's file, else those citing a renamed thread.
+    const items = grant
+      ? this.db.prepare("SELECT id, page, text FROM lines").all() as { id: string; page: string; text: string }[]
+      : [...cites.keys()].flatMap((id) => (this.db.prepare("SELECT id, page, text FROM lines WHERE id = ?").all(id) as { id: string; page: string; text: string }[]));
+    // One rewriter for each set of renames, however many lines share it.
+    const rewriters = new Map<string, { renames: Respelling[][]; apply: (s: string) => string }>();
     const changed: string[] = [];
     this.tx(() => {
-      for (const { id, text } of items) {
+      for (const { id, page, text } of items) {
         const mine = cites.get(id) ?? new Set<string>();
-        const renames = rows.filter((r) => r.thread === null || mine.has(r.thread)).map((r) => JSON.parse(r.swaps) as Respelling[]);
-        if (!renames.length) continue;
-        const next = respeller(renames)(text);
+        const reach = rows.filter((r) => r.thread === null || mine.has(r.thread));
+        if (!reach.length) continue;
+        const key = reach.map((r) => r.id).join(",");
+        let w = rewriters.get(key);
+        if (!w) {
+          const renames = reach.map((r) => JSON.parse(r.swaps) as Respelling[]);
+          w = { renames, apply: respeller(renames) };
+          rewriters.set(key, w);
+        }
+        const next = w.apply(text);
         if (next === text) continue;
-        this.respell(id, next, renames);
+        const at = now();
+        this.respell(id, next, w.renames, at);
+        this.touchPage(`p:${page}`, at);
         changed.push(id);
       }
       this.db.prepare("DELETE FROM renames WHERE id <= ?").run(rows.at(-1)!.id);
@@ -2715,8 +2740,7 @@ export class PoolStore extends PoolReader {
   }
 
   /** The renamed-files step's respelling of one line, as an edit by sleep, so the old text stays a revision. */
-  private respell(id: string, text: string, renames: Respelling[][]): void {
-    const at = now();
+  private respell(id: string, text: string, renames: Respelling[][], at: string): void {
     this.db.prepare("UPDATE lines SET text = ?, updated_at = ? WHERE id = ?").run(text, at, id);
     this.written(id, { text, sources: this.cameFrom(id).filter((c) => /^e:/.test(c)) }, "sleep", at, renames);
   }

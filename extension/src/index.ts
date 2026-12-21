@@ -86,6 +86,8 @@ export interface LyricaOptions {
   scope?: MemoryContext["scope"];
   /** False (sleep's sessions): nothing is recalled for a message; the session's instruction says what to read. */
   autoRecall?: boolean;
+  /** Memory sections left out of the system prompt (Tidy's sessions: their instruction holds what they need of them). */
+  omit?: readonly ("wake" | "about" | "pageIndex")[];
   /** Told what the thread is shown of memory, by ID (sleep's dream keeps it with its journal entry). */
   reached?: (ids: string[]) => void;
   /** The /sleep command, where the host offers it (the bench). */
@@ -200,6 +202,7 @@ export function createLyricaExtension(thread: ThreadContext, opts: LyricaOptions
       // A thread with a repository gets the coding context from its first turn; lyricad decides, never the model.
       const code = await opts.repository?.() ?? false;
       const memory = await memorySections(view, startText(event), { ...who(), rerank: opts.hasReranker?.() === false ? undefined : opts.rerank, recallBudget: (opts.budgets ?? DEFAULT_BUDGETS).recall, recall: opts.autoRecall !== false && firstMessage(event, ctx.sessionManager?.getBranch() ?? []) });
+      for (const name of opts.omit ?? []) memory[name] = undefined;
       // An unlogged thread isn't offered remember at all.
       if (opts.memoryTools !== "read") setToolsOff(pi, ctx, "unlogged", memory.notice ? ["remember", ...(saving ? ["save_skill"] : [])] : []);
       const { customPrompt, sections, topics: topicTexts, turn, report } = assemble(
