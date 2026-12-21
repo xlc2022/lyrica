@@ -153,10 +153,11 @@ Lyrica Local"):
 |---|---|
 | `POST /pair/v1`, `DELETE /pair/v1` | Pairing and unpairing (a host that can't be told is unpaired here anyway, with a reminder to revoke it on its dashboard) |
 | `GET /host/v1/status` | Name, state and version |
-| `GET /host/v1/models` | Models with their kind and capabilities. A matching `capabilities.ablate` enables the copy default and chat override. The chat header and task pickers use the host’s `displayName` when present. Search also matches the original ID, which stays in the tooltip and saved selection. |
+| `GET /host/v1/models` | Models with their kind and capabilities. A matching `capabilities.ablate` enables the copy default and chat override; a chat model's `loras` are the adapters Thread settings offers; a `speak` model's `speak.voices` are Read aloud's voices. The chat header and task pickers use the host’s `displayName` when present. Search also matches the original ID, which stays in the tooltip and saved selection. |
 | `GET /host/v1/recipes?state=confirmed` | Image recipes |
-| `POST /v1/chat/completions` | Chats, coding, reading crops, translating lines (streamed). Supported chats send `ablate` from the chat override or copy default, initially true. |
-| `POST /host/v1/images/create`, `/edit` | Images (JSON with base64) |
+| `POST /v1/chat/completions` | Chats, coding, reading crops, translating lines (streamed). Supported chats send `ablate` from the chat override or copy default, initially true, and `loras` with the chat's own strengths for the model they were set on. |
+| `POST /host/v1/images/create`, `/edit`, `/upscale` | Images (JSON with base64): the Images view, and the image tool's create, edit (with a mask and references) and upscale |
+| `POST /v1/audio/speech` | Read aloud: a few sentences at a time as 24 kHz PCM, played over the sound server as it streams in |
 | `GET /host/v1/jobs/<token>` | An image job's progress |
 | `POST /host/v1/koharu/read`, `/letter` | Image text translation |
 
@@ -192,12 +193,13 @@ for the limits of cleanup.
 | `src/store.rs` | The sealed store |
 | `src/state.rs` | Settings, hosts, chats and the file index on top of the store |
 | `src/tls.rs`, `src/pairing.rs`, `src/host.rs` | Pinned mutual TLS, pairing, the host client |
-| `src/agent.rs`, `src/tools.rs` | The chat loop and its tools (list, read, search, write, edit, run, image, look, read_text and translate; look needs a Look at images model and is the web's `look`, `extension/src/look.ts`; read_text and translate need an Image translation model and do what the web agent's `image` tool's read and translate actions do, `extension/src/images.ts`). `read` on a picture shows it to a model that sees pictures, else points to look, as the web's read does (`extension/src/vision.ts`). Older pictures leave the request in 8 MiB pages past 24 MiB, as `leaveOutOldImages` does; a tool's pictures follow the tool results as a user message. Translate's text step and read_text's reader send the user's refusal ablation for that model and leave thinking out of the answer |
+| `src/agent.rs`, `src/tools.rs` | The chat loop and its tools (list, read, search, write, edit, run, image, look, read_text and translate; image is the web's image tool's create, edit and upscale, each offered when its Settings → Models task has a recipe; look needs a Look at images model and is the web's `look`, `extension/src/look.ts`; read_text and translate need an Image translation model and do what the web agent's `image` tool's read and translate actions do, `extension/src/images.ts`). `read` on a picture shows it to a model that sees pictures, else points to look, as the web's read does (`extension/src/vision.ts`). Older pictures leave the request in 8 MiB pages past 24 MiB, as `leaveOutOldImages` does; a tool's pictures follow the tool results as a user message. Translate's text step and read_text's reader send the user's refusal ablation for that model and leave thinking out of the answer |
 | `src/repair.rs` | Tool-call repair, as `extension/src/repair.ts`: a call written as text (Qwen XML or Hermes JSON, outside code, not an echo of what the model was given) runs, other harnesses' tool names run as the client's (told so in the result), a JSON string where the schema wants an object or array is parsed; an unknown tool's error lists the tools |
 | `src/slots.rs` | llama.cpp slots per chat (`id_slot`), as `extension/src/model-share.ts` picks them: the chat's own when free, else an unused one, else the free one used longest ago; for a model serving two or more at once |
 | `src/sandbox.rs` | Landlock for the app, the command helper and its namespaces |
 | `src/theme.rs`, `src/icons.rs` | The web's tokens, fonts and icons |
 | `src/shared.rs` | The words shared with the web (`web/src/shared.json`) |
+| `src/speak.rs` | Read aloud, as lyricad's `daemon/src/speech.ts`: an answer's words without code, tables, pictures or addresses; sentences in English and Mandarin, the first sent alone and the rest grouped by paragraph and language; each language's chosen voice; the PCM played over the PulseAudio socket |
 | `src/dropped.rs` | What the helper may read of files dropped from outside the folder |
 | `src/ui/` | The window: sidebar, chat, Images, Translate, Files, Settings, the viewer |
 
@@ -243,10 +245,11 @@ The web interface is the reference. Three things hold the client to it:
 |---|---|---|
 | Sidebar: name, New chat, views, Search, chats, rename in place, row menu with R and D, pulsing working dot, hosts' state at the foot, width drag | `ui/sidebar.rs` | `web/src/Shell.tsx` (sidebar, thread menu, Search, `Divider`), the status panel in `web/src/Shell.tsx` |
 | Chat header: title, model picker, Chat actions | `ui/chat.rs` | `web/src/Thread.tsx` header, `ModelBadge` in `web/src/Settings.tsx` |
+| LoRAs in Thread settings: a typed strength "of 2" per adapter the chat's model loads | `ui/settings.rs` (`lora_strengths`), `ui/chat.rs` | `LoraStrengths` in `web/src/LoraStrengths.tsx` in the thread drawer, `web/src/Settings.tsx` |
 | Refusal ablation | `ui/chat.rs`, `ui/settings.rs`, `ui/sidebar.rs` | Thread settings in `web/src/Settings.tsx` and the copy default in `web/src/TextModels.tsx`. Local keeps the latter under Settings → Models for the selected conversation model. Both preferences are sealed with the app state. |
 | Thinking | `ui/chat.rs` | Thinking in `ThreadSettings`, `web/src/Settings.tsx` |
 | Messages, Markdown, code blocks with Copy, inline pictures | `ui/chat.rs`, `ui/markdown.rs` | `web/src/Messages.tsx`, `web/src/CodeBlock.tsx`, `web/src/CopyButton.tsx`, `.inline-img` in `web/src/app.css` |
-| Message actions: Copy, Edit, Regenerate | `ui/chat.rs` | `MessageActions` in `web/src/Rewind.tsx` |
+| Message actions: Copy, Edit, Regenerate, Read aloud (Stop reading while it plays; its row stays shown) | `ui/chat.rs`, `speak.rs` | `MessageActions` in `web/src/Rewind.tsx`, `ReadAloudButton` in `web/src/Voice.tsx` |
 | Call line under a working reply | `ui/chat.rs` | `callLine` in `web/src/CallStats.tsx` |
 | Context N% | `ui/chat.rs` | `web/src/ContextMeter.tsx` (no compaction: the chat stops at 95%) |
 | Thinking and tool-call folds | `ui/chat.rs` | the marker in `web/src/Messages.tsx` |
@@ -254,6 +257,7 @@ The web interface is the reference. Three things hold the client to it:
 | Message box, Send, Stop, attach, queued follow-ups | `ui/chat.rs` | `web/src/Composer.tsx` (no Steer now) |
 | Settings drawer | `ui/settings.rs` | `DrawerClose`, `DrawerForm` in `web/src/ui.tsx` |
 | Settings → Models (a model per task) | `ui/settings.rs` | Models → Tasks, `web/src/Models.tsx`; `TaskSelect` in `web/src/Settings.tsx` |
+| Read aloud's Voice (per language) and Speed, under its picker | `ui/settings.rs` (`voice_rows`) | `VoiceDrawer` in `web/src/ModelsFrame.tsx` (Local keeps one choice, for the Read aloud model, and clears it when that model changes) |
 | Settings → Hosts, state words | `ui/settings.rs` | Hosts and endpoints, `stateOf` in `web/src/Models.tsx` |
 | Pair host…, Pair again…: Addresses, Pairing code, Fingerprint | `ui/settings.rs`, `host.rs` (`pair`, `addresses`) | `AddHost` in `web/src/Models.tsx` |
 | A model's short name: name · quantisation, without folders, extension or shard suffix (docs/ux.md §4) | `ui/mod.rs` (`short`) | `shortModel` in `web/src/ModelLabel.tsx` |
@@ -268,6 +272,11 @@ The web interface is the reference. Three things hold the client to it:
 | Unlock, Lock, Change passphrase…, Import…, Export… | `ui/mod.rs`, `ui/settings.rs`, `ui/files.rs` | Client only (the sealed store) |
 | Run approval, Ask \| Allow | `ui/settings.rs` | Client only (the web's permission modes cover more tools) |
 | System prompt…, Settings → Models → System prompt | `ui/mod.rs`, `ui/settings.rs` | Client only |
+
+Web only, on purpose: **Videos** (clips take minutes of a host's GPU and
+the web's video work runs through the agent's image tool and its
+Making cards) and **Dictation** (the client records no sound). Their
+tasks aren't in Settings → Models.
 
 ## Checks
 

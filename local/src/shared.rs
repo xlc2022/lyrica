@@ -11,13 +11,15 @@ static SHARED: LazyLock<Value> =
     LazyLock::new(|| serde_json::from_str(include_str!("../../web/src/shared.json")).expect("web/src/shared.json is JSON"));
 
 /// The client's task keys and the web task each one is (web/src/shared.json `tasks`).
-pub const TASK_KEYS: [(&str, &str); 6] = [
+pub const TASK_KEYS: [(&str, &str); 8] = [
     ("conversation", "chat"),
     ("vision", "vision"),
     ("fast_images", "image.fast"),
     ("quality_images", "image.create"),
     ("image_edits", "image.edit"),
     ("image_translation", "image.translate"),
+    ("image_upscale", "image.upscale"),
+    ("read_aloud", "speech.speak"),
 ];
 
 fn word(group: &str, key: &str) -> &'static str {
@@ -46,7 +48,8 @@ pub fn model_search(n: usize) -> (String, &'static str) {
 }
 
 /// A word of the chat's messages (web/src/shared.json `messages`): followUp,
-/// waiting, deleteQueued, copy, copied, copyFailed, copyCode, edit, regenerate.
+/// waiting, deleteQueued, copy, copied, copyFailed, copyCode, edit, regenerate,
+/// readAloud, stopReading.
 pub fn message(key: &str) -> &'static str {
     word("messages", key)
 }
@@ -89,6 +92,17 @@ pub fn pairing(key: &str) -> &'static str {
     word("pairing", key)
 }
 
+/// A word of a chat's LoRA strengths (web/src/shared.json `loras`): label, tip, of, differs.
+pub fn loras(key: &str) -> &'static str {
+    word("loras", key)
+}
+
+/// A word of Read aloud's voice (web/src/shared.json `voice`): voice, speed,
+/// default, of, and a language's name by its code (en, zh).
+pub fn voice(key: &str) -> &'static str {
+    word("voice", key)
+}
+
 /// The context meter's word.
 pub fn context() -> &'static str {
     word("context", "label")
@@ -107,7 +121,19 @@ mod tests {
             host_state(s);
         }
         reasoning(true);
-        for k in ["followUp", "waiting", "deleteQueued", "copy", "copied", "copyFailed", "copyCode", "edit", "regenerate"] {
+        for k in [
+            "followUp",
+            "waiting",
+            "deleteQueued",
+            "copy",
+            "copied",
+            "copyFailed",
+            "copyCode",
+            "edit",
+            "regenerate",
+            "readAloud",
+            "stopReading",
+        ] {
             message(k);
         }
         thinking_default("High");
@@ -130,6 +156,12 @@ mod tests {
         }
         for k in ["label", "default", "hint", "following", "thread", "restore"] {
             ablation(k);
+        }
+        for k in ["label", "tip", "of", "differs"] {
+            loras(k);
+        }
+        for k in ["voice", "speed", "default", "of", "en", "zh"] {
+            voice(k);
         }
         reasoning(false);
         model_search(2);

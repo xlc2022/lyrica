@@ -10,6 +10,7 @@ mod repair;
 mod sandbox;
 mod shared;
 mod slots;
+mod speak;
 mod state;
 mod store;
 mod theme;
@@ -33,6 +34,11 @@ static SOUND_COOKIE: std::sync::OnceLock<Option<zeroize::Zeroizing<Vec<u8>>>> = 
 /// The sound server's cookie, read before confinement (none on PipeWire).
 pub fn sound_cookie() -> Option<Vec<u8>> {
     SOUND_COOKIE.get().and_then(|c| c.as_ref()).map(|c| c.to_vec())
+}
+
+/// Reads the sound server's cookie, as `main` does before confinement.
+fn read_sound_cookie() {
+    let _ = SOUND_COOKIE.set(pulseaudio::cookie_path_from_env().and_then(|p| std::fs::read(p).ok()).map(zeroize::Zeroizing::new));
 }
 
 fn main() {
@@ -78,7 +84,7 @@ fn main() {
     let _ = rustix::process::set_dumpable_behavior(rustix::process::DumpableBehavior::NotDumpable);
     // The sound server's cookie lives in the home folder, which the app
     // can't read once confined: read it now, keep it in memory.
-    let _ = SOUND_COOKIE.set(pulseaudio::cookie_path_from_env().and_then(|p| std::fs::read(p).ok()).map(zeroize::Zeroizing::new));
+    read_sound_cookie();
     let landlock_off = std::env::args().any(|a| a == "--no-landlock");
     if !landlock_off && let Err(e) = sandbox::confine_app(&folder) {
         eprintln!("{e} Start with --no-landlock to run without folder confinement.");
