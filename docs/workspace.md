@@ -1260,7 +1260,8 @@ fixed actions, the token never shown to the agent.
   ([Dependencies](#dependencies), [Nix](#nix)). If one of these removals
   fails, the sweep logs the reason and counts the failure. The next sweep
   tries again. It logs counts and reasons only, never a path or a name. Folders are
-  removed without holding up `lyricad`. **Sweep orphan data** in Settings →
+  removed on a worker thread, without holding up `lyricad`
+  ([daemon.md](daemon.md#removing-folders)). **Sweep orphan data** in Settings →
   Reset runs the same for the user at once (`POST …/clean-up`) and shows
   what it removed.
 - **Granted host paths outside the home workspace are ordinary files.** Their

@@ -1,7 +1,8 @@
 import { createCipheriv, createDecipheriv, randomBytes, randomUUID } from "node:crypto";
-import { mkdirSync, rmSync } from "node:fs";
+import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { openEncrypted, type Borrowed, type Db } from "./db.ts";
+import { removeTrees } from "./remove-tree.ts";
 import { migrate } from "./migrations.ts";
 import { WrongPassword, type Keyring, type WrappedKey } from "./keyring.ts";
 import { checkProfile, type Profile } from "./profile.ts";
@@ -373,12 +374,15 @@ export class Users {
     return getList(this.db, DELETE_PENDING);
   }
 
-  /** Removes a deleted user's folder and clears their mark. Their home must be unmounted. */
-  removeUserFiles(userId: string): void {
+  /**
+   * Removes a deleted user's folder and clears their mark. Their home must be unmounted. The folder holds their
+   * encrypted home, so it can be hundreds of thousands of files: it goes on a worker thread (removeTrees).
+   */
+  async removeUserFiles(userId: string): Promise<void> {
     if (this.get(userId)) throw new Error("this user hasn't been deleted");
     this.closeUserDb(userId);
     forgetVectors(this.userDir(userId) + "/");
-    rmSync(this.userDir(userId), { recursive: true, force: true });
+    await removeTrees([this.userDir(userId)]);
     setList(this.db, DELETE_PENDING, getList(this.db, DELETE_PENDING).filter((x) => x !== userId));
   }
 
