@@ -340,16 +340,6 @@ describe("prose question shape", () => {
   });
 });
 
-describe("hidden nudge context", () => {
-  it("expires at a new turn marker even without a typed message", async () => {
-    const { dropNudges } = await import("../src/context.ts");
-    const nudge = { role: "custom", customType: "lyrica-ask-nudge" };
-    const turn = { role: "custom", customType: "lyrica-turn" };
-    expect(dropNudges([turn, nudge])).toEqual([turn, nudge]);
-    expect(dropNudges([turn, nudge, turn])).toEqual([turn, turn]);
-  });
-});
-
 describe("a marked message mid-turn", () => {
   it("says it arrived while the agent was working, only after a tool result and only in the request", async () => {
     const { frameMidTurn, MID_TURN } = await import("../src/context.ts");

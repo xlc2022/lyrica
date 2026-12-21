@@ -634,9 +634,10 @@ const toEndpoint = (r: EndpointRow, shared: boolean, now = Date.now()): Endpoint
   };
 };
 const toOffering = (r: OfferingRow, now = Date.now()): Offering => {
-  const caps: Capabilities & { displayName?: string; digest?: string; identity?: ModelIdentity; downloaded?: boolean; size?: number; recipe?: string; mask?: boolean; references?: number; loras?: string[]; extend?: boolean; upscalesClips?: boolean; longestSeconds?: number; sound?: boolean; useFor?: Offering["useFor"]; chatLoras?: Offering["chatLoras"]; separate?: boolean; servedContext?: number; servedParallel?: number; opensThinking?: boolean; alwaysThinks?: boolean; levelNames?: Offering["levelNames"]; lmStudio?: boolean; llamaServer?: boolean; server?: string; price?: ModelPrice; retiresAt?: string; maxOutput?: number; anthropicAdaptive?: true; disabled?: boolean } = { ...JSON.parse(r.found), ...JSON.parse(r.hand) };
+  const found = JSON.parse(r.found) as { servedContext?: number };
+  const caps: Capabilities & { displayName?: string; digest?: string; identity?: ModelIdentity; downloaded?: boolean; size?: number; recipe?: string; mask?: boolean; references?: number; loras?: string[]; extend?: boolean; upscalesClips?: boolean; longestSeconds?: number; sound?: boolean; useFor?: Offering["useFor"]; chatLoras?: Offering["chatLoras"]; separate?: boolean; servedContext?: number; servedParallel?: number; opensThinking?: boolean; alwaysThinks?: boolean; levelNames?: Offering["levelNames"]; lmStudio?: boolean; llamaServer?: boolean; server?: string; price?: ModelPrice; retiresAt?: string; maxOutput?: number; anthropicAdaptive?: true; disabled?: boolean } = { ...found, ...JSON.parse(r.hand) };
   // A host's serving settings decide its context window, over one set by hand and one discovered.
-  const served = (JSON.parse(r.found) as { servedContext?: number }).servedContext;
+  const served = found.servedContext;
   if (served) caps.contextWindow = served;
   const gone = !!r.missing_since && now - Date.parse(r.missing_since) >= GONE_DAYS * DAY;
   return {
@@ -3509,11 +3510,12 @@ export class Models {
    * `transcribe`. `query` wraps each text as a retrieval query (`queryText`);
    * stored memories are embedded plain. `model` is the offering's model ID:
    * vectors compare only within one model. The caller records nothing: an
-   * embedding is bookkeeping, not a call the agent made.
+   * embedding is bookkeeping, not a call the agent made. `only`: that offering and no other, with no fallback (the
+   * embedder's, whose index holds one model's vectors and whose batch may hold a local-only thread's words).
    */
-  async embed(ctx: CallContext, texts: string[], opts: { query?: boolean; signal?: AbortSignal; timeoutMs?: number } = {}): Promise<{ model: string; vectors: Float32Array[]; resolution: Resolution }> {
+  async embed(ctx: CallContext, texts: string[], opts: { query?: boolean; signal?: AbortSignal; timeoutMs?: number; only?: string } = {}): Promise<{ model: string; vectors: Float32Array[]; resolution: Resolution }> {
     const input = opts.query ? texts.map(queryText) : texts;
-    return this.callWithFallback("embedding", ctx, {}, async (r) => {
+    return this.callWithFallback("embedding", ctx, opts.only ? { first: [opts.only], only: true } : {}, async (r) => {
       const vectors = await embedAt(this.speechTarget(r), input, { ...(opts.signal ? { signal: opts.signal } : {}), ...(opts.timeoutMs ? { timeoutMs: opts.timeoutMs } : {}) });
       return { model: r.offering.modelId, vectors, resolution: r };
     });
@@ -3531,15 +3533,24 @@ export class Models {
     });
   }
 
-  /** The model the context's Embeddings list resolves to now, without calling it (its model ID and whether its endpoint is local), or undefined when it has none usable. */
-  embeddingModel(ctx: CallContext): { model: string; local: boolean; displayName?: string } | undefined {
+  /**
+   * The model the context's Embeddings list resolves to now, without calling it (its model ID and whether its endpoint
+   * is local), or undefined when it has none usable. `evenIfDown` passes over the health cache, so a machine that
+   * failed a call moments ago still counts: the embedder's index stays with the model the list names.
+   */
+  embeddingModel(ctx: CallContext, opts: { evenIfDown?: boolean } = {}): { model: string; offeringId: string; local: boolean; displayName?: string } | undefined {
     try {
-      const r = this.resolve("embedding", ctx);
-      return { model: r.offering.modelId, local: r.endpoint.kind === "local", ...(r.offering.displayName ? { displayName: r.offering.displayName } : {}) };
+      const r = this.resolve("embedding", ctx, {}, opts.evenIfDown ? { evenIfDown: true } : {});
+      return { model: r.offering.modelId, offeringId: r.offering.id, local: r.endpoint.kind === "local", ...(r.offering.displayName ? { displayName: r.offering.displayName } : {}) };
     } catch (err) {
       if (err instanceof NoModel || err instanceof CloudModelForbidden) return undefined;
       throw err;
     }
+  }
+
+  /** Whether the context has a list for `task` of its own (a thread's, preset's or column's), whether or not its machines answer now. */
+  hasList(task: Task, ctx: CallContext): boolean {
+    return !!this.listFor(task, ctx)?.list.length;
   }
 
   /** The model the context's Reranking list resolves to now, without calling it, or undefined when it has none usable. */

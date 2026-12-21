@@ -48,12 +48,19 @@ export class Embedder {
    * and then the words of its local-only threads stay out (the cloud
    * boundary holds in the background as in a turn) until the list resolves
    * to a local model.
+   *
+   * Each batch goes to the model the list names and to no other: no
+   * fallback. A local model's batch may hold a local-only thread's words,
+   * which a cloud model later in the list must never get; and one index
+   * holds one model's vectors, so a fallback's answer would replace the
+   * whole index during a passing outage. The listed model counts even while
+   * its machine is marked down; the next pass tries it again.
    */
   async pool(userId: string, pool: Pool): Promise<number> {
     const ctx = { userId, pool, localOnly: pool === "private" };
-    const found = this.o.models.embeddingModel(ctx);
+    const found = this.o.models.embeddingModel(ctx, { evenIfDown: true });
     if (!found) return 0;
-    const { model, local } = found;
+    const { model, offeringId, local } = found;
     const keepOut = local ? [] : this.o.models.localOnlyThreads(userId);
     const view = this.o.memory.openThreadView(userId, pool);
     try {
@@ -63,9 +70,9 @@ export class Embedder {
       let vectors: (Float32Array | undefined)[] = [];
       if (toEmbed.length) {
         try {
-          const out = await this.o.models.embed(ctx, toEmbed.map((p) => p.text));
-          // The list resolved to another model meanwhile: its vectors go with that model, and the next pass sees what's left.
-          if (out.model !== model) { view.own.putVectors(out.model, toEmbed.map((p, i) => ({ id: p.id, kind: p.kind, vec: out.vectors[i]!, seen: p.seen, row: p.row }))); return out.vectors.length; }
+          const out = await this.o.models.embed(ctx, toEmbed.map((p) => p.text), { only: offeringId });
+          // The offering's model ID changed meanwhile: nothing is stored, and the next pass starts with what the list names then.
+          if (out.model !== model) return 0;
           vectors = out.vectors;
         } catch (err) {
           if (err instanceof NoModel || isUnreachable(err)) return 0;
@@ -73,7 +80,7 @@ export class Embedder {
           // refused, so one bad item doesn't hold up the pool and Status counts it (Memory line).
           vectors = await Promise.all(toEmbed.map(async (p) => {
             try {
-              const one = await this.o.models.embed(ctx, [p.text]);
+              const one = await this.o.models.embed(ctx, [p.text], { only: offeringId });
               // The list moved to another model meanwhile: not a refusal; the next pass starts over with that model.
               if (one.model !== model) throw new NoModel(`the embedding model is now ${one.model}`);
               return one.vectors[0];

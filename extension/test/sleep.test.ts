@@ -7,6 +7,8 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { deadUrl, type ChatRequest, type Reply } from "../../core/test/fake-openai.ts";
 import { lineOn, profile, withModels } from "../../core/test/helpers.ts";
 import { memorySections, Sleep, type SleepLimits } from "../src/index.ts";
+import { WORDS_ONLY } from "../src/memory.ts";
+import { fakeEmbed } from "../../core/test/fake-embed.ts";
 import { asUserToken } from "../src/sleep.ts";
 
 // Sleep against scripted fake model servers. Each phase is told apart by the
@@ -73,6 +75,25 @@ async function setup(limits: Partial<SleepLimits> = {}) {
 }
 
 describe("a night's sleep", () => {
+  it("searches memory by meaning with the pool's Embeddings model, as a conversation does", async () => {
+    const s = await setup();
+    const server = await fakeEmbed();
+    const ep = s.models.addEndpoint(s.ada, { name: "embed", kind: "local", baseUrl: server.baseUrl });
+    const found = await s.models.discover(s.ada, ep.id);
+    s.models.setColumnTask(s.ada.id, "general", "embedding", [{ offeringId: s.models.setCapabilities(s.ada, found[0]!.id, { embedding: true }).id }]);
+    const v = s.view();
+    s.talk(v, "We went to the old railway station.", "{user} likes the old railway station", "Trips");
+    let result = "";
+    s.script({
+      tidy: [call("recall", { query: "locomotive" }), (c) => { result = said(c); return { text: "Done." }; }],
+    });
+    await s.sleep.run(s.ada.id, "general", "manual");
+    expect(server.heard.flatMap((h) => h.input)).toContainEqual(expect.stringContaining("locomotive"));
+    expect(result).toContain("likes the old railway station");
+    expect(result).not.toContain(WORDS_ONLY.slice(0, 40));
+    v.close();
+  });
+
   it("tidies lines on their pages, dreams for the person alone, and writes WAKE last, which the next thread outside a project wakes up with", async () => {
     const s = await setup();
     const v = s.view();

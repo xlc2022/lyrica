@@ -126,6 +126,25 @@ describe("a conversation", () => {
     stream.close();
   });
 
+  it("titles a thread whose session closes while the title model works, after a settings change in the turn", async () => {
+    const { ada, model, path } = await setup({}, null);
+    let release!: () => void;
+    const held = new Promise<void>((r) => { release = r; });
+    // A settings change during the turn closes its session right after it ends, while the title is still asked for.
+    model.reply(async () => {
+      expect((await ada.patch(`${path}/settings`, { webSearch: false })).status).toBe(200);
+      return { text: "Sure." };
+    }, async () => { await held; return { text: "Planning the garden" }; });
+    const stream = ada.events(`${path}/events`);
+    await ada.post(`${path}/messages`, { text: "let's plan the garden" });
+    await stream.until(is("turn_end"));
+    await new Promise((r) => setTimeout(r, 100));
+    release();
+    await stream.until(is("title"));
+    expect((await ada.get<ThreadSummary>(path)).body.title).toBe("Planning the garden");
+    stream.close();
+  });
+
   it("shows a rename in open views as it is stored, trimmed", async () => {
     const { ada, path } = await setup();
     const stream = ada.events(`${path}/events`);

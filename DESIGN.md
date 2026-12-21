@@ -119,12 +119,16 @@ not:
 **local-only**.
 
 - No text of a local-only thread goes to a cloud model, for any purpose, at
-  that time or later.
+  that time or later. A turn that runs on a cloud model when the switch is
+  set stops before its next request.
 - The memories of the thread belong to the general pool. But `lyricad`
   keeps them out of all work that can call a cloud model. This work is
   recall and `read_memory` in a thread that is not local-only (subagents
   included), general sleep with any models, and a cloud Embeddings model.
-- The words of the thread are its entries and the lines that cite them.
+- The words of the thread are its entries and the lines that cite them. The
+  words of a local-only project chat also include all the memory of its
+  project: its pages and lines, and its title and summary in the list of
+  projects.
 - You set local-only on a top thread or a project chat. The setting applies
   to the threads that start from it. Thus no thread that sends messages to
   it, or reads it, can call a cloud model.
@@ -2572,7 +2576,7 @@ budget.
 | **Instructions** | Text on the main page of the project in memory, apart from its lines |
 | **Main page** | The lines of the main page of the project (`p:project-<id>`), whole: what each thread of the project must know. The agent saves on it in any thread of the project, and Tidy keeps it short. |
 | **Page index** | The other pages of the project, one line each |
-| Thread list (project chat only) | The threads with their state, what each waits for, and the first line of its last update |
+| Thread list (project chat only) | The threads with their state, what each waits for, and when each was last active. It changes with every step of a thread, so it comes in the turn's message, again only when it changed, not in the prompt with the rest |
 
 **Instructions.**
 
