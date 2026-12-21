@@ -1438,9 +1438,10 @@ made in the background by `Embedder` (`daemon/src/embedder.ts`) on the
 20-second tick: for each unlocked user and each pool, it resolves the
 pool's Embeddings model (`models.indexModel(userId, pool)`, which a query
 searching the pool is embedded with too (`queryVectors`),
-a private pool's context being local-only), takes up to `EMBED_BATCH` (32)
-indexed items without a vector from it, embeds them in one call through
-`models.embed` with `only` set to that model, and stores them with
+a private pool's context being local-only), drains up to 8 batches of
+`EMBED_BATCH` (32) indexed items without a vector from it (stopping early
+when caught up or after 2 seconds for that pool), embeds each batch in one
+call through `models.embed` with `only` set to that model, and stores them with
 `putVectors`, which also drops any other model's rows. The batch goes to
 that model alone, with no fallback: a local model's batch can hold a
 local-only thread's words, which a cloud model later in the list must
@@ -1592,7 +1593,8 @@ deletes every user's threads and memories in both pools (DESIGN.md,
   and marks every user in self.db's settings (`wipe.pending` for user.db,
   `wipe.home` for the home workspace). For each unlocked user it then
   finishes at once: `finishWipe` deletes the user.db rows in
-  `WIPED_USER_TABLES` with `secure_delete` on, and while the home is mounted
+  `WIPED_USER_TABLES` with `secure_delete` on (which stays on for that
+  shared `user.db` handle until Lock), and while the home is mounted
   `wipeHome` (sweep.ts) removes every thread folder (run worktrees forgotten
   by git first, branches kept), the Claude plan's transcripts, pointers
   and `tmp` (its sign-in stays), lasting `/tmp`,

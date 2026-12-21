@@ -17,7 +17,7 @@ const STOP = new Set(("a an the and or but nor so yet of to in on at by for with
   + "not no yes also too very just only all any some each every both either neither one other more most much many such own same "
   + "there here up down out over under again once if because while until after before during per via user users").split(" "));
 
-const MARK = /\[\[u:[^[\]]*\]\]|\{user[^{}]*\}|\[[^[\]]*\]/g;
+const MARK = /\[\[u:[^[\]]*\]\]|\{user[^{}]*\}|\[(?:(?:general|private)\/)?[tep]:[^[\]]*\]/g;
 
 function isWide(c: number): boolean {
   // Han, Hiragana, Katakana and Hangul, which have no spaces between words: read as pairs of characters.

@@ -465,7 +465,10 @@ lists the items with no vector.
   bookkeeping, not calls that the agent selects.
 - Automatic recall and the `recall` tool embed their text through the
   `embed` of the thread (in lyricad: `models.queryVectors(call, text,
-  pools)`, with a maximum of eight seconds). It asks each pool's index
+  pools)`, with a maximum of eight seconds). Queries over 2,000 characters
+  keep their first 1,000 and last 997 characters (`queryText`) so a question
+  after pasted text still reaches the embedder without overflowing its
+  context. It asks each pool's index
   model, each model once, in the thread's context. Thus a private or
   local-only thread never sends its text to a cloud model: a pool whose
   model is a cloud one is searched by words alone.
@@ -518,11 +521,13 @@ A message that nothing is about brings up nothing.
   choice for each prompt, its `index` naming the prompt (llama.cpp's
   OpenAI-compatible completions, which model hosts run; vLLM and SGLang do
   the same) and spreads them over its slots.
-- The score is p(yes) / (p(yes) + p(no)).
+- The score is p(yes) / (p(yes) + p(no)), requiring at least 0.01 combined
+  probability mass on "yes" and "no" so unrelated first-token logprobs fail
+  instead of returning 1.0.
 
 **A bad answer fails the call.** An answer without one verdict for each
-hit is an error, never a partial score. Recall then shows its hits as
-found, with `failed`.
+hit (including a non-integer or out-of-range choice `index`) is an error,
+never a partial score. Recall then shows its hits as found, with `failed`.
 
 **What the judge did** is kept with the turn as `judge`, IDs and words
 alone: `off` (no Reranking model), `away` (none usable now), `timeout`

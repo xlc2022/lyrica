@@ -1,6 +1,7 @@
 // Principles 2 and 4: image bytes live in the user's mounted encrypted home.
 import { randomUUID } from "node:crypto";
-import { closeSync, constants, createReadStream, fstatSync, lstatSync, mkdirSync, openSync, readFileSync, readSync, readdirSync, renameSync, rmdirSync, unlinkSync, writeFileSync } from "node:fs";
+import { closeSync, constants, createReadStream, fstatSync, lstatSync, mkdirSync, openSync, readFileSync, readSync, readdirSync, renameSync, rmdirSync, unlinkSync } from "node:fs";
+import { open as openAsync } from "node:fs/promises";
 import { posix } from "node:path";
 import type { Readable } from "node:stream";
 import { cleanPng, type GeneratedImage, type ImageInput } from "../models/images.ts";
@@ -45,6 +46,29 @@ function inDir<T>(home: string, parts: string[], create: boolean, run: (fd: numb
     }
     return run(fd);
   } finally { closeSync(fd); }
+}
+
+/** Async sibling of inDir: keeps the same fd-anchored O_NOFOLLOW traversal while allowing async file writes. */
+async function inDirAsync<T>(home: string, parts: string[], create: boolean, run: (fd: number) => Promise<T>): Promise<T> {
+  let fd = openSync(home, constants.O_RDONLY | constants.O_DIRECTORY | constants.O_NOFOLLOW);
+  try {
+    for (const part of parts) {
+      if (!part || part === "." || part === ".." || part.includes("/")) throw new Error("invalid image path");
+      const path = `/proc/self/fd/${fd}/${part}`;
+      if (create) {
+        try { mkdirSync(path, { mode: 0o700 }); } catch (e) { if ((e as NodeJS.ErrnoException).code !== "EEXIST") throw e; }
+      }
+      const next = openSync(path, constants.O_RDONLY | constants.O_DIRECTORY | constants.O_NOFOLLOW);
+      closeSync(fd); fd = next;
+    }
+    return await run(fd);
+  } finally { closeSync(fd); }
+}
+
+/** Writes bytes to an exclusive, non-symlink file inside an anchored directory fd on the libuv threadpool. */
+async function writeInDir(dir: number, name: string, bytes: Uint8Array): Promise<void> {
+  const fh = await openAsync(`/proc/self/fd/${dir}/${name}`, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW, 0o600);
+  try { await fh.writeFile(bytes); } finally { await fh.close(); }
 }
 
 function imageInput(bytes: Buffer, limit = MAX_IMAGE_BYTES): ImageInput {
@@ -242,7 +266,7 @@ export class ThreadImages {
     const j = await this.clips().joinClips(path, Buffer.from(added.bytes), signal);
     signal?.throwIfAborted();
     const video: GeneratedVideo = { ...added, bytes: j.bytes, width: j.width, height: j.height, frames: j.frames, fps: j.fps, duration: j.frames / j.fps, audio: j.audio, poster: cleanPng(j.poster) };
-    return { path: this.saveVideo(video), video };
+    return { path: await this.saveVideo(video), video };
   }
 
   /** A workspace file in memory, refused past `limit` bytes before and while it streams. */
@@ -262,15 +286,18 @@ export class ThreadImages {
   }
 
   /** Exclusive PNG names, no sidecars or prompt metadata, and no writes through a symlink. */
-  save(images: GeneratedImage[]): string[] {
+  async save(images: GeneratedImage[]): Promise<string[]> {
     const folder = this.folder();
-    const paths = inDir(this.home(), [...this.thread(), ...folder], true, dir => images.map(image => {
-      const png = cleanPng(image.bytes);
-      const name = `${randomUUID()}.png`;
-      const fd = openSync(`/proc/self/fd/${dir}/${name}`, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW, 0o600);
-      try { writeFileSync(fd, png.bytes); } finally { closeSync(fd); }
-      return posix.join(WORKDIR, ...folder, name);
-    }));
+    const paths = await inDirAsync(this.home(), [...this.thread(), ...folder], true, async dir => {
+      const saved: string[] = [];
+      for (const image of images) {
+        const png = cleanPng(image.bytes);
+        const name = `${randomUUID()}.png`;
+        await writeInDir(dir, name, png.bytes);
+        saved.push(posix.join(WORKDIR, ...folder, name));
+      }
+      return saved;
+    });
     this.made(paths);
     return paths;
   }
@@ -279,16 +306,13 @@ export class ThreadImages {
    * A clip under an exclusive MP4 name in videos/ (shared/videos/ in a project chat), with its poster as the clip's
    * thumbnail (`.lyrica/thumbs/<its path>.png`, as ThreadFiles.thumb keeps one), so deleting the clip deletes it.
    */
-  saveVideo(video: GeneratedVideo): string {
+  async saveVideo(video: GeneratedVideo): Promise<string> {
     if (!isMp4(video.bytes)) throw new Error("a clip must be an MP4");
     const folder = this.folder("videos"), name = `${randomUUID()}.mp4`;
-    const write = (dir: number, file: string, bytes: Uint8Array) => {
-      const fd = openSync(`/proc/self/fd/${dir}/${file}`, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW, 0o600);
-      try { writeFileSync(fd, bytes); } finally { closeSync(fd); }
-    };
+    const home = this.home();
     // The poster first: the panel then never sees a clip without its thumbnail.
-    inDir(this.home(), [...this.thread(), ".lyrica", "thumbs", ...folder], true, dir => write(dir, `${name}.png`, cleanPng(video.poster.bytes).bytes));
-    inDir(this.home(), [...this.thread(), ...folder], true, dir => write(dir, name, video.bytes));
+    await inDirAsync(home, [...this.thread(), ".lyrica", "thumbs", ...folder], true, dir => writeInDir(dir, `${name}.png`, cleanPng(video.poster.bytes).bytes));
+    await inDirAsync(home, [...this.thread(), ...folder], true, dir => writeInDir(dir, name, video.bytes));
     const path = posix.join(WORKDIR, ...folder, name);
     this.made([path]);
     return path;

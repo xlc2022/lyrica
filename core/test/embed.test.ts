@@ -63,4 +63,13 @@ describe("embeddings", () => {
     s.models.setColumnTask(s.ada.id, "general", "embedding", undefined);
     expect(s.models.embeddingModel(s.ctx())).toBeUndefined();
   });
+
+  it("keeps the start and end of a long query so pasted logs don't drop the trailing question", () => {
+    const log = Array.from({ length: 400 }, (_, i) => `line${i} ok`).join(" ");
+    const q = queryText(`${log}\n\nwhere did the backup go?`);
+    const body = q.split("\nQuery: ")[1]!;
+    expect(body.length).toBeLessThanOrEqual(2000);
+    expect(body.startsWith("line0 ok")).toBe(true);
+    expect(body.endsWith("where did the backup go?")).toBe(true);
+  });
 });
