@@ -1227,22 +1227,35 @@ export class Lyricad implements Drainable {
     return { locked: false, name: this.name(), users: users.map(card), ...BUILD };
   }
 
-  /** On SIGTERM: stop sessions, close databases, stop listening. */
+  /**
+   * On SIGTERM: stop sessions, close databases, stop listening. Must end well
+   * within the unit's TimeoutStopSec (30 s), or systemd kills lyricad before
+   * running turns are kept. No scheduled work starts once it has begun, and a
+   * step that takes over two seconds is logged by name, so a slow stop says
+   * what held it.
+   */
   async stop(): Promise<void> {
-    await Promise.all(this.servers.map((s) => new Promise((r) => { s.close(r); (s as { closeAllConnections?: () => void }).closeAllConnections?.(); })));
+    const began = performance.now();
+    clearInterval(this.nightly);
+    const step = async (name: string, run: () => unknown): Promise<void> => {
+      const t = performance.now();
+      await run();
+      const ms = performance.now() - t;
+      if (ms > 2000) this.log(`stopping: ${name} took ${(ms / 1000).toFixed(1)} s`);
+    };
+    await step("listeners", () => Promise.all(this.servers.map((s) => new Promise((r) => { s.close(r); (s as { closeAllConnections?: () => void }).closeAllConnections?.(); }))));
     this.mullvad.stop();
     this.servers.length = 0;
     const s = this.services;
     this.external.close();
-    clearInterval(this.nightly);
     if (s) {
-      await s.delegation.stopAll();
+      await step("subagents", () => s.delegation.stopAll());
       for (const u of s.users.all()) s.workspace.jobs.stopUser(u.id, `${this.name()} stopped`);
       s.clips.stop(`${this.name()} stopped`);
       s.watcher.close();
-      for (const u of s.users.all()) await s.sleep.stop(u.id);
-      await s.host.close();
-      for (const id of this.mounted) await s.workspace.unmountHome(id).catch(() => {});
+      await step("sleep", async () => { for (const u of s.users.all()) await s.sleep.stop(u.id); });
+      await step("threads", () => s.host.close());
+      await step("homes", async () => { for (const id of this.mounted) await s.workspace.unmountHome(id).catch(() => {}); });
       for (const u of s.users.all()) this.keyring.lockUser(u.id);
       s.web.close();
       // Only what is saved: a change still being checked when lyricad stops isn't kept.
@@ -1254,6 +1267,7 @@ export class Lyricad implements Drainable {
     try { this.keyring.self().close(); } catch { /* already locked */ }
     const socket = this.socketPath;
     if (socket && existsSync(socket)) rmSync(socket, { force: true });
+    this.log(`lyricad stopped in ${((performance.now() - began) / 1000).toFixed(1)} s`);
   }
 
   /**
