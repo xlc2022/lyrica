@@ -80,8 +80,8 @@ files involved in each part of the turn.
 4. `extension/src/index.ts` (`createLyricaExtension`) runs
    `before_agent_start`. It calls `assemble.ts` (prompt sections and
    budgets) and `memory.ts` (recall and memory sections).
-5. `core/src/models/index.ts` (`Models`) selects the model and gives the
-   `fetch` for its endpoint (`fetchFor`). `extension/src/models.ts` streams
+5. `core/src/models/index.ts` (`Models`) selects the model through its
+   router (`router.ts`) and gives the `fetch` for its endpoint (`fetchFor`). `extension/src/models.ts` streams
    the chat call through Pi's provider with that `fetch`.
 6. Tool calls go to `extension/src/workspace.ts`, then to
    `core/src/workspace/` (the sandbox or a machine). Memory tools go to
@@ -247,8 +247,18 @@ it.
 
 - [docs/models.md](models.md). DESIGN.md
   [Models and endpoints](../DESIGN.md#models-and-endpoints).
-- `core/src/models/index.ts`: `Models`, presets, fallbacks, the cloud
-  boundary.
+- `core/src/models/index.ts`: `Models`, the facade the rest of the
+  harness calls: endpoints, plans, presets and columns, discovery, hosts'
+  downloads and clean-up. Its parts:
+  - `router.ts` (`ModelRouter`): the model for each task, fallbacks and
+    the cloud boundary (`allowed`, `checkList`), and the image, video and
+    lettering calls.
+  - `store.ts` (`ModelStore`): self.db and user.db access, redirects and
+    retiring offerings.
+  - `ledger.ts` (`UsageLedger`): call records, usage and speeds.
+  - `plan-limits.ts` (`PlanLimits`): plans at their usage limit.
+  - `catalog.ts`, `errors.ts`, `checks.ts`: the catalog's types and row
+    readers, the errors, and input checks.
 - `core/src/models/host.ts`, `tailnet.ts`: calls to model hosts.
 - `core/src/models/library.ts`, `match.ts`, `identity.ts`: the text model
   library and the same model on different endpoints.

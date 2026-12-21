@@ -150,7 +150,9 @@ run. See [docs/workspace.md](../docs/workspace.md).
 ### `models/`
 
 `models/` holds endpoints, profiles and the model router. See
-[docs/models.md](../docs/models.md).
+[docs/models.md](../docs/models.md). `index.ts` (`Models`) is the facade;
+`router.ts`, `store.ts`, `ledger.ts` and `plan-limits.ts` hold its parts,
+and docs/architecture.md lists what each does.
 
 ### `types/`
 
