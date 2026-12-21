@@ -40,6 +40,18 @@ describe("skills", () => {
     expect([s.all(), s.declinedCalls()]).toEqual([[], []]);
   });
 
+  it("refuse a draft whose name another thread's waiting draft holds, so neither vanishes before the person sees it", () => {
+    const { db, skills: s } = library();
+    project(db, "web/p1");
+    s.propose(draft("release", "from p1"), "web/t1", "call-1", "web/p1");
+    expect(() => s.propose(draft("release", "from outside"), "web/t2", "call-2")).toThrow(/release.*waiting for approval/);
+    expect(s.byCall("call-1")?.body).toBe("from p1");
+    expect(s.byCall("call-2")).toBeUndefined();
+    // The thread that wrote the draft can still revise it.
+    s.propose(draft("release", "from p1, revised"), "web/t1", "call-3", "web/p1");
+    expect(s.all().map((k) => [k.state, k.body])).toEqual([["waiting", "from p1, revised"]]);
+  });
+
   it("scope a project thread's skill to its project or make it universal, and let a project skill win its name there", () => {
     const { db, skills: s } = library();
     project(db, "web/p1");

@@ -58,8 +58,11 @@ describe("the agent's context lines", () => {
     expect(line(90)).toMatch(/^Your context is nearly full\. Compact now/);
     expect(contextLines(measured(10_000))).not.toMatch(/\n/);
     expect(contextLines(measured(30_000)).split("\n")).toHaveLength(2);
-    // Nothing before the first measured turn.
+    // Before a session's first measured turn, only what the thread has used, when it has used any.
     expect(contextLines(new ContextMeter())).toBe("");
+    const resumed = new ContextMeter();
+    resumed.spent = () => 12_600_000;
+    expect(contextLines(resumed)).toBe("12.6M tokens used in this thread");
   });
 
   it("follow Pi's edge on small windows, so the agent hears before Pi compacts", () => {
