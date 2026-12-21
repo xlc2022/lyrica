@@ -126,9 +126,9 @@ One runner runs one job at a time.
 
 | Job | Runs for |
 |---|---|
-| check and e2e | All changes but `docs/`, `local/` and the top-level Markdown files. `persona/` seeds the persona of Lyrica, thus it counts. |
+| check and e2e | All changes but `docs/`, `local/` and Markdown files (for example `AGENTS.md`, `host/API.md` and each `README.md`). The harness reads the Markdown in `persona/` (the seed of the persona) and in `extension/src/` (the skills of the agent) at run time, thus those files count. |
 | nix | The same, less `evals/` and the tests that the flake omits from its source: `web/e2e/` and each `test/` but `core/test/`, which contains the sandbox tests that the job runs. |
-| host-stack | `host/` only |
+| host-stack | `host/` only, less its Markdown files |
 | local | `local/`, the web files the client builds in or tests against (`web/src/app.css`, `web/src/icons.tsx`, `web/src/shared.json`), `.github/workflows/ci.yml` and `.github/runner/` (Lyrica Local). The other jobs skip a diff that is only `local/`. |
 
 - A change below `.github/`, or a diff that cannot be read, runs all of them.
