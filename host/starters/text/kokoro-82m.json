@@ -1,0 +1,43 @@
+{
+  "$schema": "../text.schema.json",
+  "name": "Kokoro 82M",
+  "kind": "speak",
+  "server": "speech",
+  "needsGiB": 1,
+  "repo": "onnx-community/Kokoro-82M-v1.1-zh-ONNX",
+  "revision": "6cc0f0d2ebe369a68b0df87c2b65c1af8c0ac3e3",
+  "files": [
+    {
+      "path": "onnx/model.onnx",
+      "size": 339369442,
+      "sha256": "94b973941b1852754f979be5d5e20be666d5c81d9bb886b88ae1dc85c9b895ca"
+    },
+    {
+      "path": "config.json",
+      "size": 44
+    },
+    {
+      "path": "tokenizer.json",
+      "size": 4944
+    },
+    {
+      "path": "tokenizer_config.json",
+      "size": 113
+    },
+    {
+      "path": "voices/zm_010.bin",
+      "size": 522240,
+      "sha256": "73b088f7e0dc47adca4d6a642ee68843df90ff56ec2800c29d96609989d6de0a"
+    },
+    {
+      "path": "voices/zf_001.bin",
+      "size": 522240,
+      "sha256": "0a89ec12bb93fb9c74077924daf02568baad64e1f869389f5aaee01a386035f8"
+    },
+    {
+      "path": "voices/af_maple.bin",
+      "size": 522240,
+      "sha256": "bd5b230b916ea98c67a3a7a833a3ce43e535ce56a81503f4166ee9390b9ddeeb"
+    }
+  ]
+}

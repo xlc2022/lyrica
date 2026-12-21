@@ -1,0 +1,30 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Maya companion",
+  "description": "Extra files Project Maya wants beside a family's models, from one pinned repository (host/README.md, \"Starters\"). A text starter names it in companions. host/src/starters.ts enforces these rules.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["family", "repo", "revision", "files"],
+  "properties": {
+    "$schema": { "type": "string" },
+    "family": { "type": "string", "minLength": 1, "maxLength": 80, "description": "Maya's name for the family, as a refusal direction's maya.ablate.model gives it (GLM-5.3-Flash)." },
+    "notes": { "type": "string", "maxLength": 4000 },
+    "repo": { "type": "string", "pattern": "^[\\w.-]{1,96}/[\\w.-]{1,96}$" },
+    "revision": { "type": "string", "pattern": "^[0-9a-f]{40}$" },
+    "files": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["path", "size", "use"],
+        "properties": {
+          "path": { "type": "string", "maxLength": 512 },
+          "size": { "type": "integer", "minimum": 0 },
+          "sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$", "description": "Git LFS files only." },
+          "use": { "enum": ["draft", "vision", "direction"], "description": "What Maya uses it for. At most one direction." }
+        }
+      }
+    }
+  }
+}

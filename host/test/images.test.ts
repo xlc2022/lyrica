@@ -8,7 +8,8 @@ import { Comfy, ComfyGpus, mp4Seconds, mp4Sound, mp4Video, samplingProgress, sam
 import { clipPlan, Images, inputImage, recipeSize, videoValues } from "../src/images.ts";
 import { ggufBytes } from "../src/gguf.ts";
 import { scanParts } from "../src/parts.ts";
-import { present, RecipeBook, loadStarters, type Recipe } from "../src/recipes.ts";
+import { present, RecipeBook, type Recipe } from "../src/recipes.ts";
+import { loadStarters } from "../src/starters.ts";
 import { Runtime } from "../src/runtime.ts";
 import { Scheduler } from "../src/scheduler.ts";
 import { fill, loadTemplates } from "../src/templates.ts";
@@ -18,7 +19,7 @@ import { call, lyrica, pair, startHost } from "./helpers.ts";
 
 const host = new URL("..", import.meta.url).pathname;
 const TEMPLATES = loadTemplates(new URL("../workflows/", import.meta.url).pathname);
-const STARTERS = loadStarters(new URL("../recipes/", import.meta.url).pathname);
+const STARTERS = loadStarters(new URL("../starters/image/", import.meta.url).pathname);
 const MARKER = "violet-anchovy-5531";
 
 const open: { close(): unknown }[] = [];
@@ -912,7 +913,7 @@ describe("recipes", () => {
       { role: "text_encoder" as const, slot: "qwen3vl", file: "vl.safetensors", added: false },
       { role: "vae" as const, slot: null, file: "v.safetensors", added: false },
     ];
-    const starterOf = (id: string) => JSON.parse(readFileSync(new URL(`../recipes/${id}.json`, import.meta.url), "utf8"));
+    const starterOf = (id: string) => JSON.parse(readFileSync(new URL(`../starters/image/${id}.json`, import.meta.url), "utf8"));
     const base = { prompt: "x", negativePrompt: "", count: 1, seed: 1, shift: 1.15, refineSteps: 8, refineSampler: "res_2s", refineScheduler: "bong_tangent", refineEta: 0.9 };
     const tuned = fill(TEMPLATES.get("krea2")!, kreaParts, [{ file: "style.safetensors", strength: 0.8 }], { ...base, ...starterOf("krea2-turbo-uncensored").defaults });
     expect(tuned.enhance).toEqual({ class_type: "ComfyUI-Krea2T-Enhancer", inputs: { model: ["lora_0", 0], enabled: true, strength: 1.5, debug: false } });

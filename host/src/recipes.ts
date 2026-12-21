@@ -1,5 +1,5 @@
 // Image models are recipes of parts (DESIGN, "Image models are recipes").
-// Recipes live in the host's data folder; starters ship in host/recipes/.
+// Recipes live in the host's data folder; starters ship in host/starters/image/ (starters.ts).
 import { randomUUID } from "node:crypto";
 import { existsSync, readFileSync, readdirSync, renameSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
@@ -96,14 +96,6 @@ export function checkDefault(k: string, v: unknown, maxSide = 2048): void {
   } else if (k === "sampler" || k === "scheduler" || k === "refineSampler" || k === "refineScheduler") {
     if (typeof v !== "string" || !/^[a-z0-9_]{1,64}$/.test(v)) throw invalid(`${k} must be a ComfyUI ${k} name.`);
   } else if (typeof v !== "string" || v.length > 4096) throw invalid(`${k} must be text of at most 4096 characters.`);
-}
-
-export function loadStarters(dir: string): Starter[] {
-  if (!existsSync(dir)) return [];
-  return readdirSync(dir)
-    .filter((f) => f.endsWith(".json"))
-    .sort()
-    .map((f) => ({ ...JSON.parse(readFileSync(join(dir, f), "utf8")), id: f.slice(0, -5) }));
 }
 
 /** Where a starter's part lands when downloaded. */

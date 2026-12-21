@@ -5,7 +5,7 @@ RUN install -d -o 10001 -g 10001 -m 700 /data && install -d -o 10001 -g 10001 -m
 WORKDIR /app
 COPY host/src ./src
 COPY host/workflows ./workflows
-COPY host/recipes/*.json ./recipes/
+COPY host/starters ./starters
 USER 10001:10001
 EXPOSE 7080 7443
 CMD ["node", "--disable-warning=ExperimentalWarning", "src/main.ts"]

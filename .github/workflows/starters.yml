@@ -1,13 +1,13 @@
-name: Starter recipes
-# Checks the starter recipes' files against Hugging Face (host/recipes/check.ts),
-# since that needs the internet. Apart from host-images.yml, so a recipe
-# change builds no image.
+name: Starters
+# Checks every starter file (host/starters/) against Hugging Face and Civitai
+# (host/starters/check.ts), since that needs the internet. Apart from
+# host-images.yml, so a starter change builds no image.
 on:
   pull_request:
-    paths: ["host/recipes/**", ".github/workflows/starters.yml"]
+    paths: ["host/starters/**", ".github/workflows/starters.yml"]
   push:
     branches: [main]
-    paths: ["host/recipes/**"]
+    paths: ["host/starters/**"]
 permissions:
   contents: read
 concurrency:
@@ -23,4 +23,4 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version: 24
-      - run: node host/recipes/check.ts
+      - run: node host/starters/check.ts

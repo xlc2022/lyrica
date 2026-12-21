@@ -330,9 +330,9 @@ finds the tag after the merge and does not compile it again.
 - `host-images.yml` builds the ComfyUI image and the CUDA speech images
   when their folders or compose files change. It only builds; it never
   publishes.
-- `starters.yml` checks the starter recipes (`host/recipes/`) against
-  Hugging Face. It is its own workflow. Thus a recipe change builds no
-  image.
+- `starters.yml` checks every starter file (`host/starters/`) against
+  Hugging Face and Civitai. It is its own workflow. Thus a starter change
+  builds no image.
 
 ## Switching runners
 

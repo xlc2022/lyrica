@@ -1,0 +1,14 @@
+{
+  "$schema": "../companion.schema.json",
+  "family": "GLM-5.3",
+  "notes": "The refusal direction for GLM-5.3, beside the Maya-XS shards. The Unsloth IQ2_M uses the same file from this repository (host/src/maya.ts).",
+  "repo": "peasantsmith/GLM-5.3-Maya-GGUF",
+  "revision": "c6e77d119298204fee9c54b58c2e69d090b9b993",
+  "files": [
+    {
+      "path": "refusal-directions/GLM-5.3-refusal-direction.gguf",
+      "size": 24992,
+      "use": "direction"
+    }
+  ]
+}
