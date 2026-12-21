@@ -99,8 +99,10 @@ release passed probation there.
    for `xlc2022/lyrica` and GitHub's API only. For
    looking things up, set a SearXNG in Administration → Web search
    (docs/guides/searxng.md) and leave each thread's Web search switch on:
-   `web_search`, and `web_fetch` for reading a page, which needs the
-   thread's internet or the page's host allowed. To offer the agent Claude on
+   `web_search` finds pages, `web_fetch` reads them, and `browse` interacts
+   with them. Allow internet or the page's host. Provision both
+   [sandbox browsers](../../tools/camoucat/README.md) before updating
+   an older deployment. To offer the agent Claude on
    the owner's Claude plan, add a **Claude plan** in Models → Hosts and
    endpoints and sign in (docs/models.md, "Claude on the user's plan"):
    its models then join the model lists like any cloud model's, and a

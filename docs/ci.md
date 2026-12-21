@@ -27,6 +27,11 @@ The runner is a dedicated Ubuntu 24.04 VM (the same release as
 machine of a developer, a NixOS test host) needs `openssl` and `bash` on
 its PATH.
 
+- Install the sandbox browsers on Debian or Ubuntu with
+  `sudo env "PATH=$PATH" bash tools/install-browsers.sh`. The check job
+  also installs Node in the tool prefix because the runner's Node is
+  outside the sandbox mounts. The browser tests use synthetic loopback
+  pages. They require both engines.
 - `vitest.config.ts` runs the tests in UTC.
 - `test-env.ts` clears the `GIT_AUTHOR_*` and `GIT_COMMITTER_*` identity
   that a Lyrica sandbox sets. Thus the commits that the tests make have the
@@ -58,7 +63,7 @@ the repository: Actions, Runners, New self-hosted runner.
 - The job installs Nix one time, with a pinned installer. Nix stays
   installed on the VM between runs.
 - It then runs `nix flake check` and the sandbox tests in "the sandbox with
-  the NixOS tools", which need the NixOS sandbox tools and closure
+  the NixOS tools" and "the browsers in the sandbox", which need the NixOS sandbox tools and closure
   (docs/daemon.md "On NixOS"). These check that a sandbox starts over a pool's
   Nix store that already holds the closure's store paths, sees only the closure
   in `/nix/store`, runs an unpatched program through the usual ELF loader, has

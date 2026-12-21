@@ -1,8 +1,7 @@
 import { deflateSync } from "node:zlib";
 import { describe, expect, it } from "vitest";
 import Database from "better-sqlite3-multiple-ciphers";
-import { runInNewContext } from "node:vm";
-import { aboutQuery, botCheck, unmarked, CHROMIUM_AGENT, cutPage, fetchArgv, fetchedPage, htmlMarkdown, outside, pdfText, renderArgv, renderedPage, SearchGate, searxngSearch, WebTally } from "../src/web.ts";
+import { aboutQuery, botCheck, unmarked, cutPage, fetchArgv, fetchedPage, htmlMarkdown, outside, pdfText, renderArgv, renderedPage, SearchGate, searxngSearch, WebTally } from "../src/web.ts";
 
 // What web_fetch and web_search give the agent (docs/workspace.md, "Web").
 
@@ -127,21 +126,6 @@ describe("web_fetch's reading", () => {
     const argv = renderArgv(url);
     expect(argv.slice(0, 2)).toEqual(["node", "-e"]);
     expect(argv[3]).toBe(url);
-  });
-});
-
-describe("Chromium's user agent", () => {
-  const agentOf = (version: { product: string; userAgent: string }) =>
-    runInNewContext(`${CHROMIUM_AGENT}; desktopAgent(version)`, { version, process: { arch: "x64" } });
-
-  // What Browser.getVersion and navigator.userAgentData said in a headless-shell 157 and a full Chromium 153.
-  it("is the desktop Chromium of the same version, with Chromium's own GREASE brand", () => {
-    const shell = agentOf({ product: "HeadlessChrome/157.0.8103.78", userAgent: "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/157.0.8103.78 Safari/537.36" });
-    expect(shell.userAgent).toBe("Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/157.0.0.0 Safari/537.36");
-    expect(shell.userAgentMetadata.brands).toEqual([{ brand: "Chromium", version: "157" }, { brand: "Not-A.Brand", version: "99" }]);
-    const full = agentOf({ product: "Chrome/153.0.8010.12", userAgent: "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/153.0.0.0 Safari/537.36" });
-    expect(full.userAgentMetadata.fullVersionList).toEqual([{ brand: "Chromium", version: "153.0.8010.12" }, { brand: "Not_A Brand", version: "8.0.0.0" }]);
-    expect(full.acceptLanguage).toBe("en-US,en");
   });
 });
 

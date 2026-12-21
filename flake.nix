@@ -36,15 +36,18 @@
           (fs.unions [ ./package.json ./package-lock.json ./tsconfig.json ./bin ./core ./daemon ./extension ./host ./persona ./web ])
           (fs.unions [ ./bin/test ./core/test ./daemon/test ./extension/test ./host/test ./web/test ./web/e2e ]);
       };
-    in {
-      packages.${system} = rec {
+      packagesFor = pkgs: rec {
         lyrica = pkgs.callPackage ./nix/package.nix { inherit src rev; };
         default = lyrica;
         # The module's default sandbox tools; CI runs the sandbox tests with them.
         sandbox-tools = pkgs.callPackage ./nix/sandbox-env.nix { packages = import ./nix/sandbox-tools.nix pkgs; };
+        sandbox-closure = pkgs.callPackage ./nix/sandbox-closure.nix { rootPaths = [ sandbox-tools pkgs.nodejs_24 pkgs.cacert ]; };
+      };
+    in {
+      packages.aarch64-linux = packagesFor nixpkgs.legacyPackages.aarch64-linux;
+      packages.${system} = packagesFor pkgs // {
         # The mcp-nixos services.lyrica-mcp-nixos runs by default.
         mcp-nixos = inputs.mcp-nixos.lib.mkMcpNixos { inherit pkgs; };
-        sandbox-closure = pkgs.callPackage ./nix/sandbox-closure.nix { rootPaths = [ sandbox-tools pkgs.nodejs_24 pkgs.cacert ]; };
         # services.lyrica-host.gpuUnlock's kernel module, for the default
         # kernel: CI builds it. Its firmware needs NVIDIA's driver, so only a
         # host that turns the option on builds that.

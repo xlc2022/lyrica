@@ -70,8 +70,12 @@ your account name, but a query itself can contain personal information.
 | `web_fetch` | Reads a page with curl in the thread's sandbox. The thread's network restrictions apply. |
 | `browse` | Opens pages and interacts with forms in the thread's browser. It uses the same network settings and asks before submitting a form. |
 
-The installer supplies Chromium and Node.js for browsing. **Tick bot
-checks** is off by default. Enabling it allows the agent to select simple
+Each thread has its own Camoucat profile. Sign in separately in each
+thread that needs access. Closing the browser keeps those logins.
+When `web_fetch` needs JavaScript, it opens a temporary session without
+the thread's cookies.
+
+**Tick bot checks** is off by default. Enabling it allows the agent to select simple
 verification checkboxes on a page.
 
 For search and article access without an internet connection, install

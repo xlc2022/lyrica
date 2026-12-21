@@ -19,7 +19,7 @@ import { cleanUploadName, PANEL_DIR, ThreadFiles, type FileEntry, type FolderCou
 import { isMounted, isTmpfs, mountGocryptfs, unmountGocryptfs } from "./home.ts";
 import { maskSecrets, type ExecutionTarget } from "./ops.ts";
 import { Browser, browseArgv, type BrowserProcess } from "../browse.ts";
-import { BROWSER_PROFILE, FAMILY_ROOT, liveRuns, Sandbox, sandboxHas, sandboxNix, sandboxTools, SHARED, usedMark, WORKDIR, type Credentials, type Sandboxed, type SandboxSpec } from "./sandbox.ts";
+import { BROWSER_PROFILE, FAMILY_ROOT, liveRuns, Sandbox, sandboxHas, sandboxNix, SHARED, usedMark, WORKDIR, type Credentials, type Sandboxed, type SandboxSpec } from "./sandbox.ts";
 import { CACHE_DIR, CACHE_LIMIT_KIB, CLEAN_SCRIPT, cleanupReason, HOME_CACHES, TRIM_SCRIPT } from "./packages.ts";
 import { NIX_MIN_FREE } from "./nix.ts";
 export { FAMILY_ROOT } from "./sandbox.ts";
@@ -1357,7 +1357,6 @@ export class Workspace {
    * forgotten thread and `jobs stop` end it.
    */
   private async startBrowser(t: WorkspaceThread): Promise<BrowserProcess> {
-    if (!sandboxTools().browser || !sandboxHas("node")) throw new Error("this server's sandbox has no Chromium and node to browse with");
     this.settings(t.userId).checkInherited(t.threadId, t.pool);
     const box = new Sandbox({ grants: [], network: this.network(t), browserDir: this.browserDir(t), ...this.door(), ...this.cg(t), bwrap: this.opts.bwrap, pasta: this.opts.pasta });
     let child: BrowserProcess | undefined;
