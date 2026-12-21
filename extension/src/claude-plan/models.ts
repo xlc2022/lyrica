@@ -98,8 +98,11 @@ type ClaudeCodeRuntimeModel = {
 //   requests, or pi's status bar and compaction threshold misreport.
 // [1m] ids that serve 1M on every plan (sonnet-5-5 measured on Pro with and
 // without Extra Usage; opus-5-5, fable-5-2, mythos-5-1 and mythos-5-2 on Max).
-// A new model serves 200K until someone measures it (diag/context-size.mjs) and
-// adds it here. Known exception unrelated to long context: fable-5 is not included
+// opus-5-6 and sonnet-5-6 are here on Anthropic's word, not a measurement: Opus 4.7
+// and later and Sonnet 5 and later run at 1M by default, with or without the suffix
+// (code.claude.com/docs/en/model-config, "Extended context").
+// Any other new model serves 200K until someone measures it (diag/context-size.mjs)
+// or that page lists it, and adds it here. Known exception unrelated to long context: fable-5 is not included
 // with Pro account without Extra Usage.
 const MEASURED_ONE_M = new Set([
 	"claude-mythos-5-2",
@@ -107,11 +110,13 @@ const MEASURED_ONE_M = new Set([
 	"claude-fable-5",
 	"claude-fable-5-1",
 	"claude-fable-5-2",
+	"claude-opus-5-6",
 	"claude-opus-5-5",
 	"claude-opus-5",
 	"claude-opus-4-8",
 	"claude-opus-4-7",
   "claude-sonnet-5",
+	"claude-sonnet-5-6",
 	"claude-sonnet-5-5",
 	"claude-haiku-5-5",
 ]);

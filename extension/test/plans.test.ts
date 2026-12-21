@@ -18,7 +18,7 @@ async function setup(expires = Date.now() + 3_600_000, kind: Kind = "chatgpt") {
   m.models.setPlanCatalog(planCatalog);
   const plan = m.models.addPlan(m.ada, { name: kind, plan: kind, credential: { access: "at-1", refresh: "rt-1", expires, clientId: "client-1", scopes: [] } });
   const offerings = await m.models.discover(m.ada, plan.id);
-  m.models.setColumnTask(m.ada.id, "general", "chat", { offeringId: offerings.find((o) => o.modelId === "gpt-5")?.id ?? offerings[0]!.id });
+  m.models.setColumnTask(m.ada.id, "general", "chat", { offeringId: offerings.find((o) => o.modelId === "gpt-6.2-sol")?.id ?? offerings[0]!.id });
   return { ...m, plan, offerings };
 }
 
@@ -56,9 +56,9 @@ describe("a ChatGPT plan", () => {
 
   it("plans by a context window set by hand, past the one its catalogue lists", async () => {
     const s = await setup();
-    const o = s.offerings.find((x) => x.modelId === "gpt-5")!;
+    const o = s.offerings.find((x) => x.modelId === "gpt-6.2-sol")!;
     const runtime = await modelRuntimeFor(s.models, s.ctx());
-    const model = runtime.getModel(s.plan.id, "gpt-5")!;
+    const model = runtime.getModel(s.plan.id, "gpt-6.2-sol")!;
     expect(model.contextWindow).toBe(o.contextWindow);
     s.models.setCapabilities(s.ada, o.id, { contextWindow: 1_000_000 });
     await (runtime as unknown as { prepareRequest(m: typeof model): Promise<unknown> }).prepareRequest(model);
@@ -122,7 +122,7 @@ describe("a ChatGPT plan", () => {
     const resetsAt = Math.floor(Date.now() / 1000) + 30 * 60;
     globalThis.fetch = (async () => Response.json({ error: { code: "usage_limit_reached", plan_type: "plus", resets_at: resetsAt } }, { status: 429 })) as typeof fetch;
     const runtime = await modelRuntimeFor(s.models, s.ctx());
-    const model = runtime.getModel(s.plan.id, "gpt-5")!;
+    const model = runtime.getModel(s.plan.id, "gpt-6.2-sol")!;
     let error: string | undefined;
     for await (const e of runtime.streamSimple(model, { messages: [{ role: "user", content: "Hello.", timestamp: 0 }] })) if (e.type === "error") error = e.error.errorMessage;
     expect(error).toMatch(/usage_limit_reached/);
@@ -161,7 +161,7 @@ describe("a ChatGPT plan", () => {
     const event = { type: "error", code: "usage_limit_reached", message: "The usage limit has been reached", resets_at: resetsAt };
     globalThis.fetch = (async () => new Response(`data: ${JSON.stringify(event)}\n\n`, { status: 200, headers: { "content-type": "text/event-stream" } })) as typeof fetch;
     const runtime = await modelRuntimeFor(s.models, s.ctx());
-    const model = runtime.getModel(s.plan.id, "gpt-5")!;
+    const model = runtime.getModel(s.plan.id, "gpt-6.2-sol")!;
     for await (const _ of runtime.streamSimple(model, { messages: [{ role: "user", content: "Hello.", timestamp: 0 }] }));
     expect(s.models.planLimitedUntil(s.plan.id)).toBe(resetsAt * 1000);
   });
