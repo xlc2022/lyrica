@@ -553,7 +553,7 @@ describe("image tool: what it offers (principle 8)", () => {
     expect(now.guidance).toMatch(/When they ask for a LoRA/);
     expect(now.description).toMatch(/Video makes a clip/);
     // Everything is still offered by the whole schema the tests and docs read.
-    expect((imageParameters as { properties: { action: { enum: string[] } } }).properties.action.enum).toEqual(now.actions);
+    expect((imageParameters as unknown as { properties: { action: { enum: string[] } } }).properties.action.enum).toEqual(now.actions);
   });
 });
 
