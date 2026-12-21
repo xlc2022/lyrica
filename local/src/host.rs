@@ -724,6 +724,8 @@ mod tests {
             image_edits: None,
             image_translation: None,
             vision: None,
+            vision_how: Default::default(),
+            sees: false,
         };
         let chat = crate::store::Vault::new_id();
         let first = Record::user("What's in the folder?", vec![]);
@@ -738,6 +740,7 @@ mod tests {
             tools: true,
             vision: false,
             llama: false,
+            parallel: 1,
             opens_thinking: false,
         };
         let errors = std::sync::Mutex::new(Vec::new());

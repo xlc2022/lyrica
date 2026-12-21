@@ -177,7 +177,9 @@ for the limits of cleanup.
 | `src/store.rs` | The sealed store |
 | `src/state.rs` | Settings, hosts, chats and the file index on top of the store |
 | `src/tls.rs`, `src/pairing.rs`, `src/host.rs` | Pinned mutual TLS, pairing, the host client |
-| `src/agent.rs`, `src/tools.rs` | The chat loop and its tools (list, read, search, write, edit, run, image, read_text and translate; the last two need an Image translation model and do what the web agent's `image` tool's read and translate actions do, `extension/src/images.ts`) |
+| `src/agent.rs`, `src/tools.rs` | The chat loop and its tools (list, read, search, write, edit, run, image, look, read_text and translate; look needs a Look at images model and is the web's `look`, `extension/src/look.ts`; read_text and translate need an Image translation model and do what the web agent's `image` tool's read and translate actions do, `extension/src/images.ts`). `read` on a picture shows it to a model that sees pictures, else points to look, as the web's read does (`extension/src/vision.ts`). Older pictures leave the request in 8 MiB pages past 24 MiB, as `leaveOutOldImages` does; a tool's pictures follow the tool results as a user message. Translate's text step and read_text's reader send the user's refusal ablation for that model and leave thinking out of the answer |
+| `src/repair.rs` | Tool-call repair, as `extension/src/repair.ts`: a call written as text (Qwen XML or Hermes JSON, outside code, not an echo of what the model was given) runs, other harnesses' tool names run as the client's (told so in the result), a JSON string where the schema wants an object or array is parsed; an unknown tool's error lists the tools |
+| `src/slots.rs` | llama.cpp slots per chat (`id_slot`), as `extension/src/model-share.ts` picks them: the chat's own when free, else an unused one, else the free one used longest ago; for a model serving two or more at once |
 | `src/sandbox.rs` | Landlock for the app, the command helper and its namespaces |
 | `src/theme.rs`, `src/icons.rs` | The web's tokens, fonts and icons |
 | `src/shared.rs` | The words shared with the web (`web/src/shared.json`) |

@@ -108,6 +108,8 @@ pub struct Turn {
     pub vision: bool,
     /// A llama.cpp model, which says how far it has read and written.
     pub llama: bool,
+    /// How many requests the model serves at once (llama.cpp's slots).
+    pub parallel: usize,
     /// The template writes `<think>` itself, so a reply can start mid-thought
     /// with only `</think>` (host/API.md, `opensThinking`).
     pub opens_thinking: bool,
@@ -152,6 +154,55 @@ impl Call {
             self.stats.output = Some(self.chars.div_ceil(4) as u64);
         }
     }
+}
+
+/// How a one-off call (Translate's text step, read_text's reader) goes to
+/// a model, as a chat's turn would: the user's refusal ablation for that
+/// model, and whether its template opens a thought in the text.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Plain {
+    pub ablate: Option<bool>,
+    pub opens_thinking: bool,
+}
+
+impl Plain {
+    /// From the model's entry on its host and the user's defaults.
+    pub fn of(
+        entry: Option<&Value>,
+        model: &crate::state::ModelRef,
+        ablation_off: &std::collections::BTreeSet<crate::state::ModelRef>,
+    ) -> Self {
+        let caps = entry.map(|e| &e["capabilities"]).unwrap_or(&Value::Null);
+        Self {
+            ablate: (caps["ablate"] == true).then(|| !ablation_off.contains(model)),
+            opens_thinking: caps["opensThinking"].as_bool().unwrap_or(false),
+        }
+    }
+}
+
+/// One answer's text, its thinking left out (whether the server sends it
+/// apart or the template writes it inline), so a caller parsing the
+/// answer never sees a thought.
+pub async fn answer(host: &Host, model: &str, messages: Value, how: &Plain, job: &str) -> Result<String> {
+    let mut body = json!({ "model": model, "messages": messages });
+    if let Some(on) = how.ablate {
+        body["ablate"] = json!(on);
+    }
+    let mut split = InlineThinking::new(how.opens_thinking);
+    let mut out = String::new();
+    let keep = |d: Delta, out: &mut String| {
+        if let Delta::Text(t) = d {
+            out.push_str(&t);
+        }
+    };
+    host.chat(body, job, |d| match d {
+        Delta::Text(t) => split.feed(&t).into_iter().for_each(|d| keep(d, &mut out)),
+        Delta::Thinking(_) => split.dedicated(),
+        _ => {}
+    })
+    .await?;
+    split.finish().into_iter().for_each(|d| keep(d, &mut out));
+    Ok(out)
 }
 
 const OPEN: &str = "<think>";
@@ -255,26 +306,100 @@ fn partial_tag(text: &str, tags: &[&str]) -> usize {
     keep
 }
 
+/// Most image bytes (base64) one request carries, and the pages older
+/// images leave in, oldest first, so a request's start (and the host's
+/// cache of it) changes only now and then (extension/src/vision.ts).
+const IMAGE_BYTES: u64 = 24 << 20;
+const IMAGE_PAGE: u64 = 8 << 20;
+/// In place of an image left out (extension/src/vision.ts, `IMAGE_LEFT_OUT`).
+pub const IMAGE_LEFT_OUT: &str =
+    "[An earlier image, left out of this request to keep it small. Read its file again if you need to see it.]";
+
+/// Which of `sizes` (base64 bytes of each older image, oldest first) are
+/// left out: whole pages from the oldest, until the newest pages that fit
+/// in the budget remain; the newest page always does.
+fn left_out(sizes: &[u64]) -> usize {
+    let mut pages: Vec<u64> = Vec::new();
+    let mut page_of = Vec::new();
+    for &s in sizes {
+        if pages.last().is_none_or(|p| p + s > IMAGE_PAGE) {
+            pages.push(0);
+        }
+        *pages.last_mut().expect("a page") += s;
+        page_of.push(pages.len() - 1);
+    }
+    let Some(mut kept) = pages.len().checked_sub(1) else { return 0 };
+    let mut total = pages[kept];
+    while kept > 0 && total + pages[kept - 1] <= IMAGE_BYTES {
+        kept -= 1;
+        total += pages[kept];
+    }
+    page_of.iter().position(|&p| p == kept).unwrap_or(0)
+}
+
 /// The messages to send: the system prompt, then each record, with a
-/// user's pictures inlined as `data:` URLs for a model that reads them.
-pub fn messages(store: &Store, system: &str, records: &[Record], vision: bool) -> Vec<Value> {
+/// user's pictures, and pictures a tool read, inlined as `data:` URLs for
+/// a model that reads them (a tool's after the tool results, as a user
+/// message). This turn's pictures always go; older ones leave out in
+/// pages past 24 MiB, in the request only. `cache` keeps each picture's
+/// encoding for the turn's next steps.
+pub fn messages(
+    store: &Store,
+    system: &str,
+    records: &[Record],
+    vision: bool,
+    cache: &mut std::collections::HashMap<String, zeroize::Zeroizing<String>>,
+) -> Vec<Value> {
     use base64::Engine;
     let mut out = Vec::new();
     if !system.trim().is_empty() {
         out.push(json!({ "role": "system", "content": system }));
     }
-    for r in records {
+    let sent = |r: &Record| vision && !r.images.is_empty() && matches!(r.role(), "user" | "tool");
+    let turn = records.iter().rposition(|r| r.role() == "user").unwrap_or(records.len());
+    let sizes: Vec<u64> = {
+        let st = store.state();
+        records[..turn]
+            .iter()
+            .filter(|r| sent(r))
+            .flat_map(|r| &r.images)
+            .map(|p| st.files.get(p).map(|f| f.size.div_ceil(3) * 4).unwrap_or(0))
+            .collect()
+    };
+    let mut skip = left_out(&sizes);
+    let mut picture = |p: &str, older: bool| -> Value {
+        if older && skip > 0 {
+            skip -= 1;
+            return json!({ "type": "text", "text": IMAGE_LEFT_OUT });
+        }
+        if !cache.contains_key(p)
+            && let Ok(bytes) = store.read_file(p)
+        {
+            cache.insert(p.to_string(), zeroize::Zeroizing::new(base64::engine::general_purpose::STANDARD.encode(&*bytes)));
+        }
+        match cache.get(p) {
+            Some(b64) => json!({ "type": "image_url", "image_url": { "url": format!("data:{};base64,{}", tools::mime(p), b64.as_str()) } }),
+            None => json!({ "type": "text", "text": format!("[{p} can't be read.]") }),
+        }
+    };
+    let mut from_tools: Vec<Value> = Vec::new();
+    for (n, r) in records.iter().enumerate() {
+        if r.role() != "tool" && !from_tools.is_empty() {
+            out.push(json!({ "role": "user", "content": std::mem::take(&mut from_tools) }));
+        }
         let mut m = r.msg.clone();
-        if r.role() == "user" && vision && !r.images.is_empty() {
-            let mut parts = vec![json!({ "type": "text", "text": r.text() })];
-            for p in &r.images {
-                if let Ok(bytes) = store.read_file(p) {
-                    let mime = tools::mime(p);
-                    let b64 = base64::engine::general_purpose::STANDARD.encode(&*bytes);
-                    parts.push(json!({ "type": "image_url", "image_url": { "url": format!("data:{mime};base64,{b64}") } }));
+        if sent(r) {
+            let pictures: Vec<Value> = r.images.iter().map(|p| picture(p, n < turn)).collect();
+            if r.role() == "user" {
+                let mut parts = vec![json!({ "type": "text", "text": r.text() })];
+                parts.extend(pictures);
+                m["content"] = Value::Array(parts);
+            } else {
+                if from_tools.is_empty() {
+                    from_tools.push(json!({ "type": "text", "text": "Images from the tool results above:" }));
                 }
+                from_tools.extend(pictures);
             }
-            m["content"] = Value::Array(parts);
         }
         // An answer that was stopped mid tool call can't be sent as is.
         if r.stopped
@@ -283,6 +408,9 @@ pub fn messages(store: &Store, system: &str, records: &[Record], vision: bool) -
             o.remove("tool_calls");
         }
         out.push(m);
+    }
+    if !from_tools.is_empty() {
+        out.push(json!({ "role": "user", "content": from_tools }));
     }
     out
 }
@@ -311,13 +439,17 @@ async fn steps(
     events: &(impl Fn(Event) + Send + Sync),
     job: &str,
 ) -> Result<()> {
+    let mut pictures = std::collections::HashMap::new();
+    let schema = tools.schema();
+    let names: Vec<String> =
+        schema.as_array().into_iter().flatten().filter_map(|t| t["function"]["name"].as_str().map(String::from)).collect();
     for _ in 0..MAX_STEPS {
         let mut body = json!({
             "model": turn.model,
-            "messages": messages(store, &turn.system, records, turn.vision),
+            "messages": messages(store, &turn.system, records, turn.vision, &mut pictures),
         });
         if turn.tools {
-            body["tools"] = tools.schema();
+            body["tools"] = schema.clone();
         }
         if let Some(on) = turn.ablate {
             body["ablate"] = json!(on);
@@ -328,6 +460,11 @@ async fn steps(
         if turn.llama {
             body["return_progress"] = json!(true);
             body["timings_per_token"] = json!(true);
+        }
+        // Held until the reply ends: the chat's slot, so its prompt stays cached.
+        let slot = if turn.llama { crate::slots::take(&turn.host.pin.fingerprint, &turn.model, turn.parallel, &turn.chat) } else { None };
+        if let Some(h) = &slot {
+            body["id_slot"] = json!(h.slot);
         }
         let (mut text, mut thinking) = (String::new(), String::new());
         let mut calls: BTreeMap<usize, (String, String, String)> = BTreeMap::new();
@@ -386,6 +523,21 @@ async fn steps(
         }
         events(Event::Call(None));
         result?;
+        // A call a small model wrote into its text (its server didn't
+        // parse it) runs, when every one names a tool it has.
+        if turn.tools && calls.is_empty() && text.contains("<tool_call>") {
+            let given = crate::repair::squeezed(
+                &records.iter().filter(|r| r.role() != "assistant").map(|r| r.text()).collect::<Vec<_>>().join("\n"),
+            );
+            if let Some((found, rest)) = crate::repair::text_calls(&text, &given)
+                && found.iter().all(|(n, _)| names.contains(n) || crate::repair::alias(n, &names).is_some())
+            {
+                text = rest;
+                for (i, (n, a)) in found.into_iter().enumerate() {
+                    calls.insert(i, (format!("text_call_{i}"), n, a.to_string()));
+                }
+            }
+        }
         let mut msg = json!({ "role": "assistant", "content": text });
         if !calls.is_empty() {
             let list: Vec<Value> = calls
@@ -403,13 +555,25 @@ async fn steps(
             return Ok(());
         };
         for call in list {
-            let name = call["function"]["name"].as_str().unwrap_or("");
+            let asked = call["function"]["name"].as_str().unwrap_or("");
+            // A tool named as another harness names it runs as this one's, and is told so.
+            let ran_as = crate::repair::alias(asked, &names);
+            let name = ran_as.unwrap_or(asked);
             let args = call["function"]["arguments"].as_str().unwrap_or("");
-            let out = tools.call(name, args, events, job).await;
-            let (content, images) = match out {
+            let params =
+                schema.as_array().into_iter().flatten().find(|t| t["function"]["name"] == name).map(|t| &t["function"]["parameters"]);
+            let args = match (serde_json::from_str::<Value>(args), params) {
+                (Ok(v), Some(p)) => crate::repair::parsed_arguments(v, p).to_string(),
+                _ => args.to_string(),
+            };
+            let out = tools.call(name, &args, events, job).await;
+            let (mut content, images) = match out {
                 Ok(o) => (o.text, o.images),
                 Err(e) => (format!("Error: {e}"), vec![]),
             };
+            if let Some(to) = ran_as {
+                content.push_str(&format!("\nThere is no {asked} tool, so this ran as {to}. Call {to} next time."));
+            }
             let rec = Record {
                 msg: json!({ "role": "tool", "tool_call_id": call["id"], "content": content }),
                 images,
@@ -446,6 +610,42 @@ mod tests {
             }
         }
         (text, thought)
+    }
+
+    /// Older pictures leave in 8 MiB pages from the oldest once they pass
+    /// 24 MiB; this turn's always go; a tool's picture follows the tool
+    /// results as a user message.
+    #[test]
+    fn old_pictures_leave_in_pages_and_tool_pictures_follow_the_results() {
+        assert_eq!(left_out(&[]), 0);
+        assert_eq!(left_out(&[1 << 20; 10]), 0, "10 MiB fits");
+        // 40 pictures of 1 MiB: five pages; the newest three (24 MiB) stay.
+        assert_eq!(left_out(&[1 << 20; 40]), 16);
+
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::open(crate::store::Vault::create(crate::store::Vault::folder(dir.path()).unwrap(), "pass").unwrap()).unwrap();
+        store.write_file("a.png", b"png").unwrap();
+        let tool = Record {
+            msg: json!({ "role": "tool", "tool_call_id": "c1", "content": "a.png is shown below." }),
+            images: vec!["a.png".into()],
+            thinking: None,
+            stopped: false,
+        };
+        let records = vec![
+            Record::user("look", vec!["a.png".into()]),
+            Record { msg: json!({ "role": "assistant", "content": "", "tool_calls": [] }), images: vec![], thinking: None, stopped: false },
+            tool,
+        ];
+        let mut cache = Default::default();
+        let m = messages(&store, "", &records, true, &mut cache);
+        let roles: Vec<&str> = m.iter().map(|x| x["role"].as_str().unwrap()).collect();
+        assert_eq!(roles, ["user", "assistant", "tool", "user"]);
+        assert_eq!(m[0]["content"][1]["image_url"]["url"], "data:image/png;base64,cG5n");
+        assert_eq!(m[3]["content"][1]["image_url"]["url"], "data:image/png;base64,cG5n");
+        // A model that doesn't see gets text only.
+        let m = messages(&store, "", &records, false, &mut cache);
+        assert_eq!(m.len(), 3);
+        assert_eq!(m[0]["content"], "look");
     }
 
     /// A template's inline thinking stays out of the reply, even with its tags cut across chunks.

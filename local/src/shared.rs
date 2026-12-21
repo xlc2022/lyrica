@@ -128,6 +128,9 @@ mod tests {
         for k in ["addresses", "code", "pair", "pairAgain", "fingerprint"] {
             pairing(k);
         }
+        for k in ["label", "default", "hint", "following", "thread", "restore"] {
+            ablation(k);
+        }
         reasoning(false);
         model_search(2);
     }
