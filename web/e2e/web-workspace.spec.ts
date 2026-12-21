@@ -1598,7 +1598,7 @@ test("a picture of the offline copy of Wikipedia shows in the agent's reply thro
     await newThread(page, "General");
     const lute = `${fake}/kiwix/content/wikipedia_en_all_nopic_2026-06/I/Lute.png`;
     await send(page, ["reply: ### Lute", "", `![A Renaissance lute](${lute})`, "", "*A Renaissance lute, from the offline copy.*", "", "![A lute online](https://upload.example.invalid/Lute.png)", "", "The lute came to Europe through Spain."].join("\n"));
-    await expect(page.getByText("The lute came to Europe through Spain.")).toBeVisible();
+    await expect(page.locator(".msg.agent").getByText("The lute came to Europe through Spain.")).toBeVisible();
     const msg = page.locator(".prose").filter({ hasText: "The lute came to Europe through Spain." });
     const picture = msg.getByRole("button", { name: "A Renaissance lute, open large" });
     await expect(picture).toBeVisible();

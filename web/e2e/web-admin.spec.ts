@@ -3424,9 +3424,8 @@ test("a run card's Notifications row opens the card in place and takes the passw
   const res = await ran;
   expect(res.status()).toBe(200);
   expect((await res.json() as { job: string }).job).toBe("j-fixture");
-  // The run's answer closes the card in place, as in the thread; the row stays until the question closes.
-  await expect(shown).toContainText("Run");
-  await expect(row).toBeVisible();
+  // The run's answer closes the question, and its row goes with it.
+  await expect(row).toHaveCount(0);
 });
 
 
