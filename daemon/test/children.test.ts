@@ -922,7 +922,7 @@ describe("child notices waking a parent", () => {
     const idA = toolEnd(await say("start A"))!.threads![0]!.id;
     await a.busy;
     // The person wrote again: a message to A goes, though A hasn't answered its task yet. B asks its parent something, which wakes it.
-    parent.push({ tools: [start("B", "Plan bed B.").tools![0]!, { name: "threads", args: { action: "message", id: idA, text: "Use tulips." } }] }, { text: "Started B." });
+    parent.push({ tools: [{ name: "threads", args: { action: "start", title: "B", task: "Plan bed B." } }, { name: "threads", args: { action: "message", id: idA, text: "Use tulips." } }] }, { text: "Started B." });
     child.push({ tools: [{ name: "threads", args: { action: "message", to: "parent", text: "Which soil?", question: true } }] }, { text: "B waits." });
     const second = await say("start B, and tell A to use tulips");
     expect(second.filter((e) => e.type === "tool_end").map((e) => (e as { isError: boolean }).isError)).toEqual([false, false]);
