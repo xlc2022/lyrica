@@ -3,7 +3,9 @@
 `lyricad` is the one long-running process. It unlocks, logs users in, hosts
 their threads as in-process Pi sessions, and serves the HTTP and SSE API the
 web UI is built on. Code: `daemon/src/`. Every request, response and event
-type is in `daemon/src/api.ts`, with its route beside it.
+type is in `daemon/src/api.ts`, with its route beside it. The routes are in
+`daemon/src/routes/`, one module per area, and `daemon/src/routes.ts` puts
+them together in the order they are matched.
 
 ## Images
 
@@ -49,7 +51,7 @@ host's `recipes.json`, with absent reading as both, not a new database column.
 ## Project welcome back end
 
 Principle 1: a project can continue from existing work without retyping it.
-The recent-work, fold and Continue as project routes are in `routes.ts`,
+The recent-work, fold and Continue as project routes are in `routes/threads.ts`,
 with request shapes in `api.ts` and the full contract in [contracts.md](contracts.md).
 Recent work is logged, same-pool and top-level; local-only text reaches only
 local-only project chats. Selected reads use `openThreadView` and stay in
@@ -460,7 +462,7 @@ Each active thread is one Pi session from `openThreadSession`, with
   they are kept as threads of their own and detached from its workspace,
   each first taking copies of the files it names or wrote there
   (`keepDaughterFiles`). `POST …/detach` does the same for one child thread of
-  a living parent (`detachThread` in `routes.ts`; docs/delegation.md, Detaching).
+  a living parent (`detachThread` in `routes/conversation.ts`; docs/delegation.md, Detaching).
   With `{ keepMemories: true }` no line or project page is removed (a
   project's pages become pages outside projects, docs/memory.md, Deletion), each
   forgotten thread leaves a text-free tombstone, and `GET …/threads/:pool/:threadId/tombstone`

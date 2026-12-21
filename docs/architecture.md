@@ -68,7 +68,7 @@ The [sequence diagram](overview.md#one-turn) follows a message from
 the browser through the model and back. The steps below identify the
 files involved in each part of the turn.
 
-1. `daemon/src/routes.ts` receives the message. The request and event
+1. `daemon/src/routes/conversation.ts` receives the message. The request and event
    types are in `daemon/src/api.ts`.
 2. `daemon/src/hosted.ts` (`ThreadHost`, `HostedThread`) holds the thread
    and its Pi session. It handles approvals, queued messages and the event
@@ -190,7 +190,16 @@ it.
   event stream, files, web access, deployment.
 - `daemon/src/api.ts`: every route, request, response and event type.
   The shared vocabulary it re-exports is in `core/src/types/`.
-- `daemon/src/routes.ts`: the routes. `daemon/src/http.ts`: the router.
+- `daemon/src/routes.ts`: every route, put together in the order they
+  are matched. The routes themselves are in `daemon/src/routes/`, one
+  module per area: `auth.ts` (state, unlock, login, the signed-in user),
+  `models.ts`, `workspace.ts` (including the Files panel and changes),
+  `threads.ts` (the thread list and a thread's settings),
+  `conversation.ts` (messages, questions, the queue, uploads),
+  `speech.ts`, `sleep.ts`, `memory.ts`, `transfer.ts`, `admin.ts`,
+  `skills.ts` and `artifacts.ts`. `routes/context.ts` holds what every
+  module gets from `apiRoutes`; `shared.ts` and `thread-helpers.ts` hold
+  the helpers that several modules use. `daemon/src/http.ts`: the router.
 - `daemon/src/lyricad.ts`: what starts, and the services that it holds.
 - `daemon/src/hosted.ts`: one hosted thread and its turns.
 - `daemon/src/children.ts`, `wakeups.ts`, `routines.ts`, `watch.ts`:

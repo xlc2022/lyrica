@@ -1368,7 +1368,7 @@ report.
   without an anchor.
 - Marked messages from them that wait in the parent are dropped. A parent
   wake that waits only on them is also dropped (`undoThreads` in
-  `daemon/src/routes.ts`).
+  `daemon/src/routes/conversation.ts`).
 
 #### Watching threads
 
