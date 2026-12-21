@@ -454,6 +454,7 @@ mod tests {
             system: String::new(),
             effort: None,
             ablate: None,
+            loras: None,
             updated: 0,
         };
         let (a, b) = (crate::store::Vault::new_id(), crate::store::Vault::new_id());

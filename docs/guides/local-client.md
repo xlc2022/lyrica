@@ -89,6 +89,38 @@ starts on and can change answer quality.
 The next message uses the new setting. For vision and drafting, use
 the host dashboard. Those settings apply to everyone using the model.
 
+## Change a chat's LoRA strengths
+
+The host dashboard sets which LoRA adapters a chat model loads. To change
+their strength for one chat:
+
+1. Open **Chat actions → Thread settings**.
+2. Under **LoRAs**, type a strength from 0 to 2 for an adapter and press
+   Enter. 0 turns the adapter off for this chat. An empty field uses the
+   model's strength.
+
+The next message uses the new strengths. Chats with different strengths
+on one model take turns, and each reads its prompt again. **Restore
+defaults** clears this chat's strengths and its refusal ablation.
+
+## Read answers aloud
+
+1. In **Settings → Models**, select a voice model for **Read aloud**.
+2. Optional: select a **Voice** for each language and type a **Speed**
+   from 0.25 to 4.
+3. Hover over an answer and choose the speaker icon (**Read aloud**).
+   Choose it again (**Stop reading**) to stop.
+
+The sound plays on the desktop's sound server (PulseAudio or PipeWire).
+
+## Upscale an image
+
+In **Settings → Models**, select a recipe for **Image upscaling**. Then
+ask in a chat for an image in the store to be upscaled. The result is
+saved in `images/`.
+
+Videos and Dictation are only in the web interface.
+
 ## Files
 
 **Import deletes the originals by default.** Copy files into the app's

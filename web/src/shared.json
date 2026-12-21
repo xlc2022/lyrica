@@ -54,7 +54,9 @@
     "copyFailed": "Copy failed",
     "copyCode": "Copy code",
     "edit": "Edit",
-    "regenerate": "Regenerate"
+    "regenerate": "Regenerate",
+    "readAloud": "Read aloud",
+    "stopReading": "Stop reading"
   },
   "thinking": {
     "default": "Default ({level})",
@@ -91,5 +93,19 @@
     "pair": "Pair",
     "pairAgain": "Pair again…",
     "fingerprint": "Fingerprint"
+  },
+  "loras": {
+    "label": "LoRAs",
+    "tip": "Strength for this chat. Empty follows the model's own; 0 turns it off.",
+    "of": "of 2",
+    "differs": "Chats with other strengths on this model take turns, and each reads its prompt again."
+  },
+  "voice": {
+    "voice": "Voice",
+    "speed": "Speed",
+    "default": "Default",
+    "of": "of 4",
+    "en": "English",
+    "zh": "Mandarin"
   }
 }
