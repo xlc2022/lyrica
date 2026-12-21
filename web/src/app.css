@@ -2192,7 +2192,9 @@ ul.choices { list-style: none; margin: 0; padding: 0; }
 .usage-inline > button.link { min-height: var(--tap); }
 .usage-rows { font-size: 13px; white-space: normal; }
 @media (max-width: 480px) {
-  .usage-row, .usage-head { grid-template-columns: minmax(0, 1fr) repeat(3, 3.3em) 3.6em 5em; gap: 6px; }
+  /* The name takes its own line above the figures, so it wraps between words. */
+  .usage-row, .usage-head { grid-template-columns: repeat(3, minmax(0, 1fr)) minmax(0, 0.9fr) minmax(0, 1.2fr); gap: 2px 6px; }
+  .usage-row > :first-child, .usage-head > :first-child { grid-column: 1 / -1; }
 }
 
 /* Project commands use the existing fixed-choice buttons; rows wrap at phone width. */
@@ -2217,7 +2219,8 @@ ul.choices { list-style: none; margin: 0; padding: 0; }
 .endpoint-name, .endpoint-capabilities { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; }
 .model-label { display: inline-flex; align-items: baseline; max-width: 100%; min-width: 0; }
 .model-name { flex: 0 0 auto; max-width: 100%; min-width: 0; overflow-wrap: anywhere; }
-.model-endpoint { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* pre, not nowrap: a flex item drops its leading space, and " · " needs it. */
+.model-endpoint { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: pre; }
 .picker-item > .model-label { flex: 1; }
 .cell .m > span:has(> .model-label) { flex: 1; min-width: 0; }
 .cell .m > span > .model-label { display: flex; }
