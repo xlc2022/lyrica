@@ -24,7 +24,7 @@ are kept, and which files to read first for each area.
 | `local/` | Lyrica Local, the desktop client for model hosts (Rust) | [local/README.md](local/README.md) |
 | `persona/` | Lyrica's persona seed files | [docs/sleep.md](docs/sleep.md) for what sleep writes |
 | `evals/` | Continuity scenarios | |
-| `docs/briefs/` | One brief per piece of planned work; deleted once its work has merged | |
+| `docs/briefs/` | Planned work (deleted once merged and its facts are in component docs), plus the standing project handoffs (`lyrica-project.md`, `pr-review-handoff.md`) | |
 
 Reference, read only the sections your task touches:
 [PRINCIPLES.md](PRINCIPLES.md) (the ten principles; when two conflict, the
@@ -147,7 +147,7 @@ reading them whole.
 ## Checks
 
 ```sh
-npm install
+npm ci                        # on npm 12+, add --dangerously-allow-all-scripts so native addons build
 npm run typecheck
 npx vitest run "<file>"       # use -t "<name>" to select a test within the file
 npm test                      # the whole unit suite; CI runs it too
@@ -169,5 +169,9 @@ Lyrica Local has its own checks, in `local/`: `cargo fmt --check`,
 
 Run one test suite at a time. One run peaks at about 5.4 GB of memory; two
 side by side froze a 30 GB machine. A test host needs `openssl` and `bash`
-on its PATH; tests run in UTC whatever the host's zone. CI runs on GitHub's
-hosted runners ([docs/ci.md](docs/ci.md)).
+on its PATH; sandbox tests (`LYRICA_SANDBOX_TESTS=require`) also need
+`bubblewrap`, `gocryptfs`, `fuse3`, `passt`, `shellcheck`, and unprivileged
+user namespaces, and Playwright e2e tests need Chromium installed
+(`npx playwright install --with-deps chromium` in `web/`). Tests run in UTC
+whatever the host's zone. CI runs on GitHub's hosted runners
+([docs/ci.md](docs/ci.md)).

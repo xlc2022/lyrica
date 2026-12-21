@@ -397,7 +397,6 @@ review's note, `timings` is stripped from each streamed chunk, not only
 from a whole answer; the test streams. PR review's round: embeddings held
 back, UTF-8 kept whole across chunks, the certificate's name constraints,
 a freed slot handed to a waiter, and the llama.cpp isolation run (part 4,
-"What the build showed"). Next: the reviews, then merge and the operator
-docs notice (port 7237, the certificate, the tailnet URL, hosts need
-Update…). Open: a run against vLLM's real server on a GPU host, which
-would let vLLM models be chosen without sharing.
+"What the build showed"). Merged as #1340 (4eeb491d). Open: a run against
+vLLM's real server on a GPU host, which would let vLLM models be chosen
+without sharing.

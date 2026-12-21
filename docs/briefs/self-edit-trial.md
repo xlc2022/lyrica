@@ -140,4 +140,5 @@ files (`self-edit-trial/report.md`), not in `docs/`.
 
 ## Handoff notes
 
-(Filled in when the trial stops before it's done.)
+First trial completed (#503, #504, #505 merged). Ongoing self-editing
+workflow and multi-deployment rules live in [lyrica-project.md](lyrica-project.md).
