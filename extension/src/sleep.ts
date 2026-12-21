@@ -62,6 +62,8 @@ export type SleepEvent =
   | ({ type: "finished"; status: SleepRun["status"]; skipReason?: SkipReason } & Who);
 
 /** The wake phase's hidden memory: the old WAKE, which its instruction shows beside the lines written since. */
+/** How long a recall waits for its query's vector before searching by words alone, as in a conversation. */
+const EMBED_WAIT_MS = 8_000;
 const hideFromWake = (id: string): boolean => id === "wake";
 
 const SETTING = "sleep.mode";
@@ -479,6 +481,12 @@ export class Sleep {
             persona: () => this.o.persona.read(), profile: () => this.o.users.get(userId)!.profile,
             // The session reads the scope sleep gives it, and nothing is recalled for it: its instruction says what to read.
             memoryTools: "read", scope: () => scope, autoRecall: false,
+            // Recall by meaning, as in a conversation: the pool's Embeddings list. General sleep never sees a local-only
+            // thread's words (`keepOut`), so the queries it writes may go to a cloud embedder as its prompt may.
+            embed: async (text: string) => {
+              const { model, vectors } = await this.o.models.embed(call, [text], { query: true, timeoutMs: EMBED_WAIT_MS });
+              return vectors[0] ? { model, values: vectors[0] } : undefined;
+            },
             ...(phase === "dream" ? { reached: (ids: string[]) => { for (const id of ids) read.add(id); } } : {}), ...(hide ? { hide } : {}),
           }),
           sleepTools(phase, tools),
