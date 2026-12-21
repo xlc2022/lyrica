@@ -3062,6 +3062,12 @@ The list has two parts:
   can be undone. It asks only when that save fails, when the save does not
   include all of the work (the ignored files of `git clean -x`), or when
   the folder of git is not sure.
+- In the sandbox, deleting the thread's own build output (`node_modules`,
+  `dist`, test results) does not ask. The folder must be one that git
+  ignores and tracks nothing in, inside the folder of the thread. Such
+  output can be made again, so the rule "delete only what the agent
+  downloaded" holds. This was decided 2026-12-21, after cleanups left
+  several cards waiting (docs/workspace.md).
 - The permission card has a warning sentence and a third option, **Allow in
   this thread**. That exact command then no longer asks in that thread, and
   it still asks in all other threads.
