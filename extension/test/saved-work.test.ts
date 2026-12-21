@@ -110,6 +110,14 @@ describe("build output the thread made", () => {
     expect(await regenerable(t, ["dist"], [d])).toBe(false);
     symlinkSync(join(d, "build"), join(d, "linked"));
     expect(await regenerable(t, ["linked"], [d])).toBe(false);
+    // A build-output name that links to a folder git ignores: with a trailing slash, rm would empty that folder.
+    mkdirSync(join(d, "data", "keep"), { recursive: true });
+    writeFileSync(join(d, ".gitignore"), "node_modules\n/dist\nlinked\ndata/\n");
+    rmSync(join(d, "node_modules"), { recursive: true });
+    symlinkSync(join(d, "data"), join(d, "node_modules"));
+    expect(await regenerable(t, ["node_modules/"], [d])).toBe(false);
+    expect(await regenerable(t, ["node_modules//"], [d])).toBe(false);
+    expect(await regenerable(t, ["node_modules"], [d])).toBe(false);
     // Not in a git checkout at all: nothing says it is output.
     const plain = mkdtempSync(join(tmpdir(), "plain-"));
     dirs.push(plain);

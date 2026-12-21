@@ -908,10 +908,13 @@ export async function saveBeforeRemove(target: ExecutionTarget, dirs: string[], 
 export async function regenerable(target: ExecutionTarget, dirs: string[], roots: string[], bundles = SAVED_BUNDLES): Promise<boolean> {
   const inRoot = roots.map((r) => `${quote(r)}/?*`).join("|");
   const check = [
-    'p="$1"',
+    // Without its trailing slashes, so a link is seen as one: `rm -rf link/` empties the folder it points to.
+    'p="$1"; while [ "$p" != "${p%/}" ]; do p="${p%/}"; done',
     'if [ ! -e "$p" ] && [ ! -L "$p" ]; then [ -d "$(dirname -- "$p")" ] && echo OK; exit 0; fi',
     '[ -d "$p" ] && [ ! -L "$p" ] || exit 0',
-    'r="$(realpath -e -- "$p")" || exit 0',
+    // The real folder of that very name in its parent's real folder, so the checks below are on what goes.
+    'r="$(realpath -e -- "$(dirname -- "$p")")/$(basename -- "$p")" || exit 0',
+    '[ -d "$r" ] && [ ! -L "$r" ] || exit 0',
     `case "$r" in ${quote(bundles)}|${quote(bundles)}/*) exit 0;; ${inRoot}) ;; *) exit 0;; esac`,
     '[ ! -e "$r/.git" ] || exit 0',
     'cd -- "$(dirname -- "$r")" || exit 0',
