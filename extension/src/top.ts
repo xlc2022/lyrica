@@ -18,7 +18,7 @@ export const PROJECT_THREADS = "project-threads";
 export const REPOSITORIES = "repositories";
 
 /** Pi's own sections, which follow its options rather than ours (cwd too, but the top holds it: see createTopExtension). */
-const PI_SECTIONS = new Set(["preamble", "cwd", "project_context", "addendum", "rules", "docs"]);
+const PI_SECTIONS = new Set(["preamble", "cwd", "model", "project_context", "addendum", "rules", "docs"]);
 
 /** What each section or topic held when the agent was last told it, by a short hash: kept on the turn's messages, so a reopened session knows. */
 export type Told = Record<string, string | null>;

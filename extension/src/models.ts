@@ -159,11 +159,13 @@ export async function modelRuntimeFor(models: Models, ctx: CallContext, opts: {
     return [[endpoint.id, opts.onGpuWait ? waitingFetch(f, new URL(endpoint.baseUrl).origin, opts.onGpuWait) : f] as const];
   }));
   const offerings = new Map(allowed.flatMap(({ endpoint, offerings: list }) => list.map((o) => [`${endpoint.id}\u0000${o.modelId}`, { endpoint, offering: o }] as const)));
-  type Prepared = { provider: { streamSimple: ModelRuntime["streamSimple"] }; options: { sessionId?: string; signal?: AbortSignal; fetch?: typeof fetch; timeoutMs?: number; onPayload?: (payload: unknown, model: Model<Api>) => unknown } };
+  type Prepared = { provider: { streamSimple: ModelRuntime["streamSimple"] }; options: { sessionId?: string; signal?: AbortSignal; fetch?: typeof fetch; timeoutMs?: number; identity?: { attribution?: unknown; [k: string]: unknown }; onPayload?: (payload: unknown, model: Model<Api>) => unknown } };
   const r = runtime as unknown as { prepareRequest(model: Model<Api>, options?: object): Promise<Prepared> };
   const prepare = r.prepareRequest.bind(runtime);
   r.prepareRequest = async (model, options) => {
     const prepared = await prepare(model, options);
+    // Don't tag Lyrica's requests as Pi's (HTTP-Referer: pi.dev, X-OpenRouter-Title, etc.).
+    if (prepared.options.identity?.attribution) prepared.options.identity = { ...prepared.options.identity, attribution: undefined };
     const f = fetches.get(model.provider);
     // Pi gives up when no answer has started in 5 minutes. A host's request may wait 15 for the GPU (loading a very
     // large model) and then read a long prompt before it answers, so it waits longer.

@@ -86,9 +86,8 @@ export async function openThreadSession(o: ThreadSessionOptions): Promise<Thread
   const { ref: chat, model } = piModelFor(runtime, o.models, task, thread.call, o.models.resolve(task, thread.call, {}, { evenIfDown: true }));
   // Pi's compaction reserve and kept tail follow the window of the model as it is when compaction runs
   // (prepareRequest keeps it current), and the agent's two lines follow that edge (linesFor).
-  // Pi's install telemetry off: it also tags every OpenRouter request as Pi's (HTTP-Referer pi.dev, X-OpenRouter-Title).
   // Cache warming off: since Pi 1.6 it replays the last request between turns, a model call with no call record.
-  const settingsManager = SettingsManager.inMemory({ enableInstallTelemetry: false, cacheWarming: "off", ...o.settings });
+  const settingsManager = SettingsManager.inMemory({ cacheWarming: "off", ...o.settings });
   const set = o.settings?.compaction;
   const sm = settingsManager as unknown as { getCompactionTokenSetting(field: "reserveTokens" | "keepRecentTokens", model?: { provider: string; id: string; contextWindow?: number }): number };
   const setting = sm.getCompactionTokenSetting.bind(settingsManager);
@@ -98,10 +97,21 @@ export async function openThreadSession(o: ThreadSessionOptions): Promise<Thread
     if (theirs || !model?.contextWindow) return setting(field, model);
     return (field === "reserveTokens" ? reserveFor : keepRecentFor)(model.contextWindow);
   };
+  // Pi's <model> section names the model's provider; override it after top.ts with the endpoint's name rather than its UUID
+  // (Pi overwrites options.model after before_agent_start, whereas sections.model overrides renderModel).
+  const modelPromptName: ExtensionFactory = (pi) => {
+    pi.on("before_agent_start", (event, ctx) => {
+      const m = ctx.model;
+      const ep = m && o.models.endpoint(thread.user.id, m.provider);
+      if (!ep) return;
+      const details = m.name === m.id ? `provider: ${ep.name}` : `id: ${m.id}, provider: ${ep.name}`;
+      (event.systemPromptOptions.sections ??= {}).model = `You are powered by the model ${m.name} (${details}).`;
+    });
+  };
   const loader = new DefaultResourceLoader({
     cwd: o.cwd, agentDir: o.cwd, settingsManager,
     noContextFiles: true, noSkills: true, noExtensions: true, noPromptTemplates: true, noThemes: true,
-    extensionFactories: [createTurnToolsExtension(), createRepairExtension(), ...o.extensions, ...(o.onLiveCall ? [createLiveCallExtension(new LiveCallMeter(o.onLiveCall))] : []), createOutsideExtension(), claudePlanSessionEvents],
+    extensionFactories: [createTurnToolsExtension(), createRepairExtension(), ...o.extensions, ...(o.onLiveCall ? [createLiveCallExtension(new LiveCallMeter(o.onLiveCall))] : []), createOutsideExtension(), modelPromptName, claudePlanSessionEvents],
   });
   await loader.reload();
   const { session } = await createAgentSession({

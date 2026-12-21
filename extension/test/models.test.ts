@@ -98,6 +98,22 @@ describe("the model runtime", () => {
     expect(s.local.requests.length).toBeGreaterThan(0);
   });
 
+  it("names the model with the endpoint's name rather than its UUID in Pi's model section", async () => {
+    const s = await setup();
+    const { session, dispose } = await s.open(s.thread("private"));
+    try {
+      await session.prompt("hello");
+      await session.prompt("still there?");
+    } finally {
+      dispose();
+    }
+    const system = (i: number) => JSON.stringify(s.local.requests[i]!.messages.filter((m) => m.role === "system"));
+    expect(system(0)).toContain(`<model>\\nYou are powered by the model qwen3.8-27b (provider: ${s.gpu.name}).\\n</model>`);
+    expect(system(0)).not.toContain(s.gpu.id);
+    expect(system(1)).toBe(system(0));
+    expect(JSON.stringify(s.local.requests[1]!.messages)).not.toContain("<model> no longer applies");
+  });
+
   it("keeps compaction and retries on the local endpoint", async () => {
     const s = await setup();
     const t = s.thread("private");
