@@ -1,6 +1,5 @@
-import type { Db } from "./db.ts";
 import type { Pool } from "./types.ts";
-import type { Users } from "./users.ts";
+import type { UserDb, Users } from "./users.ts";
 
 // Delegation's settings and run records, in the user's user.db. No text from a
 // conversation is stored here: a run's task and result live in its thread.
@@ -115,7 +114,7 @@ const toRecord = (r: RunRow): SubagentRecord => ({
   ...(r.offering ? { offeringId: r.offering } : {}),
 });
 
-/** One user's roles, workflows and subagent runs. Opens user.db per call, so the user must be unlocked. */
+/** One user's roles, workflows and subagent runs. In their user.db (Users.userDb), so the user must be unlocked. */
 export class DelegationStore {
   constructor(private readonly users: Users) {}
 
@@ -230,12 +229,7 @@ export class DelegationStore {
       .run({ pool, t: JSON.stringify(threads) }));
   }
 
-  private db<T>(userId: string, fn: (db: Db) => T): T {
-    const db = this.users.openUserDb(userId);
-    try {
-      return fn(db);
-    } finally {
-      db.close();
-    }
+  private db<T>(userId: string, fn: (db: UserDb) => T): T {
+    return fn(this.users.userDb(userId));
   }
 }

@@ -17,7 +17,7 @@ import { checkLoras, DEFAULT_THINKING, TASK_NAMES, TASKS, THINKING_LEVELS, type 
 const LORAS_KEY = "thread.loras.";
 const ABLATE_KEY = "thread.ablate.";
 import { selfName } from "../persona.ts";
-import { Forbidden, type User, type Users } from "../users.ts";
+import { Forbidden, type User, type Users, type UserDb } from "../users.ts";
 import { addressesOutside, discoverModels, llamaServerModel, type LlamaServerModel, modelDefaults, lmStudioLoad, lmStudioModel, lmStudioModels, probeUrl, type DiscoveredModel, type ModelDefaults, type ModelIdentity, type ModelPrice } from "./http.ts";
 import { hostError, hostFetch, HostRefused, hostOrigin, listIn, lyricaIdentity, pair } from "./host.ts";
 import { baseName } from "./identity.ts";
@@ -634,9 +634,10 @@ const toEndpoint = (r: EndpointRow, shared: boolean, now = Date.now()): Endpoint
   };
 };
 const toOffering = (r: OfferingRow, now = Date.now()): Offering => {
-  const caps: Capabilities & { displayName?: string; digest?: string; identity?: ModelIdentity; downloaded?: boolean; size?: number; recipe?: string; mask?: boolean; references?: number; loras?: string[]; extend?: boolean; upscalesClips?: boolean; longestSeconds?: number; sound?: boolean; useFor?: Offering["useFor"]; chatLoras?: Offering["chatLoras"]; separate?: boolean; servedContext?: number; servedParallel?: number; opensThinking?: boolean; alwaysThinks?: boolean; levelNames?: Offering["levelNames"]; lmStudio?: boolean; llamaServer?: boolean; server?: string; price?: ModelPrice; retiresAt?: string; maxOutput?: number; anthropicAdaptive?: true; disabled?: boolean } = { ...JSON.parse(r.found), ...JSON.parse(r.hand) };
+  const found = JSON.parse(r.found) as { servedContext?: number };
+  const caps: Capabilities & { displayName?: string; digest?: string; identity?: ModelIdentity; downloaded?: boolean; size?: number; recipe?: string; mask?: boolean; references?: number; loras?: string[]; extend?: boolean; upscalesClips?: boolean; longestSeconds?: number; sound?: boolean; useFor?: Offering["useFor"]; chatLoras?: Offering["chatLoras"]; separate?: boolean; servedContext?: number; servedParallel?: number; opensThinking?: boolean; alwaysThinks?: boolean; levelNames?: Offering["levelNames"]; lmStudio?: boolean; llamaServer?: boolean; server?: string; price?: ModelPrice; retiresAt?: string; maxOutput?: number; anthropicAdaptive?: true; disabled?: boolean } = { ...found, ...JSON.parse(r.hand) };
   // A host's serving settings decide its context window, over one set by hand and one discovered.
-  const served = (JSON.parse(r.found) as { servedContext?: number }).servedContext;
+  const served = found.servedContext;
   if (served) caps.contextWindow = served;
   const gone = !!r.missing_since && now - Date.parse(r.missing_since) >= GONE_DAYS * DAY;
   return {
@@ -756,7 +757,7 @@ export class Models {
     return ep;
   }
 
-  private checkNewEndpoint(db: Db, name: string): void {
+  private checkNewEndpoint(db: UserDb, name: string): void {
     if (db.prepare("SELECT 1 FROM endpoints WHERE name = ?").get(name)) throw new Error(`endpoint ${name} already exists`);
   }
 
@@ -1012,7 +1013,7 @@ export class Models {
     const byId = new Map<string, { label: string; displayName: string }>();
     const byLabel = new Map<string, string>();
     const byModel = new Map<string, string>();
-    const read = (db: Db, shared: boolean) => {
+    const read = (db: UserDb, shared: boolean) => {
       const rows = db.prepare(`SELECT o.id, o.model, o.endpoint, e.name,
           coalesce(json_extract(o.hand, '$.displayName'), json_extract(o.found, '$.displayName')) AS displayName
         FROM offerings o JOIN endpoints e ON e.id = o.endpoint
@@ -1395,7 +1396,7 @@ export class Models {
 
   /** The hub tokens this user can use, as the last four characters only: their own, and a shared one an administrator saved. */
   hubTokens(userId: string): { hub: Hub; shared: boolean; last4: string }[] {
-    const read = (db: Db, shared: boolean) => (db.prepare("SELECT hub, token FROM hub_tokens ORDER BY hub").all() as { hub: Hub; token: string }[])
+    const read = (db: UserDb, shared: boolean) => (db.prepare("SELECT hub, token FROM hub_tokens ORDER BY hub").all() as { hub: Hub; token: string }[])
       .map((r) => ({ hub: r.hub, shared, last4: r.token.slice(-4) }));
     return [...this.withUser(userId, (db) => read(db, false)), ...read(this.self(), true)];
   }
@@ -1807,7 +1808,7 @@ export class Models {
     if (!m) return;
     const served = m.instances[0]?.context;
     const parallel = m.instances[0]?.parallel;
-    const update = (db: Db) => {
+    const update = (db: UserDb) => {
       const row = db.prepare("SELECT found FROM offerings WHERE id = ?").get(offeringId) as { found: string } | undefined;
       const found = row && JSON.parse(row.found) as DiscoveredModel;
       if (!found) return;
@@ -1957,7 +1958,7 @@ export class Models {
   } {
     const o = this.offering(userId, offeringId);
     if (!o) throw new NoModel(`no model ${offeringId}`);
-    const read = (db: Db) => {
+    const read = (db: UserDb) => {
       const row = db.prepare("SELECT settings FROM offering_settings WHERE offering = ?").get(offeringId) as { settings: string } | undefined;
       return row ? (JSON.parse(row.settings) as AnswerSettings & { ablate?: boolean }) : {};
     };
@@ -1999,7 +2000,7 @@ export class Models {
     }
     if (scope === "shared" && !o.endpoint.shared) throw new Error("only a shared model has shared settings");
     if (scope === "shared" && !this.users.get(actor.id)?.admin) throw new Forbidden("only an administrator can change a shared model's settings");
-    const apply = (db: Db) => {
+    const apply = (db: UserDb) => {
       const row = db.prepare("SELECT settings FROM offering_settings WHERE offering = ?").get(offeringId) as { settings: string } | undefined;
       const next: Record<string, unknown> = row ? JSON.parse(row.settings) : {};
       for (const [k, v] of Object.entries(checked)) if (v === null) delete next[k]; else next[k] = v;
@@ -2486,7 +2487,7 @@ export class Models {
    */
   prune(now = Date.now()): void {
     const self = this.self();
-    const gone = (db: Db) => (db.prepare("SELECT * FROM offerings WHERE missing_since IS NOT NULL").all() as OfferingRow[]).filter((r) => toOffering(r, now).status === "gone");
+    const gone = (db: UserDb) => (db.prepare("SELECT * FROM offerings WHERE missing_since IS NOT NULL").all() as OfferingRow[]).filter((r) => toOffering(r, now).status === "gone");
     const expired = gone(self).filter((r) => now - Date.parse(r.missing_since!) >= (GONE_DAYS + SHARED_GONE_DAYS) * DAY).map((r) => r.id);
     if (expired.length) this.retireShared(() => expired.map((id) => [id, null]), (db) => { for (const id of expired) db.prepare("DELETE FROM offerings WHERE id = ?").run(id); });
     const allIndexed = this.users.all().every((u) => self.prepare("SELECT 1 FROM shared_refs_indexed WHERE user = ?").get(u.id));
@@ -2715,13 +2716,13 @@ export class Models {
     return { id: r.id, name: r.name, scope: r.scope, builtin: r.builtin, entries: this.readTable(r.entries), updatedAt: r.updated_at };
   }
 
-  private presetRow(db: Db, id: string): Preset | undefined {
+  private presetRow(db: UserDb, id: string): Preset | undefined {
     const r = db.prepare("SELECT id, name, scope, builtin, entries, updated_at FROM model_presets WHERE id = ?").get(id) as PresetRow | undefined;
     return r && this.toPreset(r);
   }
 
   /** A column's followed preset (or null), the preset a Custom column came from (or null), and its effective table. */
-  private readColumn(db: Db, column: Column): { preset: Preset | null; fromPreset: Preset | null; entries: Profiles } {
+  private readColumn(db: UserDb, column: Column): { preset: Preset | null; fromPreset: Preset | null; entries: Profiles } {
     const r = db.prepare("SELECT preset, from_preset, entries FROM model_columns WHERE column = ?").get(column) as { preset: string | null; from_preset: string | null; entries: string } | undefined;
     const preset = r?.preset ? this.presetRow(db, r.preset) ?? null : null;
     const fromPreset = r?.from_preset ? this.presetRow(db, r.from_preset) ?? null : null;
@@ -4007,7 +4008,7 @@ export class Models {
 
   private catalog(userId: string): Catalog {
     const now = Date.now();
-    const read = (db: Db, shared: boolean) => ({
+    const read = (db: UserDb, shared: boolean) => ({
       endpoints: (db.prepare("SELECT * FROM endpoints ORDER BY name").all() as EndpointRow[]).map((r) => toEndpoint(r, shared, now)),
       offerings: (db.prepare("SELECT * FROM offerings ORDER BY model").all() as OfferingRow[]).map((r) => toOffering(r, now)),
     });
@@ -4089,20 +4090,16 @@ export class Models {
 
   private self(): Db { return this.keyring.self(); }
 
-  private withUser<T>(userId: string, fn: (db: Db) => T): T {
+  private withUser<T>(userId: string, fn: (db: UserDb) => T): T {
     const self = this.self();
-    const db = this.users.openUserDb(userId);
-    try {
-      this.sync(userId, db, self);
-      if (!this.ready.has(userId)) { this.index(userId, db); this.ready.add(userId); }
-      return fn(db);
-    } finally {
-      db.close();
-    }
+    const db = this.users.userDb(userId);
+    this.sync(userId, db, self);
+    if (!this.ready.has(userId)) { this.index(userId, db); this.ready.add(userId); }
+    return fn(db);
   }
 
   /** Applies the shared redirects this user hasn't applied yet, then drops redirects nobody still needs. */
-  private sync(userId: string, db: Db, self: Db): void {
+  private sync(userId: string, db: UserDb, self: Db): void {
     const pending = self.prepare("SELECT r.from_id, r.label FROM redirect_pending p JOIN offering_redirects r ON r.from_id = p.from_id WHERE p.user = ?")
       .all(userId) as { from_id: string; label: string }[];
     if (!pending.length) return;
@@ -4120,7 +4117,7 @@ export class Models {
   }
 
   /** Records which shared models this user's lists name: shared offerings and redirected IDs only. */
-  private index(userId: string, db: Db): void {
+  private index(userId: string, db: UserDb): void {
     const self = this.self();
     const shared = new Set((self.prepare("SELECT id FROM offerings UNION SELECT from_id FROM offering_redirects").all() as { id: string }[]).map((r) => r.id));
     const refs = [...collectRefs(db).keys()].filter((id) => shared.has(id));
@@ -4140,7 +4137,7 @@ export class Models {
   }
 
   /** A model's label as stored in `db`, with `prefix` (`shared.` for self.db). */
-  private labelIn(db: Db, id: string, prefix = SHARED): string | undefined {
+  private labelIn(db: UserDb, id: string, prefix = SHARED): string | undefined {
     const o = db.prepare("SELECT e.name, o.model FROM offerings o JOIN endpoints e ON e.id = o.endpoint WHERE o.id = ?").get(id) as { name: string; model: string } | undefined;
     return o && `${prefix}${o.name}/${o.model}`;
   }
@@ -4152,7 +4149,7 @@ export class Models {
    * at once and wait for each user, who rewrites their lists at their next
    * open.
    */
-  private retire(actor: User, shared: boolean, pairs: (db: Db) => [string, string | null][], change: (db: Db) => void): void {
+  private retire(actor: User, shared: boolean, pairs: (db: UserDb) => [string, string | null][], change: (db: UserDb) => void): void {
     if (shared) {
       if (!this.users.get(actor.id)?.admin) throw new Forbidden("only an administrator can change shared endpoints");
       this.retireShared(pairs, change);
@@ -4170,7 +4167,7 @@ export class Models {
   }
 
   /** The shared half of retire: redirects every user's lists catch up with. */
-  private retireShared(pairs: (db: Db) => [string, string | null][], change: (db: Db) => void): void {
+  private retireShared(pairs: (db: UserDb) => [string, string | null][], change: (db: UserDb) => void): void {
     const self = this.self();
     const users = this.users.all();
     self.transaction(() => {
@@ -4189,7 +4186,7 @@ export class Models {
   }
 
   /** Shared endpoints change only with an administrator; own endpoints, only as their user. */
-  private write(actor: User, endpointId: string, fn: (db: Db) => void): void {
+  private write(actor: User, endpointId: string, fn: (db: UserDb) => void): void {
     if (this.isShared(endpointId)) {
       if (!this.users.get(actor.id)?.admin) throw new Forbidden("only an administrator can change shared endpoints");
       return fn(this.self());
@@ -4200,7 +4197,7 @@ export class Models {
     });
   }
 
-  private place(actor: User, shared: boolean, fn: (db: Db) => void): void {
+  private place(actor: User, shared: boolean, fn: (db: UserDb) => void): void {
     if (!shared) return this.withUser(actor.id, fn);
     if (!this.users.get(actor.id)?.admin) throw new Forbidden("only an administrator can change shared endpoints");
     fn(this.self());
