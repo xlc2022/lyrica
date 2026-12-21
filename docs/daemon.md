@@ -299,7 +299,12 @@ Each active thread is one Pi session from `openThreadSession`, with
     a turn with tool calls this reads a little high.
 - **Context status line.** Each turn's context message carries one line of
   numbers in `<context>`, such as
-  `Context 64% of 32k · 6.6k free · 38 tok/s · 2.1k tok/s prompt`. Free is
+  `Context 64% of 32k · 6.6k free · 38 tok/s · 2.1k tok/s prompt · 3.4M tokens used in this thread`.
+  The tokens are what the thread's Tokens popover counts. A session's first
+  turn (a new thread, or one whose idle session closed) has no measurement,
+  so its line is only the tokens, when there are any. The line is taken as
+  the turn starts; for the count at a later moment, each sandbox command
+  has it in `LYRICA_TOKENS_USED` (docs/workspace.md). Free is
   what's left before Pi's own compaction. A second line tells the agent to finish
   the step, save what matters and compact with a summary, then to compact
   now. They follow Pi's edge (100% − reserve): "compact now" 2 points before

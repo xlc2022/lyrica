@@ -211,7 +211,8 @@ describe("skills gain a scope", () => {
     expect(skills.byCall("call-1")?.project).toBeUndefined();
     // The new key lets a project skill share the name with the universal one.
     db.prepare("INSERT INTO threads (id, interface, project, created_at) VALUES ('web/p1', 'web', 1, '2026-01-01')").run();
-    skills.propose({ name: "release", description: "Project way.", body: "Do it here." }, "web/p1", "call-2", "web/p1");
+    // The thread whose draft waits revises it, now in a project (another thread's draft of that name is refused).
+    skills.propose({ name: "release", description: "Project way.", body: "Do it here." }, "web/t1", "call-2", "web/p1");
     skills.approve("release", "project");
     expect(skills.read("release", "web/p1")?.body).toBe("Do it here.");
     expect(skills.read("release")?.body).toBe("Tag it.");

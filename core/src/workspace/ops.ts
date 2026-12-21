@@ -28,6 +28,11 @@ export interface ToolOps {
       signal?: AbortSignal;
       timeout?: number;
       env?: NodeJS.ProcessEnv;
+      /**
+       * Variables set for this command inside the sandbox, such as `LYRICA_TOKENS_USED`. Pi's `env` is lyricad's own
+       * environment and never reaches a command; only these do. Machines ignore them.
+       */
+      vars?: Record<string, string>;
       /** What the command reads on its standard input, then end of input: a secret from a card (machines only). Without it, nothing is written. */
       stdin?: Buffer;
       /**

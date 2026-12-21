@@ -173,7 +173,9 @@ export function prepareLine(r: ContextReport): string | undefined {
 /** The status line and any preparation line, for the turn's context. */
 export function contextLines(meter: ContextMeter): string {
   const r = meter.report();
-  if (!r) return "";
+  // A session's first turn has no measurement yet (a new thread, or one whose idle session closed), but the thread's
+  // tokens are stored: the agent still hears them.
+  if (!r) { const spent = meter.spent?.(); return spent ? `${tokens(spent)} tokens used in this thread` : ""; }
   return [statusLine(r, meter.spent?.()), prepareLine(r)].filter(Boolean).join("\n");
 }
 
