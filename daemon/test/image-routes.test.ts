@@ -222,11 +222,9 @@ describe("image routes (principles 1 and 2)", () => {
         expect(models.offering(rt.ada.id, offering.id)!.offering).toMatchObject({ useFor: "quality", image: false, edit: true });
         expect((await call("PATCH", path, rt.ada.id, { useFor: "slow" })).status).toBe(400);
         expect((await call("PATCH", path, rt.ada.id, { useFor: true })).status).toBe(400);
-        const db = shared ? d.keyring.self() : d.services!.users.openUserDb(rt.ada.id);
-        try {
-          const row = db.prepare("SELECT hand FROM offerings WHERE id = ?").get(offering.id) as { hand: string };
-          expect(JSON.parse(row.hand)).toMatchObject({ useFor: "quality", image: false, edit: true });
-        } finally { if (!shared) db.close(); }
+        const db = shared ? d.keyring.self() : d.services!.users.userDb(rt.ada.id);
+        const row = db.prepare("SELECT hand FROM offerings WHERE id = ?").get(offering.id) as { hand: string };
+        expect(JSON.parse(row.hand)).toMatchObject({ useFor: "quality", image: false, edit: true });
         expect((await call("PATCH", path, rt.ada.id, { useFor: null })).status).toBe(200);
         expect(models.offering(rt.ada.id, offering.id)!.offering.useFor).toBeUndefined();
       }
