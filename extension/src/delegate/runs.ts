@@ -3,7 +3,7 @@ import { EventEmitter } from "node:events";
 import { posix } from "node:path";
 import type { AgentSession, ExtensionFactory, SessionEntry } from "@earendil-works/pi-coding-agent";
 import {
-  DelegationStore, isRestricted, sandboxHas, sandboxTools, LIVE_STATUSES, claudePlanModel, isClaudeModel, latestPersonWords, matchModel, namedOutright, renderThreadMentions, originalLabel, sameModelName, singledOut, unmatched,
+  DelegationStore, MACHINE_USE, isRestricted, sandboxHas, sandboxTools, LIVE_STATUSES, claudePlanModel, isClaudeModel, latestPersonWords, matchModel, namedOutright, renderThreadMentions, originalLabel, sameModelName, singledOut, unmatched,
   type CallContext, type CouncilSpec, type Grant, type LoopSpec, type Memory, type ModelRef, type Models, type Pool, type PoolStore, type Role,
   type ExecutionTarget, type Step, type SubagentRecord, type SubagentStatus, type Tier, type Usage, type User, type Users, type Workflow, type WorkflowSpec, type Workspace,
 } from "@lyrica/core";
@@ -1153,7 +1153,10 @@ export class Delegation {
         }
         // An MCP tool the person allowed in a thread it works for runs without asking here too: their yes was for that tool there.
         const allowedAbove = (server: string, tool: string) => above.some((id) => workspace.settings(parent.user.id).toolAllowedInThread(id, server, tool));
+        // So does a machine the person allowed in a thread it works for: its first call there asks no second time.
+        const machineAbove = (machine: string) => above.some((id) => workspace.settings(parent.user.id).allowedInThread(id).some((a) => a.machine === machine && a.command === MACHINE_USE));
         extensions.push(createWorkspaceExtension({ ...tools,
+          allowedInThread: (machine, command) => !!tools.allowedInThread?.(machine, command) || (command === MACHINE_USE && machineAbove(machine)),
           toolAllowedInThread: (server, tool) => !!tools.toolAllowedInThread?.(server, tool) || allowedAbove(server, tool),
           approve: (r) => this.approve(sub!, r) }), createSyntaxExtension({ target: (m) => tools.target(m) }));
         // A coder works in its parent's checkouts or its own worktrees, under their repositories' own instructions.

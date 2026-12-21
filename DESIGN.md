@@ -3080,6 +3080,13 @@ The list has two parts:
   turn ran in a different location (the sandbox or a different machine).
   This applies in all modes. Thus output from one location cannot steer the
   agent to a different location without a notice.
+- **The sandbox comes first.** The first call of a thread on a machine
+  asks in all modes, Bypass permissions included, until the person selects
+  **Allow in this thread** for that machine. Thus a granted machine is
+  available but not used without a request. A call that names a machine
+  that the thread does not have is refused, and the refusal names the
+  machines of the thread (decided 2026-12-21, after a thread tried a machine
+  that it did not have and a parent used one that nobody asked for).
 - **A floor that no mode removes** applies to `write` and `edit` on a
   machine. The harness refuses `~/.ssh/`, `/etc/ssh/` and `/etc/sudoers*`
   before any approval card.
