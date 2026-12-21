@@ -106,6 +106,8 @@ export interface LyricaOptions {
   embed?: MemoryContext["embed"];
   /** How much each recall hit is about the message, from the Reranking model; absent or failing means recall shows its hits as found. */
   rerank?: MemoryContext["rerank"];
+  /** Whether a Reranking model is set now; without one, automatic recall doesn't ask `rerank`. Always, when not given. */
+  hasReranker?: () => boolean;
   /**
    * Skills (DESIGN.md, "Skills"): the index for this turn, a library skill's body for read_memory s:<name>, and,
    * where the agent may save one, save_skill.
@@ -199,7 +201,7 @@ export function createLyricaExtension(thread: ThreadContext, opts: LyricaOptions
       }
       // A thread with a repository gets the coding context from its first turn; lyricad decides, never the model.
       const code = await opts.repository?.() ?? false;
-      const memory = await memorySections(view, startText(event), { ...who(), rerank: opts.rerank, recallBudget: (opts.budgets ?? DEFAULT_BUDGETS).recall, recall: opts.autoRecall !== false && firstMessage(event, ctx.sessionManager?.getBranch() ?? []) });
+      const memory = await memorySections(view, startText(event), { ...who(), rerank: opts.hasReranker?.() === false ? undefined : opts.rerank, recallBudget: (opts.budgets ?? DEFAULT_BUDGETS).recall, recall: opts.autoRecall !== false && firstMessage(event, ctx.sessionManager?.getBranch() ?? []) });
       for (const name of opts.omit ?? []) memory[name] = undefined;
       // An unlogged thread isn't offered remember at all.
       if (opts.memoryTools !== "read") setToolsOff(pi, ctx, "unlogged", memory.notice ? ["remember", ...(saving ? ["save_skill"] : [])] : []);

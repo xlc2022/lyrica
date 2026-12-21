@@ -458,6 +458,40 @@ describe("sleep's changes", () => {
     view.close();
   });
 
+  it("undoes nights one after another, a dream's night too, and finds lines by the page title put back", async () => {
+    const { memory, ada, me } = await setup();
+    const view = memory.openThreadView(ada.id, "general");
+    const own = view.own;
+    const a = said(own, "the roof leaks");
+    const first = remember(view, a, "House", "The roof leaks");
+    const night = (fn: (run: string) => void) => {
+      const run = own.startSleepRun("manual", new Date().toISOString());
+      fn(run);
+      own.updateSleepRun(run, { status: "complete", phases: { tidy: { thread: "t", done: true } }, finished: true });
+      return run;
+    };
+    const one = night((run) => own.addLine("p:house", "The gutter is loose", { author: "sleep", sources: [a.entry], run }));
+    const two = night((run) => { own.editPage("p:house", { title: "Home" }, "sleep", run); own.addJournal("I dreamt of a dry roof.", "sleep", ["p:house"]); });
+    const owner = memory.openOwnerView(ada.id);
+    owner.general.undoSleepRun(two, me);
+    // The night before it can be undone in turn: its own dream going is no deletion by the user.
+    expect(owner.general.sleepUndoBlock(one)).toBeUndefined();
+    // Its lines are found by the title they are under again, and no longer by the night's.
+    expect(owner.general.get("p:house")).toMatchObject({ title: "House" });
+    expect(ids(owner.general.search("Home", { kinds: ["line"] }))).toEqual([]);
+    expect(ids(owner.general.search("House", { kinds: ["line"] }))).toContain(first);
+    owner.general.undoSleepRun(one, me);
+    expect(owner.general.get("p:house")!.text).toBe("- The roof leaks");
+    // A page's title or summary changed by a person after the night stops its undo, as a line's change does.
+    const three = night((run) => own.editPage("p:house", { summary: "The house and its roof" }, "sleep", run));
+    // A moment later: times are kept to the millisecond.
+    await new Promise((r) => setTimeout(r, 5));
+    owner.general.editPage("p:house", { summary: "My house" }, me);
+    expect(owner.general.sleepUndoBlock(three)).toMatch(/p:house changed after that night/);
+    owner.close();
+    view.close();
+  });
+
   it("shows Tidy a night's changed pages whole only while they fit its prompt, and names the others to read", async () => {
     const { memory, ada } = await setup();
     const view = memory.openThreadView(ada.id, "general");
