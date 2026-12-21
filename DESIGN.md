@@ -3295,7 +3295,7 @@ Claude plan. But it lets a person run the unmodified `claude` program on
 their own plan. Thus a Claude plan endpoint is a chat model whose calls
 each run that program, and the program holds its own sign-in.
 
-Decided 2026-12-04 (docs/briefs/claude-plan-model.md). This replaced Claude
+Decided 2026-12-04. This replaced Claude
 Code in the sandbox and the `claude` delegate role.
 
 - **A model, not a tool that the agent runs.** Claude Code only answers,

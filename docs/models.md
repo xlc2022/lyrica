@@ -2397,7 +2397,7 @@ Claude subscription of the person can serve the chats of the agent, and
 The code is in `extension/src/claude-plan/`, a fork of
 [pi-claude-bridge](https://github.com/elidickinson/pi-claude-bridge) 0.13.2
 (MIT; its licence is adjacent to it), and in `claudePlanProvider` in
-`plans.ts`. The brief is docs/briefs/claude-plan-model.md.
+`plans.ts`.
 
 #### Claude Code only answers
 

@@ -1,10 +1,11 @@
 # Brief: Headless Koharu, a headless image translator on the model host
 
-**Status:** Building. The host service, its wiring, the image tool's `read`
-and `translate`, and the Image translation pickers are on the branch; the
-UI (mockup approved by the operator) is partly built; the first image is
-not yet built on a GPU machine. Renamed from "Lettering" at the
-operator's request: users see **Headless Koharu**, the code says `koharu`.
+**Status:** Iterating on GPU runs. The host service, its wiring, the image
+tool's `read` and `translate`, the UI, and the initial picture-lettering
+fixes are merged (#1386–#1398); awaiting the next Lunasa GPU run for the
+remaining lit-sign smudges and follow-ups (see Handoff). Renamed from
+"Lettering" at the operator's request: users see **Headless Koharu**, the
+code says `koharu`.
 
 **Thread:** "Build a headless image translator from Koharu". **Branch:**
 `claude/project-thread-86kq2m`. **Model:** Opus. Needs PR review (the host,

@@ -1,8 +1,8 @@
 # Handoff: the PR review thread
 
-**Status:** Handoff note for a fresh PR review session (AGENTS.md, PR
-review restarts past about 100k tokens). Rewritten 2026-10-19 11:05Z at main
-0c16f6e. Session ids and routine ids live in the project's team memory,
+**Status:** Handoff note for a fresh PR review session (docs/workflow.md, PR
+review restarts past about 100k tokens). Refreshed 2026-12-21 at main
+02fae1d. Session ids and routine ids live in the project's team memory,
 not here.
 
 ## The role
@@ -51,18 +51,15 @@ docs/workflow.md is the rule; read it first. In short:
 - If a PR commits a `node_modules` symlink, a checkout replaces the real
   one; test from a `git worktree` in the scratchpad instead.
 
-## State at handoff (2026-10-19; refresh at the next restart)
+## State at handoff (2026-12-21; refresh at the next restart)
 
-Nothing is waiting on this thread. Verified today and merged by their
-threads: #352 (code mode, removed 2026-12-14 by #1529), #355, #359, #360, #361, #362, #364, #365 and
-#367. #357 (host Update in the contracts, web and daemon docs) came from
-the 10-19 drift check and merged here. #366 (question card, web-side)
-merged later without review here.
+Schema steps (`FLOOR` and `STEPS` in `core/src/migrations.ts`):
 
-Schema steps (2026-10-29): user.db's next step is 19, pool.db's next is
-12 and self.db's next is 4 (check `STEPS` in core/src/migrations.ts).
+- `self.db`: floor 5, current 5 (next step: 6)
+- `user.db`: floor 31, current 31 (next step: 32)
+- `pool.db`: floor 25, current 26 (next step: 27)
 
-Patterns worth checking on every agent-loop PR, from today's findings:
+Patterns worth checking on every agent-loop PR:
 
 - A value Pi reads once when a session opens (compaction settings, model
   windows) goes stale when something changes mid-thread; #362 needed its
@@ -70,18 +67,18 @@ Patterns worth checking on every agent-loop PR, from today's findings:
 - A default window or reply cap that grows can push `max_tokens` past
   what a server serves; #365 needed vLLM's `max_model_len` read.
 - Always-on prompt lines count against the window-edge budget: run
-  daemon/test/context.test.ts whenever guidance text changes.
+  `daemon/test/context.test.ts` whenever guidance text changes.
 
 ## Known open points
 
 - #343's LM Studio REST shapes were checked against a fake; a real
-  reload check passed on the test machine on 10-19, but whether a load
+  reload check passed on the test machine, but whether a load
   with only `context_length` keeps LM Studio's other saved load settings
   is still unchecked.
 - #359: a change to general's page about the user wakes a full private
   sleep run even with no private activity. Accepted for now; the owner
   was told. If it proves noisy, run only consolidation for that reason.
 - E2E flakes on main: treat a red e2e on a PR that doesn't touch the web
-  as evidence to check, not a blocker by itself. #364 split web.spec.ts
-  into web-admin, web-chat and web-projects specs, so old line numbers no
-  longer apply.
+  as evidence to check, not a blocker by itself. The web e2e suite runs as
+  five specs (`web-chat`, `web-messages`, `web-workspace`, `web-projects`,
+  `web-admin`) plus `setup.spec.ts` (AGENTS.md, Checks; docs/ci.md).
