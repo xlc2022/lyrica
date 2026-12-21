@@ -4967,7 +4967,7 @@ test("the model host deletes a model after confirmation, downloaded or not, with
   await more("served").click();
   await expect(remove).toBeDisabled();
   await page.keyboard.press("Escape");
-  const atlas = more("Atlas.Q4-00001-of-00002");
+  const atlas = more("Atlas · Q4");
   await atlas.click();
   await remove.click();
   const dialog = page.getByRole("dialog");
@@ -4992,7 +4992,7 @@ test("the model host deletes a model after confirmation, downloaded or not, with
     if (process.env.SCREENSHOTS) await page.screenshot({ path: `${process.env.SCREENSHOTS}/host-progress-${page.viewportSize()!.width}.png`, scale: "css" });
   } finally { release(); }
   await expect(progress).toHaveCount(0);
-  await expect(page.getByText("Atlas.Q4-00001-of-00002", { exact: true })).toHaveCount(0);
+  await expect(page.getByText("Atlas · Q4", { exact: true })).toHaveCount(0);
   // One Lyrica didn't download: the person asked, so it goes too.
   await more("manual").click();
   await remove.click();
