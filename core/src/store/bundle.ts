@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import type { Pool } from "../types.ts";
+import type { Pool } from "../types/index.ts";
 import { cleanSteps, type ThreadStep } from "../threads.ts";
 import type { BundledArtifact } from "./artifacts.ts";
 import type { OwnerView } from "./memory.ts";

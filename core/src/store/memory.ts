@@ -4,7 +4,7 @@ import { openEncrypted, type Db } from "../db.ts";
 import type { Keyring } from "../keyring.ts";
 import type { UserId } from "../mentions.ts";
 import type { Profile } from "../profile.ts";
-import type { Pool } from "../types.ts";
+import type { Pool } from "../types/index.ts";
 import type { Users } from "../users.ts";
 import { fuse, PoolReader, PoolStore, type Areas, type Hit, type Item, type SearchOptions, type StoredEntry } from "./pool.ts";
 import { kindOf, splitId } from "./refs.ts";

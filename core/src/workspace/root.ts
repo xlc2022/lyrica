@@ -9,28 +9,10 @@
 
 import { createHash } from "node:crypto";
 import { checkSudoers, nixosSudoers, quote, ROOT_LIMITS, sudoersCommand, SYSTEM_DIRS, type SudoersLine } from "./sudoers.ts";
+import type { RootStep } from "../types/index.ts";
+export type { RootStep } from "../types/index.ts";
 
 export { checkSudoers, nixosSudoers, ROOT_LIMITS, SUDOERS_FILE, SUDOERS_HOW, sudoersCommand, type SudoersLine } from "./sudoers.ts";
-
-/** What the card shows, from the tool's own reading of the script: never the agent's words, except `why`. */
-export interface RootStep {
-  machine: string;
-  path: string;
-  sha256: string;
-  /** What the user runs: the hash is checked first, so a script changed after the card was made doesn't run. */
-  command: string;
-  script: string;
-  why: string;
-  sudoers?: SudoersLine[];
-  /** With `sudoers`: what the user runs to add the lines, checked by visudo before they reach sudo (`sudoersCommand`). */
-  sudoersCommand?: string;
-  /** With `sudoers` on a NixOS machine, in place of `sudoersCommand`: the `security.sudo.extraRules` lines and the rebuild (`nixosSudoers`), since NixOS's sudo reads no sudoers.d. */
-  sudoersNixos?: string;
-  /** A `run_with_secret` card: the secret's name, as the field's label ("Tailscale auth key"). Its `command` runs as the agent's account, without sudo. */
-  secret?: string;
-  /** With `secret`: a box of several lines (a private key) in place of one line. */
-  lines?: boolean;
-}
 
 /** A secret's name on the card, and the most a secret or a password may be. */
 export const SECRET_LIMITS = { name: 40, bytes: 16 * 1024 };

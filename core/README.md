@@ -152,9 +152,18 @@ run. See [docs/workspace.md](../docs/workspace.md).
 `models/` holds endpoints, profiles and the model router. See
 [docs/models.md](../docs/models.md).
 
-### `types.ts`
+### `types/`
 
-`types.ts` has `Pool`, `Interface`, `Task`, `ModelRef` and `CallContext`.
+`types/` holds the vocabulary that core, the extension, the API and the
+web interface share: `threads.ts` (`Pool`, `Interface`, pronouns,
+subagent roles, message parts), `models.ts` (`Task`, `THREAD_TASKS`,
+`ModelRef`, presets, `CallContext`, answer settings), `workspace.ts`
+(permission modes, grants, network, machines, root steps) and
+`memory.ts` (origins and sleep). It has no imports outside the folder
+and no Node or browser modules; `types/tsconfig.json` checks this in
+`npm run typecheck`. The web interface reaches it through
+`daemon/src/api.ts`. A type moved here stays exported from the module
+that defined it before, so existing imports still work.
 
 ## On disk
 

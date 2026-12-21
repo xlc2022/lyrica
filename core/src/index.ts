@@ -1,4 +1,4 @@
-export * from "./types.ts";
+export * from "./types/index.ts";
 export * from "./credentials.ts";
 export * from "./db.ts";
 export * from "./remove-tree.ts";

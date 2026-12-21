@@ -10,7 +10,7 @@
 import { randomUUID } from "node:crypto";
 import type { Db } from "./db.ts";
 import type { ExportedEntry } from "./store/pool.ts";
-import type { Pool } from "./types.ts";
+import type { Pool } from "./types/index.ts";
 
 export interface PendingShare {
   id: string;

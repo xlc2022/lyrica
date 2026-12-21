@@ -1,24 +1,11 @@
-import type { Pool } from "./types.ts";
+import type { Pool, Tier, Thinking, Role } from "./types/index.ts";
 import type { UserDb, Users } from "./users.ts";
+export type { Tier, Thinking, Role } from "./types/index.ts";
 
 // Delegation's settings and run records, in the user's user.db. No text from a
 // conversation is stored here: a run's task and result live in its thread.
 
-export type Tier = "cheap" | "strong";
-export type Thinking = "off" | "minimal" | "low" | "medium" | "high" | "xhigh";
 export const THINKING: readonly Thinking[] = ["off", "minimal", "low", "medium", "high", "xhigh"];
-
-/** What a subagent is: its prompt, default tier, tools, whether it may write, and how hard it thinks. */
-export interface Role {
-  name: string;
-  description: string;
-  prompt: string;
-  tier: Tier;
-  /** Tool names it may use. `ask_parent` and, where depth allows, `delegate` are always added. */
-  tools: string[];
-  readOnly: boolean;
-  thinking: Thinking;
-}
 
 /**
  * One step of work: a task, with an optional role and a tier or a named

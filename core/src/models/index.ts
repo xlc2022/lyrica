@@ -11,7 +11,7 @@ import { randomUUID } from "node:crypto";
 import { isIP } from "node:net";
 import type { Db } from "../db.ts";
 import type { Keyring } from "../keyring.ts";
-import { checkLoras, DEFAULT_THINKING, TASK_NAMES, TASKS, THINKING_LEVELS, type CallContext, type ThreadLoras, type Column, type ModelRef, type Pool, type PresetScope, type Task, type ThinkingLevel } from "../types.ts";
+import { checkLoras, DEFAULT_THINKING, TASK_NAMES, TASKS, THINKING_LEVELS, type CallContext, type ThreadLoras, type Column, type ModelRef, type Pool, type PresetScope, type Task, type ThinkingLevel } from "../types/index.ts";
 
 /** A thread's own LoRA strengths, in the user's settings: `thread.loras.<thread>`. */
 const LORAS_KEY = "thread.loras.";
@@ -32,6 +32,8 @@ import { MAX_CLIP_BYTES, MAX_CLIP_SECONDS, MAX_SPEAK_CHARS, speakAt, transcribeA
 import { embedAt, queryText } from "./embed.ts";
 import { rerankAt } from "./rerank.ts";
 import { letterAt, readAt, type LetterLine, type Lettered, type PictureKind, type ReadLine } from "./koharu.ts";
+import type { ColumnState, Hub, Voice, Profiles, Preset } from "../types/index.ts";
+export type { ColumnState, Hub, Voice, Profiles, Preset } from "../types/index.ts";
 
 export type SpeechTask = "speech.transcribe" | "speech.speak";
 
@@ -253,8 +255,6 @@ export interface Capabilities {
   /** Reads the text in a picture and letters a translation back in (a model host's Headless Koharu): a translation pipeline. */
   translates?: boolean;
 }
-/** One of a speech model's voices. `language` is a primary language tag, such as "en" or "zh". */
-export interface Voice { id: string; language: string }
 /** What a host recipe can be asked to do (host/API.md "Recipes"). */
 const RECIPE_ACTIONS = ["create", "edit", "upscale", "video", "animate", "motion", "edit_video"];
 
@@ -323,30 +323,6 @@ export interface Offering extends Capabilities {
   /** The longest reply it gives, in tokens, where the server says (OpenRouter). */
   maxOutput?: number;
   anthropicAdaptive?: true;
-}
-
-export type Profiles = Partial<Record<Task, Entry>>;
-export type Hub = "huggingface" | "modelscope" | "civitai";
-
-/** A named task-to-model table. The built-ins Local and Cloud have a non-null `builtin`; a user preset's is null. */
-export interface Preset {
-  id: string;
-  name: string;
-  scope: PresetScope;
-  builtin: "local" | "cloud" | null;
-  entries: Profiles;
-  updatedAt: string;
-}
-
-/** One column's state on the Models page: the preset it follows, or Custom with its own entries and the preset they came from. */
-export interface ColumnState {
-  column: Column;
-  /** The preset this column follows, or null while it is Custom. */
-  preset: Preset | null;
-  /** The preset a Custom column's entries came from (Save to), or null. */
-  fromPreset: Preset | null;
-  /** The column's own entries: its table while it is Custom. */
-  entries: Profiles;
 }
 
 /** One model in the text library, with its copies on every endpoint. */
