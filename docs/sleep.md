@@ -158,7 +158,7 @@ conversation does.
 | Tool | Rules |
 |---|---|
 | `recall`, `read_memory` | In the scope of the session. |
-| `remember` | Each line has a `source`: a message of a conversation in the scope, not hidden, and not one that a tombstone holds ("deleted on purpose: don't write it again"). `replaces` names a line of the scope. |
+| `remember` | Each line has a `source`: a message of a conversation in the scope, not hidden, and not the same fact as a line deleted from that message (a tombstone's fingerprint; "deleted on purpose: don't write it again"). `replaces` names a line of the scope. |
 | `merge_lines` | Lines of one page. The new line takes the place of the first and keeps each source that the lines had. A line of the user is refused. |
 | `move_lines` | To the end of a different page of the scope. |
 | `write_page` | Makes a page with no lines, or corrects a title or a summary. |

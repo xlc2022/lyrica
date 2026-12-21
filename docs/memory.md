@@ -68,7 +68,8 @@ private thread of a project with Outside memory on) gets approximately
 35,000 tokens of it.
 
 The eval `evals/memory-continuity.eval.ts` is the measure for a change of
-these values.
+these values. `evals/memory-pages.eval.ts` measures recall over pages of
+lines, with and without the reranker, across pools, and Tidy's corrections.
 
 ## Storage
 
@@ -360,12 +361,23 @@ the title of its page. Thus a search for the subject finds its lines.
   indexed.
 - The journal is never indexed.
 
+**Across pools.** A private thread reads its own pool and general memory
+(`searchView` in `core/src/store/memory.ts`). Each pool ranks its own
+lists (`ranked`). Then the lists are merged before the fusion: the hits by
+words of all pools in one list by score (BM25), and the hits by meaning in
+one list for each model by cosine. Thus the first hit of a small pool does
+not tie with the first hit of a large pool. Each pool fused alone gives
+each first hit the same score, so a weak hit could come first.
+
 ### Recall by meaning
 
 Decided 2026-11-01.
 
-With the words, each search can contain the query as a vector from the
-model of the **Embeddings** task (`vector: { model, values }`).
+With the words, each search can contain the query as a vector for each
+pool (`vectors: { general?, private? }`), each from the model that made
+that pool's vectors (`Models.indexModel(userId, pool)`: the first model of
+the pool's own Embeddings list, the Private column's for the private
+pool).
 
 **The `vectors` table.** The pool keeps a `vectors` table, derived from the
 index. It has one row for each indexed item and the model that made it. The
@@ -452,18 +464,22 @@ lists the items with no vector.
   for its query, and the embedder makes one call for each batch. These are
   bookkeeping, not calls that the agent selects.
 - Automatic recall and the `recall` tool embed their text through the
-  `embed` of the thread (in lyricad:
-  `models.embed(call, [text], { query: true })`, with a maximum of eight
-  seconds).
-- Memory needs an Embeddings model. If it is away, slow or not set, the
-  search uses words only and says so: the result ends with a line that
-  tells the agent that a memory with different words can be missed
-  (`WORDS_ONLY`), and Administration → Status shows "No Embeddings model:
-  words only" for the pool. Nothing hides the missing model.
+  `embed` of the thread (in lyricad: `models.queryVectors(call, text,
+  pools)`, with a maximum of eight seconds). It asks each pool's index
+  model, each model once, in the thread's context. Thus a private or
+  local-only thread never sends its text to a cloud model: a pool whose
+  model is a cloud one is searched by words alone.
+- Memory needs an Embeddings model. If it is away, slow or not set, or
+  can't be used in the thread, the search uses words only and says so: the
+  result ends with a line that tells the agent that a memory with
+  different words can be missed (`WORDS_ONLY`, or `wordsOnlyNote` naming
+  the pool when only one of two had no vector), and Administration →
+  Status shows "No Embeddings model: words only" for the pool. Nothing
+  hides the missing model.
 - The embedder of lyricad fills the table in the background
   (docs/daemon.md, "The embedder").
 - The search of the memory browser (`GET memory/find`) embeds its query
-  as `recall` does, and says when it searched by words only. The `recall`
+  with the pool's index model, and says when it searched by words only. The `recall`
   of sleep uses vectors as a conversation does.
 
 ### Reranking
@@ -497,12 +513,16 @@ A message that nothing is about brings up nothing.
   characters, with `…` between (`judgedMessage`). Thus the request after a
   long pasted text reaches the judge. Only lines that recall may show are
   sent.
-- It is sent to `/v1/completions` for one token and its alternatives.
+- All the hits go in one request to `/v1/completions`, as a list of
+  prompts, for one token and its alternatives each. The server answers one
+  choice for each prompt, its `index` naming the prompt (llama.cpp's
+  OpenAI-compatible completions, which model hosts run; vLLM and SGLang do
+  the same) and spreads them over its slots.
 - The score is p(yes) / (p(yes) + p(no)).
 
-**One failure stops the call.** The model gets four requests at a time.
-At the first error or bad answer, no other request starts, and those under
-way are aborted. Recall then shows its hits as found.
+**A bad answer fails the call.** An answer without one verdict for each
+hit is an error, never a partial score. Recall then shows its hits as
+found, with `failed`.
 
 **What the judge did** is kept with the turn as `judge`, IDs and words
 alone: `off` (no Reranking model), `away` (none usable now), `timeout`
@@ -785,11 +805,35 @@ source.
 
 ### Tombstones
 
-A **tombstone** contains no text. It contains only the ID of the deleted
-line, the time of the deletion, who deleted it, and the IDs of its source
-messages. A line that the user deletes leaves one. Its function is to stop
-sleep from writing the fact again from a thread that still exists: Tidy's
-`remember` refuses a source that a tombstone holds.
+A **tombstone** contains no text. It contains the ID of the deleted line,
+the time of the deletion, who deleted it, the IDs of its source messages
+and its **fingerprint**. A line that the user deletes leaves one. Its
+function is to stop sleep from writing the fact again from a thread that
+still exists, while other facts of the same message can still be written.
+
+- **The fingerprint** (`core/src/store/fingerprint.ts`) is the line's
+  content words, each as a keyed hash cut to 12 bits
+  (`FINGERPRINT_BITS`). Mentions, citations and function words are
+  dropped, and words are cut to a rough stem. Han, kana and Hangul are read
+  as pairs of characters. The key is the pool's own HKDF subkey
+  (`tombstone:<pool>`), never the database's.
+- **The match.** Tidy's `remember` is refused when a tombstone holds its
+  source and the line shares at least half of the smaller of the two
+  word sets with the deleted one (`TOMBSTONE_OVERLAP`). Thus a reworded
+  fact, or one with more words around it, is refused; a fact that shares
+  only a name is not. A fingerprint with no words blocks the whole
+  message. A tombstone that sleep left would not count; sleep leaves none
+  today.
+- **Why 12 bits.** Each stored value stands for about 1/4,096 of all
+  words, so hashing a dictionary does not read the line back. A whole
+  guessed sentence can still be tested with the key, as any tombstone that
+  can refuse a fact can be. While the source message exists, it holds the
+  same words in the same pool.
+- **It goes with its source.** When a thread is forgotten or rewound, each
+  tombstone keeps only the sources that still exist (an entry, or a
+  branch's copy of it). One with none left loses its fingerprint too. The
+  row stays, so its line ID is never used again.
+- No export or bundle carries tombstones.
 
 A **thread tombstone** (`t:<thread>`, no sources) is left by a thread that
 was forgotten with `keepMemories`: sleep's own threads, whose lines stay.
@@ -954,10 +998,11 @@ pages.
 | `schema.ts` | The tables of a pool database. |
 | `caps.ts` | `MEMORY_CAPS`. |
 | `pool.ts` | `PoolReader` (read: `get`, `search`, `pageIndex`, `pageSection`, `counts`) and `PoolStore` (write: `createPage`, `addLine`, `mergeLines`, `moveLines`, `editPage`, `forget…`, `undoSleepRun`). |
-| `memory.ts` | `Memory`: `openThreadView` and `openOwnerView`. `scopeOf`, `searchView`, `readView`, `resolve`: what a thread may read. |
+| `memory.ts` | `Memory`: `openThreadView` and `openOwnerView`. `scopeOf`, `searchView` (pools' lists merged before fusion; `vectors` by pool), `wordsOnlyPools`, `readView`, `resolve`: what a thread may read. |
 | `transfer.ts` | Export and import. |
 | `sleep-prompt.ts` | The instructions of Tidy, Dream and Wake. |
 | `vector-cache.ts` | The scan by meaning. |
+| `fingerprint.ts` | The keyed fingerprint of a deleted line, and the match against it (Tombstones). |
 | `refs.ts` | IDs and citations in text. |
 
 Private memory is reached only through `openThreadView`. The owner view
