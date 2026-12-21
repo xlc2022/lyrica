@@ -3,11 +3,12 @@ import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
-  bootstrap, EGRESS_PORT, Keyring, MACHINE_LIMITS, MIN_READER, SCHEMA, parseHost, proxmoxAddress, PersonaStore, PRONOUN_PRESETS, pronounLabel, SystemdCredentials, Users, wipePools, Workspace,
+  bootstrap, EGRESS_PORT, Keyring, MACHINE_LIMITS, MIN_READER, SCHEMA, parseHost, proxmoxAddress, PersonaStore, PRONOUN_PRESETS, pronounLabel, Users, wipePools, Workspace,
   type MachineLimit, type Pool, type Profile, type Pronouns, type User,
 } from "@lyrica/core";
 import { AgentSessionRuntime, InteractiveMode } from "@earendil-works/pi-coding-agent";
 import { BUILD, Lyricad, smokeTest } from "@lyrica/daemon";
+import { adminKeyring } from "./admin-keyring.ts";
 import { openBench } from "./bench.ts";
 import { askLine, Interrupted } from "./client.ts";
 import { chat, CHAT_USAGE } from "./chat.ts";
@@ -124,7 +125,7 @@ async function serve(home: string, port: number): Promise<void> {
 }
 
 async function admin(args: string[], home: string): Promise<void> {
-  const keyring = new Keyring(home);
+  const keyring = adminKeyring(home);
   const users = new Users(keyring);
   const [sub, action, login, opt] = args;
 
@@ -172,9 +173,8 @@ async function admin(args: string[], home: string): Promise<void> {
     console.log(`${target.profile.displayName}'s login, threads, projects, memories, files, photos and settings are deleted. Threads they already shared stay with the people who accepted them. This can't be undone.`);
     if ((await ask(`Type ${target.login} to go on: `)).trim() !== target.login) throw new Error("nothing was deleted");
     users.deleteUser(actor, target);
-    keyring.credentials = new SystemdCredentials(join(home, "credentials"));
     await keyring.dropSavedKey(target.id);
-    users.removeUserFiles(target.id);
+    await users.removeUserFiles(target.id);
     console.log(`Deleted ${target.login}.`);
     return;
   }

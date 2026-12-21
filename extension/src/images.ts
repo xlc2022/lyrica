@@ -29,57 +29,107 @@ export interface ImageTools {
 /** A clip made in the background: what the agent is told, the part the chat shows, and the call's arguments, shown with it. */
 export interface ClipMade { text: string; video: VideoPart; args?: unknown }
 
-const SETTING = "For create, edit, video, animate and motion:";
+/** Every action the tool has; a thread is offered those its models can do (offeredActions). */
+const ACTIONS = ["create", "edit", "read", "translate", "upscale", "reject", "pick", "clear_rejected", "video", "animate", "motion", "edit_video", "extend", "upscale_video"] as const;
+type Action = typeof ACTIONS[number];
+/** The actions that make or change clips: offered while the thread's Videos list has a model. */
+const VIDEO_ACTIONS: readonly Action[] = ["video", "animate", "motion", "edit_video", "extend", "upscale_video"];
+/** The actions that read a picture's text and letter it again: offered while the Image translation list has a model. */
+const TRANSLATE_ACTIONS: readonly Action[] = ["read", "translate"];
+
+/**
+ * What the thread's models can do beyond pictures: the image tool offers its clip actions, its read and translate, and
+ * its loras field only while they can (principle 8), and the video and image-translate skills are listed by the same
+ * test. A model's host being away for a while changes none of it.
+ */
+export interface ImageReach { video: boolean; translate: boolean; loras: readonly string[] }
+
+/** What the thread's models can do now, for the tool's actions and fields and the built-in skills it points to. */
+export function imageReach(models: Models, call: CallContext): ImageReach {
+  return {
+    video: models.hasVideoModel(call),
+    translate: models.imageModels(call).some((m) => m.actions.includes("translate")),
+    loras: [...new Set((["image.fast", "image.create", "image.edit", "video"] as const).flatMap((t) => models.loraModels(call, t, []).names))].sort(),
+  };
+}
+
+/** Everything offered: the tool's whole schema, for tests and the docs. */
+const EVERY: ImageReach = { video: true, translate: true, loras: [] };
+
+/** The actions a thread with this reach is offered. */
+export const offeredActions = (r: Pick<ImageReach, "video" | "translate">): Action[] =>
+  ACTIONS.filter((a) => (r.video || !VIDEO_ACTIONS.includes(a)) && (r.translate || !TRANSLATE_ACTIONS.includes(a)));
+
+/** "For create, edit and video:", naming only the actions offered. */
+function forActions(actions: readonly Action[], offered: readonly Action[]): string {
+  const names = actions.filter((a) => offered.includes(a));
+  return `For ${names.length > 1 ? `${names.slice(0, -1).join(", ")} and ${names.at(-1)}` : names[0]}`;
+}
+
 const ASKED = " Only when they ask for it; omit for the model's own. Only model hosts take it.";
 const path = (description: string) => Type.Optional(Type.String({ description }));
+
 /**
- * One object with `action` and optional fields, checked per action in
- * `executeImage`. A top-level union has no `"type": "object"`: LM Studio
- * refuses such a tool, and smaller models' chat templates show it no fields.
+ * The tool's fields for the actions offered: one object with `action` and optional fields, checked per action in
+ * `executeImage`. A top-level union has no `"type": "object"`: LM Studio refuses such a tool, and smaller models' chat
+ * templates show it no fields. A field only an action that isn't offered takes is left out, and each description
+ * names only the actions offered.
  */
-export const imageParameters = Type.Object({
-  action: StringEnum(["create", "edit", "read", "translate", "upscale", "reject", "pick", "clear_rejected", "video", "animate", "motion", "edit_video", "extend", "upscale_video"] as const),
-  prompt: videoPrompt(),
-  tier: Type.Optional(StringEnum(["fast", "quality"] as const, { description: "For create: fast (the default), or quality when the image matters: a finished picture, a portrait, something to keep." })),
-  model: modelParameter(),
-  host: hostParameter(),
-  loras: loraParameter(),
-  image: path("For edit, read, translate, upscale, pick, animate and motion: the image's path (animate's first frame; motion's subject, who moves)."),
-  as: Type.Optional(StringEnum(PICTURE_KINDS, { description: "For read: comic for a comic or manga page (balloons, captions, sound effects); picture for anything else with text in it (a sign, a document, a label, a screenshot, a photo)." })),
-  video: path("For motion: the driving clip's path, an MP4 whose person makes the moves. For edit_video: the clip to change. For extend: the clip to make longer. For upscale_video: the clip to upscale."),
-  images: Type.Optional(Type.Array(Type.String(), { maxItems: 16, description: "For reject: the attempts to set aside." })),
-  instruction: Type.Optional(Type.String({ description: "For edit: the change, and what stays the same. The edited image is image 1; references are image 2 and on. For edit_video: one English sentence, the change first, then what stays the same." })),
-  lines: Type.Optional(Type.Array(Type.Object({
-    line: Type.Integer({ minimum: 1 }), to: Type.String(),
-    size: Type.Optional(Type.Number({ minimum: LINE_SIZES.min, maximum: LINE_SIZES.max, description: "Only to fix a line: its size in pixels, in place of the host's." })),
-    fit: Type.Optional(StringEnum(["shrink", "none"] as const, { description: "Only to fix a line: shrink keeps it inside its balloon or box; none lets it run past." })),
-  }), { maxItems: MAX_READ_LINES, description: "For translate: each line to change, by its number from read, with your translation (to). Leave out lines already in the target language and numbers, URLs and brand names that stay as they are." })),
-  mask: path("For edit: a mask image's path, white where it may change."),
-  replace: Type.Optional(Type.Boolean({ description: "For a masked edit: true when what's under the mask becomes something new; omit when it changes what's there." })),
-  references: Type.Optional(Type.Array(Type.String(), { maxItems: 16, description: "For create and edit: reference images' paths." })),
-  count: Type.Optional(Type.Integer({ minimum: 1, maximum: MAX_IMAGE_COUNT, description: "For create and edit: how many images. An OpenAI-compatible endpoint makes at most 10." })),
-  size: Type.Optional(Type.Object({ width: Type.Integer(), height: Type.Integer() }, { description: "For create and video: exact pixels." })),
-  aspectRatio: Type.Optional(Type.String({ description: "For create and video: width:height (16:9); omit for recipe defaults." })),
-  duration: videoDuration(),
-  steps: Type.Optional(Type.Integer({ minimum: 1, maximum: 150, description: `${SETTING} sampling steps.${ASKED}` })),
-  cfg: Type.Optional(Type.Number({ minimum: 0, maximum: 30, description: `${SETTING} CFG (guidance scale).${ASKED} A model without CFG ignores it.` })),
-  seed: Type.Optional(Type.Integer({ minimum: 0, maximum: MAX_SEED, description: `For create, edit, video, animate and motion: the seed, to remake or vary an earlier result (its seed is in that call's result); omit for a random one. Only model hosts take it. For upscale and upscale_video too, up to ${MAX_UPSCALE_SEED}.` })),
-  sampler: Type.Optional(Type.String({ description: `${SETTING} a ComfyUI sampler name (euler, res_multistep, dpmpp_2m…).${ASKED}` })),
-  scheduler: Type.Optional(Type.String({ description: `${SETTING} a ComfyUI scheduler name (simple, beta, karras…).${ASKED}` })),
-  shift: Type.Optional(Type.Number({ minimum: 0, maximum: 20, description: `${SETTING} the model sampling shift, for flow models.${ASKED}` })),
-  guidance: Type.Optional(Type.Number({ minimum: 0, maximum: 30, description: `${SETTING} distilled guidance, for FLUX-style models.${ASKED}` })),
-  negativePrompt: Type.Optional(Type.String({ maxLength: 4096, description: `${SETTING} what to keep out of the picture, only when they ask to avoid something; most models ignore it at CFG 1. Only model hosts take it.` })),
-  colorMatch: Type.Optional(StringEnum(COLOR_MATCH, { description: "For upscale and upscale_video: how the result's colours are matched to the original; omit for the model's own." })),
-  scale: Type.Optional(Type.Number({ minimum: 1, maximum: 4, description: "For upscale and upscale_video: the factor." })),
-  maxSize: Type.Optional(Type.Integer({ minimum: 256, maximum: 8192, description: "For upscale and upscale_video: the longest side's limit." })),
-});
+function imageFields(reach: Pick<ImageReach, "video" | "translate">, o: { video?: { name: string; sound: boolean; longestSeconds?: number; extend: boolean }; models?: readonly ImageModel[]; unlisted?: readonly string[]; loras?: readonly string[] } = {}) {
+  const offered = offeredActions(reach);
+  const f = (actions: readonly Action[]) => forActions(actions, offered);
+  const setting = `${f(["create", "edit", "video", "animate", "motion"])}:`;
+  const all = {
+    action: StringEnum(offered as unknown as readonly ["create", ...Action[]]),
+    prompt: videoPrompt(o.video, reach.video),
+    tier: Type.Optional(StringEnum(["fast", "quality"] as const, { description: "For create: fast (the default), or quality when the image matters: a finished picture, a portrait, something to keep." })),
+    model: modelParameter(o.models, o.unlisted, f(["create", "edit", "translate", "upscale", "upscale_video"])),
+    host: hostParameter(o.models ? [...new Set(o.models.flatMap((m) => m.hosts))] : []),
+    loras: loraParameter(o.loras, f(["create", "edit", "video", "animate"])),
+    image: path(`${f(["edit", "read", "translate", "upscale", "pick", "animate", "motion"])}: the image's path${reach.video ? " (animate's first frame; motion's subject, who moves)" : ""}.`),
+    as: Type.Optional(StringEnum(PICTURE_KINDS, { description: "For read: comic for a comic or manga page (balloons, captions, sound effects); picture for anything else with text in it (a sign, a document, a label, a screenshot, a photo)." })),
+    video: path("For motion: the driving clip's path, an MP4 whose person makes the moves. For edit_video: the clip to change. For extend: the clip to make longer. For upscale_video: the clip to upscale."),
+    images: Type.Optional(Type.Array(Type.String(), { maxItems: 16, description: "For reject: the attempts to set aside." })),
+    instruction: Type.Optional(Type.String({ description: `For edit: the change, and what stays the same. The edited image is image 1; references are image 2 and on.${reach.video ? " For edit_video: one English sentence, the change first, then what stays the same." : ""}` })),
+    lines: Type.Optional(Type.Array(Type.Object({
+      line: Type.Integer({ minimum: 1 }), to: Type.String(),
+      size: Type.Optional(Type.Number({ minimum: LINE_SIZES.min, maximum: LINE_SIZES.max, description: "Only to fix a line: its size in pixels, in place of the host's." })),
+      fit: Type.Optional(StringEnum(["shrink", "none"] as const, { description: "Only to fix a line: shrink keeps it inside its balloon or box; none lets it run past." })),
+    }), { maxItems: MAX_READ_LINES, description: "For translate: each line to change, by its number from read, with your translation (to). Leave out lines already in the target language and numbers, URLs and brand names that stay as they are." })),
+    mask: path("For edit: a mask image's path, white where it may change."),
+    replace: Type.Optional(Type.Boolean({ description: "For a masked edit: true when what's under the mask becomes something new; omit when it changes what's there." })),
+    references: Type.Optional(Type.Array(Type.String(), { maxItems: 16, description: "For create and edit: reference images' paths." })),
+    count: Type.Optional(Type.Integer({ minimum: 1, maximum: MAX_IMAGE_COUNT, description: "For create and edit: how many images. An OpenAI-compatible endpoint makes at most 10." })),
+    size: Type.Optional(Type.Object({ width: Type.Integer(), height: Type.Integer() }, { description: `${f(["create", "video"])}: exact pixels.` })),
+    aspectRatio: Type.Optional(Type.String({ description: `${f(["create", "video"])}: width:height (16:9); omit for recipe defaults.` })),
+    duration: videoDuration(o.video),
+    steps: Type.Optional(Type.Integer({ minimum: 1, maximum: 150, description: `${setting} sampling steps.${ASKED}` })),
+    cfg: Type.Optional(Type.Number({ minimum: 0, maximum: 30, description: `${setting} CFG (guidance scale).${ASKED} A model without CFG ignores it.` })),
+    seed: Type.Optional(Type.Integer({ minimum: 0, maximum: MAX_SEED, description: `${setting} the seed, to remake or vary an earlier result (its seed is in that call's result); omit for a random one. Only model hosts take it. ${f(["upscale", "upscale_video"])} too, up to ${MAX_UPSCALE_SEED}.` })),
+    sampler: Type.Optional(Type.String({ description: `${setting} a ComfyUI sampler name (euler, res_multistep, dpmpp_2m…).${ASKED}` })),
+    scheduler: Type.Optional(Type.String({ description: `${setting} a ComfyUI scheduler name (simple, beta, karras…).${ASKED}` })),
+    shift: Type.Optional(Type.Number({ minimum: 0, maximum: 20, description: `${setting} the model sampling shift, for flow models.${ASKED}` })),
+    guidance: Type.Optional(Type.Number({ minimum: 0, maximum: 30, description: `${setting} distilled guidance, for FLUX-style models.${ASKED}` })),
+    negativePrompt: Type.Optional(Type.String({ maxLength: 4096, description: `${setting} what to keep out of the picture, only when they ask to avoid something; most models ignore it at CFG 1. Only model hosts take it.` })),
+    colorMatch: Type.Optional(StringEnum(COLOR_MATCH, { description: `${f(["upscale", "upscale_video"])}: how the result's colours are matched to the original; omit for the model's own.` })),
+    scale: Type.Optional(Type.Number({ minimum: 1, maximum: 4, description: `${f(["upscale", "upscale_video"])}: the factor.` })),
+    maxSize: Type.Optional(Type.Integer({ minimum: 256, maximum: 8192, description: `${f(["upscale", "upscale_video"])}: the longest side's limit.` })),
+  };
+  // Left out: the fields only an action not offered takes, and loras when no model here takes one.
+  const out = new Set<string>([...reach.video ? [] : ["video", "duration"], ...reach.translate ? [] : ["as", "lines"], ...o.loras && !o.loras.length ? ["loras"] : []]);
+  return Object.fromEntries(Object.entries(all).filter(([k]) => !out.has(k))) as typeof all;
+}
+
+/** Every field and action, as a thread whose models can do everything is offered them (less the model, host and LoRA names). */
+export const imageParameters = Type.Object(imageFields(EVERY));
 export type ImageArgs = Static<typeof imageParameters>;
 
 /**
  * `prompt`, saying whether the thread's first Videos model renders sound: one that does voices what the prompt
- * quotes, and makes up speech-like sounds for talking it isn't given words for.
+ * quotes, and makes up speech-like sounds for talking it isn't given words for. Without clips, it is a picture's prompt.
  */
-export function videoPrompt(model?: { name: string; sound: boolean }) {
+export function videoPrompt(model?: { name: string; sound: boolean }, video = true) {
+  if (!video) return Type.Optional(Type.String({ description: "For create: what to draw, as one detailed paragraph." }));
   const sound = !model ? " A video model may render sound with the picture; if it does, quote any speech word for word in its language (She says in Mandarin: \"…\"), or the talking comes out as made-up sounds."
     : model.sound ? ` ${model.name} renders sound with the picture: describe the sounds, and quote any speech word for word in its language (She says in Mandarin: "…"), or the talking comes out as made-up sounds.`
     : ` ${model.name} makes no sound.`;
@@ -97,10 +147,10 @@ const modelLine = (m: ImageModel) => `${m.name} (${m.actions.join(", ")}${m.acti
  * then the hosts' models off the lists, which answer only when they ask for one by name: without them a
  * name such as "Max Realism" reads as a style rather than a model.
  */
-export function modelParameter(models: readonly ImageModel[] = [], unlisted: readonly string[] = []) {
+export function modelParameter(models: readonly ImageModel[] = [], unlisted: readonly string[] = [], actions = "For create, edit, translate, upscale and upscale_video") {
   const known = (models.length ? ` The image models here: ${models.slice(0, 20).map(modelLine).join(", ")}${models.length > 20 ? ", …" : ""}.` : "")
     + (unlisted.length ? ` Also here, only when they name one: ${unlisted.slice(0, 20).join(", ")}${unlisted.length > 20 ? ", …" : ""}.` : "");
-  return Type.Optional(Type.String({ description: `For create, edit, translate, upscale and upscale_video: an image model they asked for by name; it is tried first, then the usual models. Omit it otherwise: the usual models pick one that can take the call.${known}` }));
+  return Type.Optional(Type.String({ description: `${actions}: an image model they asked for by name; it is tried first, then the usual models. Omit it otherwise: the usual models pick one that can take the call.${known}` }));
 }
 
 /** `host`, naming the hosts the image models are on when they are known, so a model on several runs on the one they chose. */
@@ -110,12 +160,12 @@ export function hostParameter(hosts: readonly string[] = []) {
 }
 
 /** `loras`, naming the LoRAs the models take when they are known. */
-export function loraParameter(names: readonly string[] = []) {
+export function loraParameter(names: readonly string[] = [], actions = "For create, edit, video and animate") {
   const known = names.length ? ` The LoRAs here: ${names.slice(0, 40).join(", ")}${names.length > 40 ? ", …" : ""}.` : "";
   return Type.Optional(Type.Array(Type.Object({
     name: Type.String({ description: "The LoRA's name, as they said it." }),
     strength: Type.Number({ minimum: -4, maximum: 4, description: "1 is full strength; the number they gave, else 1." }),
-  }), { maxItems: MAX_LORAS, description: `For create, edit, video and animate: LoRAs they asked for by name, each at a strength; only a model that takes them all makes it.${known}` }));
+  }), { maxItems: MAX_LORAS, description: `${actions}: LoRAs they asked for by name, each at a strength; only a model that takes them all makes it.${known}` }));
 }
 
 /** `duration`, saying the thread's first Videos model's longest when it is known. */
@@ -186,6 +236,36 @@ export const ASK_INSTEAD = `That's ${REJECTS_BEFORE_ASKING} or more rejected att
 /** What a refused call answers with; Resend and Try in the message still work. */
 export const REFUSED_THIS_TURN = "An image was refused earlier in this reply, so no more image calls run in this turn. Tell them what was refused and why.";
 
+/**
+ * The tool's guidance: how to prompt and check pictures always, LoRAs while the models take some, and for clips and
+ * translated pictures one rule and the built-in skill that holds the rest (principle 8: a thread pays for the
+ * guidance of what it can do).
+ */
+export function imageGuidelines(reach: ImageReach): string[] {
+  return [
+    "Write prompts from the conversation, then check each result, faces, hands and limbs against the source too, and retry if needed. Before retrying, reject the attempts that miss (the chat folds them away), or pick an earlier attempt that is best. Use clear_rejected only when they ask to delete this thread's rejected images.",
+    "Draw exact layouts and diagrams as HTML, SVG or Mermaid.",
+    "For create, describe the subject and what it does, then setting, light, framing and medium (photo, painting, sketch); keep to what they asked, and ask for text in the image only when they want it, quoted.",
+    "To change an image (theirs or one you made), use edit with it as image, never as a reference too; create makes a new picture from a prompt. Look at the image first; name the one change plainly, say what goes, and say what stays (faces, body, pose, framing, light). Make one big change per edit: for a new setting and a new outfit, edit twice, each from the last result.",
+    "With a mask, say what replaces what is under it. Set replace when the masked thing becomes something else (a painting into a mirror), and then write the instruction as the finished scene (a round mirror on a warm beige wall); leave it off to recolour or reshape what's there, which keeps the rest of it.",
+    "For a person from reference photos, say \"the person from the reference images\", not an image number; ask for one new angle per edit, or several views as one wide create. For an exact garment, pass its photo as a reference. Word a change of build strongly. For a relative, pass no photo: describe the traits they share and how they differ.",
+    "Set model only when they name an image model, to that name; never guess one. Set host only when they name where it runs. When the result says a model was passed over, tell them which model made it and why.",
+    ...(reach.loras.length ? ["When they ask for a LoRA, set loras with its name and the strength they said (1 if they gave none); say which model it went with. If it isn't found, tell them, with the LoRAs there are."] : []),
+    ...(reach.translate ? ["To put the text in a picture into another language, use read, then translate, never edit, and no other model instead. Open the image-translate skill before you read and follow it."] : []),
+    ...(reach.video ? ["Make a clip only when they ask for one: it holds the model host's GPU for minutes. It is made in the background: say it's on its way and end your reply; you'll be told when it's ready. Open the video skill before your first clip in a conversation and follow it."] : []),
+  ];
+}
+
+/** The tool's description, naming only what the thread's models can do. */
+export function imageDescription(reach: Pick<ImageReach, "video" | "translate">): string {
+  return "Create, edit or upscale images from workspace paths; results go to images/ (shared/images/ in a project chat). "
+    + (reach.translate ? "Read gives the numbered lines of text in a picture; translate letters your translations of them back in. " : "")
+    + "Reject sets attempts aside in images/rejected/; pick shows the one you keep last; clear_rejected deletes the rejected ones for good."
+    + (reach.video ? " Video makes a clip from a prompt, animate one from an image, motion one of an image's subject moving as the person in a clip moves, edit_video changes a clip as an instruction says, extend makes a clip longer, and upscale_video makes a clip sharper and larger; clips go to videos/ (shared/videos/), are made in the background, and you are told here when one is ready." : "");
+}
+
+const sameReach = (a: ImageReach, b: ImageReach) => a.video === b.video && a.translate === b.translate && a.loras.join("\n") === b.loras.join("\n");
+
 export function createImageExtension(o: ImageTools): ExtensionFactory {
   return pi => {
     // A refusal ends image calls for the rest of the agent run (the agent's turn): a reworded prompt would
@@ -194,46 +274,35 @@ export function createImageExtension(o: ImageTools): ExtensionFactory {
     // Attempts rejected this turn, each once: past a few, retrying is less use than asking (ASK_INSTEAD).
     const rejects = new Set<string>();
     pi.on("agent_start", () => { refused = false; rejects.clear(); });
-    pi.registerTool({
-      ...ORDERED,
-      name: "image", label: "Image", description: "Create, edit or upscale images from workspace paths; results go to images/ (shared/images/ in a project chat). Read gives the numbered lines of text in a picture; translate letters your translations of them back in. Reject sets attempts aside in images/rejected/; pick shows the one you keep last; clear_rejected deletes the rejected ones for good. Video makes a clip from a prompt, animate one from an image, motion one of an image's subject moving as the person in a clip moves, edit_video changes a clip as an instruction says, extend makes a clip longer, and upscale_video makes a clip sharper and larger; clips go to videos/ (shared/videos/), are made in the background, and you are told here when one is ready.",
-      promptSnippet: "create, edit or upscale images, and make and upscale short clips",
-      promptGuidelines: ["Write prompts from the conversation; inspect results and retry if needed.",
-        "Before retrying, reject the attempts that miss; the chat folds them away. If an earlier attempt is best, pick it.",
-        "Use clear_rejected only when they ask to delete this thread's rejected images.",
-        "Draw exact layouts and diagrams as HTML, SVG or Mermaid.",
-        "For create, describe the subject and what it does, then setting, light, framing and medium (photo, painting, sketch); keep to what they asked, and ask for text in the image only when they want it, quoted.",
-        "For an edit, look at the image first; name the one change plainly, say what goes, and say what stays (faces, body, pose, framing, light).",
-        "Make one big change per edit: for a new setting and a new outfit, edit twice, each from the last result. With a mask, say what replaces what is under it.",
-        "To change an image (theirs or one you made), use edit with it as image, even when you also pass references; create makes a new picture from a prompt.",
-        "To put the text in a picture into another language, use read, then translate, never edit, and no other model instead: if read says no model can, tell them what it says and stop. Read with as comic for a comic or manga page, picture for anything else; if you haven't seen it, look first, since a comic read as picture loses its balloons. Check each line it gives against the picture and fix a misreading first; say which lines are too faint to read rather than guess.",
-        "Translate each line yourself (English unless they say), about as short as the original, so it fits its balloon or box; leave out lines already in the target language, numbers, prices, URLs and brand names. Write every line in the target language's own letters: a name goes in its romanisation, never its Chinese or Japanese characters, which the lettering font can't draw; translate refuses such a line by number, so rewrite those and translate again. Pass them to translate by number. A reading lasts 15 minutes: after that, or when the host says it no longer holds it, read again and use the new numbers.",
-        "For a series, keep a glossary in the workspace (glossary/<series>.md: each name or term as written, your English, a note) and translate with it; fill it however the conversation calls for. When they correct a name or line, update the glossary first, then letter the pages it touches again.",
-        "Look at a result against your translation before you show it, with your translation as text beside it; say plainly which lines are missing, cut off or wrong. When translate says a line runs past its room, or they say one is wrong, translate that line alone again: the rest of the picture stays as it was. Give it a smaller size, or fit shrink to keep it inside.",
-        "Set model only when they name an image model, to that name; never guess one. Set host only when they name where it runs. When the result says a model was passed over, tell them which model made it and why.",
-        "When they ask for a LoRA, set loras with its name and the strength they said (1 if they gave none); say which model it went with. If it isn't found, tell them, with the LoRAs there are.",
-        "With a mask, set replace when the masked thing becomes something else (a painting into a mirror), and then write the instruction as the finished scene (a round mirror on a warm beige wall); leave it off to recolour or reshape what's there, which keeps the rest of it.",
-        "Don't pass the image being edited as a reference too.",
-        "For a person from reference photos, say \"the person from the reference images\", not an image number; ask for one new angle per edit, or several views as one wide create. For an exact garment, pass its photo as a reference. Word a change of build strongly. For a relative, pass no photo: describe the traits they share and how they differ.",
-        "Check faces, hands and limbs in a result against the source; reject one that gets them wrong.",
-        "Make a clip only when they ask for one: it holds the model host's GPU for minutes. It is made in the background: say it's on its way and end your reply; you'll be told when it's ready. For video and animate, write the prompt as a detailed shot even when they gave a few words: the subject and what it does, how things move, the camera's move and lens, the light and the mood, in one paragraph of about 80 to 120 words; for animate, say what moves and what stays. For a video longer than one clip with a person in it, first make a still of them with create, then animate it: the still keeps their face across the clips, which a prompt alone doesn't.",
-        "For a long video, give the whole length as duration: the host joins clips into one. To make an existing clip longer, use extend with its path, the seconds to add and a prompt for what happens next.",
-        "Use upscale_video only when they ask for a sharper or larger clip: it holds the model host's GPU for longer than making the clip did. Upscale a clip once it is final, after any extend.",
-        "Use motion when they want someone to move as a given clip shows (a dance, a gesture), or when a clip of a person from a prompt alone would move badly: make a plain clip of someone doing the moves first (video), then motion with it. For motion, the prompt says the scene, light and look; the moves come from the clip. Don't measure the clip first: leave duration out and the host takes its length.",
-        "Use edit_video when they want a clip changed but its motion, timing and camera kept (night instead of day, a red coat, snow falling, a different style): pass the clip as video and write the instruction as one English sentence, the change first, then what stays (identity, pose, motion, clothing, framing, light, background), never asking to keep what changes. One change per edit; for two, edit the result again."],
-      parameters: videoModelParameters(o),
-      async execute(id, p, signal, update) {
-        if (refused) throw new Error(REFUSED_THIS_TURN);
-        // How far a model host has got, for the chat's placeholder (docs/ux.md, "An image the agent made").
-        const onProgress = update && ((progress: JobProgress) => update({ content: [], details: { progress } } as never));
-        const result = await executeImage(o, id, p, signal, onProgress);
-        if ("imageRefusal" in result.details) refused = true;
-        if ("rejected" in result.details) for (const path of result.details.rejected ?? []) rejects.add(path);
-        if ("rejected" in result.details && rejects.size >= REJECTS_BEFORE_ASKING) {
-          return { ...result, content: [...result.content, { type: "text" as const, text: ASK_INSTEAD }] };
-        }
-        return result;
-      },
+    /** What the tool was registered for; it is registered again when the models come to do more or less, never for a host away. */
+    let registered: ImageReach | undefined;
+    const register = (reach: ImageReach) => {
+      registered = reach;
+      pi.registerTool({
+        ...ORDERED,
+        name: "image", label: "Image", description: imageDescription(reach),
+        promptSnippet: reach.video ? "create, edit or upscale images, and make and upscale short clips" : "create, edit or upscale images",
+        promptGuidelines: imageGuidelines(reach),
+        parameters: toolParameters(o, reach),
+        async execute(id, p, signal, update) {
+          if (refused) throw new Error(REFUSED_THIS_TURN);
+          // How far a model host has got, for the chat's placeholder (docs/ux.md, "An image the agent made").
+          const onProgress = update && ((progress: JobProgress) => update({ content: [], details: { progress } } as never));
+          const result = await executeImage(o, id, p as ImageArgs, signal, onProgress);
+          if ("imageRefusal" in result.details) refused = true;
+          if ("rejected" in result.details) for (const path of result.details.rejected ?? []) rejects.add(path);
+          if ("rejected" in result.details && rejects.size >= REJECTS_BEFORE_ASKING) {
+            return { ...result, content: [...result.content, { type: "text" as const, text: ASK_INSTEAD }] };
+          }
+          return result;
+        },
+      });
+    };
+    register(imageReach(o.models, o.call()));
+    // A video or translation model added, or the last one taken, since the session opened: the tool follows from this turn.
+    pi.on("before_agent_start", () => {
+      const now = imageReach(o.models, o.call());
+      if (!registered || !sameReach(now, registered)) register(now);
     });
   };
 }
@@ -241,18 +310,14 @@ export function createImageExtension(o: ImageTools): ExtensionFactory {
 const isVideo = (a: string): a is "video" | "animate" | "motion" | "edit_video" | "extend" | "upscale_video" => ["video", "animate", "motion", "edit_video", "extend", "upscale_video"].includes(a);
 
 /**
- * The tool's fields, its duration saying the thread's Videos model's longest, its model the image models on the thread's
- * lists and its loras the LoRAs those models take. A failure to read those lists goes through: a bare schema would
- * hide it, and the agent would ask for models it can't name.
+ * The tool's fields for what the thread's models can do: its duration saying the thread's Videos model's longest, its
+ * model the image models on the thread's lists and its loras the LoRAs those models take. A failure to read those lists
+ * goes through: a bare schema would hide it, and the agent would ask for models it can't name.
  */
-function videoModelParameters(o: ImageTools) {
+function toolParameters(o: ImageTools, reach: ImageReach) {
   const call = o.call();
-  const model = o.models.firstVideoModel(call);
-  const names = [...new Set((["image.fast", "image.create", "image.edit", "video"] as const).flatMap(t => o.models.loraModels(call, t, []).names))].sort();
-  const images = o.models.imageModels(call);
-  const unlisted = o.models.unlistedImageModels(call);
-  return model || names.length || images.length || unlisted.length ? Type.Object({ ...imageParameters.properties, ...(model ? { prompt: videoPrompt(model), duration: videoDuration(model) } : {}),
-    ...(images.length || unlisted.length ? { model: modelParameter(images, unlisted), host: hostParameter([...new Set(images.flatMap(m => m.hosts))]) } : {}), ...(names.length ? { loras: loraParameter(names) } : {}) }) : imageParameters;
+  const video = reach.video ? o.models.firstVideoModel(call) : undefined;
+  return Type.Object(imageFields(reach, { video, models: o.models.imageModels(call), unlisted: o.models.unlistedImageModels(call), loras: reach.loras }));
 }
 
 /**

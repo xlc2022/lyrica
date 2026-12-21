@@ -29,6 +29,16 @@ background ([below](#background-commands)).
 That matters because `lyricad` holds the unlocked keys in memory and owns the
 database files. A command that could see either one could read everything.
 
+In the sandbox, `read`, `write` and `edit` run their file operations with no
+network at all, whatever the thread's switches: no relay, no namespace
+firewall and no `pasta` (`Sandbox.file`), so they start several times faster
+and hold no credentials. Only `bash` gets the thread's network. Pi's `read`
+checks a file, sniffs its type and reads it, and its `edit` checks it and
+reads it: the check reads the file in the same run, and the next steps of
+that one tool call use those bytes (`Sandbox.ops`, whose object the extension
+asks for once per call). A read is one sandbox run, and an edit two (its
+check and read, then the write) plus the snapshot read before the write.
+
 | Target | What it is | How the tools are confined |
 |---|---|---|
 | **Sandbox** (always there) | Each command runs on the Lyrica host inside bubblewrap. | The sandbox is described below. |
@@ -170,7 +180,9 @@ existed before became general machines at Ask.
   checks again). `setMachinePool` takes the machine from every thread that
   granted it, with any commands allowed there.
 - **Threads grant machines** (`machines` in the thread's settings). `read`,
-  `write`, `edit` and `bash` take an optional `machine`; without it they run
+  `write`, `edit` and `bash` take an optional `machine`, offered only while
+  the thread has a machine they can reach (a Proxmox one doesn't count),
+  together with `copy`, `run_as_root` and `run_with_secret`; without it they run
   in the sandbox. A `machine` that means none (JSON null, `""`, `null`,
   `none`, `undefined` or `sandbox`, as some models send) is dropped before
   the gate, so the call runs, asks and shows as the sandbox's (`callArgs`);
@@ -785,7 +797,10 @@ come from nix/sandbox-tools.nix on NixOS and install.sh on Debian
 
 ### Translating pictures
 
-The image tool's own guidelines say how; there is no skill. `read` takes
+The image tool's guideline names the order (`read`, then `translate`, never
+`edit`) and sends the agent to the built-in `image-translate` skill
+(extension/src/image-translate.md), listed while the Image translation list
+has a model, for the rest. `read` takes
 the picture and `as`, which the agent picks: `comic` for a comic or manga page,
 `picture` for anything else (a sign, a document, a photo), looking first
 at a picture the agent hasn't seen. It goes to the
@@ -1178,7 +1193,8 @@ fixed actions, the token never shown to the agent.
   Ctrl+V) land under a free name, as in the message box. A paste from another thread is the browser reading
   one thread's file and uploading it to the other; its refusals (private into general, local-only into a thread that
   isn't) guard the user's own action, as a download and upload by hand would, and are not a boundary. Adds, removes and renames are noted (`panel_files` in
-  `user.db`) and included once in the agent's next turn, by `ThreadTools.fileNotes`.
+  `user.db`) and included once in the agent's next turn, by `ThreadTools.fileNotes`, in that turn's
+  `<workspace-notes>` message rather than the `workspace` section, which would change twice for it.
 - **Renaming keeps links.** A file or folder renamed or moved in the panel
   (the thread's Files panel, or a project's Files and images) keeps its real
   name on disk, since that is the path the tools use, and every stored
@@ -1249,7 +1265,8 @@ fixed actions, the token never shown to the agent.
   ([Dependencies](#dependencies), [Nix](#nix)). If one of these removals
   fails, the sweep logs the reason and counts the failure. The next sweep
   tries again. It logs counts and reasons only, never a path or a name. Folders are
-  removed without holding up `lyricad`. **Sweep orphan data** in Settings →
+  removed on a worker thread, without holding up `lyricad`
+  ([daemon.md](daemon.md#removing-folders)). **Sweep orphan data** in Settings →
   Reset runs the same for the user at once (`POST …/clean-up`) and shows
   what it removed.
 - **Granted host paths outside the home workspace are ordinary files.** Their
@@ -1314,7 +1331,9 @@ their subagents, at any depth (`familyRoot`, `WorkspaceSettings.family`).
   `/workspace`, or a subagent's start folder (docs/delegation.md, "Where
   commands start"). Pi's own `<cwd>` section names the same folder: the
   extension sets Pi's `cwd` option to it, since the session's own folder is
-  lyricad's on the host, which the sandbox doesn't have.
+  lyricad's on the host, which the sandbox doesn't have. The top extension
+  holds `<cwd>` as the model has it, and a new folder comes as an update
+  (docs/contracts.md, "The top stays as the model has it").
 - Another line (`LINK_LINE`), in every thread and the project chat, tells
   the agent that a `/workspace` or `/shared` path is a link the person can open, and to
   link a file by its absolute path, never a relative one (docs/web.md, Chat).
@@ -2173,7 +2192,7 @@ come from the user's Git accounts (DESIGN.md, "Updates and self-editing").
   mounted at `/workspace/repos`; a subagent uses its parent's, read-only
   unless it is an unnarrowed writer) or fetches
   it, in the sandbox with that run's credential. A clone that fails is a
-  line in the turn's prompt, not an error, in git's last words except
+  line in the turn's `<workspace-notes>` message, not an error, in git's last words except
   a redirect loop, which says the host kept redirecting git. A clone stays when its
   repository leaves the thread, since it may hold unpushed work; it goes
   with the thread's folder when the sweep removes it. Two threads never

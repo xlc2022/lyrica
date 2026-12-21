@@ -41,6 +41,8 @@ export class Locked extends Error {}
 export class Keyring {
   private selfDb: Db | undefined;
   private readonly keys = new Map<string, Buffer>();
+  /** Told, before the key goes, that a user is being locked: what holds their databases open closes them (Users). */
+  private readonly lockListeners = new Set<(userId: string) => void>();
   /** Where "save credentials" keeps the self.db passphrase and users' keys. lyricad sets it. */
   credentials: CredentialStore | undefined;
 
@@ -117,7 +119,11 @@ export class Keyring {
     return Buffer.from(hkdfSync("sha256", this.userKey(userId), Buffer.alloc(0), `lyrica:${purpose}`, 32));
   }
 
+  /** Calls `fn` at each lockUser, before the key is dropped. */
+  onLock(fn: (userId: string) => void): void { this.lockListeners.add(fn); }
+
   lockUser(userId: string): void {
+    for (const fn of this.lockListeners) fn(userId);
     this.keys.get(userId)?.fill(0);
     this.keys.delete(userId);
   }

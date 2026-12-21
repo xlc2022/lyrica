@@ -30,7 +30,7 @@
 // "tell <title>: <text>" messages that child thread (then says "Sent it.").
 // "forward <title>: <words>" passes those words of the person on to that child thread, with a note.
 // "read <title>" reads that child thread (then says "Read it.").
-// "root: <why>" puts a run_as_root card on machine "box" (then says "It's on a card."); its script comes
+// "root: <why>" puts a run_as_root card on machine "box" (then says "It's on a card."), in a thread granted "box" (POST /machine-fixture adds it); its script comes
 // from the fixture below and its run is recorded, not really run over SSH.
 // "compact: <summary>" compacts the thread with that summary (then says "Compacting.").
 // "fetch: <url>, <url>" reads each with web_fetch in turn (then says "Read them."); /page/<slug> is an article.
@@ -110,6 +110,14 @@ function fakeModel() {
           res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ threadId: thread.id, projectId: chat?.id, id, paused, legacy }));
         } finally { view.close(); }
         return;
+      }
+      // Test-only SSH machine "box" (never reached: a run card's script and run are fixtures above), so a thread
+      // can be granted it and be offered run_as_root, which needs a machine (principle 8).
+      if (req.method === "POST" && req.url === "/machine-fixture") {
+        const { userId } = JSON.parse(body) as { userId: string };
+        const ws = daemon.services!.workspace.settings(userId);
+        if (!ws.machine("box")) ws.addMachine({ name: "box", host: "127.0.0.1", port: 22, username: "lyrica", root: null, pool: "general", limit: "ask", privateKey: "fake", offNetwork: false }, `SHA256:${"A".repeat(43)}`);
+        res.writeHead(204); return res.end();
       }
       // Test-only model metadata, in encrypted stores; never a production route.
       if (req.method === "POST" && req.url === "/model-facts-fixture") {

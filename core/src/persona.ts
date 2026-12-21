@@ -2,7 +2,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Db } from "./db.ts";
 import { isThreadView, type PoolView } from "./store/memory.ts";
-import { Forbidden, type User, type Users } from "./users.ts";
+import { Forbidden, type User, type Users, type UserDb } from "./users.ts";
 
 export const MATRIX = "PERSONALITY_MATRIX.md";
 export const CORE_FILES = ["SOUL.md", "STYLE.md", "REGISTER.md"] as const;
@@ -290,12 +290,7 @@ export class PersonaProposals {
       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`).run(p.path, p.text, p.reason, p.author, p.sentBy, p.edited ? 1 : 0, p.base, new Date().toISOString()).lastInsertRowid);
   }
 
-  private db<T>(userId: string, fn: (db: Db) => T): T {
-    const db = this.users.openUserDb(userId);
-    try {
-      return fn(db);
-    } finally {
-      db.close();
-    }
+  private db<T>(userId: string, fn: (db: UserDb) => T): T {
+    return fn(this.users.userDb(userId));
   }
 }

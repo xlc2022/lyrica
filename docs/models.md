@@ -1437,6 +1437,27 @@ anything is sent and continue down the list.
 The `image` tool reads workspace paths and stores results in the encrypted
 thread folder.
 
+**What it offers** follows what the models of the thread can do
+(`imageReach`, extension/src/images.ts). Principle 8: a thread does not pay
+for the text of actions that it cannot use.
+
+- The clip actions (`video`, `animate`, `motion`, `edit_video`, `extend`,
+  `upscale_video`) and the `video` and `duration` fields: only when the
+  Videos list has a model that can make a clip (`hasVideoModel`). A host
+  that is away for a time does not change this.
+- `read` and `translate`, and the `as` and `lines` fields: only when the
+  Image translation list has a model.
+- The `loras` field and its guideline: only when a model here takes a LoRA.
+- The other field descriptions name only the actions that are offered.
+
+The guidelines of the tool say how to prompt and check pictures. For clips
+and for translated pictures, they keep one rule each and send the agent to
+a built-in skill (`video`, `image-translate`) that holds the rest. The
+skills index lists each skill only while the tool offers its actions.
+At the start of each turn the tool checks again. When a model was added or
+removed, the tool is registered again with the new actions, so the change
+applies from that turn and not only in a new session.
+
 **Its text result** contains these parts, for each provider:
 
 1. “Made with <model> on <host or endpoint name>”, together with the saved

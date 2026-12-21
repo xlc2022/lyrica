@@ -258,7 +258,7 @@ describe("project checks and setup", () => {
   it("refuses checks that aren't one short line each, or too many", () => {
     const db = scratchDb();
     migrate(db, "user");
-    const settings = new WorkspaceSettings(db, () => ({ general: [], private: [] }));
+    const settings = new WorkspaceSettings(() => db, () => ({ general: [], private: [] }));
     expect(() => settings.setChecks("general", "web/p", ["npm test\nrm -rf /"])).toThrow(/one line/);
     expect(() => settings.setChecks("general", "web/p", ["x".repeat(301)])).toThrow(/300 characters/);
     expect(() => settings.setChecks("general", "web/p", Array.from({ length: 9 }, (_, i) => `check ${i}`))).toThrow(/at most 8/);
@@ -268,7 +268,7 @@ describe("project checks and setup", () => {
   it("keeps one short line, and clears it when empty", () => {
     const db = scratchDb();
     migrate(db, "user");
-    const settings = new WorkspaceSettings(db, () => ({ general: [], private: [] }));
+    const settings = new WorkspaceSettings(() => db, () => ({ general: [], private: [] }));
     settings.setChecks("general", "web/p", ["npm test"]);
     expect(settings.setSetup("general", "web/p", "  make deps ")).toBe("make deps");
     expect([settings.setup("general", "web/p"), settings.checks("general", "web/p")]).toEqual(["make deps", ["npm test"]]);

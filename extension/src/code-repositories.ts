@@ -1,20 +1,25 @@
 import type { ExecutionTarget, ThreadGitRepository } from "@lyrica/core";
 
-/** Read once per turn, without a model or a network request. */
+/**
+ * A repository's branch, its base and the subjects of up to ten commits on it past the base, in one command: the path
+ * goes in as an argument ($1), never into the script. Exits 3 when the folder isn't a repository.
+ */
+const STATUS_SCRIPT = 'b=$(git -C "$1" branch --show-current) || exit 3; base=$(git -C "$1" symbolic-ref --short refs/remotes/origin/HEAD 2>/dev/null); '
+  + 'printf "%s\\n%s\\n" "$b" "$base"; if [ -n "$base" ]; then git -C "$1" log -10 --format=%s "$base..HEAD" -- 2>/dev/null; fi; exit 0';
+
+/** Read once per turn, without a model or a network request: one sandbox command per repository. */
 export async function codeRepositories(target: ExecutionTarget, repositories: Pick<ThreadGitRepository, "name" | "path">[], pulls: string[] = []): Promise<string | undefined> {
   if (!repositories.length) return undefined;
   const lines: string[] = [];
   for (const repo of repositories) {
     if (!target.run) { lines.push(`${repo.name}: repository status unavailable`); continue; }
     try {
-      const run = (args: string[]) => target.run!(["git", "-C", repo.path, ...args], { timeoutMs: 5000 });
-      const branch = await run(["branch", "--show-current"]);
-      if (branch.code !== 0) throw new Error("repository unavailable");
-      const base = await run(["symbolic-ref", "--short", "refs/remotes/origin/HEAD"]);
-      const baseName = base.code === 0 ? base.stdout.toString().trim() : undefined;
-      const commits = baseName ? await run(["log", "-10", "--format=%s", `${baseName}..HEAD`, "--"]) : undefined;
-      lines.push(`${repo.name}: ${branch.stdout.toString().trim() || "detached HEAD"}${baseName ? ` (base ${baseName})` : " (base unknown)"}`);
-      if (commits?.code === 0 && commits.stdout.length) lines.push(commits.stdout.toString().trim());
+      const r = await target.run(["sh", "-c", STATUS_SCRIPT, "sh", repo.path], { timeoutMs: 5000 });
+      if (r.code !== 0) throw new Error("repository unavailable");
+      const [branch = "", baseName = "", ...commits] = r.stdout.toString().split("\n");
+      lines.push(`${repo.name}: ${branch.trim() || "detached HEAD"}${baseName.trim() ? ` (base ${baseName.trim()})` : " (base unknown)"}`);
+      const subjects = commits.join("\n").trim();
+      if (subjects) lines.push(subjects);
     } catch { lines.push(`${repo.name}: repository status unavailable`); }
   }
   return [...lines, ...pulls].join("\n");
@@ -58,10 +63,22 @@ function cut(text: string, max: number, file: string): string {
 }
 
 /**
+ * A checkout's top, then what its instructions are read again for: its HEAD and when its AGENTS.md and CLAUDE.md last
+ * changed. The path goes in as an argument ($1), never into the script.
+ */
+const RULES_KEY_SCRIPT = 'top=$(git -C "$1" rev-parse --show-toplevel) || exit 3; printf "%s\\n" "$top"; git -C "$top" rev-parse -q --verify HEAD; '
+  + 'stat -c %Y -- "$top/AGENTS.md" "$top/CLAUDE.md" 2>/dev/null; exit 0';
+
+/** A repository's block in repo_rules, by the key it was read at (RULES_KEY_SCRIPT), per thread: read again only when the key moves. */
+export type RulesCache = Map<string, { key: string; block?: string; used: number }>;
+
+/**
  * Each checkout's own AGENTS.md (CLAUDE.md where there is none, its `@file` lines expanded once), within the limits,
  * and its nested instruction files by path: the repo_rules section of a code turn. No model or network request.
+ * With `cache` (one per thread), a repository whose HEAD and instruction files haven't changed costs one command a
+ * turn rather than three or four; a file an `@` line names is read again only with them.
  */
-export async function repoRules(target: ExecutionTarget, checkouts: string[]): Promise<string | undefined> {
+export async function repoRules(target: ExecutionTarget, checkouts: string[], cache?: RulesCache): Promise<string | undefined> {
   if (!target.run || !checkouts.length) return undefined;
   const run = (args: string[]) => target.run!(args, { timeoutMs: 5000 }).catch(() => undefined);
   const read = async (path: string) => { const r = await run(["cat", "--", path]); return r?.code === 0 ? r.stdout.toString() : undefined; };
@@ -69,9 +86,19 @@ export async function repoRules(target: ExecutionTarget, checkouts: string[]): P
   const seen = new Set<string>();
   let left = RULES_IN_ALL;
   for (const checkout of checkouts) {
-    const top = (await run(["git", "-C", checkout, "rev-parse", "--show-toplevel"]))?.stdout.toString().trim();
+    const keyed = await run(["sh", "-c", RULES_KEY_SCRIPT, "sh", checkout]);
+    const key = keyed?.code === 0 ? keyed.stdout.toString().trim() : "";
+    const top = key.split("\n")[0]?.trim();
     if (!top || seen.has(top) || left <= 0) continue;
     seen.add(top);
+    // Keyed with the room it was cut to too, so a hit counts against the limit as the read did.
+    const hit = cache?.get(top);
+    if (hit && hit.key === `${key}\n${left}`) {
+      if (hit.block) blocks.push(hit.block);
+      left -= hit.used;
+      continue;
+    }
+    const room = left;
     let file = "AGENTS.md";
     let text = await read(`${top}/AGENTS.md`);
     if (text === undefined) {
@@ -89,15 +116,17 @@ export async function repoRules(target: ExecutionTarget, checkouts: string[]): P
     }
     const listed = await run(["git", "-C", top, "ls-files", "--", ":(glob)**/AGENTS.md", ":(glob)**/CLAUDE.md"]);
     const nested = listed?.code === 0 ? listed.stdout.toString().split("\n").filter((p) => p.includes("/")).slice(0, NESTED_MAX) : [];
-    if (text === undefined && !nested.length) continue;
+    if (text === undefined && !nested.length) { cache?.set(top, { key: `${key}\n${room}`, used: 0 }); continue; }
     const body = text === undefined ? "" : cut(text.trim(), Math.min(RULES_PER_REPO, left), `${top}/${file}`);
-    left -= body.length;
-    blocks.push([
+    const block = [
       `<repository path="${top}"${text === undefined ? "" : ` file="${file}"`}>`,
       ...(body ? [body] : []),
       ...(nested.length ? [`Nested instructions (read the one for a folder before working in it): ${nested.join(", ")}`] : []),
       "</repository>",
-    ].join("\n"));
+    ].join("\n");
+    left -= body.length;
+    blocks.push(block);
+    cache?.set(top, { key: `${key}\n${room}`, block, used: body.length });
   }
   return blocks.length ? [RULES_HEADING, ...blocks].join("\n\n") : undefined;
 }

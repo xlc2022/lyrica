@@ -106,10 +106,14 @@ export function createRepairExtension(): ExtensionFactory {
   return (pi) => {
     /** Calls renamed this run, by ID: the name the agent used and the tool it ran as. */
     const renamed = new Map<string, { from: string; to: string }>();
-    /** What the agent was given in the request its reply answers: an echoed block there never runs. */
-    let given = "";
+    /**
+     * The request the reply answers, whose text (givenText) a block the agent only echoes is found in. Read only for a
+     * reply with a text call in it: built at every step, it went through the whole conversation each time.
+     */
+    let request: readonly unknown[] = [];
+    let given: string | undefined;
     pi.on("agent_start", () => renamed.clear());
-    pi.on("context", (e) => { given = givenText(e.messages); });
+    pi.on("context", (e) => { request = e.messages; given = undefined; });
     pi.on("message_end", (e) => {
       const m = e.message;
       // Pi answers a call to a tool nothing registered before any hook runs: the answer is reworded as it is recorded.
@@ -128,7 +132,7 @@ export function createRepairExtension(): ExtensionFactory {
       // Calls a small model wrote as text (its server didn't parse them) run, when every one names a tool the agent has on now;
       // stored as calls, the history holds no text call for the agent to copy.
       if (!m.content.some((c) => c.type === "toolCall")) {
-        const found = m.content.map((c) => (c.type === "text" ? textToolCalls(c.text, given) : undefined));
+        const found = m.content.map((c) => (c.type === "text" && c.text.includes("<tool_call>") ? textToolCalls(c.text, given ??= givenText(request)) : undefined));
         const named = found.flatMap((f) => f?.calls ?? []);
         if (!named.length || !named.every((c) => active.has(c.name) || (TOOL_ALIASES[c.name] !== undefined && !tools.has(c.name) && active.has(TOOL_ALIASES[c.name]!)))) return;
         let n = 0;

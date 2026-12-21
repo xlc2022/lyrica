@@ -4,7 +4,7 @@ export * from "./images.ts";
 import { randomBytes } from "node:crypto";
 import { lookup } from "node:dns/promises";
 import { existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, renameSync, rmSync, statfsSync, statSync, utimesSync, writeFileSync } from "node:fs";
-import { rm } from "node:fs/promises";
+import { removeTrees } from "../remove-tree.ts";
 import { isIP } from "node:net";
 import type { Writable } from "node:stream";
 import { tmpdir } from "node:os";
@@ -161,7 +161,7 @@ export interface WorkspaceOptions {
    */
   restricted?: (userId: string, pool: Pool, threadId: string) => boolean;
   /**
-   * Which threads are only in `pool`, read once per sandbox start: a family
+   * Which threads are only in `pool`, read once per sandbox start that has a family member's folder to mount: a family
    * member's folder is mounted only when it is (familyFolders), so nothing of
    * a private thread reaches a general one. Without it, no member's is.
    */
@@ -334,7 +334,7 @@ export class Workspace {
   settings(userId: string): WorkspaceSettings {
     let s = this.settingsByUser.get(userId);
     if (!s) {
-      s = new WorkspaceSettings(this.users.openUserDb(userId), () => this.allowedPaths.list(userId));
+      s = new WorkspaceSettings(() => this.users.userDb(userId), () => this.allowedPaths.list(userId));
       this.settingsByUser.set(userId, s);
     }
     return s;
@@ -416,7 +416,7 @@ export class Workspace {
   changes(userId: string): FileChanges {
     let c = this.changesByUser.get(userId);
     if (!c) {
-      c = new FileChanges(this.users.openUserDb(userId), () => {
+      c = new FileChanges(() => this.users.userDb(userId), () => {
         const home = this.homeDir(userId);
         if (!isMounted(home)) throw new Locked("the home workspace is not mounted");
         return home;
@@ -478,13 +478,11 @@ export class Workspace {
   /** Unmounts it and drops the user's open settings and SSH connections. Call when their key is dropped. */
   async unmountHome(userId: string): Promise<void> {
     for (const [k, t] of this.sshTargets) if (k.startsWith(`${userId}/`)) { t.close(); this.sshTargets.delete(k); }
-    this.settingsByUser.get(userId)?.close();
     this.settingsByUser.delete(userId);
-    this.changesByUser.get(userId)?.close();
     this.changesByUser.delete(userId);
     await unmountGocryptfs(this.homeDir(userId));
     // A locked user's lasting /tmp must not stay readable in memory.
-    if (this.opts.threadTmp && this.opts.threadTmp !== "home") await rm(join(this.opts.threadTmp, encodeURIComponent(userId)), { recursive: true, force: true });
+    if (this.opts.threadTmp && this.opts.threadTmp !== "home") await removeTrees([join(this.opts.threadTmp, encodeURIComponent(userId))]);
   }
 
   /** The thread's folder in the home workspace, on the host. */
@@ -628,7 +626,7 @@ export class Workspace {
   async dropThreadFolder(userId: string, threadId: string): Promise<void> {
     const home = this.homeDir(userId);
     if (!isMounted(home)) return;
-    await rm(join(home, "threads", encodeURIComponent(threadId)), { recursive: true, force: true });
+    await removeTrees([join(home, "threads", encodeURIComponent(threadId))]);
   }
 
   /**
@@ -701,9 +699,11 @@ export class Workspace {
     if (s.narrowed(t.threadId)) return [];
     const own = s.folderThread(t.threadId);
     const mayRead = local(t.threadId) ? () => true : (id: string) => !local(id);
-    const inPool = this.opts.onlyIn?.(t.userId, t.pool) ?? (() => false);
     const folders = new Set(s.family(root).map((id) => s.folderThread(id)));
     folders.delete(own);
+    // Asked only when there is a member's folder to mount: it reads both pools' threads.
+    if (!folders.size) return [];
+    const inPool = this.opts.onlyIn?.(t.userId, t.pool) ?? (() => false);
     return [...folders].filter((id) => inPool(id) && mayRead(id)).flatMap((id) => {
       const path = join(home, "threads", encodeURIComponent(id));
       try { if (!lstatSync(path).isDirectory()) return []; } catch { return []; }
@@ -754,7 +754,7 @@ export class Workspace {
     if (!name || name === "." || name === "..") return false;
     const dir = join(this.tmpRoot(t.userId), name);
     if (!existsSync(dir)) return false;
-    await rm(dir, { recursive: true, force: true });
+    await removeTrees([dir]);
     return true;
   }
 

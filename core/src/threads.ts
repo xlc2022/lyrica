@@ -283,10 +283,11 @@ export const CHILD_THREAD_GUIDELINES = [
 
 /** The agent's guidance in a project chat: it coordinates, and the work happens in threads. Guidance, never a boundary. */
 export const PROJECT_CHAT_GUIDELINES = [
+  // That its folders are read-only, and /tmp is its own for drafts, is the workspace section's to say (READ_ONLY_CHAT).
   "This is a project chat: you coordinate the project here, and the work happens in its threads. "
-    + "Its folders and repositories are read-only to you here. Read them only to answer a quick question; start a thread for any change, and for any investigation or analysis beyond a couple of tool calls. Write no files of your own here, not even scratch files: the thread does that work, once.",
+    + "Read its folders only to answer a quick question; start a thread for any change, and for any investigation or analysis beyond a couple of tool calls.",
   "Answer a quick question here yourself. Start one thread per task (threads start), even when one message holds several; mention each.",
-  "A report the person asked for is a file, so a thread writes it: start one to write it in its own part of /shared, and link the /shared path it reports. Each thread writes only in /shared/<its id, its / written %2F>/, which the start result names; the rest of /shared, yours included, is read-only to it, so a task never names another folder there. "
+  "A report the person asked for is a file, so a thread writes it, in its own part of /shared, which the start result names (a task never names another folder there); link the /shared path it reports. "
     + "It starts without this conversation, so its task carries everything you already know: what you found yourself (sources, figures, quotes, links) and any text you drafted, whole; a task has no length limit, but a message has. "
     + "What you learn later that belongs in it, send to that thread too (threads message): a message holds up to 8,000 characters, so send more as several messages, each saying which part it is.",
   "A task for a fix or feature carries a short brief — the problem, what done looks like, what is out of bounds — and the person's own words go in `request`, quoted exactly from their message or messages here, attachment paths and all: the thread gets the request as its own, apart from your brief, and can tell what was asked from what you make of it. Don't diagnose it first; the thread investigates and proposes its scope.",
@@ -357,20 +358,20 @@ export function pickThread(ref: string, rows: { id: string; title?: string }[]):
 export const threadLine = (r: ChildInfo) =>
   `[t:${r.id}] ${r.title ? JSON.stringify(r.title) : "(untitled)"}: ${r.state ?? r.status}${r.approval ? ` (for an approval: ${r.approval})` : ""}${r.needsYou ? " (waiting on the person)" : ""}${r.waitsOn?.length ? `, waiting on ${r.waitsOn.join(", ")}` : ""}, last ${r.updatedAt}${r.worktrees?.length ? `; works on ${r.worktrees.map((w) => `${w.branch} in ${w.path}`).join(", ")} (readable to you: git status there shows what isn't committed or pushed)` : ""}${r.steps?.length ? `; ${stepsNote(r.steps)}` : ""}`
 /**
- * The project section: the user's instructions, in the project
- * chat its threads, then the project's main page, whole. Empty outside a project.
+ * The project section: the user's instructions, then the project's main page,
+ * whole. Empty outside a project. A project chat's threads change from turn to
+ * turn, so they go in the turn's message instead (`<project-threads>`), not here
+ * where every change would resend the whole section (principle 8).
  */
-export function projectSection(own: PoolView["own"], threadId: string, projectThreads?: () => string | undefined, hide?: (id: string) => boolean): string | undefined {
+export function projectSection(own: PoolView["own"], threadId: string, hide?: (id: string) => boolean): string | undefined {
   const id = own.projectFor(threadId);
   if (!id) return undefined;
   const chat = own.getThread(id)!;
   const page = own.mainPageOf(id);
-  const threads = id === threadId ? projectThreads?.() : undefined;
   const lines = (page?.lines ?? []).filter((l) => !hide?.(l.id));
   return [
     `Project [t:${id}]${chat.title ? ` "${chat.title}"` : ""}${id === threadId ? ": this is its project chat." : ": this thread is one of its threads."}`,
     page?.instructions && `The person's instructions for this project:\n${page.instructions}`,
-    threads && `Its threads:\n${threads}`,
     `Its main page is [p:${projectSlug(id)}]: every thread of this project starts with it whole, so it holds what all of them need to know.`,
     lines.length && page && `<page id="${page.id}" title="${page.title}">\n${lines.map((l) => `- [${l.id}] ${l.text}`).join("\n")}\n</page>`,
   ].filter(Boolean).join("\n\n");

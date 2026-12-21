@@ -3,6 +3,9 @@ import Database from "better-sqlite3-multiple-ciphers";
 
 export type Db = Database.Database;
 
+/** A connection its owner closes, such as a user's shared user.db (Users.userDb): whoever is handed one only uses it. */
+export type Borrowed = Omit<Db, "close">;
+
 /** kdfIter: SQLCipher's key-derivation rounds for a passphrase; tests set it low. A file opens only with the count it was made with. */
 export type DbKey = { passphrase: string; kdfIter?: number } | { raw: Buffer };
 

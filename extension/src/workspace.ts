@@ -5,7 +5,7 @@ import {
 import { readFileSync } from "node:fs";
 import { posix } from "node:path";
 import {
-  BROWSE_READS, OUTSIDE_GUIDELINE, browseFormText, foldOutput, browseFormWarning, type Browser, type BrowseCall, decideAll, sourcedFiles, SCRIPT_LIMIT, SCRIPTS_READ, type CommandRule, type ScriptText, type Verdict, withoutNoMachine, holdsSecret, librariesLine, JOB_LIMITS, jobLine, OUTPUT_LIMITS, outputPage, sleepWait, cutOutput, type JobInfo, malformedCommand, mcpNamespace, onFloor, sandboxNix, sandboxTools, PROXMOX_READS, PROXMOX_SUSPECT, SANDBOX_ALLOW, MACHINE_USE, stricterMode, suspectCommand, suspectKey, discardingGit, discardsKnown, generatedRemovals, removedFolders, SHARED, FAMILY_ROOT, WORKDIR, writtenFiles, type ExecutionTarget, type ProxmoxAction, type Network, type NewChange, type PermissionMode, type ThreadGitRepository, type ThreadMachine, type ThreadRepository, type ThreadWorkspace, type ToolOps,
+  BROWSE_READS, ROOT_TOOL, SECRET_TOOL, OUTSIDE_GUIDELINE, browseFormText, foldOutput, browseFormWarning, type Browser, type BrowseCall, decideAll, sourcedFiles, SCRIPT_LIMIT, SCRIPTS_READ, type CommandRule, type ScriptText, type Verdict, withoutNoMachine, holdsSecret, librariesLine, JOB_LIMITS, jobLine, OUTPUT_LIMITS, outputPage, sleepWait, cutOutput, type JobInfo, malformedCommand, mcpNamespace, onFloor, sandboxNix, sandboxTools, PROXMOX_READS, PROXMOX_SUSPECT, SANDBOX_ALLOW, MACHINE_USE, stricterMode, suspectCommand, suspectKey, discardingGit, discardsKnown, generatedRemovals, removedFolders, SHARED, FAMILY_ROOT, WORKDIR, writtenFiles, type ExecutionTarget, type ProxmoxAction, type Network, type NewChange, type PermissionMode, type ThreadGitRepository, type ThreadMachine, type ThreadRepository, type ThreadWorkspace, type ToolOps,
 } from "@lyrica/core";
 import { Type } from "typebox";
 import { setToolsOff } from "./gate.ts";
@@ -132,6 +132,9 @@ export interface PlanRequest {
 }
 
 /** The modes an approved plan can go ahead in. */
+/** The turn's message of what holds for that turn only: what the person changed in the Files panel, and git problems. */
+export const WORKSPACE_NOTES = "lyrica-workspace-notes";
+
 export const GO_AHEAD = ["ask", "acceptEdits", "auto"] as const satisfies readonly PermissionMode[];
 export type GoAhead = (typeof GO_AHEAD)[number];
 export const MODE_LABELS: Record<PermissionMode, string> = { bypass: "Bypass permissions", ask: "Ask", acceptEdits: "Accept edits", auto: "Auto", plan: "Plan" };
@@ -380,7 +383,8 @@ export function createWorkspaceExtension(tools: ThreadTools): ExtensionFactory {
     // proxmox is offered only while the thread has a Proxmox machine. An MCP tool its server marks read-only stays on in Plan mode.
     const off = () => [...toolsOff(tools.settings(), pi.getAllTools().filter((t) => !(t.name.startsWith("mcp__") && t.annotations?.readOnlyHint === true)).map((t) => t.name)),
       ...(tools.proxmox && !tools.machines?.().some((m) => m.kind === "proxmox") ? ["proxmox"] : []),
-      ...(!tools.machines?.().some((m) => m.kind !== "proxmox") ? ["copy"] : []),
+      // copy, and the root steps and secrets a thread hands the person, need a machine to work on (ROOT_TOOL, SECRET_TOOL in threads.ts).
+      ...(!tools.machines?.().some((m) => m.kind !== "proxmox") ? ["copy", ROOT_TOOL, SECRET_TOOL] : []),
       ...(tools.addRepository && !tools.gitAccounts?.().length ? ["add_repository"] : [])];
     const gate = (ctx: ExtensionContext) => setToolsOff(pi, ctx, "workspace", off());
     /** What each approved call was approved for, by tool call. */
@@ -397,6 +401,8 @@ export function createWorkspaceExtension(tools: ThreadTools): ExtensionFactory {
     let places = new Set<string>();
     let last: LastFile | undefined;
 
+    // The machine argument only where the thread has a machine to name: a thread given one is reopened with it (principle 8).
+    const anyMachine = !!tools.machines?.().some((m) => m.kind !== "proxmox");
     for (const [name, create] of Object.entries(TOOLS) as [keyof ToolOps, Create][]) {
       const template = create(WORKDIR, { operations: undefined as never });
       pi.registerTool({
@@ -409,7 +415,7 @@ export function createWorkspaceExtension(tools: ThreadTools): ExtensionFactory {
         parameters: Type.Object({
           ...(template.parameters as ReturnType<typeof Type.Object>).properties,
           ...(name === "bash" ? { timeout: BASH_TIMEOUT, ...(tools.startJob ? { background: BACKGROUND, name: JOB_NAME } : {}) } : {}),
-          machine: MACHINE,
+          ...(anyMachine ? { machine: MACHINE } : {}),
         }) as typeof template.parameters,
         // A machine sent as null, "null" or "sandbox" is no machine: the call is the sandbox's, in the gate, the run and the approval.
         prepareArguments: (input: unknown) => {
@@ -504,10 +510,10 @@ export function createWorkspaceExtension(tools: ThreadTools): ExtensionFactory {
       pi.registerTool({
         name: "jobs",
         label: "Background commands",
+        // How much is kept is bash's to say (bashDescription), once.
         description: "This conversation's background commands (bash with background: true): list them, read one's output, or stop one. "
           + "output reads the whole kept output of a job, live while it runs, or of any earlier bash call by its id (c3), named under a result that was cut: "
-          + `up to ${MIB(OUTPUT_LIMITS.keepBytes)} a command, its first ${MIB(OUTPUT_LIMITS.headBytes)} and its latest ${MIB(OUTPUT_LIMITS.keepBytes - OUTPUT_LIMITS.headBytes)}. `
-          + "You get a page of numbered lines, its end unless you give from, or the lines matching pattern.",
+          + "a page of numbered lines, its end unless you give from, or the lines matching pattern.",
         promptSnippet: "list, read or stop your background commands; read any command's whole output",
         parameters: Type.Object({
           action: Type.Union([Type.Literal("list"), Type.Literal("output"), Type.Literal("stop")]),
@@ -791,11 +797,15 @@ export function createWorkspaceExtension(tools: ThreadTools): ExtensionFactory {
       // Each turn starts from the forge as it is now; what failed is said, and the turn goes on.
       const problems = tools.repositories?.().length && tools.cloneRepositories ? await tools.cloneRepositories().catch((err: Error) => [err.message]) : [];
       const options = event.systemPromptOptions;
-      const git = gitSection(tools, problems);
+      const git = gitSection(tools);
       const start = await Promise.resolve().then(() => tools.target().cwd()).catch(() => WORKDIR);
       // Pi's own <cwd> section is the session's folder, lyricad's on the host, which the agent's tools never see: name theirs.
       options.cwd = start;
       options.sections = { ...options.sections, workspace: describe(tools, start), ...(git ? { git } : {}) };
+      // What holds for this turn only goes in its message: in a section, it changed the section twice, so each was resent whole (principle 8).
+      const notes = [...fileNotes(tools.fileNotes?.()), ...(git && problems.length ? [`At the start of this turn, git:\n${problems.map((p) => `- ${p}`).join("\n")}`] : [])];
+      if (notes.length) return { message: { customType: WORKSPACE_NOTES, content: `<workspace-notes>\n${notes.join("\n\n")}\n</workspace-notes>`, display: false } };
+      return undefined;
     });
   };
 }
@@ -1026,7 +1036,6 @@ export function describe(tools: ThreadTools, start = WORKDIR): string {
     ...(!all.length ? ["No machines were given to you in this conversation: every call runs in the sandbox."] : []),
     // Named only where the proxmox tool is: a subagent keeps its parent's machines but has no such tool.
     ...(pves.length && tools.proxmox ? [`Proxmox machines you can manage with the proxmox tool: ${pves.join(", ")}.`] : []),
-    ...fileNotes(tools.fileNotes?.()),
   ].join("\n");
 }
 
@@ -1072,11 +1081,11 @@ export const OFFLINE_LINE = "Public CDNs and package registries are out of reach
 export const GIT_GUIDE = readFileSync(new URL("./git.md", import.meta.url), "utf8").trim();
 
 /** The Git guide and the thread's repositories, for every turn of a thread that has any. */
-export function gitSection(tools: ThreadTools, problems: string[] = []): string | undefined {
+export function gitSection(tools: ThreadTools): string | undefined {
   const repos = tools.repositories?.() ?? [];
   if (!repos.length) return undefined;
   const line = (r: ThreadGitRepository) => `- ${r.name} on ${r.host}, through your account ${r.account}, cloned at ${r.path}${r.reachable ? "" : " (its host isn't reachable from this conversation's sandbox, so you can't push or fetch)"}`;
-  return [GIT_GUIDE, `Your repositories here:\n${repos.map(line).join("\n")}`, ...(problems.length ? [`At the start of this turn:\n${problems.map((p) => `- ${p}`).join("\n")}`] : [])].join("\n\n");
+  return [GIT_GUIDE, `Your repositories here:\n${repos.map(line).join("\n")}`].join("\n\n");
 }
 
 /** One line naming what the person added, removed or renamed in the Files panel since the agent's last turn. */

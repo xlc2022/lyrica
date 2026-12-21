@@ -140,14 +140,25 @@ entry. They are never in the entry.
 The tables in a pool database are in `core/src/store/schema.ts`, with one
 line of reason each: `threads`, `entries`, `pages`, `lines`, `wake`,
 `journal`, `revisions`, `citations`, `tombstones`, `sleep_runs`,
-`sleep_items`, `sleep_focus`, the FTS5 table `search`, and the tables of
+`sleep_items`, `sleep_focus`, the FTS5 tables `search_lines` and
+`search_entries` with their row map `search_rows`, and the tables of
 the other features of a pool (`wakeups`, `routines`, `watches`, `skills`,
 `vectors`, `renames`, `recalls`, `artifacts`, `command_outputs`, `tones`,
 `dream_reads`).
 
 A new pool database gets all of them in one baseline step of
 `core/src/migrations.ts`. Each later change is a numbered pool step there,
-never DDL in the memory module.
+never DDL in the memory module. While every deployment starts again from
+empty databases (the operator, 2026-12-21), a change goes into the
+baseline itself; a database made before it must be wiped.
+
+**Indexes.** Each query that runs on every turn or on a user's action
+reads an index, not every row, so its time stays the same as a pool
+grows. The indexes are in `schema.ts` with the query each one serves:
+when the user last spoke (`entries_user_at`), logged entries by time
+(`entries_at`: sleep's material, the Recent layer), the copies a branch
+holds (`entries_orig`: a rewind, a rewound entry read at its copy), and a
+model's vectors (`vectors_model`, `vectors_held`).
 
 **Routine labels.** Routine labels stay encrypted in their own pool: an
 optional one-line title (80 characters) and a description (300 characters),
@@ -158,9 +169,12 @@ checked after credential removal.
 - Metadata edits never change execution notes, schedules, destinations, the
   paused state or firing times.
 
-**Derived tables and deletion.** `citations` and `search` are derived from
-the lines and the entries. A deletion runs with `secure_delete` on and
-merges the index. Thus removed text does not stay in free pages.
+**Derived tables and deletion.** `citations` and the search indexes are
+derived from the lines and the entries. A deletion runs with
+`secure_delete` on, and both FTS5 tables are made with FTS5's
+`secure-delete` option, so a deleted row's words leave the index in the
+same statement. Thus removed text does not stay in free pages or in old
+index segments, and no deletion merges the whole index.
 
 ### IDs
 
@@ -323,9 +337,18 @@ A subagent gets `recall` and `read_memory` only.
 
 ### Search
 
-`search` on the full-text index (FTS5) matches the words of the query
+`search` on the full-text indexes (FTS5) matches the words of the query
 against the lines and the logged entries. The row of a line also contains
 the title of its page. Thus a search for the subject finds its lines.
+
+- Lines and entries have separate tables (`search_lines`,
+  `search_entries`). A search for lines reads only the lines, so it is
+  fast and it finds a line that many messages outrank on the same words.
+  A search for both kinds ranks each table and merges the two lists by
+  score (BM25), as it merges the hits of two pools.
+- `search_rows` maps each item to its table and row, because FTS5 cannot
+  look up an `UNINDEXED` column. A changed or deleted item is a point
+  delete.
 
 - A query of more than 32 content words searches 32 of them: its quoted
   words (`"…"`, `` `…` ``, up to 8), its last 16 words, then its first.
@@ -363,8 +386,10 @@ keeps those at or above `VECTOR_FLOOR` (0.5). The scan runs in memory
 - The rounded scores select the candidates. The best candidates are scored
   again from their stored float32. Thus the results and the scores are
   exactly those of a scan of the table.
+- The copy is sized for the rows that hold a vector (`vectors_held`), so
+  skipped items (tool results, messages with no words) take no room.
 - All pools together stay below `VECTOR_CACHE_BYTES` (2 GiB, with a copy
-  counted while it grows). The pool that was used least recently is
+  and the IDs counted while it grows). The pool that was used least recently is
   released first. A pool that is too large alone is scanned from disk, as
   before.
 - The vectors of a pool leave memory after 15 minutes without use, and when
@@ -376,17 +401,21 @@ first, and an item that shares no word with the question is still found.
 
 - `kinds`, the areas of the scope, `excludeThread` and `hide` apply to the
   two sides.
-- On the side of meaning, only the `kinds` asked for are neighbours: the
-  scan skips the others before it keeps the nearest, in memory and on
-  disk. The search takes the nearest `limit × 8`. When the areas or `hide`
-  leave fewer than `limit`, it takes twice as many, up to `SCAN` (2,000).
-  Thus nearer messages, or lines in another project, never push out a line
-  that fits.
+- On the side of meaning, only what fits (the `kinds`, the areas and
+  `hide`) is a neighbour: the scan asks about each item close enough to
+  be kept and skips the others before it keeps the nearest, in memory and
+  on disk. Thus nearer messages, or lines in another project, never push
+  out a line that fits, and one scan is enough. The search takes the
+  nearest `limit × 2`, and twice as many, up to `SCAN` (2,000), only when
+  some of them give no hit (a message with no words, or one still in the
+  context of the thread).
 
 **One model for each index.** Vectors are compared only in one model.
 `putVectors(model, rows)` removes the rows of all other models. Thus a
 changed Embeddings list embeds the pool again from the start. Keyword
-recall operates during that time.
+recall operates during that time. A short outage of the listed model does
+not do this: the embedder never stores what a fallback model answers, and
+waits for the listed one (docs/daemon.md, "The embedder").
 
 **The write race.** A row that contains `seen` and `row` (the index text
 and the row that `unembedded` read) is stored only if that row still holds
@@ -400,9 +429,16 @@ FTS5 uses a row number again.
 **What has no vector yet.** `unembedded(model, limit, excludeThreads)`
 lists the items with no vector.
 
+- `search_rows` names the model that has been through each item (a
+  vector, or marked skipped), and a new or rewritten item names none.
+  `unembedded` reads the items that name another model or none by that
+  column's index, so each embedder pass reads only what waits. Another
+  model's vectors go when the new model stores its first, and their items
+  wait for it.
+
 - For a message, it uses the spoken words. For all items, it uses a maximum
   of 1,500 characters.
-- It never lists the entries of sleep.
+- It never lists the entries of sleep: they are never indexed.
 - It never lists the entries of the named threads or the lines that cite
   them. The embedder uses this to keep the words of a local-only thread
   from a cloud model.
@@ -438,7 +474,8 @@ Words and vectors find what is near a message, not what is about it. On a
 real memory, most of the five nearest hits were not about the subject, and
 no cut-off on their scores separated the two types.
 
-**How it operates.** With a model in the list of the **Reranking** task:
+**How it operates.** With a list for the **Reranking** task
+(`models.hasList`; without one, recall doesn't ask, and keeps `off`):
 
 1. Automatic recall gets the ten best lines (`RERANK_FROM`) with their
    full text (the `text` option of `search`; the text is never stored or
@@ -663,19 +700,38 @@ A General thread that is set to **local-only** keeps its words from all
 cloud models, for any purpose, also later (DESIGN.md, "Pools").
 
 Its words are its entries, the lines that cite them, and a page that has
-only such lines. (A line that is saved there cites its message.) The test is
-`localOnlyWords(view, models.localOnlyThreads(user))`.
+only such lines. (A line that is saved there cites its message.) A
+local-only project chat also makes all its project's memory local-only:
+every page and line of the project (a line the user typed and an empty page
+too, because no thread tells where their words came from), and its entry in
+the list of projects that a thread outside projects gets with its page
+index. The test is `localOnlyWords(view, models.localOnlyThreads(user))`.
 
 These words are indexed as all other General memory is, but:
 
 - Recall, the `recall` tool and `read_memory` in a thread that is not
   local-only omit them. Its subagents do the same. This is the `keepOut` of
-  lyricad, read at each use. Thus a change of the switch during a thread
-  applies immediately.
+  lyricad, read at each use. A thread may read them only if it was
+  local-only when its session opened and is local-only now: a session keeps
+  the models it opened with until its turn ends. Thus a switch to
+  local-only during a turn hides them at once, and a switch off shows them
+  from the next turn.
+- A call that a turn makes besides its chat model (the embedding of a
+  recall query, the reranker, the thread's title) uses the thread's
+  settings at the time of the call, not those of when the session opened.
+  Thus a switch to local-only during a turn applies to these calls at once.
+- A turn that runs on a cloud chat model stops when its thread is switched
+  to local-only, before its next request, and the thread shows why
+  (`HostedThread.reload`). A turn whose first request is not sent yet is
+  sent again on a session with the new settings instead. A subagent on a cloud model stops the same way
+  (`parentChanged`).
 - General sleep never sees them, with any models. Its material and its
   prompts omit those threads and lines, and its tools hide them. Thus no
   page, WAKE or journal entry contains them.
-- A cloud Embeddings model never embeds them (`unembedded`, above).
+- A cloud Embeddings model never embeds them (`unembedded`, above). The
+  embedder sends each batch to the listed model alone, so a local model's
+  batch never falls back to a cloud model (docs/daemon.md, "The
+  embedder").
 
 Local-only threads, private threads and their subagents can recall them.
 When the switch is set to off, the words can go to cloud models from then.

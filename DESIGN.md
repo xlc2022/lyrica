@@ -119,12 +119,16 @@ not:
 **local-only**.
 
 - No text of a local-only thread goes to a cloud model, for any purpose, at
-  that time or later.
+  that time or later. A turn that runs on a cloud model when the switch is
+  set stops before its next request.
 - The memories of the thread belong to the general pool. But `lyricad`
   keeps them out of all work that can call a cloud model. This work is
   recall and `read_memory` in a thread that is not local-only (subagents
   included), general sleep with any models, and a cloud Embeddings model.
-- The words of the thread are its entries and the lines that cite them.
+- The words of the thread are its entries and the lines that cite them. The
+  words of a local-only project chat also include all the memory of its
+  project: its pages and lines, and its title and summary in the list of
+  projects.
 - You set local-only on a top thread or a project chat. The setting applies
   to the threads that start from it. Thus no thread that sends messages to
   it, or reads it, can call a cloud model.
@@ -2572,7 +2576,7 @@ budget.
 | **Instructions** | Text on the main page of the project in memory, apart from its lines |
 | **Main page** | The lines of the main page of the project (`p:project-<id>`), whole: what each thread of the project must know. The agent saves on it in any thread of the project, and Tidy keeps it short. |
 | **Page index** | The other pages of the project, one line each |
-| Thread list (project chat only) | The threads with their state, what each waits for, and the first line of its last update |
+| Thread list (project chat only) | The threads with their state, what each waits for, and when each was last active. It changes with every step of a thread, so it comes in the turn's message, again only when it changed, not in the prompt with the rest |
 
 **Instructions.**
 
@@ -3756,11 +3760,13 @@ Details are in [docs/sleep.md](docs/sleep.md).
   WAKE: its open work is on its main page.
 - **Schedule:** each pool has its own schedule. By default, sleep runs each
   night at 04:00 (or at the time of the pool), when the pool has new
-  activity. `/sleep` runs it manually. A pool in **manual** mode operates
+  activity or the user deleted memory since the last sleep (WAKE can still
+  say what went). `/sleep` runs it manually. A pool in **manual** mode operates
   as Monika did: it sleeps only on `/sleep`. Sleep never creates a thread
   that the user sees.
 - **Pools:** general sleep and private sleep run separately, each with its
-  own model.
+  own model. The pools of one user sleep one after the other. Different
+  users sleep side by side: one long night never holds up another user.
 - **Budget:** each phase can use 600k tokens, or four context windows of
   its model if that is more. This applies to all models, paid models
   included (the decision of the owner, 2026-10-21): a model with a large
@@ -3847,8 +3853,11 @@ dream of one user. Thus it can contain details of that user.
 ### The self-primer
 
 The harness ships repository guidance in `extension/src/primer.ts`.
-The topic router selects this **self-primer** when repository work comes
-up. It points to the design, interface rules and component guides in the
+The topic router selects this **self-primer** when the turn names the
+harness (`lyrica`, `lyricad`, its own code, self-editing, an update note,
+PRINCIPLES.md), and on every turn of a thread that has the Lyrica repository
+(`isHarnessRepository`: a repository whose name ends in `lyrica`). Work on
+any other repository does not bring it. It points to the design, interface rules and component guides in the
 checkout, and asks the agent to keep them current. It applies independently
 of the deployed persona, name and pronouns.
 
