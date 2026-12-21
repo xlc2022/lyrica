@@ -180,7 +180,9 @@ existed before became general machines at Ask.
   checks again). `setMachinePool` takes the machine from every thread that
   granted it, with any commands allowed there.
 - **Threads grant machines** (`machines` in the thread's settings). `read`,
-  `write`, `edit` and `bash` take an optional `machine`; without it they run
+  `write`, `edit` and `bash` take an optional `machine`, offered only while
+  the thread has a machine they can reach (a Proxmox one doesn't count),
+  together with `copy`, `run_as_root` and `run_with_secret`; without it they run
   in the sandbox. A `machine` that means none (JSON null, `""`, `null`,
   `none`, `undefined` or `sandbox`, as some models send) is dropped before
   the gate, so the call runs, asks and shows as the sandbox's (`callArgs`);
@@ -795,7 +797,10 @@ come from nix/sandbox-tools.nix on NixOS and install.sh on Debian
 
 ### Translating pictures
 
-The image tool's own guidelines say how; there is no skill. `read` takes
+The image tool's guideline names the order (`read`, then `translate`, never
+`edit`) and sends the agent to the built-in `image-translate` skill
+(extension/src/image-translate.md), listed while the Image translation list
+has a model, for the rest. `read` takes
 the picture and `as`, which the agent picks: `comic` for a comic or manga page,
 `picture` for anything else (a sign, a document, a photo), looking first
 at a picture the agent hasn't seen. It goes to the

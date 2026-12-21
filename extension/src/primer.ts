@@ -9,10 +9,9 @@ import type { Topic } from "@lyrica/core";
 export const SELF_PRIMER: Topic = {
   id: "self",
   summary: "The Lyrica harness, its design and how to change its code.",
-  triggers: [
-    "your code", "own code", "source code", "codebase", "repository", "repo", "pull request", "PR",
-    "self-edit", "update note", "rollback", "roll back", "CI", "AGENTS.md", "DESIGN.md", "PRINCIPLES.md",
-  ],
+  // Words about the harness itself, never about code in general: "repo", "PR" or "CI" brought these rules, which are
+  // for the harness's own repository, into work on any other. A thread with that repository gets it every turn (isHarnessRepository).
+  triggers: ["lyrica", "lyricad", "your code", "own code", "your own code", "self-edit", "update note", "PRINCIPLES.md"],
   priority: 1,
   text: `# Working on the Lyrica harness
 
@@ -33,3 +32,6 @@ The Lyrica harness is built from xlc2022/lyrica. In a thread with that repositor
 - Before that, write the update note: an annotated tag \`update/<date>\` on the \`main\` commit to install, listing every pull request merged since the running version, what each changes, any schema change and what a rollback would lose, and what to check afterwards. It describes code, never conversations.
 - Every update can be rolled back, by itself during probation or by the operator. After a failed one, write the post-mortem as an issue linked to the tag.`,
 };
+
+/** Whether a repository, by its name on the forge (owner/name), is the harness's own: its self-primer applies there. */
+export const isHarnessRepository = (name: string) => name.split("/").at(-1)?.toLowerCase() === "lyrica";

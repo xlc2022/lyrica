@@ -12,6 +12,8 @@ export const TOP_MESSAGE = "lyrica-top";
 
 /** The id a project chat's thread list is told under, as a topic is: in the turn's message, again only when it changes. */
 export const PROJECT_THREADS = "project-threads";
+/** The id a thread's repositories' status is told under, the same way. */
+export const REPOSITORIES = "repositories";
 
 /** Pi's own sections, which follow its options rather than ours (cwd too, but the top holds it: see createTopExtension). */
 const PI_SECTIONS = new Set(["preamble", "cwd", "project_context", "addendum", "rules", "docs"]);

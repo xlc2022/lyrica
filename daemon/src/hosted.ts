@@ -7,7 +7,7 @@ import {
   sandboxHas, sandboxTools, createTask, type ChildStatus, type JobProgress, type Memory, type Models, type PersonaStore, type Pool, type PoolView, type Skill, type Users, type Workspace,
 } from "@lyrica/core";
 import {
-  BUILTIN_SKILLS, checkoutsOf, codeRepositories, hasRepository, repoSkills, skillsIndex, type ListedSkill, createChecksExtension, createSyntaxExtension, formatEntry, repoRules, appendUserMessage, executeImage, ContextMeter, createDelegateExtension, createDownloadsExtension, createImageExtension, createLookExtension, createAttachExtension, attachImages, type AttachTools, createLyricaExtension, createMcpServersExtension, createModelsExtension, createReactExtension, createThreadsExtension, createTopExtension, createWebExtension, createPageReader, type WebTools, createWorkspaceExtension, createWaitForReportsExtension, localOnlyWords, DELEGATE_MESSAGE, EMPTY_REPLY_NOTICE, TURN_TOOL_NOTICE, OPENING, openThreadSession, type ClipMade, piModelFor, syncEntries, timedReply,
+  BUILTIN_SKILLS, checkoutsOf, codeRepositories, hasRepository, repoSkills, skillsIndex, type ListedSkill, createChecksExtension, createSyntaxExtension, formatEntry, repoRules, type RulesCache, appendUserMessage, executeImage, ContextMeter, createDelegateExtension, createDownloadsExtension, createImageExtension, imageReach, isHarnessRepository, createLookExtension, createAttachExtension, attachImages, type AttachTools, createLyricaExtension, createMcpServersExtension, createDeferredToolsExtension, createModelsExtension, createReactExtension, createThreadsExtension, createTopExtension, createWebExtension, createPageReader, type WebTools, createWorkspaceExtension, createWaitForReportsExtension, localOnlyWords, DELEGATE_MESSAGE, EMPTY_REPLY_NOTICE, TURN_TOOL_NOTICE, OPENING, openThreadSession, type ClipMade, piModelFor, syncEntries, timedReply,
   GO_AHEAD, grantKey, MODE_LABELS, type Approval, type ApprovalRequest, type ThreadsHost, type Delegation, type DelegationEvent, type GoAhead, type DownloadsHost, type HubListing, type ModelsHost, type PlanRequest, type SubagentApproval, type ThreadContext, type UserReaction,
   type ToneNote, type Tones,
 } from "@lyrica/extension";
@@ -1650,6 +1650,9 @@ export class HostedThread {
       const ctx: ThreadContext = { user, pool: this.pool, interface: thread.interface, threadId: this.threadId, view, call };
       // delegate is offered where the depth limit allows; it attaches itself, so background results reach this session.
       const canDelegate = delegation.depth(ctx) < delegation.limits.depth;
+      // The models tool and the download tools: general threads only, for a user who can manage a host. Never a subagent's.
+      const offersModels = !thread.subagent && (models.hostCopies(user, call).length > 0 || models.localCopies(user, call).length > 0 || models.workflowHosts(user, call).length > 0);
+      const managesHosts = offersModels || (!thread.subagent && models.downloadHosts(user, call).length > 0);
       const meter = new ContextMeter();
       // What this thread has used so far, so the agent can say what a change cost.
       meter.spent = () => models.usage(this.userId, this.pool, [this.threadId]).reduce((n, r) => n + r.tokens, 0);
@@ -1662,6 +1665,8 @@ export class HostedThread {
       };
       // Repository skills by checkout and HEAD, so an unchanged checkout costs one git call a turn.
       const repoSkillsSeen = new Map<string, ListedSkill[]>();
+      // Repository instructions the same way, by checkout, HEAD and when AGENTS.md and CLAUDE.md last changed.
+      const rulesSeen: RulesCache = new Map();
       // Tone notes for Read aloud (docs/memory.md, "Tone notes are not memory"): asked for and kept only while the thread's Read aloud
       // model takes a tone, and lifted out of every reply of the agent's own threads (never a subagent's or sleep's).
       const own = !thread.subagent && thread.interface !== "sleep";
@@ -1720,19 +1725,23 @@ export class HostedThread {
               }
             },
             codeRepositories: () => codeRepositories(tools.target(), workspace.repositoriesFor({ userId: this.userId, pool: this.pool, threadId: this.threadId }), this.o.codePulls?.(this.userId, this.pool, this.threadId)),
-            repoRules: () => repoRules(tools.target(), checkoutsOf(tools.settings(), workspace.repositoriesFor({ userId: this.userId, pool: this.pool, threadId: this.threadId }))),
+            harnessRepository: () => workspace.repositoriesFor({ userId: this.userId, pool: this.pool, threadId: this.threadId }).some((r) => isHarnessRepository(r.name)),
+            repoRules: () => repoRules(tools.target(), checkoutsOf(tools.settings(), workspace.repositoriesFor({ userId: this.userId, pool: this.pool, threadId: this.threadId })), rulesSeen),
             skills: {
               // The universal skills in this thread's own pool and the pools it reads (a Private thread's General ones),
               // its project's own when it is in one, then each checkout's own (DESIGN.md, "Skills"). A name in its own
               // pool wins, and the project skill wins over a universal one of the same name. Lyrica's own skills come
               // after the library's, unless a library skill takes the name: add-machine in every thread, since
               // the person asks for it where there is no machine yet, pdf in every thread, since a PDF can come up
-              // in any, and model-host, secrets, gentoo and nixos while the thread has an SSH machine.
+              // in any, model-host, secrets, gentoo and nixos while the thread has an SSH machine, and video and
+              // image-translate while the image tool offers clips or translation, whose guidance they hold (images.ts).
               index: async () => {
                 const checkouts = checkoutsOf(tools.settings(), workspace.repositoriesFor({ userId: this.userId, pool: this.pool, threadId: this.threadId }));
                 const library = librarySkills(view, skillProject);
                 const ssh = tools.machines?.().some((m) => m.kind === "ssh");
-                const own = ["add-machine", "pdf", ...ssh ? ["model-host", "secrets", "gentoo", "nixos"] : []].filter((name) => !library.some((s) => s.name === name));
+                const reach = tools.settings().images ? imageReach(models, models.callContext(this.userId, this.pool, this.threadId)) : undefined;
+                const own = ["add-machine", "pdf", ...ssh ? ["model-host", "secrets", "gentoo", "nixos"] : [], ...reach?.video ? ["video"] : [], ...reach?.translate ? ["image-translate"] : []]
+                  .filter((name) => !library.some((s) => s.name === name));
                 return skillsIndex([
                   ...library.map((s) => ({ name: s.name, description: s.description, at: `s:${s.name}` })),
                   ...own.map((name) => BUILTIN_SKILLS[name]!.listed),
@@ -1803,9 +1812,11 @@ export class HostedThread {
           // The agent's reactions. Never a subagent's: the messages there are the parent agent's.
           ...(!thread.subagent ? [createReactExtension(ctx, { reacted: (n, reactions) => this.reacted(n, toReactions(reactions, this.userId) ?? []) })] : []),
           // The models tool: general threads only, for a user who can manage a host. Never a subagent's.
-          ...(!thread.subagent && (models.hostCopies(user, call).length || models.localCopies(user, call).length || models.workflowHosts(user, call).length) ? [createModelsExtension(this.modelsHost())] : []),
+          ...(offersModels ? [createModelsExtension(this.modelsHost())] : []),
           // Downloading models when asked: general threads only, for a user who can manage a host. Never a subagent's.
           ...(!thread.subagent && models.downloadHosts(user, call).length ? [createDownloadsExtension(this.downloadsHost())] : []),
+          // Those tools are loaded with tool_search when a turn needs them: the MCP extension registers it where there is a server.
+          ...(managesHosts ? [createDeferredToolsExtension({ search: !tools.settings().mcpServers.length })] : []),
           // A project chat with Check on threads off doesn't wait in its turn: its threads' reports wake it.
           ...(thread.project ? [createWaitForReportsExtension(() => !!this.o.waitsForReports?.(this.userId, this.pool, this.threadId))] : []),
           // After every extension that sets sections or turns tools on or off: the tool guidance for the tools on now, and the meter's count.

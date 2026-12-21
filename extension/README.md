@@ -40,8 +40,10 @@ This is guidance, not an autonomous continuation loop.
 The prompt of Lyrica and that of each subagent also get `WORK_GUIDELINES`:
 
 - Independent tool calls go together in one reply.
-- A file that was already read is not read again unless it changed, because
-  each reply sends the full context again.
+- A file that was already read is not read again unless it changed, and in
+  a large file only the part needed is read.
+- Long command output goes to a file (`OUTPUT_TO_FILE`), only where `bash`
+  doesn't keep it already (no `jobs` tool, as in subagents).
 
 **3. It returns the content that changes on each turn** (recall and the
 time) as a hidden `lyrica-turn` message.
@@ -142,8 +144,10 @@ tools and the persona tools. See [docs/sleep.md](../docs/sleep.md).
 ### `primer.ts`
 
 The harness ships its repository guidance in `primer.ts`. The topic
-router can select it for repository work regardless of the deployment's
-persona. Its UI guidance points to [the design rules](../docs/ux.md).
+router selects it when the turn names the harness, and on every turn of a
+thread with the Lyrica repository (`isHarnessRepository`, passed as
+`LyricaOptions.harnessRepository`), regardless of the deployment's
+persona. Other repositories never bring it. Its UI guidance points to [the design rules](../docs/ux.md).
 
 ### Checks of the factory
 

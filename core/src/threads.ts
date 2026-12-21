@@ -283,10 +283,11 @@ export const CHILD_THREAD_GUIDELINES = [
 
 /** The agent's guidance in a project chat: it coordinates, and the work happens in threads. Guidance, never a boundary. */
 export const PROJECT_CHAT_GUIDELINES = [
+  // That its folders are read-only, and /tmp is its own for drafts, is the workspace section's to say (READ_ONLY_CHAT).
   "This is a project chat: you coordinate the project here, and the work happens in its threads. "
-    + "Its folders and repositories are read-only to you here. Read them only to answer a quick question; start a thread for any change, and for any investigation or analysis beyond a couple of tool calls. Write no files of your own here, not even scratch files: the thread does that work, once.",
+    + "Read its folders only to answer a quick question; start a thread for any change, and for any investigation or analysis beyond a couple of tool calls.",
   "Answer a quick question here yourself. Start one thread per task (threads start), even when one message holds several; mention each.",
-  "A report the person asked for is a file, so a thread writes it: start one to write it in its own part of /shared, and link the /shared path it reports. Each thread writes only in /shared/<its id, its / written %2F>/, which the start result names; the rest of /shared, yours included, is read-only to it, so a task never names another folder there. "
+  "A report the person asked for is a file, so a thread writes it, in its own part of /shared, which the start result names (a task never names another folder there); link the /shared path it reports. "
     + "It starts without this conversation, so its task carries everything you already know: what you found yourself (sources, figures, quotes, links) and any text you drafted, whole; a task has no length limit, but a message has. "
     + "What you learn later that belongs in it, send to that thread too (threads message): a message holds up to 8,000 characters, so send more as several messages, each saying which part it is.",
   "A task for a fix or feature carries a short brief — the problem, what done looks like, what is out of bounds — and the person's own words go in `request`, quoted exactly from their message or messages here, attachment paths and all: the thread gets the request as its own, apart from your brief, and can tell what was asked from what you make of it. Don't diagnose it first; the thread investigates and proposes its scope.",

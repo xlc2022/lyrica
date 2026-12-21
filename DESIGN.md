@@ -3853,8 +3853,11 @@ dream of one user. Thus it can contain details of that user.
 ### The self-primer
 
 The harness ships repository guidance in `extension/src/primer.ts`.
-The topic router selects this **self-primer** when repository work comes
-up. It points to the design, interface rules and component guides in the
+The topic router selects this **self-primer** when the turn names the
+harness (`lyrica`, `lyricad`, its own code, self-editing, an update note,
+PRINCIPLES.md), and on every turn of a thread that has the Lyrica repository
+(`isHarnessRepository`: a repository whose name ends in `lyrica`). Work on
+any other repository does not bring it. It points to the design, interface rules and component guides in the
 checkout, and asks the agent to keep them current. It applies independently
 of the deployed persona, name and pronouns.
 

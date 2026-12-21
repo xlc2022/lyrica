@@ -536,6 +536,7 @@ class Models {                                              // new Models(keyrin
   // The `image.upscale` task's list; only a host recipe that lists `upscale_video` (Offering.upscalesClips) answers ("it doesn't
   // upscale clips"). POST /host/v1/videos/upscale with explicit fields only; two hours at most (VIDEO_TIMEOUT_MS).
   firstVideoModel(ctx): { name; longestSeconds?; extend; sound } | undefined   // the Videos list's first usable model, for the image tool's duration and prompt; no call
+  hasVideoModel(ctx): boolean   // the Videos list holds a model that can make a clip, its host away or not: the image tool offers its clip actions by it (imageReach); no call
   loraModels(ctx, "image.fast" | "image.create" | "image.edit" | "video", asks: LoraAsk[]): { ids; names }   // local models taking every LoRA asked, list order first, for `first`; names: every LoRA they take (loraName); no call
   readImage(ctx, request: { image: ImageInput; as: "comic" | "picture" }, { signal?, beforeSend?, first? }?): Promise<{ scan: string; lines: ReadLine[]; resolution }>
   letterImage(ctx, request: { offeringId; scan; lines: LetterLine[] }, { signal?, beforeSend? }?): Promise<{ image: GeneratedImage; lettered: Lettered[]; resolution }>
@@ -1354,12 +1355,17 @@ Every run:
 ## extension
 
 Code-mode options are `code(): boolean` and optional
-`codeRepositories(): Promise<string | undefined>`, read once per turn, and
+`codeRepositories(): Promise<string | undefined>`, read once per turn with one
+sandbox command per checkout and told to the agent in `<repositories>` only
+when it changed since it was last told (`freshTopics`, id `REPOSITORIES`), and
 `repoRules(): Promise<string | undefined>`, the stable `repo_rules` section:
 `repoRules(target, checkouts)` reads each checkout's root AGENTS.md (or
 CLAUDE.md, `@file` lines inside the repository expanded once), at most
 6,000 characters each and 12,000 in all, cut at a line end naming the file,
-plus up to 20 nested instruction paths; `checkoutsOf(settings, clones,
+plus up to 20 nested instruction paths. With a `RulesCache` (one per hosted
+session), one command per checkout reads a key (top, HEAD, and the times of
+its AGENTS.md and CLAUDE.md) and the files are read again only when it
+changed. `checkoutsOf(settings, clones,
 worktrees?)` lists worktrees, clones and writable grants no worktree
 replaces. Coder subagents get the same section
 (`createSubagentExtension(…, repoRules?)`).
@@ -1424,7 +1430,7 @@ openThreadSession({ thread, models, cwd, extensions, settings?, task?: () => Tas
 // deltas and message_end: numbers only, a delta's text measured by its length; sent when what it shows changes and at most every 500 ms
 // otherwise, null when the request ends. Also turns on modelRuntimeFor's `live`.
 interface ThreadSession { session; runtime; chat: { offeringId }; prepare(opts?: { thinking?; retry?; deferRecord? }): Promise<Resolution>; dispose() }
-interface ContextMeter { report(): ContextInfo | undefined; contextLines(): string; pending?: { summary }; onProgress?(): void; spent?(): number }   // LyricaOptions.meter; onProgress runs after each request that goes on with tools; spent is the thread's tokens so far (Models.usage), shown on the context status line (alone before the session's first measurement) and passed to each sandbox command as LYRICA_TOKENS_USED (ThreadTools.tokensUsed)
+interface ContextMeter { report(): ContextInfo | undefined; contextLines(): string; pending?: { summary }; onProgress?(): void; spent?(): number }   // LyricaOptions.meter; onProgress runs after each request that goes on with tools; spent is the thread's tokens so far (Models.usage), shown on the context status line (which contextLines returns only from 60% full, STATUS_FROM, or the first warning if earlier, and never before the session's first measurement) and passed to each sandbox command as LYRICA_TOKENS_USED (ThreadTools.tokensUsed)
 ```
 
 - A hosted turn compares its saved `conversationRoute` immediately before
@@ -1470,8 +1476,10 @@ interface ContextMeter { report(): ContextInfo | undefined; contextLines(): stri
     person chooses a project skill or a universal one. lyricad lists the universal skills of the thread view's own
     pool, its project's own when it is in one (a project skill wins a same name), then the universal skills of the
     pools it reads (a name once), then the built-in skills (`BUILTIN_SKILLS`,
-    extension/src/<name>.md) unless a library skill takes the name: `add-machine` and `pdf` in every thread, and
-    `model-host`, `secrets`, `gentoo` and `nixos` while the thread has an SSH machine; then `repoSkills(target, checkouts, cache?)`, cached per thread by checkout and HEAD.
+    extension/src/<name>.md) unless a library skill takes the name: `add-machine` and `pdf` in every thread,
+    `model-host`, `secrets`, `gentoo` and `nixos` while the thread has an SSH machine, and `video` and
+    `image-translate` while the thread's Images switch is on and its image tool offers clips or translation
+    (`imageReach`); then `repoSkills(target, checkouts, cache?)`, cached per thread by checkout and HEAD.
     `read(name)` reads the project's skill first when in one, then universal ones, and falls back to a built-in skill's body;
   - `autoRecall` runs on a thread's first user message and the first after a
     compaction (`firstMessage`), over the lines of its scope, and shows page
@@ -1570,8 +1578,11 @@ interface ContextMeter { report(): ContextInfo | undefined; contextLines(): stri
     Recurring routines are created only at the user's request. These are
     conduct guidance, not a runtime continuation guarantee. Both the agent prompt
     and subagents' get `WORK_GUIDELINES` (independent tool calls together in
-    one reply; no re-reading a file that hasn't changed; long output to a
-    file).
+    one reply; no re-reading a file that hasn't changed, and only the part
+    needed of a large file), plus `OUTPUT_TO_FILE` (long command output to a
+    file) unless the thread has the `jobs` tool, whose `bash` already keeps
+    long output. A project chat's prompt leaves out `CODING_GUIDELINE`.
+    The `<repositories>` list is a routed topic too: told when it changed.
   - It returns content that changes every turn as the result's `message`
     (`lyrica-turn`): the opening, recall hits, the time, each topic
     routed for the first time since the top was built, and in a project chat
@@ -2020,7 +2031,13 @@ interface ContextMeter { report(): ContextInfo | undefined; contextLines(): stri
     `raise` (Tidy and Wake) and `propose_persona` (dream) (Sleep thread; see [sleep.md](sleep.md)).
   - `tool_search`, Pi's, in a thread with a granted MCP server: it loads
     the servers' deferred tools, which don't count against the budget
-    (MCP servers; see [workspace.md](workspace.md#mcp-servers));
+    (MCP servers; see [workspace.md](workspace.md#mcp-servers)). In a thread
+    of a user who manages model hosts, `models`, `model_files` and
+    `download_model` are deferred too (`exposure: "deferred"`,
+    `DEFERRED_TOOLS`): `createDeferredToolsExtension({ search })` turns
+    `tool_search` on (registering it when no MCP server does), keeps on the
+    ones a `tool_search` result loaded, and adds the `deferred_tools` section
+    that names them (`deferredLine`);
   - `propose_plan({ plan })`, only in Plan mode and never in a subagent
     (Modes; see [workspace.md](workspace.md));
   - compacting is `threads({ action: "compact", summary })`
@@ -2034,7 +2051,10 @@ interface ContextMeter { report(): ContextInfo | undefined; contextLines(): stri
   took it away.
 - **Root steps** (`run_as_root`, registered by the threads extension when
   `ThreadsHost.rootScript?(from, machine, path): Promise<{ bytes, account, nixos? }>`
-  exists, never in an ordinary child thread): `rootStep(input, bytes,
+  exists, never in an ordinary child thread; the workspace's gate keeps it,
+  `run_with_secret` and `copy` off, and leaves the `machine` argument out of
+  `read`, `write`, `edit` and `bash`, while the thread has no machine they
+  can reach): `rootStep(input, bytes,
   account, nixos?)` builds the `RootStep` `{ machine, path, sha256, command, script,
   why, sudoers?: { line, warning? }[], sudoersCommand?, sudoersNixos? }`
   (`sudoersNixos`, the extraRules and rebuild, in place of `sudoersCommand`
@@ -2225,7 +2245,8 @@ interface ContextMeter { report(): ContextInfo | undefined; contextLines(): stri
     hands the candidates to `SameFile.changed` together: one notice per
     other thread that changed them before the command began, to that thread
     only, asking it to check its work.
-  - `read`, `write`, `edit` and `bash` take an optional `machine`. On a
+  - `read`, `write`, `edit` and `bash` take an optional `machine` (left out
+    of their parameters while no SSH machine is granted). On a
     machine the call's mode is `stricterMode(settings().mode, limit)`; a
     `bash` that `malformedCommand(command)` refuses (ShellCheck: a parse error, or a listed finding in a delete or move) is
     blocked with that refusal before any card, in the sandbox and on a machine; a

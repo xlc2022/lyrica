@@ -1,6 +1,6 @@
 import type { Topic } from "@lyrica/core";
 import { describe, expect, it } from "vitest";
-import { SELF_PRIMER } from "../src/primer.ts";
+import { isHarnessRepository, SELF_PRIMER } from "../src/primer.ts";
 import { MAX_TOPICS, PERSIST_TURNS, scoreTopic, TopicRouter } from "../src/routing.ts";
 
 const topic = (id: string, triggers: string[], priority = 1): Topic => ({ id, summary: "", triggers, priority, text: `${id} text` });
@@ -68,5 +68,16 @@ describe("the agent's self-primer", () => {
     expect(scoreTopic(SELF_PRIMER, "write the update note before I press Update")).toBeGreaterThan(0);
     expect(scoreTopic(SELF_PRIMER, "I can't commit to Friday, and the branch of the river flooded")).toBe(0);
     expect(SELF_PRIMER.text).toContain("update/<date>");
+  });
+
+  it("stays out of work on any other repository, and comes every turn in a thread with the harness's own", () => {
+    // Its rules (lyrica/<name> branches, merging its own pull requests) are wrong for another project's code.
+    for (const text of ["open a PR for the garden repo", "CI is red on the pull request", "what's in this codebase?"]) expect(scoreTopic(SELF_PRIMER, text)).toBe(0);
+    expect(scoreTopic(SELF_PRIMER, "why does lyricad restart?")).toBeGreaterThan(0);
+    const router = new TopicRouter();
+    expect(router.route([SELF_PRIMER], "fix the failing test", [SELF_PRIMER.id]).map((r) => r.topic.id)).toEqual(["self"]);
+    expect(isHarnessRepository("xlc2022/lyrica")).toBe(true);
+    expect(isHarnessRepository("ada/Lyrica")).toBe(true);
+    expect(isHarnessRepository("ada/lyrica-notes")).toBe(false);
   });
 });
