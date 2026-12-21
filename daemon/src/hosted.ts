@@ -1682,6 +1682,7 @@ export class HostedThread {
       };
       const plainPrompt = (provider: string | undefined) => !!provider && models.endpoint(this.userId, provider)?.api === "claude" && models.plainPrompt(this.userId, provider);
       const tones = () => own && models.speaksWithTone(models.callContext(this.userId, this.pool, this.threadId));
+      let lyrica: ReturnType<typeof createLyricaExtension>;
       const { session, runtime, prepare, dispose, tones: toneNotes } = await openThreadSession({
         ...(own ? { tones } : {}),
         thread: ctx, models, cwd: this.o.cwd,
@@ -1692,7 +1693,7 @@ export class HostedThread {
         beforeDispatch: () => this.beforeDispatch(),
         holdEntries: () => this.holdingDispatch(),
         extensions: [
-          createLyricaExtension(ctx, {
+          lyrica = createLyricaExtension(ctx, {
             build: { version: BUILD.version ?? "0", build: BUILD.build ?? "dev" },
             repository,
             plainPrompt,
@@ -1807,6 +1808,8 @@ export class HostedThread {
           ...(!thread.subagent && models.downloadHosts(user, call).length ? [createDownloadsExtension(this.downloadsHost())] : []),
           // A project chat with Check on threads off doesn't wait in its turn: its threads' reports wake it.
           ...(thread.project ? [createWaitForReportsExtension(() => !!this.o.waitsForReports?.(this.userId, this.pool, this.threadId))] : []),
+          // After every extension that sets sections or turns tools on or off: the tool guidance for the tools on now, and the meter's count.
+          lyrica.finish,
           // Last, after every extension that sets sections: the top stays as the model has it until a compaction, so its cache holds.
           createTopExtension(plainPrompt),
         ],

@@ -1226,10 +1226,10 @@ describe("projects", () => {
     const seen = requests.filter((c) => who(c) === "backups").map(said).join("");
     expect(seen).toContain("MARKER-7");
     expect(seen).toContain("Move the homelab to the new rack");
-    // The project chat sees its threads in its section.
+    // The project chat is told its threads in the turn, not in its project section.
     script("chat").push({ text: "ok" });
     await say("status?");
-    expect(said(requests.at(-1)!)).toMatch(/Its threads:[^]*DNS/);
+    expect(said(requests.at(-1)!)).toMatch(/<project-threads>[^]*DNS/);
 
     const view = d.services!.memory.openThreadView(rt.ada.id, "general");
     const note = view.own.mainPageOf(decodeURIComponent(path.split("/").pop()!))!.lines![0]!.id;

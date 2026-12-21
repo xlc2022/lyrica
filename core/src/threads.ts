@@ -357,20 +357,20 @@ export function pickThread(ref: string, rows: { id: string; title?: string }[]):
 export const threadLine = (r: ChildInfo) =>
   `[t:${r.id}] ${r.title ? JSON.stringify(r.title) : "(untitled)"}: ${r.state ?? r.status}${r.approval ? ` (for an approval: ${r.approval})` : ""}${r.needsYou ? " (waiting on the person)" : ""}${r.waitsOn?.length ? `, waiting on ${r.waitsOn.join(", ")}` : ""}, last ${r.updatedAt}${r.worktrees?.length ? `; works on ${r.worktrees.map((w) => `${w.branch} in ${w.path}`).join(", ")} (readable to you: git status there shows what isn't committed or pushed)` : ""}${r.steps?.length ? `; ${stepsNote(r.steps)}` : ""}`
 /**
- * The project section: the user's instructions, in the project
- * chat its threads, then the project's main page, whole. Empty outside a project.
+ * The project section: the user's instructions, then the project's main page,
+ * whole. Empty outside a project. A project chat's threads change from turn to
+ * turn, so they go in the turn's message instead (`<project-threads>`), not here
+ * where every change would resend the whole section (principle 8).
  */
-export function projectSection(own: PoolView["own"], threadId: string, projectThreads?: () => string | undefined, hide?: (id: string) => boolean): string | undefined {
+export function projectSection(own: PoolView["own"], threadId: string, hide?: (id: string) => boolean): string | undefined {
   const id = own.projectFor(threadId);
   if (!id) return undefined;
   const chat = own.getThread(id)!;
   const page = own.mainPageOf(id);
-  const threads = id === threadId ? projectThreads?.() : undefined;
   const lines = (page?.lines ?? []).filter((l) => !hide?.(l.id));
   return [
     `Project [t:${id}]${chat.title ? ` "${chat.title}"` : ""}${id === threadId ? ": this is its project chat." : ": this thread is one of its threads."}`,
     page?.instructions && `The person's instructions for this project:\n${page.instructions}`,
-    threads && `Its threads:\n${threads}`,
     `Its main page is [p:${projectSlug(id)}]: every thread of this project starts with it whole, so it holds what all of them need to know.`,
     lines.length && page && `<page id="${page.id}" title="${page.title}">\n${lines.map((l) => `- [${l.id}] ${l.text}`).join("\n")}\n</page>`,
   ].filter(Boolean).join("\n\n");
