@@ -344,8 +344,13 @@ describe.skipIf(!sandboxRunnable)("the sandbox", () => {
     for (const d of ["home", "root", "var", "srv", "mnt", "boot"]) expect(top).not.toContain(d);
     // /run holds only the run's own empty tmpfs, never the host's /run.
     expect((await sh("ls -A /run /run/lyrica /run/lyrica/tmp")).out).toBe("/run:\nlyrica\n\n/run/lyrica:\ntmp\n\n/run/lyrica/tmp:\n");
-    // /opt holds only the offline libraries, read-only.
-    expect((await sh("ls /opt")).out).toBe("libs\n");
+    // Only the read-only libraries and, on a conventional install, the sandbox tools.
+    const installed = !nixTools && existsSync("/opt/lyrica/tools");
+    expect((await sh("ls -A /opt")).out).toBe(installed ? "libs\nlyrica\n" : "libs\n");
+    if (installed) {
+      expect((await sh("ls -A /opt/lyrica")).out).toBe("tools\n");
+      expect((await sh("test ! -w /opt/lyrica/tools")).code).toBe(0);
+    }
     expect((await sh("ls /opt/libs/three/build/three.module.js")).code).toBe(0);
     expect((await sh("touch /opt/libs/three/x")).code).not.toBe(0);
   });
