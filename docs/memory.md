@@ -686,6 +686,11 @@ These words are indexed as all other General memory is, but:
   recall query, the reranker, the thread's title) uses the thread's
   settings at the time of the call, not those of when the session opened.
   Thus a switch to local-only during a turn applies to these calls at once.
+- A turn that runs on a cloud chat model stops when its thread is switched
+  to local-only, before its next request, and the thread shows why
+  (`HostedThread.reload`). A turn whose first request is not sent yet is
+  sent again on a session with the new settings instead. A subagent on a cloud model stops the same way
+  (`parentChanged`).
 - General sleep never sees them, with any models. Its material and its
   prompts omit those threads and lines, and its tools hide them. Thus no
   page, WAKE or journal entry contains them.
