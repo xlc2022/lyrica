@@ -35,6 +35,12 @@ CREATE TABLE IF NOT EXISTS entries (
   PRIMARY KEY (thread, n),
   UNIQUE (thread, pi_id)
 );
+-- When the user last spoke (lastUserMessage, every turn), and the logged entries by time (sleep's material, the Memory
+-- page's Recent layer). Both leave out what was written unlogged.
+CREATE INDEX IF NOT EXISTS entries_user_at ON entries (created_at) WHERE role = 'user' AND unlogged = 0;
+CREATE INDEX IF NOT EXISTS entries_at ON entries (created_at) WHERE unlogged = 0;
+-- The copies a branch or export holds of another thread's entries (a rewind's check, reading a rewound entry).
+CREATE INDEX IF NOT EXISTS entries_orig ON entries (orig) WHERE orig IS NOT NULL;
 -- What the agent knows: one subject per page. project: the project chat whose page it is, NULL outside projects
 -- (docs/memory.md, "Projects"). user: a user wrote or edited its title or summary, so only a user changes them.
 -- instructions: a project's main page's, the user's own.
@@ -155,10 +161,21 @@ CREATE TABLE IF NOT EXISTS questions (
   PRIMARY KEY (thread, n)
 );
 CREATE UNIQUE INDEX IF NOT EXISTS questions_open ON questions(thread) WHERE closed IS NULL;
--- Full-text index (derived) over lines and logged entries; never the journal.
-CREATE VIRTUAL TABLE IF NOT EXISTS search USING fts5 (
-  id UNINDEXED, kind UNINDEXED, text, tokenize = 'unicode61 remove_diacritics 2'
-);
+-- Full-text indexes (derived): lines, each with its page's title, and logged entries, apart, so a search of the few
+-- lines never ranks the many entries; never the journal. secure-delete: a deleted row's words leave the index at once.
+CREATE VIRTUAL TABLE IF NOT EXISTS search_lines USING fts5 (id UNINDEXED, text, tokenize = 'unicode61 remove_diacritics 2');
+CREATE VIRTUAL TABLE IF NOT EXISTS search_entries USING fts5 (id UNINDEXED, text, tokenize = 'unicode61 remove_diacritics 2');
+INSERT INTO search_lines (search_lines, rank) VALUES ('secure-delete', 1);
+INSERT INTO search_entries (search_entries, rank) VALUES ('secure-delete', 1);
+-- Where each indexed item's row is, since FTS5 can't look up an UNINDEXED column, and the Embeddings model that has been
+-- through it (a vector, or marked skipped); NULL: none yet. The embedder reads what waits by the index, not every row.
+CREATE TABLE IF NOT EXISTS search_rows (
+  id    TEXT PRIMARY KEY,
+  kind  TEXT NOT NULL CHECK (kind IN ('line', 'entry')),
+  row   INTEGER NOT NULL,
+  model TEXT
+) WITHOUT ROWID;
+CREATE INDEX IF NOT EXISTS search_rows_model ON search_rows (model);
 `;
 
 /**
@@ -175,6 +192,9 @@ CREATE TABLE IF NOT EXISTS vectors (
   vec   BLOB,
   refused INTEGER NOT NULL DEFAULT 0
 );
+-- A model's counts (vectorCount), and the vectors it holds (the in-memory copy's size and load).
+CREATE INDEX IF NOT EXISTS vectors_model ON vectors (model, refused);
+CREATE INDEX IF NOT EXISTS vectors_held ON vectors (model) WHERE vec IS NOT NULL;
 `;
 
 /**
