@@ -49,6 +49,8 @@ pub struct Page {
     asked: HashSet<(usize, u32)>,
     /// A store file a clicked link points to.
     pub follow: Option<String>,
+    /// The page's reader stopped on an internal error.
+    failed: bool,
 }
 
 impl Page {
@@ -58,11 +60,20 @@ impl Page {
         let ctx = ctx.clone();
         let base = format!("{ROOT}{path}");
         std::thread::spawn(move || worker(html, base, store, asks, answer, ctx));
-        Page { ask, answers, laid: None, asked_width: None, bands: HashMap::new(), asked: HashSet::new(), follow: None }
+        Page { ask, answers, laid: None, asked_width: None, bands: HashMap::new(), asked: HashSet::new(), follow: None, failed: false }
     }
 
     fn receive(&mut self, ctx: &egui::Context) {
-        while let Ok(a) = self.answers.try_recv() {
+        loop {
+            let a = match self.answers.try_recv() {
+                Ok(a) => a,
+                // The reader ends only with its page: it failed.
+                Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                    self.failed = true;
+                    break;
+                }
+                Err(_) => break,
+            };
             match a {
                 Answer::Height(w, h) => {
                     if self.laid.is_some_and(|(had, _)| had != w) {
@@ -239,6 +250,10 @@ pub fn ui(ui: &mut Ui, c: &crate::theme::Palette, page: &mut Page) {
     if page.asked_width != Some(width) {
         page.asked_width = Some(width);
         let _ = page.ask.send(Ask::Layout(width, s));
+    }
+    if page.failed {
+        ui.label(super::widgets::muted(ui, super::viewer::STOPPED));
+        return;
     }
     let Some((laid_w, height)) = page.laid else {
         ui.centered_and_justified(|ui| ui.spinner());

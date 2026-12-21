@@ -83,6 +83,20 @@ pub enum Msg {
     StillPaired(String),
     /// Messages found for a sidebar search: the query and its hits.
     Search(String, Vec<sidebar::Hit>),
+    /// A drop sealed into the store off the window's thread: where it
+    /// landed and the paths it took.
+    Dropped(Dropped, Result<Vec<String>, String>),
+    /// Plain copies written out (their names), or files imported (a count).
+    Exported(Result<Vec<String>, String>),
+    Imported(Result<usize, String>),
+}
+
+/// The view a drop landed on, which takes what it sealed.
+pub enum Dropped {
+    Files,
+    Chat(String),
+    Images,
+    Translate,
 }
 
 /// Sends a `Msg` and wakes the window.
@@ -137,6 +151,59 @@ pub struct Session {
     /// Text a menu asked to put on the clipboard.
     pub copy_text: Option<String>,
     pub rt: tokio::runtime::Handle,
+    pub waker: Waker,
+    /// Imports and exports running off the window's thread, oldest first:
+    /// the word for each (Importing, Exporting) and how many items.
+    pub busy: std::collections::VecDeque<(&'static str, usize)>,
+}
+
+/// Imports and exports take turns.
+static STORE_WORK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+impl Session {
+    /// Runs store work that can take seconds (a 2 GiB drop) off the
+    /// window's thread; `done` turns its result into a `Msg`.
+    pub fn in_background<R: Send + 'static>(
+        &mut self,
+        word: &'static str,
+        count: usize,
+        work: impl FnOnce(&Store, &std::path::Path) -> R + Send + 'static,
+        done: impl FnOnce(R) -> Msg + Send + 'static,
+    ) {
+        self.busy.push_back((word, count));
+        let (store, folder, waker) = (self.store.clone(), self.folder.clone(), self.waker.clone());
+        std::thread::spawn(move || {
+            // One at a time, so two drops never pick the same free name.
+            let _one = STORE_WORK.lock().unwrap_or_else(|p| p.into_inner());
+            let r = work(&store, &folder);
+            drop(store);
+            waker.send(done(r));
+        });
+    }
+}
+
+/// While a background import or export runs: the drop zone's card, with a
+/// spinner, so the window stays usable and says what it is doing.
+pub fn busy_card(ui: &Ui, busy: &std::collections::VecDeque<(&'static str, usize)>) {
+    let Some(&(word, n)) = busy.front() else { return };
+    let c = widgets::p(ui);
+    let rect = ui.clip_rect().shrink(16.0);
+    let painter = ui.ctx().layer_painter(egui::LayerId::new(egui::Order::Foreground, egui::Id::unique("busy-card")));
+    let head = painter.layout_no_wrap(format!("{word}…"), theme::semibold(theme::BODY), c.fg);
+    let sub = painter.layout_no_wrap(
+        if n == 1 { "1 item".into() } else { format!("{n} items") },
+        egui::FontId::proportional(theme::META),
+        c.muted,
+    );
+    let size = vec2(head.size().x.max(sub.size().x) + 36.0 + 24.0, head.size().y + sub.size().y + 28.0);
+    let card = egui::Rect::from_center_size(egui::pos2(rect.center().x, rect.bottom() - size.y), size);
+    painter.rect(card, 10.0, c.panel, egui::Stroke::new(1.0, c.line), egui::StrokeKind::Inside);
+    let spin = egui::Rect::from_center_size(egui::pos2(card.left() + 22.0, card.center().y), vec2(16.0, 16.0));
+    egui::Spinner::new().size(16.0).paint_at(ui, spin);
+    painter.galley(egui::pos2(card.left() + 40.0, card.top() + 12.0), head, c.fg);
+    let y = card.bottom() - 12.0 - sub.size().y;
+    painter.galley(egui::pos2(card.left() + 40.0, y), sub, c.muted);
+    ui.ctx().request_repaint();
 }
 
 #[derive(Default)]
@@ -430,6 +497,8 @@ impl App {
                 copy_text: None,
                 system_prompt: None,
                 rt: self.rt.handle().clone(),
+                waker: self.waker.clone(),
+                busy: Default::default(),
             })
         })();
         match r {
@@ -456,6 +525,7 @@ impl App {
     /// decrypted picture the window holds go.
     pub fn lock(&mut self, ctx: &egui::Context) {
         if let Some(mut s) = self.session.take() {
+            settings::flush_system(&mut s);
             let mut tasks: Vec<tokio::task::JoinHandle<()>> = s.chats.values_mut().filter_map(|c| c.live.take().map(|l| l.task)).collect();
             tasks.extend(s.images.task.take());
             tasks.extend(s.translate.task.take());
@@ -511,6 +581,23 @@ impl App {
             Msg::PassChanged(r) => settings::pass_changed(s, r),
             Msg::StillPaired(name) => s.settings.still_paired.push(name),
             Msg::Search(q, hits) => sidebar::found(s, q, hits),
+            Msg::Dropped(at, r) => {
+                s.busy.pop_front();
+                match at {
+                    Dropped::Files => files::dropped(s, r),
+                    Dropped::Chat(id) => chat::dropped(s, &id, r),
+                    Dropped::Images => images::dropped(s, r),
+                    Dropped::Translate => translate::dropped(s, r),
+                }
+            }
+            Msg::Exported(r) => {
+                s.busy.pop_front();
+                files::exported(s, r);
+            }
+            Msg::Imported(r) => {
+                s.busy.pop_front();
+                files::imported(s, r);
+            }
             Msg::Opened(_) => {}
         }
     }
@@ -768,6 +855,7 @@ impl eframe::App for App {
                     files::ui(s, ui, &f)
                 }
             }
+            busy_card(ui, &s.busy);
         });
         self.dialogs(ui);
         if let Some(t) = self.session.as_mut().and_then(|s| s.copy_text.take()) {

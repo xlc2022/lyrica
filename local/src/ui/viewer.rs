@@ -4,7 +4,7 @@
 //! pictures fitted or at actual size with Previous and Next, SVG, PDF,
 //! HTML through Blitz, clips and sound.
 
-use std::collections::HashSet;
+use std::collections::VecDeque;
 use std::sync::Mutex;
 
 use egui::{Align, Layout, RichText, ScrollArea, Ui, vec2};
@@ -13,28 +13,54 @@ use super::{Session, widgets as w};
 use crate::state::Store;
 use crate::theme;
 
-static INCLUDED: Mutex<Option<HashSet<String>>> = Mutex::new(None);
+/// Decrypted pictures held for drawing, least recently drawn first, with
+/// their sizes: at most `KEEP` bytes, so scrolling hundreds of pictures
+/// doesn't keep them all.
+static INCLUDED: Mutex<VecDeque<(String, usize)>> = Mutex::new(VecDeque::new());
+const KEEP: usize = 256 << 20;
+/// Shown in place of a file whose reader stopped on an internal error.
+pub const STOPPED: &str = "The viewer stopped on an internal error.";
 
 /// Forgets every decrypted picture (on Lock).
 pub fn forget(ctx: &egui::Context) {
-    *INCLUDED.lock().unwrap_or_else(|p| p.into_inner()) = None;
+    INCLUDED.lock().unwrap_or_else(|p| p.into_inner()).clear();
     ctx.forget_all_images();
 }
 
 /// A store picture as an egui image, decrypted once and kept in memory
-/// under its blob's id (a changed file gets a new one).
+/// under its blob's id (a changed file gets a new one) until newer
+/// pictures push it out.
 pub fn image(ui: &Ui, store: &Store, path: &str) -> Option<egui::Image<'static>> {
     let blob = store.state().files.get(path)?.blob.clone();
     let ext = path.rsplit_once('.').map(|(_, e)| e.to_ascii_lowercase()).unwrap_or_default();
     let uri = format!("bytes://store/{blob}.{ext}");
-    let mut set = INCLUDED.lock().unwrap_or_else(|p| p.into_inner());
-    let set = set.get_or_insert_with(HashSet::new);
-    if !set.contains(&uri) {
+    let mut held = INCLUDED.lock().unwrap_or_else(|p| p.into_inner());
+    if let Some(at) = held.iter().position(|(u, _)| *u == uri) {
+        let e = held.remove(at).expect("found");
+        held.push_back(e);
+    } else {
         let bytes = store.read_file(path).ok()?;
+        let n = bytes.len();
         ui.ctx().include_bytes(uri.clone(), bytes.to_vec());
-        set.insert(uri.clone());
+        held.push_back((uri.clone(), n));
+        for gone in evicted(&mut held, KEEP) {
+            ui.ctx().forget_image(&gone);
+        }
     }
     Some(egui::Image::new(uri))
+}
+
+/// Drops the least recently drawn pictures past `keep` bytes, never the
+/// newest; their URIs.
+fn evicted(held: &mut VecDeque<(String, usize)>, keep: usize) -> Vec<String> {
+    let mut total: usize = held.iter().map(|(_, n)| n).sum();
+    let mut out = Vec::new();
+    while total > keep && held.len() > 1 {
+        let (u, n) = held.pop_front().expect("more than one");
+        total -= n;
+        out.push(u);
+    }
+    out
 }
 
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -483,5 +509,19 @@ mod tests {
         assert_eq!(kind("notes.md"), Kind::Markdown);
         assert_eq!(kind("x.svg"), Kind::Svg);
         assert_eq!(kind("src/lib.rs"), Kind::Text);
+    }
+}
+
+#[cfg(test)]
+mod cache_tests {
+    use super::*;
+
+    #[test]
+    fn the_least_recently_drawn_pictures_go_first() {
+        let mut held: VecDeque<(String, usize)> =
+            [("a", 100), ("b", 100), ("c", 100)].into_iter().map(|(u, n)| (u.to_string(), n)).collect();
+        assert_eq!(evicted(&mut held, 250), ["a"]);
+        assert_eq!(evicted(&mut held, 50), ["b"], "the newest stays");
+        assert_eq!(held.len(), 1);
     }
 }

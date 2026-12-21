@@ -19,6 +19,17 @@ pub struct Drawer {
     pub unpair: Option<String>,
     /// Hosts unpaired here that couldn't be told, so they may still list this client.
     pub still_paired: Vec<String>,
+    /// The default system prompt while it is typed: sealed once the field
+    /// lets go of the focus, the drawer closes or the store locks, not on
+    /// every key (each save encrypts and syncs the whole state).
+    pub system_draft: Option<String>,
+}
+
+/// Seals a typed default system prompt.
+pub fn flush_system(s: &mut Session) {
+    if let Some(text) = s.settings.system_draft.take() {
+        let _ = s.store.update(|st| st.settings.system_prompt = text);
+    }
 }
 
 pub struct PairForm {
@@ -209,6 +220,7 @@ pub fn drawer(app: &mut App, ui: &mut Ui) -> bool {
         return false;
     };
     if !s.settings.open {
+        flush_system(s);
         return false;
     }
     let thread = s.settings.thread.clone();
@@ -290,7 +302,7 @@ pub fn drawer(app: &mut App, ui: &mut Ui) -> bool {
                     }
                 }
                 // The system prompt each new chat starts with; a chat's own is under its Chat actions.
-                let mut system = s.store.state().settings.system_prompt.clone();
+                let mut system = s.settings.system_draft.clone().unwrap_or_else(|| s.store.state().settings.system_prompt.clone());
                 ui.add_space(6.0);
                 ui.label(RichText::new("System prompt").size(theme::BODY))
                     .on_hover_text("New chats start with this system prompt. Chat actions → System prompt… changes one chat's.");
@@ -303,7 +315,10 @@ pub fn drawer(app: &mut App, ui: &mut Ui) -> bool {
                         .hint_text("None"),
                 );
                 if r.changed() {
-                    let _ = s.store.update(|st| st.settings.system_prompt = system);
+                    s.settings.system_draft = Some(system);
+                }
+                if !r.has_focus() {
+                    flush_system(s);
                 }
                 ui.add_space(14.0);
                 w::eyebrow(ui, "Hosts");
