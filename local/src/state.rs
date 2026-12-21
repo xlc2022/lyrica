@@ -24,7 +24,8 @@ pub struct ModelRef {
 }
 
 /// The tasks of the Settings drawer's Models section, in its order.
-pub const TASKS: [&str; 6] = ["conversation", "vision", "fast_images", "quality_images", "image_edits", "image_translation"];
+pub const TASKS: [&str; 8] =
+    ["conversation", "vision", "fast_images", "quality_images", "image_edits", "image_translation", "image_upscale", "read_aloud"];
 
 /// A task's name: the web's word for it (web/src/shared.json).
 pub fn task_name(key: &str) -> &'static str {
@@ -54,6 +55,12 @@ pub struct Settings {
     /// The system prompt each new chat starts with (Settings → Models).
     #[serde(default)]
     pub system_prompt: String,
+    /// Read aloud's voice for each language (`en`, `zh`) and its speed,
+    /// for the Read aloud model; cleared when that model changes.
+    #[serde(default)]
+    pub voices: BTreeMap<String, String>,
+    #[serde(default)]
+    pub speed: Option<f32>,
     /// The sidebar's width as last dragged, 200 to 440 px.
     #[serde(default)]
     pub sidebar_width: Option<f32>,
@@ -71,8 +78,25 @@ pub struct ChatMeta {
     /// None follows the current model's personal default.
     #[serde(default)]
     pub ablate: Option<bool>,
+    /// LoRA strengths set for this chat, for the model they were set on.
+    #[serde(default)]
+    pub loras: Option<ChatLoras>,
     /// Seconds since the epoch.
     pub updated: u64,
+}
+
+/// A chat's own LoRA strengths: each adapter its model loads, 0 to 2; one
+/// left out keeps the model's strength (host/API.md, `loras`).
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+pub struct ChatLoras {
+    pub model: ModelRef,
+    pub list: Vec<LoraStrength>,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+pub struct LoraStrength {
+    pub file: String,
+    pub strength: f32,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
@@ -421,6 +445,7 @@ mod tests {
                     system: String::new(),
                     effort: None,
                     ablate: (i == 0).then_some(true),
+                    loras: None,
                     updated: 0,
                 });
             }

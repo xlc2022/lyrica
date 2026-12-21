@@ -53,7 +53,8 @@ pub fn new_chat(s: &mut Session) {
     let id = crate::store::Vault::new_id();
     let model = s.task("conversation");
     let system = s.store.state().settings.system_prompt.clone();
-    let meta = ChatMeta { id: id.clone(), title: "New chat".into(), model, system, effort: None, ablate: None, updated: now() };
+    let meta =
+        ChatMeta { id: id.clone(), title: "New chat".into(), model, system, effort: None, ablate: None, loras: None, updated: now() };
     let _ = s.store.update(|st| st.chats.insert(0, meta));
     s.view = View::Chat(id);
     s.viewer = None;
@@ -211,6 +212,7 @@ fn start(s: &mut Session, rt: &tokio::runtime::Runtime, waker: &Waker, id: &str)
         llama: entry["server"] == "llamacpp" && entry["engine"].is_null(),
         parallel: entry["parallel"].as_u64().unwrap_or(1) as usize,
         opens_thinking: caps["opensThinking"].as_bool().unwrap_or(false),
+        loras: chat_loras(&m, &model, &entry),
     };
     let st = s.store.state();
     let tools = Tools {
@@ -221,6 +223,7 @@ fn start(s: &mut Session, rt: &tokio::runtime::Runtime, waker: &Waker, id: &str)
         fast_images: st.settings.tasks.get("fast_images").cloned(),
         quality_images: st.settings.tasks.get("quality_images").cloned(),
         image_edits: st.settings.tasks.get("image_edits").cloned(),
+        image_upscale: st.settings.tasks.get("image_upscale").cloned(),
         image_translation: st.settings.tasks.get("image_translation").cloned(),
         vision: st.settings.tasks.get("vision").cloned(),
         sees: turn.vision,
@@ -369,7 +372,7 @@ pub fn ui(s: &mut Session, rt: &tokio::runtime::Runtime, waker: &Waker, ui: &mut
                     if ui.button("Rename…").clicked() {
                         s.rename = Some((id.to_string(), m.title.clone()));
                     }
-                    if entry.as_ref().is_some_and(|m| m["capabilities"]["ablate"] == true)
+                    if entry.as_ref().is_some_and(|m| m["capabilities"]["ablate"] == true || !super::settings::loaded_loras(m).is_empty())
                         && ui.button(crate::shared::ablation("thread")).clicked()
                     {
                         s.settings.thread = Some(id.to_owned());
@@ -440,6 +443,8 @@ pub fn ui(s: &mut Session, rt: &tokio::runtime::Runtime, waker: &Waker, ui: &mut
 
     let store = s.store.clone();
     let window = s.conversation().and_then(|r| s.model_entry(&r).and_then(|e| e["contextLength"].as_u64()));
+    let reading_at = s.reading.as_ref().filter(|r| r.chat == id && !r.task.is_finished()).map(|r| r.at);
+    let read_off = s.read_aloud_problem();
     let v = s.chats.get_mut(id).expect("loaded above");
     let composer_h = v.composer_h.max(120.0);
     let mut open_image: Option<String> = None;
@@ -489,7 +494,7 @@ pub fn ui(s: &mut Session, rt: &tokio::runtime::Runtime, waker: &Waker, ui: &mut
                                     } else {
                                         let top = ui.cursor().min.y;
                                         user_block(ui, &store, r, &mut open_image);
-                                        let hit = actions_row(ui, top, true, |ui| {
+                                        let hit = actions_row(ui, top, true, false, |ui| {
                                             // Right to left: Copy then Edit, as the web's row reads.
                                             let edit = w::quiet_icon(ui, "edit", crate::shared::message("edit"), !busy).clicked();
                                             w::copy_icon(ui, ("msg", i), r.text());
@@ -529,12 +534,24 @@ pub fn ui(s: &mut Session, rt: &tokio::runtime::Runtime, waker: &Waker, ui: &mut
                                     .map(|x| x.text())
                                     .collect::<Vec<_>>()
                                     .join("\n\n");
-                                let hit = actions_row(ui, turn_top, false, |ui| {
+                                let reading = reading_at == Some(i);
+                                let hit = actions_row(ui, turn_top, false, reading, |ui| {
                                     w::copy_icon(ui, ("msg", i), &text);
                                     if let Some(u) = user_at
                                         && w::quiet_icon(ui, "refresh", crate::shared::message("regenerate"), !busy).clicked()
                                     {
                                         return Some(Act::Regenerate(u));
+                                    }
+                                    // Read aloud only where the agent wrote words.
+                                    if !text.trim().is_empty() {
+                                        let (icon, tip) = if reading {
+                                            ("stop", crate::shared::message("stopReading"))
+                                        } else {
+                                            ("speaker", read_off.unwrap_or(crate::shared::message("readAloud")))
+                                        };
+                                        if w::quiet_icon(ui, icon, tip, reading || read_off.is_none()).clicked() {
+                                            return Some(Act::ReadAloud(i, text.clone()));
+                                        }
                                     }
                                     None
                                 });
@@ -617,6 +634,7 @@ pub fn ui(s: &mut Session, rt: &tokio::runtime::Runtime, waker: &Waker, ui: &mut
             resend(s, rt, waker, id, i, text);
         }
         Some(Act::Regenerate(u)) => regenerate(s, rt, waker, id, u),
+        Some(Act::ReadAloud(at, text)) => read_aloud(s, rt, waker, id, at, text),
         None => {}
     }
     if let Some(p) = open_image {
@@ -637,6 +655,8 @@ pub fn ui(s: &mut Session, rt: &tokio::runtime::Runtime, waker: &Waker, ui: &mut
 /// What a message's actions asked for.
 enum Act {
     Regenerate(usize),
+    /// Read aloud the turn that ends at this record, or stop it.
+    ReadAloud(usize, String),
     Edit(usize),
     Resend(usize, String),
     CancelEdit,
@@ -647,14 +667,15 @@ enum Act {
 /// it, shown on hover or when a button has keyboard focus. `top` is
 /// where the message began; `right` puts the row at the right, under the
 /// operator's block.
-fn actions_row(ui: &mut Ui, top: f32, right: bool, add: impl FnOnce(&mut Ui) -> Option<Act>) -> Option<Act> {
+fn actions_row(ui: &mut Ui, top: f32, right: bool, keep: bool, add: impl FnOnce(&mut Ui) -> Option<Act>) -> Option<Act> {
     let width = ui.available_width();
     let (row, _) = ui.allocate_exact_size(vec2(width, 30.0), egui::Sense::hover());
     let over = egui::Rect::from_min_max(egui::pos2(row.left(), top), row.max);
     let focus = ui.memory(|m| m.focused());
     let focused = focus.is_some_and(|f| ui.ctx().read_response(f).is_some_and(|r| row.contains_rect(r.rect)));
     // Keep the controls in tab order when the pointer leaves the message.
-    let visible = ui.rect_contains_pointer(over) || focused;
+    // `keep`: a row with a control at work (Stop reading) stays in sight.
+    let visible = keep || ui.rect_contains_pointer(over) || focused;
     let layout = if right { Layout::right_to_left(Align::Center) } else { Layout::left_to_right(Align::Center) };
     ui.scope_builder(egui::UiBuilder::new().max_rect(row).layout(layout), |ui| {
         if !visible {
@@ -807,6 +828,40 @@ fn call_line(c: &Call) -> Option<(String, String)> {
 
 /// An agent reply as Markdown; a link to a store file opens it, and a store
 /// picture shows inline.
+/// Starts reading a turn aloud, or stops it if that turn is being read; one reading at a time.
+fn read_aloud(s: &mut Session, rt: &tokio::runtime::Runtime, waker: &Waker, id: &str, at: usize, text: String) {
+    let same = s.reading.as_ref().is_some_and(|r| r.chat == id && r.at == at && !r.task.is_finished());
+    if let Some(r) = s.reading.take() {
+        r.task.abort();
+    }
+    if same {
+        return;
+    }
+    let Some(voice) = s.voice() else { return };
+    let (waker, chat) = (waker.clone(), id.to_string());
+    let task = rt.spawn(async move {
+        let r = crate::speak::read_aloud(voice, text).await.map_err(|e| e.to_string());
+        waker.send(super::Msg::ReadAloud(chat, r));
+    });
+    s.reading = Some(super::Reading { chat: id.to_string(), at, task });
+}
+
+/// A reading ended: its error goes on the chat's error line.
+pub fn read_out(s: &mut Session, chat: &str, r: Result<(), String>) {
+    if let (Err(e), Some(v)) = (r, s.chats.get_mut(chat)) {
+        v.error = Some(e);
+    }
+}
+
+/// The chat's own LoRA strengths to send: only for the model they were set
+/// on, and only adapters it still loads.
+fn chat_loras(m: &ChatMeta, model: &crate::state::ModelRef, entry: &Value) -> Option<Vec<crate::state::LoraStrength>> {
+    let loaded = super::settings::loaded_loras(entry);
+    let list: Vec<_> =
+        m.loras.as_ref().filter(|l| &l.model == model)?.list.iter().filter(|x| loaded.iter().any(|(f, _)| *f == x.file)).cloned().collect();
+    (!list.is_empty()).then_some(list)
+}
+
 fn reply(ui: &mut Ui, store: &Store, text: &str, open: &mut Option<String>) {
     let c = w::p(ui);
     if let Some(p) = super::markdown::show(ui, &c, text, theme::CHAT, Some((store, ""))).and_then(|h| super::html::resolve("", &h))
@@ -1123,6 +1178,33 @@ mod tests {
     use egui::{Context, Event, Key, Modifiers, RawInput};
 
     #[test]
+    fn a_chats_lora_strengths_go_only_to_the_model_they_were_set_on() {
+        use crate::state::{ChatLoras, ChatMeta, LoraStrength, ModelRef};
+        use serde_json::json;
+
+        let model = ModelRef { host: "h".into(), model: "qwen.gguf".into() };
+        let other = ModelRef { host: "h".into(), model: "other.gguf".into() };
+        let strength = |file: &str, strength| LoraStrength { file: file.into(), strength };
+        let meta = ChatMeta {
+            id: "c".into(),
+            title: String::new(),
+            model: Some(model.clone()),
+            system: String::new(),
+            effort: None,
+            ablate: None,
+            loras: Some(ChatLoras { model: model.clone(), list: vec![strength("a.gguf", 0.5), strength("gone.gguf", 1.0)] }),
+            updated: 0,
+        };
+        let entry = json!({ "loras": [{ "file": "a.gguf", "strength": 1.0 }, { "file": "b.gguf", "strength": 0.8 }] });
+        assert_eq!(
+            super::chat_loras(&meta, &model, &entry),
+            Some(vec![strength("a.gguf", 0.5)]),
+            "an adapter the model dropped is left out"
+        );
+        assert_eq!(super::chat_loras(&meta, &other, &entry), None, "another model keeps its own");
+    }
+
+    #[test]
     fn tool_ids_can_repeat_between_answers() {
         use serde_json::json;
 
@@ -1160,7 +1242,7 @@ mod tests {
                     }
                     let top = ui.cursor().top();
                     ui.label("An example message");
-                    actions_row(ui, top, false, |ui| {
+                    actions_row(ui, top, false, false, |ui| {
                         if w::quiet_icon(ui, "edit", "Edit", true).has_focus() && ui.opacity() > 0.0 {
                             focused = Some("edit");
                         }

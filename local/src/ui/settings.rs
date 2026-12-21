@@ -23,6 +23,9 @@ pub struct Drawer {
     /// lets go of the focus, the drawer closes or the store locks, not on
     /// every key (each save encrypts and syncs the whole state).
     pub system_draft: Option<String>,
+    /// LoRA strengths and Read aloud's speed while typed, by field: saved
+    /// when the field is left or Enter is pressed.
+    pub typed: std::collections::HashMap<String, String>,
 }
 
 /// Seals a typed default system prompt.
@@ -144,6 +147,8 @@ fn choices(s: &Session, task: &str) -> Vec<super::Choice> {
         "quality_images" => s.recipes("create", tier("fast")),
         "image_edits" => s.recipes("edit", |_| true),
         "image_translation" => s.models(|m| m["kind"] == "translate"),
+        "image_upscale" => s.recipes("upscale", |_| true),
+        "read_aloud" => s.models(|m| m["kind"] == "speak" && !voices(m).is_empty()),
         _ => vec![],
     }
 }
@@ -190,9 +195,6 @@ fn ablation(ui: &mut Ui, s: &Session, model: &ModelRef, thread: Option<&str>) {
     };
     let mut on = choice.unwrap_or(default);
     if let Some(id) = thread {
-        if choice.is_some() && ui.link(shared::ablation("restore")).clicked() {
-            super::chat::set_meta(s, id, |m| m.ablate = None);
-        }
         if ui.checkbox(&mut on, shared::ablation("label")).changed() {
             super::chat::set_meta(s, id, |m| m.ablate = Some(on));
         }
@@ -211,6 +213,175 @@ fn ablation(ui: &mut Ui, s: &Session, model: &ModelRef, thread: Option<&str>) {
     ui.small(shared::ablation("hint"));
 }
 
+/// A typed number field, as the web's `<input type="number">` with its unit
+/// after it: the draft is kept while typed and handed back, clamped and
+/// rounded to hundredths, when the field is left or Enter is pressed;
+/// `Some(None)` when it was emptied.
+/// A typed number's limits and words: its placeholder, range, unit and tooltip.
+struct Number<'a> {
+    placeholder: &'a str,
+    range: (f32, f32),
+    unit: &'a str,
+    label: &'a str,
+}
+
+fn number_field(
+    ui: &mut Ui,
+    typed: &mut std::collections::HashMap<String, String>,
+    key: &str,
+    now: Option<f32>,
+    n: Number,
+) -> Option<Option<f32>> {
+    let mut text = typed.get(key).cloned().unwrap_or_else(|| now.map(|v| v.to_string()).unwrap_or_default());
+    let mut out = None;
+    ui.horizontal(|ui| {
+        let r = ui.add(egui::TextEdit::singleline(&mut text).id_salt(("number", key)).desired_width(64.0).hint_text(n.placeholder));
+        let r = r.on_hover_text(n.label);
+        if r.changed() {
+            typed.insert(key.to_string(), text.clone());
+        }
+        let commit = r.lost_focus() || (r.has_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)));
+        if commit && let Some(t) = typed.remove(key) {
+            let t = t.trim();
+            if t.is_empty() {
+                out = Some(None);
+            } else if let Ok(v) = t.parse::<f32>()
+                && v.is_finite()
+            {
+                out = Some(Some((v.clamp(n.range.0, n.range.1) * 100.0).round() / 100.0));
+            }
+        }
+        ui.label(w::muted(ui, n.unit));
+    });
+    out
+}
+
+/// An adapter's name: its file name without `.gguf` (web/src/LoraStrengths.tsx).
+fn lora_name(file: &str) -> String {
+    let name = file.rsplit('/').next().unwrap_or(file);
+    name.strip_suffix(".gguf").or_else(|| name.strip_suffix(".GGUF")).unwrap_or(name).to_string()
+}
+
+/// The LoRAs the chat's model loads, each with a typed strength "of 2":
+/// empty follows the model's own (its placeholder), 0 turns it off for this
+/// chat (web/src/LoraStrengths.tsx).
+fn lora_strengths(ui: &mut Ui, s: &mut Session, id: &str, model: &ModelRef, loaded: &[(String, f32)]) {
+    let chosen: Vec<crate::state::LoraStrength> = s
+        .store
+        .state()
+        .chats
+        .iter()
+        .find(|m| m.id == id)
+        .and_then(|m| m.loras.clone())
+        .filter(|l| &l.model == model)
+        .map(|l| l.list)
+        .unwrap_or_default();
+    ui.add_space(6.0);
+    ui.label(RichText::new(shared::loras("label")).size(theme::BODY)).on_hover_text(shared::loras("tip"));
+    let mut changed = None;
+    for (file, own) in loaded {
+        let now = chosen.iter().find(|x| &x.file == file).map(|x| x.strength);
+        ui.horizontal(|ui| {
+            ui.add_sized([150.0, theme::TAP.1], egui::Label::new(w::mono(ui, lora_name(file))).truncate()).on_hover_text(file);
+            let label = format!("Strength of {}", lora_name(file));
+            if let Some(v) = number_field(
+                ui,
+                &mut s.settings.typed,
+                &format!("lora:{id}:{file}"),
+                now,
+                Number { placeholder: &own.to_string(), range: (0.0, 2.0), unit: shared::loras("of"), label: &label },
+            ) {
+                changed = Some((file.clone(), v));
+            }
+        });
+    }
+    if let Some((file, v)) = changed {
+        let mut list: Vec<_> = chosen.iter().filter(|x| x.file != file).cloned().collect();
+        if let Some(strength) = v {
+            list.push(crate::state::LoraStrength { file, strength });
+        }
+        // In the model's order.
+        list.sort_by_key(|x| loaded.iter().position(|(f, _)| *f == x.file));
+        let model = model.clone();
+        super::chat::set_meta(s, id, |m| m.loras = (!list.is_empty()).then_some(crate::state::ChatLoras { model, list }));
+    }
+    if chosen.iter().any(|x| loaded.iter().any(|(f, own)| *f == x.file && *own != x.strength)) {
+        ui.label(w::muted(ui, shared::loras("differs")));
+    }
+}
+
+/// A speak model's voices: `(id, language)` (host/API.md, `speak`).
+pub fn voices(entry: &serde_json::Value) -> Vec<(String, String)> {
+    entry["speak"]["voices"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|v| Some((v["id"].as_str()?.to_string(), v["language"].as_str().unwrap_or("en").to_string())))
+        .collect()
+}
+
+/// Under Read aloud, as the web's voice drawer: a voice per language the
+/// model reads, then the speed, typed "of 4".
+fn voice_rows(ui: &mut Ui, s: &mut Session, entry: &serde_json::Value) {
+    let all = voices(entry);
+    let mut languages: Vec<String> = Vec::new();
+    for (_, l) in &all {
+        if !languages.contains(l) {
+            languages.push(l.clone());
+        }
+    }
+    let (chosen, speed) = {
+        let st = s.store.state();
+        (st.settings.voices.clone(), st.settings.speed)
+    };
+    for lang in &languages {
+        let name = match lang.as_str() {
+            "en" | "zh" => shared::voice(lang),
+            _ => lang.as_str(),
+        };
+        let label = format!("{} · {name}", shared::voice("voice"));
+        w::row(ui, &label, "", |ui| {
+            let now = chosen.get(lang).cloned();
+            w::combo(("voice", lang.as_str()))
+                .width(234.0)
+                .selected_text(RichText::new(now.clone().unwrap_or_else(|| shared::voice("default").to_string())).size(theme::META))
+                .show_ui(ui, |ui| {
+                    if now.is_none() {
+                        let _ = ui.selectable_label(true, shared::voice("default"));
+                    }
+                    for (id, _) in all.iter().filter(|(_, l)| l == lang) {
+                        if ui.selectable_label(now.as_deref() == Some(id), id).clicked() {
+                            let (lang, id) = (lang.clone(), id.clone());
+                            let _ = s.store.update(|st| st.settings.voices.insert(lang, id));
+                        }
+                    }
+                });
+        });
+    }
+    let typed = w::row(ui, shared::voice("speed"), "", |ui| {
+        number_field(
+            ui,
+            &mut s.settings.typed,
+            "speed",
+            speed,
+            Number { placeholder: "1", range: (0.25, 4.0), unit: shared::voice("of"), label: shared::voice("speed") },
+        )
+    });
+    if let Some(v) = typed {
+        let _ = s.store.update(|st| st.settings.speed = v);
+    }
+}
+
+/// The LoRAs a chat model loads and their strengths (host/API.md, `loras`).
+pub fn loaded_loras(entry: &serde_json::Value) -> Vec<(String, f32)> {
+    entry["loras"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|l| Some((l["file"].as_str()?.to_string(), l["strength"].as_f64().unwrap_or(1.0) as f32)))
+        .collect()
+}
+
 /// Draws the drawer while open. Returns true when Lock was pressed.
 pub fn drawer(app: &mut App, ui: &mut Ui) -> bool {
     let c = w::p(ui);
@@ -224,7 +395,9 @@ pub fn drawer(app: &mut App, ui: &mut Ui) -> bool {
         return false;
     }
     let thread = s.settings.thread.clone();
-    let model = s.conversation().filter(|r| s.model_entry(r).is_some_and(|m| m["capabilities"]["ablate"] == true));
+    // Thread settings holds what a chat can set for its model: refusal ablation and LoRA strengths.
+    let model =
+        s.conversation().filter(|r| s.model_entry(r).is_some_and(|m| m["capabilities"]["ablate"] == true || !loaded_loras(m).is_empty()));
     if let Some(id) = &thread
         && (!matches!(&s.view, super::View::Chat(chat) if chat == id) || model.is_none())
     {
@@ -261,7 +434,21 @@ pub fn drawer(app: &mut App, ui: &mut Ui) -> bool {
                 ui.add_space(8.0);
                 w::eyebrow(ui, "Models");
                 if let (Some(id), Some(model)) = (&thread, &model) {
-                    ablation(ui, s, model, Some(id));
+                    let entry = s.model_entry(model).cloned().unwrap_or_default();
+                    let set = s.store.state().chats.iter().find(|m| &m.id == id).is_some_and(|m| m.ablate.is_some() || m.loras.is_some());
+                    if set && ui.link(shared::ablation("restore")).clicked() {
+                        super::chat::set_meta(s, id, |m| {
+                            m.ablate = None;
+                            m.loras = None;
+                        });
+                    }
+                    if entry["capabilities"]["ablate"] == true {
+                        ablation(ui, s, model, Some(id));
+                    }
+                    let loaded = loaded_loras(&entry);
+                    if !loaded.is_empty() {
+                        lora_strengths(ui, s, id, model, &loaded);
+                    }
                     return;
                 }
                 for key in TASKS {
@@ -275,6 +462,8 @@ pub fn drawer(app: &mut App, ui: &mut Ui) -> bool {
                         "vision" => "Reads images and the crops of an image to translate",
                         "fast_images" | "quality_images" => "Recipe for new images",
                         "image_edits" => "Recipe for image edits",
+                        "image_upscale" => "Recipe for the image tool's upscale",
+                        "read_aloud" => "Text to speech",
                         _ => "Headless Koharu pipeline",
                     };
                     let saved = s.store.state().settings.task_names.get(key).cloned();
@@ -285,18 +474,30 @@ pub fn drawer(app: &mut App, ui: &mut Ui) -> bool {
                     if conversation || key == "vision" {
                         s.retention_notice(ui, cur.as_ref());
                     }
+                    if key == "read_aloud"
+                        && let Some(entry) = cur.as_ref().and_then(|r| s.model_entry(r)).cloned()
+                    {
+                        voice_rows(ui, s, &entry);
+                    }
                     let Some(p) = picked else { continue };
                     if conversation {
                         s.set_conversation(p);
                     } else {
-                        let _ = s.store.update(|st| match p {
-                            Some((r, name)) => {
-                                st.settings.tasks.insert(key.to_string(), r);
-                                st.settings.task_names.insert(key.to_string(), name);
+                        let _ = s.store.update(|st| {
+                            // A voice is the model's own: another model starts from its defaults.
+                            if key == "read_aloud" {
+                                st.settings.voices.clear();
+                                st.settings.speed = None;
                             }
-                            None => {
-                                st.settings.tasks.remove(key);
-                                st.settings.task_names.remove(key);
+                            match p {
+                                Some((r, name)) => {
+                                    st.settings.tasks.insert(key.to_string(), r);
+                                    st.settings.task_names.insert(key.to_string(), name);
+                                }
+                                None => {
+                                    st.settings.tasks.remove(key);
+                                    st.settings.task_names.remove(key);
+                                }
                             }
                         });
                     }

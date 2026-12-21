@@ -83,6 +83,8 @@ pub enum Msg {
     StillPaired(String),
     /// Messages found for a sidebar search: the query and its hits.
     Search(String, Vec<sidebar::Hit>),
+    /// A reading aloud ended, in this chat.
+    ReadAloud(String, Result<(), String>),
     /// A drop sealed into the store off the window's thread: where it
     /// landed and the paths it took.
     Dropped(Dropped, Result<Vec<String>, String>),
@@ -157,11 +159,20 @@ pub struct Session {
     /// Imports and exports running off the window's thread, oldest first:
     /// the word for each (Importing, Exporting) and how many items.
     pub busy: std::collections::VecDeque<(&'static str, usize)>,
+    /// The answer being read aloud.
+    pub reading: Option<Reading>,
     /// Those jobs' threads, for Lock to wait on.
     jobs: Vec<std::thread::JoinHandle<()>>,
     /// Which unlock this session is: a job's answer that comes after Lock
     /// carries an older one and is dropped.
     epoch: u64,
+}
+
+/// An answer read aloud: its chat, the record its turn ends at, and the task.
+pub struct Reading {
+    pub chat: String,
+    pub at: usize,
+    pub task: tokio::task::JoinHandle<()>,
 }
 
 /// Imports and exports take turns.
@@ -405,6 +416,27 @@ impl Session {
         self.store.state().settings.tasks.get(key).cloned()
     }
 
+    /// Why Read aloud can't be used now (its button's tooltip), or None.
+    pub fn read_aloud_problem(&self) -> Option<&'static str> {
+        match self.task("read_aloud") {
+            None => Some("Settings → Models → Read aloud has no model."),
+            Some(r) if !self.hosts.contains_key(&r.host) => Some("Read aloud: the model's host isn't paired."),
+            Some(r) if self.model_entry(&r).is_none_or(|m| settings::voices(m).is_empty()) => {
+                Some("Read aloud: the model isn't on its host now.")
+            }
+            _ => None,
+        }
+    }
+
+    /// Who reads aloud, and how (Settings → Models → Read aloud).
+    pub fn voice(&self) -> Option<crate::speak::Voice> {
+        let r = self.task("read_aloud")?;
+        let host = self.hosts.get(&r.host)?.host.clone();
+        let voices = settings::voices(self.model_entry(&r)?);
+        let st = self.store.state();
+        Some(crate::speak::Voice { host, model: r.model, voices, chosen: st.settings.voices.clone(), speed: st.settings.speed })
+    }
+
     /// The Conversation model: the open chat's, else the one new chats
     /// start with. The chat header and Settings → Models both show this.
     pub fn conversation(&self) -> Option<ModelRef> {
@@ -502,6 +534,7 @@ impl App {
                 waker: self.waker.clone(),
                 busy: Default::default(),
                 jobs: Vec::new(),
+                reading: None,
                 epoch: UNLOCKS.fetch_add(1, std::sync::atomic::Ordering::SeqCst) + 1,
             })
         })();
@@ -533,6 +566,7 @@ impl App {
             let mut tasks: Vec<tokio::task::JoinHandle<()>> = s.chats.values_mut().filter_map(|c| c.live.take().map(|l| l.task)).collect();
             tasks.extend(s.images.task.take());
             tasks.extend(s.translate.task.take());
+            tasks.extend(s.reading.take().map(|r| r.task));
             s.store.close();
             // Store work stops at its next chunk; wait for it, so no thread holds the key past Lock.
             let until = Instant::now() + JOBS_FOR;
@@ -595,6 +629,7 @@ impl App {
             Msg::PassChanged(r) => settings::pass_changed(s, r),
             Msg::StillPaired(name) => s.settings.still_paired.push(name),
             Msg::Search(q, hits) => sidebar::found(s, q, hits),
+            Msg::ReadAloud(chat, r) => chat::read_out(s, &chat, r),
             Msg::Job(epoch, m) => {
                 if epoch == s.epoch {
                     self.handle(ctx, *m);

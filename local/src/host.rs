@@ -324,17 +324,23 @@ impl Host {
     pub async fn image(&self, edit: bool, body: Value, job: &str) -> Result<Vec<Vec<u8>>> {
         let route = if edit { "edit" } else { "create" };
         let v = self.json(|c, u| c.post(format!("{u}/host/v1/images/{route}")).header("X-Lyrica-Job", job).json(&body)).await?;
-        use base64::Engine;
-        v["images"]
-            .as_array()
-            .ok_or_else(|| anyhow!("The host sent no image."))?
-            .iter()
-            .map(|i| {
-                base64::engine::general_purpose::STANDARD
-                    .decode(i["png"].as_str().unwrap_or(""))
-                    .map_err(|_| anyhow!("The host's image was unreadable."))
-            })
-            .collect()
+        pngs(&v)
+    }
+
+    /// `POST /v1/audio/speech`: one piece of text read aloud, as raw 16-bit
+    /// little-endian mono PCM at 24 kHz, streamed (host/API.md).
+    pub async fn speak(&self, body: Value) -> Result<reqwest::Response> {
+        let r = self.send(|c, u| c.post(format!("{u}/v1/audio/speech")).json(&body)).await?;
+        if !r.status().is_success() {
+            return Err(host_error(r).await);
+        }
+        Ok(r)
+    }
+
+    /// `POST /host/v1/images/upscale`: the upscaled PNG.
+    pub async fn upscale(&self, body: Value, job: &str) -> Result<Vec<Vec<u8>>> {
+        let v = self.json(|c, u| c.post(format!("{u}/host/v1/images/upscale")).header("X-Lyrica-Job", job).json(&body)).await?;
+        pngs(&v)
     }
 
     /// `POST /host/v1/koharu/read`.
@@ -358,6 +364,21 @@ impl Host {
         let png = r.bytes().await.map_err(transport)?.to_vec();
         Ok((png, report))
     }
+}
+
+/// Each PNG of an image answer (`images[].png`, base64).
+fn pngs(v: &Value) -> Result<Vec<Vec<u8>>> {
+    use base64::Engine;
+    v["images"]
+        .as_array()
+        .ok_or_else(|| anyhow!("The host sent no image."))?
+        .iter()
+        .map(|i| {
+            base64::engine::general_purpose::STANDARD
+                .decode(i["png"].as_str().unwrap_or(""))
+                .map_err(|_| anyhow!("The host's image was unreadable."))
+        })
+        .collect()
 }
 
 /// The pieces of one streamed chunk, in order.
@@ -618,7 +639,12 @@ mod tests {
                       "kind": "chat", "server": "llamacpp", "engine": "maya", "contextLength": 262144,
                       "capabilities": { "tools": true, "vision": true, "ablate": true } },
                     { "id": "lyrica/huggingface/Qwen/Qwen3-Embedding-0.6B-GGUF/Qwen3-Embedding-0.6B-Q8_0.gguf", "kind": "embedding", "capabilities": {} },
-                    { "id": "koharu", "kind": "translate", "capabilities": {} } ] }))
+                    { "id": "koharu", "kind": "translate", "capabilities": {} },
+                    { "id": "lyrica/huggingface/Qwen/Qwen3-8B-GGUF/Qwen3-8B-Q8_0.gguf", "kind": "chat", "server": "llamacpp",
+                      "loras": [{ "file": "loras/qwen3-8b-pirate.gguf", "strength": 0.8 }],
+                      "capabilities": { "tools": true, "vision": false } },
+                    { "id": "kokoro-82m", "kind": "speak", "contextLength": null, "capabilities": {},
+                      "speak": { "voices": [{ "id": "af_heart", "language": "en" }, { "id": "af_bella", "language": "en" }, { "id": "zf_xiaoxiao", "language": "zh" }] } } ] }))
             } else if line.starts_with("GET /host/v1/recipes") {
                 json(json!({ "recipes": [
                         { "id": "r1", "name": "Z-Image Turbo", "arch": "z-image", "ready": true, "does": ["create", "edit"], "useFor": "fast" },
@@ -672,6 +698,25 @@ mod tests {
                     ]
                 };
                 (200, "text/event-stream", sse(&chunks))
+            } else if line.starts_with("POST /v1/audio/speech") {
+                // Two bytes of silence a character, as one 16-bit sample, in the voice asked for.
+                let req: serde_json::Value = serde_json::from_slice(body).unwrap_or_default();
+                if req["response_format"] != "pcm" || !req["voice"].is_string() {
+                    return (
+                        400,
+                        "application/json",
+                        json!({ "error": { "code": "invalid", "message": "voice and pcm" } }).to_string().into_bytes(),
+                    );
+                }
+                (200, "audio/pcm;rate=24000", vec![0u8; 2 * req["input"].as_str().unwrap_or("").chars().count()])
+            } else if line.starts_with("POST /host/v1/images/upscale")
+                && serde_json::from_slice::<serde_json::Value>(body).is_ok_and(|r| !r["image"].is_string() || r.get("prompt").is_some())
+            {
+                (
+                    400,
+                    "application/json",
+                    json!({ "error": { "code": "invalid", "message": "upscale takes an image and no prompt" } }).to_string().into_bytes(),
+                )
             } else if line.starts_with("POST /host/v1/images/") {
                 let mut png = Vec::new();
                 let img = image::RgbImage::from_fn(96, 64, |x, y| image::Rgb([(x * 2) as u8, (y * 3) as u8, 160]));
@@ -720,6 +765,7 @@ mod tests {
             approval: RunApproval::Ask,
             can_run: false,
             fast_images: None,
+            image_upscale: None,
             quality_images: None,
             image_edits: None,
             image_translation: None,
@@ -742,6 +788,7 @@ mod tests {
             llama: false,
             parallel: 1,
             opens_thinking: false,
+            loras: None,
         };
         let errors = std::sync::Mutex::new(Vec::new());
         agent::run(turn, store.clone(), vec![first], tools, |e| {
@@ -758,6 +805,111 @@ mod tests {
         assert_eq!(saved[1].thinking.as_deref(), Some("Look at the files first."));
         assert_eq!(saved[2].text(), "src/main.rs\t12");
         assert!(saved[3].text().starts_with("The folder holds **three** files:"));
+    }
+
+    /// The image tool's upscale goes to the Image upscaling recipe, and its result is saved.
+    #[tokio::test]
+    async fn the_image_tool_upscales_with_the_upscaling_recipe() {
+        use crate::state::{ModelRef, RunApproval, Store};
+        let (host_id, client_id) = (Identity::generate().unwrap(), Identity::generate().unwrap());
+        let (port, _) = fake::start(&host_id, "7KQ2M9XD4RTBW1HZ").await;
+        let pin = pair(&client_id, &[format!("127.0.0.1:{port}")], "7KQ2M9XD4RTBW1HZ", "t").await.unwrap();
+        let fp = pin.fingerprint.clone();
+        let host = Host::new(&client_id, pin).unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        let store = std::sync::Arc::new(
+            Store::open(crate::store::Vault::create(crate::store::Vault::folder(dir.path()).unwrap(), "pass").unwrap()).unwrap(),
+        );
+        store.write_file("photo.png", b"not really a png").unwrap();
+        let tools = crate::tools::Tools {
+            store: store.clone(),
+            hosts: [(fp.clone(), host)].into(),
+            approval: RunApproval::Ask,
+            can_run: false,
+            fast_images: None,
+            image_upscale: Some(ModelRef { host: fp, model: "r3".into() }),
+            quality_images: None,
+            image_edits: None,
+            image_translation: None,
+            vision: None,
+            vision_how: Default::default(),
+            sees: false,
+        };
+        let schema = tools.schema();
+        let image = schema.as_array().unwrap().iter().find(|t| t["function"]["name"] == "image").unwrap();
+        assert_eq!(image["function"]["parameters"]["properties"]["action"]["enum"], serde_json::json!(["upscale"]));
+        let out = tools.call("image", r#"{"action":"upscale","image":"photo.png","scale":9}"#, &|_| {}, "").await.unwrap();
+        assert_eq!(out.images.len(), 1);
+        assert!(store.read_file(&out.images[0]).unwrap().starts_with(b"\x89PNG"));
+        let refused = tools.call("image", r#"{"action":"create","prompt":"a cat"}"#, &|_| {}, "").await.err().unwrap();
+        assert!(refused.to_string().contains("Fast images"), "{refused}");
+    }
+
+    /// Read aloud asks for each piece in its language's voice, as PCM.
+    #[tokio::test]
+    async fn read_aloud_asks_the_host_for_each_piece_in_its_voice() {
+        let (host_id, client_id) = (Identity::generate().unwrap(), Identity::generate().unwrap());
+        let (port, _) = fake::start(&host_id, "7KQ2M9XD4RTBW1HZ").await;
+        let pin = pair(&client_id, &[format!("127.0.0.1:{port}")], "7KQ2M9XD4RTBW1HZ", "t").await.unwrap();
+        let host = Host::new(&client_id, pin).unwrap();
+        let r = host
+            .speak(serde_json::json!({ "model": "kokoro-82m", "input": "Hello.", "voice": "af_heart", "response_format": "pcm" }))
+            .await
+            .unwrap();
+        assert_eq!(r.bytes().await.unwrap().len(), 12);
+        assert!(host.speak(serde_json::json!({ "model": "kokoro-82m", "input": "Hello.", "response_format": "pcm" })).await.is_err());
+    }
+
+    /// Stop and Lock abort the reading; its player must end with it, not
+    /// play on detached with the answer's speech in memory.
+    #[tokio::test]
+    async fn stopping_a_reading_stops_its_player() {
+        let (host_id, client_id) = (Identity::generate().unwrap(), Identity::generate().unwrap());
+        let (port, _) = fake::start(&host_id, "7KQ2M9XD4RTBW1HZ").await;
+        let pin = pair(&client_id, &[format!("127.0.0.1:{port}")], "7KQ2M9XD4RTBW1HZ", "t").await.unwrap();
+        let voice = crate::speak::Voice {
+            host: Host::new(&client_id, pin).unwrap(),
+            model: "kokoro-82m".into(),
+            voices: vec![("af_heart".into(), "en".into())],
+            chosen: Default::default(),
+            speed: None,
+        };
+        let (started, mut playing) = tokio::sync::mpsc::channel::<()>(1);
+        let (gone, ended) = tokio::sync::oneshot::channel::<()>();
+        let player = move |_pcm| async move {
+            let _gone = gone;
+            started.send(()).await.ok();
+            std::future::pending::<anyhow::Result<()>>().await
+        };
+        let reading = tokio::spawn(crate::speak::read_with(voice, "One. Two. Three.".repeat(50), player));
+        playing.recv().await.unwrap();
+        reading.abort();
+        let _ = reading.await;
+        // The player's end drops its sender: the receiver sees Err.
+        let left = tokio::time::timeout(std::time::Duration::from_secs(2), ended).await;
+        assert!(matches!(left, Ok(Err(_))), "the player is still running");
+    }
+
+    /// Plays a whole reading on a live sound server and returns once it has
+    /// played out: `XDG_RUNTIME_DIR` must hold `pulse/native` (a null sink will do).
+    #[tokio::test]
+    #[ignore]
+    async fn read_aloud_plays_to_the_end_on_a_sound_server() {
+        crate::read_sound_cookie();
+        let (host_id, client_id) = (Identity::generate().unwrap(), Identity::generate().unwrap());
+        let (port, _) = fake::start(&host_id, "7KQ2M9XD4RTBW1HZ").await;
+        let pin = pair(&client_id, &[format!("127.0.0.1:{port}")], "7KQ2M9XD4RTBW1HZ", "t").await.unwrap();
+        let host = Host::new(&client_id, pin).unwrap();
+        let voice = crate::speak::Voice {
+            host,
+            model: "kokoro-82m".into(),
+            voices: vec![("af_heart".into(), "en".into()), ("zf_xiaoxiao".into(), "zh".into())],
+            chosen: Default::default(),
+            speed: Some(1.2),
+        };
+        let text = "First sentence here. A second one follows.\n\n```sh\nls\n```\n\n你好。".repeat(20);
+        let read = tokio::time::timeout(std::time::Duration::from_secs(20), crate::speak::read_aloud(voice, text)).await;
+        assert!(matches!(read, Ok(Ok(()))), "{:?}", read.map(|r| r.map_err(|e| e.to_string())));
     }
 
     /// Serves the fake host for UI screenshots: `cargo test fake_host_for_screens -- --ignored --nocapture`.

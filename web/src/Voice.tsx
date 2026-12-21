@@ -7,6 +7,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { errorFrom, type Speech, type Transcription } from "./api.ts";
 import { Icon } from "./icons.tsx";
+import SHARED_UI from "./shared.json";
 
 const RATE = 16_000;
 /** A clip is at most 10 minutes; recording stops there. */
@@ -326,7 +327,7 @@ export function ReadAloudButton({ url, also, speech, onError }: { url: string; a
   const now = useReading();
   const reading = now === url || (also !== undefined && now === also);
   const off = speech && !speech.speak.available ? speech.speak : undefined;
-  const label = reading ? "Stop reading" : "Read aloud";
+  const label = reading ? SHARED_UI.messages.stopReading : SHARED_UI.messages.readAloud;
   return (
     <button type="button" className="icon-btn read-aloud" data-reading={reading} aria-label={label} aria-pressed={reading}
       title={off ? off.problem : label} disabled={!!off && !reading}
