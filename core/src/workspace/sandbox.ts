@@ -417,6 +417,8 @@ interface RunOptions {
   timeoutMs?: number;
   /** Most output bytes (stdout and stderr together) kept or passed on; past it the command is killed and the run fails. */
   maxBytes?: number;
+  /** The program's own variables (`start`'s `extra`): the sandbox's own win over them. */
+  vars?: Record<string, string>;
 }
 
 /** What a run says when its output passed `maxBytes`: a web page that inflates to gigabytes can't fill lyricad's memory. */
@@ -498,7 +500,7 @@ export class Sandbox implements ExecutionTarget {
 
   /** Runs argv inside a fresh sandbox. */
   async run(argv: string[], o: RunOptions = {}): Promise<{ code: number | null; signal: NodeJS.Signals | null; stdout: Buffer; stderr: Buffer }> {
-    const child = await this.start(argv, o.cwd);
+    const child = await this.start(argv, o.cwd, o.vars);
     return new Promise((resolve, reject) => {
       const out: Buffer[] = [];
       const err: Buffer[] = [];
@@ -821,12 +823,12 @@ export class Sandbox implements ExecutionTarget {
         },
       },
       bash: {
-        exec: async (command, cwd, { onData, onRaw, signal, timeout }) => {
+        exec: async (command, cwd, { onData, onRaw, signal, timeout, vars }) => {
           // The run's tokens are hidden before anything reaches the agent or is kept (a token split across chunks too).
           const out = capOutput(onData);
           const masked = secretMasker(this.secrets(), (d) => { out.push(d); onRaw?.(d); });
           const r = await this.run(["bash", "-c", command], {
-            cwd: posix.normalize(cwd), onData: (d) => masked.push(d), signal, timeoutMs: timeout ? timeout * 1000 : undefined,
+            cwd: posix.normalize(cwd), onData: (d) => masked.push(d), signal, timeoutMs: timeout ? timeout * 1000 : undefined, ...(vars ? { vars } : {}),
           });
           masked.end();
           out.end();
