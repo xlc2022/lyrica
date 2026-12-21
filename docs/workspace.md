@@ -2080,8 +2080,11 @@ The **Web search** switch enables two tools (`extension/src/web.ts`,
   the first page or screenshot returned each turn tells the agent it may
   try verification challenges where the site allows automated assistance.
   This includes standalone pages and follow-up checks. If a person is
-  required, the agent should report the block in chat. The user cannot
-  take control of the thread's browser.
+  required, the agent can offer the live tab with `handover` even if
+  the switch is off. This action pauses the turn outside Plan mode in
+  regular threads and project chats. The existing browser and network
+  restrictions stay in place. Only the person controls the page until
+  **Resume**. See [Take control of a web page](guides/thread-access.md#take-control-of-a-web-page).
   `browse` is available in the main conversation, in project chats and
   to subagents whose role includes it (the researcher). A subagent has
   its own browser and profile without its parent's logins. Its browser

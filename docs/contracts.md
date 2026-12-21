@@ -2129,9 +2129,24 @@ interface ContextMeter { report(): ContextInfo | undefined; contextLines(): stri
     returned by `browse` in a turn carries an instruction outside the
     page markers or alongside the screenshot. It covers standalone
     verification and follow-up steps where the site permits automated
-    assistance. If a person is required, the agent should report the
-    block and ask for the content or another source. With the switch
-    off, browse adds no instruction. **Forms:** `Browser.look(call)` asks the driver what a
+    assistance. With the switch off, browse adds no instruction.
+    **Handover.** A hosted thread or project chat also registers
+    `action: "handover"` outside the driver actions. Plan mode blocks it.
+    `Browser.handover` reserves the running tab while the permission
+    request with `browserSite` is pending. Only its viewer may resume.
+    `POST …/permissions/:requestId/browser` takes a `BrowserRequest`
+    with a random 128-bit hex viewer ID. An optional initial `size`
+    sets a narrow viewport for the duration of the handover (320–900 px
+    wide, 240–1200 px high). A `view` request takes up to 32
+    `BrowserInput` events (empty to connect or poll) and returns a
+    `BrowserFrame` with the current origin, latest JPEG as base64 when
+    available, viewport dimensions and any pending form destination.
+    A form decision names one held navigation by ID. `resume` returns
+    `{ ok: true }` and ends the stream. A second viewer or premature
+    resume gets 409, an ended request 404. The normal permission route
+    accepts only denial for this request. Cancellation after viewing
+    closes the tab. Input and frames never enter tool results.
+    **Forms:** `Browser.look(call)` asks the driver what a
     `click`, or a `type` with `submit`, would do: `form` (a `BrowseForm`:
     site, where it goes, method, button, fields) when it would send one,
     and the action in words. A form sent by GET to a stated `action` or

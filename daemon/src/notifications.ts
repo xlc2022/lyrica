@@ -80,10 +80,10 @@ function collect(d: Lyricad, user: User, show: Api.Display): Api.Notification[] 
       const path = `${t(pool, threadId)}/permissions/${encodeURIComponent(request.requestId)}`;
       out.push({
         id: `permission:${request.requestId}`, type: "permission",
-        title: request.tool === "propose_plan" ? `${title} has a plan to approve` : `${title} wants to run ${request.tool}${request.machine ? ` on ${request.machine}` : ""}`,
+        title: request.browserSite ? `${title} needs you in the browser` : request.tool === "propose_plan" ? `${title} has a plan to approve` : `${title} wants to run ${request.tool}${request.machine ? ` on ${request.machine}` : ""}`,
         ...(request.tool === "propose_plan" ? {} : { detail: approvalSummary(request) }),
         scope: pool, decision: true, thread: { pool, id: threadId }, at: request.askedAt,
-        actions: [{ label: "Allow", method: "POST", path, body: { allow: true } }, { label: "Deny", method: "POST", path, body: { allow: false }, danger: true }],
+        actions: request.browserSite ? [] : [{ label: "Allow", method: "POST", path, body: { allow: true } }, { label: "Deny", method: "POST", path, body: { allow: false }, danger: true }],
       });
     }
     // Question text is read from the encrypted tool call; the table holds only pointers.

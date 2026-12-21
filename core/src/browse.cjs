@@ -402,7 +402,72 @@ async function snapshot() {
 
 const GONE = "That number isn't on the page any more. Here is the page as it is now.";
 
+// Keep just the most recent frame. The user polls at their connection's pace. A frame
+// and its input never enter snapshot(), notes, the thread event stream or the model.
+let live, postId = 0;
+function origin() {
+  const url = URL.parse(tab.url());
+  return url && ["http:", "https:"].includes(url.protocol) ? url.origin : undefined;
+}
+function decision(allow) {
+  const pending = live?.pending;
+  if (!pending) return;
+  live.pending = undefined;
+  pending.resolve(allow);
+}
+async function stopView() {
+  if (!live) return;
+  decision(false);
+  const { down, restore } = live;
+  live = undefined;
+  if (down) await tab.mouse.up();
+  await tab.screencast.stop();
+  if (restore) await tab.setViewportSize(restore);
+}
+async function view({ events, size }) {
+  if (!live) {
+    const session = live = {};
+    // Lay out the same document for a narrow drawer. Keep this size while
+    // the phone keyboard comes and goes, then restore the agent's viewport.
+    if (size) {
+      session.restore = tab.viewportSize() ?? await page("({width:innerWidth,height:innerHeight})");
+      await tab.setViewportSize(size);
+    }
+    // Playwright's default 800 px image makes small type unreadable when zoomed on a phone.
+    await tab.screencast.start({ size: size ?? { width: 1920, height: 1200 }, fps: 10, quality: 75, onFrame: ({ data, viewportWidth, viewportHeight }) => {
+      if (live === session) session.frame = { data, width: viewportWidth, height: viewportHeight, origin: origin() };
+    } });
+  }
+  for (const e of events) {
+    if (e.kind === "form") {
+      if (e.id === live.pending?.post.id) decision(e.allow);
+      continue;
+    }
+    // Do not send queued typing or a click to a different site after a redirect.
+    if (live.pending || !live.shown || live.shown !== origin()) continue;
+    if (e.kind === "text") await tab.keyboard.insertText(e.text);
+    else if (e.kind === "key") await tab.keyboard.press(e.key);
+    else {
+      await tab.mouse.move(e.x, e.y);
+      if (e.kind === "wheel") await tab.mouse.wheel(e.dx, e.dy);
+      if (e.kind === "click" || e.kind === "down") { await tab.mouse.down(); live.down = true; }
+      if (e.kind === "click" || e.kind === "up") { await tab.mouse.up(); live.down = false; }
+    }
+  }
+  const shot = live.frame;
+  const frame = { origin: origin(), post: live.pending?.post };
+  if (!frame.origin) throw new Error("No website open");
+  if (shot && shot.origin === frame.origin) {
+    live.shown = frame.origin;
+    Object.assign(frame, { image: shot.data.toString("base64"), width: shot.width, height: shot.height });
+  }
+  return { frame };
+}
+
 const ops = {
+  site: () => origin() ? { frame: { origin: origin() } } : { fail: "Open a website first." },
+  view,
+  async release() { await stopView(); return { frame: { origin: origin() } }; },
   async open({ url }) {
     status = 0;
     const before = downloads.size;
@@ -541,6 +606,13 @@ async function acting(ref, how, approved, run) {
 async function intercept(route) {
   const r = route.request();
   if (!r.isNavigationRequest() || ["GET", "HEAD"].includes(r.method())) return route.continue();
+  if (live) {
+    // Hold only this exact navigation. Never copy the form data out of the browser.
+    if (live.pending) return route.abort("aborted");
+    const post = { id: ++postId, origin: new URL(r.url()).origin, method: r.method() };
+    const yes = await new Promise((resolve) => { live.pending = { post, resolve }; });
+    return yes ? route.continue() : route.abort("aborted");
+  }
   if (mayPost && mayPost === r.frame()) {
     mayPost = undefined;
     return route.continue();
@@ -601,6 +673,7 @@ async function intercept(route) {
   };
   const shut = async () => {
     closing = true;
+    decision(false);
     await context.close();
     process.exit(0);
   };
@@ -614,13 +687,13 @@ async function intercept(route) {
     let r;
     try { r = ops[m.op] ? await ops[m.op](m) : { fail: `unknown op ${m.op}` }; }
     catch { r = { fail: "The browser could not finish that action." }; }
-    if (m.op !== "sends") { const got = await finishDownloads(); if (got.length) r = { ...r, downloads: got }; }
+    if (!["sends", "site", "view", "release"].includes(m.op)) { const got = await finishDownloads(); if (got.length) r = { ...r, downloads: got }; }
     // Kept before the answer, so a browser killed right after an action has them.
-    if (m.op !== "sends") await quiet(keepCookies());
+    if (!["sends", "site", "view"].includes(m.op)) await quiet(keepCookies());
     answer({ id: m.id, ...r });
   };
-  process.stdin.on("data", (d) => {
-    line += d.toString();
+  process.stdin.setEncoding("utf8").on("data", (d) => {
+    line += d;
     let i;
     while ((i = line.indexOf("\n")) >= 0) { const text = line.slice(0, i); line = line.slice(i + 1); queue = queue.then(() => handle(text)); }
   });

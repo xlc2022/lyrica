@@ -80,14 +80,36 @@ search**. This setting is off by default. It tells the agent it may try
 verification challenges where the site allows automated assistance,
 including checks that appear on a separate page.
 
-If the site requires a person, the agent should tell you in chat. You
-can't control the thread's browser. You can open the site in your own
-browser and share the relevant text or file in the thread. Verification
-in your browser does not transfer to the thread.
-
 For search and article access without an internet connection, install
 [offline Wikipedia](wikipedia.md). Check the **Kiwix address** in
 **Administration → Web search** after setup.
+
+## Take control of a web page
+
+If you need to sign in or complete a verification step yourself, ask the
+agent to hand over the page. The agent can also offer the page when a site
+requires your help. You can do this with **Try bot checks** turned off.
+
+1. Select **Open browser** in the conversation. The agent waits while you
+   use the same tab. Check the site address at the top before entering
+   any information.
+2. Click or tap the page. On a phone, swipe to scroll, or choose **Zoom**
+   and pan to read small print. **Fit** shows the whole view again.
+   Turn on **Drag** to move an item with your finger.
+3. To type on a phone, tap the field and select **Keyboard**. Use **Tab**
+   to move to the next field. If a form needs confirmation, check the
+   destination before choosing **Send form**.
+4. Select **Resume** to return control. The agent can read the resulting
+   page and use accounts you signed in to. Keep passwords out of chat.
+
+**Close** hides the drawer. You can reopen it from the card before the
+timer runs out. **Cancel** ends the request and closes the tab if you
+opened the live view. Closing a tab does not sign you out. Only one view
+can control the page at a time. If you switch devices, close the first
+view and allow 15 seconds before reopening.
+
+The handover is available in regular threads and project chats outside
+Plan mode. A subagent has a separate browser that it cannot hand over.
 
 ## Route browsing through Mullvad
 

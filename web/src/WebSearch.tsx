@@ -51,7 +51,7 @@ export function WebSearchSection({ ctx }: { ctx: ShellContext }) {
         {s && s.kiwixState !== "unset" && state("kiwix", s.kiwixState === "reachable", s.kiwixState === "reachable" ? books : s.kiwixReason)}
         <div className="inline"><button className="primary" disabled={busy || !changed}>Save</button></div>
       </form>
-      {s && <Switch label="Try bot checks" hint={`Lets the agent try verification challenges where the site allows automated assistance. If a person is required, the agent reports the block in chat.`}
+      {s && <Switch label="Try bot checks" hint={`Lets the agent try verification challenges where the site allows automated assistance. You can still take control of the page when this is off.`}
         checked={s.botChecks} disabled={busy} onChange={(on) => run(async () => search.set(await put<WebSearch>(path, { botChecks: on })))} />}
       {s && <MullvadPart s={s} apply={async (c) => { const next = await put<WebSearch>(path, c); search.set(next); ctx.setMe({ ...ctx.me, mullvad: next.mullvad }); }} />}
     </section>

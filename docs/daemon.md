@@ -942,6 +942,16 @@ thread's `approve`. `lyricad` sends a `permission` event to every open view
 and waits for `POST …/permissions/:requestId` with `allow`. Stop denies.
 A view that opens later sees waiting requests in `hello`.
 
+**Browser handover.** A request with `browserSite` pauses the tool for up
+to `permissionMs`. A normal denial cancels it. Only the viewer can resume
+through `POST …/permissions/:requestId/browser`. The route checks the
+signed-in user and the owning thread on each request. The viewer holds
+control while polling and for 15 seconds after its last request.
+`BrowserHandover` validates each input batch and lets only one request run
+at a time. Closing the driver or stopping the turn withdraws the request.
+Frames and input stay out of events, logs and the model transcript.
+The site may itself show entered information on the resulting page.
+
 **Held requests.** Nobody answering within `permissionMs` (5 minutes) holds
 the request (`ThreadHost.hold`): it is stored, with its thread's pool, in
 `user.db` `thread_workspaces.held` (user step 25, expand only) for the thread the call runs in, sent
