@@ -740,6 +740,15 @@ child posts an update.
   child, for a maximum of three rounds (`MAX_WAKE_ROUNDS`) until the person
   writes in one of the two threads. After that, the reply is saved and does
   not start the child, which sees it on its next turn.
+- A parent sends nothing to a child that has not answered it yet.
+  `ChildThreads.message` refuses a parent's message to a child when the
+  parent's last message (or the start's task) came in an earlier turn of
+  the parent, the child has sent the parent nothing since (no update,
+  report or notice about it), and no turn of the parent carried the
+  person's words since. More messages in the same turn still go (a long
+  one in parts), and so does a forward of the person's words. A look's
+  lines and siblings' messages are not counted. The record is held in
+  memory; a rewind of the parent clears it for the threads it reached.
 - Pending wake metadata is held in memory. Notices stay encrypted in the
   thread.
 - A message that was saved while all slots were in use is kept in the
@@ -1392,6 +1401,8 @@ A look is one `watching` call (see docs/daemon.md).
   is not sent. The look is kept with `Not raised, since …` in its place.
 - A look never tells a thread that the look was about it, unless that
   thread asked something.
+- A look that tells no thread and raises nothing is not kept in the
+  project chat. The chat shows only looks that did something.
 
 **Stop.** Stop pressed in the project chat stops its runs, drops a pending
 look and holds each look until the user writes in the project again.

@@ -87,12 +87,12 @@ describe("a look checks the threads' state before it says anything", () => {
 
   it("names the approval a thread waits for, and says nothing once it is answered", async () => {
     const s = looking();
-    s.ask.mockResolvedValue(JSON.stringify({ tell: [] }));
+    s.ask.mockResolvedValue(JSON.stringify({ tell: [], raise: "Beds waits on the merge." }));
     s.approvals.set("beds", [{ requestId: "r1", tool: "bash", args: { command: "cd /workspace/repos/beds && gh pr merge 7 --merge" } }]);
     s.w.waiting("u", "general", "p", "beds");
     await vi.advanceTimersByTimeAsync(100);
     expect(s.ask.mock.calls[0]![3]).toContain("- It is waiting for the person to approve: bash: gh pr merge #7.");
-    expect(s.stored).toEqual(["[Watching threads]\n\nIn [t:beds]: it is waiting for an approval: bash: gh pr merge #7.\n\nTold no thread."]);
+    expect(s.sends).toEqual(['In [t:beds]: it is waiting for an approval: bash: gh pr merge #7.\n\nTold no thread.\nRaised: "Beds waits on the merge."']);
     // A later wait whose card the person answered before the look: no line, no call.
     s.w.turnStarted("u", "general", "beds");
     s.w.waiting("u", "general", "p", "beds");
@@ -112,7 +112,19 @@ describe("a look checks the threads' state before it says anything", () => {
     await vi.advanceTimersByTimeAsync(100);
     expect(s.ask).toHaveBeenCalledTimes(1);
     expect(s.sends).toEqual([]);
-    expect(s.stored).toEqual(['[Watching threads]\n\nIn [t:beds]: it stopped with an error: "boom".\n\nTold no thread.\nNot raised, since [t:beds] is working again: "Beds stopped with an error and nothing is moving."']);
+    // It told no thread, and its raise no longer holds: nothing is kept.
+    expect(s.stored).toEqual([]);
+    s.done();
+  });
+
+  it("keeps no look that told no thread and raised nothing", async () => {
+    const s = looking();
+    s.ask.mockResolvedValue(JSON.stringify({ tell: [] }));
+    s.w.failed("u", "general", "p", "beds", "boom");
+    await vi.advanceTimersByTimeAsync(100);
+    expect(s.ask).toHaveBeenCalledTimes(1);
+    expect(s.stored).toEqual([]);
+    expect(s.sends).toEqual([]);
     s.done();
   });
 });

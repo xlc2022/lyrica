@@ -621,9 +621,10 @@ describe("projects", () => {
     script("dns").push({ text: "Will do." });
     script("watching").push({ text: JSON.stringify({ tell: [{ thread: dns, text: "back to you, DNS" }] }) });
     await ada.post(`${threadPath(dns!)}/messages`, { text: "and the DHCP range" });
-    const [, back] = await until(looks, (l) => l.length === 2);
-    expect(back!.from).toEqual({ kind: "watching", told: [] });
-    expect(back!.parts).toEqual([{ type: "text", text: `In [t:${dns}]: the person wrote there.\n\nTold no thread.` }]);
+    // That look told no thread and raised nothing, so it isn't kept: the chat shows only looks that did something.
+    await until(async () => asked().length, (n) => n === 3);
+    await new Promise((r) => setTimeout(r, 400));
+    expect(await looks()).toHaveLength(1);
     expect(JSON.stringify(await messages(threadPath(dns!)))).not.toContain("back to you, DNS");
 
     // A local-only thread's words never reach a project chat that may use a cloud model: a project's thread follows its chat's switch.
@@ -678,16 +679,20 @@ describe("projects", () => {
     const { ada, path, script, requests, say, threadPath, messages, stream } = await setup({ threads: { concurrency: 5 }, watchMs: 100 });
     const asked = () => requests.filter((c) => who(c) === "watching");
     const chatTurns = () => requests.filter((c) => who(c) === "chat" && !!c.tools?.length).length;
-    script("chat").push(start(["DNS", "dns: move DNS to the router"]), { text: "Started." });
+    script("chat").push(start(["DNS", "dns: move DNS to the router"], ["Backups", "backups: copy the backups"]), { text: "Started." });
     script("dns").push({ text: "DNS moved." });
-    const dns = ends((await say("move DNS")).events).find((e) => e.result.startsWith("Started"))!.threads![0]!.id;
+    script("backups").push({ text: "Copying." }, { text: "Pointed." });
+    const ids = ends((await say("move DNS and copy the backups")).events).flatMap((e) => e.threads ?? []).map((t) => t.id);
+    const titles = await Promise.all(ids.map(async (id) => [(await ada.get<ThreadSummary>(threadPath(id))).body.title, id] as const));
+    const [dns, backups] = ["DNS", "Backups"].map((t) => titles.find(([title]) => title === t)![1]) as [string, string];
     await until(() => messages(threadPath(dns)), (m) => m.some((x) => x.role === "assistant"));
     // The look's call waits until Ada has started a turn in the project chat, and that turn waits for the look's answer.
     let answer!: () => void;
     const answered = new Promise<void>((r) => (answer = r));
     let reply!: () => void;
     const replied = new Promise<void>((r) => (reply = r));
-    script("watching").push(async () => { await answered; return { text: '{"tell":[]}' }; });
+    // It tells Backups, so it is kept: a look that tells nobody and raises nothing isn't.
+    script("watching").push(async () => { await answered; return { text: JSON.stringify({ tell: [{ thread: backups, text: "DNS is 10.0.0.53 now." }] }) }; });
     script("chat").push(async () => { await replied; return { text: "Here's where it stands." }; });
     script("dns").push({ text: "Using 10.0.0.53." });
     await ada.post(`${threadPath(dns)}/messages`, { text: "use 10.0.0.53" });
@@ -772,17 +777,18 @@ describe("projects", () => {
     expect(JSON.stringify(asked()[3]!.messages)).toContain(`It is waiting for the person to approve: ${gist}.`);
     expect(JSON.stringify(asked()[3]!.messages)).toContain(`"Backups": waiting for an approval: ${gist}`.replaceAll('"', '\\"'));
     expect(JSON.stringify(asked()[3]!.messages)).toContain("this look tells no thread");
-    await until(looks, (l) => l.length === 4);
+    // That look tells no thread past the run and raises nothing, so it isn't kept.
+    await new Promise((r) => setTimeout(r, 300));
+    expect(await looks()).toHaveLength(3);
     const request = stream.events.find((e) => e.event.type === "permission")!.event as { requestId: string };
     await ada.post(`${threadPath(backups)}/permissions/${request.requestId}`, { allow: false });
     await until(async () => asked().length, (n) => n === 5, 15000);
     expect(JSON.stringify(asked()[4]!.messages)).toContain(`It stopped with an error: \\"scripted failure\\"`);
-    const all = await until(looks, (l) => l.length === 5);
+    const all = await until(looks, (l) => l.length === 4);
     expect(all.map((l) => (l.parts[0] as { text: string }).text)).toEqual([
       `In [t:${dns}]: the person wrote there.\n\nTold [t:${backups}]: "anything new?"`,
       `In [t:${backups}]: it posted an update.\n\nTold [t:${dns}]: "anything new?"`,
       `In [t:${dns}]: it posted an update.\n\nTold [t:${backups}]: "anything new?"`,
-      `In [t:${backups}]: it is waiting for an approval: ${gist}.\n\nTold no thread.`,
       `In [t:${backups}]: it stopped with an error: "scripted failure".\n\nTold no thread.\nRaised: "Backups stopped with an error after you said no."`,
     ]);
     // The raise is one turn of the project chat; neither line past the run was sent.
