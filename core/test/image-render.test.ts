@@ -1,15 +1,13 @@
-import { execFileSync } from "node:child_process";
-import { existsSync, readFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { Users, Workspace } from "../src/index.ts";
 import { freshKeyring, profile } from "./helpers.ts";
+import { has, homeRunnable } from "./tools.ts";
 
-const has = (name: string) => { try { execFileSync("sh", ["-c", `command -v ${name}`], { stdio: "ignore" }); return true; } catch { return false; } };
 const chromium = has("chromium") || has("chromium-headless-shell") || has("chromium-browser");
-const encryptedSandbox = process.getuid?.() !== 0 && has("bwrap") && has("gocryptfs") && has("fusermount3") && existsSync("/dev/fuse");
 
-describe.skipIf(!chromium || !encryptedSandbox)("offline image rendering (principles 1 and 2)", () => {
+describe.skipIf(!chromium || !homeRunnable)("offline image rendering (principles 1 and 2)", () => {
   it("renders HTML to PNG inside the encrypted thread folder with internet off", async () => {
     const keyring = await freshKeyring(); const users = new Users(keyring);
     const ada = await users.createUser("ada", "pw", profile("Ada"), { admin: true }); await users.authenticate("ada", "pw");

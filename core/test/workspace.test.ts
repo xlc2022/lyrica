@@ -12,6 +12,7 @@ import { freshKeyring, profile } from "./helpers.ts";
 import { typeByName } from "../src/workspace/files.ts";
 import { looksLikeText } from "../src/workspace/ops.ts";
 import { removeTrees } from "../src/remove-tree.ts";
+import { has } from "./tools.ts";
 
 const dirs: string[] = [];
 afterEach(() => { for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true }); });
@@ -795,7 +796,6 @@ async function listening(port: number, server: ReturnType<typeof spawn>, log: ()
 // the sandboxed helper. Skipped where sshd, bwrap or pasta isn't installed or
 // the tests run as root; CI has them all.
 const sshd = "/usr/sbin/sshd";
-const has = (cmd: string) => { try { execFileSync("sh", ["-c", `command -v ${cmd}`]); return true; } catch { return false; } };
 const helperRunnable = existsSync(sshd) && process.getuid?.() !== 0 && has("bwrap") && has("pasta") && has("nft") && existsSync("/dev/net/tun");
 if (process.env.LYRICA_SANDBOX_TESTS === "require" && !helperRunnable) throw new Error("ssh tests required but sshd, bwrap, pasta, nft or /dev/net/tun is missing");
 describe.skipIf(!helperRunnable)("an ssh target", () => {

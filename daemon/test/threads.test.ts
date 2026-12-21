@@ -1,5 +1,3 @@
-import { execFileSync } from "node:child_process";
-import { existsSync } from "node:fs";
 import { createServer } from "node:http";
 import { describe, expect, it } from "vitest";
 import { fakeHost } from "../../core/test/fake-host.ts";
@@ -7,6 +5,7 @@ import { fakeOpenAI } from "../../core/test/fake-openai.ts";
 import { fakeProxmox, TOKEN as PVE_TOKEN } from "../../core/test/fake-proxmox.ts";
 import type { CallInfo, EndpointInfo, MachineInfo, MachineProbe, MemoryDetail, MessagePage, PermissionRequest, ThreadEvent, ThreadTombstone, ThreadSettings, ThreadSummary, UploadResponse, DraftInfo } from "../src/api.ts";
 import { browser, daemon, enc, localModel, login, runtime, type sse } from "./helpers.ts";
+import { homeRunnable } from "../../core/test/tools.ts";
 
 /** An unlocked lyricad, Ada logged in, a local model, and one general thread. */
 async function setup(opts: Parameters<typeof daemon>[1] = {}, title: string | null = "test thread") {
@@ -916,8 +915,6 @@ describe("errors and logs", () => {
   });
 });
 
-const has = (cmd: string) => { try { execFileSync("which", [cmd], { stdio: "ignore" }); return true; } catch { return false; } };
-const homeRunnable = process.getuid?.() !== 0 && has("bwrap") && has("gocryptfs") && has("fusermount3") && existsSync("/dev/fuse");
 
 describe.skipIf(!homeRunnable)("uploads", () => {
   it("saves a file into uploads/, where the agent's read can open it", async () => {

@@ -9,11 +9,10 @@ import { INTERRUPTED } from "@lyrica/extension";
 import { fakeOpenAI, type ChatRequest, type Reply } from "../../core/test/fake-openai.ts";
 import type { EndpointInfo, MachineProbe, MessagePage, ThreadEvent, ThreadSettings, ThreadSummary, ThreadUsage } from "../src/api.ts";
 import { browser, daemon, enc, localModel, login, runtime } from "./helpers.ts";
+import { until, homeRunnable } from "../../core/test/tools.ts";
 
 // Deleting and detaching a thread go through its home workspace, which can't mount where gocryptfs or /dev/fuse is
 // missing (inside a Lyrica thread's own sandbox): those tests skip there with the reason. CI requires them.
-const has = (cmd: string) => { try { execFileSync("which", [cmd], { stdio: "ignore" }); return true; } catch { return false; } };
-const homeRunnable = process.getuid?.() !== 0 && has("bwrap") && has("gocryptfs") && has("fusermount3") && existsSync("/dev/fuse");
 if (process.env.LYRICA_SANDBOX_TESTS === "require" && !homeRunnable) throw new Error("home workspace tests required but bwrap, gocryptfs, fusermount3 or /dev/fuse is missing, or running as root");
 
 /** Whether a chat request is a child thread's: its conversation holds a message from its parent. */
@@ -66,17 +65,6 @@ async function setup(opts: Parameters<typeof daemon>[1] = {}, rt?: Awaited<Retur
 const start = (title: string, task: string, more: object = {}): Reply => ({ tools: [{ name: "threads", args: { action: "start", title, task, ...more } }] });
 const toParent = (text: string): Reply => ({ tools: [{ name: "threads", args: { action: "message", to: "parent", text } }] });
 const toolEnd = (events: ThreadEvent[]) => events.find((e) => e.type === "tool_end") as Extract<ThreadEvent, { type: "tool_end" }>;
-
-/** Waits until `fn` holds, or fails after a few seconds. */
-async function until<T>(fn: () => Promise<T>, ok: (t: T) => boolean, ms = 8000): Promise<T> {
-  const end = Date.now() + ms;
-  for (;;) {
-    const t = await fn();
-    if (ok(t)) return t;
-    if (Date.now() > end) throw new Error(`timed out; last: ${JSON.stringify(t).slice(0, 400)}`);
-    await new Promise((r) => setTimeout(r, 50));
-  }
-}
 
 /** A child's first model call that waits until released, then answers `reply` (by default a tool call, so the turn goes on). */
 function held(reply: Reply = toParent("Planning the beds.")) {
