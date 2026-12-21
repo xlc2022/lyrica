@@ -75,10 +75,15 @@ thread that needs access. Closing the browser keeps those logins.
 When `web_fetch` needs JavaScript, it opens a temporary session without
 the thread's cookies.
 
-**Tick bot checks** is off by default. When you turn it on, Lyrica tells the
-agent it may try a verification checkbox and any follow-up challenges the
-site allows agents to complete. If a step requires a person, the agent
-should ask you to take over.
+An administrator can turn on **Try bot checks** in **Administration → Web
+search**. This setting is off by default. It tells the agent it may try
+verification challenges where the site allows automated assistance,
+including checks that appear on a separate page.
+
+If the site requires a person, the agent should tell you in chat. You
+can't control the thread's browser. You can open the site in your own
+browser and share the relevant text or file in the thread. Verification
+in your browser does not transfer to the thread.
 
 For search and article access without an internet connection, install
 [offline Wikipedia](wikipedia.md). Check the **Kiwix address** in

@@ -67,7 +67,7 @@ describe("web search", () => {
     expect((await sam.put(samUrl, { searxng: good })).status).toBe(403);
     expect((await sam.put(samUrl, { botChecks: true })).status).toBe(403);
 
-    // Tick bot checks: off unless an administrator turns it on, and saved on its own.
+    // Try bot checks: off unless an administrator turns it on, and saved on its own.
     expect((await ada.put<WebSearch>(url, { botChecks: true })).body).toMatchObject({ botChecks: true, state: "unreachable" });
     expect((await ada.get<WebSearch>(url)).body.botChecks).toBe(true);
     expect((await ada.put<WebSearch>(url, { botChecks: false })).body.botChecks).toBe(false);

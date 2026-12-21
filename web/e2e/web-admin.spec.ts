@@ -83,17 +83,17 @@ test("Web search: the administrator sets the SearXNG and Kiwix addresses and see
   await save.click();
   await expect(kiwixState).toHaveCount(0);
 
-  // Tick bot checks: off by default, saved when toggled, and kept on a reload.
-  const checks = section.getByLabel("Tick bot checks");
+  // Try bot checks: off by default, saved when toggled, and kept on a reload.
+  const checks = section.getByLabel("Try bot checks");
   await expect(checks).not.toBeChecked();
   // It saves on the click and shows the saved state, so the box changes once the server has it.
   await checks.click();
   await expect(checks).toBeChecked();
   await shot("web-search-bot-checks");
   await page.reload();
-  await expect(section.getByLabel("Tick bot checks")).toBeChecked();
-  await section.getByLabel("Tick bot checks").click();
-  await expect(section.getByLabel("Tick bot checks")).not.toBeChecked();
+  await expect(section.getByLabel("Try bot checks")).toBeChecked();
+  await section.getByLabel("Try bot checks").click();
+  await expect(section.getByLabel("Try bot checks")).not.toBeChecked();
 
   // Mullvad: a WireGuard configuration pasted in a drawer, never shown again, its tunnel's state, and SearXNG's switch only once it's set.
   const viaMullvad = section.getByLabel("SearXNG through Mullvad");
