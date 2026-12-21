@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { fakeEmbed } from "../../core/test/fake-embed.ts";
 import { fakeOpenAI } from "../../core/test/fake-openai.ts";
 import { lineOn } from "../../core/test/helpers.ts";
 import { CODING_GUIDELINE, CONTINUATION_GUIDELINES, MODEL_CHOICE_TEXT, RECALL_GUIDELINES, SKILL_TOOL_TEXT, THREAD_MODEL_TEXT, WORK_GUIDELINES } from "@lyrica/extension";
@@ -146,6 +147,39 @@ describe("the agent's context", () => {
     model.reply({ tools: [{ name: "recall", args: { query: "zebra vet diagnosis" } }] }, { text: "I remember." });
     await turn("and the zebra vet's findings?");
     expect(seen()).toMatch(/diagnosis/);
+    stream.close();
+  });
+
+  it("sends nothing more to a cloud embedder from a turn whose thread was switched to local-only while it ran", async () => {
+    const { rt, d, ada, model, path, stream, turn } = await setup();
+    const models = d.services!.models;
+    const user = d.services!.users.get(rt.ada.id)!;
+    const cloud = await fakeEmbed({ label: "api", models: [{ id: "cloud-embed" }] });
+    const ep = models.addEndpoint(user, { name: "api", kind: "cloud", baseUrl: cloud.baseUrl });
+    const found = await models.discover(user, ep.id);
+    models.setColumnTask(rt.ada.id, "general", "embedding", [{ offeringId: models.setCapabilities(user, found[0]!.id, { embedding: true }).id }]);
+    // The person switches the thread to local-only while the agent works; the agent then searches its memory.
+    model.reply(async () => {
+      expect((await ada.patch(`${path}/settings`, { localOnly: true })).status).toBe(200);
+      return { tools: [{ name: "recall", args: { query: "the walrus clinic results" } }] };
+    }, { text: "Searched." });
+    await turn("what did the walrus clinic say?");
+    expect(JSON.stringify(cloud.heard)).not.toMatch(/walrus clinic results/);
+    stream.close();
+  });
+
+  it("doesn't ask a reranker in a thread with no Reranking model, and keeps the recall's judge as off", async () => {
+    const { rt, d, model, thread, stream, turn } = await setup();
+    const view = d.services!.memory.openThreadView(rt.ada.id, "general");
+    const old = view.own.createThread({ interface: "web" });
+    const said = view.own.appendEntry(old.id, { piId: "o1", role: "user", data: { type: "message", message: { role: "user", content: "my heron is called Pip" } }, text: "my heron is called Pip" });
+    lineOn(view.own, "Heron", "{user}'s heron is called Pip", { thread: old.id, entry: said });
+    model.reply({ text: "Pip." });
+    await turn("what is my heron called?");
+    const recalled = view.own.loadEntries(thread.id).map((e) => (e as { details?: { recalled?: { judge: string; lines: string[] } } }).details?.recalled).find(Boolean);
+    expect(recalled).toMatchObject({ judge: "off" });
+    expect(recalled!.lines).toHaveLength(1);
+    view.close();
     stream.close();
   });
 

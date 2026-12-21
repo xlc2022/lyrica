@@ -1,5 +1,5 @@
 import { DEFAULT_BUDGETS, type PinnedText } from "./assemble.ts";
-import { ABOUT_USER, kindOf, lookPointer, pageText, projectSection, readView, resolve, scopeOf, searchView, type Hit, type RecallHow, type SearchOptions, type PoolView, type Profile, type Scope, type StoredEntry, type Item } from "@lyrica/core";
+import { ABOUT_USER, kindOf, projectSlug, lookPointer, pageText, projectSection, readView, resolve, scopeOf, searchView, type Hit, type RecallHow, type SearchOptions, type PoolView, type Profile, type Scope, type StoredEntry, type Item } from "@lyrica/core";
 
 /** What memory contributes to the prompt. Every field is optional. */
 export interface MemorySections {
@@ -164,7 +164,8 @@ export async function memorySections(view: PoolView, prompt: string, ctx: Memory
   const index = at.stores.flatMap(({ prefix, store, areas }) => [
     // A project's main page is in its project section, whole.
     ...store.pageIndex(areas).filter((p) => !(prefix === "" && p.id === mainPage) && shown(prefix + p.id)).map((p) => `- [${prefix}${p.id}] ${p.title}: ${p.summary}`),
-    ...(areas.includes(null) ? store.projectsIndex().filter((p) => !(prefix === "" && p.project === at.project)).map((p) => `- Project "${p.title}"${p.summary ? `: ${p.summary}` : ""}`) : []),
+    // A project is listed by its title and main page: neither shows where the project's own words are hidden.
+    ...(areas.includes(null) ? store.projectsIndex().filter((p) => !(prefix === "" && p.project === at.project) && shown(`${prefix}t:${p.project}`) && shown(`${prefix}p:${projectSlug(p.project)}`)).map((p) => `- Project "${p.title}"${p.summary ? `: ${p.summary}` : ""}`) : []),
   ]).join("\n");
   const about = outside.filter(({ prefix }) => shown(prefix + ABOUT_USER)).flatMap(({ prefix, store }) => {
     const text = pageText((store.get(ABOUT_USER)?.lines ?? []).filter((l) => shown(prefix + l.id)));
@@ -277,9 +278,10 @@ export function pinnedOf(store: Pick<PoolView["own"], "pins">, threadId: string)
 
 /**
  * The words of the user's local-only threads, for a General thread or sleep that may call a cloud model: their
- * entries, the threads themselves, lines citing them (a line saved in one cites its message), and a page that holds
- * only such lines. Undefined when
- * nothing is kept out. Private memory needs none: its threads never call a cloud model.
+ * entries, the threads themselves, lines citing them (a line saved in one cites its message), a page that holds
+ * only such lines, and every page and line of a local-only project (a person's own lines and empty pages too: they
+ * are the project's words, with no thread to judge them by). Undefined when nothing is kept out. Private memory
+ * needs none: its threads never call a cloud model.
  */
 export function localOnlyWords(view: PoolView, threads: readonly string[]): ((id: string) => boolean) | undefined {
   if (view.pool !== "general" || !threads.length) return undefined;
@@ -289,11 +291,15 @@ export function localOnlyWords(view: PoolView, threads: readonly string[]): ((id
     return kind === "entry" ? local.has(ref.slice(2, ref.lastIndexOf("#"))) : kind === "thread" && local.has(ref.slice(2));
   };
   const line = (id: string) => view.own.cameFrom(id).some(inLocal);
+  // A page or line in a local-only project: `inAreas` with those projects as the areas.
+  const projects = [...local];
   return (id) => {
     const bare = id.trim().replace(/^general\//, "");
     if (inLocal(bare)) return true;
-    if (kindOf(bare) === "line") return line(bare);
-    if (kindOf(bare) !== "page") return false;
+    const kind = kindOf(bare);
+    if ((kind === "line" || kind === "page") && view.own.inAreas(bare, projects)) return true;
+    if (kind === "line") return line(bare);
+    if (kind !== "page") return false;
     // A page all of whose lines are kept out was made in such a thread: its title and summary are its words too.
     const lines = view.own.get(bare, { raw: true })?.lines ?? [];
     return lines.length > 0 && lines.every((l) => line(l.id));
