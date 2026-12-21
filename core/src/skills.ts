@@ -145,6 +145,10 @@ export class SkillLibrary {
     const draft = checkSkill(input);
     if (project && !this.hasProject(project)) throw new Error(`${project} isn't a project`);
     return this.db.transaction(() => {
+      // One draft of a name waits at a time (approve and decline find it by name). The thread that wrote it may revise
+      // it; another thread's draft of that name is refused rather than replaced unseen.
+      const held = this.db.prepare("SELECT thread FROM skills WHERE name = ? AND state = 'waiting'").get(draft.name) as { thread: string | null } | undefined;
+      if (held && held.thread !== thread) throw new Error(`A draft named ${draft.name} is waiting for approval: choose another name.`);
       this.cap("name = @name AND state = 'waiting'", { name: draft.name }, 1);
       this.db.prepare("DELETE FROM skills WHERE name = ? AND state = 'waiting'").run(draft.name);
       return this.insert({ ...draft, pool: this.pool, state: "waiting", author: "lyrica", thread, call, at: this.now().toISOString(), ...(project ? { project } : {}) });

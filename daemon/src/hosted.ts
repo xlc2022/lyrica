@@ -1735,6 +1735,7 @@ export class HostedThread {
           }),
           createWorkspaceExtension({
             ...tools,
+            tokensUsed: () => meter.spent?.() ?? 0,
             sameFile: (path, inserts) => this.o.sameFile?.claim(this.userId, this.pool, this.threadId, tools.fileKey(path), path, inserts),
             // A command's other possible writes cannot be held before it runs.
             madeDuring: (since, until) => tools.madeDuring(since, until, (paths) => {

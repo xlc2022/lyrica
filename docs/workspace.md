@@ -84,7 +84,12 @@ database files. A command that could see either one could read everything.
   Its network is fresh too, so a server one command or job starts answers
   only inside it, and the prompt tells the agent to start a server and its client in
   one. Commands carry `LYRICA_SANDBOX=1`; the sandbox tests skip under it,
-  since a nested sandbox can't see what its `/usr` links to. `lyricad`'s
+  since a nested sandbox can't see what its `/usr` links to. An agent's
+  `bash` command in the sandbox (not a background job, not a machine) also
+  carries `LYRICA_TOKENS_USED`, the thread's tokens as its Tokens popover
+  counts them when the command starts, so a pull request can say what the
+  change cost. Pi's own `env` for a command is `lyricad`'s environment and
+  never reaches the sandbox; only the tool's `vars` do. `lyricad`'s
   own ports stay closed even on a sandbox's loopback, so the e2e servers
   use 17341 and up.
 - **A reply's calls run in order when one can change files.** Pi runs the
