@@ -1,6 +1,6 @@
 import { callArgs, FROM_PARENT, unmarked, LYRICA_REACTS, ROOT_TOOL, SECRET_TOOL, ROUTINE, WAKEUP, WATCHING, type Reaction as StoredReaction } from "@lyrica/core";
 import { type ChecksResult, CHECKS_NOTICE, DELEGATE_MESSAGE, EMPTY_REPLY_NOTICE, INTERRUPTED_NOTICE, TURN_TOOL_NOTICE, OPENING, PAID_FALLBACK, type PaidFallback, USER_MESSAGE, saysWordsOnly } from "@lyrica/extension";
-import type { Message, MessagePart, Pool, Reaction, RootStep, ThreadRef, Told } from "./api.ts";
+import type { Message, MessagePart, Pool, Reaction, RootStep, ThreadEvent, ThreadRef, Told } from "./api.ts";
 
 // Stored Pi entries as the web UI shows them, and the memory markers that both
 // stored messages and the live stream carry.
@@ -365,6 +365,39 @@ export function toMessages(threadId: string, pool: Pool, entries: { n: number; d
     }
   }
   return out;
+}
+
+/**
+ * A finished tool call as the live stream's tool_end: a short result, and image, clip and other parts as metadata only,
+ * never their bytes. The thread adds a question's state, which it keeps.
+ */
+export function toolEndEvent(e: { toolCallId: string; toolName: string; isError: boolean; result: unknown }, pool: Pool, started?: Started[]): Extract<ThreadEvent, { type: "tool_end" }> {
+  const { toolName: tool, isError } = e;
+  const details = (e.result as { details?: unknown } | undefined)?.details;
+  const result = shortResult((e.result as { content?: unknown } | undefined)?.content, tool, !!isError);
+  const threads = delegateThreads(tool, details, pool, tool === "delegate" ? started : undefined);
+  const image = !isError ? imagePart(tool, details) : undefined;
+  const video = !isError ? videoPart(tool, details) : undefined;
+  const refusedImage = imageRefusal(tool, details);
+  const root = !isError ? rootPart(tool, details) : undefined;
+  const artifact = !isError ? artifactPart(tool, details) : undefined;
+  return { type: "tool_end", ...(artifact ? { artifact } : {}), ...(refusedImage ? { imageRefusal: refusedImage } : {}), toolCallId: e.toolCallId, name: tool, result, isError, ...(threads ? { threads } : {}), ...(image ? { image } : {}), ...(video ? { video } : {}), ...(root ? { root } : {}) };
+}
+
+/** A delivered delegate message (a run's result or question, or a clip made in the background) as the live stream's notice. */
+export function noticeEvent(content: unknown, details: unknown, pool: Pool, started?: Started[]): Extract<ThreadEvent, { type: "notice" }> {
+  const { type: _part, ...notice } = delegationPart(content, details);
+  const threads = delegateThreads("delegate", details, pool, started);
+  const video = notice.status === "clip" ? videoPart("image", details) : undefined;
+  const call = video ? clipCall(details, content) : undefined;
+  return { type: "notice", ...notice, ...(threads ? { threads } : {}), ...(video ? { video } : {}), ...(call ? { call } : {}) };
+}
+
+/** The turn's own notices as the live stream shows them: the tool-call limit as a notice, two thinking-only replies as the reply's error. */
+export function turnNoticeEvent(customType: string | undefined, content: unknown): ThreadEvent | undefined {
+  if (customType === TURN_TOOL_NOTICE) return { type: "notice", text: String(content), status: "limit" };
+  if (customType === EMPTY_REPLY_NOTICE) return { type: "error", message: String(content), reply: true };
+  return undefined;
 }
 
 /** What delegate delivers into a thread: a background run's result or question. A look (status `watching`) also says who it told. */
