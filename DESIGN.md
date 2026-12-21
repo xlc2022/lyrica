@@ -124,7 +124,10 @@ not:
   keeps them out of all work that can call a cloud model. This work is
   recall and `read_memory` in a thread that is not local-only (subagents
   included), general sleep with any models, and a cloud Embeddings model.
-- The words of the thread are its entries and the lines that cite them.
+- The words of the thread are its entries and the lines that cite them. The
+  words of a local-only project chat also include all the memory of its
+  project: its pages and lines, and its title and summary in the list of
+  projects.
 - You set local-only on a top thread or a project chat. The setting applies
   to the threads that start from it. Thus no thread that sends messages to
   it, or reads it, can call a cloud model.

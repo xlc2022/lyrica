@@ -386,7 +386,9 @@ first, and an item that shares no word with the question is still found.
 **One model for each index.** Vectors are compared only in one model.
 `putVectors(model, rows)` removes the rows of all other models. Thus a
 changed Embeddings list embeds the pool again from the start. Keyword
-recall operates during that time.
+recall operates during that time. A short outage of the listed model does
+not do this: the embedder never stores what a fallback model answers, and
+waits for the listed one (docs/daemon.md, "The embedder").
 
 **The write race.** A row that contains `seen` and `row` (the index text
 and the row that `unembedded` read) is stored only if that row still holds
@@ -438,7 +440,8 @@ Words and vectors find what is near a message, not what is about it. On a
 real memory, most of the five nearest hits were not about the subject, and
 no cut-off on their scores separated the two types.
 
-**How it operates.** With a model in the list of the **Reranking** task:
+**How it operates.** With a list for the **Reranking** task
+(`models.hasList`; without one, recall doesn't ask, and keeps `off`):
 
 1. Automatic recall gets the ten best lines (`RERANK_FROM`) with their
    full text (the `text` option of `search`; the text is never stored or
@@ -663,19 +666,33 @@ A General thread that is set to **local-only** keeps its words from all
 cloud models, for any purpose, also later (DESIGN.md, "Pools").
 
 Its words are its entries, the lines that cite them, and a page that has
-only such lines. (A line that is saved there cites its message.) The test is
-`localOnlyWords(view, models.localOnlyThreads(user))`.
+only such lines. (A line that is saved there cites its message.) A
+local-only project chat also makes all its project's memory local-only:
+every page and line of the project (a line the user typed and an empty page
+too, because no thread tells where their words came from), and its entry in
+the list of projects that a thread outside projects gets with its page
+index. The test is `localOnlyWords(view, models.localOnlyThreads(user))`.
 
 These words are indexed as all other General memory is, but:
 
 - Recall, the `recall` tool and `read_memory` in a thread that is not
   local-only omit them. Its subagents do the same. This is the `keepOut` of
-  lyricad, read at each use. Thus a change of the switch during a thread
-  applies immediately.
+  lyricad, read at each use. A thread may read them only if it was
+  local-only when its session opened and is local-only now: a session keeps
+  the models it opened with until its turn ends. Thus a switch to
+  local-only during a turn hides them at once, and a switch off shows them
+  from the next turn.
+- A call that a turn makes besides its chat model (the embedding of a
+  recall query, the reranker, the thread's title) uses the thread's
+  settings at the time of the call, not those of when the session opened.
+  Thus a switch to local-only during a turn applies to these calls at once.
 - General sleep never sees them, with any models. Its material and its
   prompts omit those threads and lines, and its tools hide them. Thus no
   page, WAKE or journal entry contains them.
-- A cloud Embeddings model never embeds them (`unembedded`, above).
+- A cloud Embeddings model never embeds them (`unembedded`, above). The
+  embedder sends each batch to the listed model alone, so a local model's
+  batch never falls back to a cloud model (docs/daemon.md, "The
+  embedder").
 
 Local-only threads, private threads and their subagents can recall them.
 When the switch is set to off, the words can go to cloud models from then.
