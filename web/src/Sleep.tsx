@@ -200,9 +200,9 @@ export function SleepPage({ ctx }: { ctx: ShellContext }) {
             <HistoryHead to={{ page: "history", userId, kind: "sleep" }} count={runTotal.data && runTotal.data.total - Math.max(0, last.length - 1)} />
             {o && pools.map((p) => {
               const r = last.find((x) => x.pool === p);
-              // Runs go one at a time: a pool asked to sleep says what it waits for until its run begins.
+              // A user's pools sleep one at a time (other users' don't hold them up): a pool asked to sleep waits for its other pool.
               const other = p === "general" ? "private" : "general";
-              const waits = o.waiting?.includes(p) && (o.runs.some((x) => x.pool === other && x.status === "running") ? <>Waiting for {poolWord(other)}'s sleep</> : "Waiting for another sleep");
+              const waits = o.waiting?.includes(p) && <>Waiting for {poolWord(other)}'s sleep</>;
               const line = (meta: ReactNode) => <div className="sleep-sum"><span className="t"><PoolName pool={p} /></span><span className="meta">{meta}</span></div>;
               return <PoolCard key={p} ctx={ctx} pool={p}>{waits ? line(waits) : r ? row(r) : line("No sleep yet.")}</PoolCard>;
             })}

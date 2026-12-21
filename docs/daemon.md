@@ -1489,8 +1489,9 @@ is recorded as a call and only counts are logged.
   `POST …/sleep/:pool/runs/:runId/undo` undoes it and returns the detail, and
   answers `409` in the store's words, or while sleep runs for that user.
   `GET …/sleep/events` streams `queued`, `started`, `phase`, `finished` and `thread`.
-  Runs go one at a time, across pools and users: a pool asked to sleep behind
-  another run is in the overview's `waiting` until its run begins, and a
+  The runs of one user go one at a time, and different users sleep side by
+  side: a pool asked to sleep behind its user's other pool is in the
+  overview's `waiting` until its run begins, and a
   `POST …/sleep/:pool` for a pool already waiting or sleeping answers
   `started` and adds no run.
 

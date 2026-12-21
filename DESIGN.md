@@ -3756,11 +3756,13 @@ Details are in [docs/sleep.md](docs/sleep.md).
   WAKE: its open work is on its main page.
 - **Schedule:** each pool has its own schedule. By default, sleep runs each
   night at 04:00 (or at the time of the pool), when the pool has new
-  activity. `/sleep` runs it manually. A pool in **manual** mode operates
+  activity or the user deleted memory since the last sleep (WAKE can still
+  say what went). `/sleep` runs it manually. A pool in **manual** mode operates
   as Monika did: it sleeps only on `/sleep`. Sleep never creates a thread
   that the user sees.
 - **Pools:** general sleep and private sleep run separately, each with its
-  own model.
+  own model. The pools of one user sleep one after the other. Different
+  users sleep side by side: one long night never holds up another user.
 - **Budget:** each phase can use 600k tokens, or four context windows of
   its model if that is more. This applies to all models, paid models
   included (the decision of the owner, 2026-10-21): a model with a large
