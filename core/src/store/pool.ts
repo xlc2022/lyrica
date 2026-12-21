@@ -408,6 +408,21 @@ const FTS: Record<Indexed, string> = { line: "search_lines", entry: "search_entr
 const EMBED_CHARS = 1500;
 /** Rank fusion: a hit scores 1 / (RRF_K + rank) from each list it is in; a hit on both lists outranks one on either. */
 export const RRF_K = 60;
+
+/**
+ * Rank fusion of ranked lists, each best first: a hit scores 1 / (RRF_K + rank) from each list it is in, so one found
+ * both by words and by meaning rises, and one found only one way still comes up. The best `limit`, with those scores.
+ */
+export function fuse(lists: readonly (readonly Hit[])[], limit: number): Hit[] {
+  const fused = new Map<string, Hit>();
+  for (const list of lists) {
+    list.forEach((h, rank) => {
+      const seen = fused.get(h.id);
+      fused.set(h.id, { ...(seen ?? h), score: (seen?.score ?? 0) + 1 / (RRF_K + rank + 1) });
+    });
+  }
+  return [...fused.values()].sort((a, b) => b.score - a.score).slice(0, limit);
+}
 /** The least cosine similarity a vector hit needs: below it, a nearest neighbour is only the nearest, not related. */
 export const VECTOR_FLOOR = 0.5;
 
@@ -1072,8 +1087,18 @@ export class PoolReader {
    * two merged by rank (RRF_K). Only what is in `areas` comes up, and what `hide` hides never does.
    */
   search(query: string, opts: SearchOptions = {}): Hit[] {
+    const { words, meaning } = this.ranked(query, opts);
+    return meaning ? fuse([words, meaning], opts.limit ?? 8) : words;
+  }
+
+  /**
+   * `search`'s two lists before they are fused, each best first and at most `limit` long: by words, scored by BM25
+   * (higher is better), and with `vector` by meaning, scored by cosine. A search over several pools merges each kind of
+   * list across them before fusing (`searchView`), so each pool's first hit doesn't count as much as another's.
+   */
+  ranked(query: string, opts: SearchOptions = {}): { words: Hit[]; meaning?: Hit[] } {
     const limit = opts.limit ?? 8;
-    if (limit <= 0) return [];
+    if (limit <= 0) return { words: [] };
     const words = queryWords(query);
     const fts = ftsQuery(query, this.c.profiles());
     const fits = (id: string, kind: Kind) => (!opts.kinds || opts.kinds.includes(kind)) && !opts.hide?.(id) && this.inAreas(id, opts.areas);
@@ -1101,8 +1126,7 @@ export class PoolReader {
       }
       byWords.sort((a, b) => b.score - a.score).splice(limit);
     }
-    if (!opts.vector) return byWords;
-    // Rank fusion: each list's ranks count, so an item found both ways rises, and one found only by meaning still comes up.
+    if (!opts.vector) return { words: byWords };
     // The scan keeps only what fits (the kinds, areas and `hide`), so nearer items that don't never take the places; it
     // widens, up to SCAN, only when hits it kept turn out empty (a message with no words, one still in context).
     let byMeaning: Hit[] = [];
@@ -1112,14 +1136,7 @@ export class PoolReader {
         .filter((h, i, all): h is Hit => !!h && all.findIndex((o) => o?.id === h.id) === i).slice(0, limit);
       if (byMeaning.length >= limit || near.length < size || size >= SCAN) break;
     }
-    const fused = new Map<string, Hit>();
-    for (const list of [byWords, byMeaning]) {
-      list.forEach((h, rank) => {
-        const seen = fused.get(h.id);
-        fused.set(h.id, { ...(seen ?? h), score: (seen?.score ?? 0) + 1 / (RRF_K + rank + 1) });
-      });
-    }
-    return [...fused.values()].sort((a, b) => b.score - a.score).slice(0, limit);
+    return { words: byWords, meaning: byMeaning };
   }
 
   private hit(id: string, kind: Kind, words: string[], score: number, opts: SearchOptions): Hit | undefined {

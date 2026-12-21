@@ -6,7 +6,7 @@ import type { UserId } from "../mentions.ts";
 import type { Profile } from "../profile.ts";
 import type { Pool } from "../types.ts";
 import type { Users } from "../users.ts";
-import { PoolReader, PoolStore, type Areas, type Hit, type Item, type SearchOptions, type StoredEntry } from "./pool.ts";
+import { fuse, PoolReader, PoolStore, type Areas, type Hit, type Item, type SearchOptions, type StoredEntry } from "./pool.ts";
 import { kindOf, splitId } from "./refs.ts";
 import { checkReadable, migrate, SCHEMA, schemaOf } from "../migrations.ts";
 import { SkillLibrary, type Skill } from "../skills.ts";
@@ -187,13 +187,44 @@ function scope(view: PoolView, project: string | undefined, outside: boolean): S
   return Object.freeze({ project, stores: Object.freeze([{ prefix: "", store: view.own, areas: (out ? [project, null] : [project]) as Areas }, ...(out ? others : [])]) });
 }
 
-/** Searches what the scope reads. */
-export function searchView(at: Scope, query: string, opts: Omit<SearchOptions, "areas"> = {}): Hit[] {
+/** A query's vector for each pool it searches, from the model that pool's vectors were made with (`Models.queryVectors`). */
+export type QueryVectors = Partial<Record<Pool, { model: string; values: Float32Array }>>;
+
+export type ViewSearchOptions = Omit<SearchOptions, "areas" | "vector"> & {
+  /** By pool: a pool without one is searched by words alone. */
+  vectors?: QueryVectors;
+};
+
+/**
+ * Searches what the scope reads. The pools' lists are merged before they are fused (docs/memory.md, "Search"): the
+ * hits by words of every pool in one list by BM25, and the hits by meaning in one list for each model by cosine, which
+ * compares only within one model. So the first hit of a small pool doesn't tie with the first of a large one, as it
+ * would if each pool were fused alone and the results merged by score.
+ */
+export function searchView(at: Scope, query: string, opts: ViewSearchOptions = {}): Hit[] {
   const limit = opts.limit ?? 8;
-  return at.stores
-    .flatMap(({ prefix, store, areas }) => store.search(query, { ...opts, areas, ...(opts.hide ? { hide: (id: string) => opts.hide!(prefix + id) } : {}) }).map((h) => ({ ...h, id: prefix + h.id, ...(h.page ? { page: prefix + h.page } : {}) })))
-    .sort((a, b) => b.score - a.score)
-    .slice(0, limit);
+  const { vectors, ...rest } = opts;
+  const words: Hit[] = [];
+  const meaning = new Map<string, Hit[]>();
+  let anyMeaning = false;
+  for (const { prefix, store, areas } of at.stores) {
+    const vector = vectors?.[store.pool];
+    const named = (h: Hit): Hit => ({ ...h, id: prefix + h.id, ...(h.page ? { page: prefix + h.page } : {}) });
+    const lists = store.ranked(query, { ...rest, areas, ...(vector ? { vector } : {}), ...(opts.hide ? { hide: (id: string) => opts.hide!(prefix + id) } : {}) });
+    words.push(...lists.words.map(named));
+    if (lists.meaning && vector) {
+      anyMeaning = true;
+      meaning.set(vector.model, [...meaning.get(vector.model) ?? [], ...lists.meaning.map(named)]);
+    }
+  }
+  const best = (list: Hit[]) => list.sort((a, b) => b.score - a.score).slice(0, limit);
+  if (!anyMeaning) return best(words);
+  return fuse([best(words), ...[...meaning.values()].map(best)], limit);
+}
+
+/** The pools of the scope that a search with `vectors` reads by words alone. */
+export function wordsOnlyPools(at: Scope, vectors: QueryVectors | undefined): Pool[] {
+  return [...new Set(at.stores.map((s) => s.store.pool))].filter((pool) => !vectors?.[pool]);
 }
 
 /** Resolves an ID (`l:…`, or `general/l:…` from a private view) to the store that holds it, if the scope reads it there. */

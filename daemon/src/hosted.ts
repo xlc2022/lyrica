@@ -1702,11 +1702,10 @@ export class HostedThread {
             build: { version: BUILD.version ?? "0", build: BUILD.build ?? "dev" },
             repository,
             plainPrompt,
-            // Recall by meaning: the message as a vector from the thread's Embeddings list, in a few seconds or not at all.
-            embed: async (text) => {
-              const { model, vectors } = await models.embed(live(), [text], { query: true, timeoutMs: 8_000 });
-              return vectors[0] ? { model, values: vectors[0] } : undefined;
-            },
+            // Recall by meaning: the message as a vector for each pool searched, from the model that pool's vectors were
+            // made with, in a few seconds or not at all. Asked in the thread's context, so a private or local-only
+            // thread's words never reach a cloud model: that pool is searched by words alone, and recall says so.
+            embed: (text, pools) => models.queryVectors(live(), text, pools, { timeoutMs: 8_000 }),
             // Recall's last step: the thread's Reranking list says which hits are about the message. With no reranker
             // set, recall doesn't ask (`hasReranker`); with none answering within a few seconds, it shows its hits as
             // found. Giving up is this call's own abort, not a timeout, so a reranker still loading doesn't mark its host as away.
