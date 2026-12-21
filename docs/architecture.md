@@ -87,7 +87,9 @@ files involved in each part of the turn.
    `core/src/workspace/` (the sandbox or a machine). Memory tools go to
    `extension/src/tools.ts`.
 7. `daemon/src/messages.ts` turns the stored entries into the messages
-   that the web interface shows.
+   that the web interface shows. It also builds the live stream's
+   `tool_end` and notice events (`toolEndEvent`, `noticeEvent`,
+   `turnNoticeEvent`), which `HostedThread` emits.
 
 ## Boundaries
 
