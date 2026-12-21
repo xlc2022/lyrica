@@ -18,6 +18,18 @@ use crate::tools::{self, Tools};
 /// The most model calls one turn makes before it stops.
 pub const MAX_STEPS: usize = 50;
 
+/// Overwrites every string in `v` before it is freed (map keys are names
+/// such as `role`, not text).
+pub fn wipe(v: &mut Value) {
+    use zeroize::Zeroize;
+    match v {
+        Value::String(s) => s.zeroize(),
+        Value::Array(a) => a.iter_mut().for_each(wipe),
+        Value::Object(o) => o.values_mut().for_each(wipe),
+        _ => {}
+    }
+}
+
 /// One record of a sealed chat.
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 pub struct Record {
@@ -33,6 +45,17 @@ pub struct Record {
     /// Set on an answer the operator stopped.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub stopped: bool,
+}
+
+/// A chat's text doesn't outlive the record in memory: Lock drops them all.
+impl Drop for Record {
+    fn drop(&mut self) {
+        use zeroize::Zeroize;
+        wipe(&mut self.msg);
+        if let Some(t) = &mut self.thinking {
+            t.zeroize();
+        }
+    }
 }
 
 impl Record {
