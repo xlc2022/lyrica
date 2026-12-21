@@ -80,5 +80,6 @@ Patterns worth checking on every agent-loop PR:
   was told. If it proves noisy, run only consolidation for that reason.
 - E2E flakes on main: treat a red e2e on a PR that doesn't touch the web
   as evidence to check, not a blocker by itself. The web e2e suite runs as
-  five specs (`web-chat`, `web-messages`, `web-workspace`, `web-projects`,
-  `web-admin`) plus `setup.spec.ts` (AGENTS.md, Checks; docs/ci.md).
+  seven specs (`web-chat`, `web-messages`, `web-workspace`, `web-projects`,
+  `web-files`, `web-models`, `web-admin`) plus `setup.spec.ts` (AGENTS.md,
+  Checks; docs/ci.md).
