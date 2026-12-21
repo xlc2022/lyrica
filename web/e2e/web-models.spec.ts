@@ -2,6 +2,7 @@
 // Models: endpoints, tasks, text and image models, downloads and uploads, model hosts and their own dashboard, cloud
 // image providers, plans and Claude.
 // Tests run in order on this file's own lyricad per size.
+import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { expect, test, type Download, type Locator, type Page } from "@playwright/test";
 import { phone, enter, newThread, send, openSettings, threadIdOf, hitHeight, noHorizontalScroll, fetchReal } from "./helpers.ts";
@@ -2883,6 +2884,11 @@ async function serveDashboard(page: Page, responses: Record<string, unknown>) {
     if (["/", "/dashboard.css", "/dashboard.js"].includes(path) || path.startsWith("/fonts/")) {
       const file = path === "/" ? "/dashboard.html" : path;
       return route.fulfill({ path: fileURLToPath(new URL(`../../host/src/dashboard${file}`, import.meta.url)) });
+    }
+    if (path === "/serving-tips.js") {
+      // As host/src/server.ts serves it.
+      const tips = readFileSync(new URL("../../host/src/dashboard/serving-tips.json", import.meta.url), "utf8").trim();
+      return route.fulfill({ contentType: "text/javascript", body: `const TIPS = ${tips};\n` });
     }
     if (request.method() !== "GET") writes.push(path);
     return route.fulfill({ json: data[path] ?? { models: [], downloads: [], recipes: [], starters: [], clients: [] } });
