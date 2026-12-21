@@ -10,7 +10,7 @@ import type { AddressInfo, Server as NetServer } from "node:net";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
-  adoptLocalKiwix, adoptLocalSearxng, bootstrap, botChecks, kiwixAddress, isMounted, isTmpfs, codexImage, DEFAULT_NAME, HostRefused, isRestricted, WebTally, Keyring, Memory, Models, Offline, PersonaProposals, PersonaStore, PRONOUN_PRESETS, searxngAddress, selfName, setSelfName,
+  adoptLocalKiwix, adoptLocalSearxng, bootstrap, Cgroups, botChecks, kiwixAddress, isMounted, isTmpfs, codexImage, DEFAULT_NAME, HostRefused, isRestricted, WebTally, Keyring, Memory, Models, Offline, PersonaProposals, PersonaStore, PRONOUN_PRESETS, searxngAddress, selfName, setSelfName,
   SystemdCredentials, ThreadPrefs, ThreadShares, Users, WrongPassword, Workspace, finishWipe, jobNotice, STOPPED_BY_AGENT, homeWiped, homeWipePending, useTailnetProxy, wipePending, wipePools, forgetVectors,
   localDate, localTime, serverZone, wall, zonedTime, zoneOf,
   type Argon2Params, type CredentialStore, type Pool, type ThreadsLimits, type User,
@@ -61,6 +61,8 @@ const REFUSE: Dialer = () => Promise.reject(new Error("Lyrica is locked"));
 export interface LyricadOptions {
   /** Tests and e2e only: "home" keeps threads' /tmp in the encrypted home instead of the unit's tmpfs (THREAD_TMP). */
   threadTmp?: "home";
+  /** Tests and e2e only: "none" runs sandboxes in lyricad's own cgroup, with no memory.high (Cgroups). */
+  cgroups?: "none";
   /** LYRICA_HOME: self.db, users/, and the Unix socket. */
   home: string;
   /** TCP port on 127.0.0.1. 0 picks a free one. */
@@ -601,9 +603,18 @@ export class Lyricad implements Drainable {
     // Threads' lasting /tmp: the unit's tmpfs (TemporaryFileSystem=). Without it their commands are refused, never moved to disk.
     const threadTmp = this.opts.threadTmp ?? join(this.opts.home, THREAD_TMP);
     if (threadTmp !== "home" && !isTmpfs(threadTmp)) this.log(`threads' commands are refused: ${threadTmp} is not a tmpfs; re-run daemon/deploy/install.sh (Debian) or rebuild NixOS (docs/daemon.md, "Deployment")`);
+    // Each thread's commands in a cgroup of their own under a memory.high (Delegate= in the unit). Without one they are refused.
+    let cgroups: Cgroups | { refused: string } | undefined;
+    if (this.opts.cgroups !== "none") {
+      try { cgroups = Cgroups.open(); } catch (err) {
+        cgroups = { refused: (err as Error).message };
+        this.log(`threads' commands are refused: ${cgroups.refused}`);
+      }
+    }
     // Where the front door is, read at every sandbox start, so a change in web access applies to the next command.
     const workspace = new Workspace(keyring, users, {
       threadTmp,
+      ...cgroups ? { cgroups } : {},
       excludePorts: this.sandboxExcluded, frontDoor: () => web.frontDoor(), log: this.log, bwrap: this.opts.bwrap, pasta: this.opts.pasta,
       mullvad: () => (this.mullvad.configured ? { dial: this.mullvad.dial, port: this.mullvad.port } : undefined),
       // Whether a thread's calls stay local, for what its family's folders may read. Asked at each run, once the models below exist.
@@ -1227,22 +1238,35 @@ export class Lyricad implements Drainable {
     return { locked: false, name: this.name(), users: users.map(card), ...BUILD };
   }
 
-  /** On SIGTERM: stop sessions, close databases, stop listening. */
+  /**
+   * On SIGTERM: stop sessions, close databases, stop listening. Must end well
+   * within the unit's TimeoutStopSec (30 s), or systemd kills lyricad before
+   * running turns are kept. No scheduled work starts once it has begun, and a
+   * step that takes over two seconds is logged by name, so a slow stop says
+   * what held it.
+   */
   async stop(): Promise<void> {
-    await Promise.all(this.servers.map((s) => new Promise((r) => { s.close(r); (s as { closeAllConnections?: () => void }).closeAllConnections?.(); })));
+    const began = performance.now();
+    clearInterval(this.nightly);
+    const step = async (name: string, run: () => unknown): Promise<void> => {
+      const t = performance.now();
+      await run();
+      const ms = performance.now() - t;
+      if (ms > 2000) this.log(`stopping: ${name} took ${(ms / 1000).toFixed(1)} s`);
+    };
+    await step("listeners", () => Promise.all(this.servers.map((s) => new Promise((r) => { s.close(r); (s as { closeAllConnections?: () => void }).closeAllConnections?.(); }))));
     this.mullvad.stop();
     this.servers.length = 0;
     const s = this.services;
     this.external.close();
-    clearInterval(this.nightly);
     if (s) {
-      await s.delegation.stopAll();
+      await step("subagents", () => s.delegation.stopAll());
       for (const u of s.users.all()) s.workspace.jobs.stopUser(u.id, `${this.name()} stopped`);
       s.clips.stop(`${this.name()} stopped`);
       s.watcher.close();
-      for (const u of s.users.all()) await s.sleep.stop(u.id);
-      await s.host.close();
-      for (const id of this.mounted) await s.workspace.unmountHome(id).catch(() => {});
+      await step("sleep", async () => { for (const u of s.users.all()) await s.sleep.stop(u.id); });
+      await step("threads", () => s.host.close());
+      await step("homes", async () => { for (const id of this.mounted) await s.workspace.unmountHome(id).catch(() => {}); });
       for (const u of s.users.all()) this.keyring.lockUser(u.id);
       s.web.close();
       // Only what is saved: a change still being checked when lyricad stops isn't kept.
@@ -1254,6 +1278,7 @@ export class Lyricad implements Drainable {
     try { this.keyring.self().close(); } catch { /* already locked */ }
     const socket = this.socketPath;
     if (socket && existsSync(socket)) rmSync(socket, { force: true });
+    this.log(`lyricad stopped in ${((performance.now() - began) / 1000).toFixed(1)} s`);
   }
 
   /**

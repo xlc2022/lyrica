@@ -191,8 +191,26 @@ describe.skipIf(!runnable)("the sandbox", () => {
     expect(r).toEqual({ code: 0, out: "hellosong.txt\n" });
     // Marked, so tests that would nest a sandbox skip in here.
     expect(await sh("echo $LYRICA_SANDBOX")).toEqual({ code: 0, out: "1\n" });
+    // A command's own variables reach it (the thread's tokens so far); Pi's env, lyricad's own environment, doesn't, and the sandbox's own win.
+    let out = "";
+    await box().ops().bash.exec("echo $LYRICA_TOKENS_USED $HOME $SECRET_OF_LYRICAD", "/workspace", {
+      onData: (d) => { out += d.toString(); }, env: { SECRET_OF_LYRICAD: "x" }, vars: { LYRICA_TOKENS_USED: "3400000", HOME: "/root" },
+    });
+    expect(out).toBe("3400000 /workspace\n");
     // The sandbox tool prefix is first on the PATH whether or not the host has one (ro-bind-try).
     expect((await sh("echo $PATH")).out.startsWith(nixTools ? `${nixTools}/bin:` : "/opt/lyrica/tools/bin:/usr/local/bin:")).toBe(true);
+  });
+
+  it("joins its thread's cgroup before bwrap starts, and a cgroup it can't join ends the run", async () => {
+    // A plain file stands in for cgroup.procs: the launcher writes "0" (itself) there, then becomes bwrap.
+    mkdirSync(p("cgroup"), { recursive: true });
+    writeFileSync(p("cgroup", "cgroup.procs"), "");
+    const joined = new Sandbox({ workdir: p("work"), grants: [], network: OFF, self: [], cgroup: p("cgroup") });
+    const r = await joined.run(["sh", "-c", "echo ran"]);
+    expect({ code: r.code, out: r.stdout.toString() }).toEqual({ code: 0, out: "ran\n" });
+    expect(readFileSync(p("cgroup", "cgroup.procs"), "utf8")).toBe("0\n");
+    const gone = await new Sandbox({ workdir: p("work"), grants: [], network: OFF, self: [], cgroup: p("no-cgroup") }).run(["sh", "-c", "echo ran"]);
+    expect({ code: gone.code, out: gone.stdout.toString() }).toEqual({ code: 125, out: "" });
   });
 
   it("commits in a fresh clone as the repository's account, without a git config of the agent's own", async () => {

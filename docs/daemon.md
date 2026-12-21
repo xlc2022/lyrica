@@ -135,8 +135,14 @@ name is logged once, up to 64 names.
 - When unlocked it builds `Workspace` with its own two ports as `excludePorts`, and
   runs `selfTest()`. If network is refused, the reason is logged and shown to
   administrators (`GET …/admin/status`).
-- On SIGTERM it stops every subagent run, sleep and turn, disposes sessions,
-  unmounts home workspaces, drops keys, closes `self.db` and exits.
+- On SIGTERM it stops its nightly timer (no sweep, routine or sleep starts
+  after it), closes every listener and the connections still open on them
+  (SearXNG's open tunnels included), stops every subagent run, sleep and
+  turn, disposes sessions, unmounts home workspaces, drops keys, closes
+  `self.db` and exits. It must finish within the unit's `TimeoutStopSec`
+  (30 s), or systemd kills it before running turns are kept. A step that
+  takes over two seconds is logged by name (`stopping: threads took 4.1 s`),
+  and the last line is `lyricad stopped in N s`.
 
 ## Saving credentials
 
@@ -299,7 +305,12 @@ Each active thread is one Pi session from `openThreadSession`, with
     a turn with tool calls this reads a little high.
 - **Context status line.** Each turn's context message carries one line of
   numbers in `<context>`, such as
-  `Context 64% of 32k · 6.6k free · 38 tok/s · 2.1k tok/s prompt`. Free is
+  `Context 64% of 32k · 6.6k free · 38 tok/s · 2.1k tok/s prompt · 3.4M tokens used in this thread`.
+  The tokens are what the thread's Tokens popover counts. A session's first
+  turn (a new thread, or one whose idle session closed) has no measurement,
+  so its line is only the tokens, when there are any. The line is taken as
+  the turn starts; for the count at a later moment, each sandbox command
+  has it in `LYRICA_TOKENS_USED` (docs/workspace.md). Free is
   what's left before Pi's own compaction. A second line tells the agent to finish
   the step, save what matters and compact with a summary, then to compact
   now. They follow Pi's edge (100% − reserve): "compact now" 2 points before
@@ -827,6 +838,9 @@ name, command or output (read by `readSearch`: text, a wildcard anywhere, or
 `sort` one of `newest` (the default), `oldest`,
 `longest`, `name` (`400` otherwise), running jobs always first. They read the thread's pool through
 its thread view (docs/workspace.md, Command output).
+`GET …/threads/:pool/:threadId/memory` → `ThreadMemory | null`, what the
+thread's commands use now from their cgroup (docs/workspace.md, "Memory per
+thread"), `null` while they have none.
 `live_call` carries the model request a turn waits on as counts and times
 (the extension's `onLiveCall`, docs/models.md, Live counts), at most every
 500 ms while it changes and null when it ends. It goes to the open views
@@ -965,10 +979,12 @@ does the same and wakes the thread with the answer.
 
 A call on a machine adds `machine` and `cwd` (a `proxmox` call has no
 `cwd`); the answer covers exactly that command, path or Proxmox action
-there. A suspect command, or a Proxmox `stop` or `reboot`, adds `suspect:
+there. The thread's first call on a machine adds `firstUse: true`; its
+answer may carry `allowInThread: true`, which stores `MACHINE_USE` for that
+machine, so its first call stops asking in that thread. A suspect command, or a Proxmox `stop` or `reboot`, adds `suspect:
 true` and `warning`, and its answer may carry `allowInThread: true`, which
 stores that exact command (or action on that VM) for the thread it runs in (a subagent's own thread for a subagent's
-request); `allowInThread` on any other request is refused.
+request); a request that is both stores both. `allowInThread` on any other request is refused.
 
 A subagent's request (`ThreadHost.approveSubagent`, given to `Delegation` as
 `approve`) is one request shown in its own thread and its parent's, with
@@ -2070,7 +2086,20 @@ encrypt.
   systemd set it for a non-root service, because they install seccomp filters
   (listed in the unit; `ProtectHostname` is one of them). `RestrictNamespaces`
   and `PrivateUsers` also break bubblewrap and pasta. The unit keeps only
-  `PrivateTmp`, `ProtectControlGroups` and `TemporaryFileSystem`.
+  `PrivateTmp` and `TemporaryFileSystem`; `ProtectControlGroups` would make
+  the cgroups below read-only.
+- **Memory per thread.** `Delegate=memory` hands lyricad its unit's cgroup
+  with the memory controller, and `DelegateSubgroup=daemon` starts lyricad
+  in its `daemon` subgroup. systemd before 254 (Debian 12) ignores
+  `DelegateSubgroup=`: lyricad then starts in the unit's own cgroup and
+  moves its processes into `daemon` itself at start. lyricad puts every sandbox in
+  `sandboxes/<thread>` beside it, each under a `memory.high`
+  (docs/workspace.md, "Memory per thread"). systemd still stops the whole
+  subtree with the unit. When lyricad isn't in a delegated cgroup (an older
+  unit, or `lyrica serve` started by hand), it logs that at start and
+  refuses threads' commands with an error that says to re-run `install.sh`
+  or rebuild NixOS. After an update on Debian, Updates lists
+  `lyricad.service` as stale until `install.sh` runs.
 - **Threads' lasting `/tmp`.** `TemporaryFileSystem=` gives lyricad a tmpfs
   at `/var/lib/lyrica/thread-tmp` (`THREAD_TMP`, made by `StateDirectory=` so
   the mount point exists), at most a quarter of the

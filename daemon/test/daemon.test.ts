@@ -1,5 +1,6 @@
 import { existsSync, mkdirSync, writeFileSync, statSync } from "node:fs";
 import { spawn } from "node:child_process";
+import { connect, createServer, type AddressInfo } from "node:net";
 import { describe, expect, it, vi } from "vitest";
 import { fakeHost } from "../../core/test/fake-host.ts";
 import { fakeOpenAI } from "../../core/test/fake-openai.ts";
@@ -95,6 +96,38 @@ describe("lyricad, locked", () => {
     expect(started.logs.join("\n")).toContain(`credential user-${rt.ada.id}: decrypt failed:`);
   });
 
+});
+
+describe("stopping", () => {
+  // systemd kills lyricad 30 s after SIGTERM (TimeoutStopSec), before running turns are kept.
+  it("ends SearXNG's open tunnels instead of waiting for them, and logs how long it took", async () => {
+    const site = createServer((c) => c.on("error", () => {}));
+    await new Promise<void>((r) => site.listen(0, "127.0.0.1", r));
+    const free = createServer();
+    await new Promise<void>((r) => free.listen(0, "127.0.0.1", r));
+    const egressPort = (free.address() as AddressInfo).port;
+    await new Promise((r) => free.close(r));
+    const rt = await runtime();
+    const { base, logs, stop } = await daemon(rt, { mullvad: { egressPort } });
+    // Locked, the way out refuses every connection.
+    await browser(base).post("/api/unlock", { passphrase: "passphrase" });
+    // SearXNG keeps an idle connection to a search engine open in its pool.
+    const tunnel = connect(egressPort, "127.0.0.1");
+    const ended = new Promise((r) => tunnel.on("close", r));
+    tunnel.on("error", () => {});
+    const to = Buffer.from([5, 1, 0, 1, 127, 0, 0, 1, 0, 0]);
+    to.writeUInt16BE((site.address() as AddressInfo).port, 8);
+    await new Promise((r) => tunnel.once("connect", r));
+    tunnel.write(Buffer.from([5, 1, 0]));
+    tunnel.write(to);
+    await new Promise<void>((r) => { let got = 0; tunnel.on("data", (b: Buffer) => { if ((got += b.length) >= 12) r(); }); });
+    const started = Date.now();
+    await stop();
+    expect(Date.now() - started).toBeLessThan(2000);
+    await ended;
+    expect(logs.at(-1)).toMatch(/^lyricad stopped in \d+\.\d s$/);
+    site.close();
+  });
 });
 
 describe("logging in", () => {

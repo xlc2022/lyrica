@@ -84,9 +84,39 @@ database files. A command that could see either one could read everything.
   Its network is fresh too, so a server one command or job starts answers
   only inside it, and the prompt tells the agent to start a server and its client in
   one. Commands carry `LYRICA_SANDBOX=1`; the sandbox tests skip under it,
-  since a nested sandbox can't see what its `/usr` links to. `lyricad`'s
+  since a nested sandbox can't see what its `/usr` links to. An agent's
+  `bash` command in the sandbox (not a background job, not a machine) also
+  carries `LYRICA_TOKENS_USED`, the thread's tokens as its Tokens popover
+  counts them when the command starts, so a pull request can say what the
+  change cost. Pi's own `env` for a command is `lyricad`'s environment and
+  never reaches the sandbox; only the tool's `vars` do. `lyricad`'s
   own ports stay closed even on a sandbox's loopback, so the e2e servers
   use 17341 and up.
+- **Memory per thread.** Each thread's commands run in a memory cgroup of
+  their own (`core/src/workspace/cgroups.ts`), so one runaway build slows
+  itself down instead of `lyricad` and the other threads. lyricad's unit
+  delegates its cgroup (`Delegate=memory`, `DelegateSubgroup=daemon`,
+  docs/daemon.md): `lyricad` runs in `<unit>/daemon`, and at start it makes
+  `<unit>/sandboxes`, whose `memory.high` is 75 % of the machine's memory
+  (`ALL_SHARE`), and in it one cgroup per thread folder
+  (`<user>:<folderThread>`, so a subagent shares its parent's), each with a
+  `memory.high` of 50 % (`THREAD_SHARE`). Past `memory.high` the kernel
+  reclaims the cgroup's cache first and then slows its programs down; it
+  kills nothing. The thread's `/tmp` (a tmpfs) counts against the thread
+  that wrote it. Sandboxes of no thread (sweeps, the self-test, the SSH
+  helper, Codex) share `sandboxes/other`. Every run joins its cgroup before
+  bubblewrap starts (`SandboxSpec.cgroup`, `joinCgroup`): a bash on the
+  host writes itself into `cgroup.procs` and then becomes the command, so
+  everything the command starts is counted there; a cgroup it can't join
+  ends the run with code 125. When the work of a thread ends (`emptyTmp`),
+  its cgroup goes too, once no command runs in it. Without the delegation
+  (an older unit, or `lyrica serve` started by hand), lyricad logs why at
+  start and every command is refused with that reason: nothing runs
+  uncapped in lyricad's own cgroup. Tests and dev tools pass
+  `cgroups: "none"` (`LyricadOptions.cgroups`). On systemd before 254,
+  which has no `DelegateSubgroup=`, lyricad moves itself into `daemon`.
+  The thread header shows what the commands use (docs/ux.md, "A thread's
+  RAM"; `GET …/threads/:id/memory`, `Workspace.memoryOf`).
 - **A reply's calls run in order when one can change files.** Pi runs the
   tool calls of one reply at the same time, unless one of them is `write`,
   `edit`, `bash`, `copy`, `page` or `image` (`ORDERED`, Pi's
@@ -155,6 +185,19 @@ existed before became general machines at Ask.
   anything earlier in the turn ran somewhere else (the sandbox or another
   machine). A subagent counts its own turn: what its parent ran before
   doesn't count.
+- **The sandbox comes first: a thread's first call on a machine asks**, in
+  every mode, Bypass permissions included, and for SSH and Proxmox machines
+  alike (`firstUse` on the request). Granting a machine to a thread makes it
+  available, not used: the agent never starts work on a machine that nobody
+  asked for. **Allow** covers the rest of that turn; **Allow in this
+  thread** stores `MACHINE_USE` for the machine, so its first call stops
+  asking in that thread (and its subagents). The machine's limit and the
+  other cards still apply after either answer. The `workspace` prompt
+  section says the same, and says when the thread has no machines.
+- **A machine the thread doesn't have is refused** before anything asks
+  (`unknownMachine`): the refusal names the thread's machines (or says it
+  has none), points to the sandbox, and tells the agent not to try another
+  name but to ask the person.
 - **Approvals are bound to what was shown.** A request for a machine carries
   the machine, the command or path, and the folder a command runs in. The
   call runs only if its arguments are still exactly those; anything else is
@@ -1895,7 +1938,8 @@ nix/module.nix and daemon/deploy/searxng-settings.yml). Each of SearXNG's
 connections goes through the tunnel while **SearXNG through Mullvad** is on
 (refused, never direct, while the tunnel is down), straight out while it is
 off, and nowhere while lyricad is locked; so the switch needs no restart of
-SearXNG.
+SearXNG. SearXNG keeps idle connections open in its pool, so lyricad's stop
+ends them (`closeAllConnections`) rather than waiting for them.
 
 ### Page reader
 
@@ -2454,8 +2498,7 @@ Lyrica works on `xlc2022/lyrica` the way Claude's feature threads do: in
 the "Lyrica" project, from the deployment's GitHub
 account (docs/briefs/lyrica-project.md), on `lyrica/*` branches, through
 pull requests the agent merges on green CI, after the Review thread's
-verification when one touches boundary code or the design docs
-(docs/workflow.md). No change reaches the running server without an
+verification when one is risky (docs/workflow.md, "Lyrica's project"). No change reaches the running server without an
 administrator's Update. A private thread can't have the repository, since
 the GitHub account is general.
 

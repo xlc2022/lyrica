@@ -21,7 +21,8 @@ Each pull request, from each project, obeys these rules:
 - **Description.** It says what changed and why, what is out of scope, each
   contract change that it needs, and which docs it updated (or why no doc
   needed an update). It gives the tokens that the change used, where the
-  tool reports them.
+  tool reports them (in Lyrica, `$LYRICA_TOKENS_USED` in the command that
+  opens it).
 - **Interface.** Use [the UX checklist](ux.md#10-the-checklist-for-a-pr-that-touches-the-interface)
   for implementation and review. Check the workflow on desktop and phone.
   List any controls moved or grouped and where to find them. Keep local
@@ -65,10 +66,20 @@ One thread for each issue plans, builds, tests and merges its own change on
 green CI, and follows AGENTS.md. Later work in the same area goes to the
 same thread.
 
-- **Review.** The **Review** thread of the project looks only at a pull
-  request that touches boundary code (CODEOWNERS) or changes PRINCIPLES.md,
-  DESIGN.md, docs/contracts.md or docs/ux.md. It keeps those four documents
-  true to the settled decisions of the project. It says **verified**, with
+- **Review.** The **Review** thread of the project looks only at a risky
+  pull request. A pull request is risky when it:
+  - touches boundary code (CODEOWNERS), the daemon, the host or the
+    install, security, the private/cloud boundary, a migration or the
+    agent loop (`extension/`), or
+  - changes a principle in PRINCIPLES.md or a settled decision in
+    DESIGN.md or docs/contracts.md.
+
+  A pull request that changes only docs and briefs, or makes a small
+  change only in `web/`, merges on green CI without Review. This is also
+  true when it updates docs/ux.md or a doc to describe the change. When
+  the builder is not sure, the pull request goes to Review. Review keeps
+  PRINCIPLES.md, DESIGN.md, docs/contracts.md and docs/ux.md true to the
+  settled decisions of the project. It says **verified**, with
   the name of the commit, only after the real-caller check above. The
   builder records that in the merge comment.
 - **The owner.** A pull request that touches boundary code also waits for

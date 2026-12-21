@@ -1126,7 +1126,10 @@ turn.
 - the tokens that the thread used until now, as its Tokens popover counts
   them
 
-Thus the agent can say what a change cost.
+A session's first turn has no measurement yet, so its line holds only the
+tokens. The line is taken when the turn starts. Each sandbox command also
+gets the count at its own start, as `LYRICA_TOKENS_USED`. Thus the agent can
+say what a change cost, also in the turn that made the change.
 
 **When the agent is told to compact.**
 
@@ -3083,6 +3086,13 @@ The list has two parts:
   turn ran in a different location (the sandbox or a different machine).
   This applies in all modes. Thus output from one location cannot steer the
   agent to a different location without a notice.
+- **The sandbox comes first.** The first call of a thread on a machine
+  asks in all modes, Bypass permissions included, until the person selects
+  **Allow in this thread** for that machine. Thus a granted machine is
+  available but not used without a request. A call that names a machine
+  that the thread does not have is refused, and the refusal names the
+  machines of the thread (decided 2026-12-21, after a thread tried a machine
+  that it did not have and a parent used one that nobody asked for).
 - **A floor that no mode removes** applies to `write` and `edit` on a
   machine. The harness refuses `~/.ssh/`, `/etc/ssh/` and `/etc/sudoers*`
   before any approval card.
@@ -3549,7 +3559,9 @@ comes from the built-in skills, a granted repository's `.claude/skills` or
   **Save project skill** and **Save universal skill** on its card, in
   Settings → Skills and in Notifications; a draft outside a project offers
   **Approve**. **Decline** leaves it out of Settings. A waiting draft is
-  beside the active skill of its name and scope.
+  beside the active skill of its name and scope. One draft of a name waits
+  at a time: the thread that saved it can revise it, and another thread's
+  draft of that name is refused, so the agent picks another name.
 - **In the prompt.** A stable `skills` section lists each visible skill as
   its name and description, capped at 40 skills and 4,000 characters. The
   agent reads steps with `read_memory` and `s:<name>`, or with `read` at the
@@ -4680,8 +4692,10 @@ It is a collaborator on this repository and on no other.
 **The project of Lyrica reviews its own work.**
 
 - The thread that builds a PR merges it on green CI.
-- A PR that touches boundary code or the four design docs first goes to the
-  Review thread of the project. It merges after the verified of that thread
+- Only a risky PR (boundary code, the daemon, the host or install,
+  security, the private/cloud boundary, a migration, the agent loop, or a
+  changed principle or decision) first goes to the Review thread of the
+  project. It merges after the verified of that thread
   and green CI apply to the same head (docs/workflow.md, "Lyrica's
   project").
 - The owner does not read each change.
