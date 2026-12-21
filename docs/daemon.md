@@ -1436,7 +1436,8 @@ drafted against: if the file has changed since, approving it needs
 Vectors for recall by meaning (docs/memory.md, "Recall by meaning") are
 made in the background by `Embedder` (`daemon/src/embedder.ts`) on the
 20-second tick: for each unlocked user and each pool, it resolves the
-pool's Embeddings model (`models.embeddingModel(ctx, { evenIfDown: true })`,
+pool's Embeddings model (`models.indexModel(userId, pool)`, which a query
+searching the pool is embedded with too (`queryVectors`),
 a private pool's context being local-only), takes up to `EMBED_BATCH` (32)
 indexed items without a vector from it, embeds them in one call through
 `models.embed` with `only` set to that model, and stores them with

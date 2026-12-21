@@ -523,12 +523,9 @@ export class Sleep {
             // Tidy's instruction holds the page about the user and the page index, with line IDs; WAKE is no use to it.
             // Left in the system prompt too, they'd be sent twice on every turn (docs/sleep.md, "Tidy").
             ...(phase === "tidy" ? { omit: ["wake", "about", "pageIndex"] as const } : {}),
-            // Recall by meaning, as in a conversation: the pool's Embeddings list. General sleep never sees a local-only
-            // thread's words (`keepOut`), so the queries it writes may go to a cloud embedder as its prompt may.
-            embed: async (text: string) => {
-              const { model, vectors } = await this.o.models.embed(call, [text], { query: true, timeoutMs: EMBED_WAIT_MS });
-              return vectors[0] ? { model, values: vectors[0] } : undefined;
-            },
+            // Recall by meaning, as in a conversation: each pool's index model, asked in the run's context. General sleep
+            // never sees a local-only thread's words (`keepOut`), so the queries it writes may go to a cloud embedder as its prompt may.
+            embed: (text: string, pools: readonly Pool[]) => this.o.models.queryVectors(call, text, pools, { timeoutMs: EMBED_WAIT_MS }),
             ...(phase === "dream" ? { reached: (ids: string[]) => { for (const id of ids) read.add(id); } } : {}), ...(hide ? { hide } : {}),
           }),
           sleepTools(phase, tools),
@@ -632,7 +629,7 @@ export function sleepTools(phase: SleepPhase, s: SleepTools): ExtensionFactory {
               const source = line.source.trim().replace(/^\[|\]$/g, "");
               const found = resolve(s.scope, source);
               if (!found || found.prefix || kindOf(found.id) !== "entry" || s.hide?.(found.id)) throw new Error(`${source} isn't a message here: a line's source is a message of a conversation you were shown`);
-              if (own.isTombstoned(found.id)) throw new Error(`memory from ${source} was deleted on purpose: don't write it again`);
+              if (own.isTombstoned(found.id, line.text)) throw new Error(`this fact from ${source} was deleted on purpose: don't write it again`);
               const replaces = line.replaces ? mine(line.replaces) : undefined;
               return saveLine(view, s.scope, { page: line.page, ...(line.summary ? { summary: asUserToken(line.summary, s.user) } : {}), text: asUserToken(line.text, s.user), ...(replaces ? { replaces } : {}) }, { author: "sleep", source: found.id, run: s.runId }).said;
             } catch (err) {

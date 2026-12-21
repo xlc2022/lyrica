@@ -194,10 +194,7 @@ async function indexByMeaning(m: Awaited<ReturnType<typeof withModels>>, view: P
     const out = toEmbed.length ? await m.models.embed(call, toEmbed.map((p) => p.text)) : { model: process.env.LYRICA_EVAL_EMBED_MODEL!, vectors: [] };
     view.own.putVectors(out.model, pending.map((p) => ({ id: p.id, kind: p.kind, vec: out.vectors[toEmbed.indexOf(p)], seen: p.seen, row: p.row })));
   }
-  return async (text) => {
-    const { model, vectors } = await m.models.embed(call, [text], { query: true, timeoutMs: 8_000 });
-    return vectors[0] ? { model, values: vectors[0] } : undefined;
-  };
+  return (text, pools) => m.models.queryVectors(call, text, pools, { timeoutMs: 8_000 });
 }
 
 /** One conversation: the turns before, then the question; whether the reply passed and whether the agent called recall for it. */

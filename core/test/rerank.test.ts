@@ -8,9 +8,13 @@ import { withModels } from "./helpers.ts";
 const servers: ReturnType<typeof createServer>[] = [];
 afterAll(() => { for (const s of servers) { s.closeAllConnections(); s.close(); } });
 
-/** A completions server that answers one token's alternatives: "yes" likely when the prompt's document holds `about`. */
+/**
+ * A completions server that answers one token's alternatives for each prompt of a list: "yes" likely when the prompt's
+ * document holds `about`. Its choices come in llama.cpp's shape, each with `index` naming its prompt, listed last first
+ * here so a reader that relied on their order would be caught.
+ */
 async function fakeReranker(about: string) {
-  const heard: { model: string; prompt: string; max_tokens: number; logprobs: number }[] = [];
+  const heard: { model: string; prompt: string[]; max_tokens: number; logprobs: number }[] = [];
   const server = createServer((req, res) => {
     let body = "";
     req.on("data", (c) => (body += c));
@@ -20,10 +24,13 @@ async function fakeReranker(about: string) {
       if (req.method !== "POST" || req.url !== "/v1/completions") { res.writeHead(404); return res.end("{}"); }
       const asked = JSON.parse(body) as (typeof heard)[number];
       heard.push(asked);
-      const yes = asked.prompt.split("<Document>: ")[1]!.includes(about);
-      // llama.cpp's shape, with the look-alike tokens it lists beside the two that count.
-      const top = [{ token: yes ? "yes" : "no", logprob: Math.log(0.9) }, { token: yes ? "no" : "yes", logprob: Math.log(0.01) }, { token: "No", logprob: Math.log(0.05) }, { token: " yes", logprob: Math.log(0.02) }];
-      res.end(JSON.stringify({ choices: [{ text: top[0]!.token, logprobs: { content: [{ token: top[0]!.token, logprob: top[0]!.logprob, top_logprobs: top }] } }] }));
+      const choices = asked.prompt.map((prompt, index) => {
+        const yes = prompt.split("<Document>: ")[1]!.includes(about);
+        // With the look-alike tokens llama.cpp lists beside the two that count.
+        const top = [{ token: yes ? "yes" : "no", logprob: Math.log(0.9) }, { token: yes ? "no" : "yes", logprob: Math.log(0.01) }, { token: "No", logprob: Math.log(0.05) }, { token: " yes", logprob: Math.log(0.02) }];
+        return { index, text: top[0]!.token, logprobs: { content: [{ token: top[0]!.token, logprob: top[0]!.logprob, top_logprobs: top }] } };
+      });
+      res.end(JSON.stringify({ choices: choices.reverse() }));
     });
   });
   servers.push(server);
@@ -43,16 +50,17 @@ async function setup() {
 }
 
 describe("reranking", () => {
-  it("asks the model about each memory with the card's prompt and scores p(yes) over yes and no alone", async () => {
+  it("asks the model about every memory in one request with the card's prompt and scores p(yes) over yes and no alone", async () => {
     const s = await setup();
     s.models.setColumnTask(s.ada.id, "general", "rerank", [s.gpu.ref]);
     const out = await s.models.rerank(s.ctx(), "My basil looks sick", ["Ada grows basil on the balcony", "The rent is due on the first", "Something is eating the basil"]);
     expect(out.model).toBe("Qwen3-Reranker-0.6B-Q8_0.gguf");
     expect(out.scores.map((x) => +x.toFixed(3))).toEqual([0.989, 0.011, 0.989]);
-    expect(s.gpu.server.heard).toHaveLength(3);
-    const asked = s.gpu.server.heard.find((h) => h.prompt.includes("rent"))!;
+    expect(s.gpu.server.heard).toHaveLength(1);
+    const asked = s.gpu.server.heard[0]!;
     expect(asked).toMatchObject({ model: "Qwen3-Reranker-0.6B-Q8_0.gguf", max_tokens: 1, logprobs: 20 });
-    expect(asked.prompt).toContain(`<Instruct>: ${RERANK_INSTRUCTION}\n<Query>: My basil looks sick\n<Document>: The rent is due on the first<|im_end|>\n<|im_start|>assistant\n<think>\n\n</think>\n\n`);
+    expect(asked.prompt).toHaveLength(3);
+    expect(asked.prompt[1]).toContain(`<Instruct>: ${RERANK_INSTRUCTION}\n<Query>: My basil looks sick\n<Document>: The rent is due on the first<|im_end|>\n<|im_start|>assistant\n<think>\n\n</think>\n\n`);
   });
 
   it("reads either shape a server lists a token's alternatives in, and has no score without yes or no", () => {
@@ -88,22 +96,14 @@ describe("reranking", () => {
     expect(rerankPrompt("My basil looks sick", "x")).toContain("<Query>: My basil looks sick\n");
   });
 
-  it("stops at the first bad answer: no request is started after it, and those under way are aborted", async () => {
-    let started = 0, aborted = 0;
-    const fetch = (async (_url: string, init: RequestInit) => {
-      const n = started++;
-      if (n === 0) return new Response(JSON.stringify({ choices: [{ text: "maybe" }] }), { status: 200 });
-      // The others answer a moment later, unless they are aborted first.
-      const yes = JSON.stringify({ choices: [{ logprobs: { top_logprobs: [{ yes: -0.1, no: -3 }] } }] });
-      return await new Promise<Response>((resolve, reject) => {
-        const timer = setTimeout(() => resolve(new Response(yes, { status: 200 })), 30);
-        init.signal!.addEventListener("abort", () => { clearTimeout(timer); aborted++; reject(init.signal!.reason); });
-      });
-    }) as typeof globalThis.fetch;
-    const t = { fetch, baseUrl: "http://judge/v1", modelId: "Qwen3-Reranker-4B", name: "judge" };
-    await expect(rerankAt(t, "basil", Array.from({ length: 10 }, (_, i) => `memory ${i}`), { timeoutMs: 5_000 })).rejects.toThrow(/didn't answer yes or no/);
-    await new Promise((r) => setTimeout(r, 150));
-    expect(started).toBe(4);
-    expect(aborted).toBe(3);
+  it("fails, rather than guess, when the answer lacks a verdict for any memory", async () => {
+    const yes = { logprobs: { top_logprobs: [{ yes: -0.1, no: -3 }] } };
+    const answering = (body: unknown) => ({ fetch: (async () => new Response(JSON.stringify(body), { status: 200 })) as unknown as typeof globalThis.fetch, baseUrl: "http://judge/v1", modelId: "Qwen3-Reranker-4B", name: "judge" });
+    const three = ["a", "b", "c"];
+    // A server that read only the first prompt of the list, one that answered without a verdict, and one that named a prompt twice.
+    await expect(rerankAt(answering({ choices: [{ index: 0, ...yes }] }), "basil", three)).rejects.toThrow(/one verdict for each memory/);
+    await expect(rerankAt(answering({ choices: [{ index: 0, ...yes }, { index: 1, text: "maybe" }, { index: 2, ...yes }] }), "basil", three)).rejects.toThrow(/didn't answer yes or no/);
+    await expect(rerankAt(answering({ choices: [{ index: 0, ...yes }, { index: 0, ...yes }, { index: 2, ...yes }] }), "basil", three)).rejects.toThrow(/didn't answer yes or no/);
+    expect(await rerankAt(answering({ choices: [] }), "basil", [])).toEqual([]);
   });
 });

@@ -3510,6 +3510,42 @@ export class Models {
   }
 
   /**
+   * The model a pool's vectors are made with: the first of the pool's own Embeddings list (Private's column for the
+   * private pool), even while its machine is marked down. The embedder indexes with it alone, and a query searching the
+   * pool must be embedded by it, since vectors compare only within one model.
+   */
+  indexModel(userId: string, pool: Pool): { model: string; offeringId: string; local: boolean; displayName?: string } | undefined {
+    return this.embeddingModel({ userId, pool, localOnly: pool === "private" }, { evenIfDown: true });
+  }
+
+  /**
+   * A query's vector for searching each of `pools`, each from that pool's index model (`indexModel`), each model asked
+   * once. The call is made in `ctx`, so a private or local-only context never sends its query to a cloud model: a pool
+   * whose model is a cloud one, or doesn't answer, has no vector and is searched by words alone (`wordsOnlyPools`).
+   */
+  async queryVectors(ctx: CallContext, text: string, pools: readonly Pool[], opts: { signal?: AbortSignal; timeoutMs?: number } = {}): Promise<Partial<Record<Pool, { model: string; values: Float32Array }>>> {
+    const byOffering = new Map<string, { model: string; pools: Pool[] }>();
+    for (const pool of new Set(pools)) {
+      const index = this.indexModel(ctx.userId, pool);
+      if (!index) continue;
+      const seen = byOffering.get(index.offeringId);
+      if (seen) seen.pools.push(pool); else byOffering.set(index.offeringId, { model: index.model, pools: [pool] });
+    }
+    const out: Partial<Record<Pool, { model: string; values: Float32Array }>> = {};
+    await Promise.all([...byOffering].map(async ([offeringId, { model, pools: these }]) => {
+      try {
+        const { model: got, vectors } = await this.embed(ctx, [text], { query: true, only: offeringId, ...opts });
+        // The offering's model ID changed meanwhile: its vector wouldn't match the index.
+        if (got !== model || !vectors[0]) return;
+        for (const pool of these) out[pool] = { model, values: vectors[0] };
+      } catch {
+        // Forbidden here, away or slow: that pool is searched by words alone, and the caller says so.
+      }
+    }));
+    return out;
+  }
+
+  /**
    * Scores each text for whether it is about the query, 0 to 1 in order, with the context's Reranking model,
    * falling back like `embed`. Throws NoModel when the list is empty: reranking is optional, and the caller goes
    * on without it. Like an embedding, it is bookkeeping: the caller records nothing.

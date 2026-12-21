@@ -249,7 +249,7 @@ describe("threads", () => {
 
     expect(own.truncateThread(t.id, 1, "lyrica").removed).toBe(2);
     expect(own.get(note)).toBeDefined();
-    expect(own.isTombstoned(kept)).toBe(false);
+    expect(own.isTombstoned(kept, "{user} has a copper kettle")).toBe(false);
     expect(own.entryWindow(kept, 0).map((e) => [e.id, e.text])).toEqual([[kept, "a copper kettle"]]);
     expect(own.entryWindow(kept, 4, t.id).map((e) => e.text)).toEqual(["the kettle is copper", "a copper kettle"]);
     expect(own.search("copper").filter((h) => h.kind === "entry").map((h) => h.id).sort()).toEqual([`e:${t.id}#1`, kept]);

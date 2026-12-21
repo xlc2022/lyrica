@@ -455,6 +455,15 @@ short:
 **Next.** The run of part 1 with the local chat model of production, and
 its numbers in the table above; part 6.
 
+**Part 6 eval built (2026-12-21).** `evals/memory-pages.eval.ts`: recall
+over pages of lines with and without the reranker, the same from a
+private thread with the memory in general memory, a local-only thread
+that sends nothing to General's cloud models, and Tidy correcting a line
+in place. Scripted, it checks its own counts; with a host's embedding,
+reranker and chat models (the variables at its top) it measures. Its
+numbers are not recorded yet: record them here and in docs/memory.md
+("Reranking") after the first run on a host.
+
 **Answered.** The development deployment also starts from empty
 databases (the user, 2026-12-14): its old install is archived, and a new
 install goes in a different directory. Thus no deployment keeps an old

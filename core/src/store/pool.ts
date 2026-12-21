@@ -14,6 +14,7 @@ import type { Interface, Pool, Origin, SkipReason, SleepPhase } from "../types/i
 import { askOfCall, isQuestionCall, type Ask, FROM_PARENT, ROUTINE, WAKEUP, WATCHING, type ThreadStep } from "../threads.ts";
 import { citationsIn, ftsQuery, indexText, kindOf, queryWords, searchWords, snippet, stripCitations, type Kind } from "./refs.ts";
 import { MEMORY_CAPS } from "./caps.ts";
+import { fingerprint, sameFact } from "./fingerprint.ts";
 export type { Origin, SkipReason, SleepPhase } from "../types/index.ts";
 
 /** A user-role entry lyricad wrote: a message from another of the agent's threads (a parent's or sibling's), a watch, a wake-up or a routine. The agent's, not the person's. */
@@ -368,6 +369,8 @@ export interface StoreContext {
   profiles: () => Map<UserId, Profile>;
   /** "thread" writes as lyrica or sleep; "owner" as the user. */
   mode: "thread" | "owner";
+  /** The pool's own key for tombstone fingerprints (`tombstone:<pool>`), never the database's. */
+  tombstoneKey: Buffer;
 }
 
 const now = () => new Date().toISOString();
@@ -405,6 +408,21 @@ const FTS: Record<Indexed, string> = { line: "search_lines", entry: "search_entr
 const EMBED_CHARS = 1500;
 /** Rank fusion: a hit scores 1 / (RRF_K + rank) from each list it is in; a hit on both lists outranks one on either. */
 export const RRF_K = 60;
+
+/**
+ * Rank fusion of ranked lists, each best first: a hit scores 1 / (RRF_K + rank) from each list it is in, so one found
+ * both by words and by meaning rises, and one found only one way still comes up. The best `limit`, with those scores.
+ */
+export function fuse(lists: readonly (readonly Hit[])[], limit: number): Hit[] {
+  const fused = new Map<string, Hit>();
+  for (const list of lists) {
+    list.forEach((h, rank) => {
+      const seen = fused.get(h.id);
+      fused.set(h.id, { ...(seen ?? h), score: (seen?.score ?? 0) + 1 / (RRF_K + rank + 1) });
+    });
+  }
+  return [...fused.values()].sort((a, b) => b.score - a.score).slice(0, limit);
+}
 /** The least cosine similarity a vector hit needs: below it, a nearest neighbour is only the nearest, not related. */
 export const VECTOR_FLOOR = 0.5;
 
@@ -1080,8 +1098,18 @@ export class PoolReader {
    * two merged by rank (RRF_K). Only what is in `areas` comes up, and what `hide` hides never does.
    */
   search(query: string, opts: SearchOptions = {}): Hit[] {
+    const { words, meaning } = this.ranked(query, opts);
+    return meaning ? fuse([words, meaning], opts.limit ?? 8) : words;
+  }
+
+  /**
+   * `search`'s two lists before they are fused, each best first and at most `limit` long: by words, scored by BM25
+   * (higher is better), and with `vector` by meaning, scored by cosine. A search over several pools merges each kind of
+   * list across them before fusing (`searchView`), so each pool's first hit doesn't count as much as another's.
+   */
+  ranked(query: string, opts: SearchOptions = {}): { words: Hit[]; meaning?: Hit[] } {
     const limit = opts.limit ?? 8;
-    if (limit <= 0) return [];
+    if (limit <= 0) return { words: [] };
     const words = queryWords(query);
     const fts = ftsQuery(query, this.c.profiles());
     const fits = (id: string, kind: Kind) => (!opts.kinds || opts.kinds.includes(kind)) && !opts.hide?.(id) && this.inAreas(id, opts.areas);
@@ -1109,8 +1137,7 @@ export class PoolReader {
       }
       byWords.sort((a, b) => b.score - a.score).splice(limit);
     }
-    if (!opts.vector) return byWords;
-    // Rank fusion: each list's ranks count, so an item found both ways rises, and one found only by meaning still comes up.
+    if (!opts.vector) return { words: byWords };
     // The scan keeps only what fits (the kinds, areas and `hide`), so nearer items that don't never take the places; it
     // widens, up to SCAN, only when hits it kept turn out empty (a message with no words, one still in context).
     let byMeaning: Hit[] = [];
@@ -1120,14 +1147,7 @@ export class PoolReader {
         .filter((h, i, all): h is Hit => !!h && all.findIndex((o) => o?.id === h.id) === i).slice(0, limit);
       if (byMeaning.length >= limit || near.length < size || size >= SCAN) break;
     }
-    const fused = new Map<string, Hit>();
-    for (const list of [byWords, byMeaning]) {
-      list.forEach((h, rank) => {
-        const seen = fused.get(h.id);
-        fused.set(h.id, { ...(seen ?? h), score: (seen?.score ?? 0) + 1 / (RRF_K + rank + 1) });
-      });
-    }
-    return [...fused.values()].sort((a, b) => b.score - a.score).slice(0, limit);
+    return { words: byWords, meaning: byMeaning };
   }
 
   private hit(id: string, kind: Kind, words: string[], score: number, opts: SearchOptions): Hit | undefined {
@@ -1211,7 +1231,7 @@ export class PoolReader {
   }
 
   /**
-   * How often the agent reached each note and page per hour from `since` (an ISO time) on, oldest first (docs/memory.md,
+   * How often the agent reached each line and page per hour from `since` (an ISO time) on, oldest first (docs/memory.md,
    * "Recall counts"). Another pool's memory keeps its prefix (`general/n:…`). Numbers and IDs only.
    */
   recallCounts(since: string): RecallCount[] {
@@ -1232,11 +1252,17 @@ export class PoolReader {
     return { total, entries: rows.map((r): MemoryRevision => ({ id: r.id, item: r.item, body: revisionBody(r.body), author: r.author, createdAt: r.created_at })) };
   }
 
-  /** Whether a deleted memory came from this entry (or its whole thread), so sleep mustn't extract it again. */
-  isTombstoned(entry: string): boolean {
-    const thread = /^e:(.+)#\d+$/.exec(entry)?.[1];
-    return !!this.db.prepare("SELECT 1 FROM tombstones, json_each(tombstones.sources) WHERE value = ? OR value = ? LIMIT 1")
-      .get(entry, thread ? `t:${thread}` : entry);
+  /**
+   * Whether `text`, written from this entry, is a fact the user deleted from it (docs/memory.md, "Tombstones"): a
+   * deleted line with the entry among its sources and the same fact by its fingerprint. Another fact of the same message
+   * is not, so sleep may still write it.
+   */
+  isTombstoned(entry: string, text: string): boolean {
+    // A person's or the agent's deletion is the intent; a rewrite of sleep's own is not (as for `deletedSince`).
+    const rows = this.db.prepare("SELECT t.fingerprint FROM tombstones t, json_each(t.sources) j WHERE j.value = ? AND t.deleted_by != 'sleep'").all(entry) as { fingerprint: Buffer }[];
+    if (!rows.length) return false;
+    const candidate = fingerprint(this.c.tombstoneKey, text);
+    return rows.some((r) => sameFact(r.fingerprint, candidate));
   }
 
   /** Whether anyone but sleep deleted memory or a thread in this window: WAKE may still say what went, so the pool sleeps again. */
@@ -2183,6 +2209,7 @@ export class PoolStore extends PoolReader {
       const gone: string[] = [];
       for (const id of threadIds) if (this.getThread(id)) this.forgetOne(id, author, opts, gone);
       if (!opts.keepMemories && gone.length) this.forgetCiting(gone.map((t) => `t:${t}`), gone);
+      if (gone.length) this.pruneTombstones();
     });
   }
 
@@ -2256,6 +2283,7 @@ export class PoolStore extends PoolReader {
       this.outputs.forgetCalls(threadId, this.callsSince(threadId, fromN), since);
       this.artifacts.forgetSince(threadId, since);
       this.db.prepare("DELETE FROM entries WHERE thread = ? AND n >= ?").run(threadId, fromN);
+      this.pruneTombstones();
       this.db.prepare("UPDATE threads SET cut = max(cut, ?) WHERE id = ?").run(rows.at(-1)!.n, threadId);
       return { removed: rows.length, pins: rows.filter((r) => r.pinned).length, subagents };
     }));
@@ -2300,7 +2328,7 @@ export class PoolStore extends PoolReader {
   /** `bySleep`: a night's own change, kept in its undo record, so it doesn't end what can be undone. */
   private forgetPage(page: string, bySleep = false): void {
     this.db.prepare("DELETE FROM pages WHERE slug = ?").run(page.slice(2));
-    for (const sql of ["DELETE FROM revisions WHERE item = ?", "DELETE FROM citations WHERE src = ?", "DELETE FROM recalls WHERE id = ?"]) this.db.prepare(sql).run(page);
+    for (const sql of ["DELETE FROM revisions WHERE item = ?", "DELETE FROM recalls WHERE id = ?"]) this.db.prepare(sql).run(page);
     this.forgetDreamsReading([page]);
     if (!bySleep) this.clearUndo();
   }
@@ -2318,7 +2346,7 @@ export class PoolStore extends PoolReader {
     for (const id of ids) {
       this.db.prepare("DELETE FROM journal WHERE id = ?").run(id);
       this.db.prepare("DELETE FROM dream_reads WHERE journal = ?").run(id);
-      for (const sql of ["DELETE FROM revisions WHERE item = ?", "DELETE FROM citations WHERE src = ?"]) this.db.prepare(sql).run(id);
+      this.db.prepare("DELETE FROM revisions WHERE item = ?").run(id);
     }
     if (ids.length && !bySleep) this.clearUndo();
   }
@@ -2331,10 +2359,32 @@ export class PoolStore extends PoolReader {
     return there.length;
   }
 
-  /** A text-free tombstone for a line a user deleted: its sources, so sleep doesn't write it again from them. */
+  /**
+   * A text-free tombstone for a line a user deleted: its sources and its fingerprint, so sleep doesn't write the same
+   * fact again from them. A line with no source message needs no fingerprint: nothing could write it again.
+   */
   private tombstone(id: string, author: Author): void {
     const sources = this.cameFrom(id).filter((c) => /^e:/.test(c));
-    this.db.prepare("INSERT OR REPLACE INTO tombstones (id, kind, sources, deleted_by, deleted_at) VALUES (?, 'line', ?, ?, ?)").run(id, JSON.stringify(sources), author, now());
+    const text = (this.db.prepare("SELECT text FROM lines WHERE id = ?").get(id) as { text: string } | undefined)?.text ?? "";
+    const print = sources.length ? fingerprint(this.c.tombstoneKey, text) : Buffer.alloc(0);
+    this.db.prepare("INSERT OR REPLACE INTO tombstones (id, kind, sources, fingerprint, deleted_by, deleted_at) VALUES (?, 'line', ?, ?, ?, ?)").run(id, JSON.stringify(sources), print, author, now());
+  }
+
+  /**
+   * After messages go: each tombstone keeps only the sources that still exist (an entry, or a branch's copy of it), and
+   * one with none left loses its fingerprint too. A fingerprint so lives only while the message it came from does.
+   */
+  private pruneTombstones(): void {
+    const rows = this.db.prepare("SELECT id, sources FROM tombstones WHERE sources != '[]'").all() as { id: string; sources: string }[];
+    const entry = this.db.prepare("SELECT 1 FROM entries WHERE thread = ? AND n = ?");
+    const copy = this.db.prepare("SELECT 1 FROM entries WHERE orig = ? LIMIT 1");
+    for (const r of rows) {
+      const sources = JSON.parse(r.sources) as string[];
+      const kept = sources.filter((s) => { const m = /^e:(.+)#(\d+)$/.exec(s); return !!m && !!(entry.get(m[1], Number(m[2])) ?? copy.get(s)); });
+      if (kept.length === sources.length) continue;
+      if (kept.length) this.db.prepare("UPDATE tombstones SET sources = ? WHERE id = ?").run(JSON.stringify(kept), r.id);
+      else this.db.prepare("UPDATE tombstones SET sources = '[]', fingerprint = x'' WHERE id = ?").run(r.id);
+    }
   }
 
   /** Undo data may hold what was just deleted: no night before now can be undone. */

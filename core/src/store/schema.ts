@@ -99,13 +99,16 @@ CREATE TABLE IF NOT EXISTS citations (
   PRIMARY KEY (src, dst)
 );
 CREATE INDEX IF NOT EXISTS citations_dst ON citations (dst);
--- A line a user deleted, without its text, so sleep doesn't write it again from its sources.
+-- A line a user deleted, without its text, so sleep doesn't write it again from its sources. fingerprint: the line's
+-- content words as short keyed hashes (fingerprint.ts), so another fact of the same message can still be written;
+-- emptied, with sources, once none of its sources is left.
 CREATE TABLE IF NOT EXISTS tombstones (
-  id         TEXT PRIMARY KEY,
-  kind       TEXT NOT NULL,
-  sources    TEXT NOT NULL,
-  deleted_by TEXT NOT NULL,
-  deleted_at TEXT NOT NULL
+  id          TEXT PRIMARY KEY,
+  kind        TEXT NOT NULL,
+  sources     TEXT NOT NULL,
+  fingerprint BLOB NOT NULL DEFAULT x'',
+  deleted_by  TEXT NOT NULL,
+  deleted_at  TEXT NOT NULL
 );
 -- One sleep run. until: entries written before it are covered; phases: JSON of each phase's thread and
 -- whether it finished. The watermark is the latest until whose tidy finished. Kept 90 days (pruneSleepRuns).

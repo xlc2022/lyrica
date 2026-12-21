@@ -3734,8 +3734,11 @@ again after a deletion, and nothing waits for the next sleep.
   the thread link. A project skill goes with its project or its thread,
   even with Keep memories.
 - **Tombstones.** A line that the user deletes leaves a **tombstone** that
-  contains no text, only IDs. Thus sleep does not write the same fact again
-  from a thread that still exists.
+  contains no text: IDs, and a fingerprint of short keyed hashes of its
+  words (docs/memory.md, "Tombstones"). Thus sleep does not write the same
+  fact again from a thread that still exists, and may still write the
+  other facts of the same message. The fingerprint goes when the last of
+  its source messages goes.
 - **Dreams.** A dream goes with what it read. Each journal entry keeps the
   IDs of the lines and threads that its dream was shown. When one of them
   is deleted, the entry is deleted.
