@@ -590,21 +590,7 @@ function textStarters() {
   });
 }
 
-// The serving settings' tooltips, word for word as Lyrica's Serving drawer has them (web/src/serving-tips.ts; host/test/dashboard-tips.test.ts checks).
-const TIPS = {
-  ram: "Keeps part of the model in system RAM, which is slower, for a longer context or a model too big for its GPUs. Off: the model stays on its GPUs, and a context they can't hold isn't saved.",
-  stretch: "RoPE scaling (YaRN): off while empty. It applies to every request, so publishers suggest it only for long contexts.",
-  originalContext: "The context the model was trained for, which the stretch multiplies.",
-  tableDisk: "Disk reads this model's per-layer embedding table from its file as needed, which is slow when other files crowd it out of memory.",
-  tableGpu: "GPU loads it whole onto the model's first GPU, taking that room from its context and other models.",
-  projector: "The vision projector the model loads with. By name is the one beside it whose name matches; a fine-tune may need one picked by hand. A wrong one fails when the model loads.",
-  vision: "The vision projector: off saves its memory, and the model no longer sees images.",
-  mtpFile: "Multi-token prediction with the model's MTP file: faster answers for a little more memory.",
-  mtpBuiltIn: "Multi-token prediction with the model's own MTP layers: faster answers.",
-  draftTokens: "Tokens MTP guesses ahead. Try 1 to 6.",
-  loras: "Adapters loaded with this model. Each takes room on its first GPU and can slow it down.",
-  memoryReset: "Back to the host's defaults",
-};
+// TIPS, the serving settings' tooltips, comes from /serving-tips.js (serving-tips.json), which Lyrica's Serving drawer shows too.
 /** The settings that size a model's memory: the Memory group's Reset takes them back to the host's defaults. */
 const MEMORY_KEYS = ["contextLength", "stretch", "kvCacheType", "gpuLayers", "systemRam", "layerTable", "flashAttention", "vision", "mmproj", "mtp", "draftMax", "loras"];
 /** The settings with a control in the drawer; Other settings holds the rest. */

@@ -180,6 +180,10 @@ describe("dashboard", () => {
     expect((await local(lp, "/")).body).toContain("Lyrica model host");
     // Its look and fonts come from the host itself.
     expect((await local(lp, "/dashboard.css")).body).toContain("IBM Plex");
+    // The serving tooltips, shared with Lyrica's web interface: every one the dashboard's script reads is served.
+    const tips = new Function(`${(await local(lp, "/serving-tips.js")).body} return TIPS;`)() as Record<string, string>;
+    const read = readFileSync(new URL("../src/dashboard/dashboard.js", import.meta.url), "utf8").matchAll(/TIPS\.(\w+)/g);
+    for (const [, key] of read) expect(tips[key!], key).toMatch(/\w/);
     expect((await local(lp, "/fonts/ibm-plex-mono-latin-400-normal.woff2")).status).toBe(200);
   });
 
