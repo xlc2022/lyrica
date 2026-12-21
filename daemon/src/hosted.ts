@@ -457,6 +457,10 @@ export class HostedThread {
   busy = false;
   /** Only the current turn was started by a child; a queued user follow-up is its own turn. */
   childWakeTurn = false;
+  /** Turns started here since the thread was opened, a queued follow-up counting as its own: tells one turn's messages from the next's. */
+  turns = 0;
+  /** Of those, the turns that carried the person's own words. */
+  personTurns = 0;
   /** This turn was stopped by the turn tool limits (or two cut-off replies), so its work may be unfinished. */
   toolLimited = false;
   /** The chat request waiting for a model host's GPU now, if one is. */
@@ -1057,11 +1061,15 @@ export class HostedThread {
     let aborted = false;
     // Whether the person's own text is part of this turn: a child's wake or a marked message isn't.
     let theirs = !!opts.person;
+    let person = theirs;
     let childWake = !!opts.childWake, wake = opts.wake, generated = opts.generated;
     this.o.onTurn?.(this.userId, this.pool, this.threadId, true, theirs);
     try {
       for (let next: string | undefined = text; next !== undefined && !this.closed;) {
         this.childWakeTurn = childWake;
+        this.turns++;
+        if (person) this.personTurns++;
+        person = false;
         let opened: Opened | undefined;
         try {
           opened = await this.promptTurn(next, wake);
@@ -1099,7 +1107,7 @@ export class HostedThread {
         if (this.stale) this.dispose();
         this.keepParentReplies();
         const nxt = this.next();
-        if (nxt.person) theirs = true;
+        if (nxt.person) theirs = person = true;
         next = nxt.text;
         generated = nxt.generated;
         this.goingOn = next === undefined && !!this.goOn && !aborted && !this.failed;
