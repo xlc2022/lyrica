@@ -1,7 +1,8 @@
-import { createReadStream, existsSync, statSync } from "node:fs";
+import { chmodSync, createReadStream, existsSync, rmSync, statSync } from "node:fs";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { createSecureServer, type Http2Session } from "node:http2";
 import type { Server as NetServer } from "node:net";
+import type { Server as HttpServer } from "node:http";
 import type { TLSSocket } from "node:tls";
 import { extname, join, normalize, sep } from "node:path";
 import { AuthError, CloudModelForbidden, Forbidden, GitAccountProblem, HostRefused, McpServerProblem, Locked, MigrationFailed, NoModel, Offline, PairingFailed, SchemaTooNew, SchemaTooOld, WrongPassword } from "@lyrica/core";
@@ -286,4 +287,19 @@ export function serveStatic(dir: string, path: string, res: ServerResponse, head
   // A file that can't be read after all (an update swapping the folder, a socket) ends this response; unheard, its error would stop lyricad.
   createReadStream(file).on("error", () => res.destroy()).pipe(res);
   return true;
+}
+
+/**
+ * Listens on a Unix socket at `path`, replacing any old one, created with `mode` from the start so others never get a
+ * window to connect. The process-wide umask is narrowed only around `listen()`, which binds the socket before it
+ * returns, and restored before anything else runs: no other code ever writes files under it.
+ */
+export async function listenSocket<S extends HttpServer>(server: S, path: string, mode: number): Promise<S> {
+  rmSync(path, { force: true });
+  const listening = new Promise<void>((resolve, reject) => { server.once("error", reject); server.once("listening", resolve); });
+  const umask = process.umask(0o777 & ~mode);
+  try { server.listen(path); } finally { process.umask(umask); }
+  await listening;
+  chmodSync(path, mode);
+  return server;
 }

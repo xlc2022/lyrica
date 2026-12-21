@@ -26,6 +26,12 @@ export interface ProjectSettings {
   askFirst: boolean;
 }
 
+/** A project_settings row. */
+interface Row {
+  paused: number; model: string | null; thinking: string | null; watch: number; fallback: number | null; draft_instructions: string | null;
+  check_in: number; ask_first: number; starts: number | null; loras: string | null;
+}
+
 export class Projects {
   constructor(private readonly users: Users) {}
 
@@ -42,21 +48,14 @@ export class Projects {
   }
 
   settings(userId: string, pool: Pool, project: string): ProjectSettings {
-    const row = this.db(userId, (db) => db.prepare("SELECT * FROM project_settings WHERE pool = ? AND thread = ?").get(pool, project)) as
-      { paused: number; model: string | null; thinking: string | null; watch: number; fallback: number | null; draft_instructions: string | null } | undefined;
+    const row = this.db(userId, (db) => db.prepare("SELECT * FROM project_settings WHERE pool = ? AND thread = ?").get(pool, project)) as Row | undefined;
     return {
       paused: row?.paused === 1,
       watch: row?.watch !== 0,
-      checkIn: this.db(userId, db => (db.prepare("SELECT value FROM settings WHERE key = ?").get(`project.checkIn.${pool}/${project}`) as { value: string } | undefined)?.value !== "false"),
-      askFirst: this.db(userId, db => (db.prepare("SELECT value FROM settings WHERE key = ?").get(`project.askFirst.${pool}/${project}`) as { value: string } | undefined)?.value === "true"),
-      ...this.db(userId, db => {
-        const saved = Number((db.prepare("SELECT value FROM settings WHERE key = ?").get(`project.starts.${pool}/${project}`) as { value: string } | undefined)?.value);
-        return Number.isInteger(saved) && saved >= 1 ? { starts: Math.min(saved, STARTS_MAX) } : {};
-      }),
-      ...this.db(userId, db => {
-        const saved = (db.prepare("SELECT value FROM settings WHERE key = ?").get(`project.loras.${pool}/${project}`) as { value: string } | undefined)?.value;
-        return saved ? { loras: JSON.parse(saved) as ThreadLoras } : {};
-      }),
+      checkIn: row?.check_in !== 0,
+      askFirst: row?.ask_first === 1,
+      ...(row?.starts ? { starts: Math.min(row.starts, STARTS_MAX) } : {}),
+      ...(row?.loras ? { loras: JSON.parse(row.loras) as ThreadLoras } : {}),
       ...(row?.draft_instructions !== null && row?.draft_instructions !== undefined ? { draftInstructions: row.draft_instructions } : {}),
       ...(row?.model ? { model: JSON.parse(row.model) as ModelRef | ModelRef[] } : {}),
       ...(row?.thinking ? { thinking: row.thinking as ThinkingLevel } : {}),
@@ -64,41 +63,29 @@ export class Projects {
     };
   }
 
-  /** Changes some of a project's settings; `null` clears the model, thinking, LoRA strengths or Fallback. */
+  /** Changes some of a project's settings; `null` clears the model, thinking, LoRA strengths, start limit or Fallback. */
   set(userId: string, pool: Pool, project: string, change: { loras?: ThreadLoras | null; checkIn?: boolean; askFirst?: boolean; starts?: number | null; paused?: boolean; model?: ModelRef | ModelRef[] | null; thinking?: ThinkingLevel | null; fallback?: boolean | null; watch?: boolean; draftInstructions?: string | null }): ProjectSettings {
     if (change.fallback !== undefined && change.fallback !== null && typeof change.fallback !== "boolean") throw new Error("fallback is true, false or null");
     const draft = change.draftInstructions;
     if (draft !== undefined && draft !== null && (typeof draft !== "string" || draft.length > INSTRUCTIONS_LIMIT)) throw new Error(`a project draft has at most ${INSTRUCTIONS_LIMIT} characters`);
-    if (change.loras !== undefined) {
-      const v = change.loras === null || !change.loras.list.length ? null : checkLoras(change.loras);
-      this.db(userId, db => v === null
-        ? db.prepare("DELETE FROM settings WHERE key = ?").run(`project.loras.${pool}/${project}`)
-        : db.prepare("INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)").run(`project.loras.${pool}/${project}`, JSON.stringify(v)));
-    }
-    if (change.checkIn !== undefined) {
-      if (typeof change.checkIn !== "boolean") throw new Error("checkIn is true or false");
-      this.db(userId, db => db.prepare("INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)").run(`project.checkIn.${pool}/${project}`, String(change.checkIn)));
-    }
-    if (change.starts !== undefined) {
-      if (change.starts !== null && (!Number.isInteger(change.starts) || change.starts < 1)) throw new Error("starts is a whole number from 1, or null");
-      // Above the most it is clamped, as the number box shows.
-      const starts = change.starts === null ? null : Math.min(change.starts, STARTS_MAX);
-      this.db(userId, db => starts === null
-        ? db.prepare("DELETE FROM settings WHERE key = ?").run(`project.starts.${pool}/${project}`)
-        : db.prepare("INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)").run(`project.starts.${pool}/${project}`, String(starts)));
-    }
-    if (change.askFirst !== undefined) {
-      if (typeof change.askFirst !== "boolean") throw new Error("askFirst is true or false");
-      this.db(userId, db => db.prepare("INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)").run(`project.askFirst.${pool}/${project}`, String(change.askFirst)));
-    }
+    if (change.checkIn !== undefined && typeof change.checkIn !== "boolean") throw new Error("checkIn is true or false");
+    if (change.askFirst !== undefined && typeof change.askFirst !== "boolean") throw new Error("askFirst is true or false");
+    if (change.starts !== undefined && change.starts !== null && (!Number.isInteger(change.starts) || change.starts < 1)) throw new Error("starts is a whole number from 1, or null");
+    const loras = change.loras === undefined ? undefined : change.loras === null || !change.loras.list.length ? null : checkLoras(change.loras);
     const now = this.settings(userId, pool, project);
-    const model = change.model === undefined ? now.model : change.model ?? undefined;
-    const thinking = change.thinking === undefined ? now.thinking : change.thinking ?? undefined;
-    const fallback = change.fallback === undefined ? now.fallback : change.fallback ?? undefined;
-    this.db(userId, (db) => db.prepare("INSERT INTO project_settings (pool, thread, paused, model, thinking, watch, fallback, draft_instructions) VALUES (?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(pool, thread) DO UPDATE SET paused = excluded.paused, model = excluded.model, thinking = excluded.thinking, watch = excluded.watch, fallback = excluded.fallback, draft_instructions = excluded.draft_instructions")
+    const pick = <T>(next: T | null | undefined, was: T | undefined): T | undefined => next === undefined ? was : next ?? undefined;
+    const model = pick(change.model, now.model), thinking = pick(change.thinking, now.thinking), fallback = pick(change.fallback, now.fallback);
+    // Above the most it is clamped, as the number box shows.
+    const starts = pick(change.starts === undefined || change.starts === null ? change.starts : Math.min(change.starts, STARTS_MAX), now.starts);
+    const kept = pick(loras, now.loras);
+    this.db(userId, (db) => db.prepare(`INSERT INTO project_settings (pool, thread, paused, model, thinking, watch, fallback, draft_instructions, check_in, ask_first, starts, loras)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(pool, thread) DO UPDATE SET paused = excluded.paused, model = excluded.model, thinking = excluded.thinking,
+        watch = excluded.watch, fallback = excluded.fallback, draft_instructions = excluded.draft_instructions, check_in = excluded.check_in, ask_first = excluded.ask_first,
+        starts = excluded.starts, loras = excluded.loras`)
       .run(pool, project, (change.paused ?? now.paused) ? 1 : 0, model ? JSON.stringify(model) : null, thinking ?? null, (change.watch ?? now.watch) ? 1 : 0,
         fallback === undefined ? null : fallback ? 1 : 0,
-        change.draftInstructions === undefined ? now.draftInstructions ?? null : change.draftInstructions));
+        change.draftInstructions === undefined ? now.draftInstructions ?? null : change.draftInstructions,
+        (change.checkIn ?? now.checkIn) ? 1 : 0, (change.askFirst ?? now.askFirst) ? 1 : 0, starts ?? null, kept ? JSON.stringify(kept) : null));
     return this.settings(userId, pool, project);
   }
 
@@ -120,7 +107,6 @@ export class Projects {
   forget(userId: string, pool: Pool, threads: string[]): void {
     const t = JSON.stringify(threads);
     this.db(userId, (db) => {
-      for (const thread of threads) for (const key of ["checkIn", "askFirst", "starts", "loras"]) db.prepare("DELETE FROM settings WHERE key = ?").run(`project.${key}.${pool}/${thread}`);
       for (const table of ["pinned_threads", "project_settings", "started_suggestions"]) {
         db.prepare(`DELETE FROM ${table} WHERE pool = ? AND thread IN (SELECT value FROM json_each(?))`).run(pool, t);
       }

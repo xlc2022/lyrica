@@ -434,7 +434,7 @@ export function threadRoutes(c: RouteContext): Route[] {
       const view = s().memory.openThreadView(user.id, pool);
       try {
         if (!view.own.getThread(projectId)?.project) throw new HttpError(400, "folds are a project chat's");
-        const entries = view.own.entryPage(projectId, { limit: 100_000 }).entries;
+        const entries = view.own.entriesWithCall(projectId, r.params.callId!);
         const call = entries.flatMap(e => {
           const data = e.data as { message?: { role?: string; content?: unknown } };
           return data.message?.role === "assistant" && Array.isArray(data.message.content) ? data.message.content : [];

@@ -72,8 +72,8 @@ export class Keyring {
     let db: Db;
     try {
       db = openEncrypted(this.selfPath, { passphrase, kdfIter: this.kdfIter });
-    } catch {
-      throw new WrongPassword();
+    } catch (err) {
+      throw keyRefused(err);
     }
     try {
       migrate(db, "self");
@@ -153,8 +153,8 @@ export class Keyring {
   async saveSelfPassphrase(passphrase: string): Promise<void> {
     try {
       openEncrypted(this.selfPath, { passphrase, kdfIter: this.kdfIter }, { readonly: true }).close();
-    } catch {
-      throw new WrongPassword();
+    } catch (err) {
+      throw keyRefused(err);
     }
     await this.store().save("self", Buffer.from(passphrase));
   }
@@ -170,8 +170,8 @@ export class Keyring {
     if (!next) throw new Error("passphrase must not be empty");
     try {
       openEncrypted(this.selfPath, { passphrase: current, kdfIter: this.kdfIter }, { readonly: true }).close();
-    } catch {
-      throw new WrongPassword();
+    } catch (err) {
+      throw keyRefused(err);
     }
     this.self().pragma(`rekey = '${next.replaceAll("'", "''")}'`);
     try {
@@ -234,4 +234,12 @@ export class Keyring {
   private async derive(password: string, salt: Buffer, p: Argon2Params): Promise<Buffer> {
     return hashRaw(password, { ...p, salt, outputLen: 32, algorithm: ARGON2ID });
   }
+}
+
+/**
+ * SQLCipher reads a wrong passphrase as a file that isn't a database (SQLITE_NOTADB): that is WrongPassword. Anything
+ * else (a missing file, a permission, a full disk, an I/O error) is the server's and is thrown as it is.
+ */
+function keyRefused(err: unknown): Error {
+  return (err as { code?: unknown } | undefined)?.code === "SQLITE_NOTADB" ? new WrongPassword() : err as Error;
 }
