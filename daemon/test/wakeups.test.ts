@@ -250,7 +250,7 @@ describe("a plan's usage limit", () => {
       expect(await s.wakeups()).toEqual([first]);
       const from = s.stream.events.length;
       // The plan resets (this fake one refuses again, so the turn waits once more).
-      (s.models as unknown as { limited: Map<string, number> }).limited.set(s.plan.id, Date.now() - 1);
+      (s.models as unknown as { limits: { limited: Map<string, number> } }).limits.limited.set(s.plan.id, Date.now() - 1);
       s.tick(42);
       await s.stream.until((e) => e.type === "turn_end", from);
       // It fired; this fake plan is limited still, so the turn waits again with a wake-up of its own.
