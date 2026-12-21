@@ -1,6 +1,6 @@
 // The model badge and its picker, and the thread settings drawer.
 import { LoraStrengths } from "./LoraStrengths.tsx";
-import { isChatModel, matchesModel, ModelLabel, modelName, shortModel } from "./ModelLabel.tsx";
+import { isChatModel, matchesModel, ModelLabel, modelName, shortLabel, shortModel } from "./ModelLabel.tsx";
 import { type ReactNode, useCallback, useEffect, useId, useRef, useState } from "react";
 import {
   get, patch, put, u, THREAD_TASKS, type NetworkDefaults,
@@ -31,7 +31,9 @@ const fits = (task: ThreadTask, m: EndpointInfo["models"][number]) => (task === 
 
 
 const refKey = (m?: { offeringId: string }) => m?.offeringId ?? "";
-const named = (t: TaskModel) => t.label ?? (t.modelId ? `${t.modelId} · ${t.endpointName}` : "a model that no longer exists");
+/** A task model's name: a recipe's or custom name as it is, else its model ID's short name. */
+const taskName = (t: TaskModel) => t.name && t.name !== t.modelId ? t.name : shortModel(t.modelId ?? "");
+const named = (t: TaskModel) => t.label ? shortLabel(t.label) : t.modelId ? `${shortModel(t.modelId)} · ${t.endpointName}` : "a model that no longer exists";
 
 /** The speaking model a task select shows, the thread's pick or else its preset's or column's, when the thread may use it: for its Settings drawer. */
 function speaker(value: TaskModel, allowed: EndpointInfo[]): OfferingInfo | undefined {
@@ -66,7 +68,7 @@ export function ModelBadge({ base, settings, onChange, readOnly, opener }: {
   return (
     <span className="picker-anchor" ref={anchor}>
       <button ref={button} type="button" className="badge model" data-kind={chat.kind} aria-haspopup="dialog" aria-expanded={open}
-        aria-label={`Model: ${chat.model ? (chat.modelId ? `${chat.name ?? chat.modelId}, ${chat.kind}, ${chat.endpointName}` : named(chat)) : "none"}. Change`}
+        aria-label={`Model: ${chat.model ? (chat.modelId ? `${taskName(chat)}, ${chat.kind}, ${chat.endpointName}` : named(chat)) : "none"}. Change`}
         onClick={() => setOpen(!open)}>{label}</button>
       {open && <ModelPicker base={base} settings={settings} task={task} onChange={(s) => { onChange(s); setOpen(false); }}
         onEscape={() => { close(); button.current?.focus(); }} />}
@@ -348,7 +350,7 @@ export function TaskSelect({ task, label, value, allowed, onChange }: {
   const first = value.list?.[0];
   const current = value.source === "thread" ? refKey(value.model ?? (first && "offeringId" in first ? first : undefined)) : "";
   const fromPreset = (value.source === "preset" || value.source === "column") && value.model
-    ? `${value.kind ? `${value.kind} · ` : ""}${value.modelId ? `${value.name ?? shortModel(value.modelId)} · ${value.endpointName}` : named(value)}` : "nothing set";
+    ? `${value.kind ? `${value.kind} · ` : ""}${value.modelId ? `${taskName(value)} · ${value.endpointName}` : named(value)}` : "nothing set";
   // The fallback count and any problem describe the select. Its name stays the same across preset changes.
   const taskLabel = label ?? TASK_LABELS[task];
   const countId = useId();

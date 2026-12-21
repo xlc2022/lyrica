@@ -2,6 +2,7 @@
 import { useCallback, useRef, useState } from "react";
 import type { Pool, ThreadSummary, ThreadUsage } from "./api.ts";
 import { tokenCount } from "./Project.tsx";
+import { shortLabel } from "./ModelLabel.tsx";
 import { href } from "./route.ts";
 import { useDismiss, useInView } from "./ui.tsx";
 
@@ -20,7 +21,7 @@ const Counts = ({ tokens, input, output, gpuMs, cacheHit, cloud }: { tokens: num
 export function UsageRows({ usage, userId, pool, threadId, threads }: UsageProps) {
   return <div className="usage-rows">
     <div className="usage-head muted"><span>Model</span><span title={COUNTS_WHY}>Input</span><span>Output</span><span>Total</span><span title={CACHED_WHY}>Cached</span><span>GPU time</span></div>
-    {usage.models.map(m => <div className="usage-row" key={`${m.label}/${m.kind}`}><span className="usage-name">{m.label} {m.kind && <span className="muted">{m.kind}</span>}</span><Counts {...m} cloud={m.kind === "cloud"} /></div>)}
+    {usage.models.map(m => <div className="usage-row" key={`${m.label}/${m.kind}`}><span className="usage-name"><span title={m.label}>{shortLabel(m.label)}</span> {m.kind && <span className="muted">{m.kind}</span>}</span><Counts {...m} cloud={m.kind === "cloud"} /></div>)}
     <div className="usage-row"><strong title={TOTAL_WHY}>Total<span className="sr-only">. {TOTAL_WHY}</span></strong><Counts {...usage} /></div>
     {usage.threads && <>
       <div className="picker-ep">By thread</div>

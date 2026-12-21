@@ -22,7 +22,7 @@ import { FilesSection } from "./ProjectFiles.tsx";
 import { Folders, Machines } from "./Settings.tsx";
 import { Main, PageHead, useWide, type ShellContext } from "./Shell.tsx";
 import { ConfirmDialog, Dialog, ErrorText, Prose, SaveBar, shortTime, Switch, useAction, useDismiss, useInView, useLoad, wakeTime } from "./ui.tsx";
-import { isChatModel, modelName } from "./ModelLabel.tsx";
+import { isChatModel, modelName, shortModel } from "./ModelLabel.tsx";
 
 /**
  * A project thread's chips (docs/ux.md §6, "A thread of a project at a glance"): its checklist's count, its open pull
@@ -455,7 +455,7 @@ export function ThreadsSection({ base, summary, settings, onSummary }: SectionPr
   });
   // Each select's empty choice is the project chat's own value, named so the default isn't a riddle.
   const chatModel = settings.models?.chat;
-  const chatModelName = chatModel?.name ?? chatModel?.modelId;
+  const chatModelName = chatModel?.name && chatModel.name !== chatModel.modelId ? chatModel.name : chatModel?.modelId && shortModel(chatModel.modelId);
   const withDefault = (value?: string) => value ? `Default (${value})` : "Default";
   const newThreadsHint = `For threads the agent starts in this project. Changeable per thread after it starts. Default follows this chat's own settings.`;
   return (
