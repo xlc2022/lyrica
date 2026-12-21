@@ -5,7 +5,7 @@ import {
 import { readFileSync } from "node:fs";
 import { posix } from "node:path";
 import {
-  BROWSE_READS, OUTSIDE_GUIDELINE, browseFormText, foldOutput, browseFormWarning, type Browser, type BrowseCall, decideAll, sourcedFiles, SCRIPT_LIMIT, SCRIPTS_READ, type CommandRule, type ScriptText, type Verdict, withoutNoMachine, holdsSecret, librariesLine, JOB_LIMITS, jobLine, OUTPUT_LIMITS, outputPage, sleepWait, cutOutput, type JobInfo, malformedCommand, mcpNamespace, onFloor, sandboxNix, sandboxTools, PROXMOX_READS, PROXMOX_SUSPECT, SANDBOX_ALLOW, MACHINE_USE, stricterMode, suspectCommand, suspectKey, discardingGit, discardsKnown, generatedRemovals, removedFolders, SHARED, FAMILY_ROOT, WORKDIR, writtenFiles, type ExecutionTarget, type ProxmoxAction, type Network, type NewChange, type PermissionMode, type ThreadGitRepository, type ThreadMachine, type ThreadRepository, type ThreadWorkspace, type ToolOps,
+  BROWSE_READS, ROOT_TOOL, SECRET_TOOL, OUTSIDE_GUIDELINE, browseFormText, foldOutput, browseFormWarning, type Browser, type BrowseCall, decideAll, sourcedFiles, SCRIPT_LIMIT, SCRIPTS_READ, type CommandRule, type ScriptText, type Verdict, withoutNoMachine, holdsSecret, librariesLine, JOB_LIMITS, jobLine, OUTPUT_LIMITS, outputPage, sleepWait, cutOutput, type JobInfo, malformedCommand, mcpNamespace, onFloor, sandboxNix, sandboxTools, PROXMOX_READS, PROXMOX_SUSPECT, SANDBOX_ALLOW, MACHINE_USE, stricterMode, suspectCommand, suspectKey, discardingGit, discardsKnown, generatedRemovals, removedFolders, SHARED, FAMILY_ROOT, WORKDIR, writtenFiles, type ExecutionTarget, type ProxmoxAction, type Network, type NewChange, type PermissionMode, type ThreadGitRepository, type ThreadMachine, type ThreadRepository, type ThreadWorkspace, type ToolOps,
 } from "@lyrica/core";
 import { Type } from "typebox";
 import { setToolsOff } from "./gate.ts";
@@ -383,7 +383,8 @@ export function createWorkspaceExtension(tools: ThreadTools): ExtensionFactory {
     // proxmox is offered only while the thread has a Proxmox machine. An MCP tool its server marks read-only stays on in Plan mode.
     const off = () => [...toolsOff(tools.settings(), pi.getAllTools().filter((t) => !(t.name.startsWith("mcp__") && t.annotations?.readOnlyHint === true)).map((t) => t.name)),
       ...(tools.proxmox && !tools.machines?.().some((m) => m.kind === "proxmox") ? ["proxmox"] : []),
-      ...(!tools.machines?.().some((m) => m.kind !== "proxmox") ? ["copy"] : []),
+      // copy, and the root steps and secrets a thread hands the person, need a machine to work on (ROOT_TOOL, SECRET_TOOL in threads.ts).
+      ...(!tools.machines?.().some((m) => m.kind !== "proxmox") ? ["copy", ROOT_TOOL, SECRET_TOOL] : []),
       ...(tools.addRepository && !tools.gitAccounts?.().length ? ["add_repository"] : [])];
     const gate = (ctx: ExtensionContext) => setToolsOff(pi, ctx, "workspace", off());
     /** What each approved call was approved for, by tool call. */
@@ -400,6 +401,8 @@ export function createWorkspaceExtension(tools: ThreadTools): ExtensionFactory {
     let places = new Set<string>();
     let last: LastFile | undefined;
 
+    // The machine argument only where the thread has a machine to name: a thread given one is reopened with it (principle 8).
+    const anyMachine = !!tools.machines?.().some((m) => m.kind !== "proxmox");
     for (const [name, create] of Object.entries(TOOLS) as [keyof ToolOps, Create][]) {
       const template = create(WORKDIR, { operations: undefined as never });
       pi.registerTool({
@@ -412,7 +415,7 @@ export function createWorkspaceExtension(tools: ThreadTools): ExtensionFactory {
         parameters: Type.Object({
           ...(template.parameters as ReturnType<typeof Type.Object>).properties,
           ...(name === "bash" ? { timeout: BASH_TIMEOUT, ...(tools.startJob ? { background: BACKGROUND, name: JOB_NAME } : {}) } : {}),
-          machine: MACHINE,
+          ...(anyMachine ? { machine: MACHINE } : {}),
         }) as typeof template.parameters,
         // A machine sent as null, "null" or "sandbox" is no machine: the call is the sandbox's, in the gate, the run and the approval.
         prepareArguments: (input: unknown) => {
@@ -507,10 +510,10 @@ export function createWorkspaceExtension(tools: ThreadTools): ExtensionFactory {
       pi.registerTool({
         name: "jobs",
         label: "Background commands",
+        // How much is kept is bash's to say (bashDescription), once.
         description: "This conversation's background commands (bash with background: true): list them, read one's output, or stop one. "
           + "output reads the whole kept output of a job, live while it runs, or of any earlier bash call by its id (c3), named under a result that was cut: "
-          + `up to ${MIB(OUTPUT_LIMITS.keepBytes)} a command, its first ${MIB(OUTPUT_LIMITS.headBytes)} and its latest ${MIB(OUTPUT_LIMITS.keepBytes - OUTPUT_LIMITS.headBytes)}. `
-          + "You get a page of numbered lines, its end unless you give from, or the lines matching pattern.",
+          + "a page of numbered lines, its end unless you give from, or the lines matching pattern.",
         promptSnippet: "list, read or stop your background commands; read any command's whole output",
         parameters: Type.Object({
           action: Type.Union([Type.Literal("list"), Type.Literal("output"), Type.Literal("stop")]),

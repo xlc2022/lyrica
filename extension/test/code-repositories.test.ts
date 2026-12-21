@@ -24,20 +24,24 @@ function repo(files: Record<string, string>): string {
 }
 
 describe("code repository context", () => {
-  it("reads branch and ten subjects against origin’s base, using argv and cached checks", async () => {
+  it("reads branch and ten subjects against origin’s base in one command, the path an argument, never script", async () => {
+    // A real repository with an origin whose HEAD is main, and a branch two commits past it.
+    const origin = repo({ "a.txt": "a" });
+    execFileSync("git", ["-C", origin, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "First"]);
+    const dir = join(mkdtempSync(join(tmpdir(), "status-")), "a;echo unsafe");
+    execFileSync("git", ["clone", "-q", origin, dir]);
+    execFileSync("git", ["-C", dir, "checkout", "-qb", "feature/fix"]);
+    for (const subject of ["Add check", "Fix addition"]) execFileSync("git", ["-C", dir, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", subject]);
     const calls: string[][] = [];
-    const target = { run: async (argv: string[]) => {
-      calls.push(argv);
-      const output = argv.includes("branch") ? "feature/fix\n" : argv.includes("symbolic-ref") ? "origin/main\n" : "Fix addition\nAdd check\n";
-      return { code: 0, stdout: Buffer.from(output), stderr: Buffer.alloc(0) };
-    } } as unknown as ExecutionTarget;
-    const context = await codeRepositories(target, [{ name: "garden/controller", path: "/workspace/repos/a;echo unsafe" }], ["garden/controller PR #4: tests: passed"]);
-    expect(context).toContain("feature/fix (base origin/main)");
-    expect(context).toContain("Fix addition\nAdd check");
-    expect(context).toContain("PR #4: tests: passed");
-    expect(calls).toHaveLength(3);
-    expect(calls[2]).toEqual(["git", "-C", "/workspace/repos/a;echo unsafe", "log", "-10", "--format=%s", "origin/main..HEAD", "--"]);
+    const target = { run: async (argv: string[]) => { calls.push(argv); return (local.run as (a: string[]) => unknown)(argv); } } as unknown as ExecutionTarget;
+    const context = await codeRepositories(target, [{ name: "garden/controller", path: dir }], ["garden/controller PR #4: tests: passed"]);
+    expect(context).toMatch(/^garden\/controller: feature\/fix \(base origin\/(main|master)\)\nFix addition\nAdd check\ngarden\/controller PR #4: tests: passed$/);
+    expect(calls).toHaveLength(1);
+    expect(calls[0]!.at(-1)).toBe(dir);
     expect(await codeRepositories(target, [])).toBeUndefined();
+  });
+  it("says a folder that isn't a repository is unavailable", async () => {
+    expect(await codeRepositories(local, [{ name: "garden/controller", path: mkdtempSync(join(tmpdir(), "plain-")) }])).toBe("garden/controller: repository status unavailable");
   });
   it("reports an unavailable clone without blocking a turn", async () => {
     const target = { run: async () => { throw new Error("missing"); } } as unknown as ExecutionTarget;
@@ -55,6 +59,22 @@ describe("repository rules in code turns", () => {
     expect(rules).toContain("Nested instructions (read the one for a folder before working in it): web/AGENTS.md");
     // The same repository through a subfolder isn't read twice.
     expect(rules!.split("<repository ").length).toBe(2);
+  });
+
+  it("reads a repository's instructions again only when its HEAD or instruction files change, with a cache", async () => {
+    const a = repo({ "AGENTS.md": "Run npm test before committing.\n", "web/AGENTS.md": "Use the design tokens.\n" });
+    const calls: string[][] = [];
+    const target = { run: async (argv: string[]) => { calls.push(argv); return (local.run as (x: string[]) => unknown)(argv); } } as unknown as ExecutionTarget;
+    const cache = new Map();
+    const first = await repoRules(target, [a], cache);
+    const read = calls.length;
+    expect(read).toBeGreaterThan(1);
+    expect(await repoRules(target, [a], cache)).toBe(first);
+    expect(calls.length - read).toBe(1);
+    // An edit to AGENTS.md (a later mtime) is read again, committed or not.
+    writeFileSync(join(a, "AGENTS.md"), "Run the linter too.\n");
+    execFileSync("touch", ["-d", "2099-01-01", join(a, "AGENTS.md")]);
+    expect(await repoRules(target, [a], cache)).toContain("Run the linter too.");
   });
 
   it("falls back to CLAUDE.md and expands its @ lines inside the repository only", async () => {

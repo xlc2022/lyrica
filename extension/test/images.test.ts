@@ -522,6 +522,41 @@ it("Try skips a maskless plan for masked edits", async () => {
   expect(s.heard).toEqual([]);
 });
 
+describe("image tool: what it offers (principle 8)", () => {
+  it("offers clips, translation and LoRAs, with their fields and guidance, only while the thread's models can, and follows a change at the next turn", async () => {
+    const s = await setup();
+    let tool!: ToolDefinition;
+    const starts: (() => void)[] = [];
+    createImageExtension(s.options)({ on: (e: string, f: () => void) => { if (e === "before_agent_start") starts.push(f); }, registerTool: (t: ToolDefinition) => { tool = t; } } as unknown as ExtensionAPI);
+    const offer = () => {
+      const p = tool.parameters as { properties: Record<string, { enum?: string[]; description?: string }> };
+      return { actions: p.properties.action!.enum!, fields: Object.keys(p.properties), guidance: (tool.promptGuidelines ?? []).join("\n"), description: tool.description };
+    };
+    // Pictures only: no clip or translation action, none of their fields, and their guidance only as a pointer once they come.
+    let now = offer();
+    expect(now.actions).toEqual(["create", "edit", "upscale", "reject", "pick", "clear_rejected"]);
+    for (const field of ["video", "duration", "as", "lines", "loras"]) expect(now.fields).not.toContain(field);
+    expect(now.guidance).not.toMatch(/clip|translate|LoRA/);
+    expect(now.description).not.toMatch(/Video makes|Read gives/);
+    expect(JSON.stringify(tool.parameters)).not.toMatch(/edit_video|upscale_video|For video/);
+    // A Videos model, an Image translation pipeline and a LoRA: offered from the next turn, each with its skill named.
+    await s.host("styles", undefined, undefined, undefined, ["l/pixel_art_v2.safetensors"]);
+    const reader = await s.host("reader", undefined, undefined, undefined, undefined, true, true);
+    s.models.setColumnTask(s.ada.id, "general", "video", [s.workstation.clip]);
+    s.models.setColumnTask(s.ada.id, "general", "image.translate", [reader.koharu!]);
+    for (const start of starts) start();
+    now = offer();
+    expect(now.actions).toEqual(["create", "edit", "read", "translate", "upscale", "reject", "pick", "clear_rejected", "video", "animate", "motion", "edit_video", "extend", "upscale_video"]);
+    for (const field of ["video", "duration", "as", "lines", "loras"]) expect(now.fields).toContain(field);
+    expect(now.guidance).toMatch(/Open the video skill/);
+    expect(now.guidance).toMatch(/Open the image-translate skill/);
+    expect(now.guidance).toMatch(/When they ask for a LoRA/);
+    expect(now.description).toMatch(/Video makes a clip/);
+    // Everything is still offered by the whole schema the tests and docs read.
+    expect((imageParameters as { properties: { action: { enum: string[] } } }).properties.action.enum).toEqual(now.actions);
+  });
+});
+
 describe("image tool: rejected attempts", () => {
   it("rejects attempts without a model call, picks one back as an image part, and clears the rest", async () => {
     const s = await setup(); s.context({ localOnly: true });

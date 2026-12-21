@@ -9,8 +9,9 @@ import { CODE_GUIDELINES, CODING_GUIDELINE, EXECUTION_GUIDELINES, needsExecution
 import { RULES_IN_ALL } from "./code-repositories.ts";
 import { registerSkillTool, SKILLS_IN_ALL, type SkillToolOptions } from "./skills.ts";
 import { SELF_PRIMER } from "./primer.ts";
+export { isHarnessRepository, SELF_PRIMER } from "./primer.ts";
 import { TopicRouter, type RoutedTopic } from "./routing.ts";
-import { freshTopics, PROJECT_THREADS, TURN_MESSAGE } from "./top.ts";
+import { freshTopics, PROJECT_THREADS, REPOSITORIES, TURN_MESSAGE } from "./top.ts";
 import { reactionLines, type UserReaction } from "./react.ts";
 import { registerMemoryTools } from "./tools.ts";
 export { RECALL_GUIDELINES } from "./tools.ts";
@@ -68,6 +69,8 @@ export interface LyricaOptions {
   repository?: () => Promise<boolean>;
   /** Its repositories' branches, commits and open pull requests, once a turn (codeRepositories). */
   codeRepositories?: () => Promise<string | undefined>;
+  /** Whether one of the thread's repositories is the harness's own (isHarnessRepository): the self-primer comes with its turns. */
+  harnessRepository?: () => boolean;
   /** Each checkout's own AGENTS.md or CLAUDE.md, for a thread with a repository (repoRules). */
   repoRules?: () => Promise<string | undefined>;
   /** The user's current profile; called every turn so a rename applies at once. */
@@ -144,7 +147,11 @@ export function createLyricaExtension(thread: ThreadContext, opts: LyricaOptions
     const options = event.systemPromptOptions;
     // The guidance of the tools on now, after every extension's gate: Pi declares the live loadout.
     const active = pi.getActiveTools();
-    const tools = toolGuidance({ ...options, selectedTools: active }, [...CONTINUATION_GUIDELINES, ...WORK_GUIDELINES, CODING_GUIDELINE, ...(p.code ? [CODE_GUIDELINES, ...(needsExecutionGuidelines(ctx.model) ? [EXECUTION_GUIDELINES] : [])] : [])]);
+    // Long output to a file only without the jobs tool, which keeps every command's output (bash's own description says
+    // never to save it to a file); the coding guideline is about work outside a project chat, so not in one.
+    const kept = pi.getAllTools().some((t) => t.name === "jobs");
+    const tools = toolGuidance({ ...options, selectedTools: active }, [...CONTINUATION_GUIDELINES, ...WORK_GUIDELINES, ...(kept ? [] : [OUTPUT_TO_FILE]), ...(opts.projectThreads ? [] : [CODING_GUIDELINE]),
+      ...(p.code ? [CODE_GUIDELINES, ...(needsExecutionGuidelines(ctx.model) ? [EXECUTION_GUIDELINES] : [])] : [])]);
     const { tools: _old, ...rest } = options.sections ?? {};
     options.sections = { ...(tools ? { tools } : {}), ...rest };
     if (opts.meter) {
@@ -189,7 +196,7 @@ export function createLyricaExtension(thread: ThreadContext, opts: LyricaOptions
     });
     pi.on("before_agent_start", async (event, ctx) => {
       const persona = opts.persona();
-      const topics = router.route([...persona.topics, SELF_PRIMER], startText(event));
+      const topics = router.route([...persona.topics, SELF_PRIMER], startText(event), opts.harnessRepository?.() ? [SELF_PRIMER.id] : []);
       if (opts.plainPrompt?.(ctx.model?.provider)) {
         // Plain prompt: Claude Code's own system prompt and none of the agent's, so no persona, recall or sections; the agent's tools stay.
         if (opts.memoryTools !== "read") setToolsOff(pi, ctx, "unlogged", view.own.getThread(thread.threadId)?.unlogged ? ["remember", ...(saving ? ["save_skill"] : [])] : []);
@@ -237,16 +244,18 @@ export function createLyricaExtension(thread: ThreadContext, opts: LyricaOptions
       // A project chat's threads come the same way, again whenever they change: in the top, each change resent the whole project section.
       const lines = opts.projectThreads?.();
       const threads = lines ? [{ id: PROJECT_THREADS, text: `<project-threads>\n${lines}\n</project-threads>` }] : [];
-      const routed = freshTopics(ctx, [...topicTexts, ...threads]);
-      for (const t of routed.topics) report.push({ name: t.id === PROJECT_THREADS ? "project" : "topics", text: t.text, budget: t.text.length, truncated: false, place: "turn" });
+      // So do the repositories' branches, commits and pull requests: each turn's copy stayed in the conversation, mostly the same.
+      const status = code ? await opts.codeRepositories?.() : undefined;
+      const repos = status ? [{ id: REPOSITORIES, text: `<repositories>\n${status}\n</repositories>` }] : [];
+      const routed = freshTopics(ctx, [...topicTexts, ...threads, ...repos]);
+      for (const t of routed.topics) report.push({ name: t.id === PROJECT_THREADS ? "project" : t.id === REPOSITORIES ? "recall" : "topics", text: t.text, budget: t.text.length, truncated: false, place: "turn" });
 
       // The user's reactions since the agent's last turn, then its status line, from the last turn's measurement, and the line telling it to prepare or compact.
-      const repositories = code ? await opts.codeRepositories?.() : undefined;
-      if (repositories) report.push({ name: "recall", text: repositories, budget: repositories.length, truncated: false, place: "turn" });
-      const said = [...routed.topics.map((t) => t.text), turn, repositories && `<repositories>\n${repositories}\n</repositories>`, reactionLines(opts.reactions?.() ?? [], thread.threadId, opts.profile().displayName)].filter(Boolean).join("\n\n");
+      const repositories = routed.topics.find((t) => t.id === REPOSITORIES)?.text;
+      const said = [...routed.topics.filter((t) => t.id !== REPOSITORIES).map((t) => t.text), turn, repositories, reactionLines(opts.reactions?.() ?? [], thread.threadId, opts.profile().displayName)].filter(Boolean).join("\n\n");
       let full = said;
-      const status = opts.meter && contextLines(opts.meter);
-      if (status) full = [said, `<context>\n${status}\n</context>`].filter(Boolean).join("\n\n");
+      const context = opts.meter && contextLines(opts.meter);
+      if (context) full = [said, `<context>\n${context}\n</context>`].filter(Boolean).join("\n\n");
 
       pending = { code, report, topics, said: full };
       if (!late) finishTurn(pi, event, ctx);
@@ -273,8 +282,11 @@ export const CONTINUATION_GUIDELINES = [
 /** How to spend tokens on tool work, the agent's and its subagents': each reply resends the whole context. */
 export const WORK_GUIDELINES = [
   "Make independent tool calls together in one reply (several reads, searches or checks at once), not one per reply: every reply resends your whole context.",
-  "A file you've read stays in your context; read it again only after it changes. In a large file read the part you need, and send long command output to a file, then read what matters.",
+  "A file you've read stays in your context; read it again only after it changes. In a large file read the part you need.",
 ];
+
+/** Where no jobs tool keeps a command's whole output (a subagent's turns): the one way to read past the cut. */
+export const OUTPUT_TO_FILE = "Send long command output to a file, then read what matters.";
 
 /**
  * Whether automatic recall runs for this start (docs/memory.md, "Recall"): only for a message (never a hidden run),
