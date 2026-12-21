@@ -101,8 +101,10 @@ user's default for this copy (initially true). Other models receive no
 - `POST /v1/embeddings`
 - `POST /v1/completions`: a raw prompt, for a `rerank` model only (a chat
   model is refused with 400: it is only ever sent messages). Passed to
-  llama.cpp as sent; Lyrica asks for one token with its alternatives and
-  reads a yes or no (docs/memory.md, "Reranking").
+  llama.cpp as sent; Lyrica sends every memory it judges in one request,
+  as a list of prompts, asks for one token with its alternatives each,
+  and reads a yes or no from each choice by its `index` (docs/memory.md,
+  "Reranking").
 - `POST /v1/audio/transcriptions`: dictation, on a `transcribe` model
   (Whisper or Voxtral, on vLLM; or a whisper.cpp model on whisper.cpp's
   `whisper-server`, which takes WAV only, on a host with a CMP 100-210).

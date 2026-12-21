@@ -773,7 +773,7 @@ describe("Tidy that keeps to its job", () => {
   it("never writes again what was deleted on purpose, takes a source only from a conversation it was shown, and folds and divides pages", async () => {
     const s = await setup();
     const v = s.view();
-    const cat = s.talk(v, "My cat is called Miso.", "{user}'s cat is called Miso", "Pets");
+    const cat = s.talk(v, "My cat is called Miso, and my dog is called Rex.", "{user}'s cat is called Miso", "Pets");
     const lab = s.talk(v, "My homelab has three nodes now.", "{user}'s homelab has three nodes", "Homelab");
     const more = lineOn(v.own, "Homelab", "The homelab got its third node in May", { thread: lab.thread, entry: lab.entry });
     const hidden = v.own.createThread({ interface: "web", unlogged: true });
@@ -788,6 +788,8 @@ describe("Tidy that keeps to its job", () => {
       tidy: [
         call("remember", { lines: [
           { page: "Pets", summary: "{user}'s pets", text: "Ada has a cat called Miso", source: cat.entry },
+          // Another fact of the same message: only the deleted one is refused.
+          { page: "Pets", summary: "{user}'s pets", text: "Ada has a dog called Rex", source: cat.entry },
           { page: "p:homelab", text: "Something from nowhere", source: "e:web/00000000#1" },
           { page: "p:homelab", text: "Something unlogged", source: unlogged },
         ] }),
@@ -799,11 +801,11 @@ describe("Tidy that keeps to its job", () => {
     });
     await new Promise((r) => setTimeout(r, 2));
     expect((await s.sleep.run(s.ada.id, "general", "manual")).status).toBe("complete");
-    expect(results[0]).toContain(`memory from ${cat.entry} was deleted on purpose: don't write it again`);
+    expect(results[0]).toContain(`this fact from ${cat.entry} was deleted on purpose: don't write it again`);
     expect(results[0]).toContain("e:web/00000000#1 isn't a message here");
     expect(results[0]).toContain(`${unlogged} isn't a message here`);
     expect(v.own.search("Miso", { kinds: ["line"] })).toEqual([]);
-    expect(v.own.get("p:pets")).toBeUndefined();
+    expect(v.own.search("Rex", { kinds: ["line"] }).map((h) => h.snippet)).toEqual([expect.stringContaining("dog called Rex")]);
     // No phase was shown the deleted line's words beyond the conversation itself, or the unlogged thread.
     for (const c of [...seen.tidy, ...seen.dream, ...seen.wake]) expect(said(c)).not.toMatch(/cat is called Miso"|UNLOGGED-MARKER/);
     expect(results[1]).toContain(`Merged into [${lab.note}].`);
@@ -1020,7 +1022,7 @@ describe("undoing a night, and a line for tonight", () => {
 
     // What the night made is gone without a tombstone; what it changed is back, with no revision of its own.
     expect(v.own.get(nas)).toBeUndefined();
-    expect(v.own.isTombstoned(later.entry)).toBe(false);
+    expect(v.own.isTombstoned(later.entry, "anything")).toBe(false);
     expect(v.own.get("p:plans")).toBeUndefined();
     expect(v.own.get("p:homelab")).toMatchObject({ summary: "About Homelab", text: "- Ada's homelab has three nodes\n- Ada's homelab has four nodes" });
     expect(v.own.get(first.note!)!.sources).toEqual([first.entry]);
