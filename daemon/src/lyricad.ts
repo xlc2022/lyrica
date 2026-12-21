@@ -727,9 +727,9 @@ export class Lyricad implements Drainable {
       watch: (u, p, t, repo, n) => forge.watch(u, p, t, repo, n),
       watchable: (u, t) => forge.watchable(u, t),
       // What will wake an idle thread (docs/delegation.md, "Told when a child ends"): the agent's running commands, CI not yet reported, wake-ups.
-      waits: (u, p, t, since) => [
+      waits: (u, p, t, since, own) => [
         ...workspace.jobs.list({ userId: u, pool: p, threadId: t }).filter((j) => j.state === "running" && !j.kind).map((j) => `background command ${j.id}${j.name ? ` (${j.name})` : ""}`),
-        ...forge.pending(u, p, t, since).map((w) => `CI on ${w.repo}#${w.number}`),
+        ...forge.pending(u, p, t, since, own).map((w) => `CI on ${w.repo}#${w.number}`),
         ...(wakeups.list(u, p, t).length ? ["a wake-up"] : []),
       ],
     });
@@ -794,7 +794,7 @@ export class Lyricad implements Drainable {
     const proposals = new PersonaProposals(keyring.self(), users, persona);
     const sleep = new Sleep({ users, memory, models, persona, proposals, hasKey: (id) => keyring.hasUserKey(id), cwd, limits: this.opts.sleep, log: this.log });
     sleep.events.on("event", (e) => this.userEvents.changed(e.userId));
-    const prefs = new ThreadPrefs((id) => users.openUserDb(id));
+    const prefs = new ThreadPrefs((id) => users.userDb(id));
     host.draining = this.drainingNow;
     const shares = new ThreadShares(keyring.self());
     const routines = new Routines({ memory, host: () => host, children, zone: (id) => zoneOf(users.get(id)?.profile ?? {}), log: this.log });
@@ -1018,8 +1018,7 @@ export class Lyricad implements Drainable {
       this.log(`keeping skills through a wipe failed: ${(err as Error).name}`);
     }
     if (wipePending(self, userId)) {
-      const db = s.users.openUserDb(userId);
-      try { finishWipe(self, userId, db); } finally { db.close(); }
+      finishWipe(self, userId, s.users.userDb(userId));
     }
     if (!homeWipePending(self, userId) || !isMounted(s.workspace.homeDir(userId))) return;
     if (now) {
@@ -1224,7 +1223,7 @@ export class Lyricad implements Drainable {
     check("databases", () => {
       this.keyring.self().prepare("SELECT count(*) FROM users").get();
       for (const u of keyed) {
-        s.users.openUserDb(u.id).close();
+        s.users.userDb(u.id).prepare("SELECT count(*) FROM sqlite_master").get();
         s.memory.openOwnerView(u.id).close();
       }
     });

@@ -65,7 +65,8 @@ bootstrap(keyring, { passphrase, name?, seed, admin: { login, password, profile 
 // PersonaStore.apply and PersonaProposals.propose refuse a core file that would go over it
 hasUserKey(userId: string): boolean
 subkey(userId: string, purpose: "pool:general" | "pool:private" | "home"): Buffer  // HKDF-SHA256
-lockUser(userId: string): void
+lockUser(userId: string): void                          // calls each onLock listener first, then drops the key
+onLock(fn: (userId: string) => void): void               // Users closes the user's shared user.db here
 ```
 
 - Pool databases (Memory) and the encrypted home workspace (Workspace) each
@@ -109,7 +110,22 @@ class Users {
   linked(userId): string[]
   stayUnlocked(userId): boolean / setStayUnlocked(userId, on)   // in user.db, default on
   get(id): User | undefined; find(login): User | undefined; all(): User[]
+  userDb(userId): UserDb                                     // the user's user.db (Locked while locked); see below
+  closeUserDb(userId): void                                  // at Lock (Keyring.onLock), deleteUser and removeUserFiles
 }
+type UserDb = Borrowed                                       // core/db.ts: Omit<Db, "close">, a connection its owner closes
+```
+
+- **One user.db connection per user.** `userDb` opens the user's user.db
+  at first use (migrating it once per process) and every caller shares
+  that connection until the user is locked or deleted; a caller never
+  closes it, and its type has no `close`. Each borrow checks the key is
+  here, so a locked user's database can't be read through it. The pool
+  databases are not shared this way: each view opens its own connections
+  (core/store, below), because a wipe deletes pool files, and a shared
+  connection would keep a wiped pool readable until it closed.
+
+```ts
 
 interface Profile {
   displayName: string;                       // changeable at any time

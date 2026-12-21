@@ -55,7 +55,7 @@ async function setup() {
   const rt = await runtime(), dm = await daemon(rt);
   await browser(dm.base).post("/api/unlock", { passphrase: "passphrase" });
   const ada = await login(dm.base, "ada", "pw");
-  const store = <T>(fn: (s: PushStore) => T) => { const db = dm.d.services!.users.openUserDb(rt.ada.id); try { return fn(new PushStore(db)); } finally { db.close(); } };
+  const store = <T>(fn: (s: PushStore) => T) => { const db = dm.d.services!.users.userDb(rt.ada.id); return fn(new PushStore(db)); };
   const transport = vi.fn(async (_target: Awaited<ReturnType<typeof pushTarget>>, _settings: PushSettings, _body: string) => ({ status: 200, reason: "Sent" }));
   const target = vi.fn(async (url: string) => ({ url: new URL(url), addresses: ["8.8.8.8"] }));
   const push = new Push(dm.d, transport, target, async () => {});
@@ -80,9 +80,8 @@ it("batches only visible non-sleep decisions, remembers IDs in a fresh sender, a
     const privateThread = view.private.createThread({ interface: "web", title: unique });
     view.private.appendEntry(privateThread.id, { piId: "private", role: "assistant", text: "", data: { type: "message", message: { content: [{ type: "toolCall", id: "private", name: "threads", arguments: { action: "ask", question: unique, options: [{ label: "One", consequence: unique }, { label: "Two", consequence: unique }], recommended: 0 } }] } } });
     view.private.askQuestion(privateThread.id, view.private.questionCall(privateThread.id, "private")!);
-    const displayDb = s.d.services!.users.openUserDb(s.rt.ada.id);
+    const displayDb = s.d.services!.users.userDb(s.rt.ada.id);
     displayDb.prepare("INSERT OR REPLACE INTO settings (key, value) VALUES ('display', ?)").run(JSON.stringify({ showPrivate: false }));
-    displayDb.close();
     s.store(st => st.save(settings));
     const now = Date.now();
     await s.push.check(s.rt.ada, false, now);
@@ -173,8 +172,8 @@ it("first enable sends existing decisions once, survives a real restart, and cat
   expect(restarted).not.toHaveBeenCalled();
   // Advance the durable rate limiter without waiting a minute on the shared test host.
   await again.d.services!.users.authenticate("ada", "pw");
-  const db = again.d.services!.users.openUserDb(s.rt.ada.id);
-  new PushStore(db).attempted(Date.now() - 60_001); db.close();
+  const db = again.d.services!.users.userDb(s.rt.ada.id);
+  new PushStore(db).attempted(Date.now() - 60_001);
   again.d.keyring.lockUser(s.rt.ada.id);
   await login(again.base, "ada", "pw");
   await expect.poll(() => restarted.mock.calls.length).toBe(1);

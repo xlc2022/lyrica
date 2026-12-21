@@ -31,14 +31,13 @@ describe("the models page response", () => {
       const sky = models.addEndpoint(actor, { name: "sky", kind: "cloud", baseUrl: "https://sky.invalid/v1", apiKey: "fake-key" });
 
       // Calls across both pools; one names an endpoint since removed, which counts nowhere.
-      const db = d.services!.users.openUserDb(rt.ada.id);
+      const db = d.services!.users.userDb(rt.ada.id);
       const call = db.prepare("INSERT INTO model_calls (at, pool, thread, task, offering, label, endpoint, kind) VALUES ('2026-10-13', ?, 't', 'chat', 'o', 'm', ?, ?)");
       for (let i = 0; i < 4; i++) call.run("general", "gpu", "local");
       call.run("private", "gpu", "local");
       call.run("private", "box", "local");
       call.run("general", "sky", "cloud");
       call.run("general", "gone-box", "local");
-      db.close();
 
       const u = `/api/u/${rt.ada.id}`;
       const both = (await request<ModelsPage>(`${u}/models/page`)).body!;
@@ -46,9 +45,8 @@ describe("the models page response", () => {
       expect(both.endpointUses).toHaveLength(3); // gone-box's call counts nowhere; endpoints with no calls aren't listed
 
       // Hide the private pool and ask again: its calls leave the counts.
-      const db2 = d.services!.users.openUserDb(rt.ada.id);
+      const db2 = d.services!.users.userDb(rt.ada.id);
       db2.prepare("INSERT OR REPLACE INTO settings (key, value) VALUES ('display', ?)").run(JSON.stringify({ showPrivate: false }));
-      db2.close();
       const shown = (await request<ModelsPage>(`${u}/models/page`)).body!;
       expect(shown.endpointUses).toEqual(expect.arrayContaining([{ endpointId: gpu.id, calls: 4 }, { endpointId: sky.id, calls: 1 }]));
       expect(shown.endpointUses.find((x) => x.endpointId === box.id)).toBeUndefined();
@@ -68,7 +66,7 @@ describe("the models page response", () => {
       const gpu = models.addEndpoint(actor, { name: "gpu", kind: "local", baseUrl: "http://127.0.0.1:9/v1" });
       const box = models.addEndpoint(actor, { name: "box", kind: "local", baseUrl: "http://127.0.0.1:9/v1" });
       const now = Date.parse("2026-10-20T12:00:00Z");
-      const db = d.services!.users.openUserDb(rt.ada.id);
+      const db = d.services!.users.userDb(rt.ada.id);
       const call = db.prepare("INSERT INTO model_calls (at, pool, thread, task, offering, label, endpoint, kind, output_tokens, gen_ms, processed, ttft_ms) VALUES (?, 'general', 't', 'chat', 'o', 'm', ?, 'local', ?, ?, ?, ?)");
       // gpu: an old fast turn outside the day, eleven slow ones inside it (only the last ten count), and one unmeasured.
       call.run("2026-10-18T12:00:00Z", "gpu", 9000, 1000, 0, 0);
@@ -77,7 +75,6 @@ describe("the models page response", () => {
       call.run("2026-10-20T10:00:00Z", "gpu", null, null, null, null);
       // box: only a turn from two days ago, so it keeps its count but has no speed.
       call.run("2026-10-18T12:00:00Z", "box", 500, 1000, 0, 0);
-      db.close();
 
       const uses = models.endpointUses(rt.ada.id, ["general"], now);
       expect(uses.find((u) => u.endpointId === gpu.id)).toEqual({ endpointId: gpu.id, calls: 13, tokPerSec: 40, promptTokPerSec: 3000, speedCalls: 10 });
