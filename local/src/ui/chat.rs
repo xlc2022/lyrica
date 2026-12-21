@@ -563,7 +563,7 @@ pub fn ui(s: &mut Session, rt: &tokio::runtime::Runtime, waker: &Waker, ui: &mut
                         }
                     }
                     for (k, q) in v.queued.iter().enumerate() {
-                        if queued_row(ui, &q.0) {
+                        if queued_row(ui, &store, q, &mut open_image) {
                             act = Some(Act::Unqueue(k));
                         }
                     }
@@ -680,9 +680,10 @@ fn edit_box(ui: &mut Ui, at: usize, text: &mut String) -> Option<Act> {
     out
 }
 
-/// A follow-up waiting behind the reply, faded (the web's queued row);
-/// true when Delete was pressed.
-fn queued_row(ui: &mut Ui, text: &str) -> bool {
+/// A follow-up waiting behind the reply, faded (the web's queued row),
+/// with the pictures it will send under its text; true when Delete was
+/// pressed.
+fn queued_row(ui: &mut Ui, store: &Store, (text, images): &(String, Vec<String>), open: &mut Option<String>) -> bool {
     let c = w::p(ui);
     let mut gone = false;
     ui.with_layout(Layout::top_down(Align::Max), |ui| {
@@ -698,6 +699,10 @@ fn queued_row(ui: &mut Ui, text: &str) -> bool {
             ui.set_max_width(560.0);
             ui.add(egui::Label::new(RichText::new(text).size(theme::CHAT).color(c.muted)).wrap());
         });
+        if !images.is_empty() {
+            ui.add_space(6.0);
+            pictures_faded(ui, store, images, open);
+        }
     });
     ui.add_space(8.0);
     gone
@@ -886,6 +891,22 @@ pub fn pictures(ui: &mut Ui, store: &Store, paths: &[String], open: &mut Option<
             if let Some(img) = super::viewer::image(ui, store, p) {
                 let r = ui.add(img.max_height(200.0).max_width(320.0).corner_radius(8).sense(egui::Sense::click()));
                 if r.on_hover_text(p).clicked() {
+                    *open = Some(p.clone());
+                }
+            } else {
+                ui.label(w::muted(ui, format!("{p} (missing)")));
+            }
+        }
+    });
+}
+
+/// A waiting follow-up's pictures, faded as its text is.
+fn pictures_faded(ui: &mut Ui, store: &Store, paths: &[String], open: &mut Option<String>) {
+    ui.horizontal_wrapped(|ui| {
+        for p in paths {
+            if let Some(img) = super::viewer::image(ui, store, p) {
+                let img = img.max_height(200.0).max_width(320.0).corner_radius(8).tint(egui::Color32::from_white_alpha(140));
+                if ui.add(img.sense(egui::Sense::click())).on_hover_text(p).clicked() {
                     *open = Some(p.clone());
                 }
             } else {
