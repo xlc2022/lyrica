@@ -160,11 +160,13 @@ impl Call {
 
 /// How a one-off call (Translate's text step, read_text's reader) goes to
 /// a model, as a chat's turn would: the user's refusal ablation for that
-/// model, and whether its template opens a thought in the text.
+/// model, whether its template opens a thought in the text, and whether it
+/// accepts turning thinking off (`capabilities.efforts` includes `"off"`).
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Plain {
     pub ablate: Option<bool>,
     pub opens_thinking: bool,
+    pub no_thinking: bool,
 }
 
 impl Plain {
@@ -178,6 +180,7 @@ impl Plain {
         Self {
             ablate: (caps["ablate"] == true).then(|| !ablation_off.contains(model)),
             opens_thinking: caps["opensThinking"].as_bool().unwrap_or(false),
+            no_thinking: caps["efforts"].as_array().is_some_and(|a| a.iter().any(|v| v == "off")),
         }
     }
 }
@@ -189,6 +192,9 @@ pub async fn answer(host: &Host, model: &str, messages: Value, how: &Plain, job:
     let mut body = json!({ "model": model, "messages": messages });
     if let Some(on) = how.ablate {
         body["ablate"] = json!(on);
+    }
+    if how.no_thinking {
+        body["reasoning_effort"] = json!("none");
     }
     let mut split = InlineThinking::new(how.opens_thinking);
     let mut out = String::new();
@@ -669,5 +675,16 @@ mod tests {
         let out = s.feed("reply");
         assert!(matches!(&out[..], [Delta::Text(t)] if t == "Held reply"), "{:?}", out.len());
         assert!(s.finish().is_empty());
+    }
+
+    #[test]
+    fn plain_turns_thinking_off_only_when_model_advertises_off() {
+        let mref = crate::state::ModelRef { host: "h".into(), model: "qwen".into() };
+        let empty = std::collections::BTreeSet::new();
+        let with_off = json!({ "capabilities": { "ablate": true, "efforts": ["off", "on"] } });
+        assert!(Plain::of(Some(&with_off), &mref, &empty).no_thinking);
+        let without_off = json!({ "capabilities": { "efforts": ["low", "medium", "high"] } });
+        assert!(!Plain::of(Some(&without_off), &mref, &empty).no_thinking);
+        assert!(!Plain::of(None, &mref, &empty).no_thinking);
     }
 }

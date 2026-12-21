@@ -460,7 +460,7 @@ async function executeTranslate(o: ImageTools, p: ImageArgs, signal?: AbortSigna
   }
   signal?.throwIfAborted();
   o.models.recordCall(call.userId, { pool: call.pool, threadId: o.threadId, task: "image.translate", resolution: out.resolution, images: 1 });
-  const paths = o.files.save([out.image]);
+  const paths = await o.files.save([out.image]);
   const part: ImagePart = { type: "image", paths, model: out.resolution.label };
   const over = out.lettered.filter((l) => l.overflows);
   const fit = over.length
@@ -568,7 +568,7 @@ export async function executeImage(o: ImageTools, id: string, p: ImageArgs, sign
       details: { imageRefusal: { code: "image_refusal" as const, offeringId: attempted.offering.id, endpointId: attempted.endpoint.id } } };
   }
   signal?.throwIfAborted();
-  const paths = o.files.save(out.images);
+  const paths = await o.files.save(out.images);
   const part: ImagePart = { type: "image", paths, model: out.resolution.label, ...(p.action === "create" ? { tier: p.tier ?? "fast" } : {}) };
   const recorded = o.models.recordCall(call.userId, { pool: call.pool, threadId: o.threadId, task: imageTask(p.action, p.tier), resolution: out.resolution, images: out.images.length });
   // What the host measured of the job, for Status's speed: never the prompt or the picture.
@@ -607,7 +607,7 @@ async function executeVideo(o: ImageTools, id: string, p: ImageArgs, signal?: Ab
     catch (err) { throw withModel(err, p.action, attempted, signal); }
     signal?.throwIfAborted();
     // Extending, the host made only the next seconds, from the clip's end: they are joined on here.
-    const { path, video: v } = p.action === "extend" ? await o.files.saveExtended(p.video!, out.video, signal) : { path: o.files.saveVideo(out.video), video: out.video };
+    const { path, video: v } = p.action === "extend" ? await o.files.saveExtended(p.video!, out.video, signal) : { path: await o.files.saveVideo(out.video), video: out.video };
     const video: VideoPart = { type: "video", path, model: out.resolution.label, width: v.width, height: v.height, duration: v.duration, audio: v.audio };
     const recorded = o.models.recordCall(call.userId, { pool: call.pool, threadId: o.threadId, task: "video", resolution: out.resolution, images: 1 });
     if (v.sampling) o.models.recordSampling(call.userId, recorded, { ...v.sampling, images: 1, pixels: v.width * v.height });
@@ -648,7 +648,7 @@ async function executeUpscaleVideo(o: ImageTools, id: string, p: ImageArgs, sign
     try { out = await o.models.upscaleVideo(call, request, { signal, onProgress, ...(first.length ? { first } : {}), beforeSend: async r => { attempted = r; if (!o.enabled()) throw new Error("Images are off in this thread."); } }); }
     catch (err) { throw withModel(err, p.action, attempted, signal); }
     signal?.throwIfAborted();
-    const path = o.files.saveVideo(out.video);
+    const path = await o.files.saveVideo(out.video);
     const v = out.video;
     const video: VideoPart = { type: "video", path, model: out.resolution.label, width: v.width, height: v.height, duration: v.duration, audio: v.audio };
     const recorded = o.models.recordCall(call.userId, { pool: call.pool, threadId: o.threadId, task: "image.upscale", resolution: out.resolution, images: 1, clip: true });

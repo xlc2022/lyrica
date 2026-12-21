@@ -15,6 +15,24 @@ const GROUP_ZH = 100;
 /** Which of the two languages a piece of text is in: Mandarin if it has Han characters. */
 export const languageOf = (text: string): "zh" | "en" => (/[㐀-鿿豈-﫿]/.test(text) ? "zh" : "en");
 
+/** Clean one non-fence, non-table, non-rule Markdown line into speakable text. */
+function cleanLine(line: string): string {
+  return line
+    // No class below runs past the bracket that opens another, so an unclosed "[[[…" or "<<<…" is read once.
+    .replace(/!\[[^[\]]*\]\([^()]*(?:\([^()]*\)[^()]*)*\)/g, "") // images
+    .replace(/\[([^[\]]*)\]\([^()]*(?:\([^()]*\)[^()]*)*\)/g, "$1") // links: their words
+    .replace(/<(https?:[^<>]*)>/g, "") // autolinks
+    .replace(/https?:\/\/\S+/g, "") // bare URLs
+    .replace(/<[^<>]+>/g, "") // HTML
+    .replace(/^\s{0,3}#{1,6}\s+/, "") // headings
+    .replace(/^\s*>\s?/, "") // quotes
+    .replace(/^\s*(?:[-*+]|\d+[.)])\s+(?:\[[ xX]\]\s+)?/, "") // list marks and task boxes
+    .replace(/`([^`]*)`/g, "$1") // inline code: its words
+    .replace(/(\*\*|__|~~|\*|_)(?=\S)([^\n]*?\S)\1/g, "$2") // emphasis
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
 /**
  * The agent's message as it reads aloud: code blocks, tables, images, links' URLs,
  * HTML and markdown marks dropped, and each paragraph on its own line. A code
@@ -30,21 +48,7 @@ export function speakable(markdown: string): string {
     if (/^\s*\|/.test(line) || /^\s*:?-{3,}:?(?:\s*\|\s*:?-{3,}:?)+\s*(?:\|\s*)?$/.test(line)) continue; // tables
     if (/^\s{4,}\S/.test(line) && !out.at(-1)) continue; // an indented code block
     if (/^\s*([-*_])(\s*\1){2,}\s*$/.test(line)) { out.push(""); continue; } // a rule
-    const text = line
-      // No class below runs past the bracket that opens another, so an unclosed "[[[…" or "<<<…" is read once.
-      .replace(/!\[[^[\]]*\]\([^()]*(?:\([^()]*\)[^()]*)*\)/g, "") // images
-      .replace(/\[([^[\]]*)\]\([^()]*(?:\([^()]*\)[^()]*)*\)/g, "$1") // links: their words
-      .replace(/<(https?:[^<>]*)>/g, "") // autolinks
-      .replace(/https?:\/\/\S+/g, "") // bare URLs
-      .replace(/<[^<>]+>/g, "") // HTML
-      .replace(/^\s{0,3}#{1,6}\s+/, "") // headings
-      .replace(/^\s*>\s?/, "") // quotes
-      .replace(/^\s*(?:[-*+]|\d+[.)])\s+(?:\[[ xX]\]\s+)?/, "") // list marks and task boxes
-      .replace(/`([^`]*)`/g, "$1") // inline code: its words
-      .replace(/(\*\*|__|~~|\*|_)(?=\S)([^\n]*?\S)\1/g, "$2") // emphasis
-      .replace(/\s+/g, " ")
-      .trim();
-    out.push(text);
+    out.push(cleanLine(line));
   }
   return out.join("\n").replace(/\n{2,}/g, "\n").trim();
 }
@@ -210,12 +214,147 @@ export interface SpeechSource {
   text(): string;
   /** Its tone notes so far, which the marks count into. */
   tones(): readonly ToneNote[];
+  /** Optional incremental parser returning paragraphs and tones directly in O(delta) time. */
+  paragraphs?(): { list: Sentence[]; tones: (string | undefined)[] };
   done(): boolean;
   /** Resolves when there is more text, or the message is done, or `signal` stops. */
   more(signal: AbortSignal): Promise<void>;
 }
 
 export const storedSource = (text: string, notes: readonly ToneNote[] = []): SpeechSource => ({ text: () => text, tones: () => notes, done: () => true, more: async () => {} });
+
+interface LineState { fence: string | undefined; lastOutNonEmpty: boolean; tone: string | undefined }
+
+/**
+ * Incremental live-speech parser: processes each completed newline-terminated
+ * line once instead of re-cleaning and re-splitting the entire growing reply
+ * on every streaming token delta. Matches `messageText` + `unmarkTones` +
+ * `paragraphSentences` on every prefix.
+ */
+export class IncrementalSpeech {
+  private rawPos = 0;
+  private noteIdx = 0;
+  private seenNotes = 0;
+  private state: LineState = { fence: undefined, lastOutNonEmpty: false, tone: undefined };
+  private pending: { text: string; tone: string | undefined } | undefined;
+  private committed: Sentence[] = [];
+  private committedTones: (string | undefined)[] = [];
+  private lastKey = "";
+  private cached: { list: Sentence[]; tones: (string | undefined)[] } = { list: [], tones: [] };
+
+  constructor(private readonly titleOf: TitleOf = () => undefined) {}
+
+  private reset(): void {
+    this.rawPos = 0;
+    this.noteIdx = 0;
+    this.seenNotes = 0;
+    this.state = { fence: undefined, lastOutNonEmpty: false, tone: undefined };
+    this.pending = undefined;
+    this.committed = [];
+    this.committedTones = [];
+    this.lastKey = "";
+    this.cached = { list: [], tones: [] };
+  }
+
+  private stepLine(lineRaw: string, lineTone: string | undefined, st: LineState): { text: string; tone: string | undefined } | undefined {
+    let raw = lineRaw.endsWith("\r") ? lineRaw.slice(0, -1) : lineRaw;
+    for (let i = 0; i < raw.length; i++) {
+      if (isMark(raw.charCodeAt(i))) {
+        let stripped = "";
+        for (let j = 0; j < raw.length; j++) stripped += isMark(raw.charCodeAt(j)) ? " " : raw[j];
+        raw = stripped;
+        break;
+      }
+    }
+    const line = /\[(?:\w+\/)?[te]:/.test(raw) ? renderThreadMentions(raw, this.titleOf) : raw;
+    const f = /^\s*(`{3,}|~{3,})/.exec(line);
+    if (st.fence) {
+      if (f && f[1]![0] === st.fence[0] && f[1]!.length >= st.fence.length) st.fence = undefined;
+      return undefined;
+    }
+    if (f) { st.fence = f[1]; return undefined; }
+    if (/^\s*\|/.test(line) || /^\s*:?-{3,}:?(?:\s*\|\s*:?-{3,}:?)+\s*(?:\|\s*)?$/.test(line)) return undefined;
+    if (/^\s{4,}\S/.test(line) && !st.lastOutNonEmpty) return undefined;
+    if (/^\s*([-*_])(\s*\1){2,}\s*$/.test(line)) { st.lastOutNonEmpty = false; return undefined; }
+    const text = cleanLine(line);
+    if (lineTone !== undefined) st.tone = lineTone;
+    st.lastOutNonEmpty = text.length > 0;
+    return text.length > 0 ? { text, tone: st.tone } : undefined;
+  }
+
+  private takeTone(notes: readonly ToneNote[], lineEnd: number, rawLen: number, nonEmptyLine: boolean, commit: boolean): string | undefined {
+    const limit = Math.min(notes.length, MARKS);
+    let idx = this.noteIdx;
+    let tone: string | undefined;
+    while (idx < limit) {
+      const n = notes[idx]!;
+      if (n.at >= rawLen) break;
+      if (n.at >= lineEnd) break;
+      // A note landing on a newline skips blank lines until the next non-empty line, as markTones does.
+      if (!nonEmptyLine) break;
+      tone = n.note;
+      idx++;
+    }
+    if (commit) this.noteIdx = idx;
+    return tone;
+  }
+
+  private commitPending(): void {
+    if (!this.pending) return;
+    const p = this.committedTones.length;
+    for (const s of splitSentences(this.pending.text, true)) this.committed.push({ text: s, paragraph: p });
+    this.committedTones.push(this.pending.tone);
+    this.pending = undefined;
+  }
+
+  read(raw: string, notes: readonly ToneNote[], done: boolean): { list: Sentence[]; tones: (string | undefined)[] } {
+    const key = `${raw.length}:${notes.length}:${done ? 1 : 0}`;
+    if (key === this.lastKey) return this.cached;
+    // Defensive reset if a note was inserted before our cursor or text shrank.
+    if (raw.length < this.rawPos || (notes.length > this.seenNotes && notes.slice(this.seenNotes, MARKS).some((n) => n.at < this.rawPos))) {
+      this.reset();
+    }
+    this.seenNotes = Math.min(notes.length, MARKS);
+
+    // Commit every newly completed newline-terminated line once.
+    let nl: number;
+    while ((nl = raw.indexOf("\n", this.rawPos)) !== -1) {
+      const lineRaw = raw.slice(this.rawPos, nl);
+      const nonEmpty = (lineRaw.endsWith("\r") ? lineRaw.length - 1 : lineRaw.length) > 0;
+      const lineTone = this.takeTone(notes, nl, raw.length, nonEmpty, true);
+      const para = this.stepLine(lineRaw, lineTone, this.state);
+      if (para) {
+        this.commitPending();
+        this.pending = para;
+      }
+      this.rawPos = nl + 1;
+    }
+
+    // Evaluate only the trailing incomplete line without mutating committed state.
+    const tailRaw = raw.slice(this.rawPos);
+    const tailState: LineState = { ...this.state };
+    const tailNonEmpty = (tailRaw.endsWith("\r") ? tailRaw.length - 1 : tailRaw.length) > 0;
+    const tailTone = tailNonEmpty ? this.takeTone(notes, raw.length, raw.length, true, false) : undefined;
+    const tailPara = tailRaw.length > 0 ? this.stepLine(tailRaw, tailTone, tailState) : undefined;
+
+    const list = this.committed.slice();
+    const tones = this.committedTones.slice();
+    if (this.pending) {
+      const p = tones.length;
+      for (const s of splitSentences(this.pending.text, done || !!tailPara)) list.push({ text: s, paragraph: p });
+      tones.push(this.pending.tone);
+    }
+    if (tailPara) {
+      const p = tones.length;
+      for (const s of splitSentences(tailPara.text, done)) list.push({ text: s, paragraph: p });
+      tones.push(tailPara.tone);
+    }
+
+    this.lastKey = key;
+    this.cached = { list, tones };
+    return this.cached;
+  }
+}
 
 /**
  * Streams a message read aloud to `res`: the first sentence alone, then a
@@ -246,6 +385,7 @@ export async function readAloud(o: {
   try {
     let done = 0;
     const read = () => {
+      if (source.paragraphs) return source.paragraphs();
       const { text, tones } = unmarkTones(source.text(), source.tones());
       return { list: paragraphSentences(text, source.done()), tones };
     };

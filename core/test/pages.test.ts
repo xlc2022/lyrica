@@ -428,6 +428,14 @@ describe("deletion", () => {
     expect(row.fingerprint.toString("latin1")).not.toMatch(/coffee|oat|milk|take/);
     expect(JSON.parse(row.sources)).toEqual([a.entry]);
 
+    // Bracketed Markdown links and arrays stay in fingerprints while Lyrica citations are stripped.
+    const words = contentWords("Uses [PostgreSQL](https://postgresql.org) with ports [5432, 6432] per [t:abc] [e:abc#1] [p:infra] [general/t:xyz]");
+    expect(words).toContain("postgresql");
+    expect(words).toContain("5432");
+    expect(words).not.toContain("abc");
+    expect(words).not.toContain("infra");
+    expect(words).not.toContain("xyz");
+
     // Once the message is gone, the tombstone keeps neither its source nor its fingerprint.
     owner.general.forgetThread(a.thread, me, { keepMemories: true });
     expect(read()).toEqual({ sources: "[]", fingerprint: Buffer.alloc(0) });
