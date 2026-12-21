@@ -77,6 +77,23 @@ jobs:
           fi
           printf '%s\n' "$files" | head -50
           printf 'code=%s\nnix=%s\nhost=%s\nlocal=%s\n' "$code" "$nix" "$host" "$local" | tee -a "$GITHUB_OUTPUT"
+      - name: Check commit identities
+        if: github.event_name == 'pull_request'
+        run: |
+          # Reject personal emails in PR commits (AGENTS.md, "No personal names").
+          bad=0
+          while IFS=$'\t' read -r sha ae ce; do
+            for email in "$ae" "$ce"; do
+              case "$email" in
+                *@users.noreply.github.com|noreply@github.com|noreply@anthropic.com|lyrica@*) ;;
+                *)
+                  echo "::error::Commit $sha uses a non-noreply email ($email). Use a GitHub handle and *@users.noreply.github.com address."
+                  bad=1
+                  ;;
+              esac
+            done
+          done < <(git log --format=$'%H\t%ae\t%ce' HEAD^1..HEAD^2)
+          exit "$bad"
   # Unit tests and the e2e tests are separate jobs, side by side: together
   # they took 14.5 minutes on one runner, 9 of them Playwright. Each sets up
   # the same runner (apt, Node, npm ci), about a minute. The unit tests

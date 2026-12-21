@@ -133,9 +133,12 @@ reading them whole.
   version. Each database migrates in one transaction, with a test from
   the floor (the oldest schema a deployment still runs) and from every
   released schema since (DESIGN.md, Updates and self-editing).
-- **No personal names.** Docs, comments, prompts and test fixtures never
-  name the owner or another real person: say "the user" or "the operator",
-  and use a made-up name (Ada, Sam) in examples.
+- **No personal names.** Docs, comments, prompts, test fixtures, and git
+  commit metadata (`user.name`, `user.email`, `GIT_AUTHOR_*`, `GIT_COMMITTER_*`,
+  and `Co-Authored-By` trailers) never name the owner or another real person:
+  say "the user" or "the operator", use a made-up name (Ada, Sam) in examples,
+  and commit only with a GitHub handle and noreply address (such as
+  `*@users.noreply.github.com` or `noreply@anthropic.com`).
 - **Patterns stay linear on outside text.** A regex over text an outsider
   can shape (a fetched page, command output, a model's reply) runs on
   lyricad's one thread, so it must not rescan: no class that runs past the
