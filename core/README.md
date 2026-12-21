@@ -50,7 +50,7 @@ lyricad sets.
 | `setPassword` | An administrator sets the password of a different user, with the recovery copy of the key of that user in `self.db`. |
 | `setAdmin` | Administrators only. The last administrator cannot be demoted. |
 | `updateProfile` | The user or an administrator. |
-| `listUsers`, `openUserDb` | List the users, and open the database of a user. |
+| `listUsers`, `userDb` | List the users, and get the database of a user. One connection per user is shared until the user is locked or deleted; a caller never closes it. |
 
 **Links.** `link` joins two users of the same person (it checks the two
 passwords). `unlink` undoes it, and `linked` lists them. Links are in the

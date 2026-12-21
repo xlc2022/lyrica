@@ -409,6 +409,41 @@ describe.skipIf(!runnable)("the sandbox", () => {
     await removeWorktrees(boxes[1]!, worktrees[1]!);
   });
 
+  it("reads and edits files offline, in one run per read, whatever the thread's network", async () => {
+    // Every bwrap start is counted; pasta can't start at all, so a networked run fails and a file operation must not need one.
+    const runs = p("work", "bwrap-runs");
+    writeFileSync(p("bwrap-count"), `#!/bin/sh\necho run >> '${runs}'\nexec bwrap "$@"\n`);
+    chmodSync(p("bwrap-count"), 0o755);
+    const counted = () => (existsSync(runs) ? readFileSync(runs, "utf8").split("\n").filter(Boolean).length : 0);
+    const net = new Sandbox({ workdir: p("work"), grants: grants(), network: { ...OFF, internet: true }, self: [], bwrap: p("bwrap-count"), pasta: p("no-pasta"),
+      credentials: { forge: [{ name: "ada/home", account: { kind: "forgejo", host: "forge.lan", account: "ada", token: "forge-token" } }] } });
+    // As Pi's read calls them: check, type, read.
+    writeFileSync(p("rw", "net.txt"), "one\ntwo\n");
+    const read = net.ops().read;
+    const before = counted();
+    await read.access(p("rw", "net.txt"));
+    expect(await read.detectImageMimeType(p("rw", "net.txt"))).toBeNull();
+    expect((await read.readFile(p("rw", "net.txt"))).toString()).toBe("one\ntwo\n");
+    expect(counted() - before).toBe(1);
+    // A new call's read is fresh: the bytes were that call's alone.
+    writeFileSync(p("rw", "net.txt"), "one\ntwo\nthree\n");
+    expect((await net.ops().read.readFile(p("rw", "net.txt"))).toString()).toBe("one\ntwo\nthree\n");
+    // As Pi's edit calls them: check and read are one run, then the write.
+    const edit = net.ops().edit;
+    const start = counted();
+    await edit.access(p("rw", "net.txt"));
+    await edit.writeFile(p("rw", "net.txt"), (await edit.readFile(p("rw", "net.txt"))).toString().replace("three", "3"));
+    expect(counted() - start).toBe(2);
+    expect(readFileSync(p("rw", "net.txt"), "utf8")).toBe("one\ntwo\n3\n");
+    // The check still says why, and a link out of the grants still reads nothing.
+    await expect(net.ops().read.access(p("rw", "missing.txt"))).rejects.toThrow(/no such file yet/);
+    await expect(net.ops().read.access(p("rw", "abs-link"))).rejects.toThrow();
+    // A command still gets the thread's network, which can't start here.
+    await expect(net.ops().bash.exec("true", "/workspace", { onData: () => {} })).rejects.toThrow(/pasta/);
+    rmSync(runs, { force: true });
+    rmSync(p("rw", "net.txt"));
+  });
+
   it("can't write to a read-only grant", async () => {
     const r = await sh(`echo x > ${p("ro", "song.txt")}; touch ${p("ro", "new")}; rm ${p("ro", "song.txt")}`);
     expect(r.out).toContain("Read-only file system");
