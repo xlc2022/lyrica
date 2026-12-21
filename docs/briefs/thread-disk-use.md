@@ -174,4 +174,4 @@ Differences from the text above:
   and out of every sandbox's reach. A store from before the update starts
   to count its idle days at the first sweep.
 
-Open: the Nix sizes above, for the owner. Next: PR review.
+Merged as #1508. Open: the Nix sizes above, for the owner.

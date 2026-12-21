@@ -197,7 +197,7 @@ This is separate from child-thread repository inheritance.
 ## Project instructions (paste as is)
 
 Kept current by every PR that changes how Lyrica builds the harness
-(AGENTS.md). Every thread in the project reads these instructions, not
+(docs/workflow.md, "The handoff"). Every thread in the project reads these instructions, not
 only the project chat, so each line names who it is for. The text between the quote marks must stay under 5,000
 characters, the limit on project instructions.
 
@@ -437,7 +437,7 @@ restart the production project with this text.
 
 2026-12-04, Claude on the plan: Claude Code left the sandbox and the
 `claude` delegate role is gone; a Claude plan now supplies chat models
-(docs/briefs/claude-plan-model.md). To confer with Claude, Lyrica delegates to
+(docs/models.md, "Claude on the user's plan"). To confer with Claude, Lyrica delegates to
 a step whose model is Claude, which runs on that plan. The block above's
 Claude paragraph changed to match, and setup step 4 and the Claude's side
 section now sign in a Claude plan under Models instead of saving a
@@ -455,7 +455,7 @@ docs/workflow.md and "Claude's side".
 filled the shared disk. A build thread removes its regenerable artifacts
 and clean, merged worktree before it reports. GitHub deletes the remote
 branch; the thread uses `gh pr merge <number> --merge` without a branch
-deletion flag. See [close-out steps](../workflow.md#lyricas-project).
+deletion flag. See [close-out steps](../workflow.md#clean-up-after-a-merge).
 
 2026-12-15, the limit: project instructions hold 5,000 characters, up
 from 4,000 (the owner), and the project section's budget grew by 1,000
