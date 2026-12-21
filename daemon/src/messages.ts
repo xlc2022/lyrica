@@ -1,5 +1,5 @@
 import { callArgs, FROM_PARENT, unmarked, LYRICA_REACTS, ROOT_TOOL, SECRET_TOOL, ROUTINE, WAKEUP, WATCHING, type Reaction as StoredReaction } from "@lyrica/core";
-import { type ChecksResult, CHECKS_NOTICE, DELEGATE_MESSAGE, EMPTY_REPLY_NOTICE, INTERRUPTED_NOTICE, TURN_TOOL_NOTICE, OPENING, PAID_FALLBACK, type PaidFallback, USER_MESSAGE, WORDS_ONLY } from "@lyrica/extension";
+import { type ChecksResult, CHECKS_NOTICE, DELEGATE_MESSAGE, EMPTY_REPLY_NOTICE, INTERRUPTED_NOTICE, TURN_TOOL_NOTICE, OPENING, PAID_FALLBACK, type PaidFallback, USER_MESSAGE, saysWordsOnly } from "@lyrica/extension";
 import type { Message, MessagePart, Pool, Reaction, RootStep, ThreadRef, Told } from "./api.ts";
 
 // Stored Pi entries as the web UI shows them, and the memory markers that both
@@ -132,7 +132,7 @@ function pagesIn(ids: string[], text: string): number {
 const recallMarker = (ids: string[], text: string): Marker[] => {
   if (!ids.length) return [];
   const pages = pagesIn(ids, text);
-  return [{ type: "recall", ids, ...(pages ? { pages } : {}), ...(text.includes(WORDS_ONLY) ? { words: true as const } : {}) }];
+  return [{ type: "recall", ids, ...(pages ? { pages } : {}), ...(saysWordsOnly(text) ? { words: true as const } : {}) }];
 };
 
 /** The memory markers a finished tool call makes: lines saved, memories found or read. */

@@ -2361,12 +2361,9 @@ export function apiRoutes(d: Lyricad): Route[] {
       if (!shownPools(display(d, user.id)).includes(pool)) throw new HttpError(404, "no such memory");
       if (!q) return { lines: [], threads: [], wordsOnly: false };
       const areas = [r.query.get("project") || null];
-      // By meaning too, when the pool's Embeddings model answers in a few seconds; Private's is a local one.
-      let vector: { model: string; values: Float32Array } | undefined;
-      try {
-        const { model, vectors } = await d.services!.models.embed({ userId: user.id, pool, localOnly: pool === "private" }, [q], { query: true, timeoutMs: 8_000 });
-        if (vectors[0]) vector = { model, values: vectors[0] };
-      } catch { /* searched by words only, and the page says so */ }
+      // By meaning too, when the model the pool's vectors were made with answers in a few seconds; Private's is a local
+      // one. Without it, searched by words only, and the page says so.
+      const vector = (await d.services!.models.queryVectors({ userId: user.id, pool, localOnly: pool === "private" }, q, [pool], { timeoutMs: 8_000 }))[pool];
       return owner(d, user, (o) => {
         const store = o[pool];
         const hits = store.search(q, { kinds: ["line", "entry"], areas, limit: 40, ...(vector ? { vector } : {}) });
@@ -3804,7 +3801,7 @@ async function rewind(d: Lyricad, user: User, r: Request, req: Api.RewindRequest
 
 /**
  * Deletes a thread with its subagents' threads, and with `children` its child threads (kept as threads of their own
- * otherwise): stops their work, drops their messages and memories (all but the notes with `keepMemories`) and their files.
+ * otherwise): stops their work, drops their messages and memories (all but the lines and pages with `keepMemories`) and their files.
  * GET …/deleting says which step it is on, and a second delete of a thread on its way out is refused.
  */
 async function deleteThread(d: Lyricad, user: User, pool: Pool, threadId: string, opts: { children: boolean; keepMemories: boolean }): Promise<void> {

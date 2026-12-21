@@ -58,7 +58,7 @@ export class Embedder {
    */
   async pool(userId: string, pool: Pool): Promise<number> {
     const ctx = { userId, pool, localOnly: pool === "private" };
-    const found = this.o.models.embeddingModel(ctx, { evenIfDown: true });
+    const found = this.o.models.indexModel(userId, pool);
     if (!found) return 0;
     const { model, offeringId, local } = found;
     const keepOut = local ? [] : this.o.models.localOnlyThreads(userId);

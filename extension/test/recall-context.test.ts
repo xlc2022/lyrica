@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { scopeOf } from "@lyrica/core";
 import { memorySections } from "../src/index.ts";
-import { formatHit, inContext, localOnlyWords, search, WORDS_ONLY } from "../src/memory.ts";
+import { formatHit, inContext, localOnlyWords, saysWordsOnly, search, WORDS_ONLY, wordsOnlyNote } from "../src/memory.ts";
 import { lineOn } from "../../core/test/helpers.ts";
 import { withMemory } from "./helpers.ts";
 
@@ -86,5 +86,30 @@ describe("automatic recall", () => {
     expect(JSON.stringify(got)).not.toMatch(/otter/i);
     // Not local-only: the project is listed for threads outside it.
     expect((await memorySections(view, "otter", { threadId, user: { id: m.user.id, profile: m.user.profile }, recall: false })).pageIndex).toMatch(/Otter sanctuary": Plans for the otter sanctuary/);
+  });
+
+  it("in a private thread, says general memory was searched by words only when its model can't be used there", async () => {
+    const m = await withMemory();
+    const { view, threadId } = m.thread("private");
+    const general = m.memory.openThreadView(m.user.id, "general");
+    try {
+      const old = general.own.createThread({ interface: "cli", title: "Coast" }).id;
+      lineOn(general.own, "The coast", "The lighthouse is red and white", { thread: old });
+      const asked: string[][] = [];
+      // As Models.queryVectors answers when General's model is a cloud one: a vector for the private pool alone.
+      const embed = async (_text: string, pools: readonly ("general" | "private")[]) => { asked.push([...pools]); return { private: { model: "m", values: Float32Array.from([1, 0]) } }; };
+      const got = await memorySections(view, "the lighthouse", { threadId, user: { id: m.user.id, profile: m.user.profile }, recall: true, embed });
+      expect(asked).toEqual([["private", "general"]]);
+      const note = wordsOnlyNote(["general"], ["private", "general"]);
+      expect(note).toMatch(/^\(General memory was searched by words only:/);
+      expect(got.recall).toContain("The lighthouse is red and white");
+      expect(got.recall!.endsWith(note)).toBe(true);
+      expect(got.recall).not.toContain(WORDS_ONLY);
+      // The recall marker counts it as a search by words only, as the full note.
+      expect(saysWordsOnly(got.recall!) && saysWordsOnly(WORDS_ONLY)).toBe(true);
+      expect(saysWordsOnly("The lighthouse is red")).toBe(false);
+    } finally {
+      general.close();
+    }
   });
 });

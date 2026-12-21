@@ -631,9 +631,9 @@ describe("the memory browser", () => {
     expect(there.lines.map((h) => h.page)).toEqual([main]);
     expect(there.threads).toEqual([]);
     // Private's query goes to a local model only, and a pool the display hides is refused.
-    const embed = vi.spyOn(d.services!.models, "embed").mockRejectedValue(new Error("no model"));
+    const embed = vi.spyOn(d.services!.models, "queryVectors");
     expect((await ada.get<MemoryFind>(`${m}/find?q=quince&pool=private`)).body.wordsOnly).toBe(true);
-    expect(embed.mock.calls.map(([ctx]) => [ctx.pool, ctx.localOnly])).toEqual([["private", true]]);
+    expect(embed.mock.calls.map(([ctx, , pools]) => [ctx.pool, ctx.localOnly, pools])).toEqual([["private", true, ["private"]]]);
     embed.mockRestore();
     await ada.patch(`/api/u/${rt.ada.id}/me/display`, { showPrivate: false });
     expect((await ada.get(`${m}/find?q=quince&pool=private`)).status).toBe(404);
