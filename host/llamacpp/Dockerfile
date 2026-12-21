@@ -11,8 +11,8 @@ ARG RUNTIME=nvidia/cuda:12.8.1-runtime-ubuntu24.04@sha256:ebef3c171eeef0298e4eb2
 
 FROM ${DEVEL} AS build
 # The tag compose.nvidia.yaml's image is built from, and its commit.
-ARG TAG=b12973
-ARG COMMIT=59b716523f1ba73be12a9f0f51eb4c072b7fa523
+ARG TAG=b13559
+ARG COMMIT=6a72ead8115d17ffe8d37bd32d49cd1135548f96
 # The host's GPUs' compute capabilities, as install.sh found them (e.g. 70-real).
 ARG CUDA_ARCHS
 RUN apt-get update && apt-get install -y --no-install-recommends gcc-14 g++-14 cmake git ca-certificates libssl-dev && rm -rf /var/lib/apt/lists/*

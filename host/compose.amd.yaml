@@ -13,7 +13,7 @@ x-server: &server
 services:
   llamacpp:
     <<: *server
-    image: ghcr.io/ggml-org/llama.cpp:server-rocm-b12973@sha256:32356e0f98fa0a6112469c791a98973a80ea97c72bc79f672f49bd4673390ad3
+    image: ghcr.io/ggml-org/llama.cpp:server-rocm-b13559@sha256:1bbbb57f2ef1859f6a008610ad76ebcda46588fbdd62972ddd2a6f913a03a611
     # --no-slots: no GET /slots, which would show what's being generated. POST /slots/<id>?action=erase stays (a
     # client's forget; on with slot-save-path in the preset, host/README.md).
     command: [--models-preset, /serving/llamacpp.ini, --no-models-autoload, --models-max, "0", --models-memory-margin, "1", --no-slots, --host, 0.0.0.0, --port, "8080"]
@@ -28,7 +28,7 @@ services:
     build:
       context: vllm
       args:
-        IMAGE: rocm/vllm:rocm10.1.0_ubuntu24.04_py3.14-pytorch_2.13.0_vllm-0.29.0@sha256:e0ea9a10b729573ea8598bdc073bda0ea382fe1037eec7c0761b6fa7f46baaf4
+        IMAGE: rocm/vllm:rocm10.2.0_ubuntu24.04_py3.14-pytorch_2.14.0_vllm-0.32.0@sha256:380efeed0d5fa65fc044253adc1ce53a04907d1202b30fb36e175370ee39a003
     image: lyrica-host-vllm:rocm
     entrypoint: [python3, /lyrica/supervisor.py]
     init: true # reaps what vLLM's engine processes leave behind
