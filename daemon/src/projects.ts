@@ -1,5 +1,5 @@
 import { STARTS_MAX } from "./api.ts";
-import { checkLoras, INSTRUCTIONS_LIMIT, type ModelRef, type Pool, type ThinkingLevel, type ThreadLoras, type Users } from "@lyrica/core";
+import { checkLoras, INSTRUCTIONS_LIMIT, type ModelRef, type Pool, type ThinkingLevel, type ThreadLoras, type Users, type UserDb } from "@lyrica/core";
 
 // What a user sets about threads and projects that isn't conversation: thread
 // pins, and each project's settings (paused, the model, thinking and Fallback its new
@@ -127,12 +127,7 @@ export class Projects {
     });
   }
 
-  private db<T>(userId: string, fn: (db: ReturnType<Users["openUserDb"]>) => T): T {
-    const db = this.users.openUserDb(userId);
-    try {
-      return fn(db);
-    } finally {
-      db.close();
-    }
+  private db<T>(userId: string, fn: (db: UserDb) => T): T {
+    return fn(this.users.userDb(userId));
   }
 }

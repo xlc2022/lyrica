@@ -1,7 +1,7 @@
 // Reading and rewriting the references in one database's lists: presets,
 // thread choices and saved workflows.
 
-import type { Db } from "../db.ts";
+import type { Borrowed } from "../db.ts";
 import type { Column, ModelRef, Pool, Task } from "../types.ts";
 
 /** A preset's (or a column's) entry for a task: an ordered list, or another task's list. */
@@ -19,10 +19,10 @@ const UUID_G = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/g;
 
 export const isList = (e: Entry | undefined): e is ModelRef[] => Array.isArray(e);
 
-const hasTable = (db: Db, name: string) => !!db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?").get(name);
+const hasTable = (db: Borrowed, name: string) => !!db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?").get(name);
 
 /** Every offering ID a database's lists name, with where. Saved workflows may name models by offering ID. */
-export function collectRefs(db: Db): Map<string, Use[]> {
+export function collectRefs(db: Borrowed): Map<string, Use[]> {
   const out = new Map<string, Use[]>();
   const add = (id: string, use: Use) => out.set(id, [...(out.get(id) ?? []), use]);
   if (hasTable(db, "model_presets")) {
@@ -61,7 +61,7 @@ function mapList(list: ModelRef[], map: Map<string, string | null>, touched: (fr
 }
 
 /** Saved settings follow a model to its replacement (which keeps its own if it has some); a removed model's go. */
-export function moveSettings(db: Db, map: Map<string, string | null>): void {
+export function moveSettings(db: Borrowed, map: Map<string, string | null>): void {
   if (!hasTable(db, "offering_settings")) return;
   for (const [from, to] of map) {
     if (!db.prepare("SELECT 1 FROM offering_settings WHERE offering = ?").get(from)) continue;
@@ -76,7 +76,7 @@ export function moveSettings(db: Db, map: Map<string, string | null>): void {
  * entries, thread choices and saved workflows. A list left empty is
  * cleared. Returns the lines for the user's notice.
  */
-export function rewrite(db: Db, map: Map<string, string | null>, oldLabel: (id: string) => string, newLabel: (id: string) => string | undefined): string[] {
+export function rewrite(db: Borrowed, map: Map<string, string | null>, oldLabel: (id: string) => string, newLabel: (id: string) => string | undefined): string[] {
   const places = new Map<string, Set<string>>();
   const threads = new Map<string, Set<string>>();
   const note = (into: Map<string, Set<string>>, from: string, where: string) => into.set(from, (into.get(from) ?? new Set()).add(where));

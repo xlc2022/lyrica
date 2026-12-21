@@ -1139,9 +1139,8 @@ describe("worktrees of threads with a repository", () => {
     s.d.services!.children.limits.concurrency = 1;
     s.d.services!.children.resume(s.rt.ada.id);
     await expect.poll(() => s.model.requests.filter(isChild).map(said).join("\n"), TURN).toContain("Build Merge.");
-    const db = s.d.services!.users.openUserDb(s.rt.ada.id);
-    try { expect(db.prepare("SELECT queued FROM child_threads WHERE thread = ?").get(a)).toEqual({ queued: 1 }); }
-    finally { db.close(); }
+    const db = s.d.services!.users.userDb(s.rt.ada.id);
+    expect(db.prepare("SELECT queued FROM child_threads WHERE thread = ?").get(a)).toEqual({ queued: 1 });
     // Reopening a base thread is allowed with another open.
     expect((await s.ada.post(`${s.childPath(a)}/reopen`)).status).toBe(200);
   });

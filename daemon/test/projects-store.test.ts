@@ -10,9 +10,8 @@ async function setup() {
   const user = await users.createUser("ada", "pw", profile("Ada"), { admin: true });
   await users.authenticate("ada", "pw");
   const view = new Memory(keyring, users).openThreadView(user.id, "general");
-  const db = users.openUserDb(user.id);
-  return { keyring, users, user, view, projects: new Projects(users), ws: new WorkspaceSettings(db, () => ({ general: [], private: [] })),
-    close: () => { view.close(); db.close(); keyring.self().close(); } };
+  return { keyring, users, user, view, projects: new Projects(users), ws: new WorkspaceSettings(() => users.userDb(user.id), () => ({ general: [], private: [] })),
+    close: () => { view.close(); keyring.lockUser(user.id); keyring.self().close(); } };
 }
 
 describe("project welcome encrypted state", () => {
