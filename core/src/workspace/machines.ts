@@ -533,6 +533,73 @@ export function removedFolders(command: string): string[] {
 }
 
 /**
+ * Folders that a build, a test run or an install writes and makes again:
+ * deleting one loses nothing the thread can't regenerate, once the sandbox
+ * shows it is git-ignored output in the thread's own folder (`regenerable`).
+ */
+export const BUILD_OUTPUTS: ReadonlySet<string> = new Set([
+  "node_modules", "dist", "build", "out", "target", "coverage", "test-results", "playwright-report", "blob-report",
+  ".next", ".nuxt", ".svelte-kit", ".turbo", ".vite", ".parcel-cache",
+  "__pycache__", ".pytest_cache", ".mypy_cache", ".ruff_cache", ".tox", ".venv",
+]);
+
+/**
+ * The folders a sandbox line deletes when its only suspect commands are
+ * `rm -r` of build output (`BUILD_OUTPUTS`, by name), as written against
+ * any `cd` before them; undefined when anything else on the line is
+ * suspect, or the folders can't be told for sure. Each `rm` is plain (no
+ * wrapper, path or assignment in front), names its folders in full (no
+ * variable, glob, `~` or brace), and comes before any other work on the
+ * line, so nothing the line runs first can change what it deletes between
+ * the check and the delete. A line that moves keeps to `cd` or `pushd` to
+ * a written folder joined to the rest by `&&` alone (a failed `cd`
+ * stops it), with no `popd`, `CDPATH`, subshell, group, substitution,
+ * pipe, background job or here document.
+ */
+export function generatedRemovals(command: string): string[] | undefined {
+  if (command.includes("CDPATH")) return undefined;
+  const rules = SUSPECT_COMMANDS.filter((s) => s.everywhere);
+  const out: string[] = [];
+  let cwd = ".";
+  let moves = false;
+  let worked = false;
+  for (const parsed of simpleCommands(command)) {
+    const words = unwrapped(parsed);
+    if (!words.length) continue;
+    if (words[0] === "popd") return undefined;
+    if (words[0] === "cd" || words[0] === "pushd") {
+      const to = args(words)[0];
+      if (parsed[0] !== words[0] || to === undefined || to === "-" || UNRESOLVED.test(to)) return undefined;
+      cwd = to.startsWith("/") ? to : posix.join(cwd, to);
+      moves = true;
+      continue;
+    }
+    if (!rules.some((s) => s.test(words))) { worked = true; continue; }
+    if (parsed[0] !== "rm" || worked) return undefined;
+    let opts = true;
+    let recursive = false;
+    const targets: string[] = [];
+    for (let i = 1; i < words.length; i++) {
+      const w = words[i]!;
+      // A redirection (`2>`, `>/dev/null`) is the shell's, not a folder; on its own, so is the file after it.
+      if (/^(?:\d*|&)[<>]/.test(w)) { if (/^(?:\d*|&)[<>]+$/.test(w)) i++; continue; }
+      if (opts && w === "--") { opts = false; continue; }
+      if (opts && w.startsWith("-") && w !== "-") { if (w === "--recursive" || (!w.startsWith("--") && /[rR]/.test(w))) recursive = true; continue; }
+      targets.push(w);
+    }
+    if (!recursive || !targets.length) return undefined;
+    for (const t of targets) {
+      if (UNRESOLVED.test(t) || t.includes(OPEN) || !BUILD_OUTPUTS.has(posix.basename(t))) return undefined;
+      out.push(t.startsWith("/") ? t : posix.join(cwd, t));
+    }
+  }
+  if (!out.length) return undefined;
+  // A `cd` that fails must stop the line, so after one every step is joined by `&&` alone.
+  if (moves && /[(){}`&<;|\n]/.test(command.replaceAll("&&", "").replaceAll(">&", "").replaceAll("&>", ""))) return undefined;
+  return out;
+}
+
+/**
  * The files a command plainly writes before it runs: the targets of its `>`
  * and `>>` redirections and of `tee`. A name made from a variable or a
  * substitution, or under /dev, isn't known, so it isn't listed; nor is a

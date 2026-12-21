@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fauxAssistantMessage, fauxProvider, fauxToolCall } from "@earendil-works/pi-ai";
@@ -46,6 +46,8 @@ function fakeTarget(files: Map<string, string>, commands: string[], machine?: st
       if (command === "long-build") { onRaw?.(Buffer.from("x\n".repeat(5000))); onData(Buffer.from("x\n[… 9998 bytes of output left out …]\nx\n")); return { exitCode: 0 }; }
       // A save before git throws work away is kept apart from the agent's commands, and answers as a save that happened.
       if (command.includes("refs/lyrica/saved")) { saveRuns.push(command); onData(Buffer.from("SAVED:refs/lyrica/saved/20261112T000000Z-abc1234\n")); return { exitCode: 0 }; }
+      // The check that a deleted folder is build output finds nothing here, so the delete asks as before.
+      if (command.startsWith("regenerable() (")) return { exitCode: 0 };
       // A test run that reads a file: it prints the file as it is when the command runs.
       if (command.startsWith("cat ")) { commands.push(command); onData(Buffer.from(files.get(`/workspace/${command.slice(4)}`) ?? "")); return { exitCode: 0 }; }
       timeouts.push(timeout); commands.push(machine ? `${machine}: ${command}` : command); onData(Buffer.from("ran\n")); return { exitCode: 0 };
@@ -1231,6 +1233,26 @@ describe("suspect commands in the sandbox", () => {
     expect(asked).toEqual([]);
     expect(readFileSync(join(d, "a.txt"), "utf8")).toBe("one\n");
     expect(git(d, "show", `${saved(d)[0]}:a.txt`)).toBe("changed");
+  });
+  it("delete the thread's own build output without asking, and ask for anything else", async () => {
+    const d = repo();
+    writeFileSync(join(d, ".gitignore"), "node_modules/\ndist/\n");
+    mkdirSync(join(d, "node_modules", "x"), { recursive: true });
+    mkdirSync(join(d, "dist"));
+    mkdirSync(join(d, "build"));
+    writeFileSync(join(d, "build", "tracked.sh"), "echo\n");
+    git(d, "add", ".");
+    git(d, "commit", "-q", "-m", "build script");
+    // The thread's folder, as the sandbox's worktree root names it.
+    const sandbox = { ...localTarget(d), worktreeRoot: async () => d };
+    const ran = await run("auto", [fauxToolCall("bash", { command: "rm -rf node_modules dist && npm ci" })], { sandbox, approve: yes });
+    expect(asked).toEqual([]);
+    expect(ran.results[0]).not.toContain("declined");
+    expect(existsSync(join(d, "node_modules"))).toBe(false);
+    // A folder git tracks is source, whatever its name: it asks with the warning.
+    await run("auto", [fauxToolCall("bash", { command: "rm -rf build" })], { sandbox, approve: async (r) => { asked.push({ warning: r.warning }); return false; } });
+    expect(asked).toEqual([{ warning: "This deletes a folder and everything in it." }]);
+    expect(existsSync(join(d, "build", "tracked.sh"))).toBe(true);
   });
   it("leave the machine-only rules to machines, and refuse a denied one", async () => {
     const quiet = await run("auto", [fauxToolCall("bash", { command: "sudo reboot" })], { approve: yes });
