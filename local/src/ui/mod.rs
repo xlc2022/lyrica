@@ -32,7 +32,40 @@ use crate::theme;
 use crate::tls::Identity;
 use widgets as w;
 
-const RETENTION: &str = "After you delete a chat, vLLM keeps its text in memory until the model unloads.";
+/// How long Lock and Quit wait for the hosts to forget, all of them together.
+const FORGET_FOR: Duration = Duration::from_secs(3);
+
+/// Stops `tasks` and waits until each has let go of its connection and the
+/// store, then runs `forgets` side by side, all within `deadline`.
+async fn teardown<F>(tasks: Vec<tokio::task::JoinHandle<()>>, forgets: impl IntoIterator<Item = F>, deadline: Duration)
+where
+    F: std::future::Future<Output = anyhow::Result<()>>,
+{
+    let stop = Instant::now();
+    for t in &tasks {
+        t.abort();
+    }
+    for t in tasks {
+        let _ = tokio::time::timeout(deadline.saturating_sub(stop.elapsed()), t).await;
+    }
+    let _ = tokio::time::timeout(deadline, futures::future::join_all(forgets)).await;
+}
+
+/// The engine's name when it keeps a chat's text after Delete (host/API.md,
+/// "Forget"): vLLM and Maya have no way to erase their prefix cache.
+fn keeps_text(m: &Value) -> Option<&'static str> {
+    if m["engine"] == "maya" {
+        Some("Maya")
+    } else if m["server"] == "vllm" {
+        Some("vLLM")
+    } else {
+        None
+    }
+}
+
+fn retention(engine: &str) -> String {
+    format!("After you delete a chat, {engine} keeps its text in memory until the model unloads.")
+}
 
 /// Work that finished off the window's thread.
 pub enum Msg {
@@ -113,6 +146,14 @@ struct Gate {
     busy: bool,
     wrong: u32,
     wait_until: Option<Instant>,
+}
+
+impl Drop for Gate {
+    fn drop(&mut self) {
+        use zeroize::Zeroize;
+        self.pass.zeroize();
+        self.repeat.zeroize();
+    }
 }
 
 pub struct App {
@@ -244,8 +285,11 @@ impl Session {
                 let id = m["id"].as_str().unwrap_or("").to_string();
                 out.push(Choice {
                     label: model_label(m, &id),
-                    // A host's forget erases llama.cpp slots; vLLM's prefix cache has no erase (host/API.md, "Forget").
-                    tip: if m["server"] == "vllm" { format!("{id}\n{RETENTION}") } else { id.clone() },
+                    // A host's forget erases llama.cpp slots; vLLM's and Maya's prefix caches have no erase (host/API.md, "Forget").
+                    tip: match keeps_text(m) {
+                        Some(e) => format!("{id}\n{}", retention(e)),
+                        None => id.clone(),
+                    },
                     r: ModelRef { host: fp.clone(), model: id },
                     host: h.host.pin.name.clone(),
                 });
@@ -282,8 +326,8 @@ impl Session {
 
     /// A keyboard selection can skip the tooltip.
     fn retention_notice(&self, ui: &mut Ui, current: Option<&ModelRef>) {
-        if current.and_then(|r| self.model_entry(r)).is_some_and(|m| m["server"] == "vllm") {
-            ui.label(w::muted(ui, RETENTION));
+        if let Some(e) = current.and_then(|r| self.model_entry(r)).and_then(keeps_text) {
+            ui.label(w::muted(ui, retention(e)));
         }
     }
 
@@ -343,7 +387,7 @@ impl App {
     fn open(&mut self, create: bool) {
         let folder = self.folder.clone();
         let pass = zeroize::Zeroizing::new(std::mem::take(&mut self.gate.pass));
-        self.gate.repeat.clear();
+        zeroize::Zeroize::zeroize(&mut self.gate.repeat);
         self.gate.busy = true;
         self.gate.error = None;
         let waker = self.waker.clone();
@@ -404,19 +448,21 @@ impl App {
         ctx.request_repaint();
     }
 
-    /// Closes the store: asks each host to forget, drops the key and every
-    /// decrypted picture the window holds.
+    /// Closes the store. Everything that could still reach a host or the
+    /// store stops first (chat replies, Images, Translate), so nothing new
+    /// lands on a host after it forgets; then every host is asked to
+    /// forget at once, under one deadline; then the key and every
+    /// decrypted picture the window holds go.
     pub fn lock(&mut self, ctx: &egui::Context) {
-        if let Some(s) = self.session.take() {
-            for h in s.hosts.values() {
-                let host = h.host.clone();
-                let _ = self.rt.block_on(async move { tokio::time::timeout(Duration::from_secs(3), host.forget()).await });
-            }
-            for c in s.chats.values() {
-                if let Some(live) = &c.live {
-                    live.task.abort();
-                }
-            }
+        if let Some(mut s) = self.session.take() {
+            let mut tasks: Vec<tokio::task::JoinHandle<()>> = s.chats.values_mut().filter_map(|c| c.live.take().map(|l| l.task)).collect();
+            tasks.extend(s.images.task.take());
+            tasks.extend(s.translate.task.take());
+            s.store.close();
+            crate::tools::forget_scans();
+            let hosts: Vec<Host> = s.hosts.values().map(|h| h.host.clone()).collect();
+            drop(s);
+            self.rt.block_on(teardown(tasks, hosts.into_iter().map(|h| async move { h.forget().await.map(|_| ()) }), FORGET_FOR));
         }
         viewer::forget(ctx);
     }
@@ -738,5 +784,59 @@ impl eframe::App for App {
     fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
         let ctx = self.waker.ctx.clone();
         self.lock(&ctx);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::Mutex;
+
+    /// Lock: every reply, Images and Translate job has stopped (and let go
+    /// of its connection) before any host is asked to forget, and the hosts
+    /// are asked side by side, so three that don't answer cost one deadline.
+    #[tokio::test]
+    async fn lock_stops_the_work_before_the_hosts_forget_together() {
+        struct Gone(&'static str, Arc<Mutex<Vec<String>>>);
+        impl Drop for Gone {
+            fn drop(&mut self) {
+                self.1.lock().unwrap().push(format!("stopped {}", self.0));
+            }
+        }
+        let log = Arc::new(Mutex::new(Vec::new()));
+        let tasks: Vec<_> = ["chat", "images", "translate"]
+            .into_iter()
+            .map(|n| {
+                let g = Gone(n, log.clone());
+                tokio::spawn(async move {
+                    let _g = g;
+                    std::future::pending::<()>().await;
+                })
+            })
+            .collect();
+        tokio::task::yield_now().await;
+        let forgets = (0..3).map(|i| {
+            let log = log.clone();
+            async move {
+                log.lock().unwrap().push(format!("forget {i}"));
+                // A host that doesn't answer.
+                std::future::pending::<anyhow::Result<()>>().await
+            }
+        });
+        let t = Instant::now();
+        teardown(tasks, forgets, Duration::from_millis(300)).await;
+        assert!(t.elapsed() < Duration::from_millis(900), "one deadline for all hosts: {:?}", t.elapsed());
+        let log = log.lock().unwrap();
+        assert_eq!(log.len(), 6, "{log:?}");
+        assert!(log[..3].iter().all(|l| l.starts_with("stopped")), "{log:?}");
+        assert!(log[3..].iter().all(|l| l.starts_with("forget")), "{log:?}");
+    }
+
+    #[test]
+    fn maya_and_vllm_models_carry_the_retention_notice() {
+        let m = |v: Value| keeps_text(&v);
+        assert_eq!(m(serde_json::json!({ "server": "vllm" })), Some("vLLM"));
+        assert_eq!(m(serde_json::json!({ "server": "llamacpp", "engine": "maya" })), Some("Maya"));
+        assert_eq!(m(serde_json::json!({ "server": "llamacpp" })), None);
     }
 }

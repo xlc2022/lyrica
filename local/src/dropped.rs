@@ -57,10 +57,12 @@ pub fn read(path: &str) -> Result<Vec<(String, Vec<u8>)>> {
         bail!("{why}");
     }
     let fd = open_unlinked(CWD, &real, ResolveFlags::empty())?;
+    // /tmp is shared by every account: only the user's own files from there.
+    let only_mine = real.starts_with("/tmp").then(|| rustix::process::getuid().as_raw());
     let name = real.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
     let mut out = Vec::new();
     let mut total = 0u64;
-    walk(fd, &name, &mut out, &mut total)?;
+    walk(fd, &name, &mut out, &mut total, only_mine)?;
     Ok(out)
 }
 
@@ -72,8 +74,11 @@ fn open_unlinked<P: rustix::path::Arg>(dir: impl AsFd, path: P, extra: ResolveFl
     Ok(openat2(dir, path, flags, Mode::empty(), resolve)?)
 }
 
-fn walk(fd: OwnedFd, name: &str, out: &mut Vec<(String, Vec<u8>)>, total: &mut u64) -> Result<()> {
+fn walk(fd: OwnedFd, name: &str, out: &mut Vec<(String, Vec<u8>)>, total: &mut u64, only_mine: Option<u32>) -> Result<()> {
     let st = fstat(&fd)?;
+    if only_mine.is_some_and(|uid| st.st_uid != uid) {
+        bail!("Only your own files in /tmp can be dropped.");
+    }
     match FileType::from_raw_mode(st.st_mode) {
         FileType::Directory => {
             let mut names: Vec<CString> = Vec::new();
@@ -91,7 +96,7 @@ fn walk(fd: OwnedFd, name: &str, out: &mut Vec<(String, Vec<u8>)>, total: &mut u
                     Err(e) if e.raw_os_error() == Some(rustix::io::Errno::LOOP.raw_os_error()) => continue,
                     Err(e) => return Err(e.into()),
                 };
-                walk(child, &format!("{name}/{}", n.to_string_lossy()), out, total)?;
+                walk(child, &format!("{name}/{}", n.to_string_lossy()), out, total, only_mine)?;
             }
         }
         FileType::RegularFile => {

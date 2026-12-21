@@ -58,6 +58,11 @@ const SCAN_FOR: Duration = Duration::from_secs(15 * 60);
 type Scan = (String, String, u64, std::time::Instant);
 static SCANS: std::sync::LazyLock<std::sync::Mutex<HashMap<String, Scan>>> = std::sync::LazyLock::new(Default::default);
 
+/// Drops every reading on Lock: they name the store's pictures.
+pub fn forget_scans() {
+    SCANS.lock().unwrap_or_else(|p| p.into_inner()).clear();
+}
+
 pub fn mime(path: &str) -> &'static str {
     match path.rsplit_once('.').map(|(_, e)| e.to_ascii_lowercase()).as_deref() {
         Some("png") => "image/png",
