@@ -7,7 +7,7 @@ use egui::{Align, Layout, RichText, ScrollArea, Ui, vec2};
 use serde_json::{Value, json};
 
 use super::{Session, Waker, widgets as w};
-use crate::host::{Delta, Host, HostError};
+use crate::host::{Host, HostError};
 use crate::state::task_name;
 use crate::theme;
 
@@ -72,17 +72,14 @@ pub fn handle(s: &mut Session, m: Msg) {
     }
 }
 
-/// One answer from a text model, gathered from its stream.
-async fn ask(host: &Host, model: &str, messages: Value) -> anyhow::Result<String> {
-    let mut out = String::new();
-    host.chat(json!({ "model": model, "messages": messages }), &token(), |d| {
-        if let Delta::Text(t) = d {
-            out.push_str(&t);
-        }
-    })
-    .await?;
-    Ok(out)
+/// One answer from a text model, without its thinking, with the user's
+/// refusal ablation for the model (agent::answer).
+async fn ask(model: &Model, messages: Value) -> anyhow::Result<String> {
+    crate::agent::answer(&model.0, &model.1, messages, &model.2, &token()).await
 }
+
+/// A model to ask: its host, ID and how it is asked.
+type Model = (Host, String, crate::agent::Plain);
 
 fn token() -> String {
     let mut b = [0u8; 16];
@@ -101,14 +98,14 @@ pub fn parse_translations(answer: &str) -> Vec<(u64, String)> {
     v.as_array().into_iter().flatten().filter_map(|x| Some((x["line"].as_u64()?, x["to"].as_str()?.to_string()))).collect()
 }
 
-async fn translate_lines(host: &Host, model: &str, lines: &[Line], language: &str, latin: bool) -> anyhow::Result<Vec<(u64, String)>> {
+async fn translate_lines(model: &Model, lines: &[Line], language: &str, latin: bool) -> anyhow::Result<Vec<(u64, String)>> {
     let numbered: String = lines.iter().map(|l| format!("{}. {}\n", l.line, l.text)).collect();
     let mut rule = format!("Translate each numbered line into {language}. Keep each short enough for its speech balloon.");
     if latin {
         rule.push_str(" Use only Latin letters: romanise names.");
     }
     rule.push_str(" Answer only JSON: [{\"line\": 1, \"to\": \"…\"}], one entry per line.");
-    let answer = ask(host, model, json!([{ "role": "system", "content": rule }, { "role": "user", "content": numbered }])).await?;
+    let answer = ask(model, json!([{ "role": "system", "content": rule }, { "role": "user", "content": numbered }])).await?;
     let got = parse_translations(&answer);
     if got.is_empty() {
         anyhow::bail!("No line list in the model's answer.");
@@ -118,20 +115,21 @@ async fn translate_lines(host: &Host, model: &str, lines: &[Line], language: &st
 
 struct Job {
     koharu: Host,
-    reader: Option<(Host, String)>,
-    writer: (Host, String),
+    reader: Option<Model>,
+    writer: Model,
     language: (String, String),
 }
 
 impl Session {
     fn translate_job(&self) -> Result<Job, String> {
-        let pick = |task: &str| -> Result<(Host, String), String> {
+        let pick = |task: &str| -> Result<Model, String> {
             let what = task_name(task);
             let r = self.task(task).ok_or_else(|| format!("Settings → Models → {what} has no model."))?;
             let h = self.hosts.get(&r.host).ok_or_else(|| format!("{what}: the model's host isn't paired."))?;
-            Ok((h.host.clone(), r.model))
+            let how = crate::agent::Plain::of(self.model_entry(&r), &r, &self.store.state().settings.ablation_off);
+            Ok((h.host.clone(), r.model, how))
         };
-        let (koharu, _) = pick("image_translation")?;
+        let (koharu, _, _) = pick("image_translation")?;
         // The Conversation model writes the translations, as the agent does on the web.
         let writer = pick("conversation")?;
         let reader = if self.translate.picture { Some(pick("vision")?) } else { None };
@@ -160,6 +158,9 @@ fn start(s: &mut Session, rt: &tokio::runtime::Runtime, waker: &Waker, reread: b
     // Only the lines edited since the last lettering, on the scan the host keeps.
     let again: Option<(String, Vec<Line>)> =
         if reread { None } else { v.scan.clone().map(|scan| (scan, v.lines.iter().filter(|l| l.edited).cloned().collect())) };
+    // Lettering the same scan again replaces its own result; a new
+    // translation never replaces a file already there.
+    let replace = again.as_ref().and(v.result.clone());
     let picture = v.picture;
     v.stage = Some("Reading");
     if reread {
@@ -186,12 +187,12 @@ fn start(s: &mut Session, rt: &tokio::runtime::Runtime, waker: &Waker, reread: b
                         let n = l["line"].as_u64().unwrap_or(0);
                         let text = match (l["text"].as_str(), l["crop"].as_str(), &job.reader) {
                             (Some(t), _, _) => t.to_string(),
-                            (None, Some(crop), Some((h, m))) => {
+                            (None, Some(crop), Some(reader)) => {
                                 waker.send(super::Msg::Translate(Msg::Stage("Reading lines")));
                                 let msg = json!([{ "role": "user", "content": [
                                     { "type": "text", "text": "Write out the text in this image exactly. Answer with the text only." },
                                     { "type": "image_url", "image_url": { "url": format!("data:image/png;base64,{crop}") } } ] }]);
-                                ask(h, m, msg).await?.trim().to_string()
+                                ask(reader, msg).await?.trim().to_string()
                             }
                             _ => String::new(),
                         };
@@ -202,7 +203,7 @@ fn start(s: &mut Session, rt: &tokio::runtime::Runtime, waker: &Waker, reread: b
             };
             if fresh {
                 waker.send(super::Msg::Translate(Msg::Stage("Translating")));
-                let got = translate_lines(&job.writer.0, &job.writer.1, &lines, &job.language.0, false).await?;
+                let got = translate_lines(&job.writer, &lines, &job.language.0, false).await?;
                 for l in lines.iter_mut() {
                     if let Some((_, t)) = got.iter().find(|(n, _)| *n == l.line) {
                         l.to = t.clone();
@@ -220,7 +221,7 @@ fn start(s: &mut Session, rt: &tokio::runtime::Runtime, waker: &Waker, reread: b
                 Ok((png, _)) => png,
                 Err(e) if e.downcast_ref::<HostError>().is_some_and(|h| h.code == "invalid") && fresh => {
                     // A glyph the font lacks: one retry with the lines romanised.
-                    let got = translate_lines(&job.writer.0, &job.writer.1, &lines, &job.language.0, true).await?;
+                    let got = translate_lines(&job.writer, &lines, &job.language.0, true).await?;
                     for l in lines.iter_mut() {
                         if let Some((_, t)) = got.iter().find(|(n, _)| *n == l.line) {
                             l.to = t.clone();
@@ -234,7 +235,10 @@ fn start(s: &mut Session, rt: &tokio::runtime::Runtime, waker: &Waker, reread: b
                 }
                 Err(e) => return Err(e),
             };
-            let out = result_path(&src, &job.language.1);
+            let out = match replace {
+                Some(p) => p,
+                None => super::files::free_name(&store, &result_path(&src, &job.language.1)),
+            };
             store.write_file(&out, &png)?;
             Ok(out)
         }
@@ -352,9 +356,11 @@ pub fn ui(s: &mut Session, rt: &tokio::runtime::Runtime, waker: &Waker, ui: &mut
                 ui.horizontal(|ui| {
                     w::eyebrow(ui, "Lines");
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                        if w::secondary(ui, None, "Letter", true).on_hover_text("Letters the edited lines again").clicked()
-                            && edited
-                            && v.stage.is_none()
+                        // Greyed out until a line is edited, and while a job runs.
+                        let r = ui.add_enabled_ui(edited && v.stage.is_none(), |ui| w::secondary(ui, None, "Letter", true)).inner;
+                        if r.on_hover_text("Letters the edited lines again")
+                            .on_disabled_hover_text("Letters the edited lines again")
+                            .clicked()
                         {
                             go = Some(false);
                         }
