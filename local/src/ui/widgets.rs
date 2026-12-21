@@ -395,9 +395,9 @@ pub fn when(secs: u64) -> String {
     // The user's own clock, as the web shows a time: "23:27" today, else "15 Dec 23:27".
     let tz = jiff::tz::TimeZone::system();
     let Ok(t) = jiff::Timestamp::from_second(secs as i64) else { return String::new() };
-    let at = t.to_zoned(tz.clone());
+    let at = t.to_zoned_datetime(tz.clone());
     let hm = at.strftime("%H:%M").to_string();
-    if at.date() == jiff::Timestamp::now().to_zoned(tz).date() { hm } else { format!("{} {} {hm}", at.day(), at.strftime("%b")) }
+    if at.date() == jiff::Timestamp::now().to_zoned_datetime(tz).date() { hm } else { format!("{} {} {hm}", at.day(), at.strftime("%b")) }
 }
 
 /// Bytes as the web writes them (`size` in web/src/Transfer.tsx): binary
