@@ -158,9 +158,9 @@ npm run build && npm run e2e -w @lyrica/web   # the web UI's Playwright tests
 One e2e test: `npm run build`, then `E2E_PROJECTS=desktop-chat npx playwright
 test -c web/playwright.config.ts -g "<test title>"`. Each
 `web-<spec>.spec.ts` runs in the projects `phone-<spec>` and
-`desktop-<spec>` (chat, messages, workspace, projects, admin), and `setup.spec.ts` in
-`setup`. `E2E_PROJECTS` (comma-separated) starts only the named projects'
-lyricads; `--project` alone starts all eleven. `npm test` is vitest: it runs
+`desktop-<spec>` (chat, messages, workspace, projects, files, models, admin), and
+`setup.spec.ts` in `setup`. `E2E_PROJECTS` (comma-separated) starts only the named
+projects' lyricads; `--project` alone starts all fifteen. `npm test` is vitest: it runs
 only `*/test/**/*.test.ts`, so given a Playwright spec it finds nothing.
 
 Lyrica Local has its own checks, in `local/`: `cargo fmt --check`,
