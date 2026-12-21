@@ -2076,14 +2076,16 @@ The **Web search** switch enables two tools (`extension/src/web.ts`,
   "[frame from <site>]" and "[end of frame]", up to 3 deep and 20 in a
   page (one too small to see is left out); what is in it gets numbers like
   the page's own, and a form in it asks the same way, naming its site.
-  With **Tick bot checks** on (Administration → Web search, off by default),
-  a checkbox that mentions a robot, human or bot on the page or in a frame
-  triggers an instruction after the page. The agent may try the checkbox
-  and follow-up challenges the site allows agents to complete. It should
-  ask the user to take over if a step requires a person. The main
-  conversation and a project chat have it, and a subagent whose role
-  lists it (the researcher): its browser and profile are its own, with
-  none of its parent's logins, and close when it ends.
+  With **Try bot checks** on (Administration → Web search, off by default),
+  the first page or screenshot returned each turn tells the agent it may
+  try verification challenges where the site allows automated assistance.
+  This includes standalone pages and follow-up checks. If a person is
+  required, the agent should report the block in chat. The user cannot
+  take control of the thread's browser.
+  `browse` is available in the main conversation, in project chats and
+  to subagents whose role includes it (the researcher). A subagent has
+  its own browser and profile without its parent's logins. Its browser
+  closes when the subagent finishes.
 - `web_fetch` otherwise runs `curl` in the thread's sandbox, the URL one argument,
   so the internet switch and allowed hosts above decide what it can reach:
   a private thread with internet off reads only its allowed hosts. It

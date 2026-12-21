@@ -2125,11 +2125,13 @@ interface ContextMeter { report(): ContextInfo | undefined; contextLines(): stri
     driver's own in the page and never reused in a browser's life. The
     tool answers with title, URL, notes and text inside `outside`'s
     markers, cut by `cutPage` to 12,000 characters (`read` takes
-    `offset`). With `botChecks()` on and a `checkbox` line naming a
-    robot, human or bot, a line after the markers tells the agent it may
-    try the checkbox and follow-up challenges the site allows agents to
-    complete. It asks the agent to hand human-only steps to the user.
-    With the switch off, browse adds no instruction. **Forms:** `Browser.look(call)` asks the driver what a
+    `offset`). With `botChecks()` on, the first page or screenshot
+    returned by `browse` in a turn carries an instruction outside the
+    page markers or alongside the screenshot. It covers standalone
+    verification and follow-up steps where the site permits automated
+    assistance. If a person is required, the agent should report the
+    block and ask for the content or another source. With the switch
+    off, browse adds no instruction. **Forms:** `Browser.look(call)` asks the driver what a
     `click`, or a `type` with `submit`, would do: `form` (a `BrowseForm`:
     site, where it goes, method, button, fields) when it would send one,
     and the action in words. A form sent by GET to a stated `action` or

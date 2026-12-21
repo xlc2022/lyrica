@@ -37,10 +37,8 @@ const REFUSING = new Set([401, 403, 429]);
 /** How much of a page one browse action answers with; `read` with an offset goes on. */
 const BROWSE_CHARS = 12_000;
 
-/** A check box on a page that asks whether the visitor is a person, as browse's page text shows it. */
-const BOT_BOX = /\[\d+\] checkbox "[^"\n]*\b(robot|human|bot)\b/i;
-/** What browse adds, outside the markers, when the administrator allows it and the page shows such a box. */
-const BOT_ALLOWED = "The administrator allows you to try this verification checkbox and any follow-up challenges the site permits agents to complete. If a step requires a person, stop and ask the user to take over.";
+/** This applies throughout the turn, including challenges that appear after navigation or only in an image. */
+const BOT_ALLOWED = "This turn, the administrator allows you to try bot verification challenges, including follow-up steps, where the site permits automated assistance. If a person is required, stop and explain the block. The user cannot control this browser. Ask for the content or another source instead.";
 
 /** What a refused fetch adds when the thread has browse. */
 const FETCH_REFUSED = "The site refused a plain fetch and may answer a browser: open the same address with browse.";
@@ -184,6 +182,15 @@ export function createWebExtension(web: WebTools): ExtensionFactory {
       },
     });
 
+    // Keep the instruction outside site content, once per turn regardless of the page's language or layout.
+    let toldBotChecks = false;
+    pi.on("agent_start", () => { toldBotChecks = false; });
+    const verificationNote = () => {
+      if (!web.botChecks?.() || toldBotChecks) return "";
+      toldBotChecks = true;
+      return `\n${BOT_ALLOWED}`;
+    };
+
     if (web.browser) pi.registerTool({
       name: "browse",
       label: "Browse",
@@ -218,21 +225,19 @@ export function createWebExtension(web: WebTools): ExtensionFactory {
           }, signal);
           if (p.action === "close") return text("The browser is closed. Its logins are kept.");
           if (p.action === "open" && r.status !== undefined) web.tally?.("browse", REFUSING.has(r.status) || r.check ? { status: r.status, check: r.check } : undefined);
-          if (r.image) return { content: [{ type: "text" as const, text: `A screenshot of ${r.url}` }, { type: "image" as const, data: r.image, mimeType: "image/jpeg" }], details: undefined };
+          if (r.image) return { content: [{ type: "text" as const, text: `A screenshot of ${r.url}${verificationNote()}` }, { type: "image" as const, data: r.image, mimeType: "image/jpeg" }], details: undefined };
           if (r.text === undefined) return text(`Couldn't ${p.action}: ${r.fail ?? "the browser gave no page"}.`, true);
           // The page's own words, a message box's included, go between the markers; what is ours stays outside them.
           const whole = [`${r.title}\n${r.url}`, ...(r.notes?.length ? [r.notes.join("\n")] : []), r.text || "The page shows no text."].join("\n\n");
           const part = cutPage(whole, BROWSE_CHARS, p.action === "read" ? p.offset ?? 0 : 0);
           if (part.isError) return text(part.text, true);
-          // Off, nothing is said about such a box (the owner's rule); on, the note is ours, so a page can't fake it.
-          const allowed = web.botChecks?.() && BOT_BOX.test(r.text) ? `\n${BOT_ALLOWED}` : "";
           // What was downloaded is ours to say, after the markers; the site's name for a file is cut short.
           const saved = (r.downloads ?? []).map((d) => {
             const name = JSON.stringify(d.name.slice(0, 80));
             if (d.going) return `Still downloading ${name} (${size(d.bytes ?? 0)} so far); a later browse action, read included, says when it is saved.`;
             return d.path ? `Downloaded ${name} to ${d.path}${d.bytes !== undefined ? ` (${size(d.bytes)})` : ""}.` : `Couldn't download ${name}: ${d.fail ?? "it failed"}.`;
           });
-          return text(`${r.fail ? `${r.fail}\n` : ""}${outside(r.url ?? "the browser", withSections(part))}${part.note ? `\n${part.note}` : ""}${saved.length ? `\n${saved.join("\n")}` : ""}${allowed}`, !!r.fail);
+          return text(`${r.fail ? `${r.fail}\n` : ""}${outside(r.url ?? "the browser", withSections(part))}${part.note ? `\n${part.note}` : ""}${saved.length ? `\n${saved.join("\n")}` : ""}${verificationNote()}`, !!r.fail);
         } catch (err) {
           return text(`Couldn't ${p.action}: ${(err as Error).message}.`, true);
         }
