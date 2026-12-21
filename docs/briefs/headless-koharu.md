@@ -137,7 +137,8 @@ priority:
   (`headless-koharu`, family Translation, does `translate`, a part per
   repository); installing it downloads the missing files at their pinned
   commits, checked against the hub's SHA-256, and makes no recipe. That
-  list (`host/src/koharu.ts`) is the only one: the server's runtime,
+  list (`host/starters/koharu/headless-koharu.json`, read by
+  `host/src/koharu.ts`) is the only one: the server's runtime,
   with the models folder read-only and no network, reads a file by its
   repository and name and fails loudly when it is missing (a second hash
   check there and a second list were dropped, the operator's call,

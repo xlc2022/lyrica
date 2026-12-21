@@ -1,0 +1,26 @@
+{
+  "$schema": "../companion.schema.json",
+  "family": "GLM-5.3-Flash",
+  "notes": "Maya's vision files and the refusal direction for GLM-5.3-Flash, beside the Maya-L shards (host/src/maya.ts).",
+  "repo": "peasantsmith/GLM-5.3-Flash-Maya-GGUF",
+  "revision": "6f6c6a8394c32f556c09bea0a06dce0b76a3dc37",
+  "files": [
+    {
+      "path": "vision/GLM-5.3-Flash-vocab.gguf",
+      "size": 9426880,
+      "sha256": "8f53cb1bd2e631c14ef413e3284735d9e53f3c508d07a6f609e705b487105912",
+      "use": "vision"
+    },
+    {
+      "path": "vision/mmproj-GLM-5.3-Flash-F16.gguf",
+      "size": 1128046944,
+      "sha256": "3627575df16bd152db0f3fd7e488d270b33f3a9e6c7fa3b1b8ac381faafde882",
+      "use": "vision"
+    },
+    {
+      "path": "refusal-directions/GLM-5.3-Flash-refusal-direction.gguf",
+      "size": 16928,
+      "use": "direction"
+    }
+  ]
+}

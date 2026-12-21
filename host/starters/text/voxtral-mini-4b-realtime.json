@@ -1,0 +1,38 @@
+{
+  "$schema": "../text.schema.json",
+  "name": "Voxtral Mini 4B Realtime",
+  "kind": "transcribe",
+  "server": "vllm",
+  "needsGiB": 14,
+  "notes": "Mistral's own format (consolidated.safetensors, params.json, tekken.json), which vLLM picks for it; the repository's model.safetensors is the same weights again for Transformers. config.json is how the host knows it. Needs: its weights and the cache for the default 32k context.",
+  "repo": "mistralai/Voxtral-Mini-4B-Realtime-2602",
+  "revision": "2769294da9567371363522aac9bbcfdd19447add",
+  "files": [
+    {
+      "path": "consolidated.safetensors",
+      "size": 8859462744,
+      "sha256": "263f178fe752c90a2ae58f037a95ed092db8b14768b0978b8c48f66979c8345d"
+    },
+    {
+      "path": "params.json",
+      "size": 1343
+    },
+    {
+      "path": "tekken.json",
+      "size": 14910348,
+      "sha256": "8434af1d39eba99f0ef46cf1450bf1a63fa941a26933a1ef5dbbf4adf0d00e44"
+    },
+    {
+      "path": "config.json",
+      "size": 1572
+    },
+    {
+      "path": "generation_config.json",
+      "size": 191
+    },
+    {
+      "path": "processor_config.json",
+      "size": 384
+    }
+  ]
+}

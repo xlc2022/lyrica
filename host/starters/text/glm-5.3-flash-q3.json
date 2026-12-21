@@ -1,0 +1,38 @@
+{
+  "$schema": "../text.schema.json",
+  "name": "GLM 5.3 Flash Q3",
+  "variantOf": "GLM 5.3 Flash",
+  "variant": "Q3",
+  "kind": "chat",
+  "server": "llamacpp",
+  "needsGiB": 160,
+  "repo": "unsloth/GLM-5.3-Flash-GGUF",
+  "revision": "a38483c8cd5df544f53d70fb281afe97369d5ab6",
+  "files": [
+    {
+      "path": "UD-Q3_K_XL/GLM-5.3-Flash-UD-Q3_K_XL-00001-of-00004.gguf",
+      "size": 9429984,
+      "sha256": "be89305a221c1449cf9a5a84b5c492520a7fb23a3af1b2178a20ecf0b6ecae76"
+    },
+    {
+      "path": "UD-Q3_K_XL/GLM-5.3-Flash-UD-Q3_K_XL-00002-of-00004.gguf",
+      "size": 49609243584,
+      "sha256": "310b5bef056c5cc61d98e1845feac97e35d0a5aa412fca354b6cd597d66b486e"
+    },
+    {
+      "path": "UD-Q3_K_XL/GLM-5.3-Flash-UD-Q3_K_XL-00003-of-00004.gguf",
+      "size": 49623486016,
+      "sha256": "eacaab11505a25f00e78b4dce64795cc38bc25839372ec586745af0261673a0c"
+    },
+    {
+      "path": "UD-Q3_K_XL/GLM-5.3-Flash-UD-Q3_K_XL-00004-of-00004.gguf",
+      "size": 48293762496,
+      "sha256": "c650640c9f94f5f1662ac84b803405db3265ee9fc24ffe56670bb0eafd632d00"
+    },
+    {
+      "path": "mmproj-F16.gguf",
+      "size": 1128047296,
+      "sha256": "922b809664d6a89cc1e40bfeaa63618000edc6651baf4082ce0718a784adf947"
+    }
+  ]
+}

@@ -1,0 +1,21 @@
+{
+  "$schema": "../text.schema.json",
+  "name": "Qwen3.8 27B",
+  "kind": "chat",
+  "server": "llamacpp",
+  "needsGiB": 22,
+  "repo": "unsloth/Qwen3.8-27B-GGUF",
+  "revision": "4ca720788d1e01f1bff70c033e0d0028fd02e502",
+  "files": [
+    {
+      "path": "Qwen3.8-27B-UD-Q4_K_M.gguf",
+      "size": 16464440224,
+      "sha256": "322e194ff79741c7baa497c240f677f54b201b0efab44ca8e50f122b39123482"
+    },
+    {
+      "path": "mmproj-F16.gguf",
+      "size": 927607488,
+      "sha256": "cbb841a9ee0636b2ec172f5bb8df2ea8dfeb01e90fe7c6126581d662a0b4e43e"
+    }
+  ]
+}

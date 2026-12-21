@@ -1,0 +1,29 @@
+{
+  "$schema": "../text.schema.json",
+  "name": "Qwen4 35B-A3B Q4",
+  "variantOf": "Qwen4 35B-A3B",
+  "variant": "Q4",
+  "kind": "chat",
+  "server": "llamacpp",
+  "needsGiB": 27,
+  "notes": "Qwen 4 (Apache 2.0) on llama.cpp b12969 or later. Each quant's second part is the 20B n-gram table (11.5 GB), which llama.cpp reads from the file as needed and never puts on a GPU (Embedding table: Disk or RAM). Needs: the first part and the projector, and the cache. Q3 is for a 24 GB GPU, Q4 for 32 GB and up. BF16 is the unquantised weights in three parts, the third the n-gram table in BF16 (41 GB): about 72 GB on GPUs, for a 96 GB card.",
+  "repo": "unsloth/Qwen4-35B-A3B-GGUF",
+  "revision": "85a51187d937d87d799be9a10fa30732ee31432c",
+  "files": [
+    {
+      "path": "UD-Q4_K_XL/Qwen4-35B-A3B-UD-Q4_K_XL-00001-of-00002.gguf",
+      "size": 24719106144,
+      "sha256": "c70ce391c1a6bb464837e52c5c5648292cb48b7ab38fb01b2238ed0676b97cb8"
+    },
+    {
+      "path": "UD-Q4_K_XL/Qwen4-35B-A3B-UD-Q4_K_XL-00002-of-00002.gguf",
+      "size": 11520258240,
+      "sha256": "419b93856e79a6f2338160d98d3b6b75042c57786af92c3010405b7b808dc4b4"
+    },
+    {
+      "path": "mmproj-F16.gguf",
+      "size": 899283200,
+      "sha256": "3805de49141d2695d7d399ec67766b9f9d9b5f7b00050c1f3e78b3793be77ac6"
+    }
+  ]
+}

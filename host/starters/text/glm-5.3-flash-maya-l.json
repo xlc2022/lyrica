@@ -1,0 +1,38 @@
+{
+  "$schema": "../text.schema.json",
+  "name": "GLM 5.3 Flash Maya-L",
+  "variantOf": "GLM 5.3 Flash",
+  "variant": "Maya-L",
+  "kind": "chat",
+  "server": "llamacpp",
+  "engine": "maya",
+  "needsGiB": 157,
+  "notes": "Maya-L, Project Maya's largest quant of GLM-5.3-Flash (from Z.ai's FP8 release; 99.2% of its zero-shot accuracy, the same next token 90% of the time: Maya's docs/MODELS.md), on the Maya install.sh --maya adds: its 4 shards at the repo's commit that holds the sha256 Maya's setup checks (maya.py MODELS[\"Maya-L\"]). Needs: its weights, projector, the MTP draft's ~4 GB (Maya's docs/MEMORY.md) and working memory. Its attention cache stays in RAM (--kv-streaming on), so the context barely changes it.",
+  "repo": "peasantsmith/GLM-5.3-Flash-Maya-GGUF",
+  "revision": "6f6c6a8394c32f556c09bea0a06dce0b76a3dc37",
+  "files": [
+    {
+      "path": "Maya-L/GLM-5.3-Flash-Maya-L-IQ3_S-00001-of-00004.gguf",
+      "size": 47718550176,
+      "sha256": "c41aeaf3a3e0022150b7c355e7f4df6c92ba68c4794e3e827e02e56b54886b9e"
+    },
+    {
+      "path": "Maya-L/GLM-5.3-Flash-Maya-L-IQ3_S-00002-of-00004.gguf",
+      "size": 47957222464,
+      "sha256": "351d59366afb7be7dfc3fb7af91281f7ccf00760b17dc45f82090325a7b34f64"
+    },
+    {
+      "path": "Maya-L/GLM-5.3-Flash-Maya-L-IQ3_S-00003-of-00004.gguf",
+      "size": 47305387552,
+      "sha256": "3685962fdfeaf130b74f98d3ce703ee33d818aa9991725932cb305b7c48db8af"
+    },
+    {
+      "path": "Maya-L/GLM-5.3-Flash-Maya-L-IQ3_S-00004-of-00004.gguf",
+      "size": 13338053216,
+      "sha256": "1af62cd72de6460c85369d988abbb790d6ec3a97507df51faf9bf32aa2b600d0"
+    }
+  ],
+  "companions": [
+    "glm-5.3-flash-maya"
+  ]
+}

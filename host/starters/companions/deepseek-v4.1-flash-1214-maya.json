@@ -1,0 +1,37 @@
+{
+  "$schema": "../companion.schema.json",
+  "family": "DeepSeek-V4.1-Flash-1214",
+  "notes": "Maya's DSpark draft model (faster replies), its vision encoder and the refusal direction, which Maya looks for beside the DeepSeek V4.1 Flash 1214 Maya-S shards (host/src/maya.ts).",
+  "repo": "peasantsmith/DeepSeek-V4.1-Flash-1214-Maya-GGUF",
+  "revision": "318f8d53de5c915e23bdbf1c9cb1d5e7336a256e",
+  "files": [
+    {
+      "path": "dspark/dspark-xs2.bin",
+      "size": 4251725568,
+      "sha256": "eaed5796673b77b0b59fec15c05fa29e85dbecebbe6c8251cad0cf51043e8b9b",
+      "use": "draft"
+    },
+    {
+      "path": "dspark/dspark-xs2.json",
+      "size": 99146,
+      "use": "draft"
+    },
+    {
+      "path": "vision/vision.bin",
+      "size": 970536960,
+      "sha256": "7933b9cc8c44b3965e3cdf627e7060ab7354c19b053333547241ba92d011b359",
+      "use": "vision"
+    },
+    {
+      "path": "vision/vision.json",
+      "size": 19786,
+      "use": "vision"
+    },
+    {
+      "path": "refusal-directions/DeepSeek-V4.1-Flash-1214-refusal-direction.bin",
+      "size": 21024,
+      "sha256": "8fc102e92168faf0f72ec79012fe046d1ee4a31093f529302dc5efb5865f3f05",
+      "use": "direction"
+    }
+  ]
+}

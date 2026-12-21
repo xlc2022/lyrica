@@ -279,8 +279,11 @@ it.
 - `host/src/runtime.ts`, `backends.ts`: text models and their servers.
 - `host/src/scheduler.ts`, `placement.ts`, `gpus.ts`: who gets each GPU.
 - `host/src/images.ts`, `recipes.ts`, `comfy.ts`, `sdcpp.ts`: image and
-  video models. `host/recipes/`, `host/workflows/`: the starters and the
-  templates.
+  video models. `host/workflows/`: the templates.
+- `host/starters/`: every starter, one JSON file each (image, text, Maya
+  companions, Headless Koharu), with a schema per folder and `check.ts`,
+  which CI runs against the hubs. `host/src/starters.ts` reads and checks
+  them.
 - `host/src/fetch/`: downloads.
 - `host/src/dashboard/`: the dashboard of the host.
 
@@ -292,8 +295,8 @@ it.
   language engines and the Flash vision encoder from pinned sources.
 - `host/vllm/supervisor.py` (`ENGINE=maya`) packs and serves models.
   It uses Maya's DSpark calibration and caches the result in `maya-status`.
-- `host/src/text-starters.ts` and `maya.ts` list starters and match
-  companion files. `placement.ts` and `scheduler.ts` handle serving
+- `host/src/text-starters.ts` lists the text starters and `maya.ts`
+  matches companion files, both from `host/starters/`. `placement.ts` and `scheduler.ts` handle serving
   settings and load progress. With no saved length, the host sizes
   the context for the available memory and the number of parallel chats.
   `backends.ts` checks Maya's reported context against the requested

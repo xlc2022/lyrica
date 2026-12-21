@@ -1,0 +1,19 @@
+{
+  "$schema": "../text.schema.json",
+  "name": "Qwen3 Reranker 4B",
+  "variantOf": "Qwen3 Reranker",
+  "variant": "4B",
+  "kind": "rerank",
+  "server": "llamacpp",
+  "needsGiB": 6,
+  "notes": "What recall shows (Reranking): the 4B is right more often and takes about a second a turn on an RTX 3090, the 0.6B a quarter of that (docs/briefs/recall-rerank.md). The 4B's only GGUF is a community conversion, a plain language model.",
+  "repo": "QuantFactory/Qwen3-Reranker-4B-GGUF",
+  "revision": "2a42c7aa9c702165da87b09dec164a54d973123b",
+  "files": [
+    {
+      "path": "Qwen3-Reranker-4B.Q8_0.gguf",
+      "size": 4692212352,
+      "sha256": "27feb99a25d2f9b6d305bef699ac74fecfeb66ff3c73ef2212aab71bdfe2fb8d"
+    }
+  ]
+}
