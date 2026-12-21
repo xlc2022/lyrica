@@ -155,6 +155,19 @@ existed before became general machines at Ask.
   anything earlier in the turn ran somewhere else (the sandbox or another
   machine). A subagent counts its own turn: what its parent ran before
   doesn't count.
+- **The sandbox comes first: a thread's first call on a machine asks**, in
+  every mode, Bypass permissions included, and for SSH and Proxmox machines
+  alike (`firstUse` on the request). Granting a machine to a thread makes it
+  available, not used: the agent never starts work on a machine that nobody
+  asked for. **Allow** covers the rest of that turn; **Allow in this
+  thread** stores `MACHINE_USE` for the machine, so its first call stops
+  asking in that thread (and its subagents). The machine's limit and the
+  other cards still apply after either answer. The `workspace` prompt
+  section says the same, and says when the thread has no machines.
+- **A machine the thread doesn't have is refused** before anything asks
+  (`unknownMachine`): the refusal names the thread's machines (or says it
+  has none), points to the sandbox, and tells the agent not to try another
+  name but to ask the person.
 - **Approvals are bound to what was shown.** A request for a machine carries
   the machine, the command or path, and the folder a command runs in. The
   call runs only if its arguments are still exactly those; anything else is

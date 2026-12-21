@@ -965,10 +965,12 @@ does the same and wakes the thread with the answer.
 
 A call on a machine adds `machine` and `cwd` (a `proxmox` call has no
 `cwd`); the answer covers exactly that command, path or Proxmox action
-there. A suspect command, or a Proxmox `stop` or `reboot`, adds `suspect:
+there. The thread's first call on a machine adds `firstUse: true`; its
+answer may carry `allowInThread: true`, which stores `MACHINE_USE` for that
+machine, so its first call stops asking in that thread. A suspect command, or a Proxmox `stop` or `reboot`, adds `suspect:
 true` and `warning`, and its answer may carry `allowInThread: true`, which
 stores that exact command (or action on that VM) for the thread it runs in (a subagent's own thread for a subagent's
-request); `allowInThread` on any other request is refused.
+request); a request that is both stores both. `allowInThread` on any other request is refused.
 
 A subagent's request (`ThreadHost.approveSubagent`, given to `Delegation` as
 `approve`) is one request shown in its own thread and its parent's, with

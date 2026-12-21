@@ -1951,7 +1951,10 @@ export interface PermissionAnswer {
   alwaysAllow?: true;
   allow: boolean;
   mode?: GoAhead;
-  /** For a suspect command: that exact command stops asking in the thread it runs in, and nowhere else. */
+  /**
+   * For a suspect command: that exact command stops asking in the thread it runs in, and nowhere else. For a
+   * machine's first call (`firstUse`): that machine's first call stops asking there; its mode limit still applies.
+   */
   allowInThread?: boolean;
 }
 
@@ -2239,6 +2242,8 @@ export interface PermissionRequest {
   cwd?: string;
   /** A suspect command, with its warning sentence: the card offers Allow in this thread. */
   suspect?: true;
+  /** The thread's first call on `machine`, which asks in every mode: the card offers Allow in this thread, for that machine. */
+  firstUse?: true;
   warning?: string;
   /** Set for a call to an MCP tool its server doesn't mark read-only: the server's name and the tool's own name there. The card offers Allow in this thread. */
   server?: string;
