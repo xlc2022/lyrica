@@ -1250,7 +1250,8 @@ export class PoolReader {
    * is not, so sleep may still write it.
    */
   isTombstoned(entry: string, text: string): boolean {
-    const rows = this.db.prepare("SELECT t.fingerprint FROM tombstones t, json_each(t.sources) j WHERE j.value = ?").all(entry) as { fingerprint: Buffer }[];
+    // A person's or the agent's deletion is the intent; a rewrite of sleep's own is not (as for `deletedSince`).
+    const rows = this.db.prepare("SELECT t.fingerprint FROM tombstones t, json_each(t.sources) j WHERE j.value = ? AND t.deleted_by != 'sleep'").all(entry) as { fingerprint: Buffer }[];
     if (!rows.length) return false;
     const candidate = fingerprint(this.c.tombstoneKey, text);
     return rows.some((r) => sameFact(r.fingerprint, candidate));

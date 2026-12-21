@@ -401,6 +401,15 @@ describe("deletion", () => {
     }
     // Other facts of the same message are free, and the message's other facts keep their lines.
     for (const other of ["{user} flies to Lisbon on March 3", "{user} is going to a conference in Lisbon"]) expect(view.own.isTombstoned(a.entry, other)).toBe(false);
+    // A fact sharing only a name with a deleted one passes; a deleted fact of one word blocks on that word alone.
+    const b = said(view.own, "Ada lives in Berlin, works at Siemens, and is vegan.");
+    const berlin = remember(view, b, "Home", "Ada lives in Berlin");
+    const vegan = remember(view, b, "Food", "{user}: vegan");
+    owner.general.delete(berlin, me);
+    owner.general.delete(vegan, me);
+    expect(view.own.isTombstoned(b.entry, "Ada works at Siemens")).toBe(false);
+    expect(view.own.isTombstoned(b.entry, "Ada has lived in Berlin for years")).toBe(true);
+    expect(view.own.isTombstoned(b.entry, "{user} is vegan now")).toBe(true);
     // Another message is never blocked by it.
     expect(view.own.isTombstoned(said(view.own, "oat milk again").entry, "{user} takes their coffee with oat milk")).toBe(false);
 
@@ -410,7 +419,7 @@ describe("deletion", () => {
     const { contentWords, FINGERPRINT_BITS } = await import("../src/store/fingerprint.ts");
     const read = () => {
       const raw = openEncrypted(join(users.userDir(ada.id), "general.db"), { raw: keyring.subkey(ada.id, "pool:general") });
-      try { return raw.prepare("SELECT sources, fingerprint FROM tombstones WHERE kind = 'line'").get() as { sources: string; fingerprint: Buffer }; } finally { raw.close(); }
+      try { return raw.prepare("SELECT sources, fingerprint FROM tombstones WHERE id = ?").get(coffee) as { sources: string; fingerprint: Buffer }; } finally { raw.close(); }
     };
     const row = read();
     expect(row.fingerprint.length).toBeGreaterThan(0);
