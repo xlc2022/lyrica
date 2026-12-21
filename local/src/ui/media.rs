@@ -184,48 +184,60 @@ impl Player {
             ctx: ctx.clone(),
         });
         let (facts_tx, facts_rx) = channel();
-        let is_mp4 = matches!(ext(path).as_str(), "mp4" | "m4v" | "mov");
-        let mut video = None;
-        let mut facts = Facts::default();
-        if is_mp4 {
-            match StoreReader::open(store.clone(), path).and_then(probe_video) {
-                Ok(v) => {
-                    facts.duration = v.duration;
-                    facts.size = Some(v.size);
-                    let (tx, rx) = channel();
-                    let sh = shared.clone();
-                    std::thread::spawn(move || video_worker(v, rx, sh));
-                    video = Some(tx);
+        let (video, video_rx) = channel();
+        let (audio, audio_rx) = channel();
+        let (speaker, speaker_rx) = tokio::sync::mpsc::unbounded_channel();
+        // Reading the file's headers can take a while: off the window's thread.
+        let (sh, rt, path) = (shared.clone(), rt.clone(), path.to_string());
+        std::thread::spawn(move || {
+            let is_mp4 = matches!(ext(&path).as_str(), "mp4" | "m4v" | "mov");
+            let mut has_video = false;
+            let mut facts = Facts::default();
+            if is_mp4 {
+                match StoreReader::open(store.clone(), &path).and_then(probe_video) {
+                    Ok(v) => {
+                        facts.duration = v.duration;
+                        facts.size = Some(v.size);
+                        let sh = sh.clone();
+                        std::thread::spawn(move || video_worker(v, video_rx, sh));
+                        has_video = true;
+                    }
+                    Err(e) => {
+                        let _ = facts_tx.send(Err(e.to_string()));
+                    }
                 }
-                Err(e) => {
-                    let _ = facts_tx.send(Err(e.to_string()));
+            }
+            let mut has_audio = false;
+            match StoreReader::open(store, &path).map_err(|e| e.to_string()).and_then(|r| probe_audio(r, &path)) {
+                Ok(a) => {
+                    facts.sound = true;
+                    facts.duration = facts.duration.max(a.duration);
+                    let (rate, channels) = (a.rate, a.channels);
+                    let worker = sh.clone();
+                    std::thread::spawn(move || audio_worker(a, audio_rx, worker));
+                    rt.spawn(speaker_task(sh.clone(), rate, channels, speaker_rx));
+                    has_audio = true;
                 }
+                Err(e) if !has_video => {
+                    let _ = facts_tx.send(Err(e));
+                }
+                Err(_) => {}
             }
-        }
-        let mut audio = None;
-        let mut speaker = None;
-        match StoreReader::open(store, path).map_err(|e| e.to_string()).and_then(|r| probe_audio(r, path)) {
-            Ok(a) => {
-                facts.sound = true;
-                facts.duration = facts.duration.max(a.duration);
-                let (tx, rx) = channel();
-                let (rate, channels) = (a.rate, a.channels);
-                let sh = shared.clone();
-                std::thread::spawn(move || audio_worker(a, rx, sh));
-                audio = Some(tx);
-                let (stx, srx) = tokio::sync::mpsc::unbounded_channel();
-                rt.spawn(speaker_task(shared.clone(), rate, channels, srx));
-                speaker = Some(stx);
+            if has_video || has_audio {
+                let _ = facts_tx.send(Ok(facts));
             }
-            Err(e) if !is_mp4 || video.is_none() => {
-                let _ = facts_tx.send(Err(e));
-            }
-            Err(_) => {}
+            sh.ctx.request_repaint();
+        });
+        Player {
+            shared,
+            video: Some(video),
+            audio: Some(audio),
+            speaker: Some(speaker),
+            facts: None,
+            facts_rx,
+            texture: None,
+            ended: false,
         }
-        if video.is_some() || audio.is_some() {
-            let _ = facts_tx.send(Ok(facts));
-        }
-        Player { shared, video, audio, speaker, facts: None, facts_rx, texture: None, ended: false }
     }
 
     pub fn playing(&self) -> bool {
@@ -279,9 +291,18 @@ impl Player {
     }
 
     fn receive(&mut self, ctx: &egui::Context) {
-        while let Ok(f) = self.facts_rx.try_recv() {
-            if self.facts.as_ref().is_none_or(|had| had.is_err() || f.is_ok()) {
-                self.facts = Some(f);
+        loop {
+            match self.facts_rx.try_recv() {
+                Ok(f) => {
+                    if self.facts.as_ref().is_none_or(|had| had.is_err() || f.is_ok()) {
+                        self.facts = Some(f);
+                    }
+                }
+                // The file's reader stopped without a word: it failed.
+                Err(std::sync::mpsc::TryRecvError::Disconnected) if self.facts.is_none() => {
+                    self.facts = Some(Err(super::viewer::STOPPED.into()));
+                }
+                Err(_) => break,
             }
         }
         if let Some(img) = self.shared.frame.lock().unwrap_or_else(|p| p.into_inner()).take() {

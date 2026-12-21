@@ -47,7 +47,11 @@ pub fn refused(path: &Path, roots: &[PathBuf]) -> Option<&'static str> {
 /// The app asks for the path and can change the folders on it, so the
 /// checked path is opened once with no link anywhere on it, and from
 /// then on everything is read through that handle, never by path again.
-pub fn read(path: &str) -> Result<Vec<(String, Vec<u8>)>> {
+///
+/// Each file goes to `emit` as it is read: its name, its length and a
+/// reader of exactly that many bytes, so a drop is never held in memory
+/// whole (it was copied three times over the helper's pipe).
+pub fn read(path: &str, emit: &mut Emit) -> Result<()> {
     let p = Path::new(path);
     if !p.is_absolute() {
         bail!("Not a dropped path.");
@@ -60,11 +64,12 @@ pub fn read(path: &str) -> Result<Vec<(String, Vec<u8>)>> {
     // /tmp is shared by every account: only the user's own files from there.
     let only_mine = real.starts_with("/tmp").then(|| rustix::process::getuid().as_raw());
     let name = real.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-    let mut out = Vec::new();
-    let mut total = 0u64;
-    walk(fd, &name, &mut out, &mut total, only_mine)?;
-    Ok(out)
+    let (mut count, mut total) = (0usize, 0u64);
+    walk(fd, &name, emit, &mut count, &mut total, only_mine)
 }
+
+/// Where each dropped file goes: its name, length and contents.
+pub type Emit<'a> = dyn FnMut(&str, u64, &mut dyn Read) -> Result<()> + 'a;
 
 /// Opens `path` read only, refusing a link on any part of it, and
 /// without blocking on a pipe or device.
@@ -74,7 +79,7 @@ fn open_unlinked<P: rustix::path::Arg>(dir: impl AsFd, path: P, extra: ResolveFl
     Ok(openat2(dir, path, flags, Mode::empty(), resolve)?)
 }
 
-fn walk(fd: OwnedFd, name: &str, out: &mut Vec<(String, Vec<u8>)>, total: &mut u64, only_mine: Option<u32>) -> Result<()> {
+fn walk(fd: OwnedFd, name: &str, emit: &mut Emit, count: &mut usize, total: &mut u64, only_mine: Option<u32>) -> Result<()> {
     let st = fstat(&fd)?;
     if only_mine.is_some_and(|uid| st.st_uid != uid) {
         bail!("Only your own files in /tmp can be dropped.");
@@ -96,26 +101,40 @@ fn walk(fd: OwnedFd, name: &str, out: &mut Vec<(String, Vec<u8>)>, total: &mut u
                     Err(e) if e.raw_os_error() == Some(rustix::io::Errno::LOOP.raw_os_error()) => continue,
                     Err(e) => return Err(e.into()),
                 };
-                walk(child, &format!("{name}/{}", n.to_string_lossy()), out, total, only_mine)?;
+                walk(child, &format!("{name}/{}", n.to_string_lossy()), emit, count, total, only_mine)?;
             }
         }
         FileType::RegularFile => {
-            if out.len() >= MAX_FILES {
+            if *count >= MAX_FILES {
                 bail!("A drop takes at most {MAX_FILES} files.");
             }
+            *count += 1;
             let len = st.st_size.max(0) as u64;
             *total += len;
             if *total > MAX_BYTES {
                 bail!("A drop takes at most 2 GiB.");
             }
-            let mut data = Vec::with_capacity(len as usize);
-            // Read no more than it said it held, should it grow meanwhile.
-            std::fs::File::from(fd).take(len).read_to_end(&mut data)?;
-            out.push((name.to_string(), data));
+            // Exactly the length it said it held: no more should it grow
+            // meanwhile, and a file that shrank is an error.
+            let mut r = Exact(std::fs::File::from(fd).take(len), len);
+            emit(name, len, &mut r)?;
         }
         _ => {}
     }
     Ok(())
+}
+
+/// A reader that fails if its source ends before `len` bytes.
+struct Exact<R>(R, u64);
+impl<R: Read> Read for Exact<R> {
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        let n = self.0.read(buf)?;
+        if n == 0 && self.1 > 0 && !buf.is_empty() {
+            return Err(std::io::Error::new(std::io::ErrorKind::UnexpectedEof, "A dropped file got shorter while it was read."));
+        }
+        self.1 -= n as u64;
+        Ok(n)
+    }
 }
 
 #[cfg(test)]
@@ -144,7 +163,14 @@ mod tests {
         std::fs::write(dir.join("photos/inner/b.png"), b"bb").unwrap();
         std::fs::write(dir.join("photos/.hidden"), b"no").unwrap();
         std::os::unix::fs::symlink("/etc/hostname", dir.join("photos/link")).unwrap();
-        let got = read(dir.join("photos").to_str().unwrap()).unwrap();
+        let mut got: Vec<(String, Vec<u8>)> = Vec::new();
+        read(dir.join("photos").to_str().unwrap(), &mut |n, _, r| {
+            let mut d = Vec::new();
+            r.read_to_end(&mut d)?;
+            got.push((n.to_string(), d));
+            Ok(())
+        })
+        .unwrap();
         let names: Vec<_> = got.iter().map(|(n, d)| (n.as_str(), d.len())).collect();
         assert_eq!(names, [("photos/a.png", 1), ("photos/inner/b.png", 2)]);
         std::fs::remove_dir_all(&dir).unwrap();

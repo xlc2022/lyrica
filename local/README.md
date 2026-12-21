@@ -71,7 +71,17 @@ dashboard shows (host/PAIRING.md), then **Models** picks a model per task.
 - **Files** are sealed into the store with **Import…** (from plain files
   in the folder, deleting the originals by default and any folders that
   leaves empty) and copied out with **Export…** (a plain copy beside the
-  binary, `-2` added to a name that's taken).
+  binary, `-2` added to a name that's taken). Import, Export and drops
+  run off the window's thread, one at a time, with a row at the foot
+  of the sidebar that names the work and its item count; each file is
+  sealed as it is read, so a drop holds one file's chunk in memory, not
+  the whole drop.
+- **Chats** append without reading the chat back: adding a record reads
+  only the record headers to count them, so a long chat doesn't slow each
+  message. The window lays out only the messages in sight, keeping each
+  one's last height for the rest; the Files list is rebuilt only when the
+  store changes. **Settings → Models → System prompt** is saved when the
+  field loses focus, when Settings closes and at Lock, not on each key.
 
 ## Confinement
 
@@ -88,7 +98,10 @@ dashboard shows (host/PAIRING.md), then **Models** picks a model per task.
 - **The store** (`.lyrica-local/` and its `chats/` and `files/`) is
   0700 and every file in it 0600, whatever the umask; a looser store is
   tightened when it opens. A plain copy from **Export…** is 0600.
-- **Lock** wipes, besides the key, the passphrase fields, the client's
+- **Lock** stops an import, export or drop at its next 64 KiB chunk (or
+  1 MiB piece of an export) and waits for it, at most 2 s, before the key
+  goes; a seal cut short leaves no partial file, and a job's result that
+  arrives after Lock is dropped. It wipes, besides the key, the passphrase fields, the client's
   private key, each chat's text and the search results as they are
   freed. Text the window's own caches drew and text put on the clipboard
   with Copy aren't wiped.
@@ -115,8 +128,10 @@ dashboard shows (host/PAIRING.md), then **Models** picks a model per task.
   2 GiB a drop. The checked path is opened once with no link allowed
   anywhere on it (`openat2`, `RESOLVE_NO_SYMLINKS`), and everything after
   that is read through the open handles, so swapping a folder for a link
-  after the check doesn't reach past the rule. The helper reads; it never writes or deletes. What it
-  reads is sealed into the store at once and the original stays where it
+  after the check doesn't reach past the rule. The helper reads; it never writes or deletes. It
+  streams each file to the app over its pipe in framed chunks (a file
+  that shrinks while read is refused, never padded into the store), and
+  the app seals each chunk as it arrives; the original stays where it
   was. A compromised app could still ask it for any file that passes the
   rule, so the rule is the boundary: keep secrets in hidden folders.
 - `cargo test` runs the sandbox's self-test (`tests/sandbox.rs`): the
@@ -194,6 +209,12 @@ the page), MP4 clips with H.264 (`mp4`, OpenH264) and sound (`symphonia`;
 MP3, AAC, FLAC, Ogg Vorbis, WAV), played over the PulseAudio socket
 (PipeWire serves it too) by the pure-Rust `pulseaudio` client. The sound
 server's cookie, if any, is read before confinement and kept in memory.
+PDF, HTML and clips are read on threads of their own (a clip's headers
+too), so a slow file doesn't hold the window; a reader that stops on an
+internal error shows "The viewer stopped on an internal error. Close the file and
+open it again." in place
+of the file. Pictures drawn inside Markdown and HTML are kept for redraw
+up to 256 MiB, the least recently drawn going first.
 
 ## Keeping it in step
 

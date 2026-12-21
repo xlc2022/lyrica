@@ -53,7 +53,16 @@ impl Doc {
     }
 
     fn receive(&mut self, ctx: &egui::Context) {
-        while let Ok(a) = self.answers.try_recv() {
+        loop {
+            let a = match self.answers.try_recv() {
+                Ok(a) => a,
+                // The reader ends only with its document: it failed.
+                Err(std::sync::mpsc::TryRecvError::Disconnected) if !matches!(self.sizes, Some(Err(_))) => {
+                    self.sizes = Some(Err(super::viewer::STOPPED.into()));
+                    break;
+                }
+                Err(_) => break,
+            };
             match a {
                 Answer::Sizes(s) => self.sizes = Some(s),
                 Answer::Page(i, scale, img) => {

@@ -115,6 +115,17 @@ fn start(s: &mut Session, rt: &tokio::runtime::Runtime, waker: &Waker) {
     }));
 }
 
+/// A drop on Images, sealed: its first picture is the one edited.
+pub fn dropped(s: &mut Session, r: Result<Vec<String>, String>) {
+    match r {
+        Ok(paths) => match paths.into_iter().find(|p| crate::tools::mime(p).starts_with("image/")) {
+            Some(p) => s.images.source = Some(p),
+            None => s.images.error = Some("No image in what was dropped.".into()),
+        },
+        Err(e) => s.images.error = Some(e),
+    }
+}
+
 pub fn ui(s: &mut Session, rt: &tokio::runtime::Runtime, waker: &Waker, ui: &mut Ui) {
     let c = w::p(ui);
     let store = s.store.clone();
@@ -227,13 +238,13 @@ pub fn ui(s: &mut Session, rt: &tokio::runtime::Runtime, waker: &Waker, ui: &mut
     };
     // A picture dropped on the view goes into the store and is the one edited.
     if let Some(drop) = super::dropped_here(ui) {
-        match super::files::import_dropped(&store, &s.folder, &drop, "uploads") {
-            Ok(paths) => match paths.into_iter().find(|p| crate::tools::mime(p).starts_with("image/")) {
-                Some(p) => s.images.source = Some(p),
-                None => s.images.error = Some("No image in what was dropped.".into()),
-            },
-            Err(e) => s.images.error = Some(e.to_string()),
-        }
+        let n = drop.len();
+        s.in_background(
+            "Importing",
+            n,
+            move |store, folder| super::files::import_dropped(store, folder, &drop, "uploads").map_err(|e| e.to_string()),
+            |r| super::Msg::Dropped(super::Dropped::Images, r),
+        );
     }
     super::drop_hint(ui, "Drop to edit", "will be sealed into the store under uploads");
     if let Some(p) = open {

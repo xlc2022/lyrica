@@ -44,6 +44,9 @@ pub struct ChatView {
     pub editing: Option<(usize, String)>,
     /// The message box's height last frame, kept clear below the messages.
     pub composer_h: f32,
+    /// Each record's drawn height and the column width and scale it was drawn at:
+    /// a record out of sight takes its space without being laid out again.
+    pub heights: Vec<Option<(f32, f32, f32)>>,
 }
 
 pub fn new_chat(s: &mut Session) {
@@ -252,6 +255,7 @@ fn truncate(s: &mut Session, id: &str, keep: usize) -> bool {
         return false;
     }
     v.records.truncate(keep);
+    v.heights.truncate(keep);
     v.used = None;
     true
 }
@@ -458,69 +462,88 @@ pub fn ui(s: &mut Session, rt: &tokio::runtime::Runtime, waker: &Waker, ui: &mut
                     let n = v.records.len();
                     // Where the agent's turn being drawn began: its operator message and the top of its first answer.
                     let (mut user_at, mut turn_top) = (None::<usize>, ui.cursor().min.y);
+                    let clip = ui.clip_rect();
+                    let scale = ui.ctx().pixels_per_point();
+                    // While a reply runs, its turn changes as results arrive: always drawn.
+                    let settled = if busy { v.records.iter().rposition(|r| r.role() == "user").unwrap_or(0) } else { n };
+                    v.heights.resize(n, None);
                     for (i, r) in v.records.iter().enumerate() {
-                        match r.role() {
-                            "user" => {
-                                if let Some((at, text)) = v.editing.as_mut().filter(|(at, _)| *at == i) {
-                                    if let Some(a) = edit_box(ui, *at, text) {
-                                        act = Some(a);
-                                    }
-                                } else {
-                                    let top = ui.cursor().min.y;
-                                    user_block(ui, &store, r, &mut open_image);
-                                    let hit = actions_row(ui, top, true, |ui| {
-                                        // Right to left: Copy then Edit, as the web's row reads.
-                                        let edit = w::quiet_icon(ui, "edit", crate::shared::message("edit"), !busy).clicked();
-                                        w::copy_icon(ui, ("msg", i), r.text());
-                                        edit.then_some(Act::Edit(i))
-                                    });
-                                    if hit.is_some() {
-                                        act = hit;
-                                    }
-                                }
+                        let top = ui.cursor().min.y;
+                        let known = v.heights[i].filter(|&(wd, sc, _)| wd == width && sc == scale).map(|(_, _, h)| h);
+                        let editing = v.editing.as_ref().is_some_and(|(at, _)| *at == i);
+                        if let Some(h) = known.filter(|h| i < settled && !editing && (top + h < clip.min.y || top > clip.max.y)) {
+                            ui.add_space(h);
+                            if r.role() == "user" {
                                 user_at = Some(i);
                                 turn_top = ui.cursor().min.y;
                             }
-                            "assistant" => {
-                                if let Some(t) = &r.thinking {
-                                    thinking(ui, t, i);
-                                }
-                                if !r.text().is_empty() {
-                                    reply(ui, &store, r.text(), &mut open_image);
-                                }
-                                if r.stopped {
-                                    ui.label(w::muted(ui, "Stopped"));
-                                }
-                                for (j, (call, result)) in tool_calls(&v.records, i).enumerate() {
-                                    tool_line(ui, &store, (i, j), call, result, busy, &mut open_image);
-                                }
-                                ui.add_space(4.0);
-                            }
-                            _ => {}
+                            continue;
                         }
-                        // The agent's turn ends before the next operator message: its actions go under it.
-                        let ends = r.role() != "user" && v.records.get(i + 1).is_none_or(|x| x.role() == "user");
-                        if ends && !(busy && i + 1 == n) {
-                            let from = user_at.map_or(0, |u| u + 1);
-                            let text = v.records[from..=i]
-                                .iter()
-                                .filter(|x| x.role() == "assistant" && !x.text().is_empty())
-                                .map(|x| x.text())
-                                .collect::<Vec<_>>()
-                                .join("\n\n");
-                            let hit = actions_row(ui, turn_top, false, |ui| {
-                                w::copy_icon(ui, ("msg", i), &text);
-                                if let Some(u) = user_at
-                                    && w::quiet_icon(ui, "refresh", crate::shared::message("regenerate"), !busy).clicked()
-                                {
-                                    return Some(Act::Regenerate(u));
+                        ui.push_id(i, |ui| {
+                            match r.role() {
+                                "user" => {
+                                    if let Some((at, text)) = v.editing.as_mut().filter(|(at, _)| *at == i) {
+                                        if let Some(a) = edit_box(ui, *at, text) {
+                                            act = Some(a);
+                                        }
+                                    } else {
+                                        let top = ui.cursor().min.y;
+                                        user_block(ui, &store, r, &mut open_image);
+                                        let hit = actions_row(ui, top, true, |ui| {
+                                            // Right to left: Copy then Edit, as the web's row reads.
+                                            let edit = w::quiet_icon(ui, "edit", crate::shared::message("edit"), !busy).clicked();
+                                            w::copy_icon(ui, ("msg", i), r.text());
+                                            edit.then_some(Act::Edit(i))
+                                        });
+                                        if hit.is_some() {
+                                            act = hit;
+                                        }
+                                    }
+                                    user_at = Some(i);
+                                    turn_top = ui.cursor().min.y;
                                 }
-                                None
-                            });
-                            if hit.is_some() {
-                                act = hit;
+                                "assistant" => {
+                                    if let Some(t) = &r.thinking {
+                                        thinking(ui, t, i);
+                                    }
+                                    if !r.text().is_empty() {
+                                        reply(ui, &store, r.text(), &mut open_image);
+                                    }
+                                    if r.stopped {
+                                        ui.label(w::muted(ui, "Stopped"));
+                                    }
+                                    for (j, (call, result)) in tool_calls(&v.records, i).enumerate() {
+                                        tool_line(ui, &store, (i, j), call, result, busy, &mut open_image);
+                                    }
+                                    ui.add_space(4.0);
+                                }
+                                _ => {}
                             }
-                        }
+                            // The agent's turn ends before the next operator message: its actions go under it.
+                            let ends = r.role() != "user" && v.records.get(i + 1).is_none_or(|x| x.role() == "user");
+                            if ends && !(busy && i + 1 == n) {
+                                let from = user_at.map_or(0, |u| u + 1);
+                                let text = v.records[from..=i]
+                                    .iter()
+                                    .filter(|x| x.role() == "assistant" && !x.text().is_empty())
+                                    .map(|x| x.text())
+                                    .collect::<Vec<_>>()
+                                    .join("\n\n");
+                                let hit = actions_row(ui, turn_top, false, |ui| {
+                                    w::copy_icon(ui, ("msg", i), &text);
+                                    if let Some(u) = user_at
+                                        && w::quiet_icon(ui, "refresh", crate::shared::message("regenerate"), !busy).clicked()
+                                    {
+                                        return Some(Act::Regenerate(u));
+                                    }
+                                    None
+                                });
+                                if hit.is_some() {
+                                    act = hit;
+                                }
+                            }
+                        });
+                        v.heights[i] = Some((width, scale, ui.cursor().min.y - top));
                     }
                     if let Some(l) = &mut v.live {
                         if !l.thinking.is_empty() {
@@ -927,29 +950,40 @@ fn context_color(c: &theme::Palette, percent: u64) -> egui::Color32 {
     }
 }
 
+/// A drop on a chat, sealed: pictures are attached, other files named in
+/// the message for the agent to read.
+pub fn dropped(s: &mut Session, id: &str, r: Result<Vec<String>, String>) {
+    let Some(v) = s.chats.get_mut(id) else { return };
+    match r {
+        Ok(paths) => {
+            for p in paths {
+                if crate::tools::mime(&p).starts_with("image/") {
+                    v.attach.push(p);
+                } else {
+                    if !v.input.is_empty() && !v.input.ends_with(char::is_whitespace) {
+                        v.input.push(' ');
+                    }
+                    v.input.push_str(&p);
+                }
+            }
+        }
+        Err(e) => v.error = Some(e),
+    }
+}
+
 fn composer(s: &mut Session, rt: &tokio::runtime::Runtime, waker: &Waker, ui: &mut Ui, id: &str, window: Option<u64>) {
     let c = w::p(ui);
     let store = s.store.clone();
     // Files dropped on the chat go into the store: pictures are attached,
     // other files named in the message for the agent to read.
     if let Some(drop) = super::dropped_here(ui) {
-        let r = super::files::import_dropped(&store, &s.folder, &drop, "uploads");
-        let v = s.chats.get_mut(id).expect("loaded");
-        match r {
-            Ok(paths) => {
-                for p in paths {
-                    if crate::tools::mime(&p).starts_with("image/") {
-                        v.attach.push(p);
-                    } else {
-                        if !v.input.is_empty() && !v.input.ends_with(char::is_whitespace) {
-                            v.input.push(' ');
-                        }
-                        v.input.push_str(&p);
-                    }
-                }
-            }
-            Err(e) => v.error = Some(e.to_string()),
-        }
+        let (n, at) = (drop.len(), id.to_string());
+        s.in_background(
+            "Importing",
+            n,
+            move |store, folder| super::files::import_dropped(store, folder, &drop, "uploads").map_err(|e| e.to_string()),
+            move |r| super::Msg::Dropped(super::Dropped::Chat(at), r),
+        );
     }
     super::drop_hint(ui, "Drop to attach", "will be sealed into the store under uploads");
     let mut go = false;

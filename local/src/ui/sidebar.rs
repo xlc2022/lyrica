@@ -197,7 +197,7 @@ fn body(s: &mut Session, ui: &mut Ui, folder: &str, waker: &Waker) {
         w::eyebrow(ui, "Chats");
     });
     let hosts = foot_hosts(s);
-    let foot = 52.0 + if hosts.is_empty() { 0.0 } else { 30.0 };
+    let foot = 52.0 + if hosts.is_empty() { 0.0 } else { 30.0 } + if s.busy.is_empty() { 0.0 } else { 30.0 };
     let chats = s.store.state().chats.clone();
     let q = s.sidebar.query.trim().to_lowercase();
     // Chats with matching messages first, in hit order, then those whose title alone matches.
@@ -259,6 +259,10 @@ fn body(s: &mut Session, ui: &mut Ui, folder: &str, waker: &Waker) {
                     });
                 }
             });
+            ui.separator();
+        }
+        if !s.busy.is_empty() {
+            super::busy_row(ui, &s.busy);
             ui.separator();
         }
     });
