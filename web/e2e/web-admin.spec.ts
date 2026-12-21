@@ -3392,9 +3392,16 @@ test("a question card answers while the agent's reply is still being written", a
   await expect(card.locator(".question-result")).toHaveText("Small");
 });
 
-test("a run card's Notifications row opens the card in place and takes the password there", async ({ page, baseURL }) => {
+test("a run card's Notifications row opens the card in place and takes the password there", async ({ page, baseURL, request }) => {
   const userId = await enter(page, baseURL!);
   await newThread(page, "General");
+  // run_as_root is offered only to a thread with a machine: grant the fixture's "box" once the thread exists.
+  await send(page, "hello");
+  await expect(page.getByText("You said: hello")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Stop" })).toHaveCount(0);
+  expect((await request.post(`http://127.0.0.1:${Number(new URL(baseURL!).port) + 10}/machine-fixture`, { data: { userId } })).status()).toBe(204);
+  const settings = `/api/u/${userId}/threads/general/${encodeURIComponent(threadIdOf(page.url()))}/settings`;
+  expect(await page.evaluate(async url => (await fetch(url, { method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify({ machines: ["box"] }) })).status, settings)).toBe(200);
   await send(page, "root: Installs the print service.");
   await expect(page.locator(".question-card").filter({ hasText: "Run as root on box?" })).toContainText("Installs the print service.");
   await page.goto(`/#/u/${userId}/notifications`);
