@@ -4,7 +4,7 @@
 //! folder, files dropped on the window, and Export… back to the folder.
 
 use std::collections::BTreeSet;
-use std::io::{Read, Write};
+use std::io::Read;
 use std::path::Path;
 use std::sync::Arc;
 
@@ -86,7 +86,7 @@ fn import(store: &Store, folder: &Path, files: &[String], into: &str, delete: bo
         let target = if into.is_empty() { f.clone() } else { format!("{into}/{f}") };
         store.check_file_path(&target)?;
         // Sealed as it is read, never held whole.
-        let (blob, size) = store.vault.write_blob(dir.open(f)?)?;
+        let (blob, size) = store.seal_blob(dir.open(f)?)?;
         store.add_file(&target, blob, size)?;
         if delete {
             dir.remove_file(f)?;
@@ -128,7 +128,7 @@ pub fn export(store: &Store, folder: &Path, path: &str) -> Result<String> {
             dir.create_dir_all(parent)?;
         }
         // A plain copy: only the user may read it, whatever the umask.
-        crate::store::create_private(&dir, &rel)?.write_all(&store.read_file(&p)?)?;
+        store.copy_file(&p, &mut crate::store::create_private(&dir, &rel)?)?;
     }
     Ok(name)
 }
@@ -712,7 +712,7 @@ pub fn import_dropped(store: &Store, folder: &Path, dropped: &[std::path::PathBu
     let r = (|| -> Result<()> {
         let mut seal = |name: &str, _len: u64, r: &mut dyn Read| -> Result<()> {
             open_store(store)?;
-            let (blob, size) = store.vault.write_blob(r)?;
+            let (blob, size) = store.seal_blob(r)?;
             sealed.push((name.to_string(), blob, size));
             Ok(())
         };

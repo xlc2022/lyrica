@@ -98,7 +98,10 @@ dashboard shows (host/PAIRING.md), then **Models** picks a model per task.
 - **The store** (`.lyrica-local/` and its `chats/` and `files/`) is
   0700 and every file in it 0600, whatever the umask; a looser store is
   tightened when it opens. A plain copy from **Export…** is 0600.
-- **Lock** wipes, besides the key, the passphrase fields, the client's
+- **Lock** stops an import, export or drop at its next 64 KiB chunk (or
+  1 MiB piece of an export) and waits for it, at most 2 s, before the key
+  goes; a seal cut short leaves no partial file, and a job's result that
+  arrives after Lock is dropped. It wipes, besides the key, the passphrase fields, the client's
   private key, each chat's text and the search results as they are
   freed. Text the window's own caches drew and text put on the clipboard
   with Copy aren't wiped.

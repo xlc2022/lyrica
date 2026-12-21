@@ -314,24 +314,35 @@ impl Vault {
         let id = random_id();
         let tmp = format!("{id}.tmp");
         let mut out = create_private(&files, &tmp)?;
-        let mut buf = Zeroizing::new(vec![0u8; CHUNK]);
-        let (mut index, mut total) = (0u64, 0u64);
-        let mut filled = read_full(&mut src, &mut buf)?;
-        loop {
-            let mut next = Zeroizing::new(vec![0u8; CHUNK]);
-            let next_filled = if filled == CHUNK { read_full(&mut src, &mut next)? } else { 0 };
-            let last = next_filled == 0;
-            out.write_all(&seal(&self.key, &chunk_ad(&id, index, last), &buf[..filled]))?;
-            total += filled as u64;
-            index += 1;
-            if last {
-                break;
+        // A seal cut short (a read error, Lock) leaves no partial file behind.
+        let r = (|| -> Result<u64> {
+            let mut buf = Zeroizing::new(vec![0u8; CHUNK]);
+            let (mut index, mut total) = (0u64, 0u64);
+            let mut filled = read_full(&mut src, &mut buf)?;
+            loop {
+                let mut next = Zeroizing::new(vec![0u8; CHUNK]);
+                let next_filled = if filled == CHUNK { read_full(&mut src, &mut next)? } else { 0 };
+                let last = next_filled == 0;
+                out.write_all(&seal(&self.key, &chunk_ad(&id, index, last), &buf[..filled]))?;
+                total += filled as u64;
+                index += 1;
+                if last {
+                    break;
+                }
+                buf = next;
+                filled = next_filled;
             }
-            buf = next;
-            filled = next_filled;
-        }
-        out.sync_all()?;
+            out.sync_all()?;
+            Ok(total)
+        })();
         drop(out);
+        let total = match r {
+            Ok(t) => t,
+            Err(e) => {
+                let _ = files.remove_file(&tmp);
+                return Err(e);
+            }
+        };
         files.rename(&tmp, &files, &id)?;
         Ok((id, total))
     }

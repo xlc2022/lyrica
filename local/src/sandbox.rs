@@ -323,6 +323,7 @@ fn read_frames(from: &mut impl Read, sink: &mut crate::dropped::Emit) -> Result<
             b'p' => {
                 let mut b = vec![0u8; usize::try_from(len)?.min(64 << 10)];
                 from.read_exact(&mut b)?;
+                std::io::copy(&mut from.take(len - b.len() as u64), &mut std::io::sink())?;
                 name = String::from_utf8_lossy(&b).into_owned();
             }
             b'D' => {
@@ -339,6 +340,7 @@ fn read_frames(from: &mut impl Read, sink: &mut crate::dropped::Emit) -> Result<
             b'e' => {
                 let mut b = vec![0u8; usize::try_from(len)?.min(64 << 10)];
                 from.read_exact(&mut b)?;
+                std::io::copy(&mut from.take(len - b.len() as u64), &mut std::io::sink())?;
                 bail!("{}", String::from_utf8_lossy(&b));
             }
             _ => bail!("The command helper sent something unexpected."),
