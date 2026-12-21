@@ -4679,8 +4679,10 @@ It is a collaborator on this repository and on no other.
 **The project of Lyrica reviews its own work.**
 
 - The thread that builds a PR merges it on green CI.
-- A PR that touches boundary code or the four design docs first goes to the
-  Review thread of the project. It merges after the verified of that thread
+- Only a risky PR (boundary code, the daemon, the host or install,
+  security, the private/cloud boundary, a migration, the agent loop, or a
+  changed principle or decision) first goes to the Review thread of the
+  project. It merges after the verified of that thread
   and green CI apply to the same head (docs/workflow.md, "Lyrica's
   project").
 - The owner does not read each change.
