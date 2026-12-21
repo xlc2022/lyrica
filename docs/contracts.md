@@ -554,10 +554,11 @@ class Models {                                              // new Models(keyrin
   hostUpdate(actor, id, { tag?, commit }): Promise<HostStatus>   // the daemon's running version: an update/… tag and its commit, or the commit alone (latest merge); a shared host needs an administrator
   // editEndpoint(actor, id, { name?, baseUrl?, apiKey?, paused? }): paused pauses a plain endpoint or plan (Endpoint.pausedAt); the router skips it
   // Speech: the only way audio reaches a model
-  embed(ctx, texts, { query?, signal?, timeoutMs? }): Promise<{ model; vectors: Float32Array[]; resolution }>   // the Embeddings list, POST /embeddings (OpenAI shape), at most EMBED_BATCH texts; query wraps each in queryText; model is the offering's model ID; CloudModelForbidden, NoModel, Offline
+  embed(ctx, texts, { query?, signal?, timeoutMs?, only? }): Promise<{ model; vectors: Float32Array[]; resolution }>   // the Embeddings list, POST /embeddings (OpenAI shape), at most EMBED_BATCH texts; query wraps each in queryText; model is the offering's model ID; only: that offering ID and no fallback (the embedder); CloudModelForbidden, NoModel, Offline
   rerank(ctx, query, texts, { signal?, timeoutMs? }): Promise<{ model; scores: number[] }>   // the Reranking list (a Qwen3-Reranker: Capabilities.rerank), one POST /completions per text for a yes or no (core/src/models/rerank.ts), at most RERANK_BATCH texts; each score 0 to 1, in order; NoModel when the list is empty; records nothing
   rerankModel(ctx): string | undefined   // the model ID the Reranking list resolves to, without calling it
-  embeddingModel(ctx): { model; local } | undefined   // the model ID the Embeddings list resolves to and whether its endpoint is local, without calling it
+  hasList(task, ctx): boolean   // whether the context has a list for the task (thread, preset or column), whether or not its machines answer
+  embeddingModel(ctx, { evenIfDown? }): { model; offeringId; local } | undefined   // the model the Embeddings list resolves to (evenIfDown: past the health cache) and whether its endpoint is local, without calling it
   localOnlyThreads(userId): string[]        // the user's general threads switched to local-only; their words never reach a cloud model (extension localOnlyWords)
   transcribe(ctx, wav, { language?, signal? }): Promise<{ text; resolution; audioSeconds? }>   // the Dictation list; with no General one, the Private column's; CloudModelForbidden, NoModel, Offline
   speak(ctx, text, { voice?, speed?, language?, instruct?, signal? }): Promise<{ audio: ReadableStream<Uint8Array>; resolution; voice? }>   // raw PCM, SPEECH_FORMAT; instruct (a tone) only to a model with speak.instruct

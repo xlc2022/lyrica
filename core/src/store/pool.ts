@@ -1216,12 +1216,12 @@ export class PoolReader {
       .get(entry, thread ? `t:${thread}` : entry);
   }
 
-  /** Memories a user changed after `since` (an ISO time), newest change per item. Sleep treats these as authoritative. */
   /** Whether anyone but sleep deleted memory or a thread in this window: WAKE may still say what went, so the pool sleeps again. */
   deletedSince(since: string | undefined, until: string): boolean {
     return !!this.db.prepare("SELECT 1 FROM tombstones WHERE deleted_by != 'sleep' AND deleted_at >= ? AND deleted_at < ? LIMIT 1").get(since ?? "", until);
   }
 
+  /** Memories a user changed after `since` (an ISO time), newest change per item. Sleep treats these as authoritative. */
   editedSince(since: string): Edited[] {
     return (this.db.prepare(
       "SELECT item AS id, author, max(created_at) AS at FROM revisions WHERE author LIKE 'user:%' AND created_at > ? GROUP BY item ORDER BY at",
@@ -2295,13 +2295,14 @@ export class PoolStore extends PoolReader {
     this.forgetJournal(dreams);
   }
 
-  private forgetJournal(ids: string[]): void {
+  /** `bySleep`: an undone night's own entries going, which ends no other night's undo (as for `forgetPage`). */
+  private forgetJournal(ids: string[], bySleep = false): void {
     for (const id of ids) {
       this.db.prepare("DELETE FROM journal WHERE id = ?").run(id);
       this.db.prepare("DELETE FROM dream_reads WHERE journal = ?").run(id);
       for (const sql of ["DELETE FROM revisions WHERE item = ?", "DELETE FROM citations WHERE src = ?", "DELETE FROM search WHERE id = ?", "DELETE FROM vectors WHERE id = ?"]) this.db.prepare(sql).run(id);
     }
-    if (ids.length) this.clearUndo();
+    if (ids.length && !bySleep) this.clearUndo();
   }
 
   /** Deletes journal entries by plain code: a private pool's dreams that read general memory since deleted. Returns how many went. */
@@ -2508,9 +2509,14 @@ export class PoolStore extends PoolReader {
         if (this.db.prepare("SELECT 1 FROM lines WHERE page = ?").get(id.slice(2))) continue;
         this.forgetPage(id, true);
       }
+      // A line is indexed with its page's title: every line of a page put back is indexed again under the title it has now.
+      for (const id of ids.filter((i) => kindOf(i) === "page" && plan.undo[i])) {
+        const page = this.db.prepare("SELECT title FROM pages WHERE slug = ?").get(id.slice(2)) as { title: string } | undefined;
+        if (page) for (const l of this.linesOf(id.slice(2))) this.indexLine(l.id, l.text, page.title);
+      }
       const run = this.getSleepRun(runId)!;
       for (const { id } of this.db.prepare("SELECT id FROM journal WHERE created_at >= ? AND created_at <= ?").all(run.startedAt, run.finishedAt) as { id: string }[]) {
-        this.forgetJournal([id]);
+        this.forgetJournal([id], true);
         removed.push(id);
       }
       this.db.prepare("UPDATE sleep_items SET dismissed = 1 WHERE run = ?").run(runId);
@@ -2530,12 +2536,13 @@ export class PoolStore extends PoolReader {
     if (run.started_at < sleepHistoryCutoff()) return { block: `That night is more than ${SLEEP_HISTORY_DAYS} days old.`, undo: {} };
     const undo = json<Record<string, unknown>>(run.undo);
     for (const id of Object.keys(undo)) {
+      // A page's own time moves with its lines, so its title and summary are judged by its newest revision: one is
+      // written only when they change (`editPage`).
       const at = kindOf(id) === "line" ? this.db.prepare("SELECT updated_at AS at FROM lines WHERE id = ?").get(id)
-        : kindOf(id) === "page" ? this.db.prepare("SELECT updated_at AS at FROM pages WHERE slug = ?").get(id.slice(2))
+        : kindOf(id) === "page" ? this.db.prepare("SELECT max(created_at) AS at FROM revisions WHERE item = ?").get(id)
           : this.db.prepare("SELECT updated_at AS at FROM wake").get();
-      const changed = (at as { at: string } | undefined)?.at;
-      // A page's own time moves with its lines; only its lines and WAKE say whether something changed since.
-      if (kindOf(id) !== "page" && changed && run.finished_at && changed > run.finished_at) return { block: `${id} changed after that night: restore it from its History instead.`, undo };
+      const changed = (at as { at: string | null } | undefined)?.at;
+      if (changed && run.finished_at && changed > run.finished_at) return { block: `${id} changed after that night: restore it from its History instead.`, undo };
     }
     return { undo };
   }

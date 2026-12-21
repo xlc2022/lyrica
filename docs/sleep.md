@@ -250,7 +250,10 @@ records how it was (`sleep_runs.undo`). An undo puts each back:
 - A line or a page that the night made goes without a tombstone. Nothing
   was forgotten deliberately, and the next sleep can write it again.
 - A line that the night merged away comes back, with its history.
-- The journal entries of the night go.
+- The journal entries of the night go. That is not a deletion by the
+  user, so the night before it stays undoable.
+- The lines of a page whose title is put back are searched under that
+  title again.
 - The respellings of the renamed-files step stay. They record real
   renames.
 - The items of the night are dismissed. A persona proposal stays, because
@@ -261,8 +264,10 @@ records how it was (`sleep_runs.undo`). An undo puts each back:
 
 **When an undo is refused.** The refusal says why.
 
-- A line or WAKE that the night changed was changed again since. The
-  refusal names it, and the person restores it from its History.
+- A line, a page's title or summary, or WAKE that the night changed was
+  changed again since. The refusal names it, and the person restores it
+  from its History. (A page's own time moves with its lines, so its title
+  and summary are judged by its newest revision.)
 - Memory was deleted after the night. The record of the run is cleared at
   each deletion by the user, so an undo can never bring deleted words
   back. The message is "Memory was deleted after that night, so it can't
