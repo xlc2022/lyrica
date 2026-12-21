@@ -2423,7 +2423,7 @@ The code is in `extension/src/claude-plan/`, a fork of
 #### Claude Code only answers
 
 Each request runs Claude Code through the Agent SDK
-(`@anthropic-ai/claude-agent-sdk` 0.3.321, pinned with the Claude Code that
+(`@anthropic-ai/claude-agent-sdk` 0.3.353, pinned with the Claude Code that
 it bundles). Claude Code runs with:
 
 - none of its own tools (`tools: []`)

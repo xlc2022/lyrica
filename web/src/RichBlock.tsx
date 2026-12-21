@@ -27,8 +27,8 @@ async function mermaid(text: string, theme: Theme): Promise<string> {
   const { default: m } = await import("mermaid");
   const t = tokens();
   m.initialize({
-    // Labels as SVG text: the sanitizer drops the HTML a foreignObject label would need.
-    startOnLoad: false, securityLevel: "strict", theme: "base", fontFamily: t.font, htmlLabels: false,
+    // Mermaid 13 renders pure SVG text labels (no foreignObject) unless the html-labels plugin is registered.
+    startOnLoad: false, securityLevel: "strict", theme: "base", fontFamily: t.font,
     themeVariables: {
       darkMode: theme === "dark", background: t.panel, fontFamily: t.font, fontSize: "14px",
       primaryColor: t.tool, primaryBorderColor: t.edge, primaryTextColor: t.fg, secondaryColor: t.panel, tertiaryColor: t.panel,
