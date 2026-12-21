@@ -62,7 +62,7 @@ export function memoryUse(o: OwnerView, pools: Pool[], days: 7 | 30, now = Date.
 }
 
 /**
- * The Memory page's Most used: how often the agent reached each shown pool's notes and pages in the last 31 days, by pool and
+ * The Memory page's Most used: how often the agent reached each shown pool's lines and pages in the last 31 days, by pool and
  * bare ID. A private thread's count of a general memory adds to it only when both pools are shown, as on the card.
  */
 export function useCounts(o: OwnerView, pools: Pool[], now = Date.now()): Record<Pool, Record<string, number>> {

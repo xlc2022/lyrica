@@ -1,8 +1,8 @@
 import { StringEnum } from "./string-enum.ts";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
-import { ABOUT_USER, kindOf, projectSlug, type Author, type PoolView, type Scope } from "@lyrica/core";
+import { ABOUT_USER, kindOf, projectSlug, wordsOnlyPools, type Author, type PoolView, type Scope } from "@lyrica/core";
 import { Type } from "typebox";
-import { countRecalls, scopeFor, formatHit, inContext, keptFrom, readMemory, nearCopy, sameText, search, WORDS_ONLY, type MemoryContext, queryVector } from "./memory.ts";
+import { countRecalls, scopeFor, formatHit, inContext, keptFrom, readMemory, nearCopy, sameText, search, wordsOnlyNote, type MemoryContext, queryVectors } from "./memory.ts";
 import { syncEntries } from "./record.ts";
 
 // The Memory component's model-facing tools: remember, recall, read_memory.
@@ -130,12 +130,12 @@ export function registerMemoryTools(pi: ExtensionAPI, view: PoolView, ctx: () =>
       const c = ctx();
       // This thread's entries that a compaction took out of context are found like any other conversation's.
       const keepBefore = toolCtx?.sessionManager ? keptFrom(view, toolCtx.sessionManager.getBranch(), c.threadId) : undefined;
-      const vector = await queryVector(c, params.query);
       const at = scopeFor(view, c);
-      const hits = search(at, params.query, { limit: params.limit ?? 8, excludeThread: c.threadId, keepBefore, ...(vector ? { vector } : {}) }, c.hide);
+      const vectors = await queryVectors(c, params.query, at);
+      const hits = search(at, params.query, { limit: params.limit ?? 8, excludeThread: c.threadId, keepBefore, vectors }, c.hide);
       countRecalls(view, hits.map((h) => h.id), "searched", c);
       c.reached?.(hits.map((h) => h.id));
-      return text([hits.length ? inContext(at, hits, c.hide).map((h) => formatHit(h, c.user)).join("\n") : "Nothing found.", vector ? "" : WORDS_ONLY].filter(Boolean).join("\n\n"));
+      return text([hits.length ? inContext(at, hits, c.hide).map((h) => formatHit(h, c.user)).join("\n") : "Nothing found.", wordsOnlyNote(wordsOnlyPools(at, vectors), at.stores.map((s) => s.store.pool))].filter(Boolean).join("\n\n"));
     },
   });
 

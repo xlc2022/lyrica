@@ -266,7 +266,7 @@ export function react(d: Lyricad, user: User, r: Request, on: boolean): Api.Reac
 
 /**
  * Deletes a thread with its subagents' threads, and with `children` its child threads (kept as threads of their own
- * otherwise): stops their work, drops their messages and memories (all but the notes with `keepMemories`) and their files.
+ * otherwise): stops their work, drops their messages and memories (all but the lines and pages with `keepMemories`) and their files.
  * GET …/deleting says which step it is on, and a second delete of a thread on its way out is refused.
  */
 export async function deleteThread(d: Lyricad, user: User, pool: Pool, threadId: string, opts: { children: boolean; keepMemories: boolean }): Promise<void> {

@@ -154,6 +154,16 @@ large GPUs beside the chat model):
   fewer hits than a search of the whole pool (1 against 10 for one
   message).
 
+**Measuring it (2026-12-21).** `evals/memory-pages.eval.ts` runs the
+same first messages over a made-up memory of pages, with the reranker and
+without, and counts the messages that found a line about them and the
+shown lines off the subject. Run it with `LYRICA_EVAL_EMBED_BASE_URL`,
+`LYRICA_EVAL_EMBED_MODEL`, `LYRICA_EVAL_RERANK_BASE_URL` and
+`LYRICA_EVAL_RERANK_MODEL` on a host, and record the counts here before
+the reranker is kept or removed. Since then, recall sends its ten hits in
+one request (docs/memory.md, "Reranking"); the timings above were taken
+four requests at a time.
+
 **Next.** The user looks at what recall shows (the "Recalled n memories"
 badge) in new threads and says whether it is better with the
 reranker than without. If it shows too little, the choices are a lower

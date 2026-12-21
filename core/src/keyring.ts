@@ -26,7 +26,7 @@ export interface WrappedKey {
 }
 
 /** What a subkey is for. Each purpose gets its own key, derived from the user's data key. */
-export type SubkeyPurpose = "pool:general" | "pool:private" | "home";
+export type SubkeyPurpose = "pool:general" | "pool:private" | "tombstone:general" | "tombstone:private" | "home";
 
 export class WrongPassword extends Error {
   constructor() { super("wrong password"); }

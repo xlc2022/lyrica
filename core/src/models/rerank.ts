@@ -10,9 +10,6 @@ import type { EmbedTarget } from "./embed.ts";
 export const RERANK_BATCH = 16;
 /** What reaches the judge of the message and of each memory, in characters: the lengths the bar was measured at (docs/briefs/recall-rerank.md). */
 export const RERANK_CHARS = { message: 2000, memory: 1500 } as const;
-/** Requests to the model at once. */
-const AT_ONCE = 4;
-
 /** The task the judge is given; the model card's own is for web search, and scores nearly everything in one person's memory as a match. */
 export const RERANK_INSTRUCTION = "Given a message in a conversation, judge whether the stored memory is about the same specific subject, so that recalling it would help answer the message";
 
@@ -62,36 +59,30 @@ export function verdict(body: unknown): number | undefined {
   return yes + no > 0 ? yes / (yes + no) : undefined;
 }
 
-/** Scores each document against the query, 0 to 1, in order. Throws when the model can't be reached or answers anything but a verdict. */
+/**
+ * Scores each document against the query, 0 to 1, in order, in one request: OpenAI's `/v1/completions` takes a list of
+ * prompts and answers with one choice for each, `index` naming its prompt (llama.cpp's server, which model hosts run,
+ * does so since its OpenAI-compatible completions began; vLLM and SGLang do too). The server spreads the prompts over its
+ * slots. Throws when the model can't be reached or doesn't answer a verdict for every document.
+ */
 export async function rerankAt(t: EmbedTarget, query: string, documents: string[], opts: { signal?: AbortSignal; timeoutMs?: number } = {}): Promise<number[]> {
   if (documents.length > RERANK_BATCH) throw new Error(`at most ${RERANK_BATCH} texts per call`);
+  if (!documents.length) return [];
   const timeout = AbortSignal.timeout(opts.timeoutMs ?? 30_000);
-  // The first failure stops the rest: no request starts after it, and those under way are aborted.
-  const stop = new AbortController();
-  const signal = AbortSignal.any([stop.signal, timeout, ...(opts.signal ? [opts.signal] : [])]);
-  const one = async (document: string): Promise<number> => {
-    const res = await t.fetch(`${t.baseUrl}/completions`, {
-      method: "POST", headers: { ...bearer(t.apiKey), "content-type": "application/json" },
-      body: JSON.stringify({ model: t.modelId, prompt: rerankPrompt(query, document), max_tokens: 1, temperature: 0, logprobs: 20 }),
-      signal,
-    });
-    if (!res.ok) throw await answerError(res, t.name);
-    const score = verdict(await res.json().catch(() => undefined));
-    if (score === undefined) throw new Error(`${t.name} didn't answer yes or no`);
-    return score;
-  };
+  const res = await t.fetch(`${t.baseUrl}/completions`, {
+    method: "POST", headers: { ...bearer(t.apiKey), "content-type": "application/json" },
+    body: JSON.stringify({ model: t.modelId, prompt: documents.map((d) => rerankPrompt(query, d)), max_tokens: 1, temperature: 0, logprobs: 20 }),
+    signal: opts.signal ? AbortSignal.any([timeout, opts.signal]) : timeout,
+  });
+  if (!res.ok) throw await answerError(res, t.name);
+  const choices = ((await res.json().catch(() => undefined)) as { choices?: unknown } | undefined)?.choices;
+  if (!Array.isArray(choices) || choices.length !== documents.length) throw new Error(`${t.name} didn't answer one verdict for each memory`);
   const out: number[] = new Array(documents.length);
-  let next = 0;
-  await Promise.all(Array.from({ length: Math.min(AT_ONCE, documents.length) }, async () => {
-    while (next < documents.length && !stop.signal.aborted) {
-      const i = next++;
-      try {
-        out[i] = await one(documents[i]!);
-      } catch (err) {
-        if (!stop.signal.aborted) stop.abort(err);
-        throw err;
-      }
-    }
-  }));
+  choices.forEach((choice: { index?: unknown }, i) => {
+    const at = typeof choice?.index === "number" ? choice.index : i;
+    const score = verdict({ choices: [choice] });
+    if (score === undefined || !(at >= 0 && at < documents.length) || out[at] !== undefined) throw new Error(`${t.name} didn't answer yes or no`);
+    out[at] = score;
+  });
   return out;
 }
