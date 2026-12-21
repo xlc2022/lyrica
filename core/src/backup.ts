@@ -3,7 +3,7 @@
 // name never leaves, so a secret added later can't travel in a plaintext file by accident.
 import { createCipheriv, createDecipheriv, randomBytes } from "node:crypto";
 import { hashRaw } from "@node-rs/argon2";
-import type { Db } from "./db.ts";
+import type { Borrowed } from "./db.ts";
 import { DEFAULT_ARGON2, WrongPassword, type Argon2Params } from "./keyring.ts";
 
 const ARGON2ID = 2; // Algorithm.Argon2id, a const enum
@@ -117,11 +117,11 @@ export const SERVER_PARTS: BackupPart[] = [
 ];
 
 const ident = (name: string) => `"${name.replaceAll('"', '""')}"`;
-const columnsOf = (db: Db, table: string) => (db.prepare(`PRAGMA table_info(${ident(table)})`).all() as { name: string; notnull: number; dflt_value: string | null }[]);
-const hasTable = (db: Db, table: string) => !!db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?").get(table);
+const columnsOf = (db: Borrowed, table: string) => (db.prepare(`PRAGMA table_info(${ident(table)})`).all() as { name: string; notnull: number; dflt_value: string | null }[]);
+const hasTable = (db: Borrowed, table: string) => !!db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?").get(table);
 
 /** The records of `parts` as `db` holds them now. Without `secrets`, every secret column, row and setting is left out. */
-export function gatherSettings(db: Db, parts: BackupPart[], secrets: boolean): BackupRecord[] {
+export function gatherSettings(db: Borrowed, parts: BackupPart[], secrets: boolean): BackupRecord[] {
   const out: BackupRecord[] = [];
   for (const part of parts) {
     for (const t of part.tables ?? []) {
@@ -156,7 +156,7 @@ const plain = (v: unknown): v is string | number | null => v === null || typeof 
  * a Tasks list still points at the model. A secret the file doesn't carry keeps the value it has here. Only the
  * tables, columns and keys of `parts` are written; anything else in the file is ignored.
  */
-export function applySettings(db: Db, parts: BackupPart[], records: BackupRecord[]): Map<string, BackupCount> {
+export function applySettings(db: Borrowed, parts: BackupPart[], records: BackupRecord[]): Map<string, BackupCount> {
   const tables = new Map<string, { part: string; spec: BackupTable; columns: Set<string> }>();
   const settings = new Map<string, string>();
   for (const part of parts) {

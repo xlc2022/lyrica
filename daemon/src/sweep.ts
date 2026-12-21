@@ -1,7 +1,7 @@
 import { chmodSync, existsSync, lstatSync, readdirSync, readFileSync, realpathSync, rmdirSync, rmSync, statSync } from "node:fs";
 import { rm } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
-import { isMounted, type FileChanges, type Pool } from "@lyrica/core";
+import { isMounted, type FileChanges, type Pool, type Thread } from "@lyrica/core";
 import { forgetClaudePlanThreads, sweepClaudePlanThreads } from "@lyrica/extension";
 import { AUTO_RESOLVE_DAYS } from "./children.ts";
 import type { Services } from "./lyricad.ts";
@@ -31,22 +31,26 @@ export async function sweepUser(s: Services, userId: string, now = new Date(), l
   const counts: SweepCounts = { snapshots: 0, records: 0, folders: 0, worktrees: 0, packages: 0, caches: 0, stores: 0, failed: 0 };
   const home = s.workspace.homeDir(userId);
   const old = new Date(now.getTime() - SWEEP_AGE_MS);
+  // Both pools' threads, read once, before the sweep's first wait: a thread made since has a folder newer than a minute, which stays.
+  let listed: Record<Pool, Thread[]> | undefined;
+  const threads = () => (listed ??= threadsOf(s, userId));
+  const ids = (keep: (t: Thread) => boolean = () => true) => { const set = new Set([...threads().general, ...threads().private].filter(keep).map((t) => t.id)); return (id: string) => set.has(id); };
   // A thread's settings and Files panel notes need no home: rows another way of forgetting it left (a rewind's subagents).
-  try { counts.records += s.workspace.settings(userId).sweepThreads(() => threadExists(s, userId)); } catch { /* locked */ }
+  try { counts.records += s.workspace.settings(userId).sweepThreads(() => ids()); } catch { /* locked */ }
   if (!isMounted(home)) return counts;
   const c = s.workspace.changes(userId).sweep(old);
   counts.snapshots = c.snapshots;
   counts.records += c.records;
   // Records of which thread wrote a file, naming a thread or folder that is gone.
-  counts.records += s.workspace.settings(userId).sweepOrigins(threadExists(s, userId));
+  counts.records += s.workspace.settings(userId).sweepOrigins(ids());
 
   // Claude plan sessions of threads forgotten while the home was locked: nothing named them then.
-  try { counts.folders += sweepClaudePlanThreads(userId, liveThreads(s, userId)); } catch { /* one that can't be read now stays for the next sweep */ }
+  try { counts.folders += sweepClaudePlanThreads(userId, { general: threads().general.map((t) => t.id), private: threads().private.map((t) => t.id) }); } catch { /* one that can't be read now stays for the next sweep */ }
 
   const threadsDir = join(home, "threads");
   if (!existsSync(threadsDir)) return counts;
-  const exists = threadExists(s, userId);
-  counts.folders += sweepSubagentShares(home, subagents(s, userId));
+  const exists = ids();
+  counts.folders += sweepSubagentShares(home, ids((t) => !!t.subagent));
   const allowed = allowedOf(s, userId);
   const forgetRun = (runDir: string) => forgetRunWorktrees(runDir, allowed);
   const live = new Set((["general", "private"] as const).flatMap((pool) => s.delegation.store.liveRuns(userId, pool)));
@@ -164,21 +168,10 @@ function threadExists(s: Services, userId: string): (id: string) => boolean {
 }
 
 /** Every thread the user has, by pool. */
-function liveThreads(s: Services, userId: string): Record<Pool, string[]> {
+function threadsOf(s: Services, userId: string): Record<Pool, Thread[]> {
   const o = s.memory.openOwnerView(userId);
   try {
-    return { general: o.general.listThreads({ includeHidden: true }).map((t) => t.id), private: o.private.listThreads({ includeHidden: true }).map((t) => t.id) };
-  } finally {
-    o.close();
-  }
-}
-
-/** Whether a thread with this id is a subagent, in either pool. */
-function subagents(s: Services, userId: string): (id: string) => boolean {
-  const o = s.memory.openOwnerView(userId);
-  try {
-    const ids = new Set([...o.general.listThreads({ includeHidden: true }), ...o.private.listThreads({ includeHidden: true })].filter((t) => t.subagent).map((t) => t.id));
-    return (id) => ids.has(id);
+    return { general: o.general.listThreads({ includeHidden: true }), private: o.private.listThreads({ includeHidden: true }) };
   } finally {
     o.close();
   }

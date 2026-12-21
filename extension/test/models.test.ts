@@ -158,9 +158,8 @@ describe("the model runtime", () => {
 
   it("clears an endpoint's down time when a reply comes back, so a working endpoint never goes stale", async () => {
     const s = await setup();
-    const db = s.users.openUserDb(s.ada.id);
+    const db = s.users.userDb(s.ada.id);
     db.prepare("UPDATE endpoints SET down_since = ? WHERE id = ?").run(new Date(Date.now() - 13 * 86_400_000).toISOString(), s.gpu.id);
-    db.close();
     const { session, dispose } = await s.open(s.thread("private"));
     try {
       await session.prompt("hello");

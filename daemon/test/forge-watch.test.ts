@@ -84,7 +84,6 @@ async function setupForge(kind: ForgeKind = "forgejo", opts: { project?: boolean
   const models = new Models(keyring, users);
   const fake = new FakeForge();
   const workspace = new Workspace(keyring, users, { excludePorts: [], threadTmp: "home", forgeFetch: fake.fetch });
-  close.push(() => workspace.settings(user.id).close());
   const settings = workspace.settings(user.id);
   const host = "127.0.0.1";
   const accountName = kind === "github" ? "gh" : "forge";
@@ -95,8 +94,8 @@ async function setupForge(kind: ForgeKind = "forgejo", opts: { project?: boolean
   const thread = project
     ? (() => {
       const child = own(s => s.createThread({ interface: "web", parent: project.id, child: true, title: "Checks" }));
-      const db = users.openUserDb(user.id);
-      try { db.prepare("INSERT INTO child_threads (pool, thread, parent, started_at, queued) VALUES ('general', ?, ?, ?, 0)").run(child.id, project.id, new Date().toISOString()); } finally { db.close(); }
+      const db = users.userDb(user.id);
+      db.prepare("INSERT INTO child_threads (pool, thread, parent, started_at, queued) VALUES ('general', ?, ?, ?, 0)").run(child.id, project.id, new Date().toISOString());
       return child;
     })()
     : own(s => s.createThread({ interface: "web", title: "Checks" }));
