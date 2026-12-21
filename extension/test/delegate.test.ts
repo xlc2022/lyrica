@@ -11,6 +11,7 @@ import {
   createDelegateExtension, createLyricaExtension, Delegation, openThreadSession, lookContext,
   type DelegationEvent, type DelegationOptions, type Limits, type Request, type ThreadContext,
 } from "../src/index.ts";
+import { until } from "../../core/test/tools.ts";
 
 // Delegation against fake model servers: Ada's cloud endpoint ("openrouter")
 // and local one ("gpu"). Subagents are told apart from their parent by the
@@ -27,9 +28,6 @@ const isSub = (r: ChatRequest) => JSON.stringify(r.messages).includes("You are a
 /** What the subagent was last told: its task, a reviewer's notes, or an answer. */
 const told = (r: ChatRequest) => said(r.messages.filter((m) => m.role === "user").at(-1) ?? { role: "user" });
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
-async function until(check: () => boolean, ms = 5000): Promise<void> {
-  for (const end = Date.now() + ms; !check(); await sleep(10)) if (Date.now() > end) throw new Error("timed out waiting");
-}
 function gate() {
   let open!: () => void;
   const opened = new Promise<void>((r) => (open = r));

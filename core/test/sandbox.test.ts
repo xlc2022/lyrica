@@ -11,20 +11,15 @@ import { Browser, browseArgv, makeWorktrees, worktreeGrants, removeWorktrees, Fi
 import { nixTools as findNix, REGISTERED, type NixTools } from "../src/workspace/nix.ts";
 import { freshKeyring, profile } from "./helpers.ts";
 import { png } from "./fake-images.ts";
+import { has, homeRunnable, sandboxBlocked, sandboxRunnable } from "./tools.ts";
 
 // Escaping the sandbox is the main failure. These tests must run as an
 // unprivileged user, because root hides permission bugs; as root they are
 // skipped (see core/README.md). CI sets LYRICA_SANDBOX_TESTS=require so they
 // can never be skipped there.
 
-const has = (cmd: string) => { try { execFileSync("sh", ["-c", `command -v ${cmd}`]); return true; } catch { return false; } };
-const root = process.getuid?.() === 0;
-// Inside a Lyrica sandbox a nested one can't see the tools its /usr links to (on NixOS, the store), so these skip there too.
-const nested = process.env.LYRICA_SANDBOX === "1";
-const runnable = !root && !nested && has("bwrap");
-const homeRunnable = runnable && has("gocryptfs") && has("fusermount3") && existsSync("/dev/fuse");
 if (process.env.LYRICA_SANDBOX_TESTS === "require" && !homeRunnable) {
-  throw new Error(`sandbox tests required but can't run here (${root ? "running as root" : nested ? "running inside a Lyrica sandbox" : "bwrap, gocryptfs, fusermount3 or /dev/fuse missing"})`);
+  throw new Error(`sandbox tests required but can't run here (${sandboxBlocked ?? "bwrap, gocryptfs, fusermount3 or /dev/fuse missing"})`);
 }
 
 // Each test starts real sandboxes, often several at once, and a CI runner
@@ -32,8 +27,8 @@ if (process.env.LYRICA_SANDBOX_TESTS === "require" && !homeRunnable) {
 vi.setConfig({ testTimeout: 120_000 });
 
 // Making a file someone else owns needs root; CI's runner has passwordless sudo.
-const sudo = runnable && (() => { try { execFileSync("sudo", ["-n", "true"], { stdio: "ignore" }); return true; } catch { return false; } })();
-if (process.env.LYRICA_SANDBOX_TESTS === "require" && runnable && !sudo) throw new Error("sandbox tests required but sudo -n isn't available");
+const sudo = sandboxRunnable && (() => { try { execFileSync("sudo", ["-n", "true"], { stdio: "ignore" }); return true; } catch { return false; } })();
+if (process.env.LYRICA_SANDBOX_TESTS === "require" && sandboxRunnable && !sudo) throw new Error("sandbox tests required but sudo -n isn't available");
 
 let dir: string;
 let server: Server;
@@ -152,7 +147,7 @@ describe("the sandbox's Nix", () => {
   });
 });
 
-describe.skipIf(!runnable)("the sandbox", () => {
+describe.skipIf(!sandboxRunnable)("the sandbox", () => {
   it("starts a local MCP server in the thread's folder with the server's own environment inside only, under the sandbox's, and nothing of lyricad's", async () => {
     writeFileSync(p("work", "mcp.cjs"), readFileSync(new URL("./mcp-stdio.cjs", import.meta.url)));
     process.env.MCP_TEST_SECRET = "lyricad's own";
@@ -573,7 +568,7 @@ describe.skipIf(!runnable)("the sandbox", () => {
 
 // On NixOS (the CI nix job sets these): only the closure is in /nix/store.
 const nixTools = process.env.LYRICA_SANDBOX_TOOLS;
-describe.skipIf(!runnable)("the Files panel", () => {
+describe.skipIf(!sandboxRunnable)("the Files panel", () => {
   const notes: [string, string[]][] = [];
   const origins: [string, ...string[]][] = [];
   const files = () => new ThreadFiles(box(), grants(), (kind, names) => notes.push([kind, names]), undefined, {
@@ -730,7 +725,7 @@ describe.skipIf(!runnable)("the Files panel", () => {
   });
 });
 
-describe.skipIf(!runnable || !nixTools)("the sandbox with the NixOS tools", () => {
+describe.skipIf(!sandboxRunnable || !nixTools)("the sandbox with the NixOS tools", () => {
   it("sees only the closure's store paths, never the rest of the store", async () => {
     const closure = readFileSync(process.env.LYRICA_SANDBOX_CLOSURE!, "utf8").split("\n").filter(Boolean);
     // Into a file: the listing is longer than the output a command may show.
@@ -816,7 +811,7 @@ describe.skipIf(!runnable || !nixTools)("the sandbox with the NixOS tools", () =
 // /usr: the NixOS tools' chromium, or the one install.sh links. Skipped where
 // neither is installed.
 const chromium = nixTools ? `${nixTools}/bin/chromium` : ["/usr/local/bin/chromium-headless-shell", "/usr/bin/chromium"].find((f) => existsSync(f));
-describe.skipIf(!runnable || !chromium || !existsSync(chromium))("a browser in the sandbox", () => {
+describe.skipIf(!sandboxRunnable || !chromium || !existsSync(chromium))("a browser in the sandbox", () => {
   it("runs the browse tool's driver, which reads a page and clicks on it with internet off", async () => {
     mkdirSync(p("browser-run"), { recursive: true });
     const box = new Sandbox({ grants: [], network: OFF, self: [], browserDir: p("browser-run") });
@@ -1172,7 +1167,7 @@ describe.skipIf(!homeRunnable)("a thread's clones", () => {
 // The host's own LAN address stands in for a machine on the network: the
 // sandbox has an address of its own, so the host is just another peer to it.
 const lan = Object.values(networkInterfaces()).flat().find((i) => i?.family === "IPv4" && !i.internal)?.address;
-const netRunnable = runnable && has("pasta") && has("nft") && existsSync("/dev/net/tun");
+const netRunnable = sandboxRunnable && has("pasta") && has("nft") && existsSync("/dev/net/tun");
 if (process.env.LYRICA_SANDBOX_TESTS === "require" && (!netRunnable || !lan)) throw new Error("network tests required but pasta, nft, /dev/net/tun or a LAN address is missing");
 
 describe.skipIf(!netRunnable || !lan)("a sandbox's network switches", () => {

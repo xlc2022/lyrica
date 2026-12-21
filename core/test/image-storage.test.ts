@@ -1,4 +1,3 @@
-import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -8,6 +7,7 @@ import { MAX_INPUT_IMAGE_BYTES, ThreadImages, Users, Workspace } from "../src/in
 import { cleanPng } from "../src/models/images.ts";
 import { mp4, png } from "./fake-images.ts";
 import { freshKeyring, profile } from "./helpers.ts";
+import { has } from "./tools.ts";
 
 const dirs: string[] = [];
 afterEach(() => { for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true }); });
@@ -17,7 +17,6 @@ function setup() {
   const files = new ThreadImages(() => home, () => ["threads", "web%2Fa"], async () => ({ stream: Readable.from([png]), size: png.length }));
   return { root, home, files };
 }
-const has = (cmd: string) => { try { execFileSync("sh", ["-c", `command -v ${cmd}`], { stdio: "ignore" }); return true; } catch { return false; } };
 const fuse = process.getuid?.() !== 0 && existsSync("/dev/fuse") && has("gocryptfs") && has("fusermount3");
 if (process.env.LYRICA_SANDBOX_TESTS === "require" && !fuse) throw new Error("encrypted image home tests require gocryptfs, fusermount3 and /dev/fuse as an unprivileged user");
 

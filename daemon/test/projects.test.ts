@@ -8,6 +8,7 @@ import { fakeOpenAI, type ChatRequest, type Reply } from "../../core/test/fake-o
 import { fakeHost } from "../../core/test/fake-host.ts";
 import type { CallInfo, EndpointInfo, MessagePage, Presets, ProjectOverview, RemovalPlan, RewindResponse, ThreadEvent, ThreadSettings, ThreadSummary } from "../src/api.ts";
 import { browser, daemon, enc, localModel, login, runtime } from "./helpers.ts";
+import { until } from "../../core/test/tools.ts";
 
 const welcomeFolders: string[] = [];
 afterEach(() => { vi.restoreAllMocks(); for (const folder of welcomeFolders.splice(0)) rmSync(folder, { recursive: true, force: true }); });
@@ -66,16 +67,6 @@ async function setup(opts: Parameters<typeof daemon>[1] = {}) {
 const start = (...threads: [string, string][]): Reply => ({ tools: threads.map(([title, task]) => ({ name: "threads", args: { action: "start", title, task } })) });
 const tool = (args: object): Reply => ({ tools: [{ name: "threads", args }] });
 const ends = (events: ThreadEvent[]) => events.filter((e) => e.type === "tool_end") as Extract<ThreadEvent, { type: "tool_end" }>[];
-
-async function until<T>(fn: () => Promise<T>, ok: (t: T) => boolean, ms = 8000): Promise<T> {
-  const end = Date.now() + ms;
-  for (;;) {
-    const t = await fn();
-    if (ok(t)) return t;
-    if (Date.now() > end) throw new Error(`timed out; last: ${JSON.stringify(t).slice(0, 4000)}`);
-    await new Promise((r) => setTimeout(r, 50));
-  }
-}
 
 describe("projects", () => {
 
