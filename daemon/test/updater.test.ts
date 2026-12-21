@@ -90,7 +90,7 @@ esac
     LYRICA_UPDATER_LIB: UPDATER, LYRICA_UPDATER_BIN: UPDATER, LYRICA_PREFIX: prefix, LYRICA_STATE: state, LYRICA_UPDATE_DIR: update,
     LYRICA_SNAPSHOTS: snapshots, LYRICA_SYSTEMCTL: join(fake, "systemctl"), LYRICA_NIX: nix ? "1" : "", LYRICA_SYSTEMD_DIR: systemd, LYRICA_PROFILE: join(root, "profile"), LYRICA_NODE: join(fake, "node"),
     LYRICA_UPDATE_BUILD: join(fake, "build"), LYRICA_UPDATE_SMOKE: "true", LYRICA_DRAIN_POLL: "1", LYRICA_DRAIN_SECONDS: "2",
-    LYRICA_PROBATION_SECONDS: "1", LYRICA_PROBATION_POLL: "1",
+    LYRICA_PROBATION_SECONDS: "0", LYRICA_PROBATION_POLL: "1",
   };
   if (nix) {
     const pkg = d("package");
