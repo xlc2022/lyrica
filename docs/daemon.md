@@ -1434,10 +1434,18 @@ drafted against: if the file has changed since, approving it needs
 Vectors for recall by meaning (docs/memory.md, "Recall by meaning") are
 made in the background by `Embedder` (`daemon/src/embedder.ts`) on the
 20-second tick: for each unlocked user and each pool, it resolves the
-pool's Embeddings model (`models.embeddingModel`, a private pool's context
-being local-only), takes up to `EMBED_BATCH` (32) indexed items without a
-vector from it, embeds them in one call through `models.embed`, and stores
-them with `putVectors`, which also drops any other model's rows. An item
+pool's Embeddings model (`models.embeddingModel(ctx, { evenIfDown: true })`,
+a private pool's context being local-only), takes up to `EMBED_BATCH` (32)
+indexed items without a vector from it, embeds them in one call through
+`models.embed` with `only` set to that model, and stores them with
+`putVectors`, which also drops any other model's rows. The batch goes to
+that model alone, with no fallback: a local model's batch can hold a
+local-only thread's words, which a cloud model later in the list must
+never get, and one index holds one model's vectors, so an answer from a
+fallback would replace the whole index during a short outage. The model
+counts even while its machine is marked down, and a pass that can't reach
+it stores nothing and rests. To move the index to another model, change
+the Embeddings list. An item
 deleted or rewritten while the model worked gets no vector (each row carries
 the index text it was read with), and the next pass embeds its new text. An item
 with no spoken words (a tool result) is marked skipped without a call, and
