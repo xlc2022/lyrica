@@ -1,9 +1,9 @@
-import type { Db } from "../db.ts";
+import type { Borrowed } from "../db.ts";
 
 /** The settings key holding lines about models rewritten under the user, until they dismiss them. */
 export const NOTICE = "models_notice";
 
-export function addNotice(db: Db, lines: string[]): void {
+export function addNotice(db: Borrowed, lines: string[]): void {
   const row = db.prepare("SELECT value FROM settings WHERE key = ?").get(NOTICE) as { value: string } | undefined;
   db.prepare("INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)").run(NOTICE, JSON.stringify([...(row ? JSON.parse(row.value) : []), ...lines]));
 }

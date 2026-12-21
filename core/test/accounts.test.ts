@@ -10,7 +10,7 @@ describe("users and keys", () => {
     await users.createUser("ada", "right", profile("Ada"), { admin: true });
     await expect(users.authenticate("ada", "wrong")).rejects.toBeInstanceOf(AuthError);
     await expect(users.authenticate("nobody", "right")).rejects.toBeInstanceOf(AuthError);
-    expect(() => users.openUserDb(users.find("ada")!.id)).toThrow(/locked/);
+    expect(() => users.userDb(users.find("ada")!.id)).toThrow(/locked/);
   });
 
   it("refuses a wrong self.db passphrase", async () => {
@@ -25,18 +25,16 @@ describe("users and keys", () => {
     const users = new Users(keyring);
     const ada = await users.createUser("ada", "old", profile("Ada"), { admin: true });
     await users.authenticate("ada", "old");
-    const db = users.openUserDb(ada.id);
+    const db = users.userDb(ada.id);
     db.prepare("INSERT INTO settings (key, value) VALUES ('favourite', 'Satie')").run();
-    db.close();
     keyring.lockUser(ada.id);
 
     await expect(users.changePassword(ada, "wrong", "new")).rejects.toBeInstanceOf(AuthError);
     await users.changePassword(ada, "old", "new");
     await expect(users.authenticate("ada", "old")).rejects.toBeInstanceOf(AuthError);
     await users.authenticate("ada", "new");
-    const reopened = users.openUserDb(ada.id);
+    const reopened = users.userDb(ada.id);
     expect(reopened.prepare("SELECT value FROM settings WHERE key = 'favourite'").get()).toEqual({ value: "Satie" });
-    reopened.close();
   });
 
   it("never writes user data in plaintext", async () => {

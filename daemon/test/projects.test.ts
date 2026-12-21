@@ -237,9 +237,8 @@ describe("projects", () => {
     view.close();
     d.services!.wakeups.load(rt.ada.id);
     d.services!.children.adopt(rt.ada.id, "general", child.id, source.id, undefined);
-    const db = d.services!.users.openUserDb(rt.ada.id);
+    const db = d.services!.users.userDb(rt.ada.id);
     db.prepare("UPDATE child_threads SET needs_you = 1, resolved_at = ? WHERE thread = ?").run("2026-10-12T00:00:00Z", child.id);
-    db.close();
     const ws = d.services!.workspace.settings(rt.ada.id);
     ws.setThread(project.id, "general", { internet: false, services: false, hosts: [] });
     ws.setThread(source.id, "general", { internet: true, services: true, hosts: ["127.0.0.1"] });

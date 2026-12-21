@@ -1,6 +1,6 @@
 import { existsSync, readdirSync, renameSync, rmSync } from "node:fs";
 import { join } from "node:path";
-import type { Db } from "./db.ts";
+import type { Borrowed, Db } from "./db.ts";
 import type { Keyring } from "./keyring.ts";
 import type { Users } from "./users.ts";
 import { forgetVectors } from "./store/vector-cache.ts";
@@ -90,7 +90,7 @@ export function homeWipePending(self: Db, userId: string): boolean {
 }
 
 /** Deletes the user's user.db rows about threads (WIPED_USER_TABLES), overwriting the deleted text, and clears their mark. */
-export function finishWipe(self: Db, userId: string, userDb: Db): void {
+export function finishWipe(self: Db, userId: string, userDb: Borrowed): void {
   userDb.pragma("secure_delete = ON");
   userDb.transaction(() => { for (const t of WIPED_USER_TABLES) userDb.prepare(`DELETE FROM ${t}`).run(); })();
   drop(self, PENDING, userId);

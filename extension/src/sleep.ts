@@ -123,13 +123,9 @@ export class Sleep {
   /** Null follows the server's sleep time again. */
   setTime(userId: string, pool: Pool, time: string | null): void {
     if (time !== null && (typeof time !== "string" || !CLOCK.test(time))) throw new Error("sleep time is HH:MM");
-    const db = this.o.users.openUserDb(userId);
-    try {
-      if (time === null) db.prepare("DELETE FROM settings WHERE key = ?").run(`${TIME}.${pool}`);
-      else db.prepare("INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)").run(`${TIME}.${pool}`, time);
-    } finally {
-      db.close();
-    }
+    const db = this.o.users.userDb(userId);
+    if (time === null) db.prepare("DELETE FROM settings WHERE key = ?").run(`${TIME}.${pool}`);
+    else db.prepare("INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)").run(`${TIME}.${pool}`, time);
     this.times.delete(userId);
   }
 
@@ -139,13 +135,9 @@ export class Sleep {
   }
 
   private setting(userId: string, key: string, value?: string): string | undefined {
-    const db = this.o.users.openUserDb(userId);
-    try {
-      if (value !== undefined) db.prepare("INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)").run(key, value);
-      return (db.prepare("SELECT value FROM settings WHERE key = ?").get(key) as { value: string } | undefined)?.value;
-    } finally {
-      db.close();
-    }
+    const db = this.o.users.userDb(userId);
+    if (value !== undefined) db.prepare("INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)").run(key, value);
+    return (db.prepare("SELECT value FROM settings WHERE key = ?").get(key) as { value: string } | undefined)?.value;
   }
 
   /** Sleeps one pool, after whatever run is going now. Never throws for a skip: it is the run's status. */

@@ -1,7 +1,7 @@
 import { createHash, randomBytes } from "node:crypto";
 import { mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import type { Db } from "../db.ts";
+import type { UserDb } from "../users.ts";
 import type { Pool } from "../types.ts";
 
 // What the agent's write and edit calls did to files, so removing the turns that made
@@ -58,9 +58,10 @@ const SNAPSHOT = /^[0-9a-f]{32}$/;
 
 /** One user's file changes: rows in their user.db, snapshots in `<home>/snapshots`. */
 export class FileChanges {
-  constructor(private readonly db: Db, private readonly home: () => string) {}
+  /** `open`: the user's shared user.db (Users.userDb), asked at each use. */
+  constructor(private readonly open: () => UserDb, private readonly home: () => string) {}
 
-  close(): void { this.db.close(); }
+  private get db(): UserDb { return this.open(); }
 
   private get dir(): string {
     const dir = join(this.home(), "snapshots");

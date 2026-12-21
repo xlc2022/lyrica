@@ -18,7 +18,7 @@ import { Sessions } from "./auth.ts";
 import { HttpError, route, statusOf, Updating, type Request, type Route } from "./http.ts";
 import { clearLimit, fallBack, threadPlanWait, type ThreadPlanWait } from "./plan-waits.ts";
 import { claudePlanHome, claudePlanInstalled, claudePlanInstalledNow, claudeSignOut, DEFAULT_BUDGETS, OPENING, OPENROUTER_URL, pinnedBlock, pinnedOf, reserveFor, startOpenRouterSignIn, startPlanSignIn, type OpenRouterSignIn, type PlanSignIn } from "@lyrica/extension";
-import type { ProjectThreadInfo } from "./children.ts";
+import type { ChildThreads, ProjectThreadInfo } from "./children.ts";
 import { Busy } from "./hosted.ts";
 import { BUILD, card, type Lyricad, type Services } from "./lyricad.ts";
 import { readUnitsStale, readUpdates, writeRequest } from "./updates.ts";
@@ -225,12 +225,7 @@ export function apiRoutes(d: Lyricad): Route[] {
       if (typeof next.checklists !== "boolean") throw new Error("checklists is true or false");
       if (!Array.isArray(next.folded) || next.folded.length > 500 || next.folded.some((id) => typeof id !== "string" || id.length > 100)) throw new Error("folded is a list of group ids");
       const before = display(d, user.id).checklists;
-      const db = s().users.openUserDb(user.id);
-      try {
-        db.prepare("INSERT OR REPLACE INTO settings (key, value) VALUES ('display', ?)").run(JSON.stringify(next));
-      } finally {
-        db.close();
-      }
+      s().users.userDb(user.id).prepare("INSERT OR REPLACE INTO settings (key, value) VALUES ('display', ?)").run(JSON.stringify(next));
       // The agent's sessions offer `threads steps` by this switch: each reopens at its next turn.
       if (next.checklists !== before) s().host.reloadUser(user.id);
       return me(d, user);
@@ -950,20 +945,17 @@ export function apiRoutes(d: Lyricad): Route[] {
         if (!["http:", "https:"].includes(origin.protocol) || origin.origin !== body.origin) throw new Error();
         await pushTarget(body.url, user.admin, undefined, s().web.frontDoor().hosts);
       } catch { throw new HttpError(400, "Push requires an allowed HTTP or HTTPS destination and a valid origin."); }
-      const db = s().users.openUserDb(user.id);
-      try { new PushStore(db).save({ url: body.url, token: body.token, link: body.link, origin: origin.origin }); } finally { db.close(); }
+      new PushStore(s().users.userDb(user.id)).save({ url: body.url, token: body.token, link: body.link, origin: origin.origin });
       void d.push.check(user, true).catch(() => d.log("push check failed"));
       return pushInfo(d, user);
     }),
     route("DELETE", `${u}/push`, r => {
-      const db = s().users.openUserDb(d.userFor(r).id);
-      try { new PushStore(db).off(); } finally { db.close(); }
+      new PushStore(s().users.userDb(d.userFor(r).id)).off();
       r.res.writeHead(204); r.res.end();
     }),
     route("POST", `${u}/push/test`, async r => {
-      const user = d.userFor(r), db = s().users.openUserDb(user.id);
-      let settings: PushSettings | undefined;
-      try { settings = new PushStore(db).settings(); } finally { db.close(); }
+      const user = d.userFor(r);
+      const settings: PushSettings | undefined = new PushStore(s().users.userDb(user.id)).settings();
       if (!settings) throw new HttpError(400, "Save a push URL first.");
       const result = await d.push.send(user, settings, "Test from Lyrica.");
       if (result.status >= 200 && result.status < 300) { r.res.writeHead(204); r.res.end(); }
@@ -2881,15 +2873,10 @@ function roles(d: Lyricad, userId: string): Api.RoleInfo[] {
 }
 
 export function display(d: Lyricad, userId: string): Api.Display {
-  const db = d.services!.users.openUserDb(userId);
-  try {
-    const row = db.prepare("SELECT value FROM settings WHERE key = 'display'").get() as { value: string } | undefined;
-    const saved: Api.Display = { ...DISPLAY_DEFAULTS, ...(row ? JSON.parse(row.value) : {}) };
-    // My groups was a sort until groups showed under every sort; whoever chose it gets By date.
-    return THREAD_SORTS.includes(saved.sort) ? saved : { ...saved, sort: "date" };
-  } finally {
-    db.close();
-  }
+  const row = d.services!.users.userDb(userId).prepare("SELECT value FROM settings WHERE key = 'display'").get() as { value: string } | undefined;
+  const saved: Api.Display = { ...DISPLAY_DEFAULTS, ...(row ? JSON.parse(row.value) : {}) };
+  // My groups was a sort until groups showed under every sort; whoever chose it gets By date.
+  return THREAD_SORTS.includes(saved.sort) ? saved : { ...saved, sort: "date" };
 }
 
 function me(d: Lyricad, user: User): Api.Me {
@@ -3251,7 +3238,7 @@ function summary(d: Lyricad, user: User, pool: Pool, store: PoolStore, th: Threa
     updatedAt: store.lastEntry(th.id)?.createdAt ?? th.createdAt,
     ...(th.title ? { title: th.title } : {}), ...(th.parent ? { parent: th.parent } : {}),
     busy: d.services!.host.busy(user.id, pool, th.id), ...(d.services!.host.makingClip(user.id, pool, th.id) ? { making: true as const } : {}), children, pinned: look.pinned().has(`${pool}/${th.id}`),
-    ...(th.child ? childInfo(d, user, pool, th.id) : {}),
+    ...(th.child ? childInfo(d, user, pool, th.id, look) : {}),
     ...(pref?.group ? { group: pref.group } : {}), ...(pref?.unread ? { unread: true } : {}),
     ...(th.project ? { project: true as const, ...instructionsOf(store, th.id) } : {}),
     ...(settings ? { projectSettings: {
@@ -3281,11 +3268,13 @@ const stepsOf = (steps: Api.ThreadStep[]) => (steps.length ? { steps } : {});
 function lookups(d: Lyricad, user: User) {
   let pinned: Set<string> | undefined;
   let checklists: boolean | undefined;
+  let children: ReturnType<ChildThreads["info"]> | undefined;
   const projects = new Map<string, ProjectThreadInfo[] | undefined>();
   const subagents = new Map<Pool, Map<string, number>>();
   return {
     pinned: () => (pinned ??= d.services!.projects.pinned(user.id)),
     checklists: () => (checklists ??= display(d, user.id).checklists),
+    children: () => (children ??= d.services!.children.info(user.id)),
     subagents: (pool: Pool) => { if (!subagents.has(pool)) subagents.set(pool, d.services!.delegation.store.liveCounts(user.id, pool)); return subagents.get(pool)!; },
     project: (pool: Pool, parent: string, store: PoolStore) => {
       const key = `${pool}/${parent}`;
@@ -3399,8 +3388,8 @@ function assistantText(data: unknown): string | undefined {
 }
 
 /** A child thread's status and unseen updates, for the sidebar. */
-function childInfo(d: Lyricad, user: User, pool: Pool, id: string): Pick<Api.ThreadSummary, "status" | "unseen"> {
-  const info = d.services!.children.info(user.id).get(`${pool}/${id}`);
+function childInfo(d: Lyricad, user: User, pool: Pool, id: string, look = lookups(d, user)): Pick<Api.ThreadSummary, "status" | "unseen"> {
+  const info = look.children().get(`${pool}/${id}`);
   return { status: info?.status ?? d.services!.host.status(user.id, pool, id), unseen: info?.unseen ?? 0 };
 }
 
@@ -4025,12 +4014,9 @@ function routineList(d: Lyricad, user: User, pool: Pool, threadId?: string): Api
 }
 
 function pushInfo(d: Lyricad, user: User): Api.PushInfo {
-  const db = d.services!.users.openUserDb(user.id);
-  try {
-    const store = new PushStore(db), settings = store.settings(), lastFailure = store.failure();
-    const url = settings ? new URL(settings.url) : undefined;
-    return { host: url?.host ?? "", path: url ? "/•••" : "", set: !!settings, token: !!settings?.token, link: settings?.link ?? false, ...(lastFailure ? { lastFailure } : {}) };
-  } finally { db.close(); }
+  const store = new PushStore(d.services!.users.userDb(user.id)), settings = store.settings(), lastFailure = store.failure();
+  const url = settings ? new URL(settings.url) : undefined;
+  return { host: url?.host ?? "", path: url ? "/•••" : "", set: !!settings, token: !!settings?.token, link: settings?.link ?? false, ...(lastFailure ? { lastFailure } : {}) };
 }
 
 /**
