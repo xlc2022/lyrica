@@ -6,7 +6,8 @@ import { closeSync, lstatSync, openSync, readSync, readdirSync, statSync } from 
 import { basename, join, relative } from "node:path";
 import { readGguf, readGgufTensors } from "./gguf.ts";
 
-export type Role = "checkpoint" | "diffusion" | "text_encoder" | "vae" | "lora" | "upscaler" | "latent_upscaler" | "interpolator" | "clip_vision" | "segmenter" | "unknown";
+export const ROLES = ["checkpoint", "diffusion", "text_encoder", "vae", "lora", "upscaler", "latent_upscaler", "interpolator", "clip_vision", "segmenter", "unknown"] as const;
+export type Role = (typeof ROLES)[number];
 
 export interface Part {
   /** Path relative to the models folder. */

@@ -1,0 +1,48 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Image starter",
+  "description": "A known-good image or video recipe the host offers to install (host/README.md, \"Starters\"). The file name is its id. host/src/starters.ts enforces these rules, including that the template exists and the defaults are in range.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["name", "family", "template", "parts", "loras", "defaults"],
+  "properties": {
+    "$schema": { "type": "string" },
+    "name": { "type": "string", "minLength": 1, "maxLength": 200 },
+    "family": { "type": "string", "minLength": 1, "maxLength": 80, "description": "The group Download image model lists it under (Krea 2, MiniMax H3)." },
+    "variantOf": { "type": "string", "minLength": 1, "maxLength": 200, "description": "The model's name, shared by its variants; goes with variant." },
+    "variant": { "type": "string", "minLength": 1, "maxLength": 40, "description": "This variant's label (w4a8, Fast); goes with variantOf." },
+    "template": { "type": "string", "minLength": 1, "maxLength": 80, "description": "A workflow template in host/workflows/, without .json." },
+    "notes": { "type": "string", "maxLength": 4000, "description": "Where its settings come from, and anything a later editor should know." },
+    "parts": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["role", "source", "repo", "path", "sha256"],
+        "properties": {
+          "role": { "enum": ["checkpoint", "diffusion", "text_encoder", "vae", "lora", "upscaler", "latent_upscaler", "interpolator", "clip_vision", "segmenter", "unknown"] },
+          "slot": { "type": "string", "minLength": 1, "maxLength": 40, "description": "A text encoder's or LoRA's slot in the template." },
+          "source": { "enum": ["huggingface", "civitai"] },
+          "repo": { "type": "string", "description": "owner/name on Hugging Face; the model number on Civitai." },
+          "path": { "type": "string", "maxLength": 512, "description": "The path in the repository; on Civitai, <version>/<file name>." },
+          "sha256": { "type": "string", "pattern": "^([0-9a-f]{64})?$", "description": "check.ts --write fills it in; empty for a gated repository, whose hub hides it." },
+          "size": { "type": "integer", "minimum": 0, "description": "Bytes; check.ts --write fills it in." }
+        }
+      }
+    },
+    "loras": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["file", "strength"],
+        "properties": { "file": { "type": "string" }, "strength": { "type": "number" } }
+      }
+    },
+    "defaults": { "type": "object", "description": "Default settings, from the keys in host/src/recipes.ts DEFAULT_KEYS, in the ranges a request may ask for." },
+    "backend": { "enum": ["comfyui", "sdcpp"], "description": "Listed only on hosts that make images this way." },
+    "useFor": { "enum": ["fast", "quality"], "description": "Its tag for Lyrica's create tiers; both when left out." },
+    "longestSeconds": { "type": "number", "exclusiveMinimum": 0, "description": "The longest video it makes, as one clip." }
+  }
+}

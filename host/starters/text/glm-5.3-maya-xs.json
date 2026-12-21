@@ -1,0 +1,38 @@
+{
+  "$schema": "../text.schema.json",
+  "name": "GLM 5.3 Maya-XS",
+  "variantOf": "GLM 5.3",
+  "variant": "Maya-XS",
+  "kind": "chat",
+  "server": "llamacpp",
+  "engine": "maya",
+  "needsGiB": 180,
+  "notes": "GLM-5.3 (744B, 40B active) in Project Maya's own Maya-XS quant, on the Maya install.sh --maya adds (host/README.md, \"Project Maya\"). The pin adds the refusal direction to the same four shards as maya.py G53_MODELS. Needs: Maya's 176 GB that keep every expert in memory, plus its INT8 attention cache at the 256K context the host starts it with (64,352 bytes a token, docs/GLM53.md).",
+  "repo": "peasantsmith/GLM-5.3-Maya-GGUF",
+  "revision": "c6e77d119298204fee9c54b58c2e69d090b9b993",
+  "files": [
+    {
+      "path": "Maya-XS/GLM-5.3-Maya-XS-00001-of-00004.gguf",
+      "size": 47680896576,
+      "sha256": "3c9b12e7d36c675e961185cd947841f650745abcb746b4c5042c2e97212cf75c"
+    },
+    {
+      "path": "Maya-XS/GLM-5.3-Maya-XS-00002-of-00004.gguf",
+      "size": 47406972992,
+      "sha256": "3be4fd84c71938ab39a6834c8e70aba411e766b80fb68cd48c5f95d8b6bb16d8"
+    },
+    {
+      "path": "Maya-XS/GLM-5.3-Maya-XS-00003-of-00004.gguf",
+      "size": 47620593024,
+      "sha256": "26ac27adf0d5d441aa10daf3cfb7eb7745447be26a8bce4cbdc7794f4c093fad"
+    },
+    {
+      "path": "Maya-XS/GLM-5.3-Maya-XS-00004-of-00004.gguf",
+      "size": 27281804864,
+      "sha256": "ef968744e05d5f062e203dc22146700db00e35c80655cc4880cfeee047500c26"
+    }
+  ],
+  "companions": [
+    "glm-5.3-maya"
+  ]
+}

@@ -1039,8 +1039,8 @@ A **download**:
 ### Text starters
 
 The chat, embedding, reranker, voice and dictation models worth starting with, each
-pinned to a revision (`host/src/text-starters.ts`; image starters are
-recipes, below). The dashboard's and Lyrica's Download text model pages
+pinned to a revision (one file each in `host/starters/text/`, README.md
+"Starter files"; image starters are recipes, below). The dashboard's and Lyrica's Download text model pages
 read the same list.
 
 - `GET /host/v1/text-starters` → `{ starters }`: those the host's servers

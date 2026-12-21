@@ -1,0 +1,46 @@
+{
+  "$schema": "../text.schema.json",
+  "name": "DeepSeek V4.1 Flash 1214 Maya-S",
+  "kind": "chat",
+  "server": "llamacpp",
+  "engine": "maya",
+  "needsGiB": 155,
+  "notes": "Project Maya's tools/ds4/download_1214.json pins these six shards. The last two hold Q6_K Engram tables read from SSD. Needs: 155 GiB for 149.3 GB of weights, DSpark, vision, the 256K cache and working space.",
+  "repo": "peasantsmith/DeepSeek-V4.1-Flash-1214-Maya-GGUF",
+  "revision": "318f8d53de5c915e23bdbf1c9cb1d5e7336a256e",
+  "files": [
+    {
+      "path": "Maya-S/DeepSeek-V4.1-Flash-1214-Maya-S-IQ2_XXS-00001-of-00006.gguf",
+      "size": 47502366464,
+      "sha256": "75cd5c01adbb889bb8c47654c4abadfa6db3cf59137e6f1f3a2220379f033b10"
+    },
+    {
+      "path": "Maya-S/DeepSeek-V4.1-Flash-1214-Maya-S-IQ2_XXS-00002-of-00006.gguf",
+      "size": 47964269056,
+      "sha256": "d02610e6190d5d9c3c5479d39f7d812904a994dd8e3d0d77e0d932f32f565bb0"
+    },
+    {
+      "path": "Maya-S/DeepSeek-V4.1-Flash-1214-Maya-S-IQ2_XXS-00003-of-00006.gguf",
+      "size": 47955645344,
+      "sha256": "6c7606e90bc4e247f4b432dbda2c15c9fe79d25720e229774e9e9621795708a3"
+    },
+    {
+      "path": "Maya-S/DeepSeek-V4.1-Flash-1214-Maya-S-IQ2_XXS-00004-of-00006.gguf",
+      "size": 5893087808,
+      "sha256": "3ba2b18527180c9205ef79946f184ad86cd5c3e9c2321e1e3acea43938a36405"
+    },
+    {
+      "path": "Maya-S/DeepSeek-V4.1-Flash-1214-Maya-S-IQ2_XXS-00005-of-00006.gguf",
+      "size": 80641295472,
+      "sha256": "8eed2ce41ba40ac28459bbecb7973ed6b4fb3973a1900cad31e9baa29eec3e71"
+    },
+    {
+      "path": "Maya-S/DeepSeek-V4.1-Flash-1214-Maya-S-IQ2_XXS-00006-of-00006.gguf",
+      "size": 80643503412,
+      "sha256": "98b00639b9d132890c37f01d899e9461d1fc5467e42601022d9840c19055ef2d"
+    }
+  ],
+  "companions": [
+    "deepseek-v4.1-flash-1214-maya"
+  ]
+}

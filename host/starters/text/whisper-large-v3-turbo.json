@@ -1,0 +1,56 @@
+{
+  "$schema": "../text.schema.json",
+  "name": "Whisper large-v3 turbo",
+  "kind": "transcribe",
+  "server": "vllm",
+  "needsGiB": 2.4,
+  "repo": "openai/whisper-large-v3-turbo",
+  "revision": "41f01f3fe87f28c78e2fbf8b568835947dd65ed9",
+  "files": [
+    {
+      "path": "model.safetensors",
+      "size": 1617824864,
+      "sha256": "542566a422ae4f3fd23f1ba11add198fca01bbf82e66e6a2857b3f608b1eb9d1"
+    },
+    {
+      "path": "added_tokens.json",
+      "size": 34648
+    },
+    {
+      "path": "config.json",
+      "size": 1256
+    },
+    {
+      "path": "generation_config.json",
+      "size": 3772
+    },
+    {
+      "path": "merges.txt",
+      "size": 493869
+    },
+    {
+      "path": "normalizer.json",
+      "size": 52666
+    },
+    {
+      "path": "preprocessor_config.json",
+      "size": 340
+    },
+    {
+      "path": "special_tokens_map.json",
+      "size": 2186
+    },
+    {
+      "path": "tokenizer.json",
+      "size": 2710337
+    },
+    {
+      "path": "tokenizer_config.json",
+      "size": 282843
+    },
+    {
+      "path": "vocab.json",
+      "size": 1036558
+    }
+  ]
+}

@@ -266,7 +266,7 @@ export class Host {
       onlyFields(body, ["folder"]);
       const folder = starterFolder(s, this.runtime?.models.find((m) => m.id === s.model)?.folder, body.folder);
       const downloads: unknown[] = [];
-      for (const part of s.companion ? [s.companion, s] : [s]) {
+      for (const part of [...s.companions, s]) {
         const { repo, revision } = part;
         const files = starterFiles(part, await this.downloads.list("huggingface", repo, revision, token));
         if (!files.length) continue;

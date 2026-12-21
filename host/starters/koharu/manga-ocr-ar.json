@@ -1,0 +1,29 @@
+{
+  "$schema": "../koharu.schema.json",
+  "name": "Manga OCR AR",
+  "notes": "The other reader `read` can be asked for (Japanese only, CC BY-NC-SA 4.0); not part of the starter, downloaded when asked for.",
+  "groups": [
+    {
+      "role": "reader",
+      "repo": "muscgab/manga-ocr-ar-experimental",
+      "revision": "20208154a8d34dc6e5fc13ba81bc35f0a2f1a26e",
+      "files": [
+        {
+          "path": "config.json",
+          "size": 230,
+          "sha256": "692bf989b2e2b37f8c2e99f9f3f8ac0876302749dc5bd74541f14905b906a4ec"
+        },
+        {
+          "path": "model.safetensors",
+          "size": 522397016,
+          "sha256": "11a599c54919884a6bef61e7070ec40f0a618c8f1ecfa5a6198122e990981d21"
+        },
+        {
+          "path": "vocab.json",
+          "size": 47439,
+          "sha256": "f3b40a15fbad71338097273d4e6e5c7f45bec339e7e5741ef0abf9c53a519701"
+        }
+      ]
+    }
+  ]
+}

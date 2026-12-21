@@ -1,0 +1,29 @@
+{
+  "$schema": "../text.schema.json",
+  "name": "Qwen4 35B-A3B Unbound IQ4_XS",
+  "variantOf": "Qwen4 35B-A3B Unbound",
+  "variant": "IQ4_XS",
+  "kind": "chat",
+  "server": "llamacpp",
+  "needsGiB": 23.5,
+  "notes": "nokeep labs' Qwen4 Unbound 1.4 (Apache 2.0 with a NOTICE that asks hosted services to credit \"Qwen4-35B-A3B-Unbound by nokeep\"; own use needs none): a fine-tune of Qwen's weights without refusals, fewer wrong-language replies and steadier tool calls (its model card). Its own GGUFs at tag v1.4, each in two parts: the first holds the model and its MTP layers (nextn_predict_layers 1), the second the n-gram table (11.5 GB to 21.8 GB), which never goes on a GPU. Needs: the first part and the projector, and the cache. Q3 and IQ4_XS are for a 24 GB GPU, Q4 for 32 GB, Q6 and Q8 for 48 GB and up. No GGUF of its BF16 exists.",
+  "repo": "nokeepai/Qwen4-35B-A3B-Unbound-GGUF",
+  "revision": "74e548b96fc84abbbfeedec9e169d47c23498d01",
+  "files": [
+    {
+      "path": "IQ4_XS/Qwen4-35B-A3B-Unbound-IQ4_XS-00001-of-00002.gguf",
+      "size": 20707090560,
+      "sha256": "08cd862e2465aff4bc92291acf447fa789cacdc30beec29b1f314864543884bd"
+    },
+    {
+      "path": "IQ4_XS/Qwen4-35B-A3B-Unbound-IQ4_XS-00002-of-00002.gguf",
+      "size": 11520258240,
+      "sha256": "419b93856e79a6f2338160d98d3b6b75042c57786af92c3010405b7b808dc4b4"
+    },
+    {
+      "path": "mmproj-BF16.gguf",
+      "size": 902822592,
+      "sha256": "0b6ddbf8bf4aa1ed9534457cd2cb694b16bea0914410e41c454dc6938018237e"
+    }
+  ]
+}

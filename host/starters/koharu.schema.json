@@ -1,0 +1,43 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Headless Koharu files",
+  "description": "Headless Koharu's model and font files, a group per repository (host/src/koharu.ts). host/src/starters.ts enforces these rules.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["name", "groups"],
+  "properties": {
+    "$schema": { "type": "string" },
+    "name": { "type": "string", "minLength": 1, "maxLength": 200 },
+    "family": { "type": "string", "minLength": 1, "maxLength": 80, "description": "The group Download image model lists it under." },
+    "notes": { "type": "string", "maxLength": 4000 },
+    "groups": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["role", "repo", "revision", "files"],
+        "properties": {
+          "role": { "type": "string", "minLength": 1, "maxLength": 40, "description": "What the repository is to the pipeline: detector, reader, clean-up, font detection, fonts, picture detector, picture clean-up." },
+          "notes": { "type": "string", "maxLength": 4000 },
+          "repo": { "type": "string", "pattern": "^(datasets/)?[\\w.-]{1,96}/[\\w.-]{1,96}$" },
+          "revision": { "type": "string", "pattern": "^[0-9a-f]{40}$" },
+          "files": {
+            "type": "array",
+            "minItems": 1,
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["path", "size", "sha256"],
+              "properties": {
+                "path": { "type": "string", "maxLength": 512, "description": "A file at the repository's top." },
+                "size": { "type": "integer", "minimum": 0 },
+                "sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

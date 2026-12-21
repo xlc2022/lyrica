@@ -1,0 +1,48 @@
+{
+  "$schema": "../text.schema.json",
+  "name": "GLM 5.3 IQ2_M",
+  "variantOf": "GLM 5.3",
+  "variant": "IQ2_M",
+  "kind": "chat",
+  "server": "llamacpp",
+  "engine": "maya",
+  "needsGiB": 244,
+  "notes": "Unsloth's UD-IQ2_M of GLM-5.3, closer to the original than Maya-XS, at the revision Maya's setup pins (G53_MODELS): its 6 shards. Needs: Maya's 245 GB of VRAM and RAM together that keep every expert in memory (glm_dsa_product.py MEMORY_GB), plus the same cache at 256K. On two 96 GB cards about 57 GB of experts stay in Maya's own RAM.",
+  "repo": "unsloth/GLM-5.3-GGUF",
+  "revision": "346b3591c7f28d1a23716f97a065ecf12ec14771",
+  "files": [
+    {
+      "path": "UD-IQ2_M/GLM-5.3-UD-IQ2_M-00001-of-00006.gguf",
+      "size": 9428677,
+      "sha256": "88ec1b9e924bbfe2f5e210bcedb5146aefca41567cdc021c344b253cb733b21d"
+    },
+    {
+      "path": "UD-IQ2_M/GLM-5.3-UD-IQ2_M-00002-of-00006.gguf",
+      "size": 49223976800,
+      "sha256": "fc036c1c96f30d0b8fa334339cd1f9c68b1a3ab7fbc9440ee92df2a65b2a5e11"
+    },
+    {
+      "path": "UD-IQ2_M/GLM-5.3-UD-IQ2_M-00003-of-00006.gguf",
+      "size": 49143176640,
+      "sha256": "684b069f8e7a6b28ba04dc2a4d63757db4270bdad95ac931cd013394c638b4da"
+    },
+    {
+      "path": "UD-IQ2_M/GLM-5.3-UD-IQ2_M-00004-of-00006.gguf",
+      "size": 49143176640,
+      "sha256": "10c735d4af5d923adff14edb9bfbef63e5dce6187720c5db08a45f630638eccb"
+    },
+    {
+      "path": "UD-IQ2_M/GLM-5.3-UD-IQ2_M-00005-of-00006.gguf",
+      "size": 49143176640,
+      "sha256": "69ee92423d65605f3b7b07744492d42fd85c0fd898127cb23a44f213823f4cff"
+    },
+    {
+      "path": "UD-IQ2_M/GLM-5.3-UD-IQ2_M-00006-of-00006.gguf",
+      "size": 41914650304,
+      "sha256": "b8f96f7183eba431e047c52adab9091b3e465819c83c8c42ed94697b63507708"
+    }
+  ],
+  "companions": [
+    "glm-5.3-maya"
+  ]
+}

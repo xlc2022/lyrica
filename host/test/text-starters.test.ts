@@ -42,9 +42,10 @@ describe("text starters", () => {
     expect(maya.get("glm-5.3-maya-xs")).toMatchObject({ variantOf: "GLM 5.3", server: "llamacpp", engine: "maya", vision: false, fits: "gpu", size: 169_990_292_448 });
     // The allowance alone wouldn't hold IQ2_M's rest; Maya's RAM, the machine's, does.
     expect(maya.get("glm-5.3-iq2-m")).toMatchObject({ variantOf: "GLM 5.3", variant: "IQ2_M", fits: "ram", size: 238_577_610_693 });
-    const companion = TEXT_STARTERS.find((s) => s.id === "glm-5.3-iq2-m")!.companion!;
-    expect(companion.files).toEqual(["refusal-directions/GLM-5.3-refusal-direction.gguf"]);
-    expect(TEXT_STARTERS.find((s) => s.id === "glm-5.3-maya-xs")!.files).toContain(companion.files[0]);
+    // IQ2_M and Maya-XS share GLM-5.3's direction, from the Maya-XS repository.
+    const [companion] = TEXT_STARTERS.find((s) => s.id === "glm-5.3-iq2-m")!.companions;
+    expect(companion).toMatchObject({ repo: "peasantsmith/GLM-5.3-Maya-GGUF", files: ["refusal-directions/GLM-5.3-refusal-direction.gguf"] });
+    expect(TEXT_STARTERS.find((s) => s.id === "glm-5.3-maya-xs")!.companions).toEqual([companion]);
     const small = byId(listStarters(host({ gpus: [gpu(96), gpu(48)], machine: { memory: 64 * GiB }, engines: ["maya"] }), new Set(), new Set()));
     expect(small.get("glm-5.3-maya-xs")!.fits).toBe("ram");
     expect(small.get("glm-5.3-iq2-m")!.fits).toBe("too_big");
@@ -61,16 +62,18 @@ describe("text starters", () => {
     expect(starterFolder(s, undefined, "Main")).toBe("Main");
     expect(() => starterFolder(s, "SSD", "Main")).toThrow(/SSD/);
     const paths = [1, 2, 3, 4, 5, 6].map((i) => `Maya-S/DeepSeek-V4.1-Flash-1214-Maya-S-IQ2_XXS-0000${i}-of-00006.gguf`);
-    paths.push("dspark/dspark-xs2.bin", "dspark/dspark-xs2.json", "vision/vision.bin", "vision/vision.json",
-      "refusal-directions/DeepSeek-V4.1-Flash-1214-refusal-direction.bin");
+    const extras = ["dspark/dspark-xs2.bin", "dspark/dspark-xs2.json", "vision/vision.bin", "vision/vision.json",
+      "refusal-directions/DeepSeek-V4.1-Flash-1214-refusal-direction.bin"];
+    expect(s.companions).toEqual([{ repo: s.repo, revision: s.revision, files: extras }]);
+    expect(starterFiles(s.companions[0]!, { files: extras.map((path) => ({ path })) })).toEqual(extras);
     const listed = byId(listStarters(maya, new Set(), new Set())).get(id);
     expect(listed).toMatchObject({ kind: "chat", server: "llamacpp", engine: "maya", vision: true, fits: "gpu",
       repo: "peasantsmith/DeepSeek-V4.1-Flash-1214-Maya-GGUF", size: 315_822_570_040 });
     expect(s.model).toBe(`lyrica/huggingface/${s.repo}/${paths[0]}`);
-    const files = [...paths, "Maya-XS/other.gguf", "dspark/dspark.bin"].map((path) => ({ path }));
+    const files = [...paths, ...extras, "Maya-XS/other.gguf", "dspark/dspark.bin"].map((path) => ({ path }));
     expect(starterFiles(s, { files })).toEqual(paths);
-    expect(starterFiles(s, { files: files.map((f, i) => ({ ...f, present: i < 6 })) })).toEqual(paths.slice(6));
-    expect(() => starterFiles(s, { files: files.map((f) => ({ ...f, allowed: f.path !== "vision/vision.bin" })) })).toThrow(/vision.bin/);
+    expect(starterFiles(s, { files: files.map((f, i) => ({ ...f, present: i < 3 })) })).toEqual(paths.slice(3));
+    expect(() => starterFiles(s, { files: files.map((f) => ({ ...f, allowed: !f.path.endsWith("00002-of-00006.gguf") })) })).toThrow(/00002-of-00006/);
     expect(() => starterFiles(s, { files: files.slice(0, 5) })).toThrow(/00006-of-00006/);
     expect(byId(listStarters(maya, new Set([s.model]), new Set())).get(id)?.state).toBe("here");
   });
@@ -86,13 +89,10 @@ describe("text starters", () => {
 
   it("downloads the files not here yet, and refuses a starter whose repository lost one", () => {
     const s = TEXT_STARTERS.find((x) => x.id === "whisper-large-v3-turbo")!;
-    const files = starterFiles(s, { files: [
-      { path: "model.safetensors", allowed: true, present: false },
-      { path: "config.json", allowed: true, present: true },
-      { path: "tokenizer.json", allowed: true, present: false },
-      { path: "README.md", allowed: true, present: false },
-    ] });
-    expect(files).toEqual(["model.safetensors", "tokenizer.json"]);
+    // Every file the starter names, the config already here, and a README it doesn't name.
+    const listing = [...s.files, "README.md"].map((path) => ({ path, allowed: true, present: path === "config.json" }));
+    expect(starterFiles(s, { files: listing })).toEqual(s.files.filter((f) => f !== "config.json"));
+    expect(s.files).toContain("tokenizer.json");
     expect(() => starterFiles(s, { files: [] })).toThrow(/no longer has model.safetensors/);
   });
 });
