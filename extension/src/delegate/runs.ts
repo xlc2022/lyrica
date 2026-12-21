@@ -1161,7 +1161,8 @@ export class Delegation {
           approve: (r) => this.approve(sub!, r) }), createSyntaxExtension({ target: (m) => tools.target(m) }));
         // A coder works in its parent's checkouts or its own worktrees, under their repositories' own instructions.
         if (role.name === "coder") rules = () => repoRules(tools.target(), checkoutsOf(tools.settings(), tools.repositories?.() ?? [], worktrees));
-        if (workspace.imageFiles) extensions.push(createImageExtension({ models: this.o.models, threadId: child.id,
+        // The image tool only for a role that has it (none does now): built for nothing, it reads the thread's model lists.
+        if (workspace.imageFiles && role.tools.includes("image")) extensions.push(createImageExtension({ models: this.o.models, threadId: child.id,
           call: () => this.o.models.callContext(parent.user.id, parent.pool, child.id),
           files: workspace.imageFiles({ ...p, threadId: child.id }),
           enabled: () => !role.readOnly && !narrowing.readOnly && tools.settings().images && tools.settings().mode !== "plan",

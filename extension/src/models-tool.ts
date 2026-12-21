@@ -122,6 +122,8 @@ export function createModelsExtension(host: ModelsHost): ExtensionFactory {
   return (pi: ExtensionAPI) => {
     pi.registerTool({
       name: "models",
+      // Declared once tool_search loads it (DEFERRED_TOOLS in mcp.ts).
+      exposure: "deferred",
       label: "Models",
       description: "Text models' context, and custom ComfyUI workflows on model hosts the person manages. Context: `lookup` reads a host model's recommended context and YaRN stretch from its card on Hugging Face or ModelScope, "
         + "with the host's KV cache estimate; `propose` sets a context length. At or under what this thread's own model is served with, it limits this thread "

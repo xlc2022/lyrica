@@ -306,9 +306,11 @@ Each active thread is one Pi session from `openThreadSession`, with
 - **Context status line.** Each turn's context message carries one line of
   numbers in `<context>`, such as
   `Context 64% of 32k · 6.6k free · 38 tok/s · 2.1k tok/s prompt · 3.4M tokens used in this thread`.
-  The tokens are what the thread's Tokens popover counts. A session's first
-  turn (a new thread, or one whose idle session closed) has no measurement,
-  so its line is only the tokens, when there are any. The line is taken as
+  The tokens are what the thread's Tokens popover counts. The line appears
+  only once the context is 60% full (`STATUS_FROM`), or from the edge of the
+  first warning below when that comes earlier, and never before the
+  session's first measurement (a new thread, or one whose idle session
+  closed); below that the turn carries no `<context>`. The line is taken as
   the turn starts; for the count at a later moment, each sandbox command
   has it in `LYRICA_TOKENS_USED` (docs/workspace.md). Free is
   what's left before Pi's own compaction. A second line tells the agent to finish

@@ -101,6 +101,8 @@ export function createDownloadsExtension(host: DownloadsHost): ExtensionFactory 
   return (pi: ExtensionAPI) => {
     pi.registerTool({
       name: "model_files",
+      // Declared once tool_search loads it (DEFERRED_TOOLS in mcp.ts).
+      exposure: "deferred",
       label: "Model files",
       description: "Lists the files a Hugging Face or ModelScope repository offers, as a model host sees them: each file's size, "
         + "whether it is already on the host and fits, and which are a vision projector or an MTP file.",
@@ -127,6 +129,8 @@ export function createDownloadsExtension(host: DownloadsHost): ExtensionFactory 
     });
     pi.registerTool({
       name: "download_model",
+      // Declared once tool_search loads it (DEFERRED_TOOLS in mcp.ts).
+      exposure: "deferred",
       label: "Download model",
       description: "Downloads files from a Hugging Face or ModelScope repository to a model host. With a GGUF model it also downloads its vision projector "
         + "and MTP file, and every part of a split one. The person allows it on a card first. Progress shows on the Models page's Downloads.",

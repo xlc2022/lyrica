@@ -3375,6 +3375,18 @@ export class Models {
   }
 
   /**
+   * Whether the context's Videos list holds a model that can make a clip, its host answering now or not: the image tool
+   * offers its clip actions by it (principle 8), so a host that is away for a while doesn't change the agent's tools.
+   */
+  hasVideoModel(ctx: CallContext): boolean {
+    const c = this.catalog(ctx.userId);
+    return (this.listFor("video", ctx, c)?.list ?? []).some((ref) => {
+      const id = this.follow(ref.offeringId), o = id ? c.offerings.get(id) : undefined, ep = o && c.endpoints.get(o.endpointId);
+      return !!o && !!ep && !this.unfit("video", o, ep, { animate: false });
+    });
+  }
+
+  /**
    * The first model on the context's Videos list that could make a clip now, for the image tool's description:
    * its name, its longest video, whether it extends clips and whether it renders sound. No model is called.
    */
