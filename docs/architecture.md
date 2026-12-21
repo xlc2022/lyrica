@@ -132,6 +132,7 @@ This table lists each connection that crosses a process or a machine.
 | `users/<id>/general.db`, `private.db` | One pool each: threads, entries, pages, lines, WAKE, journal, skills, the full-text and vector indexes | SQLCipher, under the data key of the user |
 | `users/<id>/home.crypt/` | The encrypted home workspace. It is mounted at `users/<id>/home/` while the user is unlocked. It holds one folder for each thread (`threads/`), uploads, the Nix store of each pool (`nix/`), `codex/` and `claude-plan/` (the Claude Code sign-in and transcripts). | gocryptfs |
 | A tmpfs under `LYRICA_HOME` | The lasting `/tmp` of each thread (`THREAD_TMP` in `daemon/src/lyricad.ts`) | Memory only |
+| lyricad's cgroup (`/sys/fs/cgroup/…/lyricad.service`) | `daemon` (lyricad) and `sandboxes/<user>:<thread>`, each thread's commands under a `memory.high` (`core/src/workspace/cgroups.ts`) | No data, only memory limits and use |
 | `credentials/` | The saved passphrase and saved data keys, when "save credentials" is on (`core/src/credentials.ts`) | Sealed with systemd credentials, to the TPM where one exists |
 | `web-external.json` | The settings of the extra listener (Direct or External), with its TLS private key (`ExternalListener` in `daemon/src/web/access.ts`) | Plain file, mode 0600 |
 | `web-front`, `web-front-names` | Which proxy is in front, and its names, for the listeners before unlock | Plain files, mode 0600 |

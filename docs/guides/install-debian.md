@@ -102,9 +102,19 @@ grep NoNewPrivs /proc/$(systemctl show -p MainPID --value lyricad)/status
 
 It must print `NoNewPrivs: 0`.
 
-- The unit keeps only `PrivateTmp` and `ProtectControlGroups`, and
-  `LimitCORE=0`. With `LimitCORE=0`, a crash makes no core dump of
-  decrypted memory.
+Then check that the daemon has its own cgroup for the memory limit of
+each thread:
+
+```sh
+cat /proc/$(systemctl show -p MainPID --value lyricad)/cgroup
+```
+
+It must print a line that ends in `/lyricad.service/daemon`. If it does
+not, the threads' commands are refused. Run `install.sh` again and
+restart `lyricad`.
+
+- The unit keeps only `PrivateTmp`, and `LimitCORE=0`. With
+  `LimitCORE=0`, a crash makes no core dump of decrypted memory.
 - The comment in `daemon/deploy/lyricad.service` lists the settings that
   must stay off and gives the reasons.
 - The kernel can still write that memory to swap. If the server has swap,
