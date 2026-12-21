@@ -174,7 +174,7 @@ async function admin(args: string[], home: string): Promise<void> {
     users.deleteUser(actor, target);
     keyring.credentials = new SystemdCredentials(join(home, "credentials"));
     await keyring.dropSavedKey(target.id);
-    users.removeUserFiles(target.id);
+    await users.removeUserFiles(target.id);
     console.log(`Deleted ${target.login}.`);
     return;
   }
