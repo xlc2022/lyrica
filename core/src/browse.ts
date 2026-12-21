@@ -1,25 +1,21 @@
 import { readFileSync } from "node:fs";
 import type { Readable, Writable } from "node:stream";
-import { BOT_MARKERS, CHROMIUM_AGENT } from "./web.ts";
+import { BOT_MARKERS, CAMOUCAT_DRIVER } from "./web.ts";
 import { BROWSER_PROFILE } from "./workspace/sandbox.ts";
 
-// The `browse` tool's browser (DESIGN.md, "The `browse` tool"): one Chromium per
+// The `browse` tool's browser (DESIGN.md, "The `browse` tool"): one Camoucat per
 // thread, in its sandbox, driven by browse.cjs there. lyricad talks to the
 // driver over the process's stdin and stdout, one JSON line each way.
 
 /** The driver, run by the sandbox's node (browse.cjs). */
-export const BROWSE_SCRIPT = CHROMIUM_AGENT + readFileSync(new URL("./browse.cjs", import.meta.url), "utf8");
+export const BROWSE_SCRIPT = CAMOUCAT_DRIVER + readFileSync(new URL("./browse.cjs", import.meta.url), "utf8");
 /** A browser nobody used for this long is closed; its profile stays. */
 export const BROWSE_IDLE_MS = 10 * 60_000;
-/**
- * How long one action, or the browser's start, may take before it is taken as stuck and closed. A first start
- * reads all of Chromium from disk, which took 10 to 30 seconds on a busy machine (CI's runners), so a start
- * gets as long as an action does.
- */
+/** Allow the same time for a cold start and a single action. */
 export const BROWSE_MS = 90_000;
 
 /** The command that starts the driver. */
-export const browseArgv = (): string[] => ["node", "-e", BROWSE_SCRIPT, BROWSER_PROFILE, JSON.stringify(BOT_MARKERS)];
+export const browseArgv = (): string[] => ["flock", "-n", "-F", BROWSER_PROFILE, "node", "-e", BROWSE_SCRIPT, BROWSER_PROFILE, JSON.stringify(BOT_MARKERS)];
 
 export const BROWSE_ACTIONS = ["open", "read", "click", "type", "select", "attach", "scroll", "back", "screenshot", "close"] as const;
 export type BrowseAction = typeof BROWSE_ACTIONS[number];

@@ -4,7 +4,7 @@ import type { AgentMessage } from "@earendil-works/pi-agent-core";
 import { SessionManager, type AgentSession, type AgentSessionEvent } from "@earendil-works/pi-coding-agent";
 import {
   ANSWER, answerMark, callArgs, recentWorkAllowed, WELCOME_LIMITS, alwaysAllowPrefix, CloudModelForbidden, ContextUnknown, FROM_PARENT, fromParent, HEALTH_MS, isPlan, isPlanLimit, isUnreachable, planLimitReset, NoModel, Offline, PlanWaiting, ROUTINE, WAKEUP, WATCHING, WATCHING_MARK,
-  sandboxHas, sandboxTools, createTask, type ChildStatus, type JobProgress, type Memory, type Models, type PersonaStore, type Pool, type PoolView, type Skill, type Users, type Workspace,
+  createTask, type ChildStatus, type JobProgress, type Memory, type Models, type PersonaStore, type Pool, type PoolView, type Skill, type Users, type Workspace,
 } from "@lyrica/core";
 import {
   BUILTIN_SKILLS, checkoutsOf, codeRepositories, hasRepository, repoSkills, skillsIndex, type ListedSkill, createChecksExtension, createSyntaxExtension, formatEntry, repoRules, type RulesCache, appendUserMessage, executeImage, ContextMeter, createDelegateExtension, createDownloadsExtension, createImageExtension, imageReach, isHarnessRepository, createLookExtension, createAttachExtension, attachImages, type AttachTools, createLyricaExtension, createMcpServersExtension, createDeferredToolsExtension, createModelsExtension, createReactExtension, createThreadsExtension, createTopExtension, createWebExtension, createPageReader, type WebTools, createWorkspaceExtension, createWaitForReportsExtension, localOnlyWords, DELEGATE_MESSAGE, TURN_TOOL_NOTICE, OPENING, openThreadSession, type ClipMade, piModelFor, syncEntries, timedReply,
@@ -1579,9 +1579,9 @@ export class HostedThread {
           createAttachExtension({ files: this.attachFiles = workspace.imageFiles({ userId: this.userId, pool: this.pool, threadId: this.threadId, coordinates: !!thread.project }) }),
           // web_search and web_fetch, behind the Web search switch; a fetch runs in the thread's sandbox.
           // browse too: the thread's own browser, in a sandbox with its network and nothing else of the thread's. A project chat has it too (the owner, 2026-11-11); a subagent's is its own (delegate/runs.ts).
-          createWebExtension({ searxng: () => this.o.searxng?.(), kiwix: () => this.o.kiwix?.(), botChecks: () => !!this.o.botChecks?.(), tally: (tool, refused) => this.o.tally?.(tool, refused), target: () => tools.target(), canRender: () => !!sandboxTools().browser && sandboxHas("node"),
+          createWebExtension({ searxng: () => this.o.searxng?.(), kiwix: () => this.o.kiwix?.(), botChecks: () => !!this.o.botChecks?.(), tally: (tool, refused) => this.o.tally?.(tool, refused), target: () => tools.target(),
             reader: () => (tools.network().pageReader ? reader : undefined),
-            ...(!thread.subagent && sandboxTools().browser && sandboxHas("node") ? { browser: () => tools.browser() } : {}) }),
+            ...(!thread.subagent ? { browser: () => tools.browser() } : {}) }),
           // A file the agent wrote that doesn't parse is said in the write's own result.
           createSyntaxExtension({ target: (m) => tools.target(m) }),
           // The project's checks, run when a turn that changed something ends in a thread with a repository. Never in a project chat or a subagent.

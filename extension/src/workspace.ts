@@ -1062,12 +1062,12 @@ export const WAIT_LINE = "Never wait with sleep. To wait for something, wait on 
 export const BUILD_THERE = `Build, edit and save the work in a read-write folder you were given (or a repository in ${WORKDIR}/repos), never as loose files in ${WORKDIR}, which is for scratch and things to show the person.`;
 
 
-/** The sandbox's programs on this host (sandboxTools in core), its Python libraries, and how to use its Chromium when it has one. */
-export function toolsLine(t: { programs: string[]; python?: string[]; browser?: string } = sandboxTools()): string {
+/** The sandbox's programs on this host (sandboxTools in core), its Python libraries, and how to use Chromium. */
+export function toolsLine(t: { programs: string[]; python?: string[] } = sandboxTools()): string {
   const programs = t.programs.map((p) => (p === "Python 3" && t.python?.length ? `Python 3 (with ${t.python.join(", ")})` : p));
-  const parts = programs.length ? [`The sandbox has bash, ${programs.join(", ")}${t.browser ? " and headless Chromium" : ""}.`] : [];
+  const parts = programs.length ? [`The sandbox has bash, ${programs.join(", ")} and headless Chromium.`] : [];
   if (t.python?.length) parts.push("Those are the Python libraries there are, besides the standard library: don't pip install into the sandbox (each command is a fresh one); a clone's own dependencies go in its .venv.");
-  if (t.browser) parts.push("To check a page, use page preview. In a script of your own that needs a browser, Playwright and Puppeteer use the same Chromium, never their own download: `executablePath: process.env.CHROME_PATH` and `args: [\"--no-sandbox\"]`. A static page is checked once it parses and one preview looks right.");
+  parts.push("To check a page, use page preview. In a script of your own that needs a browser, Playwright and Puppeteer use the same Chromium, never their own download: `executablePath: process.env.CHROME_PATH` and `args: [\"--no-sandbox\"]`. A static page is checked once it parses and one preview looks right.");
   return parts.join(" ");
 }
 

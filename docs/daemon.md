@@ -2028,7 +2028,13 @@ encrypt.
   (root-owned; every sandbox mounts it read-only with its `bin` first on
   the PATH, `TOOLS_PREFIX` in `core/src/workspace/sandbox.ts`, so programs
   installed only for the sandbox never go into the host's `/usr` or `/usr/local`),
-  installs IBM Plex and Playwright's headless Chromium there (the version
+  runs `tools/install-browsers.sh` for the web and preview engines.
+  `tools/camoucat/install.sh` verifies the Linux archive for amd64 or
+  arm64 and installs a versioned directory with its own production npm
+  dependencies. It switches `/opt/lyrica/tools/lib/camoucat` only after
+  installation succeeds. The application's `npm prune --omit=dev`
+  leaves this directory alone. The installer also installs IBM Plex
+  and Playwright's headless Chromium there (the version
   `web/package.json` pins, with the libraries it needs, in
   `/opt/lyrica/tools/lib/chromium`, linked as
   `/opt/lyrica/tools/bin/chromium-headless-shell`, so sandboxed tools can take
@@ -2233,6 +2239,10 @@ check names and counts, never text.
   without saying why (an error no step catches, or a kill) while fetching,
   building or smoke-testing leaves the state `failed` with "stopped
   unexpectedly", never a step still running.
+- **Browser upgrades.** Deploy sandbox tool changes with `install.sh` or
+  the NixOS module before starting the new daemon. `lyrica-update`
+  switches application releases only. For the move to Camoucat, users
+  sign in again. The previous release can still use its Chromium profile.
 - **Stale units (Debian/Ubuntu).** At the release switch, the updater byte-compares
   all seven units installed by `install.sh` against the new release's
   `daemon/deploy/` files. Missing or different units are recorded as
@@ -2376,7 +2386,7 @@ system with the module on. Only x86_64-linux.
   variable font) for Chinese, Japanese and Korean, make and gcc (for native npm
   modules), the Rust toolchain (rustc, cargo, rustfmt, clippy), cmake, clang
   with libclang (its shared library and headers), pkg-config, ImageMagick,
-  ffmpeg (headless, with ffprobe), Chromium with IBM Plex and DejaVu fonts for
+  ffmpeg (headless, with ffprobe), Camoucat for the web tools, Chromium with IBM Plex and DejaVu fonts for
   sandbox screenshots, bubblewrap, passt, nftables) and
   `LYRICA_SANDBOX_CLOSURE` to the store paths of their closure, Node's and
   the CA bundle's (`closureInfo`). No store path in the closure is a symlink:

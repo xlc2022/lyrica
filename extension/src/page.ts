@@ -1,7 +1,7 @@
 // Principles 1 and 8: one tool for what every page-building thread made for itself (docs/workspace.md).
 import type { ToolDefinition } from "@earendil-works/pi-coding-agent";
 import { StringEnum } from "./string-enum.ts";
-import { ARTIFACT_LIMIT, artifactKind, buildReactPage, reactLibraries, bundlePage, checkPage, decodePng, describeCheck, maskSecrets, pixelStats, PREVIEW_SCRIPT, sandboxHas, sandboxTools, type PreviewOutput } from "@lyrica/core";
+import { ARTIFACT_LIMIT, artifactKind, buildReactPage, reactLibraries, bundlePage, checkPage, decodePng, describeCheck, maskSecrets, pixelStats, PREVIEW_SCRIPT, type PreviewOutput } from "@lyrica/core";
 import { posix } from "node:path";
 import { Type, type Static } from "typebox";
 import { ORDERED, recording, type ThreadArtifact, type ThreadTools } from "./workspace.ts";
@@ -36,10 +36,9 @@ const kb = (n: number) => `${Math.max(1, Math.round(n / 1024))} KB`;
 
 /**
  * The page tool: its gate (asking, Plan mode, the same-file hold) is the workspace extension's; `check` throws if the
- * call isn't what was approved. `browser`: whether the sandbox has Chromium and node, which only preview needs.
+ * call isn't what was approved.
  */
-export function pageTool(tools: ThreadTools, check: (id: string, input: Record<string, unknown>) => void,
-  browser = () => !!sandboxTools().browser && sandboxHas("node")): ToolDefinition {
+export function pageTool(tools: ThreadTools, check: (id: string, input: Record<string, unknown>) => void): ToolDefinition {
   return {
     name: "page",
     label: "Page",
@@ -103,7 +102,7 @@ export function pageTool(tools: ThreadTools, check: (id: string, input: Record<s
       }
       // The page's code runs in a sandbox of its own: no network, no credentials, nothing writable but /tmp.
       const box = tools.previewTarget?.();
-      if (!box?.run || !browser()) throw new Error("page preview needs Chromium and Node in the sandbox, and this host's sandbox lacks them.");
+      if (!box?.run) throw new Error("Page preview needs an offline sandbox.");
       await box.ops().read.access(file);
       const [w, h, wait] = [p.width ?? 1280, p.height ?? 800, p.wait ?? 1000];
       const query = p.query?.replace(/^\?/, "");

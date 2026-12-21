@@ -18,8 +18,6 @@ export interface WebTools {
   kiwix?(): string | null | undefined;
   /** The thread's sandbox, looked up on every call: web_fetch runs there, under the thread's network switches. */
   target(): ExecutionTarget;
-  /** Whether the sandbox has Chromium and node, to render a page built by JavaScript. */
-  canRender?(): boolean;
   /** The thread's browser, in its sandbox. Without it (a subagent), there is no browse. */
   browser?(): Pick<Browser, "act">;
   /** Whether browse may tick a simple bot-check box: an administrator's switch, read on every call. */
@@ -165,8 +163,8 @@ export function createWebExtension(web: WebTools): ExtensionFactory {
           };
           let page: FetchedPage = await fetchedPage(url.href, await run(fetchArgv(url.href), 30_000), signal);
           if (page.status) web.tally?.("web_fetch", page.refused || page.check ? { status: page.status, check: page.check } : undefined);
-          // A page built by JavaScript: render it in the sandbox's Chromium, under the same switches, and keep what reads longer.
-          if (page.thin && web.canRender?.()) {
+          // A page built by JavaScript: render it in the sandbox's Camoucat, under the same switches, and keep what reads longer.
+          if (page.thin) {
             const r = await run(renderArgv(url.href), RENDER_MS).catch(() => undefined);
             const rendered = r && renderedPage(url.href, r);
             if (rendered) web.tally?.("render", rendered.check ? { check: rendered.check } : undefined);

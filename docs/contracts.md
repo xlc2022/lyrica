@@ -1877,7 +1877,7 @@ interface ContextMeter { report(): ContextInfo | undefined; contextLines(): stri
     their role and may not be read-only. It adds one tool within the budget;
   - `web_search({ query, count?, time?, category?, page?, online? })` and
     `web_fetch({ url, maxChars?, offset?, online? })`
-    (`createWebExtension({ searxng(), kiwix?(), target(), canRender?(), browser?() })`,
+    (`createWebExtension({ searxng(), kiwix?(), target(), browser?() })`,
     `core/src/web.ts`, `core/src/kiwix.ts`), in
     every hosted thread and in a subagent whose role lists them (the
     researcher's), behind the Web search switch. `web_search` asks the
@@ -1965,27 +1965,20 @@ interface ContextMeter { report(): ContextInfo | undefined; contextLines(): stri
     and JSON pass through; other types are refused. A 401, 403 or 429 is
     `refused`, and so is Anubis's check page (`htmlPage`); with `browser`, `web_fetch`'s failure then adds that the
     site may answer a browser and to open the same address with `browse`. HTML that is nearly
-    empty and has scripts (`thin`) is rendered once more when `canRender()`
-    (the sandbox has Chromium and node): `renderArgv` runs
-    `web-render.cjs` with the sandbox's node, which drives its Chromium
-    over the DevTools pipe without images, media or fonts, and the longer
-    text wins. curl sends a browser's user agent (`FETCH_UA`); Chromium,
-    here and in `browse`, sends its own as a desktop Chromium of its
-    version (`chromium-agent.cjs`, put before both scripts:
-    `desktopAgent` from `Browser.getVersion` through
-    `Network.setUserAgentOverride` on every page, frame and worker
-    session: `HeadlessChrome` becomes `Chrome/<major>.0.0.0`, client hints
-    list Chromium beside Chromium's own GREASE brand for that version,
-    Accept-Language `en-US,en`; `--disable-blink-features=AutomationControlled`
-    clears `navigator.webdriver`). **Tally:** `fetchedPage` and `htmlPage`
+    empty and has scripts (`thin`) gets one render attempt. `renderArgv`
+    runs `web-render.cjs` in a fresh Camoucat context in `RUN_TMP`. It
+    blocks images, media and fonts. The longer text wins. If rendering
+    fails the curl result stands. curl uses `FETCH_UA`. Both web drivers
+    use `camoucat.cjs` with the installed Playwright driver.
+    **Tally:** `fetchedPage` and `htmlPage`
     give the page's `status` and, by plain substrings (`BOT_MARKERS`,
     `botCheck`), the bot check it is (anubis, cloudflare, datadome,
     perimeterx, aws-waf); `browse`'s `open` answers `status`
-    (`responseStatus` of the navigation) and `check` the same way. The tools
+    (the main document response) and `check` the same way. The tools
     call `tally(tool, refused?)` (`web_fetch`, `render`, `browse`) with
     only those two, never an address or text; lyricad's `WebTally` keeps
     the counts in self.db `settings` (`web.tally`) and logs them once a
-    day as one `web tally since <date>: …` line. HTML from curl or Chromium is cut to 3,000,000 characters
+    day as one `web tally since <date>: …` line. HTML from curl or Camoucat is cut to 3,000,000 characters
     before it is parsed on lyricad's thread. `cutPage` cuts to `maxChars` (20,000 by default, 50,000 at
     most) from `offset`, with a note naming the offset to read on from.
     A cut page also gets "Sections further on:" (`sections`): the headings
@@ -2017,8 +2010,8 @@ interface ContextMeter { report(): ContextInfo | undefined; contextLines(): stri
     state, title, errors, console, blocked requests, canvases,
     `pixelStats`) and the screenshot as `{ type: "image", mimeType:
     "image/png" }`, writing nothing; width and height are 2048 at most.
-    Without `previewTarget`, or Chromium and `node` in the sandbox, it
-    fails saying so.
+    Preview requires an offline `previewTarget` with `run`. The sandbox
+    supplies Chromium and Node at installation.
     `bundle` writes `bundlePage`'s file to `out` (relative to the folder,
     like `path`; `bundleOut`: `<name>.single.html` beside the page) through
     `recording`, refuses to write over the page, and adds `describeCheck`.
@@ -2107,14 +2100,15 @@ interface ContextMeter { report(): ContextInfo | undefined; contextLines(): stri
     `jobWakeMs` (5 s) of each other wake the thread once.
   - `browse({ action, url?, ref?, text?, submit?, direction?, offset?, path? })`
     (the same extension, registered only with `browser()`: a hosted
-    thread, a project chat included, whose sandbox has Chromium and node,
+    thread, including a project chat,
     and a subagent whose role lists it, with its own browser), behind the
     Web search switch. Actions
     (`BROWSE_ACTIONS`): `open`, `read`, `click`, `type`, `select`,
     `attach`, `scroll`, `back`, `screenshot`, `close`. `browser()` is the thread's
     `Browser` (`core/src/browse.ts`, `Workspace.browser(t)`): at the first
-    call it starts `browseArgv()` (`browse.cjs` on the sandbox's node,
-    driving its Chromium over the DevTools pipe) in a `Sandbox` with the
+    call it starts `browseArgv()` under an exclusive `flock` on
+    `BROWSER_PROFILE`. The sandbox's Node runs `browse.cjs` with a persistent
+    Camoucat profile in `BROWSER_PROFILE/camoucat`. Its `Sandbox` has the
     thread's `network` and `browserDir` (the profile,
     `<home>/browser/<thread>`, mounted at `BROWSER_PROFILE`) and no
     workdir, grants or credentials, holding a job slot of kind `browser`
@@ -2146,16 +2140,18 @@ interface ContextMeter { report(): ContextInfo | undefined; contextLines(): stri
     `warning: browseFormWarning(form)` in every mode and, on a yes, calls
     `Browser.approve(toolCallId)`; `Browser.act(toolCallId, call)` passes
     `approved` to the driver only for that id, once. Without it the driver
-    answers `unapproved` (the tool tells the agent `BROWSE_UNAPPROVED`) and answers any
-    document request that isn't GET or HEAD with 204, so nothing is sent
-    and the page stays; the element that set it off counts as sending a
-    form from then on. Ask and Accept edits also ask before `click`,
+    answers `unapproved` (the tool tells the agent `BROWSE_UNAPPROVED`) and aborts
+    document requests other than GET and HEAD before they reach the site.
+    The page stays open and that control requires approval on the next
+    attempt. A permitted submission covers one request from the acting frame. Ask and Accept edits also ask before `click`,
     `type` and `select` with the action in words; Plan mode leaves
-    `BROWSE_READS`. A download is saved by Chromium in the profile's
-    `downloads/` under its id (`Browser.setDownloadBehavior`
-    allowAndName; cancelled past 2 GB, when the disk would keep less
-    than a tenth of its size free (at least 2 GB, `statfs`), or after 2
-    minutes without data, or beyond 5 at once); after an action the driver waits up to 45 s
+    `BROWSE_READS`. Camoucat writes into the profile's `incoming/`.
+    The driver checks each transfer every 100 ms and again at completion.
+    It cancels transfers over 2 GB, below the disk reserve (10% or 2 GB,
+    whichever is greater), stalled for 120 seconds, beyond five at once,
+    or without a verifiable path. It renames completed files into
+    `downloads/` under a fresh ID before closing the context.
+    After an action the driver waits up to 45 s
     for the downloads it started and answers `downloads` (a `going` one
     with its size so far, answered again later), and `Browser`'s
     `save(file, name)` (`Workspace.saveDownload`: renamed into the
@@ -2167,15 +2163,12 @@ interface ContextMeter { report(): ContextInfo | undefined; contextLines(): stri
     answers `BROWSE_UNAPPROVED_FILE`. With it, `stage(path)`
     (`Workspace.stageAttachment`: read through the thread's `read` ops,
     100 MB at most) copies the file into the profile's `attach/` and the
-    driver sets it with `DOM.setFileInputFiles`. A new tab's address opens in
+    driver sets it with `ElementHandle.setInputFiles`. A new tab's address opens in
     the one tab, a message box is closed and a question box answered no
-    (both noted in the result). Frames: the driver auto-attaches to a
-    frame from another site (`Target.setAutoAttach`, held at its start
-    until its own `Fetch` watches posts, then let go), keeps every frame's
-    session and parent, makes a world of its own in each, and reads each
-    shown frame into the page text where it stands (`DOM.getFrameOwner`
-    finds which), up to 3 deep and 20 in a page; a frame whose `Fetch`
-    or auto-attach fails to start stays held, never read. A number is the
+    (both noted in the result). The driver routes requests for all
+    frames before opening a page. It evaluates the page script in each
+    frame's isolated world and locates visible child frames with
+    `frameElement()`, up to 3 deep and 20 in a page. A number is the
     driver's, mapped to a frame world and that world's own number, so it
     never comes to mean something else; a click is sent to the page at
     the point inside the frame plus where each frame around it starts.
@@ -3279,7 +3272,7 @@ tmpRoot(userId): string                   // where the user's threads keep their
   // THREAD_TMP; emptied by unmountHome), or tmp/ in the home with threadTmp "home" (tests, dev tools, LyricadOptions.threadTmp).
   // Throws Locked while the home isn't mounted, and an error naming the fix when threadTmp is unset or not a tmpfs (isTmpfs)
 tmpDir(t): string                         // a thread's lasting /tmp, <folderThread(t)> in tmpRoot (SandboxSpec.tmp), in targetFor for every thread;
-  // the sweep and forgetting remove it. RUN_TMP (/run/lyrica/tmp) is a tmpfs each run gets empty: the forge wrappers' config, web_fetch's Chromium
+  // the sweep and forgetting remove it. RUN_TMP (/run/lyrica/tmp) is a tmpfs each run gets empty: the forge wrappers' config, web_fetch's temporary Camoucat session
 emptyTmp(t): Promise<boolean>             // removes t's folder in tmpRoot when t has its own folder and no job of it runs; called beside removePackages.
   // Also removes t's cgroup (Cgroups.drop) once nothing runs in it
 memoryOf(t): CgroupMemory | undefined     // what t's commands use now, from the cgroup of its folder thread (Cgroups.usage): current, high, anon, shmem,

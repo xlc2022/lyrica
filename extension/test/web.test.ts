@@ -306,7 +306,7 @@ describe("searxngSearch", () => {
     expect(seen).toEqual({ url: "https://s.example/search?q=a%20b&format=json", auth: `Basic ${Buffer.from("ada:s3cret").toString("base64")}` });
   });
 
-  it("render a page built by JavaScript in the sandbox's Chromium, and read on from an offset", async () => {
+  it("render a page built by JavaScript in the sandbox's Camoucat, and read on from an offset", async () => {
     const calls: string[][] = [];
     const spa = `<html><head><title>App</title></head><body><div id="root"></div><script src="/app.js"></script></body></html>`;
     const built = `<html><head><title>App</title></head><body><h1>Built</h1><p>${"Filled in by its script. ".repeat(30)}</p></body></html>`;
@@ -319,7 +319,7 @@ describe("searxngSearch", () => {
           : { code: 0, stdout: Buffer.from(JSON.stringify({ html: built }) + "\n"), stderr: Buffer.alloc(0) };
       },
     };
-    const { s, results } = await session({ searxng: () => null, target: () => target, canRender: () => true },
+    const { s, results } = await session({ searxng: () => null, target: () => target },
       [[fauxToolCall("web_fetch", { url: "https://app.example/", maxChars: 100, offset: 100 })]]);
     try {
       await s.prompt("read it");

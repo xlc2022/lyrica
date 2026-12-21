@@ -389,7 +389,7 @@ export async function searxngSearch(address: string, query: string, o: WebSearch
 export const clamp = (n: number | undefined, fallback: number, max: number): number =>
   Math.min(max, Math.max(1, Math.floor(Number.isFinite(n) ? n! : fallback)));
 
-/** curl's user agent, a browser's: many sites refuse curl's own. Chromium sends its own (chromium-agent.cjs). */
+/** curl's user agent, a browser's: many sites refuse curl's own. Camoucat sends its own (camoucat.cjs). */
 export const FETCH_UA = "Mozilla/5.0 (X11; Linux x86_64; rv:140.0) Gecko/20100101 Firefox/140.0";
 const MAX_MB = 10;
 /**
@@ -417,18 +417,18 @@ export function fetchArgv(url: string): string[] {
   ];
 }
 
-/** How the sandbox's Chromium presents itself to a site, put before the render and browse scripts. */
-export const CHROMIUM_AGENT = readFileSync(new URL("./chromium-agent.cjs", import.meta.url), "utf8");
+/** Shared launcher for the sandbox's web tools, put before the render and browse scripts. */
+export const CAMOUCAT_DRIVER = readFileSync(new URL("./camoucat.cjs", import.meta.url), "utf8");
 /** The render script, run by the sandbox's node (web-render.cjs). */
-export const RENDER_SCRIPT = CHROMIUM_AGENT + readFileSync(new URL("./web-render.cjs", import.meta.url), "utf8");
+export const RENDER_SCRIPT = CAMOUCAT_DRIVER + readFileSync(new URL("./web-render.cjs", import.meta.url), "utf8");
 /** How long a rendered page may take to load, and how long it gets after that to fill itself in. */
 const RENDER_LOAD_MS = 20_000, RENDER_WAIT_MS = 1_500;
 export const RENDER_MS = RENDER_LOAD_MS + RENDER_WAIT_MS + 15_000;
 
 /**
  * The command that renders a page built by JavaScript in the sandbox's
- * Chromium and prints its HTML. It runs where curl does, under the same
- * network switches; Chromium writes only under the run's own tmpfs (RUN_TMP). The
+ * Camoucat and prints its HTML. It runs where curl does, under the same
+ * network switches; Camoucat writes only under the run's own tmpfs (RUN_TMP). The
  * URL is one argv entry.
  */
 export function renderArgv(url: string): string[] {

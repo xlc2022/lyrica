@@ -172,7 +172,9 @@ peaks at about 3.5 GiB; with a worker for every core it reached 5.4 GB, and
 two such runs side by side froze a 30 GB machine. A test host needs `openssl` and `bash`
 on its PATH; sandbox tests (`LYRICA_SANDBOX_TESTS=require`) also need
 `bubblewrap`, `gocryptfs`, `fuse3`, `passt`, `shellcheck`, and unprivileged
-user namespaces, and Playwright e2e tests need Chromium installed
+user namespaces. Install the sandbox browsers on Debian or Ubuntu with
+`sudo env "PATH=$PATH" bash tools/install-browsers.sh` (docs/ci.md).
+Playwright e2e tests need Chromium installed
 (`npx playwright install --with-deps chromium` in `web/`). Tests run in UTC
 whatever the host's zone. CI runs on GitHub's hosted runners
 ([docs/ci.md](docs/ci.md)).

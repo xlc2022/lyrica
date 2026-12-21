@@ -360,14 +360,14 @@ describe("workspace tools in a Pi session", () => {
     expect(commands).toEqual(["ls"]);
   });
 
-  it("names only the programs and browser this host's sandbox has", () => {
-    expect(toolsLine({ programs: ["git", "Node"], browser: "/usr/bin/chromium" })).toContain("bash, git, Node and headless Chromium.");
-    expect(toolsLine({ programs: ["git", "Node"], browser: "/usr/bin/chromium" })).toContain("executablePath: process.env.CHROME_PATH");
-    expect(toolsLine({ programs: ["git"] })).toBe("The sandbox has bash, git.");
-    expect(toolsLine({ programs: ["git", "Python 3"], python: ["beautifulsoup4", "requests"] })).toContain("The sandbox has bash, git, Python 3 (with beautifulsoup4, requests).");
+  it("lists installed programs and the shared Chromium for previews", () => {
+    expect(toolsLine({ programs: ["git", "Node"] })).toContain("bash, git, Node and headless Chromium.");
+    expect(toolsLine({ programs: ["git", "Node"] })).toContain("executablePath: process.env.CHROME_PATH");
+    expect(toolsLine({ programs: ["git"] })).toContain("The sandbox has bash, git and headless Chromium.");
+    expect(toolsLine({ programs: ["git", "Python 3"], python: ["beautifulsoup4", "requests"] })).toContain("The sandbox has bash, git, Python 3 (with beautifulsoup4, requests) and headless Chromium.");
     expect(toolsLine({ programs: ["git", "Python 3"], python: ["beautifulsoup4", "requests"] })).toContain("don't pip install");
-    expect(toolsLine({ programs: ["git", "Python 3"] })).toBe("The sandbox has bash, git, Python 3.");
-    expect(toolsLine({ programs: [] })).toBe("");
+    expect(toolsLine({ programs: ["git", "Python 3"] })).toContain("The sandbox has bash, git, Python 3 and headless Chromium.");
+    expect(toolsLine({ programs: [] })).toContain("page preview");
   });
 
   it("refuses a search or a page whose input holds one of the sandbox's credentials", async () => {
@@ -1539,7 +1539,7 @@ describe("the page tool", () => {
       run: async (a) => { argv.push(a); return { code: 0, stderr: Buffer.alloc(0), stdout: Buffer.from(`${JSON.stringify({
         console: [{ level: "log", text: "ready with sekrit-token" }], errors: ["TypeError: x is undefined (app.js:3)"], blocked: ["https://cdn.example/a.js"],
         loaded: true, title: "Isle", canvases: [[640, 400]], text: 0, png: png.toString("base64") })}\n`) }; } };
-    const tool = pageTool({ target: () => target, previewTarget: () => box } as unknown as ThreadTools, () => {}, () => true);
+    const tool = pageTool({ target: () => target, previewTarget: () => box } as unknown as ThreadTools, () => {});
     const r = await tool.execute("1", { action: "preview", path: "site/index.html", width: 640, height: 400, query: "?seed=3" }, undefined, undefined, undefined as never);
     expect(argv[0]!.slice(0, 2)).toEqual(["node", "-e"]);
     expect(argv[0]!.slice(3)).toEqual(["file:///workspace/site/index.html?seed=3", "640", "400", "1000", "20000"]);
@@ -1553,9 +1553,6 @@ describe("the page tool", () => {
       "6.3% of pixels differ from the background #000000. Commonest colours: #000000 94%, #ff0000 6.3%.",
     ].join("\n"));
     expect(image).toEqual({ type: "image", data: png.toString("base64"), mimeType: "image/png" });
-    // Without Chromium and node in the sandbox, it says so.
-    const none = pageTool({ target: () => target, previewTarget: () => box } as unknown as ThreadTools, () => {}, () => false);
-    await expect(none.execute("2", { action: "preview", path: "site/index.html" }, undefined, undefined, undefined as never)).rejects.toThrow(/needs Chromium and Node/);
   });
 });
 

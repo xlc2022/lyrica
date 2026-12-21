@@ -66,8 +66,6 @@ export interface Relay {
   capability: string;
   /** The run's certificate authority, which the run trusts for its Git hosts and, with uploads off, every host; none without either. */
   ca?: string;
-  /** Its host certificates' one key, for Chromium (certs.ts `leafKey`). */
-  leafKey?: string;
   close(): void;
 }
 
@@ -488,7 +486,7 @@ export async function openRelay(spec: RelaySpec): Promise<Relay> {
     const authed = same(decoded.slice(decoded.indexOf(":") + 1), capability);
     const to = target(req.url ?? "");
     // Uploads off: any host but a Git host's credentialed request is read here, with or without the capability
-    // (Chromium sends none), since only this run's sandbox can reach this port.
+    // (Camoucat sends none), since only this run's sandbox can reach this port.
     if (readOnly && !(authed && ends.has(to))) {
       socket.write("HTTP/1.1 200 Connection Established\r\n\r\n");
       if (head.length) socket.unshift(head);
@@ -540,7 +538,6 @@ export async function openRelay(spec: RelaySpec): Promise<Relay> {
     port,
     capability,
     ca: authority?.cert,
-    ...readOnly ? { leafKey: authority!.leafKey } : {},
     close: () => {
       live.delete(port);
       server.close();

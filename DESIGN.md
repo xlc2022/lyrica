@@ -4100,8 +4100,11 @@ of the NixOS module and the ZIM folder of `install.sh` run one.
 **The agent can use a page, not only read it** (2026-11-10;
 docs/workspace.md).
 
-- `browse` controls a Chromium that belongs to the thread. The Chromium
-  runs in a sandbox with the network switches and the allowed hosts of the
+- `browse` uses one Camoucat profile per thread. `web_fetch` uses curl
+  and opens a fresh Camoucat session only for a page that needs JavaScript
+  to show its text. Chromium renders offline previews, diagrams and PDFs.
+  Both browsers are required. A failed launch never switches engines.
+- The interactive browser runs with the network switches and allowed hosts of the
   thread, and with nothing else of the thread (no folders, no credentials).
 - Each action answers with the page as text. Each link, button and field
   has a number on which the agent can act. Thus a model without vision can

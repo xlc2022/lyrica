@@ -63,7 +63,9 @@ EFI disk. A minimal installation with an SSH server is sufficient.
    - your Debian or Ubuntu mirror
    - npm
    - `proxy.golang.org` and `sum.golang.org`, for the Caddy build
-   - the Playwright download servers, for headless Chromium
+   - GitHub Releases for Camoucat (allow about 4 GB for the archive
+     and unpacked browser on amd64)
+   - the Playwright download servers for headless Chromium
    - PyPI (`pypi.org` and `files.pythonhosted.org`), for the PDF tools
    - `raw.githubusercontent.com`, for the Tesseract language files
    - `releases.nixos.org`, for Nix
@@ -151,7 +153,7 @@ of 0 refuses it.
 
 1. **Packages.** It installs the packages in
    [Packages that install.sh installs](#packages-that-installsh-installs).
-   It creates the tool prefix and installs Chromium, Codex and Nix there
+   It creates the tool prefix and installs Camoucat, Chromium, Codex and Nix there
    ([The tool prefix](#the-tool-prefix)).
 2. **Users.** It creates the `lyrica`, `lyrica-caddy` and `lyrica-build`
    system users and the `lyrica-clients` group. The unit of `lyricad` gives
@@ -241,6 +243,10 @@ mounts it read-only, with its `bin` first on the PATH. Thus programs that
 are installed only for Lyrica never change the `/usr` or `/usr/local` of
 the machine. The script installs these programs there:
 
+- **Camoucat.** The browser and its Playwright driver for `browse` and
+  pages that need JavaScript. The installer verifies the archive and
+  installs both under `/opt/lyrica/tools/lib/camoucat`. Once installed,
+  neither web tool needs a browser download at startup.
 - **Chromium.** The headless Chromium of Playwright with the libraries that
   it needs (`/opt/lyrica/tools/lib/chromium`). Thus sandboxes can make
   screenshots. If this install fails, the script stops.

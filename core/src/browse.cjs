@@ -1,26 +1,22 @@
-// Runs in the sandbox with its own node (`node -e`): one Chromium for a thread's `browse` tool, driven over the
-// DevTools protocol on a pipe (core/src/browse.ts, browseArgv). It reaches the network as the sandbox allows.
-// It presents as a desktop Chromium (chromium-agent.cjs, put before this). Arguments: profile folder, the bot checks'
-// markers (JSON, web.ts BOT_MARKERS). It reads one JSON request per line on stdin ({ id, op, ... }) and answers
-// each with one JSON line ({ id, ... } or { id, fail }). No packages: the sandbox has none.
-//
-// What is structural here (DESIGN.md, "The `browse` tool"): an action that would send a form is done only when the request
-// says `approved`, and a page load that posts without it is failed in the browser, so nothing is sent.
-const { spawn } = require("node:child_process");
-const { rmSync, mkdirSync, readFileSync, renameSync, statfsSync, writeFileSync } = require("node:fs");
+// One Camoucat per thread. The sandbox's node -e reads and writes JSON lines.
+// Form approvals travel with a single action. Install the document gate before navigation.
+const { basename, dirname } = require("node:path");
+const { rmSync, mkdirSync, readFileSync, renameSync, statSync, statfsSync, writeFileSync } = require("node:fs");
 const [profile, markers] = process.argv.slice(1);
 let CHECKS = [];
 try { CHECKS = Object.entries(JSON.parse(markers)); } catch {}
-let agent;
+let tab, frame, status, mayPost, heldPost;
+const notes = [], numbers = new Map(), byNumber = new Map(), frames = new Map();
+let seq = 0, refs = 0;
 const LOAD_MS = 20_000, SETTLE_MS = 600;
 /** Moves of the pointer, 50 ms apart, before a click that can't be seen to land is made by script. */
 const POINTER_TRIES = 40;
 // Anubis works out a proof of work in the page, a few seconds, and then loads the real page by itself.
 const CHECK_MS = 30_000;
-// Chromium can drop a cookie with no end date when it closes, and writes none for a while after it is set, so a
-// browser that is killed loses a fresh login. The cookies are kept here too, in the profile, after each action,
-// and given back at the next start.
-const COOKIES = `${profile}/lyrica-cookies.json`;
+// Preserve even session cookies and a login just before a forced shutdown.
+// Never read the old Chromium profile or its cookie snapshot.
+const userData = `${profile}/camoucat`;
+const COOKIES = `${userData}/lyrica-cookies.json`;
 // Files the agent attaches are copied here by lyricad, and stay until the browser starts again, so a form sends them.
 const ATTACH = `${profile}/attach`;
 // A file a page offers is saved here under its download's id, then lyricad moves it into the thread's folder. One that grows
@@ -37,146 +33,75 @@ function room() {
   try { const s = statfsSync(DOWNLOADS); return { free: s.bavail * s.bsize, keep: Math.max(2e9, (s.blocks * s.bsize) / 10) }; } catch { return undefined; }
 }
 
-mkdirSync(profile, { recursive: true });
-// What an earlier browser left half-saved or unmoved is gone.
-rmSync(DOWNLOADS, { recursive: true, force: true });
-rmSync(ATTACH, { recursive: true, force: true });
-mkdirSync(DOWNLOADS, { recursive: true });
-// One browser per thread, so a lock left by a browser that was killed is never another's.
-for (const f of ["SingletonLock", "SingletonCookie", "SingletonSocket"]) rmSync(`${profile}/${f}`, { force: true });
-const chrome = spawn(process.env.CHROME_PATH, [
-  "--headless", "--no-sandbox", "--remote-debugging-pipe", `--user-data-dir=${profile}`, "--disable-gpu",
-  "--disable-background-networking", "--disable-sync", "--disable-component-update", "--no-first-run", "--disable-extensions",
-  "--mute-audio", "--password-store=basic", "--window-size=1280,800", "--disk-cache-size=52428800", ...AGENT_FLAGS, "about:blank",
-], {
-  stdio: ["ignore", "ignore", "ignore", "pipe", "pipe"],
-  // Everything else Chromium writes goes under /tmp, the sandbox's own.
-  env: { ...process.env, HOME: "/tmp/chromium", XDG_CONFIG_HOME: "/tmp/chromium/.config", XDG_CACHE_HOME: "/tmp/chromium/.cache" },
-});
-const toChrome = chrome.stdio[3], fromChrome = chrome.stdio[4];
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+// Playwright deletes its own files when the context closes. Hand a completed
+// file to lyricad by renaming it on the same filesystem, before that happens.
+const INCOMING = profile + "/incoming";
+const lengths = new Map();
+function watchResponse(response) {
+  const size = Number(response.headers()["content-length"]);
+  if (!size || !response.request().isNavigationRequest()) return;
+  // Use a declared size only as an early warning. The live and final checks
+  // below follow the actual transfer, including chunked and decoded bodies.
+  const key = response.url();
+  lengths.set(key, size);
+  if (lengths.size > 100) lengths.delete(lengths.keys().next().value);
+}
 
-let next = 1, session, target, frame;
-/**
- * Every frame of the page by id: the session that reaches it (the page's own, or a frame from another site's), its
- * parent, and our world in it with that world's generation. A number the agent sees is ours, mapped to a frame's world and
- * that world's own number for the element, so a number never comes to mean something else, in any frame.
- */
-const frames = new Map();
-let seq = 0, refs = 0;
-const numbers = new Map(), byNumber = new Map();
-/** Whether the main frame is loading, and who waits for it to stop. */
-let loading = false, stopped = [];
-/** A form post may go: only while an approved action runs. What was stopped otherwise, by host. */
-let mayPost = false, heldPost;
-let notes = [];
-const waiting = new Map();
-/** A command to the page's session; `to` true sends it to the browser, a string to that session. */
-const send = (method, params = {}, to) => new Promise((resolve, reject) => {
-  const id = next++;
-  const sid = to === true ? undefined : typeof to === "string" ? to : session;
-  waiting.set(id, { resolve, reject });
-  toChrome.write(JSON.stringify({ id, method, params, ...(sid ? { sessionId: sid } : {}) }) + "\0");
-});
-const quiet = (p) => p.catch(() => {});
+function checkSize(d) {
+  const total = Math.max(d.bytes, d.total);
+  if (total > DOWNLOAD_BYTES) return `it is over ${gb(DOWNLOAD_BYTES)}`;
+  const r = room();
+  if (!r) return "free disk space could not be checked";
+  if (r.free - (total - d.bytes) < r.keep) return `the disk would have less than ${gb(r.keep)} free`;
+  if (Date.now() - d.at > STALL_MS) return `no data came for ${STALL_MS / 1000} seconds`;
+}
 
-/** A frame from another site, in a session of its own: held until its posts are watched too, then let go. */
-async function attachFrame(sid, id) {
-  const f = frames.get(id);
-  frames.set(id, { ...f, sid, world: undefined });
-  await Promise.all([send("Network.setUserAgentOverride", agent, sid), send("Page.enable", {}, sid), send("DOM.enable", {}, sid)].map(quiet));
-  // Let go only once its posts are watched, and its own frames held the same way: else it stays held, unread.
+function track(download) {
+  const id = require("node:crypto").randomUUID();
+  const d = {
+    name: download.suggestedFilename() || "download", state: "inProgress",
+    bytes: 0, total: lengths.get(download.url()) ?? 0, at: Date.now(),
+  };
+  lengths.delete(download.url());
+  downloads.set(id, d);
+  d.done = receive(download, id, d);
+}
+
+async function receive(download, id, d) {
+  // Pinned Playwright 1.65.1 exposes the local artifact here before path()
+  // resolves. Never guess from directory order, URL or suggested filename.
+  const path = download._artifact?._initializer?.absolutePath;
+  let timer;
+  const poll = () => {
+    if (d.why) return;
+    try {
+      const bytes = statSync(path, { throwIfNoEntry: false })?.size ?? 0;
+      if (bytes > d.bytes) { d.bytes = bytes; d.at = Date.now(); }
+      d.why = checkSize(d);
+    } catch { d.why = "the transfer could not be measured"; }
+    if (d.why) void quiet(download.cancel());
+  };
   try {
-    await send("Fetch.enable", { patterns: [{ urlPattern: "*", resourceType: "Document" }] }, sid);
-    await send("Target.setAutoAttach", { autoAttach: true, waitForDebuggerOnStart: true, flatten: true }, sid);
-  } catch {
-    const held = frames.get(id); // gone if the frame left meanwhile
-    if (held) held.stuck = true;
-    return;
-  }
-  await quiet(send("Runtime.runIfWaitingForDebugger", {}, sid));
-}
-
-function onEvent(m) {
-  const p = m.params ?? {};
-  // What a frame's session raised is answered in that session.
-  const sid = m.sessionId;
-  if (m.method === "Page.frameStartedLoading" && p.frameId === frame) loading = true;
-  else if ((m.method === "Page.frameStoppedLoading" && p.frameId === frame) || (m.method === "Page.loadEventFired" && sid === session)) {
-    loading = false;
-    for (const r of stopped.splice(0)) r();
-  } else if (m.method === "Page.frameAttached") {
-    if (!frames.has(p.frameId)) frames.set(p.frameId, { sid, parent: p.parentFrameId });
-    else frames.get(p.frameId).parent = p.parentFrameId;
-  } else if (m.method === "Page.frameDetached" && p.reason !== "swap") frames.delete(p.frameId);
-  else if (m.method === "Page.frameNavigated") {
-    const f = frames.get(p.frame.id);
-    if (f) f.world = undefined;
-    else frames.set(p.frame.id, { sid, parent: p.frame.parentId });
-  } else if (m.method === "Target.attachedToTarget") {
-    // Anything else held at its start (a worker) is let go at once, presenting as the page does.
-    if (p.targetInfo.type === "iframe") void attachFrame(p.sessionId, p.targetInfo.targetId);
-    else void quiet(send("Network.setUserAgentOverride", agent, p.sessionId)).then(() => quiet(send("Runtime.runIfWaitingForDebugger", {}, p.sessionId)));
-  } else if (m.method === "Target.detachedFromTarget") { for (const [id, f] of frames) if (f.sid === p.sessionId && id !== frame) frames.delete(id); }
-  else if (m.method === "Browser.downloadWillBegin") {
-    let finish;
-    const done = new Promise((r) => (finish = r));
-    const d = { name: String(p.suggestedFilename || "download"), state: "inProgress", bytes: 0, at: Date.now(), done, finish };
-    downloads.set(p.guid, d);
-    // A page can't fill the disk by starting many at once.
-    if ([...downloads.values()].filter((x) => x.state === "inProgress" && !x.why).length > DOWNLOADS_AT_ONCE) stopDownload(p.guid, d, `more than ${DOWNLOADS_AT_ONCE} were downloading at once`);
-  } else if (m.method === "Browser.downloadProgress") {
-    const d = downloads.get(p.guid);
-    if (!d) return;
-    if (p.receivedBytes > d.bytes) d.at = Date.now();
-    d.bytes = p.receivedBytes;
-    if (p.state === "inProgress") {
-      // The whole file when the site says how large it is, else what came so far.
-      const total = Math.max(p.totalBytes || 0, p.receivedBytes), r = room();
-      if (total > DOWNLOAD_BYTES) stopDownload(p.guid, d, `it is over ${gb(DOWNLOAD_BYTES)}`);
-      else if (r && r.free - (total - p.receivedBytes) < r.keep) stopDownload(p.guid, d, `the disk would have less than ${gb(r.keep)} free`);
-    } else { d.state = p.state; d.finish(); }
-  } else if (m.method === "Page.javascriptDialogOpening") {
-    // A message is closed; a question is answered no, so nothing is confirmed that the agent didn't see.
-    const accept = p.type === "alert" || p.type === "beforeunload";
-    if (p.type !== "beforeunload") notes.push(`The page showed a ${p.type === "alert" ? "message" : "question"} box, ${accept ? "closed" : "answered no"}: ${JSON.stringify(String(p.message).slice(0, 300))}`);
-    quiet(send("Page.handleJavaScriptDialog", { accept }, sid));
-  } else if (m.method === "Fetch.requestPaused") {
-    const method = String(p.request.method).toUpperCase();
-    if (method === "GET" || method === "HEAD" || mayPost) return void quiet(send("Fetch.continueRequest", { requestId: p.requestId }, sid));
-    try { heldPost = new URL(p.request.url).host; } catch { heldPost = "another page"; }
-    // Answered "no content", so nothing reaches the site and the page the agent was on stays.
-    quiet(send("Fetch.fulfillRequest", { requestId: p.requestId, responseCode: 204 }, sid));
-  } else if (m.method === "Target.targetCreated" || m.method === "Target.targetInfoChanged") {
-    // A link that opens a new tab: there is one tab, so its address opens here and the new tab goes.
-    const t = p.targetInfo;
-    if (t.type !== "page" || t.targetId === target || !t.openerId) return;
-    if (!/^https?:/.test(t.url)) return;
-    quiet(send("Target.closeTarget", { targetId: t.targetId }, true));
-    notes.push("A new tab opened; its page is shown here instead.");
-    loading = true;
-    quiet(send("Page.navigate", { url: t.url }));
+    if (typeof path !== "string" || dirname(path) !== INCOMING || !/^[a-f0-9-]{36}$/.test(basename(path))) d.why = "the transfer could not be tracked";
+    if ([...downloads.values()].filter((x) => x.state === "inProgress" && !x.why).length > DOWNLOADS_AT_ONCE)
+      d.why = `more than ${DOWNLOADS_AT_ONCE} were downloading at once`;
+    if (d.why) { await download.cancel(); return; }
+    poll();
+    timer = setInterval(poll, 100);
+    if (await download.path() !== path) throw new Error();
+    poll();
+    if (d.why) return;
+    renameSync(path, `${DOWNLOADS}/${id}`);
+    d.state = "completed";
+  } catch { d.why ??= "the site stopped it"; }
+  finally {
+    clearInterval(timer);
+    if (d.state !== "completed") {
+      d.state = "failed";
+      await quiet(download.delete());
+    }
   }
 }
-
-let buffer = "";
-fromChrome.on("data", (d) => {
-  buffer += d.toString();
-  let i;
-  while ((i = buffer.indexOf("\0")) >= 0) {
-    const m = JSON.parse(buffer.slice(0, i));
-    buffer = buffer.slice(i + 1);
-    if (m.id && waiting.has(m.id)) {
-      const w = waiting.get(m.id);
-      waiting.delete(m.id);
-      m.error ? w.reject(new Error(m.error.message)) : w.resolve(m.result);
-    } else if (m.method) onEvent(m);
-  }
-});
-const quit = () => { chrome.kill("SIGKILL"); process.exit(0); };
-chrome.on("exit", quit);
-chrome.on("error", (e) => { process.stdout.write(JSON.stringify({ fail: `Chromium didn't start: ${e.message}` }) + "\n"); process.exit(0); });
-for (const p of [toChrome, fromChrome]) p.on("error", quit);
 
 // The page's side, in a world of its own, so the page's scripts can't reach or change it. Numbers are kept per
 // element and never reused in a browser's life, so an old number can't come to mean something else on a new page.
@@ -373,47 +298,27 @@ const PAGE = `((start) => {
   globalThis.__ly = { snap, point, over, focus, pick, sends, hold, what, frameIndex, box, fileField };
 })`;
 
-/** Runs an expression in a frame's world of ours (the page's own by default), making the world again after a page change. */
+// Camoucat evaluates in an isolated world. A fresh document gets fresh
+// numbers. Never retry an action in the document that replaced its target.
 async function inFrame(id, expression) {
-  for (let again = 0; ; again++) {
-    const f = frames.get(id);
-    if (!f) throw new Error("the frame is gone");
-    // A frame whose posts couldn't be watched is never let go, and never read.
-    if (f.stuck) throw new Error("the frame is held");
-    try {
-      if (f.world === undefined) {
-        const made = await send("Page.createIsolatedWorld", { frameId: id, worldName: "lyrica" }, f.sid);
-        await send("Runtime.evaluate", { expression: `${PAGE}(0)`, contextId: made.executionContextId }, f.sid);
-        f.world = made.executionContextId;
-        f.seq = ++seq;
-      }
-      const r = await send("Runtime.evaluate", { expression, contextId: f.world, returnByValue: true }, f.sid);
-      if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description ?? r.exceptionDetails.text);
-      return r.result.value;
-    } catch (err) {
-      f.world = undefined;
-      if (again >= 2) throw err;
-      await sleep(150);
-    }
+  if (id.isDetached()) throw new Error("the frame is gone");
+  if (!frames.has(id)) {
+    await id.evaluate(`${PAGE}(0)`);
+    frames.set(id, { seq: ++seq, parent: id.parentFrame() });
   }
+  return id.evaluate(expression);
 }
 const page = (expression) => inFrame(frame, expression);
-
-/** Calls `fn` on the element that holds a frame, in its parent's world of ours. */
 async function onOwner(id, fn) {
-  const f = frames.get(id), parent = f && frames.get(f.parent);
-  if (!parent) throw new Error("the frame is gone");
-  await inFrame(f.parent, "0");
-  const { backendNodeId } = await send("DOM.getFrameOwner", { frameId: id }, parent.sid);
-  const { object } = await send("DOM.resolveNode", { backendNodeId, executionContextId: parent.world }, parent.sid);
-  const r = await send("Runtime.callFunctionOn", { objectId: object.objectId, functionDeclaration: fn, returnByValue: true }, parent.sid);
-  return r.result.value;
+  const owner = await id.frameElement();
+  try { return await owner.evaluate(fn); }
+  finally { await owner.dispose(); }
 }
 
 /** Where a frame's page starts in the page's own coordinates, which is where a mouse event is sent. */
 async function offset(id) {
   if (id === frame) return { x: 0, y: 0 };
-  const own = await onOwner(id, "function () { return globalThis.__ly.box(this); }");
+  const own = await onOwner(id, (el) => __ly.box(el));
   const up = await offset(frames.get(id).parent);
   return { x: up.x + own.x, y: up.y + own.y };
 }
@@ -422,7 +327,7 @@ async function offset(id) {
 async function reveal(id) {
   if (id === frame) return;
   await reveal(frames.get(id).parent);
-  await onOwner(id, "function () { this.scrollIntoView({ block: 'center', inline: 'center', behavior: 'instant' }); }");
+  await onOwner(id, (el) => el.scrollIntoView({ block: "center", inline: "center", behavior: "instant" }));
 }
 
 /** Our number for a frame world's own number for an element. */
@@ -442,7 +347,7 @@ const onElement = (n, call) => { const e = element(n); return e ? inFrame(e.id, 
 /** Waits for what an action set off: a page load if one began, then a moment for the page to fill itself in. */
 async function settle() {
   await sleep(400);
-  if (loading) await Promise.race([new Promise((r) => stopped.push(r)), sleep(LOAD_MS)]);
+  await quiet(tab.waitForLoadState());
   await sleep(SETTLE_MS);
   await passCheck();
 }
@@ -450,7 +355,6 @@ async function settle() {
 /** An Anubis check page goes on to the real page by itself: wait for that, so the agent reads the page and not the check. */
 async function passCheck() {
   for (const end = Date.now() + CHECK_MS; Date.now() < end; await sleep(500)) {
-    if (loading) { await Promise.race([new Promise((r) => stopped.push(r)), sleep(end - Date.now())]); await sleep(SETTLE_MS); continue; }
     const checking = await page(`!!document.getElementById("anubis_challenge")`).catch(() => true);
     if (!checking) return;
   }
@@ -464,9 +368,8 @@ async function frameText(id, depth, count) {
   const s = await inFrame(id, "__ly.snap()");
   let text = s.text.replace(/\uE000(\d+)\uE001/g, (_, n) => `[${number(id, Number(n))}]`);
   const kids = new Map();
-  for (const [kid, f] of frames) {
-    if (f.parent !== id) continue;
-    const i = await onOwner(kid, "function () { return globalThis.__ly ? globalThis.__ly.frameIndex(this) : -1; }").catch(() => -1);
+  for (const kid of id.childFrames()) {
+    const i = await onOwner(kid, (el) => __ly.frameIndex(el)).catch(() => -1);
     if (i >= 0) kids.set(i, kid);
   }
   const parts = [];
@@ -490,30 +393,29 @@ async function frameText(id, depth, count) {
 }
 
 /** The opened page's HTTP status and which bot check it is, if one (web.ts BOT_MARKERS): only counted, never shown. */
-const seen = () => page(`(() => { const h = document.documentElement.outerHTML.slice(0, 512000); return { status: performance.getEntriesByType("navigation")[0]?.responseStatus || 0, check: (${JSON.stringify(CHECKS)}).find(([, m]) => m.some((x) => h.includes(x)))?.[0] }; })()`).catch(() => ({}));
+const seen = () => page(`(() => { const h = document.documentElement.outerHTML.slice(0, 512000); return { check: (${JSON.stringify(CHECKS)}).find(([, m]) => m.some((x) => h.includes(x)))?.[0] }; })()`).catch(() => ({}));
 
 async function snapshot() {
   const s = await frameText(frame, 0, { n: 0 });
   return { url: s.url, title: s.title, text: s.text, notes: notes.splice(0) };
 }
 
-const key = (type, k, code, extra = {}) => send("Input.dispatchKeyEvent", { type, key: k, code: k, windowsVirtualKeyCode: code, nativeVirtualKeyCode: code, ...extra });
 const GONE = "That number isn't on the page any more. Here is the page as it is now.";
 
 const ops = {
   async open({ url }) {
-    loading = true;
-    let r = await send("Page.navigate", { url });
-    // The sandbox's network can still be coming up at a browser's first page: once more.
-    if (r.errorText === "net::ERR_NETWORK_CHANGED") { await sleep(1000); loading = true; r = await send("Page.navigate", { url }); }
-    // A download or a page that fails to load never fires a load event. A download is answered with the page still
-    // shown, and the file.
-    if (r.errorText === "net::ERR_ABORTED") { await sleep(500); if (downloads.size) { loading = false; return snapshot(); } }
-    if (r.errorText) { loading = false; return { fail: r.errorText === "net::ERR_ABORTED" ? "the page stopped loading" : r.errorText }; }
-    if (loading) await Promise.race([new Promise((res) => stopped.push(res)), sleep(LOAD_MS)]);
+    status = 0;
+    const before = downloads.size;
+    try { await tab.goto(url); }
+    catch (err) {
+      // A download stops navigation. Firefox reports its event separately.
+      if (downloads.size === before) await sleep(500);
+      if (downloads.size > before) return snapshot();
+      if (err.name !== "TimeoutError") return { fail: "the page could not be opened" };
+    }
     await sleep(SETTLE_MS);
     await passCheck();
-    return { ...(await snapshot()), ...(await seen()) };
+    return { ...(await snapshot()), ...(await seen()), status };
   },
   read: () => snapshot(),
   async sends({ action, ref, submit }) {
@@ -532,19 +434,18 @@ const ops = {
       if (at.clicked) return {};
       const o = await offset(e.id);
       const x = at.x + o.x, y = at.y + o.y;
-      const mouse = { x, y, button: "left", clickCount: 1 };
       // Moved there until the move lands on it, so the press can't go to whatever stood there before a scroll.
       let seen = "";
       for (let i = 0; i <= POINTER_TRIES && !seen; i++) {
         if (i) await sleep(50);
-        await send("Input.dispatchMouseEvent", { type: "mouseMoved", x, y });
+        await tab.mouse.move(x, y);
         seen = await inFrame(e.id, `__ly.over(${i === POINTER_TRIES})`);
       }
       if (seen === "clicked") return {};
       // Its frame went to another page meanwhile: what it was is gone.
       if (!seen) return element(ref) ? { fail: "the pointer couldn't reach it" } : { gone: true };
-      await send("Input.dispatchMouseEvent", { type: "mousePressed", ...mouse });
-      await send("Input.dispatchMouseEvent", { type: "mouseReleased", ...mouse });
+      if (!element(ref)) return { gone: true };
+      await tab.mouse.click(x, y);
       return {};
     });
   },
@@ -555,9 +456,9 @@ const ops = {
       await reveal(e.id);
       const f = await inFrame(e.id, `__ly.focus(${e.local})`);
       if (f.gone || f.fail) return f;
-      if (text) await send("Input.insertText", { text: String(text) });
-      else if (!f.empty) { await key("keyDown", "Delete", 46); await key("keyUp", "Delete", 46); }
-      if (submit) { await key("keyDown", "Enter", 13, { text: "\r" }); await key("keyUp", "Enter", 13); }
+      if (text) await tab.keyboard.insertText(String(text));
+      else if (!f.empty) await tab.keyboard.press("Delete");
+      if (submit) await tab.keyboard.press("Enter");
       return {};
     });
   },
@@ -568,11 +469,15 @@ const ops = {
     return acting(ref, undefined, false, async () => {
       const e = element(ref);
       if (!e) return { gone: true };
-      const f = frames.get(e.id);
-      await inFrame(e.id, "0");
-      const r = await send("Runtime.evaluate", { expression: `__ly.fileField(${e.local})`, contextId: f.world }, f.sid);
-      if (r.result.type === "string") return r.result.value === "gone" ? { gone: true } : { fail: `it is ${r.result.value}` };
-      await send("DOM.setFileInputFiles", { files: [String(file)], objectId: r.result.objectId }, f.sid);
+      const handle = await e.id.evaluateHandle(`__ly.fileField(${e.local})`);
+      try {
+        const field = handle.asElement();
+        if (!field) {
+          const reason = await handle.jsonValue();
+          return reason === "gone" ? { gone: true } : { fail: `it is ${reason}` };
+        }
+        await field.setInputFiles(String(file));
+      } finally { await handle.dispose(); }
       return {};
     });
   },
@@ -582,28 +487,18 @@ const ops = {
     return snapshot();
   },
   async back() {
-    const h = await send("Page.getNavigationHistory");
-    const before = h.entries[h.currentIndex - 1];
-    if (!before || before.url === "about:blank") return { fail: "there is no earlier page" };
-    loading = true;
-    await send("Page.navigateToHistoryEntry", { entryId: before.id });
-    await Promise.race([new Promise((r) => stopped.push(r)), sleep(3000)]);
-    loading = false;
+    const before = tab.url();
+    const result = await tab.goBack();
+    if (!result && tab.url() === before) return { fail: "there is no earlier page" };
     await sleep(SETTLE_MS);
     return snapshot();
   },
   async screenshot() {
-    const shot = await send("Page.captureScreenshot", { format: "jpeg", quality: 70 });
+    const shot = await tab.screenshot({ type: "jpeg", quality: 70 });
     const s = await page("({ url: location.href, title: document.title })");
-    return { url: s.url, title: s.title, image: shot.data };
+    return { url: s.url, title: s.title, image: shot.toString("base64") };
   },
 };
-
-function stopDownload(guid, d, why) {
-  if (d.why) return;
-  d.why = why;
-  quiet(send("Browser.cancelDownload", { guid }, true));
-}
 
 /**
  * Waits a while for the downloads this action started, and answers each one not yet ended: saved (its id and
@@ -615,7 +510,6 @@ async function finishDownloads() {
   await Promise.race([Promise.all(all.filter(([, d]) => !d.told).map(([, d]) => d.done)), sleep(DOWNLOAD_WAIT_MS)]);
   const out = [];
   for (const [guid, d] of all) {
-    if (d.state === "inProgress" && !d.why && Date.now() - d.at > STALL_MS) stopDownload(guid, d, `no data came for ${STALL_MS / 1000} seconds`);
     if (d.state === "inProgress" && !d.why) { d.told = true; out.push({ name: d.name, bytes: d.bytes, going: true }); continue; }
     downloads.delete(guid);
     if (d.state === "completed" && !d.why) { out.push({ file: guid, name: d.name, bytes: d.bytes }); continue; }
@@ -629,14 +523,14 @@ async function finishDownloads() {
 async function acting(ref, how, approved, run) {
   const form = how ? (await onElement(ref, (n) => `__ly.sends(${n}, ${JSON.stringify(how)})`)) ?? null : null;
   if (form && !form.free && !approved) return { unapproved: form };
-  mayPost = !!approved || !!form?.free;
+  mayPost = approved || form?.free ? element(ref)?.id : undefined;
   heldPost = undefined;
   try {
     const r = await run();
     if (r.fail) return { fail: r.fail };
     if (r.gone) return { ...(await snapshot()), fail: GONE };
     await settle();
-  } finally { mayPost = false; }
+  } finally { mayPost = undefined; }
   if (heldPost) {
     await onElement(ref, (n) => `__ly.hold(${n})`).catch(() => {});
     notes.push(`The page tried to send a form to ${heldPost}. That needs the user's go-ahead, so nothing was sent; the same action again asks them.`);
@@ -644,35 +538,72 @@ async function acting(ref, how, approved, run) {
   return snapshot();
 }
 
-(async () => {
-  const { targetInfos } = await send("Target.getTargets");
-  target = targetInfos.find((t) => t.type === "page")?.targetId ?? (await send("Target.createTarget", { url: "about:blank" })).targetId;
-  agent = desktopAgent(await send("Browser.getVersion", {}, true));
-  const attached = await send("Target.attachToTarget", { targetId: target, flatten: true });
-  await send("Target.setDiscoverTargets", { discover: true });
-  await quiet(send("Browser.setDownloadBehavior", { behavior: "allowAndName", downloadPath: DOWNLOADS, eventsEnabled: true }, true));
-  session = attached.sessionId;
-  await send("Network.setUserAgentOverride", agent);
-  await send("Page.enable");
-  await send("DOM.enable");
-  frame = (await send("Page.getFrameTree")).frameTree.frame.id;
-  frames.set(frame, { sid: session });
-  await send("Fetch.enable", { patterns: [{ urlPattern: "*", resourceType: "Document" }] });
-  // A frame from another site runs in a session of its own, held at its start until its posts are watched too.
-  await send("Target.setAutoAttach", { autoAttach: true, waitForDebuggerOnStart: true, flatten: true });
+async function intercept(route) {
+  const r = route.request();
+  if (!r.isNavigationRequest() || ["GET", "HEAD"].includes(r.method())) return route.continue();
+  if (mayPost && mayPost === r.frame()) {
+    mayPost = undefined;
+    return route.continue();
+  }
+  try { heldPost = new URL(r.url()).host; } catch { heldPost = "another page"; }
+  return route.abort("aborted");
+}
 
+(async () => {
+  // browseArgv holds an exclusive lock on this profile for the driver's lifetime.
+  // Firefox persists imported relay roots. Discard only the certificate database
+  // of our dedicated profile, even after an unclean exit, before importing this run's CA.
+  mkdirSync(userData, { recursive: true });
+  for (const suffix of ["", "-wal", "-shm", "-journal"]) rmSync(userData + "/cert9.db" + suffix, { force: true });
+  for (const dir of [DOWNLOADS, INCOMING, ATTACH]) rmSync(dir, { recursive: true, force: true });
+  mkdirSync(DOWNLOADS);
+  mkdirSync(INCOMING);
+  const context = await launch({
+    persistent_context: true, user_data_dir: userData, downloadsPath: INCOMING,
+    acceptDownloads: true, serviceWorkers: "block",
+  });
+  context.setDefaultTimeout(LOAD_MS);
+  await context.route("**/*", intercept);
+  tab = context.pages()[0] ?? await context.newPage();
+  frame = tab.mainFrame();
+  tab.on("framedetached", (id) => frames.delete(id));
+  tab.on("framenavigated", (id) => frames.delete(id));
+  tab.on("response", (response) => {
+    watchResponse(response);
+    const r = response.request();
+    if (r.isNavigationRequest() && r.frame() === frame) status = response.status();
+  });
+  tab.on("download", track);
+  context.on("dialog", (dialog) => {
+    const type = dialog.type(), accept = type === "alert" || type === "beforeunload";
+    if (type !== "beforeunload") notes.push(`The page showed a ${accept ? "message" : "question"} box, ${accept ? "closed" : "answered no"}: ${JSON.stringify(dialog.message().slice(0, 300))}`);
+    void quiet(accept ? dialog.accept() : dialog.dismiss());
+  });
+  context.on("page", async (other) => {
+    if (other === tab) return;
+    const url = other.url();
+    await quiet(other.close());
+    if (/^https?:/.test(url)) {
+      notes.push("A new tab opened. Its page is shown here instead.");
+      await quiet(tab.goto(url));
+    }
+  });
+  let closing = false;
+  context.browser().once("disconnected", () => { if (!closing) process.exit(1); });
   try {
     const kept = JSON.parse(readFileSync(COOKIES, "utf8"));
-    await Promise.all(kept.map((c) => quiet(send("Storage.setCookies", { cookies: [c] }, true))));
+    await context.clearCookies();
+    await context.addCookies(kept);
   } catch {}
   const keepCookies = async () => {
-    const { cookies } = await send("Storage.getCookies", {}, true);
-    // Written whole or not at all: a kill in the middle leaves the file before.
-    writeFileSync(`${COOKIES}.new`, JSON.stringify(cookies.map(({ expires, size, session, ...c }) => (session ? c : { ...c, expires }))), { mode: 0o600 });
+    writeFileSync(`${COOKIES}.new`, JSON.stringify(await context.cookies()), { mode: 0o600 });
     renameSync(`${COOKIES}.new`, COOKIES);
   };
-  // Chromium is asked to close and left to exit by itself, so its cookies are written; killed only if it doesn't.
-  const shut = async () => { quiet(send("Browser.close", {}, true)); await sleep(5000); quit(); };
+  const shut = async () => {
+    closing = true;
+    await context.close();
+    process.exit(0);
+  };
   // Requests are answered one at a time, in order.
   let line = "", queue = Promise.resolve();
   const answer = (o) => process.stdout.write(JSON.stringify(o) + "\n");
@@ -682,7 +613,7 @@ async function acting(ref, how, approved, run) {
     if (m.op === "close") return shut();
     let r;
     try { r = ops[m.op] ? await ops[m.op](m) : { fail: `unknown op ${m.op}` }; }
-    catch (err) { r = { fail: String(err.message ?? err) }; }
+    catch { r = { fail: "The browser could not finish that action." }; }
     if (m.op !== "sends") { const got = await finishDownloads(); if (got.length) r = { ...r, downloads: got }; }
     // Kept before the answer, so a browser killed right after an action has them.
     if (m.op !== "sends") await quiet(keepCookies());
@@ -695,4 +626,6 @@ async function acting(ref, how, approved, run) {
   });
   process.stdin.on("end", () => { queue = queue.then(shut); });
   answer({ ready: true });
-})().catch((e) => { process.stdout.write(JSON.stringify({ fail: String(e.message ?? e) }) + "\n"); quit(); });
+})().catch(() => {
+  process.stdout.write(JSON.stringify({ fail: "Camoucat could not start in the sandbox." }) + "\n", () => process.exit(1));
+});
