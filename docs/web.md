@@ -2,7 +2,8 @@
 
 The browser interface to `lyricad`, in `web/`: React and TypeScript, built
 with Vite into `web/dist`, which `lyricad` serves under its Content Security
-Policy. It talks to the API in `daemon/src/api.ts` with `fetch` and one
+Policy (`serveStatic`: a `HEAD` gets the headers alone, and a file that
+can't be read ends only its own response). It talks to the API in `daemon/src/api.ts` with `fetch` and one
 `EventSource` per open thread plus one for the signed-in user, and imports
 only its types (and `STARTS_MAX` and `THREAD_TASKS`), plus a few pure modules of core with no
 I/O: `mentions.ts` (to render mention tokens), `workspace/terminal.ts`

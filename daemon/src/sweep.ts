@@ -1,7 +1,6 @@
 import { chmodSync, existsSync, lstatSync, readdirSync, readFileSync, realpathSync, rmdirSync, rmSync, statSync } from "node:fs";
-import { rm } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
-import { isMounted, type FileChanges, type Pool, type Thread } from "@lyrica/core";
+import { isMounted, removeTrees, type FileChanges, type Pool, type Thread } from "@lyrica/core";
 import { forgetClaudePlanThreads, sweepClaudePlanThreads } from "@lyrica/extension";
 import { AUTO_RESOLVE_DAYS } from "./children.ts";
 import type { Services } from "./lyricad.ts";
@@ -63,7 +62,7 @@ export async function sweepUser(s: Services, userId: string, now = new Date(), l
       let id: string;
       try { id = decodeURIComponent(name); } catch { continue; }
       if (exists(id) || statSync(join(keptDir, name)).mtimeMs >= now.getTime() - 60_000) continue;
-      await rm(join(keptDir, name), { recursive: true, force: true });
+      await removeTrees([join(keptDir, name)]);
       counts.folders++;
     }
   }
@@ -74,7 +73,7 @@ export async function sweepUser(s: Services, userId: string, now = new Date(), l
     // A thread made since the list was read may have a new folder already.
     if (!exists(id) && statSync(dir).mtimeMs < now.getTime() - 60_000) {
       forgetFolderWorktrees(dir, allowed);
-      await rm(dir, { recursive: true, force: true });
+      await removeTrees([dir]);
       counts.folders++;
       continue;
     }
@@ -85,7 +84,7 @@ export async function sweepUser(s: Services, userId: string, now = new Date(), l
       if (existsSync(join(worktrees, w, ".git")) || !run || live.has(run)) continue;
       if (statSync(join(worktrees, w)).mtime > old) continue;
       forgetRun(join(worktrees, w));
-      await rm(join(worktrees, w), { recursive: true, force: true });
+      await removeTrees([join(worktrees, w)]);
       counts.worktrees++;
     }
   }
@@ -219,12 +218,12 @@ export async function forgetFiles(home: string, changes: FileChanges, pool: Pool
     const dir = join(home, "threads", name);
     if (existsSync(dir)) {
       forgetFolderWorktrees(dir, allowed);
-      await rm(dir, { recursive: true, force: true });
+      await removeTrees([dir]);
       n++;
     }
     // Its old Claude Code folder, lasting /tmp (Workspace.tmpRoot) and browser profile (cookies, logins, downloads not yet saved).
     for (const d of [join(home, "claude", name), join(tmpRoot, name), join(home, "browser", name)]) {
-      if (existsSync(d)) { await rm(d, { recursive: true, force: true }); n++; }
+      if (existsSync(d)) { await removeTrees([d]); n++; }
     }
     // Its own part of its family's /shared (Workspace.sharedOwn), under whichever top thread's folder holds it. A thread
     // can make `shared` a link, so it must be a real folder that resolves where it is, and so must the part.
@@ -235,7 +234,7 @@ export async function forgetFiles(home: string, changes: FileChanges, pool: Pool
         if (!lstatSync(shared).isDirectory() || realpathSync(shared) !== join(realpathSync(join(home, "threads", top)), "shared")) continue;
         if (!lstatSync(d).isDirectory()) continue;
       } catch { continue; }
-      await rm(d, { recursive: true, force: true });
+      await removeTrees([d]);
       n++;
     }
   }
@@ -248,12 +247,13 @@ export async function forgetFiles(home: string, changes: FileChanges, pool: Pool
  * Claude plan transcript, browser profile and snapshot. Returns false while the home isn't
  * mounted, so the wipe finishes at the next unlock.
  */
-export function wipeHome(s: Services, userId: string): boolean {
+export async function wipeHome(s: Services, userId: string): Promise<boolean> {
   const home = s.workspace.homeDir(userId);
   if (!isMounted(home)) return false;
-  emptyHome(home, allowedOf(s, userId));
   // Threads' lasting /tmp, when it is on lyricad's tmpfs rather than in the home.
-  try { rmSync(s.workspace.tmpRoot(userId), { recursive: true, force: true }); } catch { /* no lyricad tmpfs: nothing of theirs is in one */ }
+  let tmpRoot: string | undefined;
+  try { tmpRoot = s.workspace.tmpRoot(userId); } catch { /* no lyricad tmpfs: nothing of theirs is in one */ }
+  await emptyHome(home, allowedOf(s, userId), tmpRoot);
   return true;
 }
 
@@ -261,30 +261,22 @@ export function wipeHome(s: Services, userId: string): boolean {
  * Empties a home workspace's thread folders, Claude plan transcripts (the sign-in stays), lasting
  * /tmp folders, browser profiles (cookies, logins, downloads), snapshots and
  * pools' Nix stores (docs/workspace.md, "Nix"): a flake's build copies its
- * source into the store, so the store goes too.
+ * source into the store, so the store goes too. `tmpRoot` is lyricad's tmpfs folder of the user's lasting /tmp, removed whole.
+ * The folders go on a worker thread (removeTrees): a home's packages and stores are hundreds of thousands of files.
  */
-export function emptyHome(home: string, allowed: string[]): void {
+export async function emptyHome(home: string, allowed: string[], tmpRoot?: string): Promise<void> {
   const threads = join(home, "threads");
-  if (existsSync(threads)) for (const name of readdirSync(threads)) removeThreadFolder(join(threads, name), allowed);
-  for (const dir of ["claude", "tmp", "browser", "snapshots", "nix"]) {
-    const d = join(home, dir);
-    if (!existsSync(d)) continue;
-    // Nix makes its store paths read-only; their folders need write permission back before they can be emptied.
-    if (dir === "nix") writable(d);
-    for (const name of readdirSync(d)) rmSync(join(d, name), { recursive: true, force: true });
-  }
+  const inside = (d: string) => (existsSync(d) ? readdirSync(d).map((name) => join(d, name)) : []);
+  const folders = inside(threads);
+  for (const dir of folders) forgetFolderWorktrees(dir, allowed);
+  await removeTrees([...folders, ...["claude", "tmp", "browser", "snapshots"].flatMap((dir) => inside(join(home, dir)))]);
+  // Nix makes its store paths read-only; their folders need write permission back before they can be emptied.
+  const nix = join(home, "nix");
+  try { const st = lstatSync(nix); if (st.isDirectory() && !(st.mode & 0o200)) chmodSync(nix, st.mode | 0o700); } catch { /* none */ }
+  await removeTrees(inside(nix), { writable: true });
   // The Claude plan's transcripts and pointers (docs/models.md, "Claude on the user's plan"); its sign-in stays.
-  for (const d of [join(home, "claude-plan", "sessions"), join(home, "claude-plan", "config", "projects"), join(home, "claude-plan", "tmp")]) {
-    if (existsSync(d)) for (const name of readdirSync(d)) rmSync(join(d, name), { recursive: true, force: true });
-  }
-}
-
-/** Gives every folder under `dir` its owner's write permission back, never following a symlink. */
-function writable(dir: string): void {
-  const st = lstatSync(dir);
-  if (!st.isDirectory()) return;
-  if (!(st.mode & 0o200)) chmodSync(dir, st.mode | 0o700);
-  for (const name of readdirSync(dir)) writable(join(dir, name));
+  await removeTrees([join(home, "claude-plan", "sessions"), join(home, "claude-plan", "config", "projects"), join(home, "claude-plan", "tmp")].flatMap(inside));
+  if (tmpRoot) await removeTrees([tmpRoot]);
 }
 
 function allowedOf(s: Services, userId: string): string[] {
@@ -295,12 +287,6 @@ function allowedOf(s: Services, userId: string): string[] {
 /** Each worktree in a run's folder, so git forgets it before the folder goes. */
 function forgetRunWorktrees(runDir: string, allowed: string[]): void {
   try { for (const repo of readdirSync(runDir)) forgetWorktree(join(runDir, repo), allowed); } catch { /* not a folder */ }
-}
-
-function removeThreadFolder(dir: string, allowed: string[]): boolean {
-  forgetFolderWorktrees(dir, allowed);
-  rmSync(dir, { recursive: true, force: true });
-  return true;
 }
 
 /** Git's records of the worktrees in a thread's folder, forgotten before the folder goes. */

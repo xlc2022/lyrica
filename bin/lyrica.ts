@@ -174,7 +174,7 @@ async function admin(args: string[], home: string): Promise<void> {
     if ((await ask(`Type ${target.login} to go on: `)).trim() !== target.login) throw new Error("nothing was deleted");
     users.deleteUser(actor, target);
     await keyring.dropSavedKey(target.id);
-    users.removeUserFiles(target.id);
+    await users.removeUserFiles(target.id);
     console.log(`Deleted ${target.login}.`);
     return;
   }

@@ -4,7 +4,7 @@ export * from "./images.ts";
 import { randomBytes } from "node:crypto";
 import { lookup } from "node:dns/promises";
 import { existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, renameSync, rmSync, statfsSync, statSync, utimesSync, writeFileSync } from "node:fs";
-import { rm } from "node:fs/promises";
+import { removeTrees } from "../remove-tree.ts";
 import { isIP } from "node:net";
 import type { Writable } from "node:stream";
 import { tmpdir } from "node:os";
@@ -482,7 +482,7 @@ export class Workspace {
     this.changesByUser.delete(userId);
     await unmountGocryptfs(this.homeDir(userId));
     // A locked user's lasting /tmp must not stay readable in memory.
-    if (this.opts.threadTmp && this.opts.threadTmp !== "home") await rm(join(this.opts.threadTmp, encodeURIComponent(userId)), { recursive: true, force: true });
+    if (this.opts.threadTmp && this.opts.threadTmp !== "home") await removeTrees([join(this.opts.threadTmp, encodeURIComponent(userId))]);
   }
 
   /** The thread's folder in the home workspace, on the host. */
@@ -626,7 +626,7 @@ export class Workspace {
   async dropThreadFolder(userId: string, threadId: string): Promise<void> {
     const home = this.homeDir(userId);
     if (!isMounted(home)) return;
-    await rm(join(home, "threads", encodeURIComponent(threadId)), { recursive: true, force: true });
+    await removeTrees([join(home, "threads", encodeURIComponent(threadId))]);
   }
 
   /**
@@ -754,7 +754,7 @@ export class Workspace {
     if (!name || name === "." || name === "..") return false;
     const dir = join(this.tmpRoot(t.userId), name);
     if (!existsSync(dir)) return false;
-    await rm(dir, { recursive: true, force: true });
+    await removeTrees([dir]);
     return true;
   }
 
