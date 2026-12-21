@@ -225,7 +225,23 @@ existed before became general machines at Ask.
   `restore`, `clean`; marked `discards`) ask only when the save made before
   them fails, or for `git clean -x`/`-X`, whose ignored files the save
   doesn't keep (`suspectCommand(command, "saved")`; Saved before discarding,
-  below). **Commands almost never right on a
+  below). In the sandbox a recursive `rm` of the thread's own build output
+  doesn't ask either: output can be made again, so a cleanup is never a
+  pile of cards (decided 2026-12-21). The line passes when its only suspect
+  commands are such `rm -r`s (`generatedRemovals`): each names its folders
+  in full (no variable, glob or `~`), each folder's name is on a short list
+  (`BUILD_OUTPUTS`: `node_modules`, `dist`, `build`, `out`, `target`,
+  `coverage`, `test-results`, `playwright-report`, `.next`, `.venv`,
+  `__pycache__` and a few more), the `rm` is plain (no wrapper in front)
+  and comes before any other work on the line, and a line that `cd`s to a
+  written folder joins every step with `&&` alone. Then the sandbox checks
+  each folder before anyone is asked (`regenerable`): read without its
+  trailing slashes, a real folder, not a link (`rm -rf link/` would empty
+  the folder it points to), inside the thread's folder (`/workspace` or its worktree root) and
+  outside `.lyrica-saved`, with no `.git` of its own, in a git checkout
+  that ignores it and tracks nothing in it; a folder that isn't there
+  passes when its parent is. Anything else, or a check that fails, keeps
+  the card. **Commands almost never right on a
   machine** (machines only): `mkfs`; `dd` onto `/dev/…`; a partition
   table rewritten or a disk wiped (`sfdisk` or `fdisk` without a listing
   option, `sgdisk`'s zap, clear, new, delete and other writes, `parted`'s

@@ -5,7 +5,7 @@ import {
 import { readFileSync } from "node:fs";
 import { posix } from "node:path";
 import {
-  BROWSE_READS, OUTSIDE_GUIDELINE, browseFormText, foldOutput, browseFormWarning, type Browser, type BrowseCall, decideAll, sourcedFiles, SCRIPT_LIMIT, SCRIPTS_READ, type CommandRule, type ScriptText, type Verdict, withoutNoMachine, holdsSecret, librariesLine, JOB_LIMITS, jobLine, OUTPUT_LIMITS, outputPage, sleepWait, cutOutput, type JobInfo, malformedCommand, mcpNamespace, onFloor, sandboxNix, sandboxTools, PROXMOX_READS, PROXMOX_SUSPECT, SANDBOX_ALLOW, MACHINE_USE, stricterMode, suspectCommand, suspectKey, discardingGit, discardsKnown, removedFolders, SHARED, FAMILY_ROOT, WORKDIR, writtenFiles, type ExecutionTarget, type ProxmoxAction, type Network, type NewChange, type PermissionMode, type ThreadGitRepository, type ThreadMachine, type ThreadRepository, type ThreadWorkspace, type ToolOps,
+  BROWSE_READS, OUTSIDE_GUIDELINE, browseFormText, foldOutput, browseFormWarning, type Browser, type BrowseCall, decideAll, sourcedFiles, SCRIPT_LIMIT, SCRIPTS_READ, type CommandRule, type ScriptText, type Verdict, withoutNoMachine, holdsSecret, librariesLine, JOB_LIMITS, jobLine, OUTPUT_LIMITS, outputPage, sleepWait, cutOutput, type JobInfo, malformedCommand, mcpNamespace, onFloor, sandboxNix, sandboxTools, PROXMOX_READS, PROXMOX_SUSPECT, SANDBOX_ALLOW, MACHINE_USE, stricterMode, suspectCommand, suspectKey, discardingGit, discardsKnown, generatedRemovals, removedFolders, SHARED, FAMILY_ROOT, WORKDIR, writtenFiles, type ExecutionTarget, type ProxmoxAction, type Network, type NewChange, type PermissionMode, type ThreadGitRepository, type ThreadMachine, type ThreadRepository, type ThreadWorkspace, type ToolOps,
 } from "@lyrica/core";
 import { Type } from "typebox";
 import { setToolsOff } from "./gate.ts";
@@ -728,6 +728,13 @@ export function createWorkspaceExtension(tools: ThreadTools): ExtensionFactory {
         discarded = await saveBeforeDiscard(tools.target(), discards);
         if (!discarded.some((s) => s.failed)) warning = undefined;
       }
+      // Only build output the thread made (`node_modules`, `dist`, test results) is deleted: it can be made again, so it doesn't ask.
+      const outputs = warning && place === "sandbox" && event.toolName === "bash" && !inScripts ? generatedRemovals(String(input.command)) : undefined;
+      if (outputs) {
+        const target = tools.target();
+        const alias = await target.worktreeRoot?.().catch(() => undefined);
+        if (await regenerable(target, outputs, alias && alias !== WORKDIR ? [WORKDIR, alias] : [WORKDIR])) warning = undefined;
+      }
       const suspect = !!warning && !tools.allowedInThread?.(machine?.name ?? SANDBOX_ALLOW, suspectKey(event.toolName, input));
       // The first call on a machine in a turn asks if anything earlier ran somewhere else, so output from one place can't steer the agent onto another.
       const moved = !!machine && !places.has(machine.name) && places.size > 0;
@@ -909,6 +916,39 @@ export async function saveBeforeRemove(target: ExecutionTarget, dirs: string[], 
     saves.push(...bundleLines(out));
   }
   return saves;
+}
+
+/**
+ * Whether each folder an `rm -r` is about to delete (`generatedRemovals`)
+ * is build output the thread made: a real folder, not a link, inside one
+ * of `roots` (the thread's own folder) and outside the saved bundles, with
+ * no `.git` of its own, in a git checkout that ignores it and tracks
+ * nothing in it. A folder that isn't there passes when its parent is a
+ * folder, as there is nothing to delete. Any doubt, or a check that fails
+ * to run, is a no, so the command asks as before.
+ */
+export async function regenerable(target: ExecutionTarget, dirs: string[], roots: string[], bundles = SAVED_BUNDLES): Promise<boolean> {
+  const inRoot = roots.map((r) => `${quote(r)}/?*`).join("|");
+  const check = [
+    // Without its trailing slashes, so a link is seen as one: `rm -rf link/` empties the folder it points to.
+    'p="$1"; while [ "$p" != "${p%/}" ]; do p="${p%/}"; done',
+    'if [ ! -e "$p" ] && [ ! -L "$p" ]; then [ -d "$(dirname -- "$p")" ] && echo OK; exit 0; fi',
+    '[ -d "$p" ] && [ ! -L "$p" ] || exit 0',
+    // The real folder of that very name in its parent's real folder, so the checks below are on what goes.
+    'r="$(realpath -e -- "$(dirname -- "$p")")/$(basename -- "$p")" || exit 0',
+    '[ -d "$r" ] && [ ! -L "$r" ] || exit 0',
+    `case "$r" in ${quote(bundles)}|${quote(bundles)}/*) exit 0;; ${inRoot}) ;; *) exit 0;; esac`,
+    '[ ! -e "$r/.git" ] || exit 0',
+    'cd -- "$(dirname -- "$r")" || exit 0',
+    'n="$(basename -- "$r")"',
+    '[ "$(git rev-parse --is-inside-work-tree 2>/dev/null)" = true ] || exit 0',
+    'git check-ignore -q -- "$n/" || exit 0',
+    '[ -z "$(git ls-files -- "$n" 2>/dev/null | head -c1)" ] || exit 0',
+    'echo OK',
+  ].join("\n");
+  const script = `regenerable() ( ${check.replaceAll("\n", "; ")} ); ${dirs.map((d) => `regenerable ${quote(d)}`).join("; ")}`;
+  const out = await runSave(target, script);
+  return out.split("\n").filter((l) => l === "OK").length === dirs.length;
 }
 
 /**

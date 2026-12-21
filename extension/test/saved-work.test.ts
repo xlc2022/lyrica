@@ -1,8 +1,8 @@
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { saveBeforeDiscard, saveBeforeRemove, savedNote } from "../src/workspace.ts";
+import { regenerable, saveBeforeDiscard, saveBeforeRemove, savedNote } from "../src/workspace.ts";
 import { cleanRepos, dirs, git, localTarget, repo, saved } from "./git-repo.ts";
 
 // Work git is about to throw away is saved first, against a real repository.
@@ -84,5 +84,44 @@ describe("saved before discarding", () => {
     // Deleting the folder the bundles would go to saves nothing, rather than a bundle that goes with it.
     writeFileSync(join(parent, "work", "a.txt"), "changed\n");
     expect(await saveBeforeRemove(localTarget(parent), ["."], join(parent, "saved"))).toEqual([]);
+  });
+});
+
+describe("build output the thread made", () => {
+  it("is a git-ignored folder in the thread's own folder that git tracks nothing in", async () => {
+    const d = repo();
+    writeFileSync(join(d, ".gitignore"), "node_modules/\n/dist\nlinked\n");
+    mkdirSync(join(d, "node_modules", "pkg"), { recursive: true });
+    mkdirSync(join(d, "dist"));
+    mkdirSync(join(d, "build"));
+    writeFileSync(join(d, "build", "x.sh"), "echo\n");
+    git(d, "add", ".");
+    git(d, "commit", "-q", "-m", "build");
+    const t = localTarget(d);
+    expect(await regenerable(t, ["node_modules", "./dist/"], [d])).toBe(true);
+    // Nothing there to delete, in a folder that is there.
+    expect(await regenerable(t, ["coverage"], [d])).toBe(true);
+    // Tracked, outside the thread's folder, a folder of its own repository, or behind a link: no.
+    expect(await regenerable(t, ["build"], [d])).toBe(false);
+    expect(await regenerable(t, ["node_modules", "build"], [d])).toBe(false);
+    expect(await regenerable(t, ["node_modules"], ["/workspace"])).toBe(false);
+    expect(await regenerable(t, ["nowhere/dist"], [d])).toBe(false);
+    git(join(d, "dist"), "init", "-q");
+    expect(await regenerable(t, ["dist"], [d])).toBe(false);
+    symlinkSync(join(d, "build"), join(d, "linked"));
+    expect(await regenerable(t, ["linked"], [d])).toBe(false);
+    // A build-output name that links to a folder git ignores: with a trailing slash, rm would empty that folder.
+    mkdirSync(join(d, "data", "keep"), { recursive: true });
+    writeFileSync(join(d, ".gitignore"), "node_modules\n/dist\nlinked\ndata/\n");
+    rmSync(join(d, "node_modules"), { recursive: true });
+    symlinkSync(join(d, "data"), join(d, "node_modules"));
+    expect(await regenerable(t, ["node_modules/"], [d])).toBe(false);
+    expect(await regenerable(t, ["node_modules//"], [d])).toBe(false);
+    expect(await regenerable(t, ["node_modules"], [d])).toBe(false);
+    // Not in a git checkout at all: nothing says it is output.
+    const plain = mkdtempSync(join(tmpdir(), "plain-"));
+    dirs.push(plain);
+    mkdirSync(join(plain, "dist"));
+    expect(await regenerable(localTarget(plain), ["dist"], [plain])).toBe(false);
   });
 });
