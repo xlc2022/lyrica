@@ -649,7 +649,7 @@ export function conversationRoutes(c: RouteContext): Route[] {
         return { project, from: thread };
       });
       d.refuseWhileDraining();
-      const entries = owner(d, user, (o) => o[pool].entryPage(from.id, { limit: 100_000 }).entries);
+      const entries = owner(d, user, (o) => o[pool].entriesWithCall(from.id, callId));
       const list = suggestionsIn(entries.map((e) => e.data), callId);
       if (!list) throw new HttpError(404, "no such suggestion");
       const started = s().projects.started(user.id, pool, project.id);
