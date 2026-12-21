@@ -383,7 +383,8 @@ credited in `roles.ts`).
 - It gets no persona.
 
 **Where the agent codes.** The prompt of each thread tells the agent to
-code in the current thread outside project chats (`CODING_GUIDELINE`).
+code in the current thread (`CODING_GUIDELINE`); a project chat's prompt
+leaves it out, since a project chat starts threads for changes.
 There is no Code mode: a thread with a repository gets the coding context
 from its first turn, and `lyricad`, not the model, decides that.
 

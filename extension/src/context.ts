@@ -170,12 +170,20 @@ export function prepareLine(r: ContextReport): string | undefined {
   return undefined;
 }
 
-/** The status line and any preparation line, for the turn's context. */
+/** How full the context is, in percent, when the status line starts: below it there is nothing to act on. */
+export const STATUS_FROM = 60;
+
+/**
+ * The status line and any preparation line, for the turn's context: only once the context is STATUS_FROM% full, or
+ * from the prepare line where a small window starts it sooner. Each turn's line stays in the conversation, so a line
+ * every turn cost tokens all the way to the next compaction (principle 8). A session's first turn has no measurement
+ * yet, so it has none; the thread's tokens so far are in each sandbox command's LYRICA_TOKENS_USED.
+ */
 export function contextLines(meter: ContextMeter): string {
   const r = meter.report();
-  // A session's first turn has no measurement yet (a new thread, or one whose idle session closed), but the thread's
-  // tokens are stored: the agent still hears them.
-  if (!r) { const spent = meter.spent?.(); return spent ? `${tokens(spent)} tokens used in this thread` : ""; }
+  if (!r) return "";
+  const used = Math.round((r.tokens / r.window) * 1000) / 10;
+  if (used < Math.min(STATUS_FROM, linesFor(r.window).prepare)) return "";
   return [statusLine(r, meter.spent?.()), prepareLine(r)].filter(Boolean).join("\n");
 }
 
@@ -189,7 +197,7 @@ function conversationTokens(ctx: ExtensionContext): number {
 
 /** How the agent compacts, in the `threads` tool's guidance. */
 export const COMPACT_GUIDELINES = [
-  "Your turn context carries a status line: how full your context is, how much is free, and how fast your model answers.",
+  `Once your context is ${STATUS_FROM}% full, your turn context carries a status line: how full it is, how much is free, and how fast your model answers.`,
   "When it tells you your context is filling up, finish the step you're on, save what matters with remember, then call threads with action \"compact\". " +
     "Write the summary for yourself: what you're doing, decisions made, open questions, and the paths and names you'll need.",
   "Your summary replaces any earlier one, so carry forward what still matters from it.",

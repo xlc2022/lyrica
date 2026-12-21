@@ -6,7 +6,7 @@ import { createAgentSession, DefaultResourceLoader, SessionManager, SettingsMana
 import { DEFAULT_THREADS_LIMITS, MEMORY_CAPS, PRONOUN_PRESETS, type Persona, type Profile } from "@lyrica/core";
 import { Type } from "typebox";
 import { afterEach, describe, expect, it } from "vitest";
-import { createLyricaExtension, createThreadsExtension, createTopExtension, createTurnToolsExtension, ASK_NUDGE, recordEntries, type LyricaOptions, type ThreadContext } from "../src/index.ts";
+import { CODING_GUIDELINE, OUTPUT_TO_FILE, createLyricaExtension, createThreadsExtension, createTopExtension, createTurnToolsExtension, ASK_NUDGE, recordEntries, type LyricaOptions, type ThreadContext } from "../src/index.ts";
 import { CARRY_ON } from "../src/turn-tools.ts";
 import { ContextMeter } from "../src/context.ts";
 import { setToolsOff } from "../src/gate.ts";
@@ -325,6 +325,42 @@ describe("in a Pi session", () => {
     expect(changed!.turn).not.toContain("Always measure in metric.");
     expect(changed!.turn).not.toContain("These sections");
     expect(same!.turn).not.toContain("Move DNS");
+  });
+
+  it("tells a code thread its repositories in the turn again only when they change", async () => {
+    let status = "garden/controller: feature/fix (base origin/main)\nAdd check";
+    const { session: s, seen } = await session((await withMemory()).thread().context, Array.from({ length: 3 }, () => () => fauxAssistantMessage("ok")), [], undefined,
+      { repository: async () => true, codeRepositories: async () => status });
+    try {
+      await s.prompt("fix the test");
+      await s.prompt("and the docs");
+      status = "garden/controller: feature/fix (base origin/main)\nFix docs\nAdd check";
+      await s.prompt("push it");
+    } finally {
+      s.dispose();
+    }
+    const [first, same, changed] = seen;
+    // As sent, in JSON.
+    const json = (t: string) => JSON.stringify(t).slice(1, -1);
+    expect(first!.turn).toContain(json("<repositories>\ngarden/controller: feature/fix (base origin/main)\nAdd check\n</repositories>"));
+    expect(same!.turn).not.toContain("<repositories>");
+    expect(changed!.turn).toContain(json("Fix docs\nAdd check\n</repositories>"));
+  });
+
+  it("gives the agent the coding guideline outside a project chat, and long output to a file only without the jobs tool", async () => {
+    const m = await withMemory();
+    const guidance = async (opts: Partial<LyricaOptions>, extensions: ExtensionFactory[] = []) => {
+      const { session: s, seen } = await session(m.thread().context, [() => fauxAssistantMessage("ok")], extensions, undefined, opts);
+      try { await s.prompt("hello"); } finally { s.dispose(); }
+      return seen[0]!.system;
+    };
+    const jobs: ExtensionFactory = (pi) => { pi.registerTool({ name: "jobs", label: "jobs", description: "jobs", parameters: Type.Object({}), execute: async () => ({ content: [], details: undefined }) }); };
+    const plain = await guidance({});
+    expect(plain).toContain(CODING_GUIDELINE);
+    expect(plain).toContain(OUTPUT_TO_FILE);
+    const chat = await guidance({ projectThreads: () => undefined }, [jobs]);
+    expect(chat).not.toContain(CODING_GUIDELINE);
+    expect(chat).not.toContain(OUTPUT_TO_FILE);
   });
 
   it("keeps a nudge where it was, so the next turn's request starts with the one before it", async () => {
