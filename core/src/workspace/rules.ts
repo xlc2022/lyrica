@@ -1,7 +1,8 @@
 import { posix } from "node:path";
 import { LOADER, SHELLS, shellLines, simpleCommands, unwrapped } from "./machines.ts";
+import type { CommandRule } from "../types/index.ts";
+export type { CommandRule } from "../types/index.ts";
 
-export interface CommandRule { prefix: string; decision: "allow" | "ask" | "forbid" }
 /** What `decide` answers: a rule, or an opaque part that asks (prefix ""), with the part and the script it is in. */
 export interface Verdict extends CommandRule { part?: string; script?: string }
 /** A script the gate read: its text, and the scripts it runs or sources first, read the same way (`sourcedFiles`). */

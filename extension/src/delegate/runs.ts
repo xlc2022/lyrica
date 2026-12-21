@@ -6,6 +6,7 @@ import {
   DelegationStore, MACHINE_USE, isRestricted, sandboxHas, sandboxTools, LIVE_STATUSES, claudePlanModel, isClaudeModel, latestPersonWords, matchModel, namedOutright, renderThreadMentions, originalLabel, sameModelName, singledOut, unmatched,
   type CallContext, type CouncilSpec, type Grant, type LoopSpec, type Memory, type ModelRef, type Models, type Pool, type PoolStore, type Role,
   type ExecutionTarget, type Step, type SubagentRecord, type SubagentStatus, type Tier, type Usage, type User, type Users, type Workflow, type WorkflowSpec, type Workspace,
+  type RunRef,
 } from "@lyrica/core";
 import type { ThreadContext } from "../index.ts";
 import { syncEntries, toStoredEntry } from "../record.ts";
@@ -25,6 +26,7 @@ import { createWorkspaceExtension, type Approval, type ApprovalRequest } from ".
 import { rolesFor } from "./roles.ts";
 import { createDelegateExtension, createSubagentExtension } from "./tool.ts";
 import { makeWorktrees, removeWorktrees, worktreeGrants, worktreeNote, type Worktree } from "./worktree.ts";
+export type { RunRef } from "@lyrica/core";
 
 // Runs: one delegate call each, with one or more subagents. A subagent is a
 // Pi session in this process, on a thread of its own under the parent's.
@@ -108,8 +110,6 @@ export type Request = Narrowing & (
 
 // --- Events ---
 
-/** Which run and subagent thread an event is about, and where its parent lives. */
-export interface RunRef { userId: string; pool: Pool; parentThreadId: string; runId: string; threadId: string }
 export type DelegationEvent =
   | (RunRef & { type: "started"; role: string; model: string; title: string })
   | (RunRef & { type: "output"; delta: string })

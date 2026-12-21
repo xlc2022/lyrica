@@ -1,31 +1,6 @@
 import type { ExtensionAPI, ExtensionFactory } from "@earendil-works/pi-coding-agent";
-import type { Offering } from "@lyrica/core";
-
-/**
- * The model request a turn is waiting on, as counts and times only (never
- * text): what the chat shows in place of its dots until the reply's words start.
- * `ms` is how long ago the request went out, when this was sent, so a view
- * keeps the clock going with no clock of the daemon's.
- */
-export interface LiveCall {
-  ms: number;
-  /** The whole prompt in tokens: the server's count once it says, else the context's estimate. */
-  prompt?: number;
-  /** The prompt's tokens its server took from its cache, when it says (llama.cpp, or a vLLM model's usage). */
-  cached?: number;
-  /** Of the prompt's new tokens (not cached), how many are read so far, while its server says (llama.cpp). */
-  read?: number;
-  /** Prompt tokens read per second, while its server says. */
-  readRate?: number;
-  /** Tokens written so far, once the first arrived. */
-  output?: number;
-  /** Tokens written per second, when its server counts them. */
-  outputRate?: number;
-  /** The output is Lyrica's count from the characters written, not the server's. */
-  counted?: true;
-  /** What is being written: thinking or a tool call (text shows itself). */
-  writing?: "thinking" | "tool";
-}
+import type { Offering, LiveCall } from "@lyrica/core";
+export type { LiveCall } from "@lyrica/core";
 
 /** How often a changing request is sent, at most. */
 export const LIVE_CALL_EVERY_MS = 500;
