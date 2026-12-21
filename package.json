@@ -11,15 +11,15 @@
     "build": "npm run build -w @lyrica/web"
   },
   "dependencies": {
-    "tsx": "4.23.15"
+    "tsx": "4.23.16"
   },
   "overrides": {
-    "undici": "8.13.1",
+    "undici": "8.14.1",
     "node-domexception": "file:./core/shims/node-domexception"
   },
   "devDependencies": {
-    "@types/node": "24.19.2",
-    "typescript": "7.0.2",
-    "vitest": "5.1.1"
+    "@types/node": "24.19.5",
+    "typescript": "7.1.2",
+    "vitest": "5.1.2"
   }
 }
