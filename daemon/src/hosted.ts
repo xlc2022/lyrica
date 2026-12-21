@@ -2088,11 +2088,27 @@ export class HostedThread {
    * or the turn running now is itself one of those: switches never chain.
    */
   reload(goOn?: string): boolean {
+    // A thread switched to local-only while its turn runs on a cloud model: the turn stops before its next request,
+    // since no more of a local-only thread may reach a cloud model (DESIGN.md, "Local-only threads"). A turn whose
+    // first request isn't sent yet is retried on a fresh session with the new settings instead (`superseded`).
+    if (this.busy && !(this.dispatch && !this.dispatch.accepted) && this.cloudAfterLocalOnly()) {
+      this.emit({ type: "notice", text: "This turn was stopped because the thread is now local-only and its model is a cloud model.", status: "error" });
+      this.stale = true;
+      void this.stop().catch((err: Error) => this.o.log(`stopping a turn after local-only failed: ${err.name}`));
+      return false;
+    }
     if (this.busy) { this.stale = true; if (goOn && !this.goingOn) this.goOn = goOn; }
     else this.dispose();
     // A message waiting for a model tries the new settings at once.
     if (this.held) this.waitForModel(0);
     return !!goOn && this.goOn === goOn;
+  }
+
+  /** The thread is local-only now, and its open session talks to a model that isn't on a local endpoint. */
+  private cloudAfterLocalOnly(): boolean {
+    const provider = this.opened?.session.model?.provider;
+    if (!provider || !this.o.models.callContext(this.userId, this.pool, this.threadId).localOnly) return false;
+    return this.o.models.endpoint(this.userId, provider)?.kind !== "local";
   }
 
   /** Delivered into the stored thread or the live session: shown once either way. */

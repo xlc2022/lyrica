@@ -168,6 +168,24 @@ describe("the agent's context", () => {
     stream.close();
   });
 
+  it("stops a turn on a cloud model when its thread is switched to local-only, and says why", async () => {
+    const { rt, ada, path, stream, turn } = await setup();
+    const cloud = await fakeOpenAI({ label: "cloud", models: [{ id: "big-cloud" }] });
+    const ep = await ada.post<EndpointInfo>(`/api/u/${rt.ada.id}/endpoints`, { name: "api", kind: "cloud", baseUrl: cloud.baseUrl });
+    await ada.put(`/api/u/${rt.ada.id}/columns/general/chat`, { model: { offeringId: ep.body.models[0]!.id } });
+    let asked = 0;
+    cloud.reply(async () => {
+      expect((await ada.patch(`${path}/settings`, { localOnly: true })).status).toBe(200);
+      asked = cloud.requests.length;
+      return { tools: [{ name: "recall", args: { query: "the otter plans" } }] };
+    }, { text: "Here is more for the cloud." });
+    await turn("tell me about the otters");
+    // Nothing more of the thread went to the cloud model after the switch.
+    expect(cloud.requests.length).toBe(asked);
+    expect(stream.events.map((e) => e.event).filter((e) => e.type === "notice").map((e) => (e as { text: string }).text)).toContainEqual(expect.stringMatching(/local-only/));
+    stream.close();
+  });
+
   it("doesn't ask a reranker in a thread with no Reranking model, and keeps the recall's judge as off", async () => {
     const { rt, d, model, thread, stream, turn } = await setup();
     const view = d.services!.memory.openThreadView(rt.ada.id, "general");

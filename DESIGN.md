@@ -119,7 +119,8 @@ not:
 **local-only**.
 
 - No text of a local-only thread goes to a cloud model, for any purpose, at
-  that time or later.
+  that time or later. A turn that runs on a cloud model when the switch is
+  set stops before its next request.
 - The memories of the thread belong to the general pool. But `lyricad`
   keeps them out of all work that can call a cloud model. This work is
   recall and `read_memory` in a thread that is not local-only (subagents
