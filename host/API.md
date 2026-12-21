@@ -913,7 +913,8 @@ client's requests left since its last forget:
   to turn the route on). The model stays loaded. What llama.cpp saved of
   those slots in its RAM prompt cache stays until newer prompts push it
   out or the model unloads: llama.cpp has no call that erases it. A vLLM
-  model's prefix cache has no erase either;
+  or Maya model's prefix cache has no erase either (Lyrica Local warns
+  about both);
 - the client's Headless Koharu scans are dropped (`POST /drop` on the
   Headless Koharu server).
 

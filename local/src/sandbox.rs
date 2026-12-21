@@ -123,6 +123,8 @@ fn probe() -> bool {
 struct Runner {
     io: Mutex<(std::process::ChildStdin, std::process::ChildStdout)>,
     can_run: bool,
+    #[cfg_attr(not(debug_assertions), allow(dead_code))]
+    pid: u32,
 }
 
 static RUNNER: OnceLock<Runner> = OnceLock::new();
@@ -140,7 +142,7 @@ pub fn start_runner() -> Result<()> {
     let (input, mut output) = (child.stdin.take().expect("piped"), child.stdout.take().expect("piped"));
     let mut ok = [0u8; 1];
     output.read_exact(&mut ok)?;
-    let _ = RUNNER.set(Runner { io: Mutex::new((input, output)), can_run: ok[0] == 1 });
+    let _ = RUNNER.set(Runner { io: Mutex::new((input, output)), can_run: ok[0] == 1, pid: child.id() });
     Ok(())
 }
 
@@ -328,7 +330,15 @@ impl<'a> Frames<'a> {
 /// any thread starts (a process with threads can't enter a user namespace).
 pub fn helper_main(mode: &str) -> ! {
     let code = match mode {
-        "--sandbox-server" => server(),
+        // The helper holds dropped files and every command's copy of the
+        // workspace: like the app, its memory is closed to ptrace and
+        // /proc. exec makes a process dumpable again, so it sets this
+        // itself. Stage 1 can't: its /proc files would turn root's, and it
+        // couldn't write its own uid_map.
+        "--sandbox-server" => {
+            let _ = rustix::process::set_dumpable_behavior(rustix::process::DumpableBehavior::NotDumpable);
+            server()
+        }
         "--sandbox-probe" => stage1(true),
         "--sandbox-stage1" => stage1(false),
         "--sandbox-stage2" => stage2(),
@@ -588,6 +598,12 @@ pub fn selftest(outside: &str) -> Result<()> {
     // the outside file's folder as the app's folder.
     start_runner()?;
     anyhow::ensure!(can_run_commands(), "namespaces refused");
+    // A process that isn't dumpable has its /proc files (mem among them) owned by root.
+    {
+        use std::os::unix::fs::MetadataExt;
+        let pid = RUNNER.get().context("helper")?.pid;
+        anyhow::ensure!(std::fs::metadata(format!("/proc/{pid}/mem"))?.uid() == 0, "the helper is dumpable");
+    }
     confine_app(Path::new(outside).parent().context("a folder")?)?;
     let mut files = BTreeMap::new();
     files.insert("src/a.txt".to_string(), b"one\n".to_vec());

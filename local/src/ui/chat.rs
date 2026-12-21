@@ -17,8 +17,9 @@ use crate::tools::Tools;
 const PICKER_FRAME: f32 = 40.0;
 
 pub struct Live {
-    pub text: String,
-    pub thinking: String,
+    /// The reply so far: wiped when it goes, as a sealed record's text is.
+    pub text: zeroize::Zeroizing<String>,
+    pub thinking: zeroize::Zeroizing<String>,
     pub task: tokio::task::JoinHandle<()>,
     pub ask: Option<(String, oneshot::Sender<bool>)>,
     pub progress: Option<f64>,
@@ -228,7 +229,7 @@ fn start(s: &mut Session, rt: &tokio::runtime::Runtime, waker: &Waker, id: &str)
         let c2 = cid.clone();
         agent::run(turn, store, records, tools, move |e| w2.send(Msg::Chat(c2.clone(), e))).await;
     });
-    v.live = Some(Live { text: String::new(), thinking: String::new(), task, ask: None, progress: None, call: None });
+    v.live = Some(Live { text: Default::default(), thinking: Default::default(), task, ask: None, progress: None, call: None });
     set_meta(s, id, |m| m.updated = now());
     // Newest first.
     let _ = s.store.update(|st| st.chats.sort_by_key(|b| std::cmp::Reverse(b.updated)));
@@ -276,9 +277,9 @@ fn stop(s: &mut Session, id: &str) {
     l.task.abort();
     if !l.text.is_empty() || !l.thinking.is_empty() {
         let rec = Record {
-            msg: serde_json::json!({ "role": "assistant", "content": l.text }),
+            msg: serde_json::json!({ "role": "assistant", "content": l.text.as_str() }),
             images: vec![],
-            thinking: (!l.thinking.is_empty()).then_some(l.thinking),
+            thinking: (!l.thinking.is_empty()).then(|| l.thinking.to_string()),
             stopped: true,
         };
         if s.store.vault.append_chat(id, &rec).is_ok() {

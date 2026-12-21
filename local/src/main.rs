@@ -34,6 +34,13 @@ pub fn sound_cookie() -> Option<Vec<u8>> {
 }
 
 fn main() {
+    // No core dumps, and a panic names only where it happened, never what
+    // was being shown. First, so the command helper has both too.
+    let _ = rustix::process::setrlimit(rustix::process::Resource::Core, rustix::process::Rlimit { current: Some(0), maximum: Some(0) });
+    std::panic::set_hook(Box::new(|info| {
+        let at = info.location().map(|l| format!("{}:{}", l.file(), l.line())).unwrap_or_default();
+        eprintln!("Lyrica Local stopped on an internal error at {at}.");
+    }));
     if let Some(mode) = std::env::args().nth(1).filter(|a| a.starts_with("--sandbox-")) {
         #[cfg(debug_assertions)]
         if mode == "--sandbox-selftest" {
@@ -48,13 +55,6 @@ fn main() {
         }
         sandbox::helper_main(&mode);
     }
-    // No core dumps, and a panic names only where it happened, never what
-    // was being shown.
-    let _ = rustix::process::setrlimit(rustix::process::Resource::Core, rustix::process::Rlimit { current: Some(0), maximum: Some(0) });
-    std::panic::set_hook(Box::new(|info| {
-        let at = info.location().map(|l| format!("{}:{}", l.file(), l.line())).unwrap_or_default();
-        eprintln!("Lyrica Local stopped on an internal error at {at}.");
-    }));
     let folder = match folder() {
         Ok(f) => f,
         Err(e) => {
