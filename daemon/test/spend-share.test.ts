@@ -31,7 +31,7 @@ describe("spend-share routes", () => {
       view.close();
       const u = `/api/u/${rt.ada.id}`;
       const path = `${u}/threads/general/${encodeURIComponent(project.id)}`;
-      const db = d.services!.users.openUserDb(rt.ada.id);
+      const db = d.services!.users.userDb(rt.ada.id);
       const call = db.prepare(`INSERT INTO model_calls (at, pool, thread, task, offering, label, endpoint, kind, prompt_tokens, read_tokens, output_tokens, ttft_ms, gen_ms)
         VALUES ('2026-01-01', ?, ?, 'chat', 'test', 'Test', 'fake', ?, 5, ?, 2, 10, 20)`);
       call.run("general", project.id, "local", 10);
@@ -41,7 +41,6 @@ describe("spend-share routes", () => {
       db.prepare("INSERT INTO call_totals (pool, thread, label, kind, tokens, gpu_ms, calls) VALUES ('general', ?, 'Old', 'local', 50, 100, 1)").run(work.id);
       db.prepare(`INSERT INTO subagent_runs (pool, thread, run, parent, role, model, background, status, input_tokens, output_tokens, started_at)
         VALUES ('general', 'sub', 'run', ?, 'worker', 'Gone', 0, 'done', 7, 3, '2026-01-01')`).run(work.id);
-      db.close();
       const usage = (await request<ThreadUsage>(`${path}/usage`)).body!;
       expect(usage.tokens).toBe(104);
       expect(usage.gpuMs).toBe(130);

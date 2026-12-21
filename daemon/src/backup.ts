@@ -77,8 +77,7 @@ function gather(d: Lyricad, user: User, scope: Api.SettingsScope, secrets: boole
   let rows: BackupRecord[];
   if (scope === "server") rows = gatherSettings(d.keyring.self(), SERVER_PARTS, secrets);
   else {
-    const db = services(d).users.openUserDb(user.id);
-    try { rows = gatherSettings(db, USER_PARTS, secrets); } finally { db.close(); }
+    rows = gatherSettings(services(d).users.userDb(user.id), USER_PARTS, secrets);
   }
   const all = [...rows, ...extras(d, user, scope, secrets)];
   return ORDER[scope].flatMap((part) => all.filter((r) => r.part === part));
@@ -189,8 +188,7 @@ export async function importSettings(d: Lyricad, user: User, scope: Api.Settings
     };
     if (scope === "server") counts = apply(d.keyring.self());
     else {
-      const db = s.users.openUserDb(user.id);
-      try { counts = apply(db); } finally { db.close(); }
+      counts = apply(s.users.userDb(user.id));
     }
     let skipped = [...counts.values()].reduce((n, c) => n + c.skipped, 0);
     const done = new Set([...counts].filter(([, c]) => c.imported).map(([part]) => part));
