@@ -731,8 +731,10 @@ pub fn nav(ui: &mut Ui, icon: Option<&str>, label: &str, on: bool) -> egui::Resp
     let mut job = egui::text::LayoutJob::simple_singleline(label.to_string(), font, c.fg);
     job.wrap = egui::text::TextWrapping::truncate_at_width(rect.right() - x - 24.0);
     let galley = ui.painter().layout_job(job);
+    let cut = galley.elided;
     ui.painter().galley(egui::pos2(x, rect.center().y - galley.size().y / 2.0), galley, c.fg);
-    r
+    // A cut name shows whole on hover, as the chat header's title does.
+    if cut { r.on_hover_text(label) } else { r }
 }
 
 impl eframe::App for App {

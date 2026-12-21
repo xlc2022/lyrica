@@ -35,42 +35,41 @@ pub fn squeezed(text: &str) -> String {
 /// around them; none when there is none or one can't be read. A block
 /// found in `given` (what the model was given, squeezed) only repeats it.
 pub fn text_calls(text: &str, given: &str) -> Option<(Vec<(String, Value)>, String)> {
-    // Code (fenced blocks and inline spans) is kept aside: a call quoted there is meant as text.
+    // Code (fenced blocks and inline spans) is kept aside: a call quoted
+    // there is meant as text. One pass from left to right: each search
+    // starts where the last one ended, so output a model shaped can't make
+    // it rescan (AGENTS.md, "Patterns stay linear on outside text").
     let mut rest = String::new();
     let mut calls = Vec::new();
     let mut at = 0;
     while at < text.len() {
         let tail = &text[at..];
-        let fence = tail.find("```").map(|i| (i, "```"));
-        let tick = tail.find('`').filter(|i| fence.is_none_or(|(f, _)| *i < f)).map(|i| (i, "`"));
-        let call = tail.find("<tool_call>");
-        let code = tick.or(fence);
-        match (call, code) {
-            (Some(c), Some((k, _))) if k < c => {
-                let (k, mark) = code.expect("code");
-                let open = at + k + mark.len();
-                let close = text[open..].find(if mark == "`" { "`" } else { "```" }).map(|e| open + e + mark.len());
-                let end = close.unwrap_or(text.len());
-                rest.push_str(&text[at..end]);
-                at = end;
+        let Some(next) = tail.find(['`', '<']) else {
+            rest.push_str(tail);
+            break;
+        };
+        rest.push_str(&tail[..next]);
+        at += next;
+        let here = &text[at..];
+        if here.starts_with('`') {
+            let mark = if here.starts_with("```") { "```" } else { "`" };
+            let open = at + mark.len();
+            let end = text[open..].find(mark).map(|e| open + e + mark.len()).unwrap_or(text.len());
+            rest.push_str(&text[at..end]);
+            at = end;
+        } else if let Some(body_at) = here.strip_prefix("<tool_call>").map(|_| at + "<tool_call>".len()) {
+            let (body, end) = match text[body_at..].find("</tool_call>") {
+                Some(e) => (&text[body_at..body_at + e], body_at + e + "</tool_call>".len()),
+                None => (&text[body_at..], text.len()),
+            };
+            if given.contains(&squeezed(body)) {
+                return None;
             }
-            (Some(c), _) => {
-                rest.push_str(&tail[..c]);
-                let body_from = at + c + "<tool_call>".len();
-                let (body, end) = match text[body_from..].find("</tool_call>") {
-                    Some(e) => (&text[body_from..body_from + e], body_from + e + "</tool_call>".len()),
-                    None => (&text[body_from..], text.len()),
-                };
-                if given.contains(&squeezed(body)) {
-                    return None;
-                }
-                calls.push(read_call(body)?);
-                at = end;
-            }
-            (None, _) => {
-                rest.push_str(tail);
-                break;
-            }
+            calls.push(read_call(body)?);
+            at = end;
+        } else {
+            rest.push('<');
+            at += 1;
         }
     }
     (!calls.is_empty()).then(|| (calls, rest.trim().to_string()))
