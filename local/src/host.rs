@@ -860,6 +860,36 @@ mod tests {
         assert!(host.speak(serde_json::json!({ "model": "kokoro-82m", "input": "Hello.", "response_format": "pcm" })).await.is_err());
     }
 
+    /// Stop and Lock abort the reading; its player must end with it, not
+    /// play on detached with the answer's speech in memory.
+    #[tokio::test]
+    async fn stopping_a_reading_stops_its_player() {
+        let (host_id, client_id) = (Identity::generate().unwrap(), Identity::generate().unwrap());
+        let (port, _) = fake::start(&host_id, "7KQ2M9XD4RTBW1HZ").await;
+        let pin = pair(&client_id, &[format!("127.0.0.1:{port}")], "7KQ2M9XD4RTBW1HZ", "t").await.unwrap();
+        let voice = crate::speak::Voice {
+            host: Host::new(&client_id, pin).unwrap(),
+            model: "kokoro-82m".into(),
+            voices: vec![("af_heart".into(), "en".into())],
+            chosen: Default::default(),
+            speed: None,
+        };
+        let (started, mut playing) = tokio::sync::mpsc::channel::<()>(1);
+        let (gone, ended) = tokio::sync::oneshot::channel::<()>();
+        let player = move |_pcm| async move {
+            let _gone = gone;
+            started.send(()).await.ok();
+            std::future::pending::<anyhow::Result<()>>().await
+        };
+        let reading = tokio::spawn(crate::speak::read_with(voice, "One. Two. Three.".repeat(50), player));
+        playing.recv().await.unwrap();
+        reading.abort();
+        let _ = reading.await;
+        // The player's end drops its sender: the receiver sees Err.
+        let left = tokio::time::timeout(std::time::Duration::from_secs(2), ended).await;
+        assert!(matches!(left, Ok(Err(_))), "the player is still running");
+    }
+
     /// Plays a whole reading on a live sound server and returns once it has
     /// played out: `XDG_RUNTIME_DIR` must hold `pulse/native` (a null sink will do).
     #[tokio::test]
