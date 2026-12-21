@@ -100,7 +100,9 @@ dashboard shows (host/PAIRING.md), then **Models** picks a model per task.
   tightened when it opens. A plain copy from **Export…** is 0600.
 - **Lock** stops an import, export or drop at its next 64 KiB chunk (or
   1 MiB piece of an export) and waits for it, at most 2 s, before the key
-  goes; a seal cut short leaves no partial file, and a job's result that
+  goes; if a slow read inside the helper blocks longer than 2 s, Lock
+  proceeds without waiting further and the thread releases its handle once
+  the read unblocks. A seal cut short leaves no partial file, and a job's result that
   arrives after Lock is dropped. It wipes, besides the key, the passphrase fields, the client's
   private key, each chat's text and the search results as they are
   freed. Text the window's own caches drew and text put on the clipboard
@@ -114,6 +116,7 @@ dashboard shows (host/PAIRING.md), then **Models** picks a model per task.
   `/tmp/work` holding a copy of the files the command works on, Landlock
   again (write only to `/tmp`), 120 s and 64 KiB of output at most.
   When the command ends, anything it left running is killed. Changed and new files
+  (at most 10,000 files and 256 MiB total)
   come back into the store; nothing else does. **Run approval** (Ask or
   Allow) decides whether each command waits for a click.
 - **Dropped files**: files dropped on the window from inside the folder
@@ -216,7 +219,8 @@ too), so a slow file doesn't hold the window; a reader that stops on an
 internal error shows "The viewer stopped on an internal error. Close the file and
 open it again." in place
 of the file. Pictures drawn inside Markdown and HTML are kept for redraw
-up to 256 MiB, the least recently drawn going first.
+up to 256 MiB of estimated decoded CPU+VRAM memory (at most 64 pictures),
+the least recently drawn going first.
 
 ## Keeping it in step
 

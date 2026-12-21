@@ -155,6 +155,33 @@ describe("extension", () => {
     expect(Object.keys(remember!.parameters.properties.lines.items.properties)).toEqual(["page", "summary", "text", "replaces"]);
   });
 
+  it("attributes remembered facts to the user message or external tool result, never a memory tool result", async () => {
+    const m = await withMemory();
+    const t = m.thread();
+    let rememberTool: { execute: (id: string, params: unknown, signal: unknown, update: unknown, ctx: unknown) => Promise<unknown> } | undefined;
+    const pi = { registerTool: (tool: { name: string }) => { if (tool.name === "remember") rememberTool = tool as never; } } as unknown as ExtensionAPI;
+    registerMemoryTools(pi, t.view, () => ({ threadId: t.threadId, user: { id: m.user.id, profile } }) as never);
+    const entries: unknown[] = [
+      { type: "message", id: "u1", timestamp: "2026-12-20T10:00:00Z", message: { role: "user", content: "I moved to Lisbon." } },
+      { type: "message", id: "tr1", timestamp: "2026-12-20T10:00:01Z", message: { role: "toolResult", toolName: "recall", content: [{ type: "text", text: "nothing" }] } },
+    ];
+    const toolCtx = { sessionManager: { getEntries: () => entries } };
+    await rememberTool!.execute("c1", { lines: [{ page: "Home", summary: "Where Ada lives", text: "{user} moved to Lisbon." }] }, undefined, undefined, toolCtx);
+    const userEntry = t.view.own.entryPage(t.threadId, { limit: 10 }).entries.find((e) => (e.data as { id?: string }).id === "u1")!;
+    const saved1 = t.view.own.get("p:home")!.lines![0]!;
+    expect(saved1.sources).toEqual([`e:${t.threadId}#${userEntry.n}`]);
+
+    // A non-memory tool result (like read) is a valid source when it came after the user message.
+    entries.push(
+      { type: "message", id: "tr2", timestamp: "2026-12-20T10:00:02Z", message: { role: "toolResult", toolName: "read", content: [{ type: "text", text: "port: 5432" }] } },
+      { type: "message", id: "tr3", timestamp: "2026-12-20T10:00:03Z", message: { role: "toolResult", toolName: "read_memory", content: [{ type: "text", text: "old line" }] } },
+    );
+    await rememberTool!.execute("c2", { lines: [{ page: "p:home", text: "The server runs on port 5432." }] }, undefined, undefined, toolCtx);
+    const readEntry = t.view.own.entryPage(t.threadId, { limit: 10 }).entries.find((e) => (e.data as { id?: string }).id === "tr2")!;
+    const saved2 = t.view.own.get("p:home")!.lines!.find((l) => l.text.includes("5432"))!;
+    expect(saved2.sources).toEqual([`e:${t.threadId}#${readEntry.n}`]);
+  });
+
   describe("the page about the user", () => {
     const about = (store: PoolStore, text: string, by: Author) => store.addLine(store.get(ABOUT_USER)?.id ?? store.createPage({ slug: "about-user", title: "About Ada", summary: "who Ada is" }, by), text, { author: by });
 

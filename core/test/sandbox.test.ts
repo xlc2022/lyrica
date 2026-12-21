@@ -1019,7 +1019,7 @@ describe.skipIf(!homeRunnable)("a project chat's uploads", () => {
     try {
       await workspace.mountHome(ada.id);
       workspace.settings(ada.id).inheritSettings("p1", "c1", "general");
-      const [path] = workspace.imageFiles(chat).save([{ bytes: png, type: "image/png", width: 1, height: 1 }]);
+      const [path] = await workspace.imageFiles(chat).save([{ bytes: png, type: "image/png", width: 1, height: 1 }]);
       expect(path).toMatch(/^\/workspace\/shared\/images\/[0-9a-f-]{36}\.png$/);
       const shown = workspace.imageFiles(chat).content(path!);
       shown.stream.destroy();
@@ -1027,7 +1027,7 @@ describe.skipIf(!homeRunnable)("a project chat's uploads", () => {
       const code = workspace.targetFor({ userId: ada.id, pool: "general", threadId: "c1" }).ops();
       expect(await code.read.readFile(path!.replace("/workspace/shared/", "/shared/"))).toEqual(png);
       // A thread that isn't a project chat keeps its images in its own folder.
-      const [own] = workspace.imageFiles({ userId: ada.id, pool: "general", threadId: "c1" }).save([{ bytes: png, type: "image/png", width: 1, height: 1 }]);
+      const [own] = await workspace.imageFiles({ userId: ada.id, pool: "general", threadId: "c1" }).save([{ bytes: png, type: "image/png", width: 1, height: 1 }]);
       expect(own).toMatch(/^\/workspace\/images\//);
     } finally {
       await workspace.unmountHome(ada.id);

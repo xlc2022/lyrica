@@ -3,7 +3,7 @@
 import type * as Api from "../api.ts";
 import { HttpError, route, type Request, type Route } from "../http.ts";
 import { toMessages } from "../messages.ts";
-import { messageText, readAloud, readClip, speechState, storedSource, transcribeClip, titlesIn, type SpeechSource } from "../speech.ts";
+import { IncrementalSpeech, messageText, readAloud, readClip, speechState, storedSource, transcribeClip, titlesIn, type SpeechSource, type TitleOf } from "../speech.ts";
 import { checkPool, owner, poolOf, threadOf } from "./shared.ts";
 import { entryN } from "./thread-helpers.ts";
 import type { RouteContext } from "./context.ts";
@@ -44,22 +44,21 @@ export function speechRoutes(c: RouteContext): Route[] {
       const thread = owner(d, user, (o) => threadOf(o, r));
       const live = r.params.n === "live" ? s().host.peek(user.id, pool, thread.id)?.following() : undefined;
       if (live) {
-        let read = "";
-        let at = "";
-        // Made speakable as it grows, with its tone notes' marks; the text and the notes stay in memory only.
+        // Cache resolved mention titles for this reading so the pool DB opens once per distinct mention, not per token delta.
+        const titles = new Map<string, string | undefined>();
+        const titleOf: TitleOf = (id, mentioned) => {
+          const key = `${mentioned ?? pool}/${id}`;
+          if (!titles.has(key)) titles.set(key, owner(d, user, (o) => titlesIn(o, pool)(id, mentioned)));
+          return titles.get(key);
+        };
+        const inc = new IncrementalSpeech(titleOf);
+        // Made speakable incrementally as it grows; the text and the notes stay in memory only.
         source = {
-          text: () => {
-            const raw = live.text();
-            const notes = live.tones();
-            if (`${raw.length}:${notes.length}` !== at) {
-              at = `${raw.length}:${notes.length}`;
-              // Titles need the pool open; most of a reply has no mention, so only then.
-              const parts = [{ type: "text" as const, text: raw }];
-              read = /\[(?:\w+\/)?[te]:/.test(raw) ? owner(d, user, (o) => messageText(parts, titlesIn(o, pool), notes)) : messageText(parts, undefined, notes);
-            }
-            return read;
-          },
-          tones: live.tones, done: live.done, more: live.more,
+          text: () => "",
+          tones: live.tones,
+          paragraphs: () => inc.read(live.text(), live.tones(), live.done()),
+          done: live.done,
+          more: live.more,
         };
       } else {
         // Live with nothing being written (the agent finished as it was pressed) reads the agent's last message.

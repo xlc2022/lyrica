@@ -173,4 +173,25 @@ describe("the embedder", () => {
     expect(general.own.unembedded("local-embed", 10).map((p) => p.id)).toContain(later);
     general.close();
   });
+
+  it("drains multiple batches in one tick when a pool has a backlog", async () => {
+    const m = await withModels();
+    const { models, ada, users, keyring } = m;
+    const memory = new Memory(keyring, users);
+    const server = await fakeEmbed();
+    const ep = models.addEndpoint(ada, { name: "embed", kind: "local", baseUrl: server.baseUrl });
+    const found = await models.discover(ada, ep.id);
+    models.setColumnTask(ada.id, "general", "embedding", [{ offeringId: models.setCapabilities(ada, found[0]!.id, { embedding: true }).id }]);
+    const general = memory.openThreadView(ada.id, "general");
+    const t = general.own.createThread({ interface: "cli" });
+    for (let i = 0; i < 70; i++) {
+      general.own.appendEntry(t.id, { piId: `p${i}`, role: "user", data: { type: "message", message: { role: "user", content: `message number ${i} about cooking` } }, text: `message number ${i} about cooking` });
+    }
+    const embedder = new Embedder({ users, memory, models, hasKey: (id) => keyring.hasUserKey(id), log: () => {} });
+    await embedder.tick();
+    // 70 items take 3 batches (32 + 32 + 6), all drained in a single tick.
+    expect(server.heard).toHaveLength(3);
+    expect(general.own.vectorCount("Qwen3-Embedding-0.6B-Q8_0.gguf")).toEqual({ done: 70, refused: 0, left: 0 });
+    general.close();
+  });
 });

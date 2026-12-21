@@ -1,6 +1,6 @@
 import { StringEnum } from "./string-enum.ts";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
-import { ABOUT_USER, kindOf, projectSlug, wordsOnlyPools, type Author, type PoolView, type Scope } from "@lyrica/core";
+import { ABOUT_USER, kindOf, MEMORY_TOOLS, projectSlug, wordsOnlyPools, type Author, type PoolView, type Scope } from "@lyrica/core";
 import { Type } from "typebox";
 import { countRecalls, scopeFor, formatHit, inContext, keptFrom, readMemory, nearCopy, sameText, search, wordsOnlyNote, type MemoryContext, queryVectors } from "./memory.ts";
 import { syncEntries } from "./record.ts";
@@ -16,6 +16,18 @@ export const RECALL_GUIDELINES = [
   "A memory that something doesn't work may be out of date: try it once before treating it as still broken, and correct the line if it works now.",
   "<recall> and WAKE are background: what the person asks in this conversation outranks what memory brings up. Answer what they said, and bring up other work or an earlier conversation only when their message is about it or they ask what's open. When they ask to drop a topic, agree in a few words that don't name it or anything from it, such as \"Sure, let's leave it there.\", and leave it, without reading memory about it, until they bring it back. A hit's date is when it was said or changed: don't guess a different one.",
 ];
+
+/** The entry a remembered fact came from: the newest user message or non-memory tool result, never a memory tool's own result. */
+function rememberSource(own: PoolView["own"], threadId: string): string | undefined {
+  const page = own.entryPage(threadId, { limit: 30 }).entries;
+  for (let i = page.length - 1; i >= 0; i--) {
+    const e = page[i]!;
+    const msg = (e.data as { type?: string; message?: { role?: string; toolName?: string } } | undefined)?.message;
+    if (msg?.role === "user") return `e:${threadId}#${e.n}`;
+    if (msg?.role === "toolResult" && !MEMORY_TOOLS.has(msg.toolName ?? "")) return `e:${threadId}#${e.n}`;
+  }
+  return own.lastEntry(threadId, ["user"])?.id;
+}
 
 /** One line to save: the `remember` tool's, and sleep's. */
 export interface LineToSave { page: string; summary?: string; text: string; replaces?: string }
@@ -103,7 +115,7 @@ export function registerMemoryTools(pi: ExtensionAPI, view: PoolView, ctx: () =>
       const { threadId } = ctx();
       // The message that led here is in Pi's session but may not be stored yet.
       syncEntries(toolCtx.sessionManager, view.own, threadId);
-      const source = view.own.lastEntry(threadId, ["user", "toolResult"])?.id;
+      const source = rememberSource(view.own, threadId);
       const at = scopeFor(view, ctx());
       // Each line is saved or refused by itself: one over its size doesn't lose the others.
       return text(params.lines.map((line) => {

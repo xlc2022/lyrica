@@ -67,6 +67,7 @@ describe("reranking", () => {
     expect(verdict({ choices: [{ logprobs: { top_logprobs: [{ yes: Math.log(0.6), no: Math.log(0.2), Yes: Math.log(0.2) }] } }] })).toBeCloseTo(0.75);
     expect(verdict({ choices: [{ logprobs: { content: [{ top_logprobs: [{ token: "no", logprob: -0.1 }] }] } }] })).toBe(0);
     expect(verdict({ choices: [{ logprobs: { content: [{ top_logprobs: [{ token: "maybe", logprob: -0.1 }] }] } }] })).toBeUndefined();
+    expect(verdict({ choices: [{ logprobs: { content: [{ top_logprobs: [{ token: "yes", logprob: -15 }] }] } }] })).toBeUndefined();
     expect(verdict({ choices: [{ text: "yes" }] })).toBeUndefined();
   });
 
@@ -100,10 +101,11 @@ describe("reranking", () => {
     const yes = { logprobs: { top_logprobs: [{ yes: -0.1, no: -3 }] } };
     const answering = (body: unknown) => ({ fetch: (async () => new Response(JSON.stringify(body), { status: 200 })) as unknown as typeof globalThis.fetch, baseUrl: "http://judge/v1", modelId: "Qwen3-Reranker-4B", name: "judge" });
     const three = ["a", "b", "c"];
-    // A server that read only the first prompt of the list, one that answered without a verdict, and one that named a prompt twice.
+    // A server that read only the first prompt of the list, one that answered without a verdict, one that named a prompt twice, and one with a non-integer index.
     await expect(rerankAt(answering({ choices: [{ index: 0, ...yes }] }), "basil", three)).rejects.toThrow(/one verdict for each memory/);
     await expect(rerankAt(answering({ choices: [{ index: 0, ...yes }, { index: 1, text: "maybe" }, { index: 2, ...yes }] }), "basil", three)).rejects.toThrow(/didn't answer yes or no/);
     await expect(rerankAt(answering({ choices: [{ index: 0, ...yes }, { index: 0, ...yes }, { index: 2, ...yes }] }), "basil", three)).rejects.toThrow(/didn't answer yes or no/);
+    await expect(rerankAt(answering({ choices: [{ index: 0.5, ...yes }, { index: 1, ...yes }, { index: 2, ...yes }] }), "basil", three)).rejects.toThrow(/didn't answer yes or no/);
     expect(await rerankAt(answering({ choices: [] }), "basil", [])).toEqual([]);
   });
 });
