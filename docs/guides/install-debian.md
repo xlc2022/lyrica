@@ -109,7 +109,9 @@ each thread:
 cat /proc/$(systemctl show -p MainPID --value lyricad)/cgroup
 ```
 
-It must print a line that ends in `/lyricad.service/daemon`. If it does
+It must print a line that ends in `/lyricad.service/daemon`. On Debian 12,
+systemd logs that it does not know `DelegateSubgroup=`. You can ignore
+this message: the daemon moves itself into `daemon` when it starts. If it does
 not, the threads' commands are refused. Run `install.sh` again and
 restart `lyricad`.
 

@@ -2077,7 +2077,9 @@ encrypt.
   the cgroups below read-only.
 - **Memory per thread.** `Delegate=memory` hands lyricad its unit's cgroup
   with the memory controller, and `DelegateSubgroup=daemon` starts lyricad
-  in its `daemon` subgroup. lyricad puts every sandbox in
+  in its `daemon` subgroup. systemd before 254 (Debian 12) ignores
+  `DelegateSubgroup=`: lyricad then starts in the unit's own cgroup and
+  moves its processes into `daemon` itself at start. lyricad puts every sandbox in
   `sandboxes/<thread>` beside it, each under a `memory.high`
   (docs/workspace.md, "Memory per thread"). systemd still stops the whole
   subtree with the unit. When lyricad isn't in a delegated cgroup (an older
