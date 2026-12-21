@@ -495,6 +495,17 @@ export class PoolReader {
   }
 
   /**
+   * The agent's replies and tool results of the thread that name tool call `callId`, oldest first: where the call was
+   * made and what it returned. Rows are matched in SQL by the ID's text, so a long thread's history isn't read into
+   * memory; the caller checks the matched entries' structure.
+   */
+  entriesWithCall(threadId: string, callId: string): { n: number; data: unknown }[] {
+    if (!callId) return [];
+    return (this.db.prepare("SELECT n, data FROM entries WHERE thread = ? AND role IN ('assistant', 'toolResult') AND instr(data, ?) > 0 ORDER BY n")
+      .all(threadId, JSON.stringify(callId)) as { n: number; data: string }[]).map((r) => ({ n: r.n, data: json(r.data) }));
+  }
+
+  /**
    * Where the turn now running began: the entry after the last one an earlier turn ended with (the agent's reply or a
    * tool result) before the newest stored user message. A sent message is stored before the model runs, so the
    * turn's first entries may already be here; with none stored yet, it is the next entry.

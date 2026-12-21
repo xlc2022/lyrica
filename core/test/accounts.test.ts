@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { mkdirSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { AuthError, Forbidden, Keyring, Locked, PRONOUN_PRESETS, Users, WrongPassword } from "../src/index.ts";
@@ -18,6 +18,18 @@ describe("users and keys", () => {
     const again = new Keyring(keyring.home, ARGON2, KDF_ITER);
     await expect(again.unlockSelf("not it")).rejects.toBeInstanceOf(WrongPassword);
     await again.unlockSelf("passphrase");
+  });
+
+  it("says a self.db that can't be opened as that, never as a wrong passphrase", async () => {
+    const keyring = await freshKeyring();
+    keyring.closeSelf();
+    // A path that can't be opened as a file stands for a missing, unreadable or broken one.
+    rmSync(keyring.selfPath);
+    mkdirSync(keyring.selfPath);
+    const again = new Keyring(keyring.home, ARGON2, KDF_ITER);
+    const err = await again.unlockSelf("passphrase").catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(Error);
+    expect(err).not.toBeInstanceOf(WrongPassword);
   });
 
   it("keeps data readable after a password change", async () => {

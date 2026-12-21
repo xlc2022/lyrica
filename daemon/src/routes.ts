@@ -1173,7 +1173,7 @@ export function apiRoutes(d: Lyricad): Route[] {
       const view = s().memory.openThreadView(user.id, pool);
       try {
         if (!view.own.getThread(projectId)?.project) throw new HttpError(400, "folds are a project chat's");
-        const entries = view.own.entryPage(projectId, { limit: 100_000 }).entries;
+        const entries = view.own.entriesWithCall(projectId, r.params.callId!);
         const call = entries.flatMap(e => {
           const data = e.data as { message?: { role?: string; content?: unknown } };
           return data.message?.role === "assistant" && Array.isArray(data.message.content) ? data.message.content : [];
@@ -1684,7 +1684,7 @@ export function apiRoutes(d: Lyricad): Route[] {
         return { project, from: thread };
       });
       d.refuseWhileDraining();
-      const entries = owner(d, user, (o) => o[pool].entryPage(from.id, { limit: 100_000 }).entries);
+      const entries = owner(d, user, (o) => o[pool].entriesWithCall(from.id, callId));
       const list = suggestionsIn(entries.map((e) => e.data), callId);
       if (!list) throw new HttpError(404, "no such suggestion");
       const started = s().projects.started(user.id, pool, project.id);
