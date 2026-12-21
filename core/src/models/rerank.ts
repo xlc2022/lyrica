@@ -47,8 +47,15 @@ function alternatives(body: unknown): [string, number][] {
 }
 
 /**
- * p(yes) / (p(yes) + p(no)) among a token's alternatives; undefined when neither is among them. Only the card's own
- * two tokens count, "yes" and "no" as written: the bar was measured on them, and "No" or " yes" would move every score.
+ * Minimum combined probability mass on "yes" and "no" for a verdict to count: catches a non-reranker or garbled
+ * response where "yes" sits deep in top_logprobs (e.g. 1e-7) with no "no", which would otherwise divide out to 1.0.
+ */
+const MIN_VERDICT_MASS = 0.01;
+
+/**
+ * p(yes) / (p(yes) + p(no)) among a token's alternatives; undefined when neither is among them or together they hold
+ * under MIN_VERDICT_MASS of the probability mass. Only the card's own two tokens count, "yes" and "no" as written:
+ * the bar was measured on them, and "No" or " yes" would move every score.
  */
 export function verdict(body: unknown): number | undefined {
   let yes = 0, no = 0;
@@ -56,7 +63,7 @@ export function verdict(body: unknown): number | undefined {
     if (token === "yes") yes = Math.exp(logprob);
     else if (token === "no") no = Math.exp(logprob);
   }
-  return yes + no > 0 ? yes / (yes + no) : undefined;
+  return yes + no >= MIN_VERDICT_MASS ? yes / (yes + no) : undefined;
 }
 
 /**
@@ -81,7 +88,7 @@ export async function rerankAt(t: EmbedTarget, query: string, documents: string[
   choices.forEach((choice: { index?: unknown }, i) => {
     const at = typeof choice?.index === "number" ? choice.index : i;
     const score = verdict({ choices: [choice] });
-    if (score === undefined || !(at >= 0 && at < documents.length) || out[at] !== undefined) throw new Error(`${t.name} didn't answer yes or no`);
+    if (score === undefined || !Number.isInteger(at) || at < 0 || at >= documents.length || out[at] !== undefined) throw new Error(`${t.name} didn't answer yes or no`);
     out[at] = score;
   });
   return out;

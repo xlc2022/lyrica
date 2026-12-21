@@ -16,6 +16,10 @@ export interface EmbedderOptions {
 
 /** How long a pool rests after its embedding model couldn't be reached or has nothing to do. */
 const REST_MS = 60_000;
+/** At most this many batches per pool per tick so backfills catch up ~8× faster without starving interactive turns. */
+const MAX_BATCHES_PER_TICK = 8;
+/** Stop draining a pool for this tick once its passes have spent this long. */
+const TICK_BUDGET_MS = 2_000;
 
 export class Embedder {
   private running = false;
@@ -32,8 +36,12 @@ export class Embedder {
         for (const pool of ["general", "private"] as const) {
           const key = `${u.id}/${pool}`;
           if ((this.restUntil.get(key) ?? 0) > now) continue;
-          const did = await this.pool(u.id, pool).catch((err: Error) => { this.o.log(`embedding ${pool} memory failed: ${err.name}`); return 0; });
-          if (did < EMBED_BATCH) this.restUntil.set(key, now + REST_MS);
+          const started = Date.now();
+          for (let batch = 0; batch < MAX_BATCHES_PER_TICK; batch++) {
+            const did = await this.pool(u.id, pool).catch((err: Error) => { this.o.log(`embedding ${pool} memory failed: ${err.name}`); return 0; });
+            if (did < EMBED_BATCH) { this.restUntil.set(key, now + REST_MS); break; }
+            if (Date.now() - started >= TICK_BUDGET_MS) break;
+          }
         }
       }
     } finally {

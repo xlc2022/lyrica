@@ -14,10 +14,12 @@ use crate::state::Store;
 use crate::theme;
 
 /// Decrypted pictures held for drawing, least recently drawn first, with
-/// their sizes: at most `KEEP` bytes, so scrolling hundreds of pictures
-/// doesn't keep them all.
+/// their estimated decoded CPU+VRAM sizes: at most `KEEP` bytes and
+/// `KEEP_COUNT` entries, so scrolling hundreds of compressed 4K pictures
+/// doesn't exhaust RAM or VRAM.
 static INCLUDED: Mutex<VecDeque<(String, usize)>> = Mutex::new(VecDeque::new());
 const KEEP: usize = 256 << 20;
+const KEEP_COUNT: usize = 64;
 /// Shown in place of a file whose reader stopped on an internal error.
 pub const STOPPED: &str = "The viewer stopped on an internal error. Close the file and open it again.";
 
@@ -25,6 +27,18 @@ pub const STOPPED: &str = "The viewer stopped on an internal error. Close the fi
 pub fn forget(ctx: &egui::Context) {
     INCLUDED.lock().unwrap_or_else(|p| p.into_inner()).clear();
     ctx.forget_all_images();
+}
+
+/// Estimated memory a picture holds once decoded (CPU RGBA8 + GPU texture copy),
+/// read from its header without decoding pixels. Falls back to 8× compressed size.
+fn decoded_bytes(bytes: &[u8]) -> usize {
+    if let Ok(reader) = image::ImageReader::new(std::io::Cursor::new(bytes)).with_guessed_format()
+        && let Ok((w, h)) = reader.into_dimensions()
+    {
+        let rgba = (w as usize).saturating_mul(h as usize).saturating_mul(4).saturating_mul(2);
+        return rgba.max(bytes.len());
+    }
+    bytes.len().saturating_mul(8)
 }
 
 /// A store picture as an egui image, decrypted once and kept in memory
@@ -40,22 +54,22 @@ pub fn image(ui: &Ui, store: &Store, path: &str) -> Option<egui::Image<'static>>
         held.push_back(e);
     } else {
         let bytes = store.read_file(path).ok()?;
-        let n = bytes.len();
+        let n = decoded_bytes(&bytes);
         ui.ctx().include_bytes(uri.clone(), bytes.to_vec());
         held.push_back((uri.clone(), n));
-        for gone in evicted(&mut held, KEEP) {
+        for gone in evicted(&mut held, KEEP, KEEP_COUNT) {
             ui.ctx().forget_image(&gone);
         }
     }
     Some(egui::Image::new(uri))
 }
 
-/// Drops the least recently drawn pictures past `keep` bytes, never the
-/// newest; their URIs.
-fn evicted(held: &mut VecDeque<(String, usize)>, keep: usize) -> Vec<String> {
+/// Drops the least recently drawn pictures past `keep` bytes or `keep_count`
+/// entries, never the newest; their URIs.
+fn evicted(held: &mut VecDeque<(String, usize)>, keep: usize, keep_count: usize) -> Vec<String> {
     let mut total: usize = held.iter().map(|(_, n)| n).sum();
     let mut out = Vec::new();
-    while total > keep && held.len() > 1 {
+    while (total > keep || held.len() > keep_count) && held.len() > 1 {
         let (u, n) = held.pop_front().expect("more than one");
         total -= n;
         out.push(u);
@@ -520,8 +534,22 @@ mod cache_tests {
     fn the_least_recently_drawn_pictures_go_first() {
         let mut held: VecDeque<(String, usize)> =
             [("a", 100), ("b", 100), ("c", 100)].into_iter().map(|(u, n)| (u.to_string(), n)).collect();
-        assert_eq!(evicted(&mut held, 250), ["a"]);
-        assert_eq!(evicted(&mut held, 50), ["b"], "the newest stays");
+        assert_eq!(evicted(&mut held, 250, 64), ["a"]);
+        assert_eq!(evicted(&mut held, 50, 64), ["b"], "the newest stays");
         assert_eq!(held.len(), 1);
+    }
+
+    #[test]
+    fn picture_cache_counts_decoded_size_and_entry_count() {
+        // A solid 512x512 PNG compresses to ~1 KiB on disk but decodes to 512*512*4*2 = 2 MiB (CPU RGBA + GPU texture).
+        let img = image::RgbaImage::new(512, 512);
+        let mut png = Vec::new();
+        img.write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png).unwrap();
+        assert!(png.len() < 64 * 1024);
+        assert_eq!(decoded_bytes(&png), 512 * 512 * 4 * 2);
+
+        let mut held: VecDeque<(String, usize)> = [("a", 10), ("b", 10), ("c", 10)].into_iter().map(|(u, n)| (u.to_string(), n)).collect();
+        assert_eq!(evicted(&mut held, 1000, 2), ["a"]);
+        assert_eq!(held.len(), 2);
     }
 }

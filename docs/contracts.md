@@ -3357,10 +3357,10 @@ imageFiles(t): ThreadImages
 //   (ThreadFiles.joinClips: without re-encoding when both have the same encoder settings, the new frames starting where
 //   `path`'s picture ends even when its sound runs longer, else re-encoded at CRF 18),
 //   saved as saveVideo saves, its first frame the poster; the joined clip is at most MAX_JOINED_BYTES (1 GiB) as it streams.
-// ThreadImages.save(GeneratedImage[]): string[]; exclusive images/<uuid>.png in the encrypted thread folder,
-//   removes PNG metadata, refuses symlinks, returns /workspace/images/<uuid>.png paths. A project chat's (t.coordinates,
+// ThreadImages.save(GeneratedImage[]): Promise<string[]>; exclusive images/<uuid>.png in the encrypted thread folder,
+//   written async on fd-anchored O_NOFOLLOW paths, removes PNG metadata, refuses symlinks, returns /workspace/images/<uuid>.png paths. A project chat's (t.coordinates,
 //   as saveUpload) go in shared/images (/workspace/shared/images/<uuid>.png, its threads' /shared/images).
-// ThreadImages.saveVideo(GeneratedVideo): string; exclusive videos/<uuid>.mp4 (a project chat's shared/videos/), with its
+// ThreadImages.saveVideo(GeneratedVideo): Promise<string>; exclusive videos/<uuid>.mp4 (a project chat's shared/videos/), with its
 //   poster, PNG metadata removed, written first as the clip's thumbnail (.lyrica/thumbs/videos/<uuid>.mp4.png).
 // ThreadImages.content(path, range?: { start, end? }) streams those bytes; a start past the end throws RangeError.
 mountHome(userId) / unmountHome(userId)   // gocryptfs; mount when the user's key becomes available

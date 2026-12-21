@@ -231,3 +231,15 @@ describe("a checklist", () => {
     expect(checklistOf([])).toEqual({ done: 0, total: 0 });
   });
 });
+
+// Administration → Status's stale-units operator warning (web/src/StaleUnitsLine.tsx).
+describe("stale systemd units warning", () => {
+  it("stays silent when up to date, names a single stale unit, and summarizes multiple", async () => {
+    const { renderToStaticMarkup } = await import("react-dom/server");
+    const { StaleUnitsLine } = await import("../src/StaleUnitsLine.tsx");
+    expect(renderToStaticMarkup(StaleUnitsLine({ units: undefined }))).toBe("");
+    expect(renderToStaticMarkup(StaleUnitsLine({ units: [] }))).toBe("");
+    expect(renderToStaticMarkup(StaleUnitsLine({ units: ["lyricad.service"] }))).toContain("lyricad.service is older than this release. Run install.sh to update it.");
+    expect(renderToStaticMarkup(StaleUnitsLine({ units: ["lyricad.service", "lyrica-update.service"] }))).toContain("Some units are older than this release. Run install.sh to update them.");
+  });
+});

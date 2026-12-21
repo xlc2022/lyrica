@@ -8,7 +8,7 @@ import { fakeSpeech, wav } from "../../core/test/fake-speech.ts";
 import type { CallInfo, EndpointInfo, MessagePage, Presets, Speech, ThreadSettings, ThreadSummary, Transcription } from "../src/api.ts";
 import { Memory, Users } from "@lyrica/core";
 import { freshKeyring, profile } from "../../core/test/helpers.ts";
-import { languageOf, markTones, messageText, paragraphSentences, piece, pieceText, sentences, speakable, titlesIn, toneInstruct, unmarkTones } from "../src/speech.ts";
+import { IncrementalSpeech, languageOf, markTones, messageText, paragraphSentences, piece, pieceText, sentences, speakable, titlesIn, toneInstruct, unmarkTones } from "../src/speech.ts";
 import { browser, daemon, enc, localModel, login, runtime } from "./helpers.ts";
 
 const VOICES = [{ id: "af_heart", language: "en" }, { id: "zf_xiaobei", language: "zh" }];
@@ -86,6 +86,51 @@ describe("making text speakable", () => {
     expect(pieces.slice(4).every((p) => p.length <= 300)).toBe(true);
     expect(pieces.slice(4).join(" ")).toBe("Long sentence here. ".repeat(20).trim());
     expect(pieces).toHaveLength(6);
+  });
+
+  it("parses a growing reply incrementally identically to full re-parsing and resolves each mention once", () => {
+    const sample = [
+      "# Plan",
+      "Look at [t:g1] and **bold** text. Next sentence!",
+      "",
+      "```ts",
+      "const hidden = '[t:g1] ignored';",
+      "```",
+      "",
+      "| col1 | col2 |",
+      "|---|---|",
+      "| skip | me |",
+      "",
+      "---",
+      "- Item one from [t:g1].",
+      "然后我们去吃饭。好吗？",
+      "Final trailing words",
+    ].join("\n");
+    const notes = [
+      { at: 0, note: "calmly" },
+      { at: sample.indexOf("- Item"), note: "warmly" },
+    ];
+    let lookups = 0;
+    const titles = new Map<string, string>();
+    const titleOf = (id: string) => {
+      if (!titles.has(id)) { lookups++; titles.set(id, id === "g1" ? "Spring garden" : "Other"); }
+      return titles.get(id);
+    };
+    const inc = new IncrementalSpeech(titleOf);
+    // Feed in 7-char chunks, checking parity against full messageText + unmarkTones + paragraphSentences at every step.
+    for (let pos = 1; pos <= sample.length; pos = Math.min(sample.length, pos + 7)) {
+      const done = pos === sample.length;
+      const prefix = sample.slice(0, pos);
+      const activeNotes = notes.filter((n) => n.at < pos);
+      const got = inc.read(prefix, activeNotes, done);
+      const full = unmarkTones(messageText([{ type: "text", text: prefix }], (id) => (id === "g1" ? "Spring garden" : "Other"), activeNotes), activeNotes);
+      const expected = { list: paragraphSentences(full.text, done), tones: full.tones };
+      expect(got.list).toEqual(expected.list);
+      // Every sentence's paragraph tone must match the reference tone for that paragraph.
+      expect(got.list.map((s) => got.tones[s.paragraph])).toEqual(expected.list.map((s) => expected.tones[s.paragraph]));
+      if (done) break;
+    }
+    expect(lookups).toBe(1);
   });
 });
 

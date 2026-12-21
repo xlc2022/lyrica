@@ -528,7 +528,13 @@ fn stage2() -> Result<i32> {
         None => put(&mut out, b't', b""),
     }
     let mut after = BTreeMap::new();
-    collect(work, work, &mut after)?;
+    let (mut count, mut total) = (0usize, 0u64);
+    if let Err(e) = collect(work, work, &mut after, &mut count, &mut total, MAX_COLLECT_FILES, MAX_COLLECT_BYTES) {
+        let mut err = Vec::new();
+        put(&mut err, b'e', e.to_string().as_bytes());
+        std::io::stdout().write_all(&err)?;
+        return Ok(1);
+    }
     for (path, data) in &after {
         if before.get(path).map(|b| *b != &data[..]).unwrap_or(true) {
             put(&mut out, b'p', path.as_bytes());
@@ -621,14 +627,36 @@ fn kill_the_rest() {
     }
 }
 
-fn collect(root: &Path, dir: &Path, out: &mut BTreeMap<String, Vec<u8>>) -> Result<()> {
+/// Maximum total file bytes collected back from a command sandbox run (256 MiB).
+const MAX_COLLECT_BYTES: u64 = 256 << 20;
+/// Maximum number of files collected back from a command sandbox run.
+const MAX_COLLECT_FILES: usize = 10_000;
+
+fn collect(
+    root: &Path,
+    dir: &Path,
+    out: &mut BTreeMap<String, Vec<u8>>,
+    count: &mut usize,
+    total: &mut u64,
+    max_files: usize,
+    max_bytes: u64,
+) -> Result<()> {
     for e in std::fs::read_dir(dir)? {
         let e = e?;
         let ft = e.file_type()?;
         let p = e.path();
         if ft.is_dir() {
-            collect(root, &p, out)?;
+            collect(root, &p, out, count, total, max_files, max_bytes)?;
         } else if ft.is_file() {
+            *count += 1;
+            if *count > max_files {
+                bail!("Command wrote more than {max_files} files.");
+            }
+            let len = e.metadata()?.len();
+            *total = total.saturating_add(len);
+            if *total > max_bytes {
+                bail!("Command output files exceed the {} MiB limit.", max_bytes >> 20);
+            }
             let rel = p.strip_prefix(root)?.to_string_lossy().into_owned();
             out.insert(rel, std::fs::read(&p)?);
         }
@@ -756,5 +784,26 @@ mod tests {
         std::fs::write(dir.path().join(".hidden"), b"no").unwrap();
         let (r, _, _) = drop_through_the_pipe(&dir.path().join(".hidden"), None);
         assert!(r.unwrap_err().to_string().contains("Hidden"));
+    }
+
+    #[test]
+    fn collect_refuses_output_past_byte_or_file_caps() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("a.bin"), vec![1u8; 64]).unwrap();
+        std::fs::write(dir.path().join("b.bin"), vec![2u8; 64]).unwrap();
+        let mut out = BTreeMap::new();
+        let (mut count, mut total) = (0usize, 0u64);
+        assert!(collect(dir.path(), dir.path(), &mut out, &mut count, &mut total, 10, 200).is_ok());
+        assert_eq!(out.len(), 2);
+
+        let mut out = BTreeMap::new();
+        let (mut count, mut total) = (0usize, 0u64);
+        let err = collect(dir.path(), dir.path(), &mut out, &mut count, &mut total, 10, 100).unwrap_err();
+        assert!(err.to_string().contains("exceed"), "{err}");
+
+        let mut out = BTreeMap::new();
+        let (mut count, mut total) = (0usize, 0u64);
+        let err = collect(dir.path(), dir.path(), &mut out, &mut count, &mut total, 1, 1024).unwrap_err();
+        assert!(err.to_string().contains("more than 1 files"), "{err}");
     }
 }

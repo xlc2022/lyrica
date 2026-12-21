@@ -7,13 +7,24 @@ import { answerError, bearer } from "./host.ts";
 /** The most texts one request carries. */
 export const EMBED_BATCH = 32;
 
+/** Maximum characters of the user's message kept in an embedding query (start + end, matching rerank's judgedMessage). */
+export const QUERY_EMBED_CHARS = 2000;
+const QUERY_START = 1000;
+
 /**
  * How a query is wrapped for a model trained with retrieval instructions
  * (Qwen3-Embedding, Harrier): the stored texts are embedded plain, the query
- * with the task. A model without instruction training reads it as text and
- * still embeds the question.
+ * with the task. Long messages keep their start and end so a question after
+ * pasted text still reaches the embedder without overflowing its context.
  */
-export const queryText = (text: string): string => `Instruct: Given a message in a conversation, retrieve the memories it is about\nQuery: ${text}`;
+export function queryText(text: string): string {
+  let body = text;
+  if (body.length > QUERY_EMBED_CHARS) {
+    const gap = "\n…\n";
+    body = `${body.slice(0, QUERY_START)}${gap}${body.slice(body.length - (QUERY_EMBED_CHARS - QUERY_START - gap.length))}`;
+  }
+  return `Instruct: Given a message in a conversation, retrieve the memories it is about\nQuery: ${body}`;
+}
 
 export interface EmbedTarget {
   fetch: typeof fetch;

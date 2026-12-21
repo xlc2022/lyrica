@@ -28,16 +28,16 @@ describe("image storage boundaries (principles 2 and 4)", () => {
     await expect(files.read("/workspace/images/big.png")).rejects.toThrow("an input image is at most 20 MB");
     expect((await files.read("/workspace/images/big.png", MAX_INPUT_IMAGE_BYTES)).input.bytes.length).toBe(big.length);
   });
-  it("saves exclusively inside the thread folder, strips metadata again and refuses an images symlink", () => {
+  it("saves exclusively inside the thread folder, strips metadata again and refuses an images symlink", async () => {
     const { root, home, files } = setup();
     const text = Buffer.alloc(18); text.writeUInt32BE(6); text.write("tEXt", 4); text.write("secret", 8);
     const dirty = Buffer.concat([png.subarray(0, 33), text, png.subarray(33)]);
-    const paths = files.save([{ ...cleanPng(png), bytes: dirty }]);
+    const paths = await files.save([{ ...cleanPng(png), bytes: dirty }]);
     expect(readFileSync(join(home, "threads", "web%2Fa", "images", paths[0]!.split("/").at(-1)!))).toEqual(png);
-    expect(files.save([cleanPng(png)])[0]).not.toBe(paths[0]);
+    expect((await files.save([cleanPng(png)]))[0]).not.toBe(paths[0]);
     rmSync(join(home, "threads", "web%2Fa", "images"), { recursive: true });
     symlinkSync(root, join(home, "threads", "web%2Fa", "images"));
-    expect(() => files.save([cleanPng(png)])).toThrow();
+    await expect(files.save([cleanPng(png)])).rejects.toThrow();
     expect(readdirSync(root)).toEqual(["home"]);
   });
   it("saves a clip under its own name with its poster as its thumbnail, and serves it as MP4 in byte ranges", async () => {
@@ -45,7 +45,7 @@ describe("image storage boundaries (principles 2 and 4)", () => {
     const text = Buffer.alloc(18); text.writeUInt32BE(6); text.write("tEXt", 4); text.write("secret", 8);
     const poster = { ...cleanPng(png), bytes: Buffer.concat([png.subarray(0, 33), text, png.subarray(33)]) };
     const clip = { bytes: mp4, type: "video/mp4" as const, width: 1280, height: 704, frames: 121, fps: 24, duration: 5.04, audio: false, poster };
-    const path = files.saveVideo(clip);
+    const path = await files.saveVideo(clip);
     const name = path.split("/").at(-1)!;
     expect(path).toMatch(/^\/workspace\/videos\/[0-9a-f-]{36}\.mp4$/);
     expect(readFileSync(join(home, "threads", "web%2Fa", "videos", name))).toEqual(mp4);
@@ -56,15 +56,15 @@ describe("image storage boundaries (principles 2 and 4)", () => {
     const part = files.content(path, { start: 4, end: 7 });
     expect(Buffer.concat(await part.stream.toArray())).toEqual(Buffer.from("ftyp"));
     expect(() => files.content(path, { start: mp4.length })).toThrow(RangeError);
-    expect(() => files.saveVideo({ ...clip, bytes: png })).toThrow(/MP4/);
+    await expect(files.saveVideo({ ...clip, bytes: png })).rejects.toThrow(/MP4/);
     expect(readdirSync(root)).toEqual(["home"]);
   });
-  it("sets rejected attempts aside with their thumbnails and records, brings a pick back, and deletes only made rejects", () => {
+  it("sets rejected attempts aside with their thumbnails and records, brings a pick back, and deletes only made rejects", async () => {
     const { root, home } = setup();
     const moves: [string, string][] = [], removed: string[] = [];
     const files = new ThreadImages(() => home, () => ["threads", "web%2Fa"], async () => ({ stream: Readable.from([png]), size: png.length }),
       () => {}, () => false, (from, to) => { moves.push([from, to]); }, paths => { removed.push(...paths); });
-    const [a, b] = files.save([cleanPng(png), cleanPng(png)]);
+    const [a, b] = await files.save([cleanPng(png), cleanPng(png)]);
     const dir = join(home, "threads", "web%2Fa"), name = (p: string) => p.split("/").at(-1)!;
     mkdirSync(join(dir, ".lyrica", "thumbs", "images"), { recursive: true });
     writeFileSync(join(dir, ".lyrica", "thumbs", "images", `${name(a!)}.png`), png);
@@ -94,11 +94,11 @@ describe("image storage boundaries (principles 2 and 4)", () => {
     expect(existsSync(join(dir, "images", "rejected"))).toBe(false);
     expect(files.clearRejected()).toEqual([]);
   });
-  it("saves a project chat's results in its shared folder, where the chat still shows them", () => {
+  it("saves a project chat's results in its shared folder, where the chat still shows them", async () => {
     const { home } = setup();
     const chat = new ThreadImages(() => home, () => ["threads", "p1"], async () => ({ stream: Readable.from([png]), size: png.length }),
       () => {}, () => true);
-    const [path] = chat.save([cleanPng(png)]);
+    const [path] = await chat.save([cleanPng(png)]);
     expect(path).toMatch(/^\/workspace\/shared\/images\/[0-9a-f-]{36}\.png$/);
     expect(readFileSync(join(home, "threads", "p1", "shared", "images", path!.split("/").at(-1)!))).toEqual(png);
     const shown = chat.content(path!); shown.stream.destroy();
@@ -109,9 +109,9 @@ describe("image storage boundaries (principles 2 and 4)", () => {
     const ada = await users.createUser("ada", "pw", profile("Ada"), { admin: true }); await users.authenticate("ada", "pw");
     const workspace = new Workspace(keyring, users, { excludePorts: [], threadTmp: "home" });
     const files = workspace.imageFiles({ userId: ada.id, pool: "private", threadId: "web/a" });
-    expect(() => files.save([cleanPng(png)])).toThrow(/not mounted/);
+    await expect(files.save([cleanPng(png)])).rejects.toThrow(/not mounted/);
     keyring.lockUser(ada.id);
-    expect(() => files.save([cleanPng(png)])).toThrow(/locked/);
+    await expect(files.save([cleanPng(png)])).rejects.toThrow(/locked/);
   });
 });
 
@@ -123,7 +123,7 @@ describe.skipIf(!fuse)("images in a real encrypted home", () => {
     const t = { userId: ada.id, pool: "private" as const, threadId: "web/a" };
     try {
       await workspace.mountHome(ada.id);
-      const [path] = workspace.imageFiles(t).save([cleanPng(png)]);
+      const [path] = await workspace.imageFiles(t).save([cleanPng(png)]);
       expect(readFileSync(join(workspace.threadDir(t), "images", path!.split("/").at(-1)!))).toEqual(png);
     } finally { await workspace.unmountHome(ada.id); }
     expect(readdirSync(workspace.homeDir(ada.id))).toEqual([]);
