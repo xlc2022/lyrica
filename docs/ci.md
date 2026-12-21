@@ -125,8 +125,10 @@ One runner runs one job at a time.
 - Main runs only its newest merge. A main run that still waits for a runner
   gives way to the next merge. A run that already started completes.
 - A first job, `changes`, reads the diff and runs only the jobs that the
-  diff touches. On main, it reads the diff from the last commit whose run
-  passed. Thus merges that gave way are included.
+  diff touches. On pull requests it also checks that every commit's author
+  and committer email is a noreply or bot address (no personal emails). On
+  main, it reads the diff from the last commit whose run passed. Thus merges
+  that gave way are included.
 - The other jobs show as skipped, which counts as passed.
 
 | Job | Runs for |
