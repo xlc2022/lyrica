@@ -2,7 +2,7 @@ import { createHash, randomBytes } from "node:crypto";
 import { mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { UserDb } from "../users.ts";
-import type { Pool } from "../types.ts";
+import type { Pool } from "../types/index.ts";
 
 // What the agent's write and edit calls did to files, so removing the turns that made
 // them can undo them. One row per call and file in user.db (paths and hashes,

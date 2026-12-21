@@ -1,3 +1,5 @@
+import type { AnswerSettings } from "../types/index.ts";
+export type { AnswerSettings } from "../types/index.ts";
 // Sampling: the settings saved per offering and sent with every
 // call to it. Unset values are never sent, so the server's own default applies.
 
@@ -14,25 +16,6 @@ export const DEFAULT_CONTEXT = 131_072;
  */
 export const replyCap = (contextWindow?: number, o: { local?: boolean; maxOutput?: number } = {}) =>
   Math.min(o.local || o.maxOutput ? 131_072 : 32_768, Math.floor((contextWindow || DEFAULT_CONTEXT) / 4), o.maxOutput ?? Infinity);
-
-/** Settings an offering answers with. */
-export interface AnswerSettings {
-  temperature?: number;
-  topP?: number;
-  topK?: number;
-  minP?: number;
-  repeatPenalty?: number;
-  presencePenalty?: number;
-  frequencyPenalty?: number;
-  /** The longest reply, in tokens. */
-  maxTokens?: number;
-  seed?: number;
-  stop?: string[];
-  /** A speech model's voice for each language, by language tag: { en: "af_heart", zh: "zf_xiaobei" }. */
-  voices?: Record<string, string>;
-  /** A speech model's speed, 0.25 to 4. */
-  speed?: number;
-}
 
 /** Where a value comes from: the shared offering's, or the user's own. Anything absent is the server's default. */
 export type SettingSource = "shared" | "yours";

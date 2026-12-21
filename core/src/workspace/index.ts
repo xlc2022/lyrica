@@ -12,7 +12,7 @@ import { join, posix } from "node:path";
 import { Locked, type Keyring } from "../keyring.ts";
 import { inOwnNetwork } from "../models/http.ts";
 import { tailnetName } from "../models/tailnet.ts";
-import type { Pool } from "../types.ts";
+import type { Pool } from "../types/index.ts";
 import type { Users } from "../users.ts";
 import { FileChanges, type NewChange } from "./changes.ts";
 import { cleanUploadName, PANEL_DIR, ThreadFiles, type FileEntry, type FolderCounts } from "./files.ts";
@@ -50,6 +50,8 @@ import { KeptOutput, LiveText, readSearch, searchTest, sortOutputs, type Command
 import { sandboxedTransport, type SshTransport } from "./transport.ts";
 import { OTHER, type CgroupMemory, type Cgroups } from "./cgroups.ts";
 import { foldOutput } from "./terminal.ts";
+import type { MachineProbe, OutputEvent } from "../types/index.ts";
+export type { MachineProbe, OutputEvent } from "../types/index.ts";
 
 export * from "./worktree.ts";
 export * from "./changes.ts";
@@ -183,10 +185,6 @@ export interface WorkspaceOptions {
   onJobs?: (t: { userId: string; pool: Pool; threadId: string }) => void;
 }
 
-/** A piece of a running command's output, for the open views: its id, the tool call, the bytes before it and the piece. */
-/** `at` and `to` are the bytes of the command's output before and after `data`; a gap before `at` was skipped. */
-export interface OutputEvent { id: string; call?: string; job?: true; at: number; to: number; data: string }
-
 
 /** A repository as one thread sees it: where it is cloned, and through which account. */
 export interface ThreadGitRepository extends ThreadRepository {
@@ -209,28 +207,6 @@ export interface McpServerInput { name: string; url?: string; token?: string; co
 
 /** A machine as one thread sees it: granted, of its pool, with its limit. */
 export interface ThreadMachine { name: string; kind: MachineKind; limit: MachineLimit; root: string | null; asUser?: boolean }
-
-/** What adding a machine needs before it is saved: the key the agent will use and what the machine showed. */
-export interface MachineProbe {
-  /** SSH: refers to the key pair kept in memory for this machine until it is added. */
-  draft?: string;
-  /** SSH: for the machine's keys file, `restrict`, from any address. */
-  keyLine?: string;
-  /** The setup steps to paste on the machine as a user with sudo (for Proxmox, as root on the node). */
-  setup: string;
-  /** NixOS: the rebuild that applies `setup`, a module for the configuration, then the fingerprint. */
-  rebuild?: string;
-  /** SSH on the agent's own account: sudo for everything, and sudo with a password, each a command to paste on its own (`machineSudo`). */
-  sudo?: { everything: string; password: string };
-  /** The host key the machine showed, or for Proxmox its certificate's, when it answered. */
-  fingerprint?: string;
-  /** Whether the agent's key was accepted. Always false for Proxmox: the token is tried only at Confirm, against the confirmed certificate. */
-  login: boolean;
-  /** Why the test failed, in plain words. */
-  problem?: string;
-  /** The address resolves outside the operator's LAN, loopback and tailnet. */
-  offNetwork: boolean;
-}
 
 const DRAFT_MS = 60 * 60_000;
 /** An upload that gets a random name instead of its own: the image types the web UI shows inline. */

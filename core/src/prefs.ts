@@ -3,7 +3,8 @@
 // shared or exported thread carries none of them (DESIGN.md, "Where things are").
 import { randomUUID } from "node:crypto";
 import type { UserDb } from "./users.ts";
-import type { Pool } from "./types.ts";
+import type { Pool, ThreadGroup } from "./types/index.ts";
+export type { ThreadGroup } from "./types/index.ts";
 
 export const PREFS_SCHEMA = `
 -- The user's own groups of threads, shown in the sidebar as folding sections.
@@ -22,7 +23,6 @@ CREATE TABLE IF NOT EXISTS thread_prefs (
 );
 `;
 
-export interface ThreadGroup { id: string; name: string }
 export interface ThreadPref { group?: string; unread: boolean }
 
 /** The user's shared user.db (Users.userDb; it must be unlocked). */

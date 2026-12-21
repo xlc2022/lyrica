@@ -4,6 +4,8 @@
 import type { PoolView } from "./store/memory.ts";
 import { projectSlug } from "./store/pool.ts";
 import { SHARED, WORKDIR } from "./workspace/sandbox.ts";
+import type { ThreadStep } from "./types/index.ts";
+export type { ThreadStep } from "./types/index.ts";
 
 /** What a parent's message to its child starts with, so the child's thread can show it as the agent's. Only lyricad writes it. */
 export const fromParent = (parentThreadId: string) => `[From t:${parentThreadId}]\n\n`;
@@ -162,9 +164,6 @@ export type ThreadState = "working" | "waiting" | "queued" | "held" | "idle" | "
 export interface ChildInfo { id: string; title?: string; status: ChildStatus; approval?: string; worktrees?: { branch: string; path: string }[]; state?: ThreadState; needsYou?: boolean; updatedAt: string; steps?: ThreadStep[];
   /** An idle thread's background commands, pull request checks and wake-ups, in words: what will wake it. */
   waitsOn?: string[] }
-
-/** One step of a thread's checklist (`threads steps`), which the person follows on its card: done, under way, or not started. */
-export interface ThreadStep { text: string; state: "done" | "doing" | "todo" }
 
 /** A checklist's length, and the characters a step keeps. */
 export const STEPS_LIMITS = { steps: 12, chars: 80 };
