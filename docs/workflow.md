@@ -21,7 +21,8 @@ Each pull request, from each project, obeys these rules:
 - **Description.** It says what changed and why, what is out of scope, each
   contract change that it needs, and which docs it updated (or why no doc
   needed an update). It gives the tokens that the change used, where the
-  tool reports them.
+  tool reports them (in Lyrica, `$LYRICA_TOKENS_USED` in the command that
+  opens it).
 - **Interface.** Use [the UX checklist](ux.md#10-the-checklist-for-a-pr-that-touches-the-interface)
   for implementation and review. Check the workflow on desktop and phone.
   List any controls moved or grouped and where to find them. Keep local
