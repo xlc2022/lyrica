@@ -7,7 +7,7 @@
 # every 5 minutes: with the address still there and bound, it does nothing;
 # otherwise it takes the interface's new private IPv4 address (or, with no
 # interface recorded, the one the default route uses), writes it to .env and
-# starts host-api again on it. An IPv6 LAN address is left as it is. Usage: lan.sh
+# starts host-api again on it, unless it was stopped. An IPv6 LAN address is left as it is. Usage: lan.sh
 set -euo pipefail
 cd "$(dirname "$0")"
 [[ -f .env ]] || exit 0
@@ -31,7 +31,10 @@ if ! here "$old"; then
   fi
 fi
 bound "$new" && exit 0
-docker inspect lyrica-host-host-api-1 >/dev/null 2>&1 || exit 0 # not installed, or removed: nothing to restart
+# Not installed, or stopped (by install.sh when it could reach the internet, or by hand): left so. One that Docker
+# couldn't start, since its address was gone, isn't running either, but has an error.
+state=$(docker inspect -f '{{.State.Running}}{{.State.Error}}' lyrica-host-host-api-1 2>/dev/null) || exit 0
+[[ $state != false ]] || exit 0
 if [[ $new != "$old" ]]; then
   echo "lan.sh: the LAN address moved from $old to $new"
   sed -i -e "s/^LAN_ADDRESS=.*/LAN_ADDRESS=$new/" -e "s/^LAN_BIND=.*/LAN_BIND=$new/" .env

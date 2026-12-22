@@ -2091,6 +2091,7 @@ seconds after boot and each 5 minutes.
   install.sh recorded (`LAN_INTERFACE` in `.env`). It writes the address to
   `.env` and starts host-api again on it.
 - It never uses a public address, and does not change an IPv6 LAN address.
+- It does not start a host-api that `install.sh` or the operator stopped.
 - A paired Lyrica that reaches the host by its old LAN address needs the
   new one below Edit → Addresses. One that reaches it through Tailscale
   does not.
