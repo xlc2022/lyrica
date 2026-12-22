@@ -50,8 +50,8 @@ function collect(d: Lyricad, user: User, show: Api.Display): Api.Notification[] 
   const o = s.memory.openOwnerView(user.id);
   try {
     const titleOf = (store: PoolStore, id: string) => store.getThread(id)?.title || "A new thread";
-    /** A thread the display shows: its pool is on, and it isn't hidden while Show hidden is off. */
-    const shownThread = (pool: Pool, id: string) => { const th = o[pool].getThread(id); return shownPool(pool) && !!th && (show.showHidden || !th.hidden); };
+    /** A thread the display shows: its pool is on, and neither it nor a thread it is under is hidden while Show hidden is off. */
+    const shownThread = (pool: Pool, id: string) => shownPool(pool) && !!o[pool].getThread(id) && (show.showHidden || !o[pool].isHidden(id));
     // Threads shared with the user: add to a pool, or decline. A private thread goes to Private only.
     for (const sh of s.shares.forUser(user.id)) {
       if (!shownPool(sh.pool)) continue;

@@ -76,7 +76,7 @@ or `…/panel/t/<pool>/<project-thread>/threads`. A project's threads list is
   menu** ("Sort: By date ▾") has the sorts By date (sections Today, Yesterday,
   Previous 7 days, Previous 30 days, Older), Last activity, Start date and Title, and a New group
   form under them, then the General, Private and Hidden checkboxes (Hidden's tooltip:
-  "Hidden threads are left out of the list and of search."), then All threads,
+  "Hidden threads are left out of the list and of search."; a hidden project or thread takes the threads under it along), then All threads,
   Only projects or No projects. The sort, the checkboxes and the projects
   choice are saved per user (`Display`). **Pinned projects** and **Pinned**
   come first under every sort, each by last activity. Then the user's
