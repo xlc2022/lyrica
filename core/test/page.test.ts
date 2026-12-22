@@ -112,6 +112,35 @@ fs.createReadStream(null, { fd: 3 }).on("data", (d) => {
   });
 });
 
+describe("a page that shows an alert", () => {
+  it("is answered and captured, with the alert's words in its console", () => {
+    const dir = mkdtempSync(join(tmpdir(), "lyrica-preview-"));
+    try {
+      // As Chromium does: nothing else is answered while the page's dialog is open.
+      const fake = join(dir, "fake.js");
+      writeFileSync(fake, `const { createReadStream, createWriteStream } = require("node:fs");
+const to = createWriteStream(null, { fd: 4 }), send = (m) => to.write(JSON.stringify(m) + "\\0");
+let buffer = "", open = false, held = [];
+const answer = (m) => {
+  if (m.method === "Page.handleJavaScriptDialog") { open = false; send({ id: m.id, result: {} }); send({ method: "Page.loadEventFired", params: {} }); return held.splice(0).forEach(answer); }
+  if (open) return held.push(m);
+  const result = m.method === "Target.createTarget" ? { targetId: "t" } : m.method === "Target.attachToTarget" ? { sessionId: "s" }
+    : m.method === "Runtime.evaluate" ? { result: { value: JSON.stringify({ title: "", canvases: [], text: 0 }) } } : m.method === "Page.captureScreenshot" ? { data: "PNG" } : {};
+  send({ id: m.id, result });
+  if (m.method === "Page.navigate") { open = true; send({ method: "Page.javascriptDialogOpening", params: { type: "alert", message: "Welcome" } }); }
+};
+createReadStream(null, { fd: 3 }).on("data", (d) => { buffer += d; let i; while ((i = buffer.indexOf("\\0")) >= 0) { const m = JSON.parse(buffer.slice(0, i)); buffer = buffer.slice(i + 1); answer(m); } });`);
+      const chrome = join(dir, "chromium");
+      writeFileSync(chrome, `#!/bin/sh\nexec "${process.execPath}" "${fake}"\n`);
+      chmodSync(chrome, 0o755);
+      const r = spawnSync(process.execPath, ["-e", PREVIEW_SCRIPT, "file:///page.html", "1280", "800", "0", "5000"], { env: { ...process.env, CHROME_PATH: chrome }, encoding: "utf8", timeout: 10_000 });
+      expect(JSON.parse(r.stdout.trim())).toMatchObject({ loaded: true, png: "PNG", console: [{ level: "alert", text: "Welcome" }] });
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});
+
 describe("checking a page", () => {
   it("lists loads from the network, network calls and local files, but not links or data", () => {
     const html = `<link rel="stylesheet" href="https://cdn.example.com/a.css"><script src="//unpkg.example/three.js"></script>
@@ -173,6 +202,42 @@ import { twice } from "./util.js"; window.parts = [THREE.REVISION, typeof OrbitC
     await expect(bundlePage("/workspace/p.html", page(`<script type="module">import "left-pad";</script>`)))
       .rejects.toThrow(/"left-pad" isn't a file or one of the offline libraries/);
     await expect(bundlePage("/workspace/p.html", page(`<script src="missing.js"></script>`))).rejects.toThrow(/no such file/);
+  });
+});
+
+describe("bundling what ordinary pages do", () => {
+  const bundle = (files: Record<string, string>) => bundlePage("/w/index.html", async (path) => {
+    if (path in files) return Buffer.from(files[path]!);
+    throw new Error("no such file");
+  });
+
+  it("takes a stylesheet's addresses as paths from the stylesheet, and leaves a reference into the page", async () => {
+    const { html } = await bundle({
+      "/w/index.html": `<link rel="stylesheet" href="css/main.css"><style>.b { background: url(img/bg.svg) }</style>`,
+      "/w/css/main.css": `@import "a.css"; .hero { background: url(img/bg.svg); fill: url(#grad) }`,
+      "/w/css/a.css": "body { margin: 0 }", "/w/css/img/bg.svg": "<svg id='css'/>", "/w/img/bg.svg": "<svg id='page'/>",
+    });
+    expect(html).toContain("margin:0");
+    expect(html).toContain("url(#grad)");
+    expect(html.match(/data:image\/svg\+xml/g)).toHaveLength(2);
+    expect(html).toContain("css");
+    expect(html).toContain("page");
+  });
+
+  it("runs a deferred script after the page is parsed, in the page's order", async () => {
+    const { html } = await bundle({
+      "/w/index.html": `<html><head><script defer src="one.js"></script><script src="now.js"></script><script src="two.js" defer></script></head><body><p id="a"></p></body></html>`,
+      "/w/one.js": "one('</body>')", "/w/two.js": "two()", "/w/now.js": "now()",
+    });
+    expect(html).toBe(`<html><head><script>now()</script></head><body><p id="a"></p><script defer>one('</body>')</script>\n<script defer>two()</script></body></html>`);
+  });
+
+  it("takes an import map's addresses from the page, whichever file imports the name", async () => {
+    const { inlined } = await bundle({
+      "/w/index.html": `<script type="importmap">{"imports":{"garden":"./vendor/garden.js"}}</script><script type="module" src="src/main.js"></script>`,
+      "/w/src/main.js": `import { grow } from "garden"; grow();`, "/w/vendor/garden.js": "export const grow = () => console.log(1);",
+    });
+    expect(inlined).toContain("/w/vendor/garden.js");
   });
 });
 

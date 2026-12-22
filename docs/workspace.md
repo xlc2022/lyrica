@@ -2201,7 +2201,9 @@ come from the user's Git accounts (DESIGN.md, "Updates and self-editing").
   into the thread's own folder in the home workspace (`repos/<name>`,
   mounted at `/workspace/repos`; a subagent uses its parent's, read-only
   unless it is an unnarrowed writer) or fetches
-  it, in the sandbox with that run's credential. A clone that fails is a
+  it, in the sandbox with that run's credential. A new clone is made beside its
+  folder and moved into place once it is whole (`CLONE_SCRIPT`), so one cut
+  short is started again next turn. A clone that fails is a
   line in the turn's `<workspace-notes>` message, not an error, in git's last words except
   a redirect loop, which says the host kept redirecting git. A clone stays when its
   repository leaves the thread, since it may hold unpushed work; it goes
@@ -3063,7 +3065,8 @@ script, PNG decoder or bundler:
   failed, so it can be reported. It takes a window size (1280×800 by
   default, 2048 at most each way), URL parameters and a wait after the
   load event (1 s; it captures anyway after 20 s). The agent gets the screenshot
-  as an image, the page's errors and console messages, the requests it
+  as an image, the page's errors and console messages, the words of an alert,
+  confirm or prompt (each answered yes, so the page goes on), the requests it
   blocked, its canvases, and pixel stats lyricad works out from the PNG
   itself (8-bit RGB or RGBA): the share of pixels that differ from the
   background (the commonest corner colour) and the five commonest colours.
@@ -3075,7 +3078,8 @@ script, PNG decoder or bundler:
   larger than the 64 KB a pipe holds. If Chromium stops before the
   screenshot, the preview fails with the end of what Chromium printed.
 - `bundle` makes one self-contained file (`<name>.single.html` beside the
-  page, or `out`): classic scripts are inlined as they are, module scripts
+  page, or `out`): classic scripts are inlined as they are (one with `defer`
+  at the end of the body, since only a script with a `src` waits), module scripts
   are bundled with their imports by esbuild (minified), stylesheets with
   their `@import`s and `url()`s, and images and media as data URLs. Bare
   names resolve through the page's import map, then the offline libraries.
