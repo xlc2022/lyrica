@@ -49,7 +49,7 @@ dashboard shows (host/PAIRING.md), then **Models** picks a model per task.
 
 ```
 <binary's folder>/
-  lyrica-local            the binary (or the AppImage, whose own folder counts)
+  lyrica-local            the binary (or the AppImage it runs from, whose own folder counts)
   .lyrica-local/          the sealed store
     store                 header: format, Argon2id salt and settings, the wrapped key
     state                 sealed: identity key, paired hosts, settings, chat and file index
@@ -72,7 +72,10 @@ dashboard shows (host/PAIRING.md), then **Models** picks a model per task.
   in the folder, deleting the originals by default and any folders that
   leaves empty) and copied out with **Export…** (a plain copy beside the
   binary). An import, a drop or an export whose name is taken gets `-2`
-  added, never replacing the file there. Import, Export and drops
+  added, never replacing the file there; a new name is picked and taken
+  in one step, so two jobs that end together never share one. What a
+  crash or a power cut left half written is removed at the next unlock.
+  Import, Export and drops
   run off the window's thread, one at a time, with a row at the foot
   of the sidebar that names the work and its item count; each file is
   sealed as it is read, so a drop holds one file's chunk in memory, not
@@ -108,7 +111,8 @@ dashboard shows (host/PAIRING.md), then **Models** picks a model per task.
 - **The store** (`.lyrica-local/` and its `chats/` and `files/`) is
   0700 and every file in it 0600, whatever the umask; a looser store is
   tightened when it opens. A plain copy from **Export…** is 0600.
-- **Lock** stops an import, export or drop at its next 64 KiB chunk (or
+- **Lock** and Quit stop a running reply as **Stop** does, keeping what it
+  wrote. Lock stops an import, export or drop at its next 64 KiB chunk (or
   1 MiB piece of an export) and waits for it, at most 2 s, before the key
   goes; if a slow read inside the helper blocks longer than 2 s, Lock
   proceeds without waiting further and the thread releases its handle once
@@ -124,7 +128,8 @@ dashboard shows (host/PAIRING.md), then **Models** picks a model per task.
   or home folder, so no outside Unix socket can be reached; no `/dev/tty`
   and a session of its own, so no terminal), with
   `/tmp/work` holding a copy of the files the command works on, Landlock
-  again (write only to `/tmp`), 120 s and 64 KiB of output at most.
+  again (write only to `/tmp`), 120 s and 64 KiB of output at most (of
+  longer output, the first and last 32 KiB).
   When the command ends, anything it left running is killed; **Stop**, Lock
   and Quit end a running command and all it started. Changed and new files
   (at most 10,000 files and 256 MiB total; files the command left as they
@@ -170,7 +175,7 @@ Lyrica Local"):
 
 | Route | For |
 |---|---|
-| `POST /pair/v1`, `DELETE /pair/v1` | Pairing and unpairing (a host that can't be told is unpaired here anyway, with a reminder to revoke it on its dashboard) |
+| `POST /pair/v1`, `DELETE /pair/v1` | Pairing and unpairing (a pairing cancelled while it ran is undone at its host; a host that can't be told is unpaired here anyway, with a reminder to revoke it on its dashboard) |
 | `GET /host/v1/status` | Name, state and version |
 | `GET /host/v1/models` | Models with their kind and capabilities. A matching `capabilities.ablate` enables the copy default and chat override; a chat model's `loras` are the adapters Thread settings offers; a `speak` model's `speak.voices` are Read aloud's voices. The chat header and task pickers use the host’s `displayName` when present. Search also matches the original ID, which stays in the tooltip and saved selection. |
 | `GET /host/v1/recipes?state=confirmed` | Image recipes |
@@ -234,8 +239,10 @@ PDF, HTML and clips are read on threads of their own (a clip's headers
 too), so a slow file doesn't hold the window; a reader that stops on an
 internal error shows "The viewer stopped on an internal error. Close the file and
 open it again." in place
-of the file. Pictures in chats, Markdown and the file lists are decrypted
-and decoded only when they come into sight; until then a chat's or
+of the file. A clip is drawn upright, by the quarter turn in its track's
+header. Pictures in chats, Markdown and the file lists are decrypted
+and decoded only when they come into sight, on threads of their own, one
+read at a time; until then a chat's or
 document's picture takes its space from the size in its header (an SVG has
 none there, so it loads with the page). They are kept for redraw up to
 256 MiB of estimated decoded CPU+VRAM memory (at most 64 pictures), the
