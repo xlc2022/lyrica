@@ -1061,6 +1061,7 @@ describe("renaming keeps links", () => {
 describe("the files a thread names", () => {
   it("finds bare paths, link targets relative to its folder and their decoded spelling, and nothing outside its folders", () => {
     expect(workspacePaths("Done: /workspace/videos/a.mp4. See ![x](images/my%20cat.png) and file:///shared/plan.md!").sort()).toEqual(
+    expect(link("[a]( <pics/a.png>) (pics/a.png)")).toBe("[a]( <pics/b.png>) (pics/a.png)");
       ["/shared/plan.md", "/workspace/images/my cat.png", "/workspace/images/my%20cat.png", "/workspace/videos/a.mp4"]);
     expect(workspacePaths("/home/ada/workspace/a.png [x](https://example.com/a.png) [y](../../etc/passwd) /workspace/../etc/passwd")).toEqual([]);
   });
