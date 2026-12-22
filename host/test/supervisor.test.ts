@@ -12,8 +12,8 @@ describe.skipIf(!python)("the vLLM supervisor", () => {
   it("starts a server per model on its GPUs, side by side, from the state file", async () => {
     const dir = mkdtempSync(join(tmpdir(), "lyrica-vllm-"));
     const fake = join(dir, "fake-vllm");
-    // Records its arguments and GPU, then waits to be stopped.
-    writeFileSync(fake, `#!/bin/sh\necho "$CUDA_VISIBLE_DEVICES $*" >> ${dir}/runs\nexec sleep 1000\n`);
+    // Records its arguments and GPUs (ROCR_VISIBLE_DEVICES stays unset: HIP would pick from what it leaves), then waits to be stopped.
+    writeFileSync(fake, `#!/bin/sh\necho "$CUDA_VISIBLE_DEVICES$ROCR_VISIBLE_DEVICES $*" >> ${dir}/runs\nexec sleep 1000\n`);
     chmodSync(fake, 0o755);
     const state = join(dir, "vllm.json");
     const write = (servers: object, generation = 0) => writeFileSync(state, JSON.stringify({ generation, servers }));

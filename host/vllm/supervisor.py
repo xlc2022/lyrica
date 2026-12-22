@@ -420,7 +420,8 @@ def start(spec):
     # Its lines as it prints them, not when a buffer fills or it exits.
     env["PYTHONUNBUFFERED"] = "1"
     gpus = ",".join(str(g) for g in spec["gpus"])
-    for var in ("CUDA_VISIBLE_DEVICES", "HIP_VISIBLE_DEVICES", "ROCR_VISIBLE_DEVICES"):
+    # Not ROCR_VISIBLE_DEVICES too: ROCr applies it first and numbers what is left from 0, and HIP then picks from those.
+    for var in ("CUDA_VISIBLE_DEVICES", "HIP_VISIBLE_DEVICES"):
         env[var] = gpus
     # A stretched model is served past its config's max_position_embeddings.
     if spec.get("ropeOverride"):
