@@ -739,12 +739,16 @@ export class Runtime {
     const body = withSampling(withEffort(rebuild(parsed), model), model);
     if (this.apiRunning >= this.apiSlots(model)) {
       const ok = await new Promise<boolean>((resolve) => {
-        const go = () => { clearTimeout(timer); resolve(true); };
-        const timer = setTimeout(() => {
+        const end = (ok: boolean) => { clearTimeout(timer); res.off("close", leave); resolve(ok); };
+        const go = () => end(true);
+        // It waited too long, or its client has gone.
+        const leave = () => {
           const i = this.apiWaiting.indexOf(go);
           if (i >= 0) this.apiWaiting.splice(i, 1);
-          resolve(false);
-        }, CHAT_WAIT_MS);
+          end(false);
+        };
+        const timer = setTimeout(leave, CHAT_WAIT_MS);
+        res.on("close", leave);
         this.apiWaiting.push(go);
       });
       if (!ok) throw new HostError(503, "busy", "API access is busy: every slot it may use is taken.");
@@ -781,6 +785,8 @@ export class Runtime {
     res.on("close", () => {
       if (!res.writableFinished) abort.abort();
     });
+    // It went away before this began to listen.
+    if (res.destroyed) abort.abort();
     await this.jobs.track(token, (job) => this.scheduler.run(model, o.external ? "chat" : this.priority(req), async (base) => {
       job.running();
       const raw = typeof body === "function" ? body(this.scheduler.asServed(model)) : body;
