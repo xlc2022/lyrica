@@ -414,7 +414,7 @@ they saved credentials.
 - The pool cannot be written without the key. Thus that skip is recorded
   after the key is back.
 - The key comes back at a login, or with saved credentials at start. A pool
-  whose last run started before its last sleep time missed that night. The
+  whose last run ended before its last sleep time missed that night. The
   miss is recorded as a `no-key` skip, also when a restart lost it, and the
   pool sleeps then (`Sleep.catchUp`).
 - A pool that never slept is not caught up.

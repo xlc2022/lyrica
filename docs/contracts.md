@@ -3177,7 +3177,7 @@ sleep.events                       // started, phase, finished: IDs only, never 
   `undoSleepRun` refuses a night that began more than 90 days ago. A
   `no-key` skip is recorded once the key is back, since the pool can't be
   written without it. `Sleep.catchUp(userId, sinceFor)` runs when the key comes
-  back: each pool whose last run began before `sinceFor(pool)` (that pool's
+  back: each pool whose last run ended before `sinceFor(pool)` (that pool's
   last sleep time in the user's zone) records the missed night as a `no-key`
   skip then and sleeps now; a pool in manual mode or with no runs is left alone.
 - `PUT …/sleep/:pool/focus` (`SleepFocusChange { text }`, empty clears)
