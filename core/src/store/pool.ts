@@ -675,10 +675,10 @@ export class PoolReader {
     return rows.reverse().map(toEntry);
   }
 
-  /** When the user last spoke in this pool, in any thread. */
+  /** When the user last spoke in this pool, in any thread: not sleep's instructions, a subagent's task or what lyricad wrote in their role (`isMarked`). */
   lastUserMessage(): Date | undefined {
     // Newest first by the index of the user's messages: stops at the first spoken one, where max() would read every row.
-    const row = this.db.prepare("SELECT created_at AS at FROM entries INDEXED BY entries_user_at WHERE role = 'user' AND unlogged = 0 AND text != '' AND text NOT LIKE '[Watching threads]%' AND text NOT LIKE '[Wake-up, set %' AND text NOT LIKE '[Routine, %' ORDER BY created_at DESC LIMIT 1").get() as { at: string } | undefined;
+    const row = this.db.prepare("SELECT created_at AS at FROM entries INDEXED BY entries_user_at WHERE role = 'user' AND unlogged = 0 AND text != '' AND text NOT LIKE '[From t:%' AND text NOT LIKE '[Watching threads]%' AND text NOT LIKE '[Wake-up, set %' AND text NOT LIKE '[Routine, %' AND EXISTS (SELECT 1 FROM threads t WHERE t.id = entries.thread AND t.interface != 'sleep' AND t.subagent = 0) ORDER BY created_at DESC LIMIT 1").get() as { at: string } | undefined;
     return row ? new Date(row.at) : undefined;
   }
 
