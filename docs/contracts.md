@@ -3635,7 +3635,7 @@ selfTest(): Promise<string | undefined>   // lyricad calls this at startup
   `dropOrigins`, `pruneOrigins(folder, dir, names)`, `forgetOrigins(threads,
   folders)`, `sweepOrigins(exists)`. `forgetThreads(threads)` and
   `sweepThreads(threads)` drop a gone thread's `thread_workspaces` and
-  `panel_files` rows. `Workspace.madeFiles(t, paths, since?)`
+  `panel_files` rows and the settings kept under its id. `Workspace.madeFiles(t, paths, since?)`
   and `madeDuring(t, since, until, found?)` record explicit writes and estimate command writes,
   respectively. Uploads (`saveUpload`, the panel's) and images have origins too;
   `fileOrigins(t, entries, dir?)` reads them for a listing, and a whole

@@ -252,7 +252,7 @@ export class SshTarget implements ExecutionTarget {
 /**
  * A command run in its own session, so stopping it ends everything it
  * started (docs/workspace.md, "Background commands"): `run` starts it with
- * setsid in the account's shell, keeps its process group's id in a file
+ * setsid in the account's shell (sh where that is fish or csh), keeps its process group's id in a file
  * named for this run while it runs and passes its exit code on; `kill` ends
  * that group and removes the file. A machine with no setsid runs the
  * command as before, and `kill` finds no file.
@@ -265,11 +265,13 @@ export class SshTarget implements ExecutionTarget {
 export function groupRun(command: string, ready?: string): { run: string; kill: string } {
   const file = `"\${TMPDIR:-/tmp}/lyrica-run-${randomBytes(8).toString("hex")}"`;
   const say = ready ? `printf '%s\\n' ${quote(ready)}` : "";
+  // The account's own shell, unless it is one that can't read the agent's commands.
+  const shell = 's="${SHELL:-/bin/sh}"; case "$s" in */fish|*/csh|*/tcsh) s=/bin/sh;; esac; ';
   return {
     run: ready
-      ? `if command -v setsid >/dev/null 2>&1; then setsid "\${SHELL:-/bin/sh}" -c ${quote(command)} <&0 & p=$!; exec 0<&-; ${say}; echo "$p" > ${file}; wait "$p"; r=$?; rm -f ${file}; exit "$r"; else ${say}; ${command}
+      ? `if command -v setsid >/dev/null 2>&1; then ${shell}setsid "$s" -c ${quote(command)} <&0 & p=$!; exec 0<&-; ${say}; echo "$p" > ${file}; wait "$p"; r=$?; rm -f ${file}; exit "$r"; else ${say}; ${command}
 fi`
-      : `if command -v setsid >/dev/null 2>&1; then setsid "\${SHELL:-/bin/sh}" -c ${quote(command)} <&0 & p=$!; echo "$p" > ${file}; wait "$p"; r=$?; rm -f ${file}; exit "$r"; else ${command}
+      : `if command -v setsid >/dev/null 2>&1; then ${shell}setsid "$s" -c ${quote(command)} <&0 & p=$!; echo "$p" > ${file}; wait "$p"; r=$?; rm -f ${file}; exit "$r"; else ${command}
 fi`,
     kill: `f=${file}; if [ -f "$f" ]; then kill -KILL -- "-$(cat "$f")" 2>/dev/null; rm -f "$f"; fi`,
   };

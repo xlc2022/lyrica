@@ -137,10 +137,20 @@ const PREFIXES = new Set(["if", "then", "else", "elif", "while", "until", "do", 
 export const LOADER = /^ld(?:64|-[\w.-]+)?\.so(?:\.\d+)*$/;
 /** Their flags that take the next word as a value (`sudo -u root`, `nice -n 5`, `timeout -s KILL`). */
 const VALUE_FLAGS: Record<string, string[]> = {
-  sudo: ["-u", "-g", "-h", "-p", "-C", "-U"], doas: ["-u", "-C"], nice: ["-n"], ionice: ["-c", "-n", "-p"], timeout: ["-s", "-k", "--signal", "--kill-after"],
-  xargs: ["-I", "-P", "-L", "-d", "-n", "-s", "-a"], env: ["-u", "-C", "-S"],
+  sudo: ["-u", "-g", "-h", "-p", "-C", "-U", "-D", "-R", "-T", "-r", "-t", "--user", "--group", "--host", "--prompt", "--close-from", "--other-user", "--chdir", "--chroot", "--command-timeout", "--role", "--type"],
+  doas: ["-u", "-C"], nice: ["-n", "--adjustment"], ionice: ["-c", "-n", "-p", "--class", "--classdata", "--pid"], timeout: ["-s", "-k", "--signal", "--kill-after"],
+  xargs: ["-I", "-P", "-L", "-d", "-n", "-s", "-a", "--max-procs", "--delimiter", "--max-args", "--max-chars", "--arg-file"], env: ["-u", "-C", "-S", "--unset", "--chdir", "--split-string"],
+  stdbuf: ["-i", "-o", "-e", "--input", "--output", "--error"], exec: ["-a"], time: ["-f", "-o", "--format", "--output"], chroot: ["--userspec", "--groups"],
   "ld.so": ["--library-path", "--preload", "--audit", "--argv0", "--inhibit-rpath", "--glibc-hwcaps-prepend", "--glibc-hwcaps-mask"],
 };
+/** Whether a wrapper's flag takes the next word: one of its VALUE_FLAGS, or a group of short ones ending in one (`sudo -iu root`; in `-uroot` the rest is the value). */
+function takesNext(wrapper: string, flag: string): boolean {
+  const values = VALUE_FLAGS[wrapper];
+  if (!values) return false;
+  if (flag.startsWith("--")) return values.includes(flag);
+  const at = [...flag].findIndex((c, i) => i > 0 && values.includes(`-${c}`));
+  return at > 0 && at === flag.length - 1;
+}
 /** Shells whose `-c` argument is a command line; rules.ts shares this list. */
 export const SHELLS = new Set(["sh", "bash", "rbash", "dash", "ash", "zsh", "ksh", "mksh", "oksh", "pdksh", "yash", "posh", "csh", "tcsh", "fish"]);
 
@@ -233,7 +243,7 @@ export function knownValues(command: string): Map<string, string> {
   const rest = command.replace(/\$\{[A-Za-z_][A-Za-z0-9_]*\}/g, "").replace(/(?<!\d)\d*>&\d+|&>>?/g, "");
   if (/[|&(){}`'\\#]|<</.test(rest)) return values;
   const parsed = parse(command);
-  if (parsed.some((words) => words.some((w) => KEYWORDS.has(w) || SHELLS.has(posix.basename(w)) || ["-exec", "-execdir", "-ok"].includes(w)))) return values;
+  if (parsed.some((words) => words.some((w) => KEYWORDS.has(w) || SHELLS.has(posix.basename(w)) || FIND_RUNS.has(w)))) return values;
   // Where each name stands but as `$NAME` or `${NAME}`, or -1 when it does more than once: read in one pass, not one for each assignment.
   const uses = new Map<string, number>();
   for (const m of command.matchAll(/(?<![A-Za-z0-9_$]|\$\{)[A-Za-z_][A-Za-z0-9_]*/g)) uses.set(m[0], uses.has(m[0]) ? -1 : m.index);
@@ -247,6 +257,9 @@ export function knownValues(command: string): Map<string, string> {
   }
   return values;
 }
+
+/** find's options that run a command. */
+const FIND_RUNS = new Set(["-exec", "-execdir", "-ok", "-okdir"]);
 
 /** Programs whose input is plainly not shell: a here-document only they read is data or their own code, not commands. */
 const READS_INPUT = /^(?:python[\d.]*|node|perl|ruby|jq|cat|tee)$/;
@@ -398,14 +411,20 @@ function scan(command: string, out: string[][], depth: number, { from = 0, sub =
     if (!words.length) return;
     const current = words; words = [];
     out.push(current);
-    const shell = current.findIndex(w => SHELLS.has(posix.basename(w)));
-    if (shell >= 0) {
-      const { lines, sure } = shellLines(current.slice(shell));
+    const shellAt = (words: string[]) => words.findIndex(w => SHELLS.has(posix.basename(w)));
+    const readShell = (words: string[]) => {
+      const { lines, sure } = shellLines(words);
       for (const line of lines) if (scan(line, out, depth + 1).flawed && sure) flawed = true;
-    }
-    for (let i = 0; i < current.length; i++) if (["-exec", "-execdir", "-ok"].includes(current[i]!)) {
-      const nested = current.slice(i + 1);
+    };
+    const first = shellAt(current);
+    if (first >= 0) readShell(current.slice(first));
+    // Each command find runs goes up to the next one, so a line of many is read once; the first shell was read above.
+    const runs = current.flatMap((w, i) => FIND_RUNS.has(w) ? [i + 1] : []);
+    for (const [n, at] of runs.entries()) {
+      const nested = current.slice(at, runs[n + 1] === undefined ? undefined : runs[n + 1]! - 1);
       if (nested.length) out.push(nested);
+      const shell = shellAt(nested);
+      if (shell >= 0 && at + shell !== first) readShell(nested.slice(shell));
     }
   };
   const cut = (at: number) => { if (!params) { segments?.push([start, at, at]); start = at + 1; } };
@@ -448,6 +467,8 @@ function scan(command: string, out: string[][], depth: number, { from = 0, sub =
         if (inner.end >= command.length) { word += "$substitution"; flush(); segments?.push([start, command.length, command.length]); return { ...inner, flawed: true }; }
         word += "$substitution"; i = inner.end; continue;
       }
+      // `$"rm"` is a translated string: the same as `"rm"`.
+      if (next === '"' && !quote) continue;
       // `${NAME}` is one word, not a group; any other unquoted `${…}` splits as its text does.
       const named = matchAt(NAMED, command, i);
       if (named) { word += named; i += named.length - 1; continue; }
@@ -570,12 +591,14 @@ export function segments(command: string): Segment[] {
 /** A simple command without its wrappers (`sudo -u root`, `env X=1`, `timeout 5`), its program's path dropped. */
 export function unwrapped(parsed: string[]): string[] {
   const words = [...parsed];
-  let wrapper = "";
+  let wrapper = "", root = false;
   while (words.length) {
     const w = words[0]!;
+    // chroot's first plain word is the folder it moves to, not the program.
+    if (root && !w.startsWith("-")) { root = false; words.shift(); continue; }
     const name = LOADER.test(posix.basename(w)) ? "ld.so" : posix.basename(w);
-    if (PREFIXES.has(name)) { wrapper = name; words.shift(); continue; }
-    if (w.startsWith("-")) { words.shift(); if (VALUE_FLAGS[wrapper]?.includes(w)) words.shift(); continue; }
+    if (PREFIXES.has(name)) { wrapper = name; root = name === "chroot"; words.shift(); continue; }
+    if (w.startsWith("-")) { words.shift(); if (takesNext(wrapper, w)) words.shift(); continue; }
     if (/^[A-Za-z_][A-Za-z0-9_]*=/.test(w) || (wrapper === "timeout" && /^\d/.test(w))) { words.shift(); continue; }
     break;
   }

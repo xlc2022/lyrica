@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { cutOutput, JOB_LIMITS, jobNotice, Jobs, machineReady, NOTICE_LIMITS, sleepWait, type ExecutionTarget, type JobInfo } from "../src/index.ts";
+import { secretMasks } from "../src/workspace/jobs.ts";
 import { capOutput } from "../src/workspace/ops.ts";
 
 const thread = { userId: "u1", pool: "general", threadId: "t1" };
@@ -85,6 +86,17 @@ describe("Jobs", () => {
     expect(ended[0]).toBe("using [secret]\njoined\n");
     expect(saved[0]!.toString()).toBe("using [secret]\njoined\n");
     expect(wiped && input.every((b) => b === 0)).toBe(true);
+  });
+
+  it("keeps nothing that comes in after a run given a secret is stopped, since nothing masks it by then", async () => {
+    const jobs = new Jobs();
+    const { target, running } = fakeTarget();
+    jobs.start(thread, "sandbox", target, "slow-login", "/workspace", undefined, { mask: secretMasks(Buffer.from("hunter2-secret")) });
+    await tick();
+    running.get("slow-login")!.onData(Buffer.from("before hunter2-secret then"));
+    jobs.stop(thread, "j1");
+    running.get("slow-login")!.onData(Buffer.from(" after hunter2-secret end"));
+    expect(jobs.output(thread, "j1")!.output).toBe("before [secret] then");
   });
 
   it("keeps a long job's whole output, in the sandbox and on a machine, not the cut a call's result gets", async () => {

@@ -7,7 +7,7 @@ import { fileURLToPath } from "node:url";
 import ssh2 from "ssh2";
 import { afterAll, afterEach, describe, expect, it, vi } from "vitest";
 import { testMcpServer } from "./mcp-server.ts";
-import { gitEnv, hostAddresses, keepResult, noReplyEmail, MCP_RESULT_BYTES, generateSshKey, helperSandbox, nftRules, resolveAddresses, Sandbox, sandboxedTransport, SshTarget, subnetOf, pathRewriter, workspacePaths, Users, Workspace, type HelperSandbox, type MachineConfig, type SandboxSpec } from "../src/index.ts";
+import { type Db, gitEnv, hostAddresses, keepResult, noReplyEmail, MCP_RESULT_BYTES, generateSshKey, helperSandbox, nftRules, resolveAddresses, Sandbox, sandboxedTransport, SshTarget, subnetOf, pathRewriter, workspacePaths, Users, Workspace, type HelperSandbox, type MachineConfig, type SandboxSpec } from "../src/index.ts";
 import { freshKeyring, profile } from "./helpers.ts";
 import { typeByName } from "../src/workspace/files.ts";
 import { looksLikeText } from "../src/workspace/ops.ts";
@@ -745,8 +745,15 @@ describe("modes and switches", () => {
     settings.setThread("task", "general", { mode: "bypass" });
     settings.setBypassAllowed(false);
     expect(settings.effective("task").mode).toBe("auto");
+    settings.setThreadWork("sub", { worktrees: [{ repo: "/srv/garden", path: "/srv/garden-sub", branch: "sub", base: "main" }] } as never);
     settings.forgetThreads(["task"]);
     expect(settings.ownMode("task")).toBe(false);
+    // Nothing that names a forgotten thread stays, a record an earlier forget left included.
+    const { db } = settings as unknown as { db: Db };
+    db.prepare("INSERT INTO settings (key, value) VALUES ('workspace.narrowed.gone', '1')").run();
+    settings.forgetThreads(["sub"]);
+    settings.sweepThreads(() => () => false);
+    expect(db.prepare("SELECT key FROM settings WHERE key LIKE '%.sub' OR key LIKE '%.gone'").all()).toEqual([]);
   });
 });
 
@@ -1054,6 +1061,7 @@ describe("renaming keeps links", () => {
     expect(rewrite("/workspace/pics/a.png /workspace/pics2/a.png /home/ada/workspace/pics /workspace/my cat.pngs")).toBe(
       "/workspace/photos/a.png /workspace/pics2/a.png /home/ada/workspace/pics /workspace/my cat.pngs");
     const link = pathRewriter([{ from: "pics/a.png", to: "pics/b.png", link: true }]);
+    expect(link("[a]( <pics/a.png>) (pics/a.png)")).toBe("[a]( <pics/b.png>) (pics/a.png)");
     expect(link("[a](pics/a.png) and pics/a.png and [a](pics/a.png#top)")).toBe("[a](pics/b.png) and pics/a.png and [a](pics/b.png#top)");
   });
 });
@@ -1120,6 +1128,13 @@ describe("which thread wrote a file", () => {
     workspace.madeFiles(project, ["/workspace/a_b/x.txt", "/workspace/aXb/x.txt"]);
     settings.dropOrigins("web/project", ["a_b"]);
     expect([...settings.origins("web/project", ["a_b/x.txt", "aXb/x.txt"]).keys()]).toEqual(["aXb/x.txt"]);
+
+    // An emoji's length, and a folder that differs only in case.
+    workspace.madeFiles(project, ["/workspace/📁 pics/a.txt", "/workspace/docs/a.txt", "/workspace/Docs/b.txt"]);
+    settings.moveOrigins("web/project", "📁 pics", "pics");
+    settings.moveOrigins("web/project", "docs", "old");
+    expect([...settings.origins("web/project", ["pics/a.txt", "old/a.txt", "old/b.txt", "Docs/b.txt"]).keys()]).toEqual(["pics/a.txt", "old/a.txt", "Docs/b.txt"]);
+    settings.dropOrigins("web/project", ["pics", "old", "Docs"]);
 
     // A whole listing drops what is gone from that folder, and nothing deeper or elsewhere.
     workspace.madeFiles(project, ["/workspace/shared/old.md"]);

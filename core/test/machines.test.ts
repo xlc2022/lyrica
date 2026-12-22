@@ -303,6 +303,10 @@ describe("machines", () => {
     await run();
     expect(settings.machine("vault")!.state?.kind).toBe("online");
     expect(fake.connects).toEqual(["127.0.0.1", "192.0.2.7"]);
+    // Another address outside is another machine: it is asked about too.
+    workspace.updateMachine(thread("p").userId, "vault", { address: "lyrica@192.0.2.8" });
+    await expect(run()).rejects.toThrow(/192.0.2.8 now resolves outside your network/);
+    workspace.confirmOffNetwork(thread("p").userId, "vault");
     // Back on network clears it, so leaving again asks again.
     workspace.updateMachine(thread("p").userId, "vault", { address: "lyrica@10.0.0.9" });
     await run();
@@ -322,7 +326,7 @@ describe("machines", () => {
     await workspace.targetFor(thread("g"), "nas").ops().bash.exec("uptime", "/", { onData: () => {} });
     // In its own session (groupRun), so a stop takes what it started; a machine with no setsid runs it as written.
     expect(fake.commands).toHaveLength(1);
-    expect(fake.commands[0]).toMatch(/^export PATH="\$PATH:\/usr\/sbin:\/sbin" && cd '\/home\/lyrica' && if command -v setsid .* setsid "\$\{SHELL:-\/bin\/sh\}" -c 'uptime' <&0 & .* else uptime\nfi$/s);
+    expect(fake.commands[0]).toMatch(/^export PATH="\$PATH:\/usr\/sbin:\/sbin" && cd '\/home\/lyrica' && if command -v setsid .* setsid "\$s" -c 'uptime' <&0 & .* else uptime\nfi$/s);
     expect(settings.machine("nas")!.state?.kind).toBe("online");
   });
 
@@ -396,6 +400,11 @@ describe("machines", () => {
 });
 
 describe("suspect commands", () => {
+  it("are found past chroot's folder, a wrapper's options, find's later commands and a translated string", () => {
+    for (const c of ["chroot /mnt/gentoo rm -rf /var/x", "sudo --user deploy rm -rf /srv/x", "sudo -iu deploy rm -rf /srv/x", "sudo -uroot rm -rf /srv/x", "find . -okdir rm -rf {} +",
+      "find . -exec ls {} \\; -exec sh -c 'rm -rf x' \\;", '$"rm" -rf /srv/x']) expect(suspectCommand(c), c).toMatch(/^This deletes a folder/);
+    for (const c of ["chroot /mnt/rm ls -r", "sudo -u rm ls -r"]) expect(suspectCommand(c), c).toBeUndefined();
+  });
   it("name the folders where git is about to throw work away", () => {
     expect(discardingGit("git reset --hard origin/main")).toEqual(["."]);
     expect(discardingGit("git fetch && git checkout -- . && git clean -fd")).toEqual(["."]);

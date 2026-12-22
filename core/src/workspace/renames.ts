@@ -18,9 +18,17 @@ const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\/]/g, "\\$&");
  * `/`, or trailing punctuation: `/workspace/a.png.` is the file, `/workspace/a.png.bak` another one.
  */
 function pattern(r: Respelling): RegExp {
-  const before = r.link ? String.raw`(?<=\]\(\s*<?)` : String.raw`(?:(?<=file:\/\/)|(?<![\w.~/:%-]))`;
+  // What stands before a link's target is checked by `linkTarget`: a lookbehind would read a long run of spaces again from each of them.
+  const before = r.link ? "" : String.raw`(?:(?<=file:\/\/)|(?<![\w.~/:%-]))`;
   const after = String.raw`(?=$|[/${END}]|[:.!?]+(?:$|[${END}])${r.link ? String.raw`|[#?>]` : ""})`;
   return new RegExp(before + escape(r.from) + after, "g");
+}
+
+/** Whether a markdown link's target starts at `at`: after `](`, any blanks and a `<`. */
+function linkTarget(text: string, at: number): boolean {
+  if (text[at - 1] === "<") at--;
+  while (at > 0 && /\s/.test(text[at - 1]!)) at--;
+  return text.startsWith("](", at - 2);
 }
 
 /** Each respelling, with its percent-encoded twin when that differs (a markdown link to `My%20photo.png`). */
@@ -38,11 +46,11 @@ function withEncoded(swaps: Respelling[]): Respelling[] {
 
 /** A rewriter for these respellings; the identity when there are none. */
 export function pathRewriter(swaps: Respelling[]): (text: string) => string {
-  const all = withEncoded(swaps).map((s) => ({ re: pattern(s), to: s.to, from: s.from }));
+  const all = withEncoded(swaps).map((s) => ({ re: pattern(s), to: s.to, from: s.from, link: s.link }));
   if (!all.length) return (text) => text;
   return (text) => {
     let out = text;
-    for (const s of all) if (out.includes(s.from)) out = out.replace(s.re, () => s.to);
+    for (const s of all) if (out.includes(s.from)) out = out.replace(s.re, (found: string, at: number, whole: string) => (s.link && !linkTarget(whole, at) ? found : s.to));
     return out;
   };
 }
@@ -60,7 +68,9 @@ const LINK_TARGET = new RegExp(String.raw`\]\(\s*<?([^${END}#?>]+)`, "g");
 export function workspacePaths(text: string): string[] {
   const out = new Set<string>();
   const add = (raw: string) => {
-    const clean = raw.replace(/[:.!?]+$/, "");
+    let end = raw.length;
+    while (end > 0 && /[:.!?]/.test(raw[end - 1]!)) end--;
+    const clean = raw.slice(0, end);
     for (const p of [clean, decoded(clean)]) {
       const n = posix.normalize(p);
       if (n.startsWith("/workspace/") || n.startsWith("/shared/")) out.add(n);

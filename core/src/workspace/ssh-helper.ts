@@ -38,6 +38,10 @@ function connect(head: Frame["head"]): void {
     port: Number(head.port),
     username: String(head.username),
     readyTimeout: 10_000,
+    // A machine that sleeps or loses its network never closes the connection: after two minutes with no answer it is
+    // ended here, so what waits on it (a read, an edit) fails and the next call connects afresh.
+    keepaliveInterval: 30_000,
+    keepaliveCountMax: 4,
     agent: undefined,
     hostVerifier: (hostKey: Buffer, verify: (ok: boolean) => void) => {
       // Strict key exchange (the Terrapin fix) is required, not just preferred: checked

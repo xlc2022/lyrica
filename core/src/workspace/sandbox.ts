@@ -683,15 +683,22 @@ export class Sandbox implements ExecutionTarget {
     }
     // Into the thread's cgroup first, so everything the command starts is charged there (cgroups.ts).
     if (this.spec.cgroup) cmd = joinCgroup(this.spec.cgroup, cmd);
-    const child = spawn(cmd[0]!, cmd.slice(1), {
-      // LYRICA_SANDBOX tells a command it is in here, as the sandbox tests check before nesting one.
-      env: own,
-      stdio: ["pipe", "pipe", "pipe", ...fds, ...data.map(() => "pipe" as const), ...(envFd === undefined ? [] : ["pipe"] as const), ...(networked ? ["pipe", "pipe"] as const : [])],
-    });
+    let child: ChildProcess;
+    try {
+      child = spawn(cmd[0]!, cmd.slice(1), {
+        // LYRICA_SANDBOX tells a command it is in here, as the sandbox tests check before nesting one.
+        env: own,
+        stdio: ["pipe", "pipe", "pipe", ...fds, ...data.map(() => "pipe" as const), ...(envFd === undefined ? [] : ["pipe"] as const), ...(networked ? ["pipe", "pipe"] as const : [])],
+      });
+    } catch (err) {
+      // Linux takes at most 128 KB in one argument.
+      throw (err as NodeJS.ErrnoException).code === "E2BIG" ? new Error("this command is too long to start: it can be at most 128 KB. Write its text to a file with write and use the file in the command") : err;
+    } finally {
+      for (const fd of fds) closeSync(fd);
+    }
     child.on("error", () => {}); // reported to the caller's own listener; never an uncaught error
     if (relay) child.on("close", () => relay.close());
     this.counted(child, nix && !nix.seeding ? nix.dir : undefined);
-    for (const fd of fds) closeSync(fd);
     data.forEach(([, text], i) => {
       const pipe = child.stdio[3 + fds.length + i] as Writable;
       pipe.on("error", () => {}); // if bwrap never starts, the spawn error is what's reported
