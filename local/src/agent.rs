@@ -396,7 +396,15 @@ pub fn messages(
         }
     };
     let mut from_tools: Vec<Value> = Vec::new();
+    // The calls of the last answer that no result follows yet.
+    let mut owed: Vec<Value> = Vec::new();
     for (n, r) in records.iter().enumerate() {
+        if r.role() == "tool" {
+            owed.retain(|id| *id != r.msg["tool_call_id"]);
+        } else {
+            // Stop, a crash or Lock ended the turn while a tool ran: a call without a result is refused by strict templates.
+            out.extend(owed.drain(..).map(|id| json!({ "role": "tool", "tool_call_id": id, "content": "Stopped." })));
+        }
         if r.role() != "tool" && !from_tools.is_empty() {
             out.push(json!({ "role": "user", "content": std::mem::take(&mut from_tools) }));
         }
@@ -420,6 +428,7 @@ pub fn messages(
         {
             o.remove("tool_calls");
         }
+        owed.extend(m["tool_calls"].as_array().into_iter().flatten().map(|c| c["id"].clone()));
         out.push(m);
     }
     if !from_tools.is_empty() {
@@ -700,6 +709,18 @@ mod tests {
         store.write_file("a.png", b"new").unwrap();
         let m = messages(&store, "", &records, true, &mut cache);
         assert_eq!(m[3]["content"][1]["image_url"]["url"], "data:image/png;base64,bmV3");
+        // A turn that ended while its tools ran: the calls without a result get one.
+        let mut cut = records[..1].to_vec();
+        cut.push(Record {
+            msg: json!({ "role": "assistant", "content": "", "tool_calls": [{ "id": "c1" }, { "id": "c2" }] }),
+            images: vec![],
+            thinking: None,
+            stopped: false,
+        });
+        cut.extend([records[2].clone(), Record::user("go on", vec![])]);
+        let sent = messages(&store, "", &cut, false, &mut Default::default());
+        let ids: Vec<_> = sent.iter().filter(|m| m["role"] == "tool").map(|m| m["tool_call_id"].as_str().unwrap()).collect();
+        assert_eq!((ids, sent[4]["role"].as_str()), (vec!["c1", "c2"], Some("user")));
         // A model that doesn't see gets text only.
         let m = messages(&store, "", &records, false, &mut cache);
         assert_eq!(m.len(), 3);

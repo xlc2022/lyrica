@@ -443,7 +443,12 @@ pub fn ui(s: &mut Session, rt: &tokio::runtime::Runtime, waker: &Waker, ui: &mut
     let v = s.chats.entry(id.to_string()).or_default();
     if !v.loaded {
         match s.store.vault.read_chat::<Record>(id) {
-            Ok(r) => v.records = r,
+            Ok(r) => {
+                v.records = r;
+                if s.store.vault.cut_short(id).unwrap_or(false) {
+                    v.error = Some("The end of this chat wasn't saved whole and is left out. Sending a message will remove it.".into());
+                }
+            }
             Err(e) => v.error = Some(e.to_string()),
         }
         v.loaded = true;

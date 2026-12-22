@@ -84,7 +84,9 @@ dashboard shows (host/PAIRING.md), then **Models** picks a model per task.
 - **Chats** append without reading the chat back: adding a record reads
   only the record headers to count them, so a long chat doesn't slow each
   message. A record a full disk, a crash or a power cut left unfinished is
-  dropped, and the rest of the chat opens as before. The window lays out
+  dropped, and the rest of the chat opens as before; the chat says "The
+  end of this chat wasn't saved whole and is left out. Sending a message
+  will remove it." The window lays out
   only the messages in sight, keeping each one's last height for the
   rest; the Files list is rebuilt only when the
   store changes. **Settings → Models → System prompt** is saved when the
