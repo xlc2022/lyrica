@@ -1798,7 +1798,8 @@ interface ContextMeter { report(): ContextInfo | undefined; contextLines(): stri
     list for that call (docs/models.md, "A model asked for by name"). The
     field's description lists the models on the thread's image lists
     (`Models.imageModels`), and a name that matches none, or a model of exactly that name that can't do
-    the action (`<model> can't <action> here: <reason>.`), fails before any call.
+    the action (`<model> can't <action> here: <reason>.`), fails before any call. Video, animate, motion,
+    edit_video and extend refuse a `model`: the Videos list picks theirs.
     Every action that makes or upscales takes an optional `host`, a host the user named:
     `Models.modelsOnHost` keeps the named models on it (or, with no model named, that host's listed models)
     and tries them first, so a recipe on several hosts runs on the one asked for; a host that matches none, a
