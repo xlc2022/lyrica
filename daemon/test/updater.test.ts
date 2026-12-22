@@ -285,6 +285,21 @@ describe("lyrica-update", () => {
     expect(w.json("state.json")).toMatchObject({ state: "failed", error: "stopped unexpectedly", tag: "update/a", steps: [{ step: "fetching" }, { step: "building", failed: true }] });
   });
 
+  it("offers a rollback only to releases that ran: one that failed its smoke test isn't kept, and its folder goes with the next update", async () => {
+    const w = await world();
+    const a = w.release("a", S(1, 1, 1), S(1, 1, 1));
+    await w.run("lyrica-update", "--tag", "update/a");
+    const b = w.release("b", S(1, 1, 1), S(1, 1, 1));
+    w.env.LYRICA_UPDATE_SMOKE = "false";
+    expect((await w.run("lyrica-update", "--tag", "update/b")).err).toContain("failed: smoke test");
+    expect(w.json("releases.json").releases.map((r: { commit: string }) => r.commit)).toEqual([a]);
+    expect((await w.run("lyrica-rollback", "--yes", b)).err).toContain("no single kept release");
+    w.env.LYRICA_UPDATE_SMOKE = "true";
+    const c = w.release("c", S(1, 1, 1), S(1, 1, 1));
+    await w.run("lyrica-update", "--tag", "update/c");
+    expect(readdirSync(join(w.prefix, "releases")).sort()).toEqual([a, c].sort());
+  });
+
   it("takes a request lyricad wrote, and refuses a request that is a link", async () => {
     const w = await world();
     const a = w.release("a", S(1, 1, 1), S(1, 1, 1));
@@ -345,6 +360,26 @@ describe("lyrica-update --resume", () => {
     expect(w.json("state.json")).toMatchObject({ state: "idle" });
     expect(w.json("state.json").lastRollback).toBeUndefined();
     expect(w.current()).toBe(b);
+  });
+
+  it("fails the step a power loss cut off, so updates and rollbacks are taken again, and starts lyricad it had stopped", async () => {
+    const w = await world();
+    const a = w.release("a", S(1, 1, 1), S(1, 1, 1));
+    // The whole updater gone at once, with no trap to run.
+    writeFileSync(join(w.fake, "build"), "#!/usr/bin/env bash\nkill -KILL $PPID\n");
+    await w.run("lyrica-update", "--tag", "update/a");
+    expect(w.json("state.json")).toMatchObject({ state: "building" });
+    expect((await w.run("lyrica-update", "--resume")).code).toBe(0);
+    expect(w.json("state.json")).toMatchObject({ state: "failed", error: "stopped unexpectedly", tag: "update/a", commit: a });
+
+    // Between the stop and the switch: the old release runs again. A rollback by hand is left to finish.
+    writeFileSync(join(w.update, "state.json"), JSON.stringify({ state: "switching", since: "2026-10-12T00:00:00Z", tag: "update/a", commit: a }));
+    writeFileSync(join(w.fake, "lyricad"), "inactive\n");
+    execFileSync("flock", [join(w.update, "rollback.lock"), join(UPDATER, "lyrica-update"), "--resume"], { env: w.env });
+    expect(w.json("state.json")).toMatchObject({ state: "switching" });
+    await w.run("lyrica-update", "--resume");
+    expect(w.json("state.json")).toMatchObject({ state: "failed", error: "stopped unexpectedly" });
+    expect(readFileSync(join(w.fake, "lyricad"), "utf8")).toBe("active\n");
   });
 
   it("resumes it before taking a request", async () => {
@@ -420,6 +455,82 @@ describe("lyrica-rollback", () => {
     const r = await w.run("lyrica-rollback", "--yes", a);
     expect(r.err).toContain(`can't read the databases and no kept snapshot is old enough; the oldest release it can go back to is ${b.slice(0, 12)}`);
     expect(w.current()).toBe(b);
+  });
+
+  const mv = execFileSync("bash", ["-c", "command -v mv"]).toString().trim();
+  /** b runs with databases a can't read, and something written since. */
+  const contracted = async () => {
+    const w = await world();
+    const a = w.release("a", S(1, 1, 1), S(1, 1, 1));
+    await w.run("lyrica-update", "--tag", "update/a");
+    const b = w.release("b", S(2, 1, 1), S(2, 1, 1));
+    await w.run("lyrica-update", "--tag", "update/b");
+    writeFileSync(join(w.state, "self.db"), "written under b");
+    writeFileSync(join(w.state, "self.db-wal"), "b's log");
+    const stub = (name: string, body: string) => { writeFileSync(join(w.fake, name), `#!/usr/bin/env bash\n${body}\n`); chmodSync(join(w.fake, name), 0o755); };
+    const self = () => [readFileSync(join(w.state, "self.db"), "utf8"), existsSync(join(w.state, "self.db-wal")) && readFileSync(join(w.state, "self.db-wal"), "utf8")];
+    const lyricad = () => readFileSync(join(w.fake, "lyricad"), "utf8").trim();
+    const setAside = () => w.json("releases.json").snapshots.filter((s: { kind: string }) => s.kind === "set-aside").map((s: { dir: string }) => s.dir) as string[];
+    /** Goes back to a, with what b wrote set aside. */
+    const goesBack = async () => {
+      expect((await w.run("lyrica-rollback", "--yes", a)).code).toBe(0);
+      expect(w.current()).toBe(a);
+      expect(self()).toEqual(["self v0", false]);
+      expect(setAside()).toHaveLength(1);
+      expect(readFileSync(join(setAside()[0]!, "self.db"), "utf8")).toBe("written under b");
+      expect(readFileSync(join(setAside()[0]!, "self.db-wal"), "utf8")).toBe("b's log");
+    };
+    return { w, a, b, stub, self, lyricad, goesBack };
+  };
+
+  it("leaves lyricad running on its own databases when the restore can't finish, and running it again keeps what was written since", async () => {
+    const { w, b, a, stub, self, lyricad, goesBack } = await contracted();
+    // The disk fills while the snapshot is copied in, then a rename fails half way through the swap.
+    for (const [cmd, body] of [
+      ["cp", "echo 'cp: error writing: No space left on device' >&2; exit 1"],
+      ["mv", `case "$*" in *.restoring/in/self.db*) echo 'mv: input/output error' >&2; exit 1 ;; esac; exec ${mv} "$@"`],
+    ] as const) {
+      stub(cmd, body);
+      expect((await w.run("lyrica-rollback", "--yes", a)).code).not.toBe(0);
+      rmSync(join(w.fake, cmd));
+      expect(w.current()).toBe(b);
+      expect(self()).toEqual(["written under b", "b's log"]);
+      expect(lyricad()).toBe("active");
+      expect(w.json("state.json")).toMatchObject({ state: "failed", error: expect.stringMatching(/^Couldn't roll back: (cp: error writing: No space|mv: input)/) });
+    }
+    expect(readdirSync(w.snapshots).filter((n) => n.endsWith("set-aside"))).toEqual([]);
+    await goesBack();
+  });
+
+  it("puts the databases back after a kill in the middle of the swap, keeping anything written in between", async () => {
+    const { w, a, b, stub, self, lyricad, goesBack } = await contracted();
+    stub("mv", `case "$*" in *.restoring/in/self.db*) kill -KILL $PPID; exit 1 ;; esac; exec ${mv} "$@"`);
+    await w.run("lyrica-rollback", "--yes", a);
+    rmSync(join(w.fake, "mv"));
+    // Never started on half of them.
+    expect(existsSync(join(w.state, "self.db"))).toBe(false);
+    expect(lyricad()).toBe("inactive");
+    writeFileSync(join(w.state, "settings.json"), "written in between");
+    // At boot.
+    await w.run("lyrica-update", "--resume");
+    expect(self()).toEqual(["written under b", "b's log"]);
+    expect(readFileSync(join(w.state, "users", "u1", "user.db"), "utf8")).toBe("user v0");
+    expect(w.current()).toBe(b);
+    expect(lyricad()).toBe("active");
+    expect(existsSync(join(w.state, ".restoring"))).toBe(false);
+    const kept = readdirSync(w.snapshots).find((n) => n.includes("from-unfinished-restore"))!;
+    expect(readFileSync(join(w.snapshots, kept, "settings.json"), "utf8")).toBe("written in between");
+    await goesBack();
+  });
+
+  it("never stops lyricad for a snapshot that is damaged, and says so", async () => {
+    const { w, a, b } = await contracted();
+    const stops = w.calls().filter((c) => c === "stop lyricad").length;
+    writeFileSync(join(w.json("releases.json").snapshots.at(-1).dir, "self.db"), "self v9");
+    expect((await w.run("lyrica-rollback", "--yes", a)).code).not.toBe(0);
+    expect(w.calls().filter((c) => c === "stop lyricad").length).toBe(stops);
+    expect(w.current()).toBe(b);
+    expect(w.json("state.json")).toMatchObject({ state: "failed", error: "Couldn't roll back: self.db in the snapshot doesn't match its checksum" });
   });
 
   it("acts automatically only while a release is on probation", async () => {
@@ -524,6 +635,18 @@ describe("lyrica-nixos-start", () => {
     expect(readFileSync(join(w.state, "self.db"), "utf8")).toBe("self v0");
     expect(readlinkSync(profile)).toBe(a);
     expect(w.json("releases.json").minReader).toEqual(S(1, 1, 1));
+  });
+
+  it("rolls back to a build of a changed checkout, which is named by its store hash", async () => {
+    const { w, profile, pkg, start } = await nixosWorld();
+    const dirty = pkg("x3kq9vbz0wmnrandomhash-lyrica", S(1, 1, 1), S(1, 1, 1)), b = pkg("b", S(1, 1, 1), S(1, 1, 1));
+    await start(dirty, "0123456789abcdef-dirty");
+    await start(b, "bbbbbbb");
+    expect(w.json("releases.json")).toMatchObject({ current: "bbbbbbb", previous: "x3kq9vbz0wmn" });
+    Object.assign(w.env, { LYRICA_NIX: "1", LYRICA_PROFILE: profile });
+    writeFileSync(join(w.update, "probation.json"), JSON.stringify({ from: "x3kq9vbz0wmn", to: "bbbbbbb" }));
+    expect((await w.run("lyrica-rollback", "--auto", "--check", "web")).code).toBe(0);
+    expect(readlinkSync(profile)).toBe(dirty);
   });
 
   it("sets up the updater's remote: HTTPS with no deploy key, SSH with one, and moves an old default SSH remote", async () => {

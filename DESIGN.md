@@ -4488,6 +4488,7 @@ The release must pass its checks after unlock and stay up for 10 minutes.
 - With saved credentials, the checks run at start. Without them, the checks
   run at the first unlock.
 - A reboot during probation continues probation at boot, from the start.
+  A reboot earlier in an update marks the update as failed.
 - A crash loop or a failed check rolls back automatically. Notifications
   tells administrators which commit failed and which check. When the
   snapshot was restored, it also says from what time messages were lost.
@@ -4527,8 +4528,9 @@ console say so and name the oldest release that can read them.
 - The updater checks each snapshot against its source before the switch.
 - Only the newest snapshot is kept. For damage that is found after the next
   update, the only way back is the backup of the operator.
-- A restore first moves the databases that it replaces into the snapshots
-  folder. They stay encrypted and are kept until the next restore (the
+- A restore first sets aside the databases that it replaces in the snapshots
+  folder. A restore that fails or is cut off puts them back. They stay
+  encrypted and are kept until the next restore (the
   decision of the operator, 2026-12-08). Thus what was written since the
   update is set aside.
 - A migration that removes or renames is supplied only after the release

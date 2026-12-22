@@ -16,6 +16,8 @@ PROFILE=${LYRICA_PROFILE:-/nix/var/nix/profiles/lyrica}
 # Set (even empty, as the tests do) it decides; unset, /etc/NIXOS does.
 if [ -n "${LYRICA_NIX+set}" ]; then NIX=$LYRICA_NIX; elif [ -e /etc/NIXOS ]; then NIX=1; else NIX=; fi
 SOCKET=$STATE/update.sock
+# lyrica-restore's folder while it swaps databases; left behind only by one that was killed.
+RESTORING=$STATE/.restoring
 
 ME=$(basename "$0")
 say() { printf '%s: %s\n' "$ME" "$*" >&2; }
@@ -33,12 +35,12 @@ lyricad_active() {
   [ "$s" = active ] || [ "$s" = reloading ] || [ "$s" = deactivating ]
 }
 
-# Atomic JSON writes: a reader never sees half a file.
+# Atomic JSON writes: a reader never sees half a file, and a full disk keeps the old one.
 write_json() { # file, then jq arguments producing the new content from the old (or {})
   local file=$1 tmp; shift
   mkdir -p "$(dirname "$file")"
   tmp=$(mktemp "$file.XXXXXX")
-  if [ -f "$file" ]; then jq "$@" "$file" >"$tmp"; else jq -n "$@" >"$tmp"; fi
+  if [ -f "$file" ]; then jq "$@" "$file" >"$tmp"; else jq -n "$@" >"$tmp"; fi || { rm -f -- "$tmp"; return 1; }
   chmod 0644 "$tmp"
   mv -f "$tmp" "$file"
 }
@@ -121,6 +123,14 @@ drain() {
   done
 }
 
+# After a step that failed with lyricad stopped or drained: running again, taking turns.
+# Never on databases a restore left half swapped.
+start_again() {
+  [ ! -e "$RESTORING" ] || { say "the databases aren't back in place: run lyrica-restore --undo, then start lyricad"; return 1; }
+  $SYSTEMCTL start lyricad || say "lyricad didn't start; see journalctl -u lyricad"
+  sock POST /undrain >/dev/null || true
+}
+
 # --- Releases ---
 # Debian: $PREFIX/releases/<commit> with RELEASE.json, and the current and previous symlinks.
 # NixOS: generations of $PROFILE, each with lib/lyrica/RELEASE.json.
@@ -161,9 +171,12 @@ switch_to() { # commit
     printf 'LYRICA_BUILD=%s\nLYRICA_VERSION=%s\n' "${commit:0:12}" "${version:-dev}" >"$UPDATE/build.env"
   else
     [ -d "$(release_dir "$commit")" ] || die "no kept release $commit"
-    ln -sfn "releases/$commit" "$PREFIX/.current.new" && mv -Tf "$PREFIX/.current.new" "$PREFIX/current"
+    # Each on its own line: set -e ignores a failure before &&, and a full disk would go unnoticed.
+    ln -sfn "releases/$commit" "$PREFIX/.current.new"
+    mv -Tf "$PREFIX/.current.new" "$PREFIX/current"
     if [ -n "$from" ] && [ "$from" != "$commit" ]; then
-      ln -sfn "releases/$from" "$PREFIX/.previous.new" && mv -Tf "$PREFIX/.previous.new" "$PREFIX/previous"
+      ln -sfn "releases/$from" "$PREFIX/.previous.new"
+      mv -Tf "$PREFIX/.previous.new" "$PREFIX/previous"
     fi
   fi
   write_json "$UPDATE/releases.json" --arg c "$commit" --arg f "$from" \
@@ -195,15 +208,17 @@ raise_min_reader() { # RELEASE.json
 }
 
 # Keeps only the running release and the previous one: Roll back goes back one release, no further.
+# A built release that never ran (its smoke test failed, or the drain gave up) has only its folder.
 prune_releases() {
-  local keep
+  local keep built=$PREFIX/releases
+  [ -z "$NIX" ] || built=$UPDATE/releases
   keep=$(releases_json | jq -r '[.current, .previous] | map(select(. != null)) | .[]')
-  for c in $(releases_json | jq -r '(.releases // [])[].commit'); do
+  for c in $({ releases_json | jq -r '(.releases // [])[].commit'; ls -- "$built" 2>/dev/null || true; } | sort -u); do
     grep -qx "$c" <<<"$keep" && continue
     say "removing kept release $c"
     if [ -z "$NIX" ] && [ -d "$(release_dir "$c")" ]; then chmod -R u+w "$(release_dir "$c")"; rm -rf "$(release_dir "$c")"; fi
     if [ -n "$NIX" ]; then rm -rf -- "$UPDATE/releases/$c"; fi
-    write_json "$UPDATE/releases.json" --arg c "$c" '.releases = [.releases[] | select(.commit != $c)]'
+    write_json "$UPDATE/releases.json" --arg c "$c" '.releases = [(.releases // [])[] | select(.commit != $c)]'
   done
   # The running generation and the one before it.
   if [ -n "$NIX" ]; then nix-env -p "$PROFILE" --delete-generations +2 >/dev/null 2>&1 || true; fi
@@ -214,12 +229,14 @@ prune_releases() {
 # releases.json lists them. Only the newest snapshot is kept (the one taken before
 # the running release, which is what going back to the previous release can need).
 # Of the set-aside folders (what a restore replaced) only the newest is kept too:
-# a second restore drops the first one's (the operator's choice, 2026-12-08).
+# a second restore drops the first one's (the operator's choice, 2026-12-08),
+# unless the second found no self.db to set aside (partial).
 prune_snapshots() {
   local keep
   keep=$(releases_json | jq -r '
     (.snapshots // []) as $s
-    | [("snapshot", "set-aside") as $k | [$s[] | select(.kind == $k)] | sort_by(.at) | last | .dir // empty]
+    | [("snapshot", "set-aside") as $k | [$s[] | select(.kind == $k)] | sort_by(.at)
+       | last, (map(select(.partial | not)) | last) | .dir // empty]
     | .[]')
   for d in $(releases_json | jq -r '(.snapshots // [])[].dir'); do
     grep -qx "$d" <<<"$keep" && continue
@@ -233,6 +250,13 @@ prune_snapshots() {
 state_files() {
   (cd "$STATE" && find . -maxdepth 1 -type f \( -name '*.db' -o -name '*.json' -o -name name \) -printf '%P\n'
    cd "$STATE" && find users -mindepth 2 -maxdepth 2 -type f -name '*.db' 2>/dev/null) | sort
+}
+
+# Refuses when a folder's filesystem hasn't room for this many bytes more, and some to spare.
+room_for() { # folder bytes
+  local free
+  free=$(df -B1 --output=avail "$1" | tail -1 | tr -d ' ')
+  [ "$free" -gt $(($2 + $2 / 10 + 1048576)) ] || die "not enough room in $1: $2 bytes needed, $free free"
 }
 
 own_state_file() { # path
