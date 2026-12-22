@@ -2531,7 +2531,8 @@ Sign-in (`POST …/plans/sign-in` with `plan: "claude"`) runs
   its chain, never gets it (`isRestricted`), as with each cloud endpoint.
 - **The program.** The program is the Claude Code that the Agent SDK
   bundles, from the `node_modules` of lyricad, unless `LYRICA_CLAUDE_CODE`
-  names a different one. The NixOS module sets it to `claudeCodePackage`,
+  names a different one, which must be 2.1.327 or newer (an older one stops at
+  start with an unknown-option error). The NixOS module sets it to `claudeCodePackage`,
   because the bundled copy is linked for other Linux systems. By default
   that is the same copy, linked for NixOS (`nix/claude-code.nix`, which
   reads its version from `package-lock.json`). Thus an update of the Agent
