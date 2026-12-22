@@ -283,8 +283,9 @@ describe("logging in", () => {
     const ada = await login(base, "ada", "pw");
     const order: string[] = [];
     const { workspace } = d.services!;
-    vi.spyOn(workspace, "mountHome").mockImplementation(async () => { order.push("mount"); return ""; });
-    vi.spyOn(workspace, "unmountHome").mockImplementation(async () => { order.push("unmount"); });
+    const mount = workspace.mountHome.bind(workspace), unmount = workspace.unmountHome.bind(workspace);
+    vi.spyOn(workspace, "mountHome").mockImplementation(async (id) => { order.push("mount"); return mount(id); });
+    vi.spyOn(workspace, "unmountHome").mockImplementation(async (id) => { order.push("unmount"); return unmount(id); });
     await d.keyAvailable(rt.ada.id);
     const close = d.services!.host.close.bind(d.services!.host);
     let entered!: () => void, release!: () => void;
