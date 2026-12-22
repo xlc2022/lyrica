@@ -263,6 +263,8 @@ export class Workspace {
   private readonly gitEmails = new Map<string, string>();
   /** Each clone's last failed install, by its repos/ folder and name (setup.ts). */
   private readonly setupFailed = new SetupFailures();
+  /** The clone or fetch running in each clone's folder: threads that share it (a subagent's) take turns. */
+  private readonly cloning = new Map<string, Promise<unknown>>();
   /** Package removals under way, by `user/thread` (removePackages): a turn's clone run waits for its thread's. */
   private readonly packageCleanup = new Map<string, Promise<number | undefined>>();
   /**
@@ -1561,8 +1563,6 @@ export class Workspace {
     }
     // The daemon fetches even a project chat's clones, which are read-only to the chat itself.
     const box = this.targetFor(t, undefined, true) as Sandbox;
-    // Fetches when the folder is a clone already; otherwise clones into it, which git refuses if something else is there.
-    const script = 'if [ -e "$1/.git" ]; then git -C "$1" fetch --prune --quiet origin; else mkdir -p "$(dirname "$1")" && git clone --quiet "$2" "$1"; fi';
     for (const r of this.repositoriesFor(t)) {
       const a = s.gitAccount(r.account)!;
       if (!r.reachable) {
@@ -1570,11 +1570,17 @@ export class Workspace {
         continue;
       }
       let out: { code: number | null; stderr: Buffer };
+      const key = `${this.reposDir(t)}\0${r.name}`;
+      const run = (this.cloning.get(key) ?? Promise.resolve()).catch(() => {})
+        .then(() => box.run(["sh", "-c", CLONE_SCRIPT, "sh", r.path, repositoryUrl(a.host, r.name)], { timeoutMs: 10 * 60_000 }));
+      this.cloning.set(key, run);
       try {
-        out = await box.run(["sh", "-c", script, "sh", r.path, repositoryUrl(a.host, r.name)], { timeoutMs: 10 * 60_000 });
+        out = await run;
       } catch (err) {
         problems.push(`${r.name}: ${(err as Error).message}`);
         continue;
+      } finally {
+        if (this.cloning.get(key) === run) this.cloning.delete(key);
       }
       const err = out.stderr.toString();
       const state = out.code === 0 ? "signedIn" : gitFailure(err);
@@ -2517,6 +2523,16 @@ export function whyUnreachable(host: string, err: unknown): string {
   if (/redirect/i.test(message)) return `${host} redirected the API call elsewhere`;
   return `${host} didn't answer${code ? ` (${code})` : ""}`;
 }
+
+/**
+ * Fetches when the folder ($1) is a clone already; otherwise clones $2 beside it and moves it into place once it is
+ * whole, so a clone cut short (the time limit, lyricad stopping) is never taken for one: the next run starts it
+ * again. Where something else is in the way, git itself refuses.
+ */
+export const CLONE_SCRIPT = 'if [ -e "$1/.git" ]; then exec git -C "$1" fetch --prune --quiet origin; fi; ' +
+  't=$(dirname "$1")/.$(basename "$1").part; mkdir -p "$(dirname "$1")" && rm -rf -- "$t" || exit 1; ' +
+  '[ ! -e "$1" ] || rmdir -- "$1" 2>/dev/null || exec git clone --quiet "$2" "$1"; ' +
+  'git clone --quiet "$2" "$t" && mv -T -- "$t" "$1"';
 
 /** What a failed clone or fetch says about the account: its token refused, its host away, or neither. */
 function gitFailure(stderr: string): GitAccountState["kind"] | undefined {
