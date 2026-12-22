@@ -35,18 +35,10 @@
   "loras": [],
   "defaults": {
     "steps": 25,
-    "cfg": 3,
+    "cfg": 1,
     "sampler": "euler",
     "scheduler": "simple",
-    "negativePrompt": "low quality, blurry, artifacts, bad hands, bad anatomy, watermark, signature",
-    "apg": 1,
-    "apgNormThreshold": 10,
-    "apgMomentum": 0.3,
-    "fresca": 2,
-    "frescaLow": 1,
-    "frescaCutoff": 8,
     "width": 2048,
-    "height": 2048,
-    "resolution": 1024
+    "height": 2048
   }
 }

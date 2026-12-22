@@ -26,6 +26,10 @@
   ],
   "references": 3,
   "mask": true,
+  "defaults": {
+    "editMegapixels": 4,
+    "maskMegapixels": 1.5
+  },
   "workflow": {
     "load": {
       "class_type": "LoadImage",
@@ -34,11 +38,18 @@
       },
       "_if": "image"
     },
-    "seen": {
+    "sized": {
       "_if": "seen",
-      "class_type": "LoadImage",
+      "_unless": "mask",
+      "class_type": "ImageScaleToTotalPixels",
       "inputs": {
-        "image": "$image"
+        "image": [
+          "load",
+          0
+        ],
+        "upscale_method": "lanczos",
+        "megapixels": "$editSize",
+        "resolution_steps": 32
       }
     },
     "ref1": {
@@ -48,6 +59,19 @@
         "image": "$reference1"
       }
     },
+    "ref1_sized": {
+      "_if": "reference1",
+      "class_type": "ImageScaleToTotalPixels",
+      "inputs": {
+        "image": [
+          "ref1",
+          0
+        ],
+        "upscale_method": "lanczos",
+        "megapixels": 1.0,
+        "resolution_steps": 32
+      }
+    },
     "ref2": {
       "_if": "reference2",
       "class_type": "LoadImage",
@@ -55,11 +79,37 @@
         "image": "$reference2"
       }
     },
+    "ref2_sized": {
+      "_if": "reference2",
+      "class_type": "ImageScaleToTotalPixels",
+      "inputs": {
+        "image": [
+          "ref2",
+          0
+        ],
+        "upscale_method": "lanczos",
+        "megapixels": 1.0,
+        "resolution_steps": 32
+      }
+    },
     "ref3": {
       "_if": "reference3",
       "class_type": "LoadImage",
       "inputs": {
         "image": "$reference3"
+      }
+    },
+    "ref3_sized": {
+      "_if": "reference3",
+      "class_type": "ImageScaleToTotalPixels",
+      "inputs": {
+        "image": [
+          "ref3",
+          0
+        ],
+        "upscale_method": "lanczos",
+        "megapixels": 1.0,
+        "resolution_steps": 32
       }
     },
     "mask": {
@@ -82,17 +132,33 @@
         "tapered_corners": true
       }
     },
-    "fit": {
+    "crop": {
       "_if": "mask",
-      "class_type": "ImageScaleToTotalPixels",
+      "class_type": "LyricaMaskCrop",
       "inputs": {
         "image": [
           "load",
           0
         ],
-        "upscale_method": "lanczos",
-        "megapixels": 1.0,
-        "resolution_steps": 16
+        "mask": [
+          "grown",
+          0
+        ],
+        "megapixels": "$maskMegapixels"
+      }
+    },
+    "shown": {
+      "_if": [
+        "seen",
+        "mask"
+      ],
+      "class_type": "RepeatImageBatch",
+      "inputs": {
+        "image": [
+          "crop",
+          2
+        ],
+        "amount": 1
       }
     },
     "masked": {
@@ -100,13 +166,13 @@
       "class_type": "LanPaint_ImageEncode",
       "inputs": {
         "image": [
-          "fit",
-          0
+          "crop",
+          2
         ],
         "vae": "$vae",
         "mask": [
-          "grown",
-          0
+          "crop",
+          1
         ]
       }
     },
@@ -117,21 +183,29 @@
         "prompt": "$prompt",
         "negative_prompt": "$negativePrompt",
         "vae": "$vae",
-        "resolution": "$resolution",
-        "images.image_1": [
-          "seen",
-          0
-        ],
+        "resolution": 0,
+        "images.image_1": {
+          "$pick": [
+            [
+              "sized",
+              0
+            ],
+            [
+              "shown",
+              0
+            ]
+          ]
+        },
         "images.image_2": [
-          "ref1",
+          "ref1_sized",
           0
         ],
         "images.image_3": [
-          "ref2",
+          "ref2_sized",
           0
         ],
         "images.image_4": [
-          "ref3",
+          "ref3_sized",
           0
         ]
       }
@@ -362,6 +436,17 @@
       "class_type": "RepeatImageBatch",
       "inputs": {
         "image": [
+          "crop",
+          0
+        ],
+        "amount": "$count"
+      }
+    },
+    "whole": {
+      "_if": "mask",
+      "class_type": "RepeatImageBatch",
+      "inputs": {
+        "image": [
           "load",
           0
         ],
@@ -382,10 +467,33 @@
           0
         ],
         "mask": [
-          "grown",
-          0
+          "crop",
+          1
         ],
         "blend_overlap": 31
+      }
+    },
+    "pasted": {
+      "_if": "mask",
+      "class_type": "ImageCompositeMasked",
+      "inputs": {
+        "destination": [
+          "whole",
+          0
+        ],
+        "source": [
+          "merged",
+          0
+        ],
+        "x": [
+          "crop",
+          3
+        ],
+        "y": [
+          "crop",
+          4
+        ],
+        "resize_source": false
       }
     },
     "save": {
@@ -394,7 +502,7 @@
         "images": {
           "$pick": [
             [
-              "merged",
+              "pasted",
               0
             ],
             [

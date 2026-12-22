@@ -895,8 +895,8 @@ three starters:
 
 | Starter | Settings |
 |---|---|
-| The base model | 25 steps of euler/simple at CFG 3 with a negative prompt, APG at eta 1, norm threshold 10 and momentum 0.3, then FreSca at 1, 2 and 8. These are the settings of the Qwen-Image 2.1 guide of stablediffusion.fr and of the workflow of the 2.1 Fix LoRA. 2048×2048. Tag `quality`. |
-| Max Realism | The same model at 25 steps of res_2s on beta at CFG 3, with the negative prompt and no APG or FreSca. This is how the civitaxian Qwen 2.1 workflow samples it. Tag `quality`. It takes approximately two times as long as the base model. |
+| The base model | 25 steps of euler/simple at CFG 1. These are the settings of the Qwen-Image 2.1 template of ComfyUI (docs.comfy.org). 2048×2048. Tag `quality`. |
+| Max Realism | The same model at 25 steps of res_2s on beta at CFG 1. The sampler and the scheduler are those of the civitaxian Qwen 2.1 workflow. Tag `quality`. It takes approximately two times as long as the base model. |
 | Turbo with the bf16 Qwen3-VL 8B encoder | A variant of the Turbo starter that has the int8 encoder. |
 
 - **VAE.** Each 2.1 starter decodes with the texture-fix VAE of
@@ -911,8 +911,22 @@ three starters:
 - **Sampling.** The `qwen-image-2.1` template samples on the `sigmas` of a
   recipe when the recipe has them (Turbo). In other cases it samples on
   `steps` and `scheduler` (the base model).
+- **CFG.** CFG above 1 runs the model two times for each step. In a test
+  on an RTX 3090 at 2048×2048, CFG 1 took half the time of CFG 3 with APG
+  and FreSca (approximately 90 s, not 174 s), and the skin had the same
+  detail. At CFG 1, a negative prompt has no effect.
+- **Edit size.** An edit without a mask runs at the size of the photo, to a
+  maximum of 4 megapixels (`editMegapixels`), the largest size that Qwen
+  supports. In a test on four photos, an edit at 4 megapixels kept 89 to
+  109% of the fine skin and fur detail, and at 2 megapixels 75 to 87%.
+  Turbo took approximately 62 s at 4 megapixels and 23 s at 2 megapixels on
+  an RTX 3090. The pipeline of Qwen edits at 1 megapixel by default.
+- **Edit seed.** The noise of an edit comes from the seed together with the
+  image. When an image was edited with the seed that made it, at the same
+  size, the contrast and texture became too hard and the pose did not
+  change.
 - A recipe can put the APG and the FreSca of ComfyUI on the model path
-  (`apg` and `fresca`, API.md).
+  (`apg` and `fresca`, API.md). They have an effect only at CFG above 1.
 - A recipe can replace its VAE with a different one of the same
   architecture (`swap`, API.md).
 
@@ -1133,6 +1147,8 @@ pinned commits of ComfyUI, ComfyUI-GGUF, the SeedVR2 upscaler and LanPaint
 - `comfyui/clip_chain.py` gets the last frames of a clip and joins the next
   clip onto it, for longer videos. When it extends a clip of which Lyrica
   sent only the end, it gives only the new frames.
+- `comfyui/mask_crop.py` cuts out the part of an image around a mask. Thus
+  a masked edit on Qwen-Image 2.1 has the detail of the original.
 
 Each clip of a chain uploads the clip until then. Thus ComfyUI accepts
 uploads of a maximum of 1 GiB (`--max-upload-size`). Its default of 100 MB

@@ -86,6 +86,11 @@ const CLIP_UPSCALE_FIELDS = ["recipe", "video", "scale", "maxSize", "colorMatch"
  * pixel, so this is about 18 GB of frames (15 s at 24 fps from 720p to 1440p).
  */
 const MAX_CLIP_UPSCALE_PIXELS = 1_500_000_000;
+/**
+ * The noise an edit starts from: the job's seed with the image. An image edited with the seed that made it would start
+ * from its own noise, which hardens its contrast and texture and holds its pose.
+ */
+export const editSeed = (seed: number, image: Buffer) => createHash("sha256").update(`${seed}:`).update(image).digest().readUIntBE(0, 6);
 /** SeedVR2 takes seeds up to 2^32 - 1. */
 const UPSCALE_SEEDS = 2 ** 32;
 
@@ -800,7 +805,9 @@ export class Images {
     // may also fill a blank of its template no request sets (P-H3-Image's sigmas and editMegapixels): a copy keeps those.
     const blanks = base ? JSON.stringify(base.workflow) : "";
     for (const [k, v] of Object.entries(b.recipe.defaults)) {
-      if (DEFAULT_KEYS.includes(k)) checkDefault(k, v, base?.maxSide);
+      // Qwen-Image 2.1 recipes from before `editMegapixels` carry their old edit size, which no template takes now.
+      if (k === "resolution" && b.recipe.template === "qwen-image-2.1") delete b.recipe.defaults[k];
+      else if (DEFAULT_KEYS.includes(k)) checkDefault(k, v, base?.maxSide);
       else if (!blanks.includes(`"$${k}"`)) throw invalid(`Unknown default: ${k}.`);
       else if (!(typeof v === "number" && Number.isFinite(v)) && !(typeof v === "string" && v.length <= 4096)) throw invalid(`${k} must be a number or text.`);
     }
@@ -1008,6 +1015,11 @@ export class Images {
     // The text encoder sees the edited image, except where a masked part is replaced: then only the prompt
     // and references guide it, so the model draws the new thing rather than reshaping what was there.
     if (action === "edit" && !body.replace) values.seen = 1;
+    // A photo is edited at its own size, from one megapixel to the recipe's most: smaller loses its skin and fabric texture.
+    if (action === "edit" && values.editMegapixels !== undefined) {
+      const size = imageSize(uploads.image!)!;
+      values.editSize = Math.min(Number(values.editMegapixels), Math.max(1, (size.width * size.height) / 1024 ** 2));
+    }
     if (action === "upscale") {
       const scale = num(body, "scale", 1, 4) ?? Number(values.scale);
       values.maxSize = int(body, "maxSize", 256, 8192) ?? values.maxSize!;
@@ -1038,7 +1050,7 @@ export class Images {
         sdcpp ? { pngs: await sdcpp.create(model.id, recipe.template, values, abort.signal) } : comfy.run(uploads, (names) => {
           this.checkBeforeRun(template);
           const parts = recipe.parts.filter((p): p is typeof p & { file: string } => !!p.file);
-          return fill(template, parts, loras, { ...values, ...names });
+          return fill(template, parts, loras, { ...values, ...names, ...(action === "edit" ? { seed: editSeed(Number(values.seed), uploads.image!) } : {}) });
         }, abort.signal, job.progress));
     }, gpu, abort.signal, job.queue));
     if (!pngs.length) throw new HostError(503, "model_unavailable", `${sdcpp ? "stable-diffusion.cpp" : "ComfyUI"} returned no image.`);

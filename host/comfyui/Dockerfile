@@ -58,6 +58,7 @@ COPY host/comfyui/extra_model_paths.yaml /opt/comfyui/extra_model_paths.yaml
 COPY host/comfyui/websocket_video_save.py /opt/comfyui/custom_nodes/websocket_video_save.py
 COPY host/comfyui/video_frames.py /opt/comfyui/custom_nodes/video_frames.py
 COPY host/comfyui/clip_chain.py /opt/comfyui/custom_nodes/clip_chain.py
+COPY host/comfyui/mask_crop.py /opt/comfyui/custom_nodes/mask_crop.py
 COPY host/comfyui/gate.py /opt/gate.py
 # /status is a volume gate.py writes to; a new volume takes this folder's owner.
 # The SeedVR2 node's upscaler creates models/SEEDVR2 under ComfyUI's models
@@ -80,5 +81,5 @@ ENV HOME=/tmp HF_HUB_OFFLINE=1 DO_NOT_TRACK=1
 # 100 MB upload cap partway through a long extend: the cap is 1 GiB instead.
 ENTRYPOINT ["python3", "/opt/gate.py", "/opt/venv/bin/python", "main.py", \
   "--listen", "0.0.0.0", "--disable-auto-launch", "--disable-metadata", "--disable-api-nodes", "--preview-method", "none", "--max-upload-size", "1024", \
-  "--disable-all-custom-nodes", "--whitelist-custom-nodes", "websocket_image_save.py", "websocket_video_save.py", "video_frames.py", "clip_chain.py", "ComfyUI-GGUF", "ComfyUI-SeedVR2_VideoUpscaler", "LanPaint", "RES4LYF", "ComfyUI-Krea2T-Enhancer", \
+  "--disable-all-custom-nodes", "--whitelist-custom-nodes", "websocket_image_save.py", "websocket_video_save.py", "video_frames.py", "clip_chain.py", "mask_crop.py", "ComfyUI-GGUF", "ComfyUI-SeedVR2_VideoUpscaler", "LanPaint", "RES4LYF", "ComfyUI-Krea2T-Enhancer", \
   "--extra-model-paths-config", "/opt/comfyui/extra_model_paths.yaml"]

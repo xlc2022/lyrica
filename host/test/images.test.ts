@@ -208,11 +208,17 @@ describe("FLUX klein parts", () => {
     expect(b.all().filter((x) => x.parts.some((q) => q.file?.startsWith("flux-2-klein")))).toEqual([]);
   });
 
+  it("lets ComfyUI load every node of our own that its image copies in", () => {
+    const docker = readFileSync(new URL("../comfyui/Dockerfile", import.meta.url), "utf8");
+    const allowed = docker.slice(docker.indexOf("--whitelist-custom-nodes"));
+    for (const [, node] of docker.matchAll(/^COPY host\/comfyui\/\S+ \S+\/custom_nodes\/(\S+)$/gm)) expect(allowed).toContain(`"${node}"`);
+  });
+
   it("puts APG and FreSca on Qwen-Image 2.1's model path only when a recipe sets them", () => {
     const t = TEMPLATES.get("qwen-image-2.1")!;
     const p = (role: Recipe["parts"][number]["role"], file: string, slot: string | null = null) => ({ role, slot, file, added: false });
     const parts = [p("diffusion", "q.safetensors"), p("text_encoder", "e.safetensors", "qwen3vl_8b"), p("vae", "v.safetensors")];
-    const base = { prompt: "x", negativePrompt: "", seed: 1, steps: 25, cfg: 3, sampler: "euler", scheduler: "simple", count: 1, width: 1024, height: 1024, resolution: 0,
+    const base = { prompt: "x", negativePrompt: "", seed: 1, steps: 25, cfg: 3, sampler: "euler", scheduler: "simple", count: 1, width: 1024, height: 1024,
       apgNormThreshold: 5, apgMomentum: 0, frescaLow: 1, frescaCutoff: 20 };
     const plain = fill(t, parts, [], base);
     expect(Object.keys(plain)).not.toContain("apg");
@@ -794,16 +800,13 @@ describe("recipes", () => {
     const qi21Base = fill(TEMPLATES.get("qwen-image-2.1")!, qi21Parts, [], { negativePrompt: "", ...qi21BaseStarter.defaults, prompt: "x", count: 1, seed: 1 });
     expect(qi21Base).not.toHaveProperty("sigmas");
     expect(qi21Base.scheduled!.inputs).toEqual({ model: ["cache", 0], scheduler: "simple", steps: 25, denoise: 1 });
-    // The base starter keeps texture at CFG 3 with APG then FreSca on the model path, and a negative prompt.
-    expect(qi21Base.apg!.inputs).toMatchObject({ model: ["cache", 0], eta: 1, norm_threshold: 10, momentum: 0.3 });
-    expect(qi21Base.fresca!.inputs).toMatchObject({ model: ["apg", 0], scale_low: 1, scale_high: 2, freq_cutoff: 8 });
-    expect(qi21Base.guider!.inputs).toMatchObject({ model: ["fresca", 0], cfg: 3 });
-    expect(qi21Base.encode!.inputs.negative_prompt).toMatch(/^low quality, /);
-    // Max Realism samples res_2s on beta at CFG 3, with no APG or FreSca.
+    // CFG 1 is one pass a step.
+    expect(qi21Base.guider!.inputs).toMatchObject({ model: ["cache", 0], cfg: 1 });
+    // Max Realism samples res_2s on beta.
     const qi21Real = fill(TEMPLATES.get("qwen-image-2.1")!, qi21Parts, [], { negativePrompt: "", ...STARTERS.find((s) => s.id === "qwen-image-2.1-max-realism")!.defaults, prompt: "x", count: 1, seed: 1 });
     expect(qi21Real.sampler!.inputs.sampler_name).toBe("res_2s");
     expect(qi21Real.scheduled!.inputs).toMatchObject({ scheduler: "beta", steps: 25 });
-    expect(qi21Real.guider!.inputs).toMatchObject({ model: ["cache", 0], cfg: 3 });
+    expect(qi21Real.guider!.inputs).toMatchObject({ model: ["cache", 0], cfg: 1 });
     expect(JSON.stringify(qi21Real)).not.toContain("$");
     // Every 2.1 starter decodes with the texture-fix VAE.
     for (const st of STARTERS.filter((x) => x.template === "qwen-image-2.1")) expect(st.parts.find((x) => x.role === "vae")!.repo, st.id).toBe("madebyollin/texture-fix-vae-for-qwen-image-2.1");
@@ -813,9 +816,12 @@ describe("recipes", () => {
       { role: "diffusion", slot: null, file: "q.safetensors", added: false },
       { role: "text_encoder", slot: "qwen3vl_8b", file: "vl.safetensors", added: false },
       { role: "vae", slot: null, file: "v.safetensors", added: false },
-    ], [], { negativePrompt: "", ...starter.defaults, prompt: "x", count: 2, seed: 1, image: "lyrica-image.png", reference1: "lyrica-ref.png", seen: 1 });
+    ], [], { negativePrompt: "", ...starter.defaults, prompt: "x", count: 2, seed: 1, image: "lyrica-image.png", reference1: "lyrica-ref.png", seen: 1, editSize: 3.5 });
     expect(qi21.load_clip).toEqual({ class_type: "CLIPLoader", inputs: { clip_name: "vl.safetensors", type: "qwen_image" } });
-    expect(qi21.encode!.inputs).toMatchObject({ "images.image_1": ["seen", 0], "images.image_2": ["ref1", 0], resolution: 1024 });
+    expect(qi21.encode!.inputs).toMatchObject({ "images.image_1": ["sized", 0], "images.image_2": ["ref1_sized", 0], resolution: 0 });
+    // The photo keeps the size the job worked out for it; a reference is scaled to a megapixel.
+    expect(qi21.sized!.inputs).toMatchObject({ image: ["load", 0], megapixels: 3.5, resolution_steps: 32 });
+    expect(qi21.ref1_sized!.inputs).toMatchObject({ image: ["ref1", 0], megapixels: 1 });
     expect(qi21.encode!.inputs).not.toHaveProperty("images.image_3");
     expect(qi21.sigmas!.inputs.sigmas).toMatch(/^1\.0, .*, 0$/);
     expect(qi21.batch!.inputs).toEqual({ samples: ["encode", 2], amount: 2 });
@@ -823,24 +829,28 @@ describe("recipes", () => {
     expect(qi21.save!.inputs.images).toEqual(["decode", 0]);
     expect(Object.keys(qi21)).not.toContain("inpaint");
     expect(JSON.stringify(qi21)).not.toContain("$");
-    // A masked edit goes through LanPaint at about a megapixel, and only the masked part goes back into the original.
-    const qi21Masked = fill(TEMPLATES.get("qwen-image-2.1")!, qi21Parts, [], { negativePrompt: "", ...starter.defaults, prompt: "x", count: 2, seed: 1, image: "lyrica-image.png", mask: "lyrica-mask.png", seen: 1 });
+    // A masked edit goes through LanPaint on the part of the image around the mask, and only the masked part goes back into the original.
+    const qi21Masked = fill(TEMPLATES.get("qwen-image-2.1")!, qi21Parts, [], { negativePrompt: "", ...starter.defaults, prompt: "x", count: 2, seed: 1, image: "lyrica-image.png", mask: "lyrica-mask.png", seen: 1, maskMegapixels: 1.5, editSize: 3.5 });
     // The mask grows a little, so the old outline at its edge is redrawn too.
     expect(qi21Masked.grown!.inputs).toMatchObject({ mask: ["mask", 0], expand: 24 });
-    expect(qi21Masked.masked!.inputs).toMatchObject({ image: ["fit", 0], mask: ["grown", 0] });
+    expect(qi21Masked.masked!.inputs).toMatchObject({ image: ["crop", 2], mask: ["crop", 1] });
+    expect(qi21Masked.crop!.inputs).toEqual({ image: ["load", 0], mask: ["grown", 0], megapixels: 1.5 });
     expect(qi21Masked.batch!.inputs.samples).toEqual(["masked", 0]);
     expect(qi21Masked.inpaint!.class_type).toBe("LanPaint_SamplerCustomAdvanced");
     expect(qi21Masked.inpaint!.inputs).toMatchObject({ guider: ["guider", 0], sigmas: ["sigmas", 0], latent_image: ["batch", 0] });
-    expect(qi21Masked.merged!.inputs).toMatchObject({ blend_overlap: 31, samples: ["inpaint", 0], image: ["originals", 0], mask: ["grown", 0] });
+    expect(qi21Masked.merged!.inputs).toMatchObject({ blend_overlap: 31, samples: ["inpaint", 0], image: ["originals", 0], mask: ["crop", 1] });
+    expect(qi21Masked.pasted!.inputs).toMatchObject({ destination: ["whole", 0], source: ["merged", 0], x: ["crop", 3], y: ["crop", 4] });
     // The merge keeps as many images as the original has, so a batch repeats it.
-    expect(qi21Masked.originals!.inputs).toEqual({ image: ["load", 0], amount: 2 });
-    expect(qi21Masked.save!.inputs.images).toEqual(["merged", 0]);
-    expect(qi21Masked.encode!.inputs["images.image_1"]).toEqual(["seen", 0]);
+    expect(qi21Masked.originals!.inputs).toEqual({ image: ["crop", 0], amount: 2 });
+    expect(qi21Masked.whole!.inputs).toEqual({ image: ["load", 0], amount: 2 });
+    expect(qi21Masked.save!.inputs.images).toEqual(["pasted", 0]);
+    expect(qi21Masked.encode!.inputs["images.image_1"]).toEqual(["shown", 0]);
+    expect(Object.keys(qi21Masked)).not.toContain("sized");
     expect(JSON.stringify(qi21Masked)).not.toContain("$");
     // Replacing the masked part: the encoder doesn't see the image, so the old object's shape doesn't come back.
-    const qi21Replace = fill(TEMPLATES.get("qwen-image-2.1")!, qi21Parts, [], { negativePrompt: "", ...starter.defaults, prompt: "x", count: 1, seed: 1, image: "lyrica-image.png", mask: "lyrica-mask.png" });
+    const qi21Replace = fill(TEMPLATES.get("qwen-image-2.1")!, qi21Parts, [], { negativePrompt: "", ...starter.defaults, prompt: "x", count: 1, seed: 1, image: "lyrica-image.png", mask: "lyrica-mask.png", maskMegapixels: 1.5 });
     expect(qi21Replace.encode!.inputs).not.toHaveProperty("images.image_1");
-    expect(qi21Replace.masked!.inputs.image).toEqual(["fit", 0]);
+    expect(qi21Replace.masked!.inputs.image).toEqual(["crop", 2]);
 
     // P-H3-Image: an edit at the image's own shape, scaled to 4 MP, with references after it; a create on the recipe's canvas
     // at its native 8 MP, past the 2048 other templates stop at.
@@ -1562,6 +1572,26 @@ describe("the image API", () => {
     expect(await refused([{ file: "shared/style.safetensors", strength: 1 }, { file: "shared/style.safetensors", strength: 1 }])).toMatch(/twice/);
     expect(await refused(Array.from({ length: 9 }, () => ({ file: "shared/style.safetensors", strength: 1 })))).toMatch(/at most 8/);
     expect((await s.api("/host/v1/images/upscale", { body: { recipe: z.id, image: PNG.toString("base64"), loras: [] } })).body.error.code).toBe("invalid");
+  });
+
+  it("starts an edit from other noise than the seed's own, so an image can be edited with the seed that made it", async () => {
+    const s = await stack();
+    const z = s.book.all().find((r) => r.arch === "z-image")!;
+    const id = "00000000-0000-4000-8000-000000000002";
+    s.book.all().push({ ...z, id, name: "Qwen", template: "qwen-image-2.1", state: "confirmed", does: ["create", "edit"], parts: z.parts.map((p) => (p.role === "text_encoder" ? { ...p, slot: "qwen3vl_8b" } : p)), defaults: STARTERS.find((x) => x.id === "qwen-image-2.1-turbo")!.defaults });
+    const job = async (action: string, extra: object) => {
+      const made = await s.api(`/host/v1/images/${action}`, { body: { recipe: id, prompt: "x", seed: 7, ...extra } });
+      expect(made.body.images?.[0], JSON.stringify(made.body.error)).toMatchObject({ seed: 7 });
+      return s.comfyFake.seen.prompts.at(-1).noise.inputs.noise_seed;
+    };
+    const image = PNG.toString("base64");
+    const other = Buffer.concat([PNG, Buffer.from([0])]).toString("base64");
+    expect(await job("create", {})).toBe(7);
+    const first = await job("edit", { image });
+    expect(first).not.toBe(7);
+    expect(await job("edit", { image })).toBe(first);
+    // Editing the edit with the same seed again.
+    expect(await job("edit", { image: other })).not.toBe(first);
   });
 
   it("lists a recipe too big for the image GPU as doing nothing, and says why", async () => {
