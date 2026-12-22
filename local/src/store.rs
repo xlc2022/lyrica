@@ -451,6 +451,26 @@ impl Vault {
         self.read_blob_range(id, 0, len as usize)
     }
 
+    /// Removes what a crash or a power cut left half written: temporary
+    /// files, and sealed files that aren't among `named`, the index's.
+    /// Without an index (its file is gone) nothing is known to be left over.
+    pub fn remove_leftovers(&self, named: &std::collections::HashSet<&str>) {
+        if !self.dir.exists("state") {
+            return;
+        }
+        let sweep = |dir: &Dir, gone: &dyn Fn(&str) -> bool| {
+            for e in dir.entries().into_iter().flatten().flatten() {
+                if let Some(name) = e.file_name().to_str().filter(|n| gone(n)) {
+                    let _ = dir.remove_file(name);
+                }
+            }
+        };
+        sweep(&self.dir, &|n| n.ends_with(".tmp"));
+        if let Ok(files) = self.dir.open_dir("files") {
+            sweep(&files, &|n| n.ends_with(".tmp") || (Self::chat_name(n).is_ok() && !named.contains(n)));
+        }
+    }
+
     pub fn delete_blob(&self, id: &str) -> Result<()> {
         let files = self.dir.open_dir("files")?;
         let name = Self::chat_name(id)?;

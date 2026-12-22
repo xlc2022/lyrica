@@ -34,20 +34,24 @@ enum Ask {
 }
 
 enum Answer {
-    Height(u32, f32),
-    Band(usize, u32, ColorImage),
+    Height(Laid, f32),
+    Band(usize, Laid, ColorImage),
     Link(String),
     Failed(String),
 }
 
+/// What a layout is for: the page's width and the screen's scale.
+type Laid = (u32, f32);
+
 pub struct Page {
     ask: Sender<Ask>,
     answers: Receiver<Answer>,
-    /// The width the layout is for, and the page's height at it.
-    laid: Option<(u32, f32)>,
-    asked_width: Option<u32>,
-    bands: HashMap<usize, (u32, TextureHandle)>,
-    asked: HashSet<(usize, u32)>,
+    /// The layout shown, and the page's height at it.
+    laid: Option<(Laid, f32)>,
+    asked_layout: Option<Laid>,
+    /// The layout's painted bands, and those asked for.
+    bands: HashMap<usize, TextureHandle>,
+    asked: HashSet<usize>,
     /// A store file a clicked link points to.
     pub follow: Option<String>,
     /// Why the page can't be shown.
@@ -69,7 +73,7 @@ impl Page {
                 ctx.request_repaint();
             }
         });
-        Page { ask, answers, laid: None, asked_width: None, bands: HashMap::new(), asked: HashSet::new(), follow: None, failed: None }
+        Page { ask, answers, laid: None, asked_layout: None, bands: HashMap::new(), asked: HashSet::new(), follow: None, failed: None }
     }
 
     fn receive(&mut self, ctx: &egui::Context) {
@@ -84,17 +88,17 @@ impl Page {
                 Err(_) => break,
             };
             match a {
-                Answer::Height(w, h) => {
-                    if self.laid.is_some_and(|(had, _)| had != w) {
+                Answer::Height(at, h) => {
+                    if self.laid.is_some_and(|(had, _)| had != at) {
                         self.bands.clear();
                         self.asked.clear();
                     }
-                    self.laid = Some((w, h));
+                    self.laid = Some((at, h));
                 }
-                Answer::Band(i, w, img) => {
-                    if self.laid.is_some_and(|(at, _)| at == w) {
+                Answer::Band(i, at, img) => {
+                    if self.laid.is_some_and(|(now, _)| now == at) {
                         let tex = ctx.load_texture(format!("html-band-{i}"), img, TextureOptions::LINEAR);
-                        self.bands.insert(i, (w, tex));
+                        self.bands.insert(i, tex);
                     }
                 }
                 Answer::Failed(e) => self.failed = Some(e),
@@ -193,7 +197,7 @@ fn worker(html: String, base: String, store: Arc<Store>, asks: Receiver<Ask>, an
                 doc.resolve_at_time_origin();
                 let root = doc.root_element().final_layout().size;
                 height = root.height.clamp(1.0, MAX_HEIGHT);
-                if answer.send(Answer::Height(w, height)).is_err() {
+                if answer.send(Answer::Height((w, s), height)).is_err() {
                     return;
                 }
             }
@@ -219,7 +223,7 @@ fn worker(html: String, base: String, store: Arc<Store>, asks: Receiver<Ask>, an
                     px[3] = 255;
                 }
                 let img = ColorImage::from_rgba_premultiplied([pw as usize, ph as usize], &buf);
-                if answer.send(Answer::Band(i, width, img)).is_err() {
+                if answer.send(Answer::Band(i, (width, s), img)).is_err() {
                     return;
                 }
             }
@@ -257,15 +261,15 @@ pub fn ui(ui: &mut Ui, c: &crate::theme::Palette, page: &mut Page) {
     page.receive(&ctx);
     let s = ctx.pixels_per_point();
     let width = (ui.available_width() - 32.0).max(320.0) as u32;
-    if page.asked_width != Some(width) {
-        page.asked_width = Some(width);
+    if page.asked_layout != Some((width, s)) {
+        page.asked_layout = Some((width, s));
         let _ = page.ask.send(Ask::Layout(width, s));
     }
     if let Some(e) = &page.failed {
         ui.label(super::widgets::muted(ui, e));
         return;
     }
-    let Some((laid_w, height)) = page.laid else {
+    let Some(((laid_w, laid_s), height)) = page.laid else {
         ui.centered_and_justified(|ui| ui.spinner());
         return;
     };
@@ -284,13 +288,13 @@ pub fn ui(ui: &mut Ui, c: &crate::theme::Palette, page: &mut Page) {
             wanted.push(i);
             let rect = egui::Rect::from_min_size(origin + vec2(0.0, top), vec2(laid_w as f32, (height - top).min(BAND)));
             match page.bands.get(&i) {
-                Some((_, tex)) => {
+                Some(tex) => {
                     let uv = egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0));
                     ui.painter().image(tex.id(), rect, uv, egui::Color32::WHITE);
                 }
                 None => {
-                    if page.asked.insert((i, laid_w)) {
-                        let _ = page.ask.send(Ask::Band(i, s));
+                    if page.asked.insert(i) {
+                        let _ = page.ask.send(Ask::Band(i, laid_s));
                     }
                 }
             }
@@ -309,7 +313,7 @@ pub fn ui(ui: &mut Ui, c: &crate::theme::Palette, page: &mut Page) {
         far.sort_by_key(|i| std::cmp::Reverse(i.abs_diff(first)));
         for i in far.into_iter().take(page.bands.len() - KEEP) {
             page.bands.remove(&i);
-            page.asked.remove(&(i, laid_w));
+            page.asked.remove(&i);
         }
     }
 }

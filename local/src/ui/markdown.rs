@@ -9,13 +9,14 @@ use egui::text::{LayoutJob, TextFormat};
 use egui::{Align, FontFamily, FontId, Layout, RichText, Sense, Stroke, Ui, Vec2};
 use pulldown_cmark::{Alignment, CodeBlockKind, Event, HeadingLevel, Options, Parser, Tag, TagEnd};
 use std::ops::Range;
+use std::sync::Arc;
 
 use crate::state::Store;
 use crate::theme::{self, Palette};
 
 /// Where a picture's path is looked up: the store, and the path of the file
 /// the text is in (`""` for a chat), which relative paths start from.
-pub type Pictures<'a> = Option<(&'a Store, &'a str)>;
+pub type Pictures<'a> = Option<(&'a Arc<Store>, &'a str)>;
 
 /// A table cell laid out, with its links.
 type Cell = (std::sync::Arc<egui::Galley>, Vec<(Range<usize>, String)>);
@@ -399,7 +400,7 @@ fn paragraph(ui: &mut Ui, c: &Palette, run: Run) -> Option<String> {
 }
 
 /// A store picture inline, as the web's `.inline-img`; true when clicked.
-fn picture(ui: &mut Ui, c: &Palette, store: &Store, path: &str, indent: f32) -> bool {
+fn picture(ui: &mut Ui, c: &Palette, store: &Arc<Store>, path: &str, indent: f32) -> bool {
     ui.horizontal_top(|ui| {
         ui.add_space(indent);
         let max = Vec2::new(ui.available_width().min(420.0) - 2.0, 320.0);

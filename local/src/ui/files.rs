@@ -18,17 +18,28 @@ use crate::state::Store;
 use crate::store::STORE_DIR;
 use crate::theme;
 
-/// Plain files under the app's folder, its store and the binary left out.
-pub fn plain_files(folder: &Path) -> Result<Vec<(String, u64)>> {
+/// Plain files under the app's folder, its store and the binary left out;
+/// the folders that can't be read go to `unread`.
+fn plain_files(folder: &Path, unread: &mut Vec<String>) -> Result<Vec<(String, u64)>> {
     let dir = Dir::open_ambient_dir(folder, ambient_authority())?;
     let me = std::env::current_exe().ok().and_then(|p| p.file_name().map(|n| n.to_string_lossy().into_owned()));
     let mut out = Vec::new();
-    walk(&dir, "", &mut out, me.as_deref())?;
+    walk(&dir, "", &mut out, me.as_deref(), &mut |path, _| {
+        unread.push(path.to_string());
+        Ok(())
+    })?;
     out.sort();
     Ok(out)
 }
 
-fn walk(dir: &Dir, prefix: &str, out: &mut Vec<(String, u64)>, skip: Option<&str>) -> Result<()> {
+/// Lists the files under `dir`; `unread` says whether to go on past a folder that can't be read.
+fn walk(
+    dir: &Dir,
+    prefix: &str,
+    out: &mut Vec<(String, u64)>,
+    skip: Option<&str>,
+    unread: &mut dyn FnMut(&str, anyhow::Error) -> Result<()>,
+) -> Result<()> {
     for e in dir.entries()? {
         let e = e?;
         let name = e.file_name().to_string_lossy().into_owned();
@@ -39,7 +50,9 @@ fn walk(dir: &Dir, prefix: &str, out: &mut Vec<(String, u64)>, skip: Option<&str
         let path = if prefix.is_empty() { name.clone() } else { format!("{prefix}/{name}") };
         // Symlinks are never followed.
         if ft.is_dir() && out.len() < 10_000 {
-            walk(&e.open_dir()?, &path, out, skip)?;
+            if let Err(e) = e.open_dir().map_err(Into::into).and_then(|d| walk(&d, &path, out, skip, unread)) {
+                unread(&path, e)?;
+            }
         } else if ft.is_file() {
             out.push((path, e.metadata()?.len()));
         }
@@ -85,11 +98,10 @@ fn import(store: &Store, folder: &Path, files: &[String], into: &str, delete: bo
         open_store(store)?;
         let target = if into.is_empty() { f.clone() } else { format!("{into}/{f}") };
         // Never over a file already there, as a drop.
-        let target = free_name(store, &target);
-        store.check_file_path(&target)?;
+        store.check_file_path(&store.free_name(&target))?;
         // Sealed as it is read, never held whole.
         let (blob, size) = store.seal_blob(dir.open(f)?)?;
-        store.add_file(&target, blob, size)?;
+        store.add_new_file(&target, blob, size)?;
         if delete {
             dir.remove_file(f)?;
             // Folders the import emptied go too.
@@ -265,6 +277,8 @@ type ListKey = (u64, usize, String, String, Sort);
 
 pub struct Import {
     pub found: Vec<(String, u64, bool)>,
+    /// What of the folder couldn't be read.
+    pub error: Option<String>,
     pub into: String,
     pub delete_originals: bool,
 }
@@ -307,8 +321,14 @@ pub fn ui(s: &mut Session, ui: &mut Ui, folder: &Path) {
                         .on_hover_text("Seals files from the app's folder into the store.")
                         .clicked()
                     {
+                        let mut unread = Vec::new();
+                        let (found, error) = match plain_files(folder, &mut unread) {
+                            Ok(found) => (found, (!unread.is_empty()).then(|| format!("Can't read {}.", unread.join(", ")))),
+                            Err(e) => (vec![], Some(e.to_string())),
+                        };
                         v.import = Some(Import {
-                            found: plain_files(folder).unwrap_or_default().into_iter().map(|(p, n)| (p, n, false)).collect(),
+                            found: found.into_iter().map(|(p, n)| (p, n, false)).collect(),
+                            error,
                             into: if v.tab == 0 { v.folder.clone() } else { String::new() },
                             delete_originals: true,
                         });
@@ -416,6 +436,17 @@ pub fn ui(s: &mut Session, ui: &mut Ui, folder: &Path) {
     }
 }
 
+/// Export… on these paths, off the window's thread.
+pub fn export_all(s: &mut Session, paths: Vec<String>) {
+    let n = paths.len();
+    s.in_background(
+        "Exporting",
+        n,
+        move |store, folder| paths.iter().map(|p| export(store, folder, p)).collect::<Result<Vec<_>>>().map_err(|e| e.to_string()),
+        super::Msg::Exported,
+    );
+}
+
 fn run(s: &mut Session, a: Act) {
     let v = &mut s.files;
     match a {
@@ -430,13 +461,7 @@ fn run(s: &mut Session, a: Act) {
             super::chat::attach(s, paths);
         }
         Act::Export(paths) => {
-            let n = paths.len();
-            s.in_background(
-                "Exporting",
-                n,
-                move |store, folder| paths.iter().map(|p| export(store, folder, p)).collect::<Result<Vec<_>>>().map_err(|e| e.to_string()),
-                super::Msg::Exported,
-            );
+            export_all(s, paths);
         }
         Act::Copy(p) => {
             // Set by the menu, which has no Ui of its own once closed.
@@ -455,13 +480,14 @@ fn run(s: &mut Session, a: Act) {
 /// The Files tab's rows: icon or thumbnail, name, time, size, and on hover
 /// Rename and Delete before ⋯ (the web's Files rows). Ctrl-click picks a
 /// row, Shift-click a run of them.
-fn rows(ui: &mut Ui, store: &Store, v: &mut FilesView, list: &[Entry]) -> Option<Act> {
+fn rows(ui: &mut Ui, store: &Arc<Store>, v: &mut FilesView, list: &[Entry]) -> Option<Act> {
     let c = w::p(ui);
     let mut act = None;
     let row_h = 40.0;
+    // Before `show_rows`, which counts it into each row's place.
+    ui.spacing_mut().item_spacing.y = 0.0;
     ScrollArea::vertical().auto_shrink([false, false]).show_rows(ui, row_h, list.len(), |ui, range| {
         egui::Frame::new().inner_margin(egui::Margin::symmetric(16, 0)).show(ui, |ui| {
-            ui.spacing_mut().item_spacing.y = 0.0;
             for i in range {
                 let e = &list[i];
                 // Ids from the path: hover-only icons would shift positional ones, and an open menu with them.
@@ -628,7 +654,7 @@ fn selection_bar(ui: &mut Ui, c: &crate::theme::Palette, v: &mut FilesView) -> O
 /// tile when `selected` is given; a click returns the path to open.
 pub fn grid(
     ui: &mut Ui,
-    store: &Store,
+    store: &Arc<Store>,
     paths: &[String],
     mut selected: Option<&mut BTreeSet<String>>,
     tile: f32,
@@ -640,7 +666,9 @@ pub fn grid(
     let width = ui.available_width() - 2.0 * inset;
     let per = ((width + gap) / (tile + gap)).floor().max(1.0) as usize;
     let rows = paths.len().div_ceil(per);
-    ScrollArea::vertical().auto_shrink([false, false]).show_rows(ui, tile + gap, rows, |ui, range| {
+    // Between rows too; `show_rows` counts it into each row's place.
+    ui.spacing_mut().item_spacing.y = gap;
+    ScrollArea::vertical().auto_shrink([false, false]).show_rows(ui, tile, rows, |ui, range| {
         ui.add_space(if inset > 0.0 { 12.0 } else { 4.0 });
         for row in range {
             ui.horizontal(|ui| {
@@ -649,8 +677,10 @@ pub fn grid(
                 for p in paths.iter().skip(row * per).take(per) {
                     let (rect, r) = ui.allocate_exact_size(vec2(tile, tile), egui::Sense::click());
                     ui.painter().rect_filled(rect, 8.0, c.tool);
-                    match super::viewer::image(ui, store, p) {
-                        Some(img) if crate::tools::mime(p).starts_with("image/") => cover(ui, img, rect, 8),
+                    // A clip isn't read for its tile.
+                    let pic = crate::tools::mime(p).starts_with("image/");
+                    match pic.then(|| super::viewer::image(ui, store, p)).flatten() {
+                        Some(img) => cover(ui, img, rect, 8),
                         _ => crate::icons::paint(ui, egui::Rect::from_center_size(rect.center(), vec2(24.0, 24.0)), "play", c.muted),
                     }
                     ui.painter().rect_stroke(rect, 8.0, egui::Stroke::new(1.0, c.line), egui::StrokeKind::Inside);
@@ -732,7 +762,7 @@ pub fn import_dropped(store: &Store, folder: &Path, dropped: &[std::path::PathBu
                     let meta = dir.symlink_metadata(&rel)?;
                     let found = if meta.is_dir() {
                         let mut found = Vec::new();
-                        walk(&dir.open_dir(&rel)?, &name, &mut found, None)?;
+                        walk(&dir.open_dir(&rel)?, &name, &mut found, None, &mut |_, e| Err(e))?;
                         found
                     } else if meta.is_file() {
                         vec![(name, meta.len())]
@@ -765,30 +795,12 @@ pub fn import_dropped(store: &Store, folder: &Path, dropped: &[std::path::PathBu
     let mut written = Vec::new();
     for (name, blob, size) in sealed {
         let target = if into.is_empty() { name } else { format!("{into}/{name}") };
-        let target = free_name(store, &target);
-        if let Err(e) = store.add_file(&target, blob.clone(), size) {
-            let _ = store.vault.delete_blob(&blob);
-            return Err(e);
-        }
-        written.push(target);
+        written.push(store.add_new_file(&target, blob, size)?);
     }
     if written.is_empty() {
         bail!("Nothing to import.");
     }
     Ok(written)
-}
-
-/// `path`, or `name-2.ext` and so on where the store has it already.
-pub fn free_name(store: &Store, path: &str) -> String {
-    let st = store.state();
-    if !st.taken(path) {
-        return path.to_string();
-    }
-    let (stem, ext) = match path.rsplit_once('.') {
-        Some((s, e)) if !s.is_empty() && !s.ends_with('/') => (s.to_string(), format!(".{e}")),
-        _ => (path.to_string(), String::new()),
-    };
-    (2..).map(|n| format!("{stem}-{n}{ext}")).find(|p| !st.taken(p)).unwrap_or_default()
 }
 
 /// Every folder in the store, for Move to….
@@ -825,7 +837,7 @@ pub fn dialogs(s: &mut Session, ui: &mut Ui) {
                 }
             }
             ScrollArea::vertical().max_height(280.0).auto_shrink([false, true]).show(ui, |ui| {
-                if imp.found.is_empty() {
+                if imp.found.is_empty() && imp.error.is_none() {
                     ui.label(w::muted(ui, "No plain files in the folder."));
                 }
                 for (p, n, on) in imp.found.iter_mut() {
@@ -835,6 +847,9 @@ pub fn dialogs(s: &mut Session, ui: &mut Ui) {
                     });
                 }
             });
+            if let Some(e) = &imp.error {
+                w::error(ui, e);
+            }
             w::row(ui, "Into folder", "", |ui| w::field(ui, &mut imp.into, "Top of the store", false, 300.0));
             ui.checkbox(&mut imp.delete_originals, "Delete originals")
                 .on_hover_text("Removes the plain copies. An SSD may keep their data until the drive reuses the space.");
@@ -1045,7 +1060,7 @@ pub fn dialogs(s: &mut Session, ui: &mut Ui) {
 
 /// A picture picker for a button: a search box over a grid of the store's
 /// pictures, newest first (the web's image picker). The path picked.
-pub fn pick_picture(button: &egui::Response, store: &Store) -> Option<String> {
+pub fn pick_picture(button: &egui::Response, store: &Arc<Store>) -> Option<String> {
     let mut picked = None;
     egui::Popup::menu(button).close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside).show(|ui| {
         ui.set_width(440.0);
@@ -1096,7 +1111,9 @@ mod tests {
         std::fs::create_dir(dir.path().join("sub")).unwrap();
         std::fs::write(dir.path().join("sub/a.rs"), "fn a() {}").unwrap();
         let store = Store::open(Vault::create(Vault::folder(dir.path()).unwrap(), "correct horse battery").unwrap()).unwrap();
-        let found = plain_files(dir.path()).unwrap();
+        let mut unread = Vec::new();
+        let found = plain_files(dir.path(), &mut unread).unwrap();
+        assert!(unread.is_empty());
         assert_eq!(found.iter().map(|f| f.0.as_str()).collect::<Vec<_>>(), ["notes.txt", "sub/a.rs"], "the store is left out");
         import(&store, dir.path(), &["notes.txt".into(), "sub/a.rs".into()], "in", true).unwrap();
         assert!(!dir.path().join("notes.txt").exists(), "originals deleted");

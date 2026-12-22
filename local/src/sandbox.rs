@@ -2,7 +2,7 @@
 //! Landlock on the app itself, and the sandbox that runs a command on a
 //! decrypted copy of a chat's files in memory, with no network.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -567,7 +567,7 @@ fn stage2() -> Result<i32> {
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()?;
-    let output = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+    let output = std::sync::Arc::new(std::sync::Mutex::new(Kept::new(cap)));
     let readers: Vec<_> = [
         child.stdout.take().map(|s| Box::new(s) as Box<dyn Read + Send>),
         child.stderr.take().map(|s| Box::new(s) as Box<dyn Read + Send>),
@@ -582,9 +582,7 @@ fn stage2() -> Result<i32> {
                 if n == 0 {
                     break;
                 }
-                let mut o = out.lock().unwrap_or_else(|p| p.into_inner());
-                let room = cap.saturating_sub(o.len());
-                o.extend_from_slice(&buf[..n.min(room)]);
+                out.lock().unwrap_or_else(|p| p.into_inner()).push(&buf[..n]);
             }
         })
     })
@@ -608,7 +606,7 @@ fn stage2() -> Result<i32> {
         let _ = r.join();
     }
     let mut out = Vec::new();
-    put(&mut out, b'o', &output.lock().unwrap_or_else(|p| p.into_inner()));
+    put(&mut out, b'o', &output.lock().unwrap_or_else(|p| p.into_inner()).whole());
     match status {
         Some(s) => put(&mut out, b'x', &s.code().unwrap_or(-1).to_le_bytes()),
         None => put(&mut out, b't', b""),
@@ -684,6 +682,39 @@ fn new_root(size: u64) -> Result<()> {
     unmount("/old", UnmountFlags::DETACH)?;
     std::fs::remove_dir("/old")?;
     Ok(())
+}
+
+/// A command's output, at most `cap` bytes: past that its first half and its
+/// last, since a build's or a test run's errors come at the end.
+struct Kept {
+    cap: usize,
+    head: Vec<u8>,
+    tail: VecDeque<u8>,
+    cut: usize,
+}
+
+impl Kept {
+    fn new(cap: usize) -> Self {
+        Self { cap, head: Vec::new(), tail: VecDeque::new(), cut: 0 }
+    }
+
+    fn push(&mut self, bytes: &[u8]) {
+        let (head, rest) = bytes.split_at(bytes.len().min(self.cap / 2 - self.head.len()));
+        self.head.extend_from_slice(head);
+        self.tail.extend(rest);
+        let over = self.tail.len().saturating_sub(self.cap / 2);
+        self.tail.drain(..over);
+        self.cut += over;
+    }
+
+    fn whole(&self) -> Vec<u8> {
+        let mut out = self.head.clone();
+        if self.cut > 0 {
+            out.extend_from_slice(format!("\n[… {} bytes cut]\n", self.cut).as_bytes());
+        }
+        out.extend(&self.tail);
+        out
+    }
 }
 
 /// Ends every process in this PID namespace but this one (PID 1).
@@ -946,6 +977,16 @@ mod tests {
         assert_eq!(path("/run/systemd/resolve/stub-resolv.conf"), Path::new("/run/systemd/resolve"));
         assert_eq!(path("/run/resolv.conf"), Path::new("/run/resolv.conf"));
         assert_eq!(path("/etc/resolv.conf"), Path::new("/etc/resolv.conf"));
+    }
+
+    #[test]
+    fn long_output_keeps_its_start_and_its_end() {
+        let mut k = Kept::new(8);
+        k.push(b"abcdefgh");
+        assert_eq!(k.whole(), b"abcdefgh");
+        k.push(b"ijk");
+        k.push(b"l");
+        assert_eq!(String::from_utf8(k.whole()).unwrap(), "abcd\n[… 4 bytes cut]\nijkl");
     }
 
     #[test]

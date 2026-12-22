@@ -85,6 +85,9 @@ pub fn mime(path: &str) -> &'static str {
         Some("jpg" | "jpeg") => "image/jpeg",
         Some("webp") => "image/webp",
         Some("gif") => "image/gif",
+        Some("mp4" | "m4v") => "video/mp4",
+        Some("mov") => "video/quicktime",
+        Some("webm") => "video/webm",
         _ => "application/octet-stream",
     }
 }
@@ -339,6 +342,15 @@ impl Tools {
             if i + 1 > to {
                 break;
             }
+            if out.is_empty() && line.len() > READ_MAX {
+                // Longer than one answer by itself: its start is all that can be shown.
+                out.push_str(&line[..line.floor_char_boundary(READ_MAX)]);
+                out.push_str(&format!("\n[line {} cut at {} KiB]", i + 1, READ_MAX / 1024));
+                if text.lines().nth(i + 1).is_some() {
+                    out.push_str(&format!("\n[read on from line {}]", i + 2));
+                }
+                break;
+            }
             if out.len() + line.len() > READ_MAX {
                 out.push_str(&format!("[cut at {} KiB; read from line {}]", READ_MAX / 1024, i + 1));
                 break;
@@ -423,15 +435,7 @@ impl Tools {
         let ends = Ends(sandbox::Stop::default());
         let stop = ends.0.clone();
         let res = tokio::task::spawn_blocking(move || sandbox::run(&files, &command, &RunLimits::default(), &stop)).await??;
-        let join = |rel: &str| {
-            if folder.is_empty() { rel.to_string() } else { format!("{folder}/{rel}") }
-        };
-        for (rel, bytes) in &res.changed {
-            self.store.write_file(&join(rel), bytes)?;
-        }
-        for rel in &res.deleted {
-            let _ = self.store.delete(&join(rel));
-        }
+        self.save_run(&folder, &res)?;
         let mut out = res.output;
         if res.timed_out {
             out.push_str("\n[stopped: time limit]");
@@ -442,6 +446,27 @@ impl Tools {
             out.push_str(&format!("\n[{} files saved, {} deleted]", res.changed.len(), res.deleted.len()));
         }
         Ok(out)
+    }
+
+    /// Brings what a command changed under `folder` back into the store. What
+    /// it deleted goes first: a file it turned into a folder, or a folder
+    /// into a file, frees its path.
+    fn save_run(&self, folder: &str, res: &sandbox::RunResult) -> Result<()> {
+        let join = |rel: &str| {
+            if folder.is_empty() { rel.to_string() } else { format!("{folder}/{rel}") }
+        };
+        for rel in &res.deleted {
+            let _ = self.store.delete(&join(rel));
+        }
+        for (rel, bytes) in &res.changed {
+            let path = join(rel);
+            // An empty folder kept there, which the command never saw.
+            if self.store.list(&path).is_empty() {
+                let _ = self.store.delete(&path);
+            }
+            self.store.write_file(&path, bytes)?;
+        }
+        Ok(())
     }
 
     async fn image(&self, args: &Value, events: &(impl Fn(Event) + Send + Sync)) -> Result<Output> {
@@ -507,9 +532,7 @@ impl Tools {
         let stem = format!("images/{}", stamp(crate::state::now()));
         let mut saved = Vec::new();
         for png in pngs {
-            let path = self.store.free_path(&stem, "png");
-            self.store.write_file(&path, &png)?;
-            saved.push(path);
+            saved.push(self.store.write_new_file(&format!("{stem}.png"), &png)?);
         }
         Ok(Output { text: format!("Saved {}.", saved.join(", ")), images: saved })
     }
@@ -610,8 +633,7 @@ impl Tools {
             r => r?,
         };
         let stem = path.rsplit_once('.').map(|(a, _)| a).unwrap_or(path);
-        let out = self.store.free_path(&format!("{stem}.translated"), "png");
-        self.store.write_file(&out, &png)?;
+        let out = self.store.write_new_file(&format!("{stem}.translated.png"), &png)?;
         let said = |key: &str| -> Vec<String> {
             report
                 .as_array()
@@ -723,6 +745,12 @@ mod tests {
         assert_eq!(t.call("search", r#"{"pattern":"^1$"}"#, &ev).await.unwrap().text, "a/b.txt:1: 1");
         assert_eq!(t.call("list", r#"{}"#, &ev).await.unwrap().text, "a/b.txt\t10");
         assert!(t.call("read", r#"{"path":"../x"}"#, &ev).await.is_err());
+        // A line longer than one answer is given up to the cap, not refused for ever.
+        t.store.write_file("min.js", format!("{}\nend\n", "é".repeat(READ_MAX)).as_bytes()).unwrap();
+        let long = t.call("read", r#"{"path":"min.js"}"#, &ev).await.unwrap().text;
+        assert!(long.starts_with("éé") && long.ends_with("[line 1 cut at 256 KiB]\n[read on from line 2]"));
+        assert_eq!(t.call("read", r#"{"path":"min.js","from":2}"#, &ev).await.unwrap().text, "end\n");
+        t.store.delete("min.js").unwrap();
         assert!(t.call("run", r#"{"command":"true"}"#, &ev).await.is_err(), "no run without the sandbox");
         let names: Vec<String> =
             t.schema().as_array().unwrap().iter().map(|v| v["function"]["name"].as_str().unwrap().to_string()).collect();
@@ -731,5 +759,20 @@ mod tests {
         let can = Tools { can_run: true, ..t };
         let err = can.call("run", r#"{"command":"true","path":"a/b.txt"}"#, &ev).await.err().unwrap();
         assert!(err.to_string().contains("a/b.txt is a file"), "{err}");
+    }
+
+    /// `rm out && mkdir out && echo > out/a`, and the reverse: every change is kept.
+    #[test]
+    fn a_command_can_turn_a_file_into_a_folder_and_back() {
+        let (_d, t) = tools();
+        t.store.write_file("w/out", b"file").unwrap();
+        t.store.write_file("w/dir/a", b"a").unwrap();
+        t.store.make_folder("w/dir/empty").unwrap();
+        let changed = [("dir".to_string(), b"now a file".to_vec()), ("out/a".to_string(), b"x".to_vec())].into();
+        let res = sandbox::RunResult { changed, deleted: vec!["dir/a".into(), "out".into()], ..Default::default() };
+        t.save_run("w", &res).unwrap();
+        let paths: Vec<_> = t.store.list("").into_iter().map(|(p, _)| p).collect();
+        assert_eq!(paths, ["w/dir", "w/out/a"]);
+        assert_eq!(&*t.store.read_file("w/dir").unwrap(), b"now a file");
     }
 }

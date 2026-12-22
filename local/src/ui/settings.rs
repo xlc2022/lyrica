@@ -15,6 +15,8 @@ pub struct Drawer {
     /// The chat that opened Thread settings. The sidebar opens app settings instead.
     pub thread: Option<String>,
     pub pair: Option<PairForm>,
+    /// Counts pairings, so an answer goes only to the form that asked.
+    pairings: u64,
     pub pass: Option<PassForm>,
     pub unpair: Option<String>,
     /// Hosts unpaired here that couldn't be told, so they may still list this client.
@@ -41,6 +43,8 @@ pub struct PairForm {
     pub code: String,
     pub name: String,
     pub busy: bool,
+    /// The number of its latest pairing.
+    asked: u64,
     pub error: Option<String>,
     /// Pair again: the host's pin being replaced, its addresses kept.
     pub again: Option<(String, String)>,
@@ -55,6 +59,7 @@ impl PairForm {
             code: String::new(),
             name: format!("Lyrica Local on {}", host::machine_name()),
             busy: false,
+            asked: 0,
             error: None,
             again,
             done: None,
@@ -80,8 +85,16 @@ impl Drop for PassForm {
     }
 }
 
-pub fn paired(s: &mut Session, rt: &tokio::runtime::Runtime, waker: &Waker, r: Result<Pin, String>) {
-    let Some(form) = s.settings.pair.as_mut() else {
+/// The answer to pairing `asked`.
+pub fn paired(s: &mut Session, rt: &tokio::runtime::Runtime, waker: &Waker, asked: u64, r: Result<Pin, String>) {
+    let Some(form) = s.settings.pair.as_mut().filter(|f| f.asked == asked) else {
+        // Cancelled meanwhile: a host that paired anyway is unpaired, unless it was paired before.
+        if let Ok(pin) = r
+            && !s.hosts.contains_key(&pin.fingerprint)
+            && let Ok(host) = Host::new(&s.id, pin)
+        {
+            unpair(rt, waker, host);
+        }
         return;
     };
     form.busy = false;
@@ -104,6 +117,17 @@ pub fn paired(s: &mut Session, rt: &tokio::runtime::Runtime, waker: &Waker, r: R
         }
         Err(e) => form.error = Some(e),
     }
+}
+
+/// Tells a host to forget this client; Settings reminds to revoke it there if it can't be told.
+fn unpair(rt: &tokio::runtime::Runtime, waker: &Waker, host: Host) {
+    let waker = waker.clone();
+    rt.spawn(async move {
+        let _ = host.forget().await;
+        if host.unpair().await.is_err() {
+            waker.send(Msg::StillPaired(host.pin.name.clone()));
+        }
+    });
 }
 
 /// A host's state as a dot, a word and a tooltip, as Settings → Hosts
@@ -684,13 +708,16 @@ fn dialogs(s: &mut Session, rt: &tokio::runtime::Runtime, waker: &Waker, ui: &mu
             }
         });
         if go {
+            s.settings.pairings += 1;
+            f.asked = s.settings.pairings;
             f.busy = true;
             f.error = None;
+            let (asked, epoch) = (f.asked, s.epoch);
             let (id, list, code, name) = (s.id.clone(), host::addresses(&f.addresses), f.code.clone(), f.name.trim().to_string());
             let waker = waker.clone();
             rt.spawn(async move {
                 let r = host::pair(&id, &list, &code, &name).await.map_err(|e| e.to_string());
-                waker.send(Msg::Paired(r));
+                waker.send(Msg::Job(epoch, Box::new(Msg::Paired(asked, r))));
             });
         }
         if close {
@@ -758,14 +785,8 @@ fn dialogs(s: &mut Session, rt: &tokio::runtime::Runtime, waker: &Waker, ui: &mu
         if let Some(ok) = done {
             if ok {
                 if let Some(h) = s.hosts.remove(&fp) {
-                    let (host, waker) = (h.host, waker.clone());
-                    // The pin is forgotten even if the host can't be reached; Settings then reminds to revoke it there.
-                    rt.spawn(async move {
-                        let _ = host.forget().await;
-                        if host.unpair().await.is_err() {
-                            waker.send(Msg::StillPaired(host.pin.name.clone()));
-                        }
-                    });
+                    // The pin is forgotten even if the host can't be reached.
+                    unpair(rt, waker, h.host);
                 }
                 let _ = s.store.update(|st| {
                     st.hosts.retain(|h| h.fingerprint != fp);
@@ -776,5 +797,32 @@ fn dialogs(s: &mut Session, rt: &tokio::runtime::Runtime, waker: &Waker, ui: &mu
             }
             s.settings.unpair = None;
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A pairing cancelled while it ran doesn't take the place of the host
+    /// another form is pairing again, and is undone at its host.
+    #[test]
+    fn a_cancelled_pairings_answer_changes_no_other_host() {
+        let rt = tokio::runtime::Runtime::new().unwrap();
+        let (_dir, mut s, waker, rx) = crate::ui::tests::session(&rt);
+        let pin = |fp: &str| Pin { fingerprint: fp.into(), name: fp.into(), addresses: vec!["127.0.0.1:1".into()] };
+        s.store.save_pin(&pin("b"), None).unwrap();
+        s.hosts.insert("b".into(), HostView { host: Host::new(&s.id, pin("b")).unwrap(), status: None, models: vec![], recipes: vec![] });
+        // Pairing 1 was cancelled; pairing 2 is Pair again… on host b.
+        let mut form = PairForm::new(String::new(), Some(("b".into(), "b".into())));
+        (form.asked, form.busy) = (2, true);
+        s.settings.pair = Some(form);
+        paired(&mut s, &rt, &waker, 1, Ok(pin("a")));
+        assert_eq!(s.store.state().hosts, [pin("b")]);
+        assert!(s.settings.pair.as_ref().is_some_and(|f| f.busy && f.done.is_none()));
+        let told = rx.recv_timeout(std::time::Duration::from_secs(20)).unwrap();
+        assert!(matches!(told, Msg::StillPaired(name) if name == "a"));
+        paired(&mut s, &rt, &waker, 2, Ok(pin("c")));
+        assert_eq!(s.store.state().hosts, [pin("c")]);
     }
 }

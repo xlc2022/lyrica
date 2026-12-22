@@ -8,7 +8,7 @@ use std::sync::{Arc, Mutex};
 
 use anyhow::Result;
 use futures::StreamExt;
-use pulldown_cmark::{Event, Options, Parser, Tag, TagEnd};
+use pulldown_cmark::{Event, LinkType, Options, Parser, Tag, TagEnd};
 use serde_json::json;
 
 use crate::host::Host;
@@ -28,20 +28,38 @@ pub fn language_of(text: &str) -> &'static str {
 }
 
 /// An answer's words as they are read: code blocks, tables, pictures,
-/// links' addresses and HTML left out, each paragraph on its own line.
+/// web addresses and HTML left out, each paragraph on its own line.
 pub fn speakable(markdown: &str) -> String {
     let mut out: Vec<String> = Vec::new();
     let mut line = String::new();
     let mut skip = 0usize;
+    let mut autolink = false;
     let flush = |line: &mut String, out: &mut Vec<String>| {
-        let t = line.split_whitespace().collect::<Vec<_>>().join(" ");
+        // A bare address goes from its scheme to the next space, as lyricad's `cleanLine` drops it.
+        let words =
+            line.split_whitespace().map(|w| ["https://", "http://"].iter().filter_map(|s| w.find(s)).min().map_or(w, |at| &w[..at]));
+        let t = words.filter(|w| !w.is_empty()).collect::<Vec<_>>().join(" ");
         if !t.is_empty() {
             out.push(t);
         }
         line.clear();
     };
     for ev in Parser::new_ext(markdown, Options::ENABLE_TABLES | Options::ENABLE_STRIKETHROUGH | Options::ENABLE_TASKLISTS) {
+        // A list item's own words have no paragraph: what is nested under them starts a new line.
+        if let Event::Start(Tag::List(_) | Tag::CodeBlock(_) | Tag::Table(_) | Tag::HtmlBlock | Tag::BlockQuote(_) | Tag::Heading { .. }) =
+            ev
+        {
+            flush(&mut line, &mut out);
+        }
         match ev {
+            Event::Start(Tag::Link { link_type: LinkType::Autolink | LinkType::Email, .. }) => {
+                skip += 1;
+                autolink = true;
+            }
+            Event::End(TagEnd::Link) if autolink => {
+                skip = skip.saturating_sub(1);
+                autolink = false;
+            }
             Event::Start(Tag::CodeBlock(_) | Tag::Table(_) | Tag::Image { .. } | Tag::HtmlBlock) => skip += 1,
             Event::End(TagEnd::CodeBlock | TagEnd::Table | TagEnd::Image | TagEnd::HtmlBlock) => skip = skip.saturating_sub(1),
             _ if skip > 0 => {}
@@ -311,6 +329,9 @@ mod tests {
     fn only_the_words_are_read() {
         let md = "# Title\n\nSee [the docs](https://x.org/a) and `cargo`.\n\n```rust\nfn main() {}\n```\n\n| a | b |\n|---|---|\n| 1 | 2 |\n\n- one\n- two ![pic](p.png)\n\n<div>html</div>\n";
         assert_eq!(speakable(md), "Title\nSee the docs and cargo.\none\ntwo");
+        let nested =
+            "- Install the app\n  - Open settings\n- Done\n\nSee <https://example.org/x> or https://example.com/a?b=1&c=2 for more.\n";
+        assert_eq!(speakable(nested), "Install the app\nOpen settings\nDone\nSee or for more.");
     }
 
     #[test]
