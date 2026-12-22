@@ -80,8 +80,8 @@ const BARE = new Set(["kind", "pool", "id", "origin", "created", "updated", "exp
 const header = (fields: [string, unknown][]) => ["---", MARK, ...fields.filter(([, v]) => v !== undefined && !(Array.isArray(v) && !v.length) && v !== "")
   .map(([k, v]) => (k === "cites" ? `cites:\n${Object.entries(v as Record<string, string>).map(([id, w]) => `  ${id}: ${JSON.stringify(w)}`).join("\n")}` : `${k}: ${BARE.has(k) ? String(v) : JSON.stringify(v)}`)), "---"].join("\n");
 
-/** A line's row: its words, then the messages it came from. */
-const SOURCES = / \[((?:e:[^\][,;\s]+#\d+)(?:, e:[^\][,;\s]+#\d+)*)\]$/;
+/** The end of a line's row: the messages it came from. Empty when it has none and its own words end as sources do. */
+const SOURCES = / \[((?:e:[^\][,;\s]+#\d+)(?:, e:[^\][,;\s]+#\d+)*)?\]$/;
 
 /** The selected pages (whole) and lines (each under its page's header) as one Markdown file. Other kinds are counted, not written. */
 export function exportMemories(o: OwnerView, refs: MemoryRef[], at = new Date()): Exported {
@@ -114,10 +114,11 @@ export function exportMemories(o: OwnerView, refs: MemoryRef[], at = new Date())
     const title = store.portable(item.title ?? page.slice(2));
     blocks.push(`${header([
       ["kind", "page"], ["pool", pool], ["id", page], ["project", item.project], ["title", title], ["summary", item.summary && store.portable(item.summary)],
-      ["origin", item.origin], ["created", item.createdAt], ["updated", item.updatedAt], ["exported", at.toISOString()], ["cites", Object.keys(cites).length ? cites : undefined],
+      ["origin", item.origin], ["user", !!item.user], ["created", item.createdAt], ["updated", item.updatedAt], ["exported", at.toISOString()], ["cites", Object.keys(cites).length ? cites : undefined],
     ])}\n\n${rows.map((l) => {
       const from = l.sources.filter((c) => /^e:/.test(c));
-      return `- ${store.portable(l.text)}${from.length ? ` [${from.join(", ")}]` : ""}${l.origin !== "user" ? ` <${l.origin}>` : ""}`;
+      const text = store.portable(l.text);
+      return `- ${text}${from.length || SOURCES.test(text) ? ` [${from.join(", ")}]` : ""}${l.origin !== "user" && !l.user ? ` <${l.origin}>` : ""}`;
     }).join("\n")}\n`);
     count += rows.length;
     single = title;
@@ -135,6 +136,9 @@ interface Parsed {
   project?: string;
   title?: string;
   summary?: string;
+  origin?: Origin;
+  /** A user wrote or edited its title or summary. */
+  user?: boolean;
   cites: Record<string, string>;
   lines: ParsedLine[];
 }
@@ -151,7 +155,7 @@ function parseLine(row: string): ParsedLine | undefined {
   for (const o of ["lyrica", "sleep"] as const) if (text.endsWith(` <${o}>`)) { origin = o; text = text.slice(0, -o.length - 3); }
   const from = SOURCES.exec(text);
   if (from) text = text.slice(0, from.index);
-  return { text, sources: from ? from[1]!.split(", ") : [], ...(origin ? { origin } : {}) };
+  return { text, sources: from?.[1]?.split(", ") ?? [], ...(origin ? { origin } : {}) };
 }
 
 /** The pages in one file: each header block, or the whole file as one page (its rows the lines) when it has none. */
@@ -181,9 +185,10 @@ export function parseMemories(text: string, name?: string): Parsed[] {
       if (!inCites) fields[m[1]!] = value(m[2]!.trim());
     }
     if (fields.kind !== "page") { out.push({ cites: {}, lines: [] }); continue; }
+    const origin = (["user", "lyrica", "sleep"] as const).find((o) => o === fields.origin);
     const pool = fields.pool === "general" || fields.pool === "private" ? fields.pool : undefined;
     out.push({
-      ...(pool ? { pool } : {}), id: str(fields.id), project: str(fields.project), title: str(fields.title), summary: str(fields.summary), cites,
+      ...(pool ? { pool } : {}), id: str(fields.id), project: str(fields.project), title: str(fields.title), summary: str(fields.summary), ...(origin ? { origin } : {}), user: fields.user !== false, cites,
       lines: rows(part.slice(end.index + end[0].length)),
     });
   }
@@ -202,7 +207,7 @@ function exists(store: PoolStore, id: string): boolean {
  * when that page is in the same project (or both outside projects), else a
  * new page; a project's page whose project isn't here is skipped, so nothing
  * of a project lands outside it. Every line is written as one the user
- * added, citing nothing, unless `keepOrigin`: a Lyrica file's lines stay
+ * added, citing nothing, unless `keepOrigin`: a Lyrica file's pages and lines stay
  * the agent's, sleep's or the user's, and keep the messages they came from when
  * `arriving` says the same import brings those threads into the target pool
  * (`rename` respells the IDs of threads that arrive under another ID). The
@@ -242,7 +247,8 @@ export function importMemories(o: OwnerView, sources: ImportSource[], opts: { po
       // The page with this ID in the same project, or else the one with the same title: it gets the lines it lacks.
       const titled = () => store.pageIndex([project ?? null]).map((p) => store.get(p.id, { raw: true })!).find((p) => filed.title !== undefined && store.portable(p.title ?? "") === filed.title);
       const same = (there && (there.project ?? undefined) === project ? there : undefined) ?? titled();
-      const page = same?.id ?? store.createPage({ title: filed.title ?? was?.slice(2) ?? "Imported", summary: filed.summary ?? "", ...(project ? { project } : {}), ...(was && !there ? { slug: was.slice(2) } : {}) }, opts.author);
+      const made = () => ({ title: filed.title ?? was?.slice(2) ?? "Imported", summary: filed.summary ?? "", ...(project ? { project } : {}), ...(was && !there ? { slug: was.slice(2) } : {}) });
+      const page = same?.id ?? (opts.keepOrigin ? store.importPage(made(), opts.author, { origin: filed.origin, user: filed.user !== false }) : store.createPage(made(), opts.author));
       if (was && page !== was) result.renamed++;
       const held = new Set((same?.lines ?? []).map((l) => l.text));
       let added = 0;

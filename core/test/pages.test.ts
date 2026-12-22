@@ -649,6 +649,29 @@ describe("sleep's changes", () => {
 });
 
 describe("export and import", () => {
+  it("keeps whose a page and its lines are, and a citation that ends a line, through a Lyrica file", async () => {
+    const { memory, ada, me } = await setup();
+    const view = memory.openThreadView(ada.id, "general");
+    const a = said(view.own, "the boat is blue");
+    remember(view, a, "Boat", "The boat is blue");
+    view.close();
+    const o = memory.openOwnerView(ada.id);
+    const own = o.general.addLine("p:boat", `The sail is red [${a.entry}]`, { author: me });
+    const mine = o.general.createPage({ title: "Mine", summary: "My own words" }, me);
+    o.general.addLine(mine, "The oars are ash", { author: me });
+    const file = exportMemories(o, [{ pool: "general", id: "p:boat" }, { pool: "general", id: mine }]).markdown;
+    o.general.deleteMany(["p:boat", mine], me);
+    importMemories(o, [{ text: file }], { author: me, keepOrigin: true });
+    expect(o.general.get("p:boat")).toMatchObject({ user: false, origin: "lyrica", author: "lyrica" });
+    expect(o.general.get("p:boat")!.lines).toMatchObject([
+      { text: "The boat is blue", user: false, origin: "lyrica", sources: [a.entry] },
+      { text: `The sail is red [${a.entry}]`, user: true, origin: "user" },
+    ]);
+    expect(o.general.get(own)).toBeUndefined();
+    expect(o.general.get(mine)).toMatchObject({ user: true, origin: "user" });
+    o.close();
+  });
+
   it("exports pages with their lines and sources, and imports them as the user's own lines once", async () => {
     const { memory, ada, me } = await setup();
     const view = memory.openThreadView(ada.id, "general");

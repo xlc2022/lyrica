@@ -962,6 +962,7 @@ and lines in the format below.
   title: Proxmox homelab
   summary: the three-node cluster and its backups
   origin: lyrica
+  user: false
   created: 2026-10-09T14:02:00.000Z
   updated: 2026-10-12T09:30:00.000Z
   exported: 2026-12-15T10:00:00.000Z
@@ -972,7 +973,10 @@ and lines in the format below.
   ```
 
 - A row ends with the messages that the line came from, then who wrote it
-  (`<lyrica>` or `<sleep>`; a line of the user has no mark).
+  (`<lyrica>` or `<sleep>`; a line that the user wrote or edited has no
+  mark). If the words of a line without sources end as sources do, an empty
+  ` []` follows them, so they stay words.
+- `user` says whether the user wrote or edited the title or the summary.
 - The mentions of the user who exports are written `{user}`. Mentions of
   other people are written as their name.
 - `cites` says in words what each inline link points to, from the pool of
@@ -1013,7 +1017,7 @@ import of threads and projects") contains, in this same format, the pages
 with the lines that cite the exported threads and, for a project, its
 pages.
 
-- When they are imported with Memories selected, the lines keep who wrote
+- When they are imported with Memories selected, the pages and lines keep who wrote
   them (`keepOrigin`), and keep as sources the messages of the threads
   that arrive with them. They follow a thread that gets a new ID.
 - With Memories cleared, at export or at import, the thread is the

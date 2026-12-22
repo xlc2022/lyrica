@@ -1994,6 +1994,16 @@ export class PoolStore extends PoolReader {
     });
   }
 
+  /** An imported page of a Lyrica file (transfer.ts): it stays whose it was there, as `importLine` keeps a line's. */
+  importPage(input: PageInput, author: Author, was: { origin?: Origin; user: boolean }): string {
+    return this.tx(() => {
+      const id = this.createPage(input, author);
+      const origin = was.origin ?? "user";
+      this.db.prepare("UPDATE pages SET origin = ?, author = ?, user = ? WHERE slug = ?").run(origin, origin === "user" ? author : origin, was.user ? 1 : 0, id.slice(2));
+      return id;
+    });
+  }
+
   /**
    * An import's line (transfer.ts): written unless `skip` already holds its stored words, which then gain them. With
    * `origin` (a Lyrica file's line) it stays the agent's or sleep's and keeps its sources; otherwise it is the importer's.
