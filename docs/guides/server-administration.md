@@ -283,7 +283,8 @@ again, or on NixOS with a rebuild. It never changes through an update.
   only other release that the system keeps. After a rollback, it is the
   newer release that you left.
 - Each update keeps only the release that runs and the release before it.
-  On NixOS, these are the last two generations of the profile.
+  On NixOS, these are the last two generations of the profile, and a rebuild
+  with a changed package also keeps only two.
 - If the previous release cannot read the databases, the rollback restores
   the newest snapshot that the release can read. It asks first, and
   `--yes` skips the question. If no snapshot is readable, it refuses and

@@ -79,7 +79,7 @@ probation() {
   set_state probation "$TAG" "$COMMIT"
   healthy_since= pid= unreachable=0
   while :; do
-    [ -f "$PROBATION_FILE" ] || { say "rolled back during probation"; exit 1; }
+    [ -f "$PROBATION_FILE" ] || { say "probation ended: another release took its place"; exit 1; }
     # Administration's Roll back, pressed during probation, is taken now; anything else waits for the next run.
     if [ -e "$STATE/updates/request.json" ] && jq -e '.action == "rollback"' "$STATE/updates/request.json" >/dev/null 2>&1; then
       U_TAG=$TAG U_COMMIT=$COMMIT
@@ -123,7 +123,7 @@ probation() {
 }
 
 unfinished_restore() {
-  say "a restore was cut off: putting the databases back"
+  say "a restore was cut off"
   $SYSTEMCTL stop lyricad || true
   "$SBIN/lyrica-restore" --undo || true
   start_again || true
@@ -258,12 +258,14 @@ build_debian() {
       sh -c 'cd "$1" && npm ci --no-audit --no-fund --loglevel=error && npm run build --silent && npm prune --omit=dev --no-audit --no-fund --loglevel=error' \
       sh "$work/src" >"$work/build.log" 2>&1
   fi || { OUTPUT=$(tail -40 "$work/build.log"); printf '%s\n' "$OUTPUT" >&2; return 1; }
-  (cd "$work/src" && ${LYRICA_NODE:-node} bin/lyrica version --json) \
-    | jq --arg c "$COMMIT" --arg t "$TAG" --arg at "$(now)" --arg v "$(release_version "$TAG" "$COMMIT")" \
-      '{commit: $c, tag: $t, builtAt: $at, version: $v, schema, minReader}' >"$work/src/RELEASE.json" \
-    || return 1
+  # After the build, whose install scripts could have left a link of that name or a changed file: root's from here on.
+  local info
+  info=$(build_info "$work/src" "${LYRICA_NODE:-node}" bin/lyrica) || return 1
+  chown -R root:root "$work" 2>/dev/null || true
+  rm -rf -- "$work/src/RELEASE.json"
+  jq --arg c "$COMMIT" --arg t "$TAG" --arg at "$(now)" --arg v "$(release_version "$TAG" "$COMMIT")" \
+      '{commit: $c, tag: $t, builtAt: $at, version: $v, schema, minReader}' <<<"$info" >"$work/src/RELEASE.json" || return 1
   mkdir -p "$PREFIX/releases"
-  chown -R root:root "$work/src" 2>/dev/null || true
   chmod -R a+rX,a-w "$work/src"
   # Moving a folder to another parent needs it writable (its ..) unless run as root.
   chmod u+w "$work/src"
@@ -280,7 +282,7 @@ build_nix() {
   # The package records no commit (so an unchanged one isn't rebuilt): RELEASE.json goes beside it.
   local info="$UPDATE/releases/$COMMIT"
   mkdir -p "$info"
-  "$out/bin/lyrica" version --json | jq --arg c "$COMMIT" --arg t "$TAG" --arg at "$(now)" --arg p "$out" --arg v "$(release_version "$TAG" "$COMMIT")" \
+  build_info / "$out/bin/lyrica" | jq --arg c "$COMMIT" --arg t "$TAG" --arg at "$(now)" --arg p "$out" --arg v "$(release_version "$TAG" "$COMMIT")" \
     '{commit: $c, tag: $t, builtAt: $at, version: $v, schema, minReader, path: $p}' >"$info/RELEASE.json"
   nix-store --add-root "$info/out" --indirect --realise "$out" >/dev/null
   NIX_OUT=$out

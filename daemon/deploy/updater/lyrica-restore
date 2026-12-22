@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# lyrica-restore [--check] <snapshot folder> | --undo
+# lyrica-restore [--check | --switch <commit>] <snapshot folder> | --undo
 # Puts a snapshot's databases and settings back, with lyricad stopped. It
 # checks the snapshot against its checksums and that there is room (--check
 # stops there, and runs beside lyricad), and copies it next to the live files.
@@ -11,13 +11,16 @@
 # A restore that stops half way puts the live files back. One that is killed
 # leaves $STATE/.restoring, which names its set-aside folder: --undo, or the
 # next restore, snapshot or updater run, puts them back from there.
+# --switch also points lyricad at that kept release. The databases and the
+# release change together: killed once the snapshot is in place, --undo makes
+# the switch instead of putting the live files back.
 # See docs/daemon.md, "Updates".
 set -euo pipefail
 . "${LYRICA_UPDATER_LIB:-/usr/local/lib/lyrica-update}/common.sh"
 
-usage() { die "usage: lyrica-restore [--check] <snapshot folder> | --undo"; }
-MODE=restore
-case "${1:-}" in --check) MODE=check; shift ;; --undo) MODE=undo; shift ;; esac
+usage() { die "usage: lyrica-restore [--check | --switch <commit>] <snapshot folder> | --undo"; }
+MODE=restore SWITCH=
+case "${1:-}" in --check) MODE=check; shift ;; --switch) SWITCH=${2:-}; [ -n "$SWITCH" ] || usage; shift 2 ;; --undo) MODE=undo; shift ;; esac
 need_root_or_service
 if [ "$MODE" = undo ]; then [ $# = 0 ] || usage
 else
@@ -67,7 +70,15 @@ state_folder() { # relative path: makes its folder in $STATE, owned by the servi
   if [ "$(id -u)" = 0 ]; then chown "$SERVICE_USER:$SERVICE_USER" "$dir"; fi
 }
 
-# Puts the live files back from the set-aside folder an unfinished restore names.
+# Done with this one write: the set-aside folder on record, and what a release must read as the snapshot held it.
+# A set-aside folder with no self.db doesn't hold everything, so it never takes the place of one that does.
+record() { # set-aside folder, snapshot folder
+  write_json "$UPDATE/releases.json" --arg d "$1" --argjson a "$(jq -c '{at, commit, minReader, kind}' "$1/meta.json")" \
+    --argjson m "$(jq -c '.minReader' "$2/meta.json")" --argjson partial "$([ -f "$1/self.db" ] && echo false || echo true)" \
+    '.minReader = $m | .snapshots = ((.snapshots // []) + [{dir: $d} + $a + (if $partial then {partial: true} else {} end)])'
+}
+
+# Finishes an unfinished restore that had only its switch left, or puts the live files back from the set-aside folder it names.
 # Safe to run again after a kill at any step: that folder keeps every file until they are all back.
 undo() {
   local aside='' from f kept
@@ -76,6 +87,13 @@ undo() {
   if [ -f "$RESTORING/aside" ]; then aside=$(cat "$RESTORING/aside"); fi
   # Recorded: that restore finished, and only its own folder was left.
   if [ -n "$aside" ] && releases_json | jq -e --arg d "$aside" 'any((.snapshots // [])[]; .dir == $d)' >/dev/null; then aside=; fi
+  # The snapshot is in place, and only the release it is for was left.
+  if [ -n "$aside" ] && [ -s "$RESTORING/switch" ]; then
+    switch_to "$(cat "$RESTORING/switch")"
+    record "$aside" "$(cat "$RESTORING/from")"
+    say "finished a restore that was cut off before its switch"
+    aside=
+  fi
   # meta.json is written last: without it, no live file was touched yet.
   if [ -n "$aside" ] && [ -f "$aside/meta.json" ]; then
     from=$(cat "$RESTORING/from")
@@ -118,6 +136,8 @@ finish() {
   [ "$code" != 0 ] || return 0
   trap '' TERM INT HUP
   exec 9>&-
+  # Not switched, so not both: the databases go back too.
+  if [ -n "$SWITCH" ] && [ "$(current_commit)" != "$SWITCH" ]; then rm -f -- "${RESTORING:?}/switch"; fi
   # Its own process, so an error in it stops it before it removes anything.
   "$0" --undo || say "couldn't put the databases back; every one is in ${ASIDE:-$STATE}. Fix the cause, then run lyrica-restore --undo"
   exit "$code"
@@ -166,12 +186,12 @@ done < <(snapshot_files)
 if [ -f "$RESTORING/in/self.db" ]; then mv -f -- "$RESTORING/in/self.db" "$STATE/self.db"; fi
 sync -f "$STATE"
 
-# Done with this one write: the set-aside folder on record, and what a release must read as the snapshot held it.
-# A set-aside folder with no self.db doesn't hold everything, so it never takes the place of one that does.
-write_json "$UPDATE/releases.json" --arg d "$ASIDE" --arg at "$AT" --arg c "$(current_commit)" --argjson old "$MINREADER" \
-  --argjson m "$(jq -c '.minReader' "$SRC/meta.json")" --argjson partial "$([ -f "$ASIDE/self.db" ] && echo false || echo true)" \
-  '.minReader = $m | .snapshots = ((.snapshots // []) + [{dir: $d, at: $at, commit: $c, minReader: $old, kind: "set-aside"}
-     + (if $partial then {partial: true} else {} end)])'
+if [ -n "$SWITCH" ]; then
+  printf '%s\n' "$SWITCH" >"$RESTORING/switch"
+  sync -f "$STATE"
+  switch_to "$SWITCH"
+fi
+record "$ASIDE" "$SRC"
 trap - EXIT TERM INT HUP
 rm -rf -- "${RESTORING:?}" || true
 prune_snapshots || say "couldn't remove older snapshots"

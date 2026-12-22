@@ -14,30 +14,7 @@ set -euo pipefail
 [ $# = 2 ] || die "usage: lyrica-nixos-start <module package> <its commit>"
 PKG=$1
 mkdir -p "$UPDATE"
-exec 9>"$UPDATE/update.lock"
-# An Update holds the lock through its switch and start: it chose the profile already.
-flock -n 9 || { say "an update is running; starting what it chose"; exit 0; }
-
-# The updater's repository, as install.sh sets it up on Debian: over HTTPS while
-# the repository is public, otherwise SSH with a deploy key. Chosen when there
-# is no repository yet, when it still uses the old default SSH remote, or after
-# a failed fetch (the repository may have gone private).
 KEY=${LYRICA_DEPLOY_KEY:-/etc/lyrica/deploy-key}
-ORIGIN=$(git --git-dir="$PREFIX/repo.git" remote get-url origin 2>/dev/null || true)
-if [ -z "$ORIGIN" ] || { [ -z "${LYRICA_REPO:-}" ] && [ "$ORIGIN" = git@github.com:xlc2022/lyrica.git ]; } \
-  || jq -e '.state == "failed" and .error == "fetch"' "$UPDATE/state.json" >/dev/null 2>&1; then
-  # lyricad's start waits for this: a short check.
-  URL=$(repo_url 10)
-  if [ "$(set_remote "$URL" "$KEY")" = new ]; then
-    [ -n "${LYRICA_REPO:-}" ] || say "the repository didn't answer over HTTPS without credentials: it isn't public, or the network is down (restart lyricad once it's up)"
-    say "add $KEY.pub to $URL as a read-only deploy key"
-  fi
-fi
-
-# A restore that was killed, by a power loss say: the databases go back before lyricad opens them.
-if [ -e "$RESTORING" ]; then "${LYRICA_UPDATER_BIN:-/usr/local/sbin}/lyrica-restore" --undo; fi
-
-[ "$(cat "$UPDATE/module-package" 2>/dev/null || true)" != "$PKG" ] || [ ! -e "$PROFILE" ] || exit 0
 
 # The flake's commit, whole, so Lyrica can send it to a model host (its updater
 # checks a whole commit is on main); a dirty tree's build is named by its store hash.
@@ -54,6 +31,42 @@ older() {
   [ "$("${repo[@]}" rev-parse -q --verify "$1^{commit}" 2>/dev/null)" != "$("${repo[@]}" rev-parse -q --verify "$2^{commit}" 2>/dev/null)" ] \
     && "${repo[@]}" merge-base --is-ancestor "$1" "$2" 2>/dev/null
 }
+
+exec 9>"$UPDATE/update.lock"
+if ! flock -n 9; then
+  RUNNING=$(current_commit || true)
+  # An Update holds the lock through its switch and start: it chose the profile already. During its
+  # probation, which can wait long for an unlock, a rebuild's newer package ends that and is followed.
+  if [ "$(cat "$UPDATE/module-package" 2>/dev/null || true)" = "$PKG" ] || [ ! -f "$UPDATE/probation.json" ] \
+    || ! jq -e '.state == "probation"' "$UPDATE/state.json" >/dev/null 2>&1 || [ "$COMMIT" = "$RUNNING" ] || older "$COMMIT" "$RUNNING"; then
+    say "an update is running; starting what it chose"; exit 0
+  fi
+  say "the module's package changed to ${COMMIT:0:12}: the probation of ${RUNNING:0:12} ends"
+  rm -f "$UPDATE/probation.json"
+  set_state idle
+  flock -w 120 9 || { say "the updater didn't stop; starting what it chose"; exit 0; }
+fi
+
+# The updater's repository, as install.sh sets it up on Debian: over HTTPS while
+# the repository is public, otherwise SSH with a deploy key. Chosen when there
+# is no repository yet, when it still uses the old default SSH remote, or after
+# a failed fetch (the repository may have gone private).
+ORIGIN=$(git --git-dir="$PREFIX/repo.git" remote get-url origin 2>/dev/null || true)
+if [ -z "$ORIGIN" ] || { [ -z "${LYRICA_REPO:-}" ] && [ "$ORIGIN" = git@github.com:xlc2022/lyrica.git ]; } \
+  || jq -e '.state == "failed" and .error == "fetch"' "$UPDATE/state.json" >/dev/null 2>&1; then
+  # lyricad's start waits for this: a short check.
+  URL=$(repo_url 10)
+  if [ "$(set_remote "$URL" "$KEY")" = new ]; then
+    [ -n "${LYRICA_REPO:-}" ] || say "the repository didn't answer over HTTPS without credentials: it isn't public, or the network is down (restart lyricad once it's up)"
+    say "add $KEY.pub to $URL as a read-only deploy key"
+  fi
+fi
+
+# A restore that was killed, by a power loss say: the databases go back before lyricad opens them.
+if [ -e "$RESTORING" ]; then "${LYRICA_UPDATER_BIN:-/usr/local/sbin}/lyrica-restore" --undo; fi
+
+[ "$(cat "$UPDATE/module-package" 2>/dev/null || true)" != "$PKG" ] || [ ! -e "$PROFILE" ] || exit 0
+
 RUNNING=$(current_commit || true)
 if [ -n "$RUNNING" ] && [ -e "$PROFILE" ] && [ "$COMMIT" = "$2" ] && older "$COMMIT" "$RUNNING"; then
   say "the module's package (${COMMIT:0:12}) is older than the running release (${RUNNING:0:12}); keeping ${RUNNING:0:12}. Run \`nix flake update lyrica\` to bring the system flake up to date, or use Roll back to go back"
@@ -89,3 +102,5 @@ add_release "$COMMIT" "$UPDATE/releases/$COMMIT"
 switch_to "$COMMIT"
 raise_min_reader "$REL"
 echo "$PKG" >"$UPDATE/module-package"
+# As after an Update: this release and the one before it.
+prune_releases || say "couldn't remove older releases"

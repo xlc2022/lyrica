@@ -2263,7 +2263,8 @@ check names and counts, never text.
   `--commit` (the latest merge, a whole commit with no tag) must be on
   `main`, labelled `main` in its state and RELEASE.json, with its title as
   its note; build as
-  `lyrica-build`; smoke test; drain (10 minutes, then undrain and give up);
+  `lyrica-build`, which also runs the build to read its version and schema
+  (root never runs a release's code); smoke test; drain (10 minutes, then undrain and give up);
   stop; `lyrica-snapshot` (pinned when the release raises `min_reader`);
   switch `current` and `previous`; start; probation. A release is kept (in
   `releases.json`, so Roll back offers it) from that switch on; the folder of
@@ -2304,7 +2305,8 @@ check names and counts, never text.
   databases, the pools and the top-level settings files, each database
   with its `-wal` (root holds no key to checkpoint it, so the log travels
   with it), checks room first, and verifies every copy's size and sha256
-  into `meta.json`. It keeps only the newest snapshot (the one taken before
+  into `meta.json`. It copies into `.copying` there, renamed once whole; what
+  a failed or killed one leaves goes at once or with the next. It keeps only the newest snapshot (the one taken before
   the running release, all going back to the previous release can need)
   and the newest set-aside folder.
 - **`lyrica-restore <snapshot>`** checks every file against `meta.json` and
@@ -2313,7 +2315,10 @@ check names and counts, never text.
   `-shm`; a copy when the snapshots are on another filesystem) into
   `<time>-set-aside/`, moves the copies in, and sets the recorded
   `min_reader` back to the snapshot's. An older set-aside folder goes then,
-  unless there was no `self.db` to set aside. A restore that fails puts the
+  unless there was no `self.db` to set aside. `--switch <commit>` (rollback
+  and install.sh) makes the release switch part of the restore: once the
+  snapshot is in place, one that was killed is finished by `--undo`, so no
+  release ever starts on databases put back for another. A restore that fails puts the
   replaced files back; one that was killed leaves `.restoring`, from which
   `--undo` puts them back (lyricad's unit before it starts, on Debian and on
   NixOS, the updater's `--resume`, and the next `lyrica-restore` or
@@ -2459,7 +2464,10 @@ system with the module on. Only x86_64-linux.
   it, it snapshots the databases and points the profile at it; a package
   that can't read them instead gets the newest readable snapshot restored,
   with no snapshot first, which would replace that one. The start may take
-  30 minutes for that. An
+  30 minutes for that. Then only this release and the one before it stay,
+  as after an Update. A newer package that comes during an Update's
+  probation ends that probation; during its other steps the Update's
+  choice starts, and the package is checked again at the next start. An
   unchanged package leaves an Update's choice in place, and so does a
   package whose commit is older in the running release's history (an
   Update leaves the system flake's lock behind; it fetches `repo.git`
