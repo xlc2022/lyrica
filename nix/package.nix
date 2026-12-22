@@ -33,7 +33,7 @@ buildNpmPackage {
   installPhase = ''
     runHook preInstall
     mkdir -p $out/lib/lyrica $out/bin
-    cp -r package.json bin core daemon extension host persona web/dist node_modules $out/lib/lyrica/
+    cp -r LICENSE LICENSE-EXCEPTION package.json bin core daemon extension host persona web/dist node_modules $out/lib/lyrica/
     mkdir -p $out/lib/lyrica/web && mv $out/lib/lyrica/dist $out/lib/lyrica/web/dist
     cp web/package.json $out/lib/lyrica/web/
     makeWrapper ${nodejs_24}/bin/node $out/bin/lyrica --add-flags $out/lib/lyrica/bin/lyrica
@@ -52,6 +52,7 @@ buildNpmPackage {
 
   meta = {
     description = "Lyrica, a personal AI companion (lyricad and the lyrica CLI)";
+    license = lib.licenses.agpl3Plus;
     mainProgram = "lyrica";
     platforms = [ "x86_64-linux" ];
   };
