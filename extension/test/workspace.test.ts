@@ -112,6 +112,8 @@ interface Run {
   artifacts?: ThreadTools["artifacts"];
   /** The sandbox, instead of the fake one: a real folder for git. */
   sandbox?: ExecutionTarget;
+  /** Whether a machine doesn't answer now, so its folder can't be told. */
+  away?: () => boolean;
   /** The person's yes to a held approval, used once. */
   takeGrant?: ThreadTools["takeGrant"];
   /** The thread's stored entries, as a session opened on it after an earlier one (a restart, or after idle). */
@@ -165,7 +167,10 @@ async function run(mode: ThreadWorkspace["mode"], calls: ReturnType<typeof fauxT
   };
   const workspace = createWorkspaceExtension({
     commandRules: () => [o.rules ?? []],
-    target: (machine) => (!machine && o.sandbox) || fakeTarget(files, commands, machine, o.secrets), settings: () => settings,
+    target: (machine) => {
+      const target = (!machine && o.sandbox) || fakeTarget(files, commands, machine, o.secrets);
+      return machine && o.away ? { ...target, cwd: async () => { if (o.away!()) throw new Error("away"); return target.cwd(); } } : target;
+    }, settings: () => settings,
     machines: () => o.machines ?? [],
     proxmox: async (machine, action, vm) => { commands.push(`${machine}: proxmox ${action}${vm ? ` ${vm}` : ""}`); return `${action} done`; },
     allowedInThread: (machine, command) => (o.allowed ?? []).includes(`${machine}: ${command}`) || (command === MACHINE_USE && !o.firstUse), network: () => ({ internet: false, services: false, hosts: ["nas.lan:8080"] }),
@@ -873,6 +878,16 @@ describe("workspace tools on a machine", () => {
     });
     expect(commands).toEqual(["ls", "nas: uptime"]);
     expect(asked).toEqual([{ tool: "bash", machine: "nas", warning: undefined }]);
+  });
+
+  it("start a background command approved while its machine was away, once it is back", async () => {
+    let away = true;
+    const jobs: string[] = [], grants = new Set([grantKey("bash", { command: "make", machine: "nas", background: true }, "nas")]);
+    const call = (command: string) => fauxToolCall("bash", { command, machine: "nas", background: true }, { id: command });
+    await run("ask", [call("uptime"), call("make")], { machines: [nas], jobs, away: () => away, takeGrant: (k) => grants.delete(k), approve: async (r) => { await yes!(r); away = false; return true; } });
+    expect(jobs).toEqual(["nas: uptime", "nas: make"]);
+    // The second was the person's later yes, asked while the machine was away.
+    expect(asked).toHaveLength(1);
   });
 
   it("run only what was approved", async () => {

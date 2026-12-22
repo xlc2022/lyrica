@@ -2403,7 +2403,7 @@ come from the user's Git accounts (DESIGN.md, "Updates and self-editing").
   counts as failed). Before an `rm -r` (`removedFolders`, after any
   `cd`), each git checkout in a deleted folder, or up to two levels down,
   with uncommitted work or commits on no remote goes to a bundle in
-  `/workspace/.lyrica-saved/<name>-<time>.bundle`, outside it: the saved
+  `/workspace/.lyrica-saved/<name>-<time>-<checksum of its path>.bundle`, outside it: the saved
   work and the local branches, less what a remote has (`saveBeforeRemove`).
   Deleting the folder that holds `.lyrica-saved` itself (`rm -r
   /workspace`) saves nothing, since the bundles would go too. The
