@@ -86,6 +86,10 @@ commit within five minutes, the card shows **Rolling back** and the
 updater restores the previous release. A previously paused host stays
 paused.
 
+**The updater itself.** Update… does not change the updater or its units.
+When a release changes them, run `git pull && host/install.sh` once from
+the checkout. On NixOS, rebuild the system.
+
 During a ComfyUI build, the updater retries a custom node download if
 it stays below 10 KB/s for two minutes. The build fails after three
 unsuccessful attempts.

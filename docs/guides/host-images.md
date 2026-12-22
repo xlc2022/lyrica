@@ -274,6 +274,8 @@ in its ⋯ menu, in Image models on the dashboard.
   from the second image on this bed").
 - An edit has approximately 1 MP, in the shape of the image.
 - More steps or a 2 MP edit do not help.
+- A recipe that you changed keeps its old workflow. Select **Reset to
+  starter settings…** to get the current workflow.
 
 | Starter | Licence | Files | Steps | Time |
 |---|---|---|---|---|
