@@ -98,7 +98,7 @@ user's default for this copy (initially true). Other models receive no
   off with `enable_thinking: false` or an effort of `none`),
   and `loras` (`[{ "file", "strength" }]`, strength 0 to 2) for a model that
   loads LoRAs becomes llama.cpp's `lora` (`[{ "id", "scale" }]`) for every
-  adapter it loads: one left out keeps the model's strength, and a file it
+  adapter it loaded with: one left out keeps the model's strength, and a file it
   doesn't load is dropped. Chats with different strengths on one model
   aren't batched together, and a slot whose strengths change reads its
   prompt again.
@@ -437,7 +437,9 @@ Used by Lyrica Local (`GET /host/v1/models`).
     model that can't fit its GPUs at any context: then the largest that
     its GPUs and what is left of the RAM allowance hold. A model keeps the context it loaded with
     while it stays loaded; Reload sizes it with the old instance counted as
-    gone, and measures and loads it once that memory is back.
+    gone, and measures and loads it once that memory is back. `parallel`,
+    `stretch`, `loras` and `capabilities.vision` are also those it loaded
+    with: settings saved meanwhile show here after its next load.
     `maxContextLength` is the trained length alone, `null` when the host
     couldn't read it. `kvBytes` is the KV cache at the served context, by
     the host's estimate (`null` for voices, and where it can't tell), and

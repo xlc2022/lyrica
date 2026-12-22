@@ -184,8 +184,7 @@ export class Runtime {
     this.matched.clear();
     for (const m of this.models) {
       this.matched.set(m.id, m.mmproj ? { path: m.mmproj, size: m.mmprojSize ?? 0 } : null);
-      this.pickProjector(m, this.scheduler.settings(m).mmproj);
-      this.pickLoras(m, this.scheduler.settings(m).loras);
+      this.pick(m);
     }
     const images = this.afterScan?.() ?? { parts: 0, proposals: 0 };
     this.log("scanned", { models: this.models.length, ...images });
@@ -195,6 +194,13 @@ export class Runtime {
   async start(): Promise<void> {
     this.scan();
     await this.scheduler.start(this.models);
+  }
+
+  /** The projector and LoRAs its saved settings name. */
+  private pick(m: TextModel): void {
+    const { mmproj, loras } = this.scheduler.settings(m);
+    this.pickProjector(m, mmproj);
+    this.pickLoras(m, loras);
   }
 
   /**
@@ -359,9 +365,8 @@ export class Runtime {
       if (saved.stretch && rec?.factor && saved.stretch.factor > rec.factor && body.anyway !== true) {
         throw new HostError(409, "above_recommended", `${rec.source.repo.split("/")[0]} documents ${rec.factor}.`);
       }
-      this.pickProjector(model, saved.mmproj);
-      this.pickLoras(model, saved.loras);
       s.saveSettings(model, saved);
+      this.pick(model);
       sendJson(res, 200, this.describe(model));
       return true;
     }
@@ -385,7 +390,9 @@ export class Runtime {
         await s.unloadNow(model.id);
       } else if (action === "reload") {
         onlyFields(body, ["model"]);
-        await s.reload(this.find(body.model));
+        const model = this.find(body.model);
+        // A reload that fails puts the settings it had back.
+        await s.reload(model).finally(() => this.pick(model));
       } else if (action === "pin") {
         onlyFields(body, ["model", "pinned"]);
         if (typeof body.pinned !== "boolean") throw invalid("pinned is needed.");
@@ -488,6 +495,9 @@ export class Runtime {
 
   describe(m: TextModel) {
     const at = this.scheduler.placement(m.id);
+    // What it runs with: changes saved while it is loaded wait for its next load.
+    const running = this.scheduler.asServed(m);
+    const served = this.scheduler.served(m);
     const s = this.state.get();
     const entry = this.record.get(m.id);
     const folder = m.format !== "gguf" ? [...this.record.values()].find((r) => r.path.startsWith(`${m.id}/`)) : undefined;
@@ -506,23 +516,23 @@ export class Runtime {
       downloaded: !!(entry ?? folder),
       identity: { ...m.identity, card: (entry ?? folder)?.card ?? null },
       // A projector left out by its setting takes the model's sight with it.
-      capabilities: { ...m.capabilities, ...(hasVision(m) ? { vision: usesVision(m, this.scheduler.settings(m)) } : {}) },
+      capabilities: { ...m.capabilities, vision: hasVision(running) ? usesVision(running, served) : running.capabilities.vision },
       // The context it is served with; maxContextLength is what it was trained for.
       contextLength: m.kind === "image" || m.kind === "speak" || m.kind === "translate" ? null : this.scheduler.contextFor(m),
       maxContextLength: m.contextLength,
       // Requests it serves at once, sharing that context.
-      parallel: concurrentOf(m, this.scheduler.served(m)),
+      parallel: concurrentOf(m, served),
       // What its publisher recommends, which its server uses for a setting a request leaves out.
       sampling: m.sampling ?? null,
       kvBytes: this.servingEntry(m).kvBytes,
-      stretch: this.scheduler.settings(m).stretch?.factor ?? null,
+      stretch: served.stretch?.factor ?? null,
       state: at?.state ?? "unloaded",
       ...(at?.loading ? { loading: at.loading } : {}),
       ...(at?.calibrating ? { calibrating: true } : {}),
       gpus: at?.gpus ?? null,
       placement: this.scheduler.settings(m).placement,
       // The LoRAs it loads, in order, with their strengths: a request's `loras` can set others.
-      ...(m.loras ? { loras: m.loras } : {}),
+      ...(running.loras ? { loras: running.loras } : {}),
       pinned: s.pins.includes(m.id),
       ...(s.apiAccess?.model === m.id ? { apiAccess: true } : {}),
       vram: Object.fromEntries(Object.entries(s.vram).filter(([k]) => k.startsWith(`${m.id}@`)).map(([k, v]) => [k.slice(m.id.length + 1), v])),
@@ -584,12 +594,14 @@ export class Runtime {
     const model = this.modelFor(body.model, path === "/v1/embeddings" ? "embedding" : path === "/v1/completions" ? "rerank" : "chat");
     const mapped = withoutResume(withSampling(withEffort(body, model), model), model);
     if (mapped !== body) raw = Buffer.from(JSON.stringify(mapped));
-    if (body.loras !== undefined) raw = Buffer.from(JSON.stringify(withLoras(JSON.parse(raw.toString("utf8")), model)));
+    // Checked now, but mapped once the model is loaded: llama.cpp knows a LoRA by its place among those it loaded with.
+    if (body.loras !== undefined) withLoras(mapped, model);
+    const send = body.loras === undefined ? raw : (running: TextModel) => Buffer.from(JSON.stringify(withLoras(mapped, running)));
     const started = Date.now();
     const sniffer = new UsageSniffer(body.stream === true);
     // Embeddings are never cached; a chat or a completion may be.
     if (client && path !== "/v1/embeddings") this.leftBy(client).models.add(model.id);
-    await this.pass(req, res, model, path, raw, "application/json", (chunk) => sniffer.feed(chunk));
+    await this.pass(req, res, model, path, send, "application/json", (chunk) => sniffer.feed(chunk));
     sniffer.done();
     this.count(model.id, {
       requests: 1,
@@ -708,7 +720,7 @@ export class Runtime {
 
   /** How many API access requests may run at once: one less than the model's Parallel, so Lyrica always has one. */
   private apiSlots(model: TextModel): number {
-    return Math.max(1, (concurrentOf(model, this.scheduler.settings(model)) ?? 1) - 1);
+    return Math.max(1, (concurrentOf(model, this.scheduler.served(model)) ?? 1) - 1);
   }
 
   /**
@@ -759,9 +771,10 @@ export class Runtime {
    * too. A server that doesn't answer is `unavailable`. A request tagged with
    * X-Lyrica-Job waits for the GPU up to 15 minutes, and its job
    * says what it waits for. An `external` request (API access) is never tagged and runs at chat priority, whatever
-   * its headers say; `rewrite` changes its answer on the way back.
+   * its headers say; `rewrite` changes its answer on the way back. A `body` that depends on what the model is loaded
+   * with is made once it is.
    */
-  private async pass(req: IncomingMessage, res: ServerResponse, model: TextModel, path: string, raw: Buffer, type: string, onChunk?: (chunk: Buffer) => void,
+  private async pass(req: IncomingMessage, res: ServerResponse, model: TextModel, path: string, body: Buffer | ((running: TextModel) => Buffer), type: string, onChunk?: (chunk: Buffer) => void,
     o: { external?: boolean; rewrite?: { feed(chunk: Buffer): Buffer; end(): Buffer } } = {}): Promise<void> {
     const token = o.external ? undefined : this.jobs.token(req);
     const abort = new AbortController();
@@ -770,6 +783,7 @@ export class Runtime {
     });
     await this.jobs.track(token, (job) => this.scheduler.run(model, o.external ? "chat" : this.priority(req), async (base) => {
       job.running();
+      const raw = typeof body === "function" ? body(this.scheduler.asServed(model)) : body;
       // http.request, not fetch: fetch gives up on headers after 300 seconds,
       // which a long answer that isn't streamed can take.
       const url = new URL(base + path);

@@ -323,22 +323,27 @@ export class Scheduler {
   }
 
   /**
-   * Its settings with the context it is served with: a chat model with none
+   * The settings it is served with: those it loaded with while it is loaded,
+   * else its saved ones with the context in effect. A chat model with none
    * saved gets the largest that fits once Lyrica's unpinned models are
    * unloaded, loaded embedding models staying, counting the system RAM
    * allowance only when it can't fit the GPUs at all (autoContext), kept while it stays loaded.
    */
   served(model: TextModel): ModelSettings {
+    // Settings saved while it is loaded take effect only on the next load.
     const l = this.loaded.get(model.id);
-    // Maya verified this window on load. Saving a different one takes effect only on the next load.
-    if (l && model.engine === "maya") return l.settings;
+    if (l) return l.settings;
     const s = this.settings(model);
     if (s.contextLength !== undefined || model.kind !== "chat" || this.onCpu(model)) return s;
-    if (l && l.saved.contextLength === undefined) return { ...s, contextLength: l.settings.contextLength };
     const contextLength = autoContext(model, s, this.othersView(model), (i) => this.gpuSettings(i), this.ramFor(model), this.overheads.get(model.id));
     // Maya allocates a full cache per slot. Use the parallelism we sized for even above the 500K threshold.
     if (model.engine === "maya") return { ...s, contextLength, parallel: concurrentOf(model, s)! };
     return { ...s, contextLength };
+  }
+
+  /** The model with the projector and LoRAs it is served with: those it loaded with, while it is loaded. */
+  asServed(model: TextModel): TextModel {
+    return this.loaded.get(model.id)?.model ?? model;
   }
 
   /** The context Lyrica may fill: the one it is served with. */
@@ -754,7 +759,9 @@ export class Scheduler {
               break;
             }
             if (stop.signal.aborted) throw loadCancelled();
-            const option = await this.measured(job.model, plan.option, undefined, (job.rounds ?? 0) >= 2, stop.signal);
+            // A copy: a projector or LoRAs picked while it is loaded apply at its next load.
+            const model = { ...job.model };
+            const option = await this.measured(model, plan.option, undefined, (job.rounds ?? 0) >= 2, stop.signal);
             if (stop.signal.aborted) throw loadCancelled();
             if (!option) {
               // The server found a GPU short: plan again from the top with what it measured.
@@ -762,7 +769,7 @@ export class Scheduler {
               this.again = true;
               break;
             }
-            await this.load(job.model, option, undefined, undefined, stop.signal);
+            await this.load(model, option, undefined, undefined, stop.signal);
           } catch (e) {
             const err = stop.signal.aborted ? loadCancelled() : e instanceof HostError ? e : new HostError(503, "model_unavailable", "The model server couldn't load this model.");
             if (stop.signal.aborted) {
@@ -1099,6 +1106,8 @@ export class Scheduler {
     if (this.pumping || previous.active > 0 || this.loaded.get(model.id) !== previous) throw new HostError(409, "in_use", "The model host is loading or serving a model.");
     this.pumping = true;
     this.changing++;
+    // A copy: a projector or LoRAs picked while it is loaded apply at its next load.
+    model = { ...model };
     const stop = this.starting(model.id);
     try {
       // Count the old instance as reclaimable, including when pinned.
@@ -1155,7 +1164,7 @@ export class Scheduler {
         }
         this.saveSettings(model, previous.saved);
         // A failed restoration must not hide the replacement's load error.
-        await this.load(model, previous.option, previous.settings, previous.saved).catch((r) =>
+        await this.load(previous.model, previous.option, previous.settings, previous.saved).catch((r) =>
           this.o.log("restore failed", { model: model.id, error: r instanceof Error ? r.name : "error", message: r instanceof Error ? r.message : "" }),
         );
         throw e;

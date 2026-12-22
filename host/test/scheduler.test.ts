@@ -641,6 +641,18 @@ describe("the GPU queue", () => {
     expect(state.get().vram["a@0~8192"]![0]).toBe(initial);
   });
 
+  it("reports the context a loaded model runs with, not one saved for its next load", async () => {
+    const { scheduler } = setup();
+    await scheduler.start([]);
+    const m = textModel("m", 4, { contextLength: 131072 });
+    scheduler.saveSettings(m, { placement: { mode: "auto" }, contextLength: 16384 });
+    await scheduler.loadNow(m);
+    scheduler.saveSettings(m, { placement: { mode: "auto" }, contextLength: 65536 });
+    expect(scheduler.contextFor(m)).toBe(16384);
+    await scheduler.reload(m);
+    expect(scheduler.contextFor(m)).toBe(65536);
+  });
+
   it("measures again after a model's settings change", async () => {
     const { scheduler, state } = setup([24]);
     await scheduler.start([]);

@@ -505,6 +505,18 @@ describe("routing /v1 to the model servers", () => {
     expect(s.router.chats.at(-1)).toMatchObject({ lora: [{ id: 0, scale: 0.5 }, { id: 1, scale: 0 }] });
     expect(s.router.chats.at(-1)).not.toHaveProperty("loras");
     expect((await chat([{ file: "loras/a.gguf", strength: 5 }])).status).toBe(400);
+    // One saved away applies at the next load: until then the ids are the running server's, and its preset section
+    // stays as it is when another model loads, as the router stops a running model whose section changed.
+    const section = () => readFileSync(join(s.serving, "llamacpp.ini"), "utf8").split("\n[").find((x) => x.startsWith(id));
+    const loadedWith = section();
+    await put({ placement: { mode: "auto" }, loras: [{ file: "loras/a.gguf", strength: 1 }] });
+    await chat([{ file: "loras/a.gguf", strength: 2 }]);
+    expect(s.router.chats.at(-1)).toMatchObject({ lora: [{ id: 0, scale: 0.5 }, { id: 1, scale: 2 }] });
+    expect((await call({ port: s.tls, path: "/v1/embeddings", identity: s.me, pinned, body: { model: "shared/embed-Q8_0.gguf", input: "x" } })).status).toBe(200);
+    expect(section()).toBe(loadedWith);
+    await call({ port: s.tls, path: "/host/v1/models/reload", identity: s.me, pinned, body: { model: id } });
+    expect(section()).toContain("lora-scaled = /models/loras/a.gguf:1\n");
+    await put({ placement: { mode: "auto" }, loras: [{ file: "loras/b.gguf", strength: 0.5 }, { file: "loras/a.gguf", strength: 1 }] });
     // Gone from the preset once the file is.
     unlinkSync(join(s.models, "loras/b.gguf"));
     await call({ port: s.tls, path: "/host/v1/scan", identity: s.me, pinned, body: {} });

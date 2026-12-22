@@ -1721,8 +1721,9 @@ cache of its context. Its parallel requests (llama.cpp) or max sequences
 (vLLM) override this.
 
 **When settings apply.** Settings apply at the next load, or immediately
-with Reload. A placement that cannot work is refused when it is saved, with
-the reason.
+with Reload. Until then the model runs with, and the host reports, the
+settings it loaded with. A placement that cannot work is refused when it is
+saved, with the reason.
 
 ### GPUs, pins and room
 
