@@ -5,8 +5,9 @@
 //! HTML through Blitz, clips and sound.
 
 use std::collections::{HashMap, VecDeque};
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 
+use egui::load::{BytesPoll, ImagePoll, LoadError, SizeHint, SizedTexture, TextureLoadResult, TextureLoader, TexturePoll};
 use egui::{Align, Layout, RichText, ScrollArea, Ui, vec2};
 
 use super::{Session, widgets as w};
@@ -34,11 +35,133 @@ const KEEP_COUNT: usize = 64;
 /// Shown in place of a file whose reader stopped on an internal error.
 pub const STOPPED: &str = "The viewer stopped on an internal error. Close the file and open it again.";
 
+pub const NO_PREVIEW: &str = "No preview for this kind of file.";
+/// Text this large is shown; anything bigger has no preview, as in the web
+/// (`TEXT_LIMIT` in Viewer.tsx).
+const TEXT_LIMIT: u64 = 512 * 1024;
+
 /// Forgets every decrypted picture (on Lock).
 pub fn forget(ctx: &egui::Context) {
     INCLUDED.lock().unwrap_or_else(|p| p.into_inner()).clear();
     *SIZES.lock().unwrap_or_else(|p| p.into_inner()) = None;
     ctx.forget_all_images();
+}
+
+/// The longest side an SVG is drawn at.
+const SVG_SIDE: usize = 4096;
+
+/// Loads the pictures larger than the GPU's texture limit, which would end
+/// the app as one texture: drawn smaller, they still take their own size on
+/// screen. egui's loader keeps the rest. Installed after egui's image
+/// loaders, so it is asked first.
+#[derive(Default)]
+pub struct Fitted {
+    pictures: Arc<Mutex<Shrunk>>,
+    /// Each SVG's own size.
+    drawings: Mutex<HashMap<String, egui::Vec2>>,
+    /// The SVGs drawn at the limit.
+    capped: egui::load::DefaultTextureLoader,
+}
+
+/// Pictures scaled down to the limit, by URI; none while one is worked on.
+type Shrunk = HashMap<(String, egui::TextureOptions), Option<(egui::TextureHandle, egui::Vec2)>>;
+
+impl Fitted {
+    fn picture(&self, ctx: &egui::Context, uri: &str, options: egui::TextureOptions, hint: SizeHint, limit: usize) -> TextureLoadResult {
+        let key = (uri.to_string(), options);
+        let mut pictures = self.pictures.lock().unwrap_or_else(|p| p.into_inner());
+        match pictures.get(&key) {
+            Some(Some((texture, size))) => {
+                return Ok(TexturePoll::Ready { texture: SizedTexture::new(texture.id(), *size) });
+            }
+            Some(None) => return Ok(TexturePoll::Pending { size: None }),
+            None => {}
+        }
+        let image = match ctx.try_load_image(uri, hint)? {
+            ImagePoll::Pending { size } => return Ok(TexturePoll::Pending { size }),
+            ImagePoll::Ready { image } => image,
+        };
+        let [w, h] = image.resolution();
+        if w.max(h) <= limit {
+            return Err(LoadError::NotSupported);
+        }
+        pictures.insert(key.clone(), None);
+        let (pictures, ctx) = (self.pictures.clone(), ctx.clone());
+        std::thread::spawn(move || {
+            // Only the side past the limit: a long strip keeps its width sharp.
+            let size = [w.min(limit), h.min(limit)];
+            let whole = image::ImageBuffer::<image::Rgba<u8>, _>::from_raw(w as u32, h as u32, image.as_raw()).expect("four bytes a pixel");
+            let small = image::imageops::resize(&whole, size[0] as u32, size[1] as u32, image::imageops::FilterType::Triangle);
+            let texture = ctx.load_texture(&key.0, egui::ColorImage::from_rgba_premultiplied(size, &small), options);
+            // Gone when it was forgotten meanwhile.
+            if let Some(entry) = pictures.lock().unwrap_or_else(|p| p.into_inner()).get_mut(&key) {
+                *entry = Some((texture, image.source_size()));
+            }
+            ctx.request_repaint();
+        });
+        Ok(TexturePoll::Pending { size: None })
+    }
+
+    fn drawing(&self, ctx: &egui::Context, uri: &str, options: egui::TextureOptions, hint: SizeHint, limit: usize) -> TextureLoadResult {
+        let limit = limit.min(SVG_SIDE);
+        let mut drawings = self.drawings.lock().unwrap_or_else(|p| p.into_inner());
+        let own = match drawings.get(uri) {
+            Some(size) => *size,
+            None => {
+                let BytesPoll::Ready { bytes, .. } = ctx.try_load_bytes(uri)? else { return Err(LoadError::NotSupported) };
+                let tiny = SizeHint::Size { width: 16, height: 16, maintain_aspect_ratio: false };
+                let size = egui_extras::image::load_svg_bytes_with_size(&bytes, tiny, &Default::default())
+                    .map_err(LoadError::Loading)?
+                    .source_size();
+                drawings.insert(uri.to_string(), size);
+                size
+            }
+        };
+        let wanted = match hint {
+            SizeHint::Scale(s) => own * s.into_inner(),
+            SizeHint::Width(w) => own * (w as f32 / own.x),
+            SizeHint::Height(h) => own * (h as f32 / own.y),
+            SizeHint::Size { width, height, maintain_aspect_ratio: true } => own * (width as f32 / own.x).min(height as f32 / own.y),
+            SizeHint::Size { width, height, .. } => vec2(width as f32, height as f32),
+        };
+        if wanted.max_elem() <= limit as f32 {
+            return Err(LoadError::NotSupported);
+        }
+        let hint = SizeHint::Size { width: limit as u32, height: limit as u32, maintain_aspect_ratio: true };
+        self.capped.load(ctx, uri, options, hint)
+    }
+}
+
+impl TextureLoader for Fitted {
+    fn id(&self) -> &str {
+        concat!(module_path!(), "::Fitted")
+    }
+
+    fn load(&self, ctx: &egui::Context, uri: &str, options: egui::TextureOptions, hint: SizeHint) -> TextureLoadResult {
+        let limit = ctx.input(|i| i.max_texture_side);
+        if uri.ends_with(".svg") { self.drawing(ctx, uri, options, hint, limit) } else { self.picture(ctx, uri, options, hint, limit) }
+    }
+
+    fn forget(&self, uri: &str) {
+        self.pictures.lock().unwrap_or_else(|p| p.into_inner()).retain(|(u, _), _| u != uri);
+        self.drawings.lock().unwrap_or_else(|p| p.into_inner()).remove(uri);
+        self.capped.forget(uri);
+    }
+
+    fn forget_all(&self) {
+        self.pictures.lock().unwrap_or_else(|p| p.into_inner()).clear();
+        self.drawings.lock().unwrap_or_else(|p| p.into_inner()).clear();
+        self.capped.forget_all();
+    }
+
+    fn end_pass(&self, pass: u64) {
+        self.capped.end_pass(pass);
+    }
+
+    fn byte_size(&self) -> usize {
+        let pictures = self.pictures.lock().unwrap_or_else(|p| p.into_inner());
+        pictures.values().flatten().map(|(t, _)| t.byte_size()).sum::<usize>() + self.capped.byte_size()
+    }
 }
 
 /// Estimated memory a picture holds once decoded (CPU RGBA8 + GPU texture copy),
@@ -232,6 +355,7 @@ pub fn ui(s: &mut Session, ui: &mut Ui) {
         return;
     };
     let k = kind(&path);
+    let small = entry.size <= TEXT_LIMIT;
     let pics = if k == Kind::Picture { siblings(&store, &path) } else { vec![] };
     let at = pics.iter().position(|p| *p == path);
     let mut close = false;
@@ -311,7 +435,7 @@ pub fn ui(s: &mut Session, ui: &mut Ui) {
                     export = true;
                 }
                 if matches!(k, Kind::Text | Kind::Markdown | Kind::Html)
-                    && entry.size <= 512 * 1024
+                    && small
                     && w::secondary(ui, Some("copy"), "Copy", true).clicked()
                     && let Some(Ok(t)) = &v.text
                 {
@@ -328,6 +452,7 @@ pub fn ui(s: &mut Session, ui: &mut Ui) {
                     }
                 }
                 if matches!(k, Kind::Markdown | Kind::Svg | Kind::Html)
+                    && small
                     && let Some(i) = w::segmented(ui, &["Preview", "Source"], usize::from(v.source))
                 {
                     v.source = i == 1;
@@ -338,9 +463,13 @@ pub fn ui(s: &mut Session, ui: &mut Ui) {
     ui.separator();
 
     if matches!(k, Kind::Text | Kind::Markdown | Kind::Html | Kind::Svg) && (k != Kind::Svg || v.source) && v.text.is_none() {
-        v.text = Some(match store.read_file(&path) {
-            Ok(b) => String::from_utf8(b.to_vec()).map_err(|_| "No preview for this kind of file.".to_string()),
-            Err(e) => Err(e.to_string()),
+        v.text = Some(if !small {
+            Err(NO_PREVIEW.to_string())
+        } else {
+            match store.read_file(&path) {
+                Ok(b) => String::from_utf8(b.to_vec()).map_err(|_| NO_PREVIEW.to_string()),
+                Err(e) => Err(e.to_string()),
+            }
         });
     }
 
@@ -348,18 +477,11 @@ pub fn ui(s: &mut Session, ui: &mut Ui) {
         v.player = Some(super::media::Player::open(ui.ctx(), &s.rt, store.clone(), &path));
     }
     if k == Kind::Pdf && v.pdf.is_none() {
-        match store.read_file(&path) {
-            Ok(b) => v.pdf = Some(super::pdf::Doc::open(ui.ctx(), b)),
-            Err(e) => v.text = Some(Err(e.to_string())),
-        }
+        v.pdf = Some(super::pdf::Doc::open(ui.ctx(), store.clone(), &path));
     }
 
-    if k == Kind::Html
-        && !v.source
-        && v.html.is_none()
-        && let Some(Ok(t)) = &v.text
-    {
-        v.html = Some(super::html::Page::open(ui.ctx(), store.clone(), &path, t.clone()));
+    if k == Kind::Html && !v.source && v.html.is_none() {
+        v.html = Some(super::html::Page::open(ui.ctx(), store.clone(), &path));
     }
     if let Some(p) = v.html.as_mut().and_then(|h| h.follow.take())
         && store.state().files.contains_key(&p)
@@ -374,8 +496,8 @@ pub fn ui(s: &mut Session, ui: &mut Ui) {
                 super::media::ui(ui, &c, p, v.actual);
             }
         }
-        (Kind::Html, false) => match v.html.as_mut() {
-            Some(h) => {
+        (Kind::Html, false) => {
+            if let Some(h) = v.html.as_mut() {
                 ui.add_space(6.0);
                 ui.horizontal(|ui| {
                     ui.add_space(16.0);
@@ -384,20 +506,12 @@ pub fn ui(s: &mut Session, ui: &mut Ui) {
                 ui.add_space(6.0);
                 super::html::ui(ui, &c, h);
             }
-            None => {
-                if let Some(Err(e)) = &v.text {
-                    ui.label(w::muted(ui, e));
-                }
+        }
+        (Kind::Pdf, _) => {
+            if let Some(d) = v.pdf.as_mut() {
+                super::pdf::ui(ui, &c, d, v.actual);
             }
-        },
-        (Kind::Pdf, _) => match v.pdf.as_mut() {
-            Some(d) => super::pdf::ui(ui, &c, d, v.actual),
-            None => {
-                if let Some(Err(e)) = &v.text {
-                    ui.label(w::muted(ui, e));
-                }
-            }
-        },
+        }
         (Kind::Picture, _) | (Kind::Svg, false) => {
             if let Some(img) = image(ui, &store, &path) {
                 // The picture between two 56 px margins; Previous and Next at
@@ -452,10 +566,10 @@ pub fn ui(s: &mut Session, ui: &mut Ui) {
                     }
                 });
             } else {
-                ui.label(w::muted(ui, "No preview for this kind of file."));
+                ui.label(w::muted(ui, NO_PREVIEW));
             }
         }
-        (Kind::Markdown, false) => {
+        (Kind::Markdown, false) if matches!(v.text, Some(Ok(_))) => {
             if let Some(Ok(t)) = &v.text {
                 let t = t.clone();
                 ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
@@ -475,8 +589,6 @@ pub fn ui(s: &mut Session, ui: &mut Ui) {
                         });
                     });
                 });
-            } else if let Some(Err(e)) = &v.text {
-                ui.label(w::muted(ui, e.clone()));
             }
         }
         _ => {
@@ -605,6 +717,34 @@ mod tests {
 #[cfg(test)]
 mod cache_tests {
     use super::*;
+
+    /// A long strip past the GPU's limit (2048 in a test's context) shows
+    /// at its own size from a texture within the limit; so does an SVG.
+    #[test]
+    fn a_picture_past_the_texture_limit_is_drawn_smaller() {
+        let ctx = egui::Context::default();
+        egui_extras::install_image_loaders(&ctx);
+        ctx.add_texture_loader(Arc::new(Fitted::default()));
+        let mut strip = Vec::new();
+        image::RgbaImage::new(80, 5000).write_to(&mut std::io::Cursor::new(&mut strip), image::ImageFormat::Png).unwrap();
+        ctx.include_bytes("bytes://strip.png", strip);
+        let svg = r#"<svg xmlns="http://www.w3.org/2000/svg" width="9000" height="90"><rect width="9000" height="90"/></svg>"#;
+        ctx.include_bytes("bytes://wide.svg", svg.as_bytes().to_vec());
+        for (uri, own, texture) in
+            [("bytes://strip.png", vec2(80.0, 5000.0), [80, 2048]), ("bytes://wide.svg", vec2(9000.0, 90.0), [2048, 20])]
+        {
+            let end = std::time::Instant::now() + std::time::Duration::from_secs(20);
+            let ready = loop {
+                match egui::Image::new(uri).load_for_size(&ctx, egui::Vec2::splat(f32::INFINITY)).unwrap() {
+                    TexturePoll::Ready { texture } => break texture,
+                    TexturePoll::Pending { .. } => assert!(std::time::Instant::now() < end, "{uri} never loaded"),
+                }
+                std::thread::sleep(std::time::Duration::from_millis(5));
+            };
+            assert_eq!(ready.size, own);
+            assert_eq!(ctx.tex_manager().read().meta(ready.id).unwrap().resolution, texture);
+        }
+    }
 
     fn held(list: &[(&str, usize, u64)]) -> VecDeque<Held> {
         list.iter().map(|&(uri, bytes, pass)| Held { uri: uri.into(), bytes, pass }).collect()

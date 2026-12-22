@@ -32,8 +32,12 @@ pub struct Line {
 
 pub enum Msg {
     Stage(&'static str),
-    Read { scan: String, lines: Vec<Line> },
-    Lettered(Result<String, String>),
+    Read {
+        scan: String,
+        lines: Vec<Line>,
+    },
+    /// The result's path, and the lines as they were lettered.
+    Lettered(Result<(String, Vec<Line>), String>),
 }
 
 #[derive(Default)]
@@ -48,23 +52,44 @@ pub struct TranslateView {
     pub error: Option<String>,
     /// The running job, so Stop can end it.
     pub task: Option<tokio::task::JoinHandle<()>>,
+    /// The number of the latest job: what an ended one still had to say is dropped.
+    job: u64,
 }
 
-pub fn handle(s: &mut Session, m: Msg) {
+impl TranslateView {
+    /// Ends the running job, if any.
+    fn stop(&mut self) {
+        if let Some(t) = self.task.take() {
+            t.abort();
+        }
+        self.job += 1;
+        self.stage = None;
+    }
+}
+
+pub fn handle(s: &mut Session, job: u64, m: Msg) {
     let v = &mut s.translate;
+    if job != v.job {
+        return;
+    }
     match m {
         Msg::Stage(t) => v.stage = Some(t),
         Msg::Read { scan, lines } => {
             v.scan = Some(scan);
-            v.lines = lines;
+            // Lines read a second time (romanised) leave the ones edited meanwhile.
+            let edited: Vec<Line> = v.lines.drain(..).filter(|l| l.edited).collect();
+            v.lines = lines.into_iter().map(|l| edited.iter().find(|e| e.line == l.line).cloned().unwrap_or(l)).collect();
         }
         Msg::Lettered(r) => {
             v.stage = None;
             v.task = None;
             match r {
-                Ok(p) => {
+                Ok((p, sent)) => {
                     v.result = Some(p);
-                    v.lines.iter_mut().for_each(|l| l.edited = false);
+                    // A line edited while its older text was lettered waits for the next Letter.
+                    for l in &mut v.lines {
+                        l.edited &= !sent.iter().any(|x| x.line == l.line && x.to == l.to);
+                    }
                 }
                 Err(e) => v.error = Some(e),
             }
@@ -121,7 +146,7 @@ struct Job {
 }
 
 impl Session {
-    fn translate_job(&self) -> Result<Job, String> {
+    fn translate_job(&self, reread: bool) -> Result<Job, String> {
         let pick = |task: &str| -> Result<Model, String> {
             let what = task_name(task);
             let r = self.task(task).ok_or_else(|| format!("Settings → Models → {what} has no model."))?;
@@ -132,7 +157,7 @@ impl Session {
         let (koharu, _, _) = pick("image_translation")?;
         // The Conversation model writes the translations, as the agent does on the web.
         let writer = pick("conversation")?;
-        let reader = if self.translate.picture { Some(pick("vision")?) } else { None };
+        let reader = if reread && self.translate.picture { Some(pick("vision")?) } else { None };
         let (name, code) = LANGUAGES[self.translate.language];
         Ok(Job { koharu, reader, writer, language: (name.into(), code.into()) })
     }
@@ -147,7 +172,7 @@ fn start(s: &mut Session, rt: &tokio::runtime::Runtime, waker: &Waker, reread: b
     let v = &mut s.translate;
     v.error = None;
     let Some(src) = v.source.clone() else { return };
-    let job = match s.translate_job() {
+    let job = match s.translate_job(reread) {
         Ok(j) => j,
         Err(e) => {
             s.translate.error = Some(e);
@@ -155,6 +180,7 @@ fn start(s: &mut Session, rt: &tokio::runtime::Runtime, waker: &Waker, reread: b
         }
     };
     let v = &mut s.translate;
+    v.stop();
     // Only the lines edited since the last lettering, on the scan the host keeps.
     let again: Option<(String, Vec<Line>)> =
         if reread { None } else { v.scan.clone().map(|scan| (scan, v.lines.iter().filter(|l| l.edited).cloned().collect())) };
@@ -168,9 +194,10 @@ fn start(s: &mut Session, rt: &tokio::runtime::Runtime, waker: &Waker, reread: b
         v.result = None;
         v.scan = None;
     }
-    let (store, waker) = (s.store.clone(), waker.clone());
+    let (store, waker, number) = (s.store.clone(), waker.clone(), v.job);
+    let tell = move |m: Msg| waker.send(super::Msg::Translate(number, m));
     v.task = Some(rt.spawn(async move {
-        let r: anyhow::Result<String> = async {
+        let r: anyhow::Result<(String, Vec<Line>)> = async {
             use base64::Engine;
             let b64 = base64::engine::general_purpose::STANDARD;
             let (scan, mut lines, fresh) = match again {
@@ -188,7 +215,7 @@ fn start(s: &mut Session, rt: &tokio::runtime::Runtime, waker: &Waker, reread: b
                         let text = match (l["text"].as_str(), l["crop"].as_str(), &job.reader) {
                             (Some(t), _, _) => t.to_string(),
                             (None, Some(crop), Some(reader)) => {
-                                waker.send(super::Msg::Translate(Msg::Stage("Reading lines")));
+                                tell(Msg::Stage("Reading lines"));
                                 let msg = json!([{ "role": "user", "content": [
                                     { "type": "text", "text": "Write out the text in this image exactly. Answer with the text only." },
                                     { "type": "image_url", "image_url": { "url": format!("data:image/png;base64,{crop}") } } ] }]);
@@ -202,16 +229,16 @@ fn start(s: &mut Session, rt: &tokio::runtime::Runtime, waker: &Waker, reread: b
                 }
             };
             if fresh {
-                waker.send(super::Msg::Translate(Msg::Stage("Translating")));
+                tell(Msg::Stage("Translating"));
                 let got = translate_lines(&job.writer, &lines, &job.language.0, false).await?;
                 for l in lines.iter_mut() {
                     if let Some((_, t)) = got.iter().find(|(n, _)| *n == l.line) {
                         l.to = t.clone();
                     }
                 }
-                waker.send(super::Msg::Translate(Msg::Read { scan: scan.clone(), lines: lines.clone() }));
+                tell(Msg::Read { scan: scan.clone(), lines: lines.clone() });
             }
-            waker.send(super::Msg::Translate(Msg::Stage("Lettering")));
+            tell(Msg::Stage("Lettering"));
             let letter = |lines: &[Line]| {
                 let body = json!({ "scan": scan, "lines": lines.iter().filter(|l| !l.to.trim().is_empty()).map(|l| json!({ "line": l.line, "to": l.to })).collect::<Vec<_>>() });
                 let k = job.koharu.clone();
@@ -227,7 +254,7 @@ fn start(s: &mut Session, rt: &tokio::runtime::Runtime, waker: &Waker, reread: b
                             l.to = t.clone();
                         }
                     }
-                    waker.send(super::Msg::Translate(Msg::Read { scan: scan.clone(), lines: lines.clone() }));
+                    tell(Msg::Read { scan: scan.clone(), lines: lines.clone() });
                     letter(&lines).await?.0
                 }
                 Err(e) if e.downcast_ref::<HostError>().is_some_and(|h| h.code == "not_found") => {
@@ -240,10 +267,10 @@ fn start(s: &mut Session, rt: &tokio::runtime::Runtime, waker: &Waker, reread: b
                 None => super::files::free_name(&store, &result_path(&src, &job.language.1)),
             };
             store.write_file(&out, &png)?;
-            Ok(out)
+            Ok((out, lines))
         }
         .await;
-        waker.send(super::Msg::Translate(Msg::Lettered(r.map_err(|e| e.to_string()))));
+        tell(Msg::Lettered(r.map_err(|e| e.to_string())));
     }));
 }
 
@@ -276,6 +303,8 @@ fn panel(ui: &mut Ui, s: &Session, title: &str, path: Option<&str>, size: egui::
 }
 
 fn pick_source(v: &mut TranslateView, p: String) {
+    v.stop();
+    v.error = None;
     v.source = Some(p);
     v.scan = None;
     v.lines.clear();
@@ -322,7 +351,6 @@ pub fn ui(s: &mut Session, rt: &tokio::runtime::Runtime, waker: &Waker, ui: &mut
             }
             if let Some(i) = w::segmented(ui, &["Comic", "Picture"], usize::from(v.picture)) {
                 v.picture = i == 1;
-                v.scan = None;
             }
             ui.label(w::muted(ui, "Into"));
             w::combo("tr-lang").selected_text(LANGUAGES[v.language].0).show_ui(ui, |ui| {
@@ -334,10 +362,7 @@ pub fn ui(s: &mut Session, rt: &tokio::runtime::Runtime, waker: &Waker, ui: &mut
                 if let Some(stage) = v.stage {
                     // Stop in Translate's place, the stage beside it.
                     if w::secondary(ui, Some("stop"), "Stop", false).clicked() {
-                        if let Some(t) = v.task.take() {
-                            t.abort();
-                        }
-                        v.stage = None;
+                        v.stop();
                     }
                     ui.spinner();
                     ui.label(w::muted(ui, stage));
@@ -412,5 +437,40 @@ mod tests {
         assert_eq!(got, vec![(1, "Hi".to_string()), (2, "Bye".to_string())]);
         assert!(parse_translations("no list").is_empty());
         assert_eq!(result_path("photos/menu.jpg", "en"), "photos/menu.en.png");
+    }
+
+    fn line(line: u64, to: &str, edited: bool) -> Line {
+        Line { line, text: "本".into(), to: to.into(), edited }
+    }
+
+    #[test]
+    fn an_edit_made_while_lettering_can_be_lettered_next() {
+        let rt = tokio::runtime::Runtime::new().unwrap();
+        let (_dir, mut s, ..) = crate::ui::tests::session(&rt);
+        pick_source(&mut s.translate, "a.png".into());
+        let job = s.translate.job;
+        s.translate.lines = vec![line(1, "Hi", true), line(2, "Bye", true), line(3, "Oh", false)];
+        // Read again, romanised: the edited lines stay.
+        handle(&mut s, job, Msg::Read { scan: "x".into(), lines: vec![line(1, "Ho", false), line(2, "Bo", false), line(3, "Ah", false)] });
+        let shown: Vec<&str> = s.translate.lines.iter().map(|l| l.to.as_str()).collect();
+        assert_eq!(shown, ["Hi", "Bye", "Ah"]);
+        s.translate.lines[1].to = "Goodbye".into();
+        handle(&mut s, job, Msg::Lettered(Ok(("a.en.png".into(), vec![line(1, "Hi", true), line(2, "Bye", true)]))));
+        let waiting: Vec<bool> = s.translate.lines.iter().map(|l| l.edited).collect();
+        assert_eq!(waiting, [false, true, false]);
+        assert_eq!(s.translate.result.as_deref(), Some("a.en.png"));
+    }
+
+    #[test]
+    fn another_picture_ends_the_job_of_the_first() {
+        let rt = tokio::runtime::Runtime::new().unwrap();
+        let (_dir, mut s, ..) = crate::ui::tests::session(&rt);
+        pick_source(&mut s.translate, "a.png".into());
+        let first = s.translate.job;
+        s.translate.stage = Some("Lettering");
+        pick_source(&mut s.translate, "b.png".into());
+        handle(&mut s, first, Msg::Stage("Lettering"));
+        handle(&mut s, first, Msg::Lettered(Ok(("a.en.png".into(), vec![]))));
+        assert!(s.translate.stage.is_none() && s.translate.result.is_none());
     }
 }
