@@ -71,14 +71,19 @@ dashboard shows (host/PAIRING.md), then **Models** picks a model per task.
 - **Files** are sealed into the store with **Import…** (from plain files
   in the folder, deleting the originals by default and any folders that
   leaves empty) and copied out with **Export…** (a plain copy beside the
-  binary, `-2` added to a name that's taken). Import, Export and drops
+  binary). An import, a drop or an export whose name is taken gets `-2`
+  added, never replacing the file there. Import, Export and drops
   run off the window's thread, one at a time, with a row at the foot
   of the sidebar that names the work and its item count; each file is
   sealed as it is read, so a drop holds one file's chunk in memory, not
   the whole drop.
+- **One window**: the app locks the `.lyrica-local` folder (`flock`)
+  while it is unlocked. A second one on the same folder says "Lyrica
+  Local is already open for this folder."
 - **Chats** append without reading the chat back: adding a record reads
   only the record headers to count them, so a long chat doesn't slow each
-  message. The window lays out only the messages in sight, keeping each
+  message. A record a full disk, a crash or a power cut left unfinished is
+  dropped, and the rest of the chat opens as before. The window lays out only the messages in sight, keeping each
   one's last height for the rest; the Files list is rebuilt only when the
   store changes. **Settings → Models → System prompt** is saved when the
   field loses focus, when Settings closes and at Lock, not on each key.
