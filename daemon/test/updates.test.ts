@@ -155,6 +155,9 @@ describe("Administration's updates API", () => {
     writeFileSync(join(state, "state.json"), JSON.stringify({ state: "probation", since: "2026-10-12T00:00:00Z" }));
     expect((await ada.post(`${u}/rollback`, { commit: "bbbbbbb" })).status).toBe(200);
     expect(JSON.parse(readFileSync(request, "utf8"))).toEqual({ action: "rollback", commit: "bbbbbbb" });
+    // A NixOS build of a changed checkout is named by its store hash, not a hex commit.
+    rmSync(request);
+    expect((await ada.post(`${u}/rollback`, { commit: "x3kq9vbz0wmn" })).status).toBe(200);
     // While the updater is already at work, its own state shows, not the waiting request.
     expect((await ada.get<Updates>(u)).body.state.state).toBe("probation");
     rmSync(request);

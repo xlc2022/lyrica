@@ -417,6 +417,7 @@ in {
       description = "Lyrica's updater (build, smoke test, drain, snapshot, switch, probation)";
       after = [ "network-online.target" ];
       wants = [ "network-online.target" ];
+      onFailure = [ "lyrica-probation.service" ];
       environment = {
         # Updates build on the host's nixpkgs: the same Node as the sandbox closure's.
         LYRICA_NIXPKGS = "${pkgs.path}";
@@ -439,11 +440,10 @@ in {
       pathConfig.PathExists = "${state}/updates/request.json";
     };
     systemd.services.lyrica-probation = {
-      description = "Resume Lyrica's update probation after a reboot";
+      description = "Resume or close an update that was cut off";
       after = [ "lyricad.service" ];
       wants = [ "lyricad.service" ];
       wantedBy = [ "multi-user.target" ];
-      unitConfig.ConditionPathExists = "/var/lib/lyrica-update/probation.json";
       serviceConfig = {
         Type = "exec";
         ExecStart = "${updater}/bin/lyrica-update --resume";
@@ -490,6 +490,8 @@ in {
         UMask = "0077";
         # As root: a changed cfg.package becomes the profile, after a snapshot.
         ExecStartPre = "+${updater}/bin/lyrica-nixos-start ${cfg.package} ${cfg.package.build or "dirty"}";
+        # That snapshot, or a restore, of large databases takes longer than the default 90 seconds; ExecStart isn't waited for.
+        TimeoutStartSec = "30min";
         ExecStart = "${profile}/bin/lyrica serve --port ${toString cfg.port}";
         # LYRICA_BUILD for the release the profile holds.
         EnvironmentFile = "-/var/lib/lyrica-update/build.env";

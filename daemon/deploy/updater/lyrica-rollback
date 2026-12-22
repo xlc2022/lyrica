@@ -8,7 +8,10 @@
 # oldest release it can go back to.
 # --auto: from lyrica-rollback.service (lyricad's OnFailure) or a failed
 # probation check; acts only while a release is on probation.
-# --yes: asked already (Administration's dialog). See docs/daemon.md, "Updates".
+# --yes: asked already (Administration's dialog).
+# The snapshot and the room for it are checked before lyricad stops, and a
+# rollback that fails starts lyricad again on the release it was running.
+# See docs/daemon.md, "Updates".
 set -euo pipefail
 . "${LYRICA_UPDATER_LIB:-/usr/local/lib/lyrica-update}/common.sh"
 
@@ -36,14 +39,15 @@ fi
 FROM=$(current_commit)
 TARGET=${TARGET:-$(previous_commit)}
 [ -n "$TARGET" ] || die "no previous release to go back to"
-case "$TARGET" in *[!0-9a-f]*) die "name a release by its commit" ;; esac
-# A short commit names the kept release it starts.
+case "$TARGET" in *[!0-9a-z]*) die "name a release by its commit" ;; esac
+# A short commit names the kept release it starts (on NixOS a build of a changed checkout is named by its store hash).
 TARGET=$(releases_json | jq -r --arg t "$TARGET" '[(.releases // [])[].commit | select(startswith($t))] | if length == 1 then .[0] else empty end')
 [ -n "$TARGET" ] || die "no single kept release starts with that commit; kept: $(releases_json | jq -r '[(.releases // [])[].commit[:12]] | join(", ")')"
 [ "$TARGET" != "$FROM" ] || die "$TARGET is already running"
 
 INFO=$(release_info "$TARGET")
 NEEDED=$(releases_json | jq -c '.minReader // {}')
+[ -n "$NIX" ] || [ -d "$(release_dir "$TARGET")" ] || die "$(release_dir "$TARGET") is gone"
 RESTORE=
 if ! reads "$INFO" "$NEEDED"; then
   # The newest snapshot this release could read.
@@ -67,20 +71,50 @@ if ! reads "$INFO" "$NEEDED"; then
   fi
 fi
 
+# A rollback that stops before its switch says why in Administration, and lyricad runs again if it did before.
+RESTORER="${LYRICA_UPDATER_BIN:-/usr/local/sbin}/lyrica-restore"
+ERROR="stopped unexpectedly" WAS_ACTIVE=false RESTORED_FROM=
+lyricad_active && WAS_ACTIVE=true
+stopped() {
+  local code=$?
+  [ "$code" != 0 ] || return 0
+  trap '' TERM INT HUP
+  # Restored, but not switched: the databases this release wrote come back out of the set-aside folder.
+  if [ -n "$RESTORED_FROM" ]; then
+    "$RESTORER" "$(releases_json | jq -r '[(.snapshots // [])[] | select(.kind == "set-aside")] | sort_by(.at) | last | .dir')" >/dev/null \
+      || { WAS_ACTIVE=false; say "couldn't put the databases back; they are in the newest set-aside folder in $SNAPSHOTS"; }
+  fi
+  if $WAS_ACTIVE; then start_again || true; fi
+  # No tag: Administration shows an update that failed probation as rolled back.
+  set_state failed "" "$TARGET" "${CHECK:+probation failed: $CHECK. }Couldn't roll back: $ERROR" || true
+  exit "$code"
+}
+trap stopped EXIT
+trap 'exit 143' TERM INT HUP
+restore() { # lyrica-restore's arguments; ERROR is why it failed
+  local out
+  out=$("$RESTORER" "$@" 2>&1 >/dev/null) && return 0
+  printf '%s\n' "$out" >&2
+  ERROR=$(grep -v 'put the databases back as' <<<"$out" | tail -1 | sed 's/^lyrica-restore: //')
+  return 1
+}
+if [ -n "$RESTORE" ]; then restore --check "$RESTORE" || die "can't restore the snapshot from $SINCE; nothing changed"; fi
+
 # An asked-for rollback outside probation waits for turns to finish, like an update.
 if ! $AUTO && [ ! -f "$PROBATION" ]; then
   set_state draining "" "$TARGET"
-  drain || { set_state idle; die "lyricad stayed busy; nothing changed"; }
+  drain || { trap - EXIT; set_state idle; die "lyricad stayed busy; nothing changed"; }
 fi
 say "rolling back from ${FROM:0:12} to ${TARGET:0:12}${CHECK:+ after a failed check: $CHECK}"
 $SYSTEMCTL stop lyricad || true
 $SYSTEMCTL reset-failed lyricad 2>/dev/null || true
-RESTORED_FROM=
 if [ -n "$RESTORE" ]; then
-  "${LYRICA_UPDATER_BIN:-/usr/local/sbin}/lyrica-restore" "$RESTORE" >/dev/null
+  restore "$RESTORE" || die "couldn't restore the snapshot from $SINCE"
   RESTORED_FROM=$SINCE
 fi
+ERROR="couldn't switch to ${TARGET:0:12}"
 switch_to "$TARGET"
+trap - EXIT TERM INT HUP
 rm -f "$PROBATION"
 $SYSTEMCTL start lyricad || say "lyricad didn't start; see journalctl -u lyricad"
 

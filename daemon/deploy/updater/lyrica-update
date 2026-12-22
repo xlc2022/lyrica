@@ -11,7 +11,8 @@
 # start; probation (every /health check ok once unlocked, and 10 minutes up),
 # rolling back by itself if a check fails. One run at a time. A probation
 # left behind by a reboot resumes first, from the start (--resume alone does
-# only that, at boot through lyrica-probation.service).
+# only that, at boot and after a run that failed, through lyrica-probation.service).
+# With none, a step still on record from a run that was cut off is marked failed.
 # Logs commits, tags and check names, never message text. See docs/daemon.md, "Updates".
 set -euo pipefail
 . "${LYRICA_UPDATER_LIB:-/usr/local/lib/lyrica-update}/common.sh"
@@ -33,15 +34,26 @@ case "${1:-}" in
   *) flock -n 9 || die "an update is already running" ;;
 esac
 PROBATION_FILE="$UPDATE/probation.json"
-# A run that stops before it says why (an error no step catches, or a kill) leaves no
-# step running on the card forever: a fetch, build or smoke test still on record fails.
+# A run that stops before it says why (an error no step catches, a kill, a power loss) leaves no
+# step running on the card forever, which would refuse every update and rollback: the step still
+# on record fails, and lyricad runs and takes turns again.
+cut_off() {
+  local on
+  on=$(cat "$UPDATE/state.json" 2>/dev/null || true)
+  case "$(jq -r '.state // empty' <<<"$on" 2>/dev/null || true)" in
+    fetching|building|testing) ;;
+    draining|switching) start_again || true ;;
+    *) return 0 ;;
+  esac
+  set_state failed "$(jq -r '.tag // empty' <<<"$on")" "$(jq -r '.commit // empty' <<<"$on")" "stopped unexpectedly"
+}
+# A rollback by hand holds rollback.lock: the step on record is then its own.
+unless_rolling_back() { (flock -n 8 || exit 0; "$@") 8>"$UPDATE/rollback.lock"; }
 TAG= COMMIT=
 stopped() {
   local code=$?
   [ "$code" = 0 ] && return 0
-  case "$(jq -r '.state // empty' "$UPDATE/state.json" 2>/dev/null || true)" in
-    fetching|building|testing) set_state failed "${TAG:-}" "${COMMIT:-}" "stopped unexpectedly" 2>/dev/null || true ;;
-  esac
+  unless_rolling_back cut_off || true
   return "$code"
 }
 trap stopped EXIT
@@ -72,7 +84,7 @@ probation() {
     if [ -e "$STATE/updates/request.json" ] && jq -e '.action == "rollback"' "$STATE/updates/request.json" >/dev/null 2>&1; then
       U_TAG=$TAG U_COMMIT=$COMMIT
       take_request || true
-      if [[ "$COMMIT" =~ ^[0-9a-f]{7,40}$ ]]; then exec 9>&-; exec "$SBIN/lyrica-rollback" --yes "$COMMIT"; fi
+      if [[ "$COMMIT" =~ ^[0-9a-z]{7,40}$ ]]; then exec 9>&-; exec "$SBIN/lyrica-rollback" --yes "$COMMIT"; fi
       TAG=$U_TAG COMMIT=$U_COMMIT
     fi
     if health=$(sock GET /health); then
@@ -110,10 +122,18 @@ probation() {
   say "${COMMIT:0:12} passed probation"
 }
 
+unfinished_restore() {
+  say "a restore was cut off: putting the databases back"
+  $SYSTEMCTL stop lyricad || true
+  "$SBIN/lyrica-restore" --undo || true
+  start_again || true
+}
+
 # A probation left behind (a reboot, or the updater stopped) starts over from
 # probation.json: every check ok once unlocked, then PROBATION_SECONDS.
 resume() {
-  [ -f "$PROBATION_FILE" ] || return 0
+  if [ -e "$RESTORING" ]; then unless_rolling_back unfinished_restore; fi
+  [ -f "$PROBATION_FILE" ] || { unless_rolling_back cut_off || true; return 0; }
   local p; p=$(cat "$PROBATION_FILE")
   TAG=$(jq -r '.tag // empty' <<<"$p") COMMIT=$(jq -r '.to // empty' <<<"$p")
   SNAP=$(jq -r '.snapshot // empty' <<<"$p")
@@ -122,9 +142,13 @@ resume() {
   if [ -z "$COMMIT" ] || [ -z "$cur" ] || { [[ "$COMMIT" != "$cur"* ]] && [[ "$cur" != "$COMMIT"* ]]; }; then
     say "probation of ${COMMIT:0:12} ended: ${cur:0:12} is running now"
     rm -f "$PROBATION_FILE"
-    set_state idle
+    unless_rolling_back cut_off || true
+    [ "$(jq -r '.state // empty' "$UPDATE/state.json" 2>/dev/null || true)" = failed ] || set_state idle
     return 0
   fi
+  # A kill right after the switch comes before this is on record.
+  local info
+  info=$(release_info "$cur") && raise_min_reader "$info"
   say "resuming probation of ${COMMIT:0:12}"
   probation
 }
@@ -146,7 +170,7 @@ case "$ACTION" in
     if [ -n "$TAG" ]; then [[ "$TAG" =~ ^update/[A-Za-z0-9._-]{1,64}$ ]] || die "an update is an update/… tag"; COMMIT=
     else [[ "$COMMIT" =~ ^[0-9a-f]{40}$ ]] || die "an update is an update/… tag or a full commit on main"; TAG=main; fi ;;
   rollback)
-    [[ "$COMMIT" =~ ^[0-9a-f]{7,40}$ ]] || die "a rollback names a commit"
+    [[ "$COMMIT" =~ ^[0-9a-z]{7,40}$ ]] || die "a rollback names a commit"
     exec 9>&-
     exec "$SBIN/lyrica-rollback" --yes "$COMMIT" ;;
   check) ;;
@@ -265,7 +289,6 @@ set_state building "$TAG" "$COMMIT"
 OUTPUT=
 if [ -n "$NIX" ]; then build_nix || fail "build" "$OUTPUT"; REL_PATH="$UPDATE/releases/$COMMIT"; BIN="$NIX_OUT/bin/lyrica"
 else build_debian || fail "build" "$OUTPUT"; REL_PATH=$(release_dir "$COMMIT"); BIN="$REL_PATH/bin/lyrica"; fi
-add_release "$COMMIT" "$REL_PATH"
 INFO=$(cat "$REL_PATH/RELEASE.json")
 
 # --- Smoke test: a scratch home and a test user, never user data ---
@@ -291,11 +314,15 @@ set_state switching "$TAG" "$COMMIT"
 $SYSTEMCTL stop lyricad
 NEEDED=$(releases_json | jq -c '.minReader // {}')
 if ! SNAP=$("$SBIN/lyrica-snapshot" --note "$UPDATE/notes/$COMMIT.txt"); then
-  $SYSTEMCTL start lyricad || true
-  sock POST /undrain >/dev/null 2>&1 || true
+  start_again || true
   fail "snapshot"
 fi
 FROM=$(current_commit)
+# Before the switch, so a kill between the two leaves the new release watched.
+jq -n --arg f "$FROM" --arg t "$COMMIT" --arg tag "$TAG" --arg s "$SNAP" --arg at "$(now)" \
+  '{from: $f, to: $t, tag: $tag, snapshot: $s, since: $at}' >"$PROBATION_FILE"
+# Kept, and offered by Roll back, only from here: it passed its smoke test and is about to run.
+add_release "$COMMIT" "$REL_PATH"
 switch_to "$COMMIT"
 if [ -z "$NIX" ]; then
   # Keep in step with install.sh's unit list. Report only: lyricad.service
@@ -309,8 +336,6 @@ if [ -z "$NIX" ]; then
     'if ($units | length) > 0 then .unitsStale = $units else del(.unitsStale) end'
 fi
 raise_min_reader "$INFO"
-jq -n --arg f "$FROM" --arg t "$COMMIT" --arg tag "$TAG" --arg s "$SNAP" --arg at "$(now)" \
-  '{from: $f, to: $t, tag: $tag, snapshot: $s, since: $at}' >"$PROBATION_FILE"
 $SYSTEMCTL reset-failed lyricad 2>/dev/null || true
 $SYSTEMCTL start lyricad || true
 

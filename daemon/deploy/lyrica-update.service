@@ -6,6 +6,8 @@
 Description=Lyrica's updater (build, smoke test, drain, snapshot, switch, probation)
 After=network-online.target
 Wants=network-online.target
+# A run that was killed can't say so itself: this one closes its step, or goes on with its probation.
+OnFailure=lyrica-probation.service
 
 [Service]
 Type=oneshot
