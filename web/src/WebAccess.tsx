@@ -111,8 +111,8 @@ function WebAccessForm({ path, access, status, tsName, onSaved }: { path: string
   const changeOf = (): WebAccessChange => {
     const change: WebAccessChange = { mode, ...(NAMED.includes(mode) && { name: name.trim() }) };
     if (mode === "builtin") {
-      // Secret fields left empty keep their saved values.
-      const creds = Object.fromEntries(Object.entries(credentials).filter(([, v]) => v !== ""));
+      // Secret fields left empty keep their saved values; another field left empty is cleared.
+      const creds = Object.fromEntries(Object.entries(credentials).filter(([k, v]) => v !== "" || !chosen?.fields.find((f) => f.name === k)?.secret));
       change.builtin = { addresses, provider, credentials: creds, ...(email && { email }), staging };
       change.tailnet = tailnet;
     }

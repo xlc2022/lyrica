@@ -234,14 +234,18 @@ function GitDrawer({ userId, account, onSaved, onRemoved, onChanged, onClose }: 
 
 const same = (a: GitRepository, b: GitRepository) => a.name === b.name && a.account === b.account;
 
-/** owner/name from a pasted https URL on one of these accounts' hosts, for each account there. */
+/**
+ * owner/name from a pasted https URL on one of these accounts' hosts, for each account there. What follows those two on
+ * GitHub, Forgejo and Gitea is a page of the repository (a branch, a file); another host may nest its names deeper.
+ */
 export function fromUrl(text: string, accounts: GitAccountInfo[]): GitRepository[] {
   let url: URL;
   try { url = new URL(text.trim()); } catch { return []; }
   if (url.protocol !== "https:") return [];
-  const name = url.pathname.replace(/^\/+|\/+$/g, "").replace(/\.git$/, "");
-  if (name.split("/").length < 2) return [];
-  return accounts.filter((a) => a.host === url.host.toLowerCase()).map((a) => ({ name, account: a.name }));
+  const parts = url.pathname.split("/").filter(Boolean);
+  if (parts.length < 2) return [];
+  const name = (kind: GitAccountInfo["kind"]) => (kind === "other" ? parts : parts.slice(0, 2)).join("/").replace(/\.git$/, "");
+  return accounts.filter((a) => a.host === url.host.toLowerCase()).map((a) => ({ name: name(a.kind), account: a.name }));
 }
 
 /**

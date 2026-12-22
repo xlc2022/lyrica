@@ -244,7 +244,7 @@ describe("Share with", () => {
     const second = (await sam.get<NotificationPage>(`${su}/notifications?offset=1&limit=1`)).body;
     expect(titles(second)).toEqual(["Two"]);
     expect(second.total).toBe(3);
-    expect((await sam.get<NotificationPage>(`${su}/notifications?type=sleep`)).body.total).toBe(0);
+    expect((await sam.get<NotificationPage>(`${su}/notifications?type=sleep`)).body).toMatchObject({ total: 0, all: 3 });
     expect((await sam.get<NotificationPage>(`${su}/notifications?type=decision&scope=general`)).body.total).toBe(3);
     expect((await sam.get<NotificationPage>(`${su}/notifications?scope=private`)).body.total).toBe(0);
     // The sidebar's count asks for no items.

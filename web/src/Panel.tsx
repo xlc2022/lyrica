@@ -299,7 +299,7 @@ function PermissionsSection({ ctx }: { ctx: ShellContext }) {
 function NetworkSection({ ctx }: { ctx: ShellContext }) {
   const userId = ctx.user.id;
   const net = useLoad(() => get<NetworkDefaults>(u(userId, "network")), [userId]);
-  const [run, , error] = useAction();
+  const [run, busy, error] = useAction();
   const [host, setHost] = useState<Record<Pool, string>>({ general: "", private: "" });
   if (!net.data) return <Section title="Network"><ErrorText error={net.error} /></Section>;
   const change = (pool: Pool, c: Partial<NetworkDefaults[Pool]>) => run(async () => net.set(await patch<NetworkDefaults>(u(userId, "network", pool), c)));
@@ -318,10 +318,10 @@ function NetworkSection({ ctx }: { ctx: ShellContext }) {
               <Switch label="Page reader" hint="On: a fetched web page is read by the Cheap subagents model, and only its answer reaches the agent. The browser, commands and MCP tools still see pages whole." checked={!!n.pageReader} onChange={(pageReader) => change(pool, { pageReader })} />
               <Switch label="Local services (localhost)" hint={`Programs running on this server, such as a database. Never the server's own page.`} checked={n.services} onChange={(services) => change(pool, { services })} />
               <div className="field"><span>Allowed hosts</span>
-                <ul className="chips">{n.hosts.map((h) => <li key={h}>{h}<button type="button" className="quiet" aria-label={`Remove ${h}`} onClick={() => change(pool, { hosts: n.hosts.filter((x) => x !== h) })}>✕</button></li>)}</ul>
+                <ul className="chips">{n.hosts.map((h) => <li key={h}>{h}<button type="button" className="quiet" aria-label={`Remove ${h}`} disabled={busy} onClick={() => change(pool, { hosts: n.hosts.filter((x) => x !== h) })}>✕</button></li>)}</ul>
                 <form className="inline" onSubmit={(e) => { e.preventDefault(); void change(pool, { hosts: [...n.hosts, host[pool].trim()] }).then((ok) => ok && setHost({ ...host, [pool]: "" })); }}>
                   <input aria-label={`Add an allowed host for ${pool} threads`} value={host[pool]} onChange={(e) => setHost({ ...host, [pool]: e.target.value })} />
-                  <button disabled={!host[pool].trim()}>Add</button>
+                  <button disabled={busy || !host[pool].trim()}>Add</button>
                 </form>
               </div>
             </fieldset>

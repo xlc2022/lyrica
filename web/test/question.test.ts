@@ -119,7 +119,7 @@ describe("question cards", () => {
     expect(sharedActions([ordinary, { ...ordinary, id: "other-share" }])).toEqual(ordinary.actions);
   });
   it("shows private decisions and recommended-first actions on the welcome card", () => {
-    const page: NotificationPage = { items: [notification], total: 1, waiting: 1, types: ["question"] };
+    const page: NotificationPage = { items: [notification], total: 1, all: 1, waiting: 1, types: ["question"] };
     vi.mocked(useLoad).mockReturnValue(loaded(page));
     const html = renderToStaticMarkup(createElement(NotificationsCard, { ctx }));
     expect(html).toContain(args.question);
@@ -138,7 +138,7 @@ describe("question cards", () => {
     const page: NotificationPage = { items: [{ ...notification, title: "Run as root on box?", detail: "Restarts ssh.", run: "Password", actions: [
       { label: "Done", title: "Already run by hand. The result gets checked next.", method: "POST", path: "/thread/questions/12/answer", body: { option: 0 } },
       { label: "Not now", title: "Nothing runs. What waits on it gets said next.", method: "POST", path: "/thread/questions/12/answer", body: { option: 1 } },
-    ] }], total: 1, waiting: 1, types: ["question"] };
+    ] }], total: 1, all: 1, waiting: 1, types: ["question"] };
     vi.mocked(useLoad).mockImplementationOnce(() => loaded(page)).mockImplementationOnce(() => loaded(undefined));
     // The row offers the card, not an answer: Done and Not now wait on the card, where their consequences show.
     const rowHtml = renderToStaticMarkup(createElement(NotificationsCard, { ctx }));
