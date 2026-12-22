@@ -99,6 +99,7 @@ export function OutputBox({ base, call, id, running, fallback, failed, label }: 
       term.trimAbove(LIVE_CHARS);
       setText(liveText(term));
       setMissing(false);
+      setError("");
       for (const e of early.splice(0)) add(e);
     }, (e: Error & { status?: number }) => {
       if (!live) return;
