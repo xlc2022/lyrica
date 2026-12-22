@@ -17,7 +17,7 @@ import { agentName } from "./name.ts";
 import { go } from "./route.ts";
 import { Crumbs, Main, PanelButtons, usePanel, type ShellContext } from "./Shell.tsx";
 import { SEARCH_TIP } from "./CommandOutput.tsx";
-import { ConfirmDialog, Dialog, ErrorText, InlineRename, menuArrows, nameFocus, useLongPress, useSelection } from "./ui.tsx";
+import { ConfirmDialog, Dialog, ErrorText, InlineRename, menuArrows, nameFocus, useLongPress, useOutsideClick, useSelection } from "./ui.tsx";
 import SHARED_UI from "./shared.json";
 
 type Tab = "files" | MediaTab | "artifacts";
@@ -700,12 +700,13 @@ export function FilesPage({ ctx, pool, threadId, threads, path }: { ctx: ShellCo
 function FilesDialog({ label, onClose, children }: { label: string; onClose: () => void; children: ReactNode }) {
   const ref = useRef<HTMLDialogElement>(null);
   useEffect(() => { const el = ref.current; if (el && !el.open) el.showModal(); return () => el?.close(); }, []);
+  const outside = useOutsideClick(onClose);
   // Going anywhere else (a link inside it, Show in thread) puts it back.
   useEffect(() => { addEventListener("hashchange", onClose); return () => removeEventListener("hashchange", onClose); }, [onClose]);
   return (
     <dialog ref={ref} className="files-dialog" aria-label={label}
       // A click on the scrim (the dialog itself, outside its content) closes it, as every dialog does.
-      onClick={(e) => { if (e.target === ref.current) onClose(); }}
+      {...outside}
       // Escape closes the topmost thing: a menu or drawer inside first, then the dialog.
       onCancel={(e) => { e.preventDefault(); if (!document.activeElement?.closest("[role='menu'], .ctx-menu, .drawer")) onClose(); }}>
       {children}
