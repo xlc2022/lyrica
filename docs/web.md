@@ -1761,7 +1761,8 @@ local/cloud chip and preset, then each model host's state as a dot and word.
   expanded model lists scroll within the available height. On a pointer device it
   appears on hover or focus (`.msg-actions`), on touch it is always shown
   with 44 px buttons. Removing turns hides them at
-  once and waits five seconds with an Undo toast before the request goes
+  once and waits five seconds with an Undo toast (`.undo-slot`, just above the
+  message box, so Send stays free) before the request goes
   (leaving the thread sends it at once, and sending a message sends it first;
   if it is refused, the message stays in the box): Delete, and Regenerate or Edit
   before the last turn. On the last turn, Regenerate and Edit go at once.

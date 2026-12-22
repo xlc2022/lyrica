@@ -446,9 +446,11 @@ export function Thread({ ctx, pool, threadId, threads, drawerAtStart, dropDrawer
           onConfirm={(skip) => { setRemoval(undefined); removal.go(skip); }} />
       )}
       {pending && (
-        <div className="toast" role="status">
-          <span>{pending.label}</span>
-          <button type="button" className="link" onClick={undo}>Undo</button>
+        <div className="undo-slot">
+          <div className="toast" role="status">
+            <span>{pending.label}</span>
+            <button type="button" className="link" onClick={undo}>Undo</button>
+          </div>
         </div>
       )}
       {/* A subagent's thread is its transcript and a message box, as in its delegate card; a resolved project thread has one Reopen link. */}
