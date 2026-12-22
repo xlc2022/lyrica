@@ -9,7 +9,7 @@
 // the reason: the check is never skipped quietly.
 
 import { spawn } from "node:child_process";
-import { simpleCommands, unwrapped } from "./machines.ts";
+import { segments, simpleCommands, unwrapped } from "./machines.ts";
 
 export interface ShellFinding {
   code: number;
@@ -74,56 +74,6 @@ function deletes(words: string[]): boolean {
   if (w[0] === "rsync") return w.some((a) => a.startsWith("--delete") || a === "--remove-source-files");
   if (w[0] === "git") return w.includes("clean") || w.includes("rm");
   return false;
-}
-
-/**
- * The command's segments, split where simpleCommands splits (unquoted
- * `; & | ( ) { }` and newlines), as [start, end) offsets. A substitution or a
- * here-document's body stays in the segment that holds it; a third offset
- * ends the segment's own command line, before any body.
- */
-export function segments(command: string): [number, number, number][] {
-  const out: [number, number, number][] = [];
-  let start = 0, quote = "";
-  const heredocs: { word: string; tabs: boolean }[] = [];
-  for (let i = 0; i < command.length; i++) {
-    const ch = command[i]!;
-    if (ch === "\\" && quote !== "'") { i++; continue; }
-    if (ch === "'" || ch === '"') {
-      if (!quote) quote = ch; else if (quote === ch) quote = "";
-      continue;
-    }
-    if (quote === "'") continue;
-    if (ch === "`" || (ch === "$" && command[i + 1] === "(")) {
-      let depth = 1, end = i + (ch === "`" ? 1 : 2);
-      for (; end < command.length; end++) {
-        if (ch === "`" && command[end] === "`") break;
-        if (ch !== "`") { if (command[end] === "(") depth++; if (command[end] === ")" && --depth === 0) break; }
-      }
-      i = end; continue;
-    }
-    if (quote) continue;
-    if (ch === "<" && command[i + 1] === "<" && command[i + 2] !== "<") {
-      const m = /^<<(-?)\s*(['"]?)([A-Za-z0-9_.-]+)\2/.exec(command.slice(i));
-      if (m) { heredocs.push({ word: m[3]!, tabs: m[1] === "-" }); i += m[0].length - 1; continue; }
-    }
-    if (ch === "\n" && heredocs.length) {
-      // The bodies follow this line; they belong to the command that reads them.
-      let at = i + 1;
-      for (const h of heredocs.splice(0)) {
-        while (at < command.length) {
-          const nl = command.indexOf("\n", at);
-          const line = command.slice(at, nl < 0 ? command.length : nl);
-          at = nl < 0 ? command.length : nl + 1;
-          if ((h.tabs ? line.replace(/^\t+/, "") : line) === h.word) break;
-        }
-      }
-      out.push([start, at, i]); start = at; i = at - 1; continue;
-    }
-    if (/[;&|\n(){}]/.test(ch)) { out.push([start, i, i]); start = i + 1; }
-  }
-  out.push([start, command.length, command.length]);
-  return out;
 }
 
 /** The offset of a 1-based line and column (ShellCheck's json1 counts a tab as one column). */

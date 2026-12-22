@@ -469,7 +469,8 @@ export class WorkspaceSettings {
   /** The user's network defaults for threads in `pool`. */
   defaultNetwork(pool: Pool): Network {
     const stored = this.setting(`workspace.network.${pool}`);
-    return stored ? JSON.parse(stored) : DEFAULTS[pool];
+    // One stored before a switch existed has no value for it.
+    return stored ? { ...DEFAULTS[pool], ...JSON.parse(stored) } : DEFAULTS[pool];
   }
 
   setDefaultNetwork(pool: Pool, change: Partial<Network>): Network {
@@ -587,7 +588,8 @@ export class WorkspaceSettings {
 
   /**
    * Changes a thread's workspace. Grants are checked against the allowed
-   * folders for `pool`, and a subagent's settings against its parent's.
+   * folders for `pool`, and what a subagent's change sets against its parent's
+   * settings; what it leaves alone may be wider in its row, since the parent narrows it on use (`effective`, `network`).
    * `ownMode`: the user is choosing the mode of a project's thread, which then keeps it whatever the project chat's
    * mode is (only the daemon's settings route passes it, never a tool).
    */
@@ -631,7 +633,7 @@ export class WorkspaceSettings {
       if (!m) throw new Error(`no MCP server ${name}`);
       if (m.pool !== pool) throw new Error(`${name} is a ${m.pool} MCP server; a ${pool} thread can't use it`);
     }
-    if (next.parent) this.checkNarrower(next.parent, pool, next, ownMode);
+    if (next.parent) this.checkNarrower(next.parent, pool, next, change, ownMode);
     // Page reader is on wherever an ancestor's is (network), so turning it off there would do nothing: say so.
     if (change.pageReader === false && next.parent && this.network(next.parent, pool).pageReader) throw new Error("the parent thread has Page reader on");
     if (change.mullvad === false && next.parent && this.network(next.parent, pool).mullvad) throw new Error("the parent thread goes through Mullvad");
@@ -783,38 +785,19 @@ export class WorkspaceSettings {
     this.narrowChildren(threadId);
   }
 
-  /** A daughter kept when its parent is forgotten: its settings stay as they are, now its own. */
-  detach(threadId: string, pool: Pool): void {
-    this.keepFamilyOnes(threadId, pool);
-    this.db.prepare("UPDATE thread_workspaces SET parent = NULL WHERE thread_id = ?").run(threadId);
-  }
-
-  /** A daughter cut loose from its living parent (POST …/detach): what applies to it now becomes its own, so leaving never widens it. */
+  /**
+   * A daughter that leaves its parent, cut loose from it (POST …/detach) or kept when it is forgotten: what applies to
+   * it now, its family's switches included, becomes its own, so leaving never widens it.
+   */
   separate(threadId: string, pool: Pool): void {
-    this.keepFamilyOnes(threadId, pool);
     const t = this.effective(threadId);
-    if (t.parent) this.write(threadId, { ...t, parent: null });
-  }
-
-  /** A Page reader or Mullvad on through an ancestor (network) becomes the thread's own before it leaves the family. */
-  private keepFamilyOnes(threadId: string, pool: Pool): void {
-    if (!this.thread(threadId).parent) return;
+    if (!t.parent) return;
     const net = this.network(threadId, pool);
-    if (net.pageReader) this.db.prepare("INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)").run(`workspace.pagereader.${threadId}`, "1");
-    if (net.mullvad) this.db.prepare("INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)").run(`workspace.mullvad.${threadId}`, "1");
+    this.write(threadId, { ...t, ...net, uploads: net.uploads ?? true, pageReader: net.pageReader ?? false, mullvad: net.mullvad ?? false, parent: null });
   }
 
-  /** Throws if a subagent's thread is now wider than its parent's, say because the parent was narrowed. */
-  checkInherited(threadId: string, pool: Pool): void {
-    const t = this.thread(threadId);
-    if (t.parent) {
-      this.checkInherited(t.parent, pool);
-      // Folders, machines, repositories and MCP servers a parent dropped later are dropped from the child by `effective`, not refused.
-      this.checkNarrower(t.parent, pool, { ...t, grants: [], machines: [], repositories: [], mcpServers: [] }, this.ownMode(threadId));
-    }
-  }
-
-  private checkNarrower(parentThreadId: string, pool: Pool, child: ThreadWorkspace, ownMode = false): void {
+  /** Refuses what `change` sets on a subagent's or child thread (`child`, with the change made) wider than its parent's. */
+  private checkNarrower(parentThreadId: string, pool: Pool, child: ThreadWorkspace, change: Partial<ThreadWorkspace>, ownMode: boolean): void {
     const parent = this.effective(parentThreadId);
     for (const g of child.grants) {
       const from = [...parent.grants].sort((a, b) => b.path.length - a.path.length).find((p) => within(g.path, p.path));
@@ -823,14 +806,14 @@ export class WorkspaceSettings {
     }
     const mine = this.resolve(child, pool);
     const theirs = this.network(parentThreadId, pool);
-    if (mine.internet && !theirs.internet) throw new Error("the parent thread has no internet");
-    if (mine.internet && mine.uploads !== false && theirs.uploads === false) throw new Error("the parent thread has uploads off");
-    if (mine.services && !theirs.services) throw new Error("the parent thread can't reach local services");
-    const extra = mine.hosts.find((h) => !theirs.hosts.includes(h));
+    if (change.internet !== undefined && mine.internet && !theirs.internet) throw new Error("the parent thread has no internet");
+    if (change.uploads !== undefined && mine.internet && mine.uploads !== false && theirs.uploads === false) throw new Error("the parent thread has uploads off");
+    if (change.services !== undefined && mine.services && !theirs.services) throw new Error("the parent thread can't reach local services");
+    const extra = change.hosts === undefined ? undefined : mine.hosts.find((h) => !theirs.hosts.includes(h));
     if (extra) throw new Error(`${extra} isn't in the parent thread's hosts`);
-    if (!ownMode && MODE_RANK[child.mode] < MODE_RANK[parent.mode]) throw new Error(`the parent thread's permission mode is ${parent.mode}`);
-    if (child.webSearch && !parent.webSearch) throw new Error("the parent thread has web search off");
-    if (child.images && !parent.images) throw new Error("the parent thread has images off");
+    if (change.mode !== undefined && !ownMode && MODE_RANK[child.mode] < MODE_RANK[parent.mode]) throw new Error(`the parent thread's permission mode is ${parent.mode}`);
+    if (change.webSearch && !parent.webSearch) throw new Error("the parent thread has web search off");
+    if (change.images && !parent.images) throw new Error("the parent thread has images off");
     const machine = child.machines.find((m) => !parent.machines.includes(m));
     if (machine) throw new Error(`${machine} isn't in the parent thread's machines`);
     const repository = child.repositories.find((r) => !parent.repositories.some((p) => sameRepository(r, p)));
@@ -861,14 +844,20 @@ export class WorkspaceSettings {
       mullvad: t.mullvad ?? d.mullvad ?? false };
   }
 
-  /** What this thread's tools may reach. */
+  /** What this thread's tools may reach: no more than any ancestor's may, as it is now, so a parent narrowed later narrows the threads it already has. */
   network(threadId: string, pool: Pool): Network {
     const t = this.thread(threadId);
     const net = this.resolve(t, pool);
-    // Page reader and Mullvad hold for a whole family: on in any ancestor, as it is now, is on here, so a parent (or the
-    // default it follows) turned on later covers the threads it already has.
-    for (let p = t.parent, seen = new Set<string>(); !(net.pageReader && net.mullvad) && p && !seen.has(p); seen.add(p), p = this.thread(p).parent) {
-      const up = this.resolve(this.thread(p), pool);
+    for (let p = t.parent, seen = new Set<string>(); p && !seen.has(p);) {
+      seen.add(p);
+      const above = this.thread(p);
+      const up = this.resolve(above, pool);
+      p = above.parent;
+      net.internet &&= up.internet;
+      net.services &&= up.services;
+      net.hosts = net.hosts.filter((h) => up.hosts.includes(h));
+      if (up.uploads === false) net.uploads = false;
+      // Page reader and Mullvad narrow by being on.
       if (up.pageReader) net.pageReader = true;
       if (up.mullvad) net.mullvad = true;
     }

@@ -17,7 +17,7 @@ import { NOT_NIXOS } from "../src/workspace/sudoers.ts";
 const KEY = `SHA256:${"A".repeat(43)}`;
 const OTHER = `SHA256:${"B".repeat(43)}`;
 
-interface FakeMachine { hostKey: string; files: Map<string, string>; commands: string[]; output?: string; connects: string[]; keys: string[]; down?: boolean; accepts?: string[] }
+interface FakeMachine { hostKey: string; files: Map<string, string>; commands: string[]; output?: string; connects: string[]; keys: string[]; down?: boolean; accepts?: string[]; writeFails?: (path: string) => number | undefined }
 
 function fakeTransport(machine: FakeMachine): SshTransport {
   return {
@@ -39,7 +39,12 @@ function fakeTransport(machine: FakeMachine): SshTransport {
         readFile: async (p) => { const f = machine.files.get(p); if (f === undefined) throw missing(p); return Buffer.from(f); },
         readHead: async (p, n) => Buffer.from(machine.files.get(p) ?? "").subarray(0, n),
         check: async (p) => { if (!machine.files.has(p)) throw missing(p); },
-        writeFile: async (p, c) => { machine.files.set(p, c.toString()); },
+        writeFile: async (p, c) => {
+          // As an SFTP server on a full disk: the file is opened, and so emptied, before the write fails.
+          const code = machine.writeFails?.(p);
+          if (code !== undefined) { if (code !== 3) machine.files.set(p, ""); throw Object.assign(new Error("Failure"), { code }); }
+          machine.files.set(p, c.toString());
+        },
         chmod: async () => {},
         chown: async () => {},
         rename: async (from, to) => { machine.files.set(to, machine.files.get(from)!); machine.files.delete(from); },
@@ -172,6 +177,12 @@ describe("machines", () => {
       // The last line, the fingerprint, reads this computer's host key, which a test host may lack.
       spawnSync("bash", ["-c", own.setup!], { env: { ...process.env, HOME: home } });
       expect(readFileSync(join(home, ".ssh", "authorized_keys"), "utf8")).toBe(`${other}\n${own.keyLine}\n`);
+      // A last line with no newline stays a line of its own, and one an earlier setup joined the key to is split again.
+      for (const before of [other, `${other}${own.keyLine}\n`]) {
+        writeFileSync(join(home, ".ssh", "authorized_keys"), before);
+        spawnSync("bash", ["-c", own.setup!], { env: { ...process.env, HOME: home } });
+        expect(readFileSync(join(home, ".ssh", "authorized_keys"), "utf8")).toBe(`${other}\n${own.keyLine}\n`);
+      }
     } finally {
       rmSync(home, { recursive: true, force: true });
     }
@@ -356,6 +367,19 @@ describe("machines", () => {
     expect(fake.files.get("/home/lyrica/notes.txt")).toBe("fine");
   });
 
+  it("keep a file as it was when the disk is full, and write in place only where no temp file may be made", async () => {
+    const { settings, add, workspace, thread, fake } = await setup({ files: new Map([["/home/lyrica/notes.txt", "kept"]]) });
+    add({ name: "nas" });
+    settings.setThread("g", "general", { machines: ["nas"], mode: "auto" });
+    const ops = workspace.targetFor(thread("g"), "nas").ops();
+    fake.writeFails = () => 4;
+    await expect(ops.write.writeFile("/home/lyrica/notes.txt", "new")).rejects.toThrow("/home/lyrica/notes.txt couldn't be written on nas (Failure); it is as it was");
+    expect([...fake.files]).toEqual([["/home/lyrica/notes.txt", "kept"]]);
+    fake.writeFails = (p) => (p === "/home/lyrica/notes.txt" ? undefined : 3);
+    await ops.write.writeFile("/home/lyrica/notes.txt", "new");
+    expect(fake.files.get("/home/lyrica/notes.txt")).toBe("new");
+  });
+
   it("mask private keys and terminal control in what the agent sees", async () => {
     const key = "-----BEGIN OPENSSH PRIVATE KEY-----\nb3BlbnNzaC1rZXktdjEAAAAA\nAAAABG5vbmU=\n-----END OPENSSH PRIVATE KEY-----\n";
     const { settings, add, workspace, thread } = await setup({ output: `before\n\x1b[31mred\x1b[0m\n${key}after\n`, files: new Map([["/home/lyrica/id", key]]) });
@@ -415,6 +439,15 @@ describe("suspect commands", () => {
       expect(suspectCommand(c), c).toBeUndefined();
     }
     expect(suspectCommand("sudo reboot")).toBe("This shuts the machine down or restarts it.");
+  });
+  it("read a command split over lines as its one-line form, and ask when a quote is left open", () => {
+    for (const c of ["cd /srv/app && \\\n  rm -rf data", "sudo \\\n  rm -rf /srv/data", "tr '\\' '/' < f; rm -rf data"]) expect(suspectCommand(c, "sandbox"), c).toBe("This deletes a folder and everything in it.");
+    expect(discardingGit("cd repo && \\\n  git reset --hard")).toEqual(["repo"]);
+    expect(removedFolders("cd repos && \\\n  rm -rf \\\n  lyrica")).toEqual(["repos/lyrica"]);
+    // The split must not hide a `cd` in a pipeline, which moves nothing.
+    expect(discardsKnown("cd a \\\n | true && git reset --hard")).toBe(false);
+    for (const where of ["sandbox", "saved", "machine"] as const) expect(suspectCommand("rm x; echo it's; ls", where)).toMatch(/can't be read/);
+    expect(generatedRemovals("rm -rf dist; echo it's; rm -rf src")).toBeUndefined();
   });
   it("read a shell's -c line wherever -c stands among its options", () => {
     for (const c of ["bash -ec 'rm -rf /'", "bash -lc 'rm -rf /'", "sh -xc reboot", "sudo bash -ec 'parted -s /dev/sda mklabel gpt && mkfs.ext4 /dev/sda1'",

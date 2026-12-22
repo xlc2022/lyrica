@@ -38,7 +38,7 @@ describe("machine clean-up", () => {
     expect(account.indexOf("/etc/ssh/sshd_config.d/lyrica-lyrica.conf")).toBeLessThan(account.indexOf("userdel --remove lyrica"));
     expect(account).toContain("/etc/ssh/authorized_keys/lyrica ");
     expect(machineCleanup({ ...ssh, asUser: true, address: "sam@laptop.lan" }).map((s) => [s.name, s.command]))
-      .toEqual([["Key", `sed -i '\\|${BLOB}|d' ~/.ssh/authorized_keys`]]);
+      .toEqual([["Key", `sed -i -e 's|\\(.\\)restrict[^ ]* ssh-ed25519 ${BLOB}.*|\\1|' -e '\\|${BLOB}|d' ~/.ssh/authorized_keys`]]);
     // Without a key line there's no key to take away.
     expect(machineCleanup({ ...ssh, keyLine: "" }).map((s) => s.name)).toEqual(["Sudo", "Account"]);
   });
@@ -66,6 +66,10 @@ describe("machine clean-up", () => {
     const steps = machineCleanup(ssh);
     expect(run(steps[0]!.command, "/etc/ssh/authorized_keys/lyrica", keys)).toBe(0);
     expect(readFileSync(keys, "utf8")).toBe(`restrict ssh-ed25519 ${OTHER}\n`);
+    // Joined to the end of another key's line, only the agent's part goes.
+    writeFileSync(keys, `ssh-ed25519 ${OTHER} sam@laptop${keyLine}\n`);
+    expect(run(steps[0]!.command, "/etc/ssh/authorized_keys/lyrica", keys)).toBe(0);
+    expect(readFileSync(keys, "utf8")).toBe(`ssh-ed25519 ${OTHER} sam@laptop\n`);
     expect(run(steps[1]!.command, "/etc/sudoers.d/lyrica", sudoers)).toBe(0);
     expect(readFileSync(sudoers, "utf8")).toBe("lyrica2 ALL=(root) NOPASSWD: /usr/bin/true x\n");
     // No sudoers file is nothing to do, not a failure.

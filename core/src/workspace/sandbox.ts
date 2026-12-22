@@ -429,6 +429,8 @@ interface RunOptions {
   offline?: boolean;
 }
 
+/** The largest file a read or an edit takes, as on an SSH machine (ssh-frames.ts, MAX_BODY). */
+const MAX_READ = 64 * 1024 * 1024;
 /** What a run says when its output passed `maxBytes`: a web page that inflates to gigabytes can't fill lyricad's memory. */
 export const OUTPUT_OVER = "output over";
 
@@ -804,10 +806,13 @@ export class Sandbox implements ExecutionTarget {
 
   /**
    * Runs a file operation and throws its error output if it fails. Offline, whatever the sandbox's network: reading or
-   * writing a file needs none, and a run without the relay, firewall and pasta starts several times faster.
+   * writing a file needs none, and a run without the relay, firewall and pasta starts several times faster. A file
+   * read this way is held in lyricad's memory, so one over MAX_READ is refused.
    */
   private async file(argv: string[], input?: string | Buffer): Promise<Buffer> {
-    const r = await this.run(argv, { input, offline: true });
+    const r = await this.run(argv, { input, offline: true, maxBytes: MAX_READ }).catch((err: Error) => {
+      throw err.message.startsWith(OUTPUT_OVER) ? new Error(`${argv.at(-1)} is larger than ${MAX_READ / 1024 / 1024} MB: read the part you need with bash (head, tail, sed -n)`) : err;
+    });
     if (r.code !== 0) throw new Error(r.stderr.toString().trim() || `${argv[0]} failed`);
     return r.stdout;
   }
@@ -857,12 +862,16 @@ export class Sandbox implements ExecutionTarget {
           // The run's tokens are hidden before anything reaches the agent or is kept (a token split across chunks too).
           const out = capOutput(onData);
           const masked = secretMasker(this.secrets(), (d) => { out.push(d); onRaw?.(d); });
-          const r = await this.run(["bash", "-c", command], {
-            cwd: posix.normalize(cwd), onData: (d) => masked.push(d), signal, timeoutMs: timeout ? timeout * 1000 : undefined, ...(vars ? { vars } : {}),
-          });
-          masked.end();
-          out.end();
-          return { exitCode: r.code ?? (r.signal ? 128 + (signalNumbers[r.signal] ?? 0) : null) };
+          try {
+            const r = await this.run(["bash", "-c", command], {
+              cwd: posix.normalize(cwd), onData: (d) => masked.push(d), signal, timeoutMs: timeout ? timeout * 1000 : undefined, ...(vars ? { vars } : {}),
+            });
+            return { exitCode: r.code ?? (r.signal ? 128 + (signalNumbers[r.signal] ?? 0) : null) };
+          } finally {
+            // Timed out or stopped too: what was held back, and how much was left out.
+            masked.end();
+            out.end();
+          }
         },
       },
     };

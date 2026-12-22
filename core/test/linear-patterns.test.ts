@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { render } from "../src/mentions.ts";
 import { firstLine } from "../src/store/refs.ts";
 import { normalizeThreadArguments } from "../src/threads.ts";
-import { knownValues } from "../src/workspace/machines.ts";
+import { knownValues, simpleCommands } from "../src/workspace/machines.ts";
 import { checkPage } from "../src/workspace/page.ts";
 
 // Text an outsider can shape (a fetched page, command output, a model's reply)
@@ -50,6 +50,8 @@ describe("patterns over crafted text", () => {
     quick(() => knownValues(fill("0", "&>")));
     expect(knownValues("A=1 && echo $A 2>&1").size).toBe(0);
   });
+
+  it.each(["$(", "x <<A\n", "x <<A\n' $(", '"${a['])("reads a command of nested %j quickly", (unit) => quick(() => simpleCommands(fill(unit))));
 
   it("cuts a long option label quickly", () => {
     const label = "a" + fill(".\t", "x");
