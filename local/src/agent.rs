@@ -4,9 +4,10 @@
 //! them. Each finished message is sealed into the chat as it ends.
 
 use std::collections::BTreeMap;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 use anyhow::{Result, anyhow};
+use futures::FutureExt;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use tokio::sync::oneshot;
@@ -42,7 +43,7 @@ pub struct Record {
     pub images: Vec<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub thinking: Option<String>,
-    /// Set on an answer the operator stopped.
+    /// Set on an answer cut short: the operator stopped it, or its host went away.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub stopped: bool,
 }
@@ -89,6 +90,8 @@ pub enum Event {
         prompt: u64,
         completion: u64,
     },
+    /// The chat's host has listed its models; the turn can start.
+    Listed,
     Done,
     Error(String),
 }
@@ -350,7 +353,8 @@ fn left_out(sizes: &[u64]) -> usize {
 /// a model that reads them (a tool's after the tool results, as a user
 /// message). This turn's pictures always go; older ones leave out in
 /// pages past 24 MiB, in the request only. `cache` keeps each picture's
-/// encoding for the turn's next steps.
+/// encoding for the turn's next steps, by its blob: a tool may write the
+/// same path again.
 pub fn messages(
     store: &Store,
     system: &str,
@@ -380,12 +384,13 @@ pub fn messages(
             skip -= 1;
             return json!({ "type": "text", "text": IMAGE_LEFT_OUT });
         }
-        if !cache.contains_key(p)
-            && let Ok(bytes) = store.read_file(p)
+        let blob = store.state().files.get(p).map(|f| f.blob.clone()).unwrap_or_default();
+        if !cache.contains_key(&blob)
+            && let Ok(bytes) = store.vault.read_blob(&blob)
         {
-            cache.insert(p.to_string(), zeroize::Zeroizing::new(base64::engine::general_purpose::STANDARD.encode(&*bytes)));
+            cache.insert(blob.clone(), zeroize::Zeroizing::new(base64::engine::general_purpose::STANDARD.encode(&*bytes)));
         }
-        match cache.get(p) {
+        match cache.get(&blob) {
             Some(b64) => json!({ "type": "image_url", "image_url": { "url": format!("data:{};base64,{}", tools::mime(p), b64.as_str()) } }),
             None => json!({ "type": "text", "text": format!("[{p} can't be read.]") }),
         }
@@ -423,11 +428,48 @@ pub fn messages(
     out
 }
 
-/// Runs a turn on `records`, which ends with the operator's message.
-/// Every message it adds is sealed into the chat and sent as `Saved`.
-pub async fn run(turn: Turn, store: Arc<Store>, mut records: Vec<Record>, tools: Tools, events: impl Fn(Event) + Send + Sync) {
-    let job = new_token();
-    if let Err(e) = steps(&turn, &store, &mut records, &tools, &events, &job).await {
+/// The reply being written: its text and its thinking.
+type Partial = Mutex<(zeroize::Zeroizing<String>, zeroize::Zeroizing<String>)>;
+
+/// Waits for Stop. A stop never pressed (its chat went away) never comes.
+pub async fn stopped(stop: oneshot::Receiver<()>) {
+    if stop.await.is_err() {
+        std::future::pending::<()>().await;
+    }
+}
+
+/// Runs a turn on `records`, which ends with the operator's message, until
+/// it is answered or `stop`. Every message it adds is sealed into the chat
+/// and sent as `Saved`; so is what came of a reply that Stop or an error
+/// cut short. Only this task writes to the chat while it runs.
+pub async fn run(
+    turn: Turn,
+    store: Arc<Store>,
+    mut records: Vec<Record>,
+    tools: Tools,
+    stop: oneshot::Receiver<()>,
+    events: impl Fn(Event) + Send + Sync,
+) {
+    let partial = Partial::default();
+    let turned = tokio::select! {
+        r = std::panic::AssertUnwindSafe(steps(&turn, &store, &mut records, &tools, &events, &partial)).catch_unwind() => {
+            r.unwrap_or_else(|_| Err(anyhow!("The reply stopped on an internal error.")))
+        }
+        () = stopped(stop) => Ok(()),
+    };
+    let (text, thinking) = std::mem::take(&mut *partial.lock().unwrap_or_else(|p| p.into_inner()));
+    let kept = if text.is_empty() && thinking.is_empty() {
+        Ok(())
+    } else {
+        let rec = Record {
+            msg: json!({ "role": "assistant", "content": text.as_str() }),
+            images: vec![],
+            thinking: (!thinking.is_empty()).then(|| thinking.to_string()),
+            stopped: true,
+        };
+        save(&store, &turn.chat, &mut records, rec, &events)
+    };
+    if let Err(e) = turned.and(kept) {
         events(Event::Error(e.to_string()));
     }
     events(Event::Done);
@@ -445,7 +487,7 @@ async fn steps(
     records: &mut Vec<Record>,
     tools: &Tools,
     events: &(impl Fn(Event) + Send + Sync),
-    job: &str,
+    partial: &Partial,
 ) -> Result<()> {
     let mut pictures = std::collections::HashMap::new();
     let schema = tools.schema();
@@ -477,36 +519,36 @@ async fn steps(
         if let Some(h) = &slot {
             body["id_slot"] = json!(h.slot);
         }
-        let (mut text, mut thinking) = (String::new(), String::new());
         let mut calls: BTreeMap<usize, (String, String, String)> = BTreeMap::new();
         let mut split = InlineThinking::new(turn.opens_thinking);
         let mut call = Call::new();
         events(Event::Call(Some(call.clone())));
-        let take = |d: Delta, call: &mut Call, text: &mut String, thinking: &mut String| match d {
+        let so_far = || partial.lock().unwrap_or_else(|p| p.into_inner());
+        let take = |d: Delta, call: &mut Call| match d {
             Delta::Text(t) => {
                 call.wrote(None, t.chars().count());
-                text.push_str(&t);
+                so_far().0.push_str(&t);
                 events(Event::Text(t));
             }
             Delta::Thinking(t) => {
                 call.wrote(Some("thinking"), t.chars().count());
-                thinking.push_str(&t);
+                so_far().1.push_str(&t);
                 events(Event::Thinking(t));
             }
             _ => {}
         };
         let result = turn
             .host
-            .chat(body, job, |d| match d {
+            .chat(body, &new_token(), |d| match d {
                 Delta::Text(t) => {
                     for d in split.feed(&t) {
-                        take(d, &mut call, &mut text, &mut thinking);
+                        take(d, &mut call);
                     }
                     events(Event::Call(Some(call.clone())));
                 }
                 Delta::Thinking(t) => {
                     split.dedicated();
-                    take(Delta::Thinking(t), &mut call, &mut text, &mut thinking);
+                    take(Delta::Thinking(t), &mut call);
                     events(Event::Call(Some(call.clone())));
                 }
                 Delta::Tool { index, id, name, arguments } => {
@@ -530,10 +572,11 @@ async fn steps(
             })
             .await;
         for d in split.finish() {
-            take(d, &mut call, &mut text, &mut thinking);
+            take(d, &mut call);
         }
         events(Event::Call(None));
         result?;
+        let (mut text, thinking) = std::mem::take(&mut *so_far());
         // A call a small model wrote into its text (its server didn't
         // parse it) runs, when every one names a tool it has.
         if turn.tools && calls.is_empty() && text.contains("<tool_call>") {
@@ -543,13 +586,13 @@ async fn steps(
             if let Some((found, rest)) = crate::repair::text_calls(&text, &given)
                 && found.iter().all(|(n, _)| names.contains(n) || crate::repair::alias(n, &names).is_some())
             {
-                text = rest;
+                *text = rest;
                 for (i, (n, a)) in found.into_iter().enumerate() {
                     calls.insert(i, (format!("text_call_{i}"), n, a.to_string()));
                 }
             }
         }
-        let mut msg = json!({ "role": "assistant", "content": text });
+        let mut msg = json!({ "role": "assistant", "content": text.as_str() });
         if !calls.is_empty() {
             let list: Vec<Value> = calls
                 .iter()
@@ -560,7 +603,7 @@ async fn steps(
                 .collect();
             msg["tool_calls"] = Value::Array(list);
         }
-        let answer = Record { msg, images: vec![], thinking: (!thinking.is_empty()).then_some(thinking), stopped: false };
+        let answer = Record { msg, images: vec![], thinking: (!thinking.is_empty()).then(|| thinking.to_string()), stopped: false };
         save(store, &turn.chat, records, answer, events)?;
         let Some(list) = records.last().and_then(|r| r.msg["tool_calls"].as_array().cloned()) else {
             return Ok(());
@@ -577,7 +620,7 @@ async fn steps(
                 (Ok(v), Some(p)) => crate::repair::parsed_arguments(v, p).to_string(),
                 _ => args.to_string(),
             };
-            let out = tools.call(name, &args, events, job).await;
+            let out = tools.call(name, &args, events).await;
             let (mut content, images) = match out {
                 Ok(o) => (o.text, o.images),
                 Err(e) => (format!("Error: {e}"), vec![]),
@@ -653,6 +696,10 @@ mod tests {
         assert_eq!(roles, ["user", "assistant", "tool", "user"]);
         assert_eq!(m[0]["content"][1]["image_url"]["url"], "data:image/png;base64,cG5n");
         assert_eq!(m[3]["content"][1]["image_url"]["url"], "data:image/png;base64,cG5n");
+        // Written again by a tool, the same path is the new picture.
+        store.write_file("a.png", b"new").unwrap();
+        let m = messages(&store, "", &records, true, &mut cache);
+        assert_eq!(m[3]["content"][1]["image_url"]["url"], "data:image/png;base64,bmV3");
         // A model that doesn't see gets text only.
         let m = messages(&store, "", &records, false, &mut cache);
         assert_eq!(m.len(), 3);

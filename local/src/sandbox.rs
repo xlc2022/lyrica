@@ -6,7 +6,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
-use std::sync::{Mutex, OnceLock};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result, anyhow, bail};
@@ -38,7 +39,18 @@ fn system_read_paths() -> Vec<PathBuf> {
         }
     }
     v.push(PathBuf::from("/tmp/.X11-unix"));
+    v.extend(Path::new("/etc/resolv.conf").canonicalize().ok().map(resolver_path));
     v
+}
+
+/// What host names need read where `/etc/resolv.conf` is a link, `file`
+/// (systemd-resolved, NetworkManager): its service's folder in `/run`,
+/// since the service replaces the file there; elsewhere the file alone.
+fn resolver_path(file: PathBuf) -> PathBuf {
+    match file.parent() {
+        Some(dir) if dir.starts_with("/run") && dir != Path::new("/run") => dir.to_path_buf(),
+        _ => file,
+    }
 }
 
 fn add_paths(
@@ -121,13 +133,46 @@ fn probe() -> bool {
 /// before it confines itself; the helper only ever starts stage 1, which
 /// confines the command on its own.
 struct Runner {
-    io: Mutex<(std::process::ChildStdin, std::process::ChildStdout)>,
+    /// The helper's answers: held from a request to the end of its answer,
+    /// so requests take turns.
+    answers: Mutex<std::process::ChildStdout>,
+    /// Its requests, and the command it runs now, which a `Stop` may end.
+    requests: Mutex<(std::process::ChildStdin, Option<Stop>)>,
     can_run: bool,
     #[cfg_attr(not(debug_assertions), allow(dead_code))]
     pid: u32,
 }
 
 static RUNNER: OnceLock<Runner> = OnceLock::new();
+
+/// Ends one `run`, before it starts or while it runs.
+#[derive(Clone, Default)]
+pub struct Stop(Arc<AtomicBool>);
+
+impl Stop {
+    pub fn stop(&self) {
+        self.0.store(true, Ordering::SeqCst);
+        let Some(r) = RUNNER.get() else { return };
+        let mut requests = r.requests.lock().unwrap_or_else(|p| p.into_inner());
+        // Only its own command: an empty request ends the one that runs.
+        if requests.1.as_ref().is_some_and(|now| Arc::ptr_eq(&now.0, &self.0)) {
+            let _ = requests.0.write_all(&0u64.to_le_bytes());
+        }
+    }
+}
+
+impl Runner {
+    fn send(&self, req: &[u8], stop: Option<&Stop>) -> Result<()> {
+        let mut requests = self.requests.lock().unwrap_or_else(|p| p.into_inner());
+        if stop.is_some_and(|s| s.0.load(Ordering::SeqCst)) {
+            bail!("The command was stopped.");
+        }
+        requests.0.write_all(&(req.len() as u64).to_le_bytes())?;
+        requests.0.write_all(req)?;
+        requests.1 = stop.cloned();
+        Ok(())
+    }
+}
 
 /// Starts the helper. Called first in `main`, before any thread and before
 /// `confine_app`.
@@ -142,7 +187,7 @@ pub fn start_runner() -> Result<()> {
     let (input, mut output) = (child.stdin.take().expect("piped"), child.stdout.take().expect("piped"));
     let mut ok = [0u8; 1];
     output.read_exact(&mut ok)?;
-    let _ = RUNNER.set(Runner { io: Mutex::new((input, output)), can_run: ok[0] == 1, pid: child.id() });
+    let _ = RUNNER.set(Runner { answers: Mutex::new(output), requests: Mutex::new((input, None)), can_run: ok[0] == 1, pid: child.id() });
     Ok(())
 }
 
@@ -151,16 +196,22 @@ pub fn can_run_commands() -> bool {
     RUNNER.get().map(|r| r.can_run).unwrap_or_else(probe)
 }
 
-/// The helper's loop: one request in, stage 1's whole answer out.
+/// The helper's loop: one request in, stage 1's whole answer out. An empty
+/// request ends the command that runs, and means nothing once it has ended.
 fn server() -> Result<i32> {
+    use std::os::fd::AsFd;
     let mut stdout = std::io::stdout().lock();
     stdout.write_all(&[u8::from(probe())])?;
     stdout.flush()?;
-    let mut stdin = std::io::stdin().lock();
+    // Unbuffered: what a poll of it says is all there is.
+    let mut stdin = std::fs::File::from(std::io::stdin().as_fd().try_clone_to_owned()?);
     loop {
         let mut len = [0u8; 8];
         if stdin.read_exact(&mut len).is_err() {
             return Ok(0);
+        }
+        if len == [0; 8] {
+            continue;
         }
         let mut req = vec![0u8; u64::from_le_bytes(len) as usize];
         stdin.read_exact(&mut req)?;
@@ -171,7 +222,7 @@ fn server() -> Result<i32> {
             stdout.flush()?;
             continue;
         }
-        let (out, code) = stage1_child(req)?;
+        let (out, code) = stage1_child(req, Some(&mut stdin))?;
         stdout.write_all(&(out.len() as u64).to_le_bytes())?;
         stdout.write_all(&out)?;
         stdout.write_all(&code.to_le_bytes())?;
@@ -179,8 +230,10 @@ fn server() -> Result<i32> {
     }
 }
 
-/// Starts stage 1 with `req` on its stdin; its stdout and exit code.
-fn stage1_child(req: Vec<u8>) -> Result<(Vec<u8>, i32)> {
+/// Starts stage 1 with `req` on its stdin; its stdout and exit code. It is
+/// killed when an empty request comes on `requests`, or the app has gone.
+fn stage1_child(req: Vec<u8>, mut requests: Option<&mut std::fs::File>) -> Result<(Vec<u8>, i32)> {
+    use rustix::event::{PollFd, PollFlags, poll};
     let mut child = Command::new("/proc/self/exe")
         .arg("--sandbox-stage1")
         .stdin(Stdio::piped())
@@ -192,15 +245,38 @@ fn stage1_child(req: Vec<u8>) -> Result<(Vec<u8>, i32)> {
     let writer = std::thread::spawn(move || {
         let _ = input.write_all(&req);
     });
-    let mut out = Vec::new();
-    child.stdout.take().expect("piped").read_to_end(&mut out)?;
+    let mut stdout = child.stdout.take().expect("piped");
+    let (mut out, mut buf) = (Vec::new(), vec![0u8; 64 << 10]);
+    loop {
+        if let Some(r) = requests.as_mut() {
+            let mut fds = [PollFd::new(&stdout, PollFlags::IN), PollFd::new(&**r, PollFlags::IN)];
+            match poll(&mut fds, None) {
+                Err(rustix::io::Errno::INTR) => continue,
+                n => n?,
+            };
+            let (answered, asked) = (!fds[0].revents().is_empty(), !fds[1].revents().is_empty());
+            if asked {
+                let _ = r.read_exact(&mut [0u8; 8]);
+                let _ = child.kill();
+                requests = None;
+            }
+            if !answered {
+                continue;
+            }
+        }
+        match stdout.read(&mut buf)? {
+            0 => break,
+            n => out.extend_from_slice(&buf[..n]),
+        }
+    }
     let _ = writer.join();
     Ok((out, child.wait()?.code().unwrap_or(-1)))
 }
 
 /// Runs `command` with `sh -c` on a copy of `files` in a private tmpfs, in
-/// new user, mount, PID and network namespaces, under Landlock.
-pub fn run(files: &BTreeMap<String, Vec<u8>>, command: &str, limits: &RunLimits) -> Result<RunResult> {
+/// new user, mount, PID and network namespaces, under Landlock, until it
+/// ends or `stop` ends it.
+pub fn run(files: &BTreeMap<String, Vec<u8>>, command: &str, limits: &RunLimits, stop: &Stop) -> Result<RunResult> {
     let mut req = Vec::new();
     put(&mut req, b'C', command.as_bytes());
     put(&mut req, b'T', &limits.timeout.as_secs().to_le_bytes());
@@ -214,21 +290,22 @@ pub fn run(files: &BTreeMap<String, Vec<u8>>, command: &str, limits: &RunLimits)
     put(&mut req, b'E', b"");
     let (out, code) = match RUNNER.get() {
         Some(r) => {
-            let mut io = r.io.lock().unwrap_or_else(|p| p.into_inner());
-            io.0.write_all(&(req.len() as u64).to_le_bytes())?;
-            io.0.write_all(&req)?;
-            io.0.flush()?;
+            let mut answers = r.answers.lock().unwrap_or_else(|p| p.into_inner());
+            r.send(&req, Some(stop))?;
             let mut len = [0u8; 8];
-            io.1.read_exact(&mut len).context("The command helper stopped.")?;
+            answers.read_exact(&mut len).context("The command helper stopped.")?;
             let mut out = vec![0u8; u64::from_le_bytes(len) as usize];
-            io.1.read_exact(&mut out)?;
+            answers.read_exact(&mut out)?;
             let mut code = [0u8; 4];
-            io.1.read_exact(&mut code)?;
+            answers.read_exact(&mut code)?;
             (out, i32::from_le_bytes(code))
         }
         // Only the self-test, which isn't confined, starts stage 1 itself.
-        None => stage1_child(req)?,
+        None => stage1_child(req, None)?,
     };
+    if stop.0.load(Ordering::SeqCst) {
+        bail!("The command was stopped.");
+    }
     let mut res = RunResult::default();
     let mut frames = Frames(&out[..]);
     let mut pending: Option<String> = None;
@@ -268,12 +345,20 @@ fn stream_dropped(path: &str, out: &mut impl Write) -> Result<()> {
         out.write_all(&head).map_err(|e| anyhow!(io_failed.insert(e.to_string()).clone()))?;
         // The length is promised: a file that fails part way is padded to
         // it, and the `e` frame after it voids the drop.
-        let sent = std::io::copy(r, out);
-        let short = len - sent.as_ref().copied().unwrap_or(0).min(len);
-        if short > 0 {
-            std::io::copy(&mut std::io::repeat(0).take(short), out).map_err(|e| anyhow!(io_failed.insert(e.to_string()).clone()))?;
-        }
-        sent.map(|_| ()).map_err(|e| anyhow!("{e}"))
+        let (mut buf, mut left) = (vec![0u8; 64 << 10], len);
+        let read = loop {
+            match r.read(&mut buf) {
+                Err(e) if e.kind() == std::io::ErrorKind::Interrupted => {}
+                Ok(0) => break Ok(()),
+                Err(e) => break Err(e),
+                Ok(n) => {
+                    out.write_all(&buf[..n]).map_err(|e| anyhow!(io_failed.insert(e.to_string()).clone()))?;
+                    left = left.saturating_sub(n as u64);
+                }
+            }
+        };
+        std::io::copy(&mut std::io::repeat(0).take(left), out).map_err(|e| anyhow!(io_failed.insert(e.to_string()).clone()))?;
+        read.map_err(|e| anyhow!("{e}"))
     });
     if let Some(e) = io_failed {
         // The app's end of the pipe is gone: nothing more can be said.
@@ -307,11 +392,9 @@ pub fn read_dropped(path: &Path, sink: &mut crate::dropped::Emit) -> Result<()> 
     };
     let mut req = vec![b'F'];
     req.extend_from_slice(path.as_os_str().as_encoded_bytes());
-    let mut io = r.io.lock().unwrap_or_else(|p| p.into_inner());
-    io.0.write_all(&(req.len() as u64).to_le_bytes())?;
-    io.0.write_all(&req)?;
-    io.0.flush()?;
-    read_frames(&mut io.1, sink)
+    let mut answers = r.answers.lock().unwrap_or_else(|p| p.into_inner());
+    r.send(&req, None)?;
+    read_frames(&mut *answers, sink)
 }
 
 /// The helper's answer to a drop, frame by frame, into `sink`.
@@ -422,6 +505,9 @@ fn stage1(probe: bool) -> Result<i32> {
 
 fn stage2() -> Result<i32> {
     use rustix::mount::{MountPropagationFlags, mount_change};
+    // Stopping a command kills stage 1; this process, and with it the PID
+    // namespace and everything in it, goes too.
+    rustix::process::set_parent_process_death_signal(Some(rustix::process::Signal::KILL))?;
     // A session of its own: no controlling terminal, so a command can't read
     // or push keystrokes into the terminal the app was started from.
     rustix::process::setsid()?;
@@ -701,24 +787,26 @@ pub fn selftest(outside: &str) -> Result<()> {
         anyhow::ensure!(std::fs::metadata(format!("/proc/{pid}/mem"))?.uid() == 0, "the helper is dumpable");
     }
     confine_app(Path::new(outside).parent().context("a folder")?)?;
+    let go = Stop::default();
     let mut files = BTreeMap::new();
     files.insert("src/a.txt".to_string(), b"one\n".to_vec());
     files.insert("gone.txt".to_string(), b"x".to_vec());
-    let r = run(&files, "cat src/a.txt; echo two >> src/a.txt; echo new > b.txt; rm gone.txt", &RunLimits::default())?;
+    let r = run(&files, "cat src/a.txt; echo two >> src/a.txt; echo new > b.txt; rm gone.txt", &RunLimits::default(), &go)?;
     anyhow::ensure!(r.output == "one\n", "output {:?}", r.output);
     anyhow::ensure!(r.code == Some(0), "code {:?}", r.code);
     anyhow::ensure!(r.changed.get("src/a.txt").map(|v| &v[..]) == Some(&b"one\ntwo\n"[..]), "changed {:?}", r.changed.keys());
     anyhow::ensure!(r.changed.get("b.txt").map(|v| &v[..]) == Some(&b"new\n"[..]), "new file");
     anyhow::ensure!(r.deleted == vec!["gone.txt".to_string()], "deleted {:?}", r.deleted);
-    let r = run(&BTreeMap::new(), &format!("cat '{outside}' && echo READ"), &RunLimits::default())?;
+    let r = run(&BTreeMap::new(), &format!("cat '{outside}' && echo READ"), &RunLimits::default(), &go)?;
     anyhow::ensure!(!r.output.contains("READ"), "read outside: {:?}", r.output);
     let r = run(
         &BTreeMap::new(),
         "bash -c 'exec 3<>/dev/tcp/1.1.1.1/443' && echo NET; bash -c 'exec 3<>/dev/tcp/127.0.0.1/7236' && echo NET",
         &RunLimits::default(),
+        &go,
     )?;
     anyhow::ensure!(!r.output.contains("NET"), "network: {:?}", r.output);
-    let r = run(&BTreeMap::new(), "sleep 5", &RunLimits { timeout: Duration::from_secs(1), ..Default::default() })?;
+    let r = run(&BTreeMap::new(), "sleep 5", &RunLimits { timeout: Duration::from_secs(1), ..Default::default() }, &go)?;
     anyhow::ensure!(r.timed_out, "timeout");
     // A Unix socket outside the copy can't be reached: its path isn't there.
     let sock = std::path::PathBuf::from(format!("{outside}.sock"));
@@ -732,11 +820,12 @@ pub fn selftest(outside: &str) -> Result<()> {
             "test -e '{s}' && echo SEEN; command -v python3 >/dev/null && python3 -c \"import socket; socket.socket(socket.AF_UNIX).connect('{s}')\" 2>/dev/null && echo CONNECTED; ls /run /home 2>/dev/null | head -3"
         ),
         &RunLimits::default(),
+        &go,
     )?;
     anyhow::ensure!(r.output.trim().is_empty(), "socket outside: {:?}", r.output);
     // No terminal: /dev/tty is absent and the command's session is the
     // sandbox's own (PID 1 in its namespace).
-    let r = run(&BTreeMap::new(), "test -e /dev/tty && echo TTY; cut -d' ' -f6 /proc/self/stat", &RunLimits::default())?;
+    let r = run(&BTreeMap::new(), "test -e /dev/tty && echo TTY; cut -d' ' -f6 /proc/self/stat", &RunLimits::default(), &go)?;
     anyhow::ensure!(r.output == "1\n", "terminal: {:?}", r.output);
     // Something left running in the background ends with the command.
     let started = Instant::now();
@@ -744,6 +833,7 @@ pub fn selftest(outside: &str) -> Result<()> {
         &BTreeMap::new(),
         "sleep 30 & sleep infinity & echo started",
         &RunLimits { timeout: Duration::from_secs(2), ..Default::default() },
+        &go,
     )?;
     anyhow::ensure!(
         r.output == "started\n" && started.elapsed() < Duration::from_secs(10),
@@ -751,8 +841,22 @@ pub fn selftest(outside: &str) -> Result<()> {
         r.output,
         started.elapsed()
     );
-    let r = run(&BTreeMap::new(), "echo again", &RunLimits::default())?;
+    let r = run(&BTreeMap::new(), "echo again", &RunLimits::default(), &go)?;
     anyhow::ensure!(r.output == "again\n", "after background: {:?}", r.output);
+    // A stopped command ends at once, and the next one gets its own answer.
+    let (stop, started) = (Stop::default(), Instant::now());
+    let stopper = stop.clone();
+    let stopping = std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_millis(500));
+        stopper.stop();
+    });
+    let r = run(&BTreeMap::new(), "sleep 60 & while :; do :; done", &RunLimits::default(), &stop);
+    let _ = stopping.join();
+    anyhow::ensure!(r.is_err() && started.elapsed() < Duration::from_secs(5), "stop: {:?}", started.elapsed());
+    anyhow::ensure!(run(&BTreeMap::new(), "echo no", &RunLimits::default(), &stop).is_err(), "ran after its stop");
+    go.stop();
+    let r = run(&BTreeMap::new(), "echo next", &RunLimits::default(), &Stop::default())?;
+    anyhow::ensure!(r.output == "next\n", "after a stop: {:?}", r.output);
     Ok(())
 }
 
@@ -805,6 +909,43 @@ mod tests {
         std::fs::write(dir.path().join(".hidden"), b"no").unwrap();
         let (r, _, _) = drop_through_the_pipe(&dir.path().join(".hidden"), None);
         assert!(r.unwrap_err().to_string().contains("Hidden"));
+    }
+
+    /// A file that shrinks while it is read is refused with its promised
+    /// length still sent, so the next answer is read from its start.
+    #[test]
+    fn a_file_that_shrinks_while_it_is_dropped_keeps_the_pipe_in_step() {
+        let dir = tempfile::Builder::new().prefix("lyrica-drop-").tempdir_in("/tmp").unwrap();
+        let path = dir.path().join("log.bin");
+        std::fs::write(&path, vec![1u8; 300_000]).unwrap();
+        /// The pipe to the app; the file is cut once its first bytes are on it.
+        struct Pipe<'a>(Vec<u8>, &'a Path);
+        impl Write for Pipe<'_> {
+            fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+                self.0.extend_from_slice(buf);
+                if self.0.len() > 1000 {
+                    std::fs::OpenOptions::new().write(true).open(self.1)?.set_len(1000)?;
+                }
+                Ok(buf.len())
+            }
+            fn flush(&mut self) -> std::io::Result<()> {
+                Ok(())
+            }
+        }
+        let mut wire = Pipe(Vec::new(), &path);
+        stream_dropped(&path.to_string_lossy(), &mut wire).unwrap();
+        let mut from = &wire.0[..];
+        let err = read_frames(&mut from, &mut |_, _, _| Ok(())).unwrap_err();
+        assert!(err.to_string().contains("got shorter"), "{err}");
+        assert!(from.is_empty(), "{} bytes left on the pipe", from.len());
+    }
+
+    #[test]
+    fn host_names_work_where_resolv_conf_is_a_link() {
+        let path = |p: &str| resolver_path(p.into());
+        assert_eq!(path("/run/systemd/resolve/stub-resolv.conf"), Path::new("/run/systemd/resolve"));
+        assert_eq!(path("/run/resolv.conf"), Path::new("/run/resolv.conf"));
+        assert_eq!(path("/etc/resolv.conf"), Path::new("/etc/resolv.conf"));
     }
 
     #[test]

@@ -183,6 +183,43 @@ static UNLOCKS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new
 const JOBS_FOR: Duration = Duration::from_secs(2);
 
 impl Session {
+    /// What an unlocked store shows first.
+    pub fn open(vault: Vault, folder: &std::path::Path, rt: &tokio::runtime::Runtime, waker: &Waker) -> anyhow::Result<Self> {
+        let store = Arc::new(Store::open(vault)?);
+        let id = Arc::new(store.identity()?);
+        let pins = store.state().hosts.clone();
+        let mut hosts = HashMap::new();
+        for pin in pins {
+            hosts.insert(pin.fingerprint.clone(), HostView { host: Host::new(&id, pin)?, status: None, models: vec![], recipes: vec![] });
+        }
+        let first = store.state().chats.first().map(|c| c.id.clone());
+        Ok(Session {
+            folder: folder.to_path_buf(),
+            store,
+            id,
+            hosts,
+            view: first.map(View::Chat).unwrap_or(View::Images),
+            chats: HashMap::new(),
+            settings: settings::Drawer::default(),
+            sidebar: sidebar::Sidebar::default(),
+            files: files::FilesView::default(),
+            viewer: None,
+            images: images::ImagesView::default(),
+            translate: translate::TranslateView::default(),
+            can_run: crate::sandbox::can_run_commands(),
+            rename: None,
+            delete_chat: None,
+            copy_text: None,
+            system_prompt: None,
+            rt: rt.handle().clone(),
+            waker: waker.clone(),
+            busy: Default::default(),
+            jobs: Vec::new(),
+            reading: None,
+            epoch: UNLOCKS.fetch_add(1, std::sync::atomic::Ordering::SeqCst) + 1,
+        })
+    }
+
     /// Runs store work that can take seconds (a 2 GiB drop) off the
     /// window's thread; `done` turns its result into a `Msg`.
     pub fn in_background<R: Send + 'static>(
@@ -245,6 +282,8 @@ pub struct App {
     landlock_off: bool,
     gate: Gate,
     session: Option<Session>,
+    /// When the hosts were last asked for their state.
+    asked: Instant,
 }
 
 /// A choice in a model picker: what it points at and how it reads.
@@ -483,7 +522,16 @@ impl App {
         egui_extras::install_image_loaders(&cc.egui_ctx);
         let (tx, rx) = channel();
         let rt = tokio::runtime::Builder::new_multi_thread().worker_threads(2).enable_all().build().expect("a runtime");
-        Self { folder, rt, rx, waker: Waker { tx, ctx: cc.egui_ctx.clone() }, landlock_off, gate: Gate::default(), session: None }
+        Self {
+            folder,
+            rt,
+            rx,
+            waker: Waker { tx, ctx: cc.egui_ctx.clone() },
+            landlock_off,
+            gate: Gate::default(),
+            session: None,
+            asked: Instant::now(),
+        }
     }
 
     fn open(&mut self, create: bool) {
@@ -500,44 +548,7 @@ impl App {
     }
 
     fn opened(&mut self, ctx: &egui::Context, vault: Vault) {
-        let r = (|| -> anyhow::Result<Session> {
-            let store = Arc::new(Store::open(vault)?);
-            let id = Arc::new(store.identity()?);
-            let pins = store.state().hosts.clone();
-            let mut hosts = HashMap::new();
-            for pin in pins {
-                hosts.insert(
-                    pin.fingerprint.clone(),
-                    HostView { host: Host::new(&id, pin)?, status: None, models: vec![], recipes: vec![] },
-                );
-            }
-            let first = store.state().chats.first().map(|c| c.id.clone());
-            Ok(Session {
-                folder: self.folder.clone(),
-                store,
-                id,
-                hosts,
-                view: first.map(View::Chat).unwrap_or(View::Images),
-                chats: HashMap::new(),
-                settings: settings::Drawer::default(),
-                sidebar: sidebar::Sidebar::default(),
-                files: files::FilesView::default(),
-                viewer: None,
-                images: images::ImagesView::default(),
-                translate: translate::TranslateView::default(),
-                can_run: crate::sandbox::can_run_commands(),
-                rename: None,
-                delete_chat: None,
-                copy_text: None,
-                system_prompt: None,
-                rt: self.rt.handle().clone(),
-                waker: self.waker.clone(),
-                busy: Default::default(),
-                jobs: Vec::new(),
-                reading: None,
-                epoch: UNLOCKS.fetch_add(1, std::sync::atomic::Ordering::SeqCst) + 1,
-            })
-        })();
+        let r = Session::open(vault, &self.folder, &self.rt, &self.waker);
         match r {
             Ok(mut s) => {
                 if s.store.state().chats.is_empty() {
@@ -547,6 +558,7 @@ impl App {
                 for fp in keys {
                     refresh(&self.rt, &self.waker, &s, &fp);
                 }
+                self.asked = Instant::now();
                 self.session = Some(s);
                 self.gate = Gate::default();
             }
@@ -623,7 +635,7 @@ impl App {
                 }
             }
             Msg::Paired(r) => settings::paired(s, &self.rt, &self.waker, r),
-            Msg::Chat(id, e) => chat::event(s, &id, e),
+            Msg::Chat(id, e) => chat::event(s, &self.rt, &self.waker, &id, e),
             Msg::Images(m) => images::handle(s, m),
             Msg::Translate(m) => translate::handle(s, m),
             Msg::PassChanged(r) => settings::pass_changed(s, r),
@@ -834,14 +846,22 @@ impl App {
     }
 }
 
+/// How often every paired host is asked for its state.
+const ASK_EVERY: Duration = Duration::from_secs(30);
+
 /// Fetches a host's status, models and recipes.
 pub fn refresh(rt: &tokio::runtime::Runtime, waker: &Waker, s: &Session, fp: &str) {
+    ask(rt, waker, s, fp, true);
+}
+
+/// Fetches a host's status and, with `lists`, its models and recipes.
+fn ask(rt: &tokio::runtime::Runtime, waker: &Waker, s: &Session, fp: &str, lists: bool) {
     let Some(h) = s.hosts.get(fp) else { return };
     let host = h.host.clone();
     let (waker, fp) = (waker.clone(), fp.to_string());
     rt.spawn(async move {
         let st = host.status().await.map_err(|e| e.to_string());
-        let up = st.is_ok();
+        let up = lists && st.is_ok();
         waker.send(Msg::Status(fp.clone(), st));
         if up {
             waker.send(Msg::Models(fp.clone(), host.models().await.map_err(|e| e.to_string())));
@@ -893,6 +913,18 @@ impl eframe::App for App {
             return;
         }
         self.sidebar(ui);
+        // A host turned on or off after Unlock shows as it is, and one that is
+        // back lists its models again.
+        if self.asked.elapsed() >= ASK_EVERY
+            && let Some(s) = &self.session
+        {
+            self.asked = Instant::now();
+            for (fp, h) in &s.hosts {
+                let known = matches!(h.status, Some(Ok(_))) && !h.models.is_empty();
+                ask(&self.rt, &self.waker, s, fp, !known);
+            }
+        }
+        ctx.request_repaint_after(ASK_EVERY.saturating_sub(self.asked.elapsed()));
         let c = w::p(ui);
         let s = self.session.as_mut().expect("unlocked");
         egui::CentralPanel::default().frame(egui::Frame::new().fill(c.bg)).show(ui, |ui| {
@@ -924,9 +956,20 @@ impl eframe::App for App {
 }
 
 #[cfg(test)]
-mod tests {
+pub mod tests {
     use super::*;
     use std::sync::Mutex;
+
+    /// An unlocked session on a new store, and what its work sends back.
+    pub fn session(rt: &tokio::runtime::Runtime) -> (tempfile::TempDir, Session, Waker, Receiver<Msg>) {
+        let dir = tempfile::tempdir().unwrap();
+        let vault = Vault::create(Vault::folder(dir.path()).unwrap(), "pass").unwrap();
+        let (tx, rx) = channel();
+        let waker = Waker { tx, ctx: egui::Context::default() };
+        let mut s = Session::open(vault, dir.path(), rt, &waker).unwrap();
+        chat::new_chat(&mut s);
+        (dir, s, waker, rx)
+    }
 
     /// Lock: every reply, Images and Translate job has stopped (and let go
     /// of its connection) before any host is asked to forget, and the hosts

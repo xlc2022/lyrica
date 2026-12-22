@@ -21,6 +21,10 @@ pub struct Live {
     pub text: zeroize::Zeroizing<String>,
     pub thinking: zeroize::Zeroizing<String>,
     pub task: tokio::task::JoinHandle<()>,
+    /// Ends the turn, which saves what came and says `Done`; none once pressed.
+    pub stop: Option<oneshot::Sender<()>>,
+    /// The turn ended in an error.
+    pub failed: bool,
     pub ask: Option<(String, oneshot::Sender<bool>)>,
     pub progress: Option<f64>,
     /// The model request the reply waits on, while one runs.
@@ -37,7 +41,8 @@ pub struct ChatView {
     pub error: Option<String>,
     /// Tokens the last call used, prompt and reply together: the context's fill.
     pub used: Option<u64>,
-    /// Follow-ups written while a reply runs, sent one per turn when it ends.
+    /// Follow-ups written while a reply runs, sent one per turn when it ends;
+    /// back in the box when Stop, an error or a full context ends that.
     /// Follow-ups waiting behind the reply: their text and attached pictures.
     pub queued: Vec<(String, Vec<String>)>,
     /// The operator's message being edited: its record's index and the text.
@@ -86,20 +91,22 @@ pub fn attach(s: &mut Session, paths: Vec<String>) {
 }
 
 pub fn delete(s: &mut Session, rt: &tokio::runtime::Runtime, id: &str) {
-    if let Some(v) = s.chats.remove(id)
-        && let Some(l) = v.live
-    {
-        l.task.abort();
-    }
+    let live = s.chats.remove(id).and_then(|v| v.live);
     let _ = s.store.vault.delete_chat(id);
     let _ = s.store.update(|st| st.chats.retain(|m| m.id != id));
-    // The host lets go of what it cached of the chat.
-    for h in s.hosts.values() {
-        let host = h.host.clone();
-        rt.spawn(async move {
-            let _ = host.forget().await;
-        });
-    }
+    let hosts: Vec<_> = s.hosts.values().map(|h| h.host.clone()).collect();
+    let (store, id) = (s.store.clone(), id.to_string());
+    rt.spawn(async move {
+        // A reply being saved just now would make the chat's file again.
+        if let Some(l) = live {
+            l.task.abort();
+            let _ = l.task.await;
+            let _ = store.vault.delete_chat(&id);
+        }
+        drop(store);
+        // The host lets go of what it cached of the chat.
+        futures::future::join_all(hosts.iter().map(|h| h.forget())).await;
+    });
     let next = s.store.state().chats.first().map(|c| c.id.clone());
     match next {
         Some(n) => s.view = View::Chat(n),
@@ -107,7 +114,7 @@ pub fn delete(s: &mut Session, rt: &tokio::runtime::Runtime, id: &str) {
     }
 }
 
-pub fn event(s: &mut Session, id: &str, e: Event) {
+pub fn event(s: &mut Session, rt: &tokio::runtime::Runtime, waker: &Waker, id: &str, e: Event) {
     let Some(v) = s.chats.get_mut(id) else { return };
     match e {
         Event::Text(t) => {
@@ -145,9 +152,74 @@ pub fn event(s: &mut Session, id: &str, e: Event) {
             }
         }
         Event::Usage { prompt, completion } => v.used = Some(prompt + completion),
-        Event::Done => v.live = None,
-        Event::Error(e) => v.error = Some(e),
+        Event::Listed => {
+            // Stop came first: nothing starts.
+            if v.live.take().is_some_and(|l| l.stop.is_some()) {
+                begin(s, rt, waker, id, true);
+            } else {
+                next(s, rt, waker, id);
+            }
+        }
+        Event::Done => {
+            if v.live.take().is_some_and(|l| l.failed) {
+                unqueue(v);
+            }
+            next(s, rt, waker, id);
+        }
+        Event::Error(e) => {
+            v.error = Some(e);
+            if let Some(l) = v.live.as_mut() {
+                l.failed = true;
+            }
+        }
     }
+}
+
+/// Sends the first follow-up that waited behind the reply, on screen or not.
+fn next(s: &mut Session, rt: &tokio::runtime::Runtime, waker: &Waker, id: &str) {
+    let full = context_full(s, id);
+    let Some(v) = s.chats.get_mut(id).filter(|v| !v.queued.is_empty()) else { return };
+    if full {
+        v.error = Some(CONTEXT_FULL.into());
+        unqueue(v);
+        return;
+    }
+    let (text, images) = v.queued.remove(0);
+    send(s, rt, waker, id, text, images);
+}
+
+/// Puts the follow-ups back into the message box, before what is typed there,
+/// their pictures before any attached since.
+fn unqueue(v: &mut ChatView) {
+    if v.queued.is_empty() {
+        return;
+    }
+    let (mut back, mut pictures): (Vec<String>, Vec<String>) = (Vec::new(), Vec::new());
+    for (t, p) in std::mem::take(&mut v.queued) {
+        back.push(t);
+        pictures.extend(p);
+    }
+    if !v.input.trim().is_empty() {
+        back.push(std::mem::take(&mut v.input));
+    }
+    v.input = back.join("\n\n");
+    pictures.retain(|p| !v.attach.contains(p));
+    pictures.append(&mut v.attach);
+    v.attach = pictures;
+}
+
+const CONTEXT_FULL: &str = "Context is full. Start a new chat.";
+
+/// The context length of the chat's model, where its host says.
+fn window(s: &Session, id: &str) -> Option<u64> {
+    let model = meta(s, id)?.model.or_else(|| s.task("conversation"))?;
+    s.model_entry(&model)?["contextLength"].as_u64().filter(|w| *w > 0)
+}
+
+/// A chat near its model's context would be refused.
+fn context_full(s: &Session, id: &str) -> bool {
+    let used = s.chats.get(id).and_then(|v| v.used);
+    matches!((used, window(s, id)), (Some(used), Some(win)) if used * 100 / win >= 95)
 }
 
 fn meta(s: &Session, id: &str) -> Option<ChatMeta> {
@@ -168,6 +240,9 @@ fn send(s: &mut Session, rt: &tokio::runtime::Runtime, waker: &Waker, id: &str, 
     let rec = Record::user(&text, images);
     if let Err(e) = s.store.vault.append_chat(id, &rec) {
         v.error = Some(e.to_string());
+        // Not sent: its text and pictures go back to the box.
+        v.queued.insert(0, (text, rec.images.clone()));
+        unqueue(v);
         return;
     }
     v.records.push(rec);
@@ -179,12 +254,38 @@ fn send(s: &mut Session, rt: &tokio::runtime::Runtime, waker: &Waker, id: &str, 
     start(s, rt, waker, id);
 }
 
+/// Runs `turn` as the chat's reply; Stop ends it through what it is given.
+fn go_live<F>(s: &mut Session, rt: &tokio::runtime::Runtime, id: &str, turn: impl FnOnce(oneshot::Receiver<()>) -> F)
+where
+    F: std::future::Future<Output = ()> + Send + 'static,
+{
+    let Some(v) = s.chats.get_mut(id) else { return };
+    v.error = None;
+    let (stop, stopped) = oneshot::channel();
+    v.live = Some(Live {
+        text: Default::default(),
+        thinking: Default::default(),
+        task: rt.spawn(turn(stopped)),
+        stop: Some(stop),
+        failed: false,
+        ask: None,
+        progress: None,
+        call: None,
+    });
+}
+
 /// Answers the chat as it stands, which ends with the operator's message.
 fn start(s: &mut Session, rt: &tokio::runtime::Runtime, waker: &Waker, id: &str) {
+    begin(s, rt, waker, id, false);
+}
+
+/// `listed`: the host has just been asked for its models.
+fn begin(s: &mut Session, rt: &tokio::runtime::Runtime, waker: &Waker, id: &str, listed: bool) {
     let Some(m) = meta(s, id) else { return };
     let fail = |s: &mut Session, e: &str| {
         if let Some(v) = s.chats.get_mut(id) {
             v.error = Some(e.into());
+            unqueue(v);
         }
     };
     // A chat without its own model uses the Conversation model.
@@ -194,7 +295,31 @@ fn start(s: &mut Session, rt: &tokio::runtime::Runtime, waker: &Waker, id: &str)
     let Some(h) = s.hosts.get(&model.host) else {
         return fail(s, "The chat's host isn't paired.");
     };
-    let entry = s.model_entry(&model).cloned().unwrap_or(Value::Null);
+    let Some(entry) = s.model_entry(&model).cloned() else {
+        if listed {
+            return fail(s, "The chat's model isn't on its host now. Pick another in the header.");
+        }
+        // The host was off when it was last asked. What the model takes (tools,
+        // pictures, thinking) isn't known, so ask before sending without them.
+        let (host, waker, cid) = (h.host.clone(), waker.clone(), id.to_string());
+        return go_live(s, rt, id, |stop| async move {
+            let say = |e| waker.send(Msg::Chat(cid.clone(), e));
+            let r = tokio::select! {
+                r = host.models() => r,
+                () = agent::stopped(stop) => return say(Event::Done),
+            };
+            match r {
+                Ok(list) => {
+                    waker.send(Msg::Models(host.pin.fingerprint.clone(), Ok(list)));
+                    say(Event::Listed);
+                }
+                Err(e) => {
+                    say(Event::Error(e.to_string()));
+                    say(Event::Done);
+                }
+            }
+        });
+    };
     let caps = &entry["capabilities"];
     let levels = thinking_levels(Some(&entry));
     // Nobody chose a level: the web's default, medium, or the model's switch on.
@@ -235,24 +360,18 @@ fn start(s: &mut Session, rt: &tokio::runtime::Runtime, waker: &Waker, id: &str)
             .unwrap_or_default(),
     };
     drop(st);
-    let Some(v) = s.chats.get_mut(id) else { return };
-    v.error = None;
-    let records = v.records.clone();
+    let Some(records) = s.chats.get(id).map(|v| v.records.clone()) else { return };
     let (store, waker, cid) = (s.store.clone(), waker.clone(), id.to_string());
-    let task = rt.spawn(async move {
-        let w2 = waker.clone();
-        let c2 = cid.clone();
-        agent::run(turn, store, records, tools, move |e| w2.send(Msg::Chat(c2.clone(), e))).await;
-    });
-    v.live = Some(Live { text: Default::default(), thinking: Default::default(), task, ask: None, progress: None, call: None });
+    go_live(s, rt, id, |stop| agent::run(turn, store, records, tools, stop, move |e| waker.send(Msg::Chat(cid.clone(), e))));
     set_meta(s, id, |m| m.updated = now());
     // Newest first.
     let _ = s.store.update(|st| st.chats.sort_by_key(|b| std::cmp::Reverse(b.updated)));
 }
 
-/// Keeps the chat's first `keep` records, in the store and in view.
+/// Keeps the chat's first `keep` records, in the store and in view; not
+/// under a reply that still adds to them.
 fn truncate(s: &mut Session, id: &str, keep: usize) -> bool {
-    let Some(v) = s.chats.get_mut(id) else { return false };
+    let Some(v) = s.chats.get_mut(id).filter(|v| v.live.is_none()) else { return false };
     if let Err(e) = s.store.vault.truncate_chat(id, keep) {
         v.error = Some(e.to_string());
         return false;
@@ -278,37 +397,14 @@ fn resend(s: &mut Session, rt: &tokio::runtime::Runtime, waker: &Waker, id: &str
     }
 }
 
-/// Stops the answer and keeps what came, marked as stopped.
+/// Stops the answer; its turn saves what came, marked as stopped, and ends.
 fn stop(s: &mut Session, id: &str) {
     let Some(v) = s.chats.get_mut(id) else { return };
-    let Some(l) = v.live.take() else { return };
-    // Stop drops the follow-ups, so their text goes back into the message box.
-    if !v.queued.is_empty() {
-        let (mut back, mut pictures): (Vec<String>, Vec<String>) = (Vec::new(), Vec::new());
-        for (t, p) in std::mem::take(&mut v.queued) {
-            back.push(t);
-            pictures.extend(p);
-        }
-        if !v.input.trim().is_empty() {
-            back.push(std::mem::take(&mut v.input));
-        }
-        v.input = back.join("\n\n");
-        // Their pictures go back to the box too, before any attached since.
-        pictures.retain(|p| !v.attach.contains(p));
-        pictures.append(&mut v.attach);
-        v.attach = pictures;
-    }
-    l.task.abort();
-    if !l.text.is_empty() || !l.thinking.is_empty() {
-        let rec = Record {
-            msg: serde_json::json!({ "role": "assistant", "content": l.text.as_str() }),
-            images: vec![],
-            thinking: (!l.thinking.is_empty()).then(|| l.thinking.to_string()),
-            stopped: true,
-        };
-        if s.store.vault.append_chat(id, &rec).is_ok() {
-            v.records.push(rec);
-        }
+    let Some(l) = v.live.as_mut() else { return };
+    if let Some(stop) = l.stop.take() {
+        let _ = stop.send(());
+        l.ask = None;
+        unqueue(v);
     }
 }
 
@@ -351,11 +447,6 @@ pub fn ui(s: &mut Session, rt: &tokio::runtime::Runtime, waker: &Waker, ui: &mut
             Err(e) => v.error = Some(e.to_string()),
         }
         v.loaded = true;
-    }
-    // A follow-up goes once the reply it waited behind has ended.
-    if v.live.is_none() && v.error.is_none() && !v.queued.is_empty() {
-        let (next, images) = v.queued.remove(0);
-        send(s, rt, waker, id, next, images);
     }
 
     // Header: title, model, thinking.
@@ -442,7 +533,6 @@ pub fn ui(s: &mut Session, rt: &tokio::runtime::Runtime, waker: &Waker, ui: &mut
     ui.separator();
 
     let store = s.store.clone();
-    let window = s.conversation().and_then(|r| s.model_entry(&r).and_then(|e| e["contextLength"].as_u64()));
     let reading_at = s.reading.as_ref().filter(|r| r.chat == id && !r.task.is_finished()).map(|r| r.at);
     let read_off = s.read_aloud_problem();
     let v = s.chats.get_mut(id).expect("loaded above");
@@ -488,7 +578,7 @@ pub fn ui(s: &mut Session, rt: &tokio::runtime::Runtime, waker: &Waker, ui: &mut
                             match r.role() {
                                 "user" => {
                                     if let Some((at, text)) = v.editing.as_mut().filter(|(at, _)| *at == i) {
-                                        if let Some(a) = edit_box(ui, *at, text) {
+                                        if let Some(a) = edit_box(ui, *at, text, !busy) {
                                             act = Some(a);
                                         }
                                     } else {
@@ -642,7 +732,7 @@ pub fn ui(s: &mut Session, rt: &tokio::runtime::Runtime, waker: &Waker, ui: &mut
         return;
     }
     let top = ui.cursor().top();
-    composer(s, rt, waker, ui, id, window);
+    composer(s, rt, waker, ui, id);
     let h = ui.cursor().top() - top;
     if let Some(v) = s.chats.get_mut(id)
         && (v.composer_h - h).abs() > 0.5
@@ -692,9 +782,13 @@ fn actions_row(ui: &mut Ui, top: f32, right: bool, keep: bool, add: impl FnOnce(
     .inner
 }
 
+/// Enter sends as the text stands; Shift+Enter breaks the line at the cursor.
+const NEW_LINE: egui::KeyboardShortcut = egui::KeyboardShortcut::new(egui::Modifiers::SHIFT, egui::Key::Enter);
+
 /// The operator's message being edited (the web's `EditBox`): Cancel, and
-/// Send, which answers it again from there.
-fn edit_box(ui: &mut Ui, at: usize, text: &mut String) -> Option<Act> {
+/// Send, which answers it again from there; off (`idle` false) while a
+/// reply runs, as the pencil is.
+fn edit_box(ui: &mut Ui, at: usize, text: &mut String, idle: bool) -> Option<Act> {
     let c = w::p(ui);
     let mut out = None;
     ui.with_layout(Layout::top_down(Align::Max), |ui| {
@@ -702,6 +796,7 @@ fn edit_box(ui: &mut Ui, at: usize, text: &mut String) -> Option<Act> {
             ui.set_width(560.0_f32.min(ui.available_width()));
             let r = ui.add(
                 egui::TextEdit::multiline(text)
+                    .return_key(NEW_LINE)
                     .frame(egui::Frame::NONE)
                     .desired_rows(2)
                     .desired_width(f32::INFINITY)
@@ -710,7 +805,7 @@ fn edit_box(ui: &mut Ui, at: usize, text: &mut String) -> Option<Act> {
             w::autofocus(ui, &r);
             let enter = r.has_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter) && !i.modifiers.shift);
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                let ready = !text.trim().is_empty();
+                let ready = idle && !text.trim().is_empty();
                 if (w::primary(ui, "Send", ready).clicked() || enter) && ready {
                     out = Some(Act::Resend(at, text.trim().to_string()));
                 }
@@ -1037,9 +1132,10 @@ pub fn dropped(s: &mut Session, id: &str, r: Result<Vec<String>, String>) {
     }
 }
 
-fn composer(s: &mut Session, rt: &tokio::runtime::Runtime, waker: &Waker, ui: &mut Ui, id: &str, window: Option<u64>) {
+fn composer(s: &mut Session, rt: &tokio::runtime::Runtime, waker: &Waker, ui: &mut Ui, id: &str) {
     let c = w::p(ui);
     let store = s.store.clone();
+    let window = window(s, id);
     // Files dropped on the chat go into the store: pictures are attached,
     // other files named in the message for the agent to read.
     if let Some(drop) = super::dropped_here(ui) {
@@ -1080,6 +1176,7 @@ fn composer(s: &mut Session, rt: &tokio::runtime::Runtime, waker: &Waker, ui: &m
                     }
                     let r = ui.add(
                         egui::TextEdit::multiline(&mut v.input)
+                            .return_key(NEW_LINE)
                             .hint_text(if busy { crate::shared::message("followUp") } else { "Message" })
                             .frame(egui::Frame::NONE)
                             .desired_rows(2)
@@ -1087,7 +1184,6 @@ fn composer(s: &mut Session, rt: &tokio::runtime::Runtime, waker: &Waker, ui: &m
                             .font(egui::FontId::proportional(theme::CHAT)),
                     );
                     if r.has_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter) && !i.modifiers.shift) {
-                        v.input = v.input.trim_end_matches('\n').to_string();
                         go = true;
                     }
                     ui.horizontal(|ui| {
@@ -1097,7 +1193,7 @@ fn composer(s: &mut Session, rt: &tokio::runtime::Runtime, waker: &Waker, ui: &m
                         {
                             v.attach.push(p);
                         }
-                        if let (Some(used), Some(win)) = (v.used, window.filter(|w| *w > 0)) {
+                        if let (Some(used), Some(win)) = (v.used, window) {
                             let pct = used * 100 / win;
                             let mut job = egui::text::LayoutJob::default();
                             job.append(
@@ -1172,12 +1268,13 @@ fn composer(s: &mut Session, rt: &tokio::runtime::Runtime, waker: &Waker, ui: &m
         return;
     }
     // A chat near its model's context would be refused: say so before sending.
-    if let (Some(used), Some(win)) = (v.used, window.filter(|w| *w > 0))
-        && used * 100 / win >= 95
-    {
-        v.error = Some("Context is full. Start a new chat.".into());
+    if context_full(s, id) {
+        if let Some(v) = s.chats.get_mut(id) {
+            v.error = Some(CONTEXT_FULL.into());
+        }
         return;
     }
+    let Some(v) = s.chats.get_mut(id) else { return };
     v.input.clear();
     let images = std::mem::take(&mut v.attach);
     send(s, rt, waker, id, text, images);
@@ -1187,6 +1284,62 @@ fn composer(s: &mut Session, rt: &tokio::runtime::Runtime, waker: &Waker, ui: &m
 mod tests {
     use super::{Record, actions_row, theme, tool_calls, w};
     use egui::{Context, Event, Key, Modifiers, RawInput};
+
+    /// Enter sends an edited message as it stands, wherever the cursor is.
+    #[test]
+    fn enter_in_the_edit_box_leaves_the_text_alone() {
+        let ctx = Context::default();
+        theme::install(&ctx);
+        let mut text = "hello world".to_string();
+        let mut sent = None;
+        for (key, modifiers) in [
+            (None, Modifiers::NONE),
+            (Some(Key::ArrowLeft), Modifiers::NONE),
+            (Some(Key::Enter), Modifiers::SHIFT),
+            (Some(Key::Enter), Modifiers::NONE),
+        ] {
+            let events = key.map(|key| Event::Key { key, physical_key: None, pressed: true, repeat: false, modifiers });
+            let input = RawInput { events: [Event::ModifiersChanged(modifiers)].into_iter().chain(events).collect(), ..Default::default() };
+            let mut frame = ctx.run_ui(input, |ui| {
+                if let Some(super::Act::Resend(_, t)) = super::edit_box(ui, 0, &mut text, true) {
+                    sent = Some(t);
+                }
+            });
+            frame.textures_delta.clear();
+        }
+        assert_eq!(sent.as_deref(), Some("hello worl\nd"));
+    }
+
+    /// A follow-up goes when the reply it waits behind ends, whatever is on
+    /// screen, and an edit can't start a second reply beside the first.
+    #[test]
+    fn one_reply_runs_at_a_time_and_a_follow_up_goes_when_it_ends() {
+        use crate::state::ModelRef;
+        use crate::ui::{HostView, View, tests::session};
+        let rt = tokio::runtime::Runtime::new().unwrap();
+        let (_dir, mut s, waker, _rx) = session(&rt);
+        let View::Chat(id) = s.view.clone() else { panic!("a chat") };
+        let pin = crate::host::Pin { name: "Studio".into(), fingerprint: "fp".into(), addresses: vec!["127.0.0.1:1".into()] };
+        let host = crate::host::Host::new(&s.id, pin).unwrap();
+        let models = vec![serde_json::json!({ "id": "m", "kind": "chat", "capabilities": {} })];
+        s.hosts.insert("fp".into(), HostView { host, status: None, models, recipes: vec![] });
+        super::set_meta(&s, &id, |m| m.model = Some(ModelRef { host: "fp".into(), model: "m".into() }));
+        s.chats.entry(id.clone()).or_default().loaded = true;
+        super::send(&mut s, &rt, &waker, &id, "first".into(), vec![]);
+        super::resend(&mut s, &rt, &waker, &id, 0, "edited".into());
+        let texts = |s: &super::Session| s.chats[&id].records.iter().map(|r| r.text().to_string()).collect::<Vec<_>>();
+        assert_eq!(texts(&s), ["first"], "refused while the reply runs");
+        s.chats.get_mut(&id).unwrap().queued.push(("second".into(), vec![]));
+        s.view = View::Files;
+        super::event(&mut s, &rt, &waker, &id, super::Event::Done);
+        assert_eq!(texts(&s), ["first", "second"]);
+        // A reply that fails gives the next one back to the box.
+        s.chats.get_mut(&id).unwrap().queued.push(("third".into(), vec!["a.png".into()]));
+        super::event(&mut s, &rt, &waker, &id, super::Event::Error("The host can't be reached.".into()));
+        super::event(&mut s, &rt, &waker, &id, super::Event::Done);
+        let v = &s.chats[&id];
+        assert_eq!((v.input.as_str(), v.attach.as_slice(), v.records.len()), ("third", &["a.png".to_string()][..], 2));
+    }
 
     #[test]
     fn a_chats_lora_strengths_go_only_to_the_model_they_were_set_on() {
