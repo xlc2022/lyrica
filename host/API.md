@@ -129,6 +129,10 @@ user's default for this copy (initially true). Other models receive no
   24 kHz (`audio/pcm;rate=24000`), streamed: long text is read in parts at
   sentence breaks, and each part is sent as soon as it is made.
 
+A speech or whisper.cpp server that restarted or doesn't answer holds no
+model: that call is `model_unavailable`, and the next one loads the model
+again.
+
 Both audio routes run at `chat` priority unless the request says otherwise.
 Neither the audio nor the text is logged or kept; usage counts only the
 seconds of audio.

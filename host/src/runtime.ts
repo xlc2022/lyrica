@@ -775,7 +775,11 @@ export class Runtime {
       const url = new URL(base + path);
       const upstream = await new Promise<IncomingMessage>((resolve, reject) => {
         const r = http.request(url, { method: "POST", headers: { "content-type": type, "content-length": raw.length }, signal: abort.signal }, resolve);
-        r.on("error", () => reject(new HostError(503, "model_unavailable", `The ${SERVER_NAMES[serverOf(model)]} server didn't answer.`)));
+        r.on("error", () => {
+          // A speech server or whisper-server that is gone holds no model: the next request loads it again.
+          if (serverOf(model) === "speech" && !abort.signal.aborted) this.scheduler.missing(model.id);
+          reject(new HostError(503, "model_unavailable", `The ${SERVER_NAMES[serverOf(model)]} server didn't answer.`));
+        });
         r.end(raw);
       });
       if (model.server === "llamacpp" && upstream.statusCode === 400) {
@@ -790,16 +794,16 @@ export class Runtime {
         res.end(error);
         return;
       }
-      // A Headless Koharu server that restarted (a crash, or Docker restarting it) holds no device: the host forgets
-      // its placement, so the next request loads it again, and says so rather than keep answering 503.
-      if (model.server === "koharu" && upstream.statusCode === 503) {
+      // A Headless Koharu or speech server that restarted (a crash, or Docker restarting it) holds nothing: the host
+      // forgets the model's placement, so the next request loads it again, and says so rather than keep answering 503.
+      if ((model.server === "koharu" || model.server === "speech") && upstream.statusCode === 503) {
         const chunks: Buffer[] = [];
         for await (const chunk of upstream) chunks.push(Buffer.from(chunk));
         const error = Buffer.concat(chunks);
         if (error.toString("utf8").includes("isn't loaded")) {
           this.scheduler.missing(model.id);
           this.log("restarted", { model: model.id });
-          throw new HostError(503, "model_unavailable", "The Headless Koharu server restarted and lost its scans; try again.");
+          throw new HostError(503, "model_unavailable", model.server === "koharu" ? "The Headless Koharu server restarted and lost its scans; try again." : "The speech server restarted; try again.");
         }
         res.writeHead(503, { "content-type": upstream.headers["content-type"] ?? "application/json" });
         res.end(error);
