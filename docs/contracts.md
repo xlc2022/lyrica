@@ -2124,7 +2124,7 @@ interface ContextMeter { report(): ContextInfo | undefined; contextLines(): stri
     `<home>/browser/<thread>`, mounted at `BROWSER_PROFILE`) and no
     workdir, grants or credentials, holding a job slot of kind `browser`
     (`Jobs.hold`), so Lock, forgetting the thread and `jobs stop` end it;
-    it closes itself after `BROWSE_IDLE_MS` (10 minutes) unused, and a
+    it closes itself after `BROWSE_IDLE_MS` (10 minutes) unused and with no download going, and a
     call that takes over `BROWSE_MS` kills it. The driver takes one JSON
     line per request on stdin and answers one per line: `{ url, title,
     text, notes }`, `{ image }` for a screenshot (JPEG, base64), or

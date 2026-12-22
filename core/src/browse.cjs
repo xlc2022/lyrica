@@ -565,6 +565,9 @@ const ops = {
   },
 };
 
+/** Only what `finishDownloads` answers: lyricad's look before it would close an idle browser. */
+ops.downloads = async () => ({});
+
 /**
  * Waits a while for the downloads this action started, and answers each one not yet ended: saved (its id and
  * size), still going (its size so far), or why not.
