@@ -137,7 +137,7 @@ const TAIL = 20 * 1024;
 const LINES = 800;
 
 /**
- * Passes command output on while it is short, then keeps only the tail.
+ * Passes on the first 20 KB or 800 lines of command output, then keeps only as much of its end.
  * Pi writes any output over its limits (50 KB or 2,000 lines) to a plaintext
  * temp file on the host, so what reaches Pi always stays under them. The
  * whole output goes to `onRaw` beside it, which keeps it encrypted.
@@ -148,13 +148,22 @@ export function capOutput(onData: (data: Buffer) => void): { push(data: Buffer):
   let tail: Buffer[] = [];
   let tailBytes = 0;
   let dropped = 0;
-  const newlines = (b: Buffer) => { let n = 0; for (const c of b) if (c === 10) n++; return n; };
+  /** How many bytes of `data` still fit in the head, under both its limits and never ending inside a character. */
+  const fits = (data: Buffer) => {
+    let n = 0;
+    const room = Math.min(data.length, HEAD - sent);
+    while (n < room && lines < LINES) if (data[n++] === 10) lines++;
+    if (n < data.length) while (n > 0 && (data[n]! & 0xc0) === 0x80) n--;
+    sent += n;
+    return n;
+  };
   return {
     push(data) {
-      if (!tail.length && sent + data.length <= HEAD && lines + newlines(data) <= LINES) {
-        sent += data.length;
-        lines += newlines(data);
-        return onData(data);
+      if (!tail.length) {
+        const n = fits(data);
+        if (n) onData(data.subarray(0, n));
+        if (n === data.length) return;
+        data = data.subarray(n);
       }
       tail.push(data);
       tailBytes += data.length;
@@ -165,13 +174,14 @@ export function capOutput(onData: (data: Buffer) => void): { push(data: Buffer):
     },
     end() {
       if (!tail.length) return;
-      let rest = Buffer.concat(tail);
+      const rest = Buffer.concat(tail);
       tail = [];
-      const cut = Math.max(0, rest.length - TAIL);
-      rest = rest.subarray(cut);
-      const lastLines = rest.toString("utf8").split("\n").slice(-LINES).join("\n");
-      dropped += rest.length - Buffer.byteLength(lastLines) + cut;
-      onData(Buffer.from(`\n[… ${dropped} bytes of output left out …]\n${lastLines}`));
+      const first = Math.max(0, rest.length - TAIL);
+      let at = rest.length;
+      for (let n = 0; at > first && !(rest[at - 1] === 10 && ++n === LINES);) at--;
+      dropped += at;
+      if (dropped) onData(Buffer.from(`\n[… ${dropped} bytes of output left out …]\n`));
+      onData(rest.subarray(at));
     },
   };
 }

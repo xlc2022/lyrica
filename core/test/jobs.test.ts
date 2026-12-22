@@ -27,6 +27,27 @@ function fakeTarget() {
   return { target, running };
 }
 
+describe("a long command's output", () => {
+  const cap = (...chunks: string[]) => {
+    const got: Buffer[] = [];
+    const out = capOutput((d) => got.push(d));
+    for (const c of chunks) out.push(Buffer.from(c));
+    out.end();
+    return Buffer.concat(got).toString();
+  };
+  it("keeps its first and its last part, also when it comes in one piece", () => {
+    const numbers = Array.from({ length: 100_000 }, (_, i) => `${i + 1}\n`).join("");
+    const seen = cap(numbers);
+    expect(seen.startsWith("1\n2\n3\n")).toBe(true);
+    expect(seen).toMatch(/\n800\n\n\[… \d+ bytes of output left out …\]\n/);
+    expect(seen.endsWith("99999\n100000\n")).toBe(true);
+    expect(seen.length).toBeLessThan(42 * 1024);
+    // Nothing left out: the whole output and no marker. A character is never cut in two.
+    const words = "日本語".repeat(3_000);
+    expect(cap(words)).toBe(words);
+  });
+});
+
 const tick = () => new Promise((r) => setTimeout(r, 0));
 
 describe("Jobs", () => {
