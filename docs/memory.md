@@ -828,8 +828,10 @@ nothing waits for the next sleep.
 `branchThread(threadId, n)` makes a child thread that contains the entries
 up to `n` (and the results of its tool calls). The entries are copied as an
 export copies them: each keeps the ID of its original in `orig`. Thus
-citations resolve, and search and sleep see each entry one time, at its
-source.
+citations resolve, and search, sleep and Recent see each entry one time, at
+its source. When the source thread is deleted, the first copy that is left
+becomes the entry (`adoptCopies`): it is indexed under its own ID, and the
+other copies, the lines that cite it and the tombstones from it use that ID.
 
 - A branch of an unlogged thread is unlogged.
 - A rewind of the source keeps what the copy of a branch still holds. When

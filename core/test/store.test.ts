@@ -156,10 +156,28 @@ describe("threads", () => {
     own.appendEntry(branch.id, { piId: "u9", role: "user", data: {}, text: "lilies instead" });
     expect(own.lastEntry(branch.id)!.id).toBe(`e:${branch.id}#4`);
 
+    // Recent lists what both say once, and never sleep's own session.
+    own.appendEntry(own.createThread({ interface: "sleep" }).id, { piId: "s", role: "user", data: {}, text: "this is your time" });
+    const recent = () => own.recentEntries({ limit: 20 }).map((e) => e.text);
+    expect(recent().filter((x) => x === "plant tulips")).toHaveLength(1);
+    expect(recent()).not.toContain("this is your time");
+
+    // With its source gone, the branch's messages are its own: found, listed and slept there, and in one place when branched again.
+    const second = own.branchThread(branch.id, 2);
+    own.forgetThread(t.id, "lyrica");
+    expect(own.get(note)).toBeUndefined();
+    expect(own.lastEntry(branch.id)!.id).toBe(`e:${branch.id}#4`);
+    expect(own.search("tulips").map((h) => h.id)).toEqual([`e:${branch.id}#1`]);
+    expect(own.searchMessages("tulips", { limit: 5 }).map((m) => m.thread)).toEqual([branch.id]);
+    expect(recent()).toContain("plant tulips");
+    expect(own.sleepMaterial(undefined, new Date(Date.now() + 1000).toISOString()).threads).toMatchObject([{ id: branch.id, entries: 4 }]);
+    own.forgetThread(branch.id, "lyrica");
+    expect(own.search("tulips").map((h) => h.id)).toEqual([`e:${second.id}#1`]);
+
     const quiet = own.createThread({ interface: "web", unlogged: true });
     own.appendEntry(quiet.id, { piId: "q", role: "user", data: {}, text: "hush" });
     expect(own.branchThread(quiet.id, 1, { title: "Mine" })).toMatchObject({ unlogged: true, title: "Mine" });
-    expect(() => own.branchThread(t.id, 99)).toThrow(/no entry 99/);
+    expect(() => own.branchThread(quiet.id, 99)).toThrow(/no entry 99/);
   });
 
   it("rewinds the command output and artifact versions of the removed turns, keeping earlier ones", async () => {

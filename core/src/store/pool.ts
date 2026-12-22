@@ -2250,8 +2250,37 @@ export class PoolStore extends PoolReader {
       const went = this.unheld([...copied]);
       this.dropFromIndex(went);
       if (!opts.keepMemories) this.forgetCiting([...gone.map((t) => `t:${t}`), ...went], gone);
+      for (const t of gone) this.adoptCopies(t);
       this.pruneTombstones();
     });
+  }
+
+  /**
+   * Entries are searched and slept at their source. When that thread goes and a branch still holds a copy, the first
+   * copy becomes the entry: indexed under its own ID, which the other copies, the memories citing it and the tombstones
+   * from it name from then on.
+   */
+  private adoptCopies(gone: string): void {
+    const copies = this.db.prepare(`SELECT e.orig, e.thread, e.n, e.role, e.text, e.unlogged, t.interface FROM entries e JOIN threads t ON t.id = e.thread
+      WHERE e.orig >= ? AND e.orig < ? ORDER BY e.unlogged, e.rowid`).all(`e:${gone}#`, `e:${gone}$`) as (EntryRow & { orig: string; interface: Interface })[];
+    const ids = new Map<string, string>();
+    for (const c of copies) {
+      if (ids.has(c.orig)) continue;
+      const id = entryId(c.thread, c.n);
+      ids.set(c.orig, id);
+      this.unindex([c.orig]);
+      this.db.prepare("UPDATE entries SET orig = NULL WHERE thread = ? AND n = ?").run(c.thread, c.n);
+      this.db.prepare("UPDATE entries SET orig = ? WHERE orig = ?").run(id, c.orig);
+      this.db.prepare("UPDATE OR REPLACE citations SET dst = ? WHERE dst = ?").run(id, c.orig);
+      this.indexEntry(c.interface, id, c.role, c.text, c.unlogged === 1);
+    }
+    if (!ids.size) return;
+    // A night's record names the sources by their old IDs.
+    this.clearUndo();
+    for (const r of this.db.prepare("SELECT id, sources FROM tombstones WHERE sources != '[]'").all() as { id: string; sources: string }[]) {
+      const sources = JSON.parse(r.sources) as string[];
+      if (sources.some((s) => ids.has(s))) this.db.prepare("UPDATE tombstones SET sources = ? WHERE id = ?").run(JSON.stringify(sources.map((s) => ids.get(s) ?? s)), r.id);
+    }
   }
 
   /** Of these entries, those no thread holds any more, as the original or as a copy. */
