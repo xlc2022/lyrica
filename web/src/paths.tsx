@@ -115,7 +115,7 @@ function walk(node: Root | Element, files: FileLinks) {
     if (c.type === "element") {
       if (c.tagName === "a" || c.tagName === "pre") continue;
       walk(c, files);
-    } else if (c.type === "text" && (c.value.includes(WORKDIR) || c.value.includes(SHARED))) {
+    } else if (c.type === "text") {
       const parts = split(c.value, files);
       if (parts) { children.splice(i, 1, ...parts); i += parts.length - 1; }
     }
