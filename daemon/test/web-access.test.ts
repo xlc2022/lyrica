@@ -550,7 +550,7 @@ describe("web access, Tailnet beside built-in Caddy", () => {
   });
 
   it("keeps tailscale serve alone if Caddy's certificate never comes, and leaving the tailnet keeps Caddy's own name", async () => {
-    const { ada, url, rt, caddy, serves } = await both();
+    const { ada, url, rt, caddy, serves, ts } = await both();
     expect((await ada.put(url, builtin())).status).toBe(200);
     expect(serves()).toEqual([]);
     // No certificate for a new name: Caddy goes back, and tailscale serve was never touched.
@@ -563,6 +563,14 @@ describe("web access, Tailnet beside built-in Caddy", () => {
 
     expect((await ada.put(url, { ...builtin(), tailnet: true })).status).toBe(200);
     expect(routes(caddy.state.config)).toEqual(["lyrica.example.net", "lyrica.example.ts.net"]);
+    // Connecting to another tailnet leaves this one, even when the other refuses the key.
+    ts.failLogin(true);
+    expect((await ada.put(`/api/u/${rt.ada.id}/admin/tailnet`, { authKey: KEY, leave: true })).status).toBe(400);
+    ts.failLogin(false);
+    expect((await ada.get<WebAccess>(url)).body).toMatchObject({ mode: "builtin", tailnet: null });
+    expect(routes(caddy.state.config)).toEqual(["lyrica.example.net"]);
+    await ada.put(`/api/u/${rt.ada.id}/admin/tailnet`, { authKey: KEY });
+    expect((await ada.put(url, { ...builtin(), tailnet: true })).status).toBe(200);
     expect((await ada.del(`/api/u/${rt.ada.id}/admin/tailnet`)).status).toBe(200);
     const after = (await ada.get<WebAccess>(url)).body;
     expect(after).toMatchObject({ mode: "builtin", name: "lyrica.example.net", tailnet: null });

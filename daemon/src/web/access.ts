@@ -613,10 +613,10 @@ export class WebAccess {
   private async tailnetSite(s: Stored): Promise<CaddyTailnet | undefined> {
     if (!tailnetOn(s)) return undefined;
     const name = s.tailnet!.dnsName;
+    // Before asking: whether it came from a change or from unlock, and whether it comes this time or not, the certificate is asked for again on a timer.
+    this.renewal ??= setInterval(() => { this.queue = this.queue.then(() => this.resume()).catch(() => {}); }, this.o.renewMs ?? RENEW_MS).unref();
     const pair = await this.o.tailnet!.cert(name);
     this.tailnetPair = { name, ...pair };
-    // Whether it came from a change or from unlock, the certificate is asked for again on a timer.
-    this.renewal ??= setInterval(() => { this.queue = this.queue.then(() => this.resume()).catch(() => {}); }, this.o.renewMs ?? RENEW_MS).unref();
     return { name, upstream: this.o.servePort!, ...pair };
   }
 
@@ -737,7 +737,9 @@ export class WebAccess {
       const why = await answers(s.tailnet.dnsName, 5000, this.o.fetchState);
       out.tailnet = { dnsName: s.tailnet.dnsName, answers: !why, ...(why ? { error: why } : {}) };
       // The certificate often issues after the switch (the first one takes a while): once the name answers, the panel says so.
-      if (!why && !s.tailnet.certificates) this.save({ ...s, tailnet: { ...s.tailnet, certificates: true } });
+      // Read again: the settings may have changed while the name was asked.
+      const now = this.load();
+      if (!why && tailnetOn(now) && now.tailnet?.dnsName === s.tailnet.dnsName && !now.tailnet.certificates) this.save({ ...now, tailnet: { ...now.tailnet, certificates: true } });
     }
     return out;
   }
