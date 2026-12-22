@@ -1444,6 +1444,8 @@ interface ContextMeter { report(): ContextInfo | undefined; contextLines(): stri
   in memory, and `deferRecord` hands the hosted turn its call-record callback;
   neither an entry nor a call row from a discarded attempt is stored. Once
   the first request is handed off, later saves do not replay the turn.
+  A subagent uses the same `beforeDispatch` to check its parent before each
+  request (docs/delegation.md, "Guarantee").
 - The factory is `createLyricaExtension(thread: ThreadContext, opts:
   LyricaOptions)`. The options are:
   - `persona()` and `profile()`, read every turn;

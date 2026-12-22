@@ -135,7 +135,7 @@ export function waitingFetch(f: typeof fetch, origin: string, onWait: (w: GpuWai
 
 export async function modelRuntimeFor(models: Models, ctx: CallContext, opts: {
   onGpuWait?: (w: GpuWait | null) => void; live?: boolean;
-  /** Hosted Pi session requests only (including compaction), not calls made directly on its runtime. */
+  /** Before each of the Pi session's own requests (including compaction), not calls made directly on its runtime; throwing stops the request. */
   beforeDispatch?: () => void;
   /** Read the thread's LoRA and ablation choices again at each request. */
   threadSettings?: () => Pick<CallContext, "loras" | "ablate">;

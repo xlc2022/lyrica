@@ -493,6 +493,16 @@ describe("delegate", () => {
     expect(told(s.cloud.requests.filter((r) => !JSON.stringify(r.messages).includes("You are the reviewer")).at(-1)!)).toContain("add detail");
   });
 
+  it("runs a review loop whose reviewer may write too, one writer in the folders at a time", async () => {
+    const s = await setup({ workspace: (m) => new Workspace(m.keyring, m.users, { excludePorts: [], threadTmp: "home" }) });
+    s.cloud.respond((r) => ({ text: told(r).startsWith("Review this result") ? "Good.\nVERDICT: APPROVED" : `done: ${told(r)}` }));
+    const parent = s.thread();
+    const run = await s.run(parent, { loop: { task: "write the note", reviewer: "worker" } });
+    expect(run.result).toContain("approved in round 1");
+    // The loop has let the folders go: the thread's next writer gets them.
+    expect((await s.run(parent, { task: "write another", role: "worker" })).result).toBe("done: write another");
+  });
+
   it("asks a council of models and combines their answers", async () => {
     const s = await setup();
     s.local.respond(() => ({ text: "local says plant tomatoes" }));
@@ -761,6 +771,44 @@ describe("delegate", () => {
     expect(JSON.stringify(s.cloud.requests)).not.toContain("secret");
   });
 
+  it("stops a working cloud subagent before its next request once its parent is local-only", async () => {
+    const s = await setup();
+    const g = gate();
+    s.cloud.respond(async () => { await g.opened; return { tools: [{ name: "recall", args: { query: "the shed" } }] }; });
+    const parent = s.thread();
+    const run = s.delegation.start(parent, { task: "look around", role: "scout" }, { background: true, budget: s.delegation.newBudget() });
+    await until(() => s.cloud.requests.length === 1);
+    s.models.setLocalOnly(s.ada.id, "general", parent.threadId, true);
+    g.open();
+    await run.ended;
+    expect(run.status).toBe("stopped");
+    expect(run.result).toContain("now local-only");
+    expect(s.delegation.status(parent)[0]!.status).toBe("stopped");
+    expect(s.cloud.requests).toHaveLength(1);
+  });
+
+  it("sends nothing of a queued subagent that is stopped, and gives the next one its turn", async () => {
+    const s = await setup({ limits: { concurrency: 1 } });
+    const g = gate();
+    s.cloud.respond(async (r) => { if (told(r) === "first") await g.opened; return { text: `done: ${told(r)}` }; });
+    const parent = s.thread();
+    const start = (task: string) => s.delegation.start(parent, { task, role: "scout" }, { background: true, budget: s.delegation.newBudget() });
+    const first = start("first");
+    await until(() => s.cloud.requests.length === 1);
+    const second = start("second");
+    await until(() => second.subagents.length === 1);
+    const third = start("third");
+    await until(() => third.subagents.length === 1);
+    // Stop, pressed in the queued subagent's own thread.
+    expect(s.delegation.stopThread(s.ada.id, "general", second.subagents[0]!.ctx.threadId)).toBe(true);
+    await second.ended;
+    expect(second.status).toBe("stopped");
+    g.open();
+    await Promise.all([first.ended, third.ended]);
+    expect(third.result).toBe("done: third");
+    expect(s.cloud.requests.map(told)).toEqual(["first", "third"]);
+  });
+
   it("stops a forgotten thread's runs, and survives a restart after its parent was forgotten", async () => {
     const s = await setup();
     const g = gate();
@@ -894,6 +942,36 @@ describe("talking with subagents", () => {
     const picked = s.delegation.message(parent, two.id, { text: "anything else?" }, { thread: `t:${second!.thread}`, budget: budget() });
     expect(picked.threadId).toBe(second!.thread);
     await picked.run.ended;
+  });
+
+  it("delivers a foreground subagent's result when Stop ended the wait for it after its question was answered", async () => {
+    const s = await setup();
+    const g = gate();
+    let answering = false;
+    s.cloud.respond(async (r) => {
+      if (isSub(r)) {
+        if (told(r) !== "Blue.") return { tools: [{ name: "ask_parent", args: { question: "Which colour?" } }] };
+        answering = true;
+        await g.opened;
+        return { text: "Painted it blue." };
+      }
+      const last = r.messages.at(-1)!;
+      if (last.role !== "tool") return { tools: [{ name: "delegate", args: { task: "paint the shed" } }] };
+      return { tools: [{ name: "delegate", args: { action: "message", id: /run (d-[0-9a-f]+)/.exec(said(last))![1]!, message: "Blue." } }] };
+    });
+    const parent = s.thread();
+    const p = await s.open(parent);
+    try {
+      const turn = p.session.prompt("paint it");
+      await until(() => answering);
+      await p.session.abort();
+      await turn;
+      expect(JSON.stringify(p.session.messages)).toContain("Stopped waiting; run");
+      g.open();
+      await until(() => p.session.messages.some((m) => m.role === "custom" && JSON.stringify(m).includes("Painted it blue.")));
+    } finally {
+      p.dispose();
+    }
   });
 
   it("keeps a subagent's top across its turns and tells it what changed", async () => {

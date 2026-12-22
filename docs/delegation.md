@@ -16,9 +16,10 @@ A subagent never reaches more than its parent does:
 - An unlogged parent makes it unlogged.
 - It can read memory but cannot write it.
 
-The rules of the parent are read again before each turn. Thus a parent that
-is set to local-only, made unlogged or forgotten stops its cloud subagents
-or logged subagents at their next turn. A stop of a run does not undo
+The rules of the parent are read again before each turn, and before each
+model request in it. Thus a parent that is set to local-only, made unlogged
+or forgotten stops its cloud subagents or logged subagents before their next
+request. A stop of a run does not undo
 effects that already occurred (files that were written, commands that ran).
 
 ## What a run is
@@ -227,7 +228,7 @@ stored conversation of the parent, then gives it its task.
 |---|---|
 | `status` | Gives the runs of this thread (role, status, thread, model, tokens), the open questions, which runs can be continued, and the total for the thread. |
 | `wait` | Waits until the run asks a question or ends. For a run that already ended, it gives how the run ended and the last reply of each subagent, from its thread. |
-| `stop` | Aborts the model calls and the tools of the subagents of the run. This includes a command that runs in the sandbox. |
+| `stop` | Aborts the model calls and the tools of the subagents of the run. This includes a command that runs in the sandbox. A subagent that waits for its concurrency slot sends nothing. |
 | `message` | Speaks to one of the subagents of the run (below). |
 
 **Results.** A **foreground** run returns its result, or its first
@@ -279,7 +280,8 @@ other subagents of its run still work cannot be continued until the run
 ends.
 
 The `message` of a foreground run waits as `wait` does. That of a
-background run returns immediately, and the reply is delivered.
+background run returns immediately, and the reply is delivered. When Stop
+ends such a wait, the run continues, and its result is delivered too.
 
 **Questions.** A subagent calls `ask_parent({ question })` and stops.
 
@@ -442,7 +444,9 @@ Other threads and delegate writers keep the rules below.
 
 **Delegate writers.** Two delegate writers never share a folder. A writer
 holds the folders of its parent thread while it lives. Thus the writers
-from all runs of that thread go one at a time.
+from all runs of that thread go one at a time. The worker and the reviewer
+of a `loop` take turns, thus a reviewer that can write shares the hold of
+its worker.
 
 The exception is a run that starts two or more writers at the same time
 when each writable folder of the parent is the top of a git repository
