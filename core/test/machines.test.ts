@@ -303,6 +303,10 @@ describe("machines", () => {
     await run();
     expect(settings.machine("vault")!.state?.kind).toBe("online");
     expect(fake.connects).toEqual(["127.0.0.1", "192.0.2.7"]);
+    // Another address outside is another machine: it is asked about too.
+    workspace.updateMachine(thread("p").userId, "vault", { address: "lyrica@192.0.2.8" });
+    await expect(run()).rejects.toThrow(/192.0.2.8 now resolves outside your network/);
+    workspace.confirmOffNetwork(thread("p").userId, "vault");
     // Back on network clears it, so leaving again asks again.
     workspace.updateMachine(thread("p").userId, "vault", { address: "lyrica@10.0.0.9" });
     await run();
