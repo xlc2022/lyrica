@@ -1780,6 +1780,7 @@ export class Models {
       db.prepare("UPDATE endpoints SET id = ?, down_since = NULL WHERE id = ?").run(fresh, endpointId);
       const move = db.prepare("UPDATE offerings SET id = ?, endpoint = ? WHERE id = ?");
       for (const [old, id] of map) move.run(id, fresh, old);
+      db.prepare("UPDATE settings SET key = ? WHERE key = ?").run(`${PLAIN_PROMPT}${fresh}`, `${PLAIN_PROMPT}${endpointId}`);
     });
     return fresh;
   }

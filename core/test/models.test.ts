@@ -403,6 +403,7 @@ describe("redirects, tombstones and Clean up", () => {
     const { models, ada, bob, lan, qwen, flash } = m;
     models.setColumnTask(bob.id, "private", "chat", qwen);
     models.setThreadModel(ada.id, "private", "web/p", "chat", flash);
+    models.star(bob.id, qwen.offeringId, true);
     m.keyring.lockUser(bob.id);
     const fresh = models.resetIds(ada, lan.id);
     expect(fresh).not.toBe(lan.id);
@@ -413,6 +414,7 @@ describe("redirects, tombstones and Clean up", () => {
     expect(models.resolveModel("chat", adaCtx)).toEqual({ offeringId: now[1]!.id });
     await m.users.authenticate("bob", "pw");
     expect(models.resolveModel("chat", { userId: bob.id, pool: "private", localOnly: true })).toEqual({ offeringId: now[0]!.id });
+    expect([...models.starredIds(bob.id)]).toEqual([now[0]!.id]);
   });
 
   it("merges two endpoints that are the same server", async () => {

@@ -2070,9 +2070,9 @@ request.
 
 ### Redirects and checks
 
-- Settings follow redirects. A replacement, a merge or Reset IDs moves them
+- Settings and stars follow redirects. A replacement, a merge or Reset IDs moves them
   to the new ID: shared values immediately, and those of each user when
-  their lists are rewritten. The settings of a removed model are removed.
+  their lists are rewritten. The settings and stars of a removed model are removed.
 - Values are checked (ranges, whole numbers; no stop strings clears them).
 - Settings of offerings that no longer exist are pruned each night.
 
