@@ -3276,8 +3276,7 @@ folders(t): string[]                      // grants, and "<machine>:<root>" for 
 network(t): Network
 inheritSettings(parent, childThreadId, narrower?)  // subagents and child threads: same or stricter (folders, network, mode, webSearch, images), never wider
 claudePlanDirs(userId): ClaudePlanDirs   // { config, sessions, work, tmp } under claude-plan/ in the encrypted home; throws Locked while it isn't mounted
-settings(userId).detach(threadId)          // a kept child, once its parent is forgotten: no longer narrowed by it
-settings(userId).separate(threadId)        // a child thread detached from an existing parent: its effective settings become its own, parent cleared
+settings(userId).separate(threadId, pool)  // a child that leaves its parent, detached or kept when it is forgotten: what applies to it now becomes its own, parent cleared
 // Project code threads have their own folder; other child threads share their parent's (folderThread).
 sharedDir(t, create = true): string | undefined  // shared/ in the folder of the family's topmost thread (settings.familyRoot; the project chat in a project):
   // SandboxSpec.shared, mounted at /shared (SHARED) for the whole family; undefined when a thread made it a file or link,
@@ -3349,7 +3348,7 @@ settings(userId).newThread(pool)                       // a new thread's mode an
 settings(userId).startThread(threadId, pool)           // writes newThread(pool) on a new thread
 settings(userId).effective(threadId): ThreadWorkspace  // strictest mode (below an ownMode thread, see Modes) and switches of it and its ancestors; only the folders
 //   (read-only where any ancestor's is), machines and repositories every ancestor grants. Sandbox, Files panel, grantsFor and folders() use it.
-//   setThread on a parent writes the narrowing into its descendants' rows; checkInherited no longer refuses a dropped folder.
+//   setThread on a parent writes the narrowing into its descendants' rows.
 allowedPaths.allow(actor, userId, pool, path) / disallow(...) / list(userId)
   // NEVER_GRANTED (Caddy's runtime, the terminal clients' socket folder, the deployment's tailscaled state and socket, /opt/lyrica, the updater's state and snapshots) and LYRICA_HOME are refused, and rows
   //   overlapping them are left out of list()
@@ -3604,7 +3603,7 @@ selfTest(): Promise<string | undefined>   // lyricad calls this at startup
   thread whose mode the user chose, written by `setThread(..., { ownMode: true })`
   when the daemon's settings route changes the mode of a thread whose parent is
   its project chat. Its mode is then its own, not capped by the project chat's
-  (`checkNarrower`, `checkInherited` and `effective` skip the mode there), while
+  (`checkNarrower` and `effective` skip the mode there), while
   it still caps its own subagents and branches; `reparent` and `forgetThreads`
   drop the marker. No tool can set it. `ThreadSettings.parentMode` is the
   parent's effective mode for a thread the parent caps, absent otherwise, so
