@@ -263,10 +263,12 @@ fn start(s: &mut Session, rt: &tokio::runtime::Runtime, waker: &Waker, reread: b
                 Err(e) => return Err(e),
             };
             let out = match replace {
-                Some(p) => p,
-                None => super::files::free_name(&store, &result_path(&src, &job.language.1)),
+                Some(p) => {
+                    store.write_file(&p, &png)?;
+                    p
+                }
+                None => store.write_new_file(&result_path(&src, &job.language.1), &png)?,
             };
-            store.write_file(&out, &png)?;
             Ok((out, lines))
         }
         .await;

@@ -147,6 +147,26 @@ impl State {
         self.files.contains_key(path) || self.is_folder(path)
     }
 
+    /// `path`, or `name-2.ext` and so on where that is taken.
+    fn free_name(&self, path: &str) -> String {
+        if !self.taken(path) {
+            return path.to_string();
+        }
+        let (stem, ext) = match path.rsplit_once('.') {
+            Some((s, e)) if !s.is_empty() && !s.ends_with('/') && !e.contains('/') => (s, format!(".{e}")),
+            _ => (path, String::new()),
+        };
+        (2..).map(|n| format!("{stem}-{n}{ext}")).find(|p| !self.taken(p)).unwrap_or_default()
+    }
+
+    /// Fails if a file can't be at `path`.
+    fn check_file_path(&self, path: &str) -> Result<()> {
+        if self.is_folder(path) {
+            bail!("{path} is a folder.");
+        }
+        self.check_parents(path)
+    }
+
     /// Fails if a folder of `path` is a file.
     fn check_parents(&self, path: &str) -> Result<()> {
         let mut p = path;
@@ -190,7 +210,16 @@ impl Store {
     }
 
     pub fn open(vault: Vault) -> Result<Self> {
-        let state: State = vault.read_state()?;
+        let mut state: State = vault.read_state()?;
+        // A file that took a folder's path (an older version's rename could)
+        // moves to a free name: deleting it would delete the folder's files.
+        for p in state.files.keys().filter(|p| state.is_folder(p)).cloned().collect::<Vec<_>>() {
+            if let Some(e) = state.files.remove(&p) {
+                let free = state.free_name(&p);
+                state.files.insert(free, e);
+            }
+        }
+        vault.remove_leftovers(&state.files.values().map(|e| e.blob.as_str()).collect());
         Ok(Self { vault, state: Mutex::new(state), closed: Default::default(), changes: Default::default() })
     }
 
@@ -283,11 +312,35 @@ impl Store {
     /// Whether a file may be written at `path`.
     pub fn check_file_path(&self, path: &str) -> Result<()> {
         check_rel(path)?;
-        let s = self.state();
-        if s.is_folder(path) {
-            bail!("{path} is a folder.");
-        }
-        s.check_parents(path)
+        self.state().check_file_path(path)
+    }
+
+    /// `path`, or `name-2.ext` and so on where the store has it already.
+    pub fn free_name(&self, path: &str) -> String {
+        self.state().free_name(path)
+    }
+
+    /// Seals `bytes` under `path`, or the next free name; the name it took.
+    pub fn write_new_file(&self, path: &str, bytes: &[u8]) -> Result<String> {
+        self.check_file_path(&self.free_name(path))?;
+        let (blob, size) = self.vault.write_blob(bytes)?;
+        self.add_new_file(path, blob, size)
+    }
+
+    /// Files a sealed blob under `path`, or the next free name; the name it
+    /// took. Picked and taken in one step, so two jobs that end together
+    /// never share one.
+    pub fn add_new_file(&self, path: &str, blob: String, size: u64) -> Result<String> {
+        check_rel(path)?;
+        self.update(|s| {
+            let path = s.free_name(path);
+            if let Err(e) = s.check_file_path(&path) {
+                let _ = self.vault.delete_blob(&blob);
+                return Err(e);
+            }
+            s.files.insert(path.clone(), FileEntry { blob, size, modified: now() });
+            Ok(path)
+        })?
     }
 
     /// Files a sealed blob under `path`, in place of what was there.
@@ -372,19 +425,6 @@ impl Store {
             .filter(|(k, _)| k.starts_with(&prefix) || k.as_str() == folder)
             .map(|(k, e)| (k.clone(), e.size))
             .collect()
-    }
-
-    /// A path that isn't taken yet: `stem.ext`, then `stem-2.ext` and on.
-    pub fn free_path(&self, stem: &str, ext: &str) -> String {
-        let s = self.state();
-        let mut n = 1;
-        loop {
-            let p = if n == 1 { format!("{stem}.{ext}") } else { format!("{stem}-{n}.{ext}") };
-            if !s.taken(&p) {
-                return p;
-            }
-            n += 1;
-        }
     }
 }
 
@@ -498,7 +538,60 @@ mod tests {
         assert_eq!(s.list("lib").len(), 2);
         assert_eq!(s.delete("lib").unwrap(), 2);
         assert!(s.list("").is_empty());
-        assert_eq!(s.free_path("images/x", "png"), "images/x.png");
+    }
+
+    /// Two image jobs that end in the same second each keep their picture.
+    #[test]
+    fn pictures_saved_at_once_never_share_a_name() {
+        let (_d, s) = store();
+        let names: BTreeSet<String> = std::thread::scope(|t| {
+            let jobs: Vec<_> = (0..8u8)
+                .map(|i| {
+                    (
+                        i,
+                        t.spawn({
+                            let s = &s;
+                            move || s.write_new_file("images/x.png", &[i]).unwrap()
+                        }),
+                    )
+                })
+                .collect();
+            jobs.into_iter()
+                .map(|(i, j)| {
+                    let p = j.join().unwrap();
+                    assert_eq!(s.read_file(&p).unwrap()[..], [i]);
+                    p
+                })
+                .collect()
+        });
+        assert_eq!(names.len(), 8);
+        assert!(names.contains("images/x.png") && names.contains("images/x-2.png"));
+    }
+
+    /// A crash part way through an import leaves nothing behind once the
+    /// store opens again, and what the index names stays; so do two files
+    /// and a folder an older version let share one path.
+    #[test]
+    fn opening_removes_what_a_crash_left_and_keeps_every_file() {
+        let (dir, s) = store();
+        s.write_file("src/a.rs", b"a").unwrap();
+        let (blob, size) = s.vault.write_blob(&b"clash"[..]).unwrap();
+        s.update(|st| st.files.insert("src".into(), FileEntry { blob, size, modified: 0 })).unwrap();
+        // Sealed, but the crash came before it had a name; and one cut short.
+        s.vault.write_blob(&b"lost"[..]).unwrap();
+        let files = dir.path().join(".lyrica-local/files");
+        std::fs::write(files.join("0123.tmp"), b"half").unwrap();
+        drop(s);
+        let open = || Store::open(Vault::unlock(Vault::folder(dir.path()).unwrap(), "correct horse battery").unwrap()).unwrap();
+        let s = open();
+        assert_eq!(std::fs::read_dir(&files).unwrap().count(), 2);
+        assert_eq!(&*s.read_file("src-2").unwrap(), b"clash");
+        assert_eq!(&*s.read_file("src/a.rs").unwrap(), b"a");
+        drop(s);
+        // Without its index, the store's files are left alone.
+        std::fs::rename(dir.path().join(".lyrica-local/state"), dir.path().join("state")).unwrap();
+        open();
+        assert_eq!(std::fs::read_dir(&files).unwrap().count(), 2);
     }
 
     /// A file never takes a folder's path, nor a folder another's: deleting

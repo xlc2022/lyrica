@@ -105,9 +105,7 @@ fn start(s: &mut Session, rt: &tokio::runtime::Runtime, waker: &Waker) {
             let stem = format!("images/{}", stamp(crate::state::now()));
             let mut saved = Vec::new();
             for png in pngs {
-                let path = store.free_path(&stem, "png");
-                store.write_file(&path, &png).map_err(|e| e.to_string())?;
-                saved.push(path);
+                saved.push(store.write_new_file(&format!("{stem}.png"), &png).map_err(|e| e.to_string())?);
             }
             Ok(saved)
         });

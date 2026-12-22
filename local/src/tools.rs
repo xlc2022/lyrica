@@ -529,9 +529,7 @@ impl Tools {
         let stem = format!("images/{}", stamp(crate::state::now()));
         let mut saved = Vec::new();
         for png in pngs {
-            let path = self.store.free_path(&stem, "png");
-            self.store.write_file(&path, &png)?;
-            saved.push(path);
+            saved.push(self.store.write_new_file(&format!("{stem}.png"), &png)?);
         }
         Ok(Output { text: format!("Saved {}.", saved.join(", ")), images: saved })
     }
@@ -632,8 +630,7 @@ impl Tools {
             r => r?,
         };
         let stem = path.rsplit_once('.').map(|(a, _)| a).unwrap_or(path);
-        let out = self.store.free_path(&format!("{stem}.translated"), "png");
-        self.store.write_file(&out, &png)?;
+        let out = self.store.write_new_file(&format!("{stem}.translated.png"), &png)?;
         let said = |key: &str| -> Vec<String> {
             report
                 .as_array()

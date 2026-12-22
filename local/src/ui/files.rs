@@ -85,11 +85,10 @@ fn import(store: &Store, folder: &Path, files: &[String], into: &str, delete: bo
         open_store(store)?;
         let target = if into.is_empty() { f.clone() } else { format!("{into}/{f}") };
         // Never over a file already there, as a drop.
-        let target = free_name(store, &target);
-        store.check_file_path(&target)?;
+        store.check_file_path(&store.free_name(&target))?;
         // Sealed as it is read, never held whole.
         let (blob, size) = store.seal_blob(dir.open(f)?)?;
-        store.add_file(&target, blob, size)?;
+        store.add_new_file(&target, blob, size)?;
         if delete {
             dir.remove_file(f)?;
             // Folders the import emptied go too.
@@ -765,30 +764,12 @@ pub fn import_dropped(store: &Store, folder: &Path, dropped: &[std::path::PathBu
     let mut written = Vec::new();
     for (name, blob, size) in sealed {
         let target = if into.is_empty() { name } else { format!("{into}/{name}") };
-        let target = free_name(store, &target);
-        if let Err(e) = store.add_file(&target, blob.clone(), size) {
-            let _ = store.vault.delete_blob(&blob);
-            return Err(e);
-        }
-        written.push(target);
+        written.push(store.add_new_file(&target, blob, size)?);
     }
     if written.is_empty() {
         bail!("Nothing to import.");
     }
     Ok(written)
-}
-
-/// `path`, or `name-2.ext` and so on where the store has it already.
-pub fn free_name(store: &Store, path: &str) -> String {
-    let st = store.state();
-    if !st.taken(path) {
-        return path.to_string();
-    }
-    let (stem, ext) = match path.rsplit_once('.') {
-        Some((s, e)) if !s.is_empty() && !s.ends_with('/') => (s.to_string(), format!(".{e}")),
-        _ => (path.to_string(), String::new()),
-    };
-    (2..).map(|n| format!("{stem}-{n}{ext}")).find(|p| !st.taken(p)).unwrap_or_default()
 }
 
 /// Every folder in the store, for Move to….
