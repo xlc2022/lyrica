@@ -145,7 +145,14 @@ fn frames(f: &mut cap_std::fs::File, keep: usize) -> Result<(usize, u64)> {
 fn lock(dir: &Dir) -> Result<cap_std::fs::File> {
     use rustix::fs::{FlockOperation, flock};
     let held = dir.open(".")?;
-    match flock(&held, FlockOperation::NonBlockingLockExclusive) {
+    // Work this window's Lock left running still holds the store for a moment.
+    let until = std::time::Instant::now() + std::time::Duration::from_secs(2);
+    let mut got = flock(&held, FlockOperation::NonBlockingLockExclusive);
+    while got == Err(rustix::io::Errno::WOULDBLOCK) && std::time::Instant::now() < until {
+        std::thread::sleep(std::time::Duration::from_millis(50));
+        got = flock(&held, FlockOperation::NonBlockingLockExclusive);
+    }
+    match got {
         Ok(()) => Ok(held),
         Err(rustix::io::Errno::WOULDBLOCK) => {
             bail!("Lyrica Local is already open for this folder. Close the other window, or choose another folder.")
@@ -330,6 +337,19 @@ impl Vault {
 
     pub fn read_chat<T: DeserializeOwned>(&self, id: &str) -> Result<Vec<T>> {
         self.read_chat_raw(id)?.iter().map(|r| Ok(serde_json::from_slice(r)?)).collect()
+    }
+
+    /// Whether a chat's file ends in a record that isn't whole. `read_chat` leaves it out, and the next append removes it.
+    pub fn cut_short(&self, id: &str) -> Result<bool> {
+        let _one = self.chats();
+        let chats = self.dir.open_dir("chats")?;
+        let name = Self::chat_name(id)?;
+        if !chats.exists(&name) {
+            return Ok(false);
+        }
+        let mut f = chats.open(&name)?;
+        let (_, end) = frames(&mut f, usize::MAX)?;
+        Ok(f.metadata()?.len() > end)
     }
 
     pub fn delete_chat(&self, id: &str) -> Result<()> {
@@ -586,8 +606,10 @@ mod tests {
         for cut in [5, 58] {
             std::fs::write(&path, &whole[..whole.len() - cut]).unwrap();
             assert_eq!(texts(), r#""one" "two""#);
+            assert!(v.cut_short(&id).unwrap());
             v.append_chat(&id, &serde_json::json!({ "text": "again" })).unwrap();
             assert_eq!(texts(), r#""one" "two" "again""#);
+            assert!(!v.cut_short(&id).unwrap());
         }
     }
 
