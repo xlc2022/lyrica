@@ -228,6 +228,16 @@ const GAP_MS = 1_000;
 /** How long the same search is answered from its last reply instead of asked again. */
 const SAME_MS = 60_000;
 
+/** A request several callers share, as one of them awaits it: that caller's stop ends only its own wait. */
+export async function sharedReply<T>(reply: Promise<T>, signal?: AbortSignal): Promise<T> {
+  if (!signal) return reply;
+  signal.throwIfAborted();
+  let stop!: () => void;
+  const stopped = new Promise<never>((_, reject) => { stop = () => reject(signal.reason as Error); });
+  signal.addEventListener("abort", stop, { once: true });
+  try { return await Promise.race([reply, stopped]); } finally { signal.removeEventListener("abort", stop); }
+}
+
 /**
  * What one lyricad remembers between searches: when to send the next one,
  * the replies of the last minute, and since when each engine has refused.
@@ -257,8 +267,8 @@ export class SearchGate {
     for (const [k, r] of this.recent) if (r.at + SAME_MS < now) this.recent.delete(k);
     const key = JSON.stringify([address, query, o.time ?? "", o.category ?? "", o.page ?? 1]);
     const had = this.recent.get(key);
-    if (had) return had.reply;
-    const ask = async () => { await this.turn(); return this.note(await searchJson(address, query, o, signal, f)); };
+    if (had) return sharedReply(had.reply, signal);
+    const ask = async () => { await this.turn(); return this.note(await searchJson(address, query, o, undefined, f)); };
     const reply = (async () => {
       let r = await ask();
       if (!r.results?.some((x) => x.url) && (r.unresponsive_engines ?? []).some(([, why]) => !REFUSED.test(why ?? ""))) r = await ask();
@@ -266,7 +276,7 @@ export class SearchGate {
     })();
     this.recent.set(key, { at: now, reply });
     reply.catch(() => this.recent.delete(key));
-    return reply;
+    return sharedReply(reply, signal);
   }
 
   /** Remembers which engines refused and since when, and forgets one that answered. */

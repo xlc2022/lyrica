@@ -490,6 +490,13 @@ it("keeps a content refusal as fixed metadata and stops before another endpoint"
   expect(s.workstation.server.images).toHaveLength(0);
   const next = s.models.nextImageModel(s.ctx(), "create", { imageTier: "quality" }, s.models.offering(s.ada.id, s.ref.offeringId)!.endpoint.id);
   expect(next?.ref).toEqual(s.workstation.ref);
+  // With Free models only on, a model known to cost money is passed by: it would be refused.
+  const sky = s.models.addEndpoint(s.ada, { name: "sky", kind: "cloud", baseUrl: "https://api.example.com/v1" });
+  const paid = { offeringId: s.models.addModel(s.ada, sky.id, { modelId: "paid-art", image: true }).id };
+  s.users.userDb(s.ada.id).prepare("UPDATE offerings SET found = json_set(found, '$.price', json('{\"input\":1,\"output\":1}')) WHERE id = ?").run(paid.offeringId);
+  s.models.setColumnTask(s.ada.id, "general", "image.create", [s.ref, paid, s.workstation.ref]);
+  s.models.setFreeOnly(s.ada.id, true);
+  expect(s.models.nextImageModel(s.ctx(), "create", { imageTier: "quality" }, s.models.offering(s.ada.id, s.ref.offeringId)!.endpoint.id)?.ref).toEqual(s.workstation.ref);
   s.context({ overrides: { "image.create": [s.workstation.ref] } });
   expect((await s.run({ action: "create", prompt: "A garden", tier: "quality" })).details).toHaveProperty("image");
 });

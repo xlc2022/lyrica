@@ -528,6 +528,12 @@ describe("a night's sleep", () => {
     // Slept since that night: nothing more.
     await s.sleep.catchUp(s.ada.id, () => night);
     expect(again.own.listSleepRuns()).toHaveLength(3);
+    // A run stopped on an earlier night and finished on this one: this night wasn't missed, though the run began before it.
+    const later = new Date(Date.now() + 1).toISOString();
+    await new Promise((r) => setTimeout(r, 5));
+    again.own.updateSleepRun(again.own.listSleepRuns()[0]!.id, { status: "complete", finished: true });
+    await s.sleep.catchUp(s.ada.id, () => later);
+    expect(again.own.listSleepRuns()).toHaveLength(3);
     again.close();
   });
 
@@ -792,6 +798,8 @@ describe("Tidy that keeps to its job", () => {
 
   it("writes {user} only for the person's whole name, never a date or someone sharing their first name", () => {
     expect(asUserToken("May Lin moved the review to May 3rd; May Chen agreed.", "May Lin")).toBe("{user} moved the review to May 3rd; May Chen agreed.");
+    expect(asUserToken("Ren met René.", "Ren")).toBe("{user} met René.");
+    expect(asUserToken("小明喜欢茶", "小明")).toBe("{user}喜欢茶");
   });
 
   it("never writes again what was deleted on purpose, takes a source only from a conversation it was shown, and folds and divides pages", async () => {

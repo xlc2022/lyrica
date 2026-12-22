@@ -19,6 +19,8 @@ describe("topic routing", () => {
     expect(scoreTopic(topics[0]!, "two songs")).toBe(3);
     expect(scoreTopic(topics[4]!, "the archive is in the archway")).toBe(0);
     expect(scoreTopic(topics[0]!, "nothing relevant")).toBe(0);
+    for (const [trigger, text] of [["café", "two cafés"], ["C++", "a C++17 build"], ["кошка", "моя кошка"], ["日本語", "私は日本語を話す"]] as const) expect(scoreTopic(topic("t", [trigger]), text), trigger).toBe(2);
+    expect(scoreTopic(topic("t", ["кошка"]), "кошкам")).toBe(0);
   });
 
   it("picks at most three topics, best first", () => {

@@ -10,7 +10,7 @@ import { BROWSER_PROFILE } from "./workspace/sandbox.ts";
 
 /** The driver, run by the sandbox's node (browse.cjs). */
 export const BROWSE_SCRIPT = CAMOUCAT_DRIVER + readFileSync(new URL("./browse.cjs", import.meta.url), "utf8");
-/** A browser nobody used for this long is closed; its profile stays. */
+/** A browser nobody used for this long is closed, once no download is going; its profile stays. */
 export const BROWSE_IDLE_MS = 10 * 60_000;
 /** Allow the same time for a cold start and a single action. */
 export const BROWSE_MS = 90_000;
@@ -77,6 +77,9 @@ export class Browser {
   /** The calls the user said yes to, by tool call id: each is good for one action. */
   private readonly approved = new Set<string>();
   private idle: NodeJS.Timeout | undefined;
+  /** Whether a download was still going at the last answer, and the ones that ended since, for the next action to say. */
+  private going = false;
+  private ended: BrowseDownload[] = [];
 
   /** `save` moves a download (its id in the profile, the site's name) into the thread's folder and answers the path the agent sees. */
   constructor(private readonly start: () => Promise<BrowserProcess>, private readonly idleMs = BROWSE_IDLE_MS, private readonly limitMs = BROWSE_MS,
@@ -121,17 +124,42 @@ export class Browser {
       if (!this.stage || !call.path) return { fail: "there is no file to attach" };
       const file = await this.stage(call.path).catch((err: Error) => err);
       if (file instanceof Error) return { fail: `couldn't read ${call.path}: ${file.message}` };
-      return this.ask({ op: "attach", ref: call.ref, file }, signal);
+      return this.withDownloads(await this.ask({ op: "attach", ref: call.ref, file }, signal));
     }
     const r = await this.ask({ op: action, ...rest, ...(approved ? { approved: true } : {}) }, signal);
     if (r.unapproved) return { fail: BROWSE_UNAPPROVED };
-    for (const d of r.downloads ?? []) {
+    return this.withDownloads(r);
+  }
+
+  /** An action's answer with its downloads kept, and those that ended while the browser was idle. */
+  private async withDownloads(r: BrowseReply): Promise<BrowseReply> {
+    const downloads = [...this.ended.splice(0), ...await this.keep(r)];
+    return downloads.length ? { ...r, downloads } : r;
+  }
+
+  /** The downloads of an answer, each finished one moved into the thread's folder. */
+  private async keep(r: BrowseReply): Promise<BrowseDownload[]> {
+    const downloads = r.downloads ?? [];
+    this.going = downloads.some((d) => d.going);
+    for (const d of downloads) {
       if (!d.file) continue;
       try { d.path = this.save ? await this.save(d.file, d.name) : undefined; } catch (err) { d.fail = (err as Error).message; }
       if (!d.path) d.fail ??= "there is nowhere to save it";
       delete d.file;
     }
-    return r;
+    return downloads;
+  }
+
+  /** Nobody used it for a while: closed, unless a download is still going, which closing would lose. */
+  private async idled(): Promise<void> {
+    if (this.going) {
+      this.going = false;
+      const downloads = await this.ask({ op: "downloads" }).then((r) => this.keep(r)).catch((): BrowseDownload[] => []);
+      this.ended.push(...downloads.filter((d) => !d.going));
+      // Asking set the timer again, as an action that came meanwhile does when it ends.
+      if (this.going || this.waiting.size) return;
+    }
+    await this.close();
   }
 
   /** Reserve the existing tab until Resume. Cancel closes a viewed page so unfinished input isn't read back. */
@@ -231,7 +259,7 @@ export class Browser {
         child.stdin.write(JSON.stringify({ id, ...op }) + "\n");
       });
     } finally {
-      if (this.child) { this.idle = setTimeout(() => { void this.close(); }, this.idleMs); this.idle.unref?.(); }
+      if (this.child) { this.idle = setTimeout(() => { void this.idled(); }, this.idleMs); this.idle.unref?.(); }
     }
   }
 }

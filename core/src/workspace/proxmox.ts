@@ -178,6 +178,8 @@ export const proxmoxHttps: ProxmoxTransport = {
         headers: { Authorization: `PVEAPIToken=${to.token}`, Accept: "application/json" },
       }, (res) => {
         const chunks: Buffer[] = [];
+        // A connection lost in the middle of the answer is the answer's error, not the request's.
+        res.on("error", () => { socket.destroy(); reject(new Error("Proxmox's answer was cut off")); });
         res.on("data", (c: Buffer) => chunks.push(c));
         res.on("end", () => {
           socket.destroy();

@@ -588,6 +588,7 @@ export async function executeImage(o: ImageTools, id: string, p: ImageArgs, sign
  */
 async function executeVideo(o: ImageTools, id: string, p: ImageArgs, signal?: AbortSignal, onProgress?: (p: JobProgress) => void) {
   if (p.action === "upscale_video") return executeUpscaleVideo(o, id, p, signal, onProgress);
+  if (p.model?.trim()) throw new Error(`${p.action} doesn't take model: the thread's Videos list (Models, Tasks) picks it, its first model first. Leave model out, and tell them if they asked for another.`);
   if (p.size && p.aspectRatio) throw new Error("Give a size or an aspect ratio, not both.");
   // An aspect ratio goes to the host as it is, which keeps the recipe's area and snaps to its size step.
   if (p.action === "edit_video" && (p.size || p.aspectRatio)) throw new Error("edit_video keeps the clip's own shape: leave size and aspectRatio out.");

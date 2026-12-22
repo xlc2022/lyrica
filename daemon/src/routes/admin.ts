@@ -39,6 +39,13 @@ function notOverTailnet(d: Lyricad, r: Request, what: string): void {
   if (r.via === "tailnet") throw new HttpError(409, `${what} from ${d.name()}'s tailnet address would cut this connection; do it over the LAN or on the machine`);
 }
 
+/** Web access leaves the tailnet: its mode goes to Direct if that's still listening, else off; beside Built-in, Tailnet alone goes off. */
+async function offTailnet(d: Lyricad): Promise<void> {
+  const { web } = d.services!;
+  if (web.view().mode === "tailnet") await web.set({ mode: d.external.direct() ? "direct" : "off" });
+  else await web.dropTailnet();
+}
+
 function adminStatus(d: Lyricad): Api.AdminStatus {
   const unitsStale = readUnitsStale(d.updatePaths);
   const refused = d.services!.workspace.networkRefused;
@@ -208,8 +215,15 @@ export function adminRoutes(c: RouteContext): Route[] {
     route("PUT", `${u}/admin/tailnet`, async (r) => {
       d.adminFor(r);
       const join = await r.json<Api.TailnetJoin>();
-      if (join.leave) notOverTailnet(d, r, "Connecting to another tailnet");
-      return s().tailnet.join(join);
+      if (!join.leave) return s().tailnet.join(join);
+      notOverTailnet(d, r, "Connecting to another tailnet");
+      try {
+        return await s().tailnet.join(join);
+      } finally {
+        // Joined or not, the old tailnet is left once its name is gone, and Web access over it with it.
+        const on = s().web.view().tailnet?.dnsName;
+        if (on && (await s().tailnet.status()).dnsName !== on) await offTailnet(d);
+      }
     }),
     route("POST", `${u}/admin/tailnet/connect`, (r) => { d.adminFor(r); return s().tailnet.connect(); }),
     route("POST", `${u}/admin/tailnet/disconnect`, (r) => {
@@ -220,9 +234,7 @@ export function adminRoutes(c: RouteContext): Route[] {
     route("DELETE", `${u}/admin/tailnet`, async (r) => {
       d.adminFor(r);
       notOverTailnet(d, r, "Leaving the tailnet");
-      // Its web mode goes first, to Direct if that's still listening, else off; beside Built-in, Tailnet alone goes off.
-      if (s().web.view().mode === "tailnet") await s().web.set({ mode: d.external.direct() ? "direct" : "off" });
-      else await s().web.dropTailnet();
+      await offTailnet(d);
       return s().tailnet.leave();
     }),
     route("GET", `${u}/admin/sleep`, (r) => { d.adminFor(r); return { time: d.sleepTime() }; }),

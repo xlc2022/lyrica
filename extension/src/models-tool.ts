@@ -218,11 +218,14 @@ async function workflowAction(host: ModelsHost, p: { action: string; host?: stri
   const hosts = host.workflowHosts();
   if (!hosts.length) throw new Error("There is no model host whose workflows you can manage here.");
   if (p.action === "workflows") {
-    const all = await Promise.all(hosts.map(async (h) => {
+    // A host that is away doesn't hide the others' workflows.
+    const all = await Promise.allSettled(hosts.map(async (h) => {
       const list = ((await host.workflowCall(h.id, "GET", "/host/v1/workflows")) as { workflows?: { name: string; label: string; does: string[]; revision: number; recipes: { name: string }[] }[] }).workflows ?? [];
       return list.map((w) => ({ host: h.id, hostName: h.name, workflow: w.name, name: w.label, does: w.does, revision: w.revision, models: w.recipes.map((r) => r.name) }));
     }));
-    return { workflows: all.flat() };
+    const failed = all.flatMap((r, i) => (r.status === "rejected" ? [{ host: hosts[i]!.id, hostName: hosts[i]!.name, error: (r.reason as Error).message }] : []));
+    if (failed.length === hosts.length) throw new Error(failed.map((f) => f.error).join(" "));
+    return { workflows: all.flatMap((r) => (r.status === "fulfilled" ? r.value : [])), ...(failed.length ? { failed } : {}) };
   }
   const h = hosts.find((x) => x.id === p.host);
   if (!h) throw new Error(`Name a host: ${hosts.map((x) => `${x.id} (${x.name})`).join(", ")}.`);

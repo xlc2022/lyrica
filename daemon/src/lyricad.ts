@@ -27,7 +27,7 @@ import { Watcher } from "./watch.ts";
 import type { BusyItem, Health, SetupRequest, State, UserCard } from "./api.ts";
 import { RateLimiter, Sessions } from "./auth.ts";
 import { SameFile } from "./same-file.ts";
-import { ThreadHost } from "./hosted.ts";
+import { inTime, ThreadHost } from "./hosted.ts";
 import { ClipJobs } from "./clips.ts";
 
 /** Model host refusals the web UI acts on, so their code goes with the message. */
@@ -36,6 +36,8 @@ const HOST_CODES = ["need_repo", "above_recommended"];
 const UNLISTED = new Set(["/api/u/:userId/threads/:pool/:threadId/draft"]);
 /** What an idle thread is woken with when one of its background commands ends: the notice above it says which. */
 const JOB_WAKE_MS = 5000;
+/** How long Lock waits for the user's work to stop before their key goes anyway. */
+const LOCK_WAIT_MS = 5000;
 const POOLS = ["general", "private"] as const satisfies readonly Pool[];
 /**
  * How long after its time a pool's scheduled sleep can still start. lyricad ticks every 20 seconds; this covers a
@@ -142,6 +144,8 @@ export interface LyricadOptions {
   childWakeMs?: number;
   /** How long after a background job ends its thread wakes, so jobs ending close together wake it once (default 5 s). */
   jobWakeMs?: number;
+  /** How long Lock waits for the user's work to stop before their key goes anyway (LOCK_WAIT_MS). */
+  lockWaitMs?: number;
   /** Sleep's per-phase limits and retries. Sleep's defaults otherwise. */
   sleep?: Partial<SleepLimits>;
   /** Largest upload, in bytes. Default 50 MB. */
@@ -229,6 +233,8 @@ export class Lyricad implements Drainable {
   private readonly servers: (Server | NetServer)[] = [];
   private readonly routes: Route[];
   private readonly mounted = new Set<string>();
+  /** Locks under way, by user: a login waits for one to end (`login`). */
+  private readonly locks = new Map<string, Promise<void>>();
   /** The external proxy's listener, from its settings file: it opens at start, before unlock. */
   readonly external: ExternalListener;
   /** Which plain listener has its proxy in front, as last saved to its file: for `behind` before unlock. */
@@ -767,7 +773,7 @@ export class Lyricad implements Drainable {
         if (["turn_start", "turn_end", "title", "settings", "permission", "permission_end", "child"].includes(e.type)) this.userEvents.changed(u);
         if (e.type === "permission" || e.type === "settings") queueMicrotask(() => this.push.tick());
         const k = `${u}/${p}/${t}`;
-        if (e.type === "error" && host.busy(u, p, t)) erred.set(k, e.message);
+        if (e.type === "error" && host.busy(u, p, t) && !host.peek(u, p, t)?.compacting) erred.set(k, e.message);
         else if (e.type === "message_start" || e.type === "turn_start") { erred.delete(k); aborted.delete(k); }
         else if (e.type === "turn_end" && e.aborted) aborted.add(k);
         else if (e.type === "permission" || e.type === "permission_end") {
@@ -800,6 +806,20 @@ export class Lyricad implements Drainable {
       }
     }
     this.log("lyricad is unlocked");
+  }
+
+  /**
+   * Checks a login and unlocks the user's key. While the user is being locked it waits for the lock to end and unlocks
+   * again: the lock drops the key this one put back, and unmounts the home.
+   */
+  async login(login: string, password: string): Promise<User> {
+    const { users } = this.services!;
+    let user = await users.authenticate(login, password);
+    for (let lock; (lock = this.locks.get(user.id));) {
+      await lock.catch(() => {});
+      user = await users.authenticate(login, password);
+    }
+    return user;
   }
 
   /** The user's key is in memory: mount their home workspace. A failed mount leaves tools failing with the reason. */
@@ -861,20 +881,34 @@ export class Lyricad implements Drainable {
   }
 
   /** Lock: stops the user's threads, unmounts their home, drops their key and every session of theirs. */
-  async lockUser(userId: string): Promise<void> {
+  lockUser(userId: string): Promise<void> {
     // First, at once: no request or stream gets past userFor from here on.
     this.sessions.dropUser(userId);
-    await this.stopWork(userId);
-    this.keyring.lockUser(userId);
+    let lock = this.locks.get(userId);
+    if (!lock) this.locks.set(userId, lock = this.lockNow(userId).finally(() => { this.locks.delete(userId); }));
+    return lock;
+  }
+
+  private async lockNow(userId: string): Promise<void> {
+    // The key goes when all of it has stopped, or after a few seconds whatever still runs.
+    let timer: NodeJS.Timeout | undefined;
+    const late = new Promise<void>((r) => { timer = setTimeout(r, this.opts.lockWaitMs ?? LOCK_WAIT_MS); });
+    try {
+      await this.stopWork(userId, late);
+      // Before the key goes: a thread stores the messages still waiting in it as it closes.
+      await this.services!.host.close(userId, late);
+    } finally {
+      clearTimeout(timer);
+      this.keyring.lockUser(userId);
+    }
     // Recall's vectors held in memory belong to the user too: they go with the key.
     forgetVectors(this.services!.users.userDir(userId) + "/");
-    await this.services!.host.close(userId);
     await this.services!.workspace.unmountHome(userId).catch((err: Error) => this.log(`unmounting a home workspace failed: ${firstLine(err)}`));
     this.mounted.delete(userId);
   }
 
-  /** Stops everything running for the user: scheduled turns, subagents, child threads, sleep. Their key stays. */
-  private async stopWork(userId: string): Promise<void> {
+  /** Stops everything running for the user: scheduled turns, subagents, child threads, sleep. Their key stays. Waits no longer than `late`. */
+  private async stopWork(userId: string, late?: Promise<void>): Promise<void> {
     const s = this.services!;
     s.wakeups.drop(userId);
     s.routines.drop(userId);
@@ -883,10 +917,10 @@ export class Lyricad implements Drainable {
     s.workspace.forgetPasswords(userId);
     s.clips.stop(`${this.name()} locked`, userId);
     // Subagent runs record how they ended in user.db, and a sleep run in the pool, so they stop before the key goes.
-    await s.delegation.stopAll(userId);
-    await s.children.lock(userId);
+    await inTime(s.delegation.stopAll(userId), late);
+    await s.children.lock(userId, late);
     s.watcher.close(userId);
-    await s.sleep.stop(userId);
+    await inTime(s.sleep.stop(userId), late);
   }
 
   /**
@@ -1312,6 +1346,8 @@ export class Lyricad implements Drainable {
     let routeName = "(static)";
     res.once("close", () => this.log(`${method} ${routeName} ${res.statusCode} ${(performance.now() - started).toFixed(0)}ms`));
     try {
+      // A target like "//" names no host, so it is no URL.
+      if (!URL.canParse(req.url ?? "/", "http://lyricad")) throw new HttpError(400, "bad request");
       const url = new URL(req.url ?? "/", "http://lyricad");
       const path = url.pathname;
       const trusted = trust(req.socket.remoteAddress ?? "");

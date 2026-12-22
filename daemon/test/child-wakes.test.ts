@@ -193,6 +193,28 @@ describe("child wake guards", () => {
     expect(s.wakes).toEqual([s.child.id]);
   });
 
+  it("Lock starts nothing in the slots it frees, and tells the parent of the threads that waited for one", async () => {
+    const s = await setup();
+    const add = () => { const t = s.parentFrom.view.own.createThread({ interface: "web", parent: s.parent.id, child: true }); s.children.adopt(s.user.id, "general", t.id, s.parent.id, undefined); return t.id; };
+    const running = add(), queued = add();
+    s.busy.add(running);
+    // As `start` leaves a thread past the limit.
+    s.users.userDb(s.user.id).prepare("UPDATE child_threads SET queued = 1 WHERE thread = ?").run(queued);
+    const queue = (s.children as unknown as { queue: Map<string, object> }).queue;
+    queue.set(`${s.user.id}/general/${queued}`, { task: "Plan the beds.", parent: s.parent.id });
+    expect(await s.children.message(s.parentFrom, s.child.id, "Plant the tulips.")).toBe("queued");
+    await s.children.lock(s.user.id);
+    await s.flush();
+    expect(s.sends).toEqual([]);
+    expect(s.wakes).toEqual([]);
+    expect(queue.size).toBe(0);
+    expect(s.notices).toEqual([
+      expect.stringContaining(`[t:${running}] was stopped`), expect.stringContaining(`[t:${s.child.id}] was stopped`), expect.stringContaining(`[t:${queued}] didn't start before the user locked`),
+    ]);
+    // After unlock the parent can message it.
+    expect(await s.children.message(s.parentFrom, queued, "Plan the beds.")).toBe("started");
+  });
+
   it("wakes on a final report, including a user-started child's turn", async () => {
     const s = await setup();
     await s.children.message(s.from, "parent", "Beds planned.");

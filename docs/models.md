@@ -101,7 +101,11 @@ as OpenRouter, is decreased to the small number that must be available.
   returns it, with a mark. Thus the checkbox can be selected again with the
   ID and the settings of the model intact. Discovery keeps the mark.
 - The models of a shared endpoint are the decision of an administrator, as
-  its other settings are.
+  its other settings are. A model that an administrator switches off stays in
+  the lists of the other users, where the router skips it. Their next edit to
+  such a list, or a save of it as a preset, drops it (`checkList`).
+- `addModel` (a model added by hand) with the ID of a switched-off model
+  switches it on again.
 
 ### Discovery
 
@@ -780,7 +784,9 @@ also keeps what the host measured of it.
   GPU time.
 
 **Uses and speed of each endpoint.** `endpointUses(userId, pools)` counts
-the calls of each endpoint in these rows, in the given pools. The Models
+the calls of each endpoint in these rows, in the given pools. A call counts
+for the endpoint that its model is on now, thus a renamed endpoint keeps its
+calls. If the model is gone, the name of the endpoint in the row decides. The Models
 page sends the counts. Thus the sidebar can rank endpoints and does not
 need the preview of recent calls.
 
@@ -1431,8 +1437,8 @@ anything is sent and continue down the list.
   endpoint ID) for the message marker.
 - `nextImageModel` reads the current task list without a probe. After the
   refused endpoint, it skips the other models of that endpoint, models that
-  are not applicable or not available, and cloud models in restricted
-  threads.
+  are not applicable or not available, cloud models in restricted
+  threads, and, with Free models only on, models that are known to cost money.
 - Resend and Try run the same image executor with a model override for one
   call. Saved task lists do not change.
 
@@ -1916,7 +1922,7 @@ hosts that `workflowHosts` lists:
 
 | Action | What it does |
 |---|---|
-| `workflows` | Lists the workflows across those hosts. |
+| `workflows` | Lists the workflows across those hosts, and under `failed` the hosts that did not answer. |
 | `read_workflow { host, workflow }` | Gives the settings of each node (a link reads "<- node 6", a choice lists its options) and the last ten revisions. |
 | `edit_workflow { host, workflow, changes: [{ node, input, value }] }` | Sets a maximum of 50 settings that a node already has (never a link, thus no node is added or connected again). It saves through the checks of the host as a new revision with the mark `by: "lyrica"`. |
 | `restore_workflow { host, workflow, revision }` | Brings one revision back. |
@@ -2066,9 +2072,9 @@ request.
 
 ### Redirects and checks
 
-- Settings follow redirects. A replacement, a merge or Reset IDs moves them
+- Settings and stars follow redirects. A replacement, a merge or Reset IDs moves them
   to the new ID: shared values immediately, and those of each user when
-  their lists are rewritten. The settings of a removed model are removed.
+  their lists are rewritten. The settings and stars of a removed model are removed.
 - Values are checked (ranges, whole numbers; no stop strings clears them).
 - Settings of offerings that no longer exist are pruned each night.
 
@@ -2439,6 +2445,8 @@ it bundles). Claude Code runs with:
 - none of its own tools (`tools: []`)
 - `strictMcpConfig`
 - no setting sources
+- its settings on stdin (`settingsDelivery: "initialize"`), since other
+  accounts of the machine can read a command line
 - no auto memory
 - no CLAUDE.md or AGENTS.md
 - the `claude_code` system prompt preset, with the prompt of Lyrica
@@ -2511,7 +2519,8 @@ Sign-in (`POST …/plans/sign-in` with `plan: "claude"`) runs
 - **Sign out** and the removal of the plan also run `claude auth logout`
   there. Where Claude Code can't start, lyricad deletes its credential file
   instead. Both answer `409` while the home isn't mounted; a plan that is
-  signed out already can still be removed.
+  signed out already can still be removed. All Claude plans of a user share
+  that sign-in, so each of them then shows as signed out.
 - A settings file contains a Claude plan as signed out.
 - `GET …/plans/claude` says if Claude Code runs on this server
   (`installed`). A plan where it does not shows `notInstalled`.
@@ -2522,7 +2531,8 @@ Sign-in (`POST …/plans/sign-in` with `plan: "claude"`) runs
   its chain, never gets it (`isRestricted`), as with each cloud endpoint.
 - **The program.** The program is the Claude Code that the Agent SDK
   bundles, from the `node_modules` of lyricad, unless `LYRICA_CLAUDE_CODE`
-  names a different one. The NixOS module sets it to `claudeCodePackage`,
+  names a different one, which must be 2.1.327 or newer (an older one stops at
+  start with an unknown-option error). The NixOS module sets it to `claudeCodePackage`,
   because the bundled copy is linked for other Linux systems. By default
   that is the same copy, linked for NixOS (`nix/claude-code.nix`, which
   reads its version from `package-lock.json`). Thus an update of the Agent

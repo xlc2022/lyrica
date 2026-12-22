@@ -1,4 +1,5 @@
 import type { Topic } from "@lyrica/core";
+import { wholeWord } from "./whole-word.ts";
 
 /** Most topics loaded for one turn. */
 export const MAX_TOPICS = 3;
@@ -21,8 +22,7 @@ export function scoreTopic(topic: Topic, text: string): number {
 }
 
 function triggerRegex(trigger: string): RegExp {
-  const escaped = trigger.toLowerCase().replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace(/\s+/g, "\\s+");
-  return new RegExp(`\\b${escaped}(?:s|es)?\\b`, "i");
+  return new RegExp(wholeWord(trigger, (escaped) => `${escaped.replace(/\s+/g, "\\s+")}(?:s|es)?`), "iu");
 }
 
 /**

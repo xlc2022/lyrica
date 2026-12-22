@@ -11,6 +11,7 @@ import { createLyricaExtension, type ThreadContext } from "./index.ts";
 import { hiddenBy, localOnlyWords, nearCopy } from "./memory.ts";
 import { saveLine } from "./tools.ts";
 import { openThreadSession } from "./session.ts";
+import { wholeWord } from "./whole-word.ts";
 export type { SleepMode } from "@lyrica/core";
 
 // Sleep (docs/sleep.md): tidy → dream → wake, each an agentic Pi session in a
@@ -256,6 +257,7 @@ export class Sleep {
     state.done = new Promise<void>((r) => (finish = r));
     this.running.set(userId, state);
     const view = this.o.memory.openThreadView(userId, pool);
+    let live: string | undefined;
     try {
       this.flushSkips(view, userId, pool);
       // History keeps 90 days of runs, and what resuming, the watermark and Undo still need (docs/sleep.md, "History").
@@ -287,7 +289,7 @@ export class Sleep {
       if (await this.probe(userId, pool, plan.phases)) return skip("endpoint-down");
 
       const runId = plan.resume?.id ?? view.own.startSleepRun(reason, plan.until, begun);
-      this.active.add(runId);
+      this.active.add(live = runId);
       const phases: SleepRun["phases"] = { ...(plan.resume?.phases ?? {}) };
       // Tidy's scopes are recorded as each finishes, so a run stopped part way doesn't tidy them again (plan).
       const scopes: Record<string, string> = { ...plan.tidied };
@@ -320,9 +322,10 @@ export class Sleep {
       view.own.updateSleepRun(runId, { status, finished: true });
       this.log(`sleep ${pool}: ${status} in ${Math.round((Date.now() - started) / 1000)} s`);
       this.emit({ type: "finished", userId, pool, runId, status });
-      this.active.delete(runId);
       return view.own.getSleepRun(runId)!;
     } finally {
+      // Also after a storage error, or every later night would find this run still going.
+      if (live) this.active.delete(live);
       view.close();
       this.running.delete(userId);
       finish();
@@ -349,7 +352,7 @@ export class Sleep {
   }
 
   /**
-   * When a user's key comes back: a pool whose last run began before `since`
+   * When a user's key comes back: a pool whose last run ended before `since`
    * (its last sleep time) missed that night, unrecorded if lyricad restarted
    * meanwhile. The miss is recorded as a no-key skip and the pool sleeps now.
    * Resolves once those runs end.
@@ -362,8 +365,9 @@ export class Sleep {
       const view = this.o.memory.openThreadView(userId, pool);
       let missed: boolean;
       try {
-        const last = view.own.listSleepRuns(1)[0];
-        missed = !!last && last.startedAt < since;
+        // By when each ended: a run resumed on a later night keeps the time it first began.
+        const last = view.own.listSleepRuns(20);
+        missed = !!last.length && last.every((r) => (r.finishedAt ?? r.startedAt) < since);
       } finally {
         view.close();
       }
@@ -590,8 +594,7 @@ interface SleepTools {
 export function asUserToken(text: string, name: string): string {
   const n = name.trim();
   if (n.length < 2) return text;
-  const esc = n.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  return text.replace(new RegExp(`(?<![\\w{])${esc}(?![\\w}])`, "g"), "{user}");
+  return text.replace(new RegExp(`(?<!\\{)${wholeWord(n)}(?!\\})`, "gu"), "{user}");
 }
 
 

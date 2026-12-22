@@ -56,7 +56,8 @@ function shared(a: string, b: string): number {
  * Files already on the host are left out.
  */
 export function filesFor(listing: HubListing, named: string[], companions = true): string[] {
-  const usable = listing.files.filter((f) => f.allowed && !f.present);
+  const allowed = listing.files.filter((f) => f.allowed);
+  const usable = allowed.filter((f) => !f.present);
   const out = new Set<string>();
   for (const name of named) {
     const prefix = SHARD.test(name) ? name.replace(SHARD, "") : null;
@@ -64,12 +65,13 @@ export function filesFor(listing: HubListing, named: string[], companions = true
   }
   const models = [...out].filter((p) => p.toLowerCase().endsWith(".gguf") && !companionKind(p));
   if (companions && models.length) {
-    const vision = usable.filter((f) => companionKind(f.path) === "vision");
+    // The best is picked first and left out if it is there, so another isn't fetched beside it.
+    const vision = allowed.filter((f) => companionKind(f.path) === "vision");
     const projector = vision.find((f) => /bf16|f16/i.test(f.path)) ?? vision[0];
-    if (projector) out.add(projector.path);
+    if (projector && !projector.present) out.add(projector.path);
     for (const m of models) {
-      const draft = usable.filter((f) => companionKind(f.path) === "mtp").sort((a, b) => shared(stem(b.path), stem(m)) - shared(stem(a.path), stem(m)))[0];
-      if (draft) out.add(draft.path);
+      const draft = allowed.filter((f) => companionKind(f.path) === "mtp").sort((a, b) => shared(stem(b.path), stem(m)) - shared(stem(a.path), stem(m)))[0];
+      if (draft && !draft.present) out.add(draft.path);
     }
   }
   return [...out];

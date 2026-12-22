@@ -287,8 +287,10 @@ CREATE TABLE IF NOT EXISTS file_origins (
 CREATE INDEX IF NOT EXISTS file_origins_thread ON file_origins (thread);
 `;
 
-/** Everything under `path`, as a LIKE pattern (with ESCAPE '\\'). */
-const under = (path: string) => `${path.replace(/[\\%_]/g, "\\$&")}/%`;
+/** A `file_origins` row at a path or under it, the path given three times. Not LIKE, which takes `docs/` for `Docs/`. */
+const AT_OR_UNDER = "(path = ? OR substr(path, 1, length(?) + 1) = ? || '/')";
+/** The settings kept for one thread beside its `thread_workspaces` row, each as `workspace.<name>.<thread>`. */
+const THREAD_SETTINGS = ["uploads", "pagereader", "mullvad", "ownmode", "threadWork", "readOnlyRepos", "narrowed"];
 
 /** Machines the agent can work on, with the key it signs in with. */
 export const MACHINES_SCHEMA = `
@@ -909,22 +911,21 @@ export class WorkspaceSettings {
 
   /** A file or folder moved within `folder`'s folder: its records, and those of everything under it, move with it. */
   moveOrigins(folder: string, from: string, to: string): void {
-    this.db.prepare("DELETE FROM file_origins WHERE folder = ? AND (path = ? OR path LIKE ? ESCAPE '\\')").run(folder, to, under(to));
-    this.db.prepare("UPDATE file_origins SET path = ? || substr(path, ?) WHERE folder = ? AND (path = ? OR path LIKE ? ESCAPE '\\')")
-      .run(to, from.length + 1, folder, from, under(from));
+    this.dropOrigins(folder, [to]);
+    // SQLite's own length: it counts an emoji as one character, JavaScript as two.
+    this.db.prepare(`UPDATE file_origins SET path = ? || substr(path, length(?) + 1) WHERE folder = ? AND ${AT_OR_UNDER}`).run(to, from, folder, from, from, from);
   }
 
   /** Files or folders gone from `folder`'s folder: their records and those of everything under them. */
   dropOrigins(folder: string, paths: string[]): void {
-    const drop = this.db.prepare("DELETE FROM file_origins WHERE folder = ? AND (path = ? OR path LIKE ? ESCAPE '\\')");
-    for (const path of paths) drop.run(folder, path, under(path));
+    const drop = this.db.prepare(`DELETE FROM file_origins WHERE folder = ? AND ${AT_OR_UNDER}`);
+    for (const path of paths) drop.run(folder, path, path, path);
   }
 
   /** A whole listing of `dir` in `folder`'s folder: records of what it no longer holds go (the agent's command may have deleted it). */
   pruneOrigins(folder: string, dir: string, present: string[]): void {
     const prefix = dir ? `${dir}/` : "";
-    const rows = this.db.prepare("SELECT path FROM file_origins WHERE folder = ? AND path LIKE ? ESCAPE '\\'")
-      .all(folder, prefix ? under(dir) : "%") as { path: string }[];
+    const rows = this.db.prepare("SELECT path FROM file_origins WHERE folder = ? AND substr(path, 1, length(?)) = ?").all(folder, prefix, prefix) as { path: string }[];
     const here = new Set(present);
     const gone = new Set<string>();
     for (const { path } of rows) {
@@ -942,27 +943,35 @@ export class WorkspaceSettings {
     for (const id of folders) byFolder.run(id);
   }
 
+  private dropThreadSettings(threads: string[]): void {
+    const drop = this.db.prepare("DELETE FROM settings WHERE key = ?");
+    for (const id of threads) for (const name of THREAD_SETTINGS) drop.run(`workspace.${name}.${id}`);
+  }
+
   /** Forgotten threads: their settings (grants, machines, allowed commands, a held approval) and the Files panel's notes for them. */
   forgetThreads(threads: string[]): void {
     const t = JSON.stringify(threads);
     this.db.prepare("DELETE FROM thread_workspaces WHERE thread_id IN (SELECT value FROM json_each(?))").run(t);
     this.db.prepare("DELETE FROM panel_files WHERE thread_id IN (SELECT value FROM json_each(?))").run(t);
-    this.db.prepare("DELETE FROM settings WHERE key IN (SELECT 'workspace.' || k.value || '.' || t.value FROM json_each(?) t, json_each('[\"uploads\",\"pagereader\",\"mullvad\",\"ownmode\"]') k)").run(t);
+    this.dropThreadSettings(threads);
   }
 
   /**
-   * The nightly sweep: settings and Files panel notes of threads that no longer exist, as forgetThreads. Returns how
+   * The nightly sweep: settings and Files panel notes of threads that no longer exist, as forgetThreads (its worktree
+   * record and what it was started with too, which forgetting a thread once left). Returns how
    * many rows went. `threads` lists the threads after the rows are read: a thread is made before its settings, so one
    * made meanwhile is in the list and keeps them (a child that lost its narrowed settings would get the defaults).
    */
   sweepThreads(threads: () => (thread: string) => boolean): number {
-    const rows = this.db.prepare("SELECT thread_id AS id FROM thread_workspaces UNION SELECT DISTINCT thread_id FROM panel_files").all() as { id: string }[];
+    const rows = this.db.prepare(`SELECT thread_id AS id FROM thread_workspaces UNION SELECT DISTINCT thread_id FROM panel_files
+      UNION SELECT substr(s.key, length(k.value) + 1) FROM settings s, json_each(?) k WHERE substr(s.key, 1, length(k.value)) = k.value`)
+      .all(JSON.stringify(["threadWork", "readOnlyRepos", "narrowed"].map((name) => `workspace.${name}.`))) as { id: string }[];
     if (!rows.length) return 0;
     const exists = threads();
     const gone = rows.map((r) => r.id).filter((id) => !exists(id));
     if (!gone.length) return 0;
     const t = JSON.stringify(gone);
-    this.db.prepare("DELETE FROM settings WHERE key IN (SELECT 'workspace.' || k.value || '.' || t.value FROM json_each(?) t, json_each('[\"uploads\",\"pagereader\",\"mullvad\",\"ownmode\"]') k)").run(t);
+    this.dropThreadSettings(gone);
     return Number(this.db.prepare("DELETE FROM thread_workspaces WHERE thread_id IN (SELECT value FROM json_each(?))").run(t).changes)
       + Number(this.db.prepare("DELETE FROM panel_files WHERE thread_id IN (SELECT value FROM json_each(?))").run(t).changes);
   }
@@ -1058,8 +1067,10 @@ export class WorkspaceSettings {
     if (next.kind === "proxmox") next.root = null;
     if (!MACHINE_LIMITS.includes(next.limit)) throw new Error(`unknown mode limit: ${next.limit}`);
     if (!next.host || !Number.isInteger(next.port) || next.port < 1 || next.port > 65535 || !next.username) throw new Error("the address looks like account@host or account@host:port");
-    this.db.prepare("UPDATE machines SET host = ?, port = ?, username = ?, root = ?, mode_limit = ? WHERE name = ?")
-      .run(next.host, next.port, next.username, next.root === null ? null : cleanPath(next.root), next.limit, name);
+    // Another host may be off the user's network where this one was not, or was confirmed: it is asked about at its next connection.
+    const offNetwork = next.offNetwork && next.host === this.need(name).host;
+    this.db.prepare("UPDATE machines SET host = ?, port = ?, username = ?, root = ?, mode_limit = ?, off_network = ? WHERE name = ?")
+      .run(next.host, next.port, next.username, next.root === null ? null : cleanPath(next.root), next.limit, offNetwork ? 1 : 0, name);
     return this.need(name);
   }
 

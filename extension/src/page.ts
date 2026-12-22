@@ -3,6 +3,7 @@ import type { ToolDefinition } from "@earendil-works/pi-coding-agent";
 import { StringEnum } from "./string-enum.ts";
 import { ARTIFACT_LIMIT, artifactKind, buildReactPage, reactLibraries, bundlePage, checkPage, decodePng, describeCheck, maskSecrets, pixelStats, PREVIEW_SCRIPT, type PreviewOutput } from "@lyrica/core";
 import { posix } from "node:path";
+import { pathToFileURL } from "node:url";
 import { Type, type Static } from "typebox";
 import { ORDERED, recording, type ThreadArtifact, type ThreadTools } from "./workspace.ts";
 
@@ -106,7 +107,7 @@ export function pageTool(tools: ThreadTools, check: (id: string, input: Record<s
       await box.ops().read.access(file);
       const [w, h, wait] = [p.width ?? 1280, p.height ?? 800, p.wait ?? 1000];
       const query = p.query?.replace(/^\?/, "");
-      const url = `file://${encodeURI(file)}${query ? `?${query}` : ""}`;
+      const url = `${pathToFileURL(file).href}${query ? `?${query}` : ""}`;
       const r = await box.run(["node", "-e", PREVIEW_SCRIPT, url, String(w), String(h), String(wait), String(LOAD_MS)], { signal, timeoutMs: LOAD_MS + wait + 30_000 });
       const line = maskSecrets(r.stdout, target.secrets?.() ?? []).toString("utf8").trim().split("\n").pop() ?? "";
       let o: PreviewOutput;

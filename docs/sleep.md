@@ -251,7 +251,8 @@ records how it was (`sleep_runs.undo`). An undo puts each back:
   with no new revision. The revisions of the night go.
 - A line or a page that the night made goes without a tombstone. Nothing
   was forgotten deliberately, and the next sleep can write it again.
-- A line that the night merged away comes back, with its history.
+- A line that the night merged away, or a page that it emptied, comes back
+  with its history.
 - The journal entries of the night go. That is not a deletion by the
   user, so the night before it stays undoable.
 - The lines of a page whose title is put back are searched under that
@@ -414,7 +415,7 @@ they saved credentials.
 - The pool cannot be written without the key. Thus that skip is recorded
   after the key is back.
 - The key comes back at a login, or with saved credentials at start. A pool
-  whose last run started before its last sleep time missed that night. The
+  whose last run ended before its last sleep time missed that night. The
   miss is recorded as a `no-key` skip, also when a restart lost it, and the
   pool sleeps then (`Sleep.catchUp`).
 - A pool that never slept is not caught up.

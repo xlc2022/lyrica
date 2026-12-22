@@ -192,12 +192,12 @@ export class CommandOutputs {
       startedAt: o.startedAt, endedAt: o.endedAt ?? null, state: o.state, exitCode: o.exitCode ?? null, reason: o.reason ?? null,
       bytes: o.bytes, dropped: o.dropped, output,
     });
-    const rows = this.db.prepare("SELECT id, length(output) AS size FROM command_outputs WHERE thread = ? ORDER BY started_at DESC").all(thread) as { id: string; size: number }[];
+    const rows = this.db.prepare("SELECT id, length(output) AS size, bytes, dropped FROM command_outputs WHERE thread = ? ORDER BY started_at DESC").all(thread) as { id: string; size: number; bytes: number; dropped: number }[];
     let total = 0;
     for (const r of rows) {
       total += r.size;
-      if (total > this.threadBytes && r.id !== o.id && r.size) {
-        this.db.prepare("UPDATE command_outputs SET output = ?, dropped = bytes WHERE thread = ? AND id = ?").run(Buffer.from(cutMarker(r.size)), thread, r.id);
+      if (total > this.threadBytes && r.id !== o.id && r.dropped < r.bytes) {
+        this.db.prepare("UPDATE command_outputs SET output = ?, dropped = bytes WHERE thread = ? AND id = ?").run(Buffer.from(cutMarker(r.bytes)), thread, r.id);
       }
     }
   }

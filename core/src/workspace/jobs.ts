@@ -366,6 +366,8 @@ export class Jobs {
   }
 
   private keep(job: Job, raw: Buffer): void {
+    // Its masker is wiped once it ends, and its output is saved: what still comes in belongs to neither.
+    if (job.state !== "running") return;
     const data = job.masker ? job.masker.push(raw) : raw;
     if (!data.length) return;
     const at = job.kept.bytes;

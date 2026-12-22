@@ -204,8 +204,12 @@ name/id and error class; stderr is discarded.
   so every session of theirs ends, and `Me.warning` tells them who set it
   and when, until they change it in Settings → Password.
 - **Lock** (`POST /api/u/:userId/lock`) at once removes the user from every
-  session, stops their subagent runs and sleep (which record how they ended), drops
-  their key, then stops their threads and unmounts their home. Event
+  session, stops their subagent runs, sleep and threads (which record how they
+  ended, and the messages still waiting), then drops their key and unmounts
+  their home. The key waits at most five seconds (`LOCK_WAIT_MS`): work that hasn't
+  stopped by then ends without it, and the log names a thread whose waiting
+  messages weren't stored. A login
+  meanwhile waits for the lock to end. Event
   streams check the session with every event and every few seconds, so
   logout and Lock end them.
 - Login, unlock, password changes, linking, and saving or changing the
@@ -276,7 +280,9 @@ Each active thread is one Pi session from `openThreadSession`, with
   offline) answers 409 and nothing changes. Removing the last held input
   ends its model wait, unless a marked message or wake is still held.
   **Stop** aborts the turn,
-  denies waiting permission requests and drops the person's queue. Pressed
+  denies waiting permission requests and drops the person's queue; a stop
+  that isn't the person's (`threads stop`, Pause, Lock)
+  keeps those messages in the stored thread instead. Pressed
   before the first model request (the session opening, recall running), it
   lets no request go, and the message stays in the stored thread. A marked
   or steered message the turn didn't take, because it was stopped or failed, the
@@ -508,7 +514,8 @@ Each active thread is one Pi session from `openThreadSession`, with
   for the calling thread, in its pool, so it is as encrypted as the thread
   and survives a restart; a thread has at most 3 waiting, and wake-ups
   and routines share a cap of 24 fires per thread in a rolling day. At the
-  cap, pending wake-ups wait and new ones are refused. CI and review wakes
+  cap, pending wake-ups wait and new ones are refused; the resume after a
+  plan's usage limit fires anyway. CI and review wakes
   (`source` `forge`) have their own cap, `FORGE_WAKES_PER_DAY` (48), and
   agent cancellation leaves them. At unlock `lyricad`
   loads the due times (never the notes) into
@@ -1482,7 +1489,7 @@ with no spoken words (a tool result) is marked skipped without a call, and
 so is one the model refuses (after the batch is retried one item at a
 time), so one bad item doesn't hold up the pool. The cloud boundary holds
 in the background as in a turn: when the general pool's model is on a cloud
-endpoint (`embeddingModel(ctx).local` is false), the entries of the
+endpoint (`indexModel(…).local` is false), the entries of the
 user's local-only threads (`models.localOnlyThreads`), the lines citing
 them and every line of a local-only project are left out of `unembedded` until the list resolves to a local model. A pool with nothing
 to do, no model, or a model that can't be reached rests a minute. Nothing
@@ -1915,8 +1922,8 @@ Plain-HTTP listeners stay HTTP/1.1.
   name, and with `tailscale serve` already reset that name stops answering
   until **Tailnet name** is turned off and on again. Caddy's name is checked
   as usual; the ts.net name isn't waited for, and the status says once it
-  answers. Leaving the tailnet turns it off and reloads Caddy with only its
-  own name.
+  answers. Leaving the tailnet, also for another one, turns it off and
+  reloads Caddy with only its own name.
   Caddy's units run it with `GODEBUG=multipathtcp=0`: it listens with plain
   TCP, not Multipath TCP, which Go turns on by default and which the Linux
   kernel bug CVE-2026-98432 was shown to reach for remote root. A patched

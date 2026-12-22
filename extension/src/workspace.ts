@@ -299,7 +299,7 @@ export function sshRefusal(machine: string, fromItself: boolean): string {
     : `Not run: the sandbox can't reach ${machine}: it has no key or address for your machines. ${how} After a reboot, start it there with background: true and it waits until ${machine} answers.`;
 }
 
-const shown = (tool: string, input: Record<string, unknown>, machine: string | undefined, cwd: string | undefined) =>
+const shown = (tool: string, input: Record<string, unknown>, machine: string | undefined, cwd?: string) =>
   JSON.stringify([tool, machine ?? null, cwd ?? null, tool === "bash" || tool === "proxmox" ? suspectKey(tool, input) : tool === "page" ? [input.action, input.path, input.out] : tool === "copy" ? [input.path, input.keep === true] : input.path]);
 
 /**
@@ -388,12 +388,14 @@ export function createWorkspaceExtension(tools: ThreadTools): ExtensionFactory {
       ...(tools.addRepository && !tools.gitAccounts?.().length ? ["add_repository"] : [])];
     const gate = (ctx: ExtensionContext) => setToolsOff(pi, ctx, "workspace", off());
     /** What each approved call was approved for, by tool call. */
-    const approved = new Map<string, string>();
+    const approved = new Map<string, { call: string; cwd?: string }>();
     /** Throws if a call isn't what was approved for it. */
     const bound = (id: string, tool: string, input: Record<string, unknown>, machine?: string, cwd?: string) => {
       const asked = approved.get(id);
       approved.delete(id);
-      if (asked !== undefined && asked !== shown(tool, input, machine, cwd)) throw new Error("This isn't what was approved, so it didn't run.");
+      if (!asked) return;
+      // A machine that was away when it asked, or is now, gives no folder to compare.
+      if (asked.call !== shown(tool, input, machine) || (asked.cwd && cwd && asked.cwd !== cwd)) throw new Error("This isn't what was approved, so it didn't run.");
     };
     /** What was saved before each call that throws git work away, by tool call, for its result to say. */
     const saved = new Map<string, SavedWork[]>();
@@ -768,13 +770,15 @@ export function createWorkspaceExtension(tools: ThreadTools): ExtensionFactory {
       if (suspect) request.warning = warning;
       if (firstUse) request.firstUse = true;
       // The person's later yes to this same call, held past an earlier turn, answers it once.
-      const granted = !!tools.takeGrant?.(grantKey(event.toolName, input, request.machine, request.cwd));
+      const key = (cwd?: string) => grantKey(event.toolName, input, request.machine, cwd);
+      // One held while its machine was away was asked without its folder.
+      const granted = !!tools.takeGrant?.(key(request.cwd)) || (!!request.cwd && !!tools.takeGrant?.(key()));
       const answer = granted || (tools.approve ? await tools.approve(request) : await approve(ctx, request));
       if (answer !== true) return refusal(answer);
       if (place) {
         places.add(place);
         const { machine: _, ...rest } = input;
-        approved.set(event.toolCallId, shown(event.toolName, rest, request.machine, request.cwd));
+        approved.set(event.toolCallId, { call: shown(event.toolName, rest, request.machine), ...(request.cwd ? { cwd: request.cwd } : {}) });
       }
       await save();
       return undefined;
@@ -921,7 +925,7 @@ export async function saveBeforeRemove(target: ExecutionTarget, dirs: string[], 
       'w="$(dirname "$g")"',
       '( cd "$w" || exit 0; snap; [ -n "$r" ] || [ -n "$(git rev-list -n1 --branches --not --remotes 2>/dev/null)" ] || exit 0',
       `mkdir -p ${quote(bundles)}`,
-      `f=${quote(bundles)}"/$(basename "$w")-$(date -u +%Y%m%dT%H%M%SZ).bundle"`,
+      `f=${quote(bundles)}"/$(basename "$w")-$(date -u +%Y%m%dT%H%M%SZ)-$(printf %s "$w" | cksum | cut -d" " -f1).bundle"`,
       'git bundle create -q "$f" ${r:+"$r"} --branches --not --remotes >/dev/null 2>&1 && echo "BUNDLE:$w:$f" )',
     ].join("; ");
     const out = await runSave(target, `snap() { ${SNAPSHOT}; }; [ -d ${quote(dir)} ] || exit 0; find ${quote(dir)} -maxdepth 3 -name .git -prune 2>/dev/null | while IFS= read -r g; do ${one}; done`);

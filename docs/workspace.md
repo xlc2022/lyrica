@@ -265,7 +265,7 @@ existed before became general machines at Ask.
   `qm destroy` and `pct destroy`; and on a Proxmox machine the `stop` and
   `reboot` actions (`PROXMOX_SUSPECT`). Wrappers such as `sudo`, `env`, `nice`,
   `timeout` and the dynamic loader run by hand (`ld-linux-x86-64.so.2
-  --library-path …`, `LOADER`) (with their flag values), a program's path,
+  --library-path …`, `LOADER`) (with their flag values, and `chroot`'s folder), a program's path,
   git's own `-C` and `-c`, and a shell's `-c` line (`bash -c '…'`, also with
   `-c` in a group or after other options: `bash -ec`, `sh -xc`, `bash -o
   pipefail -c`, and after an option it doesn't know, `zsh --emulate sh -c`;
@@ -373,6 +373,11 @@ existed before became general machines at Ask.
   - The helper sends the server's host key to `lyricad`, which decides.
     Strict key exchange is required (OpenSSH 9.6, or a distribution's
     Terrapin fix, has it).
+  - A command goes to the account's login shell as `exec /bin/sh -c '…'`
+    (`viaSh`), so an account whose shell is fish or csh works too.
+  - A connection that gets no answer for two minutes (the machine sleeps or
+    lost its network) is ended: what waits on it fails, and the next call
+    connects afresh.
   - The helper exits when its stdin closes, so it never outlives `lyricad`.
     If it can't start, or the network self-test has refused networked
     sandboxes, the call fails; there is no client in `lyricad` to fall back
@@ -1361,7 +1366,7 @@ The `image` tool creates, edits and upscales through the thread's model router, 
 It names inputs by workspace path: uploads, earlier results or granted files.
 Reject, pick and clear_rejected sort the agent's attempts (below, "Rejected attempts").
 Create, edit, upscale and upscale_video take an optional `model` when the user names one: it is tried first, then the
-usual list. A name that matches nothing stops the call before anything runs, listing the models that can,
+usual list. The actions that make a clip refuse it, since the Videos list picks their model. A name that matches nothing stops the call before anything runs, listing the models that can,
 and the result says when a model was passed over. The guidance tells the
 agent to pass that on.
 Every action that makes or upscales also takes an optional `host` when the user names one ("on Mystria"): a recipe
@@ -1705,7 +1710,8 @@ background, so it doesn't hold the turn (`core/src/workspace/jobs.ts`).
   `--die-with-parent`, and an SSH job's helper exits with `lyricad`. An
   update's drain doesn't wait for jobs, so an update stops a running one.
   On a machine a command runs in its own session (`groupRun` in
-  `core/src/workspace/ssh.ts`: `setsid` in the account's shell, its process
+  `core/src/workspace/ssh.ts`: `setsid` in the account's shell, or `sh` where
+  that is fish or csh, its process
   group's id kept in a file under `$TMPDIR` or `/tmp` while it runs), so
   stopping one, or its time limit, sends SSH's KILL signal, closes the
   channel and then kills that whole process group: what it started goes
@@ -2045,7 +2051,7 @@ The **Web search** switch enables two tools (`extension/src/web.ts`,
   The sweep removes it with the thread. The
   browser holds one of the thread's four background slots (`jobs` lists
   it as the browse tool's browser, and `jobs stop` ends it), closes after
-  10 minutes unused, and is killed if its start or one action takes over 90 seconds.
+  10 minutes unused with no download going, and is killed if its start or one action takes over 90 seconds.
   Every action answers with the page as text, each link, button and
   field under a number the agent can act on. **Sending a form asks first, in every
   mode**: the driver reads from the page whether a click or Enter would
@@ -2210,7 +2216,8 @@ come from the user's Git accounts (DESIGN.md, "Updates and self-editing").
   unless it is an unnarrowed writer) or fetches
   it, in the sandbox with that run's credential. A new clone is made beside its
   folder and moved into place once it is whole (`CLONE_SCRIPT`), so one cut
-  short is started again next turn. A clone that fails is a
+  short is started again next turn. So is one from before that, a `.git`
+  alone with no branch and no index. A clone that fails is a
   line in the turn's `<workspace-notes>` message, not an error, in git's last words except
   a redirect loop, which says the host kept redirecting git. A clone stays when its
   repository leaves the thread, since it may hold unpushed work; it goes
@@ -2403,7 +2410,7 @@ come from the user's Git accounts (DESIGN.md, "Updates and self-editing").
   counts as failed). Before an `rm -r` (`removedFolders`, after any
   `cd`), each git checkout in a deleted folder, or up to two levels down,
   with uncommitted work or commits on no remote goes to a bundle in
-  `/workspace/.lyrica-saved/<name>-<time>.bundle`, outside it: the saved
+  `/workspace/.lyrica-saved/<name>-<time>-<checksum of its path>.bundle`, outside it: the saved
   work and the local branches, less what a remote has (`saveBeforeRemove`).
   Deleting the folder that holds `.lyrica-saved` itself (`rm -r
   /workspace`) saves nothing, since the bundles would go too. The
@@ -2785,8 +2792,8 @@ the line (below), but not other programs the agent runs.
 
 `rules.ts` uses `simpleCommands` from `machines.ts`: chains, pipes,
 substitutions, subshells, shell `-c` lines (wherever `-c` stands among the
-shell's options, and fish's `-C` lines, as `shellLines` reads them) and find's `-exec`, `-execdir`
-and `-ok` commands are checked. One scan (`scan`) reads the line as bash
+shell's options, and fish's `-C` lines, as `shellLines` reads them) and find's `-exec`, `-execdir`, `-ok`
+and `-okdir` commands are checked. One scan (`scan`) reads the line as bash
 does: quotes and backslashes inside words are
 removed (inside single quotes a backslash is a character), a backslash at the
 end of a line joins it to the next, and a substitution ends at its own `)`,
@@ -3097,16 +3104,18 @@ script, PNG decoder or bundler:
   screenshot, the preview fails with the end of what Chromium printed.
 - `bundle` makes one self-contained file (`<name>.single.html` beside the
   page, or `out`): classic scripts are inlined as they are (one with `defer`
-  at the end of the body, since only a script with a `src` waits), module scripts
+  at the end of the body, since only a script with a `src` waits, or, after a
+  module script, as a module that adds it, so it keeps its turn), module scripts
   are bundled with their imports by esbuild (minified), stylesheets with
-  their `@import`s and `url()`s, and images and media as data URLs. Bare
+  their `@import`s and `url()`s, and images (`srcset` too) and media as data URLs.
+  Comments stay as they are. Bare
   names resolve through the page's import map, then the offline libraries.
   Every file is read through the sandbox's `read`, so a page can't pull in
   a file outside the thread's folders and `/opt/libs`. It writes like
   `write`: it asks where `write` asks, is held by the same-file check, and
   can be undone with its turn.
 - `check` lists what a page would still load: http(s) addresses in `src`,
-  `href` (not links), `url()`, `@import` and imports; network calls such as
+  `srcset`, `href` (not links), `url()`, `@import` and imports; network calls such as
   `fetch` and `WebSocket`; and local files one file can't carry. `bundle`
   ends with the same check.
 

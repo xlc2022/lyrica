@@ -477,6 +477,7 @@ Writers share only the scratch folder of the thread (`/workspace`).
 | `runsPerRequest` | 8 | The subagents that one message to the parent can start, with those that its subagents start included. |
 | `timeoutMs` | 90 minutes | For each period of work, also when the subagent is busy. |
 | `idleMs` | 5 minutes | How long a subagent can go with no sign of work (a streamed token, a tool call or a result). |
+| `readMs` | 30 minutes (`HOST_ANSWER_MS`) | The same until the first token of a request to a local model, which can load the model and read a long prompt first. |
 | `notes` | 3 | Notes in each period of work. |
 | `foregroundMs` | 5 minutes | How long a foreground run holds the turn of its parent. |
 
@@ -493,9 +494,9 @@ Writers share only the scratch folder of the thread (`/workspace`).
 - **Idle time.** A pending approval, or a tool call that still runs (a
   build that prints nothing), does not count as idle. The timeout of the
   tool and `timeoutMs` bound those.
-- **Waits for a slot.** Neither `timeoutMs` nor `idleMs` counts the time of
-  a wait for a slot.
-- **Over a limit.** A subagent that exceeds one of the two is stopped, with
+- **Waits for a slot.** None of `timeoutMs`, `idleMs` and `readMs` counts
+  the time of a wait for a slot.
+- **Over a limit.** A subagent that exceeds one of them is stopped, with
   the cause in its result.
 
 **The journal.** The journal gets one line when a subagent starts (run,
@@ -825,7 +826,8 @@ contracts.md).
 
 `stop({ id })` stops one of the children of the thread (in a project chat,
 one of its threads) as Pause does: the turn in progress is aborted and the
-child is idle. The threads of a project cannot stop each other.
+child is idle. A message of the user that waits there stays in the thread,
+without an answer. The threads of a project cannot stop each other.
 
 #### `ask`
 
@@ -1008,7 +1010,8 @@ the mark `[Routine, <schedule in words>]` and its note.
 
 **The daily ledger.** Wake-ups and routines share the daily ledger, which
 holds no text. At 24 fires for each source thread in a rolling day, a
-routine moves on and a wake-up waits.
+routine moves on and a wake-up waits. The resume after a plan limit does
+not wait.
 
 Last-run tracking is in memory and is cleared on Lock or restart. This
 extends the existing tool, and serves principles 1 and 8.
@@ -1215,7 +1218,8 @@ text.
   and its parent gets a note that names it.
 - Lock stops the children that work first, and tells their parents in the
   same manner. A parent in a turn is stopped before the note. Thus the note
-  is stored.
+  is stored. A thread that is queued or waits for a slot does not start
+  into the lock. Its task leaves memory, and its parent gets a note.
 - Each update has its own ID. Thus two identical updates both show.
 - When a person opens the messages of a child, its updates become seen.
 

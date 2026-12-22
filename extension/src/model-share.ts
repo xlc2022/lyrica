@@ -122,6 +122,8 @@ export function shareModel(scope: object, key: string, need: number, window: num
         // Its slot stays its own a while, unless someone has waited too long already.
         const head = s.queue[0];
         if (keep && holder && slots && !(head && Date.now() - head.since >= MAX_PASSED_MS)) {
+          // Another of its calls (a title beside a reply) may have kept a slot already: this one takes its place.
+          unkeep(s, holder);
           const timer = setTimeout(() => { unkeep(s, holder); next(shares, key, s); }, KEEP_WARM_MS);
           timer.unref?.();
           s.kept.set(holder, { need, timer, ...(slot !== undefined ? { slot } : {}) });

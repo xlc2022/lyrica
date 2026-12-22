@@ -480,7 +480,7 @@ class Models {                                              // new Models(keyrin
   editPreset(userId, id, { name }): Preset / removePreset(userId, id)   // built-ins can't be renamed or removed
   savePreset(userId, id, column) / useColumnPreset(userId, column, id)   // Save to, and following a preset
   column(userId, column): ColumnState / setColumnTask(userId, column, task, value?: Entry | ModelRef)   // editing a followed column makes it Custom
-  setThreadModel(userId, pool, threadId, task, list?: ModelRef[] | ModelRef) / checkThreadList(ctx, task, list): ModelRef[]
+  setThreadModel(userId, pool, threadId, task, list?: ModelRef[] | ModelRef) / checkThreadList(ctx, task, list, stored?): ModelRef[]
   setThreadPreset(userId, pool, threadId, preset: string | null) / threadPreset(userId, threadId)
   setLocalOnly(userId, pool, threadId, on) / forgetThread(userId, pool, threadId, { wordsStay? }?)   // wordsStay: memory still holds words of it (restsOn), so its local-only switch stays
   callContext(userId, pool, threadId): CallContext
@@ -700,7 +700,8 @@ class Models {                                              // new Models(keyrin
   core except into Pi's credential store (`PlanCredentials`, extension);
   image calls consume the resolved access token inside core/models.
 - **Endpoint display.** `EndpointInfo` adds optional `keyLast4` (only a
-  key longer than four characters, never a plan), `planAccount` (an explicit
+  key longer than four characters, never a plan, and for a shared endpoint
+  only to administrators), `planAccount` (an explicit
   email or account ID supplied by sign-in, not decoded from a token) and
   `cloudCapabilities: ("Text" | "Vision" | "Image")[]` for cloud rows.
   Gone offerings do not count; Image needs a marked image/edit offering,
@@ -725,7 +726,8 @@ class Models {                                              // new Models(keyrin
   that is gone, on a stale or down endpoint, or unfit for the `need`
   (tools, context window, image or edit). `checkThreadList` and
   `setColumnTask` refuse a list the router would refuse, before anything is
-  written.
+  written; a switched-off model the stored list already held is dropped instead,
+  unless that leaves the edited list empty.
 - **Hosts** are called only through `fetchFor`: undici, with a connector that
   checks the pinned key before any byte is sent, no session resumption,
   addresses tried in order. A changed key ends the call with
@@ -853,6 +855,8 @@ Custom roles override built-ins by name.
   project chat), and a run can set `workers` (1 to 8) when the person asked
   for more or fewer at once. A foreground run still working after
   `limits.foregroundMs` carries on in the background.
+  `role`, `tier`, `model` and `fork` beside `tasks` or `chain` are for each step
+  that doesn't give its own; `loop`, `council` and `workflow` refuse a `model`.
   The agent picks a tier; a step's `model` is only one the person or a saved
   workflow named, resolved by `Models.find`, else `matchModel` over
   `Models.textModels(ctx)`; a name that fits no one model fails with the
@@ -998,8 +1002,9 @@ Custom roles override built-ins by name.
   result changes). GitHub snapshots also read
   `/commits/{sha}/check-suites`: a suite not yet completed that has runs
   is a pending check, and a `stale` conclusion reads as cancelled. A
-  refused page (suites included) fails the poll, logged with its HTTP
-  status, and the next poll tries again.
+  401 or 403 for the pull request (or a 404), its checks, statuses or
+  suites ends the watch with one note (`tokenUnreadable`). Any other failed page fails the
+  poll, logged with its HTTP status, and it is tried again after 2 minutes.
   `ForgeWatcher.load` / `drop` enable / disable polling at unlock / Lock;
   the daemon tick calls it unless an update drains. Each poll turns the
   forge's API pages into one snapshot with `githubPullRequest` or
@@ -1706,7 +1711,8 @@ interface ContextMeter { report(): ContextInfo | undefined; contextLines(): stri
   The codes that aren't failures (rg or grep 1, diff 1, test 1, gh pr
   checks 8) clear the result's error.
 - **Test output** (`extension/src/test-output.ts`, threads and subagents):
-  a bash result whose command runs a test suite (vitest, jest, mocha,
+  a bash result whose command runs a test suite (`runsTests`, by the program
+  that runs, never a word among its arguments: vitest, jest, mocha,
   pytest, `playwright test`, `npm test` or `npm run e2e`, `cargo test`,
   `go test`) and is longer than `TRIM_FROM` (120) lines keeps only its
   failure lines, each with the 8 lines after it, and its last 40 lines,
@@ -1795,7 +1801,8 @@ interface ContextMeter { report(): ContextInfo | undefined; contextLines(): stri
     list for that call (docs/models.md, "A model asked for by name"). The
     field's description lists the models on the thread's image lists
     (`Models.imageModels`), and a name that matches none, or a model of exactly that name that can't do
-    the action (`<model> can't <action> here: <reason>.`), fails before any call.
+    the action (`<model> can't <action> here: <reason>.`), fails before any call. Video, animate, motion,
+    edit_video and extend refuse a `model`: the Videos list picks theirs.
     Every action that makes or upscales takes an optional `host`, a host the user named:
     `Models.modelsOnHost` keeps the named models on it (or, with no model named, that host's listed models)
     and tries them first, so a recipe on several hosts runs on the one asked for; a host that matches none, a
@@ -1903,7 +1910,7 @@ interface ContextMeter { report(): ContextInfo | undefined; contextLines(): stri
     or Thai, keeps every result. Requests to SearXNG go at least a second apart
     (`SearchGate`, one for the daemon, in memory), and the same search
     (query, time, category, page) within a minute is answered from its
-    last reply. No results while an engine failed passingly (`timeout`
+    last reply, or waits for the one on its way, which a caller's stop doesn't end for the others. No results while an engine failed passingly (`timeout`
     and the like): it asks once more. An engine SearXNG reports as
     `CAPTCHA`, `too many requests`, `access denied` or `Suspended: …`
     refused and is resting, so no retry; still nothing, it names the
@@ -1931,7 +1938,8 @@ interface ContextMeter { report(): ContextInfo | undefined; contextLines(): stri
     user asks for the live site; `web_search` online without a SearXNG
     address is an error. A hit of a book named
     `wikipedia_<lang>_…` is the page `https://<lang>.wikipedia.org/wiki/<path>`
-    (the ZIM path without its `A/` and `.html`); any other book's hit is
+    (the ZIM path without its `A/` and `.html`), and of one named
+    `wikipedia_en_simple_…` a page of `simple.wikipedia.org`; any other book's hit is
     its `<kiwix>/content/<book>/<path>`. Either side failing is said after
     the other's results; both failing is the error. The books come from
     `GET <kiwix>/catalog/v2/entries` (`kiwixBooks`: id from the
@@ -2123,7 +2131,7 @@ interface ContextMeter { report(): ContextInfo | undefined; contextLines(): stri
     `<home>/browser/<thread>`, mounted at `BROWSER_PROFILE`) and no
     workdir, grants or credentials, holding a job slot of kind `browser`
     (`Jobs.hold`), so Lock, forgetting the thread and `jobs stop` end it;
-    it closes itself after `BROWSE_IDLE_MS` (10 minutes) unused, and a
+    it closes itself after `BROWSE_IDLE_MS` (10 minutes) unused and with no download going, and a
     call that takes over `BROWSE_MS` kills it. The driver takes one JSON
     line per request on stdin and answers one per line: `{ url, title,
     text, notes }`, `{ image }` for a screenshot (JPEG, base64), or
@@ -2387,7 +2395,8 @@ interface ContextMeter { report(): ContextInfo | undefined; contextLines(): stri
   (`Services.children`, limits from `LyricadOptions.threads`), the
   `ThreadsHost` every hosted thread's `threads` tool uses: `user.db`
   `child_threads` (pool, thread, parent, working, unseen; no text). Lock
-  stops working children and tells their parents; at unlock, children a
+  stops working children, drops the tasks of queued ones and tells their
+  parents; at unlock, children a
   restart left working are marked idle, each gets an `INTERRUPTED_NOTICE`
   entry (`appendNotice`, shown as its last reply's error), and their parents
   are told and woken.
@@ -3174,7 +3183,7 @@ sleep.events                       // started, phase, finished: IDs only, never 
   `undoSleepRun` refuses a night that began more than 90 days ago. A
   `no-key` skip is recorded once the key is back, since the pool can't be
   written without it. `Sleep.catchUp(userId, sinceFor)` runs when the key comes
-  back: each pool whose last run began before `sinceFor(pool)` (that pool's
+  back: each pool whose last run ended before `sinceFor(pool)` (that pool's
   last sleep time in the user's zone) records the missed night as a `no-key`
   skip then and sleeps now; a pool in manual mode or with no runs is left alone.
 - `PUT …/sleep/:pool/focus` (`SleepFocusChange { text }`, empty clears)
@@ -3560,7 +3569,7 @@ selfTest(): Promise<string | undefined>   // lyricad calls this at startup
   installed }`. Sign-in is `POST plans/sign-in` with `plan: "claude"`
   (`409` while the home isn't mounted), then `POST plans/sign-in/:id` with
   `{ code }`, which `claude auth login` reads; `POST
-  endpoints/:id/sign-out` signs any plan out (Claude's with `claude auth
+  endpoints/:id/sign-out` signs any plan out (Claude's, with every other Claude plan of the user's, which share the sign-in, with `claude auth
   logout`, or by deleting its credential file where Claude Code can't start), and
   `DELETE` signs it out first (`409` while the home isn't mounted, unless
   it is signed out already). `EndpointChange.plainPrompt`
@@ -3634,7 +3643,7 @@ selfTest(): Promise<string | undefined>   // lyricad calls this at startup
   `dropOrigins`, `pruneOrigins(folder, dir, names)`, `forgetOrigins(threads,
   folders)`, `sweepOrigins(exists)`. `forgetThreads(threads)` and
   `sweepThreads(threads)` drop a gone thread's `thread_workspaces` and
-  `panel_files` rows. `Workspace.madeFiles(t, paths, since?)`
+  `panel_files` rows and the settings kept under its id. `Workspace.madeFiles(t, paths, since?)`
   and `madeDuring(t, since, until, found?)` record explicit writes and estimate command writes,
   respectively. Uploads (`saveUpload`, the panel's) and images have origins too;
   `fileOrigins(t, entries, dir?)` reads them for a listing, and a whole

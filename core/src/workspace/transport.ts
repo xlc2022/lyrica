@@ -323,6 +323,12 @@ export function sandboxedTransport(sandbox: () => HelperSandbox): SshTransport {
   };
 }
 
+/**
+ * `command` for sshd to hand to the account's login shell, whatever it is: run by /bin/sh, since fish and csh can't
+ * read what lyricad sends. A backslash stands outside the quotes, where fish reads it as sh does.
+ */
+export const viaSh = (command: string) => `exec /bin/sh -c '${command.replace(/['\\]/g, (c) => `'\\${c}'`)}'`;
+
 function sessionOf(h: Helper, home: string, closed: (() => void)[]): SshSession {
   const call = async (head: Record<string, unknown>, body?: Buffer): Promise<Frame> => {
     try {
@@ -337,7 +343,7 @@ function sessionOf(h: Helper, home: string, closed: (() => void)[]): SshSession 
     async exec(command, o) {
       // A secret for the command's input travels as the request's body, in memory, and the helper ends the input after it,
       // once every line in `after` has come out (a sudo password waits for sudo's prompt).
-      const run = h.call({ op: "exec", command, ...(o.stdin ? { stdin: true, ...(o.after?.length ? { after: o.after } : {}) } : {}) }, o.stdin, (d) => o.onData(d));
+      const run = h.call({ op: "exec", command: viaSh(command), ...(o.stdin ? { stdin: true, ...(o.after?.length ? { after: o.after } : {}) } : {}) }, o.stdin, (d) => o.onData(d));
       let stopped: Error | undefined;
       let rejectStop: (err: Error) => void = () => {};
       const stopping = new Promise<never>((_, reject) => { rejectStop = reject; });

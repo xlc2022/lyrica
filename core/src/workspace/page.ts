@@ -135,9 +135,59 @@ const LOADS = [
   /\b(?:import|from)\s*(?:\(\s*)?["']((?:https?:)?\/\/[^"']+)["']/g,
 ];
 const CALLS = /\b(fetch\s*\(|new\s+XMLHttpRequest\b|new\s+WebSocket\b|new\s+EventSource\b|new\s+(?:Shared)?Worker\s*\(|importScripts\s*\(|navigator\.sendBeacon\s*\()/g;
-const LOCAL_ATTR = /\s(?:src|href)\s*=\s*["']?(?!data:|blob:|#|javascript:|mailto:|about:|(?:https?:)?\/\/)([^"'\s>]+)/gi;
-/** Each value of `attr` in the tags of `html` (not links). */
-const inTags = (html: string, attr: RegExp) => [...html.matchAll(TAG)].flatMap((t) => [...t[0].matchAll(attr)].map((m) => m[1]!));
+const LOCAL_ATTR = /\s(?:src|href|poster)\s*=\s*["']?(?!data:|blob:|#|javascript:|mailto:|about:|(?:https?:)?\/\/)([^"'\s>]+)/gi;
+/** Each value of `attr` in the tags of `html` (not links); a `srcset`'s addresses are read as if each were a `src`. */
+const inTags = (html: string, attr: RegExp) => [...html.matchAll(TAG)].flatMap((t) => {
+  const srcset = attribute(t[0], "srcset");
+  const tag = srcset ? t[0] + srcsetUrls(srcset.value).map((u) => ` src="${u.url}"`).join("") : t[0];
+  return [...tag.matchAll(attr)].map((m) => m[1]!);
+});
+
+/** The attribute `name` of an opening tag: its value, where that stands in the tag, and where the whole attribute does. */
+function attribute(tag: string, name: string): { value: string; at: number; from: number; to: number } | undefined {
+  for (const m of tag.matchAll(/\s([^\s=>"'/]+)(?:\s*=\s*("[^"]*"|'[^']*'|[^\s>]+))?/g)) {
+    if (m[1]!.toLowerCase() !== name || m[2] === undefined) continue;
+    const to = m.index + m[0].length, quoted = /^["']/.test(m[2]) && m[2].length > 1 ? 1 : 0;
+    return { value: m[2].slice(quoted, m[2].length - quoted), at: to - m[2].length + quoted, from: m.index, to };
+  }
+  return undefined;
+}
+
+/** A `srcset`'s addresses, each with where it starts: a comma inside one (a `data:` address) is part of it. */
+function srcsetUrls(value: string): { url: string; at: number }[] {
+  const out: { url: string; at: number }[] = [];
+  const next = /[^\s,]\S*/g;
+  for (let m = next.exec(value); m; m = next.exec(value)) {
+    let end = m[0].length;
+    while (m[0][end - 1] === ",") end--;
+    out.push({ url: m[0].slice(0, end), at: m.index });
+    if (end < m[0].length) continue;
+    // Its size (`2x`, `640w`) goes up to the next comma.
+    const comma = value.indexOf(",", next.lastIndex);
+    if (comma < 0) break;
+    next.lastIndex = comma;
+  }
+  return out;
+}
+
+/** `html` with its comments blanked, every offset kept: nothing in one loads or runs. `<!--` in a script, a style or a text box is its text. */
+function withoutComments(html: string): string {
+  let out = "", at = 0;
+  const open = /<!--|<(script|style|textarea|title)\b[^<>]*>/gi, closed = new Set<string>();
+  for (let m = open.exec(html); m; m = open.exec(html)) {
+    const tag = m[1]?.toLowerCase() ?? "";
+    // One left open once is not looked for again, so many of them stay one read of the page.
+    if (closed.has(tag)) continue;
+    const close = tag ? new RegExp(`</${tag}>`, "gi") : /-->/g;
+    close.lastIndex = tag ? open.lastIndex : m.index + 2;
+    if (!close.exec(html)) { closed.add(tag); continue; }
+    open.lastIndex = close.lastIndex;
+    if (tag) continue;
+    out += html.slice(at, m.index) + " ".repeat(close.lastIndex - m.index);
+    at = close.lastIndex;
+  }
+  return out + html.slice(at);
+}
 
 /**
  * `html` up to the end of its last `close` (a global regex). An element
@@ -157,7 +207,8 @@ function withoutScriptCode(html: string): string {
 }
 
 /** Checks one page's HTML: each list at most 20, without repeats. */
-export function checkPage(html: string): PageCheck {
+export function checkPage(page: string): PageCheck {
+  const html = withoutComments(page);
   const found = (patterns: RegExp[]) => [...new Set([...inTags(html, LOAD_ATTR), ...patterns.flatMap((p) => [...html.matchAll(p)].map((m) => m[1]!))])].slice(0, 20);
   // A link (<a href>) is somewhere to go, not something loaded; a script's own text is checked for calls, not for links in its strings.
   return {
@@ -200,13 +251,9 @@ export interface Bundled { html: string; inlined: string[] }
  */
 export async function bundlePage(entry: string, read: ReadFile): Promise<Bundled> {
   const base = posix.dirname(entry);
-  let html = (await read(entry)).toString("utf8");
+  let page = (await read(entry)).toString("utf8");
   const inlined = new Set<string>();
   const importMap: Record<string, string> = {};
-  const closed = closedPart(html, SCRIPT_CLOSE);
-  html = closed.replace(/<script\b[^<>]*\btype\s*=\s*["']?importmap["']?[^<>]*>([\s\S]*?)<\/script>/gi, (all, body: string) => {
-    try { Object.assign(importMap, JSON.parse(body).imports ?? {}); return ""; } catch { return all; }
-  }) + html.slice(closed.length);
   const local = (ref: string, from = base) => posix.resolve(from, decodeURI(ref.split(/[?#]/)[0]!));
   const libsPlugin: Plugin = {
     name: "lyrica-files",
@@ -250,56 +297,71 @@ export async function bundlePage(entry: string, read: ReadFile): Promise<Bundled
     return r.outputFiles[0]!.text.trim();
   };
   const style = (code: string) => code.replace(/<\/(style)/gi, "<\\/$1");
-  const attr = (tag: string, name: string) => new RegExp(`\\s${name}\\s*=\\s*(?:"([^"]*)"|'([^']*)'|([^\\s>]+))`, "i").exec(tag)?.slice(1).find((v) => v !== undefined);
   const matches = (re: RegExp, outside = true, close?: RegExp) => {
+    const html = withoutComments(page);
     const scripts = outside ? [...closedPart(html, SCRIPT_CLOSE).matchAll(/<script\b[^<>]*>[\s\S]*?<\/script>/gi)].map((m) => [m.index!, m.index! + m[0].length]) : [];
     return [...(close ? closedPart(html, close) : html).matchAll(re)].filter((m) => !scripts.some(([a, b]) => m.index! > a! && m.index! < b!));
   };
-  /** Replaces each match, awaited; with `outside`, never one inside a script, whose strings may hold tags. `close` ends an element `re` matches (see closedPart). */
+  /** Replaces each match outside a comment, awaited; with `outside`, never one inside a script, whose strings may hold tags. `close` ends an element `re` matches (see closedPart). */
   const replaceAsync = async (re: RegExp, fn: (m: RegExpExecArray) => Promise<string>, outside = true, close?: RegExp) => {
     const found = matches(re, outside, close);
     const done = await Promise.all(found.map((m) => fn(m as RegExpExecArray)));
     let out = "", at = 0;
-    found.forEach((m, i) => { out += html.slice(at, m.index) + done[i]; at = m.index! + m[0].length; });
-    html = out + html.slice(at);
+    found.forEach((m, i) => { out += page.slice(at, m.index) + done[i]; at = m.index! + m[0].length; });
+    page = out + page.slice(at);
   };
+  await replaceAsync(/<script\b[^<>]*\btype\s*=\s*["']?importmap["']?[^<>]*>([\s\S]*?)<\/script>/gi, async (m) => {
+    try { Object.assign(importMap, JSON.parse(m[1]!).imports ?? {}); return ""; } catch { return m[0]; }
+  }, false, SCRIPT_CLOSE);
   // Inline styles that import or point at files, then stylesheets.
   await replaceAsync(/<style\b([^<>]*)>([\s\S]*?)<\/style>/gi, async (m) => (/@import|url\(/i.test(m[2]!)
     ? `<style${m[1]}>${style(await bundle({ code: m[2]!, loader: "css" }, undefined))}</style>` : m[0]), true, /<\/style>/gi);
   await replaceAsync(/<link\b[^<>]*>/gi, async (m) => {
-    const rel = attr(m[0], "rel")?.toLowerCase() ?? "", href = attr(m[0], "href");
-    if (href === undefined || remote(href)) return m[0];
+    const rel = attribute(m[0], "rel")?.value.toLowerCase() ?? "", at = attribute(m[0], "href"), href = at?.value;
+    if (!at || href === undefined || remote(href)) return m[0];
     if (rel.split(/\s+/).includes("stylesheet")) return `<style>${style(await bundle({ file: local(href) }, undefined))}</style>`;
     if (rel.split(/\s+/).some((r) => r === "icon" || r === "apple-touch-icon") && MIME[ext(href)]) {
-      return m[0].replace(href, await dataUrl(local(href), read, inlined));
+      return m[0].slice(0, at.at) + await dataUrl(local(href), read, inlined) + m[0].slice(at.at + href.length);
     }
     return m[0];
   });
-  // Images and media by their src (and a video's poster).
+  // Images and media by their src or srcset (and a video's poster).
   await replaceAsync(/<(?:img|source|audio|video|input)\b[^<>]*>/gi, async (m) => {
     let tag = m[0];
-    for (const name of ["src", "poster"]) {
-      const v = attr(tag, name);
-      if (v !== undefined && !remote(v) && MIME[ext(v.split(/[?#]/)[0]!)]) tag = tag.replace(v, await dataUrl(local(v), read, inlined));
+    for (const name of ["src", "poster", "srcset"]) {
+      const found = attribute(tag, name);
+      if (!found) continue;
+      const urls = name === "srcset" ? srcsetUrls(found.value) : [{ url: found.value, at: 0 }];
+      // From the last, so the ones before keep their places.
+      for (const { url, at } of urls.reverse()) {
+        if (remote(url) || !MIME[ext(url.split(/[?#]/)[0]!)]) continue;
+        const from = found.at + at;
+        tag = tag.slice(0, from) + await dataUrl(local(url), read, inlined) + tag.slice(from + url.length);
+      }
     }
     return tag;
   });
   // Scripts last, so nothing above looks into their code: a local file inlined (a module bundled with its imports),
   // an inline module with imports bundled. A classic script with defer runs after the page is parsed, which only one
-  // with a src does: inlined, it goes to the end of the body, in the page's order.
+  // with a src does: inlined, it goes to the end of the body, in the page's order. Module scripts wait for the page too,
+  // so one after a module becomes a module that adds it as a classic script, which keeps its turn.
+  const isModule = (open: string) => /\btype\s*=\s*["']?module/i.test(open);
+  const isAsync = (open: string) => flag("async").test(bare(open));
+  const firstModule = matches(/<script\b([^<>]*)>[\s\S]*?<\/script>/gi, false, SCRIPT_CLOSE).find((m) => isModule(m[1]!) && !isAsync(m[1]!))?.index ?? Infinity;
   const deferred: { at: number; tag: string }[] = [];
   await replaceAsync(/<script\b([^<>]*)>([\s\S]*?)<\/script>/gi, async (m) => {
     const open = m[1]!, body = m[2]!;
-    const module = /\btype\s*=\s*["']?module/i.test(open);
-    const src = attr(`<script${open}>`, "src");
-    if (src !== undefined) {
+    const module = isModule(open);
+    const at = attribute(open, "src"), src = at?.value;
+    if (at && src !== undefined) {
       if (remote(src)) return m[0];
       const file = local(src);
       if (module) return `<script type="module">${script(await bundle({ file }, "esm"))}</script>`;
       const code = (await read(file)).toString("utf8");
       inlined.add(file);
-      const tag = `<script${open.replace(/(?<!\s)\s+src\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/i, "")}>${script(code)}</script>`;
-      if (!/\sdefer(?=[\s=/]|$)/i.test(open.replace(/"[^"]*"|'[^']*'/g, '""'))) return tag;
+      const tag = `<script${open.slice(0, at.from)}${open.slice(at.to)}>${script(code)}</script>`;
+      if (!flag("defer").test(bare(open))) return tag;
+      if (m.index > firstModule) return `<script type="module">{const s=document.createElement("script");s.textContent=${script(JSON.stringify(code))};document.head.append(s)}</script>`;
       deferred.push({ at: m.index, tag });
       return "";
     }
@@ -307,11 +369,15 @@ export async function bundlePage(entry: string, read: ReadFile): Promise<Bundled
     return m[0];
   }, false, SCRIPT_CLOSE);
   if (deferred.length) {
-    const end = matches(/<\/body>/gi).at(-1)?.index ?? html.length;
-    html = html.slice(0, end) + deferred.sort((a, b) => a.at - b.at).map((d) => d.tag).join("\n") + html.slice(end);
+    const end = matches(/<\/body>/gi).at(-1)?.index ?? page.length;
+    page = page.slice(0, end) + deferred.sort((a, b) => a.at - b.at).map((d) => d.tag).join("\n") + page.slice(end);
   }
-  return { html, inlined: [...inlined] };
+  return { html: page, inlined: [...inlined] };
 }
+
+/** A tag's attributes with their quoted values emptied, and a switch among them (`defer`), so a value that names one isn't it. */
+const bare = (open: string) => open.replace(/"[^"]*"|'[^']*'/g, '""');
+const flag = (name: string) => new RegExp(`\\s${name}(?=[\\s=/]|$)`, "i");
 
 async function dataUrl(file: string, read: ReadFile, inlined: Set<string>): Promise<string> {
   const bytes = await read(file);

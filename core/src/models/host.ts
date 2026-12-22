@@ -193,7 +193,7 @@ const AWAY = new Set(["paused", "busy", "restarting", "unavailable", "unpaired"]
  */
 export function hostFetch(id: Identity, host: { addresses: string[]; pin: string }, away: (reason: string, code: string) => void, reached?: (origin: string) => void): typeof fetch {
   const dispatcher = pinnedAgent(id, host.pin);
-  // An image or video job answers only when it is done, which can be past undici's 5 minutes for the first byte (a clip
+  // An image, video or Headless Koharu job answers only when it is done, which can be past undici's 5 minutes for the first byte (a clip
   // takes minutes), and a /v1 request waits for the GPU up to 15 minutes: those wait as long as their caller's own
   // signal allows.
   const jobs = pinnedAgent(id, host.pin, { headersTimeout: 0 });
@@ -217,7 +217,7 @@ export function hostFetch(id: Identity, host: { addresses: string[]; pin: string
         try {
           // undici's own fetch, so the dispatcher and the fetch are the same version.
           // DELETE can verify large model files before answering. Its caller sets the time limit.
-          const job = v1 || method === "DELETE" || (method === "POST" && /^\/host\/v1\/((images|videos)\/|models\/(load|reload|pin)$)/.test(url.pathname));
+          const job = v1 || method === "DELETE" || (method === "POST" && /^\/host\/v1\/((images|videos|koharu)\/|models\/(load|reload|pin)$)/.test(url.pathname));
           const res = (await undiciFetch(new URL(url.pathname + url.search, origin), { ...(undiciInit(init) as object), dispatcher: job ? jobs : dispatcher })) as unknown as Response;
           reached?.(origin);
           const err = await hostError(res);

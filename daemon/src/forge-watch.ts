@@ -121,11 +121,18 @@ function renderNote(n: ForgeWakeNote): string {
 /** Added to a note whose checks didn't all pass. */
 export const CI_RED = "Read the failing check's log (on GitHub, gh run view <run> --log-failed). It's yours to fix unless you show otherwise: call it flaky only once a re-run of just the failed jobs (gh run rerun <run> --failed) passes, and not yours only once a base-branch run's log shows the same test failing (a base run that failed on other tests doesn't count). Otherwise fix and push at least once before calling it blocked.";
 
+/** GitHub won't show a page to this token. Never a rate limit, which `api` says as 429. */
+class Refused extends Error {
+  constructor(readonly status: 401 | 403) { super(`GitHub answered ${status}`); }
+}
+
 export class ForgeWatcher {
   /** Unlocked users whose watches are polled. */
   private readonly unlocked = new Set<string>();
   /** When each watch was last polled, by `user/pool/id`. */
   private readonly lastPoll = new Map<string, number>();
+  /** When a watch's last poll failed, until one works: it is tried again after POLL_MS. Apart from `lastPoll`, since a failed poll saw nothing (`pending`). */
+  private readonly failedAt = new Map<string, number>();
   /** One request at a time per token, and what the last answer asked for. */
   private readonly chain = new Map<string, Promise<unknown>>();
   private readonly rate = new Map<string, Rate>();
@@ -175,6 +182,7 @@ export class ForgeWatcher {
     this.unlocked.delete(userId);
     for (const key of this.codeState.keys()) if (key.startsWith(`${userId}/`)) this.codeState.delete(key);
     for (const k of [...this.lastPoll.keys()]) if (k.startsWith(`${userId}/`)) this.lastPoll.delete(k);
+    for (const k of [...this.failedAt.keys()]) if (k.startsWith(`${userId}/`)) this.failedAt.delete(k);
     for (const k of [...this.rate.keys()]) if (k.startsWith(`${userId}/`)) this.rate.delete(k);
     for (const k of [...this.cache.keys()]) if (k.startsWith(`${userId}/`)) this.cache.delete(k);
   }
@@ -330,7 +338,7 @@ export class ForgeWatcher {
   private async pollOne(userId: string, pool: Pool, w: Watch, now: Date, force = false): Promise<void> {
     const id = `${userId}/${pool}/${w.id}`;
     const last = this.lastPoll.get(id) ?? 0;
-    if (!force && now.getTime() - last < this.intervalFor(userId, w, now.getTime())) return;
+    if (!force && (now.getTime() - last < this.intervalFor(userId, w, now.getTime()) || now.getTime() - (this.failedAt.get(id) ?? 0) < POLL_MS)) return;
     const a = this.accountFor(userId, w);
     if (!a) return;
     const key = `${userId}/${a.name}`;
@@ -344,6 +352,7 @@ export class ForgeWatcher {
       // Its own messages name only an HTTP status, never a body; anything else is logged by its name alone.
       const why = /^(GitHub|the pull request|the combined status|the forge) answered \d+$/.test((err as Error).message) ? (err as Error).message : (err as Error).name;
       this.o.log(`a forge poll of ${w.repo}#${w.number} failed: ${why}`); // transient; keep watching
+      this.failedAt.set(id, now.getTime());
       return;
     }
     const before = this.codeState.get(id);
@@ -357,12 +366,15 @@ export class ForgeWatcher {
     // the thread's next tool call, and stayed on "running" once the agent merged in the same turn the checks finished.
     const after = this.codeState.get(id);
     if (JSON.stringify(before?.pull) !== JSON.stringify(after?.pull)) this.o.changed?.(userId, pool, w.thread);
-    const lastState: ForgeWatchState = { head: w.head, headSince: w.headSince, notifiedHeads: w.notifiedHeads, seenReviews: w.seenReviews };
-    const out = decideWatch({ number: w.number, account: a.account, now: now.toISOString(), last: lastState, poll });
-    const note = out.note ? renderNote(out.note) : null;
     const view = this.o.memory.openThreadView(userId, pool);
     let wakeId: number | undefined;
     try {
+      // Read again, with no wait before it is saved: a webhook's poll and the tick's, or two webhooks', can run side by side, and the first to finish has told.
+      const latest = view.own.watches(w.thread).find((x) => x.id === w.id);
+      if (!latest) return;
+      const last: ForgeWatchState = { head: latest.head, headSince: latest.headSince, notifiedHeads: latest.notifiedHeads, seenReviews: latest.seenReviews };
+      const out = decideWatch({ number: w.number, account: a.account, now: now.toISOString(), last, poll });
+      const note = out.note ? renderNote(out.note) : null;
       wakeId = view.own.settleWatch(w.id, out.next, out.stop, note ? { thread: w.thread, dueAt: now.toISOString(), text: note } : null);
     } catch (err) {
       this.o.log(`a forge poll of ${w.repo}#${w.number} couldn't be saved: ${(err as Error).name}`);
@@ -372,6 +384,7 @@ export class ForgeWatcher {
     }
     if (wakeId !== undefined) this.o.wakeups.wake(userId, pool, w.thread, wakeId, now);
     this.lastPoll.set(id, now.getTime());
+    this.failedAt.delete(id);
   }
 
   /** All of one watch's API pages, joined into the shape the pure module wants. */
@@ -381,16 +394,23 @@ export class ForgeWatcher {
     if (pull.status !== 200 || pull.body === undefined) throw new Error(`the pull request answered ${pull.status}`);
     const sha = headOf(pull.body);
     if (a.kind === "github") {
-      const checkRuns = await this.githubPages(key, a, `/repos/${w.repo}/commits/${sha}/check-runs`);
-      const statuses = await this.githubPages(key, a, `/repos/${w.repo}/commits/${sha}/status`);
-      // The suites tell a pending job between a workflow's others: without them a poll could read as all finished, so a refusal fails the poll.
-      const checkSuites = await this.githubPages(key, a, `/repos/${w.repo}/commits/${sha}/check-suites`);
+      let checkRuns: unknown[], statuses: unknown[], checkSuites: unknown[];
+      try {
+        checkRuns = await this.githubPages(key, a, `/repos/${w.repo}/commits/${sha}/check-runs`);
+        statuses = await this.githubPages(key, a, `/repos/${w.repo}/commits/${sha}/status`);
+        // The suites tell a pending job between a workflow's others: without them a poll could read as all finished.
+        checkSuites = await this.githubPages(key, a, `/repos/${w.repo}/commits/${sha}/check-suites`);
+      } catch (err) {
+        if (err instanceof Refused) return { kind: "unreadable", status: err.status };
+        throw err;
+      }
       const reviews = await this.githubPages(key, a, `/repos/${w.repo}/pulls/${w.number}/reviews`);
       const reviewComments = await this.githubPages(key, a, `/repos/${w.repo}/pulls/${w.number}/comments`);
       const issueComments = await this.githubPages(key, a, `/repos/${w.repo}/issues/${w.number}/comments`);
       return { kind: "snapshot", pull: githubPullRequest({ pull: pull.body, checkRuns: { check_runs: checkRuns }, status: { statuses }, checkSuites, reviews, reviewComments, issueComments }) };
     }
     const status = await this.api(key, a, `/repos/${w.repo}/commits/${sha}/status`);
+    if (status.status === 401 || status.status === 403) return { kind: "unreadable", status: status.status };
     if (status.status !== 200 || status.body === undefined) throw new Error(`the combined status answered ${status.status}`);
     const reviews = await this.forgejoPages(key, a, `/repos/${w.repo}/pulls/${w.number}/reviews`);
     const comments = await this.forgejoPages(key, a, `/repos/${w.repo}/issues/${w.number}/comments`);
@@ -403,6 +423,7 @@ export class ForgeWatcher {
     let url: string | undefined = `${path}${path.includes("?") ? "&" : "?"}per_page=${PAGE}`;
     for (let i = 0; url && i < 200; i++) {
       const res = await this.api(key, a, url);
+      if (res.status === 401 || res.status === 403) throw new Refused(res.status);
       if (res.status !== 200 || res.body === undefined) throw new Error(`GitHub answered ${res.status}`);
       if (Array.isArray(res.body)) out.push(...res.body);
       else {
