@@ -91,7 +91,11 @@ pub fn attach(s: &mut Session, paths: Vec<String>) {
 }
 
 pub fn delete(s: &mut Session, rt: &tokio::runtime::Runtime, id: &str) {
+    let open = matches!(&s.view, View::Chat(v) if v == id);
     let live = s.chats.remove(id).and_then(|v| v.live);
+    if let Some(r) = s.reading.take_if(|r| r.chat == id) {
+        r.task.abort();
+    }
     let _ = s.store.vault.delete_chat(id);
     let _ = s.store.update(|st| st.chats.retain(|m| m.id != id));
     let hosts: Vec<_> = s.hosts.values().map(|h| h.host.clone()).collect();
@@ -107,10 +111,13 @@ pub fn delete(s: &mut Session, rt: &tokio::runtime::Runtime, id: &str) {
         // The host lets go of what it cached of the chat.
         futures::future::join_all(hosts.iter().map(|h| h.forget())).await;
     });
-    let next = s.store.state().chats.first().map(|c| c.id.clone());
-    match next {
-        Some(n) => s.view = View::Chat(n),
-        None => new_chat(s),
+    // Only the deleted chat's view gives way to another chat.
+    if open {
+        let next = s.store.state().chats.first().map(|c| c.id.clone());
+        match next {
+            Some(n) => s.view = View::Chat(n),
+            None => new_chat(s),
+        }
     }
 }
 
