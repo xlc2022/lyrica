@@ -6,7 +6,7 @@ import { Terminal } from "../../core/src/workspace/terminal.ts";
 import { CopyButton } from "./CopyButton.tsx";
 import { Icon } from "./icons.tsx";
 import { agentName } from "./name.ts";
-import { ErrorText, useDismiss, useInView } from "./ui.tsx";
+import { ErrorText, useDismiss, useInView, useOutsideClick } from "./ui.tsx";
 
 // --- The thread stream's output and jobs events, for the views that show them (stream.ts feeds these) ---
 
@@ -159,11 +159,12 @@ function OutputDialog({ label, info, text, onClose, children }: {
 }) {
   const ref = useRef<HTMLDialogElement>(null);
   useEffect(() => { const el = ref.current; if (el && !el.open) el.showModal(); return () => el?.close(); }, []);
+  const outside = useOutsideClick(onClose);
   const st = info && stateOf(info);
   return (
     <dialog ref={ref} className="viewer output-dialog" aria-label={info?.name ?? label}
       onCancel={(e) => { e.preventDefault(); onClose(); }} onKeyDown={(e) => { if (e.key === "Escape") e.stopPropagation(); }}
-      onClick={(e) => { e.stopPropagation(); if (e.target === ref.current) onClose(); }}>
+      onPointerDown={outside.onPointerDown} onClick={(e) => { e.stopPropagation(); outside.onClick(e); }}>
       <section className="viewer-file">
         <div className="viewer-head">
           <h2 className="changes-title">{info?.name ?? label}</h2>

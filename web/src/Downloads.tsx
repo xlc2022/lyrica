@@ -685,7 +685,7 @@ export function DownloadText({ ctx }: { ctx: MCtx }) {
           <FolderField status={host.status!} value={folder} onChange={setFolder} />
           <div className="seg" role="group" aria-label="Source">
             {(["starters", "huggingface", "modelscope", "url", "upload"] as const).map((s) => (
-              <button key={s} type="button" aria-pressed={source === s} onClick={() => { setSource(s); setProblem(""); }}>{s === "starters" ? "Starters" : s === "url" ? "Link" : s === "upload" ? "Upload" : HUB_WORD[s]}</button>
+              <button key={s} type="button" aria-pressed={source === s} onClick={() => { if (s !== source) setToken(""); setSource(s); setProblem(""); }}>{s === "starters" ? "Starters" : s === "url" ? "Link" : s === "upload" ? "Upload" : HUB_WORD[s]}</button>
             ))}
           </div>
           {source === "starters" ? <>
