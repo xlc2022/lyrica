@@ -431,12 +431,17 @@ def start(spec):
     proc = subprocess.Popen(command, env=env, start_new_session=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
     proc.lyrica_ready = False
     proc.lyrica_cause = None
+    proc.lyrica_stopped = False
     proc.lyrica_reader = threading.Thread(target=watch, args=(proc,), daemon=True)
     proc.lyrica_reader.start()
     return proc
 
 
 def stop(proc):
+    # Once only: after it is reaped, its ID is free for another process.
+    if proc.lyrica_stopped:
+        return
+    proc.lyrica_stopped = True
     if proc.poll() is None:
         try:
             os.killpg(proc.pid, signal.SIGTERM)
