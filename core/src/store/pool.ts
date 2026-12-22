@@ -3008,6 +3008,11 @@ export class PoolStore extends PoolReader {
     });
   }
 
+  /** Puts back in `unembedded`'s list each item marked as embedded whose vector isn't there. Reads every row: once per start. */
+  requeueLostVectors(): void {
+    this.db.prepare("UPDATE search_rows SET model = NULL WHERE model IS NOT NULL AND id NOT IN (SELECT id FROM vectors)").run();
+  }
+
   /**
    * Stores vectors from `model`, dropping any other model's: one model, one index. A row with no vector marks an item
    * the model skips: one with nothing to embed, or, `refused`, one whose text the model refused. A row carrying `seen` and `row` (unembedded's) is stored only if the index still holds that text

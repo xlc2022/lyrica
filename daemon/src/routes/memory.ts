@@ -87,8 +87,8 @@ export function memoryRoutes(c: RouteContext): Route[] {
           }
           const last = o[pool].listSleepRuns(10).find((run) => run.finishedAt && run.status !== "skipped")?.finishedAt;
           if (last && (!slept || last > slept)) slept = last;
-          // Counts only, never text; the model as the embedder resolves it (Private: a local one).
-          const embedding = d.services!.models.embeddingModel({ userId: user.id, pool, localOnly: pool === "private" });
+          // Counts only, never text; the model the embedder fills the pool from, also while it is away.
+          const embedding = d.services!.models.indexModel(user.id, pool);
           const model = embedding?.model;
           const v = o[pool].vectorCount(model ?? "");
           const reranker = d.services!.models.rerankModel({ userId: user.id, pool, localOnly: pool === "private" });

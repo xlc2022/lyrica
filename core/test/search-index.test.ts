@@ -104,6 +104,11 @@ describe("search indexes", () => {
     put("a");
     own.putVectors("b", own.unembedded("b", 1).map((p) => ({ id: p.id, kind: p.kind, vec, seen: p.seen, row: p.row })));
     expect(own.unembedded("a", 10)).toHaveLength(3);
+    // A pool that lost a vector and still names its model: the item waits again.
+    put("a");
+    dbOf(own).prepare("DELETE FROM vectors WHERE id = ?").run(line);
+    own.requeueLostVectors();
+    expect(own.unembedded("a", 10).map((p) => p.id)).toEqual([line]);
     view.close();
   });
 });

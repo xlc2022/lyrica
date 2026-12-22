@@ -449,7 +449,9 @@ lists the items with no vector.
   column's index, so each embedder pass reads only what waits. Another
   model's vectors go when the new model stores its first, and their items
   then name none. Thus they wait for whichever model comes next, the
-  earlier one included.
+  earlier one included. An item that names a model but has lost its vector
+  waits again at the embedder's first pass after a start
+  (`requeueLostVectors`).
 
 - For a message, it uses the spoken words. For all items, it uses a maximum
   of 1,500 characters.
