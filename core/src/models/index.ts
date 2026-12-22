@@ -434,7 +434,7 @@ export class Models {
     return this.endpoints(userId).find((e) => e.id === idOrLabel || (e.shared ? SHARED + e.name : e.name) === idOrLabel);
   }
 
-  /** Records a model by hand, for servers whose /v1/models says too little. Returns its offering. */
+  /** Records a model by hand, for servers whose /v1/models says too little; one that was switched off is on again. Returns its offering. */
   addModel(actor: User, endpointId: string, m: { modelId: string } & Capabilities): Offering {
     if (!m.modelId) throw new Error("a model needs its ID");
     const { modelId, ...caps } = m;
@@ -442,7 +442,7 @@ export class Models {
     let id = "";
     this.store.write(actor, endpointId, (db) => {
       const row = db.prepare("SELECT id, hand FROM offerings WHERE endpoint = ? AND model = ?").get(endpointId, modelId) as { id: string; hand: string } | undefined;
-      const hand = JSON.stringify(clean({ ...(row ? JSON.parse(row.hand) : {}), ...caps }));
+      const hand = JSON.stringify(clean({ ...(row ? JSON.parse(row.hand) : {}), ...caps, disabled: undefined }));
       id = row?.id ?? randomUUID();
       if (row) db.prepare("UPDATE offerings SET hand = ?, missing_since = NULL WHERE id = ?").run(hand, id);
       else db.prepare("INSERT INTO offerings (id, endpoint, model, hand, manual, created_at) VALUES (?, ?, ?, ?, 1, ?)").run(id, endpointId, modelId, hand, new Date().toISOString());
