@@ -83,8 +83,9 @@ dashboard shows (host/PAIRING.md), then **Models** picks a model per task.
 - **Chats** append without reading the chat back: adding a record reads
   only the record headers to count them, so a long chat doesn't slow each
   message. A record a full disk, a crash or a power cut left unfinished is
-  dropped, and the rest of the chat opens as before. The window lays out only the messages in sight, keeping each
-  one's last height for the rest; the Files list is rebuilt only when the
+  dropped, and the rest of the chat opens as before. The window lays out
+  only the messages in sight, keeping each one's last height for the
+  rest; the Files list is rebuilt only when the
   store changes. **Settings → Models → System prompt** is saved when the
   field loses focus, when Settings closes and at Lock, not on each key.
 
@@ -92,8 +93,9 @@ dashboard shows (host/PAIRING.md), then **Models** picks a model per task.
 
 - **The app**: Landlock, applied at start, lets the process read and
   write only its folder, read the system's library, font, GPU and
-  configuration paths, and open TCP connections only to port 7236 (the
-  model hosts). Unix sockets aren't covered, which is how sound reaches
+  configuration paths (with the `/run` folder of the system's DNS service
+  where `/etc/resolv.conf` links into it), and open TCP connections only
+  to port 7236 (the model hosts). Unix sockets aren't covered, which is how sound reaches
   the desktop's sound server; it also means the app could connect to
   any socket under `XDG_RUNTIME_DIR` (D-Bus, an SSH or GPG agent,
   PipeWire), which the desktop needs it to reach. The app and the
@@ -120,7 +122,8 @@ dashboard shows (host/PAIRING.md), then **Models** picks a model per task.
   and a session of its own, so no terminal), with
   `/tmp/work` holding a copy of the files the command works on, Landlock
   again (write only to `/tmp`), 120 s and 64 KiB of output at most.
-  When the command ends, anything it left running is killed. Changed and new files
+  When the command ends, anything it left running is killed; **Stop**, Lock
+  and Quit end a running command and all it started. Changed and new files
   (at most 10,000 files and 256 MiB total; files the command left as they
   were don't count)
   come back into the store; nothing else does. **Run approval** (Ask or
@@ -149,6 +152,10 @@ dashboard shows (host/PAIRING.md), then **Models** picks a model per task.
   leaves nothing running.
 
 ## Hosts
+
+Every paired host is asked for its state each 30 seconds, and for its
+models too when the client has none from it. A message whose model isn't
+known asks its host first.
 
 The client pairs as another client of each host, the same way lyricad
 does (host/PAIRING.md): its own identity key, a pinned host key per
@@ -230,7 +237,11 @@ document's picture takes its space from the size in its header (an SVG has
 none there, so it loads with the page). They are kept for redraw up to
 256 MiB of estimated decoded CPU+VRAM memory (at most 64 pictures), the
 least recently drawn going first, checked at the end of every window pass.
-The pictures on screen always stay, even past that.
+The pictures on screen always stay, even past that. A picture with a side
+past the GPU's texture limit is drawn from a copy scaled to it, and an SVG
+at 4096 pixels at most. As on the web, text over 512 KiB has no preview
+("No preview for this kind of file."), and a larger Markdown, HTML or SVG
+file no Source; HTML and SVG still show.
 
 ## Keeping it in step
 
