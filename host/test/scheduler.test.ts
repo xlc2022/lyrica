@@ -21,6 +21,16 @@ function setup(totals = [24], opts: { waitLimits?: Record<Priority, number>; dir
   return { dir, gpus, llamacpp, vllm, state, scheduler };
 }
 
+/** The server says it unloaded at once, but its process lets go of the memory `ms` later. */
+function freesLate(backend: FakeBackend, gpus: FakeGpus, ms: number) {
+  backend.unload = async (model) => {
+    backend.calls.push(`unload ${model.id}`);
+    gpus.loaded.set(`${model.id} (exiting)`, gpus.loaded.get(model.id)!);
+    gpus.loaded.delete(model.id);
+    setTimeout(() => gpus.loaded.delete(`${model.id} (exiting)`), ms);
+  };
+}
+
 /** Starts a request that holds the model until `release` is called. */
 function hold(s: Scheduler, model: ReturnType<typeof textModel>, priority: Priority = "chat") {
   let release!: () => void;
@@ -264,16 +274,60 @@ describe("the GPU queue", () => {
     const { scheduler, llamacpp, gpus } = setup([24]);
     await scheduler.start([]);
     await scheduler.run(textModel("first", 14), "chat", async () => {});
-    // The server says it unloaded at once, but its process lets go of the memory a moment later.
-    llamacpp.unload = async (model) => {
-      llamacpp.calls.push(`unload ${model.id}`);
-      const held = gpus.loaded.get(model.id)!;
-      gpus.loaded.set(`${model.id} (exiting)`, held);
-      gpus.loaded.delete(model.id);
-      setTimeout(() => gpus.loaded.delete(`${model.id} (exiting)`), 600);
-    };
+    freesLate(llamacpp, gpus, 600);
     await scheduler.run(textModel("second", 14), "chat", async () => {});
     expect(llamacpp.calls).toEqual(["load first@0", "unload first", "load second@0"]);
+  });
+
+  it("sizes the automatic context and unloads only what it must when an unloaded model's memory comes back late", async () => {
+    // 256 KB of f16 KV cache a token: 1 GB per 4096 tokens.
+    const chat = textModel("chat", 4, { contextLength: 131072, kvPerToken: 2 * 64 * 8 * 128 });
+    const contexts = [];
+    for (const ms of [0, 600]) {
+      const { scheduler, llamacpp, gpus } = setup([24]);
+      await scheduler.start([]);
+      await scheduler.run(textModel("dictation", 8, { kind: "transcribe" }), "chat", async () => {});
+      freesLate(llamacpp, gpus, ms);
+      await scheduler.run(chat, "chat", async () => {});
+      contexts.push(scheduler.served(chat).contextLength);
+    }
+    expect(contexts[1]).toBe(contexts[0]);
+
+    const { scheduler, llamacpp, gpus } = setup([24]);
+    await scheduler.start([]);
+    for (const id of ["a", "b"]) await scheduler.run(textModel(id, 8), "chat", async () => {});
+    freesLate(llamacpp, gpus, 600);
+    await scheduler.run(textModel("c", 8), "chat", async () => {});
+    expect(llamacpp.calls).toEqual(["load a@0", "load b@0", "unload a", "load c@0"]);
+  });
+
+  it("loads once late memory is back, without waiting for a busy model it doesn't need gone", async () => {
+    const { scheduler, llamacpp, gpus } = setup([24], { quietMs: 50 });
+    await scheduler.start([]);
+    const busy = hold(scheduler, textModel("busy", 8));
+    await busy.started;
+    await scheduler.run(textModel("idle", 8), "chat", async () => {});
+    freesLate(llamacpp, gpus, 500);
+    await scheduler.run(textModel("next", 8), "chat", async () => {});
+    expect(llamacpp.calls).toEqual(["load busy@0", "load idle@0", "unload idle", "load next@0"]);
+    busy.release();
+  });
+
+  it("starts requests for a loaded model while another loads on a different GPU", async () => {
+    const { scheduler, llamacpp } = setup([24, 24]);
+    await scheduler.start([]);
+    const ready = textModel("ready", 14);
+    await scheduler.run(ready, "chat", async () => {});
+    llamacpp.loadMs = 400;
+    let loaded = false;
+    const loading = scheduler.run(textModel("slow", 14), "chat", async () => void (loaded = true));
+    // One already queued when the load begins, and one that comes during it.
+    await scheduler.run(ready, "background", async () => {});
+    await until(() => scheduler.placement("slow") !== null);
+    await scheduler.run(ready, "chat", async () => {});
+    expect(loaded).toBe(false);
+    await loading;
+    expect(llamacpp.calls).toEqual(["load ready@0", "load slow@1"]);
   });
 
   it("waits while an unloaded model frees its memory in steps, as ComfyUI does", async () => {

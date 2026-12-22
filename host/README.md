@@ -1739,6 +1739,9 @@ speech), how much memory to keep free, or that it is left out.
 recently used first.
 
 - A pinned model or a model in use is never unloaded.
+- After an unload, the host waits until the memory is back (a maximum of 30
+  seconds) before it plans the next load on that GPU. Thus it unloads no
+  more than it must, and an automatic context gets all the room.
 - A model that can never fit fails immediately. It says why, for the
   placement that uses the most GPUs.
 - ComfyUI can hold more than its recipes count (a recipe whose first job
@@ -1749,7 +1752,9 @@ recently used first.
 ### Queues
 
 Requests wait in a queue for each GPU: chat first, then images, then
-background work. A request that waits too long fails with "The GPU is busy
+background work. While a model loads, requests for models already loaded on
+other GPUs start immediately. Those for models on the GPUs of the load wait
+for it. A request that waits too long fails with "The GPU is busy
 with …". There are two exceptions:
 
 - A request with the tag `X-Lyrica-Job` (`/v1`, an image job or a video
