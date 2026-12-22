@@ -43,6 +43,8 @@ export interface HostOptions {
   tally?: WebTools["tally"];
   /** Child threads: every hosted thread gets the `threads` tool. */
   threads?: ThreadsHost;
+  /** Whether the thread's project is paused or hidden: a message waiting for a model waits on. */
+  paused?: (userId: string, pool: Pool, threadId: string) => boolean;
   codePulls?: (userId: string, pool: Pool, threadId: string) => string[];
   /** How often a thread whose message waits for a model asks the machines again. Default HEALTH_MS. */
   offlineRetryMs?: number;
@@ -317,7 +319,7 @@ export class ThreadHost {
     this.threads.get(`${userId}/${pool}/${threadId}`)?.delivered(content, details);
   }
 
-  /** Threads with a turn running or a message waiting for a model to answer: what an update's drain waits for. */
+  /** Threads with a turn running or a message waiting to be sent: what an update's drain waits for. */
   working(): { userId: string; pool: Pool; threadId: string }[] {
     return [...this.threads].filter(([, t]) => t.working).map(([k]) => {
       const [userId, pool, ...rest] = k.split("/");
@@ -551,9 +553,8 @@ export class HostedThread {
       this.recentWorkSource = opts.recentWorkSource;
       try { return await this.post(input); } catch (err) { this.recentWorkIds = undefined; this.recentWorkSource = undefined; throw err; }
     }
-    if (opts.routine) return this.post({ text: `${opts.routine}${text}` }, true);
-    if (opts.watching) return this.post({ text: `${WATCHING_MARK}${text}` }, true);
-    if (opts.wakeup) return this.post({ text: `${opts.wakeup}${text}` }, true);
+    const mark = opts.routine ?? opts.wakeup ?? (opts.watching ? WATCHING_MARK : undefined);
+    if (mark) return this.post({ text: `${mark}${text}` }, true, true);
     const from = opts.fromParent ?? opts.fromThread;
     return from ? this.post({ text: `${fromParent(from)}${text}` }, true) : this.post(input);
   }
@@ -569,8 +570,11 @@ export class HostedThread {
     return kept ? { ...q, kept } : q;
   }
 
-  /** The text as it goes to the session, its marks already checked. `marked`: from another thread or a look. */
-  private async post(input: PendingText, marked = false): Promise<{ queued: boolean }> {
+  /**
+   * The text as it goes to the session, its marks already checked. `marked`: from another thread or a look. `own`: from
+   * lyricad itself, so nobody sends it again, and one that can't start a turn is kept in the stored thread.
+   */
+  private async post(input: PendingText, marked = false, own = false): Promise<{ queued: boolean }> {
     const { text } = input;
     if (this.busy) {
       if (marked) {
@@ -583,42 +587,53 @@ export class HostedThread {
     }
     const steer: Steer | undefined = marked ? { text, handed: false, prompt: false } : undefined;
     if (steer) this.steering.add(steer);
-    // The person's messages held while no model could be reached go first, with this one; marked ones go apart.
-    const held = this.queued.splice(0);
-    if (held.length) this.emit({ type: "queue", queued: [] });
     try {
-      return await this.start(joinPending(marked ? held : [...held, input]));
+      return await this.start(marked ? undefined : input);
     } catch (err) {
       // The sender is told it failed.
-      if (steer) this.steering.remove(steer);
+      if (own) this.keep();
+      else if (steer) this.steering.remove(steer);
       throw err;
     }
   }
 
-  /** Starts a turn with the person's text, or else with the first marked message waiting. */
-  private async start(input: PendingText | undefined): Promise<{ queued: boolean }> {
-    const first = input === undefined ? this.steering.first() : undefined;
-    const prompt = input?.text ?? first?.text;
-    if (prompt === undefined) return { queued: false };
-    if (first) first.prompt = true;
+  /**
+   * Starts a turn with the person's text: their messages already waiting (held while no model could be reached, say)
+   * first, then `input`; with neither, the first marked message waiting. `alone` leaves what waits for the turn after.
+   * One that can't start puts back what it took from the queue; `input` is its sender's to send again.
+   */
+  private async start(input?: PendingText, alone = false): Promise<{ queued: boolean }> {
+    const waited = alone ? [] : this.queued.splice(0);
+    const text = joinPending([...waited, ...(input ? [input] : [])]);
+    const steer = text ? undefined : this.steering.first();
+    const first = text ?? steer;
+    if (!first) return { queued: false };
+    if (steer) steer.prompt = true;
     this.unhold();
     this.dropContextAsk();
-    this.busy = true;
+    this.begin();
+    this.unsent = steer ? { text: steer.text, steer } : text;
     try {
       await this.open();
     } catch (err) {
-      this.busy = false;
-      if (first) first.prompt = false;
-      if (err instanceof Offline) {
-        this.hold(input, err);
+      const stopped = this.aborted;
+      this.takeBack();
+      this.end();
+      if (err instanceof Offline && !stopped) {
+        this.hold(text, err);
         return { queued: true };
+      }
+      if (waited.length) {
+        this.queued.unshift(...waited);
+        this.emit({ type: "queue", queued: [...this.queued] });
       }
       const message = plainError(refusal(err));
       this.emit({ type: "error", message });
       throw new Error(message);
     }
+    if (waited.length) this.emit({ type: "queue", queued: [...this.queued] });
     // Text given here is the person's (held or unmarked); a turn started from steering isn't.
-    this.running = this.run(prompt, { person: input !== undefined, generated: input?.generated });
+    void this.run(first.text, { person: !steer });
     return { queued: false };
   }
 
@@ -693,15 +708,16 @@ export class HostedThread {
   }
 
   /**
-   * Marked messages no turn will take (it was stopped or failed, or the
-   * thread is closing, or no model answers): appended to the stored thread
+   * Messages no turn will take (it was stopped or failed, or the thread is
+   * closing), the marked ones and the one a turn was to start with: appended to the stored thread
    * after what Pi stored, as the user messages they would have been, and
    * shown. The open session lacks them, so the next turn opens a fresh one.
    */
   private keep(): void {
     const opened = this.opened;
+    const first = this.takeBack();
     this.steering.untake(opened);
-    const kept = this.steering.takeAll();
+    const kept = [...(first ? [first] : []), ...this.steering.takeAll()];
     if (!kept.length) return;
     try {
       const view = this.o.memory.openThreadView(this.userId, this.pool);
@@ -721,10 +737,43 @@ export class HostedThread {
     else this.dispose();
   }
 
-  private running: Promise<void> = Promise.resolve();
+  // The thread is held (`busy`) for one stretch at a time: a turn, from opening its session through the turns queued behind
+  // it, a compaction, a rewind or an image retry. Each begins with `begin` and ends with `end`, so a Stop counts for
+  // the stretch it came in and no other, and `settled` waits for any of them. One that wasn't a turn then sends what
+  // came meanwhile (`sendWaiting`), as a turn does itself.
 
-  /** Resolves when the running turn, and the messages queued behind it, are done. */
-  settled(): Promise<void> { return this.imageRetryDone ?? this.running; }
+  private freed: Promise<void> = Promise.resolve();
+  private free = (): void => {};
+
+  private begin(): void {
+    this.busy = true;
+    this.aborted = false;
+    this.unsent = undefined;
+    this.stopIdle();
+    this.freed = new Promise((resolve) => { this.free = resolve; });
+  }
+
+  private end(): void {
+    this.busy = false;
+    this.aborted = false;
+    this.startIdle();
+    this.free();
+  }
+
+  /** Resolves when nothing holds the thread: its turn and the messages queued behind it, or a compaction, a rewind or an image retry, are done. */
+  async settled(): Promise<void> { while (this.busy) await this.freed; }
+
+  /** The message a turn starts with, until Pi takes it: whatever ends the turn before then keeps it or puts it back. */
+  private unsent: (PendingText & { steer?: Steer }) | undefined;
+
+  /** The turn's first message if nothing took it. A marked one goes back among those waiting instead. */
+  private takeBack(): PendingText | undefined {
+    const first = this.unsent;
+    this.unsent = undefined;
+    if (!first?.steer) return first;
+    first.steer.prompt = false;
+    return undefined;
+  }
 
   /** Waiting for an answer to a permission request, a held one included. */
   get waiting(): boolean { return this.permissionQueue.waiting; }
@@ -774,8 +823,8 @@ export class HostedThread {
   }
   get permissions(): PermissionRequest[] { return this.permissionQueue.requests; }
 
-  /** A turn runs, or a message waits for a model to answer. */
-  get working(): boolean { return this.busy || !!this.held; }
+  /** A turn runs, or a message waits: for a model to answer, or for the context window question. Neither is stored yet. */
+  get working(): boolean { return this.busy || this.hasHeldInput(); }
 
   /**
    * Child notices are already delivered; wake once without inventing a user message.
@@ -783,10 +832,10 @@ export class HostedThread {
    */
   async wakeChild(note?: string): Promise<void> {
     if (this.busy || this.closed) return;
-    this.busy = true;
+    this.begin();
     try { await this.open(); }
-    catch (err) { this.busy = false; throw err; }
-    this.running = this.run(CHILD_WAKE, { childWake: !note, wake: note ?? CHILD_WAKE_NOTE });
+    catch (err) { this.end(); throw err; }
+    void this.run(CHILD_WAKE, { childWake: !note, wake: note ?? CHILD_WAKE_NOTE });
   }
 
   private readonly parentReplies: string[] = [];
@@ -836,6 +885,11 @@ export class HostedThread {
   private beforeDispatch(): void {
     const d = this.dispatch;
     if (!d || d.accepted || !this.opened) return;
+    if (this.aborted) {
+      // Stopped before Pi had a request to abort: the turn ends here, its message stored.
+      void this.opened.session.abort().catch(() => {});
+      throw new Error("The turn was stopped before dispatch");
+    }
     if (this.superseded(d)) {
       // Stop Pi's internal retry and continuation lifecycle for this attempt. Its entries and events are still private to it.
       void this.opened.session.abort().catch(() => {});
@@ -880,7 +934,7 @@ export class HostedThread {
         // On restart, Pi may have stored prompt metadata after this still-unanswered opening.
         const last = next === OPENING ? opened.session.messages.findLast(m => m.role === "user" || m.role === "assistant") : undefined;
         if (wake) await opened.session.sendCustomMessage({ customType: CHILD_WAKE, content: wake, display: false }, { triggerTurn: true });
-        else if (last?.role === "user" && textOf(last.content) === OPENING) await this.answerOpening(opened.session);
+        else if (last?.role === "user" && textOf(last.content) === OPENING) { this.unsent = undefined; await this.answerOpening(opened.session); }
         else await opened.session.prompt(next);
         if (this.superseded(d)) continue;
         if (!this.closed && this.opened === opened) this.acceptDispatch(d, opened);
@@ -901,16 +955,15 @@ export class HostedThread {
     }
   }
 
-  private async run(text: string, opts: { childWake?: boolean; wake?: string; person?: boolean; generated?: true } = {}): Promise<void> {
-    this.stopIdle();
+  private async run(text: string, opts: { childWake?: boolean; wake?: string; person?: boolean } = {}): Promise<void> {
     let aborted = false;
     // Whether the person's own text is part of this turn: a child's wake or a marked message isn't.
     let theirs = !!opts.person;
     let person = theirs;
-    let childWake = !!opts.childWake, wake = opts.wake, generated = opts.generated;
+    let childWake = !!opts.childWake, wake = opts.wake;
     this.o.onTurn?.(this.userId, this.pool, this.threadId, true, theirs);
     try {
-      for (let next: string | undefined = text; next !== undefined && !this.closed;) {
+      for (let next: string | undefined = text; next !== undefined;) {
         this.childWakeTurn = childWake;
         this.turns++;
         if (person) this.personTurns++;
@@ -921,46 +974,42 @@ export class HostedThread {
         } catch (err) {
           if (!(err instanceof Offline) && !(err instanceof PlanWaiting) && !(err instanceof ContextUnknown)) throw err;
           // Nothing is stored yet: the messages wait, and go once a model answers again. Marked ones wait apart.
-          const marked = this.steering.prompted();
-          if (marked) marked.prompt = false;
+          const first = this.takeBack();
           // A wake (a child's notices, a job's end, a wake-up) isn't a message: it is kept apart and goes as a wake.
           if (next === CHILD_WAKE) this.heldWake = wake ?? this.heldWake ?? CHILD_WAKE_NOTE;
-          const held = this.queued.splice(0);
-          this.hold(joinPending(marked || next === CHILD_WAKE ? held : [{ text: next, generated }, ...held]), err);
+          this.hold(joinPending([...(first ? [first] : []), ...this.queued.splice(0)]), err);
           if (err instanceof PlanWaiting) this.planWaiting(err.endpointId, err.until);
           break;
         }
         aborted = this.aborted;
-        if (!opened) {
-          this.keep();
-          this.emit({ type: "turn_end", aborted });
-          break;
-        }
         this.heldWake = undefined;
         if (wake) { childWake = false; wake = undefined; }
         // A yes the agent was told in this turn lasts only for it.
         this.endGrants();
-        await this.afterTurn(opened, aborted);
-        // What the turn didn't take goes next, or, if it was stopped or failed, is kept in the stored thread.
-        this.steering.untake(opened);
-        if (aborted || this.failed) this.keep();
+        // None opened: it was stopped before anything was sent.
+        if (opened) {
+          await this.afterTurn(opened, aborted);
+          // What the turn didn't take goes next, or, if it was stopped or failed, is kept in the stored thread.
+          this.steering.untake(opened);
+        }
+        if (aborted || this.failed || this.closing) this.keep();
         this.emit({ type: "turn_end", aborted });
         if (this.limitCut && !aborted) this.resumeAfterLimit(this.limitCut);
         this.limitCut = undefined;
         this.aborted = false;
-        void this.maybeTitle(opened);
+        if (opened) void this.maybeTitle(opened);
         if (this.stale) this.dispose();
         this.keepParentReplies();
+        if (this.closing) break;
         const nxt = this.next();
         if (nxt.person) theirs = person = true;
         next = nxt.text;
-        generated = nxt.generated;
         this.goingOn = next === undefined && !!this.goOn && !aborted && !this.failed;
         if (this.goingOn) { wake = this.goOn; next = CHILD_WAKE; }
         this.goOn = undefined;
         // Answers to held requests that came during the turn go next, unless the person stopped it.
         if (aborted) this.dropAnswers();
-        else if (next === undefined && this.answers.length && !this.closed) {
+        else if (next === undefined && this.answers.length) {
           const told = this.answers.splice(0);
           this.answering.push(...told.flatMap((a) => (a.grant ? [a.grant] : [])));
           wake = told.map((a) => a.note).join("\n\n");
@@ -969,23 +1018,26 @@ export class HostedThread {
       }
     } catch (err) {
       this.emit({ type: "error", message: plainError(refusal(err)) });
+      // The person's message the turn never took waits with their follow-ups, for their next message or a change of settings.
+      const first = this.takeBack();
+      if (first) {
+        this.queued.unshift(this.queueItem(first));
+        this.emit({ type: "queue", queued: [...this.queued] });
+      }
       this.keep();
       this.emit({ type: "turn_end", aborted });
-      this.queued = [];
     } finally {
-      this.busy = false;
+      this.end();
       this.childWakeTurn = false;
       this.goingOn = false;
       this.keepParentReplies();
-      this.aborted = false;
       // A session that lacks what keep stored: the next turn opens afresh.
       if (this.stale) this.dispose();
       // Shutdown, Lock or forgetting closes it: a child keeps its record of working, so a restart tells its parent.
       if (!this.closing) this.o.onTurn?.(this.userId, this.pool, this.threadId, false, theirs);
-      this.startIdle();
       // A turn that failed or couldn't start takes the grants it was told of; answers that came as it ended go now.
       this.endGrants();
-      if (this.closed) this.dropAnswers();
+      if (this.closing) this.dropAnswers();
       else if (this.answers.length) queueMicrotask(() => { this.tellAnswers().catch(() => this.endGrants()); });
     }
   }
@@ -996,10 +1048,12 @@ export class HostedThread {
   private next(): Partial<PendingText> & { person: boolean } {
     if (this.queued.length) {
       const input = joinPending(this.queued.splice(0));
+      this.unsent = input;
       this.emit({ type: "queue", queued: [] });
       return { ...input, person: true };
     }
     const s = this.steering.first();
+    this.unsent = s && { text: s.text, steer: s };
     if (!s) return { person: false };
     s.prompt = true;
     return { text: s.text, person: !!s.person };
@@ -1013,7 +1067,7 @@ export class HostedThread {
    * for its reset. Stop, or a new message (which goes with it), ends the wait.
    */
   private hold(input: PendingText | undefined, err: Offline | PlanWaiting | ContextUnknown): void {
-    this.queued = input !== undefined ? [this.queueItem(input)] : [];
+    if (input) this.queued.unshift(this.queueItem(input));
     this.emit({ type: "queue", queued: [...this.queued] });
     if (err instanceof ContextUnknown) {
       // No retry: nothing changes until the person sets the window (or sends again, which asks again).
@@ -1037,13 +1091,33 @@ export class HostedThread {
   }
 
   /** What waits goes now: the messages in one turn, or a held wake alone as a wake. */
-  private sendHeld(): void {
+  private async sendHeld(): Promise<void> {
+    // A paused or hidden project starts nothing: they wait on.
+    if (this.o.paused?.(this.userId, this.pool, this.threadId)) return this.waitForModel();
     const wake = this.heldWake;
     this.heldWake = undefined;
-    if (!this.queued.length && !this.steering.size && wake) return void this.wakeChild(wake).catch(() => {});
-    const held = this.queued.splice(0);
-    if (held.length) this.emit({ type: "queue", queued: [] });
-    void this.start(joinPending(held)).catch(() => {});
+    if (!this.queued.length && !this.steering.size && wake) await this.wakeChild(wake);
+    else await this.start();
+  }
+
+  /**
+   * After a stretch that wasn't a turn: a /compact asked meanwhile runs, then what came meanwhile goes, the person's
+   * messages together as one turn, else a marked message, else the answers to held requests. A marked message is kept in
+   * the stored thread instead if the stretch was stopped or no turn can start; the person's go back to waiting.
+   */
+  private async sendWaiting(stopped: boolean): Promise<void> {
+    if (this.closing) return this.keep();
+    // A turn has started meanwhile: it sends them as it ends.
+    if (this.busy) return;
+    this.steering.untake(this.opened);
+    if (stopped) this.keep();
+    const asked = this.compactAsked;
+    // It sends what waits itself, and says its own failure.
+    if (asked) return void await this.compact(asked.notes).catch(() => {});
+    try {
+      if (this.hasHeldInput()) await this.sendHeld();
+      else await this.tellAnswers();
+    } catch { this.keep(); }
   }
 
   private waitForModel(ms = this.o.offlineRetryMs ?? HEALTH_MS): void {
@@ -1052,7 +1126,7 @@ export class HostedThread {
       this.held = undefined;
       const waiting = () => !this.closed && !this.busy && this.hasHeldInput();
       if (!waiting()) return;
-      const send = () => { if (waiting()) this.sendHeld(); };
+      const send = () => { if (waiting()) this.sendHeld().catch(() => this.keep()); };
       // Anything but Offline (the list was changed to one that can't work, say) is said by the turn itself.
       this.o.models.resolveLive("chat", this.o.models.callContext(this.userId, this.pool, this.threadId))
         .then(send, (err) => {
@@ -1081,7 +1155,7 @@ export class HostedThread {
     }
     this.contextAsk = undefined;
     this.emit({ type: "context_unknown", answered: tokens });
-    if (!this.busy && !this.closed && this.hasHeldInput()) this.sendHeld();
+    if (!this.busy && !this.closed && this.hasHeldInput()) void this.sendHeld().catch(() => this.keep());
   }
 
   private dropContextAsk(): void {
@@ -1147,25 +1221,25 @@ export class HostedThread {
       this.compactAsked = { notes: notes.trim() };
       return { queued: true };
     }
-    this.busy = true;
-    this.stopIdle();
-    let failed: Error | undefined;
+    this.begin();
+    let failed: Error | undefined, stopped = false;
     try {
       const opened = await this.open();
       // A failure shows in the thread's error line (compactNow), so the request itself succeeds.
-      await this.compactNow(opened, { notes: notes.trim() });
+      if (!this.aborted) await this.compactNow(opened, { notes: notes.trim() });
       const context = opened.meter.report();
       if (context) this.emit({ type: "context", context });
     } catch (err) {
       failed = new Error(plainError(refusal(err)));
     } finally {
-      this.busy = false;
-      this.startIdle();
+      // Another /compact asked meanwhile is this one.
+      this.compactAsked = undefined;
+      stopped = this.aborted;
+      // A view that opened meanwhile shows Stop until this.
+      this.emit({ type: "turn_end", aborted: stopped });
+      this.end();
     }
-    // The person's messages sent meanwhile go now, together, as one turn; else a marked message waiting.
-    const waiting = this.queued.splice(0);
-    if (waiting.length) this.emit({ type: "queue", queued: [] });
-    await this.start(joinPending(waiting)).catch(() => {});
+    await this.sendWaiting(stopped);
     if (failed) throw failed;
     return { queued: false };
   }
@@ -1178,37 +1252,32 @@ export class HostedThread {
    */
   async rewind(change: () => Promise<number>, then?: string): Promise<void> {
     if (this.busy) throw new Busy("a turn is running: stop it or wait for it to end");
-    this.busy = true;
+    this.begin();
+    let from: number, stopped = false, resend = false;
     try {
-      await this.opening?.catch(() => {});
       this.dispose();
-      const from = await change();
-      this.emit({ type: "rewound", from, ...(then !== undefined ? { resend: true as const } : {}) });
+      from = await change();
+      resend = then !== undefined && !this.aborted;
     } finally {
-      this.busy = false;
-      this.startIdle();
+      stopped = this.aborted;
+      // A view that opened meanwhile shows Stop until this, or until the end of the turn that follows.
+      if (!resend) this.emit({ type: "turn_end", aborted: stopped });
+      this.end();
     }
-    // Messages sent while it was held go after what replaces the removed turns, or on their own.
-    const waiting = this.queued.splice(0);
-    if (waiting.length) this.emit({ type: "queue", queued: [] });
-    const next: PendingText[] = then === undefined ? waiting : [{ text: then }, ...waiting];
-    // Marked messages that came meanwhile start a turn of their own.
-    if (!next.length) {
-      await this.start(undefined);
-      return;
-    }
+    this.emit({ type: "rewound", from, ...(resend ? { resend: true as const } : {}) });
+    if (then === undefined) return this.sendWaiting(stopped);
     try {
-      await this.post(next[0]!);
+      // Messages sent meanwhile go after what replaces the removed turns.
+      if (resend) { await this.start({ text: then }, true); return; }
     } catch (err) {
-      // The session couldn't open: keep the queued messages for the next one rather than dropping them.
-      const kept = (then === undefined ? next : next.slice(1)) as Queued[];
-      if (kept.length) {
-        this.queued.unshift(...kept);
-        this.emit({ type: "queue", queued: [...this.queued] });
-      }
+      this.unsent = { text: then };
+      this.keep();
+      this.emit({ type: "turn_end", aborted: false });
       throw err;
     }
-    for (const t of next.slice(1)) await this.post(t);
+    // Stopped: it stays in the thread, unanswered, in place of what was removed.
+    this.unsent = { text: then };
+    await this.sendWaiting(stopped);
   }
 
   /**
@@ -1235,7 +1304,8 @@ export class HostedThread {
     this.unhold();
     this.dropContextAsk();
     this.heldWake = undefined;
-    this.imageRetryAbort?.abort();
+    const retry = this.imageRetryAbort;
+    retry?.abort();
     // A held request stays for the person, unless it is the person's own Stop, which also takes any unused yes.
     this.permissionQueue.stop(withdrawQuestion);
     if (withdrawQuestion) { this.dropAnswers(); this.clearGrant(this.threadId); }
@@ -1243,37 +1313,29 @@ export class HostedThread {
       this.queued = [];
       this.emit({ type: "queue", queued: [] });
     }
-    if (this.imageRetryDone) { await this.imageRetryDone.catch(() => {}); return; }
+    this.compactAsked = undefined;
     if (!this.busy) return this.keep();
-    if (!this.opened) return;
+    // A session still opening has nothing to abort yet: the turn ends once it is open.
     this.aborted = true;
-    await this.opened.session.abort();
-    // Lock, forgetting or shutdown disposes the session next: kept now, while it can still be synced.
-    if (this.closing) this.keep();
+    const { freed } = this;
+    await this.opened?.session.abort();
+    // Lock, forgetting or shutdown disposes the session next: what no turn took is stored by then.
+    if (retry || this.closing) await freed;
   }
 
   private imageRetryAbort?: AbortController;
-  private imageRetryDone?: Promise<void>;
 
   /** Explicit image retry: same executor and consent checks, no changes to saved task lists. */
-  retryImage(args: Parameters<typeof executeImage>[2], offeringId: string, userMessageN?: number): Promise<void> {
+  async retryImage(args: Parameters<typeof executeImage>[2], offeringId: string, userMessageN?: number): Promise<void> {
     if (this.closed) throw new Error("this thread was closed");
     if (this.busy) throw new Busy("a turn is running: stop it or wait for it to end");
-    const done = this.runImageRetry(args, offeringId, userMessageN);
-    this.imageRetryDone = done;
-    return done.finally(() => { if (this.imageRetryDone === done) this.imageRetryDone = undefined; });
-  }
-
-  private async runImageRetry(args: Parameters<typeof executeImage>[2], offeringId: string, userMessageN?: number): Promise<void> {
     const view = this.o.memory.openThreadView(this.userId, this.pool);
-    this.busy = true;
+    this.begin();
     const controller = this.imageRetryAbort = new AbortController();
     const id = `image-retry-${randomBytes(12).toString("hex")}`;
     const { workspace, models } = this.o;
-    this.stopIdle();
     this.o.onTurn?.(this.userId, this.pool, this.threadId, true);
     try {
-      await this.opening?.catch(() => {});
       this.dispose();
       const tools = workspace.forThread({ userId: this.userId, pool: this.pool, threadId: this.threadId, project: view.own.projectOf(this.threadId), coordinates: !!view.own.getThread(this.threadId)?.project });
       this.emit({ type: "turn_start" });
@@ -1299,11 +1361,11 @@ export class HostedThread {
       syncEntries(manager, view.own, this.threadId);
       this.emit(toolEndEvent({ toolCallId: id, toolName: "image", isError, result }, this.pool));
     } finally {
-      view.close(); this.imageRetryAbort = undefined; this.busy = false;
+      view.close(); this.imageRetryAbort = undefined;
+      this.end();
       this.o.onTurn?.(this.userId, this.pool, this.threadId, false);
-      this.emit({ type: "turn_end", aborted: controller.signal.aborted }); this.startIdle();
-      const waiting = this.queued.splice(0);
-      if (waiting.length) { this.emit({ type: "queue", queued: [] }); await this.start(joinPending(waiting)); }
+      this.emit({ type: "turn_end", aborted: controller.signal.aborted });
+      await this.sendWaiting(controller.signal.aborted);
     }
   }
 
@@ -1654,7 +1716,7 @@ export class HostedThread {
           const modelDisplayName = this.o.models.displayNames(this.userId).byModel.get(provider + "/" + model);
           this.emit({ type: "message_start", model, ...(modelDisplayName ? { modelDisplayName } : {}) });
         }
-        if (e.message.role === "user") this.took(textOf(e.message.content));
+        if (e.message.role === "user") { this.unsent = undefined; this.took(textOf(e.message.content)); }
         break;
       }
       case "message_update": {
@@ -1901,8 +1963,8 @@ export class HostedThread {
     }
     if (this.busy) { this.stale = true; if (goOn && !this.goingOn) this.goOn = goOn; }
     else this.dispose();
-    // A message waiting for a model tries the new settings at once.
-    if (this.held) this.waitForModel(0);
+    // A message waiting for a model, or since no turn could start, tries the new settings at once.
+    if (!this.busy && this.hasHeldInput() && !this.contextAsk) this.waitForModel(0);
     return !!goOn && this.goOn === goOn;
   }
 
@@ -1943,7 +2005,8 @@ export class HostedThread {
   private startIdle(): void {
     this.stopIdle();
     this.idle = setTimeout(() => {
-      if (this.held) return this.startIdle();
+      // What waits is only here, not stored: the record stays with it.
+      if (this.hasHeldInput()) return this.startIdle();
       if (this.busy || this.asking || this.opening) return;
       this.dispose();
       if (!this.stream.size) this.release();

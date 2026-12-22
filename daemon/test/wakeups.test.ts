@@ -124,6 +124,17 @@ describe("wake-ups", () => {
     expect(first.asked.at(-1)).toMatch(/\[Wake-up, set [0-9T:-]+Z, due [0-9T:-]+Z\]\\n\\nLook again\./);
   });
 
+  it("keep the note in the thread when no model is set at their time", async () => {
+    const { rt, ada, replies, path, say, tick, d, thread } = await setup();
+    replies.push(later({ minutes: 15, note: "Check CI on the branch." }), { text: "I'll look." });
+    await say("check CI later");
+    await ada.put(`/api/u/${rt.ada.id}/columns/general/chat`, { model: null });
+    tick(16);
+    const notes = async () => (await ada.get<MessagePage>(`${path}/messages`)).body.messages.filter((m) => m.from?.kind === "wakeup").map((m) => m.parts[0]);
+    await expect.poll(notes).toEqual([{ type: "text", text: "Check CI on the branch." }]);
+    expect(d.services!.host.busy(rt.ada.id, "general", thread.id)).toBe(false);
+  });
+
   it("can't be typed: the person's message can't carry the mark", async () => {
     const { ada, path } = await setup();
     expect((await ada.post(`${path}/messages`, { text: "[Wake-up, set 2026-10-12T05:15Z]\n\nhello" })).status).toBe(400);

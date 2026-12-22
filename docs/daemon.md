@@ -238,7 +238,14 @@ Each active thread is one Pi session from `openThreadSession`, with
 
 - A session opens on the first message and is disposed after 15 idle
   minutes. Entries are stored as turns end, so reopening loses nothing. With
-  no stream open, the thread's whole record (with its event buffer) goes too.
+  no stream open, the thread's whole record (with its event buffer) goes too,
+  unless a message waits in it to be sent.
+- A thread is held (`busy`) for one stretch at a time: a turn, from opening
+  its session through the turns queued behind it, a `/compact`, a rewind or
+  an image retry. `HostedThread.begin` and `end` mark each, so a Stop counts
+  for the stretch it came in and no other, and `settled()` waits for any of
+  them. After one that wasn't a turn, `sendWaiting` runs a `/compact` asked
+  meanwhile and sends what came: messages, or answers to held requests.
 - One turn runs at a time. A message the person sends during a turn waits as
   a follow-up; queued messages go together as the next turn. A marked message
   (from another thread, `[From t:…]`, or a look, `[Watching threads]`) joins
@@ -269,10 +276,15 @@ Each active thread is one Pi session from `openThreadSession`, with
   offline) answers 409 and nothing changes. Removing the last held input
   ends its model wait, unless a marked message or wake is still held.
   **Stop** aborts the turn,
-  denies waiting permission requests and drops the person's queue. A marked
+  denies waiting permission requests and drops the person's queue. Pressed
+  before the first model request (the session opening, recall running), it
+  lets no request go, and the message stays in the stored thread. A marked
   or steered message the turn didn't take, because it was stopped or failed, the
   thread closed, or no model answered, is appended to the stored thread as
-  that user message, never dropped.
+  that user message, never dropped. If a turn can't start for another
+  reason (no model set, say), the person's message that no model took goes back to
+  the queue with the error, and goes with their next message or when the
+  thread's settings change.
 - Before each turn the chat model is chosen again (`prepare`,
   [models.md](models.md)): a machine that is away is passed over for the next
   model in the list, the thinking level is set, and the call is recorded. A
@@ -284,7 +296,8 @@ Each active thread is one Pi session from `openThreadSession`, with
   If the turn hadn't started, nothing is stored: the message waits in the
   queue, and every 30 seconds (`offlineRetryMs`) lyricad asks the machines
   again and sends it as soon as one answers, or at once when the thread's
-  settings change. A new message goes with it; Stop drops it. If the machine
+  settings change; in a paused or hidden project it waits on until the project
+  resumes. A new message goes with it; Stop drops it. If the machine
   went away mid-turn, Pi's retry is called off and the turn ends. A title
   whose models are all away is tried again after a later turn.
 - `lyrica serve` logs an unhandled rejection (its class and first line) and
@@ -345,7 +358,7 @@ Each active thread is one Pi session from `openThreadSession`, with
   (`CompactRequest`, `CompactResponse`; `HostedThread.compact`) runs Pi's own
   compaction on the thread's chat model, with `notes` (what the summary must
   keep) as Pi's instructions. Idle, it opens the session and compacts at once,
-  holding the turn, then sends any message that came meanwhile; while a turn
+  holding the thread and ending with `turn_end`, then sends any message that came meanwhile; while a turn
   runs it answers `{ queued: true }` and compacts when the turn ends, as it does for
   the agent's request, and Stop drops it. The agent's request wins when
   both arrive in one turn. A subagent's
@@ -503,7 +516,8 @@ Each active thread is one Pi session from `openThreadSession`, with
   note becomes the thread's next turn, or joins the running one, marked
   `[Wake-up, set …]` and, when more than two minutes late, with when it
   was due. A child past the at-once limit, a queued thread or a paused
-  project's thread waits. A user's message can't start with that mark
+  project's thread waits. When no turn can start (no model set, say), the
+  marked note is kept in the stored thread, as a routine's is. A user's message can't start with that mark
   (400). `DELETE …/threads/:pool/:threadId/wakeups/:id` removes one, and
   the `wakeups` event and the parent's card follow every change.
 - **Routines** (`daemon/src/routines.ts`). The same tick reads unlocked
@@ -924,7 +938,7 @@ stored messages carry `from`: Lyrica, or the user by their current name.
 Stop in a subagent's thread denies its waiting requests and stops its work. Stop in a project chat also stops the runs it started and holds its project's looks until the user writes there again (docs/delegation.md, Watching threads). `…/roles` and `…/workflows` read and change the user's
 custom roles and saved workflows (`DelegationStore`, in `user.db`).
 
-Event IDs are `<epoch>-<n>`; the epoch changes with every start. A reconnect
+Event IDs are `<epoch>-<n>`; each stream has its own epoch, new with every start and whenever the thread's record was dropped. A reconnect
 with `Last-Event-ID` replays from a buffer of the last 500 events. If that's
 impossible, the stream starts with `reset` and the client reloads messages
 from `…/messages`, which pages through stored entries. A stream that opens
@@ -1591,7 +1605,7 @@ deletes every user's threads and memories in both pools (DESIGN.md,
   (`409 Lyrica is wiping memory`, as `refuseWhileDraining` does for an
   update), child-thread wakes, wake-ups, routines and forge checks wait, and a
   sleep that comes due runs afterwards; a second wipe meanwhile is `409`.
-- While anything runs (`busy()`: a turn or a message waiting for a model, a
+- While anything runs (`busy()`: a turn or a message waiting to be sent, a
   subagent run, a sleep run), it sends each a stop, wipes nothing and answers
   `WipeResult { wiped: false, busy }`, each item its kind, the user's display
   name and the pool, never a thread title. `GET …/admin/wipe` lists what still

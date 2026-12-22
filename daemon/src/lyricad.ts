@@ -736,6 +736,7 @@ export class Lyricad implements Drainable {
       clips: (u, p, t, make, toolCallId) => { clips.start({ userId: u, pool: p, threadId: t }, make, toolCallId); this.userEvents.changed(u); },
       clipsMaking: (u, p, t) => clips.making(u, p, t),
       resume: (u, p, t, at, note) => wakeups.resume(u, p, t, at, note),
+      paused: (u, p, t) => { const project = projectOf(u, p, t); return !!project && project !== t && stopped(u, p, project); },
       threads: children, onTurn: (u, p, t, working, byPerson) => {
         children.turn(u, p, t, working);
         if (!working) routines.ended(u, p, t);
@@ -1171,7 +1172,7 @@ export class Lyricad implements Drainable {
     }
   }
 
-  /** What a drain waits for: turns (and messages waiting for a model), subagent runs and sleep runs. IDs only. */
+  /** What a drain waits for: turns (and messages waiting to be sent), subagent runs and sleep runs. IDs only. */
   busy(): BusyItem[] {
     const s = this.services;
     if (!s) return [];

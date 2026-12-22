@@ -784,7 +784,8 @@ export class ChildThreads implements ThreadsHost {
     if (!row || row.parent !== from.threadId) throw new Error(`[t:${id}] isn't a child thread of this one`);
     this.tasked.delete(`${userId}/${from.pool}/${id}`);
     const host = this.o.host();
-    if (!host.busy(userId, from.pool, id)) return false;
+    // One whose message waits for a model would start by itself later.
+    if (!host.busy(userId, from.pool, id) && !host.peek(userId, from.pool, id)?.working) return false;
     // Its question stays open: only the person withdraws or answers it.
     await host.get(userId, from.pool, id).stop();
     this.turn(userId, from.pool, id, false);
