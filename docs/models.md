@@ -2439,6 +2439,8 @@ it bundles). Claude Code runs with:
 - none of its own tools (`tools: []`)
 - `strictMcpConfig`
 - no setting sources
+- its settings on stdin (`settingsDelivery: "initialize"`), since other
+  accounts of the machine can read a command line
 - no auto memory
 - no CLAUDE.md or AGENTS.md
 - the `claude_code` system prompt preset, with the prompt of Lyrica
