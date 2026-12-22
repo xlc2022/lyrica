@@ -681,11 +681,11 @@ function CopyDrawer({ ctx, entry, copy, onClose, onStarted, onSaved }: { ctx: MC
     const { originalContext: _, ...rest } = stretch;
     set("stretch", text.trim() === "" ? rest : { ...rest, originalContext: Number(text) });
   };
-  // The System RAM limit is typed in whole GB, at least 1 and at most the host's allowance.
+  // The System RAM limit is typed in whole GB, at least 1 and at most the host's allowance; left empty, its value comes back.
   const [ramText, setRamText] = useState<string>();
   const clampRam = () => {
     const n = Math.round(Number(ramText));
-    if (ramText !== undefined && Number.isFinite(n)) set("systemRam", Math.min(Math.max(1, Math.floor(allowance / GB)), Math.max(1, n)) * GB);
+    if (ramText?.trim() && Number.isFinite(n)) set("systemRam", Math.min(Math.max(1, Math.floor(allowance / GB)), Math.max(1, n)) * GB);
     setRamText(undefined);
   };
   const clampFactor = () => { if (stretch) set("stretch", { ...stretch, factor: Math.min(MAX_STRETCH, Math.max(1, llama ? Math.round(stretch.factor) : stretch.factor)) }); };
