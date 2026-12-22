@@ -174,7 +174,7 @@ export function VoiceDrawer({ userId, model, onClose }: { userId: string; model:
           <legend>{SHARED_UI.voice.voice}{source("voices")}</legend>
           {languages.map((lang) => (
             <label key={lang} className="field"><span>{LANGUAGES[lang] ?? lang}</span>
-              <select value={s?.values.voices?.[lang] ?? ""} onChange={(e) => save({ voices: { ...s?.values.voices, [lang]: e.target.value } })}>
+              <select value={s?.values.voices?.[lang] ?? ""} onChange={(e) => save({ voices: { [lang]: e.target.value } })}>
                 {!s?.values.voices?.[lang] && <option value="">{SHARED_UI.voice.default}</option>}
                 {voices.filter((v) => v.language === lang).map((v) => <option key={v.id} value={v.id}>{v.id}</option>)}
               </select>

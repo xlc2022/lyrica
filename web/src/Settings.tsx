@@ -436,7 +436,7 @@ function VoicePick({ userId, model, allowed, read, onModel }: {
       <label key={lang} className="field">
         <span>{LANGUAGES[lang] ?? lang}</span>
         <select value={chosen[lang] ?? ""} disabled={!settings.data || busy}
-          onChange={(e) => run(async () => settings.set(await put<OfferingSettings>(settingsOf(model.id), { values: { voices: { ...chosen, [lang]: e.target.value } } })))}>
+          onChange={(e) => run(async () => settings.set(await put<OfferingSettings>(settingsOf(model.id), { values: { voices: { [lang]: e.target.value } } })))}>
           {!chosen[lang] && <option value="">Default</option>}
           {voices.filter((v) => v.language === lang).map((v) => <option key={v.id} value={v.id}>{v.id}</option>)}
         </select>
