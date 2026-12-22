@@ -179,6 +179,8 @@ export function capOutput(onData: (data: Buffer) => void): { push(data: Buffer):
       const first = Math.max(0, rest.length - TAIL);
       let at = rest.length;
       for (let n = 0; at > first && !(rest[at - 1] === 10 && ++n === LINES);) at--;
+      // Never starting inside a character.
+      for (let n = 0; n < 3 && at < rest.length && (rest[at]! & 0xc0) === 0x80; n++) at++;
       dropped += at;
       if (dropped) onData(Buffer.from(`\n[… ${dropped} bytes of output left out …]\n`));
       onData(rest.subarray(at));

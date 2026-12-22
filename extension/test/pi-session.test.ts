@@ -533,6 +533,8 @@ describe("in a Pi session", () => {
       remember([{ page: "p:editor", text: "{user} prefers spaces over tabs" }]),
       () => remember([{ page: "p:editor", text: "{user} prefers spaces over tabs, since the new job", replaces: first() }])(),
       () => remember([{ page: "p:editor", text: "{user} prefers spaces over tabs, since the new job", replaces: first() }])(),
+      () => remember([{ page: "p:editor", text: "{user} keeps `/srv/app_data` open" }])(),
+      () => remember([{ page: "p:editor", text: "{user} keeps `/srv/app-data` open", replaces: t.view.own.get("p:editor")!.lines!.at(-1)!.id }])(),
       () => fauxAssistantMessage("Noted."),
     ]);
     try {
@@ -549,7 +551,9 @@ describe("in a Pi session", () => {
     expect(said(4)).toContain(`It reads much like [${first()}]: if it changes that line, save it again with replaces set to it.`);
     // The correction took the old line's place: its words stay in its history, and the repeated call saves nothing.
     const lines = t.view.own.get("p:editor")!.lines!;
-    expect(lines.map((l) => l.text)).toEqual(["Ada prefers spaces over tabs, since the new job", "Ada prefers spaces over tabs"]);
+    expect(lines.map((l) => l.text)).toEqual(["Ada prefers spaces over tabs, since the new job", "Ada prefers spaces over tabs",
+      // A correction of one symbol is one too.
+      "Ada keeps `/srv/app-data` open"]);
     expect(t.view.own.revisions(first()).map((r) => r.body.text)).toHaveLength(2);
     expect(said(6)).toContain(`Already on [p:editor] as [${first()}], so not saved again.`);
   });

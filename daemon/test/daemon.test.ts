@@ -8,7 +8,7 @@ import { fakeOpenAI } from "../../core/test/fake-openai.ts";
 import { lineOn } from "../../core/test/helpers.ts";
 import type { CleanupItem, EndpointInfo, HostDownload, HostStatus, HubTokenInfo, ModelsPage, LoginResponse, Me, ModelsNotice, OfferingInfo, Presets, MemoryDetail, MemoryFind, MemoryHit, MemoryMarked, MemoryOverview, State, ThreadSettings, ThreadSummary } from "../src/api.ts";
 import { BUILD } from "../src/build.ts";
-import { MEMORY_CAPS } from "@lyrica/core";
+import { MEMORY_CAPS, Workspace } from "@lyrica/core";
 import { browser, daemon, enc, localModel, login, runtime } from "./helpers.ts";
 
 describe("lyricad, locked", () => {
@@ -91,6 +91,31 @@ describe("lyricad, locked", () => {
     await again.put(`/api/u/${rt.ada.id}/me/credentials`, { save: false });
     expect(existsSync(`${rt.sealed}/user-${rt.ada.id}`)).toBe(false);
     expect(existsSync(`${rt.sealed}/self`)).toBe(true);
+  });
+  it("refuses a passphrase typed while the saved one is still unlocking it, and builds everything once", async () => {
+    const rt = await runtime();
+    const first = await daemon(rt);
+    await browser(first.base).post("/api/unlock", { passphrase: "passphrase" });
+    const ada = await login(first.base, "ada", "pw");
+    await ada.put(`/api/u/${rt.ada.id}/admin/passphrase`, { save: true, passphrase: "passphrase" });
+    await first.stop();
+
+    const logs: string[] = [];
+    let status: number | undefined;
+    // The network self-test runs with the listeners already open: the page shows the passphrase form meanwhile.
+    const selfTest = vi.spyOn(Workspace.prototype, "selfTest").mockImplementation(async () => {
+      if (status !== undefined) return undefined;
+      status = 0;
+      const port = /listening on 127\.0\.0\.1:(\d+)/.exec(logs.join("\n"))![1];
+      status = (await browser(`http://127.0.0.1:${port}`).post("/api/unlock", { passphrase: "passphrase" })).status;
+      return undefined;
+    });
+    try {
+      const second = await daemon(rt, { selfTest: true, log: (line) => logs.push(line) });
+      expect(status).toBe(409);
+      expect(second.d.locked).toBe(false);
+      expect(logs.filter((line) => line.startsWith("lyricad is unlocked"))).toHaveLength(1);
+    } finally { selfTest.mockRestore(); }
   });
   it.each(["missing", "bad", "empty"])("starts locked with a %s saved passphrase", async (kind) => {
     const rt = await runtime();
@@ -294,6 +319,24 @@ describe("settings", () => {
     expect((await ada.patch(gurl, { models: { chat: deepseek } })).status).toBe(200);
     expect((await ada.patch(gurl, { localOnly: true })).status).toBe(400);
     expect((await ada.patch(gurl, { localOnly: true, models: { chat: null } })).status).toBe(200);
+  });
+
+  it("changes another setting while one of the thread's own models is switched off, and refuses choosing that model again", async () => {
+    const rt = await runtime();
+    const { base } = await daemon(rt);
+    await browser(base).post("/api/unlock", { passphrase: "passphrase" });
+    const ada = await login(base, "ada", "pw");
+    const local = await fakeOpenAI({ models: [{ id: "m1" }, { id: "m2" }] });
+    const u = `/api/u/${rt.ada.id}`;
+    const ep = (await ada.post<EndpointInfo>(`${u}/endpoints`, { name: "gpu", kind: "local", baseUrl: local.baseUrl })).body;
+    const picked = ep.models[0]!.id;
+    const t = (await ada.post<ThreadSummary>(`${u}/threads`, { pool: "general", title: "g" })).body;
+    const url = `${u}/threads/general/${enc(t.id)}/settings`;
+    expect((await ada.patch(url, { models: { chat: { offeringId: picked } } })).status).toBe(200);
+    expect((await ada.patch(`${u}/endpoints/${ep.id}/models`, { disabled: true, offeringIds: [picked] })).status).toBe(200);
+    expect((await ada.patch(url, { mode: "ask" })).body).toMatchObject({ mode: "ask" });
+    expect((await ada.patch(url, { localOnly: true })).status).toBe(200);
+    expect((await ada.patch(url, { models: { chat: { offeringId: picked } } })).status).toBe(400);
   });
 });
 

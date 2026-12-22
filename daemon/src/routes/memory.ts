@@ -5,7 +5,7 @@ import {
   ABOUT_USER, type Hit, type Item, type OwnerView, type Pool, type PoolStore,
 } from "@lyrica/core";
 import type * as Api from "../api.ts";
-import { HttpError, route, type Request, type Route } from "../http.ts";
+import { HttpError, route, sendStream, type Request, type Route } from "../http.ts";
 import type { Lyricad } from "../lyricad.ts";
 import { importMemoryFile, memoryLyricaFile } from "../transfer.ts";
 import { historyQuery } from "../history.ts";
@@ -273,9 +273,7 @@ export function memoryRoutes(c: RouteContext): Route[] {
         "content-type": "application/gzip", "cache-control": "no-store", "content-disposition": `attachment; filename*=UTF-8''${encodeURIComponent(file.name)}`,
         "content-security-policy": "default-src 'none'", "x-content-type-options": "nosniff",
       });
-      file.stream.on("error", () => r.res.destroy());
-      r.res.on("close", () => { if (!r.res.writableFinished) file.stream.destroy(); });
-      file.stream.pipe(r.res);
+      sendStream(file.stream, r.res);
       return undefined;
     }),
     route("POST", `${u}/memory/import`, async (r): Promise<Api.MemoryImportResult> => {

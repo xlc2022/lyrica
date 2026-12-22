@@ -149,6 +149,12 @@ export function sameText(a: string, b: string): boolean {
   return norm(a) === norm(b);
 }
 
+/** Whether a stored line reads exactly as `written`: its characters, but for spacing and how a mention of the person is kept. */
+export function sameLine(stored: string, written: string): boolean {
+  const norm = (t: string) => t.replace(/\[\[u:[^[\]:]*(:[a-z-]+)?\]\]/g, "{user$1}").replace(/\s+/g, " ").trim();
+  return norm(stored) === norm(written);
+}
+
 const words = (t: string) => new Set(t.toLowerCase().replace(/\[[^[\]]*\]/g, " ").replace(/\{user[^{}]*\}/g, " user ").match(/[\p{L}\p{N}]+/gu) ?? []);
 
 /** Two texts say much the same thing: most of their words are shared. */

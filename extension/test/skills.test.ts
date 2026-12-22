@@ -74,6 +74,10 @@ describe("skills", () => {
       ["ci-fix", "When CI is red.", `${dir}/.agents/skills/ci-fix/SKILL.md`],
       ["render-check", "Before saying a scene renders.", `${dir}/.claude/skills/render-check/SKILL.md`],
     ]);
+    // A long description in YAML's block or folded form.
+    for (const written of [">-\n  When CI is red,\n  or slow.", "|\n  When CI is red,\n  or slow.\n", "When CI is red,\n  or slow.", '\n  "When CI is red,\n  or slow."']) {
+      expect(skillFrontmatter(`---\nname: ci-fix\ndescription: ${written}\nlicense: MIT\n---\nRead the log.\n`, "x")).toEqual({ name: "ci-fix", description: "When CI is red, or slow." });
+    }
     expect(await repoSkills(local, [mkdtempSync(join(tmpdir(), "plain-"))])).toEqual([]);
     expect(skillFrontmatter("---\nname: x\n---\n", "x")).toBeUndefined();
   });

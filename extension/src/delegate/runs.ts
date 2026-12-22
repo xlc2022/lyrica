@@ -142,18 +142,22 @@ class Slots {
   private readonly waiting: (() => void)[] = [];
   constructor(private readonly max: number) {}
   async acquire(signal: AbortSignal): Promise<() => void> {
-    while (this.used >= this.max) {
-      if (signal.aborted) throw stopped(signal);
-      await new Promise<void>((resolve) => {
-        const wake = () => { signal.removeEventListener("abort", wake); resolve(); };
-        this.waiting.push(wake);
-        signal.addEventListener("abort", wake, { once: true });
-      });
-    }
     if (signal.aborted) throw stopped(signal);
-    this.used++;
+    if (this.used < this.max) this.used++;
+    // A release hands its place to the first waiter; one that stops waiting leaves the line, so it is never handed one.
+    else await new Promise<void>((resolve, reject) => {
+      const take = () => { signal.removeEventListener("abort", leave); resolve(); };
+      const leave = () => { this.waiting.splice(this.waiting.indexOf(take), 1); reject(stopped(signal)); };
+      this.waiting.push(take);
+      signal.addEventListener("abort", leave, { once: true });
+    });
     let held = true;
-    return () => { if (held) { held = false; this.used--; this.waiting.shift()?.(); } };
+    return () => {
+      if (!held) return;
+      held = false;
+      const next = this.waiting.shift();
+      if (next) next(); else this.used--;
+    };
   }
 }
 
@@ -222,11 +226,12 @@ export class Subagent {
   /**
    * One stretch of work, holding one of the parent's concurrency slots. Returns
    * the reply, or the question with status "question". First checks that the
-   * parent still allows this subagent; if not, the whole run stops.
+   * parent still allows this subagent; if not, the whole run stops. A stop
+   * while it waits for its slot ends it there, with nothing sent.
    */
   async turn(said: Said): Promise<string> {
     this.guard();
-    const release = await this.d.slot(this.run).acquire(this.run.abort.signal);
+    const release = await this.d.slot(this.run).acquire(this.signal);
     this.set("running");
     this.question = undefined;
     this.notes = 0;
@@ -278,8 +283,12 @@ export class Subagent {
     else sent.catch(() => this.queued.push(said));
   }
 
-  /** Stops the run if the parent thread is gone, stopped being logged, or went local-only while this runs on a cloud model. */
-  private guard(): void {
+  /**
+   * Refuses to go on once stopped, and stops the run if the parent thread is gone, stopped being logged, or went local-only
+   * while this runs on a cloud model. Checked before each turn and before each model request in one (`beforeDispatch`).
+   */
+  guard(): void {
+    if (this.stopped) throw new Stopped(this.stopped.message);
     const why = this.d.parentChanged(this);
     if (!why) return;
     this.run.stop("parent_changed", why);
@@ -911,7 +920,8 @@ export class Delegation {
     let reviewer: Subagent | undefined;
     try {
       let work = await this.ask(worker, { text: spec.task });
-      reviewer = await this.spawn(run, { task: `Review: ${spec.task}`, role: spec.reviewer ?? "reviewer" }, narrowing);
+      // The two take turns, so a reviewer that may write works under the worker's hold on the folders: waiting for its own, it would wait for ever.
+      reviewer = await this.spawn(run, { task: `Review: ${spec.task}`, role: spec.reviewer ?? "reviewer" }, narrowing, [], !worker.role.readOnly);
       let review = "";
       let round = 1;
       for (; ; round++) {
@@ -1058,20 +1068,21 @@ export class Delegation {
     return !narrowing.readOnly && !this.coordinates(run) && this.o.workspace?.settings(run.parent.user.id).effective(run.parent.threadId).repositories.length ? "coder" : "worker";
   }
 
-  private spawn(run: Run, step: Step, narrowing: Narrowing, worktrees: Worktree[] = []): Promise<Subagent> {
+  private spawn(run: Run, step: Step, narrowing: Narrowing, worktrees: Worktree[] = [], foldersHeld = false): Promise<Subagent> {
     const userId = run.parent.user.id;
     const role = this.role(userId, step.role, this.defaultRole(run, narrowing));
     const pick: ModelPick = step.model ? { model: this.named(run, step.model) } : { tier: step.tier ?? role.tier };
-    return this.open(run, role, pick, narrowing, undefined, step.task, worktrees, !!step.fork, step.title);
+    return this.open(run, role, pick, narrowing, undefined, step.task, worktrees, !!step.fork, step.title, foldersHeld);
   }
 
   /**
    * A subagent's model, workspace and session, from the parent's settings as
    * they are now: on a new thread, or on the thread of one being continued
    * (`earlier`). Each counts against the request's budget. A writer without
-   * worktrees first waits until no other writer is in the parent's folders.
+   * worktrees first waits until no other writer is in the parent's folders,
+   * unless its run already holds them for it (`foldersHeld`).
    */
-  private async open(run: Run, role: Role, pick: ModelPick, narrowing: Narrowing, earlier: SubagentRecord | undefined, task = "", worktrees: Worktree[] = [], fork = false, title?: string): Promise<Subagent> {
+  private async open(run: Run, role: Role, pick: ModelPick, narrowing: Narrowing, earlier: SubagentRecord | undefined, task = "", worktrees: Worktree[] = [], fork = false, title?: string, foldersHeld = false): Promise<Subagent> {
     const { parent } = run;
     const { models, workspace } = this.o;
     const writer = !!workspace && !role.readOnly && !narrowing.readOnly;
@@ -1088,7 +1099,7 @@ export class Delegation {
     }
     if (run.budget.left <= 0) throw new Error(`this request has already started ${this.limits.runsPerRequest} subagents`);
     run.budget.left--;
-    const release = writer && !worktrees.length ? await this.lock(this.writers, run, 1).acquire(run.abort.signal) : () => {};
+    const release = writer && !worktrees.length && !foldersHeld ? await this.lock(this.writers, run, 1).acquire(run.abort.signal) : () => {};
     const view = this.o.memory.openThreadView(parent.user.id, parent.pool);
     try {
       if (!view.own.getThread(parent.threadId)) throw new Error("its parent thread was forgotten");
@@ -1201,7 +1212,7 @@ export class Delegation {
       // its model has, so a local model doesn't read the whole conversation again (principle 8).
       const uid = parent.user.id;
       extensions.push(createTopExtension((provider) => !!provider && models.endpoint(uid, provider)?.api === "claude" && models.plainPrompt(uid, provider), { markTurns: true }));
-      const opened = await openThreadSession({ thread: ctx, models, cwd: this.o.cwd, extensions });
+      const opened = await openThreadSession({ thread: ctx, models, cwd: this.o.cwd, extensions, beforeDispatch: () => sub?.guard() });
       opened.session.setThinkingLevel(role.thinking);
       // Passes over a model whose machine is away, and records the call. The role keeps its own thinking level.
       const chat = await opened.prepare({ thinking: false }).catch((err) => { opened.dispose(); throw err; });

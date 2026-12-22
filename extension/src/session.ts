@@ -30,7 +30,7 @@ export interface ThreadSessionOptions {
   onGpuWait?: (w: GpuWait | null) => void;
   /** The model request a turn waits on, as counts and times, and null once it ends (live-call.ts). */
   onLiveCall?: (c: LiveCall | null) => void;
-  /** A hosted attempt can be discarded until its first provider handoff. */
+  /** Before each model request of the session: a hosted attempt can be discarded until its first, and a subagent checks its parent at each. */
   beforeDispatch?: () => void;
   holdEntries?: () => boolean;
   /**

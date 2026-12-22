@@ -369,9 +369,62 @@ describe("a conversation", () => {
   });
 });
 
+describe("a turn that hasn't reached its model", () => {
+  it("ends at Stop while its session opens or its context is gathered: nothing is sent, and the message stays in the thread", async () => {
+    const { rt, d, ada, model, thread, path } = await setup();
+    const stream = ada.events(`${path}/events`);
+    await stream.ready;
+    const host = d.services!.host.get(rt.ada.id, "general", thread.id);
+    // Opening: a session has yet to exist.
+    const sending = host.send("stopped while opening");
+    await host.stop(true);
+    await sending;
+    await host.settled();
+    expect(model.requests).toHaveLength(0);
+    // Just as the turn starts, when the button appears.
+    const emit = host as unknown as { emit(e: ThreadEvent): void };
+    const real = emit.emit.bind(host);
+    emit.emit = (e) => { real(e); if (e.type === "turn_start") void host.stop(true); };
+    await ada.post(`${path}/messages`, { text: "stopped as it began" });
+    await host.settled();
+    emit.emit = real;
+    expect(model.requests).toHaveLength(0);
+    const users = async () => (await ada.get<MessagePage>(`${path}/messages`)).body.messages.filter((m) => m.role === "user").map((m) => m.parts[0]);
+    expect(await users()).toEqual([{ type: "text", text: "stopped while opening" }, { type: "text", text: "stopped as it began" }]);
+    model.reply({ text: "Answered." });
+    await ada.post(`${path}/messages`, { text: "go on" });
+    await host.settled();
+    expect(model.requests).toHaveLength(1);
+    stream.close();
+  });
+
+  it("puts a follow-up back in the queue when no model is set for its turn, and sends it with the next message", async () => {
+    const { rt, d, ada, model, thread, path } = await setup();
+    const column = `/api/u/${rt.ada.id}/columns/general/chat`;
+    const offeringId = d.services!.models.resolve("chat", d.services!.models.callContext(rt.ada.id, "general", thread.id)).ref.offeringId;
+    const stream = ada.events(`${path}/events`);
+    await stream.ready;
+    model.reply({ text: "slow answer", slowMs: 800 });
+    await ada.post(`${path}/messages`, { text: "first" });
+    await stream.until(is("text"));
+    await ada.post(`${path}/messages`, { text: "the follow-up" });
+    await ada.put(column, { model: null });
+    const from = stream.events.length;
+    await stream.until(is("error"), from);
+    const host = d.services!.host.get(rt.ada.id, "general", thread.id);
+    await host.settled();
+    expect(stream.events.map(({ event }) => event).findLast((e) => e.type === "queue")!.queued).toMatchObject([{ text: "the follow-up" }]);
+    await ada.put(column, { model: { offeringId } });
+    await ada.post(`${path}/messages`, { text: "the next one" });
+    await host.settled();
+    expect(JSON.stringify(model.requests.at(-1)!.messages)).toContain("the follow-up\\n\\nthe next one");
+    stream.close();
+  });
+});
+
 describe("idle threads", () => {
   it("are dropped with their event buffer; a stream that comes back is told to reset", async () => {
-    const { ada, model, path } = await setup({ idleMs: 200 });
+    const { rt, d, thread, ada, model, path } = await setup({ idleMs: 200 });
     model.reply({ text: "hi" });
     const first = ada.events(`${path}/events`);
     await ada.post(`${path}/messages`, { text: "hello" });
@@ -383,6 +436,14 @@ describe("idle threads", () => {
     await again.until(is("hello"));
     expect(again.events[0]!.event.type).toBe("reset");
     again.close();
+    // The thread's new stream goes past the old event's number: the ID is still not one of its own.
+    const n = Number(last.split("-")[1]);
+    const host = d.services!.host.get(rt.ada.id, "general", thread.id);
+    for (let i = 0; i <= n; i++) host.publish({ type: "settings" });
+    const later = ada.events(`${path}/events`, last);
+    await later.until(is("hello"));
+    expect(later.events[0]!.event.type).toBe("reset");
+    later.close();
   });
 });
 
@@ -875,6 +936,22 @@ describe("a model with no known context window", () => {
     // A wake, not a message of the person's.
     const page = (await ada.get<MessagePage>(`${path}/messages`)).body;
     expect(JSON.stringify(page.messages.filter((m) => m.role === "user"))).not.toContain("A background command ended.");
+  });
+
+  it("keeps the message and the question with the page closed past the idle time", async () => {
+    const { rt, ada, d, path } = await setup({ idleMs: 100 });
+    const u = `/api/u/${rt.ada.id}`;
+    const quiet = await fakeOpenAI({ label: "quiet", models: [{ id: "quiet-model" }], noContext: true });
+    const ep = (await ada.post<EndpointInfo>(`${u}/endpoints`, { name: "quiet", kind: "local", baseUrl: quiet.baseUrl })).body;
+    await ada.put(`${u}/columns/general/chat`, { models: [{ offeringId: ep.models[0]!.id }] });
+    await ada.post(`${path}/messages`, { text: "tidy the intro" });
+    await expect.poll(() => d.busy().length).toBe(1);
+    await new Promise((r) => setTimeout(r, 400));
+    expect(d.busy()).toHaveLength(1);
+    const stream = ada.events(`${path}/events`);
+    await stream.until(is("hello"));
+    expect(stream.events[0]!.event).toMatchObject({ busy: false, queued: [{ text: "tidy the intro" }], contextAsk: { model: "quiet-model" } });
+    stream.close();
   });
 });
 

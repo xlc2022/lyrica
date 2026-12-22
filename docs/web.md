@@ -76,7 +76,7 @@ or `…/panel/t/<pool>/<project-thread>/threads`. A project's threads list is
   menu** ("Sort: By date ▾") has the sorts By date (sections Today, Yesterday,
   Previous 7 days, Previous 30 days, Older), Last activity, Start date and Title, and a New group
   form under them, then the General, Private and Hidden checkboxes (Hidden's tooltip:
-  "Hidden threads are left out of the list and of search."), then All threads,
+  "Hidden threads are left out of the list and of search."; a hidden project or thread takes the threads under it along), then All threads,
   Only projects or No projects. The sort, the checkboxes and the projects
   choice are saved per user (`Display`). **Pinned projects** and **Pinned**
   come first under every sort, each by last activity. Then the user's
@@ -1006,7 +1006,8 @@ or `…/panel/t/<pool>/<project-thread>/threads`. A project's threads list is
   newest finished downloads, with **Show all** beside its eyebrow while there
   are more, opening
   `…/models/downloads/history`: server-side search and numbered pages,
-  retaining the existing ending. The header has **Download text model** and
+  retaining the existing ending. A host that doesn't answer is named above the
+  list, and the others' downloads still show. The header has **Download text model** and
   **Download image model**. **Download text model**
   (`…/models/downloads/text`) looks the repository up on the chosen host
   (`GET …/hub/files`; owner/name or the page's link), offers each GGUF file

@@ -1011,7 +1011,8 @@ Custom roles override built-ins by name.
   never comment or log text. A merged or closed pull stops the watch
   with one note (`ended`), or silently when the watching account merged
   it (`mergedBy`). One request at a time per token; `Retry-After` and
-  GitHub's `x-ratelimit-reset` are honoured; polling slows to 10 minutes
+  GitHub's `x-ratelimit-reset` are honoured, and a 403 that says a rate limit
+  was reached is waited out like a 429; polling slows to 10 minutes
   while fewer than a fifth of the token's hourly requests remain, or after
   a webhook for that repository in the last 24 hours.
 - **Forge webhook** (`daemon/src/lyricad.ts`): a Forgejo or Gitea account
@@ -1194,7 +1195,7 @@ Custom roles override built-ins by name.
   can be answered before the turn ends and its message is on the page.
   `POST /api/u/:userId/threads/:pool/:id/questions/:n/answer { option }`
   returns 204, 404 for an unknown question or one in another thread, 409
-  once closed, and 400 for an option out of range or a `secret` option. It sends the chosen
+  once closed or while another answer to it is being sent, and 400 for an option out of range or a `secret` option. An answer refused because no turn can start (400, no model set) leaves the question open. It sends the chosen
   `<label>` as a user message prefixed `[Answer to q:<n>]` and starts a
   turn normally; while a turn runs it joins that turn as the person's steer
   (taken after the current tool call or reply, kept in the thread on Stop),
@@ -1208,7 +1209,7 @@ Custom roles override built-ins by name.
   most 16 KB, never JSON); an empty body on a root step uses the password
   kept for that machine. It starts the run (`runFromCard`), closes the card
   with Run, sends `Run (background command j<n>: you're told when it ends)`
-  marked as the answer, and returns `{ job }`; 400 when nothing was typed or
+  marked as the answer (kept in the thread when no turn can start), and returns `{ job }`; 400 when nothing was typed or
   kept, 404 for a card without Run, 409 when closed or already starting.
   `DELETE …/questions/:n/run` forgets the password kept for the card's
   machine. An open root step's `QuestionState.kept` is the minutes left on
@@ -1444,6 +1445,8 @@ interface ContextMeter { report(): ContextInfo | undefined; contextLines(): stri
   in memory, and `deferRecord` hands the hosted turn its call-record callback;
   neither an entry nor a call row from a discarded attempt is stored. Once
   the first request is handed off, later saves do not replay the turn.
+  A subagent uses the same `beforeDispatch` to check its parent before each
+  request (docs/delegation.md, "Guarantee").
 - The factory is `createLyricaExtension(thread: ThreadContext, opts:
   LyricaOptions)`. The options are:
   - `persona()` and `profile()`, read every turn;
@@ -1696,6 +1699,10 @@ interface ContextMeter { report(): ContextInfo | undefined; contextLines(): stri
   a bash result that ends "Command exited with code N" says what a
   well-known code means for the command that ended the line, such as
   "(rg: no matches, not a failure)" or gh pr checks' 8 for pending.
+  When a command before it on the line may have failed instead (a build
+  ahead of `&& grep`, or under `set -e` or `pipefail`), the result stays
+  as it is. A `cd` or `echo` ahead of it doesn't count, unless the `cd`
+  failed.
   The codes that aren't failures (rg or grep 1, diff 1, test 1, gh pr
   checks 8) clear the result's error.
 - **Test output** (`extension/src/test-output.ts`, threads and subagents):
@@ -3004,7 +3011,8 @@ interface ContextMeter { report(): ContextInfo | undefined; contextLines(): stri
     `…/memory/journal/history`,
     `…/models/calls/history` and `…/models/downloads/history`. Invalid bounds
     return 400. Each returns
-    `{ entries, total }`, where total counts matches before paging. Search
+    `{ entries, total }`, where total counts matches before paging. Download
+    history leaves out a host that doesn't answer; its `GET …/hosts/:id/downloads` says why. Search
     and paging run on the server; hidden pools are excluded before counting.
     No search query, memory or message text is logged.
     Sleep entries are run metadata, ordered by startedAt then ID descending
@@ -3553,7 +3561,9 @@ selfTest(): Promise<string | undefined>   // lyricad calls this at startup
   (`409` while the home isn't mounted), then `POST plans/sign-in/:id` with
   `{ code }`, which `claude auth login` reads; `POST
   endpoints/:id/sign-out` signs any plan out (Claude's with `claude auth
-  logout`), and `DELETE` signs it out first. `EndpointChange.plainPrompt`
+  logout`, or by deleting its credential file where Claude Code can't start), and
+  `DELETE` signs it out first (`409` while the home isn't mounted, unless
+  it is signed out already). `EndpointChange.plainPrompt`
   sets `claude.plain:<endpoint>` in `settings`: under it the thread's
   turns send Claude Code no Lyrica system prompt and only the turn's
   time (`EndpointInfo.plainPrompt`). `EndpointInfo.notInstalled` marks a

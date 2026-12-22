@@ -2,7 +2,7 @@ import { StringEnum } from "./string-enum.ts";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { ABOUT_USER, kindOf, MEMORY_TOOLS, projectSlug, wordsOnlyPools, type Author, type PoolView, type Scope } from "@lyrica/core";
 import { Type } from "typebox";
-import { countRecalls, scopeFor, formatHit, inContext, keptFrom, readMemory, nearCopy, sameText, search, wordsOnlyNote, type MemoryContext, queryVectors } from "./memory.ts";
+import { countRecalls, scopeFor, formatHit, inContext, keptFrom, readMemory, nearCopy, sameLine, sameText, search, wordsOnlyNote, type MemoryContext, queryVectors } from "./memory.ts";
 import { syncEntries } from "./record.ts";
 
 // The Memory component's model-facing tools: remember, recall, read_memory.
@@ -35,7 +35,7 @@ export interface LineToSave { page: string; summary?: string; text: string; repl
 /**
  * Saves one line where `at` writes: on a page of its project, or outside projects. `page` is a page's ID there, or a
  * title: the page of that title, or a new one (which needs `summary`). A line the page already holds word for word is
- * not saved again. Returns what to tell the model; a refusal (a cap, a user's line) is thrown.
+ * not saved again; a correction (`replaces`) is, unless that line already reads exactly so. Returns what to tell the model; a refusal (a cap, a user's line) is thrown.
  */
 export function saveLine(view: PoolView, at: Scope, line: LineToSave, by: { author: Author; thread?: string; source?: string; run?: string; hide?: (id: string) => boolean }): { id?: string; said: string } {
   const own = view.own;
@@ -68,7 +68,8 @@ export function saveLine(view: PoolView, at: Scope, line: LineToSave, by: { auth
   }
   // As stored: a mention is its token, which reads the same as a written {user}.
   const lines = page ? own.get(page, { raw: true })?.lines ?? [] : [];
-  const same = lines.find((l) => sameText(l.text, line.text));
+  // A correction may change only a symbol, a number's sign or a capital, which the looser match passes over.
+  const same = line.replaces ? lines.find((l) => l.id === line.replaces && sameLine(l.text, line.text)) : lines.find((l) => sameText(l.text, line.text));
   if (same) return { said: `Already on [${page}] as [${same.id}], so not saved again.` };
   const near = line.replaces ? undefined : lines.find((l) => nearCopy(l.text, line.text));
   const id = own.atomic(() => {

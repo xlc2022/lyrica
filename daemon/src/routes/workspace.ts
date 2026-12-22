@@ -7,7 +7,7 @@ import {
   fileSidesMany, FILE_BATCH_MAX, type FileRead, repositoryChanges,
 } from "@lyrica/core";
 import type * as Api from "../api.ts";
-import { HttpError, route, type Route } from "../http.ts";
+import { HttpError, route, sendStream, type Route } from "../http.ts";
 import type { Lyricad } from "../lyricad.ts";
 import { redactUrl, unredactUrl } from "../redact.ts";
 import { fromLyrica, isPdf, VIEW_LIMIT, viewHeaders, viewKind, withConsole } from "../file-view.ts";
@@ -283,9 +283,8 @@ export function fileRoutes(c: RouteContext): Route[] {
         "accept-ranges": "bytes", ...(range ? { "content-range": `bytes ${range.start}-${end}/${size}` } : {}),
         "content-disposition": `${r.query.get("download") ? "attachment" : "inline"}; filename*=UTF-8''${encodeURIComponent(name)}`,
         "content-security-policy": "default-src 'none'; sandbox", "x-content-type-options": "nosniff",
-      }),
-      stream.on("error", () => r.res.destroy());
-      stream.pipe(r.res);
+      });
+      sendStream(stream, r.res);
       return undefined;
     }),
     route("GET", `${t}/files/view`, (r) => framed(async () => {
@@ -312,8 +311,7 @@ export function fileRoutes(c: RouteContext): Route[] {
           ...viewHeaders(kind, range ? end - range.start + 1 : size), "accept-ranges": "bytes",
           ...(range ? { "content-range": `bytes ${range.start}-${end}/${size}` } : {}),
         });
-        stream.on("error", () => r.res.destroy());
-        stream.pipe(r.res);
+        sendStream(stream, r.res);
         return undefined;
       }
       const { stream, size } = await refused(() => files(r).read(path));
@@ -385,11 +383,8 @@ export function fileRoutes(c: RouteContext): Route[] {
         "content-security-policy": "default-src 'none'", "x-content-type-options": "nosniff",
         // The exact length, so the web's dialog shows how far it has got; the count for its words.
         "content-length": String(zip.bytes), "x-zip-files": String(zip.files),
-      }),
-      zip.stream.on("error", () => r.res.destroy());
-      // Cancel or a closed tab stops the read in the sandbox too.
-      r.res.on("close", () => { if (!r.res.writableFinished) zip.stream.destroy(); });
-      zip.stream.pipe(r.res);
+      });
+      sendStream(zip.stream, r.res);
       return undefined;
     }),
   ];

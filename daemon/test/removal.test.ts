@@ -8,7 +8,7 @@ import { FileChanges, Users, type ExecutionTarget, type ToolOps } from "@lyrica/
 import { recording } from "@lyrica/extension";
 import { freshKeyring, profile } from "../../core/test/helpers.ts";
 import { applyRemoval, removalPlan, type Entry, type RemovalContext } from "../src/removal.ts";
-import { emptyHome, forgetFiles, forgetWorktree, sweepSubagentShares } from "../src/sweep.ts";
+import { emptyHome, forgetFiles, forgetWorktree, sweepRunWorktrees, sweepSubagentShares } from "../src/sweep.ts";
 
 /** Stands in for the sandbox: the same operations, on the host, in a temp folder. Paths are host paths. */
 function localTarget(cwd: string): ExecutionTarget {
@@ -230,6 +230,23 @@ describe("the sweep of change records", () => {
     } finally {
       rmSync(home, { recursive: true, force: true });
     }
+  });
+
+  it("sweeps old run worktrees from a thread's own folder, and never from where a link it made points", async () => {
+    const root = realpathSync(mkdtempSync(join(tmpdir(), "lyrica-run-trees-")));
+    try {
+      const thread = join(root, "thread"), linked = join(root, "linked"), outside = join(root, "outside");
+      const old = new Date(Date.now() - 864e5);
+      for (const dir of [join(thread, "worktrees/d1-0"), join(thread, "worktrees/d2-0"), join(outside, "photos-2024")]) { mkdirSync(dir, { recursive: true }); utimesSync(dir, old, old); }
+      mkdirSync(linked);
+      symlinkSync(outside, join(linked, "worktrees"));
+      symlinkSync(join(outside, "photos-2024"), join(thread, "worktrees/d3-0"));
+      const since = new Date(Date.now() - 3600_000);
+      expect(await sweepRunWorktrees(thread, since, new Set(["d2"]), [])).toBe(1);
+      expect(readdirSync(join(thread, "worktrees")).sort()).toEqual(["d2-0", "d3-0"]);
+      expect(await sweepRunWorktrees(linked, since, new Set(), [])).toBe(0);
+      expect(existsSync(join(outside, "photos-2024"))).toBe(true);
+    } finally { rmSync(root, { recursive: true, force: true }); }
   });
 
   it("empties a wiped home's folders, browser profiles and its pools' Nix stores, read-only store paths included", async () => {

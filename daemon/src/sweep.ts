@@ -51,7 +51,6 @@ export async function sweepUser(s: Services, userId: string, now = new Date(), l
   const exists = ids();
   counts.folders += sweepSubagentShares(home, ids((t) => !!t.subagent));
   const allowed = allowedOf(s, userId);
-  const forgetRun = (runDir: string) => forgetRunWorktrees(runDir, allowed);
   const live = new Set((["general", "private"] as const).flatMap((pool) => s.delegation.store.liveRuns(userId, pool)));
   // A thread's lasting /tmp (Workspace.tmpDir) and a browser's profile (Workspace.browserDir) go with their thread too.
   // Without lyricad's tmpfs there is no lasting /tmp to sweep (its commands are refused, which says why).
@@ -77,19 +76,30 @@ export async function sweepUser(s: Services, userId: string, now = new Date(), l
       counts.folders++;
       continue;
     }
-    const worktrees = join(dir, "worktrees");
-    if (!existsSync(worktrees)) continue;
-    for (const w of readdirSync(worktrees)) {
-      const run = /^(.+)-\d+$/.exec(w)?.[1];
-      if (existsSync(join(worktrees, w, ".git")) || !run || live.has(run)) continue;
-      if (statSync(join(worktrees, w)).mtime > old) continue;
-      forgetRun(join(worktrees, w));
-      await removeTrees([join(worktrees, w)]);
-      counts.worktrees++;
-    }
+    counts.worktrees += await sweepRunWorktrees(dir, old, live, allowed);
   }
   await sweepPackages(s, userId, now, counts, log);
   return counts;
+}
+
+/** Removes the run folders in a live thread's `worktrees` whose run isn't live and that haven't changed since `old`. Returns how many went. */
+export async function sweepRunWorktrees(threadDir: string, old: Date, live: ReadonlySet<string>, allowed: string[]): Promise<number> {
+  let n = 0;
+  for (const dir of foldersIn(join(threadDir, "worktrees"))) {
+    const run = /^(.+)-\d+$/.exec(basename(dir))?.[1];
+    if (existsSync(join(dir, ".git")) || !run || live.has(run)) continue;
+    if (statSync(dir).mtime > old) continue;
+    forgetRunWorktrees(dir, allowed);
+    await removeTrees([dir]);
+    n++;
+  }
+  return n;
+}
+
+/** The real folders in a real folder. A thread writes its own folder from the sandbox and can make anything in it a link to somewhere else on the server, so links are never followed. */
+function foldersIn(dir: string): string[] {
+  if (!lstatSync(dir, { throwIfNoEntry: false })?.isDirectory()) return [];
+  return readdirSync(dir, { withFileTypes: true }).filter((e) => e.isDirectory()).map((e) => join(dir, e.name));
 }
 
 /** A sweep's counts as one line of lyricad's log. */
@@ -286,16 +296,15 @@ function allowedOf(s: Services, userId: string): string[] {
 
 /** Each worktree in a run's folder, so git forgets it before the folder goes. */
 function forgetRunWorktrees(runDir: string, allowed: string[]): void {
-  try { for (const repo of readdirSync(runDir)) forgetWorktree(join(runDir, repo), allowed); } catch { /* not a folder */ }
+  for (const repo of foldersIn(runDir)) forgetWorktree(repo, allowed);
 }
 
 /** Git's records of the worktrees in a thread's folder, forgotten before the folder goes. */
 function forgetFolderWorktrees(dir: string, allowed: string[]): void {
-  const runs = join(dir, "worktrees");
   // A run's folder holds one worktree per repository; a code thread's own worktrees sit there directly. Either way the branches keep the commits.
-  if (existsSync(runs)) for (const w of readdirSync(runs)) {
-    if (existsSync(join(runs, w, ".git"))) forgetWorktree(join(runs, w), allowed);
-    else forgetRunWorktrees(join(runs, w), allowed);
+  for (const w of foldersIn(join(dir, "worktrees"))) {
+    if (existsSync(join(w, ".git"))) forgetWorktree(w, allowed);
+    else forgetRunWorktrees(w, allowed);
   }
 }
 

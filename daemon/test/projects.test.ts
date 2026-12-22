@@ -511,8 +511,8 @@ describe("projects", () => {
     await until(() => messages(threadPath(backups!)), (m) => m.some((x) => x.role === "assistant" && JSON.stringify(x).includes("Backups copied")));
   });
 
-  it("start nothing queued while a project is hidden", async () => {
-    const { ada, path, script, say, get, messages, threadPath } = await setup({ threads: { concurrency: 1 } });
+  it("start nothing queued while a project is hidden, and leave the thread list with it", async () => {
+    const { ada, u, project, path, script, say, get, messages, threadPath } = await setup({ threads: { concurrency: 1 } });
     script("chat").push(start(["DNS", "dns: move DNS"], ["Backups", "backups: copy the backups"]), { text: "Started two." });
     script("dns").push(async () => { await new Promise(() => {}); return { text: "never" }; });
     script("backups").push({ text: "Backups copied." });
@@ -527,6 +527,10 @@ describe("projects", () => {
     expect((await get(backups)).state).toBe("queued");
     expect((await messages(threadPath(backups))).some((m) => m.role === "assistant")).toBe(false);
     expect((await ada.post(`${threadPath(dns)}/messages`, { text: "hello?" })).status).toBe(409);
+    const listed = async () => (await ada.get<ThreadSummary[]>(`${u}/threads`)).body.map((t) => [t.id, t.children.length]);
+    expect(await listed()).toEqual([]);
+    await ada.patch(`${u}/me/display`, { showHidden: true });
+    expect(await listed()).toEqual([[project.id, 2]]);
   });
 
   it("hold every look after the person stops the project chat, until they write in the project again", async () => {

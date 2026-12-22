@@ -29,9 +29,6 @@ export class Steering {
   /** The first waiting, which a turn may start with. */
   first(): Steer | undefined { return this.list[0]; }
 
-  /** The one a turn started with, while it is that turn's message. */
-  prompted(): Steer | undefined { return this.list.find((s) => s.prompt); }
-
   add(s: Steer): void { this.list.push(s); }
 
   remove(s: Steer): void { this.list = this.list.filter((x) => x !== s); }

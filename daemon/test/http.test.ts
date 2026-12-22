@@ -1,7 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { HIDDEN, originOnly, redactUrl, unredactUrl } from "../src/redact.ts";
-import type { IncomingMessage } from "node:http";
-import { wrongDoor } from "../src/http.ts";
+import { createServer, get, type IncomingMessage, type ServerResponse } from "node:http";
+import { connect, constants, createServer as createHttp2Server } from "node:http2";
+import type { AddressInfo } from "node:net";
+import { Readable } from "node:stream";
+import { readBody, sendStream, wrongDoor } from "../src/http.ts";
 
 describe("URLs as the API shows them", () => {
   const stored = "https://mcp.example.com/mcp?api_key=FAKE-secret-value&scope=a:b%20c";
@@ -58,5 +61,58 @@ describe("wrongDoor behind the built-in Caddy", () => {
   it("ignores forwarded headers from a listener with no proxy in front", () => {
     expect(wrongDoor(proxied("lyrica.example.net"), false, names)).toBe("lyrica.example.net");
     expect(wrongDoor(req({ host: "localhost:7340" }), false, [])).toBeUndefined();
+  });
+});
+
+describe("a client that leaves part-way", () => {
+  /** A listener as lyricad has them, HTTP/1.1 (behind a proxy) or HTTP/2 (its own certificate), for one request. */
+  const listen = async (h2: boolean, handler: (req: IncomingMessage, res: ServerResponse) => void) => {
+    const server = h2 ? createHttp2Server((req, res) => handler(req as unknown as IncomingMessage, res as unknown as ServerResponse)) : createServer(handler);
+    await new Promise<void>((done) => server.listen(0, "127.0.0.1", done));
+    return { server, base: `http://127.0.0.1:${(server.address() as AddressInfo).port}` };
+  };
+  /** Asks for `/` and leaves: at once, or after the first bytes. */
+  const leave = (h2: boolean, base: string, when: "asked" | "reading", asked: Promise<void>) => {
+    if (h2) {
+      const client = connect(base), stream = client.request({ ":path": "/" });
+      const cancel = () => { stream.close(constants.NGHTTP2_CANCEL); client.close(); };
+      stream.on("error", () => {});
+      if (when === "reading") stream.once("data", cancel); else void asked.then(cancel);
+    } else {
+      const req = get(base, (res) => { res.on("error", () => {}); res.once("data", () => req.destroy()); });
+      req.on("error", () => {});
+      if (when === "asked") void asked.then(() => req.destroy());
+    }
+  };
+
+  it.each([["HTTP/1.1", false, "reading"], ["HTTP/2", true, "reading"], ["HTTP/1.1", false, "asked"], ["HTTP/2", true, "asked"]] as const)("stops the file's stream over %s (HTTP/2: %s) when it left while %s", async (_name, h2, when) => {
+    // Never ends, as a large clip doesn't before the person seeks again.
+    const file = new Readable({ read() { setImmediate(() => this.push(Buffer.alloc(16_384))); } });
+    const stopped = new Promise<void>((done) => file.once("close", done));
+    let gotRequest!: () => void;
+    const asked = new Promise<void>((done) => { gotRequest = done; });
+    const { server, base } = await listen(h2, (_req, res) => {
+      res.on("close", () => { if (when === "asked") setImmediate(() => sendStream(file, res)); });
+      if (when === "reading") { res.writeHead(200); sendStream(file, res); }
+      gotRequest();
+    });
+    try {
+      leave(h2, base, when, asked);
+      await stopped;
+      expect(file.destroyed).toBe(true);
+    } finally { server.close(); }
+  });
+
+  it("refuses an upload cut off over HTTP/2, and never takes its first part for the whole", async () => {
+    let taken!: (r: unknown) => void;
+    const result = new Promise((done) => { taken = done; });
+    const { server, base } = await listen(true, (req) => { readBody(req, 1 << 20).then((b) => taken(b.length), taken); });
+    try {
+      const client = connect(base), stream = client.request({ ":method": "POST", ":path": "/", "content-length": "100" });
+      stream.on("error", () => {});
+      stream.write("the first part");
+      setTimeout(() => { stream.close(constants.NGHTTP2_CANCEL); client.close(); }, 50);
+      expect(await result).toMatchObject({ status: 400, message: "the upload was cut off; send it again" });
+    } finally { server.close(); }
   });
 });

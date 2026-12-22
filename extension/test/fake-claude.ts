@@ -50,5 +50,46 @@ if (args[0] === "auth" && args[1] === "login") {
   return program;
 }
 
+/**
+ * A stand-in Claude Code that answers "Noted." to each message, and keeps the session's transcript where the real one
+ * does (under CLAUDE_CONFIG_DIR/projects). Records its arguments and what it is sent in `record`, as fakeClaude does.
+ */
+export function answeringClaude(record: string): string {
+  const program = join(realpathSync(mkdtempSync(join(tmpdir(), "lyrica-fake-claude-"))), "claude");
+  writeFileSync(program, `#!${process.execPath}
+const fs = require("node:fs"), path = require("node:path"), { randomUUID } = require("node:crypto");
+const args = process.argv.slice(2);
+const flag = (name) => { const i = args.findIndex((a) => a === name || a.startsWith(name + "=")); return i < 0 ? undefined : args[i].includes("=") ? args[i].slice(name.length + 1) : args[i + 1]; };
+const note = (o) => fs.appendFileSync(${JSON.stringify(record)}, JSON.stringify(o) + "\\n");
+note({ args });
+const session_id = flag("--session-id") ?? flag("--resume");
+const file = path.join(process.env.CLAUDE_CONFIG_DIR, "projects", process.cwd().replace(/[^a-zA-Z0-9]/g, "-"), session_id + ".jsonl");
+let last = null;
+const keep = (type, message, uuid) => {
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.appendFileSync(file, JSON.stringify({ type, message, uuid, parentUuid: last, sessionId: session_id, cwd: process.cwd(), isSidechain: false, timestamp: new Date().toISOString() }) + "\\n");
+  last = uuid;
+};
+const say = (o) => process.stdout.write(JSON.stringify({ session_id, uuid: randomUUID(), ...o }) + "\\n");
+require("node:readline").createInterface({ input: process.stdin }).on("line", (line) => {
+  const m = JSON.parse(line);
+  note({ stdin: line });
+  if (m.type === "control_request") { say({ type: "control_response", response: { subtype: "success", request_id: m.request_id, response: {} } }); return; }
+  if (m.type !== "user") return;
+  say({ type: "system", subtype: "init", cwd: process.cwd(), tools: [], mcp_servers: [], model: "made-up", permissionMode: "bypassPermissions", slash_commands: [], apiKeySource: "none" });
+  keep("user", m.message, m.uuid);
+  say({ type: "user", message: m.message, parent_tool_use_id: null, uuid: m.uuid, isReplay: true });
+  const usage = { input_tokens: 1, output_tokens: 1, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 };
+  const reply = { id: "msg_" + randomUUID(), type: "message", role: "assistant", model: "made-up", content: [{ type: "text", text: "Noted." }], stop_reason: "end_turn", stop_sequence: null, usage };
+  const uuid = randomUUID();
+  keep("assistant", reply, uuid);
+  say({ type: "assistant", message: reply, parent_tool_use_id: null, uuid });
+  say({ type: "result", subtype: "success", is_error: false, result: "Noted.", duration_ms: 1, duration_api_ms: 1, num_turns: 1, total_cost_usd: 0, usage, permission_denials: [] });
+}).on("close", () => process.exit(0));
+`);
+  chmodSync(program, 0o755);
+  return program;
+}
+
 export const recorded = (record: string) => (existsSync(record) ? readFileSync(record, "utf8").trim().split("\n").map((l) => JSON.parse(l) as { args?: string[]; cwd?: string; env?: Record<string, string>; code?: string; stdin?: string }) : []);
 
