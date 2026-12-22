@@ -175,6 +175,17 @@ describe("a thread's clone", () => {
     writeFileSync(join(clone, "README.md"), "changed\n");
     expect(run().status).toBe(0);
     expect(readFileSync(join(clone, "README.md"), "utf8")).toBe("changed\n");
+    // One an earlier lyricad left cut short, in place: a .git that then only fetched, with no branch and no file.
+    rmSync(clone, { recursive: true });
+    mkdirSync(clone);
+    git(clone, "init", "-q"); git(clone, "remote", "add", "origin", origin); git(clone, "fetch", "-q", "origin");
+    expect(run().status).toBe(0);
+    expect(readdirSync(clone).sort()).toEqual([".git", "README.md"]);
+    // A clone whose files are all deleted has a branch and an index: it is left as it is.
+    rmSync(join(clone, "README.md"));
+    expect(run().status).toBe(0);
+    expect(readdirSync(clone)).toEqual([".git"]);
+    writeFileSync(join(clone, "README.md"), "hi\n");
     // Something else in the way stays, and git says so.
     rmSync(join(clone, ".git"), { recursive: true });
     const refused = run();

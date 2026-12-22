@@ -2522,9 +2522,12 @@ export function whyUnreachable(host: string, err: unknown): string {
 /**
  * Fetches when the folder ($1) is a clone already; otherwise clones $2 beside it and moves it into place once it is
  * whole, so a clone cut short (the time limit, lyricad stopping) is never taken for one: the next run starts it
- * again. Where something else is in the way, git itself refuses.
+ * again. One that an earlier lyricad left cut short, a `.git` alone with no index and no branch, holds no work and is
+ * cloned again too. Where something else is in the way, git itself refuses.
  */
-export const CLONE_SCRIPT = 'if [ -e "$1/.git" ]; then exec git -C "$1" fetch --prune --quiet origin; fi; ' +
+export const CLONE_SCRIPT = 'if [ -d "$1/.git" ] && [ "$(ls -A "$1")" = .git ] && [ ! -e "$1/.git/index" ] && ' +
+  'refs=$(git -C "$1" for-each-ref refs/heads refs/stash) && [ -z "$refs" ]; then rm -rf -- "$1/.git"; fi; ' +
+  'if [ -e "$1/.git" ]; then exec git -C "$1" fetch --prune --quiet origin; fi; ' +
   't=$(dirname "$1")/.$(basename "$1").part; mkdir -p "$(dirname "$1")" && rm -rf -- "$t" || exit 1; ' +
   '[ ! -e "$1" ] || rmdir -- "$1" 2>/dev/null || exec git clone --quiet "$2" "$1"; ' +
   'git clone --quiet "$2" "$t" && mv -T -- "$t" "$1"';

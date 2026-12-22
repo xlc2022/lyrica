@@ -2210,7 +2210,8 @@ come from the user's Git accounts (DESIGN.md, "Updates and self-editing").
   unless it is an unnarrowed writer) or fetches
   it, in the sandbox with that run's credential. A new clone is made beside its
   folder and moved into place once it is whole (`CLONE_SCRIPT`), so one cut
-  short is started again next turn. A clone that fails is a
+  short is started again next turn. So is one from before that, a `.git`
+  alone with no branch and no index. A clone that fails is a
   line in the turn's `<workspace-notes>` message, not an error, in git's last words except
   a redirect loop, which says the host kept redirecting git. A clone stays when its
   repository leaves the thread, since it may hold unpushed work; it goes
