@@ -2348,7 +2348,13 @@ test("Custom workflows: Workflow imports an export into a draft, Edit workflow s
   expect((sent.at(-1)!.body as { name?: string }).name).toBeUndefined();
   await expect(page.getByRole("group", { name: "View" }).getByRole("button", { name: "Revisions" })).toBeVisible();
   await shot("edited");
-  // Reset to template asks, then puts the model back on the built-in.
+  // JSON that isn't an API workflow is refused, and the page keeps it.
+  const views = page.getByRole("group", { name: "View" });
+  await views.getByRole("button", { name: "JSON" }).click();
+  await page.getByLabel("Workflow JSON").fill('{"nodes":[],"links":[]}');
+  await views.getByRole("button", { name: "Form" }).click();
+  await expect(page.getByRole("alert")).toHaveText("Not an API workflow. ComfyUI's Export (API) makes the file.");
+  // Reset to template asks, then puts the model back on the built-in, in the JSON view too.
   await page.getByRole("button", { name: "Reset to template…" }).click();
   const resetAsk = page.getByRole("dialog", { name: "Reset to template?" });
   await expect(resetAsk).toContainText("Z-Image Turbo goes back to the z-image template as shipped. Its revision is deleted.");
@@ -2356,6 +2362,8 @@ test("Custom workflows: Workflow imports an export into a draft, Edit workflow s
   await resetAsk.getByRole("button", { name: "Reset" }).click();
   await expect(page.locator(".head .cap")).toHaveText("generate · box · template z-image");
   expect(sent.at(-1)).toMatchObject({ method: "DELETE", path: `/host/v1/recipes/${images.zi}/workflow` });
+  expect(JSON.parse(await page.getByLabel("Workflow JSON").inputValue())).toEqual(graph(1));
+  await views.getByRole("button", { name: "Form" }).click();
   // Name alone: Save renames the model and sends nothing else, so the built-in stays as it is.
   await page.getByLabel("Name", { exact: true }).fill("Z-Image Turbo, fast");
   await page.getByRole("button", { name: "Save", exact: true }).click();
