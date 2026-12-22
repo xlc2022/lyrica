@@ -3037,6 +3037,28 @@ test("the host dashboard sends an access token to the hub it was typed for only"
 });
 
 
+test("the host dashboard shows no API key after signing out", async ({ page }) => {
+  await serveDashboard(page, {
+    "/dashboard/api-access": { apiAccess: { model: "chat.gguf", shareCache: true, since: "2026-01-01T00:00:00Z", requests: 0, tokens: 0, addresses: { lan: null, tailnet: null, tailnetName: null }, certificate: { fingerprint: "ab".repeat(32), changedAt: null } } },
+    "/dashboard/api-access/key": { key: "sk-quokka-lantern-9931" },
+  });
+  await page.goto("https://host.test/#overview");
+  await page.goto("https://host.test/#api");
+  await page.getByRole("button", { name: "Regenerate key…" }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Regenerate key" }).click();
+  await expect(page.locator("#content")).toContainText("sk-quokka-lantern-9931");
+  await page.route("https://host.test/dashboard/me", (route) => route.fulfill({ json: { name: "Studio", access: null, fingerprint: "00:11", passwordSet: true } }));
+  await page.getByRole("button", { name: "More for Studio" }).click();
+  await page.getByRole("menuitem", { name: "Sign out" }).click();
+  await expect(page.locator("#login")).toBeVisible();
+  await page.goBack();
+  await expect(page).toHaveURL("https://host.test/#overview");
+  await page.goForward();
+  await expect(page.locator("#main")).toBeHidden();
+  await expect(page.locator("body")).not.toContainText("sk-quokka-lantern-9931");
+});
+
+
 test("the model host drawer takes keyboard focus and saves a model's context and batch size", async ({ page }) => {
   const id = "studio-chat.gguf";
   const config = { contextLength: 32768, batchSize: 512 };
