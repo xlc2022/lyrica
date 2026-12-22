@@ -915,9 +915,10 @@ three starters:
   on an RTX 3090 at 2048×2048, CFG 1 took half the time of CFG 3 with APG
   and FreSca (approximately 90 s, not 174 s), and the skin had the same
   detail. At CFG 1, a negative prompt has no effect.
-- **Edit size.** An edit without a mask runs at the size of the photo, to a
-  maximum of 4 megapixels (`editMegapixels`), the largest size that Qwen
-  supports. In a test on four photos, an edit at 4 megapixels kept 89 to
+- **Edit size.** Under **Models → Image models**, the host manager can
+  set **Edit resolution limit** for each copy. An unmasked edit uses the
+  photo's size between 1 MP and that limit (`editMegapixels`, 1 to 4 MP,
+  default 4). In a test on four photos, an edit at 4 megapixels kept 89 to
   109% of the fine skin and fur detail, and at 2 megapixels 75 to 87%.
   Turbo took approximately 62 s at 4 megapixels and 23 s at 2 megapixels on
   an RTX 3090. The pipeline of Qwen edits at 1 megapixel by default.

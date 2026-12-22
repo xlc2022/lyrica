@@ -911,7 +911,10 @@ or `…/panel/t/<pool>/<project-thread>/threads`. A project's threads list is
   while saving or when the user cannot manage the host. **Steps** is a
   number "of 150", clamped to a whole number from 1 to 150 when left or on
   Enter, and saves `change { op: "defaults", defaults: { steps } }` when it
-  changed; disabled likewise. The row's facts say
+  changed; disabled likewise. When the host reports `editMegapixels` on an
+  edit recipe, **Edit resolution limit** beside **CFG** saves the same way.
+  It caps unmasked edits on that copy at 1 to 4 MP (default 4). Older
+  hosts and fixed-size workflows omit it. The row's facts say
   "fast", "quality" or "fast and quality", combining the copies' tiers. This follows principles 1 and 8 and ux §3's segmented
   control, §4's names and §6's recipe block; no caption or new widget.
   **Change** for a text encoder or VAE (`swap`, or Download another… to the

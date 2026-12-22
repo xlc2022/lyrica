@@ -223,8 +223,18 @@ on an RTX 3090 (24 GB). A faster card takes less time.
 
 **Edits on the 2.1 starters.**
 
-- An edit without a mask runs at the size of your photo, to a maximum of 4
-  megapixels. A larger photo comes back at 4 megapixels.
+To speed up edits without a mask, open **Models → Image models** and
+expand **Qwen-Image 2.1**. Open the model and find the copy on your host.
+If you manage that host, enter **1**, **2**, **3** or **4** in **Edit
+resolution limit** and press Enter or leave the field. Reopen the model
+to check the saved value. Update the host if the field is missing on a
+standard 2.1 starter.
+
+- Choose 1 MP for speed or 4 MP (the default) for more detail. The limit
+  applies to everyone using this copy, including Lyrica Local users.
+- The host keeps the photo near its original size between 1 MP and the
+  limit. It enlarges smaller photos and reduces larger ones, rounding
+  both dimensions to multiples of 32 pixels.
 - A smaller photo takes less time. On an RTX 3090, Turbo takes
   approximately 60 seconds at 4 megapixels and 25 seconds at 2 megapixels.
 - To change a pose, say what moves and what stays. For example: "Show the

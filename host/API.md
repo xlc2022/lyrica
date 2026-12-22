@@ -1317,6 +1317,9 @@ Used by Lyrica Local (`GET /host/v1/recipes?state=confirmed`).
   ("LoRAs for one job"): those whose architecture fits the recipe's, other
   than the ones its template loads itself. Empty on a stable-diffusion.cpp
   host, for SeedVR2 and for a recipe that does nothing (`unsupported`).
+- `editMegapixels` (optional): the effective limit for unmasked edits in
+  whole megapixels. Present when the workflow uses Qwen-Image 2.1's
+  adaptive edit sizing. The built-in limit is 4.
 - `mask`: whether its template's edits take a mask (Lyrica's router skips
   one that doesn't for a masked edit).
 - `references`: how many reference images its template's creates and edits
@@ -1408,6 +1411,11 @@ Calls:
     denoise, on ClownsharKSampler with `refineSteps` 8, `refineSampler`
     `res_2s`, `refineScheduler` `bong_tangent` and `refineEta` 0.9 unless
     the recipe says otherwise). Without them it is one KSampler pass.
+    For recipes reporting `editMegapixels`, pass `{ "op": "defaults",
+    "defaults": { "editMegapixels": 2 } }` to cap unmasked edits at 2 MP.
+    This recipe-only setting accepts integers from 1 to 4 or `null` to
+    remove the override. Copying the recipe keeps the override. Fixed
+    sizes in H3 starters are separate and cannot be changed this way.
     Qwen-Image 2.1 recipes also take `apg` (0 to 2: ComfyUI's APG on the
     model path, at this eta, with `apgNormThreshold` 5 (0 to 50) and
     `apgMomentum` 0 (-1 to 1) unless the recipe says otherwise) and
