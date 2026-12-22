@@ -168,12 +168,13 @@ of 0 refuses it.
    `/etc/lyrica/deploy-key` and prints its public part at the end.
 4. **Release.** As `lyrica-build`, it builds the commit of the checkout
    into `/opt/lyrica/releases/<commit>`. It makes the release read-only
-   with root as owner. It points `/opt/lyrica/current` to the release and
-   `previous` to the release before it. If `lyricad` ran a different
-   release, the script first lets the turns finish, stops the service and
-   makes a snapshot of the databases. It creates `/var/lib/lyrica` for the
-   `lyrica` user with mode 0700. It installs the `lyrica` command in
-   `/usr/local/bin`.
+   with root as owner. After steps 5 and 6 and the downloads of step 8, it
+   points `/opt/lyrica/current` to the release and `previous` to the
+   release before it. If `lyricad` ran a different release, the script
+   first lets the turns finish, stops the service and makes a snapshot of
+   the databases. If the script then fails, it starts the service again. It
+   creates `/var/lib/lyrica` for the `lyrica` user with mode 0700. It
+   installs the `lyrica` command in `/usr/local/bin`.
 5. **Caddy.** It builds Caddy with `xcaddy` in a clean environment. It uses
    pinned versions of Go, xcaddy, Caddy and each DNS plugin in
    `daemon/src/web/providers.ts`. The first build takes some minutes. A
@@ -184,7 +185,8 @@ of 0 refuses it.
 7. **Services.** It installs, enables and starts `lyrica-caddy.service`,
    `lyrica-tailscaled.service` and `lyricad.service`. It enables and starts
    `lyrica-update.path`. It enables `lyrica-probation.service`, which
-   continues the probation of an update after a restart of the machine.
+   continues the probation of an update after a restart of the machine, or
+   marks an update that the restart cut off as failed.
 8. **Optional services.** If you answered yes to SearXNG, it starts
    `lyrica-searxng.service` on `127.0.0.1:8888`
    ([searxng.md](searxng.md#set-up-by-installsh)). If there are ZIM files

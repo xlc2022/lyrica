@@ -305,45 +305,18 @@ else
   mv -T "$WORK/src" "$REL"
   rm -rf "$WORK"
 fi
-add_release "$COMMIT" "$REL"
-if [ "$(current_commit)" != "$COMMIT" ]; then
-  # As an update does: turns finish, then a snapshot from a clean stop, then the switch.
-  if [ -f "$STATE/self.db" ]; then
-    if [ -d /run/systemd/system ]; then drain || die "lyricad stayed busy for 10 minutes; run this again later"; systemctl stop lyricad; fi
-    INFO=$(cat "$REL/RELEASE.json")
-    if reads "$INFO" "$(releases_json | jq -c '.minReader // {}')"; then
-      lyrica-snapshot --commit "$(current_commit || true)" >/dev/null
-    else
-      # An older commit that can't read the databases: the newest snapshot it can read comes back
-      # (what is there now is set aside). No snapshot first: it would replace the only one kept.
-      SNAP=$(releases_json | jq -r --argjson r "$INFO" '
-        [(.snapshots // [])[] | select(.kind == "snapshot") | select([("self","user","pool") as $k | ($r.schema[$k] // 0) >= (.minReader[$k] // 0)] | all)]
-        | sort_by(.at) | last | .dir // empty')
-      [ -n "$SNAP" ] || { [ -d /run/systemd/system ] && systemctl start lyricad; die "${COMMIT:0:12} can't read the databases and no kept snapshot is old enough; nothing changed (lyrica-rollback goes back to the previous release)"; }
-      say "${COMMIT:0:12} can't read the databases: restoring the snapshot from $(jq -r .at "$SNAP/meta.json")"
-      lyrica-restore "$SNAP" >/dev/null
-    fi
-  fi
-  switch_to "$COMMIT"
-  raise_min_reader "$(cat "$REL/RELEASE.json")"
-fi
-prune_releases
-prune_snapshots
 install -d -o lyrica -g lyrica -m 0700 "$STATE"
-# `lyrica` on the PATH runs the CLI as the lyrica user with its state folder.
-sed -e "s|@CLI@|$PREFIX/current/bin/lyrica|" -e "s|@STATE@|$STATE|" "$REL/daemon/deploy/lyrica" >/usr/local/bin/lyrica
-chmod 0755 /usr/local/bin/lyrica
-# The folder of the socket those clients use, kept across reboots.
-install -m 0644 "$REL/daemon/deploy/lyrica-clients.conf" /etc/tmpfiles.d/lyrica-clients.conf
-command -v systemd-tmpfiles >/dev/null && systemd-tmpfiles --create /etc/tmpfiles.d/lyrica-clients.conf
+
+# Whatever stops this script, lyricad runs again if it was stopped or drained here.
+BUILD= START_AGAIN=
+trap '[ -z "$BUILD" ] || rm -rf -- "${BUILD:?}"; [ -z "$START_AGAIN" ] || start_again' EXIT
+trap 'exit 143' TERM INT HUP
 
 # --- Go, for Caddy and wireproxy ---
 # The pinned toolchain from proxy.golang.org, checked against its sha256, fetched once per run when something needs building.
-BUILD=
 fetch_go() {
   [ -n "$BUILD" ] && return 0
   BUILD=$(mktemp -d)
-  trap 'rm -rf "$BUILD"' EXIT
   curl -fsSL -o "$BUILD/go.zip" "https://proxy.golang.org/golang.org/toolchain/@v/v0.0.1-go$GO_VERSION.linux-$ARCH.zip"
   echo "$GO_SHA256  $BUILD/go.zip" | sha256sum -c --quiet - || die "the Go toolchain's checksum doesn't match"
   unzip -q "$BUILD/go.zip" -d "$BUILD/go"
@@ -370,9 +343,6 @@ else
       for m in "$@"; do set -- "$@" --with "$m"; shift; done && xcaddy build "$v" --output "$out" "$@"' \
     sh "$XCADDY_VERSION" "$CADDY_VERSION" "$BUILD/caddy" $MODULES >"$BUILD/build.log" 2>&1 \
     || { tail -20 "$BUILD/build.log" >&2; die "building Caddy failed"; }
-  install -m 0755 "$BUILD/caddy" "$CADDY"
-  mkdir -p "$(dirname "$STAMP")"
-  printf '%s' "$WANT" >"$STAMP"
   CADDY_CHANGED=yes
 fi
 
@@ -444,6 +414,48 @@ elif [ -f /etc/systemd/system/lyrica-kiwix.service ]; then
   say "No ZIM files in $ZIM_DIR any more: lyrica-kiwix removed."
 fi
 
+# --- The switch ---
+# After every download and build, so lyricad is down only for this and the restart below.
+if [ "$(current_commit)" != "$COMMIT" ]; then
+  # As an update does: turns finish, then a snapshot from a clean stop, then the switch.
+  if [ -f "$STATE/self.db" ]; then
+    if [ -d /run/systemd/system ]; then
+      if lyricad_active; then START_AGAIN=yes; fi
+      drain || die "lyricad stayed busy for 10 minutes; run this again later"
+      systemctl stop lyricad
+    fi
+    INFO=$(cat "$REL/RELEASE.json")
+    if reads "$INFO" "$(releases_json | jq -c '.minReader // {}')"; then
+      lyrica-snapshot --commit "$(current_commit || true)" >/dev/null
+    else
+      # An older commit that can't read the databases: the newest snapshot it can read comes back
+      # (what is there now is set aside). No snapshot first: it would replace the only one kept.
+      SNAP=$(releases_json | jq -r --argjson r "$INFO" '
+        [(.snapshots // [])[] | select(.kind == "snapshot") | select([("self","user","pool") as $k | ($r.schema[$k] // 0) >= (.minReader[$k] // 0)] | all)]
+        | sort_by(.at) | last | .dir // empty')
+      [ -n "$SNAP" ] || die "${COMMIT:0:12} can't read the databases and no kept snapshot is old enough; nothing changed (lyrica-rollback goes back to the previous release)"
+      say "${COMMIT:0:12} can't read the databases: restoring the snapshot from $(jq -r .at "$SNAP/meta.json")"
+      lyrica-restore "$SNAP" >/dev/null
+    fi
+  fi
+  add_release "$COMMIT" "$REL"
+  switch_to "$COMMIT"
+  raise_min_reader "$(cat "$REL/RELEASE.json")"
+fi
+prune_releases
+prune_snapshots
+if [ "$CADDY_CHANGED" = yes ]; then
+  install -m 0755 "$BUILD/caddy" "$CADDY"
+  mkdir -p "$(dirname "$STAMP")"
+  printf '%s' "$WANT" >"$STAMP"
+fi
+# `lyrica` on the PATH runs the CLI as the lyrica user with its state folder.
+sed -e "s|@CLI@|$PREFIX/current/bin/lyrica|" -e "s|@STATE@|$STATE|" "$REL/daemon/deploy/lyrica" >/usr/local/bin/lyrica
+chmod 0755 /usr/local/bin/lyrica
+# The folder of the socket those clients use, kept across reboots.
+install -m 0644 "$REL/daemon/deploy/lyrica-clients.conf" /etc/tmpfiles.d/lyrica-clients.conf
+command -v systemd-tmpfiles >/dev/null && systemd-tmpfiles --create /etc/tmpfiles.d/lyrica-clients.conf
+
 # --- Units ---
 for u in lyrica-caddy.service lyricad.service lyrica-tailscaled.service lyrica-update.service lyrica-update.path lyrica-rollback.service lyrica-probation.service; do
   install -m 0644 "$SRC/daemon/deploy/$u" "/etc/systemd/system/$u"
@@ -479,6 +491,7 @@ if [ -d /run/systemd/system ]; then
   systemctl start lyrica-tailscaled || say "lyrica-tailscaled didn't start (journalctl -u lyrica-tailscaled); Administration → Tailnet will say so."
   if [ -f "$STATE/self.db" ]; then
     systemctl restart lyricad
+    START_AGAIN=
     say "lyricad restarted."
   else
     # Without self.db lyricad starts setting up: a one-time code, and Direct on this machine's addresses.
