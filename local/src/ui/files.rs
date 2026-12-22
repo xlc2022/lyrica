@@ -84,6 +84,8 @@ fn import(store: &Store, folder: &Path, files: &[String], into: &str, delete: bo
     for f in files {
         open_store(store)?;
         let target = if into.is_empty() { f.clone() } else { format!("{into}/{f}") };
+        // Never over a file already there, as a drop.
+        let target = free_name(store, &target);
         store.check_file_path(&target)?;
         // Sealed as it is read, never held whole.
         let (blob, size) = store.seal_blob(dir.open(f)?)?;
@@ -779,14 +781,14 @@ pub fn import_dropped(store: &Store, folder: &Path, dropped: &[std::path::PathBu
 /// `path`, or `name-2.ext` and so on where the store has it already.
 pub fn free_name(store: &Store, path: &str) -> String {
     let st = store.state();
-    if !st.files.contains_key(path) {
+    if !st.taken(path) {
         return path.to_string();
     }
     let (stem, ext) = match path.rsplit_once('.') {
         Some((s, e)) if !s.is_empty() && !s.ends_with('/') => (s.to_string(), format!(".{e}")),
         _ => (path.to_string(), String::new()),
     };
-    (2..).map(|n| format!("{stem}-{n}{ext}")).find(|p| !st.files.contains_key(p)).unwrap_or_default()
+    (2..).map(|n| format!("{stem}-{n}{ext}")).find(|p| !st.taken(p)).unwrap_or_default()
 }
 
 /// Every folder in the store, for Move to….
@@ -1100,6 +1102,12 @@ mod tests {
         assert!(!dir.path().join("notes.txt").exists(), "originals deleted");
         assert!(!dir.path().join("sub").exists(), "emptied folders deleted");
         assert_eq!(&*store.read_file("in/sub/a.rs").unwrap(), b"fn a() {}");
+        // Another file of the same name keeps both.
+        std::fs::write(dir.path().join("notes.txt"), "newer").unwrap();
+        import(&store, dir.path(), &["notes.txt".into()], "in", true).unwrap();
+        assert_eq!(&*store.read_file("in/notes.txt").unwrap(), b"plain");
+        assert_eq!(&*store.read_file("in/notes-2.txt").unwrap(), b"newer");
+        store.delete("in/notes-2.txt").unwrap();
         let top: Vec<_> = entries(&store, "", "", Sort::Name).into_iter().map(|e| (e.name, e.dir, e.size)).collect();
         assert_eq!(top, vec![("in".to_string(), true, 14)]);
         assert_eq!(export(&store, dir.path(), "in").unwrap(), "in");
