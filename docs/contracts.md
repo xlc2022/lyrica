@@ -3327,9 +3327,9 @@ settings(userId): WorkspaceSettings       // per-pool defaults, per-thread overr
 // SUSPECT_COMMANDS (each with `everywhere?` for the sandbox too and `discards?` for git throwing work away), suspectCommand(command, where = "machine"), discardingGit(command) (the folders where such git runs), removedFolders(command) (the folders `rm -r` deletes), BUILD_OUTPUTS and generatedRemovals(command) (the build output a line deletes, when that is all it does that is suspect), SANDBOX_ALLOW (the machine key Allow in this thread stores for a sandbox command), MACHINE_USE (the command key it stores for a machine's first use),
 //   writtenFiles(command) (the targets of its redirections and tee), onFloor(path), cleanOutput(onData), maskKeys(buf) (shares removePrivateKeys from core/src/secrets.ts),
 //   authorizedKeysLine(publicKey), machineSetup(account, keyLine, asUser?), machineSudo(account), machineCleanup(machine) (Remove machine's optional clean-up steps, machine-cleanup.ts, free of Node modules), unwrapped(words) (a simple command past its
-//   wrappers and the shell's keywords): core/src/workspace/machines.ts
+//   wrappers and the shell's keywords), segments(command): core/src/workspace/machines.ts
 // malformedCommand(command, run = runShellcheck) (the refusal, or undefined; a delete or move ShellCheck can't check is refused), runShellcheck(command) (ShellFinding[];
-//   rejects with the reason without ShellCheck, on a failure or past 3 s), blocking(command, findings), BLOCKS_IN_DELETE, segments(command):
+//   rejects with the reason without ShellCheck, on a failure or past 3 s), blocking(command, findings), BLOCKS_IN_DELETE:
 //   core/src/workspace/shellcheck.ts
 // page.ts: LIBS ("/opt/libs"), LIBRARIES (three, simplex-noise, @tweenjs/tween.js), libraryDirs() (each found in Lyrica's node_modules,
 //   with its version; the sandbox mounts each read-only at LIBS/<name>, and allow() lets reads there), librariesLine(),
