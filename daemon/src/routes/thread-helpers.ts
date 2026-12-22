@@ -292,9 +292,9 @@ export async function deleteThread(d: Lyricad, user: User, pool: Pool, threadId:
   deleting.set(progress, busy);
   const step = (s: Api.ThreadDeleting["step"]) => { for (const id of doomed) busy.set(id, { step: s, threads: doomed.length }); };
   try {
+    step("stopping");
     // A kept child takes copies of its files before its parent's folder, where it worked, goes; a failure stops the delete with nothing gone.
     for (const id of kept) await keepDaughterFiles(d, user, pool, id);
-    step("stopping");
     // The live sessions stop side by side, then the store drops every thread in one owner view and one transaction.
     await Promise.all(doomed.map(async (id) => { await s().delegation.forget(user.id, pool, id); await s().host.forget(user.id, pool, id); }));
     for (const id of doomed) await s().children.cleanupWorktrees(user.id, pool, id, true);
