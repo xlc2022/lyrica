@@ -294,6 +294,11 @@ function NodeForm({ graph, blanks, nodes, onChange }: { graph: Graph; blanks: st
   );
 }
 
+const toJson = (g?: Graph) => JSON.stringify(g ?? {}, null, 2);
+const isObject = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
+/** Whether JSON is a workflow in ComfyUI's API format: nodes by ID, each with its class and inputs. */
+const isGraph = (v: unknown): v is Graph => isObject(v) && Object.values(v).every((n) => isObject(n) && typeof n.class_type === "string" && isObject(n.inputs));
+
 /** Edit workflow: the draft an import made, or a model's workflow, as a form, JSON and its revisions. */
 export function EditWorkflow({ ctx, hostId, recipeId }: { ctx: MCtx; hostId?: string; recipeId?: string }) {
   const userId = ctx.user.id;
@@ -347,6 +352,8 @@ export function EditWorkflow({ ctx, hostId, recipeId }: { ctx: MCtx; hostId?: st
     const from = draft ? draft.draft : info;
     if (!from) return;
     setGraph(structuredClone(from.workflow));
+    setJson(toJson(from.workflow));
+    setJsonProblem("");
     setLabel(draft ? draft.draft.label : info!.label);
     setVideo(from.video);
     setLayout(draft ? null : info!.layout);
@@ -367,10 +374,13 @@ export function EditWorkflow({ ctx, hostId, recipeId }: { ctx: MCtx; hostId?: st
   const problems = draft ? draft.problems : info?.problems ?? [];
   const missing = draft ? draft.missingNodes : info?.missingNodes ?? null;
   const checked = draft ? draft.missingNodes !== null : !!info?.nodesChecked;
-  const toJson = (g?: Graph) => JSON.stringify(g ?? {}, null, 2);
   const current = (): Graph | null => {
     if (view !== "json") return graph ?? null;
-    try { return JSON.parse(json) as Graph; } catch { setJsonProblem("Not JSON."); return null; }
+    let g: unknown;
+    try { g = JSON.parse(json); } catch { setJsonProblem("Not JSON."); return null; }
+    if (isGraph(g)) return g;
+    setJsonProblem("Not an API workflow. ComfyUI's Export (API) makes the file.");
+    return null;
   };
   const save = () => {
     const g = current();

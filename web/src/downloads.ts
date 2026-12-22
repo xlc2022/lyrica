@@ -233,7 +233,7 @@ export function fileChoices(list: HubFiles): { choices: FileChoice[]; refused: s
   return { choices, refused };
 }
 
-/** Principle 6: collect a stable finished list before deletion changes the pages. */
+/** Principle 6: collect a stable finished list before deletion changes the pages. One that can't be deleted (its host went off) doesn't keep the others; the first refusal is thrown at the end. */
 export async function clearFinished<T extends { endpointId: string; download: { id: string } }>(
   load: (offset: number) => Promise<{ entries: T[]; total: number }>,
   remove: (entry: T) => Promise<unknown>,
@@ -244,5 +244,7 @@ export async function clearFinished<T extends { endpointId: string; download: { 
     for (const entry of page.entries) finished.set(`${entry.endpointId}/${entry.download.id}`, entry);
     if (!page.entries.length || offset + 100 >= page.total) break;
   }
-  for (const entry of finished.values()) await remove(entry);
+  const refused: unknown[] = [];
+  for (const entry of finished.values()) await remove(entry).catch((e: unknown) => refused.push(e));
+  if (refused.length) throw refused[0];
 }

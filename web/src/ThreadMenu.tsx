@@ -164,12 +164,17 @@ export function ThreadMenu({ at, userId, route, groups, onGroups, onChange, onTo
   }, [sub, recipient, moving, exporting, onClose]);
   useEffect(() => { if (!sub) ref.current?.querySelector("button")?.focus(); }, [sub]);
 
-  const act = (fn: () => Promise<unknown>, said?: string) => fn().then(() => { onChange(); if (said) onToast(said); onClose(); }, (e: Error) => setError(e.message));
+  const [busy, setBusy] = useState(false);
+  const act = (fn: () => Promise<unknown>, said?: string) => {
+    setBusy(true); setError("");
+    return fn().then(() => { onChange(); if (said) onToast(said); onClose(); }, (e: Error) => setError(e.message)).finally(() => setBusy(false));
+  };
+  // A dialog starts without what the menu, or the last one, said went wrong.
+  const ask = (dialog: "project" | "continue" | "detach" | "delete") => { setError(""); setSub(dialog); };
   const change = (c: { title?: string; hidden?: boolean; group?: string | null; unread?: boolean; project?: true }) => act(() => patch(base, c));
   const inProject = t.state !== undefined;
   const forget = (withChildren: boolean, keepMemories: boolean) => {
     setDeleting({ step: "stopping", threads: 0 });
-    setError("");
     return act(async () => {
       await del(base, { children: withChildren, keepMemories });
       // The open thread is gone: leave it.
@@ -197,28 +202,27 @@ export function ThreadMenu({ at, userId, route, groups, onGroups, onChange, onTo
     // DESIGN.md, "Share with": a copy as it is now; the sender's later messages and memory never go; a private thread asks first.
     const name = t.title || "this thread";
     return (
-      <ConfirmDialog title={`Send a copy to ${recipient.displayName}?`} confirm="Send a copy" onCancel={() => setRecipient(undefined)}
+      <ConfirmDialog title={`Send a copy to ${recipient.displayName}?`} confirm="Send a copy" busy={busy} error={error} onCancel={() => { setError(""); setRecipient(undefined); }}
         onConfirm={() => act(() => post(`${base}/share`, { to: recipient.id }))}
         sentence={`${recipient.displayName} gets “${name}” as it is now, to add to their General or Private threads or decline; later messages and memories don't go with it${t.pool === "private" ? ", and this thread is private." : "."}`} />
     );
   }
   if (sub === "project") {
     return (
-      <ConfirmDialog title="Make this a project?" confirm="Make project" onCancel={onClose} onConfirm={() => change({ project: true })}
+      <ConfirmDialog title="Make this a project?" confirm="Make project" busy={busy} error={error} onCancel={onClose} onConfirm={() => change({ project: true })}
         sentence={`This thread becomes the project chat, and threads started from it become the project's threads. There is no way back.`} />
     );
   }
   if (sub === "detach") {
-    // A refusal (say, the thread is working) shows in the menu.
     return (
-      <ConfirmDialog title={`Detach ${t.title || "this thread"}?`} confirm="Detach" onCancel={onClose}
-        onConfirm={() => post(`${base}/detach`).then(() => { onChange(); onToast("Now a thread of its own"); onClose(); }, (e: Error) => { setError(e.message); setSub(""); })}
+      <ConfirmDialog title={`Detach ${t.title || "this thread"}?`} confirm="Detach" busy={busy} error={error} onCancel={onClose}
+        onConfirm={() => act(() => post(`${base}/detach`), "Now a thread of its own")}
         sentence="It becomes a thread of its own. Its messages stay, but it and the thread it came from can no longer message each other. There is no way back." />
     );
   }
   if (sub === "continue") {
     return (
-      <ConfirmDialog title={`Start a project from ${t.title || "this thread"}?`} confirm="Continue as project" onCancel={onClose}
+      <ConfirmDialog title={`Start a project from ${t.title || "this thread"}?`} confirm="Continue as project" busy={busy} error={error} onCancel={onClose}
         onConfirm={() => act(async () => { const project = await post<ThreadSummary>(`${base}/continue-as-project`); go({ page: "project", userId, pool: t.pool, threadId: project.id }); })}
         sentence="Its child threads move into the new project and can't be taken back out." />
     );
@@ -236,7 +240,7 @@ export function ThreadMenu({ at, userId, route, groups, onGroups, onChange, onTo
   // The submenu contents, shared by the in-place replacement and the flyout.
   const shareItems = (
     <>
-      {people?.map((p) => <Item key={p.id} label={<>{p.displayName}{p.linked && <span className="cap"> your persona</span>}</>} onClick={() => setRecipient(p)} />)}
+      {people?.map((p) => <Item key={p.id} label={<>{p.displayName}{p.linked && <span className="cap"> your persona</span>}</>} onClick={() => { setError(""); setRecipient(p); }} />)}
       {people && !people.length && <span className="empty">No one else on this server.</span>}
     </>
   );
@@ -289,14 +293,14 @@ export function ThreadMenu({ at, userId, route, groups, onGroups, onChange, onTo
         {!t.subagent && <Item label="Export" kbd="X" sub submenu="export" expanded={sub === "export"} onClick={() => setSub("export")} />}
         <Item label="Move to group" kbd="M" sub submenu="group" expanded={sub === "group"} onClick={() => setSub("group")} />
         {!t.child && !t.parent && <Item label={t.pinned ? "Unpin" : "Pin"} kbd="P" onClick={() => act(() => (t.pinned ? del(`${base}/pin`) : put(`${base}/pin`, {})), t.pinned ? "Unpinned" : "Pinned to the top")} />}
-        {!t.child && !t.parent && !t.project && <Item label="Make project…" title="Turns this thread into a project." kbd="K" onClick={() => setSub("project")} />}
-        {!t.child && !t.parent && !t.project && !t.subagent && <Item label="Continue as project" kbd="C" title="Starts a new project from this thread; the thread stays." onClick={() => setSub("continue")} />}
+        {!t.child && !t.parent && !t.project && <Item label="Make project…" title="Turns this thread into a project." kbd="K" onClick={() => ask("project")} />}
+        {!t.child && !t.parent && !t.project && !t.subagent && !t.unlogged && <Item label="Continue as project" kbd="C" title="Starts a new project from this thread; the thread stays." onClick={() => ask("continue")} />}
         {eligible && projects.length > 0 && <Item label="Move to project" kbd="J" sub submenu="move" expanded={sub === "move"} title="Moves this thread and its child threads into a project." onClick={() => setSub("move")} />}
-        {t.parent && !t.subagent && !inProject && <Item label="Detach…" kbd="T" title="Makes it a thread of its own, apart from the thread it came from." onClick={() => setSub("detach")} />}
+        {t.parent && !t.subagent && !inProject && <Item label="Detach…" kbd="T" title="Makes it a thread of its own, apart from the thread it came from." onClick={() => ask("detach")} />}
         {inProject && <Item label={t.state === "resolved" ? "Reopen" : "Resolve"} kbd="E" onClick={() => act(() => post(`${base}/${t.state === "resolved" ? "reopen" : "resolve"}`))} />}
         <div className="sep" role="separator" />
         <Item label={t.hidden ? "Unhide" : "Hide"} kbd="H" onClick={() => change({ hidden: !t.hidden })} />
-        <Item label="Delete…" kbd="D" danger onClick={() => setSub("delete")} />
+        <Item label="Delete…" kbd="D" danger onClick={() => ask("delete")} />
       </>
     );
   }

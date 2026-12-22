@@ -86,7 +86,9 @@ function WebAccessForm({ path, access, status, tsName, onSaved }: { path: string
   const [mode, setMode] = useState(access.mode);
   const [name, setName] = useState(access.name);
   const b = access.builtin;
-  const [addresses, setAddresses] = useState<string[]>(b?.addresses ?? []);
+  // Only addresses the machine still has: a saved one it lost isn't shown, and the server refuses it.
+  const here = access.addresses.map((a) => a.address);
+  const [addresses, setAddresses] = useState<string[]>(() => (b?.addresses ?? []).filter((a) => here.includes(a)));
   const [provider, setProvider] = useState(b?.provider ?? access.providers[0]?.id ?? "");
   const [credentials, setCredentials] = useState<Record<string, string>>(() =>
     Object.fromEntries(Object.entries(b?.credentials ?? {}).flatMap(([k, v]) => (v.value !== undefined ? [[k, v.value]] : []))));
@@ -95,7 +97,7 @@ function WebAccessForm({ path, access, status, tsName, onSaved }: { path: string
   // On while Tailnet is: switching from Tailnet to Built-in keeps the server's ts.net name unless it's turned off.
   const [tailnet, setTailnet] = useState(access.tailnet !== null);
   const e = access.external;
-  const [extAddress, setExtAddress] = useState(e?.address ?? access.addresses[0]?.address ?? "");
+  const [extAddress, setExtAddress] = useState(e && here.includes(e.address) ? e.address : here[0] ?? "");
   const [port, setPort] = useState(String(e?.port ?? 8443));
   const [proxies, setProxies] = useState((e?.proxies ?? []).join(", "));
   const [proxyPort, setProxyPort] = useState(String(e?.proxyPort ?? 443));

@@ -135,11 +135,12 @@ or `…/panel/t/<pool>/<project-thread>/threads`. A project's threads list is
   **Pin** or **Unpin** (P, top-level threads; a toast says "Pinned to the
   top" or "Unpinned", the shell's one, gone after 4 s), **Make project…** (K, a
   top-level thread; confirms in a dialog, since there is no way back),
-  **Continue as project** (C, keeps the source), **Detach…** (T, a row
+  **Continue as project** (C, keeps the source; not on a thread that isn't
+  logged in memory), **Detach…** (T, a row
   with a parent that is neither a subagent's nor a project's thread;
   confirms in a dialog, then `POST …/detach`; a refusal such as a working
-  thread shows in the menu, success says "Now a thread of its own" in the
-  toast), and **Move to project**
+  thread shows in the dialog, as for the menu's other dialogs, success says
+  "Now a thread of its own" in the toast), and **Move to project**
   (top-level, non-project, non-subagent threads only): pinned then up to ten recent
   visible projects of the same pool, local-only destinations only for
   local-only work; omitted when none qualify. It reuses the hover flyout
@@ -829,7 +830,8 @@ or `…/panel/t/<pool>/<project-thread>/threads`. A project's threads list is
   ends. Under the table: the
   lineage line. A copy's
     **Settings** opens a drawer: **Sampling** (`GET|PUT …/settings`; **Yours**
-  | **Everyone's** for an administrator on a shared endpoint; a row per key
+  | **Everyone's** for an administrator on a shared endpoint, read from
+  `shared`, so a value of their own doesn't hide it; a row per key
   with its source word; an empty field's placeholder is what applies instead:
   the shared value ("shared"), else the model's own (`defaults`, "model's"),
   else for Maximum reply length the cap; a dropped key
@@ -863,7 +865,8 @@ or `…/panel/t/<pool>/<project-thread>/threads`. A project's threads list is
   (`MissingCompanions`: for a model with an `origin` that lacks a projector
   or MTP file, `GET …/hosts/:id/hub/files` for its repository, the missing
   companions with the one the host would pair first, and **Download**,
-  `POST …/hosts/:id/downloads`), Throughput and Template (a custom
+  `POST …/hosts/:id/downloads`; the drawer stays open with its edits),
+  Throughput and Template (a custom
   file read in the browser). Maya models use the same **Context length**
   field as other engines. Clearing it restores automatic sizing on the
   next load (256K to 1M on the starters). Maya also offers Placement,
@@ -994,7 +997,8 @@ or `…/panel/t/<pool>/<project-thread>/threads`. A project's threads list is
   …/hosts/:id/downloads?preview=1`; a shared host's need an administrator),
   active downloads and the 20 newest finished entries per host, read again 2 s
   after each answer while
-  anything runs; that count is the Downloads link's, which elsewhere in the
+  anything runs (a host that can't be read shows why and keeps its last
+  list); that count is the Downloads link's, which elsewhere in the
   area is the hosts' own `downloads.active`. A running download has its
   bar and **Cancel** (`DELETE …/downloads/:id`); with a size and two or more
   answers at rising bytes, `speeds` gives its smoothed speed and `secondsLeft`
@@ -1005,7 +1009,8 @@ or `…/panel/t/<pool>/<project-thread>/threads`. A project's threads list is
   second answer, without a size, while paused, when nothing remains or when
   the displayed speed is 0 MB/s (below 0.5 MB/s, which rounds to that). A
   finished one has its ending; **Clear finished**
-  collects finished IDs in one walk over the pages, then deletes each once. **History** shows the 20
+  collects finished IDs in one walk over the pages, then deletes each once,
+  past any that fails. **History** shows the 20
   newest finished downloads, with **Show all** beside its eyebrow while there
   are more, opening
   `…/models/downloads/history`: server-side search and numbered pages,
@@ -1144,7 +1149,8 @@ or `…/panel/t/<pool>/<project-thread>/threads`. A project's threads list is
   (Name, Kind, Host, Account, Pool; a GitHub account's Pool is the fact
   General, with the reason as its tooltip), with Replace token, Use anyway
   (a private account whose token is held back because its host went Off
-  network, its state `offNetwork`) and Remove behind ⋯; Remove names what
+  network, its state `offNetwork`) and Remove behind ⋯; Replace token is off
+  while other edits aren't saved, and locks the other fields; Remove names what
   leaves in its dialog (**Keep** / **Remove**). **Add account** opens the
   same drawer with a Token field; Add account checks the token against the
   host as it saves (`POST …/git-accounts`), and a
@@ -1155,7 +1161,7 @@ or `…/panel/t/<pool>/<project-thread>/threads`. A project's threads list is
   state (Online, Token rejected, Unreachable with how long, Off network).
   A row opens the drawer (Name, URL or Command, Pool, Calls per day and
   Calls per minute, empty for no limit), with Replace token (a URL) or Replace
-  environment (a command), Use anyway (as for a Git account) and Remove behind ⋯; Remove says it
+  environment (a command) and Use anyway, both as for a Git account, and Remove behind ⋯; Remove says it
   leaves every project and thread at once (**Keep** / **Remove**). **Add
   server** opens the same drawer with an optional Token field for a URL,
   or an Environment textarea (`KEY=value` lines) once a command is typed,

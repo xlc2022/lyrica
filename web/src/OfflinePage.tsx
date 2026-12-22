@@ -5,7 +5,7 @@ import { useEffect, useRef, useState } from "react";
 import { get, HttpError, u, type OfflinePage as Page } from "./api.ts";
 import { Icon } from "./icons.tsx";
 import { useFileLinks } from "./paths.tsx";
-import { ErrorText, Prose } from "./ui.tsx";
+import { ErrorText, Prose, useOutsideClick } from "./ui.tsx";
 import type { Env } from "./Messages.tsx";
 
 /** "the offline copy of Wikipedia (2026-08)" as the facts line shows it: "Offline Wikipedia" and the date, "2026-08". */
@@ -28,6 +28,7 @@ export function articleText(text: string): string {
 
 export function OfflinePage({ url, title, online, env, onClose }: { url: string; title: string; /** Its host when the browser can open it, for a link to the page online. */ online?: string; env: Pick<Env, "userId" | "pool" | "threadId" | "large">; onClose: () => void }) {
   const ref = useRef<HTMLDialogElement>(null);
+  const outside = useOutsideClick(onClose);
   const files = useFileLinks(env.userId, env.pool, env.threadId);
   const [page, setPage] = useState<Page>();
   const [error, setError] = useState("");
@@ -42,7 +43,7 @@ export function OfflinePage({ url, title, online, env, onClose }: { url: string;
   }, [env.userId, url]);
   return (
     <dialog ref={ref} className="viewer" aria-label={title} onCancel={(e) => { e.preventDefault(); onClose(); }}
-      onClick={(e) => { if (e.target === ref.current) onClose(); }}>
+      {...outside}>
       <section className="viewer-file" aria-label={title}>
         <div className="viewer-head">
           <span className="fname" title={url}>{title}</span>

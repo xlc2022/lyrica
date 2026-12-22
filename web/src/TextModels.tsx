@@ -200,7 +200,7 @@ export function TextModels({ ctx }: { ctx: MCtx }) {
       </>}
       {editing && (
         <>
-          <CopyDrawer key={editing.copy.offeringId} ctx={ctx} entry={editing.entry} copy={editing.copy} onClose={closeDrawer}
+          <CopyDrawer key={editing.copy.offeringId} ctx={ctx} entry={editing.entry} copy={editing.copy} onClose={closeDrawer} onStarted={(said) => { setToast(said); ctx.models.reload(); }}
             onSaved={(said) => { setEditing(undefined); setToast(said); void refresh(); ctx.models.reload(); }} />
           <div className="scrim drawer-scrim" aria-hidden="true" onClick={closeDrawer} />
         </>
@@ -497,6 +497,7 @@ function MissingCompanions({ userId, hostId, model, origin, lacks, onStarted }: 
   userId: string; hostId: string; model: string; origin: NonNullable<ServingSettings["origin"]>; lacks: { vision: boolean; mtp: boolean }; onStarted: (said: string) => void;
 }) {
   const [found, setFound] = useState<FileChoice[]>();
+  const [coming, setComing] = useState<string[]>([]);
   const [run, busy, error] = useAction();
   const what = lacks.vision && lacks.mtp ? "projector or MTP file" : lacks.vision ? "projector" : "MTP file";
   const look = () => run(async () => {
@@ -508,6 +509,7 @@ function MissingCompanions({ userId, hostId, model, origin, lacks, onStarted }: 
   });
   const download = (c: FileChoice) => run(async () => {
     await post(u(userId, "hosts", hostId, "downloads"), { source: origin.source, repo: origin.repo, ...(origin.revision ? { revision: origin.revision } : {}), files: c.files });
+    setComing((keys) => [...keys, c.key]);
     onStarted(`Downloading ${fileName(c.label)}. The model uses it from its next load.`);
   });
   return (
@@ -521,7 +523,8 @@ function MissingCompanions({ userId, hostId, model, origin, lacks, onStarted }: 
         {found.map((c) => (
             <div key={c.key} className="srow">
               <span className="lbl"><span className="mono" title={c.key}>{fileName(c.label)}</span> <span className="cap">{c.kind === "vision" ? "Vision" : "MTP"} · <span className="num">{size(c.size)}</span></span></span>
-              <button type="button" disabled={busy || !c.fits} title={c.fits ? undefined : "Not enough free space on the host."} onClick={() => download(c)}>Download</button>
+              {coming.includes(c.key) ? <span className="pill">downloading</span>
+                : <button type="button" disabled={busy || !c.fits} title={c.fits ? undefined : "Not enough free space on the host."} onClick={() => download(c)}>Download</button>}
             </div>
           ))}
         {found.some((c) => c.kind === "vision") && <p className="cap">A projector takes about its size in GPU memory beside the model: a model that only just fits may need a shorter context.</p>}
@@ -551,7 +554,7 @@ function SRow({ label, word, title, unit, children }: { label: string; word?: st
  * context window by hand) and, on a model host, Serving (placement, memory, throughput and template, as host/API.md
  * names them). One Save at the foot saves both; Save and reload applies a loaded model's new serving settings now.
  */
-function CopyDrawer({ ctx, entry, copy, onClose, onSaved }: { ctx: MCtx; entry: Entry; copy: Copy; onClose: () => void; onSaved: (said: string) => void }) {
+function CopyDrawer({ ctx, entry, copy, onClose, onStarted, onSaved }: { ctx: MCtx; entry: Entry; copy: Copy; onClose: () => void; /** A download started from the drawer, which stays open. */ onStarted: (said: string) => void; onSaved: (said: string) => void }) {
   const userId = ctx.user.id;
   const id = copy.offeringId;
   const ep = ctx.models.page?.endpoints.find((x) => x.id === copy.endpointId);
@@ -597,7 +600,7 @@ function CopyDrawer({ ctx, entry, copy, onClose, onSaved }: { ctx: MCtx; entry: 
 
   // Sampling: a field shows what was typed, else the value saved in this scope; the placeholder is what it inherits.
   const s = settings.data;
-  const savedText = (sc: Scope, k: SKey) => (s && s.sources[k] === (sc === "mine" ? "yours" : "shared") ? textOf(s.values[k]) : "");
+  const savedText = (sc: Scope, k: SKey) => (sc === "shared" ? textOf(s?.shared?.[k]) : s?.sources[k] === "yours" ? textOf(s.values[k]) : "");
   // The longest reply: replyCap of the context in effect (one typed here first); a value above it shows clamped, as it is sent.
   const maxOutput = ep?.models.find((m) => m.id === id)?.maxOutput;
   const cap = replyCap(ctxText !== undefined ? Number(ctxText) || undefined : s?.contextWindow?.value, { local: ep?.kind === "local", ...(maxOutput ? { maxOutput } : {}) });
@@ -616,10 +619,10 @@ function CopyDrawer({ ctx, entry, copy, onClose, onSaved }: { ctx: MCtx; entry: 
   const resettable = SAMPLING.some((r) => shown(r.key) !== "");
   const reset = () => setTexts({ ...texts, [scope]: Object.fromEntries(SAMPLING.map((r) => [r.key, ""])) });
   // An empty field shows what applies instead: the shared value, else the model's own (sent by nobody, used by its server), else the reply cap.
-  const inherited = (k: SKey) => scope === "mine" && s?.sources[k] === "shared" ? "shared" : s && k in s.defaults ? "model's" : k === "maxTokens" ? "most" : undefined;
+  const inherited = (k: SKey) => scope === "mine" && s?.shared?.[k] !== undefined ? "shared" : s && k in s.defaults ? "model's" : k === "maxTokens" ? "most" : undefined;
   const placeholder = (k: SKey) => {
     const from = inherited(k);
-    return from === "shared" ? textOf(s!.values[k]) : from === "model's" ? textOf((s!.defaults as Record<string, number>)[k]) : from === "most" ? cap.toLocaleString("en-US") : undefined;
+    return from === "shared" ? textOf(s!.shared![k]) : from === "model's" ? textOf((s!.defaults as Record<string, number>)[k]) : from === "most" ? cap.toLocaleString("en-US") : undefined;
   };
   const word = (k: SKey) => {
     if (s?.dropped.includes(k)) return "not sent";
@@ -899,7 +902,7 @@ function CopyDrawer({ ctx, entry, copy, onClose, onSaved }: { ctx: MCtx; entry: 
       </label>}
     </fieldset>
     {llama && sv.origin && serveOwn && (!sv.extras?.vision || !sv.extras.mtp) && (
-      <MissingCompanions userId={userId} hostId={copy.endpointId} model={copy.rawName} origin={sv.origin} lacks={{ vision: !sv.extras?.vision, mtp: !sv.extras?.mtp }} onStarted={onSaved} />
+      <MissingCompanions userId={userId} hostId={copy.endpointId} model={copy.rawName} origin={sv.origin} lacks={{ vision: !sv.extras?.vision, mtp: !sv.extras?.mtp }} onStarted={onStarted} />
     )}
     <fieldset className="sgroup" disabled={busy || !serveOwn}>
       <legend className="eyebrow">Throughput</legend>

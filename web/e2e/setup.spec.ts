@@ -42,6 +42,11 @@ test("the setup page takes the code, the agent's name and the first administrato
   await page.getByLabel("Login name").fill("ada");
   await page.getByLabel("Password").fill("pw");
   await page.getByRole("form", { name: "Administrator" }).getByRole("textbox", { name: "Name", exact: true }).fill("Ada");
+  // A passphrase changed after Continue must still match Repeat.
+  await page.getByLabel("Passphrase", { exact: true }).fill("correct hose");
+  await page.getByRole("button", { name: "Create" }).click();
+  await expect(page.getByRole("form", { name: "Administrator" }).getByRole("alert")).toHaveText("The passphrases don't match.");
+  await page.getByLabel("Passphrase", { exact: true }).fill("correct horse");
   await page.getByRole("button", { name: "Create" }).click();
   await expect(page.getByText("Wrong code.")).toBeVisible();
   await page.getByRole("textbox", { name: "Code" }).fill(code);
