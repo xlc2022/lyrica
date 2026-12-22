@@ -142,6 +142,8 @@ check and read, then the write) plus the snapshot read before the write.
   usual mode for a new file), and rename it over the target. A read running
   at the same time sees the old file or the new one, never an empty or
   half-written one, and a failed write leaves the old file in place.
+- **A read or an edit takes a file of at most 64 MB**, in the sandbox as on a machine, since `lyricad` holds it in
+  memory; a larger one is refused, naming `head`, `tail` and `sed -n` in `bash`.
 - **Files the command's user doesn't own are written in place**, so they keep their owner,
   group and permissions: a file of the user's that `lyrica` may write through its
   group or an ACL stays the user's. The same goes for a file whose group can't be
