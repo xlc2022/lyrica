@@ -991,7 +991,8 @@ or `…/panel/t/<pool>/<project-thread>/threads`. A project's threads list is
   …/hosts/:id/downloads?preview=1`; a shared host's need an administrator),
   active downloads and the 20 newest finished entries per host, read again 2 s
   after each answer while
-  anything runs; that count is the Downloads link's, which elsewhere in the
+  anything runs (a host that can't be read shows why and keeps its last
+  list); that count is the Downloads link's, which elsewhere in the
   area is the hosts' own `downloads.active`. A running download has its
   bar and **Cancel** (`DELETE …/downloads/:id`); with a size and two or more
   answers at rising bytes, `speeds` gives its smoothed speed and `secondsLeft`
@@ -1002,7 +1003,8 @@ or `…/panel/t/<pool>/<project-thread>/threads`. A project's threads list is
   second answer, without a size, while paused, when nothing remains or when
   the displayed speed is 0 MB/s (below 0.5 MB/s, which rounds to that). A
   finished one has its ending; **Clear finished**
-  collects finished IDs in one walk over the pages, then deletes each once. **History** shows the 20
+  collects finished IDs in one walk over the pages, then deletes each once,
+  past any that fails. **History** shows the 20
   newest finished downloads, with **Show all** beside its eyebrow while there
   are more, opening
   `…/models/downloads/history`: server-side search and numbered pages,

@@ -833,7 +833,17 @@ test("Downloads History: the queue shows progress with Cancel and how each ended
   await page.getByLabel("Repository").fill("not a repository");
   await page.getByRole("button", { name: "Look up" }).click();
   await expect(page.getByRole("alert").filter({ hasText: "Not a repository. Takes owner/name or the page's link." })).toHaveText("Not a repository. Takes owner/name or the page's link.");
+  const files = page.getByRole("group", { name: "Files to download" });
+  // An answer that comes after the name changed is another repository's: its files aren't offered.
+  let answer = () => {};
+  const held = new Promise<void>((done) => { answer = done; });
+  await page.route(/\/hub\/files\?/, async (route) => { await held; await route.fallback(); }, { times: 1 });
+  await page.getByLabel("Repository").fill("a/m-GGUF");
+  await page.getByRole("button", { name: "Look up" }).click();
   await page.getByLabel("Repository").fill("https://huggingface.co/a/m-GGUF/tree/main");
+  answer();
+  await expect(page.getByRole("button", { name: "Look up" })).toBeEnabled();
+  await expect(files).toHaveCount(0);
   await page.getByRole("button", { name: "Look up" }).click();
   const files = page.getByRole("group", { name: "Files to download" });
   await expect(files.getByRole("checkbox")).toHaveCount(3);
@@ -887,6 +897,15 @@ test("Downloads ETA: a running download shows an estimate from its observed spee
   await expect(eta).toContainText(/^about \d+ min left$/);
   await expect(eta).toHaveAttribute("title", "Estimated from the current speed; it updates as the download progresses.");
   const first = await eta.textContent();
+  // A read that fails says so, keeps the download and is tried again.
+  const reads = /\/hosts\/ep-box\/downloads\?preview=1$/;
+  let failed = 0;
+  await page.route(reads, (route) => { failed++; return route.fulfill({ status: 502, json: { error: "box didn't answer" } }); });
+  await expect(page.getByRole("alert")).toContainText("Box didn't answer.");
+  await expect(running).toBeVisible();
+  await expect.poll(() => failed).toBeGreaterThan(1);
+  await page.unroute(reads);
+  await expect(page.getByRole("alert")).toHaveCount(0);
   // More bytes arrive at a higher rate: the estimate updates and shortens.
   downloads[0]!.received = 12 * GB;
   await expect(eta).not.toHaveText(first!);

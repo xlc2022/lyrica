@@ -203,3 +203,10 @@ it("clears every finished ID once after walking the pages, even if deletes leave
   expect(offsets).toEqual([0, 100, 200]);
   expect(removed).toEqual(entries.map(e => e.download.id));
 });
+
+it("clears the other finished downloads when one can't be deleted, then says why", async () => {
+  const removed: string[] = [];
+  await expect(clearFinished(async () => ({ entries: ["a", "b", "c"].map((id) => ({ endpointId: "host", download: { id } })), total: 3 }),
+    async ({ download }) => { if (download.id === "a") throw new Error("box is down"); removed.push(download.id); })).rejects.toThrow("box is down");
+  expect(removed).toEqual(["b", "c"]);
+});
