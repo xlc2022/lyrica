@@ -195,11 +195,19 @@ function failure(out: string): HostRefused {
 
 /** Each Codex home's calls, one at a time: they share one sign-in, and the user's plan isn't hit several wide. */
 const queues = new Map<string, Promise<unknown>>();
-function queued<T>(home: string, f: () => Promise<T>): Promise<T> {
-  const next = (queues.get(home) ?? Promise.resolve()).catch(() => {}).then(f);
+function queued<T>(home: string, f: () => Promise<T>, signal?: AbortSignal): Promise<T> {
+  const turn = (queues.get(home) ?? Promise.resolve()).catch(() => {});
+  const next = turn.then(() => { signal?.throwIfAborted(); return f(); });
   queues.set(home, next);
   void next.finally(() => { if (queues.get(home) === next) queues.delete(home); }).catch(() => {});
-  return next;
+  // A stop ends the wait at once; a call whose turn has come stops its own run.
+  return new Promise<T>((resolve, reject) => {
+    const stop = () => reject(signal!.reason);
+    if (signal?.aborted) return stop();
+    signal?.addEventListener("abort", stop, { once: true });
+    void turn.then(() => signal?.removeEventListener("abort", stop));
+    next.then(resolve, reject);
+  });
 }
 
 /**
@@ -278,5 +286,5 @@ export async function codexImage(box: CodexBox, r: ImageRequest, signal?: AbortS
       throw e;
     }
     return images;
-  });
+  }, signal);
 }
