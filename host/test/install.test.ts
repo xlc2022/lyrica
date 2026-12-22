@@ -139,3 +139,21 @@ it("refuses an extra models folder inside the models folder", () => {
   expect(run.status).toBe(1);
   expect(run.stderr).toContain("overlap");
 });
+
+it("uninstalls from a fresh clone, which has no .env", () => {
+  const dir = mkdtempSync(join(tmpdir(), "lyrica-host-uninstall-"));
+  onTestFinished(() => rmSync(dir, { recursive: true }));
+  const bin = join(dir, "bin");
+  mkdirSync(bin);
+  for (const f of ["install.sh", "prebuilt.sh"]) copyFileSync(join(host, f), join(dir, f));
+  // Every command that would change this machine only says what it was asked.
+  const stub = (name: string, script: string) => writeFileSync(join(bin, name), `#!/usr/bin/env bash\n${script}\n`, { mode: 0o755 });
+  stub("docker", `case "$*" in 'ps -aq'*) echo c1 ;; 'inspect -f {{.Image}} c1') echo sha256:i1 ;; 'image rm'*) echo "$3" >>removed ;; esac`);
+  stub("sudo", 'echo "sudo $*"');
+  stub("id", "echo 1000");
+  const run = spawnSync("bash", ["./install.sh", "--uninstall", "--yes"], { cwd: dir, encoding: "utf8", timeout: 10_000, env: { PATH: `${bin}:${process.env.PATH}`, LC_ALL: "C" } });
+  expect(run.status, run.stdout + run.stderr).toBe(0);
+  expect(readFileSync(join(dir, "removed"), "utf8")).toBe("sha256:i1\n");
+  expect(run.stdout).toContain("sudo ./egress.sh remove none");
+  expect(run.stdout).toContain("Removed the egress rules");
+});
