@@ -1,11 +1,11 @@
 // The changes view's reads (git-changes.ts): a real repository on this machine, git run by argv as the sandbox
 // would run it, and what the view shows of it: the branch against its base, each commit, uncommitted work.
 import { execFileSync, spawnSync } from "node:child_process";
-import { mkdtempSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, symlinkSync, unlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
-import { commitFiles, fileSides, fileSidesMany, parseLog, parseNumstat, repositoryChanges, WORKING, type ExecutionTarget } from "../src/index.ts";
+import { commitFiles, fileSides, fileSidesMany, parseLog, parseNumstat, repositoryChanges, SIDE_LIMIT, WORKING, type ExecutionTarget } from "../src/index.ts";
 
 const local = { name: "sandbox", run: async (argv: string[]) => {
   const r = spawnSync(argv[0]!, argv.slice(1), { maxBuffer: 64 * 1024 * 1024 });
@@ -179,6 +179,27 @@ describe("the changes a thread made", () => {
     runs = 0;
     expect(await fileSidesMany(counting, sub, [{ path: "a.txt" }], changes.commits[0]!.hash)).toEqual([{ before: "one\ntwo\n", after: "one\ntwo changed\nthree\n" }]);
     expect(runs).toBe(1);
+  });
+
+  it("reads no more of a huge file than it takes to say so, and leaves the repository's index alone", async () => {
+    const big = join(dir, "big");
+    execFileSync("git", ["init", "-q", "-b", "main", big]);
+    const inBig = (...args: string[]) => execFileSync("git", ["-C", big, "-c", "user.name=Ada", "-c", "user.email=ada@example.test", ...args]).toString();
+    writeFileSync(join(big, "run.log"), "line\n".repeat(1_000_000));
+    writeFileSync(join(big, "data.bin"), Buffer.alloc(2_000_000));
+    writeFileSync(join(big, "a.txt"), "one\n");
+    inBig("add", "-A"); inBig("commit", "-q", "-m", "Start");
+    writeFileSync(join(big, "run.log"), "more\n".repeat(1_000_000));
+    let bytes = 0;
+    const counted = { name: "sandbox", run: async (argv: string[], o: never) => { const r = await local.run!(argv, o); bytes += r.stdout.length; return r; } } as unknown as ExecutionTarget;
+    expect(await fileSidesMany(counted, big, [{ path: "run.log" }, { path: "data.bin" }, { path: "a.txt" }], WORKING))
+      .toEqual([{ tooLarge: true }, { binary: true }, { before: "one\n", after: "one\n" }]);
+    expect(bytes).toBeLessThan(5 * SIDE_LIMIT);
+    // A file touched and unchanged: git status would write that to the index, under the lock the agent's own git needs.
+    utimesSync(join(big, "a.txt"), new Date(), new Date(Date.now() - 60_000));
+    const index = readFileSync(join(big, ".git", "index"));
+    await repositoryChanges(local, { name: "big", path: big });
+    expect(readFileSync(join(big, ".git", "index")).equals(index)).toBe(true);
   });
 
   it("parses numstat with renames and binaries, and the log format", () => {

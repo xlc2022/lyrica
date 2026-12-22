@@ -94,7 +94,10 @@ type Frames = Map<string, Frame>;
 
 const PRELUDE = [
   `repo=$1; shift`,
-  `g() { git -c core.hooksPath=/dev/null -c core.fsmonitor=false -C "$repo" "$@"; }`,
+  // git status refreshes the index otherwise, and so does git diff (diff.autoRefreshIndex), holding its lock against
+  // the agent's own git meanwhile.
+  `export GIT_OPTIONAL_LOCKS=0`,
+  `g() { git -c core.hooksPath=/dev/null -c core.fsmonitor=false -c diff.autoRefreshIndex=false -C "$repo" "$@"; }`,
   `emit() { local name="$1" code="$2" file="$3" size; size=$(wc -c < "$file"); printf '%s\\0%s\\0%s\\0' "$name" "$code" "$size"; cat -- "$file"; }`,
   `emitstr() { local name="$1" code="$2" text="$3" t; t=$(mktemp); printf '%s' "$text" > "$t"; emit "$name" "$code" "$t"; rm -f -- "$t"; }`,
   `runf() { local name="$1"; shift; local t c; t=$(mktemp); g "$@" > "$t" 2>/dev/null; c=$?; emit "$name" "$c" "$t"; rm -f -- "$t"; }`,
@@ -346,22 +349,24 @@ export async function fileSidesMany(target: ExecutionTarget, repo: string, files
   const args = files.flatMap((f) => [f.path, f.oldPath ?? ""]);
   const frames = await section(target, repo, [
     `before="$1"; after="$2"; n="$3"; shift 3`,
+    // One byte past the limit says a side is too large; the rest of it never leaves the sandbox.
+    `blob() { g show "$1" 2>/dev/null | head -c ${SIDE_LIMIT + 1}; local c=\${PIPESTATUS[0]}; [ "$c" = 141 ] && c=0; return "$c"; }`,
     `i=0`,
     `while [ "$i" -lt "$n" ]; do`,
     `  path="$1"; old="$2"; shift 2`,
     `  bp="$old"; if [ -z "$bp" ]; then bp="$path"; fi`,
     `  bt=$(mktemp)`,
-    `  g show "$before:$bp" > "$bt" 2>/dev/null`,
+    `  blob "$before:$bp" > "$bt"`,
     `  c=$?; emit "b:$i" "$c" "$bt"; rm -f -- "$bt"`,
     `  at=$(mktemp)`,
     `  if [ -n "$after" ]; then`,
-    `    g show "$after:$path" > "$at" 2>/dev/null`,
+    `    blob "$after:$path" > "$at"`,
     `    c=$?`,
     `  elif [ -L "$repo/$path" ]; then`,
     `    readlink -- "$repo/$path" > "$at" 2>/dev/null`,
     `    c=$?`,
     `  else`,
-    `    cat -- "$repo/$path" > "$at" 2>/dev/null`,
+    `    head -c ${SIDE_LIMIT + 1} -- "$repo/$path" > "$at" 2>/dev/null`,
     `    c=$?`,
     `  fi`,
     `  emit "a:$i" "$c" "$at"; rm -f -- "$at"`,
