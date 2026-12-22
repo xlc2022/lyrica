@@ -166,7 +166,8 @@ test("a reply that lands while scrolled up shows a jump-to-latest control that t
   await send(page, `reply: ${Array.from({ length: 20 }, (_, i) => `Paragraph ${i + 1} of the reply, which keeps going past one line on the way down.`).join("\n\n")}`);
   const scroll = page.locator(".scroll").first();
   const stop = page.getByRole("button", { name: "Stop" });
-  await expect(stop).toBeVisible();
+  // In the message and in its reply. Stop itself can come and go between two looks.
+  await expect(page.getByText("Paragraph 20 of the reply")).toHaveCount(2);
   await expect(stop).toBeHidden();
   await page.locator(".scroll").first().evaluate((el) => { el.scrollTop = 0; });
   // Deliver a message while scrolled up; its reply lands below the fold.
