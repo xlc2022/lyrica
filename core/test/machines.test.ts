@@ -416,6 +416,15 @@ describe("suspect commands", () => {
     }
     expect(suspectCommand("sudo reboot")).toBe("This shuts the machine down or restarts it.");
   });
+  it("read a command split over lines as its one-line form, and ask when a quote is left open", () => {
+    for (const c of ["cd /srv/app && \\\n  rm -rf data", "sudo \\\n  rm -rf /srv/data", "tr '\\' '/' < f; rm -rf data"]) expect(suspectCommand(c, "sandbox"), c).toBe("This deletes a folder and everything in it.");
+    expect(discardingGit("cd repo && \\\n  git reset --hard")).toEqual(["repo"]);
+    expect(removedFolders("cd repos && \\\n  rm -rf \\\n  lyrica")).toEqual(["repos/lyrica"]);
+    // The split must not hide a `cd` in a pipeline, which moves nothing.
+    expect(discardsKnown("cd a \\\n | true && git reset --hard")).toBe(false);
+    for (const where of ["sandbox", "saved", "machine"] as const) expect(suspectCommand("rm x; echo it's; ls", where)).toMatch(/can't be read/);
+    expect(generatedRemovals("rm -rf dist; echo it's; rm -rf src")).toBeUndefined();
+  });
   it("read a shell's -c line wherever -c stands among its options", () => {
     for (const c of ["bash -ec 'rm -rf /'", "bash -lc 'rm -rf /'", "sh -xc reboot", "sudo bash -ec 'parted -s /dev/sda mklabel gpt && mkfs.ext4 /dev/sda1'",
       "env FOO=1 dash -euc 'mkfs.ext4 /dev/sdb1'", "zsh -ic reboot", "bash -e -c reboot", "bash -o pipefail -c reboot", "bash -oc pipefail reboot", "bash -co pipefail reboot", "bash -O extglob -c reboot", "bash --norc -xc reboot",

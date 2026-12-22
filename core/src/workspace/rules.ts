@@ -1,5 +1,5 @@
 import { posix } from "node:path";
-import { LOADER, SHELLS, shellLines, simpleCommands, unwrapped } from "./machines.ts";
+import { LOADER, SHELLS, shellLines, simpleCommands, UNREAD, unwrapped } from "./machines.ts";
 import type { CommandRule } from "../types/index.ts";
 export type { CommandRule } from "../types/index.ts";
 
@@ -52,7 +52,7 @@ const opaque = (words: string[], names?: readonly string[], expansions = true) =
   while (wrapped && flag(words[at - 1]) && at + 1 < words.length) { at++; while (flag(words[at]) && at + 1 < words.length) at++; }
   const named = words.slice(0, at + 1);
   // `[` globs only with a `]` after it: a lone `[` is the test command (`[ "$n" = 1 ]`).
-  return named.some((w, i) => /[*?]|\[.*\]/.test(w) && !(names && i === at && harmlessGlob(w, names))) || candidates.some((w, i) => (expansions ? /[$`]/.test(w) : /^\$(?:substitution|braces|[@*])|`/.test(w)) || /^(?:eval|source|\.)$/.test(w)
+  return named.some((w, i) => /[*?]|\[.*\]/.test(w) && !(names && i === at && harmlessGlob(w, names))) || candidates.some((w, i) => (expansions ? /[$`]/.test(w) : /^\$(?:substitution|braces|unread|[@*])|`/.test(w)) || /^(?:eval|source|\.)$/.test(w)
     // A shell handed an expansion (`bash -c "$cmd"`) runs a whole line nobody wrote out, not a program.
     || (SHELL.test(posix.basename(w)) && (!shellLines(words.slice(i)).sure || (!expansions && words.slice(i + 1).some(a => a.startsWith("$"))))))
     // A variable may name a wrapper (`env`, a loader), so a shell or eval among its words still hides what runs.
@@ -258,6 +258,9 @@ const inertScript = (script: string, names: readonly string[]) => script.length 
 
 const definesAlias = (script: string) => simpleCommands(withoutShebang(script)).some(part => programs(part).includes("alias"));
 
+/** A rule's words, its program by name alone, as the commands are read: `./deploy.sh` is `deploy.sh` wherever it is. */
+const ruleWords = (rule: CommandRule) => { const [program = "", ...rest] = rule.prefix.split(" "); return [posix.basename(program) || program, ...rest]; };
+
 const worst = (results: (Verdict | undefined)[]) => results.find(r => r?.decision === "forbid") ?? results.find(r => r?.decision === "ask")
   ?? (results.length && results.every(r => r?.decision === "allow") ? results[0] : undefined);
 
@@ -299,7 +302,7 @@ export function decide(command: string, rules: readonly CommandRule[], sourced?:
     const own = inside.get(at);
     if (seen.has(at) && own && own.decision !== "allow") return own;
     const matches = rules.filter(rule => {
-      const prefix = rule.prefix.split(" ");
+      const prefix = ruleWords(rule);
       if (rule.decision === "allow") return !opaque(words) && prefix.every((w, i) => w === words[i]);
       return words.some((w, i) => {
         if (posix.basename(w) !== prefix[0]) return false;
@@ -309,7 +312,7 @@ export function decide(command: string, rules: readonly CommandRule[], sourced?:
     }).sort((a, b) => b.prefix.split(" ").length - a.prefix.split(" ").length || rank[b.decision] - rank[a.decision]);
     const hit = matches[0];
     if (hit?.decision === "forbid") return hit;
-    if (!seen.has(at) && opaque(words, rules.filter(r => r.decision !== "allow").map(r => r.prefix.split(" ")[0]!), false) && rules.some(r => r.decision === "forbid")) return { prefix: "", decision: "ask", part: words.join(" ") } as Verdict;
+    if (!seen.has(at) && opaque(words, rules.filter(r => r.decision !== "allow").map(r => ruleWords(r)[0]!), false) && rules.some(r => r.decision === "forbid")) return { prefix: "", decision: "ask", ...(words[0] === UNREAD ? {} : { part: words.join(" ") }) } as Verdict;
     return hit;
   });
   return worst(results);

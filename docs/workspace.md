@@ -270,7 +270,8 @@ existed before became general machines at Ask.
   fish's `-C`/`--init-command` line too; `shellLines`) are looked through, a variable
   the line plainly sets is read as its value (below, Project command
   rules), and a `cd` earlier on the line moves where a later relative `rm`
-  points, so `cd / && rm -rf *` is read as `rm -rf /*`. The answer may say **Allow in this thread**: that
+  points, so `cd / && rm -rf *` is read as `rm -rf /*`. A line with a part
+  that can't be read (`UNREAD`, below) asks as well. The answer may say **Allow in this thread**: that
   exact command, on that machine or in the sandbox (`SANDBOX_ALLOW`), no
   longer asks in that thread, and nowhere else (for Proxmox, that action
   on that VM: `suspectKey`). An Allow command rule doesn't lift it, and a
@@ -2662,11 +2663,11 @@ settings:
   (docs/delegation.md, "Where commands start").
 
 A subagent can never widen what its parent was given. `inheritSettings`
-copies the parent's settings, or the narrower ones it is given, and the
-subagent's settings are checked against its parent's whenever they change and
-before every use. What its tools follow is `effective(thread)`: its own
-settings with the strictest mode and switches of every ancestor, read on each
-call, so a parent switched to Plan, with a switch turned off, or with a
+copies the parent's settings, or the narrower ones it is given, and what a
+later change to the subagent sets is checked against its parent's. What its
+tools follow is `effective(thread)` and `network(thread)`: its own
+settings with the strictest mode, switches and network of every ancestor, read on each
+call, so a parent switched to Plan, with a switch or its internet turned off, or with a
 folder or machine taken away narrows its subagents and child threads at once.
 A folder the parent makes read-only is read-only below it too. Their sandbox
 mounts only what applies, their settings, facts line and Files panel show it, and `read`
@@ -2773,8 +2774,15 @@ the line (below), but not other programs the agent runs.
 `rules.ts` uses `simpleCommands` from `machines.ts`: chains, pipes,
 substitutions, subshells, shell `-c` lines (wherever `-c` stands among the
 shell's options, and fish's `-C` lines, as `shellLines` reads them) and find's `-exec`, `-execdir`
-and `-ok` commands are checked; quotes and backslashes inside words are
-removed. A comment is skipped: a `#` that starts a word, after a blank,
+and `-ok` commands are checked. One scan (`scan`) reads the line as bash
+does: quotes and backslashes inside words are
+removed (inside single quotes a backslash is a character), a backslash at the
+end of a line joins it to the next, and a substitution ends at its own `)`,
+not at one in a quote, comment, here-document or `case` inside it. When a quote or
+substitution is left open, or nesting goes past 50 levels, the words may not
+be the ones bash runs: the line gets one more part, `UNREAD`, which is
+opaque and suspect, so it asks. A redirection (`2>&1`, `>&2`, `&>f`, `>|f`)
+stays in its command, and one with no blank before it (`--force>log`) ends the word. A comment is skipped: a `#` that starts a word, after a blank,
 `;`, `&`, `|`, `(`, `)` or at the start, and outside an open `${`, to the
 end of the line. So an
 apostrophe in a comment (`# it's built`) does not hide the next lines, and
@@ -2783,7 +2791,7 @@ words, and so is `${x:-a #b}`. Unquoted brace expansion inside a word is read as
 makes (`r{m,} -rf /` is `rm r -rf /`, `rm -r{f,} /` is `rm -rf -r /`); `{`
 and `}` group commands only as words of their own, and a word that would
 expand to more than 256 words adds an opaque part. A here-document's body is checked as commands, unless its
-reader is plainly not a shell (`python…`, `node`, `perl`, `ruby`, `jq`,
+reader (`<<EOF`, `<<'EOF'`, `<<\EOF`) is plainly not a shell (`python…`, `node`, `perl`, `ruby`, `jq`,
 `cat`, `tee`, `READS_INPUT`, past any wrapper) and no pipe or process
 substitution follows it on the line. Then the body is that program's input:
 `python3 - <<'EOF' … EOF` is read as `python3 -`, with only the
@@ -2804,10 +2812,11 @@ shell, `eval`, `source` or `.` (the variable may name `env` or a loader).
 Allow matches
 leading words after assignments. Ask and Forbid match
 the program anywhere, then the other prefix words in order with intervening
-words allowed. The longest prefix wins; ties prefer Forbid, then Ask, then
+words allowed. A rule's program is its name alone, as the commands' are: a
+rule for `./deploy.sh` or `/usr/bin/curl` matches `deploy.sh` or `curl` at any path. The longest prefix wins; ties prefer Forbid, then Ask, then
 Allow. Across parts Forbid wins, then Ask, and Allow needs every part allowed.
 An opaque part asks as `{ prefix: "", decision: "ask" }` and also gives
-`part` (its words) and `script` (the innermost script that holds it, when
+`part` (its words, but for `UNREAD`) and `script` (the innermost script that holds it, when
 it is in one). Opaque programs (a command's output as the program, `$(…)` or a backquote, `"$@"`,
 a shell handed an expansion such as `bash -c "$cmd"`, eval, source, dot, or a shell
 without a `-c` line it is sure of: only fish's `-C` line, or a `-c` found only
