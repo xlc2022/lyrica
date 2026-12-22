@@ -282,7 +282,7 @@ or `…/panel/t/<pool>/<project-thread>/threads`. A project's threads list is
   project settings page (one crumb deeper in the panel). The
   `child` stream event, and a child's update or wait notice, reload the
   overview (`GET …/overview`) and the thread list, so cards and state words
-  follow. A reload that is still on its way never hides an answer that
+  follow; the panel's threads list reloads with the user stream's `changed`. A reload that is still on its way never hides an answer that
   already came back: `useLoad` shows each answer newer than the one shown
   (`answers.ts`). A resolved project thread
   has a **Reopen** link where its message box was.

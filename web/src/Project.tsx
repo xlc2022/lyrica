@@ -161,7 +161,7 @@ export function ThreadsFact({ userId, pool, threadId, overview, footer }: { user
  */
 export function ThreadsPage({ ctx, pool, threadId }: { ctx: ShellContext; pool: Pool; threadId: string }) {
   const userId = ctx.user.id;
-  const overview = useOverview(userId, pool, threadId, true, 0);
+  const overview = useOverview(userId, pool, threadId, true, ctx.changed);
   const threads = overview.data?.threads ?? [];
   return (
     <Main className="main">
@@ -444,14 +444,17 @@ export function ThreadsSection({ base, summary, settings, onSummary }: SectionPr
   const [saved, setSaved] = useState(false);
   const save = () => run(async () => {
     setSaved(false);
-    onSummary(await patch<ThreadSummary>(base, {
+    const updated = await patch<ThreadSummary>(base, {
       ...(checkIn !== checkingNow ? { watchThreads: checkIn, checkInOnThreads: checkIn } : {}),
       threadsModel: model ? { offeringId: model } : null,
       threadsThinking: thinking || null,
       ...(modelChanged ? { threadsLoras: null } : loras ? { threadsLoras: loras.flatMap((l) => (l.strength === null ? [] : [{ file: l.file, strength: l.strength }])) } : {}),
       threadsFallback: fallback ? fallback === "on" : null,
       threadsStarts: clampStarts(starts) ? Number(clampStarts(starts)) : null,
-    }));
+    });
+    // A new model has LoRAs of its own.
+    setLoras(updated.projectSettings?.threadsLoras);
+    onSummary(updated);
     setSaved(true);
   });
   // Each select's empty choice is the project chat's own value, named so the default isn't a riddle.
