@@ -415,6 +415,17 @@ pub fn ui(s: &mut Session, ui: &mut Ui, folder: &Path) {
     }
 }
 
+/// Export… on these paths, off the window's thread.
+pub fn export_all(s: &mut Session, paths: Vec<String>) {
+    let n = paths.len();
+    s.in_background(
+        "Exporting",
+        n,
+        move |store, folder| paths.iter().map(|p| export(store, folder, p)).collect::<Result<Vec<_>>>().map_err(|e| e.to_string()),
+        super::Msg::Exported,
+    );
+}
+
 fn run(s: &mut Session, a: Act) {
     let v = &mut s.files;
     match a {
@@ -429,13 +440,7 @@ fn run(s: &mut Session, a: Act) {
             super::chat::attach(s, paths);
         }
         Act::Export(paths) => {
-            let n = paths.len();
-            s.in_background(
-                "Exporting",
-                n,
-                move |store, folder| paths.iter().map(|p| export(store, folder, p)).collect::<Result<Vec<_>>>().map_err(|e| e.to_string()),
-                super::Msg::Exported,
-            );
+            export_all(s, paths);
         }
         Act::Copy(p) => {
             // Set by the menu, which has no Ui of its own once closed.

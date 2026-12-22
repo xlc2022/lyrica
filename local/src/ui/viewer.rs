@@ -376,6 +376,7 @@ pub struct Viewer {
 }
 
 pub fn open(s: &mut Session, path: &str) {
+    s.files.notice = None;
     s.viewer = Some(Viewer {
         path: path.to_string(),
         source: false,
@@ -468,6 +469,10 @@ pub fn ui(s: &mut Session, ui: &mut Ui) {
                     facts.push(format!("Image {} of {n}", i + 1));
                 }
                 ui.label(w::muted_facts(ui, &facts.join(" · "), theme::META));
+                // How an export, or a rename or delete from ⋯, went.
+                if let Some(n) = &s.files.notice {
+                    ui.label(w::muted(ui, n));
+                }
             });
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 if w::icon_button(ui, "close", "Close").clicked() || (no_dialog && ui.input(|i| i.key_pressed(egui::Key::Escape))) {
@@ -676,8 +681,7 @@ pub fn ui(s: &mut Session, ui: &mut Ui) {
     }
 
     if export {
-        let r = super::files::export(&store, &s.folder, &path);
-        s.files.notice = Some(r.map(|p| format!("Exported as {p} (not encrypted).")).unwrap_or_else(|e| e.to_string()));
+        super::files::export_all(s, vec![path.clone()]);
     }
     match menu {
         Some("copy") => s.copy_text = Some(path.clone()),
