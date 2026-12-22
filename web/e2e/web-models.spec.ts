@@ -2451,11 +2451,18 @@ test("Custom workflows: Graph draws the nodes and links; on a wide screen nodes 
   const sharpen = canvas.locator('.react-flow__node[data-id="10"]');
   const at = async () => (await sharpen.getAttribute("style"))!.match(/translate\([^)]*\)/)![0];
   const before = await at();
+  // An edit keeps every node on screen: none hides to be measured again.
+  await canvas.evaluate((el) => {
+    const w = window as unknown as { hid: number };
+    w.hid = 0;
+    new MutationObserver((ms) => { for (const m of ms) if ((m.target as HTMLElement).style.visibility === "hidden") w.hid++; }).observe(el, { subtree: true, attributeFilter: ["style"] });
+  });
   await canvas.getByLabel("sigma of node 10", { exact: true }).fill("0.5");
   // A blank made a fixed value, and a fixed value made a blank, on the sampler.
   await canvas.getByLabel("How steps of node 3 is set").selectOption({ label: "Fixed" });
   await canvas.getByLabel("steps of node 3", { exact: true }).fill("30");
   await canvas.getByLabel("How denoise of node 3 is set").selectOption({ label: "Shift" });
+  expect(await page.evaluate(() => (window as unknown as { hid: number }).hid)).toBe(0);
   // Editing on a node doesn't move it, and the panel below doesn't repeat the settings.
   expect(await at()).toBe(before);
   await expect(sharpen).toBeVisible();
