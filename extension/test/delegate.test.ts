@@ -421,6 +421,40 @@ describe("delegate", () => {
     }
   });
 
+  it("tells the parent a run's outcome once: when it stops the run, and when the person wrote to a subagent it waits for", async () => {
+    const s = await setup();
+    const g = gate();
+    let act: Record<string, unknown> = { task: "review the work", background: true };
+    s.cloud.respond(async (r) => {
+      if (isSub(r)) { await g.opened; return { text: "THE RESULT" }; }
+      return r.messages.at(-1)!.role === "tool" ? { text: "noted" } : { tools: [{ name: "delegate", args: act }] };
+    });
+    const parent = s.thread();
+    const p = await s.open(parent);
+    const delivered = () => p.session.messages.filter((m) => m.role === "custom" && /was stopped|THE RESULT/.test(JSON.stringify(m)));
+    try {
+      await p.session.prompt("review it in the background");
+      const { run } = s.delegation.status(parent)[0]!;
+      act = { action: "stop", id: run };
+      await p.session.prompt("stop it");
+      await sleep(50);
+      expect(JSON.stringify(p.session.messages)).toContain(`Stopped run ${run}.`);
+      expect(delivered()).toEqual([]);
+
+      act = { task: "review the work" };
+      const turn = p.session.prompt("review it");
+      await until(() => s.delegation.status(parent)[0]!.run !== run && s.cloud.requests.filter(isSub).length === 2);
+      s.delegation.message(parent, s.delegation.status(parent)[0]!.run, { text: "Be brief.", from: s.ada }, { budget: s.delegation.newBudget() });
+      g.open();
+      await turn;
+      await sleep(50);
+      expect(JSON.stringify(p.session.messages.filter((m) => m.role === "toolResult"))).toContain("THE RESULT");
+      expect(delivered()).toEqual([]);
+    } finally {
+      p.dispose();
+    }
+  });
+
   it("stops a subagent whose model goes quiet, not one that keeps working, waits for approval or runs a silent command", async () => {
     const scratch = tempDir();
     const target: ExecutionTarget = { name: "sandbox", cwd: async () => scratch, ops: () => ({ bash: createLocalBashOperations() } as unknown as ToolOps), folders: () => [] };
@@ -471,10 +505,10 @@ describe("delegate", () => {
 
   it("passes each step's output on in a chain", async () => {
     const s = await setup();
-    s.cloud.respond((r) => ({ text: told(r).includes("alpha") ? "beta, from alpha" : "alpha" }));
+    s.cloud.respond((r) => ({ text: told(r).includes("alpha") ? "beta, from alpha" : "alpha $$ $&" }));
     const run = await s.run(s.thread(), { chain: [{ task: "find it", role: "scout" }, { task: "use {previous} well" }] });
     expect(run.result).toBe("beta, from alpha");
-    expect(told(s.cloud.requests[1]!)).toBe("use alpha well");
+    expect(told(s.cloud.requests[1]!)).toBe("use alpha $$ $& well");
   });
 
   it("stops a review loop when the reviewer approves, even one subagent at a time", async () => {

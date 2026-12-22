@@ -14,7 +14,7 @@ import { localOnlyWords } from "../memory.ts";
 import { PaceTracker } from "../context.ts";
 import { openThreadSession } from "../session.ts";
 import { createTopExtension } from "../top.ts";
-import { piModelFor } from "../models.ts";
+import { HOST_ANSWER_MS, piModelFor } from "../models.ts";
 import { createMcpServersExtension } from "../mcp.ts";
 import { createWebExtension, type WebTools } from "../web.ts";
 import { checkoutsOf, repoRules } from "../code-repositories.ts";
@@ -42,13 +42,15 @@ export interface Limits {
   timeoutMs: number;
   /** Longest a subagent may go without any sign of work (a token, a tool call, a reply), in milliseconds; a pending approval doesn't count. */
   idleMs: number;
+  /** The same until a local model's first token: it may load first, then read a long prompt. */
+  readMs: number;
   /** Notes (`ask_parent` with `wait: false`) a subagent may send per stretch of work. */
   notes: number;
   /** Longest a foreground run holds its parent's turn, in milliseconds; after that it carries on in the background. */
   foregroundMs: number;
 }
 // A local model working through a large task can take an hour; one that has stopped answering shows within minutes.
-export const DEFAULT_LIMITS: Limits = { depth: 1, concurrency: 2, runsPerRequest: 8, timeoutMs: 90 * 60_000, idleMs: 5 * 60_000, notes: 3, foregroundMs: 5 * 60_000 };
+export const DEFAULT_LIMITS: Limits = { depth: 1, concurrency: 2, runsPerRequest: 8, timeoutMs: 90 * 60_000, idleMs: 5 * 60_000, readMs: HOST_ANSWER_MS, notes: 3, foregroundMs: 5 * 60_000 };
 
 export type DelegateWorkspace = Pick<Workspace, "inheritSettings" | "forThread" | "settings"> & Partial<Pick<Workspace, "imageFiles" | "files">>;
 
@@ -190,6 +192,8 @@ export class Subagent {
   question?: string;
   /** Notes sent in this stretch of work. */
   notes = 0;
+  /** Its request to a local model has had no token yet: the model may be loading, or reading a long prompt. */
+  reading = false;
   /** When it last showed any sign of work, how many of its tool calls wait for approval, and the ones running. */
   active = Date.now();
   approving = 0;
@@ -235,13 +239,15 @@ export class Subagent {
     this.set("running");
     this.question = undefined;
     this.notes = 0;
-    const { timeoutMs, idleMs } = this.d.limits;
+    const { timeoutMs, idleMs, readMs } = this.d.limits;
     const timer = setTimeout(() => this.stop("timeout", `timed out after ${Math.round(timeoutMs / 60_000)} min`), timeoutMs);
     this.active = Date.now();
+    this.reading = false;
     this.tools.clear();
     const idle = setInterval(() => {
       if (this.approving || this.tools.size) this.active = Date.now();
-      else if (Date.now() - this.active >= idleMs) this.stop("timeout", `stopped after ${Math.round(idleMs / 1000)} s with no sign of work from its model`);
+      const limit = this.reading ? readMs : idleMs;
+      if (Date.now() - this.active >= limit) this.stop("timeout", `stopped after ${Math.round(limit / 1000)} s with no sign of work from its model`);
     }, Math.min(idleMs / 4, 30_000));
     try {
       await this.body.send(said);
@@ -327,6 +333,8 @@ function piBody(d: Delegation, sub: Subagent, session: AgentSession, dispose: ()
   const pace = new PaceTracker();
   session.subscribe((e) => {
     sub.active = Date.now();
+    if (e.type === "turn_start" || e.type === "compaction_start") sub.reading = !sub.cloud;
+    else if (e.type === "message_update" || e.type === "compaction_end" || (e.type === "message_end" && e.message.role === "assistant")) sub.reading = false;
     if (e.type === "agent_start") pace.reset();
     // From turn_start rather than the agent's meter's before_provider_request, which a session subscriber doesn't see:
     // its time to first token then includes Pi's context building, so its prompt speed reads a little low.
@@ -383,7 +391,7 @@ export class Run {
   result = "";
   readonly subagents: Subagent[] = [];
   readonly abort = new AbortController();
-  /** Set once a tool call has handed the agent the outcome, so it isn't delivered again. */
+  /** Set when a tool call hands the agent the outcome, so it isn't delivered again. */
   delivered = false;
   /**
    * Whether its questions and outcome are delivered into the parent thread:
@@ -395,6 +403,8 @@ export class Run {
   ended: Promise<void> = Promise.resolve();
   private readonly asking: { sub: Subagent; answer: (said: Said) => void; fail: (err: Error) => void }[] = [];
   private waiters: (() => void)[] = [];
+  /** Tool calls waiting for its next question or its end (`told`): what they are told isn't delivered too. */
+  private telling = 0;
   /** How many of its subagents may work at once, when the person asked for a number; its own slots then replace the thread's. */
   workers?: number;
   slots?: Slots;
@@ -412,14 +422,24 @@ export class Run {
   checkpoint(signal?: AbortSignal): Promise<void> {
     if (this.status !== "running") return Promise.resolve();
     return new Promise((resolve, reject) => {
+      if (signal?.aborted) return reject(new Stopped("stopped"));
       const onAbort = () => reject(new Stopped("stopped"));
       signal?.addEventListener("abort", onAbort, { once: true });
       this.waiters.push(() => { signal?.removeEventListener("abort", onAbort); resolve(); });
     });
   }
 
+  get awaited(): boolean { return this.telling > 0; }
+
+  /** `checkpoint` for a tool call, whose result tells the agent what it brings. */
+  async told(signal?: AbortSignal): Promise<void> {
+    this.telling++;
+    try { await this.checkpoint(signal); } finally { this.telling--; }
+  }
+
   set(status: RunStatus, result?: string): void {
     this.status = status;
+    if (this.done && this.awaited) this.delivered = true;
     if (result !== undefined) this.result = result;
     if (status !== "running") for (const w of this.waiters.splice(0)) w();
   }
@@ -874,7 +894,7 @@ export class Delegation {
   private async ask(sub: Subagent, said: Said): Promise<string> {
     let reply = await sub.turn(said);
     while (sub.status === "question") {
-      if (sub.run.notify) {
+      if (sub.run.notify && !sub.run.awaited) {
         try {
           this.deliver(sub.run.parent, `${asks(sub, reply)}\n\n${answerWith(sub)}`, { runId: sub.run.id, status: "question", threads: [sub.ctx.threadId] });
         } catch { /* locked */ }
@@ -908,7 +928,7 @@ export class Delegation {
     let previous = "";
     for (const [i, step] of steps.entries()) {
       const task = i === 0 ? step.task.replaceAll("{previous}", "")
-        : step.task.includes("{previous}") ? step.task.replaceAll("{previous}", previous) : `${step.task}\n\nThe previous step's result:\n${previous}`;
+        : step.task.includes("{previous}") ? step.task.replaceAll("{previous}", () => previous) : `${step.task}\n\nThe previous step's result:\n${previous}`;
       previous = await this.single(run, { ...step, task }, narrowing);
     }
     return previous;
@@ -1311,7 +1331,7 @@ export const startingIn = (target: ExecutionTarget, dir: string): ExecutionTarge
 
 /** A saved workflow's spec, with `{input}` replaced everywhere. */
 function withInput(spec: WorkflowSpec, input: string): WorkflowSpec {
-  return JSON.parse(JSON.stringify(spec), (_k, v: unknown) => (typeof v === "string" ? v.replaceAll("{input}", input) : v));
+  return JSON.parse(JSON.stringify(spec), (_k, v: unknown) => (typeof v === "string" ? v.replaceAll("{input}", () => input) : v));
 }
 
 /**

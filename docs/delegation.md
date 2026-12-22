@@ -477,6 +477,7 @@ Writers share only the scratch folder of the thread (`/workspace`).
 | `runsPerRequest` | 8 | The subagents that one message to the parent can start, with those that its subagents start included. |
 | `timeoutMs` | 90 minutes | For each period of work, also when the subagent is busy. |
 | `idleMs` | 5 minutes | How long a subagent can go with no sign of work (a streamed token, a tool call or a result). |
+| `readMs` | 30 minutes (`HOST_ANSWER_MS`) | The same until the first token of a request to a local model, which can load the model and read a long prompt first. |
 | `notes` | 3 | Notes in each period of work. |
 | `foregroundMs` | 5 minutes | How long a foreground run holds the turn of its parent. |
 
@@ -493,9 +494,9 @@ Writers share only the scratch folder of the thread (`/workspace`).
 - **Idle time.** A pending approval, or a tool call that still runs (a
   build that prints nothing), does not count as idle. The timeout of the
   tool and `timeoutMs` bound those.
-- **Waits for a slot.** Neither `timeoutMs` nor `idleMs` counts the time of
-  a wait for a slot.
-- **Over a limit.** A subagent that exceeds one of the two is stopped, with
+- **Waits for a slot.** None of `timeoutMs`, `idleMs` and `readMs` counts
+  the time of a wait for a slot.
+- **Over a limit.** A subagent that exceeds one of them is stopped, with
   the cause in its result.
 
 **The journal.** The journal gets one line when a subagent starts (run,

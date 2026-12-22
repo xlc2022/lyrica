@@ -64,8 +64,13 @@ function request(p: Params): Request {
   if (given.length !== 1) throw new Error(`give exactly one of ${WORK.join(", ")}`);
   const narrowing = { folders: p.folders, readOnly: p.readOnly, internet: p.internet, cwd: p.cwd };
   if (p.task !== undefined) return { ...narrowing, task: p.task, title: p.title, role: p.role, tier: p.tier, ...(p.model ? { model: p.model } : {}), ...(p.fork ? { fork: true } : {}) };
+  if (p.model && !p.tasks && !p.chain) throw new Error(`${given[0]} takes no model: leave it out, or give the work as task, tasks or chain`);
   if (p.workflow !== undefined) return { ...narrowing, workflow: p.workflow, input: p.input };
-  const k = given[0] as "tasks" | "chain" | "loop" | "council";
+  // Given beside the steps, these are for each step that doesn't say its own.
+  const shared = { ...(p.role ? { role: p.role } : {}), ...(p.tier ? { tier: p.tier } : {}), ...(p.model ? { model: p.model } : {}), ...(p.fork ? { fork: true } : {}) };
+  if (p.tasks) return { ...narrowing, tasks: p.tasks.map((s) => ({ ...shared, ...s })) };
+  if (p.chain) return { ...narrowing, chain: p.chain.map((s) => ({ ...shared, ...s })) };
+  const k = given[0] as "loop" | "council";
   return { ...narrowing, [k]: p[k] } as Request;
 }
 
@@ -170,10 +175,11 @@ export function createDelegateExtension(thread: ThreadContext, delegation: Deleg
           }
           const stop = () => run.stop();
           signal?.addEventListener("abort", stop, { once: true });
-          let timer: NodeJS.Timeout | undefined;
+          const late = new AbortController();
+          const timer = setTimeout(() => late.abort(), delegation.limits.foregroundMs);
           try {
             // A foreground run that goes on carries on in the background, so the person isn't left with nothing.
-            const moved = await Promise.race([run.checkpoint().then(() => false), new Promise<boolean>((r) => { timer = setTimeout(() => r(true), delegation.limits.foregroundMs); })]);
+            const moved = await run.told(late.signal).then(() => false, () => true);
             if (moved && run.status === "running") {
               run.notify = true;
               return text(`Run ${run.id} is still working after ${Math.round(delegation.limits.foregroundMs / 60_000)} min, so it carries on in the background and its result will arrive as a message. Tell the person where things stand.`, { runId: run.id, status: run.status });
@@ -203,13 +209,15 @@ export function createDelegateExtension(thread: ThreadContext, delegation: Deleg
           run = delegation.get(thread, p.id);
         }
         if (action === "stop") {
+          // This result says it stopped, so that isn't delivered too.
+          run.delivered = true;
           run.stop();
-          await run.checkpoint().catch(() => {});
-          return text(`Stopped run ${run.id}.`);
+          await run.ended;
+          return run.status === "stopped" ? text(`Stopped run ${run.id}.`) : report(run);
         }
         try {
           // wait, or an answer to a foreground run: until the next question or the end.
-          await run.checkpoint(signal);
+          await run.told(signal);
         } catch (err) {
           if (!(err instanceof Stopped)) throw err;
           // No tool call waits for it any more, so what it brings is delivered.

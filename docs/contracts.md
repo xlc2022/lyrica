@@ -853,6 +853,8 @@ Custom roles override built-ins by name.
   project chat), and a run can set `workers` (1 to 8) when the person asked
   for more or fewer at once. A foreground run still working after
   `limits.foregroundMs` carries on in the background.
+  `role`, `tier`, `model` and `fork` beside `tasks` or `chain` are for each step
+  that doesn't give its own; `loop`, `council` and `workflow` refuse a `model`.
   The agent picks a tier; a step's `model` is only one the person or a saved
   workflow named, resolved by `Models.find`, else `matchModel` over
   `Models.textModels(ctx)`; a name that fits no one model fails with the
