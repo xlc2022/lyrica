@@ -265,7 +265,7 @@ existed before became general machines at Ask.
   `qm destroy` and `pct destroy`; and on a Proxmox machine the `stop` and
   `reboot` actions (`PROXMOX_SUSPECT`). Wrappers such as `sudo`, `env`, `nice`,
   `timeout` and the dynamic loader run by hand (`ld-linux-x86-64.so.2
-  --library-path …`, `LOADER`) (with their flag values), a program's path,
+  --library-path …`, `LOADER`) (with their flag values, and `chroot`'s folder), a program's path,
   git's own `-C` and `-c`, and a shell's `-c` line (`bash -c '…'`, also with
   `-c` in a group or after other options: `bash -ec`, `sh -xc`, `bash -o
   pipefail -c`, and after an option it doesn't know, `zsh --emulate sh -c`;
@@ -2786,8 +2786,8 @@ the line (below), but not other programs the agent runs.
 
 `rules.ts` uses `simpleCommands` from `machines.ts`: chains, pipes,
 substitutions, subshells, shell `-c` lines (wherever `-c` stands among the
-shell's options, and fish's `-C` lines, as `shellLines` reads them) and find's `-exec`, `-execdir`
-and `-ok` commands are checked. One scan (`scan`) reads the line as bash
+shell's options, and fish's `-C` lines, as `shellLines` reads them) and find's `-exec`, `-execdir`, `-ok`
+and `-okdir` commands are checked. One scan (`scan`) reads the line as bash
 does: quotes and backslashes inside words are
 removed (inside single quotes a backslash is a character), a backslash at the
 end of a line joins it to the next, and a substitution ends at its own `)`,

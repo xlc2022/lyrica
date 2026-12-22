@@ -400,6 +400,11 @@ describe("machines", () => {
 });
 
 describe("suspect commands", () => {
+  it("are found past chroot's folder, a wrapper's options, find's later commands and a translated string", () => {
+    for (const c of ["chroot /mnt/gentoo rm -rf /var/x", "sudo --user deploy rm -rf /srv/x", "sudo -iu deploy rm -rf /srv/x", "sudo -uroot rm -rf /srv/x", "find . -okdir rm -rf {} +",
+      "find . -exec ls {} \\; -exec sh -c 'rm -rf x' \\;", '$"rm" -rf /srv/x']) expect(suspectCommand(c), c).toMatch(/^This deletes a folder/);
+    for (const c of ["chroot /mnt/rm ls -r", "sudo -u rm ls -r"]) expect(suspectCommand(c), c).toBeUndefined();
+  });
   it("name the folders where git is about to throw work away", () => {
     expect(discardingGit("git reset --hard origin/main")).toEqual(["."]);
     expect(discardingGit("git fetch && git checkout -- . && git clean -fd")).toEqual(["."]);
