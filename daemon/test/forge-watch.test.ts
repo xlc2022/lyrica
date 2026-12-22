@@ -323,6 +323,36 @@ describe("the forge watcher", () => {
     expect(s.watches().map((w) => [w.thread, w.number])).toEqual([[s.thread.id, 21]]);
   });
 
+  it("reads every page of a long check list again when the first page is unchanged", async () => {
+    const s = await setupForge("github");
+    const repo = `${GITHUB_PREFIX}/repos/ada/lyrica`, runs = `${repo}/commits/${HEAD_A}/check-runs`;
+    s.fake.route("GET", `${repo}/pulls/12`, { status: 200, body: pullBody() });
+    const passed = Array.from({ length: 100 }, (_, i) => ({ id: i + 1, name: `part-${i + 1}`, status: "completed", conclusion: "success" }));
+    s.fake.route("GET", runs, (req) => req.url.searchParams.get("page") === "2"
+      ? { status: 200, body: { check_runs: [{ id: 101, name: "e2e", status: "in_progress" }] } }
+      : req.headers["If-None-Match"] === "one" ? { status: 304 }
+        : { status: 200, body: { check_runs: passed }, headers: { etag: "one", link: `<https://127.0.0.1${runs}?per_page=100&page=2>; rel="next"` } });
+    for (const [path, body] of [[`${repo}/commits/${HEAD_A}/status`, { statuses: [] }], [`${repo}/commits/${HEAD_A}/check-suites`, { check_suites: [] }], [`${repo}/pulls/12/reviews`, []], [`${repo}/pulls/12/comments`, []], [`${repo}/issues/12/comments`, []]] as const) s.fake.route("GET", path, { status: 200, body });
+    s.watch();
+    await s.tick(0);
+    await s.tick(2);
+    expect(s.fake.asked.filter((a) => a.path === runs)).toHaveLength(4);
+    expect(s.forge.openPulls(s.user.id, "general", s.thread.id)[0]!.checks).toHaveLength(101);
+    expect(s.sent).toEqual([]); // e2e still runs on page 2
+  });
+
+  it("waits out GitHub's rate limit answered as a 403, and keeps the watch", async () => {
+    const s = await setupForge("github");
+    const pull = `${GITHUB_PREFIX}/repos/ada/lyrica/pulls/12`;
+    s.fake.route("GET", pull, { status: 403, body: { message: "You have exceeded a secondary rate limit. Please wait a few minutes before you try again." } });
+    s.watch();
+    await pump(s.forge, new Date());
+    await pump(s.forge, new Date());
+    expect(s.fake.asked).toHaveLength(1);
+    expect(s.watches()).toHaveLength(1);
+    expect(s.sent).toEqual([]);
+  });
+
   it("honours Retry-After: a 429 pauses that token's next request", async () => {
     const s = await setupForge();
     const p = forgejoPaths(FORGEJO_PREFIX);

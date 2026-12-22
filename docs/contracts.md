@@ -1011,7 +1011,8 @@ Custom roles override built-ins by name.
   never comment or log text. A merged or closed pull stops the watch
   with one note (`ended`), or silently when the watching account merged
   it (`mergedBy`). One request at a time per token; `Retry-After` and
-  GitHub's `x-ratelimit-reset` are honoured; polling slows to 10 minutes
+  GitHub's `x-ratelimit-reset` are honoured, and a 403 that says a rate limit
+  was reached is waited out like a 429; polling slows to 10 minutes
   while fewer than a fifth of the token's hourly requests remain, or after
   a webhook for that repository in the last 24 hours.
 - **Forge webhook** (`daemon/src/lyricad.ts`): a Forgejo or Gitea account

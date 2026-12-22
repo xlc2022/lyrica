@@ -37,7 +37,7 @@ interface Account {
 }
 
 interface Rate { waitUntil: number; remaining?: number; limit?: number; resetAt?: number }
-interface Cached { etag: string; body: unknown }
+interface Cached { etag: string; body: unknown; next?: string }
 
 const POLL_MS = 2 * 60_000;
 const EASY_MS = 10 * 60_000;
@@ -46,13 +46,22 @@ const MAX_WATCHES = 10;
 const MAX_BACKOFF_MS = 24 * 60 * 60_000;
 const PAGE = 100;
 
-/** GitHub's next page, from a Link header; undefined on the last page. */
-function nextLink(link: string | undefined): string | undefined {
+/** GitHub's next page, from a Link header, as a path under the API's base URL; undefined on the last page. */
+function nextLink(link: string | null, base: string): string | undefined {
   if (!link) return undefined;
   const m = /<([^>]+)>\s*;\s*rel="next"/.exec(link);
   if (!m) return undefined;
   const u = new URL(m[1]!);
-  return `${u.pathname}${u.search}`;
+  // GitHub Enterprise's API is under /api/v3, which its links name and every request adds again.
+  const prefix = new URL(base).pathname.replace(/\/$/, "");
+  return `${u.pathname.startsWith(`${prefix}/`) ? u.pathname.slice(prefix.length) : u.pathname}${u.search}`;
+}
+
+/** GitHub also refuses with 403 when a rate limit is reached: a secondary limit says so only in Retry-After or its message. */
+function rateLimited(res: Response, body: unknown): boolean {
+  if (res.status !== 403) return res.status === 429;
+  const message = (body as { message?: unknown } | null | undefined)?.message;
+  return res.headers.has("retry-after") || res.headers.get("x-ratelimit-remaining") === "0" || (typeof message === "string" && /rate limit/i.test(message));
 }
 
 /** How long a 429 (or exhausted rate limit) asks to wait before the next request. */
@@ -64,8 +73,9 @@ function retryAfterMs(res: Response): number {
     const at = Date.parse(retry);
     if (Number.isFinite(at)) return Math.min(Math.max(0, at - Date.now()), MAX_BACKOFF_MS);
   }
-  const reset = Number(res.headers.get("x-ratelimit-reset"));
-  if (Number.isFinite(reset)) return Math.min(Math.max(0, reset * 1000 - Date.now()), MAX_BACKOFF_MS);
+  // A secondary limit answers with requests left, and the reset is then the hourly limit's, not its own.
+  const reset = Number(res.headers.get("x-ratelimit-reset") ?? NaN);
+  if (Number.isFinite(reset) && (res.headers.get("x-ratelimit-remaining") ?? "0") === "0") return Math.min(Math.max(0, reset * 1000 - Date.now()), MAX_BACKOFF_MS);
   return 60_000;
 }
 
@@ -119,7 +129,7 @@ export class ForgeWatcher {
   /** One request at a time per token, and what the last answer asked for. */
   private readonly chain = new Map<string, Promise<unknown>>();
   private readonly rate = new Map<string, Rate>();
-  /** GitHub's last ETag and body per path, in memory only, so unchanged pages cost no rate limit. */
+  /** GitHub's last ETag, body and next page per path, in memory only, so unchanged pages cost no rate limit. */
   private readonly cache = new Map<string, Cached>();
   /** Threads already told about the eleventh pull request, by `user/pool/thread`. */
   private readonly toldFull = new Set<string>();
@@ -400,7 +410,7 @@ export class ForgeWatcher {
         const page = obj.check_runs ?? obj.check_suites ?? obj.statuses;
         if (Array.isArray(page)) out.push(...page);
       }
-      url = nextLink(res.link);
+      url = res.next;
     }
     return out;
   }
@@ -420,7 +430,7 @@ export class ForgeWatcher {
   }
 
   /** One request, serialized per account, honouring Retry-After and ETag. */
-  private api(key: string, a: Account, path: string): Promise<{ status: number; body?: unknown; link?: string }> {
+  private api(key: string, a: Account, path: string): Promise<{ status: number; body?: unknown; next?: string }> {
     return this.enqueue(key, async () => {
       const rate = this.rate.get(key);
       if (rate && Date.now() < rate.waitUntil) return { status: 0 };
@@ -434,21 +444,25 @@ export class ForgeWatcher {
       } catch {
         return { status: 0 };
       }
-      this.noteRate(key, res);
-      if (res.status === 304 && cached) return { status: 200, body: cached.body };
-      if (res.status === 304) return { status: 304 };
       let body: unknown;
-      if (res.status !== 204) {
+      if (res.status !== 204 && res.status !== 304) {
         try { body = await res.json(); } catch { body = undefined; }
       }
+      const limited = rateLimited(res, body);
+      this.noteRate(key, res, limited);
+      // Said as 429 whatever the status, so a limit is waited out and never read as a token that can't see the pull request.
+      if (limited) return { status: 429 };
+      // An unchanged page leaves out what it said before, its next page included.
+      if (res.status === 304 && cached) return { status: 200, body: cached.body, next: cached.next };
+      const next = nextLink(res.headers.get("link"), base);
       const etag = res.headers.get("etag");
-      if (a.kind === "github" && etag && res.status === 200) this.cache.set(`${key}/${path}`, { etag, body });
-      return { status: res.status, body, link: res.headers.get("link") ?? undefined };
+      if (a.kind === "github" && etag && res.status === 200) this.cache.set(`${key}/${path}`, { etag, body, next });
+      return { status: res.status, body, next };
     });
   }
 
   /** Remembers what a response said about the token's rate limit. */
-  private noteRate(key: string, res: Response): void {
+  private noteRate(key: string, res: Response, limited: boolean): void {
     const prev = this.rate.get(key) ?? { waitUntil: 0 };
     const next: Rate = { ...prev };
     // An answer without a header says nothing: it must not overwrite what the last one reported (a missing header is null, and Number(null) is 0).
@@ -458,7 +472,7 @@ export class ForgeWatcher {
     if (remaining !== null && Number.isFinite(Number(remaining))) next.remaining = Number(remaining);
     if (limit !== null && Number.isFinite(Number(limit))) next.limit = Number(limit);
     if (reset !== null && Number.isFinite(Number(reset))) next.resetAt = Number(reset) * 1000;
-    if (res.status === 429) next.waitUntil = Date.now() + retryAfterMs(res);
+    if (limited) next.waitUntil = Date.now() + retryAfterMs(res);
     else if (next.remaining === 0 && next.resetAt !== undefined && next.resetAt > Date.now()) next.waitUntil = next.resetAt;
     this.rate.set(key, next);
   }
