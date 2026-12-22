@@ -12,7 +12,7 @@ async function setup() {
   await browser(dm.base).post("/api/unlock", { passphrase: "passphrase" });
   const ada = await login(dm.base, "ada", "pw");
   const model = await fakeOpenAI({ label: "local", models: [{ id: "qwen3.8-27b" }] });
-  await localModel(ada, rt.ada.id, model.baseUrl);
+  const ref = await localModel(ada, rt.ada.id, model.baseUrl);
   const u = `/api/u/${rt.ada.id}`;
   const thread = (await ada.post<ThreadSummary>(`${u}/threads`, { pool: "general" })).body;
   const path = `${u}/threads/general/${enc(thread.id)}`;
@@ -28,7 +28,13 @@ async function setup() {
     expect(summary.question).toBeDefined();
     return summary.question!.n;
   };
-  return { ...dm, rt, ada, model, u, thread, path, stream, question };
+  return { ...dm, rt, ada, model, ref, u, thread, path, stream, question };
+}
+
+/** Clears the Conversation model, as the Models page does, with the thread's session closed as it is after a while idle. */
+async function noModel(s: Awaited<ReturnType<typeof setup>>) {
+  expect((await s.ada.put(`${s.u}/columns/general/chat`, { model: null })).status).toBe(200);
+  s.d.services!.host.reload(s.rt.ada.id, "general", s.thread.id);
 }
 
 /** Grants the thread an SSH machine "box": root steps and secrets are offered only with one (principle 8). */
@@ -91,6 +97,23 @@ describe("question answers", () => {
     const page = (await s.ada.get<MessagePage>(`${s.path}/messages`)).body;
     expect(page.questions).toEqual([expect.objectContaining({ n: end.question!.n, answer: 0 })]);
     expect(page.messages.filter(m => m.role === "user").at(-1)?.parts).toEqual([{ type: "text", text: "Small" }]);
+    s.stream.close();
+  });
+
+  it("leaves the question open when its answer can't start a turn, to answer once a model is set", async () => {
+    const s = await setup();
+    const n = await s.question();
+    await noModel(s);
+    const refused = await s.ada.post<{ error: string }>(`${s.path}/questions/${n}/answer`, { option: 0 });
+    expect(refused).toMatchObject({ status: 400, body: { error: expect.stringContaining("No model") } });
+    expect((await s.ada.get<ThreadSummary>(s.path)).body.question?.n).toBe(n);
+    await s.ada.put(`${s.u}/columns/general/chat`, { model: s.ref });
+    s.model.reply({ text: "Small it is." });
+    const from = s.stream.events.length;
+    expect((await s.ada.post(`${s.path}/questions/${n}/answer`, { option: 0 })).status).toBe(204);
+    await s.stream.until(e => e.type === "turn_end", from);
+    expect(JSON.stringify(s.model.requests.at(-1))).toContain(`[Answer to q:${n}]\\n\\nSmall`);
+    expect((await s.ada.get<ThreadSummary>(s.path)).body.question).toBeUndefined();
     s.stream.close();
   });
 
@@ -233,6 +256,20 @@ describe("secrets on a card", () => {
     expect(JSON.stringify(s.model.requests.at(-1))).toContain(`[Answer to q:${n}]\\n\\nRun (background command j1`);
     expect((await s.ada.post(`${s.path}/questions/${n}/run`, Buffer.from("again"))).status).toBe(409);
     expect(runs).toHaveLength(1);
+
+    // With no model to go on with, the script still runs, and the thread keeps the answer for its next turn.
+    s.model.reply({ tools: [{ name: "run_with_secret", args: { machine: "box", path: "/home/lyrica/join.sh", secret: "Tailscale auth key", why: "Joins it again." } }] });
+    s.model.reply({ text: "It's on a card." });
+    from = s.stream.events.length;
+    await s.ada.post(`${s.path}/messages`, { text: "join it again" });
+    await s.stream.until(e => e.type === "turn_end", from);
+    const next = (await s.ada.get<ThreadSummary>(s.path)).body.question!.n;
+    await noModel(s);
+    expect(await s.ada.post(`${s.path}/questions/${next}/run`, Buffer.from("tskey-auth-secret456"))).toMatchObject({ status: 200, body: { job: "j1" } });
+    expect(runs).toHaveLength(2);
+    const last = (await s.ada.get<MessagePage>(`${s.path}/messages`)).body;
+    expect(last.messages.at(-1)).toMatchObject({ role: "user", parts: [{ type: "text", text: "Run (background command j1: you're told when it ends)" }] });
+    expect(last.questions!.at(-1)).toMatchObject({ n: next, closed: expect.any(String) });
     s.stream.close();
   });
 });

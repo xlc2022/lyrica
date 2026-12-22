@@ -1195,7 +1195,7 @@ Custom roles override built-ins by name.
   can be answered before the turn ends and its message is on the page.
   `POST /api/u/:userId/threads/:pool/:id/questions/:n/answer { option }`
   returns 204, 404 for an unknown question or one in another thread, 409
-  once closed, and 400 for an option out of range or a `secret` option. It sends the chosen
+  once closed or while another answer to it is being sent, and 400 for an option out of range or a `secret` option. An answer refused because no turn can start (400, no model set) leaves the question open. It sends the chosen
   `<label>` as a user message prefixed `[Answer to q:<n>]` and starts a
   turn normally; while a turn runs it joins that turn as the person's steer
   (taken after the current tool call or reply, kept in the thread on Stop),
@@ -1209,7 +1209,7 @@ Custom roles override built-ins by name.
   most 16 KB, never JSON); an empty body on a root step uses the password
   kept for that machine. It starts the run (`runFromCard`), closes the card
   with Run, sends `Run (background command j<n>: you're told when it ends)`
-  marked as the answer, and returns `{ job }`; 400 when nothing was typed or
+  marked as the answer (kept in the thread when no turn can start), and returns `{ job }`; 400 when nothing was typed or
   kept, 404 for a card without Run, 409 when closed or already starting.
   `DELETE …/questions/:n/run` forgets the password kept for the card's
   machine. An open root step's `QuestionState.kept` is the minutes left on

@@ -640,7 +640,7 @@ label with lyricad's `[Answer to q:<n>]` mark and starts a turn, or, while
 one runs (a card answered while the agent is still writing), steers it into that turn as
 the person's own message, so Stop keeps it rather than handing it back. It returns
 204, 404 for a missing question or another thread's, 409 when closed, and
-400 for an invalid option or Run, which only `POST …/questions/:n/run`
+400, with the question still open, when no turn can start (no model is set) or for an invalid option or Run, which only `POST …/questions/:n/run`
 answers: Run on a root step's or a secret's card, the secret or sudo password
 as the raw body (never JSON, and overwritten with zeros once the run has it),
 `?keep=<minutes>` on a root step. It starts the script as a background

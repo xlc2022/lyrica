@@ -526,14 +526,15 @@ export class HostedThread {
    * the session can't open. Only a child's parent sends with `fromParent`,
    * in a project another of its threads with `fromThread`, only the
    * watcher with `watching`, and only a wake-up with `wakeup` (its mark);
-   * anyone else's text can't carry the line that marks it.
+   * anyone else's text can't carry the line that marks it. `keep`: an answer
+   * that can't be given again, so one that can't start a turn stays in the thread.
    */
-  async send(text: string, opts: { answer?: number; fromParent?: string; fromThread?: string; watching?: boolean; wakeup?: string; routine?: string; recentThreadIds?: string[]; recentWorkSource?: string; generated?: true } = {}): Promise<{ queued: boolean }> {
+  async send(text: string, opts: { answer?: number; keep?: true; fromParent?: string; fromThread?: string; watching?: boolean; wakeup?: string; routine?: string; recentThreadIds?: string[]; recentWorkSource?: string; generated?: true } = {}): Promise<{ queued: boolean }> {
     if (!text.trim()) throw new Error("the message is empty");
     if (opts.answer !== undefined) {
       // A card answered while the agent still writes joins the running turn, as Steer now does: Pi takes it after the
       // current tool call or reply, and a Stop keeps it in the thread rather than handing it back to the composer.
-      if (!this.busy) return this.post({ text: `${answerMark(opts.answer)}${text}`, generated: true });
+      if (!this.busy) return this.post({ text: `${answerMark(opts.answer)}${text}`, generated: true }, false, opts.keep);
       await this.steerAttached(`${answerMark(opts.answer)}${text}`, true, true);
       return { queued: false };
     }
@@ -572,7 +573,7 @@ export class HostedThread {
 
   /**
    * The text as it goes to the session, its marks already checked. `marked`: from another thread or a look. `own`: from
-   * lyricad itself, so nobody sends it again, and one that can't start a turn is kept in the stored thread.
+   * lyricad itself, or can't be given again, so nobody sends it again, and one that can't start a turn is kept in the stored thread.
    */
   private async post(input: PendingText, marked = false, own = false): Promise<{ queued: boolean }> {
     const { text } = input;
@@ -591,7 +592,10 @@ export class HostedThread {
       return await this.start(marked ? undefined : input);
     } catch (err) {
       // The sender is told it failed.
-      if (own) this.keep();
+      if (own) {
+        if (!steer) this.unsent = input;
+        this.keep();
+      }
       else if (steer) this.steering.remove(steer);
       throw err;
     }
