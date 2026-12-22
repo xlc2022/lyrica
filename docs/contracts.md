@@ -2389,7 +2389,8 @@ interface ContextMeter { report(): ContextInfo | undefined; contextLines(): stri
   (`Services.children`, limits from `LyricadOptions.threads`), the
   `ThreadsHost` every hosted thread's `threads` tool uses: `user.db`
   `child_threads` (pool, thread, parent, working, unseen; no text). Lock
-  stops working children and tells their parents; at unlock, children a
+  stops working children, drops the tasks of queued ones and tells their
+  parents; at unlock, children a
   restart left working are marked idle, each gets an `INTERRUPTED_NOTICE`
   entry (`appendNotice`, shown as its last reply's error), and their parents
   are told and woken.

@@ -99,7 +99,7 @@ export class ChildThreads implements ThreadsHost {
   private readonly recovered = new Set<string>();
   /** Starts under way, per user, with their thread once made: until its turn runs, each counts against the limit. */
   private readonly starting = new Map<string, Set<{ pool?: Pool; thread?: string }>>();
-  /** Queued starts' tasks, held in memory only: a restart tells the project chat instead. */
+  /** Queued starts' tasks, held in memory only: a restart or Lock tells the project chat instead. */
   private readonly queue = new Map<string, { task: string; parent: string }>();
   /**
    * Children working on a task from their parent, by `user/pool/thread`:
@@ -1237,6 +1237,7 @@ export class ChildThreads implements ThreadsHost {
 
   /** A slot freed: threads holding saved messages wake, oldest first, while slots last. */
   private wakeWaiting(userId: string): void {
+    if (this.locking.has(userId)) return;
     for (const [key, w] of this.waiting) {
       if (w.userId !== userId) continue;
       try {
@@ -1257,6 +1258,8 @@ export class ChildThreads implements ThreadsHost {
   /** A slot freed: the oldest queued thread of a project that isn't paused or hidden starts. */
   private async startQueued(userId: string): Promise<void> {
     let next: Row | undefined;
+    // Lock frees slots by stopping what runs: nothing starts into it (`lock`).
+    if (this.locking.has(userId)) return;
     try {
       if (this.workingCount(userId) >= this.limits.concurrency) return;
       next = this.rows(userId).find((r) => r.queued && !r.resolved_at && this.queue.has(`${userId}/${r.pool}/${r.thread}`) && !this.o.paused?.(userId, r.pool, r.parent));
@@ -1276,20 +1279,25 @@ export class ChildThreads implements ThreadsHost {
   }
 
   /**
-   * Lock: stops the user's working children, and tells each parent. Before
-   * the key goes. A parent mid-turn is stopped first, as Lock would stop it
-   * anyway, so the note is stored rather than left waiting for a next turn.
+   * Lock: stops the user's working children, and tells each parent, also of
+   * those queued or waiting for a slot, whose tasks and places are held only
+   * in memory. Before the key goes. A parent mid-turn is stopped first, as
+   * Lock would stop it anyway, so the note is stored rather than left waiting for a next turn.
    */
   async lock(userId: string): Promise<void> {
     this.locking.add(userId);
     for (const [key, w] of this.parentWakes) if (w.userId === userId) this.parentWakes.delete(key);
-    for (const [key, w] of this.waiting) if (w.userId === userId) this.waiting.delete(key);
     const host = this.o.host();
-    const working = this.rows(userId).filter((r) => host.busy(userId, r.pool, r.thread));
+    const rows = this.rows(userId);
+    const working = rows.filter((r) => host.busy(userId, r.pool, r.thread));
+    const waited = rows.filter((r) => !working.includes(r) && this.waiting.has(`${userId}/${r.pool}/${r.thread}`));
+    for (const [key, w] of this.waiting) if (w.userId === userId) this.waiting.delete(key);
     await Promise.all(working.map((r) => host.get(userId, r.pool, r.thread).stop()));
-    const parents = [...new Map(working.map((r) => [`${r.pool}/${r.parent}`, r])).values()].filter((r) => host.busy(userId, r.pool, r.parent));
+    const parents = [...new Map([...working, ...waited, ...rows.filter((r) => r.queued)].map((r) => [`${r.pool}/${r.parent}`, r])).values()].filter((r) => host.busy(userId, r.pool, r.parent));
     await Promise.all(parents.map(async (r) => { const p = host.get(userId, r.pool, r.parent); await p.stop(); await p.settled(); }));
-    this.idle(userId, working, "was stopped when the user locked Lyrica");
+    this.idle(userId, [...working, ...waited], "was stopped when the user locked Lyrica");
+    for (const key of this.queue.keys()) if (key.startsWith(`${userId}/`)) this.queue.delete(key);
+    this.unqueue(userId, "before the user locked Lyrica");
     for (const [key, w] of this.parentWakes) if (w.userId === userId) this.parentWakes.delete(key);
     this.locking.delete(userId);
   }
@@ -1364,11 +1372,15 @@ export class ChildThreads implements ThreadsHost {
       } catch { /* locked meanwhile */ }
     }
     this.idle(userId, cut, "was interrupted when Lyrica restarted", true);
-    // A queued task was held in memory only: the thread is there, but hasn't started.
+    this.unqueue(userId, "before Lyrica restarted", "now");
+    this.recovered.add(userId);
+  }
+
+  /** Queued threads whose task, held in memory only, is gone: they are there, but haven't started, and each parent is told. */
+  private unqueue(userId: string, before: string, wake?: "now"): void {
     const lost = this.rows(userId).filter((r) => r.queued && !this.queue.has(`${userId}/${r.pool}/${r.thread}`));
     this.db(userId, (db) => { for (const r of lost) db.prepare("UPDATE child_threads SET queued = 0 WHERE pool = ? AND thread = ?").run(r.pool, r.thread); });
-    for (const r of lost) this.deliver(userId, r.pool, r.parent, `Queued thread [t:${r.thread}] didn't start before Lyrica restarted, and is idle. Message it to start it.`, r.thread, "update", "now");
-    this.recovered.add(userId);
+    for (const r of lost) this.deliver(userId, r.pool, r.parent, `Queued thread [t:${r.thread}] didn't start ${before}, and is idle. Message it to start it.`, r.thread, "update", wake);
   }
 
   /** Child threads one request may start: the project's Thread starts in a project chat, else the default. */

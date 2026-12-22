@@ -1216,7 +1216,8 @@ text.
   and its parent gets a note that names it.
 - Lock stops the children that work first, and tells their parents in the
   same manner. A parent in a turn is stopped before the note. Thus the note
-  is stored.
+  is stored. A thread that is queued or waits for a slot does not start
+  into the lock. Its task leaves memory, and its parent gets a note.
 - Each update has its own ID. Thus two identical updates both show.
 - When a person opens the messages of a child, its updates become seen.
 
