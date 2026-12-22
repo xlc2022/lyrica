@@ -9,6 +9,8 @@
 // says (signed in, and the account when it names one).
 
 import { spawn } from "node:child_process";
+import { rmSync } from "node:fs";
+import { join } from "node:path";
 import type { ClaudePlanDirs } from "@lyrica/core";
 import { ccChildEnv, claudeCodeProgram } from "./cc-child.ts";
 
@@ -69,7 +71,15 @@ export async function claudeStatus(dirs: ClaudePlanDirs, executable?: string): P
 
 /** Signs the user's Claude Code out; their folder keeps nothing it could sign in with. */
 export async function claudeSignOut(dirs: ClaudePlanDirs, executable?: string): Promise<void> {
-	const { code, out } = await run(claudeCodeProgram(executable), dirs, ["auth", "logout"]);
+	let done;
+	try {
+		done = await run(claudeCodeProgram(executable), dirs, ["auth", "logout"]);
+	} catch {
+		// Claude Code isn't on this server, or can't start: what it would sign in with goes all the same.
+		rmSync(join(dirs.config, ".credentials.json"), { force: true });
+		return;
+	}
+	const { code, out } = done;
 	if (code !== 0) throw new Error(`Claude Code couldn't sign out: ${firstLine(out) || `exit ${code}`}`);
 }
 

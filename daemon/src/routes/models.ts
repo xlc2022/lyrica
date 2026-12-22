@@ -2,7 +2,7 @@
 
 import { randomUUID } from "node:crypto";
 import {
-  Locked, isPlan, type PlanKind, CAPABILITIES, checkTask, type Column, codexSignedIn, codexSignIn, codexSignOut, type CodexBox,
+  Locked, type Endpoint, isPlan, type PlanKind, CAPABILITIES, checkTask, type Column, codexSignedIn, codexSignIn, codexSignOut, type CodexBox,
   type CodexSignIn,
 } from "@lyrica/core";
 import type * as Api from "../api.ts";
@@ -57,10 +57,14 @@ function dropOpenRouter(id: string): void {
   openRouterSignIns.delete(id);
 }
 
-/** Signs the user's Claude Code out in their folder (claude-plan/sign-in.ts). Their home has to be unlocked. */
-async function signOutClaude(userId: string): Promise<void> {
+/** Signs the user's Claude Code out in their folder (claude-plan/sign-in.ts). Their home has to be unlocked, unless the plan is signed out already. */
+async function signOutClaude(userId: string, ep: Endpoint): Promise<void> {
   let home;
-  try { home = claudePlanHome(userId); } catch (err) { throw err instanceof Locked ? new HttpError(409, err.message) : err; }
+  try { home = claudePlanHome(userId); } catch (err) {
+    if (!(err instanceof Locked)) throw err;
+    if (ep.signedOut) return;
+    throw new HttpError(409, err.message);
+  }
   await claudeSignOut(home.dirs, home.executable);
 }
 
@@ -242,7 +246,7 @@ export function openRouterRoutes(c: RouteContext): Route[] {
       const user = d.userFor(r);
       const ep = s().models.endpoint(user.id, r.params.endpointId!);
       // A Claude plan's sign-in is Claude Code's, in the user's folder: removing the plan signs it out there too.
-      if (ep?.api === "claude") await signOutClaude(user.id);
+      if (ep?.api === "claude") await signOutClaude(user.id, ep);
       s().models.removeEndpoint(user, r.params.endpointId!);
       // Removed in Lyrica whatever the host says; only a host that couldn't be reached is worth a word.
       if (ep?.api === "host" && (await s().models.releaseHost(ep)) === "failed") return { ok: true, stillPaired: true };
@@ -278,7 +282,7 @@ export function openRouterRoutes(c: RouteContext): Route[] {
       const user = d.userFor(r);
       const ep = s().models.endpoint(user.id, r.params.endpointId!);
       if (!isPlan(ep?.api) || ep.shared) throw new HttpError(404, "no such plan");
-      if (ep.api === "claude") await signOutClaude(user.id);
+      if (ep.api === "claude") await signOutClaude(user.id, ep);
       s().models.setPlanCredential(user.id, ep.id, null);
       return endpointInfo(d, user.id, ep.id);
     }),

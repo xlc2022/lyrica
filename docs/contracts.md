@@ -3555,7 +3555,9 @@ selfTest(): Promise<string | undefined>   // lyricad calls this at startup
   (`409` while the home isn't mounted), then `POST plans/sign-in/:id` with
   `{ code }`, which `claude auth login` reads; `POST
   endpoints/:id/sign-out` signs any plan out (Claude's with `claude auth
-  logout`), and `DELETE` signs it out first. `EndpointChange.plainPrompt`
+  logout`, or by deleting its credential file where Claude Code can't start), and
+  `DELETE` signs it out first (`409` while the home isn't mounted, unless
+  it is signed out already). `EndpointChange.plainPrompt`
   sets `claude.plain:<endpoint>` in `settings`: under it the thread's
   turns send Claude Code no Lyrica system prompt and only the turn's
   time (`EndpointInfo.plainPrompt`). `EndpointInfo.notInstalled` marks a
