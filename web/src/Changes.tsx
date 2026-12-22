@@ -82,8 +82,14 @@ export function ChangesView({ base, repo, onClose }: { base: string; repo: Repos
   const [pick, setPick] = useState<Pick>("all");
   useEffect(() => { const el = ref.current; if (el && !el.open) el.showModal(); return () => el?.close(); }, []);
   useEffect(() => { addEventListener("hashchange", onClose); return () => removeEventListener("hashchange", onClose); }, [onClose]);
-  const picked = useLoad(() => (pick === "all" ? Promise.resolve({ files: repo.files }) : get<CommitChanges>(`${base}/changes/commit?repo=${encodeURIComponent(repo.path)}&hash=${encodeURIComponent(pick)}`)), [base, repo.path, repo.files, pick]);
-  const files = picked.data?.files;
+  // Each answer keeps the pick it is for: the last one's files or error never show under the next one's name.
+  const picked = useLoad(async (): Promise<{ pick: Pick; files?: ChangedFile[]; error?: string }> => {
+    if (pick === "all") return { pick, files: repo.files };
+    try { return { pick, files: (await get<CommitChanges>(`${base}/changes/commit?repo=${encodeURIComponent(repo.path)}&hash=${encodeURIComponent(pick)}`)).files }; }
+    catch (e) { return { pick, error: (e as Error).message }; }
+  }, [base, repo.path, repo.files, pick]);
+  const answer = picked.data?.pick === pick ? picked.data : undefined;
+  const files = answer?.files;
   const totals = sum(files ?? []);
   // The first forty files' sides are one batch request, not one request per card; a file folded past them reads alone when opened.
   const repoPath = repo.path;
@@ -127,8 +133,8 @@ export function ChangesView({ base, repo, onClose }: { base: string; repo: Repos
           <span className="name" title={repo.path}>{heading}</span>
           <span className="viewer-facts">
             {repo.pull && <a href={repo.pull.url} target="_blank" rel="noopener noreferrer" className="num" title={checks?.text}>#{repo.pull.number}</a>}
-            {repo.pull && " · "}
-            <Counts {...totals} />
+            {repo.pull && files && " · "}
+            {files && <Counts {...totals} />}
           </span>
           <span className="viewer-acts">
             {wide && (
@@ -168,7 +174,8 @@ export function ChangesView({ base, repo, onClose }: { base: string; repo: Repos
             </div>
           </nav>
           <div className="changes-list" ref={listRef}>
-            <ErrorText error={picked.error} />
+            <ErrorText error={answer?.error} />
+            {!answer && <p className="empty">Loading…</p>}
             {files?.map((f, i) => <FileSection key={`${pick}:${f.path}`} index={i} file={f} commit={pick} split={split} startOpen={i < OPEN_AT_ONCE} state={sides.get(sideKey(pick, f)) ?? { kind: "loading" }} load={load} />)}
           </div>
         </div>
