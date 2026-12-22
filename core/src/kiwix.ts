@@ -1,7 +1,7 @@
 import { spawn } from "node:child_process";
 import { DOMParser } from "linkedom";
 import type { Db } from "./db.ts";
-import { adoptLocalAddress, checkAddress, htmlMarkdown, type FetchedPage, type HtmlRead } from "./web.ts";
+import { adoptLocalAddress, checkAddress, htmlMarkdown, sharedReply, type FetchedPage, type HtmlRead } from "./web.ts";
 
 // An offline copy of Wikipedia (DESIGN.md, "Switches in the message box"):
 // ZIM files served by a kiwix-serve an administrator sets for the server,
@@ -90,11 +90,11 @@ const known = new Map<string, { at: number; books: Promise<KiwixBook[]> }>();
 /** The books, read once per address and reused for five minutes. */
 function books(address: string, signal?: AbortSignal, f: typeof fetch = fetch): Promise<KiwixBook[]> {
   const had = known.get(address);
-  if (had && had.at + BOOKS_MS > Date.now()) return had.books;
-  const p = kiwixBooks(address, signal, f);
+  if (had && had.at + BOOKS_MS > Date.now()) return sharedReply(had.books, signal);
+  const p = kiwixBooks(address, undefined, f);
   known.set(address, { at: Date.now(), books: p });
   p.catch(() => known.delete(address));
-  return p;
+  return sharedReply(p, signal);
 }
 
 /** Forgets the books read, so the next call asks again (a changed address, or a test). */

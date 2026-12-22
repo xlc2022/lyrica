@@ -1903,7 +1903,7 @@ interface ContextMeter { report(): ContextInfo | undefined; contextLines(): stri
     or Thai, keeps every result. Requests to SearXNG go at least a second apart
     (`SearchGate`, one for the daemon, in memory), and the same search
     (query, time, category, page) within a minute is answered from its
-    last reply. No results while an engine failed passingly (`timeout`
+    last reply, or waits for the one on its way, which a caller's stop doesn't end for the others. No results while an engine failed passingly (`timeout`
     and the like): it asks once more. An engine SearXNG reports as
     `CAPTCHA`, `too many requests`, `access denied` or `Suspended: …`
     refused and is resting, so no retry; still nothing, it names the
