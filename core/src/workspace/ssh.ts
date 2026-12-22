@@ -4,7 +4,7 @@ import ssh2 from "ssh2";
 import { cleanOutput, maskKeys, onFloor } from "./machines.ts";
 import { capOutput, sniffImage, type ExecutionTarget, type ToolOps } from "./ops.ts";
 import { cleanPath, within, type MachineConfig } from "./settings.ts";
-import { isMissing, type SshSession, type SshTransport } from "./transport.ts";
+import { isMissing, isRefused, type SshSession, type SshTransport } from "./transport.ts";
 
 const quote = (s: string) => `'${s.replaceAll("'", `'\\''`)}'`;
 
@@ -166,7 +166,8 @@ export class SshTarget implements ExecutionTarget {
    * folder with the old file's mode and group, then renames it over the
    * target, so a reader never sees a truncated file. A file someone else
    * owns, one whose group can't be kept, or one in a folder the agent can't create
-   * files in is written in place, so it keeps its owner. A symlink at the
+   * files in is written in place, so it keeps its owner. Any other failure of the temp
+   * file (a full disk) is the error: writing in place would empty the file first. A symlink at the
    * target is refused.
    */
   private async write(path: string, content: string | Buffer): Promise<void> {
@@ -178,9 +179,10 @@ export class SshTarget implements ExecutionTarget {
     const drop = () => s.unlink(tmp).catch(() => {});
     try {
       await s.writeFile(tmp, content, 0o600);
-    } catch {
+    } catch (err) {
       await drop();
-      return inPlace();
+      if (isRefused(err)) return inPlace();
+      throw new Error(`${path} couldn't be written on ${this.cfg.name} (${(err as Error).message}); it is as it was`);
     }
     try {
       if (old) {

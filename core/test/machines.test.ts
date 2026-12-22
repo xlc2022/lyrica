@@ -17,7 +17,7 @@ import { NOT_NIXOS } from "../src/workspace/sudoers.ts";
 const KEY = `SHA256:${"A".repeat(43)}`;
 const OTHER = `SHA256:${"B".repeat(43)}`;
 
-interface FakeMachine { hostKey: string; files: Map<string, string>; commands: string[]; output?: string; connects: string[]; keys: string[]; down?: boolean; accepts?: string[] }
+interface FakeMachine { hostKey: string; files: Map<string, string>; commands: string[]; output?: string; connects: string[]; keys: string[]; down?: boolean; accepts?: string[]; writeFails?: (path: string) => number | undefined }
 
 function fakeTransport(machine: FakeMachine): SshTransport {
   return {
@@ -39,7 +39,12 @@ function fakeTransport(machine: FakeMachine): SshTransport {
         readFile: async (p) => { const f = machine.files.get(p); if (f === undefined) throw missing(p); return Buffer.from(f); },
         readHead: async (p, n) => Buffer.from(machine.files.get(p) ?? "").subarray(0, n),
         check: async (p) => { if (!machine.files.has(p)) throw missing(p); },
-        writeFile: async (p, c) => { machine.files.set(p, c.toString()); },
+        writeFile: async (p, c) => {
+          // As an SFTP server on a full disk: the file is opened, and so emptied, before the write fails.
+          const code = machine.writeFails?.(p);
+          if (code !== undefined) { if (code !== 3) machine.files.set(p, ""); throw Object.assign(new Error("Failure"), { code }); }
+          machine.files.set(p, c.toString());
+        },
         chmod: async () => {},
         chown: async () => {},
         rename: async (from, to) => { machine.files.set(to, machine.files.get(from)!); machine.files.delete(from); },
@@ -360,6 +365,19 @@ describe("machines", () => {
     await expect(ops.write.mkdir("/home/lyrica/.ssh")).rejects.toThrow(/SSH's or sudo's/);
     await ops.write.writeFile("/home/lyrica/notes.txt", "fine");
     expect(fake.files.get("/home/lyrica/notes.txt")).toBe("fine");
+  });
+
+  it("keep a file as it was when the disk is full, and write in place only where no temp file may be made", async () => {
+    const { settings, add, workspace, thread, fake } = await setup({ files: new Map([["/home/lyrica/notes.txt", "kept"]]) });
+    add({ name: "nas" });
+    settings.setThread("g", "general", { machines: ["nas"], mode: "auto" });
+    const ops = workspace.targetFor(thread("g"), "nas").ops();
+    fake.writeFails = () => 4;
+    await expect(ops.write.writeFile("/home/lyrica/notes.txt", "new")).rejects.toThrow("/home/lyrica/notes.txt couldn't be written on nas (Failure); it is as it was");
+    expect([...fake.files]).toEqual([["/home/lyrica/notes.txt", "kept"]]);
+    fake.writeFails = (p) => (p === "/home/lyrica/notes.txt" ? undefined : 3);
+    await ops.write.writeFile("/home/lyrica/notes.txt", "new");
+    expect(fake.files.get("/home/lyrica/notes.txt")).toBe("new");
   });
 
   it("mask private keys and terminal control in what the agent sees", async () => {

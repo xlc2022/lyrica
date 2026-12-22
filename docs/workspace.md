@@ -377,8 +377,8 @@ existed before became general machines at Ask.
     to. It needs Node 22.6 or later (it runs with type stripping).
 - **Writes** follow the sandbox's rule: for a file the account owns, an SFTP
   temp file with the old mode and group, then `posix-rename` (plain rename
-  where the server lacks it); otherwise, or if the temp file can't be made,
-  the file is written in place. The root path check follows remote
+  where the server lacks it); otherwise, or if the account may not make the temp file,
+  the file is written in place. Any other failure (a full disk) is the error, and the file stays as it was. The root path check follows remote
   symlinks. Commands are confined only by the account.
 - **The record** is the thread: `write` and `edit` changes on a machine are
   recorded with snapshots like the sandbox's (target `ssh:<name>`), so
