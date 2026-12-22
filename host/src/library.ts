@@ -134,6 +134,8 @@ export interface TextModel {
   reasoningParser?: string;
   /** The sampling its publisher recommends, which its server uses when a request sets none: a GGUF's `general.sampling.*`, a folder's generation_config.json. */
   sampling?: Sampling;
+  /** Set where the GGUF names no sampling and the host knows its publisher's: written to llama.cpp's preset, whose own defaults differ. */
+  presetSampling?: Sampling;
 }
 
 export interface Sampling { temperature?: number; topP?: number; topK?: number; minP?: number; repeatPenalty?: number }
@@ -148,6 +150,11 @@ function sampling(read: (key: keyof Sampling) => unknown): Sampling | undefined 
   }
   return Object.keys(out).length ? out : undefined;
 }
+/**
+ * mistralai/NemoChonk-Flash-422B-A24B-Preview's card, "Recommended sampling": temperature 1.0, top_p 1.0, min_p 0.005
+ * (Nano's says the same). It names no top_k, so it is off (0) in place of llama.cpp's 40.
+ */
+const MISTRAL_5_SAMPLING: Sampling = { temperature: 1, topP: 1, topK: 0, minP: 0.005 };
 const GGUF_SAMPLING: Record<keyof Sampling, string> = { temperature: "temp", topP: "top_p", topK: "top_k", minP: "min_p", repeatPenalty: "penalty_repeat" };
 const CONFIG_SAMPLING: Record<keyof Sampling, string> = { temperature: "temperature", topP: "top_p", topK: "top_k", minP: "min_p", repeatPenalty: "repetition_penalty" };
 
@@ -349,7 +356,9 @@ function ggufModel(root: string, path: string, siblings: string[], adapters?: Ad
   const builtInMtp = Number(meta[`${arch}.nextn_predict_layers`] ?? meta[`${arch}.params.mtp.n_layers`] ?? 0) > 0;
   const mayaQuant = meta["maya.recipe"] !== undefined || (arch === "nemochonk" && meta["general.quantized_by"] === "Maya");
   const context = meta[`${arch}.context_length`];
-  const recommended = plain ? undefined : sampling((k) => meta[`general.sampling.${GGUF_SAMPLING[k]}`]);
+  const inFile = plain ? undefined : sampling((k) => meta[`general.sampling.${GGUF_SAMPLING[k]}`]);
+  const presetSampling = !plain && !inFile && arch === "nemochonk" ? MISTRAL_5_SAMPLING : undefined;
+  const recommended = inFile ?? presetSampling;
   return {
     id: relative(root, path).split("\\").join("/"),
     kind: embedding ? "embedding" : rerank ? "rerank" : "chat",
@@ -390,6 +399,7 @@ function ggufModel(root: string, path: string, siblings: string[], adapters?: Ad
     ...(mmproj ? { mmprojSize: statSync(join(root, mmproj)).size } : {}),
     ...(mtp ? { mtpSize: statSync(join(root, mtp)).size } : {}),
     ...(recommended ? { sampling: recommended } : {}),
+    ...(presetSampling ? { presetSampling } : {}),
     ...(Number.isInteger(layers) && layers > 0 ? { layers, ...expertsOf(shards, layers) } : {}),
     remoteCode: false,
   };

@@ -376,7 +376,8 @@ vision projector.
   next load. The host budgets one full cache per parallel chat.
   **Vision** starts on where supported. **MTP drafting** follows
   Maya's GPU policy for GLM models with NextN layers. Forcing it on needs
-  Parallel set to 1. For Mistral 5 Nano, Automatic keeps MTP on. Its
+  Parallel set to 1. For Mistral 5 Nano, Automatic is on, except
+  on a single card under 60 GB, where Maya measured slower replies. Its
   engine drafts for one request at a time only, so a blank Parallel is 1
   at any context, and a higher one turns MTP off.
 - **DSpark drafter → Automatic** runs Maya's calibration on the first
@@ -603,7 +604,7 @@ download uses a pinned revision.
 | GLM 5.3 Maya-XS and IQ2_M | Text only, with built-in MTP and a shared refusal direction. Maya-XS uses four shards (170 GB). Unsloth IQ2_M uses six (239 GB) and keeps some experts in RAM on two 96 GB GPUs. |
 | DeepSeek V4.1 Flash 1214 Maya-S | [Project Maya](#project-maya) only. Eleven files, 315.8 GB on SSD, with vision, DSpark XS2 and a refusal direction. |
 | Mistral 5 Nano Maya-L, Maya-M and Maya-S | [Project Maya](#project-maya) only. NemoChonk-Nano-95B-A7B-Preview at 63.3, 49.3 and 42.0 GB, with vision, built-in MTP and a refusal direction. |
-| Mistral 5 Flash IQ3_XXS | NemoChonk-Flash-422B-A24B-Preview at 3 bits on llama.cpp, with its projector and built-in MTP. Approximately 179 GB, for two 96 GB GPUs. No refusal direction is published for it. |
+| Mistral 5 Flash IQ3_XXS | NemoChonk-Flash-422B-A24B-Preview at 3 bits on llama.cpp, with its projector and built-in MTP. Approximately 179 GB, for two 96 GB GPUs. No refusal direction is published for it. The file names no sampling, so the host sets that of Mistral's card: temperature 1.0, top-p 1.0, min-p 0.005, top-k off. |
 | Qwen3.5 9B | Q4_K_M with its projector. |
 | Qwen3.5 4B and 2B | Q4_K_M with their projectors, for Look at images. |
 | Qwen3 Embedding 0.6B | Q8_0. |

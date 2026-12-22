@@ -132,9 +132,9 @@ after it reloads. Only available controls appear.
   **Off** to skip the test.
 - **MTP drafting** uses the model's own multi-token prediction layer.
   **Automatic** lets Maya choose for the GPUs in use. To force **On**,
-  set **Parallel** to **1**. On Mistral 5 Nano, **Automatic** keeps
-  drafting on while **Parallel** is blank or **1**. A higher value turns
-  drafting off.
+  set **Parallel** to **1**. On Mistral 5 Nano, **Automatic** drafts
+  while **Parallel** is blank or **1**, except on a single GPU under
+  60 GB. A higher **Parallel** turns drafting off.
 
 ### Change refusal ablation
 

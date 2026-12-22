@@ -449,6 +449,9 @@ Used by Lyrica Local (`GET /host/v1/models`).
     `min_p`, `repetition_penalty`). Only the values present; `null` when
     there are none. Lyrica shows them as the model's own and sends none of
     them.
+    A Mistral 5 GGUF that names none (Mistral 5 Flash) gets Mistral's card
+    values, which the host sets on llama.cpp: temperature 1.0, top-p 1.0,
+    min-p 0.005, top-k off.
   - A GGUF's companions are never models of their own: a vision projector
     (`mmproj` in its name) and an MTP draft (`mtp-…`, or anything in an
     `MTP` folder). A model finds them beside it or in its repository's

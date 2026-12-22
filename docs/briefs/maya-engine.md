@@ -63,9 +63,10 @@ Principle 1: a stronger local model on a host Lyrica already has.
   there is no pack. `tools/nemochonk_extract_tokenizer.py` writes its
   tokenizer and template. The config is the one `write_config_nemochonk`
   writes, with `--mmproj` for vision, `--ablate` for the direction and
-  `--drafting auto`. Two choices keep MTP on: `maya.py` turns drafting
-  off on one card under 60 GB and the host doesn't, and the host serves one
-  request at a time by default, because the engine drafts only then.
+  `--drafting auto`. Sampling, effort and Automatic drafting are Maya's
+  defaults (temperature 1.0, top-p 1.0, min-p 0.005, high; drafting off
+  on one card under 60 GB). The host serves one request at a time by
+  default, because the engine drafts only then.
 - **Safety review (2026-12-17, v1.2.21; the changes to v1.2.35 searched on
   2026-12-22 for new network use, telemetry and files written, not read in
   full):**

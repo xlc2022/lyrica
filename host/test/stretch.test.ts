@@ -115,6 +115,8 @@ describe("the KV cache of a hybrid model", () => {
     }));
     const [m] = scanTextModels(dir);
     expect(m).toMatchObject({ kvPerToken: 13 * (2 * 256 + 128), builtInMtp: true });
+    // Its file names no sampling: the card's, not llama.cpp's defaults.
+    expect(m!.presetSampling).toEqual({ temperature: 1, topP: 1, topK: 0, minP: 0.005 });
     expect(m!.mayaQuant).toBeUndefined();
   });
 });
