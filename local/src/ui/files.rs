@@ -458,9 +458,10 @@ fn rows(ui: &mut Ui, store: &Arc<Store>, v: &mut FilesView, list: &[Entry]) -> O
     let c = w::p(ui);
     let mut act = None;
     let row_h = 40.0;
+    // Before `show_rows`, which counts it into each row's place.
+    ui.spacing_mut().item_spacing.y = 0.0;
     ScrollArea::vertical().auto_shrink([false, false]).show_rows(ui, row_h, list.len(), |ui, range| {
         egui::Frame::new().inner_margin(egui::Margin::symmetric(16, 0)).show(ui, |ui| {
-            ui.spacing_mut().item_spacing.y = 0.0;
             for i in range {
                 let e = &list[i];
                 // Ids from the path: hover-only icons would shift positional ones, and an open menu with them.
@@ -639,7 +640,9 @@ pub fn grid(
     let width = ui.available_width() - 2.0 * inset;
     let per = ((width + gap) / (tile + gap)).floor().max(1.0) as usize;
     let rows = paths.len().div_ceil(per);
-    ScrollArea::vertical().auto_shrink([false, false]).show_rows(ui, tile + gap, rows, |ui, range| {
+    // Between rows too; `show_rows` counts it into each row's place.
+    ui.spacing_mut().item_spacing.y = gap;
+    ScrollArea::vertical().auto_shrink([false, false]).show_rows(ui, tile, rows, |ui, range| {
         ui.add_space(if inset > 0.0 { 12.0 } else { 4.0 });
         for row in range {
             ui.horizontal(|ui| {
