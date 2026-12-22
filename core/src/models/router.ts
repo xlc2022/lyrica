@@ -219,6 +219,7 @@ export class ModelRouter {
     const found = { source: "column" as const, profile: "Custom", ...listed, list: [...(need.first ?? []).map((offeringId) => ({ offeringId })), ...need.only ? [] : [...listed?.list ?? [], ...(need.after ?? []).map((offeringId) => ({ offeringId }))]] };
     const list = ctx.fallback === false ? found.list.slice(0, 1) : found.list;
     const ids = list.map((ref) => ref.offeringId);
+    const freeOnly = this.models.freeOnly(ctx.userId);
     let passed = false;
     for (const raw of ids) {
       const id = this.store.follow(raw), offering = id ? catalog.offerings.get(id) : undefined;
@@ -227,6 +228,7 @@ export class ModelRouter {
       if (!endpoint) continue;
       if (endpoint.id === afterEndpoint) { passed = true; continue; }
       if (!passed || isRestricted(ctx) && endpoint.kind !== "local") continue;
+      if (freeOnly && knownPaid(endpoint, offering)) continue;
       if (this.unfit(task, offering, endpoint, need) || this.away(endpoint, {}, offering)) continue;
       return { ref: { offeringId: offering.id }, endpoint, offering, label: labelOf(endpoint, offering),
         profile: found.profile, source: found.source, skipped: [], remaining: 0 };

@@ -1435,8 +1435,8 @@ anything is sent and continue down the list.
   endpoint ID) for the message marker.
 - `nextImageModel` reads the current task list without a probe. After the
   refused endpoint, it skips the other models of that endpoint, models that
-  are not applicable or not available, and cloud models in restricted
-  threads.
+  are not applicable or not available, cloud models in restricted
+  threads, and, with Free models only on, models that are known to cost money.
 - Resend and Try run the same image executor with a model override for one
   call. Saved task lists do not change.
 
