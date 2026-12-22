@@ -41,9 +41,14 @@ export function Downloads({ ctx, history = false, route }: { ctx: MCtx; history?
   const userId = ctx.user.id;
   const hosts = useMemo(() => managedHosts(ctx).map((h) => h.ep), [ctx]);
   const key = hosts.map((ep) => `${ep.id}:${ep.name}`).join(" ");
+  // Each host's last good answer: a read that fails keeps it, so what was running is still read again for.
+  const last = useRef(new Map<string, HostList>());
   const lists = useLoad(() => Promise.all(hosts.map(async (ep): Promise<HostList> => {
-    try { return { ep, ...await get<{ downloads: HostDownload[]; finishedTotal: number }>(`${u(userId, "hosts", ep.id, "downloads")}?preview=1`) }; }
-    catch (e) { return { ep, downloads: [], error: `${ep.name}: ${(e as Error).message}` }; }
+    try {
+      const list = { ep, ...await get<{ downloads: HostDownload[]; finishedTotal: number }>(`${u(userId, "hosts", ep.id, "downloads")}?preview=1`) };
+      last.current.set(ep.id, list);
+      return list;
+    } catch (e) { return { downloads: [], ...last.current.get(ep.id), ep, error: `${ep.name}: ${(e as Error).message}` }; }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   })), [userId, key]);
   const [run, busy, error] = useAction();
@@ -88,11 +93,12 @@ export function Downloads({ ctx, history = false, route }: { ctx: MCtx; history?
     await upload(userId, ep.id, file);
   });
   const clear = () => run(async () => {
-    await clearFinished(
-      (offset) => get<DownloadHistory>(`${u(userId, "models", "downloads", "history")}?limit=100&offset=${offset}`),
-      ({ endpointId, download }) => del(u(userId, "hosts", endpointId, "downloads", download.id)),
-    );
-    reload();
+    try {
+      await clearFinished(
+        (offset) => get<DownloadHistory>(`${u(userId, "models", "downloads", "history")}?limit=100&offset=${offset}`),
+        ({ endpointId, download }) => del(u(userId, "hosts", endpointId, "downloads", download.id)),
+      );
+    } finally { reload(); }
   });
   const finishedRow = (ep: Endpoint, d: HostDownload) => <Item key={`${ep.id}/${d.id}`} ep={ep} d={d} busy={busy} />;
 
@@ -302,15 +308,24 @@ export function useLookup(userId: string, hostId: string | undefined, source: Hu
   const [found, setFound] = useState<HubFiles>();
   const [problem, setProblem] = useState("");
   const [run, busy, error] = useAction();
+  // Counts up with each look and each change of what to look up: an answer to an earlier one is dropped.
+  const latest = useRef(0);
   // Another host or hub, or another name, needs a look of its own.
-  useEffect(() => { setFound(undefined); setProblem(""); }, [hostId, source]);
-  const type = useCallback((text: string) => { setRepo(text); setFound(undefined); setProblem(""); }, []);
+  const clear = useCallback(() => { latest.current++; setFound(undefined); setProblem(""); }, []);
+  useEffect(clear, [clear, hostId, source]);
+  const type = useCallback((text: string) => { setRepo(text); clear(); }, [clear]);
   const lookUp = () => {
     const name = source === "civitai" ? civitaiModel(repo) : repoName(repo);
     if (!name) { setProblem(source === "civitai" ? "Not a Civitai model. Takes a model number or its page's link." : "Not a repository. Takes owner/name or the page's link."); return; }
     setProblem("");
     if (!hostId || source === "url") return;
-    void run(async () => setFound(await get<HubFiles>(`${u(userId, "hosts", hostId, "hub", "files")}?${new URLSearchParams({ source, repo: name })}`)));
+    const mine = ++latest.current;
+    void run(async () => {
+      try {
+        const files = await get<HubFiles>(`${u(userId, "hosts", hostId, "hub", "files")}?${new URLSearchParams({ source, repo: name })}`);
+        if (mine === latest.current) setFound(files);
+      } catch (e) { if (mine === latest.current) throw e; }
+    });
   };
   return { repo, type, found, lookUp, busy, error: problem || error };
 }
@@ -670,7 +685,7 @@ export function DownloadText({ ctx }: { ctx: MCtx }) {
           <FolderField status={host.status!} value={folder} onChange={setFolder} />
           <div className="seg" role="group" aria-label="Source">
             {(["starters", "huggingface", "modelscope", "url", "upload"] as const).map((s) => (
-              <button key={s} type="button" aria-pressed={source === s} onClick={() => { setSource(s); setProblem(""); }}>{s === "starters" ? "Starters" : s === "url" ? "Link" : s === "upload" ? "Upload" : HUB_WORD[s]}</button>
+              <button key={s} type="button" aria-pressed={source === s} onClick={() => { if (s !== source) setToken(""); setSource(s); setProblem(""); }}>{s === "starters" ? "Starters" : s === "url" ? "Link" : s === "upload" ? "Upload" : HUB_WORD[s]}</button>
             ))}
           </div>
           {source === "starters" ? <>

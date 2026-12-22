@@ -153,11 +153,7 @@ export function Conversation({ ctx, pool, base, threadId, subagent, thread, rewi
 function QueuedRow({ base, i, q, who, busy, onError }: { base: string; i: number; q: Queued; who: string; busy: boolean; onError: (message: string) => void }) {
   // The text as it was when editing began, for the editor to open on.
   const [editing, setEditing] = useState<string | undefined>();
-  const save = (text: string) => {
-    if (editing === undefined) return;
-    setEditing(undefined);
-    put(`${base}/queue/${i}`, { text, id: q.id }).catch((err: Error) => onError(err.message));
-  };
+  const save = (text: string) => put(`${base}/queue/${i}`, { text, id: q.id }).then(() => setEditing(undefined), (err: Error) => onError(err.message));
   return (
     <div className="msg user queued">
       <div className="who">
@@ -503,9 +499,9 @@ function LiveMessage({ item, env, you, streaming, shown, images, sources }: { it
 
 /** A message in the person's place; `fromAgent` when the agent wrote it (a subagent's task), so the threads it mentions show by title. Its paths are links. */
 function UserMessage({ text, you, n, at, rewinder, env, fromAgent, reactions }: { text: string; you: string; n?: number; at?: string; rewinder?: Rewinder; env: Pick<Env, "userId" | "pool" | "threadId" | "large">; fromAgent?: boolean; reactions?: Reaction[] }) {
-  const [editing, setEditing] = useState(false);
   const files = useFileLinks(env.userId, env.pool, env.threadId);
   const menu = rewinder && n !== undefined;
+  const editing = menu ? rewinder.edits.get(n) : undefined;
   return (
     <div className="msg user" id={n !== undefined ? `m-${n}` : undefined}>
       <div className="who sent">
@@ -515,12 +511,12 @@ function UserMessage({ text, you, n, at, rewinder, env, fromAgent, reactions }: 
         </span>
         {menu && rewinder.pinned.has(n) && <span className="badge pin-badge">pinned</span>}
       </div>
-      {editing && menu
-        ? <EditBox text={text} onCancel={() => setEditing(false)} onSend={(t) => { setEditing(false); rewinder.rewind(n, { action: "edit", text: t }, n); }} />
+      {menu && editing !== undefined
+        ? <EditBox text={editing} onCancel={() => rewinder.edit(n)} onSend={(t) => { rewinder.edit(n, t); return rewinder.rewind(n, { action: "edit", text: t }, n); }} />
         : fromAgent ? <div className="body prose"><AgentProse text={text} env={env} /></div> : <div className="body"><PathText text={text} files={files} large={(p) => env.large(p, files)} /></div>}
       {n !== undefined && <ReactionChips n={n} reactions={reactions} reactor={rewinder} agent={agentName()} />}
-      {menu && !editing && (
-        <MessageActions n={n} role="user" rewinder={rewinder} text={text} onEdit={() => setEditing(true)}
+      {menu && editing === undefined && (
+        <MessageActions n={n} role="user" rewinder={rewinder} text={text} onEdit={() => rewinder.edit(n, text)}
           react={<ReactButton n={n} reactions={reactions} reactor={rewinder} />} />
       )}
     </div>

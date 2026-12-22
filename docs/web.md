@@ -135,11 +135,12 @@ or `…/panel/t/<pool>/<project-thread>/threads`. A project's threads list is
   **Pin** or **Unpin** (P, top-level threads; a toast says "Pinned to the
   top" or "Unpinned", the shell's one, gone after 4 s), **Make project…** (K, a
   top-level thread; confirms in a dialog, since there is no way back),
-  **Continue as project** (C, keeps the source), **Detach…** (T, a row
+  **Continue as project** (C, keeps the source; not on a thread that isn't
+  logged in memory), **Detach…** (T, a row
   with a parent that is neither a subagent's nor a project's thread;
   confirms in a dialog, then `POST …/detach`; a refusal such as a working
-  thread shows in the menu, success says "Now a thread of its own" in the
-  toast), and **Move to project**
+  thread shows in the dialog, as for the menu's other dialogs, success says
+  "Now a thread of its own" in the toast), and **Move to project**
   (top-level, non-project, non-subagent threads only): pinned then up to ten recent
   visible projects of the same pool, local-only destinations only for
   local-only work; omitted when none qualify. It reuses the hover flyout
@@ -228,9 +229,11 @@ or `…/panel/t/<pool>/<project-thread>/threads`. A project's threads list is
   It opens `ChangesView`, a `dialog` like the file viewer: `…/changes/commit`
   for one commit's files, and `…/changes/files` once for the two sides of the
   first forty open files (a file folded past them reads alone when opened),
+  read again, except for one commit's, each time the badge's changes are, with
+  the old lines shown until the new ones come,
   which `diff.ts` compares in the browser (Myers over the lines, the middle
   shown as replaced past 2,000 edits; a change's line pairs get `wordDiff`'s
-  marks; unchanged stretches fold past three lines of context and open twenty
+  marks, changed spacing included; unchanged stretches fold past three lines of context and open twenty
   at a time). **Unified | Side by side** is kept in `localStorage`
   (`lyrica.changes.view`); below 1180 px it is unified. Nothing of it is
   stored or logged: the texts come to this browser and go nowhere else.
@@ -280,14 +283,15 @@ or `…/panel/t/<pool>/<project-thread>/threads`. A project's threads list is
   project settings page (one crumb deeper in the panel). The
   `child` stream event, and a child's update or wait notice, reload the
   overview (`GET …/overview`) and the thread list, so cards and state words
-  follow. A reload that is still on its way never hides an answer that
+  follow; the panel's threads list reloads with the user stream's `changed`. A reload that is still on its way never hides an answer that
   already came back: `useLoad` shows each answer newer than the one shown
   (`answers.ts`). A resolved project thread
   has a **Reopen** link where its message box was.
 - **The panel** (`Shell.tsx`, docs/ux.md §6): from 1180 px up, a link in a
   conversation to a thread or a project's settings (a thread card or its
   **View thread**, a mention, the Threads fact, the header's Project button) opens it in a third column
-  instead of navigating, and the address gains `/panel/<its path>`; so do
+  instead of navigating, and the address gains `/panel/<its path>` (a file's
+  link pressed again, its address unchanged, opens the file again: `OPEN_FILE_EVENT`); so do
   **Open beside** (B) in a child row's sidebar menu and Shift+click or
   Shift+Enter on such a row (`showInPanel`, with the breadcrumb starting
   there). With the open thread the row's parent (`ThreadLink`'s
@@ -826,7 +830,8 @@ or `…/panel/t/<pool>/<project-thread>/threads`. A project's threads list is
   ends. Under the table: the
   lineage line. A copy's
     **Settings** opens a drawer: **Sampling** (`GET|PUT …/settings`; **Yours**
-  | **Everyone's** for an administrator on a shared endpoint; a row per key
+  | **Everyone's** for an administrator on a shared endpoint, read from
+  `shared`, so a value of their own doesn't hide it; a row per key
   with its source word; an empty field's placeholder is what applies instead:
   the shared value ("shared"), else the model's own (`defaults`, "model's"),
   else for Maximum reply length the cap; a dropped key
@@ -860,7 +865,8 @@ or `…/panel/t/<pool>/<project-thread>/threads`. A project's threads list is
   (`MissingCompanions`: for a model with an `origin` that lacks a projector
   or MTP file, `GET …/hosts/:id/hub/files` for its repository, the missing
   companions with the one the host would pair first, and **Download**,
-  `POST …/hosts/:id/downloads`), Throughput and Template (a custom
+  `POST …/hosts/:id/downloads`; the drawer stays open with its edits),
+  Throughput and Template (a custom
   file read in the browser). Maya models use the same **Context length**
   field as other engines. Clearing it restores automatic sizing on the
   next load (256K to 1M on the starters). Maya also offers Placement,
@@ -991,7 +997,8 @@ or `…/panel/t/<pool>/<project-thread>/threads`. A project's threads list is
   …/hosts/:id/downloads?preview=1`; a shared host's need an administrator),
   active downloads and the 20 newest finished entries per host, read again 2 s
   after each answer while
-  anything runs; that count is the Downloads link's, which elsewhere in the
+  anything runs (a host that can't be read shows why and keeps its last
+  list); that count is the Downloads link's, which elsewhere in the
   area is the hosts' own `downloads.active`. A running download has its
   bar and **Cancel** (`DELETE …/downloads/:id`); with a size and two or more
   answers at rising bytes, `speeds` gives its smoothed speed and `secondsLeft`
@@ -1002,7 +1009,8 @@ or `…/panel/t/<pool>/<project-thread>/threads`. A project's threads list is
   second answer, without a size, while paused, when nothing remains or when
   the displayed speed is 0 MB/s (below 0.5 MB/s, which rounds to that). A
   finished one has its ending; **Clear finished**
-  collects finished IDs in one walk over the pages, then deletes each once. **History** shows the 20
+  collects finished IDs in one walk over the pages, then deletes each once,
+  past any that fails. **History** shows the 20
   newest finished downloads, with **Show all** beside its eyebrow while there
   are more, opening
   `…/models/downloads/history`: server-side search and numbered pages,
@@ -1141,7 +1149,8 @@ or `…/panel/t/<pool>/<project-thread>/threads`. A project's threads list is
   (Name, Kind, Host, Account, Pool; a GitHub account's Pool is the fact
   General, with the reason as its tooltip), with Replace token, Use anyway
   (a private account whose token is held back because its host went Off
-  network, its state `offNetwork`) and Remove behind ⋯; Remove names what
+  network, its state `offNetwork`) and Remove behind ⋯; Replace token is off
+  while other edits aren't saved, and locks the other fields; Remove names what
   leaves in its dialog (**Keep** / **Remove**). **Add account** opens the
   same drawer with a Token field; Add account checks the token against the
   host as it saves (`POST …/git-accounts`), and a
@@ -1152,7 +1161,7 @@ or `…/panel/t/<pool>/<project-thread>/threads`. A project's threads list is
   state (Online, Token rejected, Unreachable with how long, Off network).
   A row opens the drawer (Name, URL or Command, Pool, Calls per day and
   Calls per minute, empty for no limit), with Replace token (a URL) or Replace
-  environment (a command), Use anyway (as for a Git account) and Remove behind ⋯; Remove says it
+  environment (a command) and Use anyway, both as for a Git account, and Remove behind ⋯; Remove says it
   leaves every project and thread at once (**Keep** / **Remove**). **Add
   server** opens the same drawer with an optional Token field for a URL,
   or an Environment textarea (`KEY=value` lines) once a command is typed,
@@ -1654,12 +1663,12 @@ local/cloud chip and preset, then each model host's state as a dot and word.
   changed, so two sent in quick succession arrive in the order sent.
 - A message sent during a turn waits as a follow-up and shows as waiting.
   Stop aborts the turn; `lyricad` drops the waiting follow-ups, so their text
-  goes back into the composer. While a turn runs, a waiting message has **Steer now** in its header.
+  goes back into the composer, above anything typed there, as a failed send's does. While a turn runs, a waiting message has **Steer now** in its header.
   That sends it into the turn after the current
   step; the `queue` event marked `steered` takes it out of the waiting list
   without showing it as sent, until `received` shows where it landed. A
   waiting one has **Edit** too: the editor a stored message's Edit opens, in
-  the row's place; its save keeps the message where it waits and how it goes
+  the row's place, open until its save is taken; its save keeps the message where it waits and how it goes
   (`PUT …/queue/:i`, carrying the message's id, so an identical text that
   took its place is never edited instead), the `queue` event carries the new
   list, and a refused save (it already went, or the queue moved) shows its
@@ -1671,7 +1680,10 @@ local/cloud chip and preset, then each model host's state as a dot and word.
   another thread or a look never waits there: it shows where it reached the
   turn (`received`).
 - `src/live.ts` turns stream events into the in-progress turn. When a turn
-  ends, the stored messages are reloaded and the live copy is dropped. A sent
+  ends, the stored messages are reloaded and the live copy is dropped. The
+  reload takes the newest page and pages back until it meets the last message
+  shown, so a long turn leaves no gap, and a shown message that range no
+  longer holds goes (removed on another device while this view was away). A sent
   user message already in the stored page is shown only there, even before
   turn end or if the send response arrives after the reload. Copies match by
   text in send order, using the last stored message number before sending
@@ -1750,7 +1762,8 @@ local/cloud chip and preset, then each model host's state as a dot and word.
   appears on hover or focus (`.msg-actions`), on touch it is always shown
   with 44 px buttons. Removing turns hides them at
   once and waits five seconds with an Undo toast before the request goes
-  (leaving the thread sends it at once): Delete, and Regenerate or Edit
+  (leaving the thread sends it at once, and sending a message sends it first;
+  if it is refused, the message stays in the box): Delete, and Regenerate or Edit
   before the last turn. On the last turn, Regenerate and Edit go at once.
   Turns that did things are confirmed first: the rewind is previewed, and if
   it would undo files or branches, list commands, reach child threads, or
@@ -1760,7 +1773,8 @@ local/cloud chip and preset, then each model host's state as a dot and word.
   "Delete thread <title>" or "Take back what <name> told <title>"; a rewind
   that changed any reloads the thread list and a project's Threads), kept files with a badge saying why, and the
   commands behind "N commands ▾"; Remove goes on with what's ticked, Cancel
-  leaves everything. A `rewound`
+  leaves everything. An edit's text is kept until lyricad takes it
+  (`Rewinder.edits`): after Cancel, Undo or a refusal its box is open with it. A `rewound`
   event drops the removed messages from every open view; when it carries
   `resend`, the live copy of the message sent again is given `afterN` from
   the rewind point (`stream.ts`), so the stored copy replaces it instead of
@@ -1932,7 +1946,7 @@ local/cloud chip and preset, then each model host's state as a dot and word.
   settings refresh that a change overtakes is dropped. A `settings` event (an approved plan)
   refreshes them. The unsent text is kept on lyricad as the thread's draft
   (`…/draft`), encrypted with the thread's store: loaded when the thread
-  opens (only into an empty box), saved a second after typing stops, on blur
+  opens (not over what was typed by then; an attached file's path goes under it), saved a second after typing stops, on blur
   and on leaving, and cleared by a send; nothing is kept in the browser. A
   draft over 64 KiB shows "The draft is too long to keep." in the error line.
   The + menu's Images switch has the tooltip "Image creation and editing in
@@ -1944,7 +1958,8 @@ local/cloud chip and preset, then each model host's state as a dot and word.
   the icon in mono. Pressing it again, or Enter in the box, stops and sends
   the clip as WAV to `…/transcribe`; the icon pulses in muted meanwhile, and
   the text goes in at the caret. Escape throws the clip away, and so does
-  leaving the thread. A clip stops itself at ten minutes and is cut there
+  leaving the thread, also while the browser still asks for the microphone;
+  a second press meanwhile does nothing. A clip stops itself at ten minutes and is cut there
   before it is sent, so a late timer can't make lyricad refuse it whole.
   Where the browser won't connect the microphone to a 16 kHz context
   (Firefox), the recorder uses the device's rate and resamples. The browser's own

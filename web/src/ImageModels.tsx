@@ -1207,7 +1207,7 @@ export function DownloadImage({ ctx }: { ctx: MCtx }) {
           <HostField hosts={hosts} value={host.ep.id} onChange={setHostId} />
           {source !== "scan" && source !== "workflow" && <FolderField status={host.status!} value={folder} onChange={setFolder} />}
           <div className="seg" role="group" aria-label="Source">
-            {SOURCES.map(([s, label]) => <button key={s} type="button" aria-pressed={source === s} onClick={() => { setSource(s); setProblem(""); }}>{label}</button>)}
+            {SOURCES.map(([s, label]) => <button key={s} type="button" aria-pressed={source === s} onClick={() => { if (s !== source) setToken(""); setSource(s); setProblem(""); }}>{label}</button>)}
           </div>
           {(source === "huggingface" || source === "civitai") && <>
             <RepoField look={look} label={source === "civitai" ? "Model" : undefined} placeholder={source === "civitai" ? "2731465, or the model page's link" : "Comfy-Org/Qwen-Image_ComfyUI, or the page's link"} />

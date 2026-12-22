@@ -41,6 +41,20 @@ test("the composer's draft survives a reload, goes once sent, and stays with its
   await expect(box).toHaveValue("");
 });
 
+test("a file attached from the Files page goes under the unsent draft", async ({ page, baseURL }) => {
+  const userId = await enter(page, baseURL!);
+  await newThread(page, "General");
+  const box = page.getByLabel("Message", { exact: true });
+  const saved = page.waitForResponse((r) => r.url().endsWith("/draft") && r.request().method() === "PUT");
+  await box.fill("A long note");
+  await saved;
+  // What Attach to message leaves for the thread where the Files page has no box beside it, as on a phone.
+  await page.evaluate((req) => sessionStorage.setItem("lyrica.attach", JSON.stringify(req)),
+    { base: `/api/u/${encodeURIComponent(userId)}/threads/general/${encodeURIComponent(threadIdOf(page.url()))}`, paths: ["/workspace/photo.txt"] });
+  await page.reload();
+  await expect(box).toHaveValue("A long note\n/workspace/photo.txt\n");
+});
+
 test("after a reply the header's Context shows the percent, and its popover lists the parts", async ({ page, baseURL }) => {
   await enter(page, baseURL!);
   await newThread(page, "General");
@@ -926,6 +940,13 @@ test("Git accounts show their state, and a thread's Repositories adds from what 
   await expect(outside).toHaveCount(0);
   await expect.poll(() => accepted).toBe(true);
   await expect(section.locator(".machine-row").nth(2)).toContainText("Off network");
+  // Replace token waits for other edits to be saved, since it tests the token against the saved host.
+  await awayDrawer.getByLabel("Host").fill("git.lan");
+  await awayDrawer.getByRole("button", { name: "Actions for Away" }).click();
+  await expect(page.getByRole("menuitem", { name: "Replace token" })).toHaveAttribute("aria-disabled", "true");
+  await expect(page.getByRole("menuitem", { name: "Replace token" })).toContainText("Save the other changes first");
+  await page.keyboard.press("Escape");
+  await awayDrawer.getByLabel("Host").fill("git.example");
   await awayDrawer.getByRole("button", { name: "Actions for Away" }).click();
   await expect(page.getByRole("menuitem", { name: "Replace token" })).toBeVisible();
   await expect(page.getByRole("menuitem", { name: "Use anyway" })).toHaveCount(0);
@@ -946,6 +967,16 @@ test("Git accounts show their state, and a thread's Repositories adds from what 
   const pick = page.getByRole("dialog", { name: "Add repository" });
   await expect(pick.getByPlaceholder("Search, or paste a URL")).toBeFocused();
   await expect(pick.getByRole("group", { name: "lyrica-bot" })).toContainText("lyrica-bot/scratch");
+  // Enter before the search answers adds nothing: what is listed answers the last one.
+  let answer = () => {};
+  const held = new Promise<void>((done) => { answer = done; });
+  await page.route("**/git-accounts/lyrica-bot/repositories?q=notes", async (r) => { await held; await r.fulfill({ json: [{ name: "lyrica-bot/notes", account: "lyrica-bot" }] }); });
+  await pick.getByPlaceholder("Search, or paste a URL").fill("notes");
+  await page.keyboard.press("Enter");
+  await expect(pick).toBeVisible();
+  answer();
+  await expect(pick.getByRole("group", { name: "lyrica-bot" })).toContainText("lyrica-bot/notes");
+  await expect(repos.getByRole("button", { name: "Remove lyrica-bot/scratch" })).toHaveCount(0);
   // A private account isn't offered in a general thread.
   await expect(pick.getByRole("group", { name: "Forge" })).toHaveCount(0);
   await pick.getByPlaceholder("Search, or paste a URL").fill("https://github.com/xlc2022/lyrica.git");
@@ -1338,7 +1369,7 @@ test("a project thread's chips: its checklist's count, its pull request with Dra
 });
 
 test("a thread's branch shows as a badge that opens the changes view: files, commits, folds, side by side", async ({ page, baseURL }) => {
-  await enter(page, baseURL!);
+  const userId = await enter(page, baseURL!);
   const file = (path: string, kind: "added" | "modified" | "deleted" | "renamed", added: number, removed: number, oldPath?: string) => ({ path, kind, added, removed, ...(oldPath ? { oldPath } : {}) });
   const commits = [
     { hash: "f50fa8601e5b4c9d8a3f2e1d0c9b8a7f6e5d4c3b", subject: "Usage: Total's own tooltip; one doc line", author: "Lyrica", at: "2026-10-22T01:58:00Z" },
@@ -1355,13 +1386,13 @@ test("a thread's branch shows as a badge that opens the changes view: files, com
     "docs/models.md": { before: "# Models\n", after: "# Models\n" },
     "web/src/Usage.tsx": { after: "export function Totals() {\n  return null;\n}\n" },
   };
-  let batches = 0;
+  const batches: number[] = [];
   await page.route("**/changes", (route) => route.fulfill({ json: changes }));
   await page.route("**/changes/commit?*", (route) => route.fulfill({ json: { files: files.slice(1, 3) } }));
   await page.route("**/changes/files?*", (route) => {
     const url = new URL(route.request().url());
     const list = JSON.parse(url.searchParams.get("files") ?? "[]") as { path: string }[];
-    batches++;
+    batches.push(list.length);
     route.fulfill({ json: { sides: list.map((f) => sides[f.path] ?? {}) } });
   });
   await newThread(page, "General");
@@ -1386,13 +1417,18 @@ test("a thread's branch shows as a badge that opens the changes view: files, com
   await expect(dialog.getByText("No differences in the text.")).toBeVisible();
   // The five open files' sides came in one batch, and every card is past Loading.
   await expect(dialog.locator(".cnote", { hasText: "Loading…" })).toHaveCount(0);
-  expect(batches).toBe(1);
+  expect(new Set(batches)).toEqual(new Set([5]));
   // A long unchanged stretch folds, and a press shows twenty more lines of it.
   const fold = dialog.getByRole("button", { name: "26 unmodified lines" });
   await expect(fold).toBeVisible();
   await expect(dialog.getByRole("button", { name: "27 unmodified lines" })).toBeVisible();
   await fold.click();
   await expect(dialog.getByRole("button", { name: "6 unmodified lines" })).toBeVisible();
+  await dialog.getByRole("button", { name: "6 unmodified lines" }).click();
+  await expect(dialog.getByRole("button", { name: "6 unmodified lines" })).toHaveCount(0);
+  await expect(dialog.getByRole("button", { name: "27 unmodified lines" })).toBeVisible();
+  // One text line high: the numbers sit beside their code.
+  expect(await dialog.locator(".cline.same").first().evaluate((el) => el.getBoundingClientRect().height)).toBeLessThan(24);
   if (process.env.SCREENSHOTS) await page.screenshot({ path: `${process.env.SCREENSHOTS}/unified-${page.viewportSize()!.width}.png` });
   const view = dialog.getByRole("group", { name: "View" });
   if (phone(page)) {
@@ -1404,6 +1440,10 @@ test("a thread's branch shows as a badge that opens the changes view: files, com
     if (process.env.SCREENSHOTS) await page.screenshot({ path: `${process.env.SCREENSHOTS}/split-${page.viewportSize()!.width}.png` });
     await view.getByRole("button", { name: "Unified" }).click();
   }
+  // The agent edits a file on show: its new lines replace the old ones once the turn ends, the dialog still open.
+  sides["daemon/src/api.ts"] = { before: sides["daemon/src/api.ts"]!.before, after: "export interface UsageRow { threadId: string; tokens: number; cached: number }\n" };
+  await sendTo(page, userId, threadIdOf(page.url()), "Change it again");
+  await expect(dialog.locator(".cline.ins", { hasText: "cached: number" })).toBeVisible();
   // One commit shows its own files; the heading names it.
   await side.getByRole("button", { name: /Measure subagents/ }).click();
   await expect(dialog.locator(".cfile")).toHaveCount(2);

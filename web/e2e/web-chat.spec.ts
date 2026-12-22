@@ -342,6 +342,59 @@ test("a message waiting behind the agent's turn has Steer now while the agent wo
   await expect(page.getByRole("button", { name: "Steer now" })).toHaveCount(0);
 });
 
+test("Stop puts the waiting message back in the box without sending it, each time", async ({ page, baseURL }) => {
+  await enter(page, baseURL!);
+  await newThread(page, "General");
+  const box = page.getByLabel("Message", { exact: true });
+  const stop = page.getByRole("button", { name: "Stop", exact: true });
+  for (const n of [1, 2]) {
+    await send(page, `think slowly: ${n}`);
+    await expect(stop).toBeVisible();
+    await send(page, "keep this");
+    await expect(page.locator(".msg.user.queued")).toContainText("keep this");
+    await stop.click();
+    await expect(box).toHaveValue("keep this");
+    await expect(page.getByRole("button", { name: "Edit", exact: true })).toHaveCount(n);
+    await expect(box).toHaveValue("keep this");
+    await expect(page.locator(".msg.user", { hasText: "keep this" })).toHaveCount(0);
+    await box.fill("");
+  }
+});
+
+test("a send that fails comes back above what was typed meanwhile", async ({ page, baseURL }) => {
+  await enter(page, baseURL!);
+  await newThread(page, "General");
+  let fail = () => {};
+  const held = new Promise<void>((r) => { fail = r; });
+  await page.route("**/messages", async (route) => { if (route.request().method() !== "POST") return route.fallback(); await held; await route.abort(); });
+  await send(page, "message one");
+  const box = page.getByLabel("Message", { exact: true });
+  await expect(box).toHaveValue("");
+  await box.fill("typed meanwhile");
+  fail();
+  await expect(box).toHaveValue("message one\n\ntyped meanwhile");
+});
+
+test("the microphone stops when the thread is left before the browser allows it", async ({ page, baseURL }) => {
+  await enter(page, baseURL!);
+  await newThread(page, "General");
+  await page.evaluate(() => {
+    const real = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);
+    const w = window as unknown as { allow: () => void; asked: number; track?: MediaStreamTrack };
+    w.asked = 0;
+    const allowed = new Promise<void>((r) => { w.allow = r; });
+    navigator.mediaDevices.getUserMedia = async (c) => { w.asked++; await allowed; const s = await real(c); w.track = s.getTracks()[0]; return s; };
+  });
+  const mic = page.getByRole("button", { name: "Dictate" });
+  await mic.click();
+  await mic.click();
+  expect(await page.evaluate(() => (window as unknown as { asked: number }).asked)).toBe(1);
+  await page.evaluate(() => { location.hash = location.hash.replace(/\/t\/.*/, ""); });
+  await expect(mic).toBeVisible(); // the home box's own
+  await page.evaluate(() => (window as unknown as { allow: () => void }).allow());
+  await expect.poll(() => page.evaluate(() => (window as unknown as { track?: MediaStreamTrack }).track?.readyState)).toBe("ended");
+});
+
 test("a message waiting behind the agent's turn can be edited where it waits", async ({ page, baseURL }) => {
   const userId = await enter(page, baseURL!);
   await newThread(page, "General");

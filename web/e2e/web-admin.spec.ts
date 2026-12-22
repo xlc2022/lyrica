@@ -422,6 +422,10 @@ test("project welcome and fold in", async ({ page, baseURL }) => {
   await expect(continuation).toHaveAttribute("title", "Starts a new project from this thread; the thread stays.");
   await page.keyboard.press("c");
   await expect(page.getByRole("dialog").getByRole("heading", { name: "Start a project from Recent planting?" })).toBeVisible();
+  // A refusal shows in the dialog.
+  await page.route("**/continue-as-project", (r) => r.fulfill({ status: 503, json: { error: "restarting soon" } }), { times: 1 });
+  await page.getByRole("dialog").getByRole("button", { name: "Continue as project", exact: true }).click();
+  await expect(page.getByRole("dialog").getByRole("alert")).toContainText(/restarting soon/i);
   await page.getByRole("dialog").getByRole("button", { name: "Continue as project", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Project settings", exact: true })).toBeVisible();
   expect((await api("GET", `${u}/threads/general/${encodeURIComponent(source.id)}`)).project).toBeFalsy();

@@ -429,6 +429,8 @@ export interface OfferingSettings {
   values: AnswerSettings;
   /** shared: the shared model's value; yours: your own, which wins for you only. Anything absent is the server's default. */
   sources: Partial<Record<keyof AnswerSettings, "shared" | "yours">>;
+  /** A shared model's values for everyone, those your own win over included. Absent on your own model. */
+  shared?: AnswerSettings;
   /** Saved values this endpoint's API doesn't take (OpenAI's has no top-k, for one), so they aren't sent. */
   dropped: (keyof AnswerSettings)[];
   /** The sampling the model reports as its own (a host's file, OpenRouter), which applies where nothing is set. */

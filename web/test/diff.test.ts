@@ -9,9 +9,15 @@ describe("line differences", () => {
       ["same", "one"], ["del", "two"], ["ins", "two changed"], ["same", "three"], ["del", "four"], ["ins", "five"], ["ins", "six"],
     ]);
     expect(lines[1]).toMatchObject({ a: 2 });
-    expect(lines[2]).toMatchObject({ b: 2, ops: [{ kind: "same", text: "two " }, { kind: "ins", text: "changed" }] });
+    expect(lines[2]).toMatchObject({ b: 2, ops: [{ kind: "same", text: "two" }, { kind: "ins", text: " changed" }] });
     // A wholly different line is left plain.
     expect(lines[5]).not.toHaveProperty("ops");
+  });
+
+  it("shows each side's own indentation when only that changed, with the difference marked", () => {
+    const [del, ins] = lineDiff("  return x;\n", "    return x;\n");
+    expect(del).toMatchObject({ kind: "del", ops: [{ kind: "del", text: "  " }, { kind: "same", text: "return x;" }] });
+    expect(ins).toMatchObject({ kind: "ins", ops: [{ kind: "ins", text: "    " }, { kind: "same", text: "return x;" }] });
   });
 
   it("shows a new file as all added, a deleted one as all removed, and an empty change as nothing", () => {
@@ -25,10 +31,10 @@ describe("line differences", () => {
     const after = before.replace("line 30", "line 30 changed");
     const lines = lineDiff(before, after);
     expect(blocks(lines, new Map())).toEqual([
-      { kind: "fold", from: 0, to: 26 }, { kind: "lines", from: 26, to: 34 }, { kind: "fold", from: 34, to: 61 },
+      { kind: "fold", start: 0, from: 0, to: 26 }, { kind: "lines", from: 26, to: 34 }, { kind: "fold", start: 34, from: 34, to: 61 },
     ]);
     expect(blocks(lines, new Map([[0, 20]]))).toEqual([
-      { kind: "lines", from: 0, to: 20 }, { kind: "fold", from: 20, to: 26 }, { kind: "lines", from: 26, to: 34 }, { kind: "fold", from: 34, to: 61 },
+      { kind: "lines", from: 0, to: 20 }, { kind: "fold", start: 0, from: 20, to: 26 }, { kind: "lines", from: 26, to: 34 }, { kind: "fold", start: 34, from: 34, to: 61 },
     ]);
     expect(blocks(lines, new Map([[0, 40], [34, 40]]))).toEqual([{ kind: "lines", from: 0, to: 61 }]);
   });

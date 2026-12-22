@@ -7,7 +7,7 @@ import { Icon } from "./icons.tsx";
 import { agentName } from "./name.ts";
 import { isChatModel, matchesModel } from "./ModelLabel.tsx";
 import { useMentionText } from "./mentions.ts";
-import { useDismiss, useInView } from "./ui.tsx";
+import { useAction, useDismiss, useInView } from "./ui.tsx";
 import { modelName } from "./ModelLabel.tsx";
 import SHARED_UI from "./shared.json";
 
@@ -23,8 +23,15 @@ export interface Rewinder {
   /** Puts the user's reaction `emoji` on message `n`, or takes it off. */
   react(n: number, emoji: string, on: boolean): void;
   branch(n: number): void;
-  /** Removes from message `n` (and sends again, for regenerate and edit). Messages from `hide` on are hidden meanwhile. */
-  rewind(n: number, req: RewindRequest, hide: number): void;
+  /** The user's messages open in the editor, each with its text. */
+  edits: ReadonlyMap<number, string>;
+  /** Opens message `n` in the editor with `text`, or closes it. */
+  edit(n: number, text?: string): void;
+  /**
+   * Removes from message `n` (and sends again, for regenerate and edit). Messages from `hide` on are hidden meanwhile.
+   * Settles once it is done or refused, or waits on the user: a confirmation, or Undo.
+   */
+  rewind(n: number, req: RewindRequest, hide: number): Promise<void>;
   /** In a project chat: starts a thread of the project from message `n`, with its text as the task. */
   startThread?(n: number): void;
 }
@@ -45,7 +52,7 @@ export function MessageActions({ n, role, rewinder, text, model, onEdit, readAlo
       <CopyIconButton text={text} />
       {role === "assistant" && (
         <button type="button" className="icon-btn quiet" aria-label={SHARED_UI.messages.regenerate} title={SHARED_UI.messages.regenerate} disabled={busy}
-          onClick={() => rewinder.rewind(n, { action: "regenerate" }, n)}><Icon name="refresh" /></button>
+          onClick={() => void rewinder.rewind(n, { action: "regenerate" }, n)}><Icon name="refresh" /></button>
       )}
       {role === "user" && onEdit && <button type="button" className="icon-btn quiet" aria-label={SHARED_UI.messages.edit} title={SHARED_UI.messages.edit} disabled={busy} onClick={onEdit}><Icon name="edit" /></button>}
       <button type="button" className="icon-btn quiet" aria-label="Branch" title="Branch" onClick={() => rewinder.branch(n)}><Icon name="branch" /></button>
@@ -99,7 +106,7 @@ export function MessageMenu({ n, role, rewinder, model, branch }: {
   }, [open, models, q]);
   useDismiss(ref, open, close);
   const { busy, lastTurn } = rewinder;
-  const act = (fn: () => void) => () => { close(); fn(); };
+  const act = (fn: () => unknown) => () => { close(); fn(); };
   const regenerate = (model: ModelRef) => rewinder.rewind(n, { action: "regenerate", model }, n);
   const inLastTurn = lastTurn !== undefined && n >= lastTurn;
   // Regenerate with…: the chat models, the reply's own model first, then the rest in the thread's order; the search narrows both.
@@ -149,14 +156,15 @@ export function MessageMenu({ n, role, rewinder, model, branch }: {
   );
 }
 
-/** Editing one of the user's messages in place: the edited text is sent, and what followed is replaced. */
-export function EditBox({ text, onSend, onCancel }: { text: string; onSend: (text: string) => void; onCancel: () => void }) {
+/** Editing one of the user's messages in place: the edited text is sent, and what followed is replaced. The box stays, with its text, until its owner closes it. */
+export function EditBox({ text, onSend, onCancel }: { text: string; onSend: (text: string) => Promise<unknown>; onCancel: () => void }) {
   const [value, setValue] = useState(text);
+  const [run, busy] = useAction();
   return (
-    <form className="edit-box" onSubmit={(e) => { e.preventDefault(); if (value.trim()) onSend(value); }}>
+    <form className="edit-box" onSubmit={(e) => { e.preventDefault(); if (value.trim() && !busy) void run(() => onSend(value)); }}>
       <textarea rows={3} aria-label="Edit your message" value={value} autoFocus onChange={(e) => setValue(e.target.value)} />
       <div className="row">
-        <button type="submit" disabled={!value.trim()}>Save</button>
+        <button type="submit" disabled={busy || !value.trim()}>Save</button>
         <button type="button" onClick={onCancel}>Cancel</button>
       </div>
     </form>
@@ -167,55 +175,58 @@ const UNDO_MS = 5000;
 
 /**
  * Removal waits a few seconds before the request goes, so Undo is just not
- * sending it. Leaving the thread sends it at once.
+ * sending it. Leaving the thread sends it at once, and so does `settle`, which
+ * answers whether it was done (nothing when none waits).
  */
 export function useUndo() {
   const [pending, setPending] = useState<{ hide: number; label: string }>();
-  const next = useRef<{ go: () => void; timer: ReturnType<typeof setTimeout> }>(undefined);
-  const flush = useCallback(() => {
+  const next = useRef<{ go: () => Promise<boolean>; timer: ReturnType<typeof setTimeout> }>(undefined);
+  const settle = useCallback((): Promise<boolean> | undefined => {
     const p = next.current;
-    if (!p) return;
+    if (!p) return undefined;
     next.current = undefined;
     clearTimeout(p.timer);
     setPending(undefined);
-    p.go();
+    return p.go();
   }, []);
-  useEffect(() => flush, [flush]);
-  const later = useCallback((label: string, hide: number, go: () => void) => {
-    flush();
-    next.current = { go, timer: setTimeout(flush, UNDO_MS) };
+  useEffect(() => () => void settle(), [settle]);
+  const later = useCallback((label: string, hide: number, go: () => Promise<boolean>) => {
+    void settle();
+    next.current = { go, timer: setTimeout(settle, UNDO_MS) };
     setPending({ hide, label });
-  }, [flush]);
+  }, [settle]);
   const undo = useCallback(() => {
     if (next.current) clearTimeout(next.current.timer);
     next.current = undefined;
     setPending(undefined);
   }, []);
-  return { pending, later, undo };
+  return { pending, later, undo, settle };
 }
 
 /**
- * Scrolls to a message and marks where it landed, for a moment. `atOnce` in a thread just
+ * Scrolls `root`, the thread's own conversation, to a message and marks where it landed, for a moment. `atOnce` in a thread just
  * opened, so its first updates don't find it still on the way and pull it back down. A message
- * folded under a closed marker (Messages.tsx, `data-folds`) lands on that marker.
+ * folded under a closed marker (Messages.tsx, `data-folds`) lands on that marker. Messages are
+ * numbered per thread, so one in the panel, or in a subagent's open transcript, can carry the same number.
  */
-export function jumpTo(n: number, opts: { atOnce?: boolean } = {}) {
-  const el = document.getElementById(`m-${n}`) ?? document.querySelector(`[data-folds~="${n}"]`);
+export function jumpTo(root: HTMLElement | null, n: number, opts: { atOnce?: boolean } = {}) {
+  const own = (selector: string) => [...root?.querySelectorAll<HTMLElement>(selector) ?? []].find((x) => !x.closest(".transcript"));
+  const el = own(`[id="m-${n}"]`) ?? own(`[data-folds~="${n}"]`);
   el?.scrollIntoView({ block: "center", behavior: opts.atOnce ? "instant" : "smooth" });
   el?.classList.remove("flash");
   void el?.offsetWidth;
   el?.classList.add("flash");
 }
 
-/** "3 pinned ▾" in the thread's header: a popover of the pinned messages, each going to its place in the conversation. */
-export function PinnedBadge({ pins, you, userId, pool }: { pins: Pins; you: string; userId: string; pool: Pool }) {
+/** "3 pinned ▾" in the thread's header: a popover of the pinned messages, each going to its place in the conversation (`onPick`). */
+export function PinnedBadge({ pins, you, userId, pool, onPick }: { pins: Pins; you: string; userId: string; pool: Pool; onPick: (n: number) => void }) {
   const [open, setOpen] = useState(false);
   const anchor = useRef<HTMLSpanElement>(null);
   const close = useCallback(() => setOpen(false), []);
   useDismiss(anchor, open, close);
   useInView(anchor, open);
   if (!pins.pins.length) return null;
-  const show = (n: number) => { close(); jumpTo(n); };
+  const show = (n: number) => { close(); onPick(n); };
   return (
     <span className="picker-anchor" ref={anchor}>
       <button type="button" className="link" aria-haspopup="dialog" aria-expanded={open} onClick={() => setOpen(!open)}

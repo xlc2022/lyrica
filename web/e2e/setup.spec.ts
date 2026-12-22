@@ -31,7 +31,7 @@ test("the setup page takes the code, the agent's name and the first administrato
   const codeStep = page.getByRole("form", { name: "Code and passphrase" });
   await page.getByLabel("Repeat").fill("wrong horse");
   await codeStep.getByRole("button", { name: "Continue" }).click();
-  await expect(page.getByText("The passphrases don't match.")).toBeVisible();
+  await expect(page.getByText("The two passphrases differ.")).toBeVisible();
   await page.getByLabel("Repeat").fill("correct horse");
   await codeStep.getByRole("button", { name: "Continue" }).click();
   // A done step keeps its button, secondary; the current step's is the primary.
@@ -42,6 +42,11 @@ test("the setup page takes the code, the agent's name and the first administrato
   await page.getByLabel("Login name").fill("ada");
   await page.getByLabel("Password").fill("pw");
   await page.getByRole("form", { name: "Administrator" }).getByRole("textbox", { name: "Name", exact: true }).fill("Ada");
+  // A passphrase changed after Continue must still match Repeat.
+  await page.getByLabel("Passphrase", { exact: true }).fill("correct hose");
+  await page.getByRole("button", { name: "Create" }).click();
+  await expect(page.getByRole("form", { name: "Administrator" }).getByRole("alert")).toHaveText("The two passphrases differ.");
+  await page.getByLabel("Passphrase", { exact: true }).fill("correct horse");
   await page.getByRole("button", { name: "Create" }).click();
   await expect(page.getByText("Wrong code.")).toBeVisible();
   await page.getByRole("textbox", { name: "Code" }).fill(code);

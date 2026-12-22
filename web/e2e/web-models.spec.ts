@@ -833,9 +833,18 @@ test("Downloads History: the queue shows progress with Cancel and how each ended
   await page.getByLabel("Repository").fill("not a repository");
   await page.getByRole("button", { name: "Look up" }).click();
   await expect(page.getByRole("alert").filter({ hasText: "Not a repository. Takes owner/name or the page's link." })).toHaveText("Not a repository. Takes owner/name or the page's link.");
-  await page.getByLabel("Repository").fill("https://huggingface.co/a/m-GGUF/tree/main");
-  await page.getByRole("button", { name: "Look up" }).click();
   const files = page.getByRole("group", { name: "Files to download" });
+  // An answer that comes after the name changed is another repository's: its files aren't offered.
+  let answer = () => {};
+  const held = new Promise<void>((done) => { answer = done; });
+  await page.route(/\/hub\/files\?/, async (route) => { await held; await route.fallback(); }, { times: 1 });
+  await page.getByLabel("Repository").fill("a/m-GGUF");
+  await page.getByRole("button", { name: "Look up" }).click();
+  await page.getByLabel("Repository").fill("https://huggingface.co/a/m-GGUF/tree/main");
+  answer();
+  await expect(page.getByRole("button", { name: "Look up" })).toBeEnabled();
+  await expect(files).toHaveCount(0);
+  await page.getByRole("button", { name: "Look up" }).click();
   await expect(files.getByRole("checkbox")).toHaveCount(3);
   await expect(files.locator(".choice").nth(2)).toContainText("Vision");
   await expect(files.locator(".choice").nth(1)).toContainText("already on this host");
@@ -887,6 +896,15 @@ test("Downloads ETA: a running download shows an estimate from its observed spee
   await expect(eta).toContainText(/^about \d+ min left$/);
   await expect(eta).toHaveAttribute("title", "Estimated from the current speed; it updates as the download progresses.");
   const first = await eta.textContent();
+  // A read that fails says so, keeps the download and is tried again.
+  const reads = /\/hosts\/ep-box\/downloads\?preview=1$/;
+  let failed = 0;
+  await page.route(reads, (route) => { failed++; return route.fulfill({ status: 502, json: { error: "box didn't answer" } }); });
+  await expect(page.getByRole("alert")).toContainText("Box didn't answer.");
+  await expect(running).toBeVisible();
+  await expect.poll(() => failed).toBeGreaterThan(1);
+  await page.unroute(reads);
+  await expect(page.getByRole("alert")).toHaveCount(0);
   // More bytes arrive at a higher rate: the estimate updates and shortens.
   downloads[0]!.received = 12 * GB;
   await expect(eta).not.toHaveText(first!);
@@ -1478,6 +1496,7 @@ test("a host's System RAM: off until set in its drawer, then a block on its card
   const shot = async (name: string) => { if (process.env.SCREENSHOTS) await page.screenshot({ path: `${process.env.SCREENSHOTS}/system-ram-${name}-${page.viewportSize()!.width}.png`, fullPage: true }); };
   const big = "lyrica/huggingface/ada/Big-MoE-GGUF/Big-MoE-Q6_K.gguf";
   let localOffering = "";
+  let off = false;
   let systemRam = { total: 96 * GB, most: 76 * GB, allowance: 0, used: 0, models: [] as { id: string; ram: number }[] };
   const status = () => ({
     name: "box", version: "0.9.0", fingerprint: "SHA256:aaaa", state: "running", downloads: { active: 0 }, modelsFolder: { path: "/srv/models", free: 2 ** 40 }, systemRam,
@@ -1491,7 +1510,7 @@ test("a host's System RAM: off until set in its drawer, then a block on its card
     const model = (local.models as Record<string, unknown>[])[0]!;
     real.endpoints.push({ ...local, id: "ep-box", name: "box", api: "host", addresses: ["box.lan:7236"], fingerprint: "SHA256:aaaa", state: "up", shared: false,
       models: [{ ...model, id: "off-big", endpointId: "ep-box", rawName: big, name: "Big-MoE-Q6_K" }] });
-    real.hosts.push({ endpointId: "ep-box", status: status() });
+    real.hosts.push(off ? { endpointId: "ep-box", error: "box is off" } : { endpointId: "ep-box", status: status() });
     localOffering = String(model.id);
     await route.fulfill(json(real));
   });
@@ -1600,6 +1619,24 @@ test("a host's System RAM: off until set in its drawer, then a block on its card
   await loras.scrollIntoViewIfNeeded();
   await shot("serving-loras");
   await noHorizontalScroll(page);
+
+  // Edit opened while the host is off: once it answers, its allowance shows, and a new name is all Save sends.
+  off = true;
+  asked.length = 0;
+  const renamed: unknown[] = [];
+  await page.route(/\/api\/u\/[^/]+\/endpoints\/ep-box$/, (route) => { renamed.push(route.request().postDataJSON()); return route.fulfill(json({})); });
+  await page.goto(`/#/u/${userId}/models/hosts`);
+  await page.reload();
+  await card.getByRole("button", { name: "Edit" }).click();
+  await expect(field).toHaveCount(0);
+  off = false;
+  await page.evaluate(() => dispatchEvent(new Event("focus")));
+  await expect(field).toHaveValue("48");
+  await drawer.getByLabel("Name", { exact: true }).fill("box two");
+  await drawer.getByRole("button", { name: "Save" }).click();
+  await expect(drawer).toHaveCount(0);
+  expect(renamed).toEqual([{ name: "box two" }]);
+  expect(asked).toEqual([]);
 });
 
 
@@ -2310,7 +2347,13 @@ test("Custom workflows: Workflow imports an export into a draft, Edit workflow s
   expect((sent.at(-1)!.body as { name?: string }).name).toBeUndefined();
   await expect(page.getByRole("group", { name: "View" }).getByRole("button", { name: "Revisions" })).toBeVisible();
   await shot("edited");
-  // Reset to template asks, then puts the model back on the built-in.
+  // JSON that isn't an API workflow is refused, and the page keeps it.
+  const views = page.getByRole("group", { name: "View" });
+  await views.getByRole("button", { name: "JSON" }).click();
+  await page.getByLabel("Workflow JSON").fill('{"nodes":[],"links":[]}');
+  await views.getByRole("button", { name: "Form" }).click();
+  await expect(page.getByRole("alert")).toHaveText("Not an API workflow. ComfyUI's Export (API) makes the file.");
+  // Reset to template asks, then puts the model back on the built-in, in the JSON view too.
   await page.getByRole("button", { name: "Reset to template…" }).click();
   const resetAsk = page.getByRole("dialog", { name: "Reset to template?" });
   await expect(resetAsk).toContainText("Z-Image Turbo goes back to the z-image template as shipped. Its revision is deleted.");
@@ -2318,6 +2361,8 @@ test("Custom workflows: Workflow imports an export into a draft, Edit workflow s
   await resetAsk.getByRole("button", { name: "Reset" }).click();
   await expect(page.locator(".head .cap")).toHaveText("generate · box · template z-image");
   expect(sent.at(-1)).toMatchObject({ method: "DELETE", path: `/host/v1/recipes/${images.zi}/workflow` });
+  expect(JSON.parse(await page.getByLabel("Workflow JSON").inputValue())).toEqual(graph(1));
+  await views.getByRole("button", { name: "Form" }).click();
   // Name alone: Save renames the model and sends nothing else, so the built-in stays as it is.
   await page.getByLabel("Name", { exact: true }).fill("Z-Image Turbo, fast");
   await page.getByRole("button", { name: "Save", exact: true }).click();
@@ -2328,6 +2373,13 @@ test("Custom workflows: Workflow imports an export into a draft, Edit workflow s
   await page.getByRole("button", { name: "Save as new workflow…" }).click();
   const asNew = page.getByRole("dialog", { name: "Save as new workflow" });
   await expect(asNew.getByLabel("Name", { exact: true })).toHaveValue("Z-Image Turbo, fast copy");
+  // Text selected by dragging out of the dialog leaves it open.
+  const typed = (await asNew.getByLabel("Name", { exact: true }).boundingBox())!;
+  await page.mouse.move(typed.x + 60, typed.y + typed.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(2, 2, { steps: 4 });
+  await page.mouse.up();
+  await expect(asNew).toBeVisible();
   await asNew.getByLabel("Name", { exact: true }).fill("Z-Image Turbo, my way");
   await asNew.getByRole("button", { name: "Save" }).click();
   await expect(page).toHaveURL(new RegExp(`workflow\\?host=ep-box&recipe=r2$`));

@@ -1332,6 +1332,8 @@ export class Models {
     /** Personal default for requests to a host copy with a refusal direction. */
     ablate?: boolean;
     values: AnswerSettings; sources: Partial<Record<keyof AnswerSettings, SettingSource>>;
+    /** A shared offering's values for everyone, those the user's own win over included; absent on their own offering. */
+    shared?: AnswerSettings;
     /** Saved values this endpoint's API doesn't take, so they aren't sent. */
     dropped: (keyof AnswerSettings)[];
     /** The sampling the model reports as its own, which applies where nothing is set; absent where it reports none. */
@@ -1360,7 +1362,7 @@ export class Models {
     const accepted = acceptedSettings(o.endpoint);
     return {
       ...(o.endpoint.api === "host" && o.offering.ablate ? { ablate: ablate ?? true } : {}),
-      values, sources, dropped: ANSWER_SETTINGS.filter((k) => values[k] !== undefined && !accepted.includes(k)),
+      values, sources, ...(o.endpoint.shared ? { shared } : {}), dropped: ANSWER_SETTINGS.filter((k) => values[k] !== undefined && !accepted.includes(k)),
       defaults: (JSON.parse(raw.found).defaults as ModelDefaults | undefined) ?? {},
       contextWindow: served ? { value: served, source: "host" } : hand ? { value: hand, source: "hand" } : found ? { value: found, source: "discovered" } : { value: DEFAULT_CONTEXT, source: "assumed" },
     };

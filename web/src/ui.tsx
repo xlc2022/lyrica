@@ -188,7 +188,7 @@ export function DrawerClose({ onClose }: { onClose: () => void }) {
 /** A named group of related actions, or the drawer's ⋯ for occasional actions. */
 export function DrawerMenu({ label, items, text, disabled }: {
   label: string; text?: boolean; disabled?: boolean;
-  items: { label: string; detail?: string; danger?: boolean; onPick: () => void }[];
+  items: { label: string; detail?: string; danger?: boolean; /** Why it can't be picked now, shown under it. */ off?: string; onPick: () => void }[];
 }) {
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLSpanElement>(null);
@@ -221,9 +221,9 @@ export function DrawerMenu({ label, items, text, disabled }: {
       {open && (
         <div className="menu" role="menu" aria-label={label}>
           {items.map((item) => (
-            <button key={item.label} type="button" role="menuitem" className={item.danger ? "danger" : ""}
-              onClick={() => { close(); trigger.current?.focus(); item.onPick(); }}>
-              {item.label}{item.detail && <span className="cap">{item.detail}</span>}
+            <button key={item.label} type="button" role="menuitem" className={item.danger ? "danger" : ""} aria-disabled={!!item.off || undefined}
+              onClick={() => { if (item.off) return; close(); trigger.current?.focus(); item.onPick(); }}>
+              {item.label}{(item.off || item.detail) && <span className="cap">{item.off || item.detail}</span>}
             </button>
           ))}
         </div>
@@ -482,9 +482,9 @@ export function Prose({ text, files, onLarge, a, copyCode, skipImages }: { text:
  * A dialog confirms an action with a consequence: the sentence and two buttons (docs/ux.md §6).
  * `options` add checkboxes, each with its own default, in order; `sentence` may follow their state; `onConfirm` gets their states.
  */
-export function ConfirmDialog({ title, commit, sentence, confirm, cancel, danger, options, working, error, onConfirm, onCancel }: {
+export function ConfirmDialog({ title, commit, sentence, confirm, cancel, danger, options, busy, working, error, onConfirm, onCancel }: {
   title: string; /** A commit in mono after the title (Roll back). */ commit?: string; sentence: string | ((ticked: boolean[]) => string); confirm: string; /** The cancel button's word; default Cancel. */ cancel?: string;
-  danger?: boolean; options?: ConfirmOption[];
+  danger?: boolean; options?: ConfirmOption[]; /** While the action runs: it can't be confirmed twice. */ busy?: boolean;
   /** Once confirmed, while the action runs: the dialog shows this title and body in place of its question, with no buttons, and can't be closed. */
   working?: { title: string; body: ReactNode };
   error?: string; onConfirm: (ticked: boolean[]) => void; onCancel: () => void;
@@ -504,10 +504,22 @@ export function ConfirmDialog({ title, commit, sentence, confirm, cancel, danger
       <ErrorText error={error} />
       <div className="dlg-actions">
         <button type="button" onClick={onCancel}>{cancel ?? "Cancel"}</button>
-        <button type="submit" className={danger ? "danger primary" : "primary"} autoFocus>{confirm}</button>
+        <button type="submit" className={danger ? "danger primary" : "primary"} disabled={busy} autoFocus>{confirm}</button>
       </div>
     </Dialog>
   );
+}
+
+/**
+ * Closes a <dialog> on a click outside it. The press must begin there too: text selected by dragging out of a field
+ * ends with a click on the dialog itself, and would close it with what was typed.
+ */
+export function useOutsideClick(onClose: () => void) {
+  const pressed = useRef(false);
+  return {
+    onPointerDown: (e: React.PointerEvent) => { pressed.current = e.target === e.currentTarget; },
+    onClick: (e: React.MouseEvent) => { if (pressed.current && e.target === e.currentTarget) onClose(); },
+  };
 }
 
 /** A modal dialog around one form: Escape and a click outside it cancel, and submitting it is its action. */
@@ -515,13 +527,14 @@ export function Dialog({ labelledBy, className, onCancel, onSubmit, children }: 
   labelledBy: string; className?: string; onCancel: () => void; onSubmit: () => void; children: React.ReactNode;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
+  const outside = useOutsideClick(onCancel);
   useLayoutEffect(() => {
     const el = ref.current;
     if (el && !el.open) el.showModal();
     return () => el?.close();
   }, []);
   return (
-    <dialog ref={ref} className={className} aria-labelledby={labelledBy} onCancel={(e) => { e.preventDefault(); onCancel(); }} onClick={(e) => { if (e.target === ref.current) onCancel(); }}
+    <dialog ref={ref} className={className} aria-labelledby={labelledBy} onCancel={(e) => { e.preventDefault(); onCancel(); }} {...outside}
       onKeyDown={(e) => { if (e.key === "Escape") e.stopPropagation(); }}>
       <form method="dialog" className="dlg" onSubmit={(e) => { e.preventDefault(); onSubmit(); }}>{children}</form>
     </dialog>

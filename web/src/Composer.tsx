@@ -35,10 +35,10 @@ export function ComposerRow({ settings, onSettings, onAttach, onTools, mic, chil
   );
 }
 
-export function Composer({ base, busy, restored, onSend, onStop, settings, machines, onSettings, onError, commands }: {
-  base: string; busy: boolean; onSend: (text: string) => Promise<boolean>; onStop: () => void;
-  /** Text handed back, such as follow-ups that Stop dropped. */
-  restored: string;
+export function Composer({ base, busy, onSend, onStop, settings, machines, onSettings, onError, commands }: {
+  base: string; busy: boolean; onSend: (text: string) => Promise<boolean>;
+  /** Stops the turn and hands back the text of the follow-ups that drops. */
+  onStop: () => string;
   settings?: ThreadSettings;
   /** The thread's granted machines with their limits, for the mode menu. */
   machines?: GrantedMachine[];
@@ -54,12 +54,10 @@ export function Composer({ base, busy, restored, onSend, onStop, settings, machi
   const area = useRef<HTMLTextAreaElement>(null);
   const nextId = useRef(0);
 
-  useEffect(() => { if (restored) setDraft((d) => (d ? `${restored}\n\n${d}` : restored)); }, [restored]);
-
-  // The draft on lyricad: loaded once per thread, filling the box only if nothing is in it yet; saved a
-  // second after typing stops, on blur and on leaving. `known` is the text lyricad holds for `base` (unknown
-  // until loaded), so the same text is never saved twice; a pending save carries its own base, so one
-  // thread's text never lands in another.
+  // The draft on lyricad: loaded once per thread, filling the box unless the user has typed by then; text the app put in
+  // meanwhile (an attached file's path) goes after it. It is saved a second after typing stops, on blur and on leaving.
+  // `known` is the text lyricad holds for `base` (unknown until loaded), so the same text is never saved twice; a pending
+  // save carries its own base, so one thread's text never lands in another.
   const known = useRef<{ base: string; text?: string }>({ base });
   const pending = useRef<{ base: string; text: string; timer: number } | undefined>(undefined);
   const saving = useRef<Promise<unknown>>(Promise.resolve());
@@ -103,7 +101,7 @@ export function Composer({ base, busy, restored, onSend, onStop, settings, machi
     loadDraft(base).then((d) => {
       if (!live) return;
       known.current = { base, text: d.text };
-      if (d.text) setDraft((cur) => (typed.current || cur ? cur : d.text));
+      if (d.text) setDraft((cur) => (typed.current ? cur : cur ? `${d.text.replace(/\n$/, "")}\n${cur}` : d.text));
       setLoaded(true);
     }, () => { if (live) setLoaded(true); });
     const leave = () => flush(true);
@@ -143,7 +141,6 @@ export function Composer({ base, busy, restored, onSend, onStop, settings, machi
       const { detail } = e as CustomEvent<EditImageRequest>;
       if (detail.base !== base) return;
       detail.handled = true;
-      typed.current = true;
       setDraft((d) => d.trim() ? `${d.replace(/\s+$/, "")}\nEdit ${detail.path}: ` : `Edit ${detail.path}: `);
       onSettings({ images: true });
       area.current?.focus();
@@ -216,6 +213,8 @@ export function Composer({ base, busy, restored, onSend, onStop, settings, machi
     }
   };
 
+  /** Text that comes back to the box goes above what was typed meanwhile. */
+  const handBack = (text: string) => { if (text) setDraft((d) => (d ? `${text}\n\n${d}` : text)); };
   const submit = async () => {
     const text = draft.trim();
     if (!text) return;
@@ -231,7 +230,7 @@ export function Composer({ base, busy, restored, onSend, onStop, settings, machi
     await saving.current; // an earlier save lands before the send clears it
     if (!(await onSend(text))) {
       if (k.text === "") k.text = before;
-      setDraft(text);
+      handBack(text);
     }
   };
 
@@ -295,9 +294,10 @@ export function Composer({ base, busy, restored, onSend, onStop, settings, machi
         <ComposerRow settings={settings} onSettings={onSettings} onAttach={attach}
           mic={{ state: mic.state, seconds: mic.seconds, speech: settings?.speech, onStart: () => void mic.start(), onStop: () => void mic.stop() }}>
           {settings && <ModePicker mode={settings.mode} machines={machines} bypass={settings.bypassAllowed} parent={settings.parentMode} onChange={(mode) => onSettings({ mode })} />}
+          {/* Keyed apart: Stop can put text back in the box, and one button turned into Send during the click would send it. */}
           {busy && !draft.trim()
-            ? <button type="button" className="icon send" aria-label="Stop" title="Stop" onClick={onStop}><Icon name="stop" /></button>
-            : <button type="submit" className="icon send" aria-label="Send" title={busy ? "Send when the turn ends" : "Send"} disabled={!draft.trim()}><Icon name="up" /></button>}
+            ? <button key="stop" type="button" className="icon send" aria-label="Stop" title="Stop" onClick={() => handBack(onStop())}><Icon name="stop" /></button>
+            : <button key="send" type="submit" className="icon send" aria-label="Send" title={busy ? "Send when the turn ends" : "Send"} disabled={!draft.trim()}><Icon name="up" /></button>}
         </ComposerRow>
       </div>
     </form>

@@ -36,6 +36,8 @@ export function useDictation({ base, onText, onError }: {
   const [seconds, setSeconds] = useState(0);
   const rec = useRef<{ stream: MediaStream; ctx: AudioContext; chunks: Float32Array[]; timer: ReturnType<typeof setInterval>; startedAt: number }>(undefined);
   const transcribing = useRef<AbortController>(undefined);
+  // The start on its way (the browser asking for the microphone, the recorder loading), until it records or fails; a discard ends it too.
+  const starting = useRef<object>(undefined);
 
   const teardown = useCallback(() => {
     const r = rec.current;
@@ -48,6 +50,7 @@ export function useDictation({ base, onText, onError }: {
   }, []);
 
   const discard = useCallback(() => {
+    starting.current = undefined;
     teardown();
     transcribing.current?.abort();
     transcribing.current = undefined;
@@ -88,17 +91,22 @@ export function useDictation({ base, onText, onError }: {
   }, [base, teardown, onText, onError]);
 
   const start = useCallback(async () => {
-    if (rec.current || transcribing.current) return;
+    if (starting.current || rec.current || transcribing.current) return;
+    const me = starting.current = {};
     stopReading();
     let stream: MediaStream;
     try {
       if (!navigator.mediaDevices?.getUserMedia) throw new Error("no microphone");
       stream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true } });
     } catch (e) {
+      if (starting.current !== me) return;
+      starting.current = undefined;
       onError(micProblem(e));
       return;
     }
-    let ctx: AudioContext;
+    let ctx: AudioContext | undefined;
+    const release = () => { stream.getTracks().forEach((t) => t.stop()); void ctx?.close().catch(() => {}); };
+    if (starting.current !== me) { release(); return; }
     try {
       const opened = openContext(stream);
       ctx = opened.ctx;
@@ -110,6 +118,8 @@ export function useDictation({ base, onText, onError }: {
       // The node's output is silence; it is connected so the graph runs.
       node.connect(ctx.destination);
       await ctx.resume();
+      if (starting.current !== me) { release(); return; }
+      starting.current = undefined;
       const startedAt = Date.now();
       const timer = setInterval(() => {
         const s = Math.floor((Date.now() - startedAt) / 1000);
@@ -120,7 +130,9 @@ export function useDictation({ base, onText, onError }: {
       setSeconds(0);
       setState("recording");
     } catch {
-      stream.getTracks().forEach((t) => t.stop());
+      release();
+      if (starting.current !== me) return;
+      starting.current = undefined;
       onError("The microphone couldn't be started.");
     }
   }, [onError, stop]);

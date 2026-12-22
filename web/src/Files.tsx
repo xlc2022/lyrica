@@ -7,7 +7,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { get, post, threadPath, upload, type FileCopyResponse, type FileEntry, type FileListing, type FileRoot, type FileSearch, type ImageEntry, type Pool, type ThreadSettings, type ThreadSummary } from "./api.ts";
-import { ask, ATTACH_EVENT, ATTACH_KEY, keep, SHOW_EVENT, SHOW_KEY, type AttachRequest, type ShowRequest } from "./links.ts";
+import { ask, ATTACH_EVENT, ATTACH_KEY, keep, OPEN_FILE_EVENT, SHOW_EVENT, SHOW_KEY, type AttachRequest, type OpenFileRequest, type ShowRequest } from "./links.ts";
 import { clipLength, FAMILY_ROOT, isUnderWorkdir, SHARED, sharedTitle, shown, threadTree, Thumb, useFileLinks, VideoThumb, WORKDIR, type FileLinks } from "./paths.tsx";
 import { ArtifactsTab, importArtifacts } from "./Artifacts.tsx";
 import { AutoNameDrawer, IMAGE_NAME, VIDEO_NAME, SortSelect, sortMedia, useMediaSort, type MediaSort } from "./MediaTools.tsx";
@@ -17,7 +17,7 @@ import { agentName } from "./name.ts";
 import { go } from "./route.ts";
 import { Crumbs, Main, PanelButtons, usePanel, type ShellContext } from "./Shell.tsx";
 import { SEARCH_TIP } from "./CommandOutput.tsx";
-import { ConfirmDialog, Dialog, ErrorText, InlineRename, menuArrows, nameFocus, useLongPress, useSelection } from "./ui.tsx";
+import { ConfirmDialog, Dialog, ErrorText, InlineRename, menuArrows, nameFocus, useLongPress, useOutsideClick, useSelection } from "./ui.tsx";
 import SHARED_UI from "./shared.json";
 
 type Tab = "files" | MediaTab | "artifacts";
@@ -252,6 +252,18 @@ export function FilesPage({ ctx, pool, threadId, threads, path }: { ctx: ShellCo
     addEventListener("focus", on);
     return () => removeEventListener("focus", on);
   }, [reloadShown]);
+  // The link pressed again after its viewer was closed or another file opened: shown again.
+  const [again, setAgain] = useState(0);
+  useEffect(() => {
+    const on = (e: Event) => {
+      const { detail } = e as CustomEvent<OpenFileRequest>;
+      if (detail.base !== thread || detail.path !== path) return;
+      detail.handled = true;
+      setAgain((n) => n + 1);
+    };
+    addEventListener(OPEN_FILE_EVENT, on);
+    return () => removeEventListener(OPEN_FILE_EVENT, on);
+  }, [thread, path]);
   // A linked file: its folders open and it is shown; a folder is only opened. Where the family's /shared is the
   // thread's own `shared/` (a project chat), a /shared path opens there. A link the agent wrote relative to its folder
   // that isn't in it is looked for at the same place in /shared, then in each grant, before it is called missing.
@@ -279,7 +291,7 @@ export function FilesPage({ ctx, pool, threadId, threads, path }: { ctx: ShellCo
       else view(entry);
     })().catch(fail);
     return () => { live = false; };
-  }, [path, load]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [path, load, again]); // eslint-disable-line react-hooks/exhaustive-deps
   const loadMedia = useCallback((k: MediaTab) => get<ImageEntry[]>(`${base}/${k}`).then((l) => setMedia((m) => ({ ...m, [k]: l })), fail), [base]);
   loadMediaRef.current = loadMedia;
   useEffect(() => { if (isMedia(tab)) void loadMedia(tab); }, [tab, loadMedia]);
@@ -688,12 +700,13 @@ export function FilesPage({ ctx, pool, threadId, threads, path }: { ctx: ShellCo
 function FilesDialog({ label, onClose, children }: { label: string; onClose: () => void; children: ReactNode }) {
   const ref = useRef<HTMLDialogElement>(null);
   useEffect(() => { const el = ref.current; if (el && !el.open) el.showModal(); return () => el?.close(); }, []);
+  const outside = useOutsideClick(onClose);
   // Going anywhere else (a link inside it, Show in thread) puts it back.
   useEffect(() => { addEventListener("hashchange", onClose); return () => removeEventListener("hashchange", onClose); }, [onClose]);
   return (
     <dialog ref={ref} className="files-dialog" aria-label={label}
       // A click on the scrim (the dialog itself, outside its content) closes it, as every dialog does.
-      onClick={(e) => { if (e.target === ref.current) onClose(); }}
+      {...outside}
       // Escape closes the topmost thing: a menu or drawer inside first, then the dialog.
       onCancel={(e) => { e.preventDefault(); if (!document.activeElement?.closest("[role='menu'], .ctx-menu, .drawer")) onClose(); }}>
       {children}
