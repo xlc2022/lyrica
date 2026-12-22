@@ -100,6 +100,10 @@ describe("search indexes", () => {
     own.edit(line, { text: "the boat is called Skua" }, "lyrica");
     own.putVectors("b", [{ id: stale!.id, kind: stale!.kind, vec, seen: stale!.seen, row: stale!.row }]);
     expect(own.unembedded("b", 10).map((p) => p.id)).toEqual([line]);
+    // Back to the first model before the other got through: what the other never reached waits too, its vector being gone.
+    put("a");
+    own.putVectors("b", own.unembedded("b", 1).map((p) => ({ id: p.id, kind: p.kind, vec, seen: p.seen, row: p.row })));
+    expect(own.unembedded("a", 10)).toHaveLength(3);
     view.close();
   });
 });

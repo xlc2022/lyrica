@@ -207,13 +207,6 @@ describe("a night's sleep", () => {
     expect(v.own.search("moonlit tomatoes ladder")).toEqual([]);
     expect(readView(scopeOf(v, t.thread), journal!.id)).toBeUndefined();
     expect(readView(scopeOf(v, t.thread), `t:${run.phases.dream!.thread}`)).toBeUndefined();
-    // It is kept with what it read, so it goes when that does.
-    expect(v.own.dreamReads("").map((d) => d.id)).toContain(t.note);
-    const owner = s.memory.openOwnerView(s.ada.id);
-    owner.general.delete(t.note!, `user:${s.ada.id}`);
-    expect(owner.general.listJournal()).toEqual([]);
-    owner.close();
-
     const [item] = v.own.listItems();
     expect(v.own.listItems()).toHaveLength(1);
     expect(item).toMatchObject({ kind: "question", text: "Ask which beds come first", run: run.id, source: "p:garden" });
@@ -226,6 +219,13 @@ describe("a night's sleep", () => {
     const chat = v.own.createThread({ interface: "web" });
     v.own.startItem(item!.id, chat.id);
     expect((await memorySections(v, "", { threadId: chat.id, user, recall: true })).opening).toContain("Ask which beds come first");
+    // The dream is kept with what it read, so it goes when that does, and so does the question about the page left empty.
+    expect(v.own.dreamReads("").map((d) => d.id)).toContain(t.note);
+    const owner = s.memory.openOwnerView(s.ada.id);
+    owner.general.delete(t.note!, `user:${s.ada.id}`);
+    expect(owner.general.listJournal()).toEqual([]);
+    expect(owner.general.listItems({ includeDismissed: true })).toEqual([]);
+    owner.close();
     v.close();
   });
 
@@ -581,6 +581,30 @@ describe("a night's sleep", () => {
     v.close();
   });
 
+  it("rewrites WAKE after a thread or turns it came from were deleted, with nothing said since", async () => {
+    const s = await setup();
+    const v = s.view();
+    const job = s.talk(v, "I'm quitting my job.", "{user} is quitting their job", "Work");
+    const tea = s.talk(v, "I like tea.");
+    const night = async () => { await new Promise((r) => setTimeout(r, 2)); return s.sleep.run(s.ada.id, "general", "scheduled"); };
+    s.script({
+      tidy: [call("raise", { text: "Will you still quit your job?", source: job.entry })],
+      wake: [call("write_wake", { text: `Ada is quitting. ${words(420)}` })],
+    });
+    expect((await night()).status).toBe("complete");
+    expect((await night()).skipReason).toBe("no-activity");
+    v.own.forgetThread(job.thread, "lyrica");
+    expect(v.own.listItems()).toEqual([]);
+    const seen = s.script({ wake: [call("write_wake", { text: `A quiet morning. ${words(420)}` })] });
+    expect((await night()).status).toBe("complete");
+    expect([seen.dream.length, v.own.getWake()!.startsWith("A quiet morning.")]).toEqual([0, true]);
+    v.own.truncateThread(tea.thread, 1, "lyrica");
+    s.script({ wake: [call("write_wake", { text: `A quieter morning. ${words(420)}` })] });
+    expect((await night()).status).toBe("complete");
+    expect((await night()).skipReason).toBe("no-activity");
+    v.close();
+  });
+
   it("writes WAKE from the last one beside the lines written since, outside projects only, never from its own context", async () => {
     const s = await setup();
     const v = s.view();
@@ -929,7 +953,10 @@ describe("a project's memory", () => {
     const p = project(v, "Let's use SQLite, not Postgres.", "{user} decided the garden app uses SQLite, not Postgres");
     const before = v.own.lastUserMessage();
     v.own.appendEntry(p.chat, { piId: "look", role: "user", data: {}, text: `${WATCHING_MARK}In [t:${p.thread}]:\n- The person wrote: "Let's use SQLite, not Postgres."` });
-    // Not the person talking, and not something recall finds.
+    // Not the person talking, and not something recall finds. Nor is a message from its parent, sleep's instruction or a subagent's task.
+    v.own.appendEntry(p.thread, { piId: "from", role: "user", data: {}, text: `[From t:${p.chat}]\n\nHow far is it?` });
+    v.own.appendEntry(v.own.createThread({ interface: "sleep" }).id, { piId: "tidy", role: "user", data: {}, text: "Night: tidy your memory." });
+    v.own.appendEntry(v.own.createThread({ interface: "web", parent: p.chat, subagent: true }).id, { piId: "task", role: "user", data: {}, text: "Read the schema." });
     expect(v.own.lastUserMessage()).toEqual(before);
     expect(v.own.search("SQLite Postgres").map((h) => h.id).some((id) => id.startsWith(`e:${p.chat}#`))).toBe(false);
     const read: string[] = [];

@@ -289,8 +289,8 @@ export interface CleanupItem {
 export interface Need { tools?: boolean; tokens?: number; imageTier?: "fast" | "quality"; imageMask?: boolean; imageReferences?: number; animate?: boolean; motion?: boolean; videoEdit?: boolean; extend?: boolean; clip?: boolean; seconds?: number; first?: string[]; after?: string[]; loras?: string[]; sampling?: boolean;
   /** Only the `first` models: a call that must reach one host (a scan only it holds). */
   only?: boolean }
-/** `evenIfDown`: ignore the health cache (stale still counts). `except`: endpoints to treat as down. */
-export interface ResolveOptions { evenIfDown?: boolean; except?: ReadonlySet<string> }
+/** `evenIfDown`: ignore what failed lately, a machine or one model on it (stale still counts). `except`: endpoints to treat as down; `exceptModels`: offerings. */
+export interface ResolveOptions { evenIfDown?: boolean; except?: ReadonlySet<string>; exceptModels?: ReadonlySet<string> }
 
 /** The model chosen for a call, and why earlier ones in the list were passed over. */
 export interface Resolution {

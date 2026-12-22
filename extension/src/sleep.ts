@@ -631,7 +631,7 @@ export function sleepTools(phase: SleepPhase, s: SleepTools): ExtensionFactory {
               if (!found || found.prefix || kindOf(found.id) !== "entry" || s.hide?.(found.id)) throw new Error(`${source} isn't a message here: a line's source is a message of a conversation you were shown`);
               if (own.isTombstoned(found.id, line.text)) throw new Error(`this fact from ${source} was deleted on purpose: don't write it again`);
               const replaces = line.replaces ? mine(line.replaces) : undefined;
-              return saveLine(view, s.scope, { page: line.page, ...(line.summary ? { summary: asUserToken(line.summary, s.user) } : {}), text: asUserToken(line.text, s.user), ...(replaces ? { replaces } : {}) }, { author: "sleep", source: found.id, run: s.runId }).said;
+              return saveLine(view, s.scope, { page: line.page, ...(line.summary ? { summary: asUserToken(line.summary, s.user) } : {}), text: asUserToken(line.text, s.user), ...(replaces ? { replaces } : {}) }, { author: "sleep", source: found.id, run: s.runId, hide: s.hide }).said;
             } catch (err) {
               return `Not saved (${line.text.slice(0, 40)}${line.text.length > 40 ? "…" : ""}): ${(err as Error).message}.`;
             }

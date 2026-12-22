@@ -688,6 +688,7 @@ project chat), speech and images.
 - The `model_unavailable` or the `too_big` of a host gives only that model
   the mark down.
 - All other failures are those of the call itself.
+- Each model is tried one time for a call, however long the call takes.
 - When no model answers, it throws `Offline` with each model that was
   tried.
 
@@ -727,8 +728,8 @@ includes a reply that is cut off in mid-stream.
   the two-second pause of Pi. Thus the retry goes to the next model in the
   list.
 - When no model is left, the retry is cancelled and the turn ends.
-- A session opens on its chat model also when that machine is down
-  (`evenIfDown`), because each turn selects again.
+- A session opens on its chat model also when that machine is down or
+  could not run the model a moment before (`evenIfDown`), because each turn selects again.
 - The retry rewrites the call record of the turn. Thus a turn is one call.
 - The probe of `resolveLive` only asks if the endpoint answers. The address
   check never delays a turn.

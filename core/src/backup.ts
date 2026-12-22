@@ -33,8 +33,8 @@ export interface BackupTable {
   nocase?: boolean;
   /** Only these rows travel. */
   where?: string;
-  /** What a row's columns are given in the file, from the row itself: state that is this server's own for some rows only. */
-  resetRow?: (row: Record<string, string | number | null>) => Record<string, string | number | null>;
+  /** A row's columns that are each server's own, by the row itself: left out of the file, and not taken from one. */
+  own?: (row: Record<string, string | number | null>) => string[];
 }
 export interface BackupSetting {
   key: string;
@@ -57,7 +57,7 @@ export type BackupRecord =
 
 const ENDPOINT_TABLES: BackupTable[] = [
   // A Claude plan's sign-in is Claude Code's, in this server's user folder (docs/models.md): it travels signed out.
-  { name: "endpoints", pk: ["id"], match: [["name"]], secret: ["api_key"], reset: { down_since: null }, resetRow: (r): Record<string, null> => (r.api === "claude" ? { api_key: null } : {}) },
+  { name: "endpoints", pk: ["id"], match: [["name"]], secret: ["api_key"], reset: { down_since: null }, own: (r) => (r.api === "claude" ? ["api_key"] : []) },
   { name: "offerings", pk: ["id"], match: [["endpoint", "model"]] },
   { name: "hub_tokens", pk: ["hub"], secretRow: true },
 ];
@@ -128,7 +128,8 @@ export function gatherSettings(db: Borrowed, parts: BackupPart[], secrets: boole
       if (!hasTable(db, t.name) || (t.secretRow && !secrets)) continue;
       for (const row of db.prepare(`SELECT * FROM ${ident(t.name)}${t.where ? ` WHERE ${t.where}` : ""}`).all() as Record<string, string | number | null>[]) {
         if (!secrets) for (const c of t.secret ?? []) delete row[c];
-        out.push({ t: "row", part: part.key, table: t.name, row: { ...row, ...t.reset, ...t.resetRow?.(row) } });
+        for (const c of t.own?.(row) ?? []) delete row[c];
+        out.push({ t: "row", part: part.key, table: t.name, row: { ...row, ...t.reset } });
       }
     }
     for (const s of part.settings ?? []) {
@@ -200,7 +201,8 @@ export function applySettings(db: Borrowed, parts: BackupPart[], records: Backup
       const t = tables.get(`${r.part}/${r.table}`);
       if (!t || !r.row || typeof r.row !== "object") continue;
       const row = { ...r.row, ...t.spec.force };
-      const cols = Object.keys(row).filter((c) => t.columns.has(c));
+      const own = t.spec.own?.(row) ?? [];
+      const cols = Object.keys(row).filter((c) => t.columns.has(c) && !own.includes(c));
       if (cols.some((c) => !plain(row[c])) || t.spec.pk.some((c) => !cols.includes(c))) throw new BackupRefused(`a ${r.table} row can't be read`);
       const where = t.spec.pk.map((c) => `${ident(c)} = ?`).join(" AND "), key = t.spec.pk.map((c) => row[c]!);
       const current = db.prepare(`SELECT ${r.table === "endpoints" ? "api" : "1"} FROM ${ident(r.table)} WHERE ${where}`).get(...key) as { api?: string } | undefined;

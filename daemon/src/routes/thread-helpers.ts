@@ -301,8 +301,11 @@ export async function deleteThread(d: Lyricad, user: User, pool: Pool, threadId:
     step("messages");
     // Yields first, so the dialog's next look sees this step before the store holds lyricad for it.
     await new Promise((go) => setImmediate(go));
-    owner(d, user, (o) => o[pool].forgetThreads(doomed, author(user), { children: all, keepMemories: keep }));
-    for (const id of doomed) s().models.forgetThread(user.id, pool, id);
+    const wordsStay = owner(d, user, (o) => {
+      o[pool].forgetThreads(doomed, author(user), { children: all, keepMemories: keep });
+      return new Set(doomed.filter((id) => o[pool].restsOn(id)));
+    });
+    for (const id of doomed) s().models.forgetThread(user.id, pool, id, { wordsStay: wordsStay.has(id) });
     s().children.forget(user.id, pool, doomed);
     s().wakeups.forget(user.id, pool, doomed);
     s().prefs.forget(user.id, pool, doomed);

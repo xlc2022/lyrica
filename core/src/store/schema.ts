@@ -101,7 +101,8 @@ CREATE TABLE IF NOT EXISTS citations (
 CREATE INDEX IF NOT EXISTS citations_dst ON citations (dst);
 -- A line a user deleted, without its text, so sleep doesn't write it again from its sources. fingerprint: the line's
 -- content words as short keyed hashes (fingerprint.ts), so another fact of the same message can still be written;
--- emptied, with sources, once none of its sources is left.
+-- emptied, with sources, once none of its sources is left. Also a thread deleted with its
+-- memories kept (kind 'thread'), and one row for when a thread or turns were last forgotten (kind 'forgotten').
 CREATE TABLE IF NOT EXISTS tombstones (
   id          TEXT PRIMARY KEY,
   kind        TEXT NOT NULL,

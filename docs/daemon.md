@@ -1457,9 +1457,11 @@ that model alone, with no fallback: a local model's batch can hold a
 local-only thread's words, which a cloud model later in the list must
 never get, and one index holds one model's vectors, so an answer from a
 fallback would replace the whole index during a short outage. The model
-counts even while its machine is marked down, and a pass that can't reach
+counts even while its machine is marked down or its host couldn't run it a
+moment ago, and a pass that can't reach
 it stores nothing and rests. To move the index to another model, change
-the Embeddings list. An item
+the Embeddings list. Pausing the model's endpoint, or an endpoint that has
+gone stale, moves it to the next model in the list too. An item
 deleted or rewritten while the model worked gets no vector (each row carries
 the index text it was read with), and the next pass embeds its new text. An item
 with no spoken words (a tool result) is marked skipped without a call, and
@@ -1467,8 +1469,8 @@ so is one the model refuses (after the batch is retried one item at a
 time), so one bad item doesn't hold up the pool. The cloud boundary holds
 in the background as in a turn: when the general pool's model is on a cloud
 endpoint (`embeddingModel(ctx).local` is false), the entries of the
-user's local-only threads (`models.localOnlyThreads`) and the lines citing
-them are left out of `unembedded` until the list resolves to a local model. A pool with nothing
+user's local-only threads (`models.localOnlyThreads`), the lines citing
+them and every line of a local-only project are left out of `unembedded` until the list resolves to a local model. A pool with nothing
 to do, no model, or a model that can't be reached rests a minute. Nothing
 is recorded as a call and only counts are logged.
 
@@ -1561,7 +1563,8 @@ server's (`/api/u/:userId/admin/settings/…`, administrators).
   name, is replaced and nothing is deleted. Where the file's endpoint,
   model or preset is one this server has under another ID, the file's ID
   becomes this server's throughout the file, so a Tasks list still points
-  at the model. A secret the file doesn't carry keeps its value here. An
+  at the model. A secret the file doesn't carry keeps its value here, and a
+  Claude plan's sign-in is never in a file nor changed by one. An
   endpoint that would change to or from the Claude Console API is refused;
   rename the conflicting endpoint here before importing. A machine or Git
   account that is new here and has no key in the file is
