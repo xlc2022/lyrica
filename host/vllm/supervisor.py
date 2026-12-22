@@ -513,6 +513,8 @@ def main():
                     error = why(current[1])
                     if error:
                         failed[name]["error"] = error
+                    # Its engine processes can outlive it, holding GPU memory.
+                    stop(current[1])
                     # Restart a crashed server, waiting longer each time: 10 s, 20 s, ... up to 5 minutes.
                     wait = min(10 * 2 ** failures.get(name, 0), 300)
                     if time.time() - current[2] > wait:
