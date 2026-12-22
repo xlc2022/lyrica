@@ -294,11 +294,11 @@ impl State<'_> {
                     self.drawn = false;
                     if let Some((store, from)) = self.pics
                         && let Some(p) = super::html::resolve(from, &dest_url)
-                        && let Some(img) = super::viewer::image(ui, store, &p)
+                        && store.state().files.contains_key(&p)
                     {
                         self.flush(ui);
                         self.gap(ui, false);
-                        if picture(ui, self.c, img, &p, self.indent()) {
+                        if picture(ui, self.c, store, &p, self.indent()) {
                             self.clicked = Some(dest_url.to_string());
                         }
                         self.drawn = true;
@@ -399,7 +399,7 @@ fn paragraph(ui: &mut Ui, c: &Palette, run: Run) -> Option<String> {
 }
 
 /// A store picture inline, as the web's `.inline-img`; true when clicked.
-fn picture(ui: &mut Ui, c: &Palette, img: egui::Image<'static>, path: &str, indent: f32) -> bool {
+fn picture(ui: &mut Ui, c: &Palette, store: &Store, path: &str, indent: f32) -> bool {
     ui.horizontal_top(|ui| {
         ui.add_space(indent);
         let max = Vec2::new(ui.available_width().min(420.0) - 2.0, 320.0);
@@ -408,8 +408,12 @@ fn picture(ui: &mut Ui, c: &Palette, img: egui::Image<'static>, path: &str, inde
             .stroke(Stroke::new(1.0, c.line))
             .corner_radius(8)
             .inner_margin(1)
-            .show(ui, |ui| ui.add(img.fit_to_original_size(1.0).max_size(max).corner_radius(7).sense(Sense::click())))
+            .show(ui, |ui| super::viewer::inline(ui, store, path, |i| i.fit_to_original_size(1.0).max_size(max).corner_radius(7)))
             .inner;
+        let Some(r) = r else {
+            ui.label(super::widgets::muted(ui, format!("{path} (missing)")));
+            return false;
+        };
         if r.hovered() {
             ui.ctx().set_cursor_icon(egui::CursorIcon::ZoomIn);
         }
