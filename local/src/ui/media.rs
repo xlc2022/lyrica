@@ -8,6 +8,7 @@
 
 use std::collections::{BinaryHeap, VecDeque};
 use std::io::{Read, Seek, SeekFrom};
+use std::ops::Deref;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Arc, Mutex};
@@ -35,23 +36,23 @@ const AHEAD: f32 = 1.0;
 // ---- Reading the store in pieces --------------------------------------------
 
 /// A store file as `Read + Seek`, decrypting one piece at a time.
-pub struct StoreReader {
-    store: Arc<Store>,
+pub struct StoreReader<S = Arc<Store>> {
+    store: S,
     blob: String,
     len: u64,
     pos: u64,
     piece: (u64, Zeroizing<Vec<u8>>),
 }
 
-impl StoreReader {
-    pub fn open(store: Arc<Store>, path: &str) -> anyhow::Result<StoreReader> {
+impl<S: Deref<Target = Store>> StoreReader<S> {
+    pub fn open(store: S, path: &str) -> anyhow::Result<Self> {
         let blob = store.state().files.get(path).map(|e| e.blob.clone()).ok_or_else(|| anyhow::anyhow!("No file {path}"))?;
         let len = store.vault.blob_len(&blob)?;
         Ok(StoreReader { store, blob, len, pos: 0, piece: (0, Zeroizing::new(Vec::new())) })
     }
 }
 
-impl Read for StoreReader {
+impl<S: Deref<Target = Store>> Read for StoreReader<S> {
     fn read(&mut self, out: &mut [u8]) -> std::io::Result<usize> {
         if self.pos >= self.len || out.is_empty() {
             return Ok(0);
@@ -71,7 +72,7 @@ impl Read for StoreReader {
     }
 }
 
-impl Seek for StoreReader {
+impl<S> Seek for StoreReader<S> {
     fn seek(&mut self, to: SeekFrom) -> std::io::Result<u64> {
         let pos = match to {
             SeekFrom::Start(p) => p as i128,

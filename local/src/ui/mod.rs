@@ -914,6 +914,7 @@ impl eframe::App for App {
         if let Some(t) = self.session.as_mut().and_then(|s| s.copy_text.take()) {
             ui.ctx().copy_text(t);
         }
+        viewer::tidy(&ctx);
     }
 
     fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
