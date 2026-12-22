@@ -77,7 +77,8 @@ pub enum Msg {
     Paired(Result<Pin, String>),
     Chat(String, agent::Event),
     Images(images::Msg),
-    Translate(translate::Msg),
+    /// From the Translate job of this number.
+    Translate(u64, translate::Msg),
     PassChanged(Result<(), String>),
     /// The name of a host unpaired here that couldn't be told.
     StillPaired(String),
@@ -637,7 +638,7 @@ impl App {
             Msg::Paired(r) => settings::paired(s, &self.rt, &self.waker, r),
             Msg::Chat(id, e) => chat::event(s, &self.rt, &self.waker, &id, e),
             Msg::Images(m) => images::handle(s, m),
-            Msg::Translate(m) => translate::handle(s, m),
+            Msg::Translate(job, m) => translate::handle(s, job, m),
             Msg::PassChanged(r) => settings::pass_changed(s, r),
             Msg::StillPaired(name) => s.settings.still_paired.push(name),
             Msg::Search(q, hits) => sidebar::found(s, q, hits),
