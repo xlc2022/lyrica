@@ -182,7 +182,7 @@ uninstall() {
     "${SUDO[@]}" systemctl daemon-reload
   fi
   "${SUDO[@]}" rm -rf /usr/local/sbin/lyrica-host-update /etc/lyrica-host /var/lib/lyrica-host-update /opt/lyrica-host
-  rm -f .env
+  rm -f .env .tailscale-joined
   say "Removed the egress rules, units, updater, deploy key and release trees."
 
   if [[ -n $models && -d $models/lyrica ]]; then
@@ -575,7 +575,7 @@ say "Wrote host/.env."
 READS_MODELS="host-api speech speech-qwen llamacpp vllm maya comfyui sdcpp whispercpp koharu"
 folder_mounts() {
   local services s i
-  services=$(COMPOSE_FILE=${FILES%:compose.folders.yaml} "${COMPOSE[@]}" config --services)
+  services=$(COMPOSE_FILE=${FILES/:compose.folders.yaml/} "${COMPOSE[@]}" config --services)
   echo "# Written by install.sh from MODELS_EXTRA; not in git."
   echo "services:"
   for s in $READS_MODELS; do

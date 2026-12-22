@@ -198,7 +198,8 @@ const field = (label, input, title) => h("label", { class: "field", title }, h("
 
 // ---- State and refreshing ----
 
-const S = { me: null, status: null, models: [], pipelines: [], downloads: [], recipes: [], starters: [], textStarters: [], usage: [], clients: [], code: null, api: null, apiError: null, hub: { source: "huggingface", repo: "", token: "", url: "", sha: "", listing: null } };
+const nothing = () => ({ me: null, status: null, models: [], pipelines: [], downloads: [], recipes: [], starters: [], textStarters: [], usage: [], clients: [], code: null, api: null, apiError: null, hub: { source: "huggingface", repo: "", token: "", url: "", sha: "", listing: null } });
+const S = nothing();
 // What the user has set on the page: searches, chips, open groups (true or false once toggled), the picked starters.
 const UI = { textQ: "", textShow: "all", open: new Map(), source: "starters", q: "", show: "all", does: "all", pick: {},
   // API access: the key while its card is open (until Done; never fetched again), the model and Share prompt cache picked while off,
@@ -236,6 +237,12 @@ async function refresh(force = false) {
   const me = await api("/dashboard/me");
   S.me = me;
   if (me.access === null) {
+    // Signed out: nothing read, and no key or pairing code, stays for the browser's Back to show.
+    Object.assign(S, nothing(), { me });
+    UI.apiKey = null;
+    closeMenu();
+    closeDrawer();
+    $("content").replaceChildren();
     $("login").hidden = false;
     $("main").hidden = true;
     $("login-name").textContent = me.name;
@@ -254,6 +261,8 @@ async function refresh(force = false) {
     me.access === "client" ? { clients: [] } : api("/dashboard/clients"),
     me.access === "client" ? { apiAccess: null } : api("/dashboard/api-access").catch(() => ({ apiAccess: null })),
   ]);
+  // Signed out while this one read.
+  if (S.me?.access === null) return;
   Object.assign(S, { status, models: models.models.filter((m) => m.kind !== "translate"), pipelines: models.models.filter((m) => m.kind === "translate"), downloads: downloads.downloads, recipes: recipes.recipes.filter((r) => r.state !== "ignored"), starters: starters.starters, textStarters: textStarters.starters, usage: usage.models, clients: clients.clients, api: access.apiAccess, apiError: access.lastError ?? null });
   show();
   if (!busy() || force) render();
@@ -374,6 +383,7 @@ function overview() {
   const loaded = S.models.filter((m) => m.state === "loaded").length, loading = S.models.filter((m) => m.state === "loading").length;
   const pinned = S.models.filter((m) => m.pinned || m.apiAccess).length, images = S.recipes.filter((r) => r.state === "confirmed").length;
   const used = list.reduce((n, g) => n + g.vram.used, 0), total = list.reduce((n, g) => n + g.vram.total, 0);
+  const [usedN, usedUnit] = size(used).split(" ");
   const running = S.downloads.filter(going).length;
   const tile = (href, label, value, sub) => h(href ? "a" : "div", { class: "tile", href }, h("span", { class: "k" }, label), h("span", { class: "v" }, value), h("span", { class: "s" }, sub));
   const dots = (...parts) => parts.filter(Boolean).flatMap((p, i) => (i ? [" · ", p] : [p])).flat();
@@ -381,7 +391,7 @@ function overview() {
     h("div", { class: "legend" }, h("span", {}, h("i", { class: "seg-pinned" }), "Pinned"), h("span", {}, h("i", { class: "seg-loaded" }), "Loaded on demand"),
       S.status.systemRam?.allowance ? h("span", {}, h("i", { class: "seg-ram" }), "In system RAM") : null));
   const tiles = h("div", { class: "tiles" },
-    list.length ? tile(null, "GPU memory", [h("b", {}, size(used).split(" ")[0]), " of ", num(size(total))], plural(list.length, "GPU", "GPUs")) : null,
+    list.length ? tile(null, "GPU memory", [h("b", {}, usedN), usedUnit === size(total).split(" ")[1] ? null : ` ${usedUnit}`, " of ", num(size(total))], plural(list.length, "GPU", "GPUs")) : null,
     tile("#text", "Models", [h("b", {}, String(loaded)), " of ", num(S.models.length), " loaded"],
       dots(pinned ? [num(pinned), " pinned"] : null, loading ? [num(loading), " loading"] : null, plural(images, "image model", "image models"))),
     ((folders, free) => tile("#downloads", folders.length > 1 ? "Models folders" : "Models folder", [h("b", {}, free.split(" ")[0]), " ", num(free.split(" ")[1]), " free"],
@@ -747,7 +757,16 @@ async function editModel(m) {
   const draftMax = numberInput("Draft tokens", d.draftMax, { min: 1, max: 6, placeholder: "2", onValue: (v) => set("draftMax", v) });
   const draftRow = srow("Draft tokens", draftMax, { title: TIPS.draftTokens, unit: "of 6" });
   const loras = llama && info.adapters ? lorasRow(info, () => d.loras ?? [], (v) => set("loras", v.length ? v : undefined), refresh) : null;
-  const reset = h("button", { type: "button", class: "link sm", title: TIPS.memoryReset, onclick: () => { for (const k of MEMORY_KEYS) delete d[k]; fill(); sync(); } }, "Reset");
+  const reset = h("button", { type: "button", class: "link sm", title: TIPS.memoryReset, onclick: () => {
+    for (const k of MEMORY_KEYS) delete d[k];
+    // gpuLayers has no control: it is in Other settings' text, which is saved too.
+    try {
+      const extra = JSON.parse(other.value);
+      for (const k of MEMORY_KEYS) delete extra[k];
+      other.value = Object.keys(extra).length ? JSON.stringify(extra, null, 2) : "";
+    } catch { /* empty, or not JSON yet: Save says so */ }
+    fill(); sync();
+  } }, "Reset");
   const repo = h("input", { class: "mono", placeholder: "owner/name", "aria-label": "Repository", autocapitalize: "none" });
   const repoPop = h("div", { class: "row", hidden: true }, field("Repository", repo), h("button", { type: "button", class: "sm", onclick: () => lookUp(repo.value.trim()) }, "Look up"));
   const lookError = h("p", { class: "error", hidden: true });

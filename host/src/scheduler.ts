@@ -48,6 +48,8 @@ interface Loaded {
   /** The original settings, before automatic context and parallelism, to restore if a reload fails. */
   saved: ModelSettings;
   ready: boolean;
+  /** While it is being unloaded: settles when that has ended. */
+  unloading?: Promise<void>;
   active: number;
   lastUsed: number;
   warmed: boolean;
@@ -164,6 +166,8 @@ export class Scheduler {
   problems: string[] = [];
   /** Pause, resume and restart run one after another. */
   private transition: Promise<unknown> = Promise.resolve();
+  /** The last thing asked for, Pause or Resume: a Resume still waiting its turn gives way to a later Pause. */
+  private wantPaused = false;
 
   constructor(o: SchedulerOptions) {
     this.o = o;
@@ -316,10 +320,9 @@ export class Scheduler {
     if (!Number.isFinite(bytes) || bytes < 0 || bytes > this.memory.most) throw invalid(`systemRam is bytes, from 0 to ${this.memory.most}.`);
     const over = bytes < this.ramUsed() ? [...this.loaded.values()].filter((l) => l.option.ram) : [];
     if (over.some((l) => l.active > 0 || !l.ready)) throw new HostError(409, "in_use", "A model in system RAM is in use.");
-    for (const l of over) await this.unload(l);
-    this.o.state.update((st) => {
+    await this.unloadThen(over, () => this.o.state.update((st) => {
       st.systemRam = Math.round(bytes);
-    });
+    }));
   }
 
   /**
@@ -961,8 +964,32 @@ export class Scheduler {
     this.o.log("loaded", { model: model.id, gpus: o.gpus.join(",") });
   }
 
-  /** Unloads a model; `release` when another server's model loads into its room next (Backend.unload). */
-  private async unload(l: Loaded, release = false): Promise<void> {
+  /**
+   * Unloads a model; `release` when another server's model loads into its room next (Backend.unload). Not ready from
+   * here on, so a request that arrives meanwhile waits and loads it again. Whoever calls this looks at the queue after.
+   */
+  private unload(l: Loaded, release = false): Promise<void> {
+    l.ready = false;
+    return (l.unloading = this.takeOff(l, release).catch((e: unknown) => {
+      l.ready = true;
+      delete l.unloading;
+      throw e;
+    }));
+  }
+
+  /** Unloads these idle models, then makes a change that says what may load after them. */
+  private async unloadThen(models: Loaded[], change: () => void): Promise<void> {
+    try {
+      // All at once, so none takes a new request while another unloads.
+      const done = await Promise.allSettled(models.map((l) => this.unload(l)));
+      for (const d of done) if (d.status === "rejected") throw d.reason;
+      change();
+    } finally {
+      this.kick();
+    }
+  }
+
+  private async takeOff(l: Loaded, release: boolean): Promise<void> {
     this.memoryEpoch++;
     this.changing++;
     const before = Object.fromEntries((await this.readGpus()).map((g) => [g.index, g.used]));
@@ -1047,8 +1074,8 @@ export class Scheduler {
       await loading.stopped;
       // Stopped too late to stop the server: it loaded, so unload it.
       const late = this.loaded.get(id);
-      if (late?.ready && late.active === 0) await this.unload(late);
-      this.kick();
+      if (late?.ready && late.active === 0) await this.unload(late).finally(() => this.kick());
+      else this.kick();
       return;
     }
     const l = this.loaded.get(id);
@@ -1057,8 +1084,9 @@ export class Scheduler {
       for (const j of this.queue.filter((x) => x.model.id === id)) this.finish(j, loadCancelled());
       return;
     }
+    if (l.unloading) return l.unloading;
     if (l.active > 0 || !l.ready) throw new HostError(409, "in_use", "The model is in use.");
-    await this.unload(l);
+    await this.unload(l).finally(() => this.kick());
   }
 
   /**
@@ -1103,7 +1131,7 @@ export class Scheduler {
     if (previous.active > 0 || !previous.ready) throw new HostError(409, "in_use", "The model is in use.");
     if (this.runState !== "running") throw paused();
     await this.readGpus();
-    if (this.pumping || previous.active > 0 || this.loaded.get(model.id) !== previous) throw new HostError(409, "in_use", "The model host is loading or serving a model.");
+    if (this.pumping || previous.active > 0 || !previous.ready || this.loaded.get(model.id) !== previous) throw new HostError(409, "in_use", "The model host is loading or serving a model.");
     this.pumping = true;
     this.changing++;
     // A copy: a projector or LoRAs picked while it is loaded apply at its next load.
@@ -1200,10 +1228,9 @@ export class Scheduler {
     if (!this.gpus.some((g) => g.index === index)) throw new HostError(404, "not_found", "No such GPU.");
     const leaving = [...this.loaded.values()].filter((l) => l.option.gpus.includes(index) && (next.excluded || !next.servers.includes(serverOf(l.model))));
     if (leaving.some((l) => l.active > 0 || !l.ready)) throw new HostError(409, "in_use", "A model on that GPU is in use.");
-    for (const l of leaving) await this.unload(l);
-    this.o.state.update((s) => {
+    await this.unloadThen(leaving, () => this.o.state.update((s) => {
       s.gpuSettings[index] = next;
-    });
+    }));
   }
 
   saveSettings(model: TextModel, s: ModelSettings): void {
@@ -1254,6 +1281,7 @@ export class Scheduler {
    * then. Survives a restart.
    */
   async pause(): Promise<void> {
+    this.wantPaused = true;
     if (this.runState === "paused" || this.runState === "pausing") return;
     this.o.state.update((s) => {
       s.paused = true;
@@ -1269,8 +1297,9 @@ export class Scheduler {
   }
 
   async resume(models: TextModel[]): Promise<void> {
+    this.wantPaused = false;
     await this.serial(async () => {
-      if (this.runState === "running") return;
+      if (this.runState === "running" || this.wantPaused) return;
       this.o.state.update((s) => {
         s.paused = false;
       });
@@ -1313,7 +1342,7 @@ export class Scheduler {
           .map((l) => ({
             id: l.model.id,
             kind: l.model.kind,
-            state: l.ready ? "loaded" : "loading",
+            state: this.stateOf(l),
             ...this.loadProgress(l),
             gpus: l.option.gpus,
             pinned: this.pinned(l.model.id),
@@ -1389,14 +1418,19 @@ export class Scheduler {
   /** Unloads models of a kind idle for longer than `ms` (ComfyUI keeps its parts in memory after a job). */
   async unloadIdle(kind: TextModel["kind"], ms: number): Promise<void> {
     for (const l of [...this.loaded.values()]) {
-      if (l.model.kind === kind && l.ready && l.active === 0 && this.now() - l.lastUsed > ms) await this.unload(l).catch(() => {});
+      if (l.model.kind === kind && l.ready && l.active === 0 && this.now() - l.lastUsed > ms) await this.unload(l).catch(() => {}).finally(() => this.kick());
     }
+  }
+
+  /** One being unloaded is still loaded until it has gone. */
+  private stateOf(l: Loaded): "loading" | "loaded" {
+    return l.ready || l.unloading ? "loaded" : "loading";
   }
 
   /** Where a model is, for the library listing, and how far its load has got. */
   placement(id: string): { state: "loading" | "loaded"; gpus: number[]; loading?: Loading; calibrating?: boolean } | null {
     const l = this.loaded.get(id);
-    return l ? { state: l.ready ? "loaded" : "loading", gpus: l.option.gpus, ...this.loadProgress(l) } : null;
+    return l ? { state: this.stateOf(l), gpus: l.option.gpus, ...this.loadProgress(l) } : null;
   }
 
   /** The disk's read total now; the last known when it can't be read. */
@@ -1411,7 +1445,7 @@ export class Scheduler {
   private diskRead = 0;
 
   private loadProgress(l: Loaded) {
-    if (!l.ready && this.calibration(l.model)?.state === "calibrating") return { calibrating: true };
+    if (this.stateOf(l) === "loading" && this.calibration(l.model)?.state === "calibrating") return { calibrating: true };
     if (!l.loading) return {};
     const { read0, of } = l.loading;
     return { loading: { read: Math.min(Math.max(0, this.readDisk() - read0), of), of } };

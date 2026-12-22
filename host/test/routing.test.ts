@@ -58,7 +58,10 @@ function modelsFolder(): string {
   writeFileSync(join(dir, "shared/flux-Q4.gguf"), ggufBytes({ "general.architecture": "flux" }));
   mkdirSync(join(dir, "vllm/Qwen3-32B"), { recursive: true });
   writeFileSync(join(dir, "vllm/Qwen3-32B/config.json"), JSON.stringify({ architectures: ["Qwen3ForCausalLM"], max_position_embeddings: 32768 }));
-  writeFileSync(join(dir, "vllm/Qwen3-32B/model.safetensors"), Buffer.alloc(16));
+  writeFileSync(join(dir, "vllm/Qwen3-32B/model-00001-of-00001.safetensors"), Buffer.alloc(16));
+  writeFileSync(join(dir, "vllm/Qwen3-32B/model.safetensors.index.json"), JSON.stringify({ weight_map: { a: "model-00001-of-00001.safetensors" } }));
+  // The same weights again, as Mistral publishes them: vLLM loads only what the index lists.
+  writeFileSync(join(dir, "vllm/Qwen3-32B/consolidated.safetensors"), Buffer.alloc(16));
   writeFileSync(join(dir, "vllm/Qwen3-32B/generation_config.json"), JSON.stringify({ temperature: 0.6, top_p: 0.95, top_k: 20, repetition_penalty: 1.05, do_sample: true }));
   mkdirSync(join(dir, "vllm/remote"), { recursive: true });
   writeFileSync(join(dir, "vllm/remote/config.json"), JSON.stringify({ architectures: ["X"], auto_map: { AutoModel: "x.X" } }));
@@ -166,6 +169,7 @@ describe("the models folder", () => {
       ["z/judge-Q8_0.gguf", "rerank", "llamacpp"],
       ["z/qwen4-Q3_K_XL.gguf", "chat", "llamacpp"],
     ]);
+    expect(models[3]!.size).toBe(16);
     const qwen = models[0]!;
     expect(qwen.identity).toEqual({ basename: "Qwen3", sizeLabel: "8B", finetune: null, baseModels: [{ name: "Qwen3 8B Base", organization: "Qwen", repoUrl: null }], sourceRepo: null });
     expect(qwen.capabilities).toEqual({ tools: true, vision: false, embedding: false, reasoning: ["off", "on"], opensThinking: true });

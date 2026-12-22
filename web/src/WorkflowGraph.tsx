@@ -168,8 +168,10 @@ function Canvas({ graph, layout, blanks, types, editable, guessed, onChange, onL
   const nodes: Node<NodeData>[] = useMemo(() => Object.keys(graph).sort(byId).map((id) => {
     const n = graph[id]!;
     const [x, y] = layout[id] ?? [0, 0];
+    // The size goes back with the node: React Flow hides a node that has none until it's measured again.
+    const size = sizes.current.get(id);
     return {
-      id, type: "comfy", position: { x, y }, selected: id === selected, deletable: editable,
+      id, type: "comfy", position: { x, y }, ...(size && { measured: { width: size.w, height: size.h } }), selected: id === selected, deletable: editable,
       data: {
         id, node: n, types, inputs: portsOf(n, types), outputs: outputsOf(id, n, graph, types),
         edit: editable ? { blanks, set: (k, v) => onChange({ ...graph, [id]: { ...n, inputs: { ...n.inputs, [k]: v } } }) } : undefined,

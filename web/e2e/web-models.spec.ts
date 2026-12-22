@@ -2451,11 +2451,18 @@ test("Custom workflows: Graph draws the nodes and links; on a wide screen nodes 
   const sharpen = canvas.locator('.react-flow__node[data-id="10"]');
   const at = async () => (await sharpen.getAttribute("style"))!.match(/translate\([^)]*\)/)![0];
   const before = await at();
+  // An edit keeps every node on screen: none hides to be measured again.
+  await canvas.evaluate((el) => {
+    const w = window as unknown as { hid: number };
+    w.hid = 0;
+    new MutationObserver((ms) => { for (const m of ms) if ((m.target as HTMLElement).style.visibility === "hidden") w.hid++; }).observe(el, { subtree: true, attributeFilter: ["style"] });
+  });
   await canvas.getByLabel("sigma of node 10", { exact: true }).fill("0.5");
   // A blank made a fixed value, and a fixed value made a blank, on the sampler.
   await canvas.getByLabel("How steps of node 3 is set").selectOption({ label: "Fixed" });
   await canvas.getByLabel("steps of node 3", { exact: true }).fill("30");
   await canvas.getByLabel("How denoise of node 3 is set").selectOption({ label: "Shift" });
+  expect(await page.evaluate(() => (window as unknown as { hid: number }).hid)).toBe(0);
   // Editing on a node doesn't move it, and the panel below doesn't repeat the settings.
   expect(await at()).toBe(before);
   await expect(sharpen).toBeVisible();
@@ -3039,6 +3046,28 @@ test("the host dashboard sends an access token to the hub it was typed for only"
   await page.getByRole("button", { name: "ModelScope" }).click();
   await expect(page.getByLabel("Access token")).toHaveValue("");
   expect(await token()).toBeUndefined();
+});
+
+
+test("the host dashboard shows no API key after signing out", async ({ page }) => {
+  await serveDashboard(page, {
+    "/dashboard/api-access": { apiAccess: { model: "chat.gguf", shareCache: true, since: "2026-01-01T00:00:00Z", requests: 0, tokens: 0, addresses: { lan: null, tailnet: null, tailnetName: null }, certificate: { fingerprint: "ab".repeat(32), changedAt: null } } },
+    "/dashboard/api-access/key": { key: "sk-quokka-lantern-9931" },
+  });
+  await page.goto("https://host.test/#overview");
+  await page.goto("https://host.test/#api");
+  await page.getByRole("button", { name: "Regenerate key…" }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Regenerate key" }).click();
+  await expect(page.locator("#content")).toContainText("sk-quokka-lantern-9931");
+  await page.route("https://host.test/dashboard/me", (route) => route.fulfill({ json: { name: "Studio", access: null, fingerprint: "00:11", passwordSet: true } }));
+  await page.getByRole("button", { name: "More for Studio" }).click();
+  await page.getByRole("menuitem", { name: "Sign out" }).click();
+  await expect(page.locator("#login")).toBeVisible();
+  await page.goBack();
+  await expect(page).toHaveURL("https://host.test/#overview");
+  await page.goForward();
+  await expect(page.locator("#main")).toBeHidden();
+  await expect(page.locator("body")).not.toContainText("sk-quokka-lantern-9931");
 });
 
 

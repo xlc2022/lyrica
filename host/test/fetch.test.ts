@@ -171,17 +171,19 @@ describe("downloads", () => {
     const { d, models, data, make } = setup(hub);
     const [x] = await d.request({ source: "huggingface", repo: "org/repo", files: ["model-Q4_K_M.gguf"] });
     await settle(d);
-    // Pretend it stopped at 100 kB: delete the result, keep a partial, mark it downloading.
+    // Pretend it stopped at 100 kB, or once whole but not yet renamed: delete the result, keep a partial, mark it downloading.
     const dir = join(models, "lyrica/huggingface/org/repo");
-    unlinkSync(join(dir, "model-Q4_K_M.gguf"));
-    writeFileSync(join(dir, ".model-Q4_K_M.gguf.lyrica-part"), hub.files["model-Q4_K_M.gguf"]!.subarray(0, 100_000));
-    writeFileSync(join(data, "record.json"), "[]");
-    writeFileSync(join(data, "downloads.json"), JSON.stringify([{ ...d.get(x!.id), state: "downloading", received: 100_000, finishedAt: null }]));
-    const again = make();
-    again.start();
-    await settle(again);
-    expect(again.get(x!.id)).toMatchObject({ state: "done", verified: true, received: 300_000 });
-    expect(readFileSync(join(dir, "model-Q4_K_M.gguf"))).toEqual(hub.files["model-Q4_K_M.gguf"]);
+    for (const received of [100_000, 300_000]) {
+      unlinkSync(join(dir, "model-Q4_K_M.gguf"));
+      writeFileSync(join(dir, ".model-Q4_K_M.gguf.lyrica-part"), hub.files["model-Q4_K_M.gguf"]!.subarray(0, received));
+      writeFileSync(join(data, "record.json"), "[]");
+      writeFileSync(join(data, "downloads.json"), JSON.stringify([{ ...d.get(x!.id), state: "downloading", received, finishedAt: null }]));
+      const again = make();
+      again.start();
+      await settle(again);
+      expect(again.get(x!.id)).toMatchObject({ state: "done", verified: true, received: 300_000 });
+      expect(readFileSync(join(dir, "model-Q4_K_M.gguf"))).toEqual(hub.files["model-Q4_K_M.gguf"]);
+    }
   });
 
   it("tries a dropped connection again from where it stopped", async () => {

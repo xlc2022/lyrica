@@ -431,12 +431,17 @@ def start(spec):
     proc = subprocess.Popen(command, env=env, start_new_session=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
     proc.lyrica_ready = False
     proc.lyrica_cause = None
+    proc.lyrica_stopped = False
     proc.lyrica_reader = threading.Thread(target=watch, args=(proc,), daemon=True)
     proc.lyrica_reader.start()
     return proc
 
 
 def stop(proc):
+    # Once only: after it is reaped, its ID is free for another process.
+    if proc.lyrica_stopped:
+        return
+    proc.lyrica_stopped = True
     if proc.poll() is None:
         try:
             os.killpg(proc.pid, signal.SIGTERM)
@@ -513,6 +518,8 @@ def main():
                     error = why(current[1])
                     if error:
                         failed[name]["error"] = error
+                    # Its engine processes can outlive it, holding GPU memory.
+                    stop(current[1])
                     # Restart a crashed server, waiting longer each time: 10 s, 20 s, ... up to 5 minutes.
                     wait = min(10 * 2 ** failures.get(name, 0), 300)
                     if time.time() - current[2] > wait:

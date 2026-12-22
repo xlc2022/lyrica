@@ -118,6 +118,25 @@ describe.skipIf(!python)("the vLLM supervisor", () => {
     }
   });
 
+  it("stops what a crashed server leaves running", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "lyrica-vllm-"));
+    const fake = join(dir, "fake-vllm");
+    writeFileSync(fake, `#!/bin/sh\nsleep 1000 &\necho $! > ${dir}/engine\nexit 137\n`);
+    chmodSync(fake, 0o755);
+    const state = join(dir, "vllm.json");
+    writeFileSync(state, JSON.stringify({ generation: 0, servers: { a: { model: "/models/a", name: "a", attempt: "x1", port: 8000, gpus: [0] } } }));
+    const proc = spawn("python3", [SUPERVISOR], { env: { ...process.env, VLLM_STATE: state, VLLM_STATUS: join(dir, "status.json"), VLLM_COMMAND: fake }, stdio: "ignore" });
+    try {
+      await until(() => existsSync(join(dir, "engine")) && readFileSync(join(dir, "engine"), "utf8").trim() !== "");
+      const engine = readFileSync(join(dir, "engine"), "utf8").trim();
+      // Gone, or a zombie where nothing reaps it.
+      await until(() => !/^State:\s+[^Z]/m.test(existsSync(`/proc/${engine}/status`) ? readFileSync(`/proc/${engine}/status`, "utf8") : ""));
+    } finally {
+      proc.kill("SIGTERM");
+      await new Promise((r) => proc.once("exit", r));
+    }
+  });
+
   it("reports a server that exited, with the attempt it was started for", async () => {
     const dir = mkdtempSync(join(tmpdir(), "lyrica-vllm-"));
     const fake = join(dir, "fake-vllm");

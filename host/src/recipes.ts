@@ -417,13 +417,23 @@ export class RecipeBook {
     have: (p: Starter["parts"][number]) => string | null,
     downloading: (p: Starter["parts"][number]) => boolean = () => false,
   ): { recipe: Recipe; toDownload: Starter["parts"] } {
+    // The parts a scan found missing become the starter's: here under another name, or downloaded to its path.
+    const fillMissing = (r: Recipe) => {
+      for (const p of r.parts.filter((x) => !x.file)) {
+        const spec = starter.parts.find((s) => s.role === p.role && (s.slot ?? null) === p.slot);
+        if (!spec) continue;
+        p.file = have(spec) ?? starterPath(spec);
+        delete p.missing;
+      }
+    };
     const installed = this.recipes.find((r) => r.starter === starter.id);
     if (installed) {
       // A part the starter gained since (an optional interpolator) joins the recipe; a speed LoRA doesn't, since the
       // recipe's steps and CFG were set without it.
       const gained = starter.parts.filter((p) => p.role !== "lora" && !installed.parts.some((q) => q.role === p.role && q.slot === (p.slot ?? null)));
       installed.parts.push(...gained.map((p) => ({ role: p.role, slot: p.slot ?? null, file: have(p) ?? starterPath(p), added: false })));
-      if (gained.length) this.save();
+      fillMissing(installed);
+      this.save();
       const files = new Set(installed.parts.map((p) => p.file));
       return { recipe: installed, toDownload: starter.parts.filter((p) => files.has(starterPath(p)) && !have(p) && !downloading(p)) };
     }
@@ -441,8 +451,9 @@ export class RecipeBook {
     const found = this.recipes.find((r) => !r.starter && !r.base && r.parts.some((p) => !p.added && p.file === main) && same(r));
     if (found?.state === "confirmed") {
       found.starter = starter.id;
+      fillMissing(found);
       this.save();
-      return { recipe: found, toDownload: [] };
+      return { recipe: found, toDownload };
     }
     const recipe: Recipe = {
       id: found?.id ?? randomUUID(), name: starter.name, state: "confirmed", arch: t.arch, template: t.name, does: t.does, useFor: starter.useFor ?? "both",

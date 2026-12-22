@@ -26,6 +26,7 @@ export interface Bundle {
     loras: { file: string; strength: number }[];
     defaults: Record<string, string | number>;
     starter: string | null;
+    longestSeconds?: number;
   };
   /** A custom workflow's own fields; null for a model on a built-in template. */
   workflow: null | {
@@ -68,6 +69,7 @@ export function exportRecipe(r: Recipe, t: Template, parts: Part[], record: Map<
       id: r.id, name: r.name, template: t.custom ? t.custom.base ?? r.template : r.template, useFor: r.useFor ?? "both",
       parts: r.parts.map((p) => ({ role: p.role, slot: p.slot, file: p.file, added: p.added, ...(p.missing ? { missing: p.missing } : {}) })),
       loras: r.loras.map((l) => ({ ...l })), defaults: { ...r.defaults }, starter: r.starter,
+      ...(r.longestSeconds ? { longestSeconds: r.longestSeconds } : {}),
     },
     workflow: t.custom ? {
       label: t.custom.name, from: t.custom.from, base: t.custom.base ?? null, does: t.does[0]!, arch: t.arch, loaders: t.loaders ?? null,
@@ -130,6 +132,7 @@ export function readBundle(body: Record<string, unknown>): Bundle {
       id: r.id, name: text(typeof r.name === "string" ? r.name.trim() : r.name, "recipe.name", 80), template: text(r.template, "recipe.template", 64),
       useFor: r.useFor === "fast" || r.useFor === "quality" ? r.useFor : "both", parts, loras,
       defaults: r.defaults as Record<string, string | number>, starter: typeof r.starter === "string" && /^[\w.-]{1,64}$/.test(r.starter) ? r.starter : null,
+      ...(typeof r.longestSeconds === "number" && r.longestSeconds > 0 ? { longestSeconds: r.longestSeconds } : {}),
     },
     workflow: w ? {
       label: text(w.label, "workflow.label", 80), from: w.from === "copy" ? "copy" : "import", base: typeof w.base === "string" ? text(w.base, "workflow.base", 64) : null,

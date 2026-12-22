@@ -100,6 +100,25 @@ describe("the GPU queue", () => {
     expect(scheduler.placement("m")?.state).toBe("loaded");
   });
 
+  it("loads a model again for a request that arrives while it is being unloaded", async () => {
+    const { scheduler, llamacpp, gpus } = setup([24], { quietMs: 20 });
+    const m = textModel("m", 10);
+    await scheduler.loadNow(m);
+    const unload = llamacpp.unload.bind(llamacpp);
+    llamacpp.unload = async (model) => {
+      await new Promise((r) => setTimeout(r, 50));
+      await unload(model);
+    };
+    const unloading = scheduler.unloadNow("m");
+    const served = scheduler.run(m, "chat", async () => {
+      await new Promise((r) => setTimeout(r, 100));
+      return gpus.loaded.has("m");
+    });
+    await unloading;
+    expect(await served).toBe(true);
+    expect(llamacpp.calls).toEqual(["load m@0", "unload m", "load m@0"]);
+  });
+
   it("unloads a model whose server can't stop mid-load once it has loaded", async () => {
     const { scheduler, llamacpp, gpus } = setup();
     llamacpp.loadMs = 100;
@@ -832,6 +851,19 @@ describe("pause", () => {
     await scheduler.pause();
     await until(() => scheduler.runState === "paused");
     expect(scheduler.problems).toEqual(["GPU 0: couldn't unload stuck; it may still hold memory.", "llamacpp: llama.cpp couldn't unload 1 model."]);
+  });
+
+  it("ends paused when Pause is the last thing asked for, whatever is still queued", async () => {
+    const { scheduler, state } = setup();
+    const busy = hold(scheduler, textModel("m", 10));
+    await busy.started;
+    await scheduler.pause();
+    const resumed = scheduler.resume([]);
+    await scheduler.pause();
+    busy.release();
+    await resumed;
+    expect(scheduler.runState).toBe("paused");
+    expect(state.get().paused).toBe(true);
   });
 
   it("runs a pause and a quick resume one after the other", async () => {

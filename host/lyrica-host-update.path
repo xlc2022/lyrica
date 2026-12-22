@@ -1,5 +1,6 @@
 # Installed by host/install.sh: starts lyrica-host-update.service when host-api
-# writes a request into the one folder of the updater's it can write. See
+# writes a request into the one folder of the updater's it can write, or when a
+# run died (a reboot) and left its mark, "running", to clear up after it. See
 # host/README.md, "Updates".
 [Unit]
 Description=Lyrica model host: update requests
@@ -7,6 +8,7 @@ Description=Lyrica model host: update requests
 [Path]
 PathExists=/var/lib/lyrica-host-update/inbox/request.json
 PathExists=/var/lib/lyrica-host-update/inbox/delete.json
+PathExists=/var/lib/lyrica-host-update/running
 Unit=lyrica-host-update.service
 
 [Install]
