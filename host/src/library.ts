@@ -503,13 +503,15 @@ function readJson(path: string): any {
 function vllmModel(root: string, dir: string, files: string[]): TextModel | null {
   const config = readJson(join(dir, "config.json"));
   if (!config || !Array.isArray(config.architectures)) return null;
-  // A sharded model is offered only once every shard is here (they appear only once checked).
+  let weights = files.filter((f) => f.endsWith(".safetensors"));
+  // A sharded model is offered only once every shard is here (they appear only once checked). vLLM loads what the index
+  // lists, not a second copy beside it (Mistral's consolidated.safetensors): filter_duplicate_safetensors_files.
   if (files.includes("model.safetensors.index.json")) {
     const index = readJson(join(dir, "model.safetensors.index.json"));
-    const shards = new Set(Object.values(index?.weight_map ?? {}) as string[]);
-    if (!shards.size || [...shards].some((f) => !files.includes(f))) return null;
+    weights = [...new Set(Object.values(index?.weight_map ?? {}) as string[])];
+    if (!weights.length || weights.some((f) => !files.includes(f))) return null;
   }
-  const size = files.filter((f) => f.endsWith(".safetensors")).reduce((n, f) => n + statSync(join(dir, f)).size, 0);
+  const size = weights.reduce((n, f) => n + statSync(join(dir, f)).size, 0);
   const tokenizer = readJson(join(dir, "tokenizer_config.json"));
   const template = files.includes("chat_template.jinja") ? readFileSync(join(dir, "chat_template.jinja"), "utf8") : typeof tokenizer?.chat_template === "string" ? tokenizer.chat_template : null;
   const embedding = files.includes("modules.json");
