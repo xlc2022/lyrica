@@ -265,7 +265,8 @@ export class SshTarget implements ExecutionTarget {
 export function groupRun(command: string, ready?: string): { run: string; kill: string } {
   const file = `"\${TMPDIR:-/tmp}/lyrica-run-${randomBytes(8).toString("hex")}"`;
   const say = ready ? `printf '%s\\n' ${quote(ready)}` : "";
-  // Its input goes through descriptor 3: dash gives a background command /dev/null before it reads `<&0`.
+  // Its input goes through descriptor 3: dash gives a background command /dev/null before it reads `<&0`. dash's kill
+  // takes a group after `--` only with `-s`.
   // The account's own shell, unless it is one that can't read the agent's commands.
   const shell = 's="${SHELL:-/bin/sh}"; case "$s" in */fish|*/csh|*/tcsh) s=/bin/sh;; esac; ';
   return {
@@ -274,6 +275,6 @@ export function groupRun(command: string, ready?: string): { run: string; kill: 
 fi`
       : `if command -v setsid >/dev/null 2>&1; then ${shell}exec 3<&0; setsid "$s" -c ${quote(command)} <&3 3<&- & p=$!; exec 3<&-; echo "$p" > ${file}; wait "$p"; r=$?; rm -f ${file}; exit "$r"; else ${command}
 fi`,
-    kill: `f=${file}; if [ -f "$f" ]; then kill -KILL -- "-$(cat "$f")" 2>/dev/null; rm -f "$f"; fi`,
+    kill: `f=${file}; if [ -f "$f" ]; then kill -s KILL -- "-$(cat "$f")" 2>/dev/null; rm -f "$f"; fi`,
   };
 }
