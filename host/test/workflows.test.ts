@@ -430,4 +430,23 @@ describe("the workflow API", () => {
     expect(resetAgain.status).toBe(400);
     expect(resetAgain.body.error.message).toMatch(/on its template already/);
   });
+
+  it("keeps references optional once a built-in's workflow is edited, and required in an import", async () => {
+    const builtIn = TEMPLATES().get("qwen-image-2.1")!;
+    const s = await stack({ extra: [...new Set(Object.values(builtIn.workflow).map((n) => n.class_type)), "UNETLoader", "CLIPLoader", "VAELoader"] });
+    const file = "shared/sdxl-base.safetensors";
+    const parts = [{ role: "diffusion" as const, slot: null }, { role: "text_encoder" as const, slot: "qwen3vl_8b" }, { role: "vae" as const, slot: null }].map((p) => ({ ...p, file, added: false }));
+    const { id } = s.book.add({ name: "Qwen", state: "confirmed", arch: "qwen-image-2.1", template: "qwen-image-2.1", does: ["create", "edit"], useFor: "both", parts, loras: [], defaults: STARTERS.find((x) => x.template === "qwen-image-2.1")!.defaults, base: null, starter: null });
+    const { workflow } = (await s.api(`/host/v1/recipes/${id}/workflow`)).body;
+    const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==", "base64").toString("base64");
+    const make = (references: string[]) => s.api("/host/v1/images/create", { body: { recipe: id, prompt: "x", ...(references.length ? { references } : {}) } });
+    expect((await s.api(`/host/v1/recipes/${id}/workflow`, { method: "PUT", body: { workflow } })).status).toBe(200);
+    expect((await make([])).status).toBe(200);
+    expect((await make([png])).status).toBe(200);
+    // A reference loaded whatever the job sends, as an import's are, has to be sent.
+    delete workflow.ref1._if;
+    expect((await s.api(`/host/v1/recipes/${id}/workflow`, { method: "PUT", body: { workflow } })).status).toBe(200);
+    expect((await make([])).body.error.message).toBe("This recipe's workflow takes 1 reference image.");
+    expect((await make([png])).status).toBe(200);
+  });
 });

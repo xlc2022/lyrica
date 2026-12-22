@@ -1517,7 +1517,8 @@ body may be up to 2 MB. Not on a host using stable-diffusion.cpp.
   it has the action's websocket output and no other node that writes files
   or is an output (by name, and by ComfyUI's node list); a `Load…` node's
   file is a blank; and no value names a path outside the models folder. A
-  custom workflow's references are all required in a job. Each job checks
+  job must send each reference that a node without an `_if` for it loads:
+  all of an import's, and none of a copied built-in's. Each job checks
   the workflow again once ComfyUI has started and reported its nodes, and
   fails with `503 model_unavailable` if it hasn't reported them or the
   check finds a problem; the recipe then lists as `unsupported`.
@@ -1706,6 +1707,7 @@ the action is `invalid`.
   default (Krea 2's `shift` 1.15), else the host's (`shift` 3). A host from
   before these four refuses them as unknown fields.
   `references` only for a template that takes them (otherwise `invalid`).
+  FLUX.3 klein scales each to about one megapixel.
 - `POST /host/v1/images/edit`: as create without `width` and `height`, plus
   `"image": "<base64>"` and an optional `"mask": "<base64>"` (its white
   part is changed). Qwen-Image 2.1 gives the image's own size on a
@@ -1714,8 +1716,8 @@ the action is `invalid`.
   megapixel. The result is about the recipe's
   `editMegapixels` (4 by default) in the image's own shape on a 32-pixel
   grid for P-H3-Image and MiniMax-H3-Image, so a small image comes back
-  larger. Up to three `references` for Qwen-Image 2.1, P-H3-Image and
-  MiniMax-H3-Image. Qwen-Image 2.1 scales a mask of another size to
+  larger. Up to three `references` for Qwen-Image 2.1, P-H3-Image,
+  MiniMax-H3-Image and FLUX.3 klein. Qwen-Image 2.1 scales a mask of another size to
   the image, grows it by 24 of the image's pixels, cuts out the
   part of the image around it (twice the mask's width and height, at least
   1024 pixels a side where the image has them) and runs LanPaint's sampler
