@@ -454,7 +454,7 @@ fn run(s: &mut Session, a: Act) {
 /// The Files tab's rows: icon or thumbnail, name, time, size, and on hover
 /// Rename and Delete before ⋯ (the web's Files rows). Ctrl-click picks a
 /// row, Shift-click a run of them.
-fn rows(ui: &mut Ui, store: &Store, v: &mut FilesView, list: &[Entry]) -> Option<Act> {
+fn rows(ui: &mut Ui, store: &Arc<Store>, v: &mut FilesView, list: &[Entry]) -> Option<Act> {
     let c = w::p(ui);
     let mut act = None;
     let row_h = 40.0;
@@ -627,7 +627,7 @@ fn selection_bar(ui: &mut Ui, c: &crate::theme::Palette, v: &mut FilesView) -> O
 /// tile when `selected` is given; a click returns the path to open.
 pub fn grid(
     ui: &mut Ui,
-    store: &Store,
+    store: &Arc<Store>,
     paths: &[String],
     mut selected: Option<&mut BTreeSet<String>>,
     tile: f32,
@@ -648,8 +648,10 @@ pub fn grid(
                 for p in paths.iter().skip(row * per).take(per) {
                     let (rect, r) = ui.allocate_exact_size(vec2(tile, tile), egui::Sense::click());
                     ui.painter().rect_filled(rect, 8.0, c.tool);
-                    match super::viewer::image(ui, store, p) {
-                        Some(img) if crate::tools::mime(p).starts_with("image/") => cover(ui, img, rect, 8),
+                    // A clip isn't read for its tile.
+                    let pic = crate::tools::mime(p).starts_with("image/");
+                    match pic.then(|| super::viewer::image(ui, store, p)).flatten() {
+                        Some(img) => cover(ui, img, rect, 8),
                         _ => crate::icons::paint(ui, egui::Rect::from_center_size(rect.center(), vec2(24.0, 24.0)), "play", c.muted),
                     }
                     ui.painter().rect_stroke(rect, 8.0, egui::Stroke::new(1.0, c.line), egui::StrokeKind::Inside);
@@ -1026,7 +1028,7 @@ pub fn dialogs(s: &mut Session, ui: &mut Ui) {
 
 /// A picture picker for a button: a search box over a grid of the store's
 /// pictures, newest first (the web's image picker). The path picked.
-pub fn pick_picture(button: &egui::Response, store: &Store) -> Option<String> {
+pub fn pick_picture(button: &egui::Response, store: &Arc<Store>) -> Option<String> {
     let mut picked = None;
     egui::Popup::menu(button).close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside).show(|ui| {
         ui.set_width(440.0);
