@@ -342,10 +342,16 @@ export class ThreadHost {
     return this.threads.get(`${userId}/${pool}/${threadId}`)?.context();
   }
 
-  /** Stops and drops every thread of the user (Lock), or of everyone. */
-  async close(userId?: string): Promise<void> {
+  /**
+   * Stops and drops every thread of the user (Lock), or of everyone. One that hasn't stopped at `late` is left to
+   * end by itself: a Lock doesn't wait for a tool that ignores its stop.
+   */
+  async close(userId?: string, late?: Promise<void>): Promise<void> {
     const mine = [...this.threads].filter(([k]) => !userId || k.startsWith(`${userId}/`));
-    await Promise.all(mine.map(async ([k, t]) => { this.threads.delete(k); await t.close(); }));
+    await Promise.all(mine.map(async ([k, t]) => {
+      this.threads.delete(k);
+      if (!await inTime(t.close(), late)) this.opts.log(`thread ${t.threadId} didn't stop in time for the lock: messages waiting in it weren't stored`);
+    }));
   }
 
   /** Drops one thread's record, after it is forgotten. */
@@ -355,6 +361,12 @@ export class ThreadHost {
     this.threads.delete(key);
     this.withdrawHeld(userId, pool, threadId);
   }
+}
+
+/** Waits for `work`, but no longer than `late`; says whether it ended. */
+export async function inTime(work: Promise<unknown>, late?: Promise<void>): Promise<boolean> {
+  if (!late) { await work; return true; }
+  return Promise.race([work.then(() => true), late.then(() => false)]);
 }
 
 /** What to do with the threads the user ticked in Set up from recent work; the user's own message stays short. */

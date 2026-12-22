@@ -726,7 +726,8 @@ class Models {                                              // new Models(keyrin
   that is gone, on a stale or down endpoint, or unfit for the `need`
   (tools, context window, image or edit). `checkThreadList` and
   `setColumnTask` refuse a list the router would refuse, before anything is
-  written; a switched-off model the stored list already held is dropped instead.
+  written; a switched-off model the stored list already held is dropped instead,
+  unless that leaves the edited list empty.
 - **Hosts** are called only through `fetchFor`: undici, with a connector that
   checks the pinned key before any byte is sent, no session resumption,
   addresses tried in order. A changed key ends the call with
