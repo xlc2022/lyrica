@@ -68,19 +68,30 @@ fail() { # step: the update stops here, and the running commit is untouched
 # A run that stops partway (stopped, killed, a crash) says so: host-api
 # refuses requests while the file shows a step, so a step left behind would
 # hold the host there. The lock is held, so any step in the file is this
-# run's, or one left by a run that died (a reboot, SIGKILL), which this run
-# clears the same way. A paused host is resumed unless it was paused before.
-on_exit() {
+# run's, or one left by a run that died (a reboot, SIGKILL), which the next
+# run clears the same way as it starts. $RUNNING is there while a run is, so
+# lyrica-host-update.path starts that next run itself, after a reboot too; it
+# says "resume" while this updater has the host paused.
+RUNNING=$UPDATE/running
+resume() { # then optional: seconds to wait for host-api, which a reboot starts again too
+  local waited=0
+  [ "$(cat "$RUNNING" 2>/dev/null)" = resume ] || return 0
+  until [ "$waited" -ge "${1:-0}" ] || [ -n "$(host_state)" ]; do sleep "$POLL"; waited=$((waited + POLL)); done
+  api_logged POST /host/v1/resume || say "the host may still be paused: resume it on its dashboard"
+  : >"$RUNNING"
+}
+settle() { # as resume
   local s
+  resume "${1:-0}"
+  rm -f "$RUNNING"
   s=$(jq -r '.state // empty' "$STATE_FILE" 2>/dev/null || true)
   case "$s" in fetching|draining|building|rolling-back) ;; *) return 0 ;; esac
-  if declare -F resume >/dev/null; then resume; fi
   # A dead run's: what it was asked for, from the file.
   [ -n "${TAG:-}${MODELS:-}" ] || { TAG=$(jq -r '.tag // empty' "$STATE_FILE"); MODELS=$(jq -r '.models // empty' "$STATE_FILE"); }
   set_state failed "${TAG:-}" stopped
   say "${MODELS:+models folder }update ${TAG:-${MODELS:-}} stopped at $s"
 }
-trap on_exit EXIT
+trap settle EXIT
 trap 'exit 1' TERM INT HUP
 
 api() { curl -fsS --max-time 10 -X "$1" "$API$2" 2>/dev/null; }
@@ -91,6 +102,8 @@ host_commit() { api GET /host/v1/status | jq -r '.commit // empty' 2>/dev/null |
 # The models folder and the extra folders (name=path joined by ":") host-api reports, as "folder|extras".
 host_models() { api GET /host/v1/status | jq -r '"\(.modelsFolder.path // "")|\([.modelsFolders[1:][]? | "\(.name)=\(.path)"] | join(":"))"' 2>/dev/null || true; }
 rgit() { git --git-dir="$REPO" "$@"; }
+
+settle "$PROBATION_SECONDS"
 
 # An update names a tag, a commit (Lyrica's latest merge), or both (the
 # tag's commit must be that one); a models folder comes alone.
@@ -277,6 +290,7 @@ if [ -n "$MODELS" ]; then
 fi
 
 # --- Fetch, and check the tag (or, for a models folder, have the running commit) ---
+: >"$RUNNING"
 set_state fetching "$TAG"
 [ -d "$REPO" ] || fail "no deploy repository (run install.sh)"
 fetch() {
@@ -310,8 +324,8 @@ fi
 # --- Pause: running jobs finish first ---
 set_state draining "$TAG"
 WAS_PAUSED=; [ "$(host_state)" = paused ] && WAS_PAUSED=1
-resume() { [ -n "$WAS_PAUSED" ] || api POST /host/v1/resume >/dev/null || true; }
 if [ -z "$WAS_PAUSED" ]; then
+  echo resume >"$RUNNING"
   api_logged POST /host/v1/pause || fail "pause"
   waited=0
   until [ "$(host_state)" = paused ]; do

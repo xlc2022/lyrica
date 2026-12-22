@@ -290,6 +290,27 @@ describe("lyrica-host-update, stopped partway", () => {
     expect(w.api.state).toBe("running");
   });
 
+  it("clears up after a run that died, resuming the host unless it was paused before", async () => {
+    for (const before of ["running", "paused"]) {
+      const w = await world();
+      w.api.state = before;
+      w.release("two", { slow: true });
+      const child = w.start("--tag", "update/two");
+      const exited = new Promise<void>((r) => child.on("exit", () => r()));
+      for (let i = 0; i < 100 && w.installs().length === 0; i++) await new Promise((r) => setTimeout(r, 100));
+      process.kill(-child.pid!, "SIGKILL");
+      await exited;
+      expect(w.state().state).toBe("building");
+      expect(w.api.state).toBe("paused");
+      // What lyrica-host-update.path starts the updater for.
+      expect(existsSync(join(w.dir, "running"))).toBe(true);
+      expect((await w.run("--request")).code).toBe(0);
+      expect(w.state()).toMatchObject({ state: "failed", error: "stopped", tag: "update/two" });
+      expect(w.api.state).toBe(before);
+      expect(existsSync(join(w.dir, "running"))).toBe(false);
+    }
+  });
+
   it("clears a step left by a run that died, so the next request goes through", async () => {
     const w = await world();
     writeFileSync(join(w.dir, "status", "state.json"), JSON.stringify({ available: true, state: "building", tag: "update/two" }));
