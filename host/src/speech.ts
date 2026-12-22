@@ -62,7 +62,12 @@ export class Speech implements Backend {
     const folder = modelAt(this.o.models, model.id);
     await this.post("/load", model.qwenTts
       ? { name: model.id, folder, device: at.gpus[0] }
-      : { name: model.id, folder, file: model.onnx, device: at.gpus.length ? at.gpus[0] : "cpu" }, this.o.loadTimeoutMs, base);
+      : { name: model.id, folder, file: model.onnx, device: at.gpus.length ? at.gpus[0] : "cpu" }, this.o.loadTimeoutMs, base)
+      // A load that failed on a GPU can leave its CUDA context: the server restarts on an unload once it holds nothing.
+      .catch(async (e: unknown) => {
+        await this.unload(model).catch(() => {});
+        throw e;
+      });
   }
 
   async unload(model: TextModel): Promise<void> {

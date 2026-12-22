@@ -107,7 +107,6 @@ class Model:
                 raise Refused(503, "model_unavailable", "This speech server has no GPU support; it runs voices on the CPU.")
             providers = [("CUDAExecutionProvider", {"device_id": int(device)}), "CPUExecutionProvider"]
         self.folder = folder
-        self.gpu = device != "cpu"
         options = ort.SessionOptions()
         options.log_severity_level = 3
         self.session = ort.InferenceSession(os.path.join(folder, file), sess_options=options, providers=providers)
@@ -265,6 +264,7 @@ class Handler(BaseHTTPRequestHandler):
                 if EXITING:
                     raise Refused(503, "model_unavailable", "The speech server is restarting.")
                 loaded = name in MODELS
+                GPU_USED = GPU_USED or device != "cpu"  # a load that fails may still have made a CUDA context
             if not loaded:
                 model = Model(folder, file, device)
                 with LOCK:
@@ -272,7 +272,6 @@ class Handler(BaseHTTPRequestHandler):
                     if EXITING:
                         raise Refused(503, "model_unavailable", "The speech server is restarting.")
                     MODELS[name] = model
-                    GPU_USED = GPU_USED or model.gpu
             return self.send(200, {"loaded": True})
         if self.path == "/unload":
             with LOCK:
@@ -338,7 +337,7 @@ MODELS_EXTRA = os.environ.get("MODELS_EXTRA_ROOT", "/models-extra")
 def in_models(real):
     """Whether a resolved path is inside the main models folder or an extra one."""
     return any(real.startswith(os.path.realpath(d) + os.sep) for d in (MODELS_DIR, MODELS_EXTRA))
-# Whether this process has run a voice on a GPU (and so holds a CUDA context).
+# Whether this process has loaded a voice on a GPU (and so holds a CUDA context).
 GPU_USED = False
 # Set once it will exit: it loads nothing more and isn't healthy.
 EXITING = False
