@@ -133,7 +133,8 @@ describe("signing in to the Claude plan", () => {
       expect(stored.api_key).not.toContain("good-code");
       // A settings file carries a Claude plan signed out: its sign-in is Claude Code's, on this server.
       const row = gatherSettings(db, USER_PARTS, true).find((r) => r.t === "row" && r.table === "endpoints" && r.row.id === plan.id);
-      expect(row).toMatchObject({ row: { api: "claude", api_key: null } });
+      expect(row).toMatchObject({ row: { api: "claude" } });
+      expect(row).not.toHaveProperty("row.api_key");
     } finally {
     }
     expect(m.models.planAccount(m.ada.id, plan.id)).toBe("ada@example.com");
