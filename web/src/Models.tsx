@@ -1366,14 +1366,22 @@ function HostDrawer({ ctx, ep, host, onClose }: { ctx: MCtx; ep: Endpoint; host?
   const status = host && "status" in host ? host.status : undefined;
   const [name, setName] = useState(ep.name);
   const [addresses, setAddresses] = useState((ep.addresses ?? []).join("\n"));
-  // The folders as the drawer opened: what a change is measured against.
-  const [before] = useState(() => (status ? foldersOf(status) : []));
-  const [rows, setRows] = useState<FolderRow[]>(() => before.map((f, key) => ({ key, name: f.name, path: f.path, was: f })));
-  const [nextKey, setNextKey] = useState(before.length);
+  // The folders as the host first gave them, which may be after the drawer opened (it was off): what a change is measured against.
+  const [before, setBefore] = useState<HostModelsFolder[]>();
+  const [rows, setRows] = useState<FolderRow[]>([]);
+  const [nextKey, setNextKey] = useState(0);
+  if (status && !before) {
+    const now = foldersOf(status);
+    setBefore(now);
+    setRows(now.map((f, key) => ({ key, name: f.name, path: f.path, was: f })));
+    setNextKey(now.length);
+  }
   // A host from before several folders takes only a new main folder.
   const several = !!status?.modelsFolders;
   const ram = status?.systemRam;
-  const [allowance, setAllowance] = useState(ram?.allowance ? String(Math.round(ram.allowance / GB)) : "");
+  // Undefined until typed in, so Save sends an allowance only when it was changed here.
+  const [typedRam, setAllowance] = useState<string>();
+  const allowance = typedRam ?? (ram?.allowance ? String(Math.round(ram.allowance / GB)) : "");
   const [asking, setAsking] = useState(false);
   const [run, busy, error] = useAction();
   const ref = useRef<HTMLElement>(null);
@@ -1394,12 +1402,12 @@ function HostDrawer({ ctx, ep, host, onClose }: { ctx: MCtx; ep: Endpoint; host?
   const readdressed = list.join(" ") !== (ep.addresses ?? []).join(" ");
   const changesFolder = !!status?.update?.available && !hostUpdating(status) && status.modelsFoldersSetBy !== "nixos";
   const listed = (r: FolderRow[]) => r.map((x, i) => `${i ? x.name.trim() : ""}=${x.path.trim()}`).join(":");
-  const moved = !!status && changesFolder && listed(rows) !== listed(before.map((f, key) => ({ key, name: f.name, path: f.path })));
+  const moved = !!before && changesFolder && listed(rows) !== listed(before.map((f, key) => ({ key, name: f.name, path: f.path })));
   const problem = moved ? folderProblem(rows) : undefined;
   const setRow = (key: number, change: Partial<FolderRow>) => setRows(rows.map((r) => (r.key === key ? { ...r, ...change } : r)));
   const most = ram ? Math.floor(ram.most / GB) : 0;
   const wanted = allowance.trim() ? Math.min(most, Math.max(0, Math.round(Number(allowance)))) * GB : 0;
-  const reallowed = !!ram && Number.isFinite(wanted) && wanted !== ram.allowance;
+  const reallowed = typedRam !== undefined && !!ram && Number.isFinite(wanted) && wanted !== ram.allowance;
   const ready = !!name.trim() && list.length > 0 && !problem && (renamed || readdressed || moved || reallowed);
   const save = () => run(async () => {
     if (renamed) await patch(u(userId, "endpoints", ep.id), { name: name.trim() } satisfies EndpointChange);
@@ -1466,7 +1474,7 @@ function HostDrawer({ ctx, ep, host, onClose }: { ctx: MCtx; ep: Endpoint; host?
               <span title={RAM_TIP}>System RAM</span>
               <span className="with-unit">
                 <input type="number" min={0} max={most} step={1} placeholder="Off" value={allowance} onChange={(e) => setAllowance(e.target.value)}
-                  onBlur={() => allowance.trim() && setAllowance(String(Math.min(most, Math.max(0, Math.round(Number(allowance) || 0)))))} />
+                  onBlur={() => typedRam?.trim() && setAllowance(String(Math.min(most, Math.max(0, Math.round(Number(allowance) || 0)))))} />
                 <span className="unit">of <span className="num">{most}</span> GB</span>
               </span>
               <span className="sr-only">{RAM_TIP}</span>
@@ -1478,7 +1486,7 @@ function HostDrawer({ ctx, ep, host, onClose }: { ctx: MCtx; ep: Endpoint; host?
       {asking && (
         <Dialog labelledBy="folders-title" onCancel={() => setAsking(false)} onSubmit={() => { setAsking(false); void save(); }}>
           <h2 id="folders-title">Change the models folders of {ep.name}?</h2>
-          <p>{folderChanges(rows, before)}</p>
+          <p>{folderChanges(rows, before!)}</p>
           <div className="dlg-actions">
             <button type="button" onClick={() => setAsking(false)}>Cancel</button>
             <button type="submit" className="primary" autoFocus>Change</button>

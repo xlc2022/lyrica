@@ -1478,6 +1478,7 @@ test("a host's System RAM: off until set in its drawer, then a block on its card
   const shot = async (name: string) => { if (process.env.SCREENSHOTS) await page.screenshot({ path: `${process.env.SCREENSHOTS}/system-ram-${name}-${page.viewportSize()!.width}.png`, fullPage: true }); };
   const big = "lyrica/huggingface/ada/Big-MoE-GGUF/Big-MoE-Q6_K.gguf";
   let localOffering = "";
+  let off = false;
   let systemRam = { total: 96 * GB, most: 76 * GB, allowance: 0, used: 0, models: [] as { id: string; ram: number }[] };
   const status = () => ({
     name: "box", version: "0.9.0", fingerprint: "SHA256:aaaa", state: "running", downloads: { active: 0 }, modelsFolder: { path: "/srv/models", free: 2 ** 40 }, systemRam,
@@ -1491,7 +1492,7 @@ test("a host's System RAM: off until set in its drawer, then a block on its card
     const model = (local.models as Record<string, unknown>[])[0]!;
     real.endpoints.push({ ...local, id: "ep-box", name: "box", api: "host", addresses: ["box.lan:7236"], fingerprint: "SHA256:aaaa", state: "up", shared: false,
       models: [{ ...model, id: "off-big", endpointId: "ep-box", rawName: big, name: "Big-MoE-Q6_K" }] });
-    real.hosts.push({ endpointId: "ep-box", status: status() });
+    real.hosts.push(off ? { endpointId: "ep-box", error: "box is off" } : { endpointId: "ep-box", status: status() });
     localOffering = String(model.id);
     await route.fulfill(json(real));
   });
@@ -1600,6 +1601,24 @@ test("a host's System RAM: off until set in its drawer, then a block on its card
   await loras.scrollIntoViewIfNeeded();
   await shot("serving-loras");
   await noHorizontalScroll(page);
+
+  // Edit opened while the host is off: once it answers, its allowance shows, and a new name is all Save sends.
+  off = true;
+  asked.length = 0;
+  const renamed: unknown[] = [];
+  await page.route(/\/api\/u\/[^/]+\/endpoints\/ep-box$/, (route) => { renamed.push(route.request().postDataJSON()); return route.fulfill(json({})); });
+  await page.goto(`/#/u/${userId}/models/hosts`);
+  await page.reload();
+  await card.getByRole("button", { name: "Edit" }).click();
+  await expect(field).toHaveCount(0);
+  off = false;
+  await page.evaluate(() => dispatchEvent(new Event("focus")));
+  await expect(field).toHaveValue("48");
+  await drawer.getByLabel("Name", { exact: true }).fill("box two");
+  await drawer.getByRole("button", { name: "Save" }).click();
+  await expect(drawer).toHaveCount(0);
+  expect(renamed).toEqual([{ name: "box two" }]);
+  expect(asked).toEqual([]);
 });
 
 
