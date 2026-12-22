@@ -62,6 +62,7 @@ else
   say "Done. Kept, since they hold Lyrica's data or were not installed by install.sh:"
   for d in $DATA; do [ -e "$d" ] && say "  $d"; done
   say "  the lyrica, lyrica-build and lyrica-caddy users, and the lyrica-clients group"
-  say "Run $0 --purge to delete those too; copy /var/lib/lyrica first if anyone may want their memories back."
+  # Not $0: it may be the installed copy, which is gone now.
+  say "To delete those too, run daemon/deploy/uninstall.sh --purge from a checkout of the repository; copy /var/lib/lyrica first if anyone may want their memories back."
 fi
 say "apt packages (bubblewrap, gocryptfs, passt, nftables, Node, tailscale, kiwix-tools, ...) stay; remove them with apt only if nothing else uses them."

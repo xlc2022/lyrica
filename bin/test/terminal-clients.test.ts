@@ -1,12 +1,13 @@
 import { chmodSync, mkdtempSync, readdirSync, rmSync, statSync } from "node:fs";
+import { createServer, type ServerResponse } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import type { MemoryDetail, MemoryHistory, ThreadSummary } from "@lyrica/daemon/api";
+import type { MemoryDetail, MemoryHistory, ThreadSummary, UserMap } from "@lyrica/daemon/api";
 import { browser, daemon, login, runtime } from "../../daemon/test/helpers.ts";
 import { chat } from "../chat.ts";
 import { Interrupted, type Io } from "../client.ts";
-import { mem } from "../mem.ts";
+import { mem, render, unrender } from "../mem.ts";
 
 // `lyrica chat` and `lyrica mem` against a real lyricad over its socket,
 // with a scripted terminal (docs/daemon.md, "Terminal clients").
@@ -122,6 +123,39 @@ describe("lyrica chat and lyrica mem", () => {
       `[[u:${s.rt.ada.id}]] keeps marigold seeds in a jar`,
       `[[u:${s.rt.ada.id}]] keeps marigold seeds in a tin`,
     ]);
+  });
+
+  it("leaves a mention as its token when its name couldn't be turned back", () => {
+    const user = (displayName: string) => ({ displayName, pronouns: { subj: "they", obj: "them", poss: "their", possPro: "theirs", refl: "themself" } });
+    const users = { a: user("Sam"), b: user("sam"), c: user("Ada: gardener"), d: user("Ada") } as unknown as UserMap;
+    const text = "[[u:a]] and [[u:c:obj]] met [[u:d:poss-pro]]";
+    expect(render(text, users, true)).toBe("[[u:a]] and [[u:c:obj]] met {Ada:poss-pro}");
+    expect(unrender(render(text, users, true), users)).toBe(text);
+  });
+
+  it("leaves a chat whose reply never comes: when lyricad goes away, or at a second Ctrl-C", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "lyrica-stand-in-"));
+    const socket = join(dir, "lyricad.sock");
+    let events: ServerResponse | undefined, sent = () => {};
+    // Takes a message and never answers it.
+    const server = createServer((req, res) => {
+      if (req.url!.endsWith("/events")) { events = res; res.flushHeaders(); return; }
+      if (req.url!.endsWith("/messages")) setTimeout(() => sent(), 10);
+      res.end(JSON.stringify(req.url === "/api/login" ? { user: { id: "u" } } : req.url!.includes("interface=cli") ? [] : { id: "cli/x" }));
+    });
+    await new Promise<void>((r) => server.listen(socket, r));
+    try {
+      sent = () => events!.destroy();
+      await expect(chat(["--login", "ada"], { socket }, fakeIo(["pw", "hello"]).io)).rejects.toThrow("connection to lyricad was lost");
+      const t = fakeIo(["pw", "hello"]);
+      t.io.onInterrupt = (fn) => { sent = () => { fn(); fn(); }; return () => {}; };
+      await chat(["--login", "ada"], { socket }, t.io);
+      expect(t.err.filter((l) => l === "Stopping…")).toHaveLength(1);
+    } finally {
+      server.closeAllConnections();
+      server.close();
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 
   it("forgets only the memories picked", async () => {

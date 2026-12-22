@@ -226,6 +226,13 @@ prune_releases() {
   if [ -n "$NIX" ]; then nix-env -p "$PROFILE" --delete-generations +2 >/dev/null 2>&1 || true; fi
 }
 
+# What a build says of itself (version, schema, minReader): its own code, so never run as root.
+build_info() { # its folder, then the command
+  cd "$1"; shift
+  if [ "$(id -u)" = 0 ]; then set -- runuser -u "$BUILD_USER" -- env -i PATH="$PATH" "$@"; fi
+  "$@" version --json
+}
+
 # --- Snapshots ---
 # Each snapshot folder holds meta.json: { at, commit, minReader, kind, files: [{ path, size, sha256 }] }.
 # releases.json lists them. Only the newest snapshot is kept (the one taken before

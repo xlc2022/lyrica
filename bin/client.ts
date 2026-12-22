@@ -2,6 +2,7 @@
 // socket, a login whose cookie lives only in this process, and the prompts.
 // Nothing here writes a file (docs/daemon.md, "Terminal clients").
 import { request } from "node:http";
+import { connect } from "node:net";
 import { accessSync, constants } from "node:fs";
 import { join } from "node:path";
 import type { LoginResponse, Pool, State, ThreadEvent } from "@lyrica/daemon/api";
@@ -17,6 +18,15 @@ export function socketPath(opts: { socket?: string; runtime?: string }): string 
     try { accessSync(CLIENT_SOCKET, constants.R_OK | constants.W_OK); return CLIENT_SOCKET; } catch { /* not this account's */ }
   }
   return join(opts.runtime ?? process.env.LYRICA_HOME ?? "runtime", "lyricad.sock");
+}
+
+/** Whether lyricad runs on this runtime: its socket answers. The file alone outlives a killed lyricad. */
+export function lyricadRunning(home: string): Promise<boolean> {
+  return new Promise((resolve, reject) => {
+    const s = connect(join(home, "lyricad.sock"));
+    s.once("connect", () => { s.destroy(); resolve(true); });
+    s.once("error", (err: NodeJS.ErrnoException) => (err.code === "ENOENT" || err.code === "ECONNREFUSED" ? resolve(false) : reject(err)));
+  });
 }
 
 export class ApiError extends Error {

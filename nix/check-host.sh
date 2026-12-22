@@ -33,7 +33,9 @@ if journalctl -u lyricad _SYSTEMD_INVOCATION_ID="$run" --no-pager | grep -q "net
   bad "the self-test failed: journalctl -u lyricad _SYSTEMD_INVOCATION_ID=$run | grep 'network is off'"
 fi
 ok "the self-test hasn't refused network (it runs at unlock)"
-"$tools/bin/curl" -fsS -o /dev/null http://127.0.0.1:7340/ && ok "lyricad answers on 127.0.0.1:7340" || bad "nothing answers on 127.0.0.1:7340"
+port=$(systemctl show -p ExecStart --value lyricad | sed -n 's/.* --port \([0-9][0-9]*\).*/\1/p')
+[ -n "$port" ] || bad "lyricad's unit names no --port"
+"$tools/bin/curl" -fsS -o /dev/null "http://127.0.0.1:$port/" && ok "lyricad answers on 127.0.0.1:$port" || bad "nothing answers on 127.0.0.1:$port"
 if [ -f /var/lib/lyrica/searxng-address ]; then
   "$tools/bin/curl" -fsS -o /dev/null "$(cat /var/lib/lyrica/searxng-address)/healthz" && ok "SearXNG answers for web search" || bad "SearXNG doesn't answer: journalctl -u uwsgi -u searx-init"
 fi
