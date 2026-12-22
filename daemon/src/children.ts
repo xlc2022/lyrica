@@ -4,7 +4,7 @@ import {
 } from "@lyrica/core";
 import { appendNotice, CHECK_ROUNDS, cleanRequest, INTERRUPTED, INTERRUPTED_NOTICE, type Delegation, type Delivery, type InstructionsResult, type ThreadContext, type ThreadsHost } from "@lyrica/extension";
 import { waitingApproval } from "./approvals.ts";
-import type { ThreadHost } from "./hosted.ts";
+import { inTime, type ThreadHost } from "./hosted.ts";
 import type { ProjectSettings } from "./projects.ts";
 import type { Wakeups } from "./wakeups.ts";
 
@@ -1282,9 +1282,9 @@ export class ChildThreads implements ThreadsHost {
    * Lock: stops the user's working children, and tells each parent, also of
    * those queued or waiting for a slot, whose tasks and places are held only
    * in memory. Before the key goes. A parent mid-turn is stopped first, as
-   * Lock would stop it anyway, so the note is stored rather than left waiting for a next turn.
+   * Lock would stop it anyway, so the note is stored rather than left waiting for a next turn. Waits for turns no longer than `late`.
    */
-  async lock(userId: string): Promise<void> {
+  async lock(userId: string, late?: Promise<void>): Promise<void> {
     this.locking.add(userId);
     for (const [key, w] of this.parentWakes) if (w.userId === userId) this.parentWakes.delete(key);
     const host = this.o.host();
@@ -1292,9 +1292,9 @@ export class ChildThreads implements ThreadsHost {
     const working = rows.filter((r) => host.busy(userId, r.pool, r.thread));
     const waited = rows.filter((r) => !working.includes(r) && this.waiting.has(`${userId}/${r.pool}/${r.thread}`));
     for (const [key, w] of this.waiting) if (w.userId === userId) this.waiting.delete(key);
-    await Promise.all(working.map((r) => host.get(userId, r.pool, r.thread).stop()));
+    await inTime(Promise.all(working.map((r) => host.get(userId, r.pool, r.thread).stop())), late);
     const parents = [...new Map([...working, ...waited, ...rows.filter((r) => r.queued)].map((r) => [`${r.pool}/${r.parent}`, r])).values()].filter((r) => host.busy(userId, r.pool, r.parent));
-    await Promise.all(parents.map(async (r) => { const p = host.get(userId, r.pool, r.parent); await p.stop(); await p.settled(); }));
+    await inTime(Promise.all(parents.map(async (r) => { const p = host.get(userId, r.pool, r.parent); await p.stop(); await p.settled(); })), late);
     this.idle(userId, [...working, ...waited], "was stopped when the user locked Lyrica");
     for (const key of this.queue.keys()) if (key.startsWith(`${userId}/`)) this.queue.delete(key);
     this.unqueue(userId, "before the user locked Lyrica");

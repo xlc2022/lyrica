@@ -117,6 +117,21 @@ describe("Lock", () => {
   });
 });
 
+describe("Lock with a turn that ignores its stop", () => {
+  it("drops the key after the limit, and lets the person sign in again", async () => {
+    const rt = await runtime();
+    const dm = await daemon(rt, { lockWaitMs: 100 });
+    await browser(dm.base).post("/api/unlock", { passphrase: "passphrase" });
+    const ada = await login(dm.base, "ada", "pw");
+    const thread = (await ada.post<ThreadSummary>(`/api/u/${rt.ada.id}/threads`, { pool: "general", title: "Garden" })).body;
+    dm.d.services!.host.get(rt.ada.id, "general", thread.id).stop = () => new Promise<void>(() => {});
+    await dm.d.lockUser(rt.ada.id);
+    expect(dm.d.keyring.hasUserKey(rt.ada.id)).toBe(false);
+    await login(dm.base, "ada", "pw");
+    expect(dm.d.keyring.hasUserKey(rt.ada.id)).toBe(true);
+  });
+});
+
 describe("a background command that ends late", () => {
   /** A project's thread, with a job running, and the first model call held until `release`. */
   async function setup(first: Reply) {
