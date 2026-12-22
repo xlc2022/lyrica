@@ -6,6 +6,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { Comfy, ComfyGpus } from "../src/comfy.ts";
 import { Images } from "../src/images.ts";
 import type { Part } from "../src/parts.ts";
+import { place } from "../src/recipe-copy.ts";
 import { RecipeBook } from "../src/recipes.ts";
 import { loadStarters } from "../src/starters.ts";
 import { Runtime } from "../src/runtime.ts";
@@ -221,6 +222,18 @@ describe("the workflow API", () => {
     expect((await s.api(`/host/v1/recipes/${recipe.id}`, { method: "DELETE" })).status).toBe(200);
     expect(readdirSync(join(s.dataDir, "workflows"))).toEqual([]);
     expect((await s.api(`/host/v1/workflows/${workflow.name}`)).status).toBe(404);
+  });
+
+  it("never takes a file with another recorded checksum as the copied model's, whatever its name and size", () => {
+    const name = "diffusion_pytorch_model.safetensors";
+    const entry = (repo: string, sha256: string) => ({ path: `lyrica/huggingface/${repo}/${name}`, size: 9, sha256, verified: true, downloadedAt: "", source: "huggingface", repo, revision: null, url: null, card: null });
+    const here = entry("x/one", "a".repeat(64)), theirs = entry("x/two", "b".repeat(64));
+    const parts: Part[] = [{ file: here.path, size: 9, format: "safetensors", role: "diffusion", slot: null, arch: "sdxl", precision: "fp8" }];
+    const files = [{ file: theirs.path, size: 9, sha256: theirs.sha256, origin: { source: "huggingface" as const, repo: "x/two", path: name } }];
+    const recipe = { id: "", name: "", template: "sdxl", useFor: "both" as const, parts: [], loras: [], defaults: {}, starter: null };
+    expect(place({ recipe, workflow: null, files }, parts, new Map([[here.path, here]]))).toEqual([expect.objectContaining({ how: "download", to: theirs.path })]);
+    // With no checksum recorded here, the name and size are all there is to go by.
+    expect(place({ recipe, workflow: null, files }, parts, new Map())).toEqual([expect.objectContaining({ how: "here", to: here.path })]);
   });
 
   async function saveImported(s: Awaited<ReturnType<typeof stack>>, extra: Record<string, unknown> = {}) {

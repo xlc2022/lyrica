@@ -1611,7 +1611,8 @@ and gives it to the other, and carries the files only it can get.
   `{ file, to, how, size, origin, sha256, reason? }`, `how` one of:
   - `here`: this host has it, at the same path (with the same checksum
     when both recorded it), as a recorded file with its checksum, or as a
-    part with its name and size; `to` is that path.
+    part with its name and size and no other recorded checksum; `to` is
+    that path.
   - `download`: from its hub again, to `lyrica/<source>/<repo>/<path>`,
     with the headers of `POST /host/v1/downloads`; started by the import.
     A file its hub won't give (gone, changed, gated without a token) is
