@@ -3727,8 +3727,8 @@ again after a deletion, and nothing waits for the next sleep.
 - **A line or a page** that the user deletes goes with its history, its
   index row and its vector.
 - **A thread** that the user forgets takes each line that has it, or one of
-  its messages, as a source. A rewind does the same for the messages that
-  it removes. A line that sleep merged from more than one conversation goes
+  its messages, as a source, but not a line that the user wrote or edited.
+  A rewind does the same for the messages that it removes. A line that sleep merged from more than one conversation goes
   when any of them goes.
 - **Skills.** A universal skill the agent saved from a deleted thread goes
   with it unless Keep memories is selected; then it stays active without

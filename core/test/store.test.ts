@@ -1,7 +1,7 @@
 import { readdirSync, readFileSync, mkdtempSync, rmSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it, afterEach } from "vitest";
-import { isThreadView, Memory, openEncrypted, projectSlug, readView, searchView, Users, type PoolStore, PushStore, migrate, wipePools, type Keyring } from "../src/index.ts";
+import { isThreadView, Memory, openEncrypted, projectSlug, readView, scopeOf, searchView, Users, type PoolStore, PushStore, migrate, wipePools, type Keyring } from "../src/index.ts";
 import { stem } from "../src/store/refs.ts";
 import { freshKeyring, profile } from "./helpers.ts";
 import { tmpdir } from "node:os";
@@ -255,6 +255,32 @@ describe("threads", () => {
     expect(own.entryWindow(kept, 4, t.id).map((e) => e.text)).toEqual(["the kettle is copper", "a copper kettle"]);
     expect(own.search("copper").filter((h) => h.kind === "entry").map((h) => h.id).sort()).toEqual([`e:${t.id}#1`, kept]);
     expect(own.loadEntries(branch.id)).toHaveLength(3);
+    // The last copy goes: so do the words in the index and the line that rests on them.
+    own.truncateThread(branch.id, 2, "lyrica");
+    expect(own.get(note)).toBeUndefined();
+    expect(own.search("copper").map((h) => h.id)).toEqual([`e:${t.id}#1`]);
+    own.forgetThread(branch.id, "lyrica");
+    expect(own.search("copper")).toEqual([]);
+    expect(own.unembedded("m", 10)).toEqual([]);
+  });
+
+  it("opens a past thread, and pages through it, across the numbers a rewind left out", async () => {
+    const { memory, ada } = await setup();
+    const view = memory.openThreadView(ada.id, "general");
+    const { own } = view;
+    const t = own.createThread({ interface: "web" }).id, asking = own.createThread({ interface: "web" }).id;
+    const say = (n: number) => own.appendEntry(t, { piId: `m${n}`, role: "user", data: {}, text: `x${n}` });
+    for (let n = 1; n <= 10; n++) say(n);
+    own.truncateThread(t, 2, "lyrica");
+    for (let n = 11; n <= 16; n++) say(n);
+    const read = (id: string, page?: "back" | "on") => readView(scopeOf(view, asking), id, asking, page)?.entries?.map((e) => e.text);
+    expect(read(`t:${t}`)).toEqual(["x1", "x11", "x12", "x13", "x14"]);
+    expect(read(`e:${t}#1`, "on")).toEqual(["x11", "x12", "x13", "x14", "x15", "x16"]);
+    expect(read(`e:${t}#12`, "back")).toEqual(["x1", "x11"]);
+    own.truncateThread(t, 1, "lyrica");
+    say(17);
+    expect(read(`t:${t}`)).toEqual(["x17"]);
+    view.close();
   });
 });
 

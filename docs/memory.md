@@ -789,8 +789,8 @@ nothing waits for the next sleep.
 |---|---|
 | **A line** | Its text, its history, its search row and its vector. A tombstone stays. |
 | **A page** | The page and each line on it, as above. |
-| **A thread** ("Forget") | The thread, its entries and its subagents. Each line that has the thread or one of its messages as a source goes too, with its history. A universal skill the agent saved from it goes unless Keep memories is selected, when it stays active without the thread link; a project skill it saved goes even then. |
-| **Turns** (a rewind: Delete from here, Regenerate, Edit) | The entries from one entry on, and each line that has one of them as a source. |
+| **A thread** ("Forget") | The thread, its entries and its subagents. Each line that has the thread or one of its messages as a source goes too, with its history, but not a line of the user. A universal skill the agent saved from it goes unless Keep memories is selected, when it stays active without the thread link; a project skill it saved goes even then. |
+| **Turns** (a rewind: Delete from here, Regenerate, Edit) | The entries from one entry on, and each line that has one of them as a source, but not a line of the user. |
 | **A project with its threads** | The above for each thread, each page of the project, and every skill scoped to the project. |
 | **A project, with its threads or its memories kept** | The project chat, as a thread above, and the instructions of the project. The pages of the project become pages outside projects in the same pool, with their lines. A page that then has no line goes. Every skill scoped to the project goes, even with its memories kept; universal skills its threads saved stay only with Keep memories. |
 
@@ -800,8 +800,14 @@ nothing waits for the next sleep.
   deliberate: the store cannot tell which words came from which source.
 - **A page with no lines left** goes, unless it holds words of the user (a
   title or summary that the user wrote, or instructions).
-- **A line that the user wrote or edited** has no source, so the deletion
-  of a thread does not take it. The user deletes it in the memory browser.
+- **A line that the user wrote or edited** stays when its thread or its
+  messages are deleted. The user deletes it in the memory browser. An edited
+  line keeps its sources, but its versions from before the first edit of the
+  user go with the conversation.
+- **What sleep wanted to raise** (`sleep_items`) goes when its source, or
+  what its words cite, is deleted.
+- **WAKE** is written again at the next sleep, also when nothing else is
+  new.
 - **Dreams.** `dream_reads` records which lines and threads each dream
   read. A dream that read what was deleted is deleted too. A private dream
   that read general memory goes at the next unlock of the private pool
@@ -824,8 +830,9 @@ citations resolve, and search and sleep see each entry one time, at its
 source.
 
 - A branch of an unlogged thread is unlogged.
-- A rewind of the source keeps what the copy of a branch still holds. See
-  Remove turns.
+- A rewind of the source keeps what the copy of a branch still holds. When
+  the last thread that holds a message goes or is rewound, the message
+  leaves the index and the lines that cite it go.
 
 ### Tombstones
 
@@ -862,6 +869,10 @@ still exists, while other facts of the same message can still be written.
 A **thread tombstone** (`t:<thread>`, no sources) is left by a thread that
 was forgotten with `keepMemories`: sleep's own threads, whose lines stay.
 Not even the title of the thread is kept.
+
+Any other forgotten thread or rewind sets the time in one row
+(`forgotten`) that names nothing. `deletedSince` reads it, so the next sleep
+writes WAKE again.
 
 ## Editing
 

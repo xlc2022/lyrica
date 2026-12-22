@@ -363,6 +363,39 @@ describe("deletion", () => {
     view.close();
   });
 
+  it("keeps a line the user rewrote when its thread or turn is deleted, without the conversation's own version", async () => {
+    const { memory, ada, me } = await setup();
+    const view = memory.openThreadView(ada.id, "general");
+    const owner = memory.openOwnerView(ada.id);
+    const a = said(view.own, "my doctor is Sam"), b = said(view.own, "my dentist is Kit");
+    const [doctor, dentist] = [remember(view, a, "Health", "Sam is the doctor"), remember(view, b, "Health", "Kit is the dentist")];
+    owner.general.edit(doctor, { text: "The clinic is on Elm Street" }, me);
+    owner.general.edit(dentist, { text: "The dentist is upstairs" }, me);
+    owner.general.forgetThread(a.thread, me);
+    owner.general.truncateThread(b.thread, 1, me);
+    expect(owner.general.get("p:health")!.lines!.map((l) => l.text)).toEqual(["The clinic is on Elm Street", "The dentist is upstairs"]);
+    expect(owner.general.revisions(doctor).map((r) => r.body.text)).toEqual(["The clinic is on Elm Street"]);
+    owner.close();
+    view.close();
+  });
+
+  it("lets a page index past its cap be shortened, and still refuses to make it longer", async () => {
+    const { memory, ada, me } = await setup();
+    const owner = memory.openOwnerView(ada.id);
+    const project = owner.general.createThread({ interface: "web", project: true, title: "Boat" }).id;
+    const long = "s".repeat(1200);
+    const page = (n: number, project?: string) => owner.general.createPage({ title: `Page ${n}`, summary: long, ...(project ? { project } : {}) }, me);
+    const outside = Array.from({ length: 15 }, (_, i) => page(i));
+    for (let i = 15; i < 30; i++) page(i, project);
+    owner.general.forgetThread(project, me);
+    expect(owner.general.indexText([null]).length).toBeGreaterThan(MEMORY_CAPS.index);
+    owner.general.editPage(outside[0]!, { summary: "short" }, me);
+    expect(owner.general.get(outside[0]!)!.summary).toBe("short");
+    expect(() => owner.general.editPage(outside[0]!, { summary: "longer again" }, me)).toThrow(/page index would hold/);
+    expect(() => page(30)).toThrow(/page index would hold/);
+    owner.close();
+  });
+
   it("leaves a text-free tombstone for a line the user deletes, so sleep can't write it again", async () => {
     const { memory, ada, me, keyring, users } = await setup();
     const view = memory.openThreadView(ada.id, "general");
