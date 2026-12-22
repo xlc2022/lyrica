@@ -8,7 +8,7 @@ import {
 } from "@lyrica/core";
 import type * as Api from "../api.ts";
 import { THREAD_TASKS } from "../api.ts";
-import { HttpError, route, type Route } from "../http.ts";
+import { HttpError, route, sendStream, type Route } from "../http.ts";
 import type { Lyricad } from "../lyricad.ts";
 import { SEARCH_PAGE, searchMessages } from "../search.ts";
 import { sweepLine } from "../sweep.ts";
@@ -200,7 +200,7 @@ export function pictureRoutes(c: RouteContext): Route[] {
       r.res.writeHead(range ? 206 : 200, { "content-type": file.type, "content-length": String(range ? end - range.start + 1 : file.size), "cache-control": "no-store",
         "accept-ranges": "bytes", ...(range ? { "content-range": `bytes ${range.start}-${end}/${file.size}` } : {}),
         "content-security-policy": "default-src 'none'; sandbox", "x-content-type-options": "nosniff" });
-      file.stream.on("error", () => r.res.destroy()); file.stream.pipe(r.res);
+      sendStream(file.stream, r.res);
       return undefined;
     }),
     // A picture of the offline copy of Wikipedia, for a message to show: kiwix-serve's alone, so none leaves the server.
