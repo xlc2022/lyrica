@@ -1251,7 +1251,7 @@ fixed actions, the token never shown to the agent.
   is mounted, change records and snapshots older than 30 days, snapshots no
   record names, the folders (with their lasting
   `/tmp` and Claude plan transcripts) of threads that no longer exist, subagent worktrees whose run isn't live and that
-  haven't changed in 30 days, and the empty parts of a family's `/shared`
+  haven't changed in 30 days (a thread's `worktrees` that is a link is never followed), and the empty parts of a family's `/shared`
   made for subagents before they wrote in their starting thread's
   (`sweepSubagentShares`). Before
   a worktree goes, git's record of it (`.git/worktrees/<name>` in its
