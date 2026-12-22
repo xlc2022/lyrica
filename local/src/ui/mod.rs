@@ -74,7 +74,8 @@ pub enum Msg {
     Status(String, Result<Value, String>),
     Models(String, Result<Vec<Value>, String>),
     Recipes(String, Result<Vec<Value>, String>),
-    Paired(Result<Pin, String>),
+    /// From the pairing of this number.
+    Paired(u64, Result<Pin, String>),
     Chat(String, agent::Event),
     Images(images::Msg),
     /// From the Translate job of this number.
@@ -636,7 +637,7 @@ impl App {
                     h.recipes = list;
                 }
             }
-            Msg::Paired(r) => settings::paired(s, &self.rt, &self.waker, r),
+            Msg::Paired(asked, r) => settings::paired(s, &self.rt, &self.waker, asked, r),
             Msg::Chat(id, e) => chat::event(s, &self.rt, &self.waker, &id, e),
             Msg::Images(m) => images::handle(s, m),
             Msg::Translate(job, m) => translate::handle(s, job, m),
