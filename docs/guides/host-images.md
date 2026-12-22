@@ -240,7 +240,12 @@ on an RTX 3090 (24 GB). A faster card takes less time.
   decoder and adds no time.
 - A model that you installed from a 2.1 starter before these settings keeps
   its own settings. **Reset to starter settings…** in its drawer applies
-  the new settings and keeps the files.
+  the new settings and keeps the files. For the base and Max Realism
+  starters, the reset changes CFG 3 to CFG 1. An image then takes
+  approximately half the time.
+- A masked edit on a 2.1 starter needs a new ComfyUI node. Run **Update…**
+  on the host before you make masked edits. The update builds the ComfyUI
+  image again.
 - To get the texture-fix VAE for an older model, install the Max Realism
   starter. It downloads only the VAE when the model and the encoder are
   there. Then select that VAE in the drawer of the older model.
