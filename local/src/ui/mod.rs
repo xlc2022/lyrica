@@ -521,6 +521,7 @@ impl App {
     pub fn new(cc: &eframe::CreationContext<'_>, folder: PathBuf, landlock_off: bool) -> Self {
         theme::install(&cc.egui_ctx);
         egui_extras::install_image_loaders(&cc.egui_ctx);
+        cc.egui_ctx.add_texture_loader(Arc::new(viewer::Fitted::default()));
         let (tx, rx) = channel();
         let rt = tokio::runtime::Builder::new_multi_thread().worker_threads(2).enable_all().build().expect("a runtime");
         Self {

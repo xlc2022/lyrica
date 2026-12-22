@@ -15,6 +15,8 @@ use hayro::vello_cpu::color::palette::css::WHITE;
 use hayro::{PixmapSettings, RenderCache, RenderSettings};
 use zeroize::Zeroizing;
 
+use crate::state::Store;
+
 /// Pages drawn wider than this are drawn smaller (a texture limit).
 const MAX_SIDE: f32 = 4096.0;
 /// Textures kept: the pages in view and a few either side.
@@ -37,11 +39,22 @@ pub struct Doc {
 }
 
 impl Doc {
-    pub fn open(ctx: &egui::Context, bytes: Zeroizing<Vec<u8>>) -> Doc {
+    /// Reads the file at `path` on its own thread and draws its pages there.
+    pub fn open(ctx: &egui::Context, store: Arc<Store>, path: &str) -> Doc {
         let (ask, asks) = channel::<(usize, f32)>();
         let (answer, answers) = channel();
         let ctx = ctx.clone();
-        std::thread::spawn(move || worker(bytes, asks, answer, ctx));
+        let path = path.to_string();
+        std::thread::spawn(move || match store.read_file(&path) {
+            Ok(bytes) => {
+                drop(store);
+                worker(bytes, asks, answer, ctx);
+            }
+            Err(e) => {
+                let _ = answer.send(Answer::Sizes(Err(e.to_string())));
+                ctx.request_repaint();
+            }
+        });
         Doc { ask, answers, sizes: None, pages: HashMap::new(), asked: HashSet::new(), zoom: 1.0, at: 0 }
     }
 
