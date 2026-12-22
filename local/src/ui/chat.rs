@@ -961,25 +961,48 @@ fn tool_line(
 
 /// Pictures from the store, at their own size up to 320 by 200 px (a
 /// waiting follow-up's faded by `tint`, as its text is); a click opens the
-/// viewer. Rows align at the top: centred, a small picture that wraps
-/// takes the height of the row before it.
+/// viewer. They run left to right in the order given, in a block as wide as
+/// its widest row, so the operator's stay in order against the right edge.
+/// Rows align at the top: centred, a small picture that wraps takes the
+/// height of the row before it.
 fn pictures(ui: &mut Ui, store: &Store, paths: &[String], tint: egui::Color32, open: &mut Option<String>) {
     if paths.is_empty() {
         return;
     }
-    let main = if ui.layout().prefer_right_to_left() { Layout::right_to_left(Align::TOP) } else { Layout::left_to_right(Align::TOP) };
-    ui.allocate_ui_with_layout(vec2(ui.available_width(), 0.0), main.with_main_wrap(true), |ui| {
+    let style = |i: egui::Image<'static>| i.fit_to_original_size(1.0).max_size(vec2(320.0, 200.0)).corner_radius(8).tint(tint);
+    let missing = |ui: &Ui, p: &str| w::muted(ui, format!("{p} (missing)"));
+    let room = ui.available_width();
+    let widths = paths.iter().map(|p| match super::viewer::inline_size(ui, store, p, vec2(room, f32::INFINITY), style) {
+        Some(size) => size.x,
+        None => {
+            let text = egui::WidgetText::from(missing(ui, p));
+            text.into_galley(ui, Some(egui::TextWrapMode::Extend), f32::INFINITY, egui::TextStyle::Body).size().x
+        }
+    });
+    let width = widest_row(widths, ui.spacing().item_spacing.x, room);
+    ui.allocate_ui_with_layout(vec2(width, 0.0), Layout::left_to_right(Align::TOP).with_main_wrap(true), |ui| {
         for p in paths {
-            let style = |i: egui::Image<'static>| i.fit_to_original_size(1.0).max_size(vec2(320.0, 200.0)).corner_radius(8).tint(tint);
             if let Some(r) = super::viewer::inline(ui, store, p, style) {
                 if r.on_hover_text(p).clicked() {
                     *open = Some(p.clone());
                 }
             } else {
-                ui.label(w::muted(ui, format!("{p} (missing)")));
+                ui.label(missing(ui, p));
             }
         }
     });
+}
+
+/// The width of the widest row when items `gap` apart wrap in `room`.
+fn widest_row(widths: impl Iterator<Item = f32>, gap: f32, room: f32) -> f32 {
+    let (mut row, mut widest) = (0.0_f32, 0.0_f32);
+    for width in widths {
+        // Whole points, so rounding never wraps a row early.
+        let width = width.ceil();
+        row = if row > 0.0 && row + gap + width <= room { row + gap + width } else { width };
+        widest = widest.max(row);
+    }
+    widest.min(room)
 }
 
 /// Warn from 80 %, danger from 95 % (web/src/ContextMeter.tsx `contextLevel`).

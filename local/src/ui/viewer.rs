@@ -100,6 +100,21 @@ fn picture_size(store: &Store, path: &str) -> Option<egui::Vec2> {
     })
 }
 
+/// The space `inline` gives a store picture in `available`; none if it
+/// can't be read, nothing while one without a readable header still loads.
+pub fn inline_size(
+    ui: &Ui,
+    store: &Store,
+    path: &str,
+    available: egui::Vec2,
+    style: impl Fn(egui::Image<'static>) -> egui::Image<'static>,
+) -> Option<egui::Vec2> {
+    match picture_size(store, path) {
+        Some(size) => Some(style(egui::Image::new("")).calc_size(available, Some(size))),
+        None => Some(style(image(ui, store, path)?).load_and_calc_size(ui, available).unwrap_or_default()),
+    }
+}
+
 /// A store picture in the flow of a chat or a document, sized and styled by
 /// `style`; none if it can't be read. Out of sight it takes its space
 /// without being decoded: a conversation opened or a window resized lays
