@@ -436,12 +436,17 @@ export class ApiAccess {
   private flush(): void {
     const add = this.counted;
     if (!add.requests && !add.tokens) return;
-    this.counted = { requests: 0, tokens: 0 };
-    this.o.state.update((s) => {
-      if (!s.apiAccess) return;
-      s.apiAccess.requests += add.requests;
-      s.apiAccess.tokens += add.tokens;
-    });
+    try {
+      this.o.state.update((s) => {
+        if (!s.apiAccess) return;
+        s.apiAccess.requests += add.requests;
+        s.apiAccess.tokens += add.tokens;
+      });
+      this.counted = { requests: 0, tokens: 0 };
+    } catch (e) {
+      // Kept for the next minute: the disk may be full.
+      this.o.log("api access counts not saved", { error: (e as NodeJS.ErrnoException).code ?? "error" });
+    }
   }
 
   private async handle(req: IncomingMessage, res: ServerResponse): Promise<void> {
