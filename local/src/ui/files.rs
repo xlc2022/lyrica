@@ -18,17 +18,28 @@ use crate::state::Store;
 use crate::store::STORE_DIR;
 use crate::theme;
 
-/// Plain files under the app's folder, its store and the binary left out.
-pub fn plain_files(folder: &Path) -> Result<Vec<(String, u64)>> {
+/// Plain files under the app's folder, its store and the binary left out;
+/// the folders that can't be read go to `unread`.
+fn plain_files(folder: &Path, unread: &mut Vec<String>) -> Result<Vec<(String, u64)>> {
     let dir = Dir::open_ambient_dir(folder, ambient_authority())?;
     let me = std::env::current_exe().ok().and_then(|p| p.file_name().map(|n| n.to_string_lossy().into_owned()));
     let mut out = Vec::new();
-    walk(&dir, "", &mut out, me.as_deref())?;
+    walk(&dir, "", &mut out, me.as_deref(), &mut |path, _| {
+        unread.push(path.to_string());
+        Ok(())
+    })?;
     out.sort();
     Ok(out)
 }
 
-fn walk(dir: &Dir, prefix: &str, out: &mut Vec<(String, u64)>, skip: Option<&str>) -> Result<()> {
+/// Lists the files under `dir`; `unread` says whether to go on past a folder that can't be read.
+fn walk(
+    dir: &Dir,
+    prefix: &str,
+    out: &mut Vec<(String, u64)>,
+    skip: Option<&str>,
+    unread: &mut dyn FnMut(&str, anyhow::Error) -> Result<()>,
+) -> Result<()> {
     for e in dir.entries()? {
         let e = e?;
         let name = e.file_name().to_string_lossy().into_owned();
@@ -39,7 +50,9 @@ fn walk(dir: &Dir, prefix: &str, out: &mut Vec<(String, u64)>, skip: Option<&str
         let path = if prefix.is_empty() { name.clone() } else { format!("{prefix}/{name}") };
         // Symlinks are never followed.
         if ft.is_dir() && out.len() < 10_000 {
-            walk(&e.open_dir()?, &path, out, skip)?;
+            if let Err(e) = e.open_dir().map_err(Into::into).and_then(|d| walk(&d, &path, out, skip, unread)) {
+                unread(&path, e)?;
+            }
         } else if ft.is_file() {
             out.push((path, e.metadata()?.len()));
         }
@@ -264,6 +277,8 @@ type ListKey = (u64, usize, String, String, Sort);
 
 pub struct Import {
     pub found: Vec<(String, u64, bool)>,
+    /// What of the folder couldn't be read.
+    pub error: Option<String>,
     pub into: String,
     pub delete_originals: bool,
 }
@@ -306,8 +321,14 @@ pub fn ui(s: &mut Session, ui: &mut Ui, folder: &Path) {
                         .on_hover_text("Seals files from the app's folder into the store.")
                         .clicked()
                     {
+                        let mut unread = Vec::new();
+                        let (found, error) = match plain_files(folder, &mut unread) {
+                            Ok(found) => (found, (!unread.is_empty()).then(|| format!("Can't read {}.", unread.join(", ")))),
+                            Err(e) => (vec![], Some(e.to_string())),
+                        };
                         v.import = Some(Import {
-                            found: plain_files(folder).unwrap_or_default().into_iter().map(|(p, n)| (p, n, false)).collect(),
+                            found: found.into_iter().map(|(p, n)| (p, n, false)).collect(),
+                            error,
                             into: if v.tab == 0 { v.folder.clone() } else { String::new() },
                             delete_originals: true,
                         });
@@ -741,7 +762,7 @@ pub fn import_dropped(store: &Store, folder: &Path, dropped: &[std::path::PathBu
                     let meta = dir.symlink_metadata(&rel)?;
                     let found = if meta.is_dir() {
                         let mut found = Vec::new();
-                        walk(&dir.open_dir(&rel)?, &name, &mut found, None)?;
+                        walk(&dir.open_dir(&rel)?, &name, &mut found, None, &mut |_, e| Err(e))?;
                         found
                     } else if meta.is_file() {
                         vec![(name, meta.len())]
@@ -816,7 +837,7 @@ pub fn dialogs(s: &mut Session, ui: &mut Ui) {
                 }
             }
             ScrollArea::vertical().max_height(280.0).auto_shrink([false, true]).show(ui, |ui| {
-                if imp.found.is_empty() {
+                if imp.found.is_empty() && imp.error.is_none() {
                     ui.label(w::muted(ui, "No plain files in the folder."));
                 }
                 for (p, n, on) in imp.found.iter_mut() {
@@ -826,6 +847,9 @@ pub fn dialogs(s: &mut Session, ui: &mut Ui) {
                     });
                 }
             });
+            if let Some(e) = &imp.error {
+                w::error(ui, e);
+            }
             w::row(ui, "Into folder", "", |ui| w::field(ui, &mut imp.into, "Top of the store", false, 300.0));
             ui.checkbox(&mut imp.delete_originals, "Delete originals")
                 .on_hover_text("Removes the plain copies. An SSD may keep their data until the drive reuses the space.");
@@ -1087,7 +1111,9 @@ mod tests {
         std::fs::create_dir(dir.path().join("sub")).unwrap();
         std::fs::write(dir.path().join("sub/a.rs"), "fn a() {}").unwrap();
         let store = Store::open(Vault::create(Vault::folder(dir.path()).unwrap(), "correct horse battery").unwrap()).unwrap();
-        let found = plain_files(dir.path()).unwrap();
+        let mut unread = Vec::new();
+        let found = plain_files(dir.path(), &mut unread).unwrap();
+        assert!(unread.is_empty());
         assert_eq!(found.iter().map(|f| f.0.as_str()).collect::<Vec<_>>(), ["notes.txt", "sub/a.rs"], "the store is left out");
         import(&store, dir.path(), &["notes.txt".into(), "sub/a.rs".into()], "in", true).unwrap();
         assert!(!dir.path().join("notes.txt").exists(), "originals deleted");
