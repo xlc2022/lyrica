@@ -2010,7 +2010,7 @@ export class Models {
     const out: Profiles = {};
     for (const [task, e] of Object.entries(table)) {
       if (isList(e)) {
-        const list = this.router.checkList(userId, e, { kind, task: task as Task });
+        const list = this.router.checkList(userId, e, { kind, task: task as Task, stored: e });
         if (list.length) out[task as Task] = list;
       } else {
         out[task as Task] = e;
@@ -2036,7 +2036,8 @@ export class Models {
       if (t && !isList(t)) throw new Error(`${target} already follows ${t.same}, and Same as goes one level deep`);
       stored = { same: target };
     } else if (entry) {
-      stored = this.router.checkList(userId, entry, { kind, task });
+      const had = current[task];
+      stored = this.router.checkList(userId, entry, { kind, task, ...(isList(had) ? { stored: had } : {}) });
     }
     if (stored && isList(stored) && !stored.length) stored = undefined;
     const followers = Object.entries(current).filter(([, e]) => e && !isList(e) && e.same === task).map(([t]) => t as Task);
@@ -2169,10 +2170,10 @@ export class Models {
 
   /**
    * Checks a thread's list for a task against the thread's context, without
-   * saving it: local models only in a private or local-only thread.
+   * saving it: local models only in a private or local-only thread. `stored`: the list it replaces (`checkList`).
    */
-  checkThreadList(ctx: CallContext, task: Task, list: ModelRef[]): ModelRef[] {
-    return this.router.checkList(ctx.userId, list, { kind: isRestricted(ctx) ? "local" : undefined, task });
+  checkThreadList(ctx: CallContext, task: Task, list: ModelRef[], stored?: ModelRef[]): ModelRef[] {
+    return this.router.checkList(ctx.userId, list, { kind: isRestricted(ctx) ? "local" : undefined, task, ...(stored ? { stored } : {}) });
   }
 
   /** Switches a thread to a preset, or back to its column. Private and local-only threads may choose only a private preset. */

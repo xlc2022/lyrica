@@ -104,7 +104,7 @@ function changeSettings(d: Lyricad, user: User, pool: Pool, thread: Thread, chan
   const preset = change.preset === undefined ? current.preset : change.preset;
   const next = { ...current, localOnly, overrides, ...(preset ? { preset } : {}) };
   for (const [task, list] of Object.entries(overrides) as [Api.ThreadTask, Api.ModelRef[]][]) {
-    if (change.models && task in change.models) overrides[task] = models.checkThreadList(next, task, list);
+    if (change.models && task in change.models) overrides[task] = models.checkThreadList(next, task, list, current.overrides?.[task]);
     // A pick kept from before is checked only when the thread turns local-only, and only for a cloud model: one that is
     // switched off or no longer does the job is skipped at its next use, and doesn't hold up another setting.
     else if (localOnly && !current.localOnly) for (const ref of list) {
@@ -505,8 +505,9 @@ export function threadRoutes(c: RouteContext): Route[] {
         // The checks a thread's own settings get (threadSettingsChange): the shape, the level, and models a thread of this pool may use.
         if (change.threadsModel !== undefined && change.threadsModel !== null) {
           const list = Array.isArray(change.threadsModel);
-          const refs = s().models.checkThreadList(s().models.callContext(user.id, pool, thread.id), "chat", list ? toRefs(change.threadsModel) : [toRef(change.threadsModel)]);
-          change.threadsModel = list ? refs : refs[0]!;
+          const stored = s().projects.settings(user.id, pool, thread.id).model;
+          const refs = s().models.checkThreadList(s().models.callContext(user.id, pool, thread.id), "chat", list ? toRefs(change.threadsModel) : [toRef(change.threadsModel)], stored && [stored].flat());
+          change.threadsModel = refs.length ? list ? refs : refs[0]! : null;
         }
         if (change.threadsThinking !== undefined && change.threadsThinking !== null && !THINKING_LEVELS.includes(change.threadsThinking)) throw new HttpError(400, "threadsThinking is off, low, medium or high");
         if (change.threadsFallback !== undefined && change.threadsFallback !== null && typeof change.threadsFallback !== "boolean") throw new HttpError(400, "threadsFallback is true, false or null");

@@ -640,9 +640,10 @@ export class ModelRouter {
   /**
    * Checks a list before it is saved: every entry exists; `kind` local takes
    * local models only; image and speech tasks
-   * take models that can do the job.
+   * take models that can do the job. A switched-off model that the `stored` list already held is dropped: an
+   * administrator may have switched it off, and it mustn't stop the user's edit.
    */
-  checkList(userId: string, list: ModelRef[], opts: { kind?: "local"; task: Task }): ModelRef[] {
+  checkList(userId: string, list: ModelRef[], opts: { kind?: "local"; task: Task; stored?: ModelRef[] }): ModelRef[] {
     const c = this.store.catalog(userId);
     const out: ModelRef[] = [];
     const fits = (o: Offering) => (opts.task === "vision" ? !!o.vision : opts.task === "rerank" ? !!o.rerank : creates(opts.task) ? !!o.image : opts.task === "image.edit" ? !!o.edit : opts.task === "image.translate" ? !!o.translates : opts.task === "image.upscale" ? !!o.upscale
@@ -652,6 +653,7 @@ export class ModelRouter {
       if (!id || typeof id !== "string") throw new NoModel("a list holds models");
       if (out.some((r) => r.offeringId === id)) continue;
       const o = c.offerings.get(id);
+      if (!o && c.disabled.has(id) && opts.stored?.some((r) => r.offeringId === id)) continue;
       if (!o) throw new NoModel(`no model ${id}`);
       const ep = c.endpoints.get(o.endpointId)!;
       if (opts.kind === "local" && ep.kind !== "local") throw new CloudModelForbidden(`${labelOf(ep, o)} is a cloud model, and only local models are allowed here`);

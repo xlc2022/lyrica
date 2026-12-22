@@ -101,7 +101,11 @@ as OpenRouter, is decreased to the small number that must be available.
   returns it, with a mark. Thus the checkbox can be selected again with the
   ID and the settings of the model intact. Discovery keeps the mark.
 - The models of a shared endpoint are the decision of an administrator, as
-  its other settings are.
+  its other settings are. A model that an administrator switches off stays in
+  the lists of the other users, where the router skips it. Their next edit to
+  such a list, or a save of it as a preset, drops it (`checkList`).
+- `addModel` (a model added by hand) with the ID of a switched-off model
+  switches it on again.
 
 ### Discovery
 

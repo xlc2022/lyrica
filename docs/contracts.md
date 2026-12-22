@@ -480,7 +480,7 @@ class Models {                                              // new Models(keyrin
   editPreset(userId, id, { name }): Preset / removePreset(userId, id)   // built-ins can't be renamed or removed
   savePreset(userId, id, column) / useColumnPreset(userId, column, id)   // Save to, and following a preset
   column(userId, column): ColumnState / setColumnTask(userId, column, task, value?: Entry | ModelRef)   // editing a followed column makes it Custom
-  setThreadModel(userId, pool, threadId, task, list?: ModelRef[] | ModelRef) / checkThreadList(ctx, task, list): ModelRef[]
+  setThreadModel(userId, pool, threadId, task, list?: ModelRef[] | ModelRef) / checkThreadList(ctx, task, list, stored?): ModelRef[]
   setThreadPreset(userId, pool, threadId, preset: string | null) / threadPreset(userId, threadId)
   setLocalOnly(userId, pool, threadId, on) / forgetThread(userId, pool, threadId, { wordsStay? }?)   // wordsStay: memory still holds words of it (restsOn), so its local-only switch stays
   callContext(userId, pool, threadId): CallContext
@@ -725,7 +725,7 @@ class Models {                                              // new Models(keyrin
   that is gone, on a stale or down endpoint, or unfit for the `need`
   (tools, context window, image or edit). `checkThreadList` and
   `setColumnTask` refuse a list the router would refuse, before anything is
-  written.
+  written; a switched-off model the stored list already held is dropped instead.
 - **Hosts** are called only through `fetchFor`: undici, with a connector that
   checks the pinned key before any byte is sent, no session resumption,
   addresses tried in order. A changed key ends the call with

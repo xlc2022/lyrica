@@ -243,11 +243,18 @@ describe("endpoints", () => {
     expect(models.offering(ada.id, cloudRef.offeringId)?.offering).toMatchObject({ id: cloudRef.offeringId, status: "listed" });
     expect(models.offerings(ada.id, openrouter.id)[0]!.disabled).toBeUndefined();
     // Every model of an endpoint at once, and the models of a shared endpoint are an administrator's call.
-    const { models: m, ada: admin, bob, lan, qwen } = await withShared();
+    const { models: m, ada: admin, bob, lan, qwen, flash, copy } = await withShared();
     expect(() => m.setDisabled(bob, [qwen.offeringId], true)).toThrow(Forbidden);
+    // An administrator's switch leaves the models in another user's list, whose edits then drop them and aren't refused.
+    m.setColumnTask(bob.id, "general", "chat", [qwen, flash, copy]);
     m.setDisabled(admin, m.offerings(admin.id, lan.id).map((o) => o.id), true);
+    m.setColumnTask(bob.id, "general", "chat", [flash, copy]);
+    expect(m.column(bob.id, "general").entries.chat).toEqual([copy]);
     expect(m.offerings(bob.id, lan.id).every((o) => o.disabled)).toBe(true);
     expect(m.textModels({ userId: bob.id, pool: "general", localOnly: false }).map((x) => x.label)).toEqual(["shared.lan2/Qwen3.8-27B-Q4_K_M.gguf"]);
+    // Adding one by hand switches it on again.
+    expect(m.addModel(admin, lan.id, { modelId: "qwen3.8-27b" }).id).toBe(qwen.offeringId);
+    expect(m.offering(bob.id, qwen.offeringId)).toBeDefined();
   });
 
   it("probe reports up and down, and an endpoint down for 14 days is stale", async () => {
