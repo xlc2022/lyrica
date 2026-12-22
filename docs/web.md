@@ -1938,7 +1938,7 @@ local/cloud chip and preset, then each model host's state as a dot and word.
   /new (a thread in the same pool, opened; not in a project, whose threads
   the agent starts). `ModelBadge` and `ContextFact` take an `opener` count that
   opens them. While a compaction runs (`Live.compacting`, from the `compacting`
-  event) the conversation ends with a **Compacting** marker, running; one
+  event and `hello`) the conversation ends with a **Compacting** marker, running; one
   between turns reloads the messages so its Compacted marker shows at once.
   Shift+Tab in the box cycles
   Ask, Accept edits, Plan, Auto, shown at once. Changes are saved one at a
