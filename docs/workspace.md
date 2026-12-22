@@ -2515,7 +2515,8 @@ Nothing of it is written while the home is locked: the plan then can't run
 or sign in. Forgetting a thread removes its transcript and pointer
 (`forgetClaudePlanThreads`); one forgotten while the home was locked goes
 at the next nightly sweep, which removes every pointer, and its
-transcript, that no thread of the user's names (`sweepClaudePlanThreads`), and emptying the home empties `sessions`,
+transcript, that no thread of the user's names, then every transcript no
+pointer names (`sweepClaudePlanThreads`), and emptying the home empties `sessions`,
 `config/projects` and `tmp`, keeping the sign-in.
 
 <a id="her-own-code"></a>
