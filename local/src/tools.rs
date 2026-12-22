@@ -221,7 +221,7 @@ impl Tools {
         Value::Array(list)
     }
 
-    pub async fn call(&self, name: &str, args: &str, events: &(impl Fn(Event) + Send + Sync), _job: &str) -> Result<Output> {
+    pub async fn call(&self, name: &str, args: &str, events: &(impl Fn(Event) + Send + Sync)) -> Result<Output> {
         let args: Value = if args.trim().is_empty() {
             json!({})
         } else {
@@ -393,6 +393,9 @@ impl Tools {
     async fn run(&self, args: &Value, events: &(impl Fn(Event) + Send + Sync)) -> Result<String> {
         let command = s(args, "command")?.to_string();
         let folder = Self::folder(args)?;
+        if self.store.state().files.contains_key(&folder) {
+            bail!("{folder} is a file; path is the folder to run in.");
+        }
         if self.approval == RunApproval::Ask {
             let (tx, rx) = oneshot::channel();
             events(Event::Ask { command: command.clone(), answer: tx });
@@ -410,7 +413,16 @@ impl Tools {
             let rel = if folder.is_empty() { path.clone() } else { path[folder.len() + 1..].to_string() };
             files.insert(rel, self.store.read_file(&path)?.to_vec());
         }
-        let res = tokio::task::spawn_blocking(move || sandbox::run(&files, &command, &RunLimits::default())).await??;
+        // Stop, Lock and Quit drop this turn, and the command ends with it.
+        struct Ends(sandbox::Stop);
+        impl Drop for Ends {
+            fn drop(&mut self) {
+                self.0.stop();
+            }
+        }
+        let ends = Ends(sandbox::Stop::default());
+        let stop = ends.0.clone();
+        let res = tokio::task::spawn_blocking(move || sandbox::run(&files, &command, &RunLimits::default(), &stop)).await??;
         let join = |rel: &str| {
             if folder.is_empty() { rel.to_string() } else { format!("{folder}/{rel}") }
         };
@@ -639,33 +651,25 @@ pub async fn image_job(host: &Host, action: &str, body: Value, events: &(impl Fn
     let mut b = [0u8; 16];
     rand::fill(&mut b);
     let token: String = b.iter().map(|x| format!("{x:02x}")).collect();
-    let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
-    let (poll_host, poll_token) = (host.clone(), token.clone());
-    // Polled on its own task, so a slow poll never holds up the job.
-    let poller = tokio::spawn(async move {
+    let poll = async {
         loop {
             tokio::time::sleep(Duration::from_secs(1)).await;
-            if let Some((_, p)) = poll_host.job(&poll_token).await
-                && tx.send(p).is_err()
-            {
-                return;
+            if let Some((_, p)) = host.job(&token).await {
+                events(Event::Progress(p));
             }
         }
-    });
+    };
     let job = async {
         match action {
             "upscale" => host.upscale(body, &token).await,
             a => host.image(a == "edit", body, &token).await,
         }
     };
-    tokio::pin!(job);
-    let r = loop {
-        tokio::select! {
-            r = &mut job => break r,
-            Some(p) = rx.recv() => events(Event::Progress(p)),
-        }
+    // Side by side, so a slow poll never holds up the job and both stop together.
+    let r = tokio::select! {
+        r = job => r,
+        () = poll => unreachable!("polls until the job ends"),
     };
-    poller.abort();
     events(Event::Progress(None));
     r
 }
@@ -712,16 +716,20 @@ mod tests {
     async fn file_tools_work_on_the_store() {
         let (_d, t) = tools();
         let ev = |_e: Event| {};
-        t.call("write", r#"{"path":"a/b.txt","content":"one\ntwo\ntwo\n"}"#, &ev, "").await.unwrap();
-        assert_eq!(t.call("read", r#"{"path":"a/b.txt","from":2,"to":2}"#, &ev, "").await.unwrap().text, "two\n");
-        assert!(t.call("edit", r#"{"path":"a/b.txt","old":"two","new":"2"}"#, &ev, "").await.is_err());
-        t.call("edit", r#"{"path":"a/b.txt","old":"one","new":"1"}"#, &ev, "").await.unwrap();
-        assert_eq!(t.call("search", r#"{"pattern":"^1$"}"#, &ev, "").await.unwrap().text, "a/b.txt:1: 1");
-        assert_eq!(t.call("list", r#"{}"#, &ev, "").await.unwrap().text, "a/b.txt\t10");
-        assert!(t.call("read", r#"{"path":"../x"}"#, &ev, "").await.is_err());
-        assert!(t.call("run", r#"{"command":"true"}"#, &ev, "").await.is_err(), "no run without the sandbox");
+        t.call("write", r#"{"path":"a/b.txt","content":"one\ntwo\ntwo\n"}"#, &ev).await.unwrap();
+        assert_eq!(t.call("read", r#"{"path":"a/b.txt","from":2,"to":2}"#, &ev).await.unwrap().text, "two\n");
+        assert!(t.call("edit", r#"{"path":"a/b.txt","old":"two","new":"2"}"#, &ev).await.is_err());
+        t.call("edit", r#"{"path":"a/b.txt","old":"one","new":"1"}"#, &ev).await.unwrap();
+        assert_eq!(t.call("search", r#"{"pattern":"^1$"}"#, &ev).await.unwrap().text, "a/b.txt:1: 1");
+        assert_eq!(t.call("list", r#"{}"#, &ev).await.unwrap().text, "a/b.txt\t10");
+        assert!(t.call("read", r#"{"path":"../x"}"#, &ev).await.is_err());
+        assert!(t.call("run", r#"{"command":"true"}"#, &ev).await.is_err(), "no run without the sandbox");
         let names: Vec<String> =
             t.schema().as_array().unwrap().iter().map(|v| v["function"]["name"].as_str().unwrap().to_string()).collect();
         assert_eq!(names, ["list", "read", "search", "write", "edit"]);
+        // A file's path is refused in words the model can act on, before the command is asked about.
+        let can = Tools { can_run: true, ..t };
+        let err = can.call("run", r#"{"command":"true","path":"a/b.txt"}"#, &ev).await.err().unwrap();
+        assert!(err.to_string().contains("a/b.txt is a file"), "{err}");
     }
 }

@@ -4,6 +4,7 @@
 //! random data key; the passphrase only seals that key, through Argon2id.
 
 use std::io::{Read, Write};
+use std::sync::{Mutex, MutexGuard};
 
 use anyhow::{Context, Result, anyhow, bail};
 use base64::Engine;
@@ -118,29 +119,56 @@ fn write_atomic(dir: &Dir, name: &str, bytes: &[u8]) -> Result<()> {
     Ok(())
 }
 
-/// How many `u32 length || sealed` frames a chat file holds, by seeking
-/// from length to length.
-fn count_frames(f: &mut cap_std::fs::File) -> Result<usize> {
+/// How many whole `u32 length || sealed` frames a chat file holds, at most
+/// `keep`, and where they end, by seeking from length to length. A frame an
+/// append left unfinished (a crash, a power cut) isn't counted.
+fn frames(f: &mut cap_std::fs::File, keep: usize) -> Result<(usize, u64)> {
     use std::io::{Seek, SeekFrom};
     let end = f.metadata()?.len();
     let (mut at, mut n) = (0u64, 0usize);
     let mut len = [0u8; 4];
-    while at < end {
+    while n < keep && at + 4 <= end {
         f.seek(SeekFrom::Start(at))?;
-        f.read_exact(&mut len).map_err(|_| anyhow!("A chat file is cut short."))?;
-        at += 4 + u64::from(u32::from_le_bytes(len));
+        f.read_exact(&mut len)?;
+        let next = at + 4 + u64::from(u32::from_le_bytes(len));
+        if next > end {
+            break;
+        }
+        at = next;
         n += 1;
     }
-    if at != end {
-        bail!("A chat file is cut short.");
+    Ok((n, at))
+}
+
+/// Takes the store for this window, until the file returned is closed: a
+/// second one would write its own older state over the first's.
+fn lock(dir: &Dir) -> Result<cap_std::fs::File> {
+    use rustix::fs::{FlockOperation, flock};
+    let held = dir.open(".")?;
+    // Work this window's Lock left running still holds the store for a moment.
+    let until = std::time::Instant::now() + std::time::Duration::from_secs(2);
+    let mut got = flock(&held, FlockOperation::NonBlockingLockExclusive);
+    while got == Err(rustix::io::Errno::WOULDBLOCK) && std::time::Instant::now() < until {
+        std::thread::sleep(std::time::Duration::from_millis(50));
+        got = flock(&held, FlockOperation::NonBlockingLockExclusive);
     }
-    Ok(n)
+    match got {
+        Ok(()) => Ok(held),
+        Err(rustix::io::Errno::WOULDBLOCK) => {
+            bail!("Lyrica Local is already open for this folder. Close the other window, or choose another folder.")
+        }
+        Err(e) => Err(e).context("This disk can't keep a second window out. Choose a folder on a local disk."),
+    }
 }
 
 /// An open store: its folder and the data key.
 pub struct Vault {
     dir: Dir,
     key: Key,
+    /// One change to the chat files at a time: a record is sealed for the
+    /// place it was counted to have.
+    chats: Mutex<()>,
+    _lock: cap_std::fs::File,
 }
 
 impl Vault {
@@ -163,18 +191,26 @@ impl Vault {
     }
 
     pub fn create(dir: Dir, pass: &str) -> Result<Self> {
+        let held = lock(&dir)?;
         if Self::exists(&dir) {
             bail!("A store is already here.");
         }
         check_new(pass)?;
         let mut key = Zeroizing::new([0u8; 32]);
         rand::fill(key.as_mut());
-        let vault = Self { dir, key };
+        let vault = Self { dir, key, chats: Mutex::new(()), _lock: held };
         vault.wrap(pass)?;
         Ok(vault)
     }
 
     pub fn unlock(dir: Dir, pass: &str) -> Result<Self> {
+        let held = lock(&dir)?;
+        let key = Self::unwrap(&dir, pass)?;
+        Ok(Self { dir, key, chats: Mutex::new(()), _lock: held })
+    }
+
+    /// The data key, unsealed by the passphrase.
+    fn unwrap(dir: &Dir, pass: &str) -> Result<Key> {
         let header: Header = serde_json::from_slice(&dir.read("store").context("No store here.")?)?;
         if header.v != 1 {
             bail!("A store from a newer version.");
@@ -184,14 +220,12 @@ impl Vault {
         let kek = derive(pass, &salt, header.kdf)?;
         let raw = open(&kek, "lyrica-local/store", &wrapped).map_err(|_| anyhow!("Wrong passphrase."))?;
         let key: [u8; 32] = raw.as_slice().try_into().map_err(|_| anyhow!("A damaged store."))?;
-        Ok(Self { dir, key: Zeroizing::new(key) })
+        Ok(Zeroizing::new(key))
     }
 
     /// Seals the same data key under `new`, with a new salt, in one rename.
     pub fn change_passphrase(&self, current: &str, new: &str) -> Result<()> {
-        let dir = self.dir.try_clone()?;
-        let check = Self::unlock(dir, current)?;
-        if check.key.as_ref() != self.key.as_ref() {
+        if Self::unwrap(&self.dir, current)?.as_ref() != self.key.as_ref() {
             bail!("Wrong passphrase.");
         }
         check_new(new)?;
@@ -235,7 +269,12 @@ impl Vault {
         Ok(id.to_string())
     }
 
+    fn chats(&self) -> MutexGuard<'_, ()> {
+        self.chats.lock().unwrap_or_else(|p| p.into_inner())
+    }
+
     pub fn append_chat<T: Serialize>(&self, id: &str, record: &T) -> Result<()> {
+        let _one = self.chats();
         let chats = self.dir.open_dir("chats")?;
         let name = Self::chat_name(id)?;
         let mut f = {
@@ -244,12 +283,19 @@ impl Vault {
         };
         // The record's place: counted from the frames' lengths, nothing
         // opened (each append used to open the whole chat).
-        let seq = count_frames(&mut f)?;
+        let (seq, end) = frames(&mut f, usize::MAX)?;
+        if f.metadata()?.len() > end {
+            f.set_len(end)?;
+        }
         let plain = Zeroizing::new(serde_json::to_vec(record)?);
         let sealed = seal(&self.key, &format!("chat:{id}:{seq}"), &plain);
-        f.write_all(&(sealed.len() as u32).to_le_bytes())?;
-        f.write_all(&sealed)?;
-        f.sync_data()?;
+        let mut frame = (sealed.len() as u32).to_le_bytes().to_vec();
+        frame.extend_from_slice(&sealed);
+        // A record that didn't fit (a full disk) leaves nothing behind.
+        if let Err(e) = f.write_all(&frame).and_then(|()| f.sync_data()) {
+            let _ = f.set_len(end);
+            return Err(e.into());
+        }
         Ok(())
     }
 
@@ -257,25 +303,21 @@ impl Vault {
     /// Edit). Each record stays sealed under its own place, so what is kept
     /// opens as before; the rest is cut from the file's end.
     pub fn truncate_chat(&self, id: &str, keep: usize) -> Result<()> {
+        let _one = self.chats();
         let chats = self.dir.open_dir("chats")?;
         let name = Self::chat_name(id)?;
         if !chats.exists(&name) {
             return Ok(());
         }
-        let bytes = chats.read(&name)?;
-        let (mut at, mut n) = (0usize, 0usize);
-        while n < keep && at < bytes.len() {
-            let len = u32::from_le_bytes(bytes.get(at..at + 4).ok_or_else(|| anyhow!("A chat file is cut short."))?.try_into()?) as usize;
-            at += 4 + len;
-            n += 1;
-        }
-        let f = chats.open_with(&name, cap_std::fs::OpenOptions::new().write(true))?;
-        f.set_len(at.min(bytes.len()) as u64)?;
+        let mut f = chats.open_with(&name, cap_std::fs::OpenOptions::new().read(true).write(true))?;
+        let (_, end) = frames(&mut f, keep)?;
+        f.set_len(end)?;
         f.sync_data()?;
         Ok(())
     }
 
     fn read_chat_raw(&self, id: &str) -> Result<Vec<Zeroizing<Vec<u8>>>> {
+        let _one = self.chats();
         let chats = self.dir.open_dir("chats")?;
         let name = Self::chat_name(id)?;
         if !chats.exists(&name) {
@@ -283,9 +325,10 @@ impl Vault {
         }
         let bytes = chats.read(&name)?;
         let (mut at, mut out) = (0usize, Vec::new());
-        while at < bytes.len() {
-            let len = u32::from_le_bytes(bytes.get(at..at + 4).ok_or_else(|| anyhow!("A chat file is cut short."))?.try_into()?) as usize;
-            let sealed = bytes.get(at + 4..at + 4 + len).ok_or_else(|| anyhow!("A chat file is cut short."))?;
+        while let Some(head) = bytes.get(at..at + 4) {
+            let len = u32::from_le_bytes(head.try_into()?) as usize;
+            // An append cut short: the next one drops it (`frames`).
+            let Some(sealed) = bytes.get(at + 4..at + 4 + len) else { break };
             out.push(open(&self.key, &format!("chat:{id}:{}", out.len()), sealed)?);
             at += 4 + len;
         }
@@ -296,7 +339,21 @@ impl Vault {
         self.read_chat_raw(id)?.iter().map(|r| Ok(serde_json::from_slice(r)?)).collect()
     }
 
+    /// Whether a chat's file ends in a record that isn't whole. `read_chat` leaves it out, and the next append removes it.
+    pub fn cut_short(&self, id: &str) -> Result<bool> {
+        let _one = self.chats();
+        let chats = self.dir.open_dir("chats")?;
+        let name = Self::chat_name(id)?;
+        if !chats.exists(&name) {
+            return Ok(false);
+        }
+        let mut f = chats.open(&name)?;
+        let (_, end) = frames(&mut f, usize::MAX)?;
+        Ok(f.metadata()?.len() > end)
+    }
+
     pub fn delete_chat(&self, id: &str) -> Result<()> {
+        let _one = self.chats();
         let chats = self.dir.open_dir("chats")?;
         let name = Self::chat_name(id)?;
         if chats.exists(&name) {
@@ -510,13 +567,64 @@ mod tests {
         v.append_chat(&id, &serde_json::json!({"n": 1})).unwrap();
         let (blob, _) = v.write_blob(&b"file text"[..]).unwrap();
         let reopen = || Vault::folder(t.path()).unwrap();
-        assert!(Vault::unlock(reopen(), "wrong passphrase!!").is_err());
         v.change_passphrase(PASS, "a brand new passphrase").unwrap();
+        assert!(v.change_passphrase("not the one now", "whatever whatever").is_err());
+        drop(v);
+        assert!(Vault::unlock(reopen(), "wrong passphrase!!").is_err());
         assert!(Vault::unlock(reopen(), PASS).is_err());
         let v2 = Vault::unlock(reopen(), "a brand new passphrase").unwrap();
         assert_eq!(v2.read_chat::<serde_json::Value>(&id).unwrap()[0]["n"], 1);
         assert_eq!(v2.read_blob(&blob).unwrap().as_slice(), b"file text");
-        assert!(v.change_passphrase("not the one now", "whatever whatever").is_err());
+    }
+
+    /// A second window on the same folder is refused, so it can't write its
+    /// older list of chats and files over the first's.
+    #[test]
+    fn a_store_opens_in_one_window_at_a_time() {
+        let (t, dir) = temp();
+        let v = Vault::create(dir, PASS).unwrap();
+        let again = || Vault::unlock(Vault::folder(t.path()).unwrap(), PASS);
+        assert!(again().err().unwrap().to_string().contains("already open"));
+        drop(v);
+        again().unwrap();
+    }
+
+    /// A crash or a power cut part way through an append costs that record,
+    /// never the chat.
+    #[test]
+    fn a_chat_whose_last_append_was_cut_short_still_opens_and_grows() {
+        let (t, dir) = temp();
+        let v = Vault::create(dir, PASS).unwrap();
+        let id = Vault::new_id();
+        for n in ["one", "two", "three"] {
+            v.append_chat(&id, &serde_json::json!({ "text": n })).unwrap();
+        }
+        let path = t.path().join(STORE_DIR).join("chats").join(&id);
+        let whole = std::fs::read(&path).unwrap();
+        let texts = || v.read_chat::<serde_json::Value>(&id).unwrap().iter().map(|r| r["text"].to_string()).collect::<Vec<_>>().join(" ");
+        // Inside the last record, then inside its length.
+        for cut in [5, 58] {
+            std::fs::write(&path, &whole[..whole.len() - cut]).unwrap();
+            assert_eq!(texts(), r#""one" "two""#);
+            assert!(v.cut_short(&id).unwrap());
+            v.append_chat(&id, &serde_json::json!({ "text": "again" })).unwrap();
+            assert_eq!(texts(), r#""one" "two" "again""#);
+            assert!(!v.cut_short(&id).unwrap());
+        }
+    }
+
+    /// Two appends at once each get a place of their own.
+    #[test]
+    fn records_added_at_once_all_open() {
+        let (_t, dir) = temp();
+        let v = Vault::create(dir, PASS).unwrap();
+        let id = Vault::new_id();
+        std::thread::scope(|s| {
+            for _ in 0..4 {
+                s.spawn(|| (0..10).for_each(|n| v.append_chat(&id, &serde_json::json!({ "n": n })).unwrap()));
+            }
+        });
+        assert_eq!(v.read_chat::<serde_json::Value>(&id).unwrap().len(), 40);
     }
 
     #[test]

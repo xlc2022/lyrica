@@ -133,6 +133,33 @@ impl Drop for State {
     }
 }
 
+impl State {
+    /// Whether `path` is a folder: one with files in it, or an empty one kept.
+    fn is_folder(&self, path: &str) -> bool {
+        let prefix = format!("{path}/");
+        self.folders.contains(path)
+            || self.files.range(prefix.clone()..).next().is_some_and(|(k, _)| k.starts_with(&prefix))
+            || self.folders.range(prefix.clone()..).next().is_some_and(|k| k.starts_with(&prefix))
+    }
+
+    /// Whether a file or a folder has this path.
+    pub fn taken(&self, path: &str) -> bool {
+        self.files.contains_key(path) || self.is_folder(path)
+    }
+
+    /// Fails if a folder of `path` is a file.
+    fn check_parents(&self, path: &str) -> Result<()> {
+        let mut p = path;
+        while let Some((parent, _)) = p.rsplit_once('/') {
+            if self.files.contains_key(parent) {
+                bail!("{parent} is a file.");
+            }
+            p = parent;
+        }
+        Ok(())
+    }
+}
+
 pub fn now() -> u64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0)
 }
@@ -256,22 +283,11 @@ impl Store {
     /// Whether a file may be written at `path`.
     pub fn check_file_path(&self, path: &str) -> Result<()> {
         check_rel(path)?;
-        let prefix = format!("{path}/");
-        {
-            let s = self.state();
-            if s.files.keys().any(|k| k.starts_with(&prefix)) {
-                bail!("{path} is a folder.");
-            }
-            // No file may sit where a folder of this path is.
-            let mut p = path;
-            while let Some((parent, _)) = p.rsplit_once('/') {
-                if s.files.contains_key(parent) {
-                    bail!("{parent} is a file.");
-                }
-                p = parent;
-            }
+        let s = self.state();
+        if s.is_folder(path) {
+            bail!("{path} is a folder.");
         }
-        Ok(())
+        s.check_parents(path)
     }
 
     /// Files a sealed blob under `path`, in place of what was there.
@@ -317,18 +333,16 @@ impl Store {
             if keys.is_empty() && dirs.is_empty() {
                 bail!("No file {from}");
             }
-            let taken = |k: &str| s.files.contains_key(k) || s.folders.contains(k);
-            if keys.is_empty() && taken(to) {
+            // A free target, so nothing under it is taken either.
+            if s.taken(to) {
                 bail!("{to} already exists.");
             }
+            s.check_parents(to)?;
             for d in &dirs {
                 s.folders.remove(d);
                 s.folders.insert(format!("{to}{}", &d[from.len()..]));
             }
             let moved: Vec<(String, FileEntry)> = keys.iter().map(|k| (format!("{to}{}", &k[from.len()..]), s.files[k].clone())).collect();
-            if moved.iter().any(|(k, _)| s.files.contains_key(k)) {
-                bail!("{to} already exists.");
-            }
             for k in &keys {
                 s.files.remove(k);
             }
@@ -341,8 +355,7 @@ impl Store {
     pub fn make_folder(&self, path: &str) -> Result<()> {
         check_rel(path)?;
         self.update(|s| {
-            let prefix = format!("{path}/");
-            if s.files.contains_key(path) || s.folders.contains(path) || s.files.keys().any(|k| k.starts_with(&prefix)) {
+            if s.taken(path) {
                 bail!("{path} already exists.");
             }
             s.folders.insert(path.to_string());
@@ -367,7 +380,7 @@ impl Store {
         let mut n = 1;
         loop {
             let p = if n == 1 { format!("{stem}.{ext}") } else { format!("{stem}-{n}.{ext}") };
-            if !s.files.contains_key(&p) {
+            if !s.taken(&p) {
                 return p;
             }
             n += 1;
@@ -486,5 +499,25 @@ mod tests {
         assert_eq!(s.delete("lib").unwrap(), 2);
         assert!(s.list("").is_empty());
         assert_eq!(s.free_path("images/x", "png"), "images/x.png");
+    }
+
+    /// A file never takes a folder's path, nor a folder another's: deleting
+    /// the one would delete the other's files.
+    #[test]
+    fn renaming_onto_a_taken_name_is_refused_and_changes_nothing() {
+        let (_d, s) = store();
+        s.write_file("src/a.rs", b"a").unwrap();
+        s.write_file("lib/b.rs", b"b").unwrap();
+        s.write_file("notes", b"n").unwrap();
+        s.make_folder("empty").unwrap();
+        for (from, to) in [("notes", "src"), ("notes", "empty"), ("lib", "src"), ("empty", "src"), ("lib", "notes"), ("lib", "notes/lib")] {
+            assert!(s.rename(from, to).is_err(), "{from} to {to}");
+        }
+        assert!(s.write_file("empty", b"x").is_err(), "a file over an empty folder");
+        let paths: Vec<_> = s.list("").into_iter().map(|(p, _)| p).collect();
+        assert_eq!(paths, ["lib/b.rs", "notes", "src/a.rs"]);
+        s.rename("notes", "src/notes").unwrap();
+        assert_eq!(s.delete("src/notes").unwrap(), 1);
+        assert_eq!(s.list("src").len(), 1);
     }
 }

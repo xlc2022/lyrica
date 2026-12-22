@@ -75,6 +75,15 @@ pub fn text_calls(text: &str, given: &str) -> Option<(Vec<(String, Value)>, Stri
     (!calls.is_empty()).then(|| (calls, rest.trim().to_string()))
 }
 
+/// A parameter's value. Qwen writes it on lines of its own: only the newline
+/// each side isn't part of it. One written inline is trimmed.
+fn parameter_value(text: &str) -> &str {
+    match text.strip_prefix("\r\n").or_else(|| text.strip_prefix('\n')) {
+        Some(own) => own.strip_suffix("\r\n").or_else(|| own.strip_suffix('\n')).unwrap_or(own),
+        None => text.trim(),
+    }
+}
+
 /// One call's body: `<function=name><parameter=k>v</parameter>…` or
 /// `{"name": …, "arguments": {…}}`.
 fn read_call(body: &str) -> Option<(String, Value)> {
@@ -93,9 +102,9 @@ fn read_call(body: &str) -> Option<(String, Value)> {
         let mut args = Map::new();
         for p in parts {
             let (key, value) = p.split_once('>')?;
-            let value = value.trim_end();
-            let value = value.strip_suffix("</parameter>").unwrap_or(value);
-            args.insert(key.to_string(), Value::String(value.trim().to_string()));
+            let closed = value.trim_end();
+            let value = closed.strip_suffix("</parameter>").unwrap_or(value);
+            args.insert(key.to_string(), Value::String(parameter_value(value).to_string()));
         }
         return Some((name.to_string(), Value::Object(args)));
     }
@@ -146,6 +155,10 @@ mod tests {
         .unwrap();
         assert_eq!(calls, [("read".to_string(), json!({ "path": "src/a.rs" }))]);
         assert_eq!(rest, "Let me look.");
+        // Indentation is part of an edit's text.
+        let (calls, _) =
+            text_calls("<tool_call><function=edit><parameter=new>\n    let x = 1;\n\n</parameter></function></tool_call>", "").unwrap();
+        assert_eq!(calls[0].1, json!({ "new": "    let x = 1;\n" }));
         let (calls, _) = text_calls(r#"<tool_call>{"name": "list", "arguments": {"path": ""}}</tool_call>"#, "").unwrap();
         assert_eq!(calls[0].0, "list");
         assert!(text_calls("Use `<tool_call>{\"name\":\"list\",\"arguments\":{}}</tool_call>` like so.", "").is_none(), "quoted");
