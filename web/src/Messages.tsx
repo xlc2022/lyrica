@@ -234,8 +234,8 @@ export function isMarker(p: MessagePart): boolean {
   return true;
 }
 
-/** `sleep N`, optionally then `echo` of a word or two: what the agent runs to wait. Its words, unquoted, are what it prints. */
-const SLEEP = /^\s*sleep\s+\d+(?:\.\d+)?[smh]?\s*(?:(?:&&|;)\s*echo((?:\s+(?:"[^"\n]*"|'[^'\n]*'|[^\s"';&|]+))*))?\s*;?\s*$/;
+/** `sleep N`, optionally then `echo` of a word or two, trimmed and without a last `;`: what the agent runs to wait. Its words, unquoted, are what it prints. */
+const SLEEP = /^sleep\s+\d+(?:\.\d+)?[smh]?(?:\s*(?:&&|;)\s*echo((?:\s+(?:"[^"\n]*"|'[^'\n]*'|[^\s"';&|]+))*))?$/;
 /** The guard's refusal of a third identical thread read (extension/src/turn-tools.ts): about the agent's waiting, nothing to show. */
 const READ_AGAIN = "You already read this thread";
 
@@ -249,7 +249,7 @@ export function isPoll(p: MessagePart): boolean {
   const args = (p.args ?? {}) as { command?: unknown; action?: unknown };
   if (p.name === "threads" && args.action === "read") return !p.isError || String(p.result ?? "").startsWith(READ_AGAIN);
   if (p.name !== "bash" || p.isError || typeof args.command !== "string") return false;
-  const m = SLEEP.exec(args.command);
+  const m = SLEEP.exec(args.command.trim().replace(/;$/, "").trimEnd());
   if (!m) return false;
   if (p.result === undefined) return true;
   const out = p.result.trim();
