@@ -825,7 +825,8 @@ contracts.md).
 
 `stop({ id })` stops one of the children of the thread (in a project chat,
 one of its threads) as Pause does: the turn in progress is aborted and the
-child is idle. The threads of a project cannot stop each other.
+child is idle. A message of the user that waits there stays in the thread,
+without an answer. The threads of a project cannot stop each other.
 
 #### `ask`
 
@@ -1008,7 +1009,8 @@ the mark `[Routine, <schedule in words>]` and its note.
 
 **The daily ledger.** Wake-ups and routines share the daily ledger, which
 holds no text. At 24 fires for each source thread in a rolling day, a
-routine moves on and a wake-up waits.
+routine moves on and a wake-up waits. The resume after a plan limit does
+not wait.
 
 Last-run tracking is in memory and is cleared on Lock or restart. This
 extends the existing tool, and serves principles 1 and 8.
@@ -1215,7 +1217,8 @@ text.
   and its parent gets a note that names it.
 - Lock stops the children that work first, and tells their parents in the
   same manner. A parent in a turn is stopped before the note. Thus the note
-  is stored.
+  is stored. A thread that is queued or waits for a slot does not start
+  into the lock. Its task leaves memory, and its parent gets a note.
 - Each update has its own ID. Thus two identical updates both show.
 - When a person opens the messages of a child, its updates become seen.
 

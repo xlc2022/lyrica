@@ -275,6 +275,31 @@ describe("logging in", () => {
     await ada.post("/api/login", { login: "ada", password: "pw" });
     expect((await ada.get(`/api/u/${rt.ada.id}/threads`)).status).toBe(200);
   });
+
+  it("a login while a lock is finishing waits for it, and then has the key and the home", async () => {
+    const rt = await runtime();
+    const { base, d } = await daemon(rt);
+    await browser(base).post("/api/unlock", { passphrase: "passphrase" });
+    const ada = await login(base, "ada", "pw");
+    const order: string[] = [];
+    const { workspace } = d.services!;
+    vi.spyOn(workspace, "mountHome").mockImplementation(async () => { order.push("mount"); return ""; });
+    vi.spyOn(workspace, "unmountHome").mockImplementation(async () => { order.push("unmount"); });
+    await d.keyAvailable(rt.ada.id);
+    const close = d.services!.host.close.bind(d.services!.host);
+    let entered!: () => void, release!: () => void;
+    const closing = new Promise<void>((r) => (entered = r)), gate = new Promise<void>((r) => (release = r));
+    vi.spyOn(d.services!.host, "close").mockImplementationOnce(async (id) => { entered(); await gate; return close(id); });
+    const lock = ada.post(`/api/u/${rt.ada.id}/lock`);
+    await closing;
+    const again = ada.post("/api/login", { login: "ada", password: "pw" });
+    await new Promise((r) => setTimeout(r, 200));
+    release();
+    expect((await lock).status).toBe(200);
+    expect((await again).status).toBe(200);
+    expect(order.slice(-2)).toEqual(["unmount", "mount"]);
+    expect((await ada.get(`/api/u/${rt.ada.id}/threads`)).status).toBe(200);
+  });
 });
 
 describe("settings", () => {

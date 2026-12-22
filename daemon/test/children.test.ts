@@ -853,6 +853,21 @@ describe("a child's end, reading and stopping", () => {
     expect(toolEnd(await say("stop it again"))).toMatchObject({ isError: false, result: `[t:${id}] wasn't working.` });
   });
 
+  it("the parent's stop keeps the message the person left waiting in the thread", async () => {
+    const { ada, parent, child, say, childPath, messages } = await setup();
+    const turn = held();
+    parent.push(start("Garden", "Plan the beds."), { text: "Started." });
+    child.push(turn.first);
+    const id = toolEnd(await say("plan the garden in its own thread"))!.threads![0]!.id;
+    await turn.busy;
+    expect((await ada.post<{ queued: boolean }>(`${childPath(id)}/messages`, { text: "and roses" })).body.queued).toBe(true);
+    parent.push(call({ action: "stop", id }), { text: "Stopped it." });
+    await say("stop it");
+    turn.release();
+    const stored = await until(() => messages(childPath(id)), (m) => m.some((x) => x.role === "user" && !x.from));
+    expect(stored.filter((x) => x.role === "user" && !x.from).map((x) => x.parts[0])).toEqual([expect.objectContaining({ text: "and roses" })]);
+  });
+
   it("the person writing in a child that reported doesn't tell the parent", async () => {
     const { ada, parent, child, say, childPath, path, messages } = await setup();
     parent.push(start("Garden", "Plan the beds."), { text: "Started." });

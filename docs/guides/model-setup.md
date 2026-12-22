@@ -242,7 +242,7 @@ on the server. On NixOS, check `claudeCodePackage`.
 | Option | Effect |
 | --- | --- |
 | **Edit → Plain prompt** | Omits the agent prompt, including the persona, pins and automatic recall. Tools remain available. This may improve cache reuse. |
-| **⋯ → Sign out** | Signs Claude Code out. |
+| **⋯ → Sign out** | Signs Claude Code out, and with it every Claude plan you added. |
 | **⋯ → Sign in again** | Repeats authorization. |
 
 A subagent request for Claude by name uses the plan. Use a paid API

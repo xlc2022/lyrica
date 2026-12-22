@@ -91,6 +91,9 @@ With built-in Caddy, enable **Tailnet name** to serve the `ts.net` name
 alongside your own domain. Leaving the tailnet disables the `ts.net`
 name. The configured Caddy domain stays active.
 
+**Connect to another tailnet** also stops Web access over the tailnet.
+Turn it on again once the server has joined.
+
 See [the tailnet configuration](../daemon.md#the-tailnet) for details.
 
 ## Get pushes on your phone

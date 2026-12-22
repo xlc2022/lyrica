@@ -70,6 +70,11 @@ describe("image routes (principles 1 and 2)", () => {
       expect(info.find(e => e.id === plan.id)?.keyLast4).toBeUndefined();
       expect(info.find(e => e.id === grok.id)?.cloudCapabilities).not.toContain("Image");
       for (const secret of ["fake-secret-1234", "fake-access", "fake-refresh", "fake-grok-access"]) expect(JSON.stringify(info)).not.toContain(secret);
+      // Who can't edit a shared endpoint sees that it has a key, and none of it.
+      const shared = models.addEndpoint(actor, { name: "Together", kind: "cloud", baseUrl: "https://together.example/v1", apiKey: "fake-shared-5678" }, { shared: true });
+      const theirs = (await call("GET", `/api/u/${rt.sam.id}/endpoints`, rt.sam.id)).value as typeof info;
+      expect(theirs.find(e => e.id === shared.id)).toMatchObject({ hasApiKey: true });
+      expect(JSON.stringify(theirs)).not.toContain("5678");
       models.editEndpoint(actor, keyed.id, { apiKey: null });
       expect(((await call("GET", path)).value as typeof info).find(e => e.id === keyed.id)).toMatchObject({ hasApiKey: false, cloudCapabilities: ["Text", "Vision"] });
       models.editEndpoint(actor, keyed.id, { apiKey: "abc" });

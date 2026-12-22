@@ -280,7 +280,7 @@ describe("the forge watcher", () => {
     expect(s.sent.map((m) => m.text)).toEqual([`PR #12 (aaaaaaa): checks finished — changes: passed, check: failed. ${CI_RED}`]);
   });
 
-  it("fails the poll when GitHub refuses the check suites, rather than reading the checks as all finished", async () => {
+  it("ends the watch with one note when GitHub refuses the check suites, rather than reading the checks as all finished", async () => {
     const s = await setupForge("github");
     const p = forgejoPaths(GITHUB_PREFIX);
     const commit = `${GITHUB_PREFIX}/repos/ada/lyrica/commits/${HEAD_A}`;
@@ -291,8 +291,26 @@ describe("the forge watcher", () => {
     for (const path of ["pulls/12/reviews", "pulls/12/comments", "issues/12/comments"]) s.fake.route("GET", `${GITHUB_PREFIX}/repos/ada/lyrica/${path}`, { status: 200, body: [] });
     s.watch();
     await s.tick(0);
-    expect(s.sent).toHaveLength(0);
-    expect(s.logs).toContain("a forge poll of ada/lyrica#12 failed: GitHub answered 403");
+    expect(s.sent.map((m) => m.text)).toEqual(["PR #12: the account's token can't read the checks, so I've stopped watching."]);
+    expect(s.watches()).toEqual([]);
+  });
+
+  it("tries a poll that failed again after two minutes, not on every tick", async () => {
+    const s = await setupForge();
+    s.fake.route("GET", forgejoPaths(FORGEJO_PREFIX).pull, { status: 500, body: {} });
+    s.watch();
+    for (const minutes of [0, 0.5, 1, 1.5]) await s.tick(minutes);
+    expect(s.fake.asked).toHaveLength(1);
+    await s.tick(2);
+    expect(s.fake.asked).toHaveLength(2);
+  });
+
+  it("wakes once when two webhooks come together", async () => {
+    const s = await setupForge();
+    routeForgejo(s.fake, { status: statusBody(finishedChecks()) });
+    s.watch();
+    await Promise.all([s.forge.webhook(s.user.id, s.accountName, "ada/lyrica", at(0)), s.forge.webhook(s.user.id, s.accountName, "ada/lyrica", at(0))]);
+    expect(s.sent).toHaveLength(1);
   });
 
   it("watches an open pull request the agent's relay didn't see opened, once, and refuses one it can't watch", async () => {
