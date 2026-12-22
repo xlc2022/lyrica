@@ -1144,7 +1144,8 @@ or `…/panel/t/<pool>/<project-thread>/threads`. A project's threads list is
   (Name, Kind, Host, Account, Pool; a GitHub account's Pool is the fact
   General, with the reason as its tooltip), with Replace token, Use anyway
   (a private account whose token is held back because its host went Off
-  network, its state `offNetwork`) and Remove behind ⋯; Remove names what
+  network, its state `offNetwork`) and Remove behind ⋯; Replace token is off
+  while other edits aren't saved, and locks the other fields; Remove names what
   leaves in its dialog (**Keep** / **Remove**). **Add account** opens the
   same drawer with a Token field; Add account checks the token against the
   host as it saves (`POST …/git-accounts`), and a
@@ -1155,7 +1156,7 @@ or `…/panel/t/<pool>/<project-thread>/threads`. A project's threads list is
   state (Online, Token rejected, Unreachable with how long, Off network).
   A row opens the drawer (Name, URL or Command, Pool, Calls per day and
   Calls per minute, empty for no limit), with Replace token (a URL) or Replace
-  environment (a command), Use anyway (as for a Git account) and Remove behind ⋯; Remove says it
+  environment (a command) and Use anyway, both as for a Git account, and Remove behind ⋯; Remove says it
   leaves every project and thread at once (**Keep** / **Remove**). **Add
   server** opens the same drawer with an optional Token field for a URL,
   or an Environment textarea (`KEY=value` lines) once a command is typed,

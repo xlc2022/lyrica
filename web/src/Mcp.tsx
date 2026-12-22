@@ -162,7 +162,7 @@ function McpDrawer({ userId, server, bypassAllowed, onSaved, onChanged, onClose 
       <div className="drawer-head">
         <h2>{adding ? "Add server" : server.name}</h2>
         {server && <DrawerMenu label={`Actions for ${server.name}`} items={[
-          { label: server.command ? "Replace environment" : "Replace token", onPick: () => setReplacing(true) },
+          { label: server.command ? "Replace environment" : "Replace token", off: !replacing && Object.keys(change).length ? "Save the other changes first" : undefined, onPick: () => setReplacing(true) },
           ...(mcpState(server)?.refused ? [{ label: "Use anyway", onPick: () => setOffNetwork("use") }] : []),
           { label: "Remove", danger: true, onPick: () => setRemoving(true) },
         ]} />}
@@ -177,7 +177,7 @@ function McpDrawer({ userId, server, bypassAllowed, onSaved, onChanged, onClose 
       </>}>
         {server && <StateWord m={server} />}
         <fieldset className="group" disabled={busy}>
-          <label className="field"><span>Name</span><input value={form.name} autoFocus={adding} spellCheck={false} onChange={(e) => set("name", e.target.value)} /></label>
+          <label className="field"><span>Name</span><input value={form.name} autoFocus={adding} spellCheck={false} disabled={replacing} onChange={(e) => set("name", e.target.value)} /></label>
           {!(replacing && server?.command) && (
             <label className="field"><span>URL</span>
               <input className="mono" value={form.url} placeholder={replacing || local ? undefined : "https://mcp.example.com/mcp"} spellCheck={false} disabled={replacing || local} onChange={(e) => set("url", e.target.value)} />

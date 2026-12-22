@@ -153,7 +153,7 @@ function GitDrawer({ userId, account, onSaved, onRemoved, onChanged, onClose }: 
       <div className="drawer-head">
         <h2>{adding ? "Add account" : account.name}</h2>
         {account && <DrawerMenu label={`Actions for ${account.name}`} items={[
-          { label: "Replace token", onPick: () => setReplacing(true) },
+          { label: "Replace token", off: !replacing && Object.keys(change).length ? "Save the other changes first" : undefined, onPick: () => setReplacing(true) },
           ...(gitState(account)?.refused ? [{ label: "Use anyway", onPick: () => setOffNetwork("use") }] : []),
           { label: "Remove", danger: true, onPick: () => setRemoving(true) },
         ]} />}
@@ -168,14 +168,14 @@ function GitDrawer({ userId, account, onSaved, onRemoved, onChanged, onClose }: 
       </>}>
         {account && <StateWord a={account} />}
         <fieldset className="group" disabled={busy}>
-          <label className="field"><span>Name</span><input value={form.name} autoFocus={adding} onChange={(e) => set("name", e.target.value)} /></label>
+          <label className="field"><span>Name</span><input value={form.name} autoFocus={adding} disabled={replacing} onChange={(e) => set("name", e.target.value)} /></label>
           <label className="field"><span>Kind</span>
             <select value={form.kind} disabled={!adding} onChange={(e) => set("kind", e.target.value)}>
               {(Object.keys(KINDS) as GitKind[]).map((k) => <option key={k} value={k}>{KINDS[k]}</option>)}
             </select>
           </label>
-          <label className="field"><span>Host</span><input className="mono" value={form.host} placeholder={github ? "github.com" : "git.lan"} onChange={(e) => set("host", e.target.value)} /></label>
-          <label className="field"><span>Account</span><input value={form.account} onChange={(e) => set("account", e.target.value)} /></label>
+          <label className="field"><span>Host</span><input className="mono" value={form.host} disabled={replacing} placeholder={github ? "github.com" : "git.lan"} onChange={(e) => set("host", e.target.value)} /></label>
+          <label className="field"><span>Account</span><input value={form.account} disabled={replacing} onChange={(e) => set("account", e.target.value)} /></label>
           {(adding || replacing) && (
             <label className="field"><span>Token</span>
               <input className="mono" type="password" value={form.token} autoComplete="off" spellCheck={false} autoFocus={replacing}
@@ -259,8 +259,9 @@ export function Repositories({ userId, pool, granted, onChange, starter }: { sta
   useDismiss(anchor, open, close);
   const all = useLoad(() => get<GitAccountInfo[]>(u(userId, "git-accounts")), [userId]);
   const accounts = (all.data ?? []).filter((a) => a.pool === pool);
-  // What each account can see, asked again as the search changes (an account that fails shows its error).
-  const [found, setFound] = useState<Record<string, GitRepository[] | string>>({});
+  // What each account can see, asked again as the search changes (an account that fails shows its error), with the
+  // search it answers: the last one's stay on screen until then, but Enter picks only from what was typed.
+  const [found, setFound] = useState<Record<string, { q: string; list: GitRepository[] | string }>>({});
   useEffect(() => {
     if (!open) return;
     let live = true;
@@ -268,14 +269,17 @@ export function Repositories({ userId, pool, granted, onChange, starter }: { sta
     const t = setTimeout(() => {
       for (const a of accounts.filter((x) => x.kind !== "other")) {
         get<GitRepository[]>(`${u(userId, "git-accounts", a.name, "repositories")}?q=${encodeURIComponent(q)}`)
-          .then((list) => live && setFound((f) => ({ ...f, [a.name]: list })), (err: Error) => live && setFound((f) => ({ ...f, [a.name]: err.message })));
+          .then((list) => live && setFound((f) => ({ ...f, [a.name]: { q, list } })), (err: Error) => live && setFound((f) => ({ ...f, [a.name]: { q, list: err.message } })));
       }
     }, q ? 250 : 0);
     return () => { live = false; clearTimeout(t); };
   }, [open, query, userId, all.data]); // eslint-disable-line react-hooks/exhaustive-deps
   const pasted = fromUrl(query, accounts);
   const add = (r: GitRepository) => { if (!granted.some((g) => same(g, r))) onChange([...granted, r]); close(); plus.current?.focus(); };
-  const choices = pasted.length ? pasted : accounts.flatMap((a) => (Array.isArray(found[a.name]) ? (found[a.name] as GitRepository[]) : []));
+  const choices = pasted.length ? pasted : accounts.flatMap((a) => {
+    const f = found[a.name];
+    return f && f.q === query.trim() && Array.isArray(f.list) ? f.list : [];
+  });
   const label = (name: string) => accounts.find((a) => a.name === name)?.name ?? name;
   return (
     <>
@@ -301,7 +305,7 @@ export function Repositories({ userId, pool, granted, onChange, starter }: { sta
             {!accounts.length && all.data && <p className="muted small">No {pool} Git account yet</p>}
             {/* A pasted URL is listed under each account on its host, so the pick names the account. */}
             {(pasted.length ? accounts.filter((a) => pasted.some((r) => r.account === a.name)) : accounts).map((a) => {
-                const list = pasted.length ? pasted.filter((r) => r.account === a.name) : found[a.name];
+                const list = pasted.length ? pasted.filter((r) => r.account === a.name) : found[a.name]?.list;
                 return (
                   <div key={a.name} className="repo-group" role="group" aria-label={a.name}>
                     <div className="eyebrow">{a.name} <span className="muted small">· {a.host}</span></div>

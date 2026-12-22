@@ -188,7 +188,7 @@ export function DrawerClose({ onClose }: { onClose: () => void }) {
 /** A named group of related actions, or the drawer's ⋯ for occasional actions. */
 export function DrawerMenu({ label, items, text, disabled }: {
   label: string; text?: boolean; disabled?: boolean;
-  items: { label: string; detail?: string; danger?: boolean; onPick: () => void }[];
+  items: { label: string; detail?: string; danger?: boolean; /** Why it can't be picked now, shown under it. */ off?: string; onPick: () => void }[];
 }) {
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLSpanElement>(null);
@@ -221,9 +221,9 @@ export function DrawerMenu({ label, items, text, disabled }: {
       {open && (
         <div className="menu" role="menu" aria-label={label}>
           {items.map((item) => (
-            <button key={item.label} type="button" role="menuitem" className={item.danger ? "danger" : ""}
-              onClick={() => { close(); trigger.current?.focus(); item.onPick(); }}>
-              {item.label}{item.detail && <span className="cap">{item.detail}</span>}
+            <button key={item.label} type="button" role="menuitem" className={item.danger ? "danger" : ""} aria-disabled={!!item.off || undefined}
+              onClick={() => { if (item.off) return; close(); trigger.current?.focus(); item.onPick(); }}>
+              {item.label}{(item.off || item.detail) && <span className="cap">{item.off || item.detail}</span>}
             </button>
           ))}
         </div>

@@ -926,6 +926,13 @@ test("Git accounts show their state, and a thread's Repositories adds from what 
   await expect(outside).toHaveCount(0);
   await expect.poll(() => accepted).toBe(true);
   await expect(section.locator(".machine-row").nth(2)).toContainText("Off network");
+  // Replace token waits for other edits to be saved, since it tests the token against the saved host.
+  await awayDrawer.getByLabel("Host").fill("git.lan");
+  await awayDrawer.getByRole("button", { name: "Actions for Away" }).click();
+  await expect(page.getByRole("menuitem", { name: "Replace token" })).toHaveAttribute("aria-disabled", "true");
+  await expect(page.getByRole("menuitem", { name: "Replace token" })).toContainText("Save the other changes first");
+  await page.keyboard.press("Escape");
+  await awayDrawer.getByLabel("Host").fill("git.example");
   await awayDrawer.getByRole("button", { name: "Actions for Away" }).click();
   await expect(page.getByRole("menuitem", { name: "Replace token" })).toBeVisible();
   await expect(page.getByRole("menuitem", { name: "Use anyway" })).toHaveCount(0);
@@ -946,6 +953,16 @@ test("Git accounts show their state, and a thread's Repositories adds from what 
   const pick = page.getByRole("dialog", { name: "Add repository" });
   await expect(pick.getByPlaceholder("Search, or paste a URL")).toBeFocused();
   await expect(pick.getByRole("group", { name: "lyrica-bot" })).toContainText("lyrica-bot/scratch");
+  // Enter before the search answers adds nothing: what is listed answers the last one.
+  let answer = () => {};
+  const held = new Promise<void>((done) => { answer = done; });
+  await page.route("**/git-accounts/lyrica-bot/repositories?q=notes", async (r) => { await held; await r.fulfill({ json: [{ name: "lyrica-bot/notes", account: "lyrica-bot" }] }); });
+  await pick.getByPlaceholder("Search, or paste a URL").fill("notes");
+  await page.keyboard.press("Enter");
+  await expect(pick).toBeVisible();
+  answer();
+  await expect(pick.getByRole("group", { name: "lyrica-bot" })).toContainText("lyrica-bot/notes");
+  await expect(repos.getByRole("button", { name: "Remove lyrica-bot/scratch" })).toHaveCount(0);
   // A private account isn't offered in a general thread.
   await expect(pick.getByRole("group", { name: "Forge" })).toHaveCount(0);
   await pick.getByPlaceholder("Search, or paste a URL").fill("https://github.com/xlc2022/lyrica.git");
