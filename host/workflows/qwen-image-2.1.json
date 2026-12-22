@@ -27,7 +27,7 @@
   "references": 3,
   "mask": true,
   "defaults": {
-    "editMegapixels": 2,
+    "editMegapixels": 4,
     "maskMegapixels": 1.5
   },
   "workflow": {

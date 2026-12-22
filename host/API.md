@@ -1678,7 +1678,9 @@ the action is `invalid`.
   (`width:height`, 1:8 to 8:1) keeps the recipe's area in that shape: past
   the limit (or under 256) both sides scale by one factor, so the shape
   holds, then go on a 16-pixel grid. `steps` is 1 to 150, `cfg` 0 to 30, `seed` 0 to
-  2^48 (random when left out; every image of one request shares it).
+  2^48 (random when left out; every image of one request shares it). An
+  edit starts from the noise of the seed with its image, so an image can be
+  edited with the seed that made it; the same seed and image repeat an edit.
   `sampler` and `scheduler` are ComfyUI names (lower case, digits and `_`),
   `shift` 0 to 20 and `guidance` 0 to 30, checked as a recipe's defaults
   are; each replaces the recipe's for this job only, and a template or
@@ -1691,7 +1693,7 @@ the action is `invalid`.
   `"image": "<base64>"` and an optional `"mask": "<base64>"` (its white
   part is changed). Qwen-Image 2.1 gives the image's own size on a
   32-pixel grid, but at least one megapixel and at most the recipe's
-  `editMegapixels` (2 by default), with each reference scaled to one
+  `editMegapixels` (4 by default), with each reference scaled to one
   megapixel. The result is about the recipe's
   `editMegapixels` (4 by default) in the image's own shape on a 32-pixel
   grid for P-H3-Image and MiniMax-H3-Image, so a small image comes back

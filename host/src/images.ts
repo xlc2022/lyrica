@@ -86,6 +86,11 @@ const CLIP_UPSCALE_FIELDS = ["recipe", "video", "scale", "maxSize", "colorMatch"
  * pixel, so this is about 18 GB of frames (15 s at 24 fps from 720p to 1440p).
  */
 const MAX_CLIP_UPSCALE_PIXELS = 1_500_000_000;
+/**
+ * The noise an edit starts from: the job's seed with the image. An image edited with the seed that made it would start
+ * from its own noise, which hardens its contrast and texture and holds its pose.
+ */
+export const editSeed = (seed: number, image: Buffer) => createHash("sha256").update(`${seed}:`).update(image).digest().readUIntBE(0, 6);
 /** SeedVR2 takes seeds up to 2^32 - 1. */
 const UPSCALE_SEEDS = 2 ** 32;
 
@@ -1045,7 +1050,7 @@ export class Images {
         sdcpp ? { pngs: await sdcpp.create(model.id, recipe.template, values, abort.signal) } : comfy.run(uploads, (names) => {
           this.checkBeforeRun(template);
           const parts = recipe.parts.filter((p): p is typeof p & { file: string } => !!p.file);
-          return fill(template, parts, loras, { ...values, ...names });
+          return fill(template, parts, loras, { ...values, ...names, ...(action === "edit" ? { seed: editSeed(Number(values.seed), uploads.image!) } : {}) });
         }, abort.signal, job.progress));
     }, gpu, abort.signal, job.queue));
     if (!pngs.length) throw new HostError(503, "model_unavailable", `${sdcpp ? "stable-diffusion.cpp" : "ComfyUI"} returned no image.`);

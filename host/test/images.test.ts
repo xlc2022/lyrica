@@ -1574,6 +1574,26 @@ describe("the image API", () => {
     expect((await s.api("/host/v1/images/upscale", { body: { recipe: z.id, image: PNG.toString("base64"), loras: [] } })).body.error.code).toBe("invalid");
   });
 
+  it("starts an edit from other noise than the seed's own, so an image can be edited with the seed that made it", async () => {
+    const s = await stack();
+    const z = s.book.all().find((r) => r.arch === "z-image")!;
+    const id = "00000000-0000-4000-8000-000000000002";
+    s.book.all().push({ ...z, id, name: "Qwen", template: "qwen-image-2.1", state: "confirmed", does: ["create", "edit"], parts: z.parts.map((p) => (p.role === "text_encoder" ? { ...p, slot: "qwen3vl_8b" } : p)), defaults: STARTERS.find((x) => x.id === "qwen-image-2.1-turbo")!.defaults });
+    const job = async (action: string, extra: object) => {
+      const made = await s.api(`/host/v1/images/${action}`, { body: { recipe: id, prompt: "x", seed: 7, ...extra } });
+      expect(made.body.images?.[0], JSON.stringify(made.body.error)).toMatchObject({ seed: 7 });
+      return s.comfyFake.seen.prompts.at(-1).noise.inputs.noise_seed;
+    };
+    const image = PNG.toString("base64");
+    const other = Buffer.concat([PNG, Buffer.from([0])]).toString("base64");
+    expect(await job("create", {})).toBe(7);
+    const first = await job("edit", { image });
+    expect(first).not.toBe(7);
+    expect(await job("edit", { image })).toBe(first);
+    // Editing the edit with the same seed again.
+    expect(await job("edit", { image: other })).not.toBe(first);
+  });
+
   it("lists a recipe too big for the image GPU as doing nothing, and says why", async () => {
     // Each recipe needs half a GiB over its parts; this GPU has a quarter.
     const s = await stack({ gpuGb: 0.25 });

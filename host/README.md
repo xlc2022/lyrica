@@ -916,11 +916,15 @@ three starters:
   and FreSca (approximately 90 s, not 174 s), and the skin had the same
   detail. At CFG 1, a negative prompt has no effect.
 - **Edit size.** An edit without a mask runs at the size of the photo, to a
-  maximum of 2 megapixels (`editMegapixels`). At 1 megapixel, skin became
-  smooth. At 4 megapixels, contrast and texture became too hard. The
-  pipeline of Qwen edits at 1 megapixel by default, and the model supports
-  up to 4. The Qwen 2.1 edit workflows of ausboss on Civitai use 2
-  megapixels.
+  maximum of 4 megapixels (`editMegapixels`), the largest size that Qwen
+  supports. In a test on four photos, an edit at 4 megapixels kept 89 to
+  109% of the fine skin and fur detail, and at 2 megapixels 75 to 87%.
+  Turbo took approximately 62 s at 4 megapixels and 23 s at 2 megapixels on
+  an RTX 3090. The pipeline of Qwen edits at 1 megapixel by default.
+- **Edit seed.** The noise of an edit comes from the seed together with the
+  image. When an image was edited with the seed that made it, at the same
+  size, the contrast and texture became too hard and the pose did not
+  change.
 - A recipe can put the APG and the FreSca of ComfyUI on the model path
   (`apg` and `fresca`, API.md). They have an effect only at CFG above 1.
 - A recipe can replace its VAE with a different one of the same

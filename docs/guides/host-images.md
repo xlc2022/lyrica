@@ -189,8 +189,8 @@ files.
   first in the Image edits list of a column. If you like its images, also
   put it in the Fast images list or the Quality images list.
 - A masked edit on it runs through LanPaint (a pinned ComfyUI node,
-  GPL-3.0). On an RTX 3090, a masked edit takes approximately 40 seconds and
-  a plain edit approximately 25 seconds.
+  GPL-3.0). On an RTX 3090, a masked edit and a plain edit of a large photo
+  each take approximately one minute.
 
 **Older Qwen-Image starters.** Qwen-Image (original), Qwen-Image 2512 and
 Qwen-Image-Edit 2509 are not starters. Qwen-Image 2.1 replaces them. The
@@ -223,8 +223,12 @@ on an RTX 3090 (24 GB). A faster card takes less time.
 
 **Edits on the 2.1 starters.**
 
-- An edit without a mask runs at the size of your photo, to a maximum of 2
-  megapixels. A larger photo comes back at 2 megapixels.
+- An edit without a mask runs at the size of your photo, to a maximum of 4
+  megapixels. A larger photo comes back at 4 megapixels.
+- A smaller photo takes less time. On an RTX 3090, Turbo takes
+  approximately 60 seconds at 4 megapixels and 25 seconds at 2 megapixels.
+- To change a pose, say what moves and what stays. For example: "Show the
+  woman walking. Keep her face, clothes and the background the same."
 - A masked edit changes only the part around the mask and keeps the size of
   your photo. Use a mask when you want the remainder of a large photo to
   stay as it is.
