@@ -1045,7 +1045,6 @@ export class Workspace {
    */
   files(t: WorkspaceThread): ThreadFiles {
     const s = this.settings(t.userId);
-    s.checkInherited(t.threadId, t.pool);
     const tw = s.effective(t.threadId);
     const shared = this.sharedDir(t);
     const own = shared === join(this.threadDir(t), "shared");
@@ -1357,7 +1356,6 @@ export class Workspace {
    * forgotten thread and `jobs stop` end it.
    */
   private async startBrowser(t: WorkspaceThread): Promise<BrowserProcess> {
-    this.settings(t.userId).checkInherited(t.threadId, t.pool);
     const box = new Sandbox({ grants: [], network: this.network(t), browserDir: this.browserDir(t), ...this.door(), ...this.cg(t), bwrap: this.opts.bwrap, pasta: this.opts.pasta });
     let child: BrowserProcess | undefined;
     const slot = this.jobs.hold(t, "browser", () => child?.kill("SIGKILL"), "browser");
@@ -1459,7 +1457,6 @@ export class Workspace {
   /** Where a call runs: the sandbox, or one of the thread's machines. `fetching` is the daemon's own clone run, which may write repos/. */
   targetFor(t: WorkspaceThread, machine?: string, fetching = false): ExecutionTarget {
     const s = this.settings(t.userId);
-    s.checkInherited(t.threadId, t.pool);
     if (machine) {
       const m = this.machinesFor(t).find((x) => x.name === machine);
       if (!m) throw new Error(`${machine} isn't one of this thread's machines`);
@@ -1503,7 +1500,6 @@ export class Workspace {
    */
   previewTargetFor(t: WorkspaceThread): ExecutionTarget {
     const s = this.settings(t.userId);
-    s.checkInherited(t.threadId, t.pool);
     return new Sandbox({
       workdir: this.threadDir(t),
       workdirAlias: this.workdirAlias(t),
@@ -2273,7 +2269,6 @@ export class Workspace {
   }
 
   async proxmox(t: WorkspaceThread, machine: string, action: ProxmoxAction, vm?: string): Promise<string> {
-    this.settings(t.userId).checkInherited(t.threadId, t.pool);
     if (!this.machinesFor(t).some((m) => m.name === machine && m.kind === "proxmox")) throw new Error(`${machine} isn't one of this thread's Proxmox machines`);
     const s = this.settings(t.userId);
     const cfg = s.machine(machine)!;
