@@ -522,20 +522,28 @@ export function useOutsideClick(onClose: () => void) {
   };
 }
 
+/**
+ * On the first thing in a dialog, opens it. React attaches it before it focuses the `autoFocus` control after it, which
+ * can take the focus only once the dialog shows (an effect of the dialog's own runs too late).
+ */
+function showDialog(first: HTMLElement | null) {
+  const dialog = first?.parentElement as HTMLDialogElement | undefined;
+  if (dialog && !dialog.open) dialog.showModal();
+  return () => dialog?.close();
+}
+
 /** A modal dialog around one form: Escape and a click outside it cancel, and submitting it is its action. */
 export function Dialog({ labelledBy, className, onCancel, onSubmit, children }: {
   labelledBy: string; className?: string; onCancel: () => void; onSubmit: () => void; children: React.ReactNode;
 }) {
-  const ref = useRef<HTMLDialogElement>(null);
   const outside = useOutsideClick(onCancel);
-  useLayoutEffect(() => {
-    const el = ref.current;
-    if (el && !el.open) el.showModal();
-    return () => el?.close();
-  }, []);
+  // A repeated Escape closes a dialog in Chrome even where its cancel is refused, so one still here opens again. A held
+  // Enter that opened the dialog doesn't go on to press the button it focuses.
   return (
-    <dialog ref={ref} className={className} aria-labelledby={labelledBy} onCancel={(e) => { e.preventDefault(); onCancel(); }} {...outside}
-      onKeyDown={(e) => { if (e.key === "Escape") e.stopPropagation(); }}>
+    <dialog className={className} aria-labelledby={labelledBy} onCancel={(e) => { e.preventDefault(); onCancel(); }} {...outside}
+      onClose={(e) => { if (e.currentTarget.isConnected && !e.currentTarget.open) e.currentTarget.showModal(); }}
+      onKeyDown={(e) => { if (e.key === "Escape") e.stopPropagation(); else if (e.key === "Enter" && e.repeat && e.target instanceof HTMLButtonElement) e.preventDefault(); }}>
+      <span hidden ref={showDialog} />
       <form method="dialog" className="dlg" onSubmit={(e) => { e.preventDefault(); onSubmit(); }}>{children}</form>
     </dialog>
   );
