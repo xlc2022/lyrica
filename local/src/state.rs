@@ -251,7 +251,7 @@ impl Store {
                         r
                     })
                     .collect();
-                let chats = st.chats.iter_mut().filter_map(|chat| chat.model.as_mut());
+                let chats = st.chats.iter_mut().flat_map(|c| c.model.as_mut().into_iter().chain(c.loras.as_mut().map(|l| &mut l.model)));
                 for r in st.settings.tasks.values_mut().chain(chats).filter(|r| r.host == old) {
                     r.host.clone_from(&pin.fingerprint);
                 }
@@ -498,7 +498,7 @@ mod tests {
                     system: String::new(),
                     effort: None,
                     ablate: (i == 0).then_some(true),
-                    loras: None,
+                    loras: (i == 0).then(|| ChatLoras { model: model("old", "first"), list: vec![] }),
                     updated: 0,
                 });
             }
@@ -516,6 +516,7 @@ mod tests {
         assert!(!st.settings.ablation_off.contains(&model("other", "first")));
         assert_eq!(st.chats[0].ablate, Some(true));
         assert_eq!(st.chats[1].ablate, None);
+        assert_eq!(st.chats[0].loras.as_ref().map(|l| &l.model), Some(&model("new", "first")));
         assert_eq!(st.settings.tasks["conversation"], model("new", "default"));
         assert_eq!(st.chats[0].model, Some(model("new", "first")));
         assert_eq!(st.chats[1].model, Some(model("new", "second")));
