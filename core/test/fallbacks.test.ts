@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { CloudModelForbidden, HostRefused, isUnreachable, NoModel, Offline, type CallContext } from "../src/index.ts";
 import { deadUrl, fakeOpenAI } from "./fake-openai.ts";
 import { profile, withModels } from "./helpers.ts";
@@ -48,6 +48,24 @@ describe("ordered fallbacks", () => {
     });
     // A call record holds labels and reasons, never text from the conversation.
     expect(Object.keys(call!).sort()).toEqual(["at", "endpointName", "fallback", "kind", "label", "offeringId", "pool", "task", "threadId"]);
+  });
+
+  it("goes on to the next untried model however long an earlier one took to fail", async () => {
+    const s = await setup();
+    s.models.setColumnTask(s.ada.id, "general", "chat", [s.blackwell.ref, s.spare.ref, s.router2.ref]);
+    const start = Date.now(), clock = vi.spyOn(Date, "now");
+    try {
+      const tried: string[] = [];
+      const answered = await s.models.callWithFallback("chat", s.ctx(), {}, async (r) => {
+        tried.push(r.endpoint.name);
+        if (tried.length === 1) throw new HostRefused("too_big", "It needs 18 GB.");
+        // The second runs past the time a failure is remembered, then its machine drops.
+        clock.mockReturnValue(start + 60_000 * tried.length);
+        if (tried.length === 2) throw new TypeError("fetch failed");
+        return r.endpoint.name;
+      });
+      expect([answered, tried]).toEqual(["router2", ["blackwell", "spare", "router2"]]);
+    } finally { clock.mockRestore(); }
   });
 
   it("refuses cloud models in the Private column; a general Custom table mixes kinds and falls back across the line", async () => {

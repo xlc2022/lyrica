@@ -486,9 +486,9 @@ class Models {                                              // new Models(keyrin
   callContext(userId, pool, threadId): CallContext
   childContext(parent, childThreadId, { tier } | { model }): CallContext   // a child under its parent's rules
   inheritContext(parent, childThreadId, { chat? }): CallContext          // a branch: the parent's local-only, preset, thinking, context limit and lists
-  resolve(task, ctx, need?, { evenIfDown?, except? }?): Resolution   // throws CloudModelForbidden, NoModel or Offline
-  resolveLive(task, ctx, need?, { probeMs?, probeLast? }): Promise<Resolution>   // probes first when there is a fallback; asks again before Offline
-  callWithFallback(task, ctx, need, call: (r) => Promise<T>, { probeMs? }?): Promise<T>   // the next model on isUnreachable; Offline when none answers
+  resolve(task, ctx, need?, { evenIfDown?, except?, exceptModels? }?): Resolution   // throws CloudModelForbidden, NoModel or Offline
+  resolveLive(task, ctx, need?, { probeMs?, probeLast?, exceptModels? }): Promise<Resolution>   // probes first when there is a fallback; asks again before Offline
+  callWithFallback(task, ctx, need, call: (r) => Promise<T>, { probeMs? }?): Promise<T>   // the next untried model on isUnreachable; Offline when none answers
   resolveModel(task, ctx, need?): { offeringId }             // resolve(…).ref
   conversationRoute(ctx): string                           // the chat list's stable key for the saved list and routing switches, not endpoint health
   allowed(ctx): { endpoint; offerings }[]                   // local endpoints only when restricted

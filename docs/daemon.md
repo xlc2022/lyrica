@@ -1457,9 +1457,11 @@ that model alone, with no fallback: a local model's batch can hold a
 local-only thread's words, which a cloud model later in the list must
 never get, and one index holds one model's vectors, so an answer from a
 fallback would replace the whole index during a short outage. The model
-counts even while its machine is marked down, and a pass that can't reach
+counts even while its machine is marked down or its host couldn't run it a
+moment ago, and a pass that can't reach
 it stores nothing and rests. To move the index to another model, change
-the Embeddings list. An item
+the Embeddings list. Pausing the model's endpoint, or an endpoint that has
+gone stale, moves it to the next model in the list too. An item
 deleted or rewritten while the model worked gets no vector (each row carries
 the index text it was read with), and the next pass embeds its new text. An item
 with no spoken words (a tool result) is marked skipped without a call, and

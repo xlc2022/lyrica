@@ -2484,8 +2484,8 @@ export class Models {
 
   /**
    * The model the context's Embeddings list resolves to now, without calling it (its model ID and whether its endpoint
-   * is local), or undefined when it has none usable. `evenIfDown` passes over the health cache, so a machine that
-   * failed a call moments ago still counts: the embedder's index stays with the model the list names.
+   * is local), or undefined when it has none usable. `evenIfDown` passes over what failed lately, so a machine or
+   * model that failed a call moments ago still counts: the embedder's index stays with the model the list names.
    */
   embeddingModel(ctx: CallContext, opts: { evenIfDown?: boolean } = {}): { model: string; offeringId: string; local: boolean; displayName?: string } | undefined {
     try {
