@@ -569,7 +569,7 @@ pub fn ui(s: &mut Session, ui: &mut Ui) {
                 ui.label(w::muted(ui, NO_PREVIEW));
             }
         }
-        (Kind::Markdown, false) => {
+        (Kind::Markdown, false) if matches!(v.text, Some(Ok(_))) => {
             if let Some(Ok(t)) = &v.text {
                 let t = t.clone();
                 ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
@@ -589,8 +589,6 @@ pub fn ui(s: &mut Session, ui: &mut Ui) {
                         });
                     });
                 });
-            } else if let Some(Err(e)) = &v.text {
-                ui.label(w::muted(ui, e.clone()));
             }
         }
         _ => {
