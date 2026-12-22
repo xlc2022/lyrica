@@ -270,6 +270,7 @@ export function FilesPage({ ctx, pool, threadId, threads, path }: { ctx: ShellCo
   useEffect(() => {
     if (!path) return;
     let live = true;
+    setError("");
     (async () => {
       // The path's listing, or nothing where its folder isn't there or can't be read.
       const look = async (q: string) => { try { const l = await load(parent(q)); return { q, l, entry: l.entries.find((e) => e.path === q) }; } catch { return undefined; } };
@@ -277,6 +278,14 @@ export function FilesPage({ ctx, pool, threadId, threads, path }: { ctx: ShellCo
       const own = (q: string) => (under(q, SHARED) && !roots.some((r) => r.kind === "shared") ? `${WORKDIR}/shared${q.slice(SHARED.length)}` : q);
       const rest = path.slice(WORKDIR.length);
       const tries = [path, ...(path !== WORKDIR && under(path, WORKDIR) ? [SHARED, ...roots.filter((r) => r.kind === "grant").map((r) => r.path)].map((r) => `${r}${rest}`) : [])].map(own);
+      // A root is in no folder the panel can list, so it opens as itself.
+      const top = tries.find((q) => roots.some((r) => r.path === q));
+      if (top) {
+        if (!live) return;
+        setOpen((s) => new Set([...s, FAMILY_ROOT, top])); setCwd(top);
+        await load(top);
+        return;
+      }
       let found: Awaited<ReturnType<typeof look>>;
       for (const q of tries) if ((found = await look(q))?.entry) break;
       if (!live) return;
@@ -288,7 +297,7 @@ export function FilesPage({ ctx, pool, threadId, threads, path }: { ctx: ShellCo
       for (let d = parent(p); d.length >= root.length && under(d, root); d = parent(d)) dirs.unshift(d);
       setOpen((s) => new Set([...s, ...dirs, ...(entry.kind === "folder" ? [p] : [])]));
       if (entry.kind === "folder") { setCwd(p); if (!listings[p]) load(p).catch(fail); }
-      else view(entry);
+      else view(entry, l.entries);
     })().catch(fail);
     return () => { live = false; };
   }, [path, load, again]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -318,12 +327,12 @@ export function FilesPage({ ctx, pool, threadId, threads, path }: { ctx: ShellCo
   }, [load, tab, loadMedia, hits]);
 
   const toggle = (dir: string) => {
-    setCwd(dir);
+    setError(""); setCwd(dir);
     setOpen((s) => { const n = new Set(s); if (n.has(dir)) n.delete(dir); else n.add(dir); return n; });
     if (!listings[dir]) load(dir).catch(fail);
   };
   const view = (f: FileEntry, list?: FileEntry[]) => {
-    setCurrent(f); setCwd(parent(f.path));
+    setError(""); setCurrent(f); setCwd(parent(f.path));
     setAmong(list ?? (hits ? hits.entries : listings[parent(f.path)]?.entries));
   };
 
@@ -434,14 +443,22 @@ export function FilesPage({ ctx, pool, threadId, threads, path }: { ctx: ShellCo
     setSel(new Set(made));
   };
   const mkdir = async (dir: string, name: string) => { await post(`${base}/folder`, { path: `${dir}/${name}` }); setOpen((s) => new Set([...s, dir])); await refresh([`${dir}/${name}`]); };
+  /** Folders no longer at these paths, with all under them, are closed and their listings dropped. */
+  const forget = (paths: string[]) => {
+    const gone = (d: string) => paths.some((p) => under(d, p));
+    setOpen((s) => new Set([...s].filter((d) => !gone(d))));
+    setListings((l) => Object.fromEntries(Object.entries(l).filter(([d]) => !gone(d))));
+  };
   const rename = async (from: string, name: string) => {
+    setError("");
     const to = `${parent(from)}/${name}`;
     const target = editTarget(from);
     if (!target) throw new Error("File is read-only.");
     await post(`${target.base}/rename`, { from: target.path, to: `${parent(target.path)}/${name}` });
     if (current && under(current.path, from)) setCurrent(undefined);
     setSel((s) => (s.has(from) ? new Set([...s].filter((p) => p !== from)) : s));
-    setListings((l) => Object.fromEntries(Object.entries(l).filter(([d]) => !under(d, from))));
+    forget([from]);
+    setCwd((d) => (under(d, from) ? `${to}${d.slice(from.length)}` : d));
     await refresh([from, to]);
   };
   const remove = async (paths: string[]) => {
@@ -451,7 +468,8 @@ export function FilesPage({ ctx, pool, threadId, threads, path }: { ctx: ShellCo
     try { await post(`${target.base}/delete`, { paths: target.paths }); } catch (err) { await refresh(paths).catch(() => {}); throw err; }
     if (current && paths.some((p) => under(current.path, p))) setCurrent(undefined);
     setSel(new Set());
-    setListings((l) => Object.fromEntries(Object.entries(l).filter(([d]) => !paths.some((p) => under(d, p)))));
+    forget(paths);
+    setCwd((d) => { const p = paths.find((x) => under(d, x)); return p ? parent(p) : d; });
     await refresh(paths);
   };
   const send = (dir: string, files: Iterable<File>) => {
@@ -548,7 +566,7 @@ export function FilesPage({ ctx, pool, threadId, threads, path }: { ctx: ShellCo
     )}
   </> : <p className="empty">{error ? "" : "Loading…"}</p>;
 
-  const act = (fn: () => Promise<unknown>) => fn().then(() => setMenu(undefined), (e: Error) => { setError(e.message); setMenu(undefined); });
+  const act = (fn: () => Promise<unknown>) => { setError(""); return fn().then(() => setMenu(undefined), (e: Error) => { setError(e.message); setMenu(undefined); }); };
   const dropDir = current ? parent(current.path) : cwd;
   // Ctrl or Cmd+C copies the selection, Ctrl or Cmd+V pastes into the folder last opened, Delete or Backspace asks to
   // delete the selection (docs/ux.md §6). Never in a text field, nor while a menu, a dialog or the viewer is up.
