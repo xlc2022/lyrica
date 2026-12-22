@@ -4,7 +4,9 @@ host-api reads results only from the websocket, so nothing a job makes is
 written to disk. The clip is encoded in memory (H.264 MP4, with AAC audio
 when it has sound), and its first frame goes first as a PNG poster. Each is
 one binary message: event 1 (a preview image), a 4-byte format (2 = PNG,
-16 = MP4), then the bytes. No metadata is written into either.
+16 = MP4), then the bytes. host-api's websocket takes at most 128 MiB in one
+message, so a longer clip goes in pieces, all but the last with format 17.
+No metadata is written into either.
 """
 import struct
 import time
@@ -18,6 +20,8 @@ from server import PromptServer
 PREVIEW_IMAGE = 1
 PNG = 2
 MP4 = 16
+MP4_PIECE = 17
+PIECE = 64 * 1024 * 1024
 
 
 class SaveVideoWebsocket:
@@ -41,7 +45,11 @@ class SaveVideoWebsocket:
         server.send_sync(PREVIEW_IMAGE, poster.getvalue(), server.client_id)
         clip = BytesIO()
         video.save_to(clip, format=Types.VideoContainer.MP4, codec=Types.VideoCodec.H264)
-        server.send_sync(PREVIEW_IMAGE, struct.pack(">I", MP4) + clip.getvalue(), server.client_id)
+        size = clip.getbuffer().nbytes
+        for at in range(0, size, PIECE):
+            last = at + PIECE >= size
+            clip.seek(at)
+            server.send_sync(PREVIEW_IMAGE, struct.pack(">I", MP4 if last else MP4_PIECE) + clip.read(PIECE), server.client_id)
         return {}
 
     @classmethod

@@ -4,7 +4,7 @@ import net, { type AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { Comfy, ComfyGpus, mp4Seconds, mp4Sound, mp4Video, samplingProgress, samplingTime } from "../src/comfy.ts";
+import { Comfy, ComfyGpus, imageSize, mp4Seconds, mp4Sound, mp4Video, samplingProgress, samplingTime } from "../src/comfy.ts";
 import { clipPlan, Images, inputImage, recipeSize, videoValues } from "../src/images.ts";
 import { ggufBytes } from "../src/gguf.ts";
 import { scanParts } from "../src/parts.ts";
@@ -852,6 +852,22 @@ describe("recipes", () => {
     expect(qi21Replace.encode!.inputs).not.toHaveProperty("images.image_1");
     expect(qi21Replace.masked!.inputs.image).toEqual(["crop", 2]);
 
+    // FLUX.3 klein: references guide a create on the recipe's canvas; an edit's follow its image.
+    const kleinParts = [
+      { role: "diffusion" as const, slot: null, file: "k.safetensors", added: false },
+      { role: "text_encoder" as const, slot: "qwen3vl", file: "te.safetensors", added: false },
+      { role: "vae" as const, slot: null, file: "v.safetensors", added: false },
+    ];
+    const klein = (more: Record<string, string>) => fill(TEMPLATES.get("flux3-klein")!, kleinParts, [], { negativePrompt: "", ...STARTERS.find((s) => s.id === "flux3-klein")!.defaults, prompt: "x", count: 2, seed: 1, ...more });
+    const kleinNew = klein({ reference1: "a.png", reference2: "b.png" });
+    expect(kleinNew.guided!.inputs).toMatchObject({ positive: ["pos", 0], negative: ["neg", 0], "images.image0": ["ref1", 0], "images.image1": ["ref2", 0] });
+    expect(kleinNew.guided!.inputs).not.toHaveProperty("images.image2");
+    expect(kleinNew.sample!.inputs).toMatchObject({ positive: ["guided", 0], negative: ["guided", 1], latent_image: ["canvas", 0] });
+    const kleinEdit = klein({ image: "i.png", reference1: "a.png" });
+    expect(kleinEdit).not.toHaveProperty("guided");
+    expect(kleinEdit.sample!.inputs).toMatchObject({ positive: ["refs", 0], negative: ["refs", 1], latent_image: ["batch", 0] });
+    expect(klein({}).sample!.inputs).toMatchObject({ positive: ["pos", 0], negative: ["neg", 0], latent_image: ["canvas", 0] });
+
     // P-H3-Image: an edit at the image's own shape, scaled to 4 MP, with references after it; a create on the recipe's canvas
     // at its native 8 MP, past the 2048 other templates stop at.
     const ph3Starter = STARTERS.find((s) => s.id === "p-h3-image")!;
@@ -998,6 +1014,14 @@ describe("ComfyUI jobs", () => {
     expect(fake.seen.uploadBodies[1]!.includes(PNG)).toBe(false);
     expect(fake.seen.historyCleared).toBe(1);
     expect(fake.seen.interrupted).toEqual([]);
+  });
+
+  it("joins a clip too long for one websocket message, and starts the next clip afresh", async () => {
+    const fake = await fakeComfy({ pieces: true });
+    open.push(fake);
+    const comfy = new Comfy(fake.url);
+    const make = () => comfy.runVideo({}, () => ({ save: { class_type: "SaveVideoWebsocket", inputs: {} } }), 10_000);
+    for (const made of [await make(), await make()]) expect(made).toEqual({ video: MP4, poster: PNG });
   });
 
   it("says which nodes ComfyUI refused a workflow over, never an input's value", async () => {
@@ -1942,6 +1966,13 @@ describe("the image API", () => {
     expect(second.i2v.inputs).toMatchObject({ width: 960, height: 960, length: 33, start_image: ["load", 0] });
     expect(second.load.inputs.image).toBe("lyrica-image.png");
     expect(s.comfyFake.seen.uploads).toEqual(["lyrica-image.png", "lyrica-image.png"]);
+
+    // A phone's portrait photo is stored on its side with an EXIF orientation: the clip is portrait, as ComfyUI loads it.
+    const exif = Buffer.from("ffe100224578696600004d4d002a00000008000101120003000000010006000000000000", "hex");
+    const photo = (tag: Buffer) => Buffer.concat([Buffer.from("ffd8", "hex"), tag, Buffer.from("ffc0001108", "hex"), Buffer.from([0x0b, 0xd0, 0x0f, 0xc0]), Buffer.alloc(20)]);
+    expect(imageSize(photo(Buffer.alloc(0)))).toEqual({ width: 4032, height: 3024, type: "jpeg" });
+    await s.api("/host/v1/videos/create", { body: { recipe: i2v.id, prompt: "x", image: photo(exif).toString("base64"), duration: 2 } });
+    expect(s.comfyFake.seen.prompts.pop().i2v.inputs).toMatchObject({ width: 832, height: 1104 });
 
     // A size is snapped to the template's step, and an aspect ratio keeps the recipe's area in its shape.
     await s.api("/host/v1/videos/create", { body: { recipe: wan.id, prompt: "x", width: 1366, height: 768 } });

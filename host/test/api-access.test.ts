@@ -1,19 +1,22 @@
 // API access (docs/briefs/host-openai-endpoint.md): one model, a key, its own listener, and no way in to the rest.
 import http from "node:http";
+import https from "node:https";
 import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { execFileSync } from "node:child_process";
-import { hashKey, keyMatches, rebuild, Scrubber } from "../src/api-access.ts";
+import { ApiAccess, hashKey, keyMatches, rebuild, Scrubber } from "../src/api-access.ts";
 import { makeIdentity } from "../src/identity.ts";
 import { LlamaCpp, Vllm } from "../src/backends.ts";
 import { ggufBytes } from "../src/gguf.ts";
 import type { TextModel } from "../src/library.ts";
 import { Runtime } from "../src/runtime.ts";
+import { StateFile } from "../src/state.ts";
 import { Scheduler } from "../src/scheduler.ts";
 import { FakeGpus, fakeLlamaRouter } from "./fakes.ts";
 import { call, lyrica, pair, quietLog, startHost } from "./helpers.ts";
+import { until } from "../../core/test/tools.ts";
 
 const open: { close(): unknown }[] = [];
 afterEach(async () => {
@@ -119,6 +122,30 @@ describe("API access", () => {
     expect(status.body.apiAccess).toEqual({ model: CHAT });
   });
 
+  it("drops a request whose client left while it waited for a slot", async () => {
+    const s = await stack();
+    const { key, port } = await s.on();
+    const scheduler = s.host.runtime!.scheduler;
+    const run = scheduler.run.bind(scheduler);
+    let go!: () => void;
+    const held = new Promise<void>((r) => (go = r));
+    let runs = 0;
+    scheduler.run = (async (...a: Parameters<typeof run>) => (runs++ ? run(...a) : held.then(() => run(...a)))) as typeof scheduler.run;
+    const body = (content: string) => ({ model: CHAT, messages: [{ role: "user", content }] });
+    const first = ask(port, "/v1/chat/completions", { key, body: body("first") });
+    await until(() => runs === 1);
+    const left = https.request({ host: "127.0.0.1", port, rejectUnauthorized: false, path: "/v1/chat/completions", method: "POST", headers: { authorization: `Bearer ${key}`, "content-type": "application/json" } });
+    left.on("error", () => {});
+    left.end(JSON.stringify(body("left")));
+    await new Promise((r) => setTimeout(r, 200));
+    left.destroy();
+    await new Promise((r) => setTimeout(r, 100));
+    go();
+    expect((await first).status).toBe(200);
+    expect((await ask(port, "/v1/chat/completions", { key, body: body("last") })).status).toBe(200);
+    expect(s.router.chats.map((c) => (c.messages as { content: string }[]).at(-1)!.content)).toEqual(["first", "last"]);
+  });
+
   it("rebuilds the body, refuses media it would fetch, and keeps Lyrica's cache out of its answers", async () => {
     const s = await stack();
     const { key, port } = await s.on();
@@ -217,6 +244,18 @@ describe("the body it sends on", () => {
     // One that isn't a trust anchor (the pairing identity, which has no names) is no CA.
     expect(ext(makeIdentity("box").cert)).not.toMatch(/CA:TRUE|Name Constraints/);
     expect(ext(makeIdentity("box", ["box.lan"]).cert)).not.toMatch(/CA:TRUE|Name Constraints/);
+  });
+
+  it("keeps the certificate over a restart, for IPv6 addresses too, and remakes it for a new address", () => {
+    const dataDir = mkdtempSync(join(tmpdir(), "lyrica-cert-"));
+    const print = (...ips: string[]) => {
+      const access = new ApiAccess({ dataDir, name: "box", names: ["box.lan", ...ips], lanPort: 7237, state: new StateFile(dataDir), runtime: () => null, log: quietLog });
+      open.push({ close: () => access.close() });
+      return access.certificate().fingerprint;
+    };
+    const first = print("10.0.0.5", "fd00::5");
+    expect(print("10.0.0.5", "fd00::5")).toBe(first);
+    expect(print("10.0.0.5", "fd00::6")).not.toBe(first);
   });
 
   it("matches a key in constant time by its hash, and nothing else", () => {

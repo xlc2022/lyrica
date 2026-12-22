@@ -108,6 +108,25 @@ describe("downloads through host-api", () => {
     for (const f of readdirSync(s.dataDir)) expect(readFileSync(join(s.dataDir, f), "latin1")).not.toContain(TOKEN);
   });
 
+  it("offers a model whose download went on while fetch started after host-api", async () => {
+    const s = await stack();
+    const file = "lyrica/huggingface/org/repo/late.gguf";
+    let state = "downloading";
+    const late = http.createServer((req, res) => void res.end(JSON.stringify(req.url === "/record" ? { files: [] } : { downloads: [{ id: "a", state, path: file }] })));
+    await new Promise<void>((r) => late.listen(0, "127.0.0.1", r));
+    const { port } = late.address() as AddressInfo;
+    await new Promise((r) => late.close(r));
+    const downloads = new Downloads({ url: `http://127.0.0.1:${port}`, runtime: s.host.runtime!, log: () => {} });
+    open.push(downloads, { close: () => { late.closeAllConnections(); late.close(); } });
+    await downloads.start();
+    await new Promise<void>((r) => late.listen(port, "127.0.0.1", r));
+    await expect.poll(() => downloads.active, { timeout: 8000 }).toBe(1);
+    mkdirSync(join(s.models, "lyrica/huggingface/org/repo"), { recursive: true });
+    writeFileSync(join(s.models, file), s.hub.files["model-Q4_K_M.gguf"]!);
+    state = "done";
+    await expect.poll(() => s.host.runtime!.models.map((m) => m.id), { timeout: 8000 }).toEqual([file]);
+  }, 20_000);
+
   it("refuses a pickle file and a link to the LAN", async () => {
     const s = await stack();
     const pickle = await s.api("/host/v1/downloads", { body: { source: "huggingface", repo: "org/repo", files: ["model.pkl"] } });

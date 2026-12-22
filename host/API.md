@@ -98,7 +98,7 @@ user's default for this copy (initially true). Other models receive no
   off with `enable_thinking: false` or an effort of `none`),
   and `loras` (`[{ "file", "strength" }]`, strength 0 to 2) for a model that
   loads LoRAs becomes llama.cpp's `lora` (`[{ "id", "scale" }]`) for every
-  adapter it loads: one left out keeps the model's strength, and a file it
+  adapter it loaded with: one left out keeps the model's strength, and a file it
   doesn't load is dropped. Chats with different strengths on one model
   aren't batched together, and a slot whose strengths change reads its
   prompt again.
@@ -128,6 +128,10 @@ user's default for this copy (initially true). Other models receive no
   `response_format` only `pcm`. Answers raw 16-bit little-endian mono PCM at
   24 kHz (`audio/pcm;rate=24000`), streamed: long text is read in parts at
   sentence breaks, and each part is sent as soon as it is made.
+
+A speech or whisper.cpp server that restarted or doesn't answer holds no
+model: that call is `model_unavailable`, and the next one loads the model
+again.
 
 Both audio routes run at `chat` priority unless the request says otherwise.
 Neither the audio nor the text is logged or kept; usage counts only the
@@ -437,7 +441,9 @@ Used by Lyrica Local (`GET /host/v1/models`).
     model that can't fit its GPUs at any context: then the largest that
     its GPUs and what is left of the RAM allowance hold. A model keeps the context it loaded with
     while it stays loaded; Reload sizes it with the old instance counted as
-    gone, and measures and loads it once that memory is back.
+    gone, and measures and loads it once that memory is back. `parallel`,
+    `stretch`, `loras` and `capabilities.vision` are also those it loaded
+    with: settings saved meanwhile show here after its next load.
     `maxContextLength` is the trained length alone, `null` when the host
     couldn't read it. `kvBytes` is the KV cache at the served context, by
     the host's estimate (`null` for voices, and where it can't tell), and
@@ -537,7 +543,8 @@ and the router says the model is not loaded, the host returns a 503
 
 For vLLM chat, the host selects parsers from `config.json` family metadata:
 Qwen2.5 uses `hermes` for tools; Qwen3.x uses `hermes` and `qwen3` for
-reasoning. Llama 3.x families use `llama3_json`; Llama 2 and plain `llama`
+reasoning. A Qwen whose chat template writes calls as `<function=…>` tags
+(Qwen3-Coder, Qwen3.5) uses `qwen3_coder` for tools instead. Llama 3.x families use `llama3_json`; Llama 2 and plain `llama`
 receive no tool parser. Mistral/Mixtral uses `mistral`. DeepSeek uses
 `deepseek_v3` for tools, with `deepseek_r1` for reasoning only when the
 model name or family contains `r1`. Tool parsers enable automatic
@@ -1517,7 +1524,8 @@ body may be up to 2 MB. Not on a host using stable-diffusion.cpp.
   it has the action's websocket output and no other node that writes files
   or is an output (by name, and by ComfyUI's node list); a `Load…` node's
   file is a blank; and no value names a path outside the models folder. A
-  custom workflow's references are all required in a job. Each job checks
+  job must send each reference that a node without an `_if` for it loads:
+  all of an import's, and none of a copied built-in's. Each job checks
   the workflow again once ComfyUI has started and reported its nodes, and
   fails with `503 model_unavailable` if it hasn't reported them or the
   check finds a problem; the recipe then lists as `unsupported`.
@@ -1606,7 +1614,8 @@ and gives it to the other, and carries the files only it can get.
   `{ file, to, how, size, origin, sha256, reason? }`, `how` one of:
   - `here`: this host has it, at the same path (with the same checksum
     when both recorded it), as a recorded file with its checksum, or as a
-    part with its name and size; `to` is that path.
+    part with its name and size and no other recorded checksum; `to` is
+    that path.
   - `download`: from its hub again, to `lyrica/<source>/<repo>/<path>`,
     with the headers of `POST /host/v1/downloads`; started by the import.
     A file its hub won't give (gone, changed, gated without a token) is
@@ -1706,6 +1715,7 @@ the action is `invalid`.
   default (Krea 2's `shift` 1.15), else the host's (`shift` 3). A host from
   before these four refuses them as unknown fields.
   `references` only for a template that takes them (otherwise `invalid`).
+  FLUX.3 klein scales each to about one megapixel.
 - `POST /host/v1/images/edit`: as create without `width` and `height`, plus
   `"image": "<base64>"` and an optional `"mask": "<base64>"` (its white
   part is changed). Qwen-Image 2.1 gives the image's own size on a
@@ -1714,8 +1724,8 @@ the action is `invalid`.
   megapixel. The result is about the recipe's
   `editMegapixels` (4 by default) in the image's own shape on a 32-pixel
   grid for P-H3-Image and MiniMax-H3-Image, so a small image comes back
-  larger. Up to three `references` for Qwen-Image 2.1, P-H3-Image and
-  MiniMax-H3-Image. Qwen-Image 2.1 scales a mask of another size to
+  larger. Up to three `references` for Qwen-Image 2.1, P-H3-Image,
+  MiniMax-H3-Image and FLUX.3 klein. Qwen-Image 2.1 scales a mask of another size to
   the image, grows it by 24 of the image's pixels, cuts out the
   part of the image around it (twice the mask's width and height, at least
   1024 pixels a side where the image has them) and runs LanPaint's sampler
@@ -1874,7 +1884,8 @@ newer host made, read after a rollback).
 
   The clip is H.264 MP4, with AAC sound when `audio` is true (LTX-2.5,
   MiniMax H3). ComfyUI encodes it in memory (our `SaveVideoWebsocket`
-  node) and sends it, and the poster, over its websocket, so nothing is
+  node) and sends it, and the poster, over its websocket (a clip over
+  64 MiB in pieces), so nothing is
   written to disk. A first frame, a driving clip, a clip to edit and the clip so far go to ComfyUI's input
   folder, which is in memory, and are written over once each clip is done. Each clip of a video may run for two hours before it times out;
   it holds its ComfyUI's GPU while it runs, like an image job. Errors are as
@@ -1964,7 +1975,9 @@ numbers and fixed words only:
 `[{ "line": 1, "size": 14, "fit": "shrink", "overflows": false, "small": false }]`
 (`size` the pixels it drew at, `overflows` whether it runs past its
 room, `small` whether it drew under half the size it was set at). For
-500 lines it is about 45 KB, so a client must take headers of 64 KB. A line
+500 lines it is about 45 KB, so a client must take headers of 64 KB. A
+line whose translation is its source's own text keeps its lettering in the
+picture as it is, and reports `size` 0. A line
 whose translation has characters its font has no glyph for (Chinese left
 in a line lettered in Helvetica) is refused as `invalid`, naming the
 line and how many characters, never them, and nothing is lettered: the

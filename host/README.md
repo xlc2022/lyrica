@@ -1134,6 +1134,9 @@ a maximum of three references (`flux3-klein` template, ComfyUI only).
 
 - An edit is the image scaled to approximately 1 MP and encoded as a
   reference latent. The output gets its size.
+- The references of a create guide it in the same way (the
+  `ReferenceMultiLatent` node of ComfyUI's own klein template). The output
+  has the size that the job asks for.
 - The checksums of the gated files are pinned from copies that were
   downloaded with the token of an account that accepted the licence.
 
@@ -1721,8 +1724,9 @@ cache of its context. Its parallel requests (llama.cpp) or max sequences
 (vLLM) override this.
 
 **When settings apply.** Settings apply at the next load, or immediately
-with Reload. A placement that cannot work is refused when it is saved, with
-the reason.
+with Reload. Until then the model runs with, and the host reports, the
+settings it loaded with. A placement that cannot work is refused when it is
+saved, with the reason.
 
 ### GPUs, pins and room
 
@@ -1739,6 +1743,9 @@ speech), how much memory to keep free, or that it is left out.
 recently used first.
 
 - A pinned model or a model in use is never unloaded.
+- After an unload, the host waits until the memory is back (a maximum of 30
+  seconds) before it plans the next load on that GPU. Thus it unloads no
+  more than it must, and an automatic context gets all the room.
 - A model that can never fit fails immediately. It says why, for the
   placement that uses the most GPUs.
 - ComfyUI can hold more than its recipes count (a recipe whose first job
@@ -1749,7 +1756,9 @@ recently used first.
 ### Queues
 
 Requests wait in a queue for each GPU: chat first, then images, then
-background work. A request that waits too long fails with "The GPU is busy
+background work. While a model loads, requests for models already loaded on
+other GPUs start immediately. Those for models on the GPUs of the load wait
+for it. A request that waits too long fails with "The GPU is busy
 with …". There are two exceptions:
 
 - A request with the tag `X-Lyrica-Job` (`/v1`, an image job or a video
@@ -1870,7 +1879,10 @@ that host-api did not load itself. Examples are models that were loaded
 before host-api restarted alone (a new run of `install.sh` that does not
 restart llama.cpp). Thus their memory is not counted as that of other
 programs. If llama.cpp does not answer then,
-`docker restart lyrica-host-llamacpp-1` clears it.
+`docker restart lyrica-host-llamacpp-1` clears it. In the same way, the
+vLLM and Maya servers from before the restart are stopped. Pinned models
+load after they are gone. A server that could not be cleared is logged as
+`not reset`.
 
 ### Pause
 
@@ -2001,7 +2013,8 @@ process group.
 
 - A server that crashes is restarted after a wait that increases (10
   seconds, doubled each time, to a maximum of 5 minutes).
-- The supervisor reports servers that exited in the `vllm-status` volume.
+- The supervisor reports the servers that it runs, until their processes are
+  gone, and servers that exited, in the `vllm-status` volume.
   Thus a load that cannot start fails immediately, with the exception that
   vLLM printed (such as a missing library) when there was one.
 - Until the server answers, the supervisor keeps only the last exception
@@ -2088,6 +2101,7 @@ seconds after boot and each 5 minutes.
   install.sh recorded (`LAN_INTERFACE` in `.env`). It writes the address to
   `.env` and starts host-api again on it.
 - It never uses a public address, and does not change an IPv6 LAN address.
+- It does not start a host-api that `install.sh` or the operator stopped.
 - A paired Lyrica that reaches the host by its old LAN address needs the
   new one below Edit → Addresses. One that reaches it through Tailscale
   does not.
@@ -2117,7 +2131,7 @@ No container mounts the Docker socket.
 | `data` | The key, the certificate and the state of host-api (below). |
 | `fetch-data` | The download record and the download list of fetch. |
 | `serving` | What host-api asks of the model servers (the preset of llama.cpp, the wanted servers of vLLM, chat templates, the links of SeedVR2). It is read-only for them. |
-| `vllm-status` | The report of the vLLM supervisor of servers that exited. It is read-only for host-api. |
+| `vllm-status` | The report of the vLLM supervisor of the servers that it runs and those that exited. It is read-only for host-api. |
 | `comfyui-status` (and `sdcpp-status`, `whisper-status` where those run) | The run that each gate started. It is read-only for host-api. |
 | `tailscale` (with Tailscale only) | The node state of the tailscale container. Thus the machine keeps its tailnet identity across restarts. |
 

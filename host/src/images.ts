@@ -20,9 +20,15 @@ import { checkTemplate, CUSTOM_ACTIONS, customAction, filesIn, importWorkflow, l
 import { checkDefault, DEFAULT_KEYS, hasEditLimit } from "./recipes.ts";
 import { copyable, copyPath, exportRecipe, moveFiles, place, readBundle, type Placed } from "./recipe-copy.ts";
 
-/** How many reference images a workflow's blanks take: its highest `$reference<n>`. */
-const referenceCount = (wf: Template["workflow"]) =>
-  Math.max(0, ...Object.values(wf).flatMap((n) => Object.values(n.inputs)).map((v) => (typeof v === "string" ? Number(/^\$reference(\d)$/.exec(v)?.[1] ?? 0) : 0)));
+/**
+ * How many reference images a workflow's blanks take: its highest `$reference<n>`. With `required`, how many it can't
+ * run without: a built-in template, or a copy of one, leaves out the nodes of a reference it isn't given (`_if`).
+ */
+const referenceCount = (wf: Template["workflow"], required = false) =>
+  Math.max(0, ...Object.values(wf).flatMap((n) => Object.values(n.inputs).map((v) => {
+    const blank = typeof v === "string" ? /^\$(reference(\d))$/.exec(v) : null;
+    return blank && !(required && [n._if].flat().includes(blank[1])) ? Number(blank[2]) : 0;
+  })));
 
 /** A custom workflow's request body: an export, with room for its long prompts and many nodes. */
 const WORKFLOW_LIMIT = 2 * 1024 * 1024;
@@ -676,7 +682,7 @@ export class Images {
     const { layout: _old, ...custom } = t.custom!;
     const layout = layoutOf(body.layout === undefined ? t.custom!.layout : body.layout, workflow);
     const next: Template = { ...t, workflow, ...(video ? { video } : {}), files: filesIn(workflow), custom: { ...custom, ...(body.name !== undefined ? { name: label(body.name) } : {}), ...withLayout(layout) } };
-    if (t.custom!.from === "import") next.references = referenceCount(workflow);
+    next.references = referenceCount(workflow);
     const check = checkTemplate(next, store.nodes, base);
     if (check.problems.length) throw invalid(check.problems.join(" "));
     const saved = store.save(next, first ? undefined : t, by === "lyrica" ? "lyrica" : "app");
@@ -867,7 +873,7 @@ export class Images {
     const layout = withLayout(layoutOf(w.layout, workflow));
     if (base) {
       const video = base.video && w.video ? videoSpec(w.video) : base.video;
-      return { ...structuredClone(base), name, workflow, ...(video ? { video } : {}), files: filesIn(workflow), custom: { name: label(w.label), from: "copy", made, base: base.name, ...layout } };
+      return { ...structuredClone(base), name, workflow, references: referenceCount(workflow), ...(video ? { video } : {}), files: filesIn(workflow), custom: { name: label(w.label), from: "copy", made, base: base.name, ...layout } };
     }
     const does = customAction(w.does);
     if (!/^[\w.-]{1,40}$/.test(w.arch)) throw invalid("arch must be a short name.");
@@ -1001,9 +1007,9 @@ export class Images {
         }
         refs.forEach((r, i) => (uploads[`reference${i + 1}`] = inputImage(r, "references")));
       }
-      // A custom workflow loads each of its references: it can't leave one out as a built-in template can.
-      if (template.custom && template.references && (Array.isArray(refs) ? refs.length : 0) !== template.references) {
-        throw invalid(`This recipe's workflow takes ${template.references} reference image${template.references > 1 ? "s" : ""}.`);
+      const needed = referenceCount(template.workflow, true);
+      if ((Array.isArray(refs) ? refs.length : 0) < needed) {
+        throw invalid(`This recipe's workflow takes ${needed} reference image${needed > 1 ? "s" : ""}.`);
       }
     }
     if (action === "edit" || action === "upscale") uploads.image = inputImage(body.image, "image");

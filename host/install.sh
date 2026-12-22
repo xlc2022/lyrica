@@ -144,7 +144,7 @@ uninstall() {
     [[ -f $dir/.env ]] || dir=$PWD
   fi
   local models
-  models=$(sed -n 's/^MODELS_DIR=//p' "$dir/.env" 2>/dev/null | tail -n 1)
+  models=$(sed -n 's/^MODELS_DIR=//p' "$dir/.env" 2>/dev/null | tail -n 1) || true # no .env in a fresh clone
   say "This removes the Lyrica model host from this machine: its containers, its"
   say "data (the host's key, so every paired Lyrica loses it), its images, its"
   say "firewall rules, units and updater. Docker's build cache and other programs'"
@@ -158,7 +158,7 @@ uninstall() {
   # configuration names (a service that hasn't run yet has no container).
   ids=$(docker ps -aq --filter "label=com.docker.compose.project=$project")
   images=$( { [[ -n $ids ]] && docker inspect -f '{{.Image}}' $ids 2>/dev/null
-    [[ -f $dir/.env ]] && (cd "$dir" && "${COMPOSE[@]}" config --images 2>/dev/null); } | sort -u)
+    [[ -f $dir/.env ]] && (cd "$dir" && "${COMPOSE[@]}" config --images 2>/dev/null); } | sort -u) || true
   [[ -n $ids ]] && docker rm -f $ids >/dev/null
   ids=$(docker volume ls -q --filter "label=com.docker.compose.project=$project")
   [[ -n $ids ]] && docker volume rm $ids >/dev/null

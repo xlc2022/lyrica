@@ -12,8 +12,8 @@ const LAN = fileURLToPath(new URL("../lan.sh", import.meta.url));
 let dir = "";
 afterEach(() => rmSync(dir, { recursive: true, force: true }));
 
-/** Runs lan.sh with a fake ip (the machine's addresses) and docker (host-api's bindings, and a log of what it was asked). */
-function run(env: string, addrs: string[], bound: string[]) {
+/** Runs lan.sh with a fake ip (the machine's addresses) and docker (host-api's bindings, whether it runs and its start error, and a log of what it was asked). */
+function run(env: string, addrs: string[], bound: string[], state = "true") {
   dir = mkdtempSync(join(tmpdir(), "lan-"));
   const bin = join(dir, "bin");
   execFileSync("mkdir", [join(dir, "host"), bin]);
@@ -29,7 +29,7 @@ function run(env: string, addrs: string[], bound: string[]) {
   *) printf '${lines}\\n' ;;
 esac`);
   fake("docker", `echo "$*" >>"${join(dir, "docker.log")}"
-case "$1" in port) printf '${bound.join("\\n")}\\n' ;; esac`);
+case "$1" in port) printf '${bound.join("\\n")}\\n' ;; inspect) echo "${state}" ;; esac`);
   const out = execFileSync("bash", [join(dir, "host", "lan.sh")], { env: { ...process.env, PATH: `${bin}:${process.env.PATH}` }, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
   const log = (() => { try { return readFileSync(join(dir, "docker.log"), "utf8"); } catch { return ""; } })();
   return { out, env: readFileSync(join(dir, "host", ".env"), "utf8"), restarted: log.includes("compose up") };
@@ -52,6 +52,13 @@ describe("lan.sh", () => {
     const r = run("LAN_ADDRESS=10.0.0.5\nLAN_BIND=10.0.0.5\n", ["10.0.0.5"], []);
     expect(r.env).toContain("LAN_ADDRESS=10.0.0.5\n");
     expect(r.restarted).toBe(true);
+  });
+
+  it("leaves host-api stopped after install.sh or the operator stopped it, and starts one Docker couldn't bind", () => {
+    const env = "LAN_ADDRESS=10.0.0.5\nLAN_BIND=10.0.0.5\nLAN_INTERFACE=eth0\n";
+    expect(run(env, ["10.0.0.5"], [], "false").restarted).toBe(false);
+    rmSync(dir, { recursive: true });
+    expect(run(env, ["10.0.0.9"], [], "falsedriver failed programming external connectivity").restarted).toBe(true);
   });
 
   it("never publishes on a public address", () => {

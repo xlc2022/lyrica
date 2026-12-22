@@ -879,11 +879,13 @@ fn fit_down(renderer: &Renderer, session: &mut Session, lettered: &[Lettered], l
 }
 
 /// What line `line`, block `id`, drew as: its size, its fit and whether it
-/// runs past its room, as the renderer lays it out.
+/// runs past its room, as the renderer lays it out. A line whose
+/// translation was the source given back has none and keeps its own
+/// lettering, so it reports size 0.
 fn report(renderer: &Renderer, project: &Project, line: usize, id: LayerId) -> Result<Report> {
     let block = block(project, id)?;
     let Some(translation) = &block.translation else {
-        anyhow::bail!("line {line} wasn't lettered");
+        return Ok(Report { line, size: 0.0, fit: Fit::Shrink, overflows: false, small: false, uncovered: 0 });
     };
     let fit = match &translation.frame {
         Frame::Path { fit: koharu_scene::PathFit::None, .. } | Frame::Box { fit: koharu_scene::Fit::None, .. } | Frame::Point => Fit::None,

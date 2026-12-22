@@ -14,9 +14,10 @@ import type { Option } from "./placement.ts";
 /** A 1×1 PNG, written over each upload after its job. */
 const BLANK = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==", "base64");
 
-/** The websocket's binary messages: event 1 (a preview image), then a format. PNG is ComfyUI's; MP4 is SaveVideoWebsocket's. */
+/** The websocket's binary messages: event 1 (a preview image), then a format. PNG is ComfyUI's; the MP4s are SaveVideoWebsocket's (a piece has more of its clip after it). */
 const PNG = 2;
 const MP4 = 16;
+const MP4_PIECE = 17;
 
 const unavailable = () => new HostError(503, "model_unavailable", "ComfyUI didn't answer.");
 /** How long one request to ComfyUI may take, outside the job itself: a ComfyUI that hangs fails the job rather than the queue. */
@@ -122,6 +123,7 @@ export class Comfy implements Backend {
       const names: Record<string, string> = {};
       const pngs: Buffer[] = [];
       const videos: Buffer[] = [];
+      let pieces: Buffer[] = [];
       // Our own ID, sent with the workflow, so a job can be interrupted and dequeued even when ComfyUI's answer to
       // /prompt never arrived: it may still queue the job, and run it unseen, holding the GPU.
       const promptId = randomUUID();
@@ -149,10 +151,16 @@ export class Comfy implements Backend {
           signal?.addEventListener("abort", onAbort, { once: true });
           socket.onmessage = (e) => {
             if (e.data instanceof ArrayBuffer) {
-              // 4 bytes event type, 4 bytes format (2 = PNG, 16 = MP4), then the image or clip.
+              // 4 bytes event type, 4 bytes format, then the image or clip. A clip too long for one message comes in pieces.
               const view = Buffer.from(e.data);
-              if (view.length > 8 && view.readUInt32BE(0) === 1 && view.readUInt32BE(4) === PNG) pngs.push(view.subarray(8));
-              if (view.length > 8 && view.readUInt32BE(0) === 1 && view.readUInt32BE(4) === MP4) videos.push(view.subarray(8));
+              if (view.length <= 8 || view.readUInt32BE(0) !== 1) return;
+              const format = view.readUInt32BE(4), data = view.subarray(8);
+              if (format === PNG) pngs.push(data);
+              if (format === MP4_PIECE) pieces.push(data);
+              if (format === MP4) {
+                videos.push(pieces.length ? Buffer.concat([...pieces, data]) : data);
+                pieces = [];
+              }
               return;
             }
             let msg: { type?: string; data?: { prompt_id?: string; node?: unknown; nodes?: unknown; node_type?: unknown; exception_type?: unknown; value?: unknown; max?: unknown } };
@@ -424,18 +432,34 @@ function mp4Box(b: Buffer, from: number, to: number, type: string): [number, num
 
 const mp4Moov = (b: Buffer) => b.length < 16 || b.toString("latin1", 4, 8) !== "ftyp" ? null : mp4Box(b, 0, b.length, "moov");
 
-/** Width and height of a PNG, JPEG or WebP, from its header. */
+/** The orientation tag (1 to 8) of a JPEG's EXIF segment, whose TIFF data is `tiff`; 1, upright, without one. */
+function exifOrientation(tiff: Buffer): number {
+  const little = tiff.toString("latin1", 0, 2) === "II";
+  const u16 = (at: number) => (at + 2 > tiff.length ? 0 : little ? tiff.readUInt16LE(at) : tiff.readUInt16BE(at));
+  if (tiff.length < 8) return 1;
+  const ifd = little ? tiff.readUInt32LE(4) : tiff.readUInt32BE(4);
+  for (let i = 0, n = u16(ifd); i < n; i++) if (u16(ifd + 2 + i * 12) === 0x0112) return u16(ifd + 10 + i * 12);
+  return 1;
+}
+
+/**
+ * Width and height of a PNG, JPEG or WebP, from its header. A JPEG stored on its side, as phones do, has the sides
+ * it is shown with: ComfyUI's LoadImage turns it upright.
+ */
 export function imageSize(b: Buffer): { width: number; height: number; type: "png" | "jpeg" | "webp" } | null {
   if (b.length > 24 && b.readUInt32BE(0) === 0x89504e47) return { width: b.readUInt32BE(16), height: b.readUInt32BE(20), type: "png" };
   if (b.length > 4 && b[0] === 0xff && b[1] === 0xd8) {
-    let i = 2;
+    let i = 2, orientation: number | null = null;
     while (i + 9 < b.length) {
       if (b[i] !== 0xff) return null;
       const marker = b[i + 1]!;
       const len = b.readUInt16BE(i + 2);
       if (marker >= 0xc0 && marker <= 0xcf && marker !== 0xc4 && marker !== 0xc8 && marker !== 0xcc) {
-        return { width: b.readUInt16BE(i + 7), height: b.readUInt16BE(i + 5), type: "jpeg" };
+        const [across, down] = [b.readUInt16BE(i + 7), b.readUInt16BE(i + 5)];
+        const onSide = orientation !== null && orientation >= 5 && orientation <= 8;
+        return { width: onSide ? down : across, height: onSide ? across : down, type: "jpeg" };
       }
+      if (marker === 0xe1 && b.toString("latin1", i + 4, i + 10) === "Exif\0\0") orientation ??= exifOrientation(b.subarray(i + 10, i + 2 + len));
       i += 2 + len;
     }
     return null;
