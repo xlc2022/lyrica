@@ -2734,7 +2734,9 @@ still goes through every approval and mode rule. If no name matches, the result 
 `<tool_call>` blocks (Qwen's XML, even without its closing tags, or Hermes'
 JSON), outside code, run as real calls when each names an active tool and none
 repeats a block from a page, file, report or message given to the agent.
-The words around the calls stay as text; the calls are stored as calls,
+A value on lines of its own keeps its indentation and last newline. A call
+in a reply cut off at its limit fails as any cut call does, since half of a file
+or command could be missing. The words around the calls stay as text; the calls are stored as calls,
 so the agent's history holds no text call to copy.
 
 ## Command rules
