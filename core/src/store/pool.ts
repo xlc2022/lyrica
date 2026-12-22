@@ -2284,6 +2284,7 @@ export class PoolStore extends PoolReader {
     // pool, so a scope still reads them. Its instructions were the project's and go with it.
     else if (thread.project) {
       const pages = this.db.prepare("SELECT slug FROM pages WHERE project = ?").all(threadId) as { slug: string }[];
+      this.db.prepare("UPDATE revisions SET body = json_remove(body, '$.instructions') WHERE item IN (SELECT 'p:' || slug FROM pages WHERE project = ?)").run(threadId);
       this.db.prepare("UPDATE pages SET project = NULL, instructions = NULL WHERE project = ?").run(threadId);
       // A page remembers the project it came out of: a local-only project's words stay from cloud models (docs/memory.md).
       const mark = this.db.prepare("INSERT OR IGNORE INTO citations (src, dst) VALUES (?, ?)");

@@ -309,6 +309,8 @@ describe("projects", () => {
     const owner = w.memory.openOwnerView(w.ada.id);
     owner.general.setProjectInstructions(w.project, "Ask before buying wood.", w.me);
     const page = owner.general.get(w.mast)!.page!;
+    const main = `p:${projectSlug(w.project)}`;
+    const kept = owner.general.addLine(main, "The boat is called Puffin", { author: w.me });
     owner.general.forgetThread(w.project, w.me);
     // No page keeps a project that is gone: the line is read outside projects now, by the thread it came from too.
     expect(owner.general.get(page)!.project).toBeUndefined();
@@ -318,8 +320,11 @@ describe("projects", () => {
     expect(owner.general.pageIndex([null]).map((p) => p.id)).toContain(page);
     expect(owner.general.getThread(w.work.thread)).toMatchObject({ child: false });
     expect(owner.general.get(w.mast)!.project).toBeUndefined();
-    // The instructions were the project's: the main page, with no line, goes with them.
-    expect(owner.general.get(`p:${projectSlug(w.project)}`)).toBeUndefined();
+    // The instructions were the project's: they go from the main page and its history, and with its last line the page.
+    expect(owner.general.get(main)!.instructions).toBeUndefined();
+    expect(JSON.stringify(owner.general.revisions(main))).not.toContain("buying wood");
+    owner.general.delete(kept, w.me);
+    expect(owner.general.get(main)).toBeUndefined();
     owner.close();
     w.view.close();
   });
