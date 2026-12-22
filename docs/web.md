@@ -289,7 +289,8 @@ or `…/panel/t/<pool>/<project-thread>/threads`. A project's threads list is
 - **The panel** (`Shell.tsx`, docs/ux.md §6): from 1180 px up, a link in a
   conversation to a thread or a project's settings (a thread card or its
   **View thread**, a mention, the Threads fact, the header's Project button) opens it in a third column
-  instead of navigating, and the address gains `/panel/<its path>`; so do
+  instead of navigating, and the address gains `/panel/<its path>` (a file's
+  link pressed again, its address unchanged, opens the file again: `OPEN_FILE_EVENT`); so do
   **Open beside** (B) in a child row's sidebar menu and Shift+click or
   Shift+Enter on such a row (`showInPanel`, with the breadcrumb starting
   there). With the open thread the row's parent (`ThreadLink`'s

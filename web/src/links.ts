@@ -20,6 +20,10 @@ export interface JumpRequest { base: string; n: number; handled?: boolean }
 export const JUMP_EVENT = "lyrica:jump";
 export const JUMP_KEY = "lyrica.jump";
 
+/** A file's link pressed again while its address already shows it: the Files panel opens the file once more. */
+export interface OpenFileRequest { base: string; path: string; handled?: boolean }
+export const OPEN_FILE_EVENT = "lyrica:open-file";
+
 /** Sends a request to the thread on this page; false when no thread took it. */
 export function ask<T extends { handled?: boolean }>(event: string, detail: T): boolean {
   dispatchEvent(new CustomEvent(event, { detail }));
