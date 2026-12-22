@@ -861,7 +861,8 @@ or `…/panel/t/<pool>/<project-thread>/threads`. A project's threads list is
   (`MissingCompanions`: for a model with an `origin` that lacks a projector
   or MTP file, `GET …/hosts/:id/hub/files` for its repository, the missing
   companions with the one the host would pair first, and **Download**,
-  `POST …/hosts/:id/downloads`), Throughput and Template (a custom
+  `POST …/hosts/:id/downloads`; the drawer stays open with its edits),
+  Throughput and Template (a custom
   file read in the browser). Maya models use the same **Context length**
   field as other engines. Clearing it restores automatic sizing on the
   next load (256K to 1M on the starters). Maya also offers Placement,
