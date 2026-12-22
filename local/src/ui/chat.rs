@@ -2,6 +2,8 @@
 //! title, the model picker and the thinking level; tool calls fold to one
 //! line each; a `run` that asks shows the approval card.
 
+use std::sync::Arc;
+
 use egui::{Align, Layout, RichText, ScrollArea, Ui, vec2};
 use serde_json::Value;
 use tokio::sync::oneshot;
@@ -91,7 +93,11 @@ pub fn attach(s: &mut Session, paths: Vec<String>) {
 }
 
 pub fn delete(s: &mut Session, rt: &tokio::runtime::Runtime, id: &str) {
+    let open = matches!(&s.view, View::Chat(v) if v == id);
     let live = s.chats.remove(id).and_then(|v| v.live);
+    if let Some(r) = s.reading.take_if(|r| r.chat == id) {
+        r.task.abort();
+    }
     let _ = s.store.vault.delete_chat(id);
     let _ = s.store.update(|st| st.chats.retain(|m| m.id != id));
     let hosts: Vec<_> = s.hosts.values().map(|h| h.host.clone()).collect();
@@ -107,10 +113,13 @@ pub fn delete(s: &mut Session, rt: &tokio::runtime::Runtime, id: &str) {
         // The host lets go of what it cached of the chat.
         futures::future::join_all(hosts.iter().map(|h| h.forget())).await;
     });
-    let next = s.store.state().chats.first().map(|c| c.id.clone());
-    match next {
-        Some(n) => s.view = View::Chat(n),
-        None => new_chat(s),
+    // Only the deleted chat's view gives way to another chat.
+    if open {
+        let next = s.store.state().chats.first().map(|c| c.id.clone());
+        match next {
+            Some(n) => s.view = View::Chat(n),
+            None => new_chat(s),
+        }
     }
 }
 
@@ -827,7 +836,7 @@ fn edit_box(ui: &mut Ui, at: usize, text: &mut String, idle: bool) -> Option<Act
 /// A follow-up waiting behind the reply, faded (the web's queued row),
 /// with the pictures it will send under its text; true when Delete was
 /// pressed.
-fn queued_row(ui: &mut Ui, store: &Store, (text, images): &(String, Vec<String>), open: &mut Option<String>) -> bool {
+fn queued_row(ui: &mut Ui, store: &Arc<Store>, (text, images): &(String, Vec<String>), open: &mut Option<String>) -> bool {
     let c = w::p(ui);
     let mut gone = false;
     ui.with_layout(Layout::top_down(Align::Max), |ui| {
@@ -962,7 +971,7 @@ fn chat_loras(m: &ChatMeta, model: &crate::state::ModelRef, entry: &Value) -> Op
     (!list.is_empty()).then_some(list)
 }
 
-fn reply(ui: &mut Ui, store: &Store, text: &str, open: &mut Option<String>) {
+fn reply(ui: &mut Ui, store: &Arc<Store>, text: &str, open: &mut Option<String>) {
     let c = w::p(ui);
     if let Some(p) = super::markdown::show(ui, &c, text, theme::CHAT, Some((store, ""))).and_then(|h| super::html::resolve("", &h))
         && store.state().files.contains_key(&p)
@@ -971,7 +980,7 @@ fn reply(ui: &mut Ui, store: &Store, text: &str, open: &mut Option<String>) {
     }
 }
 
-fn user_block(ui: &mut Ui, store: &Store, r: &Record, open: &mut Option<String>) {
+fn user_block(ui: &mut Ui, store: &Arc<Store>, r: &Record, open: &mut Option<String>) {
     let c = w::p(ui);
     ui.with_layout(Layout::top_down(Align::Max), |ui| {
         egui::Frame::new().fill(c.user_block).corner_radius(12).inner_margin(egui::Margin::symmetric(14, 10)).show(ui, |ui| {
@@ -1009,7 +1018,7 @@ fn tool_calls(records: &[Record], at: usize) -> impl Iterator<Item = (&Value, Op
 /// argument in mono, then running, done or failed.
 fn tool_line(
     ui: &mut Ui,
-    store: &Store,
+    store: &Arc<Store>,
     position: (usize, usize),
     call: &Value,
     result: Option<&Record>,
@@ -1065,7 +1074,7 @@ fn tool_line(
 /// its widest row, so the operator's stay in order against the right edge.
 /// Rows align at the top: centred, a small picture that wraps takes the
 /// height of the row before it.
-fn pictures(ui: &mut Ui, store: &Store, paths: &[String], tint: egui::Color32, open: &mut Option<String>) {
+fn pictures(ui: &mut Ui, store: &Arc<Store>, paths: &[String], tint: egui::Color32, open: &mut Option<String>) {
     if paths.is_empty() {
         return;
     }

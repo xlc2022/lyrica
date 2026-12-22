@@ -7,7 +7,9 @@
 use std::collections::{HashMap, VecDeque};
 use std::sync::{Arc, Mutex};
 
-use egui::load::{BytesPoll, ImagePoll, LoadError, SizeHint, SizedTexture, TextureLoadResult, TextureLoader, TexturePoll};
+use egui::load::{
+    BytesLoadResult, BytesLoader, BytesPoll, ImagePoll, LoadError, SizeHint, SizedTexture, TextureLoadResult, TextureLoader, TexturePoll,
+};
 use egui::{Align, Layout, RichText, ScrollArea, Ui, vec2};
 
 use super::{Session, widgets as w};
@@ -22,7 +24,10 @@ static INCLUDED: Mutex<VecDeque<Held>> = Mutex::new(VecDeque::new());
 
 struct Held {
     uri: String,
-    bytes: usize,
+    /// Not known while the picture is read from the store.
+    bytes: Option<usize>,
+    /// It couldn't be read.
+    failed: bool,
     /// The window pass it was last drawn in.
     pass: u64,
 }
@@ -164,6 +169,30 @@ impl TextureLoader for Fitted {
     }
 }
 
+/// Answers for a picture whose bytes a thread is still reading: egui waits
+/// for them as for any picture on its way.
+pub struct Sealed;
+
+impl BytesLoader for Sealed {
+    fn id(&self) -> &str {
+        concat!(module_path!(), "::Sealed")
+    }
+
+    fn load(&self, _: &egui::Context, uri: &str) -> BytesLoadResult {
+        let held = INCLUDED.lock().unwrap_or_else(|p| p.into_inner());
+        if held.iter().any(|h| h.uri == uri && h.bytes.is_none()) {
+            return Ok(BytesPoll::Pending { size: None });
+        }
+        Err(LoadError::NotSupported)
+    }
+
+    fn forget(&self, _: &str) {}
+    fn forget_all(&self) {}
+    fn byte_size(&self) -> usize {
+        0
+    }
+}
+
 /// Estimated memory a picture holds once decoded (CPU RGBA8 + GPU texture copy),
 /// read from its header without decoding pixels. Falls back to 8× compressed size.
 fn decoded_bytes(bytes: &[u8]) -> usize {
@@ -176,10 +205,11 @@ fn decoded_bytes(bytes: &[u8]) -> usize {
     bytes.len().saturating_mul(8)
 }
 
-/// A store picture as an egui image, decrypted once and kept in memory
-/// under its blob's id (a changed file gets a new one) until newer
-/// pictures push it out.
-pub fn image(ui: &Ui, store: &Store, path: &str) -> Option<egui::Image<'static>> {
+/// A store picture as an egui image, decrypted once on a thread of its own
+/// (a slow disk doesn't hold the window) and kept in memory under its
+/// blob's id (a changed file gets a new one) until newer pictures push it
+/// out; none if it can't be read.
+pub fn image(ui: &Ui, store: &Arc<Store>, path: &str) -> Option<egui::Image<'static>> {
     let blob = store.state().files.get(path)?.blob.clone();
     let ext = path.rsplit_once('.').map(|(_, e)| e.to_ascii_lowercase()).unwrap_or_default();
     let uri = format!("bytes://store/{blob}.{ext}");
@@ -188,13 +218,39 @@ pub fn image(ui: &Ui, store: &Store, path: &str) -> Option<egui::Image<'static>>
     if let Some(at) = held.iter().position(|h| h.uri == uri) {
         let mut h = held.remove(at).expect("found");
         h.pass = pass;
+        let failed = h.failed;
         held.push_back(h);
+        if failed {
+            return None;
+        }
     } else {
-        let plain = store.read_file(path).ok()?;
-        held.push_back(Held { uri: uri.clone(), bytes: decoded_bytes(&plain), pass });
-        ui.ctx().include_bytes(uri.clone(), plain.to_vec());
+        held.push_back(Held { uri: uri.clone(), bytes: None, failed: false, pass });
+        let (ctx, store, uri) = (ui.ctx().clone(), store.clone(), uri.clone());
+        std::thread::spawn(move || read_picture(&ctx, &store, &blob, uri));
     }
     Some(egui::Image::new(uri))
+}
+
+/// Reads a picture for `image`, one at a time, unless it was forgotten
+/// (scrolled away, or Lock) before its turn or while it was read.
+fn read_picture(ctx: &egui::Context, store: &Store, blob: &str, uri: String) {
+    static ONE: Mutex<()> = Mutex::new(());
+    let _one = ONE.lock().unwrap_or_else(|p| p.into_inner());
+    let held = || INCLUDED.lock().unwrap_or_else(|p| p.into_inner());
+    if !held().iter().any(|h| h.uri == uri) {
+        return;
+    }
+    let plain = store.vault.read_blob(blob);
+    let mut held = held();
+    let Some(h) = held.iter_mut().find(|h| h.uri == uri) else { return };
+    match plain {
+        Ok(plain) => {
+            h.bytes = Some(decoded_bytes(&plain));
+            ctx.include_bytes(uri, plain.to_vec());
+        }
+        Err(_) => (h.bytes, h.failed) = (Some(0), true),
+    }
+    ctx.request_repaint();
 }
 
 /// Forgets the pictures past the cap, at the end of every window pass:
@@ -227,7 +283,7 @@ fn picture_size(store: &Store, path: &str) -> Option<egui::Vec2> {
 /// can't be read, nothing while one without a readable header still loads.
 pub fn inline_size(
     ui: &Ui,
-    store: &Store,
+    store: &Arc<Store>,
     path: &str,
     available: egui::Vec2,
     style: impl Fn(egui::Image<'static>) -> egui::Image<'static>,
@@ -244,7 +300,7 @@ pub fn inline_size(
 /// out its whole history at once.
 pub fn inline(
     ui: &mut Ui,
-    store: &Store,
+    store: &Arc<Store>,
     path: &str,
     style: impl Fn(egui::Image<'static>) -> egui::Image<'static>,
 ) -> Option<egui::Response> {
@@ -265,12 +321,12 @@ pub fn inline(
 /// screen and stays, whatever its size: dropped, the next pass would
 /// decrypt and decode it again, and drop another for it, without end.
 fn evicted(held: &mut VecDeque<Held>, keep: usize, keep_count: usize, pass: u64) -> Vec<String> {
-    let mut total: usize = held.iter().map(|h| h.bytes).sum();
+    let mut total: usize = held.iter().filter_map(|h| h.bytes).sum();
     let mut out = Vec::new();
     while (total > keep || held.len() > keep_count)
         && let Some(h) = held.pop_front_if(|h| h.pass < pass)
     {
-        total -= h.bytes;
+        total -= h.bytes.unwrap_or(0);
         out.push(h.uri);
     }
     out
@@ -320,6 +376,7 @@ pub struct Viewer {
 }
 
 pub fn open(s: &mut Session, path: &str) {
+    s.files.notice = None;
     s.viewer = Some(Viewer {
         path: path.to_string(),
         source: false,
@@ -412,6 +469,10 @@ pub fn ui(s: &mut Session, ui: &mut Ui) {
                     facts.push(format!("Image {} of {n}", i + 1));
                 }
                 ui.label(w::muted_facts(ui, &facts.join(" · "), theme::META));
+                // How an export, or a rename or delete from ⋯, went.
+                if let Some(n) = &s.files.notice {
+                    ui.label(w::muted(ui, n));
+                }
             });
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 if w::icon_button(ui, "close", "Close").clicked() || (no_dialog && ui.input(|i| i.key_pressed(egui::Key::Escape))) {
@@ -580,7 +641,7 @@ pub fn ui(s: &mut Session, ui: &mut Ui) {
                             ui.set_width(width - 32.0);
                             ui.add_space(16.0);
                             // A store picture shows inline; nothing is fetched.
-                            if let Some(p) = super::markdown::show(ui, &c, &t, theme::CHAT, Some((&*store, path.as_str())))
+                            if let Some(p) = super::markdown::show(ui, &c, &t, theme::CHAT, Some((&store, path.as_str())))
                                 .and_then(|h| super::html::resolve(&path, &h))
                                 && store.state().files.contains_key(&p)
                             {
@@ -620,8 +681,7 @@ pub fn ui(s: &mut Session, ui: &mut Ui) {
     }
 
     if export {
-        let r = super::files::export(&store, &s.folder, &path);
-        s.files.notice = Some(r.map(|p| format!("Exported as {p} (not encrypted).")).unwrap_or_else(|e| e.to_string()));
+        super::files::export_all(s, vec![path.clone()]);
     }
     match menu {
         Some("copy") => s.copy_text = Some(path.clone()),
@@ -747,7 +807,7 @@ mod cache_tests {
     }
 
     fn held(list: &[(&str, usize, u64)]) -> VecDeque<Held> {
-        list.iter().map(|&(uri, bytes, pass)| Held { uri: uri.into(), bytes, pass }).collect()
+        list.iter().map(|&(uri, bytes, pass)| Held { uri: uri.into(), bytes: Some(bytes), failed: false, pass }).collect()
     }
 
     #[test]
@@ -788,7 +848,7 @@ mod cache_tests {
     fn pictures_out_of_sight_take_their_space_undecoded() {
         let dir = tempfile::tempdir().unwrap();
         let vault = crate::store::Vault::create(crate::store::Vault::folder(dir.path()).unwrap(), "abc").unwrap();
-        let store = Store::open(vault).unwrap();
+        let store = Arc::new(Store::open(vault).unwrap());
         let paths: Vec<String> = (0..20).map(|i| format!("uploads/{i}.png")).collect();
         let mut png = Vec::new();
         image::RgbaImage::new(400, 800).write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png).unwrap();

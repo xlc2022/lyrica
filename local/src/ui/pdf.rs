@@ -33,6 +33,7 @@ pub struct Doc {
     answers: Receiver<Answer>,
     pub sizes: Option<Result<Vec<Vec2>, String>>,
     pages: HashMap<usize, (f32, TextureHandle)>,
+    /// Pages being drawn, each with its scale.
     asked: HashSet<(usize, u32)>,
     pub zoom: f32,
     pub at: usize,
@@ -81,6 +82,7 @@ impl Doc {
                 Answer::Page(i, scale, img) => {
                     let tex = ctx.load_texture(format!("pdf-page-{i}"), img, TextureOptions::LINEAR);
                     self.pages.insert(i, (scale, tex));
+                    self.asked.remove(&key(i, scale));
                 }
             }
         }
@@ -111,17 +113,18 @@ fn worker(bytes: Zeroizing<Vec<u8>>, asks: Receiver<(usize, f32)>, answer: Sende
     while let Ok((i, scale)) = asks.recv() {
         let Some(page) = pages.get(i) else { continue };
         let (w, h) = page.render_dimensions();
-        let scale = scale.min(MAX_SIDE / w.max(h).max(1.0));
+        let fits = scale.min(MAX_SIDE / w.max(h).max(1.0));
         let px = hayro::render(
             page,
             &cache,
             &settings,
             &RenderSettings::default(),
-            &PixmapSettings { x_scale: scale, y_scale: scale, bg_color: WHITE },
+            &PixmapSettings { x_scale: fits, y_scale: fits, bg_color: WHITE },
         );
         let size = [usize::from(px.width()), usize::from(px.height())];
         // White behind every page, so premultiplied and plain are the same.
         let img = ColorImage::from_rgba_premultiplied(size, px.data_as_u8_slice());
+        // The scale asked for: a page at its limit isn't asked for again.
         if answer.send(Answer::Page(i, scale, img)).is_err() {
             return;
         }
@@ -228,15 +231,17 @@ pub fn ui(ui: &mut Ui, c: &crate::theme::Palette, doc: &mut Doc, actual: bool) {
         far.sort_by_key(|i| std::cmp::Reverse(i.abs_diff(at)));
         for i in far.into_iter().take(doc.pages.len() - KEEP) {
             doc.pages.remove(&i);
-            doc.asked.retain(|(p, _)| *p != i);
         }
     }
 }
 
+/// One request at a time per page and scale step.
+fn key(i: usize, scale: f32) -> (usize, u32) {
+    (i, (scale * 20.0) as u32)
+}
+
 fn ask(doc: &mut Doc, i: usize, scale: f32) {
-    // One request per page and scale step.
-    let key = (i, (scale * 20.0) as u32);
-    if doc.asked.insert(key) {
+    if doc.asked.insert(key(i, scale)) {
         let _ = doc.ask.send((i, scale));
     }
 }

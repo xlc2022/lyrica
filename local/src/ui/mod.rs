@@ -37,14 +37,25 @@ const FORGET_FOR: Duration = Duration::from_secs(3);
 
 /// Stops `tasks` and waits, up to `deadline` in all, until each has let go
 /// of its connection and the store; then runs `forgets` side by side, up
-/// to `deadline` again (about twice it at worst).
-async fn teardown<F>(tasks: Vec<tokio::task::JoinHandle<()>>, forgets: impl IntoIterator<Item = F>, deadline: Duration)
-where
+/// to `deadline` again (about twice it at worst). `replies` were told to
+/// stop: they save what they wrote first, and are cut off at the deadline.
+async fn teardown<F>(
+    replies: Vec<tokio::task::JoinHandle<()>>,
+    mut tasks: Vec<tokio::task::JoinHandle<()>>,
+    forgets: impl IntoIterator<Item = F>,
+    deadline: Duration,
+) where
     F: std::future::Future<Output = anyhow::Result<()>>,
 {
     let stop = Instant::now();
     for t in &tasks {
         t.abort();
+    }
+    for mut t in replies {
+        if tokio::time::timeout(deadline.saturating_sub(stop.elapsed()), &mut t).await.is_err() {
+            t.abort();
+            tasks.push(t);
+        }
     }
     for t in tasks {
         let _ = tokio::time::timeout(deadline.saturating_sub(stop.elapsed()), t).await;
@@ -74,7 +85,8 @@ pub enum Msg {
     Status(String, Result<Value, String>),
     Models(String, Result<Vec<Value>, String>),
     Recipes(String, Result<Vec<Value>, String>),
-    Paired(Result<Pin, String>),
+    /// From the pairing of this number.
+    Paired(u64, Result<Pin, String>),
     Chat(String, agent::Event),
     Images(images::Msg),
     /// From the Translate job of this number.
@@ -522,6 +534,7 @@ impl App {
         theme::install(&cc.egui_ctx);
         egui_extras::install_image_loaders(&cc.egui_ctx);
         cc.egui_ctx.add_texture_loader(Arc::new(viewer::Fitted::default()));
+        cc.egui_ctx.add_bytes_loader(Arc::new(viewer::Sealed));
         let (tx, rx) = channel();
         let rt = tokio::runtime::Builder::new_multi_thread().worker_threads(2).enable_all().build().expect("a runtime");
         Self {
@@ -577,7 +590,18 @@ impl App {
     pub fn lock(&mut self, ctx: &egui::Context) {
         if let Some(mut s) = self.session.take() {
             settings::flush_system(&mut s);
-            let mut tasks: Vec<tokio::task::JoinHandle<()>> = s.chats.values_mut().filter_map(|c| c.live.take().map(|l| l.task)).collect();
+            // Each reply ends as Stop ends it, with what it wrote saved. A command's
+            // question is held until then: dropped, it would read as declined.
+            let (replies, _asks): (Vec<_>, Vec<_>) = s
+                .chats
+                .values_mut()
+                .filter_map(|c| c.live.take())
+                .map(|mut l| {
+                    let _ = l.stop.take().map(|stop| stop.send(()));
+                    (l.task, l.ask)
+                })
+                .unzip();
+            let mut tasks: Vec<tokio::task::JoinHandle<()>> = Vec::new();
             tasks.extend(s.images.task.take());
             tasks.extend(s.translate.task.take());
             tasks.extend(s.reading.take().map(|r| r.task));
@@ -596,7 +620,7 @@ impl App {
             crate::slots::forget();
             let hosts: Vec<Host> = s.hosts.values().map(|h| h.host.clone()).collect();
             drop(s);
-            self.rt.block_on(teardown(tasks, hosts.into_iter().map(|h| async move { h.forget().await.map(|_| ()) }), FORGET_FOR));
+            self.rt.block_on(teardown(replies, tasks, hosts.into_iter().map(|h| async move { h.forget().await.map(|_| ()) }), FORGET_FOR));
         }
         viewer::forget(ctx);
     }
@@ -636,7 +660,7 @@ impl App {
                     h.recipes = list;
                 }
             }
-            Msg::Paired(r) => settings::paired(s, &self.rt, &self.waker, r),
+            Msg::Paired(asked, r) => settings::paired(s, &self.rt, &self.waker, asked, r),
             Msg::Chat(id, e) => chat::event(s, &self.rt, &self.waker, &id, e),
             Msg::Images(m) => images::handle(s, m),
             Msg::Translate(job, m) => translate::handle(s, job, m),
@@ -954,6 +978,10 @@ impl eframe::App for App {
     fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
         let ctx = self.waker.ctx.clone();
         self.lock(&ctx);
+        // Dropped, the runtime waits for its blocking threads, and a slow name lookup runs on one.
+        if let Ok(empty) = tokio::runtime::Builder::new_current_thread().build() {
+            std::mem::replace(&mut self.rt, empty).shutdown_background();
+        }
     }
 }
 
@@ -985,7 +1013,20 @@ pub mod tests {
             }
         }
         let log = Arc::new(Mutex::new(Vec::new()));
-        let tasks: Vec<_> = ["chat", "images", "translate"]
+        // A reply told to stop saves what it wrote; one that doesn't end is cut off.
+        let (stop, stopped) = tokio::sync::oneshot::channel::<()>();
+        let (saves, stuck) = (log.clone(), Gone("stuck", log.clone()));
+        let replies = vec![
+            tokio::spawn(async move {
+                let _ = stopped.await;
+                saves.lock().unwrap().push("stopped and saved".into());
+            }),
+            tokio::spawn(async move {
+                let _g = stuck;
+                std::future::pending::<()>().await;
+            }),
+        ];
+        let tasks: Vec<_> = ["images", "translate"]
             .into_iter()
             .map(|n| {
                 let g = Gone(n, log.clone());
@@ -1005,12 +1046,13 @@ pub mod tests {
             }
         });
         let t = Instant::now();
-        teardown(tasks, forgets, Duration::from_millis(300)).await;
+        stop.send(()).unwrap();
+        teardown(replies, tasks, forgets, Duration::from_millis(300)).await;
         assert!(t.elapsed() < Duration::from_millis(900), "one deadline for all hosts: {:?}", t.elapsed());
         let log = log.lock().unwrap();
-        assert_eq!(log.len(), 6, "{log:?}");
-        assert!(log[..3].iter().all(|l| l.starts_with("stopped")), "{log:?}");
-        assert!(log[3..].iter().all(|l| l.starts_with("forget")), "{log:?}");
+        assert_eq!(log.len(), 7, "{log:?}");
+        assert!(log[..4].iter().all(|l| l.starts_with("stopped")) && log.iter().any(|l| l == "stopped and saved"), "{log:?}");
+        assert!(log[4..].iter().all(|l| l.starts_with("forget")), "{log:?}");
     }
 
     #[test]

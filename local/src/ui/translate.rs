@@ -117,7 +117,8 @@ pub fn parse_translations(answer: &str) -> Vec<(u64, String)> {
     let (Some(a), Some(b)) = (answer.find('['), answer.rfind(']')) else {
         return vec![];
     };
-    let Ok(v) = serde_json::from_str::<Value>(&answer[a..=b]) else {
+    // An answer cut off after "1]" can hold its last "]" before its first "[".
+    let Some(v) = answer.get(a..=b).and_then(|list| serde_json::from_str::<Value>(list).ok()) else {
         return vec![];
     };
     v.as_array().into_iter().flatten().filter_map(|x| Some((x["line"].as_u64()?, x["to"].as_str()?.to_string()))).collect()
@@ -263,10 +264,12 @@ fn start(s: &mut Session, rt: &tokio::runtime::Runtime, waker: &Waker, reread: b
                 Err(e) => return Err(e),
             };
             let out = match replace {
-                Some(p) => p,
-                None => super::files::free_name(&store, &result_path(&src, &job.language.1)),
+                Some(p) => {
+                    store.write_file(&p, &png)?;
+                    p
+                }
+                None => store.write_new_file(&result_path(&src, &job.language.1), &png)?,
             };
-            store.write_file(&out, &png)?;
             Ok((out, lines))
         }
         .await;
@@ -436,6 +439,7 @@ mod tests {
         let got = parse_translations("Here: [{\"line\": 1, \"to\": \"Hi\"}, {\"line\": 2, \"to\": \"Bye\"}] done");
         assert_eq!(got, vec![(1, "Hi".to_string()), (2, "Bye".to_string())]);
         assert!(parse_translations("no list").is_empty());
+        assert!(parse_translations("1] Hi\n2] Bye\n[").is_empty());
         assert_eq!(result_path("photos/menu.jpg", "en"), "photos/menu.en.png");
     }
 
