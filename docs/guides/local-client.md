@@ -125,6 +125,7 @@ Videos and Dictation are only in the web interface.
 
 **Import deletes the originals by default.** Copy files into the app's
 directory, open **Files → Import…** and select the files to encrypt.
+A file whose name is taken in the store is added as `name-2`.
 Clear **Delete originals** to keep the unencrypted files. To save an
 unencrypted copy later, open the file's **⋯** menu and choose **Export…**.
 

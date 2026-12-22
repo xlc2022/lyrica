@@ -539,12 +539,13 @@ mod tests {
             let host_fp = id.fingerprint().unwrap();
             let pinned = Arc::new(Mutex::new(Vec::new()));
             let pins = pinned.clone();
+            let jobs = Arc::new(Mutex::new(std::collections::HashSet::new()));
             tokio::spawn(async move {
                 loop {
                     let Ok((tcp, _)) = listener.accept().await else {
                         return;
                     };
-                    let (acceptor, pins, host_fp) = (acceptor.clone(), pins.clone(), host_fp.clone());
+                    let (acceptor, pins, host_fp, jobs) = (acceptor.clone(), pins.clone(), host_fp.clone(), jobs.clone());
                     // Each connection on its own task, as a real host serves them.
                     tokio::spawn(async move {
                         let Ok(mut tls) = acceptor.accept(tcp).await else {
@@ -584,13 +585,27 @@ mod tests {
                                 (403, serde_json::json!({ "error": { "code": "pairing_failed" } }))
                             }
                         } else if pins.lock().unwrap().contains(&client_fp) {
-                            let (status, kind, bytes) = routes(&head, &body);
+                            // A job's token is new for each request, as on the real host.
+                            let job = head.lines().find_map(|l| l.to_ascii_lowercase().strip_prefix("x-lyrica-job:").map(String::from));
+                            let (status, kind, bytes) = if job.is_some_and(|j| !jobs.lock().unwrap().insert(j)) {
+                                let e = serde_json::json!({ "error": { "code": "invalid", "message": "That X-Lyrica-Job is already in use." } });
+                                (400, "application/json", e.to_string().into_bytes())
+                            } else {
+                                routes(&head, &body)
+                            };
+                            // An answer that breaks off, or one still being written.
+                            let has = |t: &str| body.windows(t.len()).any(|w| w == t.as_bytes());
+                            let (cut, slow) = (has("break off"), has("take long"));
                             let reply = format!(
                                 "HTTP/1.1 {status} X\r\ncontent-type: {kind}\r\ncontent-length: {}\r\nconnection: close\r\n\r\n",
-                                bytes.len()
+                                bytes.len() + usize::from(cut || slow)
                             );
                             let _ = tls.write_all(reply.as_bytes()).await;
                             let _ = tls.write_all(&bytes).await;
+                            if slow {
+                                let _ = tls.flush().await;
+                                std::future::pending::<()>().await;
+                            }
                             let _ = tls.shutdown().await;
                             return;
                         } else {
@@ -656,6 +671,10 @@ mod tests {
                 let chunk =
                     |delta: serde_json::Value, finish: Option<&str>| json!({ "choices": [{ "delta": delta, "finish_reason": finish }] });
                 let system = req["messages"][0]["content"].as_str().unwrap_or("");
+                if last["content"].as_str().is_some_and(|t| t.contains("break off") || t.contains("take long")) {
+                    let part = chunk(json!({ "reasoning_content": "Hm.", "content": "The first half" }), None);
+                    return (200, "text/event-stream", format!("data: {part}\n\n").into_bytes());
+                }
                 let chunks = if req["model"].as_str().is_some_and(|id| id.starts_with("Maya-L/")) {
                     // Show the wire value in the manual UI test, including a missing field.
                     vec![chunk(json!({ "content": format!("ablate = {}", req["ablate"]) }), Some("stop"))]
@@ -742,11 +761,12 @@ mod tests {
         }
     }
 
-    /// A chat turn end to end: the model calls `list`, the result goes
-    /// back, and its answer ends the turn; all of it sealed in the chat.
-    #[tokio::test]
-    async fn a_turn_runs_a_tool_and_answers() {
-        use crate::agent::{self, Event, Record, Turn};
+    /// A store with one file, a chat asking `text`, and the turn that answers it.
+    async fn asked(
+        text: &str,
+    ) -> (tempfile::TempDir, std::sync::Arc<crate::state::Store>, String, crate::agent::Turn, crate::agent::Record, crate::tools::Tools)
+    {
+        use crate::agent::{Record, Turn};
         use crate::state::{RunApproval, Store};
         let host_id = Identity::generate().unwrap();
         let client_id = Identity::generate().unwrap();
@@ -774,7 +794,7 @@ mod tests {
             sees: false,
         };
         let chat = crate::store::Vault::new_id();
-        let first = Record::user("What's in the folder?", vec![]);
+        let first = Record::user(text, vec![]);
         store.vault.append_chat(&chat, &first).unwrap();
         let turn = Turn {
             chat: chat.clone(),
@@ -790,8 +810,18 @@ mod tests {
             opens_thinking: false,
             loras: None,
         };
+        (dir, store, chat, turn, first, tools)
+    }
+
+    /// A chat turn end to end: the model calls `list`, the result goes
+    /// back, and its answer ends the turn; all of it sealed in the chat.
+    #[tokio::test]
+    async fn a_turn_runs_a_tool_and_answers() {
+        use crate::agent::{self, Event, Record};
+        let (_dir, store, chat, turn, first, tools) = asked("What's in the folder?").await;
         let errors = std::sync::Mutex::new(Vec::new());
-        agent::run(turn, store.clone(), vec![first], tools, |e| {
+        let (_stop, never) = tokio::sync::oneshot::channel();
+        agent::run(turn, store.clone(), vec![first], tools, never, |e| {
             if let Event::Error(e) = e {
                 errors.lock().unwrap().push(e);
             }
@@ -805,6 +835,31 @@ mod tests {
         assert_eq!(saved[1].thinking.as_deref(), Some("Look at the files first."));
         assert_eq!(saved[2].text(), "src/main.rs\t12");
         assert!(saved[3].text().starts_with("The folder holds **three** files:"));
+    }
+
+    /// What came of a reply is kept, marked as stopped, when its host goes
+    /// away and when Stop is pressed; the chat holds it once.
+    #[tokio::test]
+    async fn a_reply_cut_short_is_kept() {
+        use crate::agent::{self, Event, Record};
+        for (text, stopped) in [("Please break off", false), ("Please take long", true)] {
+            let (_dir, store, chat, turn, first, tools) = asked(text).await;
+            let (press, stop) = tokio::sync::oneshot::channel();
+            let (press, seen) = (Mutex::new(Some(press)), Mutex::new(Vec::new()));
+            let run = agent::run(turn, store.clone(), vec![first], tools, stop, |e| match e {
+                Event::Text(_) if stopped => drop(press.lock().unwrap().take().map(|p| p.send(()))),
+                Event::Saved(r) => seen.lock().unwrap().push(r.text().to_string()),
+                Event::Error(_) => seen.lock().unwrap().push("error".into()),
+                Event::Done => seen.lock().unwrap().push("done".into()),
+                _ => {}
+            });
+            tokio::time::timeout(Duration::from_secs(10), run).await.expect("the turn ends");
+            let want: &[&str] = if stopped { &["The first half", "done"] } else { &["The first half", "error", "done"] };
+            assert_eq!(*seen.lock().unwrap(), want);
+            let saved: Vec<Record> = store.vault.read_chat(&chat).unwrap();
+            assert_eq!(saved.len(), 2);
+            assert_eq!((saved[1].text(), saved[1].thinking.as_deref(), saved[1].stopped), ("The first half", Some("Hm."), true));
+        }
     }
 
     /// The image tool's upscale goes to the Image upscaling recipe, and its result is saved.
@@ -838,10 +893,10 @@ mod tests {
         let schema = tools.schema();
         let image = schema.as_array().unwrap().iter().find(|t| t["function"]["name"] == "image").unwrap();
         assert_eq!(image["function"]["parameters"]["properties"]["action"]["enum"], serde_json::json!(["upscale"]));
-        let out = tools.call("image", r#"{"action":"upscale","image":"photo.png","scale":9}"#, &|_| {}, "").await.unwrap();
+        let out = tools.call("image", r#"{"action":"upscale","image":"photo.png","scale":9}"#, &|_| {}).await.unwrap();
         assert_eq!(out.images.len(), 1);
         assert!(store.read_file(&out.images[0]).unwrap().starts_with(b"\x89PNG"));
-        let refused = tools.call("image", r#"{"action":"create","prompt":"a cat"}"#, &|_| {}, "").await.err().unwrap();
+        let refused = tools.call("image", r#"{"action":"create","prompt":"a cat"}"#, &|_| {}).await.err().unwrap();
         assert!(refused.to_string().contains("Fast images"), "{refused}");
     }
 

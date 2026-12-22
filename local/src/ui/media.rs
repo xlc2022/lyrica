@@ -660,6 +660,10 @@ async fn speaker_task(sh: Arc<Shared>, rate: u32, channels: usize, mut cmds: tok
         channel_map: map,
         cvolume: Some(protocol::ChannelVolume::norm(out_channels as u8)),
         sink_name: Some(protocol::DEFAULT_SINK.to_owned()),
+        // A tenth of a second waits in the server, not its default of two:
+        // what waits there (silence, before Play) is heard first.
+        buffer_attr: protocol::stream::BufferAttr { target_length: rate / 10 * out_channels as u32 * 4, ..Default::default() },
+        flags: protocol::stream::StreamFlags { adjust_latency: true, start_corked: true, ..Default::default() },
         ..Default::default()
     };
     let feed = sh.clone();
