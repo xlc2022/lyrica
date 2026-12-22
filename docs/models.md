@@ -1244,7 +1244,7 @@ Inputs are `{ bytes, type }` (PNG, JPEG or WebP).
 
 - The image tool reads each input to a maximum of 64 MB. The cause is that
   a host changes the size of a reference to its working size (the encoder
-  of Qwen-Image 2.1 to approximately 1024 pixels on each side) and limits
+  of Qwen-Image 2.1 to approximately 1 megapixel) and limits
   memory by pixels, not bytes.
 - A cloud image model refuses an input larger than 20 MB
   (`CLOUD_IMAGE_BYTES`) before the request is sent.

@@ -1691,7 +1691,7 @@ the action is `invalid`.
   `"image": "<base64>"` and an optional `"mask": "<base64>"` (its white
   part is changed). Qwen-Image 2.1 gives the image's own size on a
   32-pixel grid, but at least one megapixel and at most the recipe's
-  `editMegapixels` (4 by default), with each reference scaled to one
+  `editMegapixels` (2 by default), with each reference scaled to one
   megapixel. The result is about the recipe's
   `editMegapixels` (4 by default) in the image's own shape on a 32-pixel
   grid for P-H3-Image and MiniMax-H3-Image, so a small image comes back

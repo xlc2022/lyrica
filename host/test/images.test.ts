@@ -800,16 +800,13 @@ describe("recipes", () => {
     const qi21Base = fill(TEMPLATES.get("qwen-image-2.1")!, qi21Parts, [], { negativePrompt: "", ...qi21BaseStarter.defaults, prompt: "x", count: 1, seed: 1 });
     expect(qi21Base).not.toHaveProperty("sigmas");
     expect(qi21Base.scheduled!.inputs).toEqual({ model: ["cache", 0], scheduler: "simple", steps: 25, denoise: 1 });
-    // The base starter keeps texture at CFG 3 with APG then FreSca on the model path, and a negative prompt.
-    expect(qi21Base.apg!.inputs).toMatchObject({ model: ["cache", 0], eta: 1, norm_threshold: 10, momentum: 0.3 });
-    expect(qi21Base.fresca!.inputs).toMatchObject({ model: ["apg", 0], scale_low: 1, scale_high: 2, freq_cutoff: 8 });
-    expect(qi21Base.guider!.inputs).toMatchObject({ model: ["fresca", 0], cfg: 3 });
-    expect(qi21Base.encode!.inputs.negative_prompt).toMatch(/^low quality, /);
-    // Max Realism samples res_2s on beta at CFG 3, with no APG or FreSca.
+    // CFG 1 is one pass a step.
+    expect(qi21Base.guider!.inputs).toMatchObject({ model: ["cache", 0], cfg: 1 });
+    // Max Realism samples res_2s on beta.
     const qi21Real = fill(TEMPLATES.get("qwen-image-2.1")!, qi21Parts, [], { negativePrompt: "", ...STARTERS.find((s) => s.id === "qwen-image-2.1-max-realism")!.defaults, prompt: "x", count: 1, seed: 1 });
     expect(qi21Real.sampler!.inputs.sampler_name).toBe("res_2s");
     expect(qi21Real.scheduled!.inputs).toMatchObject({ scheduler: "beta", steps: 25 });
-    expect(qi21Real.guider!.inputs).toMatchObject({ model: ["cache", 0], cfg: 3 });
+    expect(qi21Real.guider!.inputs).toMatchObject({ model: ["cache", 0], cfg: 1 });
     expect(JSON.stringify(qi21Real)).not.toContain("$");
     // Every 2.1 starter decodes with the texture-fix VAE.
     for (const st of STARTERS.filter((x) => x.template === "qwen-image-2.1")) expect(st.parts.find((x) => x.role === "vae")!.repo, st.id).toBe("madebyollin/texture-fix-vae-for-qwen-image-2.1");

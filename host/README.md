@@ -895,8 +895,8 @@ three starters:
 
 | Starter | Settings |
 |---|---|
-| The base model | 25 steps of euler/simple at CFG 3 with a negative prompt, APG at eta 1, norm threshold 10 and momentum 0.3, then FreSca at 1, 2 and 8. These are the settings of the Qwen-Image 2.1 guide of stablediffusion.fr and of the workflow of the 2.1 Fix LoRA. 2048×2048. Tag `quality`. |
-| Max Realism | The same model at 25 steps of res_2s on beta at CFG 3, with the negative prompt and no APG or FreSca. This is how the civitaxian Qwen 2.1 workflow samples it. Tag `quality`. It takes approximately two times as long as the base model. |
+| The base model | 25 steps of euler/simple at CFG 1. These are the settings of the Qwen-Image 2.1 template of ComfyUI (docs.comfy.org). 2048×2048. Tag `quality`. |
+| Max Realism | The same model at 25 steps of res_2s on beta at CFG 1. The sampler and the scheduler are those of the civitaxian Qwen 2.1 workflow. Tag `quality`. It takes approximately two times as long as the base model. |
 | Turbo with the bf16 Qwen3-VL 8B encoder | A variant of the Turbo starter that has the int8 encoder. |
 
 - **VAE.** Each 2.1 starter decodes with the texture-fix VAE of
@@ -911,8 +911,16 @@ three starters:
 - **Sampling.** The `qwen-image-2.1` template samples on the `sigmas` of a
   recipe when the recipe has them (Turbo). In other cases it samples on
   `steps` and `scheduler` (the base model).
+- **CFG.** CFG above 1 runs the model two times for each step. In a test
+  on an RTX 3090 at 2048×2048, CFG 1 took half the time of CFG 3 with APG
+  and FreSca (approximately 90 s, not 174 s), and the skin had the same
+  detail. At CFG 1, a negative prompt has no effect.
+- **Edit size.** An edit without a mask runs at the size of the photo, to a
+  maximum of 2 megapixels (`editMegapixels`). At 1 megapixel, skin became
+  smooth. At 4 megapixels, contrast and texture became too hard. The Qwen
+  2.1 edit workflows of ausboss on Civitai also use 2 megapixels.
 - A recipe can put the APG and the FreSca of ComfyUI on the model path
-  (`apg` and `fresca`, API.md).
+  (`apg` and `fresca`, API.md). They have an effect only at CFG above 1.
 - A recipe can replace its VAE with a different one of the same
   architecture (`swap`, API.md).
 

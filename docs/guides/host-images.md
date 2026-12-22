@@ -189,8 +189,8 @@ files.
   first in the Image edits list of a column. If you like its images, also
   put it in the Fast images list or the Quality images list.
 - A masked edit on it runs through LanPaint (a pinned ComfyUI node,
-  GPL-3.0). This takes approximately two and a half times as long as a
-  plain edit.
+  GPL-3.0). On an RTX 3090, a masked edit takes approximately 40 seconds and
+  a plain edit approximately 25 seconds.
 
 **Older Qwen-Image starters.** Qwen-Image (original), Qwen-Image 2512 and
 Qwen-Image-Edit 2509 are not starters. Qwen-Image 2.1 replaces them. The
@@ -212,14 +212,24 @@ available fully in bf16.
 - A stable-diffusion.cpp host does not list them, and it lists no edit
   starter.
 
-**Settings of the 2.1 starters.** The settings come from a realism test at
-2048×2048 on an RTX PRO 6000, with two prompts and two seeds.
+**Settings of the 2.1 starters.** The times are for one image at 2048×2048
+on an RTX 3090 (24 GB). A faster card takes less time.
 
 | Starter | Settings | Time for an image | Result |
 |---|---|---|---|
-| Qwen-Image 2.1 (base) | 25 steps, CFG 3, a negative prompt, APG and FreSca | Approximately 70 s | Clearly more skin texture than CFG 1. 40 steps looked only a small quantity better than 25. |
-| **Qwen-Image 2.1 Max Realism** (also for Quality images) | The same model, res_2s sampler, beta scheduler, CFG 3 | Approximately 150 s | The most lifelike skin of the test. It sometimes sharpens too much. |
-| Qwen-Image 2.1 Turbo | | Approximately 9 s | Almost as real as the base. |
+| Qwen-Image 2.1 (base) | 25 steps, CFG 1 | Approximately 90 s | Natural skin with much texture. CFG 3 takes two times as long and does not show more detail. |
+| **Qwen-Image 2.1 Max Realism** (also for Quality images) | The same model, res_2s sampler, beta scheduler, CFG 1 | Approximately 170 s | The most skin texture. It sometimes sharpens too much. |
+| Qwen-Image 2.1 Turbo | 8 steps, CFG 1 | Approximately 30 s | Almost as real as the base. |
+
+**Edits on the 2.1 starters.**
+
+- An edit without a mask runs at the size of your photo, to a maximum of 2
+  megapixels. A larger photo comes back at 2 megapixels.
+- A masked edit changes only the part around the mask and keeps the size of
+  your photo. Use a mask when you want the remainder of a large photo to
+  stay as it is.
+
+**Notes.**
 
 - Each 2.1 starter decodes with a texture-fix VAE (0.6 GiB, the same
   licence as the model). The VAE removes the fine checkerboard of the stock
