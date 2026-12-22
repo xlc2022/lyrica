@@ -79,11 +79,6 @@ stopped() {
   local code=$?
   [ "$code" != 0 ] || return 0
   trap '' TERM INT HUP
-  # Restored, but not switched: the databases this release wrote come back out of the set-aside folder.
-  if [ -n "$RESTORED_FROM" ]; then
-    "$RESTORER" "$(releases_json | jq -r '[(.snapshots // [])[] | select(.kind == "set-aside")] | sort_by(.at) | last | .dir')" >/dev/null \
-      || { WAS_ACTIVE=false; say "couldn't put the databases back; they are in the newest set-aside folder in $SNAPSHOTS"; }
-  fi
   if $WAS_ACTIVE; then start_again || true; fi
   # No tag: Administration shows an update that failed probation as rolled back.
   set_state failed "" "$TARGET" "${CHECK:+probation failed: $CHECK. }Couldn't roll back: $ERROR" || true
@@ -109,11 +104,13 @@ say "rolling back from ${FROM:0:12} to ${TARGET:0:12}${CHECK:+ after a failed ch
 $SYSTEMCTL stop lyricad || true
 $SYSTEMCTL reset-failed lyricad 2>/dev/null || true
 if [ -n "$RESTORE" ]; then
-  restore "$RESTORE" || die "couldn't restore the snapshot from $SINCE"
+  # With the switch, so a power cut never leaves this release on that snapshot's databases.
+  restore --switch "$TARGET" "$RESTORE" || die "couldn't restore the snapshot from $SINCE"
   RESTORED_FROM=$SINCE
+else
+  ERROR="couldn't switch to ${TARGET:0:12}"
+  switch_to "$TARGET"
 fi
-ERROR="couldn't switch to ${TARGET:0:12}"
-switch_to "$TARGET"
 trap - EXIT TERM INT HUP
 rm -f "$PROBATION"
 $SYSTEMCTL start lyricad || say "lyricad didn't start; see journalctl -u lyricad"

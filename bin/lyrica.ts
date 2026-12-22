@@ -10,7 +10,7 @@ import { AgentSessionRuntime, InteractiveMode } from "@earendil-works/pi-coding-
 import { BUILD, Lyricad, smokeTest } from "@lyrica/daemon";
 import { adminKeyring } from "./admin-keyring.ts";
 import { openBench } from "./bench.ts";
-import { askLine, Interrupted } from "./client.ts";
+import { askLine, Interrupted, lyricadRunning } from "./client.ts";
 import { chat, CHAT_USAGE } from "./chat.ts";
 import { mem, MEM_USAGE } from "./mem.ts";
 import { modelsAdmin, MODELS_USAGE } from "./models.ts";
@@ -143,7 +143,7 @@ async function admin(args: string[], home: string): Promise<void> {
   if (sub === "setup-code") return setupCode(home);
   if (sub === "passphrase") {
     // A running lyricad holds self.db open with the old key: rekeying the file under it would break it.
-    if (existsSync(join(home, "lyricad.sock"))) throw new Error("lyricad is running: stop it first (sudo systemctl stop lyricad).");
+    if (await lyricadRunning(home)) throw new Error("lyricad is running: stop it first (sudo systemctl stop lyricad).");
     const current = await ask("Current self.db passphrase: ", true);
     await keyring.unlockSelf(current);
     const done = await keyring.changeSelfPassphrase(current, await askNew("New self.db passphrase: "));
@@ -154,7 +154,7 @@ async function admin(args: string[], home: string): Promise<void> {
   }
   if (sub === "wipe") {
     // A running lyricad holds the pools open and has threads running: it wipes from Administration instead.
-    if (existsSync(join(home, "lyricad.sock"))) throw new Error("lyricad is running: wipe from Administration, Reset, or stop it first (sudo systemctl stop lyricad).");
+    if (await lyricadRunning(home)) throw new Error("lyricad is running: wipe from Administration, Reset, or stop it first (sudo systemctl stop lyricad).");
     await keyring.unlockSelf(await ask("self.db passphrase: ", true));
     await signIn(users, "Administrator login: ").then((u) => { if (!u.admin) throw new Error("only an administrator can wipe memory"); });
     console.log("Every user's threads, projects and memories in General and Private are deleted, with their thread files. Users, passwords, endpoints, models and settings stay. This can't be undone.");
@@ -165,7 +165,7 @@ async function admin(args: string[], home: string): Promise<void> {
   }
   if (sub === "user" && action === "remove" && login) {
     // A running lyricad has the user's threads open and their home mounted: it deletes from Administration instead.
-    if (existsSync(join(home, "lyricad.sock"))) throw new Error("lyricad is running: delete from Administration, Users, or stop it first (sudo systemctl stop lyricad).");
+    if (await lyricadRunning(home)) throw new Error("lyricad is running: delete from Administration, Users, or stop it first (sudo systemctl stop lyricad).");
     await keyring.unlockSelf(await ask("self.db passphrase: ", true));
     const target = need(users, login);
     const actor = await signIn(users, "Administrator login: ");

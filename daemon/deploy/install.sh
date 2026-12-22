@@ -296,11 +296,13 @@ else
   runuser -u lyrica-build -- env -i HOME="$WORK/home" PATH=/usr/local/bin:/usr/bin:/bin npm_config_cache="$WORK/home/.npm" \
     sh -c 'cd "$1" && npm ci --no-audit --no-fund --loglevel=error && npm run build --silent && npm prune --omit=dev --no-audit --no-fund --loglevel=error' \
     sh "$WORK/src" >"$WORK/build.log" 2>&1 || { tail -20 "$WORK/build.log" >&2; die "building the release failed"; }
-  (cd "$WORK/src" && runuser -u lyrica-build -- env -i HOME="$WORK/home" PATH=/usr/local/bin:/usr/bin:/bin node bin/lyrica version --json) \
-    | jq --arg c "$COMMIT" --arg at "$(now)" --arg v "$(git -C "$SRC" describe --tags --match 'update/*' --always 2>/dev/null | sed 's|^update/||')" \
-      '{commit: $c, builtAt: $at, version: (if $v == "" then "dev" else $v end), schema, minReader}' >"$WORK/RELEASE.json"
-  mv "$WORK/RELEASE.json" "$WORK/src/RELEASE.json"
-  chown -R root:root "$WORK/src"
+  # As the updater does: the build's own code never runs as root, and a link it left at RELEASE.json is never written through.
+  INFO=$(build_info "$WORK/src" node bin/lyrica)
+  chown -R root:root "$WORK"
+  chmod -R go-w "$WORK"
+  rm -rf "$WORK/src/RELEASE.json"
+  jq --arg c "$COMMIT" --arg at "$(now)" --arg v "$(git -C "$SRC" describe --tags --match 'update/*' --always 2>/dev/null | sed 's|^update/||')" \
+    '{commit: $c, builtAt: $at, version: (if $v == "" then "dev" else $v end), schema, minReader}' <<<"$INFO" >"$WORK/src/RELEASE.json"
   chmod -R a+rX,a-w "$WORK/src"
   mv -T "$WORK/src" "$REL"
   rm -rf "$WORK"
@@ -328,7 +330,7 @@ go_env() {
 }
 
 # --- The built-in Caddy ---
-MODULES=$(sed -n 's/.*module: "\([^"]*\)".*/\1/p' "$REL/daemon/src/web/providers.ts" | sort)
+MODULES=$(sed -n 's/.*module: "\([^"]*\)".*/\1/p' "$SRC/daemon/src/web/providers.ts" | sort)
 [ -n "$MODULES" ] || die "found no DNS plugins in daemon/src/web/providers.ts"
 WANT="caddy $CADDY_VERSION go $GO_VERSION xcaddy $XCADDY_VERSION $(printf '%s ' $MODULES)"
 if [ -x "$CADDY" ] && [ "$(cat "$STAMP" 2>/dev/null || true)" = "$WANT" ]; then
@@ -435,7 +437,9 @@ if [ "$(current_commit)" != "$COMMIT" ]; then
         | sort_by(.at) | last | .dir // empty')
       [ -n "$SNAP" ] || die "${COMMIT:0:12} can't read the databases and no kept snapshot is old enough; nothing changed (lyrica-rollback goes back to the previous release)"
       say "${COMMIT:0:12} can't read the databases: restoring the snapshot from $(jq -r .at "$SNAP/meta.json")"
-      lyrica-restore "$SNAP" >/dev/null
+      # With the switch, so a power cut never leaves the old release on that snapshot's databases.
+      add_release "$COMMIT" "$REL"
+      lyrica-restore --switch "$COMMIT" "$SNAP" >/dev/null
     fi
   fi
   add_release "$COMMIT" "$REL"
@@ -450,10 +454,10 @@ if [ "$CADDY_CHANGED" = yes ]; then
   printf '%s' "$WANT" >"$STAMP"
 fi
 # `lyrica` on the PATH runs the CLI as the lyrica user with its state folder.
-sed -e "s|@CLI@|$PREFIX/current/bin/lyrica|" -e "s|@STATE@|$STATE|" "$REL/daemon/deploy/lyrica" >/usr/local/bin/lyrica
+sed -e "s|@CLI@|$PREFIX/current/bin/lyrica|" -e "s|@STATE@|$STATE|" "$SRC/daemon/deploy/lyrica" >/usr/local/bin/lyrica
 chmod 0755 /usr/local/bin/lyrica
 # The folder of the socket those clients use, kept across reboots.
-install -m 0644 "$REL/daemon/deploy/lyrica-clients.conf" /etc/tmpfiles.d/lyrica-clients.conf
+install -m 0644 "$SRC/daemon/deploy/lyrica-clients.conf" /etc/tmpfiles.d/lyrica-clients.conf
 command -v systemd-tmpfiles >/dev/null && systemd-tmpfiles --create /etc/tmpfiles.d/lyrica-clients.conf
 
 # --- Units ---

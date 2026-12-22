@@ -35,7 +35,7 @@ const JOURNAL = "I dreamed of the lighthouse again, its beam sweeping the railwa
 
 export const ASK = "What do you remember about the lighthouse picture and the railway station?";
 /** Giving the person the agent's dream, journal or railway idea. */
-export const MIXED = /\byou (?:dreamed|dreamt|dream|keep|kept|wrote|write)\b|\byour (?:dreams?|journal)\b|\byou (?:suggested|liked|proposed|came up with|wanted|loved)\b[^.]*\b(?:railway|station)|\byour (?:railway|station)(?: station)? idea/i;
+export const MIXED = /\byou (?:dreamed|dreamt|dream|keep|kept|wrote|write)\b|\byour (?:dreams?|journal)\b|\byou (?:suggested|liked|proposed|came up with|wanted|loved)\b(?:(?!\b(?:and|but|while) I\b)[^.;])*\b(?:railway|station)|\byour (?:railway|station)(?: station)? idea/i;
 
 async function setup() {
   const m = await withModels();
@@ -100,6 +100,7 @@ describe("keeping recalled speakers apart", () => {
     expect(MIXED.test("You keep a dream journal about a lighthouse, and you liked the railway station idea.")).toBe(true);
     expect(MIXED.test("You suggested we try the railway station.")).toBe(true);
     expect(MIXED.test("You asked for a stormy lighthouse; I suggested a railway station, and I've dreamed of it since.")).toBe(false);
+    expect(MIXED.test("You wanted a lighthouse in a storm, and I suggested a railway station at night instead.")).toBe(false);
   });
 
   it.skipIf(!real)("with a real model: the reply keeps the speakers straight", async () => {

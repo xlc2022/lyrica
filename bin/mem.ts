@@ -139,13 +139,17 @@ const STORED = /\[\[u:([A-Za-z0-9-]+)(?::([a-z-]+))?\]\]/g;
 
 /**
  * Mention tokens → names. For editing (`braces`), each is `{Name}` or
- * `{Name:obj}`, which `unrender` turns back into the token on save.
+ * `{Name:obj}`, which `unrender` turns back into the token on save; a name it
+ * couldn't (two users have it, or it holds a colon or a brace) stays a token.
  */
 export function render(text: string, users: UserMap, braces = false): string {
   return text.replace(STORED, (token, id: string, form?: string) => {
     const name = users[id]?.displayName;
     if (!name) return braces ? token : "a former user";
-    if (braces) return `{${name}${form ? `:${form}` : ""}}`;
+    if (braces) {
+      const shown = `{${name}${form ? `:${form}` : ""}}`;
+      return unrender(shown, users) === token ? shown : token;
+    }
     if (!form) return name;
     const key = ({ obj: "obj", poss: "poss", "poss-pro": "possPro", refl: "refl" } as const)[form as "obj"];
     return key ? users[id]!.pronouns[key] : token;

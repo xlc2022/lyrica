@@ -1,8 +1,8 @@
-import { execFile, execFileSync } from "node:child_process";
+import { execFile, execFileSync, spawn } from "node:child_process";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readlinkSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { createServer, type Server } from "node:http";
 import { tmpdir, userInfo } from "node:os";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
 import { openEncrypted } from "@lyrica/core";
@@ -86,7 +86,7 @@ esac
   };
 
   const env: NodeJS.ProcessEnv = {
-    ...process.env, PATH: `${fake}:${process.env.PATH}`, LYRICA_TEST: "1", LYRICA_USER: userInfo().username,
+    ...process.env, PATH: `${fake}:${process.env.PATH}`, LYRICA_TEST: "1", LYRICA_USER: userInfo().username, LYRICA_BUILD_USER: userInfo().username,
     LYRICA_UPDATER_LIB: UPDATER, LYRICA_UPDATER_BIN: UPDATER, LYRICA_PREFIX: prefix, LYRICA_STATE: state, LYRICA_UPDATE_DIR: update,
     LYRICA_SNAPSHOTS: snapshots, LYRICA_SYSTEMCTL: join(fake, "systemctl"), LYRICA_NIX: nix ? "1" : "", LYRICA_SYSTEMD_DIR: systemd, LYRICA_PROFILE: join(root, "profile"), LYRICA_NODE: join(fake, "node"),
     LYRICA_UPDATE_BUILD: join(fake, "build"), LYRICA_UPDATE_SMOKE: "true", LYRICA_DRAIN_POLL: "1", LYRICA_DRAIN_SECONDS: "2",
@@ -523,6 +523,49 @@ describe("lyrica-rollback", () => {
     await goesBack();
   });
 
+  it("finishes the switch after a power cut once the snapshot is back, so the newer release never starts on its databases", async () => {
+    const { w, a, b, stub, self } = await contracted();
+    // switch_to's ln: the databases are a's by now.
+    stub("ln", "kill -KILL $PPID; exit 1");
+    await w.run("lyrica-rollback", "--yes", a);
+    rmSync(join(w.fake, "ln"));
+    expect(w.current()).toBe(b);
+    // lyricad's ExecStartPre at the next start.
+    expect((await w.run("lyrica-restore", "--undo")).code).toBe(0);
+    expect(w.current()).toBe(a);
+    expect(self()).toEqual(["self v0", false]);
+    const releases = w.json("releases.json");
+    expect(releases).toMatchObject({ current: a, previous: b, minReader: S(1, 1, 1) });
+    const aside = releases.snapshots.find((s: { kind: string }) => s.kind === "set-aside");
+    expect(aside).toMatchObject({ commit: b, minReader: S(2, 1, 1) });
+    expect(readFileSync(join(aside.dir, "self.db"), "utf8")).toBe("written under b");
+    expect(existsSync(join(w.state, ".restoring"))).toBe(false);
+  });
+
+  it("keeps the snapshot's databases when the switch fails after lyricad already points at the older release", async () => {
+    const { w, a, b, stub, self } = await contracted();
+    // A disk that fills as releases.json is written, after the links.
+    stub("mktemp", `[ "$(readlink "$LYRICA_PREFIX/current")" != "releases/${a}" ] || exit 1; PATH=\${PATH#*:} exec mktemp "$@"`);
+    expect((await w.run("lyrica-rollback", "--yes", a)).code).not.toBe(0);
+    rmSync(join(w.fake, "mktemp"));
+    expect(w.current()).toBe(a);
+    expect(self()).toEqual(["self v0", false]);
+    expect((await w.run("lyrica-restore", "--undo")).code).toBe(0);
+    expect(self()).toEqual(["self v0", false]);
+    expect(w.json("releases.json")).toMatchObject({ current: a, previous: b, minReader: S(1, 1, 1) });
+  });
+
+  it("puts the databases back when the switch itself fails", async () => {
+    const { w, a, b, stub, self, lyricad, goesBack } = await contracted();
+    stub("ln", "exit 1");
+    expect((await w.run("lyrica-rollback", "--yes", a)).code).not.toBe(0);
+    rmSync(join(w.fake, "ln"));
+    expect(w.current()).toBe(b);
+    expect(self()).toEqual(["written under b", "b's log"]);
+    expect(lyricad()).toBe("active");
+    await goesBack();
+  });
+
   it("never stops lyricad for a snapshot that is damaged, and says so", async () => {
     const { w, a, b } = await contracted();
     const stops = w.calls().filter((c) => c === "stop lyricad").length;
@@ -561,6 +604,13 @@ describe("lyrica-snapshot and lyrica-restore", () => {
     const meta = JSON.parse(readFileSync(join(dir, "meta.json"), "utf8"));
     expect(meta.files.map((f: { path: string }) => f.path).sort()).toEqual(["self.db", "self.db-wal", "users/u1/user.db"]);
     db.close();
+
+    // One that fails half way leaves no copy, and the kept one stays.
+    writeFileSync(join(w.fake, "sha256sum"), "#!/usr/bin/env bash\nexit 1\n");
+    chmodSync(join(w.fake, "sha256sum"), 0o755);
+    expect((await w.run("lyrica-snapshot")).code).not.toBe(0);
+    rmSync(join(w.fake, "sha256sum"));
+    expect(readdirSync(w.snapshots)).toEqual([basename(dir)]);
 
     // Lost, then restored: every row is there.
     rmSync(join(w.state, "self.db")); rmSync(join(w.state, "self.db-wal"), { force: true });
@@ -647,6 +697,31 @@ describe("lyrica-nixos-start", () => {
     writeFileSync(join(w.update, "probation.json"), JSON.stringify({ from: "x3kq9vbz0wmn", to: "bbbbbbb" }));
     expect((await w.run("lyrica-rollback", "--auto", "--check", "web")).code).toBe(0);
     expect(readlinkSync(profile)).toBe(dirty);
+  });
+
+  it("follows a rebuild's newer package during an update's probation, and keeps two releases", async () => {
+    const { w, profile, pkg, start } = await nixosWorld();
+    for (const name of ["a", "b"]) await start(pkg(name, S(1, 1, 1), S(1, 1, 1)), name.repeat(7));
+    // The updater, holding its lock while it watches b.
+    const watch = (state: string) => {
+      writeFileSync(join(w.update, "probation.json"), JSON.stringify({ from: "aaaaaaa", to: "bbbbbbb" }));
+      writeFileSync(join(w.update, "state.json"), JSON.stringify({ state, commit: "bbbbbbb" }));
+    };
+    watch("switching");
+    const updater = spawn("flock", [join(w.update, "update.lock"), "bash", "-c", `echo held; while [ -e "${w.update}/probation.json" ]; do sleep 0.1; done`]);
+    cleanup.push(() => void updater.kill());
+    await new Promise((r) => updater.stdout.once("data", r));
+    const c = pkg("c", S(1, 1, 1), S(1, 1, 1));
+    // The update's own start of lyricad, before probation: its choice.
+    expect((await start(c, "ccccccc")).err).toContain("starting what it chose");
+    expect(readlinkSync(profile)).not.toBe(c);
+    watch("probation");
+    expect((await start(c, "ccccccc")).code).toBe(0);
+    expect(readlinkSync(profile)).toBe(c);
+    expect(w.json("state.json").state).toBe("idle");
+    expect(w.json("releases.json")).toMatchObject({ current: "ccccccc", previous: "bbbbbbb" });
+    expect(w.json("releases.json").releases.map((r: { commit: string }) => r.commit)).toEqual(["bbbbbbb", "ccccccc"]);
+    expect(readdirSync(join(w.update, "releases")).sort()).toEqual(["bbbbbbb", "ccccccc"]);
   });
 
   it("sets up the updater's remote: HTTPS with no deploy key, SSH with one, and moves an old default SSH remote", async () => {

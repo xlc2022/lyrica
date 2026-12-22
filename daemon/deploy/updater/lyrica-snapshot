@@ -6,7 +6,8 @@
 # lyricad stopped. A database a crash left with its -wal is copied with it, so
 # every committed transaction is kept: root holds no key to checkpoint it.
 # Checks every copy against its source before returning, then keeps only
-# this one (see common.sh). See docs/daemon.md, "Updates".
+# this one (see common.sh). It copies into .copying and renames that once it is
+# whole, so one cut off leaves only .copying, which the next one removes. See docs/daemon.md, "Updates".
 set -euo pipefail
 . "${LYRICA_UPDATER_LIB:-/usr/local/lib/lyrica-update}/common.sh"
 
@@ -39,23 +40,26 @@ done
 # Room for one more snapshot, checked before anything is copied.
 mkdir -p "$SNAPSHOTS"
 chmod 0700 "$SNAPSHOTS"
+COPYING=$SNAPSHOTS/.copying
+rm -rf -- "${COPYING:?}"
 NEED=$(cd "$STATE" && du -cb -- "${FILES[@]}" $(for f in "${FILES[@]}"; do [ -s "$f-wal" ] && echo "$f-wal"; done) | tail -1 | cut -f1)
 room_for "$SNAPSHOTS" "$NEED"
 
 AT=$(now)
 DIR="$SNAPSHOTS/$(date -u +%Y%m%dT%H%M%SZ)-${COMMIT:0:12}"
 [ -e "$DIR" ] && DIR="$DIR-$$"
-mkdir -m 0700 "$DIR"
-trap 'rm -rf -- "$DIR"' ERR
+trap 'rm -rf -- "${COPYING:?}"' EXIT
+trap 'exit 143' TERM INT HUP
+mkdir -m 0700 "$COPYING"
 
 entries=()
 copy() { # relative path
-  mkdir -p "$DIR/$(dirname "$1")"
-  cp --preserve=mode,timestamps -- "$STATE/$1" "$DIR/$1"
+  mkdir -p "$COPYING/$(dirname "$1")"
+  cp --preserve=mode,timestamps -- "$STATE/$1" "$COPYING/$1"
   local a b size
   a=$(sha256sum <"$STATE/$1" | cut -d' ' -f1)
-  b=$(sha256sum <"$DIR/$1" | cut -d' ' -f1)
-  size=$(stat -c %s "$DIR/$1")
+  b=$(sha256sum <"$COPYING/$1" | cut -d' ' -f1)
+  size=$(stat -c %s "$COPYING/$1")
   [ "$a" = "$b" ] && [ "$size" = "$(stat -c %s "$STATE/$1")" ] || die "the copy of $1 doesn't match it"
   entries+=("$(jq -nc --arg p "$1" --argjson s "$size" --arg h "$a" '{path: $p, size: $s, sha256: $h}')")
 }
@@ -63,15 +67,17 @@ for f in "${FILES[@]}"; do
   copy "$f"
   if [ -s "$STATE/$f-wal" ]; then copy "$f-wal"; fi
 done
-if [ -n "$NOTE" ] && [ -f "$NOTE" ]; then cp -- "$NOTE" "$DIR/update-note.txt"; fi
+if [ -n "$NOTE" ] && [ -f "$NOTE" ]; then cp -- "$NOTE" "$COPYING/update-note.txt"; fi
 
 MINREADER=$(releases_json | jq -c '.minReader // {self: 0, user: 0, pool: 0}')
 printf '%s\n' "${entries[@]}" | jq -s --arg at "$AT" --arg c "$COMMIT" --argjson m "$MINREADER" \
-  '{at: $at, commit: $c, minReader: $m, kind: "snapshot", files: .}' >"$DIR/meta.json"
-trap - ERR
+  '{at: $at, commit: $c, minReader: $m, kind: "snapshot", files: .}' >"$COPYING/meta.json"
 
+# On record or gone: nothing prunes a folder that releases.json doesn't list.
+trap '' TERM INT HUP
+mv -T -- "$COPYING" "$DIR"
 write_json "$UPDATE/releases.json" --arg d "$DIR" --arg at "$AT" --arg c "$COMMIT" --argjson m "$MINREADER" \
-  '.snapshots = ((.snapshots // []) + [{dir: $d, at: $at, commit: $c, minReader: $m, kind: "snapshot"}])'
+  '.snapshots = ((.snapshots // []) + [{dir: $d, at: $at, commit: $c, minReader: $m, kind: "snapshot"}])' || { rm -rf -- "${DIR:?}"; die "couldn't record the snapshot"; }
 prune_snapshots
 say "snapshot of ${#FILES[@]} files at $(basename "$DIR")"
 echo "$DIR"
