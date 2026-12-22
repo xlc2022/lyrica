@@ -618,6 +618,20 @@ describe("the vLLM backend", () => {
     expect(JSON.parse(readFileSync(join(serving, "vllm.json"), "utf8")).servers).toEqual({});
   });
 
+  it("waits at start for the servers of before a restart to be gone, but not for one loaded meanwhile", async () => {
+    const serving = mkdtempSync(join(tmpdir(), "lyrica-serving-"));
+    const statusPath = join(serving, "status.json");
+    const report = (running: object) => writeFileSync(statusPath, JSON.stringify({ failed: {}, running }));
+    report({ m: "before" });
+    const vllm = new Vllm({ url: "http://127.0.0.1:1/{port}", serving, models: "/models", statusPath });
+    let done = false;
+    const reset = vllm.reset().then(() => (done = true));
+    await new Promise((r) => setTimeout(r, 700));
+    expect(done).toBe(false);
+    report({ m: "after" });
+    await reset;
+  });
+
   it("says what vLLM printed when the supervisor caught why a start failed", async () => {
     const serving = mkdtempSync(join(tmpdir(), "lyrica-serving-"));
     const statusPath = join(serving, "status.json");

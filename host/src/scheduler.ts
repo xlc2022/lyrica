@@ -174,7 +174,17 @@ export class Scheduler {
   /** Reads the GPUs, clears the servers, and loads pinned models unless paused. */
   async start(models: TextModel[]): Promise<void> {
     this.gpus = await this.o.monitor.read();
-    await Promise.all(Object.values(this.o.backends).map((b) => b?.reset())).catch(() => {});
+    const before = this.gpus;
+    // Each of them, even when another is down: pins are planned around what an old server still holds.
+    await Promise.all(Object.entries(this.o.backends).map(([server, b]) =>
+      b?.reset().catch((e: unknown) => this.o.log("not reset", { server, error: e instanceof Error ? e.message : "error" }))));
+    await this.readGpus();
+    const now = Date.now();
+    for (const { index, used } of before) {
+      const low = this.gpus.find((g) => g.index === index)?.used ?? used;
+      // What the old servers held is coming back: how much of it is still to come isn't known.
+      if (low < used - NOISE) this.releasing.set(index, { until: now + (this.o.settleMs ?? 30_000), low, fell: now, at: now, target: 0 });
+    }
     if (this.o.state.get().paused) this.runState = "paused";
     else await this.loadPins(models);
   }

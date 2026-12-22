@@ -1875,7 +1875,10 @@ that host-api did not load itself. Examples are models that were loaded
 before host-api restarted alone (a new run of `install.sh` that does not
 restart llama.cpp). Thus their memory is not counted as that of other
 programs. If llama.cpp does not answer then,
-`docker restart lyrica-host-llamacpp-1` clears it.
+`docker restart lyrica-host-llamacpp-1` clears it. In the same way, the
+vLLM and Maya servers from before the restart are stopped. Pinned models
+load after they are gone. A server that could not be cleared is logged as
+`not reset`.
 
 ### Pause
 
@@ -2006,7 +2009,8 @@ process group.
 
 - A server that crashes is restarted after a wait that increases (10
   seconds, doubled each time, to a maximum of 5 minutes).
-- The supervisor reports servers that exited in the `vllm-status` volume.
+- The supervisor reports the servers that it runs, until their processes are
+  gone, and servers that exited, in the `vllm-status` volume.
   Thus a load that cannot start fails immediately, with the exception that
   vLLM printed (such as a missing library) when there was one.
 - Until the server answers, the supervisor keeps only the last exception
@@ -2122,7 +2126,7 @@ No container mounts the Docker socket.
 | `data` | The key, the certificate and the state of host-api (below). |
 | `fetch-data` | The download record and the download list of fetch. |
 | `serving` | What host-api asks of the model servers (the preset of llama.cpp, the wanted servers of vLLM, chat templates, the links of SeedVR2). It is read-only for them. |
-| `vllm-status` | The report of the vLLM supervisor of servers that exited. It is read-only for host-api. |
+| `vllm-status` | The report of the vLLM supervisor of the servers that it runs and those that exited. It is read-only for host-api. |
 | `comfyui-status` (and `sdcpp-status`, `whisper-status` where those run) | The run that each gate started. It is read-only for host-api. |
 | `tailscale` (with Tailscale only) | The node state of the tailscale container. Thus the machine keeps its tailnet identity across restarts. |
 
