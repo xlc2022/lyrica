@@ -714,7 +714,7 @@ things are".
   item has its type, pool, time, whether it is a decision, where it leads,
   and its actions as requests the UI sends as they are. A sleep item's title is
   the full item text, not a shortened copy: the row clamps it and opens it in place; `total` counts the
-  filtered items, `waiting` the decisions over everything (the sidebar's
+  filtered items, `all` those in the scope whatever their type, `waiting` the decisions over everything (the sidebar's
   count), `types` the types present. `type=decision` keeps decisions; sorts
   are newest, oldest, type and scope; `limit` goes up to 200. The list
   follows the display: a pool switched off, or a hidden thread while Show

@@ -11,7 +11,7 @@ import { QuestionCard, loadQuestionCard } from "./Question.tsx";
 import type { QuestionCardData } from "./api.ts";
 import { go, href } from "./route.ts";
 import { PageHead, type ShellContext } from "./Shell.tsx";
-import { ClampedText, clock, ErrorText, shortTime, useAction, useLoad } from "./ui.tsx";
+import { ClampedText, ErrorText, shortTime, useAction, useLoad, wakeTime } from "./ui.tsx";
 
 const TYPES: Record<NotificationType, { glyph: string; label: string }> = {
   question: { glyph: "?", label: "Question" },
@@ -33,20 +33,28 @@ export function useWaiting(userId: string) {
   return { waiting: page.data?.waiting ?? 0, reload: page.reload };
 }
 
-/** Runs one row's action; a `opens` action answers with the thread to go to. */
+/**
+ * Runs the actions of one row or several; an `opens` action answers with the thread to go to. One that fails stops none
+ * of the others: the first failure's reason shows once all have run. `done` is told the index of each that succeeded.
+ */
 function useAct(ctx: ShellContext, reload: () => void) {
   const [run, busy, error] = useAction();
-  const act = (actions: NotificationAction[]) => run(async () => {
+  const act = (actions: NotificationAction[], done?: (i: number) => void) => run(async () => {
     let opened: ThreadSummary | undefined;
-    for (const a of actions) {
-      const r = await request<unknown>(a.method, a.path, a.body ?? {});
-      if (a.opens && r && typeof r === "object" && "id" in r) opened = r as ThreadSummary;
+    const failed: unknown[] = [];
+    for (const [i, a] of actions.entries()) {
+      try {
+        const r = await request<unknown>(a.method, a.path, a.body ?? {});
+        if (a.opens && r && typeof r === "object" && "id" in r) opened = r as ThreadSummary;
+        done?.(i);
+      } catch (e) { failed.push(e); }
     }
     reload();
     ctx.refreshNotifications();
     ctx.refreshThreads();
     // A From sleep row is the same item as on the From sleep card and the Sleep page.
     ctx.sleep.reload();
+    if (failed.length) throw failed[0];
     if (opened) { go({ page: "thread", userId: ctx.user.id, pool: opened.pool, threadId: opened.id }); }
   });
   return [act, busy, error] as const;
@@ -96,7 +104,7 @@ function Row({ n, ctx, picked, onPick, act, busy, reload }: {
         {/* A long From sleep row reads itself here rather than sending the person to Start a chat (§6). */}
         {n.type === "sleep" ? <ClampedText className="name" text={n.title} /> : <span className="name">{n.title}</span>}
         {n.detail && <span className="meta">{numFirst(n.detail)}</span>}
-        {n.until && <span className="meta">Carries on when it resets at <span className="num">{clock(n.until)}</span>.</span>}
+        {n.until && <span className="meta">Carries on when it resets at <span className="num">{wakeTime(n.until)}</span>.</span>}
         {n.threads && <>
           <button type="button" className="link nthreads-toggle" aria-expanded={open} onClick={() => setOpen(!open)}>
             <span className="caret" aria-hidden="true">{open ? "▾" : "▸"}</span> Waiting threads
@@ -154,12 +162,14 @@ export function NotificationsPage({ ctx }: { ctx: ShellContext }) {
   const sel = useMemo(() => items.filter((n) => picked.has(n.id)), [items, picked]);
   // Bulk: the actions every selected row has, each with the count; none when they share none.
   const shared = sharedActions(sel);
-  const bulk = (label: string) => act(sel.map((n) => n.actions.find((x) => x.label === label)).filter((a): a is NotificationAction => !!a)).then(() => setPicked(new Set()));
-  const chips: [typeof type, string][] = [["all", `All ${page.data ? total : ""}`.trim()], ["decision", "Needs a decision"], ...(page.data?.types ?? []).map((t): [NotificationType, string] => [t, TYPES[t].label])];
+  const pick = (id: string, on: boolean) => setPicked((s) => { const next = new Set(s); if (on) next.add(id); else next.delete(id); return next; });
+  // A row whose action failed stays selected.
+  const bulk = (label: string) => act(sel.map((n) => n.actions.find((x) => x.label === label)!), (i) => pick(sel[i]!.id, false));
+  const chips: [typeof type, string][] = [["all", `All ${page.data?.all ?? ""}`.trim()], ["decision", "Needs a decision"], ...(page.data?.types ?? []).map((t): [NotificationType, string] => [t, TYPES[t].label])];
   const groups = sort === "type" || sort === "scope"
     ? [...new Map(items.map((n) => [sort === "type" ? TYPES[n.type].label : n.scope, items.filter((x) => (sort === "type" ? TYPES[x.type].label : x.scope) === (sort === "type" ? TYPES[n.type].label : n.scope))])).entries()]
     : null;
-  const row = (n: Notification) => <Row key={n.id} n={n} ctx={ctx} picked={picked.has(n.id)} onPick={(v) => setPicked((s) => { const next = new Set(s); if (v) next.add(n.id); else next.delete(n.id); return next; })} act={act} busy={busy} reload={page.reload} />;
+  const row = (n: Notification) => <Row key={n.id} n={n} ctx={ctx} picked={picked.has(n.id)} onPick={(v) => pick(n.id, v)} act={act} busy={busy} reload={page.reload} />;
   return (
     <main className="main">
       <PageHead ctx={ctx} title="Notifications" />

@@ -26,10 +26,10 @@ export function notifications(d: Lyricad, user: User, show: Api.Display, q: Noti
   const all = collect(d, user, show);
   const waiting = all.filter((n) => n.decision).length;
   const types = TYPE_ORDER.filter((t) => all.some((n) => n.type === t));
-  let items = all;
+  let items = q.scope ? all.filter((n) => n.scope === q.scope) : all;
+  const everyType = items.length;
   if (q.type === "decision") items = items.filter((n) => n.decision);
   else if (q.type) items = items.filter((n) => n.type === q.type);
-  if (q.scope) items = items.filter((n) => n.scope === q.scope);
   const newest = (a: Api.Notification, b: Api.Notification) => b.at.localeCompare(a.at);
   items.sort(q.sort === "oldest" ? (a, b) => a.at.localeCompare(b.at)
     : q.sort === "type" ? (a, b) => TYPE_ORDER.indexOf(a.type) - TYPE_ORDER.indexOf(b.type) || newest(a, b)
@@ -37,7 +37,7 @@ export function notifications(d: Lyricad, user: User, show: Api.Display, q: Noti
     : newest);
   const offset = Math.max(0, q.offset ?? 0);
   const limit = Math.min(200, Math.max(0, q.limit ?? 50));
-  return { items: items.slice(offset, offset + limit), total: items.length, waiting, types };
+  return { items: items.slice(offset, offset + limit), total: items.length, all: everyType, waiting, types };
 }
 
 function collect(d: Lyricad, user: User, show: Api.Display): Api.Notification[] {
