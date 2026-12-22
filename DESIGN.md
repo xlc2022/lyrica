@@ -242,7 +242,7 @@ phone. Each item has a letter shortcut:
 | Hide | H | All threads |
 | Delete | D | All threads |
 | **Make project** | K | A top-level thread |
-| **Continue as project** | C | A top-level thread |
+| **Continue as project** | C | A top-level thread that is logged in memory |
 | **Move to project** | J | A top-level thread |
 | **Open beside** | B | A child thread |
 | **Detach** | T | A child thread, a branch or a copy that is not in a project |
