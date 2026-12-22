@@ -1961,9 +1961,10 @@ interface ContextMeter { report(): ContextInfo | undefined; contextLines(): stri
     main text, else the whole body without scripts, styles, navigation,
     forms or images; turndown, tables as Markdown tables, links absolute),
     headed by title, URL, byline and date; a PDF becomes text page by page
-    (`pdfText`: unpdf in a child process, `web-pdf.mjs`, with no environment,
-    killed after 30 s or once its resident memory passes 768 MB, since
-    pdf.js decodes streams outside the JS heap); text
+    (`pdfText`: unpdf). Each is read in a child process (`web-html.mjs`,
+    `web-pdf.mjs`) with no environment, killed after 30 s or once its
+    resident memory passes 768 MB (`READ_LIMITS`), and `web_fetch` then
+    fails with the reason; text
     and JSON pass through; other types are refused. A 401, 403 or 429 is
     `refused`, and so is Anubis's check page (`htmlPage`); with `browser`, `web_fetch`'s failure then adds that the
     site may answer a browser and to open the same address with `browse`. HTML that is nearly
@@ -1980,8 +1981,8 @@ interface ContextMeter { report(): ContextInfo | undefined; contextLines(): stri
     call `tally(tool, refused?)` (`web_fetch`, `render`, `browse`) with
     only those two, never an address or text; lyricad's `WebTally` keeps
     the counts in self.db `settings` (`web.tally`) and logs them once a
-    day as one `web tally since <date>: …` line. HTML from curl or Camoucat is cut to 3,000,000 characters
-    before it is parsed on lyricad's thread. `cutPage` cuts to `maxChars` (20,000 by default, 50,000 at
+    day as one `web tally since <date>: …` line. HTML from curl, Camoucat or kiwix-serve is cut to 3,000,000 characters
+    before it is parsed, and its Markdown to as many. `cutPage` cuts to `maxChars` (20,000 by default, 50,000 at
     most) from `offset`, with a note naming the offset to read on from.
     A cut page also gets "Sections further on:" (`sections`): the headings
     (`#` to `###`, up to 40, each cut to 80 characters) past the window,

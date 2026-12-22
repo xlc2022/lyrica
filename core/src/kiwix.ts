@@ -1,7 +1,7 @@
 import { spawn } from "node:child_process";
-import { DOMParser, parseHTML } from "linkedom";
+import { DOMParser } from "linkedom";
 import type { Db } from "./db.ts";
-import { adoptLocalAddress, checkAddress, htmlMarkdown, type FetchedPage } from "./web.ts";
+import { adoptLocalAddress, checkAddress, htmlMarkdown, type FetchedPage, type HtmlRead } from "./web.ts";
 
 // An offline copy of Wikipedia (DESIGN.md, "Switches in the message box"):
 // ZIM files served by a kiwix-serve an administrator sets for the server,
@@ -244,21 +244,15 @@ const PICTURES = 12, PICTURE_MB = 5;
  * (a maxi copy has them) as their addresses on kiwix-serve, which web_fetch
  * reads as images.
  */
-function page(address: string, url: string, html: string, book: KiwixBook, here: string): KiwixRead {
+async function page(address: string, url: string, html: string, book: KiwixBook, here: string, signal?: AbortSignal): Promise<KiwixRead> {
   const copy = copyName(book);
-  const md = htmlMarkdown(html, url);
-  const pictures: KiwixPicture[] = [];
+  let md: HtmlRead;
   try {
-    const { document } = parseHTML(html);
-    for (const img of document.querySelectorAll("img[src]")) {
-      let src: string;
-      try { src = new URL(img.getAttribute("src")!, here).href; } catch { continue; }
-      if (!src.startsWith(`${address}/content/${encodeURIComponent(book.id)}/`) || pictures.some((p) => p.src === src)) continue;
-      const alt = (img.getAttribute("alt") ?? "").replace(/\s+/g, " ").trim();
-      pictures.push({ src, alt });
-      if (pictures.length >= PICTURES) break;
-    }
-  } catch { /* the text alone */ }
+    md = await htmlMarkdown(html, url, { signal, pictures: { here, under: `${address}/content/${encodeURIComponent(book.id)}/`, max: PICTURES } });
+  } catch (err) {
+    return { copy, text: `Couldn't read the page at ${url}: ${(err as Error).message}.`, isError: true };
+  }
+  const pictures: KiwixPicture[] = md.pictures;
   if (!pictures.length) return { text: md.text, copy, pictures };
   // Under the title and address, so the first window of a long article has them: a cut page shows only its start.
   const head = md.text.indexOf("\n\n");
@@ -352,7 +346,7 @@ export async function kiwixPage(address: string, url: URL, signal?: AbortSignal,
       return { copy, ...await pictureForModel(bytes, type) };
     }
     if (type && !/^(text\/html|application\/xhtml\+xml)$/.test(type)) return { copy, text: `${url.href} is ${type}, not a page: web_fetch reads only HTML, text and pictures from the offline copy.`, isError: true };
-    return page(address, book.wiki ? url.href : here, await res.text(), book, here);
+    return page(address, book.wiki ? url.href : here, await res.text(), book, here, signal);
   };
   if (!Array.isArray(where)) return read(where.book, where.path);
   for (const { book, title } of where) {

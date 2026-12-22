@@ -306,7 +306,7 @@ describe("the browse tool's browser", () => {
     const { stdout } = await promisify(execFile)(process.execPath, renderArgv(url).slice(1), {
       env: { ...process.env, LYRICA_BROWSER_TMP: dir }, encoding: "buffer", timeout: 36_500,
     });
-    expect(renderedPage(url, { code: 0, stdout })?.text).toContain("Rendered for a visitor");
+    expect((await renderedPage(url, { code: 0, stdout }))?.text).toContain("Rendered for a visitor");
     expect((await b.act("4", { action: "open", url: `${site}/two` })).text).toMatch(/Cookie: (?=.*sid=abc)(?=.*visit=now)/);
   }, 60_000);
   it("keeps a fresh login when the browser is killed", async () => {

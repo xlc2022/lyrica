@@ -2099,9 +2099,10 @@ The **Web search** switch enables two tools (`extension/src/web.ts`,
   https. `lyricad` keeps a
   page's main text (Mozilla Readability), or the whole page when that
   finds too little, as Markdown headed by its title, URL, byline and date,
-  without scripts, styles, navigation, forms or images. It reads a PDF's
-  text page by page in a child process that is killed past 30 seconds or
-  768 MB of memory, so a hostile file can't take `lyricad` down,
+  without scripts, styles, navigation, forms or images, and a PDF's text
+  page by page. It reads either in a child process that is killed past 30
+  seconds or 768 MB of memory, so a hostile page or file can't stop
+  `lyricad` or take it down. It
   passes text and JSON through, and refuses other types. A page that is
   nearly empty and has scripts gets one render attempt in a fresh
   Camoucat session under the same network switches. It has no thread

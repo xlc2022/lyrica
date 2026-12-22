@@ -166,7 +166,7 @@ export function createWebExtension(web: WebTools): ExtensionFactory {
           // A page built by JavaScript: render it in the sandbox's Camoucat, under the same switches, and keep what reads longer.
           if (page.thin) {
             const r = await run(renderArgv(url.href), RENDER_MS).catch(() => undefined);
-            const rendered = r && renderedPage(url.href, r);
+            const rendered = r && await renderedPage(url.href, r, signal);
             if (rendered) web.tally?.("render", rendered.check ? { check: rendered.check } : undefined);
             if (rendered && rendered.text.length > page.text.length) page = rendered;
           }
