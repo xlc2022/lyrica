@@ -4,7 +4,7 @@
 // starters are recipes (recipes.ts).
 import { join } from "node:path";
 import { HostError } from "./http.ts";
-import type { Engine } from "./library.ts";
+import type { Engine, StarterSampling, TextModel } from "./library.ts";
 import { COMPANIONS } from "./maya.ts";
 import { loadTextStarterFiles, STARTERS_DIR, type TextStarterFile } from "./starters.ts";
 
@@ -35,6 +35,8 @@ export interface TextStarter {
   size: number;
   /** GPU memory it wants loaded, in bytes. */
   needs: number;
+  /** Its publisher's sampling, which the host gives the downloaded model's requests. */
+  sampling?: StarterSampling;
 }
 
 const GiB = 2 ** 30;
@@ -49,10 +51,21 @@ export function textStarters(dir: string, order?: string): TextStarter[] {
     companions: s.companions.map((c) => ({ repo: c.repo, revision: c.revision, files: c.files.map((f) => f.path) })),
     size: [...s.files, ...s.companions.flatMap((c) => c.files)].reduce((n, f) => n + f.size, 0),
     needs: Math.round(s.needsGiB * GiB),
+    ...(s.sampling ? { sampling: s.sampling } : {}),
   }));
 }
 
 export const TEXT_STARTERS: TextStarter[] = textStarters(join(STARTERS_DIR, "text"), join(STARTERS_DIR, "text-order.json"));
+
+const SAMPLING = new Map(TEXT_STARTERS.flatMap((s) => (s.sampling ? [[s.model, s.sampling] as const] : [])));
+
+/** The model with its starter's sampling, where it is a starter's download and the starter names it: over what its file says. */
+export function withStarterSampling(m: TextModel): TextModel {
+  const s = SAMPLING.get(m.id);
+  if (!s) return m;
+  const { thinkingOff: _, ...sampling } = s;
+  return { ...m, sampling, starterSampling: s };
+}
 
 /** What the host's status says that decides which starters it lists and whether each fits. */
 export interface StarterHost {

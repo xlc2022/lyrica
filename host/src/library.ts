@@ -130,12 +130,19 @@ export interface TextModel {
   reasoningParser?: string;
   /** The sampling its publisher recommends, which its server uses when a request sets none: a GGUF's `general.sampling.*`, a folder's generation_config.json. */
   sampling?: Sampling;
+  /** Its starter's, when it came from one that names it: the host gives a request each value it leaves out (runtime.ts, withSampling). */
+  starterSampling?: StarterSampling;
 }
 
-export interface Sampling { temperature?: number; topP?: number; topK?: number; minP?: number; repeatPenalty?: number }
+export interface Sampling { temperature?: number; topP?: number; topK?: number; minP?: number; repeatPenalty?: number; presencePenalty?: number }
+/** A text starter's published sampling (host/starters/text/): `thinkingOff` in its place for a request that turns thinking off. */
+export interface StarterSampling extends Sampling { thinkingOff?: Sampling }
+
+/** The settings a model's own files can name: neither format has a presence penalty. */
+type FileSampling = Exclude<keyof Sampling, "presencePenalty">;
 
 /** Only the numbers present, under Lyrica's names; undefined when there are none. */
-function sampling(read: (key: keyof Sampling) => unknown): Sampling | undefined {
+function sampling(read: (key: FileSampling) => unknown): Sampling | undefined {
   const out: Sampling = {};
   for (const k of ["temperature", "topP", "topK", "minP", "repeatPenalty"] as const) {
     const v = read(k);
@@ -144,8 +151,8 @@ function sampling(read: (key: keyof Sampling) => unknown): Sampling | undefined 
   }
   return Object.keys(out).length ? out : undefined;
 }
-const GGUF_SAMPLING: Record<keyof Sampling, string> = { temperature: "temp", topP: "top_p", topK: "top_k", minP: "min_p", repeatPenalty: "penalty_repeat" };
-const CONFIG_SAMPLING: Record<keyof Sampling, string> = { temperature: "temperature", topP: "top_p", topK: "top_k", minP: "min_p", repeatPenalty: "repetition_penalty" };
+const GGUF_SAMPLING: Record<FileSampling, string> = { temperature: "temp", topP: "top_p", topK: "top_k", minP: "min_p", repeatPenalty: "penalty_repeat" };
+const CONFIG_SAMPLING: Record<FileSampling, string> = { temperature: "temperature", topP: "top_p", topK: "top_k", minP: "min_p", repeatPenalty: "repetition_penalty" };
 
 const SHARD = /-(\d{5})-of-(\d{5})\.gguf$/;
 

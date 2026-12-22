@@ -558,7 +558,9 @@ See [API access](API.md#api-access) for model-specific requirements.
 In **Text models → Download text model**, open **Starters** to select
 a model. The host and Lyrica use the same list, one file per starter in
 [starters/text/](starters/text/) ([Starter files](#starter-files)). Each
-download uses a pinned revision.
+download uses a pinned revision. The Qwen3.5, Qwen3.8 27B and Qwen4
+35B-A3B starters run with the sampling of Qwen's cards, one set for
+thinking and one for thinking off.
 
 | Starter | What it is |
 |---|---|
@@ -572,7 +574,7 @@ download uses a pinned revision.
 | GLM 5.3 Maya-XS and IQ2_M | Text only, with built-in MTP and a shared refusal direction. Maya-XS uses four shards (170 GB). Unsloth IQ2_M uses six (239 GB) and keeps some experts in RAM on two 96 GB GPUs. |
 | DeepSeek V4.1 Flash 1214 Maya-S | [Project Maya](#project-maya) only. Eleven files, 315.8 GB on SSD, with vision, DSpark XS2 and a refusal direction. |
 | Qwen3.5 9B | Q4_K_M with its projector. |
-| Qwen3.5 4B and 2B | Q4_K_M with their projectors, for Look at images. |
+| Qwen3.5 4B and 2B | Q4_K_M with their projectors, for Look at images. The 2B has the sampling of its card for vision tasks. |
 | Qwen3 Embedding 0.6B | Q8_0. |
 | Qwen3 Reranker 0.6B and 4B | Q8_0. The 4B is from the conversion of QuantFactory. |
 | Voice and dictation models | See [Dictation and read aloud](../docs/guides/host-speech.md). |
@@ -804,6 +806,14 @@ is the starter's id.
   file is in Git LFS. The host works out a text starter's model id (its
   first file for llama.cpp and whisper.cpp, its repository folder for
   vLLM and speech) and its size (its files and its companions').
+- A chat starter's `sampling` holds its publisher's temperature, top-p,
+  top-k, min-p, repeat and presence penalties, with `thinkingOff` for the
+  values that apply when thinking is off. The host adds them to a chat
+  request for each one the request leaves out (`withSampling` in
+  `src/runtime.ts`). Without them llama.cpp uses the GGUF's
+  `general.sampling.*`, then its own defaults: temperature 0.8, top-p 0.95,
+  top-k 40, min-p 0.05. Give a new starter this field unless its GGUF names
+  every value its card does. No GGUF key holds a presence penalty.
 - `host-api` checks every file when it starts (`src/starters.ts`): the
   fields and their values, an image starter's template and defaults, and
   each companion a starter names. A file that fails stops the host with
@@ -1031,9 +1041,14 @@ come below the licence of H3.
 #### Krea 2
 
 - **Krea 2 Raw** is the undistilled model of Krea 2 adjacent to Turbo. It
-  shares the encoder and the VAE of Turbo. It uses 52 steps at CFG 3.5 (the
+  shares the encoder and the VAE of Turbo. It uses 52 steps at CFG 4.5 (the
   own figures of Krea) with a negative prompt, against the 8 steps at CFG 1
   of Turbo. Thus an image takes some times as long.
+  - Krea's guidance of 3.5 is CFG 4.5 in ComfyUI and sd.cpp, because its
+    code adds the guidance to the prompt's own prediction.
+  - Its shift follows the size, as Krea's code has it: 0.5 at 256×256, 0.91
+    at 1024×1024 and 1.15 at 1280×1280 (`shift` and `minShift` in the
+    starter). sd.cpp takes one shift, thus it uses 0.91 at every size.
 - **Krea 2 Turbo Uncensored** (ComfyUI hosts only) is the community
   workflow that the operator selected. It has the diffusion model of Turbo
   with an abliterated Qwen3-VL 4B encoder from Civitai (a model without the
@@ -1052,8 +1067,9 @@ come below the licence of H3.
 Civitai (its fp8-scaled file, approximately 14.1 GB), with the same
 abliterated encoder and the VAE of Krea 2. Two starters share its files:
 
-- the quality starter: 16 steps at CFG 1.5 and a 4-step second pass at
-  denoise 0.2 on the `res_2s` of RES4LYF, 1280×1280, ComfyUI hosts only
+- the quality starter: 12 steps at CFG 1.5 (its maker's Best) and a 4-step
+  second pass at denoise 0.2 on the `res_2s` of RES4LYF, 1280×1280,
+  ComfyUI hosts only
 - a fast starter: 8 steps at CFG 1, 1024×1024
 
 They have the tags `quality` and `fast` for the create tiers of Lyrica. The
@@ -1066,7 +1082,7 @@ are Civitai fine-tunes of Krea 2.
 
 - Each has a quality starter (1280×1280, a 0.2 second pass; ComfyUI only)
   and a fast starter (1024×1024; the W8A8 file of Kroma is ComfyUI only).
-- They use the steps of their makers (8, 6 with the beta scheduler, 12) and
+- They use the steps of their makers (8, 6 with the beta scheduler, 8) and
   CFG 1, on the own encoder and VAE of Krea 2.
 
 **Licences.** The weights of Krea 2 (Turbo and Raw) have the Krea 2
@@ -1101,9 +1117,9 @@ a maximum of three references (`flux3-klein` template, ComfyUI only).
 
 - **RealVisXL V5.0** is a photoreal fine-tune of SDXL. Its fp16 file is
   approximately 6.9 GB, on Hugging Face with CreativeML Open RAIL++-M, the
-  own licence of SDXL. It uses the negative prompt of its card, 30 steps of
-  dpmpp_2m karras and CFG 5. It is better than base SDXL at photos and runs
-  on the two backends.
+  own licence of SDXL. It uses the negative prompt and the 50 steps of
+  dpmpp_2m karras of its card, and CFG 5. It is better than base SDXL at
+  photos and runs on the two backends.
 - **Juggernaut XL v9** (approximately 7.1 GB, CreativeML Open RAIL-M) is
   the other, glossier photoreal SDXL. Its makers ask for a licence before
   it is served behind a paid API. It uses the 35 steps of dpmpp_2m karras

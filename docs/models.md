@@ -2015,7 +2015,10 @@ sent with a chat request.
   yours). A value that is absent is the default of the server.
 - **`defaults`:** the sampling that the model reports as its own. For a
   host model this is from its file: `general.sampling.*` in a GGUF, or
-  generation_config.json adjacent to safetensors. For OpenRouter it is
+  generation_config.json adjacent to safetensors. For a model from a text
+  starter that names its sampling it is the starter's, with thinking on. The
+  host uses the starter's other set for a request with thinking off
+  (host/API.md). For OpenRouter it is
   `default_parameters`. The server of the model uses these where nothing is
   set.
 - **The context window with its source.** The sources, in sequence, are:

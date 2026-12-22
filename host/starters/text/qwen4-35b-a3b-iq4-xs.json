@@ -6,7 +6,15 @@
   "kind": "chat",
   "server": "llamacpp",
   "needsGiB": 23,
-  "notes": "UD-IQ4_XS: 4-bit for a 24 GB GPU, its first part 1.1 GB bigger than Q3's, with the same MTP layers (nextn_predict_layers 1) and table. One RTX 3090 runs it on llama.cpp (github.com/sayomiyori/qwen4-35b-a3b-lab).",
+  "sampling": {
+    "temperature": 1.0,
+    "topP": 0.95,
+    "topK": 20,
+    "minP": 0,
+    "presencePenalty": 0,
+    "thinkingOff": { "temperature": 0.7, "topP": 0.8, "topK": 20, "minP": 0, "presencePenalty": 1.5 }
+  },
+  "notes": "UD-IQ4_XS: 4-bit for a 24 GB GPU, its first part 1.1 GB bigger than Q3's, with the same MTP layers (nextn_predict_layers 1) and table. One RTX 3090 runs it on llama.cpp (github.com/sayomiyori/qwen4-35b-a3b-lab). Sampling: Qwen's card, https://huggingface.co/Qwen/Qwen4-35B-A3B/blob/c93e56b88723044caa5fb44d752795e41f7a0cc8/README.md, thinking and non-thinking modes.",
   "repo": "unsloth/Qwen4-35B-A3B-GGUF",
   "revision": "85a51187d937d87d799be9a10fa30732ee31432c",
   "files": [

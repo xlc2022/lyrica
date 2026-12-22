@@ -5,13 +5,14 @@ import http, { type IncomingMessage, type ServerResponse } from "node:http";
 import type { RecordEntry } from "./downloads.ts";
 import { HostError, invalid, notFound, onlyFields, readJson, refused, sendJson } from "./http.ts";
 import { Scrubber } from "./api-access.ts";
-import { projectorFiles, scanTextModels, type Adapter, type TextModel } from "./library.ts";
+import { projectorFiles, scanTextModels, type Adapter, type Sampling, type TextModel } from "./library.ts";
 import type { Logger } from "./log.ts";
 import { SERVER_NAMES, SERVERS, concurrentOf, contextOf, maxContextOf, serverOf, tableBytes, hasMayaMtp, hasVision, usesVision, validate, type Server } from "./placement.ts";
 import { PRIORITIES, type Priority, type Scheduler } from "./scheduler.ts";
 import { Jobs } from "./jobs.ts";
 import { IMAGE_BASE64, inputImage } from "./images.ts";
 import { KOHARU_ID } from "./koharu.ts";
+import { withStarterSampling } from "./text-starters.ts";
 
 /** How long an API access request waits for one of its slots, as long as a chat request waits for the GPU. */
 const CHAT_WAIT_MS = 120_000;
@@ -107,6 +108,27 @@ export function withEffort<B extends { reasoning_effort?: unknown; chat_template
   return { ...rest, chat_template_kwargs: { ...kwargs, ...set } } as B;
 }
 
+const SAMPLING_FIELDS: Record<keyof Sampling, string> = {
+  temperature: "temperature", topP: "top_p", topK: "top_k", minP: "min_p", repeatPenalty: "repetition_penalty", presencePenalty: "presence_penalty",
+};
+
+/**
+ * A chat request to a starter's model gets the starter's published sampling for each setting it leaves out, which the
+ * server would otherwise fill with its own default (llama.cpp's min-p is 0.05). Call it after withEffort: a request
+ * that turns thinking off, by the template's switch or an effort of none, gets the values for that. Answers the body
+ * unchanged (the same object) when there is nothing to add.
+ */
+export function withSampling<B extends { reasoning_effort?: unknown; chat_template_kwargs?: unknown }>(body: B, model: TextModel): B {
+  const s = model.starterSampling;
+  if (!s) return body;
+  const { thinkingOff, ...on } = s;
+  const off = (body.chat_template_kwargs as { enable_thinking?: unknown } | null | undefined)?.enable_thinking === false || body.reasoning_effort === "none";
+  const add = Object.entries((off && thinkingOff) || on)
+    .map(([k, v]) => [SAMPLING_FIELDS[k as keyof Sampling], v] as const)
+    .filter(([field]) => (body as Record<string, unknown>)[field] == null);
+  return add.length ? { ...body, ...Object.fromEntries(add) } : body;
+}
+
 /**
  * The body without Maya's `strata_resume`: with it, Maya's server writes the answer to disk so its own web page can
  * reconnect to it (serve/server.py's StreamJob). Nothing of a conversation reaches the host's disk.
@@ -153,7 +175,7 @@ export class Runtime {
   scan(): { models: number; parts: number; proposals: number } {
     const adapters: Adapter[] = [];
     const text = this.folders.scan((dir) => scanTextModels(dir, adapters, (id) => this.folders.resolve(id)), (m) => m.id);
-    this.models = text.items.map((m) => this.scheduler.withEngine(m)).filter((m) => this.scheduler.serves(m));
+    this.models = text.items.map((m) => this.scheduler.withEngine(withStarterSampling(m))).filter((m) => this.scheduler.serves(m));
     const seen = new Set<string>();
     this.adapters = adapters.filter((a) => !seen.has(a.path) && seen.add(a.path)).sort((a, b) => a.path.localeCompare(b.path));
     const projectors = this.folders.scan((dir) => projectorFiles(dir), (p) => p.path);
@@ -560,7 +582,7 @@ export class Runtime {
     }
     // A raw prompt is a reranker's alone: a chat model is only ever sent messages.
     const model = this.modelFor(body.model, path === "/v1/embeddings" ? "embedding" : path === "/v1/completions" ? "rerank" : "chat");
-    const mapped = withoutResume(withEffort(body, model), model);
+    const mapped = withoutResume(withSampling(withEffort(body, model), model), model);
     if (mapped !== body) raw = Buffer.from(JSON.stringify(mapped));
     if (body.loras !== undefined) raw = Buffer.from(JSON.stringify(withLoras(JSON.parse(raw.toString("utf8")), model)));
     const started = Date.now();
@@ -702,7 +724,7 @@ export class Runtime {
     } catch {
       throw invalid("The body isn't valid JSON.");
     }
-    const body = withEffort(rebuild(parsed), model);
+    const body = withSampling(withEffort(rebuild(parsed), model), model);
     if (this.apiRunning >= this.apiSlots(model)) {
       const ok = await new Promise<boolean>((resolve) => {
         const go = () => { clearTimeout(timer); resolve(true); };

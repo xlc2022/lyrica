@@ -40,6 +40,7 @@ describe("starter files", () => {
     expect(loadTextStarterFiles(folderWith("sam.json", text), [])[0]).toMatchObject({ id: "sam", companions: [] });
     expect(() => loadTextStarterFiles(folderWith("sam.json", { ...text, files: [{ path: "../one.gguf", size: 1 }] }), [])).toThrow(/sam\.json, files\[0\]: "path"/);
     expect(() => loadTextStarterFiles(folderWith("sam.json", { ...text, companions: ["glm-5.3-maya"] }), [])).toThrow(/no companion "glm-5\.3-maya"/);
+    expect(() => loadTextStarterFiles(folderWith("sam.json", { ...text, sampling: { temperature: 1, thinkingOff: { min_p: 0 } } }), [])).toThrow(/sam\.json, sampling\.thinkingOff: unknown field "min_p"/);
     const dir = folderWith("sam.json", text);
     writeFileSync(join(dir, "order"), "[]");
     expect(() => loadTextStarterFiles(dir, [], join(dir, "order"))).toThrow(/add "sam" where/);

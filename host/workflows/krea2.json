@@ -63,6 +63,7 @@
     },
     "shift": {
       "class_type": "ModelSamplingFlux",
+      "_unless": "minShift",
       "inputs": {
         "model": {
           "$pick": [
@@ -79,14 +80,41 @@
         "height": 1024
       }
     },
+    "shift_by_size": {
+      "class_type": "ModelSamplingFlux",
+      "_if": "minShift",
+      "inputs": {
+        "model": {
+          "$pick": [
+            [
+              "enhance",
+              0
+            ],
+            "$model"
+          ]
+        },
+        "max_shift": "$shift",
+        "base_shift": "$minShift",
+        "width": "$width",
+        "height": "$height"
+      }
+    },
     "sample": {
       "class_type": "KSampler",
       "_unless": "eta",
       "inputs": {
-        "model": [
-          "shift",
-          0
-        ],
+        "model": {
+          "$pick": [
+            [
+              "shift_by_size",
+              0
+            ],
+            [
+              "shift",
+              0
+            ]
+          ]
+        },
         "seed": "$seed",
         "steps": "$steps",
         "cfg": "$cfg",
@@ -111,10 +139,18 @@
       "class_type": "ClownsharKSampler_Beta",
       "_if": "eta",
       "inputs": {
-        "model": [
-          "shift",
-          0
-        ],
+        "model": {
+          "$pick": [
+            [
+              "shift_by_size",
+              0
+            ],
+            [
+              "shift",
+              0
+            ]
+          ]
+        },
         "positive": [
           "pos",
           0
@@ -143,10 +179,18 @@
       "class_type": "ClownsharKSampler_Beta",
       "_if": "refine",
       "inputs": {
-        "model": [
-          "shift",
-          0
-        ],
+        "model": {
+          "$pick": [
+            [
+              "shift_by_size",
+              0
+            ],
+            [
+              "shift",
+              0
+            ]
+          ]
+        },
         "positive": [
           "pos",
           0

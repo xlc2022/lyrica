@@ -93,6 +93,9 @@ user's default for this copy (initially true). Other models receive no
   `efforts` becomes `chat_template_kwargs.reasoning_effort`, in the
   template's own word for that level, and `none` for one whose `reasoning`
   also has `off` (Qwen 4) becomes `chat_template_kwargs.enable_thinking: false`,
+  a model from a text starter with `sampling` gets each of its values that the
+  request leaves out (its `thinkingOff` ones when the request turns thinking
+  off with `enable_thinking: false` or an effort of `none`),
   and `loras` (`[{ "file", "strength" }]`, strength 0 to 2) for a model that
   loads LoRAs becomes llama.cpp's `lora` (`[{ "id", "scale" }]`) for every
   adapter it loads: one left out keeps the model's strength, and a file it
@@ -448,7 +451,9 @@ Used by Lyrica Local (`GET /host/v1/models`).
     folder's `generation_config.json` (`temperature`, `top_p`, `top_k`,
     `min_p`, `repetition_penalty`). Only the values present; `null` when
     there are none. Lyrica shows them as the model's own and sends none of
-    them.
+    them. A model from a text starter with `sampling` (host/README.md,
+    "Starter files") has the starter's here, `presencePenalty` too: its
+    values with thinking on. The host adds them to a chat request itself.
   - A GGUF's companions are never models of their own: a vision projector
     (`mmproj` in its name) and an MTP draft (`mtp-…`, or anything in an
     `MTP` folder). A model finds them beside it or in its repository's
@@ -1220,7 +1225,9 @@ as `{ "parts": [...] }`, each entry like this:
   diffusion model, encoders and VAE), `z-image`, `krea2` (create; with
   recipe defaults for the Krea2T-Enhancer, RES4LYF's sampler and a second
   pass, below; `shift` is Flux's, set through `ModelSamplingFlux` and
-  sd.cpp's flow shift alike, and defaults to the model's own 1.15),
+  sd.cpp's flow shift alike, and defaults to Turbo's own 1.15; a recipe with
+  `minShift`, Krea 2 Raw's, has `shift` at 1024×1024 and `minShift` at 256×256,
+  on a line between and beyond them by the image's size, on ComfyUI only),
   `qwen-image-2.1` (create and edit from one recipe, with
   the Turbo's 8-step `sigmas` from the recipe's defaults, or, for a recipe
   without them such as the base model, its `steps` on its `scheduler`; an
