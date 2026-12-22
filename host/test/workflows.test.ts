@@ -7,7 +7,7 @@ import { Comfy, ComfyGpus } from "../src/comfy.ts";
 import { Images } from "../src/images.ts";
 import type { Part } from "../src/parts.ts";
 import { place } from "../src/recipe-copy.ts";
-import { RecipeBook } from "../src/recipes.ts";
+import { present, RecipeBook } from "../src/recipes.ts";
 import { loadStarters } from "../src/starters.ts";
 import { Runtime } from "../src/runtime.ts";
 import { Scheduler } from "../src/scheduler.ts";
@@ -302,6 +302,24 @@ describe("the workflow API", () => {
     expect(outside.status).toBe(400);
     const made = (await to.api("/host/v1/recipes/import", { body: bundle })).body;
     expect(made.recipe).toMatchObject({ template: sdxl.template, state: "confirmed", ready: false, parts: [{ role: "checkpoint", file: "lyrica/upload/sdxl-base.safetensors" }] });
+  });
+
+  it("keeps an older Qwen encoder binding through a starter reset and a copy to another host", async () => {
+    const from = await stack();
+    const r = from.book.fromStarter(STARTERS.find((st) => st.id === "qwen-image-2.1-turbo")!, () => null).recipe;
+    const workflow = structuredClone(from.templates.get(r.template)!.workflow);
+    workflow.encode!.inputs.resolution = "$resolution";
+    r.defaults.resolution = 1024;
+    const saved = await from.api(`/host/v1/recipes/${r.id}/workflow`, { method: "PUT", body: { workflow } });
+    expect(saved.body.problems).toEqual([]);
+    const bundle = (await from.api(`/host/v1/recipes/${r.id}/export`)).body;
+    const to = await stack({ files: {} });
+    const copied = await to.api("/host/v1/recipes/import", { body: { ...bundle, check: true } });
+    expect(copied.body.problems).toEqual([]);
+    from.book.patch(r.id, { op: "starterDefaults" }, []);
+    const parts = present(r, new Set(r.parts.map((p) => p.file!)));
+    const graph = fill(from.templates.get(r.template)!, parts, [], { ...r.defaults, prompt: "waves", negativePrompt: "", count: 1, seed: 1 });
+    expect(graph.encode!.inputs.resolution).toBe(1024);
   });
 
   it("keeps the unmasked edit limit when copying a Qwen recipe between hosts", async () => {

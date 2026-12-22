@@ -259,7 +259,7 @@ export function servedContext(model: TextModel, s: ModelSettings): number {
  * Requests a chat model serves at once, sharing one cache of its context:
  * its setting (llama.cpp's parallel, vLLM's maxSeqs), else by its context:
  * 1 below 200k, 2 from 200k, 4 from 500k, the host's own default when unset.
- * Mistral 5 Nano on Maya takes 1 unless set: its engine turns MTP off for more.
+ * Mistral 5 Nano on Maya defaults to 1 when drafting, since more slots disable MTP.
  * Lyrica sends no more at once than this reports. Null for other models.
  */
 export function concurrentOf(model: TextModel, s: ModelSettings): number | null {

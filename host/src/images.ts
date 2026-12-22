@@ -812,9 +812,11 @@ export class Images {
     // may also fill a blank of its template no request sets (P-H3-Image's sigmas and editMegapixels): a copy keeps those.
     const blanks = base ? JSON.stringify(base.workflow) : "";
     for (const [k, v] of Object.entries(b.recipe.defaults)) {
-      // Qwen-Image 2.1 recipes from before `editMegapixels` carry their old edit size, which no template takes now.
-      if (k === "resolution" && b.recipe.template === "qwen-image-2.1") delete b.recipe.defaults[k];
-      else if (DEFAULT_KEYS.includes(k) || (k === "editMegapixels" && base && hasEditLimit(base))) checkDefault(k, v, base?.maxSide);
+      // Only old custom Qwen copies still use the encoder's resolution.
+      if (k === "resolution" && baseName === "qwen-image-2.1") {
+        if (!w) delete b.recipe.defaults[k];
+        else if (typeof v !== "number" || !Number.isInteger(v) || v < 0 || v > MAX_RESOLUTION) throw invalid("Invalid encoder resolution.");
+      } else if (DEFAULT_KEYS.includes(k) || (k === "editMegapixels" && base && hasEditLimit(base))) checkDefault(k, v, base?.maxSide);
       else if (!blanks.includes(`"$${k}"`)) throw invalid(`Unknown default: ${k}.`);
       else if (!(typeof v === "number" && Number.isFinite(v)) && !(typeof v === "string" && v.length <= 4096)) throw invalid(`${k} must be a number or text.`);
     }

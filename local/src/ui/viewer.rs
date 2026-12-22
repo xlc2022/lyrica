@@ -20,9 +20,21 @@ use crate::theme;
 /// their estimated decoded CPU+VRAM sizes: at most `KEEP` bytes and
 /// `KEEP_COUNT` entries past the ones on screen (`tidy`), so scrolling
 /// hundreds of compressed 4K pictures doesn't exhaust RAM or VRAM.
-static INCLUDED: Mutex<VecDeque<Held>> = Mutex::new(VecDeque::new());
+static INCLUDED: Mutex<Pictures> = Mutex::new(Pictures { held: VecDeque::new(), reading: false });
+
+struct Pictures {
+    held: VecDeque<Held>,
+    reading: bool,
+}
+
+struct ReadPicture {
+    ctx: egui::Context,
+    store: std::sync::Weak<Store>,
+    blob: String,
+}
 
 struct Held {
+    pending: Option<ReadPicture>,
     uri: String,
     /// Not known while the picture is read from the store.
     bytes: Option<usize>,
@@ -47,7 +59,7 @@ const TEXT_LIMIT: u64 = 512 * 1024;
 
 /// Forgets every decrypted picture (on Lock).
 pub fn forget(ctx: &egui::Context) {
-    INCLUDED.lock().unwrap_or_else(|p| p.into_inner()).clear();
+    INCLUDED.lock().unwrap_or_else(|p| p.into_inner()).held.clear();
     *SIZES.lock().unwrap_or_else(|p| p.into_inner()) = None;
     ctx.forget_all_images();
 }
@@ -179,8 +191,8 @@ impl BytesLoader for Sealed {
     }
 
     fn load(&self, _: &egui::Context, uri: &str) -> BytesLoadResult {
-        let held = INCLUDED.lock().unwrap_or_else(|p| p.into_inner());
-        if held.iter().any(|h| h.uri == uri && h.bytes.is_none()) {
+        let pictures = INCLUDED.lock().unwrap_or_else(|p| p.into_inner());
+        if pictures.held.iter().any(|h| h.uri == uri && h.bytes.is_none()) {
             return Ok(BytesPoll::Pending { size: None });
         }
         Err(LoadError::NotSupported)
@@ -205,7 +217,7 @@ fn decoded_bytes(bytes: &[u8]) -> usize {
     bytes.len().saturating_mul(8)
 }
 
-/// A store picture as an egui image, decrypted once on a thread of its own
+/// A store picture as an egui image, decrypted once by the picture reader
 /// (a slow disk doesn't hold the window) and kept in memory under its
 /// blob's id (a changed file gets a new one) until newer pictures push it
 /// out; none if it can't be read.
@@ -214,7 +226,8 @@ pub fn image(ui: &Ui, store: &Arc<Store>, path: &str) -> Option<egui::Image<'sta
     let ext = path.rsplit_once('.').map(|(_, e)| e.to_ascii_lowercase()).unwrap_or_default();
     let uri = format!("bytes://store/{blob}.{ext}");
     let pass = ui.ctx().cumulative_pass_nr();
-    let mut held = INCLUDED.lock().unwrap_or_else(|p| p.into_inner());
+    let mut pictures = INCLUDED.lock().unwrap_or_else(|p| p.into_inner());
+    let held = &mut pictures.held;
     if let Some(at) = held.iter().position(|h| h.uri == uri) {
         let mut h = held.remove(at).expect("found");
         h.pass = pass;
@@ -224,58 +237,74 @@ pub fn image(ui: &Ui, store: &Arc<Store>, path: &str) -> Option<egui::Image<'sta
             return None;
         }
     } else {
-        held.push_back(Held { uri: uri.clone(), bytes: None, failed: false, pass });
-        let (ctx, store, uri) = (ui.ctx().clone(), store.clone(), uri.clone());
-        std::thread::spawn(move || read_picture(&ctx, &store, &blob, uri));
+        let pending = Some(ReadPicture { ctx: ui.ctx().clone(), store: Arc::downgrade(store), blob });
+        held.push_back(Held { uri: uri.clone(), bytes: None, failed: false, pass, pending });
+        if !pictures.reading {
+            pictures.reading = true;
+            std::thread::spawn(read_pictures);
+        }
     }
     Some(egui::Image::new(uri))
 }
 
-/// Reads a picture for `image`, one at a time, unless it was forgotten
-/// (scrolled away, or Lock) before its turn or while it was read.
-fn read_picture(ctx: &egui::Context, store: &Store, blob: &str, uri: String) {
-    static ONE: Mutex<()> = Mutex::new(());
-    let _one = ONE.lock().unwrap_or_else(|p| p.into_inner());
-    let held = || INCLUDED.lock().unwrap_or_else(|p| p.into_inner());
-    if !held().iter().any(|h| h.uri == uri) {
-        return;
-    }
-    let plain = store.vault.read_blob(blob);
-    let mut held = held();
-    let Some(h) = held.iter_mut().find(|h| h.uri == uri) else { return };
-    match plain {
-        Ok(plain) => {
-            h.bytes = Some(decoded_bytes(&plain));
-            ctx.include_bytes(uri, plain.to_vec());
+/// The cache is the queue. Eviction and Lock discard waiting reads. The reader exits when idle,
+/// under the same lock as enqueue, so no request can be stranded on the last pass.
+fn read_pictures() {
+    loop {
+        let (uri, job) = {
+            let mut pictures = INCLUDED.lock().unwrap_or_else(|p| p.into_inner());
+            let Some(next) = pictures.held.iter_mut().rev().find_map(|h| h.pending.take().map(|job| (h.uri.clone(), job))) else {
+                pictures.reading = false;
+                return;
+            };
+            next
+        };
+        let Some(store) = job.store.upgrade() else { continue };
+        if store.is_closed() {
+            continue;
         }
-        Err(_) => (h.bytes, h.failed) = (Some(0), true),
+        let plain = store.vault.read_blob(&job.blob).map(|b| (decoded_bytes(&b), Arc::<[u8]>::from(&b[..])));
+        let mut pictures = INCLUDED.lock().unwrap_or_else(|p| p.into_inner());
+        let Some(h) = pictures.held.iter_mut().find(|h| h.uri == uri && h.pending.is_none()) else { continue };
+        if store.is_closed() {
+            continue;
+        }
+        match plain {
+            Ok((size, bytes)) => {
+                h.bytes = Some(size);
+                job.ctx.include_bytes(uri, bytes);
+            }
+            Err(_) => (h.bytes, h.failed) = (Some(0), true),
+        }
+        job.ctx.request_repaint();
     }
-    ctx.request_repaint();
 }
 
 /// Forgets the pictures past the cap, at the end of every window pass:
 /// what the pass drew is known by then, and pictures scrolled or switched
 /// away from go even when no other picture is drawn.
 pub fn tidy(ctx: &egui::Context) {
-    let mut held = INCLUDED.lock().unwrap_or_else(|p| p.into_inner());
-    for gone in evicted(&mut held, KEEP, KEEP_COUNT, ctx.cumulative_pass_nr()) {
+    let mut pictures = INCLUDED.lock().unwrap_or_else(|p| p.into_inner());
+    for gone in evicted(&mut pictures.held, KEEP, KEEP_COUNT, ctx.cumulative_pass_nr()) {
         ctx.forget_image(&gone);
     }
 }
 
 /// A store picture's pixel size, upright, from its header alone.
 fn picture_size(store: &Store, path: &str) -> Option<egui::Vec2> {
-    let blob = store.state().files.get(path)?.blob.clone();
+    let size = |[w, h]: [u32; 2]| vec2(w as f32, h as f32);
+    let blob = {
+        let state = store.state();
+        let entry = state.files.get(path)?;
+        if let Some(pixels) = entry.pixels {
+            return Some(size(pixels));
+        }
+        entry.blob.clone()
+    };
     let mut sizes = SIZES.lock().unwrap_or_else(|p| p.into_inner());
     *sizes.get_or_insert_default().entry(blob).or_insert_with(|| {
-        use image::ImageDecoder;
         let file = std::io::BufReader::new(super::media::StoreReader::open(store, path).ok()?);
-        let mut decoder = image::ImageReader::new(file).with_guessed_format().ok()?.into_decoder().ok()?;
-        let (w, h) = decoder.dimensions();
-        // Turned a quarter, as egui draws it.
-        use image::metadata::Orientation::{Rotate90, Rotate90FlipH, Rotate270, Rotate270FlipH};
-        let turned = matches!(decoder.orientation().ok()?, Rotate90 | Rotate90FlipH | Rotate270 | Rotate270FlipH);
-        Some(if turned { vec2(h as f32, w as f32) } else { vec2(w as f32, h as f32) })
+        crate::state::picture_dimensions(file).map(size)
     })
 }
 
@@ -807,7 +836,7 @@ mod cache_tests {
     }
 
     fn held(list: &[(&str, usize, u64)]) -> VecDeque<Held> {
-        list.iter().map(|&(uri, bytes, pass)| Held { uri: uri.into(), bytes: Some(bytes), failed: false, pass }).collect()
+        list.iter().map(|&(uri, bytes, pass)| Held { pending: None, uri: uri.into(), bytes: Some(bytes), failed: false, pass }).collect()
     }
 
     #[test]
@@ -854,6 +883,7 @@ mod cache_tests {
         image::RgbaImage::new(400, 800).write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png).unwrap();
         for p in &paths {
             store.write_file(p, &png).unwrap();
+            assert_eq!(store.state().files[p].pixels, Some([400, 800]));
         }
         let ctx = egui::Context::default();
         egui_extras::install_image_loaders(&ctx);
@@ -871,8 +901,8 @@ mod cache_tests {
         });
         out.textures_delta.clear();
         assert!(heights.iter().all(|h| (200.0..220.0).contains(h)), "{heights:?}");
-        let held = INCLUDED.lock().unwrap();
-        let shown = |p: &String| held.iter().any(|h| h.uri.contains(&store.state().files[p].blob));
+        let pictures = INCLUDED.lock().unwrap();
+        let shown = |p: &String| pictures.held.iter().any(|h| h.uri.contains(&store.state().files[p].blob));
         assert!(shown(&paths[0]) && paths.iter().filter(|p| shown(p)).count() <= 3);
     }
 }

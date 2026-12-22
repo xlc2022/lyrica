@@ -2990,15 +2990,26 @@ export class PoolStore extends PoolReader {
    * was a project are left out, as are sleep's threads, which recall never shows. `seen` and `row` are the index's text and row as read, for putVectors to check
    * the item hasn't changed meanwhile.
    */
-  unembedded(model: string, limit: number, excludeThreads: string[] = []): { id: string; kind: Kind; text: string; seen: string; row: number }[] {
-    // What waits is read by `search_rows`' model index (none yet, or another model's), not by reading every row. Three
-    // ranges, as SQLite takes `!=` on an index only spelt so. json_each has an `id` column of its own, so the index's is named.
-    const rows = this.db.prepare(`SELECT m.id, m.kind, m.row FROM search_rows m WHERE (m.model IS NULL OR m.model < @model OR m.model > @model)
-      AND NOT EXISTS (SELECT 1 FROM json_each(@threads) t WHERE m.id LIKE 'e:' || t.value || '#%')
-      AND NOT (m.kind = 'line' AND EXISTS (SELECT 1 FROM citations c, json_each(@threads) t WHERE c.src = m.id AND (c.dst LIKE 'e:' || t.value || '#%' OR c.dst = 't:' || t.value)))
-      AND NOT (m.kind = 'line' AND EXISTS (SELECT 1 FROM lines l JOIN pages p ON p.slug = l.page, json_each(@threads) t WHERE l.id = m.id
-        AND (p.project = t.value OR EXISTS (SELECT 1 FROM citations c WHERE c.src = 'p:' || p.slug AND c.dst = 't:' || t.value)))) LIMIT @limit`)
-      .all({ model, threads: JSON.stringify(excludeThreads), limit }) as { id: string; kind: Indexed; row: number }[];
+  unembedded(model: string, limit: number, excludeThreads: string[] = [], ids?: string[]): { id: string; kind: Kind; text: string; seen: string; row: number }[] {
+    // Build the excluded sets once. A cloud index can pass the same local-only rows on every batch.
+    // Entry ids are e:<thread>#<n>. Pages kept after deleting a project cite t:<thread>.
+    const blocked = excludeThreads.length ? `WITH excluded(id) AS MATERIALIZED (SELECT value FROM json_each(@threads)),
+      excluded_pages(slug) AS (
+        SELECT slug FROM pages WHERE project IN excluded
+        UNION ALL SELECT substr(src, 3) FROM citations WHERE src GLOB 'p:*' AND dst IN (SELECT 't:' || id FROM excluded)
+      )` : "";
+    const filter = excludeThreads.length ? `
+      AND NOT (m.kind = 'entry' AND substr(m.id, 3, instr(m.id, '#') - 3) IN excluded)
+      AND NOT (m.kind = 'line' AND (
+        EXISTS (SELECT 1 FROM citations c WHERE c.src = m.id AND
+          ((c.dst GLOB 'e:*' AND substr(c.dst, 3, instr(c.dst, '#') - 3) IN excluded)
+          OR (c.dst GLOB 't:*' AND substr(c.dst, 3) IN excluded)))
+        OR EXISTS (SELECT 1 FROM lines l WHERE l.id = m.id AND l.page IN excluded_pages)))` : "";
+    // Three ranges use the model index. A retry checks just the original ids, even if the queue moved.
+    const rows = this.db.prepare(`${blocked} SELECT m.id, m.kind, m.row FROM search_rows m
+      WHERE (m.model IS NULL OR m.model < @model OR m.model > @model)
+      ${ids ? "AND m.id IN (SELECT value FROM json_each(@ids))" : ""}${filter} LIMIT @limit`)
+      .all({ model, limit, ...(excludeThreads.length ? { threads: JSON.stringify(excludeThreads) } : {}), ...(ids ? { ids: JSON.stringify(ids) } : {}) }) as { id: string; kind: Indexed; row: number }[];
     return rows.map((r) => {
       const seen = (this.db.prepare(`SELECT text FROM ${FTS[r.kind]} WHERE rowid = ?`).get(r.row) as { text: string }).text;
       if (r.kind !== "entry") return { id: r.id, kind: r.kind, text: seen.slice(0, EMBED_CHARS), seen, row: r.row };

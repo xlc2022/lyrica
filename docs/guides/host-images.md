@@ -74,7 +74,8 @@ workflow of that model.
 
 - Save keeps your version for that model only. The other models on the same
   template and future updates do not change.
-- **Reset to template…** puts the model back on the shipped workflow.
+- **Reset to template…** deletes the custom revisions and puts the model
+  back on the shipped workflow.
 - **Save as new workflow…** makes a second model on a copy of the workflow.
   The first model stays as it is.
 
@@ -274,8 +275,13 @@ in its ⋯ menu, in Image models on the dashboard.
   from the second image on this bed").
 - An edit has approximately 1 MP, in the shape of the image.
 - More steps or a 2 MP edit do not help.
-- A recipe that you changed keeps its old workflow. Select **Reset to
-  starter settings…** to get the current workflow.
+- If you edited the workflow before reference images were supported for
+  creation, the model keeps your version. **Reset to template… deletes
+  the model’s custom revisions.** To keep your edits, open **Edit workflow**
+  and choose **Save as new workflow…** first. Return to the original
+  model and choose **Edit workflow → Reset to template…**. Create an
+  image with a reference to check the result. **Reset to starter settings…**
+  changes generation settings and leaves the workflow in place.
 
 | Starter | Licence | Files | Steps | Time |
 |---|---|---|---|---|

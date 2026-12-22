@@ -240,11 +240,12 @@ too), so a slow file doesn't hold the window; a reader that stops on an
 internal error shows "The viewer stopped on an internal error. Close the file and
 open it again." in place
 of the file. A clip is drawn upright, by the quarter turn in its track's
-header. Pictures in chats, Markdown and the file lists are decrypted
-and decoded only when they come into sight, on threads of their own, one
-read at a time; until then a chat's or
-document's picture takes its space from the size in its header (an SVG has
-none there, so it loads with the page). They are kept for redraw up to
+header. The sealed file index stores each new picture’s upright dimensions
+when available. Older pictures and those with unusually long headers use
+a cached header read. Chats and Markdown reserve space before decoding
+pictures. SVGs load with the page. A single background reader decrypts
+pictures as they come into view, including in file lists. Lock and cache
+eviction drop pending reads. Pictures are kept for redraw up to
 256 MiB of estimated decoded CPU+VRAM memory (at most 64 pictures), the
 least recently drawn going first, checked at the end of every window pass.
 The pictures on screen always stay, even past that. A picture with a side

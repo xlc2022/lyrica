@@ -266,6 +266,8 @@ function loaders(t: Template, parts: FilledPart[], loras: Lora[]) {
 
 /** The ComfyUI prompt for one request. Throws if a value the template needs is missing. */
 export function fill(t: Template, parts: FilledPart[], loras: Lora[], values: Values): Record<string, Node> {
+  // A settings reset removes the old encoder size. Keep the original starter value for saved copies.
+  if (t.custom?.base === "qwen-image-2.1" && values.resolution === undefined) values = { ...values, resolution: 1024 };
   const { nodes, links } = t.loaders === "template" ? { nodes: {}, links: {} as Record<string, Link | null> } : loaders(t, parts, loras);
   // A LoRA part with a trigger word puts it at the start of the prompt (once: a chained clip's prompt has it already).
   for (const spec of t.parts) {

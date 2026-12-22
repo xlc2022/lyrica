@@ -67,50 +67,62 @@ export class Embedder {
    * its machine is marked down; the next pass tries it again.
    */
   async pool(userId: string, pool: Pool): Promise<number> {
-    const ctx = { userId, pool, localOnly: pool === "private" };
     const found = this.o.models.indexModel(userId, pool);
     if (!found) return 0;
     const { model, offeringId, local } = found;
-    const keepOut = local ? [] : this.o.models.localOnlyThreads(userId);
+    const ctx = { userId, pool, localOnly: local || pool === "private" };
+    const keepOut = () => local ? [] : this.o.models.localOnlyThreads(userId);
     const view = this.o.memory.openThreadView(userId, pool);
     try {
       const key = `${userId}/${pool}`;
       if (!this.checked.has(key)) { view.own.requeueLostVectors(); this.checked.add(key); }
-      const pending = view.own.unembedded(model, EMBED_BATCH, keepOut);
+      const pending = view.own.unembedded(model, EMBED_BATCH, keepOut());
       if (!pending.length) return 0;
       const toEmbed = pending.filter((p) => p.text);
-      let vectors: (Float32Array | undefined)[] = [];
+      const vectors = new Map<string, Float32Array | undefined>();
+      // Resolution may wait for a host. Check again at dispatch, including on every fresh request
+      // after a refusal. A stale item stays pending, never marked refused.
+      const stale = new Error("embedding input changed");
+      const send = async (items: typeof pending, retry: boolean) => {
+        const beforeSend = () => {
+          if (!this.o.hasKey(userId)) throw stale;
+          const current = this.o.models.indexModel(userId, pool);
+          if (current?.offeringId !== offeringId || current.model !== model || current.local !== local) throw stale;
+          if (local && !retry) return;
+          const eligible = view.own.unembedded(model, items.length, keepOut(), items.map((p) => p.id));
+          if (items.some((p) => !eligible.some((q) => q.id === p.id && q.row === p.row && q.seen === p.seen && q.text === p.text))) throw stale;
+        };
+        const out = await this.o.models.embed(ctx, items.map((p) => p.text), { only: offeringId, beforeSend });
+        if (out.model !== model) throw new NoModel("the embedding model changed");
+        items.forEach((p, i) => vectors.set(p.id, out.vectors[i]));
+      };
       if (toEmbed.length) {
         try {
-          const out = await this.o.models.embed(ctx, toEmbed.map((p) => p.text), { only: offeringId });
-          // The offering's model ID changed meanwhile: nothing is stored, and the next pass starts with what the list names then.
-          if (out.model !== model) return 0;
-          vectors = out.vectors;
+          await send(toEmbed, false);
         } catch (err) {
-          if (err instanceof NoModel || isUnreachable(err)) return 0;
-          // The model refused the batch (an input it can't take): each item alone, and one it still refuses is marked
-          // refused, so one bad item doesn't hold up the pool and Status counts it (Memory line).
-          vectors = await Promise.all(toEmbed.map(async (p) => {
-            try {
-              const one = await this.o.models.embed(ctx, [p.text], { only: offeringId });
-              // The list moved to another model meanwhile: not a refusal; the next pass starts over with that model.
-              if (one.model !== model) throw new NoModel(`the embedding model is now ${one.model}`);
-              return one.vectors[0];
-            } catch (e) {
-              if (e instanceof NoModel || isUnreachable(e)) throw e;
-              return undefined;
-            }
-          })).catch(() => undefined) ?? [];
-          if (!vectors.length) return 0;
-          this.o.log(`embedding ${pool} memory: ${vectors.filter((v) => !v).length} of ${toEmbed.length} refused by the model, counted in Status`);
+          if (err === stale || err instanceof NoModel || isUnreachable(err)) return 0;
+          // Isolate a bad input without flooding the endpoint with a whole batch of simultaneous calls.
+          for (let i = 0; i < toEmbed.length; i += 4) {
+            const results = await Promise.allSettled(toEmbed.slice(i, i + 4).map(async (p) => {
+              try {
+                await send([p], true);
+              } catch (e) {
+                if (e === stale) return;
+                if (e instanceof NoModel || isUnreachable(e)) throw e;
+                vectors.set(p.id, undefined);
+              }
+            }));
+            if (results.some((r) => r.status === "rejected")) return 0;
+          }
+          const refused = [...vectors.values()].filter((v) => !v).length;
+          if (refused) this.o.log(`embedding ${pool} memory: ${refused} of ${vectors.size} refused by the model, counted in Status`);
         }
       }
-      const rows = pending.map((p) => {
-        const at = toEmbed.indexOf(p);
-        const vec = at >= 0 ? vectors[at] : undefined;
-        // `seen`: an item deleted or rewritten while the model worked is left out, and the next pass embeds what's there now.
-        return { id: p.id, kind: p.kind, vec, ...(at >= 0 && !vec ? { refused: true } : {}), seen: p.seen, row: p.row };
+      const rows = pending.filter((p) => !p.text || vectors.has(p.id)).map((p) => {
+        const vec = vectors.get(p.id);
+        return { id: p.id, kind: p.kind, vec, ...(p.text && !vec ? { refused: true } : {}), seen: p.seen, row: p.row };
       });
+      if (!rows.length) return 0;
       view.own.putVectors(model, rows);
       return rows.length;
     } finally {

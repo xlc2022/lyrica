@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { TEXT_STARTERS, listStarters, starterFiles, starterFolder, type StarterHost } from "../src/text-starters.ts";
+import { TEXT_STARTERS, listStarters, starterFiles, starterFolder, starterGroups, type StarterHost } from "../src/text-starters.ts";
 
 const GiB = 2 ** 30;
 const gpu = (gb: number, servers = ["llamacpp", "vllm", "speech"]) => ({ vram: { total: gb * GiB }, settings: { servers, keepFree: 0, excluded: false } });
@@ -8,17 +8,17 @@ const byId = (list: ReturnType<typeof listStarters>) => new Map(list.map((s) => 
 
 describe("text starters", () => {
   it("lists only what the host's servers run, with one dictation server", () => {
-    const ids = listStarters(host({ servers: ["llamacpp"] }), new Set(), new Set()).map((s) => s.id);
+    const ids = listStarters(host({ servers: ["llamacpp"] }), [], new Set()).map((s) => s.id);
     expect(ids).toContain("qwen3.8-27b");
     expect(ids).not.toContain("kokoro-82m");
     expect(ids).not.toContain("voxtral-mini-4b-realtime");
-    const cmp = listStarters(host({ dictation: "whispercpp" }), new Set(), new Set()).map((s) => s.id);
+    const cmp = listStarters(host({ dictation: "whispercpp" }), [], new Set()).map((s) => s.id);
     expect(cmp).toContain("whisper-large-v3-turbo-cpp");
     expect(cmp).not.toContain("whisper-large-v3-turbo");
   });
 
   it("says where each would run: GPUs, GPUs and system RAM, the CPU, or too big", () => {
-    const one = byId(listStarters(host(), new Set(), new Set()));
+    const one = byId(listStarters(host(), [], new Set()));
     expect(one.get("qwen3.8-27b")!.fits).toBe("gpu");
     expect(one.get("glm-5.3-flash-q3")!.fits).toBe("too_big");
     expect(one.get("qwen4-35b-a3b-iq4-xs")).toMatchObject({ variantOf: "Qwen4 35B-A3B", variant: "IQ4_XS", vision: true, fits: "gpu" });
@@ -26,18 +26,18 @@ describe("text starters", () => {
     expect(one.get("qwen4-35b-a3b-unbound-iq4-xs")).toMatchObject({ variantOf: "Qwen4 35B-A3B Unbound", variant: "IQ4_XS", vision: true, fits: "gpu" });
     expect(one.get("qwen4-35b-a3b-unbound-q4")!.fits).toBe("too_big");
     // llama.cpp splits over both GPUs and can spill into the allowance; the others use one GPU.
-    const two = byId(listStarters(host({ gpus: [gpu(96), gpu(96)], systemRam: { allowance: 64 * GiB } }), new Set(), new Set()));
+    const two = byId(listStarters(host({ gpus: [gpu(96), gpu(96)], systemRam: { allowance: 64 * GiB } }), [], new Set()));
     expect(two.get("glm-5.3-flash-q3")!.fits).toBe("gpu");
     expect(two.get("glm-5.3-flash-q4")!.fits).toBe("ram");
-    const cpu = byId(listStarters(host({ cpuServers: ["speech"] }), new Set(), new Set()));
+    const cpu = byId(listStarters(host({ cpuServers: ["speech"] }), [], new Set()));
     expect(cpu.get("kokoro-82m")!.fits).toBe("cpu");
   });
 
   it("lists the Maya starters only where Maya runs, fitting across the GPUs that allow llama.cpp, then Maya's own RAM", () => {
     // Two 96 GB cards with 96 GB of RAM and a 32 GB allowance, as the two-card Blackwell host.
     const two = { gpus: [gpu(96), gpu(96)], systemRam: { allowance: 32 * GiB }, machine: { memory: 96 * GiB } };
-    expect(listStarters(host(two), new Set(), new Set()).map((s) => s.id)).not.toContain("glm-5.3-maya-xs");
-    const maya = byId(listStarters(host({ ...two, engines: ["maya"] }), new Set(), new Set()));
+    expect(listStarters(host(two), [], new Set()).map((s) => s.id)).not.toContain("glm-5.3-maya-xs");
+    const maya = byId(listStarters(host({ ...two, engines: ["maya"] }), [], new Set()));
     expect(maya.get("glm-5.3-flash-maya-l")).toMatchObject({ variantOf: "GLM 5.3 Flash", engine: "maya", vision: true, fits: "gpu", size: 157_456_704_160 });
     expect(maya.get("glm-5.3-maya-xs")).toMatchObject({ variantOf: "GLM 5.3", server: "llamacpp", engine: "maya", vision: false, fits: "gpu", size: 169_990_292_448 });
     // The allowance alone wouldn't hold IQ2_M's rest; Maya's RAM, the machine's, does.
@@ -46,7 +46,7 @@ describe("text starters", () => {
     const [companion] = TEXT_STARTERS.find((s) => s.id === "glm-5.3-iq2-m")!.companions;
     expect(companion).toMatchObject({ repo: "peasantsmith/GLM-5.3-Maya-GGUF", files: ["refusal-directions/GLM-5.3-refusal-direction.gguf"] });
     expect(TEXT_STARTERS.find((s) => s.id === "glm-5.3-maya-xs")!.companions).toEqual([companion]);
-    const small = byId(listStarters(host({ gpus: [gpu(96), gpu(48)], machine: { memory: 64 * GiB }, engines: ["maya"] }), new Set(), new Set()));
+    const small = byId(listStarters(host({ gpus: [gpu(96), gpu(48)], machine: { memory: 64 * GiB }, engines: ["maya"] }), [], new Set()));
     expect(small.get("glm-5.3-maya-xs")!.fits).toBe("ram");
     expect(small.get("glm-5.3-iq2-m")!.fits).toBe("too_big");
   });
@@ -55,18 +55,18 @@ describe("text starters", () => {
     const id = "deepseek-v4.1-flash-1214-maya-s";
     expect(TEXT_STARTERS.filter((s) => s.name.startsWith("DeepSeek")).map((s) => s.id)).toEqual([id]);
     const two = host({ gpus: [gpu(96), gpu(96)] });
-    expect(byId(listStarters(two, new Set(), new Set())).has(id)).toBe(false);
+    expect(byId(listStarters(two, [], new Set())).has(id)).toBe(false);
     const maya = { ...two, engines: ["maya"] };
     const s = TEXT_STARTERS.find((x) => x.id === id)!;
-    expect(starterFolder(s, "SSD", undefined)).toBe("SSD");
-    expect(starterFolder(s, undefined, "Main")).toBe("Main");
-    expect(() => starterFolder(s, "SSD", "Main")).toThrow(/SSD/);
+    expect(starterFolder(s, "SSD", undefined, () => undefined)).toBe("SSD");
+    expect(starterFolder(s, undefined, "Main", () => undefined)).toBe("Main");
+    expect(() => starterFolder(s, "SSD", "Main", () => undefined)).toThrow(/SSD/);
     const paths = [1, 2, 3, 4, 5, 6].map((i) => `Maya-S/DeepSeek-V4.1-Flash-1214-Maya-S-IQ2_XXS-0000${i}-of-00006.gguf`);
     const extras = ["dspark/dspark-xs2.bin", "dspark/dspark-xs2.json", "vision/vision.bin", "vision/vision.json",
       "refusal-directions/DeepSeek-V4.1-Flash-1214-refusal-direction.bin"];
     expect(s.companions).toEqual([{ repo: s.repo, revision: s.revision, files: extras }]);
     expect(starterFiles(s.companions[0]!, { files: extras.map((path) => ({ path })) })).toEqual(extras);
-    const listed = byId(listStarters(maya, new Set(), new Set())).get(id);
+    const listed = byId(listStarters(maya, [], new Set())).get(id);
     expect(listed).toMatchObject({ kind: "chat", server: "llamacpp", engine: "maya", vision: true, fits: "gpu",
       repo: "peasantsmith/DeepSeek-V4.1-Flash-1214-Maya-GGUF", size: 315_822_570_040 });
     expect(s.model).toBe(`lyrica/huggingface/${s.repo}/${paths[0]}`);
@@ -75,16 +75,39 @@ describe("text starters", () => {
     expect(starterFiles(s, { files: files.map((f, i) => ({ ...f, present: i < 3 })) })).toEqual(paths.slice(3));
     expect(() => starterFiles(s, { files: files.map((f) => ({ ...f, allowed: !f.path.endsWith("00002-of-00006.gguf") })) })).toThrow(/00002-of-00006/);
     expect(() => starterFiles(s, { files: files.slice(0, 5) })).toThrow(/00006-of-00006/);
-    expect(byId(listStarters(maya, new Set([s.model]), new Set())).get(id)?.state).toBe("here");
+    expect(byId(listStarters(maya, [{ id: s.model, mmproj: null }], new Set())).get(id)?.state).toBe("here");
   });
 
   it("marks a starter here once its model is in the folder, and downloading while its files are on the way", () => {
     const qwen = TEXT_STARTERS.find((s) => s.id === "qwen3.5-9b")!;
-    const list = byId(listStarters(host(), new Set([qwen.model]), new Set(["lyrica/huggingface/Qwen/Qwen3-Embedding-0.6B-GGUF/Qwen3-Embedding-0.6B-Q8_0.gguf"])));
+    const list = byId(listStarters(host(), [{ id: qwen.model, mmproj: "mmproj.gguf" }], new Set(["lyrica/huggingface/Qwen/Qwen3-Embedding-0.6B-GGUF/Qwen3-Embedding-0.6B-Q8_0.gguf"])));
     expect(list.get("qwen3.5-9b")!.state).toBe("here");
     expect(list.get("qwen3-embedding-0.6b")!.state).toBe("downloading");
     expect(list.get("qwen3.5-4b")!.state).toBe("available");
     expect(list.get("qwen3.5-9b")).toMatchObject({ variantOf: "Qwen3.5", variant: "9B", vision: true });
+  });
+
+  it("offers just the missing Flash projector beside the weights", () => {
+    const s = TEXT_STARTERS.find((x) => x.id === "mistral-5-flash-iq3-xxs")!;
+    const weight = { id: s.model, mmproj: null };
+    const projector = `lyrica/huggingface/${s.repo}/${s.files[1]}`;
+    const state = (mmproj: string | null, paths: string[]) => byId(listStarters(host(), [{ ...weight, mmproj }], new Set(paths))).get(s.id);
+    expect(state(null, [])).toMatchObject({ state: "available", size: 3_394_326_528 });
+    expect(state(null, [projector])?.state).toBe("downloading");
+    expect(state(projector, [])?.state).toBe("here");
+    expect(starterFolder(s, "SSD", undefined, () => undefined)).toBe("SSD");
+    expect(starterFiles(s, { files: s.files.map((path, i) => ({ path, present: i === 0 })) })).toEqual([s.files[1]]);
+  });
+
+  it("downloads Nano together with its companions without claiming the other weights", () => {
+    const s = TEXT_STARTERS.find((x) => x.id === "mistral-5-nano-maya-s")!;
+    expect(starterGroups(s)).toEqual([{ repo: s.repo, revision: s.revision, files: [...s.companions[0]!.files, ...s.files] }]);
+    const shared = `lyrica/huggingface/${s.repo}/${s.companions[0]!.files[0]}`;
+    expect(starterFolder(s, undefined, undefined, (path) => path === shared ? "SSD" : undefined)).toBe("SSD");
+    const paths = new Set([s.model, ...s.companions[0]!.files.map((f) => `lyrica/huggingface/${s.repo}/${f}`)]);
+    const list = byId(listStarters(host({ engines: ["maya"] }), [], paths));
+    expect(list.get(s.id)?.state).toBe("downloading");
+    for (const size of ["m", "l"]) expect(list.get(`mistral-5-nano-maya-${size}`)?.state).toBe("available");
   });
 
   it("downloads the files not here yet, and refuses a starter whose repository lost one", () => {

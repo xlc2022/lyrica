@@ -31,6 +31,8 @@ export interface TextStarter {
   files: string[];
   /** Files from Maya's companions, each from its own pinned repository. */
   companions: { repo: string; revision: string; files: string[] }[];
+  /** Bytes still needed if llama.cpp has the weights alone. */
+  projectorSize?: number;
   /** Bytes to download, its companions' included. */
   size: number;
   /** GPU memory it wants loaded, in bytes. */
@@ -49,6 +51,7 @@ export function textStarters(dir: string, order?: string): TextStarter[] {
     model: `lyrica/huggingface/${s.repo}${s.server === "llamacpp" || s.server === "whispercpp" ? `/${s.files[0]!.path}` : ""}`,
     repo: s.repo, revision: s.revision, files: s.files.map((f) => f.path),
     companions: s.companions.map((c) => ({ repo: c.repo, revision: c.revision, files: c.files.map((f) => f.path) })),
+    ...(s.server === "llamacpp" && !s.engine ? { projectorSize: s.files.find((f) => f.path.includes("mmproj"))?.size } : {}),
     size: [...s.files, ...s.companions.flatMap((c) => c.files)].reduce((n, f) => n + f.size, 0),
     needs: Math.round(s.needsGiB * GiB),
     ...(s.sampling ? { sampling: s.sampling } : {}),
@@ -93,7 +96,7 @@ export interface ListedStarter {
   repo: string;
   size: number;
   needs: number;
-  /** `here` once its model is in the folder, `downloading` while any of its files is on the way. */
+  /** `here` once the model and its companions are present. */
   state: "here" | "downloading" | "available";
   /** Where it would run: GPUs, GPUs and the System RAM allowance (llama.cpp only), the CPU, or nowhere here. */
   fits: "gpu" | "ram" | "cpu" | "too_big";
@@ -104,7 +107,7 @@ export interface ListedStarter {
  * llama.cpp splits a model over every GPU that allows it and can keep the rest in the System RAM allowance;
  * the other servers use one GPU.
  */
-export function listStarters(host: StarterHost, models: Set<string>, inFlight: Set<string>): ListedStarter[] {
+export function listStarters(host: StarterHost, models: Pick<TextModel, "id" | "mmproj" | "mayaParts">[], inFlight: Pick<Set<string>, "has">): ListedStarter[] {
   const rooms = (server: StarterServer) => host.gpus
     .filter((g) => !g.settings.excluded && g.settings.servers.includes(server === "whispercpp" ? "speech" : server))
     .map((g) => g.vram.total - g.settings.keepFree);
@@ -116,8 +119,13 @@ export function listStarters(host: StarterHost, models: Set<string>, inFlight: S
     && (s.server === "whispercpp" || host.servers.includes(s.server) || host.cpuServers.includes(s.server));
   return TEXT_STARTERS.filter(serves).map((s) => {
     const prefix = `lyrica/huggingface/${s.repo}/`;
-    const pending = [...inFlight].some((p) => p.startsWith(prefix) || s.companions.some((c) => c.files.some((f) => p === `lyrica/huggingface/${c.repo}/${f}`)));
-    const state = models.has(s.model) ? "here" : pending ? "downloading" : "available";
+    const model = models.find((m) => m.id === s.model);
+    const missingProjector = model && !model.mmproj && s.projectorSize;
+    const complete = model && !missingProjector && (!s.engine || !model.mayaParts || Object.values(model.mayaParts).every(Boolean));
+    // A shared projector or direction alone doesn't mean another variant's weights are coming.
+    const pending = s.files.some((f) => inFlight.has(prefix + f) && (model || !f.includes("mmproj")))
+      || (model && s.companions.some((c) => c.files.some((f) => inFlight.has(`lyrica/huggingface/${c.repo}/${f}`))));
+    const state = complete ? "here" : pending ? "downloading" : "available";
     const fits = host.cpuServers.includes(s.server) ? "cpu" : s.needs <= room(s) ? "gpu"
       : s.server === "llamacpp" && !s.engine && s.needs <= room(s) + ram ? "ram"
       // Maya keeps what its GPUs don't hold in its own RAM, outside the allowance (host/README.md, "Project Maya"),
@@ -125,16 +133,31 @@ export function listStarters(host: StarterHost, models: Set<string>, inFlight: S
       : s.engine === "maya" && s.needs <= room(s) + (host.machine?.memory ?? 0) ? "ram" : "too_big";
     return {
       id: s.id, model: s.model, name: s.name, ...(s.variantOf ? { variantOf: s.variantOf, variant: s.variant } : {}),
-      kind: s.kind, server: s.server, ...(s.engine ? { engine: s.engine } : {}), vision: s.vision, repo: s.repo, size: s.size, needs: s.needs, state, fits,
+      kind: s.kind, server: s.server, ...(s.engine ? { engine: s.engine } : {}), vision: s.vision, repo: s.repo, size: missingProjector || s.size, needs: s.needs, state, fits,
     };
   });
 }
 
-/** Maya finds the drafter and vision beside the weights. Keep a partial or older starter together. */
-export function starterFolder(s: TextStarter, existing: string | undefined, selected: unknown) {
-  if (s.engine !== "maya" || existing === undefined) return selected;
+/** Maya and llama.cpp find companions beside the weights. Keep shared and partial downloads together. */
+export function starterFolder(s: TextStarter, existing: string | undefined, selected: unknown, destination: (path: string) => string | undefined) {
+  if (!s.engine && !s.projectorSize) return selected;
+  const files = [...s.files, ...s.companions.filter((c) => c.repo === s.repo).flatMap((c) => c.files)];
+  existing ??= files.map((f) => destination(`lyrica/huggingface/${s.repo}/${f}`)).find(Boolean);
+  if (existing === undefined) return selected;
   if (selected !== undefined && selected !== existing) throw new HostError(409, "folder", `Choose ${existing} to install the remaining files beside ${s.name}.`);
   return existing;
+}
+
+/** One listing and one destination per pinned repository, including Nano's shared files. */
+export function starterGroups(s: TextStarter) {
+  const groups = new Map<string, TextStarter["companions"][number]>();
+  for (const { repo, revision, files } of [...s.companions, s]) {
+    const key = `${repo}@${revision}`;
+    const group = groups.get(key) ?? { repo, revision, files: [] };
+    group.files.push(...files);
+    groups.set(key, group);
+  }
+  return [...groups.values()];
 }
 
 /** The files to download for a starter, from the repository's listing at its revision; refuses one the repository no longer has. */

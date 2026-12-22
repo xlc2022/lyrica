@@ -380,9 +380,10 @@ vision projector.
   **Vision** starts on where supported. **MTP drafting** follows
   Maya's GPU policy for GLM models with NextN layers. Forcing it on needs
   Parallel set to 1. For Mistral 5 Nano, Automatic is on, except
-  on a single card under 60 GB, where Maya measured slower replies. Its
-  engine drafts for one request at a time only, so a blank Parallel is 1
-  at any context, and a higher one turns MTP off.
+  on a single card under 60 GiB, where Maya measured slower replies.
+  A blank Parallel gives one slot when drafting and follows the usual
+  context thresholds when drafting is off. Setting Parallel above 1
+  disables automatic drafting.
 - **DSpark drafter → Automatic** runs Maya's calibration on the first
   load. It keeps drafting if it gains more than 5%. Allow 10–30 minutes.
   The host caches the decision and both speeds in `maya-status` for the
@@ -597,6 +598,10 @@ download uses a pinned revision. The Qwen3.5, Qwen3.8 27B and Qwen4
 35B-A3B starters run with the sampling of Qwen's cards, one set for
 thinking and one for thinking off. Mistral 5 Flash runs with that of
 Mistral's card.
+
+If a vision projector download stops after the weights arrive, select
+the starter again and use the folder that holds the weights. The host
+skips completed downloads. Each variant tracks its own weights.
 
 | Starter | What it is |
 |---|---|
@@ -1722,7 +1727,7 @@ the system RAM of the host is read directly from disk (the
   RAM with the GPUs empty.
 
 **Requests at the same time.** A chat model serves 1 request at a time
-below a 200k context, 2 from 200k and 4 from 500k (Mistral 5 Nano on Maya: 1). The requests share one
+below a 200k context, 2 from 200k and 4 from 500k (Mistral 5 Nano on Maya uses one slot while drafting). The requests share one
 cache of its context. Its parallel requests (llama.cpp) or max sequences
 (vLLM) override this.
 

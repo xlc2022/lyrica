@@ -104,6 +104,19 @@ pub struct FileEntry {
     pub blob: String,
     pub size: u64,
     pub modified: u64,
+    /// Upright dimensions in the sealed index, so chat layout needn't open every picture.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pixels: Option<[u32; 2]>,
+}
+
+/// Read the header without decoding pixels. The viewer also uses this for older files.
+pub fn picture_dimensions(file: impl std::io::BufRead + std::io::Seek) -> Option<[u32; 2]> {
+    use image::ImageDecoder;
+    use image::metadata::Orientation::{Rotate90, Rotate90FlipH, Rotate270, Rotate270FlipH};
+    let mut decoder = image::ImageReader::new(file).with_guessed_format().ok()?.into_decoder().ok()?;
+    let (w, h) = decoder.dimensions();
+    let turned = matches!(decoder.orientation().ok()?, Rotate90 | Rotate90FlipH | Rotate270 | Rotate270FlipH);
+    Some(if turned { [h, w] } else { [w, h] })
 }
 
 #[derive(Default, Serialize, Deserialize)]
@@ -306,7 +319,7 @@ impl Store {
     pub fn write_file(&self, path: &str, bytes: &[u8]) -> Result<()> {
         self.check_file_path(path)?;
         let (blob, size) = self.vault.write_blob(bytes)?;
-        self.add_file(path, blob, size)
+        self.replace_file(path, FileEntry { blob, size, modified: now(), pixels: picture_dimensions(std::io::Cursor::new(bytes)) })
     }
 
     /// Whether a file may be written at `path`.
@@ -324,29 +337,44 @@ impl Store {
     pub fn write_new_file(&self, path: &str, bytes: &[u8]) -> Result<String> {
         self.check_file_path(&self.free_name(path))?;
         let (blob, size) = self.vault.write_blob(bytes)?;
-        self.add_new_file(path, blob, size)
+        self.insert_file(path, FileEntry { blob, size, modified: now(), pixels: picture_dimensions(std::io::Cursor::new(bytes)) })
     }
 
     /// Files a sealed blob under `path`, or the next free name; the name it
     /// took. Picked and taken in one step, so two jobs that end together
     /// never share one.
     pub fn add_new_file(&self, path: &str, blob: String, size: u64) -> Result<String> {
+        // Streamed imports need at most one sealed chunk here. Unusually long headers fall back to the viewer.
+        let pixels = if crate::tools::mime(path).starts_with("image/") {
+            self.vault.read_blob_range(&blob, 0, crate::store::CHUNK).ok().and_then(|b| picture_dimensions(std::io::Cursor::new(&b[..])))
+        } else {
+            None
+        };
+        self.insert_file(path, FileEntry { blob, size, modified: now(), pixels })
+    }
+
+    fn insert_file(&self, path: &str, entry: FileEntry) -> Result<String> {
         check_rel(path)?;
         self.update(|s| {
             let path = s.free_name(path);
             if let Err(e) = s.check_file_path(&path) {
-                let _ = self.vault.delete_blob(&blob);
+                let _ = self.vault.delete_blob(&entry.blob);
                 return Err(e);
             }
-            s.files.insert(path.clone(), FileEntry { blob, size, modified: now() });
+            s.files.insert(path.clone(), entry);
             Ok(path)
         })?
     }
 
     /// Files a sealed blob under `path`, in place of what was there.
-    pub fn add_file(&self, path: &str, blob: String, size: u64) -> Result<()> {
-        self.check_file_path(path)?;
-        let old = self.update(|s| s.files.insert(path.to_string(), FileEntry { blob, size, modified: now() }))?;
+    fn replace_file(&self, path: &str, entry: FileEntry) -> Result<()> {
+        let old = self.update(|s| {
+            if let Err(e) = s.check_file_path(path) {
+                let _ = self.vault.delete_blob(&entry.blob);
+                return Err(e);
+            }
+            Ok(s.files.insert(path.to_string(), entry))
+        })??;
         if let Some(old) = old {
             let _ = self.vault.delete_blob(&old.blob);
         }
@@ -459,7 +487,7 @@ mod tests {
         let (_dir, s) = store();
         let big = vec![7u8; 3 << 20];
         let (blob, size) = s.seal_blob(&big[..]).unwrap();
-        s.add_file("big.bin", blob, size).unwrap();
+        s.add_new_file("big.bin", blob, size).unwrap();
         // Lock lands while the file is read: the reader closes the store after its first piece.
         struct LocksAfterFirst<'a>(&'a Store, &'a [u8]);
         impl std::io::Read for LocksAfterFirst<'_> {
@@ -577,7 +605,7 @@ mod tests {
         let (dir, s) = store();
         s.write_file("src/a.rs", b"a").unwrap();
         let (blob, size) = s.vault.write_blob(&b"clash"[..]).unwrap();
-        s.update(|st| st.files.insert("src".into(), FileEntry { blob, size, modified: 0 })).unwrap();
+        s.update(|st| st.files.insert("src".into(), FileEntry { blob, size, modified: 0, pixels: None })).unwrap();
         // Sealed, but the crash came before it had a name; and one cut short.
         s.vault.write_blob(&b"lost"[..]).unwrap();
         let files = dir.path().join(".lyrica-local/files");

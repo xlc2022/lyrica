@@ -440,8 +440,10 @@ FTS5 uses a row number again.
   no vector. It does not get a vector that stays after it or that describes
   its old words.
 
-**What has no vector yet.** `unembedded(model, limit, excludeThreads)`
-lists the items with no vector.
+**What has no vector yet.** `unembedded(model, limit, excludeThreads, ids?)`
+lists the items with no vector. The optional IDs restrict a fresh check
+to the items about to be sent. Each query builds the excluded thread and
+project page sets once.
 
 - `search_rows` names the model that has been through each item (a
   vector, or marked skipped), and a new or rewritten item names none.

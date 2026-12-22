@@ -20,7 +20,7 @@ import type { Downloads } from "./downloads.ts";
 import type { Images } from "./images.ts";
 import type { Runtime } from "./runtime.ts";
 import { StateFile } from "./state.ts";
-import { TEXT_STARTERS, listStarters, starterFiles, starterFolder } from "./text-starters.ts";
+import { TEXT_STARTERS, listStarters, starterFiles, starterFolder, starterGroups } from "./text-starters.ts";
 import { Updates } from "./updates.ts";
 
 export interface HostOptions {
@@ -272,11 +272,13 @@ export class Host {
       const token = typeof t === "string" && t ? t : undefined;
       const body = await readJson(req);
       onlyFields(body, ["folder"]);
-      const folder = starterFolder(s, this.runtime?.models.find((m) => m.id === s.model)?.folder, body.folder);
+      const fetcher = this.downloads;
+      const folder = starterFolder(s, this.runtime?.models.find((m) => m.id === s.model)?.folder, body.folder, (p) => fetcher.destination(p));
       const downloads: unknown[] = [];
-      for (const part of [...s.companions, s]) {
+      for (const part of starterGroups(s)) {
         const { repo, revision } = part;
-        const files = starterFiles(part, await this.downloads.list("huggingface", repo, revision, token));
+        const files = starterFiles(part, await this.downloads.list("huggingface", repo, revision, token))
+          .filter((f) => !fetcher.inFlight.has(`lyrica/huggingface/${repo}/${f}`));
         if (!files.length) continue;
         const made = await this.downloads.request({ source: "huggingface", repo, revision, files, ...(folder === undefined ? {} : { folder }) }, token);
         downloads.push(...made.downloads);
@@ -292,9 +294,7 @@ export class Host {
   /** The text starters this host can serve, each with its state here (host/API.md, "Text starters"). */
   private async textStarters() {
     const status = await this.status();
-    // Offer the starter again if a companion download was interrupted. Fetch skips files already here.
-    const models = new Set((this.runtime?.models ?? []).filter((m) => m.engine !== "maya" || !m.mayaParts || Object.values(m.mayaParts).every(Boolean)).map((m) => m.id));
-    return listStarters(status as Parameters<typeof listStarters>[0], models, this.downloads?.inFlight ?? new Set());
+    return listStarters(status as Parameters<typeof listStarters>[0], this.runtime?.models ?? [], this.downloads?.inFlight ?? new Set());
   }
 
   async status() {
