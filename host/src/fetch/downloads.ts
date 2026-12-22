@@ -451,10 +451,13 @@ export class Downloader {
     return made;
   }
 
-  /** Bytes still to come for the downloads queued or under way. */
-  private reserved(except?: Download, f?: Folder): number {
+  /** Bytes still to come for the downloads queued or under way on a folder's drive, which another folder may share. */
+  private reserved(except: Download | undefined, f: Folder): number {
+    const drive = (x: Folder) => statSync(this.lyrica(x)).dev;
+    const at = drive(f);
+    const here = new Set(this.folders.readable.filter((x) => drive(x) === at).map((x) => x.hostPath));
     return this.downloads
-      .filter((d) => d !== except && UNFINISHED.includes(d.state) && (!f || (d.root ?? this.folders.main.hostPath) === f.hostPath))
+      .filter((d) => d !== except && UNFINISHED.includes(d.state) && here.has(d.root ?? this.folders.main.hostPath))
       .reduce((n, d) => n + Math.max(d.size - d.received, 0), 0);
   }
 
@@ -640,6 +643,9 @@ export class Downloader {
       d.state = "downloading";
       this.save();
       let have = existsSync(part) ? statSync(part).size : 0;
+      // Whole, but stopped before its check: a server refuses a range that starts at the end (416), so the last byte
+      // is asked for again.
+      if (d.size && have === d.size) truncateSync(part, --have);
       // A retry carries on the checksums it had, when the partial file is exactly what they cover; otherwise they are
       // read again from the file (after a restart, that is minutes for a large one).
       const kept = this.hashes.get(d.id);
