@@ -217,6 +217,8 @@ suggestion from the dream.
   (`sleep_items.project`). Wake is not given it, so it never reaches WAKE.
   **Start a chat** on it makes a thread of that project. If the project is
   gone, the chat starts outside projects.
+- An item goes when the memory, the message or the thread that it is about is
+  deleted ([memory.md](memory.md#deletion)).
 - A persona item does not show in Notifications. Its suggestion or its
   approval shows there.
 
@@ -498,8 +500,8 @@ Phases are threads (`interface: "sleep"`, with the title `Sleep: <phase>`).
     night behind the old run.
   - When nothing is new and the last run stopped after its Tidy, the
     remaining phases of that run.
-  - When only a deletion is new (a tombstone written by anyone but sleep
-    since the watermark), Tidy and Wake, with no dream. Tidy has no scope
+  - When only a deletion is new (a line, a page, a thread or turns that
+    anyone but sleep deleted since the watermark), Tidy and Wake, with no dream. Tidy has no scope
     and completes, so the watermark moves. Wake writes WAKE again, so WAKE
     stops saying what went.
 - **A Tidy that stopped part way.** As each scope completes, the run records

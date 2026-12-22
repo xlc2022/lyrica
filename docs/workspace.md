@@ -142,6 +142,8 @@ check and read, then the write) plus the snapshot read before the write.
   usual mode for a new file), and rename it over the target. A read running
   at the same time sees the old file or the new one, never an empty or
   half-written one, and a failed write leaves the old file in place.
+- **A read or an edit takes a file of at most 64 MB**, in the sandbox as on a machine, since `lyricad` holds it in
+  memory; a larger one is refused, naming `head`, `tail` and `sed -n` in `bash`.
 - **Files the command's user doesn't own are written in place**, so they keep their owner,
   group and permissions: a file of the user's that `lyrica` may write through its
   group or an ACL stays the user's. The same goes for a file whose group can't be
@@ -270,7 +272,8 @@ existed before became general machines at Ask.
   fish's `-C`/`--init-command` line too; `shellLines`) are looked through, a variable
   the line plainly sets is read as its value (below, Project command
   rules), and a `cd` earlier on the line moves where a later relative `rm`
-  points, so `cd / && rm -rf *` is read as `rm -rf /*`. The answer may say **Allow in this thread**: that
+  points, so `cd / && rm -rf *` is read as `rm -rf /*`. A line with a part
+  that can't be read (`UNREAD`, below) asks as well. The answer may say **Allow in this thread**: that
   exact command, on that machine or in the sandbox (`SANDBOX_ALLOW`), no
   longer asks in that thread, and nowhere else (for Proxmox, that action
   on that VM: `suspectKey`). An Allow command rule doesn't lift it, and a
@@ -376,8 +379,8 @@ existed before became general machines at Ask.
     to. It needs Node 22.6 or later (it runs with type stripping).
 - **Writes** follow the sandbox's rule: for a file the account owns, an SFTP
   temp file with the old mode and group, then `posix-rename` (plain rename
-  where the server lacks it); otherwise, or if the temp file can't be made,
-  the file is written in place. The root path check follows remote
+  where the server lacks it); otherwise, or if the account may not make the temp file,
+  the file is written in place. Any other failure (a full disk) is the error, and the file stays as it was. The root path check follows remote
   symlinks. Commands are confined only by the account.
 - **The record** is the thread: `write` and `edit` changes on a machine are
   recorded with snapshots like the sandbox's (target `ssh:<name>`), so
@@ -410,7 +413,8 @@ fails. The commands are shown here with some comments omitted:
 
 sudo install -d -m 755 /etc/ssh/authorized_keys &&
 sudo touch /etc/ssh/authorized_keys/<account> &&
-sudo sed -i '\|<the key>|d' /etc/ssh/authorized_keys/<account> &&
+sudo sed -i -e 's|\(.\)restrict[^ ]* ssh-ed25519 <the key>.*|\1|' -e '\|<the key>|d' /etc/ssh/authorized_keys/<account> &&
+{ [ -z "$(sudo tail -c 1 /etc/ssh/authorized_keys/<account>)" ] || echo | sudo tee -a /etc/ssh/authorized_keys/<account> > /dev/null; } &&
 printf '%s\n' '<the key line>' | sudo tee -a /etc/ssh/authorized_keys/<account> > /dev/null &&
 sudo chmod 644 /etc/ssh/authorized_keys/<account> &&
 printf 'Match User <account>\n    AuthorizedKeysFile /etc/ssh/authorized_keys/%%u\n    PasswordAuthentication no\n    KbdInteractiveAuthentication no\n' | sudo tee /etc/ssh/sshd_config.d/lyrica-<account>.conf > /dev/null &&
@@ -518,7 +522,8 @@ no root, puts the same `restrict` key line in its own keys file:
 ```sh
 install -d -m 700 ~/.ssh
 touch ~/.ssh/authorized_keys
-sed -i '\|<the key>|d' ~/.ssh/authorized_keys
+sed -i -e 's|\(.\)restrict[^ ]* ssh-ed25519 <the key>.*|\1|' -e '\|<the key>|d' ~/.ssh/authorized_keys
+{ [ -z "$(tail -c 1 ~/.ssh/authorized_keys)" ] || echo >> ~/.ssh/authorized_keys; }
 printf '%s\n' '<the key line>' >> ~/.ssh/authorized_keys
 chmod 600 ~/.ssh/authorized_keys
 ```
@@ -1885,13 +1890,15 @@ else gets 403 and "Uploads are off in this conversation…". It looks the
 name up itself (IPv4) and goes to that address, refuses an IPv6 address
 (a mapped one would be this machine's loopback), refusing this machine's
 own addresses, loopback and the front door's, as the firewall does, so a
-name can't be pointed back at the server. A plain-http request through
+name can't be pointed back at the server. An upstream's answer that isn't
+valid HTTP is a 502 to that request. A plain-http request through
 it as a proxy is held to the same. A request carrying a repository's
 credential (git, gh, tea through the capability) may still write, but
 only to that repository: its Git paths and its own REST API
-(`ownRepository`), plus GraphQL queries and gh's `createPullRequest`
-(which the relay can't pin to a repository); another repository's
-issue, a gist or any other mutation is refused. The web path needs no
+(`ownRepository`), plus GraphQL queries and the pull request create gh
+sends (`ghPullCreate`: that one mutation alone, for a repository whose node
+ID the relay asks GitHub for and finds to be its own); another repository's
+issue or pull request, a gist or any other mutation is refused. The web path needs no
 capability. Camoucat uses the proxy without a password. No other sandbox can reach
 a relay's port, since every run's firewall and pasta exclude the ports of
 all relays open then but its own (`relayPorts`).
@@ -2099,9 +2106,10 @@ The **Web search** switch enables two tools (`extension/src/web.ts`,
   https. `lyricad` keeps a
   page's main text (Mozilla Readability), or the whole page when that
   finds too little, as Markdown headed by its title, URL, byline and date,
-  without scripts, styles, navigation, forms or images. It reads a PDF's
-  text page by page in a child process that is killed past 30 seconds or
-  768 MB of memory, so a hostile file can't take `lyricad` down,
+  without scripts, styles, navigation, forms or images, and a PDF's text
+  page by page. It reads either in a child process that is killed past 30
+  seconds or 768 MB of memory, so a hostile page or file can't stop
+  `lyricad` or take it down. It
   passes text and JSON through, and refuses other types. A page that is
   nearly empty and has scripts gets one render attempt in a fresh
   Camoucat session under the same network switches. It has no thread
@@ -2200,7 +2208,9 @@ come from the user's Git accounts (DESIGN.md, "Updates and self-editing").
   into the thread's own folder in the home workspace (`repos/<name>`,
   mounted at `/workspace/repos`; a subagent uses its parent's, read-only
   unless it is an unnarrowed writer) or fetches
-  it, in the sandbox with that run's credential. A clone that fails is a
+  it, in the sandbox with that run's credential. A new clone is made beside its
+  folder and moved into place once it is whole (`CLONE_SCRIPT`), so one cut
+  short is started again next turn. A clone that fails is a
   line in the turn's `<workspace-notes>` message, not an error, in git's last words except
   a redirect loop, which says the host kept redirecting git. A clone stays when its
   repository leaves the thread, since it may hold unpushed work; it goes
@@ -2662,11 +2672,11 @@ settings:
   (docs/delegation.md, "Where commands start").
 
 A subagent can never widen what its parent was given. `inheritSettings`
-copies the parent's settings, or the narrower ones it is given, and the
-subagent's settings are checked against its parent's whenever they change and
-before every use. What its tools follow is `effective(thread)`: its own
-settings with the strictest mode and switches of every ancestor, read on each
-call, so a parent switched to Plan, with a switch turned off, or with a
+copies the parent's settings, or the narrower ones it is given, and what a
+later change to the subagent sets is checked against its parent's. What its
+tools follow is `effective(thread)` and `network(thread)`: its own
+settings with the strictest mode, switches and network of every ancestor, read on each
+call, so a parent switched to Plan, with a switch or its internet turned off, or with a
 folder or machine taken away narrows its subagents and child threads at once.
 A folder the parent makes read-only is read-only below it too. Their sandbox
 mounts only what applies, their settings, facts line and Files panel show it, and `read`
@@ -2773,8 +2783,15 @@ the line (below), but not other programs the agent runs.
 `rules.ts` uses `simpleCommands` from `machines.ts`: chains, pipes,
 substitutions, subshells, shell `-c` lines (wherever `-c` stands among the
 shell's options, and fish's `-C` lines, as `shellLines` reads them) and find's `-exec`, `-execdir`
-and `-ok` commands are checked; quotes and backslashes inside words are
-removed. A comment is skipped: a `#` that starts a word, after a blank,
+and `-ok` commands are checked. One scan (`scan`) reads the line as bash
+does: quotes and backslashes inside words are
+removed (inside single quotes a backslash is a character), a backslash at the
+end of a line joins it to the next, and a substitution ends at its own `)`,
+not at one in a quote, comment, here-document or `case` inside it. When a quote or
+substitution is left open, or nesting goes past 50 levels, the words may not
+be the ones bash runs: the line gets one more part, `UNREAD`, which is
+opaque and suspect, so it asks. A redirection (`2>&1`, `>&2`, `&>f`, `>|f`)
+stays in its command, and one with no blank before it (`--force>log`) ends the word. A comment is skipped: a `#` that starts a word, after a blank,
 `;`, `&`, `|`, `(`, `)` or at the start, and outside an open `${`, to the
 end of the line. So an
 apostrophe in a comment (`# it's built`) does not hide the next lines, and
@@ -2783,7 +2800,7 @@ words, and so is `${x:-a #b}`. Unquoted brace expansion inside a word is read as
 makes (`r{m,} -rf /` is `rm r -rf /`, `rm -r{f,} /` is `rm -rf -r /`); `{`
 and `}` group commands only as words of their own, and a word that would
 expand to more than 256 words adds an opaque part. A here-document's body is checked as commands, unless its
-reader is plainly not a shell (`python…`, `node`, `perl`, `ruby`, `jq`,
+reader (`<<EOF`, `<<'EOF'`, `<<\EOF`) is plainly not a shell (`python…`, `node`, `perl`, `ruby`, `jq`,
 `cat`, `tee`, `READS_INPUT`, past any wrapper) and no pipe or process
 substitution follows it on the line. Then the body is that program's input:
 `python3 - <<'EOF' … EOF` is read as `python3 -`, with only the
@@ -2804,10 +2821,11 @@ shell, `eval`, `source` or `.` (the variable may name `env` or a loader).
 Allow matches
 leading words after assignments. Ask and Forbid match
 the program anywhere, then the other prefix words in order with intervening
-words allowed. The longest prefix wins; ties prefer Forbid, then Ask, then
+words allowed. A rule's program is its name alone, as the commands' are: a
+rule for `./deploy.sh` or `/usr/bin/curl` matches `deploy.sh` or `curl` at any path. The longest prefix wins; ties prefer Forbid, then Ask, then
 Allow. Across parts Forbid wins, then Ask, and Allow needs every part allowed.
 An opaque part asks as `{ prefix: "", decision: "ask" }` and also gives
-`part` (its words) and `script` (the innermost script that holds it, when
+`part` (its words, but for `UNREAD`) and `script` (the innermost script that holds it, when
 it is in one). Opaque programs (a command's output as the program, `$(…)` or a backquote, `"$@"`,
 a shell handed an expansion such as `bash -c "$cmd"`, eval, source, dot, or a shell
 without a `-c` line it is sure of: only fish's `-C` line, or a `-c` found only
@@ -3062,7 +3080,8 @@ script, PNG decoder or bundler:
   failed, so it can be reported. It takes a window size (1280×800 by
   default, 2048 at most each way), URL parameters and a wait after the
   load event (1 s; it captures anyway after 20 s). The agent gets the screenshot
-  as an image, the page's errors and console messages, the requests it
+  as an image, the page's errors and console messages, the words of an alert,
+  confirm or prompt (each answered yes, so the page goes on), the requests it
   blocked, its canvases, and pixel stats lyricad works out from the PNG
   itself (8-bit RGB or RGBA): the share of pixels that differ from the
   background (the commonest corner colour) and the five commonest colours.
@@ -3074,7 +3093,8 @@ script, PNG decoder or bundler:
   larger than the 64 KB a pipe holds. If Chromium stops before the
   screenshot, the preview fails with the end of what Chromium printed.
 - `bundle` makes one self-contained file (`<name>.single.html` beside the
-  page, or `out`): classic scripts are inlined as they are, module scripts
+  page, or `out`): classic scripts are inlined as they are (one with `defer`
+  at the end of the body, since only a script with a `src` waits), module scripts
   are bundled with their imports by esbuild (minified), stylesheets with
   their `@import`s and `url()`s, and images and media as data URLs. Bare
   names resolve through the page's import map, then the offline libraries.

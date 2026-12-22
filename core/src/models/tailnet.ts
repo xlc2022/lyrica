@@ -30,6 +30,19 @@ const NAMED_MS = 60_000;
 const NAMED_MAX = 1000;
 
 /**
+ * A request's options as undici's own fetch takes them. It knows only its own FormData and sends Node's as the
+ * text "[object FormData]", so a form goes as the stream Node's Response makes of it, with that stream's
+ * boundary. A stream is read once: each try of a request makes its own.
+ */
+export function undiciInit(init: RequestInit | undefined): RequestInit | undefined {
+  if (!(init?.body instanceof FormData)) return init;
+  const form = new Response(init.body);
+  const headers = new Headers(init.headers);
+  headers.set("content-type", form.headers.get("content-type")!);
+  return { ...init, headers, body: form.body, duplex: "half" } as RequestInit;
+}
+
+/**
  * Sends tailnet destinations through the harness's tailscaled proxy (`host:port` on
  * loopback), from every fetch and every model host connection. `magicDns`
  * gives the tailnet's MagicDNS suffix, when the harness is on one: names under it go
@@ -66,7 +79,7 @@ export function useTailnetProxy(address: string, magicDns: () => string | undefi
       const from = input instanceof Request
       ? { method: input.method, headers: input.headers, body: input.body, signal: input.signal, duplex: "half", redirect: input.redirect }
       : {};
-      return undiciFetch(url, { ...from, ...(init as object), dispatcher } as never) as unknown as Promise<Response>;
+      return undiciFetch(url, { ...from, ...(undiciInit(init) as object), dispatcher } as never) as unknown as Promise<Response>;
     });
   }) as typeof fetch;
 }
@@ -157,6 +170,9 @@ export function tunnel(host: string, port: number, timeoutMs = 10_000, o: { paus
     socket.setTimeout(timeoutMs, () => fail(new Error(`connect ETIMEDOUT ${host} (through lyrica-tailscaled)`)));
     const onError = (e: NodeJS.ErrnoException) => fail(e.code === "ECONNREFUSED" ? new NoProxy("lyrica-tailscaled's proxy isn't listening") : e);
     socket.once("error", onError);
+    // A proxy that closes without an answer raises no error, and a closed socket no longer times out.
+    const onClose = () => fail(new Error("lyrica-tailscaled's proxy closed the connection without an answer"));
+    socket.once("close", onClose);
     socket.once("connect", () => socket.write(`CONNECT ${target} HTTP/1.1\r\nHost: ${target}\r\n\r\n`));
     const onData = (chunk: Buffer) => {
       said = Buffer.concat([said, chunk]);
@@ -189,6 +205,7 @@ export function tunnel(host: string, port: number, timeoutMs = 10_000, o: { paus
       if (o.paused) socket.pause();
       socket.setTimeout(0);
       // Whoever takes the socket listens for its errors from here.
+      socket.off("close", onClose);
       socket.off("error", onError);
       socket.on("error", () => {});
       // Anything after the answer already belongs to the tunnel.

@@ -214,6 +214,10 @@ export async function bundlePage(entry: string, read: ReadFile): Promise<Bundled
       b.onResolve({ filter: /.*/ }, (args) => {
         if (args.kind === "entry-point") return { path: args.path, namespace: "file" };
         let spec = args.path;
+        // A stylesheet's address is a path from the stylesheet, "./" or not; "#name" is something in the page itself.
+        if (args.kind === "url-token" || args.kind === "import-rule") {
+          return remote(spec) || spec.startsWith("#") ? { path: spec, external: true } : { path: local(spec, posix.dirname(args.importer)), namespace: "file" };
+        }
         const mapped = importMap[spec] ?? Object.entries(importMap).find(([k]) => k.endsWith("/") && spec.startsWith(k));
         if (typeof mapped === "string") spec = mapped;
         else if (mapped) spec = mapped[1] + spec.slice(mapped[0].length);
@@ -224,7 +228,8 @@ export async function bundlePage(entry: string, read: ReadFile): Promise<Bundled
           const rest = spec === lib.name ? lib.entry : "addons" in lib && spec.startsWith(lib.addons.prefix) ? lib.addons.dir + spec.slice(lib.addons.prefix.length) : spec.slice(lib.name.length + 1);
           return { path: posix.join(LIBS, lib.name, rest), namespace: "file" };
         }
-        const from = args.importer && args.namespace === "file" ? posix.dirname(args.importer) : args.resolveDir || base;
+        // The page's import map gives addresses from the page, whichever file imports the name.
+        const from = mapped ? base : args.importer && args.namespace === "file" ? posix.dirname(args.importer) : args.resolveDir || base;
         return { path: local(spec, from), namespace: "file" };
       });
       b.onLoad({ filter: /.*/, namespace: "file" }, async (args) => {
@@ -246,10 +251,13 @@ export async function bundlePage(entry: string, read: ReadFile): Promise<Bundled
   };
   const style = (code: string) => code.replace(/<\/(style)/gi, "<\\/$1");
   const attr = (tag: string, name: string) => new RegExp(`\\s${name}\\s*=\\s*(?:"([^"]*)"|'([^']*)'|([^\\s>]+))`, "i").exec(tag)?.slice(1).find((v) => v !== undefined);
+  const matches = (re: RegExp, outside = true, close?: RegExp) => {
+    const scripts = outside ? [...closedPart(html, SCRIPT_CLOSE).matchAll(/<script\b[^<>]*>[\s\S]*?<\/script>/gi)].map((m) => [m.index!, m.index! + m[0].length]) : [];
+    return [...(close ? closedPart(html, close) : html).matchAll(re)].filter((m) => !scripts.some(([a, b]) => m.index! > a! && m.index! < b!));
+  };
   /** Replaces each match, awaited; with `outside`, never one inside a script, whose strings may hold tags. `close` ends an element `re` matches (see closedPart). */
   const replaceAsync = async (re: RegExp, fn: (m: RegExpExecArray) => Promise<string>, outside = true, close?: RegExp) => {
-    const scripts = outside ? [...closedPart(html, SCRIPT_CLOSE).matchAll(/<script\b[^<>]*>[\s\S]*?<\/script>/gi)].map((m) => [m.index!, m.index! + m[0].length]) : [];
-    const found = [...(close ? closedPart(html, close) : html).matchAll(re)].filter((m) => !scripts.some(([a, b]) => m.index! > a! && m.index! < b!));
+    const found = matches(re, outside, close);
     const done = await Promise.all(found.map((m) => fn(m as RegExpExecArray)));
     let out = "", at = 0;
     found.forEach((m, i) => { out += html.slice(at, m.index) + done[i]; at = m.index! + m[0].length; });
@@ -277,7 +285,9 @@ export async function bundlePage(entry: string, read: ReadFile): Promise<Bundled
     return tag;
   });
   // Scripts last, so nothing above looks into their code: a local file inlined (a module bundled with its imports),
-  // an inline module with imports bundled.
+  // an inline module with imports bundled. A classic script with defer runs after the page is parsed, which only one
+  // with a src does: inlined, it goes to the end of the body, in the page's order.
+  const deferred: { at: number; tag: string }[] = [];
   await replaceAsync(/<script\b([^<>]*)>([\s\S]*?)<\/script>/gi, async (m) => {
     const open = m[1]!, body = m[2]!;
     const module = /\btype\s*=\s*["']?module/i.test(open);
@@ -288,11 +298,18 @@ export async function bundlePage(entry: string, read: ReadFile): Promise<Bundled
       if (module) return `<script type="module">${script(await bundle({ file }, "esm"))}</script>`;
       const code = (await read(file)).toString("utf8");
       inlined.add(file);
-      return `<script${open.replace(/(?<!\s)\s+src\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/i, "")}>${script(code)}</script>`;
+      const tag = `<script${open.replace(/(?<!\s)\s+src\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/i, "")}>${script(code)}</script>`;
+      if (!/\sdefer(?=[\s=/]|$)/i.test(open.replace(/"[^"]*"|'[^']*'/g, '""'))) return tag;
+      deferred.push({ at: m.index, tag });
+      return "";
     }
     if (module && /\bimport\b/.test(body)) return `<script type="module">${script(await bundle({ code: body, loader: "js" }, "esm"))}</script>`;
     return m[0];
   }, false, SCRIPT_CLOSE);
+  if (deferred.length) {
+    const end = matches(/<\/body>/gi).at(-1)?.index ?? html.length;
+    html = html.slice(0, end) + deferred.sort((a, b) => a.at - b.at).map((d) => d.tag).join("\n") + html.slice(end);
+  }
   return { html, inlined: [...inlined] };
 }
 

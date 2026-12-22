@@ -7,7 +7,7 @@ import { networkInterfaces } from "node:os";
 import { StringDecoder } from "node:string_decoder";
 import { posix } from "node:path";
 import { removePrivateKeys, PRIVATE_KEY_BEGIN as BEGIN, PRIVATE_KEY_END as END } from "../secrets.ts";
-import { keyBlob, keysFile, RELOAD_SSHD, sshdRule } from "./machine-cleanup.ts";
+import { dropKey, keyBlob, keysFile, RELOAD_SSHD, sshdRule } from "./machine-cleanup.ts";
 import { NOT_NIXOS, nixosSudo, nixosSudoModule, nixString, sudoersCommand } from "./sudoers.ts";
 import { within } from "./settings.ts";
 
@@ -294,105 +294,242 @@ function expand(word: string, out: string[]): boolean {
   return true;
 }
 
-function parse(command: string): string[][] {
-  const commands: string[][] = [];
-  let words: string[] = [], word = "", quote = "";
+/** How deep substitutions, nested shells and here-documents are followed before the rest counts as unread. */
+const DEPTH_LIMIT = 50;
+/** Stands for text `parse` couldn't read as commands (a quote left open, nesting too deep): opaque, and suspect. */
+export const UNREAD = "$unread";
+/** Words a simple command may follow without its first word losing its place (`then case …`). */
+const LEADS = new Set(["if", "then", "else", "elif", "while", "until", "do", "!", "time"]);
+/** `"${name#`, `%`, `/`, `^`, `,` or `~`: a pattern, where single quotes quote even inside double quotes. */
+const PATTERN = /\$\{[!#]?(?:[A-Za-z_]\w*|\d+|[@*#?$!-])(?:\[[^\]]{0,99}\])?[#%/^,~]/y;
+const NAMED = /\$\{[A-Za-z_][A-Za-z0-9_]*\}/y;
+const matchAt = (pattern: RegExp, text: string, at: number) => { pattern.lastIndex = at; return pattern.exec(text)?.[0]; };
+
+/** What a scan is inside of: single quotes, `$'…'`, double quotes, a `${…}` in double quotes (a pattern in it or not),
+ * or the body of a here-document, where only substitutions run. */
+type Quote = "'" | "$'" | '"' | "${" | "${#" | "body";
+/** Offsets of one segment of a line: where it starts and ends, and where its own command line ends, before any here-document body. */
+export type Segment = [number, number, number];
+
+/** A here-document's delimiter after `<<` at `at`: `EOF`, `'EOF'`, `"EOF"`, `\EOF` or `E"O"F`; quoted in any way, its body doesn't expand. */
+function delimiter(command: string, at: number): { word: string; tabs: boolean; quoted: boolean; end: number } | undefined {
+  let i = at + 2, word = "", quoted = false, quote = "";
+  const tabs = command[i] === "-";
+  if (tabs) i++;
+  while (command[i] === " " || command[i] === "\t") i++;
+  for (; i < command.length; i++) {
+    const ch = command[i]!;
+    if (ch === "\n" && quote) return undefined;
+    if (quote) { if (ch === quote) quote = ""; else word += ch; continue; }
+    if (/[\s;&|()<>]/.test(ch)) break;
+    if (ch === "'" || ch === '"') { quote = ch; quoted = true; continue; }
+    if (ch === "\\") { i++; if (command[i] !== "\n") { quoted = true; word += command[i] ?? ""; } continue; }
+    word += ch;
+  }
+  return quote || (!word && !quoted) ? undefined : { word, tabs, quoted, end: i };
+}
+
+/**
+ * Reads `command` once from `from`, as bash does, and adds its simple commands to `out`, those in substitutions,
+ * `-c` lines and here-documents included. With `sub` it stops at the `)` that closes the substitution. `flawed`: a
+ * quote or substitution was left open (or a part of it was too deep), so the words may not be the ones bash runs; with a
+ * quote open, `open` is where the text it hides starts.
+ */
+function scan(command: string, out: string[][], depth: number, { from = 0, sub = false, body = false, segments }: { from?: number; sub?: boolean; body?: boolean; segments?: Segment[] } = {}): { end: number; open: number; flawed: boolean } {
+  if (depth > DEPTH_LIMIT) { out.push([UNREAD]); return { end: command.length, open: -1, flawed: true }; }
+  let words: string[] = [], word = "", flawed = false, open = -1, start = from;
+  // A word has begun, even an empty one (`''#x`): a `#` in it is no comment.
+  let begun = false;
   // Unquoted `${…}` left open: a `#` inside one is part of the word, not a comment, even after a blank.
   let params = 0;
+  // Where the last unquoted `<` or `>` stood: a `&` or `|` right after it belongs to the redirection.
+  let redirect = -2;
+  const quotes: Quote[] = body ? ["body"] : [];
+  const enter = (quote: Quote, at: number) => { if (!quotes.length) open = at; quotes.push(quote); begun = true; };
+  // Open groups and `case`s, so a substitution ends at its own `)`; `((` is arithmetic, with no here-document in it.
+  const groups: ("(" | "((" | "case")[] = [];
+  let arithmetic = 0;
   const heredocs: { word: string; tabs: boolean; quoted: boolean; reader: string[]; piped?: boolean }[] = [];
   const flushWord = () => {
+    begun = false;
     if (!word) return;
-    const out: string[] = [];
+    if (word === "case" && words.every((w) => LEADS.has(w))) groups.push("case");
+    else if (word === "esac" && groups.at(-1) === "case" && (!words.length || words.at(-1) === "in")) groups.pop();
+    const made: string[] = [];
     // Too many words to read is an opaque part, which asks while any Forbid rule exists.
-    if (!expand(word, out)) { commands.push(["$braces"]); out.splice(0, out.length, word); }
-    for (const w of out) { const plain = w.replace(/["']/g, "").replaceAll(OPEN, "{").replaceAll(CLOSE, "}"); if (plain) words.push(plain); }
+    if (!expand(word, made)) { out.push(["$braces"]); made.splice(0, made.length, word); }
+    for (const w of made) { const plain = w.replaceAll(OPEN, "{").replaceAll(CLOSE, "}"); if (plain) words.push(plain); }
     word = "";
   };
   const flush = () => {
     flushWord();
     if (!words.length) return;
     const current = words; words = [];
-    commands.push(current);
+    out.push(current);
     const shell = current.findIndex(w => SHELLS.has(posix.basename(w)));
-    if (shell >= 0) for (const line of shellLines(current.slice(shell)).lines) commands.push(...parse(line));
+    if (shell >= 0) {
+      const { lines, sure } = shellLines(current.slice(shell));
+      for (const line of lines) if (scan(line, out, depth + 1).flawed && sure) flawed = true;
+    }
     for (let i = 0; i < current.length; i++) if (["-exec", "-execdir", "-ok"].includes(current[i]!)) {
       const nested = current.slice(i + 1);
-      if (nested.length) commands.push(nested);
+      if (nested.length) out.push(nested);
     }
   };
-  for (let i = 0; i < command.length; i++) {
-    const ch = command[i]!;
-    if (ch === "\\") { if (command[i + 1]) word += command[++i]; continue; }
-    if (ch === "'" || ch === '"') {
-      if (!quote) { quote = ch; continue; }
-      if (quote === ch) { quote = ""; continue; }
+  const cut = (at: number) => { if (!params) { segments?.push([start, at, at]); start = at + 1; } };
+  for (let i = from; i < command.length; i++) {
+    const ch = command[i]!, quote = quotes.at(-1);
+    if (quote === "'") { if (ch === "'") quotes.pop(); else word += ch; continue; }
+    if (ch === "\\") {
+      const next = command[++i];
+      // Bash removes a backslash and the newline after it: the word, or the line, goes on.
+      if (next === "\n" && quote !== "$'") { if (redirect === i - 2) redirect = i; continue; }
+      begun = true;
+      // In double quotes a backslash stays, but before the characters it escapes there.
+      word += !quote || quote === "$'" || next === undefined || /[$`"\\]/.test(next) ? next ?? "" : `\\${next}`;
+      continue;
     }
+    if (quote === "$'") { if (ch === "'") quotes.pop(); else word += ch; continue; }
+    if (ch === '"' && quote !== "body") { if (quote === '"') quotes.pop(); else enter('"', i); continue; }
+    if (ch === "'" && (!quote || quote === "${#")) { enter("'", i); continue; }
     // A `#` that starts a word starts a comment, which runs nothing, to the end of the line: an apostrophe in it
-    // (`# it's built`) would otherwise open a quote that hides the next lines' commands. Only after a blank or an
-    // operator, and outside an open `${`, as bash reads it: `''#x`, `a#b`, `$#`, `${#x}` and `${x:-a #b}` are words.
-    if (!quote && ch === "#" && !word && !params && (i === 0 || /[\s;&|()]/.test(command[i - 1]!))) {
+    // (`# it's built`) would otherwise open a quote that hides the next lines' commands. Only where a word starts,
+    // and outside an open `${`, as bash reads it: `''#x`, `a#b`, `$#`, `${#x}` and `${x:-a #b}` are words.
+    if (!quote && ch === "#" && !word && !begun && !params) {
       const nl = command.indexOf("\n", i);
       i = (nl < 0 ? command.length : nl) - 1; continue;
     }
     // Substitutions execute even inside double quotes. Keep their commands separately.
-    if (quote !== "'" && (ch === "`" || (ch === "$" && command[i + 1] === "("))) {
-      const start = i + (ch === "`" ? 1 : 2);
-      let end = start, depth = 1;
-      for (; end < command.length; end++) {
-        if (ch === "`" && command[end] === "`") break;
-        if (ch !== "`") { if (command[end] === "(") depth++; if (command[end] === ")" && --depth === 0) break; }
-      }
-      commands.push(...parse(command.slice(start, end)));
+    if (ch === "`") {
+      let end = i + 1;
+      while (end < command.length && command[end] !== "`") end += command[end] === "\\" ? 2 : 1;
+      // Bash takes one level of backslashes off before it reads the commands.
+      const inner = command.slice(i + 1, end).replace(quote === '"' ? /\\([$`"\\])/g : /\\([$`\\])/g, "$1");
+      if (scan(inner, out, depth + 1).flawed || end >= command.length) flawed = true;
       word += "$substitution"; i = end; continue;
     }
-    // `${NAME}` is one word, not a group; any other `${…}` splits as before.
-    const braced = ch === "$" && quote !== "'" ? /^\$\{[A-Za-z_][A-Za-z0-9_]*\}/.exec(command.slice(i)) : null;
-    if (braced) { word += braced[0]; i += braced[0].length - 1; continue; }
-    // A here-document is the program's input, not commands: its body is skipped, but for the
-    // substitutions an unquoted delimiter lets run (as shellcheck.ts's segments reads it).
-    if (!quote && ch === "<" && command[i + 1] === "<" && command[i + 2] !== "<") {
-      const m = /^<<(-?)\s*(['"]?)([A-Za-z0-9_.-]+)\2/.exec(command.slice(i));
-      if (m) { flushWord(); heredocs.push({ word: m[3]!, tabs: m[1] === "-", quoted: !!m[2], reader: words }); i += m[0].length - 1; continue; }
+    if (ch === "$") {
+      const next = command[i + 1];
+      if (next === "(") {
+        const inner = scan(command, out, depth + 1, { from: i + 2, sub: true });
+        if (inner.flawed) flawed = true;
+        // Left open, it took the rest of the line, and what it couldn't read of it.
+        if (inner.end >= command.length) { word += "$substitution"; flush(); segments?.push([start, command.length, command.length]); return { ...inner, flawed: true }; }
+        word += "$substitution"; i = inner.end; continue;
+      }
+      // `${NAME}` is one word, not a group; any other unquoted `${…}` splits as its text does.
+      const named = matchAt(NAMED, command, i);
+      if (named) { word += named; i += named.length - 1; continue; }
+      if (next === "{" && quote !== "body") {
+        if (quote) enter(matchAt(PATTERN, command, i) ? "${#" : "${", i); else params++;
+        word += "${"; i++; continue;
+      }
+      if (next === "'" && !quote) { word += ch; enter("$'", i++); continue; }
+      word += ch;
+      if (next === "$") { word += next; i++; }
+      continue;
     }
-    if (!quote && ch === "\n" && heredocs.length) {
+    if (quote) { if (ch === "}" && quote !== '"' && quote !== "body") quotes.pop(); word += ch; continue; }
+    // A here-document is the program's input, not commands: its body is skipped, but for the
+    // substitutions an unquoted delimiter lets run. `<<<` gives a word instead, and in arithmetic `<<` shifts.
+    if (ch === "<" && command[i + 1] === "<") {
+      if (params || arithmetic) { word += "<<"; i++; continue; }
+      if (command[i + 2] === "<") { flushWord(); word = "<<<"; i += 2; continue; }
+      const found = delimiter(command, i);
+      if (found) { flushWord(); heredocs.push({ ...found, reader: words }); i = found.end - 1; continue; }
+    }
+    if (ch === "\n" && heredocs.length) {
       flush();
       let at = i + 1;
       for (const h of heredocs.splice(0)) {
-        const body = at;
-        let end = command.length;
+        const first = at;
+        let end = command.length, joined = "";
         while (at < command.length) {
           const nl = command.indexOf("\n", at);
-          const line = command.slice(at, nl < 0 ? command.length : nl);
-          if ((h.tabs ? line.replace(/^\t+/, "") : line) === h.word) { end = at; at = nl < 0 ? command.length : nl + 1; break; }
-          at = nl < 0 ? command.length : nl + 1;
+          const next = nl < 0 ? command.length : nl + 1;
+          let line = command.slice(at, nl < 0 ? command.length : nl), tabs = 0;
+          if (h.tabs) while (line[tabs] === "\t") tabs++;
+          line = joined + line.slice(tabs);
+          if (line === h.word) { end = at; at = next; break; }
+          // In a substitution the `)` that ends it may stand on the delimiter's line.
+          if (sub && !joined && line.startsWith(h.word) && line.includes(")", h.word.length)) { end = at; at += tabs + h.word.length; break; }
+          // A body that expands joins a line that ends in a backslash to the next, so that one can't be the delimiter alone.
+          let slashes = 0;
+          if (!h.quoted) while (line[line.length - 1 - slashes] === "\\") slashes++;
+          // No more of it than shows it isn't the delimiter, so a long run of such lines stays linear.
+          joined = slashes % 2 ? line.slice(0, Math.min(line.length - 1, h.word.length + 1)) : "";
+          at = next;
           end = at;
         }
+        const text = command.slice(first, end), reader = unwrapped(h.reader)[0] ?? "";
         // The body is commands unless its reader is plainly not a shell and nothing later in a pipeline could run it.
-        if (h.piped || !READS_INPUT.test(unwrapped(h.reader)[0] ?? "")) commands.push(...parse(command.slice(body, end)));
-        else if (!h.quoted) for (const m of command.slice(body, end).matchAll(/\$\(|`/g)) {
-          const text = command.slice(body + m.index!);
-          let close = m[0].length, depth = 1;
-          for (; close < text.length; close++) {
-            if (m[0] === "`" && text[close] === "`") break;
-            if (m[0] !== "`") { if (text[close] === "(") depth++; if (text[close] === ")" && --depth === 0) break; }
-          }
-          commands.push(...parse(text.slice(m[0].length, close)));
-        }
+        if (!h.piped && READS_INPUT.test(reader)) { if (!h.quoted && scan(text, out, depth + 1, { body: true }).flawed) flawed = true; continue; }
+        const read = scan(text, out, depth + 1);
+        // Any other reader's body is often prose: an apostrophe in it hides no substitution, which still runs.
+        if (!h.quoted && read.open >= 0) scan(text.slice(read.open), out, depth + 1, { body: true });
+        if (read.flawed && SHELLS.has(reader)) flawed = true;
       }
+      if (!params) { segments?.push([start, at, i]); start = at; }
       i = at - 1; continue;
     }
+    // `2>&1`, `>&2`, `<&3`, `>|f` and `&>f` are redirections, not the end of a command; one ends the word before it, but for the
+    // number it redirects (`/>x` is `/` and `>x`).
+    if (redirect === i - 1 && (ch === "&" || (ch === "|" && command[redirect] === ">"))) { word += ch; continue; }
+    if (ch === "&" && command[i + 1] === ">" && command[i - 1] !== "&" && !params) { flushWord(); word = ch; continue; }
+    if ((ch === "<" || ch === ">") && !params && !arithmetic) {
+      if (redirect !== i - 1 && word !== "&" && !/^\d{1,9}$/.test(word)) flushWord();
+      word += ch; redirect = i; continue;
+    }
     // A pipe or process substitution after a here-document could hand its body to a shell.
-    if (!quote && (ch === "|" || (ch === "(" && /[<>]$/.test(word)))) for (const h of heredocs) h.piped = true;
-    // `{` and `}` group commands only as words of their own; inside a word they are brace expansion, as in `r{m,}`
-    // (but `${` starts a parameter, not an expansion).
-    if (!quote && ch === "{") { if (!word && (i + 1 >= command.length || /\s/.test(command[i + 1]!))) flush(); else if (word.endsWith("$")) { word += ch; params++; } else word += OPEN; continue; }
-    if (!quote && ch === "}") { if (params) params--; if (!word) flush(); else word += CLOSE; continue; }
-    if (!quote && /[;&|\n()]/.test(ch)) { flush(); continue; }
-    if (!quote && /\s/.test(ch)) { flushWord(); continue; }
+    if (ch === "|" || (ch === "(" && redirect === i - 1)) for (const h of heredocs) h.piped = true;
+    // `{` and `}` group commands only as words of their own; inside a word they are brace expansion, as in `r{m,}`.
+    if (ch === "{") { if (!word && !begun && (i + 1 >= command.length || /\s/.test(command[i + 1]!))) { flush(); cut(i); } else word += OPEN; continue; }
+    if (ch === "}") {
+      if (!word && (params || !begun)) { flush(); cut(i); begun = true; } else word += CLOSE;
+      if (params) params--;
+      continue;
+    }
+    if (/[;&|\n()]/.test(ch)) {
+      const math = ch === "(" && command[i + 1] === "(" && !word && (words[0] === "for" || words.every((w) => LEADS.has(w)));
+      flush();
+      if (!params && ch === "(") {
+        const group = math || (sub && i === from) ? "((" : "(";
+        groups.push(group);
+        if (group === "((") arithmetic++;
+      }
+      if (!params && ch === ")") {
+        const group = groups.at(-1);
+        if (!group && sub) return { end: i, open: -1, flawed };
+        // In a `case` it ends a pattern.
+        if (group !== "case") groups.pop();
+        if (group === "((") arithmetic--;
+      }
+      cut(i); continue;
+    }
+    if (/\s/.test(ch)) { flushWord(); continue; }
     word += ch;
   }
   flush();
-  return commands;
+  segments?.push([start, command.length, command.length]);
+  const hides = quotes.length > (body ? 1 : 0);
+  return { end: command.length, open: hides ? open : -1, flawed: flawed || sub || hides };
+}
+
+function parse(command: string): string[][] {
+  const out: string[][] = [];
+  if (scan(command, out, 0).flawed) out.push([UNREAD]);
+  return out;
+}
+
+/**
+ * The command's segments, split where `simpleCommands` splits (unquoted
+ * `; & | ( )`, newlines, and `{` or `}` on their own). A substitution or a
+ * here-document's body stays in the segment that holds it.
+ */
+export function segments(command: string): Segment[] {
+  const out: Segment[] = [];
+  scan(command, [], 0, { segments: out });
+  return out;
 }
 
 /** A simple command without its wrappers (`sudo -u root`, `env X=1`, `timeout 5`), its program's path dropped. */
@@ -432,6 +569,7 @@ export function suspectCommand(command: string, where: SuspectWhere = "machine")
     .map((s) => (where === "saved" && s.discards ? { ...s, test: (w: string[]) => s.test(w) && !!s.unsaved?.(w) } : s));
   let cwd: string | undefined;
   for (const parsed of simpleCommands(command)) {
+    if (parsed[0] === UNREAD) return "Part of this command can't be read, such as text after a quote left open, so it isn't checked for deletes.";
     const words = unwrapped(parsed);
     if (!words.length) continue;
     if (words[0] === "cd" || words[0] === "pushd") { cwd = movedTo(cwd, args(words)[0]); continue; }
@@ -503,7 +641,7 @@ export function discardsKnown(command: string): boolean {
   // Where the line may run part of itself apart: a subshell, group, substitution, background job, here document or pipe.
   const plain = command.replaceAll("&&", "").replaceAll(">&", "").replaceAll("&>", "");
   if (/[(){}`&<]/.test(plain)) return false;
-  return !command.split("&&").flatMap((p) => p.split(";")).flatMap((p) => p.split("\n"))
+  return !command.replaceAll("\\\n", "").split("&&").flatMap((p) => p.split(";")).flatMap((p) => p.split("\n"))
     .some((part) => part.replaceAll("||", "").includes("|") && /\b(?:cd|pushd)\b/.test(part));
 }
 
@@ -568,7 +706,7 @@ export function generatedRemovals(command: string): string[] | undefined {
   for (const parsed of simpleCommands(command)) {
     const words = unwrapped(parsed);
     if (!words.length) continue;
-    if (words[0] === "popd") return undefined;
+    if (words[0] === "popd" || words[0] === UNREAD) return undefined;
     if (words[0] === "cd" || words[0] === "pushd") {
       const to = args(words)[0];
       if (parsed[0] !== words[0] || to === undefined || to === "-" || UNRESOLVED.test(to)) return undefined;
@@ -733,14 +871,15 @@ export function machineSetup(account: string, keyLine: string, asUser = false, n
   if (nixos) return nixosSetup(account, keyLine, asUser);
   const line = keyLine.replaceAll("'", "'\\''");
   // An earlier line for the same key (an older setup's, say with `from=`) goes, so running the setup again leaves one line.
-  const blob = keyBlob(keyLine);
-  const dropOld = (file: string) => `sed -i '\\|${blob}|d' ${file}`;
+  const blob = keyBlob(keyLine)!;
   if (asUser) {
     return { setup: chain([
       `# The agent's key, in your own keys file: run as ${account}, without sudo`,
       "install -d -m 700 ~/.ssh",
       "touch ~/.ssh/authorized_keys",
-      dropOld("~/.ssh/authorized_keys"),
+      dropKey(blob, "~/.ssh/authorized_keys"),
+      // A last line with no newline would take the agent's key onto its end.
+      '{ [ -z "$(tail -c 1 ~/.ssh/authorized_keys)" ] || echo >> ~/.ssh/authorized_keys; }',
       `printf '%s\\n' '${line}' >> ~/.ssh/authorized_keys`,
       "chmod 600 ~/.ssh/authorized_keys",
       ...FINGERPRINT,
@@ -757,7 +896,8 @@ export function machineSetup(account: string, keyLine: string, asUser = false, n
     "# The agent's key, in a file only root can change, beside any key already there",
     "sudo install -d -m 755 /etc/ssh/authorized_keys",
     `sudo touch ${keys}`,
-    `sudo ${dropOld(keys)}`,
+    `sudo ${dropKey(blob, keys)}`,
+    `{ [ -z "$(sudo tail -c 1 ${keys})" ] || echo | sudo tee -a ${keys} > /dev/null; }`,
     `printf '%s\\n' '${line}' | sudo tee -a ${keys} > /dev/null`,
     `sudo chmod 644 ${keys}`,
     sshdMatch(account),

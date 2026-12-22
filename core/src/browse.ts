@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
 import type { Readable, Writable } from "node:stream";
+import { StringDecoder } from "node:string_decoder";
 import { BOT_MARKERS, CAMOUCAT_DRIVER } from "./web.ts";
 import { BROWSER_PROFILE } from "./workspace/sandbox.ts";
 
@@ -177,7 +178,8 @@ export class Browser {
       let late = false;
       const ready = new Promise<void>((resolve, reject) => { this.waiting.set(0, { resolve: () => resolve(), reject: (e) => reject(late ? new Error(`the browser didn't start in ${this.limitMs / 1000} seconds`) : e) }); });
       child.stdin.on("error", () => {});
-      child.stdout.on("data", (d: Buffer) => this.read(d));
+      const decoder = new StringDecoder("utf8"); // a character can be split between two chunks
+      child.stdout.on("data", (d: Buffer) => this.read(decoder.write(d)));
       child.on("close", () => {
         if (this.child === child) {
           this.manual?.abort();
@@ -196,8 +198,8 @@ export class Browser {
     return this.starting;
   }
 
-  private read(d: Buffer): void {
-    this.buffer += d.toString("utf8");
+  private read(d: string): void {
+    this.buffer += d;
     let i: number;
     while ((i = this.buffer.indexOf("\n")) >= 0) {
       const line = this.buffer.slice(0, i);

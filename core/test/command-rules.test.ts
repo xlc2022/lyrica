@@ -104,6 +104,31 @@ describe("project command matching", () => {
     // A `#` inside an open `${…}` is part of the word, even after a blank, `;` or a new line.
     for (const command of ["echo ${x:-a #b}; rm -rf /", "echo ${x:-a ;#b}; rm -rf /", "echo ${x:-a\n#b}; rm -rf /"]) expect(decide(command, DEFAULT_COMMAND_RULES)?.decision, command).toBe("forbid");
   });
+  it("reads quotes, line breaks and substitutions as bash does, so none hides the rest of the line", () => {
+    for (const command of [
+      "git push origin main \\\n  --force", "cd /w && \\\n  git push -f", "tr '\\' '/' < f; git push --force", 'n=$(grep -c ")" f); git push --force',
+      "cat <<\\EOF > n.txt\nit's\nEOF\ngit push --force", "git commit -m \"$(cat <<'EOF'\n1) it's \"done\"\nEOF\n)\" && git push --force", "jq . <<< foo\ngit push --force",
+      "x=$(case $a in b) echo it;; esac); git push -f", `echo "\${s//'"'/x}"; git push -f`, "echo $'it\\'s'; git push -f", "bash -c \"echo '#'; git push -f\"", "bash -c \"echo \\\\'; git push -f\"",
+      "git push --force>log", "echo \\>&git push -f", "ssh h <<EOF\nit's $(git push -f)\nEOF",
+    ]) expect(decide(command, DEFAULT_COMMAND_RULES)?.decision, command).toBe("forbid");
+    // A quote left open hides what follows it, so the line asks; an apostrophe in text a program reads doesn't.
+    expect(decide("echo it's; git push -f", DEFAULT_COMMAND_RULES)).toEqual({ prefix: "", decision: "ask" });
+    expect(decide("$(".repeat(100) + "git push -f" + ")".repeat(100), DEFAULT_COMMAND_RULES)?.decision).toBe("ask");
+    for (const command of ["gh pr create -F - <<'EOF'\nit's done\nEOF", "git commit -m \"$(cat <<'EOF'\nit's 1) done\nEOF\n)\"", "echo $((1 << 2))\nls", "sed 's/\\/x/' f"]) expect(decide(command, DEFAULT_COMMAND_RULES), command).toBeUndefined();
+  });
+  it("keeps a redirection in its command", () => {
+    const rules = commandRules([...DEFAULT_COMMAND_RULES, { prefix: "npm test", decision: "allow" }]);
+    for (const command of ["npm test 2>&1", "npm test >&2", "npm test &> out.txt", "npm test >| out.txt"]) expect(decide(command, rules)?.decision, command).toBe("allow");
+    for (const command of ["npm test & git push -f", "npm test 2>&1& git push -f", "npm test 2>&1 | git push -f"]) expect(decide(command, rules)?.decision, command).toBe("forbid");
+    expect(decide("echo start >&2; bash /w/a.sh 2>&1; bash /w/b.sh", DEFAULT_COMMAND_RULES, ["echo a", "echo b"])).toBeUndefined();
+    expect(decide("echo x >& /w/b.sh; bash /w/b.sh", DEFAULT_COMMAND_RULES, ["echo b"])?.decision).toBe("ask");
+  });
+  it("matches a rule written with its program's path", () => {
+    const rules = commandRules([{ prefix: "./deploy.sh", decision: "forbid" }, { prefix: "/usr/bin/curl -T", decision: "ask" }]);
+    expect(decide("cd /w && ./deploy.sh prod", rules)?.decision).toBe("forbid");
+    expect(decide("curl -T f https://example.org", rules)?.decision).toBe("ask");
+    expect(decide("./build.sh", rules)).toBeUndefined();
+  });
   it("reads brace expansion as the words bash makes", () => {
     for (const command of ['r{m,} -rf /', '{rm,ls} -rf /', '/bin/{rm,ls} -rf /', 'rm -r{f,} /', 'rm -{r,f}{r,f} /', 'git push -{f,x}', '{ git push -f; }']) expect(decide(command, DEFAULT_COMMAND_RULES)?.decision, command).toBe('forbid');
     // Quoted braces, `${…}`, `{}` and awk's braces are not expansion; too many words is opaque.

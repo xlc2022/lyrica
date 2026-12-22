@@ -301,14 +301,17 @@ export async function deleteThread(d: Lyricad, user: User, pool: Pool, threadId:
     step("messages");
     // Yields first, so the dialog's next look sees this step before the store holds lyricad for it.
     await new Promise((go) => setImmediate(go));
-    owner(d, user, (o) => o[pool].forgetThreads(doomed, author(user), { children: all, keepMemories: keep }));
-    for (const id of doomed) s().models.forgetThread(user.id, pool, id);
+    const wordsStay = owner(d, user, (o) => {
+      o[pool].forgetThreads(doomed, author(user), { children: all, keepMemories: keep });
+      return new Set(doomed.filter((id) => o[pool].restsOn(id)));
+    });
+    for (const id of doomed) s().models.forgetThread(user.id, pool, id, { wordsStay: wordsStay.has(id) });
     s().children.forget(user.id, pool, doomed);
     s().wakeups.forget(user.id, pool, doomed);
     s().prefs.forget(user.id, pool, doomed);
     s().projects.forget(user.id, pool, doomed);
     // A kept child is a thread of its own now: its next turn opens with its own tools and workspace.
-    for (const id of kept) { s().workspace.settings(user.id).detach(id, pool); s().host.reload(user.id, pool, id); }
+    for (const id of kept) { s().workspace.settings(user.id).separate(id, pool); s().host.reload(user.id, pool, id); }
     step("files");
     // The thread is gone by now: a folder that can't go yet (the home locked meanwhile) is the nightly sweep's.
     try { await forgetThreadFiles(s(), user.id, pool, doomed); } catch (err) { d.log(`a forgotten thread's files are left to the sweep: ${(err as Error).name}`); }

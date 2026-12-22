@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { CloudModelForbidden, Offline, queryText, type CallContext } from "../src/index.ts";
+import { CloudModelForbidden, HostRefused, Offline, queryText, type CallContext } from "../src/index.ts";
 import { fakeEmbed, toyVector } from "./fake-embed.ts";
 import { withModels } from "./helpers.ts";
 
@@ -44,6 +44,16 @@ describe("embeddings", () => {
     expect(s.cpu.server.heard).toHaveLength(1);
     await s.cpu.server.stop();
     await expect(s.models.embed(s.ctx(), ["a recipe"])).rejects.toThrow(Offline);
+  });
+
+  it("keeps a pool's index with the listed model after its host couldn't run it once, though a call falls back", async () => {
+    const s = await setup();
+    const answered = await s.models.callWithFallback("embedding", s.ctx(), {}, async (r) => {
+      if (r.endpoint.name === "gpu-embed") throw new HostRefused("model_unavailable", "It couldn't load.");
+      return r.endpoint.name;
+    });
+    expect(answered).toBe("cpu-embed");
+    for (const pool of ["general", "private"] as const) expect(s.models.indexModel(s.ada.id, pool)?.offeringId).toBe(s.gpu.ref.offeringId);
   });
 
   it("never embeds a private or local-only thread's text with a cloud model", async () => {

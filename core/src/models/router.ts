@@ -126,19 +126,19 @@ export class ModelRouter {
    * `probeLast`), so a machine that is off is passed over before the call
    * rather than after. When the health cache says every machine is away, it
    * asks them again, once, in order, so one that has just come back answers.
-   * Throws Offline when none does.
+   * Throws Offline when none does. `exceptModels`: models this call has tried already.
    */
-  async resolveLive(task: Task, ctx: CallContext, need: Need = {}, opts: { probeMs?: number; probeLast?: boolean } = {}): Promise<Resolution> {
+  async resolveLive(task: Task, ctx: CallContext, need: Need = {}, opts: { probeMs?: number; probeLast?: boolean; exceptModels?: ReadonlySet<string> } = {}): Promise<Resolution> {
     const ms = opts.probeMs ?? PROBE_MS;
     let revived = false;
     for (;;) {
       let r: Resolution;
       try {
-        r = this.resolve(task, ctx, need);
+        r = this.resolve(task, ctx, need, { exceptModels: opts.exceptModels });
       } catch (err) {
         if (!(err instanceof Offline) || revived) throw err;
         revived = true;
-        if (!(await this.revive(task, ctx, need, ms))) throw err;
+        if (!(await this.revive(task, ctx, need, ms, opts.exceptModels))) throw err;
         continue;
       }
       const h = this.models.health.get(r.endpoint.id);
@@ -151,12 +151,14 @@ export class ModelRouter {
   }
 
   /** Asks the task's machines that the health cache calls down, in order, until one answers. */
-  private async revive(task: Task, ctx: CallContext, need: Need, ms: number): Promise<boolean> {
+  private async revive(task: Task, ctx: CallContext, need: Need, ms: number, tried?: ReadonlySet<string>): Promise<boolean> {
     const except = new Set<string>();
+    // A model its own host couldn't run says nothing about the machines: it is no reason to ask one.
+    const exceptModels = new Set([...tried ?? [], ...[...this.modelDown].filter(([, at]) => Date.now() - at < HEALTH_MS).map(([id]) => id)]);
     for (;;) {
       let r: Resolution;
       try {
-        r = this.resolve(task, ctx, need, { evenIfDown: true, except });
+        r = this.resolve(task, ctx, need, { evenIfDown: true, except, exceptModels });
       } catch {
         return false;
       }
@@ -170,7 +172,7 @@ export class ModelRouter {
   /**
    * One call, on the task's models in turn: a model whose machine can't be
    * reached or is away (`isUnreachable`) is marked down and the next one
-   * tries; so does one too big for its machine's GPU. Any other failure is the call's own and is thrown as is. When none
+   * tries; so does one too big for its machine's GPU. Each model is tried once, however long the call takes. Any other failure is the call's own and is thrown as is. When none
    * answers, throws Offline naming every model tried. The call records itself.
    */
   async callWithFallback<T>(task: Task, ctx: CallContext, need: Need, call: (r: Resolution) => Promise<T>, opts: { probeMs?: number } = {}): Promise<T> {
@@ -179,13 +181,11 @@ export class ModelRouter {
     for (;;) {
       let r: Resolution;
       try {
-        r = await this.resolveLive(task, ctx, need, opts);
+        r = await this.resolveLive(task, ctx, need, { ...opts, exceptModels: used });
       } catch (err) {
         if (err instanceof Offline && tried.length) throw new Offline(task, [...tried, ...err.tried.filter((t) => !tried.some((x) => x.label === t.label))]);
         throw err;
       }
-      // A machine that answers its probe but fails every call: don't go round again.
-      if (used.has(r.offering.id)) throw new Offline(task, tried);
       used.add(r.offering.id);
       // What a call failed on is said once, with why it failed, ahead of what this resolve skipped.
       const fresh = <T extends { label: string }>(l: T[]) => l.filter((x) => !tried.some((t) => t.label === x.label));
@@ -576,7 +576,7 @@ export class ModelRouter {
     if (ep.pausedAt) return `${ep.name} is paused`;
     if (this.models.planFallingBack(ep.id)) return `${ep.name} has reached its plan's limit`;
     const m = this.modelDown.get(o.id);
-    if (m !== undefined && Date.now() - m < HEALTH_MS) return `${ep.name} couldn't run it`;
+    if (opts.exceptModels?.has(o.id) || (!opts.evenIfDown && m !== undefined && Date.now() - m < HEALTH_MS)) return `${ep.name} couldn't run it`;
     if (opts.except?.has(ep.id)) return `${ep.name} is down`;
     const h = this.models.health.get(ep.id);
     if (!opts.evenIfDown && h && !h.up && Date.now() - h.at < HEALTH_MS) return `${ep.name} is down`;

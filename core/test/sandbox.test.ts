@@ -1,4 +1,4 @@
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { createServer as createHttpServer } from "node:http";
 import { connect as connectTcp, createServer, type Server } from "node:net";
@@ -74,6 +74,20 @@ describe("a project chat's sandbox", () => {
     expect(() => chat.allow("/shared/page.html", true)).toThrow(/read-only in a project chat/);
     expect(chat.allow("/shared/page.html", false)).toBe("/shared/page.html");
     expect(chat.allow("/workspace/notes.md", false)).toBe("/workspace/notes.md");
+  });
+});
+
+describe("a sandbox run's output", () => {
+  // The process stands in for the sandboxed one, which can't start everywhere the tests run.
+  const running = (script: string) => { const b = box(); vi.spyOn(b, "start").mockImplementation(async () => spawn("sh", ["-c", script], { stdio: ["pipe", "pipe", "pipe"] }) as never); return b.ops(); };
+  it("ends with its last lines and what was left out when the command runs out of time", async () => {
+    let out = "";
+    await expect(running("seq 1 20000; echo THE-REASON; exec sleep 30").bash.exec("x", "/workspace", { onData: (d) => { out += d.toString(); }, timeout: 1 })).rejects.toThrow("timeout:1");
+    expect(out).toContain("THE-REASON");
+    expect(out).toMatch(/left out/);
+  });
+  it("refuses a file over 64 MB rather than hold it in memory", async () => {
+    await expect(running("head -c 70000000 /dev/zero").edit.readFile("/workspace/big.log")).rejects.toThrow("/workspace/big.log is larger than 64 MB: read the part you need with bash (head, tail, sed -n)");
   });
 });
 

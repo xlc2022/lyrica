@@ -27,6 +27,8 @@ export interface RemoteStat { uid: number; gid: number; mode: number; symlink: b
 /** Thrown for a path that doesn't exist, by every transport. */
 export class RemoteMissing extends Error { readonly code = "ENOENT"; }
 export const isMissing = (err: unknown): boolean => err instanceof RemoteMissing;
+/** Whether a file couldn't be made at all: SFTP's permission denied, or its bad message, which OpenSSH gives a name too long. */
+export const isRefused = (err: unknown): boolean => [3, 5].includes(Number((err as { code?: unknown } | null)?.code));
 
 /** One open connection: a command channel and the SFTP calls SshTarget uses. */
 export interface SshSession {

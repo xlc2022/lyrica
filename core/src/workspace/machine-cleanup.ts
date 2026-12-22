@@ -45,6 +45,13 @@ export function keyBlob(keyLine: string | undefined): string | undefined {
 }
 
 /**
+ * Takes the lines holding the key's blob out of a keys file. A line another key starts, joined to by a setup that
+ * appended after a last line with no newline, loses only the agent's part. Base64 has no `|`, and `+` and `/` are
+ * plain in a basic regular expression.
+ */
+export const dropKey = (blob: string, file: string) => `sed -i -e 's|\\(.\\)restrict[^ ]* ssh-ed25519 ${blob}.*|\\1|' -e '\\|${blob}|d' ${file}`;
+
+/**
  * The steps for a removed machine, each a command of its own so the user
  * picks which to run. SSH on the agent's own account: its key out of the keys file
  * (any other key there stays), its sudoers lines out of the sudoers file
@@ -77,14 +84,12 @@ export function machineCleanup(m: CleanupMachine): CleanupStep[] {
     ];
   }
   const blob = keyBlob(m.keyLine);
-  // `\|…|d` deletes the lines holding the blob; base64 has no `|`, and `+` and `/` are plain in a basic regular expression.
-  const dropKey = (file: string) => `sed -i '\\|${blob}|d' ${file}`;
   if (m.asUser) {
-    return blob ? [{ name: "Key", hint: `Removes the agent's key from ${account}'s own keys file. Run it as ${account}, without sudo.`, command: dropKey("~/.ssh/authorized_keys") }] : [];
+    return blob ? [{ name: "Key", hint: `Removes the agent's key from ${account}'s own keys file. Run it as ${account}, without sudo.`, command: dropKey(blob, "~/.ssh/authorized_keys") }] : [];
   }
   const keys = keysFile(account);
   return [
-    ...(blob ? [{ name: "Key", hint: "Removes the agent's key for this machine. Other keys in the file stay.", command: `sudo ${dropKey(keys)}` }] : []),
+    ...(blob ? [{ name: "Key", hint: "Removes the agent's key for this machine. Other keys in the file stay.", command: `sudo ${dropKey(blob, keys)}` }] : []),
     {
       name: "Sudo",
       hint: `Removes the sudo rights given to ${account}, if any. Other accounts' lines stay.`,

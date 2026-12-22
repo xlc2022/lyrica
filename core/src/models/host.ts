@@ -8,7 +8,7 @@ import { request } from "node:http";
 import { connect, type TLSSocket } from "node:tls";
 import { EventEmitter } from "node:events";
 import { Agent, Client, Pool, fetch as undiciFetch, type Dispatcher } from "undici";
-import { tailnetSocket } from "./tailnet.ts";
+import { tailnetSocket, undiciInit } from "./tailnet.ts";
 import type { Db } from "../db.ts";
 
 /** The host presented a key other than the pinned one. The connection is closed before anything is sent. */
@@ -120,6 +120,9 @@ export function hostOrigin(address: string): string {
   return `https://${u.hostname}:${u.port || HOST_PORT}`;
 }
 
+/** The longest headers a host's answer may have: Headless Koharu's letter reports up to 500 lines in one, near 90 bytes each. */
+const MAX_HEADERS = 64 * 1024;
+
 /**
  * An undici dispatcher that presents Lyrica's certificate over TLS 1.3 and,
  * before handing the socket over (so before any request byte is written),
@@ -129,6 +132,7 @@ export function hostOrigin(address: string): string {
 function pinnedAgent(id: Identity, pin: string, opts: { headersTimeout?: number } = {}): Agent {
   return quiet(new Agent({
     ...opts,
+    maxHeaderSize: MAX_HEADERS,
     // undici can emit "error" on a client while it ends a body cut off mid-stream. The request
     // still fails through its own promise; with no listener the event would end the process.
     factory: (origin, opts) => quiet(new Pool(origin, { ...opts, factory: (o, c) => quiet(new Client(o, c)) })),
@@ -206,17 +210,6 @@ export function hostFetch(id: Identity, host: { addresses: string[]; pin: string
       headers.set("x-lyrica-job", randomBytes(16).toString("base64url"));
       init = { ...init, headers };
     }
-    // undici's own fetch knows only its own FormData: it sends Node's as the text "[object FormData]", which a host
-    // refuses as not JSON. So a form goes as the stream Node's Response makes of it, with that stream's boundary.
-    // Each try makes its own stream, as a stream is read only once.
-    const form = init?.body instanceof FormData ? init.body : undefined;
-    const sendable = (): RequestInit | undefined => {
-      if (!form) return init;
-      const r = new Response(form);
-      const headers = new Headers(init!.headers);
-      headers.set("content-type", r.headers.get("content-type")!);
-      return { ...init, headers, body: r.body, duplex: "half" } as RequestInit;
-    };
     // A kept-alive connection the host already closed fails before any answer; a GET is safe to send again on a fresh one.
     const attempts = method === "GET" || method === "HEAD" ? 2 : 1;
     for (const origin of origins) {
@@ -225,7 +218,7 @@ export function hostFetch(id: Identity, host: { addresses: string[]; pin: string
           // undici's own fetch, so the dispatcher and the fetch are the same version.
           // DELETE can verify large model files before answering. Its caller sets the time limit.
           const job = v1 || method === "DELETE" || (method === "POST" && /^\/host\/v1\/((images|videos)\/|models\/(load|reload|pin)$)/.test(url.pathname));
-          const res = (await undiciFetch(new URL(url.pathname + url.search, origin), { ...(sendable() as object), dispatcher: job ? jobs : dispatcher })) as unknown as Response;
+          const res = (await undiciFetch(new URL(url.pathname + url.search, origin), { ...(undiciInit(init) as object), dispatcher: job ? jobs : dispatcher })) as unknown as Response;
           reached?.(origin);
           const err = await hostError(res);
           if (err && AWAY.has(err.code)) away(err.message, err.code);

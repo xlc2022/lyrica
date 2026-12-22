@@ -48,6 +48,15 @@ describe("settings backup", () => {
     expect(db(rt.sam.id, (x) => x.prepare("SELECT api, base_url, api_key FROM endpoints").all())).toEqual([{ api: "claude-console", base_url: "https://api.anthropic.com/v1", api_key: KEY }]);
   });
 
+  it("leaves a Claude plan's sign-in as it is here, whatever a file says of it", async () => {
+    const { rt, ada, u, db, text, send } = await setup();
+    db(rt.ada.id, (x) => x.prepare("INSERT INTO endpoints (id, name, kind, api, base_url, api_key, created_at) VALUES ('66666666-ffff-4fff-8fff-666666666666', 'Claude', 'cloud', 'claude', 'https://api.anthropic.com', 'signed-in', '2026-01-01T00:00:00Z')").run());
+    const file = (await ada.bytes("POST", `${u}/settings/export`, { parts: ["endpoints"], secrets: false })).bytes;
+    expect(text(file)).not.toContain("signed-in");
+    expect((await send(ada, `${u}/settings/import`, file)).status).toBe(200);
+    expect(db(rt.ada.id, (x) => x.prepare("SELECT api_key FROM endpoints WHERE api = 'claude'").get())).toEqual({ api_key: "signed-in" });
+  });
+
   it("a sealed file hides everything but its facts and brings connections back with their secrets", async () => {
     const { rt, logs, ada, u, db, seed, wipe, text, header, send } = await setup();
     const ids = seed(rt.ada.id);

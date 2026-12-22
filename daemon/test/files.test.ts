@@ -517,6 +517,31 @@ describe("a copy in the thread's sandbox", () => {
   });
 });
 
+describe("an upload in the thread's sandbox", () => {
+  it("takes a free name, and on a full disk fails with the reason and leaves nothing", async () => {
+    const { ThreadFiles } = await import("@lyrica/core");
+    const { readFileSync } = await import("node:fs");
+    const { spawnSync } = await import("node:child_process");
+    const dir = mkdtempSync(join(tmpdir(), "lyrica-upload-")), bin = mkdtempSync(join(tmpdir(), "lyrica-bin-"));
+    let path = process.env.PATH;
+    const box = { allow: (p: string) => p, run: async (argv: string[], o: { input?: Buffer }) => { const r = spawnSync(argv[0]!, argv.slice(1), { input: o.input, env: { PATH: path } }); return { code: r.status, signal: r.signal, stdout: r.stdout, stderr: r.stderr }; } };
+    try {
+      const files = new ThreadFiles(box as unknown as Sandbox, [], () => {}, dir);
+      expect(await files.upload(dir, "report.pdf", Buffer.from("one"))).toBe(join(dir, "report.pdf"));
+      expect(await files.upload(dir, "report.pdf", Buffer.from("two"))).toBe(join(dir, "report-2.pdf"));
+      expect(readFileSync(join(dir, "report-2.pdf"), "utf8")).toBe("two");
+      // cat as it ends when the disk fills: some bytes written, then its error.
+      writeFileSync(join(bin, "cat"), '#!/bin/sh\nhead -c 4\necho "cat: write error: No space left on device" >&2\nexit 1\n', { mode: 0o755 });
+      path = `${bin}:${path}`;
+      await expect(files.upload(dir, "report.pdf", Buffer.alloc(100_000, 1))).rejects.toThrow("No space left on device");
+      expect(readdirSync(dir).sort()).toEqual(["report-2.pdf", "report.pdf"]);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+      rmSync(bin, { recursive: true, force: true });
+    }
+  });
+});
+
 describe("a ranged read in the thread's sandbox", () => {
   it("sends only the asked bytes and refuses a range past the end", async () => {
     const { ThreadFiles } = await import("@lyrica/core");
@@ -602,6 +627,30 @@ describe("the thumbnails the panel serves", () => {
       await expect(files.thumb(join(dir, "kept.png"))).rejects.toThrow("is not a file");
       expect(readdirSync(join(dir, ".lyrica", "thumbs"))).toEqual(["art"]);
       void cache;
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});
+
+describe("a thumbnail asked for twice at once", () => {
+  it("is whole for both", async () => {
+    try { execFileSync("convert", ["-version"]); } catch { return; /* no ImageMagick here */ }
+    const { ThreadFiles } = await import("@lyrica/core");
+    const { spawn } = await import("node:child_process");
+    const dir = mkdtempSync(join(tmpdir(), "lyrica-thumbs-"));
+    try {
+      const box = { allow: (p: string) => p, run: (argv: string[]) => new Promise((resolve) => {
+        const child = spawn(argv[0]!, argv.slice(1)), out: Buffer[] = [], err: Buffer[] = [];
+        child.stdout.on("data", (d: Buffer) => out.push(d));
+        child.stderr.on("data", (d: Buffer) => err.push(d));
+        child.on("close", (code, signal) => resolve({ code, signal, stdout: Buffer.concat(out), stderr: Buffer.concat(err) }));
+      }) };
+      const files = new ThreadFiles(box as unknown as Sandbox, [], () => {}, dir);
+      execFileSync("convert", ["-size", "2000x1500", "plasma:", join(dir, "big.png")]);
+      const asked = await Promise.all(Array.from({ length: 12 }, async (_, i) => { await new Promise((r) => setTimeout(r, i * 60)); return files.thumb(join(dir, "big.png")); }));
+      for (const t of asked) expect(t!.bytes.subarray(-8, -4).toString("latin1")).toBe("IEND"); // a PNG's last chunk
+      expect(readdirSync(join(dir, ".lyrica", "thumbs"))).toEqual(["big.png.png"]);
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }

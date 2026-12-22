@@ -39,6 +39,13 @@ describe("ShellCheck before the agent's bash calls", () => {
     expect(parts("cat <<EOF > f\nrm -rf $dir\nEOF\nls")).toEqual(["cat <<EOF > f\nrm -rf $dir\nEOF\n", "ls"]);
   });
 
+  it("keeps a path with braces whole, and skips an apostrophe in a comment", async () => {
+    const f = (line: number, column: number, code = 2154): ShellFinding[] => [{ code, level: "warning", line, column, message: "name is referenced but not assigned." }];
+    expect(await malformedCommand("rm -rf /srv/{cache,tmp}/$name", async () => f(1, 25))).toBeDefined();
+    expect(await malformedCommand('rm -rf "$a" ${b:?}/x $c', async () => f(1, 22, 2086))).toBeDefined();
+    expect(await malformedCommand("# it's a note\ncp $a $b\nrm -f /tmp/x", async () => f(2, 4, 2086))).toBeUndefined();
+  });
+
   it("reads a delete behind the shell's own keywords", () => {
     expect(suspectCommand("if true; then rm -rf /tmp/x; fi", "sandbox")).toBe("This deletes a folder and everything in it.");
     expect(suspectCommand("for d in a b; do rm -r $d; done", "sandbox")).toBe("This deletes a folder and everything in it.");

@@ -134,6 +134,12 @@ describe("grants", () => {
     }
   });
 
+  it("change a default stored before a switch existed", async () => {
+    const { users, ada, settings } = await setup();
+    users.userDb(ada.id).prepare("INSERT INTO settings (key, value) VALUES ('workspace.network.general', ?)").run(JSON.stringify({ internet: true, services: false, hosts: ["nas.lan"] }));
+    expect(settings.setDefaultNetwork("general", { internet: false })).toEqual({ internet: false, services: false, hosts: ["nas.lan"], uploads: true, pageReader: false, mullvad: false });
+  });
+
   it("keep uploads on unless the default or the thread turns them off, and a child never turns them back on", async () => {
     const { settings } = await setup();
     settings.setDefaultNetwork("general", { uploads: false });
@@ -163,17 +169,16 @@ describe("grants", () => {
     expect(settings.network("c3", "general").pageReader).toBe(false);
     settings.setThread("g3", "general", { pageReader: true });
     expect(settings.network("c3", "general").pageReader).toBe(true);
-    expect(() => settings.checkInherited("c3", "general")).not.toThrow();
     expect(() => settings.setThread("c3", "general", { pageReader: false })).toThrow(/Page reader on/);
     settings.setThread("g3", "general", { pageReader: null });
     settings.setDefaultNetwork("general", { pageReader: true });
     expect(settings.network("c3", "general").pageReader).toBe(true);
-    // Leaving the family keeps it on, whether cut loose (separate) or kept when the parent goes (detach).
+    // Leaving the family keeps it on, whether cut loose or kept when the parent goes.
     settings.setDefaultNetwork("general", { pageReader: false });
     settings.setThread("g3", "general", { pageReader: true });
     settings.inheritSettings("g3", "c4", "general");
     settings.separate("c3", "general");
-    settings.detach("c4", "general");
+    settings.separate("c4", "general");
     expect(settings.network("c3", "general").pageReader).toBe(true);
     expect(settings.network("c4", "general").pageReader).toBe(true);
     settings.forgetThreads(["g1"]);
@@ -256,7 +261,6 @@ describe("grants", () => {
     settings.setThread("parent", "general", { grants: [{ path: films, writable: true }] });
     expect(settings.effective("child").grants).toEqual([{ path: films, writable: true }]);
     expect(settings.effective("grandchild").grants).toEqual([]);
-    expect(() => settings.checkInherited("grandchild", "general")).not.toThrow();
     // Another change to the child carries the narrowing with it, rather than being refused.
     expect(settings.setThread("child", "general", { mode: "ask" }).grants).toEqual([{ path: films, writable: true }]);
     // A parent gaining a folder, or getting back one it lost, gives the child nothing new.
@@ -702,6 +706,25 @@ describe("modes and switches", () => {
     expect(settings.thread("grandchild")).toMatchObject({ mode: "ask", webSearch: true });
   });
 
+  it("keep a child working, narrowed, when its parent is made stricter", async () => {
+    const { settings } = await setup();
+    settings.setThread("parent", "general", { mode: "auto", internet: true, services: true, hosts: ["10.0.0.5"] });
+    settings.inheritSettings("parent", "child", "general");
+    settings.inheritSettings("child", "grandchild", "general");
+    settings.setThread("parent", "general", { mode: "ask", webSearch: false, images: false, uploads: false, services: false, hosts: [] });
+    for (const id of ["child", "grandchild"]) expect(settings.network(id, "general")).toMatchObject({ internet: true, uploads: false, services: false, hosts: [] });
+    settings.setThread("parent", "general", { internet: false });
+    expect(settings.network("grandchild", "general").internet).toBe(false);
+    // Another change to the child goes through; one wider than the parent is still refused.
+    settings.setThread("child", "general", { webSearch: false });
+    expect(settings.effective("child")).toMatchObject({ mode: "ask", webSearch: false });
+    expect(() => settings.setThread("child", "general", { internet: true })).toThrow(/no internet/);
+    // On its own, it keeps what applied to it.
+    settings.separate("grandchild", "general");
+    expect(settings.effective("grandchild")).toMatchObject({ mode: "ask", webSearch: false });
+    expect(settings.network("grandchild", "general")).toMatchObject({ internet: false, uploads: false, hosts: [] });
+  });
+
   it("let the user choose a project thread's own mode, past the project chat's, while its subagents stay capped by it", async () => {
     const { settings } = await setup();
     settings.setBypassAllowed(true);
@@ -710,7 +733,6 @@ describe("modes and switches", () => {
     expect(() => settings.setThread("task", "general", { mode: "bypass" })).toThrow(/permission mode is auto/);
     expect(settings.setThread("task", "general", { mode: "bypass" }, { ownMode: true }).mode).toBe("bypass");
     expect(settings.effective("task").mode).toBe("bypass");
-    expect(() => settings.checkInherited("task", "general")).not.toThrow();
     // The chat made stricter later leaves it as chosen; its own subagent still follows it.
     settings.setThread("chat", "general", { mode: "ask" });
     expect(settings.effective("task").mode).toBe("bypass");

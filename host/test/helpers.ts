@@ -37,6 +37,7 @@ export function call(c: Call): Promise<Reply> {
   return new Promise((resolve, reject) => {
     const req = https.request(
       {
+        maxHeaderSize: 64 * 1024,
         host: c.host ?? "127.0.0.1",
         port: c.port,
         path: c.path,

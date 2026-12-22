@@ -53,7 +53,9 @@ memory are now the page index, which has a cap and which Tidy keeps short.
 Each cap is in characters, in `core/src/store/caps.ts` (`MEMORY_CAPS`). The
 store enforces each where memory is written. A write that would pass a cap
 is refused, and the refusal says what to merge or shorten. Nothing is cut
-to fit, in storage or in the prompt.
+to fit, in storage or in the prompt. The pages of a deleted project can
+bring the index outside projects past its cap. Then a write that makes that
+index longer is refused, and one that makes it shorter is accepted.
 
 | Cap | Value | Why this value |
 |---|---|---|
@@ -446,13 +448,15 @@ lists the items with no vector.
   `unembedded` reads the items that name another model or none by that
   column's index, so each embedder pass reads only what waits. Another
   model's vectors go when the new model stores its first, and their items
-  wait for it.
+  then name none. Thus they wait for whichever model comes next, the
+  earlier one included.
 
 - For a message, it uses the spoken words. For all items, it uses a maximum
   of 1,500 characters.
 - It never lists the entries of sleep: they are never indexed.
-- It never lists the entries of the named threads or the lines that cite
-  them. The embedder uses this to keep the words of a local-only thread
+- It never lists the entries of the named threads, the lines that cite
+  them, or the lines on the pages of a named project (also a deleted one).
+  The embedder uses this to keep the words of a local-only thread
   from a cloud model.
 - `vectorCount(model)` gives the progress, and how many items the model
   refused. Administration → Status shows both for each pool on its Memory
@@ -761,6 +765,21 @@ These words are indexed as all other General memory is, but:
 Local-only threads, private threads and their subagents can recall them.
 When the switch is set to off, the words can go to cloud models from then.
 
+**After a deletion** the words that stay in memory stay local-only, as long
+as they stay:
+
+- A line that is kept (Keep memories, or a line of the user) still cites its
+  thread. The ID of the thread stays in `local_only_threads` while memory
+  cites it (`PoolStore.restsOn`).
+- A page that moves out of a deleted project cites the project chat
+  (`citations`, `formerProjects`). For a local-only project, the page and
+  each line on it stay out, a line added later too.
+- `remember` never writes on a page that its thread cannot see. The title of
+  such a page makes a new page.
+
+The switch went with the thread, so the user deletes such a line and writes
+it again to give it to cloud models.
+
 ## Deletion
 
 Deletion is plain code. No model writes memory again after a deletion, and
@@ -770,8 +789,8 @@ nothing waits for the next sleep.
 |---|---|
 | **A line** | Its text, its history, its search row and its vector. A tombstone stays. |
 | **A page** | The page and each line on it, as above. |
-| **A thread** ("Forget") | The thread, its entries and its subagents. Each line that has the thread or one of its messages as a source goes too, with its history. A universal skill the agent saved from it goes unless Keep memories is selected, when it stays active without the thread link; a project skill it saved goes even then. |
-| **Turns** (a rewind: Delete from here, Regenerate, Edit) | The entries from one entry on, and each line that has one of them as a source. |
+| **A thread** ("Forget") | The thread, its entries and its subagents. Each line that has the thread or one of its messages as a source goes too, with its history, but not a line of the user. A universal skill the agent saved from it goes unless Keep memories is selected, when it stays active without the thread link; a project skill it saved goes even then. |
+| **Turns** (a rewind: Delete from here, Regenerate, Edit) | The entries from one entry on, and each line that has one of them as a source, but not a line of the user. |
 | **A project with its threads** | The above for each thread, each page of the project, and every skill scoped to the project. |
 | **A project, with its threads or its memories kept** | The project chat, as a thread above, and the instructions of the project. The pages of the project become pages outside projects in the same pool, with their lines. A page that then has no line goes. Every skill scoped to the project goes, even with its memories kept; universal skills its threads saved stay only with Keep memories. |
 
@@ -781,8 +800,14 @@ nothing waits for the next sleep.
   deliberate: the store cannot tell which words came from which source.
 - **A page with no lines left** goes, unless it holds words of the user (a
   title or summary that the user wrote, or instructions).
-- **A line that the user wrote or edited** has no source, so the deletion
-  of a thread does not take it. The user deletes it in the memory browser.
+- **A line that the user wrote or edited** stays when its thread or its
+  messages are deleted. The user deletes it in the memory browser. An edited
+  line keeps its sources, but its versions from before the first edit of the
+  user go with the conversation.
+- **What sleep wanted to raise** (`sleep_items`) goes when its source, or
+  what its words cite, is deleted.
+- **WAKE** is written again at the next sleep, also when nothing else is
+  new.
 - **Dreams.** `dream_reads` records which lines and threads each dream
   read. A dream that read what was deleted is deleted too. A private dream
   that read general memory goes at the next unlock of the private pool
@@ -805,8 +830,9 @@ citations resolve, and search and sleep see each entry one time, at its
 source.
 
 - A branch of an unlogged thread is unlogged.
-- A rewind of the source keeps what the copy of a branch still holds. See
-  Remove turns.
+- A rewind of the source keeps what the copy of a branch still holds. When
+  the last thread that holds a message goes or is rewound, the message
+  leaves the index and the lines that cite it go.
 
 ### Tombstones
 
@@ -843,6 +869,10 @@ still exists, while other facts of the same message can still be written.
 A **thread tombstone** (`t:<thread>`, no sources) is left by a thread that
 was forgotten with `keepMemories`: sleep's own threads, whose lines stay.
 Not even the title of the thread is kept.
+
+Any other forgotten thread or rewind sets the time in one row
+(`forgotten`) that names nothing. `deletedSince` reads it, so the next sleep
+writes WAKE again.
 
 ## Editing
 

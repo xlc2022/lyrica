@@ -2,6 +2,7 @@
 // left in user.db or its pool, whatever table a later change adds.
 import { describe, expect, it } from "vitest";
 import type { Borrowed, Db } from "@lyrica/core";
+import { lineOn } from "../../core/test/helpers.ts";
 import { fakeOpenAI } from "../../core/test/fake-openai.ts";
 import type { ThreadEvent, ThreadSummary } from "../src/api.ts";
 import { browser, daemon, enc, localModel, login, runtime } from "./helpers.ts";
@@ -61,6 +62,32 @@ describe("deleting a thread", () => {
       expect(holding(q.db, "Miso")).toEqual([]);
       expect(holding(q.db, "miso")).toEqual([]);
     } finally { q.close(); }
+  });
+
+  it("keeps a deleted local-only thread's words from cloud models while memory holds any, and forgets the switch otherwise", async () => {
+    const rt = await runtime();
+    const { base, d } = await daemon(rt);
+    await browser(base).post("/api/unlock", { passphrase: "passphrase" });
+    const ada = await login(base, "ada", "pw");
+    const { models, memory } = d.services!;
+    const make = async (text: string) => {
+      const { id } = (await ada.post<ThreadSummary>(`/api/u/${rt.ada.id}/threads`, { pool: "general" })).body;
+      models.setLocalOnly(rt.ada.id, "general", id, true);
+      const view = memory.openThreadView(rt.ada.id, "general");
+      try {
+        const entry = view.own.appendEntry(id, { piId: "a1", role: "user", data: { type: "message" }, text });
+        return { id, line: lineOn(view.own, text, text, { thread: id, entry }) };
+      } finally { view.close(); }
+    };
+    const kept = await make("The settlement is 90,000"), gone = await make("The lawyer is Kit");
+    expect((await ada.call("DELETE", `/api/u/${rt.ada.id}/threads/general/${enc(kept.id)}`, { keepMemories: true })).status).toBe(200);
+    expect((await ada.call("DELETE", `/api/u/${rt.ada.id}/threads/general/${enc(gone.id)}`, {})).status).toBe(200);
+    expect(models.localOnlyThreads(rt.ada.id)).toEqual([kept.id]);
+    const view = memory.openThreadView(rt.ada.id, "general");
+    try {
+      expect(view.own.get(kept.line)).toBeDefined();
+      expect(view.own.unembedded("cloud", 10, models.localOnlyThreads(rt.ada.id))).toEqual([]);
+    } finally { view.close(); }
   });
 
   it("sweeps the settings an older release left for threads that are gone, and keeps a live thread's", async () => {

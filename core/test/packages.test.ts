@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { CLEAN_SCRIPT, cleanupReason, TRIM_SCRIPT } from "../src/workspace/packages.ts";
+import { CLONE_SCRIPT } from "../src/workspace/index.ts";
 import { SETUP_SCRIPT } from "../src/workspace/setup.ts";
 
 // The scripts run here with plain sh, not in the sandbox: what they remove doesn't depend on bwrap. The folders stand
@@ -151,5 +152,34 @@ describe("a cleanup's reason", () => {
   it("is the system's words for the error, never the path", () => {
     expect(cleanupReason(1, "rm: cannot remove '/workspace/repos/secret-plan/node_modules/x': Permission denied\n")).toBe("Permission denied");
     expect(cleanupReason(2, "something odd about /workspace/x\n")).toBe("exit code 2");
+  });
+});
+
+describe("a thread's clone", () => {
+  it("starts again after one cut short, and then only fetches", () => {
+    const origin = join(dir, "origin"), clone = join(dir, "clones", "garden");
+    mkdirSync(origin, { recursive: true });
+    git(origin, "init", "-q");
+    writeFileSync(join(origin, "README.md"), "hi\n");
+    git(origin, "add", "."); git(origin, "commit", "-qm", "first");
+    const run = (path = process.env.PATH!) => spawnSync("sh", ["-c", CLONE_SCRIPT, "sh", clone, origin], { env: { PATH: path, HOME: dir }, encoding: "utf8" });
+    // A git killed in the middle of its clone, as the time limit kills it: its .git is there and no file.
+    const killed = join(dir, "killed");
+    mkdirSync(killed);
+    writeFileSync(join(killed, "git"), '#!/bin/sh\nfor last; do :; done\nmkdir -p "$last/.git"\nkill -9 $PPID\n');
+    chmodSync(join(killed, "git"), 0o755);
+    expect(run(`${killed}:${process.env.PATH}`).signal).toBe("SIGKILL");
+    expect(run().status).toBe(0);
+    expect(readdirSync(clone).sort()).toEqual([".git", "README.md"]);
+    expect(readdirSync(join(dir, "clones"))).toEqual(["garden"]);
+    writeFileSync(join(clone, "README.md"), "changed\n");
+    expect(run().status).toBe(0);
+    expect(readFileSync(join(clone, "README.md"), "utf8")).toBe("changed\n");
+    // Something else in the way stays, and git says so.
+    rmSync(join(clone, ".git"), { recursive: true });
+    const refused = run();
+    expect(refused.status).not.toBe(0);
+    expect(refused.stderr).toContain("already exists and is not an empty directory");
+    expect(readdirSync(clone)).toEqual(["README.md"]);
   });
 });
