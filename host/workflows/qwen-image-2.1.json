@@ -120,18 +120,6 @@
         "channel": "red"
       }
     },
-    "grown": {
-      "_if": "mask",
-      "class_type": "GrowMask",
-      "inputs": {
-        "mask": [
-          "mask",
-          0
-        ],
-        "expand": 24,
-        "tapered_corners": true
-      }
-    },
     "crop": {
       "_if": "mask",
       "class_type": "LyricaMaskCrop",
@@ -141,10 +129,11 @@
           0
         ],
         "mask": [
-          "grown",
+          "mask",
           0
         ],
-        "megapixels": "$maskMegapixels"
+        "megapixels": "$maskMegapixels",
+        "grow": 24
       }
     },
     "shown": {

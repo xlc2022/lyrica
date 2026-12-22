@@ -1706,7 +1706,8 @@ the action is `invalid`.
   `editMegapixels` (4 by default) in the image's own shape on a 32-pixel
   grid for P-H3-Image and MiniMax-H3-Image, so a small image comes back
   larger. Up to three `references` for Qwen-Image 2.1, P-H3-Image and
-  MiniMax-H3-Image. Qwen-Image 2.1 grows a mask by 24 pixels, cuts out the
+  MiniMax-H3-Image. Qwen-Image 2.1 scales a mask of another size to
+  the image, grows it by 24 of the image's pixels, cuts out the
   part of the image around it (twice the mask's width and height, at least
   1024 pixels a side where the image has them) and runs LanPaint's sampler
   on that part at its own size, from one megapixel up to the recipe's

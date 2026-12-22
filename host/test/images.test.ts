@@ -831,10 +831,10 @@ describe("recipes", () => {
     expect(JSON.stringify(qi21)).not.toContain("$");
     // A masked edit goes through LanPaint on the part of the image around the mask, and only the masked part goes back into the original.
     const qi21Masked = fill(TEMPLATES.get("qwen-image-2.1")!, qi21Parts, [], { negativePrompt: "", ...starter.defaults, prompt: "x", count: 2, seed: 1, image: "lyrica-image.png", mask: "lyrica-mask.png", seen: 1, maskMegapixels: 1.5, editSize: 3.5 });
-    // The mask grows a little, so the old outline at its edge is redrawn too.
-    expect(qi21Masked.grown!.inputs).toMatchObject({ mask: ["mask", 0], expand: 24 });
     expect(qi21Masked.masked!.inputs).toMatchObject({ image: ["crop", 2], mask: ["crop", 1] });
-    expect(qi21Masked.crop!.inputs).toEqual({ image: ["load", 0], mask: ["grown", 0], megapixels: 1.5 });
+    // The crop grows the mask a little once it is the image's size, so the old outline at its edge is redrawn too.
+    expect(qi21Masked).not.toHaveProperty("grown");
+    expect(qi21Masked.crop!.inputs).toEqual({ image: ["load", 0], mask: ["mask", 0], megapixels: 1.5, grow: 24 });
     expect(qi21Masked.batch!.inputs.samples).toEqual(["masked", 0]);
     expect(qi21Masked.inpaint!.class_type).toBe("LanPaint_SamplerCustomAdvanced");
     expect(qi21Masked.inpaint!.inputs).toMatchObject({ guider: ["guider", 0], sigmas: ["sigmas", 0], latent_image: ["batch", 0] });
