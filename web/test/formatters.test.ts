@@ -6,6 +6,7 @@ import { clock, dayNumber, fullTime, hourOf, setTimeZone, timeZone, wakeTime } f
 import { endLine } from "../src/CommandOutput.tsx";
 import { apart, sortMedia } from "../src/MediaTools.tsx";
 import { fileTarget, findPaths } from "../src/paths.tsx";
+import { fromUrl } from "../src/Git.tsx";
 import { retryMinutes } from "../src/Panel.tsx";
 import { checkName } from "../src/name.ts";
 
@@ -169,6 +170,16 @@ describe("paths named in a message", () => {
     expect(paths("/workspaces/app and /workspace-old/x")).toEqual([]);
     expect(paths("/home/ada/shared/x and /shared-old/y")).toEqual([]);
     expect(paths("/thread-workspaces alone and /home/ada/thread-workspaces/x")).toEqual([]);
+  });
+});
+
+describe("a repository's pasted URL", () => {
+  it("names the repository from any of its pages, and keeps a nested name on another kind of host", () => {
+    const accounts = [{ name: "gh", kind: "github", host: "github.com" }, { name: "lab", kind: "other", host: "git.example" }] as Parameters<typeof fromUrl>[1];
+    expect(fromUrl("https://github.com/ada/site/tree/main", accounts)).toEqual([{ name: "ada/site", account: "gh" }]);
+    expect(fromUrl("https://github.com/ada/site.git", accounts)).toEqual([{ name: "ada/site", account: "gh" }]);
+    expect(fromUrl("https://git.example/group/team/site.git/", accounts)).toEqual([{ name: "group/team/site", account: "lab" }]);
+    expect(fromUrl("https://github.com/ada", accounts)).toEqual([]);
   });
 });
 
