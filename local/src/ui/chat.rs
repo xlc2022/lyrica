@@ -745,7 +745,7 @@ fn queued_row(ui: &mut Ui, store: &Store, (text, images): &(String, Vec<String>)
         });
         if !images.is_empty() {
             ui.add_space(6.0);
-            pictures_faded(ui, store, images, open);
+            pictures(ui, store, images, egui::Color32::from_white_alpha(140), open);
         }
     });
     ui.add_space(8.0);
@@ -877,7 +877,7 @@ fn user_block(ui: &mut Ui, store: &Store, r: &Record, open: &mut Option<String>)
         egui::Frame::new().fill(c.user_block).corner_radius(12).inner_margin(egui::Margin::symmetric(14, 10)).show(ui, |ui| {
             ui.set_max_width(560.0);
             ui.add(egui::Label::new(RichText::new(r.text()).size(theme::CHAT)).wrap().selectable(true));
-            pictures(ui, store, &r.images, open);
+            pictures(ui, store, &r.images, egui::Color32::WHITE, open);
         });
     });
 }
@@ -953,36 +953,25 @@ fn tool_line(
             }
         });
         if let Some(r) = result {
-            pictures(ui, store, &r.images, open);
+            pictures(ui, store, &r.images, egui::Color32::WHITE, open);
         }
     });
     ui.add_space(4.0);
 }
 
-/// Pictures from the store, 200 px tall; a click opens the viewer.
-pub fn pictures(ui: &mut Ui, store: &Store, paths: &[String], open: &mut Option<String>) {
+/// Pictures from the store, at their own size up to 320 by 200 px (a
+/// waiting follow-up's faded by `tint`, as its text is); a click opens the
+/// viewer. Rows align at the top: centred, a small picture that wraps
+/// takes the height of the row before it.
+fn pictures(ui: &mut Ui, store: &Store, paths: &[String], tint: egui::Color32, open: &mut Option<String>) {
     if paths.is_empty() {
         return;
     }
-    ui.horizontal_wrapped(|ui| {
+    let main = if ui.layout().prefer_right_to_left() { Layout::right_to_left(Align::TOP) } else { Layout::left_to_right(Align::TOP) };
+    ui.allocate_ui_with_layout(vec2(ui.available_width(), 0.0), main.with_main_wrap(true), |ui| {
         for p in paths {
-            if let Some(r) = super::viewer::inline(ui, store, p, |i| i.max_height(200.0).max_width(320.0).corner_radius(8)) {
-                if r.on_hover_text(p).clicked() {
-                    *open = Some(p.clone());
-                }
-            } else {
-                ui.label(w::muted(ui, format!("{p} (missing)")));
-            }
-        }
-    });
-}
-
-/// A waiting follow-up's pictures, faded as its text is.
-fn pictures_faded(ui: &mut Ui, store: &Store, paths: &[String], open: &mut Option<String>) {
-    ui.horizontal_wrapped(|ui| {
-        for p in paths {
-            let faded = egui::Color32::from_white_alpha(140);
-            if let Some(r) = super::viewer::inline(ui, store, p, |i| i.max_height(200.0).max_width(320.0).corner_radius(8).tint(faded)) {
+            let style = |i: egui::Image<'static>| i.fit_to_original_size(1.0).max_size(vec2(320.0, 200.0)).corner_radius(8).tint(tint);
+            if let Some(r) = super::viewer::inline(ui, store, p, style) {
                 if r.on_hover_text(p).clicked() {
                     *open = Some(p.clone());
                 }
