@@ -998,8 +998,9 @@ Custom roles override built-ins by name.
   result changes). GitHub snapshots also read
   `/commits/{sha}/check-suites`: a suite not yet completed that has runs
   is a pending check, and a `stale` conclusion reads as cancelled. A
-  refused page (suites included) fails the poll, logged with its HTTP
-  status, and the next poll tries again.
+  401 or 403 for the pull request, its checks, statuses or suites ends the
+  watch with one note (`tokenUnreadable`). Any other failed page fails the
+  poll, logged with its HTTP status, and it is tried again after 2 minutes.
   `ForgeWatcher.load` / `drop` enable / disable polling at unlock / Lock;
   the daemon tick calls it unless an update drains. Each poll turns the
   forge's API pages into one snapshot with `githubPullRequest` or
