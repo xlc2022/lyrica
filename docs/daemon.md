@@ -1561,7 +1561,8 @@ server's (`/api/u/:userId/admin/settings/…`, administrators).
   name, is replaced and nothing is deleted. Where the file's endpoint,
   model or preset is one this server has under another ID, the file's ID
   becomes this server's throughout the file, so a Tasks list still points
-  at the model. A secret the file doesn't carry keeps its value here. An
+  at the model. A secret the file doesn't carry keeps its value here, and a
+  Claude plan's sign-in is never in a file nor changed by one. An
   endpoint that would change to or from the Claude Console API is refused;
   rename the conflicting endpoint here before importing. A machine or Git
   account that is new here and has no key in the file is
