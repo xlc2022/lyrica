@@ -228,9 +228,11 @@ or `…/panel/t/<pool>/<project-thread>/threads`. A project's threads list is
   It opens `ChangesView`, a `dialog` like the file viewer: `…/changes/commit`
   for one commit's files, and `…/changes/files` once for the two sides of the
   first forty open files (a file folded past them reads alone when opened),
+  read again, except for one commit's, each time the badge's changes are, with
+  the old lines shown until the new ones come,
   which `diff.ts` compares in the browser (Myers over the lines, the middle
   shown as replaced past 2,000 edits; a change's line pairs get `wordDiff`'s
-  marks; unchanged stretches fold past three lines of context and open twenty
+  marks, changed spacing included; unchanged stretches fold past three lines of context and open twenty
   at a time). **Unified | Side by side** is kept in `localStorage`
   (`lyrica.changes.view`); below 1180 px it is unified. Nothing of it is
   stored or logged: the texts come to this browser and go nowhere else.

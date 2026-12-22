@@ -127,7 +127,8 @@ const tokens = (s: string) => s.match(/\S+\s*|\s+/g) ?? [];
 
 /**
  * Word differences from `from` to `to`: deleted words, inserted words, and
- * what stayed, in order. Small texts; computed in the browser, never stored.
+ * what stayed, in order. A kept word whose spacing changed keeps each side's
+ * spacing, marked, so a line only indented shows what changed. Small texts; computed in the browser, never stored.
  */
 export function wordDiff(from: string, to: string): DiffOp[] {
   const a = tokens(from), b = tokens(to);
@@ -143,7 +144,12 @@ export function wordDiff(from: string, to: string): DiffOp[] {
     const last = out.at(-1);
     if (last?.kind === kind) last.text += text; else out.push({ kind, text });
   };
-  push("same", b.slice(0, head).join(""));
+  const keep = (x: string, y: string) => {
+    if (x === y) { push("same", y); return; }
+    const w = word(y);
+    push("same", w); push("del", x.slice(w.length)); push("ins", y.slice(w.length));
+  };
+  for (let i = 0; i < head; i++) keep(a[i]!, b[i]!);
   if (midA.length * midB.length > 4_000_000) {
     push("del", midA.join("")); push("ins", midB.join(""));
   } else {
@@ -155,13 +161,13 @@ export function wordDiff(from: string, to: string): DiffOp[] {
     }
     let i = 0, j = 0;
     while (i < n && j < m) {
-      if (word(midA[i]!) === word(midB[j]!)) { push("same", midB[j]!); i++; j++; }
+      if (word(midA[i]!) === word(midB[j]!)) { keep(midA[i]!, midB[j]!); i++; j++; }
       else if (L[(i + 1) * (m + 1) + j]! >= L[i * (m + 1) + j + 1]!) { push("del", midA[i]!); i++; }
       else { push("ins", midB[j]!); j++; }
     }
     while (i < n) push("del", midA[i++]!);
     while (j < m) push("ins", midB[j++]!);
   }
-  push("same", b.slice(b.length - tail).join(""));
+  for (let i = tail; i > 0; i--) keep(a[a.length - i]!, b[b.length - i]!);
   return out;
 }
