@@ -1920,7 +1920,7 @@ newer host made, read after a rollback).
 Used by Lyrica Local.
 
 On an NVIDIA host with Headless Koharu's model (`koharu`, kind
-`translate`; host/README.md), at image priority. Both refuse with
+`translate`; host/README.md), at `chat` priority unless the request says otherwise. Both refuse with
 `model_unavailable` while it can't load, and pass the server's own fixed
 error words; neither logs a picture's text.
 
