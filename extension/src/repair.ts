@@ -49,7 +49,7 @@ function givenText(messages: readonly unknown[]): string {
   return squeezed(out.join("\n"));
 }
 
-/** A parameter's value: Qwen puts it on lines of its own, so a newline each side isn't part of it, and any other space is. */
+/** A parameter's value. Qwen writes it on lines of its own: only the newline each side isn't part of it. One written inline is trimmed. */
 const parameterValue = (text: string) => (/^\r?\n/.test(text) ? text.replace(/^\r?\n/, "").replace(/\r?\n$/, "") : text.trim());
 
 function readCall(body: string): { name: string; arguments: Record<string, unknown> } | undefined {
