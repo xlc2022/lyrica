@@ -592,7 +592,7 @@ class Models {                                              // new Models(keyrin
   rereadLocal(actor): Promise<void>   // the user's local endpoints discovered again, once per daemon run (lyricad, on the first unlock); shared ones as an administrator
   rereadDaily(now?): Promise<void>   // each endpoint not read for a day discovered again, for unlocked users with readDaily on; shared ones by an administrator (lyricad, hourly)
   readDaily(userId): boolean / setReadDaily(userId, on)   // Read model lists daily; on by default
-  setOfferingSettings(actor, offeringId, change, scope: "shared" | "mine" = "mine")   // null clears a value
+  setOfferingSettings(actor, offeringId, change, scope: "shared" | "mine" = "mine")   // null clears a value; voices change only for the languages given
   // ablate is personal only. For a supporting host copy, textLibrary returns copies[].ablate, default true.
   // Library, tokens, downloads, delete
   textLibrary(userId, { search?, kind?, endpointId?, capability?, offset?, limit? }): { total; entries: LibraryEntry[] }
@@ -2607,7 +2607,7 @@ interface ContextMeter { report(): ContextInfo | undefined; contextLines(): stri
   - `ThreadSettings.context` (`ContextInfo`: used, window, parts, reserve,
     free, measured at, `compactions`: how many times it was compacted, with
     used being what is left after them), `CallInfo.pace`, the `context`, `compacting`
-    (`running`, as any compaction starts and ends) and `compacted`
+    (`running`, as any compaction starts and ends; `compacting` on `hello` while one runs) and `compacted`
     thread events, and a `compacted` message part (the stored notice);
     `POST threads/:pool/:id/compact` (`CompactRequest { notes? }` →
     `CompactResponse { queued }`, `HostedThread.compact`): the message box's

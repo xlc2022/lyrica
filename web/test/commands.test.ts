@@ -41,6 +41,16 @@ describe("commands in the message box", () => {
     expect(() => list.find((c) => c.name === "web")!.run("maybe")).toThrow(/on, off/);
   });
 
+  it("refuses text after a command that takes none, so the box gets it back", () => {
+    const e = env();
+    for (const line of ["/new idea for the garden", "/context of this"]) {
+      const hit = parseCommand(line, commandList(e))!;
+      expect(() => hit.command.run(hit.arg)).toThrow(/takes no text/);
+    }
+    expect(e.newThread).not.toHaveBeenCalled();
+    expect(e.openContext).not.toHaveBeenCalled();
+  });
+
   it("shows a command's choices after its name, and runs the one picked", () => {
     const e = env();
     const list = commandList(e);

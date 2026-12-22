@@ -158,8 +158,8 @@ function RemoveMachine({ machine, onCancel, onConfirm }: { machine: MachineInfo;
         </section>
       )}
       <div className="dlg-actions">
-        <button type="button" onClick={onCancel}>Cancel</button>
-        <button type="submit" className="danger primary" autoFocus>Remove</button>
+        <button type="button" autoFocus onClick={onCancel}>Cancel</button>
+        <button type="submit" className="danger primary">Remove</button>
       </div>
     </Dialog>
   );
@@ -459,12 +459,13 @@ export function MachinePage({ ctx, name }: { ctx: ShellContext; name?: string })
   const newPair = () => { setFresh(true); setProbe(undefined); setCopied(false); setTested(false); void probeWith(typed()); };
   // Where the clipboard is refused (no HTTPS, say), the block is selected so it can be copied by hand; the step is done either way.
   const setupRef = useRef<HTMLPreElement>(null);
-  const copy = () => {
+  const copy = async () => {
     if (!probe) return;
-    navigator.clipboard.writeText(probe.setup).catch(() => {
+    try { await navigator.clipboard.writeText(probe.setup); } catch { // no clipboard at all without HTTPS
       const range = document.createRange();
       if (setupRef.current) { range.selectNodeContents(setupRef.current); getSelection()?.removeAllRanges(); getSelection()?.addRange(range); }
-    }).finally(() => setCopied(true));
+    }
+    setCopied(true);
   };
 
   const loginOk = kind === "proxmox" ? !!probe?.fingerprint : !!probe?.login;

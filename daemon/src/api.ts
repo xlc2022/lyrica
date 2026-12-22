@@ -1333,10 +1333,10 @@ export interface Notification {
 export type NotificationSort = "newest" | "oldest" | "type" | "scope";
 /**
  * GET /api/u/:userId/notifications?type=&scope=&sort=newest&offset=0&limit=50 → NotificationPage.
- * `total` is the number matching the filters, `waiting` the decisions over everything (the sidebar's count), `types` which types exist now.
+ * `total` is the number matching the filters, `all` the number in the scope whatever its type, `waiting` the decisions over everything (the sidebar's count), `types` which types exist now.
  * A pool the display has off, or a hidden thread while Show hidden is off, contributes nothing, not even to `waiting`.
  */
-export interface NotificationPage { items: Notification[]; total: number; waiting: number; types: NotificationType[] }
+export interface NotificationPage { items: Notification[]; total: number; all: number; waiting: number; types: NotificationType[] }
 /** POST /api/u/:userId/threads/:pool/:threadId/seen → Ok: a child thread's updates are seen without opening it. */
 
 /** Where a thread's model for one task comes from. */
@@ -2005,7 +2005,7 @@ export interface Queued { id: string; text: string; /** Includes daemon-generate
 
 export type ThreadEvent =
   /** On every connection, after any replay or message so far: the thread's state now, with what is being made. */
-  | { type: "hello"; busy: boolean; queued: Queued[]; permissions: PermissionRequest[]; making: Making[]; gpuWait?: GpuWait; contextAsk?: ContextAsk; liveCall?: LiveCall }
+  | { type: "hello"; busy: boolean; queued: Queued[]; permissions: PermissionRequest[]; making: Making[]; gpuWait?: GpuWait; contextAsk?: ContextAsk; compacting?: true; liveCall?: LiveCall }
   /** Missed events can't be replayed: reload messages. */
   | { type: "reset" }
   /** A file was renamed and stored messages that named it changed: reload every message shown. */

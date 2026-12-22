@@ -213,7 +213,7 @@ export function WorkflowImport({ ctx, hostId, onCancel }: { ctx: MCtx; hostId: s
   </>;
 }
 
-/** A number field: typed, its most shown, clamped when left. */
+/** A number field: typed, its most shown, clamped when left; left empty, its value comes back. */
 function Num({ label, value, min, max, onChange }: { label: string; value: number; min: number; max: number; onChange: (n: number) => void }) {
   const [text, setText] = useState(String(value));
   useEffect(() => setText(String(value)), [value]);
@@ -222,11 +222,20 @@ function Num({ label, value, min, max, onChange }: { label: string; value: numbe
       <span>{label}</span>
       <span className="steps-in">
         <input type="number" inputMode="numeric" min={min} max={max} value={text} onChange={(e) => setText(e.target.value)}
-          onBlur={() => { const n = Math.round(Number(text)); const c = Number.isFinite(n) ? Math.min(max, Math.max(min, n)) : value; setText(String(c)); onChange(c); }} />
+          onBlur={() => { const n = Math.round(Number(text)); const c = text.trim() && Number.isFinite(n) ? Math.min(max, Math.max(min, n)) : value; setText(String(c)); onChange(c); }} />
         <span className="muted">of <span className="num">{max}</span></span>
       </span>
     </label>
   );
+}
+
+/** A fixed number, kept as typed until it reads as one ("-" on the way to -2); left empty, its value comes back. */
+function FixedNumber({ name, value, onChange }: { name: string; value: number; onChange: (n: number) => void }) {
+  const [text, setText] = useState(String(value));
+  useEffect(() => setText((t) => (t.trim() && Number(t) === value ? t : String(value))), [value]);
+  return <input type="number" step="any" aria-label={name} className="mono" value={text}
+    onChange={(e) => { setText(e.target.value); const n = Number(e.target.value); if (e.target.value.trim() && Number.isFinite(n)) onChange(n); }}
+    onBlur={() => setText(String(value))} />;
 }
 
 /** The binding select's tooltip: what Fixed and the blanks mean. */
@@ -241,7 +250,7 @@ export function InputRow({ id, k, v, blanks, options, onChange }: { id: string; 
   const name = `${k} of node ${id}`;
   const fixed = () => {
     if (typeof v === "boolean") return <input type="checkbox" aria-label={name} checked={v} onChange={(e) => onChange(e.target.checked)} />;
-    if (typeof v === "number") return <input type="number" step="any" aria-label={name} className="mono" value={v} onChange={(e) => onChange(e.target.value === "" ? 0 : Number(e.target.value))} />;
+    if (typeof v === "number") return <FixedNumber name={name} value={v} onChange={onChange} />;
     const list = Array.isArray(options) ? (options as string[]) : null;
     if (list && list.length) {
       const all = list.includes(String(v ?? "")) ? list : [String(v ?? ""), ...list];
@@ -314,6 +323,8 @@ export function EditWorkflow({ ctx, hostId, recipeId }: { ctx: MCtx; hostId?: st
   const [video, setVideo] = useState<VideoSpec | null>(null);
   const [view, setView] = useState<"form" | "graph" | "json" | "revisions">("form");
   const [layout, setLayout] = useState<Layout | null>(null);
+  // The Graph view's own layout of a workflow without one: shown, and saved only once a node is moved or added.
+  const [guess, setGuess] = useState<Layout | null>(null);
   const types = useLoad(() => (hostId && view === "graph" ? manage<{ nodes: NodeTypes | null }>(userId, hostId, "GET", "/host/v1/workflows/nodes") : Promise.resolve(undefined)), [userId, hostId, view === "graph"]);
   const [json, setJson] = useState("");
   const [jsonProblem, setJsonProblem] = useState("");
@@ -484,9 +495,9 @@ export function EditWorkflow({ ctx, hostId, recipeId }: { ctx: MCtx; hostId?: st
           {view === "graph" && (
             <Suspense fallback={<div className="wf-graph" />}>
               <ErrorText error={types.error} />
-              <WorkflowGraph graph={graph} blanks={blanks} types={types.data?.nodes ?? null} editable={!narrow()} guessed={!layout}
-                layout={layout && Object.keys(graph).every((id) => layout[id]) ? layout : { ...autoLayoutOf(graph), ...layout }}
-                onChange={setGraph} onLayout={setLayout} />
+              <WorkflowGraph graph={graph} blanks={blanks} types={types.data?.nodes ?? null} editable={!narrow()} guessed={!layout && !guess}
+                layout={layout && Object.keys(graph).every((id) => layout[id]) ? layout : { ...autoLayoutOf(graph), ...guess, ...layout }}
+                onChange={setGraph} onLayout={setLayout} onGuess={setGuess} />
             </Suspense>
           )}
           {view === "json" && (
@@ -539,8 +550,8 @@ export function EditWorkflow({ ctx, hostId, recipeId }: { ctx: MCtx; hostId?: st
           <h2 id="wf-reset-title">Reset to template?</h2>
           <p>{label} goes back to the {info.base} template as shipped. Its {info.revision === 1 ? "revision is" : `${info.revision} revisions are`} deleted.</p>
           <div className="dlg-actions">
-            <button type="button" onClick={() => setResetting(false)}>Cancel</button>
-            <button type="submit" className="danger" disabled={busy} autoFocus>Reset</button>
+            <button type="button" autoFocus onClick={() => setResetting(false)}>Cancel</button>
+            <button type="submit" className="danger" disabled={busy}>Reset</button>
           </div>
         </Dialog>
       )}

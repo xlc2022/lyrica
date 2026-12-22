@@ -24,6 +24,10 @@ describe("the live view of a thread's stream", () => {
     const done = run([{ type: "compacting", running: false }, { type: "compacted", before: 41000, after: 6000, summary: "kept" }], s);
     expect(done.compacting).toBeUndefined();
     expect(done.reload).toBe(s.reload + 1);
+    // Its end missed (a restart, a long disconnect), or its start (a view opened during one): hello says how it stands.
+    const hello = (compacting?: true): LiveAction => ({ type: "hello", busy: false, queued: [], permissions: [], making: [], compacting });
+    expect(run([{ type: "reset" }, hello()], s).compacting).toBeUndefined();
+    expect(run([hello(true)]).compacting).toBe(true);
     // During a turn the turn's end reloads them.
     const busy = run([{ type: "hello", busy: true, queued: [], permissions: [], making: [] }]);
     expect(run([{ type: "compacted", before: 1, summary: "x" }], busy).reload).toBe(busy.reload);

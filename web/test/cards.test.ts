@@ -22,7 +22,7 @@ beforeEach(() => { vi.mocked(useLoad).mockReset(); });
 
 describe("welcome cards", () => {
   it("renders Notifications and its All link with zero items", () => {
-    const page: NotificationPage = { items: [], total: 0, waiting: 0, types: [] };
+    const page: NotificationPage = { items: [], total: 0, all: 0, waiting: 0, types: [] };
     vi.mocked(useLoad).mockReturnValue(loaded(page));
     const html = renderToStaticMarkup(createElement(NotificationsCard, { ctx }));
     expect(html).toContain('class="card"');

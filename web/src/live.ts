@@ -121,7 +121,7 @@ export function liveReducer(s: Live, e: LiveAction): Live {
       // away, is stored now, but the messages may have been fetched before it
       // ended. Reload to pick it up.
       return { ...s, busy: e.busy, queued: e.queued, permissions: e.permissions, making: Object.fromEntries((e.making ?? []).map((m) => [m.toolCallId, m])),
-        gpuWait: e.gpuWait, contextAsk: e.contextAsk, liveCall: e.liveCall && e.busy ? { call: e.liveCall, since: Date.now() - e.liveCall.ms } : undefined, ...(!e.busy && { reload: s.reload + 1, ended: s.items.length }) };
+        gpuWait: e.gpuWait, contextAsk: e.contextAsk, compacting: e.compacting, liveCall: e.liveCall && e.busy ? { call: e.liveCall, since: Date.now() - e.liveCall.ms } : undefined, ...(!e.busy && { reload: s.reload + 1, ended: s.items.length }) };
     }
     case "reset":
       return { ...s, items: [], making: {}, ended: 0, reload: s.reload + 1 };

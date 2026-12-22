@@ -136,6 +136,9 @@ textarea { resize: vertical; }
 .toast { position: fixed; z-index: 20; left: 50%; bottom: max(16px, env(safe-area-inset-bottom)); transform: translateX(-50%); width: min(480px, calc(100% - 32px)); display: flex; gap: 8px; align-items: center; justify-content: space-between; background: var(--fg); color: var(--bg); border-radius: 10px; padding: 6px 6px 6px 14px; box-shadow: 0 8px 30px rgb(0 0 0 / 0.2); font-size: 13px; }
 .toast > span { min-width: 0; overflow-wrap: anywhere; }
 .toast button { color: inherit; background: transparent; border-color: color-mix(in oklab, var(--bg) 40%, transparent); min-height: 30px; }
+/* A thread's Undo sits on its message box, over the conversation's end: Send stays free, and nothing moves. */
+.undo-slot { position: relative; flex: none; height: 0; }
+.undo-slot .toast { position: absolute; bottom: 4px; }
 
 /* ---- Unlock and login ---- */
 .gate { height: 100%; display: flex; padding: 16px; overflow-y: auto; }
@@ -2553,7 +2556,7 @@ dialog .eyebrow { margin: 10px 0 4px; }
 .starter .choice > input { margin-top: 3px; }
 .starter-variant { margin: 0 12px 10px 40px; }
 @media (pointer: fine) { .dl-form .starter-variant button { min-height: 30px; padding: 0 10px; } }
-.dl-foot { position: sticky; bottom: 0; z-index: 1; align-items: center; background: var(--panel); border-top: 1px solid var(--line); margin: 0 -16px -14px; padding: 10px 16px; border-radius: 0 0 var(--radius) var(--radius); }
+.row.dl-foot { position: sticky; bottom: 0; z-index: 1; align-items: center; background: var(--panel); border-top: 1px solid var(--line); margin: 0 -16px -14px; padding: 10px 16px; border-radius: 0 0 var(--radius) var(--radius); }
 .dl-picked { display: grid; margin-right: auto; min-width: 0; font-size: 13px; overflow-wrap: anywhere; }
 /* A plan's sign-in address is long: one line, cut with an ellipsis; the link opens it whole. */
 .sign-in-page > a { display: block; padding: 6px 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

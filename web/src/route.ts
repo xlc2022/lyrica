@@ -70,13 +70,16 @@ export function asPanel(r: Route): Panel | undefined {
     : undefined;
 }
 
+/** One part of an address, decoded; as written where its escapes are broken (a link cut off, or edited by hand). */
+const decode = (part: string) => { try { return decodeURIComponent(part); } catch { return part; } };
+
 export function parse(hash: string): Route {
   const [rawPath = "", rawQuery] = hash.replace(/^#/, "").split("?");
   // A history list's search text and page number ride in the address; only meaningful values are kept (page 1 is the default).
   const params = new URLSearchParams(rawQuery ?? "");
   const q = params.get("q") || undefined;
   const pageNum = Number(params.get("page")) > 1 ? Number(params.get("page")) : undefined;
-  const [, ...parts] = rawPath.split("/").map(decodeURIComponent);
+  const [, ...parts] = rawPath.split("/").map(decode);
   const [first, userId, section, a, b, ...more] = parts;
   const c = more[0];
   if (first === "login") return { page: "login" };

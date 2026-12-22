@@ -745,8 +745,8 @@ function DeleteRecipe({ L, c, usedIn, working, onConfirm, onCancel }: { L: Lib; 
       {plan.keeps.length > 0 && <p className="meta">Keeps {plan.keeps.map((k, i) => <Fragment key={k.file}>{i > 0 && ", "}<code>{fileName(k.file)}</code> ({k.why})</Fragment>)}.</p>}
       <UsedIn ctx={L.ctx} usedIn={usedIn} />
       <div className="dlg-actions">
-        <button type="button" onClick={onCancel}>Cancel</button>
-        <button type="submit" className="danger primary" disabled={L.busy} autoFocus>Delete</button>
+        <button type="button" autoFocus onClick={onCancel}>Cancel</button>
+        <button type="submit" className="danger primary" disabled={L.busy}>Delete</button>
       </div>
     </Dialog>
   );
@@ -781,7 +781,10 @@ function CopyToHost({ L, c, targets, onCopy, onCancel }: { L: Lib; c: RecipeCopy
   const folder = pickedFolder(to.status, chosenFolder);
   // One folder holds the files the copy fetches: the picked one's free space, or the largest.
   const room = to.status ? freeFor(to.status, folder) : to.free;
-  const plan = useLoad(() => post<RecipeCopyPlan>(u(L.ctx.user.id, "hosts", c.hostId, "recipes", c.recipe.id), { do: "copy-to", host: to.id, check: true }), [c.hostId, c.recipe.id, to.id]);
+  const plan = useLoad<RecipeCopyPlan | undefined>(() => post<RecipeCopyPlan>(u(L.ctx.user.id, "hosts", c.hostId, "recipes", c.recipe.id), { do: "copy-to", host: to.id, check: true }), [c.hostId, c.recipe.id, to.id]);
+  // Another host: the last one's plan goes at once, so Copy waits for this one's.
+  const { set: setPlan } = plan;
+  useEffect(() => setPlan(undefined), [to.id, setPlan]);
   const placed = plan.data?.placed ?? [];
   const of = (how: RecipeCopyPlan["placed"][number]["how"]) => placed.filter((p) => p.how === how);
   const fetched = [...of("download"), ...of("copy")];
@@ -905,9 +908,14 @@ export function ImageReview({ ctx }: { ctx: MCtx }) {
   }, [sel.size, rows.menu, setSel]);
   const { reload } = libs, { reload: reloadModels } = ctx.models;
   const each = (cs: RecipeCopy[], a: RecipeAction) => void run(async () => {
-    for (const c of cs) await post(u(userId, "hosts", c.hostId, "recipes", c.recipe.id), a);
-    setSel(new Set());
+    // One that fails stays selected and listed; the rest go on.
+    const failed: { c: RecipeCopy; why: string }[] = [];
+    for (const c of cs) {
+      try { await post(u(userId, "hosts", c.hostId, "recipes", c.recipe.id), a); } catch (e) { failed.push({ c, why: (e as Error).message }); }
+    }
+    setSel(new Set(cs.length > 1 ? failed.map((f) => keyOf(f.c)) : []));
     reload(); reloadModels();
+    if (failed.length) throw new Error(cs.length > 1 ? failed.map((f) => `${f.c.recipe.name} on ${f.c.host}: ${f.why}`).join(" ") : failed[0]!.why);
   });
   const L: Lib = { ctx, busy, editable: () => true, libOf: (hostId) => reads.find((r) => r.ep.id === hostId)?.lib, act: (c, a) => each([c], a) };
   const chosen = all.filter((c) => sel.has(keyOf(c)));
@@ -1132,7 +1140,8 @@ export function DownloadImage({ ctx }: { ctx: MCtx }) {
   const [back] = useState(() => wayBack(href({ page: "models", userId, tab: "images" })));
   const found = look.found;
   useEffect(() => { setPicked(new Set()); setProblem(""); }, [found, look.repo]);
-  useEffect(() => { setScanned(undefined); setStarter(undefined); }, [host?.ep.id]);
+  const { set: setStarters } = starters;
+  useEffect(() => { setScanned(undefined); setStarter(undefined); setStarters(undefined); }, [host?.ep.id, setStarters]);
   const saved = tokenFor(tokens.data, hub);
   const files = found?.files.filter((f) => f.allowed) ?? [];
   const refused = useMemo(() => (found ? fileChoices(found).refused : []), [found]);

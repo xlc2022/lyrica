@@ -9,7 +9,7 @@ import { draft as loadDraft, saveDraft, upload, type ThreadSettings, type Thread
 import { Icon } from "./icons.tsx";
 import { agentName } from "./name.ts";
 import { ATTACH_EVENT, ATTACH_KEY, EDIT_IMAGE_EVENT, EDIT_MESSAGE_EVENT, type EditMessageRequest, take, type AttachRequest, type EditImageRequest } from "./links.ts";
-import { basename, findPaths, isImagePath, Thumb, type FileLinks } from "./paths.tsx";
+import { basename, findPaths, isImagePath, PATH, Thumb, type FileLinks } from "./paths.tsx";
 import { ModePicker, nextMode, ToolsMenu, type GrantedMachine } from "./Modes.tsx";
 import { MicButton, stopReading, useDictation } from "./Voice.tsx";
 import { sendsOnEnter } from "./ui.tsx";
@@ -192,12 +192,14 @@ export function Composer({ base, busy, onSend, onStop, settings, machines, onSet
   }, [draft]);
 
   // Images named in the draft (an upload puts its path on a line of its own) show as thumbnails above the box, each
-  // with an ✕ that takes its line out (docs/ux.md §6, The message box).
+  // with an ✕ that takes its line out, or its path where a sentence names it (docs/ux.md §6, The message box).
   const images = useMemo(() => [...new Set(findPaths(draft).map((p) => p.path).filter(isImagePath))], [draft]);
   const links = useMemo((): FileLinks => ({
     href: () => "", url: (p) => `${base}/files/content?path=${encodeURIComponent(p)}`, thumb: (p) => `${base}/files/thumb?path=${encodeURIComponent(p)}`,
   }), [base]);
-  const detach = (path: string) => setDraft((d) => d.split("\n").filter((line) => line.trim() !== path).join("\n"));
+  const detach = (path: string) => setDraft((d) => d.split("\n").filter((line) => line.trim() !== path).join("\n")
+    // What Edit… wrote goes whole; elsewhere only the path does.
+    .replaceAll(`Edit ${path}: `, "").replace(PATH, (p) => (p === path ? "" : p)));
 
   const attach = (files: Iterable<File>) => {
     for (const file of files) {

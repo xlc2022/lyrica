@@ -15,12 +15,15 @@ import { answers } from "./answers.ts";
 /** Whether the display filters hide a pool. Hiding only changes what's shown. */
 export const hidden = (d: Display, pool: Pool) => (pool === "private" ? !d.showPrivate : !d.showGeneral);
 
+/** Whether an input method takes this key press. Safari ends the composition before the Enter that confirms a word, and marks that press only with key code 229. */
+export const composing = (e: ReactKeyboardEvent) => e.nativeEvent.isComposing || e.nativeEvent.keyCode === 229;
+
 /**
  * Whether a key press in a message box sends it: Enter does, Shift+Enter makes a new line, and so does Enter on a
  * touch keyboard (where Send is the button) or while an input method is still composing a word.
  */
 export function sendsOnEnter(e: ReactKeyboardEvent<HTMLTextAreaElement>): boolean {
-  return e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing && !matchMedia("(pointer: coarse)").matches;
+  return e.key === "Enter" && !e.shiftKey && !composing(e) && !matchMedia("(pointer: coarse)").matches;
 }
 
 /** Runs a request, tracking whether it's in flight and its error in plain words. */
@@ -503,8 +506,8 @@ export function ConfirmDialog({ title, commit, sentence, confirm, cancel, danger
       <Options options={options} ticks={ticks} set={set} />
       <ErrorText error={error} />
       <div className="dlg-actions">
-        <button type="button" onClick={onCancel}>{cancel ?? "Cancel"}</button>
-        <button type="submit" className={danger ? "danger primary" : "primary"} disabled={busy} autoFocus>{confirm}</button>
+        <button type="button" autoFocus={danger} onClick={onCancel}>{cancel ?? "Cancel"}</button>
+        <button type="submit" className={danger ? "danger primary" : "primary"} disabled={busy} autoFocus={!danger}>{confirm}</button>
       </div>
     </Dialog>
   );
@@ -522,20 +525,28 @@ export function useOutsideClick(onClose: () => void) {
   };
 }
 
+/**
+ * On the first thing in a dialog, opens it. React attaches it before it focuses the `autoFocus` control after it, which
+ * can take the focus only once the dialog shows (an effect of the dialog's own runs too late).
+ */
+function showDialog(first: HTMLElement | null) {
+  const dialog = first?.parentElement as HTMLDialogElement | undefined;
+  if (dialog && !dialog.open) dialog.showModal();
+  return () => dialog?.close();
+}
+
 /** A modal dialog around one form: Escape and a click outside it cancel, and submitting it is its action. */
 export function Dialog({ labelledBy, className, onCancel, onSubmit, children }: {
   labelledBy: string; className?: string; onCancel: () => void; onSubmit: () => void; children: React.ReactNode;
 }) {
-  const ref = useRef<HTMLDialogElement>(null);
   const outside = useOutsideClick(onCancel);
-  useLayoutEffect(() => {
-    const el = ref.current;
-    if (el && !el.open) el.showModal();
-    return () => el?.close();
-  }, []);
+  // A repeated Escape closes a dialog in Chrome even where its cancel is refused, so one still here opens again. A held
+  // Enter that opened the dialog doesn't go on to press the button it focuses.
   return (
-    <dialog ref={ref} className={className} aria-labelledby={labelledBy} onCancel={(e) => { e.preventDefault(); onCancel(); }} {...outside}
-      onKeyDown={(e) => { if (e.key === "Escape") e.stopPropagation(); }}>
+    <dialog className={className} aria-labelledby={labelledBy} onCancel={(e) => { e.preventDefault(); onCancel(); }} {...outside}
+      onClose={(e) => { if (e.currentTarget.isConnected && !e.currentTarget.open) e.currentTarget.showModal(); }}
+      onKeyDown={(e) => { if (e.key === "Escape") e.stopPropagation(); else if (e.key === "Enter" && e.repeat && e.target instanceof HTMLButtonElement) e.preventDefault(); }}>
+      <span hidden ref={showDialog} />
       <form method="dialog" className="dlg" onSubmit={(e) => { e.preventDefault(); onSubmit(); }}>{children}</form>
     </dialog>
   );

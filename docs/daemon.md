@@ -372,7 +372,8 @@ Each active thread is one Pi session from `openThreadSession`, with
   Pi keeps, and the error line says "Nothing to compact yet". Every
   compaction, whether requested by the agent, the user or Pi at the edge, sends `compacting`
   `{ running: true }` when it starts and `{ running: false }` when it ends,
-  for the conversation's Compacting marker.
+  for the conversation's Compacting marker; `hello` has `compacting: true`
+  while one runs.
 - `GET /api/u/:userId/thread-defaults?pool=general|private` returns the
   settings a new thread starts with, including the default mode and Web search (off in Private), without
   creating a thread. It shares the creation defaults with `POST /threads`,
@@ -721,7 +722,7 @@ things are".
   item has its type, pool, time, whether it is a decision, where it leads,
   and its actions as requests the UI sends as they are. A sleep item's title is
   the full item text, not a shortened copy: the row clamps it and opens it in place; `total` counts the
-  filtered items, `waiting` the decisions over everything (the sidebar's
+  filtered items, `all` those in the scope whatever their type, `waiting` the decisions over everything (the sidebar's
   count), `types` the types present. `type=decision` keeps decisions; sorts
   are newest, oldest, type and scope; `limit` goes up to 200. The list
   follows the display: a pool switched off, or a hidden thread while Show

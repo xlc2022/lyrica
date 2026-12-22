@@ -2418,7 +2418,7 @@ test("Custom workflows: Graph draws the nodes and links; on a wide screen nodes 
     if (!m.path.startsWith("/host/v1/workflows") && !m.path.endsWith("/workflow")) return route.fallback();
     sent.push(m);
     if (m.path === "/host/v1/workflows/nodes") return route.fulfill(json({ nodes: types }));
-    if (m.method === "PUT") return route.fulfill(json({ ...current, revision: 2, workflow: m.body!.workflow, layout: m.body!.layout }));
+    if (m.method === "PUT") return route.fulfill(json({ ...current, revision: 2, workflow: m.body!.workflow ?? graph, layout: m.body!.layout ?? null, label: m.body!.name ?? current.label }));
     return route.fulfill(json(current));
   });
   await page.goto(`/#/u/${userId}/models/images/workflow?host=ep-box&recipe=r1`);
@@ -2440,6 +2440,10 @@ test("Custom workflows: Graph draws the nodes and links; on a wide screen nodes 
     await page.unrouteAll({ behavior: "ignoreErrors" });
     return;
   }
+  // Only looked at, the graph is no edit: a new name goes alone.
+  await page.getByLabel("Name", { exact: true }).fill("Z restyled");
+  await page.getByRole("button", { name: "Save", exact: true }).click();
+  await expect.poll(() => sent.find((m) => m.method === "PUT")?.body).toEqual({ name: "Z restyled" });
   // A node from this host's list, its settings set on the node itself.
   await page.getByLabel("Add node").fill("sharp");
   await page.getByRole("list", { name: "Nodes" }).getByRole("button", { name: /ImageSharpen/ }).click();
@@ -2476,7 +2480,8 @@ test("Custom workflows: Graph draws the nodes and links; on a wide screen nodes 
   await drag('[data-id="6"] [data-handleid="o0"]', '[data-id="8"] [data-handleid="i:samples"]');
   await expect(canvas.locator(".react-flow__edge")).toHaveCount(6);
   await page.getByRole("button", { name: "Save", exact: true }).click();
-  const put = sent.find((m) => m.method === "PUT")!.body!;
+  await expect.poll(() => sent.filter((m) => m.method === "PUT")).toHaveLength(2);
+  const put = sent.findLast((m) => m.method === "PUT")!.body!;
   expect((put.workflow as Record<string, unknown>)["10"]).toEqual({ class_type: "ImageSharpen", inputs: { sharpen_radius: 1, sigma: 0.5, alpha: 1, image: ["8", 0] } });
   expect((put.workflow as Record<string, { inputs: unknown }>)["9"]!.inputs).toEqual({ images: ["10", 0] });
   expect(Object.keys(put.layout as object).sort()).toEqual(["10", "3", "5", "6", "7", "8", "9"]);

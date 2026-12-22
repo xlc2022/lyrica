@@ -391,10 +391,10 @@ function LineBox({ label, initial, cap, confirm, users, onSave, onCancel }: { la
     <form className="lnedit" onSubmit={(e) => { e.preventDefault(); void run(() => onSave(stored)); }}>
       <textarea ref={box} aria-label={label} rows={3} value={text} placeholder={initial ? undefined : "One fact"} onChange={(e) => setText(e.target.value)}
         onKeyDown={(e) => { if (e.key === "Escape") { e.preventDefault(); onCancel(); } else if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); e.currentTarget.form?.requestSubmit(); } }} />
-      {over && <p className="danger-text refuse" role="alert">{(stored.length - cap).toLocaleString()} characters over. Shorten the line, or split it in two.</p>}
+      {over && <p className="error refuse" role="alert">{(stored.length - cap).toLocaleString()} characters over. Shorten the line, or split it in two.</p>}
       <ErrorText error={error} />
       <div className="actions">
-        <span className={`num meta${over ? " danger-text" : ""}`}>{stored.length.toLocaleString()} of {cap.toLocaleString()}</span>
+        <span className={`num meta${over ? " error" : ""}`}>{stored.length.toLocaleString()} of {cap.toLocaleString()}</span>
         <button type="button" className="sm" onClick={onCancel}>Cancel</button>
         <button type="submit" className="primary sm" disabled={busy || !stored || over}>{confirm}</button>
       </div>
@@ -449,8 +449,8 @@ function LineRow({ ctx, detail, line, focused, cap, onChange }: { ctx: ShellCont
           <p>The agent won't write it again from the same messages. The thread stays.</p>
           <ErrorText error={error} />
           <div className="dlg-actions">
-            <button type="button" onClick={() => setMode(undefined)}>Cancel</button>
-            <button type="submit" className="danger primary" autoFocus disabled={busy}>Delete</button>
+            <button type="button" autoFocus onClick={() => setMode(undefined)}>Cancel</button>
+            <button type="submit" className="danger primary" disabled={busy}>Delete</button>
           </div>
         </Dialog>
       )}

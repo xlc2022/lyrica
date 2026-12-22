@@ -35,9 +35,10 @@ function counted(h: { parts: string[]; endpoints: number; hosts: number }): stri
   return [...(h.endpoints ? [plural(h.endpoints, "endpoint")] : []), ...(h.hosts ? [plural(h.hosts, "host")] : []), ...(others ? [`${plural(others, "other part")}`] : [])];
 }
 
-/** A settings file handed over from the sidebar's drop or the thread list's Import…, for the Backup section that opens next. */
+/** A settings file handed over from the sidebar's drop or the thread list's Import…, for the Backup section that is open or opens next. */
+const HANDED = "lyrica-settings-file";
 let handed: { file: File; header: SettingsFileHeader } | undefined;
-export function handSettingsFile(file: File, header: SettingsFileHeader): void { handed = { file, header }; }
+export function handSettingsFile(file: File, header: SettingsFileHeader): void { handed = { file, header }; dispatchEvent(new Event(HANDED)); }
 
 /** A settings file's first line, or the sentence that says why it can't be imported here. */
 export async function settingsHeader(file: File): Promise<SettingsFileHeader> {
@@ -75,9 +76,14 @@ export function BackupSection({ userId, scope }: { userId: string; scope: Settin
   const [incoming, setIncoming] = useState<{ file: File; header: SettingsFileHeader }>();
   const [error, setError] = useState("");
   useEffect(() => {
-    if (handed?.header.scope !== scope) return;
-    setIncoming(handed); setMode("import"); setStatus("");
-    handed = undefined;
+    const take = () => {
+      if (handed?.header.scope !== scope) return;
+      setIncoming(handed); setMode("import"); setStatus(""); setError("");
+      handed = undefined;
+    };
+    take();
+    addEventListener(HANDED, take);
+    return () => removeEventListener(HANDED, take);
   }, [scope]);
   const choose = () => {
     const input = document.createElement("input");
@@ -117,7 +123,7 @@ export function BackupSection({ userId, scope }: { userId: string; scope: Settin
         </>
       )}
       {mode === "export" && <ExportForm at={at} scope={scope} onClose={close} />}
-      {mode === "import" && incoming && <ImportForm at={at} scope={scope} file={incoming.file} header={incoming.header} onClose={close} />}
+      {mode === "import" && incoming && <ImportForm key={`${incoming.file.name}/${incoming.file.lastModified}`} at={at} scope={scope} file={incoming.file} header={incoming.header} onClose={close} />}
     </Section>
   );
 }
