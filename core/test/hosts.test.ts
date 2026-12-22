@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { Forbidden, PairingFailed, normaliseCode, pairingProofs } from "../src/index.ts";
+import { letterAt } from "../src/models/koharu.ts";
 import { deadUrl } from "./fake-openai.ts";
 import { fakeHost } from "./fake-host.ts";
 import { profile, withModels } from "./helpers.ts";
@@ -177,6 +178,17 @@ describe("image jobs on a paired host", () => {
     expect(s.host.jobs[0]!.files.image![0]!.equals(photo)).toBe(true);
     expect(s.host.jobs[0]!.files.mask![0]!.equals(png)).toBe(true);
     expect(out.images).toEqual([expect.objectContaining({ type: "image/png", width: 1, height: 1, seed: 7 })]);
+  });
+});
+
+describe("lettering on a paired host", () => {
+  it("reads the report of a picture with 500 lines, which comes in one long header", async () => {
+    const s = await setup();
+    s.host.answerJobs(Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aS1sAAAAASUVORK5CYII=", "base64"));
+    const ep = await s.models.pairHost(s.ada, { name: "Mystria", addresses: [s.host.address], code: s.host.newCode() });
+    const lines = Array.from({ length: 500 }, (_, i) => ({ line: i + 1, to: "Hello" }));
+    const out = await letterAt({ baseUrl: `https://${s.host.address}`, fetch: s.models.fetchFor(s.models.endpoint(s.ada.id, ep.id)!)! }, "0".repeat(36), lines);
+    expect(out.lettered).toHaveLength(500);
   });
 });
 

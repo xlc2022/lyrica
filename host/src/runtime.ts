@@ -19,6 +19,8 @@ const CHAT_WAIT_MS = 120_000;
 import { NO_USAGE, type StateFile, type Usage } from "./state.ts";
 
 const BODY_LIMIT = 64 * 1024 * 1024;
+/** The longest headers a model server's answer may have: Headless Koharu's letter reports up to 500 lines in one, near 90 bytes each. */
+const MAX_HEADERS = 64 * 1024;
 /** The speech server's audio: 16-bit mono PCM at 24 kHz. */
 const SPEECH_RATE = 24000;
 /** The longest tone a speech request may ask for, as the Qwen3-TTS server takes it. */
@@ -774,7 +776,7 @@ export class Runtime {
       // which a long answer that isn't streamed can take.
       const url = new URL(base + path);
       const upstream = await new Promise<IncomingMessage>((resolve, reject) => {
-        const r = http.request(url, { method: "POST", headers: { "content-type": type, "content-length": raw.length }, signal: abort.signal }, resolve);
+        const r = http.request(url, { method: "POST", headers: { "content-type": type, "content-length": raw.length }, signal: abort.signal, maxHeaderSize: MAX_HEADERS }, resolve);
         r.on("error", () => reject(new HostError(503, "model_unavailable", `The ${SERVER_NAMES[serverOf(model)]} server didn't answer.`)));
         r.end(raw);
       });

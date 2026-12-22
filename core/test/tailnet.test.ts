@@ -7,6 +7,7 @@ import { createServer as createHttps } from "node:https";
 import { lookup } from "node:dns/promises";
 import { addressesOutside, HostRefused, resolveHost, useTailnetProxy, whyUnreachable } from "../src/index.ts";
 import { proxmoxHttps } from "../src/workspace/proxmox.ts";
+import { tunnel } from "../src/models/tailnet.ts";
 import { tailnetRelay } from "../src/workspace/transport.ts";
 import { fakeHost } from "./fake-host.ts";
 import { fakeProxmox, selfSigned } from "./fake-proxmox.ts";
@@ -18,6 +19,8 @@ const proxy = createTcp((client: Socket) => {
   client.once("data", (head) => {
     const target = /^CONNECT (\S+) HTTP\/1\.1/.exec(head.toString("latin1"))?.[1] ?? "";
     targets.push(target);
+    // Like tailscaled stopping before it answers.
+    if (target.startsWith("100.98.")) return void client.end();
     // Like tailscaled when its dial fails: 500, with the dial error as the body.
     if (target.startsWith("100.99.")) {
       const why = `dial tcp ${target}: connect: connection refused\n`;
@@ -61,6 +64,33 @@ describe("the tailnet, through the harness's tailscaled proxy", () => {
     const err = await m.models.pairHost(m.ada, { name: "nautica", addresses: ["100.99.1.2"], code: "7kq2-m9xd-4rtb-w1hz" }).catch((e: Error) => e);
     expect(err).toBeInstanceOf(HostRefused);
     expect((err as Error).message).toBe("Couldn't reach the host at 100.99.1.2 (connect 100.99.1.2:7236: lyrica-tailscaled couldn't reach it (nothing there takes connections on port 7236)).");
+  });
+
+  it("sends a form through it as a form: an image edit's picture and fields", async () => {
+    let got: FormData | undefined;
+    const server = createHttp((req, res) => {
+      const parts: Buffer[] = [];
+      req.on("data", (c: Buffer) => parts.push(c));
+      req.on("end", async () => {
+        got = await new Response(Buffer.concat(parts), { headers: { "content-type": String(req.headers["content-type"]) } }).formData().catch(() => undefined);
+        res.end("{}");
+      });
+    });
+    await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
+    const form = new FormData();
+    form.set("prompt", "Add flowers");
+    form.append("image[]", new Blob([new Uint8Array([0, 255, 13, 10])], { type: "image/png" }), "a.png");
+    try {
+      await fetch(`http://lm.tail1234.ts.net:${(server.address() as AddressInfo).port}/v1/images/edits`, { method: "POST", headers: { authorization: "Bearer k" }, body: form });
+    } finally {
+      server.close();
+    }
+    expect(got?.get("prompt")).toBe("Add flowers");
+    expect(Buffer.from(await (got!.get("image[]") as File).arrayBuffer())).toEqual(Buffer.from([0, 255, 13, 10]));
+  });
+
+  it("fails a call whose connection the proxy closes without an answer", async () => {
+    await expect(tunnel("100.98.1.2", 80)).rejects.toThrow("closed the connection without an answer");
   });
 
   it("sends names in the tailnet and tailnet addresses through it, and nothing else", async () => {
