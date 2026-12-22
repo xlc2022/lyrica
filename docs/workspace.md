@@ -373,6 +373,11 @@ existed before became general machines at Ask.
   - The helper sends the server's host key to `lyricad`, which decides.
     Strict key exchange is required (OpenSSH 9.6, or a distribution's
     Terrapin fix, has it).
+  - A command goes to the account's login shell as `exec /bin/sh -c '…'`
+    (`viaSh`), so an account whose shell is fish or csh works too.
+  - A connection that gets no answer for two minutes (the machine sleeps or
+    lost its network) is ended: what waits on it fails, and the next call
+    connects afresh.
   - The helper exits when its stdin closes, so it never outlives `lyricad`.
     If it can't start, or the network self-test has refused networked
     sandboxes, the call fails; there is no client in `lyricad` to fall back
@@ -1705,7 +1710,8 @@ background, so it doesn't hold the turn (`core/src/workspace/jobs.ts`).
   `--die-with-parent`, and an SSH job's helper exits with `lyricad`. An
   update's drain doesn't wait for jobs, so an update stops a running one.
   On a machine a command runs in its own session (`groupRun` in
-  `core/src/workspace/ssh.ts`: `setsid` in the account's shell, its process
+  `core/src/workspace/ssh.ts`: `setsid` in the account's shell, or `sh` where
+  that is fish or csh, its process
   group's id kept in a file under `$TMPDIR` or `/tmp` while it runs), so
   stopping one, or its time limit, sends SSH's KILL signal, closes the
   channel and then kills that whole process group: what it started goes

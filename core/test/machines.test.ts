@@ -326,7 +326,7 @@ describe("machines", () => {
     await workspace.targetFor(thread("g"), "nas").ops().bash.exec("uptime", "/", { onData: () => {} });
     // In its own session (groupRun), so a stop takes what it started; a machine with no setsid runs it as written.
     expect(fake.commands).toHaveLength(1);
-    expect(fake.commands[0]).toMatch(/^export PATH="\$PATH:\/usr\/sbin:\/sbin" && cd '\/home\/lyrica' && if command -v setsid .* setsid "\$\{SHELL:-\/bin\/sh\}" -c 'uptime' <&0 & .* else uptime\nfi$/s);
+    expect(fake.commands[0]).toMatch(/^export PATH="\$PATH:\/usr\/sbin:\/sbin" && cd '\/home\/lyrica' && if command -v setsid .* setsid "\$s" -c 'uptime' <&0 & .* else uptime\nfi$/s);
     expect(settings.machine("nas")!.state?.kind).toBe("online");
   });
 
