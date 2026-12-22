@@ -1963,7 +1963,8 @@ no outline. The
 numbers and fixed words only:
 `[{ "line": 1, "size": 14, "fit": "shrink", "overflows": false, "small": false }]`
 (`size` the pixels it drew at, `overflows` whether it runs past its
-room, `small` whether it drew under half the size it was set at). A line
+room, `small` whether it drew under half the size it was set at). For
+500 lines it is about 45 KB, so a client must take headers of 64 KB. A line
 whose translation has characters its font has no glyph for (Chinese left
 in a line lettered in Helvetica) is refused as `invalid`, naming the
 line and how many characters, never them, and nothing is lettered: the

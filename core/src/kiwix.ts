@@ -1,7 +1,7 @@
 import { spawn } from "node:child_process";
-import { DOMParser, parseHTML } from "linkedom";
+import { DOMParser } from "linkedom";
 import type { Db } from "./db.ts";
-import { adoptLocalAddress, checkAddress, htmlMarkdown, type FetchedPage } from "./web.ts";
+import { adoptLocalAddress, checkAddress, htmlMarkdown, type FetchedPage, type HtmlRead } from "./web.ts";
 
 // An offline copy of Wikipedia (DESIGN.md, "Switches in the message box"):
 // ZIM files served by a kiwix-serve an administrator sets for the server,
@@ -113,10 +113,15 @@ export async function kiwixStatus(address: string | null, f: typeof fetch = fetc
   }
 }
 
+/** A path in a book as a request has it: a title can hold "?" or "#" (What Is Life?), which encodeURI leaves. */
+const urlPath = (path: string) => encodeURI(path).replace(/[?#]/g, encodeURIComponent);
+/** The same in an address the agent reads: only what would end or change the path is encoded, so other scripts stay readable. */
+const shownPath = (path: string) => path.replace(/[%?#]/g, encodeURIComponent);
+
 /** The wikipedia.org page an article path is a copy of, or its own address on kiwix-serve. */
 function hitUrl(address: string, book: KiwixBook, path: string): string {
   const article = path.replace(/^A\//, "").replace(/\.html$/, "");
-  return book.wiki ? `https://${book.wiki}.wikipedia.org/wiki/${article}` : `${address}/content/${encodeURIComponent(book.id)}/${path}`;
+  return book.wiki ? `https://${book.wiki}.wikipedia.org/wiki/${shownPath(article)}` : `${address}/content/${encodeURIComponent(book.id)}/${shownPath(path)}`;
 }
 
 export interface KiwixHit { title: string; url: string; snippet: string; book: KiwixBook }
@@ -219,7 +224,7 @@ async function pathOf(address: string, book: KiwixBook, title: string, signal?: 
   const want = title.replace(/_/g, " ").toLowerCase();
   const id = encodeURIComponent(book.id);
   for (const path of [`A/${title}`, title, `A/${title}.html`, `${title}.html`]) {
-    const res = await get(address, `/raw/${id}/content/${encodeURI(path)}`, PAGE_MS, signal, f).catch(() => undefined);
+    const res = await get(address, `/raw/${id}/content/${urlPath(path)}`, PAGE_MS, signal, f).catch(() => undefined);
     if (res?.ok) { await res.body?.cancel(); return path; }
   }
   const res = await get(address, `/suggest?content=${id}&term=${encodeURIComponent(title.replace(/_/g, " "))}&count=10`, PAGE_MS, signal, f).catch(() => undefined);
@@ -244,21 +249,15 @@ const PICTURES = 12, PICTURE_MB = 5;
  * (a maxi copy has them) as their addresses on kiwix-serve, which web_fetch
  * reads as images.
  */
-function page(address: string, url: string, html: string, book: KiwixBook, here: string): KiwixRead {
+async function page(address: string, url: string, html: string, book: KiwixBook, here: string, signal?: AbortSignal): Promise<KiwixRead> {
   const copy = copyName(book);
-  const md = htmlMarkdown(html, url);
-  const pictures: KiwixPicture[] = [];
+  let md: HtmlRead;
   try {
-    const { document } = parseHTML(html);
-    for (const img of document.querySelectorAll("img[src]")) {
-      let src: string;
-      try { src = new URL(img.getAttribute("src")!, here).href; } catch { continue; }
-      if (!src.startsWith(`${address}/content/${encodeURIComponent(book.id)}/`) || pictures.some((p) => p.src === src)) continue;
-      const alt = (img.getAttribute("alt") ?? "").replace(/\s+/g, " ").trim();
-      pictures.push({ src, alt });
-      if (pictures.length >= PICTURES) break;
-    }
-  } catch { /* the text alone */ }
+    md = await htmlMarkdown(html, url, { signal, pictures: { here, under: `${address}/content/${encodeURIComponent(book.id)}/`, max: PICTURES } });
+  } catch (err) {
+    return { copy, text: `Couldn't read the page at ${url}: ${(err as Error).message}.`, isError: true };
+  }
+  const pictures: KiwixPicture[] = md.pictures;
   if (!pictures.length) return { text: md.text, copy, pictures };
   // Under the title and address, so the first window of a long article has them: a cut page shows only its start.
   const head = md.text.indexOf("\n\n");
@@ -339,9 +338,9 @@ export async function kiwixPage(address: string, url: URL, signal?: AbortSignal,
   const where = locate(address, url, await books(address, signal, f));
   if (!where) return undefined;
   const read = async (book: KiwixBook, path: string): Promise<KiwixRead | undefined> => {
-    const res = await get(address, `/raw/${encodeURIComponent(book.id)}/content/${encodeURI(path)}`, PAGE_MS, signal, f);
+    const res = await get(address, `/raw/${encodeURIComponent(book.id)}/content/${urlPath(path)}`, PAGE_MS, signal, f);
     if (!res.ok) return undefined;
-    const here = `${address}/content/${encodeURIComponent(book.id)}/${encodeURI(path)}`;
+    const here = `${address}/content/${encodeURIComponent(book.id)}/${urlPath(path)}`;
     const type = (res.headers.get("content-type") ?? "").split(";")[0]!.trim().toLowerCase();
     const copy = copyName(book);
     if (/^image\/(png|jpeg|gif|webp)$/.test(type)) {
@@ -352,7 +351,7 @@ export async function kiwixPage(address: string, url: URL, signal?: AbortSignal,
       return { copy, ...await pictureForModel(bytes, type) };
     }
     if (type && !/^(text\/html|application\/xhtml\+xml)$/.test(type)) return { copy, text: `${url.href} is ${type}, not a page: web_fetch reads only HTML, text and pictures from the offline copy.`, isError: true };
-    return page(address, book.wiki ? url.href : here, await res.text(), book, here);
+    return page(address, book.wiki ? url.href : here, await res.text(), book, here, signal);
   };
   if (!Array.isArray(where)) return read(where.book, where.path);
   for (const { book, title } of where) {

@@ -187,6 +187,12 @@ export async function fakeHost(opts: { name?: string; models?: HostModel[]; port
         if (d.received === d.size) d.state = "done";
         return json(res, 200, d);
       }
+      // Headless Koharu's letter: the picture, and each line's fit in a header, as host/API.md has it.
+      if (req.method === "POST" && url.pathname === "/host/v1/koharu/letter") {
+        const { lines } = JSON.parse(raw) as { lines: { line: number }[] };
+        res.writeHead(200, { "content-type": "image/png", "koharu-lettered": JSON.stringify(lines.map(({ line }) => ({ line, size: 14.123456, fit: "shrink", overflows: false, small: false }))) });
+        return res.end(jobAnswer);
+      }
       // An image job, as host/src/http.ts readJob takes it: a form, or else JSON, so anything else is "not valid JSON".
       const make = /^\/host\/v1\/images\/(create|edit|upscale)$/.exec(url.pathname);
       if (make && req.method === "POST") {

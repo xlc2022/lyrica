@@ -69,6 +69,7 @@ describe("the Headless Koharu server through the host", () => {
     // A fake server: /load takes a device, and a restart (as Docker's) forgets it.
     let device: number | null | undefined, loads = 0;
     const urls: string[] = [];
+    let report = '[{"line":1,"size":14,"fit":"shrink","overflows":false}]';
     const server = http.createServer((req, res) => {
       req.resume();
       req.on("end", () => {
@@ -78,7 +79,7 @@ describe("the Headless Koharu server through the host", () => {
         urls.push(req.url!);
         if (req.url!.startsWith("/read")) return device === undefined ? answer(503, { error: "Headless Koharu isn't loaded" }) : answer(200, { scan: SCAN, width: 1, height: 1, lines: [] });
         if (req.url === "/drop") return res.writeHead(204).end();
-        if (req.url === "/letter") return res.writeHead(200, { "content-type": "image/png", "koharu-lettered": '[{"line":1,"size":14,"fit":"shrink","overflows":false}]' }).end(PNG);
+        if (req.url === "/letter") return res.writeHead(200, { "content-type": "image/png", "koharu-lettered": report }).end(PNG);
         answer(404, {});
       });
     });
@@ -132,6 +133,9 @@ describe("the Headless Koharu server through the host", () => {
     const lettered = await letter({ size: 14, fit: "shrink" });
     expect(lettered.status).toBe(200);
     expect(lettered.headers["koharu-lettered"]).toBe('[{"line":1,"size":14,"fit":"shrink","overflows":false}]');
+    // A dense picture's report, 500 lines, is far past Node's own 16 KB limit on headers.
+    report = JSON.stringify(Array.from({ length: 500 }, (_, i) => ({ line: i + 1, size: 14.123456, fit: "shrink", overflows: false, small: false })));
+    expect((await letter({ size: 14 })).headers["koharu-lettered"]).toBe(report);
     expect((await letter({ size: 2 })).body.error.message).toBe("size is the line's size in pixels, 4 to 400.");
     expect((await letter({ fit: "best" })).body.error.message).toBe("fit is shrink or none.");
     // A forget drops the scans this client's reads made, at once, and nothing else.

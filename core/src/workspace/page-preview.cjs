@@ -53,6 +53,10 @@ function event(m) {
     const local = /^(file|data|blob|about):/.test(p.request.url);
     if (!local && out.blocked.length < 20 && !out.blocked.includes(p.request.url)) out.blocked.push(cut(p.request.url));
     send(local ? "Fetch.continueRequest" : "Fetch.failRequest", local ? { requestId: p.requestId } : { requestId: p.requestId, errorReason: "BlockedByClient" }).catch(() => {});
+  } else if (m.method === "Page.javascriptDialogOpening") {
+    // An alert, confirm or prompt holds the page until it is answered: say yes and go on.
+    out.console.push({ level: p.type, text: cut(p.message) });
+    send("Page.handleJavaScriptDialog", { accept: true }).catch(() => {});
   } else if (m.method === "Page.loadEventFired") loaded();
 }
 let buffer = "";

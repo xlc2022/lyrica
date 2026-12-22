@@ -126,6 +126,14 @@ describe("the offline copy of Wikipedia", () => {
     expect(urls.at(-1)).toBe(`${A}/raw/${BOOK}/content/A/Lute`);
   });
 
+  it("reads an article with a question mark in its title from the address its search hit gives", async () => {
+    const { f } = serve({ hits: { [BOOK]: [["What Is Life?", `/content/${BOOK}/A/What_Is_Life%3F`, "What Is Life? A book...."]] }, pages: { "A/What_Is_Life?": ARTICLE } });
+    const [hit] = await kiwixSearch(A, "what is life", 1, undefined, f);
+    expect(hit!.url).toBe("https://en.wikipedia.org/wiki/What_Is_Life%3F");
+    const page = await kiwixPage(A, new URL(hit!.url), undefined, f);
+    expect(page && "text" in page && page.text).toContain("A lute is any plucked string instrument");
+  });
+
   it("lists a long article's pictures in the first window web_fetch gives", async () => {
     const long = ARTICLE.replace("</div></body>", `${"<p>The horse has been domesticated for thousands of years and bred for work, war and sport.</p>".repeat(600)}<figure><img src="../I/Horse_late.webp" alt="A late picture"></figure></div></body>`);
     const { f } = serve({ pages: { "A/Lute": long } });

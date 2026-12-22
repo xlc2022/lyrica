@@ -42,8 +42,8 @@ function pdf(text: string, bomb?: Buffer): Buffer {
 }
 
 describe("web_fetch's reading", () => {
-  it("keeps the article, as Markdown, headed by title, URL, byline and date", () => {
-    const { text } = htmlMarkdown(ARTICLE, "https://moths.example/night");
+  it("keeps the article, as Markdown, headed by title, URL, byline and date", async () => {
+    const { text } = await htmlMarkdown(ARTICLE, "https://moths.example/night");
     expect(text.split("\n").slice(0, 2)).toEqual(["# Moths at night", "https://moths.example/night · By Ada Lovelace · 2026-03-04"]);
     expect(text).toContain("Moths find their way by the moon");
     expect(text).toContain("[more](https://moths.example/more)");
@@ -82,10 +82,27 @@ describe("web_fetch's reading", () => {
     expect((await pdfText(pdf("Still here"))).text).toEqual(["Still here"]);
   }, 40_000);
 
-  it("cuts a rendered page before parsing it, as a fetched one", () => {
+  it("reads a table with one very wide row without padding the others to its width", async () => {
+    const html = `<html><body><h2>Moths</h2><table><tr>${"<td>x</td>".repeat(3_000)}</tr>${"<tr><td>y</td></tr>".repeat(3_000)}</table></body></html>`;
+    const page = await fetchedPage("https://wide.example", curl(html, "text/html"));
+    expect(page.isError).toBeUndefined();
+    expect(page.text.endsWith("| y |\n| y |")).toBe(true);
+    expect(page.text.length).toBeLessThan(100_000);
+  });
+
+  it("kills the reader of a page that takes too long, while lyricad's own thread stays free", async () => {
+    const html = `<html><body><p>Moths</p><pre>a${" ".repeat(400_000)}b</pre></body></html>`;
+    let ticks = 0;
+    const tick = setInterval(() => ticks++, 20);
+    await expect(htmlMarkdown(html, "https://slow.example", { limits: { ms: 2_000, mb: 768 } })).rejects.toThrow("longer than 2 seconds");
+    clearInterval(tick);
+    expect(ticks).toBeGreaterThan(20);
+  });
+
+  it("cuts a rendered page before parsing it, as a fetched one", async () => {
     const html = `<html><body><p>${"word ".repeat(1_000_000)}</p></body></html>`;
-    const page = renderedPage("https://big.example", { code: 0, stdout: Buffer.from(JSON.stringify({ html })) })!;
-    expect(page.text.length).toBeLessThan(3_100_000);
+    const page = await renderedPage("https://big.example", { code: 0, stdout: Buffer.from(JSON.stringify({ html })) });
+    expect(page!.text.length).toBeLessThan(3_100_000);
   });
 
   it("refuses other types and says what curl's failures mean", async () => {
