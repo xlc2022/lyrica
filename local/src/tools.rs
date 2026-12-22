@@ -339,6 +339,15 @@ impl Tools {
             if i + 1 > to {
                 break;
             }
+            if out.is_empty() && line.len() > READ_MAX {
+                // Longer than one answer by itself: its start is all that can be shown.
+                out.push_str(&line[..line.floor_char_boundary(READ_MAX)]);
+                out.push_str(&format!("\n[line {} cut at {} KiB]", i + 1, READ_MAX / 1024));
+                if text.lines().nth(i + 1).is_some() {
+                    out.push_str(&format!("\n[read on from line {}]", i + 2));
+                }
+                break;
+            }
             if out.len() + line.len() > READ_MAX {
                 out.push_str(&format!("[cut at {} KiB; read from line {}]", READ_MAX / 1024, i + 1));
                 break;
@@ -723,6 +732,12 @@ mod tests {
         assert_eq!(t.call("search", r#"{"pattern":"^1$"}"#, &ev).await.unwrap().text, "a/b.txt:1: 1");
         assert_eq!(t.call("list", r#"{}"#, &ev).await.unwrap().text, "a/b.txt\t10");
         assert!(t.call("read", r#"{"path":"../x"}"#, &ev).await.is_err());
+        // A line longer than one answer is given up to the cap, not refused for ever.
+        t.store.write_file("min.js", format!("{}\nend\n", "é".repeat(READ_MAX)).as_bytes()).unwrap();
+        let long = t.call("read", r#"{"path":"min.js"}"#, &ev).await.unwrap().text;
+        assert!(long.starts_with("éé") && long.ends_with("[line 1 cut at 256 KiB]\n[read on from line 2]"));
+        assert_eq!(t.call("read", r#"{"path":"min.js","from":2}"#, &ev).await.unwrap().text, "end\n");
+        t.store.delete("min.js").unwrap();
         assert!(t.call("run", r#"{"command":"true"}"#, &ev).await.is_err(), "no run without the sandbox");
         let names: Vec<String> =
             t.schema().as_array().unwrap().iter().map(|v| v["function"]["name"].as_str().unwrap().to_string()).collect();
