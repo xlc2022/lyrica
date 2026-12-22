@@ -5,7 +5,7 @@ import { claudePlanModel, gatherSettings, USER_PARTS, type ClaudePlanDirs } from
 import type { Api, Model } from "@earendil-works/pi-ai";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { withModels } from "../../core/test/helpers.ts";
-import { fakeClaude, recorded } from "./fake-claude.ts";
+import { answeringClaude, fakeClaude, recorded } from "./fake-claude.ts";
 import { ccChildEnv } from "../src/claude-plan/cc-child.ts";
 import { convertPiMessages } from "../src/claude-plan/convert.ts";
 import { claudePlanModels } from "../src/claude-plan/index.ts";
@@ -84,6 +84,36 @@ describe("Claude Code's environment on the Claude plan", () => {
   });
 });
 
+describe("Claude Code's transcripts", () => {
+  const model = { ...claudePlanModels()[0]!, api: "claude-plan", provider: "plan-1", baseUrl: "https://api.anthropic.com", reasoning: true, input: ["text"], cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }, maxTokens: 32_000, contextWindow: 200_000 } as unknown as Model<Api>;
+  type Messages = Parameters<ReturnType<typeof claudePlanProvider>>[1]["messages"];
+  const user = (content: string): Messages[number] => ({ role: "user", content, timestamp: Date.now() });
+
+  it("are one per thread, whatever rebuilds its session, and none for a call outside a thread", async () => {
+    const d = planDirs(tempDir());
+    useClaudePlanHome(() => d, answeringClaude(join(tempDir(), "record.jsonl")));
+    const call = (systemPrompt: string, messages: Messages, sessionId?: string) =>
+      claudePlanProvider("ada", () => false)(model, { systemPrompt, messages }, sessionId ? { sessionId } : {}).result();
+    const transcripts = () => files(join(d.config, "projects"));
+
+    const first = await call("The agent's prompt.", [user("SECRET ONE")], "t-transcripts");
+    expect(first).toMatchObject({ stopReason: "stop", content: [{ type: "text", text: "Noted." }] });
+    const [before] = transcripts();
+    expect(before).toBeDefined();
+    // A changed prompt imports the history into a new session.
+    const second = await call("The agent's new prompt.", [user("SECRET ONE"), first, user("SECRET TWO")], "t-transcripts");
+    expect(second.stopReason).toBe("stop");
+    await vi.waitFor(() => expect(transcripts()).toHaveLength(1));
+    expect(transcripts()[0]).not.toBe(before);
+    expect(readFileSync(join(d.config, "projects", transcripts()[0]!), "utf8")).toMatch(/SECRET ONE[\s\S]*SECRET TWO/);
+
+    // A title, a page read or a look.
+    expect((await call("Write a short title.", [user("SECRET THREE")])).stopReason).toBe("stop");
+    await vi.waitFor(() => expect(transcripts()).toHaveLength(1));
+    expect(readFileSync(join(d.config, "projects", transcripts()[0]!), "utf8")).not.toContain("SECRET THREE");
+  });
+});
+
 describe("Plain prompt", () => {
   it("sends Claude Code the agent's prompt only while it is off", async () => {
     const d = planDirs(tempDir());
@@ -91,8 +121,8 @@ describe("Plain prompt", () => {
     useClaudePlanHome(() => d, fakeClaude(record));
     const plan = claudePlanModels()[0]!;
     const model = { ...plan, api: "claude-plan", provider: "plan-1", baseUrl: "https://api.anthropic.com", reasoning: true, input: ["text"], cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }, maxTokens: 32_000, contextWindow: 200_000 } as unknown as Model<Api>;
-    const sent = async (plain: boolean, session: string) => {
-      const stream = claudePlanProvider("ada", () => plain)(model, { systemPrompt: "AGENT-PROMPT-SENTINEL", messages: [{ role: "user", content: "Hello", timestamp: Date.now() }] }, { sessionId: session });
+    const sent = async (plain: boolean, session?: string) => {
+      const stream = claudePlanProvider("ada", () => plain)(model, { systemPrompt: "AGENT-PROMPT-SENTINEL", messages: [{ role: "user", content: "Hello", timestamp: Date.now() }] }, session ? { sessionId: session } : {});
       for await (const _ of stream) { /* to its end */ }
       return recorded(record).filter((r) => r.stdin).map((r) => r.stdin!).join("\n");
     };
@@ -101,6 +131,9 @@ describe("Plain prompt", () => {
     const plainSent = await sent(true, "t-plain-on");
     expect(plainSent).toContain("initialize");
     expect(plainSent).not.toContain("AGENT-PROMPT-SENTINEL");
+    // A title, a page read or a look has its whole instruction there, so it keeps it.
+    rmSync(record);
+    expect(await sent(true)).toContain("AGENT-PROMPT-SENTINEL");
   });
 });
 
@@ -215,9 +248,14 @@ describe("forgetting a thread's Claude plan session", () => {
       return { pointer: statePath(d.sessions, pi), transcript: getSessionPath(session.sessionId, d.work, d.config) };
     };
     const live = made("t-live", old), forgotten = made("t-forgotten", old), fresh = made("t-fresh");
+    // A transcript no pointer names: an older one of a rebuilt session, or of a call a restart cut off.
+    const stray = made("t-stray").transcript;
+    rmSync(statePath(d.sessions, threadSessionId("ada", "general", "t-stray")));
+    for (const f of [stray, live.transcript]) utimesSync(f, old, old);
     for (const f of [live, forgotten, fresh]) expect(existsSync(f.transcript) && existsSync(f.pointer)).toBe(true);
 
-    expect(sweepClaudePlanThreads("ada", { general: ["t-live"], private: [] })).toBe(1);
+    expect(sweepClaudePlanThreads("ada", { general: ["t-live"], private: [] })).toBe(2);
+    expect(existsSync(stray)).toBe(false);
     expect([existsSync(forgotten.pointer), existsSync(forgotten.transcript)]).toEqual([false, false]);
     expect([existsSync(live.pointer), existsSync(live.transcript)]).toEqual([true, true]);
     // One younger than a minute may be a thread made since the list was read.

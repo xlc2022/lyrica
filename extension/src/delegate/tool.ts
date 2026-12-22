@@ -211,8 +211,10 @@ export function createDelegateExtension(thread: ThreadContext, delegation: Deleg
           // wait, or an answer to a foreground run: until the next question or the end.
           await run.checkpoint(signal);
         } catch (err) {
-          if (err instanceof Stopped) return text(`Stopped waiting; run ${run.id} carries on.`);
-          throw err;
+          if (!(err instanceof Stopped)) throw err;
+          // No tool call waits for it any more, so what it brings is delivered.
+          run.notify = true;
+          return text(`Stopped waiting; run ${run.id} carries on, and its result will arrive as a message.`);
         }
         return report(run);
       },

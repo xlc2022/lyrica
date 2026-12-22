@@ -2477,13 +2477,16 @@ The Pi session of a thread has a stable ID (`threadSessionId`).
   the history of Pi only became longer.
 - When the history changed (a compaction, a move in the tree, a change of
   model, a change to the prompt of Lyrica), the request imports the history
-  into a new session.
+  into a new session, and the transcript of the old one is deleted.
 - An import gives back the signed thinking of the replies of the plan
   (`api: "claude-plan"`, `fromPlan`). Other models' replies go in as text
   and tool calls only, without their thinking.
 - Cached reads show in the Tokens popover as those of each model do.
+- A call outside the session of a thread (a title, a page read, a look at
+  an image, watching) keeps no transcript.
 - When a thread is forgotten, its pointer and the transcript of Claude Code
-  are deleted (`forgetClaudePlanThreads`).
+  are deleted (`forgetClaudePlanThreads`). The nightly sweep also deletes
+  each transcript that no pointer names.
 - A memory wipe empties `claude-plan/sessions` and the `projects` of Claude
   Code. It keeps the sign-in.
 
@@ -2544,6 +2547,8 @@ prompt and none of that of Lyrica.
   work.
 - The tools still operate through their MCP descriptions, and the agent can
   still call `recall`.
+- Titles, page reads, looks at images, watching and compaction summaries
+  keep their own instructions.
 
 ## OpenRouter sign-in
 

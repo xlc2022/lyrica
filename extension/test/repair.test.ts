@@ -1,19 +1,19 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { fauxAssistantMessage, fauxProvider, fauxToolCall, type JsonObject } from "@earendil-works/pi-ai";
+import { fauxAssistantMessage, fauxProvider, fauxToolCall, type AssistantMessage, type JsonObject } from "@earendil-works/pi-ai";
 import { createAgentSession, DefaultResourceLoader, SessionManager } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
 import { describe, expect, it } from "vitest";
 import { createRepairExtension, parsedArguments } from "../src/repair.ts";
 
 /** One reply making `calls`; each tool records what it ran with, and `results` is what the agent was told back. */
-async function scenario(calls: { name: string; args: JsonObject }[] | string, then: string[] = [], readText = "read ok") {
+async function scenario(calls: { name: string; args: JsonObject }[] | string, then: string[] = [], readText = "read ok", stopReason: AssistantMessage["stopReason"] = "stop") {
   const dir = mkdtempSync(join(tmpdir(), "lyrica-repair-"));
   const faux = fauxProvider({ provider: "faux", models: [{ id: "small" }] });
   const ran: { name: string; args: unknown }[] = [];
   const results: string[] = [];
-  faux.setResponses([() => (typeof calls === "string" ? fauxAssistantMessage(calls) : fauxAssistantMessage(calls.map((c) => fauxToolCall(c.name, c.args)), { stopReason: "toolUse" })), ...then.map((t) => () => fauxAssistantMessage(t)), () => fauxAssistantMessage("Done")]);
+  faux.setResponses([() => (typeof calls === "string" ? fauxAssistantMessage(calls, { stopReason }) : fauxAssistantMessage(calls.map((c) => fauxToolCall(c.name, c.args)), { stopReason: "toolUse" })), ...then.map((t) => () => fauxAssistantMessage(t)), () => fauxAssistantMessage("Done")]);
   const loader = new DefaultResourceLoader({ cwd: dir, agentDir: dir, noContextFiles: true, noSkills: true, noExtensions: true, noPromptTemplates: true,
     extensionFactories: [createRepairExtension(), (pi) => {
       pi.registerProvider(faux.provider);
@@ -72,6 +72,20 @@ describe("tool-call repair", () => {
     const r = await scenario('Checking the clone.\n\n<tool_call> <function=bash> <parameter=command> ls "$W" | head <parameter=timeout> 180 </tool_call> <tool_call>{"name": "read", "arguments": {"path": "a.ts"}}</tool_call>');
     expect(r.ran).toEqual([{ name: "bash", args: { command: 'ls "$W" | head', timeout: 180 } }, { name: "read", args: { path: "a.ts" } }]);
     expect(r.texts).toEqual(["Checking the clone.", "Done"]);
+  });
+
+  it("keeps a text call's value as written, with the code, first indentation and last newline in it", async () => {
+    const command = "  cat > notes.md <<'E'\nUse `npm ci` first.\n```sh\nnpm ci\n```\nE\n";
+    const r = await scenario(`Run \`this\`:\n<tool_call>\n<function=bash>\n<parameter=command>\n${command}\n</parameter>\n</function>\n</tool_call>`);
+    expect(r.ran).toEqual([{ name: "bash", args: { command } }]);
+    expect(r.texts).toEqual(["Run `this`:", "Done"]);
+  });
+
+  it("doesn't run a text call cut off at the reply limit, and tells the agent", async () => {
+    const r = await scenario("<tool_call>\n<function=bash>\n<parameter=command>\nrm -rf build/ca", [], undefined, "length");
+    expect(r.ran).toEqual([]);
+    expect(r.results).toHaveLength(1);
+    expect(r.results[0]).toMatch(/^bash: .*(truncated|limit)/);
   });
 
   it("leaves a call quoted in code, or to a tool the agent doesn't have, as text", async () => {

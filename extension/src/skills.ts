@@ -38,17 +38,27 @@ export function skillsIndex(skills: ListedSkill[]): string | undefined {
   return lines.length ? [SKILLS_HEADING, ...lines].join("\n") : undefined;
 }
 
+/** A frontmatter field's value: on its own line, or the indented lines under it, as YAML folds a long one (`>-`, `|`, or nothing after the colon). */
+function frontmatterField(lines: string[], key: string): string | undefined {
+  const at = lines.findIndex((l) => l.startsWith(`${key}:`));
+  if (at < 0) return undefined;
+  const first = lines[at]!.slice(key.length + 1).trim();
+  const after = lines.slice(at + 1);
+  const end = after.findIndex((l) => l.trim() && !/^\s/.test(l));
+  const under = (end < 0 ? after : after.slice(0, end)).map((l) => l.trim());
+  // A block's header may name its indentation and trailing newlines, and carry a comment.
+  const value = [...(/^[>|][-+\d]*(?:\s+#.*)?$/.test(first) ? [] : [first]), ...under].filter(Boolean).join(" ");
+  return value.replace(/^(["'])(.*)\1$/, "$2").trim();
+}
+
 /** A SKILL.md's frontmatter name and description, or undefined without a description. */
 export function skillFrontmatter(text: string, fallbackName: string): { name: string; description: string } | undefined {
   const m = /^---\r?\n([\s\S]*?)\r?\n---/.exec(text);
   if (!m) return undefined;
-  const field = (key: string) => {
-    const v = new RegExp(`^${key}:\\s*(.*)$`, "m").exec(m[1]!)?.[1]?.trim();
-    return v?.replace(/^(["'])(.*)\1$/, "$2").trim();
-  };
-  const description = field("description");
+  const lines = m[1]!.split(/\r?\n/);
+  const description = frontmatterField(lines, "description");
   if (!description) return undefined;
-  return { name: (field("name") || fallbackName).slice(0, SKILL_LIMITS.name), description: description.replace(/\s+/g, " ").slice(0, SKILL_LIMITS.description) };
+  return { name: (frontmatterField(lines, "name") || fallbackName).slice(0, SKILL_LIMITS.name), description: description.replace(/\s+/g, " ").slice(0, SKILL_LIMITS.description) };
 }
 
 /**

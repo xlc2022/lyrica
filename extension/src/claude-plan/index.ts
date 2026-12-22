@@ -2,9 +2,9 @@ import { createAssistantMessageEventStream, ToolCallArgumentsStream, type Assist
 import { getModels } from "@earendil-works/pi-ai/compat";
 import { query, type EffortLevel, type SDKMessage, type SettingSource, type ThinkingConfig } from "@anthropic-ai/claude-agent-sdk";
 import type { Base64ImageSource, ContentBlockParam } from "@anthropic-ai/sdk/resources";
-import { createSession, deleteSession, getSessionPath } from "cc-session-io";
+import { createSession, deleteSession, getProjectDir, getSessionPath } from "cc-session-io";
 import { createHash, randomUUID } from "node:crypto";
-import { realpathSync, rmSync, statSync } from "node:fs";
+import { readdirSync, realpathSync, rmSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { messageContentToText } from "./convert.ts";
 import { QueryProcess } from "./query-process.ts";
@@ -414,6 +414,8 @@ interface SyncResult {
 // every committed cut, so a reader never waits on it. Process-wide (see
 // SESSION_REGISTRY_KEY).
 const sessionWriters = sessionRegistry.writers;
+/** Transcripts running queries started: no pointer names one until its query is saved, so the sweep leaves them. */
+const startedTranscripts = new Set<string>();
 async function waitForSessionWriter(sessionId: string | undefined, signal?: AbortSignal): Promise<void> {
 	const exited = sessionId ? sessionWriters.get(sessionId) : undefined;
 	if (!exited) return;
@@ -1425,8 +1427,9 @@ function streamClaudeAgentSdk(user: ClaudePlanUser, model: Model<any>, context: 
 	// pi hands providers a transcript (prompt/tools folded into system messages) — fold it
 	// back out to the prompt/tools fields every syncSharedSession call below assumes (issue #106).
 	context = toBridgeContext(context);
-	// The plain prompt option: Claude Code's own prompt alone, none of the agent's.
-	if (user.plain()) context = { ...context, systemPrompt: undefined };
+	// The plain prompt option: Claude Code's own prompt alone, none of the agent's. A one-off call (a title, a page read, a look,
+	// a summary) keeps its prompt, which is its whole instruction.
+	if (user.plain() && options?.sessionId && options.cacheRetention !== "none") context = { ...context, systemPrompt: undefined };
 	if (options?.sessionId) bindSessionDirs(options.sessionId, user.dirs);
 
 	// Pi's compaction, branch-summary and bug-report calls use cacheRetention:"none"
@@ -1591,7 +1594,10 @@ function streamClaudeAgentSdk(user: ClaudePlanUser, model: Model<any>, context: 
 		const prompt = promptBlocks ?? promptText;
 		const inlinePrompt = !claudeExecutable && prompt && canResumeInline(prompt) ? prompt : undefined;
 		const syncResult = syncSharedSession(context.messages, cwd, customToolNameToSdk, cliModel, piSessionId, user.dirs.config, promptDigest, inlinePrompt);
-		if (syncResult.created) createdBeforeLaunch = { id: syncResult.targetSessionId, cwd };
+		if (syncResult.created) {
+			createdBeforeLaunch = { id: syncResult.targetSessionId, cwd };
+			startedTranscripts.add(syncResult.targetSessionId);
+		}
 		// This query starts from the history pi has now: consume this session's
 		// armed rewrite — a sibling pi session's stays armed for its own queries.
 		if (piSessionId) historyRewrittenBySession.delete(piSessionId);
@@ -1736,7 +1742,11 @@ function streamClaudeAgentSdk(user: ClaudePlanUser, model: Model<any>, context: 
 			await childProcess.exited;
 			const state = unsaved;
 			unsaved = null;
-			if (state && sharedSessions.get(piSessionId!) === state) saveSessionState(dirsOf(piSessionId!).sessions, piSessionId!, state);
+			if (!state || sharedSessions.get(piSessionId!) !== state) return;
+			saveSessionState(dirsOf(piSessionId!).sessions, piSessionId!, state);
+			// The transcript this one took the place of holds the conversation too, and no pointer names it now.
+			const replaced = syncResult.state;
+			if (replaced && replaced.ccSessionId !== state.ccSessionId) deleteSession(replaced.ccSessionId, replaced.cwd, user.dirs.config);
 		};
 		queryCtx.commitRecording = commitRecording;
 		queryCtx.activeQuery = sdkQuery;
@@ -1846,13 +1856,18 @@ function streamClaudeAgentSdk(user: ClaudePlanUser, model: Model<any>, context: 
 				stopWriting();
 				try { await persistRecording(); }
 				finally {
-					if (syncResult.created && !recording.hasProgress) deleteSession(syncResult.targetSessionId, cwd, user.dirs.config);
+					// A call outside a pi session (a title, a page read, a look) is never resumed.
+					if (syncResult.created && (piSessionId == null || !recording.hasProgress)) deleteSession(syncResult.targetSessionId, cwd, user.dirs.config);
+					startedTranscripts.delete(syncResult.targetSessionId);
 					releaseWriter();
 				}
 			});
 
 	})().catch((error) => {
-		if (createdBeforeLaunch) deleteSession(createdBeforeLaunch.id, createdBeforeLaunch.cwd, user.dirs.config);
+		if (createdBeforeLaunch) {
+			deleteSession(createdBeforeLaunch.id, createdBeforeLaunch.cwd, user.dirs.config);
+			startedTranscripts.delete(createdBeforeLaunch.id);
+		}
 		queryCtx.promptStream?.fail(error instanceof Error ? error : new Error(errorMessage(error)));
 		queryCtx.promptStream = null;
 		if (queryCtx.discarded) return;
@@ -1891,7 +1906,8 @@ export function forgetClaudePlanSession(dirs: ClaudePlanDirs, piSessionId: strin
 /**
  * Forgets every Claude plan session whose pi session isn't in `keep`: threads forgotten while the
  * home was locked, which nothing named when they went. A pointer younger than `minAgeMs` stays, since
- * a thread made since `keep` was read may have one already. Returns how many went.
+ * a thread made since `keep` was read may have one already. Then the transcripts no pointer names go
+ * (one a restart cut off, say), but not a running query's. Returns how many went.
  */
 export function sweepClaudePlanSessions(dirs: ClaudePlanDirs, keep: Iterable<string>, minAgeMs = 60_000, now = Date.now()): number {
 	const kept = new Set([...keep].map((id) => statePath(dirs.sessions, id)));
@@ -1905,6 +1921,18 @@ export function sweepClaudePlanSessions(dirs: ClaudePlanDirs, keep: Iterable<str
 			try { deleteSession(state.ccSessionId, state.cwd, dirs.config); } catch { /* already gone */ }
 		}
 		rmSync(path, { force: true });
+		gone++;
+	}
+	const named = new Set(sessionStateFiles(dirs.sessions).map((name) => loadSessionStateAt(join(dirs.sessions, name), () => {})?.ccSessionId));
+	const transcripts = getProjectDir(dirs.work, dirs.config);
+	let files: string[];
+	try { files = readdirSync(transcripts); } catch { return gone; }
+	for (const file of files) {
+		if (!file.endsWith(".jsonl")) continue;
+		const id = file.slice(0, -".jsonl".length);
+		if (named.has(id) || startedTranscripts.has(id)) continue;
+		try { if (statSync(join(transcripts, file)).mtimeMs >= now - minAgeMs) continue; } catch { continue; }
+		deleteSession(id, dirs.work, dirs.config);
 		gone++;
 	}
 	return gone;

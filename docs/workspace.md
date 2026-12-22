@@ -2525,7 +2525,8 @@ Nothing of it is written while the home is locked: the plan then can't run
 or sign in. Forgetting a thread removes its transcript and pointer
 (`forgetClaudePlanThreads`); one forgotten while the home was locked goes
 at the next nightly sweep, which removes every pointer, and its
-transcript, that no thread of the user's names (`sweepClaudePlanThreads`), and emptying the home empties `sessions`,
+transcript, that no thread of the user's names, then every transcript no
+pointer names (`sweepClaudePlanThreads`), and emptying the home empties `sessions`,
 `config/projects` and `tmp`, keeping the sign-in.
 
 <a id="her-own-code"></a>
@@ -2743,7 +2744,9 @@ still goes through every approval and mode rule. If no name matches, the result 
 `<tool_call>` blocks (Qwen's XML, even without its closing tags, or Hermes'
 JSON), outside code, run as real calls when each names an active tool and none
 repeats a block from a page, file, report or message given to the agent.
-The words around the calls stay as text; the calls are stored as calls,
+A value on lines of its own keeps its indentation and last newline. A call
+in a reply cut off at its limit fails as any cut call does, since half of a file
+or command could be missing. The words around the calls stay as text; the calls are stored as calls,
 so the agent's history holds no text call to copy.
 
 ## Command rules

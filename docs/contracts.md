@@ -1445,6 +1445,8 @@ interface ContextMeter { report(): ContextInfo | undefined; contextLines(): stri
   in memory, and `deferRecord` hands the hosted turn its call-record callback;
   neither an entry nor a call row from a discarded attempt is stored. Once
   the first request is handed off, later saves do not replay the turn.
+  A subagent uses the same `beforeDispatch` to check its parent before each
+  request (docs/delegation.md, "Guarantee").
 - The factory is `createLyricaExtension(thread: ThreadContext, opts:
   LyricaOptions)`. The options are:
   - `persona()` and `profile()`, read every turn;
@@ -1697,6 +1699,10 @@ interface ContextMeter { report(): ContextInfo | undefined; contextLines(): stri
   a bash result that ends "Command exited with code N" says what a
   well-known code means for the command that ended the line, such as
   "(rg: no matches, not a failure)" or gh pr checks' 8 for pending.
+  When a command before it on the line may have failed instead (a build
+  ahead of `&& grep`, or under `set -e` or `pipefail`), the result stays
+  as it is. A `cd` or `echo` ahead of it doesn't count, unless the `cd`
+  failed.
   The codes that aren't failures (rg or grep 1, diff 1, test 1, gh pr
   checks 8) clear the result's error.
 - **Test output** (`extension/src/test-output.ts`, threads and subagents):

@@ -11,27 +11,28 @@ export const TOOL_ALIASES: Record<string, string> = {
   read_file: "read", write_file: "write", str_replace: "edit", apply_edit: "edit", shell: "bash", terminal: "bash", run_command: "bash",
 };
 
-/** A tool call a server left in the reply's text, in Qwen's XML (closing tags optional) or Hermes' JSON. */
-const TEXT_CALL_BLOCK = /<tool_call>([\s\S]*?)(?:<\/tool_call>|$)/g;
+/**
+ * Code (a fenced block, an inline span), or a tool call a server left in the reply's text, in Qwen's XML (closing tags
+ * optional) or Hermes' JSON: whichever opens first holds the other, so a quoted call stays text and a call keeps the code in it.
+ */
+const CODE_OR_CALL = /```[\s\S]*?(?:```|$)|`[^`\n]*`|<tool_call>([\s\S]*?)(?:<\/tool_call>|$)/g;
 
 /**
  * The calls written as text in `text`, outside code, with the text left around them; undefined when
  * there is none, or when one can't be read (the turn tool limits then ask the agent to make it as a call).
  */
 export function textToolCalls(text: string, given = ""): { calls: { name: string; arguments: Record<string, unknown> }[]; rest: string } | undefined {
-  // A call the agent quotes in a fenced block or an inline span is meant as text.
-  const code: string[] = [];
-  const hidden = text.replace(/```[\s\S]*?(?:```|$)|`[^`\n]*`/g, (m) => `\u0000${code.push(m) - 1}\u0000`);
   const calls: { name: string; arguments: Record<string, unknown> }[] = [];
   let unread = false;
-  const rest = hidden.replace(TEXT_CALL_BLOCK, (_m, body: string) => {
+  const rest = text.replace(CODE_OR_CALL, (whole, body: string | undefined) => {
+    if (body === undefined) return whole;
     // A block the agent was given (a page, a file, a report, a pasted log) and only repeats is not its call.
     const call = given.includes(squeezed(body)) ? undefined : readCall(body);
     if (call) calls.push(call); else unread = true;
     return "";
   });
   if (!calls.length || unread) return undefined;
-  return { calls, rest: rest.replace(/\u0000(\d+)\u0000/g, (_m, i: string) => code[Number(i)]!).trim() };
+  return { calls, rest: rest.trim() };
 }
 
 /** Whitespace collapsed, so an echo matches however it was wrapped. */
@@ -48,13 +49,16 @@ function givenText(messages: readonly unknown[]): string {
   return squeezed(out.join("\n"));
 }
 
+/** A parameter's value. Qwen writes it on lines of its own: only the newline each side isn't part of it. One written inline is trimmed. */
+const parameterValue = (text: string) => (/^\r?\n/.test(text) ? text.replace(/^\r?\n/, "").replace(/\r?\n$/, "") : text.trim());
+
 function readCall(body: string): { name: string; arguments: Record<string, unknown> } | undefined {
   const xml = /^\s*<function=([\w.-]+)>([\s\S]*?)(?:<\/function>\s*)?$/.exec(body);
   if (xml) {
     const args: Record<string, unknown> = {};
     const parts = xml[2]!.split(/<parameter=([\w.-]+)>/);
     if (parts[0]!.trim()) return undefined;
-    for (let i = 1; i < parts.length; i += 2) args[parts[i]!] = parts[i + 1]!.replace(/<\/parameter>\s*$/, "").trim();
+    for (let i = 1; i < parts.length; i += 2) args[parts[i]!] = parameterValue(parts[i + 1]!.replace(/<\/parameter>\s*$/, ""));
     return { name: xml[1]!, arguments: args };
   }
   try {
@@ -158,7 +162,8 @@ export function createRepairExtension(): ExtensionFactory {
         if (call !== c) changed = true;
         return call;
       });
-      return changed ? { message: { ...m, content, ...(from !== m.content ? { stopReason: "toolUse" as const } : {}) } } : undefined;
+      // A reply cut off at its limit keeps saying so: its call may be cut too, and Pi then fails it instead of running half of it.
+      return changed ? { message: { ...m, content, ...(from !== m.content && m.stopReason !== "length" ? { stopReason: "toolUse" as const } : {}) } } : undefined;
     });
     pi.on("tool_result", (e) => {
       const ran = renamed.get(e.toolCallId);

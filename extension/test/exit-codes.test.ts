@@ -30,4 +30,14 @@ describe("a bash result's exit code", () => {
     expect(exitMeaning("echo 'a; rg' && diff a b", 1)).toEqual({ text: "diff: the files differ", ok: true });
     expect(exitMeaning("grep x f &> out", 1)?.ok).toBe(true);
   });
+
+  it("leaves the error when a command before the last may have failed instead", () => {
+    const run = hook();
+    expect(run("npm run build && grep -c foo dist/out.js", "src/a.ts(3,1): error TS2304\n\nCommand exited with code 1")).toBeUndefined();
+    expect(run("cd /missing && rg foo", "bash: line 1: cd: /missing: No such file or directory\n\nCommand exited with code 1")).toBeUndefined();
+    for (const line of ["npm test && cat log | grep foo", "git push && gh pr checks 12", "set -e; npm test; rg foo", "npm test &&\n  rg foo", "npm test \\\n  && rg foo"]) expect(exitMeaning(line, 1), line).toBeUndefined();
+    // Whatever ran before these, the code is the last command's.
+    for (const line of ["cd web && rg foo", "npm test; rg foo", "npm run build || rg foo log", "npm run build && npm test; rg foo"]) expect(exitMeaning(line, 1)?.ok, line).toBe(true);
+    expect(exitMeaning("npm run build && nosuch", 127)?.text).toBe("command not found");
+  });
 });
