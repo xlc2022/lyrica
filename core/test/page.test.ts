@@ -232,6 +232,24 @@ describe("bundling what ordinary pages do", () => {
     expect(html).toBe(`<html><head><script>now()</script></head><body><p id="a"></p><script defer>one('</body>')</script>\n<script defer>two()</script></body></html>`);
   });
 
+  it("keeps a deferred script's turn after a module before it", async () => {
+    const { html } = await bundle({
+      "/w/index.html": `<script type="module" src="setup.js"></script><script defer src="app.js"></script><p></p>`,
+      "/w/setup.js": "window.ready = 1", "/w/app.js": "start('</script>')",
+    });
+    expect(html).toMatch(/^<script type="module">window\.ready=1;<\/script><script type="module">.*textContent="start\('<\\\/script>'\)".*<\/script><p><\/p>$/);
+  });
+
+  it("puts an image's data in its own attribute and in its srcset, and leaves comments alone", async () => {
+    const { html } = await bundle({
+      "/w/index.html": `<!-- <script src="old.js"></script> --><img alt="logo.png" src="logo.png"><img srcset="logo.png, big.png 2x">`,
+      "/w/logo.png": "L", "/w/big.png": "B",
+    });
+    expect(html).toBe(`<!-- <script src="old.js"></script> --><img alt="logo.png" src="data:image/png;base64,TA=="><img srcset="data:image/png;base64,TA==, data:image/png;base64,Qg== 2x">`);
+    expect(checkPage(html)).toEqual({ loads: [], calls: [], local: [] });
+    expect(checkPage(`<img srcset="big.png 2x, https://example.org/a.png 3x">`)).toEqual({ loads: ["https://example.org/a.png"], calls: [], local: ["big.png"] });
+  });
+
   it("takes an import map's addresses from the page, whichever file imports the name", async () => {
     const { inlined } = await bundle({
       "/w/index.html": `<script type="importmap">{"imports":{"garden":"./vendor/garden.js"}}</script><script type="module" src="src/main.js"></script>`,

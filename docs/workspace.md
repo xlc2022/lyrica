@@ -3097,16 +3097,18 @@ script, PNG decoder or bundler:
   screenshot, the preview fails with the end of what Chromium printed.
 - `bundle` makes one self-contained file (`<name>.single.html` beside the
   page, or `out`): classic scripts are inlined as they are (one with `defer`
-  at the end of the body, since only a script with a `src` waits), module scripts
+  at the end of the body, since only a script with a `src` waits, or, after a
+  module script, as a module that adds it, so it keeps its turn), module scripts
   are bundled with their imports by esbuild (minified), stylesheets with
-  their `@import`s and `url()`s, and images and media as data URLs. Bare
+  their `@import`s and `url()`s, and images (`srcset` too) and media as data URLs.
+  Comments stay as they are. Bare
   names resolve through the page's import map, then the offline libraries.
   Every file is read through the sandbox's `read`, so a page can't pull in
   a file outside the thread's folders and `/opt/libs`. It writes like
   `write`: it asks where `write` asks, is held by the same-file check, and
   can be undone with its turn.
 - `check` lists what a page would still load: http(s) addresses in `src`,
-  `href` (not links), `url()`, `@import` and imports; network calls such as
+  `srcset`, `href` (not links), `url()`, `@import` and imports; network calls such as
   `fetch` and `WebSocket`; and local files one file can't carry. `bundle`
   ends with the same check.
 
