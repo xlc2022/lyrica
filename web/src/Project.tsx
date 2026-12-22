@@ -355,7 +355,7 @@ export function ProjectPage({ ctx, pool, threadId, section }: { ctx: ShellContex
           <ErrorText error={summary.error || settings.error || error} />
           {s && !s.project && <p>Not a project. A thread becomes one from its menu in the sidebar.</p>}
           {s?.project && cur.key === "files" && <FilesSection ctx={ctx} pool={pool} threadId={threadId} />}
-          {props && cur.key === "project" && <ProjectSection {...props} />}
+          {props && cur.key === "project" && <ProjectSection key={base} {...props} />}
           {props && cur.key === "threads" && <ThreadsSection {...props} />}
           {props && cur.key === "access" && <AccessSection {...props} />}
           {props && cur.key === "code" && <CodeSection {...props} />}
@@ -381,8 +381,12 @@ function Row({ label, hint, htmlFor, children }: { label: string; hint?: string;
 /** Instructions with their count and Ask first, Memory's Outside memory switch and the link to the project's memory; one Save. Group is set from the sidebar's menu. */
 export function ProjectSection({ ctx, base, summary, onSummary }: SectionProps) {
   const ps = summary.projectSettings;
-  const [instructions, setInstructions] = useState(ps?.draftInstructions ?? summary.instructions ?? "");
-  useEffect(() => setInstructions(ps?.draftInstructions ?? summary.instructions ?? ""), [summary.instructions, ps?.draftInstructions]);
+  const saidNow = ps?.draftInstructions ?? summary.instructions ?? "";
+  const [instructions, setInstructions] = useState(saidNow);
+  // The server's text the field was last set to. The field follows a later one only while it is unedited.
+  const [followed, setFollowed] = useState(saidNow);
+  const follow = (text: string) => { setInstructions(text); setFollowed(text); };
+  useEffect(() => { if (instructions === followed || instructions === saidNow) follow(saidNow); }, [saidNow, instructions, followed]);
   const askNow = ps?.askFirstInstructions === true;
   const [ask, setAsk] = useState(askNow);
   // The agent may turn it on while the page is open.
@@ -401,7 +405,15 @@ export function ProjectSection({ ctx, base, summary, onSummary }: SectionProps) 
       ...(ask !== askNow ? { askFirstInstructions: ask } : {}),
       ...(outside !== outsideNow ? { outsideMemory: outside } : {}),
     };
-    if (Object.keys(change).length) onSummary(await patch<ThreadSummary>(base, change));
+    if (Object.keys(change).length) {
+      const updated = await patch<ThreadSummary>(base, change);
+      onSummary(updated);
+      if (change.instructions !== undefined) {
+        const kept = updated.instructions ?? "";
+        setFollowed(kept);
+        setInstructions((now) => (now === change.instructions ? kept : now)); // what was typed meanwhile stays
+      }
+    }
     setSaved(true);
   });
   return (
@@ -411,6 +423,7 @@ export function ProjectSection({ ctx, base, summary, onSummary }: SectionProps) 
         <div className="with-count">
           <small className="muted num">{instructions.length} / 5000</small>
         </div>
+        {saidNow !== followed && <p className="warn-text" role="status">{draft ? "The agent drafted other instructions meanwhile. Save will discard that draft." : "The saved instructions changed meanwhile. Save will replace them."}</p>}
         <Switch label="Ask first" hint={`The agent can change the instructions. On: those changes wait here as a draft.`} checked={ask} onChange={setAsk} />
       </Row>
       <Row label="Memory">
@@ -419,7 +432,7 @@ export function ProjectSection({ ctx, base, summary, onSummary }: SectionProps) 
       </Row>
       <ErrorText error={error} />
       <SaveBar busy={busy} saved={saved}>
-        {draft && <button type="button" disabled={busy} onClick={() => run(async () => { const updated = await patch<ThreadSummary>(base, { discardDraft: true }); onSummary(updated); setInstructions(updated.instructions ?? ""); })}>Discard draft</button>}
+        {draft && <button type="button" disabled={busy} onClick={() => run(async () => { const updated = await patch<ThreadSummary>(base, { discardDraft: true }); onSummary(updated); if (saidNow === followed) follow(updated.instructions ?? ""); })}>Discard draft</button>}
       </SaveBar>
     </form>
   );

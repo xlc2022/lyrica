@@ -465,7 +465,8 @@ or `…/panel/t/<pool>/<project-thread>/threads`. A project's threads list is
   **Project**: Instructions kept on the project page (5,000
   characters, counted under the box) with a link to that page in the memory
   browser and the **Ask first** switch (`askFirstInstructions`: the agent's
-  `threads instructions` then fills the box as a draft). Save sends
+  `threads instructions` then fills the box as a draft). A change or draft that comes while the
+  box holds unsaved text leaves it alone and is named in a line under it. Save sends
   only the fields that changed, and a drafted field as edited. There is no
   Goal box. **Threads**:
   **Check on threads** (one switch for `watchThreads` and

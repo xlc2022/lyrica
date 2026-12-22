@@ -375,6 +375,16 @@ test("project welcome and fold in", async ({ page, baseURL }) => {
   await expect(instructions).toHaveValue("Keep a pruning journal");
   await page.getByRole("button", { name: "Discard draft" }).click();
   await expect(instructions).toHaveValue("Keep a planting journal for the herbs");
+  // A draft that comes while the field holds unsaved text leaves it alone and says so; so does discarding the draft.
+  await expect.poll(async () => (await api("GET", `${u}/threads/general/${encodeURIComponent(p.id)}`)).busy).toBe(false);
+  await instructions.fill("Typed and not saved");
+  await api("POST", `${u}/threads/general/${encodeURIComponent(p.id)}/messages`, { text: "draft: Keep a weeding journal" });
+  await expect(page.getByText("The agent drafted other instructions meanwhile. Save will discard that draft.")).toBeVisible();
+  await expect(instructions).toHaveValue("Typed and not saved");
+  await page.getByRole("button", { name: "Discard draft" }).click();
+  await expect(page.getByText("The agent drafted other instructions meanwhile.", { exact: false })).toHaveCount(0);
+  await expect(instructions).toHaveValue("Typed and not saved");
+  await instructions.fill("Keep a planting journal for the herbs");
   const askFirst = page.getByRole("checkbox", { name: "Ask first", exact: true });
   await expect(askFirst).not.toBeChecked();
   // Ask first saves with the section's Save, as the fields beside it do.
