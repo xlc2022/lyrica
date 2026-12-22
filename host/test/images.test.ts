@@ -4,7 +4,7 @@ import net, { type AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { Comfy, ComfyGpus, mp4Seconds, mp4Sound, mp4Video, samplingProgress, samplingTime } from "../src/comfy.ts";
+import { Comfy, ComfyGpus, imageSize, mp4Seconds, mp4Sound, mp4Video, samplingProgress, samplingTime } from "../src/comfy.ts";
 import { clipPlan, Images, inputImage, recipeSize, videoValues } from "../src/images.ts";
 import { ggufBytes } from "../src/gguf.ts";
 import { scanParts } from "../src/parts.ts";
@@ -1016,6 +1016,14 @@ describe("ComfyUI jobs", () => {
     expect(fake.seen.interrupted).toEqual([]);
   });
 
+  it("joins a clip too long for one websocket message, and starts the next clip afresh", async () => {
+    const fake = await fakeComfy({ pieces: true });
+    open.push(fake);
+    const comfy = new Comfy(fake.url);
+    const make = () => comfy.runVideo({}, () => ({ save: { class_type: "SaveVideoWebsocket", inputs: {} } }), 10_000);
+    for (const made of [await make(), await make()]) expect(made).toEqual({ video: MP4, poster: PNG });
+  });
+
   it("says which nodes ComfyUI refused a workflow over, never an input's value", async () => {
     // A custom node that didn't load (RES4LYF on a read-only disk), and a bad input on another node.
     const fake = await fakeComfy({ refuse: () => ({
@@ -1958,6 +1966,13 @@ describe("the image API", () => {
     expect(second.i2v.inputs).toMatchObject({ width: 960, height: 960, length: 33, start_image: ["load", 0] });
     expect(second.load.inputs.image).toBe("lyrica-image.png");
     expect(s.comfyFake.seen.uploads).toEqual(["lyrica-image.png", "lyrica-image.png"]);
+
+    // A phone's portrait photo is stored on its side with an EXIF orientation: the clip is portrait, as ComfyUI loads it.
+    const exif = Buffer.from("ffe100224578696600004d4d002a00000008000101120003000000010006000000000000", "hex");
+    const photo = (tag: Buffer) => Buffer.concat([Buffer.from("ffd8", "hex"), tag, Buffer.from("ffc0001108", "hex"), Buffer.from([0x0b, 0xd0, 0x0f, 0xc0]), Buffer.alloc(20)]);
+    expect(imageSize(photo(Buffer.alloc(0)))).toEqual({ width: 4032, height: 3024, type: "jpeg" });
+    await s.api("/host/v1/videos/create", { body: { recipe: i2v.id, prompt: "x", image: photo(exif).toString("base64"), duration: 2 } });
+    expect(s.comfyFake.seen.prompts.pop().i2v.inputs).toMatchObject({ width: 832, height: 1104 });
 
     // A size is snapped to the template's step, and an aspect ratio keeps the recipe's area in its shape.
     await s.api("/host/v1/videos/create", { body: { recipe: wan.id, prompt: "x", width: 1366, height: 768 } });

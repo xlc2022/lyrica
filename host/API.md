@@ -1881,7 +1881,8 @@ newer host made, read after a rollback).
 
   The clip is H.264 MP4, with AAC sound when `audio` is true (LTX-2.5,
   MiniMax H3). ComfyUI encodes it in memory (our `SaveVideoWebsocket`
-  node) and sends it, and the poster, over its websocket, so nothing is
+  node) and sends it, and the poster, over its websocket (a clip over
+  64 MiB in pieces), so nothing is
   written to disk. A first frame, a driving clip, a clip to edit and the clip so far go to ComfyUI's input
   folder, which is in memory, and are written over once each clip is done. Each clip of a video may run for two hours before it times out;
   it holds its ComfyUI's GPU while it runs, like an image job. Errors are as
