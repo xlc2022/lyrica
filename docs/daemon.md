@@ -133,7 +133,7 @@ name is logged once, up to 64 names.
   else is `503`.
 - Run by hand in a terminal, it asks for the passphrase at a hidden prompt.
 - With a saved passphrase (below), it starts unlocked.
-- **Changing the passphrase** (`POST …/admin/passphrase/change` with the current one, administrators; or `lyrica admin passphrase` while lyricad is stopped, which it refuses otherwise) rekeys self.db in place: `lyricad` keeps running, and from then on only the new passphrase opens `self.db`. A wrong current passphrase is refused (`403`) and changes nothing; a saved passphrase is re-saved with the new one; if the re-save fails, the saved copy is removed and the response carries a note to save it again. Old update snapshots of self.db keep the old passphrase, which still opens them.
+- **Changing the passphrase** (`POST …/admin/passphrase/change` with the current one, administrators; or `lyrica admin passphrase` while lyricad is stopped, which it refuses while `lyricad.sock` answers) rekeys self.db in place: `lyricad` keeps running, and from then on only the new passphrase opens `self.db`. A wrong current passphrase is refused (`403`) and changes nothing; a saved passphrase is re-saved with the new one; if the re-save fails, the saved copy is removed and the response carries a note to save it again. Old update snapshots of self.db keep the old passphrase, which still opens them.
 - When unlocked it builds `Workspace` with its own two ports as `excludePorts`, and
   runs `selfTest()`. If network is refused, the reason is logged and shown to
   administrators (`GET …/admin/status`).
@@ -1998,13 +1998,15 @@ may use it, else `<runtime>/lyricad.sock`.
   logs out. A locked or setting-up lyricad gets a one-line answer.
 - **Nothing on disk.** No session, history or cache file. readline's history
   stays in the process. `mem edit` is a line editor prefilled with the text,
-  with mention tokens as `{Name}` and saved back as tokens, so no `$EDITOR`
+  with mention tokens as `{Name}` and saved back as tokens (a name two
+  users share stays a token), so no `$EDITOR`
   and no temp file. `mem export` prints Markdown to standard output.
 - **`lyrica chat [--private] [<thread id>]`** lists the user's recent `cli`
   threads in the pool, or makes one with `interface: "cli"`. It streams the
   thread's events: text as it comes, reasoning as one line, a line per tool
   call and per failed one, recall as a count. Permission cards and question
   cards are answered at the prompt; Ctrl-C stops the turn (`POST …/stop`),
+  a second one leaves, and a lost connection ends it with a message;
   Ctrl-D or `/exit` leaves. Terminal control characters are stripped from
   everything printed.
 - **`lyrica mem`** maps to the memory browser's routes: `search`, `show`,

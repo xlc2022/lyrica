@@ -5,7 +5,7 @@ import { type Client, Interrupted, type Io, printable, signIn, socketPath, take,
 
 export const CHAT_USAGE = `  lyrica chat [--private] [--login <login>] [<thread id>]   (a thread at the terminal)`;
 
-const HELP = "Type to talk. /exit or Ctrl-D leaves; Ctrl-C stops the reply.";
+const HELP = "Type to talk. /exit or Ctrl-D leaves; Ctrl-C stops the reply, and twice leaves.";
 
 /** Entry point for `lyrica chat`. */
 export async function chat(args: string[], opts: { socket?: string; runtime?: string }, io: Io = terminalIo()): Promise<void> {
@@ -82,30 +82,33 @@ async function converse(io: Io, client: Client, pool: Pool, thread: ThreadSummar
       default: break;
     }
   };
-  /** Starts a turn and waits for its end, answering permission cards meanwhile; Ctrl-C stops it. */
+  const stream = client.events(pool, thread.id, onEvent);
+  let ended = false;
+  const lost = stream.ended.then(() => { ended = true; throw new Error("The connection to lyricad was lost. Run lyrica chat again to go on."); });
+  lost.catch(() => {});  // between turns nothing waits for it
+  /** Starts a turn and waits for its end, answering permission cards meanwhile. Ctrl-C stops it; a second one leaves. */
   const runTurn = async (start: () => Promise<unknown>) => {
+    if (ended) await lost;
     lastAsk = undefined;
     const done = new Promise<void>((resolve) => { turn = { resolve }; });
-    const stop = io.onInterrupt(() => { line("Stopping…"); void client.post(`${path}/stop`).catch(() => {}); });
+    let stopping = false, leave = (_: Error) => {};
+    const left = new Promise<never>((_, reject) => { leave = reject; });
+    const stop = io.onInterrupt(() => {
+      if (stopping) return leave(new Interrupted());
+      stopping = true;
+      line("Stopping…");
+      void client.post(`${path}/stop`).catch(() => {});
+    });
     try {
-      await start();
-      await done;
-      await prompting;
+      await Promise.race([(async () => { await start(); await done; await prompting; })(), lost, left]);
     } finally {
       stop();
       turn = undefined;
     }
   };
-  const stream = client.events(pool, thread.id, onEvent);
   try {
     for (;;) {
-      let text: string;
-      try {
-        text = await io.ask("> ");
-      } catch (err) {
-        if (err instanceof Interrupted) break;
-        throw err;
-      }
+      const text = await io.ask("> ");
       const trimmed = text.trim();
       if (!trimmed) continue;
       if (trimmed === "/exit" || trimmed === "/quit") break;
@@ -119,6 +122,8 @@ async function converse(io: Io, client: Client, pool: Pool, thread: ThreadSummar
         await runTurn(() => client.post(`${path}/questions/${option.n}/answer`, { option: option.index }));
       }
     }
+  } catch (err) {
+    if (!(err instanceof Interrupted)) throw err;
   } finally {
     stream.close();
   }
