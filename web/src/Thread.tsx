@@ -42,6 +42,7 @@ export function Thread({ ctx, pool, threadId, threads, drawerAtStart, dropDrawer
   const machines = useLoad(() => get<MachineInfo[]>(u(userId, "machines")), [userId]);
   const granted = settings.data?.machines.flatMap((name) => { const m = machines.data?.find((x) => x.name === name); return m ? [{ name, limit: m.limit }] : []; }) ?? [];
   const t = useThread(userId, pool, threadId);
+  const { ref: scroller, atBottom, arrivedUp } = useStickyScroll(t.messages, t.live);
   const [drawer, setDrawer] = useState(!!drawerAtStart);
   // Two Thread trees can share a page (the panel), so the drawer's id is this one's.
   const drawerId = useId();
@@ -156,9 +157,9 @@ export function Thread({ ctx, pool, threadId, threads, drawerAtStart, dropDrawer
   const showFile = useCallback((path: string) => {
     const names = (m: typeof messages[number]) => m.parts.some((p) => (p.type === "text" || p.type === "delegation") ? p.text.includes(path) : p.type === "tool" ? JSON.stringify(p.args ?? "").includes(path) : false);
     const m = messages.find(names);
-    if (m) jumpTo(m.n);
+    if (m) jumpTo(scroller.current, m.n);
     return !!m;
-  }, [messages]);
+  }, [messages, scroller]);
   useEffect(() => {
     const on = (e: Event) => {
       const { detail } = e as CustomEvent<ShowRequest>;
@@ -197,7 +198,7 @@ export function Thread({ ctx, pool, threadId, threads, drawerAtStart, dropDrawer
   const { loaded, hasMore, loadUntil } = t;
   useEffect(() => {
     if (!jump || !loaded) return;
-    if (messages.some((m) => m.n === jump.n)) { jumpTo(jump.n, { atOnce: jump.atOnce }); setJump(undefined); return; }
+    if (messages.some((m) => m.n === jump.n)) { jumpTo(scroller.current, jump.n, { atOnce: jump.atOnce }); setJump(undefined); return; }
     if (hasMore && (messages[0]?.n ?? 0) > jump.n) {
       if (loadingTo.current === jump.n) return;
       loadingTo.current = jump.n;
@@ -205,18 +206,23 @@ export function Thread({ ctx, pool, threadId, threads, drawerAtStart, dropDrawer
       return;
     }
     setJump(undefined);
-  }, [jump, messages, loaded, hasMore, loadUntil]);
+  }, [jump, messages, loaded, hasMore, loadUntil, scroller]);
 
+  // Branch, regenerate, edit and delete, from each message's menu. Deleting waits for Undo.
+  const { pending, later, undo, settle } = useUndo();
   const send = useCallback(async (text: string) => {
     setSendError("");
     stopReading();
     try {
       const afterN = t.messages.at(-1)?.n ?? 0;
       // After a mode just picked, so it applies to this message, and after any message sent before it: two requests in
-      // flight at once can reach lyricad in either order, and the later one would run first.
-      const sent = queue.current.then(() => post<SendResponse>(`${base}/messages`, { text }));
+      // flight at once can reach lyricad in either order, and the later one would run first. A removal still waiting for
+      // Undo goes first too, or it would take this message with it; if it is refused, the message stays in the box.
+      const removed = settle();
+      const sent = queue.current.then(() => removed).then((ok) => (ok === false ? undefined : post<SendResponse>(`${base}/messages`, { text })));
       queue.current = sent.catch(() => undefined);
       const r = await sent;
+      if (!r) return false;
       if (!r.queued) t.dispatch({ type: "sent", text, afterN });
       return true;
     } catch (e) {
@@ -224,7 +230,7 @@ export function Thread({ ctx, pool, threadId, threads, drawerAtStart, dropDrawer
       setSendError((e as HttpError).updating ? "Updating" : (e as Error).message);
       return false;
     }
-  }, [base, t.dispatch, t.messages]);
+  }, [base, t.dispatch, t.messages, settle]);
   // The mode and switches beside the message box: shown at once, so Shift+Tab pressed again cycles on from here.
   // Changes go to the server one at a time, so the last one pressed is the one saved; only its answer is shown.
   const changeSettings = useCallback((change: ThreadSettingsChange) => {
@@ -238,26 +244,35 @@ export function Thread({ ctx, pool, threadId, threads, drawerAtStart, dropDrawer
     );
   }, [base, settings.data, settings.set, settings.reload]);
   // Stop drops queued follow-ups, so their text goes back into the composer.
-  const [restored, setRestored] = useState("");
   const stop = () => {
-    if (t.live.queued.length) setRestored(t.live.queued.map((q) => q.text).join("\n\n"));
+    const waiting = t.live.queued.map((q) => q.text).join("\n\n");
     t.dispatch({ type: "stopping" });
     post(`${base}/stop`).catch((e: Error) => setSendError(e.message));
+    return waiting;
   };
 
   const s = summary.data;
-  // Branch, regenerate, edit and delete, from each message's menu. Deleting waits for Undo.
-  const { pending, later, undo } = useUndo();
   const [removal, setRemoval] = useState<{ plan: RemovalPlan; go: (skip: string[]) => void }>();
-  // Child threads it deleted leave the sidebar, and a project's Threads.
-  const rewind = (n: number, req: RewindRequest) => post<RewindResponse>(`${base}/messages/${n}/rewind`, req)
-    .then((r) => { if (r.threads) { refreshThreads(); if (s?.project) overview.reload(); } }, (e: Error) => setSendError(e.message));
+  // Messages being edited, each with its text: kept here until lyricad takes the edit, so Undo, Cancel or a refusal brings the editor back with it.
+  const [edits, setEdits] = useState<ReadonlyMap<number, string>>(new Map());
+  const edit = (n: number, text?: string) => setEdits((m) => { const x = new Map(m); if (text === undefined) x.delete(n); else x.set(n, text); return x; });
+  // Child threads it deleted leave the sidebar, and a project's Threads. Sends wait for it; false when it was refused.
+  const rewind = (n: number, req: RewindRequest) => {
+    const done = queue.current.then(() => post<RewindResponse>(`${base}/messages/${n}/rewind`, req)).then((r) => {
+      if (req.action === "edit") edit(n);
+      if (r.threads) { refreshThreads(); if (s?.project) overview.reload(); }
+      return true;
+    }, (e: Error) => { setSendError(e.message); return false; });
+    queue.current = done;
+    return done;
+  };
   const rewinder: Rewinder | undefined = s && !s.subagent ? {
     settings: settings.data,
     // A turn that ended but isn't stored yet counts too: its messages aren't in t.messages, so the last turn and the
     // Undo decision would be read from the turn before it.
     busy: t.live.busy || t.live.ended > 0,
     lastTurn: t.messages.findLast((m) => m.role === "user")?.n,
+    edits, edit,
     pinned: new Set(pins.data?.pins.map((p) => p.n)),
     pin: (n, on) => {
       setSendError("");
@@ -274,11 +289,11 @@ export function Thread({ ctx, pool, threadId, threads, drawerAtStart, dropDrawer
       post<ThreadSummary>(`${base}/messages/${n}/branch`).then((b) => { refreshThreads(); go({ page: "thread", userId, pool, threadId: b.id }); },
         (e: Error) => setSendError(e.message));
     },
-    rewind: (n, req, hide) => {
+    rewind: async (n, req, hide) => {
       setSendError("");
       // Turns that did things (files, branches, commands, pins, subagents) are confirmed first, with what goes.
-      post<RemovalPlan>(`${base}/messages/${n}/rewind`, { ...req, preview: true }).then(
-        (plan) => (hasConsequences(plan) ? setRemoval({ plan, go: (skip) => removeTurns(n, { ...req, skip }, hide) }) : removeTurns(n, req, hide)),
+      await post<RemovalPlan>(`${base}/messages/${n}/rewind`, { ...req, preview: true }).then(
+        (plan): unknown => (hasConsequences(plan) ? setRemoval({ plan, go: (skip) => removeTurns(n, { ...req, skip }, hide) }) : removeTurns(n, req, hide)),
         (e: Error) => setSendError(e.message));
     },
     ...(s.project ? {
@@ -293,18 +308,17 @@ export function Thread({ ctx, pool, threadId, threads, drawerAtStart, dropDrawer
     // What is sent again: the edited text, or the question the agent's reply answered.
     const resend = req.action === "edit" ? req.text : req.action === "regenerate"
       ? t.messages.filter((m) => m.n < n && m.role === "user" && !m.from).at(-1)?.parts.map((p) => (p.type === "text" ? p.text : "")).join("") : undefined;
-    const go = () => { t.willResend(resend); void rewind(n, req); };
+    const go = () => { t.willResend(resend); return rewind(n, req); };
     // Removing turns waits for Undo; regenerating or editing the last turn goes at once.
     if (req.action === "delete") later(n === last ? "Turn deleted" : "Messages deleted", hide, go);
     else if (last !== undefined && n < last) later(req.action === "edit" ? "Message edited" : "Regenerating", hide, go);
-    else go();
+    else return go();
   }
   const parent = s?.parent ? findThread(threads, pool, s.parent) : undefined;
   const title = t.live.title || s?.title || (s?.project ? "New project" : "New thread");
   const resolved = s?.state === "resolved";
   const reopen = () => post<ThreadSummary>(`${base}/reopen`).then((x) => { summary.set(x); refreshThreads(); }, (e: Error) => setSendError(e.message));
   const resolve = () => post<ThreadSummary>(`${base}/resolve`).then((x) => { summary.set(x); refreshThreads(); }, (e: Error) => setSendError(e.message));
-  const { ref: scroller, atBottom, arrivedUp } = useStickyScroll(t.messages, t.live);
   // A reply that landed while the person was scrolled up is one they can't see: offer to take them back down to it.
   const showJump = arrivedUp && !atBottom;
   // On a phone the tokens move into the Threads popover, so the facts line stays at two rows.
@@ -346,7 +360,7 @@ export function Thread({ ctx, pool, threadId, threads, drawerAtStart, dropDrawer
           <div className="tfacts">
             <span className={`k ${pool}`}>{pool}</span>
             {settings.data && <ModelBadge base={base} settings={settings.data} onChange={settings.set} readOnly={!!s?.subagent} opener={openModel} />}
-            {pins.data && !s?.subagent && <PinnedBadge pins={pins.data} you={ctx.user.displayName} userId={ctx.user.id} pool={pool} />}
+            {pins.data && !s?.subagent && <PinnedBadge pins={pins.data} you={ctx.user.displayName} userId={ctx.user.id} pool={pool} onPick={(n) => jumpTo(scroller.current, n)} />}
             {s && !s.subagent && !s.child && <GroupPicker ctx={ctx} base={base} summary={s} onChange={(x) => { summary.set(x); refreshThreads(); }} />}
             {context && <ContextFact context={context} opener={openContext} footer={phone && !isProject && usageProps ? <TokensFact {...usageProps} inline /> : undefined} />}
             {!!steps?.length && <ChecklistButton steps={steps} />}
@@ -442,7 +456,7 @@ export function Thread({ ctx, pool, threadId, threads, drawerAtStart, dropDrawer
         ? <div className="composer sub-composer"><MessageBox thread={{ pool, id: threadId }} env={{ userId }} onSent={() => t.dispatch({ type: "refresh" })} /></div>
         : resolved
         ? <div className="composer resolved-box"><p className="muted">Resolved. <button type="button" className="link" onClick={() => void reopen()}>Reopen</button></p></div>
-        : <Composer base={base} busy={t.live.busy} onSend={send} onStop={stop} restored={restored} settings={settings.data} machines={granted} onSettings={changeSettings} onError={setSendError} commands={commands} />}
+        : <Composer base={base} busy={t.live.busy} onSend={send} onStop={stop} settings={settings.data} machines={granted} onSettings={changeSettings} onError={setSendError} commands={commands} />}
       {drawer && settings.data && s && !s.subagent && (
         <SettingsDrawer
           ctx={ctx} base={base} summary={s} settings={settings.data} machines={machines.data ?? []}
