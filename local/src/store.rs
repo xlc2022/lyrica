@@ -147,8 +147,8 @@ fn lock(dir: &Dir) -> Result<cap_std::fs::File> {
     let held = dir.open(".")?;
     match flock(&held, FlockOperation::NonBlockingLockExclusive) {
         Ok(()) => Ok(held),
-        Err(rustix::io::Errno::WOULDBLOCK) => bail!("Lyrica Local is already open for this folder."),
-        Err(e) => Err(e).context("The store can't be locked for this window."),
+        Err(rustix::io::Errno::WOULDBLOCK) => bail!("Lyrica Local is already open for this folder. Close the other window, or choose another folder."),
+        Err(e) => Err(e).context("This disk can't keep a second window out. Choose a folder on a local disk."),
     }
 }
 
