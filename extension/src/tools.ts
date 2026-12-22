@@ -37,7 +37,7 @@ export interface LineToSave { page: string; summary?: string; text: string; repl
  * title: the page of that title, or a new one (which needs `summary`). A line the page already holds word for word is
  * not saved again. Returns what to tell the model; a refusal (a cap, a user's line) is thrown.
  */
-export function saveLine(view: PoolView, at: Scope, line: LineToSave, by: { author: Author; thread?: string; source?: string; run?: string }): { id?: string; said: string } {
+export function saveLine(view: PoolView, at: Scope, line: LineToSave, by: { author: Author; thread?: string; source?: string; run?: string; hide?: (id: string) => boolean }): { id?: string; said: string } {
   const own = view.own;
   const area = at.project ?? null;
   const named = line.page.trim();
@@ -56,7 +56,8 @@ export function saveLine(view: PoolView, at: Scope, line: LineToSave, by: { auth
     if (!there || (there.project ?? null) !== area) throw new Error(`there is no page ${named} here: use a page from your page index, or give a title to make one`);
     page = named;
   } else {
-    page = own.pageIndex([area]).find((p) => p.title.trim().toLowerCase() === named.toLowerCase())?.id;
+    // A page kept from this writer isn't in its index either: its title makes a page of its own.
+    page = own.pageIndex([area]).find((p) => !by.hide?.(p.id) && p.title.trim().toLowerCase() === named.toLowerCase())?.id;
   }
   if (line.replaces) {
     // A line outside where this thread writes is, to it, not there: it can't be replaced from here.
@@ -120,7 +121,7 @@ export function registerMemoryTools(pi: ExtensionAPI, view: PoolView, ctx: () =>
       // Each line is saved or refused by itself: one over its size doesn't lose the others.
       return text(params.lines.map((line) => {
         try {
-          return saveLine(view, at, line, { author: "lyrica", thread: threadId, source }).said;
+          return saveLine(view, at, line, { author: "lyrica", thread: threadId, source, hide: ctx().hide }).said;
         } catch (err) {
           return `Not saved (${line.text.slice(0, 40)}${line.text.length > 40 ? "…" : ""}): ${(err as Error).message}.`;
         }

@@ -295,7 +295,7 @@ export function pinnedOf(store: Pick<PoolView["own"], "pins">, threadId: string)
  * The words of the user's local-only threads, for a General thread or sleep that may call a cloud model: their
  * entries, the threads themselves, lines citing them (a line saved in one cites its message), a page that holds
  * only such lines, and every page and line of a local-only project (a person's own lines and empty pages too: they
- * are the project's words, with no thread to judge them by). Undefined when nothing is kept out. Private memory
+ * are the project's words, with no thread to judge them by), after the project was deleted too. Undefined when nothing is kept out. Private memory
  * needs none: its threads never call a cloud model.
  */
 export function localOnlyWords(view: PoolView, threads: readonly string[]): ((id: string) => boolean) | undefined {
@@ -312,7 +312,7 @@ export function localOnlyWords(view: PoolView, threads: readonly string[]): ((id
     const bare = id.trim().replace(/^general\//, "");
     if (inLocal(bare)) return true;
     const kind = kindOf(bare);
-    if ((kind === "line" || kind === "page") && view.own.inAreas(bare, projects)) return true;
+    if ((kind === "line" || kind === "page") && (view.own.inAreas(bare, projects) || view.own.formerProjects(bare).some(inLocal))) return true;
     if (kind === "line") return line(bare);
     if (kind !== "page") return false;
     // A page all of whose lines are kept out was made in such a thread: its title and summary are its words too.

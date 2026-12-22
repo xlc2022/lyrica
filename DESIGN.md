@@ -133,7 +133,8 @@ not:
   to the threads that start from it. Thus no thread that sends messages to
   it, or reads it, can call a cloud model.
 - If you turn local-only off, the words of the thread can go to cloud
-  models from that time.
+  models from that time. If you delete the thread or the project, the words
+  that stay in memory stay local-only.
 
 ## Interfaces and threads
 

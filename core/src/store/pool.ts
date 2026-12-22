@@ -771,6 +771,17 @@ export class PoolReader {
     return (this.db.prepare("SELECT id FROM lines WHERE id IN (SELECT value FROM json_each(?)) ORDER BY created_at, rowid").all(JSON.stringify([...out])) as { id: string }[]).map((r) => r.id);
   }
 
+  /** Whether a line cites the thread or one of its messages, or a page came out of it when it was a project: words of it are still in memory. */
+  restsOn(threadId: string): boolean {
+    return !!this.db.prepare("SELECT 1 FROM citations WHERE (dst >= ? AND dst < ?) OR dst = ? LIMIT 1").get(`e:${threadId}#`, `e:${threadId}$`, `t:${threadId}`);
+  }
+
+  /** The deleted projects a page, or the page of a line, came out of (`forgetOne`), as `t:<thread>`. */
+  formerProjects(id: string): string[] {
+    const page = kindOf(id) === "line" ? this.load(id)?.page : id;
+    return page ? this.cameFrom(page) : [];
+  }
+
   /** A project's Outside memory setting: whether its threads also read memory from outside projects. Off for a new project. */
   outsideMemory(projectId: string): boolean {
     return (this.db.prepare("SELECT outside_memory AS o FROM threads WHERE id = ? AND project = 1").get(projectId) as { o: number } | undefined)?.o === 1;
@@ -2210,7 +2221,7 @@ export class PoolStore extends PoolReader {
    * unless `keepMemories`, every line citing it or one of its entries, each page left with no lines and no words of a
    * user, and the dreams that read any of it. With `keepMemories` (sleep's own threads) a text-free tombstone stays.
    * A project forgotten with `children` and without `keepMemories` takes its pages; forgotten any other way, its pages
-   * become memory outside projects.
+   * become memory outside projects, each citing the project's thread (`formerProjects`).
    */
   forgetThread(threadId: string, author: Author, opts: { children?: boolean; keepMemories?: boolean } = {}): void {
     this.forgetThreads([threadId], author, opts);
@@ -2251,7 +2262,9 @@ export class PoolStore extends PoolReader {
     else if (thread.project) {
       const pages = this.db.prepare("SELECT slug FROM pages WHERE project = ?").all(threadId) as { slug: string }[];
       this.db.prepare("UPDATE pages SET project = NULL, instructions = NULL WHERE project = ?").run(threadId);
-      for (const r of pages) this.dropIfEmpty(`p:${r.slug}`);
+      // A page remembers the project it came out of: a local-only project's words stay from cloud models (docs/memory.md).
+      const mark = this.db.prepare("INSERT OR IGNORE INTO citations (src, dst) VALUES (?, ?)");
+      for (const r of pages) { mark.run(`p:${r.slug}`, `t:${threadId}`); this.dropIfEmpty(`p:${r.slug}`); }
       if (pages.length) this.clearUndo();
     }
     for (const sub of this.listThreads({ includeHidden: true, parent: threadId })) this.forgetOne(sub.id, author, { keepMemories: keep }, gone);
@@ -2342,7 +2355,7 @@ export class PoolStore extends PoolReader {
   /** `bySleep`: a night's own change, kept in its undo record, so it doesn't end what can be undone. */
   private forgetPage(page: string, bySleep = false): void {
     this.db.prepare("DELETE FROM pages WHERE slug = ?").run(page.slice(2));
-    for (const sql of ["DELETE FROM revisions WHERE item = ?", "DELETE FROM recalls WHERE id = ?"]) this.db.prepare(sql).run(page);
+    for (const sql of ["DELETE FROM revisions WHERE item = ?", "DELETE FROM citations WHERE src = ?", "DELETE FROM recalls WHERE id = ?"]) this.db.prepare(sql).run(page);
     this.forgetDreamsReading([page]);
     if (!bySleep) this.clearUndo();
   }
@@ -2429,6 +2442,7 @@ export class PoolStore extends PoolReader {
         // The project's copy of the page is whose the page was: its title and summary are the same words.
         to = this.createPage({ title: from.title, summary: from.summary, project }, this.c.mode === "owner" ? `user:${this.c.owner}` : "lyrica");
         this.db.prepare("UPDATE pages SET (origin, author, user) = (SELECT origin, author, user FROM pages WHERE slug = ?) WHERE slug = ?").run(page.slice(2), to.slice(2));
+        this.db.prepare("INSERT OR IGNORE INTO citations (src, dst) SELECT ?, dst FROM citations WHERE src = ?").run(to, page);
       }
       this.placeLines(ids, to, undefined, true);
     }
@@ -2868,8 +2882,8 @@ export class PoolStore extends PoolReader {
   /**
    * Indexed items with no vector from `model`: a message by its spoken words (a tool result or a message with none is
    * listed with empty text, to be marked skipped), a line by its indexed text. The entries of `excludeThreads`
-   * (local-only threads, when the model is a cloud one) and the lines citing them are left out, as are sleep's
-   * threads, which recall never shows. `seen` and `row` are the index's text and row as read, for putVectors to check
+   * (local-only threads, when the model is a cloud one), the lines citing them and every line on a page of one that is or
+   * was a project are left out, as are sleep's threads, which recall never shows. `seen` and `row` are the index's text and row as read, for putVectors to check
    * the item hasn't changed meanwhile.
    */
   unembedded(model: string, limit: number, excludeThreads: string[] = []): { id: string; kind: Kind; text: string; seen: string; row: number }[] {
@@ -2877,7 +2891,9 @@ export class PoolStore extends PoolReader {
     // ranges, as SQLite takes `!=` on an index only spelt so. json_each has an `id` column of its own, so the index's is named.
     const rows = this.db.prepare(`SELECT m.id, m.kind, m.row FROM search_rows m WHERE (m.model IS NULL OR m.model < @model OR m.model > @model)
       AND NOT EXISTS (SELECT 1 FROM json_each(@threads) t WHERE m.id LIKE 'e:' || t.value || '#%')
-      AND NOT (m.kind = 'line' AND EXISTS (SELECT 1 FROM citations c, json_each(@threads) t WHERE c.src = m.id AND (c.dst LIKE 'e:' || t.value || '#%' OR c.dst = 't:' || t.value))) LIMIT @limit`)
+      AND NOT (m.kind = 'line' AND EXISTS (SELECT 1 FROM citations c, json_each(@threads) t WHERE c.src = m.id AND (c.dst LIKE 'e:' || t.value || '#%' OR c.dst = 't:' || t.value)))
+      AND NOT (m.kind = 'line' AND EXISTS (SELECT 1 FROM lines l JOIN pages p ON p.slug = l.page, json_each(@threads) t WHERE l.id = m.id
+        AND (p.project = t.value OR EXISTS (SELECT 1 FROM citations c WHERE c.src = 'p:' || p.slug AND c.dst = 't:' || t.value)))) LIMIT @limit`)
       .all({ model, threads: JSON.stringify(excludeThreads), limit }) as { id: string; kind: Indexed; row: number }[];
     return rows.map((r) => {
       const seen = (this.db.prepare(`SELECT text FROM ${FTS[r.kind]} WHERE rowid = ?`).get(r.row) as { text: string }).text;

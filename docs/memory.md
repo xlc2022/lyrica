@@ -454,8 +454,9 @@ lists the items with no vector.
 - For a message, it uses the spoken words. For all items, it uses a maximum
   of 1,500 characters.
 - It never lists the entries of sleep: they are never indexed.
-- It never lists the entries of the named threads or the lines that cite
-  them. The embedder uses this to keep the words of a local-only thread
+- It never lists the entries of the named threads, the lines that cite
+  them, or the lines on the pages of a named project (also a deleted one).
+  The embedder uses this to keep the words of a local-only thread
   from a cloud model.
 - `vectorCount(model)` gives the progress, and how many items the model
   refused. Administration → Status shows both for each pool on its Memory
@@ -763,6 +764,21 @@ These words are indexed as all other General memory is, but:
 
 Local-only threads, private threads and their subagents can recall them.
 When the switch is set to off, the words can go to cloud models from then.
+
+**After a deletion** the words that stay in memory stay local-only, as long
+as they stay:
+
+- A line that is kept (Keep memories, or a line of the user) still cites its
+  thread. The ID of the thread stays in `local_only_threads` while memory
+  cites it (`PoolStore.restsOn`).
+- A page that moves out of a deleted project cites the project chat
+  (`citations`, `formerProjects`). For a local-only project, the page and
+  each line on it stay out, a line added later too.
+- `remember` never writes on a page that its thread cannot see. The title of
+  such a page makes a new page.
+
+The switch went with the thread, so the user deletes such a line and writes
+it again to give it to cloud models.
 
 ## Deletion
 

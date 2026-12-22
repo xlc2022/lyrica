@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { scopeOf } from "@lyrica/core";
 import { memorySections } from "../src/index.ts";
+import { saveLine } from "../src/tools.ts";
 import { formatHit, inContext, localOnlyWords, saysWordsOnly, search, WORDS_ONLY, wordsOnlyNote } from "../src/memory.ts";
 import { lineOn } from "../../core/test/helpers.ts";
 import { withMemory } from "./helpers.ts";
@@ -86,6 +87,19 @@ describe("automatic recall", () => {
     expect(JSON.stringify(got)).not.toMatch(/otter/i);
     // Not local-only: the project is listed for threads outside it.
     expect((await memorySections(view, "otter", { threadId, user: { id: m.user.id, profile: m.user.profile }, recall: false })).pageIndex).toMatch(/Otter sanctuary": Plans for the otter sanctuary/);
+    // Still so once the project is deleted and its pages are outside projects: a line added and a title kept there too.
+    const after = m.memory.openOwnerView(m.user.id);
+    after.general.forgetThread(project, `user:${m.user.id}`);
+    expect(own.restsOn(project)).toBe(true);
+    const more = after.general.addLine(notes, "The otter permit runs out in May", { author: `user:${m.user.id}` });
+    for (const id of [notes, typed, empty, more]) expect(hide?.(id), id).toBe(true);
+    expect(JSON.stringify(await memorySections(view, "otter", { threadId, user: { id: m.user.id, profile: m.user.profile }, recall: true, hide }))).not.toMatch(/otter/i);
+    expect(own.unembedded("cloud", 10, [project])).toEqual([]);
+    expect(own.unembedded("local", 10).map((p) => p.id).sort()).toEqual([typed, more].sort());
+    // Saved by title from a thread that can't see that page: a page of its own, which it can.
+    const said = saveLine(view, scopeOf(view, threadId), { page: "Otter permits", summary: "Permits", text: "Ada asked about permits" }, { author: "lyrica", thread: threadId, hide });
+    expect(hide?.(said.id!)).toBe(false);
+    after.close();
   });
 
   it("in a private thread, says general memory was searched by words only when its model can't be used there", async () => {

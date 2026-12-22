@@ -2219,19 +2219,22 @@ export class Models {
     });
   }
 
-  /** The user's general threads switched to local-only: their words never go to a cloud model, in the background either. */
+  /** The user's general threads switched to local-only, a deleted one while memory holds its words: their words never go to a cloud model, in the background either. */
   localOnlyThreads(userId: string): string[] {
     return this.store.withUser(userId, (db) => (db.prepare("SELECT thread FROM local_only_threads ORDER BY thread").all() as { thread: string }[]).map((r) => r.thread));
   }
 
-  /** A forgotten thread's model choices and call records go with it. */
-  forgetThread(userId: string, pool: Pool, threadId: string): void {
+  /**
+   * A forgotten thread's model choices and call records go with it. `wordsStay`: memory still holds words of it
+   * (`restsOn`), so its local-only switch stays, by ID alone, and they still never go to a cloud model.
+   */
+  forgetThread(userId: string, pool: Pool, threadId: string, opts: { wordsStay?: boolean } = {}): void {
     this.store.withUser(userId, (db) => db.transaction(() => {
       db.prepare("DELETE FROM thread_models WHERE pool = ? AND thread = ?").run(pool, threadId);
       db.prepare("DELETE FROM model_calls WHERE pool = ? AND thread = ?").run(pool, threadId);
       db.prepare("DELETE FROM call_totals WHERE pool = ? AND thread = ?").run(pool, threadId);
       db.prepare("DELETE FROM thread_choices WHERE thread = ?").run(threadId);
-      db.prepare("DELETE FROM local_only_threads WHERE thread = ?").run(threadId);
+      if (!opts.wordsStay) db.prepare("DELETE FROM local_only_threads WHERE thread = ?").run(threadId);
       db.prepare("DELETE FROM settings WHERE key IN (?, ?)").run(`${LORAS_KEY}${threadId}`, `${ABLATE_KEY}${threadId}`);
       this.store.index(userId, db);
     })());
