@@ -41,9 +41,9 @@ pub struct ChatView {
     pub error: Option<String>,
     /// Tokens the last call used, prompt and reply together: the context's fill.
     pub used: Option<u64>,
-    /// Follow-ups written while a reply runs, sent one per turn when it ends;
-    /// back in the box when Stop, an error or a full context ends that.
-    /// Follow-ups waiting behind the reply: their text and attached pictures.
+    /// Follow-ups written while a reply runs, their text and pictures: sent
+    /// one per turn when it ends, or back in the box when Stop, an error or
+    /// a full context ends that.
     pub queued: Vec<(String, Vec<String>)>,
     /// The operator's message being edited: its record's index and the text.
     pub editing: Option<(usize, String)>,
