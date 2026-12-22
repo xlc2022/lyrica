@@ -108,7 +108,7 @@ describe("project command matching", () => {
     for (const command of [
       "git push origin main \\\n  --force", "cd /w && \\\n  git push -f", "tr '\\' '/' < f; git push --force", 'n=$(grep -c ")" f); git push --force',
       "cat <<\\EOF > n.txt\nit's\nEOF\ngit push --force", "git commit -m \"$(cat <<'EOF'\n1) it's \"done\"\nEOF\n)\" && git push --force", "jq . <<< foo\ngit push --force",
-      "x=$(case $a in b) echo it;; esac); git push -f", `echo "\${s//'"'/x}"; git push -f`, "echo $'it\\'s'; git push -f", "bash -c \"echo '#'; git push -f\"", "bash -c \"echo \\\\'; git push -f\"",
+      "x=$(case $a in b) echo it;; esac); git push -f", `echo "\${s//'"'/x}"; git push -f`, "echo $'it\\'s'; git push -f", "$'g\\x69t' push -f", "git $'pu\\163h' $'-\\x66'", "$'git\\0x' push -f", "bash -c \"echo '#'; git push -f\"", "bash -c \"echo \\\\'; git push -f\"",
       "git push --force>log", "echo \\>&git push -f", "ssh h <<EOF\nit's $(git push -f)\nEOF",
     ]) expect(decide(command, DEFAULT_COMMAND_RULES)?.decision, command).toBe("forbid");
     // A quote left open hides what follows it, so the line asks; an apostrophe in text a program reads doesn't.
