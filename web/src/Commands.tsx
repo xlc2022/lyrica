@@ -7,6 +7,7 @@ import { useEffect, useMemo, useState, type KeyboardEvent, type ReactNode } from
 import type { ModelRef, PermissionMode, ThinkingLevel, ThreadSettings, ThreadSettingsChange } from "./api.ts";
 import { isChatModel, matchesModel, modelName, shortModel } from "./ModelLabel.tsx";
 import { aboveParent, MODES } from "./Modes.tsx";
+import { composing } from "./ui.tsx";
 
 /** What the commands work on: the thread's settings and the actions the thread view already has. */
 export interface CommandEnv {
@@ -53,6 +54,7 @@ const toggled = (arg: string, now: boolean) => {
   if (a) throw new Error("Takes on, off, or nothing to switch.");
   return !now;
 };
+const takesNothing = (name: string, arg: string) => { if (arg) throw new Error(`/${name} takes no text after it.`); };
 const fromChoices = (choices: Choice[], arg: string, what: string) => {
   const a = arg.toLowerCase();
   const hit = choices.find((c) => c.value.toLowerCase() === a || c.label.toLowerCase() === a) ?? choices.find((c) => c.label.toLowerCase().startsWith(a));
@@ -84,7 +86,7 @@ export function commandList(env: CommandEnv): Command[] {
     },
     !!env.openContext && {
       name: "context", label: "Context", value: s.context ? `${s.context.percent}%` : undefined, num: true, bare: "run",
-      tip: "Contents of the context window.", run: () => { env.openContext!(); return ""; },
+      tip: "Contents of the context window.", run: (arg) => { takesNothing("context", arg); env.openContext!(); return ""; },
     },
     {
       name: "model", arg: "[name]", label: "Conversation", value: current.modelId && current.name === current.modelId ? shortModel(current.modelId) : current.name ?? current.modelId, bare: "run",
@@ -128,7 +130,7 @@ export function commandList(env: CommandEnv): Command[] {
       name: "rename", arg: "<title>", label: "Title", value: env.title, bare: "complete", tip: "Renames this thread.",
       run: async (arg) => { if (!arg) throw new Error("Needs a title after /rename."); await env.rename(arg); return `Renamed to ${arg}`; },
     },
-    !!env.newThread && { name: "new", label: "New thread", bare: "run", tip: "Starts a new thread in this pool and opens it.", run: () => { env.newThread!(); return ""; } },
+    !!env.newThread && { name: "new", label: "New thread", bare: "run", tip: "Starts a new thread in this pool and opens it.", run: (arg) => { takesNothing("new", arg); env.newThread!(); return ""; } },
   ];
   return list.filter((c): c is Command => !!c);
 }
@@ -192,7 +194,7 @@ export function useCommands(draft: string, setDraft: (text: string) => void, env
     }
     if (e.key === "Escape") { e.preventDefault(); setClosedFor(draft); return true; }
     if (e.key === "Tab" && !e.shiftKey) { e.preventDefault(); pick(rows[at]!, "tab"); return true; }
-    if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); pick(rows[at]!, "enter"); return true; }
+    if (e.key === "Enter" && !e.shiftKey && !composing(e)) { e.preventDefault(); pick(rows[at]!, "enter"); return true; }
     return false;
   };
 

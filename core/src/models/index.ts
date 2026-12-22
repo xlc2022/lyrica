@@ -1388,7 +1388,9 @@ export class Models {
     const apply = (db: UserDb) => {
       const row = db.prepare("SELECT settings FROM offering_settings WHERE offering = ?").get(offeringId) as { settings: string } | undefined;
       const next: Record<string, unknown> = row ? JSON.parse(row.settings) : {};
-      for (const [k, v] of Object.entries(checked)) if (v === null) delete next[k]; else next[k] = v;
+      for (const [k, v] of Object.entries(checked)) if (v === null) delete next[k];
+        // A voice given for one language leaves the others: voices never sent stay unset here, so the shared ones show through.
+        else next[k] = k === "voices" ? { ...(next[k] as object | undefined), ...(v as object) } : v;
       if (Object.keys(next).length) db.prepare("INSERT OR REPLACE INTO offering_settings (offering, settings) VALUES (?, ?)").run(offeringId, JSON.stringify(next));
       else db.prepare("DELETE FROM offering_settings WHERE offering = ?").run(offeringId);
     };

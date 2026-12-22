@@ -177,6 +177,19 @@ describe("speaking", () => {
     expect(() => s.models.setOfferingSettings(s.ada, tts.offeringId, { voices: { chinese: "x" } })).toThrow(/language tags/);
   });
 
+  it("keeps the shared voice of a language following its shared setting when yours is saved for another", async () => {
+    const s = await setup();
+    const ep = s.models.addEndpoint(s.ada, { name: "everyone", kind: "local", baseUrl: (await fakeSpeech()).baseUrl }, { shared: true });
+    const id = s.models.setCapabilities(s.ada, (await s.models.discover(s.ada, ep.id)).find((o) => o.modelId === "kokoro")!.id, { speak: { voices: VOICES } }).id;
+    s.models.setOfferingSettings(s.ada, id, { voices: { en: "af_heart", zh: "zf_xiaobei" } }, "shared");
+    s.models.setOfferingSettings(s.ada, id, { voices: { en: "am_adam" } });
+    s.models.setOfferingSettings(s.ada, id, { voices: { zh: "zm_yunxi" } }, "shared");
+    expect(s.models.offeringSettings(s.ada.id, id)).toMatchObject({ values: { voices: { en: "am_adam", zh: "zm_yunxi" } }, shared: { voices: { en: "af_heart", zh: "zm_yunxi" } } });
+    // A second language of yours keeps the first.
+    s.models.setOfferingSettings(s.ada, id, { voices: { zh: "zf_xiaobei" } });
+    expect(s.models.offeringSettings(s.ada.id, id).values.voices).toEqual({ en: "am_adam", zh: "zf_xiaobei" });
+  });
+
   it("reads a host's speech models from its discovery, calls them over its pinned connection, and falls back when its speech server is off, leaving chat on the host", async () => {
     const s = await setup();
     const host = await fakeHost({ name: "lyrica-3090", models: [

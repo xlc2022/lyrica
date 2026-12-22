@@ -586,7 +586,8 @@ export function DownloadText({ ctx }: { ctx: MCtx }) {
   const starterHost = host?.ep.id;
   const starters = useLoad(() => (starterHost ? get<{ starters: TextStarter[] }>(u(userId, "hosts", starterHost, "text-starters")) : Promise.resolve(undefined)), [userId, starterHost]);
   const [starter, setStarter] = useState<string>();
-  useEffect(() => setStarter(undefined), [starterHost]);
+  const { set: setStarters } = starters;
+  useEffect(() => { setStarter(undefined); setStarters(undefined); }, [starterHost, setStarters]);
   const pickedStarter = starters.data?.starters.find((x) => x.id === starter);
   const [files, setFiles] = useState<File[]>([]);
   const tokens = useLoad(() => get<HubTokenInfo[]>(u(userId, "hub-tokens")), [userId]);

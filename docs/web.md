@@ -1761,7 +1761,8 @@ local/cloud chip and preset, then each model host's state as a dot and word.
   expanded model lists scroll within the available height. On a pointer device it
   appears on hover or focus (`.msg-actions`), on touch it is always shown
   with 44 px buttons. Removing turns hides them at
-  once and waits five seconds with an Undo toast before the request goes
+  once and waits five seconds with an Undo toast (`.undo-slot`, just above the
+  message box, so Send stays free) before the request goes
   (leaving the thread sends it at once, and sending a message sends it first;
   if it is refused, the message stays in the box): Delete, and Regenerate or Edit
   before the last turn. On the last turn, Regenerate and Edit go at once.
@@ -1895,7 +1896,8 @@ local/cloud chip and preset, then each model host's state as a dot and word.
   draft on a line of its own. An image path in the draft shows as a
   thumbnail above the box (`.attachments`, the thumbnail route) with an ✕,
   Remove <name>, a 24 px circle whose hit area is 44 px on touch, that takes
-  its line out; the server names an uploaded
+  its line out, or its path where a sentence names it (with the "Edit
+  <path>: " that Edit… wrote); the server names an uploaded
   image at random (docs/workspace.md), so the person's message shows the
   picture, not a telling filename.
 - **The message box** (`src/Composer.tsx`, `src/Modes.tsx`): one boundary
@@ -1938,7 +1940,7 @@ local/cloud chip and preset, then each model host's state as a dot and word.
   /new (a thread in the same pool, opened; not in a project, whose threads
   the agent starts). `ModelBadge` and `ContextFact` take an `opener` count that
   opens them. While a compaction runs (`Live.compacting`, from the `compacting`
-  event) the conversation ends with a **Compacting** marker, running; one
+  event and `hello`) the conversation ends with a **Compacting** marker, running; one
   between turns reloads the messages so its Compacted marker shows at once.
   Shift+Tab in the box cycles
   Ask, Accept edits, Plan, Auto, shown at once. Changes are saved one at a

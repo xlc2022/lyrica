@@ -136,6 +136,9 @@ textarea { resize: vertical; }
 .toast { position: fixed; z-index: 20; left: 50%; bottom: max(16px, env(safe-area-inset-bottom)); transform: translateX(-50%); width: min(480px, calc(100% - 32px)); display: flex; gap: 8px; align-items: center; justify-content: space-between; background: var(--fg); color: var(--bg); border-radius: 10px; padding: 6px 6px 6px 14px; box-shadow: 0 8px 30px rgb(0 0 0 / 0.2); font-size: 13px; }
 .toast > span { min-width: 0; overflow-wrap: anywhere; }
 .toast button { color: inherit; background: transparent; border-color: color-mix(in oklab, var(--bg) 40%, transparent); min-height: 30px; }
+/* A thread's Undo sits on its message box, over the conversation's end: Send stays free, and nothing moves. */
+.undo-slot { position: relative; flex: none; height: 0; }
+.undo-slot .toast { position: absolute; bottom: 4px; }
 
 /* ---- Unlock and login ---- */
 .gate { height: 100%; display: flex; padding: 16px; overflow-y: auto; }

@@ -85,7 +85,11 @@ interface Props {
   graph: Graph; layout: Layout; blanks: string[]; types: NodeTypes | null; editable: boolean;
   /** The layout was guessed (autoLayoutOf): once the nodes are drawn, their columns close up to the drawn sizes. */
   guessed: boolean;
-  onChange: (g: Graph) => void; onLayout: (l: Layout) => void;
+  onChange: (g: Graph) => void;
+  /** The person moved or added a node. */
+  onLayout: (l: Layout) => void;
+  /** A guessed layout, closed up: how it shows, not an edit. */
+  onGuess: (l: Layout) => void;
 }
 
 /** The least zoom a fitted graph gets: node text is 13 px, so it stays 11 px or more. A bigger graph pans instead. */
@@ -95,7 +99,7 @@ const INSET = 16;
 const TOP = 60;
 const GAP = 32;
 
-function Canvas({ graph, layout, blanks, types, editable, guessed, onChange, onLayout }: Props) {
+function Canvas({ graph, layout, blanks, types, editable, guessed, onChange, onLayout, onGuess }: Props) {
   const flow = useReactFlow();
   // Each node's drawn size, as React Flow measures it.
   const sizes = useRef(new Map<string, { w: number; h: number }>());
@@ -132,7 +136,7 @@ function Canvas({ graph, layout, blanks, types, editable, guessed, onChange, onL
         for (const n of ns) { next[n.id] = [x, y]; y += n.h + GAP / 2; }
         x += Math.max(...ns.map((n) => n.w)) + GAP;
       }
-      onLayout(next);
+      onGuess(next);
     }
     setFit(true);
   };
@@ -178,12 +182,24 @@ function Canvas({ graph, layout, blanks, types, editable, guessed, onChange, onL
       return { id: key, source: from, sourceHandle: `o${i}`, target: id, targetHandle: `i:${k}`, deletable: editable, selected: key === link };
     })), [graph, editable, link]);
 
+  /** A setting's starting value: ComfyUI's default for it, or an empty one of its kind. */
+  const fresh = (cls: string, k: string): Value => {
+    const kind = types?.[cls]?.inputs[k];
+    const d = types?.[cls]?.defaults?.[k];
+    return d !== undefined ? d : Array.isArray(kind) ? (kind[0] as string) ?? "" : kind === "STRING" ? "" : kind === "BOOLEAN" ? false : 0;
+  };
+  /** A node without these links: a port is left open, and a setting that a link fed gets its starting value, or nothing would show it any more. */
+  const unlinked = (n: WNode, gone: (k: string, v: Value) => boolean): WNode => {
+    const kinds = types?.[n.class_type]?.inputs ?? {};
+    return { ...n, inputs: Object.fromEntries(Object.entries(n.inputs).flatMap(([k, v]): [string, Value][] =>
+      !gone(k, v) ? [[k, v]] : k in kinds && !linkInput(kinds[k]) ? [[k, fresh(n.class_type, k)]] : [])) };
+  };
   const remove = (ids: string[]) => {
     const gone = new Set(ids);
     const next: Graph = {};
     for (const [id, n] of Object.entries(graph)) {
       if (gone.has(id)) continue;
-      next[id] = { ...n, inputs: Object.fromEntries(Object.entries(n.inputs).filter(([, v]) => !(isLink(v) && gone.has(v[0])))) };
+      next[id] = unlinked(n, (_, v) => isLink(v) && gone.has(v[0]));
     }
     onChange(next);
     if (selected && gone.has(selected)) setSelected(null);
@@ -206,8 +222,8 @@ function Canvas({ graph, layout, blanks, types, editable, guessed, onChange, onL
     for (const c of changes) if (c.type === "select") setLink((s) => (c.selected ? c.id : s === c.id ? null : s));
     const removed = changes.filter((c) => c.type === "remove").map((c) => edges.find((e) => e.id === c.id)).filter((e): e is Edge => !!e);
     if (!removed.length) return;
-    const next = structuredClone(graph);
-    for (const e of removed) delete next[e.target]!.inputs[e.targetHandle!.slice(2)];
+    const next = { ...graph };
+    for (const e of removed) next[e.target] = unlinked(next[e.target]!, (k) => k === e.targetHandle!.slice(2));
     onChange(next);
   };
   const typeOf = (c: Connection | Edge) => {
@@ -235,9 +251,7 @@ function Canvas({ graph, layout, blanks, types, editable, guessed, onChange, onL
     const id = String(Math.max(0, ...Object.keys(graph).map(Number).filter(Number.isFinite)) + 1);
     const inputs: Record<string, Value> = {};
     for (const [k, kind] of Object.entries(t.inputs)) {
-      if (linkInput(kind)) continue;
-      const d = t.defaults?.[k];
-      inputs[k] = d !== undefined ? d : Array.isArray(kind) ? (kind[0] as string) ?? "" : kind === "STRING" ? "" : kind === "BOOLEAN" ? false : 0;
+      if (!linkInput(kind)) inputs[k] = fresh(cls, k);
     }
     // Where nothing is: under the lowest node of the last column; then panned to if that's out of view.
     const placed = Object.keys(graph).filter((n) => layout[n]);

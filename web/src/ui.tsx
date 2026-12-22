@@ -15,12 +15,15 @@ import { answers } from "./answers.ts";
 /** Whether the display filters hide a pool. Hiding only changes what's shown. */
 export const hidden = (d: Display, pool: Pool) => (pool === "private" ? !d.showPrivate : !d.showGeneral);
 
+/** Whether an input method takes this key press. Safari ends the composition before the Enter that confirms a word, and marks that press only with key code 229. */
+export const composing = (e: ReactKeyboardEvent) => e.nativeEvent.isComposing || e.nativeEvent.keyCode === 229;
+
 /**
  * Whether a key press in a message box sends it: Enter does, Shift+Enter makes a new line, and so does Enter on a
  * touch keyboard (where Send is the button) or while an input method is still composing a word.
  */
 export function sendsOnEnter(e: ReactKeyboardEvent<HTMLTextAreaElement>): boolean {
-  return e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing && !matchMedia("(pointer: coarse)").matches;
+  return e.key === "Enter" && !e.shiftKey && !composing(e) && !matchMedia("(pointer: coarse)").matches;
 }
 
 /** Runs a request, tracking whether it's in flight and its error in plain words. */

@@ -1606,7 +1606,8 @@ answers, in one kind.
 voice for each language tag, and `speed` (0.25 to 4).
 
 - Your voice for one language leaves the shared voice for a different
-  language. `sources.voices` reads `yours` when a language is yours.
+  language. A save changes only the languages it names; `voices: null`
+  clears them all. `sources.voices` reads `yours` when a language is yours.
 - Without a setting, the first voice of the model for the language is used.
   If there is none, its first voice is used.
 

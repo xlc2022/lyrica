@@ -2005,7 +2005,7 @@ export interface Queued { id: string; text: string; /** Includes daemon-generate
 
 export type ThreadEvent =
   /** On every connection, after any replay or message so far: the thread's state now, with what is being made. */
-  | { type: "hello"; busy: boolean; queued: Queued[]; permissions: PermissionRequest[]; making: Making[]; gpuWait?: GpuWait; contextAsk?: ContextAsk; liveCall?: LiveCall }
+  | { type: "hello"; busy: boolean; queued: Queued[]; permissions: PermissionRequest[]; making: Making[]; gpuWait?: GpuWait; contextAsk?: ContextAsk; compacting?: true; liveCall?: LiveCall }
   /** Missed events can't be replayed: reload messages. */
   | { type: "reset" }
   /** A file was renamed and stored messages that named it changed: reload every message shown. */

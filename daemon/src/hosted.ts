@@ -465,7 +465,7 @@ export class HostedThread {
   subscribe(client: Client, lastEventId?: string): () => void {
     const liveCall = this.stream.liveCall;
     const hello: ThreadEvent = { type: "hello", busy: this.busy, queued: [...this.queued], permissions: this.permissionQueue.requests,
-      making: [...this.making.values(), ...this.o.clipsMaking?.(this.userId, this.pool, this.threadId) ?? []], ...(this.gpuWait ? { gpuWait: this.gpuWait } : {}), ...(this.contextAsk ? { contextAsk: this.contextAsk } : {}), ...(liveCall ? { liveCall: { ...liveCall.call, ms: liveCall.call.ms + Date.now() - liveCall.at } } : {}) };
+      making: [...this.making.values(), ...this.o.clipsMaking?.(this.userId, this.pool, this.threadId) ?? []], ...(this.gpuWait ? { gpuWait: this.gpuWait } : {}), ...(this.contextAsk ? { contextAsk: this.contextAsk } : {}), ...(this.opened?.session.isCompacting ? { compacting: true as const } : {}), ...(liveCall ? { liveCall: { ...liveCall.call, ms: liveCall.call.ms + Date.now() - liveCall.at } } : {}) };
     this.stream.add(client, hello, lastEventId);
     this.stopIdle();
     return () => {

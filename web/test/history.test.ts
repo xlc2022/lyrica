@@ -20,6 +20,8 @@ describe("history addresses", () => {
     expect(parse("#/u/u1/history/journal/general?page=1")).toEqual({ page: "history", userId: "u1", kind: "journal", pool: "general" });
     expect(href({ page: "history", userId: "u1", kind: "journal", pool: "general", at: 1 })).toBe("#/u/u1/history/journal/general");
     expect(parse("#/u/u1/history/sleep")).toEqual({ page: "history", userId: "u1", kind: "sleep" });
+    // A link with a broken escape still opens, its broken part as written.
+    expect(parse("#/u/u1/memory/general/100%")).toEqual({ page: "memory", userId: "u1", pool: "general", id: "100%" });
     // Call history and Download history carry them too, across a round trip with spaces.
     const r = parse("#/u/u1/models/downloads/history?q=a%20b&page=4");
     expect(r).toEqual({ page: "models", userId: "u1", tab: "downloads", add: "history", q: "a b", at: 4 });
