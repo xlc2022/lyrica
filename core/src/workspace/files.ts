@@ -513,7 +513,8 @@ export class ThreadFiles {
    */
   async pruneThumbs(): Promise<void> {
     const script = 't=$1/$2/thumbs; [ -d "$t" ] || exit 0; ' +
-      'find "$t" -type f -exec sh -c \'w=$1; t=$2; shift 2; for c; do s=$w/${c#"$t"/}; s=${s%.*}; [ -f "$s" ] || rm -f -- "$c"; done\' sh "$1" "$t" {} + && ' +
+      // A clip's poster is saved before the clip (ThreadImages.saveVideo), so a new one waits a minute for it.
+      'find "$t" -type f \\( ! -name "*.mp4.png" -o -mmin +1 \\) -exec sh -c \'w=$1; t=$2; shift 2; for c; do s=$w/${c#"$t"/}; s=${s%.*}; [ -f "$s" ] || rm -f -- "$c"; done\' sh "$1" "$t" {} + && ' +
       'find "$t" -type f ! -name "*.png" ! -name "*.jpg" ! -name "*.seconds" -mmin +1 -delete && ' +
       'find "$t" -mindepth 1 -type d -empty -mmin +1 -delete';
     await this.file(["sh", "-c", script, "sh", this.workdir, PANEL_DIR]);
@@ -743,11 +744,27 @@ function parseLine(line: string): FileEntry {
   };
 }
 
-/** An uploaded file's name made safe: no path, no control characters, at most 120 characters. */
+/** The longest upload's name in bytes: a file system takes 255, and a free name's number and a thumbnail's ending go after it. */
+const NAME_BYTES = 200;
+
+/** `text` cut to whole characters of at most `bytes` bytes. */
+function cutBytes(text: string, bytes: number): string {
+  let end = 0;
+  for (const ch of text) {
+    bytes -= Buffer.byteLength(ch);
+    if (bytes < 0) break;
+    end += ch.length;
+  }
+  return text.slice(0, end);
+}
+
+/** An uploaded file's name made safe: no path, no control characters, at most NAME_BYTES bytes, its extension kept. */
 export function cleanUploadName(name: string): string {
   const base = name.normalize("NFC").split(/[/\\]/).pop() ?? "";
-  const clean = base.replace(/[^\p{L}\p{N}._:@ ()+,'&-]/gu, "_").replace(/^[.\s]+/, "").trim().slice(0, 120);
-  return clean || "upload";
+  const clean = base.replace(/[^\p{L}\p{M}\p{N}._:@ ()+,'&-]/gu, "_").replace(/^[.\s]+/, "").trim();
+  if (Buffer.byteLength(clean) <= NAME_BYTES) return clean || "upload";
+  const ext = posix.extname(clean), kept = Buffer.byteLength(ext) <= 20 ? ext : "";
+  return cutBytes(clean.slice(0, clean.length - kept.length), NAME_BYTES - Buffer.byteLength(kept)).trimEnd() + kept;
 }
 
 /**
