@@ -138,9 +138,12 @@ in operation is the installed folder from then on.
 - A run that is stopped before it completes (`systemctl stop`, a kill)
   records `failed` with `stopped` and resumes the host.
 - host-api refuses requests while the file shows a step. A run that died
-  fully (a reboot) can leave a step. The next run of the updater, or of
-  `install.sh` by hand, clears that step when no update holds the lock of
-  the updater.
+  fully (a reboot) can leave a step, and the host paused. It also leaves
+  the file `/var/lib/lyrica-host-update/running`, which makes
+  `lyrica-host-update.path` start the updater again, after a reboot also.
+  That run records `failed` with `stopped`, and resumes the host unless it
+  was paused before the update. A run of `install.sh` by hand clears the
+  step also, when no update holds the lock of the updater.
 
 ### On NixOS
 

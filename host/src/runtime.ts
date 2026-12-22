@@ -246,16 +246,20 @@ export class Runtime {
     this.pending.set(id, u);
   }
 
+  /** Saves the counts; they are kept for the next minute when the disk can't take them (full). */
   flush(): void {
     if (!this.pending.size) return;
-    const pending = [...this.pending];
-    this.pending.clear();
-    this.state.update((s) => {
-      for (const [id, add] of pending) {
-        const u = (s.usage[id] ??= NO_USAGE());
-        for (const k of Object.keys(add) as (keyof Usage)[]) u[k] += add[k];
-      }
-    });
+    try {
+      this.state.update((s) => {
+        for (const [id, add] of this.pending) {
+          const u = (s.usage[id] ??= NO_USAGE());
+          for (const k of Object.keys(add) as (keyof Usage)[]) u[k] += add[k];
+        }
+      });
+      this.pending.clear();
+    } catch (e) {
+      this.log("usage not saved", { error: (e as NodeJS.ErrnoException).code ?? "error" });
+    }
   }
 
   close(): void {

@@ -5,6 +5,7 @@ import { createHash, randomInt } from "node:crypto";
 import { createReadStream, mkdirSync, readdirSync, readlinkSync, statSync, symlinkSync, unlinkSync } from "node:fs";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { basename, join } from "node:path";
+import { pipeline } from "node:stream";
 import { imageSize, mp4Seconds, mp4Sound, mp4Video, type ComfyGpus, type Sampling } from "./comfy.ts";
 import type { Downloads } from "./downloads.ts";
 import { HostError, invalid, notFound, onlyFields, readJob, readJson, sendJob, sendJson } from "./http.ts";
@@ -41,11 +42,11 @@ export const IMAGE_BASE64 = Math.ceil(IMAGE_LIMIT / 3) * 4;
 const samplingField = (s: Sampling | undefined) => (s ? { sampling: { seconds: Math.round(s.ms) / 1000, steps: s.steps } } : {});
 /**
  * The answer's `unused` (API.md, "Making images"): those of the settings a job set that its workflow takes no input
- * for (a shift on SDXL), or sd.cpp doesn't use, so whoever asked doesn't say the job ran with them.
+ * for (a shift on SDXL, the steps where its sigmas are fixed), or sd.cpp doesn't use, so whoever asked doesn't say the job ran with them.
  */
-function unusedField(t: Template, body: Record<string, unknown>, sdcpp: boolean): { unused?: string[] } {
+function unusedField(t: Template, body: Record<string, unknown>, values: Values, sdcpp: boolean): { unused?: string[] } {
   const set: Values = Object.fromEntries(JOB_SETTINGS.filter((k) => body[k] !== undefined).map((k) => [k, body[k] as string | number]));
-  const unused = sdcpp ? sdcppUnused(t.name, set) : unboundSettings(t, set);
+  const unused = sdcpp ? sdcppUnused(t.name, set) : unboundSettings(t, set, values);
   return unused.length ? { unused } : {};
 }
 /** The most of a part's file one read gives, when a model is copied to another host. */
@@ -857,6 +858,7 @@ export class Images {
       recipe = this.book.add({
         name: b.recipe.name, state: "confirmed", arch: made.arch, template: made.name, does: made.does, useFor: b.recipe.useFor, parts,
         loras: b.recipe.loras.map((l) => ({ file: to.get(l.file) ?? l.file, strength: l.strength })), defaults: b.recipe.defaults, base: null, starter, copiedFrom: b.recipe.id,
+        ...(b.recipe.longestSeconds ? { longestSeconds: b.recipe.longestSeconds } : {}),
       });
     }
     const copies = placed.filter((p) => p.how === "copy" && !files.has(p.to)).map((p) => ({ file: p.file, name: basename(p.to), size: p.size, to: p.to }));
@@ -904,7 +906,8 @@ export class Images {
     const n = Math.min(length, size - offset);
     res.writeHead(200, { "content-type": "application/octet-stream", "content-length": String(n), "cache-control": "no-store", "x-file-size": String(size) });
     if (!n) return res.end(), true;
-    createReadStream(full, { start: offset, end: offset + n - 1 }).on("error", () => res.destroy()).pipe(res);
+    // Closes the file when the reader goes away, and the answer when the file can't be read.
+    pipeline(createReadStream(full, { start: offset, end: offset + n - 1 }), res, () => {});
     return true;
   }
 
@@ -1069,7 +1072,7 @@ export class Images {
       const seed = sdcpp ? Number(values.seed) + i : values.seed;
       return { width: size?.width ?? null, height: size?.height ?? null, seed };
     });
-    const answer = { images, ...appliedLoras(loras), seconds, ...samplingField(sampling), ...unusedField(template, body, !!sdcpp) };
+    const answer = { images, ...appliedLoras(loras), seconds, ...samplingField(sampling), ...unusedField(template, body, values, !!sdcpp) };
     // As a form, each image is an `images` part, in the order `images` lists them.
     await sendJob(res, form, answer, pngs.map((png) => ({ name: "images", bytes: png, type: "image/png" })),
       () => ({ ...answer, images: images.map((m, i) => ({ png: pngs[i]!.toString("base64"), ...m })) }));
@@ -1259,7 +1262,7 @@ export class Images {
     const fps = Number(clips[0]!.fps);
     if (video.length > answerLimit) throw new HostError(500, "too_large", `The clip came out at ${MB(video.length)}, past the ${MB(answerLimit)} an answer carries.`);
     const meta = { width: size?.width ?? values.width, height: size?.height ?? values.height, frames, fps, duration: frames / fps, audio: spec.audio, seed: values.seed };
-    await sendClip(res, form, video, poster, meta, { ...appliedLoras(loras), seconds, ...samplingField(sampling), ...unusedField(template, body, false) });
+    await sendClip(res, form, video, poster, meta, { ...appliedLoras(loras), seconds, ...samplingField(sampling), ...unusedField(template, body, values, false) });
   }
 
   /**

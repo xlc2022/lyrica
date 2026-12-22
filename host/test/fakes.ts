@@ -275,6 +275,7 @@ export async function fakeHub(opts: { lie?: boolean; redirectTo?: string; gated?
     if (opts.down) return void res.writeHead(503).end();
     const range = req.headers.range?.match(/^bytes=(\d+)-$/);
     const from = range ? Number(range[1]) : 0;
+    if (range && from >= body.length) return void res.writeHead(416).end();
     if (drops > 0 && body.length - from > 100_000) {
       drops--;
       res.writeHead(range ? 206 : 200, { "content-length": body.length - from });

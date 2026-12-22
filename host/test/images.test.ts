@@ -7,7 +7,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { Comfy, ComfyGpus, imageSize, mp4Seconds, mp4Sound, mp4Video, samplingProgress, samplingTime } from "../src/comfy.ts";
 import { clipPlan, Images, inputImage, recipeSize, videoValues } from "../src/images.ts";
 import { ggufBytes } from "../src/gguf.ts";
-import { scanParts } from "../src/parts.ts";
+import { scanParts, type Part } from "../src/parts.ts";
 import { present, RecipeBook, type Recipe } from "../src/recipes.ts";
 import { loadStarters } from "../src/starters.ts";
 import { Runtime } from "../src/runtime.ts";
@@ -642,6 +642,22 @@ describe("recipes", () => {
     expect(first.failed).toEqual([{ id: "missing", message: "No such recipe." }]);
     expect(b.setState([proposal.id], "confirmed")).toMatchObject({ done: [{ id: proposal.id, state: "confirmed" }], failed: [] });
     expect(b.setState([proposal.id], "ignored").failed[0]!.message).toBe("p isn't a proposal.");
+  });
+
+  it("downloads the missing parts of a scanned model when its starter is installed", () => {
+    const b = new RecipeBook(mkdtempSync(join(tmpdir(), "lyrica-book-")), TEMPLATES, STARTERS);
+    const starter = STARTERS.find((s) => s.id === "z-image-turbo")!;
+    const main = starter.parts.find((p) => p.role === "diffusion")!;
+    const file = `lyrica/${main.source}/${main.repo}/${main.path}`;
+    b.propose([{ file, size: 1, format: "safetensors", role: "diffusion", arch: "z-image", slot: null } as Part]);
+    b.setState([b.all()[0]!.id], "confirmed");
+    const have = (p: (typeof starter.parts)[number]) => (p === main ? file : null);
+    for (let i = 0; i < 2; i++) {
+      const { recipe, toDownload } = b.fromStarter(starter, have);
+      expect(recipe.id).toBe(b.all()[0]!.id);
+      expect(recipe.parts.every((p) => p.file && !p.missing)).toBe(true);
+      expect(toDownload.map((p) => p.role).sort()).toEqual(["text_encoder", "vae"]);
+    }
   });
 
   it("adds a part a starter gained to its installed recipe, which stays ready at 16 fps until the part is here", () => {

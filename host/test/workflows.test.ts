@@ -316,6 +316,16 @@ describe("the workflow API", () => {
     expect((await to.api("/host/v1/recipes/import", { body: { ...bundle, check: true } })).status).toBe(400);
   });
 
+  it("copies a video recipe with its starter's 5-second limit", async () => {
+    const from = await stack();
+    const installed = from.book.fromStarter(STARTERS.find((st) => st.id === "cobijada-h3-hybrid-w4a8")!, () => null).recipe;
+    const bundle = (await from.api(`/host/v1/recipes/${installed.id}/export`)).body;
+    const to = await stack({ files: {} });
+    const made = await to.api("/host/v1/recipes/import", { body: bundle });
+    expect(made.body.recipe, made.body.error?.message).toMatchObject({ video: { longestSeconds: 5 } });
+    expect(made.body.recipe.does).not.toContain("extend");
+  });
+
   it("copies a P-H3-Image recipe with its 8-megapixel defaults, which other templates refuse", async () => {
     const from = await stack();
     const installed = from.book.fromStarter(STARTERS.find((st) => st.id === "p-h3-image-w4a8")!, () => null).recipe;
