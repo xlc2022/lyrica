@@ -394,8 +394,8 @@ function DeleteDialog({ ctx, entry, copy, usedIn, folder, files, loaded, busy, w
       <UsedIn ctx={ctx} usedIn={usedIn} />
       {copy.shared && <p>This host is shared, so other people's lists skip it too.</p>}
       <div className="dlg-actions">
-        <button type="button" onClick={onCancel}>Cancel</button>
-        <button type="submit" className="danger primary" disabled={busy} autoFocus>Delete</button>
+        <button type="button" autoFocus onClick={onCancel}>Cancel</button>
+        <button type="submit" className="danger primary" disabled={busy}>Delete</button>
       </div>
     </Dialog>
   );

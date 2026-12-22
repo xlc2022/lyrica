@@ -113,7 +113,7 @@ function MullvadRemove({ onRemove, onClose }: { onRemove: () => Promise<void>; o
       <h2 id="mullvad-remove">Remove Mullvad?</h2>
       <p>Threads with Mullvad on have no internet until it is set up again, and SearXNG goes direct.</p>
       <ErrorText error={error} />
-      <div className="dlg-actions"><button type="button" onClick={onClose}>Cancel</button><button type="submit" className="primary danger" autoFocus disabled={busy}>Remove</button></div>
+      <div className="dlg-actions"><button type="button" autoFocus onClick={onClose}>Cancel</button><button type="submit" className="primary danger" disabled={busy}>Remove</button></div>
     </Dialog>
   );
 }
