@@ -51,7 +51,7 @@ describe("patterns over crafted text", () => {
     expect(knownValues("A=1 && echo $A 2>&1").size).toBe(0);
   });
 
-  it.each(["$(", "x <<A\n", "x <<A\n' $(", '"${a['])("reads a command of nested %j quickly", (unit) => quick(() => simpleCommands(fill(unit))));
+  it.each(["$(", "x <<A\n", "x <<A\n' $(", '"${a[', "a=b ", "cat <<E|", "$'\\x"])("reads a command of nested %j quickly", (unit) => quick(() => simpleCommands(fill(unit))));
 
   it("cuts a long option label quickly", () => {
     const label = "a" + fill(".\t", "x");

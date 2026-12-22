@@ -234,13 +234,15 @@ export function knownValues(command: string): Map<string, string> {
   if (/[|&(){}`'\\#]|<</.test(rest)) return values;
   const parsed = parse(command);
   if (parsed.some((words) => words.some((w) => KEYWORDS.has(w) || SHELLS.has(posix.basename(w)) || ["-exec", "-execdir", "-ok"].includes(w)))) return values;
+  // Where each name stands but as `$NAME` or `${NAME}`, or -1 when it does more than once: read in one pass, not one for each assignment.
+  const uses = new Map<string, number>();
+  for (const m of command.matchAll(/(?<![A-Za-z0-9_$]|\$\{)[A-Za-z_][A-Za-z0-9_]*/g)) uses.set(m[0], uses.has(m[0]) ? -1 : m.index);
   for (const words of parsed) {
     if (!words.every(assigns)) continue;
     for (const w of words) {
-      const name = w.slice(0, w.indexOf("=")), value = w.slice(w.indexOf("=") + 1);
+      const name = w.slice(0, w.indexOf("=")), value = w.slice(w.indexOf("=") + 1), at = uses.get(name) ?? -1;
       if (SPECIAL.test(name) || !/^[\w./:@%+,-]+$/.test(value)) continue;
-      const uses = [...command.matchAll(new RegExp(`(?<![A-Za-z0-9_$]|\\$\\{)${name}(?![A-Za-z0-9_])`, "g"))];
-      if (uses.length === 1 && /^\s*$|[\s;]$/.test(command.slice(0, uses[0]!.index)) && command[uses[0]!.index! + name.length] === "=") values.set(name, value);
+      if (at >= 0 && (!at || /[\s;]/.test(command[at - 1]!)) && command[at + name.length] === "=") values.set(name, value);
     }
   }
   return values;
@@ -305,11 +307,41 @@ const PATTERN = /\$\{[!#]?(?:[A-Za-z_]\w*|\d+|[@*#?$!-])(?:\[[^\]]{0,99}\])?[#%/
 const NAMED = /\$\{[A-Za-z_][A-Za-z0-9_]*\}/y;
 const matchAt = (pattern: RegExp, text: string, at: number) => { pattern.lastIndex = at; return pattern.exec(text)?.[0]; };
 
-/** What a scan is inside of: single quotes, `$'…'`, double quotes, a `${…}` in double quotes (a pattern in it or not),
+/** What a scan is inside of: single quotes, double quotes, a `${…}` in double quotes (a pattern in it or not),
  * or the body of a here-document, where only substitutions run. */
-type Quote = "'" | "$'" | '"' | "${" | "${#" | "body";
+type Quote = "'" | '"' | "${" | "${#" | "body";
 /** Offsets of one segment of a line: where it starts and ends, and where its own command line ends, before any here-document body. */
 export type Segment = [number, number, number];
+
+const ANSI: Record<string, string> = { a: "\x07", b: "\b", e: "\x1b", E: "\x1b", f: "\f", n: "\n", r: "\r", t: "\t", v: "\v" };
+const ANSI_CODE = /x([0-9A-Fa-f]{1,2})|u([0-9A-Fa-f]{1,4})|U([0-9A-Fa-f]{1,8})|([0-7]{1,3})/y;
+
+/** The text of a `$'…'` whose first character is at `at`, its escapes read as bash reads them (`$'\\x72m'` is `rm`), and where it closes; undefined if it doesn't. */
+function ansiQuoted(command: string, at: number): { value: string; end: number } | undefined {
+  let end = at;
+  while (end < command.length && command[end] !== "'") end += command[end] === "\\" ? 2 : 1;
+  if (end >= command.length) return undefined;
+  const text = command.slice(at, end);
+  let value = "";
+  for (let i = 0; i < text.length; i++) {
+    let ch = text[i]!;
+    if (ch === "\\") {
+      const next = text[++i]!;
+      ANSI_CODE.lastIndex = i;
+      const code = ANSI_CODE.exec(text);
+      if (code) {
+        const n = code[4] ? parseInt(code[4], 8) & 255 : parseInt(code[1] ?? code[2] ?? code[3]!, 16);
+        ch = n > 0x10ffff ? "\ufffd" : String.fromCodePoint(n);
+        i += code[0].length - 1;
+      } else if (next === "c" && i + 1 < text.length) ch = String.fromCharCode(text.charCodeAt(++i) & 31);
+      else ch = ANSI[next] ?? (/[\\'"?]/.test(next) ? next : `\\${next}`);
+    }
+    // A NUL ends the text, though not the quote.
+    if (ch === "\0") break;
+    value += ch === OPEN || ch === CLOSE ? "\ufffd" : ch;
+  }
+  return { value, end };
+}
 
 /** A here-document's delimiter after `<<` at `at`: `EOF`, `'EOF'`, `"EOF"`, `\EOF` or `E"O"F`; quoted in any way, its body doesn't expand. */
 function delimiter(command: string, at: number): { word: string; tabs: boolean; quoted: boolean; end: number } | undefined {
@@ -383,13 +415,12 @@ function scan(command: string, out: string[][], depth: number, { from = 0, sub =
     if (ch === "\\") {
       const next = command[++i];
       // Bash removes a backslash and the newline after it: the word, or the line, goes on.
-      if (next === "\n" && quote !== "$'") { if (redirect === i - 2) redirect = i; continue; }
+      if (next === "\n") { if (redirect === i - 2) redirect = i; continue; }
       begun = true;
       // In double quotes a backslash stays, but before the characters it escapes there.
-      word += !quote || quote === "$'" || next === undefined || /[$`"\\]/.test(next) ? next ?? "" : `\\${next}`;
+      word += !quote || next === undefined || /[$`"\\]/.test(next) ? next ?? "" : `\\${next}`;
       continue;
     }
-    if (quote === "$'") { if (ch === "'") quotes.pop(); else word += ch; continue; }
     if (ch === '"' && quote !== "body") { if (quote === '"') quotes.pop(); else enter('"', i); continue; }
     if (ch === "'" && (!quote || quote === "${#")) { enter("'", i); continue; }
     // A `#` that starts a word starts a comment, which runs nothing, to the end of the line: an apostrophe in it
@@ -424,7 +455,11 @@ function scan(command: string, out: string[][], depth: number, { from = 0, sub =
         if (quote) enter(matchAt(PATTERN, command, i) ? "${#" : "${", i); else params++;
         word += "${"; i++; continue;
       }
-      if (next === "'" && !quote) { word += ch; enter("$'", i++); continue; }
+      if (next === "'" && !quote) {
+        const text = ansiQuoted(command, i + 2);
+        if (!text) { enter("'", i++); continue; }
+        begun = true; word += text.value; i = text.end; continue;
+      }
       word += ch;
       if (next === "$") { word += next; i++; }
       continue;
@@ -481,7 +516,7 @@ function scan(command: string, out: string[][], depth: number, { from = 0, sub =
       word += ch; redirect = i; continue;
     }
     // A pipe or process substitution after a here-document could hand its body to a shell.
-    if (ch === "|" || (ch === "(" && redirect === i - 1)) for (const h of heredocs) h.piped = true;
+    if (ch === "|" || (ch === "(" && redirect === i - 1)) for (let h = heredocs.length - 1; h >= 0 && !heredocs[h]!.piped; h--) heredocs[h]!.piped = true;
     // `{` and `}` group commands only as words of their own; inside a word they are brace expansion, as in `r{m,}`.
     if (ch === "{") { if (!word && !begun && (i + 1 >= command.length || /\s/.test(command[i + 1]!))) { flush(); cut(i); } else word += OPEN; continue; }
     if (ch === "}") {
