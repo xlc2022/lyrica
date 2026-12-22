@@ -1946,7 +1946,8 @@ local/cloud chip and preset, then each model host's state as a dot and word.
   the icon in mono. Pressing it again, or Enter in the box, stops and sends
   the clip as WAV to `…/transcribe`; the icon pulses in muted meanwhile, and
   the text goes in at the caret. Escape throws the clip away, and so does
-  leaving the thread. A clip stops itself at ten minutes and is cut there
+  leaving the thread, also while the browser still asks for the microphone;
+  a second press meanwhile does nothing. A clip stops itself at ten minutes and is cut there
   before it is sent, so a late timer can't make lyricad refuse it whole.
   Where the browser won't connect the microphone to a 16 kHz context
   (Firefox), the recorder uses the device's rate and resamples. The browser's own
