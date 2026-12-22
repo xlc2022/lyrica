@@ -206,7 +206,9 @@ name/id and error class; stderr is discarded.
 - **Lock** (`POST /api/u/:userId/lock`) at once removes the user from every
   session, stops their subagent runs, sleep and threads (which record how they
   ended, and the messages still waiting), then drops their key and unmounts
-  their home. A login
+  their home. The key waits at most five seconds (`LOCK_WAIT_MS`): work that hasn't
+  stopped by then ends without it, and the log names a thread whose waiting
+  messages weren't stored. A login
   meanwhile waits for the lock to end. Event
   streams check the session with every event and every few seconds, so
   logout and Lock end them.

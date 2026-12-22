@@ -2013,7 +2013,7 @@ export class Models {
     const out: Profiles = {};
     for (const [task, e] of Object.entries(table)) {
       if (isList(e)) {
-        const list = this.router.checkList(userId, e, { kind, task: task as Task, stored: e });
+        const list = this.router.checkList(userId, e, { kind, task: task as Task, stored: e, carried: true });
         if (list.length) out[task as Task] = list;
       } else {
         out[task as Task] = e;

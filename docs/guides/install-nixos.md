@@ -159,7 +159,7 @@ with a current flake input. `check-host.sh` does not do this check.
 - **`claudeCodePackage`.** The module gives this package to `lyricad`
   through `LYRICA_CLAUDE_CODE`. The default is the version that comes with
   Lyrica, so an update of Lyrica also updates Claude Code. If you set a
-  different package, use the same version or a later one. The package is
+  different package, use the same version or a later one. A version before 2.1.327 does not start. The package is
   unfree, but the module allows it explicitly. A system-wide `allowUnfree` setting is unnecessary.
 - **User namespaces.** The module refuses to build while
   `security.allowUserNamespaces` is off. It is on by default.
