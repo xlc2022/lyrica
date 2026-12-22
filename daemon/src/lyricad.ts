@@ -887,10 +887,11 @@ export class Lyricad implements Drainable {
 
   private async lockNow(userId: string): Promise<void> {
     await this.stopWork(userId);
+    // Before the key goes: a thread stores the messages still waiting in it as it closes.
+    await this.services!.host.close(userId);
     this.keyring.lockUser(userId);
     // Recall's vectors held in memory belong to the user too: they go with the key.
     forgetVectors(this.services!.users.userDir(userId) + "/");
-    await this.services!.host.close(userId);
     await this.services!.workspace.unmountHome(userId).catch((err: Error) => this.log(`unmounting a home workspace failed: ${firstLine(err)}`));
     this.mounted.delete(userId);
   }

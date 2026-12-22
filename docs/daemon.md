@@ -204,8 +204,9 @@ name/id and error class; stderr is discarded.
   so every session of theirs ends, and `Me.warning` tells them who set it
   and when, until they change it in Settings → Password.
 - **Lock** (`POST /api/u/:userId/lock`) at once removes the user from every
-  session, stops their subagent runs and sleep (which record how they ended), drops
-  their key, then stops their threads and unmounts their home. A login
+  session, stops their subagent runs, sleep and threads (which record how they
+  ended, and the messages still waiting), then drops their key and unmounts
+  their home. A login
   meanwhile waits for the lock to end. Event
   streams check the session with every event and every few seconds, so
   logout and Lock end them.
@@ -278,7 +279,7 @@ Each active thread is one Pi session from `openThreadSession`, with
   ends its model wait, unless a marked message or wake is still held.
   **Stop** aborts the turn,
   denies waiting permission requests and drops the person's queue; a stop
-  that isn't the person's (`threads stop`, Pause, Lock in a child thread)
+  that isn't the person's (`threads stop`, Pause, Lock)
   keeps those messages in the stored thread instead. Pressed
   before the first model request (the session opening, recall running), it
   lets no request go, and the message stays in the stored thread. A marked
