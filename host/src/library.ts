@@ -516,6 +516,8 @@ function vllmModel(root: string, dir: string, files: string[]): TextModel | null
   if (config.architectures.some((a: unknown) => TRANSCRIBE.includes(a as string))) return transcribeModel(root, dir, config, size);
   const text = config.text_config ?? config;
   const parsers = familyParsers(text.model_type ?? config.model_type ?? config.architectures[0] ?? "", basename(dir));
+  // Qwen3-Coder and Qwen3.5 on write a call as `<function=name>` tags, not the JSON that Qwen3 and hermes do.
+  if (parsers.toolCallParser === "hermes" && template?.includes("<function=")) parsers.toolCallParser = "qwen3_coder";
   const caps = templateCapabilities(embedding ? null : template);
   const generation = embedding ? null : readJson(join(dir, "generation_config.json"));
   const recommended = generation ? sampling((k) => generation[CONFIG_SAMPLING[k]]) : undefined;

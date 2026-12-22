@@ -420,7 +420,8 @@ def start(spec):
     # Its lines as it prints them, not when a buffer fills or it exits.
     env["PYTHONUNBUFFERED"] = "1"
     gpus = ",".join(str(g) for g in spec["gpus"])
-    for var in ("CUDA_VISIBLE_DEVICES", "HIP_VISIBLE_DEVICES", "ROCR_VISIBLE_DEVICES"):
+    # Not ROCR_VISIBLE_DEVICES too: ROCr applies it first and numbers what is left from 0, and HIP then picks from those.
+    for var in ("CUDA_VISIBLE_DEVICES", "HIP_VISIBLE_DEVICES"):
         env[var] = gpus
     # A stretched model is served past its config's max_position_embeddings.
     if spec.get("ropeOverride"):
@@ -452,12 +453,13 @@ def stop(proc):
         pass
 
 
-def report(failed):
-    """Writes {name: {"attempt", "exitCode", "crashes", "error"?}} for servers that exited."""
+def report(failed, running):
+    """Writes {name: {"attempt", "exitCode", "crashes", "error"?}} for servers that exited, and {name: attempt} for
+    those not stopped yet: once one is out of it, its process and its memory are gone."""
     try:
         tmp = STATUS + ".tmp"
         with open(tmp, "w") as f:
-            json.dump({"failed": failed}, f)
+            json.dump({"failed": failed, "running": running}, f)
         os.replace(tmp, STATUS)
     except OSError:
         pass
@@ -472,25 +474,29 @@ def wanted():
         return None
 
 
+def attempts(running):
+    return {name: spec.get("attempt") for name, (spec, _, _) in running.items()}
+
+
 def main():
     running = {}  # model name -> (spec, process, started)
     failures = {}  # model name -> crashes in a row, for the backoff
     failed = {}  # model name -> what host-api is told about its last exit
     generation = None
-    report(failed)
+    report(failed, {})
     stopping = []
     signal.signal(signal.SIGTERM, lambda *_: stopping.append(True))
     while not stopping:
         want = wanted()
         if want is not None:
             gen, servers = want
+            before = dict(failed), attempts(running)
             for name in list(running):
                 spec, proc, _ = running[name]
                 if gen != generation or servers.get(name) != spec:
                     stop(proc)
                     del running[name]
             generation = gen
-            before = dict(failed)
             for name in list(failed):
                 if name not in running and name not in servers:
                     del failed[name]
@@ -512,11 +518,12 @@ def main():
                     if time.time() - current[2] > wait:
                         failures[name] = failures.get(name, 0) + 1
                         running[name] = (spec, start(spec), time.time())
-            if failed != before:
-                report(failed)
+            if (failed, attempts(running)) != before:
+                report(failed, attempts(running))
         time.sleep(1)
     for _, proc, _ in running.values():
         stop(proc)
+    report(failed, {})
     sys.exit(0)
 
 

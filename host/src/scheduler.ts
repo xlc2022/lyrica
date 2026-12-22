@@ -129,8 +129,8 @@ export interface Loading { read: number; of: number }
 
 export type HostRunState = "running" | "pausing" | "paused" | "restarting";
 
-/** `replan`: unload `evict`, then plan again from the top once their memory is back, rather than load. */
-type Plan = { option: Option; evict: Loaded[]; replan?: true } | { wait: number[] } | HostError;
+/** `evict`: unload these first, then plan again once their memory is back. */
+type Plan = { option: Option; evict: Loaded[] } | { wait: number[] } | HostError;
 
 /** Lyrica calls an embedding model and a reranker on every turn (recall), so a loaded one stays, and other models are sized around it. */
 const recalls = (m: TextModel): boolean => m.kind === "embedding" || m.kind === "rerank";
@@ -154,8 +154,10 @@ export class Scheduler {
   private changing = 0;
   /** Invalidates GPU-delta attribution when another request or memory change starts. */
   private memoryEpoch = 0;
-  /** GPUs whose unloaded model's memory hasn't come back yet: the lowest use seen, when it last fell (null: not yet), and when it began. */
-  private readonly releasing = new Map<number, { until: number; low: number; fell: number | null; at: number }>();
+  /** GPUs whose unloaded model's memory hasn't come back yet: the lowest use seen, when it last fell (null: not yet), when it began, and the use to expect once all of it is back. */
+  private readonly releasing = new Map<number, { until: number; low: number; fell: number | null; at: number; target: number }>();
+  /** The GPUs that the load, with its evictions, or the reload under way takes memory on. */
+  private working: Set<number> | null = null;
   private retry: ReturnType<typeof setTimeout> | null = null;
   runState: HostRunState = "running";
   /** What went wrong the last time the host paused, restarted or reset: shown in the status. */
@@ -172,7 +174,17 @@ export class Scheduler {
   /** Reads the GPUs, clears the servers, and loads pinned models unless paused. */
   async start(models: TextModel[]): Promise<void> {
     this.gpus = await this.o.monitor.read();
-    await Promise.all(Object.values(this.o.backends).map((b) => b?.reset())).catch(() => {});
+    const before = this.gpus;
+    // Each of them, even when another is down: pins are planned around what an old server still holds.
+    await Promise.all(Object.entries(this.o.backends).map(([server, b]) =>
+      b?.reset().catch((e: unknown) => this.o.log("not reset", { server, error: e instanceof Error ? e.message : "error" }))));
+    await this.readGpus();
+    const now = Date.now();
+    for (const { index, used } of before) {
+      const low = this.gpus.find((g) => g.index === index)?.used ?? used;
+      // What the old servers held is coming back: how much of it is still to come isn't known.
+      if (low < used - NOISE) this.releasing.set(index, { until: now + (this.o.settleMs ?? 30_000), low, fell: now, at: now, target: 0 });
+    }
     if (this.o.state.get().paused) this.runState = "paused";
     else await this.loadPins(models);
   }
@@ -311,22 +323,27 @@ export class Scheduler {
   }
 
   /**
-   * Its settings with the context it is served with: a chat model with none
+   * The settings it is served with: those it loaded with while it is loaded,
+   * else its saved ones with the context in effect. A chat model with none
    * saved gets the largest that fits once Lyrica's unpinned models are
    * unloaded, loaded embedding models staying, counting the system RAM
    * allowance only when it can't fit the GPUs at all (autoContext), kept while it stays loaded.
    */
   served(model: TextModel): ModelSettings {
+    // Settings saved while it is loaded take effect only on the next load.
     const l = this.loaded.get(model.id);
-    // Maya verified this window on load. Saving a different one takes effect only on the next load.
-    if (l && model.engine === "maya") return l.settings;
+    if (l) return l.settings;
     const s = this.settings(model);
     if (s.contextLength !== undefined || model.kind !== "chat" || this.onCpu(model)) return s;
-    if (l && l.saved.contextLength === undefined) return { ...s, contextLength: l.settings.contextLength };
     const contextLength = autoContext(model, s, this.othersView(model), (i) => this.gpuSettings(i), this.ramFor(model), this.overheads.get(model.id));
     // Maya allocates a full cache per slot. Use the parallelism we sized for even above the 500K threshold.
     if (model.engine === "maya") return { ...s, contextLength, parallel: concurrentOf(model, s)! };
     return { ...s, contextLength };
+  }
+
+  /** The model with the projector and LoRAs it is served with: those it loaded with, while it is loaded. */
+  asServed(model: TextModel): TextModel {
+    return this.loaded.get(model.id)?.model ?? model;
   }
 
   /** The context Lyrica may fill: the one it is served with. */
@@ -642,10 +659,31 @@ export class Scheduler {
     void this.pump();
   }
 
+  /** Marks the GPUs that a load with its evictions, or a reload, is about to change, and starts what waits for a loaded model on any other. */
+  private workOn(gpus: number[]): void {
+    this.working = new Set(gpus);
+    this.startElsewhere();
+  }
+
+  /**
+   * Starts the requests for loaded models on GPUs that the load under way
+   * doesn't touch: a load can take many minutes. Those on its GPUs wait for
+   * it, as it may be unloading their model, and what it takes is measured there.
+   */
+  private startElsewhere(): void {
+    const working = this.working;
+    if (!working) return;
+    for (const job of [...this.queue]) {
+      const l = this.loaded.get(job.model.id);
+      if (l?.ready && !l.option.gpus.some((g) => working.has(g))) this.begin(job, l);
+    }
+  }
+
   /** Starts what can start, in priority order. One pump at a time; it runs again if asked meanwhile. */
   private async pump(): Promise<void> {
     if (this.pumping) {
       this.again = true;
+      this.startElsewhere();
       return;
     }
     this.pumping = true;
@@ -673,6 +711,17 @@ export class Scheduler {
             this.finish(job, this.runState === "restarting" ? restarting() : paused());
             continue;
           }
+          // Its GPUs are still getting an unloaded model's memory back: planned now, it would be sized to what is
+          // left, unload another model too, or wait for a busy one.
+          const releasing = this.stillReleasing();
+          const coming = releasing.length ? [...new Set(this.optionsFor(job).flatMap((o) => o.gpus))].filter((g) => releasing.includes(g)) : [];
+          if (coming.length) {
+            if (job.rounds) this.backend(job.model).forget?.(job.model);
+            job.waitingOn = coming;
+            this.tell(job, { state: "loading" });
+            this.pumpSoon();
+            continue;
+          }
           const plan = this.plan(job, held);
           // A placement measured but not loaded leaves the preset.
           if (job.rounds && !("option" in plan)) this.backend(job.model).forget?.(job.model);
@@ -693,28 +742,26 @@ export class Scheduler {
             job.waitingOn = plan.wait;
             plan.wait.forEach((g) => held.add(g));
             this.tell(job, { state: "waiting", busyWith: this.busyWith(plan.wait) });
+            // Memory that comes back late may make room before the busy model is done.
+            if (this.stillReleasing(true).length) this.pumpSoon();
             continue;
           }
           this.tell(job, { state: "loading" });
           const stop = this.starting(job.model.id);
+          this.workOn([plan.option, ...plan.evict.map((l) => l.option)].flatMap((o) => o.gpus));
           try {
             // An image recipe evicted for another server's model stops ComfyUI first: else the plan after this one
             // reads its CUDA context and cache as another program's.
             for (const e of plan.evict) await this.unload(e, e.model.server !== job.model.server);
-            if (plan.replan) {
+            if (plan.evict.length) {
+              // Load only once what was unloaded has let go of its memory: plan again from the top.
               this.again = true;
               break;
             }
-            if (plan.evict.length) {
-              // Load only once what was unloaded has let go of its memory: plan again from the top.
-              await this.readGpus();
-              if (this.stillReleasing().some((g) => plan.option.gpus.includes(g))) {
-                this.again = true;
-                break;
-              }
-            }
             if (stop.signal.aborted) throw loadCancelled();
-            const option = await this.measured(job.model, plan.option, undefined, (job.rounds ?? 0) >= 2, stop.signal);
+            // A copy: a projector or LoRAs picked while it is loaded apply at its next load.
+            const model = { ...job.model };
+            const option = await this.measured(model, plan.option, undefined, (job.rounds ?? 0) >= 2, stop.signal);
             if (stop.signal.aborted) throw loadCancelled();
             if (!option) {
               // The server found a GPU short: plan again from the top with what it measured.
@@ -722,7 +769,7 @@ export class Scheduler {
               this.again = true;
               break;
             }
-            await this.load(job.model, option, undefined, undefined, stop.signal);
+            await this.load(model, option, undefined, undefined, stop.signal);
           } catch (e) {
             const err = stop.signal.aborted ? loadCancelled() : e instanceof HostError ? e : new HostError(503, "model_unavailable", "The model server couldn't load this model.");
             if (stop.signal.aborted) {
@@ -735,6 +782,7 @@ export class Scheduler {
               this.finish(job, err);
             }
           } finally {
+            this.working = null;
             stop.done();
           }
           this.again = true; // memory changed: look at the queue again from the top
@@ -823,7 +871,7 @@ export class Scheduler {
     // it went on running after the host gave up holds its memory. Unloading every idle recipe there gives all of
     // that back (ComfyUI stops once none is loaded), so do that and plan again before saying it can't fit.
     const comfy = [...new Set(o.gpus.flatMap(loadedOn))].filter((l) => l.model.server === "comfyui" && l.ready && l.active === 0 && gives(l));
-    if (comfy.length) return { option: o, evict: comfy, replan: true };
+    if (comfy.length) return { option: o, evict: comfy };
     if (o.ram && o.ram > this.ramAllowance - this.ramUsed(new Set([...this.loaded.values()].filter((l) => !this.pinned(l.model.id))))) {
       const gb = (n: number) => (n / GIB).toFixed(1);
       const pinned = [...this.loaded.values()].filter((l) => this.pinned(l.model.id) && l.option.ram).reduce((n, l) => n + l.option.ram!, 0);
@@ -885,7 +933,7 @@ export class Scheduler {
       if (signal?.aborted) {
         // What the stopped server had taken comes back over the next seconds, as after an unload.
         const now = Date.now();
-        for (const g of o.gpus) this.releasing.set(g, { until: now + (this.o.settleMs ?? 30_000), low: before[g] ?? 0, fell: now, at: now });
+        for (const g of o.gpus) this.releasing.set(g, { until: now + (this.o.settleMs ?? 30_000), low: before[g] ?? 0, fell: now, at: now, target: before[g] ?? 0 });
         throw loadCancelled();
       }
       throw e;
@@ -927,7 +975,12 @@ export class Scheduler {
     // Until the server's process lets go of the memory, it looks like other programs'.
     const now = Date.now();
     const until = now + (this.o.settleMs ?? 30_000);
-    for (const g of l.option.gpus) this.releasing.set(g, { until, low: before[g] ?? 0, fell: (l.vram[g] ?? 0) > NOISE ? null : now, at: now });
+    for (const g of l.option.gpus) {
+      const used = before[g] ?? 0, took = l.vram[g] ?? 0;
+      // Another model's memory may still be coming back here too.
+      const target = Math.min(this.releasing.get(g)?.target ?? used, used) - took;
+      this.releasing.set(g, { until, low: used, fell: took > NOISE ? null : now, at: now, target });
+    }
     this.o.log("unloaded", { model: l.model.id });
   }
 
@@ -940,7 +993,8 @@ export class Scheduler {
    * first fall: ComfyUI's /free moved a 16 GB text encoder to a 30 GB
    * machine's RAM for longer than quietMs before handing anything back, and
    * the next recipe failed too_big. Elsewhere a GPU reading that never falls
-   * shouldn't hold a load for settleMs.
+   * shouldn't hold a load for settleMs, and a GPU that got back all the model
+   * was counted to take is done at once (ComfyUI can hold more: `patient`).
    */
   private stillReleasing(patient = false): number[] {
     const now = Date.now();
@@ -950,7 +1004,7 @@ export class Scheduler {
       const used = this.gpus.find((x) => x.index === g)?.used ?? 0;
       if (used < r.low - NOISE) Object.assign(r, { low: used, fell: now });
       if ((r.fell !== null && now - r.fell >= quiet) || now >= r.until) this.releasing.delete(g);
-      else if (patient || now - (r.fell ?? r.at) < quiet) out.push(g);
+      else if (patient || (used > r.target + NOISE && now - (r.fell ?? r.at) < quiet)) out.push(g);
     }
     return out;
   }
@@ -1052,6 +1106,8 @@ export class Scheduler {
     if (this.pumping || previous.active > 0 || this.loaded.get(model.id) !== previous) throw new HostError(409, "in_use", "The model host is loading or serving a model.");
     this.pumping = true;
     this.changing++;
+    // A copy: a projector or LoRAs picked while it is loaded apply at its next load.
+    model = { ...model };
     const stop = this.starting(model.id);
     try {
       // Count the old instance as reclaimable, including when pinned.
@@ -1072,6 +1128,8 @@ export class Scheduler {
       }
       if (plan instanceof HostError) throw plan;
       if ("wait" in plan) throw new HostError(503, "busy", "The GPU is busy with other work.");
+      const work = (p: { option: Option; evict: Loaded[] }) => this.workOn([previous.option, p.option, ...p.evict.map((l) => l.option)].flatMap((o) => o.gpus));
+      work(plan);
       await this.unload(previous);
       // Measure and load only once its memory is back, as a load after an eviction does: llama.cpp's measurement
       // is checked against the GPUs as read.
@@ -1082,6 +1140,7 @@ export class Scheduler {
         let next = plan;
         for (let round = 0; ; round++) {
           for (const l of next.evict) await this.unload(l, l.model.server !== model.server);
+          if (next.evict.length) await this.released(next.option.gpus);
           if (stop.signal.aborted) throw loadCancelled();
           const option = await this.measured(model, next.option, settings, round >= 2, stop.signal);
           if (option) {
@@ -1095,6 +1154,7 @@ export class Scheduler {
           if (again instanceof HostError) throw again;
           if ("wait" in again) throw new HostError(503, "busy", "The GPU is busy with other work.");
           next = again;
+          work(next);
         }
       } catch (e) {
         // Stopped by Unload: it stays unloaded, with the new settings saved.
@@ -1104,7 +1164,7 @@ export class Scheduler {
         }
         this.saveSettings(model, previous.saved);
         // A failed restoration must not hide the replacement's load error.
-        await this.load(model, previous.option, previous.settings, previous.saved).catch((r) =>
+        await this.load(previous.model, previous.option, previous.settings, previous.saved).catch((r) =>
           this.o.log("restore failed", { model: model.id, error: r instanceof Error ? r.name : "error", message: r instanceof Error ? r.message : "" }),
         );
         throw e;
@@ -1112,6 +1172,7 @@ export class Scheduler {
     } finally {
       stop.done();
       this.changing--;
+      this.working = null;
       this.pumping = false;
       this.kick();
     }

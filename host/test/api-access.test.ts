@@ -1,5 +1,6 @@
 // API access (docs/briefs/host-openai-endpoint.md): one model, a key, its own listener, and no way in to the rest.
 import http from "node:http";
+import https from "node:https";
 import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -14,6 +15,7 @@ import { Runtime } from "../src/runtime.ts";
 import { Scheduler } from "../src/scheduler.ts";
 import { FakeGpus, fakeLlamaRouter } from "./fakes.ts";
 import { call, lyrica, pair, quietLog, startHost } from "./helpers.ts";
+import { until } from "../../core/test/tools.ts";
 
 const open: { close(): unknown }[] = [];
 afterEach(async () => {
@@ -117,6 +119,30 @@ describe("API access", () => {
     // Lyrica sees only that it is on, and its model.
     const status = await call({ port: s.tls, path: "/host/v1/status", identity: me, pinned });
     expect(status.body.apiAccess).toEqual({ model: CHAT });
+  });
+
+  it("drops a request whose client left while it waited for a slot", async () => {
+    const s = await stack();
+    const { key, port } = await s.on();
+    const scheduler = s.host.runtime!.scheduler;
+    const run = scheduler.run.bind(scheduler);
+    let go!: () => void;
+    const held = new Promise<void>((r) => (go = r));
+    let runs = 0;
+    scheduler.run = (async (...a: Parameters<typeof run>) => (runs++ ? run(...a) : held.then(() => run(...a)))) as typeof scheduler.run;
+    const body = (content: string) => ({ model: CHAT, messages: [{ role: "user", content }] });
+    const first = ask(port, "/v1/chat/completions", { key, body: body("first") });
+    await until(() => runs === 1);
+    const left = https.request({ host: "127.0.0.1", port, rejectUnauthorized: false, path: "/v1/chat/completions", method: "POST", headers: { authorization: `Bearer ${key}`, "content-type": "application/json" } });
+    left.on("error", () => {});
+    left.end(JSON.stringify(body("left")));
+    await new Promise((r) => setTimeout(r, 200));
+    left.destroy();
+    await new Promise((r) => setTimeout(r, 100));
+    go();
+    expect((await first).status).toBe(200);
+    expect((await ask(port, "/v1/chat/completions", { key, body: body("last") })).status).toBe(200);
+    expect(s.router.chats.map((c) => (c.messages as { content: string }[]).at(-1)!.content)).toEqual(["first", "last"]);
   });
 
   it("rebuilds the body, refuses media it would fetch, and keeps Lyrica's cache out of its answers", async () => {

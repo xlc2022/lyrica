@@ -437,7 +437,7 @@ export interface VllmOptions {
   models: ModelsAt;
   basePort?: number;
   loadTimeoutMs?: number;
-  /** The supervisor's report of servers that exited. */
+  /** The supervisor's report of the servers it runs and those that exited. */
   statusPath?: string;
   /** The server, as its messages name it, and its file in the serving folder: vLLM (vllm) or Maya (maya). */
   name?: string;
@@ -559,15 +559,23 @@ export class Vllm implements Backend {
     }
   }
 
+  private status(): { failed?: Record<string, { attempt?: string; error?: string }>; running?: Record<string, string> } {
+    try {
+      return JSON.parse(readFileSync(this.o.statusPath, "utf8"));
+    } catch {
+      return {};
+    }
+  }
+
   /** The supervisor's report of this attempt's exit, with the exception vLLM printed if it caught one; null while it runs. */
   private failed(id: string, attempt: string): { error?: string } | null {
-    try {
-      const status = JSON.parse(readFileSync(this.o.statusPath, "utf8")) as { failed?: Record<string, { attempt?: string; error?: string }> };
-      const f = status.failed?.[id];
-      return f?.attempt === attempt ? { ...(typeof f.error === "string" ? { error: f.error } : {}) } : null;
-    } catch {
-      return null;
-    }
+    const f = this.status().failed?.[id];
+    return f?.attempt === attempt ? { ...(typeof f.error === "string" ? { error: f.error } : {}) } : null;
+  }
+
+  /** The attempts whose server process the supervisor hasn't stopped yet: a server closes its port before it lets go of its memory. */
+  private running(): string[] {
+    return Object.values(this.status().running ?? {});
   }
 
   async unload(model: TextModel): Promise<void> {
@@ -576,6 +584,8 @@ export class Vllm implements Backend {
     this.placed.delete(model.id);
     this.write();
     await poll(async () => !(await fetch(`${this.base(p.port)}/v1/models`).then(() => true, () => false)), 120_000, this.o.name);
+    // The supervisor kills it after 30 s. A report that stays is one whose supervisor has gone, and its servers with it.
+    await poll(async () => !this.running().includes(p.attempt), 40_000, this.o.name).catch(() => {});
   }
 
   url(model: TextModel): string {
@@ -584,13 +594,16 @@ export class Vllm implements Backend {
     return this.base(p.port);
   }
 
-  /** Stops every server and waits until each is gone. */
+  /** Stops every server, one from before host-api restarted too, and waits until each is gone. */
   async reset(): Promise<void> {
-    const ports = [...this.placed.values()].map((p) => p.port);
+    const old = [...this.placed];
+    const running = this.running();
     this.generation++;
     this.write(new Map());
     // Forget them only once each server is gone, so a failure stays counted.
-    for (const port of ports) await poll(async () => !(await fetch(`${this.base(port)}/v1/models`).then(() => true, () => false)), 120_000, this.o.name);
-    this.placed.clear();
+    for (const [, p] of old) await poll(async () => !(await fetch(`${this.base(p.port)}/v1/models`).then(() => true, () => false)), 120_000, this.o.name);
+    await poll(async () => !this.running().some((a) => running.includes(a)), 120_000, this.o.name);
+    // One loaded meanwhile (at start, requests don't wait for this) stays.
+    for (const [id, p] of old) if (this.placed.get(id) === p) this.placed.delete(id);
   }
 }

@@ -505,6 +505,18 @@ describe("routing /v1 to the model servers", () => {
     expect(s.router.chats.at(-1)).toMatchObject({ lora: [{ id: 0, scale: 0.5 }, { id: 1, scale: 0 }] });
     expect(s.router.chats.at(-1)).not.toHaveProperty("loras");
     expect((await chat([{ file: "loras/a.gguf", strength: 5 }])).status).toBe(400);
+    // One saved away applies at the next load: until then the ids are the running server's, and its preset section
+    // stays as it is when another model loads, as the router stops a running model whose section changed.
+    const section = () => readFileSync(join(s.serving, "llamacpp.ini"), "utf8").split("\n[").find((x) => x.startsWith(id));
+    const loadedWith = section();
+    await put({ placement: { mode: "auto" }, loras: [{ file: "loras/a.gguf", strength: 1 }] });
+    await chat([{ file: "loras/a.gguf", strength: 2 }]);
+    expect(s.router.chats.at(-1)).toMatchObject({ lora: [{ id: 0, scale: 0.5 }, { id: 1, scale: 2 }] });
+    expect((await call({ port: s.tls, path: "/v1/embeddings", identity: s.me, pinned, body: { model: "shared/embed-Q8_0.gguf", input: "x" } })).status).toBe(200);
+    expect(section()).toBe(loadedWith);
+    await call({ port: s.tls, path: "/host/v1/models/reload", identity: s.me, pinned, body: { model: id } });
+    expect(section()).toContain("lora-scaled = /models/loras/a.gguf:1\n");
+    await put({ placement: { mode: "auto" }, loras: [{ file: "loras/b.gguf", strength: 0.5 }, { file: "loras/a.gguf", strength: 1 }] });
     // Gone from the preset once the file is.
     unlinkSync(join(s.models, "loras/b.gguf"));
     await call({ port: s.tls, path: "/host/v1/scan", identity: s.me, pinned, body: {} });
@@ -616,6 +628,20 @@ describe("the vLLM backend", () => {
     expect(Date.now() - started).toBeLessThan(10_000);
     // It is taken out of the supervisor's file, so it isn't retried.
     expect(JSON.parse(readFileSync(join(serving, "vllm.json"), "utf8")).servers).toEqual({});
+  });
+
+  it("waits at start for the servers of before a restart to be gone, but not for one loaded meanwhile", async () => {
+    const serving = mkdtempSync(join(tmpdir(), "lyrica-serving-"));
+    const statusPath = join(serving, "status.json");
+    const report = (running: object) => writeFileSync(statusPath, JSON.stringify({ failed: {}, running }));
+    report({ m: "before" });
+    const vllm = new Vllm({ url: "http://127.0.0.1:1/{port}", serving, models: "/models", statusPath });
+    let done = false;
+    const reset = vllm.reset().then(() => (done = true));
+    await new Promise((r) => setTimeout(r, 700));
+    expect(done).toBe(false);
+    report({ m: "after" });
+    await reset;
   });
 
   it("says what vLLM printed when the supervisor caught why a start failed", async () => {
@@ -884,10 +910,16 @@ it("reads vLLM parsers and tool support from config families", () => {
     writeFileSync(join(dir, name, "model.safetensors"), Buffer.alloc(16));
     writeFileSync(join(dir, name, "chat_template.jinja"), "{% if tools %}tools{% endif %}");
   }
+  // As Qwen3.5-4B's own template writes a call.
+  mkdirSync(join(dir, "qwen35"));
+  writeFileSync(join(dir, "qwen35/config.json"), JSON.stringify({ model_type: "qwen3_5", architectures: ["Qwen3_5ForConditionalGeneration"], text_config: { model_type: "qwen3_5_text" } }));
+  writeFileSync(join(dir, "qwen35/model.safetensors"), Buffer.alloc(16));
+  writeFileSync(join(dir, "qwen35/chat_template.jinja"), "{% if tools %}{{- '<tool_call>\\n<function=' + tool_call.name + '>\\n' }}{% endif %}");
   const models = scanTextModels(dir);
   expect(models.find((m) => m.id === "qwen25")).toMatchObject({ toolCallParser: "hermes", capabilities: { tools: true } });
   expect(models.find((m) => m.id === "qwen25")!.reasoningParser).toBeUndefined();
   expect(models.find((m) => m.id === "qwen3")).toMatchObject({ toolCallParser: "hermes", reasoningParser: "qwen3", capabilities: { tools: true } });
+  expect(models.find((m) => m.id === "qwen35")).toMatchObject({ toolCallParser: "qwen3_coder", reasoningParser: "qwen3", capabilities: { tools: true } });
   for (const id of ["unknown", "llama2", "llama"]) {
     expect(models.find((m) => m.id === id)!.capabilities.tools).toBe(false);
     expect(models.find((m) => m.id === id)!.toolCallParser).toBeUndefined();

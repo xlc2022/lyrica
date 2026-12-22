@@ -38,7 +38,7 @@ volumes:
   fetch-data: {}
   # host-api writes the model servers' wanted state here; they read it.
   serving: {}
-  # The vLLM supervisor's report of servers that exited; host-api reads it.
+  # The vLLM supervisor's report of the servers it runs and those that exited; host-api reads it.
   vllm-status: {}
   # gate.py names the ComfyUI it is running; host-api reads it.
   comfyui-status: {}
