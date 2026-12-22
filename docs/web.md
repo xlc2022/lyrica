@@ -1006,7 +1006,8 @@ or `…/panel/t/<pool>/<project-thread>/threads`. A project's threads list is
   newest finished downloads, with **Show all** beside its eyebrow while there
   are more, opening
   `…/models/downloads/history`: server-side search and numbered pages,
-  retaining the existing ending. The header has **Download text model** and
+  retaining the existing ending. A host that doesn't answer is named above the
+  list, and the others' downloads still show. The header has **Download text model** and
   **Download image model**. **Download text model**
   (`…/models/downloads/text`) looks the repository up on the chosen host
   (`GET …/hub/files`; owner/name or the page's link), offers each GGUF file

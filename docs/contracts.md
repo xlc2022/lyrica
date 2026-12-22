@@ -3004,7 +3004,8 @@ interface ContextMeter { report(): ContextInfo | undefined; contextLines(): stri
     `…/memory/journal/history`,
     `…/models/calls/history` and `…/models/downloads/history`. Invalid bounds
     return 400. Each returns
-    `{ entries, total }`, where total counts matches before paging. Search
+    `{ entries, total }`, where total counts matches before paging. Download
+    history leaves out a host that doesn't answer; its `GET …/hosts/:id/downloads` says why. Search
     and paging run on the server; hidden pools are excluded before counting.
     No search query, memory or message text is logged.
     Sleep entries are run metadata, ordered by startedAt then ID descending

@@ -520,7 +520,8 @@ export function libraryRoutes(c: RouteContext): Route[] {
       const user = d.userFor(r), opts = historyQuery(r.query);
       const hosts = s().models.endpoints(user.id).filter((ep) => ep.api === "host" && (!ep.shared || user.admin));
       const lists = await Promise.all(hosts.map(async (ep) => {
-        const result = await s().models.downloads(user, ep.id);
+        // A host that can't be reached holds back only its own entries: the page reads each host's list too, and says which didn't answer.
+        const result = await s().models.downloads(user, ep.id).catch(() => ({ downloads: [] }));
         return (result.downloads as Api.HostDownload[]).filter((x) => !["queued", "downloading", "uploading", "verifying"].includes(x.state))
           .filter((x) => [ep.name, x.path, x.source, x.repo, x.state, x.startedAt, x.error].join(" ").toLowerCase().includes(opts.q.toLowerCase()))
           .map((download) => ({ endpointId: ep.id, download }));

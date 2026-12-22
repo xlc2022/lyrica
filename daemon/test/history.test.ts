@@ -281,6 +281,10 @@ describe("server-side history", () => {
       expect(preview.finishedTotal).toBe(24);
       // The running download-24, then the 20 newest finished ones, download-23 down to download-4.
       expect(preview.downloads.map((d) => d.id)).toEqual(["download-24", ...Array.from({ length: 20 }, (_, k) => `download-${23 - k}`)]);
+      // One host that is off doesn't take the others' history with it.
+      downloads.mockImplementation(async (_user, id) => { if (id === "shared-fixture") throw new Error("the host didn't answer"); return { downloads: entries }; });
+      expect((await s.ada.get<DownloadHistory>(path)).body.total).toBe(24);
+      downloads.mockResolvedValue({ downloads: entries });
       const sam = s.client(s.rt.sam.id);
       downloads.mockClear();
       const own = (await sam.get<DownloadHistory>(`/api/u/${s.rt.sam.id}/models/downloads/history`)).body;
