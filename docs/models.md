@@ -784,7 +784,9 @@ also keeps what the host measured of it.
   GPU time.
 
 **Uses and speed of each endpoint.** `endpointUses(userId, pools)` counts
-the calls of each endpoint in these rows, in the given pools. The Models
+the calls of each endpoint in these rows, in the given pools. A call counts
+for the endpoint that its model is on now, thus a renamed endpoint keeps its
+calls. If the model is gone, the name of the endpoint in the row decides. The Models
 page sends the counts. Thus the sidebar can rank endpoints and does not
 need the preview of recent calls.
 

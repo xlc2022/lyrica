@@ -20,8 +20,8 @@ const toCall = (r: CallRow): CallRecord => ({
   ...(r.gen_ms !== null ? { pace: speeds({ ...(r.read_tokens != null ? { readTokens: r.read_tokens } : {}), promptTokens: r.prompt_tokens ?? 0, outputTokens: r.output_tokens ?? 0, window: r.window ?? 0, ttftMs: r.ttft_ms ?? 0, genMs: r.gen_ms, processed: r.processed ?? 0 }) } : {}),
 });
 
-/** What the ledger reads from the catalog: model labels and the user's endpoints. */
-export type LedgerCatalog = Pick<Models, "displayNames" | "endpoints" | "offering">;
+/** What the ledger reads through Models: model labels and their offerings. */
+export type LedgerCatalog = Pick<Models, "displayNames" | "offering">;
 
 /**
  * Model call records and token totals in each user's user.db: counts and
@@ -90,24 +90,31 @@ export class UsageLedger {
   /** How many times each endpoint answered, counted over `model_calls` in these pools rather than over any preview list,
    * and how fast it wrote lately: output tokens over generation time (and prompt tokens read over time to first token)
    * across its last SPEED_CALLS measured turns of the past day, `speedCalls` of them. No measured turn, no speeds.
+   * A call counts for the endpoint its model is on now, and by the endpoint's name only when that model is gone, so a rename keeps the count.
    * Endpoints with no calls aren't listed; a call to an endpoint since removed counts nowhere. */
   endpointUses(userId: string, pools: Pool[], now = Date.now()): EndpointUse[] {
     if (!pools.length) return [];
-    const params = { pools: JSON.stringify(pools), since: new Date(now - SPEED_WINDOW_MS).toISOString(), last: SPEED_CALLS };
+    const c = this.store.catalog(userId);
+    const endpoints = [...c.endpoints.values()];
+    const owners = Object.fromEntries([...endpoints.map((e) => [`${e.kind}/${e.name}`, e.id]), ...[...c.offerings.values(), ...c.disabled.values()].map((o) => [o.id, o.endpointId])]);
+    const owned = `WITH owners AS MATERIALIZED (SELECT key, value FROM json_each(@owners)),
+      calls AS (SELECT c.*, coalesce(o.value, n.value) AS owner FROM model_calls c LEFT JOIN owners o ON o.key = c.offering LEFT JOIN owners n ON n.key = c.kind || '/' || c.endpoint
+        WHERE c.pool IN (SELECT value FROM json_each(@pools)))`;
+    const params = { owners: JSON.stringify(owners), pools: JSON.stringify(pools), since: new Date(now - SPEED_WINDOW_MS).toISOString(), last: SPEED_CALLS };
     const [rows, paced] = this.store.withUser(userId, (db) => [
-      db.prepare("SELECT endpoint, kind, count(*) AS calls FROM model_calls WHERE pool IN (SELECT value FROM json_each(@pools)) GROUP BY endpoint, kind").all(params),
-      db.prepare(`SELECT endpoint, kind, count(*) AS n, sum(output_tokens) AS out, sum(gen_ms) AS gen, sum(processed) AS processed, sum(ttft_ms) AS ttft FROM (
-          SELECT endpoint, kind, output_tokens, gen_ms, coalesce(processed, 0) AS processed, coalesce(ttft_ms, 0) AS ttft_ms,
-            row_number() OVER (PARTITION BY endpoint, kind ORDER BY id DESC) AS rn
-          FROM model_calls WHERE pool IN (SELECT value FROM json_each(@pools)) AND at >= @since AND gen_ms >= 50 AND output_tokens > 0
-        ) WHERE rn <= @last GROUP BY endpoint, kind`).all(params),
-    ]) as [{ endpoint: string; kind: "local" | "cloud"; calls: number }[], { endpoint: string; kind: "local" | "cloud"; n: number; out: number; gen: number; processed: number; ttft: number }[]];
-    const byName = new Map(rows.map((r) => [`${r.kind}/${r.endpoint}`, r.calls]));
-    const paceByName = new Map(paced.map((r) => [`${r.kind}/${r.endpoint}`, r]));
-    return this.models.endpoints(userId).flatMap((e) => {
-      const calls = byName.get(`${e.kind}/${e.name}`);
+      db.prepare(`${owned} SELECT owner, count(*) AS calls FROM calls WHERE owner IS NOT NULL GROUP BY owner`).all({ owners: params.owners, pools: params.pools }),
+      db.prepare(`${owned} SELECT owner, count(*) AS n, sum(output_tokens) AS out, sum(gen_ms) AS gen, sum(processed) AS processed, sum(ttft_ms) AS ttft FROM (
+          SELECT owner, output_tokens, gen_ms, coalesce(processed, 0) AS processed, coalesce(ttft_ms, 0) AS ttft_ms,
+            row_number() OVER (PARTITION BY owner ORDER BY id DESC) AS rn
+          FROM calls WHERE owner IS NOT NULL AND at >= @since AND gen_ms >= 50 AND output_tokens > 0
+        ) WHERE rn <= @last GROUP BY owner`).all(params),
+    ]) as [{ owner: string; calls: number }[], { owner: string; n: number; out: number; gen: number; processed: number; ttft: number }[]];
+    const count = new Map(rows.map((r) => [r.owner, r.calls]));
+    const pace = new Map(paced.map((r) => [r.owner, r]));
+    return endpoints.flatMap((e) => {
+      const calls = count.get(e.id);
       if (!calls) return [];
-      const p = paceByName.get(`${e.kind}/${e.name}`);
+      const p = pace.get(e.id);
       const s = p && speeds({ promptTokens: 0, outputTokens: p.out, window: 0, ttftMs: p.ttft, genMs: p.gen, processed: p.processed });
       return [{ endpointId: e.id, calls, ...(s?.tokPerSec !== undefined ? { tokPerSec: s.tokPerSec, speedCalls: p!.n } : {}),
         ...(s?.tokPerSec !== undefined && s.promptTokPerSec !== undefined ? { promptTokPerSec: s.promptTokPerSec } : {}) }];
