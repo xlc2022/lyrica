@@ -1134,6 +1134,9 @@ a maximum of three references (`flux3-klein` template, ComfyUI only).
 
 - An edit is the image scaled to approximately 1 MP and encoded as a
   reference latent. The output gets its size.
+- The references of a create guide it in the same way (the
+  `ReferenceMultiLatent` node of ComfyUI's own klein template). The output
+  has the size that the job asks for.
 - The checksums of the gated files are pinned from copies that were
   downloaded with the token of an account that accepted the licence.
 

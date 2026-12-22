@@ -852,6 +852,22 @@ describe("recipes", () => {
     expect(qi21Replace.encode!.inputs).not.toHaveProperty("images.image_1");
     expect(qi21Replace.masked!.inputs.image).toEqual(["crop", 2]);
 
+    // FLUX.3 klein: references guide a create on the recipe's canvas; an edit's follow its image.
+    const kleinParts = [
+      { role: "diffusion" as const, slot: null, file: "k.safetensors", added: false },
+      { role: "text_encoder" as const, slot: "qwen3vl", file: "te.safetensors", added: false },
+      { role: "vae" as const, slot: null, file: "v.safetensors", added: false },
+    ];
+    const klein = (more: Record<string, string>) => fill(TEMPLATES.get("flux3-klein")!, kleinParts, [], { negativePrompt: "", ...STARTERS.find((s) => s.id === "flux3-klein")!.defaults, prompt: "x", count: 2, seed: 1, ...more });
+    const kleinNew = klein({ reference1: "a.png", reference2: "b.png" });
+    expect(kleinNew.guided!.inputs).toMatchObject({ positive: ["pos", 0], negative: ["neg", 0], "images.image0": ["ref1", 0], "images.image1": ["ref2", 0] });
+    expect(kleinNew.guided!.inputs).not.toHaveProperty("images.image2");
+    expect(kleinNew.sample!.inputs).toMatchObject({ positive: ["guided", 0], negative: ["guided", 1], latent_image: ["canvas", 0] });
+    const kleinEdit = klein({ image: "i.png", reference1: "a.png" });
+    expect(kleinEdit).not.toHaveProperty("guided");
+    expect(kleinEdit.sample!.inputs).toMatchObject({ positive: ["refs", 0], negative: ["refs", 1], latent_image: ["batch", 0] });
+    expect(klein({}).sample!.inputs).toMatchObject({ positive: ["pos", 0], negative: ["neg", 0], latent_image: ["canvas", 0] });
+
     // P-H3-Image: an edit at the image's own shape, scaled to 4 MP, with references after it; a create on the recipe's canvas
     // at its native 8 MP, past the 2048 other templates stop at.
     const ph3Starter = STARTERS.find((s) => s.id === "p-h3-image")!;

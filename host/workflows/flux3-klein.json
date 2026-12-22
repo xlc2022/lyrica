@@ -104,6 +104,36 @@
         ]
       }
     },
+    "guided": {
+      "class_type": "ReferenceMultiLatent",
+      "_if": "reference1",
+      "_unless": "image",
+      "inputs": {
+        "positive": [
+          "pos",
+          0
+        ],
+        "negative": [
+          "neg",
+          0
+        ],
+        "vae": "$vae",
+        "resolution": "resize",
+        "resolution.megapixels": 1.0,
+        "images.image0": [
+          "ref1",
+          0
+        ],
+        "images.image1": [
+          "ref2",
+          0
+        ],
+        "images.image2": [
+          "ref3",
+          0
+        ]
+      }
+    },
     "canvas": {
       "class_type": "EmptyFlux2LatentImage",
       "_unless": "image",
@@ -140,6 +170,10 @@
               0
             ],
             [
+              "guided",
+              0
+            ],
+            [
               "pos",
               0
             ]
@@ -149,6 +183,10 @@
           "$pick": [
             [
               "refs",
+              1
+            ],
+            [
+              "guided",
               1
             ],
             [
