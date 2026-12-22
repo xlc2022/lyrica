@@ -86,6 +86,11 @@ commit within five minutes, the card shows **Rolling back** and the
 updater restores the previous release. A previously paused host stays
 paused.
 
+If a crash or a restart of the machine stops an update, the updater runs
+again at the next start. The card then shows the update as failed. The
+host resumes, unless it was paused before the update. Start the update
+again.
+
 **The updater itself.** Update… does not change the updater or its units.
 When a release changes them, run `git pull && host/install.sh` once from
 the checkout. On NixOS, rebuild the system.
