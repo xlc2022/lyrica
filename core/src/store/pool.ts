@@ -1898,11 +1898,11 @@ export class PoolStore extends PoolReader {
     const id = `p:${slug}`;
     return this.tx(() => {
       this.snapshot(run, id);
-      const at = now();
+      const at = now(), before = this.indexSizes(project);
       this.db.prepare("INSERT INTO pages (slug, project, title, summary, origin, author, user, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)")
         .run(slug, project, title, summary, originOf(author), author, author.startsWith("user:") ? 1 : 0, at, at);
       this.written(id, { text: "", title, summary }, author, at);
-      this.checkIndex(project);
+      this.checkIndex(project, before);
       return id;
     });
   }
@@ -1919,12 +1919,12 @@ export class PoolStore extends PoolReader {
     if (title === page.title && summary === page.summary) return;
     this.tx(() => {
       this.snapshot(run, id);
-      const at = now();
+      const at = now(), before = this.indexSizes(page.project ?? null);
       this.db.prepare("UPDATE pages SET title = ?, summary = ?, user = max(user, ?), updated_at = ? WHERE slug = ?").run(title, summary, user ? 1 : 0, at, id.slice(2));
       this.written(id, { text: "", title, summary, ...(page.instructions ? { instructions: page.instructions } : {}) }, author, at);
       // A line is indexed with its page's title.
       if (title !== page.title) for (const l of this.linesOf(id.slice(2))) this.indexLine(l.id, l.text, title);
-      this.checkIndex(page.project ?? null);
+      this.checkIndex(page.project ?? null, before);
     });
   }
 
@@ -2744,13 +2744,18 @@ export class PoolStore extends PoolReader {
       : "Fold lines that say much the same into one, shorten some, or put this on a new page for a narrower subject"}`);
   }
 
-  /** Refuses a page index past MEMORY_CAPS.index: outside projects (with the projects' main pages), or a project's. */
-  private checkIndex(project: string | null): void {
-    const sizes = [project === null ? this.indexText([null]).length : this.indexText([project]).length];
-    // A project's main page is listed in the index outside projects too.
-    if (project !== null) sizes.push(this.indexText([null]).length);
-    const size = Math.max(...sizes);
-    if (size > MEMORY_CAPS.index) throw new Error(`the page index would hold ${size} characters, over its ${MEMORY_CAPS.index}: shorten page summaries, or put this on a page that exists`);
+  /** The sizes of the page indexes a page of `project` is in: the one outside projects lists a project's main page too. */
+  private indexSizes(project: string | null): number[] {
+    return (project === null ? [null] : [project, null]).map((area) => this.indexText([area]).length);
+  }
+
+  /**
+   * Refuses a write that makes a page index grow past MEMORY_CAPS.index. One already past it (a deleted project's pages
+   * joined it) takes any write that doesn't make it longer, so it can be brought back under.
+   */
+  private checkIndex(project: string | null, before: number[]): void {
+    const size = this.indexSizes(project).find((s, i) => s > MEMORY_CAPS.index && s > before[i]!);
+    if (size !== undefined) throw new Error(`the page index would hold ${size} characters, over its ${MEMORY_CAPS.index}: shorten page summaries, or put this on a page that exists`);
   }
 
   private newLineId(): string {

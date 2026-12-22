@@ -53,7 +53,9 @@ memory are now the page index, which has a cap and which Tidy keeps short.
 Each cap is in characters, in `core/src/store/caps.ts` (`MEMORY_CAPS`). The
 store enforces each where memory is written. A write that would pass a cap
 is refused, and the refusal says what to merge or shorten. Nothing is cut
-to fit, in storage or in the prompt.
+to fit, in storage or in the prompt. The pages of a deleted project can
+bring the index outside projects past its cap. Then a write that makes that
+index longer is refused, and one that makes it shorter is accepted.
 
 | Cap | Value | Why this value |
 |---|---|---|
