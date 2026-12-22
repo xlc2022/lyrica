@@ -190,7 +190,7 @@ shift 4; exec "$@"
   const runSudoCard = (path: string, sha256: string, password: string) => new Promise<{ out: string; code: number | null }>((resolve) => {
     const dir = mkdtempSync(join(tmpdir(), "lyrica-sudo-"));
     const ready = "lyrica-ready-test", prompt = "lyrica-sudo-test";
-    const child = spawn("bash", ["-c", groupRun(sudoRunCommand(path, sha256, "bash", prompt), ready).run], { env: stubSudo(dir) });
+    const child = spawn("sh", ["-c", groupRun(sudoRunCommand(path, sha256, "bash", prompt), ready).run], { env: stubSudo(dir) });
     let out = "", wrote = false;
     const seen = (d: Buffer) => {
       out += d.toString();
