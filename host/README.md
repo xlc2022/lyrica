@@ -1149,7 +1149,8 @@ pinned commits of ComfyUI, ComfyUI-GGUF, the SeedVR2 upscaler and LanPaint
   clip onto it, for longer videos. When it extends a clip of which Lyrica
   sent only the end, it gives only the new frames.
 - `comfyui/mask_crop.py` cuts out the part of an image around a mask. Thus
-  a masked edit on Qwen-Image 2.1 has the detail of the original.
+  a masked edit on Qwen-Image 2.1 has the detail of the original. It first
+  scales the mask to the image, then grows it by 24 pixels of the image.
 
 Each clip of a chain uploads the clip until then. Thus ComfyUI accepts
 uploads of a maximum of 1 GiB (`--max-upload-size`). Its default of 100 MB
