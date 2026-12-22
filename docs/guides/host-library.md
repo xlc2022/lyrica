@@ -112,6 +112,7 @@ top-p **1.0**. Maya uses **High** reasoning unless the thread overrides it.
 | GLM 5.3 Flash Maya-L | Yes | Built-in MTP | Yes |
 | GLM 5.3 Maya-XS | No | Built-in MTP | Yes |
 | GLM 5.3 IQ2_M | No | Built-in MTP | Yes |
+| Mistral 5 Nano Maya-L, Maya-M and Maya-S | Yes | Built-in MTP | Yes |
 
 If you installed a starter before these files were included, update the
 host and select the starter again. Choose the folder with the existing
@@ -131,7 +132,9 @@ after it reloads. Only available controls appear.
   **Off** to skip the test.
 - **MTP drafting** uses the model's own multi-token prediction layer.
   **Automatic** lets Maya choose for the GPUs in use. To force **On**,
-  set **Parallel** to **1**.
+  set **Parallel** to **1**. On Mistral 5 Nano, **Automatic** drafts
+  while **Parallel** is blank or **1**, except on a single GPU under
+  60 GB. A higher **Parallel** turns drafting off.
 
 ### Change refusal ablation
 

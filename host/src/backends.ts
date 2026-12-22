@@ -197,6 +197,8 @@ export class LlamaCpp implements Backend {
       // A CMP reads a prompt about 6% faster in steps of 2048 tokens than in llama.cpp's 512, up to the batch size.
       else if (at.gpus.some(this.o.cmp)) lines.push(`ubatch-size = ${Math.min(s.batchSize ?? 2048, 2048)}`);
       if (s.chatTemplate) lines.push(`chat-template-file = ${this.templates.write(s.chatTemplate)}`);
+      const p = model.presetSampling;
+      if (p) lines.push(`temp = ${p.temperature}`, `top-p = ${p.topP}`, `top-k = ${p.topK}`, `min-p = ${p.minP}`);
       if (model.kind === "embedding") lines.push("embeddings = true");
       if (usesVision(model, s)) lines.push(`mmproj = ${modelAt(this.o.models, model.mmproj!)}`);
       // LoRA adapters with their strengths, in order: a request's `lora` names them by that order.
@@ -480,7 +482,7 @@ export class Vllm implements Backend {
     for (const { model: m, at, settings: s, port, attempt } of placed.values()) {
       servers[m.id] = {
         model: modelAt(this.o.models, m.id), name: m.id, attempt, port, gpus: at.gpus, embedding: m.kind === "embedding",
-        // Maya picks its engine by it (deepseek41: maya-ds4; glm-dsa: maya).
+        // Maya picks its engine by it (deepseek41: maya-ds4; glm-dsa: maya; nemochonk: maya-nemochonk).
         architecture: m.architecture ?? null,
         ...(m.engine === "maya" && m.mayaSampling ? { sampling: { temperature: m.mayaSampling.temperature, top_p: m.mayaSampling.topP } } : {}),
         ...(m.engine === "maya" && m.mayaParts?.dspark ? { dspark: s.dspark ?? "auto" } : {}),

@@ -103,6 +103,22 @@ describe("the KV cache of a hybrid model", () => {
     // llama.cpp b12973 measures 25,600 bytes a token at f16: 10 layers of K and V, and a raw and a pooled indexer key.
     expect(m!.kvPerToken! * 2).toBe(25600);
   });
+
+  it("counts only the Mistral 5 Flash layers that hold a cache", () => {
+    const dir = mkdtempSync(join(tmpdir(), "lyrica-mistral5-"));
+    // NemoChonk-Flash's header: KV heads per layer, 1 on 12 of 52 layers and on the MTP layer, and a 128-wide indexer key.
+    const heads = Array.from({ length: 53 }, (_, i) => (i === 52 || (i % 4 === 3 && i < 48) ? 1 : 0));
+    writeFileSync(join(dir, "flash.gguf"), ggufBytes({
+      "general.architecture": "nemochonk", "tokenizer.ggml.model": "gpt2", "nemochonk.block_count": 53, "nemochonk.context_length": 1048576,
+      "nemochonk.embedding_length": 5632, "nemochonk.attention.head_count": 32, "nemochonk.attention.head_count_kv": heads,
+      "nemochonk.attention.key_length": 256, "nemochonk.attention.indexer.key_length": 128, "nemochonk.nextn_predict_layers": 1,
+    }));
+    const [m] = scanTextModels(dir);
+    expect(m).toMatchObject({ kvPerToken: 13 * (2 * 256 + 128), builtInMtp: true });
+    // Its file names no sampling: the card's, not llama.cpp's defaults.
+    expect(m!.presetSampling).toEqual({ temperature: 1, topP: 1, topK: 0, minP: 0.005 });
+    expect(m!.mayaQuant).toBeUndefined();
+  });
 });
 
 // Three cards, in the shapes publishers write them.

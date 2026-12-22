@@ -10,6 +10,7 @@ export const COMPANIONS = loadCompanions(join(STARTERS_DIR, "companions"));
 const DS = "DeepSeek-V4.1-Flash-1214";
 const GLM = "GLM-5.3";
 const FLASH = "GLM-5.3-Flash";
+const NANO = "NemoChonk-Nano-95B-A7B-Preview";
 /** A companion's files of one use, by path, with their sizes. */
 const filesFor = (c: Companion | undefined, use: CompanionFile["use"]) => Object.fromEntries((c?.files ?? []).filter((f) => f.use === use).map((f) => [f.path, f.size]));
 
@@ -31,7 +32,8 @@ export interface MayaParts {
 
 export function mayaParts(root: string, shard: string, arch: string, name: string | null, resolve?: (id: string) => string): MayaParts | undefined {
   const family = arch === "deepseek41" && name === `${DS} Maya-S` ? DS
-    : arch === "glm-dsa" ? GLM : arch === "glm5-next" || arch === "glm5next" ? FLASH : undefined;
+    : arch === "glm-dsa" ? GLM : arch === "glm5-next" || arch === "glm5next" ? FLASH
+    : arch === "nemochonk" && name === NANO ? NANO : undefined;
   if (!family) return;
   const id = relative(root, shard).split("\\").join("/");
   const repo = posix.dirname(posix.dirname(id));

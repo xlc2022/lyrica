@@ -179,6 +179,17 @@ describe("Maya's placement", () => {
     expect(autoContext(flash, auto, pair, all, 16 * GIB)).toBe(1_048_576);
   });
 
+  it("serves Mistral 5 Nano one request at a time so its MTP block stays on, at any context", () => {
+    const nano = textModel("nano.gguf", 56, { engine: "maya", architecture: "nemochonk", mayaQuant: true, builtInMtp: true, contextLength: 1_048_576 });
+    const auto = { placement: { mode: "auto" as const } };
+    expect(autoContext(nano, auto, [gpu(0, 96), gpu(1, 96)], all)).toBe(1_048_576);
+    expect(concurrentOf(nano, { ...auto, contextLength: 1_048_576 })).toBe(1);
+    expect(concurrentOf(nano, { ...auto, contextLength: 1_048_576, mtp: false })).toBe(4);
+    expect(concurrentOf(nano, { ...auto, parallel: 2 })).toBe(2);
+    // A card its weights fill gets the floor, not a cache that pushes experts out.
+    expect(autoContext(nano, auto, [gpu(0, 48)], all, 64 * GIB)).toBe(262_144);
+  });
+
   it("takes every GPU that allows llama.cpp whole, with none of llama.cpp's own settings", () => {
     const ds = textModel("ds/DS-Maya-S-00001-of-00006.gguf", 316, { engine: "maya", architecture: "deepseek41", contextLength: 1_048_576, layers: 43 });
     const pair = [gpu(0, 95.6, "RTX PRO 6000 Blackwell Workstation Edition"), gpu(1, 95.6, "RTX PRO 6000 Blackwell Max-Q Workstation Edition")];

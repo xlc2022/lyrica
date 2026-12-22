@@ -1,0 +1,28 @@
+{
+  "$schema": "../text.schema.json",
+  "name": "Mistral 5 Nano Maya-L",
+  "variantOf": "Mistral 5 Nano",
+  "variant": "Maya-L",
+  "kind": "chat",
+  "server": "llamacpp",
+  "engine": "maya",
+  "needsGiB": 67,
+  "notes": "NemoChonk-Nano-95B-A7B-Preview (Mistral), its original weights repacked without loss, with the built-in MTP block. Needs: the low end of the memory Maya's docs/MEMORY.md gives for it (72-80 GB, GPUs and RAM together).",
+  "repo": "peasantsmith/NemoChonk-Nano-95B-A7B-Preview-Maya-GGUF",
+  "revision": "89cb2ae0efe74029f0112f2d41bcd91a1a1f5025",
+  "files": [
+    {
+      "path": "Maya-L/NemoChonk-Nano-95B-A7B-Preview-Maya-L-MXFP4-00001-of-00002.gguf",
+      "size": 44087605248,
+      "sha256": "5fe92c8eb2f4e664bfa79fd3c8befbe892fda778731b909708d7621f3c04080d"
+    },
+    {
+      "path": "Maya-L/NemoChonk-Nano-95B-A7B-Preview-Maya-L-MXFP4-00002-of-00002.gguf",
+      "size": 15873604288,
+      "sha256": "6680ddce9491ef6bae06fd090137b524b89076b00cef831866d6c0553e2439d1"
+    }
+  ],
+  "companions": [
+    "nemochonk-nano-maya"
+  ]
+}
