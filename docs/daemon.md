@@ -278,8 +278,8 @@ Each active thread is one Pi session from `openThreadSession`, with
   ends its model wait, unless a marked message or wake is still held.
   **Stop** aborts the turn,
   denies waiting permission requests and drops the person's queue; a stop
-  that isn't the person's (`threads stop`, Lock, Pause) keeps those messages
-  in the stored thread instead. Pressed
+  that isn't the person's (`threads stop`, Pause, Lock in a child thread)
+  keeps those messages in the stored thread instead. Pressed
   before the first model request (the session opening, recall running), it
   lets no request go, and the message stays in the stored thread. A marked
   or steered message the turn didn't take, because it was stopped or failed, the
@@ -1919,8 +1919,8 @@ Plain-HTTP listeners stay HTTP/1.1.
   name, and with `tailscale serve` already reset that name stops answering
   until **Tailnet name** is turned off and on again. Caddy's name is checked
   as usual; the ts.net name isn't waited for, and the status says once it
-  answers. Leaving the tailnet, also for another one, turns it off and reloads Caddy with only its
-  own name.
+  answers. Leaving the tailnet, also for another one, turns it off and
+  reloads Caddy with only its own name.
   Caddy's units run it with `GODEBUG=multipathtcp=0`: it listens with plain
   TCP, not Multipath TCP, which Go turns on by default and which the Linux
   kernel bug CVE-2026-98432 was shown to reach for remote root. A patched

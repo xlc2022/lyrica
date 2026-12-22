@@ -1301,7 +1301,8 @@ export class HostedThread {
    * own Stop (`byPerson`) drops their queued messages, which the view they
    * pressed it in gives back, and withdraws an open question. Any other stop
    * (a parent's `threads stop`, lock, pause) keeps those messages in the
-   * stored thread too, and the question for the person to answer.
+   * stored thread too, while the key is there, and the question for the
+   * person to answer.
    */
   async stop(byPerson = false): Promise<void> {
     if (byPerson) {

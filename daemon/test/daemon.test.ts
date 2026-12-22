@@ -283,7 +283,7 @@ describe("logging in", () => {
     const ada = await login(base, "ada", "pw");
     const order: string[] = [];
     const { workspace } = d.services!;
-    vi.spyOn(workspace, "mountHome").mockImplementation(async () => { order.push("mount"); });
+    vi.spyOn(workspace, "mountHome").mockImplementation(async () => { order.push("mount"); return ""; });
     vi.spyOn(workspace, "unmountHome").mockImplementation(async () => { order.push("unmount"); });
     await d.keyAvailable(rt.ada.id);
     const close = d.services!.host.close.bind(d.services!.host);
