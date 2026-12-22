@@ -769,7 +769,7 @@ export class Lyricad implements Drainable {
         if (["turn_start", "turn_end", "title", "settings", "permission", "permission_end", "child"].includes(e.type)) this.userEvents.changed(u);
         if (e.type === "permission" || e.type === "settings") queueMicrotask(() => this.push.tick());
         const k = `${u}/${p}/${t}`;
-        if (e.type === "error" && host.busy(u, p, t)) erred.set(k, e.message);
+        if (e.type === "error" && host.busy(u, p, t) && !host.peek(u, p, t)?.compacting) erred.set(k, e.message);
         else if (e.type === "message_start" || e.type === "turn_start") { erred.delete(k); aborted.delete(k); }
         else if (e.type === "turn_end" && e.aborted) aborted.add(k);
         else if (e.type === "permission" || e.type === "permission_end") {

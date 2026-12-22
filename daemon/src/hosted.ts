@@ -1212,6 +1212,9 @@ export class HostedThread {
     }
   }
 
+  /** A compaction asked for is running (`compactNow`): its failure is shown, but the turn it follows did its work. */
+  get compacting(): boolean { return !!this.opened?.meter.running; }
+
   /** The person's /compact while a turn runs: it compacts when the turn ends. */
   private compactAsked: { notes: string } | undefined;
 
