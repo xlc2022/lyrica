@@ -45,7 +45,7 @@ class SaveVideoWebsocket:
         server.send_sync(PREVIEW_IMAGE, poster.getvalue(), server.client_id)
         clip = BytesIO()
         video.save_to(clip, format=Types.VideoContainer.MP4, codec=Types.VideoCodec.H264)
-        size = clip.tell()
+        size = clip.getbuffer().nbytes
         for at in range(0, size, PIECE):
             last = at + PIECE >= size
             clip.seek(at)
