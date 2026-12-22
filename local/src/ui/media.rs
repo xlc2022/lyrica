@@ -30,6 +30,9 @@ use crate::theme;
 
 /// Bytes read from the store at a time.
 const PIECE: usize = 256 * 1024;
+/// The most frames a clip's times are listed for (three days at 60 a
+/// second): a damaged or crafted file can claim billions.
+const MAX_SAMPLES: u32 = 1 << 24;
 /// Sound decoded ahead of the speaker, in seconds.
 const AHEAD: f32 = 1.0;
 
@@ -143,7 +146,10 @@ enum Cmd {
 #[derive(Clone, Default)]
 pub struct Facts {
     pub duration: f64,
+    /// As shown, upright.
     pub size: Option<(u32, u32)>,
+    /// Quarter turns clockwise its frames are shown at.
+    turns: usize,
     pub sound: bool,
 }
 
@@ -198,7 +204,9 @@ impl Player {
                 match StoreReader::open(store.clone(), &path).and_then(probe_video) {
                     Ok(v) => {
                         facts.duration = v.duration;
-                        facts.size = Some(v.size);
+                        let (w, h) = v.size;
+                        facts.size = Some(if v.turns % 2 == 1 { (h, w) } else { (w, h) });
+                        facts.turns = v.turns;
                         let sh = sh.clone();
                         std::thread::spawn(move || video_worker(v, video_rx, sh));
                         has_video = true;
@@ -346,6 +354,18 @@ struct Video {
     times: Vec<f64>,
     duration: f64,
     size: (u32, u32),
+    turns: usize,
+}
+
+/// The quarter turns clockwise a track header's matrix (its a, b, c and d)
+/// asks its frames to be shown at: a phone held upright films on its side.
+fn turns(matrix: [i32; 4]) -> usize {
+    match matrix.map(i32::signum) {
+        [0, 1, -1, 0] => 1,
+        [-1, 0, 0, -1] => 2,
+        [0, -1, 1, 0] => 3,
+        _ => 0,
+    }
 }
 
 fn probe_video(r: StoreReader) -> anyhow::Result<Video> {
@@ -358,10 +378,12 @@ fn probe_video(r: StoreReader) -> anyhow::Result<Video> {
         .ok_or_else(|| anyhow::anyhow!("No preview for this kind of file."))?;
     let track = *id;
     let stbl = &t.trak.mdia.minf.stbl;
+    let m = &t.trak.tkhd.matrix;
+    let count = t.sample_count().min(MAX_SAMPLES);
     let mut times = Vec::new();
     let mut at = 0u64;
     for e in &stbl.stts.entries {
-        for _ in 0..e.sample_count {
+        for _ in 0..e.sample_count.min(count - times.len() as u32) {
             times.push(at as f64 / f64::from(t.timescale().max(1)));
             at += u64::from(e.sample_delta);
         }
@@ -369,13 +391,14 @@ fn probe_video(r: StoreReader) -> anyhow::Result<Video> {
     Ok(Video {
         track,
         timescale: f64::from(t.timescale().max(1)),
-        count: t.sample_count(),
+        count,
         sps: t.sequence_parameter_set()?.to_vec(),
         pps: t.picture_parameter_set()?.to_vec(),
         sync: stbl.stss.as_ref().map(|s| s.entries.clone()).unwrap_or_default(),
         times,
         duration: t.duration().as_secs_f64(),
         size: (u32::from(t.width()), u32::from(t.height())),
+        turns: turns([m.a, m.b, m.c, m.d]),
         mp4,
     })
 }
@@ -726,14 +749,25 @@ pub fn ui(ui: &mut Ui, c: &crate::theme::Palette, p: &mut Player, actual: bool) 
     let mut clicked = false;
     if let Some(tex) = &p.texture {
         let size = tex.resolution_vec2();
+        let size = if facts.turns % 2 == 1 { size.yx() } else { size };
         let shown = if actual { size } else { size * (room.x / size.x).min(room.y / size.y).min(1.0) };
         egui::ScrollArea::both().max_height(room.y).auto_shrink([false, false]).show(ui, |ui| {
             // Centred in the room while it fits, as the web's viewer centres a clip.
             ui.add_space(((room.y - shown.y) / 2.0).max(0.0));
             ui.horizontal(|ui| {
                 ui.add_space(((ui.available_width() - shown.x) / 2.0).max(0.0));
-                let r = ui.add(egui::Image::new((tex.id(), shown)).sense(egui::Sense::click()));
+                let (rect, r) = ui.allocate_exact_size(shown, egui::Sense::click());
                 clicked = r.clicked();
+                // Each corner shows the frame's corner that turns onto it.
+                let mut mesh = egui::Mesh::with_texture(tex.id());
+                let corners = |r: egui::Rect| [r.left_top(), r.right_top(), r.right_bottom(), r.left_bottom()];
+                let frame = corners(egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)));
+                for (i, pos) in corners(rect).into_iter().enumerate() {
+                    mesh.vertices.push(egui::epaint::Vertex { pos, uv: frame[(i + 4 - facts.turns) % 4], color: egui::Color32::WHITE });
+                }
+                mesh.add_triangle(0, 1, 2);
+                mesh.add_triangle(0, 2, 3);
+                ui.painter().add(mesh);
             });
         });
     } else if facts.size.is_some() {
