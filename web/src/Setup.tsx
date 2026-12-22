@@ -59,7 +59,7 @@ export function Setup({ userId, onCreated, onDone }: { userId?: string; onCreate
 
   const create = () => run(async () => {
     // Both fields stay editable after the first step's Continue compared them.
-    if (passphrase !== repeat) throw new Error("The passphrases don't match.");
+    if (passphrase !== repeat) throw new Error("The two passphrases differ.");
     const r = await post<LoginResponse>("/api/setup", { code: code.trim(), passphrase, saveCredentials: unlocked, name: name.trim() || "Lyrica", admin: { ...admin, login: admin.login.trim(), displayName: admin.displayName.trim() || admin.login.trim() } });
     setAgentName(name);
     onCreated(r);
@@ -69,7 +69,7 @@ export function Setup({ userId, onCreated, onDone }: { userId?: string; onCreate
   return (
     <Gate title={`Set up ${agentName()}`} wide>
       <div className="steps setup-steps">
-        <form className="step" aria-labelledby="s-code" onSubmit={(e) => { e.preventDefault(); if (passphrase !== repeat) return setMismatch("The passphrases don't match."); setMismatch(""); if (!done("code") && step === "code") setStep("name"); }}>
+        <form className="step" aria-labelledby="s-code" onSubmit={(e) => { e.preventDefault(); if (passphrase !== repeat) return setMismatch("The two passphrases differ."); setMismatch(""); if (!done("code") && step === "code") setStep("name"); }}>
           <h2 className="eyebrow" id="s-code">Code and passphrase</h2>
           <label className="field"><span>Code</span><input className="mono" value={code} autoFocus autoComplete="off" autoCapitalize="characters" disabled={!!userId} onChange={(e) => setCode(e.target.value)} /></label>
           <div className="row wrap">
