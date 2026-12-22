@@ -6,6 +6,7 @@
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { ROLES } from "./parts.ts";
+import type { StarterSampling } from "./library.ts";
 import { checkDefault, DEFAULT_KEYS, type Starter } from "./recipes.ts";
 import type { Template } from "./templates.ts";
 
@@ -130,11 +131,20 @@ export interface TextStarterFile {
   engine?: "maya";
   vision?: true;
   needsGiB: number;
+  /** Its publisher's sampling, for what a request leaves out. */
+  sampling?: StarterSampling;
   repo: string;
   revision: string;
   files: { path: string; size: number; sha256?: string }[];
   companions: Companion[];
 }
+
+const between = (min: number, max: number): Rule => [false, (v) => typeof v === "number" && v >= min && v <= max, `a number from ${min} to ${max}`];
+/** The ranges Lyrica's own Sampling tab takes (core/src/models/settings.ts). */
+const SAMPLING: Record<string, Rule> = {
+  temperature: between(0, 5), topP: between(0, 1), minP: between(0, 1), repeatPenalty: between(0, 5), presencePenalty: between(-2, 2),
+  topK: [false, (v) => Number.isInteger(v) && (v as number) >= 0 && (v as number) <= 1000, "a whole number from 0 to 1000"],
+};
 
 /**
  * The order lists show text starters in (newest and best first, then by kind): `order`, a JSON list of every file's id
@@ -166,12 +176,18 @@ export function loadTextStarterFiles(dir: string, companions: Companion[], order
       engine: [false, oneOf(["maya"]), "maya"],
       vision: [false, (v) => v === true, "true, for a model that sees images though no projector file says so"],
       needsGiB: [true, positive, "the GPU memory it wants loaded, in GiB"],
+      sampling: [false, (v) => typeof v === "object" && v !== null, "an object of sampling settings"],
       repo: [true, repo, "a Hugging Face repository, owner/name"],
       revision: [true, revision, "the commit to download, 40 hex digits"],
       files: [true, list(1), "a list of at least one file"],
       companions: [false, list(1), "a list of companion names from host/starters/companions/"],
     });
     variantPair(file, o);
+    if (o.sampling !== undefined) {
+      if (o.kind !== "chat") throw new StarterFileError(`${file}: only a chat starter takes "sampling".`);
+      const s = check(file, "sampling", o.sampling, { ...SAMPLING, thinkingOff: [false, (v) => typeof v === "object" && v !== null, "an object of sampling settings"] });
+      if (s.thinkingOff !== undefined) check(file, "sampling.thinkingOff", s.thinkingOff, SAMPLING);
+    }
     const files = (o.files as unknown[]).map((f, i) => check(file, `files[${i}]`, f, HUB_FILE) as unknown as TextStarterFile["files"][number]);
     const own = (o.companions as unknown[] | undefined ?? []).map((c) => {
       const found = companions.find((x) => x.id === c);

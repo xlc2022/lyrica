@@ -134,14 +134,19 @@ export interface TextModel {
   reasoningParser?: string;
   /** The sampling its publisher recommends, which its server uses when a request sets none: a GGUF's `general.sampling.*`, a folder's generation_config.json. */
   sampling?: Sampling;
-  /** Set where the GGUF names no sampling and the host knows its publisher's: written to llama.cpp's preset, whose own defaults differ. */
-  presetSampling?: Sampling;
+  /** Its starter's, when it came from one that names it, or its publisher's where the host knows it and the GGUF names none: the host gives a request each value it leaves out (runtime.ts, withSampling). */
+  starterSampling?: StarterSampling;
 }
 
-export interface Sampling { temperature?: number; topP?: number; topK?: number; minP?: number; repeatPenalty?: number }
+export interface Sampling { temperature?: number; topP?: number; topK?: number; minP?: number; repeatPenalty?: number; presencePenalty?: number }
+/** A text starter's published sampling (host/starters/text/): `thinkingOff` in its place for a request that turns thinking off. */
+export interface StarterSampling extends Sampling { thinkingOff?: Sampling }
+
+/** The settings a model's own files can name: neither format has a presence penalty. */
+type FileSampling = Exclude<keyof Sampling, "presencePenalty">;
 
 /** Only the numbers present, under Lyrica's names; undefined when there are none. */
-function sampling(read: (key: keyof Sampling) => unknown): Sampling | undefined {
+function sampling(read: (key: FileSampling) => unknown): Sampling | undefined {
   const out: Sampling = {};
   for (const k of ["temperature", "topP", "topK", "minP", "repeatPenalty"] as const) {
     const v = read(k);
@@ -152,11 +157,12 @@ function sampling(read: (key: keyof Sampling) => unknown): Sampling | undefined 
 }
 /**
  * mistralai/NemoChonk-Flash-422B-A24B-Preview's card, "Recommended sampling": temperature 1.0, top_p 1.0, min_p 0.005
- * (Nano's says the same). It names no top_k, so it is off (0) in place of llama.cpp's 40.
+ * (Nano's says the same). It names no top_k, so it is off (0) in place of llama.cpp's 40. For quants of it that are no
+ * starter's download; the starter has the same in its file.
  */
-const MISTRAL_5_SAMPLING: Sampling = { temperature: 1, topP: 1, topK: 0, minP: 0.005 };
-const GGUF_SAMPLING: Record<keyof Sampling, string> = { temperature: "temp", topP: "top_p", topK: "top_k", minP: "min_p", repeatPenalty: "penalty_repeat" };
-const CONFIG_SAMPLING: Record<keyof Sampling, string> = { temperature: "temperature", topP: "top_p", topK: "top_k", minP: "min_p", repeatPenalty: "repetition_penalty" };
+const MISTRAL_5_SAMPLING: StarterSampling = { temperature: 1, topP: 1, topK: 0, minP: 0.005 };
+const GGUF_SAMPLING: Record<FileSampling, string> = { temperature: "temp", topP: "top_p", topK: "top_k", minP: "min_p", repeatPenalty: "penalty_repeat" };
+const CONFIG_SAMPLING: Record<FileSampling, string> = { temperature: "temperature", topP: "top_p", topK: "top_k", minP: "min_p", repeatPenalty: "repetition_penalty" };
 
 const SHARD = /-(\d{5})-of-(\d{5})\.gguf$/;
 
@@ -357,8 +363,10 @@ function ggufModel(root: string, path: string, siblings: string[], adapters?: Ad
   const mayaQuant = meta["maya.recipe"] !== undefined || (arch === "nemochonk" && meta["general.quantized_by"] === "Maya");
   const context = meta[`${arch}.context_length`];
   const inFile = plain ? undefined : sampling((k) => meta[`general.sampling.${GGUF_SAMPLING[k]}`]);
-  const presetSampling = !plain && !inFile && arch === "nemochonk" ? MISTRAL_5_SAMPLING : undefined;
-  const recommended = inFile ?? presetSampling;
+  const mistral = !plain && !inFile && arch === "nemochonk" ? MISTRAL_5_SAMPLING : undefined;
+  const recommended = inFile ?? mistral;
+  // Maya sets its own quants' sampling (supervisor.py), so their requests go as sent.
+  const starterSampling = mayaQuant ? undefined : mistral;
   return {
     id: relative(root, path).split("\\").join("/"),
     kind: embedding ? "embedding" : rerank ? "rerank" : "chat",
@@ -399,7 +407,7 @@ function ggufModel(root: string, path: string, siblings: string[], adapters?: Ad
     ...(mmproj ? { mmprojSize: statSync(join(root, mmproj)).size } : {}),
     ...(mtp ? { mtpSize: statSync(join(root, mtp)).size } : {}),
     ...(recommended ? { sampling: recommended } : {}),
-    ...(presetSampling ? { presetSampling } : {}),
+    ...(starterSampling ? { starterSampling } : {}),
     ...(Number.isInteger(layers) && layers > 0 ? { layers, ...expertsOf(shards, layers) } : {}),
     remoteCode: false,
   };

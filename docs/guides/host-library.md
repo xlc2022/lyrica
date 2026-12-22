@@ -184,6 +184,10 @@ own settings. A second install of the starter does not change them.
   again when the file is there.
 - A copy of a model has no starter to which it can go back.
 
+A text model from a starter needs no reset. The host uses the sampling of
+the starter in its current release for each value that you did not set
+under **Sampling**.
+
 ## Copy a model to another host
 
 In Models, Image models, use **Copy to host…** at the bottom of the block

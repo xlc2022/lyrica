@@ -3,6 +3,7 @@
   "name": "RealVisXL V5.0",
   "family": "SDXL",
   "template": "sdxl",
+  "notes": "Settings: https://huggingface.co/SG161222/RealVisXL_V5.0/blob/ac93e0dda1f6d448cae19bbfab8c5e720a5e48bc/README.md: DPM++ 2M Karras with 50+ steps (30+ is its figure for DPM++ SDE Karras), and its negative prompt. The card gives no CFG.",
   "parts": [
     {
       "role": "checkpoint",
@@ -15,7 +16,7 @@
   ],
   "loras": [],
   "defaults": {
-    "steps": 30,
+    "steps": 50,
     "cfg": 5,
     "sampler": "dpmpp_2m",
     "scheduler": "karras",

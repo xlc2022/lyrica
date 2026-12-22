@@ -7,6 +7,7 @@
   "template": "krea2",
   "backend": "comfyui",
   "useFor": "quality",
+  "notes": "Settings: https://civitai.com/models/2831028: euler, simple, 8 steps, CFG 1, shift 1.15. The second pass is the host's own.",
   "parts": [
     {
       "role": "diffusion",
@@ -36,7 +37,7 @@
   ],
   "loras": [],
   "defaults": {
-    "steps": 12,
+    "steps": 8,
     "cfg": 1,
     "sampler": "euler",
     "scheduler": "simple",

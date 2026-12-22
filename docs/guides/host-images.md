@@ -128,7 +128,7 @@ different card.
   model. The host never unloads a pinned model or a busy model.
 - **Krea 2 Raw.** This is the undistilled model of Krea 2 at the same size.
   It shares the encoder and the VAE of Turbo, thus the download adds
-  approximately 13.1 GB to Turbo. It uses 52 steps at CFG 3.5, not 8. Thus
+  approximately 13.1 GB to Turbo. It uses 52 steps at CFG 4.5, not 8. Thus
   an image takes some times as long.
 - **Krea 2 Turbo Uncensored** (ComfyUI hosts). This starter follows a
   community workflow. It uses the diffusion model of Turbo with an
@@ -144,8 +144,9 @@ image again. An older image cannot load the RES4LYF node.
 of Krea 2 from Civitai. They share one 14.1 GB model file, the encoder of
 Turbo Uncensored and the VAE of Krea 2.
 
-- The quality starter needs approximately 100 seconds for a 1152×1536
-  image. The fast starter needs approximately 15 seconds.
+- The quality starter needs approximately 85 seconds for a 1152×1536
+  image (estimated from 100 seconds at its earlier 16 steps). The fast
+  starter needs approximately 15 seconds.
 - Install the two. Put the fast starter in the **Fast images** task list
   and the quality starter in **Quality images**. The agent makes fast
   images, unless it asks for quality.
@@ -165,7 +166,7 @@ Accounts). They run at CFG 1 with the steps of their makers:
 |---|---|---|---|---|---|
 | **Kroma v0.3.1 Turbo** (fine-tune by lodestones) | 13.5 GB W8A8 | 8, euler | Approximately 14 s | 30 s | ComfyUI hosts only. It draws people a small quantity older than you ask. |
 | **GonzaLomo Krea 2 v4** | 12.8 GB fp8 | 6, euler with the beta scheduler | Approximately 10 s | 35 s | |
-| **CyberRealistic Krea 2 v4** | 13.5 GB fp8 | 12, euler | Approximately 20 s | 46 s | The most photographic. |
+| **CyberRealistic Krea 2 v4** | 13.5 GB fp8 | 8, euler | Approximately 14 s (estimated) | 35 s (estimated) | The most photographic. |
 
 Their Civitai licences permit the sale of images. The licences of Kroma and
 CyberRealistic also permit commercial use of the model. The licence of
@@ -313,7 +314,8 @@ itself. Its licence permits no commercial use and asks for credit.
 
 - **RealVisXL V5.0** (one 6.9 GB SDXL checkpoint) is the starter to select
   for SDXL photos. With the same prompt, it looks much more like a
-  photograph than base SDXL. A 1 MP image takes approximately 10 seconds.
+  photograph than base SDXL. A 1 MP image takes approximately 17 seconds
+  (estimated from 10 seconds at its earlier 30 steps).
 - **Juggernaut XL v9** (7.1 GB) is the other photoreal SDXL starter. It is
   a small quantity glossier. Its makers tell you not to serve it behind a
   paid API without their licence.

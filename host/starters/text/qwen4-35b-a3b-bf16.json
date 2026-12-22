@@ -6,7 +6,15 @@
   "kind": "chat",
   "server": "llamacpp",
   "needsGiB": 71,
-  "notes": "Qwen 4 (Apache 2.0) on llama.cpp b12969 or later. Each quant's second part is the 20B n-gram table (11.5 GB), which llama.cpp reads from the file as needed and never puts on a GPU (Embedding table: Disk or RAM). Needs: the first part and the projector, and the cache. Q3 is for a 24 GB GPU, Q4 for 32 GB and up. BF16 is the unquantised weights in three parts, the third the n-gram table in BF16 (41 GB): about 72 GB on GPUs, for a 96 GB card.",
+  "sampling": {
+    "temperature": 1.0,
+    "topP": 0.95,
+    "topK": 20,
+    "minP": 0,
+    "presencePenalty": 0,
+    "thinkingOff": { "temperature": 0.7, "topP": 0.8, "topK": 20, "minP": 0, "presencePenalty": 1.5 }
+  },
+  "notes": "Qwen 4 (Apache 2.0) on llama.cpp b12969 or later. Each quant's second part is the 20B n-gram table (11.5 GB), which llama.cpp reads from the file as needed and never puts on a GPU (Embedding table: Disk or RAM). Needs: the first part and the projector, and the cache. Q3 is for a 24 GB GPU, Q4 for 32 GB and up. BF16 is the unquantised weights in three parts, the third the n-gram table in BF16 (41 GB): about 72 GB on GPUs, for a 96 GB card. Sampling: Qwen's card, https://huggingface.co/Qwen/Qwen4-35B-A3B/blob/c93e56b88723044caa5fb44d752795e41f7a0cc8/README.md, thinking and non-thinking modes.",
   "repo": "unsloth/Qwen4-35B-A3B-GGUF",
   "revision": "85a51187d937d87d799be9a10fa30732ee31432c",
   "files": [

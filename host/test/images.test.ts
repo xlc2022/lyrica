@@ -914,6 +914,19 @@ describe("recipes", () => {
     expect(Object.keys(krea).filter((k) => !k.startsWith("load_"))).toEqual(["pos", "neg", "latent", "shift", "sample", "decode", "save"]);
     expect(krea.shift).toEqual({ class_type: "ModelSamplingFlux", inputs: { model: ["load_model", 0], max_shift: 2, base_shift: 2, width: 1024, height: 1024 } });
     expect(krea.sample!.inputs.model).toEqual(["shift", 0]);
+    // Raw's shift follows the size, as Krea's sampling.py draws it: 0.5 at 256×256 to 1.15 at 1280×1280.
+    const raw = fill(TEMPLATES.get("krea2")!, [
+      { role: "diffusion", slot: null, file: "k.safetensors", added: false },
+      { role: "text_encoder", slot: "qwen3vl", file: "vl.safetensors", added: false },
+      { role: "vae", slot: null, file: "v.safetensors", added: false },
+    ], [], { ...STARTERS.find((s) => s.id === "krea2-raw")!.defaults, prompt: "x", negativePrompt: "", width: 1280, height: 1280, count: 1, seed: 1 });
+    expect(raw).not.toHaveProperty("shift");
+    expect(raw.sample!.inputs).toMatchObject({ model: ["shift_by_size", 0], cfg: 4.5 });
+    const line = raw.shift_by_size!.inputs as { max_shift: number; base_shift: number; width: number; height: number };
+    // ComfyUI's ModelSamplingFlux.
+    const slope = (line.max_shift - line.base_shift) / (4096 - 256);
+    expect((line.width * line.height / 256) * slope + line.base_shift - slope * 256).toBeCloseTo(1.15, 10);
+    expect(JSON.stringify(raw)).not.toContain("$");
     expect(TEMPLATES.get("krea2")!.defaults).toEqual({ shift: 1.15 });
     expect(krea.decode!.inputs.samples).toEqual(["sample", 0]);
 

@@ -15,6 +15,12 @@
     "engine": { "const": "maya", "description": "Served by Project Maya in llama.cpp's place; listed only where install.sh --maya added it." },
     "vision": { "const": true, "description": "It sees images though no projector file (mmproj) or Maya vision companion says so." },
     "needsGiB": { "type": "number", "exclusiveMinimum": 0, "description": "The GPU memory it wants loaded, in GiB." },
+    "sampling": {
+      "allOf": [{ "$ref": "#/$defs/sampling" }],
+      "properties": { "thinkingOff": { "$ref": "#/$defs/sampling", "unevaluatedProperties": false, "description": "The values in their place for a request that turns thinking off." } },
+      "unevaluatedProperties": false,
+      "description": "Chat only: the publisher's sampling. The host gives each value to a request that leaves it out."
+    },
     "notes": { "type": "string", "maxLength": 4000, "description": "Where its values come from, and anything a later editor should know." },
     "repo": { "type": "string", "pattern": "^[\\w.-]{1,96}/[\\w.-]{1,96}$", "description": "The Hugging Face repository, owner/name." },
     "revision": { "type": "string", "pattern": "^[0-9a-f]{40}$", "description": "The commit to download." },
@@ -22,6 +28,17 @@
     "companions": { "type": "array", "minItems": 1, "items": { "type": "string" }, "description": "Names of files in companions/ whose files it also downloads (Maya starters only)." }
   },
   "$defs": {
+    "sampling": {
+      "type": "object",
+      "properties": {
+        "temperature": { "type": "number", "minimum": 0, "maximum": 5 },
+        "topP": { "type": "number", "minimum": 0, "maximum": 1 },
+        "topK": { "type": "integer", "minimum": 0, "maximum": 1000, "description": "0 is off." },
+        "minP": { "type": "number", "minimum": 0, "maximum": 1, "description": "0 is off." },
+        "repeatPenalty": { "type": "number", "minimum": 0, "maximum": 5 },
+        "presencePenalty": { "type": "number", "minimum": -2, "maximum": 2 }
+      }
+    },
     "file": {
       "type": "object",
       "additionalProperties": false,

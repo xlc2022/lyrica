@@ -3,6 +3,7 @@
   "name": "Krea 2 Raw",
   "family": "Krea 2",
   "template": "krea2",
+  "notes": "Settings: github.com/krea-ai/krea-2, README.md: --steps 52 --cfg 3.5 for the Raw model. Its sampling.py adds guidance on top of the prompt's own prediction (cond + g * (cond - uncond)), so its 3.5 is ComfyUI's CFG 4.5. sampling.py also derives the shift from the size, 0.5 at 256x256 to 1.15 at 1280x1280: 0.90625 at 1024x1024. shift is that value and minShift the 256x256 one; the template draws the line between them.",
   "parts": [
     {
       "role": "diffusion",
@@ -33,10 +34,12 @@
   "loras": [],
   "defaults": {
     "steps": 52,
-    "cfg": 3.5,
+    "cfg": 4.5,
     "sampler": "euler",
     "scheduler": "simple",
     "width": 1024,
-    "height": 1024
+    "height": 1024,
+    "shift": 0.90625,
+    "minShift": 0.5
   }
 }

@@ -13,6 +13,7 @@ import { readRaw, Runtime, withoutResume } from "../src/runtime.ts";
 import { HostError } from "../src/http.ts";
 import { Scheduler } from "../src/scheduler.ts";
 import { StateFile } from "../src/state.ts";
+import { TEXT_STARTERS } from "../src/text-starters.ts";
 import { FakeBackend, FakeGpus, fakeLlamaRouter, textModel } from "./fakes.ts";
 import { call, lyrica, pair, startHost } from "./helpers.ts";
 
@@ -147,6 +148,9 @@ it("gives Maya's own Mistral 5 Nano files to Maya with vision, MTP and the refus
   const [nano, other] = scanTextModels(dir).map((m) => host.withEngine(m));
   expect(nano).toMatchObject({ engine: "maya", builtInMtp: true, capabilities: { vision: true, ablate: true } });
   expect(other!.engine).toBeUndefined();
+  // Neither file names its sampling. Maya sets its own; llama.cpp's gets Mistral's in each request.
+  expect(nano!.starterSampling).toBeUndefined();
+  expect(other!.starterSampling).toEqual({ temperature: 1, topP: 1, topK: 0, minP: 0.005 });
 });
 
 describe("the models folder", () => {
@@ -198,8 +202,7 @@ describe("the models folder", () => {
 });
 
 describe("routing /v1 to the model servers", () => {
-  async function stack(logger?: Logger) {
-    const models = modelsFolder();
+  async function stack(logger?: Logger, models = modelsFolder()) {
     const serving = mkdtempSync(join(tmpdir(), "lyrica-serving-"));
     const router = await fakeLlamaRouter("loaded", { serving });
     open.push({ close: () => router.server.close() });
@@ -315,6 +318,35 @@ describe("routing /v1 to the model servers", () => {
     // Qwen3's switch template keeps the request as sent.
     await call({ port: s.tls, path: "/v1/chat/completions", identity: s.me, pinned, body: { model: id, reasoning_effort: "high", messages: [{ role: "user", content: "x" }] } });
     expect(s.router.chats.at(-1)).toMatchObject({ reasoning_effort: "high" });
+  });
+
+  it("gives a starter's model its publisher's sampling for what a request leaves out, by whether it thinks", async () => {
+    const dir = modelsFolder();
+    const starter = TEXT_STARTERS.find((x) => x.id === "qwen3.5-9b")!;
+    mkdirSync(join(dir, `lyrica/huggingface/${starter.repo}`), { recursive: true });
+    // As its real file: no general.sampling keys, and a thinking switch.
+    writeFileSync(join(dir, starter.model), ggufBytes({
+      "general.architecture": "qwen3", "qwen3.context_length": 40960, "tokenizer.ggml.model": "gpt2",
+      "tokenizer.chat_template": "{% if tools %}{% endif %}{%- if enable_thinking is defined and enable_thinking is true %}<think>{% endif %}",
+    }));
+    const s = await stack(undefined, dir);
+    const pinned = await paired(s);
+    const send = async (model: string, body: object) => {
+      await call({ port: s.tls, path: "/v1/chat/completions", identity: s.me, pinned, body: { model, messages: [{ role: "user", content: "x" }], ...body } });
+      const { temperature, top_p, top_k, min_p, presence_penalty } = s.router.chats.at(-1) as Record<string, number>;
+      return [temperature, top_p, top_k, min_p, presence_penalty];
+    };
+    // Qwen's card: thinking (llama.cpp's default without the switch), then non-thinking.
+    expect(await send(starter.model, {})).toEqual([1, 0.95, 20, 0, 1.5]);
+    expect(await send(starter.model, { chat_template_kwargs: { enable_thinking: true } })).toEqual([1, 0.95, 20, 0, 1.5]);
+    expect(await send(starter.model, { chat_template_kwargs: { enable_thinking: false } })).toEqual([0.7, 0.8, 20, 0, 1.5]);
+    expect(await send(starter.model, { reasoning_effort: "none" })).toEqual([0.7, 0.8, 20, 0, 1.5]);
+    // A value the request sets stays.
+    expect(await send(starter.model, { temperature: 0.2, presence_penalty: 0 })).toEqual([0.2, 0.95, 20, 0, 0]);
+    // Any other model's request goes as sent.
+    expect(await send("lyrica/huggingface/Qwen/Qwen3-8B-GGUF/Qwen3-8B-Q4_K_M.gguf", {})).toEqual([undefined, undefined, undefined, undefined, undefined]);
+    const listed = await call({ port: s.tls, path: "/host/v1/models", identity: s.me, pinned });
+    expect(listed.body.models.find((m: { id: string }) => m.id === starter.model).sampling).toEqual({ temperature: 1, topP: 0.95, topK: 20, minP: 0, presencePenalty: 1.5 });
   });
 
   it("writes no prompt text to its real output or anywhere on disk, on success and on errors", async () => {
