@@ -170,7 +170,8 @@ export class Wakeups {
         // One the agent set before resolving the thread goes with it, rather than reopening finished work; CI and review wakes still reopen it.
         if (w && !w.source && this.o.children.resolved(userId, d.pool, d.thread)) { view.own.removeWakeups(d.thread, d.id); w = undefined; dropped = true; }
         // The agent's own wake-ups and routines share one cap; CI and review wakes have their own, so a busy pull request can't use the agent's up or wait on it.
-        if (w && view.own.wakeupsFired(d.thread, new Date(now.getTime() - DAY_MS).toISOString(), w.source).length >= (w.source ? FORGE_WAKES_PER_DAY : WAKEUP_LIMITS.perDay)) return;
+        // A plan's reset waits on neither: the notice promised its time.
+        if (w && !d.planLimit && view.own.wakeupsFired(d.thread, new Date(now.getTime() - DAY_MS).toISOString(), w.source).length >= (w.source ? FORGE_WAKES_PER_DAY : WAKEUP_LIMITS.perDay)) return;
         if (w) view.own.fireWakeup(d.id, now.toISOString());
       } finally {
         view.close();

@@ -1008,7 +1008,8 @@ the mark `[Routine, <schedule in words>]` and its note.
 
 **The daily ledger.** Wake-ups and routines share the daily ledger, which
 holds no text. At 24 fires for each source thread in a rolling day, a
-routine moves on and a wake-up waits.
+routine moves on and a wake-up waits. The resume after a plan limit does
+not wait.
 
 Last-run tracking is in memory and is cleared on Lock or restart. This
 extends the existing tool, and serves principles 1 and 8.

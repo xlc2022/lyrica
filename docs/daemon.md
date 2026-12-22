@@ -508,7 +508,8 @@ Each active thread is one Pi session from `openThreadSession`, with
   for the calling thread, in its pool, so it is as encrypted as the thread
   and survives a restart; a thread has at most 3 waiting, and wake-ups
   and routines share a cap of 24 fires per thread in a rolling day. At the
-  cap, pending wake-ups wait and new ones are refused. CI and review wakes
+  cap, pending wake-ups wait and new ones are refused; the resume after a
+  plan's usage limit fires anyway. CI and review wakes
   (`source` `forge`) have their own cap, `FORGE_WAKES_PER_DAY` (48), and
   agent cancellation leaves them. At unlock `lyricad`
   loads the due times (never the notes) into
