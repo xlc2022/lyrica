@@ -94,13 +94,13 @@ in {
       default = (import pkgs.path {
         inherit (pkgs.stdenv.hostPlatform) system;
         config.allowUnfreePredicate = p: lib.getName p == "claude-code";
-      }).claude-code;
-      defaultText = lib.literalExpression "pkgs.claude-code";
+      }).callPackage ./claude-code.nix { };
+      defaultText = lib.literalMD "the Claude Code of the Agent SDK in Lyrica's package-lock.json";
       description = ''
         The Claude Code lyricad runs for a user's Claude plan (docs/models.md,
         "Claude on the user's plan"), in that user's own folders: the Agent
-        SDK's bundled copy is linked for other Linux systems, so NixOS uses
-        this one (LYRICA_CLAUDE_CODE). Never in a sandbox.
+        SDK's bundled copy, linked for NixOS (LYRICA_CLAUDE_CODE). A
+        replacement should be no older than that copy. Never in a sandbox.
       '';
     };
 

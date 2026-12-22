@@ -8,7 +8,7 @@ sketches; names may move, but the boundaries may not.
 ## Stack and layout
 
 - TypeScript (ESM) on Node 24 LTS, 24.15 or later (22.22.2 or later on 22 still runs it), using npm workspaces.
-- Pi pinned exactly: `@earendil-works/pi-coding-agent@1.10.0` (with `pi-ai` and `pi-mcp` at the same version).
+- Pi pinned exactly: `@earendil-works/pi-coding-agent@1.11.0` (with `pi-ai` and `pi-mcp` at the same version).
 - SQLCipher through `better-sqlite3-multiple-ciphers`. Argon2id through
   `@node-rs/argon2`.
 - Tests with `vitest`. Type checks with `tsc --noEmit`.
@@ -536,7 +536,7 @@ class Models {                                              // new Models(keyrin
   // The `image.upscale` task's list; only a host recipe that lists `upscale_video` (Offering.upscalesClips) answers ("it doesn't
   // upscale clips"). POST /host/v1/videos/upscale with explicit fields only; two hours at most (VIDEO_TIMEOUT_MS).
   firstVideoModel(ctx): { name; longestSeconds?; extend; sound } | undefined   // the Videos list's first usable model, for the image tool's duration and prompt; no call
-  hasVideoModel(ctx): boolean   // the Videos list holds a model that can make a clip, its host away or not: the image tool offers its clip actions by it (imageReach); no call
+  hasVideoModel(ctx): boolean   // the Videos list holds a model that can make a clip of any kind (from a prompt, a first frame, a driving clip or a clip to edit), its host away or not: the image tool offers its clip actions by it (imageReach); no call
   loraModels(ctx, "image.fast" | "image.create" | "image.edit" | "video", asks: LoraAsk[]): { ids; names }   // local models taking every LoRA asked, list order first, for `first`; names: every LoRA they take (loraName); no call
   readImage(ctx, request: { image: ImageInput; as: "comic" | "picture" }, { signal?, beforeSend?, first? }?): Promise<{ scan: string; lines: ReadLine[]; resolution }>
   letterImage(ctx, request: { offeringId; scan; lines: LetterLine[] }, { signal?, beforeSend? }?): Promise<{ image: GeneratedImage; lettered: Lettered[]; resolution }>
@@ -1568,7 +1568,7 @@ interface ContextMeter { report(): ContextInfo | undefined; contextLines(): stri
   - It edits `event.systemPromptOptions`. The persona core goes in
     `customPrompt`. WAKE, the page index, the thread's pinned messages, and
     "who you're talking with" go in `sections`.
-  - In Pi 1.10.0, setting `customPrompt` also drops Pi's default tool list and
+  - In Pi 1.11.0, setting `customPrompt` also drops Pi's default tool list and
     rules. The extension therefore rebuilds them from each tool's own snippets
     and guidelines (`toolGuidance`) into a `tools` section. Any tool
     registered with a snippet and guidelines appears there automatically.
@@ -2310,7 +2310,7 @@ interface ContextMeter { report(): ContextInfo | undefined; contextLines(): stri
   most one second and rewrites the turn's call record. Each successful
   assistant message calls `reportUp` for its provider.
 - `modelRuntimeFor` wraps `ModelRuntime.prepareRequest`, an internal of Pi
-  1.10.0 (as are `defaultBuiltins`, `builtins` and `rebuildProviders`, used to
+  1.11.0 (as are `defaultBuiltins`, `builtins` and `rebuildProviders`, used to
   empty the catalog); re-check them when Pi is upgraded. The wrapper gives a
   host provider its `fetchFor` fetch, and for every offering adds an
   `onPayload` that merges `payloadFields(offeringSettings(…).values, …)` into

@@ -242,7 +242,7 @@ sent to a host whose key changed.
 - `modelRuntimeFor` gives the Pi provider of each host this fetch. Thus
   chat, tools and streaming go through the `/v1` of the host.
 - To do so, it wraps the `prepareRequest` of the runtime. This is an
-  internal of the `ModelRuntime` of Pi, checked against Pi 1.10.0. Check it
+  internal of the `ModelRuntime` of Pi, checked against Pi 1.11.0. Check it
   again when Pi is upgraded.
 - The same wrapper adds the saved settings of each offering.
 
@@ -1443,7 +1443,8 @@ for the text of actions that it cannot use.
 
 - The clip actions (`video`, `animate`, `motion`, `edit_video`, `extend`,
   `upscale_video`) and the `video` and `duration` fields: only when the
-  Videos list has a model that can make a clip (`hasVideoModel`). A host
+  Videos list has a model that can make a clip of any kind, such as one that
+  only animates an image or edits a clip (`hasVideoModel`). A host
   that is away for a time does not change this.
 - `read` and `translate`, and the `as` and `lines` fields: only when the
   Image translation list has a model.
@@ -2423,7 +2424,7 @@ The code is in `extension/src/claude-plan/`, a fork of
 #### Claude Code only answers
 
 Each request runs Claude Code through the Agent SDK
-(`@anthropic-ai/claude-agent-sdk` 0.3.353, pinned with the Claude Code that
+(`@anthropic-ai/claude-agent-sdk` 0.3.354, pinned with the Claude Code that
 it bundles). Claude Code runs with:
 
 - none of its own tools (`tools: []`)
@@ -2507,9 +2508,11 @@ Sign-in (`POST …/plans/sign-in` with `plan: "claude"`) runs
   its chain, never gets it (`isRestricted`), as with each cloud endpoint.
 - **The program.** The program is the Claude Code that the Agent SDK
   bundles, from the `node_modules` of lyricad, unless `LYRICA_CLAUDE_CODE`
-  names a different one. The NixOS module sets it to `claudeCodePackage`
-  (the `claude-code` of nixpkgs), because the bundled copy is linked for
-  other Linux systems. The module omits the bundled copy from its package.
+  names a different one. The NixOS module sets it to `claudeCodePackage`,
+  because the bundled copy is linked for other Linux systems. By default
+  that is the same copy, linked for NixOS (`nix/claude-code.nix`, which
+  reads its version from `package-lock.json`). Thus an update of the Agent
+  SDK updates Claude Code on each system. The module omits the bundled copy from its package.
   The sandboxes have no `claude`.
 - **Models.** The models are the Claude models that the catalogue of Pi
   lists for Anthropic (`claudePlanModels`). A delegate step that names

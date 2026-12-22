@@ -2,7 +2,7 @@
 //! shape (extension/src/repair.ts; docs/workspace.md, "Tool-call repair"):
 //! a call written into the reply's text (Qwen's XML or Hermes' JSON) that
 //! its server didn't parse, a tool named as another harness names it, and
-//! an object or array sent as a JSON string.
+//! an object, array, number or boolean sent as a string.
 
 use serde_json::{Map, Value};
 
@@ -103,19 +103,29 @@ fn read_call(body: &str) -> Option<(String, Value)> {
     Some((j["name"].as_str()?.to_string(), j.get("arguments").filter(|a| a.is_object())?.clone()))
 }
 
-/// `args` with each string whose schema property wants an object or an
-/// array parsed, when it parses to that.
+/// `args` with each string whose schema property wants an object, an
+/// array, a number or a boolean parsed, when it parses to that. A call
+/// written as text in Qwen's XML has only strings.
 pub fn parsed_arguments(mut args: Value, parameters: &Value) -> Value {
     let Some(obj) = args.as_object_mut() else { return args };
     for (k, v) in obj.iter_mut() {
         let Some(s) = v.as_str() else { continue };
         let want = parameters["properties"][k]["type"].as_str();
-        if !matches!(want, Some("object" | "array")) {
-            continue;
-        }
-        if let Ok(p) = serde_json::from_str::<Value>(s)
-            && ((want == Some("array") && p.is_array()) || (want == Some("object") && p.is_object()))
-        {
+        let fits = |p: &Value| match want {
+            Some("array") => p.is_array(),
+            Some("object") => p.is_object(),
+            Some("integer") => p.is_i64() || p.is_u64(),
+            Some("number") => p.is_number(),
+            Some("boolean") => p.is_boolean(),
+            _ => false,
+        };
+        // Python's True and False too, as small models write them.
+        let s = match (want, s) {
+            (Some("boolean"), "True") => "true",
+            (Some("boolean"), "False") => "false",
+            _ => s,
+        };
+        if let Some(p) = serde_json::from_str::<Value>(s).ok().filter(fits) {
             *v = p;
         }
     }
@@ -158,5 +168,13 @@ mod tests {
         let schema = json!({ "properties": { "lines": { "type": "array" }, "path": { "type": "string" } } });
         let fixed = parsed_arguments(json!({ "lines": "[{\"line\": 1}]", "path": "[1]" }), &schema);
         assert_eq!(fixed, json!({ "lines": [{ "line": 1 }], "path": "[1]" }));
+        // A call written as text has only strings: its numbers and booleans count too.
+        let (calls, _) = text_calls(
+            "<tool_call><function=read><parameter=path>10</parameter><parameter=from>200</parameter><parameter=to>x</parameter><parameter=whole>True</parameter></function></tool_call>",
+            "",
+        )
+        .unwrap();
+        let schema = json!({ "properties": { "path": { "type": "string" }, "from": { "type": "integer" }, "to": { "type": "integer" }, "whole": { "type": "boolean" } } });
+        assert_eq!(parsed_arguments(calls[0].1.clone(), &schema), json!({ "path": "10", "from": 200, "to": "x", "whole": true }));
     }
 }

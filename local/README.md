@@ -116,7 +116,8 @@ dashboard shows (host/PAIRING.md), then **Models** picks a model per task.
   `/tmp/work` holding a copy of the files the command works on, Landlock
   again (write only to `/tmp`), 120 s and 64 KiB of output at most.
   When the command ends, anything it left running is killed. Changed and new files
-  (at most 10,000 files and 256 MiB total)
+  (at most 10,000 files and 256 MiB total; files the command left as they
+  were don't count)
   come back into the store; nothing else does. **Run approval** (Ask or
   Allow) decides whether each command waits for a click.
 - **Dropped files**: files dropped on the window from inside the folder
@@ -220,7 +221,8 @@ internal error shows "The viewer stopped on an internal error. Close the file an
 open it again." in place
 of the file. Pictures drawn inside Markdown and HTML are kept for redraw
 up to 256 MiB of estimated decoded CPU+VRAM memory (at most 64 pictures),
-the least recently drawn going first.
+the least recently drawn going first. The pictures on screen always stay,
+even past that.
 
 ## Keeping it in step
 

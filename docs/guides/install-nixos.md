@@ -143,7 +143,7 @@ with a current flake input. `check-host.sh` does not do this check.
 | `ebayMcp` | off | The eBay MCP server in the sandbox tools. You add it in Settings, MCP servers as the command `ebay-mcp-server` ([ebay-mcp.md](ebay-mcp.md)). |
 | `caddyPackage` | | The Caddy package. |
 | `sandboxPackages` | | The tools that sandboxed commands can use. |
-| `claudeCodePackage` | nixpkgs `claude-code` | The Claude Code package for the Claude plan. |
+| `claudeCodePackage` | Included with Lyrica | The Claude Code package for the Claude plan. |
 | `localClient.enable` | off | Install the program loader and libraries for [Lyrica Local](local-client.md#on-nixos). |
 
 - **`sandboxPackages`.** The module builds a single tools directory
@@ -157,8 +157,10 @@ with a current flake input. `check-host.sh` does not do this check.
   rustfmt, clippy), CMake and pkg-config. Add packages to the list for more
   tools. Codex is the version in nixpkgs, not the version that install.sh pins.
 - **`claudeCodePackage`.** The module gives this package to `lyricad`
-  through `LYRICA_CLAUDE_CODE`. The package is unfree, but the module
-  allows it explicitly. A system-wide `allowUnfree` setting is unnecessary.
+  through `LYRICA_CLAUDE_CODE`. The default is the version that comes with
+  Lyrica, so an update of Lyrica also updates Claude Code. If you set a
+  different package, use the same version or a later one. The package is
+  unfree, but the module allows it explicitly. A system-wide `allowUnfree` setting is unnecessary.
 - **User namespaces.** The module refuses to build while
   `security.allowUserNamespaces` is off. It is on by default.
 
