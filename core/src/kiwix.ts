@@ -43,7 +43,7 @@ export interface KiwixBook {
   language: string;
   /** The dump's date, YYYY-MM-DD. */
   date: string;
-  /** The wikipedia.org subdomain this is a copy of (from a name wikipedia_<lang>_…), or "". */
+  /** The wikipedia.org subdomain this is a copy of (from a name wikipedia_<lang>_…; Simple English is wikipedia_en_simple_…), or "". */
   wiki: string;
 }
 
@@ -76,7 +76,7 @@ export async function kiwixBooks(address: string, signal?: AbortSignal, f: typeo
     const name = textOf(entry, "name");
     books.push({
       id, name, title: textOf(entry, "title"), language: textOf(entry, "language"), date: textOf(entry, "updated").slice(0, 10),
-      wiki: /^wikipedia_([a-z-]+)_/.exec(name)?.[1] ?? "",
+      wiki: name.startsWith("wikipedia_en_simple_") ? "simple" : /^wikipedia_([a-z-]+)_/.exec(name)?.[1] ?? "",
     });
   }
   if (!books.length) throw new Error("kiwix-serve has no books: is a ZIM file in its folder?");

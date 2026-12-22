@@ -1931,7 +1931,8 @@ interface ContextMeter { report(): ContextInfo | undefined; contextLines(): stri
     user asks for the live site; `web_search` online without a SearXNG
     address is an error. A hit of a book named
     `wikipedia_<lang>_…` is the page `https://<lang>.wikipedia.org/wiki/<path>`
-    (the ZIM path without its `A/` and `.html`); any other book's hit is
+    (the ZIM path without its `A/` and `.html`), and of one named
+    `wikipedia_en_simple_…` a page of `simple.wikipedia.org`; any other book's hit is
     its `<kiwix>/content/<book>/<path>`. Either side failing is said after
     the other's results; both failing is the error. The books come from
     `GET <kiwix>/catalog/v2/entries` (`kiwixBooks`: id from the
