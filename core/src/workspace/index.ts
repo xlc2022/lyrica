@@ -15,7 +15,7 @@ import { tailnetName } from "../models/tailnet.ts";
 import type { Pool } from "../types/index.ts";
 import type { Users } from "../users.ts";
 import { FileChanges, type NewChange } from "./changes.ts";
-import { cleanUploadName, PANEL_DIR, ThreadFiles, type FileEntry, type FolderCounts } from "./files.ts";
+import { cleanUploadName, freeName, PANEL_DIR, saveStdin, ThreadFiles, type FileEntry, type FolderCounts } from "./files.ts";
 import { isMounted, isTmpfs, mountGocryptfs, unmountGocryptfs } from "./home.ts";
 import { maskSecrets, type ExecutionTarget } from "./ops.ts";
 import { Browser, browseArgv, type BrowserProcess } from "../browse.ts";
@@ -2451,9 +2451,7 @@ export class Workspace {
     // noclobber, or a hard link, makes taking the name atomic: a file that appears meanwhile is never overwritten.
     const incoming = Buffer.isBuffer(from) ? undefined : `.lyrica-incoming-${randomBytes(6).toString("hex")}`;
     if (incoming) renameSync((from as { move: string }).move, join(base, incoming));
-    const take = incoming ? 'ln -- "$4" "$3/$n"' : '(set -C; cat > "$3/$n")';
-    const script = `mkdir -p "$3" && n="$1$2" && i=2 && until ${take} 2>/dev/null; do ` +
-      '[ "$i" -gt 999 ] && exit 1; n="$1-$i$2"; i=$((i+1)); done && printf %s "$n"' + (incoming ? ' && rm -f -- "$4"' : "");
+    const script = `mkdir -p "$3" && ${incoming ? `${freeName('ln -- "$4" "$3/$n"', "$3/$n")} && rm -f -- "$4"` : saveStdin("$3/$n")}`;
     const box = new Sandbox({ workdir: base, grants: [], network: { internet: false, services: false, hosts: [] }, ...this.cg(t), bwrap: this.opts.bwrap });
     let r;
     try {

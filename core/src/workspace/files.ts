@@ -182,6 +182,16 @@ function tarNumber(field: Buffer): number {
   return parseInt(field.toString("ascii").replace(/\0.*$/s, "").trim() || "0", 8);
 }
 
+/**
+ * Shell that takes a free name with `take` ("$1$2", then "$1-2$2" and on) and prints it. `at` is the name's path, by `$n`.
+ * Only a name that is there counts as taken: any other failure (a full disk) ends it, with its own error.
+ */
+export const freeName = (take: string, at: string) => 'n="$1$2" && i=2 && until ' + `{ ${take}; } 2>/dev/null; do [ -e "${at}" ] || [ -L "${at}" ] || { ${take}; exit 1; }; ` +
+  '[ "$i" -gt 999 ] && exit 1; n="$1-$i$2"; i=$((i+1)); done && printf %s "$n"';
+
+/** Shell that saves stdin under a free name (freeName), which noclobber takes atomically before it is filled; a file that can't be filled goes again. */
+export const saveStdin = (at: string) => `${freeName(`(set -C; : > "${at}")`, at)} && { cat > "${at}" || { rm -f -- "${at}"; exit 1; }; }`;
+
 /** The panel's operations for one thread, each a fresh sandbox run. */
 export class ThreadFiles {
   /**
@@ -380,14 +390,16 @@ export class ThreadFiles {
     }
     if (!cache || !IMAGE_EXTENSIONS.includes(ext)) return undefined;
     const jpeg = ext === "jpg" || ext === "jpeg";
+    const kept = jpeg ? "jpg" : "png";
     const coder = jpeg ? "jpeg" : ext;
     // ImageMagick 7 answers to `magick`; 6, Debian's, to `convert`. The limits bound a decompression bomb.
+    // Made under a name of its own beside the copy (which pruneThumbs reads as the same image's), then moved into place whole.
     const script = 'src=$1; c=$2; test -f "$src" || { rm -f -- "$c"; echo "$src is not a file" >&2; exit 1; }; ' +
       'if command -v magick >/dev/null; then im=magick; elif command -v convert >/dev/null; then im=convert; else exit 3; fi; ' +
-      'if [ ! "$c" -nt "$src" ]; then mkdir -p -- "$(dirname -- "$c")" && ' +
+      'if [ ! "$c" -nt "$src" ]; then mkdir -p -- "$(dirname -- "$c")" && n=$(mktemp -- "${c%.*}.XXXXXX") || exit 1; ' +
       '"$im" -limit memory 256MiB -limit map 512MiB -limit area 64MP -limit disk 1GiB -limit width 16KP -limit height 16KP ' +
-      '"$3:$src[0]" -auto-orient -thumbnail "$4" -strip "$c" || { rm -f -- "$c"; exit 1; }; fi; cat -- "$c"';
-    const r = await this.box.run(["sh", "-c", script, "sh", p, `${cache}${jpeg ? ".jpg" : ".png"}`, coder, `${THUMB_BOX}x${THUMB_BOX}>`], { timeoutMs: THUMB_TIMEOUT_MS });
+      '"$3:$src[0]" -auto-orient -thumbnail "$4" -strip "$5:-" > "$n" && mv -f -- "$n" "$c" || { rm -f -- "$n" "$c"; exit 1; }; fi; cat -- "$c"';
+    const r = await this.box.run(["sh", "-c", script, "sh", p, `${cache}.${kept}`, coder, `${THUMB_BOX}x${THUMB_BOX}>`, kept], { timeoutMs: THUMB_TIMEOUT_MS });
     if (r.code === 3) return undefined;
     if (r.code !== 0) throw new Error(r.stderr.toString().trim() || (r.signal ? "the thumbnail took too long" : "could not make the thumbnail"));
     return { bytes: r.stdout, type: jpeg ? "image/jpeg" : "image/png" };
@@ -496,11 +508,13 @@ export class ThreadFiles {
 
   /**
    * Deletes the thumbnails whose image is no longer in the thread's folder (the agent deleted or moved it with a command,
-   * which the panel never sees), and folders left empty for over a minute (a newer one may be a thumbnail being made).
+   * which the panel never sees), and what was left of a thumbnail cut short and folders left empty, both once over a
+   * minute old (a newer one may be a thumbnail being made).
    */
   async pruneThumbs(): Promise<void> {
     const script = 't=$1/$2/thumbs; [ -d "$t" ] || exit 0; ' +
       'find "$t" -type f -exec sh -c \'w=$1; t=$2; shift 2; for c; do s=$w/${c#"$t"/}; s=${s%.*}; [ -f "$s" ] || rm -f -- "$c"; done\' sh "$1" "$t" {} + && ' +
+      'find "$t" -type f ! -name "*.png" ! -name "*.jpg" ! -name "*.seconds" -mmin +1 -delete && ' +
       'find "$t" -mindepth 1 -type d -empty -mmin +1 -delete';
     await this.file(["sh", "-c", script, "sh", this.workdir, PANEL_DIR]);
   }
@@ -519,9 +533,7 @@ export class ThreadFiles {
     const clean = cleanUploadName(name);
     const dot = clean.lastIndexOf(".");
     const [stem, ext] = dot > 0 ? [clean.slice(0, dot), clean.slice(dot)] : [clean, ""];
-    const script = 'cd "$1" && n="$2$3" && i=2 && until (set -C; cat > "$n") 2>/dev/null; do ' +
-      '[ "$i" -gt 999 ] && exit 1; n="$2-$i$3"; i=$((i+1)); done && printf %s "$n"';
-    const out = await this.file(["sh", "-c", script, "sh", d, stem, ext], bytes);
+    const out = await this.file(["sh", "-c", `cd "$3" && ${saveStdin("$n")}`, "sh", stem, ext, d], bytes);
     const path = posix.join(d, out.toString());
     this.note("added", [path]);
     this.origins.added?.([path]);
