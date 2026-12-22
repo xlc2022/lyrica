@@ -662,7 +662,7 @@ function Sidebar({ ctx, users, route, trail, threads, error, checkedAt, onAuthCh
     if (!(here && ask(JUMP_EVENT, req))) keep(JUMP_KEY, req);
     onClose();
   };
-  const [moreRun, , moreError] = useAction();
+  const [moreRun, moreBusy, moreError] = useAction();
   // Pinned threads sit at the top, whatever the sort; the projects filter is the Sort menu's third part.
   const projects = me.display.projects;
   const shown = useMemo(() => {
@@ -793,7 +793,7 @@ function Sidebar({ ctx, users, route, trail, threads, error, checkedAt, onAuthCh
       <ul className="threads" aria-label="Threads" data-drop={dropAt === "" ? "none" : undefined} {...listMenu.handlers} {...dropHandlers}>
         {hits ? (
           <SearchGroups hits={hits.hits} titled={titled} threads={threads} userId={user.id} current={current} menu={menu.handlers} onOpen={openHit}
-            more={hits.more ? () => void moreRun(search.more) : undefined} />
+            more={hits.more ? () => { if (!moreBusy) void moreRun(search.more); } : undefined} />
         ) : shown.map((s) => {
           const rows = s.threads.map((t) => <ThreadRow key={`${t.pool}/${t.id}`} t={t} userId={user.id} current={current} beside={beside} menu={menu.handlers} openBeside={openBeside} onRename={rename} drag={s.pinned ? undefined : drag} />);
           if (s.group) {
