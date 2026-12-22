@@ -248,10 +248,9 @@ export function readView(at: Scope, id: string, fromThread?: string, page?: "bac
   const found = resolve(at, id);
   if (!found || kindOf(found.id) === "journal" || /^[et]:sleep\//.test(found.id)) return undefined;
   if (/^[et]:/.test(found.id)) {
-    let entry = found.id.startsWith("t:") ? `e:${found.id.slice(2)}#1` : found.id;
-    const n = /^(e:.+#)(\d+)$/.exec(entry);
-    if (page && n) entry = `${n[1]}${Number(n[2]) + (page === "back" ? -5 : 5)}`;
-    const entries = found.store.entryWindow(entry, 4, !found.prefix ? fromThread : undefined);
+    const reader = !found.prefix ? fromThread : undefined;
+    const entry = found.id.startsWith("t:") ? found.store.firstEntryId(found.id.slice(2), reader) : found.id;
+    const entries = entry ? found.store.entryWindow(entry, 4, reader, page) : [];
     return entries.length ? { entries } : undefined;
   }
   const item = found.store.get(found.id);

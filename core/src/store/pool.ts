@@ -683,21 +683,35 @@ export class PoolReader {
   }
 
   /**
-   * Entries around `e:<thread>#<n>`, for reading a past conversation. Entries
-   * written unlogged are never shown outside their own thread.
+   * Entry `e:<thread>#<n>` with the `radius` before and after it, for reading a past conversation, or with `page` the
+   * same number just before or just after it. Counted by entry, not by number: a rewind leaves a gap in the numbers.
+   * Entries written unlogged are never shown outside their own thread.
    */
-  entryWindow(id: string, radius = 4, fromThread?: string): StoredEntry[] {
+  entryWindow(id: string, radius = 4, fromThread?: string, page?: "back" | "on"): StoredEntry[] {
     const m = /^e:(.+)#(\d+)$/.exec(id);
     if (!m) return [];
-    const [, thread, n] = m as unknown as [string, string, string];
-    const own = thread === fromThread;
-    const rows = this.db.prepare(`SELECT * FROM entries WHERE thread = ? AND n BETWEEN ? AND ? ${own ? "" : "AND unlogged = 0"} ORDER BY n`)
-      .all(thread, Number(n) - radius, Number(n) + radius) as EntryRow[];
-    if (rows.some((r) => r.n === Number(n))) return rows.map(toEntry);
-    // Rewound away from its thread, but a branch still holds a copy: read it there, leaving out
-    // what the branch wrote unlogged (it may have been made unlogged after the copy).
-    const copy = this.db.prepare("SELECT thread, n FROM entries WHERE orig = ? AND unlogged = 0 ORDER BY rowid LIMIT 1").get(id) as { thread: string; n: number } | undefined;
-    return copy ? this.entryWindow(entryId(copy.thread, copy.n), radius) : rows.map(toEntry);
+    const thread = m[1]!, n = Number(m[2]);
+    const from = `SELECT * FROM entries WHERE thread = ? ${thread === fromThread ? "" : "AND unlogged = 0"}`;
+    const here = this.db.prepare(`${from} AND n = ?`).get(thread, n) as EntryRow | undefined;
+    if (!here) {
+      // Rewound away from its thread, but a branch still holds a copy: read it there, leaving out
+      // what the branch wrote unlogged (it may have been made unlogged after the copy).
+      const copy = this.db.prepare("SELECT thread, n FROM entries WHERE orig = ? AND unlogged = 0 ORDER BY rowid LIMIT 1").get(id) as { thread: string; n: number } | undefined;
+      if (copy) return this.entryWindow(entryId(copy.thread, copy.n), radius, undefined, page);
+    }
+    const before = (limit: number) => (this.db.prepare(`${from} AND n < ? ORDER BY n DESC LIMIT ?`).all(thread, n, limit) as EntryRow[]).reverse();
+    const after = (limit: number) => this.db.prepare(`${from} AND n > ? ORDER BY n LIMIT ?`).all(thread, n, limit) as EntryRow[];
+    if (page) return (page === "back" ? before : after)(2 * radius + 1).map(toEntry);
+    if (!radius) return here ? [toEntry(here)] : [];
+    // Gone, or not to be read from here: only what stood right around it.
+    if (!here) return (this.db.prepare(`${from} AND n BETWEEN ? AND ? ORDER BY n`).all(thread, n - radius, n + radius) as EntryRow[]).map(toEntry);
+    return [...before(radius), here, ...after(radius)].map(toEntry);
+  }
+
+  /** The ID of a thread's first entry that `fromThread` may read: not always number 1, which a rewind may have removed. */
+  firstEntryId(threadId: string, fromThread?: string): string | undefined {
+    const row = this.db.prepare(`SELECT min(n) AS n FROM entries WHERE thread = ? ${threadId === fromThread ? "" : "AND unlogged = 0"}`).get(threadId) as { n: number | null };
+    return row.n === null ? undefined : entryId(threadId, row.n);
   }
 
   /**
