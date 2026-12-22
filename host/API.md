@@ -1387,7 +1387,8 @@ Calls:
   nor already downloading. A recipe a scan already made from the starter's main
   file, with the starter's other parts or none for them, becomes the
   starter's recipe instead of a second one: a proposal takes the starter's
-  name, parts and defaults; a confirmed one is kept as it is. (Krea 2 Turbo
+  name, parts and defaults; a confirmed one keeps its settings and gets only
+  the parts it lacks. (Krea 2 Turbo
   Uncensored shares Turbo's diffusion model but not its encoder, so it
   never takes over a Turbo recipe.) Parts from Civitai use the
   `X-Civitai-Token` header.
@@ -1593,7 +1594,8 @@ and gives it to the other, and carries the files only it can get.
 - `GET /host/v1/recipes/<id>/export` → `{ recipe, workflow, files }`:
   `recipe` its `id`, `name`, `template` (for a custom workflow built on a
   template, that template), `useFor`, `parts` (with `missing` for a part
-  it lacks), `loras`, `defaults` and `starter`; `workflow` null for a
+  it lacks), `loras`, `defaults`, `starter` and, when it has one,
+  `longestSeconds`; `workflow` null for a
   built-in template, else the custom workflow's `label`, `from`, `base`,
   `does`, `arch`, `loaders`, `clipType`, `video`, `workflow` and `layout`;
   `files` each file the model uses (parts, LoRAs, and the files its custom
@@ -1669,7 +1671,9 @@ model, the recipe's own and then the request's, at the strengths used.
 `unused`, only when there are any, names the settings the request set
 (`steps`, `cfg`, `sampler`, `scheduler`, `shift`, `guidance`) that its
 workflow takes no input for, or stable-diffusion.cpp doesn't use for it
-(a `shift` or `guidance` on SDXL): the job ran without them.
+(a `shift` or `guidance` on SDXL), or that the recipe's own `sigmas`
+replace (Qwen-Image 2.1 Turbo's `steps` and `scheduler`): the job ran
+without them.
 `seconds` is the whole request, queue and loading
 included. `sampling` is how long the workflow's samplers ran, from each
 sampler's `executing` event to its last `progress`, summed over the samplers

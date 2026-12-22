@@ -119,9 +119,10 @@ const SETTINGS = ["steps", "cfg", "guidance", "sampler", "scheduler", "shift"];
 
 /**
  * Those of a recipe's settings that none of the template's workflows use, as a blank (`$cfg`) or to keep a node
- * (`_if`, `_unless`): a job never takes them, so whoever lists the recipe shouldn't say it runs with them.
+ * (`_if`, `_unless`): a job never takes them, so whoever lists the recipe shouldn't say it runs with them. With a
+ * job's `values`, only the nodes they keep count: a recipe's `sigmas` take the place of the scheduler and its steps.
  */
-export function unboundSettings(t: Template, defaults: Record<string, unknown>): string[] {
+export function unboundSettings(t: Template, defaults: Record<string, unknown>, values: Record<string, unknown> = {}): string[] {
   const used = new Set<string>();
   const add = (v: unknown) => {
     if (typeof v === "string" && v.startsWith("$")) used.add(v.slice(1));
@@ -129,7 +130,7 @@ export function unboundSettings(t: Template, defaults: Record<string, unknown>):
   };
   for (const wf of [t.workflow, t.clipWorkflow, t.continuation?.workflow, t.continuation?.reference?.workflow]) {
     for (const n of Object.values(wf ?? {})) {
-      for (const v of Object.values(n.inputs)) add(v);
+      if (!n._unless || values[n._unless] === undefined) for (const v of Object.values(n.inputs)) add(v);
       for (const c of n._if === undefined ? [] : Array.isArray(n._if) ? n._if : [n._if]) used.add(c);
       if (n._unless) used.add(n._unless);
     }
