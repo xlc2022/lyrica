@@ -611,7 +611,9 @@ line on its page (`saveLine` in `extension/src/tools.ts`).
   give it.
 - A line whose words are already on the page is not saved again. A line
   that reads much like one that is there is saved, and the answer names
-  that line, so the agent can save again with `replaces`.
+  that line, so the agent can save again with `replaces`. A line with
+  `replaces` is saved unless the old line already reads exactly so. Thus a
+  correction of one symbol or capital is kept.
 - A write past a cap is refused with what to do ("Caps" above).
 - A thread writes only its own pool, and only where it is: a thread of a
   project writes the pages of that project, and a thread outside projects
