@@ -113,10 +113,15 @@ export async function kiwixStatus(address: string | null, f: typeof fetch = fetc
   }
 }
 
+/** A path in a book as a request has it: a title can hold "?" or "#" (What Is Life?), which encodeURI leaves. */
+const urlPath = (path: string) => encodeURI(path).replace(/[?#]/g, encodeURIComponent);
+/** The same in an address the agent reads: only what would end or change the path is encoded, so other scripts stay readable. */
+const shownPath = (path: string) => path.replace(/[%?#]/g, encodeURIComponent);
+
 /** The wikipedia.org page an article path is a copy of, or its own address on kiwix-serve. */
 function hitUrl(address: string, book: KiwixBook, path: string): string {
   const article = path.replace(/^A\//, "").replace(/\.html$/, "");
-  return book.wiki ? `https://${book.wiki}.wikipedia.org/wiki/${article}` : `${address}/content/${encodeURIComponent(book.id)}/${path}`;
+  return book.wiki ? `https://${book.wiki}.wikipedia.org/wiki/${shownPath(article)}` : `${address}/content/${encodeURIComponent(book.id)}/${shownPath(path)}`;
 }
 
 export interface KiwixHit { title: string; url: string; snippet: string; book: KiwixBook }
@@ -219,7 +224,7 @@ async function pathOf(address: string, book: KiwixBook, title: string, signal?: 
   const want = title.replace(/_/g, " ").toLowerCase();
   const id = encodeURIComponent(book.id);
   for (const path of [`A/${title}`, title, `A/${title}.html`, `${title}.html`]) {
-    const res = await get(address, `/raw/${id}/content/${encodeURI(path)}`, PAGE_MS, signal, f).catch(() => undefined);
+    const res = await get(address, `/raw/${id}/content/${urlPath(path)}`, PAGE_MS, signal, f).catch(() => undefined);
     if (res?.ok) { await res.body?.cancel(); return path; }
   }
   const res = await get(address, `/suggest?content=${id}&term=${encodeURIComponent(title.replace(/_/g, " "))}&count=10`, PAGE_MS, signal, f).catch(() => undefined);
@@ -333,9 +338,9 @@ export async function kiwixPage(address: string, url: URL, signal?: AbortSignal,
   const where = locate(address, url, await books(address, signal, f));
   if (!where) return undefined;
   const read = async (book: KiwixBook, path: string): Promise<KiwixRead | undefined> => {
-    const res = await get(address, `/raw/${encodeURIComponent(book.id)}/content/${encodeURI(path)}`, PAGE_MS, signal, f);
+    const res = await get(address, `/raw/${encodeURIComponent(book.id)}/content/${urlPath(path)}`, PAGE_MS, signal, f);
     if (!res.ok) return undefined;
-    const here = `${address}/content/${encodeURIComponent(book.id)}/${encodeURI(path)}`;
+    const here = `${address}/content/${encodeURIComponent(book.id)}/${urlPath(path)}`;
     const type = (res.headers.get("content-type") ?? "").split(";")[0]!.trim().toLowerCase();
     const copy = copyName(book);
     if (/^image\/(png|jpeg|gif|webp)$/.test(type)) {
