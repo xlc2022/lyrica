@@ -506,8 +506,8 @@ export function ConfirmDialog({ title, commit, sentence, confirm, cancel, danger
       <Options options={options} ticks={ticks} set={set} />
       <ErrorText error={error} />
       <div className="dlg-actions">
-        <button type="button" onClick={onCancel}>{cancel ?? "Cancel"}</button>
-        <button type="submit" className={danger ? "danger primary" : "primary"} disabled={busy} autoFocus>{confirm}</button>
+        <button type="button" autoFocus={danger} onClick={onCancel}>{cancel ?? "Cancel"}</button>
+        <button type="submit" className={danger ? "danger primary" : "primary"} disabled={busy} autoFocus={!danger}>{confirm}</button>
       </div>
     </Dialog>
   );
