@@ -510,18 +510,31 @@ export function ConfirmDialog({ title, commit, sentence, confirm, cancel, danger
   );
 }
 
+/**
+ * Closes a <dialog> on a click outside it. The press must begin there too: text selected by dragging out of a field
+ * ends with a click on the dialog itself, and would close it with what was typed.
+ */
+export function useOutsideClick(onClose: () => void) {
+  const pressed = useRef(false);
+  return {
+    onPointerDown: (e: React.PointerEvent) => { pressed.current = e.target === e.currentTarget; },
+    onClick: (e: React.MouseEvent) => { if (pressed.current && e.target === e.currentTarget) onClose(); },
+  };
+}
+
 /** A modal dialog around one form: Escape and a click outside it cancel, and submitting it is its action. */
 export function Dialog({ labelledBy, className, onCancel, onSubmit, children }: {
   labelledBy: string; className?: string; onCancel: () => void; onSubmit: () => void; children: React.ReactNode;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
+  const outside = useOutsideClick(onCancel);
   useLayoutEffect(() => {
     const el = ref.current;
     if (el && !el.open) el.showModal();
     return () => el?.close();
   }, []);
   return (
-    <dialog ref={ref} className={className} aria-labelledby={labelledBy} onCancel={(e) => { e.preventDefault(); onCancel(); }} onClick={(e) => { if (e.target === ref.current) onCancel(); }}
+    <dialog ref={ref} className={className} aria-labelledby={labelledBy} onCancel={(e) => { e.preventDefault(); onCancel(); }} {...outside}
       onKeyDown={(e) => { if (e.key === "Escape") e.stopPropagation(); }}>
       <form method="dialog" className="dlg" onSubmit={(e) => { e.preventDefault(); onSubmit(); }}>{children}</form>
     </dialog>

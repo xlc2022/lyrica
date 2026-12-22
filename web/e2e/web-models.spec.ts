@@ -845,7 +845,6 @@ test("Downloads History: the queue shows progress with Cancel and how each ended
   await expect(page.getByRole("button", { name: "Look up" })).toBeEnabled();
   await expect(files).toHaveCount(0);
   await page.getByRole("button", { name: "Look up" }).click();
-  const files = page.getByRole("group", { name: "Files to download" });
   await expect(files.getByRole("checkbox")).toHaveCount(3);
   await expect(files.locator(".choice").nth(2)).toContainText("Vision");
   await expect(files.locator(".choice").nth(1)).toContainText("already on this host");
@@ -2374,6 +2373,13 @@ test("Custom workflows: Workflow imports an export into a draft, Edit workflow s
   await page.getByRole("button", { name: "Save as new workflow…" }).click();
   const asNew = page.getByRole("dialog", { name: "Save as new workflow" });
   await expect(asNew.getByLabel("Name", { exact: true })).toHaveValue("Z-Image Turbo, fast copy");
+  // Text selected by dragging out of the dialog leaves it open.
+  const typed = (await asNew.getByLabel("Name", { exact: true }).boundingBox())!;
+  await page.mouse.move(typed.x + 60, typed.y + typed.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(2, 2, { steps: 4 });
+  await page.mouse.up();
+  await expect(asNew).toBeVisible();
   await asNew.getByLabel("Name", { exact: true }).fill("Z-Image Turbo, my way");
   await asNew.getByRole("button", { name: "Save" }).click();
   await expect(page).toHaveURL(new RegExp(`workflow\\?host=ep-box&recipe=r2$`));
