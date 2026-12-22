@@ -1,0 +1,19 @@
+Additional Permission under GNU AGPL version 3 section 7
+
+Copyright (C) 2026 The Lyrica contributors
+
+If you modify this Program, or any covered work, by linking or combining it
+with Anthropic's Claude Agent SDK (`@anthropic-ai/claude-agent-sdk` and its
+platform-specific packages `@anthropic-ai/claude-agent-sdk-*`, or the Claude
+Code binary distributed with it), containing parts covered by Anthropic's
+terms, the licensors of this Program grant you additional permission to convey
+the resulting work.
+
+Corresponding Source for a non-source form of such a combination shall include
+the source code for the parts of this Program used as well as that of the
+covered work, excluding `@anthropic-ai/claude-agent-sdk`, its platform-specific
+packages, and the Claude Code binary themselves.
+
+If you do not use the Claude plan integration, you may remove this additional
+permission from modified versions of this Program in accordance with section 7
+of the GNU Affero General Public License, version 3.

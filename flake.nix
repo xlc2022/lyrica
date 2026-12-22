@@ -33,7 +33,7 @@
       src = fs.toSource {
         root = ./.;
         fileset = fs.difference
-          (fs.unions [ ./package.json ./package-lock.json ./tsconfig.json ./bin ./core ./daemon ./extension ./host ./persona ./web ])
+          (fs.unions [ ./LICENSE ./LICENSE-EXCEPTION ./package.json ./package-lock.json ./tsconfig.json ./bin ./core ./daemon ./extension ./host ./persona ./web ])
           (fs.unions [ ./bin/test ./core/test ./daemon/test ./extension/test ./host/test ./web/test ./web/e2e ]);
       };
       packagesFor = pkgs: rec {

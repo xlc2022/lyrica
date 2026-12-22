@@ -98,3 +98,11 @@ npm run build
 Run `npm run evals` for the conversation continuity scenarios. See the
 [design](DESIGN.md), [principles](PRINCIPLES.md), [component contracts](docs/contracts.md)
 and [contribution workflow](docs/workflow.md).
+
+## License
+
+Lyrica is licensed under the GNU Affero General Public License, version 3 or
+later ([`LICENSE`](LICENSE)), with an additional permission under section 7 for
+`@anthropic-ai/claude-agent-sdk` ([`LICENSE-EXCEPTION`](LICENSE-EXCEPTION)).
+Component software licenses are summarized in
+[`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md).
