@@ -2472,6 +2472,6 @@ system with the module on. Only x86_64-linux.
   lyricad and Caddy run, the `lyrica` profile exists, `lyrica-update.path`
   is active, the deployment's `tailscaled` answers `lyrica` on its socket, `NoNewPrivs` is `0`, `fusermount3` is setuid, Caddy's
   admin socket exists, a sandbox and `pasta` start as `lyrica`, the
-  self-test hasn't refused network, lyricad answers on port 7340, with
+  self-test hasn't refused network, lyricad answers on its unit's port, with
   `searxng` on, SearXNG answers `/healthz`, and with `zimDir` set,
   kiwix-serve answers its catalog.
