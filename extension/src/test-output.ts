@@ -1,11 +1,18 @@
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import { simpleCommands, unwrapped } from "@lyrica/core";
 
 // Principle 8: a test run's passing lines are what the agent reads least and pays
 // for most, since every later step re-reads them. A long test run's result
 // keeps its failures and its summary; the passing lines are left out.
 
-/** A command line that runs a test suite. */
-const TEST_RUN = /(?:^|[\s;&|(])(?:npx\s+|pnpm\s+(?:exec\s+)?|yarn\s+)?(?:vitest|jest|mocha|pytest|playwright\s+test)\b|\b(?:npm|pnpm|yarn)\s+(?:run\s+)?(?:test|e2e)\b|\b(?:cargo|go)\s+test\b/;
+/** A simple command, its words joined, that runs a test suite: by its program, not by a word among its arguments (`rg vitest`, `cat vitest.config.ts`). */
+const TEST_RUN = /^(?:(?:npx|bunx|npm|pnpm|yarn|bun|uv|poetry|python[\d.]*)(?: (?:exec|run|dlx|x|-\S*))* )?(?:vitest|jest|mocha|pytest|playwright test)(?:[ @]|$)|^(?:npm|pnpm|yarn|bun) (?:run )?(?:test|e2e)\b|^(?:cargo|go) test\b/;
+
+/** Whether a command line runs a test suite, on its own or among other commands. */
+export function runsTests(command: string): boolean {
+  return simpleCommands(command).some((words) => TEST_RUN.test(unwrapped(words).join(" ")));
+}
+
 /** A line that reports a failure or what went wrong in one. */
 const FAILURE = /\b(?:FAIL|FAILED|Failed|failed|Error|AssertionError|Expected|Received|expected|Timeout|timed out)\b|[✗×✘❯]|^\s*\d+\)\s/;
 /** Results shorter than this are kept whole. */
@@ -40,7 +47,7 @@ export function registerTestOutput(pi: ExtensionAPI): void {
   pi.on("tool_result", (event) => {
     if (event.toolName !== "bash") return;
     const command = (event.input as { command?: unknown }).command;
-    if (typeof command !== "string" || !TEST_RUN.test(command)) return;
+    if (typeof command !== "string" || !runsTests(command)) return;
     const i = event.content.findIndex((c) => c.type === "text");
     const block = event.content[i];
     if (!block || block.type !== "text") return;
