@@ -981,15 +981,16 @@ export class PoolReader {
    * `oldest` oldest first: the memory browser's Recent layer. `before` (newest first) or `after` (oldest
    * first) is a `createdAt` to page from. Only what a person or the agent said, never a tool's result, a turn of
    * the agent's that only calls tools (those calls stay searchable, just not listed here) or one of its looks at
-   * other threads; a turn with both shows only the words.
+   * other threads; a turn with both shows only the words. As for sleep, its own sessions are left out, and a message
+   * a branch copied is listed once, at its source.
    */
   recentEntries(opts: { limit: number; before?: string; after?: string; oldest?: boolean }): Item[] {
     const limit = Math.max(1, opts.limit);
+    const rows = `SELECT thread, n, role, data, text, created_at FROM entries WHERE unlogged = 0 AND role IN ('user', 'assistant') AND text != ''
+      AND orig IS NULL AND thread NOT LIKE 'sleep/%' AND created_at > @since`;
     const stmt = opts.oldest
-      ? this.db.prepare(`SELECT thread, n, role, data, text, created_at FROM entries WHERE unlogged = 0 AND role IN ('user', 'assistant') AND text != ''
-        AND created_at > @since AND (@from IS NULL OR created_at > @from) ORDER BY created_at, n LIMIT @limit`)
-      : this.db.prepare(`SELECT thread, n, role, data, text, created_at FROM entries WHERE unlogged = 0 AND role IN ('user', 'assistant') AND text != ''
-        AND created_at > @since AND (@from IS NULL OR created_at < @from) ORDER BY created_at DESC, n DESC LIMIT @limit`);
+      ? this.db.prepare(`${rows} AND (@from IS NULL OR created_at > @from) ORDER BY created_at, n LIMIT @limit`)
+      : this.db.prepare(`${rows} AND (@from IS NULL OR created_at < @from) ORDER BY created_at DESC, n DESC LIMIT @limit`);
     const since = this.watermark() ?? "";
     let from = (opts.oldest ? opts.after : opts.before) ?? null;
     const out: Item[] = [];
