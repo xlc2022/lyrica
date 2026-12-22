@@ -247,6 +247,23 @@ describe("downloads", () => {
     expect(readdirSync(dir)).toEqual([]);
     expect(again.list()).toEqual([]);
   });
+
+  it("carries on a failed link's partial file for the same link only", async () => {
+    const hub = await fakeHub({ drops: 2 });
+    const { d, models } = setup(hub, undefined, []);
+    hub.files["v2/model-Q4_K_M.gguf"] = Buffer.concat([Buffer.from("GGUF"), Buffer.alloc(399_996, 9)]);
+    const link = async (path: string) => {
+      const [x] = await d.request({ source: "url", url: `${hub.base}/org/repo/resolve/abc123/${path}` });
+      await settle(d);
+      return d.get(x!.id)!;
+    };
+    const saved = () => readFileSync(join(models, "lyrica/url/localhost/model-Q4_K_M.gguf"));
+    expect(await link("model-Q4_K_M.gguf")).toMatchObject({ state: "failed", received: 100_000 });
+    // Another file of that name: from its start, though it stops part way too.
+    expect(await link("v2/model-Q4_K_M.gguf")).toMatchObject({ state: "failed", received: 100_000 });
+    expect(await link("v2/model-Q4_K_M.gguf")).toMatchObject({ state: "done", received: 400_000 });
+    expect(saved()).toEqual(hub.files["v2/model-Q4_K_M.gguf"]);
+  });
 });
 
 describe("tokens and sizes", () => {
@@ -384,8 +401,8 @@ describe("models folders", () => {
     writeFileSync(join(root, "extra/1/lyrica", MARKER), "/mnt/nvme2/models\n");
     const set = foldersFromEnv({ MODELS_DIR: join(root, "main"), MODELS_EXTRA: "nvme2=/mnt/nvme2/models:nvme3=/mnt/nvme3/models" }, join(root, "extra"));
     const net = new Net({ allowed: (a) => a === "127.0.0.1" || a === "::1", ca: hub.ca });
-    const d = new Downloader({ models: join(root, "main"), folders: set, data, net, hubs: { huggingface: huggingFace(net, hub.base), modelscope: modelScope(net, hub.base), civitai: civitai(net, hub.base) }, log: () => {}, free: (dir) => free[dir.slice(root.length + 1)] ?? 0, retryDelays: [10] });
-    return { root, d };
+    const make = () => new Downloader({ models: join(root, "main"), folders: set, data, net, hubs: { huggingface: huggingFace(net, hub.base), modelscope: modelScope(net, hub.base), civitai: civitai(net, hub.base) }, log: () => {}, free: (dir) => free[dir.slice(root.length + 1)] ?? 0, retryDelays: [10] });
+    return { root, data, make, d: make() };
   }
 
   it("downloads into the folder with the most free space, or the one named, and deletes it there", async () => {
@@ -417,5 +434,22 @@ describe("models folders", () => {
     const [made] = await d.request({ source: "huggingface", repo: "org/repo", files: ["model-Q4_K_M.gguf"] });
     expect(made!.root).toBeUndefined();
     await settle(d);
+  });
+
+  it("fails only the download whose drive is gone when it starts again", async () => {
+    const hub = await fakeHub();
+    const { root, data, d, make } = folders(hub, { main: 10 * 1024 ** 3, "extra/1": 50 * 1024 ** 3 });
+    const [gguf] = await d.request({ source: "huggingface", repo: "org/repo", files: ["model-Q4_K_M.gguf"], folder: "nvme2" });
+    const [config] = await d.request({ source: "huggingface", repo: "org/repo", files: ["config.json"], folder: "Main" });
+    await settle(d);
+    // As it was with both under way, and the drive not mounted since.
+    writeFileSync(join(data, "record.json"), "[]");
+    writeFileSync(join(data, "downloads.json"), JSON.stringify([gguf, config].map((x) => ({ ...d.get(x!.id), state: "downloading", received: 0, finishedAt: null }))));
+    unlinkSync(join(root, "extra/1/lyrica", MARKER));
+    const again = make();
+    again.start();
+    await settle(again);
+    expect(again.get(gguf!.id)).toMatchObject({ state: "failed", error: "The models folder nvme2 isn't mounted." });
+    expect(again.get(config!.id)).toMatchObject({ state: "done" });
   });
 });

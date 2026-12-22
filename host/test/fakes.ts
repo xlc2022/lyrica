@@ -323,8 +323,9 @@ export const MP4 = Buffer.concat([Buffer.from([0, 0, 0, 0x18]), Buffer.from("fty
 /**
  * A fake ComfyUI: /upload/image, /prompt, /history, /free, and a websocket
  * that sends one PNG per batch item and then "executing" with node null.
+ * `pieces`: a clip comes in two messages, as the save node sends a long one.
  */
-export async function fakeComfy(o: { hang?: boolean; slow?: number; hold?: () => Promise<void>; objectInfo?: Record<string, unknown>; refuse?: (prompt: Record<string, unknown>) => object } = {}) {
+export async function fakeComfy(o: { hang?: boolean; slow?: number; hold?: () => Promise<void>; pieces?: boolean; objectInfo?: Record<string, unknown>; refuse?: (prompt: Record<string, unknown>) => object } = {}) {
   const { createHash } = await import("node:crypto");
   const seen = { uploads: [] as string[], uploadBodies: [] as Buffer[], prompts: [] as any[], historyCleared: 0, freed: 0, interrupted: [] as string[], deleted: [] as string[], ids: [] as string[] };
   const sockets = new Map<string, import("node:net").Socket>();
@@ -395,7 +396,8 @@ export async function fakeComfy(o: { hang?: boolean; slow?: number; hold?: () =>
         for (const node of samplers) ws?.write(frame(1, Buffer.from(JSON.stringify({ type: "progress", data: { node, value: 2, max: 2, prompt_id: id } }))));
         if (video) {
           send(2, PNG);
-          send(16, MP4);
+          if (o.pieces) send(17, MP4.subarray(0, 10));
+          send(16, o.pieces ? MP4.subarray(10) : MP4);
         } else for (let i = 0; i < count; i++) send(2, PNG);
         ws?.write(frame(1, Buffer.from(JSON.stringify({ type: "executing", data: { node: null, prompt_id: id } }))));
       }, 5);

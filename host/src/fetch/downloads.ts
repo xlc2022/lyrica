@@ -89,6 +89,15 @@ export function shown(d: Download, link?: string) {
 
 const partName = (path: string) => join(dirname(path), `.${basename(path)}.lyrica-part`);
 
+/**
+ * Whether two downloads to one path are of the same file, so one can carry on the other's partial file: by checksum,
+ * or without one by address. A link's query isn't kept, so two links that had one can't be compared.
+ */
+function sameFile(a: Download, b: Download): boolean {
+  const [x, y] = [a.sha256 ?? a.gitSha1, b.sha256 ?? b.gitSha1];
+  return x && y ? x === y : a.from === b.from && !(a.source === "url" && (a.gated || b.gated));
+}
+
 export interface DownloaderOptions {
   /** The models folder; only its lyrica/ subfolder is written. */
   models: string;
@@ -204,15 +213,15 @@ export class Downloader {
     }
   }
 
-  /** A partial file is kept while a download may still resume it: one queued, under way, or failed and still listed. */
-  private ownsPart(path: string, except?: Download): boolean {
-    return this.downloads.some((d) => d !== except && d.path === path && d.state !== "done" && d.state !== "cancelled");
+  /** A partial file is kept while a listed download may still resume it: any under way there, or a failed one of the same file. */
+  private ownsPart(d: Download): boolean {
+    return this.downloads.some((x) => x.path === d.path && x.root === d.root && (UNFINISHED.includes(x.state) || (x.state === "failed" && sameFile(x, d))));
   }
 
   /** Deletes partial files under lyrica/ that no listed download can resume, such as one whose failed download was cleared. */
   private removeStrayParts(): void {
     const kept = new Set<string>();
-    for (const d of this.downloads.filter((x) => this.ownsPart(x.path))) {
+    for (const d of this.downloads.filter((x) => this.ownsPart(x))) {
       try {
         kept.add(partName(this.full(d)));
       } catch {}
@@ -432,6 +441,9 @@ export class Downloader {
     for (const d of made) {
       // A hub's token goes with that hub's downloads only, never with a link.
       if (token && d.tokenHost) this.tokens.set(d.id, token);
+      // A partial file of another file at this path would end up as the start of this one.
+      const last = this.downloads.findLast((x) => x.state === "failed" && x.path === d.path && x.root === d.root);
+      if (!last || !sameFile(last, d)) this.removePart(d);
       this.downloads.push(d);
     }
     this.save();
@@ -460,7 +472,7 @@ export class Downloader {
     } else {
       this.downloads = this.downloads.filter((x) => x !== d);
       // A failed download kept its partial file to resume; once cleared, nothing will.
-      if (d.state === "failed" && !this.ownsPart(d.path)) this.removePart(d);
+      if (d.state === "failed" && !this.ownsPart(d)) this.removePart(d);
     }
     this.save();
   }
@@ -563,11 +575,11 @@ export class Downloader {
 
   /** The whole upload arrived: it must be what its name says, then it gets its real name and a line in the record, unverified. */
   private async finishUpload(d: Download): Promise<void> {
-    const final = this.full(d);
-    const part = partName(final);
     d.state = "verifying";
     this.save();
     try {
+      const final = this.full(d);
+      const part = partName(final);
       checkFormat(part, d.path);
       const hash = createHash("sha256");
       await pipeline(createReadStream(part), hash);
@@ -616,12 +628,12 @@ export class Downloader {
   private async one(d: Download): Promise<void> {
     const abort = new AbortController();
     this.current = { id: d.id, abort };
-    const final = this.full(d);
-    const part = partName(final);
     const token = this.tokens.get(d.id);
     // The checksums, and how many bytes of the partial file they cover.
     let sums: { sha256: Hash; sha1: Hash; bytes: number } | null = null;
     try {
+      const final = this.full(d);
+      const part = partName(final);
       const link = this.links.get(d.id);
       if (d.gated && !token && !link) throw new DownloadError("Start this download again to give the token.");
       this.makeDirs(dirname(final), this.folderOf(d));

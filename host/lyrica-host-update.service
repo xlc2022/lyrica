@@ -5,6 +5,9 @@
 Description=Lyrica model host: updater (fetch, pause, switch, install, probation)
 After=network-online.target docker.service
 Wants=network-online.target
+# Each file of a model deleted outside lyrica/ is a request: systemd's limit
+# (5 starts in 10 s) would refuse the sixth and stop the .path unit with it.
+StartLimitIntervalSec=0
 
 [Service]
 Type=oneshot

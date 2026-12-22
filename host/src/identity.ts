@@ -41,7 +41,7 @@ const SERVER_AUTH = oid([0x2b, 0x06, 0x01, 0x05, 0x05, 0x07, 0x03, 0x01]); // 1.
 const TRUE = der(0x01, Buffer.from([0xff]));
 
 /** An IP address's bytes for an iPAddress SAN: 4 for IPv4, 16 for IPv6. */
-function ipBytes(ip: string): Buffer {
+export function ipBytes(ip: string): Buffer {
   if (ip.includes(".") && !ip.includes(":")) return Buffer.from(ip.split(".").map(Number));
   const [head, tail = ""] = ip.split("::");
   const a = head ? head.split(":") : [];

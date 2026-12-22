@@ -11,7 +11,7 @@ import { isIP } from "node:net";
 import { join } from "node:path";
 import { HostError, invalid, notFound, sendError, sendJson } from "./http.ts";
 import { StringDecoder } from "node:string_decoder";
-import { makeIdentity } from "./identity.ts";
+import { ipBytes, makeIdentity } from "./identity.ts";
 import { fingerprint } from "./pairing.ts";
 import type { TextModel } from "./library.ts";
 import type { Logger } from "./log.ts";
@@ -278,8 +278,10 @@ export class ApiAccess {
     if (existsSync(keyPath) && existsSync(certPath)) {
       const cert = readFileSync(certPath, "utf8");
       const san = new X509Certificate(cert).subjectAltName ?? "";
-      const has = new Set(san.split(", ").map((s) => s.replace(/^(DNS|IP Address):/, "")));
-      if ([...want.dns, ...want.ips].every((n) => has.has(n)) && has.size === want.dns.length + want.ips.length) {
+      // Node writes an IPv6 address out in full, in capitals: addresses are compared by their bytes.
+      const same = (n: string) => (isIP(n) ? ipBytes(n).toString("hex") : n);
+      const has = new Set(san.split(", ").map((s) => same(s.replace(/^(DNS|IP Address):/, ""))));
+      if ([...want.dns, ...want.ips].every((n) => has.has(same(n))) && has.size === want.dns.length + want.ips.length) {
         this.cert = { key: readFileSync(keyPath, "utf8"), cert, fingerprint: fingerprint(cert) };
         return this.cert;
       }

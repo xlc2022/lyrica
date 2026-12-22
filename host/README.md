@@ -1134,6 +1134,9 @@ a maximum of three references (`flux3-klein` template, ComfyUI only).
 
 - An edit is the image scaled to approximately 1 MP and encoded as a
   reference latent. The output gets its size.
+- The references of a create guide it in the same way (the
+  `ReferenceMultiLatent` node of ComfyUI's own klein template). The output
+  has the size that the job asks for.
 - The checksums of the gated files are pinned from copies that were
   downloaded with the token of an account that accepted the licence.
 
@@ -2098,6 +2101,7 @@ seconds after boot and each 5 minutes.
   install.sh recorded (`LAN_INTERFACE` in `.env`). It writes the address to
   `.env` and starts host-api again on it.
 - It never uses a public address, and does not change an IPv6 LAN address.
+- It does not start a host-api that `install.sh` or the operator stopped.
 - A paired Lyrica that reaches the host by its old LAN address needs the
   new one below Edit → Addresses. One that reaches it through Tailscale
   does not.

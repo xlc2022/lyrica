@@ -142,8 +142,8 @@ export function readBundle(body: Record<string, unknown>): Bundle {
 }
 
 /**
- * Where each of a bundle's files goes on this host. A file is here when this host has the same path (and, both
- * recorded, the same checksum), a recorded file with its checksum, or one with its name and size. Otherwise one from
+ * Where each of a bundle's files goes on this host. A file is here when this host has the same path, a recorded file
+ * with its checksum, or one with its name and size; never one whose recorded checksum differs from its own. Otherwise one from
  * a hub downloads to the path a download gets (lyrica/<source>/<repo>/<path>), and any other GGUF or safetensors file
  * the source has is copied to lyrica/upload/<name>, prefixed with a hash of its path when that name is taken.
  */
@@ -153,10 +153,11 @@ export function place(b: Bundle, parts: Part[], record: Map<string, RecordEntry>
   for (const f of b.files) {
     const base = { file: f.file, size: f.size, origin: f.origin, sha256: f.sha256 };
     const same = parts.find((p) => p.file === f.file);
-    const sameSum = !f.sha256 || !record.get(f.file) || record.get(f.file)!.sha256 === f.sha256;
+    // Another file than the bundle's, by both recorded checksums.
+    const differs = (file: string) => !!f.sha256 && !!record.get(file) && record.get(file)!.sha256 !== f.sha256;
     const bySum = f.sha256 ? [...record.values()].find((e) => e.sha256 === f.sha256 && taken.has(e.path)) : undefined;
-    const byName = f.size ? parts.find((p) => basename(p.file) === basename(f.file) && p.size === f.size) : undefined;
-    const here = same && sameSum ? same.file : bySum?.path ?? byName?.file;
+    const byName = f.size ? parts.find((p) => basename(p.file) === basename(f.file) && p.size === f.size && !differs(p.file)) : undefined;
+    const here = same && !differs(same.file) ? same.file : bySum?.path ?? byName?.file;
     if (here) {
       out.push({ ...base, to: here, how: "here" });
       continue;

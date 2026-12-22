@@ -119,9 +119,18 @@ export class Downloads {
     return body;
   }
 
-  /** Reads the record and the downloads, rescanning when one has finished. */
+  private watch(): void {
+    if (this.watching) return;
+    this.watching = setInterval(() => void this.refresh().catch(() => {}), 3000);
+    this.watching.unref();
+  }
+
+  /** Reads the record and the downloads, rescanning when one has finished. While fetch doesn't answer it is asked again. */
   async refresh(): Promise<void> {
-    const [{ files }, { downloads }] = await Promise.all([this.call("/record"), this.call("/downloads")]);
+    const [{ files }, { downloads }] = await Promise.all([this.call("/record"), this.call("/downloads")]).catch((e) => {
+      this.watch();
+      throw e;
+    });
     this.runtime.record = new Map((files as RecordEntry[]).map((r) => [r.path, r]));
     const going = (downloads as { state: string; path: string }[]).filter((d) => ["queued", "downloading", "verifying"].includes(d.state));
     // An upload waiting for its next piece may wait for days: it holds its path, but isn't watched.
@@ -138,10 +147,8 @@ export class Downloads {
         if (r) void this.lookup(m, r.hub, r.repo, r.revision).catch(() => this.log("lookup failed", {}));
       }
     }
-    if (this.active && !this.watching) {
-      this.watching = setInterval(() => void this.refresh().catch(() => {}), 3000);
-      this.watching.unref();
-    } else if (!this.active && this.watching) {
+    if (this.active) this.watch();
+    else if (this.watching) {
       clearInterval(this.watching);
       this.watching = null;
     }
@@ -149,9 +156,6 @@ export class Downloads {
 
   async start(): Promise<void> {
     await this.refresh().catch(() => this.log("fetch unavailable", {}));
-    // Downloads finished before this start are already in the scan.
-    const { downloads } = await this.call("/downloads").catch(() => ({ downloads: [] }));
-    for (const d of downloads as { id: string; state: string }[]) if (d.state === "done") this.done.add(d.id);
   }
 
   close(): void {

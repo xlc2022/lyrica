@@ -69,12 +69,15 @@ function wav(seconds = 1): Buffer {
 async function fakeAudio() {
   const seen: { path: string; body: Buffer; type: string }[] = [];
   let closed = 0;
+  // `holding` false: the server restarted, and answers as host/speech/server.py does with no model loaded.
+  const state = { holding: true };
   const server = http.createServer(async (req, res) => {
     const chunks: Buffer[] = [];
     for await (const c of req) chunks.push(c as Buffer);
     const body = Buffer.concat(chunks);
     seen.push({ path: req.url!, body, type: req.headers["content-type"] ?? "" });
     if (req.url === "/v1/audio/speech") {
+      if (!state.holding) return void res.writeHead(503, { "content-type": "application/json" }).end(JSON.stringify({ error: { code: "model_unavailable", message: "That voice model isn't loaded." } }));
       const { input } = JSON.parse(body.toString());
       res.writeHead(200, { "content-type": "audio/pcm;rate=24000" });
       res.write(Buffer.alloc(24000 * 2)); // one second
@@ -85,7 +88,7 @@ async function fakeAudio() {
     res.writeHead(404).end();
   });
   await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
-  return { server, seen, closed: () => closed, url: `http://127.0.0.1:${(server.address() as AddressInfo).port}` };
+  return { server, seen, state, closed: () => closed, url: `http://127.0.0.1:${(server.address() as AddressInfo).port}` };
 }
 
 class AudioBackend extends FakeBackend {
@@ -240,6 +243,24 @@ describe("/v1/audio", () => {
 
     const json = await s.api("/v1/audio/transcriptions", { body: { model: WHISPER } });
     expect(json.body.error.message).toContain("multipart/form-data");
+  });
+
+  it("loads the voice again after the speech server restarted, or stopped answering", async () => {
+    const s = await stack(true);
+    const speak = () => s.api("/v1/audio/speech", { body: { model: KOKORO, input: "hi", voice: "af_heart" } });
+    expect((await speak()).status).toBe(200);
+    s.audio.state.holding = false;
+    expect((await speak()).body.error).toMatchObject({ code: "model_unavailable", message: "The speech server restarted; try again." });
+    s.audio.state.holding = true;
+    expect((await speak()).status).toBe(200);
+    expect(s.backend.calls).toEqual([`load ${KOKORO}@`, `load ${KOKORO}@`]);
+    const { port } = s.audio.server.address() as AddressInfo;
+    s.audio.server.closeAllConnections();
+    await new Promise((r) => s.audio.server.close(r));
+    expect((await speak()).body.error.message).toBe("The speech server didn't answer.");
+    await new Promise<void>((r) => s.audio.server.listen(port, "127.0.0.1", r));
+    expect((await speak()).status).toBe(200);
+    expect(s.backend.calls).toHaveLength(3);
   });
 
   it("stops speaking when the client goes away", async () => {
