@@ -29,7 +29,9 @@ export interface GitHubAnswers {
   issueComments: unknown;
 }
 
+/** Who wrote it. GitHub sends a null user for a deleted account, which its pages show as "ghost". */
 function loginOf(o: Obj, what: string): string {
+  if (o.user === null) return "ghost";
   return strOf(asObj(o.user ?? null, `${what}.user`), "login", `${what}.user`);
 }
 
