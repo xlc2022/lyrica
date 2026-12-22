@@ -2085,7 +2085,8 @@ encrypt.
   its `RELEASE.json` (`commit`, `builtAt`, `version`, `schema`, `minReader`), makes it
   read-only and owned by root, and points `/opt/lyrica/current` at it, with
   a drain, a stop and a snapshot first when lyricad was running another
-  release.
+  release. That switch comes after every download and build, and a script
+  that stops after it stopped lyricad starts it again.
 - It installs the updater (`/usr/local/sbin/lyrica-update`,
   `lyrica-snapshot`, `lyrica-restore`, `lyrica-rollback`, and
   `/usr/local/lib/lyrica-update/common.sh`), its units, GitHub's pinned
@@ -2262,10 +2263,14 @@ check names and counts, never text.
   its note; build as
   `lyrica-build`; smoke test; drain (10 minutes, then undrain and give up);
   stop; `lyrica-snapshot` (pinned when the release raises `min_reader`);
-  switch `current` and `previous`; start; probation. A run that ends
-  without saying why (an error no step catches, or a kill) while fetching,
-  building or smoke-testing leaves the state `failed` with "stopped
-  unexpectedly", never a step still running.
+  switch `current` and `previous`; start; probation. A release is kept (in
+  `releases.json`, so Roll back offers it) from that switch on; the folder of
+  one that failed its smoke test goes when the next update passes. A run that
+  ends without saying why (an error no step catches, or a kill) before
+  probation leaves the state `failed` with "stopped unexpectedly", never a
+  step still running, and lyricad running. After SIGKILL or a power loss
+  `--resume` does that: `lyrica-probation.service` runs it at boot and when
+  `lyrica-update.service` fails.
 - **Browser upgrades.** Deploy sandbox tool changes with `install.sh` or
   the NixOS module before starting the new daemon. `lyrica-update`
   switches application releases only. For the move to Camoucat, users
@@ -2289,7 +2294,8 @@ check names and counts, never text.
   stopped) leaves `probation.json`; `lyrica-update --resume` starts it
   over from that file, at boot through `lyrica-probation.service` and
   before any other updater run (`--request`, `--tag`, `--check`). With no
-  file, or while another run holds the lock, `--resume` does nothing; when
+  file, `--resume` only closes what a kill left (a step on record, a
+  half-done restore); while another run holds the lock it does nothing; when
   another release runs by then (a rebuild's package, a rollback), it ends
   that probation, removes the file and goes idle, rolling nothing back.
 - **`lyrica-snapshot`** (lyricad stopped) copies `self.db`, the users'
@@ -2299,20 +2305,32 @@ check names and counts, never text.
   into `meta.json`. It keeps only the newest snapshot (the one taken before
   the running release, all going back to the previous release can need)
   and the newest set-aside folder.
-- **`lyrica-restore <snapshot>`** checks every file against `meta.json`,
-  moves what it replaces (with `-wal` and `-shm`) into
-  `<time>-set-aside/`, copies the snapshot in, removes stale logs, and
-  sets the recorded `min_reader` back to the snapshot's. An older
-  set-aside folder goes then.
+- **`lyrica-restore <snapshot>`** checks every file against `meta.json` and
+  that there is room (`--check` stops there, with lyricad running), copies the snapshot into
+  `/var/lib/lyrica/.restoring`, hard-links what it replaces (with `-wal` and
+  `-shm`; a copy when the snapshots are on another filesystem) into
+  `<time>-set-aside/`, moves the copies in, and sets the recorded
+  `min_reader` back to the snapshot's. An older set-aside folder goes then,
+  unless there was no `self.db` to set aside. A restore that fails puts the
+  replaced files back; one that was killed leaves `.restoring`, from which
+  `--undo` puts them back (lyricad's unit before it starts, on Debian and on
+  NixOS, the updater's `--resume`, and the next `lyrica-restore` or
+  `lyrica-snapshot` run it).
+  Anything written in between goes to
+  `/var/lib/lyrica-snapshots/<time>-from-unfinished-restore-…`, which nothing
+  removes.
 - **`sudo lyrica-rollback [commit] [--yes]`** goes back to the previous
   release (the only other kept one). When that release can't read the databases it
   restores the newest snapshot it can read (asking first at a terminal),
-  or refuses and names the oldest release it could go back to. Outside
+  or refuses and names the oldest release it could go back to. The snapshot
+  and the room for it are checked before lyricad stops. A rollback that
+  fails leaves the state `failed` with "Couldn't roll back: …" and lyricad
+  running on the release and databases it had. Outside
   probation it drains first.
 - **Units:** `lyrica-update.service` (oneshot, `Nice=10`, idle I/O),
   `lyrica-update.path`, `lyrica-rollback.service` (`--auto`),
-  `lyrica-probation.service` (`--resume` at boot when `probation.json`
-  exists; `Type=exec`, since probation waits for the first unlock and a
+  `lyrica-probation.service` (`--resume` at boot, and as
+  `lyrica-update.service`'s `OnFailure`; `Type=exec`, since probation waits for the first unlock and a
   oneshot would hold up boot and `nixos-rebuild`).
 - **The operator's part:** add the deploy key to the repository when
   install.sh printed one; keep a
@@ -2438,7 +2456,8 @@ system with the module on. Only x86_64-linux.
   root) checks the module's package: when `nixos-rebuild switch` changed
   it, it snapshots the databases and points the profile at it; a package
   that can't read them instead gets the newest readable snapshot restored,
-  with no snapshot first, which would replace that one. An
+  with no snapshot first, which would replace that one. The start may take
+  30 minutes for that. An
   unchanged package leaves an Update's choice in place, and so does a
   package whose commit is older in the running release's history (an
   Update leaves the system flake's lock behind; it fetches `repo.git`

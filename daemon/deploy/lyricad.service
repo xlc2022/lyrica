@@ -27,6 +27,9 @@ Environment=LYRICA_CLIENT_SOCKET=/run/lyrica-clients/lyricad.sock
 StateDirectory=lyrica lyrica/credentials lyrica/thread-tmp
 StateDirectoryMode=0700
 UMask=0077
+# A restore that was killed, by a power loss say: as root, the databases go back before lyricad opens them.
+ExecStartPre=+/bin/sh -c '[ ! -e /var/lib/lyrica/.restoring ] || exec /usr/local/sbin/lyrica-restore --undo'
+TimeoutStartSec=30min
 # The release `current` points at (docs/daemon.md, "Updates").
 ExecStart=/opt/lyrica/current/bin/lyrica serve --port 7340
 # lyricad unseals saved credentials itself into memory with systemd-creds decrypt --user.

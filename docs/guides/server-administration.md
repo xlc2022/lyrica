@@ -201,6 +201,10 @@ use the server's time zone.
 - A restore keeps the databases that it replaced in a `<time>-set-aside`
   folder there. The next restore replaces that folder, and its earlier
   contents are then gone.
+- If a restore was cut off and something was written before the updater put
+  the databases back, those files are in a
+  `<time>-from-unfinished-restore-…` folder there. Nothing removes it
+  automatically.
 
 ### Updates
 
@@ -246,7 +250,9 @@ for ten minutes after unlock. The updater records its state in
 - A failed check or repeated crash triggers an automatic rollback.
   The notice stays in **Notifications** for one week.
 - If the machine restarts during the check, `lyrica-probation.service`
-  starts a new ten-minute period after the next unlock.
+  starts a new ten-minute period after the next unlock. If it restarts
+  before the check, the update shows as failed with "stopped unexpectedly".
+  Start the update again.
 - Switching releases with a rebuild or rollback ends the check.
 
 **Packages.** An update installs no packages. When a release needs a new
@@ -282,6 +288,9 @@ again, or on NixOS with a rebuild. It never changes through an update.
   the newest snapshot that the release can read. It asks first, and
   `--yes` skips the question. If no snapshot is readable, it refuses and
   gives the oldest release to which it can go back.
+- If the snapshot is damaged or the disk has no room for a copy of the
+  databases, the rollback fails and the server continues on the release
+  that runs. Updates shows the cause. Correct it, then roll back again.
 
 ### Upgrading from a checkout
 
@@ -297,6 +306,8 @@ cd /root/lyrica && git pull
 daemon/deploy/install.sh
 ```
 
+- The script downloads and builds everything first. The server continues to
+  run until then, and starts again if the script fails.
 - The script installs that commit as a release in the same way: the turns
   finish, then a snapshot, the switch and a restart. The restart logs out
   all users.

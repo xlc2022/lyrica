@@ -23,6 +23,8 @@ lyricad_active && die "stop lyricad first: a snapshot is taken only after a clea
 [ -d "$STATE" ] || die "no $STATE"
 COMMIT=${COMMIT:-$(current_commit)}
 COMMIT=${COMMIT:-unknown}
+# A restore that was killed: its databases go back first, or this would copy half of them.
+if [ -e "$RESTORING" ]; then "${LYRICA_UPDATER_BIN:-/usr/local/sbin}/lyrica-restore" --undo; fi
 
 exec 9>"$UPDATE/snapshot.lock" 2>/dev/null || { mkdir -p "$UPDATE"; exec 9>"$UPDATE/snapshot.lock"; }
 flock 9
@@ -38,8 +40,7 @@ done
 mkdir -p "$SNAPSHOTS"
 chmod 0700 "$SNAPSHOTS"
 NEED=$(cd "$STATE" && du -cb -- "${FILES[@]}" $(for f in "${FILES[@]}"; do [ -s "$f-wal" ] && echo "$f-wal"; done) | tail -1 | cut -f1)
-FREE=$(df -B1 --output=avail "$SNAPSHOTS" | tail -1 | tr -d ' ')
-[ "$FREE" -gt $((NEED + NEED / 10 + 1048576)) ] || die "not enough room in $SNAPSHOTS: $NEED bytes needed, $FREE free"
+room_for "$SNAPSHOTS" "$NEED"
 
 AT=$(now)
 DIR="$SNAPSHOTS/$(date -u +%Y%m%dT%H%M%SZ)-${COMMIT:0:12}"

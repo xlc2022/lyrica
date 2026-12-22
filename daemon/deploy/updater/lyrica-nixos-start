@@ -34,6 +34,9 @@ if [ -z "$ORIGIN" ] || { [ -z "${LYRICA_REPO:-}" ] && [ "$ORIGIN" = git@github.c
   fi
 fi
 
+# A restore that was killed, by a power loss say: the databases go back before lyricad opens them.
+if [ -e "$RESTORING" ]; then "${LYRICA_UPDATER_BIN:-/usr/local/sbin}/lyrica-restore" --undo; fi
+
 [ "$(cat "$UPDATE/module-package" 2>/dev/null || true)" != "$PKG" ] || [ ! -e "$PROFILE" ] || exit 0
 
 # The flake's commit, whole, so Lyrica can send it to a model host (its updater
@@ -65,9 +68,8 @@ TAG=$(git --git-dir="$PREFIX/repo.git" for-each-ref --points-at "$COMMIT" --form
 jq --arg c "$COMMIT" --arg at "$(now)" --arg p "$PKG" --arg v "$(release_version "$TAG" "$COMMIT")" \
   '{commit: $c, builtAt: $at, version: $v, schema, minReader, path: $p}' <<<"$INFO" \
   >"$UPDATE/releases/$COMMIT/RELEASE.json"
-add_release "$COMMIT" "$UPDATE/releases/$COMMIT"
 NEEDED=$(releases_json | jq -c '.minReader // {}')
-REL=$(release_info "$COMMIT")
+REL=$(cat "$UPDATE/releases/$COMMIT/RELEASE.json")
 if [ -f "$STATE/self.db" ] && ! reads "$REL" "$NEEDED"; then
   # Restoring sets aside what is there now, so no snapshot first: it would replace the one this needs.
   SNAP=$(releases_json | jq -r --argjson r "$REL" '
@@ -83,6 +85,7 @@ elif [ "$(current_commit)" != "$COMMIT" ] && [ -f "$STATE/self.db" ]; then
   say "the module's package changed to ${COMMIT:0:12}: snapshot first"
   "${LYRICA_UPDATER_BIN:-/usr/local/sbin}/lyrica-snapshot" --commit "$(current_commit || true)" >/dev/null
 fi
+add_release "$COMMIT" "$UPDATE/releases/$COMMIT"
 switch_to "$COMMIT"
 raise_min_reader "$REL"
 echo "$PKG" >"$UPDATE/module-package"

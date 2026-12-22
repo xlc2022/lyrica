@@ -144,7 +144,8 @@ function cutOff(state: StateFile): Updates["state"] | undefined {
 const settled = (state: StateFile) => !state.state || state.state === "idle" || state.state === "failed" || !!cutOff(state);
 
 const TAG = /^update\/[A-Za-z0-9._-]{1,64}$/;
-const COMMIT = /^[0-9a-f]{7,40}$/;
+/** A kept release: its commit, or on NixOS the store hash of a build from a changed checkout. */
+const COMMIT = /^[0-9a-z]{7,40}$/;
 /** The latest merge is named by its whole commit: the updater checks it is on main. */
 const FULL = /^[0-9a-f]{40}$/;
 
