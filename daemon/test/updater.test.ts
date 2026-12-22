@@ -542,6 +542,19 @@ describe("lyrica-rollback", () => {
     expect(existsSync(join(w.state, ".restoring"))).toBe(false);
   });
 
+  it("keeps the snapshot's databases when the switch fails after lyricad already points at the older release", async () => {
+    const { w, a, b, stub, self } = await contracted();
+    // A disk that fills as releases.json is written, after the links.
+    stub("mktemp", `[ "$(readlink "$LYRICA_PREFIX/current")" != "releases/${a}" ] || exit 1; PATH=\${PATH#*:} exec mktemp "$@"`);
+    expect((await w.run("lyrica-rollback", "--yes", a)).code).not.toBe(0);
+    rmSync(join(w.fake, "mktemp"));
+    expect(w.current()).toBe(a);
+    expect(self()).toEqual(["self v0", false]);
+    expect((await w.run("lyrica-restore", "--undo")).code).toBe(0);
+    expect(self()).toEqual(["self v0", false]);
+    expect(w.json("releases.json")).toMatchObject({ current: a, previous: b, minReader: S(1, 1, 1) });
+  });
+
   it("puts the databases back when the switch itself fails", async () => {
     const { w, a, b, stub, self, lyricad, goesBack } = await contracted();
     stub("ln", "exit 1");

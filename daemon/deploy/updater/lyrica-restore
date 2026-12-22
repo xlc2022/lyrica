@@ -137,7 +137,7 @@ finish() {
   trap '' TERM INT HUP
   exec 9>&-
   # Not switched, so not both: the databases go back too.
-  if [ -n "$SWITCH" ] && [ "$(current_commit)" != "$SWITCH" ]; then rm -f -- "${RESTORING:?}/switch"; fi
+  if [ -n "$SWITCH" ] && ! points_at "$SWITCH"; then rm -f -- "${RESTORING:?}/switch"; fi
   # Its own process, so an error in it stops it before it removes anything.
   "$0" --undo || say "couldn't put the databases back; every one is in ${ASIDE:-$STATE}. Fix the cause, then run lyrica-restore --undo"
   exit "$code"

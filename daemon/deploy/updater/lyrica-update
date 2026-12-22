@@ -262,6 +262,8 @@ build_debian() {
   local info
   info=$(build_info "$work/src" "${LYRICA_NODE:-node}" bin/lyrica) || return 1
   chown -R root:root "$work" 2>/dev/null || true
+  # A process the build left behind can't put a link back in a folder it opened to all.
+  chmod -R go-w "$work"
   rm -rf -- "$work/src/RELEASE.json"
   jq --arg c "$COMMIT" --arg t "$TAG" --arg at "$(now)" --arg v "$(release_version "$TAG" "$COMMIT")" \
       '{commit: $c, tag: $t, builtAt: $at, version: $v, schema, minReader}' <<<"$info" >"$work/src/RELEASE.json" || return 1

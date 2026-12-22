@@ -154,6 +154,15 @@ reads() { # release-json needed-json
   jq -n --argjson r "$1" --argjson n "$2" '[("self","user","pool") as $k | ($r.schema[$k] // 0) >= ($n[$k] // 0)] | all' | grep -qx true
 }
 
+# Whether lyricad already starts this release, whatever releases.json says so far: switch_to writes that last.
+points_at() { # commit
+  local path
+  if [ -n "$NIX" ]; then
+    path=$(jq -r --arg c "$1" '.releases[] | select(.commit == $c) | .path' "$UPDATE/releases.json" | head -1)
+    [ -n "$path" ] && [ "$(readlink -f "$PROFILE")" = "$(readlink -f "$path")" ]
+  else [ "$(readlink "$PREFIX/current")" = "releases/$1" ]; fi
+}
+
 # Points lyricad at a release. Debian: the current symlink (and previous). NixOS: the profile.
 switch_to() { # commit
   local commit=$1 from

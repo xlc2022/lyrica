@@ -299,6 +299,7 @@ else
   # As the updater does: the build's own code never runs as root, and a link it left at RELEASE.json is never written through.
   INFO=$(build_info "$WORK/src" node bin/lyrica)
   chown -R root:root "$WORK"
+  chmod -R go-w "$WORK"
   rm -rf "$WORK/src/RELEASE.json"
   jq --arg c "$COMMIT" --arg at "$(now)" --arg v "$(git -C "$SRC" describe --tags --match 'update/*' --always 2>/dev/null | sed 's|^update/||')" \
     '{commit: $c, builtAt: $at, version: (if $v == "" then "dev" else $v end), schema, minReader}' <<<"$INFO" >"$WORK/src/RELEASE.json"
