@@ -449,8 +449,8 @@ function LineRow({ ctx, detail, line, focused, cap, onChange }: { ctx: ShellCont
           <p>The agent won't write it again from the same messages. The thread stays.</p>
           <ErrorText error={error} />
           <div className="dlg-actions">
-            <button type="button" onClick={() => setMode(undefined)}>Cancel</button>
-            <button type="submit" className="danger primary" autoFocus disabled={busy}>Delete</button>
+            <button type="button" autoFocus onClick={() => setMode(undefined)}>Cancel</button>
+            <button type="submit" className="danger primary" disabled={busy}>Delete</button>
           </div>
         </Dialog>
       )}

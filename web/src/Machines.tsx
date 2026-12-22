@@ -158,8 +158,8 @@ function RemoveMachine({ machine, onCancel, onConfirm }: { machine: MachineInfo;
         </section>
       )}
       <div className="dlg-actions">
-        <button type="button" onClick={onCancel}>Cancel</button>
-        <button type="submit" className="danger primary" autoFocus>Remove</button>
+        <button type="button" autoFocus onClick={onCancel}>Cancel</button>
+        <button type="submit" className="danger primary">Remove</button>
       </div>
     </Dialog>
   );
