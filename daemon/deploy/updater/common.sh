@@ -213,6 +213,8 @@ prune_releases() {
   local keep built=$PREFIX/releases
   [ -z "$NIX" ] || built=$UPDATE/releases
   keep=$(releases_json | jq -r '[.current, .previous] | map(select(. != null)) | .[]')
+  # install.sh can run beside an update: the release that one is about to switch to stays.
+  keep+=$'\n'$(jq -r 'select(.state != "idle" and .state != "failed") | .commit // empty' "$UPDATE/state.json" 2>/dev/null || true)
   for c in $({ releases_json | jq -r '(.releases // [])[].commit'; ls -- "$built" 2>/dev/null || true; } | sort -u); do
     grep -qx "$c" <<<"$keep" && continue
     say "removing kept release $c"

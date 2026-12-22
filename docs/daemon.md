@@ -2313,8 +2313,9 @@ check names and counts, never text.
   `min_reader` back to the snapshot's. An older set-aside folder goes then,
   unless there was no `self.db` to set aside. A restore that fails puts the
   replaced files back; one that was killed leaves `.restoring`, from which
-  `--undo` puts them back (the updater's `--resume`, the next
-  `lyrica-restore` or `lyrica-snapshot`, and `lyrica-nixos-start` run it).
+  `--undo` puts them back (lyricad's unit before it starts, on Debian and on
+  NixOS, the updater's `--resume`, and the next `lyrica-restore` or
+  `lyrica-snapshot` run it).
   Anything written in between goes to
   `/var/lib/lyrica-snapshots/<time>-from-unfinished-restore-…`, which nothing
   removes.
