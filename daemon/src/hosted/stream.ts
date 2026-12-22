@@ -12,8 +12,6 @@ export type Client = (id: string, event: ThreadEvent) => void;
 
 /** Events kept for reconnecting streams. Older ones reload from stored entries. */
 const BUFFER = 500;
-/** Each lyricad run gets its own epoch, so an event ID from before a restart is never mistaken for a current one. */
-const EPOCH = randomBytes(4).toString("hex");
 /** Besides text and reasoning, the events that draw a message being written (web/src/live.ts). */
 const WRITING = new Set<ThreadEvent["type"]>(["tool_call", "tool_start", "tool_end", "recall", "remember"]);
 /** How often a call's arguments are sent while the agent writes them. */
@@ -26,6 +24,8 @@ const OUTPUT_BATCH_CHARS = 64 * 1024;
 export class ThreadStream {
   private readonly buffer: { n: number; event: ThreadEvent }[] = [];
   private n = 0;
+  /** Each stream has its own, so an event ID from before a restart, or from a record dropped since, is never mistaken for a current one. */
+  private readonly epoch = randomBytes(4).toString("hex");
   private readonly clients = new Set<Client>();
   /** The model request a turn waits on now, if one is. */
   liveCall: { call: Api.LiveCall; at: number } | null = null;
@@ -43,7 +43,7 @@ export class ThreadStream {
       const [epoch, num] = lastEventId.split("-");
       const after = Number(num);
       const oldest = this.buffer[0]?.n ?? this.n + 1;
-      if (epoch !== EPOCH || !Number.isInteger(after) || after < oldest - 1 || after > this.n) client(this.id(this.n), { type: "reset" });
+      if (epoch !== this.epoch || !Number.isInteger(after) || after < oldest - 1 || after > this.n) client(this.id(this.n), { type: "reset" });
       else { for (const b of this.buffer) if (b.n > after) client(this.id(b.n), b.event); replayed = true; }
     }
     // A view that opens mid-message (the person came back to the thread, or the buffer ran out) gets the message so far,
@@ -58,7 +58,7 @@ export class ThreadStream {
   /** Every view goes (the thread closed). */
   clear(): void { this.clients.clear(); }
 
-  private id(n: number): string { return `${EPOCH}-${n}`; }
+  private id(n: number): string { return `${this.epoch}-${n}`; }
 
   /** An event for every open view, kept for replay. */
   publish(event: ThreadEvent): void {

@@ -2835,7 +2835,7 @@ export interface Health {
   locked: boolean;
   checks: { name: string; ok: boolean; error?: string }[];
 }
-/** Work a drain waits for: a turn (or a message waiting for a model), a subagent run, a sleep run. */
+/** Work a drain waits for: a turn (or a message waiting to be sent), a subagent run, a sleep run. */
 export interface BusyItem { kind: "turn" | "subagent" | "sleep"; userId: string; pool?: Pool; threadId?: string }
 /** POST /drain: new turns are refused (409 `{ updating: true }`) until /undrain or a restart. Empty `busy` means idle. */
 export interface Drain { busy: BusyItem[] }

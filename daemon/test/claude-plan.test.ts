@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, realpathSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, realpathSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Locked, type ClaudePlanDirs } from "@lyrica/core";
@@ -62,5 +62,32 @@ describe("the Claude plan's routes", () => {
 
     expect((await ada.del(`${u}/endpoints/${id}`)).status).toBe(200);
     expect(recorded(record).filter((r) => r.args?.join(" ") === "auth logout")).toHaveLength(2);
+  });
+
+  it("remove a plan on a server without Claude Code, and one signed out while the home isn't mounted", async () => {
+    const rt = await runtime();
+    const { base } = await daemon(rt);
+    await browser(base).post("/api/unlock", { passphrase: "passphrase" });
+    const ada = await login(base, "ada", "pw");
+    const u = `/api/u/${rt.ada.id}`, dirs = planDirs(), credential = join(dirs.config, ".credentials.json");
+    const program = fakeClaude(join(realpathSync(mkdtempSync(join(tmpdir(), "lyricad-claude-gone-"))), "record.jsonl"));
+    const signIn = async () => {
+      useClaudePlanHome(() => dirs, program);
+      const started = await ada.post<PlanSignInStarted>(`${u}/plans/sign-in`, { plan: "claude", name: "Claude" });
+      return (await ada.post<EndpointInfo>(`${u}/plans/sign-in/${started.body.id}`, { code: "good-code#state" })).body.id;
+    };
+    const first = await signIn();
+    useClaudePlanHome(() => dirs, `${program}-gone`);
+    expect((await ada.del(`${u}/endpoints/${first}`)).status).toBe(200);
+    expect(existsSync(credential)).toBe(false);
+
+    const second = await signIn();
+    const locked = () => useClaudePlanHome(() => { throw new Locked("the home workspace is not mounted"); }, program);
+    locked();
+    expect((await ada.del(`${u}/endpoints/${second}`)).status).toBe(409);
+    useClaudePlanHome(() => dirs, program);
+    expect((await ada.post(`${u}/endpoints/${second}/sign-out`, {})).status).toBe(200);
+    locked();
+    expect((await ada.del(`${u}/endpoints/${second}`)).status).toBe(200);
   });
 });

@@ -347,11 +347,11 @@ export class Lyricad implements Drainable {
       this.log("lyricad is setting up");
       return;
     }
-    if (await this.keyring.unlockSaved().catch((err: Error) => { this.unlockFailed(err); this.log(`the saved passphrase didn't unlock self.db: ${firstLine(err)}`); return false; })) {
-      await this.unlocked();
-    } else {
-      this.log("lyricad is locked");
-    }
+    // The listeners are open by now, so someone may have typed the passphrase already.
+    await this.unlocking?.catch(() => {});
+    if (this.services) return;
+    const saved = () => this.keyring.unlockSaved().catch((err: Error) => { this.unlockFailed(err); this.log(`the saved passphrase didn't unlock self.db: ${firstLine(err)}`); return false; });
+    if (!(await this.unlockOnce(saved))) this.log("lyricad is locked");
   }
 
   /**
@@ -495,16 +495,27 @@ export class Lyricad implements Drainable {
 
   private unlocking: Promise<void> | undefined;
 
-  /** Unlocks self.db. One unlock at a time: the self-test can take a while, and a second open would close the first. */
+  /** Unlocks self.db with a typed passphrase. */
   async unlock(passphrase: string): Promise<void> {
-    if (this.services || this.unlocking) throw new HttpError(409, "already unlocked or unlocking");
-    this.unlocking = (async () => {
+    await this.unlockOnce(async () => {
       try {
         await this.keyring.unlockSelf(passphrase);
       } catch (err) {
         this.unlockFailed(err as Error);
         throw err;
       }
+      return true;
+    });
+  }
+
+  /**
+   * Opens self.db with `open` and builds everything that needs it; false when there was nothing to open it with. One
+   * unlock at a time, typed or saved: the self-test can take a while, and a second open would close the first.
+   */
+  private async unlockOnce(open: () => Promise<boolean>): Promise<boolean> {
+    if (this.services || this.unlocking) throw new HttpError(409, "already unlocked or unlocking");
+    this.unlocking = (async () => {
+      if (!(await open())) return;
       this.unlockError = undefined;
       await this.unlocked();
     })();
@@ -513,6 +524,7 @@ export class Lyricad implements Drainable {
     } finally {
       this.unlocking = undefined;
     }
+    return !!this.services;
   }
 
   /** A database this release can't read or migrate fails the health check; a wrong passphrase doesn't. */
@@ -736,6 +748,7 @@ export class Lyricad implements Drainable {
       clips: (u, p, t, make, toolCallId) => { clips.start({ userId: u, pool: p, threadId: t }, make, toolCallId); this.userEvents.changed(u); },
       clipsMaking: (u, p, t) => clips.making(u, p, t),
       resume: (u, p, t, at, note) => wakeups.resume(u, p, t, at, note),
+      paused: (u, p, t) => { const project = projectOf(u, p, t); return !!project && project !== t && stopped(u, p, project); },
       threads: children, onTurn: (u, p, t, working, byPerson) => {
         children.turn(u, p, t, working);
         if (!working) routines.ended(u, p, t);
@@ -1171,7 +1184,7 @@ export class Lyricad implements Drainable {
     }
   }
 
-  /** What a drain waits for: turns (and messages waiting for a model), subagent runs and sleep runs. IDs only. */
+  /** What a drain waits for: turns (and messages waiting to be sent), subagent runs and sleep runs. IDs only. */
   busy(): BusyItem[] {
     const s = this.services;
     if (!s) return [];

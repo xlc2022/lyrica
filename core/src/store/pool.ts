@@ -390,6 +390,8 @@ const entryId = (thread: string, n: number) => `e:${thread}#${n}`;
 const revisionBody = (raw: string): Body => { const { renamed: _, ...body } = JSON.parse(raw) as Body & { renamed?: unknown }; return body; };
 /** Renames applied in order, oldest first, each as one rewriter. */
 const respeller = (renames: Respelling[][]) => { const fs = renames.map(pathRewriter); return (s: string) => fs.reduce((t, f) => f(t), s); };
+/** The hidden threads and every thread under one. */
+const UNDER_HIDDEN = "WITH RECURSIVE under(id) AS (SELECT id FROM threads WHERE hidden = 1 UNION SELECT t.id FROM threads t JOIN under u ON t.parent = u.id) SELECT id FROM under";
 const TOOL_TEXT_LIMIT = 2000;
 /** The most a person's line for tonight's dream holds. */
 export const SLEEP_FOCUS_LIMIT = 300;
@@ -485,12 +487,20 @@ export class PoolReader {
     return [project, ...children.map((r) => r.id)];
   }
 
-  /** With `parent`, only that thread's subagents, or with `children` its other daughters (child threads, branches, copies). */
+  /**
+   * With `parent`, only that thread's subagents, or with `children` its other daughters (child threads, branches, copies).
+   * Without `includeHidden`, a hidden thread takes those under it along: hiding a project hides its threads.
+   */
   listThreads(opts: { includeHidden?: boolean; parent?: string; children?: boolean } = {}): Thread[] {
-    const where = [opts.includeHidden ? "" : "hidden = 0", opts.parent === undefined ? "" : `parent = @parent AND subagent = ${opts.children ? 0 : 1}`].filter(Boolean);
+    const where = [opts.includeHidden ? "" : `id NOT IN (${UNDER_HIDDEN})`, opts.parent === undefined ? "" : `parent = @parent AND subagent = ${opts.children ? 0 : 1}`].filter(Boolean);
     const rows = this.db.prepare(`SELECT * FROM threads ${where.length ? `WHERE ${where.join(" AND ")}` : ""} ORDER BY created_at`)
       .all(opts.parent === undefined ? {} : { parent: opts.parent }) as ThreadRow[];
     return rows.map(toThread);
+  }
+
+  /** Whether the thread, or one it is under, is hidden. */
+  isHidden(threadId: string): boolean {
+    return !!this.db.prepare(`SELECT 1 FROM (${UNDER_HIDDEN}) WHERE id = ?`).get(threadId);
   }
 
   /** The thread's Pi entries, in order, for `SessionManager.inMemory`. */

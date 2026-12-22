@@ -340,6 +340,44 @@ describe("the agent's context", () => {
     stream.close();
   });
 
+  it("holds the thread only while /compact runs: Stop ends it alone, and what came meanwhile goes after it", async () => {
+    const { rt, d, ada, model, thread, path, stream, turn, fitAfterFirst } = await setup("general", 16_384 + guidanceTokens);
+    await turn(medium("FIRST-MARK"));
+    await fitAfterFirst(MANY);
+    for (const mark of MORE) await turn(medium(`${mark}-MARK`));
+    const host = d.services!.host.get(rt.ada.id, "general", thread.id);
+    const compacting = async () => {
+      const from = stream.events.length;
+      const done = ada.post(`${path}/compact`, {});
+      await stream.until((e) => e.type === "compacting" && e.running, from);
+      return { from, done };
+    };
+    // Stopped: a view that shows Stop hears it ended, and the next message is answered.
+    model.reply({ text: "a summary nobody waits for", slowMs: 1_500 });
+    const stopped = await compacting();
+    let settled = false;
+    const waited = host.settled().then(() => { settled = true; });
+    await new Promise((r) => setTimeout(r, 50));
+    expect(settled).toBe(false);
+    await ada.post(`${path}/stop`);
+    await stopped.done;
+    await waited;
+    await stream.until((e) => e.type === "turn_end" && e.aborted, stopped.from);
+    model.reply({ text: "Answered." });
+    await turn("AFTER-STOP");
+    expect(sent(model.requests.at(-1)!)).toContain("AFTER-STOP");
+
+    // The answer to a held request, given while it compacts, reaches the agent once it is done.
+    model.reply({ text: "PI-SUMMARY-MARK, with every decision and the open points kept for later.", slowMs: 500 });
+    const { from, done } = await compacting();
+    await host.resume("HELD-ANSWER-MARK");
+    await done;
+    await stream.until((e) => e.type === "text", from);
+    await host.settled();
+    expect(sent(model.requests.at(-1)!)).toContain("HELD-ANSWER-MARK");
+    stream.close();
+  });
+
   it("doesn't compact when the turn that asked for it was stopped", async () => {
     const { ada, model, path, stream, turn, fitAfterFirst } = await setup("general", 16_384 + guidanceTokens);
     await turn(long("FIRST-MARK"));

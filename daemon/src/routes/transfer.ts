@@ -1,7 +1,7 @@
 // Export and import of threads, memory and settings.
 
 import type * as Api from "../api.ts";
-import { HttpError, route, type Request, type Route } from "../http.ts";
+import { HttpError, route, sendStream, type Request, type Route } from "../http.ts";
 import { notifications } from "../notifications.ts";
 import { exportCounting, exportInfo, importingOf, importLyricaFile, lyricaFile, threadMarkdown } from "../transfer.ts";
 import { importSettings, SETTINGS_FILE_LIMIT, settingsFile, settingsInfo } from "../backup.ts";
@@ -25,10 +25,7 @@ export function transferRoutes(c: RouteContext): Route[] {
         "content-type": "application/gzip", "cache-control": "no-store", "content-disposition": `attachment; filename*=UTF-8''${encodeURIComponent(file.name)}`,
         "content-security-policy": "default-src 'none'", "x-content-type-options": "nosniff",
       });
-      file.stream.on("error", () => r.res.destroy());
-      // Cancel or a closed tab stops the reads in the sandbox too.
-      r.res.on("close", () => { if (!r.res.writableFinished) file.stream.destroy(); });
-      file.stream.pipe(r.res);
+      sendStream(file.stream, r.res);
       return undefined;
     }),
     route("GET", `${u}/threads/import`, (r): Api.ThreadImporting => {

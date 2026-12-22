@@ -19,7 +19,7 @@ import type { RouteContext } from "./context.ts";
 
 const MESSAGE_PAGE = 50;
 
-/** Cards whose Run is starting now, so a second press doesn't run the script twice. */
+/** Cards whose answer or Run is being taken now, so a second press doesn't answer or run the script twice. */
 const runningCards = new Set<string>();
 
 /**
@@ -405,6 +405,7 @@ export function conversationRoutes(c: RouteContext): Route[] {
       const project = owner(d, user, o => o[pool].projectOf(thread.id));
       if (project && project !== thread.id && s().children.stopped(user.id, pool, project)) throw new HttpError(409, "this project is paused or hidden");
       const n = Number(r.params.n);
+      const key = `${user.id}/${pool}/${thread.id}/${n}`;
       const label = owner(d, user, o => {
         const store = o[pool];
         const q = store.questions(thread.id).find(q => q.n === n);
@@ -414,11 +415,19 @@ export function conversationRoutes(c: RouteContext): Route[] {
         if (!ask) throw new HttpError(404, "no such question");
         if (!Number.isInteger(option) || option < 0 || option >= ask.options.length) throw new HttpError(400, "option is out of range");
         if (ask.options[option]!.secret) throw new HttpError(400, "Run needs the text typed on the card: open the thread");
-        if (!store.closeQuestion(thread.id, option, n)) throw new HttpError(409, "this question is closed");
+        if (runningCards.has(key)) throw new HttpError(409, "this question is already being answered");
         return ask.options[option]!.label;
       });
-      s().children.userWrote(user.id, pool, thread.id);
-      await s().host.get(user.id, pool, thread.id).send(label, { answer: n });
+      // Closed only once the answer is taken: one refused (no model is set, say) leaves the question open to answer again.
+      runningCards.add(key);
+      try {
+        await s().host.get(user.id, pool, thread.id).send(label, { answer: n });
+        // Withdrawn meanwhile for a newer question: that one stays open.
+        if (owner(d, user, o => o[pool].closeQuestion(thread.id, option, n))) {
+          s().children.questionsChanged(user.id, pool, thread.id);
+          s().children.userWrote(user.id, pool, thread.id);
+        }
+      } finally { runningCards.delete(key); }
       r.res.writeHead(204); r.res.end();
       return undefined;
     }),
@@ -463,7 +472,9 @@ export function conversationRoutes(c: RouteContext): Route[] {
         owner(d, user, o => o[pool].closeQuestion(thread.id, run, n));
         s().children.questionsChanged(user.id, pool, thread.id);
         s().children.userWrote(user.id, pool, thread.id);
-        await s().host.get(user.id, pool, thread.id).send(`${label} (background command ${job.id}: you're told when it ends)`, { answer: n });
+        // The script runs either way: an answer that can't start a turn is kept in the thread, whose view says why.
+        await s().host.get(user.id, pool, thread.id).send(`${label} (background command ${job.id}: you're told when it ends)`, { answer: n, keep: true })
+          .catch((err: Error) => d.log(`a Run's answer started no turn: ${err.name}`));
         return { job: job.id };
       } finally {
         secret.fill(0);

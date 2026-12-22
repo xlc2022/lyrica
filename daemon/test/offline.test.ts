@@ -139,6 +139,37 @@ describe("every chat model offline", () => {
     stream.close();
   });
 
+  it("starts nothing in a paused project when the machine is back, and sends what waits once it resumes", async () => {
+    const rt = await runtime();
+    const dm = await daemon(rt, { offlineRetryMs: 100 });
+    await browser(dm.base).post("/api/unlock", { passphrase: "passphrase" });
+    const ada = await login(dm.base, "ada", "pw");
+    const model = await fakeOpenAI({ label: "gpu", models: [{ id: "qwen3.8-27b" }] });
+    await localModel(ada, rt.ada.id, model.baseUrl);
+    const root = `/api/u/${rt.ada.id}/threads`;
+    const { host } = dm.d.services!;
+    const project = (await ada.post<ThreadSummary>(root, { pool: "general", title: "Rack", project: true })).body;
+    await ada.post(`${root}/general/${enc(project.id)}/messages`, { text: "mount the rack" });
+    await host.get(rt.ada.id, "general", project.id).settled();
+    const n = (await ada.get<MessagePage>(`${root}/general/${enc(project.id)}/messages`)).body.messages[0]!.n;
+    const child = (await ada.post<ThreadSummary>(`${root}/general/${enc(project.id)}/messages/${n}/thread`, { title: "Rack" })).body;
+    await host.get(rt.ada.id, "general", child.id).settled();
+    await model.stop();
+    const path = `${root}/general/${enc(child.id)}`;
+    const stream = ada.events(`${path}/events`);
+    await stream.ready;
+    await ada.post(`${path}/messages`, { text: "HELD-MARK" });
+    await stream.until(is("offline"));
+
+    expect((await ada.patch(`${root}/general/${enc(project.id)}`, { paused: true })).status).toBe(200);
+    const back = await fakeOpenAI({ label: "gpu", models: [{ id: "qwen3.8-27b" }], port: model.port });
+    await new Promise((r) => setTimeout(r, 1_000));
+    expect(back.requests).toHaveLength(0);
+    await ada.patch(`${root}/general/${enc(project.id)}`, { paused: false });
+    await expect.poll(() => JSON.stringify(back.requests)).toContain("HELD-MARK");
+    stream.close();
+  });
+
   it("answers an offline title, sleep and HTTP call without crashing", async () => {
     const rt = await runtime();
     const dm = await daemon(rt, { offlineRetryMs: 60_000 });

@@ -5,6 +5,7 @@ import type { Server as NetServer } from "node:net";
 import type { Server as HttpServer } from "node:http";
 import type { TLSSocket } from "node:tls";
 import { extname, join, normalize, sep } from "node:path";
+import type { Readable } from "node:stream";
 import { AuthError, CloudModelForbidden, Forbidden, GitAccountProblem, HostRefused, McpServerProblem, Locked, MigrationFailed, NoModel, Offline, PairingFailed, SchemaTooNew, SchemaTooOld, WrongPassword } from "@lyrica/core";
 import { COOKIE } from "./auth.ts";
 
@@ -79,7 +80,10 @@ export function readBody(req: IncomingMessage, limit: number): Promise<Buffer> {
       if (size > limit) { reject(new HttpError(413, `too large: the limit is ${limit} bytes`)); req.destroy(); return; }
       chunks.push(c);
     });
-    req.on("end", () => resolve(Buffer.concat(chunks)));
+    // Over HTTP/2 a request cut off part-way still ends, without an error: what arrived is never taken for the whole body.
+    const cutOff = () => reject(new HttpError(400, "the upload was cut off; send it again"));
+    req.on("aborted", cutOff);
+    req.on("end", () => { if (req.aborted || size < declared) cutOff(); else resolve(Buffer.concat(chunks)); });
     req.on("error", reject);
   });
 }
@@ -241,6 +245,19 @@ export function sendJson(res: ServerResponse, status: number, body: unknown, hea
   res.end(data);
 }
 
+/**
+ * Sends a stream as the response's body, once its head is written. A stream that fails ends the response (unheard, its
+ * error would stop lyricad), and a response the client left, by Cancel, a seek or a closed tab, stops the stream, so the
+ * file it reads or the sandbox behind it is let go.
+ */
+export function sendStream(stream: Readable, res: ServerResponse): void {
+  stream.on("error", () => res.destroy());
+  res.on("close", () => stream.destroy());
+  // The client may have left while the stream was opened, and that close isn't heard again. HTTP/2's response says so on its stream.
+  if (res.destroyed || (res as { stream?: { destroyed: boolean } }).stream?.destroyed) stream.destroy();
+  else stream.pipe(res);
+}
+
 /** The status for an error thrown by core or a handler. Validation errors are plain `Error`s with readable messages. */
 export function statusOf(err: unknown): number {
   if (err instanceof HttpError) return err.status;
@@ -284,8 +301,7 @@ export function serveStatic(dir: string, path: string, res: ServerResponse, head
     "cache-control": hashed ? "public, max-age=31536000, immutable" : "no-cache",
   });
   if (head) { res.end(); return true; }
-  // A file that can't be read after all (an update swapping the folder, a socket) ends this response; unheard, its error would stop lyricad.
-  createReadStream(file).on("error", () => res.destroy()).pipe(res);
+  sendStream(createReadStream(file), res);
   return true;
 }
 

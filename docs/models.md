@@ -2504,7 +2504,9 @@ Sign-in (`POST …/plans/sign-in` with `plan: "claude"`) runs
 - A refused code gives the first line of Claude Code itself, with anything
   that has the shape of a token or a code omitted.
 - **Sign out** and the removal of the plan also run `claude auth logout`
-  there.
+  there. Where Claude Code can't start, lyricad deletes its credential file
+  instead. Both answer `409` while the home isn't mounted; a plan that is
+  signed out already can still be removed.
 - A settings file contains a Claude plan as signed out.
 - `GET …/plans/claude` says if Claude Code runs on this server
   (`installed`). A plan where it does not shows `notInstalled`.

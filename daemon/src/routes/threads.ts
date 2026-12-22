@@ -8,7 +8,7 @@ import {
 } from "@lyrica/core";
 import type * as Api from "../api.ts";
 import { THREAD_TASKS } from "../api.ts";
-import { HttpError, route, type Route } from "../http.ts";
+import { HttpError, route, sendStream, type Route } from "../http.ts";
 import type { Lyricad } from "../lyricad.ts";
 import { SEARCH_PAGE, searchMessages } from "../search.ts";
 import { sweepLine } from "../sweep.ts";
@@ -103,7 +103,14 @@ function changeSettings(d: Lyricad, user: User, pool: Pool, thread: Thread, chan
   }
   const preset = change.preset === undefined ? current.preset : change.preset;
   const next = { ...current, localOnly, overrides, ...(preset ? { preset } : {}) };
-  for (const [task, list] of Object.entries(overrides)) overrides[task as Api.ThreadTask] = models.checkThreadList(next, task as Api.ThreadTask, list);
+  for (const [task, list] of Object.entries(overrides) as [Api.ThreadTask, Api.ModelRef[]][]) {
+    if (change.models && task in change.models) overrides[task] = models.checkThreadList(next, task, list);
+    // A pick kept from before is checked only when the thread turns local-only, and only for a cloud model: one that is
+    // switched off or no longer does the job is skipped at its next use, and doesn't hold up another setting.
+    else if (localOnly && !current.localOnly) for (const ref of list) {
+      try { models.checkThreadList(next, task, [ref]); } catch (err) { if (err instanceof CloudModelForbidden) throw err; }
+    }
+  }
   // LoRA strengths are for the model it will talk on, this change's model applied: checked before anything is written.
   const loras = change.loras === undefined ? undefined
     : chosenLoras(models.resolve("chat", next, {}, { evenIfDown: true }).offering, change.loras);
@@ -200,7 +207,7 @@ export function pictureRoutes(c: RouteContext): Route[] {
       r.res.writeHead(range ? 206 : 200, { "content-type": file.type, "content-length": String(range ? end - range.start + 1 : file.size), "cache-control": "no-store",
         "accept-ranges": "bytes", ...(range ? { "content-range": `bytes ${range.start}-${end}/${file.size}` } : {}),
         "content-security-policy": "default-src 'none'; sandbox", "x-content-type-options": "nosniff" });
-      file.stream.on("error", () => r.res.destroy()); file.stream.pipe(r.res);
+      sendStream(file.stream, r.res);
       return undefined;
     }),
     // A picture of the offline copy of Wikipedia, for a message to show: kiwix-serve's alone, so none leaves the server.
