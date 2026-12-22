@@ -456,7 +456,8 @@ function scan(command: string, out: string[][], depth: number, { from = 0, sub =
           // A body that expands joins a line that ends in a backslash to the next, so that one can't be the delimiter alone.
           let slashes = 0;
           if (!h.quoted) while (line[line.length - 1 - slashes] === "\\") slashes++;
-          joined = slashes % 2 ? line.slice(0, -1) : "";
+          // No more of it than shows it isn't the delimiter, so a long run of such lines stays linear.
+          joined = slashes % 2 ? line.slice(0, Math.min(line.length - 1, h.word.length + 1)) : "";
           at = next;
           end = at;
         }
