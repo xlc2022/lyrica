@@ -24,6 +24,8 @@ const TICK_BUDGET_MS = 2_000;
 export class Embedder {
   private running = false;
   private readonly restUntil = new Map<string, number>();
+  /** The pools whose lost vectors were looked for since the start. */
+  private readonly checked = new Set<string>();
   constructor(private readonly o: EmbedderOptions) {}
 
   /** One pass over every unlocked pool, one at a time; a pass still running isn't joined by another. */
@@ -72,6 +74,8 @@ export class Embedder {
     const keepOut = local ? [] : this.o.models.localOnlyThreads(userId);
     const view = this.o.memory.openThreadView(userId, pool);
     try {
+      const key = `${userId}/${pool}`;
+      if (!this.checked.has(key)) { view.own.requeueLostVectors(); this.checked.add(key); }
       const pending = view.own.unembedded(model, EMBED_BATCH, keepOut);
       if (!pending.length) return 0;
       const toEmbed = pending.filter((p) => p.text);

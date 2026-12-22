@@ -449,7 +449,9 @@ lists the items with no vector.
   column's index, so each embedder pass reads only what waits. Another
   model's vectors go when the new model stores its first, and their items
   then name none. Thus they wait for whichever model comes next, the
-  earlier one included.
+  earlier one included. An item that names a model but has lost its vector
+  waits again at the embedder's first pass after a start
+  (`requeueLostVectors`).
 
 - For a message, it uses the spoken words. For all items, it uses a maximum
   of 1,500 characters.
@@ -794,7 +796,7 @@ nothing waits for the next sleep.
 | **A thread** ("Forget") | The thread, its entries and its subagents. Each line that has the thread or one of its messages as a source goes too, with its history, but not a line of the user. A universal skill the agent saved from it goes unless Keep memories is selected, when it stays active without the thread link; a project skill it saved goes even then. |
 | **Turns** (a rewind: Delete from here, Regenerate, Edit) | The entries from one entry on, and each line that has one of them as a source, but not a line of the user. |
 | **A project with its threads** | The above for each thread, each page of the project, and every skill scoped to the project. |
-| **A project, with its threads or its memories kept** | The project chat, as a thread above, and the instructions of the project. The pages of the project become pages outside projects in the same pool, with their lines. A page that then has no line goes. Every skill scoped to the project goes, even with its memories kept; universal skills its threads saved stay only with Keep memories. |
+| **A project, with its threads or its memories kept** | The project chat, as a thread above, and the instructions of the project, also from the history of its main page. The pages of the project become pages outside projects in the same pool, with their lines. A page that then has no line goes. Every skill scoped to the project goes, even with its memories kept; universal skills its threads saved stay only with Keep memories. |
 
 - **A merged line** has the sources of each line that Tidy merged into it.
   It goes when any of its sources goes. A fact that was merged from two
@@ -828,8 +830,10 @@ nothing waits for the next sleep.
 `branchThread(threadId, n)` makes a child thread that contains the entries
 up to `n` (and the results of its tool calls). The entries are copied as an
 export copies them: each keeps the ID of its original in `orig`. Thus
-citations resolve, and search and sleep see each entry one time, at its
-source.
+citations resolve, and search, sleep and Recent see each entry one time, at
+its source. When the source thread is deleted, the first copy that is left
+becomes the entry (`adoptCopies`): it is indexed under its own ID, and the
+other copies, the lines that cite it and the tombstones from it use that ID.
 
 - A branch of an unlogged thread is unlogged.
 - A rewind of the source keeps what the copy of a branch still holds. When
@@ -960,6 +964,7 @@ and lines in the format below.
   title: Proxmox homelab
   summary: the three-node cluster and its backups
   origin: lyrica
+  user: false
   created: 2026-10-09T14:02:00.000Z
   updated: 2026-10-12T09:30:00.000Z
   exported: 2026-12-15T10:00:00.000Z
@@ -970,7 +975,10 @@ and lines in the format below.
   ```
 
 - A row ends with the messages that the line came from, then who wrote it
-  (`<lyrica>` or `<sleep>`; a line of the user has no mark).
+  (`<lyrica>` or `<sleep>`; a line that the user wrote or edited has no
+  mark). If the words of a line without sources end as sources do, an empty
+  ` []` follows them, so they stay words.
+- `user` says whether the user wrote or edited the title or the summary.
 - The mentions of the user who exports are written `{user}`. Mentions of
   other people are written as their name.
 - `cites` says in words what each inline link points to, from the pool of
@@ -1011,7 +1019,7 @@ import of threads and projects") contains, in this same format, the pages
 with the lines that cite the exported threads and, for a project, its
 pages.
 
-- When they are imported with Memories selected, the lines keep who wrote
+- When they are imported with Memories selected, the pages and lines keep who wrote
   them (`keepOrigin`), and keep as sources the messages of the threads
   that arrive with them. They follow a thread that gets a new ID.
 - With Memories cleared, at export or at import, the thread is the

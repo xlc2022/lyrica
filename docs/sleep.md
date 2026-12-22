@@ -251,7 +251,8 @@ records how it was (`sleep_runs.undo`). An undo puts each back:
   with no new revision. The revisions of the night go.
 - A line or a page that the night made goes without a tombstone. Nothing
   was forgotten deliberately, and the next sleep can write it again.
-- A line that the night merged away comes back, with its history.
+- A line that the night merged away, or a page that it emptied, comes back
+  with its history.
 - The journal entries of the night go. That is not a deletion by the
   user, so the night before it stays undoable.
 - The lines of a page whose title is put back are searched under that

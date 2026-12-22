@@ -434,7 +434,7 @@ export class Models {
     return this.endpoints(userId).find((e) => e.id === idOrLabel || (e.shared ? SHARED + e.name : e.name) === idOrLabel);
   }
 
-  /** Records a model by hand, for servers whose /v1/models says too little. Returns its offering. */
+  /** Records a model by hand, for servers whose /v1/models says too little; one that was switched off is on again. Returns its offering. */
   addModel(actor: User, endpointId: string, m: { modelId: string } & Capabilities): Offering {
     if (!m.modelId) throw new Error("a model needs its ID");
     const { modelId, ...caps } = m;
@@ -442,7 +442,7 @@ export class Models {
     let id = "";
     this.store.write(actor, endpointId, (db) => {
       const row = db.prepare("SELECT id, hand FROM offerings WHERE endpoint = ? AND model = ?").get(endpointId, modelId) as { id: string; hand: string } | undefined;
-      const hand = JSON.stringify(clean({ ...(row ? JSON.parse(row.hand) : {}), ...caps }));
+      const hand = JSON.stringify(clean({ ...(row ? JSON.parse(row.hand) : {}), ...caps, disabled: undefined }));
       id = row?.id ?? randomUUID();
       if (row) db.prepare("UPDATE offerings SET hand = ?, missing_since = NULL WHERE id = ?").run(hand, id);
       else db.prepare("INSERT INTO offerings (id, endpoint, model, hand, manual, created_at) VALUES (?, ?, ?, ?, 1, ?)").run(id, endpointId, modelId, hand, new Date().toISOString());
@@ -1780,6 +1780,7 @@ export class Models {
       db.prepare("UPDATE endpoints SET id = ?, down_since = NULL WHERE id = ?").run(fresh, endpointId);
       const move = db.prepare("UPDATE offerings SET id = ?, endpoint = ? WHERE id = ?");
       for (const [old, id] of map) move.run(id, fresh, old);
+      db.prepare("UPDATE settings SET key = ? WHERE key = ?").run(`${PLAIN_PROMPT}${fresh}`, `${PLAIN_PROMPT}${endpointId}`);
     });
     return fresh;
   }
@@ -2010,7 +2011,7 @@ export class Models {
     const out: Profiles = {};
     for (const [task, e] of Object.entries(table)) {
       if (isList(e)) {
-        const list = this.router.checkList(userId, e, { kind, task: task as Task });
+        const list = this.router.checkList(userId, e, { kind, task: task as Task, stored: e });
         if (list.length) out[task as Task] = list;
       } else {
         out[task as Task] = e;
@@ -2036,7 +2037,8 @@ export class Models {
       if (t && !isList(t)) throw new Error(`${target} already follows ${t.same}, and Same as goes one level deep`);
       stored = { same: target };
     } else if (entry) {
-      stored = this.router.checkList(userId, entry, { kind, task });
+      const had = current[task];
+      stored = this.router.checkList(userId, entry, { kind, task, ...(isList(had) ? { stored: had } : {}) });
     }
     if (stored && isList(stored) && !stored.length) stored = undefined;
     const followers = Object.entries(current).filter(([, e]) => e && !isList(e) && e.same === task).map(([t]) => t as Task);
@@ -2169,10 +2171,10 @@ export class Models {
 
   /**
    * Checks a thread's list for a task against the thread's context, without
-   * saving it: local models only in a private or local-only thread.
+   * saving it: local models only in a private or local-only thread. `stored`: the list it replaces (`checkList`).
    */
-  checkThreadList(ctx: CallContext, task: Task, list: ModelRef[]): ModelRef[] {
-    return this.router.checkList(ctx.userId, list, { kind: isRestricted(ctx) ? "local" : undefined, task });
+  checkThreadList(ctx: CallContext, task: Task, list: ModelRef[], stored?: ModelRef[]): ModelRef[] {
+    return this.router.checkList(ctx.userId, list, { kind: isRestricted(ctx) ? "local" : undefined, task, ...(stored ? { stored } : {}) });
   }
 
   /** Switches a thread to a preset, or back to its column. Private and local-only threads may choose only a private preset. */

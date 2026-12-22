@@ -79,6 +79,14 @@ describe("the models page response", () => {
       const uses = models.endpointUses(rt.ada.id, ["general"], now);
       expect(uses.find((u) => u.endpointId === gpu.id)).toEqual({ endpointId: gpu.id, calls: 13, tokPerSec: 40, promptTokPerSec: 3000, speedCalls: 10 });
       expect(uses.find((u) => u.endpointId === box.id)).toEqual({ endpointId: box.id, calls: 1 });
+      // A renamed endpoint keeps its calls, and a new one with its old name doesn't get them.
+      const model = models.addModel(actor, gpu.id, { modelId: "m" });
+      db.prepare("UPDATE model_calls SET offering = ? WHERE endpoint = 'gpu'").run(model.id);
+      models.editEndpoint(actor, gpu.id, { name: "workstation" });
+      const taken = models.addEndpoint(actor, { name: "gpu", kind: "local", baseUrl: "http://127.0.0.1:9/v1" });
+      const renamed = models.endpointUses(rt.ada.id, ["general"], now);
+      expect(renamed.find((u) => u.endpointId === gpu.id)).toMatchObject({ calls: 13, tokPerSec: 40, speedCalls: 10 });
+      expect(renamed.find((u) => u.endpointId === taken.id)).toBeUndefined();
     } finally { await d.stop(); }
   });
 });

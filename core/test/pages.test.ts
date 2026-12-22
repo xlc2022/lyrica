@@ -309,6 +309,8 @@ describe("projects", () => {
     const owner = w.memory.openOwnerView(w.ada.id);
     owner.general.setProjectInstructions(w.project, "Ask before buying wood.", w.me);
     const page = owner.general.get(w.mast)!.page!;
+    const main = `p:${projectSlug(w.project)}`;
+    const kept = owner.general.addLine(main, "The boat is called Puffin", { author: w.me });
     owner.general.forgetThread(w.project, w.me);
     // No page keeps a project that is gone: the line is read outside projects now, by the thread it came from too.
     expect(owner.general.get(page)!.project).toBeUndefined();
@@ -318,8 +320,11 @@ describe("projects", () => {
     expect(owner.general.pageIndex([null]).map((p) => p.id)).toContain(page);
     expect(owner.general.getThread(w.work.thread)).toMatchObject({ child: false });
     expect(owner.general.get(w.mast)!.project).toBeUndefined();
-    // The instructions were the project's: the main page, with no line, goes with them.
-    expect(owner.general.get(`p:${projectSlug(w.project)}`)).toBeUndefined();
+    // The instructions were the project's: they go from the main page and its history, and with its last line the page.
+    expect(owner.general.get(main)!.instructions).toBeUndefined();
+    expect(JSON.stringify(owner.general.revisions(main))).not.toContain("buying wood");
+    owner.general.delete(kept, w.me);
+    expect(owner.general.get(main)).toBeUndefined();
     owner.close();
     w.view.close();
   });
@@ -531,7 +536,11 @@ describe("sleep's changes", () => {
     const a = said(own, "the roof leaks"), b = said(own, "the roof leaks by the chimney");
     const first = remember(view, a, "House", "The roof leaks");
     const second = remember(view, b, "House", "The leak is by the chimney");
+    own.addLine("p:house", "The leak is by the stove", { author: "lyrica", replaces: second });
+    own.addLine("p:house", "The leak is by the chimney", { author: "lyrica", replaces: second });
     own.putWake("Yesterday's wake.", "sleep");
+    const history = (id: string) => own.revisions(id).map((r) => r.body.text || r.body.summary);
+    const before = [history(first), history(second), history("p:house")];
     const run = own.startSleepRun("manual", new Date().toISOString());
     const merged = own.mergeLines([first, second], "The roof leaks by the chimney", "sleep", run);
     const page = own.createPage({ title: "Repairs", summary: "What needs fixing" }, "sleep", run);
@@ -550,6 +559,8 @@ describe("sleep's changes", () => {
     expect(owner.general.get("p:house")).toMatchObject({ summary: "About House", text: "- The roof leaks\n- The leak is by the chimney" });
     expect(owner.general.get(first)!.sources).toEqual([a.entry]);
     expect(owner.general.get(second)!.sources).toEqual([b.entry]);
+    // The folded line and the emptied page have their History again.
+    expect([history(first), history(second), history("p:house")]).toEqual(before);
     expect(owner.general.get(page)).toBeUndefined();
     expect(owner.general.get(added)).toBeUndefined();
     expect(owner.general.getWake()).toBe("Yesterday's wake.");
@@ -638,6 +649,29 @@ describe("sleep's changes", () => {
 });
 
 describe("export and import", () => {
+  it("keeps whose a page and its lines are, and a citation that ends a line, through a Lyrica file", async () => {
+    const { memory, ada, me } = await setup();
+    const view = memory.openThreadView(ada.id, "general");
+    const a = said(view.own, "the boat is blue");
+    remember(view, a, "Boat", "The boat is blue");
+    view.close();
+    const o = memory.openOwnerView(ada.id);
+    const own = o.general.addLine("p:boat", `The sail is red [${a.entry}]`, { author: me });
+    const mine = o.general.createPage({ title: "Mine", summary: "My own words" }, me);
+    o.general.addLine(mine, "The oars are ash", { author: me });
+    const file = exportMemories(o, [{ pool: "general", id: "p:boat" }, { pool: "general", id: mine }]).markdown;
+    o.general.deleteMany(["p:boat", mine], me);
+    importMemories(o, [{ text: file }], { author: me, keepOrigin: true });
+    expect(o.general.get("p:boat")).toMatchObject({ user: false, origin: "lyrica", author: "lyrica" });
+    expect(o.general.get("p:boat")!.lines).toMatchObject([
+      { text: "The boat is blue", user: false, origin: "lyrica", sources: [a.entry] },
+      { text: `The sail is red [${a.entry}]`, user: true, origin: "user" },
+    ]);
+    expect(o.general.get(own)).toBeUndefined();
+    expect(o.general.get(mine)).toMatchObject({ user: true, origin: "user" });
+    o.close();
+  });
+
   it("exports pages with their lines and sources, and imports them as the user's own lines once", async () => {
     const { memory, ada, me } = await setup();
     const view = memory.openThreadView(ada.id, "general");

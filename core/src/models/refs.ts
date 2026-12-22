@@ -69,9 +69,17 @@ export function moveSettings(db: Borrowed, map: Map<string, string | null>): voi
   }
 }
 
+/** Stars follow a model to its replacement; a removed model's go. */
+function moveStars(db: Borrowed, map: Map<string, string | null>): void {
+  if (!hasTable(db, "starred_offerings")) return;
+  for (const [from, to] of map) {
+    if (db.prepare("DELETE FROM starred_offerings WHERE offering = ?").run(from).changes && to) db.prepare("INSERT OR IGNORE INTO starred_offerings (offering) VALUES (?)").run(to);
+  }
+}
+
 /**
  * Rewrites a database's lists through `map`: presets, the two columns' Custom
- * entries, thread choices and saved workflows. A list left empty is
+ * entries, thread choices and saved workflows, then the settings and stars. A list left empty is
  * cleared. Returns the lines for the user's notice.
  */
 export function rewrite(db: Borrowed, map: Map<string, string | null>, oldLabel: (id: string) => string, newLabel: (id: string) => string | undefined): string[] {
@@ -116,6 +124,7 @@ export function rewrite(db: Borrowed, map: Map<string, string | null>, oldLabel:
     }
   }
   moveSettings(db, map);
+  moveStars(db, map);
   const lines: string[] = [];
   for (const [from, to] of map) {
     const where = [...(places.get(from) ?? [])];

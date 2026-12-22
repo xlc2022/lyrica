@@ -480,7 +480,7 @@ class Models {                                              // new Models(keyrin
   editPreset(userId, id, { name }): Preset / removePreset(userId, id)   // built-ins can't be renamed or removed
   savePreset(userId, id, column) / useColumnPreset(userId, column, id)   // Save to, and following a preset
   column(userId, column): ColumnState / setColumnTask(userId, column, task, value?: Entry | ModelRef)   // editing a followed column makes it Custom
-  setThreadModel(userId, pool, threadId, task, list?: ModelRef[] | ModelRef) / checkThreadList(ctx, task, list): ModelRef[]
+  setThreadModel(userId, pool, threadId, task, list?: ModelRef[] | ModelRef) / checkThreadList(ctx, task, list, stored?): ModelRef[]
   setThreadPreset(userId, pool, threadId, preset: string | null) / threadPreset(userId, threadId)
   setLocalOnly(userId, pool, threadId, on) / forgetThread(userId, pool, threadId, { wordsStay? }?)   // wordsStay: memory still holds words of it (restsOn), so its local-only switch stays
   callContext(userId, pool, threadId): CallContext
@@ -725,7 +725,7 @@ class Models {                                              // new Models(keyrin
   that is gone, on a stale or down endpoint, or unfit for the `need`
   (tools, context window, image or edit). `checkThreadList` and
   `setColumnTask` refuse a list the router would refuse, before anything is
-  written.
+  written; a switched-off model the stored list already held is dropped instead.
 - **Hosts** are called only through `fetchFor`: undici, with a connector that
   checks the pinned key before any byte is sent, no session resumption,
   addresses tried in order. A changed key ends the call with
@@ -1903,7 +1903,7 @@ interface ContextMeter { report(): ContextInfo | undefined; contextLines(): stri
     or Thai, keeps every result. Requests to SearXNG go at least a second apart
     (`SearchGate`, one for the daemon, in memory), and the same search
     (query, time, category, page) within a minute is answered from its
-    last reply. No results while an engine failed passingly (`timeout`
+    last reply, or waits for the one on its way, which a caller's stop doesn't end for the others. No results while an engine failed passingly (`timeout`
     and the like): it asks once more. An engine SearXNG reports as
     `CAPTCHA`, `too many requests`, `access denied` or `Suspended: …`
     refused and is resting, so no retry; still nothing, it names the
@@ -1931,7 +1931,8 @@ interface ContextMeter { report(): ContextInfo | undefined; contextLines(): stri
     user asks for the live site; `web_search` online without a SearXNG
     address is an error. A hit of a book named
     `wikipedia_<lang>_…` is the page `https://<lang>.wikipedia.org/wiki/<path>`
-    (the ZIM path without its `A/` and `.html`); any other book's hit is
+    (the ZIM path without its `A/` and `.html`), and of one named
+    `wikipedia_en_simple_…` a page of `simple.wikipedia.org`; any other book's hit is
     its `<kiwix>/content/<book>/<path>`. Either side failing is said after
     the other's results; both failing is the error. The books come from
     `GET <kiwix>/catalog/v2/entries` (`kiwixBooks`: id from the
@@ -2123,7 +2124,7 @@ interface ContextMeter { report(): ContextInfo | undefined; contextLines(): stri
     `<home>/browser/<thread>`, mounted at `BROWSER_PROFILE`) and no
     workdir, grants or credentials, holding a job slot of kind `browser`
     (`Jobs.hold`), so Lock, forgetting the thread and `jobs stop` end it;
-    it closes itself after `BROWSE_IDLE_MS` (10 minutes) unused, and a
+    it closes itself after `BROWSE_IDLE_MS` (10 minutes) unused and with no download going, and a
     call that takes over `BROWSE_MS` kills it. The driver takes one JSON
     line per request on stdin and answers one per line: `{ url, title,
     text, notes }`, `{ image }` for a screenshot (JPEG, base64), or

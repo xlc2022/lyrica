@@ -83,9 +83,10 @@ CREATE TABLE IF NOT EXISTS journal (
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL
 );
--- Every version of every line, page, WAKE and journal entry, with who wrote it.
+-- Every version of every line, page, WAKE and journal entry, with who wrote it. An ID is never used again, so an
+-- undone night can put back the ones it dropped (AUTOINCREMENT).
 CREATE TABLE IF NOT EXISTS revisions (
-  id         INTEGER PRIMARY KEY,
+  id         INTEGER PRIMARY KEY AUTOINCREMENT,
   item       TEXT NOT NULL,
   body       TEXT NOT NULL,
   author     TEXT NOT NULL,

@@ -101,7 +101,11 @@ as OpenRouter, is decreased to the small number that must be available.
   returns it, with a mark. Thus the checkbox can be selected again with the
   ID and the settings of the model intact. Discovery keeps the mark.
 - The models of a shared endpoint are the decision of an administrator, as
-  its other settings are.
+  its other settings are. A model that an administrator switches off stays in
+  the lists of the other users, where the router skips it. Their next edit to
+  such a list, or a save of it as a preset, drops it (`checkList`).
+- `addModel` (a model added by hand) with the ID of a switched-off model
+  switches it on again.
 
 ### Discovery
 
@@ -780,7 +784,9 @@ also keeps what the host measured of it.
   GPU time.
 
 **Uses and speed of each endpoint.** `endpointUses(userId, pools)` counts
-the calls of each endpoint in these rows, in the given pools. The Models
+the calls of each endpoint in these rows, in the given pools. A call counts
+for the endpoint that its model is on now, thus a renamed endpoint keeps its
+calls. If the model is gone, the name of the endpoint in the row decides. The Models
 page sends the counts. Thus the sidebar can rank endpoints and does not
 need the preview of recent calls.
 
@@ -1431,8 +1437,8 @@ anything is sent and continue down the list.
   endpoint ID) for the message marker.
 - `nextImageModel` reads the current task list without a probe. After the
   refused endpoint, it skips the other models of that endpoint, models that
-  are not applicable or not available, and cloud models in restricted
-  threads.
+  are not applicable or not available, cloud models in restricted
+  threads, and, with Free models only on, models that are known to cost money.
 - Resend and Try run the same image executor with a model override for one
   call. Saved task lists do not change.
 
@@ -2066,9 +2072,9 @@ request.
 
 ### Redirects and checks
 
-- Settings follow redirects. A replacement, a merge or Reset IDs moves them
+- Settings and stars follow redirects. A replacement, a merge or Reset IDs moves them
   to the new ID: shared values immediately, and those of each user when
-  their lists are rewritten. The settings of a removed model are removed.
+  their lists are rewritten. The settings and stars of a removed model are removed.
 - Values are checked (ranges, whole numbers; no stop strings clears them).
 - Settings of offerings that no longer exist are pruned each night.
 

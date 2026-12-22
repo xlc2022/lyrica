@@ -324,6 +324,29 @@ describe("the browse tool's browser", () => {
   }, 60_000);
 });
 
+it("stays open while a download is going, then keeps the file and says so at the next action", async () => {
+  const saved: string[] = [];
+  let looks = 0, starts = 0;
+  const b = new Browser(async () => {
+    starts++;
+    const stdin = new PassThrough(), stdout = new PassThrough();
+    stdin.on("data", (line: Buffer) => {
+      const { id, op } = JSON.parse(String(line)) as { id: number; op: string };
+      const downloads = op === "downloads" ? [++looks < 3 ? { name: "big.iso", bytes: looks, going: true } : { name: "big.iso", bytes: 9, file: "f1" }]
+        : starts === 1 ? [{ name: "big.iso", bytes: 0, going: true }] : undefined;
+      stdout.write(`${JSON.stringify({ id, text: "page", ...(downloads ? { downloads } : {}) })}\n`);
+    });
+    setImmediate(() => stdout.write('{"ready":true}\n'));
+    return { stdin, stdout, kill: () => true, on: (_event, listener) => stdin.on("end", listener) };
+  }, 20, undefined, async (file, name) => { saved.push(file); return `downloads/${name}`; });
+  expect((await b.act("1", { action: "open", url: "https://example.com" })).downloads).toMatchObject([{ going: true }]);
+  await expect.poll(() => b.running).toBe(false);
+  expect(looks).toBe(3);
+  expect(saved).toEqual(["f1"]);
+  expect((await b.act("2", { action: "read" })).downloads).toEqual([{ name: "big.iso", bytes: 9, path: "downloads/big.iso" }]);
+  await b.close();
+});
+
 it("keeps a character split between two chunks of the browser's answer", async () => {
   const stdin = new PassThrough(), stdout = new PassThrough();
   const b = new Browser(async () => ({ stdin, stdout, kill: () => true, on: () => {} }));

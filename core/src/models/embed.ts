@@ -55,6 +55,7 @@ export async function embedAt(t: EmbedTarget, texts: string[], opts: { signal?: 
     if (!Array.isArray(d.embedding) || !d.embedding.length || !d.embedding.every((x) => typeof x === "number")) throw new Error(`${t.name} sent an embedding that isn't a list of numbers`);
     out[at] = Float32Array.from(d.embedding as number[]);
   });
-  if (out.some((v) => !v)) throw new Error(`${t.name} sent embeddings out of order`);
+  // By count, since `some` skips a hole that a repeated index left.
+  if (Array.from(out).some((v) => !v)) throw new Error(`${t.name} sent embeddings out of order`);
   return out;
 }

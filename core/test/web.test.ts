@@ -266,6 +266,18 @@ describe("web_search", () => {
     expect(a).toBe(b);
     await searxngSearch("http://s.lan", "moths", { count: 8, page: 2 }, undefined, f, g);
     expect(seen).toHaveLength(2);
+    // One caller's stop leaves the request running for the other.
+    const stop = new AbortController();
+    const slow = (async (_url: unknown, init?: RequestInit) => {
+      await new Promise((r) => setTimeout(r, 20));
+      init?.signal?.throwIfAborted();
+      return new Response(JSON.stringify({ results: [{ title: "Bees", url: "https://b.example" }] }));
+    }) as unknown as typeof fetch;
+    const stopped = searxngSearch("http://s.lan", "bees", { count: 8 }, stop.signal, slow, g);
+    const goesOn = searxngSearch("http://s.lan", "bees", { count: 8 }, undefined, slow, g);
+    stop.abort();
+    await expect(stopped).rejects.toThrow(/abort/);
+    expect(await goesOn).toContain("https://b.example");
     at.t = 61_000;
     await searxngSearch("http://s.lan", "moths", { count: 8 }, undefined, f, g);
     expect(seen).toHaveLength(3);

@@ -981,15 +981,16 @@ export class PoolReader {
    * `oldest` oldest first: the memory browser's Recent layer. `before` (newest first) or `after` (oldest
    * first) is a `createdAt` to page from. Only what a person or the agent said, never a tool's result, a turn of
    * the agent's that only calls tools (those calls stay searchable, just not listed here) or one of its looks at
-   * other threads; a turn with both shows only the words.
+   * other threads; a turn with both shows only the words. As for sleep, its own sessions are left out, and a message
+   * a branch copied is listed once, at its source.
    */
   recentEntries(opts: { limit: number; before?: string; after?: string; oldest?: boolean }): Item[] {
     const limit = Math.max(1, opts.limit);
+    const rows = `SELECT thread, n, role, data, text, created_at FROM entries WHERE unlogged = 0 AND role IN ('user', 'assistant') AND text != ''
+      AND orig IS NULL AND thread NOT LIKE 'sleep/%' AND created_at > @since`;
     const stmt = opts.oldest
-      ? this.db.prepare(`SELECT thread, n, role, data, text, created_at FROM entries WHERE unlogged = 0 AND role IN ('user', 'assistant') AND text != ''
-        AND created_at > @since AND (@from IS NULL OR created_at > @from) ORDER BY created_at, n LIMIT @limit`)
-      : this.db.prepare(`SELECT thread, n, role, data, text, created_at FROM entries WHERE unlogged = 0 AND role IN ('user', 'assistant') AND text != ''
-        AND created_at > @since AND (@from IS NULL OR created_at < @from) ORDER BY created_at DESC, n DESC LIMIT @limit`);
+      ? this.db.prepare(`${rows} AND (@from IS NULL OR created_at > @from) ORDER BY created_at, n LIMIT @limit`)
+      : this.db.prepare(`${rows} AND (@from IS NULL OR created_at < @from) ORDER BY created_at DESC, n DESC LIMIT @limit`);
     const since = this.watermark() ?? "";
     let from = (opts.oldest ? opts.after : opts.before) ?? null;
     const out: Item[] = [];
@@ -1993,6 +1994,16 @@ export class PoolStore extends PoolReader {
     });
   }
 
+  /** An imported page of a Lyrica file (transfer.ts): it stays whose it was there, as `importLine` keeps a line's. */
+  importPage(input: PageInput, author: Author, was: { origin?: Origin; user: boolean }): string {
+    return this.tx(() => {
+      const id = this.createPage(input, author);
+      const origin = was.origin ?? "user";
+      this.db.prepare("UPDATE pages SET origin = ?, author = ?, user = ? WHERE slug = ?").run(origin, origin === "user" ? author : origin, was.user ? 1 : 0, id.slice(2));
+      return id;
+    });
+  }
+
   /**
    * An import's line (transfer.ts): written unless `skip` already holds its stored words, which then gain them. With
    * `origin` (a Lyrica file's line) it stays the agent's or sleep's and keeps its sources; otherwise it is the importer's.
@@ -2249,8 +2260,37 @@ export class PoolStore extends PoolReader {
       const went = this.unheld([...copied]);
       this.dropFromIndex(went);
       if (!opts.keepMemories) this.forgetCiting([...gone.map((t) => `t:${t}`), ...went], gone);
+      for (const t of gone) this.adoptCopies(t);
       this.pruneTombstones();
     });
+  }
+
+  /**
+   * Entries are searched and slept at their source. When that thread goes and a branch still holds a copy, the first
+   * copy becomes the entry: indexed under its own ID, which the other copies, the memories citing it and the tombstones
+   * from it name from then on.
+   */
+  private adoptCopies(gone: string): void {
+    const copies = this.db.prepare(`SELECT e.orig, e.thread, e.n, e.role, e.text, e.unlogged, t.interface FROM entries e JOIN threads t ON t.id = e.thread
+      WHERE e.orig >= ? AND e.orig < ? ORDER BY e.unlogged, e.rowid`).all(`e:${gone}#`, `e:${gone}$`) as (EntryRow & { orig: string; interface: Interface })[];
+    const ids = new Map<string, string>();
+    for (const c of copies) {
+      if (ids.has(c.orig)) continue;
+      const id = entryId(c.thread, c.n);
+      ids.set(c.orig, id);
+      this.unindex([c.orig]);
+      this.db.prepare("UPDATE entries SET orig = NULL WHERE thread = ? AND n = ?").run(c.thread, c.n);
+      this.db.prepare("UPDATE entries SET orig = ? WHERE orig = ?").run(id, c.orig);
+      this.db.prepare("UPDATE OR REPLACE citations SET dst = ? WHERE dst = ?").run(id, c.orig);
+      this.indexEntry(c.interface, id, c.role, c.text, c.unlogged === 1);
+    }
+    if (!ids.size) return;
+    // A night's record names the sources by their old IDs.
+    this.clearUndo();
+    for (const r of this.db.prepare("SELECT id, sources FROM tombstones WHERE sources != '[]'").all() as { id: string; sources: string }[]) {
+      const sources = JSON.parse(r.sources) as string[];
+      if (sources.some((s) => ids.has(s))) this.db.prepare("UPDATE tombstones SET sources = ? WHERE id = ?").run(JSON.stringify(sources.map((s) => ids.get(s) ?? s)), r.id);
+    }
   }
 
   /** Of these entries, those no thread holds any more, as the original or as a copy. */
@@ -2284,6 +2324,7 @@ export class PoolStore extends PoolReader {
     // pool, so a scope still reads them. Its instructions were the project's and go with it.
     else if (thread.project) {
       const pages = this.db.prepare("SELECT slug FROM pages WHERE project = ?").all(threadId) as { slug: string }[];
+      this.db.prepare("UPDATE revisions SET body = json_remove(body, '$.instructions') WHERE item IN (SELECT 'p:' || slug FROM pages WHERE project = ?)").run(threadId);
       this.db.prepare("UPDATE pages SET project = NULL, instructions = NULL WHERE project = ?").run(threadId);
       // A page remembers the project it came out of: a local-only project's words stay from cloud models (docs/memory.md).
       const mark = this.db.prepare("INSERT OR IGNORE INTO citations (src, dst) VALUES (?, ?)");
@@ -2389,7 +2430,7 @@ export class PoolStore extends PoolReader {
   private dropIfEmpty(page: string, run?: string): void {
     const r = this.db.prepare("SELECT user, instructions FROM pages WHERE slug = ?").get(page.slice(2)) as { user: number; instructions: string | null } | undefined;
     if (!r || r.user || r.instructions || this.db.prepare("SELECT 1 FROM lines WHERE page = ?").get(page.slice(2))) return;
-    this.snapshot(run, page);
+    this.snapshot(run, page, true);
     this.forgetPage(page, !!run);
   }
 
@@ -2700,16 +2741,19 @@ export class PoolStore extends PoolReader {
     const { rev, revisions } = was as { rev?: number; revisions?: RevisionRow[] };
     this.db.prepare("DELETE FROM revisions WHERE item = ? AND id > ?").run(id, rev ?? 0);
     for (const r of revisions ?? []) this.db.prepare("INSERT OR IGNORE INTO revisions (id, item, body, author, created_at) VALUES (@id, @item, @body, @author, @created_at)").run(r);
+    const cite = (sources: string[]) => { for (const dst of sources) this.db.prepare("INSERT OR IGNORE INTO citations (src, dst) VALUES (?, ?)").run(id, dst); };
     if (kind === "line") {
       const r = was as unknown as LineRow & { sources: string[] };
       this.db.prepare(`INSERT INTO lines (id, page, pos, text, origin, author, user, created_at, updated_at) VALUES (@id, @page, @pos, @text, @origin, @author, @user, @created_at, @updated_at)
         ON CONFLICT (id) DO UPDATE SET page = @page, pos = @pos, text = @text, origin = @origin, author = @author, user = @user, updated_at = @updated_at`).run(r);
       this.db.prepare("DELETE FROM citations WHERE src = ?").run(id);
-      for (const dst of r.sources) this.db.prepare("INSERT OR IGNORE INTO citations (src, dst) VALUES (?, ?)").run(id, dst);
+      cite(r.sources);
       const title = (this.db.prepare("SELECT title FROM pages WHERE slug = ?").get(r.page) as { title: string }).title;
       this.indexLine(id, r.text, title);
     } else if (kind === "page") {
-      const r = was as unknown as PageRow;
+      const r = was as unknown as PageRow & { sources?: string[] };
+      // The project it came out of (`formerProjects`), which went with an emptied page.
+      cite(r.sources ?? []);
       this.db.prepare(`INSERT INTO pages (slug, project, title, summary, origin, author, user, instructions, created_at, updated_at)
         VALUES (@slug, @project, @title, @summary, @origin, @author, @user, @instructions, @created_at, @updated_at)
         ON CONFLICT (slug) DO UPDATE SET title = @title, summary = @summary, updated_at = @updated_at`).run({ ...r, instructions: r.instructions ?? null });
@@ -2889,19 +2933,27 @@ export class PoolStore extends PoolReader {
     if (!run) return;
     const row = this.db.prepare("SELECT undo FROM sleep_runs WHERE id = ?").get(run) as { undo: string | null } | undefined;
     if (!row?.undo) return;
-    const undo = json<Record<string, unknown>>(row.undo);
-    if (id in undo) return;
+    const undo = json<Record<string, { rev: number; revisions?: RevisionRow[] } | null>>(row.undo);
+    const had = undo[id];
+    if (had === null || (had && (!dropped || had.revisions))) return;
+    const history = (upTo: number) => this.db.prepare("SELECT * FROM revisions WHERE item = ? AND id <= ? ORDER BY id").all(id, upTo) as RevisionRow[];
+    if (had) {
+      // Changed earlier in the night, and dropped now.
+      had.revisions = history(had.rev);
+      this.db.prepare("UPDATE sleep_runs SET undo = ? WHERE id = ?").run(JSON.stringify(undo), run);
+      return;
+    }
     const kind = kindOf(id);
     const was = kind === "line" ? this.db.prepare("SELECT * FROM lines WHERE id = ?").get(id) ?? null
       : kind === "page" ? this.db.prepare("SELECT * FROM pages WHERE slug = ?").get(id.slice(2)) ?? null
         : this.db.prepare("SELECT * FROM wake WHERE id = 1").get() ?? null;
-    // `rev`: its newest revision then, so the night's own go with the undo. A line the night folds away loses its
-    // history with it, so that is kept whole.
+    // `rev`: its newest revision then, so the night's own go with the undo. A line the night folds away, or a page it
+    // empties, loses its history with it, so that is kept whole.
     const rev = (this.db.prepare("SELECT max(id) AS n FROM revisions WHERE item = ?").get(id) as { n: number | null }).n ?? 0;
-    undo[id] = !was ? was : {
+    undo[id] = !was ? null : {
       ...(was as object), rev,
-      ...(kind === "line" ? { sources: this.cameFrom(id) } : {}),
-      ...(dropped ? { revisions: this.db.prepare("SELECT * FROM revisions WHERE item = ? ORDER BY id").all(id) } : {}),
+      ...(kind !== "wake" ? { sources: this.cameFrom(id) } : {}),
+      ...(dropped ? { revisions: history(rev) } : {}),
     };
     this.db.prepare("UPDATE sleep_runs SET undo = ? WHERE id = ?").run(JSON.stringify(undo), run);
   }
@@ -2954,6 +3006,11 @@ export class PoolStore extends PoolReader {
       const said = entry && ENTRY_ORIGIN[entry.role] ? this.saidText(r.id) : "";
       return { id: r.id, kind: r.kind, text: said.trim().slice(0, EMBED_CHARS), seen, row: r.row };
     });
+  }
+
+  /** Puts back in `unembedded`'s list each item marked as embedded whose vector isn't there. Reads every row: once per start. */
+  requeueLostVectors(): void {
+    this.db.prepare("UPDATE search_rows SET model = NULL WHERE model IS NOT NULL AND id NOT IN (SELECT id FROM vectors)").run();
   }
 
   /**
