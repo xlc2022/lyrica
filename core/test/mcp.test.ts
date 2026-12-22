@@ -1,5 +1,5 @@
 import { spawn } from "node:child_process";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { McpClient } from "@earendil-works/pi-mcp";
 import { mcpCommand, mcpCommandLine, mcpEnv, mcpPlace, mcpStdioTransport, probeMcpCommand, shellWords, whyItStopped, type McpProcess } from "../src/index.ts";
 
@@ -103,6 +103,17 @@ describe("a local MCP server's transport", () => {
     expect((second.content as { type: string; text?: string }[])[0]!.text).toMatch(/budget of 1 calls for today/);
     expect(sent).toEqual(["call"]);
     await client.close();
+  });
+
+  it("ends a program that was still starting when the transport closed", async () => {
+    let child: McpProcess | undefined, go = () => {};
+    const ready = new Promise<void>((resolve) => { go = resolve; });
+    const transport = mcpStdioTransport({ start: async () => { await ready; child = await start()(); return child; } });
+    const started = transport.start();
+    await transport.close();
+    go();
+    await expect(started).rejects.toThrow();
+    await vi.waitFor(() => expect(child!.signalCode).toBe("SIGKILL"));
   });
 
   it("records unreachable when the program can't start", async () => {

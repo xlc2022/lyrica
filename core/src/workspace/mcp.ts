@@ -300,6 +300,8 @@ class ProcessTransport implements McpTransport {
     if (this.child) throw new Error("MCP process transport already started");
     if (this.closed) throw new McpConnectionClosedError();
     const child = await this.startProcess();
+    // Closed while it started, when there was no process to end yet.
+    if (this.closed as boolean) { child.on("error", () => {}); child.kill("SIGKILL"); throw new McpConnectionClosedError(); }
     this.child = child;
     child.stdout.on("data", (d: Buffer) => this.read(d));
     child.stderr.on("data", (d: Buffer) => { this.errTail = (this.errTail + d.toString("utf8")).slice(-STDERR_BYTES); });
