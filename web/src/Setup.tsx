@@ -58,6 +58,8 @@ export function Setup({ userId, onCreated, onDone }: { userId?: string; onCreate
   const [run, busy, error] = useTry();
 
   const create = () => run(async () => {
+    // Both fields stay editable after the first step's Continue compared them.
+    if (passphrase !== repeat) throw new Error("The passphrases don't match.");
     const r = await post<LoginResponse>("/api/setup", { code: code.trim(), passphrase, saveCredentials: unlocked, name: name.trim() || "Lyrica", admin: { ...admin, login: admin.login.trim(), displayName: admin.displayName.trim() || admin.login.trim() } });
     setAgentName(name);
     onCreated(r);
