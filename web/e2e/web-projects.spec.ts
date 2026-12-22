@@ -217,6 +217,7 @@ test("the thread menu renames, marks unread, groups, hides and deletes; a group 
   await renamed.click({ button: "right" });
   await page.getByRole("menuitem", { name: "Delete…" }).click();
   const dialog = page.getByRole("dialog", { name: "Delete this thread?" });
+  await expect(dialog.getByRole("button", { name: "Cancel" })).toBeFocused();
   await dialog.getByRole("button", { name: "Delete" }).click();
   await expect(renamed).toHaveCount(0);
   // Deleting the open thread goes home, which closes the sidebar on a phone.
