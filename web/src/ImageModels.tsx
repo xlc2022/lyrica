@@ -745,8 +745,8 @@ function DeleteRecipe({ L, c, usedIn, working, onConfirm, onCancel }: { L: Lib; 
       {plan.keeps.length > 0 && <p className="meta">Keeps {plan.keeps.map((k, i) => <Fragment key={k.file}>{i > 0 && ", "}<code>{fileName(k.file)}</code> ({k.why})</Fragment>)}.</p>}
       <UsedIn ctx={L.ctx} usedIn={usedIn} />
       <div className="dlg-actions">
-        <button type="button" onClick={onCancel}>Cancel</button>
-        <button type="submit" className="danger primary" disabled={L.busy} autoFocus>Delete</button>
+        <button type="button" autoFocus onClick={onCancel}>Cancel</button>
+        <button type="submit" className="danger primary" disabled={L.busy}>Delete</button>
       </div>
     </Dialog>
   );
