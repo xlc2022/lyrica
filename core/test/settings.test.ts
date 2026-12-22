@@ -41,6 +41,7 @@ describe("how a model answers", () => {
     expect(s.models.offeringSettings(s.bob.id, s.qwen.id)).toEqual({
       values: { temperature: 0.2, topK: 40, stop: ["END"] },
       sources: { temperature: "yours", topK: "shared", stop: "yours" },
+      shared: { temperature: 0.7, topK: 40 },
       dropped: [],
       defaults: {},
       contextWindow: { value: 32768, source: "discovered" },

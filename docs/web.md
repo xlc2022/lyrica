@@ -826,7 +826,8 @@ or `…/panel/t/<pool>/<project-thread>/threads`. A project's threads list is
   ends. Under the table: the
   lineage line. A copy's
     **Settings** opens a drawer: **Sampling** (`GET|PUT …/settings`; **Yours**
-  | **Everyone's** for an administrator on a shared endpoint; a row per key
+  | **Everyone's** for an administrator on a shared endpoint, read from
+  `shared`, so a value of their own doesn't hide it; a row per key
   with its source word; an empty field's placeholder is what applies instead:
   the shared value ("shared"), else the model's own (`defaults`, "model's"),
   else for Maximum reply length the cap; a dropped key

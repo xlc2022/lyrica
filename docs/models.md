@@ -2013,6 +2013,8 @@ sent with a chat request.
 
 - **The values that apply to that user**, each with its source (shared or
   yours). A value that is absent is the default of the server.
+- **`shared`:** for a shared offering, its values for everyone, also those
+  that an own value of the user overrides.
 - **`defaults`:** the sampling that the model reports as its own. For a
   host model this is from its file: `general.sampling.*` in a GGUF, or
   generation_config.json adjacent to safetensors. For a model from a text

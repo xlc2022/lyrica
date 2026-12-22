@@ -2858,7 +2858,7 @@ interface ContextMeter { report(): ContextInfo | undefined; contextLines(): stri
       …/delete-copy`; `GET`/`PUT …/serving`; `POST …/reload`; `POST
       …/lookup`. Types:
       `CapabilitiesChange`, `ReplaceInput`, `AnswerSettings`, `OfferingSettings`
-      (`sources`, `dropped`, `contextWindow` with its source),
+      (`sources`, `shared`, `dropped`, `contextWindow` with its source),
       `OfferingSettingsChange` (`scope: "shared" | "mine"`), `DeleteCopy`
       (`usedIn`, `folder`, `files`, `preview`, `deleted`, `left`), `ServingSettings`.
     - **Presets:** `GET`/`PATCH presets` (`thinking`,

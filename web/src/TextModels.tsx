@@ -597,7 +597,7 @@ function CopyDrawer({ ctx, entry, copy, onClose, onSaved }: { ctx: MCtx; entry: 
 
   // Sampling: a field shows what was typed, else the value saved in this scope; the placeholder is what it inherits.
   const s = settings.data;
-  const savedText = (sc: Scope, k: SKey) => (s && s.sources[k] === (sc === "mine" ? "yours" : "shared") ? textOf(s.values[k]) : "");
+  const savedText = (sc: Scope, k: SKey) => (sc === "shared" ? textOf(s?.shared?.[k]) : s?.sources[k] === "yours" ? textOf(s.values[k]) : "");
   // The longest reply: replyCap of the context in effect (one typed here first); a value above it shows clamped, as it is sent.
   const maxOutput = ep?.models.find((m) => m.id === id)?.maxOutput;
   const cap = replyCap(ctxText !== undefined ? Number(ctxText) || undefined : s?.contextWindow?.value, { local: ep?.kind === "local", ...(maxOutput ? { maxOutput } : {}) });
@@ -616,10 +616,10 @@ function CopyDrawer({ ctx, entry, copy, onClose, onSaved }: { ctx: MCtx; entry: 
   const resettable = SAMPLING.some((r) => shown(r.key) !== "");
   const reset = () => setTexts({ ...texts, [scope]: Object.fromEntries(SAMPLING.map((r) => [r.key, ""])) });
   // An empty field shows what applies instead: the shared value, else the model's own (sent by nobody, used by its server), else the reply cap.
-  const inherited = (k: SKey) => scope === "mine" && s?.sources[k] === "shared" ? "shared" : s && k in s.defaults ? "model's" : k === "maxTokens" ? "most" : undefined;
+  const inherited = (k: SKey) => scope === "mine" && s?.shared?.[k] !== undefined ? "shared" : s && k in s.defaults ? "model's" : k === "maxTokens" ? "most" : undefined;
   const placeholder = (k: SKey) => {
     const from = inherited(k);
-    return from === "shared" ? textOf(s!.values[k]) : from === "model's" ? textOf((s!.defaults as Record<string, number>)[k]) : from === "most" ? cap.toLocaleString("en-US") : undefined;
+    return from === "shared" ? textOf(s!.shared![k]) : from === "model's" ? textOf((s!.defaults as Record<string, number>)[k]) : from === "most" ? cap.toLocaleString("en-US") : undefined;
   };
   const word = (k: SKey) => {
     if (s?.dropped.includes(k)) return "not sent";
