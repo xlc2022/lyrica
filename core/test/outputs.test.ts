@@ -70,7 +70,9 @@ describe("command output", () => {
     outputs.save("web/t1", cmd("c1", { startedAt: "2026-11-16T01:00:00.000Z", bytes: big.length }), big);
     outputs.save("web/t1", cmd("c2", { startedAt: "2026-11-16T01:01:00.000Z", bytes: big.length }), big);
     outputs.save("web/t1", cmd("c3", { startedAt: "2026-11-16T01:02:00.000Z", bytes: big.length }), big);
-    expect(outputs.text("web/t1", "c1")).toContain("bytes left out here");
+    // The count is what the command printed, also after later commands save again.
+    outputs.save("web/t1", cmd("c4", { startedAt: "2026-11-16T01:03:00.000Z", bytes: 1 }), Buffer.from("a"));
+    expect(outputs.text("web/t1", "c1")).toContain("500 bytes left out here");
     expect(outputs.get("web/t1", "c1")?.dropped).toBe(big.length);
     expect(outputs.text("web/t1", "c3")).toHaveLength(big.length);
   });
