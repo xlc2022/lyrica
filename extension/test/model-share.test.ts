@@ -212,6 +212,17 @@ describe("a local model with fewer slots than busy threads", () => {
     }
   });
 
+  it("keeps one slot's room for a thread whose two calls ran at once", async () => {
+    const scope = {}, chat = {}, other = {};
+    const running = await shareModel(scope, "m", 10_000, 100_000, undefined, 4, other);
+    const reply = await shareModel(scope, "m", 40_000, 100_000, undefined, 4, chat);
+    const title = await shareModel(scope, "m", 20_000, 100_000, undefined, 4, chat);
+    reply();
+    title();
+    expect(modelShare(scope, "m")).toEqual({ running: 1, waiting: 0, used: 30_000, kept: 1 });
+    running();
+  });
+
   it("keeps no slot for an aborted call, or where the server reports no slots", async () => {
     const key = "studio\u0000nokeep";
     const ada = {};
