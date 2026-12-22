@@ -446,7 +446,8 @@ lists the items with no vector.
   `unembedded` reads the items that name another model or none by that
   column's index, so each embedder pass reads only what waits. Another
   model's vectors go when the new model stores its first, and their items
-  wait for it.
+  then name none. Thus they wait for whichever model comes next, the
+  earlier one included.
 
 - For a message, it uses the spoken words. For all items, it uses a maximum
   of 1,500 characters.

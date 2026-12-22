@@ -2881,8 +2881,9 @@ export class PoolStore extends PoolReader {
     const current = (r: { id: string; kind: Kind; seen: string; row?: number }) => (r.kind === "line" || r.kind === "entry")
       && !!this.db.prepare(`SELECT 1 FROM search_rows m JOIN ${FTS[r.kind]} s ON s.rowid = m.row WHERE m.id = ? AND m.row = ? AND s.id = m.id AND s.text = ?`).get(r.id, r.row ?? -1, r.seen);
     this.db.transaction(() => {
-      // Another model's rows go; `search_rows` still names that model, so what they were for waits for this one.
+      // Another model's rows go, and `search_rows` stops naming it: were the pool to go back to it, they'd be made again.
       this.db.prepare("DELETE FROM vectors WHERE model != ?").run(model);
+      this.db.prepare("UPDATE search_rows SET model = NULL WHERE model < @model OR model > @model").run({ model });
       for (const r of rows) {
         if (r.seen !== undefined && !current({ ...r, seen: r.seen })) continue;
         put.run(r.id, r.kind, model, r.vec ? Buffer.from(r.vec.buffer, r.vec.byteOffset, r.vec.byteLength) : null, r.refused ? 1 : 0);
