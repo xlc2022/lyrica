@@ -103,7 +103,14 @@ function changeSettings(d: Lyricad, user: User, pool: Pool, thread: Thread, chan
   }
   const preset = change.preset === undefined ? current.preset : change.preset;
   const next = { ...current, localOnly, overrides, ...(preset ? { preset } : {}) };
-  for (const [task, list] of Object.entries(overrides)) overrides[task as Api.ThreadTask] = models.checkThreadList(next, task as Api.ThreadTask, list);
+  for (const [task, list] of Object.entries(overrides) as [Api.ThreadTask, Api.ModelRef[]][]) {
+    if (change.models && task in change.models) overrides[task] = models.checkThreadList(next, task, list);
+    // A pick kept from before is checked only when the thread turns local-only, and only for a cloud model: one that is
+    // switched off or no longer does the job is skipped at its next use, and doesn't hold up another setting.
+    else if (localOnly && !current.localOnly) for (const ref of list) {
+      try { models.checkThreadList(next, task, [ref]); } catch (err) { if (err instanceof CloudModelForbidden) throw err; }
+    }
+  }
   // LoRA strengths are for the model it will talk on, this change's model applied: checked before anything is written.
   const loras = change.loras === undefined ? undefined
     : chosenLoras(models.resolve("chat", next, {}, { evenIfDown: true }).offering, change.loras);
