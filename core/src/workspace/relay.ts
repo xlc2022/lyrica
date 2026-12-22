@@ -565,6 +565,8 @@ export async function openRelay(spec: RelaySpec): Promise<Relay> {
       const port = Number(/:(\d+)$/.exec(req.url ?? "")?.[1] ?? 443);
       mullvad(hostname(to), port).then((up) => {
         track(up);
+        // The run may have left while this was dialled, or the relay closed.
+        if (socket.destroyed) return void up.destroy();
         socket.write("HTTP/1.1 200 Connection Established\r\n\r\n");
         if (head.length) up.write(head);
         up.pipe(socket).pipe(up);

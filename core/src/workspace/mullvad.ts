@@ -206,6 +206,8 @@ async function readCheck(dial: Dialer): Promise<{ ip: string; city?: string; cou
     const req = httpsRequest({ host: CHECK.host, path: CHECK.path, agent: false, timeout: 15_000, headers: { accept: "application/json" },
       createConnection: () => tls.connect({ socket: raw, servername: CHECK.host }) }, (res) => {
       let body = "";
+      // A connection lost in the middle of the answer is the answer's error, not the request's.
+      res.on("error", () => reject(new Error("Mullvad's check was cut off")));
       res.setEncoding("utf8").on("data", (c: string) => { if (body.length < 65_536) body += c; }).on("end", () => {
         try {
           const j = JSON.parse(body) as { ip?: string; city?: string; country?: string; mullvad_exit_ip?: boolean };
@@ -409,6 +411,8 @@ export function egress(route: () => Dialer | undefined, port = EGRESS_PORT, host
         return;
       }
       up.on("error", () => client.destroy());
+      // The client may have left while this was dialled, and its `close` with it.
+      if (client.destroyed) return void up.destroy();
       client.on("close", () => up.destroy());
       clearTimeout(idle);
       client.write(Buffer.from([5, 0, 0, 1, 0, 0, 0, 0, 0, 0]));
