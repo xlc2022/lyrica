@@ -415,6 +415,60 @@ describe("a run's relay with uploads off", () => {
     }
   });
 
+  it("answers an odd upstream or CONNECT with an error to that request alone, and ends one cut off part way", async () => {
+    const odd = createTcpServer((s: Socket) => s.once("data", (d) => {
+      if (d.toString().startsWith("GET /cut")) { s.write("HTTP/1.1 200 OK\r\nContent-Length: 100\r\n\r\npart"); setTimeout(() => s.destroy(), 50); } else s.end("HTTP/1.1 099 Odd\r\nContent-Length: 0\r\n\r\n");
+    }).on("error", () => {}));
+    await new Promise<void>((r) => odd.listen(0, "127.0.0.1", r));
+    const at = `http://127.0.0.1:${(odd.address() as AddressInfo).port}`;
+    const relay = await openRelay({ forge: [credential({})], reaches: () => true, internet: true, upstreams: { "github.com": at, "example.com": at }, readOnlyInternet: { refused: () => false } });
+    try {
+      expect((await through(relay, "example.com", "/")).status).toBe(502);
+      expect((await through(relay, "github.com", "/ada/lyrica")).status).toBe(502);
+      expect((await through(relay, "192.0.2.1:99999", "/")).status).toBe(400);
+      expect((await tunnel(relay, "[fe80::1%eth0]:443")).status).toBe(400);
+      for (const host of ["example.com", "github.com"]) await expect(new Promise((resolve, reject) => {
+        void tunnel(relay, host).then(({ socket }) => httpsRequest({ host, path: "/cut", createConnection: () => tlsConnect({ socket: socket!, servername: host, ca: relay.ca }) }, (res) => {
+          res.resume().on("end", resolve).on("error", reject);
+        }).on("error", reject).end());
+      }), host).rejects.toThrow();
+    } finally {
+      relay.close();
+      odd.close();
+    }
+  });
+
+  it("lets gh create a pull request in the credential's own repository, and nothing else in the same request", async () => {
+    const got: string[] = [];
+    const github = createServer((req, res) => {
+      let body = "";
+      req.on("data", (d) => { body += d; }).on("end", () => {
+        got.push(body);
+        res.writeHead(200, { "content-type": "application/json" }).end(body.includes("createPullRequest") ? '{"data":{"createPullRequest":{"pullRequest":{"id":"PR_1","url":"https://github.com/ada/lyrica/pull/7"}}}}' : '{"data":{"repository":{"id":"R_own"}}}');
+      });
+    });
+    await new Promise<void>((r) => github.listen(0, "127.0.0.1", r));
+    const created: { repo: string; number: number }[] = [];
+    const relay = await openRelay({ forge: [credential({})], reaches: () => true, internet: true, upstreams: { "api.github.com": `http://127.0.0.1:${(github.address() as AddressInfo).port}` },
+      readOnlyInternet: { refused: () => false }, onPullCreate: (pr) => created.push(pr) });
+    const auth = "token lyrica_placeholder_github";
+    const create = (repositoryId: string, more = "") => JSON.stringify({
+      query: `\n\t\tmutation PullRequestCreate($input: CreatePullRequestInput!) {\n\t\t\tcreatePullRequest(input: $input) {\n\t\t\t\tpullRequest {\n\t\t\t\t\tid\n\t\t\t\t\turl\n\t\t\t\t}\n\t\t\t}\n${more}\t}`,
+      variables: { input: { baseRefName: "main", headRefName: "x", title: "t", body: "b", repositoryId } },
+    });
+    try {
+      expect((await postThrough(relay, "api.github.com", "/graphql", auth, create("R_own"))).status).toBe(200);
+      expect(created).toEqual([{ repo: "ada/lyrica", number: 7 }]);
+      expect(got.splice(0).at(-1)).toBe(create("R_own"));
+      expect(await postThrough(relay, "api.github.com", "/graphql", auth, create("R_other"))).toEqual({ status: 403, body: UPLOADS_OFF });
+      expect(await postThrough(relay, "api.github.com", "/graphql", auth, create("R_own", 'addComment(input: {subjectId: "I_1", body: "notes"}) { clientMutationId }'))).toEqual({ status: 403, body: UPLOADS_OFF });
+      expect(got.filter((b) => b.includes("mutation"))).toEqual([]);
+    } finally {
+      relay.close();
+      github.close();
+    }
+  });
+
   it("counts only a bodiless read or a git fetch as reading", () => {
     expect(readOnlyRequest("GET", "/", {})).toBe("yes");
     expect(readOnlyRequest("GET", "/", { "content-length": "5" })).toBe("no");

@@ -1,5 +1,5 @@
 import { randomBytes, timingSafeEqual } from "node:crypto";
-import { createServer, request as httpRequest, type IncomingHttpHeaders, type IncomingMessage, type ServerResponse } from "node:http";
+import { createServer, request as httpRequest, type ClientRequest, type IncomingHttpHeaders, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { request as httpsRequest, type RequestOptions } from "node:https";
 import { lookup } from "node:dns/promises";
 import { connect, isIP, type AddressInfo, type Socket } from "node:net";
@@ -211,6 +211,21 @@ function graphqlCreatesPull(body: Buffer): boolean {
   return typeof query === "string" && /\bmutation\b/.test(query) && /\bcreatePullRequest\b/.test(query);
 }
 
+/** gh's own create, word by word: one mutation with one field, its values all in `$input`. */
+const GH_CREATE = /^mutation(?: \w+)? \( \$ input : CreatePullRequestInput ! \) \{ createPullRequest \( input : \$ input \) \{ pullRequest \{(?: \w+)+ \} \} \}$/;
+
+/**
+ * gh's pull request create and nothing beside it, for a run with uploads off: the repository it names by node ID, and
+ * the request to send on, built again from what was checked. Undefined for anything else.
+ */
+function ghPullCreate(body: Buffer): { repositoryId: string; body: Buffer } | undefined {
+  let parsed: { query?: unknown; variables?: { input?: { repositoryId?: unknown } | null } | null } | null;
+  try { parsed = JSON.parse(body.toString("utf8")); } catch { return undefined; }
+  if (typeof parsed?.query !== "string" || !GH_CREATE.test((parsed.query.match(/\w+|[^\s,]/g) ?? []).join(" "))) return undefined;
+  const id = parsed.variables?.input?.repositoryId;
+  return typeof id === "string" ? { repositoryId: id, body: Buffer.from(JSON.stringify({ query: parsed.query, variables: parsed.variables })) } : undefined;
+}
+
 /**
  * The number from a GraphQL create's answer: `pullRequest.number`, or the
  * number in its `url` (gh asks only for the id and url). The mutation names
@@ -296,18 +311,63 @@ export async function openRelay(spec: RelaySpec): Promise<Relay> {
   const sockets = new Set<Socket>();
   const track = (s: Socket) => { sockets.add(s); s.on("close", () => sockets.delete(s)); s.on("error", () => s.destroy()); return s; };
 
-  const forward = (to: string, path: string, req: IncomingMessage, res: ServerResponse, headers: IncomingHttpHeaders, capture?: (body: Buffer) => void,
-    body?: Buffer, rest = false) => {
+  /**
+   * Starts an upstream's answer to the run, and says whether its body may follow. An answer that can't be passed on (a
+   * status such as 099, a header Node refuses) is a 502 to that request, never an error thrown in lyricad; one cut off
+   * part way ends the run's connection too, and a run that goes away ends the upstream's.
+   */
+  const passHead = (out: ClientRequest, up: IncomingMessage, res: ServerResponse): boolean => {
+    up.on("error", () => res.destroy());
+    res.on("close", () => { if (!res.writableFinished) out.destroy(); });
+    const status = up.statusCode ?? 0;
+    try {
+      if (status < 200 || status > 599) throw new Error(`status ${status}`);
+      res.writeHead(status, up.headers);
+      return true;
+    } catch {
+      if (res.headersSent) res.destroy(); else res.writeHead(502, { "content-type": "text/plain" }).end("The server's answer isn't valid HTTP.\n");
+      out.destroy();
+      return false;
+    }
+  };
+
+  /** A request to one of the run's Git hosts, with TLS and the tunnel it needs. */
+  const send = (to: string, path: string, method: string | undefined, headers: IncomingHttpHeaders, onAnswer: (up: IncomingMessage) => void): ClientRequest => {
     const base = new URL(spec.upstreams?.[to] ?? `https://${to}`);
     const secure = base.protocol === "https:";
     const request = secure ? httpsRequest : httpRequest;
     // The Host the client asked for, set here: with a connection of its own (tunnelTo) Node has no agent, takes 80 as the
     // default port and would send "github.com:80" over TLS, which GitHub answered with redirects until git gave up.
-    const out = request({ protocol: base.protocol, hostname: hostname(base.host), port: base.port || undefined, method: req.method, path, headers: { ...headers, host: to },
+    return request({ protocol: base.protocol, hostname: hostname(base.host), port: base.port || undefined, method, path, headers: { ...headers, host: to },
       ...secure ? { ca: upstreamCAs() } : {},
       ...spec.mullvad && !spec.upstreams?.[to] ? throughMullvad(spec.mullvad, hostname(base.host), Number(base.port) || (secure ? 443 : 80), secure)
-        : tunnelTo(hostname(base.host), Number(base.port) || (secure ? 443 : 80), secure, true) }, (up) => {
-      res.writeHead(up.statusCode ?? 502, up.headers);
+        : tunnelTo(hostname(base.host), Number(base.port) || (secure ? 443 : 80), secure, true) }, onAnswer);
+  };
+
+  /** The node ID of a credential's repository, asked as gh asks for it; undefined when GitHub doesn't say. */
+  const repositoryId = (c: ForgeCredential, to: string, path: string, headers: IncomingHttpHeaders) => new Promise<string | undefined>((resolve) => {
+    const [owner, name] = c.repo.split("/");
+    const body = Buffer.from(JSON.stringify({ query: "query($owner:String!,$name:String!){repository(owner:$owner,name:$name){id}}", variables: { owner, name } }));
+    const out = send(to, path, "POST", { ...headers, "content-length": String(body.length), "accept-encoding": "identity" }, (up) => {
+      const chunks: Buffer[] = [];
+      let size = 0;
+      up.on("data", (d: Buffer) => { size += d.length; if (size <= CAPTURE_LIMIT) chunks.push(d); });
+      up.on("error", () => resolve(undefined));
+      up.on("end", () => {
+        try {
+          const id = (JSON.parse(Buffer.concat(chunks).toString("utf8")) as { data?: { repository?: { id?: unknown } } }).data?.repository?.id;
+          resolve(typeof id === "string" ? id : undefined);
+        } catch { resolve(undefined); }
+      });
+    });
+    out.on("error", () => resolve(undefined));
+    out.end(body);
+  });
+
+  const forward = (to: string, path: string, req: IncomingMessage, res: ServerResponse, headers: IncomingHttpHeaders, capture?: (body: Buffer) => void,
+    body?: Buffer, rest = false) => {
+    const out = send(to, path, req.method, headers, (up) => {
+      if (!passHead(out, up, res)) return;
       // A create's answer is asked for uncompressed; one that comes compressed anyway is passed on unread.
       if (!capture || up.headers["content-encoding"]) { up.pipe(res); return; }
       // A create's answer is small and worth a look; anything larger is piped on without a record.
@@ -315,7 +375,6 @@ export async function openRelay(spec: RelaySpec): Promise<Relay> {
       let size = 0;
       up.on("data", (c: Buffer) => { res.write(c); if (size < CAPTURE_LIMIT) { chunks.push(c); size += c.length; } });
       up.on("end", () => { res.end(); if (size <= CAPTURE_LIMIT) capture(Buffer.concat(chunks)); });
-      up.on("error", () => res.destroy());
     });
     out.on("error", () => { if (!res.headersSent) res.writeHead(502).end(); else res.destroy(); });
     // `rest`: the body so far was read first, and the rest of the request follows it.
@@ -371,10 +430,17 @@ export async function openRelay(spec: RelaySpec): Promise<Relay> {
       req.on("data", (d: Buffer) => { size += d.length; if (size <= GRAPHQL_LIMIT) chunks.push(d); });
       req.on("end", () => {
         const body = Buffer.concat(chunks);
-        if (size > GRAPHQL_LIMIT || !(graphqlReads(body) || (graphqlCreatesPull(body) && !c!.readOnly))) return refuse(req, res, 403, UPLOADS_OFF);
-        const capture = graphqlCreatesPull(body) && spec.onPullCreate;
-        if (capture) headers["accept-encoding"] = "identity";
-        forward(to, path, req, res, headers, capture ? (answer) => noteGraphqlPullCreate(c!, answer, spec.onPullCreate!) : undefined, body);
+        if (size <= GRAPHQL_LIMIT && graphqlReads(body)) return forward(to, path, req, res, headers, undefined, body);
+        const create = size <= GRAPHQL_LIMIT && !c!.readOnly ? ghPullCreate(body) : undefined;
+        if (!create) return refuse(req, res, 403, UPLOADS_OFF);
+        // The create names its repository by node ID, so whose it is only GitHub can say.
+        void repositoryId(c!, to, path, headers).then((id) => {
+          if (id === undefined) return refuse(req, res, 502, `${to} didn't say which repository ${c!.repo} is, so the pull request wasn't created.\n`);
+          if (id !== create.repositoryId) return refuse(req, res, 403, UPLOADS_OFF);
+          headers["accept-encoding"] = "identity";
+          headers["content-length"] = String(create.body.length);
+          forward(to, path, req, res, headers, spec.onPullCreate ? (answer) => noteGraphqlPullCreate(c!, answer, spec.onPullCreate!) : undefined, create.body);
+        });
       });
       return;
     }
@@ -434,17 +500,14 @@ export async function openRelay(spec: RelaySpec): Promise<Relay> {
     const host = hostname(to);
     if (kind === "no" || (kind === "upload-pack" && !PACK_HOSTS.includes(host.toLowerCase()) && !forge.some((c) => c.host.toLowerCase() === host.toLowerCase()))) return refuse(req, res, 403, UPLOADS_OFF);
     const port = Number(/^(?:\[[^\]]*\]|[^:]*):(\d+)$/.exec(to)?.[1] ?? (secure ? 443 : 80));
+    if (port < 1 || port > 65535) return refuse(req, res, 400, `${port} isn't a port.\n`);
     const base = spec.upstreams?.[to] ? new URL(spec.upstreams[to]!) : undefined;
     const go = (address: string, p: number, tls: boolean, dial?: Dialer) => {
       const out = (tls ? httpsRequest : httpRequest)({
         host: address, port: p, method: req.method, path, agent: false, headers: { ...passed(req), host: to },
         ...tls ? { ca: upstreamCAs(), ...(isIP(host) ? {} : { servername: host }) } : {},
         ...dial ? throughMullvad(dial, address, p, tls) : {},
-      }, (up) => {
-        res.writeHead(up.statusCode ?? 502, up.headers);
-        up.pipe(res);
-        up.on("error", () => res.destroy());
-      });
+      }, (up) => { if (passHead(out, up, res)) up.pipe(res); });
       out.on("error", (err) => { if (!res.headersSent) res.writeHead(502, { "content-type": "text/plain" }).end(dial ? `${err.message}.\n` : `${to} couldn't be reached.\n`); else res.destroy(); });
       if (kind === "upload-pack") {
         let size = 0;
@@ -462,22 +525,30 @@ export async function openRelay(spec: RelaySpec): Promise<Relay> {
       const address = addresses.find((a) => !readOnly!.refused(a));
       if (!address) return refuse(req, res, 403, `${host} is this machine, which the internet switch never reaches.\n`);
       go(address, port, secure);
-    }, () => refuse(req, res, 502, `${host} doesn't resolve.\n`));
+    }, () => refuse(req, res, 502, `${host} doesn't resolve.\n`)).catch(() => res.destroy());
   };
   /** Mullvad on with uploads on: a plain http request through the relay as its proxy, sent on through the tunnel as it came. */
   const passOn = (url: URL, req: IncomingMessage, res: ServerResponse) => {
     const port = Number(url.port) || 80;
     const out = httpRequest({ host: url.hostname, port, method: req.method, path: `${url.pathname}${url.search}`, headers: { ...passed(req), host: url.host },
-      ...throughMullvad(mullvad!, hostname(url.host), port, false) }, (up) => {
-      res.writeHead(up.statusCode ?? 502, up.headers);
-      up.pipe(res);
-      up.on("error", () => res.destroy());
-    });
+      ...throughMullvad(mullvad!, hostname(url.host), port, false) }, (up) => { if (passHead(out, up, res)) up.pipe(res); });
     out.on("error", (err) => { if (!res.headersSent) res.writeHead(502, { "content-type": "text/plain" }).end(`${err.message}.\n`); else res.destroy(); });
     req.pipe(out);
   };
   // Uploads off: requests that came through CONNECT to any other host, after the relay ended their TLS.
   const web = createServer((req, res) => outbound(via.get(req.socket)!, true, req.url ?? "/", req, res));
+
+  /** Ends a CONNECT's TLS here, as `to`, and hands its requests to `requests`. */
+  const endTls = (socket: Socket, head: Buffer, to: string, requests: Server) => {
+    let secureContext: SecureContext;
+    // The run names the host, so one no certificate can be made for (an IPv6 zone) is its mistake, not lyricad's error.
+    try { secureContext = contextFor(hostname(to)); } catch { return void socket.end("HTTP/1.1 400 Bad Request\r\nContent-Length: 0\r\n\r\n"); }
+    socket.write("HTTP/1.1 200 Connection Established\r\n\r\n");
+    if (head.length) socket.unshift(head);
+    const tls = track(new TLSSocket(socket, { isServer: true, secureContext }));
+    via.set(tls, to);
+    requests.emit("connection", tls);
+  };
 
   server.on("connect", (req: IncomingMessage, socket: Socket, head: Buffer) => {
     track(socket);
@@ -487,13 +558,7 @@ export async function openRelay(spec: RelaySpec): Promise<Relay> {
     const to = target(req.url ?? "");
     // Uploads off: any host but a Git host's credentialed request is read here, with or without the capability
     // (Camoucat sends none), since only this run's sandbox can reach this port.
-    if (readOnly && !(authed && ends.has(to))) {
-      socket.write("HTTP/1.1 200 Connection Established\r\n\r\n");
-      if (head.length) socket.unshift(head);
-      const tls = track(new TLSSocket(socket, { isServer: true, secureContext: contextFor(hostname(to)) }));
-      via.set(tls, to);
-      return web.emit("connection", tls);
-    }
+    if (readOnly && !(authed && ends.has(to))) return endTls(socket, head, to, web);
     // Mullvad on with uploads on: any host but a Git host's credentialed request goes through the tunnel as it is,
     // its TLS untouched; while the tunnel is down the run is told why, and nothing goes direct.
     if (mullvad && !(authed && ends.has(to))) {
@@ -513,11 +578,7 @@ export async function openRelay(spec: RelaySpec): Promise<Relay> {
       return socket.end('HTTP/1.1 407 Proxy Authentication Required\r\nProxy-Authenticate: Basic realm="lyrica"\r\nContent-Length: 0\r\n\r\n');
     }
     if (ends.has(to)) {
-      socket.write("HTTP/1.1 200 Connection Established\r\n\r\n");
-      if (head.length) socket.unshift(head);
-      const tls = track(new TLSSocket(socket, { isServer: true, secureContext: contextFor(hostname(to)) }));
-      via.set(tls, to);
-      git.emit("connection", tls);
+      endTls(socket, head, to, git);
     } else if (spec.internet && !mullvad && /:443$/.test(req.url ?? "") && DOWNLOADS.some((d) => d.test(hostname(to)))) {
       const up = track(connect(443, hostname(to), () => {
         socket.write("HTTP/1.1 200 Connection Established\r\n\r\n");

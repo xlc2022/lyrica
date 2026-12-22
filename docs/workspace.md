@@ -1886,13 +1886,15 @@ else gets 403 and "Uploads are off in this conversation…". It looks the
 name up itself (IPv4) and goes to that address, refuses an IPv6 address
 (a mapped one would be this machine's loopback), refusing this machine's
 own addresses, loopback and the front door's, as the firewall does, so a
-name can't be pointed back at the server. A plain-http request through
+name can't be pointed back at the server. An upstream's answer that isn't
+valid HTTP is a 502 to that request. A plain-http request through
 it as a proxy is held to the same. A request carrying a repository's
 credential (git, gh, tea through the capability) may still write, but
 only to that repository: its Git paths and its own REST API
-(`ownRepository`), plus GraphQL queries and gh's `createPullRequest`
-(which the relay can't pin to a repository); another repository's
-issue, a gist or any other mutation is refused. The web path needs no
+(`ownRepository`), plus GraphQL queries and the pull request create gh
+sends (`ghPullCreate`: that one mutation alone, for a repository whose node
+ID the relay asks GitHub for and finds to be its own); another repository's
+issue or pull request, a gist or any other mutation is refused. The web path needs no
 capability. Camoucat uses the proxy without a password. No other sandbox can reach
 a relay's port, since every run's firewall and pasta exclude the ports of
 all relays open then but its own (`relayPorts`).
