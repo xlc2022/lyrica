@@ -30,7 +30,7 @@ export function stateRoutes(c: RouteContext): Route[] {
     route("POST", "/api/login", async (r): Promise<Api.LoginResponse> => {
       const { login, password } = await r.json<Api.LoginRequest>();
       const keys = [`login:${String(login ?? "").trim().toLowerCase()}`, `ip:${r.ip}`];
-      const user = await limited(d, keys, () => s().users.authenticate(String(login ?? ""), String(password ?? "")), "wrong login or password");
+      const user = await limited(d, keys, () => d.login(String(login ?? ""), String(password ?? "")), "wrong login or password");
       await d.keyAvailable(user.id);
       // Every login gets a fresh session, so a copied cookie never comes to hold someone new.
       // One browser, one person: only the users linked to this one come along.

@@ -205,7 +205,8 @@ name/id and error class; stderr is discarded.
   and when, until they change it in Settings → Password.
 - **Lock** (`POST /api/u/:userId/lock`) at once removes the user from every
   session, stops their subagent runs and sleep (which record how they ended), drops
-  their key, then stops their threads and unmounts their home. Event
+  their key, then stops their threads and unmounts their home. A login
+  meanwhile waits for the lock to end. Event
   streams check the session with every event and every few seconds, so
   logout and Lock end them.
 - Login, unlock, password changes, linking, and saving or changing the

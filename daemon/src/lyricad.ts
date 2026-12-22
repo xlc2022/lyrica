@@ -229,6 +229,8 @@ export class Lyricad implements Drainable {
   private readonly servers: (Server | NetServer)[] = [];
   private readonly routes: Route[];
   private readonly mounted = new Set<string>();
+  /** Locks under way, by user: a login waits for one to end (`login`). */
+  private readonly locks = new Map<string, Promise<void>>();
   /** The external proxy's listener, from its settings file: it opens at start, before unlock. */
   readonly external: ExternalListener;
   /** Which plain listener has its proxy in front, as last saved to its file: for `behind` before unlock. */
@@ -802,6 +804,20 @@ export class Lyricad implements Drainable {
     this.log("lyricad is unlocked");
   }
 
+  /**
+   * Checks a login and unlocks the user's key. While the user is being locked it waits for the lock to end and unlocks
+   * again: the lock drops the key this one put back, and unmounts the home.
+   */
+  async login(login: string, password: string): Promise<User> {
+    const { users } = this.services!;
+    let user = await users.authenticate(login, password);
+    for (let lock; (lock = this.locks.get(user.id));) {
+      await lock.catch(() => {});
+      user = await users.authenticate(login, password);
+    }
+    return user;
+  }
+
   /** The user's key is in memory: mount their home workspace. A failed mount leaves tools failing with the reason. */
   async keyAvailable(userId: string): Promise<void> {
     if (this.mounted.has(userId)) return;
@@ -861,9 +877,15 @@ export class Lyricad implements Drainable {
   }
 
   /** Lock: stops the user's threads, unmounts their home, drops their key and every session of theirs. */
-  async lockUser(userId: string): Promise<void> {
+  lockUser(userId: string): Promise<void> {
     // First, at once: no request or stream gets past userFor from here on.
     this.sessions.dropUser(userId);
+    let lock = this.locks.get(userId);
+    if (!lock) this.locks.set(userId, lock = this.lockNow(userId).finally(() => { this.locks.delete(userId); }));
+    return lock;
+  }
+
+  private async lockNow(userId: string): Promise<void> {
     await this.stopWork(userId);
     this.keyring.lockUser(userId);
     // Recall's vectors held in memory belong to the user too: they go with the key.
@@ -1312,6 +1334,8 @@ export class Lyricad implements Drainable {
     let routeName = "(static)";
     res.once("close", () => this.log(`${method} ${routeName} ${res.statusCode} ${(performance.now() - started).toFixed(0)}ms`));
     try {
+      // A target like "//" names no host, so it is no URL.
+      if (!URL.canParse(req.url ?? "/", "http://lyricad")) throw new HttpError(400, "bad request");
       const url = new URL(req.url ?? "/", "http://lyricad");
       const path = url.pathname;
       const trusted = trust(req.socket.remoteAddress ?? "");
