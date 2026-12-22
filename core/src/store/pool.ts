@@ -2389,7 +2389,7 @@ export class PoolStore extends PoolReader {
   private dropIfEmpty(page: string, run?: string): void {
     const r = this.db.prepare("SELECT user, instructions FROM pages WHERE slug = ?").get(page.slice(2)) as { user: number; instructions: string | null } | undefined;
     if (!r || r.user || r.instructions || this.db.prepare("SELECT 1 FROM lines WHERE page = ?").get(page.slice(2))) return;
-    this.snapshot(run, page);
+    this.snapshot(run, page, true);
     this.forgetPage(page, !!run);
   }
 
@@ -2700,16 +2700,19 @@ export class PoolStore extends PoolReader {
     const { rev, revisions } = was as { rev?: number; revisions?: RevisionRow[] };
     this.db.prepare("DELETE FROM revisions WHERE item = ? AND id > ?").run(id, rev ?? 0);
     for (const r of revisions ?? []) this.db.prepare("INSERT OR IGNORE INTO revisions (id, item, body, author, created_at) VALUES (@id, @item, @body, @author, @created_at)").run(r);
+    const cite = (sources: string[]) => { for (const dst of sources) this.db.prepare("INSERT OR IGNORE INTO citations (src, dst) VALUES (?, ?)").run(id, dst); };
     if (kind === "line") {
       const r = was as unknown as LineRow & { sources: string[] };
       this.db.prepare(`INSERT INTO lines (id, page, pos, text, origin, author, user, created_at, updated_at) VALUES (@id, @page, @pos, @text, @origin, @author, @user, @created_at, @updated_at)
         ON CONFLICT (id) DO UPDATE SET page = @page, pos = @pos, text = @text, origin = @origin, author = @author, user = @user, updated_at = @updated_at`).run(r);
       this.db.prepare("DELETE FROM citations WHERE src = ?").run(id);
-      for (const dst of r.sources) this.db.prepare("INSERT OR IGNORE INTO citations (src, dst) VALUES (?, ?)").run(id, dst);
+      cite(r.sources);
       const title = (this.db.prepare("SELECT title FROM pages WHERE slug = ?").get(r.page) as { title: string }).title;
       this.indexLine(id, r.text, title);
     } else if (kind === "page") {
-      const r = was as unknown as PageRow;
+      const r = was as unknown as PageRow & { sources?: string[] };
+      // The project it came out of (`formerProjects`), which went with an emptied page.
+      cite(r.sources ?? []);
       this.db.prepare(`INSERT INTO pages (slug, project, title, summary, origin, author, user, instructions, created_at, updated_at)
         VALUES (@slug, @project, @title, @summary, @origin, @author, @user, @instructions, @created_at, @updated_at)
         ON CONFLICT (slug) DO UPDATE SET title = @title, summary = @summary, updated_at = @updated_at`).run({ ...r, instructions: r.instructions ?? null });
@@ -2889,19 +2892,27 @@ export class PoolStore extends PoolReader {
     if (!run) return;
     const row = this.db.prepare("SELECT undo FROM sleep_runs WHERE id = ?").get(run) as { undo: string | null } | undefined;
     if (!row?.undo) return;
-    const undo = json<Record<string, unknown>>(row.undo);
-    if (id in undo) return;
+    const undo = json<Record<string, { rev: number; revisions?: RevisionRow[] } | null>>(row.undo);
+    const had = undo[id];
+    if (had === null || (had && (!dropped || had.revisions))) return;
+    const history = (upTo: number) => this.db.prepare("SELECT * FROM revisions WHERE item = ? AND id <= ? ORDER BY id").all(id, upTo) as RevisionRow[];
+    if (had) {
+      // Changed earlier in the night, and dropped now.
+      had.revisions = history(had.rev);
+      this.db.prepare("UPDATE sleep_runs SET undo = ? WHERE id = ?").run(JSON.stringify(undo), run);
+      return;
+    }
     const kind = kindOf(id);
     const was = kind === "line" ? this.db.prepare("SELECT * FROM lines WHERE id = ?").get(id) ?? null
       : kind === "page" ? this.db.prepare("SELECT * FROM pages WHERE slug = ?").get(id.slice(2)) ?? null
         : this.db.prepare("SELECT * FROM wake WHERE id = 1").get() ?? null;
-    // `rev`: its newest revision then, so the night's own go with the undo. A line the night folds away loses its
-    // history with it, so that is kept whole.
+    // `rev`: its newest revision then, so the night's own go with the undo. A line the night folds away, or a page it
+    // empties, loses its history with it, so that is kept whole.
     const rev = (this.db.prepare("SELECT max(id) AS n FROM revisions WHERE item = ?").get(id) as { n: number | null }).n ?? 0;
-    undo[id] = !was ? was : {
+    undo[id] = !was ? null : {
       ...(was as object), rev,
-      ...(kind === "line" ? { sources: this.cameFrom(id) } : {}),
-      ...(dropped ? { revisions: this.db.prepare("SELECT * FROM revisions WHERE item = ? ORDER BY id").all(id) } : {}),
+      ...(kind !== "wake" ? { sources: this.cameFrom(id) } : {}),
+      ...(dropped ? { revisions: history(rev) } : {}),
     };
     this.db.prepare("UPDATE sleep_runs SET undo = ? WHERE id = ?").run(JSON.stringify(undo), run);
   }

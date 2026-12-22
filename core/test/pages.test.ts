@@ -531,7 +531,11 @@ describe("sleep's changes", () => {
     const a = said(own, "the roof leaks"), b = said(own, "the roof leaks by the chimney");
     const first = remember(view, a, "House", "The roof leaks");
     const second = remember(view, b, "House", "The leak is by the chimney");
+    own.addLine("p:house", "The leak is by the stove", { author: "lyrica", replaces: second });
+    own.addLine("p:house", "The leak is by the chimney", { author: "lyrica", replaces: second });
     own.putWake("Yesterday's wake.", "sleep");
+    const history = (id: string) => own.revisions(id).map((r) => r.body.text || r.body.summary);
+    const before = [history(first), history(second), history("p:house")];
     const run = own.startSleepRun("manual", new Date().toISOString());
     const merged = own.mergeLines([first, second], "The roof leaks by the chimney", "sleep", run);
     const page = own.createPage({ title: "Repairs", summary: "What needs fixing" }, "sleep", run);
@@ -550,6 +554,8 @@ describe("sleep's changes", () => {
     expect(owner.general.get("p:house")).toMatchObject({ summary: "About House", text: "- The roof leaks\n- The leak is by the chimney" });
     expect(owner.general.get(first)!.sources).toEqual([a.entry]);
     expect(owner.general.get(second)!.sources).toEqual([b.entry]);
+    // The folded line and the emptied page have their History again.
+    expect([history(first), history(second), history("p:house")]).toEqual(before);
     expect(owner.general.get(page)).toBeUndefined();
     expect(owner.general.get(added)).toBeUndefined();
     expect(owner.general.getWake()).toBe("Yesterday's wake.");
