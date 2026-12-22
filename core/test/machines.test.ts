@@ -172,6 +172,12 @@ describe("machines", () => {
       // The last line, the fingerprint, reads this computer's host key, which a test host may lack.
       spawnSync("bash", ["-c", own.setup!], { env: { ...process.env, HOME: home } });
       expect(readFileSync(join(home, ".ssh", "authorized_keys"), "utf8")).toBe(`${other}\n${own.keyLine}\n`);
+      // A last line with no newline stays a line of its own, and one an earlier setup joined the key to is split again.
+      for (const before of [other, `${other}${own.keyLine}\n`]) {
+        writeFileSync(join(home, ".ssh", "authorized_keys"), before);
+        spawnSync("bash", ["-c", own.setup!], { env: { ...process.env, HOME: home } });
+        expect(readFileSync(join(home, ".ssh", "authorized_keys"), "utf8")).toBe(`${other}\n${own.keyLine}\n`);
+      }
     } finally {
       rmSync(home, { recursive: true, force: true });
     }

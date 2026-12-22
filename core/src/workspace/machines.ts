@@ -7,7 +7,7 @@ import { networkInterfaces } from "node:os";
 import { StringDecoder } from "node:string_decoder";
 import { posix } from "node:path";
 import { removePrivateKeys, PRIVATE_KEY_BEGIN as BEGIN, PRIVATE_KEY_END as END } from "../secrets.ts";
-import { keyBlob, keysFile, RELOAD_SSHD, sshdRule } from "./machine-cleanup.ts";
+import { dropKey, keyBlob, keysFile, RELOAD_SSHD, sshdRule } from "./machine-cleanup.ts";
 import { NOT_NIXOS, nixosSudo, nixosSudoModule, nixString, sudoersCommand } from "./sudoers.ts";
 import { within } from "./settings.ts";
 
@@ -870,14 +870,15 @@ export function machineSetup(account: string, keyLine: string, asUser = false, n
   if (nixos) return nixosSetup(account, keyLine, asUser);
   const line = keyLine.replaceAll("'", "'\\''");
   // An earlier line for the same key (an older setup's, say with `from=`) goes, so running the setup again leaves one line.
-  const blob = keyBlob(keyLine);
-  const dropOld = (file: string) => `sed -i '\\|${blob}|d' ${file}`;
+  const blob = keyBlob(keyLine)!;
   if (asUser) {
     return { setup: chain([
       `# The agent's key, in your own keys file: run as ${account}, without sudo`,
       "install -d -m 700 ~/.ssh",
       "touch ~/.ssh/authorized_keys",
-      dropOld("~/.ssh/authorized_keys"),
+      dropKey(blob, "~/.ssh/authorized_keys"),
+      // A last line with no newline would take the agent's key onto its end.
+      '{ [ -z "$(tail -c 1 ~/.ssh/authorized_keys)" ] || echo >> ~/.ssh/authorized_keys; }',
       `printf '%s\\n' '${line}' >> ~/.ssh/authorized_keys`,
       "chmod 600 ~/.ssh/authorized_keys",
       ...FINGERPRINT,
@@ -894,7 +895,8 @@ export function machineSetup(account: string, keyLine: string, asUser = false, n
     "# The agent's key, in a file only root can change, beside any key already there",
     "sudo install -d -m 755 /etc/ssh/authorized_keys",
     `sudo touch ${keys}`,
-    `sudo ${dropOld(keys)}`,
+    `sudo ${dropKey(blob, keys)}`,
+    `{ [ -z "$(sudo tail -c 1 ${keys})" ] || echo | sudo tee -a ${keys} > /dev/null; }`,
     `printf '%s\\n' '${line}' | sudo tee -a ${keys} > /dev/null`,
     `sudo chmod 644 ${keys}`,
     sshdMatch(account),

@@ -411,7 +411,8 @@ fails. The commands are shown here with some comments omitted:
 
 sudo install -d -m 755 /etc/ssh/authorized_keys &&
 sudo touch /etc/ssh/authorized_keys/<account> &&
-sudo sed -i '\|<the key>|d' /etc/ssh/authorized_keys/<account> &&
+sudo sed -i -e 's|\(.\)restrict[^ ]* ssh-ed25519 <the key>.*|\1|' -e '\|<the key>|d' /etc/ssh/authorized_keys/<account> &&
+{ [ -z "$(sudo tail -c 1 /etc/ssh/authorized_keys/<account>)" ] || echo | sudo tee -a /etc/ssh/authorized_keys/<account> > /dev/null; } &&
 printf '%s\n' '<the key line>' | sudo tee -a /etc/ssh/authorized_keys/<account> > /dev/null &&
 sudo chmod 644 /etc/ssh/authorized_keys/<account> &&
 printf 'Match User <account>\n    AuthorizedKeysFile /etc/ssh/authorized_keys/%%u\n    PasswordAuthentication no\n    KbdInteractiveAuthentication no\n' | sudo tee /etc/ssh/sshd_config.d/lyrica-<account>.conf > /dev/null &&
@@ -519,7 +520,8 @@ no root, puts the same `restrict` key line in its own keys file:
 ```sh
 install -d -m 700 ~/.ssh
 touch ~/.ssh/authorized_keys
-sed -i '\|<the key>|d' ~/.ssh/authorized_keys
+sed -i -e 's|\(.\)restrict[^ ]* ssh-ed25519 <the key>.*|\1|' -e '\|<the key>|d' ~/.ssh/authorized_keys
+{ [ -z "$(tail -c 1 ~/.ssh/authorized_keys)" ] || echo >> ~/.ssh/authorized_keys; }
 printf '%s\n' '<the key line>' >> ~/.ssh/authorized_keys
 chmod 600 ~/.ssh/authorized_keys
 ```
