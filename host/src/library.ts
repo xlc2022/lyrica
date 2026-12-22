@@ -363,8 +363,10 @@ function ggufModel(root: string, path: string, siblings: string[], adapters?: Ad
   const mayaQuant = meta["maya.recipe"] !== undefined || (arch === "nemochonk" && meta["general.quantized_by"] === "Maya");
   const context = meta[`${arch}.context_length`];
   const inFile = plain ? undefined : sampling((k) => meta[`general.sampling.${GGUF_SAMPLING[k]}`]);
-  const starterSampling = !plain && !inFile && arch === "nemochonk" ? MISTRAL_5_SAMPLING : undefined;
-  const recommended = inFile ?? starterSampling;
+  const mistral = !plain && !inFile && arch === "nemochonk" ? MISTRAL_5_SAMPLING : undefined;
+  const recommended = inFile ?? mistral;
+  // Maya sets its own quants' sampling (supervisor.py), so their requests go as sent.
+  const starterSampling = mayaQuant ? undefined : mistral;
   return {
     id: relative(root, path).split("\\").join("/"),
     kind: embedding ? "embedding" : rerank ? "rerank" : "chat",

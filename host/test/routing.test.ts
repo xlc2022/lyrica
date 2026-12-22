@@ -148,6 +148,9 @@ it("gives Maya's own Mistral 5 Nano files to Maya with vision, MTP and the refus
   const [nano, other] = scanTextModels(dir).map((m) => host.withEngine(m));
   expect(nano).toMatchObject({ engine: "maya", builtInMtp: true, capabilities: { vision: true, ablate: true } });
   expect(other!.engine).toBeUndefined();
+  // Neither file names its sampling. Maya sets its own; llama.cpp's gets Mistral's in each request.
+  expect(nano!.starterSampling).toBeUndefined();
+  expect(other!.starterSampling).toEqual({ temperature: 1, topP: 1, topK: 0, minP: 0.005 });
 });
 
 describe("the models folder", () => {

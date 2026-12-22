@@ -93,7 +93,7 @@ user's default for this copy (initially true). Other models receive no
   `efforts` becomes `chat_template_kwargs.reasoning_effort`, in the
   template's own word for that level, and `none` for one whose `reasoning`
   also has `off` (Qwen 4) becomes `chat_template_kwargs.enable_thinking: false`,
-  a model from a text starter with `sampling` (or a Mistral 5 GGUF that names none) gets each of its values that the
+  a model from a text starter with `sampling` (or a Mistral 5 GGUF that names none, on llama.cpp) gets each of its values that the
   request leaves out (its `thinkingOff` ones when the request turns thinking
   off with `enable_thinking: false` or an effort of `none`),
   and `loras` (`[{ "file", "strength" }]`, strength 0 to 2) for a model that
