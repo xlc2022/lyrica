@@ -29,17 +29,20 @@ export const TEXT_TOOL_CALL_RETRY = "lyrica-text-tool-call-retry";
 export const CALL_THE_TOOL = "Your last reply wrote a tool call as text, so it didn't run. Make that call as a tool call, or write your reply without it.";
 /** Shown, as a `lyrica-empty-reply` notice, when the retry wrote its call as text too. */
 export const TEXT_TOOL_CALL = "The model wrote its tool call as text, twice, so it didn't run.";
-/**
- * A tool call a server left in the reply's text: closed in any format; GLM's `<arg_key>…</arg_key><arg_value>`
- * pairs, wrapped or not; or a call cut off unclosed at the reply's end (Hermes' JSON, Qwen's `<function=`).
- */
-const TEXT_CALL = new RegExp([
-  /<tool_call>[\s\S]*?<\/tool_call>/,
-  /<function=[\w.-]+>[\s\S]*?<\/function>/,
+/** GLM's `<arg_key>…</arg_key><arg_value>` pairs, wrapped or not, or a call cut off unclosed at the reply's end (Hermes' JSON, Qwen's `<function=`). */
+const OPEN_TEXT_CALL = new RegExp([
   /<arg_key>[^<]*<\/arg_key>\s*<arg_value>/,
   /<tool_call>\s*(?:\{|<function=)/,
   /<function=[\w.-]+>\s*<parameter=/,
 ].map((r) => r.source).join("|"));
+/**
+ * Whether a server left a tool call in the reply's text: one closed in any format, or an OPEN_TEXT_CALL. A close is looked for
+ * once, after the first opening tag: a pattern would look again from every tag a stuck model repeats.
+ */
+export function hasTextCall(text: string): boolean {
+  const closed = (open: number, close: string) => open >= 0 && text.indexOf(close, open) >= 0;
+  return closed(text.indexOf("<tool_call>"), "</tool_call>") || closed(text.search(/<function=[\w.-]+>/), "</function>") || OPEN_TEXT_CALL.test(text);
+}
 /** Text outside code: a call the agent quotes in a fenced block or an inline span is meant as text. */
 const outsideCode = (text: string) => text.replace(/```[\s\S]*?(```|$)/g, "").replace(/`[^`\n]*`/g, "");
 /** Written into a thread whose turn a restart cut off, shown as that turn's error. */
@@ -158,7 +161,7 @@ export function createTurnToolsExtension(max = MAX_TURN_TOOL_CALLS): ExtensionFa
       }
       // A tool call left in the text would end the run as the agent's reply: once, it makes it as a call; again, the turn fails visibly.
       if (m.role === "assistant" && m.stopReason !== "error" && m.stopReason !== "aborted" && !stopped
-        && !m.content.some((c) => c.type === "toolCall") && m.content.some((c) => c.type === "text" && TEXT_CALL.test(outsideCode(c.text)))) {
+        && !m.content.some((c) => c.type === "toolCall") && m.content.some((c) => c.type === "text" && hasTextCall(outsideCode(c.text)))) {
         if (++asText === 1) {
           pi.sendMessage({ customType: TEXT_TOOL_CALL_RETRY, content: CALL_THE_TOOL, display: false }, { deliverAs: "followUp", triggerTurn: true });
           return;
@@ -174,7 +177,7 @@ export function createTurnToolsExtension(max = MAX_TURN_TOOL_CALLS): ExtensionFa
         if (!wrapped && e.message.role === "assistant" && e.message.content.some((c) => c.type === "toolCall")) { wrapped = true; ctx.abort(); }
         // The agent's wrap-up came back as a call written as text, which tells the person nothing: once, it says it in plain words.
         else if (m.role === "assistant" && m.stopReason !== "error" && m.stopReason !== "aborted"
-          && m.content.some((c) => c.type === "text" && TEXT_CALL.test(outsideCode(c.text)))) {
+          && m.content.some((c) => c.type === "text" && hasTextCall(outsideCode(c.text)))) {
           if (++plain === 1) pi.sendMessage({ customType: TURN_TOOL_WRAP_UP, content: PLAIN_WRAP_UP, display: false }, { deliverAs: "followUp", triggerTurn: true });
           else if (plain === 2) return { entries: [{ type: "custom_message", customType: EMPTY_REPLY_NOTICE, content: TEXT_TOOL_CALL, display: true }] };
         }

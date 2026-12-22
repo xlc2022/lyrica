@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { sameText } from "../src/memory.ts";
+import { hasTextCall } from "../src/turn-tools.ts";
 import { bundleLines, commits } from "../src/workspace.ts";
 
 // Model replies and command output reach these on lyricad's thread; each
@@ -14,6 +15,11 @@ const quick = (run: () => unknown) => {
 
 describe("text patterns over crafted input", () => {
   it("compares notes quickly", () => quick(() => sameText(fill("["), fill("{user"))));
+
+  it("looks for a tool call written as text quickly in a reply that repeats its opening tag", () => {
+    // The local reply cap is far above 64 KB, and this took 20 seconds.
+    for (const tag of ["<tool_call>\n", "<function=bash>\n"]) quick(() => expect(hasTextCall(tag.repeat(65_536))).toBe(false));
+  });
 
   it("tells a commit quickly, within one part of a command", () => {
     quick(() => commits(fill("t\0git\0", "t")));
