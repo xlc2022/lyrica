@@ -537,7 +537,8 @@ and the router says the model is not loaded, the host returns a 503
 
 For vLLM chat, the host selects parsers from `config.json` family metadata:
 Qwen2.5 uses `hermes` for tools; Qwen3.x uses `hermes` and `qwen3` for
-reasoning. Llama 3.x families use `llama3_json`; Llama 2 and plain `llama`
+reasoning. A Qwen whose chat template writes calls as `<function=…>` tags
+(Qwen3-Coder, Qwen3.5) uses `qwen3_coder` for tools instead. Llama 3.x families use `llama3_json`; Llama 2 and plain `llama`
 receive no tool parser. Mistral/Mixtral uses `mistral`. DeepSeek uses
 `deepseek_v3` for tools, with `deepseek_r1` for reasoning only when the
 model name or family contains `r1`. Tool parsers enable automatic

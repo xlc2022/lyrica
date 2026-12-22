@@ -884,10 +884,16 @@ it("reads vLLM parsers and tool support from config families", () => {
     writeFileSync(join(dir, name, "model.safetensors"), Buffer.alloc(16));
     writeFileSync(join(dir, name, "chat_template.jinja"), "{% if tools %}tools{% endif %}");
   }
+  // As Qwen3.5-4B's own template writes a call.
+  mkdirSync(join(dir, "qwen35"));
+  writeFileSync(join(dir, "qwen35/config.json"), JSON.stringify({ model_type: "qwen3_5", architectures: ["Qwen3_5ForConditionalGeneration"], text_config: { model_type: "qwen3_5_text" } }));
+  writeFileSync(join(dir, "qwen35/model.safetensors"), Buffer.alloc(16));
+  writeFileSync(join(dir, "qwen35/chat_template.jinja"), "{% if tools %}{{- '<tool_call>\\n<function=' + tool_call.name + '>\\n' }}{% endif %}");
   const models = scanTextModels(dir);
   expect(models.find((m) => m.id === "qwen25")).toMatchObject({ toolCallParser: "hermes", capabilities: { tools: true } });
   expect(models.find((m) => m.id === "qwen25")!.reasoningParser).toBeUndefined();
   expect(models.find((m) => m.id === "qwen3")).toMatchObject({ toolCallParser: "hermes", reasoningParser: "qwen3", capabilities: { tools: true } });
+  expect(models.find((m) => m.id === "qwen35")).toMatchObject({ toolCallParser: "qwen3_coder", reasoningParser: "qwen3", capabilities: { tools: true } });
   for (const id of ["unknown", "llama2", "llama"]) {
     expect(models.find((m) => m.id === id)!.capabilities.tools).toBe(false);
     expect(models.find((m) => m.id === id)!.toolCallParser).toBeUndefined();
