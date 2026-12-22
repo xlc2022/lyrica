@@ -432,15 +432,7 @@ impl Tools {
         let ends = Ends(sandbox::Stop::default());
         let stop = ends.0.clone();
         let res = tokio::task::spawn_blocking(move || sandbox::run(&files, &command, &RunLimits::default(), &stop)).await??;
-        let join = |rel: &str| {
-            if folder.is_empty() { rel.to_string() } else { format!("{folder}/{rel}") }
-        };
-        for (rel, bytes) in &res.changed {
-            self.store.write_file(&join(rel), bytes)?;
-        }
-        for rel in &res.deleted {
-            let _ = self.store.delete(&join(rel));
-        }
+        self.save_run(&folder, &res)?;
         let mut out = res.output;
         if res.timed_out {
             out.push_str("\n[stopped: time limit]");
@@ -451,6 +443,27 @@ impl Tools {
             out.push_str(&format!("\n[{} files saved, {} deleted]", res.changed.len(), res.deleted.len()));
         }
         Ok(out)
+    }
+
+    /// Brings what a command changed under `folder` back into the store. What
+    /// it deleted goes first: a file it turned into a folder, or a folder
+    /// into a file, frees its path.
+    fn save_run(&self, folder: &str, res: &sandbox::RunResult) -> Result<()> {
+        let join = |rel: &str| {
+            if folder.is_empty() { rel.to_string() } else { format!("{folder}/{rel}") }
+        };
+        for rel in &res.deleted {
+            let _ = self.store.delete(&join(rel));
+        }
+        for (rel, bytes) in &res.changed {
+            let path = join(rel);
+            // An empty folder kept there, which the command never saw.
+            if self.store.list(&path).is_empty() {
+                let _ = self.store.delete(&path);
+            }
+            self.store.write_file(&path, bytes)?;
+        }
+        Ok(())
     }
 
     async fn image(&self, args: &Value, events: &(impl Fn(Event) + Send + Sync)) -> Result<Output> {
@@ -746,5 +759,20 @@ mod tests {
         let can = Tools { can_run: true, ..t };
         let err = can.call("run", r#"{"command":"true","path":"a/b.txt"}"#, &ev).await.err().unwrap();
         assert!(err.to_string().contains("a/b.txt is a file"), "{err}");
+    }
+
+    /// `rm out && mkdir out && echo > out/a`, and the reverse: every change is kept.
+    #[test]
+    fn a_command_can_turn_a_file_into_a_folder_and_back() {
+        let (_d, t) = tools();
+        t.store.write_file("w/out", b"file").unwrap();
+        t.store.write_file("w/dir/a", b"a").unwrap();
+        t.store.make_folder("w/dir/empty").unwrap();
+        let changed = [("dir".to_string(), b"now a file".to_vec()), ("out/a".to_string(), b"x".to_vec())].into();
+        let res = sandbox::RunResult { changed, deleted: vec!["dir/a".into(), "out".into()], ..Default::default() };
+        t.save_run("w", &res).unwrap();
+        let paths: Vec<_> = t.store.list("").into_iter().map(|(p, _)| p).collect();
+        assert_eq!(paths, ["w/dir", "w/out/a"]);
+        assert_eq!(&*t.store.read_file("w/dir").unwrap(), b"now a file");
     }
 }
