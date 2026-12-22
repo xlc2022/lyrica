@@ -49,8 +49,11 @@ export interface Voice {
 export type Engine = "maya";
 /** The GGUF architectures Project Maya serves: DeepSeek V4.1 Flash (its maya-ds4 engine) and GLM-5.3, 744B (its maya engine). */
 export const MAYA_ARCHITECTURES: readonly string[] = ["deepseek41", "glm-dsa"];
-/** GLM-5.3-Flash (llama.cpp's spelling and unsloth's older one): Maya serves only its own quants of it, so the others keep llama.cpp's vision. */
-export const MAYA_OWN_ARCHITECTURES: readonly string[] = ["glm5-next", "glm5next"];
+/**
+ * GLM-5.3-Flash (llama.cpp's spelling and unsloth's older one) and Mistral 5 (`nemochonk`): Maya serves only its own
+ * quants of them. The others keep llama.cpp, which also runs Mistral 5 Flash; Maya's Nano files load only in Maya.
+ */
+export const MAYA_OWN_ARCHITECTURES: readonly string[] = ["glm5-next", "glm5next", "nemochonk"];
 
 export interface TextModel {
   /** Path relative to the models folder that holds it, with `/`: the same in every folder (folders.ts). */
@@ -70,7 +73,7 @@ export interface TextModel {
   kvPerToken: number | null;
   /** A GGUF model's `general.architecture`: a LoRA adapter applies only to a model of its own. */
   architecture?: string;
-  /** A GGUF quantized by Project Maya (its header has `maya.recipe`). */
+  /** A GGUF quantized by Project Maya: its header has `maya.recipe`, or for Mistral 5 Nano `general.quantized_by` "Maya". */
   mayaQuant?: true;
   mayaParts?: MayaParts;
   /** Maya's own sampling when the quant's GGUF omits it. */
@@ -119,7 +122,8 @@ export interface TextModel {
   remoteCode: boolean;
   /**
    * A GGUF that Project Maya serves in llama.cpp's place, on a host with Maya (install.sh --maya): a DeepSeek
-   * V4.1 GGUF (`deepseek41`), a GLM-5.3 one (`glm-dsa`) or Maya's own quant of GLM-5.3-Flash (`glm5-next`); the scheduler marks it (Scheduler.withEngine). It is otherwise a llama.cpp model.
+   * V4.1 GGUF (`deepseek41`), a GLM-5.3 one (`glm-dsa`) or Maya's own quant of GLM-5.3-Flash (`glm5-next`) or Mistral 5
+   * Nano (`nemochonk`); the scheduler marks it (Scheduler.withEngine). It is otherwise a llama.cpp model.
    */
   engine?: Engine;
   /** A speech model's ONNX file, relative to its folder. */
@@ -237,10 +241,16 @@ const EFFORTS = ["minimal", "low", "medium", "high", "max", "xhigh"];
  * GLM-5.3 takes low and high, and anything else is its default, max, so medium is high and high is max. A template
  * naming fewer than two (gpt-oss names only its default) takes the levels as they are.
  */
-/** The quoted words on a template's lines that read `reasoning_effort`. */
+/** The quoted words on a template's lines that read `reasoning_effort`, or a variable set from it (Mistral 5 Flash's `effort`). */
 function effortWords(template: string): Set<string> {
   const words = new Set<string>();
-  for (const line of template.split("\n").filter((l) => /\breasoning_effort\b/.test(l))) {
+  const lines = template.split("\n");
+  const names = new Set(["reasoning_effort"]);
+  for (const line of lines) {
+    const name = /\bset (\w+) = reasoning_effort\b/.exec(line)?.[1];
+    if (name) names.add(name);
+  }
+  for (const line of lines.filter((l) => l.match(/\w+/g)?.some((w) => names.has(w)))) {
     for (const m of line.matchAll(/["']([a-z]+)["']/g)) words.add(m[1]!);
   }
   return words;
@@ -335,7 +345,9 @@ function ggufModel(root: string, path: string, siblings: string[], adapters?: Ad
   }
   const layers = Number(meta[`${arch}.block_count`]);
   const { mmproj, mtp } = plain ? { mmproj: null, mtp: null } : companions(root, path);
-  const builtInMtp = Number(meta[`${arch}.nextn_predict_layers`] ?? 0) > 0;
+  // Maya's Mistral 5 Nano files keep Mistral's own name for the MTP block's layers.
+  const builtInMtp = Number(meta[`${arch}.nextn_predict_layers`] ?? meta[`${arch}.params.mtp.n_layers`] ?? 0) > 0;
+  const mayaQuant = meta["maya.recipe"] !== undefined || (arch === "nemochonk" && meta["general.quantized_by"] === "Maya");
   const context = meta[`${arch}.context_length`];
   const recommended = plain ? undefined : sampling((k) => meta[`general.sampling.${GGUF_SAMPLING[k]}`]);
   return {
@@ -345,8 +357,8 @@ function ggufModel(root: string, path: string, siblings: string[], adapters?: Ad
     ...familyParsers(arch, str(meta["general.name"]) ?? basename(path)),
     format: "gguf",
     architecture: arch,
-    ...(meta["maya.recipe"] !== undefined ? { mayaQuant: true as const } : {}),
-    mayaParts: MAYA_OWN_ARCHITECTURES.includes(arch) && meta["maya.recipe"] === undefined
+    ...(mayaQuant ? { mayaQuant: true as const } : {}),
+    mayaParts: MAYA_OWN_ARCHITECTURES.includes(arch) && !mayaQuant
       ? undefined : mayaParts(root, path, arch, str(meta["general.name"]), resolve),
     // tools/maya_quants.py at the compose pin. 1214 Maya-S uses the family defaults. Only XS uses Balanced.
     ...(arch === "deepseek41" && meta["general.name"] === "DeepSeek-V4.1-Flash-1214 Maya-S"
@@ -366,7 +378,7 @@ function ggufModel(root: string, path: string, siblings: string[], adapters?: Ad
         ggufKvLayers(meta, arch),
         Number(meta[`${arch}.embedding_length`]),
         Number(meta[`${arch}.attention.head_count`]),
-        Number(meta[`${arch}.attention.head_count_kv`] ?? meta[`${arch}.attention.head_count`]),
+        kvHeadsOf(meta, arch),
         meta[`${arch}.attention.key_length`] === undefined ? undefined : Number(meta[`${arch}.attention.key_length`]),
       ),
       meta,
@@ -415,9 +427,18 @@ function expertsOf(shards: string[], layers: number): { expertLayers?: number[];
  * every `full_attention_interval`).
  */
 function ggufKvLayers(meta: Record<string, GgufValue>, arch: string): number {
+  const heads = meta[`${arch}.attention.head_count_kv`];
+  // One count per layer (Mistral 5 Flash): 0 where the layer keeps no cache.
+  if (Array.isArray(heads)) return heads.filter((h) => Number(h) > 0).length;
   const layers = Number(meta[`${arch}.block_count`]);
   const interval = Number(meta[`${arch}.full_attention_interval`]);
   return Number.isInteger(interval) && interval > 1 ? Math.floor(layers / interval) : layers;
+}
+
+/** The KV heads of a layer that holds a cache: the most any has, where the header counts them per layer. */
+function kvHeadsOf(meta: Record<string, GgufValue>, arch: string): number {
+  const heads = meta[`${arch}.attention.head_count_kv`] ?? meta[`${arch}.attention.head_count`];
+  return Array.isArray(heads) ? heads.reduce<number>((most, h) => Math.max(most, Number(h)), 0) : Number(heads);
 }
 
 /**
@@ -438,12 +459,12 @@ export function configKvLayers(text: any): number {
  * Qwen 4's sparse attention keeps an indexer cache beside the KV cache: one
  * key per token on each attention layer, stored raw and pooled side by side
  * (llama.cpp's llama-memory-hybrid-idx.cpp, and indexer_kpool_row in
- * models/qwen4exp.cpp).
+ * models/qwen4exp.cpp). Mistral 5's keeps one raw key.
  */
 function withIndexer(kv: number | null, meta: Record<string, GgufValue>, arch: string): number | null {
   const key = Number(meta[`${arch}.attention.indexer.key_length`]);
-  if (kv === null || arch !== "qwen4exp" || !(key > 0)) return kv;
-  return kv + ggufKvLayers(meta, arch) * key * 2;
+  if (kv === null || !["qwen4exp", "nemochonk"].includes(arch) || !(key > 0)) return kv;
+  return kv + ggufKvLayers(meta, arch) * key * (arch === "qwen4exp" ? 2 : 1);
 }
 
 /** 2 × layers × KV heads × head size, or null when the header doesn't say. */

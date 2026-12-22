@@ -277,8 +277,8 @@ together.
 
 ### Project Maya
 
-This is optional, for DeepSeek V4.1 Flash, GLM-5.3 (744B) and GLM-5.3-Flash
-on NVIDIA cards ([engine notes](../docs/briefs/maya-engine.md)).
+This is optional, for DeepSeek V4.1 Flash, GLM-5.3 (744B), GLM-5.3-Flash
+and Mistral 5 Nano on NVIDIA cards ([engine notes](../docs/briefs/maya-engine.md)).
 
 **DeepSeek V4.1 Flash 1214 Maya-S** includes six
 [GGUF shards](https://huggingface.co/peasantsmith/DeepSeek-V4.1-Flash-1214-Maya-GGUF/tree/318f8d53de5c915e23bdbf1c9cb1d5e7336a256e),
@@ -288,7 +288,7 @@ on demand. Allow about 155 GiB for the other weights, the 256K context
 cache and working space. Two 96 GiB cards should suffice. Allow more
 memory for longer contexts or simultaneous requests.
 
-The [Maya-S defaults](https://github.com/mw00/project-maya/blob/e625ac9a3438a1bc647d616028f574f738eb926e/tools/maya_quants.py)
+The [Maya-S defaults](https://github.com/mw00/project-maya/blob/48e7fc22b7821641eaef1f323f15aa414a63a418/tools/maya_quants.py)
 are temperature 1.0, top-p 1.0 and high reasoning. Maya's Balanced
 preset for 1214 applies only to Maya-XS. A request can override the
 defaults.
@@ -299,6 +299,22 @@ variants: Maya-XS (Maya's own quant, 170.0 GB) and IQ2_M (unsloth's,
 238.6 GB, closer to the original). On two 96 GB cards Maya-XS stays in
 VRAM, and IQ2_M keeps about 57 GB of its experts in Maya's own RAM, which is
 slower.
+
+**Mistral 5 Nano** (Mistral's NemoChonk-Nano-95B-A7B-Preview) has three
+variants from
+[one repository](https://huggingface.co/peasantsmith/NemoChonk-Nano-95B-A7B-Preview-Maya-GGUF/tree/89cb2ae0efe74029f0112f2d41bcd91a1a1f5025).
+Each includes the built-in MTP block, and its download adds the 3.3 GB
+vision projector and the refusal direction, which all three share.
+
+| Variant | Weights | Memory, GPUs and RAM together | Against the original weights |
+|---|---|---|---|
+| Maya-L | 60.0 GB | 72-80 GB | The original weights |
+| Maya-M | 45.9 GB | 56-64 GB | Same next token 95.0% of the time |
+| Maya-S | 38.6 GB | 48-56 GB | Same next token 92.7% of the time |
+
+The memory is from Maya's
+[MEMORY.md](https://github.com/mw00/project-maya/blob/48e7fc22b7821641eaef1f323f15aa414a63a418/docs/MEMORY.md),
+the agreement from the model card.
 
 **Companions.** The extra files Maya wants beside a family's models (the
 vision files, the DSpark drafter and the refusal direction) are listed in
@@ -319,18 +335,20 @@ from the Maya-XS repository.
   says why and omits it.
 - On NixOS, run it one time by hand, as for the other flags.
 
-**The image.** The host uses [Dockerfile.maya](vllm/Dockerfile.maya) to build both
+**The image.** The host uses [Dockerfile.maya](vllm/Dockerfile.maya) to build the three
 language engines and the Flash image encoder from
 [mw00/project-maya](https://github.com/mw00/project-maya), pinned to one
-commit (v1.2.21), for the GPUs of this host. The image runs below
+commit (v1.2.35), for the GPUs of this host. The image runs below
 `vllm/supervisor.py` (`ENGINE=maya`): models network, no logs, no core
 dumps, the savings ledger off (`MAYA_SAVINGS_PATH=off`) and no update check.
 
 **Which models it serves.** On a host with Maya, a DeepSeek V4.1 GGUF
 (`general.architecture` `deepseek41`), a GLM-5.3 GGUF (`glm-dsa`) and
 Maya's own quants of GLM-5.3-Flash (`glm5-next` with a `maya.recipe` key)
-are served by Maya, not by llama.cpp. Other GLM-5.3-Flash GGUFs stay on
-llama.cpp, which reads their vision projector.
+and Mistral 5 Nano (`nemochonk` with `general.quantized_by` "Maya")
+are served by Maya, not by llama.cpp. Other GLM-5.3-Flash and Mistral 5
+GGUFs, Mistral 5 Flash included, stay on llama.cpp, which reads their
+vision projector.
 
 - The first load packs the GGUF into the `maya-packs` volume. A later load
   reuses the pack while the files and the Maya commit are unchanged.
@@ -343,6 +361,13 @@ llama.cpp, which reads their vision projector.
 - GLM-5.3-Flash uses the same engine with a window of its RAM cache in
   VRAM (`--kv-streaming on`). Maya-L includes a vocabulary file and
   projector for the separate `maya-vision` encoder.
+- Mistral 5 Nano uses `maya-nemochonk`, which reads the GGUF in place: its
+  folder in `maya-packs` holds only the tokenizer. The engine reads
+  pictures itself, and holds no GPU memory for that between pictures. The
+  attention cache takes 11,520 bytes a token on each GPU at most. Past
+  256K, a blank context length uses only the VRAM the weights leave free.
+  The defaults are temperature 1.0, top-p 1.0, min-p 0.005 and High
+  thinking.
 - It takes the GPUs that allow llama.cpp, whole, and fits itself to their
   free memory. Thus nothing else loads beside it: load or pin the
   embedding and reranker models first, or a later one unloads it.
@@ -351,7 +376,9 @@ llama.cpp, which reads their vision projector.
   next load. The host budgets one full cache per parallel chat.
   **Vision** starts on where supported. **MTP drafting** follows
   Maya's GPU policy for GLM models with NextN layers. Forcing it on needs
-  Parallel set to 1.
+  Parallel set to 1. For Mistral 5 Nano, Automatic keeps MTP on. Its
+  engine drafts for one request at a time only, so a blank Parallel is 1
+  at any context, and a higher one turns MTP off.
 - **DSpark drafter → Automatic** runs Maya's calibration on the first
   load. It keeps drafting if it gains more than 5%. Allow 10–30 minutes.
   The host caches the decision and both speeds in `maya-status` for the
@@ -369,6 +396,10 @@ llama.cpp, which reads their vision projector.
   these checkpoints even if the engine allows them. A matching chat
   can still reuse its live state. After a restart or when another chat
   replaces that state, DeepSeek reads the prompt again.
+  `MAYA_NC_SLOT_KEEP=0` does the same for Mistral 5 Nano.
+- Mistral 5 Nano's engine is under the Project Maya Attribution License
+  1.0. Its notice: "Mistral 5 Nano engine by Peasant Smith / Project Maya -
+  https://github.com/mw00/project-maya".
 - The commit pin does not make the image reproducible: the build
   installs its Python packages without versions and takes the CUDA base
   image by tag.
@@ -571,6 +602,8 @@ download uses a pinned revision.
 | GLM 5.3 Flash Maya-L | Four shards, image projector, vocabulary and refusal direction. About 157.5 GB for two 96 GB GPUs. Supports MTP on Maya. |
 | GLM 5.3 Maya-XS and IQ2_M | Text only, with built-in MTP and a shared refusal direction. Maya-XS uses four shards (170 GB). Unsloth IQ2_M uses six (239 GB) and keeps some experts in RAM on two 96 GB GPUs. |
 | DeepSeek V4.1 Flash 1214 Maya-S | [Project Maya](#project-maya) only. Eleven files, 315.8 GB on SSD, with vision, DSpark XS2 and a refusal direction. |
+| Mistral 5 Nano Maya-L, Maya-M and Maya-S | [Project Maya](#project-maya) only. NemoChonk-Nano-95B-A7B-Preview at 63.3, 49.3 and 42.0 GB, with vision, built-in MTP and a refusal direction. |
+| Mistral 5 Flash IQ3_XXS | NemoChonk-Flash-422B-A24B-Preview at 3 bits on llama.cpp, with its projector and built-in MTP. Approximately 179 GB, for two 96 GB GPUs. No refusal direction is published for it. |
 | Qwen3.5 9B | Q4_K_M with its projector. |
 | Qwen3.5 4B and 2B | Q4_K_M with their projectors, for Look at images. |
 | Qwen3 Embedding 0.6B | Q8_0. |
@@ -1664,7 +1697,7 @@ the system RAM of the host is read directly from disk (the
   RAM with the GPUs empty.
 
 **Requests at the same time.** A chat model serves 1 request at a time
-below a 200k context, 2 from 200k and 4 from 500k. The requests share one
+below a 200k context, 2 from 200k and 4 from 500k (Mistral 5 Nano on Maya: 1). The requests share one
 cache of its context. Its parallel requests (llama.cpp) or max sequences
 (vLLM) override this.
 

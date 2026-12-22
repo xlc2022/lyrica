@@ -1423,7 +1423,7 @@ the PCIe link of a CMP 100-210 at each boot, before Docker starts.
 
 **Project Maya, optional.** On NVIDIA hosts, `install.sh --maya` builds
 Project Maya's image from one pinned commit. It runs as vLLM does (models
-network, no logs) and serves DeepSeek V4.1 and GLM-5.3 GGUFs, and its own GLM-5.3-Flash quants, in llama.cpp's place,
+network, no logs) and serves DeepSeek V4.1 and GLM-5.3 GGUFs, and its own GLM-5.3-Flash and Mistral 5 Nano quants, in llama.cpp's place,
 taking its GPUs whole. The host pairs each model with its supported files.
 Vision and drafting apply to a load. DeepSeek's automatic DSpark choice
 uses Maya's speed calibration. Refusal ablation is a request field. The

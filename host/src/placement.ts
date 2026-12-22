@@ -147,9 +147,13 @@ export function maxContextOf(model: TextModel, s: ModelSettings): number | null 
   return base === null ? null : base * (s.stretch?.factor ?? 1);
 }
 
-/** Maya's cache per token across all slots. DeepSeek's upper bound counts a copy on each GPU. */
+/**
+ * Maya's cache per token across all slots. DeepSeek's and Mistral 5 Nano's upper bounds count a copy on each GPU.
+ * Nano: 9 layers with a cache (its MTP block's included) of 1,280 bytes, f16; the engine halves it past 512K.
+ */
 export function mayaKvPerToken(model: TextModel, s: ModelSettings, cards: number): number {
-  const bytes = model.architecture === "glm-dsa" ? 64_352 : model.architecture === "deepseek41" ? 1126 * cards : 7427;
+  const bytes = model.architecture === "glm-dsa" ? 64_352 : model.architecture === "deepseek41" ? 1126 * cards
+    : model.architecture === "nemochonk" ? 11_520 * cards : 7427;
   return bytes * (concurrentOf(model, s) ?? 1);
 }
 
@@ -172,6 +176,9 @@ function mayaContext(model: TextModel, s: ModelSettings, gpus: Gpu[], settings: 
     const dense = (model.mayaQuant ? 17 : 14.5) * GIB;
     const room = 0.9 * vram - dense - free.length * (0.8 * GIB + 700 * 1024 ** 2);
     tokens = room / perToken;
+  } else if (model.architecture === "nemochonk") {
+    // Past the floor, only the VRAM the weights leave: a longer cache would push experts out to RAM.
+    tokens = (0.9 * vram - model.size) / perToken;
   } else {
     // Never count an integrated GPU's shared memory twice.
     const shared = gpus.some((g) => g.integrated && placement.gpus.includes(g.index));
@@ -252,13 +259,14 @@ export function servedContext(model: TextModel, s: ModelSettings): number {
  * Requests a chat model serves at once, sharing one cache of its context:
  * its setting (llama.cpp's parallel, vLLM's maxSeqs), else by its context:
  * 1 below 200k, 2 from 200k, 4 from 500k, the host's own default when unset.
+ * Mistral 5 Nano on Maya takes 1 unless set: its engine turns MTP off for more.
  * Lyrica sends no more at once than this reports. Null for other models.
  */
 export function concurrentOf(model: TextModel, s: ModelSettings): number | null {
   if (model.kind !== "chat") return null;
   const set = model.server === "vllm" ? s.maxSeqs : s.parallel;
   if (set) return set;
-  if (model.engine === "maya" && s.mtp === true) return 1;
+  if (model.engine === "maya" && (s.mtp === true || (model.architecture === "nemochonk" && usesMtp(model, s)))) return 1;
   const context = contextOf(model, s);
   return context >= 500_000 ? 4 : context >= 200_000 ? 2 : 1;
 }

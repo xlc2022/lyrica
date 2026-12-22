@@ -337,8 +337,8 @@ it.
 
 - [host/README.md](../host/README.md#project-maya),
   [docs/briefs/maya-engine.md](briefs/maya-engine.md).
-- `host/compose.maya.yaml` and `host/vllm/Dockerfile.maya` build both
-  language engines and the Flash vision encoder from pinned sources.
+- `host/compose.maya.yaml` and `host/vllm/Dockerfile.maya` build the
+  three language engines and the Flash vision encoder from pinned sources.
 - `host/vllm/supervisor.py` (`ENGINE=maya`) packs and serves models.
   It uses Maya's DSpark calibration and caches the result in `maya-status`.
 - `host/src/text-starters.ts` lists the text starters and `maya.ts`

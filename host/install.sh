@@ -34,7 +34,8 @@ Usage: host/install.sh [options]
   --cmp-unlock         CMP 100-210 only: install its unlock (cmp-unlock.sh)
                        without asking
   --maya               NVIDIA only, driver 580 or newer: also run Project Maya,
-                       which serves DeepSeek V4.1 Flash's and GLM-5.3's GGUFs
+                       which serves DeepSeek V4.1 Flash's, GLM-5.3's and
+                       Mistral 5 Nano's GGUFs
                        in llama.cpp's place (compose.maya.yaml). Builds its image here, which
                        takes 20 to 40 minutes the first time. Kept until
                        --no-maya

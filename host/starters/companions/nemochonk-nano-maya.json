@@ -1,0 +1,21 @@
+{
+  "$schema": "../companion.schema.json",
+  "family": "NemoChonk-Nano-95B-A7B-Preview",
+  "notes": "The vision projector and the refusal direction for Mistral 5 Nano, beside its Maya shards (host/src/maya.ts). One of each serves Maya-L, Maya-M and Maya-S.",
+  "repo": "peasantsmith/NemoChonk-Nano-95B-A7B-Preview-Maya-GGUF",
+  "revision": "89cb2ae0efe74029f0112f2d41bcd91a1a1f5025",
+  "files": [
+    {
+      "path": "vision/mmproj-NemoChonk-Nano-95B-A7B-Preview-BF16.gguf",
+      "size": 3339266208,
+      "sha256": "6086fe4e1ac8693e1dcd1f702e3d61e35cddf2646f240ca47c24044270642f98",
+      "use": "vision"
+    },
+    {
+      "path": "refusal-directions/NemoChonk-Nano-95B-A7B-Preview-refusal-direction.bin",
+      "size": 12864,
+      "sha256": "502dd87404ffc754d2e7d418f63ceea8adf38dff20f167abfcd49f09917d82de",
+      "use": "direction"
+    }
+  ]
+}

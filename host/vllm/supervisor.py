@@ -127,10 +127,12 @@ P2P_OFF = os.environ.get("NCCL_P2P_DISABLE") == "1"
 
 
 # Project Maya (install.sh --maya; docs/briefs/maya-engine.md): its own servers for DeepSeek V4.1 Flash's GGUFs
-# (maya-ds4) and GLM-5.3's and GLM-5.3-Flash's (maya, glm-dsa and glm5-next), built from mw00/project-maya at the commit compose.maya.yaml names. A model
+# (maya-ds4), GLM-5.3's and GLM-5.3-Flash's (maya, glm-dsa and glm5-next) and Mistral 5 Nano's (maya-nemochonk),
+# built from mw00/project-maya at the commit compose.maya.yaml names. A model
 # is the GGUF split host-api names by its first shard, with its architecture; Maya reads it through a pack, a small
 # index of the shards, kept in the maya-packs volume because the models folder is read-only here. The run configs are
-# the ones maya.py's write_config_ds4 and write_config write.
+# the ones maya.py's write_config_ds4, write_config and write_config_nemochonk write. Mistral 5 Nano's GGUF is read in place:
+# its folder holds only the tokenizer.
 MAYA = os.environ.get("MAYA_ROOT", "/opt/maya")
 MAYA_PYTHON = os.environ.get("MAYA_PYTHON", f"{MAYA}/.venv/bin/python")
 PACKS = os.environ.get("MAYA_PACKS", "/packs")
@@ -161,6 +163,7 @@ def maya_stamp(shards):
 GLM_DSA = "glm-dsa"
 # GLM-5.3-Flash (llama.cpp's spelling and unsloth's older one), on the same engine as GLM-5.3.
 GLM_FLASH = ("glm5-next", "glm5next")
+NEMOCHONK = "nemochonk"
 
 
 def maya_direction(spec, cfg):
@@ -317,6 +320,40 @@ def maya_glm_config(spec, pack, dsa):
     return cfg
 
 
+def maya_nemochonk_build(shards, pack):
+    """Mistral 5 Nano's tokenizer and chat template, as maya.py's nemochonk_tokenizer_step takes them from the first shard."""
+    return subprocess.run([MAYA_PYTHON, f"{MAYA}/tools/nemochonk_extract_tokenizer.py", shards[0], os.path.join(pack, "tokenizer")],
+                          cwd=MAYA, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+
+
+def maya_nemochonk_config(spec, pack):
+    """Maya's run config for Mistral 5 Nano, as write_config_nemochonk writes it on CUDA. One difference: maya.py turns
+    drafting off on a single card under 60 GB, and here Automatic always leaves the model's MTP block on (the engine sizes
+    each draft by its cost). The engine drafts only for one request at a time (--parallel 1)."""
+    tokenizer = os.path.join(pack, "tokenizer")
+    args = ["--backend", "cuda", "--model", spec["model"], "--max-context", str(spec["maxModelLen"]), "--kv", "auto"]
+    if len(spec["gpus"]) > 1:
+        args += ["--gpus", ",".join(str(i) for i in range(len(spec["gpus"])))]
+    args += ["--drafting", {True: "on", False: "off"}.get(spec.get("mtp"), "auto")]
+    if spec.get("vision"):
+        args += ["--mmproj", os.path.join(os.path.dirname(os.path.dirname(spec["model"])), "vision",
+                                          "mmproj-NemoChonk-Nano-95B-A7B-Preview-BF16.gguf")]
+    seqs = int(spec.get("maxNumSeqs") or 1)
+    if seqs > 1:
+        args += ["--parallel", str(min(seqs, 8))]
+    cfg = {
+        "exe": f"{MAYA}/build/maya-nemochonk", "backend": "cuda", "args": args, "cwd": MAYA,
+        "tokenizer": tokenizer, "chat_template": os.path.join(tokenizer, "chat_template.jinja"), "model_name": spec["name"],
+        "gpu": list(spec["gpus"]), "port": int(spec["port"]),
+        # The GGUF's general.sampling, and its template's default effort.
+        "sampling": {"temperature": 1.0, "top_p": 1.0, "min_p": 0.005}, "reasoning_effort": "high", "lib_dirs": [],
+        # An API server alone: no web page, no model management, no MCP.
+        "web_ui": False, "model_management": False,
+    }
+    maya_direction(spec, cfg)
+    return cfg
+
+
 def maya_run(spec):
     """Builds the model's pack if it is missing or older than its shards, writes the run config, then becomes Maya's
     server. A failure ends with one "MayaError: ..." line, which watch() keeps for host-api."""
@@ -330,7 +367,7 @@ def maya_run(spec):
         pack = maya_pack_dir(spec["name"])
         arch = spec.get("architecture")
         glm, dsa = arch == GLM_DSA or arch in GLM_FLASH, arch == GLM_DSA
-        parts, pack_args = ([], []) if glm else maya_ds4_parts(spec)
+        parts, pack_args = ([], []) if glm or arch == NEMOCHONK else maya_ds4_parts(spec)
         stamp = maya_stamp(shards + parts)
         stamp_file = os.path.join(pack, "lyrica-stamp.json")
         try:
@@ -341,7 +378,7 @@ def maya_run(spec):
         if not built:
             shutil.rmtree(pack, ignore_errors=True)
             os.makedirs(pack)
-            done = maya_glm_build(shards, pack, dsa) if glm else subprocess.run(
+            done = maya_glm_build(shards, pack, dsa) if glm else maya_nemochonk_build(shards, pack) if arch == NEMOCHONK else subprocess.run(
                 [MAYA_PYTHON, f"{MAYA}/tools/ds4/pack_gguf.py", "--model", os.path.dirname(shards[0]),
                  "--out", os.path.join(pack, "maya-ds4"), "--shards", *[os.path.basename(f) for f in shards], *pack_args],
                 cwd=MAYA, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
@@ -352,7 +389,8 @@ def maya_run(spec):
                 json.dump(stamp, f)
         config = os.path.join(pack, "run.json")
         with open(config, "w") as f:
-            json.dump(maya_glm_config(spec, pack, dsa) if glm else maya_ds4_config(spec, pack, stamp), f)
+            json.dump(maya_glm_config(spec, pack, dsa) if glm else maya_nemochonk_config(spec, pack) if arch == NEMOCHONK
+                      else maya_ds4_config(spec, pack, stamp), f)
     except Exception as e:  # noqa: BLE001 - said once, for host-api
         print(f"MayaError: {e}", flush=True)
         sys.exit(1)

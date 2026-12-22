@@ -1,7 +1,7 @@
-# Brief: Project Maya as a host engine, for DeepSeek V4.1 Flash and GLM-5.3
+# Brief: Project Maya as a host engine, for DeepSeek V4.1 Flash, GLM-5.3 and Mistral 5 Nano
 
-**Status.** The host supports the GLM starters and DeepSeek V4.1 Flash
-1214 Maya-S. The 1214 headers pass the packer’s dry run. GPU performance,
+**Status.** The host supports the GLM starters, DeepSeek V4.1 Flash
+1214 Maya-S and Mistral 5 Nano (Maya-L, Maya-M and Maya-S). The 1214 headers pass the packer’s dry run. GPU performance,
 concurrent requests and tool use still need a hardware test.
 
 Owner: the "Add Maya engine starters for Mystria" thread. Tests: the two-card
@@ -31,8 +31,8 @@ Principle 1: a stronger local model on a host Lyrica already has.
 
 ## The engine
 
-- **Source:** `mw00/project-maya` v1.2.21,
-  commit `e625ac9a3438a1bc647d616028f574f738eb926e`. It is built on the host
+- **Source:** `mw00/project-maya` v1.2.35,
+  commit `48e7fc22b7821641eaef1f323f15aa414a63a418`. It is built on the host
   from that commit with `host/vllm/Dockerfile.maya` (CUDA 13.0,
   `CUDA_ARCHITECTURES` from the host's cards, `LLAMA_CPP_COMMIT`
   `3cf03257f219afbe7334045ff7c6a06ac68c627d` as its `setup.py` pins). A build
@@ -59,7 +59,16 @@ Principle 1: a stronger local model on a host Lyrica already has.
   the geometry, the tensor offsets, the Engram hash tables and the tokenizer.
   The models folder is read-only to model servers, so packs go to their own
   volume.
-- **Safety review (2026-12-17, v1.2.21):**
+- **Mistral 5 Nano:** `build/maya-nemochonk` reads the GGUF in place, so
+  there is no pack. `tools/nemochonk_extract_tokenizer.py` writes its
+  tokenizer and template. The config is the one `write_config_nemochonk`
+  writes, with `--mmproj` for vision, `--ablate` for the direction and
+  `--drafting auto`. Two choices keep MTP on: `maya.py` turns drafting
+  off on one card under 60 GB and the host doesn't, and the host serves one
+  request at a time by default, because the engine drafts only then.
+- **Safety review (2026-12-17, v1.2.21; the changes to v1.2.35 searched on
+  2026-12-22 for new network use, telemetry and files written, not read in
+  full):**
   - **Network:** nothing goes out unless asked. The update check is a git
     fetch, which the image turns off (`MAYA_UPDATE_CHECK=0`). MCP runs only
     with `--mcp-config`. `telemetry.py` only reads the hardware.
@@ -74,6 +83,8 @@ Principle 1: a stronger local model on a host Lyrica already has.
     The token IDs can be decoded back into text. With refusal ablation
     on, `ds4_main.cpp` skips both saved slots and separate shared-prefix
     checkpoints. Matching requests can still reuse a live conversation.
+    `MAYA_NC_SLOT_KEEP=0` does the same for Mistral 5 Nano, whose engine
+    would write `<model>.ncslots`.
   - **Containment:** it runs like every model server: on the models network
     with no route out, Docker logging off, no core dumps. `memlock` is
     unlimited because it pins the experts it copies into RAM.
@@ -117,7 +128,7 @@ Principle 1: a stronger local model on a host Lyrica already has.
 4. **DeepSeek V4.1 Flash 1214 Maya-S** appears only on Maya hosts.
    Its revision `318f8d53de5c915e23bdbf1c9cb1d5e7336a256e` and all
    six shard sizes and SHA-256 values match Maya’s
-   [1214 manifest](https://github.com/mw00/project-maya/blob/e625ac9a3438a1bc647d616028f574f738eb926e/tools/ds4/download_1214.json).
+   [1214 manifest](https://github.com/mw00/project-maya/blob/48e7fc22b7821641eaef1f323f15aa414a63a418/tools/ds4/download_1214.json).
    The 1214 encoder marks template control tokens. Release 1.2.20 also
    fixed interference between concurrent NVIDIA conversations.
 
@@ -126,7 +137,8 @@ Principle 1: a stronger local model on a host Lyrica already has.
 - Maya's other engines (MiniMax, Qwen4, Hy4): the plumbing allows them
   later, but each needs its own config writer. GLM-5.3 (744B, `glm-dsa`) and
   GLM-5.3-Flash (Maya's own quants only) have one since the operator asked
-  (12/15).
+  (12/15), and Mistral 5 Nano (12/22). Maya doesn't run Mistral 5 Flash: its
+  starter runs on llama.cpp.
 - AMD: Maya's HIP build isn't part of the Docker recipe.
 - A NixOS module option: on NixOS, run `host/install.sh --maya` once, as for
   the other flags.
@@ -165,6 +177,14 @@ Parallel 1. Off sets `MAYA_GLM_NO_MTP=1`.
   into 49 tokens. Other Flash quants without `maya.recipe` stay on
   llama.cpp with their own projectors.
 
-Next, load the starter on the two-card host. Measure time to first token,
+Mistral 5 Nano was run through the supervisor and Maya's server with the
+engine built for the CPU, a tiny random model in place of the weights and
+the published header, tokenizer and template. The server reported 256K of
+context, images on, a refusal direction loaded and MTP on, answered with
+and without `ablate`, and took a picture. The CUDA build and the real
+weights are untested. So is Mistral 5 Flash on llama.cpp b13559, whose
+header was checked against what that build's loader requires.
+
+Next, load the starters on the two-card host. Measure time to first token,
 generation speed and tool calls against llama.cpp’s Q2_K_XL with the same
 prompts. Check streamed usage counts and simultaneous conversations.
