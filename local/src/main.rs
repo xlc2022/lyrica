@@ -20,12 +20,13 @@ mod ui;
 
 use std::path::PathBuf;
 
-/// The binary's folder: the AppImage's when run as one.
+/// The binary's folder: the AppImage's when run as one. A program started
+/// from another AppImage has that one's `APPIMAGE` too, so it counts only
+/// when this binary runs from the folder it was mounted at (`APPDIR`).
 fn folder() -> anyhow::Result<PathBuf> {
-    let exe = match std::env::var_os("APPIMAGE") {
-        Some(p) => PathBuf::from(p),
-        None => std::env::current_exe()?,
-    };
+    let exe = std::env::current_exe()?.canonicalize()?;
+    let mounted = std::env::var_os("APPDIR").and_then(|d| PathBuf::from(d).canonicalize().ok()).is_some_and(|d| exe.starts_with(d));
+    let exe = std::env::var_os("APPIMAGE").filter(|_| mounted).map_or(exe, PathBuf::from);
     Ok(exe.canonicalize()?.parent().ok_or_else(|| anyhow::anyhow!("No folder"))?.to_path_buf())
 }
 
