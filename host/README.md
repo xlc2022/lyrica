@@ -917,8 +917,10 @@ three starters:
   detail. At CFG 1, a negative prompt has no effect.
 - **Edit size.** An edit without a mask runs at the size of the photo, to a
   maximum of 2 megapixels (`editMegapixels`). At 1 megapixel, skin became
-  smooth. At 4 megapixels, contrast and texture became too hard. The Qwen
-  2.1 edit workflows of ausboss on Civitai also use 2 megapixels.
+  smooth. At 4 megapixels, contrast and texture became too hard. The
+  pipeline of Qwen edits at 1 megapixel by default, and the model supports
+  up to 4. The Qwen 2.1 edit workflows of ausboss on Civitai use 2
+  megapixels.
 - A recipe can put the APG and the FreSca of ComfyUI on the model path
   (`apg` and `fresca`, API.md). They have an effect only at CFG above 1.
 - A recipe can replace its VAE with a different one of the same
