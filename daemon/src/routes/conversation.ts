@@ -422,9 +422,11 @@ export function conversationRoutes(c: RouteContext): Route[] {
       runningCards.add(key);
       try {
         await s().host.get(user.id, pool, thread.id).send(label, { answer: n });
-        owner(d, user, o => o[pool].closeQuestion(thread.id, option, n));
-        s().children.questionsChanged(user.id, pool, thread.id);
-        s().children.userWrote(user.id, pool, thread.id);
+        // Withdrawn meanwhile for a newer question: that one stays open.
+        if (owner(d, user, o => o[pool].closeQuestion(thread.id, option, n))) {
+          s().children.questionsChanged(user.id, pool, thread.id);
+          s().children.userWrote(user.id, pool, thread.id);
+        }
       } finally { runningCards.delete(key); }
       r.res.writeHead(204); r.res.end();
       return undefined;
