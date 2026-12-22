@@ -57,8 +57,8 @@ function dropOpenRouter(id: string): void {
   openRouterSignIns.delete(id);
 }
 
-/** Signs the user's Claude Code out in their folder (claude-plan/sign-in.ts). Their home has to be unlocked, unless the plan is signed out already. */
-async function signOutClaude(userId: string, ep: Endpoint): Promise<void> {
+/** Signs the user's Claude Code out in their folder (claude-plan/sign-in.ts). Their home has to be unlocked, unless the plan is signed out already. Every Claude plan of the user's shares that sign-in, so all of them are signed out. */
+async function signOutClaude(d: Lyricad, userId: string, ep: Endpoint): Promise<void> {
   let home;
   try { home = claudePlanHome(userId); } catch (err) {
     if (!(err instanceof Locked)) throw err;
@@ -66,6 +66,8 @@ async function signOutClaude(userId: string, ep: Endpoint): Promise<void> {
     throw new HttpError(409, err.message);
   }
   await claudeSignOut(home.dirs, home.executable);
+  const { models } = d.services!;
+  for (const e of models.endpoints(userId)) if (e.api === "claude") models.setPlanCredential(userId, e.id, null);
 }
 
 function offeringInfo(d: Lyricad, userId: string, id: string): Api.OfferingInfo {
@@ -246,7 +248,7 @@ export function openRouterRoutes(c: RouteContext): Route[] {
       const user = d.userFor(r);
       const ep = s().models.endpoint(user.id, r.params.endpointId!);
       // A Claude plan's sign-in is Claude Code's, in the user's folder: removing the plan signs it out there too.
-      if (ep?.api === "claude") await signOutClaude(user.id, ep);
+      if (ep?.api === "claude") await signOutClaude(d, user.id, ep);
       s().models.removeEndpoint(user, r.params.endpointId!);
       // Removed in Lyrica whatever the host says; only a host that couldn't be reached is worth a word.
       if (ep?.api === "host" && (await s().models.releaseHost(ep)) === "failed") return { ok: true, stillPaired: true };
@@ -277,12 +279,12 @@ export function openRouterRoutes(c: RouteContext): Route[] {
       if (c.plainPrompt !== undefined) s().models.setPlainPrompt(user.id, r.params.endpointId!, c.plainPrompt === true);
       return endpointInfo(d, user.id, r.params.endpointId!);
     }),
-    route("GET", `${u}/plans/claude`, async (): Promise<Api.ClaudePlanStatus> => ({ installed: await claudePlanInstalled() })),
+    route("GET", `${u}/plans/claude`, async (r): Promise<Api.ClaudePlanStatus> => { d.userFor(r); return { installed: await claudePlanInstalled() }; }),
     route("POST", `${u}/endpoints/:endpointId/sign-out`, async (r) => {
       const user = d.userFor(r);
       const ep = s().models.endpoint(user.id, r.params.endpointId!);
       if (!isPlan(ep?.api) || ep.shared) throw new HttpError(404, "no such plan");
-      if (ep.api === "claude") await signOutClaude(user.id, ep);
+      if (ep.api === "claude") await signOutClaude(d, user.id, ep);
       s().models.setPlanCredential(user.id, ep.id, null);
       return endpointInfo(d, user.id, ep.id);
     }),

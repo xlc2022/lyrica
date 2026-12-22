@@ -149,7 +149,7 @@ export function endpointInfo(d: Lyricad, userId: string, id: string): Api.Endpoi
     ...(image ? ["Image" as const] : []),
   ];
   const account = isPlan(ep.api) ? d.services!.models.planAccount(userId, id) : undefined;
-  const keyLast4 = ep.consoleKey?.last4 ?? (ep.apiKey && ep.apiKey.length > 4 ? ep.apiKey.slice(-4) : undefined);
+  const keyLast4 = editor ? ep.consoleKey?.last4 ?? (ep.apiKey && ep.apiKey.length > 4 ? ep.apiKey.slice(-4) : undefined) : undefined;
   return {
     ...(keyLast4 ? { keyLast4 } : {}),
     ...(account ? { planAccount: account } : {}),

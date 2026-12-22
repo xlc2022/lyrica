@@ -700,7 +700,8 @@ class Models {                                              // new Models(keyrin
   core except into Pi's credential store (`PlanCredentials`, extension);
   image calls consume the resolved access token inside core/models.
 - **Endpoint display.** `EndpointInfo` adds optional `keyLast4` (only a
-  key longer than four characters, never a plan), `planAccount` (an explicit
+  key longer than four characters, never a plan, and for a shared endpoint
+  only to administrators), `planAccount` (an explicit
   email or account ID supplied by sign-in, not decoded from a token) and
   `cloudCapabilities: ("Text" | "Vision" | "Image")[]` for cloud rows.
   Gone offerings do not count; Image needs a marked image/edit offering,
@@ -3561,7 +3562,7 @@ selfTest(): Promise<string | undefined>   // lyricad calls this at startup
   installed }`. Sign-in is `POST plans/sign-in` with `plan: "claude"`
   (`409` while the home isn't mounted), then `POST plans/sign-in/:id` with
   `{ code }`, which `claude auth login` reads; `POST
-  endpoints/:id/sign-out` signs any plan out (Claude's with `claude auth
+  endpoints/:id/sign-out` signs any plan out (Claude's, with every other Claude plan of the user's, which share the sign-in, with `claude auth
   logout`, or by deleting its credential file where Claude Code can't start), and
   `DELETE` signs it out first (`409` while the home isn't mounted, unless
   it is signed out already). `EndpointChange.plainPrompt`
