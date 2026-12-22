@@ -1,0 +1,28 @@
+{
+  "$schema": "../text.schema.json",
+  "name": "Mistral 5 Flash IQ3_XXS",
+  "kind": "chat",
+  "server": "llamacpp",
+  "needsGiB": 172,
+  "sampling": {
+    "temperature": 1.0,
+    "topP": 1.0,
+    "topK": 0,
+    "minP": 0.005
+  },
+  "notes": "NemoChonk-Flash-422B-A24B-Preview (Mistral) at 3 bits, with its MTP layer (nextn_predict_layers 1) in the file and its vision projector: the same next token as the original 96.7% of the time, KL 0.0189 (the model card). Needs: 163.4 GiB of weights, the 3.2 GiB projector, and a cache of about 0.5 GiB for each 32K of context with working memory. llama.cpp reads nemochonk from b13559, the build the host pins. No refusal direction is published for it. Sampling: https://huggingface.co/mistralai/NemoChonk-Flash-422B-A24B-Preview/blob/5941d164b2d55751022d52304750b9878eafac29/README.md, which names no top-k, so it is off.",
+  "repo": "magnitudedev/NemoChonk-Flash-422B-A24B-Preview-GGUF",
+  "revision": "10679fb44b8425ab3a9108fc17fd676f6a01fcd2",
+  "files": [
+    {
+      "path": "IQ3_XXS/NemoChonk-Flash-422B-A24B-Preview-IQ3_XXS.gguf",
+      "size": 175460233216,
+      "sha256": "0f1b7311344d173fc0c2a7dce67352b23810b545c0690e85cede2bd9b6f1d94e"
+    },
+    {
+      "path": "mmproj-NemoChonk-Flash-422B-A24B-Preview-BF16.gguf",
+      "size": 3394326528,
+      "sha256": "5fd445b8c6d5ad7be46e17f6ff8873a3ba1e07595051cb21bd8fb12ca90674cc"
+    }
+  ]
+}

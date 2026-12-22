@@ -966,8 +966,7 @@ pub fn pictures(ui: &mut Ui, store: &Store, paths: &[String], open: &mut Option<
     }
     ui.horizontal_wrapped(|ui| {
         for p in paths {
-            if let Some(img) = super::viewer::image(ui, store, p) {
-                let r = ui.add(img.max_height(200.0).max_width(320.0).corner_radius(8).sense(egui::Sense::click()));
+            if let Some(r) = super::viewer::inline(ui, store, p, |i| i.max_height(200.0).max_width(320.0).corner_radius(8)) {
                 if r.on_hover_text(p).clicked() {
                     *open = Some(p.clone());
                 }
@@ -982,9 +981,9 @@ pub fn pictures(ui: &mut Ui, store: &Store, paths: &[String], open: &mut Option<
 fn pictures_faded(ui: &mut Ui, store: &Store, paths: &[String], open: &mut Option<String>) {
     ui.horizontal_wrapped(|ui| {
         for p in paths {
-            if let Some(img) = super::viewer::image(ui, store, p) {
-                let img = img.max_height(200.0).max_width(320.0).corner_radius(8).tint(egui::Color32::from_white_alpha(140));
-                if ui.add(img.sense(egui::Sense::click())).on_hover_text(p).clicked() {
+            let faded = egui::Color32::from_white_alpha(140);
+            if let Some(r) = super::viewer::inline(ui, store, p, |i| i.max_height(200.0).max_width(320.0).corner_radius(8).tint(faded)) {
+                if r.on_hover_text(p).clicked() {
                     *open = Some(p.clone());
                 }
             } else {

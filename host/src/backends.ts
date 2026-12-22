@@ -480,7 +480,7 @@ export class Vllm implements Backend {
     for (const { model: m, at, settings: s, port, attempt } of placed.values()) {
       servers[m.id] = {
         model: modelAt(this.o.models, m.id), name: m.id, attempt, port, gpus: at.gpus, embedding: m.kind === "embedding",
-        // Maya picks its engine by it (deepseek41: maya-ds4; glm-dsa: maya).
+        // Maya picks its engine by it (deepseek41: maya-ds4; glm-dsa: maya; nemochonk: maya-nemochonk).
         architecture: m.architecture ?? null,
         ...(m.engine === "maya" && m.mayaSampling ? { sampling: { temperature: m.mayaSampling.temperature, top_p: m.mayaSampling.topP } } : {}),
         ...(m.engine === "maya" && m.mayaParts?.dspark ? { dspark: s.dspark ?? "auto" } : {}),

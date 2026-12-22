@@ -1,0 +1,28 @@
+{
+  "$schema": "../text.schema.json",
+  "name": "Mistral 5 Nano Maya-M",
+  "variantOf": "Mistral 5 Nano",
+  "variant": "Maya-M",
+  "kind": "chat",
+  "server": "llamacpp",
+  "engine": "maya",
+  "needsGiB": 52,
+  "notes": "3-bit experts (IQ3_S) and 8-bit dense weights: the same next token as Maya-L 95.0% of the time, KL 0.0197 (the model card). Needs: the low end of Maya's 56-64 GB.",
+  "repo": "peasantsmith/NemoChonk-Nano-95B-A7B-Preview-Maya-GGUF",
+  "revision": "89cb2ae0efe74029f0112f2d41bcd91a1a1f5025",
+  "files": [
+    {
+      "path": "Maya-M/NemoChonk-Nano-95B-A7B-Preview-Maya-M-IQ3_S-00001-of-00002.gguf",
+      "size": 44439694368,
+      "sha256": "c2afe4bb13be7054a80157b44d08cba43b4bdc80a8510599bda156ade72867cf"
+    },
+    {
+      "path": "Maya-M/NemoChonk-Nano-95B-A7B-Preview-Maya-M-IQ3_S-00002-of-00002.gguf",
+      "size": 1486456320,
+      "sha256": "ed452dcadc52b7f4b52e8201aea7e4862c13f3bc04f2c29de4bfe8814045ae9f"
+    }
+  ],
+  "companions": [
+    "nemochonk-nano-maya"
+  ]
+}

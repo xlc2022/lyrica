@@ -299,4 +299,47 @@ describe.skipIf(!python)("the vLLM supervisor", () => {
       await new Promise((r) => proc.once("exit", r));
     }
   });
+
+  it("runs Mistral 5 Nano in place with its vision, refusal direction and MTP, and extracts its tokenizer", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "lyrica-maya-nano-"));
+    const root = join(dir, "maya");
+    for (const d of ["tools", "serve"]) mkdirSync(join(root, d), { recursive: true });
+    writeFileSync(join(root, "tools/nemochonk_extract_tokenizer.py"), "import sys, os\nos.makedirs(sys.argv[2])\nopen(os.path.join(sys.argv[2], 'chat_template.jinja'), 'w').write(sys.argv[1])\n");
+    writeFileSync(join(root, "serve/server.py"), [
+      "import sys, json, time",
+      "a = sys.argv[1:]",
+      "cfg = json.load(open(a[a.index('--config') + 1]))",
+      `open(${JSON.stringify(join(dir, "runs"))}, "a").write(json.dumps(cfg) + "\\n")`,
+      "print('ready: http://0.0.0.0:8000/v1', flush=True)",
+      "time.sleep(1000)",
+    ].join("\n"));
+    const models = join(dir, "models"), id = "nano/Maya-S/nano.gguf", direction = join(models, "nano/refusal-directions/d.bin");
+    mkdirSync(join(models, "nano/Maya-S"), { recursive: true });
+    writeFileSync(join(models, id), "x");
+    const state = join(dir, "maya.json");
+    const serve = (generation: number, more: object) => writeFileSync(state, JSON.stringify({ generation, servers: { [id]: {
+      model: join(models, id), name: id, attempt: `a${generation}`, port: 8000, maxModelLen: 262144, architecture: "nemochonk", ...more } } }));
+    serve(0, { gpus: [0, 1], maxNumSeqs: 1, vision: true, refusalDirection: direction });
+    const env = { ...process.env, ENGINE: "maya", VLLM_STATE: state, VLLM_STATUS: join(dir, "status.json"), MAYA_ROOT: root, MAYA_PYTHON: "python3", MAYA_PACKS: join(dir, "packs"), MAYA_COMMIT: "c1" };
+    const proc = spawn("python3", [SUPERVISOR], { env, stdio: "ignore" });
+    const runs = () => (existsSync(join(dir, "runs")) ? readFileSync(join(dir, "runs"), "utf8").trim().split("\n").map((l) => JSON.parse(l)) : []);
+    const base = ["--backend", "cuda", "--model", join(models, id), "--max-context", "262144", "--kv", "auto"];
+    try {
+      await until(() => runs().length === 1);
+      const cfg = runs()[0];
+      expect(cfg).toMatchObject({
+        exe: `${root}/build/maya-nemochonk`, backend: "cuda", model_name: id, gpu: [0, 1], web_ui: false, model_management: false,
+        ablate: { file: direction, default: false }, sampling: { temperature: 1, top_p: 1, min_p: 0.005 }, reasoning_effort: "high",
+        args: [...base, "--gpus", "0,1", "--drafting", "auto", "--mmproj", join(models, "nano/vision/mmproj-NemoChonk-Nano-95B-A7B-Preview-BF16.gguf"),
+          "--ablate", direction, "--ablate-default", "off"],
+      });
+      expect(readFileSync(cfg.chat_template, "utf8")).toBe(join(models, id));
+      serve(1, { gpus: [0], maxNumSeqs: 2, vision: false, mtp: false });
+      await until(() => runs().length === 2);
+      expect(runs()[1].args).toEqual([...base, "--drafting", "off", "--parallel", "2"]);
+    } finally {
+      proc.kill("SIGTERM");
+      await new Promise((r) => proc.once("exit", r));
+    }
+  });
 });

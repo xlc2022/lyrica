@@ -93,7 +93,7 @@ user's default for this copy (initially true). Other models receive no
   `efforts` becomes `chat_template_kwargs.reasoning_effort`, in the
   template's own word for that level, and `none` for one whose `reasoning`
   also has `off` (Qwen 4) becomes `chat_template_kwargs.enable_thinking: false`,
-  a model from a text starter with `sampling` gets each of its values that the
+  a model from a text starter with `sampling` (or a Mistral 5 GGUF that names none) gets each of its values that the
   request leaves out (its `thinkingOff` ones when the request turns thinking
   off with `enable_thinking: false` or an effort of `none`),
   and `loras` (`[{ "file", "strength" }]`, strength 0 to 2) for a model that
@@ -265,7 +265,7 @@ Used by Lyrica Local.
   that server's dictation models are listed. A whisper.cpp model falls
   under the GPUs' `speech` setting and runs on one GPU. `engines`:
   `"maya"` where `install.sh --maya` added
-  Maya, which serves DeepSeek V4.1 and GLM-5.3 GGUFs and its own GLM-5.3-Flash quants in llama.cpp's place; else `[]`.
+  Maya, which serves DeepSeek V4.1 and GLM-5.3 GGUFs and its own GLM-5.3-Flash and Mistral 5 Nano quants in llama.cpp's place; else `[]`.
 - `pciId`: the GPU's PCI vendor and device ID (`vendor:device`, lower-case
   hex), so a card that names itself as another model still shows what it
   is. Absent when the driver doesn't say.
@@ -366,7 +366,7 @@ Used by Lyrica Local (`GET /host/v1/models`).
   - `server`: `llamacpp` (GGUF), `vllm` (a safetensors folder with a
     `config.json`) or `speech` (a voice model: see below). `engine`:
     `maya` on a `llamacpp` model Maya
-    serves instead (a DeepSeek V4.1 or GLM-5.3 GGUF, or Maya's own GLM-5.3-Flash quant, where Maya runs), absent otherwise. `kind` is
+    serves instead (a DeepSeek V4.1 or GLM-5.3 GGUF, or Maya's own GLM-5.3-Flash or Mistral 5 Nano quant, where Maya runs), absent otherwise. `kind` is
     `chat`, `embedding`, `rerank`, `transcribe` (Whisper or Voxtral, on vLLM) or
     `speak`. A request for a `rerank` model never unloads a chat model
     to make room: where the two don't fit together it is refused with
@@ -454,6 +454,8 @@ Used by Lyrica Local (`GET /host/v1/models`).
     them. A model from a text starter with `sampling` (host/README.md,
     "Starter files") has the starter's here, `presencePenalty` too: its
     values with thinking on. The host adds them to a chat request itself.
+    Another GGUF of Mistral 5 that names none gets Mistral's card values the
+    same way: temperature 1.0, top-p 1.0, min-p 0.005, top-k off.
   - A GGUF's companions are never models of their own: a vision projector
     (`mmproj` in its name) and an MTP draft (`mtp-…`, or anything in an
     `MTP` folder). A model finds them beside it or in its repository's
@@ -591,8 +593,8 @@ embeddings and dictation receive neither parser.
 
   | Available in `extras` | Setting | Default |
   | --- | --- | --- |
-  | `vision: true` | `vision?: boolean` | On for DeepSeek's tower or GLM Flash's projector and vocabulary |
-  | `mtp: "built-in"` | `mtp?: boolean` | Absent lets Maya decide. True requires `parallel` 1. False disables GLM NextN drafting. |
+  | `vision: true` | `vision?: boolean` | On for DeepSeek's tower, GLM Flash's projector and vocabulary, or Mistral 5 Nano's projector |
+  | `mtp: "built-in"` | `mtp?: boolean` | Absent lets Maya decide. True requires `parallel` 1. False disables drafting with the model's own MTP layers. Mistral 5 Nano drafts only with `parallel` 1, its default. |
   | `dspark: true` | `dspark?: "auto"`, `"on"` or `"off"` | `auto` measures DeepSeek with and without DSpark and keeps it above a 5% gain. |
 
   The response for a DSpark model can include `calibration`. A
@@ -701,7 +703,7 @@ embeddings and dictation receive neither parser.
   at once (`model_unavailable`), rather than after the load timeout.
 - Requests a llama.cpp or vLLM chat model serves at once: `parallel` (llama.cpp) or
   `maxSeqs` (vLLM), else by the context it is served with: 1 below 200k
-  tokens, 2 from 200k, 4 from 500k. They share one cache of the whole
+  tokens, 2 from 200k, 4 from 500k (Mistral 5 Nano on Maya: 1, or MTP would be off). They share one cache of the whole
   context (llama.cpp gets `kv-unified = true`), and the model list reports
   the number as `parallel`, which the daemon never exceeds.
 - Both: `batchSize` (32 to 65536: llama.cpp's batch size, vLLM's batched

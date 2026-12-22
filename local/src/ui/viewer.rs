@@ -4,7 +4,7 @@
 //! pictures fitted or at actual size with Previous and Next, SVG, PDF,
 //! HTML through Blitz, clips and sound.
 
-use std::collections::VecDeque;
+use std::collections::{HashMap, VecDeque};
 use std::sync::Mutex;
 
 use egui::{Align, Layout, RichText, ScrollArea, Ui, vec2};
@@ -15,8 +15,8 @@ use crate::theme;
 
 /// Decrypted pictures held for drawing, least recently drawn first, with
 /// their estimated decoded CPU+VRAM sizes: at most `KEEP` bytes and
-/// `KEEP_COUNT` entries past the ones on screen, so scrolling hundreds of
-/// compressed 4K pictures doesn't exhaust RAM or VRAM.
+/// `KEEP_COUNT` entries past the ones on screen (`tidy`), so scrolling
+/// hundreds of compressed 4K pictures doesn't exhaust RAM or VRAM.
 static INCLUDED: Mutex<VecDeque<Held>> = Mutex::new(VecDeque::new());
 
 struct Held {
@@ -26,6 +26,9 @@ struct Held {
     pass: u64,
 }
 
+/// Each blob's pixel size once its header is read; none where it has none (SVG).
+static SIZES: Mutex<Option<HashMap<String, Option<egui::Vec2>>>> = Mutex::new(None);
+
 const KEEP: usize = 256 << 20;
 const KEEP_COUNT: usize = 64;
 /// Shown in place of a file whose reader stopped on an internal error.
@@ -34,6 +37,7 @@ pub const STOPPED: &str = "The viewer stopped on an internal error. Close the fi
 /// Forgets every decrypted picture (on Lock).
 pub fn forget(ctx: &egui::Context) {
     INCLUDED.lock().unwrap_or_else(|p| p.into_inner()).clear();
+    *SIZES.lock().unwrap_or_else(|p| p.into_inner()) = None;
     ctx.forget_all_images();
 }
 
@@ -67,21 +71,66 @@ pub fn image(ui: &Ui, store: &Store, path: &str) -> Option<egui::Image<'static>>
         held.push_back(Held { uri: uri.clone(), bytes: decoded_bytes(&plain), pass });
         ui.ctx().include_bytes(uri.clone(), plain.to_vec());
     }
-    for gone in evicted(&mut held, KEEP, KEEP_COUNT, pass) {
-        ui.ctx().forget_image(&gone);
-    }
     Some(egui::Image::new(uri))
 }
 
+/// Forgets the pictures past the cap, at the end of every window pass:
+/// what the pass drew is known by then, and pictures scrolled or switched
+/// away from go even when no other picture is drawn.
+pub fn tidy(ctx: &egui::Context) {
+    let mut held = INCLUDED.lock().unwrap_or_else(|p| p.into_inner());
+    for gone in evicted(&mut held, KEEP, KEEP_COUNT, ctx.cumulative_pass_nr()) {
+        ctx.forget_image(&gone);
+    }
+}
+
+/// A store picture's pixel size, upright, from its header alone.
+fn picture_size(store: &Store, path: &str) -> Option<egui::Vec2> {
+    let blob = store.state().files.get(path)?.blob.clone();
+    let mut sizes = SIZES.lock().unwrap_or_else(|p| p.into_inner());
+    *sizes.get_or_insert_default().entry(blob).or_insert_with(|| {
+        use image::ImageDecoder;
+        let file = std::io::BufReader::new(super::media::StoreReader::open(store, path).ok()?);
+        let mut decoder = image::ImageReader::new(file).with_guessed_format().ok()?.into_decoder().ok()?;
+        let (w, h) = decoder.dimensions();
+        // Turned a quarter, as egui draws it.
+        use image::metadata::Orientation::{Rotate90, Rotate90FlipH, Rotate270, Rotate270FlipH};
+        let turned = matches!(decoder.orientation().ok()?, Rotate90 | Rotate90FlipH | Rotate270 | Rotate270FlipH);
+        Some(if turned { vec2(h as f32, w as f32) } else { vec2(w as f32, h as f32) })
+    })
+}
+
+/// A store picture in the flow of a chat or a document, sized and styled by
+/// `style`; none if it can't be read. Out of sight it takes its space
+/// without being decoded: a conversation opened or a window resized lays
+/// out its whole history at once.
+pub fn inline(
+    ui: &mut Ui,
+    store: &Store,
+    path: &str,
+    style: impl Fn(egui::Image<'static>) -> egui::Image<'static>,
+) -> Option<egui::Response> {
+    let Some(size) = picture_size(store, path) else {
+        return image(ui, store, path).map(|img| ui.add(style(img).sense(egui::Sense::click())));
+    };
+    let shown = style(egui::Image::new("")).calc_size(ui.available_size(), Some(size));
+    let (rect, r) = ui.allocate_exact_size(shown, egui::Sense::click());
+    r.widget_info(|| egui::WidgetInfo::new(egui::Role::Image));
+    if ui.is_rect_visible(rect) {
+        style(image(ui, store, path)?).paint_at(ui, rect);
+    }
+    Some(r)
+}
+
 /// Drops the least recently drawn pictures past `keep` bytes or `keep_count`
-/// entries; their URIs. One drawn in this pass or the one before is on
+/// entries; their URIs. One drawn in `pass`, the pass now ending, is on
 /// screen and stays, whatever its size: dropped, the next pass would
 /// decrypt and decode it again, and drop another for it, without end.
 fn evicted(held: &mut VecDeque<Held>, keep: usize, keep_count: usize, pass: u64) -> Vec<String> {
     let mut total: usize = held.iter().map(|h| h.bytes).sum();
     let mut out = Vec::new();
     while (total > keep || held.len() > keep_count)
-        && let Some(h) = held.pop_front_if(|h| h.pass + 1 < pass)
+        && let Some(h) = held.pop_front_if(|h| h.pass < pass)
     {
         total -= h.bytes;
         out.push(h.uri);
@@ -557,8 +606,8 @@ mod cache_tests {
     /// More on screen than the cap holds: every one stays, so none is decoded again each pass.
     #[test]
     fn pictures_on_screen_are_never_dropped() {
-        let mut h = held(&[("a", 100, 8), ("b", 100, 8), ("c", 100, 9)]);
-        assert!(evicted(&mut h, 50, 1, 9).is_empty(), "a and b are still to be drawn in pass 9");
+        let mut h = held(&[("a", 100, 9), ("b", 100, 9), ("c", 100, 9)]);
+        assert!(evicted(&mut h, 50, 1, 9).is_empty());
         // Scrolled away: they go once a later pass draws without them.
         h[2].pass = 10;
         assert_eq!(evicted(&mut h, 50, 1, 10), ["a", "b"]);
@@ -576,5 +625,39 @@ mod cache_tests {
         let mut h = held(&[("a", 10, 1), ("b", 10, 1), ("c", 10, 1)]);
         assert_eq!(evicted(&mut h, 1000, 2, 9), ["a"]);
         assert_eq!(h.len(), 2);
+    }
+
+    /// Laying out a whole history decodes only the pictures in sight; the
+    /// rest take the same space.
+    #[test]
+    fn pictures_out_of_sight_take_their_space_undecoded() {
+        let dir = tempfile::tempdir().unwrap();
+        let vault = crate::store::Vault::create(crate::store::Vault::folder(dir.path()).unwrap(), "abc").unwrap();
+        let store = Store::open(vault).unwrap();
+        let paths: Vec<String> = (0..20).map(|i| format!("uploads/{i}.png")).collect();
+        let mut png = Vec::new();
+        image::RgbaImage::new(400, 800).write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png).unwrap();
+        for p in &paths {
+            store.write_file(p, &png).unwrap();
+        }
+        let ctx = egui::Context::default();
+        egui_extras::install_image_loaders(&ctx);
+        let mut heights = Vec::new();
+        let input =
+            egui::RawInput { screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, vec2(600.0, 500.0))), ..Default::default() };
+        let mut out = ctx.run_ui(input, |ui| {
+            ScrollArea::vertical().show(ui, |ui| {
+                for p in &paths {
+                    let top = ui.cursor().top();
+                    inline(ui, &store, p, |i| i.fit_to_original_size(1.0).max_size(vec2(400.0, 200.0))).unwrap();
+                    heights.push(ui.cursor().top() - top);
+                }
+            });
+        });
+        out.textures_delta.clear();
+        assert!(heights.iter().all(|h| (200.0..220.0).contains(h)), "{heights:?}");
+        let held = INCLUDED.lock().unwrap();
+        let shown = |p: &String| held.iter().any(|h| h.uri.contains(&store.state().files[p].blob));
+        assert!(shown(&paths[0]) && paths.iter().filter(|p| shown(p)).count() <= 3);
     }
 }

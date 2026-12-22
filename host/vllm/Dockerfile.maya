@@ -20,7 +20,7 @@ configure() {
         -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache -DCMAKE_CUDA_COMPILER_LAUNCHER=ccache "$@"
 }
 configure -S . -B /build -DMAYA_ENABLE_CUDA=ON -DMAYA_NATIVE_EXPERTS=ON -DMAYA_BUILD_TESTS=OFF -DMAYA_GGML_DIR=/llama.cpp
-cmake --build /build --target maya maya-ds4 -j "$jobs"
+cmake --build /build --target maya maya-ds4 maya-nemochonk -j "$jobs"
 python3 tools/vision/glm5next_patch.py /llama.cpp
 python3 tools/vision/inkling2v_patch.py /llama.cpp
 configure -S tools/vision -B /vision -DLLAMA_DIR=/llama.cpp -DMAYA_VISION_CUDA=ON
@@ -33,7 +33,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates
 WORKDIR /opt/maya
 COPY --from=build /src .
 COPY --from=build /llama.cpp/gguf-py ./third_party/llama.cpp/gguf-py
-COPY --from=build /build/maya /build/maya-ds4 ./build/
+COPY --from=build /build/maya /build/maya-ds4 /build/maya-nemochonk ./build/
 COPY --from=build /vision/bin/maya-vision ./build-vision/bin/
 # Take the Python requirements from the same revision as the server and pack builders.
 RUN python3 - > /tmp/packages.txt <<'PY'

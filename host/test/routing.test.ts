@@ -130,6 +130,26 @@ it("gives a DeepSeek V4.1 or GLM-5.3 GGUF to Maya where install.sh added it, and
   expect(withoutResume({ model: "q", strata_resume: true }, qwen!)).toEqual({ model: "q", strata_resume: true });
 });
 
+it("gives Maya's own Mistral 5 Nano files to Maya with vision, MTP and the refusal direction, and others to llama.cpp", () => {
+  const dir = mkdtempSync(join(tmpdir(), "lyrica-models-"));
+  const family = "NemoChonk-Nano-95B-A7B-Preview";
+  for (const d of ["nano/Maya-S", "nano/vision", "nano/refusal-directions"]) mkdirSync(join(dir, d), { recursive: true });
+  // The published header: no maya.recipe and no nextn_predict_layers.
+  const header = { "general.architecture": "nemochonk", "general.name": family, "nemochonk.params.mtp.n_layers": 1, "tokenizer.ggml.model": "gpt2" };
+  writeFileSync(join(dir, `nano/Maya-S/${family}-Maya-S-IQ2_M.gguf`), ggufBytes({ ...header, "general.quantized_by": "Maya" }));
+  writeFileSync(join(dir, "other.gguf"), ggufBytes(header));
+  writeFileSync(join(dir, `nano/refusal-directions/${family}-refusal-direction.bin`), ggufBytes({ "general.architecture": "controlvector", "maya.ablate.model": family }));
+  const projector = join(dir, `nano/vision/mmproj-${family}-BF16.gguf`);
+  writeFileSync(projector, ggufBytes({ "general.architecture": "clip" }));
+  truncateSync(projector, 3_339_266_208);
+  const backend = (engine?: "maya") => new Vllm({ url: "http://127.0.0.1:1/{port}", serving: mkdtempSync(join(tmpdir(), "lyrica-serving-")), models: "/models", ...(engine ? { engine } : {}) });
+  const llamacpp = new LlamaCpp({ url: "http://127.0.0.1:1", serving: mkdtempSync(join(tmpdir(), "lyrica-serving-")), models: "/models", device: (i) => `CUDA${i}` });
+  const host = new Scheduler({ monitor: new FakeGpus([]), backends: { llamacpp, vllm: backend(), maya: backend("maya") }, state: { get: () => ({}) } as never, log: stdoutLog });
+  const [nano, other] = scanTextModels(dir).map((m) => host.withEngine(m));
+  expect(nano).toMatchObject({ engine: "maya", builtInMtp: true, capabilities: { vision: true, ablate: true } });
+  expect(other!.engine).toBeUndefined();
+});
+
 describe("the models folder", () => {
   it("finds GGUF and vLLM text models with their identity and capabilities", () => {
     const models = scanTextModels(modelsFolder());
@@ -829,6 +849,8 @@ it("offers a thinking switch only for templates that read enable_thinking, and s
   // GLM-5.3 reads an effort instead: three levels, in its own words, and no off.
   expect(templateCapabilities(GLM_TEMPLATE)).toMatchObject({ reasoning: ["low", "medium", "high"], opensThinking: true, efforts: { low: "low", medium: "high", high: "max" } });
   // gpt-oss names only its default: the levels as they are.
+  // Mistral 5 Flash reads it through a variable, and refuses any word but these three.
+  expect(templateCapabilities("{%- set effort = reasoning_effort | default('high', true) -%}\n{%- if effort not in ['low', 'high', 'max'] -%}\n{%- endif -%}").efforts).toEqual({ low: "low", medium: "high", high: "max" });
   expect(templateCapabilities("{%- if reasoning_effort is not defined %}{%- set reasoning_effort = \"medium\" %}{%- endif %}Reasoning: {{ reasoning_effort }}").efforts).toEqual({ low: "low", medium: "medium", high: "high" });
   expect(templateCapabilities("{% if enable_thinking %}<think>{% endif %}").reasoning).toEqual(["off", "on"]);
   // Qwen 4 has both, with off among its efforts: off, then three levels in its words (its default, high, is medium).
