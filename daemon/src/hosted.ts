@@ -415,10 +415,10 @@ export class HostedThread {
   busy = false;
   /** Only the current turn was started by a child; a queued user follow-up is its own turn. */
   childWakeTurn = false;
-  /** Turns started here since the thread was opened, a queued follow-up counting as its own: tells one turn's messages from the next's. */
-  turns = 0;
-  /** Of those, the turns that carried the person's own words. */
-  personTurns = 0;
+  /** The running or last turn's number, a queued follow-up counting as its own. No two turns of this process share one, so it still tells them apart after the record was dropped and made again. */
+  turn = 0;
+  /** The last turn here that carried the person's own words; 0 for none. */
+  personTurn = 0;
   /** This turn was stopped by the turn tool limits (or two cut-off replies), so its work may be unfinished. */
   toolLimited = false;
   /** The chat request waiting for a model host's GPU now, if one is. */
@@ -969,8 +969,8 @@ export class HostedThread {
     try {
       for (let next: string | undefined = text; next !== undefined;) {
         this.childWakeTurn = childWake;
-        this.turns++;
-        if (person) this.personTurns++;
+        this.turn = ++turnCount;
+        if (person) this.personTurn = this.turn;
         person = false;
         let opened: Opened | undefined;
         try {
@@ -2041,6 +2041,9 @@ export class HostedThread {
 export class Busy extends Error {}
 
 /** A message carries a mark only lyricad may put on it. */
+/** Turns started in this process, in any thread (`HostedThread.turn`). */
+let turnCount = 0;
+
 export class MarkedText extends Error {}
 
 /**

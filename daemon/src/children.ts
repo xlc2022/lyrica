@@ -128,7 +128,7 @@ export class ChildThreads implements ThreadsHost {
   private readonly parentWakes = new Map<string, { userId: string; pool: Pool; parent: string; children: Set<string>; running: boolean; at: number; timer?: NodeJS.Timeout; unseen: Set<string>; late: Set<string> }>();
   /**
    * A parent's last message to each child that the child hasn't answered yet, by `user/pool/child`: the parent's turn it was
-   * sent in, and how many of the parent's turns had carried the person's words by then. Anything the child sends its parent
+   * sent in, and the parent's last turn by then that carried the person's words. Anything the child sends its parent
    * (a report, an update, an error) clears it. In memory only.
    */
   private readonly unanswered = new Map<string, { turn: number; person: number }>();
@@ -358,7 +358,7 @@ export class ChildThreads implements ThreadsHost {
       this.task(userId, parent.pool, child.id);
       // Its task is a message it owes an answer to, as a parent's message is.
       const at = this.o.host().get(userId, parent.pool, parent.threadId);
-      this.unanswered.set(`${userId}/${parent.pool}/${child.id}`, { turn: at.turns, person: at.personTurns });
+      this.unanswered.set(`${userId}/${parent.pool}/${child.id}`, { turn: at.turn, person: at.personTurn });
       await this.o.host().get(userId, parent.pool, child.id).send(first, { fromParent: parent.threadId });
     } catch (err) {
       this.tasked.delete(`${userId}/${parent.pool}/${child.id}`);
@@ -459,7 +459,7 @@ export class ChildThreads implements ThreadsHost {
     // another would only repeat it. Several messages in one turn still go (a long one sent in parts), and so does any
     // after the person wrote here, or that forwards their words.
     const parent = host.get(userId, from.pool, from.threadId);
-    const turn = !sibling && task ? { turn: parent.turns, person: parent.personTurns } : undefined;
+    const turn = !sibling && task ? { turn: parent.turn, person: parent.personTurn } : undefined;
     const sent = this.unanswered.get(key);
     if (turn && opts.request === undefined && sent && sent.turn !== turn.turn && sent.person === turn.person) {
       throw new Error(`[t:${to}] hasn't answered your last message, from an earlier turn, and neither it nor the person has said anything since, so nothing changed for it: send it nothing now. Its report wakes you.`);
