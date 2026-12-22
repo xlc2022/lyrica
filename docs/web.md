@@ -228,9 +228,11 @@ or `…/panel/t/<pool>/<project-thread>/threads`. A project's threads list is
   It opens `ChangesView`, a `dialog` like the file viewer: `…/changes/commit`
   for one commit's files, and `…/changes/files` once for the two sides of the
   first forty open files (a file folded past them reads alone when opened),
+  read again, except for one commit's, each time the badge's changes are, with
+  the old lines shown until the new ones come,
   which `diff.ts` compares in the browser (Myers over the lines, the middle
   shown as replaced past 2,000 edits; a change's line pairs get `wordDiff`'s
-  marks; unchanged stretches fold past three lines of context and open twenty
+  marks, changed spacing included; unchanged stretches fold past three lines of context and open twenty
   at a time). **Unified | Side by side** is kept in `localStorage`
   (`lyrica.changes.view`); below 1180 px it is unified. Nothing of it is
   stored or logged: the texts come to this browser and go nowhere else.
@@ -280,14 +282,15 @@ or `…/panel/t/<pool>/<project-thread>/threads`. A project's threads list is
   project settings page (one crumb deeper in the panel). The
   `child` stream event, and a child's update or wait notice, reload the
   overview (`GET …/overview`) and the thread list, so cards and state words
-  follow. A reload that is still on its way never hides an answer that
+  follow; the panel's threads list reloads with the user stream's `changed`. A reload that is still on its way never hides an answer that
   already came back: `useLoad` shows each answer newer than the one shown
   (`answers.ts`). A resolved project thread
   has a **Reopen** link where its message box was.
 - **The panel** (`Shell.tsx`, docs/ux.md §6): from 1180 px up, a link in a
   conversation to a thread or a project's settings (a thread card or its
   **View thread**, a mention, the Threads fact, the header's Project button) opens it in a third column
-  instead of navigating, and the address gains `/panel/<its path>`; so do
+  instead of navigating, and the address gains `/panel/<its path>` (a file's
+  link pressed again, its address unchanged, opens the file again: `OPEN_FILE_EVENT`); so do
   **Open beside** (B) in a child row's sidebar menu and Shift+click or
   Shift+Enter on such a row (`showInPanel`, with the breadcrumb starting
   there). With the open thread the row's parent (`ThreadLink`'s
@@ -1654,12 +1657,12 @@ local/cloud chip and preset, then each model host's state as a dot and word.
   changed, so two sent in quick succession arrive in the order sent.
 - A message sent during a turn waits as a follow-up and shows as waiting.
   Stop aborts the turn; `lyricad` drops the waiting follow-ups, so their text
-  goes back into the composer. While a turn runs, a waiting message has **Steer now** in its header.
+  goes back into the composer, above anything typed there, as a failed send's does. While a turn runs, a waiting message has **Steer now** in its header.
   That sends it into the turn after the current
   step; the `queue` event marked `steered` takes it out of the waiting list
   without showing it as sent, until `received` shows where it landed. A
   waiting one has **Edit** too: the editor a stored message's Edit opens, in
-  the row's place; its save keeps the message where it waits and how it goes
+  the row's place, open until its save is taken; its save keeps the message where it waits and how it goes
   (`PUT …/queue/:i`, carrying the message's id, so an identical text that
   took its place is never edited instead), the `queue` event carries the new
   list, and a refused save (it already went, or the queue moved) shows its
@@ -1671,7 +1674,10 @@ local/cloud chip and preset, then each model host's state as a dot and word.
   another thread or a look never waits there: it shows where it reached the
   turn (`received`).
 - `src/live.ts` turns stream events into the in-progress turn. When a turn
-  ends, the stored messages are reloaded and the live copy is dropped. A sent
+  ends, the stored messages are reloaded and the live copy is dropped. The
+  reload takes the newest page and pages back until it meets the last message
+  shown, so a long turn leaves no gap, and a shown message that range no
+  longer holds goes (removed on another device while this view was away). A sent
   user message already in the stored page is shown only there, even before
   turn end or if the send response arrives after the reload. Copies match by
   text in send order, using the last stored message number before sending
@@ -1750,7 +1756,8 @@ local/cloud chip and preset, then each model host's state as a dot and word.
   appears on hover or focus (`.msg-actions`), on touch it is always shown
   with 44 px buttons. Removing turns hides them at
   once and waits five seconds with an Undo toast before the request goes
-  (leaving the thread sends it at once): Delete, and Regenerate or Edit
+  (leaving the thread sends it at once, and sending a message sends it first;
+  if it is refused, the message stays in the box): Delete, and Regenerate or Edit
   before the last turn. On the last turn, Regenerate and Edit go at once.
   Turns that did things are confirmed first: the rewind is previewed, and if
   it would undo files or branches, list commands, reach child threads, or
@@ -1760,7 +1767,8 @@ local/cloud chip and preset, then each model host's state as a dot and word.
   "Delete thread <title>" or "Take back what <name> told <title>"; a rewind
   that changed any reloads the thread list and a project's Threads), kept files with a badge saying why, and the
   commands behind "N commands ▾"; Remove goes on with what's ticked, Cancel
-  leaves everything. A `rewound`
+  leaves everything. An edit's text is kept until lyricad takes it
+  (`Rewinder.edits`): after Cancel, Undo or a refusal its box is open with it. A `rewound`
   event drops the removed messages from every open view; when it carries
   `resend`, the live copy of the message sent again is given `afterN` from
   the rewind point (`stream.ts`), so the stored copy replaces it instead of
@@ -1932,7 +1940,7 @@ local/cloud chip and preset, then each model host's state as a dot and word.
   settings refresh that a change overtakes is dropped. A `settings` event (an approved plan)
   refreshes them. The unsent text is kept on lyricad as the thread's draft
   (`…/draft`), encrypted with the thread's store: loaded when the thread
-  opens (only into an empty box), saved a second after typing stops, on blur
+  opens (not over what was typed by then; an attached file's path goes under it), saved a second after typing stops, on blur
   and on leaving, and cleared by a send; nothing is kept in the browser. A
   draft over 64 KiB shows "The draft is too long to keep." in the error line.
   The + menu's Images switch has the tooltip "Image creation and editing in
@@ -1944,7 +1952,8 @@ local/cloud chip and preset, then each model host's state as a dot and word.
   the icon in mono. Pressing it again, or Enter in the box, stops and sends
   the clip as WAV to `…/transcribe`; the icon pulses in muted meanwhile, and
   the text goes in at the caret. Escape throws the clip away, and so does
-  leaving the thread. A clip stops itself at ten minutes and is cut there
+  leaving the thread, also while the browser still asks for the microphone;
+  a second press meanwhile does nothing. A clip stops itself at ten minutes and is cut there
   before it is sent, so a late timer can't make lyricad refuse it whole.
   Where the browser won't connect the microphone to a 16 kHz context
   (Firefox), the recorder uses the device's rate and resamples. The browser's own

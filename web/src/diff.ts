@@ -106,12 +106,12 @@ function pairWords(lines: Line[]): void {
   }
 }
 
-/** One stretch of the diff as shown: lines, or a fold of unchanged ones (`from` to `to` in `lines`, exclusive). */
-export type Block = { kind: "lines"; from: number; to: number } | { kind: "fold"; from: number; to: number };
+/** One stretch of the diff as shown: lines, or what is left of a fold of unchanged ones (`from` to `to` in `lines`, exclusive), which began at `start`. */
+export type Block = { kind: "lines"; from: number; to: number } | { kind: "fold"; start: number; from: number; to: number };
 
 /**
  * The diff cut into shown stretches and folds: unchanged runs longer than twice the context fold, keeping CONTEXT
- * lines on each side of a change; `opened` holds how many lines each fold (by its start) has been unfolded from
+ * lines on each side of a change; `opened` holds how many lines each fold (by its `start`) has been unfolded from
  * its top. A file with no change at all (both sides equal) is one fold.
  */
 export function blocks(lines: Line[], opened: ReadonlyMap<number, number>): Block[] {
@@ -128,7 +128,7 @@ export function blocks(lines: Line[], opened: ReadonlyMap<number, number>): Bloc
     const start = i + before, end = j - after;
     const shown = Math.min(opened.get(start) ?? 0, end - start);
     if (shown) push({ kind: "lines", from: start, to: start + shown });
-    if (start + shown < end) out.push({ kind: "fold", from: start + shown, to: end });
+    if (start + shown < end) out.push({ kind: "fold", start, from: start + shown, to: end });
     if (after) push({ kind: "lines", from: end, to: j });
     i = j;
   }

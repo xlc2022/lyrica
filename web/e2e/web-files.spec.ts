@@ -392,6 +392,12 @@ test("the Files panel: a tree one folder at a time, a file shown, search, the Im
   await linked.getByRole("button", { name: "Close", exact: true }).click();
   await expect(linked).toHaveCount(0);
   if (phone(page)) { await page.goBack(); await page.getByRole("heading", { level: 1, name: "hello files" }).waitFor(); }
+  else {
+    // The same link opens the file again, though the address already names it.
+    await page.locator(".prose a.fpath", { hasText: "/workspace/uploads/plan.md" }).first().click();
+    await expect(linked).toBeVisible();
+    await linked.getByRole("button", { name: "Close", exact: true }).click();
+  }
   // An image the agent writes from the thread folder shows in the message and opens large.
   await page.getByLabel("Message", { exact: true }).fill(`![the tray](${trayPath})`);
   // An image named in the draft shows above the box with its ✕, a 44 px target on a phone (docs/ux.md §6, The message box).

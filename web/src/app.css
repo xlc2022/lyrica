@@ -1509,7 +1509,7 @@ dialog.viewer > .error { position: absolute; bottom: 8px; left: 16px; }
 .cfold .ic { width: 14px; height: 14px; }
 .cline { display: grid; grid-template-columns: 4ch 4ch 1.5ch minmax(0, 1fr); gap: 0 6px; padding: 0 8px; align-items: start; }
 .split .cline { grid-template-columns: 4ch 1.5ch minmax(0, 1fr); }
-.cline .ln { text-align: right; color: var(--muted); user-select: none; }
+.cline .lno { text-align: right; color: var(--muted); user-select: none; }
 .cline .sign { color: var(--muted); user-select: none; text-align: center; }
 .cline .code { white-space: pre-wrap; overflow-wrap: anywhere; }
 .cline.del { background: color-mix(in oklab, var(--danger) 12%, transparent); }

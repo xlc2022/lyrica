@@ -59,6 +59,70 @@ test("a message's menu regenerates, edits, deletes with Undo, and branches", asy
   await noHorizontalScroll(page);
 });
 
+test("an edit keeps its text until it is sent: past Cancel on the confirmation, and past Undo", async ({ page, baseURL }) => {
+  await enter(page, baseURL!);
+  await newThread(page, "General");
+  await send(page, "first question");
+  await expect(page.getByText("You said: first question")).toBeVisible();
+  await expect(page.getByRole("button", { name: "More actions" })).toHaveCount(2);
+  // A pinned message is confirmed before it goes.
+  await page.getByRole("button", { name: "More actions" }).first().click();
+  await page.getByRole("menuitem", { name: "Pin", exact: true }).click();
+  await expect(page.locator(".msg.user .who").getByText("pinned", { exact: true })).toBeVisible();
+  const box = page.getByLabel("Edit your message");
+  await page.getByRole("button", { name: "Edit", exact: true }).click();
+  await box.fill("a carefully rewritten question");
+  await page.getByRole("button", { name: "Save", exact: true }).click();
+  const confirm = page.getByRole("group", { name: "Remove messages" });
+  await confirm.getByRole("button", { name: "Cancel" }).click();
+  await expect(confirm).toHaveCount(0);
+  await expect(box).toHaveValue("a carefully rewritten question");
+  await page.getByRole("button", { name: "Save", exact: true }).click();
+  await confirm.getByRole("button", { name: "Remove", exact: true }).click();
+  await expect(page.getByText("You said: a carefully rewritten question")).toBeVisible();
+  await expect(box).toHaveCount(0);
+
+  // Before the last turn an edit waits for Undo, which brings the editor back.
+  await send(page, "second question");
+  await expect(page.getByText("You said: second question")).toBeVisible();
+  await expect(page.getByRole("button", { name: "More actions" })).toHaveCount(4);
+  await page.getByRole("button", { name: "Edit", exact: true }).first().click();
+  await box.fill("changed again");
+  await page.getByRole("button", { name: "Save", exact: true }).click();
+  await page.getByRole("button", { name: "Undo" }).click();
+  await expect(box).toHaveValue("changed again");
+  await expect(page.getByText("You said: second question")).toBeVisible();
+});
+
+test("a message sent while Undo is offered stays, and the deleted turn goes", async ({ page, baseURL }) => {
+  await enter(page, baseURL!);
+  await newThread(page, "General");
+  await send(page, "an old question");
+  await expect(page.getByText("You said: an old question")).toBeVisible();
+  await expect(page.getByRole("button", { name: "More actions" })).toHaveCount(2);
+  await page.getByRole("button", { name: "More actions" }).first().click();
+  await page.getByRole("menuitem", { name: "Delete", exact: true }).click();
+  await expect(page.getByRole("button", { name: "Undo" })).toBeVisible();
+  await send(page, "my new message");
+  await expect(page.getByText("You said: my new message")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Undo" })).toHaveCount(0);
+  await page.reload();
+  await expect(page.getByText("You said: my new message")).toBeVisible();
+  await expect(page.locator(".msg.user .body")).toHaveText(["my new message"]);
+});
+
+test("a turn longer than a page of messages stays whole once it ends", async ({ page, baseURL }) => {
+  await enter(page, baseURL!);
+  await newThread(page, "General");
+  await send(page, "hello first");
+  await expect(page.getByText("You said: hello first")).toBeVisible();
+  await expect(page.getByRole("button", { name: "More actions" })).toHaveCount(2);
+  await send(page, "recall: 40");
+  await expect(page.getByRole("button", { name: "More actions" })).toHaveCount(4, { timeout: 30_000 });
+  await expect(page.locator(".msg.user .body")).toHaveText(["hello first", "recall: 40"]);
+  await expect(page.locator(".tool-run")).toContainText("40 tool calls");
+});
+
 test("the last message's menu opens upward, within the chat", async ({ page, baseURL }) => {
   await enter(page, baseURL!);
   await newThread(page, "General");
@@ -387,6 +451,31 @@ test("a pinned message shows in the header's Pinned popover, and unpinning remov
   await page.getByRole("menuitem", { name: "Unpin" }).click();
   await expect(page.getByRole("button", { name: /pinned/ })).toHaveCount(0);
   await expect(page.locator(".msg.user .who").getByText("pinned", { exact: true })).toHaveCount(0);
+});
+
+test("a pin in the panel's thread goes to its own message, not to the conversation's of the same number", async ({ page, baseURL }) => {
+  test.skip(phone(page), "the panel shows from 1180 px up");
+  await enter(page, baseURL!);
+  const threads: string[] = [];
+  for (const word of ["alpha", "beta"]) {
+    await newThread(page, "General");
+    await expect.poll(() => page.url()).not.toContain(threads[0] ?? "nothing yet");
+    await send(page, `${word} one`);
+    await expect(page.getByText(`You said: ${word} one`)).toBeVisible();
+    await expect(page.getByRole("button", { name: "More actions" })).toHaveCount(2);
+    threads.push(threadIdOf(page.url()));
+  }
+  await page.getByRole("button", { name: "More actions" }).first().click();
+  await page.getByRole("menuitem", { name: "Pin", exact: true }).click();
+  await expect(page.getByRole("button", { name: /^1 pinned/ })).toBeVisible();
+  await page.goto(page.url().replace(/#.*/, (hash) => hash.replace(encodeURIComponent(threads[1]!), `${encodeURIComponent(threads[0]!)}/panel/t/general/${encodeURIComponent(threads[1]!)}`)));
+  const panel = page.locator(".panel");
+  await expect(panel.getByText("You said: beta one")).toBeVisible();
+  await expect(page.locator("main").getByText("You said: alpha one")).toBeVisible();
+  await panel.getByRole("button", { name: /^1 pinned/ }).click();
+  await panel.getByRole("dialog", { name: "Pinned" }).getByRole("button").first().click();
+  await expect(panel.locator(".msg.user.flash")).toContainText("beta one");
+  await expect(page.locator("main .flash")).toHaveCount(0);
 });
 
 test("a reaction from the quick row shows as a chip, the full picker opens, and pressing the chip takes it off", async ({ page, baseURL }) => {

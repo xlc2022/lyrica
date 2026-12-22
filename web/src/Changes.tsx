@@ -63,6 +63,8 @@ export function ChangesFact({ base, activity }: { base: string; activity: number
 type Pick = "all" | "working" | string;
 type Loaded = { kind: "loading" } | { kind: "sides"; lines: Line[]; note?: string } | { kind: "error"; message: string };
 
+/** A commit's differences never change; the working tree's do, so they are read again when the thread's changes are. */
+const fixed = (commit: Pick) => commit !== "all" && commit !== "working";
 const sideKey = (commit: Pick, file: ChangedFile) => `${commit}\0${file.path}\0${file.oldPath ?? ""}`;
 const sidesToLoaded = (s: FileSides): Loaded => {
   if (s.binary) return { kind: "sides", lines: [], note: "Binary file" };
@@ -86,25 +88,31 @@ export function ChangesView({ base, repo, onClose }: { base: string; repo: Repos
   // The first forty files' sides are one batch request, not one request per card; a file folded past them reads alone when opened.
   const repoPath = repo.path;
   const [sides, setSides] = useState<Map<string, Loaded>>(() => new Map());
-  const asked = useRef(new Set<string>());
+  // What each file's sides were last asked for (`repo` is a new object each time the thread's changes are read), and by which request.
+  const asked = useRef(new Map<string, { of: unknown; request: number }>());
+  const requests = useRef(0);
   const load = useCallback((list: ChangedFile[], commit: Pick) => {
-    const wanted = list.filter((f) => !f.binary && !asked.current.has(sideKey(commit, f)));
+    const of = fixed(commit) ? repoPath : repo;
+    const wanted = list.filter((f) => !f.binary && asked.current.get(sideKey(commit, f))?.of !== of);
     if (!wanted.length) return;
     const keys = wanted.map((f) => sideKey(commit, f));
-    for (const k of keys) asked.current.add(k);
-    setSides((prev) => { const next = new Map(prev); for (const k of keys) next.set(k, { kind: "loading" }); return next; });
+    const request = ++requests.current;
+    for (const k of keys) asked.current.set(k, { of, request });
+    // Lines already shown stay until the new ones come.
+    setSides((prev) => { const next = new Map(prev); for (const k of keys) if (next.get(k)?.kind !== "sides") next.set(k, { kind: "loading" }); return next; });
     const query = wanted.map((f) => ({ path: f.path, ...(f.oldPath ? { oldPath: f.oldPath } : {}) }));
     const url = `${base}/changes/files?repo=${encodeURIComponent(repoPath)}&commit=${encodeURIComponent(commit)}&files=${encodeURIComponent(JSON.stringify(query))}`;
+    // An answer that a later request for the file overtook is dropped; a failed one is asked again the next time.
+    const latest = (k: string) => asked.current.get(k)?.request === request;
     get<FileSidesList>(url).then((r) => {
-      setSides((prev) => {
-        const next = new Map(prev);
-        r.sides.forEach((s, i) => { const k = keys[i]; if (k) next.set(k, sidesToLoaded(s)); });
-        return next;
-      });
+      const got = new Map(r.sides.flatMap((s, i) => (latest(keys[i]!) ? [[keys[i]!, sidesToLoaded(s)] as const] : [])));
+      setSides((prev) => new Map([...prev, ...got]));
     }, (e: Error) => {
-      setSides((prev) => { const next = new Map(prev); for (const k of keys) next.set(k, { kind: "error", message: e.message }); return next; });
+      const failed = keys.filter(latest);
+      for (const k of failed) asked.current.delete(k);
+      setSides((prev) => new Map([...prev, ...failed.map((k) => [k, { kind: "error", message: e.message }] as const)]));
     });
-  }, [base, repoPath]);
+  }, [base, repo, repoPath]);
   useEffect(() => { if (files) load(files.slice(0, OPEN_AT_ONCE), pick); }, [files, pick, load]);
   const listRef = useRef<HTMLDivElement>(null);
   const jump = (i: number) => listRef.current?.querySelector(`[data-file="${i}"]`)?.scrollIntoView({ block: "start" });
@@ -181,7 +189,7 @@ function FileSection({ index, file, commit, split, startOpen, state, load }: {
     if (wanted) load([file], commit);
   }, [wanted, load, commit, file.path, file.oldPath]);
   const shown = useMemo(() => (state.kind === "sides" ? blocks(state.lines, unfolded) : []), [state, unfolded]);
-  const unfold = (from: number) => setUnfolded((m) => new Map(m).set(from, (m.get(from) ?? 0) + FOLD_STEP));
+  const unfold = (start: number) => setUnfolded((m) => new Map(m).set(start, (m.get(start) ?? 0) + FOLD_STEP));
   const name = file.path.split("/").pop(), dir = file.path.includes("/") ? file.path.slice(0, file.path.lastIndexOf("/")) : "";
   return (
     <section className="cfile" data-file={index} aria-label={file.path}>
@@ -202,7 +210,7 @@ function FileSection({ index, file, commit, split, startOpen, state, load }: {
           {state.kind === "sides" && state.note && <p className="muted cnote">{state.note}</p>}
           {state.kind === "sides" && !state.note && !state.lines.some((l) => l.kind !== "same") && <p className="muted cnote">No differences in the text.</p>}
           {state.kind === "sides" && shown.map((b) => (b.kind === "fold"
-            ? <button key={`f${b.from}`} type="button" className="cfold" onClick={() => unfold(b.from)}><Icon name="down" /><span className="num">{b.to - b.from}</span> unmodified lines</button>
+            ? <button key={`f${b.from}`} type="button" className="cfold" onClick={() => unfold(b.start)}><Icon name="down" /><span className="num">{b.to - b.from}</span> unmodified lines</button>
             : split ? <SplitLines key={`l${b.from}`} lines={state.lines} from={b.from} to={b.to} /> : <UnifiedLines key={`l${b.from}`} lines={state.lines} from={b.from} to={b.to} />))}
         </div>
       )}
@@ -220,8 +228,8 @@ function UnifiedLines({ lines, from, to }: { lines: Line[]; from: number; to: nu
     const l = lines[i]!;
     out.push(
       <div key={i} className={`cline ${l.kind}`}>
-        <span className="ln">{l.kind !== "ins" ? l.a : ""}</span>
-        <span className="ln">{l.kind !== "del" ? l.b : ""}</span>
+        <span className="lno">{l.kind !== "ins" ? l.a : ""}</span>
+        <span className="lno">{l.kind !== "del" ? l.b : ""}</span>
         <span className="sign">{l.kind === "del" ? "−" : l.kind === "ins" ? "+" : " "}</span>
         <Code text={l.text} ops={l.kind === "same" ? undefined : l.ops} />
       </div>,
@@ -232,7 +240,7 @@ function UnifiedLines({ lines, from, to }: { lines: Line[]; from: number; to: nu
 
 function SplitLines({ lines, from, to }: { lines: Line[]; from: number; to: number }) {
   const side = (l: Line | undefined, which: "left" | "right") => (l
-    ? <div className={`cline ${l.kind}`}><span className="ln">{which === "left" ? (l.kind !== "ins" ? l.a : "") : (l.kind !== "del" ? l.b : "")}</span><span className="sign">{l.kind === "del" ? "−" : l.kind === "ins" ? "+" : " "}</span><Code text={l.text} ops={l.kind === "same" ? undefined : l.ops} /></div>
+    ? <div className={`cline ${l.kind}`}><span className="lno">{which === "left" ? (l.kind !== "ins" ? l.a : "") : (l.kind !== "del" ? l.b : "")}</span><span className="sign">{l.kind === "del" ? "−" : l.kind === "ins" ? "+" : " "}</span><Code text={l.text} ops={l.kind === "same" ? undefined : l.ops} /></div>
     : <div className="cline blank" />);
   return <>{sideBySide(lines, from, to).map((r, i) => <div key={from + i} className="dr">{side(r.left, "left")}{side(r.right, "right")}</div>)}</>;
 }

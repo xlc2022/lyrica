@@ -23,7 +23,7 @@ import { handSettingsFile } from "./Backup.tsx";
 import { Flyout, useCanHover, useFlyout } from "./flyout.tsx";
 import { stateTitle, ProjectPage, ThreadsPage, stateWord } from "./Project.tsx";
 import { SearchGroups, searchable, useMessageSearch } from "./Search.tsx";
-import { ask, JUMP_EVENT, JUMP_KEY, keep, type JumpRequest } from "./links.ts";
+import { ask, JUMP_EVENT, JUMP_KEY, keep, OPEN_FILE_EVENT, type JumpRequest, type OpenFileRequest } from "./links.ts";
 import { browserZone, clock, dateText, dayNumber, ErrorText, hidden, sendsOnEnter, hourOf, setTimeZone, InlineRename, menuArrows, shortTime, Toast, useAction, useDismiss, useLoad, useNow } from "./ui.tsx";
 import SHARED_UI from "./shared.json";
 
@@ -314,13 +314,20 @@ function openInPanel(e: React.MouseEvent, route: Route & { page: "thread" }, tra
     const last = trail.crumbs.at(-1);
     trail.set(crumb !== undefined ? trail.crumbs.slice(0, Number(crumb) + 1)
       : last && pageKey(last) === pageKey(panel) ? [...trail.crumbs.slice(0, -1), panel] : [...trail.crumbs, panel]);
-    go({ ...route, drawer: undefined, panel });
+    goPanel(route, panel);
   } else showInPanel(route, trail, panel); // one in the conversation starts afresh.
 }
 
 /** Opens `panel` beside the thread in `route`, its trail starting there: a panel reached any other way than a link inside it begins a new one. */
 function showInPanel(route: Route & { page: "thread" }, trail: Trail, panel: Panel) {
   trail.set([panel]);
+  goPanel(route, panel);
+}
+
+function goPanel(route: Route & { page: "thread" }, panel: Panel) {
+  // The file the address already names (its viewer was closed since): the address doesn't change, so the panel is asked.
+  if (panel.page === "files" && panel.path && route.panel && href(panelRoute(route.userId, panel)) === href(panelRoute(route.userId, route.panel))
+    && ask<OpenFileRequest>(OPEN_FILE_EVENT, { base: threadPath(route.userId, panel.pool, panel.threadId), path: panel.path })) return;
   go({ ...route, drawer: undefined, panel });
 }
 
