@@ -5,12 +5,13 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { execFileSync } from "node:child_process";
-import { hashKey, keyMatches, rebuild, Scrubber } from "../src/api-access.ts";
+import { ApiAccess, hashKey, keyMatches, rebuild, Scrubber } from "../src/api-access.ts";
 import { makeIdentity } from "../src/identity.ts";
 import { LlamaCpp, Vllm } from "../src/backends.ts";
 import { ggufBytes } from "../src/gguf.ts";
 import type { TextModel } from "../src/library.ts";
 import { Runtime } from "../src/runtime.ts";
+import { StateFile } from "../src/state.ts";
 import { Scheduler } from "../src/scheduler.ts";
 import { FakeGpus, fakeLlamaRouter } from "./fakes.ts";
 import { call, lyrica, pair, quietLog, startHost } from "./helpers.ts";
@@ -217,6 +218,18 @@ describe("the body it sends on", () => {
     // One that isn't a trust anchor (the pairing identity, which has no names) is no CA.
     expect(ext(makeIdentity("box").cert)).not.toMatch(/CA:TRUE|Name Constraints/);
     expect(ext(makeIdentity("box", ["box.lan"]).cert)).not.toMatch(/CA:TRUE|Name Constraints/);
+  });
+
+  it("keeps the certificate over a restart, for IPv6 addresses too, and remakes it for a new address", () => {
+    const dataDir = mkdtempSync(join(tmpdir(), "lyrica-cert-"));
+    const print = (...ips: string[]) => {
+      const access = new ApiAccess({ dataDir, name: "box", names: ["box.lan", ...ips], lanPort: 7237, state: new StateFile(dataDir), runtime: () => null, log: quietLog });
+      open.push({ close: () => access.close() });
+      return access.certificate().fingerprint;
+    };
+    const first = print("10.0.0.5", "fd00::5");
+    expect(print("10.0.0.5", "fd00::5")).toBe(first);
+    expect(print("10.0.0.5", "fd00::6")).not.toBe(first);
   });
 
   it("matches a key in constant time by its hash, and nothing else", () => {
