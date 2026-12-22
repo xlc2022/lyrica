@@ -32,14 +32,19 @@ export function useThread(userId: string, pool: Pool, threadId: string) {
   const idleSettings = useRef(live.settings);
   if (!live.busy) idleSettings.current = live.settings;
 
-  // Stored messages: the newest page, merged with any older pages already shown.
+  // Stored messages: the newest page, and the pages before it back to the last message shown, so what a long turn
+  // stored has no gap before it. A thread shown whole and empty is new: all of it has come since.
+  const shown = useRef(messages);
+  shown.current = messages;
   useEffect(() => {
     let current = true;
-    get<MessagePage>(`${base}/messages`).then((page) => {
+    const last = shown.current.at(-1)?.n ?? (loaded && !hasMore ? 0 : undefined);
+    pagesBackTo((query) => get<MessagePage>(`${base}/messages${query}`), last).then((page) => {
       if (!current) return;
-      setMessages((old) => mergeByN(old, page.messages));
+      const first = shown.current[0]?.n;
+      setMessages((old) => withNewest(old, page));
       setQuestions(page.questions ?? []);
-      if (!loaded) setHasMore(page.hasMore);
+      if (!page.hasMore || first === undefined || (page.messages[0]?.n ?? Infinity) < first) setHasMore(page.hasMore);
       setLoaded(true);
       setLoadError("");
       dispatch({ type: "stored" });
@@ -72,18 +77,9 @@ export function useThread(userId: string, pool: Pool, threadId: string) {
   }, [base, messages, hasMore]);
 
   // A renamed file's mentions were rewritten in the stored messages: every message shown loads again, older pages too.
-  const shown = useRef(messages);
-  shown.current = messages;
   const reloadShown = useCallback(async () => {
-    const first = shown.current[0]?.n;
-    const fresh: Message[] = [];
-    let page = await get<MessagePage>(`${base}/messages?limit=200`);
-    fresh.unshift(...page.messages);
-    while (first !== undefined && page.hasMore && page.messages.length && page.messages[0]!.n > first) {
-      page = await get<MessagePage>(`${base}/messages?before=${page.messages[0]!.n}&limit=200`);
-      fresh.unshift(...page.messages);
-    }
-    setMessages((old) => mergeByN(old, fresh));
+    const page = await pagesBackTo((query) => get<MessagePage>(`${base}/messages${query}`), shown.current[0]?.n);
+    setMessages((old) => mergeByN(old, page.messages));
   }, [base]);
 
   // The event stream. EventSource reconnects by itself with Last-Event-ID. If
@@ -139,6 +135,28 @@ export function useThread(userId: string, pool: Pool, threadId: string) {
   }, [base, threadId, reloadShown]);
 
   return { messages, questions, hasMore, loaded, loadError, loadOlder, loadUntil, live, dispatch, connected, willResend };
+}
+
+/** The newest page of a thread's stored messages, with the pages before it until one reaches message `n`; only the newest without `n`. */
+export async function pagesBackTo(load: (query: string) => Promise<MessagePage>, n: number | undefined): Promise<MessagePage> {
+  const page = await load("");
+  const messages = [...page.messages];
+  let hasMore = page.hasMore;
+  while (n !== undefined && hasMore && messages.length && messages[0]!.n > n) {
+    const older = await load(`?before=${messages[0]!.n}&limit=200`);
+    messages.unshift(...older.messages);
+    hasMore = older.hasMore && older.messages.length > 0;
+  }
+  return { ...page, messages, hasMore };
+}
+
+/**
+ * The messages shown once the newest stored ones arrive: those before them stay, and one among them that is no longer
+ * stored goes (removed on another device while this view was away).
+ */
+export function withNewest(old: Message[], page: Pick<MessagePage, "messages" | "hasMore">): Message[] {
+  const from = page.hasMore ? page.messages[0]?.n ?? Infinity : 0;
+  return [...old.filter((m) => m.n < from), ...page.messages];
 }
 
 function mergeByN(a: Message[], b: Message[]): Message[] {

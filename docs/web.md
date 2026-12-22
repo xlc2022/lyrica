@@ -1670,7 +1670,10 @@ local/cloud chip and preset, then each model host's state as a dot and word.
   another thread or a look never waits there: it shows where it reached the
   turn (`received`).
 - `src/live.ts` turns stream events into the in-progress turn. When a turn
-  ends, the stored messages are reloaded and the live copy is dropped. A sent
+  ends, the stored messages are reloaded and the live copy is dropped. The
+  reload takes the newest page and pages back until it meets the last message
+  shown, so a long turn leaves no gap, and a shown message that range no
+  longer holds goes (removed on another device while this view was away). A sent
   user message already in the stored page is shown only there, even before
   turn end or if the send response arrives after the reload. Copies match by
   text in send order, using the last stored message number before sending
