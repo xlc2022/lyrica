@@ -2967,6 +2967,24 @@ test("the host dashboard lists its models folders, a drive that isn't mounted an
 });
 
 
+test("the host dashboard sends an access token to the hub it was typed for only", async ({ page }) => {
+  await serveDashboard(page, { "/host/v1/hub/files": { revision: "abc", files: [] } });
+  const token = async () => {
+    const asked = page.waitForRequest((r) => r.url().includes("/host/v1/hub/files"));
+    await page.getByRole("button", { name: "List files" }).click();
+    return (await asked).headers()["x-hub-token"];
+  };
+  await page.goto("https://host.test/#download-text");
+  await page.getByRole("button", { name: "Hugging Face" }).click();
+  await page.getByLabel("Repository").fill("org/repo");
+  await page.getByLabel("Access token").fill("hf_secret");
+  expect(await token()).toBe("hf_secret");
+  await page.getByRole("button", { name: "ModelScope" }).click();
+  await expect(page.getByLabel("Access token")).toHaveValue("");
+  expect(await token()).toBeUndefined();
+});
+
+
 test("the model host drawer takes keyboard focus and saves a model's context and batch size", async ({ page }) => {
   const id = "studio-chat.gguf";
   const config = { contextLength: 32768, batchSize: 512 };

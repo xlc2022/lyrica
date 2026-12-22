@@ -222,6 +222,7 @@ window.addEventListener("hashchange", () => {
   // A download page starts from its starters, with nothing searched or picked.
   Object.assign(UI, { source: "starters", q: "", show: "all", does: "all", pick: {} });
   S.hub.listing = null;
+  S.hub.token = "";
   closeDrawer();
   render();
 });
@@ -1094,13 +1095,14 @@ function folderSelect() {
   return field("Folder", select);
 }
 
+/** The token is for one hub and its downloads: choosing another source or leaving the page clears it. */
 const hubHeaders = () => ({ ...(S.hub.token ? { "x-hub-token": S.hub.token } : {}) });
 const bound = (key, props = {}) => h("input", { ...props, id: `hub-${key}`, value: S.hub[key], oninput: (e) => (S.hub[key] = e.target.value) });
 
 /** Download text model and Download image model: the starters first, then a repository's files or a link. */
 function downloadPage(kind) {
   const hub = S.hub;
-  const pick = ([source, label]) => toggle(`source-${source}`, label, UI.source === source, () => { UI.source = source; hub.listing = null; if (source !== "starters") hub.source = source; });
+  const pick = ([source, label]) => toggle(`source-${source}`, label, UI.source === source, () => { UI.source = source; hub.listing = null; if (source !== "starters" && hub.source !== source) { hub.source = source; hub.token = ""; } });
   const form = UI.source === "starters" ? starterPicker(kind, kind === "text" ? textStarters() : imageStarters())
     : UI.source === "url"
     ? [h("form", { class: "row", onsubmit: (e) => { e.preventDefault(); act(async () => { await post("/host/v1/downloads", withFolder({ source: "url", url: hub.url.trim(), ...(hub.sha.trim() ? { sha256: hub.sha.trim() } : {}) })); hub.url = hub.sha = ""; location.hash = "#downloads"; })(); } },
