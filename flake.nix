@@ -122,10 +122,12 @@
         model-host-no-updater = modelHostSystem "lyrica-model-host-system-no-updater" {
           services.lyrica-host.updates.enable = false;
         };
-        # Everything a CI run builds and fetches, in one path: the nix job keeps
-        # the last 10 of these on each runner and collects the rest.
+        # Keep one generation in the hosted cache or three on a persistent runner.
         roots = pkgs.linkFarm "lyrica-ci-roots" {
           inherit (self.packages.${system}) lyrica mcp-nixos sandbox-tools sandbox-closure gpu-unlock-module cmp-unlock;
+          # A source change rebuilds Lyrica. Keep the lockfile's hundreds of
+          # npm archives without pinning every build tool in the hosted cache.
+          npm = self.packages.${system}.lyrica.npmDeps;
           nixos = self.checks.${system}.system;
           nixpkgs = nixpkgs.outPath;
         };

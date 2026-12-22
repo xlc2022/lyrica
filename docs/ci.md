@@ -70,19 +70,23 @@ the repository: Actions, Runners, New self-hosted runner.
   the Rust toolchain, CMake, clang with libclang and pkg-config, and refuses
   tools from outside the closure.
 - The other sandbox tests run in the check job with the tools of Ubuntu.
-- The flake check and those tests run at the same time in one step. The
-  check runs in the background, and its log is printed when the step ends.
-  The cause is that the check uses the CPU and the tests mostly wait.
+- `.github/runner/check-nix.sh` runs the flake check alongside the sandbox
+  tests. After the tests pass, the step reports elapsed time, the age of
+  the last output and two recent log lines every minute until Nix exits.
+  The full log appears in a group at the end. The flake check has a
+  40-minute limit and the whole step has 45 minutes. A failed dependency
+  install, sandbox build or test stops the background check.
 - If an install was cancelled before it was complete, the job stops and
   names the files that stay. The multi-user uninstall steps of the Nix
   manual remove them.
-- Each run ends with these steps: it keeps its builds as one generation of
-  a profile (`~/.local/state/nix/profiles/lyrica-ci`), deletes all but the
-  3 newest generations, and collects garbage. A pull request on a hosted
-  runner skips them: only a push to main saves the store cache, so the
-  steps would change nothing that stays.
-- `keep-outputs` in `/etc/nix/nix.conf` keeps the sources of those 3
-  builds. Thus the next run still finds them in the cache.
+- A persistent runner keeps the last three generations of the
+  `~/.local/state/nix/profiles/lyrica-ci` profile. It enables
+  `keep-outputs` to retain build dependencies between runs.
+- On GitHub-hosted runners only pushes to main save the Nix store.
+  The profile keeps the current build and the npm archives needed to
+  rebuild Lyrica when its source changes. Nix can collect other unused
+  build dependencies. The cache action's 8 GiB target cannot remove
+  paths that a profile still requires.
 
 ### Leftovers
 
@@ -361,7 +365,7 @@ Switch runners only with the approval setting above in place.
   saves the store as the last step left it (the builds of the run rooted,
   the other items collected) and removes the older copies.
 - Without this cache, the flake check fetched and built for approximately
-  15 minutes.
+  15 to 25 minutes.
 - The local job keeps Cargo's downloads and `local/target` in the Actions
   cache. The key is made from the rustc version and `local/Cargo.lock`, so
   the dependencies compile again only when one of them changes. It builds
