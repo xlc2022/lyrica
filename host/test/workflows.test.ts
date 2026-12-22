@@ -291,6 +291,18 @@ describe("the workflow API", () => {
     expect(made.recipe).toMatchObject({ template: sdxl.template, state: "confirmed", ready: false, parts: [{ role: "checkpoint", file: "lyrica/upload/sdxl-base.safetensors" }] });
   });
 
+  it("keeps the unmasked edit limit when copying a Qwen recipe between hosts", async () => {
+    const from = await stack();
+    const installed = from.book.fromStarter(STARTERS.find((st) => st.id === "qwen-image-2.1-turbo")!, () => null).recipe;
+    from.book.patch(installed.id, { op: "defaults", defaults: { editMegapixels: 2 } }, []);
+    const bundle = (await from.api(`/host/v1/recipes/${installed.id}/export`)).body;
+    const to = await stack({ files: {} });
+    const made = await to.api("/host/v1/recipes/import", { body: bundle });
+    expect(made.body.recipe, made.body.error?.message).toMatchObject({ editMegapixels: 2 });
+    bundle.recipe.defaults.editMegapixels = 8;
+    expect((await to.api("/host/v1/recipes/import", { body: { ...bundle, check: true } })).status).toBe(400);
+  });
+
   it("copies a P-H3-Image recipe with its 8-megapixel defaults, which other templates refuse", async () => {
     const from = await stack();
     const installed = from.book.fromStarter(STARTERS.find((st) => st.id === "p-h3-image-w4a8")!, () => null).recipe;

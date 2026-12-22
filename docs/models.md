@@ -1258,6 +1258,9 @@ Hosts are called through their paired fetch at
   are supplied. The settings are `JobSettings`: steps, CFG, seed, sampler,
   scheduler, shift, guidance and negative prompt. For an upscale they are
   colour matching and seed.
+- Qwen-Image 2.1 caps unmasked edits at the host recipe's **Edit resolution
+  limit** (1 to 4 MP, default 4). It applies to every client. Reference
+  images and masked crops keep their own sizes.
 - A host names in `unused` the settings for which its workflow has no input
   (a shift on SDXL). The result of the image tool then does not claim them.
 - A cloud model cannot accept the settings, and is passed over for such a

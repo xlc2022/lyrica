@@ -29,6 +29,8 @@ export interface HostRecipe {
   /** The LoRA files on its host it takes (host/API.md, "Recipes"). */
   takesLoras: string[];
   defaults: Record<string, unknown>;
+  /** Effective limit for unmasked edits. Only hosts with adaptive sizing report it. */
+  editMegapixels?: number;
   /** The recipe this one was copied from. */
   base: string | null;
   /** The starter recipe it was made from. */

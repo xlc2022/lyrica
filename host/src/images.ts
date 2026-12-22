@@ -17,7 +17,7 @@ import type { Runtime } from "./runtime.ts";
 import { sdcppArgs, sdcppRuns, sdcppUnused, type SdCpp } from "./sdcpp.ts";
 import { fill, JOB_SETTINGS, LONGEST_SECONDS, longestSeconds, unboundSettings, type Action, type Continuation, type Lora, type Template, type Values, type VideoSpec } from "./templates.ts";
 import { checkTemplate, CUSTOM_ACTIONS, customAction, filesIn, importWorkflow, label, parseWorkflow, partSpecs, recipeParts, videoSpec, layoutOf, type NodeList, type Workflows } from "./workflows.ts";
-import { checkDefault, DEFAULT_KEYS } from "./recipes.ts";
+import { checkDefault, DEFAULT_KEYS, hasEditLimit } from "./recipes.ts";
 import { copyable, copyPath, exportRecipe, moveFiles, place, readBundle, type Placed } from "./recipe-copy.ts";
 
 /** How many reference images a workflow's blanks take: its highest `$reference<n>`. */
@@ -807,7 +807,7 @@ export class Images {
     for (const [k, v] of Object.entries(b.recipe.defaults)) {
       // Qwen-Image 2.1 recipes from before `editMegapixels` carry their old edit size, which no template takes now.
       if (k === "resolution" && b.recipe.template === "qwen-image-2.1") delete b.recipe.defaults[k];
-      else if (DEFAULT_KEYS.includes(k)) checkDefault(k, v, base?.maxSide);
+      else if (DEFAULT_KEYS.includes(k) || (k === "editMegapixels" && base && hasEditLimit(base))) checkDefault(k, v, base?.maxSide);
       else if (!blanks.includes(`"$${k}"`)) throw invalid(`Unknown default: ${k}.`);
       else if (!(typeof v === "number" && Number.isFinite(v)) && !(typeof v === "string" && v.length <= 4096)) throw invalid(`${k} must be a number or text.`);
     }

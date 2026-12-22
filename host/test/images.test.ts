@@ -1574,11 +1574,47 @@ describe("the image API", () => {
     expect((await s.api("/host/v1/images/upscale", { body: { recipe: z.id, image: PNG.toString("base64"), loras: [] } })).body.error.code).toBe("invalid");
   });
 
-  it("starts an edit from other noise than the seed's own, so an image can be edited with the seed that made it", async () => {
+  async function qwenStack() {
     const s = await stack();
     const z = s.book.all().find((r) => r.arch === "z-image")!;
     const id = "00000000-0000-4000-8000-000000000002";
-    s.book.all().push({ ...z, id, name: "Qwen", template: "qwen-image-2.1", state: "confirmed", does: ["create", "edit"], parts: z.parts.map((p) => (p.role === "text_encoder" ? { ...p, slot: "qwen3vl_8b" } : p)), defaults: STARTERS.find((x) => x.id === "qwen-image-2.1-turbo")!.defaults });
+    s.book.all().push({ ...z, id, name: "Qwen", arch: "qwen-image-2.1", template: "qwen-image-2.1", starter: "qwen-image-2.1-turbo", state: "confirmed", does: ["create", "edit"], parts: z.parts.map((p) => (p.role === "text_encoder" ? { ...p, slot: "qwen3vl_8b" } : p)), defaults: { ...STARTERS.find((x) => x.id === "qwen-image-2.1-turbo")!.defaults } });
+    return { ...s, id, z };
+  }
+
+  it("limits only unmasked Qwen edits on this copy and restores the starter limit", async () => {
+    const s = await qwenStack();
+    const path = `/host/v1/recipes/${s.id}`;
+    const set = (editMegapixels: unknown, id = s.id) => s.api(`/host/v1/recipes/${id}`, { method: "PATCH", body: { op: "defaults", defaults: { editMegapixels } } });
+    const edit = async (width: number, mask = false) => {
+      // The host reads the dimensions from the PNG header. The fake ComfyUI records the graph.
+      const data = Buffer.from(PNG);
+      data.writeUInt32BE(width, 16);
+      data.writeUInt32BE(1024, 20);
+      const r = await s.form("/host/v1/images/edit", { recipe: s.id, prompt: "x" }, { image: data, ...(mask ? { mask: data } : {}) });
+      expect(r.status).toBe(200);
+      return s.comfyFake.seen.prompts.at(-1);
+    };
+    expect((await s.api(path)).body.editMegapixels).toBe(4);
+    expect((await set(2, s.z.id)).status).toBe(400);
+    for (const bad of [0, 1.5, 5, "2"]) expect((await set(bad)).status).toBe(400);
+    expect((await set(2)).body.editMegapixels).toBe(2);
+    const book = new RecipeBook(s.dataDir, TEMPLATES, STARTERS);
+    expect(book.get(s.id).defaults.editMegapixels).toBe(2);
+    expect((await edit(4096)).sized.inputs.megapixels).toBe(2);
+    expect((await edit(1536)).sized.inputs.megapixels).toBe(1.5);
+    expect((await edit(512)).sized.inputs.megapixels).toBe(1);
+    expect((await set(1)).body.editMegapixels).toBe(1);
+    expect((await edit(4096, true)).crop.inputs.megapixels).toBe(1.5);
+    expect((await set(null)).body.editMegapixels).toBe(4);
+    await set(1);
+    expect((await s.api(path, { method: "PATCH", body: { op: "starterDefaults" } })).body.editMegapixels).toBe(4);
+    expect((await edit(5120)).sized.inputs.megapixels).toBe(4);
+  });
+
+  it("starts an edit from other noise than the seed's own, so an image can be edited with the seed that made it", async () => {
+    const s = await qwenStack();
+    const { id } = s;
     const job = async (action: string, extra: object) => {
       const made = await s.api(`/host/v1/images/${action}`, { body: { recipe: id, prompt: "x", seed: 7, ...extra } });
       expect(made.body.images?.[0], JSON.stringify(made.body.error)).toMatchObject({ seed: 7 });

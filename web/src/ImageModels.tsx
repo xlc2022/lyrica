@@ -466,10 +466,10 @@ function ArchParts({ arch, libs }: { arch: string; libs: HostLibrary[] }) {
  * A number saved to the host when it changes: typed, clamped to min to max when left (rounded with a whole `step`),
  * the max shown. A recipe's default steps (1 to 150), or a LoRA's strength (-4 to 4).
  */
-function NumberField({ label, value, min, max, step, disabled, onSave, name }: {
+function NumberField({ label, value, min, max, step, disabled, onSave, name, unit, title }: {
   label: string; value: number; min: number; max: number; step: number; disabled: boolean; onSave: (n: number) => void;
   /** The input's own name, where several fields share a label (each LoRA's Strength). */
-  name?: string;
+  name?: string; unit?: string; title?: string;
 }) {
   const [text, setText] = useState(String(value));
   // Whether the person is typing: a value read back after a save (the recipe refreshes once the host answers)
@@ -486,11 +486,11 @@ function NumberField({ label, value, min, max, step, disabled, onSave, name }: {
     if (v !== value) onSave(v);
   };
   return (
-    <label className="field steps"><span>{label}</span>
+    <label className="field steps" title={title}><span>{label}</span>
       <span className="steps-in">
         <input type="number" min={min} max={max} step={step} value={text} disabled={disabled} aria-label={name}
           onChange={(e) => { typing.current = true; setText(e.target.value); }} onBlur={leave} onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); leave(); } }} />
-        <span className="muted">of <span className="num">{max}</span></span>
+        <span className="muted">of <span className="num">{max}</span>{unit && ` ${unit}`}</span>
       </span>
     </label>
   );
@@ -543,6 +543,11 @@ function CopyBlock({ L, c, details }: { L: Lib; c: RecipeCopy; details?: boolean
   const cfg = !details && !proposed && typeof r.defaults.cfg === "number" && !r.unbound?.includes("cfg") && (
     <NumberField key={`${r.id}-cfg`} label="CFG" value={r.defaults.cfg} min={0} max={30} step={0.1} disabled={!editable || L.busy} onSave={(n) => change({ op: "defaults", defaults: { cfg: n } })} />
   );
+  const editLimit = !details && !proposed && r.does.includes("edit") && typeof r.editMegapixels === "number" && (
+    <NumberField key={`${r.id}-edit`} label="Edit resolution limit" unit="MP" title="Lower values speed up edits without a mask. Higher values keep more detail."
+      value={r.editMegapixels} min={1} max={4} step={1} disabled={!editable || L.busy} onSave={(n) => change({ op: "defaults", defaults: { editMegapixels: n } })} />
+  );
+  const settings = useFor || steps || cfg || editLimit;
   const where = mainPart?.downloaded ? `${agentName()}'s downloads` : "the shared folder";
   return (
     <section className="copyblock" aria-label={`${r.name} on ${c.host}`} data-recipe={r.id}>
@@ -591,9 +596,9 @@ function CopyBlock({ L, c, details }: { L: Lib; c: RecipeCopy; details?: boolean
           </PartRow>
         ))}
       </ul>
-      {!details && (editable && !proposed || useFor || steps) && (
+      {!details && (editable && !proposed || settings) && (
         <div className="copyfoot">
-          {(useFor || steps || cfg) && <div className="copyfoot-settings">{useFor}{steps}{cfg}</div>}
+          {settings && <div className="copyfoot-settings">{useFor}{steps}{cfg}{editLimit}</div>}
           {editable && !proposed && (
             <div className="copyfoot-actions">
               <button type="button" className="sm" disabled={L.busy} onClick={() => L.onAddPart?.(c)}>Add part</button>

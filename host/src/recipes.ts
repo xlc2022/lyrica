@@ -66,8 +66,14 @@ export interface Starter {
 export const DEFAULT_KEYS = ["steps", "cfg", "sampler", "scheduler", "width", "height", "shift", "guidance", "negativePrompt", "scale", "maxSize", "colorMatch", "duration", "eta", "enhance", "refine", "refineSteps", "refineSampler", "refineScheduler", "refineEta",
   "apg", "apgNormThreshold", "apgMomentum", "fresca", "frescaLow", "frescaCutoff"];
 
-// The same ranges a request may ask for (images.ts), so a default is always one a request could give.
+// Only the adaptive edit workflow uses editMegapixels as a limit. H3 uses it as a fixed size.
+export function hasEditLimit(t: Template): boolean {
+  return typeof t.defaults?.editMegapixels === "number" && t.does.includes("edit")
+    && Object.values(t.workflow).some((node) => node.inputs.megapixels === "$editSize");
+}
+
 const DEFAULT_RANGES: Record<string, [number, number, number?]> = {
+  editMegapixels: [1, 4, 1],
   steps: [1, 150, 1], cfg: [0, 30], width: [256, 2048, 16], height: [256, 2048, 16],
   shift: [0, 20], guidance: [0, 30], scale: [1, 4], maxSize: [256, 8192, 1], duration: [1, 15],
   // Krea 2's (host/workflows/krea2.json): RES4LYF's eta, the Krea2T-Enhancer's strength, and the second pass.
@@ -171,6 +177,7 @@ export class RecipeBook {
     return { ...r, does: [...r.does, ...extend, ...clips], useFor: r.useFor ?? "both", ready: this.ready(r, files), mask: t.mask, references: t.references, custom: !!t.custom, workflowBase: t.custom?.base ?? null,
       // A built-in may take no input for a setting too: SDXL's has no shift.
       unbound: unboundSettings(t, r.defaults),
+      ...(hasEditLimit(t) ? { editMegapixels: r.defaults.editMegapixels ?? t.defaults!.editMegapixels } : {}),
       ...(t.video ? { video: { ...clipSpec(t.video, present(r, files)), longestSeconds: longestSeconds(t, r.longestSeconds) } } : {}) };
   }
 
@@ -348,8 +355,8 @@ export class RecipeBook {
         const d = body.defaults;
         if (!d || typeof d !== "object") throw invalid("defaults must be an object.");
         for (const [k, v] of Object.entries(d)) {
-          if (!DEFAULT_KEYS.includes(k)) throw invalid(`Unknown default: ${k}.`);
-          if (v !== null) checkDefault(k, v, this.templates.get(r.template)?.maxSide);
+          if (!DEFAULT_KEYS.includes(k) && !(k === "editMegapixels" && hasEditLimit(t))) throw invalid(`Unknown default: ${k}.`);
+          if (v !== null) checkDefault(k, v, t.maxSide);
         }
         // null takes a default away: the job falls back to the host's own, and a template node kept for it is left out.
         for (const [k, v] of Object.entries(d)) {

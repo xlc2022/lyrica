@@ -1066,8 +1066,10 @@ async function fakeImages(page: Page) {
     asked.push({ path, body });
     if (body.do === "change" && body.change?.op === "useFor") recipes.find((r) => path === `recipes/${r.id}`)!.useFor = body.change.useFor!;
     if (body.do === "change" && body.change?.op === "defaults") {
-      const d = recipes.find((r) => path === `recipes/${r.id}`)!.defaults as Record<string, unknown>;
+      const recipe = recipes.find((r) => path === `recipes/${r.id}`)!;
+      const d = recipe.defaults as Record<string, unknown>;
       for (const [k, v] of Object.entries(body.change.defaults!)) if (v === null) delete d[k]; else d[k] = v;
+      if ("editMegapixels" in recipe) recipe.editMegapixels = d.editMegapixels ?? 4;
     }
     const own = recipes.find((r) => path === `recipes/${r.id}`) as { loras: { file: string; strength: number }[] } | undefined;
     if (own && body.do === "change" && (body.change?.op === "addLora" || body.change?.op === "setLora")) {
@@ -2091,6 +2093,35 @@ test("Image models: Headless Koharu's Style detection is unchecked by default an
 });
 
 
+test("Image models: set the edit resolution limit on one Qwen copy", async ({ page, baseURL }) => {
+  const userId = await enter(page, baseURL!);
+  const images = await fakeImages(page);
+  await fakeHost(page, [], [images.offering]);
+  Object.assign(images.recipes[0]!, { arch: "qwen-image-2.1", template: "qwen-image-2.1", name: "Qwen Turbo", does: ["create", "edit"], editMegapixels: 4 });
+  await page.goto(`/#/u/${userId}/models/images`);
+  const open = async () => {
+    await openGroup(page, "Qwen-Image 2.1");
+    await page.getByRole("list", { name: "Qwen-Image 2.1 models" }).getByRole("button", { name: /^Qwen Turbo/ }).click();
+  };
+  await open();
+  const block = page.getByRole("region", { name: "Qwen Turbo on box" });
+  const limit = block.getByRole("spinbutton", { name: "Edit resolution limit" });
+  await expect(limit).toHaveValue("4");
+  await expect(block).toContainText("of 4 MP");
+  await noHorizontalScroll(page);
+  if (phone(page)) expect((await limit.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+  if (process.env.SCREENSHOTS) await block.screenshot({ path: `${process.env.SCREENSHOTS}/qwen-${page.viewportSize()!.width}.png` });
+  await limit.fill("2");
+  await limit.press("Enter");
+  await expect.poll(() => images.asked.at(-1)).toEqual({ path: `recipes/${images.zi}`, body: { do: "change", change: { op: "defaults", defaults: { editMegapixels: 2 } } } });
+  await page.reload();
+  await open();
+  await expect(limit).toHaveValue("2");
+  await limit.fill("0");
+  await limit.blur();
+  await expect(limit).toHaveValue("1");
+});
+
 test("Image models: a setting the model's own workflow gives a fixed value, or its template has no input for, is left out of the caption and the foot", async ({ page, baseURL }) => {
   const userId = await enter(page, baseURL!);
   const images = await fakeImages(page);
@@ -2102,6 +2133,7 @@ test("Image models: a setting the model's own workflow gives a fixed value, or i
   await page.getByRole("list", { name: "Z-Image models" }).getByRole("button", { name: /^Z-Image Turbo/ }).click();
   const block = page.getByRole("region", { name: "Z-Image Turbo on box" });
   await expect(block.locator(".copyhead")).toContainText("template z-image · 8 steps · 1024×1024");
+  await expect(block.getByRole("spinbutton", { name: "Edit resolution limit" })).toHaveCount(0);
   await expect(block.getByRole("spinbutton", { name: "CFG" })).toHaveCount(0);
   if (process.env.SCREENSHOTS) await block.screenshot({ path: `${process.env.SCREENSHOTS}/image-models-unbound-built-in-${page.viewportSize()!.width}.png` });
   // The model's workflow was edited so its cfg input is Fixed: the host lists CFG as unbound.

@@ -612,6 +612,8 @@ class Models {                                              // new Models(keyrin
                                                             // downloads(actor, hostId) marks a carried upload copyFrom (the source's name) and copyStopped (why)
   // Recipes live in the host's recipes.json; optional useFor: "fast" | "quality" | "both", absent reads as both.
   // recipe action { do: "change", change: { op: "useFor", useFor } } forwards to the host's PATCH and refreshes offerings.
+  // A recipe with adaptive edit sizing reports editMegapixels (1–4, default 4). A manager changes this copy's
+  // unmasked edit limit with { do: "change", change: { op: "defaults", defaults: { editMegapixels } } }.
   // Discovery caches useFor in offerings' existing found JSON; no database schema change.
   // Host management and serving
   manageHost(actor, hostId, method, path, body?)            // only models/load|unload|pin|reload, gpus/<n>, memory, scan, usage,
