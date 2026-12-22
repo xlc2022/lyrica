@@ -825,7 +825,8 @@ contracts.md).
 
 `stop({ id })` stops one of the children of the thread (in a project chat,
 one of its threads) as Pause does: the turn in progress is aborted and the
-child is idle. The threads of a project cannot stop each other.
+child is idle. A message of the user that waits there stays in the thread,
+without an answer. The threads of a project cannot stop each other.
 
 #### `ask`
 

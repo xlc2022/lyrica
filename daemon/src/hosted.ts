@@ -496,6 +496,7 @@ export class HostedThread {
   /** Selection is held only in memory, and never enters stored messages. */
   private recentWorkSource: string | undefined;
   private recentWorkIds: string[] | undefined;
+  private dropRecentWork(): void { this.recentWorkIds = this.recentWorkSource = undefined; }
 
   /** The threads whose artifacts this one may list and add versions to: itself, and its project's chat and threads. */
   private artifactThreads(view: PoolView): string[] {
@@ -552,7 +553,7 @@ export class HostedThread {
       if (this.working || this.recentWorkIds) throw new Busy("recent work needs an idle project chat");
       this.recentWorkIds = opts.recentThreadIds;
       this.recentWorkSource = opts.recentWorkSource;
-      try { return await this.post(input); } catch (err) { this.recentWorkIds = undefined; this.recentWorkSource = undefined; throw err; }
+      try { return await this.post(input); } catch (err) { this.dropRecentWork(); throw err; }
     }
     const mark = opts.routine ?? opts.wakeup ?? (opts.watching ? WATCHING_MARK : undefined);
     if (mark) return this.post({ text: `${mark}${text}` }, true, true);
@@ -680,6 +681,8 @@ export class HostedThread {
     if (index < 0) return false;
     this.queued.splice(index, 1);
     if (!this.hasHeldInput()) this.unhold();
+    // The set-up message it was picked for may be the one deleted.
+    if (!this.queued.length && !this.busy) this.dropRecentWork();
     this.emit({ type: "queue", queued: [...this.queued], deleted: true });
     return true;
   }
@@ -950,10 +953,7 @@ export class HostedThread {
         throw err;
       } finally {
         this.dispatch = undefined;
-        if (!d.superseded && prompted && !wake && next !== OPENING) {
-          this.recentWorkIds = undefined;
-          this.recentWorkSource = undefined;
-        }
+        if (!d.superseded && prompted && !wake && next !== OPENING) this.dropRecentWork();
         if (d.superseded) this.discardDispatch();
       }
     }
@@ -1296,14 +1296,15 @@ export class HostedThread {
   }
 
   /**
-   * Stop: aborts the running turn, denies waiting permission requests and
-   * drops the person's queued messages (the views give them back). Marked
-   * messages no turn took are kept in the stored thread. Only the person's
-   * Stop withdraws an open question; a parent's `threads stop`, lock and
-   * pause keep it for the person to answer.
+   * Stop: aborts the running turn and denies waiting permission requests.
+   * Marked messages no turn took are kept in the stored thread. The person's
+   * own Stop (`byPerson`) drops their queued messages, which the view they
+   * pressed it in gives back, and withdraws an open question. Any other stop
+   * (a parent's `threads stop`, lock, pause) keeps those messages in the
+   * stored thread too, and the question for the person to answer.
    */
-  async stop(withdrawQuestion = false): Promise<void> {
-    if (withdrawQuestion) {
+  async stop(byPerson = false): Promise<void> {
+    if (byPerson) {
       const view = this.o.memory.openThreadView(this.userId, this.pool);
       try { if (view.own.closeQuestion(this.threadId, "withdrawn")) this.o.threads?.questionsChanged?.(this.userId, this.pool, this.threadId); } finally { view.close(); }
     }
@@ -1314,12 +1315,15 @@ export class HostedThread {
     const retry = this.imageRetryAbort;
     retry?.abort();
     // A held request stays for the person, unless it is the person's own Stop, which also takes any unused yes.
-    this.permissionQueue.stop(withdrawQuestion);
-    if (withdrawQuestion) { this.dropAnswers(); this.clearGrant(this.threadId); }
+    this.permissionQueue.stop(byPerson);
+    if (byPerson) { this.dropAnswers(); this.clearGrant(this.threadId); }
     if (this.queued.length) {
-      this.queued = [];
-      this.emit({ type: "queue", queued: [] });
+      const waiting = this.queued.splice(0);
+      if (!byPerson) for (const { text } of waiting) this.steering.add({ text, handed: false, prompt: false, person: true });
+      // Kept ones show as each is stored (`received`), so not as sent here.
+      this.emit({ type: "queue", queued: [], ...(byPerson ? {} : { steered: true as const }) });
     }
+    this.dropRecentWork();
     this.compactAsked = undefined;
     if (!this.busy) return this.keep();
     // A session still opening has nothing to abort yet: the turn ends once it is open.
@@ -2037,13 +2041,13 @@ export class HostedThread {
   }
 }
 
+/** Turns started in this process, in any thread (`HostedThread.turn`). */
+let turnCount = 0;
+
 /** The thread is in a turn, so it can't be changed now. */
 export class Busy extends Error {}
 
 /** A message carries a mark only lyricad may put on it. */
-/** Turns started in this process, in any thread (`HostedThread.turn`). */
-let turnCount = 0;
-
 export class MarkedText extends Error {}
 
 /**
