@@ -62,7 +62,7 @@ describe("saved before discarding", () => {
     const saves = await saveBeforeRemove(localTarget(parent), ["work"], bundles);
     expect(saves).toHaveLength(1);
     expect(saves[0]!.dir).toBe(work);
-    expect(saves[0]!.bundle).toMatch(new RegExp(`^${bundles}/work-\\d{8}T\\d{6}Z\\.bundle$`));
+    expect(saves[0]!.bundle).toMatch(new RegExp(`^${bundles}/work-\\d{8}T\\d{6}Z-\\d+\\.bundle$`));
     rmSync(work, { recursive: true, force: true });
     // Starting over: a fresh clone, then what the note says.
     git(parent, "clone", "-q", origin, "again");
@@ -73,6 +73,20 @@ describe("saved before discarding", () => {
     git(again, "checkout", ref!, "--", ".");
     expect(readFileSync(join(again, "a.txt"), "utf8")).toBe("changed\n");
     expect(savedNote(saves)).toContain(saves[0]!.bundle!);
+  });
+
+  it("keep each of two deleted checkouts of the same name in a bundle of its own", async () => {
+    const parent = mkdtempSync(join(tmpdir(), "parent-"));
+    dirs.push(parent);
+    const target = localTarget(parent), bundles = join(parent, "saved");
+    for (const side of ["a", "b"]) {
+      mkdirSync(join(parent, side));
+      git(parent, "clone", "-q", repo(), `${side}/work`);
+      writeFileSync(join(parent, side, "work", "new.txt"), side);
+    }
+    const saves = await saveBeforeRemove(target, ["a", "b"], bundles);
+    expect(saves).toHaveLength(2);
+    expect(new Set(saves.map((s) => s.bundle)).size).toBe(2);
   });
 
   it("bundle nothing for a clean, pushed checkout or a folder with none", async () => {

@@ -330,6 +330,7 @@ async function runIsolatedSummary(
 				// styles (managed policy still applies); outputStyle covers built-in ones such
 				// as "Concise"; --disable-slash-commands keeps a prompt that starts with "/" literal.
 				settings: { outputStyle: "default" },
+				settingsDelivery: "initialize",
 				extraArgs: { "safe-mode": null, "disable-slash-commands": null },
 				tools: [],
 				strictMcpConfig: true,
@@ -353,6 +354,7 @@ async function runIsolatedSummary(
 		let assistantText = "";
 		let finalText = "";
 		let errorText: string | undefined;
+		let rejection: { rateLimitType?: string; resetsAt?: number } | undefined;
 		let usage: SdkUsage | undefined;
 		let firstEventLogged = false;
 
@@ -366,9 +368,13 @@ async function runIsolatedSummary(
 				for (const block of (message as any).message?.content ?? []) {
 					if (block.type === "text" && typeof block.text === "string") assistantText += block.text;
 				}
+			} else if (message.type === "rate_limit_event") {
+				if (message.rate_limit_info?.status === "rejected") rejection = message.rate_limit_info;
 			} else if (message.type === "result") {
 				usage = message.usage;
 				errorText = resultErrorText(message);
+				// The plan's limit starts the plan's wait, as on the provider path.
+				if (errorText && rejection) errorText = describeRateLimitFailure(rejection, errorText);
 				if (!errorText && message.subtype === "success") finalText = message.result || assistantText;
 			}
 		}
@@ -1685,6 +1691,8 @@ function streamClaudeAgentSdk(user: ClaudePlanUser, model: Model<any>, context: 
 				// A user's output style is persona text written for standalone Claude Code; pi owns the persona here.
 				outputStyle: "default",
 			},
+			// Over stdin: other accounts of the machine can read a command line.
+			settingsDelivery: "initialize",
 			systemPrompt: { type: "preset", preset: SYSTEM_PROMPT_PRESET, append: systemPromptText ?? undefined },
 			model: cliModel,
 			extraArgs,

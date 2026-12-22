@@ -74,7 +74,7 @@ const say = (o) => process.stdout.write(JSON.stringify({ session_id, uuid: rando
 require("node:readline").createInterface({ input: process.stdin }).on("line", (line) => {
   const m = JSON.parse(line);
   note({ stdin: line });
-  if (m.type === "control_request") { say({ type: "control_response", response: { subtype: "success", request_id: m.request_id, response: {} } }); return; }
+  if (m.type === "control_request") { say({ type: "control_response", response: { subtype: "success", request_id: m.request_id, response: m.request.settings ? { settings_applied: true } : {} } }); return; }
   if (m.type !== "user") return;
   say({ type: "system", subtype: "init", cwd: process.cwd(), tools: [], mcp_servers: [], model: "made-up", permissionMode: "bypassPermissions", slash_commands: [], apiKeySource: "none" });
   keep("user", m.message, m.uuid);

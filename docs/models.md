@@ -1922,7 +1922,7 @@ hosts that `workflowHosts` lists:
 
 | Action | What it does |
 |---|---|
-| `workflows` | Lists the workflows across those hosts. |
+| `workflows` | Lists the workflows across those hosts, and under `failed` the hosts that did not answer. |
 | `read_workflow { host, workflow }` | Gives the settings of each node (a link reads "<- node 6", a choice lists its options) and the last ten revisions. |
 | `edit_workflow { host, workflow, changes: [{ node, input, value }] }` | Sets a maximum of 50 settings that a node already has (never a link, thus no node is added or connected again). It saves through the checks of the host as a new revision with the mark `by: "lyrica"`. |
 | `restore_workflow { host, workflow, revision }` | Brings one revision back. |
@@ -2445,6 +2445,8 @@ it bundles). Claude Code runs with:
 - none of its own tools (`tools: []`)
 - `strictMcpConfig`
 - no setting sources
+- its settings on stdin (`settingsDelivery: "initialize"`), since other
+  accounts of the machine can read a command line
 - no auto memory
 - no CLAUDE.md or AGENTS.md
 - the `claude_code` system prompt preset, with the prompt of Lyrica

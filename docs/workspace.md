@@ -1366,7 +1366,7 @@ The `image` tool creates, edits and upscales through the thread's model router, 
 It names inputs by workspace path: uploads, earlier results or granted files.
 Reject, pick and clear_rejected sort the agent's attempts (below, "Rejected attempts").
 Create, edit, upscale and upscale_video take an optional `model` when the user names one: it is tried first, then the
-usual list. A name that matches nothing stops the call before anything runs, listing the models that can,
+usual list. The actions that make a clip refuse it, since the Videos list picks their model. A name that matches nothing stops the call before anything runs, listing the models that can,
 and the result says when a model was passed over. The guidance tells the
 agent to pass that on.
 Every action that makes or upscales also takes an optional `host` when the user names one ("on Mystria"): a recipe
@@ -2410,7 +2410,7 @@ come from the user's Git accounts (DESIGN.md, "Updates and self-editing").
   counts as failed). Before an `rm -r` (`removedFolders`, after any
   `cd`), each git checkout in a deleted folder, or up to two levels down,
   with uncommitted work or commits on no remote goes to a bundle in
-  `/workspace/.lyrica-saved/<name>-<time>.bundle`, outside it: the saved
+  `/workspace/.lyrica-saved/<name>-<time>-<checksum of its path>.bundle`, outside it: the saved
   work and the local branches, less what a remote has (`saveBeforeRemove`).
   Deleting the folder that holds `.lyrica-saved` itself (`rm -r
   /workspace`) saves nothing, since the bundles would go too. The

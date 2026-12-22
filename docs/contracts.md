@@ -854,6 +854,8 @@ Custom roles override built-ins by name.
   project chat), and a run can set `workers` (1 to 8) when the person asked
   for more or fewer at once. A foreground run still working after
   `limits.foregroundMs` carries on in the background.
+  `role`, `tier`, `model` and `fork` beside `tasks` or `chain` are for each step
+  that doesn't give its own; `loop`, `council` and `workflow` refuse a `model`.
   The agent picks a tier; a step's `model` is only one the person or a saved
   workflow named, resolved by `Models.find`, else `matchModel` over
   `Models.textModels(ctx)`; a name that fits no one model fails with the
@@ -1708,7 +1710,8 @@ interface ContextMeter { report(): ContextInfo | undefined; contextLines(): stri
   The codes that aren't failures (rg or grep 1, diff 1, test 1, gh pr
   checks 8) clear the result's error.
 - **Test output** (`extension/src/test-output.ts`, threads and subagents):
-  a bash result whose command runs a test suite (vitest, jest, mocha,
+  a bash result whose command runs a test suite (`runsTests`, by the program
+  that runs, never a word among its arguments: vitest, jest, mocha,
   pytest, `playwright test`, `npm test` or `npm run e2e`, `cargo test`,
   `go test`) and is longer than `TRIM_FROM` (120) lines keeps only its
   failure lines, each with the 8 lines after it, and its last 40 lines,
@@ -1797,7 +1800,8 @@ interface ContextMeter { report(): ContextInfo | undefined; contextLines(): stri
     list for that call (docs/models.md, "A model asked for by name"). The
     field's description lists the models on the thread's image lists
     (`Models.imageModels`), and a name that matches none, or a model of exactly that name that can't do
-    the action (`<model> can't <action> here: <reason>.`), fails before any call.
+    the action (`<model> can't <action> here: <reason>.`), fails before any call. Video, animate, motion,
+    edit_video and extend refuse a `model`: the Videos list picks theirs.
     Every action that makes or upscales takes an optional `host`, a host the user named:
     `Models.modelsOnHost` keeps the named models on it (or, with no model named, that host's listed models)
     and tries them first, so a recipe on several hosts runs on the one asked for; a host that matches none, a
@@ -3178,7 +3182,7 @@ sleep.events                       // started, phase, finished: IDs only, never 
   `undoSleepRun` refuses a night that began more than 90 days ago. A
   `no-key` skip is recorded once the key is back, since the pool can't be
   written without it. `Sleep.catchUp(userId, sinceFor)` runs when the key comes
-  back: each pool whose last run began before `sinceFor(pool)` (that pool's
+  back: each pool whose last run ended before `sinceFor(pool)` (that pool's
   last sleep time in the user's zone) records the missed night as a `no-key`
   skip then and sleeps now; a pool in manual mode or with no runs is left alone.
 - `PUT …/sleep/:pool/focus` (`SleepFocusChange { text }`, empty clears)
