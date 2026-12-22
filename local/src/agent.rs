@@ -453,7 +453,7 @@ pub async fn run(
     let partial = Partial::default();
     let turned = tokio::select! {
         r = std::panic::AssertUnwindSafe(steps(&turn, &store, &mut records, &tools, &events, &partial)).catch_unwind() => {
-            r.unwrap_or_else(|_| Err(anyhow!("The reply stopped on an internal error.")))
+            r.unwrap_or_else(|_| Err(anyhow!("The reply stopped on an internal error. Send the message again.")))
         }
         () = stopped(stop) => Ok(()),
     };

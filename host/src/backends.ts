@@ -602,7 +602,8 @@ export class Vllm implements Backend {
     this.write(new Map());
     // Forget them only once each server is gone, so a failure stays counted.
     for (const [, p] of old) await poll(async () => !(await fetch(`${this.base(p.port)}/v1/models`).then(() => true, () => false)), 120_000, this.o.name);
-    await poll(async () => !this.running().some((a) => running.includes(a)), 120_000, this.o.name);
+    // As in unload.
+    await poll(async () => !this.running().some((a) => running.includes(a)), 40_000, this.o.name).catch(() => {});
     // One loaded meanwhile (at start, requests don't wait for this) stays.
     for (const [id, p] of old) if (this.placed.get(id) === p) this.placed.delete(id);
   }

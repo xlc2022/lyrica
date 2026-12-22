@@ -79,7 +79,8 @@ dashboard shows (host/PAIRING.md), then **Models** picks a model per task.
   the whole drop.
 - **One window**: the app locks the `.lyrica-local` folder (`flock`)
   while it is unlocked. A second one on the same folder says "Lyrica
-  Local is already open for this folder."
+  Local is already open for this folder. Close the other window, or
+  choose another folder."
 - **Chats** append without reading the chat back: adding a record reads
   only the record headers to count them, so a long chat doesn't slow each
   message. A record a full disk, a crash or a power cut left unfinished is
