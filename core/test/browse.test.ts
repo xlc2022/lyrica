@@ -4,6 +4,7 @@ import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { PassThrough } from "node:stream";
 import { promisify } from "node:util";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { BOT_MARKERS, Browser, BROWSE_SCRIPT, BROWSE_UNAPPROVED, BROWSE_UNAPPROVED_FILE, browseFormText, browseFormWarning, renderArgv, renderedPage, type BrowserProcess } from "../src/index.ts";
@@ -321,4 +322,17 @@ describe("the browse tool's browser", () => {
     await new Promise((r) => setTimeout(r, 1000));
     expect((await b.act("3", { action: "open", url: `${site}/two` })).text).toMatch(/Cookie: (?=.*sid=abc)(?=.*visit=now)/);
   }, 60_000);
+});
+
+it("keeps a character split between two chunks of the browser's answer", async () => {
+  const stdin = new PassThrough(), stdout = new PassThrough();
+  const b = new Browser(async () => ({ stdin, stdout, kill: () => true, on: () => {} }));
+  stdin.on("data", (line: Buffer) => {
+    const answer = Buffer.from(`${JSON.stringify({ id: JSON.parse(String(line)).id, text: "日本語" })}\n`);
+    const at = answer.indexOf("日") + 1;
+    stdout.write(answer.subarray(0, at));
+    setImmediate(() => stdout.write(answer.subarray(at)));
+  });
+  setImmediate(() => stdout.write('{"ready":true}\n'));
+  expect((await b.act("1", { action: "read" })).text).toBe("日本語");
 });
