@@ -73,8 +73,10 @@ function Viewer({ path, site, viewer, left, cancel, close, error }: {
         }
         setOrigin(frame.origin);
         setPost(frame.post);
-        if (frame.post) {
-          queue.current = [];
+        const waiting = frame.post;
+        if (waiting) {
+          // This frame may have been asked for before the press: keep an answer to the form it still shows.
+          queue.current = queue.current.filter((e) => e.kind === "form" && e.id === waiting.id);
           finish.current = false;
           setEnding(false);
         }
@@ -111,7 +113,8 @@ function Viewer({ path, site, viewer, left, cancel, close, error }: {
     }
     const pending = queue.current;
     const last = pending.at(-1);
-    if (last?.kind === "move" && e.kind === "move") pending.pop();
+    // Only the latest of two moves goes, and of two answers to a form.
+    if (last && last.kind === e.kind && (e.kind === "move" || e.kind === "form")) pending.pop();
     if (pending.length >= 128) { setProblem("The connection fell behind. Reopen the browser to continue."); return; }
     pending.push(e);
   }

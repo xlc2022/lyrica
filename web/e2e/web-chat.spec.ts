@@ -1295,11 +1295,12 @@ test("the live browser scales input to the page, asks before sending a form and 
     ctx.fillText("Sign in", 580, 360);
     return c.toDataURL("image/jpeg").split(",")[1];
   });
-  let resumed = false, form = false;
+  let resumed = false, form = false, held = false;
+  let hold: Promise<void> | undefined;
   const events: { kind: string; x: number; y: number; text: string; allow?: boolean }[] = [];
   await page.route(`**${base}/events`, (route) => route.fulfill({ contentType: "text/event-stream",
     body: `event: hello\ndata: ${JSON.stringify({ type: "hello", busy: !resumed, queued: [], permissions: resumed ? [] : [p], making: [] })}\n\n` }));
-  await page.route(`**${base}/permissions/test/browser`, (route) => {
+  await page.route(`**${base}/permissions/test/browser`, async (route) => {
     const body = route.request().postDataJSON();
     if (body.action === "resume") {
       resumed = true;
@@ -1310,6 +1311,7 @@ test("the live browser scales input to the page, asks before sending a form and 
       if (ev.key === "Enter") form = true;
       if (ev.kind === "form") form = false;
     }
+    if (hold) { held = true; await hold; }
     return route.fulfill({ json: { origin, width: 1280, height: 720, image, post: form ? { method: "POST", id: 5, origin } : undefined } });
   });
   await page.reload();
@@ -1342,9 +1344,16 @@ test("the live browser scales input to the page, asks before sending a form and 
   await expect(drawer.getByText("Send this form", { exact: false })).toBeVisible();
   expect(typed()).toEqual(["hello", "你", "wor"]);
   await expect(resume).toBeDisabled();
+  // Presses made while a frame is on its way outlast that frame, which still shows the form; the last press counts.
+  let release!: () => void;
+  hold = new Promise((resolve) => { release = resolve; });
+  await expect.poll(() => held).toBe(true);
+  await drawer.getByRole("button", { name: "Don’t send" }).click();
   await drawer.getByRole("button", { name: "Send form" }).click();
+  hold = undefined;
+  release();
   await expect(resume).toBeEnabled();
-  expect(events.some((e) => e.kind === "form" && e.allow)).toBe(true);
+  expect(events.filter((e) => e.kind === "form").map((e) => e.allow)).toEqual([true]);
   await resume.click();
   await expect.poll(() => resumed).toBe(true);
   await expect(drawer).toHaveCount(0);
