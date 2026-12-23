@@ -601,7 +601,7 @@ embeddings and dictation receive neither parser.
   | Available in `extras` | Setting | Default |
   | --- | --- | --- |
   | `vision: true` | `vision?: boolean` | On for DeepSeek's tower, GLM Flash's projector and vocabulary, or Mistral 5 Nano's projector |
-  | `mtp: "built-in"` | `mtp?: boolean` | Absent lets Maya decide. True requires `parallel` 1. False disables drafting with the model's own MTP layers. Mistral 5 Nano drafts only with `parallel` 1, its default. |
+  | `mtp: "built-in"` | `mtp?: boolean` | Absent lets Maya decide. True requires `parallel` 1. False disables drafting with the model's own MTP layers. Mistral 5 Nano drafts only with `parallel` 1. Auto disables drafting on one card under 60 GiB. |
   | `dspark: true` | `dspark?: "auto"`, `"on"` or `"off"` | `auto` measures DeepSeek with and without DSpark and keeps it above a 5% gain. |
 
   The response for a DSpark model can include `calibration`. A
@@ -710,7 +710,7 @@ embeddings and dictation receive neither parser.
   at once (`model_unavailable`), rather than after the load timeout.
 - Requests a llama.cpp or vLLM chat model serves at once: `parallel` (llama.cpp) or
   `maxSeqs` (vLLM), else by the context it is served with: 1 below 200k
-  tokens, 2 from 200k, 4 from 500k (Mistral 5 Nano on Maya: 1, or MTP would be off). They share one cache of the whole
+  tokens, 2 from 200k, 4 from 500k (Mistral 5 Nano on Maya uses 1 while drafting). They share one cache of the whole
   context (llama.cpp gets `kv-unified = true`), and the model list reports
   the number as `parallel`, which the daemon never exceeds.
 - Both: `batchSize` (32 to 65536: llama.cpp's batch size, vLLM's batched
@@ -1072,16 +1072,18 @@ read the same list.
   RAM, outside the allowance). A model's sizes share
   `variantOf`, each with its `variant` label (`Q3`, `9B`). `size` is the
   bytes to download, `needs` the GPU memory it wants loaded. `state` is
-  `here` once the model and its Maya companions, where applicable, are
-  present. It is `downloading` while a repository or companion file is on
-  the way, otherwise `available`. `fits` is `gpu`, `ram` (system RAM plus
+  `here` once the model and its projector or Maya companions are present.
+  It is `downloading` while its own weights or a missing companion for
+  installed weights are on the way, otherwise `available`. A llama.cpp
+  starter missing only its projector reports that file’s size. `fits` is `gpu`, `ram` (system RAM plus
   GPU memory), `cpu` or `too_big`.
 - `POST /host/v1/text-starters/<id>/download` → `202 { downloads }`:
   downloads its files at the pinned revision from Hugging Face, those not
   here yet, with `X-Hub-Token` when sent. `404` for a starter this host
   doesn't list; `409 starter_gone` when the repository no longer has one
-  of its files. Body `{ folder? }` ("Models folders"). A partial Maya
-  install uses its existing folder. A different selection returns
+  of its files. Body `{ folder? }` ("Models folders"). Maya companions and llama.cpp
+  projectors stay in the same folder as the weights, including when
+  another variant already has a shared file queued there. A different selection returns
   `409 folder`. The GLM IQ2_M starter also fetches the shared direction
   from the pinned Maya-XS repository. Downloading the starter again skips
   recorded files with matching checksums.

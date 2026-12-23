@@ -298,6 +298,35 @@ describe("the GPU queue", () => {
     expect(llamacpp.calls).toEqual(["load first@0", "unload first", "load second@0"]);
   });
 
+  it("uses an idle GPU while another releases memory when the full context fits", async () => {
+    const { scheduler, llamacpp, gpus } = setup([24, 24]);
+    await scheduler.start([]);
+    const old = textModel("old", 19);
+    scheduler.saveSettings(old, { placement: { mode: "gpus", gpus: [0] } });
+    await scheduler.loadNow(old);
+    freesLate(llamacpp, gpus, 600);
+    await scheduler.unloadNow(old.id);
+    await scheduler.run(textModel("small", 8), "chat", async () => {});
+    expect(llamacpp.calls).toEqual(["load old@0", "unload old", "load small@1"]);
+  });
+
+  it("sizes Nano's slots and cache with the drafting mode of the selected GPUs", async () => {
+    const { scheduler } = setup([48, 96]);
+    await scheduler.start([]);
+    const nano = textModel("nano", 36, { engine: "maya", architecture: "nemochonk", builtInMtp: true, contextLength: 1_048_576 });
+    expect(scheduler.served(nano).parallel).toBe(1);
+    const placement = { mode: "gpus" as const, gpus: [0] };
+    scheduler.saveSettings(nano, { placement });
+    const auto = scheduler.served(nano);
+    expect(auto).toMatchObject({ mtp: false, parallel: 2 });
+    expect(auto.contextLength).toBeGreaterThanOrEqual(262_144);
+    expect(scheduler.settings(nano).mtp).toBeUndefined();
+    scheduler.saveSettings(nano, { placement, mtp: false });
+    expect(scheduler.served(nano)).toEqual(auto);
+    scheduler.saveSettings(nano, { placement, mtp: true });
+    expect(scheduler.served(nano)).toMatchObject({ mtp: true, parallel: 1 });
+  });
+
   it("sizes the automatic context and unloads only what it must when an unloaded model's memory comes back late", async () => {
     // 256 KB of f16 KV cache a token: 1 GB per 4096 tokens.
     const chat = textModel("chat", 4, { contextLength: 131072, kvPerToken: 2 * 64 * 8 * 128 });

@@ -82,6 +82,39 @@ describe("the embedder", () => {
     general.close();
   });
 
+  it("rechecks local-only before retrying a refused cloud batch and leaves restricted text for a local model", async () => {
+    const { models, ada, users, keyring } = await withModels();
+    const memory = new Memory(keyring, users);
+    const view = memory.openThreadView(ada.id, "general");
+    const add = async (kind: "local" | "cloud") => {
+      const server = await fakeEmbed();
+      const ep = models.addEndpoint(ada, { name: kind, kind, baseUrl: server.baseUrl });
+      const [offering] = await models.discover(ada, ep.id);
+      models.setColumnTask(ada.id, "general", "embedding", [{ offeringId: models.setCapabilities(ada, offering!.id, { embedding: true }).id }]);
+      return server;
+    };
+    const cloud = await add("cloud");
+    const message = (text: string) => {
+      const t = view.own.createThread({ interface: "cli" });
+      view.own.appendEntry(t.id, { piId: "p1", role: "user", data: { type: "message", message: { role: "user", content: text } }, text });
+      return t.id;
+    };
+    const quiet = message("keep here");
+    message("still open");
+    cloud.refuse(() => {
+      models.setLocalOnly(ada.id, "general", quiet, true);
+      cloud.refuse(undefined);
+      return true;
+    });
+    const embedder = new Embedder({ users, memory, models, hasKey: (id) => keyring.hasUserKey(id), log: () => {} });
+    await embedder.pool(ada.id, "general");
+    expect(cloud.heard.map((h) => h.input)).toEqual([["still open"]]);
+    const local = await add("local");
+    await embedder.pool(ada.id, "general");
+    expect(local.heard.map((h) => h.input)).toEqual([["keep here"]]);
+    view.close();
+  });
+
   it("marks an item the model refuses as refused, counted for Status, instead of retrying the same batch forever", async () => {
     const m = await withModels();
     const { models, ada, users, keyring } = m;

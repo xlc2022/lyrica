@@ -326,19 +326,6 @@ def maya_nemochonk_build(shards, pack):
                           cwd=MAYA, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
 
 
-def maya_nemochonk_drafting(gpus):
-    """maya.py's nemochonk_default_drafting: off on a single card under 60 GB, where checking drafts slows the replies."""
-    if len(gpus) != 1:
-        return "auto"
-    try:
-        mib = float(subprocess.check_output(
-            ["nvidia-smi", "-i", str(gpus[0]), "--query-gpu=memory.total", "--format=csv,noheader,nounits"],
-            timeout=5, stderr=subprocess.DEVNULL, text=True))
-    except (OSError, ValueError, subprocess.SubprocessError):
-        return "auto"
-    return "off" if 0 < mib / 1024 < 60 else "auto"
-
-
 def maya_nemochonk_config(spec, pack):
     """Maya's run config for Mistral 5 Nano, as write_config_nemochonk writes it on CUDA. The engine drafts only for one
     request at a time (--parallel 1)."""
@@ -346,7 +333,7 @@ def maya_nemochonk_config(spec, pack):
     args = ["--backend", "cuda", "--model", spec["model"], "--max-context", str(spec["maxModelLen"]), "--kv", "auto"]
     if len(spec["gpus"]) > 1:
         args += ["--gpus", ",".join(str(i) for i in range(len(spec["gpus"])))]
-    args += ["--drafting", ("on" if spec["mtp"] else "off") if "mtp" in spec else maya_nemochonk_drafting(spec["gpus"])]
+    args += ["--drafting", ("on" if spec["mtp"] else "off") if "mtp" in spec else "auto"]
     if spec.get("vision"):
         args += ["--mmproj", os.path.join(os.path.dirname(os.path.dirname(spec["model"])), "vision",
                                           "mmproj-NemoChonk-Nano-95B-A7B-Preview-BF16.gguf")]

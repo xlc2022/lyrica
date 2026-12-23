@@ -1487,8 +1487,10 @@ gone stale, moves it to the next model in the list too. An item
 deleted or rewritten while the model worked gets no vector (each row carries
 the index text it was read with), and the next pass embeds its new text. An item
 with no spoken words (a tool result) is marked skipped without a call, and
-so is one the model refuses (after the batch is retried one item at a
-time), so one bad item doesn't hold up the pool. The cloud boundary holds
+so is one the model refuses individually. After a batch refusal the
+embedder retries individual items, up to four at once. After endpoint
+selection and before each cloud request or retry, it rechecks the text
+and eligibility. Changed or newly restricted items stay pending. The cloud boundary holds
 in the background as in a turn: when the general pool's model is on a cloud
 endpoint (`indexModel(…).local` is false), the entries of the
 user's local-only threads (`models.localOnlyThreads`), the lines citing

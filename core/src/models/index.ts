@@ -2435,9 +2435,10 @@ export class Models {
    * embedding is bookkeeping, not a call the agent made. `only`: that offering and no other, with no fallback (the
    * embedder's, whose index holds one model's vectors and whose batch may hold a local-only thread's words).
    */
-  async embed(ctx: CallContext, texts: string[], opts: { query?: boolean; signal?: AbortSignal; timeoutMs?: number; only?: string } = {}): Promise<{ model: string; vectors: Float32Array[]; resolution: Resolution }> {
+  async embed(ctx: CallContext, texts: string[], opts: { query?: boolean; signal?: AbortSignal; timeoutMs?: number; only?: string; beforeSend?: () => void } = {}): Promise<{ model: string; vectors: Float32Array[]; resolution: Resolution }> {
     const input = opts.query ? texts.map(queryText) : texts;
     return this.callWithFallback("embedding", ctx, opts.only ? { first: [opts.only], only: true } : {}, async (r) => {
+      opts.beforeSend?.();
       const vectors = await embedAt(this.speechTarget(r), input, { ...(opts.signal ? { signal: opts.signal } : {}), ...(opts.timeoutMs ? { timeoutMs: opts.timeoutMs } : {}) });
       return { model: r.offering.modelId, vectors, resolution: r };
     });

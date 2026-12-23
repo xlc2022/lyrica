@@ -41,7 +41,15 @@ export class Downloads {
   private done = new Set<string>();
   active = 0;
   /** The paths being downloaded now (queued, downloading or verifying). */
-  inFlight = new Set<string>();
+  inFlight = new Map<string, string>();
+
+  /** A shared starter file may already be queued for another variant. Keep its weights on the same drive. */
+  destination(path: string): string | undefined {
+    if (this.inFlight.has(path)) return this.inFlight.get(path);
+    const record = this.runtime.record.get(path);
+    const folders = this.runtime.folders;
+    return record && folders.list.find((f) => f.hostPath === (record.root ?? folders.main.hostPath))?.name;
+  }
 
   constructor(o: { url: string; runtime: Runtime; log: Logger; updates?: Updates }) {
     this.url = o.url;
@@ -132,10 +140,11 @@ export class Downloads {
       throw e;
     });
     this.runtime.record = new Map((files as RecordEntry[]).map((r) => [r.path, r]));
-    const going = (downloads as { state: string; path: string }[]).filter((d) => ["queued", "downloading", "verifying"].includes(d.state));
+    const paths = downloads as { state: string; path: string; folder?: string }[];
+    const going = paths.filter((d) => ["queued", "downloading", "verifying"].includes(d.state));
     // An upload waiting for its next piece may wait for days: it holds its path, but isn't watched.
     this.active = going.length;
-    this.inFlight = new Set([...going, ...(downloads as { state: string; path: string }[]).filter((d) => d.state === "uploading")].map((d) => d.path));
+    this.inFlight = new Map([...going, ...paths.filter((d) => d.state === "uploading")].map((d) => [d.path, d.folder ?? this.runtime.folders.main.name]));
     const finished = (downloads as { id: string; state: string }[]).filter((d) => d.state === "done" && !this.done.has(d.id));
     if (finished.length) {
       for (const d of finished) this.done.add(d.id);

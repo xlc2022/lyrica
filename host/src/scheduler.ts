@@ -336,7 +336,14 @@ export class Scheduler {
     // Settings saved while it is loaded take effect only on the next load.
     const l = this.loaded.get(model.id);
     if (l) return l.settings;
-    const s = this.settings(model);
+    let s = this.settings(model);
+    // Maya's nemochonk_default_drafting turns drafting off on a single CUDA card under 60 GiB.
+    // Resolve it before sizing the per-slot caches, and pass that same decision to the supervisor.
+    if (model.engine === "maya" && model.architecture === "nemochonk" && s.mtp === undefined) {
+      const [placement] = options(model, s, this.gpusFor(serverOf(model)), (i) => this.gpuSettings(i));
+      const card = placement?.gpus.length === 1 ? this.gpus.find((g) => g.index === placement.gpus[0]) : undefined;
+      if (card && card.total > 0 && card.total < 60 * GIB) s = { ...s, mtp: false };
+    }
     if (s.contextLength !== undefined || model.kind !== "chat" || this.onCpu(model)) return s;
     const contextLength = autoContext(model, s, this.othersView(model), (i) => this.gpuSettings(i), this.ramFor(model), this.overheads.get(model.id));
     // Maya allocates a full cache per slot. Use the parallelism we sized for even above the 500K threshold.
@@ -718,14 +725,15 @@ export class Scheduler {
           // left, unload another model too, or wait for a busy one.
           const releasing = this.stillReleasing();
           const coming = releasing.length ? [...new Set(this.optionsFor(job).flatMap((o) => o.gpus))].filter((g) => releasing.includes(g)) : [];
-          if (coming.length) {
+          // Let an idle card take the job if that costs no eviction, spill or context.
+          const plan = this.plan(job, coming.length ? new Set([...held, ...coming]) : held);
+          if (coming.length && (!("option" in plan) || plan.evict.length || plan.option.ram || this.waitForContext(job.model, coming))) {
             if (job.rounds) this.backend(job.model).forget?.(job.model);
             job.waitingOn = coming;
             this.tell(job, { state: "loading" });
             this.pumpSoon();
             continue;
           }
-          const plan = this.plan(job, held);
           // A placement measured but not loaded leaves the preset.
           if (job.rounds && !("option" in plan)) this.backend(job.model).forget?.(job.model);
           if (plan instanceof HostError) {
@@ -795,6 +803,16 @@ export class Scheduler {
     } finally {
       this.pumping = false;
     }
+  }
+
+  /** Would the automatic window grow if we waited for these cards to finish unloading? */
+  private waitForContext(model: TextModel, coming: number[]): boolean {
+    const s = this.settings(model);
+    if (model.kind !== "chat" || s.contextLength !== undefined) return false;
+    const now = this.contextFor(model);
+    if (now === maxContextOf(model, s)) return false;
+    const after = this.othersView(model).map((g) => coming.includes(g.index) ? { ...g, used: 0 } : g);
+    return now < autoContext(model, s, after, (i) => this.gpuSettings(i), this.ramFor(model), this.overheads.get(model.id));
   }
 
   /**

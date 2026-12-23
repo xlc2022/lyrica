@@ -409,6 +409,8 @@ export function checkTemplate(t: Pick<Template, "workflow" | "does" | "loaders" 
   const baseClasses = new Set<string>();
   if (base) {
     for (const b of blanksIn(base.workflow)) allowed.add(b);
+    // Older Qwen copies still size the input in TextEncodeQwenImage21 (templates.ts, fill).
+    if (base.name === "qwen-image-2.1") allowed.add("$resolution");
     for (const n of Object.values(base.workflow)) baseClasses.add(n.class_type);
     for (const n of Object.values(base.continuation?.workflow ?? {})) baseClasses.add(n.class_type);
   }
