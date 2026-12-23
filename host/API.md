@@ -1077,8 +1077,9 @@ read the same list.
 - `GET /host/v1/text-starters` → `{ starters }`: those the host's servers
   run, on a GPU or the CPU (dictation only on the one server that does it
   here), each `{ id, model, name, variantOf?, variant?, kind, server,
-  engine?, vision, repo, size, needs, state, fits }`. A starter with
-  `engine` `maya` is listed only where Maya
+  engine?, vision, repo, size, needs, state, fits }`. One whose server's AMD image can't
+  read it (Muse Glimmer 1.5 on vLLM) is listed only on a host with NVIDIA
+  GPUs. A starter with `engine` `maya` is listed only where Maya
   runs, across the GPUs that allow llama.cpp, or `ram` when it fits in them and
   the machine's memory together (Maya keeps what they don't hold in its own
   RAM, outside the allowance). A model's sizes share

@@ -129,6 +129,7 @@ export interface TextStarterFile {
   kind: (typeof TEXT_KINDS)[number];
   server: (typeof TEXT_SERVERS)[number];
   engine?: "maya";
+  vendor?: "nvidia";
   vision?: true;
   needsGiB: number;
   /** Its publisher's sampling, for what a request leaves out. */
@@ -174,6 +175,7 @@ export function loadTextStarterFiles(dir: string, companions: Companion[], order
       kind: [true, oneOf(TEXT_KINDS), TEXT_KINDS.join(", ")],
       server: [true, oneOf(TEXT_SERVERS), TEXT_SERVERS.join(", ")],
       engine: [false, oneOf(["maya"]), "maya"],
+      vendor: [false, oneOf(["nvidia"]), "nvidia"],
       vision: [false, (v) => v === true, "true, for a model that sees images though no projector file says so"],
       needsGiB: [true, positive, "the GPU memory it wants loaded, in GiB"],
       sampling: [false, (v) => typeof v === "object" && v !== null, "an object of sampling settings"],

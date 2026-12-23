@@ -5,9 +5,10 @@
   "variant": "NVFP4",
   "kind": "chat",
   "server": "vllm",
+  "vendor": "nvidia",
   "vision": true,
   "needsGiB": 21,
-  "notes": "Meta's NVFP4 quant of Muse Glimmer 1.5 (Apache 2.0), which Meta's guide gives for vLLM. On vLLM's muse-glimmer-15 image, which the host pins: no vLLM release reads Muse Glimmer 1.5 yet. NVFP4 is native on NVIDIA Blackwell; older cards run its weights at 4 bits. Its drafter is the companion muse-glimmer-1.5-nvfp4-assistant. Needs: 18 GiB of files, the cache and working memory, as vLLM's recipe asks 21 GB. generation_config.json has Meta's sampling. ",
+  "notes": "Meta's NVFP4 quant of Muse Glimmer 1.5 (Apache 2.0), which Meta's guide gives for vLLM. On vLLM's muse-glimmer-15 image, which the host pins: no vLLM release reads Muse Glimmer 1.5 yet, and AMD's image (vLLM 0.32) doesn't, so AMD hosts don't list it. NVFP4 is native on NVIDIA Blackwell; older cards run its weights at 4 bits. Its drafter is the companion muse-glimmer-1.5-nvfp4-assistant. Needs: 18 GiB of files, the cache and working memory, as vLLM's recipe asks 21 GB. generation_config.json has Meta's sampling. ",
   "repo": "meta-models/Muse-Glimmer-1.5-30B-NVFP4",
   "revision": "10be8b0abc62ea899ac715f7d9ad29517b203604",
   "files": [

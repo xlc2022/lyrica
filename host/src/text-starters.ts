@@ -25,6 +25,8 @@ export interface TextStarter {
   vision: boolean;
   /** Served by Maya in llama.cpp's place: listed only on a host with it (install.sh --maya), and fits across its GPUs. */
   engine?: Engine;
+  /** Listed only on a host with this maker's GPUs: the image its server runs from differs by maker. */
+  vendor?: "nvidia";
   repo: string;
   revision: string;
   /** Its own files' paths in the repository. */
@@ -55,6 +57,7 @@ export function textStarters(dir: string, order?: string): TextStarter[] {
   return loadTextStarterFiles(dir, COMPANIONS, order).map((s) => ({
     id: s.id, name: s.name, ...(s.variantOf ? { variantOf: s.variantOf, variant: s.variant } : {}), kind: s.kind, server: s.server,
     ...(s.engine ? { engine: s.engine } : {}),
+    ...(s.vendor ? { vendor: s.vendor } : {}),
     vision: s.vision ?? (s.files.some((f) => f.path.includes("mmproj")) || s.companions.some((c) => c.files.some((f) => f.use === "vision"))),
     model: `lyrica/huggingface/${s.repo}${s.server === "llamacpp" || s.server === "whispercpp" ? `/${s.files[0]!.path}` : ""}`,
     repo: s.repo, revision: s.revision, files: s.files.map((f) => f.path),
@@ -86,7 +89,7 @@ export interface StarterHost {
   dictation: "vllm" | "whispercpp";
   /** Maya, where install.sh added it. */
   engines?: string[];
-  gpus: { vram: { total: number }; settings: { servers: string[]; keepFree: number; excluded: boolean } }[];
+  gpus: { vendor?: string; vram: { total: number }; settings: { servers: string[]; keepFree: number; excluded: boolean } }[];
   systemRam?: { allowance: number } | null;
   machine?: { memory: number } | null;
 }
@@ -125,6 +128,7 @@ export function listStarters(host: StarterHost, models: Pick<TextModel, "id" | "
   const ram = host.systemRam?.allowance ?? 0;
   const serves = (s: TextStarter) => (s.kind !== "transcribe" || s.server === host.dictation)
     && (!s.engine || (host.engines ?? []).includes(s.engine))
+    && (!s.vendor || host.gpus.some((g) => g.vendor === s.vendor))
     && (s.server === "whispercpp" || host.servers.includes(s.server) || host.cpuServers.includes(s.server));
   return TEXT_STARTERS.filter(serves).map((s) => {
     const prefix = `lyrica/huggingface/${s.repo}/`;
