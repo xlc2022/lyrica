@@ -1615,7 +1615,9 @@ local/cloud chip and preset, then each model host's state as a dot and word.
   keyboard. A word that the keyboard or an input method is still making
   is sent once, when it is finished or a button is pressed. **Close** hides the drawer and stops polling. **Resume** drains
   queued input before returning the tab. The caller sees the site origin
-  above the page and confirms document submissions in the drawer.
+  above the page and confirms document submissions in the drawer. The
+  answer goes with the next request, and only to the form it was pressed
+  for; until it goes, a second press replaces the first.
 - Permission requests appear inline with Allow and Deny and the time left.
   Answers use the existing permission route with `{ allow }`, including for subagents.
   The `models` tool's proposal is worded as its question ("Serve
