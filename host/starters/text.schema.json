@@ -25,7 +25,7 @@
     "repo": { "type": "string", "pattern": "^[\\w.-]{1,96}/[\\w.-]{1,96}$", "description": "The Hugging Face repository, owner/name." },
     "revision": { "type": "string", "pattern": "^[0-9a-f]{40}$", "description": "The commit to download." },
     "files": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/file" }, "description": "Its files; the first is the model for llamacpp and whispercpp." },
-    "companions": { "type": "array", "minItems": 1, "items": { "type": "string" }, "description": "Names of files in companions/ whose files it also downloads (Maya starters only)." }
+    "companions": { "type": "array", "minItems": 1, "items": { "type": "string" }, "description": "Names of files in companions/ whose files it also downloads (Maya and vLLM starters only)." }
   },
   "$defs": {
     "sampling": {

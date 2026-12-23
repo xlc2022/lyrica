@@ -52,9 +52,9 @@ export interface ModelSettings {
   vision?: boolean;
   /** llama.cpp: a projector picked by hand, relative to the models folder, instead of the one its name matches. */
   mmproj?: string;
-  /** llama.cpp: false turns off drafting with MTP. On when the model has an MTP file or its own MTP layers. */
+  /** False turns off drafting, with MTP (llama.cpp) or a DFlash draft (vLLM too). On when the model has a draft or its own MTP layers. */
   mtp?: boolean;
-  /** llama.cpp: tokens MTP drafts ahead, 1 to 6; 2 unless set. */
+  /** llama.cpp: tokens drafted ahead: with MTP 1 to 6, 2 unless set; with a DFlash draft up to its block, all of it unless set. */
   draftMax?: number;
   /**
    * llama.cpp: LoRA adapters loaded with the model, in order (their ids in a request), each relative to the models
@@ -63,7 +63,9 @@ export interface ModelSettings {
   loras?: { file: string; strength: number }[];
 }
 
-/** Whether a model runs with its projector and with MTP, under its settings. */
+/** The most tokens MTP drafts ahead. */
+export const MTP_TOKENS = 6;
+/** Whether a model runs with its projector and with its draft (MTP or DFlash), under its settings. */
 export const hasVision = (model: TextModel) => model.engine === "maya" ? !!model.mayaParts?.vision : !!model.mmproj;
 export const hasMayaMtp = (model: TextModel) => model.engine === "maya" && model.architecture !== "deepseek41" && !!model.builtInMtp;
 export const usesVision = (model: TextModel, s: ModelSettings) => hasVision(model) && s.vision !== false;
@@ -236,12 +238,16 @@ export function autoContext(model: TextModel, s: ModelSettings, gpus: Gpu[], set
 }
 
 /**
- * vLLM's batch for a model with a sliding-window cache: its setting, else 512,
- * which keeps Voxtral's cache to about 2.3 GiB (2,048, vLLM's default on a
- * 24 GB card, takes 5.7 GiB). Null for other models: the server's default.
+ * vLLM's batch for a model with a sliding-window cache, which holds two
+ * batches besides the window: its setting, else 512 for dictation, which keeps
+ * Voxtral's cache to about 2.3 GiB (2,048, vLLM's default on a 24 GB card,
+ * takes 5.7 GiB), and 2,048 for a chat model (Muse), whose windows take about
+ * 0.6 GiB with it. Null for other models: the server's default.
  */
 export const WINDOW_BATCH = 512;
-export const batchOf = (model: TextModel, s: ModelSettings): number | null => s.batchSize ?? (model.kvWindows ? WINDOW_BATCH : null);
+const CHAT_WINDOW_BATCH = 2048;
+export const batchOf = (model: TextModel, s: ModelSettings): number | null =>
+  s.batchSize ?? (model.kvWindows || (model.draftWindow && usesMtp(model, s)) ? (model.kind === "chat" ? CHAT_WINDOW_BATCH : WINDOW_BATCH) : null);
 
 /** The selected context or the engine's default, capped at the model's maximum. */
 export function contextOf(model: TextModel, s: ModelSettings): number {
@@ -285,12 +291,13 @@ export function sizes(model: TextModel, s: ModelSettings): { weights: number; kv
   // llama.cpp keeps a per-layer embedding table off the GPUs unless told otherwise (layerTable "gpu", counted by option()).
   const table = model.server === "llamacpp" ? model.layerTable ?? 0 : 0;
   const weights = Math.round((model.size - table + extras) * 1.05) + (model.buffers ?? 0);
-  if (model.kvWindows && model.server === "vllm") {
-    // vLLM keeps each window plus the tokens in flight: two batches, with async scheduling.
-    const flight = 2 * batchOf(model, s)!;
-    return { weights, kv: Math.round(model.kvWindows.reduce((sum, w) => sum + w.elements * bytes * Math.min(w.window - 1 + flight, context), 0)) };
-  }
-  return { weights, kv: Math.round(perToken * context) };
+  const windows = [...(model.kvWindows ?? []), ...(model.draftWindow && usesMtp(model, s) ? [model.draftWindow] : [])];
+  // vLLM keeps each window plus the tokens in flight: two batches, with async scheduling. llama.cpp keeps a window for
+  // each request it serves at once and one step of a prompt (ubatch-size, 2048 at most here).
+  const held = (window: number) => model.server === "vllm" ? window - 1 + 2 * batchOf(model, s)! : window * (concurrentOf(model, s) ?? 1) + 2048;
+  const sliding = windows.reduce((sum, w) => sum + w.elements * bytes * Math.min(held(w.window), context), 0);
+  // A dictation model's windows are all its cache.
+  return { weights, kv: Math.round(sliding + (model.kvWindows && model.kind === "transcribe" ? 0 : perToken * context)) };
 }
 
 /** One way to run a model: its GPUs, and what it takes on each. */
@@ -580,6 +587,8 @@ export function validate(model: TextModel, body: Record<string, unknown>, gpus: 
     if (onCpu) return body as unknown as ModelSettings;
   }
   for (const k of server === "vllm" ? LLAMA_ONLY : VLLM_ONLY) {
+    // vLLM drafts with a DFlash draft, which can be turned off.
+    if (k === "mtp" && model.mtp) continue;
     if (body[k] !== undefined) throw invalid(`${k} is for ${server === "vllm" ? "llama.cpp" : "vLLM"} models.`);
   }
   if (model.engine === "maya") {
@@ -620,8 +629,8 @@ export function validate(model: TextModel, body: Record<string, unknown>, gpus: 
   for (const k of ["vision", "mtp"] as const) if (body[k] !== undefined && typeof body[k] !== "boolean") throw invalid(`${k} is true or false.`);
   if (body.mmproj !== undefined && (typeof body.mmproj !== "string" || model.kind !== "chat")) throw invalid("mmproj is a projector's path, for a chat model.");
   if (body.vision !== undefined && !hasVision(model)) throw invalid("This model has no vision projector.");
-  if (body.mtp !== undefined && !model.mtp && !model.builtInMtp) throw invalid("This model has no MTP file or layers.");
-  int(body.draftMax, 1, 6, "draftMax");
+  if (body.mtp !== undefined && !model.mtp && !model.builtInMtp) throw invalid("This model has no MTP or DFlash file, or MTP layers.");
+  int(body.draftMax, 1, model.draftTokens ?? MTP_TOKENS, "draftMax");
   if (body.loras !== undefined) {
     const list = body.loras;
     const ok = (x: unknown) => !!x && typeof x === "object" && typeof (x as { file?: unknown }).file === "string" && typeof (x as { strength?: unknown }).strength === "number"

@@ -69,7 +69,7 @@ export interface TextModel {
   capabilities: Capabilities;
   /** The longest context the model was trained for, if known. */
   contextLength: number | null;
-  /** KV-cache elements per token (keys and values, every layer that holds a cache), to size the cache; null if unknown. */
+  /** KV-cache elements per token (keys and values, every layer whose cache grows with the context), to size the cache; null if unknown. */
   kvPerToken: number | null;
   /** A GGUF model's `general.architecture`: a LoRA adapter applies only to a model of its own. */
   architecture?: string;
@@ -84,8 +84,12 @@ export interface TextModel {
   loraBytes?: number;
   /** A vision projector next to a GGUF model, or the one picked in its settings, relative like `id`. */
   mmproj: string | null;
-  /** A GGUF model's MTP draft file (`mtp-…`, beside it or in an `MTP` folder), relative like `id`. */
+  /** The model's draft, relative like `id`: a GGUF's MTP or DFlash file (`mtp-…` or `dflash-…`), or a safetensors model's DFlash folder. */
   mtp?: string | null;
+  /** The draft is a DFlash one: the most tokens it drafts at once, its block less the token it starts from. */
+  draftTokens?: number;
+  /** vLLM: the sliding-window cache a DFlash draft adds while it's used, as `kvWindows`. */
+  draftWindow?: { elements: number; window: number };
   /** The GGUF carries its own MTP layers, so llama.cpp can draft with no second file. */
   builtInMtp?: boolean;
   /**
@@ -105,15 +109,17 @@ export interface TextModel {
    */
   layerTable?: number;
   inputBytes?: number;
-  /** The sizes of the projector and the MTP file, counted when they're used. */
+  /** The sizes of the projector and the draft, counted when they're used. */
   mmprojSize?: number;
   mtpSize?: number;
   /**
-   * vLLM: a cache that holds only a sliding window, per group of layers: its
+   * A cache that holds only a sliding window, per group of layers: its
    * elements per token (every layer, as vLLM pads the groups to one size) and
-   * its window in tokens. vLLM keeps the window plus the tokens in flight, so
-   * the cache stops growing with the context. Voxtral Realtime's decoder and
-   * its audio encoder; when set, it sizes the cache instead of `kvPerToken`.
+   * its window in tokens. The server keeps the window plus the tokens in
+   * flight, so the cache stops growing with the context. A chat model's (Muse)
+   * is beside the layers `kvPerToken` counts. A dictation model's (Voxtral
+   * Realtime's decoder and its audio encoder) is all its cache, in place of
+   * `kvPerToken`.
    */
   kvWindows?: { elements: number; window: number }[];
   /** Bytes its server needs on the GPUs besides the weights and the cache, where known: Voxtral's audio encoder. */
@@ -168,14 +174,17 @@ const SHARD = /-(\d{5})-of-(\d{5})\.gguf$/;
 
 /**
  * A GGUF that only helps another model, never a model of its own: a vision
- * projector (`mmproj` in its name), or an MTP draft (`mtp-…`, or anything in
- * an `MTP` folder). `path` is relative, with `/`.
+ * projector (`mmproj` in its name), or a draft (`mtp-…` or `dflash-…`, or
+ * anything in an `MTP` or `DFlash` folder). `path` is relative, with `/`.
  */
 export function isCompanion(path: string): boolean {
   const parts = path.split("/");
   const name = parts[parts.length - 1]!.toLowerCase();
-  return name === "glm-5.3-flash-vocab.gguf" || name.includes("mmproj") || /^mtp[-_.]/.test(name) || parts.slice(0, -1).some((p) => p.toLowerCase() === "mtp");
+  return name === "glm-5.3-flash-vocab.gguf" || name.includes("mmproj") || DRAFT_FILE.test(name) || parts.slice(0, -1).some((p) => DRAFT_FOLDER.test(p));
 }
+
+const DRAFT_FILE = /^(mtp|dflash)[-_.]/i;
+const DRAFT_FOLDER = /^(mtp|dflash)$/i;
 
 const ggufs = (dir: string): string[] => {
   try {
@@ -188,7 +197,8 @@ const ggufs = (dir: string): string[] => {
 /**
  * A model's companions, found beside it or, for a model in a quant's folder,
  * in its repository's folder one or two levels up: the vision projector
- * (F16 or BF16 first), and the MTP draft whose name is closest to the model's.
+ * (Meta's INT4 one for its INT4 weights, else F16 or BF16 first), and the MTP
+ * or DFlash draft whose name is closest to the model's.
  */
 function companions(root: string, path: string): { mmproj: string | null; mtp: string | null } {
   const stem = basename(path).toLowerCase().replace(SHARD, "").replace(/\.gguf$/, "");
@@ -197,12 +207,14 @@ function companions(root: string, path: string): { mmproj: string | null; mtp: s
   for (let dir = dirname(path), up = 0; up <= 2 && !relative(root, dir).startsWith(".."); dir = dirname(dir), up++) {
     const here = ggufs(dir);
     const proj = here.filter((e) => e.toLowerCase().includes("mmproj"));
-    const best = proj.find((e) => /bf16|f16/i.test(e)) ?? proj[0];
+    const best = (/int4/.test(stem) ? proj.find((e) => /int4/i.test(e)) : undefined) ?? proj.find((e) => /bf16|f16/i.test(e)) ?? proj[0];
     if (!mmproj && best) mmproj = rel(join(dir, best));
-    const drafts = [...here.filter((e) => /^mtp[-_.]/i.test(e)).map((e) => join(dir, e)),
-      ...readdirSafe(dir).filter((e) => e.toLowerCase() === "mtp").flatMap((d) => ggufs(join(dir, d)).map((e) => join(dir, d, e)))];
+    const drafts = [...here.filter((e) => DRAFT_FILE.test(e)).map((e) => join(dir, e)),
+      ...readdirSafe(dir).filter((e) => DRAFT_FOLDER.test(e)).flatMap((d) => ggufs(join(dir, d)).map((e) => join(dir, d, e)))]
+      // One llama.cpp can't draft with (its header isn't a `dflash` one) would fail the model's load.
+      .filter((p) => !/dflash/i.test(relative(dir, p)) || ggufDraftTokens(p) !== undefined);
     if (!mtp && drafts.length) {
-      const score = (p: string) => common(basename(p).toLowerCase().replace(/^mtp[-_.]/, "").replace(/\.gguf$/, ""), stem);
+      const score = (p: string) => common(basename(p).toLowerCase().replace(DRAFT_FILE, "").replace(/\.gguf$/, ""), stem);
       mtp = rel(drafts.sort((a, b) => score(b) - score(a))[0]!);
     }
     if (dir === root) break;
@@ -254,13 +266,13 @@ const EFFORTS = ["minimal", "low", "medium", "high", "max", "xhigh"];
  * GLM-5.3 takes low and high, and anything else is its default, max, so medium is high and high is max. A template
  * naming fewer than two (gpt-oss names only its default) takes the levels as they are.
  */
-/** The quoted words on a template's lines that read `reasoning_effort`, or a variable set from it (Mistral 5 Flash's `effort`). */
+/** The quoted words on a template's lines that read `reasoning_effort`, a variable set from it (Mistral 5 Flash's `effort`) or the map it is looked up in (Muse's). */
 function effortWords(template: string): Set<string> {
   const words = new Set<string>();
   const lines = template.split("\n");
   const names = new Set(["reasoning_effort"]);
   for (const line of lines) {
-    const name = /\bset (\w+) = reasoning_effort\b/.exec(line)?.[1];
+    const name = /\bset (\w+) = reasoning_effort\b/.exec(line)?.[1] ?? /\breasoning_effort in (\w+)/.exec(line)?.[1];
     if (name) names.add(name);
   }
   for (const line of lines.filter((l) => l.match(/\w+/g)?.some((w) => names.has(w)))) {
@@ -301,6 +313,7 @@ export function familyParsers(family: string, name = ""): { toolCallParser?: str
   // Llama 3's config says only "llama", like Llama 2's: the name tells them apart.
   if (f.startsWith("llama") && /llama[\s._-]*3/i.test(`${family} ${name}`)) return { toolCallParser: "llama3_json" };
   if (f.startsWith("mistral") || f.startsWith("mixtral")) return { toolCallParser: "mistral" };
+  if (f.startsWith("museglimmer")) return { toolCallParser: "muse_glimmer", reasoningParser: "muse_glimmer" };
   if (f.startsWith("deepseek")) return { toolCallParser: "deepseek_v3", ...(/r1/i.test(`${family} ${name}`) ? { reasoningParser: "deepseek_r1" } : {}) };
   return {};
 }
@@ -358,6 +371,8 @@ function ggufModel(root: string, path: string, siblings: string[], adapters?: Ad
   }
   const layers = Number(meta[`${arch}.block_count`]);
   const { mmproj, mtp } = plain ? { mmproj: null, mtp: null } : companions(root, path);
+  const draftTokens = mtp ? ggufDraftTokens(join(root, mtp)) : undefined;
+  const window = plain ? undefined : ggufWindow(meta, arch);
   // Maya's Mistral 5 Nano files keep Mistral's own name for the MTP block's layers.
   const builtInMtp = Number(meta[`${arch}.nextn_predict_layers`] ?? meta[`${arch}.params.mtp.n_layers`] ?? 0) > 0;
   const mayaQuant = meta["maya.recipe"] !== undefined || (arch === "nemochonk" && meta["general.quantized_by"] === "Maya");
@@ -406,6 +421,8 @@ function ggufModel(root: string, path: string, siblings: string[], adapters?: Ad
     ...(builtInMtp ? { builtInMtp } : {}),
     ...(mmproj ? { mmprojSize: statSync(join(root, mmproj)).size } : {}),
     ...(mtp ? { mtpSize: statSync(join(root, mtp)).size } : {}),
+    ...(draftTokens ? { draftTokens } : {}),
+    ...(window ? { kvWindows: [window] } : {}),
     ...(recommended ? { sampling: recommended } : {}),
     ...(starterSampling ? { starterSampling } : {}),
     ...(Number.isInteger(layers) && layers > 0 ? { layers, ...expertsOf(shards, layers) } : {}),
@@ -439,16 +456,42 @@ function expertsOf(shards: string[], layers: number): { expertLayers?: number[];
   };
 }
 
+/** The most a DFlash draft file drafts at once (llama.cpp's `dflash` architecture): its block less the token it starts from. Undefined for any other file. */
+function ggufDraftTokens(path: string): number | undefined {
+  let meta: Record<string, GgufValue>;
+  try {
+    meta = readGguf(path);
+  } catch {
+    return undefined;
+  }
+  const block = Number(meta["dflash.block_size"]);
+  return meta["general.architecture"] === "dflash" && Number.isInteger(block) && block > 1 ? block - 1 : undefined;
+}
+
+/** Architectures whose sliding-window layers the host sizes apart, as llama.cpp keeps them (llama-kv-cache-iswa.cpp). Others count every layer in full. */
+const SLIDING = ["muse-glimmer", "muse-spark"];
+/** How many of the GGUF's layers attend only to a sliding window. */
+function slidingLayers(meta: Record<string, GgufValue>, arch: string): number {
+  const pattern = meta[`${arch}.attention.sliding_window_pattern`];
+  return SLIDING.includes(arch) && Array.isArray(pattern) && Number(meta[`${arch}.attention.sliding_window`]) > 0 ? pattern.filter((p) => p === true).length : 0;
+}
+/** The cache of those layers, which stops growing at their window. */
+function ggufWindow(meta: Record<string, GgufValue>, arch: string): { elements: number; window: number } | undefined {
+  const elements = kvElements(slidingLayers(meta, arch), Number(meta[`${arch}.embedding_length`]), Number(meta[`${arch}.attention.head_count`]), kvHeadsOf(meta, arch),
+    meta[`${arch}.attention.key_length`] === undefined ? undefined : Number(meta[`${arch}.attention.key_length`]));
+  return elements === null ? undefined : { elements, window: Number(meta[`${arch}.attention.sliding_window`]) };
+}
+
 /**
- * The GGUF's layers that hold a KV cache: all of them, less the linear
- * attention layers of a hybrid (Qwen3.5 and later: one attention layer in
- * every `full_attention_interval`).
+ * The GGUF's layers whose KV cache grows with the context: all of them, less
+ * the linear attention layers of a hybrid (Qwen3.5 and later: one attention
+ * layer in every `full_attention_interval`) and Muse's sliding-window layers.
  */
 function ggufKvLayers(meta: Record<string, GgufValue>, arch: string): number {
   const heads = meta[`${arch}.attention.head_count_kv`];
   // One count per layer (Mistral 5 Flash): 0 where the layer keeps no cache.
   if (Array.isArray(heads)) return heads.filter((h) => Number(h) > 0).length;
-  const layers = Number(meta[`${arch}.block_count`]);
+  const layers = Number(meta[`${arch}.block_count`]) - slidingLayers(meta, arch);
   const interval = Number(meta[`${arch}.full_attention_interval`]);
   return Number.isInteger(interval) && interval > 1 ? Math.floor(layers / interval) : layers;
 }
@@ -516,7 +559,11 @@ function vllmModel(root: string, dir: string, files: string[]): TextModel | null
   const template = files.includes("chat_template.jinja") ? readFileSync(join(dir, "chat_template.jinja"), "utf8") : typeof tokenizer?.chat_template === "string" ? tokenizer.chat_template : null;
   const embedding = files.includes("modules.json");
   if (config.architectures.some((a: unknown) => TRANSCRIBE.includes(a as string))) return transcribeModel(root, dir, config, size);
+  // A DFlash draft only helps another model (pairDrafts).
+  if (config.architectures.some((a: unknown) => DFLASH.test(String(a)))) return null;
   const text = config.text_config ?? config;
+  const sliding = String(text.model_type).startsWith("muse_glimmer") ? layersOf(text, "sliding_attention") : 0;
+  const kv = (layers: number) => kvElements(layers, text.hidden_size, text.num_attention_heads, text.num_key_value_heads ?? text.num_attention_heads, text.head_dim);
   const parsers = familyParsers(text.model_type ?? config.model_type ?? config.architectures[0] ?? "", basename(dir));
   // Qwen3-Coder and Qwen3.5 on write a call as `<function=name>` tags, not the JSON that Qwen3 and hermes do.
   if (parsers.toolCallParser === "hermes" && template?.includes("<function=")) parsers.toolCallParser = "qwen3_coder";
@@ -533,11 +580,51 @@ function vllmModel(root: string, dir: string, files: string[]): TextModel | null
     identity: { basename: basename(dir), sizeLabel: null, finetune: null, baseModels: [] },
     capabilities: { ...caps, tools: caps.tools && !!parsers.toolCallParser, vision: !!config.vision_config && !embedding, embedding },
     contextLength: typeof text.max_position_embeddings === "number" ? text.max_position_embeddings : null,
-    kvPerToken: kvElements(configKvLayers(text), text.hidden_size, text.num_attention_heads, text.num_key_value_heads ?? text.num_attention_heads, text.head_dim),
+    kvPerToken: kv(configKvLayers(text) - sliding),
+    ...(sliding ? { kvWindows: [{ elements: kv(sliding)!, window: text.sliding_window }] } : {}),
     mmproj: null,
     ...(recommended ? { sampling: recommended } : {}),
     remoteCode: !!config.auto_map,
   };
+}
+
+/** vLLM's names for a DFlash draft's architecture (DFlashDraftModel, DFlash2DraftModel). */
+const DFLASH = /^DFlash\d*DraftModel$/;
+const layersOf = (text: any, type: string): number => (Array.isArray(text.layer_types) ? text.layer_types.filter((t: unknown) => t === type).length : 0);
+
+/** A DFlash draft folder for a vLLM model, as Meta publishes one: `<model>-assistant`. */
+interface DraftFolder { id: string; for: string; size: number; tokens: number; config: any }
+function draftFolder(root: string, dir: string, files: string[]): DraftFolder | null {
+  const config = readJson(join(dir, "config.json"));
+  const block = config?.dflash_config?.block_size;
+  if (!Array.isArray(config?.architectures) || !config.architectures.some((a: unknown) => DFLASH.test(String(a))) || !Number.isInteger(block) || block < 2) return null;
+  const weights = files.filter((f) => f.endsWith(".safetensors"));
+  return {
+    id: relative(root, dir).split("\\").join("/"), for: basename(dir).toLowerCase().replace(/-assistant$/, ""),
+    size: weights.reduce((n, f) => n + statSync(join(dir, f)).size, 0), tokens: block - 1, config,
+  };
+}
+
+/**
+ * Gives each vLLM model its DFlash draft: the one whose name, less
+ * `-assistant`, starts the model's own (the longest, so an NVFP4 model gets
+ * the NVFP4 draft, and a fine-tune its base's).
+ */
+function pairDrafts(root: string, models: TextModel[], drafts: DraftFolder[]): void {
+  if (!drafts.length) return;
+  for (const m of models) {
+    if (m.server !== "vllm" || m.kind !== "chat") continue;
+    const name = basename(m.id).toLowerCase();
+    const target = readJson(join(root, m.id, "config.json"));
+    const text = target?.text_config ?? target;
+    const d = drafts.filter((x) => (name === x.for || name.startsWith(`${x.for}-`)) && x.config.hidden_size === text?.hidden_size).sort((a, b) => b.for.length - a.for.length)[0];
+    if (!d) continue;
+    const c = d.config;
+    // vLLM pads the draft's few layers to the model's own groups, one of its full-attention layers (kv_cache_planning.py).
+    const layers = Math.max(c.num_hidden_layers, configKvLayers(text) - layersOf(text, "sliding_attention"));
+    const elements = kvElements(layers, c.hidden_size, c.num_attention_heads, c.num_key_value_heads ?? c.num_attention_heads, c.head_dim);
+    Object.assign(m, { mtp: d.id, mtpSize: d.size, draftTokens: d.tokens, ...(elements && c.sliding_window ? { draftWindow: { elements, window: c.sliding_window } } : {}) });
+  }
 }
 
 /** Architectures vLLM serves on /v1/audio/transcriptions. */
@@ -723,6 +810,7 @@ function qwenTtsModel(root: string, dir: string, entries: string[]): TextModel |
  */
 export function scanTextModels(root: string, adapters?: Adapter[], resolve?: (id: string) => string): TextModel[] {
   const found: TextModel[] = [];
+  const drafts: DraftFolder[] = [];
   const walk = (dir: string, depth: number) => {
     if (depth > 12) return;
     let entries: string[];
@@ -744,6 +832,10 @@ export function scanTextModels(root: string, adapters?: Adapter[], resolve?: (id
       // A Qwen3-TTS folder is a voice model or nothing (one still downloading), never a vLLM model.
       const model = readJson(join(dir, "config.json"))?.model_type === "qwen3_tts" ? qwenTtsModel(root, dir, entries) : vllmModel(root, dir, entries);
       if (model) found.push(model);
+      else {
+        const draft = draftFolder(root, dir, entries);
+        if (draft) drafts.push(draft);
+      }
       return;
     }
     for (const e of entries.sort()) {
@@ -778,6 +870,7 @@ export function scanTextModels(root: string, adapters?: Adapter[], resolve?: (id
     }
   };
   walk(root, 0);
+  pairDrafts(root, found, drafts);
   const koharu = koharuModel(root);
   if (koharu) found.push(koharu);
   return found;

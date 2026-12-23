@@ -163,14 +163,18 @@ export function fileLink(text: string): boolean {
  * One thing to download from a repository: a GGUF file (its shards together), or the whole repository. `kind`: a
  * file that only helps a model, a vision projector or an MTP draft, which the host keeps beside the model.
  */
-export interface FileChoice { key: string; label: string; files: string[]; size: number; present: boolean; fits: boolean; parts?: number; kind?: "vision" | "mtp" }
+export type CompanionKind = "vision" | "mtp" | "dflash";
+export const COMPANION_WORDS: Record<CompanionKind, string> = { vision: "Vision", mtp: "MTP", dflash: "DFlash" };
+export interface FileChoice { key: string; label: string; files: string[]; size: number; present: boolean; fits: boolean; parts?: number; kind?: CompanionKind }
 
-/** A vision projector (`mmproj` in its name) or an MTP draft (`mtp-…`, or in an `MTP` folder), as the host tells them (host/API.md). */
-export function companionKind(path: string): "vision" | "mtp" | undefined {
+/** A vision projector (`mmproj` in its name) or a draft (`mtp-…` or `dflash-…`, or in an `MTP` or `DFlash` folder), as the host tells them (host/API.md). */
+export function companionKind(path: string): CompanionKind | undefined {
   const parts = path.split("/");
   const name = parts[parts.length - 1]!.toLowerCase();
   if (name.includes("mmproj")) return "vision";
-  if (/^mtp[-_.]/.test(name) || parts.slice(0, -1).some((p) => p.toLowerCase() === "mtp")) return "mtp";
+  for (const kind of ["mtp", "dflash"] as const) {
+    if (new RegExp(`^${kind}[-_.]`).test(name) || parts.slice(0, -1).some((p) => p.toLowerCase() === kind)) return kind;
+  }
   return undefined;
 }
 
@@ -183,15 +187,15 @@ function shared(a: string, b: string): number {
 }
 
 /**
- * What goes with a model when it is ticked: its vision projector (F16 or BF16 first) and the MTP draft whose name is
- * closest to the model's, as the host pairs them. Those already on the host or too big for it are left out.
+ * What goes with a model when it is ticked: its vision projector (the INT4 one for INT4 weights, else F16 or BF16
+ * first) and the MTP or DFlash draft whose name is closest to the model's, as the host pairs them. Those already on the host or too big for it are left out.
  */
 export function companionsOf(choices: FileChoice[], modelKey: string): string[] {
-  const stem = (k: string) => (k.split("/").pop() ?? k).toLowerCase().replace(/\.gguf$/, "").replace(/^mtp[-_.]/, "");
+  const stem = (k: string) => (k.split("/").pop() ?? k).toLowerCase().replace(/\.gguf$/, "").replace(/^(mtp|dflash)[-_.]/, "");
   const usable = (c: FileChoice) => !c.present && c.fits;
   const vision = choices.filter((c) => c.kind === "vision");
-  const projector = vision.find((c) => /bf16|f16/i.test(c.key)) ?? vision[0];
-  const drafts = choices.filter((c) => c.kind === "mtp").sort((a, b) => shared(stem(b.key), stem(modelKey)) - shared(stem(a.key), stem(modelKey)));
+  const projector = (/int4/i.test(stem(modelKey)) ? vision.find((c) => /int4/i.test(c.key)) : undefined) ?? vision.find((c) => /bf16|f16/i.test(c.key)) ?? vision[0];
+  const drafts = choices.filter((c) => c.kind === "mtp" || c.kind === "dflash").sort((a, b) => shared(stem(b.key), stem(modelKey)) - shared(stem(a.key), stem(modelKey)));
   return [projector, drafts[0]].filter((c): c is FileChoice => !!c && usable(c)).map((c) => c.key);
 }
 

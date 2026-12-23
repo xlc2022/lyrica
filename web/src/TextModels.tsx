@@ -18,7 +18,7 @@ import { replyCap } from "../../core/src/models/settings.ts";
 import { go } from "./route.ts";
 import { SERVING_TIPS as TIPS } from "./serving-tips.ts";
 import { Dialog, DrawerClose, ErrorText, useAction, useDismiss, useLoad } from "./ui.tsx";
-import { companionsOf, fileChoices, HUB_WORD, size, type FileChoice, type HubFiles } from "./downloads.ts";
+import { COMPANION_WORDS, companionsOf, fileChoices, HUB_WORD, size, type FileChoice, type HubFiles } from "./downloads.ts";
 
 type Entry = LibraryEntry;
 const PAGE = 40;
@@ -489,7 +489,7 @@ function LorasRow({ sv, value, onChange }: { sv: ServingSettings; value: Lora[];
 }
 
 /**
- * A downloaded model's missing vision projector or MTP file, looked up in the
+ * A downloaded model's missing vision projector, MTP or DFlash file, looked up in the
  * repository it came from and downloaded beside it, where the host finds it
  * at the model's next load.
  */
@@ -499,10 +499,10 @@ function MissingCompanions({ userId, hostId, model, origin, lacks, onStarted }: 
   const [found, setFound] = useState<FileChoice[]>();
   const [coming, setComing] = useState<string[]>([]);
   const [run, busy, error] = useAction();
-  const what = lacks.vision && lacks.mtp ? "projector or MTP file" : lacks.vision ? "projector" : "MTP file";
+  const what = lacks.vision && lacks.mtp ? "projector, MTP or DFlash file" : lacks.vision ? "projector" : "MTP or DFlash file";
   const look = () => run(async () => {
     const list = await get<HubFiles>(`${u(userId, "hosts", hostId, "hub", "files")}?${new URLSearchParams({ source: origin.source, repo: origin.repo, ...(origin.revision ? { revision: origin.revision } : {}) })}`);
-    const choices = fileChoices(list).choices.filter((c) => c.kind && !c.present && lacks[c.kind]);
+    const choices = fileChoices(list).choices.filter((c) => c.kind && !c.present && lacks[c.kind === "vision" ? "vision" : "mtp"]);
     // What the host would pair with the model first, as the download picker ticks it.
     const best = companionsOf(choices, model);
     setFound([...choices].sort((a, b) => (best.includes(b.key) ? 1 : 0) - (best.includes(a.key) ? 1 : 0)));
@@ -522,7 +522,7 @@ function MissingCompanions({ userId, hostId, model, origin, lacks, onStarted }: 
       ) : <>
         {found.map((c) => (
             <div key={c.key} className="srow">
-              <span className="lbl"><span className="mono" title={c.key}>{fileName(c.label)}</span> <span className="cap">{c.kind === "vision" ? "Vision" : "MTP"} · <span className="num">{size(c.size)}</span></span></span>
+              <span className="lbl"><span className="mono" title={c.key}>{fileName(c.label)}</span> <span className="cap">{c.kind && COMPANION_WORDS[c.kind]} · <span className="num">{size(c.size)}</span></span></span>
               {coming.includes(c.key) ? <span className="pill">downloading</span>
                 : <button type="button" disabled={busy || !c.fits} title={c.fits ? undefined : "Not enough free space on the host."} onClick={() => download(c)}>Download</button>}
             </div>
@@ -533,7 +533,7 @@ function MissingCompanions({ userId, hostId, model, origin, lacks, onStarted }: 
     </fieldset>
   );
 }
-const MTP_TIPS = { file: TIPS.mtpFile, "built-in": TIPS.mtpBuiltIn } as const;
+const MTP_TIPS = { file: TIPS.mtpFile, dflash: TIPS.dflash, "built-in": TIPS.mtpBuiltIn } as const;
 const MEMORY_KEYS = ["contextLength", "stretch", "kvCacheType", "gpuLayers", "systemRam", "layerTable", "flashAttention", "vision", "mmproj", "mtp", "draftMax", "loras"];
 const MAX_STRETCH = 8;
 
@@ -647,6 +647,8 @@ function CopyDrawer({ ctx, entry, copy, onClose, onStarted, onSaved }: { ctx: MC
     const v = draft?.[k];
     if (typeof v === "number" && Number.isFinite(v)) set(k, Math.min(hi, Math.max(lo, whole ? Math.round(v) : v)));
   };
+  // The most tokens to draft at once: a DFlash file's block, or MTP's.
+  const draftMost = sv?.extras?.draftTokens ?? 6;
   const placement = (draft?.placement as Placement | undefined) ?? { mode: "auto" as const };
   const chosen = placement.mode === "gpus" ? placement.gpus : [];
   const place = (next: Placement) => set("placement", next.mode === "auto" && !sv?.settings.placement ? undefined : next);
@@ -886,17 +888,17 @@ function CopyDrawer({ ctx, entry, copy, onClose, onStarted, onSaved }: { ctx: MC
             <input type="checkbox" checked={draft.vision !== false} onChange={(e) => set("vision", e.target.checked ? undefined : false)} /> Vision<span className="sr-only">. {VISION_TIP}</span>
           </label>
         )}
-        {sv.extras?.mtp && <>
-          <label className="check" title={MTP_TIPS[sv.extras.mtp]}>
-            <input type="checkbox" checked={draft.mtp !== false} onChange={(e) => set("mtp", e.target.checked ? undefined : false)} /> MTP<span className="sr-only">. {MTP_TIPS[sv.extras.mtp]}</span>
-          </label>
-          {draft.mtp !== false && (
-            <SRow label="Draft tokens" title={TIPS.draftTokens} unit="of 6">
-              <input type="number" min={1} max={6} step={1} aria-label="Draft tokens" placeholder="2" value={num("draftMax")} onChange={(e) => setNum("draftMax", e.target.value)} onBlur={() => clamp("draftMax", 1, 6)} />
-            </SRow>
-          )}
-        </>}
       </>}
+      {!maya && sv.extras?.mtp && (
+        <label className="check" title={MTP_TIPS[sv.extras.mtp]}>
+          <input type="checkbox" checked={draft.mtp !== false} onChange={(e) => set("mtp", e.target.checked ? undefined : false)} /> {sv.extras.mtp === "dflash" ? "DFlash" : "MTP"}<span className="sr-only">. {MTP_TIPS[sv.extras.mtp]}</span>
+        </label>
+      )}
+      {llama && sv.extras?.mtp && draft.mtp !== false && (
+        <SRow label="Draft tokens" title={sv.extras.draftTokens ? TIPS.dflashTokens : TIPS.draftTokens} unit={`of ${draftMost}`}>
+          <input type="number" min={1} max={draftMost} step={1} aria-label="Draft tokens" placeholder={String(sv.extras.draftTokens ?? 2)} value={num("draftMax")} onChange={(e) => setNum("draftMax", e.target.value)} onBlur={() => clamp("draftMax", 1, draftMost)} />
+        </SRow>
+      )}
       {maya && sv.extras?.vision && <label className="check" title="Load the vision tower so this model can read images.">
         <input type="checkbox" checked={draft.vision !== false} onChange={(e) => set("vision", e.target.checked ? undefined : false)} /> Vision
       </label>}

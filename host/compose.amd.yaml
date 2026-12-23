@@ -13,7 +13,7 @@ x-server: &server
 services:
   llamacpp:
     <<: *server
-    image: ghcr.io/ggml-org/llama.cpp:server-rocm-b13559@sha256:1bbbb57f2ef1859f6a008610ad76ebcda46588fbdd62972ddd2a6f913a03a611
+    image: ghcr.io/ggml-org/llama.cpp:server-rocm-b13597@sha256:32c053295952cb9683adb132137d4dfbafa8f7ce9a080999125d51f9c7b5e877
     # --no-slots: no GET /slots, which would show what's being generated. POST /slots/<id>?action=erase stays (a
     # client's forget; on with slot-save-path in the preset, host/README.md).
     command: [--models-preset, /serving/llamacpp.ini, --no-models-autoload, --models-max, "0", --models-memory-margin, "1", --no-slots, --host, 0.0.0.0, --port, "8080"]

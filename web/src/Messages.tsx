@@ -1640,7 +1640,7 @@ function DownloadPrompt({ p, answer, busy, left, error }: { p: PermissionRequest
     <div className="permission" role="group" data-pending="Approval" aria-label={`Download from ${a.repo ?? "a repository"}?`}>
       <p>
         Download from <b className="mono">{a.repo}</b>{a.host ? <> to <b>{a.host}</b></> : null}?
-        {a.companions !== false && " A model's vision projector and MTP file come with it."}
+        {a.companions !== false && " A model's vision projector and MTP or DFlash file come with it."}
       </p>
       <pre>{files.join("\n")}</pre>
       <div className="row">

@@ -199,12 +199,14 @@ export class LlamaCpp implements Backend {
       if (s.chatTemplate) lines.push(`chat-template-file = ${this.templates.write(s.chatTemplate)}`);
       if (model.kind === "embedding") lines.push("embeddings = true");
       if (usesVision(model, s)) lines.push(`mmproj = ${modelAt(this.o.models, model.mmproj!)}`);
+      // Meta's command for Muse Glimmer: llama.cpp would cap a picture at 1,024 tokens, a quarter of what it reads.
+      if (usesVision(model, s) && model.architecture === "muse-glimmer") lines.push("image-max-tokens = 4096");
       // LoRA adapters with their strengths, in order: a request's `lora` names them by that order.
       if (model.loras?.length) lines.push(`lora-scaled = ${model.loras.map((l) => `${modelAt(this.o.models, l.file)}:${l.strength}`).join(",")}`);
-      // Multi-token prediction: llama.cpp drafts with the model's MTP layers, or with its MTP file.
+      // Drafting: llama.cpp drafts with the model's MTP layers, or with its MTP or DFlash file.
       if (usesMtp(model, s)) {
         if (model.mtp) lines.push(`model-draft = ${modelAt(this.o.models, model.mtp)}`);
-        lines.push("spec-type = draft-mtp", `spec-draft-n-max = ${s.draftMax ?? 2}`);
+        lines.push(`spec-type = ${model.draftTokens ? "draft-dflash" : "draft-mtp"}`, `spec-draft-n-max = ${s.draftMax ?? model.draftTokens ?? 2}`);
       }
       lines.push("");
     }
@@ -267,7 +269,9 @@ export class LlamaCpp implements Backend {
    * weights, cache and compute buffers at the preset's context, allocating
    * nothing. Without one (failed, not done in time, or no figure for a GPU)
    * the load is refused with the reason. The router leaves the vision
-   * projector and LoRA adapters out, so they are added on the first GPU.
+   * projector and LoRA adapters out, so they are added on the first GPU, and
+   * a separate draft file (MTP or DFlash), which it splits over the GPUs as
+   * the model.
    */
   async measure(model: TextModel, at: Option, settings: ModelSettings, signal?: AbortSignal): Promise<Record<number, Measured>> {
     this.placed.set(model.id, { model, at, settings });
@@ -320,6 +324,15 @@ export class LlamaCpp implements Backend {
       const first = at.gpus[0]!;
       const projector = Math.round(model.mmprojSize * 1.1);
       measured[first] = { bytes: measured[first]!.bytes + projector, extra: measured[first]!.extra + projector };
+    }
+    // The draft takes the model's own tensor split; a tenth more for its cache and buffers, as the projector.
+    if (usesMtp(model, settings) && model.mtpSize) {
+      const split = at.split ?? at.gpus.map(() => 1);
+      const total = split.reduce((a, b) => a + b, 0);
+      at.gpus.forEach((g, i) => {
+        const draft = Math.round((model.mtpSize! * 1.1 * split[i]!) / total);
+        measured[g] = { ...measured[g]!, bytes: measured[g]!.bytes + draft, extra: measured[g]!.extra + draft };
+      });
     }
     return measured;
   }
@@ -487,6 +500,7 @@ export class Vllm implements Backend {
         ...(m.engine === "maya" && m.mayaParts?.vision ? { vision: usesVision(m, s) } : {}),
         ...(m.engine === "maya" && m.mayaParts?.direction ? { refusalDirection: modelAt(this.o.models, m.mayaParts.direction) } : {}),
         ...(hasMayaMtp(m) && s.mtp !== undefined ? { mtp: s.mtp } : {}),
+        ...(m.engine !== "maya" && m.mtp && usesMtp(m, s) ? { draft: { model: modelAt(this.o.models, m.mtp), tokens: m.draftTokens } } : {}),
         toolCallParser: m.kind === "chat" ? m.toolCallParser ?? null : null,
         reasoningParser: m.kind === "chat" ? m.reasoningParser ?? null : null,
         tensorParallel: at.parallel === "tensor" ? at.gpus.length : 1,

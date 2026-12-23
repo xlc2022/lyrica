@@ -1,0 +1,48 @@
+{
+  "$schema": "../text.schema.json",
+  "name": "Muse Spark Open UD-IQ1_S",
+  "kind": "chat",
+  "server": "llamacpp",
+  "needsGiB": 172,
+  "sampling": {
+    "temperature": 1,
+    "topP": 1,
+    "topK": 0,
+    "minP": 0
+  },
+  "notes": "Muse Spark Open (Meta, Muse Model License): a mixture of experts that reads images and always thinks, at 1 bit, the smallest quant there is. Needs: 163.6 GiB of weights, the 2 GiB projector, and a cache of about 2 GiB for each 32K of context with working memory: two 96 GB GPUs. No drafter: Muse Spark's DFlash-2 drafters are safetensors, or a GGUF whose architecture (dflash2) llama.cpp b13597 doesn't read, and it has no MTP layers. Sampling: Meta's card, whose repository asks for a sign-in, as Unsloth copies it at https://huggingface.co/unsloth/Muse-Spark-Open-816B-A42B-GGUF/blob/c00670568b6ce5e56a247f67091247984df2a01e/README.md (temperature 1.0, top-p 1.0, top-k disabled); it names no min-p, so it is off.",
+  "repo": "unsloth/Muse-Spark-Open-816B-A42B-GGUF",
+  "revision": "c00670568b6ce5e56a247f67091247984df2a01e",
+  "files": [
+    {
+      "path": "UD-IQ1_S/Muse-Spark-Open-816B-A42B-UD-IQ1_S-00001-of-00005.gguf",
+      "size": 13079896,
+      "sha256": "c7e327f6d210ef2bfa3e312bc831468e61a5d4f8d1d9714a6f6d6d8f6b7d5b70"
+    },
+    {
+      "path": "UD-IQ1_S/Muse-Spark-Open-816B-A42B-UD-IQ1_S-00002-of-00005.gguf",
+      "size": 49907804224,
+      "sha256": "d250bc8c546c40c9f2ea30306a1f4cb60c127e9383f3cc69dd1cc055f8e30872"
+    },
+    {
+      "path": "UD-IQ1_S/Muse-Spark-Open-816B-A42B-UD-IQ1_S-00003-of-00005.gguf",
+      "size": 49627378848,
+      "sha256": "de1f9d84c00f01548493c951069b2b754c3a4f8a08e01f6795afcfd2808dbd82"
+    },
+    {
+      "path": "UD-IQ1_S/Muse-Spark-Open-816B-A42B-UD-IQ1_S-00004-of-00005.gguf",
+      "size": 49414954496,
+      "sha256": "c1ce189800e243c57d735e13e3448d2fdd2faf7c2a9e496a9a85b28964abe18d"
+    },
+    {
+      "path": "UD-IQ1_S/Muse-Spark-Open-816B-A42B-UD-IQ1_S-00005-of-00005.gguf",
+      "size": 26676356928,
+      "sha256": "34bc63c09ec6897dd2cafc1599a4e39dae1053525649736781916e054d060c9a"
+    },
+    {
+      "path": "mmproj-Q8_0.gguf",
+      "size": 2183868768,
+      "sha256": "c3a0613bb2be1dde38faec3d1d1bf2c118013626ab9623936de500a656232ed3"
+    }
+  ]
+}

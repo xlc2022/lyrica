@@ -1849,8 +1849,8 @@ the repository from which it was downloaded (host/API.md).
 - The **Projector** of the drawer selects one of them (`mmproj`). This is
   for a fine-tune whose name does not match the projector of its base.
 - A model that was downloaded before the picker selected companions can get
-  its missing projector or MTP file from its repository with **Missing
-  files**. The file is put adjacent to the model, and the host finds it at
+  its missing projector, MTP or DFlash file from its repository with
+  **Missing files**. The file is put adjacent to the model, and the host finds it at
   the next load.
 
 ### LoRAs
@@ -1870,11 +1870,11 @@ The code is in extension/src/downloads-tool.ts.
 
 - `model_files { host?, source?, repo }` lists what a repository offers as
   the host sees it: sizes, present, fits, and which files are a vision
-  projector or an MTP file.
+  projector or an MTP or DFlash file.
 - `download_model { host?, source?, repo, files, companions? }` starts
   downloads after the permission card asks, in each mode of the thread.
 - Named files get each shard of a split GGUF. With a GGUF model, they also
-  get its projector and its nearest MTP file, as the Download text model
+  get its projector and its nearest MTP or DFlash file, as the Download text model
   page selects them.
 - With no host named and more than one host, the tool answers with a
   request for the agent to say which host to use.

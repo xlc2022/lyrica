@@ -1,6 +1,6 @@
 // Starters ship as one JSON file each in host/starters/ (host/README.md, "Starters"): image/ for image and
 // video recipes, text/ for chat, embedding, reranker, voice and dictation models, companions/ for the
-// extra files Maya wants beside some of them, and koharu/ for Headless Koharu's files. The file name is the starter's id. Each folder's schema
+// extra files Maya wants beside some of them and the drafts vLLM models take from a repository of their own, and koharu/ for Headless Koharu's files. The file name is the starter's id. Each folder's schema
 // (host/starters/*.schema.json) describes the fields for editors; the checks here are the ones the host
 // enforces. A file that fails them stops the host with its name and the field, rather than being skipped.
 import { existsSync, readFileSync, readdirSync } from "node:fs";
@@ -73,13 +73,13 @@ function variantPair(file: string, o: Json) {
   if ((o.variantOf === undefined) !== (o.variant === undefined)) throw new StarterFileError(`${file}: "variantOf" and "variant" go together.`);
 }
 
-/* ---- Companions: extra files from a pinned repository that Maya wants beside a model ---- */
+/* ---- Companions: extra files from a pinned repository that Maya, or a vLLM model, wants beside a model ---- */
 
 export interface CompanionFile {
   path: string;
   size: number;
   sha256?: string;
-  /** What Maya uses it for: the draft model (DSpark), vision, or the refusal direction. */
+  /** What it is for: the draft model (Maya's DSpark, or vLLM's DFlash), vision, or Maya's refusal direction. */
   use: "draft" | "vision" | "direction";
 }
 
@@ -194,7 +194,7 @@ export function loadTextStarterFiles(dir: string, companions: Companion[], order
       if (!found) throw new StarterFileError(`${file}: no companion "${String(c)}" in host/starters/companions/.`);
       return found;
     });
-    if (own.length && o.engine !== "maya") throw new StarterFileError(`${file}: only a Maya starter ("engine": "maya") takes companions.`);
+    if (own.length && o.engine !== "maya" && o.server !== "vllm") throw new StarterFileError(`${file}: only a Maya starter ("engine": "maya") or a vLLM one takes companions.`);
     const { $schema: _s, notes: _n, companions: _c, ...rest } = o;
     return { ...rest, id, files, companions: own } as unknown as TextStarterFile;
   });

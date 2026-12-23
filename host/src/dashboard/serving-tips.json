@@ -8,7 +8,9 @@
   "vision": "The vision projector: off saves its memory, and the model no longer sees images.",
   "mtpFile": "Multi-token prediction with the model's MTP file: faster answers for a little more memory.",
   "mtpBuiltIn": "Multi-token prediction with the model's own MTP layers: faster answers.",
+  "dflash": "Drafting with the model's DFlash file: faster answers for a little more memory.",
   "draftTokens": "Tokens MTP guesses ahead. Try 1 to 6.",
+  "dflashTokens": "Tokens DFlash guesses at once. Blank uses the most the file was trained for.",
   "loras": "Adapters loaded with this model. Each takes room on its first GPU and can slow it down.",
   "memoryReset": "Back to the host's defaults"
 }

@@ -1,0 +1,30 @@
+{
+  "$schema": "../companion.schema.json",
+  "family": "Muse-Glimmer-1.5-30B-NVFP4",
+  "notes": "Meta's DFlash-2 drafter for the NVFP4 quant of Muse Glimmer 1.5, on vLLM. The host pairs it with a model by its folder's name (host/src/library.ts, pairDrafts).",
+  "repo": "meta-models/Muse-Glimmer-1.5-30B-NVFP4-assistant",
+  "revision": "29586efd3008f8df8f0c6fd573ec283e3cd85e43",
+  "files": [
+    {
+      "path": "model.safetensors",
+      "size": 1870223840,
+      "sha256": "afc273ea55477d3a64e32082ad3b06f4b55004146d4f7e96e4f990eef0a07cfe",
+      "use": "draft"
+    },
+    {
+      "path": "model.safetensors.index.json",
+      "size": 9831,
+      "use": "draft"
+    },
+    {
+      "path": "config.json",
+      "size": 1473,
+      "use": "draft"
+    },
+    {
+      "path": "hf_quant_config.json",
+      "size": 333,
+      "use": "draft"
+    }
+  ]
+}

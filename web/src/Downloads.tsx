@@ -6,7 +6,7 @@
 import { Fragment, useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { del, get, post, put, u, type DownloadHistory, type HostStatus, type Hub, type HubTokenInfo, type ModelsPage, type TextStarter } from "./api.ts";
 import { HistoryHead, HistoryList } from "./History.tsx";
-import { civitaiModel, clearFinished, companionsOf, downloadWords, fileChoices, fileLink, HUB_WORD, isRunning, repoName, resumeProblem, secondsLeft, size, speed, speeds, timeLeft, toSend, type HostDownload, type HubFiles } from "./downloads.ts";
+import { civitaiModel, clearFinished, COMPANION_WORDS, companionsOf, downloadWords, fileChoices, fileLink, HUB_WORD, isRunning, repoName, resumeProblem, secondsLeft, size, speed, speeds, timeLeft, toSend, type HostDownload, type HubFiles } from "./downloads.ts";
 import { Icon } from "./icons.tsx";
 import { freeFor, mountedFolders, totalFree } from "./folders.ts";
 import { canEdit, Frame, hostOf, plural, type MCtx } from "./ModelsFrame.tsx";
@@ -455,8 +455,8 @@ export async function startDownload(userId: string, hostId: string, body: { sour
 export const linkName = (url: string) => { try { return decodeURIComponent(new URL(url).pathname.split("/").pop() || url); } catch { return url; } };
 export const started = (what: string, host: string, upload = false) => `${upload ? "Uploading" : "Downloading"} ${what} to ${host}. Progress in Downloads.`;
 
-/** What a vision projector or MTP file does, for its pill's tooltip. */
-const COMPANION_TIPS = { vision: "Image input for the model", mtp: "Multi-token prediction: faster answers" } as const;
+/** What a vision projector or a draft does, for its pill's tooltip. */
+const COMPANION_TIPS = { vision: "Image input for the model", mtp: "Multi-token prediction: faster answers", dflash: "Drafts for the model: faster answers" } as const;
 
 /* ---- Starters: the host's text, embedding, voice and dictation starters (host/API.md "Text starters") ---- */
 
@@ -607,7 +607,7 @@ export function DownloadText({ ctx }: { ctx: MCtx }) {
   const offered = useMemo(() => (found ? fileChoices(found) : undefined), [found]);
   // What was said about the last try goes once the repository or its answer changes.
   useEffect(() => { setPicked([]); setAuto([]); setProblem(""); }, [found, look.repo]);
-  /** Ticking a model ticks its vision projector and MTP file too; unticking the last model unticks those again. */
+  /** Ticking a model ticks its vision projector and MTP or DFlash file too; unticking the last model unticks those again. */
   const toggle = (key: string, on: boolean) => {
     if (!offered) return;
     setProblem("");
@@ -708,7 +708,7 @@ export function DownloadText({ ctx }: { ctx: MCtx }) {
                         <span className="choice-name">
                           <span className="mono">{c.label}</span>
                           {c.parts && <span className="meta"><span className="num">{c.parts}</span> files</span>}
-                          {c.kind && <span className="pill" title={COMPANION_TIPS[c.kind]}>{c.kind === "vision" ? "Vision" : "MTP"}<span className="sr-only">. {COMPANION_TIPS[c.kind]}</span></span>}
+                          {c.kind && <span className="pill" title={COMPANION_TIPS[c.kind]}>{COMPANION_WORDS[c.kind]}<span className="sr-only">. {COMPANION_TIPS[c.kind]}</span></span>}
                           {c.present ? <span className="pill">already on this host</span> : !c.fits && <span className="pill warn">not enough space</span>}
                         </span>
                         <span className="muted"><Size text={size(c.size)} /></span>

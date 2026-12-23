@@ -507,8 +507,8 @@ const suits = (task: Task, m: OfferingInfo) => {
     default: return !m.embedding && !m.rerank && !m.image && !m.edit && !m.upscale && !m.video && !m.animate && !m.motion && !m.videoEdit && !m.transcribe && !m.speak && !m.translates && !m.recipe && !companion(m.modelId);
   }
 };
-/** A vision projector or MTP draft a host listed before it knew them as companions (host/API.md): never a model to pick. */
-const companion = (id: string) => /(^|\/)(mtp\/|mtp[-_.][^/]*$|[^/]*mmproj[^/]*$)/i.test(id);
+/** A vision projector or draft a host listed before it knew them as companions (host/API.md): never a model to pick. */
+const companion = (id: string) => /(^|\/)((mtp|dflash)\/|(mtp|dflash)[-_.][^/]*$|[^/]*mmproj[^/]*$)/i.test(id);
 
 /** A task's entry as lyricad reads it: a text task with none follows Conversation. */
 function entryOf(table: Table, task: Task): Entry | undefined {
