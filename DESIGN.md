@@ -1243,9 +1243,10 @@ Serving applies to models on a model host.
 | llama.cpp | Also **Vision** (its projector) and **MTP**, which are on when the model has them |
 
 - MTP is multi-token prediction from an MTP file or from the layers of the
-  model, with its draft tokens.
-- A vision projector and an MTP file go with a model. They are never their
-  own models.
+  model, with its draft tokens. A model with a DFlash file drafts with it
+  instead, on vLLM too.
+- A vision projector and an MTP or DFlash file go with a model. They are
+  never their own models.
 - The host saves these settings with the placement of the model.
   Administrators set them for shared hosts.
 - The settings apply at the next load of the model. **Reload now** is

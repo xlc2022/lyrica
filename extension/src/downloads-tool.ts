@@ -31,17 +31,19 @@ export interface DownloadsHost {
   start(hostId: string, source: Hub, repo: string, files: string[]): Promise<void>;
 }
 
-/** A vision projector or an MTP draft: a file that goes with a model, as the host tells them. */
-export function companionKind(path: string): "vision" | "mtp" | undefined {
+/** A vision projector or an MTP or DFlash draft: a file that goes with a model, as the host tells them. */
+export function companionKind(path: string): "vision" | "mtp" | "dflash" | undefined {
   const parts = path.split("/");
   const name = parts[parts.length - 1]!.toLowerCase();
   if (name.includes("mmproj")) return "vision";
-  if (/^mtp[-_.]/.test(name) || parts.slice(0, -1).some((p) => p.toLowerCase() === "mtp")) return "mtp";
+  for (const kind of ["mtp", "dflash"] as const) {
+    if (new RegExp(`^${kind}[-_.]`).test(name) || parts.slice(0, -1).some((p) => p.toLowerCase() === kind)) return kind;
+  }
   return undefined;
 }
 
 const SHARD = /-\d{5}-of-\d{5}\.gguf$/i;
-const stem = (p: string) => (p.split("/").pop() ?? p).toLowerCase().replace(SHARD, "").replace(/\.gguf$/, "").replace(/^mtp[-_.]/, "");
+const stem = (p: string) => (p.split("/").pop() ?? p).toLowerCase().replace(SHARD, "").replace(/\.gguf$/, "").replace(/^(mtp|dflash)[-_.]/, "");
 function shared(a: string, b: string): number {
   let head = 0, tail = 0;
   while (head < a.length && a[head] === b[head]) head++;
@@ -51,8 +53,8 @@ function shared(a: string, b: string): number {
 
 /**
  * The files to download for what the agent named: a split GGUF's every shard, and,
- * with a model GGUF, its vision projector (F16 or BF16 first) and the MTP
- * draft closest to its name, as the Download text model page ticks them.
+ * with a model GGUF, its vision projector (the INT4 one for INT4 weights, else
+ * F16 or BF16 first) and the MTP or DFlash draft closest to its name, as the Download text model page ticks them.
  * Files already on the host are left out.
  */
 export function filesFor(listing: HubListing, named: string[], companions = true): string[] {
@@ -67,10 +69,10 @@ export function filesFor(listing: HubListing, named: string[], companions = true
   if (companions && models.length) {
     // The best is picked first and left out if it is there, so another isn't fetched beside it.
     const vision = allowed.filter((f) => companionKind(f.path) === "vision");
-    const projector = vision.find((f) => /bf16|f16/i.test(f.path)) ?? vision[0];
+    const projector = (models.some((m) => /int4/i.test(m)) ? vision.find((f) => /int4/i.test(f.path)) : undefined) ?? vision.find((f) => /bf16|f16/i.test(f.path)) ?? vision[0];
     if (projector && !projector.present) out.add(projector.path);
     for (const m of models) {
-      const draft = allowed.filter((f) => companionKind(f.path) === "mtp").sort((a, b) => shared(stem(b.path), stem(m)) - shared(stem(a.path), stem(m)))[0];
+      const draft = allowed.filter((f) => /^(mtp|dflash)$/.test(companionKind(f.path) ?? "")).sort((a, b) => shared(stem(b.path), stem(m)) - shared(stem(a.path), stem(m)))[0];
       if (draft && !draft.present) out.add(draft.path);
     }
   }
@@ -107,7 +109,7 @@ export function createDownloadsExtension(host: DownloadsHost): ExtensionFactory 
       exposure: "deferred",
       label: "Model files",
       description: "Lists the files a Hugging Face or ModelScope repository offers, as a model host sees them: each file's size, "
-        + "whether it is already on the host and fits, and which are a vision projector or an MTP file.",
+        + "whether it is already on the host and fits, and which are a vision projector or an MTP or DFlash file.",
       promptSnippet: "see which files a model repository offers before downloading one to a model host",
       // Reads the internet through the host; changes nothing.
       annotations: { openWorldHint: true, readOnlyHint: true },
@@ -135,7 +137,7 @@ export function createDownloadsExtension(host: DownloadsHost): ExtensionFactory 
       exposure: "deferred",
       label: "Download model",
       description: "Downloads files from a Hugging Face or ModelScope repository to a model host. With a GGUF model it also downloads its vision projector "
-        + "and MTP file, and every part of a split one. The person allows it on a card first. Progress shows on the Models page's Downloads.",
+        + "and MTP or DFlash file, and every part of a split one. The person allows it on a card first. Progress shows on the Models page's Downloads.",
       promptSnippet: "download a model to a model host when the person asks",
       promptGuidelines: [
         "Look the repository up with model_files first, and pick the quant the person asked for; if they didn't say, ask, naming two or three that fit.",
@@ -146,7 +148,7 @@ export function createDownloadsExtension(host: DownloadsHost): ExtensionFactory 
       parameters: Type.Object({
         ...PARAMS,
         files: Type.Array(Type.String(), { description: "The files to download, by path as model_files lists them. For a split GGUF, any one part." }),
-        companions: Type.Optional(Type.Boolean({ description: "false to leave out the vision projector and MTP file." })),
+        companions: Type.Optional(Type.Boolean({ description: "false to leave out the vision projector and MTP or DFlash file." })),
       }),
       async execute(_id, p) {
         const h = pickHost(host, p.host);

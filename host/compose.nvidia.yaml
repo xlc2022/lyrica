@@ -24,7 +24,7 @@ services:
 
   llamacpp:
     <<: *server
-    image: ghcr.io/ggml-org/llama.cpp:server-cuda-b13559@sha256:8ea427ae20c168110d9c6cbbcb0bc9f0d4578ca9223d402906aa1910103e69e5
+    image: ghcr.io/ggml-org/llama.cpp:server-cuda-b13597@sha256:6d5152a83933fc808dc5e89f34839ad3fb3da41372d764382dafd2cb2e23565f
     # --no-slots: no GET /slots, which would show what's being generated. POST /slots/<id>?action=erase stays (a
     # client's forget; on with slot-save-path in the preset, host/README.md).
     command: [--models-preset, /serving/llamacpp.ini, --no-models-autoload, --models-max, "0", --models-memory-margin, "1", --no-slots, --host, 0.0.0.0, --port, "8080"]
@@ -39,7 +39,8 @@ services:
     build:
       context: vllm
       args:
-        IMAGE: vllm/vllm-openai:v0.35.0@sha256:626d4b152473e627bf5e90e91e4e37a654e9e3701c27926e89acec55a6cc3c56
+        # vLLM's own build for Muse Glimmer 1.5, which no release reads yet.
+        IMAGE: vllm/vllm-openai:muse-glimmer-15@sha256:7c2f42c2f79cecbca77046bd57f0c61c43295b1d7d48cf63148d7b190f49940f
     image: lyrica-host-vllm:cuda
     entrypoint: [python3, /lyrica/supervisor.py]
     init: true # reaps what vLLM's engine processes leave behind

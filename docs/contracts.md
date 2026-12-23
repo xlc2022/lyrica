@@ -623,6 +623,7 @@ class Models {                                              // new Models(keyrin
   servingSettings(userId, offeringId) / setServingSettings(actor, offeringId, settings) / reloadModel(actor, offeringId)
   // Maya extras.vision, extras.mtp ("built-in") and extras.dspark gate vision?: boolean, mtp?: boolean
   // and dspark?: "auto" | "on" | "off". Omit mtp for automatic. See host/API.md for calibration results.
+  // extras.mtp "dflash" comes with extras.draftTokens, the most draftMax may be; mtp: false turns it off on vLLM too.
   // settings may carry stretch: { type: "yarn"; factor; originalContext } (host models only); servingSettings returns
   // recommended: { native, stretched?, factor?, originalContext?, source: { hub, repo, revision, at } } | null
   lookupRecommended(actor, offeringId, repo?)               // reads the card through the host's fetch service; administrator (shared) or owner

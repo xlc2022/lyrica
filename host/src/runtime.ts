@@ -467,11 +467,13 @@ export class Runtime {
       recommended: this.state.get().recommended[m.id] ?? null,
       // vLLM 0.30 misreads the original context on Qwen3.5-style M-RoPE (vllm#58870).
       stretchUntested: m.server === "vllm",
-      // What the Vision and MTP switches can turn off: a projector, and an MTP file or the model's own MTP layers.
+      // What the Vision and MTP switches can turn off: a projector, and an MTP file, a DFlash draft or the model's own MTP layers.
       ...(m.engine === "maya" && m.mayaParts?.dspark ? { calibration: this.scheduler.calibration(m) } : {}),
       extras: {
         vision: hasVision(m),
-        mtp: m.engine === "maya" ? (hasMayaMtp(m) ? "built-in" : null) : m.mtp ? "file" : m.builtInMtp ? "built-in" : null,
+        mtp: m.engine === "maya" ? (hasMayaMtp(m) ? "built-in" : null) : m.draftTokens ? "dflash" : m.mtp ? "file" : m.builtInMtp ? "built-in" : null,
+        // The most a DFlash draft guesses at once, and what llama.cpp's `draftMax` is unless set.
+        ...(m.draftTokens ? { draftTokens: m.draftTokens } : {}),
         ...(m.engine === "maya" && m.mayaParts?.dspark ? { dspark: true } : {}),
       },
       ...(m.server === "llamacpp" && m.kind === "chat" ? this.companionFacts(m) : {}),
@@ -482,7 +484,7 @@ export class Runtime {
    * A GGUF chat model's companion files: the projector it loads (picked or
    * matched by name), the projector its name matches, every projector here
    * (its own folders first) to pick from, and the repository it was
-   * downloaded from, where a missing projector or MTP file can be found.
+   * downloaded from, where a missing projector, MTP or DFlash file can be found.
    */
   private companionFacts(m: TextModel) {
     const dirs = (p: string) => p.split("/").slice(0, -1);

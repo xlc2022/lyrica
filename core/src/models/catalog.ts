@@ -231,14 +231,14 @@ export interface ServingEntry {
   recommended: Recommended | null;
   /** vLLM's stretch is untested (vllm#58870). */
   stretchUntested: boolean;
-  /** A vision projector, and an MTP file or the model's own MTP layers, that settings can turn off. */
-  extras?: { vision: boolean; mtp: "file" | "built-in" | null; dspark?: boolean };
+  /** A vision projector, and an MTP or DFlash file or the model's own MTP layers, that settings can turn off. */
+  extras?: { vision: boolean; mtp: "file" | "dflash" | "built-in" | null; draftTokens?: number; dspark?: boolean };
   calibration?: { state: "calibrating" | "failed" } | { state: "complete"; enabled: boolean; withDraft: number; withoutDraft: number };
   /**
    * A GGUF chat model's companions: the projector it loads (picked in its
    * settings' `mmproj`, or matched by name), the one its name matches, every
    * projector on the host to pick from (its own folders first), and the
-   * repository it was downloaded from, where a missing projector or MTP file
+   * repository it was downloaded from, where a missing projector, MTP or DFlash file
    * can be found.
    */
   projector?: string | null;

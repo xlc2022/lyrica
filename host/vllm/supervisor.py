@@ -112,6 +112,10 @@ def argv(spec):
         args += ["--dtype", spec["dtype"]]
     if spec.get("chatTemplate"):
         args += ["--chat-template", spec["chatTemplate"]]
+    if spec.get("draft"):
+        # A DFlash draft in its own folder, guessing its whole block, as its publisher runs it.
+        args += ["--speculative-config", json.dumps({"method": "dflash", "model": spec["draft"]["model"],
+                                                     "num_speculative_tokens": int(spec["draft"]["tokens"])}, separators=(",", ":"))]
     if P2P_OFF:
         # vLLM's own all-reduce copies between the cards directly.
         args += ["--disable-custom-all-reduce"]

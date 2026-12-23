@@ -396,7 +396,8 @@ Used by Lyrica Local (`GET /host/v1/models`).
     `["off", "on"]` when the template reads `enable_thinking`;
     `["low", "medium", "high"]` when it reads `reasoning_effort` instead
     (GLM-5.3, gpt-oss), with `efforts`, the word it is given for each
-    level: the effort words on the lines that read `reasoning_effort`, in
+    level: the effort words on the lines that read `reasoning_effort`, or
+    the map it is looked up in (Muse Glimmer: `low`, `high`, `xhigh`), in
     order, lowest for `low`, middle for `medium` and highest for `high`
     (GLM-5.3: `low`, `high`, `max`), or the levels themselves when the
     template names fewer than two. Such a template has no off. A template
@@ -463,10 +464,15 @@ Used by Lyrica Local (`GET /host/v1/models`).
     Another GGUF of Mistral 5 that names none gets Mistral's card values the
     same way: temperature 1.0, top-p 1.0, min-p 0.005, top-k off.
   - A GGUF's companions are never models of their own: a vision projector
-    (`mmproj` in its name) and an MTP draft (`mtp-…`, or anything in an
-    `MTP` folder). A model finds them beside it or in its repository's
-    folder one or two levels up: the projector F16 or BF16 first, the MTP
-    file whose name is closest to its own. A projector picked in the
+    (`mmproj` in its name) and a draft (`mtp-…` or `dflash-…`, or anything
+    in an `MTP` or `DFlash` folder). A model finds them beside it or in its
+    repository's folder one or two levels up: the projector F16 or BF16
+    first (an INT4 one first for INT4 weights), the draft whose name is
+    closest to its own. A DFlash file counts only when its
+    `general.architecture` is `dflash`, the one llama.cpp drafts with.
+    A safetensors model's DFlash draft is a folder, `<model>-assistant`
+    with a `DFlash…DraftModel` config: it goes with the vLLM models whose
+    name starts with `<model>` and whose hidden size is the same. A projector picked in the
     model's settings (`mmproj` below) replaces the one its name matches.
     `capabilities.vision` is true while it runs with its projector
     (`vision` below).
@@ -545,7 +551,8 @@ For vLLM chat, the host selects parsers from `config.json` family metadata:
 Qwen2.5 uses `hermes` for tools; Qwen3.x uses `hermes` and `qwen3` for
 reasoning. A Qwen whose chat template writes calls as `<function=…>` tags
 (Qwen3-Coder, Qwen3.5) uses `qwen3_coder` for tools instead. Llama 3.x families use `llama3_json`; Llama 2 and plain `llama`
-receive no tool parser. Mistral/Mixtral uses `mistral`. DeepSeek uses
+receive no tool parser. Mistral/Mixtral uses `mistral`. Muse Glimmer
+uses `muse_glimmer` for both. DeepSeek uses
 `deepseek_v3` for tools, with `deepseek_r1` for reasoning only when the
 model name or family contains `r1`. Tool parsers enable automatic
 tool choice. Unknown families receive no tool flags and report `tools: false`;
@@ -569,8 +576,10 @@ embeddings and dictation receive neither parser.
   untested: true for any vLLM model until the pinned image carries the fix
   for vllm#58870 (vLLM 0.30 misreads the original context on Qwen3.5-style
   M-RoPE). `extras` says what `vision` and `mtp` can turn off: a vision
-  projector, and an MTP file (`"file"`) or the model's own MTP layers
-  (`"built-in"`, from `<arch>.nextn_predict_layers`), else `null`. A model
+  projector, and an MTP file (`"file"`), a DFlash draft (`"dflash"`) or
+  the model's own MTP layers (`"built-in"`, from
+  `<arch>.nextn_predict_layers`), else `null`. With a DFlash draft,
+  `draftTokens` is the most it drafts at once: its block less one. A model
   never set has `{ "placement": { "mode": "auto" } }`. A llama.cpp chat
   model also has `projector` (the one it loads, or null),
   `matchedProjector` (the one its name matches), `projectors` (every file
@@ -579,7 +588,7 @@ embeddings and dictation receive neither parser.
   `general.architecture`, `{ path, size, architecture, alpha }`, alpha from
   `adapter.lora.alpha` or null) and `origin` (`{ source, repo, revision }` from the
   download record, or null when the host didn't download it), where a
-  missing projector or MTP file can be looked up with `hub/files` and
+  missing projector, MTP or DFlash file can be looked up with `hub/files` and
   downloaded beside it.
 
   On `engine: "maya"` the host accepts placement, context length and
@@ -691,14 +700,17 @@ embeddings and dictation receive neither parser.
   hand, a path from `projectors`, for a fine-tune whose name doesn't match
   its base's projector; it applies at the next load, and a path not in the
   models folder is refused. A projector of the wrong architecture fails when
-  the model loads. `mtp: false` turns off drafting with
-  MTP, which is on when the model has an MTP file or layers: llama.cpp gets
-  `spec-type = draft-mtp`, `spec-draft-n-max` (`draftMax`, 1 to 6, 2 by
-  default) and, for a file, `model-draft`. `loras` (`[{ file, strength }]`,
+  the model loads. `mtp: false` turns off drafting, which is on when the
+  model has an MTP file or layers, or a DFlash file: llama.cpp gets
+  `spec-type = draft-mtp` or `draft-dflash`, `spec-draft-n-max`
+  (`draftMax`: with MTP 1 to 6, 2 by default; with DFlash 1 to
+  `draftTokens`, all of them by default) and, for a file, `model-draft`.
+  A vLLM model with a DFlash draft takes `mtp: false` too; it always
+  drafts `draftTokens` (`--speculative-config`). `loras` (`[{ file, strength }]`,
   up to 8, strength 0 to 2, files from `adapters`) loads LoRA adapters with
   the model as `lora-scaled`, in that order; a file not on the host or made
   for another architecture is refused, and one deleted later is left out at
-  the next load. The fit check counts the projector and the MTP file while
+  the next load. The fit check counts the projector and the draft file while
   they are used, and the LoRAs on the model's first GPU.
 - vLLM only: `memoryShare` (0.05 to 0.95 of each of its GPUs; by default
   what the model needs, in steps of 5%, so several vLLM models can share a
@@ -1065,17 +1077,18 @@ read the same list.
 - `GET /host/v1/text-starters` → `{ starters }`: those the host's servers
   run, on a GPU or the CPU (dictation only on the one server that does it
   here), each `{ id, model, name, variantOf?, variant?, kind, server,
-  engine?, vision, repo, size, needs, state, fits }`. A starter with
-  `engine` `maya` is listed only where Maya
+  engine?, vision, repo, size, needs, state, fits }`. One whose server's AMD image can't
+  read it (Muse Glimmer 1.5 on vLLM) is listed only on a host with NVIDIA
+  GPUs. A starter with `engine` `maya` is listed only where Maya
   runs, across the GPUs that allow llama.cpp, or `ram` when it fits in them and
   the machine's memory together (Maya keeps what they don't hold in its own
   RAM, outside the allowance). A model's sizes share
   `variantOf`, each with its `variant` label (`Q3`, `9B`). `size` is the
   bytes to download, `needs` the GPU memory it wants loaded. `state` is
-  `here` once the model and its projector or Maya companions are present.
+  `here` once the model and its projector, draft or companions are present.
   It is `downloading` while its own weights or a missing companion for
   installed weights are on the way, otherwise `available`. A llama.cpp
-  starter missing only its projector reports that file’s size. `fits` is `gpu`, `ram` (system RAM plus
+  starter missing only its projector or draft reports the size of those files. `fits` is `gpu`, `ram` (system RAM plus
   GPU memory), `cpu` or `too_big`.
 - `POST /host/v1/text-starters/<id>/download` → `202 { downloads }`:
   downloads its files at the pinned revision from Hugging Face, those not

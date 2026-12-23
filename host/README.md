@@ -597,7 +597,7 @@ a model. The host and Lyrica use the same list, one file per starter in
 download uses a pinned revision. The Qwen3.5, Qwen3.8 27B and Qwen4
 35B-A3B starters run with the sampling of Qwen's cards, one set for
 thinking and one for thinking off. Mistral 5 Flash runs with that of
-Mistral's card.
+Mistral's card, and the Muse starters with that of Meta's cards.
 
 If a vision projector download stops after the weights arrive, select
 the starter again and use the folder that holds the weights. The host
@@ -616,6 +616,10 @@ skips completed downloads. Each variant tracks its own weights.
 | DeepSeek V4.1 Flash 1214 Maya-S | [Project Maya](#project-maya) only. Eleven files, 315.8 GB on SSD, with vision, DSpark XS2 and a refusal direction. |
 | Mistral 5 Nano Maya-L, Maya-M and Maya-S | [Project Maya](#project-maya) only. NemoChonk-Nano-95B-A7B-Preview at 63.3, 49.3 and 42.0 GB, with vision, built-in MTP and a refusal direction. |
 | Mistral 5 Flash IQ3_XXS | NemoChonk-Flash-422B-A24B-Preview at 3 bits on llama.cpp, with its projector and built-in MTP. Approximately 179 GB, for two 96 GB GPUs. No refusal direction is published for it. The file names no sampling, so the host sets that of Mistral's card: temperature 1.0, top-p 1.0, min-p 0.005, top-k off. |
+| Muse Glimmer 1.5 30B Q4, Q8 and BF16 | On llama.cpp, with the vision projector and the DFlash drafter: approximately 19, 36 and 65 GB. Q4 is the quant of Meta, for a 24 GB GPU. Q8 (Unsloth) needs approximately 37 GiB and BF16 65 GiB. |
+| Muse Glimmer 1.5 30B Unbound Q4 and Q8 | The same sizes from nokeep labs, with refusals removed in the weights. The refusal direction published for this model needs an option that llama.cpp does not have. |
+| Muse Glimmer 1.5 30B NVFP4 and Uncensored NVFP4 | On vLLM, listed only on hosts with NVIDIA GPUs, for a 24 GB GPU: approximately 17 GB with the DFlash drafter of Meta. NVFP4 is fastest on Blackwell. The uncensored one has refusals removed in the weights. |
+| Muse Spark Open UD-IQ1_S, and Abliterated | The 816B-A42B at 1 bit on llama.cpp, with its projector. Approximately 178 GB, for two 96 GB GPUs. The abliterated one has refusals removed in the weights. No DFlash drafter that llama.cpp reads is published for it. |
 | Qwen3.5 9B | Q4_K_M with its projector. |
 | Qwen3.5 4B and 2B | Q4_K_M with their projectors, for Look at images. The 2B has the sampling of its card for vision tasks. |
 | Qwen3 Embedding 0.6B | Q8_0. |
@@ -623,7 +627,8 @@ skips completed downloads. Each variant tracks its own weights.
 | Voice and dictation models | See [Dictation and read aloud](../docs/guides/host-speech.md). |
 
 Only the starters that the servers of the host run are listed, on a GPU or
-on the CPU. A starter that is too large says so:
+on the CPU. A starter with `"vendor": "nvidia"` is listed only on a host with
+NVIDIA GPUs. A starter that is too large says so:
 
 - For llama.cpp, it is too large for all the GPUs that permit it together,
   because llama.cpp divides a model across them. The system RAM allowance
@@ -839,7 +844,7 @@ is the starter's id.
 |---|---|---|
 | `image/` | Image and video starters: known-good recipes ([Starters](#starters)) | `image.schema.json` |
 | `text/` | Chat, embedding, reranker, voice and dictation starters ([Text starters](#text-starters)). `text-order.json` lists every one's id once, in the order lists show them. | `text.schema.json` |
-| `companions/` | The extra files Maya wants beside a family's models ([Project Maya](#project-maya)) | `companion.schema.json` |
+| `companions/` | The files a family's models share: what Maya wants beside them ([Project Maya](#project-maya)), and the DFlash drafter of a vLLM model | `companion.schema.json` |
 | `koharu/` | Headless Koharu's files, a group per repository, and the optional Manga OCR AR reader ([Headless Koharu](#headless-koharu)) | `koharu.schema.json` |
 
 - Each file names its schema in `$schema`, so an editor completes and
@@ -1701,7 +1706,7 @@ or through the API.
 | System RAM | A limit in GB, off unless set: how much of the allowance of the host the model can use. |
 | Embedding table | Disk, RAM or GPU: where llama.cpp reads an embedding table for each layer that is larger than 4 GiB. RAM takes it from the allowance. GPU puts all of it on the first GPU of the model. |
 | Parallel requests | |
-| Batch size | The default of the server, or 512 for a vLLM model whose cache holds sliding windows. |
+| Batch size | The default of the server. For a vLLM model whose cache holds sliding windows, 512 for dictation and 2048 for chat. |
 | Chat template | |
 | Memory share (vLLM) | Thus two or more vLLM models can share one GPU (each is its own server). |
 

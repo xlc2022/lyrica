@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "title": "Maya companion",
-  "description": "Extra files Project Maya wants beside a family's models, from one pinned repository (host/README.md, \"Starters\"). A text starter names it in companions. host/src/starters.ts enforces these rules.",
+  "title": "Companion",
+  "description": "Extra files Project Maya, or a vLLM model, wants beside a family's models, from one pinned repository (host/README.md, \"Starters\"). A text starter names it in companions. host/src/starters.ts enforces these rules.",
   "type": "object",
   "additionalProperties": false,
   "required": ["family", "repo", "revision", "files"],
@@ -22,7 +22,7 @@
           "path": { "type": "string", "maxLength": 512 },
           "size": { "type": "integer", "minimum": 0 },
           "sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$", "description": "Git LFS files only." },
-          "use": { "enum": ["draft", "vision", "direction"], "description": "What Maya uses it for. At most one direction." }
+          "use": { "enum": ["draft", "vision", "direction"], "description": "What it is for: a draft (Maya's DSpark, vLLM's DFlash), vision, or Maya's refusal direction. At most one direction." }
         }
       }
     }

@@ -97,7 +97,7 @@ loads the vision projector whose name is nearest to its own name.
   different projector in **Projector**, in the drawer of the model in
   Models, Text models. The list shows each `mmproj` file on the host. The
   selection applies at the next load.
-- A model that you downloaded without its projector or its MTP file shows
+- A model that you downloaded without its projector, MTP or DFlash file shows
   **Missing files** there. This downloads the file from the Hugging Face
   repository of the model into the same folder.
 - A projector uses approximately its file size in GPU memory. Thus a model

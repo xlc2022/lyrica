@@ -183,8 +183,8 @@ engine built for the CPU, a tiny random model in place of the weights and
 the published header, tokenizer and template. The server reported 256K of
 context, images on, a refusal direction loaded and MTP on, answered with
 and without `ablate`, and took a picture. The CUDA build and the real
-weights are untested. So is Mistral 5 Flash on llama.cpp b13559, whose
-header was checked against what that build's loader requires.
+weights are untested. So is Mistral 5 Flash on llama.cpp, whose
+header was checked against what b13559's loader requires.
 
 Next, load the starters on the two-card host. Measure time to first token,
 generation speed and tool calls against llama.cpp’s Q2_K_XL with the same

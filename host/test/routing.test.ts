@@ -205,6 +205,51 @@ describe("the models folder", () => {
   });
 });
 
+describe("DFlash drafts", () => {
+  const auto = { placement: { mode: "auto" as const } };
+
+  it("gives a GGUF its DFlash file, drafts its whole block, and counts it where llama.cpp's measurement leaves it out", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "lyrica-models-"));
+    mkdirSync(join(dir, "dflash"));
+    writeFileSync(join(dir, "Model-Q8_0.gguf"), ggufBytes({ "general.architecture": "muse-glimmer", "muse-glimmer.context_length": 40960, "tokenizer.ggml.model": "gpt2" }));
+    writeFileSync(join(dir, "dflash/dflash-Model-Q8_0.gguf"), ggufBytes({ "general.architecture": "dflash", "dflash.block_size": 16 }));
+    const models = scanTextModels(dir);
+    expect(models.map((m) => [m.id, m.mtp, m.draftTokens])).toEqual([["Model-Q8_0.gguf", "dflash/dflash-Model-Q8_0.gguf", 15]]);
+    const model = { ...models[0]!, mtpSize: 10 * 2 ** 30 };
+
+    const serving = mkdtempSync(join(tmpdir(), "lyrica-serving-"));
+    const router = await fakeLlamaRouter("loaded", { serving });
+    open.push({ close: () => router.server.close() });
+    const llama = new LlamaCpp({ url: router.url, serving, models: "/models", device: (i) => `CUDA${i}` });
+    const at = { gpus: [0, 1], split: [3, 1], parallel: null, share: null, need: {} };
+    const off = await llama.measure(model, at, { ...auto, mtp: false });
+    const on = await llama.measure(model, at, auto);
+    expect([0, 1].map((g) => on[g]!.bytes - off[g]!.bytes)).toEqual([8.25 * 2 ** 30, 2.75 * 2 ** 30]);
+    const ini = readFileSync(join(serving, "llamacpp.ini"), "utf8");
+    expect(ini).toContain("model-draft = /models/dflash/dflash-Model-Q8_0.gguf\n");
+    expect(ini).toContain("spec-type = draft-dflash\nspec-draft-n-max = 15\n");
+  });
+
+  it("gives a safetensors model and its fine-tune the draft folder made for them, and never lists that folder as a model", () => {
+    const dir = mkdtempSync(join(tmpdir(), "lyrica-models-"));
+    const folder = (name: string, config: object) => {
+      mkdirSync(join(dir, name));
+      writeFileSync(join(dir, name, "config.json"), JSON.stringify(config));
+      writeFileSync(join(dir, name, "model.safetensors"), Buffer.alloc(64));
+    };
+    const target = (hidden: number) => ({ architectures: ["MuseGlimmerForConditionalGeneration"], model_type: "muse_glimmer", text_config: { hidden_size: hidden, num_hidden_layers: 4, num_attention_heads: 8, num_key_value_heads: 8, max_position_embeddings: 40960 } });
+    folder("Model-NVFP4", target(1024));
+    folder("Model-NVFP4-Tuned", target(1024));
+    folder("Other", target(2048));
+    folder("Model-NVFP4-assistant", { architectures: ["DFlash2DraftModel"], hidden_size: 1024, num_hidden_layers: 5, num_attention_heads: 8, num_key_value_heads: 8, sliding_window: 2048, dflash_config: { block_size: 16 } });
+    expect(scanTextModels(dir).map((m) => [m.id, m.mtp ?? null, m.draftTokens ?? null]).sort()).toEqual([
+      ["Model-NVFP4", "Model-NVFP4-assistant", 15],
+      ["Model-NVFP4-Tuned", "Model-NVFP4-assistant", 15],
+      ["Other", null, null],
+    ]);
+  });
+});
+
 describe("routing /v1 to the model servers", () => {
   async function stack(logger?: Logger, models = modelsFolder()) {
     const serving = mkdtempSync(join(tmpdir(), "lyrica-serving-"));
@@ -888,6 +933,8 @@ it("offers a thinking switch only for templates that read enable_thinking, and s
   expect(templateCapabilities("{% if enable_thinking %}<think>{% endif %}").reasoning).toEqual(["off", "on"]);
   // Qwen 4 has both, with off among its efforts: off, then three levels in its words (its default, high, is medium).
   expect(templateCapabilities(QWEN4_TEMPLATE)).toMatchObject({ reasoning: ["off", "low", "medium", "high"], efforts: { low: "low", medium: "high", high: "xhigh" } });
+  // Muse Glimmer 1.5 looks its effort up in a map, and refuses any word outside it.
+  expect(templateCapabilities("{%- set reasoning_effort = reasoning_effort | default('xhigh', true) -%}\n{%- set reasoning_effort_map = {'low': 8, 'medium': 32, 'high': 256, 'xhigh': 512} -%}\n{%- if not (reasoning_effort is string and reasoning_effort in reasoning_effort_map) -%}\n{%- endif -%}").efforts).toEqual({ low: "low", medium: "high", high: "xhigh" });
   // DeepSeek V4 reads the switch and only max: still a switch.
   expect(templateCapabilities("{%- if enable_thinking is defined -%}{%- endif -%}{%- if thinking and reasoning_effort is defined and reasoning_effort == 'max' -%}{%- endif -%}")).toMatchObject({ reasoning: ["off", "on"] });
   expect(templateCapabilities("{%- if enable_thinking is defined -%}{%- endif -%}{%- if thinking and reasoning_effort is defined and reasoning_effort == 'max' -%}{%- endif -%}")).not.toHaveProperty("efforts");

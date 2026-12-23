@@ -17,6 +17,13 @@ describe("text starters", () => {
     expect(cmp).not.toContain("whisper-large-v3-turbo");
   });
 
+  it("lists a starter that AMD's vLLM image can't read only on a host with NVIDIA GPUs", () => {
+    const on = (vendor: string) => byId(listStarters(host({ gpus: [{ ...gpu(24), vendor }] }), [], new Set()));
+    expect(on("nvidia").get("muse-glimmer-1.5-30b-nvfp4")!.fits).toBe("gpu");
+    expect(on("amd").has("muse-glimmer-1.5-30b-nvfp4")).toBe(false);
+    expect(on("amd").has("muse-glimmer-1.5-30b-q4")).toBe(true);
+  });
+
   it("says where each would run: GPUs, GPUs and system RAM, the CPU, or too big", () => {
     const one = byId(listStarters(host(), [], new Set()));
     expect(one.get("qwen3.8-27b")!.fits).toBe("gpu");

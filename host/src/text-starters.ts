@@ -4,7 +4,7 @@
 // starters are recipes (recipes.ts).
 import { join } from "node:path";
 import { HostError } from "./http.ts";
-import type { Engine, StarterSampling, TextModel } from "./library.ts";
+import { isCompanion, type Engine, type StarterSampling, type TextModel } from "./library.ts";
 import { COMPANIONS } from "./maya.ts";
 import { loadTextStarterFiles, STARTERS_DIR, type TextStarterFile } from "./starters.ts";
 
@@ -25,14 +25,18 @@ export interface TextStarter {
   vision: boolean;
   /** Served by Maya in llama.cpp's place: listed only on a host with it (install.sh --maya), and fits across its GPUs. */
   engine?: Engine;
+  /** Listed only on a host with this maker's GPUs: the image its server runs from differs by maker. */
+  vendor?: "nvidia";
   repo: string;
   revision: string;
   /** Its own files' paths in the repository. */
   files: string[];
-  /** Files from Maya's companions, each from its own pinned repository. */
+  /** Files from its companions (Maya's, or a vLLM model's draft), each from its own pinned repository. */
   companions: { repo: string; revision: string; files: string[] }[];
   /** Bytes still needed if llama.cpp has the weights alone. */
   projectorSize?: number;
+  /** Bytes of its DFlash draft, where it is a file or a repository of its own: still needed if the weights are here alone. */
+  draftSize?: number;
   /** Bytes to download, its companions' included. */
   size: number;
   /** GPU memory it wants loaded, in bytes. */
@@ -43,15 +47,23 @@ export interface TextStarter {
 
 const GiB = 2 ** 30;
 
+function draftOf(s: TextStarterFile): { draftSize?: number } {
+  const own = s.files.filter((f) => /(^|\/)dflash[-_.]/i.test(f.path));
+  const files = own.length ? own : s.companions.flatMap((c) => c.files).filter((f) => f.use === "draft");
+  return files.length ? { draftSize: files.reduce((n, f) => n + f.size, 0) } : {};
+}
+
 export function textStarters(dir: string, order?: string): TextStarter[] {
   return loadTextStarterFiles(dir, COMPANIONS, order).map((s) => ({
     id: s.id, name: s.name, ...(s.variantOf ? { variantOf: s.variantOf, variant: s.variant } : {}), kind: s.kind, server: s.server,
     ...(s.engine ? { engine: s.engine } : {}),
+    ...(s.vendor ? { vendor: s.vendor } : {}),
     vision: s.vision ?? (s.files.some((f) => f.path.includes("mmproj")) || s.companions.some((c) => c.files.some((f) => f.use === "vision"))),
     model: `lyrica/huggingface/${s.repo}${s.server === "llamacpp" || s.server === "whispercpp" ? `/${s.files[0]!.path}` : ""}`,
     repo: s.repo, revision: s.revision, files: s.files.map((f) => f.path),
     companions: s.companions.map((c) => ({ repo: c.repo, revision: c.revision, files: c.files.map((f) => f.path) })),
     ...(s.server === "llamacpp" && !s.engine ? { projectorSize: s.files.find((f) => f.path.includes("mmproj"))?.size } : {}),
+    ...(s.engine ? {} : draftOf(s)),
     size: [...s.files, ...s.companions.flatMap((c) => c.files)].reduce((n, f) => n + f.size, 0),
     needs: Math.round(s.needsGiB * GiB),
     ...(s.sampling ? { sampling: s.sampling } : {}),
@@ -77,7 +89,7 @@ export interface StarterHost {
   dictation: "vllm" | "whispercpp";
   /** Maya, where install.sh added it. */
   engines?: string[];
-  gpus: { vram: { total: number }; settings: { servers: string[]; keepFree: number; excluded: boolean } }[];
+  gpus: { vendor?: string; vram: { total: number }; settings: { servers: string[]; keepFree: number; excluded: boolean } }[];
   systemRam?: { allowance: number } | null;
   machine?: { memory: number } | null;
 }
@@ -107,7 +119,7 @@ export interface ListedStarter {
  * llama.cpp splits a model over every GPU that allows it and can keep the rest in the System RAM allowance;
  * the other servers use one GPU.
  */
-export function listStarters(host: StarterHost, models: Pick<TextModel, "id" | "mmproj" | "mayaParts">[], inFlight: Pick<Set<string>, "has">): ListedStarter[] {
+export function listStarters(host: StarterHost, models: Pick<TextModel, "id" | "mmproj" | "mtp" | "mayaParts">[], inFlight: Pick<Set<string>, "has">): ListedStarter[] {
   const rooms = (server: StarterServer) => host.gpus
     .filter((g) => !g.settings.excluded && g.settings.servers.includes(server === "whispercpp" ? "speech" : server))
     .map((g) => g.vram.total - g.settings.keepFree);
@@ -116,14 +128,16 @@ export function listStarters(host: StarterHost, models: Pick<TextModel, "id" | "
   const ram = host.systemRam?.allowance ?? 0;
   const serves = (s: TextStarter) => (s.kind !== "transcribe" || s.server === host.dictation)
     && (!s.engine || (host.engines ?? []).includes(s.engine))
+    && (!s.vendor || host.gpus.some((g) => g.vendor === s.vendor))
     && (s.server === "whispercpp" || host.servers.includes(s.server) || host.cpuServers.includes(s.server));
   return TEXT_STARTERS.filter(serves).map((s) => {
     const prefix = `lyrica/huggingface/${s.repo}/`;
     const model = models.find((m) => m.id === s.model);
-    const missingProjector = model && !model.mmproj && s.projectorSize;
-    const complete = model && !missingProjector && (!s.engine || !model.mayaParts || Object.values(model.mayaParts).every(Boolean));
-    // A shared projector or direction alone doesn't mean another variant's weights are coming.
-    const pending = s.files.some((f) => inFlight.has(prefix + f) && (model || !f.includes("mmproj")))
+    // Bytes of what goes with the weights and isn't here: its projector, its draft.
+    const missing = model ? (model.mmproj ? 0 : s.projectorSize ?? 0) + (model.mtp ? 0 : s.draftSize ?? 0) : 0;
+    const complete = model && !missing && (!s.engine || !model.mayaParts || Object.values(model.mayaParts).every(Boolean));
+    // A shared projector, draft or direction alone doesn't mean another variant's weights are coming.
+    const pending = s.files.some((f) => inFlight.has(prefix + f) && (model || !isCompanion(f)))
       || (model && s.companions.some((c) => c.files.some((f) => inFlight.has(`lyrica/huggingface/${c.repo}/${f}`))));
     const state = complete ? "here" : pending ? "downloading" : "available";
     const fits = host.cpuServers.includes(s.server) ? "cpu" : s.needs <= room(s) ? "gpu"
@@ -133,16 +147,17 @@ export function listStarters(host: StarterHost, models: Pick<TextModel, "id" | "
       : s.engine === "maya" && s.needs <= room(s) + (host.machine?.memory ?? 0) ? "ram" : "too_big";
     return {
       id: s.id, model: s.model, name: s.name, ...(s.variantOf ? { variantOf: s.variantOf, variant: s.variant } : {}),
-      kind: s.kind, server: s.server, ...(s.engine ? { engine: s.engine } : {}), vision: s.vision, repo: s.repo, size: missingProjector || s.size, needs: s.needs, state, fits,
+      kind: s.kind, server: s.server, ...(s.engine ? { engine: s.engine } : {}), vision: s.vision, repo: s.repo, size: missing || s.size, needs: s.needs, state, fits,
     };
   });
 }
 
-/** Maya and llama.cpp find companions beside the weights. Keep shared and partial downloads together. */
+/** The servers find companions beside the weights, or in the same models folder. Keep shared and partial downloads together. */
 export function starterFolder(s: TextStarter, existing: string | undefined, selected: unknown, destination: (path: string) => string | undefined) {
-  if (!s.engine && !s.projectorSize) return selected;
-  const files = [...s.files, ...s.companions.filter((c) => c.repo === s.repo).flatMap((c) => c.files)];
-  existing ??= files.map((f) => destination(`lyrica/huggingface/${s.repo}/${f}`)).find(Boolean);
+  if (!s.engine && !s.projectorSize && !s.companions.length) return selected;
+  // A vLLM model's draft is in a repository of its own; one of Maya's from another repository is found in any folder.
+  const files = [s, ...s.companions.filter((c) => c.repo === s.repo || s.server === "vllm")].flatMap((c) => c.files.map((f) => `lyrica/huggingface/${c.repo}/${f}`));
+  existing ??= files.map((f) => destination(f)).find(Boolean);
   if (existing === undefined) return selected;
   if (selected !== undefined && selected !== existing) throw new HostError(409, "folder", `Choose ${existing} to install the remaining files beside ${s.name}.`);
   return existing;

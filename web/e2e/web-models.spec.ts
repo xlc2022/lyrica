@@ -3211,6 +3211,60 @@ test("a GLM Maya copy can use built-in MTP without a separate drafter or vision"
 });
 
 
+test("a copy with a DFlash file drafts up to its own block, and one on vLLM can turn it off", async ({ page, baseURL }) => {
+  const userId = await enter(page, baseURL!);
+  const shot = async (name: string) => {
+    await noHorizontalScroll(page);
+    if (process.env.SCREENSHOTS) await page.screenshot({ path: `${process.env.SCREENSHOTS}/dflash-${name}-${page.viewportSize()!.width}.png`, scale: "css" });
+  };
+  const id = "Model-Q4_K.gguf";
+  const settings = { placement: { mode: "auto" } };
+  const serving = { model: id, settings, contextLength: 131072, maxContextLength: 131072, trainedContextLength: 131072, ramBytes: 0, kvBytes: null,
+    recommended: null, extras: { vision: true, mtp: "dflash", draftTokens: 15 } };
+  await fakeHost(page, [], [{ id: "off-dflash", modelId: id, status: "listed" }]);
+  await page.route(/\/api\/u\/[^/]+\/library\/text(\?.*)?$/, async (route) => {
+    const real = await (await fetchReal(route)).json();
+    real.entries.unshift({ key: "dflash", name: "Drafting model", starred: false,
+      copies: [{ ...real.entries[0].copies[0], kind: "local", shared: true, offeringId: "off-dflash", label: "box/" + id,
+        rawName: id, endpointId: "ep-box", endpointName: "box", capabilities: { vision: true, contextWindow: 131072 } }] });
+    real.total++;
+    await route.fulfill({ json: real });
+  });
+  await page.route("**/offerings/off-dflash/settings", (route) => route.fulfill({ json: { values: {}, sources: {}, defaults: {}, dropped: [], contextWindow: { value: 131072, source: "host" } } }));
+  await page.route("**/offerings/off-dflash/serving", (route) => route.fulfill({ json: serving }));
+  await page.goto(`/#/u/${userId}/models/text`);
+  const row = page.locator('[data-entry="dflash"]');
+  await row.locator(".lrow-main").click();
+  await row.getByRole("button", { name: /^Settings for/ }).click();
+  const drawer = page.getByRole("complementary", { name: "Settings for Drafting model" });
+  await drawer.getByRole("button", { name: "Serving" }).click();
+  await expect(drawer.getByRole("checkbox", { name: /^DFlash/ })).toBeChecked();
+  const tokens = drawer.getByLabel("Draft tokens");
+  await expect(tokens).toHaveAttribute("placeholder", "15");
+  await tokens.fill("40");
+  await tokens.blur();
+  await expect(tokens).toHaveValue("15");
+  await shot("web");
+  const save = page.waitForRequest((r) => r.method() === "PUT" && r.url().endsWith("/serving"));
+  await drawer.getByRole("button", { name: "Save", exact: true }).click();
+  expect((await save).postDataJSON().settings).toEqual({ ...settings, draftMax: 15 });
+
+  await serveDashboard(page, {
+    "/host/v1/models": { models: [{ id: "Model-NVFP4", server: "vllm", kind: "chat", state: "loaded", placement: settings.placement, size: 17_000_000_000 }] },
+    "/host/v1/models/settings": { ...serving, model: "Model-NVFP4", extras: { vision: false, mtp: "dflash", draftTokens: 15 } },
+  });
+  await page.goto("https://host.test/#text");
+  await page.getByRole("button", { name: "Settings", exact: true }).click();
+  const host = page.getByRole("dialog", { name: "Model settings" });
+  await expect(host.getByLabel("Draft tokens")).toHaveCount(0);
+  await host.getByRole("checkbox", { name: /^DFlash/ }).uncheck();
+  await shot("host");
+  const hostSave = page.waitForRequest((r) => r.method() === "PUT");
+  await host.getByRole("button", { name: "Save", exact: true }).click();
+  expect((await hostSave).postDataJSON().settings).toEqual({ ...settings, mtp: false });
+});
+
+
 test("a model display name follows its copy and the relationship stays inside details", async ({ page, baseURL }) => {
   const userId = await enter(page, baseURL!);
   const modelId = "lyrica/Qwen3.6-35B-A3B-HauhauCS/Qwen3.6-35B-A3B-HauhauCS-Aggressive-Q8_K_P.gguf";

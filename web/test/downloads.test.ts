@@ -109,6 +109,14 @@ describe("what a repository offers", () => {
     // One already on the host isn't ticked again.
     expect(companionsOf(choices.map((c) => (c.kind === "vision" ? { ...c, present: true } : c)), "m-Q4_K_M.gguf")).toEqual(["MTP/mtp-m-Q4_K_M.gguf"]);
   });
+  it("offers DFlash files as a model's companions too", () => {
+    const list: HubFiles = { source: "huggingface", repo: "a/b", gated: false, free: 100 * GB, files: [
+      file("m-Q4_K.gguf", 5 * GB), file("m-Q8_0.gguf", 9 * GB), file("dflash-m-Q4_K.gguf", GB), file("dflash/dflash-m-Q8_0.gguf", GB),
+    ] };
+    const { choices } = fileChoices(list);
+    expect(choices.map((c) => c.kind)).toEqual([undefined, undefined, "dflash", "dflash"]);
+    expect(companionsOf(choices, "m-Q8_0.gguf")).toEqual(["dflash/dflash-m-Q8_0.gguf"]);
+  });
   it("offers a safetensors repository whole, and names the big files it leaves out", () => {
     const list: HubFiles = { source: "huggingface", repo: "a/b", gated: false, free: 10 * GB, files: [
       file("model.safetensors", 16 * GB), file("config.json", 1000),

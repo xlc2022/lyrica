@@ -13,6 +13,7 @@
     "kind": { "enum": ["chat", "embedding", "rerank", "speak", "transcribe"] },
     "server": { "enum": ["llamacpp", "vllm", "speech", "whispercpp"], "description": "The server that runs it. The model id is its first file for llamacpp and whispercpp, its repository folder for vllm and speech." },
     "engine": { "const": "maya", "description": "Served by Project Maya in llama.cpp's place; listed only where install.sh --maya added it." },
+    "vendor": { "const": "nvidia", "description": "Listed only on a host with NVIDIA GPUs: the AMD image of its server doesn't read the model." },
     "vision": { "const": true, "description": "It sees images though no projector file (mmproj) or Maya vision companion says so." },
     "needsGiB": { "type": "number", "exclusiveMinimum": 0, "description": "The GPU memory it wants loaded, in GiB." },
     "sampling": {
@@ -25,7 +26,7 @@
     "repo": { "type": "string", "pattern": "^[\\w.-]{1,96}/[\\w.-]{1,96}$", "description": "The Hugging Face repository, owner/name." },
     "revision": { "type": "string", "pattern": "^[0-9a-f]{40}$", "description": "The commit to download." },
     "files": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/file" }, "description": "Its files; the first is the model for llamacpp and whispercpp." },
-    "companions": { "type": "array", "minItems": 1, "items": { "type": "string" }, "description": "Names of files in companions/ whose files it also downloads (Maya starters only)." }
+    "companions": { "type": "array", "minItems": 1, "items": { "type": "string" }, "description": "Names of files in companions/ whose files it also downloads (Maya and vLLM starters only)." }
   },
   "$defs": {
     "sampling": {

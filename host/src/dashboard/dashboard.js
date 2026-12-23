@@ -754,8 +754,10 @@ async function editModel(m) {
   vision.onchange = () => set("vision", vision.checked ? undefined : false);
   const mtp = h("input", { type: "checkbox" });
   mtp.onchange = () => set("mtp", mtp.checked ? undefined : false);
-  const draftMax = numberInput("Draft tokens", d.draftMax, { min: 1, max: 6, placeholder: "2", onValue: (v) => set("draftMax", v) });
-  const draftRow = srow("Draft tokens", draftMax, { title: TIPS.draftTokens, unit: "of 6" });
+  const block = info.extras?.draftTokens;
+  const draftCheck = () => block ? checkRow("DFlash", mtp, TIPS.dflash) : checkRow("MTP", mtp, info.extras.mtp === "file" ? TIPS.mtpFile : TIPS.mtpBuiltIn);
+  const draftMax = numberInput("Draft tokens", d.draftMax, { min: 1, max: block ?? 6, placeholder: String(block ?? 2), onValue: (v) => set("draftMax", v) });
+  const draftRow = srow("Draft tokens", draftMax, { title: block ? TIPS.dflashTokens : TIPS.draftTokens, unit: `of ${block ?? 6}` });
   const loras = llama && info.adapters ? lorasRow(info, () => d.loras ?? [], (v) => set("loras", v.length ? v : undefined), refresh) : null;
   const reset = h("button", { type: "button", class: "link sm", title: TIPS.memoryReset, onclick: () => {
     for (const k of MEMORY_KEYS) delete d[k];
@@ -813,7 +815,8 @@ async function editModel(m) {
     maya && info.extras?.vision ? checkRow("Vision", vision, "Load the vision tower so this model can read images.") : null,
     llama ? [srow("KV cache", kv), ramRow, tableRow, checkRow("Flash attention", flash), projectorRow, loras,
       info.extras?.vision ? checkRow("Vision", vision, TIPS.vision) : null,
-      info.extras?.mtp ? [checkRow("MTP", mtp, info.extras.mtp === "file" ? TIPS.mtpFile : TIPS.mtpBuiltIn), draftRow] : null].flat() : null);
+      info.extras?.mtp ? [draftCheck(), draftRow] : null].flat() : null,
+    vllm && info.extras?.mtp ? draftCheck() : null);
 
   // ---- Throughput ----
   const mayaMtp = h("select", { "aria-label": "MTP drafting" },

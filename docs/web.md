@@ -861,10 +861,10 @@ or `…/panel/t/<pool>/<project-thread>/threads`. A project's threads list is
   `[{ file, strength }]`, Add… picking from the host's `adapters` for the
   model's architecture, each Strength 0 to 2 clamped when the field is left,
   Remove, and "Missing on this host" for a saved file the host no longer
-  lists), Vision, MTP; **Look up**, `POST …/lookup`,
+  lists), Vision, MTP (**DFlash** when the draft is one, vLLM models too); **Look up**, `POST …/lookup`,
   with a **Repository** popover on `need_repo`), **Missing files**
   (`MissingCompanions`: for a model with an `origin` that lacks a projector
-  or MTP file, `GET …/hosts/:id/hub/files` for its repository, the missing
+  or draft file (MTP or DFlash), `GET …/hosts/:id/hub/files` for its repository, the missing
   companions with the one the host would pair first, and **Download**,
   `POST …/hosts/:id/downloads`; the drawer stays open with its edits),
   Throughput and Template (a custom
