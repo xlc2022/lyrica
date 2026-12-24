@@ -2093,8 +2093,9 @@ is in `compose.yaml`. `compose.nvidia.yaml` builds it for CUDA.
 host-api, with a different command.
 
 - It is the only container that goes out, on the `egress` network, alone.
-- It reaches nothing else. host-api calls it through the internal
-  `fetch-api` network, and it is not on `models`.
+- host-api calls it through the internal `fetch-api` network, and it is not
+  on `models`. If it calls host-api, it gets no more than a device on the
+  LAN: a request needs a paired client, the password or an API key.
 - It mounts only `lyrica/`, read-write, and has no GPU.
 - It answers only the address of host-api.
 - The download record and the download list are in its own `fetch-data`

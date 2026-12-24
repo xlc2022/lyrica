@@ -231,8 +231,6 @@ export interface ApiAccessOptions {
   lanPort: number;
   state: StateFile;
   runtime: () => Runtime | null;
-  /** Peers that may not call in at all (fetch, which reaches the internet): the same check as host-api's other listeners. */
-  refusePeer?: (address: string) => Promise<boolean>;
   log: Logger;
   now?: () => number;
 }
@@ -457,10 +455,6 @@ export class ApiAccess {
   private async handle(req: IncomingMessage, res: ServerResponse): Promise<void> {
     try {
       const address = plainAddress(req.socket.remoteAddress);
-      if (await this.o.refusePeer?.(address)) {
-        res.socket?.destroy();
-        return;
-      }
       const a = this.current;
       if (!a) throw notFound();
       // The key first: a right key always works, whatever others have guessed.
