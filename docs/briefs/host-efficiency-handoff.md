@@ -17,7 +17,7 @@ Every change in this dossier **must** preserve these invariants. Any PR that wea
 1. **No prompt, reply, image, video, audio, or token-ID persistence to disk.** Never add disk-backed prompt caches, KV-cache snapshots, checkpoints, or temp files on host/volume storage. Keep `MAYA_DS4_SLOT_KEEP=0`, `MAYA_NC_SLOT_KEEP=0`, `MAYA_SAVINGS_PATH=off`, and `withoutResume()`.
 2. **No request content in logs or error messages.** Keep `logging: { driver: none }` on all model servers, `ulimits: { core: 0 }` on all containers, and primitive metadata-only logging in `host/src/log.ts`. Keep ComfyUI/sd.cpp exception stripping.
 3. **Preserve `forget` and cross-tenant isolation semantics.** Keep `LlamaCpp.eraseSlots()`, Koharu `/drop`, ComfyUI upload blanking + `/history` clearing, and `Scrubber` stripping of `timings`, `kv_transfer_params`, and cached-token usage when `!shareCache`.
-4. **Preserve network isolation.** `host-api` and `models` keep no egress; `fetch` remains blocked from calling `host-api` (any DNS optimization in `refusePeer`/`isCaller` must not introduce a stale-IP window after a `fetch` container restart).
+4. **Preserve network isolation.** `host-api` and `models` keep no egress; `fetch` answers only `host-api` (any DNS optimization in `isCaller` must not introduce a stale-IP window after a `host-api` container restart). `host-api` no longer refuses calls by `fetch`'s address: every request needs a paired client, the password or an API key anyway.
 5. **No signed-URL query strings or hub tokens on disk or leaked in memory.**
 
 ---
@@ -124,7 +124,7 @@ Targets the hot request path, GPU telemetry, VRAM/RAM planning bugs, backpressur
 - **Where:** `host/compose.yaml:79-82`, `host/src/main.ts:136-139`, `host/src/fetch/main.ts:25`
 - **Problem:**
   1. `compose.yaml` spawns `node -e ...` every 2 s just to stat `/serving/llamacpp.ini`.
-  2. `host.refusePeer` and `fetch/main.ts:isCaller` call `dns.lookup(...)` on libuv's 4-thread pool for every incoming request.
+  2. `fetch/main.ts:isCaller` calls `dns.lookup(...)` on libuv's 4-thread pool for every incoming request.
 - **Fix:**
   1. Change healthcheck to `["CMD", "test", "-e", "/serving/llamacpp.ini"]`.
   2. Replace `dns.lookup` with a coalesced `dns.promises.resolve4` (c-ares, off libuv's threadpool; fall back to `lookup` only if needed for `/etc/hosts` in tests), or skip lookup when the peer IP is not on a private/container subnet (e.g., loopback). Preserve the no-stale-IP invariant when `fetch` restarts.
@@ -274,7 +274,7 @@ Each of these is localized to a single container service and can be landed toget
 5. End each PR description with the principle served, confirmation that `local/` needs no changes, and `$LYRICA_TOKENS_USED`.
 
 ### Critique checklist (what review will verify)
-- [ ] **Privacy & no-data-retained intact:** No prompt/media/token writes to disk, no new request-content logging, `Scrubber` fast-path cannot bypass any of `usage`/`timings`/`kv_transfer_params`, `refusePeer`/`isCaller` cannot trust a stale IP after `fetch` restarts, and early buffer drops don't break retries or error reporting.
+- [ ] **Privacy & no-data-retained intact:** No prompt/media/token writes to disk, no new request-content logging, `Scrubber` fast-path cannot bypass any of `usage`/`timings`/`kv_transfer_params`, `isCaller` cannot trust a stale IP after `host-api` restarts, and early buffer drops don't break retries or error reporting.
 - [ ] **No regressions under load:** `nvidia-smi` TTL cache is explicitly bypassed (`fresh: true`) after unloads/loads so VRAM planning never acts on stale free-memory readings; `LlamaCpp.measure` fix preserves `cache`/`cacheAll` across vision + LoRA + MTP combinations; `Runtime.pass` backpressure cleans up `drain` listeners on client abort.
 - [ ] **Linear regexes & no new sync I/O:** Any new regex over outside text is linear; no new `*Sync` calls added on `host-api` request paths.
 - [ ] **Tests match production callers:** Tests feed real production shapes and assert post-hook/post-rewrite behaviour—no tautological mocks.

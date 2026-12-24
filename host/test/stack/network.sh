@@ -58,7 +58,8 @@ if [[ $(docker inspect --format '{{.HostConfig.LogConfig.Type}}' "$(compose ps -
 # fetch: the one route out, and nothing else.
 expect yes "fetch reaches the internet" fetch node -e "$(tcp 1.1.1.1 443)"
 expect no  "fetch can't reach the models network" fetch node -e "$(tcp probe-models 80)"
-expect no  "fetch can't use host-api" fetch node -e "require('https').get({host:'host-api',port:7443,path:'/dashboard/me',rejectUnauthorized:false,timeout:5000},r=>process.exit(0)).on('error',()=>process.exit(1)).on('timeout',()=>process.exit(1))"
+expect yes "fetch gets only the sign-in from host-api" fetch node -e "require('https').get({host:'host-api',port:7443,path:'/host/v1/status',headers:{host:'host-api:7236'},rejectUnauthorized:false,timeout:5000},r=>process.exit(r.statusCode===401?0:1)).on('error',()=>process.exit(1)).on('timeout',()=>process.exit(1))"
+expect no  "fetch doesn't get the local dashboard" fetch node -e "require('http').get({host:'host-api',port:7080,path:'/dashboard/me',headers:{host:'127.0.0.1:7236'},timeout:5000},r=>process.exit(0)).on('error',()=>process.exit(1)).on('timeout',()=>process.exit(1))"
 expect no  "the models network can't use fetch" probe-models wget -q -T 5 -O /dev/null http://fetch:7300/record
 expect yes "host-api can use fetch" host-api node -e "fetch('http://fetch:7300/record').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"
 curl -fsS -o /dev/null http://127.0.0.1:7236/dashboard/me && echo "ok: the machine gets the local dashboard on 127.0.0.1:7236" || { echo "FAIL: local dashboard"; failed=1; }

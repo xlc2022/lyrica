@@ -1,6 +1,5 @@
 // host-api's entry point, run in its container.
 import { foldersFromEnv } from "./folders.ts";
-import { lookup } from "node:dns/promises";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { diskReads } from "./disk.ts";
@@ -130,13 +129,6 @@ for (const c of comfy.byGpu.values()) c.onNodes = (info) => workflows.saveNodes(
 const book = new RecipeBook(dataDir, templates, loadStarters(STARTERS_DIR + "image/", templates));
 host.images = new Images({ book, workflows, runtime: host.runtime, comfy, sdcpp, downloads: host.downloads, modelsDir, serving, log: stdoutLog, koharu: koharuHere });
 host.runtime.afterScan = (parts) => host.images!.publish(parts);
-// fetch shares a network with host-api (for host-api's calls to it) and may not
-// call back. Its address is looked up on every request, so a restart that moves
-// it leaves no window.
-host.refusePeer = async (address) => {
-  const found = await lookup(env.FETCH_HOST || "fetch", { all: true }).catch(() => []);
-  return found.some((a) => a.address === address);
-};
 await host.downloads.start();
 await host.runtime.start(() => host.listen(Number(env.TLS_PORT || 7443), Number(env.LOCAL_PORT || 7080), "0.0.0.0", Number(env.API_PORT || 7444)));
 for (const signal of ["SIGTERM", "SIGINT"] as const) process.on(signal, () => void host.close().then(() => process.exit(0)));
