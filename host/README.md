@@ -1597,7 +1597,8 @@ network. It reads the files as they are, and a missing file fails loudly.
 - It logs only stage names, timings and counts (never the text of a
   picture).
 - It reads models read-only. It keeps the scan of a read in memory for 15
-  minutes, never on disk.
+  minutes after its last use, never on disk. A check each minute removes
+  the scans that are older.
 - Nothing is downloaded at run time. libtorch comes from the official wheel
   of PyTorch by hash. The C shim of Koharu is built from source in the
   image.
@@ -2198,6 +2199,11 @@ in memory. Encrypt swap to keep that content off unencrypted storage.
 - The model servers log nothing (the `none` driver of Docker) and write
   request data only to `tmpfs` (only compiled vLLM kernels in `vllm-cache`
   and Maya shard packs in `maya-packs` use volumes).
+- Each model server runs with a read-only root file system and no
+  capabilities. Thus a write anywhere else fails.
+- Each `tmpfs` has a size limit: 8 GiB for the `/tmp` of ComfyUI and Maya, 2
+  GiB for all others. A server that fills one gets a "no space" error and
+  cannot take the memory of the models.
 - No container leaves a core dump when it crashes (`ulimits: core: 0`). On
   a machine with `systemd-coredump` (the default of NixOS), a core dump
   would keep the memory of a crashed server on disk, prompts and images

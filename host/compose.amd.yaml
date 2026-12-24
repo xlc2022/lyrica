@@ -14,13 +14,16 @@ services:
   llamacpp:
     <<: *server
     image: ghcr.io/ggml-org/llama.cpp:server-rocm-b13597@sha256:32c053295952cb9683adb132137d4dfbafa8f7ce9a080999125d51f9c7b5e877
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
     # --no-slots: no GET /slots, which would show what's being generated. POST /slots/<id>?action=erase stays (a
     # client's forget; on with slot-save-path in the preset, host/README.md).
     command: [--models-preset, /serving/llamacpp.ini, --no-models-autoload, --models-max, "0", --models-memory-margin, "1", --no-slots, --host, 0.0.0.0, --port, "8080"]
     volumes:
       - ${MODELS_DIR}:/models:ro
       - serving:/serving:ro
-    tmpfs: [/tmp]
+    tmpfs: ["/tmp:size=2g"]
 
   # vLLM's image with the audio libraries Voxtral needs (vllm/Dockerfile).
   vllm:
@@ -30,6 +33,9 @@ services:
       args:
         IMAGE: rocm/vllm:rocm10.2.0_ubuntu24.04_py3.14-pytorch_2.14.0_vllm-0.32.0@sha256:380efeed0d5fa65fc044253adc1ce53a04907d1202b30fb36e175370ee39a003
     image: lyrica-host-vllm:rocm
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
     entrypoint: [python3, /lyrica/supervisor.py]
     init: true # reaps what vLLM's engine processes leave behind
     shm_size: 16gb
@@ -38,13 +44,16 @@ services:
       VLLM_NO_USAGE_STATS: "1"
       NCCL_P2P_DISABLE: ${NCCL_P2P_DISABLE:-0} # install.sh --no-gpu-p2p (RCCL reads it too)
       DO_NOT_TRACK: "1"
+      # Compiled kernels go to the vllm-cache volume; elsewhere the container is read-only.
+      TRITON_CACHE_DIR: /root/.cache/triton
+      MIOPEN_USER_DB_PATH: /root/.cache/miopen-db
     volumes:
       - ${MODELS_DIR}:/models:ro
       - serving:/serving:ro
       - vllm-status:/status
       - vllm-cache:/root/.cache
       - ./vllm:/lyrica:ro
-    tmpfs: [/tmp]
+    tmpfs: ["/tmp:size=2g"]
 
   # Ours, built from host/comfyui/Dockerfile: a ComfyUI per GPU in COMFY_GPU
   # (one, or a list such as 0,1), on ports 8188 up.
@@ -67,7 +76,7 @@ services:
       - ${MODELS_DIR}:/models:ro
       - serving:/serving:ro
       - comfyui-status:/status
-    tmpfs: [/tmp, "/triton:exec,mode=1777"]
+    tmpfs: ["/tmp:size=8g", "/triton:exec,mode=1777,size=2g"]
     init: true
     healthcheck:
       # Healthy while off as host-api asks, or on and answering.

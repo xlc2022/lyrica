@@ -335,6 +335,22 @@ describe("tokens and sizes", () => {
     expect(d.get(x!.id)).toMatchObject({ state: "done", url: `${hub.base}/org/repo/resolve/abc123/model-Q4_K_M.gguf` });
     expect(everything(data)).not.toContain("secret-sig-77");
   });
+
+  it("forgets a signed link that is cancelled before it starts, or refused", async () => {
+    const hub = await fakeHub();
+    const signed = { source: "url" as const, url: `${hub.base}/org/repo/resolve/abc123/model-Q4_K_M.gguf?X-Signature=secret-sig-77` };
+    const { d } = setup(hub);
+    // The link waits behind another download.
+    await d.request({ source: "huggingface", repo: "org/repo", files: ["config.json"] });
+    const [x] = await d.request(signed);
+    expect(d.shown(x!).url).toContain("secret-sig-77");
+    d.cancel(x!.id);
+    expect(d.shown(x!).url).not.toContain("secret-sig-77");
+    await settle(d);
+    const full = setup(hub, 0).d;
+    await expect(full.request(signed)).rejects.toThrow("enough free space");
+    expect((full as unknown as { links: Map<string, string> }).links.size).toBe(0);
+  });
 });
 
 describe("links", () => {

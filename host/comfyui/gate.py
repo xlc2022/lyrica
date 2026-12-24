@@ -20,10 +20,10 @@ has none for, that ComfyUI is never started and its status says why, so
 host-api fails image jobs there and shows the problem rather than a card
 that looks healthy.
 
-Each start and stop empties that ComfyUI's input, output and temp folders
-(a tmpfs). host-api blanks a job's uploads after it, but that needs
+Each start and stop empties that ComfyUI's input, output, temp and user
+folders (a tmpfs). host-api blanks a job's uploads after it, but that needs
 ComfyUI: a ComfyUI that crashed mid-job would leave the photo it was given
-there.
+there. The user folder is where ComfyUI keeps saved workflows and settings.
 
 `gate.py --health` is the container's health check: healthy while each
 ComfyUI is off as asked, or on and answering; unhealthy on a GPU it can't
@@ -79,8 +79,8 @@ class Instance:
             pass
 
     def empty(self):
-        """Deletes what is in its input, output and temp folders, keeping the folders."""
-        for folder in self.folders[:3]:
+        """Deletes what is in its folders, keeping the folders."""
+        for folder in self.folders:
             try:
                 names = os.listdir(folder)
             except OSError:

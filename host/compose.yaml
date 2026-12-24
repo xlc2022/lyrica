@@ -132,4 +132,4 @@ services:
     ulimits: { core: 0 }
     volumes:
       - ${MODELS_DIR}:/models:ro
-    tmpfs: ["/tmp:exec"]
+    tmpfs: ["/tmp:exec,size=2g"]
