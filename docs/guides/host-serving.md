@@ -48,8 +48,9 @@ or a quant that is larger than the GPUs still runs, but more slowly.
 1. Set **System RAM** in GB for the host. It is off until you set it. The
    setting is in the **Edit** drawer of the host in Models, Hosts and
    endpoints, or on the Overview of its dashboard. A 96 GB machine permits
-   a maximum of 76 GB. The remainder is for the prompt cache of llama.cpp
-   and the system.
+   a maximum of 76 GB. The remainder is for the prompt caches of llama.cpp
+   and vLLM, and for the system. A vLLM chat model takes its cache when it
+   loads, and the cache cannot go to swap.
 2. Select the **System RAM** setting of the model and give it a limit in
    GB. The setting is on the **Serving** tab of its Settings drawer in
    Lyrica, or in the model Settings of the dashboard.
