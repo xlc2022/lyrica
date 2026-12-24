@@ -230,6 +230,16 @@ describe("DFlash drafts", () => {
     expect(ini).toContain("spec-type = draft-dflash\nspec-draft-n-max = 15\n");
   });
 
+  it("leaves unrelated GGUFs alone when a DFlash file is in a shared folder", () => {
+    const dir = mkdtempSync(join(tmpdir(), "lyrica-models-"));
+    const chat = { "general.architecture": "qwen3", "tokenizer.ggml.model": "gpt2", "qwen3.nextn_predict_layers": 1 };
+    mkdirSync(join(dir, "other"));
+    writeFileSync(join(dir, "Qwen3-8B-Q8_0.gguf"), ggufBytes(chat));
+    writeFileSync(join(dir, "other/Qwen3-4B-Q8_0.gguf"), ggufBytes(chat));
+    writeFileSync(join(dir, "dflash-Muse-Glimmer-1.5-30B-Q8_0.gguf"), ggufBytes({ "general.architecture": "dflash", "dflash.block_size": 16 }));
+    expect(scanTextModels(dir).map((m) => [m.mtp, m.builtInMtp])).toEqual([[null, true], [null, true]]);
+  });
+
   it("gives a safetensors model and its fine-tune the draft folder made for them, and never lists that folder as a model", () => {
     const dir = mkdtempSync(join(tmpdir(), "lyrica-models-"));
     const folder = (name: string, config: object) => {

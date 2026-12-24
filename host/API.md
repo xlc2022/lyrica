@@ -466,13 +466,18 @@ Used by Lyrica Local (`GET /host/v1/models`).
   - A GGUF's companions are never models of their own: a vision projector
     (`mmproj` in its name) and a draft (`mtp-…` or `dflash-…`, or anything
     in an `MTP` or `DFlash` folder). A model finds them beside it or in its
-    repository's folder one or two levels up: the projector F16 or BF16
-    first (an INT4 one first for INT4 weights), the draft whose name is
-    closest to its own. A DFlash file counts only when its
-    `general.architecture` is `dflash`, the one llama.cpp drafts with.
-    A safetensors model's DFlash draft is a folder, `<model>-assistant`
-    with a `DFlash…DraftModel` config: it goes with the vLLM models whose
-    name starts with `<model>` and whose hidden size is the same. A projector picked in the
+    repository's folder one or two levels up. Starters use the projector
+    and draft paths in their manifests. For other GGUFs the host prefers
+    an F16 or BF16 projector (INT4 for INT4 weights) and the closest MTP
+    name. A DFlash file must match the model filename after removing the
+    draft prefix and shard suffix, or be the published draft for that
+    filename. Its architecture must be `dflash` with a block size of at
+    least two.
+    A safetensors draft is a folder, `<model>-assistant`, with a
+    `DFlash…DraftModel` config and every indexed shard. It can be on a
+    different models drive. The hidden size must match. For imports the
+    target name must equal `<model>` or begin with `<model>-`.
+    A projector picked in the
     model's settings (`mmproj` below) replaces the one its name matches.
     `capabilities.vision` is true while it runs with its projector
     (`vision` below).
@@ -705,8 +710,8 @@ embeddings and dictation receive neither parser.
   `spec-type = draft-mtp` or `draft-dflash`, `spec-draft-n-max`
   (`draftMax`: with MTP 1 to 6, 2 by default; with DFlash 1 to
   `draftTokens`, all of them by default) and, for a file, `model-draft`.
-  A vLLM model with a DFlash draft takes `mtp: false` too; it always
-  drafts `draftTokens` (`--speculative-config`). `loras` (`[{ file, strength }]`,
+  A vLLM chat model keeps `mtp: false` even while the draft is missing.
+  When enabled, vLLM drafts `draftTokens` (`--speculative-config`). `loras` (`[{ file, strength }]`,
   up to 8, strength 0 to 2, files from `adapters`) loads LoRA adapters with
   the model as `lora-scaled`, in that order; a file not on the host or made
   for another architecture is refused, and one deleted later is left out at
@@ -1085,10 +1090,12 @@ read the same list.
   RAM, outside the allowance). A model's sizes share
   `variantOf`, each with its `variant` label (`Q3`, `9B`). `size` is the
   bytes to download, `needs` the GPU memory it wants loaded. `state` is
-  `here` once the model and its projector, draft or companions are present.
+  `here` once the model and its pinned companions are present. The
+  serving projector override has no effect on this check.
   It is `downloading` while its own weights or a missing companion for
-  installed weights are on the way, otherwise `available`. A llama.cpp
-  starter missing only its projector or draft reports the size of those files. `fits` is `gpu`, `ram` (system RAM plus
+  installed weights are on the way, otherwise `available`. A starter
+  missing only its projector or DFlash files reports the size of those
+  missing files. `fits` is `gpu`, `ram` (system RAM plus
   GPU memory), `cpu` or `too_big`.
 - `POST /host/v1/text-starters/<id>/download` → `202 { downloads }`:
   downloads its files at the pinned revision from Hugging Face, those not
@@ -1097,7 +1104,9 @@ read the same list.
   of its files. Body `{ folder? }` ("Models folders"). Maya companions and llama.cpp
   projectors stay in the same folder as the weights, including when
   another variant already has a shared file queued there. A different selection returns
-  `409 folder`. The GLM IQ2_M starter also fetches the shared direction
+  `409 folder`. An existing vLLM assistant download resumes on its own
+  drive. If fetch has every file but the host still cannot assemble the
+  starter, the request returns `409 folder`. The GLM IQ2_M starter also fetches the shared direction
   from the pinned Maya-XS repository. Downloading the starter again skips
   recorded files with matching checksums.
 

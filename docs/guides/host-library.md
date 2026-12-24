@@ -50,9 +50,10 @@ Open **Models → Text models → Download model**.
 
 The download starts on that host.
 
-- When you select a GGUF model, Lyrica also selects its vision projector
-  and its MTP or DFlash file, which make the replies faster. They have the
-  marks **Vision**, **MTP** and **DFlash**.
+- Lyrica selects companion files for each GGUF. **Vision** marks the
+  projector that lets the model read images. **MTP** and **DFlash** mark
+  drafts that can speed up replies. If a starter download stops, select
+  the same variant again to get the missing files.
 - For a single `.gguf`, `.safetensors` or `.bin` file, you can paste an
   HTTPS link and enter the SHA-256 checksum.
 

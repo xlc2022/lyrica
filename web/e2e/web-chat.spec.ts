@@ -1296,6 +1296,8 @@ test("the live browser scales input to the page, asks before sending a form and 
     return c.toDataURL("image/jpeg").split(",")[1];
   });
   let resumed = false, form = false, held = false;
+  let acknowledge!: () => void;
+  const receipt = new Promise<void>((resolve) => { acknowledge = resolve; });
   let hold: Promise<void> | undefined;
   const events: { kind: string; x: number; y: number; text: string; allow?: boolean }[] = [];
   await page.route(`**${base}/events`, (route) => route.fulfill({ contentType: "text/event-stream",
@@ -1309,7 +1311,10 @@ test("the live browser scales input to the page, asks before sending a form and 
     for (const ev of body.events) {
       events.push(ev);
       if (ev.key === "Enter") form = true;
-      if (ev.kind === "form") form = false;
+      if (ev.kind === "form") {
+        form = false;
+        await receipt;
+      }
     }
     if (hold) { held = true; await hold; }
     return route.fulfill({ json: { origin, width: 1280, height: 720, image, post: form ? { method: "POST", id: 5, origin } : undefined } });
@@ -1352,6 +1357,13 @@ test("the live browser scales input to the page, asks before sending a form and 
   await drawer.getByRole("button", { name: "Send form" }).click();
   hold = undefined;
   release();
+  // The decision has left the queue. A late cancellation can no longer change it.
+  await expect.poll(() => events.some((e) => e.kind === "form")).toBe(true);
+  await expect(drawer.getByRole("button", { name: "Don’t send" })).toBeDisabled();
+  await expect(drawer.getByRole("button", { name: "Send form" })).toBeDisabled();
+  await expect(resume).toBeDisabled();
+  await noHorizontalScroll(page);
+  acknowledge();
   await expect(resume).toBeEnabled();
   expect(events.filter((e) => e.kind === "form").map((e) => e.allow)).toEqual([true]);
   await resume.click();

@@ -586,9 +586,10 @@ export function validate(model: TextModel, body: Record<string, unknown>, gpus: 
     if (onCpu && (body.placement as Placement | undefined)?.mode !== "auto") throw invalid("Voice models run on the CPU on this host: the placement is { mode: \"auto\" }.");
     if (onCpu) return body as unknown as ModelSettings;
   }
+  // Keep a disabled draft preference when its drive is missing. It still applies when the drive returns.
+  const draftOff = server === "vllm" && model.kind === "chat" && body.mtp === false;
   for (const k of server === "vllm" ? LLAMA_ONLY : VLLM_ONLY) {
-    // vLLM drafts with a DFlash draft, which can be turned off.
-    if (k === "mtp" && model.mtp) continue;
+    if (k === "mtp" && (model.mtp || draftOff)) continue;
     if (body[k] !== undefined) throw invalid(`${k} is for ${server === "vllm" ? "llama.cpp" : "vLLM"} models.`);
   }
   if (model.engine === "maya") {
@@ -629,7 +630,7 @@ export function validate(model: TextModel, body: Record<string, unknown>, gpus: 
   for (const k of ["vision", "mtp"] as const) if (body[k] !== undefined && typeof body[k] !== "boolean") throw invalid(`${k} is true or false.`);
   if (body.mmproj !== undefined && (typeof body.mmproj !== "string" || model.kind !== "chat")) throw invalid("mmproj is a projector's path, for a chat model.");
   if (body.vision !== undefined && !hasVision(model)) throw invalid("This model has no vision projector.");
-  if (body.mtp !== undefined && !model.mtp && !model.builtInMtp) throw invalid("This model has no MTP or DFlash file, or MTP layers.");
+  if (body.mtp !== undefined && !draftOff && !model.mtp && !model.builtInMtp) throw invalid("This model has no MTP or DFlash file, or MTP layers.");
   int(body.draftMax, 1, model.draftTokens ?? MTP_TOKENS, "draftMax");
   if (body.loras !== undefined) {
     const list = body.loras;

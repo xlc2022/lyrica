@@ -1,5 +1,6 @@
 // The Downloads tab's pure parts (src/Downloads.tsx): a host's download in words, a repository named by its owner/name
 // or its page's link, and the choices a repository's files make. Kept apart so a test can check them without a page.
+import { companionKind, ggufCompanions } from "../../core/src/models/companions.ts";
 import type { Hub } from "./api.ts";
 
 import type { HostDownload } from "./api.ts";
@@ -167,36 +168,9 @@ export type CompanionKind = "vision" | "mtp" | "dflash";
 export const COMPANION_WORDS: Record<CompanionKind, string> = { vision: "Vision", mtp: "MTP", dflash: "DFlash" };
 export interface FileChoice { key: string; label: string; files: string[]; size: number; present: boolean; fits: boolean; parts?: number; kind?: CompanionKind }
 
-/** A vision projector (`mmproj` in its name) or a draft (`mtp-…` or `dflash-…`, or in an `MTP` or `DFlash` folder), as the host tells them (host/API.md). */
-export function companionKind(path: string): CompanionKind | undefined {
-  const parts = path.split("/");
-  const name = parts[parts.length - 1]!.toLowerCase();
-  if (name.includes("mmproj")) return "vision";
-  for (const kind of ["mtp", "dflash"] as const) {
-    if (new RegExp(`^${kind}[-_.]`).test(name) || parts.slice(0, -1).some((p) => p.toLowerCase() === kind)) return kind;
-  }
-  return undefined;
-}
-
-/** How many characters two names share, from the start and from the end. */
-function shared(a: string, b: string): number {
-  let head = 0, tail = 0;
-  while (head < a.length && a[head] === b[head]) head++;
-  while (tail < a.length - head && a[a.length - 1 - tail] === b[b.length - 1 - tail]) tail++;
-  return head + tail;
-}
-
-/**
- * What goes with a model when it is ticked: its vision projector (the INT4 one for INT4 weights, else F16 or BF16
- * first) and the MTP or DFlash draft whose name is closest to the model's, as the host pairs them. Those already on the host or too big for it are left out.
- */
+/** Offer the same companions as download_model, skipping files already installed or too large. */
 export function companionsOf(choices: FileChoice[], modelKey: string): string[] {
-  const stem = (k: string) => (k.split("/").pop() ?? k).toLowerCase().replace(/\.gguf$/, "").replace(/^(mtp|dflash)[-_.]/, "");
-  const usable = (c: FileChoice) => !c.present && c.fits;
-  const vision = choices.filter((c) => c.kind === "vision");
-  const projector = (/int4/i.test(stem(modelKey)) ? vision.find((c) => /int4/i.test(c.key)) : undefined) ?? vision.find((c) => /bf16|f16/i.test(c.key)) ?? vision[0];
-  const drafts = choices.filter((c) => c.kind === "mtp" || c.kind === "dflash").sort((a, b) => shared(stem(b.key), stem(modelKey)) - shared(stem(a.key), stem(modelKey)));
-  return [projector, drafts[0]].filter((c): c is FileChoice => !!c && usable(c)).map((c) => c.key);
+  return ggufCompanions(choices, (c) => c.key, modelKey).filter((c) => !c.present && c.fits).map((c) => c.key);
 }
 
 const SHARD = /^(.*)-(\d{5})-of-(\d{5})\.gguf$/i;

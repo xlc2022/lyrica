@@ -5,7 +5,7 @@ import http, { type IncomingMessage, type ServerResponse } from "node:http";
 import type { RecordEntry } from "./downloads.ts";
 import { HostError, invalid, notFound, onlyFields, readJson, refused, sendJson } from "./http.ts";
 import { Scrubber } from "./api-access.ts";
-import { projectorFiles, scanTextModels, type Adapter, type Sampling, type TextModel } from "./library.ts";
+import { pairDrafts, projectorFiles, scanTextModels, type DraftFolder, type Adapter, type Sampling, type TextModel } from "./library.ts";
 import type { Logger } from "./log.ts";
 import { SERVER_NAMES, SERVERS, concurrentOf, contextOf, maxContextOf, serverOf, tableBytes, hasMayaMtp, hasVision, usesVision, validate, type Server } from "./placement.ts";
 import { PRIORITIES, type Priority, type Scheduler } from "./scheduler.ts";
@@ -176,7 +176,11 @@ export class Runtime {
 
   scan(): { models: number; parts: number; proposals: number } {
     const adapters: Adapter[] = [];
-    const text = this.folders.scan((dir) => scanTextModels(dir, adapters, (id) => this.folders.resolve(id)), (m) => m.id);
+    // A vLLM assistant is its own repository and may already be on another drive.
+    const drafts: DraftFolder[] = [];
+    const resolve = (id: string) => this.folders.resolve(id);
+    const text = this.folders.scan((dir) => scanTextModels(dir, adapters, resolve, drafts), (m) => m.id);
+    pairDrafts(text.items, drafts, resolve);
     this.models = text.items.map((m) => this.scheduler.withEngine(withStarterSampling(m))).filter((m) => this.scheduler.serves(m));
     const seen = new Set<string>();
     this.adapters = adapters.filter((a) => !seen.has(a.path) && seen.add(a.path)).sort((a, b) => a.path.localeCompare(b.path));

@@ -280,8 +280,14 @@ export class Host {
         const files = starterFiles(part, await this.downloads.list("huggingface", repo, revision, token))
           .filter((f) => !fetcher.inFlight.has(`lyrica/huggingface/${repo}/${f}`));
         if (!files.length) continue;
-        const made = await this.downloads.request({ source: "huggingface", repo, revision, files, ...(folder === undefined ? {} : { folder }) }, token);
+        // Complete a partial assistant on its own drive, even if the weights are elsewhere.
+        const dest = s.server === "vllm" && repo !== s.repo
+          ? part.files.map((f) => fetcher.destination(`lyrica/huggingface/${repo}/${f}`)).find(Boolean) ?? folder : folder;
+        const made = await this.downloads.request({ source: "huggingface", repo, revision, files, ...(dest === undefined ? {} : { folder: dest }) }, token);
         downloads.push(...made.downloads);
+      }
+      if (!downloads.length && (await this.textStarters()).find((x) => x.id === s.id)?.state === "available") {
+        throw new HostError(409, "folder", "The files are downloaded but the host can’t load the set. Check that each repository is complete in one folder and scan again.");
       }
       this.opts.log("starter downloading", { starter: s.id, files: downloads.length });
       return sendJson(res, 202, { downloads });
@@ -294,7 +300,8 @@ export class Host {
   /** The text starters this host can serve, each with its state here (host/API.md, "Text starters"). */
   private async textStarters() {
     const status = await this.status();
-    return listStarters(status as Parameters<typeof listStarters>[0], this.runtime?.models ?? [], this.downloads?.inFlight ?? new Set());
+    const projectors = new Set(this.runtime?.projectors.map((p) => p.path));
+    return listStarters(status as Parameters<typeof listStarters>[0], this.runtime?.models ?? [], this.downloads?.inFlight ?? new Set(), projectors);
   }
 
   async status() {

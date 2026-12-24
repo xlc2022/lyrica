@@ -1,4 +1,9 @@
-import { describe, expect, it } from "vitest";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { ggufBytes } from "../src/gguf.ts";
+import { scanTextModels } from "../src/library.ts";
+import { describe, expect, it, onTestFinished } from "vitest";
 import { TEXT_STARTERS, listStarters, starterFiles, starterFolder, starterGroups, type StarterHost } from "../src/text-starters.ts";
 
 const GiB = 2 ** 30;
@@ -87,7 +92,7 @@ describe("text starters", () => {
 
   it("marks a starter here once its model is in the folder, and downloading while its files are on the way", () => {
     const qwen = TEXT_STARTERS.find((s) => s.id === "qwen3.5-9b")!;
-    const list = byId(listStarters(host(), [{ id: qwen.model, mmproj: "mmproj.gguf" }], new Set(["lyrica/huggingface/Qwen/Qwen3-Embedding-0.6B-GGUF/Qwen3-Embedding-0.6B-Q8_0.gguf"])));
+    const list = byId(listStarters(host(), [{ id: qwen.model, mmproj: qwen.projector!.path }], new Set(["lyrica/huggingface/Qwen/Qwen3-Embedding-0.6B-GGUF/Qwen3-Embedding-0.6B-Q8_0.gguf"])));
     expect(list.get("qwen3.5-9b")!.state).toBe("here");
     expect(list.get("qwen3-embedding-0.6b")!.state).toBe("downloading");
     expect(list.get("qwen3.5-4b")!.state).toBe("available");
@@ -104,6 +109,32 @@ describe("text starters", () => {
     expect(state(projector, [])?.state).toBe("here");
     expect(starterFolder(s, "SSD", undefined, () => undefined)).toBe("SSD");
     expect(starterFiles(s, { files: s.files.map((path, i) => ({ path, present: i === 0 })) })).toEqual([s.files[1]]);
+  });
+
+  it("repairs only the missing files of an Unbound variant, regardless of the selected projector", () => {
+    const dir = mkdtempSync(join(tmpdir(), "lyrica-starters-"));
+    onTestFinished(() => rmSync(dir, { recursive: true }));
+    const variant = (q: string) => TEXT_STARTERS.find((s) => s.id === `muse-glimmer-1.5-30b-unbound-${q}`)!;
+    const q4 = variant("q4"), q8 = variant("q8");
+    mkdirSync(dirname(join(dir, q8.model)), { recursive: true });
+    for (const s of [q4, q8]) writeFileSync(join(dir, s.model), ggufBytes({ "general.architecture": "muse-glimmer", "tokenizer.ggml.model": "gpt2" }));
+    const install = (s: typeof q8) => {
+      writeFileSync(join(dir, s.projector!.path), ggufBytes({ "general.architecture": "clip" }));
+      writeFileSync(join(dir, s.draft!.path), ggufBytes({ "general.architecture": "dflash", "dflash.block_size": 16 }));
+    };
+    install(q4);
+    const models = scanTextModels(dir);
+    const eight = models.find((m) => m.id === q8.model)!;
+    expect(eight).toMatchObject({ mmproj: null, mtp: null });
+    eight.mmproj = q4.projector!.path;
+    const listing = byId(listStarters(host(), models, new Set()));
+    expect(listing.get(q4.id)?.state).toBe("here");
+    expect(listing.get(q8.id)).toMatchObject({ state: "available", size: q8.projector!.size + q8.draft!.size });
+    install(q8);
+    const complete = scanTextModels(dir).find((m) => m.id === q8.model)!;
+    expect(complete).toMatchObject({ mmproj: q8.projector!.path, mtp: q8.draft!.path, draftTokens: 15 });
+    complete.mmproj = q4.projector!.path;
+    expect(byId(listStarters(host(), [complete], new Set(), new Set([q8.projector!.path]))).get(q8.id)?.state).toBe("here");
   });
 
   it("downloads Nano together with its companions without claiming the other weights", () => {

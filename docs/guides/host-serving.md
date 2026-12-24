@@ -90,8 +90,9 @@ models.
 ### Projector
 
 For [Maya starters](host-library.md#set-up-a-maya-model), use the
-**Vision** switch in **Serving**. On llama.cpp, a GGUF chat model
-loads the vision projector whose name is nearest to its own name.
+**Vision** switch in **Serving**. A llama.cpp starter loads the projector
+listed for its variant. For an imported model, the host looks for a nearby
+`mmproj` file.
 
 - For a fine-tune with a name that is different from its base, select a
   different projector in **Projector**, in the drawer of the model in

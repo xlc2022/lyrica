@@ -682,6 +682,9 @@ describe("workspace tools in a Pi session", () => {
       { path: "MTP/mtp-M-Q8_0.gguf", size: GB / 2, allowed: true, present: false, fits: true },
     ] };
     expect(filesFor(listing, ["M-Q8_0-00002-of-00002.gguf"])).toEqual(["M-Q8_0-00001-of-00002.gguf", "M-Q8_0-00002-of-00002.gguf", "mmproj-F16.gguf", "MTP/mtp-M-Q8_0.gguf"]);
+    const mixed = ["M-INT4-Q4_K.gguf", "M-Q8_0.gguf", "mmproj-INT4.gguf", "mmproj-BF16.gguf"];
+    const files = mixed.map((path) => ({ path, size: GB, allowed: true, present: false, fits: true }));
+    expect(filesFor({ ...listing, files }, mixed.slice(0, 2))).toEqual(mixed);
     expect(filesFor(listing, ["M-Q4_K_M.gguf"], false)).toEqual(["M-Q4_K_M.gguf"]);
     let hosts = [{ id: "h1", name: "blackwell" }, { id: "h2", name: "laptop" }];
     const started: [string, string, string[]][] = [];

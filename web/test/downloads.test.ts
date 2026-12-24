@@ -116,6 +116,8 @@ describe("what a repository offers", () => {
     const { choices } = fileChoices(list);
     expect(choices.map((c) => c.kind)).toEqual([undefined, undefined, "dflash", "dflash"]);
     expect(companionsOf(choices, "m-Q8_0.gguf")).toEqual(["dflash/dflash-m-Q8_0.gguf"]);
+    expect(companionsOf(choices, "m-Unbound-Q8_0.gguf")).toEqual(["dflash/dflash-m-Q8_0.gguf"]);
+    expect(companionsOf(choices, "other-Q8_0.gguf")).toEqual([]);
   });
   it("offers a safetensors repository whole, and names the big files it leaves out", () => {
     const list: HubFiles = { source: "huggingface", repo: "a/b", gated: false, free: 10 * GB, files: [
