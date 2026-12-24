@@ -166,9 +166,10 @@ export async function fakeLlamaRouter(loadState = "loaded", opts: { serving?: st
       const text = `echo: ${body.messages.at(-1).content}`;
       // Error paths: a server error that repeats the prompt, and a stream cut off half way.
       if (text.includes("FAIL")) return json(500, { error: { message: `failed on: ${text}` } });
-      if (text.includes("BREAK")) {
+      if (text.includes("BREAK") || text.includes("HOLD")) {
         res.writeHead(200, { "content-type": "text/event-stream" });
         res.write(`data: ${JSON.stringify({ choices: [{ delta: { content: text } }] })}\n\n`);
+        if (text.includes("HOLD")) return; // the client will cancel
         return void setTimeout(() => res.socket?.destroy(), 5);
       }
       // As llama.cpp answers: standard usage with a cached count, and its own timings, which show a reused prefix.

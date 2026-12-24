@@ -38,6 +38,10 @@ export class Downloads {
   private readonly log: Logger;
   private readonly updates: Updates | undefined;
   private watching: NodeJS.Timeout | null = null;
+  private closed = false;
+  private polling = Promise.resolve();
+  private queued?: Promise<void>;
+  private scanPending = false;
   private done = new Set<string>();
   active = 0;
   /** The paths being downloaded now (queued, downloading or verifying). */
@@ -128,17 +132,31 @@ export class Downloads {
   }
 
   private watch(): void {
-    if (this.watching) return;
+    if (this.watching || this.closed) return;
     this.watching = setInterval(() => void this.refresh().catch(() => {}), 3000);
     this.watching.unref();
   }
 
   /** Reads the record and the downloads, rescanning when one has finished. While fetch doesn't answer it is asked again. */
-  async refresh(): Promise<void> {
+  refresh(): Promise<void> {
+    // A poll that overlaps publication must see later completions without
+    // scheduling the same finished download or its recommendations twice.
+    if (this.queued) return this.queued;
+    const before = this.polling;
+    const next = before.catch(() => {}).then(async () => {
+      this.queued = undefined;
+      if (!this.closed) await this.poll();
+    });
+    this.polling = this.queued = next;
+    return next;
+  }
+
+  private async poll(): Promise<void> {
     const [{ files }, { downloads }] = await Promise.all([this.call("/record"), this.call("/downloads")]).catch((e) => {
       this.watch();
       throw e;
     });
+    if (this.closed) return;
     this.runtime.record = new Map((files as RecordEntry[]).map((r) => [r.path, r]));
     const paths = downloads as { state: string; path: string; folder?: string }[];
     const going = paths.filter((d) => ["queued", "downloading", "verifying"].includes(d.state));
@@ -146,9 +164,19 @@ export class Downloads {
     this.active = going.length;
     this.inFlight = new Map([...going, ...paths.filter((d) => d.state === "uploading")].map((d) => [d.path, d.folder ?? this.runtime.folders.main.name]));
     const finished = (downloads as { id: string; state: string }[]).filter((d) => d.state === "done" && !this.done.has(d.id));
+    if (finished.length || this.scanPending) {
+      this.scanPending = false;
+      this.runtime.changed();
+      try {
+        await this.runtime.scan();
+      } catch (error) {
+        this.scanPending = true;
+        this.watch();
+        throw error;
+      }
+    }
     if (finished.length) {
       for (const d of finished) this.done.add(d.id);
-      this.runtime.scan();
       // A model just downloaded gets its card's recommendations, from the repository it came from.
       for (const m of this.runtime.models) {
         if (m.kind !== "chat" || this.runtime.state.get().recommended[m.id]) continue;
@@ -168,6 +196,7 @@ export class Downloads {
   }
 
   close(): void {
+    this.closed = true;
     if (this.watching) clearInterval(this.watching);
   }
 
@@ -186,6 +215,10 @@ export class Downloads {
    * refusal after that stops it and names what is left.
    */
   async removeModel(id: string, preview: string | null): Promise<{ deleted: string[]; unloaded: string[]; left?: { files: string[]; reason: string } }> {
+    return this.runtime.removingModel(id, () => this.removeModelFiles(id, preview));
+  }
+
+  private async removeModelFiles(id: string, preview: string | null) {
     const plan = this.modelFiles(id);
     // Older single-folder callers can still delete by ID. Multiple roots require an explicit preview.
     if ((preview !== null || this.runtime.folders.list.length > 1) && plan.preview !== preview) {
@@ -200,9 +233,11 @@ export class Downloads {
         deleted.push(file);
       } catch (e) {
         if (!deleted.length) throw e;
+        await this.afterRemoval();
         return { deleted, unloaded: [...unloaded], left: { files: files.slice(i), reason: (e as Error).message } };
       }
     }
+    await this.afterRemoval();
     return { deleted, unloaded: [...unloaded] };
   }
 
@@ -230,9 +265,19 @@ export class Downloads {
     else if (this.updates) await this.updates.deleteFile(file, undefined, root ?? undefined);
     else throw refused("This host can't delete files outside lyrica/.");
     this.log("file deleted", { unloaded: unloaded.length });
-    await this.refresh().catch(() => {});
-    this.runtime.scan();
+    this.runtime.changed(file);
     return { deleted, unloaded };
+  }
+
+  /** Refresh once for the batch. A failed rescan cannot undo a successful delete. */
+  async afterRemoval(): Promise<void> {
+    this.scanPending = true;
+    try {
+      await this.refresh();
+    } catch {
+      // Local files can also be removed while the fetch service is offline.
+      await this.runtime.scan().catch(() => this.log("scan pending after deletion"));
+    }
   }
 
   /** The repository a downloaded model came from, by the download record. */

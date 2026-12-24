@@ -4,7 +4,7 @@
 // architecture and a precision.
 import { closeSync, lstatSync, openSync, readSync, readdirSync, statSync } from "node:fs";
 import { basename, join, relative } from "node:path";
-import { readGguf, readGgufTensors } from "./gguf.ts";
+import { fileVersion, readGguf, readGgufTensors } from "./gguf.ts";
 
 export const ROLES = ["checkpoint", "diffusion", "text_encoder", "vae", "lora", "upscaler", "latent_upscaler", "interpolator", "clip_vision", "segmenter", "unknown"] as const;
 export type Role = (typeof ROLES)[number];
@@ -276,13 +276,13 @@ export function scanParts(root: string): Part[] {
       const path = join(dir, e);
       let st;
       try {
-        st = lstatSync(path);
+        st = lstatSync(path, { bigint: true });
       } catch {
         continue;
       }
       if (st.isDirectory()) walk(path, depth + 1);
       else if (st.isFile() && (e.endsWith(".safetensors") || e.endsWith(".gguf")) && !e.toLowerCase().startsWith("mmproj")) {
-        const key = `${st.size}:${st.mtimeMs}`;
+        const key = fileVersion(st);
         let hit = cache.get(path);
         if (!hit || hit.key !== key) {
           let part: Part | null = null;
@@ -290,6 +290,7 @@ export function scanParts(root: string): Part[] {
             part = readPart(root, path);
           } catch {}
           hit = { key, part };
+          if (cache.size >= 4096) cache.delete(cache.keys().next().value!);
           cache.set(path, hit);
         }
         if (hit.part) parts.push(hit.part);

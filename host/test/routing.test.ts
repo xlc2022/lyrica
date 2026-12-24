@@ -1,3 +1,5 @@
+import { once } from "node:events";
+import https from "node:https";
 import { mkdirSync, mkdtempSync, readFileSync, readdirSync, statSync, truncateSync, unlinkSync, writeFileSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { createServer } from "node:http";
@@ -291,6 +293,92 @@ describe("routing /v1 to the model servers", () => {
     return pair(s.tls, s.me, code);
   }
 
+  // Hold a real result at the worker boundary. No timing assumptions about the
+  // traversal, and the host cannot publish until the test releases the result.
+  function holdResult(runtime: Runtime) {
+    const worker = runtime["scanner"]["worker"]!;
+    const [deliver] = worker.listeners("message");
+    worker.removeAllListeners("message");
+    return new Promise<() => void>((resolve) => {
+      worker.once("message", (data) => resolve(() => {
+        worker.on("message", deliver as (data: unknown) => void);
+        worker.emit("message", data);
+      }));
+    });
+  }
+
+  it("lists the old catalogue, streams and cancels while a real rescan is pending", async () => {
+    const s = await stack();
+    const auth = { port: s.tls, identity: s.me, pinned: await paired(s) };
+    const list = async () => (await call({ ...auth, path: "/host/v1/models" })).body.models.map((m: { id: string }) => m.id);
+    const before = await list();
+    writeFileSync(join(s.models, "new.gguf"), ggufBytes({ "tokenizer.ggml.model": "gpt2" }));
+    const result = holdResult(s.host.runtime!);
+    const pending = call({ ...auth, path: "/host/v1/scan", method: "POST" });
+    const release = await result;
+    expect(await list()).toEqual(before);
+    const cancelled = new Promise<void>((resolve) => {
+      s.router.server.on("request", (req, res) => {
+        if (req.url === "/v1/chat/completions") res.once("close", resolve);
+      });
+    });
+    const req = https.request({
+      host: "127.0.0.1", port: s.tls, key: s.me.key, cert: s.me.cert, rejectUnauthorized: false,
+      path: "/v1/chat/completions", method: "POST", headers: { "content-type": "application/json" },
+    });
+    const answer = once(req, "response");
+    const model = "lyrica/huggingface/Qwen/Qwen3-8B-GGUF/Qwen3-8B-Q4_K_M.gguf";
+    req.end(JSON.stringify({ model, stream: true, messages: [{ role: "user", content: "HOLD" }] }));
+    const [res] = await answer;
+    const [chunk] = await once(res, "data");
+    res.destroy();
+    expect(chunk.toString()).toContain("HOLD");
+    await cancelled;
+    expect(s.host.runtime!.models.map((m) => m.id)).toEqual(before);
+    release();
+    expect((await pending).body).toEqual({ models: before.length + 1, parts: 0, proposals: 0 });
+    expect(await list()).toContain("new.gguf");
+  });
+
+  it("discards a scan overtaken by deletion and publishes one follow-up for all callers", async () => {
+    const s = await stack();
+    const runtime = s.host.runtime!;
+    let publications = 0;
+    runtime.afterScan = () => ({ parts: 0, proposals: ++publications });
+    const result = holdResult(runtime);
+    const pending = runtime.scan();
+    const release = await result;
+    const id = "shared/embed-Q8_0.gguf";
+    unlinkSync(join(s.models, id));
+    runtime.changed(id);
+    const burst = Array.from({ length: 8 }, () => runtime.scan());
+    release();
+    expect(publications).toBe(0);
+    expect(runtime.models.some((m) => m.id === id)).toBe(false);
+    const counts = await Promise.all([pending, ...burst]);
+    expect(publications).toBe(1);
+    expect(counts.every((r) => r.proposals === 1)).toBe(true);
+    expect(runtime.models.some((m) => m.id === id)).toBe(false);
+  });
+
+  it("keeps the catalogue after worker loss, recovers and rejects outstanding scans on close", async () => {
+    const s = await stack();
+    const runtime = s.host.runtime!;
+    const before = runtime.models;
+    const result = holdResult(runtime);
+    const lost = expect(runtime.scan()).rejects.toMatchObject({ code: "unavailable" });
+    await result;
+    await runtime["scanner"]["worker"]!.terminate();
+    await lost;
+    expect(runtime.models).toBe(before);
+    await expect.poll(async () => runtime.scan().catch(() => null), { timeout: 5000 }).toMatchObject({ models: before.length });
+    const closing = holdResult(runtime);
+    const pending = [runtime.scan(), runtime.scan()].map((scan) => expect(scan).rejects.toMatchObject({ code: "unavailable" }));
+    await closing;
+    await runtime.close();
+    await Promise.all(pending);
+  });
+
   it("forgets a client's chats by erasing the slots of each model that served them, which stays loaded", async () => {
     const s = await stack();
     const pinned = await paired(s);
@@ -516,7 +604,13 @@ describe("routing /v1 to the model servers", () => {
     expect(await get()).toMatchObject({ projector: null, matchedProjector: null, projectors: [{ path: "shared/finetune-mmproj-F16.gguf" }], extras: { vision: false } });
     const put = (settings: object) => call({ port: s.tls, path: "/host/v1/models/settings", method: "PUT", identity: s.me, pinned, body: { model: id, settings } });
     expect((await put({ placement: { mode: "auto" }, mmproj: "shared/none.gguf" })).body.error.message).toMatch(/no projector at that path/);
+    // The choice made while the scan is in flight must win over the automatic match.
+    const result = holdResult(s.host.runtime!);
+    const scan = s.host.runtime!.scan();
+    const release = await result;
     expect((await put({ placement: { mode: "auto" }, mmproj: "shared/finetune-mmproj-F16.gguf" })).body.capabilities.vision).toBe(true);
+    release();
+    await scan;
     expect(await get()).toMatchObject({ projector: "shared/finetune-mmproj-F16.gguf", extras: { vision: true } });
     await call({ port: s.tls, path: "/host/v1/models/load", identity: s.me, pinned, body: { model: id } });
     expect(readFileSync(join(s.serving, "llamacpp.ini"), "utf8")).toContain("mmproj = /models/shared/finetune-mmproj-F16.gguf");

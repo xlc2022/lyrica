@@ -130,8 +130,8 @@ export class Host {
 
   async close(): Promise<void> {
     await this.apiAccess.close();
-    this.runtime?.close();
     this.downloads?.close();
+    await this.runtime?.close();
     this.images?.close();
     this.tls.closeAllConnections();
     this.local.closeAllConnections();

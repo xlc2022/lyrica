@@ -5,7 +5,9 @@ import http, { type IncomingMessage, type ServerResponse } from "node:http";
 import type { RecordEntry } from "./downloads.ts";
 import { HostError, invalid, notFound, onlyFields, readJson, refused, sendJson } from "./http.ts";
 import { Scrubber } from "./api-access.ts";
-import { pairDrafts, projectorFiles, scanTextModels, type DraftFolder, type Adapter, type Sampling, type TextModel } from "./library.ts";
+import type { Adapter, Sampling, TextModel } from "./library.ts";
+import { Scanner } from "./scanner.ts";
+import type { Catalogue } from "./scan-worker.ts";
 import type { Logger } from "./log.ts";
 import { SERVER_NAMES, SERVERS, concurrentOf, contextOf, maxContextOf, serverOf, tableBytes, hasMayaMtp, hasVision, usesVision, validate, type Server } from "./placement.ts";
 import { PRIORITIES, type Priority, type Scheduler } from "./scheduler.ts";
@@ -148,11 +150,14 @@ export class Runtime {
   /** The LoRA adapters for text models in the models folder. */
   adapters: Adapter[] = [];
   /** The projector each model's name matches, which a pick in its settings replaces. */
-  private readonly matched = new Map<string, { path: string; size: number } | null>();
+  private matched = new Map<string, { path: string; size: number } | null>();
   /** The download record, by path, from the fetch service. */
   record = new Map<string, RecordEntry>();
   /** Scans image parts too (set when the host has ComfyUI). */
-  afterScan: (() => { parts: number; proposals: number }) | null = null;
+  afterScan: ((parts: Catalogue["parts"]) => { parts: number; proposals: number }) | null = null;
+  private readonly scanner: Scanner;
+  private scanned = false;
+  private removing = new Set<string>();
   readonly scheduler: Scheduler;
   /** Jobs a client tagged with X-Lyrica-Job, text and image alike, for their progress. */
   readonly jobs = new Jobs();
@@ -170,35 +175,60 @@ export class Runtime {
     this.folders = o.folders ?? new Folders([{ name: "Main", dir: o.modelsDir, hostPath: o.modelsDir }]);
     this.state = o.state;
     this.log = o.log;
+    this.scanner = new Scanner(this.folders, () => !!this.afterScan, (data) => this.publish(data), this.log);
     this.flusher = setInterval(() => this.flush(), 60_000);
     this.flusher.unref();
   }
 
-  scan(): { models: number; parts: number; proposals: number } {
-    const adapters: Adapter[] = [];
-    // A vLLM assistant is its own repository and may already be on another drive.
-    const drafts: DraftFolder[] = [];
-    const resolve = (id: string) => this.folders.resolve(id);
-    const text = this.folders.scan((dir) => scanTextModels(dir, adapters, resolve, drafts), (m) => m.id);
-    pairDrafts(text.items, drafts, resolve);
-    this.models = text.items.map((m) => this.scheduler.withEngine(withStarterSampling(m))).filter((m) => this.scheduler.serves(m));
-    const seen = new Set<string>();
-    this.adapters = adapters.filter((a) => !seen.has(a.path) && seen.add(a.path)).sort((a, b) => a.path.localeCompare(b.path));
-    const projectors = this.folders.scan((dir) => projectorFiles(dir), (p) => p.path);
-    this.projectors = projectors.items.map(({ folder: _, ...p }) => p);
-    this.duplicates = [...text.duplicates, ...projectors.duplicates];
-    this.matched.clear();
-    for (const m of this.models) {
-      this.matched.set(m.id, m.mmproj ? { path: m.mmproj, size: m.mmprojSize ?? 0 } : null);
-      this.pick(m);
-    }
-    const images = this.afterScan?.() ?? { parts: 0, proposals: 0 };
-    this.log("scanned", { models: this.models.length, ...images });
-    return { models: this.models.length, ...images };
+  scan(res?: ServerResponse) {
+    return this.scanner.scan(res);
   }
 
-  async start(): Promise<void> {
-    this.scan();
+  /** Keep a new request from reloading a model between unload and unlink. */
+  async removingModel<T>(id: string, remove: () => Promise<T>): Promise<T> {
+    if (this.removing.has(id)) throw refused("This model is already being deleted.");
+    this.removing.add(id);
+    try {
+      return await remove();
+    } finally {
+      this.removing.delete(id);
+    }
+  }
+
+  /** Ignore results from before a download or deletion. A deleted model must
+   * stay unavailable even if the next scan fails. */
+  changed(deleted?: string): void {
+    this.scanner.invalidate();
+    if (!deleted) return;
+    this.models = this.models.filter((m) => m.id !== deleted && !deleted.startsWith(m.id + "/"));
+  }
+
+  private publish(data: Catalogue) {
+    const models = data.models.map((m) => this.scheduler.withEngine(withStarterSampling(m))).filter((m) => this.scheduler.serves(m));
+    const matched = new Map<string, { path: string; size: number } | null>();
+    for (const m of models) {
+      const auto = m.mmproj ? { path: m.mmproj, size: m.mmprojSize ?? 0 } : null;
+      matched.set(m.id, auto);
+      const { mmproj, loras } = this.scheduler.settings(m);
+      this.pickProjector(m, mmproj, data.projectors, auto);
+      this.pickLoras(m, loras, data.adapters);
+    }
+    const images = this.afterScan?.(data.parts) ?? { parts: 0, proposals: 0 };
+    this.models = models;
+    this.matched = matched;
+    this.adapters = data.adapters;
+    this.projectors = data.projectors;
+    this.duplicates = data.duplicates;
+    this.scanned = true;
+    this.log("scanned", { models: models.length, ...images });
+    return { models: models.length, ...images };
+  }
+
+  async start(listen?: () => Promise<unknown>): Promise<void> {
+    // A download that finished while offline can already have triggered the first scan.
+    if (!this.scanned) await this.scan();
+    // The dashboard must be available while pinned models are loading.
+    await listen?.();
     await this.scheduler.start(this.models);
   }
 
@@ -213,9 +243,9 @@ export class Runtime {
    * The model's projector: the one picked in its settings while that file is
    * still here, else the one its name matches. Its sight follows.
    */
-  private pickProjector(m: TextModel, picked: string | undefined): void {
+  private pickProjector(m: TextModel, picked: string | undefined, projectors = this.projectors, auto = this.matched.get(m.id)): void {
     if (m.engine === "maya" || m.server !== "llamacpp" || m.kind !== "chat") return;
-    const p = (picked ? this.projectors.find((x) => x.path === picked) : undefined) ?? this.matched.get(m.id) ?? null;
+    const p = (picked ? projectors.find((x) => x.path === picked) : undefined) ?? auto ?? null;
     m.mmproj = p?.path ?? null;
     if (p) m.mmprojSize = p.size;
     else delete m.mmprojSize;
@@ -223,9 +253,9 @@ export class Runtime {
   }
 
   /** The LoRAs a model loads: those its settings name that are here, for its architecture, in their order. */
-  private pickLoras(m: TextModel, picked: { file: string; strength: number }[] | undefined): void {
+  private pickLoras(m: TextModel, picked: { file: string; strength: number }[] | undefined, adapters = this.adapters): void {
     const here = (picked ?? []).flatMap((l) => {
-      const a = this.adapters.find((x) => x.path === l.file && x.architecture === m.architecture);
+      const a = adapters.find((x) => x.path === l.file && x.architecture === m.architecture);
       return a ? [{ ...l, size: a.size }] : [];
     });
     if (m.server !== "llamacpp" || m.kind !== "chat" || !here.length) {
@@ -239,6 +269,7 @@ export class Runtime {
 
   find(id: unknown): TextModel {
     if (typeof id !== "string" || !id) throw invalid("model is missing.");
+    if (this.removing.has(id)) throw refused("This model is being deleted.");
     const model = this.models.find((m) => m.id === id);
     if (!model) throw notFound("No model with that ID on this host.");
     return model;
@@ -266,9 +297,10 @@ export class Runtime {
     }
   }
 
-  close(): void {
+  close(): Promise<void> {
     clearInterval(this.flusher);
     this.flush();
+    return this.scanner.close();
   }
 
   /** Handles /v1 and the management routes. Returns false for anything else. */
@@ -309,7 +341,8 @@ export class Runtime {
       return true;
     }
     if (pathname === "/host/v1/scan" && method === "POST") {
-      sendJson(res, 200, this.scan());
+      const counts = await this.scan(res);
+      if (!res.destroyed) sendJson(res, 200, counts);
       return true;
     }
     if (pathname === "/host/v1/usage" && method === "GET") {
@@ -375,9 +408,11 @@ export class Runtime {
       if (saved.stretch && rec?.factor && saved.stretch.factor > rec.factor && body.anyway !== true) {
         throw new HostError(409, "above_recommended", `${rec.source.repo.split("/")[0]} documents ${rec.factor}.`);
       }
-      s.saveSettings(model, saved);
-      this.pick(model);
-      sendJson(res, 200, this.describe(model));
+      // A rescan may have published while validation read the GPUs.
+      const current = this.find(model.id);
+      s.saveSettings(current, saved);
+      this.pick(current);
+      sendJson(res, 200, this.describe(current));
       return true;
     }
     // Look up is the download side's: it goes through fetch.
