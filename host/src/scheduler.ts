@@ -1130,13 +1130,13 @@ export class Scheduler {
   }
 
   /**
-   * Erases the prompt slots of a loaded model's server, where the server can
-   * (llama.cpp): a client's forget (API.md, "Forget"). Loads nothing.
-   * Answers how many slots it couldn't erase.
+   * Erases the prompts a loaded model's server keeps, where the server can
+   * (llama.cpp and vLLM): a client's forget (API.md, "Forget"). Loads nothing.
+   * Answers how many slots or caches it couldn't erase.
    */
-  async eraseSlots(id: string): Promise<number> {
+  async eraseText(id: string): Promise<number> {
     const l = this.loaded.get(id);
-    return l?.ready ? ((await this.backend(l.model).eraseSlots?.(l.model)) ?? 0) : 0;
+    return l?.ready ? ((await this.backend(l.model).eraseText?.(l.model)) ?? 0) : 0;
   }
 
   /** A loaded model's server address, or null: for a call that must not load it. */

@@ -98,6 +98,8 @@ def argv(spec):
         # The usage's prompt_tokens_details.cached_tokens, which vLLM leaves out unless asked: the share of a
         # prompt read from its prefix cache (Tokens' Cached, and the prompt speed of what it actually read).
         args += ["--enable-prompt-tokens-details"]
+        # A client's forget: one call that drops the caches (lyrica_forget.py, beside this file).
+        args += ["--middleware", "lyrica_forget.Forget"]
     if not spec.get("embedding") and spec.get("toolCallParser"):
         args += ["--enable-auto-tool-choice", "--tool-call-parser", spec["toolCallParser"]]
     if not spec.get("embedding") and spec.get("reasoningParser"):
@@ -421,6 +423,9 @@ def start(spec):
     # A stretched model is served past its config's max_position_embeddings.
     if spec.get("ropeOverride"):
         env["VLLM_ALLOW_LONG_MAX_MODEL_LEN"] = "1"
+    if ENGINE != "maya":
+        # Where vLLM finds lyrica_forget.
+        env["PYTHONPATH"] = os.pathsep.join(filter(None, [os.path.dirname(os.path.abspath(__file__)), env.get("PYTHONPATH")]))
     # Its own process group, so stopping it also stops vLLM's engine processes.
     command = maya_argv(spec) if ENGINE == "maya" else argv(spec)
     proc = subprocess.Popen(command, env=env, start_new_session=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)

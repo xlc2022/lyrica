@@ -47,12 +47,12 @@ export interface Backend {
   /** Forgets a placement that was measured but won't be loaded. */
   forget?(model: TextModel): void;
   /**
-   * Erases the server's prompt slots for the model, each once its request
-   * ends; what the server saved of them elsewhere (llama.cpp's RAM prompt
-   * cache) stays until newer prompts push it out or the model unloads.
-   * Answers how many slots it couldn't erase.
+   * Erases what the server keeps of the model's requests: llama.cpp's prompt
+   * slots, each once its request ends (its RAM prompt cache stays until newer
+   * prompts push it out or the model unloads), or all of vLLM's caches.
+   * Answers how many it couldn't erase.
    */
-  eraseSlots?(model: TextModel): Promise<number>;
+  eraseText?(model: TextModel): Promise<number>;
   /**
    * Unloads the model. With `release`, another server is about to size itself
    * from what is free on these GPUs: resolve only once all of this server's
@@ -247,7 +247,7 @@ export class LlamaCpp implements Backend {
    * b12973 serves POST /slots/<id> whenever slot-save-path is set (server-context.cpp, post_slots): --no-slots turns
    * off only GET /slots. The router passes the path and query on to the model's server. Answers how many failed.
    */
-  async eraseSlots(model: TextModel): Promise<number> {
+  async eraseText(model: TextModel): Promise<number> {
     const p = this.placed.get(model.id);
     if (!p) return 0;
     const slots = concurrentOf(model, p.settings) ?? 1;
@@ -626,6 +626,17 @@ export class Vllm implements Backend {
     const p = this.placed.get(model.id);
     if (!p) throw unavailable(this.o.name);
     return this.base(p.port);
+  }
+
+  /**
+   * Drops everything vLLM keeps of its requests, on the GPUs and in host memory (host/vllm/lyrica_forget.py). It waits
+   * for a moment with no request running, so a busy model is asked again for up to half an hour. Maya has no such call.
+   */
+  async eraseText(model: TextModel): Promise<number> {
+    const p = this.placed.get(model.id);
+    if (!p || this.o.engine !== "vllm") return 0;
+    const gone = () => this.placed.get(model.id) !== p; // unloaded meanwhile, and its caches with it
+    return poll(async () => gone() || (await fetch(`${this.base(p.port)}/lyrica/forget`, { method: "POST", signal: AbortSignal.timeout(90_000) })).ok, 30 * 60_000, this.o.name, 1000).then(() => 0, () => 1);
   }
 
   /** Stops every server, one from before host-api restarted too, and waits until each is gone. */

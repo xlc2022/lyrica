@@ -2230,7 +2230,7 @@ The lifetime of cached data depends on the model server.
 |---|---|
 | host-api | Only while the request runs. |
 | llama.cpp | A [cleanup request](API.md#forget) asks to erase the slots of each model used by the client. Copies in the RAM prompt cache remain until replaced or the model unloads. `--no-slots` disables the status view. The erase route uses `slot-save-path` on the container's `/tmp` (tmpfs). |
-| vLLM | Its prefix cache, on the GPUs and in host memory (never on disk), until newer prompts replace it or the model unloads. Its output is dropped after it answers. |
+| vLLM | Its prefix cache, on the GPUs and in host memory (never on disk), until newer prompts replace it, the model unloads, or a [cleanup request](API.md#forget) drops it (`vllm/lyrica_forget.py`). Its output is dropped after it answers. |
 | ComfyUI | Its node cache of the last job, and its last 300 console lines (the exception of a node that fails can contain prompt text). Its history is cleared after each job, and its uploads are blanked. Its folders are emptied each time that it starts or stops. It stops after its recipes were idle for 10 minutes. |
 | sd-server | A completed job, its prompt and its images, for ten minutes. It has no call to clear one. |
 | speech and whisper-server | Nothing after the request. |

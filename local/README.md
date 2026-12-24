@@ -195,8 +195,8 @@ memory to disk.
 
 On chat deletion, lock or quit, the app sends
 [`POST /host/v1/forget`](../host/API.md#forget) to each paired host.
-The host asks llama.cpp to erase the slots of the models that served the
-client and asks Headless Koharu to drop its scans. The models stay loaded.
+The host asks llama.cpp to erase the slots, and vLLM to drop the caches, of
+the models that served the client, and asks Headless Koharu to drop its scans. The models stay loaded.
 The client ignores a 404 response from a host without this route.
 
 Lock and Quit first stop every reply, Images job and Translate job (and
@@ -204,9 +204,10 @@ wait for each to let go of its connection), then ask every host at once,
 all within 3 seconds, so nothing new reaches a host after it forgets.
 
 The request cannot remove copies in llama.cpp's RAM prompt cache or the
-prefix cache of a vLLM or Maya model (Maya runs as vLLM does, with no
-erase). The picker warns about this in the tooltip and below a selected
-vLLM or Maya model in the chat header and Settings. See [host data](../docs/guides/local-client.md#host-data)
+prefix cache of a Maya model. The picker warns about Maya in the tooltip and
+below a selected model in the chat header and Settings. It warns about a vLLM
+model in the same places when its entry has no `forgets`: the host is older,
+or the model is for dictation. See [host data](../docs/guides/local-client.md#host-data)
 for the limits of cleanup.
 
 ## Inside

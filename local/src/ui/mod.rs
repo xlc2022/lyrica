@@ -64,11 +64,12 @@ async fn teardown<F>(
 }
 
 /// The engine's name when it keeps a chat's text after Delete (host/API.md,
-/// "Forget"): vLLM and Maya have no way to erase their prefix cache.
+/// "Forget"): Maya has no way to erase its prefix cache, and vLLM only on a
+/// host that says it `forgets`.
 fn keeps_text(m: &Value) -> Option<&'static str> {
     if m["engine"] == "maya" {
         Some("Maya")
-    } else if m["server"] == "vllm" {
+    } else if m["server"] == "vllm" && m["forgets"] != true {
         Some("vLLM")
     } else {
         None
@@ -418,7 +419,7 @@ impl Session {
                 let id = m["id"].as_str().unwrap_or("").to_string();
                 out.push(Choice {
                     label: model_label(m, &id),
-                    // A host's forget erases llama.cpp slots; vLLM's and Maya's prefix caches have no erase (host/API.md, "Forget").
+                    // A host's forget erases llama.cpp slots and vLLM's caches; Maya's prefix cache has no erase (host/API.md, "Forget").
                     tip: match keeps_text(m) {
                         Some(e) => format!("{id}\n{}", retention(e)),
                         None => id.clone(),
@@ -1059,6 +1060,7 @@ pub mod tests {
     fn maya_and_vllm_models_carry_the_retention_notice() {
         let m = |v: Value| keeps_text(&v);
         assert_eq!(m(serde_json::json!({ "server": "vllm" })), Some("vLLM"));
+        assert_eq!(m(serde_json::json!({ "server": "vllm", "forgets": true })), None);
         assert_eq!(m(serde_json::json!({ "server": "llamacpp", "engine": "maya" })), Some("Maya"));
         assert_eq!(m(serde_json::json!({ "server": "llamacpp" })), None);
     }
