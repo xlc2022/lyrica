@@ -40,6 +40,9 @@ buildNpmPackage {
     # The Agent SDK's own Claude Code is linked for other Linux systems and is about 300 MB:
     # on NixOS the Claude plan runs nix/claude-code.nix, the same version, instead (LYRICA_CLAUDE_CODE).
     rm -rf $out/lib/lyrica/node_modules/@anthropic-ai/claude-agent-sdk-linux-*
+    # node-gyp's object files: only the .node files it links from them are loaded,
+    # and patchelf complains about each one ("wrong ELF type").
+    find $out/lib/lyrica/node_modules -type d -path '*/build/Release/*' \( -name obj.target -o -name .deps \) -prune -exec rm -rf {} +
     runHook postInstall
   '';
 
