@@ -19,7 +19,10 @@ use std::{
     collections::{BTreeMap, BTreeSet, HashMap},
     io::Cursor,
     net::SocketAddr,
-    sync::Arc,
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    },
     time::{Duration, Instant},
 };
 
@@ -41,6 +44,8 @@ use uuid::Uuid;
 
 /// How long a scan is kept after its last use.
 const SCAN_LIFE: Duration = Duration::from_secs(15 * 60);
+/// How often scans past their life are looked for.
+const SWEEP: Duration = Duration::from_secs(60);
 /// The most scans kept at once; the least recently used goes first.
 const SCANS: usize = 8;
 /// The largest picture taken, in bytes (as host-api's own limit for images).
@@ -81,6 +86,15 @@ struct Scan {
     route: Route,
     used: Instant,
 }
+
+impl Scan {
+    fn expired(&self) -> bool {
+        self.used.elapsed() >= SCAN_LIFE
+    }
+}
+
+/// Whether the process is about to exit, so it takes no new work.
+static EXITING: AtomicBool = AtomicBool::new(false);
 
 struct App {
     pipeline: Pipeline,
@@ -216,8 +230,17 @@ fn ours(error: anyhow::Error) -> Failure {
 async fn main() -> Result<()> {
     tracing_subscriber::fmt().with_env_filter(tracing_subscriber::EnvFilter::new("warn,koharu_headless=info")).init();
     let app = Arc::new(App { pipeline: Pipeline::new(app_config()), renderer: Renderer::new().passing(), scans: Mutex::new(HashMap::new()) });
+    // A scan goes at the end of its life even if no other picture is read.
+    let kept = Arc::clone(&app);
+    tokio::spawn(async move {
+        let mut sweep = tokio::time::interval(SWEEP);
+        loop {
+            sweep.tick().await;
+            kept.scans.lock().retain(|_, scan| !scan.expired());
+        }
+    });
     let router = Router::new()
-        .route("/health", get(|| async { "ok" }))
+        .route("/health", get(health))
         .route("/read", post(read))
         .route("/letter", post(letter))
         .route("/drop", post(drop_scans))
@@ -232,6 +255,13 @@ async fn main() -> Result<()> {
     tracing::info!(%address, "listening");
     axum::serve(listener, router).await?;
     Ok(())
+}
+
+/// Answers `ok`, or 503 once the process is about to exit, so the host waits
+/// for the fresh one.
+async fn health() -> Result<&'static str, Failure> {
+    ensure_staying()?;
+    Ok("ok")
 }
 
 async fn read(State(app): State<Arc<App>>, Query(query): Query<ReadQuery>, bytes: Bytes) -> Result<Json<Read>, Failure> {
@@ -306,6 +336,8 @@ async fn letter(State(app): State<Arc<App>>, Json(request): Json<LetterRequest>)
     let started = Instant::now();
     let (session, page, lines, route) = {
         let mut scans = app.scans.lock();
+        // One past its life may still wait for the sweep.
+        scans.retain(|_, scan| !scan.expired());
         let scan = scans.get_mut(&request.scan).ok_or_else(|| Failure(StatusCode::NOT_FOUND, "that scan is gone (scans last 15 minutes, and a host restart drops them); read the picture again".to_owned()))?;
         scan.used = Instant::now();
         (Arc::clone(&scan.session), scan.page, scan.lines.clone(), scan.route)
@@ -401,6 +433,7 @@ struct LoadRequest {
 /// process already on another device exits, and Docker starts it again for
 /// the host's next try (as the speech server does).
 async fn load(Json(request): Json<LoadRequest>) -> Result<StatusCode, Failure> {
+    ensure_staying()?;
     if !koharu_runtime::choose(request.gpu) {
         exit_soon();
         return Err(Failure(StatusCode::SERVICE_UNAVAILABLE, "Headless Koharu is restarting to move to another device; try again".to_owned()));
@@ -428,14 +461,25 @@ async fn unload() -> StatusCode {
 }
 
 fn exit_soon() {
+    EXITING.store(true, Ordering::SeqCst);
     tokio::spawn(async {
         tokio::time::sleep(Duration::from_millis(200)).await;
         std::process::exit(0);
     });
 }
 
-/// Refuses work before the host has loaded Headless Koharu on a device.
+/// Refuses work once the process is about to exit.
+fn ensure_staying() -> Result<(), Failure> {
+    if EXITING.load(Ordering::SeqCst) {
+        return Err(Failure(StatusCode::SERVICE_UNAVAILABLE, "Headless Koharu is restarting; try again".to_owned()));
+    }
+    Ok(())
+}
+
+/// Refuses work before the host has loaded Headless Koharu on a device, or
+/// once the process is about to exit.
 fn ensure_loaded() -> Result<(), Failure> {
+    ensure_staying()?;
     match koharu_runtime::chosen() {
         Some(_) => Ok(()),
         None => Err(Failure(StatusCode::SERVICE_UNAVAILABLE, "Headless Koharu isn't loaded".to_owned())),
@@ -991,7 +1035,7 @@ async fn run(app: &App, session: &Arc<Mutex<Session>>, target: Target, stages: i
 /// past `SCANS`.
 fn keep(app: &App, id: Uuid, scan: Scan) {
     let mut scans = app.scans.lock();
-    scans.retain(|_, scan| scan.used.elapsed() < SCAN_LIFE);
+    scans.retain(|_, scan| !scan.expired());
     while scans.len() >= SCANS {
         let Some(oldest) = scans.iter().min_by_key(|(_, scan)| scan.used).map(|(id, _)| *id) else {
             break;

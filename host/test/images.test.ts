@@ -1,9 +1,9 @@
-import { mkdirSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import http from "node:http";
 import net, { type AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { Comfy, ComfyGpus, imageSize, mp4Seconds, mp4Sound, mp4Video, samplingProgress, samplingTime } from "../src/comfy.ts";
 import { clipPlan, Images, inputImage, recipeSize, videoValues } from "../src/images.ts";
 import { ggufBytes } from "../src/gguf.ts";
@@ -1096,6 +1096,25 @@ describe("ComfyUI jobs", () => {
     expect(gone).toBe(false);
     writeFileSync(status, JSON.stringify({ attempt: null }));
     await release;
+  });
+
+  it("has gate.py empty all of ComfyUI's folders when it stops", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "comfy-gate-"));
+    const comfyui = join(dir, "comfyui");
+    // Leaves a file in each folder it is given, as a job would.
+    writeFileSync(comfyui, '#!/bin/sh\nfor a in "$@"; do [ -d "$a" ] && echo x > "$a/left"; done\nexec sleep 30\n', { mode: 0o755 });
+    const ask = (run: boolean) => writeFileSync(join(dir, "comfyui-0.json"), JSON.stringify({ run, attempt: "a" }));
+    ask(true);
+    const env = { ...process.env, COMFY_SERVING: dir, COMFY_STATUS: join(dir, "status"), COMFY_FOLDERS: join(dir, "folders"), CUDA_VISIBLE_DEVICES: "", HIP_VISIBLE_DEVICES: "" };
+    const gate = (await import("node:child_process")).spawn("python3", [join(host, "comfyui/gate.py"), comfyui], { env, stdio: "ignore" });
+    const left = () => (existsSync(join(dir, "folders/0")) ? readdirSync(join(dir, "folders/0"), { recursive: true }) as string[] : []).filter((f) => f.endsWith("left")).sort();
+    try {
+      await vi.waitFor(() => expect(left()).toEqual(["input/left", "output/left", "temp/left", "user/left"]), 10_000);
+      ask(false);
+      await vi.waitFor(() => expect(left()).toEqual([]), 10_000);
+    } finally {
+      gate.kill("SIGTERM");
+    }
   });
 
   it("fails at once, and says why, on a GPU ComfyUI's PyTorch can't run", async () => {

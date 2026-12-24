@@ -29,7 +29,12 @@ services:
         LLAMA_CPP_COMMIT: 3cf03257f219afbe7334045ff7c6a06ac68c627d
     entrypoint: [/opt/maya/.venv/bin/python, /lyrica/supervisor.py]
     init: true
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
     environment:
+      # Its measured drive speeds; the root file system is read-only.
+      HOME: /tmp
       ENGINE: maya
       MAYA_COMMIT: 48e7fc22b7821641eaef1f323f15aa414a63a418
       CUDA_DEVICE_ORDER: PCI_BUS_ID
@@ -58,4 +63,4 @@ services:
       - maya-status:/status
       - maya-packs:/packs
       - ./vllm:/lyrica:ro
-    tmpfs: ["/tmp"]
+    tmpfs: ["/tmp:size=8g"] # pictures and clips being read, too

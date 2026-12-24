@@ -41,7 +41,7 @@ services:
       - ${MODELS_DIR}:/models:ro
       - serving:/serving:ro
       - sdcpp-status:/status
-    tmpfs: [/tmp]
+    tmpfs: ["/tmp:size=2g"]
     healthcheck:
       test: ["CMD", "/app/gate.sh", "--health"]
       interval: 30s
