@@ -16,7 +16,7 @@ import { ggufBytes } from "../src/gguf.ts";
 import { Runtime } from "../src/runtime.ts";
 import { Scheduler } from "../src/scheduler.ts";
 import type { Updates } from "../src/updates.ts";
-import { FakeBackend, FakeGpus, TOKEN, fakeHub } from "./fakes.ts";
+import { FakeBackend, FakeGpus, TOKEN, fakeHub, sha256 } from "./fakes.ts";
 import { call, lyrica, pair, startHost } from "./helpers.ts";
 
 const open: { close(): unknown }[] = [];
@@ -325,7 +325,7 @@ describe("downloads through host-api", () => {
 
     await s.host.downloads!.refresh();
     expect((await s.api("/host/v1/models")).body.models).toEqual([expect.objectContaining({ id: "lyrica/upload/mine.gguf", downloaded: true })]);
-    expect((await s.api("/host/v1/files")).body.files).toEqual([expect.objectContaining({ path: "lyrica/upload/mine.gguf", source: "upload", verified: false })]);
+    expect((await s.api("/host/v1/files")).body.files).toEqual([expect.objectContaining({ path: "lyrica/upload/mine.gguf", source: "upload", verified: false, sha256: sha256(file) })]);
     expect((await s.api("/host/v1/uploads", { body: { name: "mine.gguf", size: file.length } })).body.error.message).toContain("already on this host");
     // It is deleted like any download.
     expect((await s.api(`/host/v1/models/files?model=${encodeURIComponent("lyrica/upload/mine.gguf")}`, { method: "DELETE" })).body.deleted).toEqual(["lyrica/upload/mine.gguf"]);
