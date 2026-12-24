@@ -1,0 +1,105 @@
+name: ARM trial
+on:
+  push:
+    branches: [claude/project-thread-amahmf]
+permissions:
+  contents: read
+defaults:
+  run:
+    shell: bash
+env:
+  NIX_SHA: bf6d12da4aeaae38ab509dc736df648597bcdee051046ea76d3d53d5b18fa54a
+jobs:
+  nix:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v7
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@v7
+        with: { node-version: 24 }
+      - name: Install Nix
+        run: |
+          curl -fsSL -o "$RUNNER_TEMP/nix-install" https://releases.nixos.org/nix/nix-2.34.6/install
+          echo "$NIX_SHA  $RUNNER_TEMP/nix-install" | sha256sum -c -
+          sh "$RUNNER_TEMP/nix-install" --daemon --yes
+          echo /nix/var/nix/profiles/default/bin >>"$GITHUB_PATH"
+      - run: |
+          uname -m; df -h /
+          echo 'DPkg::Lock::Timeout "600";' | sudo tee /etc/apt/apt.conf.d/90lyrica-ci >/dev/null
+          sudo apt-get update
+          sudo apt-get install -y build-essential gocryptfs fuse3
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+      - run: .github/runner/check-nix.sh
+        env:
+          LYRICA_SANDBOX_TESTS: require
+      - if: always()
+        run: df -h /
+  boot:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v7
+        with: { persist-credentials: false }
+      - name: Install Nix
+        run: |
+          curl -fsSL -o "$RUNNER_TEMP/nix-install" https://releases.nixos.org/nix/nix-2.34.6/install
+          echo "$NIX_SHA  $RUNNER_TEMP/nix-install" | sha256sum -c -
+          sh "$RUNNER_TEMP/nix-install" --daemon --yes
+          echo 'extra-system-features = nixos-test kvm' | sudo tee -a /etc/nix/nix.conf
+          sudo systemctl restart nix-daemon
+          echo /nix/var/nix/profiles/default/bin >>"$GITHUB_PATH"
+      - name: Boot a NixOS system with the module on
+        run: |
+          ls -l /dev/kvm || echo "no KVM: QEMU emulates"
+          cat >"$RUNNER_TEMP/boot.nix" <<'EOF'
+          let
+            flake = builtins.getFlake (builtins.getEnv "GITHUB_WORKSPACE");
+            pkgs = flake.inputs.nixpkgs.legacyPackages.aarch64-linux;
+          in pkgs.testers.runNixOSTest {
+            name = "lyrica-arm-boot";
+            globalTimeout = 3000;
+            nodes.machine = {
+              imports = [ flake.nixosModules.default ];
+              services.lyrica.enable = true;
+              services.lyrica.mcpNixos = true;
+              virtualisation.memorySize = 6144;
+              virtualisation.cores = 4;
+              virtualisation.diskSize = 8192;
+              system.stateVersion = "26.05";
+            };
+            testScript = ''
+              machine.wait_for_unit("lyricad.service", timeout=1500)
+              machine.wait_until_succeeds("curl -fsS http://127.0.0.1:7340/ | grep -i '<html'", timeout=600)
+              print(machine.succeed("uname -m; lyrica admin setup-code | wc -c; systemctl --failed --no-legend"))
+              for unit in ["lyricad", "lyrica-caddy", "lyrica-tailscaled"]:
+                  machine.succeed(f"systemctl is-active {unit}.service")
+              print(machine.succeed("$(systemctl show lyricad -p Environment --value | tr ' ' '\\n' | sed -n 's/^LYRICA_CLAUDE_CODE=//p') --version"))
+            '';
+          }
+          EOF
+          nix --extra-experimental-features "nix-command flakes" build --impure --no-link -L --file "$RUNNER_TEMP/boot.nix" 2>&1 | grep -v "copying path"
+  unit:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
+    steps:
+      - uses: actions/checkout@v7
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@v7
+        with: { node-version: 24 }
+      - run: |
+          echo 'DPkg::Lock::Timeout "600";' | sudo tee /etc/apt/apt.conf.d/90lyrica-ci >/dev/null
+          sudo apt-get update
+          sudo apt-get install -y build-essential bubblewrap gocryptfs fuse3 openssh-server passt nftables shellcheck
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+      - run: npm ci
+      - run: |
+          sudo env "PATH=$PATH" bash tools/install-browsers.sh
+          sudo install -m 0755 "$(command -v node)" /opt/lyrica/tools/bin/node
+      - run: npm test -- --shard=${{ matrix.shard }}/3
+        env:
+          LYRICA_SANDBOX_TESTS: require
