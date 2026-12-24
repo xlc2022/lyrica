@@ -11,7 +11,7 @@ import { LlamaCpp, Vllm } from "../src/backends.ts";
 import { ggufBytes } from "../src/gguf.ts";
 import { familyParsers, scanTextModels, templateCapabilities } from "../src/library.ts";
 import { stdoutLog, type Logger } from "../src/log.ts";
-import { readRaw, Runtime, withoutResume } from "../src/runtime.ts";
+import { readRaw, Runtime, withEffort, withoutResume } from "../src/runtime.ts";
 import { HostError } from "../src/http.ts";
 import { Scheduler } from "../src/scheduler.ts";
 import { StateFile } from "../src/state.ts";
@@ -1042,9 +1042,47 @@ it("offers a thinking switch only for templates that read enable_thinking, and s
   // DeepSeek V4 reads the switch and only max: still a switch.
   expect(templateCapabilities("{%- if enable_thinking is defined -%}{%- endif -%}{%- if thinking and reasoning_effort is defined and reasoning_effort == 'max' -%}{%- endif -%}")).toMatchObject({ reasoning: ["off", "on"] });
   expect(templateCapabilities("{%- if enable_thinking is defined -%}{%- endif -%}{%- if thinking and reasoning_effort is defined and reasoning_effort == 'max' -%}{%- endif -%}")).not.toHaveProperty("efforts");
+  // Hy4.1 Flash toggles thinking on/off via reasoning_effort ('no_think' / 'high'): reported as a switch with no efforts.
+  const hy41 = "{%- if not reasoning_effort is defined -%}\n{%- set reasoning_effort = 'high' -%}\n{%- elif reasoning_effort not in ['no_think', 'high'] -%}\n{%- endif -%}";
+  expect(templateCapabilities(hy41)).toMatchObject({ reasoning: ["off", "on"] });
+  expect(templateCapabilities(hy41)).not.toHaveProperty("efforts");
   // DeepSeek R1's template opens <think> itself: the model always thinks, so there's nothing to switch.
   expect(templateCapabilities("{{ '<|Assistant|>' }}<think>\n")).toMatchObject({ reasoning: null, opensThinking: true });
   expect(templateCapabilities("{{ messages }}").reasoning).toBeNull();
+});
+
+it("discovers Hy4.1 Flash with SWA, pooled indexer, Engram table and no_think/high toggle", () => {
+  const dir = mkdtempSync(join(tmpdir(), "lyrica-hy41-"));
+  const pattern = Array.from({ length: 42 }, (_, i) => i >= 2 && i % 4 !== 1);
+  const template = "{%- if not reasoning_effort is defined -%}\n{%- set reasoning_effort = 'high' -%}\n{%- elif reasoning_effort not in ['no_think', 'high'] -%}\n{%- endif -%}\n{%- if tools -%}tools{%- endif -%}";
+  writeFileSync(join(dir, "Hy4.1-flash-Q4_K_M-00001-of-00002.gguf"), ggufBytes({
+    "general.architecture": "hy_v4_flash",
+    "tokenizer.ggml.model": "gpt2",
+    "tokenizer.chat_template": template,
+    "hy_v4_flash.block_count": 42,
+    "hy_v4_flash.context_length": 1048576,
+    "hy_v4_flash.embedding_length": 3072,
+    "hy_v4_flash.attention.head_count_kv": 1,
+    "hy_v4_flash.attention.key_length": 576,
+    "hy_v4_flash.attention.sliding_window": 512,
+    "hy_v4_flash.attention.sliding_window_pattern": pattern,
+    "hy_v4_flash.attention.indexer.key_length": 128,
+  }, { "token_embd.weight": [120832, 3072], "blk.1.ffn_down_exps.weight": [512, 1536] }, { "token_embd.weight": 0, "blk.1.ffn_down_exps.weight": 1024 }));
+  const shard2 = ggufBytes({ "split.no": 1, "split.count": 2 }, { "per_layer_token_embd.weight": [650000000, 96] }, { "per_layer_token_embd.weight": 0 });
+  writeFileSync(join(dir, "Hy4.1-flash-Q4_K_M-00002-of-00002.gguf"), Buffer.concat([shard2, Buffer.alloc(4096)]));
+  const [model] = scanTextModels(dir);
+  expect(model).toBeDefined();
+  const fullLayers = pattern.filter((p) => !p).length;
+  const swaLayers = pattern.filter(Boolean).length;
+  expect(model!.kvPerToken).toBe(2 * fullLayers * 576 + fullLayers * 128 * 2);
+  expect(model!.kvWindows).toEqual([{ elements: 2 * swaLayers * 576, window: 512 }]);
+  expect(model!.layerTable).toBeGreaterThan(0);
+  expect(model!.capabilities).toMatchObject({ tools: true, reasoning: ["off", "on"] });
+  expect(model!.capabilities.efforts).toBeUndefined();
+  expect(withEffort({ chat_template_kwargs: { enable_thinking: false } }, model!)).toEqual({ chat_template_kwargs: { reasoning_effort: "no_think" } });
+  expect(withEffort({ chat_template_kwargs: { enable_thinking: true } }, model!)).toEqual({ chat_template_kwargs: { reasoning_effort: "high" } });
+  expect(withEffort({ reasoning_effort: "none" }, model!)).toEqual({ chat_template_kwargs: { reasoning_effort: "no_think" } });
+  expect(withEffort({ reasoning_effort: "medium" }, model!)).toEqual({ chat_template_kwargs: { reasoning_effort: "high" } });
 });
 
 it("uses the Llama tool parser only for Llama 3.x families", () => {

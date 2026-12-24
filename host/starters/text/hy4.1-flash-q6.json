@@ -1,0 +1,35 @@
+{
+  "$schema": "../text.schema.json",
+  "name": "Hy4.1 Flash Q6",
+  "variantOf": "Hy4.1 Flash",
+  "variant": "Q6",
+  "kind": "chat",
+  "server": "llamacpp",
+  "needsGiB": 126,
+  "sampling": {
+    "temperature": 0.9,
+    "topP": 1,
+    "topK": 0,
+    "minP": 0
+  },
+  "notes": "Tencent Hy4.1 Flash (Tencent Hy License 1.0), 220B-A12B multimodal MoE on llama.cpp. Xylolabs's imatrix GGUF (AngelSlim's files omit scale tensors stock llama.cpp requires); per Xylolabs's benchmarks Q6_K matches Q8_0 within noise at 35 GB less. Part 2 is the 35.6 GB IQ4_NL Engram table (per_layer_token_embd.weight), which llama.cpp reads from SSD on demand and never puts on a GPU (Embedding table: Disk or RAM). Needs: 121.0 GiB of part 1 weights, the 1.0 GiB BF16 projector, cache and working memory. Sampling: Tencent's card (temperature 0.9, top_p 1.0; top_k and min_p off).",
+  "repo": "Xylolabs/Hy4.1-flash-GGUF",
+  "revision": "4a5342f3726ea3a548969f812f7210771fd99440",
+  "files": [
+    {
+      "path": "Hy4.1-flash-Q6_K-00001-of-00002.gguf",
+      "size": 129889934336,
+      "sha256": "9980826757d9c4d4e9c0cf23c5fa5ca51d04bc0ffb28475de0c84b009004b5e6"
+    },
+    {
+      "path": "Hy4.1-flash-Q6_K-00002-of-00002.gguf",
+      "size": 35640346656,
+      "sha256": "8162019e0e7ed4ee74157c704f2179a333ffc55ea8a1b0afdc9fe0efebe552e9"
+    },
+    {
+      "path": "mmproj-Hy4.1-flash-BF16.gguf",
+      "size": 1044397760,
+      "sha256": "58d69c5afe5d3afd571483213e80f41670f60d17865025b71e2d3c44de11122d"
+    }
+  ]
+}

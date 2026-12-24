@@ -92,10 +92,14 @@ user's default for this copy (initially true). Other models receive no
   that a `reasoning_effort` (`low`, `medium`, `high`) for a model with
   `efforts` becomes `chat_template_kwargs.reasoning_effort`, in the
   template's own word for that level, and `none` for one whose `reasoning`
-  also has `off` (Qwen 4) becomes `chat_template_kwargs.enable_thinking: false`,
+  also has `off` (Qwen 4) becomes `chat_template_kwargs.enable_thinking: false`;
+  for a template that toggles thinking on/off through `reasoning_effort`
+  (Hy4.1 Flash: `no_think` and `high`), `enable_thinking` or `reasoning_effort`
+  becomes `chat_template_kwargs.reasoning_effort` in its off/on word;
   a model from a text starter with `sampling` (or a Mistral 5 GGUF that names none, on llama.cpp) gets each of its values that the
   request leaves out (its `thinkingOff` ones when the request turns thinking
-  off with `enable_thinking: false` or an effort of `none`),
+  off with `enable_thinking: false`, `reasoning_effort: "none"`, or the
+  template's off word),
   and `loras` (`[{ "file", "strength" }]`, strength 0 to 2) for a model that
   loads LoRAs becomes llama.cpp's `lora` (`[{ "id", "scale" }]`) for every
   adapter it loaded with: one left out keeps the model's strength, and a file it
@@ -393,7 +397,9 @@ Used by Lyrica Local (`GET /host/v1/models`).
   - `capabilities` are what the host can tell from the file (the chat
     template's tool and thinking support, a vision projector next to it,
     pooling for embeddings). `reasoning` is `null` or the levels it takes:
-    `["off", "on"]` when the template reads `enable_thinking`;
+    `["off", "on"]` when the template reads `enable_thinking`, or when it
+    toggles thinking on/off through `reasoning_effort` (`no_think` and one
+    level, as in Hy4.1 Flash);
     `["low", "medium", "high"]` when it reads `reasoning_effort` instead
     (GLM-5.3, gpt-oss), with `efforts`, the word it is given for each
     level: the effort words on the lines that read `reasoning_effort`, or

@@ -145,6 +145,8 @@ export interface TextModel {
   sampling?: Sampling;
   /** Its starter's, when it came from one that names it, or its publisher's where the host knows it and the GGUF names none: the host gives a request each value it leaves out (runtime.ts, withSampling). */
   starterSampling?: StarterSampling;
+  /** A template that toggles thinking on/off via `chat_template_kwargs.reasoning_effort` (Hy4.1 Flash: `no_think` / `high`). */
+  effortToggle?: { off: string; on: string };
 }
 
 export interface Sampling { temperature?: number; topP?: number; topK?: number; minP?: number; repeatPenalty?: number; presencePenalty?: number }
@@ -272,7 +274,7 @@ function effortWords(template: string): Set<string> {
     if (name) names.add(name);
   }
   for (const line of lines.filter((l) => l.match(/\w+/g)?.some((w) => names.has(w)))) {
-    for (const m of line.matchAll(/["']([a-z]+)["']/g)) words.add(m[1]!);
+    for (const m of line.matchAll(/["']([a-z_]+)["']/g)) words.add(m[1]!);
   }
   return words;
 }
@@ -284,9 +286,22 @@ function templateEfforts(template: string): Record<"low" | "medium" | "high", st
   return { low: have[0]!, medium: have[Math.floor(have.length / 2)]!, high: have[have.length - 1]! };
 }
 
+/**
+ * A template that switches thinking on and off through `reasoning_effort` instead of `enable_thinking`
+ * (Hy4.1 Flash: `no_think` and `high`). Reported as `["off", "on"]`; `withEffort` maps the request onto these words.
+ */
+function effortToggleOf(template: string | null): { off: string; on: string } | undefined {
+  if (!template || !/\breasoning_effort\b/.test(template) || /\benable_thinking\b/.test(template)) return undefined;
+  const words = effortWords(template);
+  if (!words.has("no_think")) return undefined;
+  const on = EFFORTS.filter((w) => words.has(w));
+  return on.length === 1 ? { off: "no_think", on: on[0]! } : undefined;
+}
+
 export function templateCapabilities(template: string | null): Pick<Capabilities, "tools" | "reasoning" | "opensThinking" | "efforts"> {
   const effort = !!template && /\breasoning_effort\b/.test(template);
   const toggle = !!template && /\benable_thinking\b/.test(template);
+  const effortSwitch = !!effortToggleOf(template);
   // Both, with `off` among the efforts (Qwen 4: off, low, high, xhigh): the switch turns thinking off, the efforts set
   // how much. A switch whose efforts have no off (DeepSeek V4 reads only max) stays a switch.
   const words = effort ? effortWords(template!) : new Set<string>();
@@ -294,10 +309,10 @@ export function templateCapabilities(template: string | null): Pick<Capabilities
   return {
     ...(template?.includes("<think>") ? { opensThinking: true } : {}),
     tools: !!template && /\btools\b/.test(template),
-    // `enable_thinking` is a switch. `reasoning_effort` is three levels and no off: the template thinks at its
-    // default without one. A template that opens <think> with neither always thinks, at no level Lyrica can set.
-    reasoning: graded ? ["off", "low", "medium", "high"] : toggle ? ["off", "on"] : effort ? ["low", "medium", "high"] : null,
-    ...(graded || (effort && !toggle) ? { efforts: templateEfforts(template!) } : {}),
+    // `enable_thinking` is a switch, as is a template whose `reasoning_effort` is only off/on (Hy4.1 Flash).
+    // `reasoning_effort` with levels has no off: the template thinks at its default without one.
+    reasoning: graded ? ["off", "low", "medium", "high"] : toggle || effortSwitch ? ["off", "on"] : effort ? ["low", "medium", "high"] : null,
+    ...(graded || (effort && !toggle && !effortSwitch) ? { efforts: templateEfforts(template!) } : {}),
   };
 }
 
@@ -378,6 +393,8 @@ function ggufModel(root: string, path: string, siblings: string[], tokens: (file
   const recommended = inFile ?? mistral;
   // Maya sets its own quants' sampling (supervisor.py), so their requests go as sent.
   const starterSampling = mayaQuant ? undefined : mistral;
+  const template = plain ? null : str(meta["tokenizer.chat_template"]);
+  const effortToggle = effortToggleOf(template);
   return {
     id: relative(root, path).split("\\").join("/"),
     kind: embedding ? "embedding" : rerank ? "rerank" : "chat",
@@ -399,7 +416,7 @@ function ggufModel(root: string, path: string, siblings: string[], tokens: (file
       baseModels,
       sourceRepo: str(meta["general.source.huggingface.repository"]) ?? str(meta["general.source.url"]),
     },
-    capabilities: { ...templateCapabilities(plain ? null : str(meta["tokenizer.chat_template"])), vision: !!mmproj, embedding },
+    capabilities: { ...templateCapabilities(template), vision: !!mmproj, embedding },
     contextLength: context === undefined || context === null ? null : Number(context),
     kvPerToken: withIndexer(
       kvElements(
@@ -421,6 +438,7 @@ function ggufModel(root: string, path: string, siblings: string[], tokens: (file
     ...(window ? { kvWindows: [window] } : {}),
     ...(recommended ? { sampling: recommended } : {}),
     ...(starterSampling ? { starterSampling } : {}),
+    ...(effortToggle ? { effortToggle } : {}),
     ...(Number.isInteger(layers) && layers > 0 ? { layers, ...expertsOf(shards, layers, bytes) } : {}),
     remoteCode: false,
   };
@@ -467,7 +485,7 @@ function ggufDraftTokens(path: string): number | undefined {
 }
 
 /** Architectures whose sliding-window layers the host sizes apart, as llama.cpp keeps them (llama-kv-cache-iswa.cpp). Others count every layer in full. */
-const SLIDING = ["muse-glimmer", "muse-spark"];
+const SLIDING = ["muse-glimmer", "muse-spark", "hy_v4_flash"];
 /** How many of the GGUF's layers attend only to a sliding window. */
 function slidingLayers(meta: Record<string, GgufValue>, arch: string): number {
   const pattern = meta[`${arch}.attention.sliding_window_pattern`];
@@ -483,7 +501,7 @@ function ggufWindow(meta: Record<string, GgufValue>, arch: string): { elements: 
 /**
  * The GGUF's layers whose KV cache grows with the context: all of them, less
  * the linear attention layers of a hybrid (Qwen3.5 and later: one attention
- * layer in every `full_attention_interval`) and Muse's sliding-window layers.
+ * layer in every `full_attention_interval`) and Muse's / Hy4.1 Flash's sliding-window layers.
  */
 function ggufKvLayers(meta: Record<string, GgufValue>, arch: string): number {
   const heads = meta[`${arch}.attention.head_count_kv`];
@@ -515,15 +533,13 @@ export function configKvLayers(text: any): number {
 }
 
 /**
- * Qwen 4's sparse attention keeps an indexer cache beside the KV cache: one
- * key per token on each attention layer, stored raw and pooled side by side
- * (llama.cpp's llama-memory-hybrid-idx.cpp, and indexer_kpool_row in
- * models/qwen4exp.cpp). Mistral 5's keeps one raw key.
+ * Qwen 4's and Hy4.1 Flash's sparse attention keep a pooled indexer cache beside the KV cache: two keys per token on
+ * each attention layer (llama.cpp's llama-memory-hybrid-idx.cpp and llama-kv-cache-dsa.cpp). Mistral 5's keeps one.
  */
 function withIndexer(kv: number | null, meta: Record<string, GgufValue>, arch: string): number | null {
   const key = Number(meta[`${arch}.attention.indexer.key_length`]);
-  if (kv === null || !["qwen4exp", "nemochonk"].includes(arch) || !(key > 0)) return kv;
-  return kv + ggufKvLayers(meta, arch) * key * (arch === "qwen4exp" ? 2 : 1);
+  if (kv === null || !["qwen4exp", "nemochonk", "hy_v4_flash"].includes(arch) || !(key > 0)) return kv;
+  return kv + ggufKvLayers(meta, arch) * key * (arch === "qwen4exp" || arch === "hy_v4_flash" ? 2 : 1);
 }
 
 /** 2 × layers × KV heads × head size, or null when the header doesn't say. */
@@ -573,6 +589,7 @@ function vllmModel(root: string, dir: string, files: string[], drafts: DraftFold
   // Qwen3-Coder and Qwen3.5 on write a call as `<function=name>` tags, not the JSON that Qwen3 and hermes do.
   if (parsers.toolCallParser === "hermes" && template?.includes("<function=")) parsers.toolCallParser = "qwen3_coder";
   const caps = templateCapabilities(embedding ? null : template);
+  const effortToggle = embedding ? undefined : effortToggleOf(template);
   const generation = embedding ? null : readJson(join(dir, "generation_config.json"));
   const recommended = generation ? sampling((k) => generation[CONFIG_SAMPLING[k]]) : undefined;
   return {
@@ -589,6 +606,7 @@ function vllmModel(root: string, dir: string, files: string[], drafts: DraftFold
     ...(sliding ? { kvWindows: [{ elements: kv(sliding)!, window: text.sliding_window }] } : {}),
     mmproj: null,
     ...(recommended ? { sampling: recommended } : {}),
+    ...(effortToggle ? { effortToggle } : {}),
     remoteCode: !!config.auto_map,
   };
 }
