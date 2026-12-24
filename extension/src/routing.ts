@@ -1,5 +1,5 @@
 import type { Topic } from "@lyrica/core";
-import { wholeWord } from "./whole-word.ts";
+import { escapeRegExp, wholeWord } from "./whole-word.ts";
 
 /** Most topics loaded for one turn. */
 export const MAX_TOPICS = 3;
@@ -17,12 +17,20 @@ export interface RoutedTopic {
 
 /** Trigger overlap plus priority. A topic with no trigger in the text scores 0. */
 export function scoreTopic(topic: Topic, text: string): number {
-  const overlap = topic.triggers.filter((t) => triggerRegex(t).test(text)).length;
+  const overlap = topic.triggers.filter((t) => triggered(t, text)).length;
   return overlap > 0 ? overlap + topic.priority : 0;
 }
 
-function triggerRegex(trigger: string): RegExp {
-  return new RegExp(wholeWord(trigger, (escaped) => `${escaped.replace(/\s+/g, "\\s+")}(?:s|es)?`), "iu");
+/**
+ * Whether the trigger stands in the text as a word of its own, or its plural. The whole-word pattern names Unicode
+ * scripts, and V8 takes milliseconds to compile each one, again whenever it has let the compiled code go: a hundred
+ * triggers held lyricad's event loop for 0.3 s. So the bare words are looked for first. They are part of that pattern,
+ * with the same flags, so a text without them can't match it.
+ */
+function triggered(trigger: string, text: string): boolean {
+  const spaced = (escaped: string) => escaped.replace(/\s+/g, "\\s+");
+  if (!new RegExp(spaced(escapeRegExp(trigger)), "iu").test(text)) return false;
+  return new RegExp(wholeWord(trigger, (escaped) => `${spaced(escaped)}(?:s|es)?`), "iu").test(text);
 }
 
 /**

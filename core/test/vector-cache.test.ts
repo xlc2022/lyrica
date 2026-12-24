@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { Memory, Users, type PoolStore } from "../src/index.ts";
-import { exactScores, forgetVectors, nearestInMemory, VECTOR_CACHE_BYTES, VECTOR_CACHE_IDLE_MS, vectorCacheBytes, vectorCacheLimits } from "../src/store/vector-cache.ts";
+import { exactScores, forgetVectors, nearestInMemory, VECTOR_CACHE_BYTES, VECTOR_CACHE_IDLE_MS, vectorCacheBytes, vectorCacheLimits, warmVectors } from "../src/store/vector-cache.ts";
 import { freshKeyring, profile } from "./helpers.ts";
 
 async function setup() {
@@ -45,6 +45,15 @@ describe("recall's vectors in memory", () => {
     expect(vectorCacheBytes()).toBeGreaterThan(600 * dim);
   });
 
+  it("finds them exactly too when a few large numbers make the rounding coarse and the scores are close", async () => {
+    const { memory, ada } = await setup();
+    const { own } = memory.openThreadView(ada.id, "general");
+    // As real embeddings are: two numbers far larger than the rest, and many items nearly as near.
+    const dim = 256, real = (seed: number) => { const v = vector(seed, dim); v[7] = 60; v[90] = -25; return v; };
+    own.putVectors("m", Array.from({ length: 3000 }, (_, i) => ({ id: `l:${i}`, kind: "line" as const, vec: real(i + 1) })));
+    for (let s = 0; s < 10; s++) expect(own.nearest("m", real(9000 + s), 5)).toEqual(fromDisk(own, "m", real(9000 + s), 5));
+  });
+
   it("follows what any connection to the pool adds, replaces or deletes", async () => {
     const { memory, ada } = await setup();
     const a = memory.openThreadView(ada.id, "general");
@@ -64,6 +73,37 @@ describe("recall's vectors in memory", () => {
     b.own.putVectors("m2", [{ id: "l:9", kind: "line", vec: rail }]);
     expect(a.own.nearest("m", food, 5)).toEqual([]);
     expect(a.own.nearest("m2", rail, 5).map((n) => n.id)).toEqual(["l:9"]);
+  });
+
+  it("is read in slices that let other work run, and misses nothing that changes meanwhile", async () => {
+    const { memory, ada, users } = await setup();
+    const { own } = memory.openThreadView(ada.id, "general");
+    // Not a multiple of the 16 numbers the scan takes at a time, and one vector of equal numbers, whose sum is the largest a row can reach.
+    const dim = 1000, base = vector(3, dim), flat = new Float32Array(dim).fill(0.3);
+    const mixed = (seed: number, mix: number) => { const v = vector(seed, dim); return base.map((x, i) => x + mix * v[i]!); };
+    own.putVectors("m", [{ id: "l:flat", kind: "line", vec: flat }, ...Array.from({ length: 1500 }, (_, i) => ({ id: `l:${i}`, kind: "line" as const, vec: mixed(i, 0.3 + (i % 9) / 10) }))]);
+    let done = false;
+    const warming = warmVectors(db(own), "m").then(() => { done = true; });
+    await new Promise((r) => setImmediate(r));
+    expect(done).toBe(false);
+    // While it reads: the first rows change or go, and one is added.
+    own.putVectors("m", [{ id: "l:0", kind: "line", vec: base }, { id: "l:new", kind: "line", vec: base }]);
+    db(own).prepare("DELETE FROM vectors WHERE id = 'l:9'").run();
+    await warming;
+    const held = vectorCacheBytes();
+    expect(held).toBeGreaterThan(1500 * dim);
+    // The same vector twice: a tie keeps the table's order.
+    own.putVectors("m", [{ id: "l:b", kind: "line", vec: flat }, { id: "l:a", kind: "line", vec: flat }]);
+    for (const q of [base, flat, mixed(7, 1)]) expect(own.nearest("m", q, 20)).toEqual(fromDisk(own, "m", q, 20));
+    // A lock while it reads one pool and another waits its turn: nothing is held afterwards.
+    forgetVectors("/");
+    const priv = memory.openThreadView(ada.id, "private").own;
+    priv.putVectors("m", [{ id: "l:1", kind: "line", vec: base }]);
+    const again = Promise.all([warmVectors(db(own), "m"), warmVectors(db(priv), "m")]);
+    await new Promise((r) => setImmediate(r));
+    forgetVectors(users.userDir(ada.id) + "/");
+    await again;
+    expect(vectorCacheBytes()).toBe(0);
   });
 
   it("stays under its budget: the least recently used pool goes first, and a pool too big alone is read from disk", async () => {

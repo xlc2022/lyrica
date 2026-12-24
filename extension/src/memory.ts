@@ -72,11 +72,15 @@ export function countRecalls(view: PoolView, ids: readonly string[], how: Recall
 /** The query's vector for each pool of the scope that has one now: an embedding model away or slow never holds up a turn. */
 export async function queryVectors(ctx: Pick<MemoryContext, "embed">, text: string, at: Scope): Promise<QueryVectors> {
   if (!ctx.embed || !text.trim()) return {};
+  let vectors: QueryVectors;
   try {
-    return await ctx.embed(text, [...new Set(at.stores.map((s) => s.store.pool))]);
+    vectors = await ctx.embed(text, [...new Set(at.stores.map((s) => s.store.pool))]);
   } catch {
     return {};
   }
+  // The search that follows then finds each pool's vectors in memory, and doesn't hold lyricad to read them.
+  for (const { store } of at.stores) { const v = vectors[store.pool]; if (v) await store.warmVectors(v.model); }
+  return vectors;
 }
 
 /**
