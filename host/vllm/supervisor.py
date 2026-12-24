@@ -422,10 +422,22 @@ def start(spec):
     proc = subprocess.Popen(command, env=env, start_new_session=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
     proc.lyrica_ready = False
     proc.lyrica_cause = None
+    proc.lyrica_ending = False
     proc.lyrica_stopped = False
     proc.lyrica_reader = threading.Thread(target=watch, args=(proc,), daemon=True)
     proc.lyrica_reader.start()
     return proc
+
+
+def end(procs):
+    """Asks each to stop before `stop` waits for any, so they end side by side."""
+    for proc in procs:
+        if not proc.lyrica_ending and proc.poll() is None:
+            proc.lyrica_ending = True
+            try:
+                os.killpg(proc.pid, signal.SIGTERM)
+            except ProcessLookupError:
+                pass
 
 
 def stop(proc):
@@ -433,15 +445,12 @@ def stop(proc):
     if proc.lyrica_stopped:
         return
     proc.lyrica_stopped = True
-    if proc.poll() is None:
-        try:
-            os.killpg(proc.pid, signal.SIGTERM)
-            proc.wait(30)
-        except subprocess.TimeoutExpired:
-            os.killpg(proc.pid, signal.SIGKILL)
-            proc.wait()
-        except ProcessLookupError:
-            pass
+    end([proc])
+    try:
+        proc.wait(30)
+    except subprocess.TimeoutExpired:
+        os.killpg(proc.pid, signal.SIGKILL)
+        proc.wait()
     # Whatever the group left behind.
     try:
         os.killpg(proc.pid, signal.SIGKILL)
@@ -487,11 +496,10 @@ def main():
         if want is not None:
             gen, servers = want
             before = dict(failed), attempts(running)
-            for name in list(running):
-                spec, proc, _ = running[name]
-                if gen != generation or servers.get(name) != spec:
-                    stop(proc)
-                    del running[name]
+            leaving = [name for name, (spec, _, _) in running.items() if gen != generation or servers.get(name) != spec]
+            end(running[name][1] for name in leaving)
+            for name in leaving:
+                stop(running.pop(name)[1])
             generation = gen
             for name in list(failed):
                 if name not in running and name not in servers:
@@ -519,6 +527,7 @@ def main():
             if (failed, attempts(running)) != before:
                 report(failed, attempts(running))
         time.sleep(1)
+    end(proc for _, proc, _ in running.values())
     for _, proc, _ in running.values():
         stop(proc)
     report(failed, {})

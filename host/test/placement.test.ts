@@ -113,6 +113,17 @@ describe("the context with none saved", () => {
     expect(both!.split![1]! / both!.split![0]!).toBeGreaterThan(2);
   });
 
+  it("tries fewer GPUs together before all of them, a matching pair first for vLLM", () => {
+    const four = [gpu(0, 24), gpu(1, 24), gpu(2, 24), gpu(3, 48, "RTX PRO 5000")];
+    const m = textModel("m", 40, { server: "vllm", format: "safetensors", contextLength: 8192, kvPerToken: 2 * 64 * 8 * 128 });
+    const ways = options(m, auto, four, all);
+    expect(ways.map((o) => o.gpus.length)).toEqual([1, 1, 1, 1, 2, 2, 2, 2, 2, 2, 3, 3, 3, 3, 4]);
+    expect(ways[4]).toMatchObject({ gpus: [0, 1], parallel: "tensor" });
+    expect(ways[7]).toMatchObject({ gpus: [0, 3], parallel: "pipeline" });
+    // Two GPUs have no groups between one and both.
+    expect(options(m, auto, four.slice(0, 2), all).map((o) => o.gpus)).toEqual([[0], [1], [0, 1]]);
+  });
+
   it("splits by free room over any number of GPUs, and by size when none is free", () => {
     const three = [{ ...gpu(0, 24), used: 12 * GIB }, { ...gpu(1, 24), used: 0 }, { ...gpu(2, 24), used: 0 }];
     const m = textModel("m", 40, { contextLength: 8192, kvPerToken: 2 * 64 * 8 * 128 });

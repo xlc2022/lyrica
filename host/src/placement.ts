@@ -459,8 +459,8 @@ function heldBy(bytes: number[], counts: number[]): number[] {
 
 /**
  * The ways a model may run, in order of preference. A chosen placement has
- * one; Auto tries each GPU that allows its server, largest first, then all
- * of them together. With an allowance, a way that can't fit `gpus` (their
+ * one; Auto tries each GPU that allows its server, largest first, then more
+ * together, as few as it can, and last all of them. With an allowance, a way that can't fit `gpus` (their
  * `used` being what other programs hold) keeps what doesn't in system RAM,
  * and the ways are then ordered by what they keep there, least first.
  */
@@ -485,7 +485,23 @@ function gpuOptions(model: TextModel, s: ModelSettings, gpus: Gpu[], settings: (
   if (model.engine === "maya") return allowed.length ? [option(model, s, allowed, settings, undefined, undefined, overhead)] : [];
   const singles = [...allowed].sort((a, b) => room(b, settings(b.index)) - room(a, settings(a.index))).map((g) => option(model, s, [g], settings, undefined, undefined, overhead));
   // The speech server runs a voice model on one GPU, and Headless Koharu runs on one.
-  return allowed.length > 1 && server !== "speech" && model.kind !== "translate" ? [...singles, option(model, s, allowed, settings, undefined, undefined, overhead)] : singles;
+  if (allowed.length < 2 || server === "speech" || model.kind === "translate") return singles;
+  return [...singles, ...groups(allowed, settings).map((some) => option(model, s, some, settings, undefined, undefined, overhead)), option(model, s, allowed, settings, undefined, undefined, overhead)];
+}
+
+/** The GPUs past which Auto weighs only all of them together: the groups double with each GPU. */
+const GROUPED = 6;
+
+/**
+ * The groups of two or more of these GPUs, short of all: fewest first, then those that match (vLLM runs two or four
+ * alike in parallel, which is faster than layer by layer), then those with the most room.
+ */
+function groups(gpus: Gpu[], settings: (i: number) => GpuSettings): Gpu[][] {
+  if (gpus.length > GROUPED) return [];
+  const total = (some: Gpu[]) => some.reduce((n, g) => n + room(g, settings(g.index)), 0);
+  return Array.from({ length: 2 ** gpus.length }, (_, bits) => gpus.filter((_, i) => bits & (1 << i)))
+    .filter((some) => some.length > 1 && some.length < gpus.length)
+    .sort((a, b) => a.length - b.length || Number(matching(b)) - Number(matching(a)) || total(b) - total(a));
 }
 
 /** Why an option can never fit, even with its GPUs empty and the system RAM allowance unused; null if it can. */

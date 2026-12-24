@@ -117,6 +117,7 @@ class Instance:
             except subprocess.TimeoutExpired:
                 child.kill()
                 child.wait()
+        self.started = 0.0  # stopped as asked, so the next start needn't wait
         self.empty()
 
     def tick(self, command):

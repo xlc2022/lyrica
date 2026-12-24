@@ -75,6 +75,9 @@ export function writeAtomic(path: string, text: string): void {
   renameSync(`${path}.tmp`, path);
 }
 
+/** For a question a server answers at once, so one that hangs can't hold a wait past its own limit. */
+const answersSoon = () => ({ signal: AbortSignal.timeout(10_000) });
+
 export async function poll(check: () => Promise<boolean>, timeoutMs: number, what: string, intervalMs = 500): Promise<void> {
   const until = Date.now() + timeoutMs;
   while (Date.now() < until) {
@@ -216,14 +219,14 @@ export class LlamaCpp implements Backend {
     this.templates.done();
   }
   private async status(id: string): Promise<{ value: string; failed?: boolean; exit_code?: number } | null> {
-    const res = await fetch(`${this.o.url}/models`);
+    const res = await fetch(`${this.o.url}/models`, answersSoon());
     const body = (await res.json()) as { data: { id: string; status: { value: string; failed?: boolean; exit_code?: number } }[] };
     return body.data.find((m) => m.id === id)?.status ?? null;
   }
 
   /** Models the router has loaded or is loading that this host-api didn't place. */
   private async held(): Promise<string[]> {
-    const res = await fetch(`${this.o.url}/models`);
+    const res = await fetch(`${this.o.url}/models`, answersSoon());
     const body = (await res.json()) as { data: { id: string; status: { value: string } }[] };
     return body.data.filter((m) => m.status.value !== "unloaded" && !this.placed.has(m.id)).map((m) => m.id);
   }
@@ -248,14 +251,14 @@ export class LlamaCpp implements Backend {
     const p = this.placed.get(model.id);
     if (!p) return 0;
     const slots = concurrentOf(model, p.settings) ?? 1;
-    let failed = 0;
-    for (let i = 0; i < slots; i++) {
+    // All at once, so a slot whose request runs on doesn't keep the others waiting.
+    const erased = await Promise.all(Array.from({ length: slots }, async (_, i) => {
       // autoload=false: a model unloaded meanwhile isn't loaded again only to be erased.
       const res = await fetch(`${this.o.url}/slots/${i}?action=erase&autoload=false`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ model: model.id }) }).catch(() => null);
-      if (!res?.ok) failed++;
       await res?.body?.cancel().catch(() => {});
-    }
-    return failed;
+      return !!res?.ok;
+    }));
+    return erased.filter((ok) => !ok).length;
   }
 
   /** Makes the router read the preset file again. */
@@ -284,12 +287,12 @@ export class LlamaCpp implements Backend {
     const end = Date.now() + this.o.measureTimeoutMs;
     let memory: Memory | undefined;
     for (;;) {
-      const res = await fetch(`${this.o.url}/models`).catch(() => null);
+      const res = await fetch(`${this.o.url}/models`, answersSoon()).catch(() => null);
       const body = res ? ((await res.json().catch(() => null)) as { data?: { id: string; memory?: Memory }[] } | null) : null;
       memory = body?.data?.find((m) => m.id === model.id)?.memory;
       if (signal?.aborted) throw loadCancelled();
       if (!memory || memory.status === "measured" || memory.status === "failed" || Date.now() > end) break;
-      await new Promise((r) => setTimeout(r, 500));
+      await new Promise((r) => setTimeout(r, 100)); // a small model is measured in well under a second
     }
     // Without one the load is refused with the reason, never planned from the estimate: a load on the estimate hid a
     // stuck router for hours (11/11), so the refusal says what to restart.
@@ -434,13 +437,11 @@ export class LlamaCpp implements Backend {
 
   async reset(): Promise<void> {
     let failed = 0;
-    for (const { model } of [...this.placed.values()]) await this.unload(model).catch(() => failed++);
+    await Promise.all([...this.placed.values()].map(({ model }) => this.unload(model).catch(() => failed++)));
     // What the router still holds that host-api didn't place: models loaded before host-api last restarted.
-    for (const id of await this.held().catch(() => [])) {
-      await this.post("/models/unload", { model: id })
-        .then(() => poll(async () => (await this.status(id))?.value !== "loaded", 60_000, "llama.cpp"))
-        .catch(() => failed++);
-    }
+    await Promise.all((await this.held().catch(() => [])).map((id) => this.post("/models/unload", { model: id })
+      .then(() => poll(async () => (await this.status(id))?.value !== "loaded", 60_000, "llama.cpp"))
+      .catch(() => failed++)));
     if (failed) throw new HostError(503, "model_unavailable", `llama.cpp couldn't unload ${failed} model${failed > 1 ? "s" : ""}.`);
   }
 }
@@ -551,7 +552,7 @@ export class Vllm implements Backend {
             ? `${this.o.name} couldn't start ${model.id}: ${failed.error}`
             : `${this.o.name} couldn't start ${model.id} with these settings; try a lower context length or a larger memory share.`);
         }
-        const res = await fetch(`${this.base(port)}/v1/models`);
+        const res = await fetch(`${this.base(port)}/v1/models`, answersSoon());
         const body = (await res.json()) as { data: { id: string; status?: { value: string }; context_length?: number; meta?: { n_ctx?: number } }[] };
         const found = body.data.find((m) => m.id === model.id);
         if (!found) return false;
@@ -566,7 +567,7 @@ export class Vllm implements Backend {
             throw new HostError(503, "model_unavailable", `Maya reported a context of ${actual} tokens for ${model.id}. The host requested ${requested}. Free GPU memory or set a shorter Context length in Serving.`);
         }
         return true;
-      }, this.o.loadTimeoutMs, this.o.name, 2000);
+      }, this.o.loadTimeoutMs, this.o.name);
     } catch (e) {
       // Take it out of the supervisor's file, so it stops retrying.
       this.placed.delete(model.id);

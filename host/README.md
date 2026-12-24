@@ -1720,7 +1720,8 @@ or through the API.
 
 - **Auto** (the default): one GPU with room, with a preference for one
   where nothing must be unloaded. If there is none, the model is divided
-  across each GPU that permits its server.
+  across as few GPUs as can hold it (with more than six GPUs, across all).
+  vLLM uses GPUs that match first.
 - **Selected GPUs:** one, or two or more. The model is divided by ratio
   (llama.cpp) or by tensor parallel or pipeline parallel (vLLM).
 
