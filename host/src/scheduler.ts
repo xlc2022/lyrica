@@ -777,7 +777,7 @@ export class Scheduler {
           try {
             // An image recipe evicted for another server's model stops ComfyUI first: else the plan after this one
             // reads its CUDA context and cache as another program's.
-            for (const e of plan.evict) await this.unload(e, e.model.server !== job.model.server);
+            await this.unloadEach(plan.evict, job.model);
             if (plan.evict.length) {
               // Load only once what was unloaded has let go of its memory: plan again from the top.
               this.again = true;
@@ -1010,6 +1010,12 @@ export class Scheduler {
     }));
   }
 
+  /** Unloads these idle models at once to make room for `next`; throws, when all have ended, if one couldn't be. */
+  private async unloadEach(models: Loaded[], next: TextModel): Promise<void> {
+    const done = await Promise.allSettled(models.map((l) => this.unload(l, l.model.server !== next.server)));
+    for (const d of done) if (d.status === "rejected") throw d.reason;
+  }
+
   /** Unloads these idle models, then makes a change that says what may load after them. */
   private async unloadThen(models: Loaded[], change: () => void): Promise<void> {
     try {
@@ -1201,7 +1207,7 @@ export class Scheduler {
         if (model.engine === "maya") settings = this.served(model);
         let next = plan;
         for (let round = 0; ; round++) {
-          for (const l of next.evict) await this.unload(l, l.model.server !== model.server);
+          await this.unloadEach(next.evict, model);
           if (next.evict.length) await this.released(next.option.gpus);
           if (stop.signal.aborted) throw loadCancelled();
           const option = await this.measured(model, next.option, settings, round >= 2, stop.signal);
@@ -1298,15 +1304,11 @@ export class Scheduler {
   /** Unloads every model on every GPU, noting what couldn't be. */
   private async unloadAll(): Promise<void> {
     this.problems = [];
-    for (const l of [...this.loaded.values()]) {
-      await this.unload(l).catch(() => {
-        this.loaded.delete(l.model.id);
-        this.problems.push(`GPU ${l.option.gpus.join(" and ")}: couldn't unload ${l.model.id}; it may still hold memory.`);
-      });
-    }
-    for (const [name, b] of Object.entries(this.o.backends)) {
-      await b?.reset().catch((e: Error) => this.problems.push(`${name}: ${e.message}`));
-    }
+    await Promise.all([...this.loaded.values()].map((l) => this.unload(l).catch(() => {
+      this.loaded.delete(l.model.id);
+      this.problems.push(`GPU ${l.option.gpus.join(" and ")}: couldn't unload ${l.model.id}; it may still hold memory.`);
+    })));
+    await Promise.all(Object.entries(this.o.backends).map(([name, b]) => b?.reset().catch((e: Error) => this.problems.push(`${name}: ${e.message}`))));
   }
 
   /**
