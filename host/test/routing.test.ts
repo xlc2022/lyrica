@@ -787,18 +787,20 @@ describe("the vLLM backend", () => {
 
   it("erases a chat model's text through the server's forget, asking again while it is busy; Maya has none", async () => {
     let asked = 0;
+    let then = 204;
     const server = createServer((req, res) => {
       if (req.url === "/v1/models") return void res.end(JSON.stringify({ data: [{ id: "m", context_length: 4096 }] }));
-      res.writeHead(req.url === "/lyrica/forget" && req.method === "POST" && ++asked > 1 ? 204 : 503).end();
+      res.writeHead(req.url === "/lyrica/forget" && req.method === "POST" && ++asked > 1 ? then : 503).end();
     });
     await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
     const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
     try {
-      for (const [engine, calls] of [["vllm", 2], ["maya", 0]] as const) {
+      for (const [engine, status, calls, failed] of [["vllm", 204, 2, 0], ["vllm", 500, 2, 1], ["maya", 204, 0, 0]] as const) {
         asked = 0;
+        then = status;
         const v = new Vllm({ url, serving: mkdtempSync(join(tmpdir(), "lyrica-serving-")), models: "/models", engine });
         await v.load(model, at as never, {} as never);
-        expect(await v.eraseText(model)).toBe(0);
+        expect(await v.eraseText(model)).toBe(failed);
         expect(asked).toBe(calls);
       }
     } finally {

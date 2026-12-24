@@ -629,14 +629,20 @@ export class Vllm implements Backend {
   }
 
   /**
-   * Drops everything vLLM keeps of its requests, on the GPUs and in host memory (host/vllm/lyrica_forget.py). It waits
-   * for a moment with no request running, so a busy model is asked again for up to half an hour. Maya has no such call.
+   * Drops everything vLLM keeps of its requests, on the GPUs and in host memory (host/vllm/lyrica_forget.py). That needs
+   * a moment with no request running, so a busy model (503) is asked until there was one or it is unloaded, which drops
+   * it all too. Any other answer means this vLLM can't. Maya has no such call.
    */
   async eraseText(model: TextModel): Promise<number> {
     const p = this.placed.get(model.id);
-    if (!p || this.o.engine !== "vllm") return 0;
-    const gone = () => this.placed.get(model.id) !== p; // unloaded meanwhile, and its caches with it
-    return poll(async () => gone() || (await fetch(`${this.base(p.port)}/lyrica/forget`, { method: "POST", signal: AbortSignal.timeout(90_000) })).ok, 30 * 60_000, this.o.name, 1000).then(() => 0, () => 1);
+    if (this.o.engine !== "vllm") return 0;
+    while (p && this.placed.get(model.id) === p) {
+      const res = await fetch(`${this.base(p.port)}/lyrica/forget`, { method: "POST", signal: AbortSignal.timeout(90_000) }).catch(() => null);
+      if (res?.ok) return 0;
+      if (res && res.status !== 503) return 1;
+      await new Promise((r) => setTimeout(r, 1000));
+    }
+    return 0;
   }
 
   /** Stops every server, one from before host-api restarted too, and waits until each is gone. */

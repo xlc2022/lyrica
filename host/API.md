@@ -962,8 +962,8 @@ client's requests left since its last forget:
 - each vLLM chat model that served them drops all its caches: prompts on the
   GPUs and in host memory, and pictures. The model stays loaded. vLLM can do
   this only while no request runs, so on a busy model the host waits for
-  such a moment, and after 30 minutes counts it as failed in the log. The
-  freed memory is not blanked: new prompts write over it. A Maya model's
+  such a moment, however long, unless the model unloads first. A vLLM that
+  can't do it is counted as failed in the log. The freed memory is not blanked: new prompts write over it. A Maya model's
   prefix cache has no erase (Lyrica Local warns about it);
 - the client's Headless Koharu scans are dropped (`POST /drop` on the
   Headless Koharu server).
