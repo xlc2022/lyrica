@@ -68,13 +68,13 @@ class JoinClips:
             rate_hz = int(audio["sample_rate"])
             audio = {"waveform": audio["waveform"][..., round(overlap / fps * rate_hz):], "sample_rate": rate_hz}
         added = InputImpl.VideoFromComponents(Types.VideoComponents(images=rest, audio=audio, frame_rate=Fraction(fps).limit_denominator(1000)))
+        if not keep:
+            return (added,)
         # Encoded as MP4 here: VideoFromList would hold it as MKV, whose millisecond timestamps (41 or 42 ms for
         # 1/24 s) came through its remux unchanged, so the joined clips played at about 23.8 and 24.4 fps.
         buffer = io.BytesIO()
         added.save_to(buffer, format=Types.VideoContainer.MP4, codec=Types.VideoCodec.H264)
         buffer.seek(0)
-        if not keep:
-            return (InputImpl.VideoFromFile(buffer),)
         return (InputImpl.VideoFromList([previous, InputImpl.VideoFromFile(buffer)]),)
 
 

@@ -226,7 +226,10 @@ fn glyphs(
     let gray = image::imageops::grayscale(
         &image::imageops::crop_imm(page, x, y, width, height).to_image(),
     );
-    let within = |px: u32, py: u32| inside(x + px, y + py);
+    let at = |px: u32, py: u32| (py * width + px) as usize;
+    // Each asked for many times a pixel below, so worked out once.
+    let region: Vec<bool> = gray.enumerate_pixels().map(|(px, py, _)| inside(x + px, y + py)).collect();
+    let within = |px: u32, py: u32| region[at(px, py)];
     let mut histogram = [0u32; 256];
     for (px, py, pixel) in gray.enumerate_pixels() {
         if core(x + px, y + py) {
@@ -235,17 +238,21 @@ fn glyphs(
     }
     let level = otsu(&histogram);
     // The region's edge: its pixels beside one outside it, or the box's.
-    let on_rim = |px: u32, py: u32| {
-        within(px, py)
-            && (px == 0
-                || py == 0
-                || px + 1 == width
-                || py + 1 == height
-                || !within(px - 1, py)
-                || !within(px + 1, py)
-                || !within(px, py - 1)
-                || !within(px, py + 1))
-    };
+    let edge: Vec<bool> = gray
+        .enumerate_pixels()
+        .map(|(px, py, _)| {
+            within(px, py)
+                && (px == 0
+                    || py == 0
+                    || px + 1 == width
+                    || py + 1 == height
+                    || !within(px - 1, py)
+                    || !within(px + 1, py)
+                    || !within(px, py - 1)
+                    || !within(px, py + 1))
+        })
+        .collect();
+    let on_rim = |px: u32, py: u32| edge[at(px, py)];
     let mut rim = [0u32; 256];
     for (px, py, pixel) in gray.enumerate_pixels() {
         if on_rim(px, py) {
