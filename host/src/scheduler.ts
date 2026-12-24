@@ -268,6 +268,7 @@ export class Scheduler {
   /** A router child disappeared; the next request must load it again. */
   missing(id: string): void {
     this.loaded.delete(id);
+    this.moves++;
   }
 
   gpuSettings(index: number): GpuSettings {
@@ -413,6 +414,7 @@ export class Scheduler {
 
   /** The GPUs as read now; when the reading fails (nvidia-smi busy or gone), the last one stands and the log says so once per outage. */
   private async readGpus(): Promise<Gpu[]> {
+    const moves = this.moves;
     this.gpus = await this.o.monitor.read().then(
       (gpus) => ((this.gpusStale = false), gpus),
       (e: unknown) => {
@@ -421,9 +423,13 @@ export class Scheduler {
         return this.gpus;
       },
     );
+    this.readMoves = moves;
     return this.gpus;
   }
   private gpusStale = false;
+  /** How often a load or unload has changed what the GPUs hold, and that count when the last reading began. */
+  private moves = 0;
+  private readMoves = -1;
 
   /**
    * Why a job's model can never run here, even with its GPUs empty: no GPU
@@ -700,6 +706,14 @@ export class Scheduler {
     try {
       do {
         this.again = false;
+        // Requests for loaded models start without a reading (nvidia-smi takes tens of milliseconds), up to the first
+        // that needs a load: those behind it wait for it below, as it may unload their model.
+        for (let job = this.queue[0]; job; job = this.queue[0]) {
+          const l = this.loaded.get(job.model.id);
+          if (!l?.ready) break;
+          this.begin(job, l);
+        }
+        if (!this.queue.length && this.readMoves === this.moves) continue;
         await this.readGpus();
         // GPUs a higher-priority request is waiting for, which lower ones may not take.
         const held = new Set<number>();
@@ -763,7 +777,7 @@ export class Scheduler {
           try {
             // An image recipe evicted for another server's model stops ComfyUI first: else the plan after this one
             // reads its CUDA context and cache as another program's.
-            for (const e of plan.evict) await this.unload(e, e.model.server !== job.model.server);
+            await this.unloadEach(plan.evict, job.model);
             if (plan.evict.length) {
               // Load only once what was unloaded has let go of its memory: plan again from the top.
               this.again = true;
@@ -960,6 +974,7 @@ export class Scheduler {
       throw e;
     } finally {
       this.changing--;
+      this.moves++;
     }
     entry.ready = true;
     delete entry.loading;
@@ -995,6 +1010,12 @@ export class Scheduler {
     }));
   }
 
+  /** Unloads these idle models at once to make room for `next`; throws, when all have ended, if one couldn't be. */
+  private async unloadEach(models: Loaded[], next: TextModel): Promise<void> {
+    const done = await Promise.allSettled(models.map((l) => this.unload(l, l.model.server !== next.server)));
+    for (const d of done) if (d.status === "rejected") throw d.reason;
+  }
+
   /** Unloads these idle models, then makes a change that says what may load after them. */
   private async unloadThen(models: Loaded[], change: () => void): Promise<void> {
     try {
@@ -1017,6 +1038,7 @@ export class Scheduler {
       this.changing--;
     }
     this.loaded.delete(l.model.id);
+    this.moves++;
     // Until the server's process lets go of the memory, it looks like other programs'.
     const now = Date.now();
     const until = now + (this.o.settleMs ?? 30_000);
@@ -1185,7 +1207,7 @@ export class Scheduler {
         if (model.engine === "maya") settings = this.served(model);
         let next = plan;
         for (let round = 0; ; round++) {
-          for (const l of next.evict) await this.unload(l, l.model.server !== model.server);
+          await this.unloadEach(next.evict, model);
           if (next.evict.length) await this.released(next.option.gpus);
           if (stop.signal.aborted) throw loadCancelled();
           const option = await this.measured(model, next.option, settings, round >= 2, stop.signal);
@@ -1282,15 +1304,11 @@ export class Scheduler {
   /** Unloads every model on every GPU, noting what couldn't be. */
   private async unloadAll(): Promise<void> {
     this.problems = [];
-    for (const l of [...this.loaded.values()]) {
-      await this.unload(l).catch(() => {
-        this.loaded.delete(l.model.id);
-        this.problems.push(`GPU ${l.option.gpus.join(" and ")}: couldn't unload ${l.model.id}; it may still hold memory.`);
-      });
-    }
-    for (const [name, b] of Object.entries(this.o.backends)) {
-      await b?.reset().catch((e: Error) => this.problems.push(`${name}: ${e.message}`));
-    }
+    await Promise.all([...this.loaded.values()].map((l) => this.unload(l).catch(() => {
+      this.loaded.delete(l.model.id);
+      this.problems.push(`GPU ${l.option.gpus.join(" and ")}: couldn't unload ${l.model.id}; it may still hold memory.`);
+    })));
+    await Promise.all(Object.entries(this.o.backends).map(([name, b]) => b?.reset().catch((e: Error) => this.problems.push(`${name}: ${e.message}`))));
   }
 
   /**
@@ -1342,8 +1360,11 @@ export class Scheduler {
     });
   }
 
+  /** The reading that status calls made at the same time share. */
+  private statusRead: Promise<unknown> | null = null;
+
   async status() {
-    await this.readGpus();
+    await (this.statusRead ??= this.readGpus().finally(() => (this.statusRead = null)));
     return this.gpus.map((g) => {
       const queue = { chat: 0, image: 0, background: 0 };
       for (const j of this.queue) if (j.waitingOn.includes(g.index)) queue[j.priority]++;

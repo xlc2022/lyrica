@@ -667,7 +667,8 @@ embeddings and dictation receive neither parser.
 - `placement`:
   - `{ "mode": "auto" }`, the default: one GPU that has room without
     unloading anything (the largest first), else one where idle models can
-    be unloaded, else split over every GPU that allows its server. A
+    be unloaded, else split over as few GPUs that allow its server as can
+    hold it (matching ones first; on a host with more than six, all). A
     llama.cpp split gives each GPU a share by what it has free (its memory
     less what it keeps free, what other programs, pinned and embedding
     models hold there, and the server's buffers), so a GPU another program

@@ -1,4 +1,5 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
+import { randomUUID } from "node:crypto";
 import { Readable } from "node:stream";
 
 /** An error with a code and plain message from API.md's table. */
@@ -53,7 +54,7 @@ export function onlyFields(body: Record<string, unknown>, allowed: string[]): vo
 }
 
 /** The file fields a job's multipart request may carry (API.md, "Sending files"); `references` may repeat. */
-const FILE_FIELDS = new Set(["image", "mask", "references", "drive", "extend", "source", "video"]);
+export const FILE_FIELDS = new Set(["image", "mask", "references", "drive", "extend", "source", "video"]);
 
 /**
  * A job's body of at most `limit` bytes (`formLimit` as a form): JSON with its files in base64, or multipart/form-data whose `json` part holds
@@ -97,17 +98,34 @@ export async function readJob(req: IncomingMessage, limit: number, formLimit = l
 /** A file in a job's answer: its form part's name, and its bytes. */
 export interface JobFile { name: string; bytes: Buffer; type: string }
 
+const PART = 2 ** 20;
+
+/**
+ * A multipart/form-data body as its pieces in order, each file's bytes as views of at most PART: a FormData would copy
+ * them all, fetch copies the piece it is sending, and a clip can be 1 GiB. Names are the host's own, never a caller's,
+ * so they need no escaping.
+ */
+export function multipart(fields: Record<string, string>, files: (JobFile & { filename?: string })[]): { type: string; pieces: Buffer[] } {
+  const boundary = `lyrica-${randomUUID()}`;
+  const pieces: Buffer[] = [];
+  for (const [name, value] of Object.entries(fields)) pieces.push(Buffer.from(`--${boundary}\r\ncontent-disposition: form-data; name="${name}"\r\n\r\n${value}\r\n`));
+  for (const f of files) {
+    pieces.push(Buffer.from(`--${boundary}\r\ncontent-disposition: form-data; name="${f.name}"; filename="${f.filename ?? f.name}"\r\ncontent-type: ${f.type}\r\n\r\n`));
+    for (let at = 0; at < f.bytes.length; at += PART) pieces.push(f.bytes.subarray(at, at + PART));
+    pieces.push(Buffer.from("\r\n"));
+  }
+  pieces.push(Buffer.from(`--${boundary}--\r\n`));
+  return { type: `multipart/form-data; boundary=${boundary}`, pieces };
+}
+
 /**
  * A job's answer: as a form when its request came as one (`body` in the `json` part, each file a part of its own, in
  * order), else as JSON, where `inline` puts the files in `body` as base64.
  */
 export async function sendJob(res: ServerResponse, form: boolean, body: Record<string, unknown>, files: JobFile[], inline: () => Record<string, unknown>): Promise<void> {
   if (!form) return sendJson(res, 200, inline());
-  const out = new FormData();
-  out.set("json", JSON.stringify(body));
-  for (const f of files) out.append(f.name, new Blob([f.bytes], { type: f.type }), f.name);
-  const answer = new Response(out);
-  res.writeHead(200, { "content-type": answer.headers.get("content-type")!, "cache-control": "no-store" });
-  for await (const chunk of answer.body!) if (!res.write(chunk)) await new Promise((r) => res.once("drain", r));
+  const { type, pieces } = multipart({ json: JSON.stringify(body) }, files);
+  res.writeHead(200, { "content-type": type, "content-length": pieces.reduce((n, p) => n + p.length, 0), "cache-control": "no-store" });
+  for (const p of pieces) res.write(p);
   res.end();
 }

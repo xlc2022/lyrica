@@ -60,6 +60,27 @@ describe("the GPU queue", () => {
   });
 
 
+  it("starts a request for a loaded model without reading the GPUs, but never ahead of one waiting for its room", async () => {
+    const { scheduler, gpus, llamacpp } = setup([24], { quietMs: 20 });
+    const a = textModel("a", 14), b = textModel("b", 14);
+    await scheduler.run(a, "chat", async () => {});
+    await scheduler.run(a, "chat", async () => {});
+    let reads = 0;
+    const read = gpus.read.bind(gpus);
+    gpus.read = () => (reads++, read());
+    await scheduler.run(a, "chat", async () => {});
+    expect(reads).toBe(0);
+    const first = hold(scheduler, a);
+    await first.started;
+    const order: string[] = [];
+    const waiting = scheduler.run(b, "chat", async () => void order.push("b"));
+    const later = scheduler.run(a, "background", async () => void order.push("a"));
+    first.release();
+    await Promise.all([waiting, later]);
+    expect(order).toEqual(["b", "a"]);
+    expect(llamacpp.calls).toEqual(["load a@0", "unload a", "load b@0", "unload b", "load a@0"]);
+  });
+
   it("reports how much of a loading model has been read from disk", async () => {
     let diskRead = 7 * GIB; // the disk's running total when the host starts
     const { scheduler, llamacpp } = setup([48], { disk: () => diskRead });

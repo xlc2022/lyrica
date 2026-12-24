@@ -79,7 +79,7 @@ services:
       - /var/lib/lyrica-host-update/inbox:/update/inbox
       - /var/lib/lyrica-host-update/status:/update/status:ro
     healthcheck:
-      test: ["CMD", "node", "-e", "require('fs').accessSync('/serving/llamacpp.ini')"]
+      test: ["CMD", "test", "-e", "/serving/llamacpp.ini"]
       interval: 2s
       retries: 30
     networks:
@@ -132,4 +132,4 @@ services:
     ulimits: { core: 0 }
     volumes:
       - ${MODELS_DIR}:/models:ro
-    tmpfs: ["/tmp:exec"]
+    tmpfs: ["/tmp:exec,size=2g"]

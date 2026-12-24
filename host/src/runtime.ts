@@ -31,8 +31,8 @@ const KIND_USE: Record<TextModel["kind"], string> = {
   chat: "chat", embedding: "embeddings", rerank: "reranking", image: "images", transcribe: "dictation", speak: "speech", translate: "translating pictures",
 };
 
-/** A WAV clip's length in seconds, from its header; 0 if it isn't one. */
-export function wavSeconds(b: Buffer): number {
+/** A WAV clip's length in seconds, from its header; 0 if it isn't one. `b` may be only the start of a clip of `length` bytes. */
+export function wavSeconds(b: Buffer, length = b.length): number {
   if (b.length < 12 || b.toString("latin1", 0, 4) !== "RIFF" || b.toString("latin1", 8, 12) !== "WAVE") return 0;
   let at = 12;
   let byteRate = 0;
@@ -40,7 +40,7 @@ export function wavSeconds(b: Buffer): number {
     const id = b.toString("latin1", at, at + 4);
     const size = b.readUInt32LE(at + 4);
     if (id === "fmt " && at + 16 <= b.length) byteRate = b.readUInt32LE(at + 16);
-    if (id === "data") return byteRate ? Math.min(size, b.length - at - 8) / byteRate : 0;
+    if (id === "data") return byteRate ? Math.min(size, length - at - 8) / byteRate : 0;
     at += 8 + size + (size % 2);
   }
   return 0;
@@ -643,7 +643,23 @@ export class Runtime {
   }
 
   private async proxy(req: IncomingMessage, res: ServerResponse, path: string, client: string | null = null): Promise<void> {
-    let raw = await readRaw(req);
+    const { model, streaming, send } = this.chatRequest(await readRaw(req), path);
+    const started = Date.now();
+    const sniffer = new UsageSniffer(streaming);
+    // Embeddings are never cached; a chat or a completion may be.
+    if (client && path !== "/v1/embeddings") this.leftBy(client).models.add(model.id);
+    await this.pass(req, res, model, path, send, "application/json", (chunk) => sniffer.feed(chunk));
+    sniffer.done();
+    this.count(model.id, {
+      requests: 1,
+      promptTokens: sniffer.usage?.prompt_tokens ?? 0,
+      completionTokens: sniffer.usage?.completion_tokens ?? 0,
+      seconds: (Date.now() - started) / 1000,
+    });
+  }
+
+  /** A /v1 request's model and what to send its server: read apart, so the parsed messages don't stay in memory beside it while it runs. */
+  private chatRequest(raw: Buffer, path: string): { model: TextModel; streaming: boolean; send: Buffer | ((running: TextModel) => Buffer) } {
     let body: { model?: unknown; stream?: unknown; reasoning_effort?: unknown; chat_template_kwargs?: unknown; loras?: unknown };
     try {
       body = JSON.parse(raw.toString("utf8"));
@@ -657,18 +673,7 @@ export class Runtime {
     // Checked now, but mapped once the model is loaded: llama.cpp knows a LoRA by its place among those it loaded with.
     if (body.loras !== undefined) withLoras(mapped, model);
     const send = body.loras === undefined ? raw : (running: TextModel) => Buffer.from(JSON.stringify(withLoras(mapped, running)));
-    const started = Date.now();
-    const sniffer = new UsageSniffer(body.stream === true);
-    // Embeddings are never cached; a chat or a completion may be.
-    if (client && path !== "/v1/embeddings") this.leftBy(client).models.add(model.id);
-    await this.pass(req, res, model, path, send, "application/json", (chunk) => sniffer.feed(chunk));
-    sniffer.done();
-    this.count(model.id, {
-      requests: 1,
-      promptTokens: sniffer.usage?.prompt_tokens ?? 0,
-      completionTokens: sniffer.usage?.completion_tokens ?? 0,
-      seconds: (Date.now() - started) / 1000,
-    });
+    return { model, streaming: body.stream === true, send };
   }
 
   /**
@@ -679,6 +684,14 @@ export class Runtime {
     const type = req.headers["content-type"] ?? "";
     if (!type.startsWith("multipart/form-data")) throw invalid("Send the audio as multipart/form-data, with file and model.");
     const raw = await readRaw(req);
+    const { model, audioSeconds } = await this.dictated(raw, type);
+    const started = Date.now();
+    await this.pass(req, res, model, "/v1/audio/transcriptions", raw, type);
+    this.count(model.id, { requests: 1, seconds: (Date.now() - started) / 1000, audioSeconds });
+  }
+
+  /** What a dictation form names, read apart so the form's own copy of the audio goes before the request waits for a GPU. */
+  private async dictated(raw: Buffer, type: string): Promise<{ model: TextModel; audioSeconds: number }> {
     let form: FormData;
     try {
       form = await new Response(raw, { headers: { "content-type": type } }).formData();
@@ -688,9 +701,7 @@ export class Runtime {
     const file = form.get("file");
     if (!(file instanceof Blob) || !file.size) throw invalid("file is missing: the audio to transcribe.");
     const model = this.modelFor(form.get("model"), "transcribe");
-    const started = Date.now();
-    await this.pass(req, res, model, "/v1/audio/transcriptions", raw, type);
-    this.count(model.id, { requests: 1, seconds: (Date.now() - started) / 1000, audioSeconds: wavSeconds(Buffer.from(await file.arrayBuffer())) });
+    return { model, audioSeconds: wavSeconds(Buffer.from(await file.slice(0, 64 * 1024).arrayBuffer()), file.size) };
   }
 
   /** Read aloud: the speech server's audio, streamed back as it is made. */
@@ -725,6 +736,7 @@ export class Runtime {
     const body = await readJson(req, IMAGE_BASE64 + 4096);
     onlyFields(body, ["image", "as", "recognizer"]);
     const image = inputImage(body.image, "image");
+    delete body.image; // its base64, while the bytes wait for a GPU
     if (body.as !== "comic" && body.as !== "picture") throw invalid("as is comic or picture.");
     if (body.recognizer !== undefined && body.recognizer !== "hayai-ocr" && body.recognizer !== "manga-ocr-ar") throw invalid("recognizer is hayai-ocr or manga-ocr-ar.");
     if (body.recognizer !== undefined && body.as !== "comic") throw invalid("recognizer reads comics only.");
@@ -789,14 +801,7 @@ export class Runtime {
    * shared. Counted in the model's usage like any request. Answers the tokens it used.
    */
   async serveApiAccess(req: IncomingMessage, res: ServerResponse, model: TextModel, path: string, rebuild: (body: unknown) => Record<string, unknown>, scrub: boolean): Promise<number> {
-    const raw = await readRaw(req);
-    let parsed: unknown;
-    try {
-      parsed = JSON.parse(raw.toString("utf8"));
-    } catch {
-      throw invalid("The body isn't valid JSON.");
-    }
-    const body = withSampling(withEffort(rebuild(parsed), model), model);
+    const { send, streaming } = this.apiRequest(await readRaw(req), model, rebuild);
     if (this.apiRunning >= this.apiSlots(model)) {
       const ok = await new Promise<boolean>((resolve) => {
         const end = (ok: boolean) => { clearTimeout(timer); res.off("close", leave); resolve(ok); };
@@ -815,9 +820,9 @@ export class Runtime {
       // The finished request handed its slot over, still counted, so a new arrival can't take it first.
     } else this.apiRunning++;
     const started = Date.now();
-    const scrubber = new Scrubber(body.stream === true, scrub);
+    const scrubber = new Scrubber(streaming, scrub);
     try {
-      await this.pass(req, res, model, path, Buffer.from(JSON.stringify(body)), "application/json", undefined, { external: true, rewrite: scrubber });
+      await this.pass(req, res, model, path, send, "application/json", undefined, { external: true, rewrite: scrubber });
     } finally {
       const next = this.apiWaiting.shift();
       if (next) next();
@@ -826,6 +831,18 @@ export class Runtime {
     const tokens = (scrubber.usage?.prompt_tokens ?? 0) + (scrubber.usage?.completion_tokens ?? 0);
     this.count(model.id, { requests: 1, promptTokens: scrubber.usage?.prompt_tokens ?? 0, completionTokens: scrubber.usage?.completion_tokens ?? 0, seconds: (Date.now() - started) / 1000 });
     return tokens;
+  }
+
+  /** An API access request as it goes to the model's server: read apart, as chatRequest. */
+  private apiRequest(raw: Buffer, model: TextModel, rebuild: (body: unknown) => Record<string, unknown>): { send: Buffer; streaming: boolean } {
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(raw.toString("utf8"));
+    } catch {
+      throw invalid("The body isn't valid JSON.");
+    }
+    const body = withSampling(withEffort(rebuild(parsed), model), model);
+    return { send: Buffer.from(JSON.stringify(body)), streaming: body.stream === true };
   }
 
   /**

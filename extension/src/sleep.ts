@@ -1,7 +1,7 @@
 import { EventEmitter } from "node:events";
 import type { AgentSessionEvent, ExtensionFactory } from "@earendil-works/pi-coding-agent";
 import {
-  pronounLabel, ABOUT_USER, CORE_LIMIT, projectSlug, emptySleepMaterial, dreamsOnDeleted, kindOf, NoModel, CloudModelForbidden, resolve, sleepInstruction, tidyScope, tidyScopes,
+  pronounLabel, ABOUT_USER, CORE_LIMIT, projectSlug, emptySleepMaterial, dreamsOnDeleted, kindOf, NoModel, CloudModelForbidden, resolve, sleepInstruction, splitId, tidyScope, tidyScopes,
   type CallContext, type Memory, type Models, type PersonaProposals, type PersonaStore, type Pool, type PoolView, type Scope,
   type SkipReason, type SleepItem, type SleepMaterial, type SleepLimit, type SleepPhase, type SleepRunRecord, type Users,
   type SleepMode,
@@ -465,7 +465,16 @@ export class Sleep {
    * "Pools"), whatever model a phase lands on: what it writes, pages and WAKE above all, reaches every General thread.
    */
   private keepOut(userId: string, view: PoolView): ((id: string) => boolean) | undefined {
-    return localOnlyWords(view, this.o.models.localOnlyThreads(userId));
+    // Apply the same rule to search hits, their context and read_memory windows, in every
+    // phase. Consult the owning pool live, including general memory read from private sleep.
+    const local = localOnlyWords(view, this.o.models.localOnlyThreads(userId));
+    return (id) => {
+      if (local?.(id)) return true;
+      const ref = splitId(id);
+      if (!ref?.id.startsWith("e:")) return false;
+      const store = !ref.pool || ref.pool === view.pool ? view.own : view.reads.find((r) => r.pool === ref.pool);
+      return store?.isExcludedSource(ref.id) ?? true;
+    };
   }
 
   /** A cheap check of each phase's model. Returns why it can't run, if it can't. */
@@ -632,7 +641,6 @@ export function sleepTools(phase: SleepPhase, s: SleepTools): ExtensionFactory {
               const source = line.source.trim().replace(/^\[|\]$/g, "");
               const found = resolve(s.scope, source);
               if (!found || found.prefix || kindOf(found.id) !== "entry" || s.hide?.(found.id)) throw new Error(`${source} isn't a message here: a line's source is a message of a conversation you were shown`);
-              if (own.isTombstoned(found.id, line.text)) throw new Error(`this fact from ${source} was deleted on purpose: don't write it again`);
               const replaces = line.replaces ? mine(line.replaces) : undefined;
               return saveLine(view, s.scope, { page: line.page, ...(line.summary ? { summary: asUserToken(line.summary, s.user) } : {}), text: asUserToken(line.text, s.user), ...(replaces ? { replaces } : {}) }, { author: "sleep", source: found.id, run: s.runId, hide: s.hide }).said;
             } catch (err) {

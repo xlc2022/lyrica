@@ -141,6 +141,7 @@ describe("the models folder", () => {
 
   it("measures a WAV clip from its header", () => {
     expect(wavSeconds(wav(2))).toBe(2);
+    expect(wavSeconds(wav(2).subarray(0, 100), wav(2).length)).toBe(2);
     expect(wavSeconds(Buffer.from("not audio"))).toBe(0);
   });
 });

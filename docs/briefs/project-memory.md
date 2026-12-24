@@ -76,9 +76,8 @@ agent knows). The `notes` layer is removed.
   its sources is removed. No model writes a page again, and no page is
   flagged.
 - A page with no lines left, and no words of the user, is deleted.
-- A tombstone (IDs only, no text) stays for a line that the user deleted
-  while its thread remains. Thus the catch-up of sleep does not write the
-  line again from those entries.
+- Deleting a line leaves a text-free tombstone. Sleep skips every message
+  the line came from. Other lines already saved from those messages stay.
 - The guarantee in one sentence: "Forgetting a thread deletes its entries,
   its index rows, the lines that cite it and the dreams that read them.
   Backups, and anything already sent to a model provider, are not
@@ -308,10 +307,9 @@ string must follow it too.
 - **History** opens under the line: one row for each revision, newest
   first (the time, who wrote it: the agent, sleep or you, and the thread
   it came from), the changed words marked, and **Restore**.
-- **Delete…** on a line is a dialog: "Delete this line?", the line in
-  quotation marks, "The agent won't write it again from the same messages.
-  The thread stays.", Cancel and **Delete**. This is the tombstone of the
-  design, section 2.
+- **Delete…** on a line opens “Delete this line?” with the line in
+  quotation marks, Cancel and **Delete**. For lines with sources, warn
+  that the messages stay in their threads and cannot supply new memories.
 - Search shows hits in the pane in two groups, "<n> lines" and
   "<n> threads". A line hit shows the title of its page and the line with
   the matched words marked; it opens the page at that line.

@@ -79,9 +79,6 @@ export class Host {
   readonly tls: https.Server;
   readonly local: http.Server;
   runtime: Runtime | null = null;
-  /** Addresses host-api never talks to, whatever they send: fetch's, which goes out to the internet. */
-  /** Peers that may not call in (fetch), checked on every request. */
-  refusePeer: (address: string) => Promise<boolean> = async () => false;
   downloads: Downloads | null = null;
   images: Images | null = null;
   readonly updates: Updates;
@@ -115,7 +112,7 @@ export class Host {
     this.local = http.createServer((req, res) => void this.handle(req, res, "local"));
     this.apiAccess = new ApiAccess({
       dataDir: opts.dataDir, name: opts.name, names: opts.names, tailnetName: opts.tailnetName, lanPort: opts.apiLanPort ?? 7237,
-      state: this.state, runtime: () => this.runtime, refusePeer: (a) => this.refusePeer(a), log: opts.log, now: opts.now,
+      state: this.state, runtime: () => this.runtime, log: opts.log, now: opts.now,
     });
   }
 
@@ -167,10 +164,6 @@ export class Host {
 
   private async handle(req: IncomingMessage, res: ServerResponse, via: "tls" | "local"): Promise<void> {
     try {
-      if (await this.refusePeer(plainAddress(req.socket.remoteAddress))) {
-        res.socket?.destroy();
-        return;
-      }
       if (via === "local" && !this.opts.localPeers.includes(plainAddress(req.socket.remoteAddress))) {
         res.socket?.destroy();
         return;

@@ -6,7 +6,8 @@
 // process holds GPU memory for as long as it lives.
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
-import { HostError } from "./http.ts";
+import { Readable } from "node:stream";
+import { HostError, multipart } from "./http.ts";
 import { poll, writeAtomic, type Backend } from "./backends.ts";
 import type { TextModel } from "./library.ts";
 import type { Option } from "./placement.ts";
@@ -50,10 +51,14 @@ export class Comfy implements Backend {
     this.ask(null);
   }
 
+  /** Whether this run's node types were read: switching recipes keeps ComfyUI running, and the list is megabytes. */
+  private nodesRead = false;
+
   /** Asks for ComfyUI to run (this attempt) or to stop (null). */
   private ask(attempt: string | null): void {
     if (this.stopping) clearTimeout(this.stopping);
     this.stopping = null;
+    if (!attempt) this.nodesRead = false;
     if (this.gate) writeAtomic(this.gate.state, JSON.stringify(attempt ? { run: true, attempt } : { run: false }));
   }
 
@@ -87,10 +92,8 @@ export class Comfy implements Backend {
   }
 
   private async upload(name: string, png: Buffer): Promise<string> {
-    const form = new FormData();
-    form.append("image", new Blob([png]), name);
-    form.append("overwrite", "true");
-    const res = await fetch(`${this.base}/upload/image`, { method: "POST", body: form, signal: AbortSignal.timeout(this.callMs) }).catch(() => {
+    const { type, pieces } = multipart({ overwrite: "true" }, [{ name: "image", filename: name, bytes: png, type: "application/octet-stream" }]);
+    const res = await fetch(`${this.base}/upload/image`, { method: "POST", headers: { "content-type": type }, body: Readable.from(pieces), duplex: "half", signal: AbortSignal.timeout(this.callMs) }).catch(() => {
       throw unavailable();
     });
     // A chain uploads the clip so far each time: past ComfyUI's upload cap (--max-upload-size) it answers 413.
@@ -247,7 +250,7 @@ export class Comfy implements Backend {
     try {
       await poll(async () => this.started(attempt) && (await fetch(`${this.base}/system_stats`, { signal: AbortSignal.timeout(5_000) })).ok, this.startMs, "ComfyUI");
       // Read before the first job, so a custom workflow is checked against the nodes of this start.
-      if (this.onNodes) await this.readNodes(this.onNodes);
+      if (this.onNodes && !this.nodesRead) this.nodesRead = await this.readNodes(this.onNodes);
     } catch (e) {
       // A start that failed doesn't keep it asked for.
       this.loaded.delete(model.id);
@@ -256,16 +259,21 @@ export class Comfy implements Backend {
     }
   }
   /** ComfyUI's node types, read after it starts; a failed read leaves the last list as it was. */
-  private async readNodes(onNodes: (info: Record<string, never>) => void): Promise<void> {
+  private async readNodes(onNodes: (info: Record<string, never>) => void): Promise<boolean> {
     try {
       const res = await fetch(`${this.base}/object_info`, { signal: AbortSignal.timeout(this.callMs) });
       if (res.ok) onNodes((await res.json()) as Record<string, never>);
-    } catch {}
+      return res.ok;
+    } catch {
+      return false;
+    }
   }
 
   async unload(model: TextModel, release = false): Promise<void> {
     this.loaded.delete(model.id);
-    await this.post("/free", { unload_models: true, free_memory: true });
+    const stops = release && !this.loaded.size && !!this.gate;
+    // Not before a stop, which frees everything: /free first moves the models to system RAM, which takes seconds.
+    if (!stops) await this.post("/free", { unload_models: true, free_memory: true });
     if (this.loaded.size || !this.gate) return;
     if (release) {
       // Another server loads here next and sizes itself from what is free: /free answers before ComfyUI lets go,

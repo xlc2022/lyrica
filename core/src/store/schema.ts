@@ -100,15 +100,13 @@ CREATE TABLE IF NOT EXISTS citations (
   PRIMARY KEY (src, dst)
 );
 CREATE INDEX IF NOT EXISTS citations_dst ON citations (dst);
--- A line a user deleted, without its text, so sleep doesn't write it again from its sources. fingerprint: the line's
--- content words as short keyed hashes (fingerprint.ts), so another fact of the same message can still be written;
--- emptied, with sources, once none of its sources is left. Also a thread deleted with its
--- memories kept (kind 'thread'), and one row for when a thread or turns were last forgotten (kind 'forgotten').
+-- A message that supplied a deleted line can no longer supply new memories. Multiple lines can
+-- share a source. Keep only its canonical entry ID, independent of the deleted lines.
+CREATE TABLE IF NOT EXISTS excluded_sources (entry TEXT PRIMARY KEY) WITHOUT ROWID;
+-- Reserve deleted line IDs, record threads whose memories were kept and date the last forget or rewind.
 CREATE TABLE IF NOT EXISTS tombstones (
   id          TEXT PRIMARY KEY,
   kind        TEXT NOT NULL,
-  sources     TEXT NOT NULL,
-  fingerprint BLOB NOT NULL DEFAULT x'',
   deleted_by  TEXT NOT NULL,
   deleted_at  TEXT NOT NULL
 );

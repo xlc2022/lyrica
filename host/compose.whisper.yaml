@@ -37,7 +37,7 @@ services:
       - ${MODELS_DIR}:/models:ro
       - serving:/serving:ro
       - whisper-status:/status
-    tmpfs: [/tmp]
+    tmpfs: ["/tmp:size=2g"]
     healthcheck:
       test: ["CMD", "/whisper/gate.sh", "--health"]
       interval: 30s

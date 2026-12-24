@@ -139,6 +139,9 @@ function plainUsage(u: unknown): Record<string, number> | undefined {
   return { prompt_tokens: n(x.prompt_tokens), completion_tokens: n(x.completion_tokens), total_tokens: n(x.total_tokens) };
 }
 
+/** The fields `scrub` takes out or rewrites, and the usage read from an answer. */
+const REWRITTEN = ['"usage"', '"timings"', '"kv_transfer_params"'];
+
 function scrub(obj: Record<string, unknown>): Record<string, unknown> {
   delete obj.timings;
   delete obj.kv_transfer_params;
@@ -199,6 +202,8 @@ export class Scrubber {
     if (!line.startsWith("data:")) return line;
     const data = line.slice(5).trim();
     if (!data.startsWith("{")) return line;
+    // Most of a stream is tokens alone, with nothing here to read or take out.
+    if (!REWRITTEN.some((field) => data.includes(field))) return line;
     try {
       const obj = JSON.parse(data);
       if (obj?.usage) this.usage = obj.usage;
@@ -226,8 +231,6 @@ export interface ApiAccessOptions {
   lanPort: number;
   state: StateFile;
   runtime: () => Runtime | null;
-  /** Peers that may not call in at all (fetch, which reaches the internet): the same check as host-api's other listeners. */
-  refusePeer?: (address: string) => Promise<boolean>;
   log: Logger;
   now?: () => number;
 }
@@ -452,10 +455,6 @@ export class ApiAccess {
   private async handle(req: IncomingMessage, res: ServerResponse): Promise<void> {
     try {
       const address = plainAddress(req.socket.remoteAddress);
-      if (await this.o.refusePeer?.(address)) {
-        res.socket?.destroy();
-        return;
-      }
       const a = this.current;
       if (!a) throw notFound();
       // The key first: a right key always works, whatever others have guessed.

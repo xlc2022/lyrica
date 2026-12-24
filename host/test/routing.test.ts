@@ -943,6 +943,16 @@ describe("the vLLM backend", () => {
 });
 
 describe("the compose files", () => {
+  const HARDENED = ["    read_only: true\n", "    cap_drop: [ALL]\n", '    security_opt: ["no-new-privileges:true"]\n'];
+
+  it("cap every tmpfs, which would otherwise grow to half the RAM", () => {
+    for (const f of readdirSync(new URL("..", import.meta.url)).filter((f) => /^compose.*\.yaml$/.test(f))) {
+      for (const [, mounts] of readFileSync(new URL(`../${f}`, import.meta.url), "utf8").matchAll(/^ +tmpfs: \[(.*)\]/gm)) {
+        for (const mount of mounts!.match(/\/[^"\]]*/g)!) expect(mount, f).toMatch(/size=\d+g/);
+      }
+    }
+  });
+
   it("give every model server the none log driver, no core dumps and scratch space in memory", () => {
     for (const vendor of ["nvidia", "amd", "vulkan"]) {
       const text = readFileSync(new URL(`../compose.${vendor}.yaml`, import.meta.url), "utf8");
@@ -956,6 +966,8 @@ describe("the compose files", () => {
         if (name === "host-api") continue;
         expect(block, `${vendor} ${name}`).toContain("<<: *server");
         expect(block, `${vendor} ${name}`).toMatch(/tmpfs:/);
+        // The rest of what compose.yaml's own speech service sets is there.
+        if (name !== "speech") for (const line of HARDENED) expect(block, `${vendor} ${name}`).toContain(line);
       }
       expect(services.length, vendor).toBeGreaterThanOrEqual(vendor === "vulkan" ? 1 : 2);
     }
@@ -972,6 +984,7 @@ describe("the compose files", () => {
     expect(maya).toMatch(/\n    networks: \[models\]\n/);
     expect(maya).toMatch(/maya-context: https:\/\/github\.com\/mw00\/project-maya\.git#[0-9a-f]{40}\n/);
     expect(maya).toMatch(/MAYA_SAVINGS_PATH: "off"/);
+    for (const line of HARDENED) expect(maya).toContain(line);
     // host-api and speech hold prompts in memory too.
     const base = readFileSync(new URL("../compose.yaml", import.meta.url), "utf8");
     for (const name of ["host-api", "speech"]) expect(base.split(`\n  ${name}:\n`)[1]!.split(/\n  [a-z-]+:\n/)[0], name).toMatch(/ulimits: \{ core: 0 \}/);

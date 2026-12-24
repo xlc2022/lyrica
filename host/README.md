@@ -1597,7 +1597,8 @@ network. It reads the files as they are, and a missing file fails loudly.
 - It logs only stage names, timings and counts (never the text of a
   picture).
 - It reads models read-only. It keeps the scan of a read in memory for 15
-  minutes, never on disk.
+  minutes after its last use, never on disk. A check each minute removes
+  the scans that are older.
 - Nothing is downloaded at run time. libtorch comes from the official wheel
   of PyTorch by hash. The C shim of Koharu is built from source in the
   image.
@@ -1719,7 +1720,8 @@ or through the API.
 
 - **Auto** (the default): one GPU with room, with a preference for one
   where nothing must be unloaded. If there is none, the model is divided
-  across each GPU that permits its server.
+  across as few GPUs as can hold it (with more than six GPUs, across all).
+  vLLM uses GPUs that match first.
 - **Selected GPUs:** one, or two or more. The model is divided by ratio
   (llama.cpp) or by tensor parallel or pipeline parallel (vLLM).
 
@@ -1888,7 +1890,8 @@ one time ("try again") and loads the model again.
 
 #### GPU memory readings
 
-The host reads GPU memory again for each status answer. When the read fails
+The host reads GPU memory again for each status answer and before each load.
+A request for a loaded model does not wait for a read. When the read fails
 (`nvidia-smi` busy or gone), the last reading applies, and the log says so
 one time for each outage.
 
@@ -2039,7 +2042,8 @@ llama.cpp runs in router mode.
 - Each loaded model keeps prompts in host memory (`cache-ram`). The size is
   an eighth of the memory of the machine, to a maximum of 64 GiB, where
   that is more than the own 8 GiB of llama.cpp. Thus threads that take
-  turns on a model do not each read their full conversation again.
+  turns on a model do not each read their full conversation again. An
+  embedding model and a reranker keep none.
 - host-api leaves the CPU threads of llama.cpp to llama.cpp, which uses one
   for each physical core. The `machine` of the status names the CPU and
   counts the cores.
@@ -2090,8 +2094,9 @@ is in `compose.yaml`. `compose.nvidia.yaml` builds it for CUDA.
 host-api, with a different command.
 
 - It is the only container that goes out, on the `egress` network, alone.
-- It reaches nothing else. host-api calls it through the internal
-  `fetch-api` network, and it is not on `models`.
+- host-api calls it through the internal `fetch-api` network, and it is not
+  on `models`. If it calls host-api, it gets no more than a device on the
+  LAN: a request needs a paired client, the password or an API key.
 - It mounts only `lyrica/`, read-write, and has no GPU.
 - It answers only the address of host-api.
 - The download record and the download list are in its own `fetch-data`
@@ -2198,6 +2203,11 @@ in memory. Encrypt swap to keep that content off unencrypted storage.
 - The model servers log nothing (the `none` driver of Docker) and write
   request data only to `tmpfs` (only compiled vLLM kernels in `vllm-cache`
   and Maya shard packs in `maya-packs` use volumes).
+- Each model server runs with a read-only root file system and no
+  capabilities. Thus a write anywhere else fails.
+- Each `tmpfs` has a size limit: 8 GiB for the `/tmp` of ComfyUI and Maya, 2
+  GiB for all others. A server that fills one gets a "no space" error and
+  cannot take the memory of the models.
 - No container leaves a core dump when it crashes (`ulimits: core: 0`). On
   a machine with `systemd-coredump` (the default of NixOS), a core dump
   would keep the memory of a crashed server on disk, prompts and images

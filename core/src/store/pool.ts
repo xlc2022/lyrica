@@ -14,7 +14,6 @@ import type { Interface, Pool, Origin, SkipReason, SleepPhase } from "../types/i
 import { askOfCall, isQuestionCall, type Ask, FROM_PARENT, ROUTINE, WAKEUP, WATCHING, type ThreadStep } from "../threads.ts";
 import { citationsIn, ftsQuery, indexText, kindOf, queryWords, searchWords, snippet, stripCitations, type Kind } from "./refs.ts";
 import { MEMORY_CAPS } from "./caps.ts";
-import { fingerprint, sameFact } from "./fingerprint.ts";
 export type { Origin, SkipReason, SleepPhase } from "../types/index.ts";
 
 /** A user-role entry lyricad wrote: a message from another of the agent's threads (a parent's or sibling's), a watch, a wake-up or a routine. The agent's, not the person's. */
@@ -350,7 +349,7 @@ export interface SleepItem {
 
 /** What a sleep run has to work with: everything after the watermark and before the run started. */
 export interface SleepMaterial {
-  /** Logged threads with new entries (not sleep's own threads, not exported copies), which of them the user pinned, and the project chat of a project's thread. */
+  /** New logged entries eligible for sleep, their pins and the thread's project. */
   threads: { id: string; title?: string; entries: number; first: string; last: string; pinned?: string[]; project?: string }[];
   /** Lines and pages a user changed or added. */
   edited: Edited[];
@@ -369,8 +368,6 @@ export interface StoreContext {
   profiles: () => Map<UserId, Profile>;
   /** "thread" writes as lyrica or sleep; "owner" as the user. */
   mode: "thread" | "owner";
-  /** The pool's own key for tombstone fingerprints (`tombstone:<pool>`), never the database's. */
-  tombstoneKey: Buffer;
 }
 
 const now = () => new Date().toISOString();
@@ -433,6 +430,7 @@ export const projectSlug = (projectId: string) => `project-${projectId.toLowerCa
 
 /** Read access to one pool database. A private thread view holds general memory only through this. */
 export class PoolReader {
+  private excluded?: ReturnType<Db["prepare"]>;
   constructor(protected readonly c: StoreContext) {}
 
   get pool(): Pool { return this.c.pool; }
@@ -731,12 +729,12 @@ export class PoolReader {
   answered(id: string): { id: string; role: "user" | "assistant"; text: string } | undefined {
     const m = /^e:(.+)#(\d+)$/.exec(id);
     if (!m) return undefined;
-    const rows = this.db.prepare("SELECT n, role FROM entries WHERE thread = ? AND n < ? AND unlogged = 0 AND role IN ('user', 'assistant') ORDER BY n DESC LIMIT 4")
-      .all(m[1]!, Number(m[2])) as { n: number; role: "user" | "assistant" }[];
+    const rows = this.db.prepare("SELECT n, role, orig FROM entries WHERE thread = ? AND n < ? AND unlogged = 0 AND role IN ('user', 'assistant') ORDER BY n DESC LIMIT 4")
+      .all(m[1]!, Number(m[2])) as { n: number; role: "user" | "assistant"; orig: string | null }[];
     for (const r of rows) {
       const at = entryId(m[1]!, r.n);
       const text = this.render(this.saidText(at)).trim();
-      if (text) return { id: at, role: r.role, text };
+      if (text) return { id: r.orig ?? at, role: r.role, text };
     }
     return undefined;
   }
@@ -1030,9 +1028,11 @@ export class PoolReader {
     const threads = (this.db.prepare(`SELECT e.thread AS id, t.title, count(*) AS entries, min(e.n) AS first, max(e.n) AS last
       FROM entries e JOIN threads t ON t.id = e.thread
       WHERE e.unlogged = 0 AND e.orig IS NULL AND t.interface != 'sleep' AND e.text != '' AND e.created_at >= ? AND e.created_at < ?
+        AND 'e:' || e.thread || '#' || e.n NOT IN (SELECT entry FROM excluded_sources)
       GROUP BY e.thread ORDER BY min(e.created_at), min(e.rowid)`).all(from, until) as { id: string; title: string | null; entries: number; first: number; last: number }[])
       .map((r) => {
-        const pinned = (this.db.prepare("SELECT n FROM entries WHERE thread = ? AND pinned = 1 AND unlogged = 0 AND n BETWEEN ? AND ? ORDER BY n")
+        const pinned = (this.db.prepare(`SELECT n FROM entries WHERE thread = ? AND pinned = 1 AND unlogged = 0 AND orig IS NULL
+          AND n BETWEEN ? AND ? AND 'e:' || thread || '#' || n NOT IN (SELECT entry FROM excluded_sources) ORDER BY n`)
           .all(r.id, r.first, r.last) as { n: number }[]).map((p) => entryId(r.id, p.n));
         const project = this.projectFor(r.id);
         return {
@@ -1291,17 +1291,10 @@ export class PoolReader {
     return { total, entries: rows.map((r): MemoryRevision => ({ id: r.id, item: r.item, body: revisionBody(r.body), author: r.author, createdAt: r.created_at })) };
   }
 
-  /**
-   * Whether `text`, written from this entry, is a fact the user deleted from it (docs/memory.md, "Tombstones"): a
-   * deleted line with the entry among its sources and the same fact by its fingerprint. Another fact of the same message
-   * is not, so sleep may still write it.
-   */
-  isTombstoned(entry: string, text: string): boolean {
-    // A person's or the agent's deletion is the intent; a rewrite of sleep's own is not (as for `deletedSince`).
-    const rows = this.db.prepare("SELECT t.fingerprint FROM tombstones t, json_each(t.sources) j WHERE j.value = ? AND t.deleted_by != 'sleep'").all(entry) as { fingerprint: Buffer }[];
-    if (!rows.length) return false;
-    const candidate = fingerprint(this.c.tombstoneKey, text);
-    return rows.some((r) => sameFact(r.fingerprint, candidate));
+  /** Test a canonical message ID against the live exclusions, including changes by the owner view. */
+  isExcludedSource(entry: string): boolean {
+    this.excluded ??= this.db.prepare("SELECT 1 FROM excluded_sources WHERE entry = ?");
+    return !!this.excluded.get(entry);
   }
 
   /** Whether anyone but sleep deleted memory, a thread or turns in this window: WAKE may still say what went, so the pool sleeps again. */
@@ -1953,6 +1946,17 @@ export class PoolStore extends PoolReader {
     });
   }
 
+  /** Copies share a source ID. A rewind can leave the only readable copy on a branch. */
+  private sourceId(id: string): string | undefined {
+    const m = /^e:(.+)#(\d+)$/.exec(id);
+    if (!m) return undefined;
+    const row = this.db.prepare("SELECT orig FROM entries WHERE thread = ? AND n = ? AND unlogged = 0")
+      .get(m[1], Number(m[2])) as { orig: string | null } | undefined;
+    const original = entryId(m[1]!, Number(m[2]));
+    if (row) return row.orig ?? original;
+    return this.db.prepare("SELECT 1 FROM entries WHERE orig = ? AND unlogged = 0 LIMIT 1").get(original) ? original : undefined;
+  }
+
   /**
    * Adds one line to a page, or with `replaces` rewrites that line in its place (a correction: the old words stay in
    * its revisions, and it keeps its sources as well as the new ones). From a thread the line cites the entry it came
@@ -1963,13 +1967,25 @@ export class PoolStore extends PoolReader {
   addLine(pageId: string, text: string, opts: { author: Author; thread?: string; sources?: string[]; replaces?: string; run?: string }): string {
     this.checkAuthor(opts.author);
     if (opts.thread !== undefined && this.mustThread(opts.thread).unlogged) throw new Error("this thread isn't logged in memory, so nothing can be remembered from it");
+    // Resolve a branch's local number before checking or saving the citation. Check again at
+    // write time because the person can delete a line while a model is still answering.
+    const sources = new Set<string>();
+    for (const id of opts.sources ?? []) {
+      const entry = this.sourceId(id);
+      if (!entry) throw new Error(`${id} isn't a message here to cite`);
+      if (!opts.author.startsWith("user:") && this.isExcludedSource(entry)) throw new Error("This message can no longer be used to save memories.");
+      sources.add(entry);
+    }
+    return this.writeLine(pageId, text, { ...opts, sources: [...sources] });
+  }
+
+  private writeLine(pageId: string, text: string, opts: { author: Author; thread?: string; sources: string[]; replaces?: string; run?: string }): string {
     const page = this.mustPage(pageId);
     const user = opts.author.startsWith("user:");
     const stored = this.storedText(text.replace(/\s+/g, " ").trim());
     if (!stored) throw new Error("a line needs words");
     if (stored.length > MEMORY_CAPS.line) throw new Error(`a line holds at most ${MEMORY_CAPS.line} characters; this one has ${stored.length}. Say one fact, shorter, or split it into two lines`);
-    const sources = [...new Set(opts.sources ?? [])];
-    for (const s of sources) if (!/^e:.+#\d+$/.test(s) || !this.holds(s)) throw new Error(`${s} isn't a message here to cite`);
+    const { sources } = opts;
     return this.tx(() => {
       const at = now();
       let id: string;
@@ -2042,8 +2058,8 @@ export class PoolStore extends PoolReader {
     const [first, ...rest] = rows.sort((a, b) => a.pos - b.pos);
     return this.tx(() => {
       for (const r of rest) { this.snapshot(run, r.id, true); this.dropLine(r.id); }
-      // The first line's sources are added to, never cut: addLine keeps them.
-      return this.addLine(`p:${first!.page}`, text, { author, sources, replaces: first!.id, run });
+      // Folding existing lines inherits their citations. It extracts nothing new from those messages.
+      return this.writeLine(`p:${first!.page}`, text, { author, sources, replaces: first!.id, run });
     });
   }
 
@@ -2076,7 +2092,7 @@ export class PoolStore extends PoolReader {
     });
   }
 
-  /** A line a user deletes: its text and history go, and a tombstone of its sources stays, so sleep doesn't write it again. */
+  /** A user deletion removes the line and its history and excludes its sources from future extraction. */
   deleteLine(id: string, author: Author): void {
     this.checkAuthor(author);
     if (!author.startsWith("user:")) throw new Error("only a user deletes a line");
@@ -2264,36 +2280,31 @@ export class PoolStore extends PoolReader {
       this.dropFromIndex(went);
       if (!opts.keepMemories) this.forgetCiting([...gone.map((t) => `t:${t}`), ...went], gone);
       for (const t of gone) this.adoptCopies(t);
-      this.pruneTombstones();
     });
   }
 
   /**
    * Entries are searched and slept at their source. When that thread goes and a branch still holds a copy, the first
-   * copy becomes the entry: indexed under its own ID, which the other copies, the memories citing it and the tombstones
-   * from it name from then on.
+   * copy becomes the entry: indexed under its own ID, which the other copies, its citations and any exclusion use from then on.
    */
   private adoptCopies(gone: string): void {
     const copies = this.db.prepare(`SELECT e.orig, e.thread, e.n, e.role, e.text, e.unlogged, t.interface FROM entries e JOIN threads t ON t.id = e.thread
       WHERE e.orig >= ? AND e.orig < ? ORDER BY e.unlogged, e.rowid`).all(`e:${gone}#`, `e:${gone}$`) as (EntryRow & { orig: string; interface: Interface })[];
-    const ids = new Map<string, string>();
+    const adopted = new Set<string>();
     for (const c of copies) {
-      if (ids.has(c.orig)) continue;
+      if (adopted.has(c.orig)) continue;
       const id = entryId(c.thread, c.n);
-      ids.set(c.orig, id);
+      adopted.add(c.orig);
       this.unindex([c.orig]);
       this.db.prepare("UPDATE entries SET orig = NULL WHERE thread = ? AND n = ?").run(c.thread, c.n);
       this.db.prepare("UPDATE entries SET orig = ? WHERE orig = ?").run(id, c.orig);
       this.db.prepare("UPDATE OR REPLACE citations SET dst = ? WHERE dst = ?").run(id, c.orig);
+      this.db.prepare("UPDATE OR REPLACE excluded_sources SET entry = ? WHERE entry = ?").run(id, c.orig);
       this.indexEntry(c.interface, id, c.role, c.text, c.unlogged === 1);
     }
-    if (!ids.size) return;
-    // A night's record names the sources by their old IDs.
-    this.clearUndo();
-    for (const r of this.db.prepare("SELECT id, sources FROM tombstones WHERE sources != '[]'").all() as { id: string; sources: string }[]) {
-      const sources = JSON.parse(r.sources) as string[];
-      if (sources.some((s) => ids.has(s))) this.db.prepare("UPDATE tombstones SET sources = ? WHERE id = ?").run(JSON.stringify(sources.map((s) => ids.get(s) ?? s)), r.id);
-    }
+    // Only entries without a surviving copy are still under the old thread's ID.
+    this.db.prepare("DELETE FROM excluded_sources WHERE entry >= ? AND entry < ?").run(`e:${gone}#`, `e:${gone}$`);
+    if (adopted.size) this.clearUndo();
   }
 
   /** Of these entries, those no thread holds any more, as the original or as a copy. */
@@ -2338,7 +2349,7 @@ export class PoolStore extends PoolReader {
     if (opts.children) for (const child of this.listThreads({ includeHidden: true, parent: threadId, children: true })) this.forgetOne(child.id, author, opts, gone, copied);
     // A kept daughter is a thread of its own: a kept child thread is no longer a child, so it may start its own.
     this.db.prepare("UPDATE threads SET parent = NULL, child = 0 WHERE parent = ? AND subagent = 0").run(threadId);
-    if (keep) this.db.prepare("INSERT OR REPLACE INTO tombstones (id, kind, sources, deleted_by, deleted_at) VALUES (?, 'thread', '[]', ?, ?)").run(`t:${threadId}`, author, now());
+    if (keep) this.db.prepare("INSERT OR REPLACE INTO tombstones (id, kind, deleted_by, deleted_at) VALUES (?, 'thread', ?, ?)").run(`t:${threadId}`, author, now());
     else if (thread.interface !== "sleep" && this.db.prepare("SELECT 1 FROM entries WHERE thread = ? AND unlogged = 0 LIMIT 1").get(threadId)) this.markForgotten(author);
     // Entry IDs are `e:<thread>#<n>`, and '$' sorts right after '#': a range the primary key finds, where LIKE reads every row.
     const ids = (this.db.prepare("SELECT id FROM search_rows WHERE id >= ? AND id < ?").all(`e:${threadId}#`, `e:${threadId}$`) as { id: string }[]).map((r) => r.id);
@@ -2376,7 +2387,6 @@ export class PoolStore extends PoolReader {
       this.dropFromIndex(went);
       this.forgetCiting(went, []);
       if (went.length && rows.some((r) => !r.unlogged)) this.markForgotten(author);
-      this.pruneTombstones();
       this.db.prepare("UPDATE threads SET cut = max(cut, ?) WHERE id = ?").run(rows.at(-1)!.n, threadId);
       return { removed: rows.length, pins: rows.filter((r) => r.pinned).length, subagents };
     }));
@@ -2384,13 +2394,15 @@ export class PoolStore extends PoolReader {
 
   /** When a conversation, or turns of one, last went without a trace, for `deletedSince`: one row that names nothing. */
   private markForgotten(author: Author): void {
-    this.db.prepare("INSERT OR REPLACE INTO tombstones (id, kind, sources, deleted_by, deleted_at) VALUES ('forgotten', 'forgotten', '[]', ?, ?)").run(author, now());
+    this.db.prepare("INSERT OR REPLACE INTO tombstones (id, kind, deleted_by, deleted_at) VALUES ('forgotten', 'forgotten', ?, ?)").run(author, now());
   }
 
-  /** Entries out of the search index, with their vectors. */
+  /** The last copy is gone. Drop its search data and any exclusion. */
   private dropFromIndex(ids: string[]): void {
     this.unindex(ids);
-    this.db.prepare("DELETE FROM vectors WHERE id IN (SELECT value FROM json_each(?))").run(JSON.stringify(ids));
+    const gone = JSON.stringify(ids);
+    this.db.prepare("DELETE FROM vectors WHERE id IN (SELECT value FROM json_each(?))").run(gone);
+    this.db.prepare("DELETE FROM excluded_sources WHERE entry IN (SELECT value FROM json_each(?))").run(gone);
   }
 
   /**
@@ -2483,30 +2495,14 @@ export class PoolStore extends PoolReader {
     return there.length;
   }
 
-  /**
-   * A text-free tombstone for a line a user deleted: its sources and its fingerprint, so sleep doesn't write the same
-   * fact again from them. A line with no source message needs no fingerprint: nothing could write it again.
-   */
+  /** A kept memory can outlive its thread. Exclude only source messages that still exist. */
   private tombstone(id: string, author: Author): void {
-    const sources = this.cameFrom(id).filter((c) => /^e:/.test(c));
-    const text = (this.db.prepare("SELECT text FROM lines WHERE id = ?").get(id) as { text: string } | undefined)?.text ?? "";
-    const print = sources.length ? fingerprint(this.c.tombstoneKey, text) : Buffer.alloc(0);
-    this.db.prepare("INSERT OR REPLACE INTO tombstones (id, kind, sources, fingerprint, deleted_by, deleted_at) VALUES (?, 'line', ?, ?, ?, ?)").run(id, JSON.stringify(sources), print, author, now());
-  }
-
-  /**
-   * After messages go: each tombstone keeps only the sources that still exist (an entry, or a branch's copy of it), and
-   * one with none left loses its fingerprint too. A fingerprint so lives only while the message it came from does.
-   */
-  private pruneTombstones(): void {
-    const rows = this.db.prepare("SELECT id, sources FROM tombstones WHERE sources != '[]'").all() as { id: string; sources: string }[];
-    for (const r of rows) {
-      const sources = JSON.parse(r.sources) as string[];
-      const went = new Set(this.unheld(sources));
-      const kept = sources.filter((s) => !went.has(s));
-      if (kept.length === sources.length) continue;
-      if (kept.length) this.db.prepare("UPDATE tombstones SET sources = ? WHERE id = ?").run(JSON.stringify(kept), r.id);
-      else this.db.prepare("UPDATE tombstones SET sources = '[]', fingerprint = x'' WHERE id = ?").run(r.id);
+    this.db.prepare("INSERT INTO tombstones (id, kind, deleted_by, deleted_at) VALUES (?, 'line', ?, ?)").run(id, author, now());
+    const exclude = this.db.prepare("INSERT OR IGNORE INTO excluded_sources (entry) VALUES (?)");
+    for (const source of this.cameFrom(id)) {
+      if (!source.startsWith("e:")) continue;
+      const entry = this.sourceId(source);
+      if (entry) exclude.run(entry);
     }
   }
 

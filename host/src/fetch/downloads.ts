@@ -367,6 +367,7 @@ export class Downloader {
   async request(req: DownloadRequest & FolderChoice, token?: string): Promise<Download[]> {
     const now = new Date().toISOString();
     const made: Download[] = [];
+    let link: string | null = null;
     const base = { received: 0, state: "queued" as const, verified: null, error: null, startedAt: now, finishedAt: null };
     if (req.source === "url") {
       // A link could carry data out of the host in its path or query, so links
@@ -396,10 +397,9 @@ export class Downloader {
       // A signed link's query (and any user and password in it) are credentials:
       // kept in memory for the transfer, never written down or shown.
       const shownUrl = `${url.protocol}//${url.host}${url.pathname}`;
-      const id = randomUUID();
-      if (url.search) this.links.set(id, url.href);
+      if (url.search) link = url.href;
       made.push({
-        ...base, id, source: "url", repo: null, revision: null, url: shownUrl, path, size: 0,
+        ...base, id: randomUUID(), source: "url", repo: null, revision: null, url: shownUrl, path, size: 0,
         from: shownUrl, sha256: req.sha256?.toLowerCase() ?? null, gitSha1: null, gated: !!url.search, card: null, tokenHost: null,
       });
     } else {
@@ -441,6 +441,7 @@ export class Downloader {
     for (const d of made) {
       // A hub's token goes with that hub's downloads only, never with a link.
       if (token && d.tokenHost) this.tokens.set(d.id, token);
+      if (link) this.links.set(d.id, link);
       // A partial file of another file at this path would end up as the start of this one.
       const last = this.downloads.findLast((x) => x.state === "failed" && x.path === d.path && x.root === d.root);
       if (!last || !sameFile(last, d)) this.removePart(d);
@@ -470,6 +471,7 @@ export class Downloader {
       d.state = "cancelled";
       d.finishedAt = new Date().toISOString();
       this.tokens.delete(id);
+      this.links.delete(id);
       this.hashes.delete(id);
       this.removePart(d);
     } else {
