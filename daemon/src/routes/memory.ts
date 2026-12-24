@@ -185,6 +185,10 @@ export function memoryRoutes(c: RouteContext): Route[] {
       // By meaning too, when the model the pool's vectors were made with answers in a few seconds; Private's is a local
       // one. Without it, searched by words only, and the page says so.
       const vector = (await d.services!.models.queryVectors({ userId: user.id, pool, localOnly: pool === "private" }, q, [pool], { timeoutMs: 8_000 }))[pool];
+      if (vector) {
+        const o = d.services!.memory.openOwnerView(user.id);
+        try { await o[pool].warmVectors(vector.model); } finally { o.close(); }
+      }
       return owner(d, user, (o) => {
         const store = o[pool];
         const hits = store.search(q, { kinds: ["line", "entry"], areas, limit: 40, ...(vector ? { vector } : {}) });

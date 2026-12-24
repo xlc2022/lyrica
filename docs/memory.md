@@ -390,13 +390,18 @@ skips (a tool result, a message with no spoken words).
 keeps those at or above `VECTOR_FLOOR` (0.5). The scan runs in memory
 (`store/vector-cache.ts`).
 
-- The first search by meaning of a pool reads its vectors one time. It
+- Before the first search by meaning of a pool, `warmVectors` reads its
+  vectors one time. It reads for 5 ms, then lets `lyricad` do other work
+  (read at once, 50,000 vectors held its one thread for 1.8 s). A search
+  that did not wait for it reads them at once. The copy
   keeps each as a unit vector at one byte for each number (approximately
   1 KiB for a message with a 1,024-number model). All connections to that
   file share the copy.
 - Each writable pool connection has temporary triggers that name the vector
   rows that it changes (`watchVectors`, set by `Memory`). The next search
   reads only those rows again.
+- The scan is a WebAssembly SIMD loop (`store/vector-scan.ts`, with its
+  source). It takes sixteen numbers at a time.
 - The rounded scores select the candidates. The best candidates are scored
   again from their stored float32. Thus the results and the scores are
   exactly those of a scan of the table.
@@ -1048,7 +1053,8 @@ pages.
 | `memory.ts` | `Memory`: `openThreadView` and `openOwnerView`. `scopeOf`, `searchView` (pools' lists merged before fusion; `vectors` by pool), `wordsOnlyPools`, `readView`, `resolve`: what a thread may read. |
 | `transfer.ts` | Export and import. |
 | `sleep-prompt.ts` | The instructions of Tidy, Dream and Wake. |
-| `vector-cache.ts` | The scan by meaning. |
+| `vector-cache.ts` | The scan by meaning, and the copy of the vectors that it reads. |
+| `vector-scan.ts` | The inner loop of that scan, in WebAssembly. |
 | `fingerprint.ts` | The keyed fingerprint of a deleted line, and the match against it (Tombstones). |
 | `refs.ts` | IDs and citations in text. |
 

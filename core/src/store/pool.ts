@@ -3,7 +3,7 @@ import { pathRewriter, rewriteStrings, workspacePaths, type Respelling } from ".
 import { SkillLibrary } from "../skills.ts";
 import { CommandOutputs } from "./outputs.ts";
 import { ArtifactLibrary } from "./artifacts.ts";
-import { exactScores, nearestInMemory } from "./vector-cache.ts";
+import { exactScores, nearestInMemory, warmVectors } from "./vector-cache.ts";
 import { randomBytes } from "node:crypto";
 import { checkRoutineMetadata, nextRun, parseSchedule, type RoutineMetadata, type RoutineMetadataEdit, type Schedule } from "../routines.ts";
 import type { ForgeKind, ForgeWatchState } from "../forge/types.ts";
@@ -1128,6 +1128,9 @@ export class PoolReader {
     const scored = exactScores(rows, q, VECTOR_FLOOR);
     return (accept ? scored.filter((r) => accept(r.id, r.kind)) : scored).slice(0, limit);
   }
+
+  /** Brings `model`'s vectors into memory without holding the event loop: awaited before a search with `vector`. */
+  warmVectors(model: string): Promise<void> { return warmVectors(this.db, model); }
 
   /**
    * Lines and logged messages matching `query`, best first: by words (FTS5, BM25) and, with `vector`, by meaning, the
