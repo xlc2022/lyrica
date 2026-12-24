@@ -23,9 +23,16 @@ export const VECTOR_CACHE_IDLE_MS = 15 * 60_000;
 export const vectorCacheLimits = { bytes: VECTOR_CACHE_BYTES, idleMs: VECTOR_CACHE_IDLE_MS };
 /** What one entry's id and slot cost besides its numbers, roughly. */
 const ENTRY_OVERHEAD = 96;
-/** Candidates kept past `limit` for exact rescoring, and how far under the floor one may sit, so rounding never drops a hit. */
+/** Candidates the scan gathers past `limit` before it narrows them. */
 const RESCORE_SLACK = 16;
-const ROUNDING_MARGIN = 0.02;
+/**
+ * How far a rounded score may be from the exact one, in the vector's own steps. Each number is off by at most half a
+ * step, evenly spread, so against a query of length one the score is off by 0.29 steps on average (one standard
+ * deviation); this is seven of those.
+ */
+const ROUNDING_STEPS = 2;
+/** The most candidates scored exactly: only a pool with this many nearly equal vectors reaches it. */
+const RESCORE_MAX = 1000;
 /** After a pool proved too big for the budget, how long before it is tried again. */
 const TOO_BIG_RETRY_MS = 60 * 60_000;
 /** Vectors read from the database at a time, and how long warmVectors reads before it gives the event loop back. */
@@ -54,6 +61,8 @@ const caches = new Map<string, Cache>();
 const loading = new Map<string, Cache>();
 /** warmVectors' loads run one after another, so two big pools never compete for the budget half-read. */
 let queue: Promise<unknown> = Promise.resolve();
+/** The loads in that queue that haven't started. Taken out of here (a lock, a wipe), one never does. */
+const waiting = new Set<{ path: string }>();
 /** Per file: ids changed since its cache last caught up, or "all" after too many to track. */
 const changed = new Map<string, Set<string> | "all">();
 const tooBig = new Map<string, { model: string; until: number }>();
@@ -91,6 +100,7 @@ export function watchVectors(db: Db): void {
 export function forgetVectors(pathPrefix: string): void {
   for (const key of [...caches.keys()]) if (key.startsWith(pathPrefix)) drop(key);
   for (const key of [...loading.keys()]) if (key.startsWith(pathPrefix)) drop(key);
+  for (const w of waiting) if (w.path.startsWith(pathPrefix)) waiting.delete(w);
   for (const key of [...tooBig.keys()]) if (key.startsWith(pathPrefix)) tooBig.delete(key);
 }
 
@@ -234,7 +244,9 @@ function load(db: Db, path: string, model: string): Cache | undefined {
  */
 export function warmVectors(db: Db, model: string): Promise<void> {
   if (warm(db, model)) return Promise.resolve();
-  const run = queue.then(() => loadInSlices(db, model));
+  const mine = { path: db.name };
+  waiting.add(mine);
+  const run = queue.then(() => (waiting.delete(mine) ? loadInSlices(db, model) : undefined));
   queue = run.catch(() => {});
   return run;
 }
@@ -305,23 +317,32 @@ export function nearestInMemory(db: Db, model: string, q: Float32Array, limit: n
   if (!c) return undefined;
   c.lastUsed = Date.now();
   if (!c.dim || q.length !== c.dim) return [];
-  // Rounded scores first, then the best few exactly from the database.
-  const keep = limit + RESCORE_SLACK;
-  const cut = floor - ROUNDING_MARGIN;
-  let picked: { at: number; score: number }[] = [];
-  let worst = -Infinity;
+  // Rounded scores first, then everything that could still be among the best exactly from the database. A model with a
+  // few very large numbers rounds the rest coarsely, so how near counts as "could be" follows each vector's own step.
+  type Pick = { at: number; score: number; off: number };
+  let picked: Pick[] = [];
+  let sure = -Infinity, prune = (limit + RESCORE_SLACK) * 4;
+  const narrow = () => {
+    if (picked.length > limit) {
+      // The least score `limit` items are sure to reach.
+      sure = picked.map((p) => p.score - p.off).sort((x, y) => y - x)[limit - 1]!;
+      picked = picked.filter((p) => p.score + p.off >= sure);
+    }
+    if (picked.length > RESCORE_MAX) picked = picked.sort((x, y) => y.score - x.score).slice(0, Math.max(RESCORE_MAX, limit + RESCORE_SLACK));
+    prune = Math.max((limit + RESCORE_SLACK) * 4, picked.length * 2);
+  };
   const products = dots(c.codes, c.dim, c.ids.length, q);
   for (let at = 0; at < c.ids.length; at++) {
     const step = c.scales[at]!;
     if (!step || (kinds && !kinds.includes(c.kinds[at]!))) continue;
-    const score = products[at]! * step;
-    if (score < cut || (picked.length >= keep && score <= worst)) continue;
+    const score = products[at]! * step, off = step * ROUNDING_STEPS;
+    if (score + off < floor || score + off < sure) continue;
     if (accept && !accept(c.ids[at]!, c.kinds[at]!)) continue;
-    picked.push({ at, score });
-    if (picked.length > keep * 4) { picked.sort((a, b) => b.score - a.score); picked = picked.slice(0, keep); worst = picked.at(-1)!.score; }
+    picked.push({ at, score, off });
+    if (picked.length > prune) narrow();
   }
-  picked.sort((a, b) => b.score - a.score);
-  const ids = picked.slice(0, keep).map((p) => c.ids[p.at]!);
+  narrow();
+  const ids = picked.map((p) => c.ids[p.at]!);
   if (!ids.length) return [];
   // `+model` keeps SQLite on the few IDs: through vectors_held it read every row of the model to find them. By row, as
   // a scan of the table reads them, so items with the same score keep its order.

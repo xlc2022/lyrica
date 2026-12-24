@@ -45,6 +45,15 @@ describe("recall's vectors in memory", () => {
     expect(vectorCacheBytes()).toBeGreaterThan(600 * dim);
   });
 
+  it("finds them exactly too when a few large numbers make the rounding coarse and the scores are close", async () => {
+    const { memory, ada } = await setup();
+    const { own } = memory.openThreadView(ada.id, "general");
+    // As real embeddings are: two numbers far larger than the rest, and many items nearly as near.
+    const dim = 256, real = (seed: number) => { const v = vector(seed, dim); v[7] = 60; v[90] = -25; return v; };
+    own.putVectors("m", Array.from({ length: 3000 }, (_, i) => ({ id: `l:${i}`, kind: "line" as const, vec: real(i + 1) })));
+    for (let s = 0; s < 10; s++) expect(own.nearest("m", real(9000 + s), 5)).toEqual(fromDisk(own, "m", real(9000 + s), 5));
+  });
+
   it("follows what any connection to the pool adds, replaces or deletes", async () => {
     const { memory, ada } = await setup();
     const a = memory.openThreadView(ada.id, "general");
@@ -86,9 +95,11 @@ describe("recall's vectors in memory", () => {
     // The same vector twice: a tie keeps the table's order.
     own.putVectors("m", [{ id: "l:b", kind: "line", vec: flat }, { id: "l:a", kind: "line", vec: flat }]);
     for (const q of [base, flat, mixed(7, 1)]) expect(own.nearest("m", q, 20)).toEqual(fromDisk(own, "m", q, 20));
-    // A lock while it reads: nothing is held afterwards.
+    // A lock while it reads one pool and another waits its turn: nothing is held afterwards.
     forgetVectors("/");
-    const again = warmVectors(db(own), "m");
+    const priv = memory.openThreadView(ada.id, "private").own;
+    priv.putVectors("m", [{ id: "l:1", kind: "line", vec: base }]);
+    const again = Promise.all([warmVectors(db(own), "m"), warmVectors(db(priv), "m")]);
     await new Promise((r) => setImmediate(r));
     forgetVectors(users.userDir(ada.id) + "/");
     await again;

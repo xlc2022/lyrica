@@ -402,7 +402,8 @@ keeps those at or above `VECTOR_FLOOR` (0.5). The scan runs in memory
   reads only those rows again.
 - The scan is a WebAssembly SIMD loop (`store/vector-scan.ts`, with its
   source). It takes sixteen numbers at a time.
-- The rounded scores select the candidates. The best candidates are scored
+- The rounded scores select the candidates: each item that the rounding
+  could have kept out of the best ones, up to 1,000. They are scored
   again from their stored float32. Thus the results and the scores are
   exactly those of a scan of the table.
 - The copy is sized for the rows that hold a vector (`vectors_held`), so
