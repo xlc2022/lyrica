@@ -77,6 +77,8 @@ export type DownloadRequest =
 export type FolderChoice = { folder?: string };
 
 const MARGIN = 1024 ** 3;
+/** A whole file read for its checksum: larger reads than the default 64 KiB are about 40% faster. */
+const READ = { highWaterMark: 1024 ** 2 };
 /** The files a lookup may read without saving them, and how large. */
 const READABLE = ["config.json", "generation_config.json", "README.md"];
 const READ_LIMIT = 1024 * 1024;
@@ -136,8 +138,13 @@ export class Downloader {
   private current: { id: string; abort: AbortController } | null = null;
   /** Retries in a row without progress, and the bytes the last try had, per download; in memory only. */
   private readonly retries = new Map<string, { count: number; received: number }>();
-  /** The checksums so far of a download being retried, so a retry doesn't read the whole partial file again; in memory only. */
-  private readonly hashes = new Map<string, { sha256: Hash; sha1: Hash; bytes: number }>();
+  /** Downloads waiting before their next try, while others go on; in memory only. */
+  private readonly waiting = new Set<string>();
+  /**
+   * The checksum so far of a download being retried, or of an upload between its pieces, and the bytes it covers, so
+   * the partial file isn't read again; in memory only.
+   */
+  private readonly hashes = new Map<string, { sha256: Hash; bytes: number }>();
   private running = false;
   private lastSave = 0;
 
@@ -285,7 +292,9 @@ export class Downloader {
   /** A download as listed: a link in flight shows its full form, and a download into an extra folder names it. */
   shown(d: Download) {
     const folder = d.root ? (this.folders.list.find((f) => f.hostPath === d.root)?.name ?? null) : null;
-    return { ...shown(d, this.links.get(d.id)), ...(folder ? { folder } : {}) };
+    // One waiting for its next try is still on its way, though others go on meanwhile.
+    const waits = d.state === "queued" && this.waiting.has(d.id);
+    return { ...shown(d, this.links.get(d.id)), ...(waits ? { state: "downloading" } : {}), ...(folder ? { folder } : {}) };
   }
 
   get(id: string): Download | undefined {
@@ -552,12 +561,15 @@ export class Downloader {
     let release!: () => void;
     this.receiving.set(id, new Promise<void>((r) => { release = r; }));
     let got = 0;
+    let sum = this.hashes.get(id);
+    if (!have) this.hashes.set(id, (sum = { sha256: createHash("sha256"), bytes: 0 }));
     try {
       const count = new Transform({
         transform: (chunk: Buffer, _enc, done) => {
           got += chunk.length;
           if (got > UPLOAD_PIECE) return done(new DownloadError("A piece may be at most 64 MiB."));
           if (have + got > d.size) return done(new DownloadError("That is more than the file's size."));
+          if (sum) sum.sha256.update(chunk), (sum.bytes += chunk.length);
           done(null, chunk);
         },
       });
@@ -569,6 +581,8 @@ export class Downloader {
         const now = this.partSize(d);
         if (now > d.size) trimPart(part, d.size);
         d.received = Math.min(now, d.size);
+        // A piece cut off may not all be in the file: the check then reads the file.
+        if (sum?.bytes !== d.received) this.hashes.delete(id);
         this.save();
       }
       this.receiving.delete(id);
@@ -586,8 +600,8 @@ export class Downloader {
       const final = this.full(d);
       const part = partName(final);
       checkFormat(part, d.path);
-      const hash = createHash("sha256");
-      await pipeline(createReadStream(part), hash);
+      let hash = this.hashes.get(d.id)?.sha256;
+      if (!hash) await pipeline(createReadStream(part, READ), (hash = createHash("sha256")));
       if ((d.state as DownloadState) === "cancelled") return;
       renameSync(part, final);
       const entry: RecordEntry = {
@@ -605,6 +619,7 @@ export class Downloader {
       this.removePart(d);
       this.o.log("upload failed", { id: d.id });
     } finally {
+      this.hashes.delete(d.id);
       d.finishedAt = d.finishedAt ?? new Date().toISOString();
       this.save();
     }
@@ -621,7 +636,7 @@ export class Downloader {
     this.running = true;
     try {
       for (;;) {
-        const d = this.downloads.find((x) => x.state === "queued");
+        const d = this.downloads.find((x) => x.state === "queued" && !this.waiting.has(x.id));
         if (!d) break;
         await this.one(d);
       }
@@ -634,8 +649,8 @@ export class Downloader {
     const abort = new AbortController();
     this.current = { id: d.id, abort };
     const token = this.tokens.get(d.id);
-    // The checksums, and how many bytes of the partial file they cover.
-    let sums: { sha256: Hash; sha1: Hash; bytes: number } | null = null;
+    // The checksum, and how many bytes of the partial file it covers.
+    let sum: { sha256: Hash; bytes: number } | null = null;
     try {
       const final = this.full(d);
       const part = partName(final);
@@ -648,17 +663,14 @@ export class Downloader {
       // Whole, but stopped before its check: a server refuses a range that starts at the end (416), so the last byte
       // is asked for again.
       if (d.size && have === d.size) truncateSync(part, --have);
-      // A retry carries on the checksums it had, when the partial file is exactly what they cover; otherwise they are
+      // A retry carries on the checksum it had, when the partial file is exactly what it covers; otherwise it is
       // read again from the file (after a restart, that is minutes for a large one).
       const kept = this.hashes.get(d.id);
       this.hashes.delete(d.id);
       const reuse = !!kept && have > 0 && kept.bytes === have;
       const sha256 = reuse ? kept!.sha256 : createHash("sha256");
-      const sha1 = reuse ? kept!.sha1 : createHash("sha1");
-      if (have && !reuse) for await (const c of createReadStream(part)) sha256.update(c as Buffer), sha1.update(c as Buffer);
-      sums = { sha256, sha1, bytes: have };
-      // The git blob hash starts with a header, so it can only be checked from the start.
-      const gitHeader = () => sha1.update(`blob ${d.size}\0`);
+      if (have && !reuse) for await (const c of createReadStream(part, READ)) sha256.update(c as Buffer);
+      sum = { sha256, bytes: have };
       const res = await this.o.net.get({
         url: link ?? d.from, token, tokenHost: d.tokenHost ?? undefined, signal: abort.signal,
         headers: have ? { range: `bytes=${have}-` } : {},
@@ -686,13 +698,14 @@ export class Downloader {
           throw new DownloadError("There isn't enough free space for this download.", 507);
         }
       }
-      if (d.gitSha1 && !have) gitHeader();
+      // The git blob hash starts with a header, so it can only be checked from the start.
+      const sha1 = d.gitSha1 && !have ? createHash("sha1").update(`blob ${d.size}\0`) : null;
       d.received = have;
       const count = new Transform({
         transform: (chunk: Buffer, _enc, done) => {
           sha256.update(chunk);
-          if (d.gitSha1) sha1.update(chunk);
-          sums!.bytes += chunk.length;
+          sha1?.update(chunk);
+          sum!.bytes += chunk.length;
           d.received += chunk.length;
           // Never more than the file's size: a server sending more is cut off.
           if (d.received > d.size) return done(new DownloadError("The server sent more than the file's size.", 400));
@@ -722,7 +735,7 @@ export class Downloader {
       const got = sha256.digest("hex");
       let verified: boolean;
       if (d.sha256) verified = got === d.sha256.toLowerCase() || fail();
-      else if (d.gitSha1 && !have) verified = sha1.digest("hex") === d.gitSha1 || fail();
+      else if (sha1) verified = sha1.digest("hex") === d.gitSha1 || fail();
       else verified = false;
       checkFormat(part, d.path);
       renameSync(part, final);
@@ -741,9 +754,9 @@ export class Downloader {
       const temporary = !(e instanceof ChecksumMismatch) && (!(e instanceof DownloadError) || e.status === 0 || e.status === 408 || e.status === 429 || e.status >= 500);
       // Only the network or the server is tried again, not a refusal such as a missing token.
       const network = temporary && (!(e instanceof DownloadError) || e.status !== 0);
-      // Checksums already finished (a failure while checking) can't be carried on.
-      const resumable = d.state === "downloading" ? sums : null;
-      if (d.state !== "cancelled" && network && (await this.retryLater(d, abort.signal))) {
+      // A checksum already finished (a failure while checking) can't be carried on.
+      const resumable = d.state === "downloading" ? sum : null;
+      if (d.state !== "cancelled" && network && this.retryLater(d)) {
         d.state = "queued";
         if (resumable) this.hashes.set(d.id, resumable);
       } else if (d.state === "cancelled") {
@@ -782,11 +795,11 @@ export class Downloader {
   }
 
   /**
-   * Waits before trying a temporary failure again, unless it has failed this
-   * many times in a row without receiving anything more. False when it
-   * shouldn't be retried, or was cancelled while waiting.
+   * Sets a temporary failure to be tried again after a wait, in which the
+   * other downloads go on. False when it has failed this many times in a row
+   * without receiving anything more, so it isn't tried again.
    */
-  private async retryLater(d: Download, signal: AbortSignal): Promise<boolean> {
+  private retryLater(d: Download): boolean {
     const delays = this.o.retryDelays ?? RETRY_DELAYS;
     const last = this.retries.get(d.id);
     const count = last && d.received <= last.received ? last.count : 0;
@@ -796,13 +809,12 @@ export class Downloader {
     }
     this.retries.set(d.id, { count: count + 1, received: d.received });
     this.o.log("download retrying", { id: d.id, attempt: count + 1 });
-    this.save();
-    await new Promise<void>((resolve) => {
-      if (signal.aborted) return resolve();
-      const timer = setTimeout(resolve, delays[count]);
-      signal.addEventListener("abort", () => (clearTimeout(timer), resolve()), { once: true });
-    });
-    return d.state !== "cancelled";
+    this.waiting.add(d.id);
+    setTimeout(() => {
+      this.waiting.delete(d.id);
+      this.start();
+    }, delays[count]);
+    return true;
   }
 
   private restartFresh(d: Download): void {

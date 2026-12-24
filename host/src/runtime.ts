@@ -584,7 +584,7 @@ export class Runtime {
       parallel: concurrentOf(m, served),
       // What its publisher recommends, which its server uses for a setting a request leaves out.
       sampling: m.sampling ?? null,
-      kvBytes: this.servingEntry(m).kvBytes,
+      kvBytes: this.scheduler.cacheBytes(m, served),
       stretch: served.stretch?.factor ?? null,
       state: at?.state ?? "unloaded",
       ...(at?.loading ? { loading: at.loading } : {}),

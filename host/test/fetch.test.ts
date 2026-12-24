@@ -206,6 +206,17 @@ describe("downloads", () => {
     expect(lines.filter((l) => l.includes("download retrying"))).toHaveLength(1);
   });
 
+  it("goes on with the next download while one waits to be tried again", async () => {
+    const hub = await fakeHub({ drops: 1 });
+    const { d } = setup(hub, undefined, [300]);
+    const [big, small] = await d.request({ source: "huggingface", repo: "org/repo", files: ["model-Q4_K_M.gguf", "config.json"] });
+    while (d.get(small!.id)!.state !== "done") await new Promise((r) => setTimeout(r, 10));
+    expect(d.shown(d.get(big!.id)!)).toMatchObject({ state: "downloading", received: expect.any(Number) });
+    expect(d.get(big!.id)!.received).toBeLessThan(300_000);
+    await settle(d);
+    expect(d.get(big!.id)).toMatchObject({ state: "done", verified: true });
+  });
+
   it("gives up on a server that keeps failing, after the retries", async () => {
     const hub = await fakeHub({ down: true });
     const { d, lines } = setup(hub);

@@ -789,7 +789,8 @@ started again. It resumes from its partial file.
   15 s, 30 s, 1 and 2 minutes.
 - The count starts again each time that a try got further. The download
   fails only after five tries in sequence get nowhere.
-- While it waits, it still shows as downloading.
+- While it waits, it still shows as downloading, and the other queued
+  downloads continue.
 - Downloads resume after a restart (a busy server or a broken connection
   keeps the partial file).
 - A failed download resumes when the same file is downloaded again while
