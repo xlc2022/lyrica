@@ -241,12 +241,12 @@ function tensorInfo(r: Reader, fd: number, meta: ModelHeader["meta"], tensorCoun
 }
 
 /** Writes a GGUF header with the given metadata and tensor infos (PyTorch shapes, data offsets) but no tensor data: for tests and fakes. */
-export function ggufBytes(meta: Record<string, string | number | boolean | number[]>, tensors: Record<string, number[]> = {}, offsets: Record<string, number> = {}): Buffer {
+export function ggufBytes(meta: Record<string, string | number | boolean | number[] | boolean[]>, tensors: Record<string, number[]> = {}, offsets: Record<string, number> = {}): Buffer {
   const parts: Buffer[] = [Buffer.from("GGUF"), u32(3), u64(Object.keys(tensors).length), u64(Object.keys(meta).length)];
   for (const [k, v] of Object.entries(meta)) {
     parts.push(str(k));
     if (typeof v === "string") parts.push(u32(8), str(v));
-    else if (Array.isArray(v)) parts.push(u32(9), u32(5), u64(v.length), ...v.map(i32));
+    else if (Array.isArray(v)) parts.push(u32(9), u32(typeof v[0] === "boolean" ? 7 : 5), u64(v.length), ...(typeof v[0] === "boolean" ? (v as boolean[]).map((b) => Buffer.from([b ? 1 : 0])) : (v as number[]).map(i32)));
     else if (typeof v === "boolean") parts.push(u32(7), Buffer.from([v ? 1 : 0]));
     else if (Number.isInteger(v)) parts.push(u32(4), u32(v));
     else { const b = Buffer.alloc(4); b.writeFloatLE(v); parts.push(u32(6), b); }

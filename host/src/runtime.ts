@@ -102,11 +102,22 @@ export async function readRaw(req: AsyncIterable<unknown>): Promise<Buffer> {
  * (the same object) when there is nothing to map.
  */
 export function withEffort<B extends { reasoning_effort?: unknown; chat_template_kwargs?: unknown }>(body: B, model: TextModel): B {
+  const kwargs = body.chat_template_kwargs && typeof body.chat_template_kwargs === "object"
+    ? body.chat_template_kwargs as Record<string, unknown> : {};
+  if (model.effortToggle) {
+    const level = body.reasoning_effort;
+    const enabled = kwargs.enable_thinking;
+    const off = level === "none" || enabled === false;
+    const on = level === "low" || level === "medium" || level === "high" || enabled === true;
+    if (!off && !on) return body;
+    const { reasoning_effort: _, ...rest } = body;
+    const { enable_thinking: _e, ...restKwargs } = kwargs;
+    return { ...rest, chat_template_kwargs: { ...restKwargs, reasoning_effort: off ? model.effortToggle.off : model.effortToggle.on } } as B;
+  }
   const efforts = model.capabilities.efforts;
   const level = body.reasoning_effort;
   const off = level === "none" && !!efforts && !!model.capabilities.reasoning?.includes("off");
   if (!efforts || !(off || level === "low" || level === "medium" || level === "high")) return body;
-  const kwargs = body.chat_template_kwargs && typeof body.chat_template_kwargs === "object" ? body.chat_template_kwargs : {};
   const { reasoning_effort, ...rest } = body;
   const set = off ? { enable_thinking: false } : { reasoning_effort: efforts[reasoning_effort as "low" | "medium" | "high"] };
   return { ...rest, chat_template_kwargs: { ...kwargs, ...set } } as B;
@@ -126,7 +137,9 @@ export function withSampling<B extends { reasoning_effort?: unknown; chat_templa
   const s = model.starterSampling;
   if (!s) return body;
   const { thinkingOff, ...on } = s;
-  const off = (body.chat_template_kwargs as { enable_thinking?: unknown } | null | undefined)?.enable_thinking === false || body.reasoning_effort === "none";
+  const kwargs = body.chat_template_kwargs as { enable_thinking?: unknown; reasoning_effort?: unknown } | null | undefined;
+  const off = kwargs?.enable_thinking === false || body.reasoning_effort === "none"
+    || (!!model.effortToggle && kwargs?.reasoning_effort === model.effortToggle.off);
   const add = Object.entries((off && thinkingOff) || on)
     .map(([k, v]) => [SAMPLING_FIELDS[k as keyof Sampling], v] as const)
     .filter(([field]) => (body as Record<string, unknown>)[field] == null);
