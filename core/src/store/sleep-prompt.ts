@@ -99,7 +99,7 @@ export function sleepInstruction(phase: SleepPhase, c: { view: PoolView; scope: 
         `4. A page close to its size is divided by subject: make a page for the narrower subject (write_page), then move its lines there (move_lines). A line, a page and the page index each have a size; a write past one is refused and says what to shorten.`,
         "5. Where a changed page's summary no longer says what the page holds, correct it with write_page. One line, since the page index shows it.",
         `6. What ${user} wrote or edited is authoritative: never change or fold their lines. If newer conversation contradicts one, raise a question instead.`,
-        "7. A source refused because memory from it was deleted stays forgotten: don't write it again in other words, and don't say that something was removed.",
+        "7. Use only messages you can read. If a source is unavailable, skip it. Never substitute another citation.",
         project ? "" : `Keep ${ABOUT_USER}, the page about ${user} (what they are like, prefer, dislike and care about), current the same way: it is there to write on (remember) even before it has a line.`,
         `Write {user} for the person, never their name, and {user:obj}, {user:poss}, {user:poss-pro} or {user:refl} for their pronouns${c.pronouns ? ` (${c.pronouns})` : ""}; there is no subject form, so write {user} where "she" or "they" would go. Name a conversation by citing it ([t:…]), never by its title, which can change.`,
       ].filter(Boolean).join("\n"),

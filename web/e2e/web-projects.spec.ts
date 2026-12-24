@@ -1338,6 +1338,19 @@ test("Sleep History and memory versions: the sidebar link opens it empty, each p
   await expect(sourced.getByLabel("History").getByRole("button", { name: "Restore" })).toHaveCount(1);
   await noHorizontalScroll(page);
 
+  // Both delete dialogs explain that the whole source message is excluded. Cancel keeps it intact.
+  await sourced.getByRole("button", { name: "Line actions" }).click();
+  await page.getByRole("menuitem", { name: "Delete…" }).click();
+  const deletion = page.getByRole("dialog");
+  await expect(deletion).toContainText("won't save new memories");
+  await noHorizontalScroll(page);
+  await page.keyboard.press("Escape");
+  await expect(deletion).toBeHidden();
+  await usePage.getByRole("button", { name: "Delete…" }).click();
+  await expect(deletion).toContainText("won't save new memories");
+  await deletion.getByRole("button", { name: "Cancel" }).click();
+  await expect(sourced).toBeVisible();
+
   // WAKE's sleep versions use the same preview and page, retaining Restore; the preview holds the newest earlier version.
   await page.goto(`/#/u/${userId}/memory/general/wake`);
   await expect(page.locator(".hist details")).toHaveCount(1);

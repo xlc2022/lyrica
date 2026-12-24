@@ -516,7 +516,8 @@ test("a line can be added, edited, restored from its History and deleted", async
   const dialog = page.getByRole("dialog");
   await expect(dialog).toContainText("Delete this line?");
   await expect(dialog).toContainText("“The backup job on node 2 runs at night.”");
-  await expect(dialog).toContainText("The agent won't write it again from the same messages. The thread stays.");
+  // A line the user added has no source messages to exclude.
+  await expect(dialog).not.toContainText("source messages");
   await dialog.getByRole("button", { name: "Delete" }).click();
   await expect(article.getByText("No lines yet.")).toBeVisible();
   await shot("page");

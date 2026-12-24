@@ -802,10 +802,61 @@ describe("Tidy that keeps to its job", () => {
     expect(asUserToken("小明喜欢茶", "小明")).toBe("{user}喜欢茶");
   });
 
+  it("hides an excluded source from sleep searches, thread windows and private reads of general memory", async () => {
+    const s = await setup();
+    const v = s.view();
+    const a = s.talk(v, "The cedar cabin has a vermilion door.", "The door is vermilion", "Cabin");
+    v.own.appendEntry(a.thread, { piId: "next", role: "user", data: {}, text: "The cedar cabin has a blue roof." });
+    const owner = s.memory.openOwnerView(s.ada.id);
+    owner.general.delete(a.note!, `user:${s.ada.id}`);
+    owner.close();
+    const priv = s.view("private");
+    s.talk(priv, "A private conversation.");
+    for (const pool of ["general", "private"] as const) {
+      const prefix = pool === "private" ? "general/" : "";
+      const seen = s.script({
+        tidy: [call("read_memory", { id: prefix + a.entry }), call("read_memory", { id: prefix + "t:" + a.thread }), call("recall", { query: "cedar" })],
+        dream: [call("read_memory", { id: prefix + "t:" + a.thread }), call("write_journal", { text: "A quiet night." })],
+        wake: [call("recall", { query: "cedar" }), call("write_wake", { text: words(400) })],
+      });
+      expect((await s.sleep.run(s.ada.id, pool, "manual")).status).toBe("complete");
+      for (const requests of [seen.tidy, seen.dream, seen.wake]) {
+        const prompts = requests.map(said).join("\n");
+        expect(prompts).toContain("blue roof");
+        expect(prompts).not.toContain("vermilion");
+      }
+    }
+    expect(v.own.search("vermilion").map((h) => h.id)).toContain(a.entry);
+    priv.close();
+    v.close();
+  });
+
+  it("honours a deletion made while Tidy is running", async () => {
+    const s = await setup();
+    const v = s.view();
+    const a = s.talk(v, "Sam lives in Berlin. SOURCEONLY", "Sam lives in Berlin", "Home");
+    const seen = s.script({ tidy: [
+      () => {
+        const owner = s.memory.openOwnerView(s.ada.id);
+        owner.general.delete(a.note!, `user:${s.ada.id}`);
+        owner.close();
+        return call("read_memory", { id: "t:" + a.thread });
+      },
+      call("remember", { lines: [{ page: "Location", summary: "Residence", text: "Sam resides in the German capital", source: a.entry }] }),
+    ] });
+    expect((await s.sleep.run(s.ada.id, "general", "manual")).status).toBe("complete");
+    expect(seen.tidy.length).toBeGreaterThanOrEqual(3);
+    expect(said(seen.tidy[1]!)).not.toContain("SOURCEONLY");
+    expect(v.own.get("p:location")).toBeUndefined();
+    expect(v.own.get(a.note!)).toBeUndefined();
+    v.close();
+  });
+
   it("never writes again what was deleted on purpose, takes a source only from a conversation it was shown, and folds and divides pages", async () => {
     const s = await setup();
     const v = s.view();
     const cat = s.talk(v, "My cat is called Miso, and my dog is called Rex.", "{user}'s cat is called Miso", "Pets");
+    const later = s.talk(v, "My dog is called Rex.");
     const lab = s.talk(v, "My homelab has three nodes now.", "{user}'s homelab has three nodes", "Homelab");
     const more = lineOn(v.own, "Homelab", "The homelab got its third node in May", { thread: lab.thread, entry: lab.entry });
     const hidden = v.own.createThread({ interface: "web", unlogged: true });
@@ -820,8 +871,9 @@ describe("Tidy that keeps to its job", () => {
       tidy: [
         call("remember", { lines: [
           { page: "Pets", summary: "{user}'s pets", text: "Ada has a cat called Miso", source: cat.entry },
-          // Another fact of the same message: only the deleted one is refused.
+          // A different fact needs a fresh source too.
           { page: "Pets", summary: "{user}'s pets", text: "Ada has a dog called Rex", source: cat.entry },
+          { page: "Pets", summary: "{user}'s pets", text: "Ada has a dog called Rex", source: later.entry },
           { page: "p:homelab", text: "Something from nowhere", source: "e:web/00000000#1" },
           { page: "p:homelab", text: "Something unlogged", source: unlogged },
         ] }),
@@ -833,10 +885,10 @@ describe("Tidy that keeps to its job", () => {
     });
     await new Promise((r) => setTimeout(r, 2));
     expect((await s.sleep.run(s.ada.id, "general", "manual")).status).toBe("complete");
-    expect(results[0]).toContain(`this fact from ${cat.entry} was deleted on purpose: don't write it again`);
     expect(results[0]).toContain("e:web/00000000#1 isn't a message here");
     expect(results[0]).toContain(`${unlogged} isn't a message here`);
     expect(v.own.search("Miso", { kinds: ["line"] })).toEqual([]);
+    expect(v.own.get("p:pets")!.lines![0]!.sources).toEqual([later.entry]);
     expect(v.own.search("Rex", { kinds: ["line"] }).map((h) => h.snippet)).toEqual([expect.stringContaining("dog called Rex")]);
     // No phase was shown the deleted line's words beyond the conversation itself, or the unlogged thread.
     for (const c of [...seen.tidy, ...seen.dream, ...seen.wake]) expect(said(c)).not.toMatch(/cat is called Miso"|UNLOGGED-MARKER/);
@@ -1057,7 +1109,7 @@ describe("undoing a night, and a line for tonight", () => {
 
     // What the night made is gone without a tombstone; what it changed is back, with no revision of its own.
     expect(v.own.get(nas)).toBeUndefined();
-    expect(v.own.isTombstoned(later.entry, "anything")).toBe(false);
+    expect(v.own.isExcludedSource(later.entry)).toBe(false);
     expect(v.own.get("p:plans")).toBeUndefined();
     expect(v.own.get("p:homelab")).toMatchObject({ summary: "About Homelab", text: "- Ada's homelab has three nodes\n- Ada's homelab has four nodes" });
     expect(v.own.get(first.note!)!.sources).toEqual([first.entry]);
