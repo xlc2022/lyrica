@@ -4,7 +4,7 @@ The `services.lyrica` module installs the daemon, web application, command
 line tools and systemd units. It also configures a dedicated Tailscale
 instance and Caddy. The module uses its own Node.js package.
 
-Use an x86-64 system with flakes enabled. See [server sizing](getting-started.md#before-you-start)
+Use an x86-64 or 64-bit ARM system with flakes enabled. See [server sizing](getting-started.md#before-you-start)
 for RAM and disk estimates. Saving the server passphrase requires systemd
 256 or later. NixOS 26.05 includes systemd 260.
 
@@ -13,7 +13,8 @@ for RAM and disk estimates. Saving the server passphrase requires systemd
 Back up your flake and configuration. Add the `lyrica` input, include
 `lyrica.nixosModules.default` in the modules for your system and set
 `services.lyrica.enable = true;`. Keep your other modules. The example
-below uses `lyrica` as the host name.
+below uses `lyrica` as the host name. On ARM, set `system` to
+`"aarch64-linux"`.
 
 ```nix
 {

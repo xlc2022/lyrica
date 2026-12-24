@@ -62,6 +62,8 @@ the repository: Actions, Runners, New self-hosted runner.
 
 - The job installs Nix one time, with a pinned installer. Nix stays
   installed on the VM between runs.
+- It builds on x86-64. For ARM it only evaluates the NixOS system
+  (`system-aarch64` in `flake.nix`).
 - It then runs `nix flake check` and the sandbox tests in "the sandbox with
   the NixOS tools" and "the browsers in the sandbox", which need the NixOS sandbox tools and closure
   (docs/daemon.md "On NixOS"). These check that a sandbox starts over a pool's

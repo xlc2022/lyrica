@@ -83,7 +83,7 @@ check and read, then the write) plus the snapshot read before the write.
   the usual ELF loader, which NixOS doesn't have: the tools always include
   `nix/sandbox-ld.nix`, NixOS's own `programs.nix-ld` setup, so the
   sandbox links the loader's usual path (`/lib64/ld-linux-x86-64.so.2` on
-  x86_64) to nix-ld, and `NIX_LD` and `NIX_LD_LIBRARY_PATH` point it to
+  x86_64, `/lib/ld-linux-aarch64.so.1` on aarch64) to nix-ld, and `NIX_LD` and `NIX_LD_LIBRARY_PATH` point it to
   the tools' glibc loader and that module's default libraries (libstdc++,
   zlib, zstd, OpenSSL, curl, xz, bzip2 and the like), all under
   `/usr/share/nix-ld`, read-only, in the closure.
@@ -2599,7 +2599,7 @@ the GitHub account is general.
   at a time ([Dependencies](#dependencies)): re2 downloads its prebuilt
   binary, and NixOS's sandbox tools include `gnumake` and `gcc` for a native
   module with no prebuilt binary, as Debian's build-essential does. The
-  SQLite binding needs none: it loads its prebuilt `prebuilds/linux-x64.node`. The tests that need FUSE or a tun device
+  SQLite binding needs none: it loads its prebuilt `prebuilds/linux-<arch>.node`. The tests that need FUSE or a tun device
   (encrypted homes, rewind, uploads, deleting or detaching a parent
   thread, network switches, the SSH helper)
   skip there, since the sandbox has neither; CI runs them with

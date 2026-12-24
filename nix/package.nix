@@ -15,7 +15,7 @@ buildNpmPackage {
   npmDeps = importNpmLock { npmRoot = src; };
   npmConfigHook = importNpmLock.npmConfigHook;
 
-  # The SQLite binding loads the linux-x64.node its package ships, so nothing
+  # The SQLite binding loads the linux-<arch>.node its package ships, so nothing
   # asks npm to build it from source. python3 is for node-gyp, which builds
   # re2 (its prebuilt download, checked against the hashes its package
   # ships, can't run in the sandbox, so it compiles from the sources it ships) and ssh2's optional cpu-features; the first entry stops npm's warnings about
@@ -40,6 +40,9 @@ buildNpmPackage {
     # The Agent SDK's own Claude Code is linked for other Linux systems and is about 300 MB:
     # on NixOS the Claude plan runs nix/claude-code.nix, the same version, instead (LYRICA_CLAUDE_CODE).
     rm -rf $out/lib/lyrica/node_modules/@anthropic-ai/claude-agent-sdk-linux-*
+    # node-gyp's object files: only the .node files it links from them are loaded,
+    # and patchelf complains about each one ("wrong ELF type").
+    find $out/lib/lyrica/node_modules -type d -path '*/build/Release/*' \( -name obj.target -o -name .deps \) -prune -exec rm -rf {} +
     runHook postInstall
   '';
 
@@ -54,6 +57,6 @@ buildNpmPackage {
     description = "Lyrica, a personal AI companion (lyricad and the lyrica CLI)";
     license = lib.licenses.agpl3Plus;
     mainProgram = "lyrica";
-    platforms = [ "x86_64-linux" ];
+    platforms = [ "x86_64-linux" "aarch64-linux" ];
   };
 }

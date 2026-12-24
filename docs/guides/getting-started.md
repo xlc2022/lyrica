@@ -31,7 +31,7 @@ first. The sandbox needs user namespaces, FUSE and access to `/dev/net/tun`.
 
 Enable `services.lyrica` in your system flake and rebuild. The module
 includes Node.js and the sandbox utilities. The flake supports
-`x86_64-linux`.
+`x86_64-linux` and `aarch64-linux` (64-bit ARM).
 
 [Install on NixOS](install-nixos.md) covers an existing flake, a new
 UEFI installation, module options and host checks.

@@ -2356,12 +2356,15 @@ check names and counts, never text.
 
 ### On NixOS
 
-`flake.nix` gives `packages.x86_64-linux.lyrica` (`nix/package.nix`: lyricad,
+`flake.nix` gives `packages.<system>.lyrica` for `x86_64-linux` and
+`aarch64-linux` (`nix/package.nix`: lyricad,
 the CLI and the built web UI, `buildNpmPackage` on nixpkgs' `nodejs_24`,
 refusing Node older than 24.15, or 22.22.2 on 22) and `nixosModules.default`
 (`nix/module.nix`, `services.lyrica`). nixpkgs is the `nixos-26.05` channel,
 locked in `flake.lock`. `nix flake check` builds the package and a NixOS
-system with the module on. Only x86_64-linux.
+system with the module on, for the machine's own architecture. CI builds
+x86_64-linux and only evaluates the aarch64-linux system. The model host's
+`gpuUnlock` and `cmpUnlock` are x86_64-linux only.
 
 - **The module** declares what install.sh does: the users and groups,
   `/var/lib/lyrica` (`0700`), both units written in Nix and kept in step with
