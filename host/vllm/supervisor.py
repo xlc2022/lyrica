@@ -102,6 +102,10 @@ def argv(spec):
         args += ["--enable-auto-tool-choice", "--tool-call-parser", spec["toolCallParser"]]
     if not spec.get("embedding") and spec.get("reasoningParser"):
         args += ["--reasoning-parser", spec["reasoningParser"]]
+    if spec.get("cacheRam"):
+        # Prompts the GPUs have no more room for, in host memory: a file in /dev/shm that vLLM unlinks once mapped,
+        # so it is gone with the process. Never on disk.
+        args += ["--kv-offloading-size", str(int(spec["cacheRam"])), "--kv-offloading-backend", "native"]
     if spec.get("maxModelLen"):
         args += ["--max-model-len", str(int(spec["maxModelLen"]))]
     if spec.get("maxNumSeqs"):

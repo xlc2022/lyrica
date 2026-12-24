@@ -147,7 +147,7 @@ reminder.
 | Service | What happens on a compatible host |
 | --- | --- |
 | llama.cpp | The host asks to clear every prompt slot of each model the client used. Busy slots clear after the current request finishes. Copies in the RAM prompt cache can remain until new prompts replace them or the model unloads. |
-| vLLM | The host cannot clear the prefix cache on request. It can retain chat text until the model unloads. |
+| vLLM | The host cannot clear the prefix cache on request. It can retain chat text, in GPU memory and in system RAM, until the model unloads. |
 | Maya | Same as vLLM. |
 | Headless Koharu | The host asks the translation server to discard this client's scans. |
 

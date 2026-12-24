@@ -38,7 +38,7 @@ services:
     security_opt: ["no-new-privileges:true"]
     entrypoint: [python3, /lyrica/supervisor.py]
     init: true # reaps what vLLM's engine processes leave behind
-    shm_size: 16gb
+    shm_size: 80gb # a limit: vLLM's own 16, and up to 64 for prompts in host memory (backends.ts, cacheRam)
     environment:
       HF_HUB_OFFLINE: "1"
       VLLM_NO_USAGE_STATS: "1"

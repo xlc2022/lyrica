@@ -767,6 +767,24 @@ describe("the vLLM backend", () => {
   const model = { id: "m", kind: "chat", server: "vllm", format: "safetensors", size: 1, contextLength: 4096, remoteCode: false } as never;
   const at = { gpus: [0], split: null, parallel: null, share: 0.5, need: { 0: 1 } };
 
+  it("shares one budget of host memory for prompts among vLLM's chat models, and gives an embedding model none", async () => {
+    const serving = mkdtempSync(join(tmpdir(), "lyrica-serving-"));
+    let free = 100 * 2 ** 30;
+    const vllm = new Vllm({ url: "http://127.0.0.1:1/{port}", serving, models: "/models", memoryBytes: 96 * 2 ** 30, freeBytes: () => free });
+    const kept = () => Object.fromEntries(Object.entries(JSON.parse(readFileSync(vllm.statePath, "utf8")).servers).map(([id, x]) => [id, (x as { cacheRam?: number }).cacheRam]));
+    const stop = new AbortController();
+    const load = (id: string, kind: "chat" | "embedding") =>
+      vllm.load({ id, kind, server: "vllm", capabilities: {}, contextLength: 4096 } as never, { gpus: [0], share: 0.4 } as never, {} as never, undefined, stop.signal);
+    const loads = [load("e", "embedding")];
+    free = 16 * 2 ** 30;
+    loads.push(load("a", "chat"));
+    free = 100 * 2 ** 30;
+    loads.push(load("b", "chat"), load("c", "chat"));
+    expect(kept()).toEqual({ e: undefined, a: 8, b: 4, c: undefined });
+    stop.abort();
+    await Promise.allSettled(loads);
+  });
+
   it("stops waiting as soon as the supervisor says the server exited", async () => {
     const serving = mkdtempSync(join(tmpdir(), "lyrica-serving-"));
     const statusPath = join(serving, "status.json");

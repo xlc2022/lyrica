@@ -6,7 +6,7 @@ import { modelAt, type ModelsAt } from "./folders.ts";
 import { createHash, randomUUID } from "node:crypto";
 import { mkdirSync, readFileSync, readdirSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { totalmem } from "node:os";
+import { freemem, totalmem } from "node:os";
 import { HostError } from "./http.ts";
 import type { Gpu } from "./gpus.ts";
 import type { TextModel } from "./library.ts";
@@ -458,6 +458,10 @@ export interface VllmOptions {
   /** The server, as its messages name it, and its file in the serving folder: vLLM (vllm) or Maya (maya). */
   name?: string;
   engine?: "vllm" | "maya";
+  /** The machine's memory; tests set it. */
+  memoryBytes?: number;
+  /** Memory free now; tests set it. */
+  freeBytes?: () => number;
 }
 
 /**
@@ -468,13 +472,13 @@ export interface VllmOptions {
  */
 export class Vllm implements Backend {
   private readonly o: Required<VllmOptions>;
-  private readonly placed = new Map<string, { model: TextModel; at: Option; settings: ModelSettings; port: number; attempt: string }>();
+  private readonly placed = new Map<string, { model: TextModel; at: Option; settings: ModelSettings; port: number; attempt: string; cacheRam: number }>();
   private generation = 0;
   private readonly templates: Templates;
 
   constructor(o: VllmOptions) {
     const engine = o.engine ?? "vllm";
-    this.o = { basePort: 8000, loadTimeoutMs: 30 * 60_000, statusPath: `/${engine}-status/${engine}.json`, name: engine === "maya" ? "Maya" : "vLLM", engine, ...o };
+    this.o = { basePort: 8000, loadTimeoutMs: 30 * 60_000, statusPath: `/${engine}-status/${engine}.json`, name: engine === "maya" ? "Maya" : "vLLM", engine, memoryBytes: totalmem(), freeBytes: freemem, ...o };
     this.templates = new Templates(o.serving, engine);
     this.write();
   }
@@ -490,10 +494,22 @@ export class Vllm implements Backend {
     return port;
   }
 
+  /**
+   * GiB of host memory for the prompts a chat model's GPUs have no more room for, so threads taking turns don't each
+   * re-read their whole conversation. vLLM takes all of it as it starts, so its models share one budget the size of a
+   * llama.cpp model's: what the others left, and at most half of what is free now.
+   */
+  private cacheRam(model: TextModel): number {
+    if (model.kind !== "chat" || this.o.engine !== "vllm") return 0;
+    const taken = [...this.placed.values()].reduce((n, p) => n + (p.model.id === model.id ? 0 : p.cacheRam), 0);
+    const budget = Math.min(CACHE_RAM_MOST / 1024, this.o.memoryBytes / 8 / 2 ** 30) - taken;
+    return Math.max(0, Math.floor(Math.min(budget, this.o.freeBytes() / 2 / 2 ** 30)));
+  }
+
   private write(placed: typeof this.placed = this.placed): void {
     const servers: Record<string, unknown> = {};
     this.templates.begin();
-    for (const { model: m, at, settings: s, port, attempt } of placed.values()) {
+    for (const { model: m, at, settings: s, port, attempt, cacheRam } of placed.values()) {
       servers[m.id] = {
         model: modelAt(this.o.models, m.id), name: m.id, attempt, port, gpus: at.gpus, embedding: m.kind === "embedding",
         // Maya picks its engine by it (deepseek41: maya-ds4; glm-dsa: maya; nemochonk: maya-nemochonk).
@@ -508,6 +524,7 @@ export class Vllm implements Backend {
         reasoningParser: m.kind === "chat" ? m.reasoningParser ?? null : null,
         tensorParallel: at.parallel === "tensor" ? at.gpus.length : 1,
         pipelineParallel: at.parallel === "pipeline" ? at.gpus.length : 1,
+        ...(cacheRam ? { cacheRam } : {}),
         memoryShare: at.share, maxModelLen: contextOf(m, s),
         maxNumSeqs: concurrentOf(m, s) ?? s.maxSeqs ?? null, maxNumBatchedTokens: batchOf(m, s), dtype: s.dtype ?? null,
         chatTemplate: s.chatTemplate ? this.templates.write(s.chatTemplate) : null,
@@ -538,7 +555,7 @@ export class Vllm implements Backend {
     if (model.remoteCode) throw new HostError(403, "refused", "This model needs trust_remote_code, which the host never allows.");
     const port = this.freePort();
     const attempt = randomUUID();
-    this.placed.set(model.id, { model, at, settings, port, attempt });
+    this.placed.set(model.id, { model, at, settings, port, attempt, cacheRam: this.cacheRam(model) });
     this.write();
     try {
       await poll(async () => {
