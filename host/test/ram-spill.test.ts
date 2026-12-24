@@ -257,6 +257,26 @@ describe("what llama.cpp is told", () => {
       router.server.close();
     }
   });
+
+  it("keeps the measured cache of a model with a projector and LoRAs, and no prompts of a reranker", async () => {
+    const serving = mkdtempSync(join(tmpdir(), "lyrica-ram-serving-"));
+    const router = await fakeLlamaRouter("loaded", { serving });
+    const llama = new LlamaCpp({ url: router.url, serving, models: "/models", device: (i) => `CUDA${i}` });
+    const at = { gpus: [0], split: null, parallel: null, share: null, need: { 0: 20 * GIB } };
+    const auto = { ...ON, placement: { mode: "auto" as const } };
+    try {
+      const m = textModel("sees.gguf", 10, { mmproj: "mm.gguf", mmprojSize: GIB, loras: [{ file: "l.gguf", strength: 1 }], loraBytes: GIB, capabilities: { ...textModel("x", 1).capabilities, vision: true } });
+      // The router's measurement: 1 MiB each of weights, cache and buffers.
+      const cache = 2 ** 20;
+      expect((await llama.measure(m, at, auto))[0]).toEqual({ bytes: 3 * cache + GIB + Math.round(GIB * 1.1), extra: 2 * cache + GIB + Math.round(GIB * 1.1), cache, cacheAll: cache });
+      await llama.load(textModel("rank.gguf", 1, { kind: "rerank" }), at, auto);
+      const ini = readFileSync(join(serving, "llamacpp.ini"), "utf8");
+      expect(ini).toMatch(/\[rank\.gguf\][^[]*cache-ram = 0\n/);
+      expect(ini).not.toMatch(/\[sees\.gguf\][^[]*cache-ram/);
+    } finally {
+      router.server.close();
+    }
+  });
 });
 
 describe("reading a GGUF's experts", () => {

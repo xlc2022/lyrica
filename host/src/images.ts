@@ -8,7 +8,7 @@ import { basename, join } from "node:path";
 import { pipeline } from "node:stream";
 import { imageSize, mp4Seconds, mp4Sound, mp4Video, type ComfyGpus, type Sampling } from "./comfy.ts";
 import type { Downloads } from "./downloads.ts";
-import { HostError, invalid, notFound, onlyFields, readJob, readJson, sendJob, sendJson } from "./http.ts";
+import { FILE_FIELDS, HostError, invalid, notFound, onlyFields, readJob, readJson, sendJob, sendJson } from "./http.ts";
 import type { JobProgress } from "./jobs.ts";
 import type { TextModel } from "./library.ts";
 import type { Logger } from "./log.ts";
@@ -48,6 +48,10 @@ function unusedField(t: Template, body: Record<string, unknown>, values: Values,
   const set: Values = Object.fromEntries(JOB_SETTINGS.filter((k) => body[k] !== undefined).map((k) => [k, body[k] as string | number]));
   const unused = sdcpp ? sdcppUnused(t.name, set) : unboundSettings(t, set, values);
   return unused.length ? { unused } : {};
+}
+/** Drops a job's files from its body once they are decoded, so no second copy waits out the queue and the run. */
+function dropFiles(body: Record<string, unknown>): void {
+  for (const name of FILE_FIELDS) delete body[name];
 }
 /** The most of a part's file one read gives, when a model is copied to another host. */
 const PIECE = 32 * 1024 * 1024;
@@ -1053,6 +1057,7 @@ export class Images {
     }
     values.seed = action === "upscale" ? int(body, "seed", 0, UPSCALE_SEEDS - 1) ?? randomInt(UPSCALE_SEEDS) : int(body, "seed", 0, 2 ** 48) ?? randomInt(2 ** 47);
 
+    dropFiles(body);
     const started = Date.now();
     const gpu = this.pick(recipe);
     const model = this.asModel(recipe, gpu);
@@ -1162,6 +1167,7 @@ export class Images {
       if (Math.floor(source.frames * spec.fps / source.fps) < spec.frameStep + spec.frameOffset) throw invalid(`That clip is too short to edit: it needs at least ${Math.ceil((spec.frameStep + spec.frameOffset) / spec.fps * 10) / 10} s.`);
     }
     let previous: Buffer | null = null;
+    let previousFrames = 0;
     const width = int(body, "width", 256, 2048);
     const height = int(body, "height", 256, 2048);
     const ratio = aspectRatio(body.aspectRatio);
@@ -1177,6 +1183,7 @@ export class Images {
       const fps = clipSpec(spec, present(recipe, this.files())).fps;
       if (Math.abs(clip.fps - fps) > 0.01) throw invalid(`That clip is ${Math.round(clip.fps * 100) / 100} fps; this recipe continues ${fps} fps clips.`);
       if (![clip.width, clip.height].every((n) => n >= 256 && n <= 2048 && n % spec.sizeStep === 0)) throw invalid(`That clip is ${clip.width}×${clip.height}; this recipe makes sizes in steps of ${spec.sizeStep} from 256 to 2048.`);
+      previousFrames = clip.frames;
       values.width = clip.width;
       values.height = clip.height;
     } else {
@@ -1217,7 +1224,7 @@ export class Images {
     if (extending) {
       // The new seconds come out about as large per frame as the clip so far, from the same encoder: refused before the
       // GPU runs when the whole clip would pass what an answer carries, with the seconds that still fit.
-      const had = mp4Video(previous!)!.frames, perFrame = previous!.length / Math.max(1, had);
+      const had = previousFrames, perFrame = previous!.length / Math.max(1, had);
       const adds = clips.reduce((n, c) => n + Number(c.frames) - chain!.overlap, 0);
       const kept = tail ? 0 : previous!.length;
       if (kept + adds * perFrame > answerLimit) {
@@ -1227,6 +1234,7 @@ export class Images {
       }
     }
 
+    dropFiles(body);
     const started = Date.now();
     // Every clip of a chain runs on one GPU.
     const gpu = this.pick(recipe);
@@ -1243,6 +1251,7 @@ export class Images {
       job.running();
       return this.measure(template, model, async () => {
         let video = previous;
+        previous = null; // held by the chain alone from here
         let poster: Buffer | null = null;
         let done = 0;
         let sampling: Sampling | undefined;
@@ -1269,7 +1278,7 @@ export class Images {
     this.log("video", { recipe: recipe.id, action: extending ? "extend" : action, clips: clips.length, frames: total });
     const size = poster ? imageSize(poster) : null;
     // A chained clip's length is read from the clip itself, or else counted: each continuation drops its overlap.
-    const counted = (tail ? 0 : extending ? mp4Video(previous!)!.frames : Number(clips[0]!.clipFrames))
+    const counted = (tail ? 0 : extending ? previousFrames : Number(clips[0]!.clipFrames))
       + clips.slice(extending ? 0 : 1).reduce((n, c) => n + Number(c.frames) - chain!.overlap, 0);
     const frames = clips.length > 1 || extending ? mp4Video(video)?.frames ?? counted : counted;
     const fps = Number(clips[0]!.fps);
@@ -1313,6 +1322,7 @@ export class Images {
     for (const p of recipe.parts) if (p.file) values[`${p.role}Name`] = this.seedvr2Names.get(p.file) ?? basename(p.file);
     values.seed = int(body, "seed", 0, UPSCALE_SEEDS - 1) ?? randomInt(UPSCALE_SEEDS);
 
+    dropFiles(body);
     const started = Date.now();
     const gpu = this.pick(recipe);
     const model = this.asModel(recipe, gpu);

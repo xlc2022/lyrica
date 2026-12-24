@@ -230,6 +230,9 @@ describe("the body it sends on", () => {
     expect(out).toContain("héllo 😀");
     expect(out).not.toContain("\ufffd");
     expect(out).not.toContain("timings");
+    // A line with nothing to take out passes as it came.
+    const plain = Buffer.from('data: {"choices": [{"delta": {"content": "hi"}}]}\n\n');
+    expect(new Scrubber(true, true).feed(plain)).toEqual(plain);
   });
 
   it("makes a certificate that vouches only for its own names", () => {

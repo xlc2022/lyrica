@@ -198,6 +198,8 @@ export class LlamaCpp implements Backend {
       else if (at.gpus.some(this.o.cmp)) lines.push(`ubatch-size = ${Math.min(s.batchSize ?? 2048, 2048)}`);
       if (s.chatTemplate) lines.push(`chat-template-file = ${this.templates.write(s.chatTemplate)}`);
       if (model.kind === "embedding") lines.push("embeddings = true");
+      // No prompt of an embedding model or reranker comes back, so none is kept in host memory.
+      if (model.kind === "embedding" || model.kind === "rerank") lines.push("cache-ram = 0");
       if (usesVision(model, s)) lines.push(`mmproj = ${modelAt(this.o.models, model.mmproj!)}`);
       // Meta's command for Muse Glimmer: llama.cpp would cap a picture at 1,024 tokens, a quarter of what it reads.
       if (usesVision(model, s) && model.architecture === "muse-glimmer") lines.push("image-max-tokens = 4096");
@@ -318,12 +320,12 @@ export class LlamaCpp implements Backend {
     // llama.cpp's fit leaves LoRA adapters out too (common/fit.cpp): counted on the first GPU, as placement does.
     if (model.loraBytes) {
       const first = at.gpus[0]!;
-      measured[first] = { bytes: measured[first]!.bytes + model.loraBytes, extra: measured[first]!.extra + model.loraBytes };
+      measured[first] = { ...measured[first]!, bytes: measured[first]!.bytes + model.loraBytes, extra: measured[first]!.extra + model.loraBytes };
     }
     if (usesVision(model, settings) && model.mmprojSize) {
       const first = at.gpus[0]!;
       const projector = Math.round(model.mmprojSize * 1.1);
-      measured[first] = { bytes: measured[first]!.bytes + projector, extra: measured[first]!.extra + projector };
+      measured[first] = { ...measured[first]!, bytes: measured[first]!.bytes + projector, extra: measured[first]!.extra + projector };
     }
     // The draft takes the model's own tensor split; a tenth more for its cache and buffers, as the projector.
     if (usesMtp(model, settings) && model.mtpSize) {
