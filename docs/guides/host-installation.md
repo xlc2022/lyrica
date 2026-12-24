@@ -141,7 +141,9 @@ host. On NixOS, Docker waits for these mounts.
   device. The machine does not need Tailscale installed.
 - **System RAM.** Each loaded llama.cpp model can cache recent prompts
   in RAM. The host sets `cache-ram` to one eighth of system memory,
-  bounded by the 8 GiB default and a 64 GiB maximum.
+  bounded by the 8 GiB default and a 64 GiB maximum. The chat models of
+  vLLM share one cache of up to one eighth of system memory, with the same
+  maximum.
 - **Swap.** Encrypt swap or disable it. The kernel can write prompts and
   images from memory to disk. On NixOS, set `randomEncryption.enable = true`
   on the `swapDevices` entry. On Debian or Ubuntu, configure encrypted

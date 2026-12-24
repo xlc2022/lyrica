@@ -458,6 +458,9 @@ Used by Lyrica Local (`GET /host/v1/models`).
     `contextLength`. `parallel` is how many requests a chat model serves at
     once (see "Placement and serving settings"), `null` for other models; Lyrica sends it
     no more at once.
+  - `forgets` (Used by Lyrica Local) is `true` for a vLLM chat model: a
+    client's [forget](#forget) erases all of its text from it. Otherwise
+    absent.
   - `sampling` is what the model's publisher recommends, which its server
     uses for a setting a request leaves out: a GGUF's `general.sampling.*`
     (`temp`, `top_p`, `top_k`, `min_p`, `penalty_repeat`), or a safetensors
@@ -955,9 +958,13 @@ client's requests left since its last forget:
   request ends; the preset sets `slot-save-path` to the container's tmpfs
   to turn the route on). The model stays loaded. What llama.cpp saved of
   those slots in its RAM prompt cache stays until newer prompts push it
-  out or the model unloads: llama.cpp has no call that erases it. A vLLM
-  or Maya model's prefix cache has no erase either (Lyrica Local warns
-  about both);
+  out or the model unloads: llama.cpp has no call that erases it;
+- each vLLM chat model that served them drops all its caches: prompts on the
+  GPUs and in host memory, and pictures. The model stays loaded. vLLM can do
+  this only while no request runs, so on a busy model the host waits for
+  such a moment, however long, unless the model unloads first. A vLLM that
+  can't do it is counted as failed in the log. The freed memory is not blanked: new prompts write over it. A Maya model's
+  prefix cache has no erase (Lyrica Local warns about it);
 - the client's Headless Koharu scans are dropped (`POST /drop` on the
   Headless Koharu server).
 

@@ -17,13 +17,13 @@ describe.skipIf(!python)("the vLLM supervisor", () => {
     chmodSync(fake, 0o755);
     const state = join(dir, "vllm.json");
     const write = (servers: object, generation = 0) => writeFileSync(state, JSON.stringify({ generation, servers }));
-    const a = { model: "/models/a", name: "a", port: 8000, gpus: [0, 1], embedding: false, tensorParallel: 2, pipelineParallel: 1, memoryShare: 0.4, maxModelLen: 32768, maxNumSeqs: 16, maxNumBatchedTokens: null, dtype: "bfloat16", chatTemplate: null, toolCallParser: "hermes", reasoningParser: "qwen3", draft: { model: "/models/a-assistant", tokens: 15 } };
+    const a = { model: "/models/a", name: "a", port: 8000, gpus: [0, 1], embedding: false, tensorParallel: 2, pipelineParallel: 1, memoryShare: 0.4, cacheRam: 12, maxModelLen: 32768, maxNumSeqs: 16, maxNumBatchedTokens: null, dtype: "bfloat16", chatTemplate: null, toolCallParser: "hermes", reasoningParser: "qwen3", draft: { model: "/models/a-assistant", tokens: 15 } };
     write({ a });
     const proc = spawn("python3", [SUPERVISOR], { env: { ...process.env, VLLM_STATE: state, VLLM_COMMAND: fake }, stdio: "ignore" });
     try {
       const runs = () => (existsSync(join(dir, "runs")) ? readFileSync(join(dir, "runs"), "utf8").trim().split("\n") : []);
       await until(() => runs().length === 1);
-      expect(runs()[0]).toBe("0,1 serve /models/a --served-model-name a --host 0.0.0.0 --port 8000 --gpu-memory-utilization 0.4 --tensor-parallel-size 2 --pipeline-parallel-size 1 --disable-uvicorn-access-log --load-format safetensors --enable-prompt-tokens-details --enable-auto-tool-choice --tool-call-parser hermes --reasoning-parser qwen3 --max-model-len 32768 --max-num-seqs 16 --dtype bfloat16 --speculative-config {\"method\":\"dflash\",\"model\":\"/models/a-assistant\",\"num_speculative_tokens\":15}");
+      expect(runs()[0]).toBe("0,1 serve /models/a --served-model-name a --host 0.0.0.0 --port 8000 --gpu-memory-utilization 0.4 --tensor-parallel-size 2 --pipeline-parallel-size 1 --disable-uvicorn-access-log --load-format safetensors --enable-prompt-tokens-details --middleware lyrica_forget.Forget --enable-auto-tool-choice --tool-call-parser hermes --reasoning-parser qwen3 --kv-offloading-size 12 --kv-offloading-backend native --max-model-len 32768 --max-num-seqs 16 --dtype bfloat16 --speculative-config {\"method\":\"dflash\",\"model\":\"/models/a-assistant\",\"num_speculative_tokens\":15}");
       // A second model beside it on GPU 1: its own server; the first keeps running.
       write({ a, b: { model: "/models/b", name: "b", port: 8001, gpus: [1], embedding: true, tensorParallel: 1, pipelineParallel: 1, memoryShare: 0.3, maxModelLen: null } });
       await until(() => runs().length === 2);
@@ -382,5 +382,42 @@ describe.skipIf(!python)("the vLLM supervisor", () => {
       proc.kill("SIGTERM");
       await new Promise((r) => proc.once("exit", r));
     }
+  });
+});
+
+describe.skipIf(!python)("vLLM's forget", () => {
+  it("drops every cache once no request runs, again until vLLM lets go, and holds a new request meanwhile", () => {
+    // vLLM's app and engine, as the middleware sees them: `log` is what happened, in order.
+    const run = spawnSync("python3", ["-c", `
+import asyncio, types
+from lyrica_forget import Forget
+log, tries = [], [False, True]
+class Engine:
+    async def reset_prefix_cache(self, running, connector):
+        log.append(f"prefix {running} {connector}")
+        await asyncio.sleep(0.05)
+        return tries.pop(0)
+    async def reset_mm_cache(self): log.append("pictures")
+    async def reset_encoder_cache(self): log.append("encodings")
+async def app(scope, receive, send):
+    log.append("start " + scope["path"])
+    await asyncio.sleep(0.1)
+    log.append("end " + scope["path"])
+async def main():
+    forget = Forget(app)
+    state = types.SimpleNamespace(state=types.SimpleNamespace(engine_client=Engine()))
+    async def send(m): log.append(str(m["status"])) if "status" in m else None
+    post = lambda path: asyncio.create_task(forget({"type": "http", "method": "POST", "path": path, "app": state}, None, send))
+    first = post("/a")
+    await asyncio.sleep(0.02)
+    drop = post("/lyrica/forget")
+    await first
+    await asyncio.sleep(0.02)
+    await asyncio.gather(post("/b"), drop)
+asyncio.run(main())
+print("\\n".join(log))
+`], { env: { ...process.env, PYTHONPATH: new URL("../vllm", import.meta.url).pathname, PYTHONDONTWRITEBYTECODE: "1" }, encoding: "utf8" });
+    expect(run.stderr).toBe("");
+    expect(run.stdout.trim().split("\n")).toEqual(["start /a", "end /a", "prefix False True", "start /b", "end /b", "prefix False True", "pictures", "encodings", "204"]);
   });
 });

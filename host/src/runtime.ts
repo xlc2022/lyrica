@@ -586,6 +586,8 @@ export class Runtime {
       sampling: m.sampling ?? null,
       kvBytes: this.scheduler.cacheBytes(m, served),
       stretch: served.stretch?.factor ?? null,
+      // A client's forget erases all of its text from this server (API.md, "Forget").
+      ...(m.kind === "chat" && m.server === "vllm" ? { forgets: true } : {}),
       state: at?.state ?? "unloaded",
       ...(at?.loading ? { loading: at.loading } : {}),
       ...(at?.calibrating ? { calibrating: true } : {}),
@@ -622,9 +624,10 @@ export class Runtime {
 
   /**
    * A client's forget: its Headless Koharu scans are dropped, and the prompt
-   * slots of each llama.cpp model that served its chats are erased. Models
-   * stay loaded; what llama.cpp saved in its RAM prompt cache stays until
-   * newer prompts push it out, and vLLM's prefix cache has no erase.
+   * slots of each llama.cpp model and the caches of each vLLM model that
+   * served its chats are erased. Models stay loaded; what llama.cpp saved in
+   * its RAM prompt cache stays until newer prompts push it out, and Maya's
+   * prefix cache has no erase.
    */
   async forget(client: string): Promise<void> {
     const l = this.left.get(client);
@@ -636,9 +639,8 @@ export class Runtime {
       const body = JSON.stringify({ scans: [...l.scans] });
       await fetch(`${url}/drop`, { method: "POST", headers: { "content-type": "application/json" }, body }).catch(() => {});
     }
-    // A slot that couldn't be erased is counted in the log, never passed over.
-    let failed = 0;
-    for (const id of l.models) failed += await this.scheduler.eraseSlots(id).catch(() => 1);
+    // One that couldn't be erased is counted in the log, never passed over. All at once: a busy model can take minutes.
+    const failed = (await Promise.all([...l.models].map((id) => this.scheduler.eraseText(id).catch(() => 1)))).reduce((n, f) => n + f, 0);
     this.log("forgot", { models: l.models.size, scans: l.scans.size, ...(failed ? { failed } : {}) });
   }
 

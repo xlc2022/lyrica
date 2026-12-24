@@ -6,7 +6,7 @@ import { modelAt, type ModelsAt } from "./folders.ts";
 import { createHash, randomUUID } from "node:crypto";
 import { mkdirSync, readFileSync, readdirSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { totalmem } from "node:os";
+import { freemem, totalmem } from "node:os";
 import { HostError } from "./http.ts";
 import type { Gpu } from "./gpus.ts";
 import type { TextModel } from "./library.ts";
@@ -47,12 +47,12 @@ export interface Backend {
   /** Forgets a placement that was measured but won't be loaded. */
   forget?(model: TextModel): void;
   /**
-   * Erases the server's prompt slots for the model, each once its request
-   * ends; what the server saved of them elsewhere (llama.cpp's RAM prompt
-   * cache) stays until newer prompts push it out or the model unloads.
-   * Answers how many slots it couldn't erase.
+   * Erases what the server keeps of the model's requests: llama.cpp's prompt
+   * slots, each once its request ends (its RAM prompt cache stays until newer
+   * prompts push it out or the model unloads), or all of vLLM's caches.
+   * Answers how many it couldn't erase.
    */
-  eraseSlots?(model: TextModel): Promise<number>;
+  eraseText?(model: TextModel): Promise<number>;
   /**
    * Unloads the model. With `release`, another server is about to size itself
    * from what is free on these GPUs: resolve only once all of this server's
@@ -247,7 +247,7 @@ export class LlamaCpp implements Backend {
    * b12973 serves POST /slots/<id> whenever slot-save-path is set (server-context.cpp, post_slots): --no-slots turns
    * off only GET /slots. The router passes the path and query on to the model's server. Answers how many failed.
    */
-  async eraseSlots(model: TextModel): Promise<number> {
+  async eraseText(model: TextModel): Promise<number> {
     const p = this.placed.get(model.id);
     if (!p) return 0;
     const slots = concurrentOf(model, p.settings) ?? 1;
@@ -458,6 +458,10 @@ export interface VllmOptions {
   /** The server, as its messages name it, and its file in the serving folder: vLLM (vllm) or Maya (maya). */
   name?: string;
   engine?: "vllm" | "maya";
+  /** The machine's memory; tests set it. */
+  memoryBytes?: number;
+  /** Memory free now; tests set it. */
+  freeBytes?: () => number;
 }
 
 /**
@@ -468,13 +472,13 @@ export interface VllmOptions {
  */
 export class Vllm implements Backend {
   private readonly o: Required<VllmOptions>;
-  private readonly placed = new Map<string, { model: TextModel; at: Option; settings: ModelSettings; port: number; attempt: string }>();
+  private readonly placed = new Map<string, { model: TextModel; at: Option; settings: ModelSettings; port: number; attempt: string; cacheRam: number }>();
   private generation = 0;
   private readonly templates: Templates;
 
   constructor(o: VllmOptions) {
     const engine = o.engine ?? "vllm";
-    this.o = { basePort: 8000, loadTimeoutMs: 30 * 60_000, statusPath: `/${engine}-status/${engine}.json`, name: engine === "maya" ? "Maya" : "vLLM", engine, ...o };
+    this.o = { basePort: 8000, loadTimeoutMs: 30 * 60_000, statusPath: `/${engine}-status/${engine}.json`, name: engine === "maya" ? "Maya" : "vLLM", engine, memoryBytes: totalmem(), freeBytes: freemem, ...o };
     this.templates = new Templates(o.serving, engine);
     this.write();
   }
@@ -490,10 +494,22 @@ export class Vllm implements Backend {
     return port;
   }
 
+  /**
+   * GiB of host memory for the prompts a chat model's GPUs have no more room for, so threads taking turns don't each
+   * re-read their whole conversation. vLLM takes all of it as it starts, so its models share one budget the size of a
+   * llama.cpp model's: what the others left, and at most half of what is free now.
+   */
+  private cacheRam(model: TextModel): number {
+    if (model.kind !== "chat" || this.o.engine !== "vllm") return 0;
+    const taken = [...this.placed.values()].reduce((n, p) => n + (p.model.id === model.id ? 0 : p.cacheRam), 0);
+    const budget = Math.min(CACHE_RAM_MOST / 1024, this.o.memoryBytes / 8 / 2 ** 30) - taken;
+    return Math.max(0, Math.floor(Math.min(budget, this.o.freeBytes() / 2 / 2 ** 30)));
+  }
+
   private write(placed: typeof this.placed = this.placed): void {
     const servers: Record<string, unknown> = {};
     this.templates.begin();
-    for (const { model: m, at, settings: s, port, attempt } of placed.values()) {
+    for (const { model: m, at, settings: s, port, attempt, cacheRam } of placed.values()) {
       servers[m.id] = {
         model: modelAt(this.o.models, m.id), name: m.id, attempt, port, gpus: at.gpus, embedding: m.kind === "embedding",
         // Maya picks its engine by it (deepseek41: maya-ds4; glm-dsa: maya; nemochonk: maya-nemochonk).
@@ -508,6 +524,7 @@ export class Vllm implements Backend {
         reasoningParser: m.kind === "chat" ? m.reasoningParser ?? null : null,
         tensorParallel: at.parallel === "tensor" ? at.gpus.length : 1,
         pipelineParallel: at.parallel === "pipeline" ? at.gpus.length : 1,
+        ...(cacheRam ? { cacheRam } : {}),
         memoryShare: at.share, maxModelLen: contextOf(m, s),
         maxNumSeqs: concurrentOf(m, s) ?? s.maxSeqs ?? null, maxNumBatchedTokens: batchOf(m, s), dtype: s.dtype ?? null,
         chatTemplate: s.chatTemplate ? this.templates.write(s.chatTemplate) : null,
@@ -538,7 +555,7 @@ export class Vllm implements Backend {
     if (model.remoteCode) throw new HostError(403, "refused", "This model needs trust_remote_code, which the host never allows.");
     const port = this.freePort();
     const attempt = randomUUID();
-    this.placed.set(model.id, { model, at, settings, port, attempt });
+    this.placed.set(model.id, { model, at, settings, port, attempt, cacheRam: this.cacheRam(model) });
     this.write();
     try {
       await poll(async () => {
@@ -609,6 +626,23 @@ export class Vllm implements Backend {
     const p = this.placed.get(model.id);
     if (!p) throw unavailable(this.o.name);
     return this.base(p.port);
+  }
+
+  /**
+   * Drops everything vLLM keeps of its requests, on the GPUs and in host memory (host/vllm/lyrica_forget.py). That needs
+   * a moment with no request running, so a busy model (503) is asked until there was one or it is unloaded, which drops
+   * it all too. Any other answer means this vLLM can't. Maya has no such call.
+   */
+  async eraseText(model: TextModel): Promise<number> {
+    const p = this.placed.get(model.id);
+    if (this.o.engine !== "vllm") return 0;
+    while (p && this.placed.get(model.id) === p) {
+      const res = await fetch(`${this.base(p.port)}/lyrica/forget`, { method: "POST", signal: AbortSignal.timeout(90_000) }).catch(() => null);
+      if (res?.ok) return 0;
+      if (res && res.status !== 503) return 1;
+      await new Promise((r) => setTimeout(r, 1000));
+    }
+    return 0;
   }
 
   /** Stops every server, one from before host-api restarted too, and waits until each is gone. */
