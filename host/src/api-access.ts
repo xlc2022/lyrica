@@ -139,6 +139,9 @@ function plainUsage(u: unknown): Record<string, number> | undefined {
   return { prompt_tokens: n(x.prompt_tokens), completion_tokens: n(x.completion_tokens), total_tokens: n(x.total_tokens) };
 }
 
+/** The fields `scrub` takes out or rewrites, and the usage read from an answer. */
+const REWRITTEN = ['"usage"', '"timings"', '"kv_transfer_params"'];
+
 function scrub(obj: Record<string, unknown>): Record<string, unknown> {
   delete obj.timings;
   delete obj.kv_transfer_params;
@@ -199,6 +202,8 @@ export class Scrubber {
     if (!line.startsWith("data:")) return line;
     const data = line.slice(5).trim();
     if (!data.startsWith("{")) return line;
+    // Most of a stream is tokens alone, with nothing here to read or take out.
+    if (!REWRITTEN.some((field) => data.includes(field))) return line;
     try {
       const obj = JSON.parse(data);
       if (obj?.usage) this.usage = obj.usage;

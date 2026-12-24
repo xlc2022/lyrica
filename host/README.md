@@ -1889,7 +1889,8 @@ one time ("try again") and loads the model again.
 
 #### GPU memory readings
 
-The host reads GPU memory again for each status answer. When the read fails
+The host reads GPU memory again for each status answer and before each load.
+A request for a loaded model does not wait for a read. When the read fails
 (`nvidia-smi` busy or gone), the last reading applies, and the log says so
 one time for each outage.
 
@@ -2040,7 +2041,8 @@ llama.cpp runs in router mode.
 - Each loaded model keeps prompts in host memory (`cache-ram`). The size is
   an eighth of the memory of the machine, to a maximum of 64 GiB, where
   that is more than the own 8 GiB of llama.cpp. Thus threads that take
-  turns on a model do not each read their full conversation again.
+  turns on a model do not each read their full conversation again. An
+  embedding model and a reranker keep none.
 - host-api leaves the CPU threads of llama.cpp to llama.cpp, which uses one
   for each physical core. The `machine` of the status names the CPU and
   counts the cores.
@@ -2200,7 +2202,9 @@ in memory. Encrypt swap to keep that content off unencrypted storage.
   request data only to `tmpfs` (only compiled vLLM kernels in `vllm-cache`
   and Maya shard packs in `maya-packs` use volumes).
 - Each model server runs with a read-only root file system and no
-  capabilities. Thus a write anywhere else fails.
+  capabilities. Thus a write anywhere else fails. A model file that only its
+  owner can read does not load ("permission denied"): make it readable for
+  all users (`chmod a+r`).
 - Each `tmpfs` has a size limit: 8 GiB for the `/tmp` of ComfyUI and Maya, 2
   GiB for all others. A server that fills one gets a "no space" error and
   cannot take the memory of the models.

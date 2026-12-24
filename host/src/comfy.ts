@@ -6,7 +6,8 @@
 // process holds GPU memory for as long as it lives.
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
-import { HostError } from "./http.ts";
+import { Readable } from "node:stream";
+import { HostError, multipart } from "./http.ts";
 import { poll, writeAtomic, type Backend } from "./backends.ts";
 import type { TextModel } from "./library.ts";
 import type { Option } from "./placement.ts";
@@ -87,10 +88,8 @@ export class Comfy implements Backend {
   }
 
   private async upload(name: string, png: Buffer): Promise<string> {
-    const form = new FormData();
-    form.append("image", new Blob([png]), name);
-    form.append("overwrite", "true");
-    const res = await fetch(`${this.base}/upload/image`, { method: "POST", body: form, signal: AbortSignal.timeout(this.callMs) }).catch(() => {
+    const { type, pieces } = multipart({ overwrite: "true" }, [{ name: "image", filename: name, bytes: png, type: "application/octet-stream" }]);
+    const res = await fetch(`${this.base}/upload/image`, { method: "POST", headers: { "content-type": type }, body: Readable.from(pieces), duplex: "half", signal: AbortSignal.timeout(this.callMs) }).catch(() => {
       throw unavailable();
     });
     // A chain uploads the clip so far each time: past ComfyUI's upload cap (--max-upload-size) it answers 413.
