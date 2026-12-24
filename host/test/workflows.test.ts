@@ -151,7 +151,7 @@ describe("the workflow API", () => {
     comfy.byGpu.get(0)!.onNodes = (info) => workflows.saveNodes(info);
     const book = new RecipeBook(h.dataDir, templates, STARTERS);
     h.host.images = new Images({ book, workflows, runtime: h.host.runtime, comfy, downloads: null, modelsDir: models, serving: mkdtempSync(join(tmpdir(), "lyrica-serving-")), log: () => {} });
-    h.host.runtime.afterScan = () => h.host.images!.scan();
+    h.host.runtime.afterScan = (parts) => h.host.images!.publish(parts);
     await h.host.runtime.start();
     const code: string = await new Promise((resolve) => {
       const r = http.request({ host: "127.0.0.1", port: h.local, path: "/dashboard/pairing", method: "POST", headers: { host: "127.0.0.1:7236" } }, (res) => {

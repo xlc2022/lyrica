@@ -814,6 +814,26 @@ through Lyrica in pieces of a maximum of 64 MiB to `lyrica/upload/<name>`.
 The **download record** (`GET /host/v1/files`) lists each file that was
 downloaded, with its size and checksum.
 
+### Scanning the library
+
+The host scans at startup, after downloads and deletions, and when you
+request a scan. You can keep chatting, stop a reply or browse the last
+complete model list while a scan runs. A deleted model drops out of that
+list as soon as its file is removed. If a scan fails, you can scan again.
+
+A single worker thread in `host-api` reads model folders, GGUF headers and
+image parts. It skips large tokenizer arrays and reads tensor offsets in
+the same pass as the metadata. It keeps at most 512 serialized GGUF headers
+or 32 MiB, whichever limit comes first. Path, device, inode, size and
+nanosecond modification and change times identify an unchanged file. The
+cache lives in memory and starts empty when the worker starts.
+
+The host applies current serving settings, proposes image recipes and
+publishes the catalogue together. Requests arriving during a scan share
+the next pass. A download, deletion or mount change can invalidate a
+pending result. The host discards it and waits for a fresh pass before
+answering. A failed worker is replaced on the next scan after a short delay.
+
 ### Deleting a model
 
 The host deletes a model from the folder that supplied it in the scan.

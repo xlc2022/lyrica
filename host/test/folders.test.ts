@@ -117,6 +117,12 @@ it("serves a model on an extra drive from there, under the same ID, and lists th
   expect(status.modelsFolders.map((f) => [f.name, f.unmounted ?? false])).toEqual([["Main", false], ["nvme2", false], ["nvme3", true]]);
   expect(status.duplicates).toEqual([{ path: "chat/Both-Q4_K_M.gguf", folders: ["Main", "nvme2"] }]);
   expect(h.host.runtime.models.filter((m) => m.id === "chat/Both-Q4_K_M.gguf").map((m) => h.host.runtime!.describe(m).folder)).toEqual(["Main"]);
+
+  const pending = h.host.runtime.scan();
+  rmSync(join(extra, "lyrica", MARKER));
+  await pending;
+  expect(h.host.runtime.duplicates).toEqual([]);
+  expect(h.host.runtime.models.map((m) => m.id)).toEqual(["chat/Both-Q4_K_M.gguf"]);
 });
 
 it("pairs a vLLM assistant across drives only once its indexed shards are present and keeps an opt-out across rescans", async () => {
@@ -135,21 +141,21 @@ it("pairs a vLLM assistant across drives only once its indexed shards are presen
   const scheduler = new Scheduler({ monitor, backends: { llamacpp: new FakeBackend(monitor), vllm: new FakeBackend(monitor) }, state: h.host.state, log: quietLog });
   const runtime = new Runtime({ scheduler, modelsDir: main, folders, state: h.host.state, log: quietLog });
   h.host.runtime = runtime;
-  const scan = () => { runtime.scan(); return runtime.models.find((m) => m.id === model)!; };
+  const scan = async () => { await runtime.scan(); return runtime.models.find((m) => m.id === model)!; };
   const quant = starter.draft!.files!.find((f) => f.path === "hf_quant_config.json")!;
-  expect(scan().missingDraftBytes).toBe(quant.size);
+  expect((await scan()).missingDraftBytes).toBe(quant.size);
   put(extra, draft + "/" + quant.path);
-  expect(scan().mtp).toBeUndefined();
+  expect((await scan()).mtp).toBeUndefined();
   put(extra, draft + "/second.safetensors");
-  const complete = scan();
+  const complete = await scan();
   expect(complete).toMatchObject({ mtp: draft, draftTokens: 15 });
   const gpus = await monitor.read();
   const saved = validate(complete, { placement: { mode: "auto" }, mtp: false }, gpus, defaultGpu);
   rmSync(join(extra, draft, "second.safetensors"));
-  const partial = scan();
+  const partial = await scan();
   expect(partial.mtp).toBeUndefined();
   expect(() => validate(partial, { ...saved, mtp: true }, gpus, defaultGpu)).toThrow();
   const edited = validate(partial, { ...saved, contextLength: 8192 }, gpus, defaultGpu);
   put(extra, draft + "/second.safetensors");
-  expect(usesMtp(scan(), edited)).toBe(false);
+  expect(usesMtp(await scan(), edited)).toBe(false);
 });

@@ -1370,7 +1370,7 @@ describe("the image API", () => {
     h.host.runtime = new Runtime({ scheduler, modelsDir: models, state: h.host.state, log });
     const book = new RecipeBook(h.dataDir, TEMPLATES, STARTERS);
     h.host.images = new Images({ book, runtime: h.host.runtime, comfy, sdcpp, downloads: null, modelsDir: models, serving, log });
-    h.host.runtime.afterScan = () => h.host.images!.scan();
+    h.host.runtime.afterScan = (parts) => h.host.images!.publish(parts);
     await h.host.runtime.start();
     const code: string = await new Promise((resolve) => {
       const r = http.request({ host: "127.0.0.1", port: h.local, path: "/dashboard/pairing", method: "POST", headers: { host: "127.0.0.1:7236" } }, (res) => {

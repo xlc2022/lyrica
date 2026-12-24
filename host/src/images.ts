@@ -12,7 +12,7 @@ import { HostError, invalid, notFound, onlyFields, readJob, readJson, sendJob, s
 import type { JobProgress } from "./jobs.ts";
 import type { TextModel } from "./library.ts";
 import type { Logger } from "./log.ts";
-import { scanParts, type Part, type Role } from "./parts.ts";
+import type { Part, Role } from "./parts.ts";
 import { clipSpec, COLOR_MATCH, loraFits, present, RecipeBook, starterPath, type Recipe, type Starter } from "./recipes.ts";
 import type { Runtime } from "./runtime.ts";
 import { sdcppArgs, sdcppRuns, sdcppUnused, type SdCpp } from "./sdcpp.ts";
@@ -226,12 +226,20 @@ export class Images {
     return id ? (this.book.all().find((r) => r.id === id)?.name ?? null) : null;
   }
 
-  /** Reads the parts again and proposes recipes for new main parts. */
-  scan(): { parts: number; proposals: number } {
-    this.parts = this.runtime.folders.scan((dir) => scanParts(dir), (p) => p.file).items;
-    const proposals = this.book.propose(this.parts);
-    this.linkSeedvr2();
-    return { parts: this.parts.length, proposals };
+  /** Apply side effects only for the snapshot accepted by the runtime. */
+  publish(parts: Part[]): { parts: number; proposals: number } {
+    const names = this.linkSeedvr2(parts);
+    const before = this.book.all().length;
+    try {
+      const proposals = this.book.propose(parts);
+      this.parts = parts;
+      this.seedvr2Names = names;
+      return { parts: parts.length, proposals };
+    } catch (error) {
+      this.book.all().length = before;
+      this.linkSeedvr2(this.parts);
+      throw error;
+    }
   }
 
   private files(): Set<string> {
@@ -249,12 +257,12 @@ export class Images {
     return f === this.runtime.folders.main ? join("/models", file) : join(f.dir, file);
   }
 
-  private linkSeedvr2(): void {
-    const files = this.parts.filter((p) => p.arch === "seedvr2").map((p) => p.file);
+  private linkSeedvr2(parts: Part[]): Map<string, string> {
+    const files = parts.filter((p) => p.arch === "seedvr2").map((p) => p.file);
     const count = new Map<string, number>();
     for (const f of files) count.set(basename(f), (count.get(basename(f)) ?? 0) + 1);
-    this.seedvr2Names = new Map(files.map((f) => [f, count.get(basename(f))! > 1 ? `${createHash("sha256").update(f).digest("hex").slice(0, 8)}-${basename(f)}` : basename(f)]));
-    const want = new Map([...this.seedvr2Names].map(([f, name]) => [name, this.comfyPath(f)]));
+    const names = new Map(files.map((f) => [f, count.get(basename(f))! > 1 ? `${createHash("sha256").update(f).digest("hex").slice(0, 8)}-${basename(f)}` : basename(f)]));
+    const want = new Map([...names].map(([f, name]) => [name, this.comfyPath(f)]));
     for (const name of readdirSync(this.seedvr2Dir)) {
       let target: string | null = null;
       try {
@@ -267,6 +275,7 @@ export class Images {
         symlinkSync(target, join(this.seedvr2Dir, name));
       } catch {}
     }
+    return names;
   }
 
   /**
@@ -922,12 +931,13 @@ export class Images {
       if (!this.runtime.record.has(file)) { kept.push({ file, reason: "Not downloaded by the host." }); continue; }
       try {
         await this.downloads!.remove(file);
+        this.parts = this.parts.filter((p) => p.file !== file);
         deleted.push(file);
       } catch (e) {
         kept.push({ file, reason: e instanceof HostError ? e.message : "File not deleted." });
       }
     }
-    if (deleted.length) this.runtime.scan();
+    if (deleted.length) await this.downloads!.afterRemoval();
     return { deleted, kept };
   }
 
@@ -947,12 +957,13 @@ export class Images {
       }
       try {
         await this.downloads!.remove(file);
+        this.parts = this.parts.filter((p) => p.file !== file);
         deleted.push(file);
       } catch (e) {
         kept.push({ file, reason: e instanceof HostError ? e.message : "File not deleted." });
       }
     }
-    if (deleted.length) this.scan();
+    if (deleted.length) await this.downloads!.afterRemoval();
     return { deleted, kept };
   }
 

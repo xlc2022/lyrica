@@ -499,8 +499,11 @@ Used by Lyrica Local (`GET /host/v1/models`).
   another model on the host is refused. A blank string or `null`
   clears it. Returns `{ "ok": true }` without a reload.
 - `POST /host/v1/scan`: reads the models folder again (text models and image
-  parts). Returns `{ "models": 12, "parts": 30, "proposals": 2 }`. The host
-  also scans at start and after each download.
+  parts). Waits for publication and returns
+  `{ "models": 12, "parts": 30, "proposals": 2 }`. Concurrent requests can
+  share a pass. During a scan, reads use the previous catalogue excluding
+  known deletions. An interrupted or timed out scan returns `503 unavailable`.
+  The host also scans at startup and after downloads and deletions.
 - Each of the four calls below answers with the model's entry.
 - `POST /host/v1/models/load` `{ "model": "<id>" }`: loads it where its
   placement says, and waits until it is loaded (up to 15 minutes, the time a

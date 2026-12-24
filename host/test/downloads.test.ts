@@ -127,6 +127,21 @@ describe("downloads through host-api", () => {
     await expect.poll(() => s.host.runtime!.models.map((m) => m.id), { timeout: 8000 }).toEqual([file]);
   }, 20_000);
 
+  it("retries a finished download after failed publication, even with nothing else downloading", async () => {
+    const s = await stack();
+    const runtime = s.host.runtime!;
+    let attempts = 0;
+    runtime.afterScan = () => {
+      if (++attempts === 1) throw new Error("failed to write recipe");
+      return { parts: 0, proposals: 0 };
+    };
+    await s.api("/host/v1/downloads", { body: { source: "huggingface", repo: "org/repo", files: ["model-Q4_K_M.gguf"] } });
+    await finished(s.api);
+    await expect.poll(() => runtime.models.length, { timeout: 12_000 }).toBe(1);
+    await Promise.all([s.host.downloads!.refresh(), s.host.downloads!.refresh()]);
+    expect(attempts).toBe(2);
+  });
+
   it("refuses a pickle file and a link to the LAN", async () => {
     const s = await stack();
     const pickle = await s.api("/host/v1/downloads", { body: { source: "huggingface", repo: "org/repo", files: ["model.pkl"] } });
@@ -221,7 +236,9 @@ describe("downloads through host-api", () => {
     const id = "lmstudio/Hand-00001-of-00002.gguf";
     const listed = (await s.api(`/host/v1/models/files?model=${encodeURIComponent(id)}`)).body.files;
     expect(listed.map((f: { path: string; downloaded: boolean }) => [f.path, f.downloaded])).toEqual([[id, false], ["lmstudio/Hand-00002-of-00002.gguf", false]]);
+    const before = s.lines.filter((line) => line.includes('"event":"scanned"')).length;
     const deleted = await s.api(`/host/v1/models/files?model=${encodeURIComponent(id)}`, { method: "DELETE" });
+    expect(s.lines.filter((line) => line.includes('"event":"scanned"'))).toHaveLength(before + 1);
     expect(deleted.body).toEqual({ deleted: [id, "lmstudio/Hand-00002-of-00002.gguf"], unloaded: [] });
     expect(asked).toEqual([id, "lmstudio/Hand-00002-of-00002.gguf"]);
     expect(existsSync(join(s.models, "lmstudio", "notes.txt"))).toBe(true);

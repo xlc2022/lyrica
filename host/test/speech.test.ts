@@ -417,14 +417,15 @@ describe("dictation on whisper.cpp", () => {
   it("is listed only on a host that runs whisper.cpp, where it is the dictation server", async () => {
     const dir = mkdtempSync(join(tmpdir(), "lyrica-state-"));
     const gpus = new FakeGpus([16]);
-    const serves = (whispercpp: boolean) => {
+    const serves = async (whispercpp: boolean) => {
       const scheduler = new Scheduler({ monitor: gpus, backends: { llamacpp: new FakeBackend(gpus), vllm: new FakeBackend(gpus), ...(whispercpp ? { whispercpp: new FakeBackend(gpus) } : {}) }, state: new StateFile(dir), log: () => {} });
       const runtime = new Runtime({ scheduler, modelsDir: withWhisperCpp(), state: new StateFile(dir), log: () => {} });
-      runtime.scan();
+      await runtime.scan();
+      await runtime.close();
       return { dictation: scheduler.dictation, listed: runtime.models.some((m) => m.id === WHISPER_CPP) };
     };
-    expect(serves(true)).toEqual({ dictation: "whispercpp", listed: true });
-    expect(serves(false)).toEqual({ dictation: "vllm", listed: false });
+    expect(await serves(true)).toEqual({ dictation: "whispercpp", listed: true });
+    expect(await serves(false)).toEqual({ dictation: "vllm", listed: false });
   });
 
   it("loads a second whisper.cpp model in place of the first, and the first again when asked", async () => {

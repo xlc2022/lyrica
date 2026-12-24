@@ -7,7 +7,7 @@ import { closeSync, existsSync, lstatSync, openSync, readFileSync, readSync, rea
 import { basename, dirname, join, relative } from "node:path";
 import { mayaParts, type MayaParts } from "./maya.ts";
 import { starterByModel, starterDraftName } from "./text-starters.ts";
-import { DRAFT_FILE, DRAFT_FOLDER, isCompanion, readGguf, readGgufTensorBytes, type GgufValue } from "./gguf.ts";
+import { DRAFT_FILE, DRAFT_FOLDER, isCompanion, readGguf, readGgufModel, type GgufValue } from "./gguf.ts";
 import { isKoharuFolder, koharuModel } from "./koharu.ts";
 
 export interface Identity {
@@ -329,7 +329,7 @@ export interface Adapter {
 }
 
 function ggufModel(root: string, path: string, siblings: string[], tokens: (file: string) => number | undefined, resolve: (id: string) => string, adapters?: Adapter[]): TextModel | null {
-  const meta = readGguf(path);
+  const { meta, bytes } = readGgufModel(path);
   if (meta["general.type"] === "adapter") {
     const architecture = str(meta["general.architecture"]);
     const rel = relative(root, path).split("\\").join("/");
@@ -421,7 +421,7 @@ function ggufModel(root: string, path: string, siblings: string[], tokens: (file
     ...(window ? { kvWindows: [window] } : {}),
     ...(recommended ? { sampling: recommended } : {}),
     ...(starterSampling ? { starterSampling } : {}),
-    ...(Number.isInteger(layers) && layers > 0 ? { layers, ...expertsOf(shards, layers) } : {}),
+    ...(Number.isInteger(layers) && layers > 0 ? { layers, ...expertsOf(shards, layers, bytes) } : {}),
     remoteCode: false,
   };
 }
@@ -430,12 +430,14 @@ function ggufModel(root: string, path: string, siblings: string[], tokens: (file
  * The bytes of a mixture of experts' expert weights in each layer, over all its shards: what llama.cpp's n-cpu-moe keeps in system RAM.
  * Also the per-layer embedding table's, which llama.cpp keeps off the GPUs whatever the model.
  */
-function expertsOf(shards: string[], layers: number): { expertLayers?: number[]; outputBytes?: number; layerTable?: number; inputBytes?: number } {
+function expertsOf(shards: string[], layers: number, first: Record<string, number> | null): { expertLayers?: number[]; outputBytes?: number; layerTable?: number; inputBytes?: number } {
   const per = Array.from({ length: layers }, () => 0);
   let output = 0, embed = 0, table = 0;
   for (const path of shards) {
     try {
-      for (const [name, bytes] of Object.entries(readGgufTensorBytes(path))) {
+      const sizes = path === shards[0] ? first : readGgufModel(path, true).bytes;
+      if (!sizes) return {};
+      for (const [name, bytes] of Object.entries(sizes)) {
         const m = /^blk\.(\d+)\.ffn_(up|down|gate|gate_up)_exps\./.exec(name);
         if (m && Number(m[1]) < layers) per[Number(m[1])]! += bytes;
         else if (name === "output.weight") output = bytes;
