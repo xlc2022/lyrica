@@ -153,12 +153,17 @@ conversation does.
 7. Outside projects, it keeps `p:about-user` current. In a project, it
    keeps on the main page what each thread of the project must know.
 
+All three sleep phases skip messages that supplied a deleted line. The
+filter applies to new entries and pins, search results, the context of
+short replies and `read_memory` windows. Other saved lines from those
+messages stay available. See [Tombstones](memory.md#tombstones).
+
 **The tools of Tidy:**
 
 | Tool | Rules |
 |---|---|
 | `recall`, `read_memory` | In the scope of the session. |
-| `remember` | Each line has a `source`: a message of a conversation in the scope, not hidden, and not the same fact as a line deleted from that message (a tombstone's fingerprint; "deleted on purpose: don't write it again"). `replaces` names a line of the scope. |
+| `remember` | Each line needs a readable source message in the scope. Deleting a memory excludes each of its source messages from all future extraction. The store checks again at write time. `replaces` names a line of the scope. |
 | `merge_lines` | Lines of one page. The new line takes the place of the first and keeps each source that the lines had. A line of the user is refused. |
 | `move_lines` | To the end of a different page of the scope. |
 | `write_page` | Makes a page with no lines, or corrects a title or a summary. |

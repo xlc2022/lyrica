@@ -142,7 +142,7 @@ entry. They are never in the entry.
 
 The tables in a pool database are in `core/src/store/schema.ts`, with one
 line of reason each: `threads`, `entries`, `pages`, `lines`, `wake`,
-`journal`, `revisions`, `citations`, `tombstones`, `sleep_runs`,
+`journal`, `revisions`, `citations`, `tombstones`, `excluded_sources`, `sleep_runs`,
 `sleep_items`, `sleep_focus`, the FTS5 tables `search_lines` and
 `search_entries` with their row map `search_rows`, and the tables of
 the other features of a pool (`wakeups`, `routines`, `watches`, `skills`,
@@ -794,8 +794,10 @@ it again to give it to cloud models.
 
 ## Deletion
 
-Deletion is plain code. No model writes memory again after a deletion, and
-nothing waits for the next sleep.
+Deletion takes effect immediately. Deleting a line leaves the original
+conversation readable. The agent can no longer save **any** new memory
+from a message that supplied the deleted line. Other lines already saved
+from that message stay. To remove the conversation as well, forget the thread.
 
 | What the user deletes | What goes |
 |---|---|
@@ -841,7 +843,7 @@ export copies them: each keeps the ID of its original in `orig`. Thus
 citations resolve, and search, sleep and Recent see each entry one time, at
 its source. When the source thread is deleted, the first copy that is left
 becomes the entry (`adoptCopies`): it is indexed under its own ID, and the
-other copies, the lines that cite it and the tombstones from it use that ID.
+other copies, the lines that cite it and any source exclusion use that ID.
 
 - A branch of an unlogged thread is unlogged.
 - A rewind of the source keeps what the copy of a branch still holds. When
@@ -850,35 +852,29 @@ other copies, the lines that cite it and the tombstones from it use that ID.
 
 ### Tombstones
 
-A **tombstone** contains no text. It contains the ID of the deleted line,
-the time of the deletion, who deleted it, the IDs of its source messages
-and its **fingerprint**. A line that the user deletes leaves one. Its
-function is to stop sleep from writing the fact again from a thread that
-still exists, while other facts of the same message can still be written.
+A **tombstone** records the deleted line's ID, who deleted it and when.
+The ID stays reserved. The pool also records each surviving source
+message ID once in `excluded_sources`. Neither record contains message
+text or a representation of the deleted words.
 
-- **The fingerprint** (`core/src/store/fingerprint.ts`) is the line's
-  content words, each as a keyed hash cut to 12 bits
-  (`FINGERPRINT_BITS`). Mentions, citations and function words are
-  dropped, and words are cut to a rough stem. Han, kana and Hangul are read
-  as pairs of characters. The key is the pool's own HKDF subkey
-  (`tombstone:<pool>`), never the database's.
-- **The match.** Tidy's `remember` is refused when a tombstone holds its
-  source and the line shares at least half of the smaller of the two
-  word sets with the deleted one (`TOMBSTONE_OVERLAP`). Thus a reworded
-  fact, or one with more words around it, is refused; a fact that shares
-  only a name is not. A fingerprint with no words blocks the whole
-  message. A tombstone that sleep left would not count; sleep leaves none
-  today.
-- **Why 12 bits.** Each stored value stands for about 1/4,096 of all
-  words, so hashing a dictionary does not read the line back. A whole
-  guessed sentence can still be tested with the key, as any tombstone that
-  can refuse a fact can be. While the source message exists, it holds the
-  same words in the same pool.
-- **It goes with its source.** When a thread is forgotten or rewound, each
-  tombstone keeps only the sources that still exist (an entry, or a
-  branch's copy of it). One with none left loses its fingerprint too. The
-  row stays, so its line ID is never used again.
-- No export or bundle carries tombstones.
+For example, a single message mentions a move to Berlin and a new job.
+Deleting the line about Berlin keeps an existing line about the job.
+If the agent missed the job the first time, sleep can no longer learn
+about it from that message. A later message can supply either fact.
+
+- **Reading.** Sleep omits excluded messages from its list of new entries,
+  pins, search results, reply context and conversation windows. A private
+  session reading general memory respects the general pool's exclusions.
+  Ordinary conversation history and search remain available.
+- **Writing.** The store checks each source again when the agent saves
+  or corrects a line. This also covers deletion during a model call.
+  Merging saved lines preserves their sources.
+- **Copies.** Branches share the original message ID. The exclusion follows
+  a surviving copy if its thread becomes the new source. Forgetting or
+  rewinding the last copy removes the exclusion.
+- **Scope.** The rule applies to messages, regardless of the proposed
+  wording. Another message that repeats the fact can still supply it.
+  Exports and bundles omit tombstones and exclusions.
 
 A **thread tombstone** (`t:<thread>`, no sources) is left by a thread that
 was forgotten with `keepMemories`: sleep's own threads, whose lines stay.
@@ -1056,7 +1052,6 @@ pages.
 | `sleep-prompt.ts` | The instructions of Tidy, Dream and Wake. |
 | `vector-cache.ts` | The scan by meaning, and the copy of the vectors that it reads. |
 | `vector-scan.ts` | The inner loop of that scan, in WebAssembly. |
-| `fingerprint.ts` | The keyed fingerprint of a deleted line, and the match against it (Tombstones). |
 | `refs.ts` | IDs and citations in text. |
 
 Private memory is reached only through `openThreadView`. The owner view

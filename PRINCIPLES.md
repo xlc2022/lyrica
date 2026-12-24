@@ -102,9 +102,9 @@ text is written (WAKE, recall, sleep). Bookkeeping adds nothing to it.
 - A page is the only way to group memory. There are no tags.
 - A correction is an edit in place. The previous text is kept as a
   revision.
-- Tombstones contain no text. They exist only to prevent a second
-  extraction of a deleted fact. There are no receipts and no relation
-  graphs.
+- Tombstones contain no text. After a line is deleted, its source
+  messages cannot supply new memories. The exclusion stores only message
+  IDs. There are no receipts and no relation graphs.
 - Put the effort into the quality of recall and the quality of sleep. Check
   the two with evals.
 

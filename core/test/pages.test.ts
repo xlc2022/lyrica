@@ -125,7 +125,7 @@ describe("pages and lines", () => {
     owner.general.edit(page, { text: "- No peanuts\n- No kiwi, ever" }, me);
     expect(owner.general.get(page)!.lines!.map((l) => [l.id === peanuts!.id, l.text, l.user])).toEqual([[true, "No peanuts", true], [false, "No kiwi, ever", true]]);
     expect(owner.general.get(other)).toBeUndefined();
-    expect(owner.general.isTombstoned(t.entry, "No kiwi")).toBe(true);
+    expect(owner.general.isExcludedSource(t.entry)).toBe(true);
     view.close();
     owner.close();
   });
@@ -411,7 +411,7 @@ describe("deletion", () => {
     owner.general.delete(line, me);
     expect(owner.general.get(line)).toBeUndefined();
     expect(owner.general.get("p:plans")).toBeUndefined();
-    expect(owner.general.isTombstoned(a.entry, "The party is on Friday")).toBe(true);
+    expect(owner.general.isExcludedSource(a.entry)).toBe(true);
     expect(owner.general.search("party", { kinds: ["line"] })).toEqual([]);
     owner.close();
     view.close();
@@ -420,68 +420,85 @@ describe("deletion", () => {
     const raw = openEncrypted(join(users.userDir(ada.id), "general.db"), { raw: keyring.subkey(ada.id, "pool:general") });
     const rows = raw.prepare("SELECT * FROM tombstones").all();
     expect(rows).toHaveLength(1);
+    expect(Object.keys(rows[0] as object).sort()).toEqual(["deleted_at", "deleted_by", "id", "kind"]);
+    expect(raw.prepare("SELECT * FROM excluded_sources").all()).toEqual([{ entry: a.entry }]);
     expect(JSON.stringify(rows)).not.toMatch(/MARKERSECRET|party/);
     for (const table of ["lines", "revisions", "citations"]) expect(JSON.stringify(raw.prepare(`SELECT * FROM ${table}`).all())).not.toMatch(/MARKERSECRET/);
     raw.close();
   });
 
-  it("blocks the deleted fact, reworded too, and no other fact of the same message; forgets its fingerprint when the message goes", async () => {
-    const { memory, ada, me, keyring, users } = await setup();
+  it("excludes the whole source, keeps sibling memories and accepts a new message", async () => {
+    const { memory, ada, me } = await setup();
     const view = memory.openThreadView(ada.id, "general");
-    const a = said(view.own, "I take my coffee with oat milk, and I fly to Lisbon on March 3 for the conference.");
-    const coffee = remember(view, a, "Coffee", "{user} takes their coffee with oat milk");
-    remember(view, a, "Travel", "{user} flies to Lisbon on March 3 for a conference");
+    const a = said(view.own, "Sam lives in Berlin and works at Siemens.");
+    const home = remember(view, a, "Home", "Sam lives in Berlin");
+    const work = remember(view, a, "Work", "Sam works at Siemens");
     const owner = memory.openOwnerView(ada.id);
-    owner.general.delete(coffee, me);
-    // The deleted fact, as written and reworded, padded with words around it, or as one word of a pair.
-    for (const again of ["{user} takes their coffee with oat milk", "Ada likes oat milk in her coffee", "Every morning {user} drinks a coffee made with oat milk at home", "Oat milk coffee"]) {
-      expect(view.own.isTombstoned(a.entry, again)).toBe(true);
+    owner.general.delete(home, me);
+    expect(view.own.isExcludedSource(a.entry)).toBe(true);
+    expect(view.own.get(work)?.text).toBe("Sam works at Siemens");
+    expect(view.own.entryWindow(a.entry, 0)[0]?.text).toContain("Berlin");
+    for (const text of ["Sam resides in the German capital", "Sam has a job"]) {
+      expect(() => view.own.addLine("p:work", text, { author: "sleep", sources: [a.entry] })).toThrow();
     }
-    // Other facts of the same message are free, and the message's other facts keep their lines.
-    for (const other of ["{user} flies to Lisbon on March 3", "{user} is going to a conference in Lisbon"]) expect(view.own.isTombstoned(a.entry, other)).toBe(false);
-    // A fact sharing only a name with a deleted one passes; a deleted fact of one word blocks on that word alone.
-    const b = said(view.own, "Ada lives in Berlin, works at Siemens, and is vegan.");
-    const berlin = remember(view, b, "Home", "Ada lives in Berlin");
-    const vegan = remember(view, b, "Food", "{user}: vegan");
-    owner.general.delete(berlin, me);
-    owner.general.delete(vegan, me);
-    expect(view.own.isTombstoned(b.entry, "Ada works at Siemens")).toBe(false);
-    expect(view.own.isTombstoned(b.entry, "Ada has lived in Berlin for years")).toBe(true);
-    expect(view.own.isTombstoned(b.entry, "{user} is vegan now")).toBe(true);
-    // Another message is never blocked by it.
-    expect(view.own.isTombstoned(said(view.own, "oat milk again").entry, "{user} takes their coffee with oat milk")).toBe(false);
-
-    // The fingerprint is numbers of 12 bits, made with the pool's tombstone key, never the database's: no word of the line.
-    const { openEncrypted } = await import("../src/index.ts");
-    const { join } = await import("node:path");
-    const { contentWords, FINGERPRINT_BITS } = await import("../src/store/fingerprint.ts");
-    const read = () => {
-      const raw = openEncrypted(join(users.userDir(ada.id), "general.db"), { raw: keyring.subkey(ada.id, "pool:general") });
-      try { return raw.prepare("SELECT sources, fingerprint FROM tombstones WHERE id = ?").get(coffee) as { sources: string; fingerprint: Buffer }; } finally { raw.close(); }
-    };
-    const row = read();
-    expect(row.fingerprint.length).toBeGreaterThan(0);
-    expect(row.fingerprint.length).toBeLessThanOrEqual(contentWords("{user} takes their coffee with oat milk").length * 2);
-    for (let i = 0; i < row.fingerprint.length; i += 2) expect(row.fingerprint.readUInt16BE(i)).toBeLessThan(1 << FINGERPRINT_BITS);
-    expect(row.fingerprint.toString("latin1")).not.toMatch(/coffee|oat|milk|take/);
-    expect(JSON.parse(row.sources)).toEqual([a.entry]);
-
-    // Bracketed Markdown links and arrays stay in fingerprints while Lyrica citations are stripped.
-    const words = contentWords("Uses [PostgreSQL](https://postgresql.org) with ports [5432, 6432] per [t:abc] [e:abc#1] [p:infra] [general/t:xyz]");
-    expect(words).toContain("postgresql");
-    expect(words).toContain("5432");
-    expect(words).not.toContain("abc");
-    expect(words).not.toContain("infra");
-    expect(words).not.toContain("xyz");
-
-    // Once the message is gone, the tombstone keeps neither its source nor its fingerprint.
+    const later = view.own.appendEntry(a.thread, { piId: "a2", role: "user", data: {}, text: "Sam lives in Berlin." });
+    expect(view.own.isExcludedSource(later)).toBe(false);
+    expect(view.own.addLine("p:work", "Sam lives in Berlin", { author: "sleep", sources: [later] })).toBeTruthy();
+    expect(view.own.sleepMaterial(undefined, "9999").threads).toMatchObject([{ entries: 1, first: later, last: later }]);
     owner.general.forgetThread(a.thread, me, { keepMemories: true });
-    expect(read()).toEqual({ sources: "[]", fingerprint: Buffer.alloc(0) });
+    expect(view.own.isExcludedSource(a.entry)).toBe(false);
+    owner.general.delete(work, me);
+    expect(view.own.isExcludedSource(a.entry)).toBe(false);
     owner.close();
     view.close();
   });
 
-  it("forgets a fingerprint whose message a rewind removed, and keeps one a branch still holds", async () => {
+  it("keeps excluded messages out of sleep pins and preserves their citations when folding surviving lines", async () => {
+    const { memory, ada, me } = await setup();
+    const view = memory.openThreadView(ada.id, "general");
+    const own = view.own;
+    const a = said(own, "The roof leaks");
+    const b = own.appendEntry(a.thread, { piId: "b", role: "user", data: {}, text: "The gutter leaks too. Call on Friday." });
+    const c = own.appendEntry(a.thread, { piId: "c", role: "user", data: {}, text: "Call the roofer." });
+    own.pinEntry(a.thread, 2, true);
+    own.pinEntry(a.thread, 3, true);
+    const roof = remember(view, a, "House", "The roof leaks");
+    const gutter = remember(view, { ...a, entry: b }, "House", "The gutter leaks");
+    const day = remember(view, { ...a, entry: b }, "House", "Call on Friday");
+    const owner = memory.openOwnerView(ada.id);
+    owner.general.delete(day, me);
+    expect(own.sleepMaterial(undefined, "9999").threads).toMatchObject([{ first: a.entry, last: c, entries: 2, pinned: [c] }]);
+    expect(() => own.addLine("p:house", "Call later", { author: "sleep", replaces: gutter, sources: [b] })).toThrow();
+    const merged = own.mergeLines([roof, gutter], "The roof and gutter leak", "sleep");
+    expect(own.cameFrom(merged)).toEqual([a.entry, b]);
+    owner.general.delete(merged, me);
+    expect([a.entry, b, c].map((e) => own.isExcludedSource(e))).toEqual([true, true, false]);
+    owner.close();
+    view.close();
+  });
+
+  it("carries an exclusion to the surviving branch and clears it with the last copy", async () => {
+    const { memory, ada, me } = await setup();
+    const view = memory.openThreadView(ada.id, "general");
+    const a = said(view.own, "The bike is green");
+    const b = view.own.branchThread(a.thread, 1);
+    const copy = `e:${b.id}#1`;
+    const note = remember(view, a, "Things", "A green bike");
+    const owner = memory.openOwnerView(ada.id);
+    owner.general.delete("p:things", me);
+    expect(view.own.get(note)).toBeUndefined();
+    expect(() => remember(view, { thread: b.id, entry: copy }, "Bike", "A green bicycle")).toThrow();
+    owner.general.forgetThread(a.thread, me);
+    expect(view.own.isExcludedSource(a.entry)).toBe(false);
+    expect(view.own.isExcludedSource(copy)).toBe(true);
+    expect(view.own.sleepMaterial(undefined, "9999").threads).toEqual([]);
+    owner.general.forgetThread(b.id, me);
+    expect(view.own.isExcludedSource(copy)).toBe(false);
+    owner.close();
+    view.close();
+  });
+
+  it("clears exclusions on rewind unless a branch still holds the message", async () => {
     const { memory, ada, me } = await setup();
     const view = memory.openThreadView(ada.id, "general");
     const a = said(view.own, "my bike is green");
@@ -495,9 +512,9 @@ describe("deletion", () => {
     owner.close();
     view.own.truncateThread(a.thread, 1, "lyrica");
     view.own.truncateThread(b.thread, 1, "lyrica");
-    expect(view.own.isTombstoned(a.entry, "{user}'s bike is green")).toBe(false);
+    expect(view.own.isExcludedSource(a.entry)).toBe(false);
     // The branch's copy still says it: the tombstone stays.
-    expect(view.own.isTombstoned(b.entry, "{user}'s boat is blue")).toBe(true);
+    expect(view.own.isExcludedSource(b.entry)).toBe(true);
     view.close();
   });
 

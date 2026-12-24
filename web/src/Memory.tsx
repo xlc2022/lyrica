@@ -280,6 +280,9 @@ function Reader({ ctx, pool, id, caps, onScope, onEdited, projectInfo, onNew }: 
   return <TextView ctx={ctx} detail={d.data.detail} onChange={set} onDeleted={() => { onEdited(); go({ page: "memory", userId, pool: item.pool }); }} />;
 }
 
+const hasSource = (line: Line) => line.sources.some((id) => id.startsWith("e:"));
+const sourceWarning = "The source messages stay in their threads. The agent won't save new memories from them.";
+
 /** One page: its head, its facts, its lines and Add line. */
 function PageView({ ctx, detail, focus, caps, onChange, onDeleted, projectInfo, onNew }: { projectInfo?: MemoryProject; onNew: () => void; ctx: ShellContext; detail: MemoryDetail; focus?: string; caps: MemoryOverview["caps"]; onChange: (d: MemoryDetail) => void; onDeleted: () => void }) {
   const userId = ctx.user.id;
@@ -354,7 +357,9 @@ function PageView({ ctx, detail, focus, caps, onChange, onDeleted, projectInfo, 
       {standalone && main && projectInfo && <OtherPages userId={userId} project={projectInfo} onNew={onNew} />}
       {deleting && (
         <ConfirmDialog title={`Delete ${title}?`} confirm="Delete" danger error={error} onCancel={() => setDeleting(false)}
-          sentence="Every line on it goes too. The agent won't write them again from the same messages. The threads stay."
+          sentence={lines.some(hasSource)
+            ? `All lines on this page will be deleted. ${sourceWarning}`
+            : "All lines on this page will be deleted."}
           onConfirm={() => void run(async () => { await del(path); setDeleting(false); onDeleted(); })} />
       )}
     </article>
@@ -446,7 +451,7 @@ function LineRow({ ctx, detail, line, focused, cap, onChange }: { ctx: ShellCont
         <Dialog labelledBy="del-line" onCancel={() => setMode(undefined)} onSubmit={() => void run(async () => { await del(path); await reload(); })}>
           <h2 id="del-line">Delete this line?</h2>
           <p>“{plainWords(readable(line.text, users), item.pool, links, display, userId)}”</p>
-          <p>The agent won't write it again from the same messages. The thread stays.</p>
+          {hasSource(line) && <p>{sourceWarning}</p>}
           <ErrorText error={error} />
           <div className="dlg-actions">
             <button type="button" autoFocus onClick={() => setMode(undefined)}>Cancel</button>

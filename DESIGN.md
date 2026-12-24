@@ -3722,8 +3722,8 @@ settled as lines.
 
 ### Deletion
 
-**Deletion is plain code** (the owner, 2026-12-14). No model writes memory
-again after a deletion, and nothing waits for the next sleep.
+**Deletion is plain code** (the owner, 2026-12-14). Deletion takes effect
+immediately, without a model call or a wait for sleep.
 
 - **A line or a page** that the user deletes goes with its history, its
   index row and its vector.
@@ -3735,12 +3735,12 @@ again after a deletion, and nothing waits for the next sleep.
   with it unless Keep memories is selected; then it stays active without
   the thread link. A project skill goes with its project or its thread,
   even with Keep memories.
-- **Tombstones.** A line that the user deletes leaves a **tombstone** that
-  contains no text: IDs, and a fingerprint of short keyed hashes of its
-  words (docs/memory.md, "Tombstones"). Thus sleep does not write the same
-  fact again from a thread that still exists, and may still write the
-  other facts of the same message. The fingerprint goes when the last of
-  its source messages goes.
+- **Tombstones.** Deleting a line reserves its ID and excludes every
+  message it came from as a source of new memories. Sleep skips the whole
+  message, including any facts it missed. Existing lines from the same
+  message stay. The pool stores only the message ID for each exclusion
+  and drops it with the last copy. Other messages remain eligible, even
+  when they repeat the same fact ([Tombstones](docs/memory.md#tombstones)).
 - **Dreams.** A dream goes with what it read. Each journal entry keeps the
   IDs of the lines and threads that its dream was shown. When one of them
   is deleted, the entry is deleted.

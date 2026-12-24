@@ -23,7 +23,7 @@ schemas. An incorrect key throws.
   the `users` table of `self.db`, because it is necessary before `user.db`
   can open. An incorrect password fails the GCM tag check.
 - **Subkeys.** `subkey(userId, purpose)` derives a separate 256-bit key
-  (HKDF-SHA256) for each purpose (`pool:general`, `pool:private`, `tombstone:general`, `tombstone:private`, `home`)
+  (HKDF-SHA256) for each purpose (`pool:general`, `pool:private`, `home`)
   from the data key of the user. Purposes never share a key.
 
 **"Save credentials".** `saveUserKey`, `forgetSavedKey`, `loadSavedKey`,
