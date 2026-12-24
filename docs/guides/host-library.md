@@ -13,6 +13,10 @@ Place existing files in the models folder, then select **Scan the folder**
 on the dashboard. **Scan** in Lyrica's **Models → Image models** rescans
 the hosts you manage. The host also scans on startup and after downloads.
 
+Make each file readable for all users, for example with `chmod -R a+rX` on
+the folder of the model. The model servers cannot read a file with mode
+0600, and the model does not load.
+
 - llama.cpp serves GGUF files.
 - vLLM serves a folder with a `config.json` and safetensors. The host lists
   a model whose configuration asks for remote code, but it never loads that
