@@ -2171,6 +2171,7 @@ No container mounts the Docker socket.
 | `fetch-data` | The download record and the download list of fetch. |
 | `serving` | What host-api asks of the model servers (the preset of llama.cpp, the wanted servers of vLLM, chat templates, the links of SeedVR2). It is read-only for them. |
 | `vllm-status` | The report of the vLLM supervisor of the servers that it runs and those that exited. It is read-only for host-api. |
+| `vllm-cache` | Compiled TorchInductor, Triton and FlashInfer GPU kernels for vLLM (`/root/.cache`). Keeps cold starts fast across restarts; holds no prompts or user data. |
 | `comfyui-status` (and `sdcpp-status`, `whisper-status` where those run) | The run that each gate started. It is read-only for host-api. |
 | `tailscale` (with Tailscale only) | The node state of the tailscale container. Thus the machine keeps its tailnet identity across restarts. |
 
@@ -2195,7 +2196,8 @@ The host keeps usage counts and pairing records. It keeps request content
 in memory. Encrypt swap to keep that content off unencrypted storage.
 
 - The model servers log nothing (the `none` driver of Docker) and write
-  only to `tmpfs`.
+  request data only to `tmpfs` (only compiled vLLM kernels in `vllm-cache`
+  and Maya shard packs in `maya-packs` use volumes).
 - No container leaves a core dump when it crashes (`ulimits: core: 0`). On
   a machine with `systemd-coredump` (the default of NixOS), a core dump
   would keep the memory of a crashed server on disk, prompts and images

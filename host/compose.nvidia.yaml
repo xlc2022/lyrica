@@ -55,8 +55,9 @@ services:
       - ${MODELS_DIR}:/models:ro
       - serving:/serving:ro
       - vllm-status:/status
+      - vllm-cache:/root/.cache
       - ./vllm:/lyrica:ro
-    tmpfs: [/tmp, /root/.cache]
+    tmpfs: [/tmp]
 
   # Ours, built from host/comfyui/Dockerfile: a ComfyUI per GPU in COMFY_GPU
   # (one, or a list such as 0,1), on ports 8188 up.

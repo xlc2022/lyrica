@@ -40,6 +40,8 @@ volumes:
   serving: {}
   # The vLLM supervisor's report of the servers it runs and those that exited; host-api reads it.
   vllm-status: {}
+  # Compiled TorchInductor/Triton/FlashInfer GPU kernels for vLLM; holds no prompts or user data.
+  vllm-cache: {}
   # gate.py names the ComfyUI it is running; host-api reads it.
   comfyui-status: {}
 
