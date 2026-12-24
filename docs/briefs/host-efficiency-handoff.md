@@ -52,8 +52,8 @@ Small, surgical fixes for concrete retention/hardening gaps found during the aud
   1. `llamacpp`, `vllm`, and `maya` omit `read_only: true`, `cap_drop: [ALL]`, and `security_opt: ["no-new-privileges:true"]` (unlike `comfyui`, `speech`, `speech-qwen`, `koharu`, `sdcpp`, `whispercpp`). Any stray write outside `/tmp` hits Docker's disk overlayfs.
   2. No `tmpfs` mount specifies a `size=` cap (Docker defaults to 50% of host RAM), allowing a runaway temp/upload/JIT cache write to OOM model weights or KV caches.
 - **Fix:**
-  1. Add `read_only: true`, `cap_drop: [ALL]`, and `security_opt: ["no-new-privileges:true"]` to `llamacpp`, `vllm`, and `maya` where compatible (keep existing writable tmpfs/volumes such as `/tmp`, `/root/.cache`, `maya-packs`, `vllm-status`, `maya-status`; verify no startup path writes to the rootfs).
-  2. Add sensible `size=` caps to every `tmpfs` mount (e.g., generous for `comfyui` `/tmp` due to `--max-upload-size 1024` and `vllm` `/root/.cache`, tighter for `llamacpp`, `whispercpp`, `sdcpp`, `speech`, `koharu`, `host-api`). Document any changed container constraints in `host/README.md`.
+  1. Add `read_only: true`, `cap_drop: [ALL]`, and `security_opt: ["no-new-privileges:true"]` to `llamacpp`, `vllm`, and `maya` where compatible (keep existing writable tmpfs/volumes such as `/tmp`, `vllm-cache:/root/.cache`, `maya-packs`, `vllm-status`, `maya-status`; verify no startup path writes to the rootfs).
+  2. Add sensible `size=` caps to every `tmpfs` mount (e.g., generous for `comfyui` `/tmp` due to `--max-upload-size 1024`, tighter for `llamacpp`, `vllm` `/tmp`, `whispercpp`, `sdcpp`, `speech`, `koharu`, `host-api`). Document any changed container constraints in `host/README.md`.
 
 ---
 
@@ -175,6 +175,15 @@ Targets the hot request path, GPU telemetry, VRAM/RAM planning bugs, backpressur
   6. In `sdcpp/gate.sh` and `whispercpp/gate.sh`: read `$STATE` with bash builtin `raw=$(<"$STATE")` and only fork `jq` when changed; add a bounded wait + `kill -9` fallback in `stop()`.
   7. In `speech/server.py` and `speech-qwen/server.py`: serialize/deduplicate concurrent `/load` calls for the same model name so two requests cannot both load into VRAM and leak the first `Model` (and daemon thread in `speech-qwen`).
 
+### 3.6 vLLM system-RAM KV-cache offloading
+- **Where:** `host/vllm/supervisor.py:83-125`, `host/src/backends.ts:494-513`, `host/src/placement.ts`, `host/README.md:2210`
+- **Problem:** llama.cpp already caches prompts in host RAM (`cache-ram`, up to `min(64 GiB, hostRAM / 8)`) and Maya streams GLM-5.3-Flash KV cache from RAM, but vLLM currently keeps its automatic prefix cache strictly in GPU VRAM—evicted blocks are dropped and re-prefilled on multi-thread switching.
+- **Fix:**
+  1. Verify the exact RAM KV-offloading flags supported by the pinned vLLM images (`vllm/vllm-openai:muse-glimmer-15` on CUDA and `rocm/vllm:...vllm-0.32.0` on ROCm; e.g., `--kv-offloading-backend native --kv-offloading-size <GiB>` or `--kv-transfer-config` with `OffloadingConnector`). Ensure it is strictly RAM-only (zero disk writes).
+  2. Enable it for vLLM chat models (not embedding or dictation models) with a bounded host-RAM budget (similar to llama.cpp's `cache-ram`, accounting for available RAM in `placement.ts`/`scheduler.ts` so multiple loaded models cannot OOM the host).
+  3. Update `host/README.md` ("What a request leaves behind") to state that vLLM's prefix cache lives in VRAM and host RAM until evicted or unloaded, matching llama.cpp's `cache-ram` retention boundary.
+- **Test:** Unit test in `host/test/supervisor.test.ts` verifying the generated vLLM argv includes the RAM-offload flags for chat models and omits them for embedding/dictation models.
+
 ---
 
 ## Batch 4: Media, Speech & Koharu Processing Hotspots
@@ -247,10 +256,11 @@ Each of these is localized to a single container service and can be landed toget
 
 ## Explicitly Out of Scope / Deferred Decisions
 
-- **No disk-backed prompt/KV caches or checkpoints:** Forbidden by the no-data-retained guarantee.
-- **vLLM `/root/.cache` (`compose.{nvidia,amd}.yaml`):** Currently `tmpfs`, causing 15–60 s cold TorchInductor/Triton/FlashInfer recompilation after container restarts. Compiled kernels contain no user/prompt data, so moving them to a named volume is privacy-safe, but requires an explicit operator/owner decision—do not change silently in these batches.
+- **No disk-backed prompt/KV caches or checkpoints:** Forbidden by the no-data-retained guarantee. (System-RAM-only prompt/KV caches—llama.cpp `cache-ram`, Maya live/streaming RAM state, and Batch 3.6's vLLM RAM KV offloading—are permitted; swap encryption is documented in `host/README.md`.)
 - **llama.cpp default `kvCacheType` (`f16`) and `ubatch-size` (`512`):** Quality/VRAM trade-offs; keep user-configurable rather than changing defaults.
 - **`vllm/Dockerfile.maya` runtime image slimming** (`COPY --from=build /src .`, `/tmp/packages.txt`): Low priority; handle separately if touching the Maya build.
+
+*(Note: Moving vLLM's `/root/.cache` from `tmpfs` to the `vllm-cache` volume was approved and implemented separately.)*
 
 ---
 
