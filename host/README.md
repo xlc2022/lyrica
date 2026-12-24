@@ -2202,9 +2202,12 @@ in memory. Encrypt swap to keep that content off unencrypted storage.
   request data only to `tmpfs` (only compiled vLLM kernels in `vllm-cache`
   and Maya shard packs in `maya-packs` use volumes).
 - Each model server runs with a read-only root file system and no
-  capabilities. Thus a write anywhere else fails. A model file that only its
-  owner can read does not load ("permission denied"): make it readable for
-  all users (`chmod a+r`).
+  capabilities. Thus a write anywhere else fails.
+- host-api and the model servers read only files that all users can read. A
+  model that you copied in by hand with closed permissions is not in the
+  list. If only a later part or the weights are closed, the model is in the
+  list but does not load. For both, open its folder to all users:
+  `chmod -R a+rX <folder>`.
 - Each `tmpfs` has a size limit: 8 GiB for the `/tmp` of ComfyUI and Maya, 2
   GiB for all others. A server that fills one gets a "no space" error and
   cannot take the memory of the models.
