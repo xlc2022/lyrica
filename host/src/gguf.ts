@@ -73,9 +73,9 @@ function value(r: Reader, type: number, keepArrays: number): GgufValue {
   }
 }
 
-/** The metadata of a GGUF file. Large arrays (the tokenizer's vocabulary) are left out. */
-export function readGguf(path: string): Record<string, GgufValue> {
-  return readHeader(path, false).meta;
+/** Stop after the requested keys when a caller only needs a few fields before the tokenizer. */
+export function readGguf(path: string, until?: readonly string[]): Record<string, GgufValue> {
+  return readHeader(path, false, until).meta;
 }
 
 /**
@@ -93,7 +93,7 @@ export function readGgufTensorBytes(path: string): Record<string, number> {
 
 const ORIG_SHAPE = "comfy.gguf.orig_shape.";
 
-function readHeader(path: string, tensors: boolean): { meta: Record<string, GgufValue>; shapes: Record<string, number[]>; bytes: Record<string, number> } {
+function readHeader(path: string, tensors: boolean, until?: readonly string[]): { meta: Record<string, GgufValue>; shapes: Record<string, number[]>; bytes: Record<string, number> } {
   const fd = openSync(path, "r");
   try {
     const r = new Reader(fd);
@@ -106,6 +106,7 @@ function readHeader(path: string, tensors: boolean): { meta: Record<string, Gguf
     for (let i = 0; i < count; i++) {
       const key = r.string();
       meta[key] = value(r, r.u32(), 64);
+      if (until?.every((k) => Object.hasOwn(meta, k))) break;
     }
     const shapes: Record<string, number[]> = {};
     const offsets: [string, number][] = [];
@@ -156,3 +157,17 @@ function u32(n: number) { const b = Buffer.alloc(4); b.writeUInt32LE(n); return 
 function i32(n: number) { const b = Buffer.alloc(4); b.writeInt32LE(n); return b; }
 function u64(n: number) { const b = Buffer.alloc(8); b.writeBigUInt64LE(BigInt(n)); return b; }
 function str(s: string) { const b = Buffer.from(s, "utf8"); return Buffer.concat([u64(b.length), b]); }
+
+/**
+ * A GGUF that only helps another model, never a model of its own: a vision
+ * projector (`mmproj` in its name), or a draft (`mtp-…` or `dflash-…`, or
+ * anything in an `MTP` or `DFlash` folder). `path` is relative, with `/`.
+ */
+export function isCompanion(path: string): boolean {
+  const parts = path.split("/");
+  const name = parts[parts.length - 1]!.toLowerCase();
+  return name === "glm-5.3-flash-vocab.gguf" || name.includes("mmproj") || DRAFT_FILE.test(name) || parts.slice(0, -1).some((p) => DRAFT_FOLDER.test(p));
+}
+
+export const DRAFT_FILE = /^(mtp|dflash)[-_.]/i;
+export const DRAFT_FOLDER = /^(mtp|dflash)$/i;

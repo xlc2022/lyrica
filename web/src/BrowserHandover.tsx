@@ -36,6 +36,8 @@ function Viewer({ path, site, viewer, left, cancel, close, error }: {
   const [ready, setReady] = useState(false);
   const [origin, setOrigin] = useState(site);
   const [post, setPost] = useState<BrowserFrame["post"]>();
+  const answerable = useRef<number | undefined>(undefined);
+  const [sending, setSending] = useState<boolean>();
   const [problem, setProblem] = useState("");
   const [zoom, setZoom] = useState(false);
   const [drag, setDrag] = useState(false);
@@ -55,6 +57,7 @@ function Viewer({ path, site, viewer, left, cancel, close, error }: {
       width: Math.max(320, box.clientWidth), height: Math.min(1200, Math.max(240, box.clientHeight)),
     } : undefined;
     const tick = async () => {
+      let answer: Extract<BrowserInput, { kind: "form" }> | undefined;
       try {
         if (document.hidden) { timer = window.setTimeout(tick, 500); return; }
         const events = queue.current.splice(0, 32);
@@ -62,6 +65,12 @@ function Viewer({ path, site, viewer, left, cancel, close, error }: {
         if (finish.current && !events.length) {
           await send({ action: "resume" });
           return;
+        }
+        // After dispatch a second press cannot retract the first, even before React repaints.
+        answer = events.find((e) => e.kind === "form");
+        if (answer) {
+          answerable.current = undefined;
+          setSending(answer.allow);
         }
         const frame = await send({ action: "view", events, size });
         size = undefined;
@@ -72,6 +81,9 @@ function Viewer({ path, site, viewer, left, cancel, close, error }: {
           previous = frame.origin;
         }
         setOrigin(frame.origin);
+        answerable.current = frame.post?.id;
+        setSending(undefined);
+        answer = undefined;
         setPost(frame.post);
         const waiting = frame.post;
         if (waiting) {
@@ -97,7 +109,10 @@ function Viewer({ path, site, viewer, left, cancel, close, error }: {
         setReady(!!frame.image);
         timer = window.setTimeout(tick, queue.current.length || finish.current ? 0 : 90);
       } catch (err) {
-        if (!signal.aborted) setProblem((err as Error).message);
+        if (!signal.aborted) {
+          setSending(undefined);
+          setProblem(answer ? "Couldn’t confirm the form decision. Reopen the browser to check the page." : (err as Error).message);
+        }
       }
     };
     timer = window.setTimeout(tick, 0);
@@ -106,7 +121,7 @@ function Viewer({ path, site, viewer, left, cancel, close, error }: {
 
   const enabled = ready && !ending && !problem;
   function send(e: BrowserInput) {
-    if (!enabled || (post && e.kind !== "form")) return;
+    if (!enabled || (e.kind === "form" ? e.id !== answerable.current : !!post)) return;
     if (e.kind === "text" && e.text.length > 4096) {
       setProblem("Too much text. Reopen the browser and paste a shorter selection.");
       return;
@@ -190,9 +205,10 @@ function Viewer({ path, site, viewer, left, cancel, close, error }: {
         <ErrorText error={problem || error} />
       </div>
       {post ? <div className="browser-controls">
-        <b>Send this form to {post.origin} ({post.method})?</b>
-        <button type="button" onClick={() => send({ kind: "form", id: post.id, allow: false })}>Don’t send</button>
-        <button type="button" className="primary" onClick={() => send({ kind: "form", id: post.id, allow: true })}>Send form</button>
+        <b role="status">{sending === undefined ? `Send this form to ${post.origin} (${post.method})?`
+          : sending ? `Sending form to ${post.origin}…` : "Cancelling submission…"}</b>
+        <button type="button" disabled={!enabled || sending !== undefined} onClick={() => send({ kind: "form", id: post.id, allow: false })}>Don’t send</button>
+        <button type="button" className="primary" disabled={!enabled || sending !== undefined} onClick={() => send({ kind: "form", id: post.id, allow: true })}>Send form</button>
       </div> : <div className="browser-controls">
         <button type="button" disabled={!enabled} onClick={() => setZoom(!zoom)}>{zoom ? "Fit" : "Zoom"}</button>
         <button type="button" disabled={!enabled} aria-pressed={drag} onClick={() => setDrag(!drag)}>Drag</button>

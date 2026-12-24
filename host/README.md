@@ -599,9 +599,11 @@ download uses a pinned revision. The Qwen3.5, Qwen3.8 27B and Qwen4
 thinking and one for thinking off. Mistral 5 Flash runs with that of
 Mistral's card, and the Muse starters with that of Meta's cards.
 
-If a vision projector download stops after the weights arrive, select
-the starter again and use the folder that holds the weights. The host
-skips completed downloads. Each variant tracks its own weights.
+If a projector or draft download stops, select the starter again and
+use the folder that holds the weights. The host downloads the missing
+files for that variant. Choosing another projector in **Serving** leaves
+the starter’s file list unchanged. A vLLM assistant can live on a separate
+drive. Keep all files of the assistant together.
 
 | Starter | What it is |
 |---|---|
@@ -1669,8 +1671,10 @@ to block the client. It will need a new code to reconnect.
 
 **GGUF files** are served by llama.cpp.
 
-- A file whose name starts with `mmproj`, adjacent to a GGUF file, is its
-  vision projector.
+- A starter names its projector and draft. For manual imports, keep the
+  `mmproj` projector near the GGUF and preserve the published draft name.
+  For example, `dflash-Model-Q8_0.gguf` goes with `Model-Q8_0.gguf`.
+  An unrelated DFlash file in the same folder stays unused.
 - Split files count as one model.
 - A GGUF LoRA adapter (`general.type` `adapter`) is never a model. A chat
   model of its architecture can load it (`loras` in its settings,

@@ -1,4 +1,5 @@
 import type { ExtensionAPI, ExtensionFactory } from "@earendil-works/pi-coding-agent";
+import { companionKind, ggufCompanions, GGUF_SHARD as SHARD } from "@lyrica/core";
 import { Type } from "typebox";
 import { StringEnum } from "./string-enum.ts";
 
@@ -31,30 +32,10 @@ export interface DownloadsHost {
   start(hostId: string, source: Hub, repo: string, files: string[]): Promise<void>;
 }
 
-/** A vision projector or an MTP or DFlash draft: a file that goes with a model, as the host tells them. */
-export function companionKind(path: string): "vision" | "mtp" | "dflash" | undefined {
-  const parts = path.split("/");
-  const name = parts[parts.length - 1]!.toLowerCase();
-  if (name.includes("mmproj")) return "vision";
-  for (const kind of ["mtp", "dflash"] as const) {
-    if (new RegExp(`^${kind}[-_.]`).test(name) || parts.slice(0, -1).some((p) => p.toLowerCase() === kind)) return kind;
-  }
-  return undefined;
-}
-
-const SHARD = /-\d{5}-of-\d{5}\.gguf$/i;
-const stem = (p: string) => (p.split("/").pop() ?? p).toLowerCase().replace(SHARD, "").replace(/\.gguf$/, "").replace(/^(mtp|dflash)[-_.]/, "");
-function shared(a: string, b: string): number {
-  let head = 0, tail = 0;
-  while (head < a.length && a[head] === b[head]) head++;
-  while (tail < a.length - head && a[a.length - 1 - tail] === b[b.length - 1 - tail]) tail++;
-  return head + tail;
-}
-
 /**
  * The files to download for what the agent named: a split GGUF's every shard, and,
  * with a model GGUF, its vision projector (the INT4 one for INT4 weights, else
- * F16 or BF16 first) and the MTP or DFlash draft closest to its name, as the Download text model page ticks them.
+ * F16 or BF16 first) and its matching DFlash or nearest MTP file, as the Download text model page ticks them.
  * Files already on the host are left out.
  */
 export function filesFor(listing: HubListing, named: string[], companions = true): string[] {
@@ -65,15 +46,11 @@ export function filesFor(listing: HubListing, named: string[], companions = true
     const prefix = SHARD.test(name) ? name.replace(SHARD, "") : null;
     for (const f of usable) if (f.path === name || (prefix && f.path.replace(SHARD, "") === prefix && SHARD.test(f.path))) out.add(f.path);
   }
-  const models = [...out].filter((p) => p.toLowerCase().endsWith(".gguf") && !companionKind(p));
-  if (companions && models.length) {
-    // The best is picked first and left out if it is there, so another isn't fetched beside it.
-    const vision = allowed.filter((f) => companionKind(f.path) === "vision");
-    const projector = (models.some((m) => /int4/i.test(m)) ? vision.find((f) => /int4/i.test(f.path)) : undefined) ?? vision.find((f) => /bf16|f16/i.test(f.path)) ?? vision[0];
-    if (projector && !projector.present) out.add(projector.path);
-    for (const m of models) {
-      const draft = allowed.filter((f) => /^(mtp|dflash)$/.test(companionKind(f.path) ?? "")).sort((a, b) => shared(stem(b.path), stem(m)) - shared(stem(a.path), stem(m)))[0];
-      if (draft && !draft.present) out.add(draft.path);
+  if (companions) {
+    // One selection per model, including when its weights span several shards.
+    const models = new Set([...out].filter((p) => p.toLowerCase().endsWith(".gguf") && !companionKind(p)).map((p) => p.replace(SHARD, "")));
+    for (const model of models) {
+      for (const file of ggufCompanions(allowed, (f) => f.path, model)) if (!file.present) out.add(file.path);
     }
   }
   return [...out];

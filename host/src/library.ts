@@ -6,7 +6,8 @@
 import { closeSync, existsSync, lstatSync, openSync, readFileSync, readSync, readdirSync, statSync } from "node:fs";
 import { basename, dirname, join, relative } from "node:path";
 import { mayaParts, type MayaParts } from "./maya.ts";
-import { readGguf, readGgufTensorBytes, type GgufValue } from "./gguf.ts";
+import { starterByModel, starterDraftName } from "./text-starters.ts";
+import { DRAFT_FILE, DRAFT_FOLDER, isCompanion, readGguf, readGgufTensorBytes, type GgufValue } from "./gguf.ts";
 import { isKoharuFolder, koharuModel } from "./koharu.ts";
 
 export interface Identity {
@@ -88,6 +89,8 @@ export interface TextModel {
   mtp?: string | null;
   /** The draft is a DFlash one: the most tokens it drafts at once, its block less the token it starts from. */
   draftTokens?: number;
+  /** Bytes left to download for a partially installed vLLM assistant. */
+  missingDraftBytes?: number;
   /** vLLM: the sliding-window cache a DFlash draft adds while it's used, as `kvWindows`. */
   draftWindow?: { elements: number; window: number };
   /** The GGUF carries its own MTP layers, so llama.cpp can draft with no second file. */
@@ -172,20 +175,6 @@ const CONFIG_SAMPLING: Record<FileSampling, string> = { temperature: "temperatur
 
 const SHARD = /-(\d{5})-of-(\d{5})\.gguf$/;
 
-/**
- * A GGUF that only helps another model, never a model of its own: a vision
- * projector (`mmproj` in its name), or a draft (`mtp-…` or `dflash-…`, or
- * anything in an `MTP` or `DFlash` folder). `path` is relative, with `/`.
- */
-export function isCompanion(path: string): boolean {
-  const parts = path.split("/");
-  const name = parts[parts.length - 1]!.toLowerCase();
-  return name === "glm-5.3-flash-vocab.gguf" || name.includes("mmproj") || DRAFT_FILE.test(name) || parts.slice(0, -1).some((p) => DRAFT_FOLDER.test(p));
-}
-
-const DRAFT_FILE = /^(mtp|dflash)[-_.]/i;
-const DRAFT_FOLDER = /^(mtp|dflash)$/i;
-
 const ggufs = (dir: string): string[] => {
   try {
     return readdirSync(dir).filter((e) => e.toLowerCase().endsWith(".gguf")).sort();
@@ -194,30 +183,37 @@ const ggufs = (dir: string): string[] => {
   }
 };
 
-/**
- * A model's companions, found beside it or, for a model in a quant's folder,
- * in its repository's folder one or two levels up: the vision projector
- * (Meta's INT4 one for its INT4 weights, else F16 or BF16 first), and the MTP
- * or DFlash draft whose name is closest to the model's.
- */
-function companions(root: string, path: string): { mmproj: string | null; mtp: string | null } {
+/** Prefer pinned files. A nearby DFlash file alone says nothing about its target. */
+function companions(root: string, path: string, tokens: (file: string) => number | undefined, resolve: (id: string) => string) {
   const stem = basename(path).toLowerCase().replace(SHARD, "").replace(/\.gguf$/, "");
   const rel = (p: string) => relative(root, p).split("\\").join("/");
-  let mmproj: string | null = null, mtp: string | null = null;
+  const starter = starterByModel(rel(path));
+  const projector = starter?.projector?.path;
+  const draft = starter?.draft?.path;
+  // A manual import can keep the publisher's file names without Lyrica's repository path.
+  const importedDraft = starterDraftName(basename(path));
+  let mmproj = projector && existsSync(resolve(projector)) ? projector : null;
+  let mtp = draft && tokens(resolve(draft)) !== undefined ? draft : null;
   for (let dir = dirname(path), up = 0; up <= 2 && !relative(root, dir).startsWith(".."); dir = dirname(dir), up++) {
+    if ((projector || mmproj) && (draft || mtp)) break;
     const here = ggufs(dir);
-    const proj = here.filter((e) => e.toLowerCase().includes("mmproj"));
-    const best = (/int4/.test(stem) ? proj.find((e) => /int4/i.test(e)) : undefined) ?? proj.find((e) => /bf16|f16/i.test(e)) ?? proj[0];
-    if (!mmproj && best) mmproj = rel(join(dir, best));
-    const drafts = [...here.filter((e) => DRAFT_FILE.test(e)).map((e) => join(dir, e)),
-      ...readdirSafe(dir).filter((e) => DRAFT_FOLDER.test(e)).flatMap((d) => ggufs(join(dir, d)).map((e) => join(dir, d, e)))]
-      // One llama.cpp can't draft with (its header isn't a `dflash` one) would fail the model's load.
-      .filter((p) => !/dflash/i.test(relative(dir, p)) || ggufDraftTokens(p) !== undefined);
-    if (!mtp && drafts.length) {
-      const score = (p: string) => common(basename(p).toLowerCase().replace(DRAFT_FILE, "").replace(/\.gguf$/, ""), stem);
-      mtp = rel(drafts.sort((a, b) => score(b) - score(a))[0]!);
+    if (!projector && !mmproj) {
+      const proj = here.filter((e) => e.toLowerCase().includes("mmproj"));
+      const best = (/int4/.test(stem) ? proj.find((e) => /int4/i.test(e)) : undefined) ?? proj.find((e) => /bf16|f16/i.test(e)) ?? proj[0];
+      if (best) mmproj = rel(join(dir, best));
     }
-    if (dir === root) break;
+    if (!draft && !mtp) {
+      const name = (p: string) => basename(p).toLowerCase().replace(DRAFT_FILE, "").replace(/\.gguf$/, "");
+      const drafts = [...here.filter((e) => DRAFT_FILE.test(e)).map((e) => join(dir, e)),
+        ...readdirSafe(dir).filter((e) => DRAFT_FOLDER.test(e)).flatMap((d) => ggufs(join(dir, d)).map((e) => join(dir, d, e)))]
+        .filter((p) => !/dflash/i.test(relative(dir, p))
+          || ((name(p) === stem || basename(p) === importedDraft) && tokens(p) !== undefined));
+      const best = drafts.sort((a, b) => common(name(b), stem) - common(name(a), stem))[0];
+      if (best) mtp = rel(best);
+    }
+    // A hub repository ends at the owner/repo boundary.
+    const parts = rel(dir).split("/");
+    if (dir === root || (parts.length === 4 && parts[0] === "lyrica" && (parts[1] === "huggingface" || parts[1] === "modelscope"))) break;
   }
   return { mmproj, mtp };
 }
@@ -332,7 +328,7 @@ export interface Adapter {
   alpha: number | null;
 }
 
-function ggufModel(root: string, path: string, siblings: string[], adapters?: Adapter[], resolve?: (id: string) => string): TextModel | null {
+function ggufModel(root: string, path: string, siblings: string[], tokens: (file: string) => number | undefined, resolve: (id: string) => string, adapters?: Adapter[]): TextModel | null {
   const meta = readGguf(path);
   if (meta["general.type"] === "adapter") {
     const architecture = str(meta["general.architecture"]);
@@ -370,8 +366,8 @@ function ggufModel(root: string, path: string, siblings: string[], adapters?: Ad
     }
   }
   const layers = Number(meta[`${arch}.block_count`]);
-  const { mmproj, mtp } = plain ? { mmproj: null, mtp: null } : companions(root, path);
-  const draftTokens = mtp ? ggufDraftTokens(join(root, mtp)) : undefined;
+  const { mmproj, mtp } = plain ? { mmproj: null, mtp: null } : companions(root, path, tokens, resolve);
+  const draftTokens = mtp ? tokens(resolve(mtp)) : undefined;
   const window = plain ? undefined : ggufWindow(meta, arch);
   // Maya's Mistral 5 Nano files keep Mistral's own name for the MTP block's layers.
   const builtInMtp = Number(meta[`${arch}.nextn_predict_layers`] ?? meta[`${arch}.params.mtp.n_layers`] ?? 0) > 0;
@@ -419,8 +415,8 @@ function ggufModel(root: string, path: string, siblings: string[], adapters?: Ad
     mmproj,
     mtp,
     ...(builtInMtp ? { builtInMtp } : {}),
-    ...(mmproj ? { mmprojSize: statSync(join(root, mmproj)).size } : {}),
-    ...(mtp ? { mtpSize: statSync(join(root, mtp)).size } : {}),
+    ...(mmproj ? { mmprojSize: statSync(resolve(mmproj)).size } : {}),
+    ...(mtp ? { mtpSize: statSync(resolve(mtp)).size } : {}),
     ...(draftTokens ? { draftTokens } : {}),
     ...(window ? { kvWindows: [window] } : {}),
     ...(recommended ? { sampling: recommended } : {}),
@@ -460,7 +456,7 @@ function expertsOf(shards: string[], layers: number): { expertLayers?: number[];
 function ggufDraftTokens(path: string): number | undefined {
   let meta: Record<string, GgufValue>;
   try {
-    meta = readGguf(path);
+    meta = readGguf(path, ["general.architecture", "dflash.block_size"]);
   } catch {
     return undefined;
   }
@@ -543,7 +539,7 @@ function readJson(path: string): any {
   }
 }
 
-function vllmModel(root: string, dir: string, files: string[]): TextModel | null {
+function vllmModel(root: string, dir: string, files: string[], drafts: DraftFolder[]): TextModel | null {
   const config = readJson(join(dir, "config.json"));
   if (!config || !Array.isArray(config.architectures)) return null;
   let weights = files.filter((f) => f.endsWith(".safetensors"));
@@ -555,12 +551,19 @@ function vllmModel(root: string, dir: string, files: string[]): TextModel | null
     if (!weights.length || weights.some((f) => !files.includes(f))) return null;
   }
   const size = weights.reduce((n, f) => n + statSync(join(dir, f)).size, 0);
+  // Apply the same shard check to assistants as to the models they draft for.
+  if (config.architectures.some((a: unknown) => DFLASH.test(String(a)))) {
+    const block = config.dflash_config?.block_size;
+    if (Number.isInteger(block) && block >= 2) {
+      drafts.push({ id: relative(root, dir).split("\\").join("/"), for: basename(dir).toLowerCase().replace(/-assistant$/, ""),
+        size, tokens: block - 1, config });
+    }
+    return null;
+  }
   const tokenizer = readJson(join(dir, "tokenizer_config.json"));
   const template = files.includes("chat_template.jinja") ? readFileSync(join(dir, "chat_template.jinja"), "utf8") : typeof tokenizer?.chat_template === "string" ? tokenizer.chat_template : null;
   const embedding = files.includes("modules.json");
   if (config.architectures.some((a: unknown) => TRANSCRIBE.includes(a as string))) return transcribeModel(root, dir, config, size);
-  // A DFlash draft only helps another model (pairDrafts).
-  if (config.architectures.some((a: unknown) => DFLASH.test(String(a)))) return null;
   const text = config.text_config ?? config;
   const sliding = String(text.model_type).startsWith("muse_glimmer") ? layersOf(text, "sliding_attention") : 0;
   const kv = (layers: number) => kvElements(layers, text.hidden_size, text.num_attention_heads, text.num_key_value_heads ?? text.num_attention_heads, text.head_dim);
@@ -593,31 +596,28 @@ const DFLASH = /^DFlash\d*DraftModel$/;
 const layersOf = (text: any, type: string): number => (Array.isArray(text.layer_types) ? text.layer_types.filter((t: unknown) => t === type).length : 0);
 
 /** A DFlash draft folder for a vLLM model, as Meta publishes one: `<model>-assistant`. */
-interface DraftFolder { id: string; for: string; size: number; tokens: number; config: any }
-function draftFolder(root: string, dir: string, files: string[]): DraftFolder | null {
-  const config = readJson(join(dir, "config.json"));
-  const block = config?.dflash_config?.block_size;
-  if (!Array.isArray(config?.architectures) || !config.architectures.some((a: unknown) => DFLASH.test(String(a))) || !Number.isInteger(block) || block < 2) return null;
-  const weights = files.filter((f) => f.endsWith(".safetensors"));
-  return {
-    id: relative(root, dir).split("\\").join("/"), for: basename(dir).toLowerCase().replace(/-assistant$/, ""),
-    size: weights.reduce((n, f) => n + statSync(join(dir, f)).size, 0), tokens: block - 1, config,
-  };
-}
-
+export interface DraftFolder { id: string; for: string; size: number; tokens: number; config: any }
 /**
  * Gives each vLLM model its DFlash draft: the one whose name, less
  * `-assistant`, starts the model's own (the longest, so an NVFP4 model gets
  * the NVFP4 draft, and a fine-tune its base's).
  */
-function pairDrafts(root: string, models: TextModel[], drafts: DraftFolder[]): void {
-  if (!drafts.length) return;
+export function pairDrafts(models: TextModel[], drafts: DraftFolder[], resolve: (id: string) => string): void {
   for (const m of models) {
     if (m.server !== "vllm" || m.kind !== "chat") continue;
     const name = basename(m.id).toLowerCase();
-    const target = readJson(join(root, m.id, "config.json"));
+    const pinned = starterByModel(m.id)?.draft;
+    if (pinned?.files) {
+      const files = new Set(readdirSafe(resolve(pinned.path)));
+      const missing = pinned.files.reduce((n, f) => n + (files.has(f.path) ? 0 : f.size), 0);
+      if (missing) { m.missingDraftBytes = missing; continue; }
+    }
+    if (!drafts.length) continue;
+    const target = readJson(join(resolve(m.id), "config.json"));
     const text = target?.text_config ?? target;
-    const d = drafts.filter((x) => (name === x.for || name.startsWith(`${x.for}-`)) && x.config.hidden_size === text?.hidden_size).sort((a, b) => b.for.length - a.for.length)[0];
+    const d = drafts.filter((x) => x.config.hidden_size === text?.hidden_size
+      && (pinned ? x.id === pinned.path : name === x.for || name.startsWith(`${x.for}-`)))
+      .sort((a, b) => b.for.length - a.for.length)[0];
     if (!d) continue;
     const c = d.config;
     // vLLM pads the draft's few layers to the model's own groups, one of its full-attention layers (kv_cache_planning.py).
@@ -808,9 +808,14 @@ function qwenTtsModel(root: string, dir: string, entries: string[]): TextModel |
  * Every text and speech model under `root`. Unreadable files are skipped.
  * `adapters`, when given, gets the LoRA adapters found on the way.
  */
-export function scanTextModels(root: string, adapters?: Adapter[], resolve?: (id: string) => string): TextModel[] {
+export function scanTextModels(root: string, adapters?: Adapter[], resolve = (id: string) => join(root, id), sharedDrafts?: DraftFolder[]): TextModel[] {
   const found: TextModel[] = [];
-  const drafts: DraftFolder[] = [];
+  const drafts = sharedDrafts ?? [];
+  const blocks = new Map<string, number | undefined>();
+  const tokens = (file: string) => {
+    if (!blocks.has(file)) blocks.set(file, ggufDraftTokens(file));
+    return blocks.get(file);
+  };
   const walk = (dir: string, depth: number) => {
     if (depth > 12) return;
     let entries: string[];
@@ -830,12 +835,8 @@ export function scanTextModels(root: string, adapters?: Adapter[], resolve?: (id
     }
     if (entries.includes("config.json") && !entries.includes("model_index.json") && entries.some((e) => e.endsWith(".safetensors"))) {
       // A Qwen3-TTS folder is a voice model or nothing (one still downloading), never a vLLM model.
-      const model = readJson(join(dir, "config.json"))?.model_type === "qwen3_tts" ? qwenTtsModel(root, dir, entries) : vllmModel(root, dir, entries);
+      const model = readJson(join(dir, "config.json"))?.model_type === "qwen3_tts" ? qwenTtsModel(root, dir, entries) : vllmModel(root, dir, entries, drafts);
       if (model) found.push(model);
-      else {
-        const draft = draftFolder(root, dir, entries);
-        if (draft) drafts.push(draft);
-      }
       return;
     }
     for (const e of entries.sort()) {
@@ -858,7 +859,7 @@ export function scanTextModels(root: string, adapters?: Adapter[], resolve?: (id
           if (present < total) continue;
         }
         try {
-          const model = ggufModel(root, path, entries, adapters, resolve);
+          const model = ggufModel(root, path, entries, tokens, resolve, adapters);
           if (model) found.push(model);
         } catch {}
       } else if (st.isFile() && WHISPER_FILE.test(e)) {
@@ -870,7 +871,7 @@ export function scanTextModels(root: string, adapters?: Adapter[], resolve?: (id
     }
   };
   walk(root, 0);
-  pairDrafts(root, found, drafts);
+  if (!sharedDrafts) pairDrafts(found, drafts, resolve);
   const koharu = koharuModel(root);
   if (koharu) found.push(koharu);
   return found;

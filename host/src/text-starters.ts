@@ -2,9 +2,10 @@
 // revision into the models folder. Each is a file in host/starters/text/ (host/README.md, "Starters"); the
 // dashboard and Lyrica's Download text model page both read this list (host/API.md, "Text starters"). Image
 // starters are recipes (recipes.ts).
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { HostError } from "./http.ts";
-import { isCompanion, type Engine, type StarterSampling, type TextModel } from "./library.ts";
+import type { Engine, StarterSampling, TextModel } from "./library.ts";
+import { isCompanion } from "./gguf.ts";
 import { COMPANIONS } from "./maya.ts";
 import { loadTextStarterFiles, STARTERS_DIR, type TextStarterFile } from "./starters.ts";
 
@@ -33,10 +34,9 @@ export interface TextStarter {
   files: string[];
   /** Files from its companions (Maya's, or a vLLM model's draft), each from its own pinned repository. */
   companions: { repo: string; revision: string; files: string[] }[];
-  /** Bytes still needed if llama.cpp has the weights alone. */
-  projectorSize?: number;
-  /** Bytes of its DFlash draft, where it is a file or a repository of its own: still needed if the weights are here alone. */
-  draftSize?: number;
+  /** Exact companion paths in the models folder, independent of serving overrides. */
+  projector?: { path: string; size: number };
+  draft?: { path: string; size: number; files?: { path: string; size: number }[] };
   /** Bytes to download, its companions' included. */
   size: number;
   /** GPU memory it wants loaded, in bytes. */
@@ -47,10 +47,17 @@ export interface TextStarter {
 
 const GiB = 2 ** 30;
 
-function draftOf(s: TextStarterFile): { draftSize?: number } {
-  const own = s.files.filter((f) => /(^|\/)dflash[-_.]/i.test(f.path));
-  const files = own.length ? own : s.companions.flatMap((c) => c.files).filter((f) => f.use === "draft");
-  return files.length ? { draftSize: files.reduce((n, f) => n + f.size, 0) } : {};
+function pinnedCompanions(s: TextStarterFile) {
+  if (s.engine) return {};
+  const prefix = `lyrica/huggingface/${s.repo}/`;
+  const projector = s.files.find((f) => f.path.includes("mmproj"));
+  const file = s.files.find((f) => /(^|\/)dflash[-_.]/i.test(f.path));
+  const assistant = s.companions.find((c) => c.files.some((f) => f.use === "draft"));
+  return {
+    ...(projector ? { projector: { path: prefix + projector.path, size: projector.size } } : {}),
+    ...(file ? { draft: { path: prefix + file.path, size: file.size } }
+      : assistant ? { draft: { path: `lyrica/huggingface/${assistant.repo}`, files: assistant.files, size: assistant.files.reduce((n, f) => n + f.size, 0) } } : {}),
+  };
 }
 
 export function textStarters(dir: string, order?: string): TextStarter[] {
@@ -62,8 +69,7 @@ export function textStarters(dir: string, order?: string): TextStarter[] {
     model: `lyrica/huggingface/${s.repo}${s.server === "llamacpp" || s.server === "whispercpp" ? `/${s.files[0]!.path}` : ""}`,
     repo: s.repo, revision: s.revision, files: s.files.map((f) => f.path),
     companions: s.companions.map((c) => ({ repo: c.repo, revision: c.revision, files: c.files.map((f) => f.path) })),
-    ...(s.server === "llamacpp" && !s.engine ? { projectorSize: s.files.find((f) => f.path.includes("mmproj"))?.size } : {}),
-    ...(s.engine ? {} : draftOf(s)),
+    ...pinnedCompanions(s),
     size: [...s.files, ...s.companions.flatMap((c) => c.files)].reduce((n, f) => n + f.size, 0),
     needs: Math.round(s.needsGiB * GiB),
     ...(s.sampling ? { sampling: s.sampling } : {}),
@@ -72,11 +78,17 @@ export function textStarters(dir: string, order?: string): TextStarter[] {
 
 export const TEXT_STARTERS: TextStarter[] = textStarters(join(STARTERS_DIR, "text"), join(STARTERS_DIR, "text-order.json"));
 
-const SAMPLING = new Map(TEXT_STARTERS.flatMap((s) => (s.sampling ? [[s.model, s.sampling] as const] : [])));
+const BY_MODEL = new Map(TEXT_STARTERS.map((s) => [s.model, s]));
+export const starterByModel = (id: string) => BY_MODEL.get(id);
+
+// Some fine-tunes use their base model's draft under its original name.
+const DRAFT_NAMES = new Map(TEXT_STARTERS.flatMap((s) =>
+  s.server === "llamacpp" && s.draft ? [[basename(s.model), basename(s.draft.path)] as const] : []));
+export const starterDraftName = (file: string) => DRAFT_NAMES.get(file);
 
 /** The model with its starter's sampling, where it is a starter's download and the starter names it: over what its file says. */
 export function withStarterSampling(m: TextModel): TextModel {
-  const s = SAMPLING.get(m.id);
+  const s = starterByModel(m.id)?.sampling;
   if (!s) return m;
   const { thinkingOff: _, ...sampling } = s;
   return { ...m, sampling, starterSampling: s };
@@ -119,7 +131,7 @@ export interface ListedStarter {
  * llama.cpp splits a model over every GPU that allows it and can keep the rest in the System RAM allowance;
  * the other servers use one GPU.
  */
-export function listStarters(host: StarterHost, models: Pick<TextModel, "id" | "mmproj" | "mtp" | "mayaParts">[], inFlight: Pick<Set<string>, "has">): ListedStarter[] {
+export function listStarters(host: StarterHost, models: Pick<TextModel, "id" | "mmproj" | "mtp" | "missingDraftBytes" | "mayaParts">[], inFlight: Pick<Set<string>, "has">, projectors?: ReadonlySet<string>): ListedStarter[] {
   const rooms = (server: StarterServer) => host.gpus
     .filter((g) => !g.settings.excluded && g.settings.servers.includes(server === "whispercpp" ? "speech" : server))
     .map((g) => g.vram.total - g.settings.keepFree);
@@ -134,7 +146,10 @@ export function listStarters(host: StarterHost, models: Pick<TextModel, "id" | "
     const prefix = `lyrica/huggingface/${s.repo}/`;
     const model = models.find((m) => m.id === s.model);
     // Bytes of what goes with the weights and isn't here: its projector, its draft.
-    const missing = model ? (model.mmproj ? 0 : s.projectorSize ?? 0) + (model.mtp ? 0 : s.draftSize ?? 0) : 0;
+    const projector = s.projector;
+    const hasProjector = !projector || (projectors?.has(projector.path) ?? model?.mmproj === projector.path);
+    const missing = (model && !hasProjector ? projector.size : 0)
+      + (model && s.draft && model.mtp !== s.draft.path ? model.missingDraftBytes ?? s.draft.size : 0);
     const complete = model && !missing && (!s.engine || !model.mayaParts || Object.values(model.mayaParts).every(Boolean));
     // A shared projector, draft or direction alone doesn't mean another variant's weights are coming.
     const pending = s.files.some((f) => inFlight.has(prefix + f) && (model || !isCompanion(f)))
@@ -154,9 +169,9 @@ export function listStarters(host: StarterHost, models: Pick<TextModel, "id" | "
 
 /** The servers find companions beside the weights, or in the same models folder. Keep shared and partial downloads together. */
 export function starterFolder(s: TextStarter, existing: string | undefined, selected: unknown, destination: (path: string) => string | undefined) {
-  if (!s.engine && !s.projectorSize && !s.companions.length) return selected;
-  // A vLLM model's draft is in a repository of its own; one of Maya's from another repository is found in any folder.
-  const files = [s, ...s.companions.filter((c) => c.repo === s.repo || s.server === "vllm")].flatMap((c) => c.files.map((f) => `lyrica/huggingface/${c.repo}/${f}`));
+  if (!s.engine && !s.projector && !s.draft && !s.companions.length) return selected;
+  // An assistant from a separate repository can live on another drive.
+  const files = [s, ...s.companions.filter((c) => c.repo === s.repo)].flatMap((c) => c.files.map((f) => `lyrica/huggingface/${c.repo}/${f}`));
   existing ??= files.map((f) => destination(f)).find(Boolean);
   if (existing === undefined) return selected;
   if (selected !== undefined && selected !== existing) throw new HostError(409, "folder", `Choose ${existing} to install the remaining files beside ${s.name}.`);

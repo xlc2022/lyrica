@@ -1617,7 +1617,9 @@ local/cloud chip and preset, then each model host's state as a dot and word.
   queued input before returning the tab. The caller sees the site origin
   above the page and confirms document submissions in the drawer. The
   answer goes with the next request, and only to the form it was pressed
-  for; until it goes, a second press replaces the first.
+  for. Until it goes, a second press replaces the first. While the answer
+  is in transit, both buttons are disabled and the drawer shows the
+  decision. If the connection fails, reopen the browser to check the page.
 - Permission requests appear inline with Allow and Deny and the time left.
   Answers use the existing permission route with `{ allow }`, including for subagents.
   The `models` tool's proposal is worded as its question ("Serve

@@ -1,3 +1,4 @@
+export { companionKind, ggufCompanions, GGUF_SHARD } from "./companions.ts";
 import { PLAN_IMAGE, PLAN_IMAGE_MODEL, type ImageInput, type ImageRequest, type GeneratedImage, type Sampling, type AppliedLora } from "./images.ts";
 export { CLOUD_IMAGE_PROVIDERS, COLOR_MATCH, ImagesCut, JOB_SETTINGS, MAX_IMAGE_COUNT, MAX_SEED, MAX_UPSCALE_SEED, PLAN_IMAGE_MODEL, ratioSize, type JobSettings, type ImageRequest, type GeneratedImage, type ImageInput, type Sampling, type AppliedLora } from "./images.ts";
 import type { GeneratedVideo, VideoRequest, VideoUpscaleRequest } from "./videos.ts";

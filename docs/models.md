@@ -1873,9 +1873,10 @@ The code is in extension/src/downloads-tool.ts.
   projector or an MTP or DFlash file.
 - `download_model { host?, source?, repo, files, companions? }` starts
   downloads after the permission card asks, in each mode of the thread.
-- Named files get each shard of a split GGUF. With a GGUF model, they also
-  get its projector and its nearest MTP or DFlash file, as the Download text model
-  page selects them.
+- Each selected GGUF gets all its shards, its projector and its matching
+  DFlash or nearest MTP file. The tool and Download text model use the
+  same selection rules. A batch can include different projectors for
+  INT4 and Q8. Each shared file downloads once.
 - With no host named and more than one host, the tool answers with a
   request for the agent to say which host to use.
 - `lyricad` registers the two only when `downloadHosts` lists a host that
