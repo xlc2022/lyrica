@@ -27,8 +27,13 @@ def _span(low, high, size, least):
 def _grow(mask, pixels):
     """`mask` with its edge moved out by `pixels`, as ComfyUI's GrowMask does with tapered corners."""
     for _ in range(pixels):
-        wide = torch.nn.functional.pad(mask, (1, 1, 1, 1))
-        mask = torch.stack((mask, wide[:, :-2, 1:-1], wide[:, 2:, 1:-1], wide[:, 1:-1, :-2], wide[:, 1:-1, 2:])).amax(0)
+        wide = mask.clone()
+        for to, beside in (
+            (wide[:, 1:], mask[:, :-1]), (wide[:, :-1], mask[:, 1:]),
+            (wide[:, :, 1:], mask[:, :, :-1]), (wide[:, :, :-1], mask[:, :, 1:]),
+        ):
+            torch.maximum(to, beside, out=to)
+        mask = wide
     return mask
 
 

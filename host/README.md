@@ -1578,7 +1578,8 @@ with its role; the optional Manga OCR AR reader's are in
 - host-api places it on one GPU that permits **images** and has compute
   capability 7.5 or newer (approximately 2.5 GB). A CMP 100-210 can run
   images through sd.cpp but never Koharu.
-- It exits when it is unloaded or moved (Docker starts it again).
+- It exits when it is unloaded or moved (Docker starts it again), unless
+  no model was loaded in it yet.
 - On an NVIDIA host with no such card, `install.sh` reports the skip, adds
   `compose.nokoharu.yaml`, and continues with the installation. It neither
   pulls nor starts Koharu. host-api lists neither the model nor its

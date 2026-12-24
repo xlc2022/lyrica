@@ -96,7 +96,7 @@ class Stretch:
     """
     Time-stretches streamed audio by `speed` without changing its pitch
     (WSOLA: overlapping windows, each moved up to TOL samples to line up with
-    the last). Holds one piece's audio, which is short.
+    the last). Holds only the audio that a later window still needs.
     """
 
     N = 960  # 40 ms windows
@@ -107,29 +107,34 @@ class Stretch:
         self.hs = self.N // 2
         self.ha = self.hs * speed
         self.win = np.hanning(self.N + 1)[:-1].astype(np.float32)
-        self.src = np.zeros(0, dtype=np.float32)
-        self.out = np.zeros(self.N, dtype=np.float32)
+        # Positions count from the start of the whole input and output.
+        self.src = np.zeros(0, dtype=np.float32)  # the input from `src_at`
+        self.src_at = 0
+        self.out = np.zeros(0, dtype=np.float32)  # the output from `sent`, what isn't given yet
+        self.sent = 0
         self.k = 0  # the next window
         self.prev = 0  # where the last window was taken from
-        self.sent = 0  # output samples already given
+
+    def _read(self, start, end):
+        return self.src[max(0, start - self.src_at):max(0, end - self.src_at)]
 
     def _window(self, k):
         ideal = int(round(k * self.ha))
         if k == 0:
             at = 0
         else:
-            target = self.src[self.prev + self.hs:self.prev + self.hs + self.N]
+            target = self._read(self.prev + self.hs, self.prev + self.hs + self.N)
             lo, hi = max(0, ideal - self.TOL), ideal + self.TOL
-            region = self.src[lo:hi + self.N]
+            region = self._read(lo, hi + self.N)
             if len(target) == self.N and len(region) >= self.N:
                 scores = np.correlate(region, target, mode="valid")
                 at = lo + int(np.argmax(scores))
             else:
                 at = ideal
-        frame = self.src[at:at + self.N]
+        frame = self._read(at, at + self.N)
         if len(frame) < self.N:
             frame = np.pad(frame, (0, self.N - len(frame)))
-        start = k * self.hs
+        start = k * self.hs - self.sent
         if len(self.out) < start + self.N:
             self.out = np.pad(self.out, (0, start + self.N - len(self.out)))
         self.out[start:start + self.N] += frame * self.win
@@ -139,23 +144,29 @@ class Stretch:
         if self.speed == 1:
             return x
         self.src = np.concatenate([self.src, x])
-        while int(round(self.k * self.ha)) + self.TOL + 2 * self.N <= len(self.src):
+        while int(round(self.k * self.ha)) + self.TOL + 2 * self.N <= self.src_at + len(self.src):
             self._window(self.k)
             self.k += 1
+        # The next window lines up with the last one's second half, and is taken from around its own place.
+        needed = min(self.prev + self.hs, int(round(self.k * self.ha)) - self.TOL)
+        if self.k and needed > self.src_at:
+            self.src = self.src[needed - self.src_at:]
+            self.src_at = needed
         return self._take(self.k * self.hs)
 
     def finish(self):
         if self.speed == 1:
             return np.zeros(0, dtype=np.float32)
-        while int(round(self.k * self.ha)) < len(self.src):
+        end = self.src_at + len(self.src)
+        while int(round(self.k * self.ha)) < end:
             self._window(self.k)
             self.k += 1
-        return self._take(int(round(len(self.src) / self.speed)))
+        return self._take(int(round(end / self.speed)))
 
     def _take(self, upto):
-        upto = min(upto, len(self.out))
-        chunk = self.out[self.sent:upto]
-        self.sent = max(self.sent, upto)
+        chunk = self.out[:max(0, upto - self.sent)]
+        self.out = self.out[len(chunk):]
+        self.sent += len(chunk)
         return chunk
 
 

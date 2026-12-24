@@ -454,9 +454,12 @@ async fn drop_scans(State(app): State<Arc<App>>, Json(request): Json<DropRequest
 
 /// Lets go of the GPU: the process exits once it has answered, which frees
 /// every byte libtorch and CUDA held, and Docker starts a fresh one. Scans
-/// go with it.
+/// go with it. A process that was never put on a device holds neither, so it
+/// stays.
 async fn unload() -> StatusCode {
-    exit_soon();
+    if koharu_runtime::chosen().is_some() {
+        exit_soon();
+    }
     StatusCode::NO_CONTENT
 }
 
@@ -835,13 +838,13 @@ fn free_space(pixels: &image::RgbImage, own: koharu_scene::Bounds, room: koharu_
     let ground_pixels = if dark.len() >= light.len() { dark } else { light };
     let ground: [f64; 3] = [0, 1, 2].map(|channel| {
         let mut values: Vec<f64> = ground_pixels.iter().map(|color| color[channel]).collect();
-        values.sort_by(f64::total_cmp);
-        values[values.len() / 2]
+        let middle = values.len() / 2;
+        *values.select_nth_unstable_by(middle, f64::total_cmp).1
     });
     let off = |color: [f64; 3]| (0..3).map(|channel| (color[channel] - ground[channel]).abs()).fold(0.0, f64::max);
     let mut spread: Vec<f64> = ground_pixels.iter().map(|&color| off(color)).collect();
-    spread.sort_by(f64::total_cmp);
-    let tolerance = (2.0 * spread[spread.len() * 9 / 10]).max(FREE_TOLERANCE);
+    let most = spread.len() * 9 / 10;
+    let tolerance = (2.0 * *spread.select_nth_unstable_by(most, f64::total_cmp).1).max(FREE_TOLERANCE);
     let (mut x0, mut y0, mut x1, mut y1) = (room.x, room.y, room.x + room.width, room.y + room.height);
     let free = |strip: &mut dyn Iterator<Item = (f64, f64)>| {
         let (mut all, mut ground) = (0usize, 0usize);
