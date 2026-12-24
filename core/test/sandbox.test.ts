@@ -808,11 +808,12 @@ describe.skipIf(!sandboxRunnable || !nixTools)("the sandbox with the NixOS tools
   // A program built for an ordinary distribution with its C++ runtime, as tools
   // ship them (7-Zip's 7zz in an npm or NuGet package): built here with the
   // host's own compiler, where the host has one and the usual loader.
-  const gxx = existsSync("/usr/bin/g++") && existsSync("/lib64/ld-linux-x86-64.so.2");
+  const loader = process.arch === "arm64" ? "/lib/ld-linux-aarch64.so.1" : "/lib64/ld-linux-x86-64.so.2";
+  const gxx = existsSync("/usr/bin/g++") && existsSync(loader);
   it.skipIf(!gxx)("runs an unpatched program through the usual ELF loader, with the common libraries", async () => {
     writeFileSync(p("fhs.cc"), '#include <iostream>\n#include <string>\nint main() { std::cout << std::string("ran") << std::endl; }\n');
     execFileSync("/usr/bin/g++", ["-o", p("work", "fhs-run"), p("fhs.cc")]);
-    expect(readFileSync(p("work", "fhs-run")).includes("/lib64/ld-linux-x86-64.so.2")).toBe(true);
+    expect(readFileSync(p("work", "fhs-run")).includes(loader)).toBe(true);
     expect(await sh("/workspace/fhs-run")).toMatchObject({ code: 0, out: "ran\n" });
   });
 

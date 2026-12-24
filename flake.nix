@@ -43,6 +43,21 @@
         sandbox-tools = pkgs.callPackage ./nix/sandbox-env.nix { packages = import ./nix/sandbox-tools.nix pkgs; };
         sandbox-closure = pkgs.callPackage ./nix/sandbox-closure.nix { rootPaths = [ sandbox-tools pkgs.nodejs_24 pkgs.cacert ]; };
       };
+      # A NixOS server with the module on, for the checks.
+      serverSystem = system: (nixpkgs.lib.nixosSystem {
+        inherit system;
+        modules = [
+          self.nixosModules.default
+          {
+            services.lyrica.enable = true;
+            services.lyrica.mcpNixos = true;
+            services.lyrica.localClient.enable = true;
+            boot.loader.grub.enable = false;
+            fileSystems."/" = { device = "/dev/null"; fsType = "ext4"; };
+            system.stateVersion = "26.05";
+          }
+        ];
+      }).config.system.build.toplevel;
     in {
       packages.aarch64-linux = packagesFor nixpkgs.legacyPackages.aarch64-linux;
       packages.${system} = packagesFor pkgs // {
@@ -76,6 +91,10 @@
         imports = [ ./nix/mcp-nixos-module.nix mcpNixosDefault ];
       };
 
+      checks.aarch64-linux = {
+        package = self.packages.aarch64-linux.lyrica;
+        system = serverSystem "aarch64-linux";
+      };
       checks.${system} = let
         modelHostSystem = name: settings: pkgs.writeText name (builtins.unsafeDiscardStringContext
           (nixpkgs.lib.nixosSystem {
@@ -101,20 +120,11 @@
         gpu-unlock-module = self.packages.${system}.gpu-unlock-module;
         cmp-unlock = self.packages.${system}.cmp-unlock;
         # A whole NixOS system with the module on: it evaluates and builds.
-        system = (nixpkgs.lib.nixosSystem {
-          inherit system;
-          modules = [
-            self.nixosModules.default
-            {
-              services.lyrica.enable = true;
-              services.lyrica.mcpNixos = true;
-              services.lyrica.localClient.enable = true;
-              boot.loader.grub.enable = false;
-              fileSystems."/" = { device = "/dev/null"; fsType = "ext4"; };
-              system.stateVersion = "26.05";
-            }
-          ];
-        }).config.system.build.toplevel;
+        system = serverSystem system;
+        # The same system on ARM. Only evaluated, since CI builds on x86-64;
+        # `nix flake check` on an ARM machine builds it (docs/daemon.md, "On NixOS").
+        system-aarch64 = pkgs.writeText "lyrica-system-aarch64"
+          (builtins.unsafeDiscardStringContext (serverSystem "aarch64-linux").drvPath);
         # A machine with both modules, the NVIDIA driver, gpu-unlock and
         # cmp100-unlock: it evaluates, with the host's updater (the default)
         # and without it. Only evaluated, so CI never builds the unfree driver.
