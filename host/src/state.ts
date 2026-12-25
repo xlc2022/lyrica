@@ -56,6 +56,8 @@ export interface HostState {
   pins: string[];
   /** API access, while it is on; its model is kept loaded too. */
   apiAccess: ApiAccessState | null;
+  /** The first-run Engines page was answered, when install.sh left the choice to it. */
+  enginesAsked?: boolean;
   /** Bytes of system RAM llama.cpp models may keep there when they don't fit the GPUs; 0 is off. */
   systemRam: number;
   /** "<model ID>@<placement>" → bytes measured on each GPU on its first load there. */

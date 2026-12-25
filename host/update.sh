@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
-# lyrica-host-update [--request | --tag update/<name> [--commit <sha>] | --commit <sha> | --models DIR]
+# lyrica-host-update [--request | --tag update/<name> [--commit <sha>] | --commit <sha> | --models DIR | --engines LIST]
 # Updates this model host to a Lyrica release or the latest merge (a
-# commit on main with no tag), or moves it to another
-# models folder, run as root by lyrica-host-update.service when host-api
-# writes a request (Lyrica's Models page: Update, or the host's models
-# folder), or by hand. install.sh installs it as
+# commit on main with no tag), moves it to another
+# models folder, or changes its engines, run as root by
+# lyrica-host-update.service when host-api writes a request (Lyrica's Models
+# page or the host's dashboard), or by hand. install.sh installs it as
 # /usr/local/sbin/lyrica-host-update; an update never replaces it, so a broken
 # release can't break what takes it back. In order: fetch main and the update
 # tags; refuse a tag that isn't annotated, a tag that doesn't point at the
@@ -18,9 +18,19 @@
 # run at a time. A new models folder is the running commit installed again
 # the same way, with --models: root checks the folder first (a folder that
 # exists, outside the system's and the host's own files), and goes back to
-# the old folder if the host doesn't come up on it.
+# the old folder if the host doesn't come up on it. New engines are the
+# running commit installed again with --engines: their images are downloaded or
+# built first, in a tree beside the running one, while the host keeps serving
+# (install.sh --prepare, which checks the disk), so the pause is short. A
+# request names engines only by their IDs, checked against the release's
+# engines.conf. ENGINE_REQUESTS=1 here tells install.sh that this updater
+# takes them.
 # Logs commits, tags and step names; never prompts or model output. See host/README.md, "Updates".
 set -euo pipefail
+# shellcheck disable=SC2034 # install.sh looks for this line
+ENGINE_REQUESTS=1
+# The engines asked for, by ID with commas between; empty is llama.cpp alone, "-" is no such request.
+ENGINES=-
 
 ME=$(basename "$0")
 say() { printf '%s: %s\n' "$ME" "$*" >&2; }
@@ -54,15 +64,22 @@ write_json() { # file, then jq arguments producing the new content from the old 
   mv -f "$tmp" "$file"
 }
 STATE_FILE=$UPDATE/status/state.json
-set_state() { # state, then optional: tag error (and the models folder asked for, from $MODELS)
-  write_json "$STATE_FILE" --arg s "$1" --arg t "${2:-}" --arg e "${3:-}" --arg m "${MODELS:-}" --arg at "$(now)" \
-    '(. // {}) | .state = $s | .since = $at | del(.tag, .error, .models)
+set_state() { # state, then optional: tag error (and the models folder or engines asked for, from $MODELS and $ENGINES)
+  write_json "$STATE_FILE" --arg s "$1" --arg t "${2:-}" --arg e "${3:-}" --arg m "${MODELS:-}" --arg g "$ENGINES" --arg at "$(now)" \
+    '(. // {}) | .state = $s | .since = $at | del(.tag, .error, .models, .engines)
      | if $t != "" then .tag = $t else . end | if $e != "" then .error = $e else . end
-     | if $m != "" then .models = $m else . end'
+     | if $m != "" then .models = $m else . end | if $g != "-" then .engines = ($g | split(",")) else . end'
+}
+# What this run changes, for the journal.
+what() {
+  if [ -n "${MODELS:-}" ]; then echo "models folder update $MODELS"
+  elif [ "$ENGINES" != - ]; then echo "engines update (${ENGINES:-none})"
+  else echo "update ${TAG:-}"
+  fi
 }
 fail() { # step: the update stops here, and the running commit is untouched
   set_state failed "$TAG" "$1"
-  die "${MODELS:+models folder }update ${TAG:-${MODELS:-}} failed: $1"
+  die "$(what) failed: $1"
 }
 
 # A run that stops partway (stopped, killed, a crash) says so: host-api
@@ -85,11 +102,14 @@ settle() { # as resume
   resume "${1:-0}"
   rm -f "$RUNNING"
   s=$(jq -r '.state // empty' "$STATE_FILE" 2>/dev/null || true)
-  case "$s" in fetching|draining|building|rolling-back) ;; *) return 0 ;; esac
+  case "$s" in fetching|downloading|draining|building|rolling-back) ;; *) return 0 ;; esac
   # A dead run's: what it was asked for, from the file.
-  [ -n "${TAG:-}${MODELS:-}" ] || { TAG=$(jq -r '.tag // empty' "$STATE_FILE"); MODELS=$(jq -r '.models // empty' "$STATE_FILE"); }
+  if [ -z "${TAG:-}${MODELS:-}" ] && [ "$ENGINES" = - ]; then
+    TAG=$(jq -r '.tag // empty' "$STATE_FILE") MODELS=$(jq -r '.models // empty' "$STATE_FILE")
+    ENGINES=$(jq -r 'if .engines then .engines | join(",") else "-" end' "$STATE_FILE")
+  fi
   set_state failed "${TAG:-}" stopped
-  say "${MODELS:+models folder }update ${TAG:-${MODELS:-}} stopped at $s"
+  say "$(what) stopped at $s"
 }
 trap settle EXIT
 trap 'exit 1' TERM INT HUP
@@ -101,6 +121,8 @@ host_state() { api GET /host/v1/status | jq -r '.state // empty' 2>/dev/null || 
 host_commit() { api GET /host/v1/status | jq -r '.commit // empty' 2>/dev/null || true; }
 # The models folder and the extra folders (name=path joined by ":") host-api reports, as "folder|extras".
 host_models() { api GET /host/v1/status | jq -r '"\(.modelsFolder.path // "")|\([.modelsFolders[1:][]? | "\(.name)=\(.path)"] | join(":"))"' 2>/dev/null || true; }
+# The engines host-api runs with, sorted and joined by ",".
+host_engines() { api GET /host/v1/status | jq -r '.installed // [] | sort | join(",")' 2>/dev/null || true; }
 rgit() { git --git-dir="$REPO" "$@"; }
 
 settle "$PROBATION_SECONDS"
@@ -170,8 +192,8 @@ delete_request() {
   if [ -z "$err" ]; then say "deleted a model file"; else say "refused a delete: $err"; fi
 }
 
-TAG= WANT= MODELS= EXTRA=-
-usage() { die "usage: $ME --request | --tag update/<name> [--commit <sha>] | --commit <sha> | --models DIR"; }
+TAG= WANT= MODELS= EXTRA=- ENGINES=-
+usage() { die "usage: $ME --request | --tag update/<name> [--commit <sha>] | --commit <sha> | --models DIR | --engines LIST"; }
 case "${1:-}" in
   --request)
     delete_request
@@ -184,6 +206,8 @@ case "${1:-}" in
     MODELS=$(jq -r '.models // empty' "$f" 2>/dev/null || true)
     # The extra models folders, name=path joined by ":"; "-" (or none) keeps them.
     EXTRA=$(jq -r 'if has("extra") then .extra else "-" end' "$f" 2>/dev/null || echo -)
+    # The engines besides llama.cpp, by ID with commas between; "-" is not such a request.
+    ENGINES=$(jq -r 'if has("engines") then .engines else "-" end' "$f" 2>/dev/null || echo -)
     rm -f -- "$f" ;;
   --tag|--commit)
     while [ $# -gt 0 ]; do
@@ -195,10 +219,14 @@ case "${1:-}" in
       shift 2 || usage
     done ;;
   --models) MODELS=${2:-} ;;
+  --engines) [ $# -eq 2 ] || usage; ENGINES=$2 ;;
   *) usage ;;
 esac
 if [ -n "$MODELS" ]; then
-  [ -z "$TAG$WANT" ] || { MODELS=; fail "not one request"; }
+  [ -z "$TAG$WANT" ] && [ "$ENGINES" = - ] || { MODELS= ENGINES=-; fail "not one request"; }
+elif [ "$ENGINES" != - ]; then
+  [ -z "$TAG$WANT" ] || { ENGINES=-; fail "not one request"; }
+  [ -z "$ENGINES" ] || [[ ${#ENGINES} -le 400 && $ENGINES =~ ^[a-z0-9-]+(,[a-z0-9-]+)*$ ]] || { ENGINES=-; fail "not an engine"; }
 else
   [ -z "$TAG" ] || [[ $TAG =~ ^update/[A-Za-z0-9._-]{1,64}$ ]] || fail "not an update tag"
   [ -z "$WANT" ] || [[ $WANT =~ ^[0-9a-f]{40}$ ]] || fail "not a commit"
@@ -215,6 +243,7 @@ HOST_DIR=$(cat "$UPDATE/current" 2>/dev/null || true)
 OLD=$(sed -n 's/^HOST_COMMIT=\([0-9a-f]\{40\}\)$/\1/p' "$HOST_DIR/.env" | tail -n 1)
 OLD_MODELS=$(sed -n 's/^MODELS_DIR=//p' "$HOST_DIR/.env" | tail -n 1)
 OLD_EXTRA=$(sed -n 's/^MODELS_EXTRA=//p' "$HOST_DIR/.env" | tail -n 1)
+OLD_ENGINES=$(sed -n 's/^ENGINES=//p' "$HOST_DIR/.env" | tail -n 1)
 # The tree this run replaces, kept for going back one release.
 OLD_TREE=$(dirname "$HOST_DIR")
 
@@ -289,7 +318,19 @@ if [ -n "$MODELS" ]; then
   [ -n "$OLD" ] && [ -n "$OLD_MODELS" ] || fail "no installed host (run install.sh)"
 fi
 
-# --- Fetch, and check the tag (or, for a models folder, have the running commit) ---
+# --- Engines: names from the running release's own list, or ones the host was already asked for ---
+if [ "$ENGINES" != - ]; then
+  # On NixOS, services.lyrica-host.engines sets them: install.sh reads them from there.
+  [ ! -f "${LYRICA_HOST_NIX_ENGINES:-/etc/lyrica-host-engines}" ] || fail "set by the host's NixOS configuration"
+  IFS=, read -r -a entries <<<"$ENGINES"
+  for entry in "${entries[@]}"; do
+    [ "$entry" != llamacpp ] && { grep -q "^$entry|" "$HOST_DIR/engines.conf" || [[ ,$OLD_ENGINES, == *,"$entry",* ]]; } || fail "not an engine"
+  done
+  if [ "$(tr , '\n' <<<"$ENGINES" | sort)" = "$(tr , '\n' <<<"$OLD_ENGINES" | sort)" ]; then set_state idle; say "the engines are already ${ENGINES:-llamacpp alone}"; exit 0; fi
+  [ -n "$OLD" ] || fail "no installed host (run install.sh)"
+fi
+
+# --- Fetch, and check the tag (or, for a models folder or engines, have the running commit) ---
 : >"$RUNNING"
 set_state fetching "$TAG"
 [ -d "$REPO" ] || fail "no deploy repository (run install.sh)"
@@ -298,12 +339,13 @@ fetch() {
   GIT_TERMINAL_PROMPT=0 GIT_ASKPASS=/bin/false GIT_SSH_COMMAND="ssh -i $KEY -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile=$KNOWN" \
     rgit fetch --quiet --prune --force origin '+refs/heads/main:refs/heads/main' '+refs/tags/update/*:refs/tags/update/*'
 }
-if [ -n "$MODELS" ]; then
+if [ -n "$MODELS" ] || [ "$ENGINES" != - ]; then
   # Root installs only trees from its own repository, so it needs the running commit there.
   rgit cat-file -e "$OLD^{commit}" 2>/dev/null || fetch || fail "fetch"
   rgit cat-file -e "$OLD^{commit}" 2>/dev/null || fail "not on main"
   COMMIT=$OLD
-  say "moving the models folder from $OLD_MODELS to $MODELS"
+  if [ -n "$MODELS" ]; then say "moving the models folder from $OLD_MODELS to $MODELS"
+  else say "changing the engines from ${OLD_ENGINES:-llamacpp alone} to ${ENGINES:-llamacpp alone}"; fi
 else
   fetch || fail "fetch"
   if [ -z "$LATEST" ]; then
@@ -321,6 +363,39 @@ else
   say "updating to ${COMMIT:0:12} ($TAG) from ${OLD:0:12}"
 fi
 
+# --- Trees ---
+unpack() { # commit, folder
+  rgit archive "$1" | tar -x -C "$2" || return 1
+  chmod -R go-w "$2"; chmod 0755 "$2"
+}
+# Settings are plain files root reads, never runs: .env (install.sh writes it
+# afresh from the values it knows) and Tailscale's joined mark.
+carry() { # from, to
+  local f
+  [ "$1" -ef "$2" ] && return 0
+  for f in .env .tailscale-joined; do
+    if [ -f "$1/$f" ] && [ ! -L "$1/$f" ]; then install -m 0600 "$1/$f" "$2/$f"; fi
+  done
+}
+# install.sh in a tree, as the updater runs it: no questions, and this updater left alone.
+run_install() { # its host folder, commit, version, then install.sh's options
+  ( cd "$1" && LYRICA_HOST_UPDATING=1 LYRICA_HOST_COMMIT=$2 LYRICA_HOST_VERSION=$3 "${LYRICA_HOST_INSTALL:-./install.sh}" --yes "${@:4}" </dev/null )
+}
+
+# --- New engines' images, while the host keeps serving ---
+# In a tree of its own: the running tree's settings stay as they are until the switch.
+adds_engine() { local e; for e in "${entries[@]}"; do [[ ,$OLD_ENGINES, == *,"$e",* ]] || return 0; done; return 1; }
+if [ "$ENGINES" != - ] && adds_engine; then
+  set_state downloading
+  mkdir -p "$RELEASES"; chmod 0755 "$RELEASES"
+  tmp=$(mktemp -d "$RELEASES/.new.XXXXXX")
+  code=0
+  unpack "$OLD" "$tmp" && carry "$HOST_DIR" "$tmp/host" && run_install "$tmp/host" "$OLD" engines --engines "$ENGINES" --prepare || code=$?
+  rm -rf -- "$tmp"
+  [ "$code" != 3 ] || fail "not enough disk"
+  [ "$code" = 0 ] || fail "download"
+fi
+
 # --- Pause: running jobs finish first ---
 set_state draining "$TAG"
 WAS_PAUSED=; [ "$(host_state)" = paused ] && WAS_PAUSED=1
@@ -334,35 +409,36 @@ if [ -z "$WAS_PAUSED" ]; then
   done
 fi
 
-# --- Trees, install, probation ---
+# --- Install, probation ---
 tree() { # commit: its root-owned tree's host folder, unpacked from the updater's repository
   local dir=$RELEASES/$1 tmp
   if [ ! -d "$dir" ]; then
     mkdir -p "$RELEASES"; chmod 0755 "$RELEASES"
     tmp=$(mktemp -d "$RELEASES/.new.XXXXXX")
-    rgit archive "$1" | tar -x -C "$tmp" || { rm -rf "$tmp"; return 1; }
-    chmod -R go-w "$tmp"; chmod 0755 "$tmp"
+    unpack "$1" "$tmp" || { rm -rf "$tmp"; return 1; }
     mv "$tmp" "$dir"
   fi
   printf '%s/host\n' "$dir"
 }
-# Settings are plain files root reads, never runs: .env (install.sh writes it
-# afresh from the values it knows) and Tailscale's joined mark.
-carry() { # from, to
-  local f
-  [ "$1" -ef "$2" ] && return 0
-  for f in .env .tailscale-joined; do
-    if [ -f "$1/$f" ] && [ ! -L "$1/$f" ]; then install -m 0600 "$1/$f" "$2/$f"; fi
-  done
+# True once host-api answers with what was installed: the commit, and the models folders or the engines asked for.
+answers() { # its host folder, commit, then the models folder and extra folders, if they were asked for
+  [ "$(host_commit)" = "$2" ] || return 1
+  [ -z "${3:-}" ] || [ "$(host_models)" = "$3|${4:-}" ] || return 1
+  [ "$ENGINES" = - ] || [ "$(host_engines)" = "$(sed -n 's/^COMPOSE_PROFILES=//p' "$1/.env" | tail -n 1 | tr , '\n' | cat - <(echo llamacpp) | sed '/^$/d' | LC_ALL=C sort | paste -sd, -)" ]
 }
-switch() { # commit, version, then optional models folder and extra folders: install it from its tree; true once host-api answers with it
-  local dir waited=0 version=$2
+switch() { # commit, version, then optional models folder and extra folders, or --engines and a list: install it from its tree; true once host-api answers with it
+  local dir waited=0 version=$2 options=()
   dir=$(tree "$1") || return 1
   carry "$HOST_DIR" "$dir"
-  # A models folder alone keeps the version the running install recorded.
+  # A models folder or engines alone keep the version the running install recorded.
   [ -n "${3:-}" ] && version=$(sed -n 's/^HOST_VERSION=//p' "$dir/.env" | tail -n 1)
-  ( cd "$dir" && LYRICA_HOST_UPDATING=1 LYRICA_HOST_COMMIT=$1 LYRICA_HOST_VERSION=${version:-$2} "${LYRICA_HOST_INSTALL:-./install.sh}" --yes ${3:+--models "$3" --models-extra "${4:-}"} </dev/null ) || return 1
-  until [ "$(host_commit)" = "$1" ] && { [ -z "${3:-}" ] || [ "$(host_models)" = "$3|${4:-}" ]; }; do
+  case "${3:-}" in
+    '') ;;
+    --engines) options=(--engines "$4"); set -- "$1" "$2" ;;
+    *) options=(--models "$3" --models-extra "${4:-}") ;;
+  esac
+  run_install "$dir" "$1" "${version:-$2}" "${options[@]}" || return 1
+  until answers "$dir" "$1" "${3:-}" "${4:-}"; do
     [ "$waited" -lt "$PROBATION_SECONDS" ] || return 1
     sleep "$POLL"; waited=$((waited + POLL))
   done
@@ -381,17 +457,18 @@ prune() { # keeps the running tree and the one it replaced (a rollback's); drops
 }
 
 set_state building "$TAG"
-# What ran, for the record: a tag, or a models folder.
+# What ran, for the record: a tag, a models folder or engines.
 last() { # ok
-  jq -n --arg t "$TAG" --arg c "$COMMIT" --arg m "$MODELS" --arg at "$(now)" --argjson ok "$1" \
-    '{commit: $c, at: $at, ok: $ok} + (if $m != "" then {models: $m} else {tag: $t} end)'
+  jq -n --arg t "$TAG" --arg c "$COMMIT" --arg m "$MODELS" --arg g "$ENGINES" --arg at "$(now)" --argjson ok "$1" \
+    '{commit: $c, at: $at, ok: $ok} + (if $m != "" then {models: $m} elif $g != "-" then {engines: ($g | split(","))} else {tag: $t} end)'
 }
-if switch "$COMMIT" "${VERSION:-$TAG}" "$MODELS" "$EXTRA"; then
+if [ "$ENGINES" != - ]; then target=(engines --engines "$ENGINES"); else target=("${VERSION:-$TAG}" "$MODELS" "$EXTRA"); fi
+if switch "$COMMIT" "${target[@]}"; then
   resume
   prune
   write_json "$STATE_FILE" --arg s idle --arg at "$(now)" --argjson l "$(last true)" \
-    '(. // {}) | .state = $s | .since = $at | del(.tag, .error, .models) | .last = $l'
-  if [ -n "$MODELS" ]; then say "the models folder is $MODELS"; else say "running ${COMMIT:0:12} ($TAG)"; fi
+    '(. // {}) | .state = $s | .since = $at | del(.tag, .error, .models, .engines) | .last = $l'
+  if [ -n "$MODELS" ]; then say "the models folder is $MODELS"; elif [ "$ENGINES" != - ]; then say "the engines are ${ENGINES:-llamacpp alone}"; else say "running ${COMMIT:0:12} ($TAG)"; fi
   exit 0
 fi
 
@@ -399,6 +476,13 @@ if [ -n "$MODELS" ]; then
   say "the host didn't come up on $MODELS; going back to $OLD_MODELS"
   set_state rolling-back "$TAG"
   switch "$OLD" "${OLD:0:12}" "$OLD_MODELS" "$OLD_EXTRA" || say "it didn't come up on $OLD_MODELS either: run install.sh in $HOST_DIR by hand"
+elif [ "$ENGINES" != - ]; then
+  say "the host didn't come up with the engines ${ENGINES:-llamacpp alone}; going back to ${OLD_ENGINES:-llamacpp alone}"
+  ASKED=$ENGINES
+  set_state rolling-back
+  ENGINES=$OLD_ENGINES
+  switch "$OLD" engines --engines "$OLD_ENGINES" || say "it didn't come up with ${OLD_ENGINES:-llamacpp alone} either: run install.sh in $HOST_DIR by hand"
+  ENGINES=$ASKED
 else
   say "${COMMIT:0:12} didn't come up; going back to ${OLD:0:12}"
   set_state rolling-back "$TAG"
@@ -409,7 +493,7 @@ else
   fi
 fi
 resume
-write_json "$STATE_FILE" --arg at "$(now)" --arg t "$TAG" --arg m "$MODELS" --argjson l "$(last false)" \
-  '(. // {}) | .state = "failed" | .since = $at | del(.tag, .models) | .error = "probation" | .last = $l
-   | if $m != "" then .models = $m else .tag = $t end'
-die "${MODELS:+models folder }update ${TAG:-$MODELS} failed: probation; went back"
+write_json "$STATE_FILE" --arg at "$(now)" --arg t "$TAG" --arg m "$MODELS" --arg g "$ENGINES" --argjson l "$(last false)" \
+  '(. // {}) | .state = "failed" | .since = $at | del(.tag, .models, .engines) | .error = "probation" | .last = $l
+   | if $m != "" then .models = $m elif $g != "-" then .engines = ($g | split(",")) else .tag = $t end'
+die "$(what) failed: probation; went back"

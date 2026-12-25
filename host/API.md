@@ -281,6 +281,17 @@ Used by Lyrica Local.
   whisper.cpp's, and a request to it gets `503 model_unavailable`,
   "vLLM isn't installed on this host. Run host/install.sh there to add it."; starters for it aren't listed.
   Older hosts don't send it.
+- `engineChoice`: the engines this machine offers (host/README.md,
+  "Engines"), `{ asked, locked?, free, engines }`. Each engine is `{ id,
+  name, runs, download, disk, installed, always?, reason?, models }`:
+  `download` and `disk` in GiB (null when nobody has measured them),
+  `reason` why this machine can't run it, to follow its name ("needs an
+  NVIDIA GPU"), `always` on llama.cpp, and `models` the ones here that need
+  it, `{ id, name? }`. `asked` is false while `install.sh` left the first
+  choice to the dashboard or Lyrica. `locked` says why the engines can't be
+  changed from here (set by NixOS, no updater, or one from before engine
+  requests). `free` is the bytes free on Docker's drive. Absent from hosts
+  before 2026-12-25. `POST /host/v1/engines` changes them.
 - `pciId`: the GPU's PCI vendor and device ID (`vendor:device`, lower-case
   hex), so a card that names itself as another model still shows what it
   is. Absent when the driver doesn't say.
@@ -889,7 +900,7 @@ Only the repository's name and revision leave the host.
   install from before updates), with the reason;
   `409 updating` while one runs. `update` is `{ available, reason?, state,
   since?, tag?, error?, last? }`: `state` is `idle`, `requested`, `fetching`,
-  `draining`, `building`, `rolling-back` or `failed`; `error` names the
+  `downloading` (new engines' images, while the host serves), `draining`, `building`, `rolling-back` or `failed`; `error` names the
   failed step (`fetch`, `pause`, `drain`, `probation`, `stopped` when the
   run was stopped partway, or a refusal such as `not on main`); `last` is the last update, `{ tag, commit, at, ok }`. While it
   updates the host pauses, restarts and, unless it was paused before,
@@ -915,6 +926,19 @@ Only the repository's name and revision leave the host.
   `pause`, `drain`, `fetch` (the running commit wasn't in the updater's repository
   and couldn't be fetched) or `probation` (it went back to the old folder).
   `last` is then `{ models, commit, at, ok }`.
+- `POST /host/v1/engines` with `{ "engines": ["comfyui", "kokoro"] }` (a
+  paired Lyrica, or the dashboard; never an API access key): asks the updater
+  for this whole list of engines besides llama.cpp, by ID, and answers `202`
+  with `{ "update": … }`. The list as it is answers `200`, changes nothing and
+  sets `engineChoice.asked`. An engine chosen before that can't run here now
+  stays chosen. `400` for a bad list or an engine this host doesn't offer;
+  `409 unavailable` for one this machine can't run, or while `locked`; `409
+  no_space` when Docker's drive has no room; `409 updating` while the updater
+  runs. While it runs, `update.engines` is the list asked for. A refusal or
+  failure leaves `state` `failed` with `engines` and `error`: `not an engine`,
+  `set by the host's NixOS configuration`, `not enough disk`, `download` (the
+  images; nothing changed), `pause`, `drain`, `fetch` or `probation` (it went
+  back to the engines before). `last` is then `{ engines, commit, at, ok }`.
 - After an unload, a server's process can take seconds to let go of its
   memory, and ComfyUI frees a model in steps, only once it has moved every
   model to system RAM. Until a GPU's use has fallen and then stopped

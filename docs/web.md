@@ -693,7 +693,8 @@ or `…/panel/t/<pool>/<project-thread>/threads`. A project's threads list is
   **Not installed** stands in for the button. Closing the drawer cancels
   the sign-in) and **Add model host** (the one primary; a page
   at `…/models/hosts/add-host`: Name, Addresses, Pairing code, Shared,
-  **Pair**, then the fingerprint in mono; with `?host=<id>`, **Pair again…**
+  **Pair**, then the fingerprint in mono, and for a host whose engines are still
+  to be chosen, the **Engines** step (`EnginePicker`); with `?host=<id>`, **Pair again…**
   for that host: "Pair <host> again", only the Pairing code, `POST …/pair`). A
   host card: name (its ID as the tooltip), state (Online, Paused, Pausing,
   Restarting, Unreachable with the duration, Moving, Updating, Unpaired
@@ -716,7 +717,11 @@ or `…/panel/t/<pool>/<project-thread>/threads`. A project's threads list is
   indeterminate while mixed, "<n> of <m> enabled" beside it) sending the
   same `PATCH` with no `offeringIds`, or with the matches that change; a
   speaking model's **Settings** there, and for its managers a missing or
-  gone model's **Remove**, `DELETE …/offerings/:id` after a confirm dialog) and **Dashboard** (a link, `GET
+  gone model's **Remove**, `DELETE …/offerings/:id` after a confirm dialog), for its
+  managers "N engines" opening the **Engines** drawer (`Engines.tsx`,
+  `POST …/engines` after a confirm dialog, from `status.engineChoice`; the
+  card says what is being installed while the host serves on, and why a
+  change failed) and **Dashboard** (a link, `GET
   …/dashboard`, a new tab). **Edit** opens the host's drawer: Name (`PATCH
   …/endpoints/:id`), Addresses (`PUT …/addresses`) and Models folder (`POST
   …/models-folder` after a confirm dialog, enabled only when the host's

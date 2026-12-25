@@ -3,6 +3,7 @@
 //   mutual TLS, pairing, and the dashboard behind its password.
 // - Plain HTTP on 7080 (published on 127.0.0.1:7236): the dashboard at the
 //   machine, accepted only from the address Docker's port publishing uses.
+import { EngineChoice, engineOf } from "./engines.ts";
 import { Folders } from "./folders.ts";
 import { readFileSync, statfsSync } from "node:fs";
 import http, { type IncomingMessage, type ServerResponse } from "node:http";
@@ -82,6 +83,7 @@ export class Host {
   downloads: Downloads | null = null;
   images: Images | null = null;
   readonly updates: Updates;
+  readonly engineChoice: EngineChoice;
   readonly apiAccess: ApiAccess;
   private readonly limit: LoginLimit;
   private readonly isOurs: (name: string) => boolean;
@@ -99,6 +101,7 @@ export class Host {
     this.identity = loadIdentity(opts.dataDir, opts.name);
     this.state = new StateFile(opts.dataDir);
     this.updates = new Updates(opts.updateDir ?? "/update");
+    this.engineChoice = new EngineChoice(opts.updateDir ?? "/update");
     this.codes = new PairingCodes(now);
     this.sessions = new Sessions(now);
     this.limit = new LoginLimit(now);
@@ -252,6 +255,16 @@ export class Host {
       this.opts.log("models folder requested", {});
       return sendJson(res, 202, { update });
     }
+    if (pathname === "/host/v1/engines" && method === "POST") {
+      const body = await readJson(req);
+      onlyFields(body, ["engines"]);
+      const engines = this.engineChoice.change(body.engines);
+      const update = engines ? this.updates.requestEngines(engines) : this.updates.status();
+      // Skip, or the choice as it was, answers the first-run page too.
+      if (!this.state.get().enginesAsked) this.state.update((s) => { s.enginesAsked = true; });
+      if (engines) this.opts.log("engines requested", { engines: engines.join(",") });
+      return sendJson(res, engines ? 202 : 200, { update });
+    }
     // /v1 carries prompts: only a paired Lyrica server may use it.
     if (pathname.startsWith("/v1/") && access !== "client") throw refused("Only a paired Lyrica server can use /v1.");
     if (this.runtime && (await this.runtime.route(req, res, pathname, method, access === "client" ? this.clientFingerprint(req) : null))) return;
@@ -322,6 +335,7 @@ export class Host {
       dictation: this.runtime?.scheduler.dictation ?? "vllm",
       engines: this.runtime?.scheduler.engines ?? [],
       ...(this.runtime?.scheduler.installed ? { installed: this.runtime.scheduler.installed } : {}),
+      ...this.engineList(named),
       gpus: ((await this.runtime?.scheduler.status()) ?? []).map((g) => ({ ...g, models: g.models.map(named) })),
       ...(this.runtime ? { systemRam: ((r) => ({ ...r, models: r.models.map(named) }))(this.runtime.scheduler.ramStatus()) } : {}),
       problems: [...(this.runtime?.scheduler.problems ?? []), ...(this.images?.problems ?? [])],
@@ -333,6 +347,27 @@ export class Host {
       ...(this.runtime?.duplicates.length ? { duplicates: this.runtime.duplicates } : {}),
       // Only that it is on, and its model: never the key, addresses or certificate.
       apiAccess: this.state.get().apiAccess ? { model: this.state.get().apiAccess!.model } : null,
+    };
+  }
+
+  /** The engines this machine offers, each with its models, and whether they can be changed from here (host/API.md, "engineChoice"). */
+  private engineList(named: <M extends { id: string }>(m: M) => M & { name?: string }) {
+    const file = this.engineChoice.read();
+    if (!file) return {};
+    const installed = this.runtime?.scheduler.installed ?? [];
+    const update = this.updates.status();
+    const locked = file.locked ?? (update.available ? undefined : update.reason);
+    const images = file.engines.some((e) => e.id === "sdcpp") ? "sdcpp" : "comfyui";
+    return {
+      engineChoice: {
+        asked: file.asked || !!this.state.get().enginesAsked,
+        ...(locked ? { locked } : {}),
+        free: this.engineChoice.free(),
+        engines: file.engines.map((e) => ({
+          ...e, installed: (installed as string[]).includes(e.id), ...(e.id === "llamacpp" ? { always: true } : {}),
+          models: (this.runtime?.models ?? []).filter((m) => engineOf(m, images) === e.id).map((m) => named({ id: m.id })),
+        })),
+      },
     };
   }
 

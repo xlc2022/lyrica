@@ -1,5 +1,5 @@
 import { execFile, execFileSync, spawn } from "node:child_process";
-import { chmodSync, existsSync, mkdirSync, readdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, copyFileSync, existsSync, mkdirSync, readdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
@@ -12,6 +12,7 @@ import { call, lyrica, pair, startHost } from "./helpers.ts";
 // origin with update tags, a checkout of it, a stand-in install.sh, and a
 // fake host-api answering its status and Pause and Resume.
 
+const ENGINES = fileURLToPath(new URL("../engines.conf", import.meta.url));
 const UPDATE = fileURLToPath(new URL("../update.sh", import.meta.url));
 const cleanup: (() => void | Promise<void>)[] = [];
 afterEach(async () => { for (const c of cleanup.splice(0).reverse()) await c(); });
@@ -31,6 +32,7 @@ async function world() {
   const release = (name: string, o: { broken?: boolean; slow?: boolean; lightweight?: boolean; branch?: string } = {}) => {
     if (o.branch) git(work, "checkout", "-q", "-B", o.branch);
     writeFileSync(join(work, "host", "version"), name);
+    copyFileSync(ENGINES, join(work, "host", "engines.conf"));
     if (o.broken) writeFileSync(join(work, "host", "BROKEN"), ""); else rmSync(join(work, "host", "BROKEN"), { force: true });
     if (o.slow) writeFileSync(join(work, "host", "SLOW"), ""); else rmSync(join(work, "host", "SLOW"), { force: true });
     git(work, "add", "-A"); git(work, "commit", "-q", "-m", name);
@@ -45,7 +47,7 @@ async function world() {
   execFileSync("git", ["clone", "-q", origin, checkout], { stdio: "ignore" });
   const modelsA = join(root, "models-a");
   mkdirSync(modelsA);
-  writeFileSync(join(checkout, "host", ".env"), `HOST_NAME=box\nHOST_COMMIT=${first}\nMODELS_DIR=${modelsA}\n`);
+  writeFileSync(join(checkout, "host", ".env"), `HOST_NAME=box\nHOST_COMMIT=${first}\nMODELS_DIR=${modelsA}\nENGINES=comfyui\nCOMPOSE_PROFILES=comfyui\n`);
   writeFileSync(join(checkout, "host", "install.sh"), `#!/usr/bin/env bash\ntouch "${fake}/checkout-ran"\n`);
   chmodSync(join(checkout, "host", "install.sh"), 0o755);
   mkdirSync(join(dir, "status"), { recursive: true });
@@ -56,27 +58,37 @@ async function world() {
 
   // host-api: its state, and the commit the last install left it on.
   const api = { state: "running", calls: [] as string[] };
-  const running = join(fake, "running"), folder = join(fake, "folder"), extras = join(fake, "extras");
+  const running = join(fake, "running"), folder = join(fake, "folder"), extras = join(fake, "extras"), engines = join(fake, "engines");
   writeFileSync(running, first);
   writeFileSync(folder, modelsA);
+  writeFileSync(engines, "comfyui");
   const commitNow = () => readFileSync(running, "utf8").trim();
   const folderNow = () => readFileSync(folder, "utf8").trim();
+  const enginesNow = () => readFileSync(engines, "utf8").trim().split(",").filter(Boolean);
   const server: Server = createServer((req, res) => {
     api.calls.push(`${req.method} ${req.url}`);
     if (req.url === "/host/v1/pause") api.state = "paused";
     if (req.url === "/host/v1/resume") api.state = "running";
     res.setHeader("content-type", "application/json");
     const extra = (existsSync(extras) ? readFileSync(extras, "utf8").trim() : "").split(":").filter(Boolean).map((e) => ({ name: e.split("=")[0], path: e.slice(e.indexOf("=") + 1) }));
-    res.end(JSON.stringify({ state: api.state, commit: commitNow(), modelsFolder: { path: folderNow() }, modelsFolders: [{ name: "Main", path: folderNow() }, ...extra] }));
+    res.end(JSON.stringify({ state: api.state, commit: commitNow(), installed: ["llamacpp", ...enginesNow()], modelsFolder: { path: folderNow() }, modelsFolders: [{ name: "Main", path: folderNow() }, ...extra] }));
   });
   await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
   cleanup.push(() => new Promise<void>((r) => server.close(() => r())));
   // install.sh, run in the tree: fails on a broken release, as one that doesn't build would,
-  // and comes up on a models folder unless it holds a BROKEN mark.
+  // and comes up on a models folder unless it holds a BROKEN mark. With --prepare it only gets images:
+  // vllm's don't download and maya's don't fit; koharu's do, but the host doesn't come up with it.
   writeFileSync(join(fake, "install"), `#!/usr/bin/env bash
 echo "$(cat version) $PWD $(cat .env | head -n 1) $*" >>"${fake}/installs"
 [ ! -e BROKEN ] || exit 1
 [ ! -e SLOW ] || sleep 30
+if [ "\${2:-}" = --engines ]; then
+  sed -i "s#^ENGINES=.*#ENGINES=$3#; s#^COMPOSE_PROFILES=.*#COMPOSE_PROFILES=$3#" .env
+  if [ "\${4:-}" = --prepare ]; then
+    case $3 in *vllm*) exit 1 ;; *maya*) exit 3 ;; *) exit 0 ;; esac
+  fi
+  case $3 in *koharu*) ;; *) echo "$3" >"${engines}" ;; esac
+fi
 echo "$LYRICA_HOST_COMMIT" >"${running}"
 if [ "\${2:-}" = --models ]; then
   sed -i "s#^MODELS_DIR=.*#MODELS_DIR=$3#" .env
@@ -99,7 +111,7 @@ fi
   const state = () => JSON.parse(readFileSync(join(dir, "status", "state.json"), "utf8"));
   const installs = () => (existsSync(join(fake, "installs")) ? readFileSync(join(fake, "installs"), "utf8").trim().split("\n") : []);
   const current = () => readFileSync(join(dir, "current"), "utf8").trim();
-  return { root, dir, api, first, release, run, start, state, installs, commitNow, folderNow, current, releases, checkout, fake, modelsA };
+  return { root, dir, api, first, release, run, start, state, installs, commitNow, folderNow, enginesNow, current, releases, checkout, fake, modelsA };
 }
 
 describe("lyrica-host-update", () => {
@@ -414,6 +426,51 @@ describe("lyrica-host-update --models", () => {
   });
 });
 
+describe("lyrica-host-update --engines", () => {
+  const ask = (w: Awaited<ReturnType<typeof world>>, engines: string) => {
+    writeFileSync(join(w.dir, "inbox", "request.json"), JSON.stringify({ engines }));
+    return w.run("--request");
+  };
+
+  it("gets a new engine's images before it pauses the host, then installs the running commit with it, and uninstalls without the first step", async () => {
+    const w = await world();
+    const r = await ask(w, "comfyui,kokoro");
+    expect(r.code, r.err).toBe(0);
+    const [prepare, install] = w.installs();
+    expect(prepare).toMatch(/releases\/\.new\.\S+\/host HOST_NAME=box --yes --engines comfyui,kokoro --prepare$/);
+    expect(install).toBe(`one ${join(w.releases, w.first, "host")} HOST_NAME=box --yes --engines comfyui,kokoro`);
+    expect(w.enginesNow()).toEqual(["comfyui", "kokoro"]);
+    expect(w.api.state).toBe("running");
+    expect(w.state()).toMatchObject({ state: "idle", last: { engines: ["comfyui", "kokoro"], commit: w.first, ok: true } });
+    expect(readdirSync(w.releases)).toEqual([w.first]);
+
+    expect((await ask(w, "")).code).toBe(0);
+    expect(w.installs().slice(2)).toEqual([`one ${join(w.releases, w.first, "host")} HOST_NAME=box --yes --engines `.trimEnd()]);
+    expect(w.enginesNow()).toEqual([]);
+  });
+
+  it("changes nothing and never pauses for a name that isn't an engine, a failed download or a full disk", async () => {
+    const w = await world();
+    for (const [engines, error] of [["comfyui,../x", "not an engine"], ["comfyui,nothing", "not an engine"], ["comfyui,vllm", "download"], ["comfyui,maya", "not enough disk"]] as const) {
+      expect((await ask(w, engines)).code, engines).not.toBe(0);
+      expect(w.state(), engines).toMatchObject({ state: "failed", error });
+    }
+    expect(w.state().engines).toEqual(["comfyui", "maya"]);
+    expect(w.api.calls).not.toContain("POST /host/v1/pause");
+    expect(readFileSync(join(w.checkout, "host", ".env"), "utf8")).toContain("\nENGINES=comfyui\n");
+    expect(w.enginesNow()).toEqual(["comfyui"]);
+  });
+
+  it("goes back to the engines before when the host doesn't come up with the new ones", async () => {
+    const w = await world();
+    expect((await ask(w, "comfyui,koharu")).code).not.toBe(0);
+    expect(w.installs().at(-1)).toMatch(/--engines comfyui$/);
+    expect(readFileSync(join(w.current(), ".env"), "utf8")).toContain("\nENGINES=comfyui\n");
+    expect(w.api.state).toBe("running");
+    expect(w.state()).toMatchObject({ state: "failed", error: "probation", engines: ["comfyui", "koharu"], last: { engines: ["comfyui", "koharu"], ok: false } });
+  });
+});
+
 describe("POST /host/v1/update", () => {
   it("hands Lyrica's request to the updater, and refuses where there is none or one is running", async () => {
     const dir = mkdtempSync(join(tmpdir(), "lyrica-host-updates-"));
@@ -457,5 +514,32 @@ describe("POST /host/v1/update", () => {
     expect(moved.body.update).toMatchObject({ state: "requested" });
     expect(JSON.parse(readFileSync(join(dir, "inbox", "request.json"), "utf8"))).toEqual({ models: "/mnt/big" });
     expect((await folder("/mnt/other")).body).toMatchObject({ error: { code: "updating" } });
+
+    // Other engines: names from install.sh's list, only ones that run here, with one chosen before that can't run now kept.
+    rmSync(join(dir, "inbox", "request.json"));
+    const engines = (list: unknown) => call({ port: tls, path: "/host/v1/engines", identity: me, pinned: fp, method: "POST", body: { engines: list } });
+    expect((await engines([])).status).toBe(409);
+    const file = { asked: false, engines: [
+      { id: "llamacpp", name: "llama.cpp", runs: "Chat", download: 2.5, disk: 7 }, { id: "comfyui", name: "ComfyUI", runs: "Images", download: 4, disk: 0.001 },
+      { id: "vllm", name: "vLLM", runs: "Safetensors models", download: 9, disk: 1e9 }, { id: "koharu", name: "Headless Koharu", runs: "Image translation", download: 1, disk: 1, reason: "needs an NVIDIA GPU" },
+      { id: "maya", name: "Project Maya", runs: "Large GGUF models", download: 1, disk: null, reason: "needs NVIDIA driver 580" },
+    ], wanted: ["maya"] };
+    writeFileSync(join(dir, "status", "engines.json"), JSON.stringify(file));
+    const choice = async () => (await call({ port: tls, path: "/host/v1/status", identity: me, pinned: fp })).body.engineChoice;
+    expect(await choice()).toMatchObject({ asked: false, engines: [{ id: "llamacpp", always: true }, { id: "comfyui", installed: false, models: [] }, {}, {}, {}] });
+    expect((await engines("comfyui")).status).toBe(400);
+    expect((await engines(["nothing"])).status).toBe(400);
+    expect((await engines(["koharu"])).body).toMatchObject({ error: { code: "unavailable", message: "Headless Koharu needs an NVIDIA GPU." } });
+    expect((await engines(["vllm"])).body).toMatchObject({ error: { code: "no_space" } });
+    // Skip: the choice as it was answers the first-run page, and asks the updater for nothing.
+    expect((await engines([])).status).toBe(200);
+    expect((await choice()).asked).toBe(true);
+    expect(existsSync(join(dir, "inbox", "request.json"))).toBe(false);
+    const asked = await engines(["llamacpp", "comfyui"]);
+    expect(asked.status).toBe(202);
+    expect(asked.body.update).toMatchObject({ state: "requested", engines: ["comfyui", "maya"] });
+    expect(JSON.parse(readFileSync(join(dir, "inbox", "request.json"), "utf8"))).toEqual({ engines: "comfyui,maya" });
+    writeFileSync(join(dir, "status", "engines.json"), JSON.stringify({ ...file, locked: "Set by services.lyrica-host.engines on the host." }));
+    expect((await engines([])).body).toMatchObject({ error: { code: "unavailable", message: "Set by services.lyrica-host.engines on the host." } });
   });
 });

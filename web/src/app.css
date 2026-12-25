@@ -614,6 +614,20 @@ button.jump-latest { background: var(--panel); box-shadow: 0 2px 12px rgb(0 0 0 
 .folder-row .folder-path { grid-column: 1 / -1; }
 .folder-main { font-size: 14px; padding-left: 2px; }
 .folder-free { font-size: 12px; color: var(--muted); white-space: nowrap; }
+.host-note { margin: 0; font-size: 13px; }
+.engines { list-style: none; margin: 0; padding: 0; }
+.engines > li, .engines label { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 12px; align-items: center; }
+.engines > li { min-height: var(--tap); padding: 8px 0; border-top: 1px solid var(--line); }
+.engines > li:first-child { border-top: 0; }
+.engines.picking > li { display: block; padding: 0; }
+.engines label { grid-template-columns: auto minmax(0, 1fr) auto; padding: 8px 0; min-height: var(--tap); cursor: pointer; }
+.engines input { grid-row: 1 / 3; }
+.engines.picking :is(.engine-name, .engine-facts) { grid-column: 2; }
+.engine-name { font-size: 14px; font-weight: 600; }
+.engine-facts, .engine-action { font-size: 13px; color: var(--muted); }
+.engine-facts > span { white-space: nowrap; }
+.engine-action { grid-column: 2; grid-row: 1 / 3; }
+.engines.picking .engine-action { grid-column: 3; }
 .folders .muted, .folders .warn-text { margin: 0; font-size: 13px; }
 .folders button.add { min-height: var(--tap); }
 .drawer-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: end; gap: 8px; }

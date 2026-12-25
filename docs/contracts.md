@@ -2839,6 +2839,9 @@ interface ContextMeter { report(): ContextInfo | undefined; contextLines(): stri
       updater moves it to that main folder on the host machine and, with
       `extra` (`[{ name, path }]`, at most 8), makes those its extra models
       folders; administrators on a shared host);
+      `POST …/engines` (`{ engines }`, IDs besides llama.cpp → `HostStatus`:
+      the host's updater installs and uninstalls until the host has that list;
+      administrators on a shared host);
       `GET …/dashboard` (→ `{ url }`); `POST …/manage` (also a host's
       custom workflow routes, host/API.md "Custom workflows");
       `GET …/hub/files`; `POST`/`GET …/downloads` (`DownloadInput` with an

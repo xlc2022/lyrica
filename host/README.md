@@ -63,14 +63,20 @@ GPU. The others are a choice:
 | `maya` | Large GGUF models ([Project Maya](#project-maya)) | NVIDIA driver 580 or newer |
 
 - `install.sh` shows a numbered list with sizes. A number adds or removes
-  an engine. Enter installs. A new host starts with images only.
+  an engine. Enter installs. A new host starts with images only. On a new
+  host, `d` leaves the choice for later: llama.cpp alone runs, `.env` gets
+  `ENGINES_ASK=1`, and the dashboard and Lyrica's pairing page ask.
 - `--engines comfyui,vllm` sets the full list with no question, and
   `--engines ''` is llama.cpp alone. `--yes` keeps the current list.
-- To add or remove an engine, run `install.sh` again. It removes the
-  container and image of an engine that is not in the list. Model files and
-  their settings stay. A request to such a model fails and says which
-  engine is not installed. The cache of an engine (`vllm-cache`,
-  `maya-packs`) and Docker's build cache also stay.
+- To install or uninstall an engine later, use **Engines** on the dashboard,
+  or **N engines** on the host card in Lyrica (Models → Hosts and
+  endpoints). [What the updater does](#a-change-of-engines) is below. Or run
+  `install.sh` again.
+- An uninstalled engine's container, image and cache volume (`vllm-cache`,
+  `maya-packs`) go. So do the layers in Docker's build cache that were built
+  on its base images, unless another engine here uses the same base. Other
+  build cache stays. Model files and their settings stay. A request to such
+  a model fails and says which engine is not installed.
 - `ENGINES` in `.env` keeps the choice, and each update keeps it. A host
   from before this choice keeps each engine it had.
 - `COMPOSE_PROFILES` in `.env` has the engines of the choice that this
@@ -159,6 +165,29 @@ tags into its own repository there.
 Root never runs code from your checkout. It only reads the `.env` of the
 checkout. Root trusts the settings in it (the models folder, the addresses)
 as you selected them at install.
+
+#### A change of engines
+
+host-api asks the updater for the full list, by ID (`{ "engines":
+"comfyui,kokoro" }` in `request.json`). By hand: `sudo lyrica-host-update
+--engines comfyui,kokoro`.
+
+1. The updater refuses a name that is not in the `engines.conf` of the
+   installed release, and a host whose NixOS configuration sets the list.
+2. For a new engine, it unpacks the running commit into a tree of its own
+   and runs `install.sh --prepare` there. This checks that Docker's drive has
+   room for the new engines, then downloads or builds their images. The host
+   continues to serve. If this fails, nothing changes.
+3. It pauses the host and installs the same commit with the new list, as an
+   update does. If host-api does not answer with those engines in 5 minutes,
+   the updater goes back to the list before.
+
+`install.sh` writes `status/engines.json`: the engines that this machine
+offers, their sizes, why it cannot run some of them, and whether the choice
+can be changed from host-api. It cannot when the NixOS configuration sets it,
+or when the installed updater is from before these requests. The updater
+never replaces itself, so on an existing host run `install.sh` by hand once
+(on NixOS, rebuild with this release first).
 
 #### After an update
 
@@ -584,6 +613,7 @@ to accept requests. **⋯** contains **Restart…** and **Sign out**.
 | Set the GPU's servers, reserve memory or exclude the GPU | **Overview → Edit** |
 | Rename a copy for all clients | **Text models → ⋯ → Rename…** |
 | Change placement, context length or batch size | **Text models → Settings** |
+| Install or uninstall an engine | **Engines** |
 | Check transfers or resume a download | **Downloads** |
 | View model use | **Usage** |
 | Revoke a pairing | **Lyrica servers** |

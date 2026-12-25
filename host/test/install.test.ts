@@ -12,7 +12,8 @@ function install(caps: string, ...args: string[]) {
 }
 
 /** install.sh in a fresh tree whose .env also holds `env` (lines), as the updater carries settings. */
-function installWith(env: string | null, caps: string, ...args: string[]) {
+function installWith(given: string | null | { env: string; df: string }, caps: string, ...args: string[]) {
+  const { env, df } = given && typeof given === "object" ? given : { env: given, df: null };
   const dir = mkdtempSync(join(tmpdir(), "lyrica-host-install-"));
   onTestFinished(() => rmSync(dir, { recursive: true }));
   const bin = join(dir, "bin"), models = join(dir, "models");
@@ -40,11 +41,14 @@ function installWith(env: string | null, caps: string, ...args: string[]) {
     'compose version'|info) ;;
     *'.Runtimes'*) echo nvidia ;;
     *'.FirewallBackend.Driver'*) echo iptables ;;
+    *'.DockerRootDir'*) echo / ;;
+    'compose build') echo build >>pulls ;;
     *'config --services') printf 'host-api\\nfetch\\nllamacpp\\ncomfyui\\n' ;;
     'pull -q '*) echo "$3" >>pulls; exit 1 ;;
     *) exit 99 ;;
   esac`);
   stub("ip", "exit 0");
+  if (df) stub("df", df);
   stub("id", "echo 1000");
   stub("iptables", "exit 99");
   // Stop where installation first needs root. Never run a real system command there.
@@ -55,7 +59,8 @@ function installWith(env: string | null, caps: string, ...args: string[]) {
     cwd: dir, encoding: "utf8", timeout: 10_000,
     env: {
       PATH: `${bin}:${process.env.PATH}`, LC_ALL: "C", TEST_CAPS: caps,
-      LYRICA_HOST_UPDATING: "1", LYRICA_HOST_COMMIT: "a".repeat(40), LYRICA_HOST_VERSION: "test-release",
+      // Someone types --engines by hand; the updater's --engines comes with --prepare here.
+      ...(args.includes("--engines") && !args.includes("--prepare") ? {} : { LYRICA_HOST_UPDATING: "1" }), LYRICA_HOST_COMMIT: "a".repeat(40), LYRICA_HOST_VERSION: "test-release",
       LYRICA_HOST_REGISTRY: "registry.example/test",
     },
   });
@@ -184,4 +189,40 @@ it("takes --engines, and refuses one that doesn't exist or can't run here", () =
   expect(engines(fresh("7.0", "--engines", "comfyui,maya").settings)).toEqual(["sdcpp,maya", "sdcpp,maya"]);
   expect(fresh("7.0", "--engines", "vlm").stderr).toContain("\"vlm\" isn't an engine. The engines are: comfyui sdcpp vllm whispercpp kokoro qwen-tts koharu maya.");
   expect(fresh("7.0", "--engines", "koharu").stderr).toContain("Headless Koharu needs an NVIDIA GPU of compute capability 7.5 or newer.");
+});
+
+it("--prepare builds images without touching the machine, and ends with 3 when the new engines don't fit", () => {
+  const df = (free: number) => `echo "Filesystem 1024-blocks Used Available Capacity Mounted"; echo "/dev/x 1 1 ${free * 1048576} 1% /"`;
+  const env = "ENGINES=comfyui\nCOMPOSE_PROFILES=comfyui\n";
+  const fits = installWith({ env, df: df(200) }, "8.6", "--engines", "comfyui,kokoro", "--prepare");
+  // The stub has a CMP, whose images stable-diffusion.cpp makes.
+  expect(fits.status, fits.stdout + fits.stderr).toBe(0);
+  expect(fits.pulls).toContain("build\n");
+  expect(fits.settings).toContain("ENGINES=sdcpp,kokoro\n");
+  const full = installWith({ env, df: df(4) }, "8.6", "--engines", "comfyui,kokoro", "--prepare");
+  expect(full.status, full.stdout + full.stderr).toBe(3);
+  expect(full.pulls).toBe("");
+  expect(full.stdout).toContain("GiB on Docker's drive, which has 4 GiB free.");
+});
+
+it("picks from Docker's build cache only what was built on an uninstalled engine's own base images, the latest first", () => {
+  const record = (id: string, description: string, ...parents: string[]) => `ID:           ${id}\n${parents.length ? `Parents:\n${parents.map((p) => ` - ${p}\n`).join("")}` : ""}Mutable:      false\nDescription:  ${description}\nType:         regular\n\n`;
+  const du = record("run2", "mount / from exec /bin/sh -c pip install b", "run1") + record("theirs2", "mount / from exec /bin/sh -c make", "theirs")
+    + record("base", "pulled from docker.io/vllm/vllm-openai:x@sha256:aaaa") + record("run1", "mount / from exec /bin/sh -c pip install a", "base")
+    + record("theirs", "pulled from docker.io/library/debian@sha256:bbbb") + "Reclaimable:\t33MB\nTotal:\t\t33MB\n";
+  const picked = spawnSync("bash", ["-c", ". ./engines.sh; build_cache_on sha256:aaaa sha256:cccc"], { cwd: host, input: du, encoding: "utf8" });
+  expect(picked.stdout).toBe("run2\nrun1\nbase\n");
+  // Every engine has a base to look for, and the Kokoro and Qwen3-TTS servers share theirs.
+  const bases = (id: string) => spawnSync("bash", ["-c", `. ./engines.sh; engine_bases ${id}`], { cwd: host, encoding: "utf8" }).stdout;
+  for (const id of ["comfyui", "sdcpp", "vllm", "whispercpp", "kokoro", "qwen-tts", "koharu", "maya"]) expect(bases(id), id).toMatch(/^(sha256:[0-9a-f]{64}|nvidia\/cuda:13\.0\.0-)$/m);
+  expect(bases("kokoro")).toBe(bases("qwen-tts"));
+});
+
+it("tells host-api what this machine offers, and that an older updater can't change it", () => {
+  const json = (vars: string) => JSON.parse(spawnSync("bash", ["-c", `. ./engines.sh; systemctl() { return 1; }; VENDOR=nvidia AMD_BACKEND= CMP=0 CMP_ONLY=0 CMP_IMAGES=0 CAPS=8.6 DRIVER=575.51 ENGINES_ASK=; ${vars}; load_engines; engines_json`], { cwd: host, encoding: "utf8" }).stdout);
+  const nvidia = json("WANTED=(comfyui) ENGINES_ASK=1");
+  expect(nvidia).toMatchObject({ asked: false, wanted: ["comfyui"], locked: "Run install.sh on the host once to change engines from here." });
+  expect(nvidia.engines.map((e: { id: string }) => e.id)).toEqual(["llamacpp", "comfyui", "vllm", "kokoro", "qwen-tts", "koharu", "maya"]);
+  expect(nvidia.engines.at(-1)).toMatchObject({ disk: null, reason: "needs NVIDIA driver 580 or newer (this host has 575.51)" });
+  expect(json("WANTED=() VENDOR=amd AMD_BACKEND=vulkan").engines[1]).toMatchObject({ id: "comfyui", download: null, disk: null });
 });

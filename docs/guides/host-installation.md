@@ -262,15 +262,16 @@ installer shows the other engines with their download and disk sizes:
 | Project Maya | DeepSeek V4.1, GLM-5.3 and Maya’s GLM-5.3-Flash and Mistral 5 Nano files. The image build takes 20 to 40 minutes the first time. On DeepSeek, the first load also does a 10–30 minute [drafter test](host-library.md#set-up-a-maya-model). Pin the embedding and reranker models you need before you load a Maya model. |
 
 1. Type the number of an engine to add it or remove it.
-2. Press Enter to install the engines with an `x`.
+2. Press Enter to install the engines with an `x`. On a new host, `d` installs
+   llama.cpp only, and you choose the others on the dashboard or when you
+   pair the host in Lyrica.
 
 An engine that the machine cannot run has no number and shows the reason.
 
-To change the engines later, run `install.sh` again in the folder that the
-host runs from (`sudo cat /var/lib/lyrica-host-update/current`). **If you remove an engine,
-its models stop working until you install it again.** The model files and
-their settings stay. Updates keep the engines. A host from before
-2026-12-25 keeps all the engines that it had.
+To change the engines later, refer to
+[Install or uninstall an engine](host-operations.md#install-or-uninstall-an-engine).
+Updates keep the engines. A host from before 2026-12-25 keeps all the engines
+that it had.
 
 On NixOS, you can set `services.lyrica-host.engines` in the configuration.
 Then the installer does not ask.

@@ -463,6 +463,11 @@ export function libraryRoutes(c: RouteContext): Route[] {
       const list = (extra as { name: string; path: string }[] | undefined)?.map((e) => ({ name: e.name.trim(), path: e.path.trim() }));
       return (await s().models.hostModelsFolder(d.userFor(r), r.params.endpointId!, path.trim(), list)) as Api.HostStatus;
     }),
+    route("POST", `${u}/hosts/:endpointId/engines`, async (r) => {
+      const engines = (await r.json<{ engines?: unknown } | null>())?.engines;
+      if (!Array.isArray(engines) || engines.length > 32 || !engines.every((e) => typeof e === "string" && /^[a-z0-9-]{1,32}$/.test(e))) throw new HttpError(400, "engines is a list of engine IDs");
+      return (await s().models.hostEngines(d.userFor(r), r.params.endpointId!, engines as string[])) as Api.HostStatus;
+    }),
     route("POST", `${u}/hosts/:endpointId/:action`, async (r) => {
       const action = r.params.action;
       if (action !== "pause" && action !== "resume" && action !== "restart") throw new HttpError(404, "a host can be paused, resumed or restarted");
