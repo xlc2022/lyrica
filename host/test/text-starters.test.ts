@@ -8,18 +8,19 @@ import { TEXT_STARTERS, listStarters, starterFiles, starterFolder, starterGroups
 
 const GiB = 2 ** 30;
 const gpu = (gb: number, servers = ["llamacpp", "vllm", "speech"]) => ({ vram: { total: gb * GiB }, settings: { servers, keepFree: 0, excluded: false } });
-const host = (o: Partial<StarterHost> = {}): StarterHost => ({ servers: ["llamacpp", "vllm", "speech"], cpuServers: [], dictation: "vllm", gpus: [gpu(24)], systemRam: { allowance: 0 }, ...o });
+const host = (o: Partial<StarterHost> = {}): StarterHost => ({ servers: ["llamacpp", "vllm", "speech"], cpuServers: [], gpus: [gpu(24)], systemRam: { allowance: 0 }, ...o });
 const byId = (list: ReturnType<typeof listStarters>) => new Map(list.map((s) => [s.id, s]));
 
 describe("text starters", () => {
-  it("lists only what the host's servers run, with one dictation server", () => {
+  it("lists only what the host's servers run", () => {
     const ids = listStarters(host({ servers: ["llamacpp"] }), [], new Set()).map((s) => s.id);
     expect(ids).toContain("qwen3.8-27b");
     expect(ids).not.toContain("kokoro-82m");
     expect(ids).not.toContain("voxtral-mini-4b-realtime");
-    const cmp = listStarters(host({ dictation: "whispercpp" }), [], new Set()).map((s) => s.id);
-    expect(cmp).toContain("whisper-large-v3-turbo-cpp");
-    expect(cmp).not.toContain("whisper-large-v3-turbo");
+    const dictation = (o: Partial<StarterHost>) => listStarters(host(o), [], new Set()).filter((s) => s.kind === "transcribe").map((s) => s.server);
+    expect(new Set(dictation({ servers: ["llamacpp"], installed: ["llamacpp", "whispercpp"] }))).toEqual(new Set(["whispercpp"]));
+    expect(new Set(dictation({ installed: ["llamacpp", "vllm"] }))).toEqual(new Set(["vllm"]));
+    expect(new Set(dictation({ installed: ["llamacpp", "vllm", "whispercpp"] }))).toEqual(new Set(["vllm", "whispercpp"]));
   });
 
   it("lists the voices of the speech engine that's installed", () => {
@@ -30,7 +31,7 @@ describe("text starters", () => {
     expect(on(["llamacpp", "qwen-tts"]).has("qwen3-tts-1.7b-base")).toBe(true);
   });
 
-  it("lists the starters of an engine that could be installed here, each naming it, and dictation's while no engine does that", () => {
+  it("lists the starters of an engine that could be installed here, each naming it", () => {
     const servers = ["llamacpp"], gpus = [gpu(24, servers)];
     const on = (o: Partial<StarterHost>) => byId(listStarters(host({ servers, gpus, installed: ["llamacpp"], backend: "cuda", ...o }), [], new Set()));
     expect(on({}).has("kokoro-82m")).toBe(false);
@@ -41,10 +42,9 @@ describe("text starters", () => {
     expect(could.get("qwen3.8-27b")).not.toHaveProperty("missing");
     // Without CUDA, Kokoro's voices run on the CPU.
     expect(on({ installable: ["kokoro"], backend: "vulkan" }).get("kokoro-82m")!.fits).toBe("cpu");
-    // whisper.cpp does the dictation here, so vLLM's isn't offered.
-    const cmp = on({ installed: ["llamacpp", "whispercpp"], dictation: "whispercpp", installable: ["vllm"] });
-    expect(cmp.has("whisper-large-v3-turbo")).toBe(false);
-    expect(cmp.get("whisper-large-v3-turbo-cpp")).not.toHaveProperty("missing");
+    const both = on({ installed: ["llamacpp", "whispercpp"], installable: ["vllm"] });
+    expect(both.get("whisper-large-v3-turbo")).toMatchObject({ missing: "vllm" });
+    expect(both.get("whisper-large-v3-turbo-cpp")).not.toHaveProperty("missing");
   });
 
   it("lists a starter that AMD's vLLM image can't read only on a host with NVIDIA GPUs", () => {

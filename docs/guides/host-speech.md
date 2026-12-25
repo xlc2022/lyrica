@@ -18,8 +18,8 @@ engine is not there, the starter says so and can install it with the model
 ([Install or uninstall an engine](host-operations.md#install-or-uninstall-an-engine)).
 
 - The voice starter needs Kokoro. It runs on the CPU, except on NVIDIA.
-- The dictation starter needs vLLM (not on Vulkan). With a CMP 100-210, it
-  needs whisper.cpp.
+- The dictation starters need whisper.cpp (NVIDIA only) or vLLM (not on
+  Vulkan, and not on a CMP 100-210). The starter shows its engine.
 - The voice starter includes three voices: `zm_010`, `zf_001` and
   `af_maple`.
 
@@ -50,8 +50,9 @@ with more than one file shows in the library when all files are there.
 | Model | Repository and revision | Files | Size |
 |---|---|---|---|
 | The voice | `onnx-community/Kokoro-82M-v1.1-zh-ONNX` at `6cc0f0d2ebe369a68b0df87c2b65c1af8c0ac3e3` | `onnx/model.onnx`, `config.json`, `tokenizer.json`, `tokenizer_config.json` and the `voices/*.bin` that you want | All 103 voices are approximately 330 MB |
-| Dictation | `openai/whisper-large-v3-turbo` at `41f01f3fe87f28c78e2fbf8b568835947dd65ed9` | `model.safetensors` and each `.json` and `.txt` file in the list | Approximately 1.6 GB |
-| Dictation, larger | `mistralai/Voxtral-Mini-4B-Realtime-2602` at `2769294da9567371363522aac9bbcfdd19447add` | `consolidated.safetensors`, `params.json`, `tekken.json`, `config.json`, `generation_config.json`, `processor_config.json` | Approximately 8.9 GB |
+| Dictation, on vLLM | `openai/whisper-large-v3-turbo` at `41f01f3fe87f28c78e2fbf8b568835947dd65ed9` | `model.safetensors` and each `.json` and `.txt` file in the list | Approximately 1.6 GB |
+| Dictation, on whisper.cpp | `ggerganov/whisper.cpp` at `5359861c739e955e79d9a303bcbc70fb988958b1` | `ggml-large-v3-turbo-q8_0.bin` | Approximately 0.9 GB |
+| Dictation, larger, on vLLM | `mistralai/Voxtral-Mini-4B-Realtime-2602` at `2769294da9567371363522aac9bbcfdd19447add` | `consolidated.safetensors`, `params.json`, `tekken.json`, `config.json`, `generation_config.json`, `processor_config.json` | Approximately 8.9 GB |
 
 - **The voice.** `zm_010` was the best voice for English words in Mandarin
   text.

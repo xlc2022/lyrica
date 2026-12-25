@@ -9,7 +9,9 @@ Run the servers one after the other, with nothing else on the GPU. Replace
 `$MODELS` with the models folder and `$GPU` with the GPU's index. The two
 models are the starters' (host/README.md, "Voice and dictation starters").
 
-1. Start one server.
+1. Start one server. If Docker gets its GPUs through CDI, as on NixOS, write
+   `--device nvidia.com/gpu=all` (vLLM: `--device "nvidia.com/gpu=$GPU"`) in
+   place of `--gpus …`.
 
    ```sh
    # whisper.cpp, as whispercpp/gate.sh runs it ($WHISPER_IMAGE is in host/.env, or prebuilt_image whispercpp)

@@ -336,10 +336,11 @@ finds the tag after the merge and does not compile it again.
 - Sometimes a pull request publishes a tag and then changes the image
   again. The first tag stays in the registry and is not used, because hosts
   ask only for the tag that their own checkout calculates.
-- The first push creates each package as private. Make it public one time
-  (the settings of the package on GitHub, Change visibility). If you do
-  not, hosts cannot pull it and build their own image, and each CI run
-  compiles again.
+- Hosts pull without a sign-in, so each package must be public. The first
+  push can create a package as public (as on 2026-12-25) or as private.
+  After it, look at the package on GitHub. If it is private, make it public
+  one time (its settings, Change visibility). If you do not, hosts build
+  their own image, and each CI run compiles again.
 
 ### Other image workflows
 

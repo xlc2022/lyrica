@@ -223,11 +223,6 @@ export class Scheduler {
     return !this.o.installed || this.o.installed.has(id) ? null : ENGINE_NAMES[id];
   }
 
-  /** What runs dictation here: whisper.cpp where it's installed, else vLLM. */
-  get dictation(): "whispercpp" | "vllm" {
-    return this.o.backends.whispercpp ? "whispercpp" : "vllm";
-  }
-
   /** Whether this host lists the model: whisper.cpp's and Koharu's only where they are installed or could be. */
   serves(model: TextModel): boolean {
     if (model.engine === "maya") return !!this.o.backends.maya;

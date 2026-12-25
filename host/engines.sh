@@ -22,15 +22,13 @@ load_engines() {
   done <engines.conf
 }
 
-# An engine that isn't a choice here: llama.cpp always runs, a CMP 100-210
-# decides which of ComfyUI and stable-diffusion.cpp makes images, and
-# whisper.cpp is for hosts with a CMP, which vLLM can't use.
+# An engine that isn't a choice here: llama.cpp always runs, and a CMP 100-210
+# decides which of ComfyUI and stable-diffusion.cpp makes images.
 engine_hidden() {
   case $1 in
     llamacpp) return 0 ;;
     comfyui) [[ $CMP_IMAGES == 1 ]] ;;
     sdcpp) [[ $CMP_IMAGES == 0 ]] ;;
-    whispercpp) [[ $CMP == 0 ]] ;;
     *) return 1 ;;
   esac
 }
@@ -43,9 +41,10 @@ engine_refused() {
     *) [[ $VENDOR == nvidia ]] || { echo "needs an NVIDIA GPU"; return 0; } ;;
   esac
   case $1 in
-    whispercpp) [[ $CMP == 1 ]] || echo "runs beside a CMP 100-210 only" ;;
     vllm) [[ $CMP_ONLY == 0 ]] || echo "can't run on a CMP 100-210" ;;
-    koharu)
+    koharu|whispercpp)
+      # host-api uses a CMP 100-210 for whisper.cpp, and no other card this old.
+      [[ $1 == whispercpp && $CMP == 1 ]] && return 0
       # No capability read isn't a reason: nvidia-smi may not name it.
       [[ -z $CAPS ]] || awk -v caps="$CAPS" 'BEGIN { n = split(caps, c, " "); for (i = 1; i <= n; i++) if (c[i] + 0 >= 7.5) exit 0; exit 1 }' ||
         echo "needs an NVIDIA GPU of compute capability 7.5 or newer" ;;
@@ -80,6 +79,8 @@ choose_engines() { # given, the flag's list, the module's file, .env existed
     for id in "${ENGINE_IDS[@]}"; do
       # Maya was the one that had to be asked for: that choice stays, whatever the driver.
       if [[ $id == maya ]]; then [[ $(env_value MAYA) != 1 ]] || want_engine maya
+      # whisper.cpp was there beside a CMP 100-210 only.
+      elif [[ $id == whispercpp && $CMP == 0 ]]; then continue
       elif ! engine_hidden "$id" && [[ -z $(engine_refused "$id") ]]; then want_engine "$id"
       fi
     done

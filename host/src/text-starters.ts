@@ -101,7 +101,6 @@ export function withStarterSampling(m: TextModel): TextModel {
 export interface StarterHost {
   servers: string[];
   cpuServers: string[];
-  dictation: "vllm" | "whispercpp";
   /** Maya, where it's installed. */
   engines?: string[];
   /** The engines installed here (engines.ts); not given, the servers decide. */
@@ -157,15 +156,11 @@ export function listStarters(host: StarterHost, models: Pick<TextModel, "id" | "
     .map((g) => g.vram.total - g.settings.keepFree);
   // llama.cpp (Maya too) takes the GPUs together; the others one GPU.
   const room = (s: TextStarter) => s.server === "llamacpp" ? rooms(s.server, false).reduce((a, b) => a + b, 0) : Math.max(0, ...rooms(s.server, !!lacks(s)));
-  // Dictation runs on one engine: another's starters show only while that one isn't installed.
-  const dictates = !host.installed || host.installed.includes(host.dictation);
   const ram = host.systemRam?.allowance ?? 0;
   const serves = (s: TextStarter) => (!s.vendor || host.gpus.some((g) => g.vendor === s.vendor))
-    && (lacks(s) ? s.kind !== "transcribe" || !dictates
-      : (s.kind !== "transcribe" || s.server === host.dictation)
-        && (!s.engine || (host.engines ?? []).includes(s.engine))
-        && (s.server !== "speech" || !host.installed || host.installed.includes(engineOfStarter(s)))
-        && (s.server === "whispercpp" || host.servers.includes(s.server) || host.cpuServers.includes(s.server)));
+    && (!!lacks(s) || ((!s.engine || (host.engines ?? []).includes(s.engine))
+      && (s.server !== "speech" || !host.installed || host.installed.includes(engineOfStarter(s)))
+      && (s.server === "whispercpp" ? !!host.installed?.includes("whispercpp") : host.servers.includes(s.server) || host.cpuServers.includes(s.server))));
   return TEXT_STARTERS.filter(serves).map((s) => {
     const prefix = `lyrica/huggingface/${s.repo}/`;
     const model = models.find((m) => m.id === s.model);

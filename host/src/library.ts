@@ -1,6 +1,6 @@
 // The text and speech models in the models folder: GGUF files for llama.cpp,
 // safetensors folders for vLLM (Whisper and Voxtral among them, for
-// dictation), whisper.cpp files for dictation on a CMP 100-210, ONNX voice
+// dictation), whisper.cpp files for dictation too, ONNX voice
 // models for the speech server and Qwen3-TTS folders for its Qwen3-TTS
 // server. Reads headers only.
 import { closeSync, existsSync, lstatSync, openSync, readFileSync, readSync, readdirSync, statSync } from "node:fs";

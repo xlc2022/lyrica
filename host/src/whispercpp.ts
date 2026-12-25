@@ -1,5 +1,5 @@
-// whisper.cpp's whisper-server: dictation on a host with a CMP 100-210, whose
-// sm_70 vLLM can't run (host/README.md, "Beside a CMP 100-210"). It takes its model as
+// whisper.cpp's whisper-server: dictation on NVIDIA GPUs, also on a CMP 100-210,
+// whose sm_70 vLLM can't run (host/README.md, "Dictation"). It takes its model as
 // start-up arguments, so host/whispercpp/gate.sh starts it for the model and
 // GPU host-api names in serving/whisper.json and stops it when none is
 // loaded. It answers OpenAI's /v1/audio/transcriptions itself.

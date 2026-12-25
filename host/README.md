@@ -56,7 +56,7 @@ GPU. The others are a choice:
 |---|---|---|
 | `comfyui` | Images and videos | NVIDIA, or AMD with ROCm. On a host with only CMP 100-210s, stable-diffusion.cpp (`sdcpp`) takes its place. |
 | `vllm` | Safetensors models, dictation | NVIDIA other than a CMP 100-210, or AMD with ROCm |
-| `whispercpp` | Dictation | A CMP 100-210 in the host |
+| `whispercpp` | Dictation | NVIDIA, compute capability 7.5 or newer, or a CMP 100-210 |
 | `kokoro` | Kokoro voices | Any host. It runs on the CPU without an NVIDIA GPU. |
 | `qwen-tts` | Qwen3-TTS voices | NVIDIA |
 | `koharu` | Image translation | NVIDIA, compute capability 7.5 or newer |
@@ -1487,16 +1487,19 @@ other recipes as unsupported, and says why.
 
 ### Dictation
 
-**Dictation** models (Whisper, Voxtral) are safetensors folders. vLLM
-serves them on `/v1/audio/transcriptions`, and they are placed as each vLLM
-model is.
+Two engines run **Dictation** models, on `/v1/audio/transcriptions`. A host
+can have one of them or the two:
 
-**On a host with a CMP 100-210.** The sm_70 vLLM has no kernels for a CMP
-100-210. Thus the host can have the engine `whispercpp`
-(`compose.whisper.yaml`), and dictation runs on whisper.cpp.
+- **vLLM** runs safetensors folders (Whisper, Voxtral), placed as each vLLM
+  model is. It has no kernels for a CMP 100-210.
+- **whisper.cpp** (`whispercpp`, `compose.whisper.yaml`) runs whisper.cpp
+  model files on NVIDIA GPUs, a CMP 100-210 included. Its download is
+  much smaller.
+
+How whisper.cpp runs:
 
 - `whisper-server` (`whispercpp/Dockerfile`, v1.9.6 built with
-  `GGML_CUDA_FORCE_MMQ`, pulled or built as the llama.cpp of the CMP)
+  `GGML_CUDA_FORCE_MMQ`, pulled, or built for the GPUs of the host)
   serves whisper.cpp model files with flash attention on. The files are
   `ggml-*.bin`, checked for the magic of ggml when they are downloaded and
   listed.
@@ -1723,7 +1726,7 @@ with `POST /host/v1/text-starters/<id>/download`.
 
 - Files: `model.safetensors` and its JSON and text files (approximately 1.6
   GB).
-- On a host with a CMP: `ggerganov/whisper.cpp` at
+- For whisper.cpp: `ggerganov/whisper.cpp` at
   `5359861c739e955e79d9a303bcbc70fb988958b1`, with
   `ggml-large-v3-turbo-q8_0.bin` (approximately 874 MB).
 
@@ -1759,7 +1762,21 @@ Pin the two. Thus speech and dictation never wait for a load.
 `bench/speech/` compares voice models and dictation models on a Windows
 machine with an NVIDIA GPU, and makes samples for you to hear.
 `bench/dictation/` compares whisper.cpp and vLLM for Dictation on a Linux
-host, for speed and accuracy on public speech.
+host, for speed and accuracy on public speech. On an RTX 3090 (2026-12-25,
+one run, the two Whisper large-v3 turbo starters, vLLM 0.35.0), with no
+language named, as Lyrica asks:
+
+| | whisper.cpp | vLLM |
+|---|---|---|
+| Errors, English, 150 clips (words) | 1.7% | 1.6% |
+| Errors, Mandarin, 150 clips (characters) | 7.6% | 7.6% |
+| Time for a short clip, English / Mandarin | 0.14 s / 0.17 s | 0.10 s / 0.11 s |
+| Time for 5 minutes in one clip | 2.4 s | 0.7 s |
+| GPU memory, highest | 1.4 GiB | 3.7 GiB (a share of 0.15) |
+| Start of the server | 2 s | 25 s |
+
+Whisper leaves the capitals and punctuation out of some audiobook clips.
+Its reference implementation does the same with the same clips.
 
 ## Pairing
 
