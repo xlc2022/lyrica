@@ -562,7 +562,8 @@ function textModels() {
           m.contextLength ? h("span", {}, num(m.contextLength), " context") : null,
           m.stretch ? h("span", {}, "stretch ×", num(m.stretch)) : null,
           m.kvBytes ? h("span", {}, "KV ", num(size(m.kvBytes))) : null),
-        UI.modelWhy === m.id && blocked ? h("p", { class: "cap", role: "status" }, blocked) : null),
+        UI.modelWhy === m.id && blocked ? h("p", { class: "cap", role: "status" }, blocked) : null,
+        engineWaitLine(lackingEngine(m.id))),
       deletingModels.get(m.id) ?? h("div", { class: "actions" },
         state(word, dot, reading),
         lackingEngine(m.id) ? engineButton(lackingEngine(m.id))
@@ -588,11 +589,13 @@ const lackingEngine = (id) => S.status.engineChoice?.engines.find((e) => !e.inst
 const engineComing = (e) => updaterBusy() && !!S.status.update.engines?.includes(e.id);
 /** "needs vLLM" beside such a model's name. */
 const needsPill = (e) => (e ? h("span", { class: engineComing(e) ? "pill info" : "pill warn" }, `${engineComing(e) ? "installing" : "needs"} ${e.name}`) : null);
+/** Why its engine can't be installed now, as a line in the model's row. */
+const engineWait = (e) => (!e || e.reason || engineComing(e) ? undefined : S.status.engineChoice.locked ?? (updaterBusy() ? "The host is updating." : undefined));
+const engineWaitLine = (e) => (engineWait(e) ? h("p", { class: "cap" }, engineWait(e)) : null);
 /** Install vLLM…, in place of what the model's row would do with it. */
 const engineButton = (e) => {
-  const locked = S.status.engineChoice.locked;
   return e.reason || engineComing(e) ? null
-    : h("button", { type: "button", class: "sm", disabled: !!locked || updaterBusy(), title: locked, onclick: act(() => installEngine(e)) }, `Install ${e.name}…`);
+    : h("button", { type: "button", class: "sm", disabled: !!engineWait(e), onclick: act(() => installEngine(e)) }, `Install ${e.name}…`);
 };
 
 /** A starter's missing engine: its pill, why it can't be installed now, and the way to get both with one confirmation. */
@@ -603,7 +606,7 @@ function starterEngine(s, bytes, get) {
   const why = free != null && (e.disk ?? 0) * 2 ** 30 > free ? `${e.name} needs ${e.disk} GB on Docker's drive, which has ${size(free)} free.`
     : updaterBusy() ? "The host is updating. Its engines can change once that ends." : undefined;
   return {
-    pill: h("span", { class: why ? "pill warn" : "pill", title: why }, `needs ${e.name} engine`), off: !!why,
+    pill: h("span", { class: why ? "pill warn" : "pill" }, `needs ${e.name} engine`), why, download: e.download,
     get: () => installEngine(e, { name: s.name, bytes, get }),
   };
 }
@@ -628,8 +631,8 @@ function textStarters() {
         : s.fits === "too_big" ? h("span", { class: "pill warn", title: "More than any GPU here can give it." }, "too big for these GPUs")
         : engine ? engine.pill
         : s.fits === "ram" ? h("span", { class: "pill warn", title: "Runs slower: part of it stays in system RAM." }, "uses system RAM") : null,
-      off: installed || s.size > free || s.fits === "too_big" || !!engine?.off,
-      engine: !!engine, get: engine?.get ?? (() => getStarter(s)),
+      off: installed || s.size > free || s.fits === "too_big" || !!engine?.why,
+      engine, get: engine?.get ?? (() => getStarter(s)),
     };
   });
 }
@@ -998,7 +1001,7 @@ function imageModels() {
       duringDeletion(key, r.name, () => api(`/host/v1/recipes/${r.id}`, { method: "DELETE" })), { danger: true }];
     const parts = ["Download parts", () => post(`/host/v1/recipes/${r.id}/download-parts`)];
     return h("li", {},
-      h("div", { class: "main" }, h("div", { class: "name" }, r.name, needsPill(engine)), facts(h("span", {}, r.does.map(doesWord).join(" · ")), r.useFor && r.useFor !== "both" ? h("span", {}, r.useFor) : null)),
+      h("div", { class: "main" }, h("div", { class: "name" }, r.name, needsPill(engine)), facts(h("span", {}, r.does.map(doesWord).join(" · ")), r.useFor && r.useFor !== "both" ? h("span", {}, r.useFor) : null), engineWaitLine(engine)),
       deletingModels.get(key) ?? h("div", { class: "actions" }, badge,
         r.state === "proposed" ? button("Use", () => post(`/host/v1/recipes/${r.id}/confirm`)) : lacks ? button(...parts) : engine ? engineButton(engine) : null,
         rowMenu(r.name, [
@@ -1034,9 +1037,16 @@ function translationGroup() {
   const del = ["Delete…", async () => (await confirmFirst("Delete Headless Koharu? Its files the host downloaded are deleted.", "Delete", true)) &&
     duringDeletion(key, "Headless Koharu", () => api(`/host/v1/starters/${starter.id}`, { method: "DELETE" })), { danger: true }];
   const row = h("li", {},
-    h("div", { class: "main" }, h("div", { class: "name" }, "Headless Koharu", needsPill(engine)), facts(h("span", {}, "translate"), h("span", {}, plural(starter.parts.length, "part", "parts")), num(size(bytes)))),
+    h("div", { class: "main" }, h("div", { class: "name" }, "Headless Koharu", needsPill(engine)), facts(h("span", {}, "translate"), h("span", {}, plural(starter.parts.length, "part", "parts")), num(size(bytes))), engineWaitLine(engine)),
     deletingModels.get(key) ?? h("div", { class: "actions" }, badge, lacks ? button(...parts) : null, rowMenu("Headless Koharu", [lacks && parts, del])));
   return group("arch-translation", lacks > 0, ["Translation", " ", h("span", { class: "cap" }, "translate")], plural(1, "model", "models"), h("ul", { class: "rows" }, row));
+}
+
+/** What a picked starter downloads: its own files, then its engine. */
+function pickedSize({ bytes, engine }) {
+  const forEngine = engine?.download != null ? [num(engine.download), " GB"] : null;
+  if (!bytes) return forEngine ? [...forEngine, " to download for the engine"] : "nothing to download";
+  return [num(size(bytes)), " to download", ...(forEngine ? [", and ", ...forEngine, " for the engine"] : [])];
 }
 
 /** The host's starter recipes, as the download page's choices: a model's variants share a row. */
@@ -1053,8 +1063,8 @@ function imageStarters() {
       id: s.id, name: s.name, row: s.variantOf ?? s.name, variant: s.variant, group: s.family || s.template, does: s.does ?? [], words: [s.variantOf, s.variant, s.useFor, ...does], bytes, installed: here,
       facts: [...does, s.useFor, plural(s.parts.length, "part", "parts"), lacks.length ? [num(size(bytes)), " to download"] : "every part is on this host"],
       pill: here ? h("span", { class: "pill" }, "existing") : bytes > free ? h("span", { class: "pill warn", title: `${size(bytes)} to download, ${size(free)} free.` }, "not enough space") : engine?.pill ?? null,
-      off: here || bytes > free || !!engine?.off,
-      engine: !!engine, get: engine?.get ?? add,
+      off: here || bytes > free || !!engine?.why,
+      engine, get: engine?.get ?? add,
     };
   });
 }
@@ -1088,7 +1098,7 @@ function starterPicker(kind, all) {
     return h("div", { class: "starter" },
       h("label", { class: "choice" },
         h("input", { type: "radio", name: "starter", id: `starter-${kind}-${n}`, checked: isPicked, disabled: many ? allOff : s.off, onchange: () => { UI.pick[kind] = s.id; render(); } }),
-        h("span", { class: "choice-file" }, h("span", { class: "choice-name" }, many ? s.row : s.name, pill ? pill.cloneNode(true) : null), h("span", { class: "cap" }, summary))),
+        h("span", { class: "choice-file" }, h("span", { class: "choice-name" }, many ? s.row : s.name, pill ? pill.cloneNode(true) : null), h("span", { class: "cap" }, summary), pill && pill === s.engine?.pill && s.engine.why ? h("span", { class: "warn-text" }, s.engine.why) : null)),
       many && isPicked ? h("div", { class: "seg variant", role: "group", "aria-label": "Variant" },
         row.map((x, i) => h("button", { type: "button", id: `variant-${kind}-${i}`, "aria-pressed": String(x === s), disabled: x.off, title: x.off ? x.pill?.textContent : undefined, onclick: () => { UI.pick[kind] = x.id; render(); } }, x.variant ?? x.name))) : null);
   };
@@ -1113,7 +1123,7 @@ function starterPicker(kind, all) {
     groups.length ? h("div", { class: "groups", role: "radiogroup", "aria-label": kind === "text" ? "Starters" : "Starter recipes" }, groups)
       : h("p", { class: "empty" }, "No starters match. ", h("button", { type: "button", class: "link", onclick: clear }, "Clear")),
     h("div", { class: "foot" },
-      h("span", { class: "picked" }, picked ? [h("b", {}, picked.name), h("br"), h("span", { class: "cap" }, picked.bytes ? [num(size(picked.bytes)), " to download"] : "nothing to download")] : h("span", { class: "cap" }, "No starter picked")),
+      h("span", { class: "picked" }, picked ? [h("b", {}, picked.name), h("br"), h("span", { class: "cap" }, pickedSize(picked))] : h("span", { class: "cap" }, "No starter picked")),
       // The page stays put, as Lyrica's does: the row turns to downloading or existing, and Downloads counts it.
       h("button", { type: "button", id: `get-${kind}`, class: "primary", disabled: !picked, onclick: act(async () => { if (await picked.get() !== false) delete UI.pick[kind]; }) },
         picked?.engine ? (kind === "text" ? "Install engine and download…" : "Install engine and add…") : kind === "text" ? "Download" : "Add model"),

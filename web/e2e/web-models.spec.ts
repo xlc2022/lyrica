@@ -1614,9 +1614,9 @@ test("a model without its engine says which one it needs, and Install brings the
   const GB = 2 ** 30;
   const json = (body: unknown) => ({ status: 200, contentType: "application/json", body: JSON.stringify(body) });
   const shot = async (name: string) => { if (process.env.SCREENSHOTS) await page.screenshot({ path: `${process.env.SCREENSHOTS}/engines-${name}-${page.viewportSize()!.width}.png` }); };
-  let update: Record<string, unknown> = { available: true, state: "idle" };
+  let update: Record<string, unknown> = { available: true, state: "idle" }, free = 212 * GB;
   const status = () => ({ name: "box", version: "one", commit: "aaaa", fingerprint: "SHA256:aaaa", state: "running", gpus: [], downloads: { active: 0 }, modelsFolder: { path: "/srv/models", free: 2 ** 40 }, update,
-    engineChoice: { asked: true, free: 212 * GB, engines: [
+    engineChoice: { asked: true, free, engines: [
       { id: "llamacpp", name: "llama.cpp", runs: "Chat, embeddings, reranking", download: 2.5, disk: 7, installed: true, always: true, models: [] },
       { id: "vllm", name: "vLLM", runs: "Safetensors models, dictation", download: 9, disk: 33, installed: false, models: [{ id: "ada/hearing" }] },
       { id: "kokoro", name: "Kokoro", runs: "Voices", download: 2.1, disk: 6, installed: false, models: [] },
@@ -1649,7 +1649,19 @@ test("a model without its engine says which one it needs, and Install brings the
   await page.goto(`/#/u/${userId}/models/downloads/text`);
   await page.getByText("Voice", { exact: true }).click();
   await expect(page.locator(".starter")).toContainText("needs Kokoro engine");
+  // Too little disk: the reason is on the page, since a phone shows no tooltip.
+  free = 2 * GB;
+  await page.reload();
+  await page.getByText("Voice", { exact: true }).click();
+  await expect(page.getByText("Kokoro needs 6 GB on Docker's drive, which has 2.0 GB free.")).toBeVisible();
+  await expect(page.getByRole("radio", { name: /Kokoro 82M/ })).toBeDisabled();
+  await noHorizontalScroll(page);
+  await shot("starter-off");
+  free = 212 * GB;
+  await page.reload();
+  await page.getByText("Voice", { exact: true }).click();
   await page.getByRole("radio", { name: /Kokoro 82M/ }).check();
+  await expect(page.locator(".dl-foot")).toContainText("0.4 GB to download, and 2.1 GB for the engine");
   await shot("starter");
   await page.getByRole("button", { name: "Install engine and download…" }).click();
   const ask = page.getByRole("dialog");
@@ -1666,6 +1678,15 @@ test("a model without its engine says which one it needs, and Install brings the
   await page.locator("[data-entry=hearing] .lrow-main").click();
   const copy = page.locator("[data-offering=off-hearing]");
   await expect(copy).toContainText("needs vLLM");
+  update = { available: true, state: "downloading" };
+  await page.reload();
+  await page.locator("[data-entry=hearing] .lrow-main").click();
+  await expect(copy).toContainText("The host is updating.");
+  await expect(copy.getByRole("button", { name: "Install vLLM…" })).toBeDisabled();
+  await shot("model-off");
+  update = { available: true, state: "idle" };
+  await page.reload();
+  await page.locator("[data-entry=hearing] .lrow-main").click();
   await noHorizontalScroll(page);
   await shot("model");
   await copy.getByRole("button", { name: "Install vLLM…" }).click();

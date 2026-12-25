@@ -460,15 +460,22 @@ export const started = (what: string, host: string, upload = false) => `${upload
 /** What a vision projector or a draft does, for its pill's tooltip. */
 const COMPANION_TIPS = { vision: "Image input for the model", mtp: "Multi-token prediction: faster answers", dflash: "Drafts for the model: faster answers" } as const;
 
+/** What a picked starter downloads, for the foot: its own files, then its engine. */
+export function PickedSize({ bytes, engine, none }: { bytes: number; engine?: HostEngine; none: string }) {
+  const forEngine = engine?.download != null && <><span className="num">{engine.download}</span> GB</>;
+  if (!bytes) return forEngine ? <>{forEngine} to download for the engine</> : <>{none}</>;
+  return <><Size text={size(bytes)} /> to download{forEngine && <>, and {forEngine} for the engine</>}</>;
+}
+
 /** The engine a starter needs and the host lacks, and why it can't be installed now. */
-export function starterEngine(status: HostStatus | undefined, missing: string | undefined): { engine: HostEngine; word: string; off?: string } | undefined {
+export function starterEngine(status: HostStatus | undefined, missing: string | undefined): { engine: HostEngine; word: string; why?: string } | undefined {
   const engine = missing === undefined ? undefined : status?.engineChoice?.engines.find((e) => e.id === missing);
   if (!engine || engine.installed) return undefined;
   if (engineComing(status!, engine)) return undefined; // The model waits for it like for its own files.
   const free = status!.engineChoice!.free, need = (engine.disk ?? 0) * 2 ** 30;
   return { engine, word: `needs ${engine.name} engine`,
-    ...(free !== null && need > free ? { off: `${engine.name} needs ${engine.disk} GB on Docker's drive, which has ${size(free)} free.` }
-      : hostUpdating(status!) ? { off: "The host is updating. Its engines can change once that ends." } : {}) };
+    ...(free !== null && need > free ? { why: `${engine.name} needs ${engine.disk} GB on Docker's drive, which has ${size(free)} free.` }
+      : hostUpdating(status!) ? { why: "The host is updating. Its engines can change once that ends." } : {}) };
 }
 
 /* ---- Starters: the host's text, embedding, voice and dictation starters (host/API.md "Text starters") ---- */
@@ -483,13 +490,13 @@ const serverWord = (s: TextStarter) => (s.engine === "maya" ? "Maya" : SERVER_WO
 /** Not currently installed: neither on the host nor on its way there. */
 const installed = (s: TextStarter) => s.state !== "available";
 /** Why a starter can't be picked, as its pill, or what to know before picking it. */
-function starterPill(s: TextStarter, free: number, status?: HostStatus): { word: string; tip?: string; warn?: boolean; off: boolean } | undefined {
+function starterPill(s: TextStarter, free: number, status?: HostStatus): { word: string; tip?: string; why?: string; warn?: boolean; off: boolean } | undefined {
   if (s.state === "here") return { word: "existing", off: true };
   if (s.state === "downloading") return { word: "downloading", off: true };
   if (s.size > free) return { word: "not enough space", tip: `${size(s.size)} to download, ${size(free)} free.`, warn: true, off: true };
   if (s.fits === "too_big") return { word: "too big for these GPUs", tip: `Needs ${size(s.needs)} of GPU memory, more than the GPUs here can give it.`, warn: true, off: true };
   const needs = starterEngine(status, s.missing);
-  if (needs) return { word: needs.word, tip: needs.off, ...(needs.off ? { warn: true } : {}), off: !!needs.off };
+  if (needs) return { word: needs.word, why: needs.why, warn: !!needs.why, off: !!needs.why };
   if (s.fits === "ram") return { word: "uses system RAM", tip: "Runs slower: part of it stays in system RAM.", warn: true, off: false };
   return undefined;
 }
@@ -576,6 +583,7 @@ function TextStarterChoice({ row, picked, setPicked, free, status }: { row: Text
         <span className="choice-file">
           <span className="choice-name">{row.name}<Pill p={pill} /></span>
           <span className="cap">{facts}</span>
+          {pill?.why && <span className="warn-text">{pill.why}</span>}
         </span>
       </label>
       {many && isPicked && (
@@ -743,7 +751,7 @@ export function DownloadText({ ctx }: { ctx: MCtx }) {
           </>}
           <ErrorText error={problem || (source === "url" || source === "upload" || source === "starters" ? "" : look.error) || error} />
           <div className={source === "starters" ? "row dl-foot" : "row model-actions"}>
-            {source === "starters" && <span className="dl-picked">{pickedStarter ? <><b>{pickedStarter.name}</b><span className="cap"><Size text={size(pickedStarter.size)} /> to download</span></> : <span className="cap">No starter picked</span>}</span>}
+            {source === "starters" && <span className="dl-picked">{pickedStarter ? <><b>{pickedStarter.name}</b><span className="cap"><PickedSize bytes={pickedStarter.size} engine={lacks?.engine} none="nothing to download" /></span></> : <span className="cap">No starter picked</span>}</span>}
             <button type="button" onClick={() => { location.hash = back; }}>Cancel</button>
             <button type="button" className="primary" disabled={busy || look.busy} onClick={download}>{source === "upload" ? "Upload" : source === "starters" && lacks ? "Install engine and download…" : "Download"}</button>
           </div>

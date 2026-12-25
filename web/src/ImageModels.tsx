@@ -10,7 +10,7 @@ import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "rea
 import { get, post, put, u, type DeleteCopy, type HostEngine, type HostStatus, type HostStarter, type HubTokenInfo, type ModelsPage, type ModelUse, type OfferingInfo, type RecipeAction, type RecipeCopyPlan, type ServingSettings } from "./api.ts";
 import { fileChoices, HUB_WORD, size } from "./downloads.ts";
 import { foldersOf, freeFor, totalFree } from "./folders.ts";
-import { FolderField, GatedNote, HostField, LinkFields, pickedFolder, linkName, linkProblem, managedHosts, RepoField, Size, startDownload, starterEngine, startUploads, started, tokenFor, UploadFields, uploadProblem, useLookup, useUnfinishedUploads, wayBack } from "./Downloads.tsx";
+import { FolderField, GatedNote, HostField, LinkFields, pickedFolder, linkName, linkProblem, managedHosts, PickedSize, RepoField, Size, startDownload, starterEngine, startUploads, started, tokenFor, UploadFields, uploadProblem, useLookup, useUnfinishedUploads, wayBack } from "./Downloads.tsx";
 import { addEngine, EngineDialog, lackingEngine, NeedsEngine } from "./Engines.tsx";
 import { Icon } from "./icons.tsx";
 import {
@@ -991,8 +991,8 @@ export function ImageReview({ ctx }: { ctx: MCtx }) {
 }
 
 /** The foot's picked starter and what it downloads. */
-const StarterPicked = ({ s }: { s?: HostStarter }) => (
-  <span className="dl-picked">{s ? <><b>{s.name}</b><span className="cap">{toFetch(s).parts.length ? <><Size text={size(toFetch(s).bytes)} /> to download</> : "every part is on this host"}</span></> : <span className="cap">No starter picked</span>}</span>
+const StarterPicked = ({ s, engine }: { s?: HostStarter; engine?: HostEngine }) => (
+  <span className="dl-picked">{s ? <><b>{s.name}</b><span className="cap"><PickedSize bytes={toFetch(s).bytes} engine={engine} none="every part is on this host" /></span></> : <span className="cap">No starter picked</span>}</span>
 );
 
 /* ---- Download image model: a starter recipe, files from Hugging Face, a link, a scan of the host's models folder, or files from this computer ---- */
@@ -1101,10 +1101,11 @@ function StarterChoice({ row, added, picked, setPicked, tooBig, free, status }: 
   return (
     <div className="starter">
       <label className="choice">
-        <input type="radio" name="starter" checked={isPicked} disabled={big || !!needs?.off} onChange={() => setPicked(s.id)} />
+        <input type="radio" name="starter" checked={isPicked} disabled={big || !!needs?.why} onChange={() => setPicked(s.id)} />
         <span className="choice-file">
-          <span className="choice-name">{row.name}{row.items.some((x) => added.has(x.id)) && <span className="pill">added</span>}{big && <span className="pill warn" title={`${size(f.bytes)} to download, ${size(free)} free.`}>not enough space</span>}{!big && needs && <span className={needs.off ? "pill warn" : "pill"} title={needs.off}>{needs.word}</span>}</span>
+          <span className="choice-name">{row.name}{row.items.some((x) => added.has(x.id)) && <span className="pill">added</span>}{big && <span className="pill warn" title={`${size(f.bytes)} to download, ${size(free)} free.`}>not enough space</span>}{!big && needs && <span className={needs.why ? "pill warn" : "pill"}>{needs.word}</span>}</span>
           <span className="cap">{facts}</span>
+          {!big && needs?.why && <span className="warn-text">{needs.why}</span>}
         </span>
       </label>
       {many && isPicked && (
@@ -1276,7 +1277,7 @@ export function DownloadImage({ ctx }: { ctx: MCtx }) {
           </>}
           {source !== "workflow" && <ErrorText error={problem || (source === "huggingface" || source === "civitai" ? look.error : "") || error} />}
           {source !== "workflow" && <div className={source === "starters" ? "row dl-foot" : "row model-actions"}>
-            {source === "starters" && <StarterPicked s={starters.data?.[0].find((x) => x.id === starter)} />}
+            {source === "starters" && <StarterPicked s={starters.data?.[0].find((x) => x.id === starter)} engine={lacks?.engine} />}
             <button type="button" onClick={() => { location.hash = back; }}>{source === "scan" ? "Back" : "Cancel"}</button>
             {source !== "scan" && <button type="button" className="primary" disabled={busy || look.busy} onClick={download}>{source === "starters" ? (lacks ? "Install engine and add…" : "Add model") : source === "upload" ? "Upload" : "Download"}</button>}
           </div>}

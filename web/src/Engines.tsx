@@ -140,12 +140,13 @@ export const addEngine = (ctx: MCtx, endpointId: string, status: HostStatus, e: 
 export function NeedsEngine({ ctx, endpointId, host, status, engine: e, manages }: { ctx: MCtx; endpointId: string; host: string; status: HostStatus; engine: HostEngine; manages: boolean }) {
   const [asking, setAsking] = useState(false);
   const [run, busy, error] = useAction();
-  const locked = status.engineChoice!.locked;
+  const why = status.engineChoice!.locked ?? (hostUpdating(status) ? "The host is updating." : undefined);
   if (engineComing(status, e)) return <span className="pill">installing {e.name}</span>;
   return (
     <>
       <span className="pill warn">needs {e.name}</span>
-      {manages && !e.reason && <button type="button" className="link sm" disabled={busy || !!locked || hostUpdating(status)} title={locked} onClick={() => setAsking(true)}>Install {e.name}…</button>}
+      {manages && !e.reason && <button type="button" className="link sm" disabled={busy || !!why} onClick={() => setAsking(true)}>Install {e.name}…</button>}
+      {manages && !e.reason && why && <span className="cap">{why}</span>}
       <ErrorText error={error} />
       {asking && <EngineDialog engine={e} host={host} onCancel={() => setAsking(false)} onConfirm={() => { setAsking(false); void run(() => addEngine(ctx, endpointId, status, e)); }} />}
     </>
