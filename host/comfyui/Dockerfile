@@ -1,7 +1,7 @@
 # ComfyUI for the model host: pinned ComfyUI and custom nodes, no plugin
-# manager, and only these nodes load. Build from the repository root:
-#   docker build -f host/comfyui/Dockerfile --build-arg BASE=<cuda or rocm base> .
-# The bases are pinned by digest in host/compose.nvidia.yaml and compose.amd.yaml.
+# manager, and only these nodes load. Build in this folder: docker build .
+# The CUDA base is the default, and CI publishes that image (prebuilt.sh);
+# compose.amd.yaml pins the ROCm one, which is built on the host.
 ARG BASE=pytorch/pytorch:2.14.0-cuda13.0-cudnn9-runtime@sha256:9c99fafa01edfaa3d16da8c209b38b5970bb6fd6e72725ef60efc901489f70c6
 FROM ${BASE}
 
@@ -43,7 +43,7 @@ RUN set -eux; \
 # package is pinned with its hash in requirements.txt (made by lock.sh), and
 # none is resolved here. The system pip installs into the venv (--python), so
 # the venv needs no pip of its own.
-COPY host/comfyui/requirements.txt /tmp/requirements.txt
+COPY requirements.txt /tmp/requirements.txt
 RUN set -eux; \
     python3 -m venv --system-site-packages --without-pip /opt/venv; \
     python3 -m pip --python /opt/venv/bin/python install --no-cache-dir --require-hashes --no-deps -r /tmp/requirements.txt; \
@@ -52,14 +52,14 @@ RUN set -eux; \
     /opt/venv/bin/python -m compileall -q /opt/comfyui
 ENV PATH=/opt/venv/bin:$PATH
 
-COPY host/comfyui/extra_model_paths.yaml /opt/comfyui/extra_model_paths.yaml
+COPY extra_model_paths.yaml /opt/comfyui/extra_model_paths.yaml
 # Our own nodes: a clip and its poster go back over the websocket, never to disk; a
 # driving clip's frames are picked at the model's frame rate.
-COPY host/comfyui/websocket_video_save.py /opt/comfyui/custom_nodes/websocket_video_save.py
-COPY host/comfyui/video_frames.py /opt/comfyui/custom_nodes/video_frames.py
-COPY host/comfyui/clip_chain.py /opt/comfyui/custom_nodes/clip_chain.py
-COPY host/comfyui/mask_crop.py /opt/comfyui/custom_nodes/mask_crop.py
-COPY host/comfyui/gate.py /opt/gate.py
+COPY websocket_video_save.py /opt/comfyui/custom_nodes/websocket_video_save.py
+COPY video_frames.py /opt/comfyui/custom_nodes/video_frames.py
+COPY clip_chain.py /opt/comfyui/custom_nodes/clip_chain.py
+COPY mask_crop.py /opt/comfyui/custom_nodes/mask_crop.py
+COPY gate.py /opt/gate.py
 # /status is a volume gate.py writes to; a new volume takes this folder's owner.
 # The SeedVR2 node's upscaler creates models/SEEDVR2 under ComfyUI's models
 # folder before it looks for its files (os.makedirs, uncaught), and the

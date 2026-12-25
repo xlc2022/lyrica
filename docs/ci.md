@@ -296,12 +296,15 @@ Thus the boundary is a repository setting, not the workflows.
 `prebuilt-images.yml` builds these images:
 
 - the llama.cpp, sd-server and whisper-server images for the CMP 100-210
+- ComfyUI on CUDA
+- the two CUDA flavours of the Kokoro speech server
 - the two CUDA flavours of the Qwen3-TTS speech server
 - Headless Koharu (host/README.md). Its first tag was built on the machine
   of the operator and pushed manually.
 
 The workflow runs when `host/llamacpp/`, `host/sdcpp/`, `host/whispercpp/`,
-`host/speech-qwen/`, `host/koharu/`, `host/prebuilt.sh` or the workflow
+`host/comfyui/`, `host/speech/`, `host/speech-qwen/`, `host/koharu/`,
+`host/prebuilt.sh` or the workflow
 file changes.
 
 1. Each job first calculates the tag of its image. The tag is a hash of the
@@ -340,9 +343,9 @@ finds the tag after the merge and does not compile it again.
 
 ### Other image workflows
 
-- `host-images.yml` builds the ComfyUI image and the CUDA speech images
-  when their folders or compose files change. It only builds; it never
-  publishes.
+- `host-images.yml` builds the ComfyUI image for AMD (ROCm) when its folder
+  or `compose.amd.yaml` changes. It only builds; it never publishes. AMD
+  hosts build that image themselves.
 - `starters.yml` checks every starter file (`host/starters/`) against
   Hugging Face and Civitai. It is its own workflow. Thus a starter change
   builds no image.

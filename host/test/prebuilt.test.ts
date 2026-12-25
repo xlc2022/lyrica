@@ -113,6 +113,13 @@ describe("the CMP's prebuilt images", () => {
     expect(read("install.sh")).toMatch(/\[\[ -n \$PREBUILT \]\] \|\| FILES\+=:compose\.speech-qwen\.build\.yaml/);
   });
 
+  it("include ComfyUI and Kokoro for NVIDIA, each flavour from its own folder", () => {
+    expect(sh(host, "prebuilt_dir comfyui; prebuilt_dir speech-cuda; prebuilt_dir speech-cuda-volta; prebuilt_dir speech-qwen-cu126").split("\n")).toEqual(["comfyui", "speech", "speech", "speech-qwen"]);
+    expect(sh(host, "prebuilt_flavour speech-cuda; prebuilt_flavour speech-cuda-volta; prebuilt_flavour speech-qwen-cu130; prebuilt_flavour comfyui").split("\n")).toEqual(["cuda", "cuda-volta", "cu130"]);
+    // The folder is the whole build context, so the tag sees everything that goes in.
+    for (const dir of ["comfyui", "speech"]) expect(readFileSync(join(host, dir, "Dockerfile"), "utf8")).not.toMatch(/^COPY host\//m);
+  });
+
   it("tell a host whose every NVIDIA card is a CMP, which vLLM can't run on, from a mixed one", () => {
     const only = (...cards: string[]) => sh(host, `cmp_only "$IDS" && echo yes || echo no`, { IDS: cards.join("\n") });
     expect(only("0, 0x1D8410DE")).toBe("yes");

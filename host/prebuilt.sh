@@ -1,9 +1,9 @@
 # The images CI builds (.github/workflows/prebuilt-images.yml) and install.sh
 # pulls, building them here only when a pull can't be had: the CMP 100-210's
-# own (llamacpp/, sdcpp/, whispercpp/), the Qwen3-TTS speech server's two
-# flavours (speech-qwen/ as speech-qwen-cu126 and speech-qwen-cu130) and
-# Headless Koharu (koharu/). Sourced
-# by both, so they agree on where the images are, what they're built for and
+# own (llamacpp/, sdcpp/, whispercpp/), ComfyUI on CUDA (comfyui/), the Kokoro
+# speech server's two CUDA flavours (speech/ as speech-cuda and
+# speech-cuda-volta), the Qwen3-TTS one's two (speech-qwen/ as
+# speech-qwen-cu126 and speech-qwen-cu130) and Headless Koharu (koharu/). Sourced by both, so they agree on where the images are, what they're built for and
 # what they're tagged.
 
 # The registry and namespace: the one line to change for another registry,
@@ -12,7 +12,8 @@ PREBUILT_REGISTRY=${LYRICA_HOST_REGISTRY:-ghcr.io/xlc2022}
 
 # The CUDA capabilities each published image is built for. llama.cpp and
 # whisper-server run on any GPU of the host, so their list covers the cards a
-# CMP is likely to sit beside; sd-server runs on the CMP alone.
+# CMP is likely to sit beside; sd-server runs on the CMP alone. ComfyUI and
+# Kokoro have no list: built here, they would hold the same packages.
 prebuilt_archs() {
   case $1 in
     llamacpp) echo "70-real;75-real;80-real;86-real;89-real;120-real" ;;
@@ -39,8 +40,9 @@ prebuilt_matching_archs() {
   printf '%s\n' "$matching"
 }
 
-# An image's build folder: the Qwen3-TTS flavours share speech-qwen/.
-prebuilt_dir() { echo "${1%-cu1[0-9][0-9]}"; }
+# An image's build folder and its FLAVOUR build argument: a speech server's flavours share one folder.
+prebuilt_dir() { case $1 in speech-qwen-*) echo speech-qwen ;; speech-*) echo speech ;; *) echo "$1" ;; esac; }
+prebuilt_flavour() { case $1 in speech-qwen-*) echo "${1#speech-qwen-}" ;; speech-*) echo "${1#speech-}" ;; esac; }
 
 # An image's tag: a hash of its build context (the Dockerfile, which pins its
 # base images and source commit, and the files beside it) and the
@@ -87,6 +89,8 @@ prebuilt_for() {
   case $1 in
     speech-qwen-*) echo "Qwen3-TTS voices" ;;
     koharu) echo "Headless Koharu" ;;
+    comfyui) echo "ComfyUI" ;;
+    speech-*) echo "Kokoro voices" ;;
     *) echo "CMP 100-210" ;;
   esac
 }

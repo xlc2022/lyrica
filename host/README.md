@@ -1531,9 +1531,8 @@ file, its vocabulary and `voices/`.
 
 - It runs on one GPU on an NVIDIA host (CUDA), and on the CPU in other
   cases. Kokoro is small enough for the two.
-- On a host with a CMP 100-210, `compose.cmp.speech.yaml` builds it with an
-  older cuDNN that still has Volta kernels
-  (`requirements.cuda-volta.txt`). Thus a Blackwell card adjacent to the
+- On a host with a CMP 100-210, `install.sh` selects the image with an older
+  cuDNN that still has Volta kernels (`requirements.cuda-volta.txt`). Thus a Blackwell card adjacent to the
   CMP cannot run voices.
 - It runs as the user that downloads the models (10001). Thus it reads
   them, whichever mode `lyrica/` has.
@@ -2108,19 +2107,22 @@ when unlocked).
   approximately two times as fast again.
 
 **Prebuilt images.** CI publishes this image, the images of sd-server and
-whisper-server, and the two flavours of the Qwen3-TTS speech server
+whisper-server, ComfyUI on CUDA, the two CUDA flavours of the Kokoro speech
+server and the two of the Qwen3-TTS one
 (`.github/workflows/prebuilt-images.yml`). The tag is a hash of their build
 folder and CUDA capabilities. The registry is the one that `prebuilt.sh`
 names (one line, or `LYRICA_HOST_REGISTRY`).
 
 - `install.sh` pulls the tag that matches its own code when the image
-  covers the compute capability of each GPU.
+  covers the compute capability of each GPU. ComfyUI and Kokoro have no such
+  list, because an image built on the host would hold the same packages.
 - It checks the content label of the image. Then it runs the image by the
   digest that it checked. Thus a tag that is pushed again later changes
   nothing.
 - In other cases it adds `compose.cmp.build.yaml` (or
-  `compose.sdcpp.build.yaml`, `compose.whisper.build.yaml`) and builds the
-  image for the GPUs of the host. This takes some time, and the script says
+  `compose.sdcpp.build.yaml`, `compose.whisper.build.yaml`,
+  `compose.comfyui.build.yaml`, `compose.speech.build.yaml`) and builds the
+  image on the host. This takes some time, and the script says
   why.
 
 #### llama.cpp
@@ -2185,8 +2187,10 @@ NVIDIA, or from the sysfs of AMD (with GTT for an integrated GPU).
 ### `speech`
 
 `speech` (`speech/`) is our image. It is a small Python server around ONNX
-Runtime that loads and unloads voice models as host-api asks. The CPU build
-is in `compose.yaml`. `compose.nvidia.yaml` builds it for CUDA.
+Runtime that loads and unloads voice models as host-api asks. CI
+publishes the two CUDA images (`speech-cuda` and `speech-cuda-volta`).
+`install.sh` builds the CPU image on the host (`compose.speech.build.yaml`),
+and a CUDA image only when it cannot pull it.
 
 ### `fetch`
 

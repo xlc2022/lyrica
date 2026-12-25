@@ -1,0 +1,8 @@
+# compose.yaml's Kokoro speech server built here: install.sh adds this for the
+# CPU's, which is small, and when a published CUDA image can't be used.
+services:
+  speech:
+    build:
+      context: speech
+      args:
+        FLAVOUR: ${SPEECH_FLAVOUR:?run install.sh}

@@ -1,0 +1,6 @@
+# compose.nvidia.yaml's ComfyUI built here: install.sh adds this when the
+# published image can't be used.
+services:
+  comfyui:
+    build:
+      context: comfyui

@@ -20,7 +20,7 @@ function installWith(given: string | null | { env: string; df: string }, caps: s
   mkdirSync(bin);
   mkdirSync(models);
   for (const f of ["install.sh", "prebuilt.sh", "engines.sh", "engines.conf"]) copyFileSync(join(host, f), join(dir, f));
-  for (const f of ["llamacpp", "whispercpp", "sdcpp", "speech-qwen", "koharu"]) symlinkSync(join(host, f), join(dir, f));
+  for (const f of ["llamacpp", "whispercpp", "sdcpp", "comfyui", "speech", "speech-qwen", "koharu"]) symlinkSync(join(host, f), join(dir, f));
   // Like the updater, carry settings into a release tree and run install.sh --yes.
   if (env !== null) writeFileSync(join(dir, ".env"), `HOST_NAME=test-host\nGPU_VENDOR=nvidia\nMODELS_DIR=${models}\nTS_HOSTNAME=test-host\n${env}`);
   const stub = (name: string, script: string) => writeFileSync(join(bin, name), `#!/usr/bin/env bash\n${script}\n`, { mode: 0o755 });
@@ -28,7 +28,8 @@ function installWith(given: string | null | { env: string; df: string }, caps: s
     -L) exit 0 ;;
     --query-gpu=name) echo "Test GPU" ;;
     --query-gpu=driver_version) echo "580.0" ;;
-    --query-gpu=pci.device_id) echo "0x1df410de" ;;
+    # A CMP 100-210, or an RTX 4090 for 8.9.
+    --query-gpu=pci.device_id) if [[ $TEST_CAPS == 8.9 ]]; then echo "0x268410de"; else echo "0x1df410de"; fi ;;
     --query-gpu=index,pci.device_id)
       echo "0, 0x1df410de"
       if [[ $TEST_CAPS == *$'\\n'* ]]; then echo "1, 0x000010de"; fi ;;
@@ -91,6 +92,15 @@ it("keeps Qwen3-TTS when the later GPU does not match its image", () => {
   expect(run.status, run.stdout + run.stderr).toBe(0);
   expect(run.settings).toMatch(/^SPEECH_QWEN_IMAGE=registry\.example\/test\/lyrica-host-speech-qwen-cu126:[0-9a-f]{16}$/m);
   expect(run.settings).not.toMatch(/^COMPOSE_PROFILES=.*koharu/m);
+});
+
+it("pulls ComfyUI and Kokoro on NVIDIA, with Kokoro's Volta image beside a CMP", () => {
+  const run = install("8.9", "--no-start");
+  expect(run.status, run.stdout + run.stderr).toBe(0);
+  expect(run.settings).toMatch(/^COMFYUI_IMAGE=registry\.example\/test\/lyrica-host-comfyui:[0-9a-f]{16}$/m);
+  expect(run.settings).toMatch(/^SPEECH_IMAGE=registry\.example\/test\/lyrica-host-speech-cuda:[0-9a-f]{16}$/m);
+  expect(run.settings).not.toMatch(/compose\.(comfyui|speech)\.build\.yaml/);
+  expect(install("7.0\n8.6", "--no-start").settings).toMatch(/^SPEECH_IMAGE=registry\.example\/test\/lyrica-host-speech-cuda-volta:[0-9a-f]{16}$/m);
 });
 
 it("still aborts when the NVIDIA compute query fails", () => {
