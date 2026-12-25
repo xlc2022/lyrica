@@ -105,7 +105,7 @@ holds the GPU of its ComfyUI until it is complete.
   Before you install it, find where the host and its users are.
 
 The ComfyUI image got a new node that saves video. Thus the next Update or
-`host/install.sh` builds the image again.
+`host/install.sh` gets a new image.
 
 ## SCAIL-2
 
@@ -125,7 +125,7 @@ moves.
   acknowledgement in publications, lawful use (privacy law included) and
   obedience to trade controls.
 - Its node that reads frames is one more addition to the ComfyUI image.
-  Thus the next Update builds the image again.
+  Thus the next Update gets a new image.
 
 ## More H3 starters
 

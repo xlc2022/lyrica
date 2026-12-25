@@ -30,9 +30,9 @@ If the GPU runs out of memory, try a smaller batch. Private threads
 use local models.
 
 SeedVR2 upscales images and clips. If the host predates 2026-11-08,
-[update it](host-operations.md#upgrade) to rebuild ComfyUI with write
-access to the SeedVR2 model directory. ComfyUI starts when the host
-loads an image recipe and stops when it unloads the last one.
+[update it](host-operations.md#upgrade). The update gets a new ComfyUI
+image with write access to the SeedVR2 model directory. ComfyUI starts
+when the host loads an image recipe and stops when it unloads the last one.
 
 ### Check an image recipe
 
@@ -138,8 +138,8 @@ different card.
   image.
 
 Krea 2 Turbo Uncensored needs a host on a commit from 2026-11-08 or later.
-Do an Update, or run `git pull && host/install.sh`. This builds the ComfyUI
-image again. An older image cannot load the RES4LYF node.
+Do an Update, or run `git pull && host/install.sh`. This gets a new ComfyUI
+image. An older image cannot load the RES4LYF node.
 
 **Realism by Stable Yogi v3.** The two starters are a community fine-tune
 of Krea 2 from Civitai. They share one 14.1 GB model file, the encoder of
@@ -256,8 +256,8 @@ standard 2.1 starter.
   starters, the reset changes CFG 3 to CFG 1. An image then takes
   approximately half the time.
 - A masked edit on a 2.1 starter needs a new ComfyUI node. Run **Update…**
-  on the host before you make masked edits. The update builds the ComfyUI
-  image again.
+  on the host before you make masked edits. The update gets a new ComfyUI
+  image.
 - To get the texture-fix VAE for an older model, install the Max Realism
   starter. It downloads only the VAE when the model and the encoder are
   there. Then select that VAE in the drawer of the older model.
@@ -343,9 +343,8 @@ with the PrunaAI fine-tune of MiniMax H3.
 - It makes one image for each request, at 8 megapixels by default, as
   PrunaAI recommends. Smaller images look too sharp.
 - The two starters need ComfyUI 0.44 or later. Update the host before you
-  add them (an Update, or `git pull && host/install.sh`). This builds the
-  ComfyUI image again (now 0.46.2). An older image does not have their
-  nodes.
+  add them (an Update, or `git pull && host/install.sh`). This gets a new
+  ComfyUI image. An older image does not have their nodes.
 - Their weights use the MiniMax H3 Community License, as the weights of H3
   Turbo do.
 

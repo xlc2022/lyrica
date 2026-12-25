@@ -95,9 +95,10 @@ again.
 When a release changes them, run `git pull && host/install.sh` once from
 the checkout. On NixOS, rebuild the system.
 
-During a ComfyUI build, the updater retries a custom node download if
-it stays below 10 KB/s for two minutes. The build fails after three
-unsuccessful attempts.
+An NVIDIA host downloads the ComfyUI and Kokoro images. An AMD host builds
+ComfyUI, and a host without NVIDIA builds Kokoro. During a ComfyUI build,
+the updater retries a custom node download if it stays below 10 KB/s for
+two minutes. The build fails after three unsuccessful attempts.
 
 ### Active release and checkout
 
