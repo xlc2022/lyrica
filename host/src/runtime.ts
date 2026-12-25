@@ -14,6 +14,7 @@ import { PRIORITIES, type Priority, type Scheduler } from "./scheduler.ts";
 import { Jobs } from "./jobs.ts";
 import { IMAGE_BASE64, inputImage } from "./images.ts";
 import { KOHARU_ID } from "./koharu.ts";
+import { oneLine } from "./whispercpp.ts";
 import { withStarterSampling } from "./text-starters.ts";
 
 /** How long an API access request waits for one of its slots, as long as a chat request waits for the GPU. */
@@ -700,7 +701,7 @@ export class Runtime {
     const raw = await readRaw(req);
     const { model, audioSeconds } = await this.dictated(raw, type);
     const started = Date.now();
-    await this.pass(req, res, model, "/v1/audio/transcriptions", raw, type);
+    await this.pass(req, res, model, "/v1/audio/transcriptions", raw, type, undefined, model.server === "whispercpp" ? { rewrite: oneLine() } : {});
     this.count(model.id, { requests: 1, seconds: (Date.now() - started) / 1000, audioSeconds });
   }
 

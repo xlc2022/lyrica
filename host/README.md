@@ -1506,6 +1506,8 @@ model is.
 - It holds one model at a time. Thus the load of a different model unloads
   the first.
 - It accepts WAV only.
+- It detects the language when a request names none. host-api
+  removes the line breaks that it puts between stretches of speech.
 - The speech setting of the GPUs applies to it.
 - It runs as 10001, has no route out, logs nothing and saves nothing.
 - On the CMP of danube, large-v3-turbo q8_0 transcribes 180 s of English in
@@ -1757,6 +1759,8 @@ Pin the two. Thus speech and dictation never wait for a load.
 
 `bench/speech/` compares voice models and dictation models on a Windows
 machine with an NVIDIA GPU, and makes samples for you to hear.
+`bench/dictation/` compares whisper.cpp and vLLM for Dictation on a Linux
+host, for speed and accuracy on public speech.
 
 ## Pairing
 
