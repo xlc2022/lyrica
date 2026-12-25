@@ -1585,6 +1585,17 @@ export class Models {
     return status;
   }
 
+  /**
+   * Asks a model host for these engines besides llama.cpp (host/README.md, "Engines"). It serves on while its updater
+   * downloads a new one, so it isn't away yet.
+   */
+  async hostEngines(actor: User, id: string, engines: string[]): Promise<unknown> {
+    const ep = this.needHost(actor.id, id);
+    if (ep.shared && !this.users.get(actor.id)?.admin) throw new Forbidden("only an administrator can manage a shared model host");
+    await this.hostCall(ep, "POST", "/host/v1/engines", { engines });
+    return this.hostCall(ep, "GET", "/host/v1/status");
+  }
+
   private needHost(userId: string, id: string): Endpoint {
     const ep = this.endpoint(userId, id);
     if (!ep || ep.api !== "host") throw new NoModel(`no model host ${id}`);
@@ -2645,7 +2656,8 @@ export class Models {
 
 
 const clean = (o: Record<string, unknown>) => Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined));
-/** A host status whose updater is at work (host/API.md, "POST /host/v1/update"). */
+/** A host status whose updater is at work (host/API.md, "POST /host/v1/update"), short of only downloading an engine, while the host serves. */
 function updating(status: unknown): boolean {
-  return ["requested", "fetching", "draining", "building", "rolling-back"].includes((status as { update?: { state?: string } }).update?.state ?? "");
+  const update = (status as { update?: { state?: string; engines?: unknown } }).update;
+  return ["draining", "building", "rolling-back", ...(update?.engines ? [] : ["requested", "fetching"])].includes(update?.state ?? "");
 }

@@ -117,6 +117,31 @@ removes unused images belonging to the stack. Docker's build cache and
 other applications' images stay in place. A rollback rebuilds or pulls
 the images it needs.
 
+### Install or uninstall an engine
+
+An engine is a server that runs one kind of model
+([the list](host-installation.md#choose-the-engines)). On a host that you
+installed before 2026-12-25, run `install.sh` by hand one time first. On
+NixOS, rebuild with the new release, then run it.
+
+**When you uninstall an engine, its models stop until you install it again.**
+Their files and settings stay.
+
+1. In Lyrica, open Models → Hosts and endpoints and select **N engines** on
+   the card of the host. Or open **Engines** on the dashboard of the host.
+2. Select **Install…** or **Uninstall…** and confirm.
+3. Wait. The host continues to serve while an engine downloads. Then it
+   completes the jobs that run, pauses, and starts again.
+4. Make sure that the engine is below **Installed**.
+
+If the download fails or the disk is too full, nothing changes and the card
+shows the cause. If the host does not start with the new engine, it goes back
+to the engines before.
+
+**From the command line:** `sudo lyrica-host-update --engines comfyui,kokoro`
+with the full list. If `services.lyrica-host.engines` is set on NixOS, change
+it there.
+
 ### Move to another models folder
 
 Use one of these procedures:

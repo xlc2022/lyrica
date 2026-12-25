@@ -15,7 +15,9 @@ import { HistoryList } from "./History.tsx";
 import { Icon } from "./icons.tsx";
 import { Downloads, DownloadText, Size } from "./Downloads.tsx";
 import { size } from "./downloads.ts";
+import { EngineNote, EnginePicker, EnginesDrawer } from "./Engines.tsx";
 import { foldersOf, totalFree } from "./folders.ts";
+import { fetchingEngines, hostUpdating } from "./hostUpdate.ts";
 import { DownloadImage, ImageModels, ImageReview } from "./ImageModels.tsx";
 import { EditWorkflow } from "./Workflows.tsx";
 import { duration, RowMenu } from "./Machines.tsx";
@@ -76,9 +78,9 @@ export function stateOf(ep: Endpoint, host?: Host): { dot: string; word: string;
   const since = ep.downSince ? duration(Date.now() - Date.parse(ep.downSince)) : undefined;
   if (ep.api === "host" && host && "status" in host) {
     const s = host.status.state;
-    if (hostUpdating(host.status)) {
+    if (hostUpdating(host.status) && !fetchingEngines(host.status)) {
       const u = host.status.update!;
-      return u.models ? { dot: "info", word: "Changing folders" } : { dot: "info", word: UPDATE_STEPS[u.state] ?? "Updating", ...(u.tag ? { tip: `Updating to ${releaseName(u.tag)}` } : {}) };
+      return u.models ? { dot: "info", word: "Changing folders" } : u.engines ? { dot: "info", word: "Changing engines" } : { dot: "info", word: UPDATE_STEPS[u.state] ?? "Updating", ...(u.tag ? { tip: `Updating to ${releaseName(u.tag)}` } : {}) };
     }
     if (s === "running") return ep.listError ? listNotRead(ep.listError) : { dot: "up", word: SHARED_UI.hostStates.running };
     if (s === "restarting") return { dot: "info", word: SHARED_UI.hostStates.restarting };
@@ -110,8 +112,6 @@ export function StateWord({ ep, host }: { ep: Endpoint; host?: Host }) {
 
 /** A host update's step as its state word (host/update.sh's states); "requested" waits for the updater to pick it up. */
 const UPDATE_STEPS: Partial<Record<string, string>> = { requested: "Updating", fetching: "Fetching", draining: "Draining", building: "Building", "rolling-back": "Rolling back" };
-/** The host's updater is at work: it pauses, restarts and comes back on Lyrica's release. */
-export const hostUpdating = (s: HostStatus) => !!s.update && ["requested", "fetching", "draining", "building", "rolling-back"].includes(s.update.state);
 /** Why a host's update failed, from the updater's step (host/API.md, "POST /host/v1/update"). */
 function updateFailure(step: string | undefined): string {
   if (step === "fetch") return "it couldn't fetch the release; check that its deploy key is added";
@@ -185,7 +185,7 @@ function updateOffer(p: ModelsPage | undefined, s: HostStatus | undefined): { re
 }
 
 const loadedNothing = (h?: Host) => !!h && "status" in h && h.status.gpus.every((g) => !g.models.length);
-const paused = (h?: Host) => !!h && "status" in h && !hostUpdating(h.status) && (h.status.state === "paused" || h.status.state === "pausing");
+const paused = (h?: Host) => !!h && "status" in h && (!hostUpdating(h.status) || fetchingEngines(h.status)) && (h.status.state === "paused" || h.status.state === "pausing");
 /** The host has revoked this server: pairing again is the fix. */
 const unpaired = (h?: Host) => !!h && "error" in h && !!h.unpaired;
 
@@ -398,7 +398,7 @@ function PauseButton({ ctx, ep, host }: { ctx: MCtx; ep: Endpoint; host?: Host }
   const empty = !isPaused && loadedNothing(host);
   return (
     <>
-      <button type="button" className="sm" disabled={busy || empty || host.status.state === "restarting" || hostUpdating(host.status)} title={empty ? "Nothing is loaded" : undefined}
+      <button type="button" className="sm" disabled={busy || empty || host.status.state === "restarting" || (hostUpdating(host.status) && !fetchingEngines(host.status))} title={empty ? "Nothing is loaded" : undefined}
         onClick={() => void run(() => control(ctx, ep.id, isPaused ? "resume" : "pause"))}>{isPaused ? "Resume" : "Pause"}</button>
       {error && <ErrorText error={error} />}
     </>
@@ -1028,11 +1028,17 @@ function Hosts({ ctx }: { ctx: MCtx }) {
   const [adding, setAdding] = useState(false);
   const [editing, setEditing] = useState<Endpoint>();
   const [editingHost, setEditingHost] = useState<Endpoint>();
+  const [engines, setEngines] = useState<Endpoint>();
   const [signIn, setSignIn] = useState(false);
   const [voice, setVoice] = useState<OfferingInfo>();
-  const close = useCallback(() => { setAdding(false); setEditing(undefined); setEditingHost(undefined); setSignIn(false); }, []);
+  const close = useCallback(() => { setAdding(false); setEditing(undefined); setEditingHost(undefined); setEngines(undefined); setSignIn(false); }, []);
   const closeVoice = useCallback(() => setVoice(undefined), []);
   const [run, , error] = useAction();
+  // The drawer stays open while the host restarts and doesn't answer: what it last said.
+  const answered = engines && p && hostOf(p, engines.id);
+  const last = useRef<HostStatus>(undefined);
+  if (!engines) last.current = undefined; else if (answered && "status" in answered) last.current = answered.status;
+  const enginesOn = last.current;
   const facts = p && <>{plural(hosts.length, "paired host", "paired hosts")} · {plural(plain.length, "plain endpoint", "plain endpoints")}</>;
   const actions = <>
     {p && <Switch label="Read model lists daily" hint={`Reads the model list of ${ctx.user.admin ? "every endpoint, shared ones included" : "each own endpoint"} once a day, so new models appear and dropped ones go to Clean up. No model is called.`}
@@ -1049,7 +1055,7 @@ function Hosts({ ctx }: { ctx: MCtx }) {
             <h2 id="h-model-hosts">Model hosts</h2>
             <span className="cap legend"><span><i className="seg-pinned" />Pinned</span><span><i className="seg-loaded" />Loaded on demand</span><span><i className="seg-vllm" />vLLM share</span>{hosts.some((ep) => ramOf(hostOf(p, ep.id))) && <span><i className="seg-ram" />In system RAM</span>}</span>
           </div>
-          {hosts.map((ep) => <HostCard key={ep.id} ctx={ctx} ep={ep} host={hostOf(p, ep.id)} others={eps} onVoice={setVoice} onEdit={() => setEditingHost(ep)} />)}
+          {hosts.map((ep) => <HostCard key={ep.id} ctx={ctx} ep={ep} host={hostOf(p, ep.id)} others={eps} onVoice={setVoice} onEdit={() => setEditingHost(ep)} onEngines={() => setEngines(ep)} />)}
         </section>
       )}
       {p && (
@@ -1065,6 +1071,12 @@ function Hosts({ ctx }: { ctx: MCtx }) {
       {editingHost && p && (
         <>
           <HostDrawer key={editingHost.id} ctx={ctx} ep={editingHost} host={hostOf(p, editingHost.id)} onClose={close} />
+          <div className="scrim drawer-scrim" aria-hidden="true" onClick={close} />
+        </>
+      )}
+      {engines && enginesOn?.engineChoice && (
+        <>
+          <EnginesDrawer key={engines.id} ctx={ctx} endpointId={engines.id} name={engines.name} status={enginesOn} onClose={close} />
           <div className="scrim drawer-scrim" aria-hidden="true" onClick={close} />
         </>
       )}
@@ -1244,7 +1256,7 @@ function useEndpointActions(ctx: MCtx, ep: Endpoint, others: Endpoint[], onSignI
  * server), Edit and ⋯; one facts line (address, version, models folder, free space, who can use it, its models,
  * Dashboard); a failed update or move; each GPU.
  */
-function HostCard({ ctx, ep, host, others, onVoice, onEdit }: { ctx: MCtx; ep: Endpoint; host?: Host; others: Endpoint[]; onVoice: (m: OfferingInfo) => void; onEdit: () => void }) {
+function HostCard({ ctx, ep, host, others, onVoice, onEdit, onEngines }: { ctx: MCtx; ep: Endpoint; host?: Host; others: Endpoint[]; onVoice: (m: OfferingInfo) => void; onEdit: () => void; onEngines: () => void }) {
   const userId = ctx.user.id;
   const editable = canEdit(ctx, ep);
   const [open, setOpen] = useState(false);
@@ -1291,13 +1303,15 @@ function HostCard({ ctx, ep, host, others, onVoice, onEdit }: { ctx: MCtx; ep: E
         {status?.apiAccess && <><span className="sep">·</span><span title="Other programs use this model through the host's own API access, with a key. Set on the host's dashboard.">API access</span><code title={status.apiAccess.model}>{ep.models.find((m) => m.modelId === status.apiAccess!.model)?.displayName ?? shortModel(status.apiAccess.model)}</code></>}
         <span className="sep">·</span><span>{ep.shared ? "shared" : "only you"}</span>
         <span className="sep">·</span><button type="button" className="link sm" aria-expanded={open} onClick={() => setOpen(!open)}>{plural(ep.models.length, "model", "models")}</button>
+        {editable && status?.engineChoice && <><span className="sep">·</span><button type="button" className="link sm" aria-haspopup="dialog" onClick={onEngines}>{plural(status.engineChoice.engines.filter((e) => e.installed).length, "engine", "engines")}</button></>}
         {editable && <><span className="sep">·</span><DashboardButton ctx={ctx} ep={ep} /></>}
       </div>
       <ErrorText error={error} />
       {editable && status && foldersOf(status).filter((f) => f.unmounted).map((f) => (
         <p key={f.name} className="warn-text" role="note">Models folder <code>{f.name}</code> not mounted at <code>{f.path}</code>. Mount the drive, then restart the host.</p>
       ))}
-      {failed && (failed.models
+      {editable && status && <EngineNote status={status} />}
+      {failed && !failed.engines && (failed.models
         ? <p className="warn-text" role="note">Folder change failed: {folderFailure(failed.error)}.</p>
         : <p className="warn-text" role="note">The update to {failed.tag?.startsWith("update/") ? <code>{failed.tag}</code> : "the latest merge"} failed: {updateFailure(failed.error)}.</p>)}
       {actions.forms}
@@ -1855,6 +1869,10 @@ function AddHost({ ctx, again }: { ctx: MCtx; again?: string }) {
       : await post<EndpointInfo>(u(userId, "hosts"), { name: name.trim(), addresses: list, code: code.trim(), ...(shared ? { shared } : {}) }));
     ctx.models.reload();
   });
+  // A host whose installer left its engines to be chosen here.
+  const found = paired && ctx.models.page && hostOf(ctx.models.page, paired.id);
+  const unasked = found && "status" in found && found.status.engineChoice && !found.status.engineChoice.asked && !found.status.engineChoice.locked && !hostUpdating(found.status) ? found.status : undefined;
+  const choosing = found && "status" in found && found.status.update?.engines && hostUpdating(found.status) ? found.status : undefined;
   const back = href({ page: "models", userId, tab: "hosts" });
   const ready = !!code.trim() && (known ? true : !!name.trim() && list.length > 0);
   if (again && !known) return <Frame ctx={ctx} tab="hosts" title="Pair again">{ctx.models.page ? <p className="empty">Host not paired with this server. <a href={back}>Hosts and endpoints</a></p> : null}</Frame>;
@@ -1883,6 +1901,12 @@ function AddHost({ ctx, again }: { ctx: MCtx; again?: string }) {
             <p className="fingerprint mono" data-fingerprint>{paired.fingerprint}</p>
             <p className="meta">{plural(paired.models.length, "model", "models")}</p>
             <a href={back}>Hosts and endpoints</a>
+          </section>
+        )}
+        {paired && (unasked || choosing) && (
+          <section className="step" aria-labelledby="h-engines">
+            <h2 id="h-engines" className="eyebrow">Engines</h2>
+            {unasked ? <EnginePicker ctx={ctx} endpointId={paired.id} status={unasked} /> : <EngineNote status={choosing!} />}
           </section>
         )}
       </div>

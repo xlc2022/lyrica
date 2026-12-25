@@ -1489,6 +1489,127 @@ test("Update… is always in a host's ⋯: greyed out with why until it can run,
 });
 
 
+test("a host's engines: installed and uninstalled from its card after a dialog, with progress, a failure and a locked host in words", async ({ page, baseURL }) => {
+  const userId = await enter(page, baseURL!);
+  const json = (body: unknown) => ({ status: 200, contentType: "application/json", body: JSON.stringify(body) });
+  const shot = async (name: string) => { if (process.env.SCREENSHOTS) await page.screenshot({ path: `${process.env.SCREENSHOTS}/engines-${name}-${page.viewportSize()!.width}.png` }); };
+  let update: Record<string, unknown> = { available: true, state: "idle" };
+  let locked: string | undefined;
+  const engine = (id: string, name: string, runs: string, download: number, disk: number | null, more: object = {}) => ({ id, name, runs, download, disk, installed: false, models: [], ...more });
+  const engines = [
+    engine("llamacpp", "llama.cpp", "Chat, embeddings, reranking", 2.5, 7, { installed: true, always: true, models: [{ id: "ada/Small-Q4_K_M.gguf" }] }),
+    engine("comfyui", "ComfyUI", "Images and videos", 4, 12, { installed: true }),
+    engine("vllm", "vLLM", "Safetensors models, dictation", 9, 33, { installed: true, models: [{ id: "ada/hearing", name: "Hearing" }] }),
+    engine("kokoro", "Kokoro", "Voices", 2.1, 6),
+    engine("maya", "Project Maya", "Large GGUF models", 3.7, null, { reason: "needs NVIDIA driver 580 or newer (this host has 575.51)" }),
+  ];
+  const status = () => ({ name: "box", version: "one", commit: "aaaa", fingerprint: "SHA256:aaaa", state: "running", gpus: [], downloads: { active: 0 }, modelsFolder: { path: "/srv/models", free: 2 ** 40 }, update,
+    engineChoice: { asked: true, free: 212 * 2 ** 30, engines, ...(locked ? { locked } : {}) } });
+  await page.route(/\/api\/u\/[^/]+\/models\/page$/, async (route) => {
+    const real = await (await fetchReal(route)).json() as { endpoints: Record<string, unknown>[]; hosts: unknown[] };
+    real.endpoints.push({ ...real.endpoints.find((e) => e.kind === "local")!, id: "ep-box", name: "box", api: "host", addresses: ["box.lan:7236"], fingerprint: "SHA256:aaaa", state: "up", shared: false, models: [] });
+    real.hosts.push({ endpointId: "ep-box", status: status() });
+    await route.fulfill(json(real));
+  });
+  const asked: unknown[] = [];
+  await page.route(/\/api\/u\/[^/]+\/hosts\/ep-box\/engines$/, async (route) => {
+    const body = route.request().postDataJSON() as { engines: string[] };
+    asked.push(body);
+    update = { available: true, state: "downloading", engines: body.engines };
+    await route.fulfill(json(status()));
+  });
+  await page.goto(`/#/u/${userId}/models/hosts`);
+  const card = page.locator("article.host[data-endpoint=ep-box]");
+  const drawer = page.getByRole("complementary", { name: "Engines on box" });
+  await card.getByRole("button", { name: "3 engines" }).click();
+  await expect(drawer.locator("[data-engine=llamacpp]")).toContainText("Always installed");
+  await expect(drawer.locator("[data-engine=maya]")).toContainText("Needs NVIDIA driver 580 or newer (this host has 575.51)");
+  await expect(drawer.locator("[data-engine=maya]").getByRole("button")).toHaveCount(0);
+  if (process.env.SCREENSHOTS) await page.waitForTimeout(400); // The drawer slides in.
+  await shot("drawer");
+
+  await drawer.getByRole("button", { name: "Uninstall vLLM" }).click();
+  const ask = page.getByRole("dialog");
+  await expect(ask.getByRole("heading")).toHaveText("Uninstall vLLM from box?");
+  await expect(ask).toContainText("This will free about 33 GB. Hearing will stop working until vLLM is installed again. The files will stay on the host. The host will pause once running jobs finish, then restart.");
+  await shot("uninstall");
+  await ask.getByRole("button", { name: "Cancel" }).click();
+  expect(asked).toEqual([]);
+
+  await drawer.getByRole("button", { name: "Install Kokoro" }).click();
+  await expect(ask).toContainText("This will download 2.1 GB and use 6 GB of disk.");
+  await ask.getByRole("button", { name: "Install", exact: true }).click();
+  await expect(drawer.locator("[data-engine=kokoro]")).toContainText("Downloading");
+  expect(asked).toEqual([{ engines: ["comfyui", "vllm", "kokoro"] }]);
+  await expect(drawer.getByRole("button", { name: "Uninstall vLLM" })).toBeDisabled();
+  await shot("downloading");
+  await page.keyboard.press("Escape");
+  // The host serves on while it downloads.
+  await expect(card.locator(".status-word")).toHaveText("Online");
+  await expect(card).toContainText("Installing Kokoro: downloading.");
+
+  update = { available: true, state: "building", engines: ["comfyui", "vllm", "kokoro"] };
+  await page.reload();
+  await expect(card.locator(".status-word")).toHaveText("Changing engines");
+  update = { available: true, state: "failed", error: "not enough disk", engines: ["comfyui", "vllm", "kokoro"] };
+  await page.reload();
+  await expect(card).toContainText("Kokoro not installed: Docker's drive needs 6 GB free, so nothing changed.");
+  update = { available: true, state: "idle" };
+  locked = "Set by services.lyrica-host.engines on the host.";
+  await page.reload();
+  await card.getByRole("button", { name: "3 engines" }).click();
+  await expect(drawer).toContainText(locked);
+  await expect(drawer.getByRole("button", { name: "Install Kokoro" })).toBeDisabled();
+  await noHorizontalScroll(page);
+});
+
+test("pairing a host whose installer left its engines to be chosen ends with them, ComfyUI ticked", async ({ page, baseURL }) => {
+  const userId = await enter(page, baseURL!);
+  const json = (body: unknown) => ({ status: 200, contentType: "application/json", body: JSON.stringify(body) });
+  let update: Record<string, unknown> = { available: true, state: "idle" };
+  let paired: Record<string, unknown> | undefined, template: Record<string, unknown> = {};
+  const status = () => ({ name: "box", version: "one", commit: "aaaa", fingerprint: "SHA256:aaaa", state: "running", gpus: [], downloads: { active: 0 }, modelsFolder: { path: "/srv/models", free: 2 ** 40 }, update,
+    engineChoice: { asked: "engines" in update, free: 212 * 2 ** 30, engines: [
+      { id: "llamacpp", name: "llama.cpp", runs: "Chat, embeddings, reranking", download: 2.5, disk: 7, installed: true, always: true, models: [] },
+      { id: "comfyui", name: "ComfyUI", runs: "Images and videos", download: 4, disk: 12, installed: false, models: [] },
+      { id: "vllm", name: "vLLM", runs: "Safetensors models, dictation", download: 9, disk: 33, installed: false, models: [] },
+      { id: "koharu", name: "Koharu", runs: "Image translation", download: 2.6, disk: 7, installed: false, reason: "needs an NVIDIA GPU", models: [] },
+    ] } });
+  await page.route(/\/api\/u\/[^/]+\/models\/page$/, async (route) => {
+    const real = await (await fetchReal(route)).json() as { endpoints: Record<string, unknown>[]; hosts: unknown[] };
+    template = real.endpoints.find((e) => e.kind === "local")!;
+    if (paired) { real.endpoints.push(paired); real.hosts.push({ endpointId: "ep-box", status: status() }); }
+    await route.fulfill(json(real));
+  });
+  await page.route(/\/api\/u\/[^/]+\/hosts$/, async (route) => {
+    paired = { ...template, id: "ep-box", name: "box", api: "host", addresses: ["box.lan:7236"], fingerprint: "SHA256:aaaa", state: "up", shared: false, models: [] };
+    await route.fulfill(json(paired));
+  });
+  let asked: unknown;
+  await page.route(/\/api\/u\/[^/]+\/hosts\/ep-box\/engines$/, async (route) => {
+    asked = route.request().postDataJSON();
+    update = { available: true, state: "downloading", engines: (asked as { engines: string[] }).engines };
+    await route.fulfill(json(status()));
+  });
+  await page.goto(`/#/u/${userId}/models/hosts/add-host`);
+  await page.getByLabel("Name", { exact: true }).fill("box");
+  await page.getByLabel("Addresses").fill("box.lan");
+  await page.getByLabel("Pairing code").fill("abcd-efgh");
+  await page.getByRole("button", { name: "Pair", exact: true }).click();
+  const step = page.getByRole("region", { name: "Engines" });
+  await expect(step.getByRole("checkbox", { name: /llama\.cpp/ })).toBeDisabled();
+  await expect(step.getByRole("checkbox", { name: /ComfyUI/ })).toBeChecked();
+  await expect(step.getByRole("checkbox")).toHaveCount(3);
+  await step.getByRole("checkbox", { name: /vLLM/ }).check();
+  await expect(step).toContainText("13.0 GB to download · 52 GB on disk");
+  await noHorizontalScroll(page);
+  if (process.env.SCREENSHOTS) await page.screenshot({ path: `${process.env.SCREENSHOTS}/engines-pairing-${page.viewportSize()!.width}.png`, fullPage: true });
+  await step.getByRole("button", { name: "Install" }).click();
+  await expect(step).toContainText("Installing ComfyUI and vLLM: downloading.");
+  expect(asked).toEqual({ engines: ["comfyui", "vllm"] });
+});
+
+
 test("a host's System RAM: off until set in its drawer, then a block on its card with what spilled models keep there", async ({ page, baseURL }) => {
   const userId = await enter(page, baseURL!);
   const GB = 2 ** 30;

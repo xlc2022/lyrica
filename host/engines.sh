@@ -66,6 +66,8 @@ choose_engines() { # given, the flag's list, the module's file, .env existed
     fi
     for id in ${list//,/ }; do
       [[ $id != llamacpp ]] || continue
+      # The updater checked the names, and passes on the ones already chosen that can't run here now.
+      if [[ -n ${LYRICA_HOST_UPDATING:-} ]]; then want_engine "$id"; continue; fi
       [[ -n ${ENGINE_NAME[$id]:-} ]] || fail "\"$id\" isn't an engine. The engines are: $(printf '%s\n' "${ENGINE_IDS[@]:1}" | paste -sd' ' -)."
       reason=$(engine_refused "$id")
       [[ -z $reason || -f $3 ]] || fail "${ENGINE_NAME[$id]} $reason."
@@ -104,8 +106,10 @@ docker_free() {
 # The question: a list to tick by number, until Enter. A host that has engines
 # already isn't told a download size, since they may be here.
 ask_engines() {
-  local id reason mark size n answer total free choices line='%4s  %s %-21s%-31s%8s%8s%s\n'
+  local id reason mark size n answer total free choices later= line='%4s  %s %-21s%-31s%8s%8s%s\n'
   free=$(docker_free) || free=
+  # On a host that hasn't chosen yet, the updater can install them from the dashboard later.
+  [[ ( $HAD_ENV == 1 && $ENGINES_ASK != 1 ) || ! -d /run/systemd/system ]] || later=", d to choose on the dashboard"
   while :; do
     choices=() total=()
     say ""
@@ -132,9 +136,10 @@ ask_engines() {
     done
     say ""
     say "Selected: $(printf '%s\n' "${total[@]}" | awk -F/ -v new=$((1 - HAD_ENV)) '{ d += $1; k += $2; if ($2 == "?") more = " or more" } END { if (new) printf "%.1f GiB to download, ", d; printf "%d GiB on disk%s", k, more }')${free:+, $free GiB free}"
-    read -r -p "Number to change, Enter to install: " answer || answer=
-    [[ -n $answer ]] || return 0
-    if [[ ! $answer =~ ^[1-9][0-9]?$ ]] || (( answer > ${#choices[@]} )); then say "Type a number from 1 to ${#choices[@]}, or Enter."; continue; fi
+    read -r -p "Number to change, Enter to install$later: " answer || answer=
+    if [[ -z $answer ]]; then ENGINES_ASK=; return 0; fi
+    if [[ $answer == d && -n $later ]]; then WANTED=() ENGINES_ASK=1; return 0; fi
+    if [[ ! $answer =~ ^[1-9][0-9]?$ ]] || (( answer > ${#choices[@]} )); then say "Type a number from 1 to ${#choices[@]}${later:+, d}, or Enter."; continue; fi
     id=${choices[$((answer - 1))]}
     if [[ " ${WANTED[*]} " == *" $id "* ]]; then
       local kept=() w
@@ -160,3 +165,114 @@ activate_engines() {
 }
 engine_on() { [[ " ${ACTIVE[*]} " == *" $1 "* ]]; }
 joined() { (IFS=,; echo "$*"); }
+
+# --prepare: the disk has room for the engines this run adds, or the run ends
+# with status 3 before anything is downloaded. A size nobody has measured
+# counts as three times the download.
+engines_fit() {
+  local id size need=0 free
+  for id in "${ACTIVE[@]}"; do
+    [[ ,$OLD_ACTIVE, != *",$id,"* ]] || continue
+    size=${ENGINE_SIZE[$id]}
+    need=$(awk -F/ -v n="$need" '{ print n + ($2 == "?" ? 3 * $1 : $2) }' <<<"$size")
+  done
+  free=$(docker_free) || free=
+  [[ -n $free ]] || fail "the free space on Docker's drive can't be read."
+  awk -v n="$need" -v f="$free" 'BEGIN { exit !(n > f) }' || return 0
+  say "The new engines need $need GiB on Docker's drive, which has $free GiB free."
+  exit 3
+}
+
+# Why the engines can't be changed from Lyrica or the dashboard, for the person; nothing when they can.
+engines_locked() {
+  local unit
+  if [[ -f /etc/lyrica-host-engines ]]; then echo "Set by services.lyrica-host.engines on the host."; return; fi
+  # The updater this machine runs, which an update never replaces: update.sh says it takes engine requests.
+  unit=$(systemctl show -p ExecStart --value lyrica-host-update.service 2>/dev/null | sed -n 's/^{ path=\([^ ;]*\).*/\1/p' | head -n 1) || unit=
+  [[ -n $unit ]] && grep -q '^ENGINE_REQUESTS=1$' "$unit" 2>/dev/null && return
+  if [[ -e /etc/NIXOS ]]; then echo "Rebuild the host's NixOS configuration on this release, then run install.sh on the host, to change engines from here."
+  else echo "Run install.sh on the host once to change engines from here."
+  fi
+}
+
+# status/engines.json for host-api (src/engines.ts): every engine this machine
+# offers, with its sizes in GiB (null when nobody has measured it) and why it
+# can't run here, and the choice. The words are this file's and engines.conf's
+# own; a driver's version is the only thing read from the machine.
+engines_json() {
+  local id size reason locked list= wanted=
+  for id in "${ENGINE_IDS[@]}"; do
+    if [[ $id == llamacpp ]]; then [[ $VENDOR != none ]] || continue
+    elif engine_hidden "$id" && [[ " ${WANTED[*]} " != *" $id "* ]]; then continue
+    fi
+    reason=; [[ $id == llamacpp ]] || reason=$(engine_refused "$id")
+    size=${ENGINE_SIZE[$id]}; [[ $size != - ]] || size='?/?'
+    size=${size//\?/null}
+    list+="${list:+,}$(printf '{"id":"%s","name":"%s","runs":"%s","download":%s,"disk":%s%s}' "$id" "${ENGINE_NAME[$id]}" "${ENGINE_RUNS[$id]}" "${size%/*}" "${size#*/}" "${reason:+,\"reason\":\"$(tr -cd '[:alnum:] .,()-' <<<"$reason")\"}")"
+  done
+  for id in "${WANTED[@]}"; do wanted+="${wanted:+,}\"$id\""; done
+  locked=$(engines_locked)
+  printf '{"asked":%s,%s"engines":[%s],"wanted":[%s]}\n' "$([[ $ENGINES_ASK == 1 ]] && echo false || echo true)" "${locked:+\"locked\":\"$locked\",}" "$list" "$wanted"
+}
+
+# The base images engine $1 is built on, by digest: its Dockerfile's and its
+# service's in the compose files. Maya's are pinned by tag.
+engine_bases() {
+  local dir=$1 service=$1
+  case $1 in
+    kokoro) dir=speech service=speech ;;
+    qwen-tts) dir=speech-qwen service=speech-qwen ;;
+    maya) echo "nvidia/cuda:$(sed -n 's/^ARG CUDA_VERSION=//p' vllm/Dockerfile.maya)-"; return ;;
+  esac
+  {
+    cat "$dir"/Dockerfile
+    awk -v s="$service" '/^  [a-z-]+:/ { on = $1 == s ":" } /^[a-z]/ { on = 0 } on' compose*.yaml
+  } | grep -oE 'sha256:[0-9a-f]{64}' | sort -u
+}
+
+# An engine taken out leaves more than its image, which install.sh removes:
+# its volume of caches, and the layers it was built from in Docker's build
+# cache, which hold as much as the image did. Only layers built on this
+# engine's own base images go, never a prune, which would take other
+# programs' cache too; a base another engine here is built on stays.
+forget_engines() {
+  local id gone=() bases keep ids volume
+  for id in ${OLD_WANTED//,/ }; do [[ " ${WANTED[*]} " == *" $id "* || -z ${ENGINE_NAME[$id]:-} ]] || gone+=("$id"); done
+  (( ${#gone[@]} )) || return 0
+  for id in "${gone[@]}"; do
+    case $id in vllm) volume=vllm-cache ;; maya) volume=maya-packs ;; *) continue ;; esac
+    volume=$(docker volume ls -q --filter label=com.docker.compose.project=lyrica-host --filter "label=com.docker.compose.volume=$volume")
+    [[ -z $volume ]] || docker volume rm $volume >/dev/null || say "The volume $volume stayed: something still uses it."
+  done
+  keep=$({ cat Dockerfile llamacpp/Dockerfile | grep -oE 'sha256:[0-9a-f]{64}'; for id in "${ACTIVE[@]}"; do engine_bases "$id"; done; } | sort -u)
+  bases=$(comm -23 <(for id in "${gone[@]}"; do engine_bases "$id"; done | sort -u) <(printf '%s\n' "$keep"))
+  [[ -n $bases ]] || return 0
+  if ! ids=$(docker buildx du --verbose | build_cache_on $bases); then
+    say "Docker's build cache couldn't be read, so the layers ${gone[*]} was built from stay in it. docker builder prune removes them."
+    return 0
+  fi
+  for id in $ids; do docker builder prune -af --filter "id=$id" >/dev/null || say "Build cache $id stayed."; done
+}
+
+# Of `docker buildx du --verbose`, the records pulled from the base images given and every one built on them, the latest first:
+# a record goes only once none builds on it.
+build_cache_on() {
+  awk -v want="$*" '
+    BEGIN { n = split(want, base, " ") }
+    /^ID:/ { id = $2; order[++count] = id; listing = 0; next }
+    /^Parents:/ { listing = 1; next }
+    listing && $1 == "-" { parents[id] = parents[id] " " $2; next }
+    { listing = 0 }
+    /^Description:[ \t]*pulled from/ { for (i = 1; i <= n; i++) if (index($0, base[i])) { if (!(id in mine)) found[++f] = id; mine[id] = 1 } }
+    END {
+      do {
+        more = 0
+        for (i = 1; i <= count; i++) {
+          if (order[i] in mine) continue
+          k = split(parents[order[i]], p, " ")
+          for (j = 1; j <= k; j++) if (p[j] in mine) { mine[order[i]] = 1; found[++f] = order[i]; more = 1; break }
+        }
+      } while (more)
+      for (i = f; i; i--) print found[i]
+    }'
+}

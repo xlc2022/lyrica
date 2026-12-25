@@ -1424,7 +1424,8 @@ the PCIe link of a CMP 100-210 at each boot, before Docker starts.
   (host/README.md, "CMP 100-210 unlock").
 
 **Engines are a choice.** A host has llama.cpp, and the engines the operator
-picks: at setup in `install.sh`, or by running it again. An engine that isn't
+picks: at setup in `install.sh`, or later on the host's dashboard or in Lyrica, where
+the updater downloads an engine while the host serves and then switches. An engine that isn't
 picked is neither downloaded nor started, and an update keeps the choice.
 A model whose engine isn't there keeps its files and settings, and a request
 to it says which engine is missing. See [Engines](host/README.md#engines).

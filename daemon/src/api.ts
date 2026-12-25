@@ -394,6 +394,8 @@ export interface HostStatus {
   duplicates?: { path: string; folders: string[] }[];
   /** "nixos" when the host's NixOS configuration sets the extra folders: they can't be changed from Lyrica. */
   modelsFoldersSetBy?: "nixos";
+  /** The engines the host offers, and whether they can be changed from here. Absent from hosts before this release. */
+  engineChoice?: HostEngineChoice;
   /** API access (host/API.md): the model it serves while on, which the host keeps loaded. */
   apiAccess: { model: string } | null;
 }
@@ -408,19 +410,38 @@ export interface HostModelsFolder { name: string; path: string; free: number | n
  * the host machine. The host pauses, then restarts. A shared host needs an administrator.
  */
 
+/**
+ * A host's engines (host/API.md, "engineChoice"). `asked`: false while its installer left the first choice to Lyrica or
+ * the host's dashboard. `locked`: why they can't be changed from here, in words for the person. `free`: bytes free on
+ * the drive Docker keeps its images on.
+ */
+export interface HostEngineChoice { asked: boolean; locked?: string; free: number | null; engines: HostEngine[] }
+/**
+ * `download` and `disk` in GiB, null when not measured; `reason`: why this machine can't run it, to follow its name;
+ * `always`: llama.cpp, never uninstalled; `models`: the host's models that need it.
+ */
+export interface HostEngine { id: string; name: string; runs: string; download: number | null; disk: number | null; installed: boolean; always?: boolean; reason?: string; models: { id: string; name?: string }[] }
+/**
+ * POST /api/u/:userId/hosts/:endpointId/engines { engines } → HostStatus. Asks the host's updater for this list of
+ * engines besides llama.cpp, by ID: it downloads the new ones while the host serves, then pauses and restarts it. The
+ * list as it is answers the first choice and changes nothing. A shared host needs an administrator.
+ */
+
 /** A model host's updater (host/API.md, "POST /host/v1/update"). */
 export interface HostUpdate {
   available: boolean;
   /** Why not, in words for the person. */
   reason?: string;
-  state: "idle" | "requested" | "fetching" | "draining" | "building" | "rolling-back" | "failed";
+  state: "idle" | "requested" | "fetching" | "downloading" | "draining" | "building" | "rolling-back" | "failed";
   since?: string;
   tag?: string;
   /** The models folder asked for, while it moves the host or after that failed. */
   models?: string;
+  /** The engines asked for besides llama.cpp, while it changes them or after that failed. */
+  engines?: string[];
   /** The step that failed: fetch, drain, probation, not a folder, a system folder, … */
   error?: string;
-  last?: { tag?: string; models?: string; commit: string; at: string; ok: boolean };
+  last?: { tag?: string; models?: string; engines?: string[]; commit: string; at: string; ok: boolean };
 }
 
 /** GET /api/u/:userId/offerings/:offeringId/settings → OfferingSettings: each value with its source. */

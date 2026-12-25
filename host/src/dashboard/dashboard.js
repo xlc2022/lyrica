@@ -204,10 +204,12 @@ const S = nothing();
 const UI = { textQ: "", textShow: "all", open: new Map(), source: "starters", q: "", show: "all", does: "all", pick: {},
   // API access: the key while its card is open (until Done; never fetched again), the model and Share prompt cache picked while off,
   // and the model whose disabled action was tapped, to show why on a phone.
-  apiKey: null, apiModel: null, apiShare: false, modelWhy: null, apiFailed: null };
+  apiKey: null, apiModel: null, apiShare: false, modelWhy: null, apiFailed: null,
+  // The first-run Engines page: the engines ticked, ComfyUI (or stable-diffusion.cpp in its place) to begin with.
+  engines: null };
 
 const SECTIONS = [
-  ["overview", "Overview"], ["text", "Text models"], ["images", "Image models"], ["downloads", "Downloads"], ["usage", "Usage"], ["servers", "Lyrica servers"], ["api", "API access"], ["password", "Password"],
+  ["overview", "Overview"], ["text", "Text models"], ["images", "Image models"], ["engines", "Engines"], ["downloads", "Downloads"], ["usage", "Usage"], ["servers", "Lyrica servers"], ["api", "API access"], ["password", "Password"],
 ];
 // Pages under a section: the two download pages.
 const PAGES = { "download-text": "text", "download-image": "images" };
@@ -215,9 +217,12 @@ const ownerOnly = new Set(["servers", "api", "password"]);
 const page = () => (location.hash.slice(1) in PAGES ? location.hash.slice(1) : null);
 const section = () => {
   const want = PAGES[location.hash.slice(1)] ?? location.hash.slice(1);
-  const allowed = SECTIONS.filter(([k]) => S.me?.access !== "client" || !ownerOnly.has(k)).map(([k]) => k);
-  return allowed.includes(want) ? want : "overview";
+  const allowed = sections().map(([k]) => k);
+  // A new host whose engines install.sh left to be chosen here opens on them.
+  return allowed.includes(want) ? want : enginesUnasked() ? "engines" : "overview";
 };
+/** The sections shown: a paired Lyrica server has none of the owner's, and a host from before the choice of engines has no Engines. */
+const sections = () => SECTIONS.filter(([k]) => (S.me?.access !== "client" || !ownerOnly.has(k)) && (k !== "engines" || S.status?.engineChoice));
 window.addEventListener("hashchange", () => {
   closeMenu();
   // A download page starts from its starters, with nothing searched or picked.
@@ -312,7 +317,7 @@ function renderHead() {
 
   const queue = S.downloads.filter(going).length;
   const current = section();
-  $("subnav").replaceChildren(...SECTIONS.filter(([k]) => me.access !== "client" || !ownerOnly.has(k)).map(([k, label]) =>
+  $("subnav").replaceChildren(...sections().map(([k, label]) =>
     h("a", { href: `#${k}`, "aria-current": k === current ? "page" : undefined }, label,
       k === "downloads" && queue ? h("span", { class: "badge", "aria-label": `${queue} running` }, String(queue)) : null)));
   // On a phone the sections are a scrolling row: the current one stays in view.
@@ -323,7 +328,7 @@ function render() {
   if (!S.status) return;
   renderHead();
   const draw = page() ? () => downloadPage(page() === "download-text" ? "text" : "image")
-    : { overview, text: textModels, images: imageModels, downloads: downloadsSection, usage: usageSection, servers: serversSection, api: apiSection, password: passwordSection }[section()];
+    : { overview, text: textModels, images: imageModels, engines: enginesSection, downloads: downloadsSection, usage: usageSection, servers: serversSection, api: apiSection, password: passwordSection }[section()];
   // A redraw keeps the keyboard where it was: the search box and its caret, a chip, a group's heading.
   const at = document.activeElement?.closest?.("#content") ? document.activeElement : null;
   const caret = at?.type === "search" ? at.selectionStart : null;
@@ -1196,6 +1201,82 @@ function downloadRow(d) {
       facts(word, d.size ? h("span", {}, ...(moving ? [num(size(d.received)), " of "] : []), num(size(d.size))) : null)),
     h("div", { class: "actions" }, button(going(d) ? "Cancel" : "Clear", () => api(`/host/v1/downloads/${encodeURIComponent(d.id)}`, { method: "DELETE" }))),
     d.error ? h("p", { class: "warn-text wide" }, d.error) : null);
+}
+
+// ---- Engines ----
+
+const enginesUnasked = () => !!S.status?.engineChoice && !S.status.engineChoice.asked && !S.status.engineChoice.locked && !updaterBusy();
+const updaterBusy = () => !["idle", "failed", undefined].includes(S.status.update?.state);
+const gb = (n) => [num(n), " GB"];
+/** "ComfyUI, vLLM and Kokoro" */
+const names = (list) => list.map((x, i) => (i ? (i === list.length - 1 ? " and " : ", ") : "") + x).join("");
+/** The engines chosen now besides llama.cpp. */
+const chosen = () => S.status.engineChoice.engines.filter((e) => e.installed && !e.always).map((e) => e.id);
+const setEngines = (engines) => post("/host/v1/engines", { engines });
+
+/** Why a change of engines failed, from the updater's step, as Lyrica says it (web/src/Engines.tsx). */
+function engineFailure(step, adding) {
+  if (step === "not enough disk") return `${adding.some((e) => e.disk == null) ? "Docker's drive is too full" : `Docker's drive needs ${adding.reduce((n, e) => n + e.disk, 0)} GB free`}, so nothing changed`;
+  if (step === "download") return "the download or the build stopped, so nothing changed";
+  if (step === "drain") return "jobs were still running after 10 minutes, so nothing changed";
+  if (step === "probation") return "the host didn't start with the new engines, so it went back to the ones before";
+  if (step === "stopped") return "the host's updater was stopped before it finished. Run install.sh on the host if it doesn't come back";
+  return `the host's updater stopped at "${step}", so nothing changed`;
+}
+
+function engineRow(e) {
+  const { engineChoice: { locked }, update } = S.status;
+  const asked = updaterBusy() ? update.engines : undefined;
+  const changing = asked && !e.always && asked.includes(e.id) !== e.installed;
+  const off = !!locked || updaterBusy();
+  const size = e.disk != null ? h("span", {}, gb(e.disk)) : e.download != null ? h("span", {}, gb(e.download), " to download") : null;
+  const install = async () => (await confirmFirst(h("p", {}, "This will download ", gb(e.download), ...(e.disk != null ? [" and use ", gb(e.disk), " of disk"] : []), ". The host will keep serving during the download, then pause once running jobs finish and restart."), "Install", false, `Install ${e.name}?`))
+    && setEngines([...chosen(), e.id]);
+  const uninstall = async () => (await confirmFirst(h("p", {}, "This will free about ", gb(e.disk ?? e.download), ". ",
+    ...(e.models.length ? [h("b", {}, names(e.models.slice(0, 3).map((m) => m.name ?? short(m.id)).concat(e.models.length > 3 ? [`${e.models.length - 3} more`] : []))), ` will stop working until ${e.name} is installed again. The files will stay on the host. `] : []),
+    "The host will pause once running jobs finish, then restart."), "Uninstall", true, `Uninstall ${e.name}?`))
+    && setEngines(chosen().filter((id) => id !== e.id));
+  return h("li", { class: "engine" },
+    h("div", { class: "main" }, h("div", { class: "name" }, e.name),
+      e.reason && !e.installed ? facts(e.reason[0].toUpperCase() + e.reason.slice(1)) : facts(e.runs, size, e.installed ? h("span", {}, plural(e.models.length, "model", "models")) : null)),
+    h("div", { class: "actions" }, e.always ? h("span", { class: "facts" }, "Always installed")
+      : changing ? state(e.installed ? "Uninstalling" : update.state === "downloading" ? "Downloading" : "Installing", "info")
+      : e.installed ? h("button", { type: "button", id: `engine-${e.id}`, class: "sm", disabled: off, onclick: act(uninstall) }, "Uninstall…")
+      : e.reason ? null : h("button", { type: "button", id: `engine-${e.id}`, class: "sm", disabled: off, onclick: act(install) }, "Install…")));
+}
+
+function enginesSection() {
+  if (enginesUnasked()) return enginePicker();
+  const { engineChoice: { engines, free, locked }, update } = S.status;
+  const here = engines.filter((e) => e.installed), others = engines.filter((e) => !e.installed);
+  const adding = update.state === "failed" && update.engines ? engines.filter((e) => update.engines.includes(e.id) && !e.installed) : [];
+  const used = here.reduce((n, e) => n + (e.disk ?? 0), 0);
+  const part = (label, list) => (list.length ? h("ul", { class: "list" }, h("li", { class: "eyebrow part" }, label), list.map(engineRow)) : null);
+  return [
+    sectionHead(h("h2", {}, "Engines"), facts(h("span", {}, gb(used), " used"), free != null ? h("span", { title: "On the drive Docker keeps its images on." }, num(size(free)), " free") : null)),
+    locked ? h("p", { class: "muted" }, locked) : null,
+    update.state === "failed" && update.engines ? h("p", { class: "warn-text", role: "note" }, `${adding.length ? `${names(adding.map((e) => e.name))} not installed` : "Engines not changed"}: ${engineFailure(update.error, adding)}.`) : null,
+    part("Installed", here), part("Not installed", others),
+  ];
+}
+
+/** The first-run page: what install.sh asks in the terminal, when its answer was "on the dashboard". */
+function enginePicker() {
+  const { engines, free } = S.status.engineChoice;
+  const list = engines.filter((e) => !e.reason);
+  UI.engines ??= new Set(list.filter((e) => e.id === "comfyui" || e.id === "sdcpp").map((e) => e.id));
+  const on = list.filter((e) => e.always || UI.engines.has(e.id)), added = on.filter((e) => !e.installed);
+  const sum = (key, of) => of.reduce((n, e) => n + (e[key] ?? 0), 0);
+  return [
+    sectionHead(h("h2", {}, "Engines"), null),
+    h("ul", { class: "list" }, list.map((e) => h("li", { class: "engine" }, h("label", { class: "check engine" },
+      h("input", { type: "checkbox", id: `pick-${e.id}`, checked: e.always || UI.engines.has(e.id), disabled: e.always, onchange: () => { if (!UI.engines.delete(e.id)) UI.engines.add(e.id); render(); } }),
+      h("span", { class: "main" }, h("span", { class: "name" }, e.name), facts(e.runs, e.always ? "always installed" : null))),
+      h("span", { class: "facts" }, e.disk != null ? gb(e.disk) : null)))),
+    h("div", { class: "engine-sum" },
+      facts(h("span", {}, gb(sum("download", added).toFixed(1)), " to download"), h("span", {}, gb(sum("disk", on)), on.some((e) => e.disk == null) ? " or more" : "", " on disk"), free != null ? h("span", {}, num(size(free)), " free") : null),
+      h("div", { class: "actions" }, button("Skip", () => setEngines([]), ""), button("Install", () => setEngines([...UI.engines]), "primary"))),
+  ];
 }
 
 // ---- Usage ----

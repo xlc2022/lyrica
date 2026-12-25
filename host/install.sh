@@ -43,6 +43,8 @@ Usage: host/install.sh [options]
                        the IOMMU translating; slower. Kept until --gpu-p2p
   --yes                Don't ask questions; use defaults and flags
   --no-start           Write .env only
+  --prepare            Write .env and download or build the engines' images, only
+                       if the disk has room for the new ones (the updater's)
   --uninstall          Remove the host from this machine (asks first)
   --delete-downloads   With --uninstall: also delete the models folder's
                        lyrica/ downloads (asked otherwise; kept with --yes)
@@ -81,11 +83,13 @@ TS_HOSTNAME=$(env_value TS_HOSTNAME)
 TS_AUTHKEY=$(env_value TS_AUTHKEY)
 TS_SSH=$(env_value TS_SSH)
 ENGINES= ENGINES_GIVEN=0
+# What of the engines ran before this run, and what was chosen; whether the choice waits for the dashboard.
+OLD_ACTIVE=$(env_value COMPOSE_PROFILES) OLD_WANTED=$(env_value ENGINES) ENGINES_ASK=$(env_value ENGINES_ASK)
 HAD_ENV=0; [[ -f .env ]] && HAD_ENV=1
 P2P_OFF=$(env_value NCCL_P2P_DISABLE)
 WANT_LAN=1
 [[ -f .env && -z $LAN ]] && WANT_LAN=0
-YES=0 START=1 CHECK_GPU=1 CMP=0 CMP_UNLOCK=0 UNINSTALL=0 DELETE_DOWNLOADS=0
+YES=0 START=1 PREPARE=0 CHECK_GPU=1 CMP=0 CMP_UNLOCK=0 UNINSTALL=0 DELETE_DOWNLOADS=0
 
 while [[ $# -gt 0 ]]; do
   case $1 in
@@ -108,6 +112,7 @@ while [[ $# -gt 0 ]]; do
     --gpu-p2p) P2P_OFF= ;;
     --yes) YES=1 ;;
     --no-start) START=0 ;;
+    --prepare) PREPARE=1 ;;
     --uninstall) UNINSTALL=1 ;;
     --delete-downloads) DELETE_DOWNLOADS=1 ;;
     -h|--help) usage; exit 0 ;;
@@ -417,7 +422,9 @@ fi
 load_engines
 choose_engines "$ENGINES_GIVEN" "$ENGINES" /etc/lyrica-host-engines "$HAD_ENV"
 [[ $YES == 1 || $ENGINES_GIVEN == 1 || -f /etc/lyrica-host-engines ]] || ask_engines
+[[ $ENGINES_GIVEN == 0 && ! -f /etc/lyrica-host-engines ]] || ENGINES_ASK=
 activate_engines
+[[ $PREPARE == 0 ]] || engines_fit
 names=; [[ $VENDOR == none ]] || names=", llama.cpp"
 for id in "${ACTIVE[@]}"; do names+=", ${ENGINE_NAME[$id]}"; done
 [[ -n $names ]] || names=", none"
@@ -557,6 +564,7 @@ MAYA_ARCHS=$MAYA_ARCHS
 NCCL_P2P_DISABLE=$P2P_OFF
 RENDER_GID=${RENDER_GID:-}
 ENGINES=$(joined "${WANTED[@]}")
+ENGINES_ASK=$ENGINES_ASK
 COMPOSE_PROFILES=$(joined "${ACTIVE[@]}")
 COMPOSE_FILE=$FILES
 HOST_VERSION=$VERSION
@@ -593,6 +601,7 @@ folder_mounts() {
 }
 if (( ${#EXTRA_DIRS[@]} )); then folder_mounts > compose.folders.yaml; else rm -f compose.folders.yaml; fi
 [[ $START == 1 ]] || exit 0
+if [[ $PREPARE == 1 ]]; then "${COMPOSE[@]}" build; exit 0; fi
 
 SUDO=()
 [[ $(id -u) == 0 ]] || SUDO=(sudo)
@@ -682,7 +691,7 @@ updater_status() { # available, then the reason when it isn't
 if [[ -z ${LYRICA_HOST_UPDATING:-} && -f $UPDATER/status/state.json ]] && command -v jq >/dev/null &&
   "${SUDO[@]}" flock -n "$UPDATER/update.lock" true 2>/dev/null; then
   json=$("${SUDO[@]}" jq -c --arg at "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
-    'if (.state // "") | IN("fetching", "draining", "building", "rolling-back") then .state = "idle" | .since = $at | del(.tag, .error, .models) else . end' \
+    'if (.state // "") | IN("fetching", "downloading", "draining", "building", "rolling-back") then .state = "idle" | .since = $at | del(.tag, .error, .models, .engines) else . end' \
     "$UPDATER/status/state.json") &&
     printf '%s\n' "$json" | "${SUDO[@]}" tee "$UPDATER/status/state.json" >/dev/null
 fi
@@ -744,6 +753,10 @@ else
   printf '%s\n' "$PWD" | "${SUDO[@]}" tee "$UPDATER/current" >/dev/null
   updater_status true
 fi
+# What host-api may offer to install and uninstall (engines.sh).
+engines_json | "${SUDO[@]}" tee "$UPDATER/status/engines.json.new" >/dev/null
+"${SUDO[@]}" chmod 0644 "$UPDATER/status/engines.json.new"
+"${SUDO[@]}" mv -f "$UPDATER/status/engines.json.new" "$UPDATER/status/engines.json"
 
 mkdir -p "$MODELS/lyrica"
 # Each extra folder's lyrica/, with its marker (NEW_EXTRA, above): the folder's
@@ -813,6 +826,7 @@ done
 for image in $(comm -23 <(printf '%s\n' "$BEFORE_IMAGES") <(stack_images)); do
   docker image rm "$image" >/dev/null 2>&1 || true
 done
+forget_engines
 
 if [[ $ME == *'"passwordSet":false'* && $YES == 0 ]]; then
   say "Set a dashboard password, for opening it from another machine (Enter to skip)."
