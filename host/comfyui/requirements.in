@@ -21,7 +21,7 @@ psutil
 alembic
 SQLAlchemy>=2.0.0
 filelock
-av>=17.0.0
+av>=19.0.2  # 19.0.1 is withdrawn: it corrupts memory decoding audio with custom channel layouts
 comfy-kitchen==0.2.41
 comfy-aimdo==0.6.0
 requests
