@@ -120,11 +120,7 @@ services:
   # phonemizer loads espeak-ng from a copy it makes there.
   speech:
     profiles: [kokoro]
-    build:
-      context: ..
-      dockerfile: host/speech/Dockerfile
-      args: { FLAVOUR: cpu }
-    image: lyrica-host-speech:cpu
+    image: ${SPEECH_IMAGE:?run install.sh}
     restart: unless-stopped
     read_only: true
     cap_drop: [ALL]

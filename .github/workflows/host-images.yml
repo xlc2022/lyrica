@@ -1,14 +1,14 @@
 name: Host images
-# The model host's ComfyUI images (CUDA and ROCm) and the speech server's
-# CUDA image are large, so they build only when what goes into them changes.
-# (The speech server's CPU image builds in CI's host-stack job; the starters
-# are checked in starters.yml, so a starter change builds no image.)
+# The model host's ComfyUI image for AMD (ROCm) is large, so it builds only when
+# what goes into it changes. (prebuilt-images.yml builds and publishes the CUDA
+# images. The speech server's CPU image builds in CI's host-stack job; the
+# starters are checked in starters.yml, so a starter change builds no image.)
 on:
   pull_request:
-    paths: ["host/comfyui/**", "host/speech/**", "host/compose.nvidia.yaml", "host/compose.amd.yaml", ".github/workflows/host-images.yml", ".github/runner/make-room.sh"]
+    paths: ["host/comfyui/**", "host/compose.amd.yaml", ".github/workflows/host-images.yml", ".github/runner/make-room.sh"]
   push:
     branches: [main]
-    paths: ["host/comfyui/**", "host/speech/**", "host/compose.nvidia.yaml", "host/compose.amd.yaml"]
+    paths: ["host/comfyui/**", "host/compose.amd.yaml"]
 # The jobs run on GitHub's hosted runners for now (docs/ci.md); their token can only read.
 permissions:
   contents: read
@@ -20,10 +20,6 @@ concurrency:
 jobs:
   comfyui:
     runs-on: ubuntu-latest
-    strategy:
-      fail-fast: false
-      matrix:
-        vendor: [nvidia, amd]
     steps:
       - uses: actions/checkout@v7
         with:
@@ -45,17 +41,17 @@ jobs:
           sudo systemctl start docker
           docker info --format '{{.Driver}}'
           df -h /
-      # On the self-hosted runners, which keep Docker's cache between jobs: the ROCm
-      # build needs about 45 GB free, the CUDA one 40.
+      # On the self-hosted runners, which keep Docker's cache between jobs: the
+      # build needs about 45 GB free.
       - name: Make room
         if: runner.environment == 'self-hosted'
-        run: .github/runner/make-room.sh ${{ matrix.vendor == 'amd' && 45 || 40 }}
+        run: .github/runner/make-room.sh 45
       - name: Build
         run: |
-          base=$(sed -n 's/^ *BASE: //p' host/compose.${{ matrix.vendor }}.yaml)
+          base=$(sed -n 's/^ *BASE: //p' host/compose.amd.yaml)
           echo "BASE=$base" >>"$GITHUB_ENV"
           echo "base: $base"
-          docker buildx build -f host/comfyui/Dockerfile --build-arg "BASE=$base" --output type=cacheonly .
+          docker buildx build --build-arg "BASE=$base" --output type=cacheonly host/comfyui
       # The build's cache would hold most of that disk until the weekly prune,
       # starving the other jobs on this runner.
       - name: Clear the build cache
@@ -65,14 +61,3 @@ jobs:
           docker builder prune -af >/dev/null
           if [ -n "$BASE" ]; then docker image rm "$BASE" >/dev/null 2>&1 || true; fi
           df -h /var/lib/docker
-  speech:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          persist-credentials: false
-      - name: Make room
-        if: runner.environment == 'self-hosted'
-        run: .github/runner/make-room.sh 30
-      - name: Build the CUDA image
-        run: docker buildx build -f host/speech/Dockerfile --build-arg FLAVOUR=cuda --output type=cacheonly .

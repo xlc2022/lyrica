@@ -58,8 +58,11 @@ inference engines. None of these upstream codebases are vendored into Lyrica's
 source tree; they are fetched at container build time or run from upstream
 images:
 
-- **ComfyUI stack** (`host/comfyui/Dockerfile`, built locally on the operator's
-  host; not published as a prebuilt image):
+- **ComfyUI stack** (`host/comfyui/Dockerfile`; CI publishes the CUDA image, and
+  the ROCm one is built on the operator's host). The image holds the source of
+  each component below, with its license file, at the commit that the
+  Dockerfile names. Its base is PyTorch's own image, with NVIDIA CUDA libraries
+  (proprietary NVIDIA license):
   - **ComfyUI** (`comfyanonymous/ComfyUI`): `GPL-3.0`.
   - **LanPaint** (`scraed/LanPaint`): `GPL-3.0`.
   - **ComfyUI-GGUF** (`city96/ComfyUI-GGUF`): `Apache-2.0`.
@@ -68,7 +71,7 @@ images:
   - **RES4LYF** (`ClownsharkBatwing/RES4LYF`): `AGPL-3.0` with an upstream
     additional restriction prohibiting commercial service use. Because of this
     restriction, operators who intend to offer commercial services should
-    review RES4LYF's license before building or enabling it.
+    review RES4LYF's license before pulling, building or enabling it.
 - **Headless Koharu** (`host/koharu/`): built from `koharu-rs/koharu`
   (`MIT OR Apache-2.0`, with `BSD-3-Clause` code in `koharu-pipeline`) and
   `koharu-rs/torch` (`MIT OR Apache-2.0`), linked against PyTorch `libtorch`

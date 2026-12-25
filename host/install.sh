@@ -452,13 +452,29 @@ UNIFIED=
 # built here for this host's GPUs, which takes a while the first time.
 # An engine that isn't chosen has nothing pulled or built; compose reads its
 # image's name all the same, so that is "none".
-LLAMACPP_CMP_IMAGE= SDCPP_IMAGE= WHISPER_IMAGE= SPEECH_QWEN_IMAGE=none KOHARU_IMAGE=none MAYA_ARCHS=
+LLAMACPP_CMP_IMAGE= SDCPP_IMAGE= WHISPER_IMAGE= SPEECH_QWEN_IMAGE=none KOHARU_IMAGE=none COMFYUI_IMAGE=none SPEECH_IMAGE=none SPEECH_FLAVOUR= MAYA_ARCHS=
 if [[ $CMP == 1 ]]; then
-  # The speech server with a cuDNN that still has Volta kernels.
-  FILES+=:compose.cmp.yaml:compose.cmp.speech.yaml
+  FILES+=:compose.cmp.yaml
   prebuilt_pick llamacpp "$CUDA_ARCHS" "$START"
   LLAMACPP_CMP_IMAGE=${PREBUILT:-lyrica-host-llamacpp:cmp}
   [[ -n $PREBUILT ]] || FILES+=:compose.cmp.build.yaml
+fi
+# ComfyUI's CUDA image and Kokoro's speech server hold the same packages on every card: nothing to match.
+# AMD's ComfyUI is built here (compose.amd.yaml), and so is the CPU's speech server.
+if engine_on comfyui && [[ $VENDOR == nvidia ]]; then
+  prebuilt_pick comfyui "" "$START"
+  COMFYUI_IMAGE=${PREBUILT:-lyrica-host-comfyui:cuda}
+  [[ -n $PREBUILT ]] || FILES+=:compose.comfyui.build.yaml
+fi
+if engine_on kokoro; then
+  SPEECH_FLAVOUR=cpu PREBUILT=
+  if [[ $VENDOR == nvidia ]]; then
+    # cuDNN dropped Volta: a CMP 100-210 gets the last release tested with its kernels.
+    SPEECH_FLAVOUR=cuda; [[ $CMP == 0 ]] || SPEECH_FLAVOUR=cuda-volta
+    prebuilt_pick "speech-$SPEECH_FLAVOUR" "" "$START"
+  fi
+  SPEECH_IMAGE=${PREBUILT:-lyrica-host-speech:$SPEECH_FLAVOUR}
+  [[ -n $PREBUILT ]] || FILES+=:compose.speech.build.yaml
 fi
 # Dictation through whisper.cpp, which runs on the CMP where vLLM can't (compose.whisper.yaml).
 if engine_on whispercpp; then
@@ -559,6 +575,9 @@ SDCPP_IMAGE=$SDCPP_IMAGE
 WHISPER_IMAGE=$WHISPER_IMAGE
 SPEECH_QWEN_IMAGE=$SPEECH_QWEN_IMAGE
 SPEECH_QWEN_FLAVOUR=${QWEN_FLAVOUR:-}
+COMFYUI_IMAGE=$COMFYUI_IMAGE
+SPEECH_IMAGE=$SPEECH_IMAGE
+SPEECH_FLAVOUR=$SPEECH_FLAVOUR
 KOHARU_IMAGE=$KOHARU_IMAGE
 MAYA_ARCHS=$MAYA_ARCHS
 NCCL_P2P_DISABLE=$P2P_OFF

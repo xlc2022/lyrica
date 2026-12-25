@@ -73,17 +73,13 @@ services:
       - ./vllm:/lyrica:ro
     tmpfs: ["/tmp:size=2g"]
 
-  # Ours, built from host/comfyui/Dockerfile: a ComfyUI per GPU in COMFY_GPU
-  # (one, or a list such as 0,1), on ports 8188 up.
+  # Ours (comfyui/): a ComfyUI per GPU in COMFY_GPU (one, or a list such as
+  # 0,1), on ports 8188 up. The image CI publishes (prebuilt.sh), or one built
+  # here (compose.comfyui.build.yaml).
   comfyui:
     <<: *server
     profiles: [comfyui]
-    build:
-      context: ..
-      dockerfile: host/comfyui/Dockerfile
-      args:
-        BASE: pytorch/pytorch:2.14.0-cuda13.0-cudnn9-runtime@sha256:9c99fafa01edfaa3d16da8c209b38b5970bb6fd6e72725ef60efc901489f70c6
-    image: lyrica-host-comfyui:cuda
+    image: ${COMFYUI_IMAGE:?run install.sh}
     read_only: true
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
@@ -107,12 +103,10 @@ services:
       retries: 3
 
   # Voices on the GPUs: the CUDA build of ONNX Runtime, with CUDA and cuDNN
-  # from NVIDIA's wheels (see host/speech/lock.sh).
+  # from NVIDIA's wheels (see speech/lock.sh), with a cuDNN that still has Volta
+  # kernels on a host with a CMP 100-210.
   speech:
     <<: *server
-    build:
-      args: { FLAVOUR: cuda }
-    image: lyrica-host-speech:cuda
     tmpfs: ["/tmp:exec,size=2g"] # the phonemizer loads espeak-ng from here
 
   # Qwen3-TTS voices (speech-qwen/), on the GPU host-api names when it loads
