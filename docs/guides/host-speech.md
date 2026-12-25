@@ -13,12 +13,13 @@ reads replies aloud. Configure them independently in **Models → Tasks**.
 
 If the list is empty on an older host, [update the host](host-operations.md#upgrade).
 The available starters depend on the
-[engines](host-installation.md#choose-the-engines) of the host.
+[engines](host-installation.md#choose-the-engines) of the host. If the
+engine is not there, the starter says so and can install it with the model
+([Install or uninstall an engine](host-operations.md#install-or-uninstall-an-engine)).
 
-- The voice starter shows on hosts with Kokoro. It runs on the CPU, except
-  on NVIDIA.
-- The dictation starter shows on hosts with vLLM (not Vulkan). With a
-  CMP 100-210, it shows for whisper.cpp.
+- The voice starter needs Kokoro. It runs on the CPU, except on NVIDIA.
+- The dictation starter needs vLLM (not on Vulkan). With a CMP 100-210, it
+  needs whisper.cpp.
 - The voice starter includes three voices: `zm_010`, `zf_001` and
   `af_maple`.
 

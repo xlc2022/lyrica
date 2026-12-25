@@ -303,11 +303,17 @@ export class Host {
     throw notFound();
   }
 
-  /** The text starters this host can serve, each with its state here (host/API.md, "Text starters"). */
+  /** The engines that can be installed from here now: those this machine runs, where the choice isn't locked. */
+  get installable(): ReadonlySet<string> {
+    const choice = this.engineList((m) => m).engineChoice;
+    return new Set(!choice || choice.locked ? [] : choice.engines.filter((e) => !e.installed && !e.reason).map((e) => e.id));
+  }
+
+  /** The text starters this host can serve, or could with an engine it can install, each with its state here (host/API.md, "Text starters"). */
   private async textStarters() {
     const status = await this.status();
     const projectors = new Set(this.runtime?.projectors.map((p) => p.path));
-    return listStarters(status as Parameters<typeof listStarters>[0], this.runtime?.models ?? [], this.downloads?.inFlight ?? new Set(), projectors);
+    return listStarters({ ...status, installable: [...this.installable] } as Parameters<typeof listStarters>[0], this.runtime?.models ?? [], this.downloads?.inFlight ?? new Set(), projectors);
   }
 
   async status() {
@@ -365,7 +371,7 @@ export class Host {
         free: this.engineChoice.free(),
         engines: file.engines.map((e) => ({
           ...e, installed: (installed as string[]).includes(e.id), ...(e.id === "llamacpp" ? { always: true } : {}),
-          models: (this.runtime?.models ?? []).filter((m) => engineOf(m, images) === e.id).map((m) => named({ id: m.id })),
+          models: [...(this.runtime?.models ?? []).filter((m) => engineOf(m, images) === e.id).map((m) => named({ id: m.id })), ...(e.id === images ? this.images?.recipeModels() ?? [] : [])],
         })),
       },
     };

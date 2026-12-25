@@ -227,7 +227,7 @@ engine_bases() {
   {
     cat "$dir"/Dockerfile
     awk -v s="$service" '/^  [a-z-]+:/ { on = $1 == s ":" } /^[a-z]/ { on = 0 } on' compose*.yaml
-  } | grep -oE 'sha256:[0-9a-f]{64}' | sort -u
+  } | grep -oE 'sha256:[0-9a-f]{64}' | sort -u || true # one that names no digest has no base to look for
 }
 
 # An engine taken out leaves more than its image, which install.sh removes:

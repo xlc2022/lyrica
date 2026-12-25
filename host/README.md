@@ -76,7 +76,10 @@ GPU. The others are a choice:
   `maya-packs`) go. So do the layers in Docker's build cache that were built
   on its base images, unless another engine here uses the same base. Other
   build cache stays. Model files and their settings stay. A request to such
-  a model fails and says which engine is not installed.
+  a model fails and says which engine is not installed. Its row on the
+  dashboard and in Lyrica says so too, with **Install <engine>…**.
+- The download pages also list the starters of engines that can be installed.
+  One confirmation downloads such a starter and installs its engine.
 - `ENGINES` in `.env` keeps the choice, and each update keeps it. A host
   from before this choice keeps each engine it had.
 - `COMPOSE_PROFILES` in `.env` has the engines of the choice that this

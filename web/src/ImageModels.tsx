@@ -7,17 +7,18 @@ import { CloudImageControls } from "./CloudImageControls.tsx";
 // …/hosts/:id/images, and every change a RecipeAction (POST …/hosts/:id/recipes/:recipeId), which on a shared host is
 // for administrators. The pure parts are in src/images.ts.
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { get, post, put, u, type DeleteCopy, type HostStatus, type HostStarter, type HubTokenInfo, type ModelsPage, type ModelUse, type OfferingInfo, type RecipeAction, type RecipeCopyPlan, type ServingSettings } from "./api.ts";
+import { get, post, put, u, type DeleteCopy, type HostEngine, type HostStatus, type HostStarter, type HubTokenInfo, type ModelsPage, type ModelUse, type OfferingInfo, type RecipeAction, type RecipeCopyPlan, type ServingSettings } from "./api.ts";
 import { fileChoices, HUB_WORD, size } from "./downloads.ts";
 import { foldersOf, freeFor, totalFree } from "./folders.ts";
-import { FolderField, GatedNote, HostField, LinkFields, pickedFolder, linkName, linkProblem, managedHosts, RepoField, Size, startDownload, startUploads, started, tokenFor, UploadFields, uploadProblem, useLookup, useUnfinishedUploads, wayBack } from "./Downloads.tsx";
+import { FolderField, GatedNote, HostField, LinkFields, pickedFolder, linkName, linkProblem, managedHosts, RepoField, Size, startDownload, starterEngine, startUploads, started, tokenFor, UploadFields, uploadProblem, useLookup, useUnfinishedUploads, wayBack } from "./Downloads.tsx";
+import { addEngine, EngineDialog, lackingEngine, NeedsEngine } from "./Engines.tsx";
 import { Icon } from "./icons.tsx";
 import {
   addableRoles, archWord, defaultsWords, deletePlan, fileName, missingOf, moreCloud, plainModels, precisionWord, recipeFiles, recipeRows, ROLE_WORD, roleWord, slotWord, starredFirst, withLora,
   type HostLibrary, type HostPart, type HostRecipe, type ImageRow, type RecipeCopy, type Role,
 } from "./images.ts";
 import { RowMenu } from "./Machines.tsx";
-import { canEdit, DeletingDialog, Frame, plural, UsedIn, type MCtx } from "./ModelsFrame.tsx";
+import { canEdit, DeletingDialog, Frame, hostOf, plural, UsedIn, type MCtx } from "./ModelsFrame.tsx";
 import { agentName } from "./name.ts";
 import { go, href } from "./route.ts";
 import { ConfirmDialog, Dialog, DrawerClose, DrawerForm, ErrorText, useAction, useLoad, useLongPress, useSelection } from "./ui.tsx";
@@ -499,6 +500,14 @@ function NumberField({ label, value, min, max, step, disabled, onSave, name, uni
 /** A LoRA's strength runs from -4 to this, as the host takes (host/API.md, "Recipes"). */
 const LORA_MAX = 4;
 
+/** The engine a host lacks for one of its image models, beside the model. */
+function Lacking({ ctx, hostId, host, modelId, manages }: { ctx: MCtx; hostId: string; host: string; modelId: string; manages: boolean }) {
+  const found = ctx.models.page && hostOf(ctx.models.page, hostId);
+  const status = found && "status" in found ? found.status : undefined;
+  const engine = lackingEngine(status, modelId);
+  return engine ? <NeedsEngine ctx={ctx} endpointId={hostId} host={host} status={status!} engine={engine} manages={manages} /> : null;
+}
+
 function CopyBlock({ L, c, details }: { L: Lib; c: RecipeCopy; details?: boolean }) {
   const r = c.recipe;
   const [changing, setChanging] = useState<number>();
@@ -553,6 +562,7 @@ function CopyBlock({ L, c, details }: { L: Lib; c: RecipeCopy; details?: boolean
     <section className="copyblock" aria-label={`${r.name} on ${c.host}`} data-recipe={r.id}>
       <div className="copyhead">
         <b>{c.host}</b>
+        {!proposed && !details && <Lacking ctx={L.ctx} hostId={c.hostId} host={c.host} modelId={`recipe:${r.id}`} manages={editable} />}
         <span className="cap">{[r.custom ? (r.workflowBase ? `template ${r.workflowBase} · edited` : "custom workflow") : `template ${r.template}`, defaultsWords(r.defaults, r.unbound)].filter(Boolean).join(" · ")}</span>
         {actions && <div className="actions">{actions}</div>}
       </div>
@@ -1018,7 +1028,7 @@ const doesWords = (s: HostStarter) => [...new Set(s.does.map((d) => doesWord(d a
  * Starter recipes: the host's own, searched, filtered and grouped by family, a model's variants folded into one row
  * with a Variant switch once picked; each with its parts and what is left to download. One is picked.
  */
-function Starters({ list: all, added, picked, setPicked, free }: { list: HostStarter[]; added: Set<string>; picked?: string; setPicked: (id: string) => void; free: number }) {
+function Starters({ list: all, added, picked, setPicked, free, status }: { list: HostStarter[]; added: Set<string>; picked?: string; setPicked: (id: string) => void; free: number; status: HostStatus }) {
   const [q, setQ] = useState("");
   const [kind, setKind] = useState<StarterKind>("all");
   const [show, setShow] = useState<StarterShow>("all");
@@ -1066,7 +1076,7 @@ function Starters({ list: all, added, picked, setPicked, free }: { list: HostSta
                 <span className="starter-family-name">{family} <span className="cap">{[...new Set(items.flatMap(doesWords))].join(" · ")}</span></span>
                 <span className="cap">{plural(items.length, "starter", "starters")}{nAdded > 0 && <> · <span className="num">{nAdded}</span> added</>}</span>
               </summary>
-              {isOpen && rows.map((r) => <StarterChoice key={r.key} row={r} added={added} picked={picked} setPicked={setPicked} tooBig={tooBig} free={free} />)}
+              {isOpen && rows.map((r) => <StarterChoice key={r.key} row={r} added={added} picked={picked} setPicked={setPicked} tooBig={tooBig} free={free} status={status} />)}
             </details>
           );
         })}
@@ -1076,11 +1086,12 @@ function Starters({ list: all, added, picked, setPicked, free }: { list: HostSta
 }
 
 /** One row: a starter, or a model's variants; a picked row with variants shows a Variant switch. */
-function StarterChoice({ row, added, picked, setPicked, tooBig, free }: { row: StarterRow; added: Set<string>; picked?: string; setPicked: (id: string) => void; tooBig: (s: HostStarter) => boolean; free: number }) {
+function StarterChoice({ row, added, picked, setPicked, tooBig, free, status }: { row: StarterRow; added: Set<string>; picked?: string; setPicked: (id: string) => void; tooBig: (s: HostStarter) => boolean; free: number; status: HostStatus }) {
   const many = row.items.length > 1;
   const isPicked = row.items.some((s) => s.id === picked);
   const s = row.items.find((x) => x.id === picked) ?? row.items.find((x) => !tooBig(x)) ?? row.items[0]!;
   const big = tooBig(s);
+  const needs = starterEngine(status, s.missing);
   const f = toFetch(s);
   const fetchOf = row.items.map((x) => toFetch(x).bytes);
   const lo = Math.min(...fetchOf), hi = Math.max(...fetchOf);
@@ -1090,9 +1101,9 @@ function StarterChoice({ row, added, picked, setPicked, tooBig, free }: { row: S
   return (
     <div className="starter">
       <label className="choice">
-        <input type="radio" name="starter" checked={isPicked} disabled={big} onChange={() => setPicked(s.id)} />
+        <input type="radio" name="starter" checked={isPicked} disabled={big || !!needs?.off} onChange={() => setPicked(s.id)} />
         <span className="choice-file">
-          <span className="choice-name">{row.name}{row.items.some((x) => added.has(x.id)) && <span className="pill">added</span>}{big && <span className="pill warn" title={`${size(f.bytes)} to download, ${size(free)} free.`}>not enough space</span>}</span>
+          <span className="choice-name">{row.name}{row.items.some((x) => added.has(x.id)) && <span className="pill">added</span>}{big && <span className="pill warn" title={`${size(f.bytes)} to download, ${size(free)} free.`}>not enough space</span>}{!big && needs && <span className={needs.off ? "pill warn" : "pill"} title={needs.off}>{needs.word}</span>}</span>
           <span className="cap">{facts}</span>
         </span>
       </label>
@@ -1144,13 +1155,15 @@ export function DownloadImage({ ctx }: { ctx: MCtx }) {
   useEffect(() => { setScanned(undefined); setStarter(undefined); setStarters(undefined); }, [host?.ep.id, setStarters]);
   const saved = tokenFor(tokens.data, hub);
   const files = found?.files.filter((f) => f.allowed) ?? [];
+  const lacks = starterEngine(host?.status, starters.data?.[0].find((x) => x.id === starter)?.missing);
   const refused = useMemo(() => (found ? fileChoices(found).refused : []), [found]);
 
   /** Makes the starter's recipe on the host; its missing parts download, and the Downloads tab shows them. */
-  const install = (s: HostStarter) => void run(async () => {
+  const install = (s: HostStarter, engine?: HostEngine) => void run(async () => {
     setConfirming(undefined);
     await post(u(userId, "hosts", host!.ep.id, "starters", s.id, "install"), folder ? { folder } : {});
     setStarter(undefined);
+    if (engine) await addEngine(ctx, host!.ep.id, host!.status!, engine);
     starters.reload();
     ctx.models.reload();
     // The page stays, so several can be queued; Downloads shows the parts coming.
@@ -1169,7 +1182,7 @@ export function DownloadImage({ ctx }: { ctx: MCtx }) {
       if (!s) { setProblem("No starter recipe chosen."); return; }
       setProblem("");
       // Parts not on the host yet download only once the user says so.
-      if (toFetch(s).parts.length) setConfirming(s); else install(s);
+      if (toFetch(s).parts.length || lacks) setConfirming(s); else install(s);
       return;
     }
     let body: Parameters<typeof startDownload>[2];
@@ -1245,7 +1258,7 @@ export function DownloadImage({ ctx }: { ctx: MCtx }) {
           </>}
           {source === "starters" && <>
             <ErrorText error={starters.error} />
-            {starters.data && <Starters list={starters.data[0]} added={starters.data[1]} picked={starter} setPicked={(id) => { setStarter(id); setProblem(""); }} free={freeFor(host.status!, folder)} />}
+            {starters.data && <Starters list={starters.data[0]} added={starters.data[1]} picked={starter} setPicked={(id) => { setStarter(id); setProblem(""); }} free={freeFor(host.status!, folder)} status={host.status!} />}
           </>}
           {source === "workflow" && <WorkflowImport ctx={ctx} hostId={host.ep.id} onCancel={() => { location.hash = back; }} />}
           {source === "upload" && <UploadFields files={uploads} setFiles={(f) => { setUploads(f); setProblem(""); }} free={freeFor(host.status!, folder)} unfinished={unfinished} />}
@@ -1265,11 +1278,12 @@ export function DownloadImage({ ctx }: { ctx: MCtx }) {
           {source !== "workflow" && <div className={source === "starters" ? "row dl-foot" : "row model-actions"}>
             {source === "starters" && <StarterPicked s={starters.data?.[0].find((x) => x.id === starter)} />}
             <button type="button" onClick={() => { location.hash = back; }}>{source === "scan" ? "Back" : "Cancel"}</button>
-            {source !== "scan" && <button type="button" className="primary" disabled={busy || look.busy} onClick={download}>{source === "starters" ? "Add model" : source === "upload" ? "Upload" : "Download"}</button>}
+            {source !== "scan" && <button type="button" className="primary" disabled={busy || look.busy} onClick={download}>{source === "starters" ? (lacks ? "Install engine and add…" : "Add model") : source === "upload" ? "Upload" : "Download"}</button>}
           </div>}
         </div>
       )}
-      {confirming && <DownloadParts host={host!.ep.name} s={confirming} busy={busy} onConfirm={() => install(confirming)} onCancel={() => setConfirming(undefined)} />}
+      {confirming && lacks ? <EngineDialog engine={lacks.engine} host={host!.ep.name} also={{ name: confirming.name, bytes: toFetch(confirming).bytes }} onCancel={() => setConfirming(undefined)} onConfirm={() => install(confirming, lacks.engine)} />
+        : confirming && <DownloadParts host={host!.ep.name} s={confirming} busy={busy} onConfirm={() => install(confirming)} onCancel={() => setConfirming(undefined)} />}
     </Frame>
   );
 }
@@ -1385,7 +1399,7 @@ function Translation({ ctx, hosts, filtered }: { ctx: MCtx; hosts: Endpoint[]; f
             const editable = canEdit(ctx, ep);
             return (
               <section key={ep.id} className="copyblock" aria-label={`Headless Koharu on ${ep.name}`}>
-                <div className="copyhead"><b>{ep.name}</b><span className="cap">Koharu <span className="num">0.117.0</span> · one GPU, about <span className="num">2.5</span> GB</span></div>
+                <div className="copyhead"><b>{ep.name}</b><Lacking ctx={ctx} hostId={ep.id} host={ep.name} modelId="koharu" manages={editable} /><span className="cap">Koharu <span className="num">0.117.0</span> · one GPU, about <span className="num">2.5</span> GB</span></div>
                 <ul className="partrows" aria-label={`Parts of Headless Koharu on ${ep.name}`}>
                   {starter.parts.map((p) => (
                     <li key={p.repo} className={`partrow${p.present ? "" : " missing"}`}>

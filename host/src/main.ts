@@ -98,6 +98,7 @@ const scheduler = new Scheduler({
   gpuBackend: backend,
   ...(vendor === "nvidia" ? { computeCap: (i: number) => computeCaps.get(i), minCompute } : {}),
   installed: engines,
+  offers: (id) => host.engineChoice.offers(id),
   servers: serversOf(engines),
   // The speech server runs on an NVIDIA GPU, and on the CPU anywhere else
   // (its ONNX runtime has no ROCm or Vulkan build).
@@ -130,7 +131,7 @@ const templates = loadTemplates(new URL("../workflows/", import.meta.url).pathna
 const workflows = new Workflows(dataDir, templates);
 for (const c of comfy.byGpu.values()) c.onNodes = (info) => workflows.saveNodes(info);
 const book = new RecipeBook(dataDir, templates, loadStarters(STARTERS_DIR + "image/", templates));
-host.images = new Images({ book, workflows, runtime: host.runtime, comfy, sdcpp, downloads: host.downloads, modelsDir, serving, log: stdoutLog, koharu: koharuHere, installed: !!sdcpp || engines.has("comfyui") });
+host.images = new Images({ book, workflows, runtime: host.runtime, comfy, sdcpp, downloads: host.downloads, modelsDir, serving, log: stdoutLog, koharu: koharuHere, installed: !!sdcpp || engines.has("comfyui"), installable: (id) => host.installable.has(id) });
 host.runtime.afterScan = (parts) => host.images!.publish(parts);
 await host.downloads.start();
 await host.runtime.start(() => host.listen(Number(env.TLS_PORT || 7443), Number(env.LOCAL_PORT || 7080), "0.0.0.0", Number(env.API_PORT || 7444)));

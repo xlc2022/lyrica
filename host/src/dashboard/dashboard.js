@@ -555,7 +555,7 @@ function textModels() {
     return h("li", {},
       h("div", { class: "main" },
         h("div", { class: "name" }, shortName(m.id), m.pinned ? h("span", { class: "pill" }, "pinned") : null,
-          m.apiAccess ? h("a", { class: "pill", href: "#api", title: API_SERVES }, "API") : null),
+          m.apiAccess ? h("a", { class: "pill", href: "#api", title: API_SERVES }, "API") : null, needsPill(lackingEngine(m.id))),
         facts(h("span", {}, KINDS[m.kind] ?? m.kind), h("span", {}, serverName(m)), num(size(m.size)), h("span", {}, where),
           foldersOf().length > 1 && m.folder ? h("span", {}, "in ", h("code", {}, m.folder)) : null,
           m.capabilities?.speak ? h("span", {}, num(m.capabilities.speak.voices.length), " voices") : null,
@@ -565,7 +565,8 @@ function textModels() {
         UI.modelWhy === m.id && blocked ? h("p", { class: "cap", role: "status" }, blocked) : null),
       deletingModels.get(m.id) ?? h("div", { class: "actions" },
         state(word, dot, reading),
-        m.state === "unloaded" ? button("Load", () => loadModel(m.id))
+        lackingEngine(m.id) ? engineButton(lackingEngine(m.id))
+          : m.state === "unloaded" ? button("Load", () => loadModel(m.id))
           : m.apiAccess ? servedButton(m, m.state === "loading" ? "Cancel" : "Unload")
           : h("button", { type: "button", class: "sm", disabled: m.pinned, title: m.pinned ? "Unpin it first." : undefined, onclick: act(() => post("/host/v1/models/unload", { model: m.id })) }, m.state === "loading" ? "Cancel" : "Unload"),
         h("button", { type: "button", class: "link sm", onclick: () => editModel(m).catch(failed) }, "Settings"),
@@ -582,6 +583,31 @@ function textModels() {
   }) : h("li", { class: "empty" }, "No models match."))];
 }
 
+/** The engine a model here needs that isn't installed, if this machine could run it. */
+const lackingEngine = (id) => S.status.engineChoice?.engines.find((e) => !e.installed && e.models.some((m) => m.id === id));
+const engineComing = (e) => updaterBusy() && !!S.status.update.engines?.includes(e.id);
+/** "needs vLLM" beside such a model's name. */
+const needsPill = (e) => (e ? h("span", { class: engineComing(e) ? "pill info" : "pill warn" }, `${engineComing(e) ? "installing" : "needs"} ${e.name}`) : null);
+/** Install vLLM…, in place of what the model's row would do with it. */
+const engineButton = (e) => {
+  const locked = S.status.engineChoice.locked;
+  return e.reason || engineComing(e) ? null
+    : h("button", { type: "button", class: "sm", disabled: !!locked || updaterBusy(), title: locked, onclick: act(() => installEngine(e)) }, `Install ${e.name}…`);
+};
+
+/** A starter's missing engine: its pill, why it can't be installed now, and the way to get both with one confirmation. */
+function starterEngine(s, bytes, get) {
+  const e = s.missing && S.status.engineChoice?.engines.find((x) => x.id === s.missing);
+  if (!e || e.installed || engineComing(e)) return null;
+  const { free } = S.status.engineChoice;
+  const why = free != null && (e.disk ?? 0) * 2 ** 30 > free ? `${e.name} needs ${e.disk} GB on Docker's drive, which has ${size(free)} free.`
+    : updaterBusy() ? "The host is updating. Its engines can change once that ends." : undefined;
+  return {
+    pill: h("span", { class: why ? "pill warn" : "pill", title: why }, `needs ${e.name} engine`), off: !!why,
+    get: () => installEngine(e, { name: s.name, bytes, get }),
+  };
+}
+
 /** Downloads a starter's files at its pinned revision (host/src/text-starters.ts). */
 const getStarter = (s) => post(`/host/v1/text-starters/${encodeURIComponent(s.id)}/download`, withFolder({}));
 
@@ -593,15 +619,17 @@ function textStarters() {
   return S.textStarters.map((s) => {
     const kinds = [KINDS[s.kind], s.vision ? "vision" : null];
     const installed = s.state !== "available";
+    const engine = starterEngine(s, s.size, () => getStarter(s));
     return {
       id: s.id, name: s.name, row: s.variantOf ?? s.name, variant: s.variant, group: STARTER_GROUPS[s.kind], words: [...kinds, serverName(s), s.variantOf, s.variant], bytes: s.size, installed,
       facts: [...kinds, serverName(s), [num(size(s.size)), " to download"], s.fits === "cpu" ? "CPU" : ["needs ", num(size(s.needs)), " of GPU memory"]],
       pill: s.state === "here" ? h("span", { class: "pill" }, "existing") : s.state === "downloading" ? h("span", { class: "pill info" }, "downloading")
         : s.size > free ? h("span", { class: "pill warn", title: `${size(s.size)} to download, ${size(free)} free.` }, "not enough space")
         : s.fits === "too_big" ? h("span", { class: "pill warn", title: "More than any GPU here can give it." }, "too big for these GPUs")
+        : engine ? engine.pill
         : s.fits === "ram" ? h("span", { class: "pill warn", title: "Runs slower: part of it stays in system RAM." }, "uses system RAM") : null,
-      off: installed || s.size > free || s.fits === "too_big",
-      get: () => getStarter(s),
+      off: installed || s.size > free || s.fits === "too_big" || !!engine?.off,
+      engine: !!engine, get: engine?.get ?? (() => getStarter(s)),
     };
   });
 }
@@ -961,17 +989,18 @@ function imageModels() {
   const review = (r) => r.state === "proposed" || missing(r) > 0;
   const row = (r) => {
     const lacks = missing(r);
+    const engine = lackingEngine(`recipe:${r.id}`);
     const badge = r.state === "proposed" ? h("span", { class: "pill info", title: "Found in the models folder; Use adds it." }, "proposed")
       : lacks ? h("span", { class: "pill warn" }, `${lacks} part${lacks > 1 ? "s" : ""} missing`)
-      : r.ready ? state("Ready", "up") : state("Not ready", "away");
+      : engine ? null : r.ready ? state("Ready", "up") : state("Not ready", "away");
     const key = `recipe:${r.id}`;
     const del = ["Delete…", async () => (await confirmFirst(`Delete ${r.name}? Its parts that no other recipe uses are deleted too.`, "Delete", true)) &&
       duringDeletion(key, r.name, () => api(`/host/v1/recipes/${r.id}`, { method: "DELETE" })), { danger: true }];
     const parts = ["Download parts", () => post(`/host/v1/recipes/${r.id}/download-parts`)];
     return h("li", {},
-      h("div", { class: "main" }, h("div", { class: "name" }, r.name), facts(h("span", {}, r.does.map(doesWord).join(" · ")), r.useFor && r.useFor !== "both" ? h("span", {}, r.useFor) : null)),
+      h("div", { class: "main" }, h("div", { class: "name" }, r.name, needsPill(engine)), facts(h("span", {}, r.does.map(doesWord).join(" · ")), r.useFor && r.useFor !== "both" ? h("span", {}, r.useFor) : null)),
       deletingModels.get(key) ?? h("div", { class: "actions" }, badge,
-        r.state === "proposed" ? button("Use", () => post(`/host/v1/recipes/${r.id}/confirm`)) : lacks ? button(...parts) : null,
+        r.state === "proposed" ? button("Use", () => post(`/host/v1/recipes/${r.id}/confirm`)) : lacks ? button(...parts) : engine ? engineButton(engine) : null,
         rowMenu(r.name, [
           r.state === "proposed" && ["Ignore", () => post(`/host/v1/recipes/${r.id}/ignore`)],
           r.state === "proposed" && lacks && parts,
@@ -998,13 +1027,14 @@ function translationGroup() {
   if (!starter || !starter.parts.some((p) => p.present)) return null;
   const lacks = starter.parts.filter((p) => !p.present).length;
   const bytes = starter.parts.reduce((n, p) => n + (p.size ?? 0), 0);
-  const badge = lacks ? h("span", { class: "pill warn" }, `${lacks} part${lacks > 1 ? "s" : ""} missing`) : S.pipelines.length ? state("Ready", "up") : state("Not ready", "away");
+  const engine = lackingEngine("koharu");
+  const badge = lacks ? h("span", { class: "pill warn" }, `${lacks} part${lacks > 1 ? "s" : ""} missing`) : engine ? engineButton(engine) : S.pipelines.length ? state("Ready", "up") : state("Not ready", "away");
   const parts = ["Download parts", () => post(`/host/v1/starters/${starter.id}/install`)];
   const key = `starter:${starter.id}`;
   const del = ["Delete…", async () => (await confirmFirst("Delete Headless Koharu? Its files the host downloaded are deleted.", "Delete", true)) &&
     duringDeletion(key, "Headless Koharu", () => api(`/host/v1/starters/${starter.id}`, { method: "DELETE" })), { danger: true }];
   const row = h("li", {},
-    h("div", { class: "main" }, h("div", { class: "name" }, "Headless Koharu"), facts(h("span", {}, "translate"), h("span", {}, plural(starter.parts.length, "part", "parts")), num(size(bytes)))),
+    h("div", { class: "main" }, h("div", { class: "name" }, "Headless Koharu", needsPill(engine)), facts(h("span", {}, "translate"), h("span", {}, plural(starter.parts.length, "part", "parts")), num(size(bytes)))),
     deletingModels.get(key) ?? h("div", { class: "actions" }, badge, lacks ? button(...parts) : null, rowMenu("Headless Koharu", [lacks && parts, del])));
   return group("arch-translation", lacks > 0, ["Translation", " ", h("span", { class: "cap" }, "translate")], plural(1, "model", "models"), h("ul", { class: "rows" }, row));
 }
@@ -1017,12 +1047,14 @@ function imageStarters() {
     const bytes = lacks.reduce((n, p) => n + (p.size ?? 0), 0);
     const here = S.recipes.some((r) => r.starter === s.id);
     const does = unique((s.does ?? []).map(doesWord));
+    const add = () => post(`/host/v1/starters/${s.id}/install`, withFolder({}));
+    const engine = starterEngine(s, bytes, add);
     return {
       id: s.id, name: s.name, row: s.variantOf ?? s.name, variant: s.variant, group: s.family || s.template, does: s.does ?? [], words: [s.variantOf, s.variant, s.useFor, ...does], bytes, installed: here,
       facts: [...does, s.useFor, plural(s.parts.length, "part", "parts"), lacks.length ? [num(size(bytes)), " to download"] : "every part is on this host"],
-      pill: here ? h("span", { class: "pill" }, "existing") : bytes > free ? h("span", { class: "pill warn", title: `${size(bytes)} to download, ${size(free)} free.` }, "not enough space") : null,
-      off: here || bytes > free,
-      get: () => post(`/host/v1/starters/${s.id}/install`, withFolder({})),
+      pill: here ? h("span", { class: "pill" }, "existing") : bytes > free ? h("span", { class: "pill warn", title: `${size(bytes)} to download, ${size(free)} free.` }, "not enough space") : engine?.pill ?? null,
+      off: here || bytes > free || !!engine?.off,
+      engine: !!engine, get: engine?.get ?? add,
     };
   });
 }
@@ -1083,7 +1115,8 @@ function starterPicker(kind, all) {
     h("div", { class: "foot" },
       h("span", { class: "picked" }, picked ? [h("b", {}, picked.name), h("br"), h("span", { class: "cap" }, picked.bytes ? [num(size(picked.bytes)), " to download"] : "nothing to download")] : h("span", { class: "cap" }, "No starter picked")),
       // The page stays put, as Lyrica's does: the row turns to downloading or existing, and Downloads counts it.
-      h("button", { type: "button", id: `get-${kind}`, class: "primary", disabled: !picked, onclick: act(async () => { await picked.get(); delete UI.pick[kind]; }) }, kind === "text" ? "Download" : "Add model"),
+      h("button", { type: "button", id: `get-${kind}`, class: "primary", disabled: !picked, onclick: act(async () => { if (await picked.get() !== false) delete UI.pick[kind]; }) },
+        picked?.engine ? (kind === "text" ? "Install engine and download…" : "Install engine and add…") : kind === "text" ? "Download" : "Add model"),
       h("a", { class: "button", href: kind === "text" ? "#text" : "#images" }, "Cancel")),
   ];
 }
@@ -1224,14 +1257,21 @@ function engineFailure(step, adding) {
   return `the host's updater stopped at "${step}", so nothing changed`;
 }
 
+/** Asks, then installs an engine; `also` is a starter whose files are downloaded first. False when it was called off. */
+async function installEngine(e, also) {
+  const text = h("p", {}, "This will download ", gb(e.download), ...(also ? [" for the engine", ...(also.bytes ? [" and ", num(size(also.bytes)), ` for ${also.name}`] : [])] : []),
+    ...(e.disk != null ? [also ? ". The engine will use " : " and use ", gb(e.disk), " of disk"] : []), ". The host will keep serving during the download, then pause once running jobs finish and restart.");
+  if (!await confirmFirst(text, "Install", false, also ? `Install the ${e.name} engine and ${also.name}?` : `Install ${e.name}?`)) return false;
+  await also?.get();
+  await setEngines([...chosen(), e.id]);
+}
+
 function engineRow(e) {
   const { engineChoice: { locked }, update } = S.status;
   const asked = updaterBusy() ? update.engines : undefined;
   const changing = asked && !e.always && asked.includes(e.id) !== e.installed;
   const off = !!locked || updaterBusy();
   const size = e.disk != null ? h("span", {}, gb(e.disk)) : e.download != null ? h("span", {}, gb(e.download), " to download") : null;
-  const install = async () => (await confirmFirst(h("p", {}, "This will download ", gb(e.download), ...(e.disk != null ? [" and use ", gb(e.disk), " of disk"] : []), ". The host will keep serving during the download, then pause once running jobs finish and restart."), "Install", false, `Install ${e.name}?`))
-    && setEngines([...chosen(), e.id]);
   const uninstall = async () => (await confirmFirst(h("p", {}, "This will free about ", gb(e.disk ?? e.download), ". ",
     ...(e.models.length ? [h("b", {}, names(e.models.slice(0, 3).map((m) => m.name ?? short(m.id)).concat(e.models.length > 3 ? [`${e.models.length - 3} more`] : []))), ` will stop working until ${e.name} is installed again. The files will stay on the host. `] : []),
     "The host will pause once running jobs finish, then restart."), "Uninstall", true, `Uninstall ${e.name}?`))
@@ -1242,7 +1282,7 @@ function engineRow(e) {
     h("div", { class: "actions" }, e.always ? h("span", { class: "facts" }, "Always installed")
       : changing ? state(e.installed ? "Uninstalling" : update.state === "downloading" ? "Downloading" : "Installing", "info")
       : e.installed ? h("button", { type: "button", id: `engine-${e.id}`, class: "sm", disabled: off, onclick: act(uninstall) }, "Uninstall…")
-      : e.reason ? null : h("button", { type: "button", id: `engine-${e.id}`, class: "sm", disabled: off, onclick: act(install) }, "Install…")));
+      : e.reason ? null : h("button", { type: "button", id: `engine-${e.id}`, class: "sm", disabled: off, onclick: act(() => installEngine(e)) }, "Install…")));
 }
 
 function enginesSection() {

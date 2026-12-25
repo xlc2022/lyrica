@@ -10,6 +10,7 @@ import {
   type AnswerSettings, type DeleteCopy, type LibraryEntry, type ModelUse,
   type OfferingInfo, type OfferingSettings, type ServingSettings, type TextLibrary,
 } from "./api.ts";
+import { lackingEngine, NeedsEngine } from "./Engines.tsx";
 import { Icon } from "./icons.tsx";
 import { canon, reseedDraft, type LibraryCopy as Copy } from "./library.ts";
 import { RowMenu } from "./Machines.tsx";
@@ -290,6 +291,9 @@ function Detail({ L, e }: { L: Lib; e: Entry }) {
             {e.copies.map((c) => {
               const own = canEdit(ctx, c);
               const host = L.onHost(c.endpointId);
+              const found = ctx.models.page && hostOf(ctx.models.page, c.endpointId);
+              const onHost = found && "status" in found ? found.status : undefined;
+              const lacking = lackingEngine(onHost, c.rawName);
               const menu = [
                 ...(own && (!host || c.status === "listed") ? [{ label: "Rename…", onPick: () => setRenaming(c) }] : []),
                 ...(e.copies.length > 1 && own ? [{ label: "Not this model", onPick: () => void separate(c, true) }] : []),
@@ -310,6 +314,7 @@ function Detail({ L, e }: { L: Lib; e: Entry }) {
                     <div className="copy-name">
                       <ModelLabel model={c.rawName} endpoint={c.endpointName} /> <Kind kind={c.kind} />
                       {c.status !== "listed" && <span className={`pill ${c.status === "gone" ? "bad" : "warn"}`}>{c.status}</span>}
+                      {lacking && <NeedsEngine ctx={ctx} endpointId={c.endpointId} host={c.endpointName} status={onHost!} engine={lacking} manages={own} />}
                     </div>
                     <span className="cap">{cap.map((x, i) => <Fragment key={i}>{i > 0 && "\u00a0· "}{x}</Fragment>)}</span>
                     {c.ablate !== undefined && <label className="check" title={SHARED_UI.ablation.hint}>

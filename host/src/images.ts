@@ -1,5 +1,6 @@
 // The image routes in API.md ("Image models"): parts, recipes, starters, and
 // create, edit and upscale through ComfyUI, and videos from video recipes.
+import type { EngineId } from "./engines.ts";
 import { KOHARU_FILES, KOHARU_STARTER, koharuFileHere, koharuStarter } from "./koharu.ts";
 import { createHash, randomInt } from "node:crypto";
 import { createReadStream, mkdirSync, readdirSync, readlinkSync, statSync, symlinkSync, unlinkSync } from "node:fs";
@@ -206,11 +207,13 @@ export class Images {
 
   /** Whether this host has an engine for images; without one, its image starters aren't listed. */
   private readonly installed: boolean;
+  private readonly installable: (id: EngineId) => boolean;
 
-  constructor(o: { book: RecipeBook; workflows?: Workflows | null; runtime: Runtime; comfy: ComfyGpus; sdcpp?: SdCpp | null; downloads: Downloads | null; modelsDir: string; serving: string; log: Logger; koharu?: boolean; installed?: boolean }) {
+  constructor(o: { book: RecipeBook; workflows?: Workflows | null; runtime: Runtime; comfy: ComfyGpus; sdcpp?: SdCpp | null; downloads: Downloads | null; modelsDir: string; serving: string; log: Logger; koharu?: boolean; installed?: boolean; installable?: (id: EngineId) => boolean }) {
     this.book = o.book;
     this.koharu = !!o.koharu;
     this.installed = o.installed ?? true;
+    this.installable = o.installable ?? (() => false);
     this.workflows = o.workflows ?? null;
     this.runtime = o.runtime;
     this.comfy = o.comfy;
@@ -234,6 +237,11 @@ export class Images {
   recipeName(modelId: string): string | null {
     const id = /^recipe:([^@]+)/.exec(modelId)?.[1];
     return id ? (this.book.all().find((r) => r.id === id)?.name ?? null) : null;
+  }
+
+  /** The recipes in use, by scheduler id and name. */
+  recipeModels(): { id: string; name: string }[] {
+    return this.book.all().filter((r) => r.state === "confirmed").map((r) => ({ id: `recipe:${r.id}`, name: r.name }));
   }
 
   /** Apply side effects only for the snapshot accepted by the runtime. */
@@ -393,13 +401,13 @@ export class Images {
     if (path === "/host/v1/starters" && method === "GET") {
       sendJson(res, 200, {
         starters: [...this.starters().map((s) => ({ ...s, does: this.book.templates.get(s.template)?.does ?? [], parts: s.parts.map((p) => ({ ...p, present: this.have(p) !== null })) })),
-          ...this.koharu ? [koharuStarter(this.modelsDir)] : []],
+          ...this.koharu ? [koharuStarter(this.modelsDir)] : this.installable("koharu") ? [{ ...koharuStarter(this.modelsDir), missing: "koharu" as const }] : []],
       });
       return true;
     }
     const install = path.match(/^\/host\/v1\/starters\/([\w.-]+)\/install$/);
-    if (path === `/host/v1/starters/${KOHARU_STARTER}` && method === "DELETE" && this.koharu) return sendJson(res, 200, await this.removeKoharu()), true;
-    if (install && method === "POST" && this.koharu && install[1] === KOHARU_STARTER) {
+    if (path === `/host/v1/starters/${KOHARU_STARTER}` && method === "DELETE" && (this.koharu || this.installable("koharu"))) return sendJson(res, 200, await this.removeKoharu()), true;
+    if (install && method === "POST" && (this.koharu || this.installable("koharu")) && install[1] === KOHARU_STARTER) {
       sendJson(res, 200, { downloads: await this.downloadKoharu(req) });
       return true;
     }
@@ -738,12 +746,14 @@ export class Images {
 
   /**
    * The starters this host can run: a starter for one backend only shows on hosts using it, and an sd.cpp host
-   * lists none whose template sd.cpp can't run (Qwen-Image-Edit, SeedVR2). A host with neither lists none.
+   * lists none whose template sd.cpp can't run (Qwen-Image-Edit, SeedVR2). A host with neither lists those of the
+   * one it could install, each naming it as `missing`, or none.
    */
-  private starters(): Starter[] {
-    if (!this.installed) return [];
-    const backend = this.sdcpp ? "sdcpp" : "comfyui";
-    return this.book.starters.filter((s) => (!s.backend || s.backend === backend) && (!this.sdcpp || sdcppRuns(s.template)));
+  private starters(): (Starter & { missing?: EngineId })[] {
+    const backend = this.sdcpp || (!this.installed && this.installable("sdcpp")) ? "sdcpp" : "comfyui";
+    if (!this.installed && !this.installable(backend)) return [];
+    return this.book.starters.filter((s) => (!s.backend || s.backend === backend) && (backend !== "sdcpp" || sdcppRuns(s.template)))
+      .map((s) => (this.installed ? s : { ...s, missing: backend }));
   }
 
   /** Whether a starter part is already queued or downloading. */

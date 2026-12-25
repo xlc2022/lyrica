@@ -964,7 +964,13 @@ or `…/panel/t/<pool>/<project-thread>/threads`. A project's threads list is
   picked. Each says what it does, its parts and the size left to download
   or "every part is on this host", "added" once the host made a recipe
   from it, and "not enough space" (disabled) past the host's free space. A
-  foot that stays in view names the picked starter. **Add model** makes it (`POST
+  foot that stays in view names the picked starter. One whose engine the host
+  lacks (`missing`) says "needs ComfyUI engine", and the button is **Install
+  engine and add…**: `EngineDialog` asks once, then the starter is installed
+  and the engine requested (`addEngine` in `Engines.tsx`). Download text
+  model's starters work the same way. A copy whose engine is missing, in Text models, a
+  recipe's block and Translation, shows "needs <engine>" and **Install
+  <engine>…** (`NeedsEngine`). **Add model** makes it (`POST
   …/starters/:id/install`), first asking in a dialog, "Download the missing
   parts?", which names each missing file and its size, when anything is
   missing; nothing downloads before Download there. It then opens Downloads,

@@ -1357,7 +1357,7 @@ describe("stable-diffusion.cpp", () => {
 });
 
 describe("the image API", () => {
-  async function stack(o: { sdcpp?: boolean; files?: Record<string, Buffer>; gpuGb?: number; gpus?: number; broken?: number; hold?: () => Promise<void> } = {}) {
+  async function stack(o: { sdcpp?: boolean; installable?: string; files?: Record<string, Buffer>; gpuGb?: number; gpus?: number; broken?: number; hold?: () => Promise<void> } = {}) {
     const models = folder({
       [`${Z}/diffusion_models/z.safetensors`]: Z_DIFFUSION, [`${Z}/text_encoders/qwen_3_4b.safetensors`]: QWEN3, [`${Z}/vae/ae.safetensors`]: FLUX_VAE,
       "shared/flux1-schnell-fp8.safetensors": FLUX_CKPT, "shared/style.safetensors": Z_LORA, ...o.files,
@@ -1388,7 +1388,7 @@ describe("the image API", () => {
     const scheduler = new Scheduler({ monitor: gpus, backends: { llamacpp: backend, vllm: backend, comfyui: sdcpp ?? comfy }, state: h.host.state, log });
     h.host.runtime = new Runtime({ scheduler, modelsDir: models, state: h.host.state, log });
     const book = new RecipeBook(h.dataDir, TEMPLATES, STARTERS);
-    h.host.images = new Images({ book, runtime: h.host.runtime, comfy, sdcpp, downloads: null, modelsDir: models, serving, log });
+    h.host.images = new Images({ book, runtime: h.host.runtime, comfy, sdcpp, downloads: null, modelsDir: models, serving, log, ...(o.installable ? { installed: false, installable: (id: string) => id === o.installable } : {}) });
     h.host.runtime.afterScan = (parts) => h.host.images!.publish(parts);
     await h.host.runtime.start();
     const code: string = await new Promise((resolve) => {
@@ -2204,5 +2204,15 @@ describe("the image API", () => {
     // Nor edits, upscales, or a template it has no support for, though their starters name no backend.
     for (const id of ["minimax-h3-edit", "seedvr2-3b", "qwen-image-2.1-turbo"]) expect(onSd, id).not.toContain(id);
     expect(onSd).toEqual(expect.arrayContaining(["z-image-turbo", "sdxl"]));
+  });
+
+  it("lists the starters of the image engine a host could install, each naming it", async () => {
+    const list = async (o: Parameters<typeof stack>[0]) => (await (await stack(o)).api("/host/v1/starters")).body.starters as { id: string; missing?: string }[];
+    const comfy = await list({ installable: "comfyui" });
+    expect(comfy.find((st) => st.id === "wan2.2-t2v-14b")!.missing).toBe("comfyui");
+    const sd = await list({ installable: "sdcpp" });
+    expect(new Set(sd.map((st) => st.missing))).toEqual(new Set(["sdcpp"]));
+    expect(sd.map((st) => st.id)).not.toContain("wan2.2-t2v-14b");
+    expect(await list({ installable: "koharu" })).toMatchObject([{ id: "headless-koharu", missing: "koharu" }]);
   });
 });

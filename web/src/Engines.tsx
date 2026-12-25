@@ -102,22 +102,54 @@ export function EnginesDrawer({ ctx, endpointId, name, status, onClose }: { ctx:
         <section><h3 className="eyebrow">Installed</h3><ul className="engines">{here.map(row)}</ul></section>
         {others.length > 0 && <section><h3 className="eyebrow">Not installed</h3><ul className="engines">{others.map(row)}</ul></section>}
       </div>
-      {asking && (
-        <Dialog labelledBy="engine-title" onCancel={() => setAsking(undefined)} onSubmit={() => { setAsking(undefined); void change(asking); }}>
-          <h2 id="engine-title">{asking.installed ? `Uninstall ${asking.name} from ${name}?` : `Install ${asking.name} on ${name}?`}</h2>
-          <p>{asking.installed ? uninstalls(asking) : installs(asking)}</p>
-          <div className="dlg-actions">
-            <button type="button" autoFocus={asking.installed} onClick={() => setAsking(undefined)}>Cancel</button>
-            <button type="submit" className={asking.installed ? "danger primary" : "primary"} autoFocus={!asking.installed}>{asking.installed ? "Uninstall" : "Install"}</button>
-          </div>
-        </Dialog>
-      )}
+      {asking && <EngineDialog engine={asking} host={name} onCancel={() => setAsking(undefined)} onConfirm={() => { setAsking(undefined); void change(asking); }} />}
     </aside>
   );
 }
 
-function installs(e: HostEngine): ReactNode {
-  return <>This will download <Num gb={e.download ?? 0} />{e.disk !== null && <> and use <Num gb={e.disk} /> of disk</>}. The host will keep serving during the download, then pause once running jobs finish and restart.</>;
+/** Asks before an engine is installed or uninstalled; `also` is what else the confirmation downloads. */
+export function EngineDialog({ engine: e, host, also, onCancel, onConfirm }: { engine: HostEngine; host: string; also?: { name: string; bytes: number }; onCancel: () => void; onConfirm: () => void }) {
+  return (
+    <Dialog labelledBy="engine-title" onCancel={onCancel} onSubmit={onConfirm}>
+      <h2 id="engine-title">{e.installed ? `Uninstall ${e.name} from ${host}?` : also ? `Install the ${e.name} engine and ${also.name} on ${host}?` : `Install ${e.name} on ${host}?`}</h2>
+      <p>{e.installed ? uninstalls(e) : installs(e, also)}</p>
+      <div className="dlg-actions">
+        <button type="button" autoFocus={e.installed} onClick={onCancel}>Cancel</button>
+        <button type="submit" className={e.installed ? "danger primary" : "primary"} autoFocus={!e.installed}>{e.installed ? "Uninstall" : "Install"}</button>
+      </div>
+    </Dialog>
+  );
+}
+
+function installs(e: HostEngine, also?: { name: string; bytes: number }): ReactNode {
+  return <>This will download <Num gb={e.download ?? 0} />{also && <> for the engine{also.bytes > 0 && <> and <Size text={size(also.bytes)} /> for {also.name}</>}</>}{e.disk !== null && <>{also ? ". The engine will use " : " and use "}<Num gb={e.disk} /> of disk</>}. The host will keep serving during the download, then pause once running jobs finish and restart.</>;
+}
+
+/** The engine a model on the host needs and doesn't have, if this machine could run it. */
+export const lackingEngine = (status: HostStatus | undefined, modelId: string) =>
+  status?.engineChoice?.engines.find((e) => !e.installed && e.models.some((m) => m.id === modelId));
+
+/** The host is installing the engine now. */
+export const engineComing = (status: HostStatus, e: HostEngine) => hostUpdating(status) && !!status.update.engines?.includes(e.id);
+
+/** Adds an engine to those the host has. */
+export const addEngine = (ctx: MCtx, endpointId: string, status: HostStatus, e: HostEngine) =>
+  setEngines(ctx, endpointId, [...status.engineChoice!.engines.filter((x) => x.installed && !x.always).map((x) => x.id), e.id]);
+
+/** Beside a model that can't run for want of its engine: "needs vLLM", and Install vLLM… for who manages the host. */
+export function NeedsEngine({ ctx, endpointId, host, status, engine: e, manages }: { ctx: MCtx; endpointId: string; host: string; status: HostStatus; engine: HostEngine; manages: boolean }) {
+  const [asking, setAsking] = useState(false);
+  const [run, busy, error] = useAction();
+  const locked = status.engineChoice!.locked;
+  if (engineComing(status, e)) return <span className="pill">installing {e.name}</span>;
+  return (
+    <>
+      <span className="pill warn">needs {e.name}</span>
+      {manages && !e.reason && <button type="button" className="link sm" disabled={busy || !!locked || hostUpdating(status)} title={locked} onClick={() => setAsking(true)}>Install {e.name}…</button>}
+      <ErrorText error={error} />
+      {asking && <EngineDialog engine={e} host={host} onCancel={() => setAsking(false)} onConfirm={() => { setAsking(false); void run(() => addEngine(ctx, endpointId, status, e)); }} />}
+    </>
+  );
 }
 
 function uninstalls(e: HostEngine): ReactNode {

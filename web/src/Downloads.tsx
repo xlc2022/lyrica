@@ -4,9 +4,11 @@
 // management, so a shared host's need an administrator, and only those hosts are listed. Its pure parts are in
 // src/downloads.ts.
 import { Fragment, useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
-import { del, get, post, put, u, type DownloadHistory, type HostStatus, type Hub, type HubTokenInfo, type ModelsPage, type TextStarter } from "./api.ts";
+import { del, get, post, put, u, type DownloadHistory, type HostStatus, type Hub, type HubTokenInfo, type HostEngine, type ModelsPage, type TextStarter } from "./api.ts";
 import { HistoryHead, HistoryList } from "./History.tsx";
 import { civitaiModel, clearFinished, COMPANION_WORDS, companionsOf, downloadWords, fileChoices, fileLink, HUB_WORD, isRunning, repoName, resumeProblem, secondsLeft, size, speed, speeds, timeLeft, toSend, type HostDownload, type HubFiles } from "./downloads.ts";
+import { addEngine, EngineDialog, engineComing } from "./Engines.tsx";
+import { hostUpdating } from "./hostUpdate.ts";
 import { Icon } from "./icons.tsx";
 import { freeFor, mountedFolders, totalFree } from "./folders.ts";
 import { canEdit, Frame, hostOf, plural, type MCtx } from "./ModelsFrame.tsx";
@@ -458,6 +460,17 @@ export const started = (what: string, host: string, upload = false) => `${upload
 /** What a vision projector or a draft does, for its pill's tooltip. */
 const COMPANION_TIPS = { vision: "Image input for the model", mtp: "Multi-token prediction: faster answers", dflash: "Drafts for the model: faster answers" } as const;
 
+/** The engine a starter needs and the host lacks, and why it can't be installed now. */
+export function starterEngine(status: HostStatus | undefined, missing: string | undefined): { engine: HostEngine; word: string; off?: string } | undefined {
+  const engine = missing === undefined ? undefined : status?.engineChoice?.engines.find((e) => e.id === missing);
+  if (!engine || engine.installed) return undefined;
+  if (engineComing(status!, engine)) return undefined; // The model waits for it like for its own files.
+  const free = status!.engineChoice!.free, need = (engine.disk ?? 0) * 2 ** 30;
+  return { engine, word: `needs ${engine.name} engine`,
+    ...(free !== null && need > free ? { off: `${engine.name} needs ${engine.disk} GB on Docker's drive, which has ${size(free)} free.` }
+      : hostUpdating(status!) ? { off: "The host is updating. Its engines can change once that ends." } : {}) };
+}
+
 /* ---- Starters: the host's text, embedding, voice and dictation starters (host/API.md "Text starters") ---- */
 
 const STARTER_GROUPS = [["chat", "Chat"], ["memory", "Memory"], ["voice", "Voice"]] as const;
@@ -470,11 +483,13 @@ const serverWord = (s: TextStarter) => (s.engine === "maya" ? "Maya" : SERVER_WO
 /** Not currently installed: neither on the host nor on its way there. */
 const installed = (s: TextStarter) => s.state !== "available";
 /** Why a starter can't be picked, as its pill, or what to know before picking it. */
-function starterPill(s: TextStarter, free: number): { word: string; tip?: string; warn?: boolean; off: boolean } | undefined {
+function starterPill(s: TextStarter, free: number, status?: HostStatus): { word: string; tip?: string; warn?: boolean; off: boolean } | undefined {
   if (s.state === "here") return { word: "existing", off: true };
   if (s.state === "downloading") return { word: "downloading", off: true };
   if (s.size > free) return { word: "not enough space", tip: `${size(s.size)} to download, ${size(free)} free.`, warn: true, off: true };
   if (s.fits === "too_big") return { word: "too big for these GPUs", tip: `Needs ${size(s.needs)} of GPU memory, more than the GPUs here can give it.`, warn: true, off: true };
+  const needs = starterEngine(status, s.missing);
+  if (needs) return { word: needs.word, tip: needs.off, ...(needs.off ? { warn: true } : {}), off: !!needs.off };
   if (s.fits === "ram") return { word: "uses system RAM", tip: "Runs slower: part of it stays in system RAM.", warn: true, off: false };
   return undefined;
 }
@@ -493,7 +508,7 @@ function textStarterRows(list: TextStarter[]): TextStarterRow[] {
 }
 
 /** Starters: searched, filtered to those not installed, grouped by kind; a model's sizes fold into one row with a Variant switch once picked. */
-function TextStarters({ list, picked, setPicked, free }: { list: TextStarter[]; picked?: string; setPicked: (id: string) => void; free: number }) {
+function TextStarters({ list, picked, setPicked, free, status }: { list: TextStarter[]; picked?: string; setPicked: (id: string) => void; free: number; status: HostStatus }) {
   const [q, setQ] = useState("");
   const [onlyNew, setOnlyNew] = useState(false);
   const [open, setOpen] = useState<Set<StarterGroup>>(() => new Set());
@@ -530,7 +545,7 @@ function TextStarters({ list, picked, setPicked, free }: { list: TextStarter[]; 
                 <span className="starter-family-name">{label}</span>
                 <span className="cap">{plural(items.length, "starter", "starters")}{here > 0 && <> · <span className="num">{here}</span> existing</>}</span>
               </summary>
-              {isOpen && textStarterRows(items).map((r) => <TextStarterChoice key={r.key} row={r} picked={picked} setPicked={setPicked} free={free} />)}
+              {isOpen && textStarterRows(items).map((r) => <TextStarterChoice key={r.key} row={r} picked={picked} setPicked={setPicked} free={free} status={status} />)}
             </details>
           );
         })}
@@ -540,10 +555,10 @@ function TextStarters({ list, picked, setPicked, free }: { list: TextStarter[]; 
 }
 
 /** One row: a starter, or a model's sizes; a picked row with sizes shows a Variant switch. */
-function TextStarterChoice({ row, picked, setPicked, free }: { row: TextStarterRow; picked?: string; setPicked: (id: string) => void; free: number }) {
+function TextStarterChoice({ row, picked, setPicked, free, status }: { row: TextStarterRow; picked?: string; setPicked: (id: string) => void; free: number; status: HostStatus }) {
   const many = row.items.length > 1;
   const isPicked = row.items.some((s) => s.id === picked);
-  const off = (x: TextStarter) => !!starterPill(x, free)?.off;
+  const off = (x: TextStarter) => !!starterPill(x, free, status)?.off;
   const s = row.items.find((x) => x.id === picked) ?? row.items.find((x) => !off(x)) ?? row.items[0]!;
   const allOff = row.items.every(off);
   const sizes = row.items.map((x) => x.size);
@@ -553,7 +568,7 @@ function TextStarterChoice({ row, picked, setPicked, free }: { row: TextStarterR
     ? <>{what} · {plural(row.items.length, "size", "sizes")} · <Size text={size(Math.min(...sizes))} /> to <Size text={size(Math.max(...sizes))} /> to download</>
     : <>{what} · <Size text={size(s.size)} /> to download · {where}</>;
   // A folded row shows the pill of its shown size when none can be picked, else whether one of them exists or is downloading.
-  const pill = many && !isPicked && !allOff ? row.items.map((x) => starterPill(x, free)).find((p) => p?.word === "existing" || p?.word === "downloading") : starterPill(s, free);
+  const pill = many && !isPicked && !allOff ? row.items.map((x) => starterPill(x, free, status)).find((p) => p?.word === "existing" || p?.word === "downloading") : starterPill(s, free, status);
   return (
     <div className="starter">
       <label className="choice">
@@ -566,7 +581,7 @@ function TextStarterChoice({ row, picked, setPicked, free }: { row: TextStarterR
       {many && isPicked && (
         <div className="seg starter-variant" role="group" aria-label="Variant">
           {row.items.map((x) => (
-            <button key={x.id} type="button" aria-pressed={x.id === s.id} disabled={off(x)} title={starterPill(x, free)?.word} onClick={() => setPicked(x.id)}>{x.variant}</button>
+            <button key={x.id} type="button" aria-pressed={x.id === s.id} disabled={off(x)} title={starterPill(x, free, status)?.word} onClick={() => setPicked(x.id)}>{x.variant}</button>
           ))}
         </div>
       )}
@@ -589,6 +604,8 @@ export function DownloadText({ ctx }: { ctx: MCtx }) {
   const { set: setStarters } = starters;
   useEffect(() => { setStarter(undefined); setStarters(undefined); }, [starterHost, setStarters]);
   const pickedStarter = starters.data?.starters.find((x) => x.id === starter);
+  const lacks = starterEngine(host?.status, pickedStarter?.missing);
+  const [asking, setAsking] = useState(false);
   const [files, setFiles] = useState<File[]>([]);
   const tokens = useLoad(() => get<HubTokenInfo[]>(u(userId, "hub-tokens")), [userId]);
   // The ticked files, and the companions ticked for a model rather than by hand.
@@ -630,6 +647,16 @@ export function DownloadText({ ctx }: { ctx: MCtx }) {
   };
   const saved = source === "url" || source === "upload" || source === "starters" ? undefined : tokenFor(tokens.data, source);
 
+  /** Downloads a starter; with an engine, the host installs that once the files are on their way. */
+  const getStarter = (s: TextStarter, engine?: HostEngine) => void run(async () => {
+    setAsking(false);
+    await post(u(userId, "hosts", host!.ep.id, "text-starters", s.id, "download"), folder ? { folder } : {});
+    setStarter(undefined);
+    if (engine) await addEngine(ctx, host!.ep.id, host!.status!, engine);
+    starters.reload();
+    ctx.models.reload();
+    ctx.toast(started(s.name, host!.ep.name));
+  });
   const download = () => {
     if (!host) return;
     if (source === "upload") {
@@ -641,13 +668,7 @@ export function DownloadText({ ctx }: { ctx: MCtx }) {
     if (source === "starters") {
       if (!pickedStarter) { setProblem("No starter chosen."); return; }
       setProblem("");
-      void run(async () => {
-        await post(u(userId, "hosts", host.ep.id, "text-starters", pickedStarter.id, "download"), folder ? { folder } : {});
-        setStarter(undefined);
-        starters.reload();
-        ctx.models.reload();
-        ctx.toast(started(pickedStarter.name, host.ep.name));
-      });
+      if (lacks) setAsking(true); else getStarter(pickedStarter);
       return;
     }
     let body: Parameters<typeof startDownload>[2];
@@ -691,7 +712,7 @@ export function DownloadText({ ctx }: { ctx: MCtx }) {
           </div>
           {source === "starters" ? <>
             <ErrorText error={starters.error} />
-            {starters.data && <TextStarters list={starters.data.starters} picked={starter} setPicked={(id) => { setStarter(id); setProblem(""); }} free={freeFor(host.status!, folder)} />}
+            {starters.data && <TextStarters list={starters.data.starters} picked={starter} setPicked={(id) => { setStarter(id); setProblem(""); }} free={freeFor(host.status!, folder)} status={host.status!} />}
           </>
           : source === "upload" ? <UploadFields files={files} setFiles={(f) => { setFiles(f); setProblem(""); }} free={freeFor(host.status!, folder)} unfinished={unfinished} />
           : source === "url" ? <LinkFields link={link} setLink={(t) => { setLink(t); setProblem(""); }} sha={sha} setSha={setSha} /> : <>
@@ -724,10 +745,11 @@ export function DownloadText({ ctx }: { ctx: MCtx }) {
           <div className={source === "starters" ? "row dl-foot" : "row model-actions"}>
             {source === "starters" && <span className="dl-picked">{pickedStarter ? <><b>{pickedStarter.name}</b><span className="cap"><Size text={size(pickedStarter.size)} /> to download</span></> : <span className="cap">No starter picked</span>}</span>}
             <button type="button" onClick={() => { location.hash = back; }}>Cancel</button>
-            <button type="button" className="primary" disabled={busy || look.busy} onClick={download}>{source === "upload" ? "Upload" : "Download"}</button>
+            <button type="button" className="primary" disabled={busy || look.busy} onClick={download}>{source === "upload" ? "Upload" : source === "starters" && lacks ? "Install engine and download…" : "Download"}</button>
           </div>
         </div>
       )}
+      {asking && lacks && pickedStarter && <EngineDialog engine={lacks.engine} host={host!.ep.name} also={{ name: pickedStarter.name, bytes: pickedStarter.size }} onCancel={() => setAsking(false)} onConfirm={() => getStarter(pickedStarter, lacks.engine)} />}
     </Frame>
   );
 }

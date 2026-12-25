@@ -50,7 +50,7 @@ describe("the GPU queue", () => {
     const installed = enginesFromEnv("comfyui,newer");
     const { scheduler, vllm } = setup([24], { installed, servers: serversOf(installed) as Srv[] });
     await expect(scheduler.run(textModel("safetensors", 10, { server: "vllm" }), "chat", async () => "x"))
-      .rejects.toMatchObject({ status: 503, code: "model_unavailable", message: "vLLM isn't installed on this host. Run host/install.sh there to add it." });
+      .rejects.toMatchObject({ status: 503, code: "model_unavailable", message: "vLLM isn't installed on this host. Install it under Engines, on the host's dashboard or its card in Lyrica." });
     expect(vllm.calls.filter((c) => c.startsWith("load"))).toEqual([]);
     expect(await scheduler.run(textModel("gguf", 10), "chat", async () => "x")).toBe("x");
     expect(scheduler.servers).toEqual(["llamacpp", "images"]);

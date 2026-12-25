@@ -30,6 +30,23 @@ describe("text starters", () => {
     expect(on(["llamacpp", "qwen-tts"]).has("qwen3-tts-1.7b-base")).toBe(true);
   });
 
+  it("lists the starters of an engine that could be installed here, each naming it, and dictation's while no engine does that", () => {
+    const servers = ["llamacpp"], gpus = [gpu(24, servers)];
+    const on = (o: Partial<StarterHost>) => byId(listStarters(host({ servers, gpus, installed: ["llamacpp"], backend: "cuda", ...o }), [], new Set()));
+    expect(on({}).has("kokoro-82m")).toBe(false);
+    const could = on({ installable: ["kokoro", "vllm"] });
+    expect(could.get("kokoro-82m")).toMatchObject({ missing: "kokoro", state: "available", fits: "gpu" });
+    expect(could.get("whisper-large-v3-turbo")).toMatchObject({ missing: "vllm", fits: "gpu" });
+    expect(could.has("qwen3-tts-1.7b-base")).toBe(false);
+    expect(could.get("qwen3.8-27b")).not.toHaveProperty("missing");
+    // Without CUDA, Kokoro's voices run on the CPU.
+    expect(on({ installable: ["kokoro"], backend: "vulkan" }).get("kokoro-82m")!.fits).toBe("cpu");
+    // whisper.cpp does the dictation here, so vLLM's isn't offered.
+    const cmp = on({ installed: ["llamacpp", "whispercpp"], dictation: "whispercpp", installable: ["vllm"] });
+    expect(cmp.has("whisper-large-v3-turbo")).toBe(false);
+    expect(cmp.get("whisper-large-v3-turbo-cpp")).not.toHaveProperty("missing");
+  });
+
   it("lists a starter that AMD's vLLM image can't read only on a host with NVIDIA GPUs", () => {
     const on = (vendor: string) => byId(listStarters(host({ gpus: [{ ...gpu(24), vendor }] }), [], new Set()));
     expect(on("nvidia").get("muse-glimmer-1.5-30b-nvfp4")!.fits).toBe("gpu");
