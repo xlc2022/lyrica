@@ -13,7 +13,7 @@ import { CPU_OPTION, batchOf, contextOf, defaultGpu, options, sizes, validate, t
 import { Runtime, wavSeconds } from "../src/runtime.ts";
 import { Scheduler } from "../src/scheduler.ts";
 import { Speech } from "../src/speech.ts";
-import { WhisperCpp } from "../src/whispercpp.ts";
+import { oneLine, WhisperCpp } from "../src/whispercpp.ts";
 import { StateFile } from "../src/state.ts";
 import { FakeBackend, FakeGpus } from "./fakes.ts";
 import { call, lyrica, pair, startHost } from "./helpers.ts";
@@ -465,7 +465,7 @@ describe("dictation on whisper.cpp", () => {
     let stop = gate();
     await whisper.load(model, { ...CPU_OPTION, gpus: [1] });
     stop();
-    expect(asked()).toMatchObject({ run: true, args: ["-m", `/models/${WHISPER_CPP}`, "--device", "1"] });
+    expect(asked()).toMatchObject({ run: true, args: ["-m", `/models/${WHISPER_CPP}`, "--device", "1", "--language", "auto"] });
     expect(whisper.url(model)).toMatch(/^http:/);
     expect(() => whisper.url({ ...model, id: "other.bin" })).toThrow("running another model");
     writeFileSync(status, "{}");
@@ -475,5 +475,13 @@ describe("dictation on whisper.cpp", () => {
     await expect(whisper.load(model, { ...CPU_OPTION, gpus: [0] })).rejects.toMatchObject({ status: 503, code: "model_unavailable", message: "whisper.cpp couldn't load this model." });
     stop();
     expect(asked()).toEqual({ run: false });
+  });
+
+  it("puts whisper-server's answer on one line, in either language", () => {
+    const answer = (body: string) => { const line = oneLine(); line.feed(Buffer.from(body.slice(0, 9))); line.feed(Buffer.from(body.slice(9))); return line.end().toString(); };
+    expect(JSON.parse(answer(JSON.stringify({ text: " The recipe is in the chat,\n so look at it\n in the kitchen.\n" })))).toEqual({ text: "The recipe is in the chat, so look at it in the kitchen." });
+    expect(JSON.parse(answer(JSON.stringify({ text: "我把菜谱放在\n聊天里了\n" })))).toEqual({ text: "我把菜谱放在聊天里了" });
+    expect(answer(" Look at it\n later.\n")).toBe("Look at it later.");
+    expect(answer('{"error":"no audio"}')).toBe('{"error":"no audio"}');
   });
 });

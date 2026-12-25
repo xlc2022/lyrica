@@ -40,11 +40,12 @@ export class WhisperCpp implements Backend {
     }
   }
 
-  // One model at a time: loading another replaces the one running.
+  // One model at a time: loading another replaces the one running. A form that names no language gets the one
+  // spoken: whisper-server would take it for English, and lose Mandarin.
   async load(model: TextModel, at: Option): Promise<void> {
     const attempt = randomUUID();
     this.running = null;
-    this.ask({ attempt, args: ["-m", modelAt(this.o.models, model.id), "--device", String(at.gpus[0] ?? 0)] });
+    this.ask({ attempt, args: ["-m", modelAt(this.o.models, model.id), "--device", String(at.gpus[0] ?? 0), "--language", "auto"] });
     try {
       await poll(async () => {
         const g = this.gate();
@@ -76,4 +77,22 @@ export class WhisperCpp implements Backend {
     this.running = null;
     this.ask(null);
   }
+}
+
+/**
+ * whisper-server's answer with its text on one line: it ends each stretch of speech with a line break, in the middle
+ * of a sentence too. Each stretch brings its own space where the language has one.
+ */
+export function oneLine() {
+  const chunks: Buffer[] = [];
+  return {
+    feed(chunk: Buffer): Buffer { chunks.push(chunk); return Buffer.alloc(0); },
+    end(): Buffer {
+      const raw = Buffer.concat(chunks).toString("utf8");
+      let body: unknown;
+      try { body = JSON.parse(raw); } catch { return Buffer.from(raw.replaceAll("\n", "").trim()); } // response_format text
+      if (typeof (body as { text?: unknown } | null)?.text !== "string") return Buffer.from(raw);
+      return Buffer.from(JSON.stringify({ ...(body as object), text: (body as { text: string }).text.replaceAll("\n", "").trim() }));
+    },
+  };
 }
