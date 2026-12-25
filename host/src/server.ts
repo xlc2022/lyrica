@@ -338,7 +338,6 @@ export class Host {
       machine: this.machine,
       servers: this.runtime?.scheduler.servers ?? [],
       cpuServers: this.runtime?.scheduler.cpuServers ?? [],
-      dictation: this.runtime?.scheduler.dictation ?? "vllm",
       engines: this.runtime?.scheduler.engines ?? [],
       ...(this.runtime?.scheduler.installed ? { installed: this.runtime.scheduler.installed } : {}),
       ...this.engineList(named),

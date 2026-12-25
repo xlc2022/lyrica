@@ -2162,8 +2162,8 @@ local speech models only.
 
 - `lyricad` routes each call and holds the audio only in memory. It runs no
   models.
-- Locally, dictation runs Whisper (large-v3-turbo) on the vLLM of the model
-  host.
+- Locally, dictation runs Whisper (large-v3-turbo) on the vLLM or
+  whisper.cpp of the model host.
 - Speech synthesis runs in a **speech** container on the host. The host
   contains it as it contains ComfyUI: our image, pinned by digest, no
   internet, `tmpfs`, no logs.

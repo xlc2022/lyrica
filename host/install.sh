@@ -406,10 +406,11 @@ CAPS= CMP_ONLY=0 CMP_IMAGES=0 CUDA_ARCHS=
 DRIVER=${DRIVER:-}
 if [[ $VENDOR == nvidia ]]; then
   CAPS=$(nvidia-smi --query-gpu=compute_cap --format=csv,noheader | tr -d ' ' | sort -u | paste -sd' ' -)
+  # What an image built here for these cards is compiled for.
+  [[ -z $CAPS ]] || CUDA_ARCHS=$(tr ' ' '\n' <<<"$CAPS" | tr -d . | sort -u | sed 's/$/-real/' | paste -sd';' -)
   # A CMP 100-210: PCI ID 10de:1df4 or 10de:1d84.
   if nvidia-smi --query-gpu=pci.device_id --format=csv,noheader 2>/dev/null | grep -qiE '^0x(1df4|1d84)10de$'; then
     CMP=1
-    CUDA_ARCHS=$(tr ' ' '\n' <<<"$CAPS" | tr -d . | sort -u | sed 's/$/-real/' | paste -sd';' -)
     # Beside another card, images go there (image_gpus); only with CMPs alone does stable-diffusion.cpp make
     # them, on the first, in ComfyUI's place (compose.sdcpp.yaml).
     GPU_IDS=$(nvidia-smi --query-gpu=index,pci.device_id --format=csv,noheader 2>/dev/null)
@@ -476,12 +477,12 @@ if engine_on kokoro; then
   SPEECH_IMAGE=${PREBUILT:-lyrica-host-speech:$SPEECH_FLAVOUR}
   [[ -n $PREBUILT ]] || FILES+=:compose.speech.build.yaml
 fi
-# Dictation through whisper.cpp, which runs on the CMP where vLLM can't (compose.whisper.yaml).
+# Dictation through whisper.cpp, which also runs on a CMP, where vLLM can't (compose.whisper.yaml).
 if engine_on whispercpp; then
   FILES+=:compose.whisper.yaml
   [[ $NVIDIA_CDI == 1 ]] && FILES+=:compose.whisper.cdi.yaml
   prebuilt_pick whispercpp "$CUDA_ARCHS" "$START"
-  WHISPER_IMAGE=${PREBUILT:-lyrica-host-whispercpp:cmp}
+  WHISPER_IMAGE=${PREBUILT:-lyrica-host-whispercpp:cuda}
   [[ -n $PREBUILT ]] || FILES+=:compose.whisper.build.yaml
 fi
 if engine_on sdcpp; then

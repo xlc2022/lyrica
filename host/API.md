@@ -115,7 +115,7 @@ user's default for this copy (initially true). Other models receive no
   "Reranking").
 - `POST /v1/audio/transcriptions`: dictation, on a `transcribe` model
   (Whisper or Voxtral, on vLLM; or a whisper.cpp model on whisper.cpp's
-  `whisper-server`, which takes WAV only, on a host with a CMP 100-210).
+  `whisper-server`, which takes WAV only, where that engine is installed).
   OpenAI's `multipart/form-data`: `file`
   (the audio), `model`, and optionally `language` (`en`, `zh`; without it
   the model detects the language), `response_format` (`json` or `text`)
@@ -268,9 +268,7 @@ Used by Lyrica Local.
   the CPU here instead. The speech server runs voices on the CPU on a host
   without CUDA (ROCm, Vulkan, or no GPU), so there it is `["speech"]` and
   `speech` isn't in `servers`. A model on the CPU isn't listed under any
-  GPU. `dictation`: the server dictation models run on, `vllm`, or
-  `whispercpp` where that engine is installed; only
-  that server's dictation models are listed. A whisper.cpp model falls
+  GPU. A whisper.cpp model falls
   under the GPUs' `speech` setting and runs on one GPU. `engines`:
   `"maya"` where that engine is installed,
   which serves DeepSeek V4.1 and GLM-5.3 GGUFs and its own GLM-5.3-Flash and Mistral 5 Nano quants in llama.cpp's place; else `[]`.

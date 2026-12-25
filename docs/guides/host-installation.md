@@ -256,7 +256,7 @@ installer shows the other engines with their download and disk sizes:
 |---|---|
 | ComfyUI | Images and videos. On a host with only CMP 100-210 cards, stable-diffusion.cpp takes its place. |
 | vLLM | Safetensors models, and dictation |
-| whisper.cpp | Dictation, on a host with a CMP 100-210 |
+| whisper.cpp | Dictation, on NVIDIA. It is much smaller than vLLM. |
 | Kokoro, Qwen3-TTS | Voices |
 | Headless Koharu | The translation of text in pictures |
 | Project Maya | DeepSeek V4.1, GLM-5.3 and Maya’s GLM-5.3-Flash and Mistral 5 Nano files. The image build takes 20 to 40 minutes the first time. On DeepSeek, the first load also does a 10–30 minute [drafter test](host-library.md#set-up-a-maya-model). Pin the embedding and reranker models you need before you load a Maya model. |

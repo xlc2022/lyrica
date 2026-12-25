@@ -56,7 +56,7 @@ GPU. The others are a choice:
 |---|---|---|
 | `comfyui` | Images and videos | NVIDIA, or AMD with ROCm. On a host with only CMP 100-210s, stable-diffusion.cpp (`sdcpp`) takes its place. |
 | `vllm` | Safetensors models, dictation | NVIDIA other than a CMP 100-210, or AMD with ROCm |
-| `whispercpp` | Dictation | A CMP 100-210 in the host |
+| `whispercpp` | Dictation | NVIDIA, compute capability 7.5 or newer, or a CMP 100-210 |
 | `kokoro` | Kokoro voices | Any host. It runs on the CPU without an NVIDIA GPU. |
 | `qwen-tts` | Qwen3-TTS voices | NVIDIA |
 | `koharu` | Image translation | NVIDIA, compute capability 7.5 or newer |
@@ -1487,16 +1487,19 @@ other recipes as unsupported, and says why.
 
 ### Dictation
 
-**Dictation** models (Whisper, Voxtral) are safetensors folders. vLLM
-serves them on `/v1/audio/transcriptions`, and they are placed as each vLLM
-model is.
+Two engines run **Dictation** models, on `/v1/audio/transcriptions`. A host
+can have one of them or the two:
 
-**On a host with a CMP 100-210.** The sm_70 vLLM has no kernels for a CMP
-100-210. Thus the host can have the engine `whispercpp`
-(`compose.whisper.yaml`), and dictation runs on whisper.cpp.
+- **vLLM** runs safetensors folders (Whisper, Voxtral), placed as each vLLM
+  model is. It has no kernels for a CMP 100-210.
+- **whisper.cpp** (`whispercpp`, `compose.whisper.yaml`) runs whisper.cpp
+  model files on NVIDIA GPUs, a CMP 100-210 included. Its download is
+  much smaller.
+
+How whisper.cpp runs:
 
 - `whisper-server` (`whispercpp/Dockerfile`, v1.9.6 built with
-  `GGML_CUDA_FORCE_MMQ`, pulled or built as the llama.cpp of the CMP)
+  `GGML_CUDA_FORCE_MMQ`, pulled, or built for the GPUs of the host)
   serves whisper.cpp model files with flash attention on. The files are
   `ggml-*.bin`, checked for the magic of ggml when they are downloaded and
   listed.
@@ -1723,7 +1726,7 @@ with `POST /host/v1/text-starters/<id>/download`.
 
 - Files: `model.safetensors` and its JSON and text files (approximately 1.6
   GB).
-- On a host with a CMP: `ggerganov/whisper.cpp` at
+- For whisper.cpp: `ggerganov/whisper.cpp` at
   `5359861c739e955e79d9a303bcbc70fb988958b1`, with
   `ggml-large-v3-turbo-q8_0.bin` (approximately 874 MB).
 

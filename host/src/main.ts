@@ -77,7 +77,7 @@ const nvidiaGpus = vendor === "nvidia" ? await nvidiaMonitor.read().catch(() => 
 const sdcpp = env.SDCPP_URL
   ? new SdCpp(env.SDCPP_URL, { serving, status: env.SDCPP_STATUS || "/sdcpp-status/sdcpp.json" }, nvidiaGpus.find((g) => g.index === (comfyGpus[0] ?? 0))?.total ?? 0)
   : null;
-// Beside a CMP 100-210, install.sh adds whisper.cpp for dictation, which vLLM can't do there.
+// whisper.cpp, for dictation: also on a CMP 100-210, where vLLM can't run.
 const whispercpp = env.WHISPER_URL ? new WhisperCpp(env.WHISPER_URL, { serving, status: env.WHISPER_STATUS || "/whisper-status/whisper.json", models: modelAt }) : null;
 const cmpGpus = new Set(nvidiaGpus.filter((g) => isCmp(g.pciId)).map((g) => g.index));
 const computeCaps = vendor === "nvidia" ? await nvidiaComputeCaps() : new Map<number, number>();

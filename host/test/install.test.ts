@@ -184,6 +184,11 @@ it("gives a new host image making only, and one from before the choice every eng
   const all = "comfyui,vllm,whispercpp,kokoro,qwen-tts,koharu";
   expect(engines(install("7.0\n8.6", "--no-start").settings)).toEqual([all, all]);
   expect(engines(installWith("MAYA=1\n", "7.0\n8.6", "--no-start").settings)).toEqual([`${all},maya`, `${all},maya`]);
+  // Without a CMP 100-210 it had no whisper.cpp, which can be chosen now.
+  expect(engines(install("8.9", "--no-start").settings)).toEqual(Array(2).fill(all.replace("whispercpp,", "")));
+  const chosen = fresh("8.9", "--engines", "whispercpp");
+  expect(engines(chosen.settings)).toEqual(["whispercpp", "whispercpp"]);
+  expect(chosen.settings).toMatch(/^WHISPER_IMAGE=registry\.example\/test\/lyrica-host-whispercpp:/m);
 });
 
 it("keeps the engines .env names through an update, with those that can't run now or aren't known", () => {
@@ -232,7 +237,11 @@ it("tells host-api what this machine offers, and that an older updater can't cha
   const json = (vars: string) => JSON.parse(spawnSync("bash", ["-c", `. ./engines.sh; systemctl() { return 1; }; VENDOR=nvidia AMD_BACKEND= CMP=0 CMP_ONLY=0 CMP_IMAGES=0 CAPS=8.6 DRIVER=575.51 ENGINES_ASK=; ${vars}; load_engines; engines_json`], { cwd: host, encoding: "utf8" }).stdout);
   const nvidia = json("WANTED=(comfyui) ENGINES_ASK=1");
   expect(nvidia).toMatchObject({ asked: false, wanted: ["comfyui"], locked: "Run install.sh on the host once to change engines from here." });
-  expect(nvidia.engines.map((e: { id: string }) => e.id)).toEqual(["llamacpp", "comfyui", "vllm", "kokoro", "qwen-tts", "koharu", "maya"]);
+  expect(nvidia.engines.map((e: { id: string }) => e.id)).toEqual(["llamacpp", "comfyui", "vllm", "whispercpp", "kokoro", "qwen-tts", "koharu", "maya"]);
   expect(nvidia.engines.at(-1)).toMatchObject({ disk: null, reason: "needs NVIDIA driver 580 or newer (this host has 575.51)" });
+  // whisper.cpp runs on a CMP 100-210, but on no other card before Turing.
+  const whisper = (vars: string) => json(`WANTED=() ${vars}`).engines.find((e: { id: string }) => e.id === "whispercpp").reason;
+  expect(whisper("CAPS=7.0")).toBe("needs an NVIDIA GPU of compute capability 7.5 or newer");
+  expect(whisper("CAPS=7.0 CMP=1 CMP_ONLY=1 CMP_IMAGES=1")).toBeUndefined();
   expect(json("WANTED=() VENDOR=amd AMD_BACKEND=vulkan").engines[1]).toMatchObject({ id: "comfyui", download: null, disk: null });
 });
