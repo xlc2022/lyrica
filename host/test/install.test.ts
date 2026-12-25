@@ -12,16 +12,16 @@ function install(caps: string, ...args: string[]) {
 }
 
 /** install.sh in a fresh tree whose .env also holds `env` (lines), as the updater carries settings. */
-function installWith(env: string, caps: string, ...args: string[]) {
+function installWith(env: string | null, caps: string, ...args: string[]) {
   const dir = mkdtempSync(join(tmpdir(), "lyrica-host-install-"));
   onTestFinished(() => rmSync(dir, { recursive: true }));
   const bin = join(dir, "bin"), models = join(dir, "models");
   mkdirSync(bin);
   mkdirSync(models);
-  for (const f of ["install.sh", "prebuilt.sh"]) copyFileSync(join(host, f), join(dir, f));
+  for (const f of ["install.sh", "prebuilt.sh", "engines.sh", "engines.conf"]) copyFileSync(join(host, f), join(dir, f));
   for (const f of ["llamacpp", "whispercpp", "sdcpp", "speech-qwen", "koharu"]) symlinkSync(join(host, f), join(dir, f));
   // Like the updater, carry settings into a release tree and run install.sh --yes.
-  writeFileSync(join(dir, ".env"), `HOST_NAME=test-host\nGPU_VENDOR=nvidia\nMODELS_DIR=${models}\nTS_HOSTNAME=test-host\n${env}`);
+  if (env !== null) writeFileSync(join(dir, ".env"), `HOST_NAME=test-host\nGPU_VENDOR=nvidia\nMODELS_DIR=${models}\nTS_HOSTNAME=test-host\n${env}`);
   const stub = (name: string, script: string) => writeFileSync(join(bin, name), `#!/usr/bin/env bash\n${script}\n`, { mode: 0o755 });
   stub("nvidia-smi", `case "$1" in
     -L) exit 0 ;;
@@ -60,16 +60,15 @@ function installWith(env: string, caps: string, ...args: string[]) {
     },
   });
   const folders = join(dir, "compose.folders.yaml");
-  return { ...result, settings: readFileSync(join(dir, ".env"), "utf8"), pulls: readFileSync(join(dir, "pulls"), "utf8"), folders: existsSync(folders) ? readFileSync(folders, "utf8") : null };
+  return { ...result, settings: existsSync(join(dir, ".env")) ? readFileSync(join(dir, ".env"), "utf8") : "", pulls: readFileSync(join(dir, "pulls"), "utf8"), folders: existsSync(folders) ? readFileSync(folders, "utf8") : null };
 }
 
 it("skips Koharu on a 7.0-only NVIDIA host and continues installation", () => {
   const run = install("7.0");
   expect(run.status, run.stdout + run.stderr).toBe(42);
   expect(run.stderr).toContain("stub sudo: ./egress.sh apply");
-  expect(run.stdout).toContain("Headless Koharu left out");
   expect(run.settings).toContain("KOHARU_IMAGE=none\n");
-  expect(run.settings).toContain(":compose.nokoharu.yaml");
+  expect(run.settings).toContain("COMPOSE_PROFILES=sdcpp,whispercpp,kokoro,qwen-tts\n");
   expect(run.settings).not.toContain(":compose.koharu.build.yaml");
   expect(run.pulls).toContain("lyrica-host-speech-qwen-cu126:");
   expect(run.pulls).not.toContain("lyrica-host-koharu:");
@@ -79,14 +78,14 @@ it("keeps Koharu on a host with a 12.0 GPU alongside the 7.0 GPU", () => {
   const run = install("7.0\n12.0", "--no-start");
   expect(run.status, run.stdout + run.stderr).toBe(0);
   expect(run.settings).toMatch(/^KOHARU_IMAGE=registry\.example\/test\/lyrica-host-koharu:[0-9a-f]{16}$/m);
-  expect(run.settings).not.toContain(":compose.nokoharu.yaml");
+  expect(run.settings).toMatch(/^COMPOSE_PROFILES=.*koharu$/m);
 });
 
 it("keeps Qwen3-TTS when the later GPU does not match its image", () => {
   const run = install("7.0\n7.2", "--no-start");
   expect(run.status, run.stdout + run.stderr).toBe(0);
   expect(run.settings).toMatch(/^SPEECH_QWEN_IMAGE=registry\.example\/test\/lyrica-host-speech-qwen-cu126:[0-9a-f]{16}$/m);
-  expect(run.settings).toContain(":compose.nokoharu.yaml");
+  expect(run.settings).not.toMatch(/^COMPOSE_PROFILES=.*koharu/m);
 });
 
 it("still aborts when the NVIDIA compute query fails", () => {
@@ -156,4 +155,33 @@ it("uninstalls from a fresh clone, which has no .env", () => {
   expect(readFileSync(join(dir, "removed"), "utf8")).toBe("sha256:i1\n");
   expect(run.stdout).toContain("sudo ./egress.sh remove none");
   expect(run.stdout).toContain("Removed the egress rules");
+});
+
+/** A new host: no .env yet. */
+const fresh = (caps: string, ...args: string[]) => installWith(null, caps, "--no-start", "--no-lan", "--tailscale", "test-host", "--models", "/tmp", ...args);
+const engines = (settings: string) => [/^ENGINES=(.*)$/m.exec(settings)?.[1], /^COMPOSE_PROFILES=(.*)$/m.exec(settings)?.[1]];
+
+it("gives a new host image making only, and one from before the choice every engine it had", () => {
+  const run = fresh("7.0\n8.6");
+  expect(run.status, run.stdout + run.stderr).toBe(0);
+  expect(engines(run.settings)).toEqual(["comfyui", "comfyui"]);
+  expect(run.settings).toContain("SPEECH_QWEN_IMAGE=none\n");
+  const all = "comfyui,vllm,whispercpp,kokoro,qwen-tts,koharu";
+  expect(engines(install("7.0\n8.6", "--no-start").settings)).toEqual([all, all]);
+  expect(engines(installWith("MAYA=1\n", "7.0\n8.6", "--no-start").settings)).toEqual([`${all},maya`, `${all},maya`]);
+});
+
+it("keeps the engines .env names through an update, with those that can't run now or aren't known", () => {
+  const run = installWith("ENGINES=vllm,kokoro,newer\n", "7.0", "--no-start");
+  expect(engines(run.settings)).toEqual(["vllm,kokoro,newer", "kokoro"]);
+  expect(run.stdout).toContain("vLLM left out: it can't run on a CMP 100-210.");
+  expect(run.stdout).toContain("Engine newer left out: this release doesn't have it.");
+  // None chosen stays none, and isn't taken for a host from before the choice.
+  expect(engines(installWith("ENGINES=\n", "7.0", "--no-start").settings)).toEqual(["", ""]);
+});
+
+it("takes --engines, and refuses one that doesn't exist or can't run here", () => {
+  expect(engines(fresh("7.0", "--engines", "comfyui,maya").settings)).toEqual(["sdcpp,maya", "sdcpp,maya"]);
+  expect(fresh("7.0", "--engines", "vlm").stderr).toContain("\"vlm\" isn't an engine. The engines are: comfyui sdcpp vllm whispercpp kokoro qwen-tts koharu maya.");
+  expect(fresh("7.0", "--engines", "koharu").stderr).toContain("Headless Koharu needs an NVIDIA GPU of compute capability 7.5 or newer.");
 });

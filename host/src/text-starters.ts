@@ -24,7 +24,7 @@ export interface TextStarter {
   server: StarterServer;
   /** It sees images: a projector file or Maya's vision companion says so, or the file does (a safetensors model with its vision tower). */
   vision: boolean;
-  /** Served by Maya in llama.cpp's place: listed only on a host with it (install.sh --maya), and fits across its GPUs. */
+  /** Served by Maya in llama.cpp's place: listed only on a host with it (the engine `maya`), and fits across its GPUs. */
   engine?: Engine;
   /** Listed only on a host with this maker's GPUs: the image its server runs from differs by maker. */
   vendor?: "nvidia";
@@ -101,8 +101,10 @@ export interface StarterHost {
   servers: string[];
   cpuServers: string[];
   dictation: "vllm" | "whispercpp";
-  /** Maya, where install.sh added it. */
+  /** Maya, where it's installed. */
   engines?: string[];
+  /** The engines installed here (engines.ts); not given, the servers decide. */
+  installed?: string[];
   gpus: { vendor?: string; vram: { total: number }; settings: { servers: string[]; keepFree: number; excluded: boolean } }[];
   systemRam?: { allowance: number } | null;
   machine?: { memory: number } | null;
@@ -142,6 +144,7 @@ export function listStarters(host: StarterHost, models: Pick<TextModel, "id" | "
   const ram = host.systemRam?.allowance ?? 0;
   const serves = (s: TextStarter) => (s.kind !== "transcribe" || s.server === host.dictation)
     && (!s.engine || (host.engines ?? []).includes(s.engine))
+    && (s.server !== "speech" || !host.installed || host.installed.includes(s.repo.startsWith("Qwen/Qwen3-TTS") ? "qwen-tts" : "kokoro"))
     && (!s.vendor || host.gpus.some((g) => g.vendor === s.vendor))
     && (s.server === "whispercpp" || host.servers.includes(s.server) || host.cpuServers.includes(s.server));
   return TEXT_STARTERS.filter(serves).map((s) => {

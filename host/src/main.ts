@@ -14,7 +14,7 @@ import { Workflows } from "./workflows.ts";
 import { amdMonitor, isCmp, noGpus, nvidiaComputeCaps, nvidiaMonitor } from "./gpus.ts";
 import { stdoutLog } from "./log.ts";
 import { Runtime } from "./runtime.ts";
-import { SERVERS } from "./placement.ts";
+import { enginesFromEnv, serversOf } from "./engines.ts";
 import { MODEL_COMPUTE, Scheduler } from "./scheduler.ts";
 import { SdCpp } from "./sdcpp.ts";
 import { WhisperCpp } from "./whispercpp.ts";
@@ -42,6 +42,9 @@ const vendor = env.GPU_VENDOR || "none";
 // How the model servers reach the GPUs: CUDA, ROCm, or Vulkan (llama.cpp only,
 // for AMD GPUs that ROCm doesn't support).
 const backend = vendor === "nvidia" ? "cuda" : vendor === "amd" ? (env.GPU_BACKEND === "vulkan" ? "vulkan" : "rocm") : null;
+
+// The engines install.sh was asked for that this machine can run.
+const engines = enginesFromEnv(env.ENGINES);
 
 const host = new Host({
   dataDir: env.DATA_DIR || "/data",
@@ -83,9 +86,9 @@ const computeCaps = vendor === "nvidia" ? await nvidiaComputeCaps() : new Map<nu
 // builds 7.5 and up (torch_cuda_arch_list), as does ComfyUI's CUDA 13.0 PyTorch, CUDA 13 having dropped
 // older cards; stable-diffusion.cpp in its place is built for the CMP (70-real). The speech server's cuDNN 9.27
 // supports 7.5 and up (cuDNN's support matrix); beside a CMP, install.sh builds it with one that has Volta's.
-// Headless Koharu's libtorch (CUDA 13.2) runs on 7.5 and up (MODEL_COMPUTE): with no such card, install.sh
-// leaves its service out (compose.nokoharu.yaml sets KOHARU off) and host-api neither lists it nor its starter.
-const koharuHere = backend === "cuda" && env.KOHARU !== "off" && (!computeCaps.size || [...computeCaps.values()].some((c) => c >= MODEL_COMPUTE.koharu!));
+// Headless Koharu's libtorch (CUDA 13.2) runs on 7.5 and up (MODEL_COMPUTE): with no such card, or without
+// the engine, host-api neither lists it nor its starter.
+const koharuHere = engines.has("koharu") && (!computeCaps.size || [...computeCaps.values()].some((c) => c >= MODEL_COMPUTE.koharu!));
 const minCompute = { llamacpp: 5.0, vllm: 7.5, images: sdcpp ? 7.0 : 7.5, speech: cmpGpus.size ? 7.0 : 7.5 };
 const gpuMonitor = vendor === "nvidia" ? nvidiaMonitor : vendor === "amd" ? amdMonitor("/sys", { order: backend === "vulkan" ? "pci" : "kfd" }) : noGpus;
 const scheduler = new Scheduler({
@@ -94,23 +97,23 @@ const scheduler = new Scheduler({
   monitor: gpuMonitor,
   gpuBackend: backend,
   ...(vendor === "nvidia" ? { computeCap: (i: number) => computeCaps.get(i), minCompute } : {}),
-  // Only CMP 100-210s here: install.sh leaves vLLM's service out (compose.novllm.yaml).
-  servers: backend === "vulkan" ? ["llamacpp"] : env.VLLM === "off" ? SERVERS.filter((s) => s !== "vllm") : undefined,
+  installed: engines,
+  servers: serversOf(engines),
   // The speech server runs on an NVIDIA GPU, and on the CPU anywhere else
   // (its ONNX runtime has no ROCm or Vulkan build).
-  cpuServers: backend === "cuda" ? [] : ["speech"],
+  cpuServers: backend !== "cuda" && engines.has("kokoro") ? ["speech"] : [],
   // llama.cpp can use an integrated GPU's shared memory on Vulkan, or on ROCm
   // when install.sh turned on unified memory (an APU without a discrete GPU).
   sharedMemory: backend === "vulkan" || (backend === "rocm" && env.LLAMA_UNIFIED_MEMORY === "1") ? ["llamacpp"] : [],
   backends: {
     llamacpp: new LlamaCpp({ url: env.LLAMACPP_URL || "http://llamacpp:8080", serving, models: modelAt, device: (i) => `${backend === "vulkan" ? "Vulkan" : backend === "rocm" ? "ROCm" : "CUDA"}${i}`, cmp: (i) => cmpGpus.has(i), log: stdoutLog, gpus: () => gpuMonitor.read() }),
     vllm: new Vllm({ url: env.VLLM_URL || "http://vllm:{port}", serving, models: modelAt }),
-    // DeepSeek V4.1 Flash's GGUFs, on the Project Maya install.sh --maya adds (compose.maya.yaml). A first start builds the
+    // DeepSeek V4.1 Flash's GGUFs, on the engine maya (compose.maya.yaml). A first start builds the
     // model's pack (about a minute) and reads its experts into the GPUs and RAM, so it gets an hour.
-    ...(env.MAYA === "on" ? { maya: new Vllm({ url: env.MAYA_URL || "http://maya:{port}", serving, models: modelAt, engine: "maya", loadTimeoutMs: 60 * 60_000 }) } : {}),
-    comfyui: sdcpp ?? comfy,
+    ...(engines.has("maya") ? { maya: new Vllm({ url: env.MAYA_URL || "http://maya:{port}", serving, models: modelAt, engine: "maya", loadTimeoutMs: 60 * 60_000 }) } : {}),
+    ...(sdcpp || engines.has("comfyui") ? { comfyui: sdcpp ?? comfy } : {}),
     // Qwen3-TTS voices: their own server, on NVIDIA GPUs only (compose.nvidia.yaml).
-    speech: new Speech({ url: env.SPEECH_URL || "http://speech:8000", ...(backend === "cuda" ? { qwenUrl: env.SPEECH_QWEN_URL || "http://speech-qwen:8000" } : {}), models: modelAt }),
+    speech: new Speech({ ...(engines.has("kokoro") ? { url: env.SPEECH_URL || "http://speech:8000" } : {}), ...(engines.has("qwen-tts") ? { qwenUrl: env.SPEECH_QWEN_URL || "http://speech-qwen:8000" } : {}), models: modelAt }),
     ...(whispercpp ? { whispercpp } : {}),
     // Headless Koharu (host/koharu/): NVIDIA GPUs only, its libtorch being a CUDA build (compose.nvidia.yaml).
     ...(koharuHere ? { koharu: new Koharu({ url: env.KOHARU_URL || "http://koharu:8090" }) } : {}),
@@ -127,7 +130,7 @@ const templates = loadTemplates(new URL("../workflows/", import.meta.url).pathna
 const workflows = new Workflows(dataDir, templates);
 for (const c of comfy.byGpu.values()) c.onNodes = (info) => workflows.saveNodes(info);
 const book = new RecipeBook(dataDir, templates, loadStarters(STARTERS_DIR + "image/", templates));
-host.images = new Images({ book, workflows, runtime: host.runtime, comfy, sdcpp, downloads: host.downloads, modelsDir, serving, log: stdoutLog, koharu: koharuHere });
+host.images = new Images({ book, workflows, runtime: host.runtime, comfy, sdcpp, downloads: host.downloads, modelsDir, serving, log: stdoutLog, koharu: koharuHere, installed: !!sdcpp || engines.has("comfyui") });
 host.runtime.afterScan = (parts) => host.images!.publish(parts);
 await host.downloads.start();
 await host.runtime.start(() => host.listen(Number(env.TLS_PORT || 7443), Number(env.LOCAL_PORT || 7080), "0.0.0.0", Number(env.API_PORT || 7444)));

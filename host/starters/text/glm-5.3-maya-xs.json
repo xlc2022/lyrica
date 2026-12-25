@@ -7,7 +7,7 @@
   "server": "llamacpp",
   "engine": "maya",
   "needsGiB": 180,
-  "notes": "GLM-5.3 (744B, 40B active) in Project Maya's own Maya-XS quant, on the Maya install.sh --maya adds (host/README.md, \"Project Maya\"). The pin adds the refusal direction to the same four shards as maya.py G53_MODELS. Needs: Maya's 176 GB that keep every expert in memory, plus its INT8 attention cache at the 256K context the host starts it with (64,352 bytes a token, docs/GLM53.md).",
+  "notes": "GLM-5.3 (744B, 40B active) in Project Maya's own Maya-XS quant, on the engine `maya` (host/README.md, \"Project Maya\"). The pin adds the refusal direction to the same four shards as maya.py G53_MODELS. Needs: Maya's 176 GB that keep every expert in memory, plus its INT8 attention cache at the 256K context the host starts it with (64,352 bytes a token, docs/GLM53.md).",
   "repo": "peasantsmith/GLM-5.3-Maya-GGUF",
   "revision": "c6e77d119298204fee9c54b58c2e69d090b9b993",
   "files": [

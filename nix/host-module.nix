@@ -113,6 +113,18 @@ in {
       '';
     };
 
+    engines = lib.mkOption {
+      type = lib.types.nullOr (lib.types.listOf (lib.types.enum [ "comfyui" "vllm" "whispercpp" "kokoro" "qwen-tts" "koharu" "maya" ]));
+      default = null;
+      example = [ "comfyui" "vllm" ];
+      description = ''
+        The engines this host has besides llama.cpp (install.sh's --engines;
+        host/README.md, "Engines"). When set, install.sh takes the list from
+        the module and doesn't ask. null leaves the choice to install.sh.
+        Run install.sh again after a rebuild that changes it.
+      '';
+    };
+
     updates.enable = lib.mkOption {
       type = lib.types.bool;
       default = true;
@@ -247,6 +259,10 @@ in {
     # would make them on the root drive under a drive that failed to mount.
     environment.etc."lyrica-host-folders" = lib.mkIf (cfg.extraModelsDirs != [ ]) {
       text = lib.concatMapStringsSep ":" (d: if builtins.isString d then d else "${d.name}=${d.path}") cfg.extraModelsDirs + "\n";
+    };
+    # The engines, as install.sh's --engines reads them.
+    environment.etc."lyrica-host-engines" = lib.mkIf (cfg.engines != null) {
+      text = lib.concatStringsSep "," cfg.engines + "\n";
     };
     systemd.services.docker.unitConfig.WantsMountsFor =
       lib.mkIf (cfg.extraModelsDirs != [ ]) (map (d: if builtins.isString d then d else d.path) cfg.extraModelsDirs);

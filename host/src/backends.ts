@@ -467,7 +467,7 @@ export interface VllmOptions {
 /**
  * vLLM: each model is its own server process, started by
  * host/vllm/supervisor.py on the GPUs of its placement with its memory
- * share, so one GPU can hold several. Project Maya (install.sh --maya) runs the
+ * share, so one GPU can hold several. Project Maya (the engine `maya`) runs the
  * same way, from its own file, for the GGUFs it serves (`engine: "maya"`).
  */
 export class Vllm implements Backend {

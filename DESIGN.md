@@ -1423,7 +1423,13 @@ the PCIe link of a CMP 100-210 at each boot, before Docker starts.
 - All CMP behaviour depends on the PCI IDs of the card, never on its name
   (host/README.md, "CMP 100-210 unlock").
 
-**Project Maya, optional.** On NVIDIA hosts, `install.sh --maya` builds
+**Engines are a choice.** A host has llama.cpp, and the engines the operator
+picks: at setup in `install.sh`, or by running it again. An engine that isn't
+picked is neither downloaded nor started, and an update keeps the choice.
+A model whose engine isn't there keeps its files and settings, and a request
+to it says which engine is missing. See [Engines](host/README.md#engines).
+
+**Project Maya, optional.** On NVIDIA hosts, the engine `maya` builds
 Project Maya's image from one pinned commit. It runs as vLLM does (models
 network, no logs) and serves DeepSeek V4.1 and GLM-5.3 GGUFs, and its own GLM-5.3-Flash and Mistral 5 Nano quants, in llama.cpp's place,
 taking its GPUs whole. The host pairs each model with its supported files.

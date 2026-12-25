@@ -33,12 +33,11 @@ Usage: host/install.sh [options]
   --no-gpu             No GPU and no model servers: host-api alone (for testing)
   --cmp-unlock         CMP 100-210 only: install its unlock (cmp-unlock.sh)
                        without asking
-  --maya               NVIDIA only, driver 580 or newer: also run Project Maya,
-                       which serves DeepSeek V4.1 Flash's, GLM-5.3's and
-                       Mistral 5 Nano's GGUFs
-                       in llama.cpp's place (compose.maya.yaml). Builds its image here, which
-                       takes 20 to 40 minutes the first time. Kept until
-                       --no-maya
+  --engines LIST       The engines besides llama.cpp, by ID with commas between
+                       (engines.conf lists them): comfyui, vllm, whispercpp,
+                       kokoro, qwen-tts, koharu, maya. '' is none. Kept until
+                       changed. Default on a new host: comfyui. maya builds its
+                       image here, which takes 20 to 40 minutes the first time
   --no-gpu-p2p         No direct transfers between GPUs for a model split
                        across them (vLLM), where they hang, as with
                        the IOMMU translating; slower. Kept until --gpu-p2p
@@ -81,7 +80,8 @@ COMFY_GPU=$(env_value COMFY_GPU)
 TS_HOSTNAME=$(env_value TS_HOSTNAME)
 TS_AUTHKEY=$(env_value TS_AUTHKEY)
 TS_SSH=$(env_value TS_SSH)
-MAYA=$(env_value MAYA)
+ENGINES= ENGINES_GIVEN=0
+HAD_ENV=0; [[ -f .env ]] && HAD_ENV=1
 P2P_OFF=$(env_value NCCL_P2P_DISABLE)
 WANT_LAN=1
 [[ -f .env && -z $LAN ]] && WANT_LAN=0
@@ -103,8 +103,7 @@ while [[ $# -gt 0 ]]; do
     --no-tailscale-ssh) TS_SSH= ;;
     --no-gpu) CHECK_GPU=0; VENDOR=none ;;
     --cmp-unlock) CMP_UNLOCK=1 ;;
-    --maya) MAYA=1 ;;
-    --no-maya) MAYA= ;;
+    --engines) ENGINES=$2 ENGINES_GIVEN=1; shift ;;
     --no-gpu-p2p) P2P_OFF=1 ;;
     --gpu-p2p) P2P_OFF= ;;
     --yes) YES=1 ;;
@@ -389,6 +388,38 @@ for i in "${!EXTRA_DIRS[@]}"; do
   fi
 done
 
+# What this machine's cards decide about its engines (engines.sh).
+# shellcheck source=prebuilt.sh
+. ./prebuilt.sh
+# shellcheck source=engines.sh
+. ./engines.sh
+if [[ $VENDOR != amd ]]; then
+  [[ $AMD_FLAGS == 0 ]] || fail "--amd-backend and --hsa-override are for AMD GPUs only."
+  AMD_BACKEND= HSA_OVERRIDE=
+fi
+CAPS= CMP_ONLY=0 CMP_IMAGES=0 CUDA_ARCHS=
+DRIVER=${DRIVER:-}
+if [[ $VENDOR == nvidia ]]; then
+  CAPS=$(nvidia-smi --query-gpu=compute_cap --format=csv,noheader | tr -d ' ' | sort -u | paste -sd' ' -)
+  # A CMP 100-210: PCI ID 10de:1df4 or 10de:1d84.
+  if nvidia-smi --query-gpu=pci.device_id --format=csv,noheader 2>/dev/null | grep -qiE '^0x(1df4|1d84)10de$'; then
+    CMP=1
+    CUDA_ARCHS=$(tr ' ' '\n' <<<"$CAPS" | tr -d . | sort -u | sed 's/$/-real/' | paste -sd';' -)
+    # Beside another card, images go there (image_gpus); only with CMPs alone does stable-diffusion.cpp make
+    # them, on the first, in ComfyUI's place (compose.sdcpp.yaml).
+    GPU_IDS=$(nvidia-smi --query-gpu=index,pci.device_id --format=csv,noheader 2>/dev/null)
+    COMFY_GPU=$(image_gpus "$COMFY_GPU" "$(grep -iE ',[[:space:]]*0x(1df4|1d84)10de$' <<<"$GPU_IDS" | cut -d, -f1 | paste -sd' ' -)" \
+      "$(grep -viE ',[[:space:]]*0x(1df4|1d84)10de$' <<<"$GPU_IDS" | cut -d, -f1 | paste -sd' ' -)")
+    cmp_only "$GPU_IDS" && CMP_ONLY=1
+    grep -iE "^${COMFY_GPU%%,*},[[:space:]]*0x(1df4|1d84)10de$" <<<"$GPU_IDS" >/dev/null && CMP_IMAGES=1
+  fi
+fi
+load_engines
+choose_engines "$ENGINES_GIVEN" "$ENGINES" /etc/lyrica-host-engines "$HAD_ENV"
+[[ $YES == 1 || $ENGINES_GIVEN == 1 || -f /etc/lyrica-host-engines ]] || ask_engines
+activate_engines
+say "Engines: llama.cpp$(for id in "${ACTIVE[@]}"; do printf ', %s' "${ENGINE_NAME[$id]}"; done)"
+
 if [[ -n $TS_HOSTNAME && -z $TS_AUTHKEY && $YES == 0 && ! -f .tailscale-joined ]]; then
   read -r -s -p "Tailscale auth key for $TS_HOSTNAME (from the admin console; used once): " TS_AUTHKEY
   echo
@@ -396,10 +427,6 @@ fi
 [[ $WANT_LAN == 1 || -n $TS_HOSTNAME ]] || fail "with --no-lan, use --tailscale: otherwise nothing can reach the host."
 
 FILES=compose.yaml
-if [[ $VENDOR != amd ]]; then
-  [[ $AMD_FLAGS == 0 ]] || fail "--amd-backend and --hsa-override are for AMD GPUs only."
-  AMD_BACKEND= HSA_OVERRIDE=
-fi
 # An APU alone on ROCm: llama.cpp uses unified memory to reach the shared memory.
 UNIFIED=
 [[ $VENDOR == amd && $AMD_BACKEND == rocm && $APU_ONLY == 1 ]] && UNIFIED=1
@@ -409,54 +436,40 @@ UNIFIED=
 [[ $VENDOR == amd && $AMD_BACKEND != vulkan ]] && FILES+=:compose.amd.yaml
 [[ -n $HSA_OVERRIDE ]] && FILES+=:compose.hsa.yaml
 [[ -n $UNIFIED ]] && FILES+=:compose.apu.yaml
-# A CMP 100-210 (PCI ID 10de:1df4 or 10de:1d84): llama.cpp built to use int8
+# A CMP 100-210: llama.cpp built to use int8
 # (compose.cmp.yaml). Its image, and sd-server's, are pulled when this host's
 # GPUs are among those CI built them for (prebuilt.sh); otherwise they're
 # built here for this host's GPUs, which takes a while the first time.
-CUDA_ARCHS= LLAMACPP_CMP_IMAGE= SDCPP_IMAGE= WHISPER_IMAGE=
-if [[ $VENDOR == nvidia ]] && nvidia-smi --query-gpu=pci.device_id --format=csv,noheader 2>/dev/null | grep -qiE '^0x(1df4|1d84)10de$'; then
-  # shellcheck source=prebuilt.sh
-  . ./prebuilt.sh
-  CMP=1
-  CUDA_ARCHS=$(nvidia-smi --query-gpu=compute_cap --format=csv,noheader | tr -d '. ' | sort -u | sed 's/$/-real/' | paste -sd';' -)
+# An engine that isn't chosen has nothing pulled or built; compose reads its
+# image's name all the same, so that is "none".
+LLAMACPP_CMP_IMAGE= SDCPP_IMAGE= WHISPER_IMAGE= SPEECH_QWEN_IMAGE=none KOHARU_IMAGE=none MAYA_ARCHS=
+if [[ $CMP == 1 ]]; then
   # The speech server with a cuDNN that still has Volta kernels.
   FILES+=:compose.cmp.yaml:compose.cmp.speech.yaml
   prebuilt_pick llamacpp "$CUDA_ARCHS" "$START"
   LLAMACPP_CMP_IMAGE=${PREBUILT:-lyrica-host-llamacpp:cmp}
   [[ -n $PREBUILT ]] || FILES+=:compose.cmp.build.yaml
-  # Dictation through whisper.cpp, which runs on the CMP where vLLM can't (compose.whisper.yaml).
+fi
+# Dictation through whisper.cpp, which runs on the CMP where vLLM can't (compose.whisper.yaml).
+if engine_on whispercpp; then
   FILES+=:compose.whisper.yaml
   [[ $NVIDIA_CDI == 1 ]] && FILES+=:compose.whisper.cdi.yaml
   prebuilt_pick whispercpp "$CUDA_ARCHS" "$START"
   WHISPER_IMAGE=${PREBUILT:-lyrica-host-whispercpp:cmp}
   [[ -n $PREBUILT ]] || FILES+=:compose.whisper.build.yaml
-  # Beside another card, images go there (image_gpus); only with CMPs alone does stable-diffusion.cpp make
-  # them, on the first, in ComfyUI's place (compose.sdcpp.yaml).
-  GPU_IDS=$(nvidia-smi --query-gpu=index,pci.device_id --format=csv,noheader 2>/dev/null)
-  COMFY_GPU=$(image_gpus "$COMFY_GPU" "$(grep -iE ',[[:space:]]*0x(1df4|1d84)10de$' <<<"$GPU_IDS" | cut -d, -f1 | paste -sd' ' -)" \
-    "$(grep -viE ',[[:space:]]*0x(1df4|1d84)10de$' <<<"$GPU_IDS" | cut -d, -f1 | paste -sd' ' -)")
-  # vLLM can't run on a CMP: with CMPs alone its service isn't pulled or started (compose.novllm.yaml).
-  if cmp_only "$GPU_IDS"; then
-    FILES+=:compose.novllm.yaml
-    say "CMP 100-210s alone: vLLM, which can't run on one, isn't installed."
-  fi
-  if grep -iE "^${COMFY_GPU%%,*},[[:space:]]*0x(1df4|1d84)10de$" <<<"$GPU_IDS" >/dev/null; then
-    FILES+=:compose.sdcpp.yaml
-    [[ $NVIDIA_CDI == 1 ]] && FILES+=:compose.sdcpp.cdi.yaml
-    say "CMP 100-210 for images: stable-diffusion.cpp makes them in ComfyUI's place."
-    prebuilt_pick sdcpp 70-real "$START"
-    SDCPP_IMAGE=${PREBUILT:-lyrica-host-sdcpp:cmp}
-    [[ -n $PREBUILT ]] || FILES+=:compose.sdcpp.build.yaml
-  fi
 fi
-# Qwen3-TTS voices, on NVIDIA cards only (compose.nvidia.yaml's speech-qwen):
+if engine_on sdcpp; then
+  FILES+=:compose.sdcpp.yaml
+  [[ $NVIDIA_CDI == 1 ]] && FILES+=:compose.sdcpp.cdi.yaml
+  say "CMP 100-210 for images: stable-diffusion.cpp makes them in ComfyUI's place."
+  prebuilt_pick sdcpp 70-real "$START"
+  SDCPP_IMAGE=${PREBUILT:-lyrica-host-sdcpp:cmp}
+  [[ -n $PREBUILT ]] || FILES+=:compose.sdcpp.build.yaml
+fi
+# Qwen3-TTS voices (compose.nvidia.yaml's speech-qwen):
 # PyTorch's CUDA 12.6 build, which still runs Volta, or its CUDA 13 build for
 # Blackwell (qwen_flavour). The image CI publishes is pulled, or it's built here.
-SPEECH_QWEN_IMAGE=
-if [[ $VENDOR == nvidia ]]; then
-  # shellcheck source=prebuilt.sh
-  . ./prebuilt.sh
-  CAPS=$(nvidia-smi --query-gpu=compute_cap --format=csv,noheader 2>/dev/null | tr -d ' ' | sort -u | paste -sd' ' -)
+if engine_on qwen-tts; then
   QWEN_FLAVOUR=$(qwen_flavour "$CAPS")
   # Only the cards this flavour runs on are asked of the published image.
   QWEN_ARCHS=$(prebuilt_matching_archs "speech-qwen-$QWEN_FLAVOUR" "$CAPS")
@@ -464,38 +477,21 @@ if [[ $VENDOR == nvidia ]]; then
   SPEECH_QWEN_IMAGE=${PREBUILT:-lyrica-host-speech-qwen:$QWEN_FLAVOUR}
   [[ -n $PREBUILT ]] || FILES+=:compose.speech-qwen.build.yaml
 fi
-# Headless Koharu, the picture reader and letterer (compose.nvidia.yaml's koharu),
-# on NVIDIA cards from Turing (7.5) on: the image CI publishes is pulled, or
-# it's built here, which compiles libtorch's shim and Koharu's crates.
-# With no card that new (nvidia-smi names each card's compute capability),
-# it's left out: nothing is pulled or built, and host-api doesn't offer it.
-KOHARU_IMAGE=
-if [[ $VENDOR == nvidia ]]; then
+# Headless Koharu, the picture reader and letterer (compose.nvidia.yaml's koharu):
+# the image CI publishes is pulled, or it's built here, which compiles
+# libtorch's shim and Koharu's crates.
+if engine_on koharu; then
   KOHARU_ARCHS=$(prebuilt_matching_archs koharu "$CAPS")
-  if [[ -z $CAPS ]] || awk -v caps="$CAPS" 'BEGIN { n = split(caps, c, " "); for (i = 1; i <= n; i++) if (c[i] + 0 >= 7.5) exit 0; exit 1 }'; then
-    prebuilt_pick koharu "${KOHARU_ARCHS:-75-real}" "$START"
-    KOHARU_IMAGE=${PREBUILT:-lyrica-host-koharu:local}
-    [[ -n $PREBUILT ]] || FILES+=:compose.koharu.build.yaml
-  else
-    KOHARU_IMAGE=none
-    FILES+=:compose.nokoharu.yaml
-    echo "Headless Koharu left out: it needs an NVIDIA card of compute capability 7.5 or newer."
-  fi
+  prebuilt_pick koharu "${KOHARU_ARCHS:-75-real}" "$START"
+  KOHARU_IMAGE=${PREBUILT:-lyrica-host-koharu:local}
+  [[ -n $PREBUILT ]] || FILES+=:compose.koharu.build.yaml
 fi
-# Project Maya for DeepSeek V4.1 Flash (docs/briefs/maya-engine.md), when asked: its image is built here on
+# Project Maya (docs/briefs/maya-engine.md): its image is built here on
 # CUDA 13.0, which needs driver 580 or newer, for this host's cards (one architecture each, e.g. 120).
-MAYA_ARCHS=
-if [[ $MAYA == 1 ]]; then
-  MAYA_DRIVER=$(nvidia-smi --query-gpu=driver_version --format=csv,noheader 2>/dev/null | head -n 1 || true)
-  if [[ $VENDOR != nvidia ]]; then
-    say "Project Maya runs on NVIDIA GPUs only here: left out."
-  elif [[ -z $MAYA_DRIVER || ${MAYA_DRIVER%%.*} -lt 580 ]]; then
-    say "Project Maya's image is built on CUDA 13.0, which needs NVIDIA driver 580 or newer (this host has ${MAYA_DRIVER:-none}): left out."
-  else
-    MAYA_ARCHS=$(nvidia-smi --query-gpu=compute_cap --format=csv,noheader | tr -d '. ' | sort -un | paste -sd';' -)
-    FILES+=:compose.maya.yaml
-    [[ $NVIDIA_CDI == 1 ]] && FILES+=:compose.maya.cdi.yaml
-  fi
+if engine_on maya; then
+  MAYA_ARCHS=$(tr ' ' '\n' <<<"$CAPS" | tr -d . | sort -un | paste -sd';' -)
+  FILES+=:compose.maya.yaml
+  [[ $NVIDIA_CDI == 1 ]] && FILES+=:compose.maya.cdi.yaml
 fi
 RENDER_GID=$(getent group render 2>/dev/null | cut -d: -f3 || true)
 [[ $WANT_LAN == 1 ]] && FILES+=:compose.lan.yaml
@@ -554,10 +550,11 @@ WHISPER_IMAGE=$WHISPER_IMAGE
 SPEECH_QWEN_IMAGE=$SPEECH_QWEN_IMAGE
 SPEECH_QWEN_FLAVOUR=${QWEN_FLAVOUR:-}
 KOHARU_IMAGE=$KOHARU_IMAGE
-MAYA=$MAYA
 MAYA_ARCHS=$MAYA_ARCHS
 NCCL_P2P_DISABLE=$P2P_OFF
 RENDER_GID=${RENDER_GID:-}
+ENGINES=$(joined "${WANTED[@]}")
+COMPOSE_PROFILES=$(joined "${ACTIVE[@]}")
 COMPOSE_FILE=$FILES
 HOST_VERSION=$VERSION
 HOST_COMMIT=$COMMIT
@@ -769,7 +766,7 @@ for i in "${MARKED[@]}"; do
   "${COMPOSE[@]}" run --rm --no-deps -T --user 0 --cap-add CHOWN --entrypoint chown fetch 10001:10001 "/models-extra/$((i + 1))/lyrica"
   "${COMPOSE[@]}" run --rm --no-deps -T --entrypoint chmod fetch 755 "/models-extra/$((i + 1))/lyrica"
 done
-# Changing profiles can leave a disabled service running (vLLM or ComfyUI).
+# An engine taken out leaves its service running.
 # Remove its container so its image goes with the others below.
 ACTIVE=$("${COMPOSE[@]}" config --services)
 for s in $(docker ps -a --filter label=com.docker.compose.project=lyrica-host --format '{{.Label "com.docker.compose.service"}}' | sort -u); do

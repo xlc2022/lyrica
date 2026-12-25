@@ -321,6 +321,7 @@ export class Host {
       cpuServers: this.runtime?.scheduler.cpuServers ?? [],
       dictation: this.runtime?.scheduler.dictation ?? "vllm",
       engines: this.runtime?.scheduler.engines ?? [],
+      ...(this.runtime?.scheduler.installed ? { installed: this.runtime.scheduler.installed } : {}),
       gpus: ((await this.runtime?.scheduler.status()) ?? []).map((g) => ({ ...g, models: g.models.map(named) })),
       ...(this.runtime ? { systemRam: ((r) => ({ ...r, models: r.models.map(named) }))(this.runtime.scheduler.ramStatus()) } : {}),
       problems: [...(this.runtime?.scheduler.problems ?? []), ...(this.images?.problems ?? [])],

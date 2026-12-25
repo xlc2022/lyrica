@@ -69,6 +69,8 @@ services:
       GPU_BACKEND: ${GPU_BACKEND:-}
       LLAMA_UNIFIED_MEMORY: ${LLAMA_UNIFIED_MEMORY:-}
       COMFY_GPU: ${COMFY_GPU:-0}
+      # The engines besides llama.cpp that run here (engines.conf).
+      ENGINES: ${COMPOSE_PROFILES:-}
     volumes:
       - data:/data
       - serving:/serving
@@ -117,6 +119,7 @@ services:
   # write only to /tmp, a tmpfs, and a crash leaves no core dump. That tmpfs allows running files, because
   # phonemizer loads espeak-ng from a copy it makes there.
   speech:
+    profiles: [kokoro]
     build:
       context: ..
       dockerfile: host/speech/Dockerfile

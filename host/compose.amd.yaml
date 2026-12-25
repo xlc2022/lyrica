@@ -28,6 +28,7 @@ services:
   # vLLM's image with the audio libraries Voxtral needs (vllm/Dockerfile).
   vllm:
     <<: *server
+    profiles: [vllm]
     build:
       context: vllm
       args:
@@ -59,6 +60,7 @@ services:
   # (one, or a list such as 0,1), on ports 8188 up.
   comfyui:
     <<: *server
+    profiles: [comfyui]
     build:
       context: ..
       dockerfile: host/comfyui/Dockerfile

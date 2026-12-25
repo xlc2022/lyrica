@@ -330,6 +330,8 @@ it.
   companions, Headless Koharu), with a schema per folder and `check.ts`,
   which CI runs against the hubs. `host/src/starters.ts` reads and checks
   them.
+- `host/engines.conf`, `engines.sh`, `src/engines.ts`: which engines a
+  host has ([Engines](../host/README.md#engines)).
 - `host/src/fetch/`: downloads.
 - `host/src/dashboard/`: the dashboard of the host.
 

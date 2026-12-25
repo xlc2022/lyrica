@@ -1,4 +1,4 @@
-# Project Maya for DeepSeek, GLM and Mistral 5 Nano (install.sh --maya; docs/briefs/maya-engine.md). Build its three
+# Project Maya for DeepSeek, GLM and Mistral 5 Nano (the engine maya; docs/briefs/maya-engine.md). Build its three
 # engines and GLM's separate vision encoder for this host's cards. Like vLLM it runs one server per model from
 # /serving/maya.json through host/vllm/supervisor.py (ENGINE=maya), on the models network with no route out,
 # logging nothing. A model's pack, Maya's index of its shards, is kept in the maya-packs volume.
@@ -8,12 +8,11 @@ volumes:
 
 services:
   host-api:
-    environment:
-      MAYA: "on"
     volumes:
       - maya-status:/maya-status:ro
 
   maya:
+    profiles: [maya]
     restart: unless-stopped
     image: lyrica-host-maya:1.2.35
     build:

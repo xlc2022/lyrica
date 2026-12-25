@@ -131,7 +131,7 @@ export interface TextModel {
   /** A vLLM model whose config asks for remote code: never loaded. */
   remoteCode: boolean;
   /**
-   * A GGUF that Project Maya serves in llama.cpp's place, on a host with Maya (install.sh --maya): a DeepSeek
+   * A GGUF that Project Maya serves in llama.cpp's place, on a host with Maya (the engine `maya`): a DeepSeek
    * V4.1 GGUF (`deepseek41`), a GLM-5.3 one (`glm-dsa`) or Maya's own quant of GLM-5.3-Flash (`glm5-next`) or Mistral 5
    * Nano (`nemochonk`); the scheduler marks it (Scheduler.withEngine). It is otherwise a llama.cpp model.
    */

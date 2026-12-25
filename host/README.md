@@ -33,7 +33,8 @@ host/install.sh
 ```
 
 The installer checks the GPU, driver and container runtime. Enter a
-host name, private LAN address and models directory. The installer
+host name, private LAN address and models directory, then choose the
+[engines](#engines). The installer
 saves these values in `host/.env`, builds and starts the stack, then
 offers to set a dashboard password. Record the dashboard address and
 certificate fingerprint.
@@ -44,6 +45,46 @@ directory. Run `host/install.sh --help` to list the options.
 
 Updates discard obsolete images from this stack. A rollback rebuilds
 or downloads them again.
+
+### Engines
+
+An engine is a server that runs one kind of model. `engines.conf` lists
+them, with the sizes `install.sh` shows. llama.cpp is on every host with a
+GPU. The others are a choice:
+
+| ID | Runs | Needs |
+|---|---|---|
+| `comfyui` | Images and videos | NVIDIA, or AMD with ROCm. On a host with only CMP 100-210s, stable-diffusion.cpp (`sdcpp`) takes its place. |
+| `vllm` | Safetensors models, dictation | NVIDIA other than a CMP 100-210, or AMD with ROCm |
+| `whispercpp` | Dictation | A CMP 100-210 in the host |
+| `kokoro` | Kokoro voices | Any host. It runs on the CPU without an NVIDIA GPU. |
+| `qwen-tts` | Qwen3-TTS voices | NVIDIA |
+| `koharu` | Image translation | NVIDIA, compute capability 7.5 or newer |
+| `maya` | Large GGUF models ([Project Maya](#project-maya)) | NVIDIA driver 580 or newer |
+
+- `install.sh` shows a numbered list with sizes. A number adds or removes
+  an engine. Enter installs. A new host starts with images only.
+- `--engines comfyui,vllm` sets the full list with no question, and
+  `--engines ''` is llama.cpp alone. `--yes` keeps the current list.
+- To add or remove an engine, run `install.sh` again. It removes the
+  container and image of an engine that is not in the list. Model files and
+  their settings stay. A request to such a model fails and says which
+  engine is not installed. The cache of an engine (`vllm-cache`,
+  `maya-packs`) and Docker's build cache also stay.
+- `ENGINES` in `.env` keeps the choice, and each update keeps it. A host
+  from before this choice keeps each engine it had.
+- `COMPOSE_PROFILES` in `.env` has the engines of the choice that this
+  machine can run. Each engine's service is behind the profile of its ID,
+  thus the others are neither pulled, built nor started. host-api gets the
+  same list as `ENGINES` (`src/engines.ts`).
+- If the hardware cannot run an engine of the choice, `install.sh` says why
+  and omits it. The choice stays for when the hardware can.
+- On NixOS, `services.lyrica-host.engines` can set the list. Run
+  `install.sh` again after a rebuild that changes it.
+
+To add an engine to the harness: a row in `engines.conf`, its service with
+the profile, its hardware needs in `engines.sh`, its ID in
+`src/engines.ts` and its backend in `src/main.ts`.
 
 ### Updates
 
@@ -330,13 +371,11 @@ from the Maya-XS repository.
 
 **Install.**
 
-- `host/install.sh --maya` adds `compose.maya.yaml`. `--no-maya` removes it
-  again.
-- `.env` keeps the selection (`MAYA=1`) and the CUDA architectures of the
-  GPUs (`MAYA_ARCHS`). Thus updates keep it.
-- It needs NVIDIA driver 580 or newer (CUDA 13). On another host the script
-  says why and omits it.
-- On NixOS, run it one time by hand, as for the other flags.
+- Choose the engine `maya` ([Engines](#engines)). `install.sh` adds
+  `compose.maya.yaml`, and `.env` keeps the CUDA architectures of the GPUs
+  (`MAYA_ARCHS`).
+- It needs NVIDIA driver 580 or newer (CUDA 13). On another host
+  `install.sh` says why and omits it.
 
 **The image.** The host uses [Dockerfile.maya](vllm/Dockerfile.maya) to build the three
 language engines and the Flash image encoder from
@@ -1420,8 +1459,8 @@ serves them on `/v1/audio/transcriptions`, and they are placed as each vLLM
 model is.
 
 **On a host with a CMP 100-210.** The sm_70 vLLM has no kernels for a CMP
-100-210. Thus `install.sh` adds `compose.whisper.yaml`, and dictation runs
-on whisper.cpp.
+100-210. Thus the host can have the engine `whispercpp`
+(`compose.whisper.yaml`), and dictation runs on whisper.cpp.
 
 - `whisper-server` (`whispercpp/Dockerfile`, v1.9.6 built with
   `GGML_CUDA_FORCE_MMQ`, pulled or built as the llama.cpp of the CMP)
@@ -1440,10 +1479,8 @@ on whisper.cpp.
   approximately 6 s.
 - Only the models of the own dictation server of that host are listed.
 
-**When each NVIDIA card is a CMP 100-210,** `install.sh` also adds
-`compose.novllm.yaml`. The service of vLLM (a 33 GB image) is neither
-pulled nor started, and host-api omits vLLM from the servers that it
-offers. Adjacent to a different NVIDIA card, vLLM stays, for that card.
+**When each NVIDIA card is a CMP 100-210,** the host cannot have the engine
+`vllm`. Adjacent to a different NVIDIA card, vLLM stays, for that card.
 
 ### Kokoro voices
 
@@ -1596,10 +1633,8 @@ with its role; the optional Manga OCR AR reader's are in
   images through sd.cpp but never Koharu.
 - It exits when it is unloaded or moved (Docker starts it again), unless
   no model was loaded in it yet.
-- On an NVIDIA host with no such card, `install.sh` reports the skip, adds
-  `compose.nokoharu.yaml`, and continues with the installation. It neither
-  pulls nor starts Koharu. host-api lists neither the model nor its
-  starter.
+- Without the engine `koharu`, or with no such card, host-api lists neither
+  the model nor its starter.
 
 **Its files.** Its files are the image starter `headless-koharu` (Download
 image model, Does: Translate; approximately 1.8 GB with the fonts of
@@ -2093,7 +2128,7 @@ process group.
   disk. vLLM deletes the name of the file after it opens it, so the memory
   is free when the server stops.
 
-Maya (`--maya`) runs below the same supervisor in its own container, from
+Maya (the engine `maya`) runs below the same supervisor in its own container, from
 `maya.json`. It reports to the `maya-status` volume. Each launch requires
 the host's selected context in `maxModelLen`. The host checks the live
 window in Maya's `/v1/models` response before accepting a chat. If the
