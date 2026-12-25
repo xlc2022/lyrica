@@ -1762,7 +1762,21 @@ Pin the two. Thus speech and dictation never wait for a load.
 `bench/speech/` compares voice models and dictation models on a Windows
 machine with an NVIDIA GPU, and makes samples for you to hear.
 `bench/dictation/` compares whisper.cpp and vLLM for Dictation on a Linux
-host, for speed and accuracy on public speech.
+host, for speed and accuracy on public speech. On an RTX 3090 (2026-12-25,
+one run, the two Whisper large-v3 turbo starters, vLLM 0.35.0), with no
+language named, as Lyrica asks:
+
+| | whisper.cpp | vLLM |
+|---|---|---|
+| Errors, English, 150 clips (words) | 1.7% | 1.6% |
+| Errors, Mandarin, 150 clips (characters) | 7.6% | 7.6% |
+| Time for a short clip, English / Mandarin | 0.14 s / 0.17 s | 0.10 s / 0.11 s |
+| Time for 5 minutes in one clip | 2.4 s | 0.7 s |
+| GPU memory, highest | 1.4 GiB | 3.7 GiB (a share of 0.15) |
+| Start of the server | 2 s | 25 s |
+
+Whisper leaves the capitals and punctuation out of some audiobook clips.
+Its reference implementation does the same with the same clips.
 
 ## Pairing
 
