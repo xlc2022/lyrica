@@ -605,7 +605,7 @@ export function validate(model: TextModel, body: Record<string, unknown>, gpus: 
   // Keep a disabled draft preference when its drive is missing. It still applies when the drive returns.
   const draftOff = server === "vllm" && model.kind === "chat" && body.mtp === false;
   for (const k of server === "vllm" ? LLAMA_ONLY : VLLM_ONLY) {
-    if (k === "mtp" && (model.mtp || draftOff)) continue;
+    if (k === "mtp" && (model.mtp || model.builtInMtp || draftOff)) continue;
     if (body[k] !== undefined) throw invalid(`${k} is for ${server === "vllm" ? "llama.cpp" : "vLLM"} models.`);
   }
   if (model.engine === "maya") {

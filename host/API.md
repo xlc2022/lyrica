@@ -571,7 +571,8 @@ Qwen2.5 uses `hermes` for tools; Qwen3.x uses `hermes` and `qwen3` for
 reasoning. A Qwen whose chat template writes calls as `<function=…>` tags
 (Qwen3-Coder, Qwen3.5) uses `qwen3_coder` for tools instead. Llama 3.x families use `llama3_json`; Llama 2 and plain `llama`
 receive no tool parser. Mistral/Mixtral uses `mistral`. Muse Glimmer
-uses `muse_glimmer` for both. DeepSeek uses
+uses `muse_glimmer` for both. Nemotron 3 and 3.5 (`nemotron_h`) use
+`qwen3_coder` for tools and `nemotron_v3` for reasoning. DeepSeek uses
 `deepseek_v3` for tools, with `deepseek_r1` for reasoning only when the
 model name or family contains `r1`. Tool parsers enable automatic
 tool choice. Unknown families receive no tool flags and report `tools: false`;
@@ -597,7 +598,8 @@ embeddings and dictation receive neither parser.
   M-RoPE). `extras` says what `vision` and `mtp` can turn off: a vision
   projector, and an MTP file (`"file"`), a DFlash draft (`"dflash"`) or
   the model's own MTP layers (`"built-in"`, from
-  `<arch>.nextn_predict_layers`), else `null`. With a DFlash draft,
+  `<arch>.nextn_predict_layers`, or from `num_nextn_predict_layers` of a
+  Nemotron on vLLM), else `null`. With a DFlash draft,
   `draftTokens` is the most it drafts at once: its block less one. A model
   never set has `{ "placement": { "mode": "auto" } }`. A llama.cpp chat
   model also has `projector` (the one it loads, or null),
@@ -726,7 +728,9 @@ embeddings and dictation receive neither parser.
   (`draftMax`: with MTP 1 to 6, 2 by default; with DFlash 1 to
   `draftTokens`, all of them by default) and, for a file, `model-draft`.
   A vLLM chat model keeps `mtp: false` even while the draft is missing.
-  When enabled, vLLM drafts `draftTokens` (`--speculative-config`). `loras` (`[{ file, strength }]`,
+  When enabled, vLLM drafts `draftTokens` (`--speculative-config`), or 5
+  tokens with a Nemotron's own MTP layers, as NVIDIA's card does on one
+  RTX PRO 6000. `loras` (`[{ file, strength }]`,
   up to 8, strength 0 to 2, files from `adapters`) loads LoRA adapters with
   the model as `lora-scaled`, in that order; a file not on the host or made
   for another architecture is refused, and one deleted later is left out at

@@ -630,6 +630,7 @@ drive. Keep all files of the assistant together.
 | Nemotron 3.5 Bolt 74B-A9B IQ2_XXS, Q4 and Q8 | On llama.cpp, with the vision projector and NVIDIA's LiLiCorr drafter, which runs as a DFlash draft: approximately 25, 53 and 82 GB. IQ2_XXS is NVIDIA's own quant for 24 GB. With Vision and MTP both on it needs approximately 25 GiB, so on a 24 GB GPU turn one off or set a system RAM allowance. Q4 needs 52 GiB and Q8 needs 79 GiB. |
 | Nemotron 3.5 Bolt 74B-A9B Uncensored IQ1_M, IQ2_XS and Q4 | AtomicChat's GGUFs with their projector, and the same drafter from Unsloth's repository: approximately 25, 32 and 54 GB. Refusals are removed in the weights. IQ1_M needs the same care on a 24 GB GPU. |
 | Nemotron 3.5 Super VL 120B-A12B NVFP4 and Q8 | On llama.cpp, with the vision projector and the MTP file: approximately 83 GB, for one 96 GB GPU, and 134 GB, for two. |
+| Nemotron 3.5 Super VL 120B-A12B NVFP4 (vLLM) and Uncensored NVFP4 (vLLM) | On vLLM, listed only on hosts with NVIDIA GPUs, for one 96 GB GPU: approximately 75 GB, with the vision encoder and MTP layers inside. The host runs them with the vLLM settings of NVIDIA's card. NVFP4 is fastest on Blackwell. The uncensored one has refusals removed in the weights. |
 | Nemotron 3.5 Super VL 120B-A12B Uncensored IQ4_XS and Q8 | The same parts from spiritfather, with refusals removed in the weights: approximately 72 GB, for one 96 GB GPU, and 134 GB, for two. |
 | Qwen3.5 9B | Q4_K_M with its projector. |
 | Qwen3.5 4B and 2B | Q4_K_M with their projectors, for Look at images. The 2B has the sampling of its card for vision tasks. |
@@ -1715,6 +1716,8 @@ to block the client. It will need a new code to reconnect.
 **Folders with a `config.json` and safetensors** are served by vLLM.
 
 - A model whose config asks for remote code is listed but never loaded.
+  Nemotron 3.5 Super VL is the exception: vLLM has its own code for the
+  model, so it loads and nothing from its repository runs.
 
 **Voice models** (see above) are served by the speech server, on one GPU or
 the CPU. Qwen3-TTS voice models are served by the Qwen3-TTS speech server,

@@ -80,6 +80,15 @@ def rope_override(spec):
     return {"text_config": {key: rope}} if nested else {key: rope}
 
 
+# NVIDIA's vLLM settings for Nemotron 3.5 Super (its card, "vLLM"), less --trust-remote-code, which the host never
+# passes: vLLM reads the model itself. FlashInfer's Mamba kernels round the FP16 states on every NVIDIA GPU.
+NEMOTRON_H = ["--mamba-backend", "flashinfer", "--mamba-ssm-cache-dtype", "float16",
+              "--enable-mamba-cache-stochastic-rounding", "--mamba-cache-philox-rounds", "5",
+              "--enable-mamba-shared-prefix-checkpoint", "--block-size", "64", "--prefix-match-unit", "64"]
+# Its card's draft length for one RTX PRO 6000.
+NEMOTRON_H_DRAFT = 5
+
+
 def argv(spec):
     args = COMMAND + [
         "serve", spec["model"],
@@ -122,6 +131,10 @@ def argv(spec):
         # A DFlash draft in its own folder, guessing its whole block, as its publisher runs it.
         args += ["--speculative-config", json.dumps({"method": "dflash", "model": spec["draft"]["model"],
                                                      "num_speculative_tokens": int(spec["draft"]["tokens"])}, separators=(",", ":"))]
+    if spec.get("architecture") == "nemotron_h":
+        args += NEMOTRON_H
+        if spec.get("mtpLayers"):
+            args += ["--speculative-config", json.dumps({"method": "mtp", "num_speculative_tokens": NEMOTRON_H_DRAFT}, separators=(",", ":"))]
     if P2P_OFF:
         # vLLM's own all-reduce copies between the cards directly.
         args += ["--disable-custom-all-reduce"]
