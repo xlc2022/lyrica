@@ -1,0 +1,33 @@
+{
+  "$schema": "../text.schema.json",
+  "name": "Nemotron 3.5 Bolt 74B-A9B Uncensored IQ2_XS",
+  "variantOf": "Nemotron 3.5 Bolt 74B-A9B Uncensored",
+  "variant": "IQ2_XS",
+  "kind": "chat",
+  "server": "llamacpp",
+  "needsGiB": 32,
+  "sampling": {
+    "temperature": 1,
+    "topP": 0.95,
+    "topK": 0,
+    "minP": 0
+  },
+  "notes": "Nemotron 3.5 Bolt 74B-A9B (NVIDIA, OpenMDW 1.1): a mixture of experts that reads images, with a 256K context. It has no MTP layers: it drafts with NVIDIA's LiLiCorr drafter, a DFlash draft of 7 tokens. Uncensored by AtomicChat: refusals removed in the weights. Its card counts refusals down from 97.5% to 0%, with MMLU unchanged. Its repository has no drafter, so NVIDIA's comes from companions/. Needs: 29.6 GiB of files, a cache and working memory. Sampling: NVIDIA's card, https://huggingface.co/nvidia/NVIDIA-Nemotron-3.5-Bolt-74B-A9B-24GB-GGUF (temperature 1.0, top-p 0.95 for text); it names no top-k or min-p, so they are off.",
+  "repo": "AtomicChat/NVIDIA-Nemotron-3.5-Bolt-74B-A9B-Uncensored-GGUF",
+  "revision": "7db849cc4d9d064833d037c9ac896a9e58e8573a",
+  "files": [
+    {
+      "path": "NVIDIA-Nemotron-3.5-Bolt-74B-A9B-Uncensored-AD-IQ2_XS.gguf",
+      "sha256": "2a34284e72544cc35dc0bfa5f917e80678a390107de3bf6d7c5ed49c94a7c003",
+      "size": 29080644960
+    },
+    {
+      "path": "mmproj-NVIDIA-Nemotron-3.5-Bolt-74B-A9B-Uncensored-BF16.gguf",
+      "sha256": "00c0f6e066dd9a1051044e0020563065648c29b5b850415362efa61a9ed53d4f",
+      "size": 1733686752
+    }
+  ],
+  "companions": [
+    "nemotron-3.5-bolt-lilicorr"
+  ]
+}

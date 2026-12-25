@@ -598,7 +598,8 @@ download uses a pinned revision. The Qwen3.5, Qwen3.8 27B and Qwen4
 35B-A3B starters run with the sampling of Qwen's cards, one set for
 thinking and one for thinking off. Mistral 5 Flash runs with that of
 Mistral's card, the Muse starters with that of Meta's cards, and Hy4.1
-Flash with that of Tencent's card.
+Flash with that of Tencent's card. The Nemotron starters run with that of
+NVIDIA's cards for text.
 
 If a projector or draft download stops, select the starter again and
 use the folder that holds the weights. The host downloads the missing
@@ -624,6 +625,12 @@ drive. Keep all files of the assistant together.
 | Muse Glimmer 1.5 30B Unbound Q4 and Q8 | The same sizes from nokeep labs, with refusals removed in the weights. The refusal direction published for this model needs an option that llama.cpp does not have. |
 | Muse Glimmer 1.5 30B NVFP4 and Uncensored NVFP4 | On vLLM, listed only on hosts with NVIDIA GPUs, for a 24 GB GPU: approximately 17 GB with the DFlash drafter of Meta. NVFP4 is fastest on Blackwell. The uncensored one has refusals removed in the weights. |
 | Muse Spark Open UD-IQ1_S, and Abliterated | The 816B-A42B at 1 bit on llama.cpp, with its projector. Approximately 178 GB, for two 96 GB GPUs. The abliterated one has refusals removed in the weights. No DFlash drafter that llama.cpp reads is published for it. |
+| Nemotron Cascade 3 30B-A3B IQ4_NL and Q8 | NVIDIA's text-only mixture of experts on llama.cpp, from Xylolabs's GGUFs: approximately 19 and 34 GB with a DFlash drafter from another repository. IQ4_NL fits a 24 GB GPU and Q8 needs approximately 34 GiB. NVIDIA publishes no vision encoder or MTP layers for this model. |
+| Nemotron Cascade 3 30B-A3B Uncensored IQ4_NL and Q8 | The same sizes and drafter, with refusals removed in the weights (Heretic). |
+| Nemotron 3.5 Bolt 74B-A9B IQ2_XXS, Q4 and Q8 | On llama.cpp, with the vision projector and NVIDIA's LiLiCorr drafter, which runs as a DFlash draft: approximately 25, 53 and 82 GB. IQ2_XXS is NVIDIA's own quant for 24 GB. With Vision and MTP both on it needs approximately 25 GiB, so on a 24 GB GPU turn one off or set a system RAM allowance. Q4 needs 52 GiB and Q8 needs 79 GiB. |
+| Nemotron 3.5 Bolt 74B-A9B Uncensored IQ1_M, IQ2_XS and Q4 | AtomicChat's GGUFs with their projector, and the same drafter from Unsloth's repository: approximately 25, 32 and 54 GB. Refusals are removed in the weights. IQ1_M needs the same care on a 24 GB GPU. |
+| Nemotron 3.5 Super VL 120B-A12B NVFP4 and Q8 | On llama.cpp, with the vision projector and the MTP file: approximately 83 GB, for one 96 GB GPU, and 134 GB, for two. |
+| Nemotron 3.5 Super VL 120B-A12B Uncensored IQ4_XS and Q8 | The same parts from spiritfather, with refusals removed in the weights: approximately 72 GB, for one 96 GB GPU, and 134 GB, for two. |
 | Qwen3.5 9B | Q4_K_M with its projector. |
 | Qwen3.5 4B and 2B | Q4_K_M with their projectors, for Look at images. The 2B has the sampling of its card for vision tasks. |
 | Qwen3 Embedding 0.6B | Q8_0. |
@@ -869,7 +876,7 @@ is the starter's id.
 |---|---|---|
 | `image/` | Image and video starters: known-good recipes ([Starters](#starters)) | `image.schema.json` |
 | `text/` | Chat, embedding, reranker, voice and dictation starters ([Text starters](#text-starters)). `text-order.json` lists every one's id once, in the order lists show them. | `text.schema.json` |
-| `companions/` | The files a family's models share: what Maya wants beside them ([Project Maya](#project-maya)), and the DFlash drafter of a vLLM model | `companion.schema.json` |
+| `companions/` | The files a family's models share: what Maya wants beside them ([Project Maya](#project-maya)), and the DFlash drafter of a vLLM or llama.cpp model whose own repository has none. A llama.cpp starter without Maya takes one, with one draft file. | `companion.schema.json` |
 | `koharu/` | Headless Koharu's files, a group per repository, and the optional Manga OCR AR reader ([Headless Koharu](#headless-koharu)) | `koharu.schema.json` |
 
 - Each file names its schema in `$schema`, so an editor completes and

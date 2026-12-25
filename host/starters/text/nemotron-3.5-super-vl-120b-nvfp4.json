@@ -1,0 +1,35 @@
+{
+  "$schema": "../text.schema.json",
+  "name": "Nemotron 3.5 Super VL 120B-A12B NVFP4",
+  "variantOf": "Nemotron 3.5 Super VL 120B-A12B",
+  "variant": "NVFP4",
+  "kind": "chat",
+  "server": "llamacpp",
+  "needsGiB": 81,
+  "sampling": {
+    "temperature": 1,
+    "topP": 0.95,
+    "topK": 0,
+    "minP": 0
+  },
+  "notes": "Nemotron 3.5 Super VL 120B-A12B (NVIDIA, OpenMDW 1.1): a mixture of experts that reads images, with a 1M context. It drafts with its own MTP layers, a separate file. NVIDIA's 4-bit weights as a GGUF by ggml-org, which NVIDIA's card links. Needs: 77.2 GiB of files, a cache and working memory: one 96 GB GPU. Sampling: NVIDIA's card, https://huggingface.co/nvidia/NVIDIA-Nemotron-3.5-Super-VL-120B-A12B-NVFP4 (temperature 1.0, top-p 0.95 for text), and Unsloth's guide for top-k and min-p, which are off.",
+  "repo": "ggml-org/NVIDIA-Nemotron-3.5-Super-VL-120B-A12B-GGUF",
+  "revision": "03fd362d2386de0887ed9755f9ea61c8e2b41e81",
+  "files": [
+    {
+      "path": "NVIDIA-Nemotron-3.5-Super-VL-120B-A12B-NVFP4.gguf",
+      "sha256": "4062c9e57b9cce8eebaafaa5261d75b013050565af0f098b5c3a1a6f1aa1da74",
+      "size": 76918795904
+    },
+    {
+      "path": "mmproj-NVIDIA-Nemotron-3.5-Super-VL-120B-A12B-BF16.gguf",
+      "sha256": "1ce431097d6579f17097ec92282ef8007838ec24dfda60c27a5bd34bb5642c43",
+      "size": 1733696768
+    },
+    {
+      "path": "mtp-NVIDIA-Nemotron-3.5-Super-VL-120B-A12B-Q8_0.gguf",
+      "sha256": "df17d5baec71192d8fedb0c97b0d08b8bbaee236985c8418f81b792515a2adf0",
+      "size": 4276991744
+    }
+  ]
+}

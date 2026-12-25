@@ -1,0 +1,15 @@
+{
+  "$schema": "../companion.schema.json",
+  "family": "Nemotron-Labs-Cascade-3-30B-A3B",
+  "notes": "A DFlash-2 drafter trained by LeVraiCNL for Cascade 3, which has no MTP layers. It drafts 7 tokens at once. Its card measures 1.26 to 1.57 times the speed on an RTX 4090 in ExLlamaV3, not in llama.cpp.",
+  "repo": "LeVraiCNL/Nemotron-Labs-Cascade-3-30B-A3B-DFlash2-GGUF",
+  "revision": "7c4af53f6846770f5f0e5c3af15ee0c77788bf83",
+  "files": [
+    {
+      "path": "Nemotron-Labs-Cascade-3-30B-A3B-DFlash2-Q8_0.gguf",
+      "use": "draft",
+      "sha256": "3ff7329b689a6c2433347ab6424129eb6cfbe61047d7e075aba6981caf6a7ca9",
+      "size": 569423424
+    }
+  ]
+}

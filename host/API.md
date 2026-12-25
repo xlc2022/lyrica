@@ -474,9 +474,11 @@ Used by Lyrica Local (`GET /host/v1/models`).
     same way: temperature 1.0, top-p 1.0, min-p 0.005, top-k off.
   - A GGUF's companions are never models of their own: a vision projector
     (`mmproj` in its name) and a draft (`mtp-…` or `dflash-…`, or anything
-    in an `MTP` or `DFlash` folder). A model finds them beside it or in its
+    in an `MTP` or `DFlash` folder). A GGUF whose architecture is `dflash` is
+    a draft whatever its name. A model finds them beside it or in its
     repository's folder one or two levels up. Starters use the projector
-    and draft paths in their manifests. For other GGUFs the host prefers
+    and draft paths in their manifests, and the draft can be from another
+    repository. For other GGUFs the host prefers
     an F16 or BF16 projector (INT4 for INT4 weights) and the closest MTP
     name. A DFlash file must match the model filename after removing the
     draft prefix and shard suffix, or be the published draft for that
@@ -1111,7 +1113,7 @@ read the same list.
   serving projector override has no effect on this check.
   It is `downloading` while its own weights or a missing companion for
   installed weights are on the way, otherwise `available`. A starter
-  missing only its projector or DFlash files reports the size of those
+  missing only its projector, MTP or DFlash files reports the size of those
   missing files. `fits` is `gpu`, `ram` (system RAM plus
   GPU memory), `cpu` or `too_big`.
 - `POST /host/v1/text-starters/<id>/download` → `202 { downloads }`:

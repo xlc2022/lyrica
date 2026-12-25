@@ -1,7 +1,7 @@
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { ggufBytes } from "../src/gguf.ts";
+import { ggufBytes, isCompanion } from "../src/gguf.ts";
 import { scanTextModels } from "../src/library.ts";
 import { describe, expect, it, onTestFinished } from "vitest";
 import { TEXT_STARTERS, listStarters, starterFiles, starterFolder, starterGroups, type StarterHost } from "../src/text-starters.ts";
@@ -135,6 +135,35 @@ describe("text starters", () => {
     expect(complete).toMatchObject({ mmproj: q8.projector!.path, mtp: q8.draft!.path, draftTokens: 15 });
     complete.mmproj = q4.projector!.path;
     expect(byId(listStarters(host(), [complete], new Set(), new Set([q8.projector!.path]))).get(q8.id)?.state).toBe("here");
+  });
+
+  it("pairs a llama.cpp model with the drafter of another repository, and offers a drafter that is missing", () => {
+    const dir = mkdtempSync(join(tmpdir(), "lyrica-starters-"));
+    onTestFinished(() => rmSync(dir, { recursive: true }));
+    const put = (path: string, meta: Parameters<typeof ggufBytes>[0]) => {
+      mkdirSync(dirname(join(dir, path)), { recursive: true });
+      writeFileSync(join(dir, path), ggufBytes({ "tokenizer.ggml.model": "gpt2", ...meta }));
+    };
+    const drafts = {
+      "nemotron-cascade-3-30b-uncensored-iq4-nl": { "general.architecture": "dflash", "dflash.block_size": 8 },
+      "nemotron-3.5-bolt-74b-uncensored-iq1-m": { "general.architecture": "dflash", "dflash.block_size": 8 },
+      "nemotron-3.5-super-vl-120b-uncensored-iq4-xs": { "general.architecture": "nemotron_h_moe" },
+    };
+    for (const [id, draft] of Object.entries(drafts)) {
+      const s = TEXT_STARTERS.find((x) => x.id === id)!;
+      const [, , owner, repo] = s.model.split("/");
+      for (const f of s.files.filter((x) => !isCompanion(x))) put(`lyrica/huggingface/${owner}/${repo}/${f}`, { "general.architecture": "nemotron_h_moe" });
+      if (s.projector) put(s.projector.path, { "general.architecture": "clip" });
+      const bare = scanTextModels(dir).filter((m) => m.id === s.model);
+      expect(byId(listStarters(host(), bare, new Set())).get(id)).toMatchObject({ state: "available", size: s.draft!.size });
+      put(s.draft!.path, draft);
+      const model = scanTextModels(dir).find((m) => m.id === s.model)!;
+      expect(model).toMatchObject({ mtp: s.draft!.path, mmproj: s.projector?.path ?? null });
+      expect(model.draftTokens).toBe("dflash.block_size" in draft ? 7 : undefined);
+      expect(byId(listStarters(host(), [model], new Set())).get(id)?.state).toBe("here");
+    }
+    // A drafter is never a model of its own, whatever its file is called.
+    expect(scanTextModels(dir)).toHaveLength(3);
   });
 
   it("downloads Nano together with its companions without claiming the other weights", () => {

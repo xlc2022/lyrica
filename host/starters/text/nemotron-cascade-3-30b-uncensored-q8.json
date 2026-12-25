@@ -1,0 +1,28 @@
+{
+  "$schema": "../text.schema.json",
+  "name": "Nemotron Cascade 3 30B-A3B Uncensored Q8",
+  "variantOf": "Nemotron Cascade 3 30B-A3B Uncensored",
+  "variant": "Q8",
+  "kind": "chat",
+  "server": "llamacpp",
+  "needsGiB": 34,
+  "sampling": {
+    "temperature": 1,
+    "topP": 0.95,
+    "topK": 0,
+    "minP": 0
+  },
+  "notes": "Nemotron Labs Cascade 3 30B-A3B (NVIDIA, OpenMDW 1.1): a mixture of experts for text only, as NVIDIA publishes no vision encoder or MTP layers for it. Heretic by synthetic0x: refusals removed in the weights. Its card counts 1 refusal in 40 with thinking on and 5 in 40 with it off, against 39 and 37 for the original. It drafts with LeVraiCNL's DFlash-2 drafter (companions/). Needs: 31.8 GiB of files, a small cache and working memory. Sampling: NVIDIA's card, https://huggingface.co/nvidia/Nemotron-Labs-Cascade-3-30B-A3B (temperature 1.0, top-p 0.95, top-k off); it names no min-p, so it is off.",
+  "repo": "synthetic0x/Nemotron-Labs-Cascade-3-30B-A3B-Heretic-GGUF",
+  "revision": "7f8e0574184b722c7dd04986222f0268d2d85e4b",
+  "files": [
+    {
+      "path": "Nemotron-Labs-Cascade-3-30B-A3B-Heretic-Q8_0.gguf",
+      "sha256": "283c31a1df03449eb87cde83392ec48fcb5ed73437ed48e92902fd46faddf717",
+      "size": 33585503168
+    }
+  ],
+  "companions": [
+    "cascade-3-dflash2"
+  ]
+}

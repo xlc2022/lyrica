@@ -1,0 +1,15 @@
+{
+  "$schema": "../companion.schema.json",
+  "family": "Nemotron-3.5-Bolt-74B-A9B",
+  "notes": "NVIDIA's LiLiCorr drafter for Nemotron 3.5 Bolt, from Unsloth's copy (the same SHA-256 as NVIDIA's). llama.cpp runs it as a DFlash draft of 7 tokens. For fine-tunes whose own repository has no drafter.",
+  "repo": "unsloth/NVIDIA-Nemotron-3.5-Bolt-74B-A9B-GGUF",
+  "revision": "34841e360524d421c564cc3ed247aa04a865473b",
+  "files": [
+    {
+      "path": "dflash-NVIDIA-Nemotron-3.5-Bolt-74B-A9B-NVFP4.gguf",
+      "use": "draft",
+      "sha256": "080e1ea41c9562a7804dbf30c6fbd4d17e216c6b8ff666f88e6edb1816010194",
+      "size": 998242560
+    }
+  ]
+}
