@@ -2569,6 +2569,7 @@ dialog .eyebrow { margin: 10px 0 4px; }
 .starter { border-top: 1px solid var(--line); min-width: 0; }
 .starter .choice { align-items: start; }
 .starter .choice > input { margin-top: 3px; }
+.starter .warn-text { display: block; }
 .starter-variant { margin: 0 12px 10px 40px; }
 @media (pointer: fine) { .dl-form .starter-variant button { min-height: 30px; padding: 0 10px; } }
 .row.dl-foot { position: sticky; bottom: 0; z-index: 1; align-items: center; background: var(--panel); border-top: 1px solid var(--line); margin: 0 -16px -14px; padding: 10px 16px; border-radius: 0 0 var(--radius) var(--radius); }

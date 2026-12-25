@@ -12,6 +12,9 @@ export const ENGINE_NAMES = {
 } as const;
 export type EngineId = keyof typeof ENGINE_NAMES;
 
+/** The refusal for a model whose engine isn't here; `name` is the engine's. */
+export const notInstalled = (name: string) => `${name} isn't installed on this host. Install it under Engines, on the host's dashboard or its card in Lyrica.`;
+
 export function enginesFromEnv(list: string | undefined): Set<EngineId> {
   const named = (list ?? "").split(",").filter((id): id is EngineId => Object.hasOwn(ENGINE_NAMES, id));
   return new Set<EngineId>(["llamacpp", ...named]);
@@ -58,6 +61,11 @@ export class EngineChoice {
     }
   }
 
+  /** Whether this machine can run the engine, by its hardware, installed or not. */
+  offers(id: EngineId): boolean {
+    return !!this.read()?.engines.some((e) => e.id === id && !e.reason);
+  }
+
   /** Free bytes on Docker's drive. */
   free(): number | null {
     try {
@@ -90,7 +98,7 @@ export class EngineChoice {
     const need = added.reduce((n, e) => n + (e.disk ?? 3 * (e.download ?? 0)), 0);
     const free = this.free();
     if (free !== null && need * 2 ** 30 > free) {
-      throw new HostError(409, "no_space", `${added.map((e) => e.name).join(" and ")} ${added.length === 1 ? "needs" : "need"} ${Math.ceil(need)} GB on Docker's drive, which has ${Math.floor(free / 2 ** 30)} GB free.`);
+      throw new HostError(409, "no_space", `${added.map((e) => e.name).join(" and ")} ${added.length === 1 ? "needs" : "need"} ${Math.ceil(need)} GiB on Docker's drive, which has ${Math.floor(free / 2 ** 30)} GiB free.`);
     }
     return next;
   }

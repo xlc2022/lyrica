@@ -555,6 +555,8 @@ export interface HostStarter {
   parts: { role: string; slot?: string; source: string; repo: string; path: string; sha256: string; size?: number; present: boolean }[];
   loras: { file: string; strength: number }[];
   defaults: Record<string, string | number>;
+  /** The engine it needs that isn't installed on the host, by ID (HostEngine). */
+  missing?: string;
 }
 // POST /api/u/:userId/hosts/:endpointId/starters/:starterId/install → { recipe, downloads }: downloads what is missing, with the user's hub token, and confirms the recipe.
 /**
@@ -574,6 +576,8 @@ export interface TextStarter {
   size: number; needs: number;
   state: "here" | "downloading" | "available";
   fits: "gpu" | "ram" | "cpu" | "too_big";
+  /** The engine it needs that isn't installed on the host, by ID (HostEngine). */
+  missing?: string;
 }
 // POST /api/u/:userId/hosts/:endpointId/text-starters/:starterId/download → { downloads }: downloads its files at the pinned revision, with the user's Hugging Face token.
 /** POST /api/u/:userId/hosts/:endpointId/manage → the host's answer. Loading, pinning, GPU settings, the system RAM allowance, placements, scan, usage only. */

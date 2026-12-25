@@ -1609,6 +1609,93 @@ test("pairing a host whose installer left its engines to be chosen ends with the
   expect(asked).toEqual({ engines: ["comfyui", "vllm"] });
 });
 
+test("a model without its engine says which one it needs, and Install brings the engine; a starter brings its own", async ({ page, baseURL }) => {
+  const userId = await enter(page, baseURL!);
+  const GB = 2 ** 30;
+  const json = (body: unknown) => ({ status: 200, contentType: "application/json", body: JSON.stringify(body) });
+  const shot = async (name: string) => { if (process.env.SCREENSHOTS) await page.screenshot({ path: `${process.env.SCREENSHOTS}/engines-${name}-${page.viewportSize()!.width}.png` }); };
+  let update: Record<string, unknown> = { available: true, state: "idle" }, free = 212 * GB;
+  const status = () => ({ name: "box", version: "one", commit: "aaaa", fingerprint: "SHA256:aaaa", state: "running", gpus: [], downloads: { active: 0 }, modelsFolder: { path: "/srv/models", free: 2 ** 40 }, update,
+    engineChoice: { asked: true, free, engines: [
+      { id: "llamacpp", name: "llama.cpp", runs: "Chat, embeddings, reranking", download: 2.5, disk: 7, installed: true, always: true, models: [] },
+      { id: "vllm", name: "vLLM", runs: "Safetensors models, dictation", download: 9, disk: 33, installed: false, models: [{ id: "ada/hearing" }] },
+      { id: "kokoro", name: "Kokoro", runs: "Voices", download: 2.1, disk: 6, installed: false, models: [] },
+    ] } });
+  await page.route(/\/api\/u\/[^/]+\/models\/page$/, async (route) => {
+    const real = await (await fetchReal(route)).json() as { endpoints: Record<string, unknown>[]; hosts: unknown[] };
+    real.endpoints.push({ ...real.endpoints.find((e) => e.kind === "local")!, id: "ep-box", name: "box", api: "host", addresses: ["box.lan:7236"], fingerprint: "SHA256:aaaa", state: "up", shared: false, models: [] });
+    real.hosts.push({ endpointId: "ep-box", status: status() });
+    await route.fulfill(json(real));
+  });
+  await page.route(/\/api\/u\/[^/]+\/library\/text\?/, async (route) => {
+    const real = await (await fetchReal(route)).json() as { total: number; entries: { key: string; name: string; copies: Record<string, unknown>[] }[] };
+    const one = real.entries[0]!;
+    await route.fulfill(json({ total: 1, entries: [{ ...one, key: "hearing", name: "Hearing", copies: [{ ...one.copies[0]!, offeringId: "off-hearing", endpointId: "ep-box", endpointName: "box", rawName: "ada/hearing", kind: "local", status: "listed", shared: false }] }] }));
+  });
+  const asked: unknown[] = [];
+  await page.route(/\/api\/u\/[^/]+\/hosts\/ep-box\/engines$/, async (route) => {
+    const body = route.request().postDataJSON() as { engines: string[] };
+    asked.push(body);
+    update = { available: true, state: "downloading", engines: body.engines };
+    await route.fulfill(json(status()));
+  });
+  await page.route(/\/api\/u\/[^/]+\/hosts\/ep-box\/text-starters(\/[^/]+\/download)?$/, (route) => {
+    if (route.request().method() === "POST") { asked.push("files"); return route.fulfill(json({ downloads: [] })); }
+    return route.fulfill(json({ starters: [
+      { id: "voice", model: "m/v", name: "Kokoro 82M", kind: "speak", server: "speech", vision: false, repo: "a/v", size: 0.4 * GB, needs: 1 * GB, state: "available", fits: "gpu", missing: "kokoro" },
+    ] }));
+  });
+
+  await page.goto(`/#/u/${userId}/models/downloads/text`);
+  await page.getByText("Voice", { exact: true }).click();
+  await expect(page.locator(".starter")).toContainText("needs Kokoro engine");
+  // Too little disk: the reason is on the page, since a phone shows no tooltip.
+  free = 2 * GB;
+  await page.reload();
+  await page.getByText("Voice", { exact: true }).click();
+  await expect(page.getByText("Kokoro needs 6 GB on Docker's drive, which has 2.0 GB free.")).toBeVisible();
+  await expect(page.getByRole("radio", { name: /Kokoro 82M/ })).toBeDisabled();
+  await noHorizontalScroll(page);
+  await shot("starter-off");
+  free = 212 * GB;
+  await page.reload();
+  await page.getByText("Voice", { exact: true }).click();
+  await page.getByRole("radio", { name: /Kokoro 82M/ }).check();
+  await expect(page.locator(".dl-foot")).toContainText("0.4 GB to download, and 2.1 GB for the engine");
+  await shot("starter");
+  await page.getByRole("button", { name: "Install engine and download…" }).click();
+  const ask = page.getByRole("dialog");
+  await expect(ask.getByRole("heading")).toHaveText("Install the Kokoro engine and Kokoro 82M on box?");
+  await expect(ask).toContainText("This will download 2.1 GB for the engine and 0.4 GB for Kokoro 82M. The engine will use 6 GB of disk. The host will keep serving");
+  await shot("starter-ask");
+  await ask.getByRole("button", { name: "Install", exact: true }).click();
+  await expect.poll(() => asked).toEqual(["files", { engines: ["kokoro"] }]);
+
+  asked.length = 0;
+  update = { available: true, state: "idle" };
+  await page.goto(`/#/u/${userId}/models/text`);
+  await page.reload();
+  await page.locator("[data-entry=hearing] .lrow-main").click();
+  const copy = page.locator("[data-offering=off-hearing]");
+  await expect(copy).toContainText("needs vLLM");
+  update = { available: true, state: "downloading" };
+  await page.reload();
+  await page.locator("[data-entry=hearing] .lrow-main").click();
+  await expect(copy).toContainText("The host is updating.");
+  await expect(copy.getByRole("button", { name: "Install vLLM…" })).toBeDisabled();
+  await shot("model-off");
+  update = { available: true, state: "idle" };
+  await page.reload();
+  await page.locator("[data-entry=hearing] .lrow-main").click();
+  await noHorizontalScroll(page);
+  await shot("model");
+  await copy.getByRole("button", { name: "Install vLLM…" }).click();
+  await expect(ask.getByRole("heading")).toHaveText("Install vLLM on box?");
+  await ask.getByRole("button", { name: "Install", exact: true }).click();
+  await expect(copy).toContainText("installing vLLM");
+  expect(asked).toEqual([{ engines: ["vllm"] }]);
+});
+
 
 test("a host's System RAM: off until set in its drawer, then a block on its card with what spilled models keep there", async ({ page, baseURL }) => {
   const userId = await enter(page, baseURL!);

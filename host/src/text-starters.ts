@@ -2,6 +2,7 @@
 // revision into the models folder. Each is a file in host/starters/text/ (host/README.md, "Starters"); the
 // dashboard and Lyrica's Download text model page both read this list (host/API.md, "Text starters"). Image
 // starters are recipes (recipes.ts).
+import type { EngineId } from "./engines.ts";
 import { basename, join } from "node:path";
 import { HostError } from "./http.ts";
 import type { Engine, StarterSampling, TextModel } from "./library.ts";
@@ -105,6 +106,9 @@ export interface StarterHost {
   engines?: string[];
   /** The engines installed here (engines.ts); not given, the servers decide. */
   installed?: string[];
+  /** The engines that aren't, and can be installed from Lyrica or the dashboard: their starters are listed too. */
+  installable?: string[];
+  backend?: string | null;
   gpus: { vendor?: string; vram: { total: number }; settings: { servers: string[]; keepFree: number; excluded: boolean } }[];
   systemRam?: { allowance: number } | null;
   machine?: { memory: number } | null;
@@ -128,7 +132,13 @@ export interface ListedStarter {
   state: "here" | "downloading" | "available";
   /** Where it would run: GPUs, GPUs and the System RAM allowance (llama.cpp only), the CPU, or nowhere here. */
   fits: "gpu" | "ram" | "cpu" | "too_big";
+  /** The engine it needs that isn't installed here, by ID. */
+  missing?: EngineId;
 }
+
+/** The engine that serves a starter. */
+const engineOfStarter = (s: TextStarter): EngineId => s.engine
+  ?? (s.server !== "speech" ? s.server : s.repo.startsWith("Qwen/Qwen3-TTS") ? "qwen-tts" : "kokoro");
 
 /**
  * The starters this host can serve (its servers run them, on a GPU or the CPU), each with its state here.
@@ -136,17 +146,26 @@ export interface ListedStarter {
  * the other servers use one GPU.
  */
 export function listStarters(host: StarterHost, models: Pick<TextModel, "id" | "mmproj" | "mtp" | "missingDraftBytes" | "mayaParts">[], inFlight: Pick<Set<string>, "has">, projectors?: ReadonlySet<string>): ListedStarter[] {
-  const rooms = (server: StarterServer) => host.gpus
-    .filter((g) => !g.settings.excluded && g.settings.servers.includes(server === "whispercpp" ? "speech" : server))
+  /** The engine a starter lacks here and could have. */
+  const lacks = (s: TextStarter): EngineId | undefined => {
+    const id = engineOfStarter(s);
+    return host.installed && !host.installed.includes(id) && host.installable?.includes(id) ? id : undefined;
+  };
+  // A GPU's settings name only the servers here, so a missing engine's could be on any GPU in use.
+  const rooms = (server: StarterServer, absent: boolean) => host.gpus
+    .filter((g) => !g.settings.excluded && (absent || g.settings.servers.includes(server === "whispercpp" ? "speech" : server)))
     .map((g) => g.vram.total - g.settings.keepFree);
   // llama.cpp (Maya too) takes the GPUs together; the others one GPU.
-  const room = (s: TextStarter) => s.server === "llamacpp" ? rooms(s.server).reduce((a, b) => a + b, 0) : Math.max(0, ...rooms(s.server));
+  const room = (s: TextStarter) => s.server === "llamacpp" ? rooms(s.server, false).reduce((a, b) => a + b, 0) : Math.max(0, ...rooms(s.server, !!lacks(s)));
+  // Dictation runs on one engine: another's starters show only while that one isn't installed.
+  const dictates = !host.installed || host.installed.includes(host.dictation);
   const ram = host.systemRam?.allowance ?? 0;
-  const serves = (s: TextStarter) => (s.kind !== "transcribe" || s.server === host.dictation)
-    && (!s.engine || (host.engines ?? []).includes(s.engine))
-    && (s.server !== "speech" || !host.installed || host.installed.includes(s.repo.startsWith("Qwen/Qwen3-TTS") ? "qwen-tts" : "kokoro"))
-    && (!s.vendor || host.gpus.some((g) => g.vendor === s.vendor))
-    && (s.server === "whispercpp" || host.servers.includes(s.server) || host.cpuServers.includes(s.server));
+  const serves = (s: TextStarter) => (!s.vendor || host.gpus.some((g) => g.vendor === s.vendor))
+    && (lacks(s) ? s.kind !== "transcribe" || !dictates
+      : (s.kind !== "transcribe" || s.server === host.dictation)
+        && (!s.engine || (host.engines ?? []).includes(s.engine))
+        && (s.server !== "speech" || !host.installed || host.installed.includes(engineOfStarter(s)))
+        && (s.server === "whispercpp" || host.servers.includes(s.server) || host.cpuServers.includes(s.server)));
   return TEXT_STARTERS.filter(serves).map((s) => {
     const prefix = `lyrica/huggingface/${s.repo}/`;
     const model = models.find((m) => m.id === s.model);
@@ -160,14 +179,15 @@ export function listStarters(host: StarterHost, models: Pick<TextModel, "id" | "
     const pending = s.files.some((f) => inFlight.has(prefix + f) && (model || !isCompanion(f)))
       || (model && s.companions.some((c) => c.files.some((f) => inFlight.has(`lyrica/huggingface/${c.repo}/${f}`))));
     const state = complete ? "here" : pending ? "downloading" : "available";
-    const fits = host.cpuServers.includes(s.server) ? "cpu" : s.needs <= room(s) ? "gpu"
+    const absent = lacks(s);
+    const fits = host.cpuServers.includes(s.server) || (absent === "kokoro" && host.backend !== "cuda") ? "cpu" : s.needs <= room(s) ? "gpu"
       : s.server === "llamacpp" && !s.engine && s.needs <= room(s) + ram ? "ram"
       // Maya keeps what its GPUs don't hold in its own RAM, outside the allowance (host/README.md, "Project Maya"),
       // and measures what it needs against VRAM and RAM together, as its setup does.
       : s.engine === "maya" && s.needs <= room(s) + (host.machine?.memory ?? 0) ? "ram" : "too_big";
     return {
       id: s.id, model: s.model, name: s.name, ...(s.variantOf ? { variantOf: s.variantOf, variant: s.variant } : {}),
-      kind: s.kind, server: s.server, ...(s.engine ? { engine: s.engine } : {}), vision: s.vision, repo: s.repo, size: missing || s.size, needs: s.needs, state, fits,
+      kind: s.kind, server: s.server, ...(s.engine ? { engine: s.engine } : {}), vision: s.vision, repo: s.repo, size: missing || s.size, needs: s.needs, state, fits, ...(absent ? { missing: absent } : {}),
     };
   });
 }

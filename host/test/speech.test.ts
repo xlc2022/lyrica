@@ -361,7 +361,7 @@ describe("Qwen3-TTS voices", () => {
     // Never on the CPU, and not at all on a host without NVIDIA GPUs.
     await expect(speech.load(qwen, CPU_OPTION)).rejects.toMatchObject({ status: 503, code: "model_unavailable" });
     const without = new Speech({ url: kokoroUrl, models: "/models" });
-    await expect(without.load(qwen, { ...CPU_OPTION, gpus: [0] })).rejects.toMatchObject({ status: 503, code: "model_unavailable", message: "Qwen3-TTS isn't installed on this host. Run host/install.sh there to add it." });
+    await expect(without.load(qwen, { ...CPU_OPTION, gpus: [0] })).rejects.toMatchObject({ status: 503, code: "model_unavailable", message: "Qwen3-TTS isn't installed on this host. Install it under Engines, on the host's dashboard or its card in Lyrica." });
   });
 });
 

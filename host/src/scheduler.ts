@@ -8,7 +8,7 @@
 // with a plain reason instead of running out of memory.
 import { freemem, totalmem } from "node:os";
 import { HostError, invalid } from "./http.ts";
-import { ENGINE_NAMES, engineOf, type EngineId } from "./engines.ts";
+import { ENGINE_NAMES, engineOf, notInstalled, type EngineId } from "./engines.ts";
 import { loadCancelled, type Backend, type LoadProgress, type Measured } from "./backends.ts";
 import { isCmp, type Gpu, type GpuMonitor } from "./gpus.ts";
 import { MAYA_ARCHITECTURES, MAYA_OWN_ARCHITECTURES, type Engine, type TextModel } from "./library.ts";
@@ -101,6 +101,8 @@ export interface SchedulerOptions {
   waitLimits?: Record<Priority, number>;
   /** The engines installed here; all of them when not given. */
   installed?: ReadonlySet<EngineId>;
+  /** Whether this machine can run an engine that isn't installed: its models stay listed. */
+  offers?: (id: EngineId) => boolean;
   /** The servers this host runs on its GPUs (a Vulkan host runs llama.cpp only). */
   servers?: Server[];
   /**
@@ -217,7 +219,7 @@ export class Scheduler {
 
   /** The engine a model needs that isn't installed here, by name. */
   private missingEngine(model: TextModel): string | null {
-    const id = engineOf(model, this.o.installed?.has("sdcpp") ? "sdcpp" : "comfyui");
+    const id = engineOf(model, this.o.installed?.has("sdcpp") || this.o.offers?.("sdcpp") ? "sdcpp" : "comfyui");
     return !this.o.installed || this.o.installed.has(id) ? null : ENGINE_NAMES[id];
   }
 
@@ -226,11 +228,11 @@ export class Scheduler {
     return this.o.backends.whispercpp ? "whispercpp" : "vllm";
   }
 
-  /** Whether this host has the model's server: whisper.cpp, Koharu and Maya only where they're installed. */
+  /** Whether this host lists the model: whisper.cpp's and Koharu's only where they are installed or could be. */
   serves(model: TextModel): boolean {
     if (model.engine === "maya") return !!this.o.backends.maya;
-    if (model.server === "koharu") return !!this.o.backends.koharu;
-    return model.server !== "whispercpp" || !!this.o.backends.whispercpp;
+    if (model.server === "koharu") return !!this.o.backends.koharu || !!this.o.offers?.("koharu");
+    return model.server !== "whispercpp" || !!this.o.backends.whispercpp || !!this.o.offers?.("whispercpp");
   }
 
   /** The servers this host runs in llama.cpp's place for some models: Maya, where it's installed. */
@@ -420,7 +422,7 @@ export class Scheduler {
       return this.o.backends.whispercpp;
     }
     if (model.engine === "maya") {
-      if (!this.o.backends.maya) throw new HostError(503, "model_unavailable", "Project Maya isn't installed on this host. Run host/install.sh there to add it.");
+      if (!this.o.backends.maya) throw new HostError(503, "model_unavailable", notInstalled(ENGINE_NAMES.maya));
       return this.o.backends.maya;
     }
     return model.server === "vllm" ? this.o.backends.vllm : this.o.backends.llamacpp;
@@ -453,7 +455,7 @@ export class Scheduler {
   neverFits(job: { model: TextModel; gpu?: number }): string | null {
     const model = job.model;
     const missing = this.missingEngine(model);
-    if (missing) return `${missing} isn't installed on this host. Run host/install.sh there to add it.`;
+    if (missing) return notInstalled(missing);
     const opts = this.optionsFor(job);
     if (!opts.length) {
       const server = serverOf(model);
@@ -855,7 +857,7 @@ export class Scheduler {
     if (model.kind === "chat" && this.settings(model).contextLength === undefined && maxContextOf(model, this.settings(model)) === null)
       return new HostError(409, "context_unknown", "Model not loaded: its files give no context length. Set Context length.");
     const missing = this.missingEngine(model);
-    if (missing) return new HostError(503, "model_unavailable", `${missing} isn't installed on this host. Run host/install.sh there to add it.`);
+    if (missing) return new HostError(503, "model_unavailable", notInstalled(missing));
     const never = this.neverFits(job);
     if (never) return new HostError(507, "too_big", never);
     const opts = this.optionsFor(job);

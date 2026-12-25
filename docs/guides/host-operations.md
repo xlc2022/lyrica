@@ -134,6 +134,11 @@ Their files and settings stay.
    completes the jobs that run, pauses, and starts again.
 4. Make sure that the engine is below **Installed**.
 
+You can also start from a model. A model whose engine is not there shows
+"needs vLLM" and **Install vLLM…**. On the download pages, a starter that
+needs an engine has the button **Install engine and download…**. It installs
+the two.
+
 If the download fails or the disk is too full, nothing changes and the card
 shows the cause. If the host does not start with the new engine, it goes back
 to the engines before.

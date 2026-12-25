@@ -277,9 +277,12 @@ Used by Lyrica Local.
   `installed`: the engines installed here, by ID (host/README.md,
   "Engines"): `llamacpp` and any of `comfyui`, `sdcpp`, `vllm`,
   `whispercpp`, `kokoro`, `qwen-tts`, `koharu` and `maya`. A model whose
-  engine isn't there stays listed, except Koharu's, Maya's and
-  whisper.cpp's, and a request to it gets `503 model_unavailable`,
-  "vLLM isn't installed on this host. Run host/install.sh there to add it."; starters for it aren't listed.
+  engine isn't there stays listed, and a request to it gets `503
+  model_unavailable`, "vLLM isn't installed on this host. Install it under
+  Engines, on the host's dashboard or its card in Lyrica." Koharu's and
+  whisper.cpp's are listed only on a machine that can run the engine, and
+  without Maya its GGUFs are llama.cpp's. Starters of an engine that can be
+  installed from here are listed with `missing` (Text starters, below).
   Older hosts don't send it.
 - `engineChoice`: the engines this machine offers (host/README.md,
   "Engines"), `{ asked, locked?, free, engines }`. Each engine is `{ id,
@@ -287,7 +290,7 @@ Used by Lyrica Local.
   `download` and `disk` in GiB (null when nobody has measured them),
   `reason` why this machine can't run it, to follow its name ("needs an
   NVIDIA GPU"), `always` on llama.cpp, and `models` the ones here that need
-  it, `{ id, name? }`. `asked` is false while `install.sh` left the first
+  it, `{ id, name? }` (image recipes as `recipe:<id>`). `asked` is false while `install.sh` left the first
   choice to the dashboard or Lyrica. `locked` says why the engines can't be
   changed from here (set by NixOS, no updater, or one from before engine
   requests). `free` is the bytes free on Docker's drive. Absent from hosts
@@ -1139,10 +1142,14 @@ read the same list.
 - `GET /host/v1/text-starters` → `{ starters }`: those the host's servers
   run, on a GPU or the CPU (dictation only on the one server that does it
   here), each `{ id, model, name, variantOf?, variant?, kind, server,
-  engine?, vision, repo, size, needs, state, fits }`. One whose server's AMD image can't
+  engine?, vision, repo, size, needs, state, fits, missing? }`. `missing`
+  is the ID of the engine it needs, on a host that lacks it and can install
+  it from here (`engineChoice`: no `reason`, not `locked`); dictation starters
+  of a missing engine are listed only while no engine does dictation here.
+  Its files can be downloaded before the engine is there. One whose server's AMD image can't
   read it (Muse Glimmer 1.5 on vLLM) is listed only on a host with NVIDIA
   GPUs. A starter with `engine` `maya` is listed only where Maya
-  runs, across the GPUs that allow llama.cpp, or `ram` when it fits in them and
+  runs or could be installed, across the GPUs that allow llama.cpp, or `ram` when it fits in them and
   the machine's memory together (Maya keeps what they don't hold in its own
   RAM, outside the allowance). A model's sizes share
   `variantOf`, each with its `variant` label (`Q3`, `9B`). `size` is the
@@ -1439,8 +1446,9 @@ Calls:
   state, as `{ "recipes": [...] }`.
 - `GET /host/v1/recipes/<id>`
 - `GET /host/v1/starters`: the starter recipes shipped with the host, each
-  with its parts' files and checksums and which are present. On an NVIDIA
-  host it also lists `headless-koharu` (family Translation, does
+  with its parts' files and checksums and which are present, and `missing`
+  as text starters have it, on a host that could install what makes images.
+  With Headless Koharu, or where that could be installed, it also lists `headless-koharu` (family Translation, does
   `translate`, a part per repository with its role, `detector`, `reader`,
   `clean-up`, `font detection`, `fonts`, `picture detector` (PP-OCRv5's
   text detector, ONNX) or `picture clean-up` (Big-LaMa)); installing it downloads its missing
