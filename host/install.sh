@@ -771,9 +771,9 @@ for i in "${MARKED[@]}"; do
 done
 # An engine taken out leaves its service running.
 # Remove its container so its image goes with the others below.
-ACTIVE=$("${COMPOSE[@]}" config --services)
+SERVICES=$("${COMPOSE[@]}" config --services)
 for s in $(docker ps -a --filter label=com.docker.compose.project=lyrica-host --format '{{.Label "com.docker.compose.service"}}' | sort -u); do
-  grep -qx "$s" <<<"$ACTIVE" || docker ps -aq --filter label=com.docker.compose.project=lyrica-host --filter "label=com.docker.compose.service=$s" | xargs -r docker rm -f >/dev/null
+  grep -qx "$s" <<<"$SERVICES" || docker ps -aq --filter label=com.docker.compose.project=lyrica-host --filter "label=com.docker.compose.service=$s" | xargs -r docker rm -f >/dev/null
 done
 "${COMPOSE[@]}" up -d --remove-orphans
 

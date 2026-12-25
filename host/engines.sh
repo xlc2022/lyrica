@@ -76,9 +76,10 @@ choose_engines() { # given, the flag's list, the module's file, .env existed
     for id in ${list//,/ }; do want_engine "$id"; done
   elif [[ $4 == 1 ]]; then
     for id in "${ENGINE_IDS[@]}"; do
-      if engine_hidden "$id" || [[ -n $(engine_refused "$id") ]]; then continue; fi
-      # Maya was the one that had to be asked for.
-      if [[ $id != maya || $(env_value MAYA) == 1 ]]; then want_engine "$id"; fi
+      # Maya was the one that had to be asked for: that choice stays, whatever the driver.
+      if [[ $id == maya ]]; then [[ $(env_value MAYA) != 1 ]] || want_engine maya
+      elif ! engine_hidden "$id" && [[ -z $(engine_refused "$id") ]]; then want_engine "$id"
+      fi
     done
   elif [[ -z $(engine_refused comfyui) ]]; then want_engine comfyui
   fi
