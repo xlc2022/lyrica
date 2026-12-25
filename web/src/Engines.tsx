@@ -154,8 +154,8 @@ export function EnginePicker({ ctx, endpointId, status }: { ctx: MCtx; endpointI
       <p className="meta"><span className="num">{total("download", added).toFixed(1)}</span> GB to download · <Num gb={total("disk", on)} />{on.some((e) => e.disk === null) && " or more"} on disk{free !== null && <> · <Size text={size(free)} /> free</>}</p>
       <ErrorText error={error} />
       <div className="row">
-        <button type="button" className="primary" disabled={busy} onClick={() => void run(() => setEngines(ctx, endpointId, [...picked]))}>Install</button>
         <button type="button" disabled={busy} onClick={() => void run(() => setEngines(ctx, endpointId, []))}>Skip</button>
+        <button type="button" className="primary" disabled={busy} onClick={() => void run(() => setEngines(ctx, endpointId, [...picked]))}>Install</button>
       </div>
     </>
   );

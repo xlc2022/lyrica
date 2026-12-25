@@ -624,7 +624,8 @@ button.jump-latest { background: var(--panel); box-shadow: 0 2px 12px rgb(0 0 0 
 .engines input { grid-row: 1 / 3; }
 .engines.picking :is(.engine-name, .engine-facts) { grid-column: 2; }
 .engine-name { font-size: 14px; font-weight: 600; }
-.engine-facts, .engine-action { font-size: 13px; color: var(--muted); }
+.engine-facts, .engine-action { font-size: 13px; }
+.engine-facts, .engines.picking .engine-action { color: var(--muted); }
 .engine-facts > span { white-space: nowrap; }
 .engine-action { grid-column: 2; grid-row: 1 / 3; }
 .engines.picking .engine-action { grid-column: 3; }

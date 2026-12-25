@@ -1525,6 +1525,7 @@ test("a host's engines: installed and uninstalled from its card after a dialog, 
   await expect(drawer.locator("[data-engine=llamacpp]")).toContainText("Always installed");
   await expect(drawer.locator("[data-engine=maya]")).toContainText("Needs NVIDIA driver 580 or newer (this host has 575.51)");
   await expect(drawer.locator("[data-engine=maya]").getByRole("button")).toHaveCount(0);
+  if (process.env.SCREENSHOTS) await page.waitForTimeout(400); // The drawer slides in.
   await shot("drawer");
 
   await drawer.getByRole("button", { name: "Uninstall vLLM" }).click();
@@ -1560,6 +1561,52 @@ test("a host's engines: installed and uninstalled from its card after a dialog, 
   await expect(drawer).toContainText(locked);
   await expect(drawer.getByRole("button", { name: "Install Kokoro" })).toBeDisabled();
   await noHorizontalScroll(page);
+});
+
+test("pairing a host whose installer left its engines to be chosen ends with them, ComfyUI ticked", async ({ page, baseURL }) => {
+  const userId = await enter(page, baseURL!);
+  const json = (body: unknown) => ({ status: 200, contentType: "application/json", body: JSON.stringify(body) });
+  let update: Record<string, unknown> = { available: true, state: "idle" };
+  let paired: Record<string, unknown> | undefined, template: Record<string, unknown> = {};
+  const status = () => ({ name: "box", version: "one", commit: "aaaa", fingerprint: "SHA256:aaaa", state: "running", gpus: [], downloads: { active: 0 }, modelsFolder: { path: "/srv/models", free: 2 ** 40 }, update,
+    engineChoice: { asked: "engines" in update, free: 212 * 2 ** 30, engines: [
+      { id: "llamacpp", name: "llama.cpp", runs: "Chat, embeddings, reranking", download: 2.5, disk: 7, installed: true, always: true, models: [] },
+      { id: "comfyui", name: "ComfyUI", runs: "Images and videos", download: 4, disk: 12, installed: false, models: [] },
+      { id: "vllm", name: "vLLM", runs: "Safetensors models, dictation", download: 9, disk: 33, installed: false, models: [] },
+      { id: "koharu", name: "Koharu", runs: "Image translation", download: 2.6, disk: 7, installed: false, reason: "needs an NVIDIA GPU", models: [] },
+    ] } });
+  await page.route(/\/api\/u\/[^/]+\/models\/page$/, async (route) => {
+    const real = await (await fetchReal(route)).json() as { endpoints: Record<string, unknown>[]; hosts: unknown[] };
+    template = real.endpoints.find((e) => e.kind === "local")!;
+    if (paired) { real.endpoints.push(paired); real.hosts.push({ endpointId: "ep-box", status: status() }); }
+    await route.fulfill(json(real));
+  });
+  await page.route(/\/api\/u\/[^/]+\/hosts$/, async (route) => {
+    paired = { ...template, id: "ep-box", name: "box", api: "host", addresses: ["box.lan:7236"], fingerprint: "SHA256:aaaa", state: "up", shared: false, models: [] };
+    await route.fulfill(json(paired));
+  });
+  let asked: unknown;
+  await page.route(/\/api\/u\/[^/]+\/hosts\/ep-box\/engines$/, async (route) => {
+    asked = route.request().postDataJSON();
+    update = { available: true, state: "downloading", engines: (asked as { engines: string[] }).engines };
+    await route.fulfill(json(status()));
+  });
+  await page.goto(`/#/u/${userId}/models/hosts/add-host`);
+  await page.getByLabel("Name", { exact: true }).fill("box");
+  await page.getByLabel("Addresses").fill("box.lan");
+  await page.getByLabel("Pairing code").fill("abcd-efgh");
+  await page.getByRole("button", { name: "Pair", exact: true }).click();
+  const step = page.getByRole("region", { name: "Engines" });
+  await expect(step.getByRole("checkbox", { name: /llama\.cpp/ })).toBeDisabled();
+  await expect(step.getByRole("checkbox", { name: /ComfyUI/ })).toBeChecked();
+  await expect(step.getByRole("checkbox")).toHaveCount(3);
+  await step.getByRole("checkbox", { name: /vLLM/ }).check();
+  await expect(step).toContainText("13.0 GB to download · 52 GB on disk");
+  await noHorizontalScroll(page);
+  if (process.env.SCREENSHOTS) await page.screenshot({ path: `${process.env.SCREENSHOTS}/engines-pairing-${page.viewportSize()!.width}.png`, fullPage: true });
+  await step.getByRole("button", { name: "Install" }).click();
+  await expect(step).toContainText("Installing ComfyUI and vLLM: downloading.");
+  expect(asked).toEqual({ engines: ["comfyui", "vllm"] });
 });
 
 

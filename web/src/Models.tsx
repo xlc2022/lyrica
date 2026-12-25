@@ -1872,6 +1872,7 @@ function AddHost({ ctx, again }: { ctx: MCtx; again?: string }) {
   // A host whose installer left its engines to be chosen here.
   const found = paired && ctx.models.page && hostOf(ctx.models.page, paired.id);
   const unasked = found && "status" in found && found.status.engineChoice && !found.status.engineChoice.asked && !found.status.engineChoice.locked && !hostUpdating(found.status) ? found.status : undefined;
+  const choosing = found && "status" in found && found.status.update?.engines && hostUpdating(found.status) ? found.status : undefined;
   const back = href({ page: "models", userId, tab: "hosts" });
   const ready = !!code.trim() && (known ? true : !!name.trim() && list.length > 0);
   if (again && !known) return <Frame ctx={ctx} tab="hosts" title="Pair again">{ctx.models.page ? <p className="empty">Host not paired with this server. <a href={back}>Hosts and endpoints</a></p> : null}</Frame>;
@@ -1902,10 +1903,10 @@ function AddHost({ ctx, again }: { ctx: MCtx; again?: string }) {
             <a href={back}>Hosts and endpoints</a>
           </section>
         )}
-        {paired && unasked && (
+        {paired && (unasked || choosing) && (
           <section className="step" aria-labelledby="h-engines">
             <h2 id="h-engines" className="eyebrow">Engines</h2>
-            <EnginePicker ctx={ctx} endpointId={paired.id} status={unasked} />
+            {unasked ? <EnginePicker ctx={ctx} endpointId={paired.id} status={unasked} /> : <EngineNote status={choosing!} />}
           </section>
         )}
       </div>
