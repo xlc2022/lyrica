@@ -384,8 +384,8 @@ signs, documents and photos.
 
 **Install.** It is its own container, `koharu`.
 
-- Select the Headless Koharu engine in `install.sh` ([Choose the
-  engines](host-installation.md#choose-the-engines)). It needs an NVIDIA
+- Select the Headless Koharu engine in `install.sh`, or [install it
+  later](host-operations.md#install-or-uninstall-an-engine). It needs an NVIDIA
   card of compute capability 7.5 (Turing) or newer.
 - Without such a card (for example, with only a CMP 100-210), the engine
   has no number in the list.
