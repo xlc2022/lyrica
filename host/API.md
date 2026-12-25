@@ -269,11 +269,18 @@ Used by Lyrica Local.
   without CUDA (ROCm, Vulkan, or no GPU), so there it is `["speech"]` and
   `speech` isn't in `servers`. A model on the CPU isn't listed under any
   GPU. `dictation`: the server dictation models run on, `vllm`, or
-  `whispercpp` on a host with a CMP 100-210, where vLLM can't run; only
+  `whispercpp` where that engine is installed; only
   that server's dictation models are listed. A whisper.cpp model falls
   under the GPUs' `speech` setting and runs on one GPU. `engines`:
-  `"maya"` where `install.sh --maya` added
-  Maya, which serves DeepSeek V4.1 and GLM-5.3 GGUFs and its own GLM-5.3-Flash and Mistral 5 Nano quants in llama.cpp's place; else `[]`.
+  `"maya"` where that engine is installed,
+  which serves DeepSeek V4.1 and GLM-5.3 GGUFs and its own GLM-5.3-Flash and Mistral 5 Nano quants in llama.cpp's place; else `[]`.
+  `installed`: the engines installed here, by ID (host/README.md,
+  "Engines"): `llamacpp` and any of `comfyui`, `sdcpp`, `vllm`,
+  `whispercpp`, `kokoro`, `qwen-tts`, `koharu` and `maya`. A model whose
+  engine isn't there stays listed, except Koharu's, Maya's and
+  whisper.cpp's, and a request to it gets `503 model_unavailable`,
+  "vLLM isn't installed on this host. Run host/install.sh there to add it."; starters for it aren't listed.
+  Older hosts don't send it.
 - `pciId`: the GPU's PCI vendor and device ID (`vendor:device`, lower-case
   hex), so a card that names itself as another model still shows what it
   is. Absent when the driver doesn't say.

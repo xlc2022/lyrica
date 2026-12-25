@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import type { Logger } from "../src/log.ts";
+import { enginesFromEnv, serversOf, type EngineId } from "../src/engines.ts";
 import { HostError } from "../src/http.ts";
 import { Scheduler, type Priority, type QueuePhase } from "../src/scheduler.ts";
 import { sizes } from "../src/placement.ts";
@@ -11,13 +12,13 @@ import { FakeBackend, FakeGpus, GIB, textModel } from "./fakes.ts";
 import { until } from "../../core/test/tools.ts";
 
 type Srv = "llamacpp" | "vllm" | "images";
-function setup(totals = [24], opts: { waitLimits?: Record<Priority, number>; dir?: string; servers?: Srv[]; gpuBackend?: "rocm" | "vulkan"; sharedMemory?: Srv[]; log?: Logger; disk?: () => number; quietMs?: number; computeCap?: (i: number) => number | undefined; minCompute?: Partial<Record<Srv, number>> } = {}) {
+function setup(totals = [24], opts: { waitLimits?: Record<Priority, number>; dir?: string; servers?: Srv[]; installed?: ReadonlySet<EngineId>; gpuBackend?: "rocm" | "vulkan"; sharedMemory?: Srv[]; log?: Logger; disk?: () => number; quietMs?: number; computeCap?: (i: number) => number | undefined; minCompute?: Partial<Record<Srv, number>> } = {}) {
   const dir = opts.dir ?? mkdtempSync(join(tmpdir(), "lyrica-sched-"));
   const gpus = new FakeGpus(totals);
   const llamacpp = new FakeBackend(gpus);
   const vllm = new FakeBackend(gpus);
   const state = new StateFile(dir);
-  const scheduler = new Scheduler({ monitor: gpus, backends: { llamacpp, vllm }, state, log: opts.log ?? (() => {}), waitLimits: opts.waitLimits, servers: opts.servers, gpuBackend: opts.gpuBackend, sharedMemory: opts.sharedMemory, disk: opts.disk, quietMs: opts.quietMs, computeCap: opts.computeCap, minCompute: opts.minCompute });
+  const scheduler = new Scheduler({ monitor: gpus, backends: { llamacpp, vllm }, state, log: opts.log ?? (() => {}), waitLimits: opts.waitLimits, servers: opts.servers, installed: opts.installed, gpuBackend: opts.gpuBackend, sharedMemory: opts.sharedMemory, disk: opts.disk, quietMs: opts.quietMs, computeCap: opts.computeCap, minCompute: opts.minCompute });
   return { dir, gpus, llamacpp, vllm, state, scheduler };
 }
 
@@ -45,6 +46,16 @@ function hold(s: Scheduler, model: ReturnType<typeof textModel>, priority: Prior
 }
 
 describe("the GPU queue", () => {
+  it("says which engine a model needs when it isn't installed, and loads the rest", async () => {
+    const installed = enginesFromEnv("comfyui,newer");
+    const { scheduler, vllm } = setup([24], { installed, servers: serversOf(installed) as Srv[] });
+    await expect(scheduler.run(textModel("safetensors", 10, { server: "vllm" }), "chat", async () => "x"))
+      .rejects.toMatchObject({ status: 503, code: "model_unavailable", message: "vLLM isn't installed on this host. Run host/install.sh there to add it." });
+    expect(vllm.calls.filter((c) => c.startsWith("load"))).toEqual([]);
+    expect(await scheduler.run(textModel("gguf", 10), "chat", async () => "x")).toBe("x");
+    expect(scheduler.servers).toEqual(["llamacpp", "images"]);
+  });
+
   it("lets an explicit Load wait for the whole load and logs a load that fails", async () => {
     const logged: { event: string; fields: Record<string, unknown> }[] = [];
     const { scheduler, llamacpp } = setup([24], { waitLimits: { chat: 20, image: 20, background: 20 }, log: (event, fields = {}) => logged.push({ event, fields }) });

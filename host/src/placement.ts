@@ -338,7 +338,7 @@ function option(model: TextModel, s: ModelSettings, gpus: Gpu[], settings: (i: n
     return { gpus: ids, split: null, parallel: par, share, need: Object.fromEntries(gpus.map((g) => [g.index, Math.round(share * g.total)])) };
   }
   if (model.engine === "maya") {
-    // Project Maya (install.sh --maya) places the model itself: the most-used experts on its GPUs, the next ones in
+    // Project Maya (the engine `maya`) places the model itself: the most-used experts on its GPUs, the next ones in
     // RAM, the rest read from the SSD. It takes all its GPUs have free (`used`: what other programs hold) but their
     // keep-free, as it asks to run alone, so nothing loads beside it, and fits itself to that.
     return { gpus: ids, split: null, parallel: null, share: null, need: Object.fromEntries(gpus.map((g) => [g.index, Math.max(0, room(g, settings(g.index)) - Math.max(0, g.used))])) };

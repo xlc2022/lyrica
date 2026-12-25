@@ -12,7 +12,7 @@
     "variant": { "type": "string", "minLength": 1, "maxLength": 40, "description": "This variant's label (Q3, 9B); goes with variantOf." },
     "kind": { "enum": ["chat", "embedding", "rerank", "speak", "transcribe"] },
     "server": { "enum": ["llamacpp", "vllm", "speech", "whispercpp"], "description": "The server that runs it. The model id is its first file for llamacpp and whispercpp, its repository folder for vllm and speech." },
-    "engine": { "const": "maya", "description": "Served by Project Maya in llama.cpp's place; listed only where install.sh --maya added it." },
+    "engine": { "const": "maya", "description": "Served by Project Maya in llama.cpp's place; listed only where the engine is installed." },
     "vendor": { "const": "nvidia", "description": "Listed only on a host with NVIDIA GPUs: the AMD image of its server doesn't read the model." },
     "vision": { "const": true, "description": "It sees images though no projector file (mmproj) or Maya vision companion says so." },
     "needsGiB": { "type": "number", "exclusiveMinimum": 0, "description": "The GPU memory it wants loaded, in GiB." },

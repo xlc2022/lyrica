@@ -10,8 +10,9 @@ import type { TextModel } from "./library.ts";
 import type { Option } from "./placement.ts";
 
 export interface SpeechOptions {
-  url: string; // e.g. http://speech:8000
-  /** The Qwen3-TTS speech server, on a host with NVIDIA GPUs; e.g. http://speech-qwen:8000. */
+  /** Kokoro's server, where that engine is installed; e.g. http://speech:8000. */
+  url?: string;
+  /** The Qwen3-TTS speech server, where that engine is installed; e.g. http://speech-qwen:8000. */
   qwenUrl?: string;
   models: ModelsAt; // the models folder as the speech server sees it, or a lookup from ID to path
   loadTimeoutMs?: number;
@@ -22,7 +23,7 @@ export interface SpeechOptions {
 const unavailable = (message = "The speech server didn't answer.") => new HostError(503, "model_unavailable", message);
 
 export class Speech implements Backend {
-  private readonly o: Required<Omit<SpeechOptions, "qwenUrl">> & Pick<SpeechOptions, "qwenUrl">;
+  private readonly o: Required<Omit<SpeechOptions, "url" | "qwenUrl">> & Pick<SpeechOptions, "url" | "qwenUrl">;
 
   constructor(o: SpeechOptions) {
     this.o = { loadTimeoutMs: 5 * 60_000, startMs: 60_000, ...o };
@@ -30,12 +31,12 @@ export class Speech implements Backend {
 
   /** The server for a model: Qwen3-TTS's for a Qwen3-TTS model, else Kokoro's. */
   private serverFor(model: TextModel): string {
-    if (!model.qwenTts) return this.o.url;
-    if (!this.o.qwenUrl) throw new HostError(503, "model_unavailable", "Qwen3-TTS voices need an NVIDIA GPU, and this host has none.");
-    return this.o.qwenUrl;
+    const url = model.qwenTts ? this.o.qwenUrl : this.o.url;
+    if (!url) throw new HostError(503, "model_unavailable", `${model.qwenTts ? "Qwen3-TTS" : "Kokoro"} isn't installed on this host. Run host/install.sh there to add it.`);
+    return url;
   }
 
-  private async post(path: string, body: unknown, timeoutMs = 60_000, base = this.o.url): Promise<void> {
+  private async post(path: string, body: unknown, base: string, timeoutMs = 60_000): Promise<void> {
     let res: Response;
     try {
       res = await fetch(base + path, {
@@ -62,7 +63,7 @@ export class Speech implements Backend {
     const folder = modelAt(this.o.models, model.id);
     await this.post("/load", model.qwenTts
       ? { name: model.id, folder, device: at.gpus[0] }
-      : { name: model.id, folder, file: model.onnx, device: at.gpus.length ? at.gpus[0] : "cpu" }, this.o.loadTimeoutMs, base)
+      : { name: model.id, folder, file: model.onnx, device: at.gpus.length ? at.gpus[0] : "cpu" }, base, this.o.loadTimeoutMs)
       // A load that failed on a GPU can leave its CUDA context: the server restarts on an unload once it holds nothing.
       .catch(async (e: unknown) => {
         await this.unload(model).catch(() => {});
@@ -71,18 +72,18 @@ export class Speech implements Backend {
   }
 
   async unload(model: TextModel): Promise<void> {
-    await this.post("/unload", { name: model.id }, undefined, this.serverFor(model));
+    await this.post("/unload", { name: model.id }, this.serverFor(model));
   }
 
   url(model: TextModel): string {
     return this.serverFor(model);
   }
 
-  /** Both servers: each one that answers lets go of everything. */
+  /** Each server installed: each one that answers lets go of everything. */
   async reset(): Promise<void> {
     // Both, even when one is down, so neither keeps its GPU.
-    const bases = this.o.qwenUrl ? [undefined, this.o.qwenUrl] : [undefined];
-    const failed = (await Promise.allSettled(bases.map((base) => this.post("/reset", {}, undefined, base)))).find((r) => r.status === "rejected");
+    const bases = [this.o.url, this.o.qwenUrl].filter((u) => u !== undefined);
+    const failed = (await Promise.allSettled(bases.map((base) => this.post("/reset", {}, base)))).find((r) => r.status === "rejected");
     if (failed) throw failed.reason;
   }
 }

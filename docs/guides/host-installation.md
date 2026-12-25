@@ -213,7 +213,7 @@ Never run `nixos-rebuild` or `nix flake update` from the clone. Run only
 ### What install.sh does
 
 The script first checks the GPU, the driver and the GPU support of Docker.
-For AMD, it selects ROCm or Vulkan. Then it asks three questions. Each
+For AMD, it selects ROCm or Vulkan. Then it asks four questions. Each
 question has a default:
 
 | Question | Default |
@@ -221,6 +221,7 @@ question has a default:
 | The name of the host (lower-case letters, digits and dashes) | `lyrica-<hostname>` |
 | The LAN address on which to publish | The detected address, if it is private |
 | The models folder | `/srv/models` |
+| The engines ([Choose the engines](#choose-the-engines)) | ComfyUI on a new host, or the current engines |
 
 Then the script does these steps:
 
@@ -235,9 +236,8 @@ Then the script does these steps:
 4. **Updater.** On a systemd machine, it installs the updater
    ([The updater](#the-updater)). On NixOS, the module declares the
    updater, and this step sets up the other parts.
-5. **Images.** It builds the `host-api` image and the speech image and
-   starts the stack (`docker compose up -d`). The ComfyUI image is large.
-   It is also built on the machine, from pinned commits.
+5. **Images.** It builds the `host-api` image, downloads or builds the
+   image of each engine and starts the stack (`docker compose up -d`).
 6. **Egress check.** It makes sure that `host-api` cannot open a connection
    to the internet, by address or by name. If `host-api` can, the script
    stops it.
@@ -245,6 +245,35 @@ Then the script does these steps:
 8. **Result.** It prints the dashboard addresses and the **key
    fingerprint** of the host. Keep the fingerprint. After the pairing, you
    compare it with the fingerprint that Lyrica shows.
+
+#### Choose the engines
+
+An engine is a server that runs one kind of model. llama.cpp is always
+installed. It runs chat, embedding and reranker models in GGUF files. The
+installer shows the other engines with their download and disk sizes:
+
+| Engine | Runs |
+|---|---|
+| ComfyUI | Images and videos. On a host with only CMP 100-210 cards, stable-diffusion.cpp takes its place. |
+| vLLM | Safetensors models, and dictation |
+| whisper.cpp | Dictation, on a host with a CMP 100-210 |
+| Kokoro, Qwen3-TTS | Voices |
+| Headless Koharu | The translation of text in pictures |
+| Project Maya | DeepSeek V4.1, GLM-5.3 and Maya’s GLM-5.3-Flash and Mistral 5 Nano files. The image build takes 20 to 40 minutes the first time. On DeepSeek, the first load also does a 10–30 minute [drafter test](host-library.md#set-up-a-maya-model). Pin the embedding and reranker models you need before you load a Maya model. |
+
+1. Type the number of an engine to add it or remove it.
+2. Press Enter to install the engines with an `x`.
+
+An engine that the machine cannot run has no number and shows the reason.
+
+To change the engines later, run `install.sh` again in the folder that the
+host runs from (`sudo cat /var/lib/lyrica-host-update/current`). **If you remove an engine,
+its models stop working until you install it again.** The model files and
+their settings stay. Updates keep the engines. A host from before
+2026-12-25 keeps all the engines that it had.
+
+On NixOS, you can set `services.lyrica-host.engines` in the configuration.
+Then the installer does not ask.
 
 #### A changed LAN address
 
@@ -289,7 +318,7 @@ Use these options for a second run or a run without questions
 | `--vendor nvidia\|amd`, `--amd-backend rocm\|vulkan`, `--hsa-override VER` | Override the detected values. |
 | `--yes` | No questions: defaults and flags. |
 | `--cmp-unlock` | On a CMP 100-210, installs the unlock and does not ask (`--yes` alone skips the unlock). |
-| `--maya`, `--no-maya` | Enable [Project Maya](../../host/README.md#project-maya) on NVIDIA driver 580 or newer. It serves DeepSeek V4.1 Flash, GLM-5.3 and Maya’s GLM-5.3-Flash and Mistral 5 Nano files. This adds the [DeepSeek V4.1 Flash 1214 Maya-S starter](host-library.md#deepseek-v41-flash-1214-maya-s) and the GLM and Mistral 5 Nano starters. Updates keep this choice in `.env`. Allow time for the image build and, on DeepSeek, a 10–30 minute [drafter test](host-library.md#set-up-a-maya-model) on first load. Pin any embedding and reranker models you need before loading a Maya model. |
+| `--engines LIST` | The engines besides llama.cpp, with commas between: `comfyui`, `vllm`, `whispercpp`, `kokoro`, `qwen-tts`, `koharu`, `maya`. `--engines ''` is none. Refer to [Choose the engines](#choose-the-engines). |
 | `--no-gpu-p2p`, `--gpu-p2p` | Turns off direct copies between GPUs for a model that is split across them (vLLM). Use it on a board where the copies hang, such as a board whose IOMMU translates (`dmesg` shows "Default domain type: Translated"). It is slower. The kernel option `iommu=pt` frequently repairs P2P and is the better solution. Kept in `.env` (`NCCL_P2P_DISABLE=1`) until `--gpu-p2p`. Refer to host/README.md, GPU P2P. |
 | `--no-start` | Writes `.env` only. |
 | `--no-gpu` | `host-api` only, no model servers. CI uses this. |

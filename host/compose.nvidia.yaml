@@ -43,6 +43,7 @@ services:
   # vLLM's image with the audio libraries Voxtral needs (vllm/Dockerfile).
   vllm:
     <<: *server
+    profiles: [vllm]
     build:
       context: vllm
       args:
@@ -76,6 +77,7 @@ services:
   # (one, or a list such as 0,1), on ports 8188 up.
   comfyui:
     <<: *server
+    profiles: [comfyui]
     build:
       context: ..
       dockerfile: host/comfyui/Dockerfile
@@ -120,6 +122,7 @@ services:
   # (which allows running files, for Triton's kernels), and leaves no core dump.
   speech-qwen:
     <<: *server
+    profiles: [qwen-tts]
     image: ${SPEECH_QWEN_IMAGE:?run install.sh}
     read_only: true
     cap_drop: [ALL]
@@ -137,6 +140,7 @@ services:
   # scan in memory only, and exits when unloaded; Docker starts it again.
   koharu:
     <<: *server
+    profiles: [koharu]
     image: ${KOHARU_IMAGE:?run install.sh}
     read_only: true
     cap_drop: [ALL]

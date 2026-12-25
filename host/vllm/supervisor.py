@@ -149,7 +149,7 @@ def argv(spec):
 P2P_OFF = os.environ.get("NCCL_P2P_DISABLE") == "1"
 
 
-# Project Maya (install.sh --maya; docs/briefs/maya-engine.md): its own servers for DeepSeek V4.1 Flash's GGUFs
+# Project Maya (the engine maya; docs/briefs/maya-engine.md): its own servers for DeepSeek V4.1 Flash's GGUFs
 # (maya-ds4), GLM-5.3's and GLM-5.3-Flash's (maya, glm-dsa and glm5-next) and Mistral 5 Nano's (maya-nemochonk),
 # built from mw00/project-maya at the commit compose.maya.yaml names. A model
 # is the GGUF split host-api names by its first shard, with its architecture; Maya reads it through a pack, a small

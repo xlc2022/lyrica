@@ -204,9 +204,13 @@ export class Images {
   /** Headless Koharu runs here (NVIDIA hosts): its starter is listed with the image starters. */
   private readonly koharu: boolean;
 
-  constructor(o: { book: RecipeBook; workflows?: Workflows | null; runtime: Runtime; comfy: ComfyGpus; sdcpp?: SdCpp | null; downloads: Downloads | null; modelsDir: string; serving: string; log: Logger; koharu?: boolean }) {
+  /** Whether this host has an engine for images; without one, its image starters aren't listed. */
+  private readonly installed: boolean;
+
+  constructor(o: { book: RecipeBook; workflows?: Workflows | null; runtime: Runtime; comfy: ComfyGpus; sdcpp?: SdCpp | null; downloads: Downloads | null; modelsDir: string; serving: string; log: Logger; koharu?: boolean; installed?: boolean }) {
     this.book = o.book;
     this.koharu = !!o.koharu;
+    this.installed = o.installed ?? true;
     this.workflows = o.workflows ?? null;
     this.runtime = o.runtime;
     this.comfy = o.comfy;
@@ -734,9 +738,10 @@ export class Images {
 
   /**
    * The starters this host can run: a starter for one backend only shows on hosts using it, and an sd.cpp host
-   * lists none whose template sd.cpp can't run (Qwen-Image-Edit, SeedVR2).
+   * lists none whose template sd.cpp can't run (Qwen-Image-Edit, SeedVR2). A host with neither lists none.
    */
   private starters(): Starter[] {
+    if (!this.installed) return [];
     const backend = this.sdcpp ? "sdcpp" : "comfyui";
     return this.book.starters.filter((s) => (!s.backend || s.backend === backend) && (!this.sdcpp || sdcppRuns(s.template)));
   }

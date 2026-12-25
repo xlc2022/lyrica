@@ -94,12 +94,10 @@ Principle 1: a stronger local model on a host Lyrica already has.
 
 ## What
 
-1. **`install.sh --maya`** (`--no-maya` takes it out again), kept in `.env`
-   as `MAYA=1`. It applies only on an NVIDIA host with driver 580 or newer.
+1. **The engine `maya`** in `install.sh` ([Engines](../../host/README.md#engines)). It applies only on an NVIDIA host with driver 580 or newer.
    It adds `compose.maya.yaml`, plus `compose.maya.cdi.yaml` where CDI is used.
    These add the `maya` service, the image built as above, and the
-   `maya-status` and `maya-packs` volumes. They also set `MAYA=on` for
-   host-api.
+   `maya-status` and `maya-packs` volumes.
 2. **The supervisor** (`host/vllm/supervisor.py`, in the image's venv). It
    uses the vLLM supervisor's file protocol: `/serving/maya.json` in,
    `/status/maya.json` out, one entry per placed model with its id, folder,
@@ -141,8 +139,6 @@ Principle 1: a stronger local model on a host Lyrica already has.
   (12/15), and Mistral 5 Nano (12/22). Maya doesn't run Mistral 5 Flash: its
   starter runs on llama.cpp.
 - AMD: Maya's HIP build isn't part of the Docker recipe.
-- A NixOS module option: on NixOS, run `host/install.sh --maya` once, as for
-  the other flags.
 
 ## Open
 

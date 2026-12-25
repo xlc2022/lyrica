@@ -297,7 +297,7 @@ jobs:
       # Docker 28.)
       - name: Build the images
         run: |
-          host/install.sh --no-gpu --yes --models "$RUNNER_TEMP/models" --name ci-host --no-start
+          host/install.sh --no-gpu --yes --models "$RUNNER_TEMP/models" --name ci-host --engines kokoro --no-start
           cd host && docker compose build
       # Docker forwards outside names to a loopback resolver from its own
       # namespace: the case host-api's blackhole DNS setting must cover.

@@ -1,7 +1,6 @@
 # Images on a CMP 100-210 (10de:1df4 or 10de:1d84): install.sh adds this when
 # COMFY_GPU is one. stable-diffusion.cpp's sd-server (sdcpp/Dockerfile),
-# built to use int8 by CI or here, makes the images in ComfyUI's place,
-# which isn't started. It uses one GPU, the first in COMFY_GPU, and runs only while a
+# built to use int8 by CI or here, makes the images in ComfyUI's place. It uses one GPU, the first in COMFY_GPU, and runs only while a
 # recipe is loaded (sdcpp/gate.sh reads serving/sdcpp.json).
 volumes:
   # gate.sh names the sd-server it is running; host-api reads it.
@@ -14,10 +13,8 @@ services:
     volumes:
       - sdcpp-status:/sdcpp-status:ro
 
-  comfyui:
-    profiles: [comfyui]
-
   sdcpp:
+    profiles: [sdcpp]
     # The image CI publishes (prebuilt.sh), or one built here (compose.sdcpp.build.yaml).
     image: ${SDCPP_IMAGE:?run install.sh}
     restart: unless-stopped

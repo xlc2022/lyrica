@@ -15,6 +15,7 @@ services:
       - whisper-status:/whisper-status:ro
 
   whispercpp:
+    profiles: [whispercpp]
     # The image CI publishes (prebuilt.sh), or one built here (compose.whisper.build.yaml).
     image: ${WHISPER_IMAGE:?run install.sh}
     restart: unless-stopped

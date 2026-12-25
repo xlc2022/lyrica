@@ -22,6 +22,14 @@ describe("text starters", () => {
     expect(cmp).not.toContain("whisper-large-v3-turbo");
   });
 
+  it("lists the voices of the speech engine that's installed", () => {
+    const on = (installed: string[]) => byId(listStarters(host({ installed }), [], new Set()));
+    expect(on(["llamacpp", "kokoro"]).has("kokoro-82m")).toBe(true);
+    expect(on(["llamacpp", "kokoro"]).has("qwen3-tts-1.7b-base")).toBe(false);
+    expect(on(["llamacpp", "qwen-tts"]).has("kokoro-82m")).toBe(false);
+    expect(on(["llamacpp", "qwen-tts"]).has("qwen3-tts-1.7b-base")).toBe(true);
+  });
+
   it("lists a starter that AMD's vLLM image can't read only on a host with NVIDIA GPUs", () => {
     const on = (vendor: string) => byId(listStarters(host({ gpus: [{ ...gpu(24), vendor }] }), [], new Set()));
     expect(on("nvidia").get("muse-glimmer-1.5-30b-nvfp4")!.fits).toBe("gpu");

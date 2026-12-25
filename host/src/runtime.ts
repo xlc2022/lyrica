@@ -517,7 +517,7 @@ export class Runtime {
     const served = this.scheduler.served(m);
     return {
       model: m.id,
-      // Maya serves it in llama.cpp's place (install.sh --maya).
+      // Maya serves it in llama.cpp's place (the engine `maya`).
       ...(m.engine ? { engine: m.engine } : {}),
       settings,
       contextLength: contextOf(m, served),
@@ -580,7 +580,7 @@ export class Runtime {
       server: m.server,
       // The models folder that holds it, by name (folders.ts).
       ...(m.folder ? { folder: m.folder } : {}),
-      // Maya serves it in llama.cpp's place (install.sh --maya).
+      // Maya serves it in llama.cpp's place (the engine `maya`).
       ...(m.engine ? { engine: m.engine } : {}),
       format: m.format,
       size: m.size,

@@ -1092,14 +1092,14 @@ describe("the compose files", () => {
       }
       expect(services.length, vendor).toBeGreaterThanOrEqual(vendor === "vulkan" ? 1 : 2);
     }
-    // stable-diffusion.cpp on a CMP: the same, and ComfyUI isn't started beside it.
+    // stable-diffusion.cpp on a CMP: the same.
     const sdcpp = readFileSync(new URL("../compose.sdcpp.yaml", import.meta.url), "utf8");
     expect(sdcpp).toMatch(/\n  sdcpp:\n[\s\S]*logging: \{ driver: none \}[^\n]*\n    ulimits: \{ core: 0 \}[\s\S]*tmpfs:/);
     const whisper = readFileSync(new URL("../compose.whisper.yaml", import.meta.url), "utf8");
     expect(whisper).toMatch(/\n  whispercpp:\n[\s\S]*logging: \{ driver: none \}[^\n]*\n    ulimits: \{ core: 0 \}/);
     // install.sh --no-gpu-p2p reaches every server that splits a model across GPUs.
     for (const f of ["compose.nvidia.yaml", "compose.amd.yaml"]) expect(readFileSync(new URL(`../${f}`, import.meta.url), "utf8"), f).toContain("NCCL_P2P_DISABLE: ${NCCL_P2P_DISABLE:-0}");
-    // Maya (install.sh --maya): the same, built from one commit of its repository, its count of tokens kept in memory only.
+    // Maya (the engine maya): the same, built from one commit of its repository, its count of tokens kept in memory only.
     const maya = readFileSync(new URL("../compose.maya.yaml", import.meta.url), "utf8").split("\n  maya:\n")[1]!;
     expect(maya).toMatch(/logging: \{ driver: none \}[^\n]*\n[\s\S]*ulimits: \{ core: 0[,} ]/);
     expect(maya).toMatch(/\n    networks: \[models\]\n/);
@@ -1109,7 +1109,6 @@ describe("the compose files", () => {
     // host-api and speech hold prompts in memory too.
     const base = readFileSync(new URL("../compose.yaml", import.meta.url), "utf8");
     for (const name of ["host-api", "speech"]) expect(base.split(`\n  ${name}:\n`)[1]!.split(/\n  [a-z-]+:\n/)[0], name).toMatch(/ulimits: \{ core: 0 \}/);
-    expect(sdcpp).toMatch(/\n  comfyui:\n    profiles: \[comfyui\]\n/);
   });
 });
 
