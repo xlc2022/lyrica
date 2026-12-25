@@ -16,9 +16,10 @@ the hosts you manage. The host also scans on startup and after downloads.
 - llama.cpp serves GGUF files.
 - vLLM serves a folder with a `config.json` and safetensors. The host lists
   a model whose configuration asks for remote code, but it never loads that
-  model.
+  model. Nemotron 3.5 Super VL is the exception, because vLLM has its own
+  code for it. Nothing from the repository runs.
 - vLLM gets tool calls only for the families that the host knows: Qwen2.5,
-  Qwen3.x, Llama 3.x, Mistral and Mixtral, and DeepSeek (see
+  Qwen3.x, Llama 3.x, Mistral and Mixtral, DeepSeek, and Nemotron 3.5 (see
   `host/API.md`). All other families show tools off and chat without tools.
 
 ## Download on the dashboard

@@ -2,6 +2,7 @@ import { once } from "node:events";
 import https from "node:https";
 import { mkdirSync, mkdtempSync, readFileSync, readdirSync, statSync, symlinkSync, truncateSync, unlinkSync, writeFileSync } from "node:fs";
 import { readFile } from "node:fs/promises";
+import { spawnSync } from "node:child_process";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
@@ -259,6 +260,36 @@ describe("DFlash drafts", () => {
       ["Model-NVFP4-Tuned", "Model-NVFP4-assistant", 15],
       ["Other", null, null],
     ]);
+  });
+});
+
+describe("Nemotron 3.5 Super VL on vLLM", () => {
+  it("loads without its repository's code, drafts with its own MTP layers and gets NVIDIA's settings", () => {
+    const dir = mkdtempSync(join(tmpdir(), "lyrica-models-"));
+    const config = (model_type: string) => JSON.stringify({ architectures: ["NemotronH_Omni_Reasoning_V3"], auto_map: { AutoConfig: "configuration.X" }, model_type, vision_config: {},
+      llm_config: { model_type: "nemotron_h", hidden_size: 4096, num_attention_heads: 32, num_key_value_heads: 2, head_dim: 128, num_nextn_predict_layers: 1, max_position_embeddings: 1048576,
+        layers_block_type: ["mamba", "moe", "mamba", "attention", "moe", "attention"] } });
+    for (const [name, type] of [["super", "nemotron_h_omni"], ["unknown", "something_else"]] as const) {
+      mkdirSync(join(dir, name));
+      writeFileSync(join(dir, name, "config.json"), config(type));
+      writeFileSync(join(dir, name, "model.safetensors"), Buffer.alloc(64));
+      writeFileSync(join(dir, name, "chat_template.jinja"), "{% if tools %}<function={% endif %}{% if enable_thinking %}{% endif %}");
+    }
+    const [model, unknown] = scanTextModels(dir);
+    expect(model).toMatchObject({ remoteCode: false, builtInMtp: true, contextLength: 1048576, kvPerToken: 2 * 2 * 2 * 128, toolCallParser: "qwen3_coder", reasoningParser: "nemotron_v3", capabilities: { vision: true, tools: true } });
+    expect(unknown!.remoteCode).toBe(true);
+
+    const argv = (mtp?: boolean) => {
+      const serving = mkdtempSync(join(tmpdir(), "lyrica-serving-"));
+      const vllm = new Vllm({ url: "http://127.0.0.1:{port}", serving, models: dir });
+      void vllm.load(model!, { gpus: [0], split: null, parallel: null, share: 0.9, need: {} }, { placement: { mode: "auto" }, ...(mtp === undefined ? {} : { mtp }) }, undefined, AbortSignal.abort()).catch(() => {});
+      const spec = JSON.stringify(Object.values(JSON.parse(readFileSync(join(serving, "vllm.json"), "utf8")).servers)[0]);
+      const run = spawnSync("python3", ["-c", "import json,sys; sys.path.insert(0, sys.argv[1]); import supervisor; print(' '.join(supervisor.argv(json.loads(sys.argv[2]))))", new URL("../vllm", import.meta.url).pathname, spec], { encoding: "utf8", env: { ...process.env, PYTHONDONTWRITEBYTECODE: "1" } });
+      return run.stdout;
+    };
+    expect(argv()).toContain('--mamba-backend flashinfer --mamba-ssm-cache-dtype float16 --enable-mamba-cache-stochastic-rounding --mamba-cache-philox-rounds 5 --enable-mamba-shared-prefix-checkpoint --block-size 64 --prefix-match-unit 64 --speculative-config {"method":"mtp","num_speculative_tokens":5}');
+    expect(argv(false)).not.toContain("--speculative-config");
+    expect(argv()).not.toContain("trust-remote-code");
   });
 });
 

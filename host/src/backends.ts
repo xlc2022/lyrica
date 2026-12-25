@@ -520,6 +520,7 @@ export class Vllm implements Backend {
         ...(m.engine === "maya" && m.mayaParts?.direction ? { refusalDirection: modelAt(this.o.models, m.mayaParts.direction) } : {}),
         ...(hasMayaMtp(m) && s.mtp !== undefined ? { mtp: s.mtp } : {}),
         ...(m.engine !== "maya" && m.mtp && usesMtp(m, s) ? { draft: { model: modelAt(this.o.models, m.mtp), tokens: m.draftTokens } } : {}),
+        ...(m.engine !== "maya" && m.builtInMtp ? { mtpLayers: usesMtp(m, s) } : {}),
         toolCallParser: m.kind === "chat" ? m.toolCallParser ?? null : null,
         reasoningParser: m.kind === "chat" ? m.reasoningParser ?? null : null,
         tensorParallel: at.parallel === "tensor" ? at.gpus.length : 1,

@@ -326,6 +326,7 @@ export function familyParsers(family: string, name = ""): { toolCallParser?: str
   // Llama 3's config says only "llama", like Llama 2's: the name tells them apart.
   if (f.startsWith("llama") && /llama[\s._-]*3/i.test(`${family} ${name}`)) return { toolCallParser: "llama3_json" };
   if (f.startsWith("mistral") || f.startsWith("mixtral")) return { toolCallParser: "mistral" };
+  if (f.startsWith("nemotronh")) return { toolCallParser: "qwen3_coder", reasoningParser: "nemotron_v3" };
   if (f.startsWith("museglimmer")) return { toolCallParser: "muse_glimmer", reasoningParser: "muse_glimmer" };
   if (f.startsWith("deepseek")) return { toolCallParser: "deepseek_v3", ...(/r1/i.test(`${family} ${name}`) ? { reasoningParser: "deepseek_r1" } : {}) };
   return {};
@@ -523,7 +524,7 @@ function kvHeadsOf(meta: Record<string, GgufValue>, arch: string): number {
 
 /**
  * A config.json's layers that hold a KV cache: `layer_types` counted for
- * attention (not linear attention), else one in every
+ * attention (not linear attention), else Nemotron's `layers_block_type`, else one in every
  * `full_attention_interval`, else `num_hidden_layers`.
  */
 export function configKvLayers(text: any): number {
@@ -531,6 +532,8 @@ export function configKvLayers(text: any): number {
   if (Array.isArray(text.layer_types) && text.layer_types.length) {
     return text.layer_types.filter((t: unknown) => typeof t === "string" && /attention/.test(t) && !/linear/.test(t)).length;
   }
+  // Nemotron's Mamba and expert layers keep no cache that grows with the context.
+  if (Array.isArray(text.layers_block_type)) return text.layers_block_type.filter((t: unknown) => t === "attention").length;
   if (Number.isInteger(text.full_attention_interval) && text.full_attention_interval > 1) return Math.floor(layers / text.full_attention_interval);
   return layers;
 }
@@ -585,9 +588,10 @@ function vllmModel(root: string, dir: string, files: string[], drafts: DraftFold
   const template = files.includes("chat_template.jinja") ? readFileSync(join(dir, "chat_template.jinja"), "utf8") : typeof tokenizer?.chat_template === "string" ? tokenizer.chat_template : null;
   const embedding = files.includes("modules.json");
   if (config.architectures.some((a: unknown) => TRANSCRIBE.includes(a as string))) return transcribeModel(root, dir, config, size);
-  const text = config.text_config ?? config;
+  const text = textConfig(config);
   const sliding = String(text.model_type).startsWith("muse_glimmer") ? layersOf(text, "sliding_attention") : 0;
   const kv = (layers: number) => kvElements(layers, text.hidden_size, text.num_attention_heads, text.num_key_value_heads ?? text.num_attention_heads, text.head_dim);
+  const nemotron = text.model_type === "nemotron_h" && !embedding;
   const parsers = familyParsers(text.model_type ?? config.model_type ?? config.architectures[0] ?? "", basename(dir));
   // Qwen3-Coder and Qwen3.5 on write a call as `<function=name>` tags, not the JSON that Qwen3 and hermes do.
   if (parsers.toolCallParser === "hermes" && template?.includes("<function=")) parsers.toolCallParser = "qwen3_coder";
@@ -610,9 +614,27 @@ function vllmModel(root: string, dir: string, files: string[], drafts: DraftFold
     mmproj: null,
     ...(recommended ? { sampling: recommended } : {}),
     ...(effortToggle ? { effortToggle } : {}),
-    remoteCode: !!config.auto_map,
+    ...(nemotron ? { architecture: "nemotron_h", buffers: NEMOTRON_BUFFERS } : {}),
+    // vLLM drafts with Nemotron's own MTP layers; the supervisor has no recipe for another family's.
+    ...(nemotron && text.num_nextn_predict_layers > 0 ? { builtInMtp: true } : {}),
+    remoteCode: !!config.auto_map && !BUILT_IN.includes(config.model_type),
   };
 }
+
+/** The language model's part of a config.json. Nemotron Omni names it `llm_config`. */
+const textConfig = (config: any) => config.text_config ?? config.llm_config ?? config;
+
+/**
+ * Model types whose repositories ask for remote code that the pinned vLLM image doesn't need: its own transformers reads
+ * the config and its own classes the images, so they load without `--trust-remote-code` and nothing from the repository runs.
+ */
+const BUILT_IN = ["nemotron_h_omni"];
+
+/**
+ * What a Nemotron on vLLM needs beside its weights and cache, estimated and not measured: its vision encoder's working
+ * memory, CUDA graphs, and the Mamba states vLLM keeps for its prompts (about 84 MB each for Super VL's 40 Mamba layers).
+ */
+const NEMOTRON_BUFFERS = 4 * 1024 ** 3;
 
 /** vLLM's names for a DFlash draft's architecture (DFlashDraftModel, DFlash2DraftModel). */
 const DFLASH = /^DFlash\d*DraftModel$/;
@@ -637,7 +659,7 @@ export function pairDrafts(models: TextModel[], drafts: DraftFolder[], resolve: 
     }
     if (!drafts.length) continue;
     const target = readJson(join(resolve(m.id), "config.json"));
-    const text = target?.text_config ?? target;
+    const text = target ? textConfig(target) : target;
     const d = drafts.filter((x) => x.config.hidden_size === text?.hidden_size
       && (pinned ? x.id === pinned.path : name === x.for || name.startsWith(`${x.for}-`)))
       .sort((a, b) => b.for.length - a.for.length)[0];
