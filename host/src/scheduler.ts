@@ -420,7 +420,7 @@ export class Scheduler {
       return this.o.backends.whispercpp;
     }
     if (model.engine === "maya") {
-      if (!this.o.backends.maya) throw new HostError(503, "model_unavailable", "Project Maya isn't installed on this host.");
+      if (!this.o.backends.maya) throw new HostError(503, "model_unavailable", "Project Maya isn't installed on this host. Run host/install.sh there to add it.");
       return this.o.backends.maya;
     }
     return model.server === "vllm" ? this.o.backends.vllm : this.o.backends.llamacpp;
@@ -453,7 +453,7 @@ export class Scheduler {
   neverFits(job: { model: TextModel; gpu?: number }): string | null {
     const model = job.model;
     const missing = this.missingEngine(model);
-    if (missing) return `${missing} isn't installed on this host.`;
+    if (missing) return `${missing} isn't installed on this host. Run host/install.sh there to add it.`;
     const opts = this.optionsFor(job);
     if (!opts.length) {
       const server = serverOf(model);
@@ -855,7 +855,7 @@ export class Scheduler {
     if (model.kind === "chat" && this.settings(model).contextLength === undefined && maxContextOf(model, this.settings(model)) === null)
       return new HostError(409, "context_unknown", "Model not loaded: its files give no context length. Set Context length.");
     const missing = this.missingEngine(model);
-    if (missing) return new HostError(503, "model_unavailable", `${missing} isn't installed on this host.`);
+    if (missing) return new HostError(503, "model_unavailable", `${missing} isn't installed on this host. Run host/install.sh there to add it.`);
     const never = this.neverFits(job);
     if (never) return new HostError(507, "too_big", never);
     const opts = this.optionsFor(job);

@@ -32,7 +32,7 @@ export class Speech implements Backend {
   /** The server for a model: Qwen3-TTS's for a Qwen3-TTS model, else Kokoro's. */
   private serverFor(model: TextModel): string {
     const url = model.qwenTts ? this.o.qwenUrl : this.o.url;
-    if (!url) throw new HostError(503, "model_unavailable", `${model.qwenTts ? "Qwen3-TTS" : "Kokoro"} isn't installed on this host.`);
+    if (!url) throw new HostError(503, "model_unavailable", `${model.qwenTts ? "Qwen3-TTS" : "Kokoro"} isn't installed on this host. Run host/install.sh there to add it.`);
     return url;
   }
 

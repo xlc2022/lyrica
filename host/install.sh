@@ -418,7 +418,10 @@ load_engines
 choose_engines "$ENGINES_GIVEN" "$ENGINES" /etc/lyrica-host-engines "$HAD_ENV"
 [[ $YES == 1 || $ENGINES_GIVEN == 1 || -f /etc/lyrica-host-engines ]] || ask_engines
 activate_engines
-say "Engines: llama.cpp$(for id in "${ACTIVE[@]}"; do printf ', %s' "${ENGINE_NAME[$id]}"; done)"
+names=; [[ $VENDOR == none ]] || names=", llama.cpp"
+for id in "${ACTIVE[@]}"; do names+=", ${ENGINE_NAME[$id]}"; done
+[[ -n $names ]] || names=", none"
+say "Engines: ${names#, }"
 
 if [[ -n $TS_HOSTNAME && -z $TS_AUTHKEY && $YES == 0 && ! -f .tailscale-joined ]]; then
   read -r -s -p "Tailscale auth key for $TS_HOSTNAME (from the admin console; used once): " TS_AUTHKEY

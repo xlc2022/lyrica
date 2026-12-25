@@ -130,7 +130,7 @@ ask_engines() {
       printf "$line" "$n" "$mark" "${ENGINE_NAME[$id]}" "${ENGINE_RUNS[$id]}" "$(gb "${size%/*}")" "$(gb "${size#*/}")" "$reason"
     done
     say ""
-    say "Selected: $(printf '%s\n' "${total[@]}" | awk -F/ -v new=$((1 - HAD_ENV)) '{ d += $1; k += $2; if ($2 == "?") more = " or more" } END { if (new) printf "%.1f GB to download, ", d; printf "%d GB on disk%s", k, more }')${free:+, $free GB free}"
+    say "Selected: $(printf '%s\n' "${total[@]}" | awk -F/ -v new=$((1 - HAD_ENV)) '{ d += $1; k += $2; if ($2 == "?") more = " or more" } END { if (new) printf "%.1f GiB to download, ", d; printf "%d GiB on disk%s", k, more }')${free:+, $free GiB free}"
     read -r -p "Number to change, Enter to install: " answer || answer=
     [[ -n $answer ]] || return 0
     if [[ ! $answer =~ ^[1-9][0-9]?$ ]] || (( answer > ${#choices[@]} )); then say "Type a number from 1 to ${#choices[@]}, or Enter."; continue; fi
@@ -143,7 +143,7 @@ ask_engines() {
     fi
   done
 }
-gb() { if [[ $1 == \? ]]; then echo "?"; else echo "$1 GB"; fi; }
+gb() { if [[ $1 == \? ]]; then echo "?"; else echo "$1 GiB"; fi; }
 
 # What of the choice runs here. A name this release doesn't know (chosen on a
 # newer one, before going back) is kept in the choice too.

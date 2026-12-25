@@ -279,7 +279,7 @@ Used by Lyrica Local.
   `whispercpp`, `kokoro`, `qwen-tts`, `koharu` and `maya`. A model whose
   engine isn't there stays listed, except Koharu's, Maya's and
   whisper.cpp's, and a request to it gets `503 model_unavailable`,
-  "vLLM isn't installed on this host."; starters for it aren't listed.
+  "vLLM isn't installed on this host. Run host/install.sh there to add it."; starters for it aren't listed.
   Older hosts don't send it.
 - `pciId`: the GPU's PCI vendor and device ID (`vendor:device`, lower-case
   hex), so a card that names itself as another model still shows what it
