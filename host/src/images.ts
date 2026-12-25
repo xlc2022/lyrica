@@ -178,6 +178,8 @@ async function sendClip(res: ServerResponse, form: boolean, video: Buffer, poste
 export class Images {
   readonly book: RecipeBook;
   parts: Part[] = [];
+  /** Files being deleted with their recipe: a scan that still saw them proposes nothing from them. */
+  private readonly removing = new Set<string>();
   private readonly runtime: Runtime;
   /** A ComfyUI per image GPU. */
   private readonly comfy: ComfyGpus;
@@ -235,7 +237,7 @@ export class Images {
     const names = this.linkSeedvr2(parts);
     const before = this.book.all().length;
     try {
-      const proposals = this.book.propose(parts);
+      const proposals = this.book.propose(parts.filter((p) => !this.removing.has(p.file)));
       this.parts = parts;
       this.seedvr2Names = names;
       return { parts: parts.length, proposals };
@@ -954,18 +956,23 @@ export class Images {
       this.workflows?.remove(template);
     }
     const deleted: string[] = [];
-    for (const file of candidates) {
-      if (this.runtime.models.some((m) => m.id === file)) {
-        kept.push({ file, reason: "Also a chat model." });
-        continue;
+    for (const file of candidates) this.removing.add(file);
+    try {
+      for (const file of candidates) {
+        if (this.runtime.models.some((m) => m.id === file)) {
+          kept.push({ file, reason: "Also a chat model." });
+          continue;
+        }
+        try {
+          await this.downloads!.remove(file);
+          this.parts = this.parts.filter((p) => p.file !== file);
+          deleted.push(file);
+        } catch (e) {
+          kept.push({ file, reason: e instanceof HostError ? e.message : "File not deleted." });
+        }
       }
-      try {
-        await this.downloads!.remove(file);
-        this.parts = this.parts.filter((p) => p.file !== file);
-        deleted.push(file);
-      } catch (e) {
-        kept.push({ file, reason: e instanceof HostError ? e.message : "File not deleted." });
-      }
+    } finally {
+      for (const file of candidates) this.removing.delete(file);
     }
     if (deleted.length) await this.downloads!.afterRemoval();
     return { deleted, kept };

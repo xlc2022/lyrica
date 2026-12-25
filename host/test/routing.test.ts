@@ -1,12 +1,12 @@
 import { once } from "node:events";
 import https from "node:https";
-import { mkdirSync, mkdtempSync, readFileSync, readdirSync, statSync, truncateSync, unlinkSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, readdirSync, statSync, symlinkSync, truncateSync, unlinkSync, writeFileSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { LlamaCpp, Vllm } from "../src/backends.ts";
 import { ggufBytes } from "../src/gguf.ts";
 import { familyParsers, scanTextModels, templateCapabilities } from "../src/library.ts";
@@ -377,6 +377,55 @@ describe("routing /v1 to the model servers", () => {
     await closing;
     await runtime.close();
     await Promise.all(pending);
+  });
+
+  it("leaves out a model folder with a dead link to its weights, names it in the log and lists the rest", async () => {
+    const models = modelsFolder();
+    mkdirSync(join(models, "broken"));
+    writeFileSync(join(models, "broken/config.json"), JSON.stringify({ architectures: ["LlamaForCausalLM"] }));
+    symlinkSync("/nowhere", join(models, "broken/model.safetensors"));
+    const s = await stack(undefined, models);
+    expect(s.host.runtime!.models.length).toBeGreaterThan(0);
+    expect(s.lines).toContain(JSON.stringify({ event: "model skipped", path: "broken", error: "ENOENT" }));
+  });
+
+  it("keeps waiting for a slow scan while it reaches files, and stops one that has stalled", async () => {
+    const s = await stack();
+    const runtime = s.host.runtime!;
+    const result = holdResult(runtime);
+    const pending = expect(runtime.scan()).rejects.toMatchObject({ code: "unavailable" });
+    await result;
+    const { timer } = runtime["scanner"]["active"]!;
+    const refresh = vi.spyOn(timer, "refresh");
+    const worker = runtime["scanner"]["worker"]!;
+    // The worker's listener, held back above, gets its progress message.
+    runtime["scanner"]["received"](worker, "progress");
+    expect(refresh).toHaveBeenCalledOnce();
+    (timer as unknown as { _onTimeout(): void })._onTimeout();
+    await pending;
+    expect(s.lines).toContain(JSON.stringify({ event: "scan failed", reason: "timeout" }));
+  });
+
+  it("puts the old projector back after a failed reload, even when a scan replaced the model meanwhile", async () => {
+    const s = await stack();
+    const runtime = s.host.runtime!;
+    const pinned = await paired(s);
+    const id = "lyrica/huggingface/Qwen/Qwen3-8B-GGUF/Qwen3-8B-Q4_K_M.gguf";
+    const api = (path: string, body: object, method = "POST") => call({ port: s.tls, path, method, identity: s.me, pinned, body });
+    writeFileSync(join(s.models, "shared/finetune-mmproj-F16.gguf"), ggufBytes({ "general.architecture": "clip" }));
+    await runtime.scan();
+    await api("/host/v1/models/load", { model: id });
+    await api("/host/v1/models/settings", { model: id, settings: { placement: { mode: "auto" }, mmproj: "shared/finetune-mmproj-F16.gguf" } }, "PUT");
+    const reload = runtime.scheduler.reload.bind(runtime.scheduler);
+    vi.spyOn(runtime.scheduler, "reload").mockImplementation(async (model) => {
+      const load = vi.spyOn(runtime.scheduler["o"].backends.llamacpp!, "load").mockImplementationOnce(async () => {
+        await runtime.scan();
+        throw new Error("bad projector");
+      });
+      await reload(model).finally(() => load.mockRestore());
+    });
+    expect((await api("/host/v1/models/reload", { model: id })).status).not.toBe(200);
+    expect(runtime.models.find((m) => m.id === id)).toMatchObject({ mmproj: null, capabilities: { vision: false } });
   });
 
   it("forgets a client's chats by erasing the slots of each model that served them, which stays loaded", async () => {

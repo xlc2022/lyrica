@@ -8,6 +8,7 @@ import { basename, dirname, join, relative } from "node:path";
 import { mayaParts, type MayaParts } from "./maya.ts";
 import { starterByModel, starterDraftName } from "./text-starters.ts";
 import { DRAFT_FILE, DRAFT_FOLDER, isCompanion, readGguf, readGgufModel, type GgufValue } from "./gguf.ts";
+import { errorKind } from "./log.ts";
 import { isKoharuFolder, koharuModel } from "./koharu.ts";
 
 export interface Identity {
@@ -221,11 +222,12 @@ function companions(root: string, path: string, tokens: (file: string) => number
 }
 
 /** Every vision projector under the models folder, relative with `/`, with its size: what a model's projector may be picked from. */
-export function projectorFiles(root: string): { path: string; size: number }[] {
+export function projectorFiles(root: string, seen?: () => void): { path: string; size: number }[] {
   const found: { path: string; size: number }[] = [];
   const walk = (dir: string, depth: number) => {
     if (depth > 12) return;
     for (const e of readdirSafe(dir).filter((x) => !x.startsWith(".")).sort()) {
+      seen?.();
       const path = join(dir, e);
       let st;
       try { st = statSync(path); } catch { continue; }
@@ -825,17 +827,32 @@ function qwenTtsModel(root: string, dir: string, entries: string[]): TextModel |
   };
 }
 
+/** What a scan reports as it goes: each entry it reaches, and each model folder it had to leave out. */
+export interface ScanReport {
+  seen(): void;
+  skipped(path: string, error: string): void;
+}
+
 /**
  * Every text and speech model under `root`. Unreadable files are skipped.
  * `adapters`, when given, gets the LoRA adapters found on the way.
  */
-export function scanTextModels(root: string, adapters?: Adapter[], resolve = (id: string) => join(root, id), sharedDrafts?: DraftFolder[]): TextModel[] {
+export function scanTextModels(root: string, adapters?: Adapter[], resolve = (id: string) => join(root, id), sharedDrafts?: DraftFolder[], report?: ScanReport): TextModel[] {
   const found: TextModel[] = [];
   const drafts = sharedDrafts ?? [];
   const blocks = new Map<string, number | undefined>();
   const tokens = (file: string) => {
     if (!blocks.has(file)) blocks.set(file, ggufDraftTokens(file));
     return blocks.get(file);
+  };
+  // A folder whose files can't be read (a dead link to its weights) is left out; the other models stay.
+  const folderModel = (dir: string, read: () => TextModel | null): TextModel | null => {
+    try {
+      return read();
+    } catch (e) {
+      report?.skipped(relative(root, dir).split("\\").join("/"), errorKind(e));
+      return null;
+    }
   };
   const walk = (dir: string, depth: number) => {
     if (depth > 12) return;
@@ -848,7 +865,7 @@ export function scanTextModels(root: string, adapters?: Adapter[], resolve = (id
     // Headless Koharu's model folders are parts of one model, listed once below, not models of their own.
     if (isKoharuFolder(relative(root, dir).split("\\").join("/"))) return;
     if (entries.includes("voices") && (entries.includes("onnx") || entries.some((e) => e.endsWith(".onnx")))) {
-      const model = speechModel(root, dir, entries);
+      const model = folderModel(dir, () => speechModel(root, dir, entries));
       if (model) {
         found.push(model);
         return;
@@ -856,11 +873,12 @@ export function scanTextModels(root: string, adapters?: Adapter[], resolve = (id
     }
     if (entries.includes("config.json") && !entries.includes("model_index.json") && entries.some((e) => e.endsWith(".safetensors"))) {
       // A Qwen3-TTS folder is a voice model or nothing (one still downloading), never a vLLM model.
-      const model = readJson(join(dir, "config.json"))?.model_type === "qwen3_tts" ? qwenTtsModel(root, dir, entries) : vllmModel(root, dir, entries, drafts);
+      const model = folderModel(dir, () => (readJson(join(dir, "config.json"))?.model_type === "qwen3_tts" ? qwenTtsModel(root, dir, entries) : vllmModel(root, dir, entries, drafts)));
       if (model) found.push(model);
       return;
     }
     for (const e of entries.sort()) {
+      report?.seen();
       const path = join(dir, e);
       let st;
       try {
