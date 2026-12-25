@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, unlinkSync, writeFileSync } from "node:fs";
 import http from "node:http";
 import net, { type AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
@@ -2121,6 +2121,37 @@ describe("the image API", () => {
     const second = await s.api(`/host/v1/recipes/${copy.body.id}`, { method: "DELETE" });
     // This test host runs no download service to delete through, so each part stays, and says so.
     expect(second.body.kept.map((k: { reason: string }) => k.reason)).toEqual(Array(3).fill("File not deleted."));
+  });
+
+  it("doesn't propose a deleted recipe again from a scan that still saw its files", async () => {
+    const s = await stack();
+    const runtime = s.host.runtime!;
+    const { body } = await s.api("/host/v1/recipes");
+    const z = body.recipes.find((r: Recipe) => r.arch === "z-image");
+    // The download side, with a scan finishing after the recipe is gone and before its first file is.
+    let scanned = false;
+    s.host.images!["downloads" as never] = {
+      async remove(file: string) {
+        if (!scanned) await runtime.scan();
+        scanned = true;
+        unlinkSync(join(s.models, file));
+        runtime.changed(file);
+      },
+      afterRemoval: () => runtime.scan(),
+    } as never;
+    expect((await s.api(`/host/v1/recipes/${z.id}`, { method: "DELETE" })).body.deleted).toHaveLength(3);
+    expect(s.host.images!.book.all().filter((r) => r.arch === "z-image")).toEqual([]);
+  });
+
+  it("lists new chat models when the image recipes can't be saved, and says so", async () => {
+    const s = await stack();
+    mkdirSync(join(s.dataDir, "recipes.json.tmp"));
+    writeFileSync(join(s.models, "new.gguf"), ggufBytes({ "tokenizer.ggml.model": "gpt2" }));
+    writeFileSync(join(s.models, "new.safetensors"), Z_DIFFUSION);
+    const scan = await s.api("/host/v1/scan", { body: {} });
+    expect(scan.status).toBe(503);
+    expect(scan.body.error.message).toBe("The text models are up to date, but the image models couldn't be updated (EISDIR).");
+    expect(s.host.runtime!.models.map((m) => m.id)).toContain("new.gguf");
   });
 
   it("keeps a part that is also a chat model when its recipe is deleted", async () => {

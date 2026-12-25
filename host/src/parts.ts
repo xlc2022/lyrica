@@ -261,7 +261,7 @@ function readPart(root: string, path: string): Part | null {
 const cache = new Map<string, { key: string; part: Part | null }>();
 
 /** Every image part under `root`, skipping text-model folders (vLLM's) and hidden files. */
-export function scanParts(root: string): Part[] {
+export function scanParts(root: string, seen?: () => void): Part[] {
   const parts: Part[] = [];
   const walk = (dir: string, depth: number) => {
     if (depth > 12) return;
@@ -273,6 +273,7 @@ export function scanParts(root: string): Part[] {
     }
     if (entries.includes("config.json") && !entries.includes("model_index.json") && entries.some((e) => e.endsWith(".safetensors"))) return;
     for (const e of entries.sort()) {
+      seen?.();
       const path = join(dir, e);
       let st;
       try {

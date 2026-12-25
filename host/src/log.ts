@@ -7,3 +7,6 @@ export type Logger = (event: string, fields?: LogFields) => void;
 export const stdoutLog: Logger = (event, fields = {}) => {
   process.stdout.write(JSON.stringify({ time: new Date().toISOString(), event, ...fields }) + "\n");
 };
+
+/** An error's code or type: never its message, which can hold more than a path. */
+export const errorKind = (e: unknown): string => (e as NodeJS.ErrnoException | null)?.code ?? (e instanceof Error ? e.name : "error");

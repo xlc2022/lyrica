@@ -839,10 +839,17 @@ nanosecond modification and change times identify an unchanged file. The
 cache lives in memory and starts empty when the worker starts.
 
 The host applies current serving settings, proposes image recipes and
-publishes the catalogue together. Requests arriving during a scan share
-the next pass. A download, deletion or mount change can invalidate a
-pending result. The host discards it and waits for a fresh pass before
-answering. A failed worker is replaced on the next scan after a short delay.
+publishes the catalogue together. If the recipes cannot be saved, for
+example on a full disk, the text models are still published and the scan
+reports the error. A safetensors or speech model folder that cannot be
+read, such as one with a dead link to its weights, is left out. The log
+names it (`model skipped`).
+
+Requests arriving during a scan share the next pass. A download, deletion
+or mount change can invalidate a pending result. The host discards it and
+waits for a fresh pass before answering. A scan takes as long as the disk
+needs, but one that reaches no new file for two minutes is stopped. A
+failed worker is replaced on the next scan after a short delay.
 
 ### Deleting a model
 

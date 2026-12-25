@@ -8,7 +8,7 @@ import { Scrubber } from "./api-access.ts";
 import type { Adapter, Sampling, TextModel } from "./library.ts";
 import { Scanner } from "./scanner.ts";
 import type { Catalogue } from "./scan-worker.ts";
-import type { Logger } from "./log.ts";
+import { errorKind, type Logger } from "./log.ts";
 import { SERVER_NAMES, SERVERS, concurrentOf, contextOf, maxContextOf, serverOf, tableBytes, hasMayaMtp, hasVision, usesVision, validate, type Server } from "./placement.ts";
 import { PRIORITIES, type Priority, type Scheduler } from "./scheduler.ts";
 import { Jobs } from "./jobs.ts";
@@ -226,20 +226,31 @@ export class Runtime {
       this.pickProjector(m, mmproj, data.projectors, auto);
       this.pickLoras(m, loras, data.adapters);
     }
-    const images = this.afterScan?.(data.parts) ?? { parts: 0, proposals: 0 };
     this.models = models;
     this.matched = matched;
     this.adapters = data.adapters;
     this.projectors = data.projectors;
     this.duplicates = data.duplicates;
     this.scanned = true;
+    for (const s of data.skipped) this.log("model skipped", s);
+    let images = { parts: 0, proposals: 0 };
+    try {
+      images = this.afterScan?.(data.parts) ?? images;
+    } catch (e) {
+      // The chat models are in either way; whoever asked hears that the image side isn't.
+      this.log("image scan failed", { error: errorKind(e) });
+      throw new HostError(503, "unavailable", `The text models are up to date, but the image models couldn't be updated (${errorKind(e)}).`);
+    }
     this.log("scanned", { models: models.length, ...images });
     return { models: models.length, ...images };
   }
 
   async start(listen?: () => Promise<unknown>): Promise<void> {
     // A download that finished while offline can already have triggered the first scan.
-    if (!this.scanned) await this.scan();
+    if (!this.scanned) await this.scan().catch((e) => {
+      // An image problem must not keep the host, and its text models, from starting.
+      if (!this.scanned) throw e;
+    });
     // The dashboard must be available while pinned models are loading.
     await listen?.();
     await this.scheduler.start(this.models);
@@ -450,7 +461,8 @@ export class Runtime {
         onlyFields(body, ["model"]);
         const model = this.find(body.model);
         // A reload that fails puts the settings it had back.
-        await s.reload(model).finally(() => this.pick(model));
+        // A scan may have replaced the model's entry while it loaded.
+        await s.reload(model).finally(() => this.pick(this.models.find((m) => m.id === model.id) ?? model));
       } else if (action === "pin") {
         onlyFields(body, ["model", "pinned"]);
         if (typeof body.pinned !== "boolean") throw invalid("pinned is needed.");

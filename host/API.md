@@ -513,7 +513,10 @@ Used by Lyrica Local (`GET /host/v1/models`).
   parts). Waits for publication and returns
   `{ "models": 12, "parts": 30, "proposals": 2 }`. Concurrent requests can
   share a pass. During a scan, reads use the previous catalogue excluding
-  known deletions. An interrupted or timed out scan returns `503 unavailable`.
+  known deletions. A scan takes as long as the disk needs; one that
+  reaches no new file for two minutes, or whose worker stops, returns
+  `503 unavailable`. So does one whose image recipes could not be saved: its
+  text models are in the list, and the message says so.
   The host also scans at startup and after downloads and deletions.
 - Each of the four calls below answers with the model's entry.
 - `POST /host/v1/models/load` `{ "model": "<id>" }`: loads it where its
