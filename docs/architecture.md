@@ -326,7 +326,7 @@ it.
 - `host/src/scheduler.ts`, `placement.ts`, `gpus.ts`: who gets each GPU.
 - `host/src/images.ts`, `recipes.ts`, `comfy.ts`, `sdcpp.ts`: image and
   video models. `host/workflows/`: the templates.
-- `host/starters/`: every starter, one JSON file each (image, text, Maya
+- `host/starters/`: every starter, one JSON file each (image, text,
   companions, Headless Koharu), with a schema per folder and `check.ts`,
   which CI runs against the hubs. `host/src/starters.ts` reads and checks
   them.

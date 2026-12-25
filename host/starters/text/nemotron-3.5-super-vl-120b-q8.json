@@ -1,0 +1,35 @@
+{
+  "$schema": "../text.schema.json",
+  "name": "Nemotron 3.5 Super VL 120B-A12B Q8",
+  "variantOf": "Nemotron 3.5 Super VL 120B-A12B",
+  "variant": "Q8",
+  "kind": "chat",
+  "server": "llamacpp",
+  "needsGiB": 130,
+  "sampling": {
+    "temperature": 1,
+    "topP": 0.95,
+    "topK": 0,
+    "minP": 0
+  },
+  "notes": "Nemotron 3.5 Super VL 120B-A12B (NVIDIA, OpenMDW 1.1): a mixture of experts that reads images, with a 1M context. It drafts with its own MTP layers, a separate file. Needs: 125.2 GiB of files, a cache and working memory: two 96 GB GPUs. Sampling: NVIDIA's card, https://huggingface.co/nvidia/NVIDIA-Nemotron-3.5-Super-VL-120B-A12B-NVFP4 (temperature 1.0, top-p 0.95 for text), and Unsloth's guide for top-k and min-p, which are off.",
+  "repo": "ggml-org/NVIDIA-Nemotron-3.5-Super-VL-120B-A12B-GGUF",
+  "revision": "03fd362d2386de0887ed9755f9ea61c8e2b41e81",
+  "files": [
+    {
+      "path": "NVIDIA-Nemotron-3.5-Super-VL-120B-A12B-Q8_0.gguf",
+      "sha256": "ee5385b85193a4d961d661a6308e507095e1a9e2f2d1db79360c6c5df8428949",
+      "size": 128472993760
+    },
+    {
+      "path": "mmproj-NVIDIA-Nemotron-3.5-Super-VL-120B-A12B-BF16.gguf",
+      "sha256": "1ce431097d6579f17097ec92282ef8007838ec24dfda60c27a5bd34bb5642c43",
+      "size": 1733696768
+    },
+    {
+      "path": "mtp-NVIDIA-Nemotron-3.5-Super-VL-120B-A12B-Q8_0.gguf",
+      "sha256": "df17d5baec71192d8fedb0c97b0d08b8bbaee236985c8418f81b792515a2adf0",
+      "size": 4276991744
+    }
+  ]
+}

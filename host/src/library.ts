@@ -195,7 +195,7 @@ function companions(root: string, path: string, tokens: (file: string) => number
   // A manual import can keep the publisher's file names without Lyrica's repository path.
   const importedDraft = starterDraftName(basename(path));
   let mmproj = projector && existsSync(resolve(projector)) ? projector : null;
-  let mtp = draft && tokens(resolve(draft)) !== undefined ? draft : null;
+  let mtp = draft && (/^mtp[-_.]/i.test(basename(draft)) ? existsSync(resolve(draft)) : tokens(resolve(draft)) !== undefined) ? draft : null;
   for (let dir = dirname(path), up = 0; up <= 2 && !relative(root, dir).startsWith(".."); dir = dirname(dir), up++) {
     if ((projector || mmproj) && (draft || mtp)) break;
     const here = ggufs(dir);
@@ -357,6 +357,7 @@ function ggufModel(root: string, path: string, siblings: string[], tokens: (file
   }
   if (meta["tokenizer.ggml.model"] === undefined) return null; // an image model's GGUF
   const arch = str(meta["general.architecture"]) ?? "";
+  if (arch === "dflash") return null; // a draft, whatever its name (isCompanion knows only `dflash-…`)
   const count = Number(meta["general.base_model.count"] ?? 0);
   const baseModels = Array.from({ length: count }, (_, i) => ({
     name: str(meta[`general.base_model.${i}.name`]),

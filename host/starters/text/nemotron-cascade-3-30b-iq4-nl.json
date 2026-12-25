@@ -1,0 +1,28 @@
+{
+  "$schema": "../text.schema.json",
+  "name": "Nemotron Cascade 3 30B-A3B IQ4_NL",
+  "variantOf": "Nemotron Cascade 3 30B-A3B",
+  "variant": "IQ4_NL",
+  "kind": "chat",
+  "server": "llamacpp",
+  "needsGiB": 20,
+  "sampling": {
+    "temperature": 1,
+    "topP": 0.95,
+    "topK": 0,
+    "minP": 0
+  },
+  "notes": "Nemotron Labs Cascade 3 30B-A3B (NVIDIA, OpenMDW 1.1): a mixture of experts for text only, as NVIDIA publishes no vision encoder or MTP layers for it. The widths of its layers are no multiple of 256, so K-quants fall back to larger types; IQ4_NL is the 4-bit quant that fits a 24 GB GPU. It drafts with LeVraiCNL's DFlash-2 drafter (companions/). Needs: 18.1 GiB of files, a small cache and working memory. Sampling: NVIDIA's card, https://huggingface.co/nvidia/Nemotron-Labs-Cascade-3-30B-A3B (temperature 1.0, top-p 0.95, top-k off); it names no min-p, so it is off.",
+  "repo": "Xylolabs/Nemotron-Labs-Cascade-3-30B-A3B-GGUF",
+  "revision": "0f4137ad2012298d8ae01c7c5d09405075ce9660",
+  "files": [
+    {
+      "path": "Nemotron-Labs-Cascade-3-30B-A3B-IQ4_NL_M.gguf",
+      "sha256": "96133b66a565328ea2bd50908ddd13678d2fddfc031bb208970314a884cb9826",
+      "size": 18898099392
+    }
+  ],
+  "companions": [
+    "cascade-3-dflash2"
+  ]
+}

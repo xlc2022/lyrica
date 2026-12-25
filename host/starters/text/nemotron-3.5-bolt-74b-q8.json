@@ -1,0 +1,45 @@
+{
+  "$schema": "../text.schema.json",
+  "name": "Nemotron 3.5 Bolt 74B-A9B Q8",
+  "variantOf": "Nemotron 3.5 Bolt 74B-A9B",
+  "variant": "Q8",
+  "kind": "chat",
+  "server": "llamacpp",
+  "needsGiB": 79,
+  "sampling": {
+    "temperature": 1,
+    "topP": 0.95,
+    "topK": 0,
+    "minP": 0
+  },
+  "notes": "Nemotron 3.5 Bolt 74B-A9B (NVIDIA, OpenMDW 1.1): a mixture of experts that reads images, with a 256K context. It has no MTP layers: it drafts with NVIDIA's LiLiCorr drafter, a DFlash draft of 7 tokens. Unsloth's Q8_0. Needs: 76.0 GiB of files, a cache and working memory: one 96 GB GPU. Sampling: NVIDIA's card, https://huggingface.co/nvidia/NVIDIA-Nemotron-3.5-Bolt-74B-A9B-24GB-GGUF (temperature 1.0, top-p 0.95 for text); it names no top-k or min-p, so they are off.",
+  "repo": "unsloth/NVIDIA-Nemotron-3.5-Bolt-74B-A9B-GGUF",
+  "revision": "34841e360524d421c564cc3ed247aa04a865473b",
+  "files": [
+    {
+      "path": "Q8_0/NVIDIA-Nemotron-3.5-Bolt-74B-A9B-Q8_0-00001-of-00003.gguf",
+      "sha256": "4ec3e6e0accf307a5fda127faf4bbde416d6f7b30e95fd989d159fca3613f29d",
+      "size": 7875840
+    },
+    {
+      "path": "Q8_0/NVIDIA-Nemotron-3.5-Bolt-74B-A9B-Q8_0-00002-of-00003.gguf",
+      "sha256": "94a37b15c6716c249be2328ccd80c17861aba99d5152a283f362cbb10ef92f66",
+      "size": 49471816768
+    },
+    {
+      "path": "Q8_0/NVIDIA-Nemotron-3.5-Bolt-74B-A9B-Q8_0-00003-of-00003.gguf",
+      "sha256": "83964b5aeaa8e865517e9d3fed4f0aa28f1b35e22a4f7a5ede05a3b9de4f6ae3",
+      "size": 29373086432
+    },
+    {
+      "path": "mmproj-BF16.gguf",
+      "sha256": "acad03175d80ce7caea6854795e9ecc978e86d4b4caae0125efba5f970216f4f",
+      "size": 1733692672
+    },
+    {
+      "path": "dflash-NVIDIA-Nemotron-3.5-Bolt-74B-A9B-NVFP4.gguf",
+      "sha256": "080e1ea41c9562a7804dbf30c6fbd4d17e216c6b8ff666f88e6edb1816010194",
+      "size": 998242560
+    }
+  ]
+}

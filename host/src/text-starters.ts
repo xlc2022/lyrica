@@ -5,7 +5,7 @@
 import { basename, join } from "node:path";
 import { HostError } from "./http.ts";
 import type { Engine, StarterSampling, TextModel } from "./library.ts";
-import { isCompanion } from "./gguf.ts";
+import { DRAFT_FILE, isCompanion } from "./gguf.ts";
 import { COMPANIONS } from "./maya.ts";
 import { loadTextStarterFiles, STARTERS_DIR, type TextStarterFile } from "./starters.ts";
 
@@ -51,11 +51,13 @@ function pinnedCompanions(s: TextStarterFile) {
   if (s.engine) return {};
   const prefix = `lyrica/huggingface/${s.repo}/`;
   const projector = s.files.find((f) => f.path.includes("mmproj"));
-  const file = s.files.find((f) => /(^|\/)dflash[-_.]/i.test(f.path));
+  const file = s.files.find((f) => DRAFT_FILE.test(basename(f.path)));
   const assistant = s.companions.find((c) => c.files.some((f) => f.use === "draft"));
   return {
     ...(projector ? { projector: { path: prefix + projector.path, size: projector.size } } : {}),
     ...(file ? { draft: { path: prefix + file.path, size: file.size } }
+      // llama.cpp loads the draft's one file, vLLM its folder.
+      : assistant && s.server === "llamacpp" ? { draft: { path: `lyrica/huggingface/${assistant.repo}/${assistant.files[0]!.path}`, size: assistant.files[0]!.size } }
       : assistant ? { draft: { path: `lyrica/huggingface/${assistant.repo}`, files: assistant.files, size: assistant.files.reduce((n, f) => n + f.size, 0) } } : {}),
   };
 }

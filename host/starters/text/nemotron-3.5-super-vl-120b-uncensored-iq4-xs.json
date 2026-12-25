@@ -1,0 +1,40 @@
+{
+  "$schema": "../text.schema.json",
+  "name": "Nemotron 3.5 Super VL 120B-A12B Uncensored IQ4_XS",
+  "variantOf": "Nemotron 3.5 Super VL 120B-A12B Uncensored",
+  "variant": "IQ4_XS",
+  "kind": "chat",
+  "server": "llamacpp",
+  "needsGiB": 71,
+  "sampling": {
+    "temperature": 1,
+    "topP": 0.95,
+    "topK": 0,
+    "minP": 0
+  },
+  "notes": "Nemotron 3.5 Super VL 120B-A12B (NVIDIA, OpenMDW 1.1): a mixture of experts that reads images, with a 1M context. It drafts with its own MTP layers, a separate file. Heretic by spiritfather: refusals removed in the weights. Its card counts 6 refusals in 100, against 100 for the original, with the vision and MTP parts unchanged. Needs: 67.4 GiB of files, a cache and working memory: one 96 GB GPU. Sampling: NVIDIA's card, https://huggingface.co/nvidia/NVIDIA-Nemotron-3.5-Super-VL-120B-A12B-NVFP4 (temperature 1.0, top-p 0.95 for text), and Unsloth's guide for top-k and min-p, which are off.",
+  "repo": "spiritfather/NVIDIA-Nemotron-3.5-Super-VL-120B-A12B-heretic-ara-i1-GGUF",
+  "revision": "28261d680b80c4c5c2724d5f0a3ebb74e2f41b4f",
+  "files": [
+    {
+      "path": "i1-IQ4_XS/NVIDIA-Nemotron-3.5-Super-VL-120B-A12B-heretic-ara.i1-IQ4_XS-00001-of-00002.gguf",
+      "sha256": "11814bef3ea321bd13df65d90622cd28f5ea7cc3b3667a23a4a805b9507e9258",
+      "size": 44262523104
+    },
+    {
+      "path": "i1-IQ4_XS/NVIDIA-Nemotron-3.5-Super-VL-120B-A12B-heretic-ara.i1-IQ4_XS-00002-of-00002.gguf",
+      "sha256": "dfc0041d0930ee22f8b3deda1452746fa64ac02eac83834bb5004c2499f3c223",
+      "size": 22068056416
+    },
+    {
+      "path": "mmproj-NVIDIA-Nemotron-3.5-Super-VL-120B-A12B-heretic-ara-BF16.gguf",
+      "sha256": "58b57e8e6d2cad5fcea5e0a7a8905fcd6624a6841aa8c6c8edfc1db402c70cf6",
+      "size": 1733696928
+    },
+    {
+      "path": "mtp-NVIDIA-Nemotron-3.5-Super-VL-120B-A12B-heretic-ara-Q8_0.gguf",
+      "sha256": "617e1e09cbcfbfcfee67f78ddd4c37858a85dc0eeab7ea95f2102cbd9fa75865",
+      "size": 4275025760
+    }
+  ]
+}
