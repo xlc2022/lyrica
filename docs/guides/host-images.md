@@ -384,13 +384,14 @@ signs, documents and photos.
 
 **Install.** It is its own container, `koharu`.
 
-- `install.sh` adds it on an NVIDIA host with a card of compute capability
-  7.5 (Turing) or newer.
-- Without such a card (for example, with only a CMP 100-210), the install
-  or the update continues without Koharu.
-- On a supported host, Update… installs it. The update pulls the prebuilt
-  image (`KOHARU_IMAGE` in `.env`). If the image is not available, the
-  update builds it, which takes a long time.
+- Select the Headless Koharu engine in `install.sh` ([Choose the
+  engines](host-installation.md#choose-the-engines)). It needs an NVIDIA
+  card of compute capability 7.5 (Turing) or newer.
+- Without such a card (for example, with only a CMP 100-210), the engine
+  has no number in the list.
+- On a host with the engine, Update… keeps it current. The update pulls
+  the prebuilt image (`KOHARU_IMAGE` in `.env`). If the image is not
+  available, the update builds it, which takes a long time.
 
 **Models.** The models come from the **Headless Koharu** starter (Download
 image model, **Does: Translate**). The starter is approximately 1.8 GB with

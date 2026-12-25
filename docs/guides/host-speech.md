@@ -12,11 +12,12 @@ reads replies aloud. Configure them independently in **Models → Tasks**.
 ## Starter availability
 
 If the list is empty on an older host, [update the host](host-operations.md#upgrade).
-The available starters depend on the model servers installed.
+The available starters depend on the
+[engines](host-installation.md#choose-the-engines) of the host.
 
-- The voice starter shows on all hosts. It runs on the CPU, except on
-  NVIDIA.
-- The dictation starter shows on hosts that run vLLM (not Vulkan). With a
+- The voice starter shows on hosts with Kokoro. It runs on the CPU, except
+  on NVIDIA.
+- The dictation starter shows on hosts with vLLM (not Vulkan). With a
   CMP 100-210, it shows for whisper.cpp.
 - The voice starter includes three voices: `zm_010`, `zf_001` and
   `af_maple`.
@@ -58,7 +59,8 @@ with more than one file shows in the library when all files are there.
   context. The default context of dictation, 16k, is approximately 20
   minutes of audio. Thus a 16 GB card holds only this model.
 
-**A warmer voice: Qwen3-TTS.** This voice is for NVIDIA hosts only.
+**A warmer voice: Qwen3-TTS.** This voice is for NVIDIA hosts with the
+Qwen3-TTS engine only.
 
 - It sounds more natural than Kokoro, and one voice speaks Mandarin and
   English.
