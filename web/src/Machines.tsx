@@ -16,7 +16,7 @@ import { Icon } from "./icons.tsx";
 import { agentName } from "./name.ts";
 import { go, href } from "./route.ts";
 import type { ShellContext } from "./Shell.tsx";
-import { ConfirmDialog, Dialog, DrawerClose, DrawerForm, ErrorText, useAction, useDismiss, useLoad } from "./ui.tsx";
+import { ConfirmDialog, Dialog, DrawerClose, DrawerForm, ErrorText, useAction, useDismiss, useDrawer, useLoad } from "./ui.tsx";
 
 /** The three modes a machine's limit can be, loosest last. */
 const LIMITS: MachineLimit[] = ["ask", "acceptEdits", "auto"];
@@ -212,13 +212,7 @@ function MachineDrawer({ userId, machine, onSaved, onClose }: { userId: string; 
   const [pool, setPool] = useState(machine.pool);
   const [limit, setLimit] = useState(machine.limit);
   const [run, busy, error] = useAction();
-  const ref = useRef<HTMLElement>(null);
-  useEffect(() => {
-    ref.current?.focus();
-    const key = (e: KeyboardEvent) => e.key === "Escape" && onClose();
-    addEventListener("keydown", key);
-    return () => removeEventListener("keydown", key);
-  }, [onClose]);
+  const ref = useDrawer(onClose);
   const change: MachineChange = {
     ...(address.trim() !== rest ? { address: account ? `${account}@${address.trim()}` : address.trim() } : {}),
     ...(machine.kind === "ssh" && (root || null) !== machine.root ? { root: root || null } : {}),

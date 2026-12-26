@@ -16,7 +16,7 @@ import { aboveParent, modeOrder, MODES, parentLine } from "./Modes.tsx";
 import { LANGUAGES, VoiceDrawer } from "./ModelsFrame.tsx";
 import SHARED_UI from "./shared.json";
 import type { ShellContext } from "./Shell.tsx";
-import { DrawerClose, DrawerMenu, ErrorText, Switch, useAction, useDismiss, useInView, useLoad } from "./ui.tsx";
+import { DrawerClose, DrawerMenu, ErrorText, Switch, useAction, useDismiss, useDrawer, useInView, useLoad } from "./ui.tsx";
 
 export const TASK_LABELS: Record<ThreadTask, string> = SHARED_UI.tasks;
 /** The drawer's Models section after Conversation, Thinking and Fallback: its two quiet groups. */
@@ -197,7 +197,6 @@ export function SettingsDrawer({ ctx, base, summary, settings, machines, onSetti
   // The model's own name for a level (GLM-5.3's High and Max, a switch's On), else the level.
   const modelLevel = (l: ThinkingLevel) => levelName(settings.thinkingNames?.[l] ?? l);
   const chosenPreset = settings.preset && usablePresets.some((p) => p.id === settings.preset) ? settings.preset : "";
-  const ref = useRef<HTMLElement>(null);
   // Read aloud's model's voice drawer (Models' own), over this one; Escape closes it first, and focus goes back to its link.
   const speaking = speaker(settings.models["speech.speak"], settings.allowed);
   const [voice, setVoice] = useState<OfferingInfo>();
@@ -205,18 +204,7 @@ export function SettingsDrawer({ ctx, base, summary, settings, machines, onSetti
   // The drawer may change the voice: the Voice select reads it again once it closes.
   const [voiceRead, setVoiceRead] = useState(0);
   const closeVoice = useCallback(() => { setVoice(undefined); setVoiceRead((n) => n + 1); voiceLink.current?.focus(); }, []);
-  const voiceOpen = useRef(false);
-  voiceOpen.current = !!voice;
-  // Focus moves in once, when the drawer opens: the thread re-renders on every streamed event, and
-  // re-focusing then would pull focus out of a dialog opened from the drawer.
-  const closeRef = useRef(onClose);
-  closeRef.current = onClose;
-  useEffect(() => {
-    ref.current?.focus();
-    const key = (e: KeyboardEvent) => e.key === "Escape" && !voiceOpen.current && closeRef.current();
-    addEventListener("keydown", key);
-    return () => removeEventListener("keydown", key);
-  }, []);
+  const ref = useDrawer(() => { if (!voice) onClose(); });
 
   const talk = "chat";
   const taskRow = (task: ThreadTask) => {

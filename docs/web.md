@@ -17,12 +17,22 @@ project tree and home composer live in `Shell.tsx`. Thread composition
 lives in `Composer.tsx`. Both use one message box with the frequently
 used actions inside its lower edge. Shared styles live in `app.css`.
 
-Use `DrawerClose` and `DrawerMenu` from `ui.tsx` in the header. Escape
+Use `useDrawer` from `ui.tsx` for a drawer: the focus moves in once, as it
+opens, and Escape closes it. Use `DrawerClose` and `DrawerMenu` in the header. Escape
 closes the menu first and returns focus to its trigger. Use `DrawerForm`
 for explicit saves. The fields scroll inside the form and the footer stays
 visible with the primary action last. Keep immediate settings in their own
 scrolling body. The [model host](../host/README.md#the-dashboard) serves
 its own markup and styles.
+
+A part loaded on demand (the emoji picker, the workflow graph) stands in an
+`ErrorBoundary` that says it didn't load; one around the whole app says the
+page stopped working. After an update, the page loads again once a login or
+unlock is done (`App.tsx`, by the `build` in `/api/state`).
+
+A form saves only what the person changed. An edited list (rules, checks,
+folders, machines) is read again on Save and gets the edit's additions and
+removals (`src/lists.ts`), so a change made elsewhere meanwhile stays.
 
 ## Pages
 
@@ -481,7 +491,7 @@ or `…/panel/t/<pool>/<project-thread>/threads`. A project's threads list is
   select's empty choice is **Default**, with the project chat's own value
   in brackets. A Model pick seeds Conversation in new project threads
   (including routines' new threads); its tooltip is "Conversation model for new
-  threads. Default keeps the inherited model." Save patches `threadsModel`,
+  threads. Default keeps the inherited model." Save patches what changed of `threadsModel`,
   `threadsThinking`, `threadsLoras`, `threadsFallback`,
   the two watching fields and `threadsStarts`. **Access**: **Folders**, **Machines**,
   **Repositories** and **MCP servers**, the drawer's own controls; Save

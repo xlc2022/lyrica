@@ -1,5 +1,6 @@
 // A list of command rules, as Project settings → Code and Settings → Permissions edit it (docs/ux.md).
 import type { CommandRule } from "./api.ts";
+import { applyEdit, type ListEdit } from "./lists.ts";
 import { Icon } from "./icons.tsx";
 import { ErrorText } from "./ui.tsx";
 
@@ -12,6 +13,10 @@ export function commandRuleError(rules: CommandRule[]): string {
     || new Set(filled.map(r => normal(r.prefix))).size < filled.length
     ? "A command prefix has 1 to 8 words, each at most 64 characters, with no control characters. Each prefix can have one rule." : "";
 }
+
+/** The rules stored now with the edits made here; rows left empty go. */
+export const applyRules = (now: CommandRule[], edit: ListEdit<CommandRule>): CommandRule[] =>
+  applyEdit(now, { from: edit.from, to: edit.to.filter((r) => r.prefix.trim()) }, (r) => normal(r.prefix));
 
 /** A row per rule (prefix, Allow | Ask | Forbid, ✕), the empty state, the error and Add rule; the form around it saves. */
 export function CommandRuleRows({ rules, onChange }: { rules: CommandRule[]; onChange: (rules: CommandRule[]) => void }) {

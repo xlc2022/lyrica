@@ -11,7 +11,7 @@ import { clipLength, sharedTitle, threadTree, Thumb, useFileLinks, VideoThumb, W
 import { Viewer } from "./Viewer.tsx";
 import { AutoNameDrawer, IMAGE_NAME, VIDEO_NAME, SortSelect, sortMedia, useMediaSort } from "./MediaTools.tsx";
 import type { ShellContext } from "./Shell.tsx";
-import { ConfirmDialog, DrawerClose, DrawerForm, ErrorText, InlineRename, shortTime, useAction } from "./ui.tsx";
+import { ConfirmDialog, DrawerClose, DrawerForm, ErrorText, InlineRename, shortTime, useAction, useDrawer } from "./ui.tsx";
 import SHARED_UI from "./shared.json";
 
 type Tab = "files" | "images" | "videos";
@@ -230,13 +230,7 @@ function MoveDrawer({ base, entry, onClose, onMoved }: { base: string; entry: Fi
   const [folders, setFolders] = useState<string[]>();
   const [to, setTo] = useState("");
   const [run, busy, error] = useAction();
-  const ref = useRef<HTMLElement>(null);
-  useEffect(() => {
-    ref.current?.focus();
-    const key = (e: KeyboardEvent) => e.key === "Escape" && onClose();
-    addEventListener("keydown", key);
-    return () => removeEventListener("keydown", key);
-  }, [onClose]);
+  const ref = useDrawer(onClose);
   // Folder by folder from the top, as the panel lists them, until the cap.
   useEffect(() => {
     let live = true;

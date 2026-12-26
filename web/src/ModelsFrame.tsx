@@ -1,14 +1,14 @@
 // The Models area's frame and what its tabs share (src/Models.tsx, src/TextModels.tsx, src/ImageModels.tsx,
 // src/Downloads.tsx): the page with its tabs at the left, the area's context, the words for tasks, presets and uses,
 // and a speaking model's Settings drawer.
-import { useEffect, useRef, useState } from "react";
+import { useState } from "react";
 import { modelName } from "./ModelLabel.tsx";
 import SHARED_UI from "./shared.json";
 import { get, put, u, type CallInfo, type HostStatus, type ModelsPage, type ModelUse, type OfferingInfo, type OfferingSettings, type Task } from "./api.ts";
 import { href, type ModelsTab } from "./route.ts";
 import { PageHead, type ShellContext } from "./Shell.tsx";
 import { findThread } from "./Thread.tsx";
-import { Dialog, DrawerClose, ErrorText, useAction, useLoad } from "./ui.tsx";
+import { Dialog, DrawerClose, ErrorText, useAction, useDrawer, useLoad } from "./ui.tsx";
 
 export interface ModelsState {
   page?: ModelsPage;
@@ -142,13 +142,7 @@ export function VoiceDrawer({ userId, model, onClose }: { userId: string; model:
   const settings = useLoad(() => get<OfferingSettings>(path), [path]);
   const [run, busy, error] = useAction();
   const [speed, setSpeed] = useState<string>();
-  const ref = useRef<HTMLElement>(null);
-  useEffect(() => {
-    ref.current?.focus();
-    const key = (e: KeyboardEvent) => e.key === "Escape" && onClose();
-    addEventListener("keydown", key);
-    return () => removeEventListener("keydown", key);
-  }, [onClose]);
+  const ref = useDrawer(onClose);
   const voices = model.speak?.voices ?? [];
   const languages = [...new Set(voices.map((v) => v.language))];
   const s = settings.data;

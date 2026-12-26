@@ -10,7 +10,7 @@ import { Frame, type MCtx } from "./ModelsFrame.tsx";
 import { loaderWords, type HostPart, type HostRecipe } from "./images.ts";
 import { agentName } from "./name.ts";
 import { go, href } from "./route.ts";
-import { clock, dateText, dayNumber, Dialog, ErrorText, useAction, useLoad } from "./ui.tsx";
+import { clock, dateText, dayNumber, Dialog, ErrorBoundary, ErrorText, useAction, useLoad } from "./ui.tsx";
 
 export type WorkflowDoes = "create" | "edit" | "video" | "animate";
 const DOES: [WorkflowDoes, string][] = [["create", "Create"], ["edit", "Edit"], ["video", "Video"], ["animate", "Animate"]];
@@ -493,12 +493,14 @@ export function EditWorkflow({ ctx, hostId, recipeId }: { ctx: MCtx; hostId?: st
             <NodeForm graph={graph} blanks={blanks} nodes={info?.nodes ?? null} onChange={setGraph} />
           </>}
           {view === "graph" && (
-            <Suspense fallback={<div className="wf-graph" />}>
-              <ErrorText error={types.error} />
-              <WorkflowGraph graph={graph} blanks={blanks} types={types.data?.nodes ?? null} editable={!narrow()} guessed={!layout && !guess}
-                layout={layout && Object.keys(graph).every((id) => layout[id]) ? layout : { ...autoLayoutOf(graph), ...guess, ...layout }}
-                onChange={setGraph} onLayout={setLayout} onGuess={setGuess} />
-            </Suspense>
+            <ErrorBoundary fallback={<ErrorText error="The graph didn't load. Reload the page." />}>
+              <Suspense fallback={<div className="wf-graph" />}>
+                <ErrorText error={types.error} />
+                <WorkflowGraph graph={graph} blanks={blanks} types={types.data?.nodes ?? null} editable={!narrow()} guessed={!layout && !guess}
+                  layout={layout && Object.keys(graph).every((id) => layout[id]) ? layout : { ...autoLayoutOf(graph), ...guess, ...layout }}
+                  onChange={setGraph} onLayout={setLayout} onGuess={setGuess} />
+              </Suspense>
+            </ErrorBoundary>
           )}
           {view === "json" && (
             <textarea className="mono wf-json" aria-label="Workflow JSON" rows={24} spellCheck={false} autoComplete="off" value={json} onChange={(e) => { setJson(e.target.value); setJsonProblem(""); }} />

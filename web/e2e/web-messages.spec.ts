@@ -617,6 +617,38 @@ test("a message that fails after its thread or Home was left keeps its text, and
   }
 });
 
+test("More emoji says when its list doesn't load, as in a page left open across an update, and the conversation stays", async ({ page, baseURL }) => {
+  await enter(page, baseURL!);
+  await newThread(page, "General");
+  await send(page, "hello emoji");
+  await expect(page.getByText("You said: hello emoji")).toBeVisible();
+  await page.route("**/assets/EmojiPicker*", (route) => route.fulfill({ status: 404 }));
+  const reply = page.locator(".turn").last();
+  await reply.hover();
+  await reply.getByRole("button", { name: "React", exact: true }).click();
+  await page.getByRole("button", { name: "More emoji" }).click();
+  await expect(page.getByRole("alert").filter({ hasText: "The emoji list didn't load. Reload the page." })).toBeVisible();
+  await expect(page.getByText("You said: hello emoji")).toBeVisible();
+});
+
+test("a login page left open across an update loads the new build once the login is done", async ({ page, baseURL }) => {
+  await enter(page, baseURL!);
+  let updated = false;
+  await page.route("**/api/state", async (route) => {
+    if (updated) return route.fallback();
+    const state = await (await route.fetch()).json() as object;
+    await route.fulfill({ json: { ...state, users: [], build: "0lder00" } });
+  });
+  await page.reload();
+  await page.getByLabel("Login name").fill("ada");
+  await page.getByLabel("Password").fill("pw");
+  await page.evaluate(() => { (window as unknown as { old?: boolean }).old = true; });
+  updated = true;
+  await page.getByRole("button", { name: "Log in" }).click();
+  await page.waitForFunction(() => !(window as unknown as { old?: boolean }).old);
+  await expect(page.getByText("Switch user")).toBeAttached();
+});
+
 test("a reaction from the quick row shows as a chip, the full picker opens, and pressing the chip takes it off", async ({ page, baseURL }) => {
   await enter(page, baseURL!);
   await newThread(page, "General");
