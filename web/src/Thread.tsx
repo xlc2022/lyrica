@@ -1,6 +1,6 @@
 // One thread: header with its badges, the conversation, and the composer.
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { del, get, patch, post, put, threadPath, u, HttpError, type MachineInfo, type Message, type Pins, type Pool, type RemovalPlan, type RoutineInfo, type RewindRequest, type RewindResponse, type SendRequest, type SendResponse, type Subagents, type ThreadSettings, type ThreadSettingsChange, type ThreadSummary, type ThreadTombstone, type ThreadUsage, type WakeupInfo } from "./api.ts";
+import { del, get, patch, post, put, request, threadPath, u, HttpError, type MachineInfo, type Message, type Pins, type Pool, type RemovalPlan, type RoutineInfo, type RewindRequest, type RewindResponse, type SendRequest, type SendResponse, type Subagents, type ThreadSettings, type ThreadSettingsChange, type ThreadSummary, type ThreadTombstone, type ThreadUsage, type WakeupInfo } from "./api.ts";
 import { Icon } from "./icons.tsx";
 import { hasConsequences, jumpTo, PinnedBadge, RemovalConfirm, useUndo, type Rewinder } from "./Rewind.tsx";
 import { JUMP_EVENT, JUMP_KEY, SHOW_EVENT, SHOW_KEY, take, type JumpRequest, type ShowRequest } from "./links.ts";
@@ -271,13 +271,16 @@ export function Thread({ ctx, pool, threadId, threads, drawerAtStart, dropDrawer
   const [edits, setEdits] = useState<ReadonlyMap<number, string>>(new Map());
   const edit = (n: number, text?: string) => setEdits((m) => { const x = new Map(m); if (text === undefined) x.delete(n); else x.set(n, text); return x; });
   // Child threads it deleted leave the sidebar, and a project's Threads. Sends wait for it; false when it was refused.
-  const rewind = (n: number, req: RewindRequest): Promise<boolean> => {
-    const done = queue.current.then(() => post<RewindResponse>(`${base}/messages/${n}/rewind`, req)).then((r) => {
+  const refusal = useRef("");
+  const rewind = (n: number, req: RewindRequest, leaving = false): Promise<boolean> => {
+    const ask = () => request<RewindResponse>("POST", `${base}/messages/${n}/rewind`, req, { keepalive: leaving });
+    // Leaving the page can't wait for what was sent before.
+    const done = (leaving ? ask() : queue.current.then(ask)).then((r) => {
       if (req.action === "edit") edit(n);
       if (r.threads) { refreshThreads(); if (s?.project) overview.reload(); }
       return true;
     }, (e: Error) => {
-      setSendError(e.message);
+      setSendError(refusal.current = e.message);
       // Refused for messages this view hasn't shown: they load now. A running turn's live copy goes only when it ends, which loads them too.
       if (!working.current) t.dispatch({ type: "refresh" });
       return false;
@@ -286,6 +289,7 @@ export function Thread({ ctx, pool, threadId, threads, drawerAtStart, dropDrawer
     return done;
   };
   const working = useRef(false);
+  const branching = useRef(false);
   working.current = t.live.busy;
   const rewinder: Rewinder | undefined = s && !s.subagent ? {
     settings: settings.data,
@@ -306,9 +310,11 @@ export function Thread({ ctx, pool, threadId, threads, drawerAtStart, dropDrawer
       (on ? put(path, {}) : del(path)).catch((e: Error) => setSendError(e.message));
     },
     branch: (n) => {
+      if (branching.current) return;
+      branching.current = true;
       setSendError("");
       post<ThreadSummary>(`${base}/messages/${n}/branch`).then((b) => { refreshThreads(); go({ page: "thread", userId, pool, threadId: b.id }); },
-        (e: Error) => setSendError(e.message));
+        (e: Error) => setSendError(e.message)).finally(() => { branching.current = false; });
     },
     rewind: async (n, action, hide) => {
       setSendError("");
@@ -328,7 +334,7 @@ export function Thread({ ctx, pool, threadId, threads, drawerAtStart, dropDrawer
   } : undefined;
   function removeTurns(n: number, req: RewindRequest, hide: number) {
     const last = t.messages.findLast((m) => m.role === "user")?.n;
-    const go = () => rewind(n, req);
+    const go = (leaving?: boolean) => rewind(n, req, leaving);
     // Removing turns waits for Undo; regenerating or editing the last turn goes at once.
     if (req.action === "delete") later(n === last ? "Turn deleted" : "Messages deleted", hide, go);
     else if (last !== undefined && n < last) later(req.action === "edit" ? "Message edited" : "Regenerating", hide, go);
@@ -362,10 +368,14 @@ export function Thread({ ctx, pool, threadId, threads, drawerAtStart, dropDrawer
     openModel: () => setOpenModel((n) => n + 1),
     ...(context ? { openContext: () => setOpenContext((n) => n + 1) } : {}),
     rename: (title) => patch<ThreadSummary>(base, { title }).then((x) => { summary.set(x); refreshThreads(); }),
-    compact: (notes) => post(`${base}/compact`, { notes }),
+    // A removal still waiting for Undo goes first, or what was deleted would be in the summary.
+    compact: async (notes) => {
+      if ((await settle()) === false) throw new Error(refusal.current);
+      await post(`${base}/compact`, { notes });
+    },
     // In a project, the agent starts the threads.
     ...(!s.project && !inProject?.project ? { newThread: () => void startThread(userId, pool, { created: refreshThreads }).catch((e: Error) => setSendError(e.message)) } : {}),
-  } : undefined, [settings.data, settings.set, s, changeSettings, base, context, summary.set, refreshThreads, inProject, userId, pool]);
+  } : undefined, [settings.data, settings.set, s, changeSettings, base, context, summary.set, refreshThreads, inProject, userId, pool, settle]);
   if (!s && summary.error && gone.data) return <Tombstone userId={userId} pool={pool} data={gone.data} />;
 
   return (

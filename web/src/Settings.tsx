@@ -17,7 +17,7 @@ import { LANGUAGES, VoiceDrawer } from "./ModelsFrame.tsx";
 import SHARED_UI from "./shared.json";
 import type { ShellContext } from "./Shell.tsx";
 import { useRunningCommands } from "./RunningCommands.tsx";
-import { DrawerClose, DrawerMenu, ErrorText, Switch, useAction, useDismiss, useDrawer, useInView, useLoad } from "./ui.tsx";
+import { composing, DrawerClose, DrawerMenu, ErrorText, Switch, useAction, useDismiss, useDrawer, useInView, useLoad } from "./ui.tsx";
 
 export const TASK_LABELS: Record<ThreadTask, string> = SHARED_UI.tasks;
 /** The drawer's Models section after Conversation, Thinking and Fallback: its two quiet groups. */
@@ -101,7 +101,7 @@ function ModelPicker({ base, settings, task, onChange, onEscape }: {
       {settings.localOnly && <p className="muted small">Only local models: this thread is {settings.parent ? "under a local-only thread" : "local-only"}.</p>}
       {count > 0 && (
         <input type="search" aria-label="Search models" placeholder={SHARED_UI.modelSearch.placeholder.replace("{n}", String(count))} autoFocus value={q} onChange={(e) => setQ(e.target.value)}
-          onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); const first = shown[0]?.models[0]; if (first && !busy) choose({ offeringId: first.id }); } }} />
+          onKeyDown={(e) => { if (e.key === "Enter" && !composing(e)) { e.preventDefault(); const first = shown[0]?.models[0]; if (first && !busy) choose({ offeringId: first.id }); } }} />
       )}
       {shown.map(({ ep, models }) => (
         <div key={ep.id} className="picker-group">
@@ -488,7 +488,7 @@ export function Folders({ grants, allowed, onChange }: { grants: Grant[]; allowe
         // Not a form of its own: on the Project settings page it sits inside the page's form.
         <div className="inline">
           <input aria-label="Add a folder" list={listId} placeholder={next} value={draft} onChange={(e) => setDraft(e.target.value)}
-            onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); add(); } }} />
+            onKeyDown={(e) => { if (e.key === "Enter" && !composing(e)) { e.preventDefault(); add(); } }} />
           <datalist id={listId}>{allowed.map((p) => <option key={p} value={p} />)}</datalist>
           <button type="button" disabled={!draft} onClick={add}>Add</button>
         </div>
@@ -535,7 +535,7 @@ export function Machines({ granted, machines, onChange }: { granted: string[]; m
             <div className="picker machine-pick" role="dialog" aria-label="Add machine"
               onKeyDown={(e) => { if (e.key === "Escape") { e.stopPropagation(); close(); plus.current?.focus(); } }}>
               <input type="search" aria-label="Search machines" autoFocus value={query} onChange={(e) => setQuery(e.target.value)}
-                onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); if (found[0]) add(found[0].name); } }} />
+                onKeyDown={(e) => { if (e.key === "Enter" && !composing(e)) { e.preventDefault(); if (found[0]) add(found[0].name); } }} />
               {found.map((m) => (
                 <button key={m.name} type="button" className="picker-item" onClick={() => add(m.name)}>
                   <span className="mono">{m.name}</span> <span className="muted small">{m.address}</span>

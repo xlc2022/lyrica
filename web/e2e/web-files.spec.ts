@@ -871,9 +871,26 @@ test("the file viewer: an image steps to the previous or next image of its list 
   await page.keyboard.press("Escape");
 
   // A Markdown file has no steps.
-  await panel.getByRole("button", { name: "plan.md", exact: true }).click();
-  await expect(page.getByRole("dialog", { name: "plan.md" }).getByRole("button", { name: "Next image" })).toHaveCount(0);
+  if (!phone(page)) await panel.getByRole("button", { name: "Expand" }).click();
+  const files = phone(page) ? panel : page.getByRole("dialog", { name: /: files$/ });
+  await files.getByRole("button", { name: "plan.md", exact: true }).click();
+  const note = page.getByRole("dialog", { name: "plan.md" });
+  await expect(note.getByRole("button", { name: "Next image" })).toHaveCount(0);
+  if (phone(page)) return page.keyboard.press("Escape");
+  // Escape closes the drawer in the thread beside, then the file, then the expanded Files, one at a time; a file
+  // picker's own cancel closes none of them.
+  await note.locator("input[type=file]").first().dispatchEvent("cancel", { bubbles: true });
+  await note.getByRole("button", { name: "Thread settings" }).click();
+  const drawer = page.getByRole("complementary", { name: "Thread settings" });
+  await expect(drawer).toBeVisible();
   await page.keyboard.press("Escape");
+  await expect(drawer).toHaveCount(0);
+  await expect(note).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(note).toHaveCount(0);
+  await expect(files).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(files).toHaveCount(0);
 });
 
 

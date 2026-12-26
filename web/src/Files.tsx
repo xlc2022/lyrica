@@ -725,8 +725,8 @@ function FilesDialog({ label, onClose, children }: { label: string; onClose: () 
     <dialog ref={ref} className="files-dialog" aria-label={label}
       // A click on the scrim (the dialog itself, outside its content) closes it, as every dialog does.
       {...outside}
-      // Escape closes the topmost thing: a menu or drawer inside first, then the dialog.
-      onCancel={(e) => { e.preventDefault(); if (!document.activeElement?.closest("[role='menu'], .ctx-menu, .drawer")) onClose(); }}>
+      // Escape closes the topmost thing: a menu, drawer or open file inside first, then the dialog. A file picker inside it says `cancel` too.
+      onCancel={(e) => { if (e.target !== e.currentTarget) return; e.preventDefault(); if (!document.activeElement?.closest("[role='menu'], .ctx-menu, .drawer")) onClose(); }}>
       {children}
     </dialog>
   );

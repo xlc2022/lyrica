@@ -19,11 +19,16 @@ const STORED = /\[\[u:([A-Za-z0-9-]+)(:[a-z-]+)?\]\]/g;
 const EDITABLE = /\[\[([^\]:[]+)(:[a-z-]+)?\]\]/g;
 
 export function toEditable(text: string, users: UserMap): string {
-  return text.replace(STORED, (token, id: string, form = "") => (users[id] ? `[[${users[id].displayName}${form}]]` : token));
+  return text.replace(STORED, (token, id: string, form = "") => {
+    const named = users[id] && `[[${users[id].displayName}${form}]]`;
+    // Two users with one name, or a name the brackets can't hold: the token stays, or saving would name someone else.
+    return named && fromEditable(named, users) === token ? named : token;
+  });
 }
 
 export function fromEditable(text: string, users: UserMap): string {
-  const byName = new Map(Object.entries(users).map(([id, x]) => [x.displayName, id]));
+  const byName = new Map<string, string | undefined>();
+  for (const [id, x] of Object.entries(users)) byName.set(x.displayName, byName.has(x.displayName) ? undefined : id);
   return text.replace(EDITABLE, (whole, name: string, form = "") => {
     const id = byName.get(name.trim());
     return id ? `[[u:${id}${form}]]` : whole;

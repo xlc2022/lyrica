@@ -11,7 +11,7 @@ import { duration } from "./Machines.tsx";
 import { agentName } from "./name.ts";
 import { href } from "./route.ts";
 import type { ShellContext } from "./Shell.tsx";
-import { ConfirmDialog, DrawerClose, DrawerForm, DrawerMenu, ErrorText, Switch, useAction, useDismiss, useDrawer, useLoad } from "./ui.tsx";
+import { composing, ConfirmDialog, DrawerClose, DrawerForm, DrawerMenu, ErrorText, Switch, useAction, useDismiss, useDrawer, useLoad } from "./ui.tsx";
 
 const POOLS: Record<Pool, string> = { general: "General", private: "Private" };
 const PRIVATE_POOL = "A private server must be on your own network: LAN, this machine or the tailnet.";
@@ -276,7 +276,7 @@ export function McpServers({ userId, pool, granted, onChange }: { userId: string
           <div className="picker repo-pick" role="dialog" aria-label="Add server"
             onKeyDown={(e) => { if (e.key === "Escape") { e.stopPropagation(); close(); plus.current?.focus(); } }}>
             <input type="search" aria-label="Search MCP servers" placeholder="Search" autoFocus value={query} onChange={(e) => setQuery(e.target.value)}
-              onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); if (choices[0]) add(choices[0].name); } }} />
+              onKeyDown={(e) => { if (e.key === "Enter" && !composing(e)) { e.preventDefault(); if (choices[0]) add(choices[0].name); } }} />
             {all.data && !mine.length && <p className="muted small">No {pool} MCP server yet</p>}
             {mine.length > 0 && !choices.length && <p className="muted small">No other server matches.</p>}
             {choices.map((m) => (
