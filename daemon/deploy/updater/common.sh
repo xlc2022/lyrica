@@ -235,6 +235,41 @@ prune_releases() {
   if [ -n "$NIX" ]; then nix-env -p "$PROFILE" --delete-generations +2 >/dev/null 2>&1 || true; fi
 }
 
+# --- Building a release (Debian; install.sh and lyrica-update) ---
+# What a build takes while it runs: the source, npm's modules and its cache (about 2 GB).
+BUILD_BYTES=${LYRICA_BUILD_BYTES:-2500000000}
+# npm's build of a work folder's src, as the build user. --foreground-scripts builds the native addons
+# one at a time: side by side they share one download of Node's headers, and one can read it half written.
+npm_build() { # work folder
+  chown -R "$BUILD_USER:" "$1"
+  runuser -u "$BUILD_USER" -- env -i HOME="$1/home" PATH=/usr/local/bin:/usr/bin:/bin npm_config_cache="$1/home/.npm" \
+    sh -c 'cd "$1" && npm ci --foreground-scripts --no-audit --no-fund --loglevel=error && npm run build --silent && npm prune --omit=dev --no-audit --no-fund --loglevel=error' \
+    sh "$1/src" >"$1/build.log" 2>&1
+}
+# Native addons run only on the Node.js major version they were built for: its ABI number, kept in RELEASE.json as `node`.
+node_abi() { "${LYRICA_NODE:-node}" -p process.versions.modules; }
+built_for() { jq -r '.node // empty' "$1/RELEASE.json" 2>/dev/null || true; } # release folder → its ABI number
+# A built folder becomes the release, in place of one of the same commit built for another Node.js.
+place_release() { # built-folder release-folder
+  local old=$2.old
+  # Moving a folder to another parent needs it writable (its ..) unless run as root.
+  chmod u+w "$1"
+  if [ -e "$2" ]; then
+    drop_folder "$old"
+    chmod u+w "$2"
+    mv -T -- "$2" "$old" || return 1
+  fi
+  mv -T -- "$1" "$2" || { [ ! -e "$old" ] || mv -T -- "$old" "$2"; return 1; }
+  chmod a-w "$2"
+  drop_folder "$old"
+}
+# Removes a folder whose files may be read-only.
+drop_folder() {
+  [ -e "$1" ] || return 0
+  chmod -R u+w -- "$1" 2>/dev/null || true
+  rm -rf -- "${1:?}"
+}
+
 # What a build says of itself (version, schema, minReader): its own code, so never run as root.
 build_info() { # its folder, then the command
   cd "$1"; shift
