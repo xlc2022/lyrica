@@ -299,6 +299,11 @@ describe("lyrica-update", () => {
     w.env.LYRICA_BUILD_BYTES = "1000000000000000";
     expect((await w.run("lyrica-update", "--tag", "update/a")).code).not.toBe(0);
     expect(w.json("state.json")).toMatchObject({ state: "failed", error: "build", output: expect.stringContaining("not enough room") });
+    // Nor one without a Node.js that runs: the release isn't taken for built.
+    delete w.env.LYRICA_BUILD_BYTES;
+    writeFileSync(join(w.fake, "node"), "#!/usr/bin/env bash\nexit 1\n");
+    expect((await w.run("lyrica-update", "--tag", "update/a")).code).not.toBe(0);
+    expect(w.json("state.json")).toMatchObject({ state: "failed", error: "build", output: "node doesn't run" });
   });
 
   it("builds a kept release again for another version of Node.js, and refuses to roll back to one built for the old", async () => {

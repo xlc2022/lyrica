@@ -249,9 +249,11 @@ say "updating to ${COMMIT:0:12} ($TAG)"
 
 # --- Build, as the build user ---
 build_debian() {
-  local rel work=$WORK
+  local rel work=$WORK abi
+  abi=$(node_abi) || { OUTPUT="node doesn't run"; return 1; }
   rel=$(release_dir "$COMMIT")
-  if [ "$(built_for "$rel")" = "$(node_abi)" ]; then say "release ${COMMIT:0:12} is already built"; return 0; fi
+  if [ "$(built_for "$rel")" = "$abi" ]; then say "release ${COMMIT:0:12} is already built"; return 0; fi
+  drop_folder "$work" || return 1
   mkdir -p "$PREFIX/build"
   OUTPUT=$(room_for "$PREFIX/build" "$BUILD_BYTES" 2>&1) || { printf '%s\n' "$OUTPUT" >&2; return 1; }
   mkdir -p "$work/src" "$work/home"
@@ -268,7 +270,7 @@ build_debian() {
   # A process the build left behind can't put a link back in a folder it opened to all.
   chmod -R go-w "$work"
   rm -rf -- "$work/src/RELEASE.json"
-  jq --arg c "$COMMIT" --arg t "$TAG" --arg at "$(now)" --arg v "$(release_version "$TAG" "$COMMIT")" --arg n "$(node_abi)" \
+  jq --arg c "$COMMIT" --arg t "$TAG" --arg at "$(now)" --arg v "$(release_version "$TAG" "$COMMIT")" --arg n "$abi" \
       '{commit: $c, tag: $t, builtAt: $at, version: $v, node: $n, schema, minReader}' <<<"$info" >"$work/src/RELEASE.json" || return 1
   mkdir -p "$PREFIX/releases"
   chmod -R a+rX,a-w "$work/src"
