@@ -14,7 +14,8 @@ import { FoldConfirm, foldLosses, foldLossNames } from "./FoldConfirm.tsx";
 import { ChecklistButton, checklistOf, StepLine } from "./Checklist.tsx";
 import { checksState } from "./Changes.tsx";
 import { Icon } from "./icons.tsx";
-import { CommandRuleRows, commandRuleError } from "./CommandRules.tsx";
+import { applyRules, CommandRuleRows, commandRuleError } from "./CommandRules.tsx";
+import { applyEdit, editList, type ListEdit } from "./lists.ts";
 import { agentName } from "./name.ts";
 import { go, href, parse } from "./route.ts";
 import { Repositories } from "./Git.tsx";
@@ -330,7 +331,7 @@ export function ProjectPage({ ctx, pool, threadId, section }: { ctx: ShellContex
     return () => clearInterval(timer);
   }, [s?.busy, summary.reload]);
   // The shell reloads its list when anything of the user's changes (a draft the agent wrote while the page sat idle): follow it.
-  useEffect(() => summary.reload(), [ctx.threads, summary.reload]);
+  useEffect(() => { summary.reload(); settings.reload(); }, [ctx.threads, summary.reload, settings.reload]);
   const onSummary = (x: ThreadSummary) => { summary.set(x); ctx.refreshThreads(); };
   const paused = !!s?.projectSettings?.paused;
   const props = s?.project && settings.data ? { ctx, base, summary: s, settings: settings.data, onSummary, onSettings: settings.set } : undefined;
@@ -366,6 +367,12 @@ export function ProjectPage({ ctx, pool, threadId, section }: { ctx: ShellContex
 }
 
 interface SectionProps { ctx: ShellContext; base: string; summary: ThreadSummary; settings: ThreadSettings; onSummary: (s: ThreadSummary) => void; onSettings: (s: ThreadSettings) => void }
+
+/** A field that follows `now`, the stored value, until the person changes it. `edited`: it differs from what is stored. `done` after a save. */
+function useField<T>(now: T): { value: T; edited: boolean; set: (v: T) => void; done: () => void } {
+  const [edit, setEdit] = useState<{ v: T }>();
+  return { value: edit ? edit.v : now, edited: !!edit && edit.v !== now, set: (v) => setEdit(v === now ? undefined : { v }), done: () => setEdit(undefined) };
+}
 
 /** A label at the left and its control at the right; stacked when the card is narrow. */
 function Row({ label, hint, htmlFor, children }: { label: string; hint?: string; htmlFor?: string; children: React.ReactNode }) {
@@ -443,31 +450,33 @@ export function ThreadsSection({ base, summary, settings, onSummary }: SectionPr
   const ps = summary.projectSettings;
   // One switch for both: looks at the threads (watchThreads) and waiting on them in a turn (checkInOnThreads).
   const checkingNow = ps?.watchThreads !== false && ps?.checkInOnThreads !== false;
-  const [checkIn, setCheckIn] = useState(checkingNow);
-  const [model, setModel] = useState(refOf(ps?.threadsModel));
-  const [thinking, setThinking] = useState<ThinkingLevel | "">(ps?.threadsThinking ?? "");
-  const [loras, setLoras] = useState(ps?.threadsLoras);
-  // Strengths are for the model they were set on: a new model drops them.
-  const modelChanged = model !== refOf(ps?.threadsModel);
-  const [fallback, setFallback] = useState<"" | "on" | "off">(ps?.threadsFallback === undefined ? "" : ps.threadsFallback ? "on" : "off");
-  const [starts, setStarts] = useState(ps?.threadsStarts === undefined ? "" : String(ps.threadsStarts));
+  const checkIn = useField(checkingNow);
+  const model = useField(refOf(ps?.threadsModel));
+  const thinking = useField<ThinkingLevel | "">(ps?.threadsThinking ?? "");
+  const loras = useField(ps?.threadsLoras);
+  const fallback = useField<"" | "on" | "off">(ps?.threadsFallback === undefined ? "" : ps.threadsFallback ? "on" : "off");
+  const starts = useField(ps?.threadsStarts === undefined ? "" : String(ps.threadsStarts));
   // Typed numbers are clamped to 1 to the most; empty follows the default.
   const clampStarts = (v: string) => v.trim() ? String(Math.min(STARTS_MAX, Math.max(1, Math.round(Number(v) || 1)))) : "";
   const [run, busy, error] = useAction();
   const [saved, setSaved] = useState(false);
   const save = () => run(async () => {
     setSaved(false);
-    const updated = await patch<ThreadSummary>(base, {
-      ...(checkIn !== checkingNow ? { watchThreads: checkIn, checkInOnThreads: checkIn } : {}),
-      threadsModel: model ? { offeringId: model } : null,
-      threadsThinking: thinking || null,
-      ...(modelChanged ? { threadsLoras: null } : loras ? { threadsLoras: loras.flatMap((l) => (l.strength === null ? [] : [{ file: l.file, strength: l.strength }])) } : {}),
-      threadsFallback: fallback ? fallback === "on" : null,
-      threadsStarts: clampStarts(starts) ? Number(clampStarts(starts)) : null,
-    });
-    // A new model has LoRAs of its own.
-    setLoras(updated.projectSettings?.threadsLoras);
-    onSummary(updated);
+    // Only what changed here, so a save leaves alone what was changed elsewhere meanwhile.
+    const limit = clampStarts(starts.value);
+    const change: ThreadChange = {
+      ...(checkIn.edited ? { watchThreads: checkIn.value, checkInOnThreads: checkIn.value } : {}),
+      // Strengths are for the model they were set on: a new model drops them.
+      ...(model.edited ? { threadsModel: model.value ? { offeringId: model.value } : null, threadsLoras: null }
+        : loras.edited && loras.value ? { threadsLoras: loras.value.flatMap((l) => (l.strength === null ? [] : [{ file: l.file, strength: l.strength }])) } : {}),
+      ...(thinking.edited ? { threadsThinking: thinking.value || null } : {}),
+      ...(fallback.edited ? { threadsFallback: fallback.value ? fallback.value === "on" : null } : {}),
+      ...(starts.edited ? { threadsStarts: limit ? Number(limit) : null } : {}),
+    };
+    if (Object.keys(change).length) {
+      onSummary(await patch<ThreadSummary>(base, change));
+      for (const field of [checkIn, model, thinking, loras, fallback, starts]) field.done();
+    }
     setSaved(true);
   });
   // Each select's empty choice is the project chat's own value, named so the default isn't a riddle.
@@ -478,40 +487,40 @@ export function ThreadsSection({ base, summary, settings, onSummary }: SectionPr
   return (
     <form className="card project-form" aria-label="Threads" onSubmit={(e) => { e.preventDefault(); void save(); }}>
       <Row label="Watching">
-        <Switch label="Check on threads" hint={`On: the chat looks in on working threads and tells the others what affects them. Off: the chat only hears their reports, for far fewer tokens.`} checked={checkIn} onChange={setCheckIn} />
+        <Switch label="Check on threads" hint={`On: the chat looks in on working threads and tells the others what affects them. Off: the chat only hears their reports, for far fewer tokens.`} checked={checkIn.value} onChange={checkIn.set} />
       </Row>
       <Row label="Thread starts" htmlFor="p-starts" hint={`Limit on threads the agent starts from one message, routine or wake-up. Thread reports don't count as messages. Default is 3, or 6 while this chat's model runs in the cloud.`}>
         <span className="with-unit">
           <input id="p-starts" className="starts" type="number" min={1} max={STARTS_MAX} step={1} inputMode="numeric" placeholder={withDefault(String(ps?.startsDefault ?? 3))}
-            value={starts} onChange={(e) => setStarts(e.target.value)} onBlur={() => setStarts(clampStarts(starts))} />
+            value={starts.value} onChange={(e) => starts.set(e.target.value)} onBlur={() => starts.set(clampStarts(starts.value))} />
           <span className="unit">of <span className="num">{STARTS_MAX}</span></span>
         </span>
       </Row>
       <h2 className="eyebrow" title={newThreadsHint}>New threads</h2>
       <Row label="Model" htmlFor="p-model" hint="Conversation model for new threads. Default keeps the inherited model.">
-        <select id="p-model" value={model} onChange={(e) => setModel(e.target.value)}>
+        <select id="p-model" value={model.value} onChange={(e) => model.set(e.target.value)}>
           <option value="">{withDefault(chatModelName)}</option>
           {settings.allowed.filter((ep) => ep.models.some(isChatModel)).map((ep) => (
             <optgroup key={ep.id} label={`${ep.name} (${ep.kind})`}>
               {ep.models.filter(isChatModel).map((m) => <option key={m.id} value={m.id}>{ep.kind} · {modelName(m)} · {ep.name}</option>)}
             </optgroup>
           ))}
-          {model && !settings.allowed.some((ep) => ep.models.some((m) => m.id === model && isChatModel(m))) && <option value={model}>{model} (not available)</option>}
+          {model.value && !settings.allowed.some((ep) => ep.models.some((m) => m.id === model.value && isChatModel(m))) && <option value={model.value}>{model.value} (not available)</option>}
         </select>
       </Row>
       <Row label="Thinking" htmlFor="p-thinking">
-        <select id="p-thinking" value={thinking} onChange={(e) => setThinking(e.target.value as ThinkingLevel | "")}>
+        <select id="p-thinking" value={thinking.value} onChange={(e) => thinking.set(e.target.value as ThinkingLevel | "")}>
           <option value="">{withDefault(settings.thinking && levelName(settings.thinking))}</option>
           {THINKING.map((l) => <option key={l} value={l}>{levelName(l)}</option>)}
         </select>
       </Row>
-      {loras && !modelChanged && (
+      {loras.value && !model.edited && (
         <Row label={SHARED_UI.loras.label} hint={SERVING_TIPS.chatLoras}>
-          <LoraStrengths bare loras={loras} onChange={(list) => setLoras(loras.map((l) => ({ ...l, strength: list.find((x) => x.file === l.file)?.strength ?? null })))} />
+          <LoraStrengths bare loras={loras.value} onChange={(list) => loras.set(loras.value!.map((l) => ({ ...l, strength: list.find((x) => x.file === l.file)?.strength ?? null })))} />
         </Row>
       )}
       <Row label="Fallback" htmlFor="p-fallback" hint="Off: only the first model in each list answers; if it can't, the message waits.">
-        <select id="p-fallback" value={fallback} onChange={(e) => setFallback(e.target.value as "" | "on" | "off")}>
+        <select id="p-fallback" value={fallback.value} onChange={(e) => fallback.set(e.target.value as "" | "on" | "off")}>
           <option value="">{withDefault(settings.fallbackOn === undefined ? undefined : settings.fallbackOn ? "On" : "Off")}</option>
           <option value="on">On</option>
           <option value="off">Off</option>
@@ -527,10 +536,10 @@ const ACCESS_HINT = "This chat's. Every thread it starts gets these or fewer.";
 /** What the project's threads may reach: Folders, Machines, Repositories and MCP servers, the thread drawer's own controls; one Save. */
 export function AccessSection({ ctx, base, summary, settings, onSettings }: SectionProps) {
   // The chat's own, which every thread of the project inherits; undefined until changed here.
-  const [grants, setGrants] = useState<Grant[]>();
-  const [granted, setGranted] = useState<string[]>();
-  const [repositories, setRepositories] = useState<GitRepository[]>();
-  const [mcpServers, setMcpServers] = useState<string[]>();
+  const [grants, setGrants] = useState<ListEdit<Grant>>();
+  const [granted, setGranted] = useState<ListEdit<string>>();
+  const [repositories, setRepositories] = useState<ListEdit<GitRepository>>();
+  const [mcpServers, setMcpServers] = useState<ListEdit<string>>();
   const paths = useLoad(() => get<AllowedPaths>(u(ctx.user.id, "paths")), [ctx.user.id]);
   const machines = useLoad(() => get<MachineInfo[]>(u(ctx.user.id, "machines")), [ctx.user.id]);
   const [run, busy, error] = useAction();
@@ -538,8 +547,14 @@ export function AccessSection({ ctx, base, summary, settings, onSettings }: Sect
   const save = () => run(async () => {
     setSaved(false);
     if (grants || granted || repositories || mcpServers) {
+      // Made to the lists as they are now: access added or removed elsewhere while this page was open stays that way.
+      const now = await get<ThreadSettings>(`${base}/settings`);
+      const same = (name: string) => name;
       onSettings(await patch<ThreadSettings>(`${base}/settings`, {
-        ...(grants ? { grants } : {}), ...(granted ? { machines: granted } : {}), ...(repositories ? { repositories } : {}), ...(mcpServers ? { mcpServers } : {}),
+        ...(grants ? { grants: applyEdit(now.grants, grants, (g) => g.path) } : {}),
+        ...(granted ? { machines: applyEdit(now.machines, granted, same) } : {}),
+        ...(repositories ? { repositories: applyEdit(now.repositories, repositories, (r) => `${r.account}/${r.name}`) } : {}),
+        ...(mcpServers ? { mcpServers: applyEdit(now.mcpServers, mcpServers, same) } : {}),
       }));
       setGrants(undefined); setGranted(undefined); setRepositories(undefined); setMcpServers(undefined);
     }
@@ -547,10 +562,10 @@ export function AccessSection({ ctx, base, summary, settings, onSettings }: Sect
   });
   return (
     <form className="card project-form" aria-label="Access" onSubmit={(e) => { e.preventDefault(); void save(); }}>
-      <Row label="Folders" hint={ACCESS_HINT}><Folders grants={grants ?? settings.grants} allowed={paths.data?.[summary.pool] ?? []} onChange={setGrants} /></Row>
-      <Row label="Machines" hint={ACCESS_HINT}><Machines granted={granted ?? settings.machines} machines={(machines.data ?? []).filter((m) => m.pool === summary.pool)} onChange={setGranted} /></Row>
-      <Row label="Repositories" hint={ACCESS_HINT}><Repositories userId={ctx.user.id} pool={summary.pool} granted={repositories ?? settings.repositories} onChange={setRepositories} /></Row>
-      <Row label="MCP servers" hint={ACCESS_HINT}><McpServers userId={ctx.user.id} pool={summary.pool} granted={mcpServers ?? settings.mcpServers} onChange={setMcpServers} /></Row>
+      <Row label="Folders" hint={ACCESS_HINT}><Folders grants={grants?.to ?? settings.grants} allowed={paths.data?.[summary.pool] ?? []} onChange={(to) => setGrants(editList(grants, settings.grants, to))} /></Row>
+      <Row label="Machines" hint={ACCESS_HINT}><Machines granted={granted?.to ?? settings.machines} machines={(machines.data ?? []).filter((m) => m.pool === summary.pool)} onChange={(to) => setGranted(editList(granted, settings.machines, to))} /></Row>
+      <Row label="Repositories" hint={ACCESS_HINT}><Repositories userId={ctx.user.id} pool={summary.pool} granted={repositories?.to ?? settings.repositories} onChange={(to) => setRepositories(editList(repositories, settings.repositories, to))} /></Row>
+      <Row label="MCP servers" hint={ACCESS_HINT}><McpServers userId={ctx.user.id} pool={summary.pool} granted={mcpServers?.to ?? settings.mcpServers} onChange={(to) => setMcpServers(editList(mcpServers, settings.mcpServers, to))} /></Row>
       <ErrorText error={paths.error || machines.error || error} />
       <SaveBar busy={busy} saved={saved} />
     </form>
@@ -560,18 +575,29 @@ export function AccessSection({ ctx, base, summary, settings, onSettings }: Sect
 /** Install (each clone's dependencies), Checks (run after a code turn that changed something) and Command rules; one Save. */
 export function CodeSection({ base, summary, onSummary }: SectionProps) {
   const ps = summary.projectSettings;
-  const [rules, setRules] = useState<CommandRule[]>(ps?.commandRules ?? []);
-  const [checks, setChecks] = useState<string[]>(ps?.checks ?? []);
-  const [setup, setSetup] = useState(ps?.setup ?? "");
+  const storedRules = ps?.commandRules ?? [], storedChecks = ps?.checks ?? [];
+  const [ruleEdit, setRuleEdit] = useState<ListEdit<CommandRule>>();
+  const [checkEdit, setCheckEdit] = useState<ListEdit<string>>();
+  const rules = ruleEdit?.to ?? storedRules, checks = checkEdit?.to ?? storedChecks;
+  const setRules = (to: CommandRule[]) => setRuleEdit(editList(ruleEdit, storedRules, to));
+  const setChecks = (to: string[]) => setCheckEdit(editList(checkEdit, storedChecks, to));
+  const install = useField(ps?.setup ?? "");
+  const setup = install.value;
   const [run, busy, error] = useAction();
   const [saved, setSaved] = useState(false);
   const save = () => run(async () => {
     setSaved(false);
-    const updated = await patch<ThreadSummary>(base, { commandRules: rules.filter(r => r.prefix.trim()), checks: checks.map(c => c.trim()).filter(Boolean), setup: setup.trim() || null });
-    setRules(updated.projectSettings?.commandRules ?? rules);
-    setChecks(updated.projectSettings?.checks ?? checks);
-    setSetup(updated.projectSettings?.setup ?? "");
-    onSummary(updated);
+    // Only what changed here, made to the lists as they are now: a rule added elsewhere (Always allow on another device) stays.
+    const now = ruleEdit || checkEdit ? (await get<ThreadSummary>(base)).projectSettings : undefined;
+    const change: ThreadChange = {
+      ...(ruleEdit ? { commandRules: applyRules(now?.commandRules ?? [], ruleEdit) } : {}),
+      ...(checkEdit ? { checks: applyEdit(now?.checks ?? [], { from: checkEdit.from, to: checks.map((c) => c.trim()).filter(Boolean) }, (c) => c) } : {}),
+      ...(install.edited ? { setup: setup.trim() || null } : {}),
+    };
+    if (Object.keys(change).length) {
+      onSummary(await patch<ThreadSummary>(base, change));
+      setRuleEdit(undefined); setCheckEdit(undefined); install.done();
+    }
     setSaved(true);
   });
   const ruleError = commandRuleError(rules);
@@ -582,7 +608,7 @@ export function CodeSection({ base, summary, onSummary }: SectionProps) {
   return (
     <form className="card project-form" aria-label="Code" onSubmit={(e) => { e.preventDefault(); void save(); }}>
       <Row label="Install" htmlFor="p-install" hint="Installs each clone's dependencies when it is cloned and whenever a lockfile changes. Empty, the lockfile picks the install: npm, pnpm, yarn, uv or pip.">
-        <input id="p-install" className="mono" placeholder="From the lockfile" value={setup} onChange={e => setSetup(e.target.value)} />
+        <input id="p-install" className="mono" placeholder="From the lockfile" value={setup} onChange={e => install.set(e.target.value)} />
         <ErrorText error={setupError} />
       </Row>
       <Row label="Checks" hint={`Run in each repository when a code thread ends a turn that changed something; a failure is fixed before the turn finishes.`}>

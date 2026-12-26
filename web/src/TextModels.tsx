@@ -18,7 +18,7 @@ import { canEdit, DeletingDialog, Frame, GB, gb, hostOf, Kind, plural, Price, Re
 import { replyCap } from "../../core/src/models/settings.ts";
 import { go } from "./route.ts";
 import { SERVING_TIPS as TIPS } from "./serving-tips.ts";
-import { Dialog, DrawerClose, ErrorText, useAction, useDismiss, useLoad } from "./ui.tsx";
+import { Dialog, DrawerClose, ErrorText, useAction, useDismiss, useDrawer, useLoad } from "./ui.tsx";
 import { COMPANION_WORDS, companionsOf, fileChoices, HUB_WORD, size, type FileChoice, type HubFiles } from "./downloads.ts";
 
 type Entry = LibraryEntry;
@@ -581,17 +581,9 @@ function CopyDrawer({ ctx, entry, copy, onClose, onStarted, onSaved }: { ctx: MC
   const [repo, setRepo] = useState<string>();
   const [run, busy, error] = useAction();
   const [look, looking, lookError] = useAction();
-  const ref = useRef<HTMLElement>(null);
+  // Escape closes the Repository popover first, then the drawer.
+  const ref = useDrawer(() => { if (repo === undefined) onClose(); });
   const popRef = useRef<HTMLFormElement>(null);
-  const repoOpen = useRef(false);
-  repoOpen.current = repo !== undefined;
-  useEffect(() => {
-    ref.current?.focus();
-    // Escape closes the Repository popover first, then the drawer.
-    const key = (e: KeyboardEvent) => { if (e.key === "Escape" && !repoOpen.current) onClose(); };
-    addEventListener("keydown", key);
-    return () => removeEventListener("keydown", key);
-  }, [onClose]);
   const closeRepo = useCallback(() => setRepo(undefined), []);
   useDismiss(popRef, repo !== undefined, closeRepo);
   const sv = serving.data;

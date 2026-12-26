@@ -30,7 +30,7 @@ import type { ShellContext } from "./Shell.tsx";
 import { agentName } from "./name.ts";
 import SHARED_UI from "./shared.json";
 import { TextModels } from "./TextModels.tsx";
-import { clock, ConfirmDialog, Dialog, DrawerClose, DrawerForm, ErrorText, hidden, moved, shortTime, Switch, useAction, useDismiss, useLoad, useReorder } from "./ui.tsx";
+import { clock, ConfirmDialog, Dialog, DrawerClose, DrawerForm, ErrorText, hidden, moved, shortTime, Switch, useAction, useDismiss, useDrawer, useLoad, useReorder } from "./ui.tsx";
 
 /** The sidebar's Clean up count, from GET …/models/cleanup: a plain read, so the shell can poll it without probing any endpoint. */
 export function useCleanupCount(userId: string): { count: number; reload: () => void } {
@@ -789,16 +789,8 @@ function TaskDrawer({ ctx, p, all, column, task, onClose }: {
   const [picking, setPicking] = useState(false);
   const [q, setQ] = useState("");
   const [target, setTarget] = useState<Task>();
-  const ref = useRef<HTMLElement>(null);
-  const pickingRef = useRef(picking);
-  pickingRef.current = picking;
-  useEffect(() => {
-    ref.current?.focus();
-    // Escape closes the picker first, then the drawer.
-    const key = (e: KeyboardEvent) => { if (e.key === "Escape") { if (pickingRef.current) setPicking(false); else onClose(); } };
-    addEventListener("keydown", key);
-    return () => removeEventListener("keydown", key);
-  }, [onClose]);
+  // Escape closes the picker first, then the drawer.
+  const ref = useDrawer(() => { if (picking) setPicking(false); else onClose(); });
   const col = p.presets.columns[column];
   const table = columnEntries(col);
   const mixed = columnScope(col) === "general";

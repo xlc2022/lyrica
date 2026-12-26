@@ -727,7 +727,17 @@ test("A private machine refused for going off network is confirmed from its row,
   await expect(drawer.getByRole("textbox", { name: "User" })).toHaveValue("lyrica");
   await expect(drawer.getByRole("textbox", { name: "User" })).not.toBeEditable();
   await expect(drawer).toContainText("Fixed once added.");
-  await drawer.getByRole("textbox", { name: "Address" }).fill("10.0.0.9:2222");
+  // A change elsewhere draws the page again; the field keeps the focus.
+  const listed = page.waitForResponse((r) => r.request().method() === "GET" && /\/threads(\?|$)/.test(r.url()));
+  await drawer.getByRole("textbox", { name: "Address" }).fill("10.0.0.9");
+  await page.evaluate(async () => {
+    const id = ((await (await fetch("/api/state")).json()) as { users: { id: string }[] }).users[0]!.id;
+    await fetch(`/api/u/${id}/threads`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ pool: "general" }) });
+  });
+  await listed;
+  await page.waitForTimeout(300);
+  await page.keyboard.type(":2222");
+  await expect(drawer.getByRole("textbox", { name: "Address" })).toHaveValue("10.0.0.9:2222");
   if (process.env.SCREENSHOTS) await page.screenshot({ path: `${process.env.SCREENSHOTS}/drawer-${page.viewportSize()!.width}.png` });
   const saved = page.waitForRequest((r) => r.method() === "PATCH" && r.url().endsWith("/machines/vault"));
   await page.route("**/machines/vault", (r) => r.request().method() === "PATCH" ? r.fulfill({ json: { ...vault, address: "lyrica@10.0.0.9:2222", offNetwork: true } }) : r.fallback());

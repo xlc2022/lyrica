@@ -617,6 +617,24 @@ test("a message that fails after its thread or Home was left keeps its text, and
   }
 });
 
+test("a login page left open across an update loads the new build once the login is done", async ({ page, baseURL }) => {
+  await enter(page, baseURL!);
+  let updated = false;
+  await page.route("**/api/state", async (route) => {
+    if (updated) return route.fallback();
+    const state = await (await route.fetch()).json() as object;
+    await route.fulfill({ json: { ...state, users: [], build: "0lder00" } });
+  });
+  await page.reload();
+  await page.getByLabel("Login name").fill("ada");
+  await page.getByLabel("Password").fill("pw");
+  await page.evaluate(() => { (window as unknown as { old?: boolean }).old = true; });
+  updated = true;
+  await page.getByRole("button", { name: "Log in" }).click();
+  await page.waitForFunction(() => !(window as unknown as { old?: boolean }).old);
+  await expect(page.getByText("Switch user")).toBeAttached();
+});
+
 test("a reaction from the quick row shows as a chip, the full picker opens, and pressing the chip takes it off", async ({ page, baseURL }) => {
   await enter(page, baseURL!);
   await newThread(page, "General");

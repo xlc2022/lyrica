@@ -33,6 +33,20 @@ export function useAlive(): RefObject<boolean> {
   return alive;
 }
 
+/** A drawer: the focus moves into it once, as it opens (its page renders again whenever something changes), and Escape calls `onEscape`. Returns the ref for its element. */
+export function useDrawer(onEscape: () => void): RefObject<HTMLElement | null> {
+  const ref = useRef<HTMLElement>(null);
+  const escape = useRef(onEscape);
+  escape.current = onEscape;
+  useEffect(() => {
+    ref.current?.focus();
+    const key = (e: KeyboardEvent) => { if (e.key === "Escape") escape.current(); };
+    addEventListener("keydown", key);
+    return () => removeEventListener("keydown", key);
+  }, []);
+  return ref;
+}
+
 /** What was typed or opened in cards that are drawn afresh when a stored message replaces its live copy, by the card's key. In memory only. */
 export type Kept = Map<string, unknown>;
 
