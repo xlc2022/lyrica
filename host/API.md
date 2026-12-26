@@ -105,7 +105,8 @@ user's default for this copy (initially true). Other models receive no
   adapter it loaded with: one left out keeps the model's strength, and a file it
   doesn't load is dropped. Chats with different strengths on one model
   aren't batched together, and a slot whose strengths change reads its
-  prompt again.
+  prompt again. For a model on Strata, only the four newest images are sent, and
+  a line of text that says so takes the place of each older one.
 - `POST /v1/embeddings`
 - `POST /v1/completions`: a raw prompt, for a `rerank` model only (a chat
   model is refused with 400: it is only ever sent messages). Passed to

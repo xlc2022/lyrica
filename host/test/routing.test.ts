@@ -12,7 +12,7 @@ import { LlamaCpp, Vllm } from "../src/backends.ts";
 import { ggufBytes } from "../src/gguf.ts";
 import { familyParsers, scanTextModels, templateCapabilities } from "../src/library.ts";
 import { stdoutLog, type Logger } from "../src/log.ts";
-import { readRaw, Runtime, withEffort, withoutResume } from "../src/runtime.ts";
+import { readRaw, Runtime, withEffort, withinImageLimit, withoutResume } from "../src/runtime.ts";
 import { HostError } from "../src/http.ts";
 import { Scheduler } from "../src/scheduler.ts";
 import { StateFile } from "../src/state.ts";
@@ -139,6 +139,26 @@ it("gives a DeepSeek V4.1 or GLM-5.3 GGUF to Maya where install.sh added it, and
   expect(withoutResume({ model: ds!.id, strata_resume: true, stream: true }, ds!)).toEqual({ model: ds!.id, stream: true });
   expect(withoutResume({ model: "m", strata_resume: true, stream: true }, { ...qwen!, engine: "strata" })).toEqual({ model: "m", stream: true });
   expect(withoutResume({ model: "q", strata_resume: true }, qwen!)).toEqual({ model: "q", strata_resume: true });
+});
+
+it("sends Strata the four newest images of a conversation, and says so in place of the older ones", () => {
+  const image = (n: number) => ({ type: "image_url", image_url: { url: `data:image/png;base64,${n}` } });
+  const body = { model: "m", messages: [
+    { role: "system", content: "Be brief." },
+    { role: "user", content: [{ type: "text", text: "Two" }, image(1), image(2)] },
+    { role: "assistant", content: "Seen." },
+    { role: "user", content: [image(3), image(4), image(5), image(6)] },
+  ] };
+  const strata = { engine: "strata" } as Parameters<typeof withinImageLimit>[1];
+  const left = { type: "text", text: expect.stringContaining("this model takes up to four") };
+  const sent = withinImageLimit(body, strata);
+  expect(sent.messages).toEqual([body.messages[0], { role: "user", content: [{ type: "text", text: "Two" }, left, left] }, body.messages[2], body.messages[3]]);
+  // At the limit, and for any other model, as it came.
+  expect(withinImageLimit(sent, strata)).toBe(sent);
+  expect(withinImageLimit(body, {} as Parameters<typeof withinImageLimit>[1])).toBe(body);
+  // More than four new ones in one message.
+  const five = withinImageLimit({ messages: [{ role: "user", content: [1, 2, 3, 4, 5].map(image) }] }, strata);
+  expect(five.messages[0]!.content).toEqual([left, image(2), image(3), image(4), image(5)]);
 });
 
 it("gives Maya's own Mistral 5 Nano files to Maya with vision, MTP and the refusal direction, and others to llama.cpp", () => {

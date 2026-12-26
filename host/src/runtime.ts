@@ -158,6 +158,27 @@ export function withoutResume<B extends object>(body: B, model: TextModel): B {
   return rest as B;
 }
 
+/** Most images Strata takes in one request, a whole conversation's: it refuses the request over more. */
+const STRATA_IMAGES = 4;
+/** In place of an image left out for Strata. */
+const IMAGE_LEFT_OUT = "[An earlier image, left out of this request because this model takes up to four. Open its file again if you need to see it.]";
+
+/**
+ * The body with only its newest images for Strata, each older one replaced by a line saying so: every image of a
+ * conversation rides along in each request, so its fifth would otherwise end it. Unchanged (the same object) for any
+ * other model, and up to the limit.
+ */
+export function withinImageLimit<B extends object>(body: B, model: TextModel): B {
+  const messages = (body as { messages?: unknown }).messages;
+  if (model.engine !== "strata" || !Array.isArray(messages)) return body;
+  const isImage = (part: unknown) => (part as { type?: unknown } | null)?.type === "image_url";
+  const parts = (m: unknown): unknown[] => { const c = (m as { content?: unknown } | null)?.content; return Array.isArray(c) ? c : []; };
+  let over = messages.flatMap(parts).filter(isImage).length - STRATA_IMAGES;
+  if (over <= 0) return body;
+  return { ...body, messages: messages.map((m) => (over > 0 && parts(m).some(isImage)
+    ? { ...m, content: parts(m).map((p) => (isImage(p) && over-- > 0 ? { type: "text", text: IMAGE_LEFT_OUT } : p)) } : m)) };
+}
+
 export class Runtime {
   private listed: TextModel[] = [];
   /** The text models here, each as the host serves it now: a change to a GPU can move a Muse Glimmer file between Strata and llama.cpp. */
@@ -693,7 +714,7 @@ export class Runtime {
     }
     // A raw prompt is a reranker's alone: a chat model is only ever sent messages.
     const model = this.modelFor(body.model, path === "/v1/embeddings" ? "embedding" : path === "/v1/completions" ? "rerank" : "chat");
-    const mapped = withoutResume(withSampling(withEffort(body, model), model), model);
+    const mapped = withinImageLimit(withoutResume(withSampling(withEffort(body, model), model), model), model);
     if (mapped !== body) raw = Buffer.from(JSON.stringify(mapped));
     // Checked now, but mapped once the model is loaded: llama.cpp knows a LoRA by its place among those it loaded with.
     if (body.loras !== undefined) withLoras(mapped, model);
