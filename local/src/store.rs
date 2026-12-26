@@ -118,7 +118,9 @@ fn write_atomic(dir: &Dir, name: &str, bytes: &[u8]) -> Result<()> {
         let _ = dir.remove_file(&tmp);
         return Err(e.into());
     }
-    dir.open(".")?.sync_all()?;
+    // The new file is in place: a failed sync here must not read as "not
+    // written", or a caller would undo a change that the disk now holds.
+    let _ = dir.open(".").and_then(|d| d.sync_all());
     Ok(())
 }
 
