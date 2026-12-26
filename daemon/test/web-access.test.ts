@@ -145,6 +145,39 @@ describe("web access, Direct", () => {
   });
 });
 
+/** What Direct is saved as: its addresses and its certificate. */
+const savedDirect = (home: string): { addresses: string[]; tls: { cert: string } } => JSON.parse(readFileSync(join(home, "web-external.json"), "utf8"));
+
+describe("web access, Direct on changing addresses", () => {
+  it("waits for an address after a start without one, and keeps its certificate while that names every address", async () => {
+    const rt = await runtime();
+    const lan = (address: string, on = "eth0"): HostAddress => ({ address, kind: "lan", interface: on });
+    let now = [lan("127.0.0.1"), lan("127.0.0.2", "wlan0")];
+    const web = { directPort: await freePort(), addresses: () => now, addressCheckMs: 50, caddySocket: join(rt.home, "no-caddy.sock") };
+    const first = await daemon(rt, { web });
+    await browser(first.base).post("/api/unlock", { passphrase: "passphrase" });
+    const ada = await login(first.base, "ada", "pw");
+    expect((await ada.put(`/api/u/${rt.ada.id}/admin/web-access`, { mode: "direct" })).status).toBe(200);
+    const { cert } = savedDirect(rt.home).tls;
+    await first.stop();
+
+    // After a power cut lyricad starts before the router has given the machine an address; a container's bridge isn't one.
+    now = [lan("127.0.0.3", "br-0123456789ab")];
+    const { d } = await daemon(rt, { web });
+    expect(d.external.listeningOn()).toEqual([]);
+    now = [lan("127.0.0.1"), lan("127.0.0.3", "br-0123456789ab")];
+    await expect.poll(() => d.external.listeningOn()).toEqual(["127.0.0.1"]);
+    now = [lan("127.0.0.1"), lan("127.0.0.2", "wlan0")];
+    await expect.poll(() => d.external.listeningOn()).toEqual(["127.0.0.1", "127.0.0.2"]);
+    expect(savedDirect(rt.home).tls.cert).toBe(cert);
+
+    // An address the certificate doesn't name needs a new one.
+    now = [lan("127.0.0.4")];
+    await expect.poll(() => d.external.listeningOn()).toEqual(["127.0.0.4"]);
+    expect(savedDirect(rt.home).tls.cert).not.toBe(cert);
+  });
+});
+
 describe("web access, built-in Caddy", () => {
   it("writes Caddy's config for the site, DNS provider and upstream, and never gives the token back", async () => {
     const { rt, d, caddy, tls, httpsPort, ada, url, logs } = await setup();
@@ -419,7 +452,12 @@ describe("web access, Tailnet beside built-in Caddy", () => {
     const s = await setup(undefined, rt, { tailnet: { binary: ts.bin, socket: join(rt.home, "tailscaled.sock") } });
     await s.ada.put(`/api/u/${rt.ada.id}/admin/tailnet`, { authKey: KEY });
     s.tls.add("lyrica.example.net");
-    return { ...s, ts, serves: () => ts.calls().map((c) => c.args.slice(2).join(" ")).filter((c) => c.startsWith("serve")) };
+    /** The server is renamed in Tailscale's admin console. */
+    const rename = (name: string) => {
+      const file = join(dir, "status.json"), status = JSON.parse(readFileSync(file, "utf8"));
+      writeFileSync(file, JSON.stringify({ ...status, Self: { ...status.Self, DNSName: `${name}.` }, CertDomains: [name] }));
+    };
+    return { ...s, ts, rename, serves: () => ts.calls().map((c) => c.args.slice(2).join(" ")).filter((c) => c.startsWith("serve")) };
   }
 
   it("lets its own self-check in through tailscale serve while switching from Direct to Tailnet", async () => {
@@ -447,6 +485,27 @@ describe("web access, Tailnet beside built-in Caddy", () => {
     expect(on.body.tailnet).toEqual({ dnsName: "lyrica.example.ts.net", certificates: true });
     // Saved, the pending change's trust is the saved one's; another name is still refused.
     expect(await raw(servePort, "GET", "/api/state", { host: "evil.example", "x-forwarded-proto": "https" })).toBe(403);
+  });
+
+  it("follows the server's new name in the tailnet, alone and beside Caddy, and serves again after joining again", async () => {
+    const { d, ada, url, rt, rename, serves, caddy } = await both();
+    await ada.put(url, { mode: "tailnet" });
+    const web = d.services!.web, serve = `serve --bg --https=443 http://127.0.0.1:${d.servePort}`;
+    await web.followTailnet();
+    expect(serves()).toEqual([serve]);
+    rename("home.example.ts.net");
+    await web.followTailnet();
+    expect(serves()).toEqual([serve, serve]);
+    expect(web.view().tailnet?.dnsName).toBe("home.example.ts.net");
+    expect(readFileSync(join(rt.home, "web-front-names"), "utf8")).toContain("home.example.ts.net");
+    await web.followTailnet(true);
+    expect(serves()).toHaveLength(3);
+
+    await ada.put(url, { ...builtin(), tailnet: true });
+    rename("attic.example.ts.net");
+    await web.followTailnet();
+    expect(routes(caddy.state.config)).toEqual(["lyrica.example.net", "attic.example.ts.net"]);
+    expect(web.frontNames()).toContain("attic.example.ts.net");
   });
 
   it("serves the server's ts.net name and the hostname together, and only the hostname once Tailnet is off", async () => {
@@ -581,6 +640,22 @@ describe("web access, Tailnet beside built-in Caddy", () => {
 });
 
 describe("the harness's tailscaled proxy", () => {
+  it("knows the tailnet's names soon after tailscaled connects, and keeps them while it connects again", async () => {
+    const rt = await runtime();
+    const dir = mkdtempSync(join(tmpdir(), "lyrica-ts-"));
+    cleanup.push(() => rmSync(dir, { recursive: true, force: true }));
+    const ts = fakeTailscale("tskey-auth-test", dir);
+    const is = (BackendState: string) => writeFileSync(join(dir, "status.json"), JSON.stringify({ BackendState, Self: {}, ...(BackendState === "Running" ? { CurrentTailnet: { MagicDNSSuffix: "example.ts.net", MagicDNSEnabled: true } } : {}) }));
+    is("Starting");
+    const { d } = await daemon(rt, { tailnet: { binary: ts.bin, socket: "x", proxy: "127.0.0.1:1" } });
+    await expect.poll(() => ts.calls().length).toBe(1);
+    is("Running");
+    await expect.poll(() => d.tailnet.magicDnsSuffix, { timeout: 8000 }).toBe("example.ts.net");
+    is("Starting");
+    await d.tailnet.status();
+    expect(d.tailnet.magicDnsSuffix).toBe("example.ts.net");
+  }, 15_000);
+
   it("is never forwarded into a sandbox, even with Local services on", async () => {
     const { d } = await daemon(await runtime(), { tailnet: { proxy: "127.0.0.1:1056", binary: "/nonexistent/tailscale" } });
     // Local services forwards every loopback port but these, so the agent's commands can't reach the tailnet through it.

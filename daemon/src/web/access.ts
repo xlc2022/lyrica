@@ -157,6 +157,9 @@ export class ExternalListener {
   private cfg: External | Direct | undefined;
   private servers: Listener[] = [];
   private open: OpenListener;
+  /** Changes run one at a time: an administrator's and `keep`'s. */
+  private queue: Promise<unknown> = Promise.resolve();
+  private closed = false;
 
   constructor(private readonly path: string, open: OpenListener) {
     this.open = open;
@@ -176,14 +179,18 @@ export class ExternalListener {
   /** The addresses with an open socket. */
   listeningOn(): string[] { return this.servers.filter((s) => s.listening).map((s) => plainOf(s)); }
 
-  /**
-   * Opens the saved listener, at start. Direct opens every address it can and
-   * names the ones it couldn't; the external proxy's one socket must open.
-   */
-  async start(): Promise<void> {
-    if (!this.cfg || this.servers.length) return;
+  private serial<T>(fn: () => Promise<T>): Promise<T> {
+    const run = this.queue.then(fn);
+    this.queue = run.catch(() => {});
+    return run;
+  }
+
+  /** Opens the sockets of the settings that aren't open: every one it can, naming the ones it couldn't. */
+  private async start(): Promise<void> {
+    if (!this.cfg || this.closed) return;
     const failed: string[] = [];
     for (const b of binds(this.cfg)) {
+      if (this.servers.some((s) => s.listening && plainOf(s) === b.address)) continue;
       try {
         this.servers.push(await this.open(b));
       } catch (err) {
@@ -194,13 +201,40 @@ export class ExternalListener {
   }
 
   /**
+   * Keeps the saved listener open, at start and every few seconds: a machine can get its addresses after lyricad
+   * starts, or change them. Direct follows `addresses`, its machine's now; with none, what is saved stays for when
+   * they come. Its certificate changes only when it doesn't name an address (`directFor`). True when it changed.
+   */
+  keep(addresses: string[]): Promise<boolean> {
+    return this.serial(async () => {
+      const prev = this.direct();
+      if (prev && !addresses.length) return false;
+      if (!prev) {
+        await this.start();
+        return false;
+      }
+      const next = await directFor(addresses, prev.port, prev);
+      if (this.closed) return false;
+      const renewed = next.tls.cert !== prev.tls.cert;
+      if (renewed || next.addresses.join() !== prev.addresses.join()) this.save(next);
+      const old = this.servers.filter((s) => renewed || !s.listening || !next.addresses.includes(plainOf(s)));
+      this.servers = this.servers.filter((s) => !old.includes(s));
+      await Promise.all(old.map((s) => closeServer(s)));
+      await this.start();
+      return renewed;
+    });
+  }
+
+  /**
    * Makes `next` the listener (undefined: none). The new sockets open before
    * the old ones close, unless they share an address and port; if they can't
    * open, the old ones stay (or are reopened if they had to close first), and
    * nothing is saved. Old sockets close gracefully, so the request that asked
    * for the change still gets its answer.
    */
-  async set(next: External | Direct | undefined): Promise<void> {
+  set(next: External | Direct | undefined): Promise<void> { return this.serial(() => this.replace(next)); }
+
+  private async replace(next: External | Direct | undefined): Promise<void> {
     const prev = this.cfg;
     const key = (b: Bind) => `${b.address}:${b.port}:${b.tls?.cert ?? ""}`;
     const same = !!prev && !!next && binds(prev).map(key).join() === binds(next).map(key).join();
@@ -231,12 +265,13 @@ export class ExternalListener {
     this.save(next);
   }
 
-  /** Takes these settings without opening anything (start() opens them). */
+  /** Takes these settings without opening anything (keep() opens them). */
   adopt(next: External | Direct): void {
     this.save(next);
   }
 
   close(): void {
+    this.closed = true;
     for (const s of this.servers) void closeServer(s);
     this.servers = [];
   }
@@ -264,11 +299,13 @@ const plainOf = (s: Listener): string => {
 
 /**
  * Direct's settings for these addresses: the certificate is kept while it
- * names exactly them, so its fingerprint stays what the operator compared.
+ * names them all, so its fingerprint stays what the operator compared. One
+ * that is gone may come back, and is still named.
  */
 export async function directFor(addresses: string[], port: number, prev?: Direct): Promise<Direct> {
   const list = [...new Set(addresses)].sort();
-  const keep = prev && [...prev.addresses].sort().join() === list.join() ? prev.tls : undefined;
+  const cert = prev?.tls.cert ? new X509Certificate(prev.tls.cert) : undefined;
+  const keep = cert && list.every((a) => cert.checkIP(a)) ? prev!.tls : undefined;
   return { direct: true, addresses: list, port, tls: keep ?? (list.length ? await makeCertificate(list) : { key: "", cert: "" }) };
 }
 
@@ -331,6 +368,11 @@ export function hostAddresses(): Api.HostAddress[] {
   }
   return out;
 }
+
+/** The bridges Docker and other container and VM hosts make on this machine: only its own guests are there. Not every `br-…`, which can be the LAN's own. */
+const GUESTS = /^(docker|br-[0-9a-f]{12}$|podman|cni|virbr|lxc|lxd|incus)/;
+/** The addresses Direct listens on: those another machine can reach. A guests' bridge comes and goes with its containers. */
+export const directAddresses = (all: Api.HostAddress[]): string[] => all.filter((a) => !GUESTS.test(a.interface)).map((a) => a.address);
 
 const NAME = /^(?=.{1,253}$)([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z][a-z0-9-]{0,61}[a-z0-9]$/;
 
@@ -478,7 +520,7 @@ export class WebAccess {
     if (!["off", "direct", "tailnet", "builtin", "external"].includes(c.mode)) throw new Error("the mode is off, direct, tailnet, builtin or external");
     if (c.mode === "off") return { next: { ...prev, mode: "off" } };
     if (c.mode === "direct") {
-      const addresses = this.addresses().map((a) => a.address);
+      const addresses = directAddresses(this.addresses());
       if (!addresses.length) throw new Error("this machine has no LAN or Tailscale address to listen on");
       return { next: { ...prev, mode: "direct" }, external: await directFor(addresses, this.o.directPort ?? DIRECT_PORT, this.o.external.direct()) };
     }
@@ -668,6 +710,35 @@ export class WebAccess {
     const own = await this.tailnetAddress(s);
     if (own && list.includes(own)) return { addresses: list, served: true, tailnet: "forwarded" };
     return { addresses: list, served: false };
+  }
+
+  /**
+   * Follows the server's tailnet name: a server renamed in Tailscale is reached at the new name only, which
+   * tailscaled serves once `serve` (or Caddy, beside it) is told again. `joined`: it signed in to the tailnet
+   * again, which forgets `serve` even when the name is the same.
+   */
+  followTailnet(joined = false): Promise<void> {
+    const follow = async (s: Stored) => {
+      if (!tailnetOn(s)) return;
+      const now = await this.o.tailnet?.serveName().catch(() => undefined);
+      if (!now) return;
+      const old = s.tailnet!;
+      const moved = now.dnsName !== old.dnsName || now.address !== old.address;
+      if (!moved && !joined) return;
+      const next: Stored = { ...s, tailnet: { ...old, dnsName: now.dnsName, address: now.address, certificates: old.certificates && !moved } };
+      if (s.mode === "tailnet") await this.o.tailnet!.serve(this.o.servePort!);
+      else await this.caddy.load(caddyConfig(this.site(next), this.o.caddy, [], await this.tailnetSite(next)));
+      if (!moved) return;
+      this.save(next);
+      this.rememberFront();
+      this.o.log(`web access follows the server's tailnet name: ${now.dnsName}`);
+    };
+    const run = this.queue.then(() => {
+      const s = this.load();
+      return follow(s).catch((err: Error) => this.o.log(`web access didn't follow the server's tailnet name: ${this.redact(err.message, s).split("\n")[0]}`));
+    });
+    this.queue = run.catch(() => {});
+    return run;
   }
 
   /** The server's own tailnet address, if it is on a tailnet. */

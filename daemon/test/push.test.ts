@@ -1,6 +1,7 @@
 import { createServer } from "node:http";
+import { connect, type AddressInfo } from "node:net";
 import { afterEach, expect, it, vi } from "vitest";
-import { PushStore, type PushSettings } from "@lyrica/core";
+import { PushStore, useTailnetProxy, type PushSettings } from "@lyrica/core";
 import { PUSH_PHRASES, Push, postPush, pushBody, pushTarget } from "../src/push.ts";
 import { browser, daemon, login, runtime } from "./helpers.ts";
 import type { PushInfo } from "../src/api.ts";
@@ -49,6 +50,29 @@ it("posts only fixed text and opt-in headers to a local fake receiver, without r
     expect(received[1]!.headers.click).toBe("https://app.example/notifications");
     expect(received[1]!.body).toBe("A question is waiting.");
   } finally { await new Promise<void>(r => server.close(() => r())); }
+});
+
+it("reaches a receiver in the harness's tailnet through its tailscaled, for administrators only", async () => {
+  const bodies: string[] = [], asked: string[] = [];
+  const server = createServer(async (req, res) => { let body = ""; for await (const chunk of req) body += chunk; bodies.push(body); res.end(); });
+  await new Promise<void>(r => server.listen(0, "127.0.0.1", r));
+  const port = (server.address() as AddressInfo).port;
+  const proxy = createServer().on("connect", (req, client) => {
+    asked.push(req.url!);
+    const up = connect(port, "127.0.0.1", () => { client.write("HTTP/1.1 200 OK\r\n\r\n"); up.pipe(client).pipe(up); });
+  });
+  await new Promise<void>(r => proxy.listen(0, "127.0.0.1", r));
+  useTailnetProxy(`127.0.0.1:${(proxy.address() as AddressInfo).port}`, () => "example.ts.net");
+  try {
+    for (const url of ["http://100.100.1.2:8080/topic", "http://ntfy.example.ts.net/topic"]) {
+      expect(await postPush(await pushTarget(url, true), { ...settings, url }, "Test")).toEqual({ status: 200, reason: "Sent" });
+      await expect(pushTarget(url.replace("http:", "https:"), false)).rejects.toThrow("public HTTPS host");
+    }
+    expect(asked).toEqual(["100.100.1.2:8080", "ntfy.example.ts.net:80"]);
+    expect(bodies).toEqual(["Test", "Test"]);
+    const own = ["lyrica.example.ts.net", "100.100.1.9"];
+    for (const host of ["lyrica.example.ts.net", "lyrica.example.ts.net.", "100.100.1.9"]) await expect(pushTarget(`http://${host}:7340/`, true, undefined, own)).rejects.toThrow("cannot reach this server");
+  } finally { proxy.close(); proxy.closeAllConnections(); server.close(); }
 });
 
 async function setup() {

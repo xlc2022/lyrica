@@ -1978,9 +1978,10 @@ settings name it as their outgoing proxy (`socks5h://127.0.0.1:1058`, in
 nix/module.nix and daemon/deploy/searxng-settings.yml). Each of SearXNG's
 connections goes through the tunnel while **SearXNG through Mullvad** is on
 (refused, never direct, while the tunnel is down), straight out while it is
-off, and nowhere while lyricad is locked; so the switch needs no restart of
-SearXNG. SearXNG keeps idle connections open in its pool, so lyricad's stop
-ends them (`closeAllConnections`) rather than waiting for them.
+off, and nowhere while lyricad is locked. SearXNG keeps idle connections open
+in its pool, so the switch and lyricad's stop end them
+(`closeAllConnections`): the next search already goes the new way, with no
+restart of SearXNG.
 
 ### Page reader
 

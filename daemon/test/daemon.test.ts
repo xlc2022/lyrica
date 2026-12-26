@@ -2,7 +2,7 @@ import { existsSync, mkdirSync, writeFileSync, statSync } from "node:fs";
 import { spawn } from "node:child_process";
 import { connect, createServer, type AddressInfo } from "node:net";
 import { join } from "node:path";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it, onTestFinished, vi } from "vitest";
 import { fakeHost } from "../../core/test/fake-host.ts";
 import { fakeOpenAI } from "../../core/test/fake-openai.ts";
 import { lineOn } from "../../core/test/helpers.ts";
@@ -144,9 +144,9 @@ describe("lyricad, locked", () => {
 
 });
 
-describe("stopping", () => {
-  // systemd kills lyricad 30 s after SIGTERM (TimeoutStopSec), before running turns are kept.
-  it("ends SearXNG's open tunnels instead of waiting for them, and logs how long it took", async () => {
+describe("SearXNG's way out", () => {
+  /** SearXNG keeps an idle connection to a search engine open in its pool. */
+  async function searching() {
     const site = createServer((c) => c.on("error", () => {}));
     await new Promise<void>((r) => site.listen(0, "127.0.0.1", r));
     const free = createServer();
@@ -154,10 +154,9 @@ describe("stopping", () => {
     const egressPort = (free.address() as AddressInfo).port;
     await new Promise((r) => free.close(r));
     const rt = await runtime();
-    const { base, logs, stop } = await daemon(rt, { mullvad: { egressPort } });
+    const { d, base, logs, stop } = await daemon(rt, { mullvad: { egressPort, binary: "/nonexistent" } });
     // Locked, the way out refuses every connection.
     await browser(base).post("/api/unlock", { passphrase: "passphrase" });
-    // SearXNG keeps an idle connection to a search engine open in its pool.
     const tunnel = connect(egressPort, "127.0.0.1");
     const ended = new Promise((r) => tunnel.on("close", r));
     tunnel.on("error", () => {});
@@ -167,12 +166,24 @@ describe("stopping", () => {
     tunnel.write(Buffer.from([5, 1, 0]));
     tunnel.write(to);
     await new Promise<void>((r) => { let got = 0; tunnel.on("data", (b: Buffer) => { if ((got += b.length) >= 12) r(); }); });
+    onTestFinished(() => void site.close());
+    return { d, logs, stop, ended };
+  }
+
+  it("ends the open tunnels when its Mullvad switch changes, so the next search leaves by the new way", async () => {
+    const { d, ended } = await searching();
+    await d.setMullvad({ privateKey: "k", addresses: ["10.0.0.2/32"], dns: [], peer: { publicKey: "p", endpoint: "192.0.2.1:51820", allowedIPs: ["0.0.0.0/0"] } }, true);
+    await ended;
+  });
+
+  // systemd kills lyricad 30 s after SIGTERM (TimeoutStopSec), before running turns are kept.
+  it("ends the open tunnels at a stop instead of waiting for them, and logs how long it took", async () => {
+    const { logs, stop, ended } = await searching();
     const started = Date.now();
     await stop();
     expect(Date.now() - started).toBeLessThan(2000);
     await ended;
     expect(logs.at(-1)).toMatch(/^lyricad stopped in \d+\.\d s$/);
-    site.close();
   });
 });
 
