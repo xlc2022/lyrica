@@ -2454,6 +2454,17 @@ it bundles). Claude Code runs with:
 - the `claude_code` system prompt preset, with the prompt of Lyrica
   appended
 
+Claude Code passes on what the harness sends:
+
+- It adds no content of its own choosing to a message
+  (`CLAUDE_CODE_DISABLE_ATTACHMENTS`).
+- A message that starts with `/` gets a space in front. Without it, Claude
+  Code runs the message as one of its own commands and the model does not
+  see it.
+- A tool result of up to 200,000 characters arrives whole
+  (`anthropic/maxResultSizeChars`). Above its own limit of approximately
+  50,000, Claude Code sends only the first 2 KB.
+
 The harness gives tools through an in-process MCP server. A tool call ends
 the Pi request as that of each model does. Pi runs the tool in the sandbox
 with the mode and the approval cards of the thread. The next request gives
