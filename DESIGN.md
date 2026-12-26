@@ -4122,6 +4122,8 @@ docs/workspace.md).
   Both browsers are required. A failed launch never switches engines.
 - The interactive browser runs with the network switches and allowed hosts of the
   thread, and with nothing else of the thread (no folders, no credentials).
+  When these change, an open browser closes at once, and the next page opens
+  with the new settings (2026-12-26).
 - Each action answers with the page as text. Each link, button and field
   has a number on which the agent can act. Thus a model without vision can
   use it. A screenshot is an image as all others are.

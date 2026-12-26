@@ -1351,8 +1351,20 @@ export class Workspace {
   browser(t: WorkspaceThread): Browser {
     const k = `${t.userId}/${t.pool}/${t.threadId}`;
     let b = this.browsers.get(k);
-    if (!b) this.browsers.set(k, b = new Browser(() => this.startBrowser(t), undefined, undefined, (file, name) => this.saveDownload(t, file, name), (path) => this.stageAttachment(t, path)));
+    if (!b) this.browsers.set(k, b = new Browser(() => this.startBrowser(t), undefined, undefined, (file, name) => this.saveDownload(t, file, name), (path) => this.stageAttachment(t, path), () => this.browserPlace(t)));
     return b;
+  }
+
+  /** What the thread's browser reaches when it starts: a running one keeps that, so a change closes it (`Browser.follow`). */
+  private browserPlace(t: WorkspaceThread): string {
+    const { pageReader: _, ...network } = this.network(t);
+    const { exclude, front, frontHosts, mullvad } = this.door();
+    return JSON.stringify([network, exclude, front, frontHosts, !!mullvad]);
+  }
+
+  /** The user's network settings changed: every open browser that has another network than its thread now does closes at once, since a page's own scripts go on without any call. */
+  followNetwork(userId: string): void {
+    for (const [key, b] of this.browsers) if (key.startsWith(`${userId}/`)) void b.follow().catch((err: Error) => this.opts.log?.(`closing a browser after a network change failed: ${err.message}`));
   }
 
   /**
@@ -1491,6 +1503,7 @@ export class Workspace {
       reposReadOnly: !fetching && (t.reposReadOnly || t.coordinates),
       readOnly: t.coordinates,
       credentials,
+      held: (repo, host) => this.heldNow(t, repo, host),
       ...nix ? { nix: { dir: this.nixDir(t.userId, t.pool), tools: nix } } : {},
       ...cache ? { cache } : {},
       onPullCreate: this.opts.onPullCreate && ((pr) => this.opts.onPullCreate!(t, pr)),
@@ -1541,6 +1554,17 @@ export class Workspace {
       ...a ? { identity: { name: a.account, email: this.gitEmails.get(this.gitEmailKey(t.userId, a)) ?? noReplyEmail(a) } } : {},
       ...this.opts.upstreams ? { upstreams: this.opts.upstreams } : {},
     };
+  }
+
+  /**
+   * What the thread holds of a repository now, for a run that started with it: nothing once the repository or its
+   * account is taken away. The run's network is its own, so a switch turned off meanwhile doesn't count here.
+   */
+  private heldNow(t: WorkspaceThread, repo: string, host: string): { token: string; readOnly?: boolean } | undefined {
+    const s = this.settings(t.userId);
+    const r = this.repositoriesFor(t).find((x) => x.name === repo && x.host === host);
+    if (!r || this.gitRefused.has(`${t.userId}/${r.account}`)) return undefined;
+    return { token: s.gitAccount(r.account)!.token, ...r.readOnly ? { readOnly: true } : {} };
   }
 
   /**

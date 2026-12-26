@@ -67,7 +67,13 @@ export const BROWSE_UNAPPROVED = "That would send a form, which needs the user's
 /** The same for attaching a file, which gives it to the site: it always asks. */
 export const BROWSE_UNAPPROVED_FILE = "Attaching a file gives it to the site, which needs the user's go-ahead. Nothing was attached.";
 
+/** What the agent is told when its browser was closed for a network change: a page of numbered things is gone, so only open goes on. */
+export const BROWSE_MOVED = "This conversation's network settings changed, so the browser was closed. Open the page again; logins were kept.";
+
 export class Browser {
+  /** The network the running browser started with (`place`), and whether a change of it closed one the agent hasn't been told of. */
+  private placed: string | undefined;
+  private moved = false;
   private manual?: AbortController;
   private child: BrowserProcess | undefined;
   private starting: Promise<BrowserProcess> | undefined;
@@ -85,9 +91,18 @@ export class Browser {
   constructor(private readonly start: () => Promise<BrowserProcess>, private readonly idleMs = BROWSE_IDLE_MS, private readonly limitMs = BROWSE_MS,
     private readonly save?: (file: string, name: string) => Promise<string>,
     /** Copies a file from the thread's folder (by its path there) into the profile, for a file field; answers its path in the browser's run. */
-    private readonly stage?: (path: string) => Promise<string>) {}
+    private readonly stage?: (path: string) => Promise<string>,
+    /** What a browser started now could reach, as text to compare: a process keeps the network it started with. */
+    private readonly place?: () => string) {}
 
   get running(): boolean { return !!this.child; }
+
+  /** Closes a browser whose network isn't the one its thread has now; the next page opens with the new one. */
+  async follow(): Promise<void> {
+    if (!(this.child || this.starting) || this.place?.() === this.placed) return;
+    this.moved = true;
+    await this.close();
+  }
 
   /**
    * What a call on a numbered thing would do, for the gate: the form it
@@ -96,6 +111,7 @@ export class Browser {
    * there is no page to act on.
    */
   async look(call: Pick<BrowseCall, "action" | "ref" | "submit" | "text" | "path">, signal?: AbortSignal): Promise<{ form?: BrowseForm; words: string; gives?: string }> {
+    await this.follow();
     if (!this.child || call.ref === undefined) return { words: call.action };
     // Attaching gives a file to the site: it always asks, naming the file and the site.
     if (call.action === "attach") {
@@ -117,6 +133,10 @@ export class Browser {
     if (this.manual) return { fail: "The user has control of the browser." };
     if (!BROWSE_ACTIONS.includes(call.action)) return { fail: "Unknown browser action." };
     const approved = this.approved.delete(toolCallId);
+    await this.follow();
+    const moved = this.moved;
+    this.moved = false;
+    if (moved && call.action !== "open" && call.action !== "close") return { fail: BROWSE_MOVED };
     if (call.action === "close") { await this.close(); return {}; }
     const { action, ...rest } = call;
     if (action === "attach") {
@@ -164,6 +184,7 @@ export class Browser {
 
   /** Reserve the existing tab until Resume. Cancel closes a viewed page so unfinished input isn't read back. */
   async handover(offer: BrowserOffer): Promise<boolean> {
+    await this.follow();
     const child = this.child;
     if (!child || this.manual || this.waiting.size) throw new Error("Open a page and finish other browser actions first.");
     const control = this.manual = new AbortController();
@@ -202,6 +223,7 @@ export class Browser {
   private async open(): Promise<BrowserProcess> {
     if (this.child) return this.child;
     this.starting ??= (async () => {
+      this.placed = this.place?.();
       const child = await this.start();
       let late = false;
       const ready = new Promise<void>((resolve, reject) => { this.waiting.set(0, { resolve: () => resolve(), reject: (e) => reject(late ? new Error(`the browser didn't start in ${this.limitMs / 1000} seconds`) : e) }); });

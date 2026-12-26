@@ -185,6 +185,26 @@ describe("a run's relay for Git", () => {
     }
   });
 
+  it("asks at each request what the thread still holds of a credential", async () => {
+    let held: { token: string; readOnly?: boolean } | undefined = { token: "newer-token" };
+    const relay = await openRelay({ forge: [credential({ now: () => { if (!held) throw new Error("locked"); return held; } })], reaches: () => true, internet: true, upstreams: { "github.com": base, "api.github.com": base } });
+    const token = "token lyrica_placeholder_github";
+    const push = () => postThrough(relay, "api.github.com:443", "/repos/ada/lyrica/pulls", token, "{}");
+    try {
+      seen.length = 0;
+      expect((await push()).status).toBe(404);
+      expect(seen[0]!.headers.authorization).toBe("token newer-token");
+      held = { token: "newer-token", readOnly: true };
+      expect((await push()).status).toBe(403);
+      expect((await through(relay, "api.github.com:443", "/repos/ada/lyrica/pulls", token)).status).toBe(404);
+      held = undefined;
+      expect(await through(relay, "api.github.com:443", "/repos/ada/lyrica/pulls", token)).toMatchObject({ status: 403, body: "This conversation no longer has ada/lyrica.\n" });
+      expect(seen).toHaveLength(2);
+    } finally {
+      relay.close();
+    }
+  });
+
   it("lets a read-only repository's credential fetch and read, and refuses a push or a write through the API", async () => {
     const relay = await openRelay({ forge: [credential({ readOnly: true })], reaches: () => true, internet: true, upstreams: { "github.com": base, "api.github.com": base } });
     try {

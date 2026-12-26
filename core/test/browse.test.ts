@@ -7,7 +7,7 @@ import { join } from "node:path";
 import { PassThrough } from "node:stream";
 import { promisify } from "node:util";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
-import { BOT_MARKERS, Browser, BROWSE_SCRIPT, BROWSE_UNAPPROVED, BROWSE_UNAPPROVED_FILE, browseFormText, browseFormWarning, renderArgv, renderedPage, type BrowserProcess } from "../src/index.ts";
+import { BOT_MARKERS, Browser, BROWSE_MOVED, BROWSE_SCRIPT, BROWSE_UNAPPROVED, BROWSE_UNAPPROVED_FILE, browseFormText, browseFormWarning, renderArgv, renderedPage, type BrowserProcess } from "../src/index.ts";
 
 // Exercise the actual Camoucat driver against a loopback site.
 const SHOP = `<title>Shop</title><h1>Shop</h1><p>Welcome to the <a href="/two">second page</a>.</p>
@@ -344,6 +344,37 @@ it("stays open while a download is going, then keeps the file and says so at the
   expect(looks).toBe(3);
   expect(saved).toEqual(["f1"]);
   expect((await b.act("2", { action: "read" })).downloads).toEqual([{ name: "big.iso", bytes: 9, path: "downloads/big.iso" }]);
+  await b.close();
+});
+
+it("closes when its thread's network changes, at once or before the next action, and says so once", async () => {
+  let place = "internet", starts = 0;
+  const seen: string[] = [];
+  const b = new Browser(async () => {
+    const at = `${++starts} ${place}`;
+    const stdin = new PassThrough(), stdout = new PassThrough();
+    stdin.on("data", (line: Buffer) => {
+      const { id, op } = JSON.parse(String(line)) as { id: number; op: string };
+      seen.push(`${at} ${op}`);
+      stdout.write(`${JSON.stringify({ id, text: "page" })}\n`);
+    });
+    setImmediate(() => stdout.write('{"ready":true}\n'));
+    return { stdin, stdout, kill: () => true, on: (_event, listener) => stdin.on("end", listener) };
+  }, undefined, undefined, undefined, undefined, () => place);
+  await b.act("1", { action: "open", url: "https://example.com" });
+  await b.follow();
+  expect(b.running).toBe(true);
+  // The settings are saved: closed without any call.
+  place = "mullvad";
+  await b.follow();
+  expect(b.running).toBe(false);
+  expect(await b.act("2", { action: "click", ref: 3 })).toEqual({ fail: BROWSE_MOVED });
+  await b.act("3", { action: "open", url: "https://example.com" });
+  // A change nobody passed on is met at the next call: the card's look, then the action, never reach the old browser.
+  place = "off";
+  expect(await b.look({ action: "click", ref: 3 })).toEqual({ words: "click" });
+  expect(await b.act("4", { action: "open", url: "https://example.com" })).toEqual({ id: expect.any(Number), text: "page" });
+  expect(seen).toEqual(["1 internet open", "2 mullvad open", "3 off open"]);
   await b.close();
 });
 

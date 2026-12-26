@@ -72,6 +72,8 @@ your account name, but a query itself can contain personal information.
 
 Each thread has its own Camoucat profile. Sign in separately in each
 thread that needs access. Closing the browser keeps those logins.
+When you change a network setting, an open browser that it affects closes
+at once. The agent opens the next page with the new setting.
 When `web_fetch` needs JavaScript, it opens a temporary session without
 the thread's cookies.
 

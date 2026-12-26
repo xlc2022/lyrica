@@ -2056,7 +2056,11 @@ The **Web search** switch enables two tools (`extension/src/web.ts`,
   The sweep removes it with the thread. The
   browser holds one of the thread's four background slots (`jobs` lists
   it as the browse tool's browser, and `jobs stop` ends it), closes after
-  10 minutes unused with no download going, and is killed if its start or one action takes over 90 seconds.
+  10 minutes unused with no download going, closes at once when the
+  network its thread has now isn't the one it started with (a switch or a
+  host changed in the thread, a parent or the defaults: `Browser.follow`,
+  `Workspace.followNetwork`; the agent is told at its next action, and
+  `open` starts one with the new settings), and is killed if its start or one action takes over 90 seconds.
   Every action answers with the page as text, each link, button and
   field under a number the agent can act on. **Sending a form asks first, in every
   mode**: the driver reads from the page whether a click or Enter would
@@ -2318,7 +2322,10 @@ come from the user's Git accounts (DESIGN.md, "Updates and self-editing").
   its own relay (`openRelay`, `core/src/workspace/relay.ts`): a server in
   `lyricad` on a random loopback port, forwarded into the run's sandbox
   like a machine on `127.0.0.1`, that lives as long as the run and logs
-  and keeps nothing. The run's environment holds a random placeholder for
+  and keeps nothing. At each request it asks what the thread still holds
+  (`Workspace.heldNow`): a repository or an account taken away, made
+  read-only or given a new token applies to a command that is already
+  running. The rest of a running command's network stays as it started. The run's environment holds a random placeholder for
   each repository's token and a random capability that opens the relay
   (`gitEnv` in `core/src/workspace/sandbox.ts`), never argv or a file in
   the workspace. git reaches each repository's URL through the relay as

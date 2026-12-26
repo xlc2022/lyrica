@@ -33,6 +33,8 @@ export interface ForgeCredential {
   placeholder: string;
   /** Reading only: clone, fetch and the API's reads; a push or a write through the API is refused here, whatever the token allows. */
   readOnly?: boolean;
+  /** What the thread holds of it now, asked at each request, so a credential taken away stops a command that is running. Undefined: nothing. */
+  now?: () => { token: string; readOnly?: boolean } | undefined;
 }
 
 export interface RelaySpec {
@@ -436,6 +438,13 @@ export async function openRelay(spec: RelaySpec): Promise<Relay> {
       c = forge.find((x) => same(secret, x.placeholder));
       if (c ? !allowed(c, to, path) : forge.some((x) => auth.includes(x.placeholder) || basic?.includes(x.placeholder))) {
         return refuse(req, res, 403, `This run's Git credential isn't for ${to}${path.split("?")[0]}.\n`);
+      }
+      if (c?.now) {
+        let held: ReturnType<NonNullable<ForgeCredential["now"]>>;
+        // Locked meanwhile: nothing is held then.
+        try { held = c.now(); } catch { held = undefined; }
+        if (!held) return refuse(req, res, 403, `This conversation no longer has ${c.repo}.\n`);
+        c = { ...c, token: held.token, readOnly: held.readOnly };
       }
       if (c) headers.authorization = basic === undefined ? `${scheme} ${c.token}` : `Basic ${Buffer.from(`${basic.slice(0, basic.indexOf(":"))}:${c.token}`).toString("base64")}`;
     }
