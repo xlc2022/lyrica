@@ -1025,6 +1025,9 @@ client's requests left since its last forget:
 - the client's Headless Koharu scans are dropped (`POST /drop` on the
   Headless Koharu server).
 
+A request that was waiting or running during a forget counts for the next
+one too.
+
 Lyrica Local calls it when a chat is deleted, when it locks and when it
 quits. The log says how many models and scans, never which.
 
