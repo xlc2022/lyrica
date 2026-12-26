@@ -338,9 +338,9 @@ export class Lyricad implements Drainable {
     const socket = this.socketPath;
     if (socket) {
       // Owner-only from the start: no window where others could connect.
-      this.servers.push(await listenSocket(createServer((req, res) => void this.handle(req, res)), socket, 0o600));
+      this.servers.push(await listenSocket(createServer({ requestTimeout: REQUEST_TIMEOUT_MS }, (req, res) => void this.handle(req, res)), socket, 0o600));
     }
-    if (this.opts.clientSocket) this.servers.push(await listenSocket(createServer((req, res) => void this.handle(req, res)), this.opts.clientSocket, 0o660));
+    if (this.opts.clientSocket) this.servers.push(await listenSocket(createServer({ requestTimeout: REQUEST_TIMEOUT_MS }, (req, res) => void this.handle(req, res)), this.opts.clientSocket, 0o660));
     const updateSocket = this.opts.update?.socket === false ? undefined : this.opts.update?.socket ?? join(this.opts.home, "update.sock");
     if (updateSocket) this.servers.push(await listenUpdateSocket(updateSocket, this, this.log));
     // Only the harness's tailscaled `serve` targets this one, so a request on it came through the server's tailnet address.

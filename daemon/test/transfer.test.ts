@@ -215,7 +215,7 @@ describe("thread export and import", () => {
 
   it("an upload may take as long as it needs, and one that stops ends", async () => {
     const { rt, d } = await setup();
-    expect((d as unknown as { servers: { requestTimeout?: number }[] }).servers.map((s) => s.requestTimeout)).toEqual(expect.arrayContaining([0]));
+    expect((d as unknown as { servers: { requestTimeout?: number }[] }).servers.every((s) => s.requestTimeout === 0)).toBe(true);
     vi.useFakeTimers({ toFake: ["setInterval", "clearInterval", "Date"] });
     try {
       const user = d.services!.users.get(rt.ada.id)!;
