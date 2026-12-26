@@ -230,7 +230,7 @@ export class ChildThreads implements ThreadsHost {
       const set = [chosen.model].flat();
       const list = models.usable(models.callContext(userId, pool, thread), "chat", set);
       if (list.length) models.setThreadModel(userId, pool, thread, "chat", list);
-      else models.tell(userId, off = `The ${set.length > 1 ? "models" : "model"} set for the new threads of ${project} ${set.length > 1 ? "are all" : "is"} switched off, so they use the project chat's model. Choose another under New threads in the project's settings, or switch the model on again.`);
+      else models.tell(userId, off = `The ${set.length > 1 ? "models" : "model"} set for the new threads of ${project} ${set.length > 1 ? "are all" : "is"} switched off, so they use the project chat's model. Choose another under New threads in the project's settings, or switch ${set.length > 1 ? "one" : "the model"} on again.`);
     }
     if (chosen.thinking) this.o.models.setThinking(userId, thread, chosen.thinking);
     if (chosen.loras && take.loras !== false) this.o.models.setThreadLoras(userId, thread, chosen.loras);

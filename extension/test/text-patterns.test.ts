@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { sameText } from "../src/memory.ts";
+import { givenText, ownText, textToolCalls } from "../src/repair.ts";
 import { hasTextCall } from "../src/turn-tools.ts";
 import { removalLines, commits } from "../src/workspace.ts";
 
@@ -19,6 +20,13 @@ describe("text patterns over crafted input", () => {
   it("looks for a tool call written as text quickly in a reply that repeats its opening tag", () => {
     // The local reply cap is far above 64 KB, and this took 20 seconds.
     for (const tag of ["<tool_call>\n", "<function=bash>\n"]) quick(() => expect(hasTextCall(tag.repeat(65_536))).toBe(false));
+  });
+
+  it("tells a repeated call from the agent's own quickly, in a reply and a conversation made of tags and escapes", () => {
+    const given = fill('\\\\"\\n<function=bash>');
+    quick(() => givenText([{ role: "user", content: given }]));
+    const packed = givenText([{ role: "user", content: given }]);
+    for (const reply of [fill("<tool_call>"), fill("<function=bash>"), fill("`<tool_call>"), `<tool_call><function=bash>${fill("<parameter=a1>bash")}`]) quick(() => { ownText(reply, packed); textToolCalls(reply, packed); });
   });
 
   it("tells a commit quickly, within one part of a command", () => {
