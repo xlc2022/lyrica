@@ -50,8 +50,9 @@ function collect(d: Lyricad, user: User, show: Api.Display): Api.Notification[] 
   const o = s.memory.openOwnerView(user.id);
   try {
     const titleOf = (store: PoolStore, id: string) => store.getThread(id)?.title || "A new thread";
+    const hidden = show.showHidden ? undefined : { general: o.general.hiddenThreads(), private: o.private.hiddenThreads() };
     /** A thread the display shows: its pool is on, and neither it nor a thread it is under is hidden while Show hidden is off. */
-    const shownThread = (pool: Pool, id: string) => shownPool(pool) && !!o[pool].getThread(id) && (show.showHidden || !o[pool].isHidden(id));
+    const shownThread = (pool: Pool, id: string) => shownPool(pool) && !!o[pool].getThread(id) && !hidden?.[pool].has(id);
     // Threads shared with the user: add to a pool, or decline. A private thread goes to Private only.
     for (const sh of s.shares.forUser(user.id)) {
       if (!shownPool(sh.pool)) continue;
@@ -87,26 +88,24 @@ function collect(d: Lyricad, user: User, show: Api.Display): Api.Notification[] 
       });
     }
     // Question text is read from the encrypted tool call; the table holds only pointers.
-    for (const pool of pools) for (const th of o[pool].listThreads({ includeHidden: true })) {
-      if (!shownThread(pool, th.id)) continue;
-      const q = o[pool].openQuestion(th.id);
-      if (!q) continue;
-      const ask = o[pool].readAsk(th.id, q.n);
+    for (const pool of pools) for (const q of o[pool].openQuestions()) {
+      if (!shownThread(pool, q.thread)) continue;
+      const ask = o[pool].readAsk(q.thread, q.n);
       if (!ask) continue;
       const order = [ask.recommended, ...ask.options.map((_, i) => i).filter(i => i !== ask.recommended)];
       // The row says what the card says: the agent's reason, never one answer's consequence standing in as a statement of fact. An
       // answer button's tooltip carries its consequence. A Run that needs what the person types offers the card in place
       // (GET …/question/card) instead of answering; its answer buttons answer without input, as on the card.
       const reason = ask.context?.trim() ?? "";
-      const step = ask.options.some(option => option.secret) ? o[pool].readStep(th.id, q.n) : undefined;
+      const step = ask.options.some(option => option.secret) ? o[pool].readStep(q.thread, q.n) : undefined;
       const run = !step ? undefined : step.tool === ROOT_TOOL ? "Password"
         : typeof step.step.secret === "string" ? step.step.secret : undefined;
-      out.push({ id: `question:${pool}/${th.id}/${q.n}`, type: "question", title: ask.question,
+      out.push({ id: `question:${pool}/${q.thread}/${q.n}`, type: "question", title: ask.question,
         detail: reason ? (reason.length > DETAIL ? `${reason.slice(0, DETAIL - 1)}…` : reason)
           : `${ask.options[ask.recommended]!.label}: ${ask.options[ask.recommended]!.consequence}`,
-        scope: pool, decision: true, thread: { pool, id: th.id }, at: q.asked,
+        scope: pool, decision: true, thread: { pool, id: q.thread }, at: q.asked,
         ...(run ? { run } : {}),
-        actions: order.filter(option => !ask.options[option]!.secret).map(option => ({ label: ask.options[option]!.label, title: ask.options[option]!.consequence, method: "POST", path: `${t(pool, th.id)}/questions/${q.n}/answer`, body: { option } })),
+        actions: order.filter(option => !ask.options[option]!.secret).map(option => ({ label: ask.options[option]!.label, title: ask.options[option]!.consequence, method: "POST", path: `${t(pool, q.thread)}/questions/${q.n}/answer`, body: { option } })),
       });
     }
     // A child thread posted an update, or waits on the user.

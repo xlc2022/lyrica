@@ -356,6 +356,8 @@ pool with a cheap request (for example, a list of models).
   sleep skips that pool, records "skipped: endpoint offline," and tries
   again at the next due time. The watermark does not move, thus nothing is
   lost. The next sleep includes a longer period.
+- **No usable model:** when a phase has no model that it is allowed to use,
+  sleep skips that pool and records "skipped: no usable model".
 - **Endpoint drops during the run:** phases that are already complete stay
   complete, and so do the scopes of Tidy that completed. The other phases
   run next time.
@@ -431,8 +433,12 @@ they saved credentials.
 
 `Sleep.run(userId, pool, reason)` returns the run (`SleepRunRecord`). The
 status is `complete`, `partial` or `skipped`. The skip reasons are `no-key`,
-`endpoint-down`, `no-activity`, `plan-limit` and `undone` (a person undid
-the run).
+`no-model`, `endpoint-down`, `no-activity`, `plan-limit` and `undone` (a
+person undid the run). A phase that did not finish has its `limit`, or the
+`error` that ended it, such as the answer of the model's server. The Sleep
+page shows it ("Stopped early: turn limit"). The error of a server can
+quote text, thus it stays out of the log, and a deletion of memory removes
+it from each run.
 
 - **Plans.** A run is skipped when the model of a phase is a plan with no
   usage left. A run that the limit of a plan stops ends partial. Each of
@@ -540,7 +546,9 @@ Phases are threads (`interface: "sleep"`, with the title `Sleep: <phase>`).
   the time zone of the user. A pool is due when a tick comes within 15
   minutes after that time (`SLEEP_DUE_MS`), once for that time. Thus a tick
   that a stalled event loop holds up, or a time that the clocks skip at the
-  start of summer time, still sleeps. A time changed to one more than 15
+  start of summer time, still sleeps. It is also due when its time passed
+  between two ticks, however long ago. Thus a machine that was suspended at
+  that time sleeps the pool when it wakes. A time changed to one more than 15
   minutes in the past waits for the next night. A pool in manual mode is
   omitted, and so is a pool whose run is already asked for. `lyricad`
   serves the API of the Sleep section and its event stream. It accepts

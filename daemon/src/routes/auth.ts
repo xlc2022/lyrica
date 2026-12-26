@@ -21,11 +21,11 @@ export function stateRoutes(c: RouteContext): Route[] {
     route("POST", "/api/setup", async (r): Promise<Api.LoginResponse> => {
       const body = await r.json<Api.SetupRequest>();
       // A wrong code counts on the same limiter as a wrong passphrase.
-      const user = await limited(d, [`unlock:${r.ip}`], () => d.setup(body), "wrong setup code", 403);
+      const { admin: user, passphraseNotSaved } = await limited(d, [`unlock:${r.ip}`], () => d.setup(body), "wrong setup code", 403);
       await d.keyAvailable(user.id);
       const { id } = d.sessions.login(r.cookie, user.id, () => false);
       r.res.setHeader("set-cookie", Sessions.setCookie(id));
-      return { user: card(user), replaced: false };
+      return { user: card(user), replaced: false, ...passphraseNotSaved ? { passphraseNotSaved } : {} };
     }),
     route("POST", "/api/login", async (r): Promise<Api.LoginResponse> => {
       const { login, password } = await r.json<Api.LoginRequest>();

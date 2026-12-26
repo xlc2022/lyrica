@@ -6,8 +6,8 @@ import { PassThrough } from "node:stream";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { Users } from "../src/index.ts";
 
-vi.mock("node:child_process", () => ({ spawn: vi.fn() }));
-import { spawn } from "node:child_process";
+vi.mock("node:child_process", () => ({ spawn: vi.fn(), spawnSync: vi.fn() }));
+import { spawn, spawnSync } from "node:child_process";
 import { Keyring, WrongPassword } from "../src/keyring.ts";
 import { SystemdCredentials } from "../src/credentials.ts";
 import { ARGON2, KDF_ITER, freshKeyring, memoryCredentials, profile } from "./helpers.ts";
@@ -104,6 +104,21 @@ describe("saved credentials", () => {
     expect((await loaded)?.toString()).toBe("made-up-passphrase");
     expect(readdirSync(dir)).toEqual(["self"]);
     expect(readFileSync(join(dir, "self"), "utf8")).toBe("sealed");
+  });
+
+  it("says a systemd too old to seal for a service user can't, before anything is saved", () => {
+    const dir = directory();
+    writeFileSync(join(dir, "systemd-creds"), "");
+    vi.stubEnv("PATH", dir);
+    vi.spyOn(process, "getuid").mockReturnValue(1000);
+    const says = (stdout: string) => {
+      vi.mocked(spawnSync).mockReturnValue({ stdout } as unknown as ReturnType<typeof spawnSync>);
+      return new SystemdCredentials(dir).unavailable();
+    };
+    expect(says("systemd 255 (255.4-1)\n+PAM\n")).toBe("saving the passphrase needs systemd 256 or later; this machine has 255");
+    expect(says("systemd 257 (257.3)\n")).toBeUndefined();
+    vi.unstubAllEnvs();
+    vi.restoreAllMocks();
   });
 
   it.each(["exit", "missing"])("drops partial stdout on %s failure", async (failure) => {

@@ -636,7 +636,7 @@ describe("sleep's changes", () => {
     // Five pages of about 11,300 characters: four fit 48,000, and the fifth is left to read_memory.
     for (let p = 0; p < 5; p++) for (let i = 0; i < 28; i++) remember(view, t, `Subject ${p}`, `${p}-${i} `.padEnd(400, "x"));
     const material = view.own.sleepMaterial(undefined, new Date(Date.now() + 1000).toISOString());
-    const prompt = sleepInstruction("tidy", { view, scope: tidyScope(view), user: "Ada", material, runId: "r1" });
+    const prompt = sleepInstruction("tidy", { view, scope: tidyScope(view), user: "Ada", zone: "UTC", material, runId: "r1" });
     expect(prompt.match(/of 16000 characters\)/g)).toHaveLength(4);
     expect(prompt).toMatch(/…and \[p:subject-\d\]: open them with read_memory\./);
     view.close();

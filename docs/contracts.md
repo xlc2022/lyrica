@@ -2518,7 +2518,8 @@ interface ContextMeter { report(): ContextInfo | undefined; contextLines(): stri
 - **Setting up** (Bootstrap): without `self.db`, `lyricad` is setting up:
   `State.setup: true`, and only `GET /api/state` and `POST /api/setup`
   (`SetupRequest { code, passphrase, saveCredentials?, name?, admin: { login,
-  password, displayName, pronouns? } }` → `LoginResponse`) answer, on
+  password, displayName, pronouns? } }` → `LoginResponse`, with `passphraseNotSaved` when it was to
+  be saved and couldn't be) answer, on
   loopback, the Unix socket and the Direct listener; the one-time code is
   in `<runtime>/setup-code` (0600), never in the log.
   - **Name.** `State.name` (the deployment name, `self.db` `settings`
@@ -3200,7 +3201,8 @@ bin/client.ts; docs/daemon.md, "Terminal clients"; see
 new Sleep({ users, memory, models, persona, proposals, hasKey, cwd, limits? })
 sleep.run(userId, pool, reason: "scheduled" | "manual"): Promise<SleepRun>  // queued: one run at a time
 // status: "complete" | "partial" | "skipped"
-// skipReason: "no-key" | "endpoint-down" | "no-activity" | "plan-limit" | "undone" (a person undid it: PoolStore.undoSleepRun)
+// skipReason: "no-key" | "no-model" | "endpoint-down" | "no-activity" | "plan-limit" | "undone" (a person undid it: PoolStore.undoSleepRun)
+// phases: each one's { thread, done, limit?, error? }: the limit it stopped at, or what else ended it (300 characters at most, dropped when memory is deleted)
 sleep.check(userId, pool)          // what would stop a run now, without recording anything
 sleep.stop(userId)                 // Lock: the run is marked partial
 sleep.prune(now?): number          // forgets phase threads older than 36 hours, memories kept

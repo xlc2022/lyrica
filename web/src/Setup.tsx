@@ -55,6 +55,7 @@ export function Setup({ userId, onCreated, onDone }: { userId?: string; onCreate
   const [admin, setAdmin] = useState({ login: "", password: "", displayName: "", pronouns: PRESETS["she/her"]! as Pronouns });
   const [mismatch, setMismatch] = useState("");
   const [noChatModel, setNoChatModel] = useState(false);
+  const [notSaved, setNotSaved] = useState(false);
   const [run, busy, error] = useTry();
 
   const create = () => run(async () => {
@@ -62,6 +63,7 @@ export function Setup({ userId, onCreated, onDone }: { userId?: string; onCreate
     if (passphrase !== repeat) throw new Error("The two passphrases differ.");
     const r = await post<LoginResponse>("/api/setup", { code: code.trim(), passphrase, saveCredentials: unlocked, name: name.trim() || "Lyrica", admin: { ...admin, login: admin.login.trim(), displayName: admin.displayName.trim() || admin.login.trim() } });
     setAgentName(name);
+    setNotSaved(!!r.passphraseNotSaved);
     onCreated(r);
     setStep("tailnet");
   });
@@ -107,7 +109,7 @@ export function Setup({ userId, onCreated, onDone }: { userId?: string; onCreate
 
         {at >= 3 && userId && <TailnetStep userId={userId} current={step === "tailnet"} name={name} onNext={() => setStep("models")} />}
         {at >= 4 && userId && <ModelsStep userId={userId} current={step === "models"} onNext={(none) => { setNoChatModel(none); setStep("done"); }} />}
-        {at >= 5 && userId && <DoneStep userId={userId} login={admin.login.trim()} unlocked={unlocked} noChatModel={noChatModel} onDone={onDone} />}
+        {at >= 5 && userId && <DoneStep userId={userId} login={admin.login.trim()} unlocked={unlocked} notSaved={notSaved} noChatModel={noChatModel} onDone={onDone} />}
       </div>
     </Gate>
   );
@@ -285,7 +287,7 @@ function ModelsStep({ userId, current, onNext }: { userId: string; current: bool
 }
 
 /** Done: the facts that matter now, and Start a chat. */
-function DoneStep({ userId, login, unlocked, noChatModel, onDone }: { userId: string; login: string; unlocked: boolean; noChatModel: boolean; onDone: () => void }) {
+function DoneStep({ userId, login, unlocked, notSaved, noChatModel, onDone }: { userId: string; login: string; unlocked: boolean; notSaved: boolean; noChatModel: boolean; onDone: () => void }) {
   const [access, setAccess] = useState<WebAccess>();
   const [tn, setTn] = useState<Tailnet>();
   useEffect(() => {
@@ -306,7 +308,8 @@ function DoneStep({ userId, login, unlocked, noChatModel, onDone }: { userId: st
         {tn?.state === "connected" && <><dt>Tailnet</dt><dd className="mono">{tn.tailnet}{tn.dnsName ? ` · ${tn.dnsName}` : ""}</dd></>}
       </dl>
       {noChatModel && <p className="warn-text">Choose a conversation model in Models → Tasks before starting a chat.</p>}
-      {!unlocked && <p>The server starts locked after each restart, until the passphrase is entered.</p>}
+      {notSaved && <p className="warn-text">The passphrase couldn't be saved.</p>}
+      {(!unlocked || notSaved) && <p>The server starts locked after each restart, until the passphrase is entered.</p>}
       <div className="row"><button type="button" className="primary" onClick={onDone}>Start a chat</button></div>
     </section>
   );

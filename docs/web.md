@@ -1106,7 +1106,7 @@ or `…/panel/t/<pool>/<project-thread>/threads`. A project's threads list is
   task, a cloud one to General, and a later local one only to a column no
   line holds yet, its line reading Not in use otherwise; or Skip), Done (the addresses to open the web UI
   at with the fingerprint, the administrator's login, the tailnet, and a
-  sentence when the daemon starts locked), **Start a chat**. The current step's
+  sentence when the daemon starts locked, or when the passphrase couldn't be saved), **Start a chat**. The current step's
   button is the one primary; a done step's turns secondary; the fields of a
   done step stay editable until Create. A wrong code says so at Create and
   counts on the unlock limiter; too many say to wait, longer after each
