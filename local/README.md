@@ -204,7 +204,7 @@ wait for each to let go of its connection), then ask every host at once,
 all within 3 seconds, so nothing new reaches a host after it forgets.
 
 The request cannot remove copies in llama.cpp's RAM prompt cache or the
-prefix cache of a Maya model. The picker warns about Maya in the tooltip and
+prefix cache of a Maya model or the last conversation of a Strata model. The picker warns about both in the tooltip and
 below a selected model in the chat header and Settings. It warns about a vLLM
 model in the same places when its entry has no `forgets`: the host is older,
 or the model is for dictation. See [host data](../docs/guides/local-client.md#host-data)

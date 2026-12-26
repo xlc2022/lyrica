@@ -11,7 +11,7 @@ import { HostError, invalid } from "./http.ts";
 import { ENGINE_NAMES, engineOf, notInstalled, type EngineId } from "./engines.ts";
 import { loadCancelled, type Backend, type LoadProgress, type Measured } from "./backends.ts";
 import { isCmp, type Gpu, type GpuMonitor } from "./gpus.ts";
-import { MAYA_ARCHITECTURES, MAYA_OWN_ARCHITECTURES, type Engine, type TextModel } from "./library.ts";
+import { MAYA_ARCHITECTURES, MAYA_OWN_ARCHITECTURES, STRATA_ARCHITECTURE, type Engine, type TextModel } from "./library.ts";
 import type { Logger } from "./log.ts";
 import {
   autoContext, concurrentOf, contextOf, mayaKvPerToken, CPU_OPTION, maxContextOf, defaultGpu, neverFits, options, OVERHEAD, overheadOn, placementKey, ramMost, servedContext, serverOf, sizes, SERVER_NAMES, SERVERS, usesMtp, usesVision,
@@ -33,6 +33,8 @@ const RANK: Record<Priority, number> = { chat: 0, image: 1, background: 2 };
 const MIN_COMPUTE: Partial<Record<Server, number>> = { vllm: 7.5 };
 /** The CMP 100-210's compute capability, for a driver whose nvidia-smi doesn't report one. */
 const CMP_COMPUTE = 7.0;
+/** The compute capability Strata's image is built for (host/strata/Dockerfile): a V100's, and a CMP 100-210's. */
+export const STRATA_COMPUTE = 7.0;
 const GIB = 1024 ** 3;
 
 export const paused = () => new HostError(503, "paused", "The model host is paused.");
@@ -93,7 +95,7 @@ interface Job {
 
 export interface SchedulerOptions {
   monitor: GpuMonitor;
-  backends: { llamacpp: Backend; vllm: Backend; maya?: Backend; comfyui?: Backend; speech?: Backend; whispercpp?: Backend; koharu?: Backend };
+  backends: { llamacpp: Backend; vllm: Backend; maya?: Backend; strata?: Backend; comfyui?: Backend; speech?: Backend; whispercpp?: Backend; koharu?: Backend };
   state: StateFile;
   log: Logger;
   now?: () => number;
@@ -112,6 +114,8 @@ export interface SchedulerOptions {
   cpuServers?: Server[];
   /** Each NVIDIA GPU's compute capability (7.5 for sm_75), where nvidia-smi reports it. */
   computeCap?: (index: number) => number | undefined;
+  /** The memory of the largest V100-class GPU here, in bytes: a Muse Glimmer GGUF that fits it whole is Strata's. */
+  strataRoom?: number;
   /** The oldest compute capability each server's image runs on; a GPU older than that never allows it. */
   minCompute?: Partial<Record<Server, number>>;
   /** How the servers reach the GPUs, for the status. */
@@ -225,18 +229,23 @@ export class Scheduler {
 
   /** Whether this host lists the model: whisper.cpp's and Koharu's only where they are installed or could be. */
   serves(model: TextModel): boolean {
-    if (model.engine === "maya") return !!this.o.backends.maya;
+    if (model.engine) return !!this.o.backends[model.engine];
     if (model.server === "koharu") return !!this.o.backends.koharu || !!this.o.offers?.("koharu");
     return model.server !== "whispercpp" || !!this.o.backends.whispercpp || !!this.o.offers?.("whispercpp");
   }
 
-  /** The servers this host runs in llama.cpp's place for some models: Maya, where it's installed. */
+  /** The servers this host runs in llama.cpp's place for some models: Maya and Strata, where they're installed. */
   get engines(): Engine[] {
-    return this.o.backends.maya ? ["maya"] : [];
+    return (["maya", "strata"] as const).filter((e) => this.o.backends[e]);
   }
 
-  /** The model as this host serves it: a DeepSeek V4.1 or GLM-5.3 GGUF, or Maya's own GLM-5.3-Flash or Mistral 5 Nano quant, is Maya's where that engine is installed (docs/briefs/maya-engine.md), else llama.cpp's. */
+  /** The model as this host serves it: a DeepSeek V4.1 or GLM-5.3 GGUF, or Maya's own GLM-5.3-Flash or Mistral 5 Nano quant, is Maya's where that engine is installed (docs/briefs/maya-engine.md). A Muse Glimmer GGUF a V100-class card holds is Strata's likewise (docs/briefs/strata-engine.md). Any other is llama.cpp's. */
   withEngine(model: TextModel): TextModel {
+    if (this.o.backends.strata && this.o.strataRoom && model.format === "gguf" && model.architecture === STRATA_ARCHITECTURE && model.kind === "chat") {
+      const strata: TextModel = { ...model, engine: "strata" };
+      const { weights, kv } = sizes(strata, { placement: { mode: "auto" } });
+      return weights + kv <= this.o.strataRoom - defaultGpu().keepFree ? strata : model;
+    }
     return this.o.backends.maya && model.format === "gguf" && !!model.architecture && (MAYA_ARCHITECTURES.includes(model.architecture) || (!!model.mayaQuant && MAYA_OWN_ARCHITECTURES.includes(model.architecture))) && model.kind === "chat"
       ? { ...model, engine: "maya", capabilities: { ...model.capabilities, vision: !!model.mayaParts?.vision,
         ...(model.mayaParts?.dspark ? { dspark: true } : {}), ...(model.mayaParts?.direction ? { ablate: true } : {}) },
@@ -245,6 +254,12 @@ export class Scheduler {
 
   onCpu(model: TextModel): boolean {
     return this.cpuServers.includes(serverOf(model));
+  }
+
+  /** The GPUs a model may be placed on: for Strata's only the V100-class ones, which its kernels are built for. */
+  private gpusOf(model: TextModel): Gpu[] {
+    const gpus = this.gpusFor(serverOf(model));
+    return model.engine === "strata" ? gpus.filter((g) => this.capability(g.index) === STRATA_COMPUTE) : gpus;
   }
 
   /**
@@ -271,9 +286,9 @@ export class Scheduler {
     });
   }
 
-  async validationGpus(server: Server): Promise<Gpu[]> {
+  async validationGpus(model: TextModel): Promise<Gpu[]> {
     await this.readGpus();
-    return this.gpusFor(server).map((g) => ({ ...g, used: Math.max(0, g.used - [...this.loaded.values()].reduce((n, l) => n + (l.vram[g.index] ?? 0), 0)) }));
+    return this.gpusOf(model).map((g) => ({ ...g, used: Math.max(0, g.used - [...this.loaded.values()].reduce((n, l) => n + (l.vram[g.index] ?? 0), 0)) }));
   }
 
   /** A router child disappeared; the next request must load it again. */
@@ -298,8 +313,7 @@ export class Scheduler {
   private tooOld(index: number, server: Server): number | null {
     const min = (this.o.minCompute ?? MIN_COMPUTE)[server];
     if (min === undefined) return null;
-    const gpu = this.gpus.find((g) => g.index === index);
-    const cc = this.o.computeCap?.(index) ?? (isCmp(gpu?.pciId) ? CMP_COMPUTE : undefined);
+    const cc = this.capability(index);
     return cc !== undefined && cc < min ? min : null;
   }
 
@@ -352,7 +366,7 @@ export class Scheduler {
     // Maya's nemochonk_default_drafting turns drafting off on a single CUDA card under 60 GiB.
     // Resolve it before sizing the per-slot caches, and pass that same decision to the supervisor.
     if (model.engine === "maya" && model.architecture === "nemochonk" && s.mtp === undefined) {
-      const [placement] = options(model, s, this.gpusFor(serverOf(model)), (i) => this.gpuSettings(i));
+      const [placement] = options(model, s, this.gpusOf(model), (i) => this.gpuSettings(i));
       const card = placement?.gpus.length === 1 ? this.gpus.find((g) => g.index === placement.gpus[0]) : undefined;
       if (card && card.total > 0 && card.total < 60 * GIB) s = { ...s, mtp: false };
     }
@@ -388,7 +402,7 @@ export class Scheduler {
    */
   private othersView(model: TextModel): Gpu[] {
     const stays = (x: Loaded) => this.pinned(x.model.id) || recalls(x.model);
-    return this.gpusFor(serverOf(model)).map((g) => ({
+    return this.gpusOf(model).map((g) => ({
       ...g, used: Math.max(0, g.used - [...this.loaded.values()].filter((x) => x.model.id !== model.id && !stays(x)).reduce((n, x) => n + (x.vram[g.index] ?? 0), 0)),
     }));
   }
@@ -416,9 +430,10 @@ export class Scheduler {
       if (!this.o.backends.whispercpp) throw new HostError(503, "model_unavailable", "This host has no whisper.cpp server.");
       return this.o.backends.whispercpp;
     }
-    if (model.engine === "maya") {
-      if (!this.o.backends.maya) throw new HostError(503, "model_unavailable", notInstalled(ENGINE_NAMES.maya));
-      return this.o.backends.maya;
+    if (model.engine) {
+      const backend = this.o.backends[model.engine];
+      if (!backend) throw new HostError(503, "model_unavailable", notInstalled(ENGINE_NAMES[model.engine]));
+      return backend;
     }
     return model.server === "vllm" ? this.o.backends.vllm : this.o.backends.llamacpp;
   }
@@ -455,13 +470,14 @@ export class Scheduler {
     if (!opts.length) {
       const server = serverOf(model);
       if (job.gpu !== undefined) return `GPU ${job.gpu} doesn't allow images.`;
+      if (model.engine === "strata") return "Strata needs a V100-class GPU (compute capability 7.0) that allows llama.cpp, and none here is or does.";
       const floor = MODEL_COMPUTE[model.server ?? ""];
       if (floor !== undefined && this.gpus.every((g) => this.below(g.index, floor))) return `${model.server === "koharu" ? "Headless Koharu" : SERVER_NAMES[server]} needs a GPU of compute capability ${floor.toFixed(1)} or newer, and none here is.`;
       const min = this.gpus.map((g) => this.tooOld(g.index, server)).find((n) => n !== null);
       return min ? `${SERVER_NAMES[server]} needs a GPU of compute capability ${min.toFixed(1)} or newer, and no other GPU here allows it.` : `No GPU allows ${SERVER_NAMES[server]} for this model.`;
     }
     const s = this.served(model);
-    const empty = this.gpusFor(serverOf(model)).map((g) => ({ ...g, used: 0 }));
+    const empty = this.gpusOf(model).map((g) => ({ ...g, used: 0 }));
     const reasons = opts.map((o) => neverFits(model, s, { ...o, need: this.needOf(model, o, s) }, empty, (i) => this.gpuSettings(i), this.ramAllowance));
     if (reasons.some((r) => r === null)) return null;
     // Why the way with the most GPUs can't: the one with the best chance, so its reason says the most.
@@ -477,16 +493,20 @@ export class Scheduler {
     return this.serverOptions(job);
   }
 
+  /** GPU `index`'s compute capability: as nvidia-smi reports it, or a CMP's. */
+  private capability(index: number): number | undefined {
+    return this.o.computeCap?.(index) ?? (isCmp(this.gpus.find((g) => g.index === index)?.pciId) ? CMP_COMPUTE : undefined);
+  }
+
   /** Whether GPU `index`'s compute capability is known, or a CMP's, and older than `min`. */
   private below(index: number, min: number): boolean {
-    const gpu = this.gpus.find((g) => g.index === index);
-    const cc = this.o.computeCap?.(index) ?? (isCmp(gpu?.pciId) ? CMP_COMPUTE : undefined);
+    const cc = this.capability(index);
     return cc !== undefined && cc < min;
   }
 
   private serverOptions(job: { model: TextModel; gpu?: number }): Option[] {
     const s = this.served(job.model);
-    const gpus = this.gpusFor(serverOf(job.model));
+    const gpus = this.gpusOf(job.model);
     // A spill is sized for the GPUs once the models that can be unloaded are.
     if (job.gpu === undefined) return options(job.model, s, this.othersView(job.model), (i) => this.gpuSettings(i), this.ramAllowance, this.overheads.get(job.model.id));
     // ComfyUI: its one GPU, which must allow images.
@@ -1424,7 +1444,7 @@ export class Scheduler {
   expectedRam(model: TextModel): number {
     if (this.onCpu(model) || model.server !== "llamacpp") return 0;
     const s = this.served(model);
-    const empty = this.gpusFor(serverOf(model)).map((g) => ({ ...g, used: 0 }));
+    const empty = this.gpusOf(model).map((g) => ({ ...g, used: 0 }));
     const o = this.optionsFor({ model }).find((x) => !neverFits(model, s, { ...x, need: this.needOf(model, x, s) }, empty, (i) => this.gpuSettings(i), this.ramAllowance));
     return o?.ram ?? 0;
   }

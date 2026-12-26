@@ -331,8 +331,8 @@ These rules apply:
   served. To serve a different model, first turn API access off.
 - The requests of your programs do not share the prompt cache with the
   chats of Lyrica, unless you select **Share prompt cache**.
-- You can select a vLLM model, a Maya model or an embedding model only
-  with **Share prompt cache** selected.
+- You can select a vLLM model, a Maya model, a Strata model or an
+  embedding model only with **Share prompt cache** selected.
 
 The details are in [host/README.md](../../host/README.md#api-access) and
 [host/API.md](../../host/API.md#api-access).

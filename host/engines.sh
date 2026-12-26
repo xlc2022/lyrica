@@ -48,6 +48,8 @@ engine_refused() {
       # No capability read isn't a reason: nvidia-smi may not name it.
       [[ -z $CAPS ]] || awk -v caps="$CAPS" 'BEGIN { n = split(caps, c, " "); for (i = 1; i <= n; i++) if (c[i] + 0 >= 7.5) exit 0; exit 1 }' ||
         echo "needs an NVIDIA GPU of compute capability 7.5 or newer" ;;
+    # Its kernels are built for Volta alone: a V100, or a CMP 100-210.
+    strata) [[ $CMP == 1 || " $CAPS " == *" 7.0 "* ]] || echo "needs a V100-class NVIDIA GPU (compute capability 7.0)" ;;
     maya) [[ -n $DRIVER && ${DRIVER%%.*} -ge 580 ]] || echo "needs NVIDIA driver 580 or newer (this host has ${DRIVER:-none})" ;;
   esac
 }
@@ -79,6 +81,8 @@ choose_engines() { # given, the flag's list, the module's file, .env existed
     for id in "${ENGINE_IDS[@]}"; do
       # Maya was the one that had to be asked for: that choice stays, whatever the driver.
       if [[ $id == maya ]]; then [[ $(env_value MAYA) != 1 ]] || want_engine maya
+      # Strata is newer than the choice.
+      elif [[ $id == strata ]]; then continue
       # whisper.cpp was there beside a CMP 100-210 only.
       elif [[ $id == whispercpp && $CMP == 0 ]]; then continue
       elif ! engine_hidden "$id" && [[ -z $(engine_refused "$id") ]]; then want_engine "$id"

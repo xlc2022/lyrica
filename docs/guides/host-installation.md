@@ -260,6 +260,7 @@ installer shows the other engines with their download and disk sizes:
 | Kokoro, Qwen3-TTS | Voices |
 | Headless Koharu | The translation of text in pictures |
 | Project Maya | DeepSeek V4.1, GLM-5.3 and Maya’s GLM-5.3-Flash and Mistral 5 Nano files. The image build takes 20 to 40 minutes the first time. On DeepSeek, the first load also does a 10–30 minute [drafter test](host-library.md#set-up-a-maya-model). Pin the embedding and reranker models you need before you load a Maya model. |
+| Strata | Muse Glimmer 1.5 30B with a long context, on a V100 or an unlocked CMP 100-210 with 16 GB. Refer to [Set up Muse Glimmer on Strata](host-library.md#set-up-muse-glimmer-on-strata). |
 
 1. Type the number of an engine to add it or remove it.
 2. Press Enter to install the engines with an `x`. On a new host, `d` installs
@@ -319,7 +320,7 @@ Use these options for a second run or a run without questions
 | `--vendor nvidia\|amd`, `--amd-backend rocm\|vulkan`, `--hsa-override VER` | Override the detected values. |
 | `--yes` | No questions: defaults and flags. |
 | `--cmp-unlock` | On a CMP 100-210, installs the unlock and does not ask (`--yes` alone skips the unlock). |
-| `--engines LIST` | The engines besides llama.cpp, with commas between: `comfyui`, `vllm`, `whispercpp`, `kokoro`, `qwen-tts`, `koharu`, `maya`. `--engines ''` is none. Refer to [Choose the engines](#choose-the-engines). |
+| `--engines LIST` | The engines besides llama.cpp, with commas between: `comfyui`, `vllm`, `whispercpp`, `kokoro`, `qwen-tts`, `koharu`, `maya`, `strata`. `--engines ''` is none. Refer to [Choose the engines](#choose-the-engines). |
 | `--no-gpu-p2p`, `--gpu-p2p` | Turns off direct copies between GPUs for a model that is split across them (vLLM). Use it on a board where the copies hang, such as a board whose IOMMU translates (`dmesg` shows "Default domain type: Translated"). It is slower. The kernel option `iommu=pt` frequently repairs P2P and is the better solution. Kept in `.env` (`NCCL_P2P_DISABLE=1`) until `--gpu-p2p`. Refer to host/README.md, GPU P2P. |
 | `--no-start` | Writes `.env` only. |
 | `--no-gpu` | `host-api` only, no model servers. CI uses this. |

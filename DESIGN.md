@@ -1439,6 +1439,10 @@ uses Maya's speed calibration. Refusal ablation is a request field. The
 clients resolve a thread override over a personal default for that copy,
 initially on. See [Project Maya](host/README.md#project-maya).
 
+**Strata, optional.** On a V100-class card, the engine `strata` serves the
+Muse Glimmer GGUFs the card holds whole, in llama.cpp's place, one request at
+a time and filling the card. See [Strata](host/README.md#strata).
+
 #### One way in
 
 Only the host API container is reachable from outside. The harness

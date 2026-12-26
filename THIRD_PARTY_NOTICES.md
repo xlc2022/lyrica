@@ -81,6 +81,9 @@ images:
 - **llama.cpp** (`host/llamacpp/`), **whisper.cpp** (`host/whispercpp/`),
   **stable-diffusion.cpp** (`host/sdcpp/`), and **Project Maya**
   (`host/vllm/Dockerfile.maya`, `mw00/project-maya`): `MIT`.
+- **Strata** (`host/strata/`, `Niko1221/Strata`) with the V100 patch of
+  `Abdelhayali/strata-v100`: `MIT`. `host/strata/checkpoint.patch` changes
+  Strata's source. The image keeps the licences in `/opt/strata/licenses`.
 - **vLLM** (`host/vllm/`): `Apache-2.0`.
 - **Speech servers** (`host/speech/`, `host/speech-qwen/`): Kokoro / ONNX
   Runtime (`Apache-2.0` / `MIT`), `faster-qwen3-tts` / `qwen-tts` / PyTorch

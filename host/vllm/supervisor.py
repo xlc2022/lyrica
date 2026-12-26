@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """Runs one vLLM server per model, as host-api asks in /serving/vllm.json;
-with ENGINE=maya, Project Maya's servers from /serving/maya.json instead.
+with ENGINE=maya, Project Maya's servers from /serving/maya.json instead, and
+with ENGINE=strata, Strata's from /serving/strata.json.
 
-The vLLM and Maya images have only Python, so this small part of the
+The vLLM, Maya and Strata images have only Python, so this small part of the
 host is Python. host-api writes the file; this script starts, stops and restarts
 servers to match it. It has no listener of its own and never sees the Docker
 socket.
@@ -25,7 +26,7 @@ STATE = os.environ.get("VLLM_STATE", f"/serving/{ENGINE}.json")
 STATUS = os.environ.get("VLLM_STATUS", f"/status/{ENGINE}.json")
 COMMAND = os.environ.get("VLLM_COMMAND", ENGINE).split()
 # The server's line once it answers: after it, nothing a server prints is kept.
-READY = "ready: http://" if ENGINE == "maya" else "Application startup complete"
+READY = "ready: http://" if ENGINE in ("maya", "strata") else "Application startup complete"
 # An exception's last line, such as "ImportError: soundfile is not installed".
 EXCEPTION = re.compile(r"\b([A-Za-z_][\w.]*(?:Error|Exception)): (\S.*)")
 
@@ -421,8 +422,62 @@ def maya_run(spec):
                            "--host", "0.0.0.0", "--port", str(int(spec["port"]))])
 
 
-def maya_argv(spec):
-    return [sys.executable, os.path.abspath(__file__), "--maya-run", json.dumps(spec)]
+# Strata (the engine strata; docs/briefs/strata-engine.md): its Python server and strata-glimmer, for Muse Glimmer
+# 1.5 30B on one GPU of compute capability 7.0, from the image host/strata/Dockerfile builds.
+STRATA = os.environ.get("STRATA_ROOT", "/opt/strata")
+STRATA_PYTHON = os.environ.get("STRATA_PYTHON", f"{STRATA}/venv/bin/python")
+# Nothing said how the model should sample: Meta's generation_config.json. Without it Strata writes greedily.
+MUSE_SAMPLING = {"temperature": 1.0, "top_p": 0.95, "top_k": 64}
+
+
+def strata_config(spec, tokenizer):
+    """The config strata-v100's muse/run.py writes, with the settings its long runs on a CMP 100-210 used. --kv is
+    always given (its own choice drops to q4_1 from 128K); --kv-spill-dir never is, as it writes the conversation to
+    disk. There is no log: the engine's lines are dropped."""
+    args = ["--model", spec["model"]]
+    if spec.get("draft"):
+        args += ["--draft", spec["draft"]["model"]]
+    args += ["--parallel", "1", "--host-selector", "0", "--prefill-chunk", "2048",
+             "--ctx", str(spec["maxModelLen"]), "--kv", spec["kvType"]]
+    if spec.get("mmproj"):
+        # The projector reads pictures on the processor, so the context keeps the whole GPU.
+        args += ["--mmproj", spec["mmproj"], "--vision-mode", "cpu"]
+    return {
+        "exe": f"{STRATA}/strata-glimmer", "args": args, "cwd": f"{STRATA}/terminal", "tokenizer": tokenizer,
+        "model_name": spec["name"], "gpu": spec["gpus"], "cuda": 12, "arch": "muse-glimmer", "answer_room": False,
+        "sampling": MUSE_SAMPLING,
+        # Its loop breaker rewrites what the model writes. All 13 layers with a full cache stay on the GPU.
+        "env": {"GLIMMER_LOOP_BREAK": "0", "GLIMMER_KV_RESIDENT": "13"},
+    }
+
+
+def strata_run(spec):
+    """Writes the model's tokenizer and the run config to /tmp (memory), then becomes Strata's server. A failure ends
+    with one "StrataError: ..." line, which watch() keeps for host-api."""
+    try:
+        folder = os.path.join(os.environ.get("TMPDIR", "/tmp"), "strata", hashlib.sha256(spec["name"].encode()).hexdigest()[:16])
+        shutil.rmtree(folder, ignore_errors=True)
+        os.makedirs(folder)
+        tokenizer = os.path.join(folder, "tokenizer")
+        done = subprocess.run([f"{STRATA}/strata-glimmer", "--export-tokenizer", spec["model"], tokenizer],
+                              stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+        if done.returncode != 0:
+            lines = [ln for ln in done.stdout.decode("utf-8", "replace").splitlines() if ln.strip()]
+            raise RuntimeError("its tokenizer couldn't be read: " + (lines[-1][:240] if lines else f"exit {done.returncode}"))
+        config = os.path.join(folder, "run.json")
+        with open(config, "w") as f:
+            json.dump(strata_config(spec, tokenizer), f)
+        os.chdir(f"{STRATA}/terminal")
+    except Exception as e:  # noqa: BLE001 - said once, for host-api
+        print(f"StrataError: {e}", flush=True)
+        sys.exit(1)
+    # --offline: no picture is fetched from an address, and nothing is looked up or downloaded.
+    os.execvp(STRATA_PYTHON, [STRATA_PYTHON, "-m", "serve.server", "--engine", "strata", "--config", config,
+                              "--host", "0.0.0.0", "--port", str(int(spec["port"])), "--no-api-key", "--offline"])
+
+
+# How each engine's server starts, where it isn't one command: this file again, which becomes the server.
+RUNS = {"maya": ("--maya-run", maya_run), "strata": ("--strata-run", strata_run)}
 
 
 def start(spec):
@@ -436,11 +491,11 @@ def start(spec):
     # A stretched model is served past its config's max_position_embeddings.
     if spec.get("ropeOverride"):
         env["VLLM_ALLOW_LONG_MAX_MODEL_LEN"] = "1"
-    if ENGINE != "maya":
+    if ENGINE not in RUNS:
         # Where vLLM finds lyrica_forget.
         env["PYTHONPATH"] = os.pathsep.join(filter(None, [os.path.dirname(os.path.abspath(__file__)), env.get("PYTHONPATH")]))
     # Its own process group, so stopping it also stops vLLM's engine processes.
-    command = maya_argv(spec) if ENGINE == "maya" else argv(spec)
+    command = [sys.executable, os.path.abspath(__file__), RUNS[ENGINE][0], json.dumps(spec)] if ENGINE in RUNS else argv(spec)
     proc = subprocess.Popen(command, env=env, start_new_session=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
     proc.lyrica_ready = False
     proc.lyrica_cause = None
@@ -557,7 +612,8 @@ def main():
 
 
 if __name__ == "__main__":
-    if len(sys.argv) == 3 and sys.argv[1] == "--maya-run":
-        maya_run(json.loads(sys.argv[2]))
+    run = next((f for flag, f in RUNS.values() if sys.argv[1:2] == [flag] and len(sys.argv) == 3), None)
+    if run:
+        run(json.loads(sys.argv[2]))
     else:
         main()

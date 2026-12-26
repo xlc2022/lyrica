@@ -1,6 +1,6 @@
 # The images CI builds (.github/workflows/prebuilt-images.yml) and install.sh
 # pulls, building them here only when a pull can't be had: the CMP 100-210's
-# own (llamacpp/, sdcpp/, whispercpp/), ComfyUI on CUDA (comfyui/), the Kokoro
+# own (llamacpp/, sdcpp/, whispercpp/), Strata (strata/), ComfyUI on CUDA (comfyui/), the Kokoro
 # speech server's two CUDA flavours (speech/ as speech-cuda and
 # speech-cuda-volta), the Qwen3-TTS one's two (speech-qwen/ as
 # speech-qwen-cu126 and speech-qwen-cu130) and Headless Koharu (koharu/). Sourced by both, so they agree on where the images are, what they're built for and
@@ -17,7 +17,7 @@ PREBUILT_REGISTRY=${LYRICA_HOST_REGISTRY:-ghcr.io/xlc2022}
 prebuilt_archs() {
   case $1 in
     llamacpp) echo "70-real;75-real;80-real;86-real;89-real;120-real" ;;
-    sdcpp) echo "70-real" ;;
+    sdcpp|strata) echo "70-real" ;;
     whispercpp) echo "70-real;75-real;80-real;86-real;89-real;120-real" ;;
     # The cards PyTorch 2.14's wheels run on: CUDA 12.6's still have Volta;
     # CUDA 13's start at Turing and add Blackwell.
@@ -90,6 +90,7 @@ prebuilt_for() {
     speech-qwen-*) echo "Qwen3-TTS voices" ;;
     koharu) echo "Headless Koharu" ;;
     comfyui) echo "ComfyUI" ;;
+    strata) echo "Strata" ;;
     speech-*) echo "Kokoro voices" ;;
     *) echo "CMP 100-210" ;;
   esac

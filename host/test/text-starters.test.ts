@@ -31,6 +31,21 @@ describe("text starters", () => {
     expect(on(["llamacpp", "qwen-tts"]).has("qwen3-tts-1.7b-base")).toBe(true);
   });
 
+  it("lists Strata's Muse Glimmer where it's installed, on one 16 GB card, each with its drafter and projector", () => {
+    const two = { gpus: [gpu(16), gpu(8)] }, ids = ["muse-glimmer-1.5-30b-iq3-xxs", "muse-glimmer-1.5-30b-abliterated-iq3-xxs"];
+    const on = byId(listStarters(host({ ...two, engines: ["strata"] }), [], new Set()));
+    const small = byId(listStarters(host({ gpus: [gpu(12), gpu(12)], engines: ["strata"] }), [], new Set()));
+    for (const id of ids) {
+      expect(byId(listStarters(host(two), [], new Set())).has(id)).toBe(false);
+      expect(on.get(id)).toMatchObject({ engine: "strata", vision: true, fits: "gpu", size: 12_627_774_976 + 1_645_665_280 + 1_664_293_760 });
+      expect(small.get(id)!.fits).toBe("too_big");
+      expect(TEXT_STARTERS.find((s) => s.id === id)).toMatchObject({
+        draft: { path: "lyrica/huggingface/ISTA-DASLab/Muse-Glimmer-1.5-30B-GSQ-RCO-GGUF/dflash-Muse-Glimmer-1.5-30B-Q4_K.gguf" },
+        projector: { path: "lyrica/huggingface/meta-models/Muse-Glimmer-1.5-30B-GGUF/mmproj-Muse-Glimmer-1.5-30B-INT4.gguf" },
+      });
+    }
+  });
+
   it("lists the starters of an engine that could be installed here, each naming it", () => {
     const servers = ["llamacpp"], gpus = [gpu(24, servers)];
     const on = (o: Partial<StarterHost>) => byId(listStarters(host({ servers, gpus, installed: ["llamacpp"], backend: "cuda", ...o }), [], new Set()));

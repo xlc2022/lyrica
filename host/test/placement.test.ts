@@ -24,6 +24,34 @@ describe("requests a chat model serves at once", () => {
   });
 });
 
+describe("Muse Glimmer on Strata", () => {
+  // The IQ3_XXS file, its drafter and projector, as the host reads them, on a CMP 100-210: 200K at f16 ran there with
+  // 15.5 GiB in use, 256K at q4_1 ran, and 256K at f16 ran out of memory.
+  const muse = textModel("muse.gguf", 1, {
+    engine: "strata", architecture: "muse-glimmer", size: 12_627_774_976, inputBytes: 2_689_597_440, contextLength: 1_048_576, kvPerToken: 6656,
+    kvWindows: [{ elements: 19_968, window: 2048 }], mmproj: "mmproj.gguf", mmprojSize: 1_664_293_760, mtp: "dflash.gguf", mtpSize: 1_645_665_280, draftTokens: 15,
+  });
+  const auto = { placement: { mode: "auto" as const } };
+  const card = [{ ...gpu(0, 16, "CMP 100-210"), used: 0 }];
+
+  it("takes 200K by itself, 256K with a q4_1 cache, and refuses what ran out of memory", () => {
+    expect(autoContext(muse, auto, card, all)).toBe(204_800);
+    expect(autoContext(muse, { ...auto, kvCacheType: "q4_1" }, card, all)).toBe(262_144);
+    expect(() => validate(muse, { ...auto, contextLength: 262_144 }, card, all)).toThrow(/A context of 262144 tokens needs about .* GB more than GPU 0 has/);
+    expect(() => validate(muse, { ...auto, contextLength: 262_144, kvCacheType: "q4_1" }, card, all)).not.toThrow();
+    // Pictures are read on the processor: the projector takes nothing from the context.
+    expect(autoContext(muse, { ...auto, vision: false }, card, all)).toBe(204_800);
+  });
+
+  it("answers one request at a time on one GPU, which it fills", () => {
+    expect(concurrentOf(muse, { ...auto, contextLength: 204_800, parallel: 2 })).toBe(1);
+    const two = [...card, { ...card[0]!, index: 1 }];
+    expect(options(muse, { ...auto, contextLength: 32_768 }, two, all).map((o) => o.need)).toEqual([{ 0: 15.5 * GIB }, { 1: 15.5 * GIB }]);
+    expect(() => validate(muse, { placement: { mode: "gpus", gpus: [0, 1] } }, two, all)).toThrow("Strata runs a model on one GPU.");
+    expect(() => validate(muse, { ...auto, parallel: 2 }, card, all)).toThrow("parallel is for llama.cpp; Strata serves this model.");
+  });
+});
+
 describe("placements, as they are saved", () => {
   const gpus = [gpu(0, 24), gpu(1, 24), gpu(2, 96, "RTX PRO 6000")];
   const llama = textModel("llama", 20, { contextLength: 131072, kvPerToken: 2 * 64 * 8 * 128 });

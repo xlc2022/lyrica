@@ -1,0 +1,45 @@
+# Strata for Muse Glimmer 1.5 30B on a V100 or an unlocked CMP 100-210 (the
+# engine strata; docs/briefs/strata-engine.md). Like vLLM and Maya it runs one
+# server per model, from /serving/strata.json, through host/vllm/supervisor.py
+# (ENGINE=strata), on the models network with no route out, logging nothing.
+# A model takes nearly the whole GPU, so host-api unloads the others first.
+volumes:
+  strata-status: {}
+
+services:
+  host-api:
+    volumes:
+      - strata-status:/strata-status:ro
+
+  strata:
+    profiles: [strata]
+    # The image CI publishes (prebuilt.sh), or one built here (compose.strata.build.yaml).
+    image: ${STRATA_IMAGE:?run install.sh}
+    restart: unless-stopped
+    init: true
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    environment:
+      # Its settings, and the model's tokenizer; the root file system is read-only.
+      HOME: /tmp
+      ENGINE: strata
+      CUDA_DEVICE_ORDER: PCI_BUS_ID
+      PYTHONDONTWRITEBYTECODE: "1"
+      HF_HUB_OFFLINE: "1"
+    networks: [models]
+    logging: { driver: none } # Docker would keep its output on disk
+    # No core dump of prompts; the engine pins (locks) its copy of a conversation's last tokens in RAM.
+    ulimits: { core: 0, memlock: -1 }
+    depends_on:
+      host-api: { condition: service_healthy }
+    deploy:
+      resources:
+        reservations:
+          devices: [{ driver: nvidia, count: all, capabilities: [gpu] }]
+    volumes:
+      - ${MODELS_DIR}:/models:ro
+      - serving:/serving:ro
+      - strata-status:/status
+      - ./vllm:/lyrica:ro
+    tmpfs: ["/tmp:size=1g"] # pictures being read, too

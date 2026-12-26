@@ -3397,6 +3397,63 @@ test("a Maya copy has a personal ablation default and shared DSpark and vision s
 });
 
 
+test("a Strata copy shows only the settings Strata takes, here and on the host", async ({ page, baseURL }) => {
+  const userId = await enter(page, baseURL!);
+  const id = "Muse-Glimmer-1.5-30B-GSQ-RCO-IQ3_XXS.gguf", title = "Muse Glimmer 1.5 30B";
+  const shot = async (name: string) => {
+    await noHorizontalScroll(page);
+    if (process.env.SCREENSHOTS) await page.screenshot({ path: `${process.env.SCREENSHOTS}/strata-${name}-${page.viewportSize()!.width}.png`, scale: "css" });
+  };
+  const serving = { model: id, engine: "strata", settings: { placement: { mode: "auto" } }, contextLength: 204800, maxContextLength: 1048576,
+    trainedContextLength: 1048576, ramBytes: 0, kvBytes: 2889875456, recommended: null, extras: { vision: true, mtp: "dflash", draftTokens: 15 } };
+  await fakeHost(page, [], [{ id: "off-strata", modelId: id, status: "listed" }]);
+  await page.route(/\/api\/u\/[^/]+\/library\/text(\?.*)?$/, async (route) => {
+    const real = await (await fetchReal(route)).json();
+    real.entries.unshift({ key: "strata", name: title, starred: false,
+      copies: [{ ...real.entries[0].copies[0], kind: "local", shared: true, offeringId: "off-strata", label: "box/" + id,
+        rawName: id, endpointId: "ep-box", endpointName: "box", capabilities: { vision: true, contextWindow: 204800 } }] });
+    real.total++;
+    await route.fulfill({ json: real });
+  });
+  await page.route("**/offerings/off-strata/settings", (route) => route.fulfill({ json: { values: {}, sources: {}, defaults: {}, dropped: [], contextWindow: { value: 204800, source: "host" } } }));
+  await page.route("**/offerings/off-strata/serving", (route) => route.fulfill({ json: serving }));
+  await page.goto(`/#/u/${userId}/models/text`);
+  const row = page.locator('[data-entry="strata"]');
+  await row.locator(".lrow-main").click();
+  await row.getByRole("button", { name: /^Settings for/ }).click();
+  const drawer = page.getByRole("complementary", { name: "Settings for " + title });
+  await drawer.getByRole("button", { name: "Serving" }).click();
+  const check = async (at: typeof drawer) => {
+    await expect(at.getByText("Placement · Strata")).toBeVisible();
+    for (const label of ["Stretch", "Flash attention", "Draft tokens", "Parallel", "Batch size", "Template"]) await expect(at.getByLabel(label, { exact: true })).toHaveCount(0);
+    await expect(at.getByRole("checkbox", { name: /^Vision/ })).toBeChecked();
+    await expect(at.getByRole("checkbox", { name: /^DFlash/ })).toBeChecked();
+    await at.getByLabel("KV cache").selectOption("q4_1");
+    await at.getByLabel("KV cache").scrollIntoViewIfNeeded();
+  };
+  // Strata has no flash attention setting: the host refuses one sent with the cache.
+  const saved = { ...serving.settings, kvCacheType: "q4_1" };
+  await check(drawer);
+  await shot("serving");
+  const save = page.waitForRequest((r) => r.method() === "PUT" && r.url().endsWith("/serving"));
+  await drawer.getByRole("button", { name: "Save", exact: true }).click();
+  expect((await save).postDataJSON().settings).toEqual(saved);
+
+  await serveDashboard(page, {
+    "/host/v1/models": { models: [{ id, engine: "strata", server: "llamacpp", kind: "chat", state: "loaded", placement: { mode: "auto" }, size: 12_627_774_976 }] },
+    "/host/v1/models/settings": serving,
+  });
+  await page.goto("https://host.test/#text");
+  await page.getByRole("button", { name: "Settings", exact: true }).click();
+  const host = page.getByRole("dialog", { name: "Model settings" });
+  await check(host as typeof drawer);
+  await shot("host");
+  const hostSave = page.waitForRequest((r) => r.method() === "PUT");
+  await host.getByRole("button", { name: "Save", exact: true }).click();
+  expect((await hostSave).postDataJSON().settings).toEqual(saved);
+});
+
+
 test("a GLM Maya copy can use built-in MTP without a separate drafter or vision", async ({ page }) => {
   const id = "Maya-XS/GLM-5.3-Maya-XS-00001-of-00004.gguf";
   const settings = { placement: { mode: "auto" } };

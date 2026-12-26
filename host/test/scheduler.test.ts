@@ -285,7 +285,7 @@ describe("the GPU queue", () => {
     const { scheduler } = setup();
     await scheduler.start([]);
     await scheduler.loadNow(textModel("m", 10));
-    expect((await scheduler.validationGpus("llamacpp"))[0]!.used).toBe(GIB);
+    expect((await scheduler.validationGpus(textModel("a", 1)))[0]!.used).toBe(GIB);
   });
 
   it("serves chat, then images, then background work", async () => {
@@ -340,6 +340,26 @@ describe("the GPU queue", () => {
     await scheduler.unloadNow(old.id);
     await scheduler.run(textModel("small", 8), "chat", async () => {});
     expect(llamacpp.calls).toEqual(["load old@0", "unload old", "load small@1"]);
+  });
+
+  it("gives Strata the Muse Glimmer files a V100-class card holds, on that card, unloading what is there", async () => {
+    const gpus = new FakeGpus([24, 16], 0);
+    const llamacpp = new FakeBackend(gpus), strata = new FakeBackend(gpus);
+    const scheduler = new Scheduler({ monitor: gpus, backends: { llamacpp, vllm: new FakeBackend(gpus), strata }, state: new StateFile(mkdtempSync(join(tmpdir(), "lyrica-"))), log: () => {},
+      computeCap: (i) => (i === 1 ? 7.0 : 8.6), strataRoom: 16 * GIB, quietMs: 20 });
+    await scheduler.start([]);
+    const muse = (id: string, gb: number) => scheduler.withEngine(textModel(id, gb, { architecture: "muse-glimmer", contextLength: 1_048_576, kvPerToken: 6656 }));
+    // A larger quant doesn't fit whole, so it stays llama.cpp's; so does every other architecture.
+    expect(muse("q8", 28).engine).toBeUndefined();
+    expect(scheduler.withEngine(textModel("other", 8)).engine).toBeUndefined();
+    const m = muse("iq3", 9);
+    expect(m.engine).toBe("strata");
+    const other = textModel("other", 8);
+    scheduler.saveSettings(other, { placement: { mode: "gpus", gpus: [1] } });
+    await scheduler.run(other, "chat", async () => {});
+    await scheduler.run(m, "chat", async () => {});
+    expect(llamacpp.calls).toEqual(["load other@1", "unload other"]);
+    expect(strata.calls).toEqual(["load iq3@1"]);
   });
 
   it("sizes Nano's slots and cache with the drafting mode of the selected GPUs", async () => {

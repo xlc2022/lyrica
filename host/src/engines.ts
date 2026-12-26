@@ -8,7 +8,7 @@ import type { Server } from "./placement.ts";
 
 export const ENGINE_NAMES = {
   llamacpp: "llama.cpp", comfyui: "ComfyUI", sdcpp: "stable-diffusion.cpp", vllm: "vLLM", whispercpp: "whisper.cpp",
-  kokoro: "Kokoro", "qwen-tts": "Qwen3-TTS", koharu: "Headless Koharu", maya: "Project Maya",
+  kokoro: "Kokoro", "qwen-tts": "Qwen3-TTS", koharu: "Headless Koharu", maya: "Project Maya", strata: "Strata",
 } as const;
 export type EngineId = keyof typeof ENGINE_NAMES;
 
@@ -22,7 +22,7 @@ export function enginesFromEnv(list: string | undefined): Set<EngineId> {
 
 /** The engine that runs a model here; `images` is the one that makes this host's images. */
 export function engineOf(model: Pick<TextModel, "server" | "engine" | "qwenTts">, images: "comfyui" | "sdcpp" = "comfyui"): EngineId {
-  if (model.engine === "maya") return "maya";
+  if (model.engine) return model.engine;
   if (model.server === "comfyui") return images;
   if (model.server === "speech") return model.qwenTts ? "qwen-tts" : "kokoro";
   return model.server;

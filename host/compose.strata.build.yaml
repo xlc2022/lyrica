@@ -1,0 +1,9 @@
+# compose.strata.yaml's image built here: install.sh adds this when the
+# published image can't be used. For the V100-class cards alone, whatever
+# else the host has.
+services:
+  strata:
+    build:
+      context: strata
+      args:
+        CUDA_ARCHS: 70-real

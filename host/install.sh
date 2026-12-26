@@ -35,8 +35,8 @@ Usage: host/install.sh [options]
                        without asking
   --engines LIST       The engines besides llama.cpp, by ID with commas between
                        (engines.conf lists them): comfyui, vllm, whispercpp,
-                       kokoro, qwen-tts, koharu, maya. '' is none. Kept until
-                       changed. Default on a new host: comfyui. maya builds its
+                       kokoro, qwen-tts, koharu, maya, strata. '' is none.
+                       Kept until changed. Default on a new host: comfyui. maya builds its
                        image here, which takes 20 to 40 minutes the first time
   --no-gpu-p2p         No direct transfers between GPUs for a model split
                        across them (vLLM), where they hang, as with
@@ -453,7 +453,7 @@ UNIFIED=
 # built here for this host's GPUs, which takes a while the first time.
 # An engine that isn't chosen has nothing pulled or built; compose reads its
 # image's name all the same, so that is "none".
-LLAMACPP_CMP_IMAGE= SDCPP_IMAGE= WHISPER_IMAGE= SPEECH_QWEN_IMAGE=none KOHARU_IMAGE=none COMFYUI_IMAGE=none SPEECH_IMAGE=none SPEECH_FLAVOUR= MAYA_ARCHS=
+LLAMACPP_CMP_IMAGE= SDCPP_IMAGE= WHISPER_IMAGE= SPEECH_QWEN_IMAGE=none KOHARU_IMAGE=none COMFYUI_IMAGE=none SPEECH_IMAGE=none SPEECH_FLAVOUR= MAYA_ARCHS= STRATA_IMAGE=
 if [[ $CMP == 1 ]]; then
   FILES+=:compose.cmp.yaml
   prebuilt_pick llamacpp "$CUDA_ARCHS" "$START"
@@ -520,6 +520,14 @@ if engine_on maya; then
   FILES+=:compose.maya.yaml
   [[ $NVIDIA_CDI == 1 ]] && FILES+=:compose.maya.cdi.yaml
 fi
+# Strata (docs/briefs/strata-engine.md), for the V100-class cards alone.
+if engine_on strata; then
+  FILES+=:compose.strata.yaml
+  [[ $NVIDIA_CDI == 1 ]] && FILES+=:compose.strata.cdi.yaml
+  prebuilt_pick strata "$(prebuilt_archs strata)" "$START"
+  STRATA_IMAGE=${PREBUILT:-lyrica-host-strata:cuda}
+  [[ -n $PREBUILT ]] || FILES+=:compose.strata.build.yaml
+fi
 RENDER_GID=$(getent group render 2>/dev/null | cut -d: -f3 || true)
 [[ $WANT_LAN == 1 ]] && FILES+=:compose.lan.yaml
 # The extra models folders' mounts, for the services that run here (folder_mounts, below).
@@ -581,6 +589,7 @@ SPEECH_IMAGE=$SPEECH_IMAGE
 SPEECH_FLAVOUR=$SPEECH_FLAVOUR
 KOHARU_IMAGE=$KOHARU_IMAGE
 MAYA_ARCHS=$MAYA_ARCHS
+STRATA_IMAGE=$STRATA_IMAGE
 NCCL_P2P_DISABLE=$P2P_OFF
 RENDER_GID=${RENDER_GID:-}
 ENGINES=$(joined "${WANTED[@]}")
@@ -600,7 +609,7 @@ say "Wrote host/.env."
 # fetch, which writes only there. A drive that isn't mounted leaves an empty
 # folder: its lyrica/ then has no marker (.lyrica-folder), so host-api reads
 # nothing from it and fetch writes nothing to it.
-READS_MODELS="host-api speech speech-qwen llamacpp vllm maya comfyui sdcpp whispercpp koharu"
+READS_MODELS="host-api speech speech-qwen llamacpp vllm maya strata comfyui sdcpp whispercpp koharu"
 folder_mounts() {
   local services s i
   services=$(COMPOSE_FILE=${FILES/:compose.folders.yaml/} "${COMPOSE[@]}" config --services)

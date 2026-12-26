@@ -6,7 +6,7 @@
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { ROLES } from "./parts.ts";
-import type { StarterSampling } from "./library.ts";
+import type { Engine, StarterSampling } from "./library.ts";
 import { checkDefault, DEFAULT_KEYS, type Starter } from "./recipes.ts";
 import type { Template } from "./templates.ts";
 
@@ -128,7 +128,7 @@ export interface TextStarterFile {
   variant?: string;
   kind: (typeof TEXT_KINDS)[number];
   server: (typeof TEXT_SERVERS)[number];
-  engine?: "maya";
+  engine?: Engine;
   vendor?: "nvidia";
   vision?: true;
   needsGiB: number;
@@ -174,7 +174,7 @@ export function loadTextStarterFiles(dir: string, companions: Companion[], order
       name: [true, text(), "the name lists show"],
       kind: [true, oneOf(TEXT_KINDS), TEXT_KINDS.join(", ")],
       server: [true, oneOf(TEXT_SERVERS), TEXT_SERVERS.join(", ")],
-      engine: [false, oneOf(["maya"]), "maya"],
+      engine: [false, oneOf(["maya", "strata"]), "maya or strata"],
       vendor: [false, oneOf(["nvidia"]), "nvidia"],
       vision: [false, (v) => v === true, "true, for a model that sees images though no projector file says so"],
       needsGiB: [true, positive, "the GPU memory it wants loaded, in GiB"],

@@ -1,0 +1,15 @@
+{
+  "$schema": "../companion.schema.json",
+  "family": "Muse-Glimmer-1.5-30B",
+  "notes": "Meta's INT4 projector for Muse Glimmer 1.5, the one strata-v100's muse/model.json names. For Strata's starters.",
+  "repo": "meta-models/Muse-Glimmer-1.5-30B-GGUF",
+  "revision": "916bf4e6737f6e99751310a7d4c569f21da516aa",
+  "files": [
+    {
+      "path": "mmproj-Muse-Glimmer-1.5-30B-INT4.gguf",
+      "size": 1664293760,
+      "sha256": "7b7ccaf0d05732d42c6c41add16616086cffdf426c7c55b9460db82429da2827",
+      "use": "vision"
+    }
+  ]
+}

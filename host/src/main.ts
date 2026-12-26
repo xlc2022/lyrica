@@ -15,7 +15,7 @@ import { amdMonitor, isCmp, noGpus, nvidiaComputeCaps, nvidiaMonitor } from "./g
 import { stdoutLog } from "./log.ts";
 import { Runtime } from "./runtime.ts";
 import { enginesFromEnv, serversOf } from "./engines.ts";
-import { MODEL_COMPUTE, Scheduler } from "./scheduler.ts";
+import { MODEL_COMPUTE, Scheduler, STRATA_COMPUTE } from "./scheduler.ts";
 import { SdCpp } from "./sdcpp.ts";
 import { WhisperCpp } from "./whispercpp.ts";
 import { Speech } from "./speech.ts";
@@ -98,6 +98,7 @@ const scheduler = new Scheduler({
   gpuBackend: backend,
   ...(vendor === "nvidia" ? { computeCap: (i: number) => computeCaps.get(i), minCompute } : {}),
   installed: engines,
+  strataRoom: Math.max(0, ...nvidiaGpus.filter((g) => computeCaps.get(g.index) === STRATA_COMPUTE || isCmp(g.pciId)).map((g) => g.total)),
   offers: (id) => host.engineChoice.offers(id),
   servers: serversOf(engines),
   // The speech server runs on an NVIDIA GPU, and on the CPU anywhere else
@@ -112,6 +113,8 @@ const scheduler = new Scheduler({
     // DeepSeek V4.1 Flash's GGUFs, on the engine maya (compose.maya.yaml). A first start builds the
     // model's pack (about a minute) and reads its experts into the GPUs and RAM, so it gets an hour.
     ...(engines.has("maya") ? { maya: new Vllm({ url: env.MAYA_URL || "http://maya:{port}", serving, models: modelAt, engine: "maya", loadTimeoutMs: 60 * 60_000 }) } : {}),
+    // Muse Glimmer on a V100-class card (compose.strata.yaml).
+    ...(engines.has("strata") ? { strata: new Vllm({ url: env.STRATA_URL || "http://strata:{port}", serving, models: modelAt, engine: "strata" }) } : {}),
     ...(sdcpp || engines.has("comfyui") ? { comfyui: sdcpp ?? comfy } : {}),
     // Qwen3-TTS voices: their own server, on NVIDIA GPUs only (compose.nvidia.yaml).
     speech: new Speech({ ...(engines.has("kokoro") ? { url: env.SPEECH_URL || "http://speech:8000" } : {}), ...(engines.has("qwen-tts") ? { qwenUrl: env.SPEECH_QWEN_URL || "http://speech-qwen:8000" } : {}), models: modelAt }),

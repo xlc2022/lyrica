@@ -301,10 +301,11 @@ Thus the boundary is a repository setting, not the workflows.
 - the two CUDA flavours of the Qwen3-TTS speech server
 - Headless Koharu (host/README.md). Its first tag was built on the machine
   of the operator and pushed manually.
+- Strata, for compute capability 7.0 (host/README.md)
 
 The workflow runs when `host/llamacpp/`, `host/sdcpp/`, `host/whispercpp/`,
 `host/comfyui/`, `host/speech/`, `host/speech-qwen/`, `host/koharu/`,
-`host/prebuilt.sh` or the workflow
+`host/strata/`, `host/prebuilt.sh` or the workflow
 file changes.
 
 1. Each job first calculates the tag of its image. The tag is a hash of the

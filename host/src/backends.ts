@@ -455,9 +455,9 @@ export interface VllmOptions {
   loadTimeoutMs?: number;
   /** The supervisor's report of the servers it runs and those that exited. */
   statusPath?: string;
-  /** The server, as its messages name it, and its file in the serving folder: vLLM (vllm) or Maya (maya). */
+  /** The server, as its messages name it, and its file in the serving folder: vLLM (vllm), Maya (maya) or Strata (strata). */
   name?: string;
-  engine?: "vllm" | "maya";
+  engine?: "vllm" | "maya" | "strata";
   /** The machine's memory; tests set it. */
   memoryBytes?: number;
   /** Memory free now; tests set it. */
@@ -468,7 +468,7 @@ export interface VllmOptions {
  * vLLM: each model is its own server process, started by
  * host/vllm/supervisor.py on the GPUs of its placement with its memory
  * share, so one GPU can hold several. Project Maya (the engine `maya`) runs the
- * same way, from its own file, for the GGUFs it serves (`engine: "maya"`).
+ * same way, from its own file, for the GGUFs it serves (`engine: "maya"`), and so does Strata (`strata`).
  */
 export class Vllm implements Backend {
   private readonly o: Required<VllmOptions>;
@@ -478,7 +478,7 @@ export class Vllm implements Backend {
 
   constructor(o: VllmOptions) {
     const engine = o.engine ?? "vllm";
-    this.o = { basePort: 8000, loadTimeoutMs: 30 * 60_000, statusPath: `/${engine}-status/${engine}.json`, name: engine === "maya" ? "Maya" : "vLLM", engine, memoryBytes: totalmem(), freeBytes: freemem, ...o };
+    this.o = { basePort: 8000, loadTimeoutMs: 30 * 60_000, statusPath: `/${engine}-status/${engine}.json`, name: { vllm: "vLLM", maya: "Maya", strata: "Strata" }[engine], engine, memoryBytes: totalmem(), freeBytes: freemem, ...o };
     this.templates = new Templates(o.serving, engine);
     this.write();
   }
@@ -521,6 +521,10 @@ export class Vllm implements Backend {
         ...(hasMayaMtp(m) && s.mtp !== undefined ? { mtp: s.mtp } : {}),
         ...(m.engine !== "maya" && m.mtp && usesMtp(m, s) ? { draft: { model: modelAt(this.o.models, m.mtp), tokens: m.draftTokens } } : {}),
         ...(m.engine !== "maya" && m.builtInMtp ? { mtpLayers: usesMtp(m, s) } : {}),
+        ...(m.engine === "strata" ? {
+          kvType: s.kvCacheType && s.kvCacheType !== "f16" ? s.kvCacheType : "fp16",
+          ...(m.mmproj && usesVision(m, s) ? { mmproj: modelAt(this.o.models, m.mmproj) } : {}),
+        } : {}),
         toolCallParser: m.kind === "chat" ? m.toolCallParser ?? null : null,
         reasoningParser: m.kind === "chat" ? m.reasoningParser ?? null : null,
         tensorParallel: at.parallel === "tensor" ? at.gpus.length : 1,
@@ -568,21 +572,21 @@ export class Vllm implements Backend {
           // The cause vLLM printed, when the supervisor caught one; else the likeliest causes.
           throw new HostError(503, "model_unavailable", failed.error
             ? `${this.o.name} couldn't start ${model.id}: ${failed.error}`
-            : `${this.o.name} couldn't start ${model.id} with these settings; try a lower context length or a larger memory share.`);
+            : `${this.o.name} couldn't start ${model.id} with these settings; try a lower context length${this.o.engine === "strata" ? "" : " or a larger memory share"}.`);
         }
         const res = await fetch(`${this.base(port)}/v1/models`, answersSoon());
         const body = (await res.json()) as { data: { id: string; status?: { value: string }; context_length?: number; meta?: { n_ctx?: number } }[] };
         const found = body.data.find((m) => m.id === model.id);
         if (!found) return false;
-        if (this.o.engine === "maya") {
-          // Maya reports the running engine's window here. Lyrica budgets the prompt against the requested one.
+        if (this.o.engine !== "vllm") {
+          // Maya and Strata report the running engine's window here. Lyrica budgets the prompt against the requested one.
           if (found.status?.value === "unloaded") return false;
           const actual = found.context_length ?? found.meta?.n_ctx;
           const requested = contextOf(model, settings);
           if (actual === undefined || !Number.isSafeInteger(actual) || actual <= 0)
-            throw new HostError(503, "model_unavailable", `Maya did not report a valid context length for ${model.id}. The host requested ${requested} tokens.`);
+            throw new HostError(503, "model_unavailable", `${this.o.name} did not report a valid context length for ${model.id}. The host requested ${requested} tokens.`);
           if (actual < requested)
-            throw new HostError(503, "model_unavailable", `Maya reported a context of ${actual} tokens for ${model.id}. The host requested ${requested}. Free GPU memory or set a shorter Context length in Serving.`);
+            throw new HostError(503, "model_unavailable", `${this.o.name} reported a context of ${actual} tokens for ${model.id}. The host requested ${requested}. Free GPU memory or set a shorter Context length in Serving.`);
         }
         return true;
       }, this.o.loadTimeoutMs, this.o.name);
@@ -632,7 +636,7 @@ export class Vllm implements Backend {
   /**
    * Drops everything vLLM keeps of its requests, on the GPUs and in host memory (host/vllm/lyrica_forget.py). That needs
    * a moment with no request running, so a busy model (503) is asked until there was one or it is unloaded, which drops
-   * it all too. Any other answer means this vLLM can't. Maya has no such call.
+   * it all too. Any other answer means this vLLM can't. Maya and Strata have no such call.
    */
   async eraseText(model: TextModel): Promise<number> {
     const p = this.placed.get(model.id);

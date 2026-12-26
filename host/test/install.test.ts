@@ -202,8 +202,16 @@ it("keeps the engines .env names through an update, with those that can't run no
 
 it("takes --engines, and refuses one that doesn't exist or can't run here", () => {
   expect(engines(fresh("7.0", "--engines", "comfyui,maya").settings)).toEqual(["sdcpp,maya", "sdcpp,maya"]);
-  expect(fresh("7.0", "--engines", "vlm").stderr).toContain("\"vlm\" isn't an engine. The engines are: comfyui sdcpp vllm whispercpp kokoro qwen-tts koharu maya.");
+  expect(fresh("7.0", "--engines", "vlm").stderr).toContain("\"vlm\" isn't an engine. The engines are: comfyui sdcpp vllm whispercpp kokoro qwen-tts koharu maya strata.");
   expect(fresh("7.0", "--engines", "koharu").stderr).toContain("Headless Koharu needs an NVIDIA GPU of compute capability 7.5 or newer.");
+});
+
+it("takes Strata on a V100-class card only, from the published image for that card alone", () => {
+  const run = fresh("7.0\n8.6", "--engines", "strata");
+  expect(engines(run.settings)).toEqual(["strata", "strata"]);
+  expect(run.settings).toMatch(/^STRATA_IMAGE=registry\.example\/test\/lyrica-host-strata:/m);
+  expect(run.settings).toMatch(/^COMPOSE_FILE=.*:compose\.strata\.yaml/m);
+  expect(run.settings).not.toContain("compose.strata.build.yaml");
 });
 
 it("--prepare builds images without touching the machine, and ends with 3 when the new engines don't fit", () => {
@@ -229,7 +237,7 @@ it("picks from Docker's build cache only what was built on an uninstalled engine
   expect(picked.stdout).toBe("run2\nrun1\nbase\n");
   // Every engine has a base to look for, and the Kokoro and Qwen3-TTS servers share theirs.
   const bases = (id: string) => spawnSync("bash", ["-c", `. ./engines.sh; engine_bases ${id}`], { cwd: host, encoding: "utf8" }).stdout;
-  for (const id of ["comfyui", "sdcpp", "vllm", "whispercpp", "kokoro", "qwen-tts", "koharu", "maya"]) expect(bases(id), id).toMatch(/^(sha256:[0-9a-f]{64}|nvidia\/cuda:13\.0\.0-)$/m);
+  for (const id of ["comfyui", "sdcpp", "vllm", "whispercpp", "kokoro", "qwen-tts", "koharu", "maya", "strata"]) expect(bases(id), id).toMatch(/^(sha256:[0-9a-f]{64}|nvidia\/cuda:13\.0\.0-)$/m);
   expect(bases("kokoro")).toBe(bases("qwen-tts"));
 });
 
@@ -237,8 +245,9 @@ it("tells host-api what this machine offers, and that an older updater can't cha
   const json = (vars: string) => JSON.parse(spawnSync("bash", ["-c", `. ./engines.sh; systemctl() { return 1; }; VENDOR=nvidia AMD_BACKEND= CMP=0 CMP_ONLY=0 CMP_IMAGES=0 CAPS=8.6 DRIVER=575.51 ENGINES_ASK=; ${vars}; load_engines; engines_json`], { cwd: host, encoding: "utf8" }).stdout);
   const nvidia = json("WANTED=(comfyui) ENGINES_ASK=1");
   expect(nvidia).toMatchObject({ asked: false, wanted: ["comfyui"], locked: "Run install.sh on the host once to change engines from here." });
-  expect(nvidia.engines.map((e: { id: string }) => e.id)).toEqual(["llamacpp", "comfyui", "vllm", "whispercpp", "kokoro", "qwen-tts", "koharu", "maya"]);
-  expect(nvidia.engines.at(-1)).toMatchObject({ disk: null, reason: "needs NVIDIA driver 580 or newer (this host has 575.51)" });
+  expect(nvidia.engines.map((e: { id: string }) => e.id)).toEqual(["llamacpp", "comfyui", "vllm", "whispercpp", "kokoro", "qwen-tts", "koharu", "maya", "strata"]);
+  expect(nvidia.engines.at(-2)).toMatchObject({ disk: null, reason: "needs NVIDIA driver 580 or newer (this host has 575.51)" });
+  expect(nvidia.engines.at(-1)).toMatchObject({ reason: "needs a V100-class NVIDIA GPU (compute capability 7.0)" });
   // whisper.cpp runs on a CMP 100-210, but on no other card before Turing.
   const whisper = (vars: string) => json(`WANTED=() ${vars}`).engines.find((e: { id: string }) => e.id === "whispercpp").reason;
   expect(whisper("CAPS=7.0")).toBe("needs an NVIDIA GPU of compute capability 7.5 or newer");

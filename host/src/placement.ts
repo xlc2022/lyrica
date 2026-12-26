@@ -19,7 +19,7 @@ export interface ModelSettings {
   placement: Placement;
   contextLength?: number;
   /** llama.cpp */
-  kvCacheType?: "f16" | "q8_0" | "q4_0";
+  kvCacheType?: KvCacheType;
   flashAttention?: "auto" | "on" | "off";
   /** Layers on the GPUs, set by hand; the rest, with their cache, stay in system RAM. All unless set. */
   gpuLayers?: number;
@@ -92,6 +92,7 @@ export interface GpuSettings {
  */
 export const ramMost = (total: number) => Math.max(0, total - Math.min(64 * 1024 ** 3, Math.max(8 * 1024 ** 3, total / 8)) - 8 * 1024 ** 3);
 
+const GIB = 1024 ** 3;
 export const DEFAULT_CONTEXT = 32768;
 /** The floor for Maya's automatic context, up to the trained limit. */
 export const MAYA_CONTEXT = 262144;
@@ -99,13 +100,27 @@ export const MAYA_CONTEXT = 262144;
 const MAYA_KEYS: readonly string[] = ["parallel", "vision", "mtp"];
 /** The most requests Maya serves at once: its --parallel takes 1 to 8. */
 export const MAYA_PARALLEL = 8;
+/**
+ * Strata's automatic context on a 16 GB card, by its cache: 200K at f16 and 256K at q4_1, the longest run on a
+ * CMP 100-210. 256K at f16 ran out of memory there.
+ */
+const STRATA_CONTEXT = 204_800;
+const STRATA_LONGEST = 262_144;
+/** What a layer with a sliding window keeps: its 2,048 tokens and one step of a prompt (--prefill-chunk). */
+const STRATA_RING = 4096;
+/**
+ * GPU memory Strata takes besides the model and its cache, as nvidia-smi counts it: 15,906 MiB in use on a CMP
+ * 100-210 at 200K, f16, less the 13.5 GiB of both.
+ */
+const STRATA_FIXED = 2 * GIB;
+/** The llama.cpp settings Strata takes too. */
+const STRATA_KEYS: readonly string[] = ["kvCacheType", "vision", "mmproj", "mtp"];
 /** Dictation's default: about 20 minutes of Voxtral's audio (12.5 tokens a second), so it fits a 16 GB card. */
 export const TRANSCRIBE_CONTEXT = 16384;
 const defaultContext = (model: TextModel) => {
   if (model.engine === "maya") return MAYA_CONTEXT;
   return model.kind === "transcribe" ? TRANSCRIBE_CONTEXT : DEFAULT_CONTEXT;
 };
-const GIB = 1024 ** 3;
 /** llama.cpp reads a per-layer embedding table larger than this from the file as needed, unless it is kept in RAM. */
 export const LAZY_TABLE = 4 * GIB;
 
@@ -134,7 +149,9 @@ export const overheadOn = (overhead: Overhead | undefined, g: number, context: n
   const o = overhead?.[g];
   return o ? o.fixed + o.perToken * context : OVERHEAD;
 };
-const KV_BYTES = { f16: 2, q8_0: 1.0625, q4_0: 0.5625 };
+/** `q4_1` is Strata's, in place of llama.cpp's `q4_0`. */
+const KV_BYTES = { f16: 2, q8_0: 1.0625, q4_0: 0.5625, q4_1: 0.625 };
+type KvCacheType = keyof typeof KV_BYTES;
 
 export const defaultGpu = (): GpuSettings => ({ servers: [...SERVERS], keepFree: GIB / 2, excluded: false });
 
@@ -215,6 +232,7 @@ export function autoContext(model: TextModel, s: ModelSettings, gpus: Gpu[], set
   const fallback = Math.min(defaultContext(model), max ?? Infinity);
   if (max === null || model.kind !== "chat") return fallback;
   if (model.engine === "maya") return max > MAYA_CONTEXT ? mayaContext(model, s, gpus, settings, max, allowance) : fallback;
+  const cap = model.engine === "strata" ? Math.min(max, (s.kvCacheType ?? "f16") === "f16" ? STRATA_CONTEXT : STRATA_LONGEST) : max;
   // `ram`: what the model may move to system RAM to fit; `held`: what it may keep there at all, which an
   // embedding table in RAM takes from even when nothing else moves.
   const largest = (ram: number, most: number, held = ram) => {
@@ -232,7 +250,7 @@ export function autoContext(model: TextModel, s: ModelSettings, gpus: Gpu[], set
     }
     return lo * 1024;
   };
-  const onGpus = largest(0, max, allowance);
+  const onGpus = largest(0, cap, allowance);
   const withRam = onGpus !== max && allowance > 0 && spills(model, s) ? largest(ramCap(s, allowance), max) : null;
   return Math.max(onGpus ?? 0, withRam ?? 0) || fallback;
 }
@@ -270,6 +288,8 @@ export function servedContext(model: TextModel, s: ModelSettings): number {
  */
 export function concurrentOf(model: TextModel, s: ModelSettings): number | null {
   if (model.kind !== "chat") return null;
+  // Strata's memory holds one conversation.
+  if (model.engine === "strata") return 1;
   const set = model.server === "vllm" ? s.maxSeqs : s.parallel;
   if (set) return set;
   if (model.engine === "maya" && (s.mtp === true || (model.architecture === "nemochonk" && usesMtp(model, s)))) return 1;
@@ -287,6 +307,11 @@ export function sizes(model: TextModel, s: ModelSettings): { weights: number; kv
   const context = model.kind === "embedding" ? Math.min(contextOf(model, s), 8192) : servedContext(model, s);
   const bytes = KV_BYTES[s.kvCacheType ?? "f16"];
   const perToken = model.kvPerToken !== null ? model.kvPerToken * bytes : (2 * GIB) / DEFAULT_CONTEXT;
+  if (model.engine === "strata") {
+    // All on one GPU but the input embeddings and the projector, which stay in system RAM. The windows are never quantized.
+    const rings = (model.kvWindows ?? []).reduce((sum, w) => sum + w.elements * KV_BYTES.f16 * Math.min(STRATA_RING, context), 0);
+    return { weights: model.size - (model.inputBytes ?? 0) + (usesMtp(model, s) ? model.mtpSize ?? 0 : 0) + STRATA_FIXED, kv: Math.round(rings + perToken * context) };
+  }
   const extras = (usesVision(model, s) ? model.mmprojSize ?? 0 : 0) + (usesMtp(model, s) ? model.mtpSize ?? 0 : 0) + (model.loraBytes ?? 0);
   // llama.cpp keeps a per-layer embedding table off the GPUs unless told otherwise (layerTable "gpu", counted by option()).
   const table = model.server === "llamacpp" ? model.layerTable ?? 0 : 0;
@@ -343,6 +368,10 @@ function option(model: TextModel, s: ModelSettings, gpus: Gpu[], settings: (i: n
     // keep-free, as it asks to run alone, so nothing loads beside it, and fits itself to that.
     return { gpus: ids, split: null, parallel: null, share: null, need: Object.fromEntries(gpus.map((g) => [g.index, Math.max(0, room(g, settings(g.index)) - Math.max(0, g.used))])) };
   }
+  if (model.engine === "strata") {
+    // It fills what its GPU has free, so nothing loads beside it.
+    return { gpus: ids, split: null, parallel: null, share: null, need: Object.fromEntries(gpus.map((g) => [g.index, Math.max(total, room(g, settings(g.index)) - Math.max(0, g.used))])) };
+  }
   // llama.cpp splits by ratio: the one set, or by what each GPU has free for the weights and cache, in whole GiB,
   // so a GPU another program fills takes less of the model and the others more (any number of GPUs).
   const context = servedContext(model, s);
@@ -365,7 +394,7 @@ function option(model: TextModel, s: ModelSettings, gpus: Gpu[], settings: (i: n
 }
 
 /** Whether a model may keep part of itself in the host's system RAM allowance: its System RAM is on. */
-const spills = (model: TextModel, s: ModelSettings) => model.server === "llamacpp" && model.engine !== "maya" && !!model.layers && !!s.systemRam && s.gpuLayers === undefined;
+const spills = (model: TextModel, s: ModelSettings) => model.server === "llamacpp" && !model.engine && !!model.layers && !!s.systemRam && s.gpuLayers === undefined;
 /** The system RAM a model may keep: the allowance, within the model's own limit when its System RAM is on. */
 const ramCap = (s: ModelSettings, allowance: number) => Math.min(allowance, s.systemRam ?? allowance);
 
@@ -484,8 +513,8 @@ function gpuOptions(model: TextModel, s: ModelSettings, gpus: Gpu[], settings: (
   // Maya runs on every GPU that allows llama.cpp, together.
   if (model.engine === "maya") return allowed.length ? [option(model, s, allowed, settings, undefined, undefined, overhead)] : [];
   const singles = [...allowed].sort((a, b) => room(b, settings(b.index)) - room(a, settings(a.index))).map((g) => option(model, s, [g], settings, undefined, undefined, overhead));
-  // The speech server runs a voice model on one GPU, and Headless Koharu runs on one.
-  if (allowed.length < 2 || server === "speech" || model.kind === "translate") return singles;
+  // The speech server runs a voice model on one GPU, and Headless Koharu and Strata run on one.
+  if (allowed.length < 2 || server === "speech" || model.kind === "translate" || model.engine === "strata") return singles;
   return [...singles, ...groups(allowed, settings).map((some) => option(model, s, some, settings, undefined, undefined, overhead)), option(model, s, allowed, settings, undefined, undefined, overhead)];
 }
 
@@ -616,6 +645,11 @@ export function validate(model: TextModel, body: Record<string, unknown>, gpus: 
     for (const x of ["batchSize", "chatTemplate", "stretch"]) if (body[x] !== undefined) throw invalid(`${x} is for llama.cpp; Maya serves this model.`);
     if (typeof body.parallel === "number" && body.parallel > MAYA_PARALLEL) throw invalid(`Maya serves ${MAYA_PARALLEL} requests at once at most.`);
   }
+  if (model.engine === "strata") {
+    const k = [...LLAMA_ONLY.filter((x) => !STRATA_KEYS.includes(x)), "batchSize", "chatTemplate", "stretch"].find((x) => body[x] !== undefined);
+    if (k) throw invalid(`${k} is for llama.cpp; Strata serves this model.`);
+    if ((body.placement as { gpus?: unknown[] } | undefined)?.gpus?.length! > 1) throw invalid("Strata runs a model on one GPU.");
+  }
   int(body.contextLength, 512, MAX_CONTEXT, "contextLength");
   if (body.stretch !== undefined) body.stretch = checkStretch(model, server, body.stretch);
   // A factor of 1 is no stretch: nothing is passed to the server.
@@ -627,7 +661,7 @@ export function validate(model: TextModel, body: Record<string, unknown>, gpus: 
       ? `This model was trained for ${model.contextLength} tokens; with a stretch of ${stretch} it serves ${max} at most.`
       : `This model was trained for ${model.contextLength} tokens of context at most.`);
   }
-  oneOf(body.kvCacheType, ["f16", "q8_0", "q4_0"], "kvCacheType");
+  oneOf(body.kvCacheType, model.engine === "strata" ? ["f16", "q8_0", "q4_1"] : ["f16", "q8_0", "q4_0"], "kvCacheType");
   oneOf(body.flashAttention, ["auto", "on", "off"], "flashAttention");
   // llama.cpp needs flash attention for a quantized V cache.
   if ((body.kvCacheType === "q8_0" || body.kvCacheType === "q4_0") && (body.flashAttention ?? "on") !== "on") {

@@ -61,6 +61,7 @@ GPU. The others are a choice:
 | `qwen-tts` | Qwen3-TTS voices | NVIDIA |
 | `koharu` | Image translation | NVIDIA, compute capability 7.5 or newer |
 | `maya` | Large GGUF models ([Project Maya](#project-maya)) | NVIDIA driver 580 or newer |
+| `strata` | Muse Glimmer 1.5 30B ([Strata](#strata)) | A V100-class NVIDIA card: compute capability 7.0, such as a V100 or an unlocked CMP 100-210 |
 
 - `install.sh` shows a numbered list with sizes. A number adds or removes
   an engine. Enter installs. A new host starts with images only. On a new
@@ -480,6 +481,36 @@ vision projector.
   installs its Python packages without versions and takes the CUDA base
   image by tag.
 
+### Strata
+
+The engine `strata` runs Muse Glimmer 1.5 30B on one 16 GB card of compute
+capability 7.0. The reasons, sources and open tests are in
+[its brief](../docs/briefs/strata-engine.md).
+
+- **Which models.** A Muse Glimmer GGUF (`muse-glimmer`) that the largest
+  such card holds whole with its drafter. Larger quants keep llama.cpp. The
+  starters are Muse Glimmer 1.5 30B IQ3_XXS and Abliterated IQ3_XXS.
+- **The image** ([strata/Dockerfile](strata/Dockerfile)) holds Strata at one
+  commit, the V100 patch of strata-v100 and our `checkpoint.patch`. CI
+  publishes it. `install.sh` builds it only when it cannot be pulled.
+- **It runs** through `vllm/supervisor.py` (`ENGINE=strata`), as Maya does:
+  the models network, no logs, no core dumps, a read-only root.
+- **Context length.** Left blank: up to 200K with **KV cache** F16, or 256K
+  with Q4_1. Q8_0 is slow on these cards. The host refuses a context that
+  the card cannot hold.
+- **One request at a time.** Others wait. The model fills its card: the host
+  unloads the other models on it first. Pinned models stay, so a pinned
+  embedding model shortens the automatic context.
+- **Pictures** are read on the processor, so they take no GPU memory. This
+  has not been timed yet.
+- **Drafting** uses the DFlash drafter and is exact: it changes the speed and
+  not the text.
+- **Conversations.** The engine keeps one. A request from another chat
+  replaces it, and the first chat is then read again from the start. So is a
+  chat with a picture, on each turn.
+- The host cannot erase the conversation on request. It stays in memory until
+  the next one or an unload.
+
 ### GPU P2P
 
 A model that is divided across GPUs (vLLM, tensor parallel or
@@ -694,6 +725,7 @@ drive. Keep all files of the assistant together.
 | Mistral 5 Nano Maya-L, Maya-M and Maya-S | [Project Maya](#project-maya) only. NemoChonk-Nano-95B-A7B-Preview at 63.3, 49.3 and 42.0 GB, with vision, built-in MTP and a refusal direction. |
 | Mistral 5 Flash IQ3_XXS | NemoChonk-Flash-422B-A24B-Preview at 3 bits on llama.cpp, with its projector and built-in MTP. Approximately 179 GB, for two 96 GB GPUs. No refusal direction is published for it. The file names no sampling, so the host sets that of Mistral's card: temperature 1.0, top-p 1.0, min-p 0.005, top-k off. |
 | Muse Glimmer 1.5 30B Q4, Q8 and BF16 | On llama.cpp, with the vision projector and the DFlash drafter: approximately 19, 36 and 65 GB. Q4 is the quant of Meta, for a 24 GB GPU. Q8 (Unsloth) needs approximately 37 GiB and BF16 65 GiB. |
+| Muse Glimmer 1.5 30B IQ3_XXS, and Abliterated IQ3_XXS | [Strata](#strata) only, for a 16 GB V100 or an unlocked CMP 100-210. The 3-bit GSQ-RCO file of ISTA-DASLab, and the edit of Kujirachan with refusals removed from the weights, each with the DFlash drafter and the INT4 projector of Meta: approximately 16 GB. The abliterated one has not been run on Strata yet. |
 | Muse Glimmer 1.5 30B Unbound Q4 and Q8 | The same sizes from nokeep labs, with refusals removed in the weights. The refusal direction published for this model needs an option that llama.cpp does not have. |
 | Muse Glimmer 1.5 30B NVFP4 and Uncensored NVFP4 | On vLLM, listed only on hosts with NVIDIA GPUs, for a 24 GB GPU: approximately 17 GB with the DFlash drafter of Meta. NVFP4 is fastest on Blackwell. The uncensored one has refusals removed in the weights. |
 | Muse Spark Open UD-IQ1_S, and Abliterated | The 816B-A42B at 1 bit on llama.cpp, with its projector. Approximately 178 GB, for two 96 GB GPUs. The abliterated one has refusals removed in the weights. No DFlash drafter that llama.cpp reads is published for it. |
@@ -956,7 +988,7 @@ is the starter's id.
 |---|---|---|
 | `image/` | Image and video starters: known-good recipes ([Starters](#starters)) | `image.schema.json` |
 | `text/` | Chat, embedding, reranker, voice and dictation starters ([Text starters](#text-starters)). `text-order.json` lists every one's id once, in the order lists show them. | `text.schema.json` |
-| `companions/` | The files a family's models share: what Maya wants beside them ([Project Maya](#project-maya)), and the DFlash drafter of a vLLM or llama.cpp model whose own repository has none. A llama.cpp starter without Maya takes one, with one draft file. | `companion.schema.json` |
+| `companions/` | The files a family's models share: what Maya wants beside them ([Project Maya](#project-maya)), and the DFlash drafter of a vLLM or llama.cpp model whose own repository has none, and the projector of Strata's starters. A llama.cpp starter without `engine` takes one, with one draft file. | `companion.schema.json` |
 | `koharu/` | Headless Koharu's files, a group per repository, and the optional Manga OCR AR reader ([Headless Koharu](#headless-koharu)) | `koharu.schema.json` |
 
 - Each file names its schema in `$schema`, so an editor completes and
@@ -1867,7 +1899,7 @@ the system RAM of the host is read directly from disk (the
   RAM with the GPUs empty.
 
 **Requests at the same time.** A chat model serves 1 request at a time
-below a 200k context, 2 from 200k and 4 from 500k (Mistral 5 Nano on Maya uses one slot while drafting). The requests share one
+below a 200k context, 2 from 200k and 4 from 500k (Mistral 5 Nano on Maya uses one slot while drafting, and Strata always has one). The requests share one
 cache of its context. Its parallel requests (llama.cpp) or max sequences
 (vLLM) override this.
 
@@ -2191,6 +2223,9 @@ window in Maya's `/v1/models` response before accepting a chat. If the
 window is missing or too short, the host stops the load. See
 [Maya context length](../docs/guides/host-serving.md#maya-context-length).
 
+Strata (the engine `strata`) runs the same way, from `strata.json`, with the
+`strata-status` volume and the same check of its context.
+
 #### VRAM readings
 
 host-api reads VRAM with `nvidia-smi`, through the `utility` capability of
@@ -2326,8 +2361,8 @@ in memory. Encrypt swap to keep that content off unencrypted storage.
   and Maya shard packs in `maya-packs` use volumes).
 - Each model server runs with a read-only root file system and no
   capabilities. Thus a write anywhere else fails.
-- Each `tmpfs` has a size limit: 8 GiB for the `/tmp` of ComfyUI and Maya, 2
-  GiB for all others. A server that fills one gets a "no space" error and
+- Each `tmpfs` has a size limit: 8 GiB for the `/tmp` of ComfyUI and Maya, 1
+  GiB for that of Strata, 2 GiB for all others. A server that fills one gets a "no space" error and
   cannot take the memory of the models.
 - No container leaves a core dump when it crashes (`ulimits: core: 0`). On
   a machine with `systemd-coredump` (the default of NixOS), a core dump

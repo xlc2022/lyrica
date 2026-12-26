@@ -427,7 +427,7 @@ export class Runtime {
       this.pickProjector(as, picked as string | undefined);
       this.pickLoras(as, Array.isArray(loras) ? loras as { file: string; strength: number }[] : undefined);
       // Refused when saved if the placement can't work, with the reason. Applies at the next load, or on Reload.
-      const saved = validate(as, body.settings as Record<string, unknown>, await s.validationGpus(serverOf(model)), (i) => s.gpuSettings(i), s.onCpu(model), s.ramAllowance);
+      const saved = validate(as, body.settings as Record<string, unknown>, await s.validationGpus(model), (i) => s.gpuSettings(i), s.onCpu(model), s.ramAllowance);
       // A stretch past what the publisher documents was never tested by them: saved only when asked for anyway.
       const rec = this.state.get().recommended[model.id];
       if (saved.stretch && rec?.factor && saved.stretch.factor > rec.factor && body.anyway !== true) {
@@ -640,7 +640,7 @@ export class Runtime {
    * slots of each llama.cpp model and the caches of each vLLM model that
    * served its chats are erased. Models stay loaded; what llama.cpp saved in
    * its RAM prompt cache stays until newer prompts push it out, and Maya's
-   * prefix cache has no erase.
+   * prefix cache and Strata's conversation have no erase.
    */
   async forget(client: string): Promise<void> {
     const l = this.left.get(client);

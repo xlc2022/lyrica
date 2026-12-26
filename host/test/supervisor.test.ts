@@ -385,6 +385,49 @@ describe.skipIf(!python)("the vLLM supervisor", () => {
   });
 });
 
+describe.skipIf(!python)("Strata", () => {
+  it("runs from strata.json with its tokenizer in memory, exact drafting and pictures on the processor, and says why a start failed", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "lyrica-strata-"));
+    const root = join(dir, "strata"), runs = join(dir, "runs"), state = join(dir, "strata.json"), status = join(dir, "status.json");
+    mkdirSync(join(root, "terminal/serve"), { recursive: true });
+    // --export-tokenizer MODEL FOLDER, as strata-glimmer takes it.
+    writeFileSync(join(root, "strata-glimmer"), '#!/bin/sh\n[ -f "$2" ] || { echo "strata-glimmer: cannot open $2" >&2; exit 1; }\nmkdir "$3" && echo t > "$3/tokenizer.json"\n', { mode: 0o755 });
+    writeFileSync(join(root, "terminal/serve/server.py"), [
+      "import sys, json, os, time",
+      "a = sys.argv[1:]",
+      "cfg = json.load(open(a[a.index('--config') + 1]))",
+      "assert os.path.isfile(cfg['tokenizer'] + '/tokenizer.json')",
+      `open(${JSON.stringify(runs)}, "w").write(json.dumps({"args": a, "cfg": cfg}))`,
+      "print('ready: http://127.0.0.1:8000/v1', flush=True)",
+      "time.sleep(1000)",
+    ].join("\n"));
+    const model = join(dir, "muse.gguf");
+    const serve = (generation: number, more: object) => writeFileSync(state, JSON.stringify({ generation, servers: { muse: {
+      model, name: "muse", attempt: `a${generation}`, port: 8000, gpus: [1], maxModelLen: 204800, kvType: "fp16", ...more } } }));
+    serve(0, {});
+    const proc = spawn("python3", [SUPERVISOR], { env: { ...process.env, ENGINE: "strata", VLLM_STATE: state, VLLM_STATUS: status, STRATA_ROOT: root, STRATA_PYTHON: "python3", TMPDIR: dir }, stdio: "ignore" });
+    try {
+      const failure = () => { try { return JSON.parse(readFileSync(status, "utf8")).failed.muse?.error; } catch { return undefined; } };
+      await until(() => !!failure());
+      expect(failure()).toBe(`StrataError: its tokenizer couldn't be read: strata-glimmer: cannot open ${model}`);
+      writeFileSync(model, "x");
+      serve(1, { draft: { model: "/models/dflash.gguf", tokens: 15 }, mmproj: "/models/mmproj.gguf" });
+      await until(() => existsSync(runs) && readFileSync(runs, "utf8").endsWith("}"));
+      const { args, cfg } = JSON.parse(readFileSync(runs, "utf8"));
+      expect(args).toEqual(["--engine", "strata", "--config", expect.stringMatching(/run\.json$/), "--host", "0.0.0.0", "--port", "8000", "--no-api-key", "--offline"]);
+      expect(cfg.args).toEqual(["--model", model, "--draft", "/models/dflash.gguf", "--parallel", "1", "--host-selector", "0", "--prefill-chunk", "2048",
+        "--ctx", "204800", "--kv", "fp16", "--mmproj", "/models/mmproj.gguf", "--vision-mode", "cpu"]);
+      // GLIMMER_MARGIN unset is exact drafting; a log would hold what the engine prints.
+      expect(cfg).toMatchObject({ model_name: "muse", gpu: [1], env: { GLIMMER_LOOP_BREAK: "0", GLIMMER_KV_RESIDENT: "13" }, sampling: { temperature: 1, top_p: 0.95, top_k: 64 } });
+      expect(cfg.env).not.toHaveProperty("GLIMMER_MARGIN");
+      expect(cfg).not.toHaveProperty("log");
+    } finally {
+      proc.kill("SIGTERM");
+      await new Promise((r) => proc.once("exit", r));
+    }
+  });
+});
+
 describe.skipIf(!python)("vLLM's forget", () => {
   it("drops every cache once no request runs, again until vLLM lets go, and holds a new request meanwhile", () => {
     // vLLM's app and engine, as the middleware sees them: `log` is what happened, in order.
