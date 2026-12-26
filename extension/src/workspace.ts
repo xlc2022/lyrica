@@ -104,9 +104,12 @@ export interface ThreadTools {
   jobs?(): JobInfo[];
   /** A command's kept output, a bash call's (`c<n>`) or a job's (`j<n>`); throws for one the thread doesn't have. */
   jobOutput?(id: string): { job: JobInfo; output: string };
-  /** A bash call starts: its whole output is kept with the thread as `c<n>` (docs/workspace.md, "Command output"). */
+  /**
+   * A bash call starts: its whole output is kept with the thread as `c<n>` (docs/workspace.md, "Command output").
+   * `signal` aborts, with the reason, when the person stops the command.
+   */
   keepOutput?(o: { call: string; place: string; command: string; cwd: string }): {
-    id: string; push(data: Buffer): void; end(r: { state: "exited" | "failed" | "timed out" | "stopped"; exitCode?: number | null; reason?: string }): { bytes: number; dropped: number };
+    id: string; signal?: AbortSignal; push(data: Buffer): void; end(r: { state: "exited" | "failed" | "timed out" | "stopped"; exitCode?: number | null; reason?: string }): { bytes: number; dropped: number };
   };
   stopJob?(id: string): boolean;
   /** Every token the thread has used so far, as its Tokens popover counts them: each sandbox command gets it as LYRICA_TOKENS_USED. */
@@ -453,7 +456,7 @@ export function createWorkspaceExtension(tools: ThreadTools): ExtensionFactory {
           // A sandbox command reads what the thread has used so far, so a pull request can say what the change cost.
           const vars = name === "bash" && !machine && tools.tokensUsed ? { LYRICA_TOKENS_USED: String(tools.tokensUsed()) } : undefined;
           const ops = name === "write" || name === "edit" ? recording(target, target.ops()[name], id, tools.recordChange)
-            : keep || vars ? { exec: (c: string, dir: string, o: Parameters<ToolOps["bash"]["exec"]>[2]) => target.ops().bash.exec(c, dir, { ...o, ...(keep ? { onRaw: keep.push } : {}), ...(vars ? { vars } : {}) }) }
+            : keep || vars ? { exec: (c: string, dir: string, o: Parameters<ToolOps["bash"]["exec"]>[2]) => target.ops().bash.exec(c, dir, { ...o, ...(keep ? { onRaw: keep.push } : {}), ...(keep?.signal ? { signal: o.signal ? AbortSignal.any([o.signal, keep.signal]) : keep.signal } : {}), ...(vars ? { vars } : {}) }) }
             : target.ops()[name];
           const tool = create(cwd, { operations: ops as never });
           // Pi resolves paths against the session's cwd, which is on the host; use the target's.
@@ -484,7 +487,10 @@ export function createWorkspaceExtension(tools: ThreadTools): ExtensionFactory {
               const said = result.content.map((c) => (c.type === "text" ? c.text : "")).join("\n");
               return cut(said) ? { ...result, content: [...result.content, { type: "text" as const, text: keptLine(keep.id) }] } : result;
             } catch (err) {
-              keep.end(callEnd(err));
+              // Stopped by the person while the turn goes on: the agent hears why.
+              const why = !signal?.aborted && keep.signal?.aborted ? (keep.signal.reason as Error).message : undefined;
+              if (why && err instanceof Error) err.message = `${err.message}\n${why}`;
+              keep.end(why ? { state: "stopped", reason: why } : callEnd(err));
               if (err instanceof Error && cut(err.message)) err.message = `${err.message}\n${keptLine(keep.id)}`;
               throw err;
             }

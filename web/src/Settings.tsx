@@ -16,6 +16,7 @@ import { aboveParent, modeOrder, MODES, parentLine } from "./Modes.tsx";
 import { LANGUAGES, VoiceDrawer } from "./ModelsFrame.tsx";
 import SHARED_UI from "./shared.json";
 import type { ShellContext } from "./Shell.tsx";
+import { useRunningCommands } from "./RunningCommands.tsx";
 import { DrawerClose, DrawerMenu, ErrorText, Switch, useAction, useDismiss, useInView, useLoad } from "./ui.tsx";
 
 export const TASK_LABELS: Record<ThreadTask, string> = SHARED_UI.tasks;
@@ -188,7 +189,8 @@ export function SettingsDrawer({ ctx, base, summary, settings, machines, onSetti
   const [run, busy, error] = useAction();
   const sub = summary.subagent;
   const pool = summary.pool;
-  const change = (c: ThreadSettingsChange) => run(async () => onSettings(await patch<ThreadSettings>(`${base}/settings`, c)));
+  const [ask, askDialog] = useRunningCommands(summary.id);
+  const change = (c: ThreadSettingsChange) => run(() => ask(async (running) => onSettings(await patch<ThreadSettings>(`${base}/settings`, { ...c, running }))));
   const changeThread = (hidden: boolean) => run(async () => onSummary(await patch<ThreadSummary>(base, { hidden })));
   const paths = useLoad(() => get<AllowedPaths>(u(userId, "paths")), [userId]);
   const presets = useLoad(() => get<Presets>(u(userId, "presets")), [userId]);
@@ -339,6 +341,7 @@ export function SettingsDrawer({ ctx, base, summary, settings, machines, onSetti
         </fieldset>
       </div>
     </aside>
+    {askDialog}
     {voice && <VoiceDrawer userId={userId} model={voice} onClose={closeVoice} />}
   </>);
 }

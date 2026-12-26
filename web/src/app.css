@@ -1251,6 +1251,10 @@ dialog.remove-machine { width: min(560px, calc(100vw - 32px)); }
 }
 /* Suggested threads: like the plan card. */
 .suggestions { margin: 0; padding: 0 0 0 20px; display: grid; gap: 8px; }
+/* The commands a network change can stop: the list scrolls, so the question and its buttons stay in view. */
+.stop-jobs { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; max-height: 40vh; overflow-y: auto; }
+.stop-jobs li { border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; display: grid; gap: 2px; min-width: 0; }
+.stop-jobs .mono { font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .fold-list { margin: 0; padding-left: 20px; display: grid; gap: 4px; }
 .suggestions.fold-rows { padding: 0; list-style: none; }
 .suggestions li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 10px; align-items: start; }

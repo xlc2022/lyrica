@@ -30,6 +30,7 @@ import { WebAccessSection } from "./WebAccess.tsx";
 import { mullvadHint, WebSearchSection } from "./WebSearch.tsx";
 import { WipeSection } from "./Wipe.tsx";
 import { DeleteUserButton } from "./DeleteUser.tsx";
+import { useRunningCommands } from "./RunningCommands.tsx";
 import { browserZone, clock, Confirm, ConfirmDialog, ErrorText, hidden, Prose, SaveBar, shortTime, Switch, useAction, useLoad } from "./ui.tsx";
 import { Icon } from "./icons.tsx";
 import { duration } from "./Machines.tsx";
@@ -300,9 +301,10 @@ function NetworkSection({ ctx }: { ctx: ShellContext }) {
   const userId = ctx.user.id;
   const net = useLoad(() => get<NetworkDefaults>(u(userId, "network")), [userId]);
   const [run, busy, error] = useAction();
+  const [ask, askDialog] = useRunningCommands();
   const [host, setHost] = useState<Record<Pool, string>>({ general: "", private: "" });
   if (!net.data) return <Section title="Network"><ErrorText error={net.error} /></Section>;
-  const change = (pool: Pool, c: Partial<NetworkDefaults[Pool]>) => run(async () => net.set(await patch<NetworkDefaults>(u(userId, "network", pool), c)));
+  const change = (pool: Pool, c: Partial<NetworkDefaults[Pool]>) => run(() => ask(async (running) => net.set(await patch<NetworkDefaults>(u(userId, "network", pool), { ...c, running }))));
   return (
     <Section title="Network">
       <ErrorText error={error} />
@@ -328,6 +330,7 @@ function NetworkSection({ ctx }: { ctx: ShellContext }) {
           );
         })}
       </div>
+      {askDialog}
     </Section>
   );
 }

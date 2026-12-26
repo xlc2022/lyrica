@@ -846,6 +846,24 @@ export class WorkspaceSettings {
       mullvad: t.mullvad ?? d.mullvad ?? false };
   }
 
+  /**
+   * Each thread's network now, and as `change` would leave it. `change` runs in a transaction that is taken back, so
+   * nothing is kept of it, and what it refuses is thrown.
+   */
+  networksAfter(threadIds: string[], pool: Pool, change: () => void): Map<string, { before: Network; after: Network }> {
+    const before = threadIds.map((id) => this.network(id, pool));
+    const out = new Map<string, { before: Network; after: Network }>();
+    const undo = new Error("taken back");
+    try {
+      this.db.transaction(() => {
+        change();
+        threadIds.forEach((id, i) => out.set(id, { before: before[i]!, after: this.network(id, pool) }));
+        throw undo;
+      })();
+    } catch (err) { if (err !== undo) throw err; }
+    return out;
+  }
+
   /** What this thread's tools may reach: no more than any ancestor's may, as it is now, so a parent narrowed later narrows the threads it already has. */
   network(threadId: string, pool: Pool): Network {
     const t = this.thread(threadId);

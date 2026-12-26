@@ -32,7 +32,7 @@ import {
   beyondPower, certFingerprint, ownAddress, ownNode, parseProxmoxAddress, ProxmoxAnswer, proxmoxAction, proxmoxHttps, proxmoxSetup, proxmoxUser, thisComputer, tokenId,
   type ProxmoxAction, type ProxmoxCall, type ProxmoxTransport, type Self,
 } from "./proxmox.ts";
-import { parseHost, reachesHost } from "./net.ts";
+import { lostAccess, NETWORK_ACCESS, parseHost, reachesHost, sharedNetwork } from "./net.ts";
 import { mcpHost, mcpUrl, probeMcp, probeMcpCommand, type McpBudget, type McpProbe, type McpProcess, type McpStateKind } from "./mcp.ts";
 import {
   checkGrant, gitHost, type McpServerConfig, repositoryDir, repositoryName, repositoryUrl, stricterMode, WorkspaceSettings, type GitAccountConfig, type GitAccountState, type GitKind, type Grant,
@@ -41,7 +41,7 @@ import {
 import { AllowedPaths } from "./paths.ts";
 import type { Respelling } from "./renames.ts";
 import { generateSshKey, publicKeyOf, SshTarget } from "./ssh.ts";
-import { JOB_LIMITS, Jobs, machineReady, secretMasks, type JobInfo, type JobThread } from "./jobs.ts";
+import { JOB_LIMITS, jobName, Jobs, machineReady, secretMasks, type JobInfo, type JobThread } from "./jobs.ts";
 import { scriptRunner, secretCommand, sudoRunCommand } from "./root.ts";
 
 /** The longest a sudo password may be kept, in minutes (Keep for on a root step's card). */
@@ -50,7 +50,7 @@ import { KeptOutput, LiveText, readSearch, searchTest, sortOutputs, type Command
 import { sandboxedTransport, type SshTransport } from "./transport.ts";
 import { OTHER, type CgroupMemory, type Cgroups } from "./cgroups.ts";
 import { foldOutput } from "./terminal.ts";
-import type { MachineProbe, OutputEvent } from "../types/index.ts";
+import type { MachineProbe, NetworkAccess, OutputEvent, RunningCommand } from "../types/index.ts";
 export type { MachineProbe, OutputEvent } from "../types/index.ts";
 
 export * from "./worktree.ts";
@@ -323,7 +323,7 @@ export class Workspace {
   // --- Command output (docs/workspace.md, "Command output") ---
 
   /** Bash calls running now, by `<user>/<pool>/<thread>/<id>`, with their output so far. */
-  private readonly calls = new Map<string, { info: CommandOutput; kept: KeptOutput }>();
+  private readonly calls = new Map<string, { info: CommandOutput; kept: KeptOutput; thread: JobThread; network?: Network; controller: AbortController }>();
   /** Running jobs' text for the open views, by the same key. */
   private readonly liveJobs = new Map<string, LiveText>();
   /** Sudo passwords the person chose to keep for a while, in memory only, by user and machine (docs/workspace.md, "Root steps"). */
@@ -331,9 +331,12 @@ export class Workspace {
   /** The last `c<n>` used in each thread since lyricad started. */
   private readonly lastCall = new Map<string, number>();
 
-  /** A bash call starts: numbers it, keeps its output as it comes and tells the open views, and keeps it with the thread when it ends. */
-  keepCall(t: { userId: string; pool: Pool; threadId: string }, o: { call: string; place: string; command: string; cwd: string }): {
-    id: string; push(data: Buffer): void; end(r: { state: CommandOutput["state"]; exitCode?: number | null; reason?: string }): { bytes: number; dropped: number };
+  /**
+   * A bash call starts: numbers it, keeps its output as it comes and tells the open views, and keeps it with the
+   * thread when it ends. `signal` aborts when the user stops the command (`stopRunning`), with the reason.
+   */
+  keepCall(t: WorkspaceThread, o: { call: string; place: string; command: string; cwd: string }): {
+    id: string; signal: AbortSignal; push(data: Buffer): void; end(r: { state: CommandOutput["state"]; exitCode?: number | null; reason?: string }): { bytes: number; dropped: number };
   } {
     const tk = `${t.userId}/${t.pool}/${t.threadId}`;
     let stored = 0;
@@ -344,9 +347,11 @@ export class Workspace {
     const kept = new KeptOutput();
     const live = new LiveText();
     const k = `${tk}/${info.id}`;
-    this.calls.set(k, { info, kept });
+    const controller = new AbortController();
+    this.calls.set(k, { info, kept, thread: { userId: t.userId, pool: t.pool, threadId: t.threadId }, controller, ...(o.place === "sandbox" ? { network: this.network(t) } : {}) });
     return {
       id: info.id,
+      signal: controller.signal,
       push: (data) => {
         const at = kept.bytes;
         kept.push(data);
@@ -828,8 +833,9 @@ export class Workspace {
           if (machine) return this.jobs.start(t, machine, target, command, machineReady(target), timeoutS, o);
           // A sandbox job gets no sweep of its own, but it writes in the thread's folders while it runs.
           const run = this.commandStarted(t, new Date());
+          const network = this.network(t);
           try {
-            return this.jobs.start(t, "sandbox", target, command, await target.cwd(), timeoutS, { ...o, done: () => this.commandEnded(run, new Date()) });
+            return this.jobs.start(t, "sandbox", target, command, await target.cwd(), timeoutS, { ...o, network, done: () => this.commandEnded(run, new Date()) });
           } catch (err) { this.commandEnded(run, new Date()); throw err; }
         },
         jobs: () => this.jobs.list(t),
@@ -1365,6 +1371,38 @@ export class Workspace {
   /** The user's network settings changed: every open browser that has another network than its thread now does closes at once, since a page's own scripts go on without any call. */
   followNetwork(userId: string): void {
     for (const [key, b] of this.browsers) if (key.startsWith(`${userId}/`)) void b.follow().catch((err: Error) => this.opts.log?.(`closing a browser after a network change failed: ${err.message}`));
+  }
+
+  /**
+   * The sandbox commands running now, in the background or in a turn, that go on reaching what `change` to the user's
+   * settings takes from their thread, and what that is. A command's network is fixed when it starts. `change` isn't kept.
+   */
+  runningBeyond(userId: string, pool: Pool, change: () => void): { access: NetworkAccess[]; commands: RunningCommand[] } {
+    const running = [
+      ...this.jobs.networked(userId, pool),
+      ...[...this.calls.values()].flatMap((c) => (c.network && c.thread.userId === userId && c.thread.pool === pool ? [{ thread: c.thread, job: c.info, network: c.network }] : [])),
+    ];
+    if (!running.length) return { access: [], commands: [] };
+    const networks = this.settings(userId).networksAfter([...new Set(running.map((r) => r.thread.threadId))], pool, change);
+    const access = new Set<NetworkAccess>();
+    const commands: RunningCommand[] = [];
+    for (const { thread, job, network } of running) {
+      const { before, after } = networks.get(thread.threadId)!;
+      const lost = lostAccess(sharedNetwork(network, before), after);
+      if (!lost.length) continue;
+      for (const a of lost) access.add(a);
+      commands.push({ threadId: thread.threadId, id: job.id, ...(job.name && job.name !== jobName(undefined, job.command) ? { name: job.name } : {}), command: job.command, startedAt: job.startedAt });
+    }
+    return { access: NETWORK_ACCESS.filter((a) => access.has(a)), commands: commands.sort((a, b) => a.startedAt.localeCompare(b.startedAt)) };
+  }
+
+  /** Stops commands `runningBeyond` found; the agent is told `reason`, in the job's notice or the call's result. */
+  stopRunning(userId: string, pool: Pool, commands: RunningCommand[], reason: string): void {
+    for (const { threadId, id } of commands) {
+      const call = this.calls.get(`${userId}/${pool}/${threadId}/${id}`);
+      if (call) call.controller.abort(new Error(reason));
+      else this.jobs.stop({ userId, pool, threadId }, id, reason);
+    }
   }
 
   /**

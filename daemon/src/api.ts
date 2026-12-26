@@ -20,14 +20,14 @@
 export { THREAD_TASKS } from "@lyrica/core/types";
 export type {
   AnswerSettings, ArtifactKind, Column, ColumnState, Entry, FileRoot, GitKind, GoAhead, GpuWait, Grant, Hub,
-  ImagePart, Interface, LiveCall, MachineLimit, MachineProbe, ModelDefaults, ModelRef, Network, Origin,
-  OutputEvent, PermissionMode, Pool, PresetScope, Pronouns, Role, RootStep, RunRef, SkipReason, SleepMode,
+  ImagePart, Interface, LiveCall, MachineLimit, MachineProbe, ModelDefaults, ModelRef, Network, NetworkAccess, Origin,
+  OutputEvent, PermissionMode, Pool, PresetScope, Pronouns, Role, RootStep, RunningCommand, RunRef, SkipReason, SleepMode,
   SleepPhase, Task, Thinking, ThinkingLevel, ThreadStep, ThreadTask, VideoPart, Voice
 } from "@lyrica/core/types";
 import type {
   AnswerSettings, ArtifactKind, Column, ColumnState, CommandRule, Entry, FileRoot, GitKind, GoAhead, GpuWait, Grant, Hub,
-  ImagePart, Interface, LiveCall, MachineLimit, MachineProbe, ModelDefaults, ModelRef, Network, Origin,
-  OutputEvent, PermissionMode, Pool, Preset, PresetScope, Pronouns, Role, RootStep, RunRef, SkipReason, SleepMode,
+  ImagePart, Interface, LiveCall, MachineLimit, MachineProbe, ModelDefaults, ModelRef, Network, NetworkAccess, Origin,
+  OutputEvent, PermissionMode, Pool, Preset, PresetScope, Pronouns, Role, RootStep, RunningCommand, RunRef, SkipReason, SleepMode,
   SleepPhase, Task, Thinking, ThinkingLevel, ThreadStep, ThreadTask, VideoPart, Voice
 } from "@lyrica/core/types";
 
@@ -772,7 +772,16 @@ export interface CallInfo {
 /** GET /api/u/:userId/network → NetworkDefaults */
 export type NetworkDefaults = Record<Pool, Network>;
 /** PATCH /api/u/:userId/network/:pool → NetworkDefaults */
-export type NetworkChange = Partial<Network>;
+export type NetworkChange = Partial<Network> & Running;
+
+/**
+ * What becomes of the sandbox commands a network change leaves with more than it allows: a command's network is fixed
+ * when it starts. Left out while there are any, the change is refused with 409 and nothing is changed; the body's
+ * `running` (CommandsRunning) names them. "stop" ends them, "keep" leaves them.
+ */
+export interface Running { running?: "stop" | "keep" }
+/** `access`: what the commands keep. `title`: the thread the command runs in. */
+export interface CommandsRunning { access: NetworkAccess[]; commands: (RunningCommand & { title: string })[] }
 
 /**
  * GET /api/u/:userId/mode → ModeDefault; PUT with any field → ModeDefault. The mode new threads start in, and
@@ -1488,7 +1497,7 @@ export interface LoraStrength {
   modelStrength: number;
 }
 
-export interface ThreadSettingsChange {
+export interface ThreadSettingsChange extends Running {
   /** A model or an ordered list; null clears the thread's choice, so the column's applies. */
   models?: Partial<Record<ThreadTask, ModelRef | ModelRef[] | null>>;
   /** The preset the thread uses by id; null follows its column. Private and local-only threads may choose only a private preset. */

@@ -13,7 +13,7 @@ import { redactUrl, unredactUrl } from "../redact.ts";
 import { fromLyrica, isPdf, VIEW_LIMIT, viewHeaders, viewKind, withConsole } from "../file-view.ts";
 import { relinkFiles, type Relinked } from "../relink.ts";
 import { byteRange, checkPool, framed, owner, pick, poolOf, threadOf } from "./shared.ts";
-import { sendsOut, threadSettings } from "./thread-helpers.ts";
+import { changeNetwork, sendsOut, threadSettings } from "./thread-helpers.ts";
 import type { RouteContext } from "./context.ts";
 
 function checkKind(k: unknown): "ssh" | "proxmox" {
@@ -99,9 +99,12 @@ export function workspaceRoutes(c: RouteContext): Route[] {
     route("GET", `${u}/network`, (r) => networkDefaults(d, d.userFor(r).id)),
     route("PATCH", `${u}/network/:pool`, async (r) => {
       const user = d.userFor(r);
-      const change = pick(await r.json<Api.NetworkChange>(), ["internet", "services", "hosts", "uploads", "pageReader", "mullvad"]);
-      s().workspace.settings(user.id).setDefaultNetwork(poolOf(r), change);
+      const body = await r.json<Api.NetworkChange>();
+      const change = pick(body, ["internet", "services", "hosts", "uploads", "pageReader", "mullvad"]);
+      changeNetwork(d, user, poolOf(r), body.running, () => { s().workspace.settings(user.id).setDefaultNetwork(poolOf(r), change); });
       s().workspace.followNetwork(user.id);
+      // A local MCP server keeps the network it started with: each session starts its own again.
+      s().host.reloadUser(user.id);
       return networkDefaults(d, user.id);
     }),
     route("GET", `${u}/mode`, (r): Api.ModeDefault => {
