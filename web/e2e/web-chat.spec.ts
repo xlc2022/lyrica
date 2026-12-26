@@ -1414,3 +1414,20 @@ test("the live browser scales input to the page, asks before sending a form and 
   await expect.poll(() => resumed).toBe(true);
   await expect(drawer).toHaveCount(0);
 });
+
+test("a card for a tool other than bash lists every argument, so a page bundle shows the file it reads and the one it writes", async ({ page, baseURL }) => {
+  const userId = await enter(page, baseURL!);
+  await newThread(page, "General");
+  await send(page, "Bundle the page");
+  await expect(page.getByText("You said: Bundle the page")).toBeVisible();
+  const base = `/api/u/${userId}/threads/general/${encodeURIComponent(threadIdOf(page.url()))}`;
+  const p = { requestId: "bundle", toolCallId: "bundle", tool: "page", args: { action: "bundle", path: "/shared/site/index.html", out: "/shared/site/index.single.html" }, askedAt: new Date().toISOString() };
+  await page.route(`**${base}/events`, (route) => route.fulfill({ contentType: "text/event-stream",
+    body: `event: hello\ndata: ${JSON.stringify({ type: "hello", busy: true, queued: [], permissions: [p], making: [] })}\n\n` }));
+  await page.reload();
+  const card = page.locator(".permission");
+  await expect(card).toContainText("bundle");
+  await expect(card).toContainText("/shared/site/index.html");
+  await expect(card).toContainText("/shared/site/index.single.html");
+  if (process.env.SCREENSHOTS) await page.screenshot({ path: `${process.env.SCREENSHOTS}/bundle-${page.viewportSize()!.width}.png` });
+});

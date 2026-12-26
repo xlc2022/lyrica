@@ -105,6 +105,13 @@ describe("web_fetch's reading", () => {
   it("reads the charset the page names", async () => {
     const latin1 = Buffer.from("<html><body><p>Caf\xe9 cr\xe8me</p></body></html>", "latin1");
     expect((await fetchedPage("https://c.example", curl(latin1, "text/html; charset=ISO-8859-1"))).text).toContain("Café crème");
+    const get = async (body: Buffer, type: string) => (await fetchedPage("https://c.example", curl(body, type))).text;
+    const page = "<html><body><p>Café crème</p></body></html>";
+    // A byte order mark wins over what the server says; an XML declaration names one too.
+    expect(await get(Buffer.from(`\ufeff${page}`, "utf16le"), "text/html; charset=utf-8")).toContain("Café crème");
+    expect(await get(Buffer.from(`\ufeff${page}`, "utf16le").swap16(), "text/html")).toContain("Café crème");
+    expect(await get(Buffer.from('<?xml version="1.0" encoding="ISO-8859-1"?><note>Café</note>', "latin1"), "application/xml")).toContain("Café");
+    expect(await get(Buffer.from(`<meta charset="utf-16">${page}`), "text/html")).toContain("Café crème");
   });
 
   it("reads a PDF's text page by page, in a worker", async () => {

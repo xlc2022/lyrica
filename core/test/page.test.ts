@@ -211,6 +211,25 @@ describe("bundling what ordinary pages do", () => {
     throw new Error("no such file");
   });
 
+  it("keeps a stylesheet's media, leaves an alternate one, and inlines what style attributes point at", async () => {
+    const { html } = await bundle({
+      "/w/index.html": `<link rel="stylesheet" href="print.css" media="print and (color)"><link rel="alternate stylesheet" title="Dark" href="dark.css">
+        <div style="color:red;background:url(&quot;bg.svg&quot;) no-repeat">a</div><p style='background:url("bg.svg")'>b</p><i style="mask:url(#m)">c</i>`,
+      "/w/print.css": "body { margin: 0 }", "/w/bg.svg": "<svg/>",
+    });
+    const data = `url(data:image/svg+xml;base64,${Buffer.from("<svg/>").toString("base64")})`;
+    expect(html).toContain(`<style media="print and (color)">body{margin:0}`);
+    expect(html).toContain(`<div style="color:red;background:${data} no-repeat">`);
+    expect(html).toContain(`<p style='background:${data}'>`);
+    expect(html).toContain(`<i style="mask:url(#m)">`);
+    expect(checkPage(html)).toEqual({ loads: [], calls: [], local: ["dark.css"] });
+  });
+
+  it("names the local files a page's styles point at", () => {
+    expect(checkPage(`<style>/* url(old.png) */ @import "a.css"; b { background: url( 'b.png' ) } i { fill: url(#g) }</style>
+      <a style="background:url(&quot;c.png&quot;)">x</a><script>const t = '<b style="background:url(d.png)">';</script>`).local).toEqual(["b.png", "a.css", "c.png"]);
+  });
+
   it("takes a stylesheet's addresses as paths from the stylesheet, and leaves a reference into the page", async () => {
     const { html } = await bundle({
       "/w/index.html": `<link rel="stylesheet" href="css/main.css"><style>.b { background: url(img/bg.svg) }</style>`,

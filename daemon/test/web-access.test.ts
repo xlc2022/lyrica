@@ -590,6 +590,40 @@ describe("web access, Tailnet beside built-in Caddy", () => {
     expect(caddy.state.loads.length).toBe(loads);
   });
 
+  it("serves its own name when the tailnet's certificate doesn't come after unlock, and adds the tailnet's as soon as it does", async () => {
+    const rt = await runtime();
+    const dir = mkdtempSync(join(tmpdir(), "lyrica-ts-"));
+    cleanup.push(() => rmSync(dir, { recursive: true, force: true }));
+    const ts = fakeTailscale(KEY, dir);
+    const s = await setup(undefined, rt, { tailnet: { binary: ts.bin, socket: join(rt.home, "tailscaled.sock") }, web: { retryMs: 100 } });
+    await s.ada.put(`/api/u/${rt.ada.id}/admin/tailnet`, { authKey: KEY });
+    s.tls.add("lyrica.example.net");
+    expect((await s.ada.put(s.url, { ...builtin(), tailnet: true })).status).toBe(200);
+    const web = s.d.services!.web, full = s.caddy.state.config;
+    // Caddy still has its site: it keeps it, both names.
+    ts.failCert(true);
+    await web.resume();
+    expect(s.caddy.state.config).toEqual(full);
+    // Caddy started with none: its own name comes up without waiting for the tailnet.
+    s.caddy.state.config = { admin: {} };
+    await web.resume();
+    expect(routes(s.caddy.state.config)).toEqual(["lyrica.example.net"]);
+    ts.failCert(false);
+    await expect.poll(() => routes(s.caddy.state.config), { timeout: 5000 }).toEqual(["lyrica.example.net", "lyrica.example.ts.net"]);
+    expect(s.logs.filter((l) => l.includes("certificate didn't come"))).toHaveLength(1);
+    web.close();
+  });
+
+  it("refuses to leave the tailnet through Caddy at the server's tailnet address, and allows it over the LAN", async () => {
+    const { d, ada, url, rt } = await both();
+    expect((await ada.put(url, builtin())).status).toBe(200);
+    const off = (from: string) => raw(d.port, "POST", `/api/u/${rt.ada.id}/admin/tailnet/disconnect`, {
+      host: "lyrica.example.net", "x-forwarded-proto": "https", "x-forwarded-host": "lyrica.example.net", "x-forwarded-for": from, origin: "https://lyrica.example.net", cookie: ada.cookie! }, "{}");
+    // tailscaled hands Caddy every tailnet browser from 127.0.0.1.
+    expect(await off("127.0.0.1")).toBe(409);
+    expect(await off("10.0.0.9")).toBe(200);
+  });
+
   it("reads the server's certificate again on a timer once a change turns Tailnet name on, and reloads Caddy when it renewed", async () => {
     const rt = await runtime();
     const dir = mkdtempSync(join(tmpdir(), "lyrica-ts-"));

@@ -693,9 +693,12 @@ describe("MCP servers", () => {
     expect(keepResult({ content: [
       { type: "image", data: png, mimeType: "image/png" }, { type: "image", data: svg, mimeType: "image/svg+xml" },
       { type: "resource", resource: { uri: "ui://chart", mimeType: "image/svg+xml", blob: svg } }, { type: "image", data: "Qk0=", mimeType: "image/bmp" },
+      { type: "resource", resource: { uri: "file:///a.csv", mimeType: "text/csv; charset=utf-8", blob: Buffer.from("a,é").toString("base64") } },
+      { type: "resource", resource: { uri: "file:///b.txt", mimeType: "text/plain", blob: "/w==" } },
     ] })).toEqual({ content: [
       { type: "image", data: png, mimeType: "image/png" }, { type: "text", text: "<svg><text>Ada</text></svg>" },
       { type: "text", text: "<svg><text>Ada</text></svg>" }, { type: "text", text: "[An image (image/bmp), not shown]" },
+      { type: "text", text: "a,é" }, { type: "text", text: "[A binary resource, file:///b.txt, not shown]" },
     ] });
   });
 
@@ -726,6 +729,37 @@ describe("MCP servers", () => {
       expect(Buffer.byteLength((content[0] as { text: string }).text)).toBeLessThanOrEqual(MCP_RESULT_BYTES);
       await client.close();
     }
+  });
+});
+
+describe("a remote MCP server's state", () => {
+  it("follows each answer: one call's own refusal says nothing of the server, a refused token or no answer does", async () => {
+    const states: string[] = [];
+    let reply: number | "error" | "down" = 200;
+    const f = (async (_url: string, init: RequestInit) => {
+      if (init.method !== "POST") return new Response(null, { status: 405 });
+      const m = JSON.parse(String(init.body)) as { id?: number; method: string };
+      if (m.id === undefined) return new Response(null, { status: 202 });
+      if (reply === "down") throw new TypeError("fetch failed");
+      if (reply === "error") return Response.json({ jsonrpc: "2.0", id: m.id, error: { code: -32602, message: "no such tool" } });
+      if (reply !== 200) return new Response("no", { status: reply });
+      return Response.json({ jsonrpc: "2.0", id: m.id, result: m.method === "initialize" ? { protocolVersion: "2025-06-18", capabilities: { tools: {} }, serverInfo: { name: "t", version: "1" } } : { content: [] } });
+    }) as typeof fetch;
+    const client = new McpClient({ name: "t", version: "1" });
+    await client.connect(mcpTransport({ url: "http://house.example/mcp", fetch: f, state: (s) => states.push(s) }));
+    const after = async (r: typeof reply) => {
+      states.length = 0; reply = r;
+      await client.callTool("find", {}).catch(() => {});
+      return states;
+    };
+    expect(await after(403)).toEqual([]);
+    expect(await after(500)).toEqual([]);
+    expect(await after(401)).toEqual(["rejected"]);
+    expect(await after(503)).toEqual(["unreachable"]);
+    expect(await after("down")).toEqual(["unreachable"]);
+    expect(await after("error")).toEqual(["online"]);
+    expect(await after(200)).toEqual(["online"]);
+    await client.close();
   });
 });
 

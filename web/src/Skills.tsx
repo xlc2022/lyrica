@@ -26,7 +26,10 @@ export function SkillsSection({ ctx }: { ctx: ShellContext }) {
   const [run, busy, error] = useAction();
   const [adding, setAdding] = useState<"" | "skill" | "import">("");
   const act = (fn: () => Promise<Skills>) => run(async () => page.set(await fn()));
-  const saveScope = (s: SkillInfo, scope: "project" | "universal") => act(() => post<Skills>(`${skillPath(userId, s)}/approve`, { scope }));
+  /** The draft as listed is what is answered: a refusal means the agent changed it since, so the list is read again. */
+  const answer = async (s: SkillInfo, verb: "approve" | "decline", scope?: "project" | "universal") => {
+    if (!await act(() => post<Skills>(`${skillPath(userId, s)}/${verb}`, { call: s.call, scope }))) page.reload();
+  };
   return (
     <Section title="Skills" hint={`Procedures for recurring jobs. Universal skills are in the context of every thread in their pool; a project skill only in its project's threads; the steps are read when a job calls for them.`}>
       <ErrorText error={page.error || error} />
@@ -39,12 +42,12 @@ export function SkillsSection({ ctx }: { ctx: ShellContext }) {
             <Steps id={`${s.pool}/${s.name}/${s.state}/${s.project ?? "universal"}`} body={s.body} />
             <div className="row">
               {s.state === "waiting" && (s.project ? <>
-                <button type="button" disabled={busy} onClick={() => saveScope(s, "project")}>Save project skill</button>
-                <button type="button" disabled={busy} onClick={() => saveScope(s, "universal")}>Save universal skill</button>
-                <button type="button" disabled={busy} onClick={() => act(() => post<Skills>(`${skillPath(userId, s)}/decline`))}>Decline</button>
+                <button type="button" disabled={busy} onClick={() => answer(s, "approve", "project")}>Save project skill</button>
+                <button type="button" disabled={busy} onClick={() => answer(s, "approve", "universal")}>Save universal skill</button>
+                <button type="button" disabled={busy} onClick={() => answer(s, "decline")}>Decline</button>
               </> : <>
-                <button type="button" disabled={busy} onClick={() => act(() => post<Skills>(`${skillPath(userId, s)}/approve`))}>Approve</button>
-                <button type="button" disabled={busy} onClick={() => act(() => post<Skills>(`${skillPath(userId, s)}/decline`))}>Decline</button>
+                <button type="button" disabled={busy} onClick={() => answer(s, "approve")}>Approve</button>
+                <button type="button" disabled={busy} onClick={() => answer(s, "decline")}>Decline</button>
               </>)}
               {s.state !== "waiting" && <Confirm label="Remove" danger confirm="Remove" question={`Remove ${s.name}? It leaves every thread's context.`}
                 onConfirm={() => act(() => del<Skills>(skillPath(userId, s)))} />}
@@ -197,7 +200,7 @@ function AddSkill({ userId, onDone }: { userId: string; onDone: (saved: boolean)
 
 /** The agent's save_skill call in the conversation: the draft, and Approve or Decline while it waits; a project's
  * draft offers Save project skill and Save universal skill, and keeps its project in sight. */
-/** Sent once an Approve or Decline on a card is answered. */
+/** Sent once an Approve or Decline on a card is answered or refused. */
 const SKILLS_CHANGED = "lyrica:skills-changed";
 
 export function SkillCard({ args, call, userId }: { args: unknown; call: string; userId: string }) {
@@ -209,8 +212,9 @@ export function SkillCard({ args, call, userId }: { args: unknown; call: string;
   const { reload } = page;
   useEffect(() => { addEventListener(SKILLS_CHANGED, reload); return () => removeEventListener(SKILLS_CHANGED, reload); }, [reload]);
   const answer = (verb: "approve" | "decline", scope?: "project" | "universal") => run(async () => {
-    page.set(await post<Skills>(`${skillPath(userId, skill!)}/${verb}`, scope ? { scope } : {}));
-    dispatchEvent(new Event(SKILLS_CHANGED));
+    // This card's own draft: refused when the agent has revised it since, and every card then reads what waits now.
+    try { page.set(await post<Skills>(`${skillPath(userId, skill!)}/${verb}`, { call, scope })); }
+    finally { dispatchEvent(new Event(SKILLS_CHANGED)); }
   });
   const skill = page.data?.skills.find((s) => s.call === call);
   if (!a.name) return null;

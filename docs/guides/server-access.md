@@ -97,6 +97,11 @@ name. The configured Caddy domain stays active.
 **Connect to another tailnet** also stops Web access over the tailnet.
 Turn it on again once the server has joined.
 
+Lyrica refuses **Disconnect**, **Leave** and **Connect to another tailnet**
+on a page that you opened over the tailnet, at the `ts.net` name or the
+tailnet address. Open the page over the LAN or on the machine to do these
+steps.
+
 See [the tailnet configuration](../daemon.md#the-tailnet) for details.
 
 ## Get pushes on your phone
