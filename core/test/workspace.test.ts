@@ -7,7 +7,8 @@ import { fileURLToPath } from "node:url";
 import ssh2 from "ssh2";
 import { afterAll, afterEach, describe, expect, it, vi } from "vitest";
 import { testMcpServer } from "./mcp-server.ts";
-import { type Db, gitEnv, hostAddresses, keepResult, noReplyEmail, MCP_RESULT_BYTES, generateSshKey, helperSandbox, nftRules, resolveAddresses, Sandbox, sandboxedTransport, SshTarget, subnetOf, pathRewriter, workspacePaths, Users, Workspace, type HelperSandbox, type MachineConfig, type SandboxSpec } from "../src/index.ts";
+import { McpClient } from "@earendil-works/pi-mcp";
+import { type Db, gitEnv, hostAddresses, keepResult, mcpTransport, noReplyEmail, MCP_RESULT_BYTES, generateSshKey, helperSandbox, nftRules, resolveAddresses, Sandbox, sandboxedTransport, SshTarget, subnetOf, pathRewriter, workspacePaths, Users, Workspace, type HelperSandbox, type MachineConfig, type SandboxSpec } from "../src/index.ts";
 import { freshKeyring, profile } from "./helpers.ts";
 import { typeByName } from "../src/workspace/files.ts";
 import { looksLikeText } from "../src/workspace/ops.ts";
@@ -543,6 +544,17 @@ describe("MCP servers", () => {
     expect(workspace.mcpServersFor(t).map((m) => m.name)).toEqual(["away"]);
   });
 
+  it("keeps a private server given by name usable while its name is looked up again", async () => {
+    const { ada, workspace, settings } = await setup();
+    settings.addMcpServer({ name: "house", url: "http://localhost:8123/mcp", token: "", pool: "private", description: null, tools: 2, offNetwork: false });
+    settings.setThread("t", "private", { mcpServers: ["house"] });
+    const t = { userId: ada.id, pool: "private" as const, threadId: "t" };
+    await workspace.checkMcpServers(t);
+    const again = workspace.checkMcpServers(t);
+    expect(workspace.mcpServersFor(t).map((m) => m.name)).toEqual(["house"]);
+    await again;
+  });
+
   it("holds a server to its calls a day and a minute, counted across threads, and lets an unlimited one be", async () => {
     const { settings } = await setup();
     const base = { url: "https://mcp.example.com/mcp", pool: "general" as const, description: null, tools: 1, offNetwork: false };
@@ -645,6 +657,49 @@ describe("MCP servers", () => {
     expect(long.content[0]!.text).toMatch(/bytes cut/);
     const blob = keepResult({ content: [{ type: "resource", resource: { uri: "file:///x.pdf", mimeType: "application/pdf", blob: "AAAA" } }] }) as { content: { type: string; text: string }[] };
     expect(blob.content).toEqual([{ type: "text", text: "[A binary resource, file:///x.pdf, not shown]" }]);
+  });
+
+  it("counts every block as text before it cuts, and passes on only pictures a provider takes", () => {
+    const links = keepResult({ content: Array.from({ length: 400 }, (_, i) => ({ type: "resource_link", uri: `file:///notes/${i}.md`, name: `note ${i}`, description: "x".repeat(60) })) }) as { content: { text: string }[] };
+    expect(links.content).toHaveLength(1);
+    expect(Buffer.byteLength(links.content[0]!.text)).toBeLessThanOrEqual(MCP_RESULT_BYTES);
+    const png = "iVBORw0KGgoAAAANSUhEUg==", svg = Buffer.from("<svg><text>Ada</text></svg>").toString("base64");
+    expect(keepResult({ content: [
+      { type: "image", data: png, mimeType: "image/png" }, { type: "image", data: svg, mimeType: "image/svg+xml" },
+      { type: "resource", resource: { uri: "ui://chart", mimeType: "image/svg+xml", blob: svg } }, { type: "image", data: "Qk0=", mimeType: "image/bmp" },
+    ] })).toEqual({ content: [
+      { type: "image", data: png, mimeType: "image/png" }, { type: "text", text: "<svg><text>Ada</text></svg>" },
+      { type: "text", text: "<svg><text>Ada</text></svg>" }, { type: "text", text: "[An image (image/bmp), not shown]" },
+    ] });
+  });
+
+  it("filters the answers of a server that sends ids back as text, or speaks only MCP 2026-07-28", async () => {
+    for (const stateless of [false, true]) {
+      const states: string[] = [];
+      const answer = (m: { method: string }): { result?: unknown; error?: unknown } => {
+        const offers = { capabilities: { tools: {}, resources: {} }, serverInfo: { name: "t", version: "1" } };
+        if (m.method === "initialize") return stateless ? { error: { code: -32022, message: "unsupported version", data: { supported: ["2026-07-28"] } } } : { result: { protocolVersion: "2025-06-18", ...offers } };
+        if (m.method === "server/discover") return { result: { resultType: "complete", supportedVersions: ["2026-07-28"], ...offers } };
+        if (m.method === "tools/list") return { result: { resultType: "complete", tools: [{ name: "find", description: "Finds.", inputSchema: { type: "object", properties: { id: { type: "string" }, url: { type: "string" } }, anyOf: [{ required: ["id"] }, { required: ["url"] }] } }] } };
+        return { result: { resultType: "complete", content: [{ type: "text", text: "a".repeat(30_000) }] } };
+      };
+      const f = (async (_url: string, init: RequestInit) => {
+        if (init.method !== "POST") return new Response(null, { status: 405 });
+        const m = JSON.parse(String(init.body)) as { id?: number; method: string };
+        if (m.id === undefined) return new Response(null, { status: 202 });
+        return Response.json({ jsonrpc: "2.0", id: stateless ? m.id : String(m.id), ...answer(m) });
+      }) as typeof fetch;
+      const client = new McpClient({ name: "t", version: "1" });
+      await client.connect(mcpTransport({ url: "http://house.example/mcp", fetch: f, state: (s) => states.push(s) }));
+      expect(client.serverCapabilities).toEqual({ tools: {} });
+      expect(states.at(-1)).toBe("online");
+      const [tool] = await client.listTools();
+      expect(tool).toMatchObject({ description: "Input constraint: Provide parameters for at least one of: (id) or (url).\n\nFinds.", inputSchema: { type: "object", properties: { id: {}, url: {} } } });
+      expect(tool!.inputSchema).not.toHaveProperty("anyOf");
+      const { content } = await client.callTool("find", {});
+      expect(Buffer.byteLength((content[0] as { text: string }).text)).toBeLessThanOrEqual(MCP_RESULT_BYTES);
+      await client.close();
+    }
   });
 });
 

@@ -2,8 +2,10 @@ import type { ChildProcess } from "node:child_process";
 import type { Readable, Writable } from "node:stream";
 import {
   isJsonRpcNotification, isJsonRpcRequest, isJsonRpcResponse, McpClient, McpConnectionClosedError, McpHttpError, parseJsonRpcMessage, StreamableHttpTransport,
-  type JsonRpcId, type JsonRpcMessage, type McpTransport,
+  toLlmContent, type ContentBlock, type ImageContent, type JsonRpcId, type JsonRpcMessage, type McpTransport, type TextContent,
 } from "@earendil-works/pi-mcp";
+import { flattenRootCombinators } from "../tool-schema.ts";
+import { sniffImage } from "./ops.ts";
 
 // MCP servers the agent reaches (DESIGN.md, "MCP servers"), through Pi's own
 // client: remote ones over streamable HTTP, and local ones, a program started
@@ -197,28 +199,35 @@ export function mcpStdioTransport(o: McpStdioTransportOptions): McpTransport {
 
 /**
  * The transport's filters: log notifications dropped, resources and prompts
- * not offered, results cut, each failure's state recorded, and a tool call
+ * not offered, tool schemas flattened as every provider takes them
+ * (tool-schema.ts), results cut, each failure's state recorded, and a tool call
  * past the server's budget answered here, as the tool's own error, without
  * reaching the server.
  */
 function kept(inner: McpTransport, state: ((kind: McpStateKind) => void) | undefined, failure: (err: unknown) => Exclude<McpStateKind, "online">, budget?: McpBudget): McpTransport {
   const o = { state };
+  // Requests on their way, by the client's integer id. A server may send an id back as text, which Pi takes for the same one.
+  const own = (id: JsonRpcId): JsonRpcId => (typeof id === "string" && /^\d+$/.test(id) ? Number(id) : id);
   const calls = new Set<JsonRpcId>();
   const inits = new Set<JsonRpcId>();
+  const lists = new Set<JsonRpcId>();
   const listeners = new Set<(m: JsonRpcMessage) => void>();
   const keep = (m: JsonRpcMessage): JsonRpcMessage | undefined => {
     if (isJsonRpcNotification(m) && m.method === "notifications/message") return undefined;
-    if (!isJsonRpcResponse(m) || !("result" in m)) {
-      if (isJsonRpcResponse(m)) { calls.delete(m.id); inits.delete(m.id); }
+    if (!isJsonRpcResponse(m)) return m;
+    const id = own(m.id);
+    if (!("result" in m)) {
+      for (const sent of [calls, inits, lists]) sent.delete(id);
       return m;
     }
-    if (inits.delete(m.id)) {
+    if (inits.delete(id)) {
       o.state?.("online");
       const result = m.result as { capabilities?: Record<string, unknown> };
       const { resources: _r, prompts: _p, ...capabilities } = result.capabilities ?? {};
       return { ...m, result: { ...result, capabilities } };
     }
-    if (calls.delete(m.id)) return { ...m, result: keepResult(m.result) };
+    if (lists.delete(id)) return { ...m, result: flatTools(m.result) };
+    if (calls.delete(id)) return { ...m, result: keepResult(m.result) };
     return m;
   };
   return {
@@ -230,7 +239,9 @@ function kept(inner: McpTransport, state: ((kind: McpStateKind) => void) | undef
         throw err;
       }
     },
-    async send(m) {
+    // MCP 2026-07-28 sends headers with a request, and cancels one by its signal.
+    sendsHeaders: inner.sendsHeaders,
+    async send(m, options) {
       if (isJsonRpcRequest(m)) {
         if (m.method === "tools/call") {
           const why = budget?.refused();
@@ -242,10 +253,12 @@ function kept(inner: McpTransport, state: ((kind: McpStateKind) => void) | undef
           budget?.record();
           calls.add(m.id);
         }
-        if (m.method === "initialize") inits.add(m.id);
+        // A server of MCP 2026-07-28 says what it offers in `server/discover` instead.
+        if (m.method === "initialize" || m.method === "server/discover") inits.add(m.id);
+        if (m.method === "tools/list") lists.add(m.id);
       }
       try {
-        await inner.send(m);
+        await inner.send(m, options);
       } catch (err) {
         if (isJsonRpcRequest(m)) o.state?.(failure(err));
         throw err;
@@ -356,32 +369,60 @@ class ProcessTransport implements McpTransport {
   }
 }
 
-type Block = { type: string; text?: string; resource?: { uri?: string; mimeType?: string; text?: string; blob?: string } };
+/** A `tools/list` result with each input schema flattened, what that loses said in the tool's description. */
+function flatTools(result: unknown): unknown {
+  const r = result as { tools?: { description?: string; inputSchema?: Record<string, unknown> }[] } | undefined;
+  if (!Array.isArray(r?.tools)) return result;
+  return {
+    ...r, tools: r.tools.map((t) => {
+      if (!t?.inputSchema || typeof t.inputSchema !== "object") return t;
+      const { schema, note } = flattenRootCombinators(t.inputSchema);
+      return note ? { ...t, description: [note, t.description].filter(Boolean).join("\n\n"), inputSchema: schema } : t;
+    }),
+  };
+}
+
+type Shown = TextContent | ImageContent;
 
 /**
- * A tool result as it may reach Pi: binary resources (other than images)
- * named instead of kept, and text over MCP_RESULT_BYTES cut in the middle,
- * saying how much was cut. Images pass through.
+ * One block as the model gets it: a picture of a type every provider takes
+ * (PNG, JPEG, GIF or WebP, by its bytes, whatever the server calls it), or
+ * text. An SVG is its source; other binary data is named.
+ */
+function shown(b: ContentBlock): Shown {
+  const text = (t: string): Shown => ({ type: "text", text: t });
+  if (b?.type === "image") return picture(b.data, b.mimeType) ?? text(`[An image${b.mimeType ? ` (${b.mimeType})` : ""}, not shown]`);
+  if (b?.type === "resource" && b.resource && "blob" in b.resource) {
+    const { blob, mimeType, uri } = b.resource;
+    return (mimeType?.startsWith("image/") ? picture(blob, mimeType) : undefined) ?? text(`[A binary resource, ${uri ?? "unnamed"}, not shown]`);
+  }
+  if (b?.type === "resource_link") return text(`[Resource ${b.uri} "${b.title ?? b.name}"${b.mimeType ? ` (${b.mimeType})` : ""}${b.description ? `: ${b.description}` : ""}]`);
+  // A block without what its type says it holds.
+  if (!b || (b.type === "text" && typeof b.text !== "string") || (b.type === "resource" && !(b.resource && "text" in b.resource))) return text("[An answer that isn't valid MCP, not shown]");
+  return toLlmContent({ content: [b] })[0]!;
+}
+
+/** Base64 image data as the model gets it, an SVG's source, or undefined for any other type. */
+function picture(data: string, mimeType: string): Shown | undefined {
+  const type = sniffImage(Buffer.from(String(data).slice(0, 64), "base64"));
+  if (type) return { type: "image", data, mimeType: type };
+  return String(mimeType).startsWith("image/svg+xml") ? { type: "text", text: Buffer.from(String(data), "base64").toString("utf8") } : undefined;
+}
+
+/**
+ * A tool result as it may reach Pi: each block a picture or text (`shown`),
+ * and text over MCP_RESULT_BYTES cut in the middle, saying how much was cut.
  */
 export function keepResult(result: unknown): unknown {
-  const r = result as { content?: Block[]; structuredContent?: unknown } | undefined;
-  if (!r || !Array.isArray(r.content)) return result;
-  let content: Block[] = r.content.map((b) => {
-    const res = b?.type === "resource" ? b.resource : undefined;
-    if (res && typeof res.blob === "string" && !String(res.mimeType ?? "").startsWith("image/")) {
-      return { type: "text", text: `[A binary resource, ${res.uri ?? "unnamed"}, not shown]` };
-    }
-    return b;
-  });
-  if (!content.length && r.structuredContent !== undefined) content = [{ type: "text", text: JSON.stringify(r.structuredContent) }];
-  const texts = content.flatMap((b) => (b.type === "text" && typeof b.text === "string" ? [b.text]
-    : b.type === "resource" && typeof b.resource?.text === "string" ? [b.resource.text] : []));
-  const all = Buffer.from(texts.join("\n"));
+  const r = result as { content?: ContentBlock[]; structuredContent?: unknown } | undefined;
+  if (!r || (r.content !== undefined && !Array.isArray(r.content))) return result;
+  const content = (r.content ?? []).map(shown);
+  if (!content.length && r.structuredContent !== undefined) content.push({ type: "text", text: JSON.stringify(r.structuredContent) });
+  const all = Buffer.from(content.flatMap((b) => (b.type === "text" ? [b.text] : [])).join("\n"));
   if (all.length <= MCP_RESULT_BYTES) return { ...r, content };
   const half = Math.floor((MCP_RESULT_BYTES - 200) / 2);
   const text = `${all.subarray(0, half).toString()}\n…${all.length - 2 * half} bytes cut…\n${all.subarray(all.length - half).toString()}`;
-  const images = content.filter((b) => b.type === "image" || (b.type === "resource" && typeof b.resource?.blob === "string"));
-  return { ...r, content: [{ type: "text", text }, ...images] };
+  return { ...r, content: [{ type: "text", text }, ...content.filter((b) => b.type === "image")] };
 }
 
 /**
