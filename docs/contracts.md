@@ -1585,7 +1585,8 @@ interface ContextMeter { report(): ContextInfo | undefined; contextLines(): stri
   it again. The cut moves a page at a time, so the request's start stays
   cacheable between steps.
 - Memory sections include `opening`: the sleep item a thread was started
-  from. It comes from `itemForThread`, so no other thread ever has it.
+  from, until the agent has answered with text (`hasReply`). It comes from
+  `itemForThread`, so no other thread ever has it.
 - Memory sections include `pinned` (`pinnedOf(store, threadId)`: the
   thread's pinned user messages and replies, read from the store, so
   compaction can't summarise them). `pinnedBlock(pins, budgets.pinned)`
@@ -1658,7 +1659,11 @@ interface ContextMeter { report(): ContextInfo | undefined; contextLines(): stri
   not have or whose declaration changed (which the model re-reads anyway),
   build the top from the sections and tools as they are then, and record what the agent has
   then as a `lyrica-top` custom entry (`pi.appendEntry`, not sent to the
-  model), so those sections aren't sent again as updates. Pi's own `preamble`
+  model), so those sections aren't sent again as updates. When older
+  `lyrica-top` messages are still in the conversation then, the turn gets
+  `TOP_REBUILT` as its `lyrica-top` message instead: the prompt is current,
+  and those notes no longer apply. A plan's plain prompt builds the top each
+  turn and sends no message; the next normal turn says it. Pi's own `preamble`
   follows its options as before (a persona change rebuilds the top). The workspace extension sets Pi's
   `cwd` option to the folder where the agent's commands start (docs/workspace.md), not
   lyricad's folder on the host. That folder changes when a thread gets a
@@ -2139,7 +2144,7 @@ interface ContextMeter { report(): ContextInfo | undefined; contextLines(): stri
     call is approved like any `bash`, then `startJob(command, machine?,
     timeoutS?, { name?, call? })` returns a `JobInfo` (with the job's `cwd`
     and `name`) at once (docs/workspace.md, Background commands). With
-    `keepOutput({ call, place, command, cwd })` → `{ id, push(data), end({
+    `keepOutput({ call, place, command, cwd })` → `{ id, signal, push(data), end({
     state, exitCode?, reason? }) }` each `bash` call keeps its whole output
     (the target's `onRaw`), and `jobs output` takes its id (`c<n>`) or a
     job's, with `from`, `lines` or `pattern` (`outputPage`; docs/workspace.md,
@@ -2838,6 +2843,11 @@ interface ContextMeter { report(): ContextInfo | undefined; contextLines(): stri
     is refused), the user's own command rules (Settings → Permissions); `ThreadSettings` and `ThreadSettingsChange` gain
     `webSearch` and `images`, and their mode and switches are the effective
     ones, and so are its `grants` and `machines`;
+  - a change by `PATCH …/settings` or `PATCH /api/u/:userId/network/:pool`
+    that takes network access from sandbox commands running now is `409` with
+    `{ running: CommandsRunning }` (`access`: what they keep; `commands`: each
+    with its thread and title), and nothing is changed, until it is sent with
+    `running: "stop"` (ends them) or `"keep"`;
   - models (paths under `/api/u/:userId/`):
     - **Endpoints:** `GET`/`POST endpoints`; `PATCH`/`DELETE endpoints/:id`
       (`DELETE` → `RemovedEndpoint`, `stillPaired` when a removed host couldn't unpair this server);

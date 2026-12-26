@@ -685,8 +685,17 @@ describe("delegate", () => {
     writeFileSync(join(repo, "README.md"), "hello\n");
     git("add", ".");
     git("-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "init");
+    // Git fails to change its list of worktrees while another command changes it.
+    const bash = createLocalBashOperations();
+    let changing = 0;
+    let overlapped = false;
+    const exec: typeof bash.exec = async (command, ...rest) => {
+      if (!/ worktree (add|remove) /.test(command)) return bash.exec(command, ...rest);
+      overlapped ||= ++changing > 1;
+      try { await sleep(100); return await bash.exec(command, ...rest); } finally { changing--; }
+    };
     // Commands run on this host in a scratch folder, standing in for the sandbox.
-    const target: ExecutionTarget = { name: "sandbox", cwd: async () => scratch, home: async () => scratch, ops: () => ({ bash: createLocalBashOperations() } as unknown as ToolOps), folders: () => [] };
+    const target: ExecutionTarget = { name: "sandbox", cwd: async () => scratch, home: async () => scratch, ops: () => ({ bash: { exec } } as unknown as ToolOps), folders: () => [] };
     let ws!: Workspace;
     const s = await setup({ limits: { concurrency: 3 }, workspace: (m) => {
       ws = new (class extends Workspace { override targetFor(_t: WorkspaceThread) { return target; } })(m.keyring, m.users, { excludePorts: [] });
@@ -707,6 +716,7 @@ describe("delegate", () => {
     // Each writer's worktree is gone once it's done; its branch stays.
     for (const t of trees) expect(existsSync(t)).toBe(false);
     expect(git("worktree", "list")).not.toContain("worktrees");
+    expect(overlapped).toBe(false);
     expect(git("branch", "--list", "lyrica/*")).toContain(`lyrica/${run.id}-2`);
     expect(run.result).toContain(`its commits are on branch lyrica/${run.id}-1`);
     const writers = s.delegation.status(parent).filter((r) => r.role === "worker");

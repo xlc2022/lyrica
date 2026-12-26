@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { ExecutionTarget } from "@lyrica/core";
 import { fakeOpenAI, type ChatRequest, type Reply } from "../../core/test/fake-openai.ts";
-import type { MessagePage, ThreadSummary } from "../src/api.ts";
+import type { CommandsRunning, MessagePage, ThreadSummary } from "../src/api.ts";
 import { browser, daemon, enc, localModel, login, runtime } from "./helpers.ts";
 
 /** A target whose one command runs until `finish`. */
@@ -230,5 +230,59 @@ describe("a background command that ends late", () => {
     // The step after the tool call read the notice; the turn ended there.
     expect(s.model.requests).toHaveLength(2);
     expect(JSON.stringify(s.model.requests[1]!.messages)).toContain("Tests 1200 passed");
+  });
+});
+
+describe("a network switch turned off while commands run", () => {
+  it("names the commands it takes access from and changes nothing until it is told to stop or keep them", async () => {
+    const rt = await runtime();
+    const dm = await daemon(rt);
+    await browser(dm.base).post("/api/unlock", { passphrase: "passphrase" });
+    const ada = await login(dm.base, "ada", "pw");
+    const { workspace } = dm.d.services!;
+    const make = async (title: string) => (await ada.post<ThreadSummary>(`/api/u/${rt.ada.id}/threads`, { pool: "general", title })).body.id;
+    const id = await make("Garden"), other = await make("Orchard");
+    const path = `/api/u/${rt.ada.id}/threads/general/${enc(id)}/settings`;
+    const defaults = `/api/u/${rt.ada.id}/network/general`;
+    const at = (threadId: string) => ({ userId: rt.ada.id, pool: "general" as const, threadId });
+    const states = (threadId: string) => workspace.jobs.list(at(threadId)).map((j) => j.state);
+    await ada.patch(defaults, { internet: true, uploads: true, services: false, hosts: ["nas.lan", "10.0.0.5"] });
+    const start = (threadId: string, command: string, name?: string) =>
+      workspace.jobs.start(at(threadId), "sandbox", slowTarget().target, command, "/workspace", undefined, { name, network: workspace.network(at(threadId)) });
+    start(id, "curl -LO https://example.org/seeds.tar", "Download the seeds");
+    // A machine's command doesn't go through the sandbox's switches.
+    workspace.jobs.start(at(id), "box", slowTarget().target, "docker compose pull", "/home/ada");
+    start(other, "npm run build");
+    const call = workspace.keepCall(at(id), { call: "call_1", place: "sandbox", command: "git fetch", cwd: "/workspace" });
+
+    // Widening asks nothing, and so does a change these commands don't notice.
+    expect((await ada.patch(path, { services: true })).status).toBe(200);
+    expect((await ada.patch(path, { pageReader: true })).status).toBe(200);
+
+    const asked = await ada.patch<{ running: CommandsRunning }>(path, { internet: false });
+    expect(asked.status).toBe(409);
+    expect(asked.body.running.access).toEqual(["internet"]);
+    expect(asked.body.running.commands).toMatchObject([
+      { threadId: id, title: "Garden", id: "j1", name: "Download the seeds", command: "curl -LO https://example.org/seeds.tar" },
+      { threadId: id, id: "c1", command: "git fetch" },
+    ]);
+    expect(workspace.network(at(id)).internet).toBe(true);
+    // The defaults reach every thread that follows them.
+    const all = await ada.patch<{ running: CommandsRunning }>(defaults, { hosts: ["nas.lan"], uploads: false });
+    expect(all.body.running).toMatchObject({ access: ["uploads", "hosts"], commands: [{ threadId: id }, { threadId: other, title: "Orchard" }, { threadId: id }] });
+    expect(all.body.running.commands[1]).not.toHaveProperty("name");
+    expect(workspace.network(at(other))).toMatchObject({ uploads: true, hosts: ["nas.lan", "10.0.0.5"] });
+
+    expect((await ada.patch(path, { internet: false, running: "keep" })).status).toBe(200);
+    expect(workspace.network(at(id)).internet).toBe(false);
+    expect(states(id)).toEqual(["running", "running"]);
+    // Turned on and off again: the kept command still has what it started with.
+    await ada.patch(path, { internet: true });
+    expect((await ada.patch(path, { internet: false, running: "stop" })).status).toBe(200);
+    expect(workspace.jobs.list(at(id))).toMatchObject([{ state: "stopped", reason: "Internet was turned off" }, { place: "box", state: "running" }]);
+    expect(call.signal.reason).toMatchObject({ message: "Internet was turned off" });
+    expect(states(other)).toEqual(["running"]);
+    // A refused change says why, and asks nothing.
+    expect((await ada.patch(defaults, { hosts: ["not a host"] })).status).toBe(400);
   });
 });
