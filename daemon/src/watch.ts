@@ -1,4 +1,4 @@
-import { FROM_PARENT, ROUTINE, WAKEUP, WATCHING, WATCHING_MARK, type Memory, type Models, type Pool } from "@lyrica/core";
+import { FROM_PARENT, replyFailure, ROUTINE, WAKEUP, WATCHING, WATCHING_MARK, type Memory, type Models, type Pool } from "@lyrica/core";
 import { DELEGATE_MESSAGE, modelRuntimeFor, piModelFor, timedReply } from "@lyrica/extension";
 import { waitingApproval } from "./approvals.ts";
 import type { ThreadHost } from "./hosted.ts";
@@ -360,7 +360,7 @@ export class Watcher {
       const { model } = piModelFor(runtime, models, "watching", call, resolution);
       models.recordCall(userId, { pool, threadId: project, task: "watching", resolution });
       const { reply: r, pace } = await timedReply(runtime.streamSimple(model, { systemPrompt: SYSTEM, messages: [{ role: "user", content: prompt, timestamp: Date.now() }] }), model.contextWindow);
-      if (r.stopReason === "error") throw new Error(r.errorMessage ?? "the watching model failed");
+      if (r.stopReason === "error") throw replyFailure(r.errorMessage ?? "the watching model failed");
       if (pace) models.recordPace(userId, project, pace, "watching", pool);
       return r;
     });

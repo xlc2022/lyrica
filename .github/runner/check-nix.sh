@@ -21,7 +21,7 @@ finish() {
 }
 trap finish EXIT
 
-npm ci
+.github/runner/npm-ci.sh
 tools=$(nix "${features[@]}" build --no-link --print-out-paths .#sandbox-tools)
 closure=$(nix "${features[@]}" build --no-link --print-out-paths .#sandbox-closure)
 PATH="$tools/bin:$PATH" LYRICA_SANDBOX_TOOLS="$tools" LYRICA_SANDBOX_CLOSURE="$closure/store-paths" \

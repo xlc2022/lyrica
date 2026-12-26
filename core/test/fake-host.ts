@@ -34,6 +34,9 @@ export async function fakeHost(opts: { name?: string; models?: HostModel[]; port
   let code: string | undefined;
   let tries = 0;
   let paused = false;
+  /** What requests to a path are refused with, and how many were. */
+  const refusals = new Map<string, { status: number; code: string; message: string }>();
+  let refused = 0;
   const updates: string[] = [];
   let badProof = false;
   let lieAboutKey = false;
@@ -100,6 +103,8 @@ export async function fakeHost(opts: { name?: string; models?: HostModel[]; port
         return json(res, 200, { host: { name: opts.name ?? "fake-host", fingerprint: lieAboutKey ? "0".repeat(64) : identity.fingerprint }, proof: badProof ? proofs.client : proofs.host });
       }
       if (!clientFp || !pinned.has(clientFp)) return json(res, 401, { error: { code: "unpaired", message: "This Lyrica server isn't paired with this host." } });
+      const refusal = refusals.get(url.pathname);
+      if (refusal) { refused++; return json(res, refusal.status, { error: { code: refusal.code, message: refusal.message } }); }
       if (req.method === "DELETE" && url.pathname === "/pair/v1") { pinned.delete(clientFp); return json(res, 200, {}); }
       if (req.method === "GET" && url.pathname === "/v1/models") return json(res, 200, { object: "list", data: models.map((m) => ({ id: m.id, object: "model", created: 0, owned_by: "lyrica-host" })) });
       // Lists come wrapped, as the real host sends them (host/src/runtime.ts, images.ts).
@@ -328,6 +333,9 @@ export async function fakeHost(opts: { name?: string; models?: HostModel[]; port
     get requests() { return requests; },
     jobTags,
     chats,
+    /** Refuses every request to a path from here on. */
+    refuse(path: string, r: { status: number; code: string; message: string }) { refusals.set(path, r); },
+    get refused() { return refused; },
     pinned,
     models,
     recipes,

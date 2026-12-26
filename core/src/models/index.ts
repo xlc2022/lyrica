@@ -54,7 +54,7 @@ import { checkAddresses, checkName, checkPresetName, checkSignIn, checkThinking,
 import { ModelStore } from "./store.ts";
 import { UsageLedger } from "./ledger.ts";
 import { ModelRouter } from "./router.ts";
-export { CloudModelForbidden, ContextUnknown, isUnreachable, NoModel, Offline, PlanWaiting } from "./errors.ts";
+export { cantRun, CloudModelForbidden, ContextUnknown, isUnreachable, NoModel, Offline, PlanWaiting, replyFailure } from "./errors.ts";
 export { isPlanLimit, planLimitReset } from "./plan-limits.ts";
 export { type CallRecord, CALLS_DAYS, type CallSampling, type Capabilities, CAPABILITIES, checkTask, type ClaudeSignedIn, type CleanupItem, createTask, type Endpoint, type EndpointUse, GONE_DAYS, HEALTH_MS, imageTask, isPlan, isRestricted, LANGUAGE, type LibraryEntry, modelName, namesTranscriber, type Need, type Offering, originalLabel, type Pace, PLAN_KINDS, PLAN_NAMES, PLAN_URLS, type PlanCredential, type PlanKind, type Recommended, type Resolution, type ResolveOptions, type ServingEntry, SHARED_GONE_DAYS, SPEED_CALLS, SPEED_WINDOW_MS, speeds, STALE_DAYS, type UsageRow } from "./catalog.ts";
 
@@ -2358,6 +2358,7 @@ export class Models {
   resolve(task: Task, ctx: CallContext, need: Need = {}, opts: ResolveOptions = {}): Resolution { return this.router.resolve(task, ctx, need, opts); }
   resolveLive(task: Task, ctx: CallContext, need: Need = {}, opts: { probeMs?: number; probeLast?: boolean } = {}): Promise<Resolution> { return this.router.resolveLive(task, ctx, need, opts); }
   callWithFallback<T>(task: Task, ctx: CallContext, need: Need, call: (r: Resolution) => Promise<T>, opts: { probeMs?: number } = {}): Promise<T> { return this.router.callWithFallback(task, ctx, need, call, opts); }
+  passOver(endpointId: string, offeringId: string, err: unknown): boolean { return this.router.passOver(endpointId, offeringId, err); }
   nextImageModel(ctx: CallContext, action: "create" | "edit" | "upscale", need: Need, afterEndpoint: string): Resolution | undefined { return this.router.nextImageModel(ctx, action, need, afterEndpoint); }
   planImages(userId: string): Promise<void> { return this.router.planImages(userId); }
   namedImageModels(ctx: CallContext, action: "create" | "edit" | "translate" | "upscale", name: string): { ids: string[]; names: string[]; unable?: string } { return this.router.namedImageModels(ctx, action, name); }

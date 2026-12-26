@@ -162,6 +162,11 @@ same time.
   were Playwright. Apart, each job sets up its own runner (apt, Node,
   `npm ci`, approximately one minute), and the run ends when the slowest
   job ends.
+- The check, e2e and nix jobs run `npm ci` through
+  `.github/runner/npm-ci.sh`. It builds the native addons against the
+  headers that ship with Node. Without it, addons that build at the same
+  time share one download of the headers, and a build can read a header
+  file that is only partly written.
 
 **Unit tests.**
 

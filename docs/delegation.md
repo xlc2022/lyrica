@@ -269,7 +269,10 @@ state of the subagent:
 - A parent that became local-only gives a local model. A subagent that was
   local-only also gets a local model.
 - A forgotten parent or an unlogged parent refuses.
-- A writer gets the folders of the parent again (no worktree).
+- A writer gets the folders of the parent again (no worktree). If another
+  writer holds them, the call goes on and the message waits. Stop on a
+  foreground `message` that still waits also stops the run, and the message
+  is not sent.
 - This operates after a restart, from the stored thread. What a subagent is
   told is stored when it is sent.
 
@@ -283,7 +286,9 @@ The `message` of a foreground run waits as `wait` does. That of a
 background run returns immediately, and the reply is delivered. When Stop
 ends such a wait, the run continues, and its result is delivered too.
 
-**Questions.** A subagent calls `ask_parent({ question })` and stops.
+**Questions.** A subagent calls `ask_parent({ question })` and stops, also
+when the same reply called other tools. A message that arrives while it
+asks is the answer, and the subagent goes on.
 
 - Its run waits for a message, which becomes the next message of the
   subagent.
@@ -336,7 +341,9 @@ is held, in the thread of the subagent (docs/daemon.md, "Held requests").
 - The subagent is told to end its turn and wait.
 - The answer of the person wakes the parent, which continues the subagent
   with `message`.
-- After a yes, that same call runs there one time without a question.
+- After a yes, that same call runs there one time without a question. In a
+  background run the yes stays after the turn of the parent, until the
+  subagent ends.
 
 **Command rules.** A subagent keeps the owning project through each depth
 of delegation. Its `bash` hook reads the command rules of that project at
@@ -764,7 +771,8 @@ child posts an update.
   lines and siblings' messages are not counted. The record is held in
   memory; a rewind of the parent clears it for the threads it reached.
 - Pending wake metadata is held in memory. Notices stay encrypted in the
-  thread.
+  thread. At unlock, a parent wakes for a notice that asked for a wake and
+  that it has not answered (`ChildThreads.recover`).
 - A message that was saved while all slots were in use is kept in the
   thread. But after a restart its thread is not woken for it. The thread
   sees the message on its next turn.
@@ -1005,7 +1013,8 @@ the mark `[Routine, <schedule in words>]` and its note.
   wait.
 - Turns share the at-once budget of children. A resolved project thread
   reopens.
-- If the last run still works, the run is skipped and `next_at` moves on.
+- If the last run still works, or its note still waits for a model, the run
+  is skipped and `next_at` moves on.
 - Missed runs fire one time, and say how many were due.
 - Lock stops firing until unlock.
 
@@ -1068,8 +1077,9 @@ note. The note wakes the idle parent with the same guards.
 - **Nobody is told** of a stopped turn, nor of a turn that the user started
   in the child.
 
-Which children owe a report is held in memory. After a restart, the parent
-is told in all cases.
+Which children owe a report is kept in `child_threads.owes_report`. After a
+restart, the parent of a child that worked is told that it was interrupted.
+An idle child that owes a report still owes it: it waits as below.
 
 #### A turn that ends only to wait
 
@@ -1097,6 +1107,11 @@ report.
 - An error, a question, `needsYou` or the tool limit tell the parent as
   before.
 
+**A message that waits for a model** (docs/daemon.md, No model reachable) is
+not a turn that ended. The child continues to owe the report, and the turn
+that takes the message decides. If the model's context window is not known,
+the parent is told immediately that the child waits on the person.
+
 **A wait cannot go silent.** The tick of lyricad (`watchWaits`) looks at
 each child that waits:
 
@@ -1108,6 +1123,9 @@ each child that waits:
   "has waited <n> minutes on <what> without a report", with the last
   message of the child. Examples are checks that never complete and a token
   that cannot poll.
+- **No model for one hour**: the parent is told "has waited 60 minutes for
+  a model that can answer. It carries on by itself once one can". The child
+  still owes the report.
 
 #### The usage limit of a plan
 

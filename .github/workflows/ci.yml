@@ -130,7 +130,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y build-essential bubblewrap gocryptfs fuse3 openssh-server passt nftables shellcheck
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
-      - run: npm ci
+      - run: .github/runner/npm-ci.sh
       - name: Install the sandbox browsers and Node
         run: |
           sudo env "PATH=$PATH" bash tools/install-browsers.sh
@@ -178,7 +178,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y build-essential bubblewrap gocryptfs fuse3 openssh-server passt nftables shellcheck
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
-      - run: npm ci
+      - run: .github/runner/npm-ci.sh
       - run: npm run build
       - run: npx playwright install --with-deps chromium
         working-directory: web

@@ -117,6 +117,36 @@ describe("Lock", () => {
   });
 });
 
+describe("Lock with a subagent that ignores its stop", () => {
+  it("still stores the messages waiting in the user's threads", async () => {
+    const rt = await runtime();
+    const dm = await daemon(rt, { lockWaitMs: 1000 });
+    await browser(dm.base).post("/api/unlock", { passphrase: "passphrase" });
+    const ada = await login(dm.base, "ada", "pw");
+    const model = await fakeOpenAI({ label: "local", models: [{ id: "qwen3.8-27b" }] });
+    await localModel(ada, rt.ada.id, model.baseUrl);
+    let entered!: () => void;
+    let release!: () => void;
+    const busy = new Promise<void>((r) => { entered = r; });
+    const gate = new Promise<void>((r) => { release = r; });
+    model.respond(async () => { entered(); await gate; return { text: "Tulips." }; });
+    const thread = (await ada.post<ThreadSummary>(`/api/u/${rt.ada.id}/threads`, { pool: "general", title: "Garden" })).body;
+    const path = `/api/u/${rt.ada.id}/threads/general/${enc(thread.id)}`;
+    await ada.post(`${path}/messages`, { text: "Which bulbs?" });
+    await busy;
+    await ada.post(`${path}/messages`, { text: "and roses" });
+    const { delegation } = dm.d.services!;
+    const stopAll = delegation.stopAll.bind(delegation);
+    delegation.stopAll = () => new Promise<void>(() => {});
+    await dm.d.lockUser(rt.ada.id);
+    delegation.stopAll = stopAll;
+    release();
+    const again = await login(dm.base, "ada", "pw");
+    const { messages } = (await again.get<MessagePage>(`${path}/messages`)).body;
+    expect(JSON.stringify(messages.filter((m) => m.role === "user"))).toContain("and roses");
+  });
+});
+
 describe("Lock with a turn that ignores its stop", () => {
   it("drops the key after the limit, and lets the person sign in again", async () => {
     const rt = await runtime();

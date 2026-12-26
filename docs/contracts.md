@@ -674,7 +674,10 @@ class Models {                                              // new Models(keyrin
   HEALTH_MS, and the host stays up for its others; so does `too_big`, a
   model its GPU can never hold, whose reason says retrying won't help); any
   other failure is thrown as is; when none answers it throws
-  `Offline` naming every model tried, and never goes round twice.
+  `Offline` naming every model tried, and never goes round twice. A chat
+  turn moves on for the same codes: `replyFailure(text)` is the `HostRefused`
+  behind a failed Pi reply's text, and `passOver(endpointId, offeringId, err)`
+  marks what failed and says whether another model should answer.
 - **Kind is pinned** where an endpoint is made: `addEndpoint` takes it as
   declared, `pairHost` makes a host local, `editEndpoint` can't change it,
   and `replace` and `merge` refuse to cross kinds. `probe` only warns when a
@@ -735,9 +738,11 @@ class Models {                                              // new Models(keyrin
   unless that leaves the edited list empty.
 - **Hosts** are called only through `fetchFor`: undici, with a connector that
   checks the pinned key before any byte is sent, no session resumption,
-  addresses tried in order. A changed key ends the call with
-  `HostIdentityChanged`'s message and marks the host down; `paused`, `busy`,
-  `restarting`, `unavailable` and `unpaired` answers mark it down too. A
+  the first address that answers used, the last one that did tried first and
+  the next started after 300 ms without an answer. A changed key ends the call with
+  `HostIdentityChanged`'s message and marks the host down; `paused`,
+  `restarting` and `unpaired` answers mark it down too, and so do `busy` and
+  `unavailable` on a request that runs a model. A
   `/v1` POST is tagged with `X-Lyrica-Job` (a random token unless the
   caller set one). The queue limit is 15 minutes, or an hour with
   automatic DSpark calibration. The transport lets the caller set the
@@ -844,6 +849,7 @@ delegation.events                                      // typed EventEmitter for
 delegation.store                                       // roles and saved workflows, in user.db
 delegation.forget(userId, pool, threadId)              // before forgetThread: stops its runs
 delegation.forgetSubagents(userId, pool, threads)      // before truncateThread: stops runs with a subagent among them
+delegation.atWork(userId, pool, threadId)              // whether a subagent works in that thread now (a held call's yes stays with it)
 delegation.stopAll(userId?)                            // Lock and shutdown
 delegation.stopRuns(userId, pool, threadId)            // Stop in a project chat: the runs it started
 ```
@@ -956,7 +962,7 @@ Custom roles override built-ins by name.
   model context plus project new-thread choices, including the same
   Conversation seeding as a project child start. Queued
   threads, paused routines and paused or hidden projects wait. Routine
-  turns share the child at-once budget; a working last run or daily cap advances without
+  turns share the child at-once budget; a last run that works, or whose note waits for a model, or the daily cap advances without
   firing. Missed runs otherwise fire once with their due count. Wake-ups
   at the cap wait. Last-run destination tracking is in memory and is cleared on
   Lock or restart; interrupted turns do not resume after a restart.
@@ -1126,7 +1132,9 @@ Custom roles override built-ins by name.
   `HostedThread.wakeChild`: a hidden custom message with `triggerTurn: true`
   ("Read the child thread notices since your last reply, …"),
   through the ordinary model preparation, turn events and storage. Pending
-  wake metadata is in memory only; stored notices survive a restart.
+  wake metadata is in memory only; stored notices survive a restart, and
+  at unlock `ChildThreads.recover` wakes each parent for one that asked for
+  a wake (`details.wakes`) and that it hasn't answered.
   `noticed` prevents repeated error wakes until a child reports or the
   user writes there. `ChildThreads.watchIdle(now)`, called by the daemon
   tick unless an update drains, wakes an idle project chat with
@@ -2114,7 +2122,8 @@ interface ContextMeter { report(): ContextInfo | undefined; contextLines(): stri
   [workspace.md](workspace.md#secrets-for-one-command).
 - **Workspace extension** (`createWorkspaceExtension(tools: ThreadTools)`):
   - `write`, `edit`, `bash`, `copy` and `page` (and the images
-    extension's `image`) can change files, so they carry `ORDERED` (Pi's
+    extension's `image`) can change files, and `browse` acts on a page, so
+    they carry `ORDERED` (Pi's
     `executionMode: "sequential"`): a reply whose calls include one of
     them runs all its calls one at a time, in order. A reply of only
     other calls runs them at once.
@@ -2192,9 +2201,12 @@ interface ContextMeter { report(): ContextInfo | undefined; contextLines(): stri
     the `action` or a hidden `_method` matches `delet` or `remov`.
     The `tool_call` gate asks with `{ browse: browseFormText(form) }` and
     `warning: browseFormWarning(form)` in every mode and, on a yes, calls
-    `Browser.approve(toolCallId)`; `Browser.act(toolCallId, call)` passes
-    `approved` to the driver only for that id, once. Without it the driver
-    answers `unapproved` (the tool tells the agent `BROWSE_UNAPPROVED`) and aborts
+    `Browser.approve(toolCallId, form)`; `Browser.act(toolCallId, call)` passes
+    that `form` to the driver as `approved` only for that id, once. The form
+    shows a `type`'s own text in its field. Without `approved` the driver
+    answers `unapproved` (the tool tells the agent `BROWSE_UNAPPROVED`); when
+    the form isn't the approved one any more it answers `changed` too
+    (`BROWSE_CHANGED`) and sends nothing. It also aborts
     document requests other than GET and HEAD before they reach the site.
     The page stays open and that control requires approval on the next
     attempt. A permitted submission covers one request from the acting frame. Ask and Accept edits also ask before `click`,
@@ -2218,13 +2230,15 @@ interface ContextMeter { report(): ContextInfo | undefined; contextLines(): stri
     (`Workspace.stageAttachment`: read through the thread's `read` ops,
     100 MB at most) copies the file into the profile's `attach/` and the
     driver sets it with `ElementHandle.setInputFiles`. A new tab's address opens in
-    the one tab, a message box is closed and a question box answered no
+    the one tab, a form that would answer in a new tab answers there too (one a
+    script makes is not sent, and the result says so), a message box is closed and a question box answered no
     (both noted in the result). The driver routes requests for all
     frames before opening a page. It evaluates the page script in each
     frame's isolated world and locates visible child frames with
     `frameElement()`, up to 3 deep and 20 in a page. A number is the
-    driver's, mapped to a frame world and that world's own number, so it
-    never comes to mean something else; a click is sent to the page at
+    driver's, mapped to a frame's document and that document's own number, so
+    it never comes to mean something else, and stays when only the address
+    changes; a click is sent to the page at
     the point inside the frame plus where each frame around it starts.
   - `ExecutionTarget.run?(argv, { signal?, timeoutMs?, cwd? })` runs argv with no
     shell under the target's own rules; the sandbox has it.

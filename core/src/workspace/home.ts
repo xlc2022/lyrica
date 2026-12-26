@@ -51,8 +51,8 @@ export async function mountGocryptfs(cipherdir: string, mountpoint: string, key:
   await runTool("gocryptfs", ["-q", "-nosyslog", cipherdir, mountpoint], password);
 }
 
+/** Unmounts `mountpoint`, and every mount stacked on it: the files stay readable until the last one is gone. */
 export async function unmountGocryptfs(mountpoint: string): Promise<void> {
-  if (!isMounted(mountpoint)) return;
   // Lazy, so a sandbox still running detaches cleanly instead of blocking the lock.
-  await runTool("fusermount3", ["-u", "-z", mountpoint]).catch(() => runTool("fusermount", ["-u", "-z", mountpoint]));
+  while (isMounted(mountpoint)) await runTool("fusermount3", ["-u", "-z", mountpoint]).catch(() => runTool("fusermount", ["-u", "-z", mountpoint]));
 }
