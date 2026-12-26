@@ -1634,7 +1634,7 @@ export class Models {
   /** A host's text models, from its library (host/API.md "Models"). */
   private async hostModels(ep: Endpoint): Promise<DiscoveredModel[]> {
     const list = listIn<{
-      id: string; displayName?: string; kind?: string; server?: string; sha256?: string | null; contextLength?: number | null; parallel?: number | null; size?: number; downloaded?: boolean; identity?: ModelIdentity | null; sampling?: Record<string, unknown> | null;
+      id: string; displayName?: string; kind?: string; server?: string; engine?: string; sha256?: string | null; contextLength?: number | null; parallel?: number | null; size?: number; downloaded?: boolean; identity?: ModelIdentity | null; sampling?: Record<string, unknown> | null;
       loras?: { file?: unknown; strength?: unknown }[];
       capabilities?: { dspark?: boolean; ablate?: boolean; tools?: boolean; vision?: boolean; embedding?: boolean; reasoning?: string[] | null; opensThinking?: boolean; efforts?: Record<string, unknown>; transcribe?: boolean; speak?: { voices?: unknown; instruct?: unknown } | null };
     }>(await this.hostCall(ep, "GET", "/host/v1/models"), "models");
@@ -1659,6 +1659,7 @@ export class Models {
         modelId: m.id,
         ...(typeof m.displayName === "string" && m.displayName ? { displayName: m.displayName } : {}),
         ...(m.server === "llamacpp" ? { server: "llama.cpp" } : m.server === "vllm" ? { server: "vllm" } : {}),
+        ...(m.engine === "maya" || m.engine === "strata" ? { engine: m.engine } : {}),
         ...(m.contextLength ? { servedContext: m.contextLength } : {}),
         ...(m.parallel ? { servedParallel: m.parallel } : {}),
         ...(m.capabilities?.tools !== undefined ? { tools: !!m.capabilities.tools } : {}),
