@@ -1,4 +1,5 @@
 import { execFileSync, spawn } from "node:child_process";
+import { createHash } from "node:crypto";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, truncateSync, utimesSync, writeFileSync } from "node:fs";
 import { connect, createServer, type Server } from "node:net";
 import { networkInterfaces, tmpdir, userInfo } from "node:os";
@@ -8,7 +9,7 @@ import ssh2 from "ssh2";
 import { afterAll, afterEach, describe, expect, it, vi } from "vitest";
 import { testMcpServer } from "./mcp-server.ts";
 import { McpClient } from "@earendil-works/pi-mcp";
-import { type Db, gitEnv, hostAddresses, keepResult, mcpTransport, noReplyEmail, MCP_RESULT_BYTES, generateSshKey, helperSandbox, nftRules, resolveAddresses, Sandbox, sandboxedTransport, SshTarget, subnetOf, pathRewriter, workspacePaths, Users, Workspace, type HelperSandbox, type MachineConfig, type SandboxSpec } from "../src/index.ts";
+import { type Db, gitEnv, hostAddresses, keepResult, machineReady, mcpTransport, noReplyEmail, MCP_RESULT_BYTES, generateSshKey, helperSandbox, nftRules, resolveAddresses, Sandbox, sandboxedTransport, SshTarget, subnetOf, pathRewriter, workspacePaths, Users, Workspace, type HelperSandbox, type MachineConfig, type SandboxSpec } from "../src/index.ts";
 import { freshKeyring, profile } from "./helpers.ts";
 import { typeByName } from "../src/workspace/files.ts";
 import { looksLikeText } from "../src/workspace/ops.ts";
@@ -907,23 +908,91 @@ async function listening(port: number, server: ReturnType<typeof spawn>, log: ()
 const sshd = "/usr/sbin/sshd";
 const helperRunnable = existsSync(sshd) && process.getuid?.() !== 0 && has("bwrap") && has("pasta") && has("nft") && existsSync("/dev/net/tun");
 if (process.env.LYRICA_SANDBOX_TESTS === "require" && !helperRunnable) throw new Error("ssh tests required but sshd, bwrap, pasta, nft or /dev/net/tun is missing");
+/** A throwaway sshd on this machine, run as the current user, with `root` made in its folder. */
+const startSshd = (options: string[] = []) => {
+  const dir = realpathSync(mkdtempSync(join(tmpdir(), "lyrica-sshd-")));
+  dirs.push(dir);
+  const key = generateSshKey("lyrica");
+  const hostKey = generateSshKey("host");
+  writeFileSync(join(dir, "authorized_keys"), `${key.publicKey}\n`, { mode: 0o600 });
+  writeFileSync(join(dir, "host_key"), hostKey.privateKey, { mode: 0o600 });
+  writeFileSync(join(dir, "sshd_config"), "Subsystem sftp internal-sftp\n"); // the system's may include files only root can read
+  mkdirSync(join(dir, "root"));
+  const port = 20000 + Math.floor(Math.random() * 20000);
+  const server = spawn(sshd, ["-D", "-e", "-f", join(dir, "sshd_config"), "-p", String(port), "-h", join(dir, "host_key"), "-o", `AuthorizedKeysFile=${join(dir, "authorized_keys")}`,
+    "-o", "StrictModes=no", "-o", "UsePAM=no", "-o", `PidFile=${join(dir, "pid")}`, "-o", "ListenAddress=127.0.0.1", ...options.flatMap((o) => ["-o", o])], { stdio: ["ignore", "ignore", "pipe"] });
+  let log = "";
+  server.stderr.on("data", (d: Buffer) => { log += d.toString(); });
+  return { dir, port, server, key, log: () => log, hostKey: `SHA256:${createHash("sha256").update(Buffer.from(hostKey.publicKey.split(" ")[1]!, "base64")).digest("base64")}` };
+};
+
 describe.skipIf(!helperRunnable)("an ssh target", () => {
-  it("reads, writes, edits and runs commands remotely, with the confirmed host key", async () => {
-    const dir = realpathSync(mkdtempSync(join(tmpdir(), "lyrica-sshd-")));
-    dirs.push(dir);
-    const key = generateSshKey("lyrica");
-    const hostKey = generateSshKey("host");
-    writeFileSync(join(dir, "authorized_keys"), `${key.publicKey}\n`, { mode: 0o600 });
-    writeFileSync(join(dir, "host_key"), hostKey.privateKey, { mode: 0o600 });
-    writeFileSync(join(dir, "sshd_config"), "Subsystem sftp internal-sftp\n"); // the system's may include files only root can read
-    mkdirSync(join(dir, "root"));
-    const port = 20000 + Math.floor(Math.random() * 20000);
-    const server = spawn(sshd, ["-D", "-e", "-f", join(dir, "sshd_config"), "-p", String(port), "-h", join(dir, "host_key"), "-o", `AuthorizedKeysFile=${join(dir, "authorized_keys")}`,
-      "-o", "StrictModes=no", "-o", "UsePAM=no", "-o", `PidFile=${join(dir, "pid")}`, "-o", "ListenAddress=127.0.0.1"], { stdio: ["ignore", "ignore", "pipe"] });
-    let log = "";
-    server.stderr.on("data", (d: Buffer) => { log += d.toString(); });
+  it("leaves nothing running on a machine that it stopped, closed or lost, and keeps a crowded or long-lived connection", async () => {
+    // Session keys renewed after every MB, and four channels at once, one of them SFTP.
+    const { dir, port, server, key, log, hostKey } = startSshd(["RekeyLimit=1M", "MaxSessions=4"]);
     try {
-      await listening(port, server, () => log);
+      await listening(port, server, log);
+      const root = join(dir, "root");
+      const target = new SshTarget({ ...unreachable, name: "local", port, username: userInfo().username, privateKey: key.privateKey, root, hostKey }, helper());
+      const exec = (command: string, signal?: AbortSignal) => {
+        let out = "";
+        const done = target.ops().bash.exec(command, root, { onData: (d) => { out += d.toString(); }, signal });
+        done.catch(() => {});
+        return { done, out: () => out };
+      };
+      const until = async (ok: () => boolean) => { for (let i = 0; i < 200 && !ok(); i++) await new Promise((r) => setTimeout(r, 50)); expect(ok()).toBe(true); };
+      const pid = (name: string) => { try { return Number(readFileSync(join(root, name), "utf8")); } catch { return 0; } };
+      const alive = (n: number) => { try { return !/^\d+ \(.*\) Z/.test(readFileSync(`/proc/${n}/stat`, "utf8")); } catch { return false; } };
+      const job = (name: string) => `sleep 300 & echo $! > ${name}; wait`;
+
+      // The server shows its host key again at each renewal.
+      expect(await exec("head -c 5000000 /dev/zero | wc -c; head -c 5000000 /dev/zero").done).toEqual({ exitCode: 0 });
+      expect(await exec("true").done).toEqual({ exitCode: 0 });
+
+      // With every channel taken, one more command is refused and the others run on; stopping one still ends what it started.
+      const stop = new AbortController();
+      const [a, b, c] = [exec(job("a"), stop.signal), exec(job("b")), exec(job("c"))];
+      await until(() => !!pid("a") && !!pid("b") && !!pid("c"));
+      await expect(machineReady(target)).rejects.toThrow(/Channel open failure/);
+      stop.abort();
+      await expect(a!.done).rejects.toThrow(/aborted/);
+      await until(() => !alive(pid("a")));
+      expect([alive(pid("b")), alive(pid("c"))]).toEqual([true, true]);
+
+      // Stopped as it is sent, before its shell has started.
+      const early = new AbortController();
+      const e = exec("sleep 0.5; touch late", early.signal);
+      setTimeout(() => early.abort(), 1);
+      await expect(e.done).rejects.toThrow(/aborted/);
+      await new Promise((r) => setTimeout(r, 1500));
+      expect(existsSync(join(root, "late"))).toBe(false);
+
+      // The connection drops: the command is said to run on, and the next connection ends it.
+      // sshd's process for the connection, and the one it forked to run it.
+      const under = (of: number) => execFileSync("sh", ["-c", `ps -o pid= --ppid ${of} || true`]).toString().split("\n").map(Number).filter(Boolean);
+      for (const p of under(server.pid!).flatMap((s) => [s, ...under(s).filter((c) => /notty/.test(readFileSync(`/proc/${c}/cmdline`, "utf8")))])) process.kill(p, "SIGKILL");
+      await expect(b!.done).rejects.toThrow();
+      expect(b!.out()).toContain("The connection to local was lost, so this command may still be running there. The next connection stops it.");
+      await expect(c!.done).rejects.toThrow();
+      expect([alive(pid("b")), alive(pid("c"))]).toEqual([true, true]);
+      await exec("true").done;
+      await until(() => !alive(pid("b")) && !alive(pid("c")));
+
+      // Closing the connection, as Lock does, ends what runs there first.
+      const d = exec(job("d"));
+      await until(() => !!pid("d"));
+      await target.close();
+      expect(alive(pid("d"))).toBe(false);
+      await expect(d.done).rejects.toThrow(/connection was closed/);
+    } finally {
+      server.kill();
+    }
+  }, 60_000);
+
+  it("reads, writes, edits and runs commands remotely, with the confirmed host key", async () => {
+    const { dir, port, server, key, log } = startSshd();
+    try {
+      await listening(port, server, log);
       // Probing reads the key the server shows, the way Add machine does.
       const { keyring, users, ada } = await setup();
       const probe = new Workspace(keyring, users, { excludePorts: [], threadTmp: "home" });
@@ -1003,7 +1072,7 @@ describe.skipIf(!helperRunnable)("an ssh target", () => {
       expect(sized).toBe(65 * 1024 * 1024);
       expect(pieces).toEqual([16, 16, 16, 16, 1].map((m) => m * 1024 * 1024));
       await expect(target.readChunks(join(dir, "root", "pipe"), 1024, { onSize: () => {}, onChunk: async () => {} })).rejects.toThrow(/isn't a regular file/);
-      target.close();
+      await target.close();
       const impostor = new SshTarget({ ...target["cfg"], hostKey: `SHA256:${"B".repeat(43)}` }, helper());
       await expect(impostor.ops().read.readFile(file)).rejects.toThrow(/ssh local: its host key changed/);
       await expect(impostor.ops().bash.exec(`touch ${join(dir, "ran-locally")}`, dir, { onData: () => {} })).rejects.toThrow(/host key changed/);

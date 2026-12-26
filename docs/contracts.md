@@ -2268,7 +2268,7 @@ interface ContextMeter { report(): ContextInfo | undefined; contextLines(): stri
     machines?(), allowedInThread?(machine, command), proxmox?(machine, action, vm?),
     mcpServers?(), toolAllowedInThread?(server, tool), mcpBypass?(server), approve?, browser?(), setMode?,
     proposePlan?(PlanRequest), recordChange?(NewChange), sameFile?(path, inserts?), madeFiles?(paths), commandStarted?(since), madeDuring?(since, until), fileNotes?(),
-    startJob?(command, machine?, timeoutS?, { name?, call? }), jobs?(), jobOutput?(id), stopJob?(id), keepOutput?(…), tokensUsed?() }`.
+    startJob?(command, machine?, timeoutS?, { name?, call? }), jobs?(), jobOutput?(id), stopJob?(id): Promise<{ stopped, left? }>, keepOutput?(…), tokensUsed?() }`.
     `tokensUsed()` (lyricad: the meter's `spent`) is read as each sandbox `bash` call starts and goes to the target's
     `bash.exec` as `vars: { LYRICA_TOKENS_USED }`, which the sandbox sets inside it (`Sandbox.run`'s `vars`, `start`'s
     `extra`); Pi's `env` option is never passed on, and machines ignore `vars`.

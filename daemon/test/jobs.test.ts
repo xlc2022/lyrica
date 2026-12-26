@@ -70,13 +70,13 @@ describe("a stopped background command", () => {
     const t = { userId: rt.ada.id, pool: "general", threadId: thread.id };
     const jobs = dm.d.services!.workspace.jobs;
     jobs.start(t, "box", slowTarget().target, "docker compose pull", "/home/lyrica");
-    expect(jobs.stop(t, "j1")).toBe(true);
+    expect(await jobs.stop(t, "j1")).toEqual({ stopped: true });
     await new Promise((r) => setTimeout(r, 300));
     expect(model.requests).toHaveLength(0);
     // The agent's jobs stop already said so: nothing lands in the thread.
     expect((await ada.get<MessagePage>(`${path}/messages`)).body.messages.filter((m) => m.role === "notice")).toEqual([]);
     jobs.start(t, "box", slowTarget().target, "docker compose pull", "/home/lyrica");
-    expect(jobs.stop(t, "j2", "the thread was forgotten")).toBe(true);
+    expect(await jobs.stop(t, "j2", "the thread was forgotten")).toEqual({ stopped: true });
     await new Promise((r) => setTimeout(r, 300));
     expect(model.requests).toHaveLength(0);
     const page = (await ada.get<MessagePage>(`${path}/messages`)).body;

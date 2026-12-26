@@ -195,7 +195,7 @@ async function run(mode: ThreadWorkspace["mode"], calls: ReturnType<typeof fauxT
       },
       jobs: () => o.jobs!.map((c, i) => ({ id: `j${i + 1}`, place: c.split(": ")[0]!, command: c.split(": ")[1]!, cwd: "/workspace", startedAt: new Date().toISOString(), state: "running" as const })),
       jobOutput: (id: string) => ({ job: { id, place: "sandbox", command: "x", cwd: "/workspace", startedAt: new Date().toISOString(), state: "running" as const }, output: "half way\n" }),
-      stopJob: (id: string) => id === "j1",
+      stopJob: async (id: string) => ({ stopped: id === "j1" }),
     } : {}),
     repositories: () => o.repositories ?? [], cloneRepositories: async () => o.cloneProblems ?? [],
     gitAccounts: () => (o.gitAccounts ?? []).map((name) => ({ name, kind: "github", host: "github.com" })),
