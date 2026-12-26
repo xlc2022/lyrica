@@ -914,7 +914,8 @@ then is only saved until the person writes in either thread. A message to an
 idle child while the at-once limit is full is saved in it (`appendParent`)
 and `HostedThread.wakeChild(note)` wakes it when a slot frees. Pending wake
 metadata is in memory only; notices and saved messages remain in the stored
-thread.
+thread, and `ChildThreads.recover` wakes a parent at unlock for the notices it
+hasn't answered.
 
 ## The user event stream
 
