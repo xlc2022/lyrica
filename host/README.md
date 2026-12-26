@@ -931,11 +931,18 @@ started again. It resumes from its partial file.
 - Downloads resume after a restart (a busy server or a broken connection
   keeps the partial file).
 - A failed download resumes when the same file is downloaded again while
-  the failed one is still listed.
+  the failed one is still listed. It continues in the folder that holds its
+  partial file and needs free space only for the missing bytes.
+- If the disk of the download list is full, downloads continue and the log
+  says `download list not saved`. A file whose line in the download record
+  cannot be written stays partial.
 - Downloads can be cancelled, which deletes the partial file.
 - To clear a failed download also deletes its partial file. On start, fetch
   deletes each partial file that no listed download can resume.
 - A sharded model appears when all its shards are here.
+- A file that is no longer in a models folder can be downloaded again. If
+  the drive of its folder is only not mounted, the file still counts as
+  installed.
 
 ### Uploads
 

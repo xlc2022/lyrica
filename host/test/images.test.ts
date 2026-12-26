@@ -2192,6 +2192,12 @@ describe("the image API", () => {
     }
   });
 
+  it("leaves a starter to install when its downloads are refused", async () => {
+    const s = await stack();
+    expect((await s.api("/host/v1/starters/flux3-klein/install", { body: {} })).status).toBe(503);
+    expect((await s.api("/host/v1/recipes")).body.recipes.map((r: { starter: string | null }) => r.starter)).not.toContain("flux3-klein");
+  });
+
   it("lists a starter for one backend only on hosts using it", async () => {
     const comfy = await stack();
     expect((await comfy.api("/host/v1/starters")).body.starters.map((st: { id: string }) => st.id)).not.toContain("krea2-turbo-q5");

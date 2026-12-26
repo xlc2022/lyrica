@@ -581,7 +581,11 @@ function vllmModel(root: string, dir: string, files: string[], drafts: DraftFold
     const index = readJson(join(dir, "model.safetensors.index.json"));
     weights = [...new Set(Object.values(index?.weight_map ?? {}) as string[])];
     if (!weights.length || weights.some((f) => !files.includes(f))) return null;
-  }
+  } else if (weights.some((f) => {
+    // The index can arrive after the shards, whose names also say how many there are.
+    const shard = /^(.*-)\d{5}(-of-(\d{5})\.safetensors)$/.exec(f);
+    return shard && Array.from({ length: Number(shard[3]) }, (_, i) => `${shard[1]}${String(i + 1).padStart(5, "0")}${shard[2]}`).some((s) => !files.includes(s));
+  })) return null;
   const size = weights.reduce((n, f) => n + statSync(join(dir, f)).size, 0);
   // Apply the same shard check to assistants as to the models they draft for.
   if (config.architectures.some((a: unknown) => DFLASH.test(String(a)))) {
