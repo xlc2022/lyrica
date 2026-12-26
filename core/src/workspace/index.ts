@@ -172,6 +172,8 @@ export interface WorkspaceOptions {
   upstreams?: Record<string, string>;
   /** A pull request the run's relay opened, for that run's thread: watched for CI and reviews (DESIGN.md, "CI wakes"). */
   onPullCreate?: (t: WorkspaceThread, pr: { repo: string; number: number }) => void;
+  /** A Git account got a new name, in the same tick, so what is stored under the old one can follow. */
+  onGitRename?: (userId: string, from: string, to: string) => void;
   /** A background command ended (docs/workspace.md, "Background commands"): lyricad tells its thread. Without it, threads get no background commands. */
   onJobEnd?: (t: WorkspaceThread, job: JobInfo, output: string) => void;
   /**
@@ -1767,6 +1769,7 @@ export class Workspace {
       if (outside && pool === "private" && !offNetworkConfirmed) throw new Error(`${host} resolves outside your network; confirm it anyway`);
     }
     const a = s.updateGitAccount(name, rest);
+    if (a.name !== name) this.opts.onGitRename?.(userId, name, a.name);
     s.setGitOffNetwork(a.name, outside);
     this.gitRefused.delete(`${userId}/${name}`);
     return s.gitAccount(a.name)!;

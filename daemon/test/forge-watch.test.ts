@@ -83,10 +83,11 @@ async function setupForge(kind: ForgeKind = "forgejo", opts: { project?: boolean
   const memory = new Memory(keyring, users);
   const models = new Models(keyring, users);
   const fake = new FakeForge();
-  const workspace = new Workspace(keyring, users, { excludePorts: [], threadTmp: "home", forgeFetch: fake.fetch });
+  const workspace = new Workspace(keyring, users, { excludePorts: [], threadTmp: "home", forgeFetch: fake.fetch, onGitRename: (_u, from, to) => renamed(from, to) });
   const settings = workspace.settings(user.id);
   const host = "127.0.0.1";
   const accountName = kind === "github" ? "gh" : "forge";
+  let renamed: (from: string, to: string) => void = () => {};
   settings.addGitAccount({ name: accountName, kind, host, account: "lyrica-bot", token: "made-up-token", pool: "general", offNetwork: false });
 
   const own = <T>(fn: (s: PoolStore) => T) => { const v = memory.openThreadView(user.id, "general"); try { return fn(v.own); } finally { v.close(); } };
@@ -116,6 +117,7 @@ async function setupForge(kind: ForgeKind = "forgejo", opts: { project?: boolean
   const pullChanges: string[] = [];
   const forge = new ForgeWatcher({ memory, workspace, wakeups, log: (line) => logs.push(line), changed: (_u, _p, t) => pullChanges.push(t) });
   forge.load(user.id);
+  renamed = (from, to) => forge.renamed(user.id, from, to);
 
   const watch = (number = 12) => own(s => s.addWatch(thread.id, { repo: "ada/lyrica", kind, host, account: accountName, number }));
   return { keyring, user, users, memory, workspace, settings, fake, sent, busy, wakeups, forge, own, thread, project, accountName, host,
@@ -446,6 +448,41 @@ describe("the forge watcher", () => {
     expect(s.sent).toHaveLength(1);
     expect(s.sent[0]!.text).toBe("PR #12: the account's token can't read the checks, so I've stopped watching.");
     expect(s.watches()).toEqual([]);
+  });
+
+  it("follows a renamed account, and ends the watch when the repository or the account's pool is taken from the thread", async () => {
+    for (const take of ["repository", "account", "pool"] as const) {
+      const s = await setupForge();
+      routeForgejo(s.fake, { status: statusBody(runningChecks()) });
+      s.watch();
+      await s.workspace.updateGitAccount(s.user.id, s.accountName, { name: "renamed" });
+      await s.tick(0);
+      expect(s.fake.asked).not.toHaveLength(0);
+      expect(s.watches()).toMatchObject([{ account: "renamed", head: HEAD_A }]);
+      if (take === "repository") s.settings.setThread(s.thread.id, "general", { repositories: [] });
+      else if (take === "account") s.workspace.removeGitAccount(s.user.id, "renamed");
+      else await s.workspace.updateGitAccount(s.user.id, "renamed", { pool: "private" });
+      const asked = s.fake.asked.length;
+      await s.tick(20);
+      expect(s.watches(), take).toEqual([]);
+      expect(s.fake.asked, take).toHaveLength(asked);
+      expect(s.wakeupsOf(), take).toEqual([]);
+      expect(s.forge.pending(s.user.id, "general", s.thread.id), take).toEqual([]);
+    }
+  });
+
+  it("reads each comment once from a forge that gives them all whatever the page", async () => {
+    const s = await setupForge("gitea");
+    const comment = (id: number) => ({ id, user: { login: "ada" }, body: "made up", created_at: "2026-01-01T00:00:00Z" });
+    const comments = Array.from({ length: 60 }, (_, i) => comment(i + 1));
+    routeForgejo(s.fake, { status: statusBody(runningChecks()), comments });
+    s.watch();
+    await s.tick(0);
+    comments.push(comment(61));
+    s.fake.asked.length = 0;
+    await s.tick(20);
+    expect(s.fake.asked.length).toBeLessThan(6);
+    expect([...s.sent.map((m) => m.text), ...s.wakeupsOf().map((w) => w.note)].at(-1)).toContain("ada commented.");
   });
 
   it("holds the wake while the project is paused, and fires it once the project resumes", async () => {

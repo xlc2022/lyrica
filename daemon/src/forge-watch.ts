@@ -328,6 +328,20 @@ export class ForgeWatcher {
     return { name: a.name, kind: a.kind, host: a.host, account: a.account, token: a.token };
   }
 
+  /** A Git account's new name, in every watch that polls through it. */
+  renamed(userId: string, from: string, to: string): void {
+    for (const pool of ["general", "private"] as const) {
+      const view = this.o.memory.openThreadView(userId, pool);
+      try { view.own.renameWatchAccount(from, to); } finally { view.close(); }
+    }
+  }
+
+  /** Whether the thread still has the watch's repository through its account, in its pool: taking either away ends the watch. */
+  private stands(userId: string, pool: Pool, w: Watch): boolean {
+    const s = this.o.workspace.settings(userId);
+    return s.gitAccount(w.account)?.pool === pool && s.effective(w.thread).repositories.some((r) => r.name === w.repo && r.account === w.account);
+  }
+
   private intervalFor(userId: string, w: Watch, nowMs: number): number {
     const rate = this.rate.get(`${userId}/${w.account}`);
     if (rate?.remaining !== undefined && rate.limit !== undefined && rate.limit > 0 && rate.remaining < rate.limit / 5) return EASY_MS;
@@ -337,6 +351,12 @@ export class ForgeWatcher {
 
   private async pollOne(userId: string, pool: Pool, w: Watch, now: Date, force = false): Promise<void> {
     const id = `${userId}/${pool}/${w.id}`;
+    if (!this.stands(userId, pool, w)) {
+      const view = this.o.memory.openThreadView(userId, pool);
+      try { view.own.removeWatch(w.id); } finally { view.close(); }
+      if (this.codeState.delete(id)) this.o.changed?.(userId, pool, w.thread);
+      return;
+    }
     const last = this.lastPoll.get(id) ?? 0;
     if (!force && (now.getTime() - last < this.intervalFor(userId, w, now.getTime()) || now.getTime() - (this.failedAt.get(id) ?? 0) < POLL_MS)) return;
     const a = this.accountFor(userId, w);
@@ -355,6 +375,8 @@ export class ForgeWatcher {
       this.failedAt.set(id, now.getTime());
       return;
     }
+    // Taken away during the poll: nothing of it is shown or told, and the next tick ends the watch.
+    if (!this.stands(userId, pool, w)) return;
     const before = this.codeState.get(id);
     if (poll.kind === "snapshot" && poll.pull.state === "open") {
       this.codeState.set(id, {
@@ -436,16 +458,19 @@ export class ForgeWatcher {
     return out;
   }
 
-  /** Forgejo/Gitea pages by `page` and `limit`; a short page is the last. */
+  /** Forgejo/Gitea pages by `page` and `limit`; a short page is the last, and so is one with nothing new: Gitea gives a pull request's every comment whatever the page. */
   private async forgejoPages(key: string, a: Account, path: string): Promise<unknown[]> {
     const out: unknown[] = [];
     const limit = 50;
+    const seen = new Set<unknown>();
     for (let page = 1; page <= 200; page++) {
       const res = await this.api(key, a, `${path}${path.includes("?") ? "&" : "?"}page=${page}&limit=${limit}`);
       if (res.status !== 200 || res.body === undefined) throw new Error(`the forge answered ${res.status}`);
       if (!Array.isArray(res.body)) throw new Error("the forge's list isn't a list");
-      out.push(...res.body);
-      if (res.body.length < limit) break;
+      const fresh = res.body.filter((x: { id?: unknown } | null) => !seen.has(x?.id));
+      for (const x of fresh) seen.add((x as { id?: unknown } | null)?.id);
+      out.push(...fresh);
+      if (res.body.length < limit || !fresh.length) break;
     }
     return out;
   }

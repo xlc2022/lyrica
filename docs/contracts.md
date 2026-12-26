@@ -985,6 +985,9 @@ Custom roles override built-ins by name.
   those two facts — never the request or response body. The relay asks
   upstream for an uncompressed answer on these requests, since gh's client
   asks for gzip.
+  `WorkspaceOptions.onGitRename(userId, from, to)` → `ForgeWatcher.renamed`
+  moves the watches to an account's new name; a poll of a watch whose thread
+  no longer has that repository through that account in its pool ends it.
   `Workspace.onPullCreate` routes it to `ForgeWatcher.record`, which stores
   a watch in pool step 7's `watches` table (thread, repo, kind, host,
   account, number, head, head_since, notified_heads, seen_reviews,
@@ -3321,7 +3324,7 @@ tmpRoot(userId): string                   // where the user's threads keep their
   // Throws Locked while the home isn't mounted, and an error naming the fix when threadTmp is unset or not a tmpfs (isTmpfs)
 tmpDir(t): string                         // a thread's lasting /tmp, <folderThread(t)> in tmpRoot (SandboxSpec.tmp), in targetFor for every thread;
   // the sweep and forgetting remove it. RUN_TMP (/run/lyrica/tmp) is a tmpfs each run gets empty: the forge wrappers' config, web_fetch's temporary Camoucat session
-emptyTmp(t): Promise<boolean>             // removes t's folder in tmpRoot when t has its own folder and no job of it runs; called beside removePackages.
+emptyTmp(t): Promise<boolean>             // removes t's folder in tmpRoot when t has its own folder and no job of it runs, renamed away at once; called beside removePackages, after the worktree cleanup.
   // Also removes t's cgroup (Cgroups.drop) once nothing runs in it
 memoryOf(t): CgroupMemory | undefined     // what t's commands use now, from the cgroup of its folder thread (Cgroups.usage): current, high, anon, shmem,
   // cache in bytes; undefined without cgroups or before its first command. GET …/threads/:id/memory returns it (Api.ThreadMemory, or null).

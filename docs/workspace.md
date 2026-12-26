@@ -2650,7 +2650,10 @@ the GitHub account is general.
   Gitea account whose host resolves into the deployment's network also gets a
   signed tailnet webhook (Settings → Git accounts, **Webhook**) that nudges
   a poll at once, with polling as the fallback. A merged or closed pull
-  request ends the watch with one note saying so, unless the deployment's account merged it. A re-run that finishes on the
+  request ends the watch with one note saying so, unless the deployment's account merged it.
+  Taking the repository from the thread, removing its Git account or moving
+  the account to the other pool ends the watch too, with no note; a renamed
+  account keeps it. A re-run that finishes on the
   same head wakes the thread again (a
   commit status only when its result changes), and a pull request a subagent opens wakes the thread that
   delegated to it. `threads watch` with `pr` (`owner/repo#number`)
