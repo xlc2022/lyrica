@@ -1672,10 +1672,12 @@ background, so it doesn't hold the turn (`core/src/workspace/jobs.ts`).
   a round trip (`true`, 20 s at most) on its connection, since a set folder
   needs none and a connection kept from before the reboot can look open;
   a try that fails drops it, so the next connects afresh, while one that
-  only times out keeps it, since other jobs may be running on a busy
-  machine (`machineReady`) (`jobs` shows
-  it as "waiting for <machine> to answer"). A changed or unconfirmed host
-  key ends it at once. So after a reboot the agent starts the next check on the
+  only times out, or finds every channel of the connection taken (sshd's
+  `MaxSessions`), keeps it, since other commands run on it
+  (`machineReady`) (`jobs` shows
+  it as "waiting for <machine> to answer"). Each try uses the machine as
+  Settings has it then, so a corrected address applies. A changed or
+  unconfirmed host key, or removing the machine, ends it at once. So after a reboot the agent starts the next check on the
   machine in the background and is told when it is back.
 - **The sandbox can't reach the thread's SSH machines**: it has no key or address for
   them. A sandbox `bash` that runs `ssh` or `sftp` to one of the thread's
@@ -1730,10 +1732,18 @@ background, so it doesn't hold the turn (`core/src/workspace/jobs.ts`).
   On a machine a command runs in its own session (`groupRun` in
   `core/src/workspace/ssh.ts`: `setsid` in the account's shell, or `sh` where
   that is fish or csh, its process
-  group's id kept in a file under `$TMPDIR` or `/tmp` while it runs), so
+  group's id and the machine's boot id kept in a file under `$TMPDIR` or `/tmp` while it runs), so
   stopping one, or its time limit, sends SSH's KILL signal, closes the
   channel and then kills that whole process group: what it started goes
-  too, unless it started a session of its own. A machine with no `setsid`
+  too, unless it started a session of its own. A command stopped before it was
+  sent never is, and one stopped as it starts ends itself.
+  Closing the connection (Lock, stopping `lyricad`, a machine removed or
+  given another address) ends what runs on it first, waiting 5 s at most
+  (`SshTarget.close`); a new limit or folder closes nothing. What can't be
+  ended is said in the output, and in the `jobs stop` result: a part running as
+  another user, as `sudo` starts it, which the account may not kill, and a
+  command whose connection was lost, which the next connection ends unless
+  the machine has restarted since. A machine with no `setsid`
   runs the command as before, where a server that ignores the signal may
   leave a program that ignores the hangup running there.
 - An `edit` or `write` inside the folder of a running job that checks the

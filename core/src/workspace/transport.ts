@@ -30,6 +30,9 @@ export const isMissing = (err: unknown): boolean => err instanceof RemoteMissing
 /** Whether a file couldn't be made at all: SFTP's permission denied, or its bad message, which OpenSSH gives a name too long. */
 export const isRefused = (err: unknown): boolean => [3, 5].includes(Number((err as { code?: unknown } | null)?.code));
 
+/** Whether a command couldn't start because the server allows no more at once on the connection (its MaxSessions). The connection itself is fine. */
+export const channelsFull = (err: unknown): boolean => /Channel open failure/.test((err as Error | null)?.message ?? "");
+
 /** One open connection: a command channel and the SFTP calls SshTarget uses. */
 export interface SshSession {
   /** The account's home folder, as the server reports it. */
@@ -341,6 +344,7 @@ function sessionOf(h: Helper, home: string, closed: (() => void)[]): SshSession 
   return {
     home,
     async exec(command, o) {
+      if (o.signal?.aborted) throw new Error("aborted");
       // A secret for the command's input travels as the request's body, in memory, and the helper ends the input after it,
       // once every line in `after` has come out (a sudo password waits for sudo's prompt).
       const run = h.call({ op: "exec", command: viaSh(command), ...(o.stdin ? { stdin: true, ...(o.after?.length ? { after: o.after } : {}) } : {}) }, o.stdin, (d) => o.onData(d));
@@ -361,7 +365,6 @@ function sessionOf(h: Helper, home: string, closed: (() => void)[]): SshSession 
       const timer = o.timeout ? setTimeout(() => stop(new Error(`timeout:${o.timeout}`)), o.timeout * 1000) : undefined;
       const onAbort = () => stop(new Error("aborted"));
       o.signal?.addEventListener("abort", onAbort, { once: true });
-      if (o.signal?.aborted) onAbort();
       run.then(() => clearTimeout(grace), () => clearTimeout(grace));
       try {
         const reply = await Promise.race([run, stopping]);

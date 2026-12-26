@@ -373,6 +373,7 @@ describe("a night's sleep", () => {
     expect(partial.status).toBe("partial");
     expect(partial.phases.tidy?.done).toBe(true);
     expect(partial.phases.dream?.done).toBe(false);
+    expect(partial.phases.dream?.error).toContain("500");
     expect(v.own.watermark()).toBe(partial.until);
 
     // Next time it carries on from the dream, as the same run.
@@ -382,6 +383,25 @@ describe("a night's sleep", () => {
     expect(resumed.phases.tidy).toEqual(partial.phases.tidy);
     expect(seen.tidy).toHaveLength(0);
     await expect(s.sleep.check(s.ada.id, "general")).resolves.toMatchObject({ skip: "no-activity" });
+    v.close();
+  });
+
+  it("says why a run stopped or was skipped: no dream written, or no model it may use", async () => {
+    const s = await setup();
+    const v = s.view();
+    const { thread } = s.talk(v, "Hello there.", "{user} said hello");
+    s.script({ dream: [{ text: "I had a lovely night." }] });
+    const partial = await s.sleep.run(s.ada.id, "general", "scheduled");
+    expect(partial).toMatchObject({ status: "partial", phases: { dream: { done: false, error: "The model ended without writing a dream." } } });
+    // A server's error can quote what it was sent, so it goes once memory is deleted.
+    const owner = s.memory.openOwnerView(s.ada.id);
+    owner.general.forgetThread(thread, `user:${s.ada.id}`);
+    owner.close();
+    expect(v.own.listSleepRuns(1)[0]!.phases.dream).toEqual({ thread: partial.phases.dream!.thread, done: false });
+    s.talk(v, "Hello again.", "{user} said hello twice");
+    for (const task of ["sleep.tidy", "sleep.dream", "sleep.wake"] as const) s.models.setColumnTask(s.ada.id, "general", task, []);
+    s.models.setColumnTask(s.ada.id, "general", "chat", []);
+    expect(await s.sleep.run(s.ada.id, "general", "scheduled")).toMatchObject({ status: "skipped", skipReason: "no-model" });
     v.close();
   });
 

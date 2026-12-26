@@ -4,6 +4,7 @@
 import type { PoolView, Scope } from "./memory.ts";
 import { ABOUT_USER, pageText, projectSlug, type SleepItem, type SleepMaterial, type SleepPhase } from "./pool.ts";
 import { MEMORY_CAPS } from "./caps.ts";
+import { localDate } from "../zone.ts";
 
 /**
  * A private pool's dreams that read general memory since deleted. General deletes its own dreams at once and never
@@ -38,7 +39,7 @@ export function tidyScopes(view: PoolView, m: SleepMaterial): (string | undefine
  */
 const PAGES_SHOWN = 48000;
 
-export function sleepInstruction(phase: SleepPhase, c: { view: PoolView; scope: Scope; user: string; pronouns?: string; material: SleepMaterial; runId: string; hide?: (id: string) => boolean }): string {
+export function sleepInstruction(phase: SleepPhase, c: { view: PoolView; scope: Scope; user: string; /** The user's time zone, which the dates are in. */ zone: string; pronouns?: string; material: SleepMaterial; runId: string; hide?: (id: string) => boolean }): string {
   const { view, user, material: m } = c;
   const own = view.own;
   // What this sleep must not be shown: the words of local-only threads, when it may run on a cloud model.
@@ -53,7 +54,7 @@ export function sleepInstruction(phase: SleepPhase, c: { view: PoolView; scope: 
     const threads = m.threads.filter((t) => (t.project ?? undefined) === project)
       .map((t) => `- [t:${t.id}]${t.title ? ` "${t.title}"` : ""}: ${t.entries} new entries, ${t.first} to ${t.last}`
         + (t.pinned ? `; ${user} pinned ${t.pinned.map((id) => `[${id}]`).join(", ")}` : ""));
-    const edited = m.edited.filter((e) => inScope(e.id)).map((e) => `- [${e.id}] on ${e.at.slice(0, 10)}`);
+    const edited = m.edited.filter((e) => inScope(e.id)).map((e) => `- [${e.id}] on ${localDate(new Date(e.at), c.zone)}`);
     const changed = m.changed.filter(inScope);
     const whole = new Set<string>();
     let room = PAGES_SHOWN;
@@ -122,7 +123,7 @@ export function sleepInstruction(phase: SleepPhase, c: { view: PoolView; scope: 
   return [
     `Morning: the last part of sleep. Write WAKE with write_wake: 400 to 800 words, first person, in your own voice, not a bulleted briefing. It's what you'll wake up with in the next conversation outside a project: where things stand with ${user}, what's in motion, and what's unresolved, including the open questions below.${privateNote}`,
     "WAKE is orientation only. Leave your dreams out of it. A project's work stays in the project: here it is at most the one line its page index entry gives.",
-    wake ? `Your last WAKE, written ${wake.updatedAt.slice(0, 10)}, is below with the lines written since. It is a draft, not a source: keep from it only what the pages still support. Where a newer line says something is finished, dropped or changed, follow that and leave the old claim out. Check anything else you keep with recall.` : "",
+    wake ? `Your last WAKE, written ${localDate(new Date(wake.updatedAt), c.zone)}, is below with the lines written since. It is a draft, not a source: keep from it only what the pages still support. Where a newer line says something is finished, dropped or changed, follow that and leave the old claim out. Check anything else you keep with recall.` : "",
     wake ? `Last WAKE:\n${wake.text}` : "",
     section("Lines since your last WAKE", newer),
     section("Open questions from tonight", questions),

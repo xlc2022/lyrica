@@ -39,7 +39,7 @@ export function useSleepOverview(userId: string, display?: Display): SleepState 
   };
 }
 
-export const SKIPPED: Record<NonNullable<SleepRunInfo["skipReason"]>, string> = { "no-key": "Skipped: no key", "endpoint-down": "Skipped: the endpoint was down", "no-activity": "Skipped: nothing new", "plan-limit": "Waiting: the plan's usage limit", undone: "Undone" };
+export const SKIPPED: Record<NonNullable<SleepRunInfo["skipReason"]>, string> = { "no-key": "Skipped: no key", "no-model": "Skipped: no usable model", "endpoint-down": "Skipped: the endpoint was down", "no-activity": "Skipped: nothing new", "plan-limit": "Waiting: the plan's usage limit", undone: "Undone" };
 /** The longest line for tonight the server takes (core's SLEEP_FOCUS_LIMIT). */
 const SLEEP_FOCUS_MAX = 300;
 const PHASE_WORD = { tidy: "tidying", dream: "dreaming", wake: "waking" } as const;
@@ -92,6 +92,15 @@ export function SleepCard({ ctx }: { ctx: ShellContext }) {
   );
 }
 
+const LIMIT_WORD = { turns: "turn limit", tokens: "token limit", time: "time limit" } as const;
+
+/** Why a run stopped early, when a phase says: the limit it met, or what the model's server answered. */
+function stoppedEarly(run: SleepRunInfo): string {
+  const cut = Object.values(run.phases).find((p) => p.limit || p.error);
+  const why = cut?.limit ? LIMIT_WORD[cut.limit] : cut?.error;
+  return why ? `Stopped early: ${why}` : "Stopped early";
+}
+
 /** The run's one line: why it was skipped, what phase it's in, or what it wrote. */
 function runLine(run: SleepRunInfo, d?: SleepRunDetail): ReactNode {
   if (run.status === "skipped") return run.skipReason ? SKIPPED[run.skipReason] : "Skipped";
@@ -100,7 +109,7 @@ function runLine(run: SleepRunInfo, d?: SleepRunDetail): ReactNode {
     const at = [...order].reverse().find((p) => run.phases[p]) ?? "tidy";
     return `Sleeping… ${PHASE_WORD[at]}`;
   }
-  const early = run.status === "partial" ? "Stopped early" : "";
+  const early = run.status === "partial" ? stoppedEarly(run) : "";
   if (!d) return early || "Complete";
   const added = d.lines.filter((l) => l.added).length, changed = d.lines.length - added;
   const thoughts = d.items.filter((i) => i.kind === "thought").length, persona = d.items.length - thoughts;

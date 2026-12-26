@@ -1,5 +1,5 @@
 import { DEFAULT_BUDGETS, type PinnedText } from "./assemble.ts";
-import { ABOUT_USER, kindOf, projectSlug, lookPointer, pageText, projectSection, readView, resolve, scopeOf, searchView, wordsOnlyPools, type Hit, type Pool, type QueryVectors, type RecallHow, type ViewSearchOptions, type PoolView, type Profile, type Scope, type StoredEntry, type Item } from "@lyrica/core";
+import { ABOUT_USER, kindOf, localDate, localTime, projectSlug, lookPointer, pageText, projectSection, readView, resolve, scopeOf, searchView, wordsOnlyPools, zoneOf, type Hit, type Pool, type QueryVectors, type RecallHow, type ViewSearchOptions, type PoolView, type Profile, type Scope, type StoredEntry, type Item } from "@lyrica/core";
 
 /** What memory contributes to the prompt. Every field is optional. */
 export interface MemorySections {
@@ -390,9 +390,10 @@ function tail(text: string, max: number): string {
  * said it, so hits from different speakers don't blend.
  */
 export function formatHit(h: Recalled, user: MemoryContext["user"]): string {
+  const zone = zoneOf(user.profile);
   const kind = h.kind === "entry" ? (h.origin === "user" ? `entry by ${user.profile.displayName}` : h.origin === "lyrica" ? "entry by you" : "tool result")
     : h.kind === "line" && h.page ? `line on [${h.page}] "${h.title ?? ""}"` : h.kind;
-  const labels = [kind, h.at?.slice(0, 10), h.thread && `thread "${h.thread}"`, authorLabel(h.author, user)].filter(Boolean);
+  const labels = [kind, h.at && localDate(new Date(h.at), zone), h.thread && `thread "${h.thread}"`, authorLabel(h.author, user)].filter(Boolean);
   const answered = h.answered && ` (replying to ${h.answered.role === "assistant" ? "you" : user.profile.displayName}: "${h.answered.text}")`;
   return `[${h.id}] (${labels.join(", ")}) ${h.snippet}${answered ?? ""}`;
 }
@@ -418,14 +419,16 @@ export function readMemory(view: PoolView, asked: string, ctx: Pick<MemoryContex
 function shown(at: Scope, id: string, found: NonNullable<ReturnType<typeof readView>>, ctx: Pick<MemoryContext, "user" | "hide">, lines: string[]): string | undefined {
   // What is read from another pool keeps its prefix, so an ID copied from it opens again.
   const prefix = /^(?:general|private)\//.exec(id)?.[0] ?? "";
-  if (found.entries) return found.entries.filter((e) => !ctx.hide?.(prefix + e.id)).map((e) => formatEntry({ ...e, id: prefix + e.id })).join("\n\n") || undefined;
+  const zone = zoneOf(ctx.user.profile);
+  const day = (at: string) => localDate(new Date(at), zone);
+  if (found.entries) return found.entries.filter((e) => !ctx.hide?.(prefix + e.id)).map((e) => formatEntry({ ...e, id: prefix + e.id }, zone)).join("\n\n") || undefined;
   const item = found.item as Item;
   const line = (l: { id: string; text: string; author: string }) => {
     lines.push(prefix + l.id);
     return `- [${prefix}${l.id}]${authorLabel(l.author, ctx.user) ? ` (${authorLabel(l.author, ctx.user)})` : ""} ${l.text}`;
   };
   if (item.kind === "page") {
-    const head = ["page", item.title, item.summary, `updated ${item.updatedAt.slice(0, 10)}`].filter(Boolean).join(", ");
+    const head = ["page", item.title, item.summary, `updated ${day(item.updatedAt)}`].filter(Boolean).join(", ");
     return [`[${id}] (${head})`, ...(item.lines ?? []).filter((l) => !ctx.hide?.(prefix + l.id)).map(line)].join("\n");
   }
   if (item.kind === "line") {
@@ -434,12 +437,12 @@ function shown(at: Scope, id: string, found: NonNullable<ReturnType<typeof readV
     const section = store.pageSection(item.id, 2);
     const from = (item.sources ?? []).filter((c) => !ctx.hide?.(prefix + c)).map((c) => prefix + c);
     return [
-      `[${id}] (line on [${prefix}${item.page}] "${section?.title ?? ""}", ${[authorLabel(item.author, ctx.user), `updated ${item.updatedAt.slice(0, 10)}`].filter(Boolean).join(", ")})`,
+      `[${id}] (line on [${prefix}${item.page}] "${section?.title ?? ""}", ${[authorLabel(item.author, ctx.user), `updated ${day(item.updatedAt)}`].filter(Boolean).join(", ")})`,
       ...(section?.lines ?? []).filter((l) => !ctx.hide?.(prefix + l.id)).map(line),
       from.length ? `Came from: ${from.join(", ")}` : "",
     ].filter(Boolean).join("\n");
   }
-  return `[${id}] (${item.kind}, updated ${item.updatedAt.slice(0, 10)})\n${item.text}`;
+  return `[${id}] (${item.kind}, updated ${day(item.updatedAt)})\n${item.text}`;
 }
 
 /**
@@ -458,10 +461,11 @@ function readAnywhere(at: Scope, id: string, fromThread: string, page?: "back" |
   return { id, found };
 }
 
-/** One entry of a past thread, cut as `read_memory` cuts it. */
-export function formatEntry(e: StoredEntry): string {
+/** One entry of a past thread, cut as `read_memory` cuts it, with its time in the user's zone, as the prompt's date line gives now. */
+export function formatEntry(e: StoredEntry, zone: string): string {
+  const at = new Date(e.createdAt);
   const text = lookPointer(e.text) ?? (e.text.length > 1500 ? `${e.text.slice(0, 1500)}…` : e.text);
-  return `[${e.id}] ${e.role} (${e.createdAt.slice(0, 16).replace("T", " ")}): ${text || "(no text)"}`;
+  return `[${e.id}] ${e.role} (${localDate(at, zone)} ${localTime(at, zone)}): ${text || "(no text)"}`;
 }
 
 /**

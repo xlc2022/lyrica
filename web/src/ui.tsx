@@ -410,7 +410,7 @@ export const shortTime = (iso: string) => {
   return dateText(d, { day: "numeric", month: "short" });
 };
 
-/** A wake-up's time in local HH:MM, with the date before it when it isn't today (docs/ux.md §6). */
+/** A wake-up's or a snapshot's time in local HH:MM, with the date before it when it isn't today (docs/ux.md §6). */
 export function wakeTime(iso: string): string {
   const d = new Date(iso);
   const hm = clock(d);

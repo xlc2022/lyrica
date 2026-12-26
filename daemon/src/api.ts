@@ -92,6 +92,8 @@ export interface LoginResponse {
   user: UserCard;
   /** This browser held users not linked to this one; they were logged out of it (they aren't named). */
   replaced: boolean;
+  /** Setup only: the passphrase was to be saved ("Start unlocked") and couldn't be, so lyricad starts locked. */
+  passphraseNotSaved?: boolean;
 }
 
 /**
@@ -2795,8 +2797,8 @@ export interface SleepRunInfo {
   /** Entries written before this are what the run covers. */
   until: string;
   /** Each phase's thread (interface `sleep`) and whether it finished. */
-  /** limit: the limit a phase stopped at (turns, tokens or time). */
-  phases: Partial<Record<SleepPhase, { thread: string; done: boolean; limit?: "turns" | "tokens" | "time" }>>;
+  /** limit: the limit a phase stopped at (turns, tokens or time). error: what ended it otherwise, in plain words. */
+  phases: Partial<Record<SleepPhase, { thread: string; done: boolean; limit?: "turns" | "tokens" | "time"; error?: string }>>;
   startedAt: string;
   finishedAt?: string;
 }

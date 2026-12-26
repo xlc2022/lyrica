@@ -261,9 +261,11 @@ export class Lyricad implements Drainable {
   /** The agent's name, as last read or set: answered while locked, from a copy beside self.db. */
   private nameSeen: string | undefined;
   private readonly nightly: NodeJS.Timeout;
-  /** The server's date the night's chores last ran, so they run once a night. */
+  /** When the last tick was, so a sleep time that passed while the machine was suspended still counts. */
+  private tickedAt: number | undefined;
+  /** The instant the night's chores were last due, so they run once a night. */
   private sleptOn = "";
-  /** Each user's pool's own date and time its scheduled sleep last ran, in their time zone, by `userId/pool`. */
+  /** The instant each user's pool's scheduled sleep was last due, by `userId/pool`. */
   private readonly userSleptOn = new Map<string, string>();
   /** When sleep's old phase threads were last forgotten: once an hour. */
   private prunedAt = 0;
@@ -429,9 +431,10 @@ export class Lyricad implements Drainable {
   /**
    * POST /api/setup: checks the code (a wrong one throws WrongPassword, for
    * the unlock limiter), runs bootstrap(), saves the passphrase if asked,
-   * and unlocks. Returns the first administrator, whose key is in memory.
+   * and unlocks. Returns the first administrator, whose key is in memory, and
+   * whether the passphrase was to be saved and couldn't be.
    */
-  async setup(req: SetupRequest): Promise<User> {
+  async setup(req: SetupRequest): Promise<{ admin: User; passphraseNotSaved: boolean }> {
     if (!this.settingUp) throw new HttpError(409, "Lyrica is set up already");
     if (this.unlocking) throw new HttpError(409, "setup is already running");
     if (!this.codeMatches(req.code)) throw new WrongPassword();
@@ -442,12 +445,13 @@ export class Lyricad implements Drainable {
       if (why) throw new Error(`can't save credentials: ${why}`);
     }
     let admin!: User;
+    let passphraseNotSaved = false;
     this.unlocking = (async () => {
       admin = await bootstrap(this.keyring, {
         passphrase, name: req.name ?? DEFAULT_NAME, seed: this.opts.seed ?? DEFAULT_SEED,
         admin: { login: String(a.login ?? ""), password: String(a.password ?? ""), profile: { displayName: String(a.displayName ?? ""), pronouns: a.pronouns ?? PRONOUN_PRESETS.they } },
       });
-      if (req.saveCredentials) await this.keyring.saveSelfPassphrase(passphrase).catch((err: Error) => this.log(`the passphrase wasn't saved: ${firstLine(err)}`));
+      if (req.saveCredentials) await this.keyring.saveSelfPassphrase(passphrase).catch((err: Error) => { passphraseNotSaved = true; this.log(`the passphrase wasn't saved: ${firstLine(err)}`); });
       this.rememberName(selfName(this.keyring.self()));
       this.setupCode = undefined;
       rmSync(this.codePath, { force: true });
@@ -459,7 +463,7 @@ export class Lyricad implements Drainable {
       this.unlocking = undefined;
     }
     this.log("lyricad is set up");
-    return admin;
+    return { admin, passphraseNotSaved };
   }
 
   /**
@@ -901,11 +905,7 @@ export class Lyricad implements Drainable {
 
   /** The pool's last sleep time already passed in the user's zone, as an ISO time. */
   lastSleepAt(userId: string, pool: Pool, now = new Date()): string {
-    const zone = zoneOf(this.services!.users.get(userId)?.profile ?? {});
-    const [hh, mm] = this.poolSleepTime(userId, pool).split(":").map(Number) as [number, number];
-    const at = (day: Date) => { const w = wall(day, zone); return zonedTime(w.year, w.month, w.day, hh, mm, zone); };
-    const today = at(now);
-    return new Date(today <= now.getTime() ? today : at(new Date(now.getTime() - 86_400_000))).toISOString();
+    return lastTimeOf(this.poolSleepTime(userId, pool), zoneOf(this.services!.users.get(userId)?.profile ?? {}), now);
   }
 
   /**
@@ -1118,6 +1118,8 @@ export class Lyricad implements Drainable {
   }
 
   private tick(now = new Date()): void {
+    const before = this.tickedAt;
+    this.tickedAt = now.getTime();
     if (!this.services) return;
     this.push.tick();
     if (!this.draining && !this.wipingNow) {
@@ -1139,23 +1141,24 @@ export class Lyricad implements Drainable {
         } catch (err) { this.log(`forgetting old sleep threads failed: ${(err as Error).name}`); }
       }
     }
-    const time = this.sleepTime();
     const waiting = this.draining || this.wipingNow;
-    const server = serverZone();
-    if (localTime(now, server) === time && this.sleptOn !== localDate(now, server)) {
-      this.sleptOn = localDate(now, server);
+    // Due once its time has passed, within SLEEP_DUE_MS: a tick late by a stalled event loop, or a time that the clocks
+    // skip that night (a change to summer time), still sleeps. However long ago, when it passed since the last tick:
+    // the machine was asleep or paused over it.
+    const isDue = (at: string) => now.getTime() - Date.parse(at) < SLEEP_DUE_MS || (before !== undefined && Date.parse(at) > before);
+    const night = lastTimeOf(this.sleepTime(), serverZone(), now);
+    if (isDue(night) && this.sleptOn !== night) {
+      this.sleptOn = night;
       if (waiting) this.sleepDue = true;
       else this.night(now);
     }
     const sleepers: Sleeper[] = [];
     for (const u of this.services.users.all()) {
       for (const pool of POOLS) {
-        // Due once its time has passed, within SLEEP_DUE_MS: a tick late by a stalled event loop, or a time that the
-        // clocks skip that night (a change to summer time), still sleeps. Marked by that instant: a locked user's pool
-        // with its own time sleeps (skipped, no key) at the server's time, and still sleeps at its own once the key is
-        // back the same day.
+        // Marked by the instant it was due: a locked user's pool with its own time sleeps (skipped, no key) at the
+        // server's time, and still sleeps at its own once the key is back the same day.
         const key = `${u.id}/${pool}`, due = this.lastSleepAt(u.id, pool, now);
-        if (now.getTime() - Date.parse(due) >= SLEEP_DUE_MS || this.userSleptOn.get(key) === due) continue;
+        if (!isDue(due) || this.userSleptOn.get(key) === due) continue;
         this.userSleptOn.set(key, due);
         sleepers.push({ userId: u.id, pool });
       }
@@ -1354,7 +1357,7 @@ export class Lyricad implements Drainable {
       s.watcher.close();
       await step("sleep", async () => { for (const u of s.users.all()) await s.sleep.stop(u.id); });
       await step("threads", () => s.host.close());
-      await step("homes", async () => { await Promise.all(this.opening.values()); for (const id of this.mounted) await s.workspace.unmountHome(id).catch(() => {}); });
+      await step("homes", async () => { await Promise.all(this.opening.values()); await Promise.all([...this.mounted].map((id) => s.workspace.unmountHome(id).catch(() => {}))); });
       for (const u of s.users.all()) this.keyring.lockUser(u.id);
       s.web.close();
       // Only what is saved: a change still being checked when lyricad stops isn't kept.
@@ -1577,4 +1580,12 @@ function hiddenThread(memory: Memory, userId: string, pool: Pool, threadId: stri
 }
 
 /** An error's first line, for the journal: an outside tool's full output stays out of it. */
+/** The last time wall time `time` (HH:MM) came in `zone`, as an ISO time. */
+function lastTimeOf(time: string, zone: string, now: Date): string {
+  const [hh, mm] = time.split(":").map(Number) as [number, number];
+  const at = (day: Date) => { const w = wall(day, zone); return zonedTime(w.year, w.month, w.day, hh, mm, zone); };
+  const today = at(now);
+  return new Date(today <= now.getTime() ? today : at(new Date(now.getTime() - 86_400_000))).toISOString();
+}
+
 const firstLine = (err: Error): string => err.message.split("\n")[0]!.slice(0, 300);

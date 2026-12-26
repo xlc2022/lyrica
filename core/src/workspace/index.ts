@@ -462,7 +462,10 @@ export class Workspace {
 
   /** Unmounts it and drops the user's open settings and SSH connections. Call when their key is dropped. */
   async unmountHome(userId: string): Promise<void> {
-    for (const [k, t] of this.sshTargets) if (k.startsWith(`${userId}/`)) { t.close(); this.sshTargets.delete(k); }
+    const open = [...this.sshTargets].filter(([k]) => k.startsWith(`${userId}/`));
+    for (const [k] of open) this.sshTargets.delete(k);
+    // Each ends what still runs on its machine before its connection goes.
+    await Promise.all(open.map(([, t]) => t.close()));
     this.settingsByUser.delete(userId);
     this.changesByUser.delete(userId);
     await unmountGocryptfs(this.homeDir(userId));
@@ -830,7 +833,7 @@ export class Workspace {
         startJob: async (command: string, machine?: string, timeoutS?: number, o?: { name?: string; call?: string }) => {
           const target = this.targetFor(t, machine);
           // A machine's job connects in the background, so one started while the machine reboots waits for it.
-          if (machine) return this.jobs.start(t, machine, target, command, machineReady(target), timeoutS, o);
+          if (machine) return this.jobs.start(t, machine, () => this.targetFor(t, machine), command, machineReady, timeoutS, o);
           // A sandbox job gets no sweep of its own, but it writes in the thread's folders while it runs.
           const run = this.commandStarted(t, new Date());
           const network = this.network(t);
@@ -1402,7 +1405,7 @@ export class Workspace {
     for (const { threadId, id } of commands) {
       const call = this.calls.get(`${userId}/${pool}/${threadId}/${id}`);
       if (call) call.controller.abort(new Error(reason));
-      else this.jobs.stop({ userId, pool, threadId }, id, reason);
+      else void this.jobs.stop({ userId, pool, threadId }, id, reason);
     }
   }
 
@@ -2093,9 +2096,9 @@ export class Workspace {
     return target;
   }
 
-  /** Drops a machine's open connection, so a changed setting applies to the next call. */
+  /** Stops what runs on a machine and drops its connection, so a changed setting applies to the next call. */
   private disconnect(userId: string, name: string): void {
-    this.sshTargets.get(`${userId}/${name}`)?.close();
+    void this.sshTargets.get(`${userId}/${name}`)?.close();
     this.sshTargets.delete(`${userId}/${name}`);
   }
 
@@ -2310,8 +2313,7 @@ export class Workspace {
     // Fresh lines each run: the shell's "input let go" and sudo's prompt, after both of which the password is written.
     const handOff = step.sudo ? { ready: `lyrica-ready-${randomBytes(12).toString("hex")}`, prompt: `lyrica-sudo-${randomBytes(12).toString("hex")}` } : undefined;
     const command = handOff ? sudoRunCommand(step.path, step.sha256, shell, handOff.prompt) : secretCommand(step.path, step.sha256, shell);
-    const target = this.targetFor(t, step.machine);
-    return this.jobs.start(t, step.machine, target, command, machineReady(target), JOB_LIMITS.timeoutS, {
+    return this.jobs.start(t, step.machine, () => this.targetFor(t, step.machine), command, machineReady, JOB_LIMITS.timeoutS, {
       ...(o.name ? { name: o.name } : {}), ...(o.call ? { call: o.call } : {}), stdin: input, mask: secretMasks(input), done: () => input.fill(0),
       ...(handOff ? { handOff, drop: [`${handOff.ready}\n`, handOff.ready, handOff.prompt].map((x) => Buffer.from(x)) } : {}),
     });
@@ -2413,11 +2415,14 @@ export class Workspace {
     if (kind === "proxmox" && change.address !== undefined) this.refuseOwn(ownAddress((await resolveHost(parseProxmoxAddress(change.address).host)).addresses, this.self()));
     let m = s.updateMachine(name, { ...address, ...(change.root !== undefined ? { root: change.root || null } : {}), ...(change.limit ? { limit: change.limit } : {}) });
     if (change.pool) m = s.setMachinePool(name, change.pool);
-    if (change.address !== undefined && (m.host !== before?.host || m.port !== before?.port || m.username !== before?.username)) {
+    const moved = m.host !== before?.host || m.port !== before?.port || m.username !== before?.username;
+    if (moved) {
       s.machineState(name, null);
       m = s.machine(name)!;
     }
-    this.disconnect(userId, name);
+    // Commands there run on through a new limit or folder; a new address is another connection, and a new pool takes it from its threads.
+    if (moved || m.pool !== before?.pool) this.disconnect(userId, name);
+    else this.sshTargets.get(`${userId}/${name}`)?.setRoot(m.root);
     return m;
   }
 

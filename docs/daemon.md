@@ -166,7 +166,9 @@ name/id and error class; stderr is discarded.
   memory until locked or the service stops. Locking also lets go of the
   user's recall vectors held in memory (docs/memory.md, "Recall by meaning").
 - As a non-root service user it seals with `--user`, which needs systemd 256
-  or later. No root step is needed.
+  or later: with an older one, Start unlocked is off and says so. No root
+  step is needed. If saving fails during setup, setup goes on and its last
+  step says that the passphrase wasn't saved.
 
 ## Logging in
 
@@ -1366,7 +1368,9 @@ Dictation and Read aloud (see [models.md](models.md) Speech). Types are in
   intonation afresh with each request. It streams raw PCM
   (`audio/pcm;rate=24000;encoding=s16le;channels=1`). `messages/live/speech`
   follows the message being written (`HostedThread.following()`) to its
-  end; if no message is being written (for instance, generation finished
+  end. A sentence that ends in an English mark is read once more text or a
+  tool call follows it, since "1." may be a list's number and "2." the start
+  of "2.5". If no message is being written (for instance, generation finished
   just as the button was pressed), it reads the last agent message. Closing the connection, Logout or Lock stops it and cancels the
   model's work. One call record per reading, with the seconds of audio.
 - **Tone notes** (`extension/src/tone.ts`). While the thread's Read aloud
@@ -1549,7 +1553,9 @@ is recorded as a call and only counts are logged.
   users and pools. A pool still queued when a drain or a memory wipe begins
   waits for it to end (`undrained`). A pool in manual mode is left out; a
   user without a key, or a pool with nothing new, is skipped with the reason.
-  At `sleep.time` in the server's zone it prunes gone models nothing names (`Models.prune`,
+  A sleep time that passed while the machine was suspended counts when it
+  wakes ([sleep.md](sleep.md), "Items, `lyricad` and logs").
+  At `sleep.time` in the server's zone, by the same rule, it prunes gone models nothing names (`Models.prune`,
   [models.md](models.md)), and sweeps each mounted user's home workspace
   ([workspace.md](workspace.md), "The nightly sweep").
 - **`/sleep`.** `POST …/sleep/:pool`, or the text `/sleep` sent to a thread

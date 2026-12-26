@@ -193,11 +193,16 @@ describe("sleep in lyricad", () => {
     tick("2026-11-16T02:36:00Z");
     await new Promise((r) => setTimeout(r, 200));
     expect(await total()).toBe(1);
+    // Suspended over its time, the machine sleeps it on waking, however late.
+    await s.talk();
+    tick("2026-11-17T09:00:00Z");
+    await expect.poll(total).toBe(2);
+    tick("2026-11-17T09:00:20Z");
     // Past SLEEP_DUE_MS it waits for the next night: a time changed to one already past doesn't sleep at once.
     await s.ada.patch(`${s.u}/sleep/general`, { time: "01:00" });
-    tick("2026-11-16T02:37:00Z");
+    tick("2026-11-17T09:00:40Z");
     await new Promise((r) => setTimeout(r, 200));
-    expect(await total()).toBe(1);
+    expect(await total()).toBe(2);
     await s.ada.patch(`${s.u}/sleep/general`, { time: "02:30" });
     // The server's time again: the pool follows it from then on.
     expect((await s.ada.patch<SleepOverview>(`${s.u}/sleep/general`, { time: "04:00" })).body.pools.general.time).toBe("04:00");
