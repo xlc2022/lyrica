@@ -1097,7 +1097,8 @@ function StarterChoice({ row, added, tokens, picked, setPicked, tooBig, free, st
   const needs = starterEngine(status, s.missing);
   const f = toFetch(s);
   // A part its hub gives only to an account, while no token for that hub is saved.
-  const locked = tokens && f.parts.find((p) => p.token && !tokenFor(tokens, p.source as Hub))?.source as Hub | undefined;
+  const lockedBy = (x: HostStarter) => tokens && toFetch(x).parts.find((p) => p.token && !tokenFor(tokens, p.source as Hub))?.source as Hub | undefined;
+  const locked = lockedBy(s);
   const fetchOf = row.items.map((x) => toFetch(x).bytes);
   const lo = Math.min(...fetchOf), hi = Math.max(...fetchOf);
   const facts = many && !isPicked
@@ -1106,7 +1107,7 @@ function StarterChoice({ row, added, tokens, picked, setPicked, tooBig, free, st
   return (
     <div className="starter">
       <label className="choice">
-        <input type="radio" name="starter" checked={isPicked} disabled={big || !!needs?.why} onChange={() => setPicked(s.id)} />
+        <input type="radio" name="starter" checked={isPicked} disabled={big || !!needs?.why || !!locked} onChange={() => setPicked(s.id)} />
         <span className="choice-file">
           <span className="choice-name">{row.name}{row.items.some((x) => added.has(x.id)) && <span className="pill">added</span>}{big && <span className="pill warn" title={`${size(f.bytes)} to download, ${size(free)} free.`}>not enough space</span>}{!big && needs && <span className={needs.why ? "pill warn" : "pill"}>{needs.word}</span>}</span>
           <span className="cap">{facts}</span>
@@ -1117,7 +1118,7 @@ function StarterChoice({ row, added, tokens, picked, setPicked, tooBig, free, st
       {many && isPicked && (
         <div className="seg starter-variant" role="group" aria-label="Variant">
           {row.items.map((x) => (
-            <button key={x.id} type="button" aria-pressed={x.id === s.id} disabled={tooBig(x)} title={tooBig(x) ? `Not enough space: ${size(toFetch(x).bytes)} to download.` : undefined} onClick={() => setPicked(x.id)}>{x.variant}</button>
+            <button key={x.id} type="button" aria-pressed={x.id === s.id} disabled={tooBig(x) || !!lockedBy(x)} title={tooBig(x) ? `Not enough space: ${size(toFetch(x).bytes)} to download.` : undefined} onClick={() => setPicked(x.id)}>{x.variant}</button>
           ))}
         </div>
       )}

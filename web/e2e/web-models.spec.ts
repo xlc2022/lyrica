@@ -2245,6 +2245,10 @@ test("Image models: groups by architecture with Role and Where; a recipe opens t
   await expect(startersList.locator("summary")).toHaveText([/^FLUX/]);
   await expect(startersList.getByRole("radio", { name: /FLUX\.1 schnell/ })).toHaveAccessibleName(/generate · 2 parts · 11\.9 GB to download.*Needs a Hugging Face token\. Save one in Downloads → Accounts\./);
   if (process.env.SCREENSHOTS) await page.screenshot({ path: `${process.env.SCREENSHOTS}/starter-token-${page.viewportSize()!.width}.png`, fullPage: true });
+  // Greyed out until a token for its hub is saved.
+  await expect(startersList.getByRole("radio", { name: /FLUX\.1 schnell/ })).toBeDisabled();
+  await page.route(/\/api\/u\/[^/]+\/hub-tokens$/, (route) => route.fulfill({ json: [{ hub: "huggingface", last4: "abcd", shared: false }] }));
+  await page.reload();
   await page.getByRole("searchbox", { name: "Search starters" }).fill("nothing like this");
   await expect(page.getByText("No starters match.")).toBeVisible();
   await page.getByRole("button", { name: "Clear" }).click();
