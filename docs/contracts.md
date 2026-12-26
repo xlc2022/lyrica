@@ -1291,7 +1291,8 @@ Custom roles override built-ins by name.
   endpoint), emits `context_unknown { answered }` and sends what waits;
   with no `contextWindow` it is Not now: the question stays, marked
   `dismissed`, in `context_unknown { ask }` and `hello`, and the messages
-  keep waiting; a later Save still answers it. A new message or Stop drops the question.
+  keep waiting; a later Save still answers it. A new message, Stop, or settings that pick
+  another model for the thread drop the question, and what waits is tried with that model.
 - **Modes:** a thread in Plan mode starts only read-only roles; anything
   else is refused before a thread is made. A read-only subagent there runs
   in Plan mode itself.
@@ -1542,8 +1543,9 @@ interface ContextMeter { report(): ContextInfo | undefined; contextLines(window?
   every steer lyricad queues mid-turn (Steer now, a card's answer, another
   thread's message, a wake-up or routine) reads its images first with
   `attachImages` (`steerAttached`, in arrival order) before
-  `agent.steer`; if the turn ends meanwhile it goes as the next message,
-  where the hook reads them.
+  `agent.steer`. It counts among the messages waiting meanwhile: if the turn
+  ends it may start the next one, where the hook reads them, and Stop keeps
+  it in the stored thread.
 - `createLookExtension(LookTools)` registers `look` in every thread's and
   subagent's session (hosted.ts, delegate/runs.ts). `LookTools`: `models`,
   `call()` (a subagent's through `lookContext(own, parent)`, local-only
@@ -3051,7 +3053,9 @@ interface ContextMeter { report(): ContextInfo | undefined; contextLines(window?
     `GET …/memory/export/lyrica?pool=` → a Lyrica file of pages only
     (`LyricaFileHeader.kind` `memory`, `memories` its lines, `pages` its
     pages; one `memories` record), every page of the pool outside
-    projects, streamed as a download; `POST …/memory/export`
+    projects, streamed as a download; `GET …/memory/export?pool=` →
+    `MemoryExportInfo { localOnly }`, how many of its lines are words of
+    local-only threads; `POST …/memory/export`
     (`MemoryExportRequest { items: { pool, id }[] }`, `lyrica mem export`)
     → `MemoryExport { name, markdown, count, pages, skipped }`: those pages
     and lines as Markdown (a line under its page's header, other kinds

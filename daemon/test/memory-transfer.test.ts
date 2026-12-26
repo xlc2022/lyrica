@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { gunzipSync } from "node:zlib";
 import { describe, expect, it } from "vitest";
 import type { MemoryDetail, MemoryExport, MemoryImportResult, Skills, SkillsExport, SkillsImportResult } from "../src/api.ts";
+import { lineOn } from "../../core/test/helpers.ts";
 import { browser, daemon, login, runtime } from "./helpers.ts";
 
 const octets = { "content-type": "application/octet-stream" };
@@ -44,6 +45,26 @@ describe("export and import", () => {
     expect(dm.logs.join("\n")).not.toContain("marigold");
     // `lyrica mem export` still prints picked pages as Markdown.
     expect((await ada.post<MemoryExport>(`${a}/memory/export`, { items: [{ pool: "private", id: note.item.id }] })).body).toMatchObject({ count: 1, skipped: 0 });
+  });
+
+  it("counts the lines of local-only threads in a memory export before it", async () => {
+    const rt = await runtime();
+    const dm = await daemon(rt);
+    await browser(dm.base).post("/api/unlock", { passphrase: "passphrase" });
+    const ada = await login(dm.base, "ada", "pw");
+    const a = `/api/u/${rt.ada.id}`;
+    const thread = (await ada.post<{ id: string }>(`${a}/threads`, { pool: "general" })).body.id;
+    const view = dm.d.services!.memory.openThreadView(rt.ada.id, "general");
+    try {
+      const said = view.own.appendEntry(thread, { piId: "m1", role: "user", data: { type: "message" }, text: "Seeds." });
+      lineOn(view.own, "Seeds", "{user} keeps marigold seeds in a tin", { thread, entry: said });
+      lineOn(view.own, "Seeds", "{user} sows in May");
+    } finally { view.close(); }
+    const info = async (pool: string) => (await ada.get<{ localOnly: number }>(`${a}/memory/export?pool=${pool}`)).body;
+    expect(await info("general")).toEqual({ localOnly: 0 });
+    dm.d.services!.models.setLocalOnly(rt.ada.id, "general", thread, true);
+    expect(await info("general")).toEqual({ localOnly: 1 });
+    expect(await info("private")).toEqual({ localOnly: 0 });
   });
 
   it("exports skills to the browser only, and imports them into the other user's own library as theirs", async () => {

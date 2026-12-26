@@ -791,7 +791,18 @@ These words are indexed as all other General memory is, but:
   embedder").
 
 Local-only threads, private threads and their subagents can recall them.
-When the switch is set to off, the words can go to cloud models from then.
+When the switch is set to off, the words can go to cloud models from then,
+and so can what the thread recalled from other local-only threads while it
+was on: that is in its own entries. The switch asks first and says so.
+
+Two things take words out of the rule, and each says so before the user
+agrees:
+
+- A skill that the agent wrote in a local-only thread is read as any other
+  skill once the user saves it. The first draft of each such thread says so
+  while it waits (`SkillInfo.caution`); later drafts do not repeat it.
+- A memory export does not carry the rule. The Export dialog counts the
+  lines that it applies to (`MemoryExportInfo.localOnly`).
 
 **After a deletion** the words that stay in memory stay local-only, as long
 as they stay:
@@ -978,6 +989,10 @@ and lines in the format below.
 
 - The file is not encrypted: the user decided to take it out.
 - Nothing is written or logged on the server.
+- The file does not say which lines are the words of local-only threads.
+  After an import they are lines of the user, which cloud models can read.
+  The dialog says how many there are first (`GET /memory/export?pool=`,
+  `memoryExportInfo`).
 - WAKE, the journal and messages are not included.
 
 **The file.** Each page is a header, then one row for each line:

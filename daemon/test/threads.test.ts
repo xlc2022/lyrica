@@ -369,6 +369,39 @@ describe("a conversation", () => {
   });
 });
 
+describe("Stop while Steer now reads an image", () => {
+  it("keeps the message in the thread, and starts no turn with it", async () => {
+    const { rt, d, ada, model, path, thread } = await setup();
+    let answer!: () => void;
+    const answering = new Promise<void>((resolve) => { answer = resolve; });
+    model.respond(async () => { await answering; return { text: "Late." }; });
+    const stream = ada.events(`${path}/events`);
+    await ada.post(`${path}/messages`, { text: "first" });
+    await expect.poll(() => model.requests.length).toBe(1);
+    await ada.post(`${path}/messages`, { text: "look\n/home/lyrica/garden.png" });
+    const [follow] = await waiting(stream, 1);
+    // A model that sees, and an image that takes its time.
+    const hosted = d.services!.host.get(rt.ada.id, "general", thread.id) as unknown as { opened: { session: { model: { input: string[] } } }; attachFiles: unknown };
+    hosted.opened.session.model.input = ["text", "image"];
+    let fail!: (err: Error) => void;
+    const reading = new Promise<never>((_, reject) => { fail = reject; });
+    const read = vi.fn(() => reading);
+    hosted.attachFiles = { read };
+    const steered = ada.post(`${path}/queue/0/steer`, { id: follow!.id });
+    await expect.poll(() => read.mock.calls.length).toBe(1);
+    await ada.post(`${path}/stop`);
+    await stream.until((e) => e.type === "turn_end" && e.aborted);
+    fail(new Error("gone"));
+    answer();
+    await steered;
+    await d.services!.host.get(rt.ada.id, "general", thread.id).settled();
+    expect(model.requests).toHaveLength(1);
+    const users = (await ada.get<MessagePage>(`${path}/messages`)).body.messages.filter((m) => m.role === "user");
+    expect(JSON.stringify(users.at(-1)!.parts)).toContain("garden.png");
+    stream.close();
+  });
+});
+
 describe("a turn that hasn't reached its model", () => {
   it("ends at Stop while its session opens or its context is gathered: nothing is sent, and the message stays in the thread", async () => {
     const { rt, d, ada, model, thread, path } = await setup();
@@ -938,6 +971,25 @@ describe("a model with no known context window", () => {
     expect(quiet.requests).toHaveLength(1);
     expect(JSON.stringify(quiet.requests[0]!.messages)).toContain("and the outro");
     expect((await ada.get<{ contextWindow: { value: number; source: string } }>(`${u}/offerings/${offeringId}/settings`)).body.contextWindow).toEqual({ value: 262_144, source: "hand" });
+  });
+
+  it("sends the message at once when another model is picked for the thread", async () => {
+    const { rt, ada, model, path } = await setup();
+    const u = `/api/u/${rt.ada.id}`;
+    const quiet = await fakeOpenAI({ label: "quiet", models: [{ id: "quiet-model" }], noContext: true });
+    const ep = (await ada.post<EndpointInfo>(`${u}/endpoints`, { name: "quiet", kind: "local", baseUrl: quiet.baseUrl })).body;
+    const gpu = (await ada.get<EndpointInfo[]>(`${u}/endpoints`)).body.find((e) => e.id !== ep.id && e.models.some((m) => m.modelId === "qwen3.8-27b"))!;
+    await ada.put(`${u}/columns/general/chat`, { models: [{ offeringId: ep.models[0]!.id }] });
+    const stream = ada.events(`${path}/events`);
+    await stream.ready;
+    await ada.post(`${path}/messages`, { text: "tidy the intro" });
+    await stream.until((e) => e.type === "context_unknown" && !!e.ask);
+    model.reply({ text: "Tidied." });
+    const from = stream.events.length;
+    expect((await ada.patch(`${path}/settings`, { models: { chat: { offeringId: gpu.models[0]!.id } } })).status).toBe(200);
+    await stream.until((e) => e.type === "text" && e.delta === "Tidied.", from);
+    expect(quiet.requests).toHaveLength(0);
+    stream.close();
   });
 
   it("sends a wake the question held, as a wake, once the window is set", async () => {

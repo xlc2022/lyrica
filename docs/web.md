@@ -1736,7 +1736,9 @@ local/cloud chip and preset, then each model host's state as a dot and word.
   turn end. Copies match by
   text in send order, after the last stored message number the view had when
   the message came (`src/stream.ts`), so an earlier identical message does not
-  hide a new one. A message can be stored before the reload the last turn's
+  hide a new one. When a reload replaces the ended turn's copies, those left
+  move past the stored messages these matched, so the same words sent twice
+  each show. A message can be stored before the reload the last turn's
   end started lands: a follow-up taken from the queue, say.
   `src/stream.ts` listens for every `ThreadEvent` type by name, from a
   record keyed by the type, so a new type fails the typecheck until it's
@@ -1746,7 +1748,11 @@ local/cloud chip and preset, then each model host's state as a dot and word.
   and one request checks whether the login still holds. A `reset` reloads
   the stored messages, and so does every `hello` that finds the thread idle:
   a turn may have ended between fetching the messages and opening the stream,
-  such as a child thread opened as its first turn ends. A `settings` event
+  such as a child thread opened as its first turn ends. The first `hello` of a
+  view, or after a `reset`, that finds a turn running reloads them too, for a
+  step stored in that gap. `reset` also forgets the title, checklist, offline
+  line and errors the stream gave: the summary and `hello` say them as they
+  are now. A `settings` event
   (a question opening or closing) reloads them only between turns: mid-turn
   the page would hold the agent's message while its live copy still shows, and the
   turn's end reloads them anyway. A view that opens mid-turn (the first send

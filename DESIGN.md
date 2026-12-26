@@ -134,7 +134,12 @@ not:
   same folder. Thus no thread that sends messages to it, or reads it, can
   call a cloud model. To give a branch a setting of its own, detach it.
 - If you turn local-only off, the words of the thread can go to cloud
-  models from that time. If you delete the thread or the project, the words
+  models from that time, with what the thread looked up in other local-only
+  threads. The switch asks first and says so.
+- A skill from a local-only thread that you approve, and a memory export that
+  you import, are not kept from cloud models. The approval of the
+  thread's first skill and the Export dialog say so first.
+- If you delete the thread or the project, the words
   that stay in memory stay local-only.
 
 ## Interfaces and threads

@@ -574,6 +574,43 @@ describe("projects", () => {
     await until(() => messages(threadPath(backups!)), (m) => m.some((x) => x.role === "assistant" && JSON.stringify(x).includes("Backups copied")));
   });
 
+  it("fill every free slot from the queue on Resume, and one when a working thread is deleted", async () => {
+    const { ada, path, script, say, overview, threadPath } = await setup({ threads: { concurrency: 2 } });
+    await ada.patch(path, { threadsStarts: 5 });
+    const names = ["ants", "bees", "cats", "dogs", "eels"];
+    script("chat").push(start(...names.map((n): [string, string] => [n, `${n}: count them`])), { text: "Started." });
+    for (const n of names) script(n).push(() => new Promise(() => {}));
+    await say("count them all");
+    const states = async () => Object.fromEntries((await overview()).threads.map((t) => [t.title, t.state]));
+    expect(await states()).toEqual({ ants: "working", bees: "working", cats: "queued", dogs: "queued", eels: "queued" });
+    await ada.patch(path, { paused: true });
+    await until(states, (s) => s.ants === "idle" && s.bees === "idle");
+    await ada.patch(path, { paused: false });
+    await until(states, (s) => s.cats === "working" && s.dogs === "working");
+    expect((await states()).eels).toBe("queued");
+    const cats = (await overview()).threads.find((t) => t.title === "cats")!.id;
+    expect((await ada.del(threadPath(cats))).status).toBe(200);
+    await until(states, (s) => s.eels === "working");
+  });
+
+  it("end a message's wait for its model when they are resolved, keeping it in the thread", async () => {
+    const { d, rt, ada, u, script, say, messages, threadPath } = await setup();
+    script("chat").push(start(["DNS", "dns: move DNS"]), { text: "Started." });
+    script("dns").push({ text: "Moved." });
+    const id = ends((await say("move DNS")).events)[0]!.threads![0]!.id;
+    await until(() => messages(threadPath(id)), (m) => m.some((x) => x.role === "assistant"));
+    // Its model's context window isn't known, so a message there waits.
+    const quiet = await fakeOpenAI({ label: "quiet", models: [{ id: "quiet-model" }], noContext: true });
+    const ep = (await ada.post<EndpointInfo>(`${u}/endpoints`, { name: "quiet", kind: "local", baseUrl: quiet.baseUrl })).body;
+    await ada.patch(`${threadPath(id)}/settings`, { models: { chat: { offeringId: ep.models[0]!.id } } });
+    await ada.post(`${threadPath(id)}/messages`, { text: "and the NAS" });
+    const hosted = d.services!.host.get(rt.ada.id, "general", id);
+    await until(async () => hosted.working && !hosted.busy, (w) => w);
+    await ada.post(`${threadPath(id)}/resolve`, {});
+    expect(hosted.working).toBe(false);
+    expect(JSON.stringify(await messages(threadPath(id)))).toContain("and the NAS");
+  });
+
   it("start nothing queued while a project is hidden, and leave the thread list with it", async () => {
     const { ada, u, project, path, script, say, get, messages, threadPath } = await setup({ threads: { concurrency: 1 } });
     script("chat").push(start(["DNS", "dns: move DNS"], ["Backups", "backups: copy the backups"]), { text: "Started two." });

@@ -322,7 +322,8 @@ Each active thread is one Pi session from `openThreadSession`, with
   again and sends it as soon as one answers, or at once when the thread's
   settings change; in a paused or hidden project it waits on until the project
   resumes. A new message goes with it; Stop drops it. The thread isn't busy
-  meanwhile (it gets `turn_end`), so it holds no update back. Lock and
+  meanwhile (it gets `turn_end`), so it holds no update back, and `hello`
+  carries `offline` for a view that opens then. Lock and
   shutdown store the message, and a wake-up (`HELD_RESUME`) has the agent
   answer it after the next login or start. If the machine
   went away mid-turn, Pi's retry is called off and the turn ends. A title
@@ -814,7 +815,9 @@ things are".
   project's thread exported alone goes
   back into its project when that is here, with a folder of its own when
   files came with it. A file of pages only is refused here (400).
-- **A pool's memory.** `GET …/memory/export/lyrica?pool=` streams a Lyrica
+- **A pool's memory.** `GET …/memory/export?pool=` → `MemoryExportInfo`
+  counts the lines of local-only threads for the dialog.
+  `GET …/memory/export/lyrica?pool=` streams a Lyrica
   file of pages only (header `kind: "memory"`, one `memories` record);
   `POST …/memory/import?pool=` takes such a file as the body, checks its
   count and hash, then imports the pages through the owner view
@@ -1000,7 +1003,9 @@ without a replay (a view the user comes back to, or after `reset`) while a
 message is being written first gets that message so far, before `hello`: its
 `message_start`, then its events with each run of text and of reasoning joined
 into one delta, so the view doesn't start mid-sentence. The message so far is
-held in memory only, and dropped when the turn ends.
+held in memory only, and dropped once it is stored with its tools' results,
+or when the turn ends. A `received` marked `stored` was stored between turns:
+the client reloads.
 
 ## Permission prompts
 
@@ -1465,8 +1470,9 @@ reached through that pool's `openThreadView`, one per request, only for the
 pools the display shows (another pool is 404). A skill is universal or belongs
 to one project chat; `GET …/skills` → `Skills` returns the active and waiting
 skills, waiting ones first by name and project, `declined` with the save_skill
-calls of declined drafts (which aren't listed), and `projectTitle` on a project
-row. `POST …/skills` (`SkillChange`, `pool` defaulting to General) adds the
+calls of declined drafts (which aren't listed), `projectTitle` on a project
+row, and `caution` on the first waiting draft of a local-only thread (what saving it does,
+`skillCaution`; its notification says it too). `POST …/skills` (`SkillChange`, `pool` defaulting to General) adds the
 person's own universal skill, active at once, → `SkillInfo`, 400 with the reason
 when it doesn't fit `SKILL_LIMITS`. `POST …/skills/:pool/:name/approve`
 (`SkillApprove`) with `scope` `"project"` or `"universal"` saves the agent's

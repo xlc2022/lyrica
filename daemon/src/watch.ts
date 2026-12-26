@@ -247,8 +247,8 @@ export class Watcher {
         reason = (err as Error).message;
         this.o.log(`a look at a project's threads failed: ${(err as Error).name}`);
       }
-      // Locked meanwhile: nothing is kept or tried again.
-      if (!this.logged(userId, pool, project)) return;
+      // The call took a while: locked, or the person stopped the chat or paused the project meanwhile. Nothing is said, kept or tried again.
+      if (!this.logged(userId, pool, project) || this.held.has(k) || !this.o.wanted(userId, pool, project)) return;
     }
     if (!answer) return void this.failures.set(k, { at: new Date().toISOString(), reason });
     this.failures.delete(k);

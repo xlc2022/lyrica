@@ -47,6 +47,11 @@ describe("every chat model offline", () => {
     expect(after.map((e) => e.type)).not.toContain("turn_start");
     expect(after.filter((e) => e.type === "queue").map((e) => (e as Extract<ThreadEvent, { type: "queue" }>).queued.map((q) => q.text))).toContainEqual(["second"]);
     expect((await ada.get(`/api/state`)).status).toBe(200);
+    // A view that opens now hears why it waits.
+    const late = ada.events(`${path}/events`);
+    await late.until(is("hello"));
+    expect(late.events.map(({ event }) => event).find((e) => e.type === "hello")).toMatchObject({ offline: { task: "chat", tried: [{ label: "gpu/qwen3.8-27b" }] } });
+    late.close();
 
     // The machine comes back: the waiting message goes by itself, and is answered.
     const waiting = stream.events.length;

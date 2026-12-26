@@ -27,6 +27,8 @@ export interface Live {
   title?: string;
   /** Bumped when stored messages must be reloaded (turn end, reset). */
   reload: number;
+  /** The stream has said hello since the stored messages were first loaded or a reset. */
+  greeted?: true;
   /** Bumped at each finished tool call: the Files panel beside the thread reloads its folders, since a call may have written one. */
   tools: number;
   /** How many of `items` are stored and go once the reload arrives. */
@@ -106,7 +108,7 @@ export type LiveAction =
    */
   | (ThreadEvent & { afterN?: number })
   /** The stored messages were reloaded, so the live copy can go. */
-  | { type: "stored" }
+  | { type: "stored"; /** What was loaded. */ messages?: Message[] }
   /** The person's Stop went through: lyricad dropped these waiting messages, and their text goes back to the composer. */
   | { type: "stopped"; dropped: Queued[] }
   /** The stored messages changed outside a turn, such as a subagent's work in its own thread. */
@@ -118,11 +120,15 @@ export function liveReducer(s: Live, e: LiveAction): Live {
       // Idle: any turn that ended before the stream opened, or while we were
       // away, is stored now, but the messages may have been fetched before it
       // ended. Reload to pick it up.
-      return { ...s, busy: e.busy, queued: e.queued, permissions: e.permissions, making: Object.fromEntries((e.making ?? []).map((m) => [m.toolCallId, m])),
-        gpuWait: e.gpuWait, contextAsk: e.contextAsk, compacting: e.compacting, liveCall: e.liveCall && e.busy ? { call: e.liveCall, since: Date.now() - e.liveCall.ms } : undefined, ...(!e.busy && { reload: s.reload + 1, ended: s.items.length }) };
+      // Mid-turn, a view that just opened may have fetched them before the
+      // turn's last step was stored, which the stream no longer sends: reload
+      // for that step, keeping the live copy of what is being written.
+      return { ...s, greeted: true, offline: e.offline ?? s.offline, busy: e.busy, queued: e.queued, permissions: e.permissions, making: Object.fromEntries((e.making ?? []).map((m) => [m.toolCallId, m])),
+        gpuWait: e.gpuWait, contextAsk: e.contextAsk, compacting: e.compacting, liveCall: e.liveCall && e.busy ? { call: e.liveCall, since: Date.now() - e.liveCall.ms } : undefined, ...(!e.busy ? { reload: s.reload + 1, ended: s.items.length } : !s.greeted && { reload: s.reload + 1 }) };
     }
     case "reset":
-      return { ...s, items: [], making: {}, ended: 0, reload: s.reload + 1 };
+      // What the missed events said may be old: the reload brings the title and the checklist, `hello` why a message waits.
+      return { ...s, items: [], making: {}, ended: 0, errors: [], offline: undefined, title: undefined, steps: undefined, greeted: undefined, reload: s.reload + 1 };
     case "rewound":
       // The message sent again is stored at or after the rewind point, so its stored copy replaces this one as a send's does.
       return { ...s, items: e.resend === undefined ? [] : [{ role: "user", text: e.resend, afterN: e.from - 1 }], ended: 0, errors: [], reload: s.reload + 1, context: null };
@@ -182,9 +188,12 @@ export function liveReducer(s: Live, e: LiveAction): Live {
       return { ...s, queued: e.queued, ...(answered.length && { contextAnswered: undefined }),
         items: [...s.items, ...taken.map((q) => ({ role: "user" as const, text: q.text, ...(e.afterN !== undefined && { afterN: e.afterN }) })), ...answered] };
     }
-    case "received":
+    case "received": {
       // The person's, starting a turn, or one from another thread or a look, where it reached the turn; drawn by its mark.
-      return { ...s, items: [...s.items, { role: "user", text: e.text, ...(e.afterN !== undefined && { afterN: e.afterN }) }] };
+      const items: LiveItem[] = [...s.items, { role: "user", text: e.text, ...(e.afterN !== undefined && { afterN: e.afterN }) }];
+      // Stored between turns: its live copy goes with the reload, as a notice's does.
+      return { ...s, items, ...(e.stored && !s.busy && { reload: s.reload + 1, ended: items.length }) };
+    }
     case "error": {
       // A reply's own error goes under that reply, so a retry that goes on writes below it instead of above it.
       const last = s.items.length > s.ended ? s.items.at(-1) : undefined;
@@ -213,8 +222,11 @@ export function liveReducer(s: Live, e: LiveAction): Live {
     case "turn_end":
       // A subagent's request outlives the parent's turn, and a held one outlives its own: each ends with its own permission_end.
       return { ...s, busy: false, gpuWait: undefined, liveCall: undefined, permissions: s.permissions.filter((p) => p.subagent || p.held), reload: s.reload + 1, ended: s.items.length };
-    case "stored":
-      return { ...s, items: s.items.slice(s.ended), ended: 0 };
+    case "stored": {
+      // A stored message stands for one live copy: what goes now has used up those to `n`, so the same words sent again wait for their own.
+      const n = Math.max(0, ...matchStored(s.items.slice(0, s.ended), e.messages ?? []).values());
+      return { ...s, items: s.items.slice(s.ended).map((i) => i.role === "user" && i.afterN !== undefined && i.afterN < n ? { ...i, afterN: n } : i), ended: 0 };
+    }
     case "stopped":
       return { ...s, queued: s.queued.filter((q) => !e.dropped.some((d) => d.id === q.id)), offline: undefined, contextAsk: undefined };
     case "notice": {
@@ -281,7 +293,12 @@ export const ANSWER = /^\[Answer to q:\d+\]\n\n/;
 
 /** Live user copies already present in the stored page, matched once each in send order. */
 export function storedUserItems(items: LiveItem[], messages: Message[]): Set<number> {
-  const hidden = new Set<number>();
+  return new Set(matchStored(items, messages).keys());
+}
+
+/** Each of those copies' index, with its stored message's number. */
+function matchStored(items: LiveItem[], messages: Message[]): Map<number, number> {
+  const hidden = new Map<number, number>();
   let matchedN = 0;
   items.forEach((item, i) => {
     if (item.role !== "user" || item.afterN === undefined) return;
@@ -290,7 +307,7 @@ export function storedUserItems(items: LiveItem[], messages: Message[]): Set<num
     const text = item.text.slice(answer?.length ?? 0);
     const stored = messages.find((m) => m.n > Math.max(item.afterN!, matchedN) && m.role === "user" && (answer ? m.from?.kind === "user" : !m.from)
       && m.parts.filter((p) => p.type === "text").map((p) => p.text).join("") === text);
-    if (stored) { hidden.add(i); matchedN = stored.n; }
+    if (stored) { hidden.set(i, stored.n); matchedN = stored.n; }
   });
   return hidden;
 }

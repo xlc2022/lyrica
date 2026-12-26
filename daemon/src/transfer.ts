@@ -6,6 +6,7 @@ import {
   type BundleContents, type BundledArtifact, type BundledEntry, type BundledFiles, type BundledThread, type BundleImport, type CommandRule, type OwnerView, type PermissionMode, type Pool, type Thread,
   stricterMode, type ThreadRecord, type User,
 } from "@lyrica/core";
+import { localOnlyWords } from "@lyrica/extension";
 import type * as Api from "./api.ts";
 import { HttpError } from "./http.ts";
 import { BUILD, type Lyricad } from "./lyricad.ts";
@@ -294,6 +295,16 @@ export function memoryLyricaFile(d: Lyricad, user: User, pool: Pool): { name: st
     if (exported.count) yield { t: "memories", markdown: exported.markdown, count: exported.count };
   }
   return { name: `${pool === "private" ? "Private" : "General"} memory ${header.exportedAt.slice(0, 10)}.lyrica`, stream: fileStream(records()) };
+}
+
+/** How many of a pool's lines outside projects are kept from cloud models now, as words of local-only threads: a file doesn't carry that. */
+export function memoryExportInfo(d: Lyricad, user: User, pool: Pool): Api.MemoryExportInfo {
+  const view = services(d).memory.openThreadView(user.id, pool);
+  try {
+    const local = localOnlyWords(view, services(d).models.localOnlyThreads(user.id));
+    if (!local) return { localOnly: 0 };
+    return { localOnly: view.own.pageIndex([null]).flatMap((p) => view.own.get(p.id, { raw: true })?.lines ?? []).filter((l) => local(l.id)).length };
+  } finally { view.close(); }
 }
 
 /** Records as a Lyrica file: a line of JSON each, the last one the count and SHA-256 of all before it, gzip over the whole. */

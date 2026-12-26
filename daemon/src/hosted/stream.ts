@@ -114,9 +114,13 @@ export class ThreadStream {
 
   /**
    * The message being written now, as the events that drew it (in memory only), with runs of text and of reasoning
-   * each joined into one: what a view that opens mid-message is sent before `hello`. Emptied when the turn ends.
+   * each joined into one: what a view that opens mid-message is sent before `hello`. Emptied when the message is
+   * stored, with its tools' results (`stepStored`), and when the turn ends.
    */
   private writing: ThreadEvent[] = [];
+
+  /** The message being written is stored, with its tools' results: a view that opens now loads it. */
+  stepStored(): void { this.writing = []; }
 
   private track(event: ThreadEvent): void {
     if (event.type === "message_start") { this.writing = [event]; this.drafts.clear(); }

@@ -1283,8 +1283,10 @@ The child threads of a project chat are the threads of the project
 entry that the calling turn writes.
 
 - Above the at-once limit, `start` **queues** the thread. It does not
-  refuse. The thread starts, oldest first, when a turn ends and a slot
-  becomes free.
+  refuse. The queued threads start, oldest first, while a slot is free: when
+  a turn ends, a thread is deleted, or a project resumes.
+- A thread whose project is paused while its folders are set up is queued
+  too, and starts when the project resumes.
 - The queued task is held only in memory. After a restart, the project chat
   is told that the thread did not start, and a message starts it.
 
@@ -1328,6 +1330,8 @@ and resolved.
 
 - **Resolve.** These resolve a thread: `resolve` (an agent tool), the API,
   and the nightly tick for a thread that was idle for 7 days.
+- **A wait ends with it.** A message that waits there for a model or a slot
+  stays in the thread, without an answer. It starts nothing.
 - **Who resolves.** With `resolve`, a thread resolves only itself. The
   project chat resolves each of its threads.
 - **Work that no remote has.** `resolve` stops at work that no remote has,

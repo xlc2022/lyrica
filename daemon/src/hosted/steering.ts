@@ -13,7 +13,7 @@ export type ImageContent = Awaited<ReturnType<typeof attachImages>>[number];
  * turn: `handed` once it is in Pi's steering queue, `prompt` while it is the
  * message a turn starts with.
  */
-export interface Steer { text: string; handed: boolean; prompt: boolean; /** The person's own follow-up, moved in with Steer now. */ person?: true; /** The images it names, for a model that sees (attach.ts). */ images?: ImageContent[] }
+export interface Steer { text: string; handed: boolean; prompt: boolean; /** The person's own follow-up, moved in with Steer now. */ person?: true; /** Its images are still being read: it isn't handed to a running turn without them. */ reading?: true; /** The images it names, for a model that sees (attach.ts). */ images?: ImageContent[] }
 
 /** The part of an open session the steering reaches. */
 type Session = { session: AgentSession };
@@ -30,6 +30,9 @@ export class Steering {
   first(): Steer | undefined { return this.list[0]; }
 
   add(s: Steer): void { this.list.push(s); }
+
+  /** False once a turn took it, or it was kept or dropped. */
+  has(s: Steer): boolean { return this.list.includes(s); }
 
   remove(s: Steer): void { this.list = this.list.filter((x) => x !== s); }
 
@@ -52,7 +55,7 @@ export class Steering {
 
   /** Marked messages that came while no session was open: Pi takes them after this turn's first message. */
   handWaiting(opened: Session): void {
-    for (const s of this.list) if (!s.handed && !s.prompt) this.hand(opened, s);
+    for (const s of this.list) if (!s.handed && !s.prompt && !s.reading) this.hand(opened, s);
   }
 
   /** Pi took a user message: true when it was a marked one, which then leaves the list. */

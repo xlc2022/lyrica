@@ -1046,6 +1046,19 @@ test("private and local-only threads offer only local models", async ({ page, ba
   picker = page.getByRole("dialog");
   await expect(picker.getByRole("button", { name: "local-model" })).toBeVisible();
   await expect(picker.getByRole("button", { name: "cloud-model" })).toHaveCount(0);
+  await page.keyboard.press("Escape");
+
+  // Turning it off asks first; Cancel leaves it on.
+  await openSettings(page);
+  await drawer.getByLabel("Local-only").click();
+  const off = page.getByRole("dialog", { name: "Turn off Local-only?" });
+  await expect(off).toContainText("Cloud models will be able to read this whole thread");
+  if (process.env.SCREENSHOTS) await page.screenshot({ path: `${process.env.SCREENSHOTS}/local-only-off-${page.viewportSize()!.width}.png` });
+  await off.getByRole("button", { name: "Cancel" }).click();
+  await expect(drawer.getByLabel("Local-only")).toBeChecked();
+  await drawer.getByLabel("Local-only").click();
+  await off.getByRole("button", { name: "Turn off" }).click();
+  await expect(drawer.getByLabel("Local-only")).not.toBeChecked();
 });
 
 test("a thread making a clip after its turn pulses its sidebar row until the clip ends", async ({ page, baseURL }) => {
