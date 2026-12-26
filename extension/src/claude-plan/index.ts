@@ -191,16 +191,20 @@ function noticeDroppedTurn(piSessionId: string, messages: Context["messages"]): 
 	});
 }
 
+/** Claude Code runs a prompt that starts with "/" as one of its own commands (/cost, /clear, /review), and the
+ *  model never sees it. A space in front makes it plain text; --disable-slash-commands still answers some itself. */
+const asPlainText = (text: string): string => (text.startsWith("/") ? ` ${text}` : text);
+
 /** Extract the current user turn as a prompt string. Returns null if the last message is not a user message. */
 function extractUserPrompt(messages: Context["messages"]): string | null {
 	const turn = messages.slice(turnStart(messages)) as UserMessage[];
 	if (turn.length === 0) return null;
 	// Drop empties before joining so an all-empty turn still yields "" and trips
 	// the caller's empty-prompt guard rather than sending bare newlines.
-	return turn
+	return asPlainText(turn
 		.map((m) => (typeof m.content === "string" ? m.content : messageContentToText(m.content)))
 		.filter((text) => text)
-		.join("\n");
+		.join("\n"));
 }
 
 type PromptBlock = Extract<ContentBlockParam, { type: "text" }> | { type: "image"; source: Base64ImageSource };
@@ -234,7 +238,7 @@ function extractUserPromptBlocks(messages: Context["messages"]): PromptBlock[] |
 		}
 		for (const block of content) {
 			if (block.type === "text" && block.text) {
-				blocks.push({ type: "text", text: block.text });
+				blocks.push({ type: "text", text: asPlainText(block.text) });
 			} else if (block.type === "image") {
 				// Guard before logging: data-less image blocks do occur, and reading
 				// .length off the missing field in the debug template would throw

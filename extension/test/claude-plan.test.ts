@@ -5,7 +5,7 @@ import { claudePlanModel, gatherSettings, USER_PARTS, type ClaudePlanDirs } from
 import type { Api, Model } from "@earendil-works/pi-ai";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { withModels } from "../../core/test/helpers.ts";
-import { answeringClaude, fakeClaude, recorded } from "./fake-claude.ts";
+import { answeringClaude, bundledClaude, fakeClaude, recorded } from "./fake-claude.ts";
 import { ccChildEnv } from "../src/claude-plan/cc-child.ts";
 import { convertPiMessages } from "../src/claude-plan/convert.ts";
 import { claudePlanModels } from "../src/claude-plan/index.ts";
@@ -81,6 +81,42 @@ describe("Claude Code's environment on the Claude plan", () => {
     // What it wrote went to its own folders; nothing new outside them but the stand-in's own record.
     expect(files(outside)).toEqual([...new Set([...before, "record.jsonl"])].sort());
     for (const f of files(home)) expect(f.startsWith("claude-plan/"), f).toBe(true);
+  });
+});
+
+describe("a message to Claude Code", () => {
+  type Messages = Parameters<ReturnType<typeof claudePlanProvider>>[1]["messages"];
+  type Tools = Parameters<ReturnType<typeof claudePlanProvider>>[1]["tools"];
+  const model = { ...claudePlanModels()[0]!, api: "claude-plan", provider: "plan-1", baseUrl: "https://api.anthropic.com", reasoning: true, input: ["text", "image"], cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }, maxTokens: 32_000, contextWindow: 200_000 } as unknown as Model<Api>;
+
+  it("reaches the model as it was written, never run as one of Claude Code's commands, and a long tool result arrives whole", async () => {
+    const claude = await bundledClaude();
+    try {
+      const d = planDirs(tempDir());
+      useClaudePlanHome(() => d, claude.program);
+      const call = (messages: Messages, sessionId?: string, tools?: Tools) => claudePlanProvider("ada", () => false)(model, { systemPrompt: "The agent's prompt.", messages, tools }, sessionId ? { sessionId } : {}).result();
+      const user = (content: Extract<Messages[number], { role: "user" }>["content"]): Messages[number] => ({ role: "user", content, timestamp: 1 });
+      const lastUser = () => claude.sent.at(-1)!.filter((m) => m.role === "user").at(-1)!.content;
+
+      const tool = { name: "read", description: "Reads a file.", parameters: { type: "object", properties: {} } } as unknown as NonNullable<Tools>[number];
+      const asked = await call([user("/cost")], "t-as-written", [tool]);
+      expect(claude.sent).toHaveLength(1);
+      expect(lastUser()).toEqual([{ type: "text", text: " /cost" }]);
+      const toolCall = asked.content.find((c) => c.type === "toolCall")!;
+      const long = "x".repeat(51_200);
+      await call([user("/cost"), asked, { role: "toolResult", toolCallId: toolCall.id, toolName: "read", content: [{ type: "text", text: long }], isError: false, timestamp: 1 }], "t-as-written", [tool]);
+      expect(JSON.stringify(claude.sent.at(-1))).toContain(long);
+
+      const picture = { type: "image" as const, data: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==", mimeType: "image/png" };
+      for (const session of ["t-picture", undefined]) {
+        const reply = await call([user([picture, { type: "text", text: "/clear" }])], session);
+        expect(reply).toMatchObject({ stopReason: "stop", content: [{ type: "text", text: "Noted." }] });
+        // Claude Code notes after them where it keeps its copy of the picture.
+        expect(lastUser().slice(0, 2)).toMatchObject([{ type: "image" }, { type: "text", text: expect.stringMatching(/^ \/clear\s*$/) }]);
+      }
+    } finally {
+      await claude.close();
+    }
   });
 });
 

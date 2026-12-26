@@ -35,6 +35,9 @@ export type { ClaudePlanDirs };
 //   mid-sentence at 4096 chars (16384 for tools loaded through tool search), so long
 //   pi tools lost their tail; pi's own providers send them whole. 16384 is CC's own
 //   larger limit and still stops a runaway description.
+// - CLAUDE_CODE_DISABLE_ATTACHMENTS=1: CC adds nothing of its own to a message. pi
+//   sends each message as it should arrive, images included; messages sent mid-turn
+//   still get through.
 export const CC_CHILD_ENV = {
 	ENABLE_CLAUDEAI_MCP_SERVERS: "0",
 	DISABLE_AUTO_COMPACT: "1",
@@ -43,6 +46,7 @@ export const CC_CHILD_ENV = {
 	CLAUDE_CODE_RESUME_INTERRUPTED_TURN_MAX_AGE_MS: "1",
 	CLAUDE_CODE_SILENT_TURN_REMINDER: "0",
 	CLAUDE_CODE_MAX_MCP_DESCRIPTION_LENGTH: "16384",
+	CLAUDE_CODE_DISABLE_ATTACHMENTS: "1",
 } as const;
 
 // What a Claude Code child may inherit from lyricad: the program search path, the locale,

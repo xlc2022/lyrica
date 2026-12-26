@@ -1,6 +1,9 @@
 import { chmodSync, existsSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { bundledClaudeExecutable } from "../src/claude-plan/cc-child.ts";
 
 // A stand-in for Claude Code in tests of the Claude plan (docs/models.md,
 // "Claude on the user's plan"). No request leaves this machine.
@@ -93,3 +96,44 @@ require("node:readline").createInterface({ input: process.stdin }).on("line", (l
 
 export const recorded = (record: string) => (existsSync(record) ? readFileSync(record, "utf8").trim().split("\n").map((l) => JSON.parse(l) as { args?: string[]; cwd?: string; env?: Record<string, string>; code?: string; stdin?: string }) : []);
 
+
+interface SentMessage { role: string; content: string | { type: string; text?: string; content?: unknown }[] }
+
+/**
+ * The real Claude Code that the Agent SDK bundles, with a made-up Anthropic API on 127.0.0.1 in place of the real one:
+ * for what Claude Code itself does with a message. `sent` holds each request's messages. The API calls the first tool
+ * it is given once, and answers "Noted." to everything else.
+ */
+export async function bundledClaude() {
+  const sent: SentMessage[][] = [];
+  let called = false;
+  const api = createServer((req, res) => {
+    let raw = "";
+    req.on("data", (d) => { raw += d; });
+    req.on("end", () => {
+      if (req.method !== "POST" || new URL(req.url!, "http://x").pathname !== "/v1/messages") return void res.writeHead(404).end("{}");
+      const body = JSON.parse(raw) as { messages: SentMessage[]; tools?: { name: string }[] };
+      sent.push(body.messages);
+      const tool = called ? undefined : body.tools?.[0]?.name;
+      if (tool) called = true;
+      res.writeHead(200, { "content-type": "text/event-stream" });
+      const say = (type: string, o: object) => res.write(`event: ${type}\ndata: ${JSON.stringify({ type, ...o })}\n\n`);
+      say("message_start", { message: { id: `msg_${sent.length}`, type: "message", role: "assistant", model: "made-up", content: [], stop_reason: null, stop_sequence: null, usage: { input_tokens: 1, output_tokens: 1 } } });
+      say("content_block_start", { index: 0, content_block: tool ? { type: "tool_use", id: "toolu_1", name: tool, input: {} } : { type: "text", text: "" } });
+      say("content_block_delta", { index: 0, delta: tool ? { type: "input_json_delta", partial_json: "{}" } : { type: "text_delta", text: "Noted." } });
+      say("content_block_stop", { index: 0 });
+      say("message_delta", { delta: { stop_reason: tool ? "tool_use" : "end_turn", stop_sequence: null }, usage: { output_tokens: 1 } });
+      say("message_stop", {});
+      res.end();
+    });
+  });
+  await new Promise<void>((done) => api.listen(0, "127.0.0.1", done));
+  const program = join(realpathSync(mkdtempSync(join(tmpdir(), "lyrica-bundled-claude-"))), "claude");
+  // IS_SANDBOX: Claude Code refuses to skip its own permission prompts as root, which some test machines run as.
+  writeFileSync(program, `#!/bin/sh
+export ANTHROPIC_BASE_URL=http://127.0.0.1:${(api.address() as AddressInfo).port} ANTHROPIC_API_KEY=made-up IS_SANDBOX=1 NO_PROXY=127.0.0.1
+exec "${bundledClaudeExecutable()}" "$@"
+`);
+  chmodSync(program, 0o755);
+  return { program, sent, close: () => new Promise<void>((done) => { api.closeAllConnections(); api.close(() => done()); }) };
+}
