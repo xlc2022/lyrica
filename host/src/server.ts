@@ -155,14 +155,23 @@ export class Host {
     return this.sessions.valid(cookie(req, SESSION_COOKIE)) ? "password" : null;
   }
 
+  private seenUnsaved = -Infinity;
+
   /** Notes when a client was last seen, at most every five minutes. */
   private seen(fp: string, lastSeen: string | null): void {
     const now = (this.opts.now ?? Date.now)();
     if (lastSeen && now - Date.parse(lastSeen) < 5 * 60_000) return;
-    this.state.update((s) => {
-      const c = s.clients.find((x) => x.fingerprint === fp);
-      if (c) c.lastSeen = new Date(now).toISOString();
-    });
+    if (now - this.seenUnsaved < 5 * 60_000) return;
+    try {
+      this.state.update((s) => {
+        const c = s.clients.find((x) => x.fingerprint === fp);
+        if (c) c.lastSeen = new Date(now).toISOString();
+      });
+    } catch (e) {
+      // Only the time shown for the client: a full disk refuses no request over it.
+      this.seenUnsaved = now;
+      this.opts.log("last seen not saved", { error: (e as NodeJS.ErrnoException).code ?? "error" });
+    }
   }
 
   private async handle(req: IncomingMessage, res: ServerResponse, via: "tls" | "local"): Promise<void> {
@@ -179,10 +188,12 @@ export class Host {
       }
       await this.route(req, res, url, via, access);
     } catch (err) {
-      if (err instanceof HostError) sendError(res, err);
+      if (err instanceof HostError && !res.headersSent) sendError(res, err);
       else {
         this.opts.log("error", { kind: err instanceof Error ? err.name : "unknown" });
-        sendError(res, new HostError(500, "internal", "Something went wrong on the host."));
+        // An answer already begun can only be cut off.
+        if (res.headersSent) res.destroy();
+        else sendError(res, new HostError(500, "internal", "Something went wrong on the host."));
       }
     }
   }
@@ -343,7 +354,7 @@ export class Host {
       ...this.engineList(named),
       gpus: ((await this.runtime?.scheduler.status()) ?? []).map((g) => ({ ...g, models: g.models.map(named) })),
       ...(this.runtime ? { systemRam: ((r) => ({ ...r, models: r.models.map(named) }))(this.runtime.scheduler.ramStatus()) } : {}),
-      problems: [...(this.runtime?.scheduler.problems ?? []), ...(this.images?.problems ?? [])],
+      problems: [...(this.state.problem ? [this.state.problem] : []), ...(this.runtime?.scheduler.problems ?? []), ...(this.images?.problems ?? [])],
       downloads: { active: this.downloads?.active ?? 0 },
       // The main folder alone, for a lyricad from before modelsFolders; drop it a release later.
       modelsFolder: { path: this.opts.modelsHostPath, free },

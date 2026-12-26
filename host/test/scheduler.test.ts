@@ -1,4 +1,4 @@
-import { mkdtempSync } from "node:fs";
+import { mkdirSync, mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -586,6 +586,101 @@ describe("the GPU queue", () => {
     await scheduler.loadNow(textModel("m", 10));
     // Weights, a KV cache for its 8k context, and the server's buffers, measured on GPU 0.
     expect(state.get().vram["m@0~8192"]).toEqual({ 0: Math.round(10 * GIB * 1.05) + GIB / 2 + GIB / 2 });
+  });
+
+  it("measures a load or a job only when nothing else ran on its GPU meanwhile", async () => {
+    const gpus = new FakeGpus([64, 24]);
+    const llamacpp = new FakeBackend(gpus), comfyui = new FakeBackend(gpus);
+    comfyui.load = async (model) => void gpus.loaded.set(model.id, { 0: GIB });
+    const state = new StateFile(mkdtempSync(join(tmpdir(), "lyrica-sched-")));
+    const scheduler = new Scheduler({ monitor: gpus, backends: { llamacpp, vllm: new FakeBackend(gpus), comfyui }, state, log: () => {} });
+    await scheduler.start([]);
+    const recipe = textModel("recipe:h3", 20, { kind: "image", server: "comfyui", format: "safetensors", contextLength: null });
+    const chat = textModel("chat", 10, { contextLength: 8192 });
+    llamacpp.loadMs = 60;
+    // The recipe's memory arrives in the job, while the chat model loads beside it.
+    let grown!: () => void;
+    const loaded = new Promise<void>((r) => (grown = r));
+    const image = scheduler.run(recipe, "image", () => scheduler.measuring(recipe, async () => {
+      await until(() => scheduler.placement("chat")?.state === "loading");
+      gpus.loaded.set(recipe.id, { 0: 22 * GIB });
+      await loaded;
+    }), 0);
+    await until(() => scheduler.placement(recipe.id)?.state === "loaded");
+    await scheduler.loadNow(chat);
+    grown();
+    await image;
+    expect(state.get().vram).toEqual({});
+    // Alone, each is measured.
+    await scheduler.unloadNow("chat");
+    await scheduler.run(recipe, "image", () => scheduler.measuring(recipe, async () => void gpus.loaded.set(recipe.id, { 0: 44 * GIB })), 0);
+    await scheduler.loadNow(textModel("other", 10));
+    expect(Object.keys(state.get().vram).map((k) => k.split("@")[0]).sort()).toEqual(["other", "recipe:h3"]);
+  });
+
+  it("gives a waiting chat its GPU between the jobs of a model that is never idle", async () => {
+    const { scheduler } = setup([24], { quietMs: 20 });
+    await scheduler.start([]);
+    const image = textModel("image", 18, { kind: "image", contextLength: 0 }), chat = textModel("chat", 17);
+    let stop = false, made = 0;
+    // Two threads whose image jobs overlap without a gap.
+    const thread = async (delay: number) => {
+      await new Promise((r) => setTimeout(r, delay));
+      while (!stop) await scheduler.run(image, "image", async () => { made++; await new Promise((r) => setTimeout(r, 40)); });
+    };
+    const threads = [thread(0), thread(20)];
+    await until(() => made > 2);
+    const before = made;
+    let after = 0;
+    await scheduler.run(chat, "chat", async () => void (after = made), undefined, undefined, { waitLimit: 1500 }).finally(() => (stop = true));
+    expect(after - before).toBeLessThanOrEqual(1);
+    await Promise.all(threads);
+  });
+
+  it("waits for a GPU held for an earlier request when the model would fit there, rather than calling it too big", async () => {
+    const { scheduler, state } = setup([24, 24]);
+    await scheduler.start([]);
+    const only = (g: number) => state.update((s) => { for (const i of [0, 1]) s.gpuSettings[i] = { servers: ["llamacpp"], keepFree: GIB / 2, excluded: i !== g }; });
+    only(1);
+    await scheduler.pin(textModel("pinned", 18), true);
+    only(0);
+    const busy = hold(scheduler, textModel("busy", 18));
+    await busy.started;
+    state.update((s) => { s.gpuSettings = {}; });
+    const ran: string[] = [];
+    const first = scheduler.run(textModel("first", 15), "chat", async () => void ran.push("first"));
+    const second = scheduler.run(textModel("second", 14), "chat", async () => void ran.push("second"));
+    await new Promise((r) => setTimeout(r, 50));
+    busy.release();
+    await Promise.all([first, second]);
+    expect(ran).toEqual(["first", "second"]);
+  });
+
+  it("lets a GPU whose settings were saved run a server installed since, but not one turned off there", async () => {
+    const { scheduler, dir } = setup([24], { servers: ["llamacpp", "vllm"] });
+    await scheduler.start([]);
+    await scheduler.setGpu(0, { servers: ["llamacpp"], keepFree: GIB, excluded: false });
+    const { scheduler: later } = setup([24], { dir });
+    await later.start([]);
+    expect(later.gpuSettings(0).servers).toContain("images");
+    expect(later.gpuSettings(0).servers).not.toContain("vllm");
+    // Turned off, then uninstalled and saved without it: still off when it comes back.
+    await scheduler.setGpu(0, { servers: ["llamacpp"], keepFree: 0, excluded: false });
+    const { scheduler: last } = setup([24], { dir });
+    await last.start([]);
+    expect(last.gpuSettings(0).servers).not.toContain("vllm");
+  });
+
+  it("loads and answers while the disk is too full to save what it measured", async () => {
+    const lines: string[] = [];
+    const { scheduler, dir, state } = setup([24], { log: (event) => lines.push(event) });
+    await scheduler.start([]);
+    // A folder in the way of the temporary file fails the write as a full disk does.
+    mkdirSync(join(dir, "state.json.tmp"));
+    expect(await scheduler.run(textModel("m", 10), "chat", async () => "x")).toBe("x");
+    expect(scheduler.placement("m")?.state).toBe("loaded");
+    expect(state.get().vram).toEqual({});
+    expect(lines).toContain("measurement not saved");
   });
 
   it("remeasures first-use buffers so an idle model can be evicted for images", async () => {
