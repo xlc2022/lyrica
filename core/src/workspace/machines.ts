@@ -353,9 +353,9 @@ const DEPTH_LIMIT = 50;
 const workLimit = (command: string) => 65536 + 2 * command.length;
 /** How many here-documents one line may open before it counts as unread. */
 const HEREDOC_LIMIT = 64;
-/** What one `parse` fills: the commands, those quoted for something else to run, and how many characters it may still read. */
-interface Reading { commands: string[][]; quoted: QuotedCommand[]; left: number }
-const reading = (command: string): Reading => ({ commands: [], quoted: [], left: workLimit(command) });
+/** What one `parse` fills: the commands, those quoted for something else to run, how many characters it may still read, and whether a limit cut it short. */
+interface Reading { commands: string[][]; quoted: QuotedCommand[]; work: { left: number; cut: boolean } }
+const reading = (command: string): Reading => ({ commands: [], quoted: [], work: { left: workLimit(command), cut: false } });
 /** Stands for text `parse` couldn't read as commands (a quote left open, nesting too deep): opaque, and suspect. */
 export const UNREAD = "$unread";
 /** Words a simple command may follow without its first word losing its place (`then case …`). */
@@ -426,9 +426,9 @@ function delimiter(command: string, at: number): { word: string; tabs: boolean; 
  * quote open, `open` is where the text it hides starts.
  */
 function scan(command: string, into: Reading, depth: number, options: { from?: number; sub?: boolean; body?: boolean; segments?: Segment[] } = {}): { end: number; open: number; flawed: boolean } {
-  if (depth > DEPTH_LIMIT || into.left <= 0) { into.commands.push([UNREAD]); return { end: command.length, open: -1, flawed: true }; }
+  if (depth > DEPTH_LIMIT || into.work.left <= 0) { into.work.cut = true; return { end: command.length, open: -1, flawed: true }; }
   const read = scanLine(command, into, depth, options);
-  into.left -= 1 + read.end - (options.from ?? 0);
+  into.work.left -= 1 + read.end - (options.from ?? 0);
   return read;
 }
 
@@ -490,8 +490,6 @@ function scanLine(command: string, into: Reading, depth: number, { from = 0, sub
     for (const { line, trap } of quotedLines(current)) {
       const inner: Reading = { ...into, commands: [] };
       scan(line, inner, depth + 1);
-      into.left = inner.left;
-      if (inner.commands.some((words) => words[0] === UNREAD)) flawed = true;
       into.quoted.push(...inner.commands.map((words) => ({ words, trap })));
     }
     const shellAt = (words: string[]) => words.findIndex(w => SHELLS.has(posix.basename(w)));
@@ -677,13 +675,13 @@ function scanLine(command: string, into: Reading, depth: number, { from = 0, sub
 
 function parse(command: string): Reading {
   const into = reading(command);
-  if (scan(command, into, 0).flawed) into.commands.push([UNREAD]);
+  if (scan(command, into, 0).flawed || into.work.cut) into.commands.push([UNREAD]);
   return into;
 }
 
 /** The commands a line hands on quoted (`quotedLines`), each as `simpleCommands` gives them: checked for what they do, never opaque. */
 export function quotedCommands(command: string): QuotedCommand[] {
-  return parse(command).quoted.filter(({ words }) => words[0] !== UNREAD);
+  return parse(command).quoted;
 }
 
 /**
