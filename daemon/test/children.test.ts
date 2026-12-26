@@ -1189,6 +1189,37 @@ describe("worktrees of threads with a repository", () => {
     expect(s.git("branch", "--list", w.branch)).toContain(w.branch);
   });
 
+  it("names the branch a resolved thread ended on and restores it, keeps commits on no branch, and empties /tmp last", async () => {
+    const s = await projectRepo();
+    const id = (await s.make("Track")).threads![0]!.id;
+    await s.idle(id);
+    await s.settled(id);
+    const w = s.ws.threadWork(id)!.worktrees[0]!;
+    const git = (...args: string[]) => execFileSync("git", ["-C", w.path, "-c", "user.name=Example", "-c", "user.email=example@example.invalid", ...args], { encoding: "utf8" }).trim();
+    const emptied: boolean[] = [];
+    vi.spyOn(s.workspace, "emptyTmp").mockImplementation(async () => { emptied.push(existsSync(w.path)); return true; });
+    git("checkout", "-q", "--detach");
+    git("commit", "-q", "--allow-empty", "-m", "loose");
+    const loose = git("rev-parse", "--short=7", "HEAD");
+    await s.ada.post(`${s.childPath(id)}/resolve`);
+    expect(existsSync(w.path)).toBe(true);
+    expect(JSON.stringify(await s.messages(s.path))).toContain(`was kept, because its last commit ${loose} is on no branch`);
+    // It is kept, so the thread still has it: a branch of its own, then resolved again.
+    await s.ada.post(`${s.childPath(id)}/reopen`);
+    await s.workspace.prepareWorktrees({ userId: s.rt.ada.id, pool: "general", threadId: id });
+    git("checkout", "-q", "-b", "feature");
+    emptied.length = 0;
+    await s.ada.post(`${s.childPath(id)}/resolve`);
+    expect(existsSync(w.path)).toBe(false);
+    expect(JSON.stringify(await s.messages(s.path))).toContain("its commits are on branch feature.");
+    // Git runs in a sandbox that mounts the thread's /tmp, so that goes only after the worktrees.
+    expect(emptied).toEqual([false]);
+    await s.ada.post(`${s.childPath(id)}/reopen`);
+    await s.workspace.prepareWorktrees({ userId: s.rt.ada.id, pool: "general", threadId: id });
+    expect(git("branch", "--show-current")).toBe("feature");
+    expect(git("rev-parse", "--short=7", "HEAD")).toBe(loose);
+  });
+
   it("starts with a visible reason when a writable folder is not a repository", async () => {
     const s = await projectRepo();
     const folder = join(s.root, "plain"); mkdirSync(folder);

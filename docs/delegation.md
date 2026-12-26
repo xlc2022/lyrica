@@ -459,9 +459,10 @@ when each writable folder of the parent is the top of a git repository
 - The grant of the writer for the repository becomes its `.git` folder (for
   commits). Its task names the worktree.
 - When the writer ends, its worktree is removed and its branch is kept. The
-  result names the branch.
-- A worktree with changes that were not committed is kept, and the result
-  says where it is.
+  result names the branch, which is the one checked out at the end.
+- A worktree is kept when it has changes that were not committed, when its
+  last commit is on no branch, or when git cannot remove it. The result says
+  where it is and why.
 
 In other cases, the writers go one at a time, and the result says why.
 Writers share only the scratch folder of the thread (`/workspace`).

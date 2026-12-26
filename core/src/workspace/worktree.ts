@@ -65,18 +65,28 @@ export function worktreeGrants(grants: Grant[], mine: Worktree[], readOriginal =
 }
 
 /**
- * Removes a writer's worktrees, keeping their branches. One with changes that
- * weren't committed is kept, and the note says where, unless `force`.
+ * Removes a writer's worktrees, keeping their branches, each the one checked
+ * out at the end (the writer may have made its own). One with changes that
+ * weren't committed, or commits on no branch, is kept, and the note says
+ * where, unless `force`. Returns the note and the worktrees with those branches.
  */
-export async function removeWorktrees(target: ExecutionTarget, mine: Worktree[], force = false): Promise<string> {
-  const lines: string[] = [];
+export async function removeWorktrees(target: ExecutionTarget, mine: Worktree[], force = false): Promise<{ note: string; worktrees: Worktree[] }> {
+  const lines: string[] = [], worktrees: Worktree[] = [];
   for (const w of mine) {
+    const head = await sh(target, `cd ${quote(w.path)} && echo "BRANCH=$(git symbolic-ref -q --short HEAD)" && echo "LOOSE=$(git rev-list -n1 HEAD --not --branches --remotes --tags)"`);
+    const branch = /^BRANCH=(.+)$/m.exec(head.out)?.[1] ?? w.branch;
+    const loose = /^LOOSE=([0-9a-f]+)$/m.exec(head.out)?.[1];
+    worktrees.push({ ...w, branch });
+    if (loose && !force) {
+      lines.push(`${w.repo}: its worktree ${w.path} was kept, because its last commit ${loose.slice(0, 7)} is on no branch.`);
+      continue;
+    }
     const r = await sh(target, `git -c core.hooksPath=/dev/null -C ${quote(w.repo)} worktree remove${force ? " --force" : ""} ${quote(w.path)} && rmdir ${quote(posix.dirname(w.path))}`);
-    lines.push(r.ok || !(await sh(target, `test -e ${quote(w.path)}`)).ok
-      ? `${w.repo}: its commits are on branch ${w.branch}.`
-      : `${w.repo}: its commits are on branch ${w.branch}; its worktree ${w.path} was kept, because it has changes that weren't committed.`);
+    const kept = !r.ok && (await sh(target, `test -e ${quote(w.path)}`)).ok;
+    const why = /contains modified or untracked files/.test(r.out) ? "because it has changes that weren't committed." : `because git couldn't remove it: ${r.out.slice(0, 300)}`;
+    lines.push(`${w.repo}: its commits are on branch ${branch}${kept ? `; its worktree ${w.path} was kept, ${why}` : "."}`);
   }
-  return lines.join("\n");
+  return { note: lines.join("\n"), worktrees };
 }
 
 /**

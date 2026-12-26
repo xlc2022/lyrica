@@ -720,7 +720,9 @@ export class Workspace {
   /**
    * Empties a thread's lasting /tmp once its work has ended, alongside
    * removePackages: only its own (never the parent's it shares), and not
-   * while one of its background commands runs. Returns whether it removed one.
+   * while one of its background commands runs. It is renamed away in the tick
+   * of the call, so a turn that starts during the removal has a /tmp of its
+   * own. Returns whether it removed one.
    */
   async emptyTmp(t: WorkspaceThread): Promise<boolean> {
     if (this.settings(t.userId).folderThread(t.threadId) !== t.threadId) return false;
@@ -732,7 +734,9 @@ export class Workspace {
     if (!name || name === "." || name === "..") return false;
     const dir = join(this.tmpRoot(t.userId), name);
     if (!existsSync(dir)) return false;
-    await removeTrees([dir]);
+    const going = join(this.tmpRoot(t.userId), `.removing-${randomBytes(8).toString("hex")}`);
+    renameSync(dir, going);
+    await removeTrees([going]);
     return true;
   }
 
@@ -1415,8 +1419,9 @@ export class Workspace {
     if (!work?.worktrees.length || (work.cleaned && !force)) return active ?? Promise.resolve("");
     const job = (async () => {
       await active;
-      const note = await removeWorktrees(this.targetFor(t), work.worktrees, force);
-      ws.setThreadWork(t.threadId, { ...work, cleaned: true });
+      const { note, worktrees } = await removeWorktrees(this.targetFor(t), work.worktrees, force);
+      // The branch it ended on is the one a reopened thread gets back.
+      ws.setThreadWork(t.threadId, { ...work, worktrees, cleaned: true });
       return note;
     })().finally(() => this.worktreeCleanup.delete(key));
     this.worktreeCleanup.set(key, job);

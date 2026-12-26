@@ -1044,13 +1044,15 @@ fixed actions, the token never shown to the agent.
   a plain thread keeps the base and works in place; children the user asks
   for get their own worktrees and branches. The plain thread merges
   those branches itself, starting a merge thread only if the user asks.
-  Resolving a part removes its worktree and keeps its branch; uncommitted
-  work is kept and the parent gets its path. A part that resolves itself
+  Resolving a part removes its worktree and keeps the branch it ended on;
+  a worktree with uncommitted work, commits on no branch, or that git won't
+  remove (one with submodules) is kept, and the parent gets its path and the
+  reason. The part's `/tmp` is emptied after that, since git runs with it. A part that resolves itself
   mid-turn keeps its worktree until the turn ends. Deleting a thread removes
   its worktrees even with uncommitted work, keeping the branches. Writing in
   a resolved base thread while another holds the base is refused before
   anything is sent. Reopening
-  restores a removed checkout on its saved branch before tools run, creating
+  restores a removed checkout on that branch before tools run, creating
   that branch from current HEAD if the merge thread already deleted it.
 - **Two threads on one file.** Before a sandbox `write` or `edit`, the
   daemon's `SameFile` checks who last wrote that file (`Workspace.fileKey`:
