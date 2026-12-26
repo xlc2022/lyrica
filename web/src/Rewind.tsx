@@ -31,7 +31,7 @@ export interface Rewinder {
    * Removes from message `n` (and sends again, for regenerate and edit). Messages from `hide` on are hidden meanwhile.
    * Settles once it is done or refused, or waits on the user: a confirmation, or Undo.
    */
-  rewind(n: number, req: RewindRequest, hide: number): Promise<void>;
+  rewind(n: number, req: Omit<RewindRequest, "seen">, hide: number): Promise<void>;
   /** In a project chat: starts a thread of the project from message `n`, with its text as the task. */
   startThread?(n: number): void;
 }

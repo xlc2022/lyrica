@@ -1081,12 +1081,20 @@ describe("drafts", () => {
     const sam = await login(dm.base, "sam", "pw2");
     expect((await sam.get(`${path}/draft`)).status).toBe(401);
 
-    // Sending clears it.
-    model.reply({ text: "Tulips." });
+    // Sending clears what the box had saved, and shows the message in every open view.
+    model.reply({ text: "Tulips." }, { text: "In May." });
     const from = stream.events.length;
-    expect((await ada.post(`${path}/messages`, { text: "what should I plant?" })).status).toBe(200);
+    expect((await ada.post(`${path}/messages`, { text: "what should I plant?", draft: "what should I plant" })).status).toBe(200);
     await stream.until((e) => e.type === "turn_end", from);
+    expect(stream.events.slice(from).filter((e) => e.event.type === "received").map((e) => e.event)).toEqual([{ type: "received", text: "what should I plant?" }]);
     expect((await ada.get<DraftInfo>(`${path}/draft`)).body).toEqual({ text: "" });
+
+    // Text saved elsewhere meanwhile stays.
+    await ada.put(`${path}/draft`, { text: "written on the phone" });
+    const again = stream.events.length;
+    expect((await ada.post(`${path}/messages`, { text: "when?", draft: "whe" })).status).toBe(200);
+    await stream.until((e) => e.type === "turn_end", again);
+    expect((await ada.get<DraftInfo>(`${path}/draft`)).body.text).toBe("written on the phone");
 
     // Empty text clears it too.
     await ada.put(`${path}/draft`, { text: "next" });

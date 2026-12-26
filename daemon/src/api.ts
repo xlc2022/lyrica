@@ -1721,6 +1721,8 @@ export interface MessagePage { messages: Message[]; hasMore: boolean; questions?
  */
 export interface SendRequest {
   text: string;
+  /** The thread's draft as the message box last loaded or saved it. A stored draft that is neither this nor `text` was written elsewhere, and stays. */
+  draft?: string;
   /** Selected recent work, at most ten IDs; project chat only, read in this turn alone. */
   recentThreadIds?: string[];
   /** With text `/sleep` in manual mode: the user confirmed. */
@@ -1788,6 +1790,8 @@ export interface RewindRequest {
    * "edit": `n` is the user's message; it and what followed go, and `text` is sent.
    */
   action: "delete" | "regenerate" | "edit";
+  /** The last message (`Message.n`) the view showed: `409`, with nothing removed, when the thread has a newer one. */
+  seen: number;
   text?: string;
   /** With "regenerate": the thread's chat model from now on, checked by the router first. */
   model?: ModelRef;
@@ -2074,7 +2078,8 @@ export type ThreadEvent =
   /** Messages waiting as follow-ups. */
   | { type: "queue"; queued: Queued[]; /** One left to join the running turn: it shows when Pi takes it (`received`). */ steered?: true; /** One was removed without being sent. */ deleted?: true }
   /**
-   * A message from another thread (`[From t:…]`) or a look (`[Watching
+   * A user message that takes its place in the conversation: the person's, which
+   * starts a turn; or one from another thread (`[From t:…]`) or a look (`[Watching
    * threads]`) that reached the running turn, or was kept in the stored
    * thread because the turn stopped or failed before taking it. Stored as a
    * user message with its mark.
@@ -2127,8 +2132,8 @@ export type ThreadEvent =
   /** A background run's result or question, just delivered into this thread (also stored, as a `notice` message). */
   | { type: "notice"; text: string; runId?: string; status?: string; threads?: ThreadRef[]; told?: Told[]; /** A clip made in the background: shown as the agent's, not as a notice. */ video?: VideoPart;
     /** The image call that started that clip, shown above it as its marker. */ call?: Extract<MessagePart, { type: "tool" }> }
-  /** Messages from entry `from` on were removed (a rewind): drop them, and reload. `resend`: a message is being sent in their place. */
-  | { type: "rewound"; from: number; resend?: true };
+  /** Messages from entry `from` on were removed (a rewind): drop them, and reload. `resend`: the message being sent in their place. */
+  | { type: "rewound"; from: number; resend?: string };
 
 export type DelegationEvent =
   | (RunRef & { type: "started"; role: string; model: string; title: string })

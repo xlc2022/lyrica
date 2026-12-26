@@ -37,7 +37,8 @@ export function ComposerRow({ settings, onSettings, onAttach, onTools, mic, chil
 }
 
 export function Composer({ pool, base, busy, onSend, onStop, settings, machines, onSettings, onError, commands }: {
-  pool: Pool; base: string; busy: boolean; onSend: (text: string) => Promise<boolean>;
+  pool: Pool; base: string; busy: boolean; /** `draft`: the unsent text as this box last loaded or saved it, which the send clears. */
+  onSend: (text: string, draft?: string) => Promise<boolean>;
   /** Stops the turn and hands back the text of the follow-ups that drops. */
   onStop: () => string;
   settings?: ThreadSettings;
@@ -233,14 +234,14 @@ export function Composer({ pool, base, busy, onSend, onStop, settings, machines,
     if (!uploads.length && cmd.runLine(text)) return;
     if (uploads.some((x) => !x.error)) return;
     stopReading();
-    // A send clears lyricad's draft, so nothing pending goes; a refused one keeps it, and the text comes back.
+    // A send clears the draft this box saved, so nothing pending goes; a refused one keeps it, and the text comes back.
     cancel();
     const k = known.current;
     const before = k.text;
     k.text = "";
     setDraft("");
     await saving.current; // an earlier save lands before the send clears it
-    if (!(await onSend(text))) {
+    if (!(await onSend(text, before))) {
       if (k.text === "") k.text = before;
       handBack(text);
     }

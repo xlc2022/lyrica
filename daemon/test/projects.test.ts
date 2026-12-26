@@ -10,6 +10,8 @@ import type { CallInfo, EndpointInfo, MessagePage, Presets, ProjectOverview, Rem
 import { browser, daemon, enc, localModel, login, runtime } from "./helpers.ts";
 import { until } from "../../core/test/tools.ts";
 
+/** The view shows every message there is. */
+const ALL = Number.MAX_SAFE_INTEGER;
 const welcomeFolders: string[] = [];
 afterEach(() => { vi.restoreAllMocks(); for (const folder of welcomeFolders.splice(0)) rmSync(folder, { recursive: true, force: true }); });
 
@@ -1199,7 +1201,7 @@ describe("projects", () => {
     expect(branch).toMatchObject({ child: true, anchor });
     expect((await overview()).threads.map((t) => t.id)).toEqual(expect.arrayContaining([id, started.id, branch.id]));
     // Rewinding the turn that started DNS, with DNS unticked, leaves it, unanchored; the thread from message 1 keeps its anchor.
-    expect((await ada.post(`${path}/messages/${asked.n}/rewind`, { action: "delete", skip: [`thread:${id}`] })).status).toBe(200);
+    expect((await ada.post(`${path}/messages/${asked.n}/rewind`, { seen: ALL, action: "delete", skip: [`thread:${id}`] })).status).toBe(200);
     expect((await get(id)).anchor).toBeUndefined();
     expect((await get(started.id)).anchor).toBe(first);
   });
@@ -1220,13 +1222,13 @@ describe("projects", () => {
     await until(() => messages(threadPath(dns)), (m) => JSON.stringify(m).includes("SECRET-A for dns"));
     const asked = (await messages(path)).find((m) => m.role === "user" && JSON.stringify(m).includes("SECRET-A please"))!;
 
-    const plan = (await ada.post<RemovalPlan>(`${path}/messages/${asked.n}/rewind`, { action: "delete", preview: true })).body;
+    const plan = (await ada.post<RemovalPlan>(`${path}/messages/${asked.n}/rewind`, { seen: ALL, action: "delete", preview: true })).body;
     expect(plan.threads).toEqual(expect.arrayContaining([
       { id: `thread:${dns}`, threadId: dns, title: "DNS", action: "rewind", ticked: true },
       { id: `thread:${vault}`, threadId: vault, title: "Vault", action: "delete", ticked: true },
     ]));
     expect(plan.threads).toHaveLength(2);
-    const r = await ada.post<RewindResponse>(`${path}/messages/${asked.n}/rewind`, { action: "delete" });
+    const r = await ada.post<RewindResponse>(`${path}/messages/${asked.n}/rewind`, { seen: ALL, action: "delete" });
     expect(r.body).toMatchObject({ threads: 2 });
     report();
     // DNS keeps its own start and loses the message; Vault is gone.

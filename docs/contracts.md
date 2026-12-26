@@ -2673,8 +2673,8 @@ interface ContextMeter { report(): ContextInfo | undefined; contextLines(): stri
     delete takes) while a delete of it runs, `404` otherwise, and a second
     `DELETE` of a thread on its way out is `409`; `ThreadHost.status`,
     `delivered`, `HostedThread.waiting`, `send(text, { fromParent })` and
-    `settled()`; a `received` thread event (`text`) when a message from
-    another thread or a look reaches the running turn, or is kept in the
+    `settled()`; a `received` thread event (`text`) when the person's
+    message starts a turn, and when a message from another thread or a look reaches the running turn, or is kept in the
     stored thread because no turn took it; a waiting follow-up is a `Queued`
     (`{ id, text, generated? }`, the `id` naming it for as long as it
     waits; `generated: true` if it includes daemon-authored text), and `POST
@@ -2789,7 +2789,8 @@ interface ContextMeter { report(): ContextInfo | undefined; contextLines(): stri
     characters, without citations; message text is never logged;
   - messages (send, stream; `POST …/messages/:n/branch` → `ThreadSummary`;
     `POST …/messages/:n/rewind` with `RewindRequest` `delete`, `regenerate`
-    with an optional `model`, or `edit` with `text`, `409` while a turn runs;
+    with an optional `model`, or `edit` with `text`, each with `seen`, the last message the view
+    showed; `409` while a turn runs or when the thread has a newer message;
     `preview: true` answers a `RemovalPlan` (`messages`, `pins`,
     `subagents`, `files: PlanFile[]`, `branches: PlanBranch[]`, `commands`,
     `threads: PlanThread[]`, each child thread to delete or rewind)
@@ -2797,7 +2798,7 @@ interface ContextMeter { report(): ContextInfo | undefined; contextLines(): stri
     `RewindResponse` gains `files`, `branches` and `threads`, the counts undone
     (`removalPlan` and `applyRemoval` in `daemon/src/removal.ts`; uploads
     found with `PoolStore.entriesMentioning`); the `rewound` event carries
-    `from` and `resend`, never text);
+    `from` and, for a message sent in their place, its text as `resend`);
   - changes: `GET /api/u/:userId/threads/:pool/:threadId/changes` →
     `ThreadChanges`, `…/changes/commit?repo=&hash=` → `CommitChanges`,
     `…/changes/file?repo=&path=&old=&commit=` → `FileSides`,

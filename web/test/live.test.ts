@@ -72,7 +72,7 @@ describe("the live view of a thread's stream", () => {
   it("builds the agent's reply from deltas, markers and tool results, and drops it once the stored copy is loaded", () => {
     const s = run([
       { type: "hello", busy: false, queued: [], permissions: [], making: [] },
-      { type: "sent", text: "hi" },
+      { type: "received", text: "hi" },
       { type: "turn_start" },
       { type: "message_start", model: "m" },
       { type: "recall", ids: ["n:1"] },
@@ -96,13 +96,13 @@ describe("the live view of a thread's stream", () => {
     expect(ended.busy).toBe(false);
     expect(ended.reload).toBe(s.reload + 1);
     // A new turn may start before the reload arrives; only the stored turn goes.
-    const next = run([{ type: "sent", text: "again" }, { type: "stored" }], ended);
+    const next = run([{ type: "received", text: "again" }, { type: "stored" }], ended);
     expect(next.items).toEqual([{ role: "user", text: "again" }]);
   });
 
   it("keeps a failed reply's error under that reply, so a retry's output follows it", () => {
     const s = run([
-      { type: "sent", text: "hi" },
+      { type: "received", text: "hi" },
       { type: "turn_start" },
       { type: "message_start", model: "m" },
       { type: "error", message: "502: Provider returned error", reply: true },
@@ -116,7 +116,7 @@ describe("the live view of a thread's stream", () => {
       { role: "assistant", model: "m", parts: [{ type: "text", text: "Back." }] },
     ]);
     // With no reply of this turn to hang it on, and for a turn's own errors, it stays the turn's.
-    const early = run([{ type: "sent", text: "hi" }, { type: "error", message: "No model", reply: true }]);
+    const early = run([{ type: "received", text: "hi" }, { type: "error", message: "No model", reply: true }]);
     expect(early.errors).toEqual(["No model"]);
     expect(run([{ type: "error", message: "The thread couldn't compact." }], s).errors).toEqual(["The thread couldn't compact."]);
   });
@@ -255,16 +255,16 @@ describe("the live view of a thread's stream", () => {
     const tried = [{ label: "gpu/qwen", reason: "gpu is down" }];
     const s = run([
       { type: "hello", busy: false, queued: [], permissions: [], making: [] },
-      { type: "sent", text: "hi" },
+      { type: "received", text: "hi" },
       { type: "queue", queued: [{ id: "q1", text: "hi" }] },
       { type: "offline", task: "chat", tried },
     ]);
     expect([s.items, s.queued, s.offline]).toEqual([[], [{ id: "q1", text: "hi" }], { task: "chat", tried }]);
     // A message sent while one was held goes with it, joined: neither shows twice.
-    const joined = run([{ type: "sent", text: "there" }, { type: "queue", queued: [{ id: "q2", text: "hi\n\nthere" }] }, { type: "offline", task: "chat", tried }], s);
+    const joined = run([{ type: "received", text: "there" }, { type: "queue", queued: [{ id: "q2", text: "hi\n\nthere" }] }, { type: "offline", task: "chat", tried }], s);
     expect([joined.items, joined.queued]).toEqual([[], [{ id: "q2", text: "hi\n\nthere" }]]);
     // One message with a blank line in it, held on its own, shows once too.
-    const lines = run([{ type: "sent", text: "a\n\nb" }, { type: "queue", queued: [{ id: "q3", text: "a\n\nb" }] }, { type: "offline", task: "chat", tried }]);
+    const lines = run([{ type: "received", text: "a\n\nb" }, { type: "queue", queued: [{ id: "q3", text: "a\n\nb" }] }, { type: "offline", task: "chat", tried }]);
     expect([lines.items, lines.queued]).toEqual([[], [{ id: "q3", text: "a\n\nb" }]]);
     const back = run([{ type: "queue", queued: [] }, { type: "turn_start" }], s);
     expect([back.items, back.offline]).toEqual([[{ role: "user", text: "hi" }], undefined]);
@@ -274,7 +274,7 @@ describe("the live view of a thread's stream", () => {
     const ask = { offeringId: "o1", model: "Qwen3-Coder-Next", canSet: true };
     const s = run([
       { type: "hello", busy: false, queued: [], permissions: [], making: [] },
-      { type: "sent", text: "hi" },
+      { type: "received", text: "hi" },
       { type: "queue", queued: [{ id: "q1", text: "hi" }] },
       { type: "context_unknown", ask },
     ]);
@@ -365,7 +365,7 @@ describe("stored user messages replacing live copies", () => {
   const text = "/workspace/uploads/plan.md";
 
   it("shows the sent message until its stored copy arrives, preserving the streaming reply", () => {
-    const live = run([{ type: "sent", text, afterN: 7 }, { type: "turn_start" }, { type: "text", delta: "Reading." }]);
+    const live = run([{ type: "received", text, afterN: 7 }, { type: "turn_start" }, { type: "text", delta: "Reading." }]);
     expect(storedUserItems(live.items, [message(7, text)])).toEqual(new Set());
     const hidden = storedUserItems(live.items, [message(7, text), message(8, text)]);
     expect(hidden).toEqual(new Set([0]));
@@ -374,19 +374,25 @@ describe("stored user messages replacing live copies", () => {
 
   it("dedupes a send response that arrives after the turn's stored reload", () => {
     const live = run([{ type: "turn_start" }, { type: "text", delta: "Done." },
-      { type: "turn_end", aborted: false }, { type: "stored" }, { type: "sent", text, afterN: 7 }]);
+      { type: "turn_end", aborted: false }, { type: "stored" }, { type: "received", text, afterN: 7 }]);
     expect(storedUserItems(live.items, [message(8, text)])).toEqual(new Set([0]));
   });
 
   it("replaces the message a regenerate sent again once the stored copy arrives at or after the rewind point", () => {
-    // The stream's `rewound` dispatches the re-sent text with afterN just before the rewind point (stream.ts).
-    const live = run([{ type: "rewound", from: 8 }, { type: "sent", text, afterN: 7 }, { type: "turn_start" }, { type: "text", delta: "Again." }]);
+    // Its live copy counts from just before the rewind point.
+    const live = run([{ type: "rewound", from: 8, resend: text }, { type: "turn_start" }, { type: "text", delta: "Again." }]);
     expect(storedUserItems(live.items, [message(7, text)])).toEqual(new Set());
     expect(storedUserItems(live.items, [message(8, text)])).toEqual(new Set([0]));
   });
 
+  it("matches a card's answer to its stored copy, whose mark is told apart from its words", () => {
+    const live = run([{ type: "received", text: "[Answer to q:4]\n\nTulips", afterN: 7 }]);
+    expect(storedUserItems(live.items, [message(8, "Tulips")])).toEqual(new Set());
+    expect(storedUserItems(live.items, [{ ...message(8, "Tulips"), from: { kind: "user", userId: "u", name: "Ada" } }])).toEqual(new Set([0]));
+  });
+
   it("matches repeated sends once each in order, without hiding an unstored repeat", () => {
-    const live = run([{ type: "sent", text, afterN: 7 }, { type: "sent", text, afterN: 7 }]);
+    const live = run([{ type: "received", text, afterN: 7 }, { type: "received", text, afterN: 7 }]);
     expect(storedUserItems(live.items, [message(7, text), message(8, text)])).toEqual(new Set([0]));
     expect(storedUserItems(live.items, [message(8, text), message(10, text)])).toEqual(new Set([0, 1]));
     expect(storedUserItems(live.items, [{ ...message(8, text), from: { kind: "parent", threadId: "web/parent" } }])).toEqual(new Set());

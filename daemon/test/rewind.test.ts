@@ -33,6 +33,9 @@ async function setup() {
   return { rt, ...dm, ada, model, sub, thread, path, stream, say, messages, said };
 }
 
+/** The view shows every message there is. */
+const ALL = Number.MAX_SAFE_INTEGER;
+
 const turnEnd = (e: ThreadEvent) => e.type === "turn_end";
 
 describe("rewinding a thread", () => {
@@ -44,11 +47,14 @@ describe("rewinding a thread", () => {
     const reply = (await messages()).find((m) => m.role === "assistant")!;
 
     const from = stream.events.length;
-    const r = await ada.post<RewindResponse>(`${path}/messages/${reply.n}/rewind`, { action: "regenerate" });
+    const r = await ada.post<RewindResponse>(`${path}/messages/${reply.n}/rewind`, { seen: ALL, action: "regenerate" });
     expect(r.status).toBe(200);
     expect(r.body.removed).toBeGreaterThan(2);
     await stream.until(turnEnd, from);
-    expect(stream.events.slice(from).map((e) => e.event.type)).toContain("rewound");
+    // Every open view shows the question again, once.
+    const after = stream.events.slice(from).map((e) => e.event);
+    expect(after.find((e) => e.type === "rewound")).toMatchObject({ resend: "what should I plant?" });
+    expect(after.some((e) => e.type === "received")).toBe(false);
     expect(await said()).toEqual(["user: what should I plant?", "assistant: Daffodils."]);
     // The model saw the question once, without the old answers.
     const sent = JSON.stringify(model.requests.at(-1)!.messages);
@@ -68,21 +74,21 @@ describe("rewinding a thread", () => {
     await say("count");
     const reply = (await messages()).find((m) => m.role === "assistant")!;
 
-    const refused = await ada.post(`${path}/messages/${reply.n}/rewind`, { action: "regenerate", model: offering(cloud, "qwen3.8-27b") });
+    const refused = await ada.post(`${path}/messages/${reply.n}/rewind`, { seen: ALL, action: "regenerate", model: offering(cloud, "qwen3.8-27b") });
     expect(refused.status).toBe(400);
     expect(JSON.stringify(refused.body)).toMatch(/cloud model/);
     expect(await said()).toEqual(["user: count", "assistant: One."]);
 
     // The preview checks the model and changes nothing: cancelling it leaves the thread's model as it was.
     const before = (await ada.get<ThreadSettings>(`${path}/settings`)).body.models.chat.model;
-    expect((await ada.post(`${path}/messages/${reply.n}/rewind`, { action: "regenerate", model: offering(cloud, "qwen3.8-27b"), preview: true })).status).toBe(400);
-    expect((await ada.post(`${path}/messages/${reply.n}/rewind`, { action: "regenerate", model: offering(gpu, "other"), preview: true })).status).toBe(200);
+    expect((await ada.post(`${path}/messages/${reply.n}/rewind`, { seen: ALL, action: "regenerate", model: offering(cloud, "qwen3.8-27b"), preview: true })).status).toBe(400);
+    expect((await ada.post(`${path}/messages/${reply.n}/rewind`, { seen: ALL, action: "regenerate", model: offering(gpu, "other"), preview: true })).status).toBe(200);
     expect((await ada.get<ThreadSettings>(`${path}/settings`)).body.models.chat.model).toEqual(before);
     expect(before).not.toEqual(offering(gpu, "other"));
 
     model.reply({ text: "Two." });
     const from = stream.events.length;
-    expect((await ada.post(`${path}/messages/${reply.n}/rewind`, { action: "regenerate", model: offering(gpu, "other") })).status).toBe(200);
+    expect((await ada.post(`${path}/messages/${reply.n}/rewind`, { seen: ALL, action: "regenerate", model: offering(gpu, "other") })).status).toBe(200);
     await stream.until(turnEnd, from);
     expect(model.requests.at(-1)!.model).toBe("other");
     expect(await said()).toEqual(["user: count", "assistant: Two."]);
@@ -98,20 +104,36 @@ describe("rewinding a thread", () => {
     const two = (await messages()).find((m) => m.role === "user" && m.parts.some((p) => p.type === "text" && p.text === "two"))!;
 
     const from = stream.events.length;
-    expect((await ada.post(`${path}/messages/${two.n}/rewind`, { action: "edit", text: "two, edited" })).status).toBe(200);
+    expect((await ada.post(`${path}/messages/${two.n}/rewind`, { seen: ALL, action: "edit", text: "two, edited" })).status).toBe(200);
     await stream.until(turnEnd, from);
     expect(await said()).toEqual(["user: one", "assistant: A.", "user: two, edited", "assistant: B2."]);
 
     for (const left of [["user: one", "assistant: A."], []]) {
       const last = (await messages()).filter((m) => m.role === "user").at(-1)!;
-      expect((await ada.post(`${path}/messages/${last.n}/rewind`, { action: "delete" })).status).toBe(200);
+      expect((await ada.post(`${path}/messages/${last.n}/rewind`, { seen: ALL, action: "delete" })).status).toBe(200);
       expect(await said()).toEqual(left);
     }
     // The agent goes on from what's left.
     model.reply({ text: "Fresh." });
     await say("again");
     expect(await said()).toEqual(["user: again", "assistant: Fresh."]);
-    expect((await ada.post(`${path}/messages/1/rewind`, { action: "edit", text: " " })).status).toBe(400);
+    expect((await ada.post(`${path}/messages/1/rewind`, { seen: ALL, action: "edit", text: " " })).status).toBe(400);
+  });
+
+  it("removes nothing when the thread has messages the view hadn't shown", async () => {
+    const { ada, model, path, say, messages, said } = await setup();
+    model.reply({ text: "A." }, { text: "B." });
+    await say("one");
+    const [one, a] = await messages();
+    // A phone deletes "one" and sleeps before the request goes; the thread goes on elsewhere.
+    await say("two");
+    for (const preview of [true, false]) expect((await ada.post(`${path}/messages/${one!.n}/rewind`, { action: "delete", seen: a!.n, preview })).status).toBe(409);
+    expect((await ada.post(`${path}/messages/${a!.n}/rewind`, { action: "regenerate", seen: a!.n })).status).toBe(409);
+    expect((await ada.post(`${path}/messages/${one!.n}/rewind`, { action: "delete" })).status).toBe(400);
+    expect(await said()).toEqual(["user: one", "assistant: A.", "user: two", "assistant: B."]);
+    // Once it has shown them, the same delete goes through.
+    expect((await ada.post(`${path}/messages/${one!.n}/rewind`, { action: "delete", seen: (await messages()).at(-1)!.n })).status).toBe(200);
+    expect(await said()).toEqual([]);
   });
 
   it("drops the Files panel's notes made since the removed turns began, so the resent message doesn't hear of them", async () => {
@@ -122,7 +144,7 @@ describe("rewinding a thread", () => {
     d.services!.workspace.settings(rt.ada.id).noteFiles(thread.id, "removed", ["photos"]);
     const first = (await messages()).find((m) => m.role === "user")!;
     const from = stream.events.length;
-    expect((await ada.post(`${path}/messages/${first.n}/rewind`, { action: "edit", text: "unzip the photos, please" })).status).toBe(200);
+    expect((await ada.post(`${path}/messages/${first.n}/rewind`, { seen: ALL, action: "edit", text: "unzip the photos, please" })).status).toBe(200);
     await stream.until(turnEnd, from);
     expect(JSON.stringify(model.requests.at(-1)!.messages)).not.toContain("in the Files panel");
     expect(d.services!.workspace.settings(rt.ada.id).takeFileNotes(thread.id)).toMatchObject({ added: [], removed: [] });
@@ -149,7 +171,7 @@ describe("rewinding a thread", () => {
     view.close();
 
     const first = (await messages()).find((m) => m.role === "user")!;
-    const r = await ada.post<RewindResponse>(`${path}/messages/${first.n}/rewind`, { action: "delete" });
+    const r = await ada.post<RewindResponse>(`${path}/messages/${first.n}/rewind`, { seen: ALL, action: "delete" });
     release();
     expect(r.body).toMatchObject({ subagents: 1 });
     expect(await said()).toEqual([]);
@@ -171,7 +193,7 @@ describe("rewinding a thread", () => {
     let release!: () => void;
     model.respond(async () => { await new Promise<void>((r) => (release = r)); return { text: "slow" }; });
     await ada.post(`${path}/messages`, { text: "two" });
-    const r = await ada.post(`${path}/messages/1/rewind`, { action: "delete" });
+    const r = await ada.post(`${path}/messages/1/rewind`, { seen: ALL, action: "delete" });
     expect(r.status).toBe(409);
     release();
     expect((await messages()).length).toBeGreaterThan(0);
@@ -197,7 +219,7 @@ describe("pinning a message", () => {
 
     const branch = (await ada.post<{ id: string }>(`${path}/messages/${reply!.n}/branch`, {})).body;
     expect((await ada.get<Pins>(path.replace(/[^/]+$/, encodeURIComponent(branch.id)) + "/pins")).body.pins).toHaveLength(1);
-    expect((await ada.post<RewindResponse>(`${path}/messages/${code!.n}/rewind`, { action: "delete" })).body).toMatchObject({ pins: 1 });
+    expect((await ada.post<RewindResponse>(`${path}/messages/${code!.n}/rewind`, { seen: ALL, action: "delete" })).body).toMatchObject({ pins: 1 });
     expect((await ada.get<Pins>(`${path}/pins`)).body.pins).toEqual([]);
   });
 
@@ -222,11 +244,11 @@ describe("removing turns that did things", () => {
     await ada.put(`${path}/messages/${first.n}/pin`, {});
     const before = await said();
 
-    const plan = (await ada.post<RemovalPlan>(`${path}/messages/${first.n}/rewind`, { action: "delete", preview: true })).body;
+    const plan = (await ada.post<RemovalPlan>(`${path}/messages/${first.n}/rewind`, { seen: ALL, action: "delete", preview: true })).body;
     expect(plan).toMatchObject({ pins: 1, subagents: 0, commands: ["git switch -c tidy && echo done"] });
     expect(plan.messages).toBeGreaterThan(1);
     expect(await said()).toEqual(before);
-    expect((await ada.post<RewindResponse>(`${path}/messages/${first.n}/rewind`, { action: "delete", skip: ["nothing"] })).body).toMatchObject({ pins: 1, files: 0, branches: 0 });
+    expect((await ada.post<RewindResponse>(`${path}/messages/${first.n}/rewind`, { seen: ALL, action: "delete", skip: ["nothing"] })).body).toMatchObject({ pins: 1, files: 0, branches: 0 });
     expect(await said()).toEqual([]);
   });
 });
@@ -243,13 +265,13 @@ describe.skipIf(!homeRunnable)("removing turns that changed files", () => {
     writeFileSync(join(dir, "other.txt"), "someone else's");
 
     const second = (await messages()).filter((m) => m.role === "user")[1]!;
-    const plan = (await ada.post<RemovalPlan>(`${path}/messages/${second.n}/rewind`, { action: "delete", preview: true })).body;
+    const plan = (await ada.post<RemovalPlan>(`${path}/messages/${second.n}/rewind`, { seen: ALL, action: "delete", preview: true })).body;
     expect(plan.files.map(({ path: p, action, ticked }) => [p, action, ticked]).sort()).toEqual([
       ["/workspace/base.txt", "restore", true],
       ["/workspace/new.txt", "delete", true],
       ["/workspace/other.txt", "keep", false],
     ]);
-    expect((await ada.post<RewindResponse>(`${path}/messages/${second.n}/rewind`, { action: "delete" })).body).toMatchObject({ files: 2 });
+    expect((await ada.post<RewindResponse>(`${path}/messages/${second.n}/rewind`, { seen: ALL, action: "delete" })).body).toMatchObject({ files: 2 });
     expect(readFileSync(join(dir, "base.txt"), "utf8")).toBe("v1");
     expect(existsSync(join(dir, "new.txt"))).toBe(false);
     expect(readFileSync(join(dir, "other.txt"), "utf8")).toBe("someone else's");

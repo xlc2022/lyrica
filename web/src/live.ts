@@ -105,8 +105,6 @@ export type LiveAction =
    * user message it shows is replaced by its stored copy, as a send's is, if the stored messages reload mid-turn.
    */
   | (ThreadEvent & { afterN?: number })
-  /** The person sent a message that started a turn. */
-  | { type: "sent"; text: string; afterN?: number }
   /** The stored messages were reloaded, so the live copy can go. */
   | { type: "stored" }
   /** The person pressed Stop; lyricad drops the queue, and its text went back to the composer. */
@@ -126,9 +124,8 @@ export function liveReducer(s: Live, e: LiveAction): Live {
     case "reset":
       return { ...s, items: [], making: {}, ended: 0, reload: s.reload + 1 };
     case "rewound":
-      return { ...s, items: [], ended: 0, errors: [], reload: s.reload + 1, context: null };
-    case "sent":
-      return { ...s, items: [...s.items, { role: "user", text: e.text, ...(e.afterN !== undefined && { afterN: e.afterN }) }] };
+      // The message sent again is stored at or after the rewind point, so its stored copy replaces this one as a send's does.
+      return { ...s, items: e.resend === undefined ? [] : [{ role: "user", text: e.resend, afterN: e.from - 1 }], ended: 0, errors: [], reload: s.reload + 1, context: null };
     case "turn_start":
       return { ...s, busy: true, errors: [], offline: undefined };
     case "message_start":
@@ -184,7 +181,7 @@ export function liveReducer(s: Live, e: LiveAction): Live {
         items: [...s.items, ...taken.map((q) => ({ role: "user" as const, text: q.text, ...(e.afterN !== undefined && { afterN: e.afterN }) })), ...answered] };
     }
     case "received":
-      // From another thread or a look, where it reached the turn; drawn by its mark.
+      // The person's, starting a turn, or one from another thread or a look, where it reached the turn; drawn by its mark.
       return { ...s, items: [...s.items, { role: "user", text: e.text, ...(e.afterN !== undefined && { afterN: e.afterN }) }] };
     case "error": {
       // A reply's own error goes under that reply, so a retry that goes on writes below it instead of above it.
@@ -277,14 +274,20 @@ function stripType({ type: _, ...rest }: { type: "permission" } & PermissionRequ
   return rest;
 }
 
+/** The mark of an answer given on a question's card; only lyricad writes it. */
+export const ANSWER = /^\[Answer to q:\d+\]\n\n/;
+
 /** Live user copies already present in the stored page, matched once each in send order. */
 export function storedUserItems(items: LiveItem[], messages: Message[]): Set<number> {
   const hidden = new Set<number>();
   let matchedN = 0;
   items.forEach((item, i) => {
     if (item.role !== "user" || item.afterN === undefined) return;
-    const stored = messages.find((m) => m.n > Math.max(item.afterN!, matchedN) && m.role === "user" && !m.from
-      && m.parts.filter((p) => p.type === "text").map((p) => p.text).join("") === item.text);
+    // A card's answer is stored with its mark told apart from its words (`from`).
+    const answer = ANSWER.exec(item.text)?.[0];
+    const text = item.text.slice(answer?.length ?? 0);
+    const stored = messages.find((m) => m.n > Math.max(item.afterN!, matchedN) && m.role === "user" && (answer ? m.from?.kind === "user" : !m.from)
+      && m.parts.filter((p) => p.type === "text").map((p) => p.text).join("") === text);
     if (stored) { hidden.add(i); matchedN = stored.n; }
   });
   return hidden;

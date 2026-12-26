@@ -688,6 +688,8 @@ export class HostedThread {
       throw new Error(message);
     }
     if (waited.length) this.emit({ type: "queue", queued: [...this.queued] });
+    // Every open view shows the message that starts the turn; `rewound` has already shown one sent again.
+    if (input && !alone && input.text !== OPENING) this.emit({ type: "received", text: input.text });
     // Text given here is the person's (held or unmarked); a turn started from steering isn't.
     void this.run(first.text, { person: !steer });
     return { queued: false };
@@ -1364,7 +1366,7 @@ export class HostedThread {
       if (!resend) this.emit({ type: "turn_end", aborted: stopped });
       this.end();
     }
-    this.emit({ type: "rewound", from, ...(resend ? { resend: true as const } : {}) });
+    this.emit({ type: "rewound", from, ...(resend ? { resend: then! } : {}) });
     if (then === undefined) return this.sendWaiting(stopped);
     try {
       // Messages sent meanwhile go after what replaces the removed turns.
