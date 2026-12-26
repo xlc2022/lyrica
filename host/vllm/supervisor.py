@@ -431,8 +431,8 @@ MUSE_SAMPLING = {"temperature": 1.0, "top_p": 0.95, "top_k": 64}
 
 
 def strata_config(spec, tokenizer):
-    """The config strata-v100's muse/run.py writes, with the settings its long runs on a CMP 100-210 used. --kv is
-    always given (its own choice drops to q4_1 from 128K); --kv-spill-dir never is, as it writes the conversation to
+    """The config strata-v100's muse/run.py writes, with the settings its long runs on a CMP 100-210 used. They
+    are this V100 build's: a build for other cards needs its own. --kv is always given (its own choice drops to q4_1 from 128K); --kv-spill-dir never is, as it writes the conversation to
     disk. There is no log: the engine's lines are dropped."""
     args = ["--model", spec["model"]]
     if spec.get("draft"):
@@ -440,8 +440,8 @@ def strata_config(spec, tokenizer):
     args += ["--parallel", "1", "--host-selector", "0", "--prefill-chunk", "2048",
              "--ctx", str(spec["maxModelLen"]), "--kv", spec["kvType"]]
     if spec.get("mmproj"):
-        # The projector reads pictures on the processor, so the context keeps the whole GPU.
-        args += ["--mmproj", spec["mmproj"], "--vision-mode", "cpu"]
+        # On a card with room for it the GPU reads pictures; on a 16 GB one the processor does.
+        args += ["--mmproj", spec["mmproj"], "--vision-mode", spec.get("visionDevice", "cpu")]
     return {
         "exe": f"{STRATA}/strata-glimmer", "args": args, "cwd": f"{STRATA}/terminal", "tokenizer": tokenizer,
         "model_name": spec["name"], "gpu": spec["gpus"], "cuda": 12, "arch": "muse-glimmer", "answer_room": False,

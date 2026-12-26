@@ -6,7 +6,7 @@ import type { Logger } from "../src/log.ts";
 import { enginesFromEnv, serversOf, type EngineId } from "../src/engines.ts";
 import { HostError } from "../src/http.ts";
 import { Scheduler, type Priority, type QueuePhase } from "../src/scheduler.ts";
-import { sizes } from "../src/placement.ts";
+import { sizes, usesMtp, usesVision } from "../src/placement.ts";
 import { StateFile } from "../src/state.ts";
 import { FakeBackend, FakeGpus, GIB, textModel } from "./fakes.ts";
 import { until } from "../../core/test/tools.ts";
@@ -361,6 +361,22 @@ describe("the GPU queue", () => {
     await scheduler.run(m, "chat", async () => {});
     expect(llamacpp.calls).toEqual(["load other@1", "unload other"]);
     expect(strata.calls).toEqual(["load iq3@1"]);
+  });
+
+  it("turns Strata's Vision on by itself on a 32 GB card, not on a 16 GB one", async () => {
+    for (const [gb, on] of [[16, false], [32, true]] as const) {
+      const gpus = new FakeGpus([gb], 0);
+      const scheduler = new Scheduler({ monitor: gpus, backends: { llamacpp: new FakeBackend(gpus), vllm: new FakeBackend(gpus), strata: new FakeBackend(gpus) },
+        state: new StateFile(mkdtempSync(join(tmpdir(), "lyrica-"))), log: () => {}, computeCap: () => 7.0, strataRoom: gb * GIB, quietMs: 20 });
+      await scheduler.start([]);
+      const m = scheduler.withEngine(textModel("iq3", 9, { architecture: "muse-glimmer", contextLength: 1_048_576, kvPerToken: 6656, mmproj: "mmproj.gguf", mmprojSize: GIB, mtp: "dflash.gguf", mtpSize: GIB }));
+      expect(scheduler.visionByDefault(m)).toBe(on);
+      const served = scheduler.served(m);
+      expect([usesVision(m, served), usesMtp(m, served), served.visionDevice]).toEqual([on, true, on ? "gpu" : undefined]);
+      // Turned on where it doesn't fit, the processor reads them; turned off, nothing does.
+      scheduler.saveSettings(m, { placement: { mode: "auto" }, vision: !on });
+      expect([usesVision(m, scheduler.served(m)), scheduler.served(m).visionDevice]).toEqual([!on, undefined]);
+    }
   });
 
   it("sizes Nano's slots and cache with the drafting mode of the selected GPUs", async () => {

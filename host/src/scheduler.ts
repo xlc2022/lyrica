@@ -14,7 +14,7 @@ import { isCmp, type Gpu, type GpuMonitor } from "./gpus.ts";
 import { MAYA_ARCHITECTURES, MAYA_OWN_ARCHITECTURES, STRATA_ARCHITECTURE, type Engine, type TextModel } from "./library.ts";
 import type { Logger } from "./log.ts";
 import {
-  autoContext, concurrentOf, contextOf, mayaKvPerToken, CPU_OPTION, maxContextOf, defaultGpu, neverFits, options, OVERHEAD, overheadOn, placementKey, ramMost, servedContext, serverOf, sizes, SERVER_NAMES, SERVERS, usesMtp, usesVision,
+  autoContext, concurrentOf, contextOf, mayaKvPerToken, CPU_OPTION, maxContextOf, defaultGpu, neverFits, options, OVERHEAD, overheadOn, placementKey, ramMost, readsOnGpu, servedContext, serverOf, sizes, SERVER_NAMES, SERVERS, usesMtp, usesVision,
   type GpuSettings, type ModelSettings, type Option, type Overhead, type Server,
 } from "./placement.ts";
 import type { StateFile } from "./state.ts";
@@ -370,11 +370,17 @@ export class Scheduler {
       const card = placement?.gpus.length === 1 ? this.gpus.find((g) => g.index === placement.gpus[0]) : undefined;
       if (card && card.total > 0 && card.total < 60 * GIB) s = { ...s, mtp: false };
     }
+    if (s.vision !== false && this.visionByDefault(model)) s = { ...s, vision: true, visionDevice: "gpu" };
     if (s.contextLength !== undefined || model.kind !== "chat" || this.onCpu(model)) return s;
     const contextLength = autoContext(model, s, this.othersView(model), (i) => this.gpuSettings(i), this.ramFor(model), this.overheads.get(model.id));
     // Maya allocates a full cache per slot. Use the parallelism we sized for even above the 500K threshold.
     if (model.engine === "maya") return { ...s, contextLength, parallel: concurrentOf(model, s)! };
     return { ...s, contextLength };
+  }
+
+  /** Whether Strata's Vision is on unless turned off: where its GPU has room to read the pictures. */
+  visionByDefault(model: TextModel): boolean {
+    return readsOnGpu(model, this.settings(model), this.othersView(model), (i) => this.gpuSettings(i));
   }
 
   /** The model with the projector and LoRAs it is served with: those it loaded with, while it is loaded. */

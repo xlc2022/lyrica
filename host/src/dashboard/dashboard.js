@@ -789,7 +789,9 @@ async function editModel(m) {
   projector.onchange = () => set("mmproj", projector.value || undefined);
   const projectorRow = (llama || strata) && info.projectors?.length ? srow("Projector", projector, { title: TIPS.projector }) : null;
   const vision = h("input", { type: "checkbox" });
-  vision.onchange = () => set("vision", vision.checked === !strata ? undefined : vision.checked);
+  // On unless turned off, but for Strata where only the processor could read the pictures.
+  const visionDefault = !strata || info.visionDefault === true;
+  vision.onchange = () => set("vision", vision.checked === visionDefault ? undefined : vision.checked);
   const mtp = h("input", { type: "checkbox" });
   mtp.onchange = () => set("mtp", mtp.checked ? undefined : false);
   const block = info.extras?.draftTokens;
@@ -836,7 +838,7 @@ async function editModel(m) {
     flash.checked = (d.flashAttention ?? "on") === "on";
     flash.disabled = kv.value === "q8_0" || kv.value === "q4_0";
     projector.value = typeof d.mmproj === "string" ? d.mmproj : "";
-    vision.checked = d.vision ?? !strata;
+    vision.checked = d.vision ?? visionDefault;
     mtp.checked = d.mtp !== false;
     draftRow.hidden = d.mtp === false;
     reset.hidden = !MEMORY_KEYS.some((k) => d[k] !== undefined);

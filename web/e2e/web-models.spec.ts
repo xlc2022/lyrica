@@ -3405,7 +3405,7 @@ test("a Strata copy shows only the settings Strata takes, here and on the host",
     if (process.env.SCREENSHOTS) await page.screenshot({ path: `${process.env.SCREENSHOTS}/strata-${name}-${page.viewportSize()!.width}.png`, scale: "css" });
   };
   const serving = { model: id, engine: "strata", gpus: [0, 2], settings: { placement: { mode: "auto" } }, contextLength: 204800, maxContextLength: 1048576,
-    trainedContextLength: 1048576, ramBytes: 0, kvBytes: 2889875456, recommended: null, extras: { vision: true, mtp: "dflash", draftTokens: 15 } };
+    trainedContextLength: 1048576, ramBytes: 0, kvBytes: 2889875456, recommended: null, visionDefault: false, extras: { vision: true, mtp: "dflash", draftTokens: 15 } };
   const gpus = ["CMP 100-210", "RTX 3090", "CMP 100-210"].map((name, index) => ({ index, name, vendor: "nvidia", role: "shared", vram: { total: 16 * 2 ** 30, used: 0 }, settings: { servers: [] }, models: [], queue: { chat: 0, image: 0, background: 0 } }));
   await fakeHost(page, [], [{ id: "off-strata", modelId: id, status: "listed" }], gpus);
   await page.route(/\/api\/u\/[^/]+\/library\/text(\?.*)?$/, async (route) => {
@@ -3463,6 +3463,19 @@ test("a Strata copy shows only the settings Strata takes, here and on the host",
   const hostSave = page.waitForRequest((r) => r.method() === "PUT");
   await host.getByRole("button", { name: "Save", exact: true }).click();
   expect((await hostSave).postDataJSON().settings).toEqual(saved);
+
+  // On a card with room to read pictures Vision starts on, and unticking it is saved.
+  serving.visionDefault = true;
+  await page.goto(`/#/u/${userId}/models/text`);
+  await row.locator(".lrow-main").click();
+  await row.getByRole("button", { name: /^Settings for/ }).click();
+  await drawer.getByRole("button", { name: "Serving" }).click();
+  const vision = drawer.getByRole("checkbox", { name: /^Vision/ });
+  await expect(vision).toBeChecked();
+  await vision.uncheck();
+  const off = page.waitForRequest((r) => r.method() === "PUT" && r.url().endsWith("/serving"));
+  await drawer.getByRole("button", { name: "Save", exact: true }).click();
+  expect((await off).postDataJSON().settings).toEqual({ placement: { mode: "auto" }, vision: false });
 });
 
 

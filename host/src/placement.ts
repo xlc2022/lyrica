@@ -50,6 +50,8 @@ export interface ModelSettings {
   dspark?: "auto" | "on" | "off";
   /** False leaves the vision projector or tower out. On when the model has one. */
   vision?: boolean;
+  /** Strata reads pictures on the model's GPU, not the processor. The host's own (Scheduler.served), never saved. */
+  visionDevice?: "gpu";
   /** llama.cpp: a projector picked by hand, relative to the models folder, instead of the one its name matches. */
   mmproj?: string;
   /** False turns off drafting, with MTP (llama.cpp) or a DFlash draft (vLLM too). On when the model has a draft or its own MTP layers. */
@@ -68,7 +70,7 @@ export const MTP_TOKENS = 6;
 /** Whether a model runs with its projector and with its draft (MTP or DFlash), under its settings. */
 export const hasVision = (model: TextModel) => model.engine === "maya" ? !!model.mayaParts?.vision : !!model.mmproj;
 export const hasMayaMtp = (model: TextModel) => model.engine === "maya" && model.architecture !== "deepseek41" && !!model.builtInMtp;
-/** On unless turned off. Strata reads pictures on the processor, minutes for each, so there it is off unless turned on. */
+/** On unless turned off. Strata's is on by itself only where the GPU has room to read the pictures (`readsOnGpu`): the processor takes minutes for each. */
 export const usesVision = (model: TextModel, s: ModelSettings) => hasVision(model) && (s.vision ?? model.engine !== "strata");
 export const usesMtp = (model: TextModel, s: ModelSettings) => (!!model.mtp || !!model.builtInMtp) && s.mtp !== false;
 
@@ -102,8 +104,11 @@ const MAYA_KEYS: readonly string[] = ["parallel", "vision", "mtp"];
 /** The most requests Maya serves at once: its --parallel takes 1 to 8. */
 export const MAYA_PARALLEL = 8;
 /**
- * Strata's automatic context on a 16 GB card, by its cache: 200K at f16 and 256K at q4_1, the longest run on a
- * CMP 100-210. 256K at f16 ran out of memory there.
+ * Strata's numbers here are those of its V100 build on compute capability 7.0, the only one the host has. A build for
+ * other cards measures its own.
+ *
+ * Its automatic context, by its cache: 200K at f16 and 256K at q4_1, the longest run on a 16 GB CMP 100-210. 256K at
+ * f16 ran out of memory there, so f16 gets it only on a card with room.
  */
 const STRATA_CONTEXT = 204_800;
 const STRATA_LONGEST = 262_144;
@@ -114,6 +119,8 @@ const STRATA_RING = 4096;
  * 100-210 at 200K, f16, less the 13.5 GiB of both.
  */
 const STRATA_FIXED = 2 * GIB;
+/** What reading pictures on the GPU takes there: "about 5 GB" (strata-v100's muse/README.md). Its projector alone expands to 3.6 GiB. */
+const STRATA_VISION = 5 * GIB;
 /** The llama.cpp settings Strata takes too. */
 const STRATA_KEYS: readonly string[] = ["kvCacheType", "vision", "mmproj", "mtp"];
 /** Dictation's default: about 20 minutes of Voxtral's audio (12.5 tokens a second), so it fits a 16 GB card. */
@@ -233,7 +240,6 @@ export function autoContext(model: TextModel, s: ModelSettings, gpus: Gpu[], set
   const fallback = Math.min(defaultContext(model), max ?? Infinity);
   if (max === null || model.kind !== "chat") return fallback;
   if (model.engine === "maya") return max > MAYA_CONTEXT ? mayaContext(model, s, gpus, settings, max, allowance) : fallback;
-  const cap = model.engine === "strata" ? Math.min(max, (s.kvCacheType ?? "f16") === "f16" ? STRATA_CONTEXT : STRATA_LONGEST) : max;
   // `ram`: what the model may move to system RAM to fit; `held`: what it may keep there at all, which an
   // embedding table in RAM takes from even when nothing else moves.
   const largest = (ram: number, most: number, held = ram) => {
@@ -251,6 +257,11 @@ export function autoContext(model: TextModel, s: ModelSettings, gpus: Gpu[], set
     }
     return lo * 1024;
   };
+  let cap = max;
+  if (model.engine === "strata") {
+    cap = Math.min(max, STRATA_LONGEST);
+    if ((s.kvCacheType ?? "f16") === "f16" && largest(0, cap, allowance) !== cap) cap = Math.min(max, STRATA_CONTEXT);
+  }
   const onGpus = largest(0, cap, allowance);
   const withRam = onGpus !== max && allowance > 0 && spills(model, s) ? largest(ramCap(s, allowance), max) : null;
   return Math.max(onGpus ?? 0, withRam ?? 0) || fallback;
@@ -267,6 +278,13 @@ export const WINDOW_BATCH = 512;
 const CHAT_WINDOW_BATCH = 2048;
 export const batchOf = (model: TextModel, s: ModelSettings): number | null =>
   s.batchSize ?? (model.kvWindows || (model.draftWindow && usesMtp(model, s)) ? (model.kind === "chat" ? CHAT_WINDOW_BATCH : WINDOW_BATCH) : null);
+
+/** Whether Strata's GPU has room to read pictures beside the model, its drafter and the set context (200K when automatic). */
+export const readsOnGpu = (model: TextModel, s: ModelSettings, gpus: Gpu[], settings: (i: number) => GpuSettings): boolean => {
+  if (model.engine !== "strata" || !hasVision(model)) return false;
+  const at: ModelSettings = { ...s, vision: true, visionDevice: "gpu", contextLength: s.contextLength ?? STRATA_CONTEXT };
+  return options(model, at, gpus, settings).some((o) => !neverFits(model, at, o, gpus, settings));
+};
 
 /** The selected context or the engine's default, capped at the model's maximum. */
 export function contextOf(model: TextModel, s: ModelSettings): number {
@@ -309,9 +327,9 @@ export function sizes(model: TextModel, s: ModelSettings): { weights: number; kv
   const bytes = KV_BYTES[s.kvCacheType ?? "f16"];
   const perToken = model.kvPerToken !== null ? model.kvPerToken * bytes : (2 * GIB) / DEFAULT_CONTEXT;
   if (model.engine === "strata") {
-    // All on one GPU but the input embeddings and the projector, which stay in system RAM. The windows are never quantized.
+    // All on one GPU but the input embeddings, and the projector where the processor reads pictures. The windows are never quantized.
     const rings = (model.kvWindows ?? []).reduce((sum, w) => sum + w.elements * KV_BYTES.f16 * Math.min(STRATA_RING, context), 0);
-    return { weights: model.size - (model.inputBytes ?? 0) + (usesMtp(model, s) ? model.mtpSize ?? 0 : 0) + STRATA_FIXED, kv: Math.round(rings + perToken * context) };
+    return { weights: model.size - (model.inputBytes ?? 0) + (usesMtp(model, s) ? model.mtpSize ?? 0 : 0) + STRATA_FIXED + (s.visionDevice === "gpu" && usesVision(model, s) ? STRATA_VISION : 0), kv: Math.round(rings + perToken * context) };
   }
   const extras = (usesVision(model, s) ? model.mmprojSize ?? 0 : 0) + (usesMtp(model, s) ? model.mtpSize ?? 0 : 0) + (model.loraBytes ?? 0);
   // llama.cpp keeps a per-layer embedding table off the GPUs unless told otherwise (layerTable "gpu", counted by option()).

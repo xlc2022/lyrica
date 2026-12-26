@@ -26,6 +26,9 @@ planted bugs were fixed.
 - **What runs:** `host/vllm/supervisor.py` (`ENGINE=strata`) exports the
   tokenizer to memory, writes the run config and starts Strata's
   OpenAI-compatible server.
+- **These settings are the V100 build's.** They come from runs on compute
+  capability 7.0, the only cards the host gives Strata. A Strata build for
+  other cards needs its own settings, limits and measurements.
 - **Settings, from the test runs:** `--kv` always given, `GLIMMER_KV_RESIDENT=13`
   (the whole cache on the GPU), `GLIMMER_LOOP_BREAK=0` (its loop breaker
   rewrites answers), and `GLIMMER_MARGIN` unset (exact drafting: the text is
@@ -41,7 +44,8 @@ planted bugs were fixed.
   holds whole with its drafter. Larger quants keep llama.cpp. The settings
   drawer names the server.
 - **Context:** 200K with an F16 cache, or 256K with Q4_1. 256K with F16 ran
-  out of memory. The host refuses it when it is saved.
+  out of memory on 16 GB, where the host refuses it. A larger card gets 256K
+  with F16 by itself when that fits.
 
 | Context | Cache | Engine's memory |
 | --- | --- | --- |
@@ -97,12 +101,20 @@ These still read the whole conversation again:
 
 ## Pictures
 
-**Vision** starts off (the operator's choice, 2026-12-26), because one picture
-holds up every chat on the model for minutes. The starters still bring the
-projector, and the switch turns it on.
+**Vision** starts on where the GPU has room to read the pictures, and off
+where only the processor could (the operator's choices, 2026-12-26). The
+drafter is on by itself on both. The switch overrides it.
 
-Meta's INT4 projector runs on the processor (`--vision-mode cpu`), so the
-context stays at 200K or 256K. It reads correctly and slowly. Timed on the
+- **Room for them**, as on a 32 GB V100: `--vision-mode gpu`. The host counts
+  5 GiB for it, which is strata-v100's figure, beside the model, the drafter
+  and 200K of context (or the context that is set). Strata's own planner reads
+  pictures on the GPU from 23.5 GiB. strata-v100 timed 24 to 42 seconds for a
+  new picture, on a second card. No 32 GB card has run this host's image.
+- **No room**, as on 16 GB: one picture would hold up every chat on the model
+  for minutes, so it starts off. The starters still bring the projector.
+
+On 16 GB, Meta's INT4 projector runs on the processor (`--vision-mode cpu`), so
+the context stays at 200K or 256K. It reads correctly and slowly. Timed on the
 test host's four-core i5-4590, with the build made by hand:
 
 | Picture | Before the first word | The same picture again |
@@ -143,4 +155,4 @@ never turned on.
 - The abliterated starter hasn't been run.
 - Not tested on this build: an agent session (at xhigh, on no build), **Stop**
   in an ordinary turn or while a picture is read, a different message after a
-  **Stop**, and wide screenshots.
+  **Stop**, wide screenshots, and any card with more than 16 GB.

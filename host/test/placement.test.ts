@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { autoContext, concurrentOf, contextOf, defaultGpu, neverFits, options, validate, type GpuSettings, usesVision } from "../src/placement.ts";
+import { autoContext, concurrentOf, contextOf, defaultGpu, neverFits, options, readsOnGpu, validate, type GpuSettings, usesVision } from "../src/placement.ts";
 import type { Gpu } from "../src/gpus.ts";
 import { GIB, textModel } from "./fakes.ts";
 
@@ -42,6 +42,14 @@ describe("Muse Glimmer on Strata", () => {
     // Pictures are read on the processor: the projector takes nothing from the context.
     expect(autoContext(muse, { ...auto, vision: true }, card, all)).toBe(204_800);
     expect([usesVision(muse, auto), usesVision(muse, { ...auto, vision: true })]).toEqual([false, true]);
+  });
+
+  it("reads pictures on the GPU of a card with room, beside the drafter and 256K at f16", () => {
+    const big = [{ ...gpu(0, 32, "Tesla V100-SXM2-32GB"), used: 0 }];
+    expect([readsOnGpu(muse, auto, card, all), readsOnGpu(muse, auto, big, all), readsOnGpu({ ...muse, mmproj: null }, auto, big, all)]).toEqual([false, true, false]);
+    // Pinned to the small card of a host with both, the processor would read them.
+    expect(readsOnGpu(muse, { placement: { mode: "gpus", gpus: [0] } }, [...card, { ...big[0]!, index: 1 }], all)).toBe(false);
+    expect(autoContext(muse, { ...auto, vision: true, visionDevice: "gpu" }, big, all)).toBe(262_144);
   });
 
   it("answers one request at a time on one GPU, which it fills", () => {

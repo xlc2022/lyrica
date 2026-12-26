@@ -411,12 +411,12 @@ describe.skipIf(!python)("Strata", () => {
       await until(() => !!failure());
       expect(failure()).toBe(`StrataError: its tokenizer couldn't be read: strata-glimmer: cannot open ${model}`);
       writeFileSync(model, "x");
-      serve(1, { draft: { model: "/models/dflash.gguf", tokens: 15 }, mmproj: "/models/mmproj.gguf" });
+      serve(1, { draft: { model: "/models/dflash.gguf", tokens: 15 }, mmproj: "/models/mmproj.gguf", visionDevice: "gpu" });
       await until(() => existsSync(runs) && readFileSync(runs, "utf8").endsWith("}"));
       const { args, cfg } = JSON.parse(readFileSync(runs, "utf8"));
       expect(args).toEqual(["--engine", "strata", "--config", expect.stringMatching(/run\.json$/), "--host", "0.0.0.0", "--port", "8000", "--no-api-key", "--offline"]);
       expect(cfg.args).toEqual(["--model", model, "--draft", "/models/dflash.gguf", "--parallel", "1", "--host-selector", "0", "--prefill-chunk", "2048",
-        "--ctx", "204800", "--kv", "fp16", "--mmproj", "/models/mmproj.gguf", "--vision-mode", "cpu"]);
+        "--ctx", "204800", "--kv", "fp16", "--mmproj", "/models/mmproj.gguf", "--vision-mode", "gpu"]);
       // GLIMMER_MARGIN unset is exact drafting; a log would hold what the engine prints.
       expect(cfg).toMatchObject({ model_name: "muse", gpu: [1], engine_silence_s: 14400, allowed_hosts: ["strata"], env: { GLIMMER_LOOP_BREAK: "0", GLIMMER_KV_RESIDENT: "13" }, sampling: { temperature: 1, top_p: 0.95, top_k: 64 } });
       expect(cfg.env).not.toHaveProperty("GLIMMER_MARGIN");

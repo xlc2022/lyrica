@@ -602,14 +602,15 @@ tool choice. Unknown families receive no tool flags and report `tools: false`;
 embeddings and dictation receive neither parser.
 
 - `GET /host/v1/models/settings?model=<id>` answers
-  `{ "model": "<id>", "engine"?: "maya" | "strata", "gpus"?: [1],
+  `{ "model": "<id>", "engine"?: "maya" | "strata", "gpus"?: [1], "visionDefault"?: false,
   "settings": { ... }, "contextLength": 32768,
   "maxContextLength": 262144, "trainedContextLength": 262144,
   "kvBytes": 4294967296, "ramBytes": 0, "layerTableBytes": 24696061952,
   "recommended": { ... } | null,
   "stretchUntested": false, "extras": { "vision": true, "mtp": "file" } }`:
-  `engine` as in the models list, `gpus` for a Strata model only (the GPUs it
-  can use, one at a time), then the context served, its maximum (the trained
+  `engine` as in the models list, `gpus` and `visionDefault` for a Strata model
+  only (the GPUs it can use, one at a time, and whether `vision` is on when it
+  is not set), then the context served, its maximum (the trained
   length times the stretch), the trained length (null when the host couldn't
   read it), the KV cache at the served context by the host's estimate, what
   it would keep in system RAM where it loads first (0 when it fits its
@@ -652,8 +653,9 @@ embeddings and dictation receive neither parser.
 
   On `engine: "strata"` the host accepts a placement on one GPU, context
   length, `kvCacheType` (`f16`, `q8_0` or `q4_1`, which is Strata's alone),
-  `vision` (off unless `true`), `mmproj` and `mtp`. It serves one request at a time. An automatic
-  context is at most 204800 tokens with `f16` and 262144 with the others. The
+  `vision` (when it is not set: on if the GPU has room to read pictures, else
+  off), `mmproj` and `mtp`. It serves one request at a time. An automatic
+  context is at most 262144 tokens, or 204800 with `f16` on a card without room for more. The
   check of `/v1/models` is the same as Maya's.
 
   These additional serving settings apply at load time

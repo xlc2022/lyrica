@@ -520,7 +520,7 @@ export class Runtime {
       model: m.id,
       // Maya serves it in llama.cpp's place (the engine `maya`).
       ...(m.engine ? { engine: m.engine } : {}),
-      ...(m.engine === "strata" ? { gpus: this.scheduler.gpusOf(m).map((g) => g.index) } : {}),
+      ...(m.engine === "strata" ? { gpus: this.scheduler.gpusOf(m).map((g) => g.index), visionDefault: this.scheduler.visionByDefault(m) } : {}),
       settings,
       contextLength: contextOf(m, served),
       maxContextLength: maxContextOf(m, settings),

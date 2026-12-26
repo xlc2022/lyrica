@@ -120,14 +120,16 @@ that card when you use this one.
 4. Load the model. The first load can take 2 minutes on a CMP 100-210.
 5. Check that the server is **Strata** in **Settings → Serving**.
 
-The context is 200K tokens. For 256K, set **KV cache** to **Q4_1**, leave
+On a card with 16 GB, the context is 200K tokens. For 256K, set **KV cache** to **Q4_1**, leave
 **Context length** blank and reload the model.
 
 The model answers one request at a time. When a different chat uses it, the
 next message in the first chat takes longer, because the model reads that
 chat again. A chat with a picture takes longer on each message.
 
-**Vision** is off for this model. Your vision model reads the pictures
+On a card with 32 GB, **Vision** is on and the context is 256K tokens.
+
+On a card with 16 GB, **Vision** is off. Your vision model reads the pictures
 instead. To let this model read them, set **Vision** to on in **Settings →
 Serving** and reload the model. The processor reads them, which is slow. On a
 four-core processor, a small picture (512 pixels) takes 5 minutes and a photo

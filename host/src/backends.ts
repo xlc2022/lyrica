@@ -523,7 +523,7 @@ export class Vllm implements Backend {
         ...(m.engine !== "maya" && m.builtInMtp ? { mtpLayers: usesMtp(m, s) } : {}),
         ...(m.engine === "strata" ? {
           kvType: s.kvCacheType && s.kvCacheType !== "f16" ? s.kvCacheType : "fp16",
-          ...(m.mmproj && usesVision(m, s) ? { mmproj: modelAt(this.o.models, m.mmproj) } : {}),
+          ...(m.mmproj && usesVision(m, s) ? { mmproj: modelAt(this.o.models, m.mmproj), visionDevice: s.visionDevice ?? "cpu" } : {}),
         } : {}),
         toolCallParser: m.kind === "chat" ? m.toolCallParser ?? null : null,
         reasoningParser: m.kind === "chat" ? m.reasoningParser ?? null : null,

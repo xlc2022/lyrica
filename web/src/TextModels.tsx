@@ -645,6 +645,8 @@ function CopyDrawer({ ctx, entry, copy, onClose, onStarted, onSaved }: { ctx: MC
   const maya = sv?.engine === "maya";
   // Strata runs one conversation on one GPU, so it takes fewer of llama.cpp's settings.
   const strata = sv?.engine === "strata";
+  // On unless turned off, but for Strata where only the processor could read the pictures.
+  const visionDefault = !strata || sv?.visionDefault === true;
   const llama = /\.gguf$/i.test(copy.rawName) && !maya && !strata;
   const server = maya ? "Maya" : strata ? "Strata" : llama ? "llama.cpp" : "vLLM";
   const set = (k: string, v: unknown) => { setAbove(false); setDraft((d) => { const n = { ...d }; if (v === undefined) delete n[k]; else n[k] = v; return n; }); };
@@ -893,7 +895,7 @@ function CopyDrawer({ ctx, entry, copy, onClose, onStarted, onSaved }: { ctx: MC
         {llama && sv.adapters && <LorasRow sv={sv} value={Array.isArray(draft.loras) ? draft.loras as Lora[] : []} onChange={(v) => set("loras", v.length ? v : undefined)} />}
         {sv.extras?.vision && (
           <label className="check" title={VISION_TIP}>
-            <input type="checkbox" checked={(draft.vision as boolean | undefined) ?? !strata} onChange={(e) => set("vision", e.target.checked === !strata ? undefined : e.target.checked)} /> Vision<span className="sr-only">. {VISION_TIP}</span>
+            <input type="checkbox" checked={(draft.vision as boolean | undefined) ?? visionDefault} onChange={(e) => set("vision", e.target.checked === visionDefault ? undefined : e.target.checked)} /> Vision<span className="sr-only">. {VISION_TIP}</span>
           </label>
         )}
       </>}

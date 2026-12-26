@@ -595,6 +595,8 @@ export interface ServingSettings {
   engine?: "maya" | "strata";
   /** The GPUs Strata can use here: it runs a model on one of them. Absent for other servers. */
   gpus?: number[];
+  /** Strata's Vision when nobody has set it: on where its GPU has room to read the pictures. Absent for other servers. */
+  visionDefault?: boolean;
   settings: Record<string, unknown>;
   contextLength: number;
   maxContextLength: number | null;

@@ -483,8 +483,8 @@ vision projector.
 
 ### Strata
 
-The engine `strata` runs Muse Glimmer 1.5 30B on one 16 GB card of compute
-capability 7.0. The reasons, sources and open tests are in
+The engine `strata` runs Muse Glimmer 1.5 30B on one card of compute
+capability 7.0, with 16 GB or more. Its settings are for this V100 build only. The reasons, sources and open tests are in
 [its brief](../docs/briefs/strata-engine.md).
 
 - **Which models.** A Muse Glimmer GGUF (`muse-glimmer`) that the largest
@@ -496,8 +496,13 @@ capability 7.0. The reasons, sources and open tests are in
 - **It runs** through `vllm/supervisor.py` (`ENGINE=strata`), as Maya does:
   the models network, no logs, no core dumps, a read-only root.
 - **Context length.** Left blank: up to 200K with **KV cache** F16, or 256K
-  with Q4_1. Q8_0 is slow on these cards. The host refuses a context that
+  with Q4_1. A card with room, such as a 32 GB V100, gets 256K with F16 too.
+  Q8_0 is slow on these cards. The host refuses a context that
   the card cannot hold.
+- **Vision** starts on when the card has room to read pictures (5 GiB beside
+  the model, its drafter and its context). On a 16 GB card only the processor
+  can read them, which takes minutes, so Vision starts off there. The drafter
+  is on by itself on every card.
 - **With other GPUs.** While Strata is installed, it takes these files even when
   you exclude the V100-class card. The load is then refused. To run them with
   llama.cpp on a different card, uninstall Strata.
