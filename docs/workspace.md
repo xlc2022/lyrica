@@ -1801,6 +1801,24 @@ off, because otherwise a `curl` could send private content out.
 `lyrica admin net show|set|hosts …` (`set … uploads|mullvad|pagereader on|off` too) edits a user's defaults; per-thread
 overrides go through `WorkspaceSettings.setThread` (the Web thread's UI).
 
+**Commands already running.** A command's network is fixed when it starts.
+When a change to a thread's switches or the defaults takes something from a
+sandbox command that is running, in the background or in a turn, in that
+thread, one under it or one that follows the defaults, lyricad changes nothing
+and names the commands (`changeNetwork`, `Workspace.runningBeyond`); the web
+asks (docs/ux.md, "Commands running when a network switch goes off"), and the
+change comes again with `running`:
+- `stop` makes the change and ends them (`Workspace.stopRunning`). The agent
+  is told why ("Internet was turned off"), in the job's notice or the call's
+  result.
+- `keep` makes the change for new commands only.
+
+Each command is compared by the network it started with, so one kept through
+an earlier change counts again only for what it still has. `lyrica admin net`
+asks nothing and leaves running commands alone. The browser closes on any
+change ("Web" below), and a local MCP server starts again with the new network
+at the next turn.
+
 How it is enforced:
 - **Everything off:** bwrap's `--unshare-net`. The sandbox has only its own
   loopback.
@@ -2325,7 +2343,8 @@ come from the user's Git accounts (DESIGN.md, "Updates and self-editing").
   and keeps nothing. At each request it asks what the thread still holds
   (`Workspace.heldNow`): a repository or an account taken away, made
   read-only or given a new token applies to a command that is already
-  running. The rest of a running command's network stays as it started. The run's environment holds a random placeholder for
+  running. The rest of a running command's network stays as it started
+  ("Network access from tools" above). The run's environment holds a random placeholder for
   each repository's token and a random capability that opens the relay
   (`gitEnv` in `core/src/workspace/sandbox.ts`), never argv or a file in
   the workspace. git reaches each repository's URL through the relay as

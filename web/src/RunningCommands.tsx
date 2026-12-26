@@ -1,5 +1,5 @@
 // Principle 6: turning a network switch off never leaves a command with the access it took away without saying so.
-import { useRef, useState } from "react";
+import { useCallback, useRef, useState } from "react";
 import type { CommandsRunning, HttpError, NetworkAccess } from "./api.ts";
 import { ranFor } from "./CommandOutput.tsx";
 import { Dialog } from "./ui.tsx";
@@ -20,7 +20,7 @@ type Choice = "stop" | "keep";
 export function useRunningCommands(threadId?: string): [(send: (running?: Choice) => Promise<void>) => Promise<void>, React.ReactNode] {
   const [asked, setAsked] = useState<{ found: CommandsRunning; answer: (c?: Choice) => void }>();
   const opener = useRef<Element>(null);
-  const ask = async (send: (running?: Choice) => Promise<void>) => {
+  const ask = useCallback(async (send: (running?: Choice) => Promise<void>) => {
     opener.current = document.activeElement;
     try { await send(); } catch (e) {
       const found = (e as HttpError).running;
@@ -32,7 +32,7 @@ export function useRunningCommands(threadId?: string): [(send: (running?: Choice
         requestAnimationFrame(() => { if (opener.current instanceof HTMLElement) opener.current.focus(); });
       }
     }
-  };
+  }, []);
   if (!asked) return [ask, null];
   const { found: { access, commands }, answer } = asked;
   const one = commands.length === 1;

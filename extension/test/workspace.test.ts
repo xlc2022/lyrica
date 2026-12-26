@@ -42,10 +42,11 @@ function fakeTarget(files: Map<string, string>, commands: string[], machine?: st
     read: { readFile: read, access: async (p) => { await read(p); }, detectImageMimeType: async () => null },
     write: { writeFile: write, appendFile: async (p, c) => { files.set(p, (files.get(p) ?? "") + c.toString()); }, mkdir: async () => {} },
     edit: { readFile: read, writeFile: write, access: async (p) => { await read(p); } },
-    bash: { exec: async (command, _cwd, { onData, onRaw, timeout, vars }) => {
+    bash: { exec: async (command, _cwd, { onData, onRaw, timeout, vars, signal }) => {
       varsSeen.push(vars ? JSON.stringify(vars) : "none");
       // Output past the cap: the agent gets its start and end with the cut's marker, as capOutput gives; the whole goes to onRaw.
       if (command === "sudo -n -l") { const out = Buffer.from("sudo: a password is required\n"); onRaw?.(out); onData(out); return { exitCode: 1 }; }
+      if (command === "endless") return new Promise((_, no) => signal!.addEventListener("abort", () => no(new Error("aborted"))));
       if (command === "long-build") { onRaw?.(Buffer.from("x\n".repeat(5000))); onData(Buffer.from("x\n[… 9998 bytes of output left out …]\nx\n")); return { exitCode: 0 }; }
       // A save before git throws work away is kept apart from the agent's commands, and answers as a save that happened.
       if (command.includes("refs/lyrica/saved")) { saveRuns.push(command); onData(Buffer.from("SAVED:refs/lyrica/saved/20261112T000000Z-abc1234\n")); return { exitCode: 0 }; }
@@ -71,6 +72,8 @@ interface Run {
   firstUse?: boolean;
   /** Kept command output: each call's id, place and command, then its bytes and end. */
   kept?: string[];
+  /** With `kept`: aborts to stop the running command, as the person does from a network switch. */
+  stop?: AbortSignal;
   rules?: import("@lyrica/core").CommandRule[];
   /** Changes to the thread's settings, which the tools read on every call. */
   settings?: Partial<ThreadWorkspace>;
@@ -182,7 +185,7 @@ async function run(mode: ThreadWorkspace["mode"], calls: ReturnType<typeof fauxT
     ...(o.kept ? {
       keepOutput: (k: { call: string; place: string; command: string }) => {
         let bytes = 0;
-        return { id: "c1", push: (d: Buffer) => { bytes += d.length; }, end: (r: { state: string; exitCode?: number | null }) => { o.kept!.push(`${k.place}: ${k.command}: ${bytes} bytes, ${r.state} ${r.exitCode}`); return { bytes, dropped: 0 }; } };
+        return { id: "c1", signal: o.stop, push: (d: Buffer) => { bytes += d.length; }, end: (r: { state: string; exitCode?: number | null }) => { o.kept!.push(`${k.place}: ${k.command}: ${bytes} bytes, ${r.state} ${r.exitCode}`); return { bytes, dropped: 0 }; } };
       },
     } : {}),
     ...(o.jobs ? {
@@ -1603,6 +1606,12 @@ it("keeps a bash call's whole output and, under a result that was cut, says how 
   const failed: string[] = [];
   await run("auto", [fauxToolCall("bash", { command: "sudo -n -l" })], { kept: failed, jobs: [] });
   expect(failed).toEqual(["sandbox: sudo -n -l: 29 bytes, exited 1"]);
+  // Stopped by the person while the turn goes on: the agent hears why.
+  const stop = new AbortController(), stopped: string[] = [];
+  setTimeout(() => stop.abort(new Error("Internet was turned off")), 300);
+  const told = await run("auto", [fauxToolCall("bash", { command: "endless" })], { kept: stopped, stop: stop.signal, jobs: [] });
+  expect(stopped).toEqual(["sandbox: endless: 0 bytes, stopped undefined"]);
+  expect(told.results[0]).toMatch(/Command aborted\nInternet was turned off/);
 });
 
 it("tells a bash call's end from how Pi's bash ended", () => {

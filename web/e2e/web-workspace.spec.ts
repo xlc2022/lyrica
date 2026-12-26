@@ -1827,6 +1827,39 @@ test("a command's whole output scrolls in its row, and a named background job st
   if (process.env.SCREENSHOTS) await notice.screenshot({ path: `${process.env.SCREENSHOTS}/job-notice-open-${page.viewportSize()!.width}.png` });
 });
 
+test("turning Internet off while a command runs asks what becomes of it: Cancel, Keep running or Stop", async ({ page, baseURL }) => {
+  needsSandbox(true);
+  await enter(page, baseURL!);
+  await newThread(page, "General");
+  await send(page, "background: Count the seeds | for i in $(seq 1 400); do echo seed $i; sleep 0.25; done");
+  await expect(page.locator(".tfacts").getByRole("button", { name: /^Jobs/ })).toContainText("Jobs 1");
+  const drawer = await openSettings(page);
+  const internet = drawer.getByLabel("Internet", { exact: true });
+  await expect(internet).toBeChecked();
+  const ask = page.getByRole("dialog", { name: "Stop 1 running command?" });
+
+  await internet.click();
+  await expect(ask).toContainText("The running command keeps Internet access until it ends.");
+  await expect(ask.getByRole("listitem")).toContainText("Count the seeds");
+  await ask.getByRole("button", { name: "Cancel" }).click();
+  await expect(ask).toHaveCount(0);
+  await expect(internet).toBeChecked();
+  await expect(internet).toBeFocused();
+
+  await internet.click();
+  await ask.getByRole("button", { name: "Keep running" }).click();
+  await expect(internet).not.toBeChecked();
+  // Widening asks nothing.
+  await internet.click();
+  await expect(internet).toBeChecked();
+
+  await internet.click();
+  await ask.getByRole("button", { name: "Stop", exact: true }).click();
+  await expect(internet).not.toBeChecked();
+  await drawer.getByRole("button", { name: "Close" }).click();
+  await expect(page.locator(".job-notice").filter({ hasText: "Count the seeds" })).toContainText("Internet was turned off");
+});
+
 test("Uploads and Page reader: a pool's defaults sit under Internet, and a thread can change them and go back to the default", async ({ page, baseURL }) => {
   const userId = await enter(page, baseURL!);
   const shot = async (name: string) => { if (process.env.SCREENSHOTS) await page.screenshot({ path: `${process.env.SCREENSHOTS}/${name}-${page.viewportSize()!.width}.png` }); };
