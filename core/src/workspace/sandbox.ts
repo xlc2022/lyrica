@@ -468,6 +468,8 @@ interface RunOptions {
 
 /** The largest file a read or an edit takes, as on an SSH machine (ssh-frames.ts, MAX_BODY). */
 const MAX_READ = 64 * 1024 * 1024;
+/** What a file check exits with when the file isn't there: Pi then tries the other spellings a Mac gives names. */
+const MISSING = 44;
 /** What a run says when its output passed `maxBytes`: a web page that inflates to gigabytes can't fill lyricad's memory. */
 export const OUTPUT_OVER = "output over";
 
@@ -874,7 +876,7 @@ export class Sandbox implements ExecutionTarget {
     const r = await this.run(argv, { input, offline: true, maxBytes: MAX_READ }).catch((err: Error) => {
       throw err.message.startsWith(OUTPUT_OVER) ? new Error(`${argv.at(-1)} is larger than ${MAX_READ / 1024 / 1024} MB: read the part you need with bash (head, tail, sed -n)`) : err;
     });
-    if (r.code !== 0) throw new Error(r.stderr.toString().trim() || `${argv[0]} failed`);
+    if (r.code !== 0) throw Object.assign(new Error(r.stderr.toString().trim() || `${argv[0]} failed`), r.code === MISSING ? { code: "ENOENT" } : {});
     return r.stdout;
   }
 
@@ -902,7 +904,7 @@ export class Sandbox implements ExecutionTarget {
     return {
       read: {
         readFile,
-        access: async (p) => { await check(`read\0${p}`, 'test -e "$1" || { echo "no such file yet: $1" >&2; exit 1; }; test -r "$1" || { echo "cannot read $1" >&2; exit 1; }; exec cat -- "$1"', this.allow(p, false)); },
+        access: async (p) => { await check(`read\0${p}`, `test -e "$1" || { echo "no such file yet: $1" >&2; exit ${MISSING}; }; test -r "$1" || { echo "cannot read $1" >&2; exit 1; }; exec cat -- "$1"`, this.allow(p, false)); },
         detectImageMimeType: async (p) => sniffImage((await checked.get(`read\0${p}`))?.subarray(0, 16) ?? await this.file(["head", "-c", "16", "--", this.allow(p, false)])),
       },
       write: {
@@ -915,7 +917,7 @@ export class Sandbox implements ExecutionTarget {
         readFile: async (p) => take(`edit\0${p}`) ?? rawRead(p),
         writeFile,
         access: async (p) => {
-          await check(`edit\0${p}`, 'test -r "$1" && test -w "$1" || { echo "cannot edit $1" >&2; exit 1; }; exec cat -- "$1"', this.allow(p, true));
+          await check(`edit\0${p}`, `test -e "$1" || [ -L "$1" ] || { echo "no such file: $1" >&2; exit ${MISSING}; }; test -r "$1" && test -w "$1" || { echo "cannot edit $1" >&2; exit 1; }; exec cat -- "$1"`, this.allow(p, true));
         },
       },
       bash: {

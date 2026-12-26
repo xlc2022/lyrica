@@ -749,6 +749,31 @@ describe.skipIf(!sandboxRunnable)("the Files panel", () => {
     await f.remove(["/workspace/odd"]);
   });
 
+  it("zips a file whose name isn't UTF-8 with its folder, and says one can't be deleted by name", async () => {
+    const f = files();
+    mkdirSync(p("work", "old"));
+    const raw = Buffer.concat([Buffer.from(p("work", "old") + "/"), Buffer.from("caf\xe9.txt", "latin1")]);
+    writeFileSync(raw, "latin");
+    writeFileSync(p("work", "old", "é.txt"), "utf8");
+    const listed = (await f.list("/workspace/old")).entries.map((e) => e.path);
+    expect(listed).toContain("/workspace/old/caf\ufffd.txt");
+    const chunks: Buffer[] = [];
+    for await (const c of (await f.zip(["/workspace/old"])).stream) chunks.push(c as Buffer);
+    const zip = Buffer.concat(chunks).toString("utf8");
+    expect(zip).toContain("old/café.txtlatin");
+    expect(zip).toContain("old/é.txtutf8");
+    await expect(f.remove(listed)).rejects.toThrow(/^Nothing was deleted\. caf\ufffd\.txt: this name is in an old text encoding/);
+    expect(existsSync(raw) && existsSync(p("work", "old", "é.txt"))).toBe(true);
+    await f.remove(["/workspace/old"]);
+    expect(existsSync(p("work", "old"))).toBe(false);
+  });
+
+  it("says a missing file isn't there with the code that makes Pi try a Mac's other spellings", async () => {
+    const ops = box().ops();
+    await expect(ops.read.access("/workspace/no.txt")).rejects.toMatchObject({ code: "ENOENT", message: "no such file yet: /workspace/no.txt" });
+    await expect(ops.edit.access("/workspace/no.txt")).rejects.toMatchObject({ code: "ENOENT" });
+  });
+
   it("zips files and folders as it streams, with nothing written to disk", async () => {
     const f = files();
     const before = readdirSync(p("work"));
@@ -902,7 +927,7 @@ describe.skipIf(!homeRunnable)("the home workspace", () => {
       expect(readdirSync(join(workspace.browserDir(thread), "downloads"))).toEqual([]);
       await expect(workspace.saveDownload(thread, "../x", "x")).rejects.toThrow("malformed");
       // A thread file for a page's file field is copied into the browser's profile, at a path its run sees.
-      const staged = await workspace.stageAttachment(thread, "uploads/letter.txt");
+      const staged = await workspace.stageAttachment(thread, "~/uploads/letter.txt");
       expect(staged).toMatch(/^\/run\/lyrica\/browser\/attach\/[0-9a-f]{12}\/letter\.txt$/);
       expect(readFileSync(join(workspace.browserDir(thread), staged.slice("/run/lyrica/browser/".length)), "utf8")).toBe("Dear Ada, a secret plan");
 

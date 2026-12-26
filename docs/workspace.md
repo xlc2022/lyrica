@@ -1214,7 +1214,9 @@ fixed actions, the token never shown to the agent.
   Files routes, not the chat's read-only mount. Each Files route confines its
   operation to that thread's sandbox: a path outside, a symlink
   out, a root, the panel's own `.lyrica` folder, and any change in a
-  read-only grant are refused (`FilesRefused`). Uploads and copies (`copy`, the panel's
+  read-only grant are refused (`FilesRefused`). A file whose name isn't UTF-8 (from an old
+  archive) is zipped with its folder, its name read as Latin-1; Delete refuses it by name, and
+  deletes it with its folder. Uploads and copies (`copy`, the panel's
   Ctrl+V) land under a free name, as in the message box. A paste from another thread is the browser reading
   one thread's file and uploading it to the other; its refusals (private into general, local-only into a thread that
   isn't) guard the user's own action, as a download and upload by hand would, and are not a boundary. Adds, removes and renames are noted (`panel_files` in
@@ -1235,7 +1237,8 @@ fixed actions, the token never shown to the agent.
   calls and results (so a made image still shows in its message) and the
   thread's draft, in one transaction, not in the agent's reasoning (a provider
   checks it against its signature) or an image's bytes. A folder's files
-  follow it; `cat.png.bak` is another file. A changed entry gets a new
+  follow it; `cat.png.bak` is another file. What the thread published from
+  the file keeps its artifact: `artifacts.movePath` gives it the new path. A changed entry gets a new
   search row and loses its vector until the embedder makes one. Each
   changed thread's open session reopens on the new text at its next turn
   (one cache miss), its open views reload their messages (`renamed`), and
@@ -1268,7 +1271,8 @@ fixed actions, the token never shown to the agent.
   the refusal points to bash.
 - **`~` in a path** given to read, write, edit, copy or page is the home
   folder of where the call runs: `/workspace` in the sandbox, the account's
-  home on a machine. It is expanded before any check or approval.
+  home on a machine. A `file://` URL there is the path it names. Both are
+  settled before any check or approval. The browser's `attach` takes `~` too.
 - **Changes from write and edit calls are recorded**, so removing the
   turns that made a change can undo it (`core/src/workspace/changes.ts`).
   `user.db` has `file_changes`: the call, the target (`sandbox` or

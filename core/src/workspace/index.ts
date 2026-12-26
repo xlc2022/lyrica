@@ -2514,7 +2514,9 @@ export class Workspace {
    * for a file field, and answers its path in the browser's run. It stays there until the browser starts again.
    */
   async stageAttachment(t: WorkspaceThread, path: string): Promise<string> {
-    const bytes = await this.targetFor(t).ops().read.readFile(path.startsWith("/") ? path : posix.join(WORKDIR, path));
+    const target = this.targetFor(t);
+    const file = /^~(?:\/|$)/.test(path) ? posix.join(await target.home(), path.slice(1)) : path.startsWith("/") ? path : posix.join(WORKDIR, path);
+    const bytes = await target.ops().read.readFile(file);
     if (bytes.length > ATTACH_BYTES) throw new Error(`it is over ${ATTACH_BYTES / 1e6} MB`);
     const name = cleanUploadName(posix.basename(path)), dir = randomBytes(6).toString("hex");
     mkdirSync(join(this.browserDir(t), "attach", dir), { recursive: true, mode: 0o700 });
@@ -2527,7 +2529,8 @@ export class Workspace {
    * a free name; `randomImages` names an image at random.
    */
   private async saveFile(t: WorkspaceThread, folder: "uploads" | "downloads", name: string, from: Buffer | { move: string }, randomImages: boolean): Promise<string> {
-    const clean = cleanUploadName(name);
+    // A message names its uploads by path, which a space, a bracket, a comma or a quote would end.
+    const clean = folder === "uploads" ? cleanUploadName(name).replace(/[\s(),']+/g, "-").replace(/^-|-(?=\.[^.]*$)|-$/g, "") || "upload" : cleanUploadName(name);
     const dot = clean.lastIndexOf(".");
     const [given, ext] = dot > 0 ? [clean.slice(0, dot), clean.slice(dot)] : [clean, ""];
     const stem = randomImages && UPLOAD_IMAGE.test(ext) ? randomBytes(6).toString("hex") : given;

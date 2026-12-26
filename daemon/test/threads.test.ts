@@ -1047,7 +1047,8 @@ describe.skipIf(!homeRunnable)("uploads", () => {
     const up2 = async (name: string) =>
       (await ada.call<UploadResponse>("POST", `${path}/uploads?name=${enc(name)}`, Buffer.from("x"), { "content-type": "application/octet-stream" })).body.path;
     expect(await up2("notes.txt")).toBe("/workspace/uploads/notes-2.txt");
-    expect(await up2("Ada's résumé.pdf")).toBe("/workspace/uploads/Ada's résumé.pdf");
+    // A message names it by path, so nothing in the name ends one.
+    expect(await up2("Ada's résumé (1).pdf")).toBe("/workspace/uploads/Ada-s-résumé-1.pdf");
     expect(await up2("../../etc/passwd")).toBe("/workspace/uploads/passwd");
   });
 });

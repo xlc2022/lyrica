@@ -130,6 +130,7 @@ describe("the Files panel's routes", () => {
       view.own.appendEntry(thread.id, { piId: "a1", role: "assistant", text: `bash(${JSON.stringify(call.arguments)})`,
         data: { type: "message", message: { role: "assistant", content: [{ type: "thinking", thinking: "/workspace/uploads/cat.png", thinkingSignature: "sig" }, call] } } });
       view.own.setDraft(thread.id, "/workspace/uploads/cat.png\nlook");
+      view.own.artifacts.publish({ thread: thread.id, path: "/workspace/uploads/cat.png", kind: "html", bytes: Buffer.from("one"), author: "lyrica" });
       other = view.own.createThread({ interface: "web", title: "elsewhere" }).id;
       view.own.appendEntry(other, { piId: "o1", role: "user", data: { type: "message", message: { role: "user", content: "/workspace/uploads/cat.png" } }, text: "/workspace/uploads/cat.png" });
     } finally { view.close(); }
@@ -142,6 +143,8 @@ describe("the Files panel's routes", () => {
       expect(reply!.message.content).toEqual([{ type: "thinking", thinking: "/workspace/uploads/cat.png", thinkingSignature: "sig" },
         { type: "toolCall", id: "c1", name: "bash", arguments: { command: "file /workspace/uploads/tabby.png" } }]);
       expect(after.own.draft(thread.id)?.text).toBe("/workspace/uploads/tabby.png\nlook");
+      // What was published from it is published from the new path next: a version, not a second artifact.
+      expect(after.own.artifacts.publish({ thread: thread.id, path: "/workspace/uploads/tabby.png", kind: "html", bytes: Buffer.from("two"), author: "lyrica" })).toMatchObject({ created: false, artifact: { version: 2 } });
       // Memories wait for sleep: the rename is kept for the thread that names it.
       expect(after.own.pendingRenames()).toBeGreaterThan(0);
       // Another thread's /workspace is another folder.

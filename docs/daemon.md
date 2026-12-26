@@ -1094,7 +1094,9 @@ prompts.
 `POST …/threads/:pool/:threadId/uploads?name=<file>` with the file's bytes
 (up to 50 MB) saves it with `Workspace.saveUpload` into the thread's
 `uploads/`, and answers with the sandbox path (`/workspace/uploads/<file>`).
-The name is cleaned (no path, no control characters). An image gets a
+The name is cleaned (no path, no control characters), with a dash for each run
+of spaces, round brackets, commas and apostrophes: the message names the file by its path, which one
+of those would end. An image gets a
 random 12-hex-digit name with its extension; any other name already
 taken gets a suffix (`notes-2.txt`) rather than overwriting.
 
