@@ -19,7 +19,9 @@ New installations use Direct. The server listens on port 7340 on the LAN
 and the machine's Tailscale addresses. Compare the SHA-256 fingerprint in
 the browser with the one printed on the server. The server follows its
 addresses while it runs. If it gets a new address, it issues a new
-certificate and logs its fingerprint.
+certificate and logs its fingerprint. Direct does not listen on the bridges
+of the containers and VMs of the server (such as `docker0` or `virbr0`).
+Thus a container or VM on the server cannot reach it at its bridge address.
 
 For Lyrica's separate Tailscale device, choose **Tailnet** and open
 `https://<Lyrica’s MagicDNS name>/` without a port. On that device,

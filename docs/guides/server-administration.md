@@ -299,6 +299,8 @@ again, or on NixOS with a rebuild. It never changes through an update.
 - If the snapshot is damaged or the disk has no room for a copy of the
   databases, the rollback fails and the server continues on the release
   that runs. Updates shows the cause. Correct it, then roll back again.
+- On Debian and Ubuntu, the rollback refuses a release built for another
+  major version of Node.js, and gives the reason.
 
 ### Upgrading from a checkout
 
@@ -314,6 +316,8 @@ cd /root/lyrica && git pull
 daemon/deploy/install.sh
 ```
 
+- The build needs approximately 2.5 GB of free disk space. The script
+  checks this first.
 - The script downloads and builds everything first. The server continues to
   run until then, and starts again if the script fails.
 - The script installs that commit as a release in the same way: the turns
