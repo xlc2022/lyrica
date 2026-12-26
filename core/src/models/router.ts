@@ -30,6 +30,7 @@ export interface RouterModels {
   seen: Models["seen"];
   /** Endpoint ID → whether it answered lately; Models and the router both record it. */
   health: Models["health"];
+  isLocalOnly: Models["isLocalOnly"];
   codexImages(): Models["codexImages"];
 }
 
@@ -174,6 +175,7 @@ export class ModelRouter {
    * reached or is away (`isUnreachable`) is marked down and the next one
    * tries; so does one too big for its machine's GPU. Each model is tried once, however long the call takes. Any other failure is the call's own and is thrown as is. When none
    * answers, throws Offline naming every model tried. The call records itself.
+   * `ctx` may be older than the thread's local-only switch, so that is read again before each cloud model (`stillAllowed`).
    */
   async callWithFallback<T>(task: Task, ctx: CallContext, need: Need, call: (r: Resolution) => Promise<T>, opts: { probeMs?: number } = {}): Promise<T> {
     const tried: { label: string; reason: string }[] = [];
@@ -190,6 +192,7 @@ export class ModelRouter {
       // What a call failed on is said once, with why it failed, ahead of what this resolve skipped.
       const fresh = <T extends { label: string }>(l: T[]) => l.filter((x) => !tried.some((t) => t.label === x.label));
       if (tried.length) r = { ...r, skipped: [...tried, ...fresh(r.skipped)], passedOver: [...tried, ...fresh(r.passedOver ?? [])] };
+      this.stillAllowed(ctx, r.endpoint);
       try {
         const out = await call(r);
         this.models.reportUp(ctx.userId, r.endpoint.id);
@@ -209,6 +212,11 @@ export class ModelRouter {
         tried.push({ label: r.label, reason: err instanceof HostRefused && err.code === "model_unavailable" ? `its host said: ${err.message.replace(/\.$/, "")}` : "it couldn't be reached" });
       }
     }
+  }
+
+  /** Refuses a cloud endpoint once the context's thread is local-only, whatever it was when the context was read. */
+  private stillAllowed(ctx: CallContext, ep: Endpoint): void {
+    if (ep.kind !== "local" && ctx.threadId && this.models.isLocalOnly(ctx.userId, ctx.threadId)) throw new CloudModelForbidden("This thread uses local models only.");
   }
 
   /** The next eligible image model on a different endpoint, without probing or sending. */
@@ -398,7 +406,8 @@ export class ModelRouter {
       const ep = r.endpoint;
       // ChatGPT Images is made by the user's own Codex, not over the plan's sign-in, which OpenAI refuses for images.
       const images = this.models.codexImages();
-      const codex = ep.api === "chatgpt" && images ? images.bind(this, ctx.userId) : undefined;
+      // Its calls wait for each other, so the thread is checked again as each image's turn comes.
+      const codex = ep.api === "chatgpt" && images ? (q: ImageRequest, signal?: AbortSignal) => images(ctx.userId, q, signal, () => this.stillAllowed(ctx, ep)) : undefined;
       const made = await imageAt({ fetch: this.models.fetchFor(ep) ?? fetch, baseUrl: ep.api === "host" ? hostOrigin(ep.addresses![0]!) : ep.baseUrl,
         host: ep.api === "host", api: ep.api, modelId: r.offering.modelId, apiKey: ep.api === "chatgpt" ? undefined : ep.apiKey, codex,
         ...(asks.length ? { loras: loraFiles(asks, r.offering.loras ?? []).loras } : {}) }, request, opts.signal, opts.onProgress);

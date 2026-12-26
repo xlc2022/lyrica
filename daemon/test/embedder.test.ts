@@ -140,6 +140,27 @@ describe("the embedder", () => {
     expect(JSON.stringify(logs)).not.toMatch(/REFUSE-ME|cook/);
     general.close();
   });
+  it("keeps memories waiting while the server doesn't have the model, and embeds them once it does", async () => {
+    const m = await withModels();
+    const { models, ada, users, keyring } = m;
+    const memory = new Memory(keyring, users);
+    const server = await fakeEmbed();
+    const ep = models.addEndpoint(ada, { name: "embed", kind: "local", baseUrl: server.baseUrl });
+    const [found] = await models.discover(ada, ep.id);
+    models.setColumnTask(ada.id, "general", "embedding", [{ offeringId: models.setCapabilities(ada, found!.id, { embedding: true }).id }]);
+    const general = memory.openThreadView(ada.id, "general");
+    const t = general.own.createThread({ interface: "cli" });
+    general.own.appendEntry(t.id, { piId: "p1", role: "user", data: { type: "message", message: { role: "user", content: "what should I cook tonight?" } }, text: "what should I cook tonight?" });
+    const embedder = new Embedder({ users, memory, models, hasKey: (id) => keyring.hasUserKey(id), log: () => {} });
+    server.failWith(404);
+    await embedder.tick();
+    expect(general.own.vectorCount(found!.modelId)).toEqual({ done: 0, refused: 0, left: 1 });
+    server.failWith(undefined);
+    await embedder.tick(Date.now() + 61_000);
+    expect(general.own.vectorCount(found!.modelId)).toEqual({ done: 1, refused: 0, left: 0 });
+    general.close();
+  });
+
   it("stores no vector for a memory deleted or rewritten while the model was working", async () => {
     const m = await withModels();
     const { models, ada, users, keyring } = m;

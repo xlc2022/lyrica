@@ -28,28 +28,30 @@ describe("every chat model offline", () => {
     expect(Date.now() - started).toBeLessThan(6_000);
     const offline = stream.events.find((e) => e.event.type === "offline")?.event;
     expect(offline).toEqual({ type: "offline", task: "chat", tried: [{ label: "gpu/qwen3.8-27b", reason: "gpu is down" }] });
-    // Now known to be off: a new message waits. Deleting the last held row frees the update drain at once.
+    // Now known to be off: a new message waits. It holds no update back, and it can be deleted.
     const beforeDelete = stream.events.length;
     await ada.post(`${path}/messages`, { text: "discard this" });
     await stream.until(is("offline"), beforeDelete);
     const held = stream.events.map(({ event }) => event).findLast((e) => e.type === "queue")!.queued[0]!;
-    expect(dm.d.busy().map((item) => item.threadId)).toContain(thread.id);
+    expect(dm.d.busy()).toEqual([]);
     expect((await ada.del(`${path}/queue/${enc(held.id)}`)).status).toBe(200);
-    expect(dm.d.busy().map((item) => item.threadId)).not.toContain(thread.id);
 
     // The next message can still wait for a model, without being sent or stored yet.
     const from = stream.events.length;
     expect((await ada.post(`${path}/messages`, { text: "second" })).status).toBe(200);
-    await stream.until(is("offline"), from);
+    // The turn is over for a view that opened as it began: it doesn't show the agent working while the message waits.
+    await stream.until(is("turn_end"), from);
+    expect(stream.events.slice(from).some((e) => e.event.type === "offline")).toBe(true);
     const after = stream.events.slice(from).map((e) => e.event);
     expect(after.map((e) => e.type)).not.toContain("turn_start");
     expect(after.filter((e) => e.type === "queue").map((e) => (e as Extract<ThreadEvent, { type: "queue" }>).queued.map((q) => q.text))).toContainEqual(["second"]);
     expect((await ada.get(`/api/state`)).status).toBe(200);
 
     // The machine comes back: the waiting message goes by itself, and is answered.
+    const waiting = stream.events.length;
     const back = await fakeOpenAI({ label: "gpu", models: [{ id: "qwen3.8-27b" }], port: model.port });
     back.reply({ text: "Back now." });
-    await stream.until(is("turn_end"), from);
+    await stream.until(is("turn_end"), waiting);
     expect(back.requests.at(-1)!.messages.some((m) => JSON.stringify(m.content).includes("second"))).toBe(true);
     expect(JSON.stringify(back.requests.at(-1)!.messages)).not.toContain("discard this");
     const page = (await ada.get<MessagePage>(`${path}/messages`)).body;
@@ -117,8 +119,9 @@ describe("every chat model offline", () => {
     // A wake while offline waits; it is no message of the person's.
     let from = stream.events.length;
     await host.wakeChild("A background command ended.");
-    await stream.until(is("offline"), from);
+    await stream.until(is("turn_end"), from);
     expect(stream.events.slice(from).map((e) => e.event)).toContainEqual({ type: "queue", queued: [] });
+    from = stream.events.length;
     const back = await fakeOpenAI({ label: "gpu", models: [{ id: "qwen3.8-27b" }], port: model.port });
     back.reply({ text: "Seen." });
     await stream.until(is("turn_end"), from);
@@ -136,6 +139,83 @@ describe("every chat model offline", () => {
     await new Promise((r) => setTimeout(r, 800));
     expect(again.requests.some((r) => JSON.stringify(r.messages).includes("Another command ended."))).toBe(false);
     await again.stop();
+    stream.close();
+  });
+
+  it("answers a message that waited after a restart, which it holds back no longer", async () => {
+    const rt = await runtime();
+    const first = await daemon(rt, { offlineRetryMs: 60_000 });
+    await browser(first.base).post("/api/unlock", { passphrase: "passphrase" });
+    const ada = await login(first.base, "ada", "pw");
+    const model = await fakeOpenAI({ label: "gpu", models: [{ id: "qwen3.8-27b" }] });
+    await localModel(ada, rt.ada.id, model.baseUrl);
+    const thread = (await ada.post<ThreadSummary>(`/api/u/${rt.ada.id}/threads`, { pool: "general", title: "t" })).body;
+    const path = `/api/u/${rt.ada.id}/threads/general/${enc(thread.id)}`;
+    const stream = ada.events(`${path}/events`);
+    await stream.ready;
+    await model.stop();
+    first.d.services!.models.reportDown(first.d.services!.models.endpoints(rt.ada.id)[0]!.id);
+    await ada.post(`${path}/messages`, { text: "what did we decide?" });
+    await stream.until(is("turn_end"));
+    expect(first.d.busy()).toEqual([]);
+    stream.close();
+    await first.stop();
+
+    const back = await fakeOpenAI({ label: "gpu", models: [{ id: "qwen3.8-27b" }], port: model.port });
+    back.reply({ text: "The blue one." });
+    const again = await daemon(rt);
+    await browser(again.base).post("/api/unlock", { passphrase: "passphrase" });
+    const ada2 = await login(again.base, "ada", "pw");
+    const view = ada2.events(`${path}/events`);
+    await view.ready;
+    again.d.services!.wakeups.tick();
+    await view.until(is("turn_end"));
+    expect(JSON.stringify(back.requests.at(-1)!.messages)).toContain("what did we decide?");
+    view.close();
+  });
+
+  it.each([
+    { allow: true, says: undefined, told: "The person allowed the call" },
+    { allow: false, says: "carry on then", told: "The person declined the call" },
+  ])("keeps the answer to a held request until a model can hear it ($told)", async ({ allow, says, told }) => {
+    const rt = await runtime();
+    const dm = await daemon(rt, { offlineRetryMs: 200, permissionMs: 300 });
+    await browser(dm.base).post("/api/unlock", { passphrase: "passphrase" });
+    const ada = await login(dm.base, "ada", "pw");
+    const model = await fakeOpenAI({ label: "gpu", models: [{ id: "qwen3.8-27b" }] });
+    await localModel(ada, rt.ada.id, model.baseUrl);
+    const thread = (await ada.post<ThreadSummary>(`/api/u/${rt.ada.id}/threads`, { pool: "general", title: "t" })).body;
+    const path = `/api/u/${rt.ada.id}/threads/general/${enc(thread.id)}`;
+    await ada.patch(`${path}/settings`, { mode: "ask" });
+    const call = { tools: [{ name: "bash", args: { command: "echo hi" } }] };
+    model.reply(call, { text: "Waiting for you." });
+    const stream = ada.events(`${path}/events`);
+    await ada.post(`${path}/messages`, { text: "say hi" });
+    await stream.until(is("turn_end"));
+    const request = stream.events.find((e) => e.event.type === "permission")!.event as { requestId: string };
+
+    // Answered while the only machine is known to be off.
+    await model.stop();
+    dm.d.services!.models.reportDown(dm.d.services!.models.endpoints(rt.ada.id)[0]!.id);
+    let from = stream.events.length;
+    await ada.post(`${path}/permissions/${request.requestId}`, { allow });
+    await stream.until(is("turn_end"), from);
+    if (says) {
+      from = stream.events.length;
+      await ada.post(`${path}/messages`, { text: says });
+      await stream.until(is("turn_end"), from);
+    }
+    from = stream.events.length;
+    const back = await fakeOpenAI({ label: "gpu", models: [{ id: "qwen3.8-27b" }], port: model.port });
+    if (allow) back.reply(call, { text: "Done." }); else back.reply({ text: "Fine." });
+    await stream.until(is("turn_end"), from);
+    const heard = JSON.stringify(back.requests[0]!.messages);
+    expect(heard).toContain(told);
+    if (says) expect(heard).toContain(says);
+    // A yes still lets that one call through, with no second card.
+    expect(stream.events.slice(from).some((e) => e.event.type === "permission")).toBe(false);
+    expect(stream.events.slice(from).some((e) => e.event.type === "tool_end")).toBe(allow);
+    expect(dm.d.services!.workspace.settings(rt.ada.id).held(thread.id)).toBeUndefined();
     stream.close();
   });
 

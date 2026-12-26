@@ -215,9 +215,10 @@ function queued<T>(home: string, f: () => Promise<T>, signal?: AbortSignal): Pro
  * with image generation on, its other tools off, no approvals and no saved
  * session. Inputs are written to a folder of the call's own in Codex's home,
  * and it and every image Codex saved are removed afterwards. The home must
- * be in the encrypted home workspace.
+ * be in the encrypted home workspace. `check` throws when an image may no
+ * longer be made: it runs as each one's turn comes.
  */
-export async function codexImage(box: CodexBox, r: ImageRequest, signal?: AbortSignal): Promise<GeneratedImage[]> {
+export async function codexImage(box: CodexBox, r: ImageRequest, signal?: AbortSignal, check?: () => void): Promise<GeneratedImage[]> {
   if (r.action === "upscale" || (r.action === "edit" && r.mask)) throw new HostRefused("unsupported", "Codex can't do this request.");
   if (!box.installed) throw new HostRefused("unavailable", "Codex isn't installed on this server.");
   return queued(box.home, async () => {
@@ -228,6 +229,7 @@ export async function codexImage(box: CodexBox, r: ImageRequest, signal?: AbortS
     // A run after the first that fails keeps the images already made (and paid for): ImagesCut carries them, with why it stopped.
     try { for (let n = 0; n < (r.count ?? 1); n++) {
       signal?.throwIfAborted();
+      check?.();
       const id = randomUUID();
       const call = join(box.home, "calls", id), inner = posix.join(box.inner, "calls", id);
       // Calls here run one at a time, so any other call's folder is one a restart cut short, with its inputs: it goes.
