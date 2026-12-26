@@ -5,6 +5,8 @@ import type { IncomingMessage } from "node:http";
 import { isIP } from "node:net";
 import { AddressRefused, guardedLookup, isPublic } from "./guard.ts";
 
+export const NEEDS_TOKEN = "This repository needs an access token, or the token can't read it.";
+
 export interface NetOptions {
   /** Which addresses may be connected to. Tests allow their own fake hub. */
   allowed?: (address: string) => boolean;
@@ -24,6 +26,7 @@ export class DownloadError extends Error {
 export function plainError(e: unknown): DownloadError {
   if (e instanceof DownloadError) return e;
   const code = (e as { code?: string })?.code ?? "";
+  if (code === "ENOSPC" || code === "EDQUOT") return new DownloadError("The model host's disk is full.", 507);
   if (code === "ENOTFOUND" || code === "EAI_AGAIN") return new DownloadError("Couldn't find the server's address.", 503);
   if (code.startsWith("ERR_TLS") || code.includes("CERT")) return new DownloadError("The server's certificate isn't valid.", 503);
   return new DownloadError("Couldn't reach the server.", 503);
@@ -72,7 +75,7 @@ export class Net {
       }
       if (status < 200 || status >= 300) {
         res.resume();
-        if (status === 401 || status === 403) throw new DownloadError("This repository needs an access token, or the token can't read it.", status);
+        if (status === 401 || status === 403) throw new DownloadError(NEEDS_TOKEN, status);
         if (status === 404) throw new DownloadError("Not found on the hub.", status);
         throw new DownloadError(`The server answered ${status}.`, status);
       }

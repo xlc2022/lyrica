@@ -74,6 +74,10 @@ function modelsFolder(): string {
   writeFileSync(join(dir, "vllm/half/config.json"), JSON.stringify({ architectures: ["Qwen3ForCausalLM"] }));
   writeFileSync(join(dir, "vllm/half/model-00001-of-00002.safetensors"), Buffer.alloc(16));
   writeFileSync(join(dir, "vllm/half/model.safetensors.index.json"), JSON.stringify({ weight_map: { a: "model-00001-of-00002.safetensors", b: "model-00002-of-00002.safetensors" } }));
+  // Nor one whose shards arrive before the index that lists them.
+  mkdirSync(join(dir, "vllm/early"), { recursive: true });
+  writeFileSync(join(dir, "vllm/early/config.json"), JSON.stringify({ architectures: ["Qwen3ForCausalLM"] }));
+  writeFileSync(join(dir, "vllm/early/model-00001-of-00088.safetensors"), Buffer.alloc(16));
   // GLM-5.3's template: no thinking switch, an effort of low or high, max otherwise, and <think> opened every reply.
   writeFileSync(join(dir, "shared/glm-Q3_K_XL.gguf"), ggufBytes({ "general.architecture": "glm4moe", "glm4moe.context_length": 32768, "tokenizer.ggml.model": "gpt2", "tokenizer.chat_template": GLM_TEMPLATE }));
   writeFileSync(join(dir, "z/qwen4-Q3_K_XL.gguf"), ggufBytes({ "general.architecture": "qwen4exp", "qwen4exp.context_length": 32768, "tokenizer.ggml.model": "gpt2", "tokenizer.chat_template": QWEN4_TEMPLATE }));

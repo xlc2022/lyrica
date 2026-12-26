@@ -1072,7 +1072,11 @@ servers) has a route out.
   slow and visible, not impossible.
 - A file must be what its name says (a GGUF header, a readable safetensors
   header) before it appears.
-- A sharded model is offered once all its shards are here.
+- A sharded model is offered once all its shards are here, by its index or,
+  until that arrives, by the count in its shards' names.
+- A link to a file name that another link from the same site already
+  downloaded is `invalid`, unless its `sha256` is the recorded one: delete
+  the first file to download the other.
 
 ### `GET /host/v1/hub/files?source=huggingface&repo=Qwen/Qwen3-8B-GGUF&revision=main`
 
@@ -1096,10 +1100,13 @@ servers) has a route out.
 }
 ```
 
-`present` is true when that file is already in the download record (same
-destination and checksum). `fits` compares its size with free space.
+`present` is true when that file is in the download record (same
+destination and checksum) and in a models folder, or its folder's drive
+isn't mounted now. `fits` compares its size with free space; for a file
+that failed part way, only the bytes still missing. `sha256` is null when
+the hub hides it (a gated repository listed without a token).
 A gated repository without a valid token fails with `refused` and a message
-saying a token is needed.
+saying a token is needed, here or when the download is asked for.
 
 ### `POST /host/v1/downloads`
 
@@ -1110,7 +1117,9 @@ saying a token is needed.
 
 or `{ "source": "url", "url": "https://...", "sha256": "<hex, optional>" }`.
 
-Checks free space for the whole set first (`no_space`), then answers `202`
+Checks free space for the whole set first (`no_space`), less what a failed
+download of the same files left; without a `folder`, those carry on in the
+folder that holds it. Then answers `202`
 with `{ "downloads": [<download>] }`. A `refused` file refuses the whole
 request.
 
@@ -1485,7 +1494,8 @@ Calls:
   The listing adds `does`, its template's actions.
 - `POST /host/v1/starters/<starter>/install`: downloads the missing parts
   (as `POST /host/v1/downloads`, with `X-Hub-Token` if needed) and creates
-  the recipe as `confirmed`; it becomes `ready` when they finish. Answers
+  the recipe as `confirmed`; it becomes `ready` when they finish. A refused
+  download (no token, no space) creates no recipe. Answers
   `{ "recipe": <recipe>, "downloads": [<download>] }`. Installing it again
   answers with the same recipe, downloading only the parts neither here
   nor already downloading. A recipe a scan already made from the starter's main

@@ -206,8 +206,9 @@ const gitSha1 = (b: Buffer) => createHash("sha1").update(`blob ${b.length}\0`).u
  * repository (revision def456) with its own config.json and README.md, for
  * a card that names its base model.
  */
-export async function fakeHub(opts: { lie?: boolean; redirectTo?: string; gated?: boolean; oversend?: boolean; readme?: string; base?: { config: string; readme: string }; drops?: number; down?: boolean; trickles?: number } = {}) {
+export async function fakeHub(opts: { lie?: boolean; redirectTo?: string; gated?: boolean; masked?: boolean; oversend?: boolean; readme?: string; base?: { config: string; readme: string }; drops?: number; down?: boolean; trickles?: number } = {}) {
   // drops: that many file transfers are cut off after 100 kB; down: every file answers 503;
+  // masked: gated as Hugging Face does it, the listing public with its checksums starred out and only the files refused;
   // trickles: that many send 100 kB, then 10 bytes every 50 ms and never finish.
   let drops = opts.drops ?? 0;
   let trickles = opts.trickles ?? 0;
@@ -233,7 +234,7 @@ export async function fakeHub(opts: { lie?: boolean; redirectTo?: string; gated?
   const server = https.createServer({ key: id.key, cert: id.cert }, (req, res) => {
     seen.push(req.headers.authorization ?? "");
     const url = new URL(req.url!, "https://localhost");
-    if (opts.gated && req.headers.authorization !== `Bearer ${TOKEN}`) return void res.writeHead(401).end();
+    if ((opts.gated || (opts.masked && url.pathname.includes("/resolve/"))) && req.headers.authorization !== `Bearer ${TOKEN}`) return void res.writeHead(401).end();
     const json = (v: unknown) => res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify(v));
     // Civitai: model 42, its version 7 with one file, downloaded through a redirect to its storage.
     if (url.pathname === "/api/v1/models/42") {
@@ -248,14 +249,14 @@ export async function fakeHub(opts: { lie?: boolean; redirectTo?: string; gated?
       const enc = civitaiFile();
       return void res.writeHead(200, { "content-length": enc.length }).end(enc);
     }
-    if (url.pathname === "/api/models/org/repo/revision/main" || url.pathname === "/api/models/org/repo/revision/abc123") return json({ sha: "abc123", gated: !!opts.gated, cardData: { base_model: "org/base", base_model_relation: "quantized" } });
+    if (url.pathname === "/api/models/org/repo/revision/main" || url.pathname === "/api/models/org/repo/revision/abc123") return json({ sha: "abc123", gated: opts.gated || opts.masked ? "auto" : false, cardData: { base_model: "org/base", base_model_relation: "quantized" } });
     if (opts.base && url.pathname === "/api/models/org/base/revision/main") return json({ sha: "def456", gated: false, cardData: {} });
     if (opts.base && url.pathname === "/api/models/org/base/tree/def456") return json(Object.entries(base).map(([path, b]) => ({ type: "file", path, size: b.length, oid: gitSha1(b) })));
     const fromBase = url.pathname.match(/^\/org\/base\/resolve\/def456\/(.+)$/);
     if (fromBase && base[fromBase[1]!]) return void res.writeHead(200, { "content-length": base[fromBase[1]!]!.length }).end(base[fromBase[1]!]);
     if (url.pathname === "/api/models/org/repo/tree/abc123") {
       const all = Object.entries(files).map(([path, b]) =>
-        path.endsWith(".json") || path.endsWith(".md") ? { type: "file", path, size: b.length, oid: gitSha1(b) } : { type: "file", path, size: b.length, oid: "x", lfs: { oid: opts.lie ? "0".repeat(64) : sha256(b), size: b.length } });
+        path.endsWith(".json") || path.endsWith(".md") ? { type: "file", path, size: b.length, oid: gitSha1(b) } : { type: "file", path, size: b.length, oid: "x", lfs: { oid: opts.masked && req.headers.authorization !== `Bearer ${TOKEN}` ? "*".repeat(64) : opts.lie ? "0".repeat(64) : sha256(b), size: b.length } });
       // In pages of 4, as Hugging Face pages its trees (of 1,000), each naming the next in a Link header.
       const from = Number(url.searchParams.get("cursor") ?? 0), more = from + 4 < all.length;
       const link = more ? { link: `<https://${req.headers.host}/api/models/org/repo/tree/abc123?recursive=true&limit=4&cursor=${from + 4}>; rel="next"` } : {};

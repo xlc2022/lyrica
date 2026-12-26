@@ -414,11 +414,14 @@ export class Images {
     if (install && method === "POST") {
       const starter = this.starters().find((s) => s.id === install[1]);
       if (!starter) throw notFound("No such starter.");
-      // Installing a starter again returns its recipe, and downloads only what's still missing.
-      const { recipe, toDownload } = this.book.fromStarter(starter, (p) => this.have(p), (p) => this.downloading(p));
       const body = await readJson(req);
       onlyFields(body, ["folder"]);
-      const downloads = await this.download(toDownload, req, body.folder);
+      // Its recipe is made once its downloads are accepted, so a refusal (no token, no room) leaves the starter to install.
+      const first = this.book.all().some((r) => r.starter === starter.id) ? null
+        : await this.download(starter.parts.filter((p) => !this.have(p) && !this.downloading(p)), req, body.folder);
+      // Installing a starter again returns its recipe, and downloads only what's still missing.
+      const { recipe, toDownload } = this.book.fromStarter(starter, (p) => this.have(p), (p) => this.downloading(p));
+      const downloads = first ?? await this.download(toDownload, req, body.folder);
       sendJson(res, 200, { recipe: this.describe(recipe, files), downloads });
       return true;
     }
@@ -766,7 +769,7 @@ export class Images {
   private have(p: Starter["parts"][number]): string | null {
     const dest = starterPath(p);
     if (this.parts.some((x) => x.file === dest)) return dest;
-    for (const r of this.runtime.record.values()) if (p.sha256 && r.sha256 === p.sha256) return r.path;
+    for (const r of this.runtime.record.values()) if (p.sha256 && r.sha256 === p.sha256 && this.runtime.folders.recorded(r)) return r.path;
     return null;
   }
 

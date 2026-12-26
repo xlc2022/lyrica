@@ -52,6 +52,8 @@ export function checkRepoPath(path: unknown): string {
 }
 
 const ALLOWED = [".bin", ".gguf", ".safetensors", ".onnx", ".json", ".txt", ".jinja", ".model", ".tiktoken", ".otf", ".ttf"];
+/** A published SHA-256, or null: a gated repository read without a token names each file's as 64 asterisks. */
+const published = (v: unknown): string | null => (typeof v === "string" && /^[0-9a-f]{64}$/i.test(v) ? v.toLowerCase() : null);
 const PICKLE = [".pt", ".pth", ".ckpt", ".pkl", ".pickle"];
 /**
  * A voice model's voices (Kokoro's ONNX export): raw float32 arrays named
@@ -108,7 +110,7 @@ export function huggingFace(net: Net, base = "https://huggingface.co"): Hub {
         .map((f: any) => ({
           path: f.path,
           size: Number(f.lfs?.size ?? f.size ?? 0),
-          sha256: typeof f.lfs?.oid === "string" ? f.lfs.oid : null,
+          sha256: published(f.lfs?.oid),
           gitSha1: !f.lfs && typeof f.oid === "string" ? f.oid : null,
         }));
       return { revision: sha, gated: !!info.gated, card: card(info.cardData), files };
@@ -128,7 +130,7 @@ export function modelScope(net: Net, base = "https://modelscope.cn"): Hub {
       const body = await net.json({ url: `${base}/api/v1/models/${repo}/repo/files?Revision=${encodeURIComponent(revision)}&Recursive=true`, token, tokenHost: host });
       const files: HubFile[] = (body?.Data?.Files ?? [])
         .filter((f: any) => f.Type !== "tree" && typeof f.Path === "string")
-        .map((f: any) => ({ path: f.Path, size: Number(f.Size ?? 0), sha256: typeof f.Sha256 === "string" && f.Sha256 ? f.Sha256 : null, gitSha1: null }));
+        .map((f: any) => ({ path: f.Path, size: Number(f.Size ?? 0), sha256: published(f.Sha256), gitSha1: null }));
       return { revision, gated: false, card: null, files };
     },
     fileUrl(repo, revision, path) {
@@ -164,9 +166,8 @@ export function civitai(net: Net, base = "https://civitai.com"): Hub {
           // Only Civitai's own download links, which take the token and redirect to its storage.
           if (url.protocol !== "https:" || url.hostname !== host) continue;
           const path = `${v.id}/${f.name}`;
-          const sha = typeof f.hashes?.SHA256 === "string" && /^[0-9a-f]{64}$/i.test(f.hashes.SHA256) ? f.hashes.SHA256.toLowerCase() : null;
           links.set(`${repo}/${path}`, url.href);
-          files.push({ path, size: Math.round(Number(f.sizeKB ?? 0) * 1024), sha256: sha, gitSha1: null });
+          files.push({ path, size: Math.round(Number(f.sizeKB ?? 0) * 1024), sha256: published(f.hashes?.SHA256), gitSha1: null });
         }
       }
       const latest = model?.modelVersions?.[0]?.id;
