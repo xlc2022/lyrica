@@ -27,26 +27,69 @@ export function textToolCalls(text: string, given = ""): { calls: { name: string
   const rest = text.replace(CODE_OR_CALL, (whole, body: string | undefined) => {
     if (body === undefined) return whole;
     // A block the agent was given (a page, a file, a report, a pasted log) and only repeats is not its call.
-    const call = given.includes(squeezed(body)) ? undefined : readCall(body);
-    if (call) calls.push(call); else unread = true;
+    const call = readCall(body);
+    if (call && !echoes(body, call, given)) calls.push(call); else unread = true;
     return "";
   });
   if (!calls.length || unread) return undefined;
   return { calls, rest: rest.trim() };
 }
 
-/** Whitespace collapsed, so an echo matches however it was wrapped. */
-const squeezed = (text: string) => text.replace(/\s+/g, " ").trim();
+/** With no whitespace and no backslashes: the page reader puts one before punctuation (`tool\_call`), and the agent leaves it out. */
+const packed = (text: string) => text.replace(/[\s\\]+/g, "");
 
-/** The text of everything the agent was given in its context: every message but its own replies, squeezed. */
-function givenText(messages: readonly unknown[]): string {
+const ESCAPES: Record<string, string> = { b: "\b", f: "\f", n: "\n", r: "\r", t: "\t" };
+/** JSON's string escapes undone wherever they stand. */
+const unescaped = (text: string) => text.replace(/\\(?:u([0-9a-fA-F]{4})|(["\\/bfnrt]))/g, (_, hex: string | undefined, c: string) => (hex ? String.fromCharCode(parseInt(hex, 16)) : ESCAPES[c] ?? c));
+
+const ENTITIES: Record<string, string> = { lt: "<", gt: ">", quot: "\"", apos: "'", amp: "&", "#39": "'", "#34": "\"", "#x27": "'", "#x22": "\"" };
+/** A web page's source with its escaped characters undone. */
+const decoded = (html: string) => html.replace(/&(lt|gt|quot|apos|amp|#39|#34|#x27|#x22);/gi, (_, name: string) => ENTITIES[name.toLowerCase()]!);
+
+/**
+ * The text of everything the agent was given in its context, a compaction's summary too: every message but its own
+ * replies. As `packed`, so an echo matches however it was wrapped, and again with JSON's escapes undone, undone twice,
+ * and with a page's, so it matches when the agent read it inside a JSON file or a page's source and writes it plainly.
+ */
+export function givenText(messages: readonly unknown[]): string {
   const out: string[] = [];
-  for (const m of messages as { role?: string; content?: unknown }[]) {
+  for (const m of messages as { role?: string; content?: unknown; summary?: unknown }[]) {
     if (m.role === "assistant" || m.role === "system") continue;
+    if (typeof m.summary === "string") out.push(m.summary);
     if (typeof m.content === "string") out.push(m.content);
     else if (Array.isArray(m.content)) for (const c of m.content as { type?: string; text?: unknown }[]) if (typeof c.text === "string") out.push(c.text);
   }
-  return squeezed(out.join("\n"));
+  const text = out.join("\n");
+  const once = unescaped(text);
+  return [text, once, unescaped(once), decoded(once)].map(packed).join("\n");
+}
+
+/** Every text and number in a call's arguments. */
+function* leaves(value: unknown): Generator<string> {
+  if (value && typeof value === "object") for (const v of Object.values(value)) yield* leaves(v);
+  else yield packed(String(value));
+}
+
+/**
+ * Whether a call written as text only repeats one in `given` (`givenText`): its block is there as it stands, or a call
+ * to the same tool is written there and so are its arguments, whatever form the agent gave it.
+ */
+function echoes(body: string, call: ReturnType<typeof readCall>, given: string): boolean {
+  if (given.includes(packed(body))) return true;
+  if (!call) return false;
+  // Under any name that runs the same tool.
+  const tool = TOOL_ALIASES[call.name] ?? call.name;
+  const names = [call.name, tool, ...Object.keys(TOOL_ALIASES).filter((from) => TOOL_ALIASES[from] === tool)];
+  if (!names.some((name) => given.includes(`<function=${name}>`) || given.includes(`"name":"${name}"`))) return false;
+  // The longest say enough: each look goes through the whole conversation.
+  return [...leaves(call.arguments)].sort((a, b) => b.length - a.length).slice(0, 16).every((leaf) => given.includes(leaf));
+}
+
+/** `text` without its code and without the calls that only repeat what the agent was given: what may hold a call of its own. */
+export function ownText(text: string, given: string): string {
+  const own = (whole: string, body: string) => (echoes(body, readCall(body), given) ? "" : whole);
+  return text.replace(CODE_OR_CALL, (whole, body: string | undefined) => (body === undefined ? "" : own(whole, body)))
+    .replace(/<function=[\w.-]+>[\s\S]*?(?:<\/function>|$)/g, (whole) => own(whole, whole));
 }
 
 /** A parameter's value. Qwen writes it on lines of its own: only the newline each side isn't part of it. One written inline is trimmed. */

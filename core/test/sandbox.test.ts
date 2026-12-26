@@ -170,7 +170,8 @@ describe.skipIf(!sandboxRunnable)("the sandbox", () => {
       let launcher: string[] = [];
       const transport = mcpStdioTransport({ start: async () => {
         const child = await box().start(["node", "/workspace/mcp.cjs"], "/workspace", { WHO: "ada", HOME: "/nope", PATH: "/nope", BASH_ENV: "/workspace/evil.sh" });
-        launcher = readFileSync(`/proc/${child.pid}/environ`, "utf8").split("\0");
+        // Empty while the kernel still sets the new program up, which can be a moment after the spawn returns.
+        launcher = (await vi.waitUntil(() => readFileSync(`/proc/${child.pid}/environ`, "utf8"), { interval: 5 })).split("\0");
         return child;
       } });
       const client = new McpClient({ name: "test", version: "1", requestTimeoutMs: 15_000 });
