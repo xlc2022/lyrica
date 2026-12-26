@@ -1817,7 +1817,8 @@ change comes again with `running`:
 
 Each command is compared by the network it started with, so one kept through
 an earlier change counts again only for what it still has. `lyrica admin net`
-asks nothing and leaves running commands alone. The browser closes on any
+asks nothing and leaves running commands alone, and so do moving a thread into
+a project with less access and importing settings. The browser closes on any
 change ("Web" below), and a local MCP server starts again with the new network
 at the next turn.
 
