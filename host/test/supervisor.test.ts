@@ -418,7 +418,7 @@ describe.skipIf(!python)("Strata", () => {
       expect(cfg.args).toEqual(["--model", model, "--draft", "/models/dflash.gguf", "--parallel", "1", "--host-selector", "0", "--prefill-chunk", "2048",
         "--ctx", "204800", "--kv", "fp16", "--mmproj", "/models/mmproj.gguf", "--vision-mode", "cpu"]);
       // GLIMMER_MARGIN unset is exact drafting; a log would hold what the engine prints.
-      expect(cfg).toMatchObject({ model_name: "muse", gpu: [1], env: { GLIMMER_LOOP_BREAK: "0", GLIMMER_KV_RESIDENT: "13" }, sampling: { temperature: 1, top_p: 0.95, top_k: 64 } });
+      expect(cfg).toMatchObject({ model_name: "muse", gpu: [1], engine_silence_s: 7200, env: { GLIMMER_LOOP_BREAK: "0", GLIMMER_KV_RESIDENT: "13" }, sampling: { temperature: 1, top_p: 0.95, top_k: 64 } });
       expect(cfg.env).not.toHaveProperty("GLIMMER_MARGIN");
       expect(cfg).not.toHaveProperty("log");
     } finally {

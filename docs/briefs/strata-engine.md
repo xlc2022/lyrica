@@ -4,7 +4,7 @@
 settings. The engine compiles, and its server starts under the host's
 supervisor in the locked-down container. The long-conversation fix has only
 its logic test. Still to do on a CMP 100-210: run this image, repeat the
-conversation that was read again, and time pictures.
+conversation that was read again, and read a large picture.
 
 Owner: the "Add Strata as a host engine" thread. Tests: the host with an
 unlocked CMP 100-210 (Volta, 16 GB, a PCIe 1.0 x1 link).
@@ -70,12 +70,28 @@ These still read the whole conversation again:
 - the first turn of a new day, since the model's template puts the date at
   the top.
 
-## Pictures (untested)
+## Pictures
 
 Meta's INT4 projector runs on the processor (`--vision-mode cpu`), so the
-context stays at 200K or 256K. Nobody has timed it yet. On the GPU instead,
-the context would drop to about 128K with little room to spare. Strata takes
-up to four pictures of 8 MiB each in a request, and no GIFs.
+context stays at 200K or 256K. It reads correctly and slowly. Timed on the
+test host's four-core i5-4590, with the build made by hand:
+
+| Picture | Before the first word | The same picture again |
+| --- | --- | --- |
+| 256 px | 77 s | 2 s |
+| 512 px | 318 s | 2 s |
+| 896 px, the largest it reads | not finished after 5 minutes; about 16 minutes by its size | |
+
+- A larger picture is scaled down to 896 px. Every picture is stretched to a
+  square, so a wide screenshot loses its proportions. Reading one is untested.
+- Strata ends an engine that says nothing for 300 seconds. The host's config
+  allows two hours (`engine_silence_s`), enough for the four pictures a
+  request may carry. An engine that has stopped working is still ended after
+  90 seconds. The answer's stream carries a keep-alive every 10 seconds, so
+  no time limit of the host or lyricad ends it.
+- The GPU can't read them on a 16 GB card. The engine expands the projector
+  to 3.6 GiB, and the smallest setup measured (128K, Q4_1) leaves 2.5 GiB.
+- A request takes up to four pictures of 8 MiB each, and no GIFs.
 
 ## What Strata doesn't do
 

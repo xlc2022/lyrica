@@ -12,7 +12,7 @@
     "topP": 0.95,
     "topK": 64
   },
-  "notes": "Muse Glimmer 1.5 (Meta, Apache 2.0) in ISTA-DASLab's 3-bit GSQ-RCO file, for Strata on a 16 GB V100 or an unlocked CMP 100-210, with the DFlash-2 drafter strata-v100 pins and Meta's INT4 projector. It always thinks. On a CMP 100-210 it wrote 65 to 104 tokens a second with 177K tokens loaded, at 200K of context. Pictures are read on the processor, which nobody has run there yet. Sampling: Meta's card, https://huggingface.co/meta-models/Muse-Glimmer-1.5-30B (temperature 1.0, top-p 0.95, top-k 64).",
+  "notes": "Muse Glimmer 1.5 (Meta, Apache 2.0) in ISTA-DASLab's 3-bit GSQ-RCO file, for Strata on a 16 GB V100 or an unlocked CMP 100-210, with the DFlash-2 drafter strata-v100 pins and Meta's INT4 projector. It always thinks. On a CMP 100-210 it wrote 65 to 104 tokens a second with 177K tokens loaded, at 200K of context. Pictures are read on the processor: 5 minutes for a 512-pixel one on four cores. Sampling: Meta's card, https://huggingface.co/meta-models/Muse-Glimmer-1.5-30B (temperature 1.0, top-p 0.95, top-k 64).",
   "repo": "ISTA-DASLab/Muse-Glimmer-1.5-30B-GSQ-RCO-GGUF",
   "revision": "d332e319c585a31e6fc90b5631b93f625c5537e7",
   "files": [

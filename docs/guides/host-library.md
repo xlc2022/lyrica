@@ -127,6 +127,11 @@ The model answers one request at a time. When a different chat uses it, the
 next message in the first chat takes longer, because the model reads that
 chat again. A chat with a picture takes longer on each message.
 
+The processor reads the pictures, which is slow. On a four-core processor, a
+small picture (512 pixels) takes 5 minutes and a photo takes approximately 16
+minutes. To send no pictures to this model, set **Vision** to off in
+**Settings → Serving**.
+
 ## Set up a Maya model
 
 | Starter | Reads images | Drafting | Refusal ablation |
