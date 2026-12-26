@@ -5,7 +5,8 @@
 // empty draft). "/" at the start opens the commands (Commands.tsx). The unsent text is kept on lyricad, one
 // draft per thread, never in the browser.
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ComponentProps, type ReactNode } from "react";
-import { draft as loadDraft, saveDraft, upload, type ThreadSettings, type ThreadSettingsChange } from "./api.ts";
+import { draft as loadDraft, saveDraft, upload, type Pool, type ThreadSettings, type ThreadSettingsChange } from "./api.ts";
+import { useHandover } from "./new-thread.ts";
 import { Icon } from "./icons.tsx";
 import { agentName } from "./name.ts";
 import { ATTACH_EVENT, ATTACH_KEY, EDIT_IMAGE_EVENT, EDIT_MESSAGE_EVENT, type EditMessageRequest, take, type AttachRequest, type EditImageRequest } from "./links.ts";
@@ -35,8 +36,8 @@ export function ComposerRow({ settings, onSettings, onAttach, onTools, mic, chil
   );
 }
 
-export function Composer({ base, busy, onSend, onStop, settings, machines, onSettings, onError, commands }: {
-  base: string; busy: boolean; onSend: (text: string) => Promise<boolean>;
+export function Composer({ pool, base, busy, onSend, onStop, settings, machines, onSettings, onError, commands }: {
+  pool: Pool; base: string; busy: boolean; onSend: (text: string) => Promise<boolean>;
   /** Stops the turn and hands back the text of the follow-ups that drops. */
   onStop: () => string;
   settings?: ThreadSettings;
@@ -178,8 +179,17 @@ export function Composer({ base, busy, onSend, onStop, settings, machines, onSet
   // "/" commands: a popover above the box while one is typed; a sent line naming one runs it instead.
   const [said, setSaid] = useState("");
   const menuId = useId();
-  const cmd = useCommands(draft, (text) => { typed.current = true; setDraft(text); area.current?.focus(); }, commands,
+  // The text as a command just left it, before the render that shows it: /new empties the box, then starts the thread.
+  const text = useRef(draft);
+  text.current = draft;
+  const cmd = useCommands(draft, (t) => { typed.current = true; text.current = t; setDraft(t); area.current?.focus(); }, commands,
     { say: setSaid, fail: onError, id: menuId });
+
+  const moving = useHandover({
+    pool, base, area, empty: () => loaded && !text.current,
+    gave: () => { cancel(); if (known.current.text) write(base, ""); },
+    take: (t) => { typed.current = true; setDraft(t); },
+  });
 
   // Grow with the text, up to the CSS max-height. The text is measured in a hidden copy of the box: collapsing the box
   // itself to measure it would, for that layout, hand its height to the conversation above, and a conversation
@@ -219,7 +229,7 @@ export function Composer({ base, busy, onSend, onStop, settings, machines, onSet
   const handBack = (text: string) => { if (text) setDraft((d) => (d ? `${text}\n\n${d}` : text)); };
   const submit = async () => {
     const text = draft.trim();
-    if (!text) return;
+    if (!text || moving()) return;
     if (!uploads.length && cmd.runLine(text)) return;
     if (uploads.some((x) => !x.error)) return;
     stopReading();

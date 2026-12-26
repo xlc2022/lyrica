@@ -1383,7 +1383,8 @@ new-thread defaults from `GET …/thread-defaults?pool=general|private`; switch
 changes and attached File objects stay in component memory per pool. Only Send
 creates the thread, then PATCHes its changed settings, uploads its files and
 sends the first message with their paths. Dictation uses `POST …/transcribe?pool=`
-without creating a thread. Leaving home discards the unsent text and files.
+without creating a thread. Leaving home discards the unsent text and files,
+except text typed while a new thread opens (**Opening a new thread**, below).
 
 The content is one column in a centred block at most 960 px wide.
 Beneath the box the cards sit side by side (auto-fit, each at least 240 px) and
@@ -1969,6 +1970,13 @@ local/cloud chip and preset, then each model host's state as a dot and word.
   draft over 64 KiB shows "The draft is too long to keep." in the error line.
   The + menu's Images switch has the tooltip "Image creation and editing in
   this thread."
+- **Opening a new thread** (`src/new-thread.ts`; New thread, New project and
+  `/new`): the page being left stays usable until the server answers. Text
+  typed meanwhile in a message box that was empty, the home box too, moves to
+  the new thread's box with the caret, and Enter doesn't send it from the old
+  one. A box that already held unsent text keeps it all, and text typed in a
+  private thread never moves to a general one. If the thread can't be
+  started, the text stays where it is.
 - **Dictation** (`src/Voice.tsx`, DESIGN.md "Voice"): the mic in the row
   under the box records 16 kHz mono PCM through an AudioWorklet
   (`public/dictation-worklet.js`). While it records the icon is accent and
