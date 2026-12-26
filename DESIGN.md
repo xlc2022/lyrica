@@ -4144,7 +4144,8 @@ a later turn. Subagents and Plan mode cannot offer a handover.
 - To send a form, the tool asks first in all modes. The card shows the site
   and what would be sent (a password as dots).
 - The driver of the browser decides from the page what sends a form. It
-  acts only with the yes of the gate for that call. The browser stops a
+  acts only with the yes of the gate for that call, and only while the form
+  is the one the card showed. The browser stops a
   page load that posts without one.
 - A form that only searches does not ask. A posted form that is one plain
   text box also does not ask, unless it says that it deletes or removes

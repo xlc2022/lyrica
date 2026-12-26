@@ -105,9 +105,10 @@ async function receive(download, id, d) {
 
 // The page's side, in a world of its own, so the page's scripts can't reach or change it. Numbers are kept per
 // element and never reused in a browser's life, so an old number can't come to mean something else on a new page.
-const PAGE = `((start) => {
-  if (globalThis.__ly) return;
-  const S = { n: start, ids: new WeakMap(), els: new Map(), held: new WeakSet(), frames: [], over: false, overOn: null, onOver: (ev) => { if (ev.isTrusted) S.over = true; } };
+// The world keeps its document's own number (`seq`), and answers it: an address that changes without a new document keeps it.
+const PAGE = `((seq) => {
+  if (globalThis.__ly) return globalThis.__ly.seq;
+  const S = { n: 0, ids: new WeakMap(), els: new Map(), held: new WeakSet(), frames: [], over: false, overOn: null, onOver: (ev) => { if (ev.isTrusted) S.over = true; } };
   const SKIP = new Set(["SCRIPT", "STYLE", "NOSCRIPT", "TEMPLATE", "HEAD", "META", "LINK", "SVG", "CANVAS", "VIDEO", "AUDIO", "OBJECT", "EMBED"]);
   const ROLES = { button: "button", link: "link", checkbox: "checkbox", radio: "radio", tab: "tab", menuitem: "menu item", menuitemcheckbox: "checkbox", menuitemradio: "radio", option: "option", switch: "checkbox", combobox: "field", textbox: "field", searchbox: "field" };
   const clean = (s, max = 100) => { s = String(s ?? "").replace(/\\s+/g, " ").trim(); return s.length > max ? s.slice(0, max) + "…" : s; };
@@ -190,17 +191,27 @@ const PAGE = `((start) => {
     };
     if (document.body) walk(document.body, false);
     flush();
-    return { url: location.href, title: clean(document.title, 200), text: out.join("\\n"), n: S.n };
+    return { url: location.href, title: clean(document.title, 200), text: out.join("\\n"), seq };
   }
   const find = (n) => { const el = S.els.get(n)?.deref(); return el && el.isConnected ? el : null; };
+  // One tab: a form that would answer in another, by its own target, its button's or the page's base, answers here.
+  const stay = (form) => { form.setAttribute("target", "_self"); for (const e of form.elements) e.removeAttribute("formtarget"); };
+  const opens = (el, attr) => /^_blank$/i.test(el.getAttribute(attr) ?? "");
+  /** The same for every form of the page that would open a new tab, before the user's own click or key. */
+  const stayAll = () => {
+    const base = document.querySelector("base[target]");
+    for (const form of document.forms) {
+      if ((form.hasAttribute("target") ? opens(form, "target") : base && opens(base, "target")) || [...form.elements].some((e) => opens(e, "formtarget"))) stay(form);
+    }
+  };
   /** Where to click it, or that a synthetic click was made because something covers it. */
   function point(n) {
     const el = find(n);
     if (!el) return { gone: true };
     if (el.disabled) return { fail: "it is disabled" };
-    // One tab: a link or form that would open another opens here.
-    const opener = el.closest("a[target], form[target]") ?? (el.form?.hasAttribute("target") ? el.form : null);
-    if (opener) opener.target = "_self";
+    const link = el.closest("a[target]"), form = el.form ?? el.closest("form");
+    if (link) link.target = "_self";
+    if (form) stay(form);
     el.scrollIntoView({ block: "center", inline: "center", behavior: "instant" });
     const r = el.getBoundingClientRect();
     const x = r.left + r.width / 2, y = r.top + r.height / 2;
@@ -223,6 +234,7 @@ const PAGE = `((start) => {
     const k = kind(el, getComputedStyle(el));
     if (k !== "field" && k !== "password field") return { fail: "it isn't a field to type into" };
     if (el.disabled || el.readOnly) return { fail: "it can't be changed" };
+    if (el.form) stay(el.form);
     el.scrollIntoView({ block: "center", inline: "center", behavior: "instant" });
     el.focus();
     if (typeof el.select === "function") { try { el.select(); } catch {} }
@@ -242,8 +254,8 @@ const PAGE = `((start) => {
     el.dispatchEvent(new Event("change", { bubbles: true }));
     return {};
   }
-  /** The form this action would send, or null: a click on a submit control, or Enter in a form's field. */
-  function sends(n, how) {
+  /** The form this action would send, or null: a click on a submit control, or Enter in a form's field once it holds the text typed first. */
+  function sends(n, how, text) {
     const el = find(n);
     if (!el) return null;
     let form, by;
@@ -279,7 +291,8 @@ const PAGE = `((start) => {
       if (!k || k === "button" || e.disabled) continue;
       if ((k === "checkbox" || k === "radio") && !e.checked) continue;
       // A file field shows the names of the files it holds.
-      const v = k === "checkbox" || k === "radio" ? "yes" : k === "file field" ? [...e.files].map((f) => f.name).join(", ") : value(e);
+      const v = k === "checkbox" || k === "radio" ? "yes" : k === "file field" ? [...e.files].map((f) => f.name).join(", ")
+        : e === el && text !== undefined ? (e.type === "password" ? text && "•••" : clean(text, 200)) : value(e);
       if (v || k === "password field") fields.push({ name: name(e, k).replace(/\\s*[:：]$/, "") || k, value: v });
     }
     let to = location.host;
@@ -295,7 +308,8 @@ const PAGE = `((start) => {
   const frameIndex = (el) => S.frames.indexOf(el);
   /** Where a frame's page starts on screen, inside its border and padding. */
   const box = (el) => { const r = el.getBoundingClientRect(), st = getComputedStyle(el); return { x: r.left + el.clientLeft + parseFloat(st.paddingLeft), y: r.top + el.clientTop + parseFloat(st.paddingTop) }; };
-  globalThis.__ly = { snap, point, over, focus, pick, sends, hold, what, frameIndex, box, fileField };
+  globalThis.__ly = { seq, stayAll, snap, point, over, focus, pick, sends, hold, what, frameIndex, box, fileField };
+  return seq;
 })`;
 
 // Camoucat evaluates in an isolated world. A fresh document gets fresh
@@ -303,8 +317,7 @@ const PAGE = `((start) => {
 async function inFrame(id, expression) {
   if (id.isDetached()) throw new Error("the frame is gone");
   if (!frames.has(id)) {
-    await id.evaluate(`${PAGE}(0)`);
-    frames.set(id, { seq: ++seq, parent: id.parentFrame() });
+    frames.set(id, await id.evaluate(`${PAGE}(${++seq})`));
   }
   return id.evaluate(expression);
 }
@@ -319,30 +332,34 @@ async function onOwner(id, fn) {
 async function offset(id) {
   if (id === frame) return { x: 0, y: 0 };
   const own = await onOwner(id, (el) => __ly.box(el));
-  const up = await offset(frames.get(id).parent);
+  const up = await offset(id.parentFrame());
   return { x: up.x + own.x, y: up.y + own.y };
 }
 
 /** Scrolls a frame into view in each frame around it, outermost first. */
 async function reveal(id) {
   if (id === frame) return;
-  await reveal(frames.get(id).parent);
+  await reveal(id.parentFrame());
   await onOwner(id, (el) => el.scrollIntoView({ block: "center", inline: "center", behavior: "instant" }));
 }
 
-/** Our number for a frame world's own number for an element. */
-function number(id, local) {
-  const key = `${frames.get(id).seq}:${local}`;
-  if (!numbers.has(key)) { numbers.set(key, ++refs); byNumber.set(refs, { id, seq: frames.get(id).seq, local }); }
+/** Our number for an element's own number in a frame's document. */
+function number(id, seq, local) {
+  const key = `${seq}:${local}`;
+  if (!numbers.has(key)) { numbers.set(key, ++refs); byNumber.set(refs, { id, seq, local }); }
   return numbers.get(key);
 }
 /** The frame and its own number for one of ours, or null when that page has changed since. */
-function element(n) {
+async function element(n) {
   const e = byNumber.get(Number(n));
-  return e && frames.get(e.id)?.seq === e.seq ? e : null;
+  // The frame went somewhere: only its own world knows whether that was a new document.
+  if (e && !frames.has(e.id)) await quiet(inFrame(e.id, "0"));
+  return e && frames.get(e.id) === e.seq ? e : null;
 }
 /** Runs a call on one of our numbers in its frame's world; undefined when it is gone. */
-const onElement = (n, call) => { const e = element(n); return e ? inFrame(e.id, call(e.local)) : Promise.resolve(undefined); };
+const onElement = async (n, call) => { const e = await element(n); return e ? inFrame(e.id, call(e.local)) : undefined; };
+/** The form an action on one of our numbers would send, if any. */
+const formOf = (n, how, text) => onElement(n, (local) => `__ly.sends(${local}, ${JSON.stringify(how)}, ${JSON.stringify(text)})`);
 
 /** Waits for what an action set off: a page load if one began, then a moment for the page to fill itself in. */
 async function settle() {
@@ -366,7 +383,7 @@ const FRAME_DEPTH = 3, FRAME_COUNT = 20;
 /** A frame's page as text, our numbers on it, with each frame it shows read in where it stands. */
 async function frameText(id, depth, count) {
   const s = await inFrame(id, "__ly.snap()");
-  let text = s.text.replace(/\uE000(\d+)\uE001/g, (_, n) => `[${number(id, Number(n))}]`);
+  let text = s.text.replace(/\uE000(\d+)\uE001/g, (_, n) => `[${number(id, s.seq, Number(n))}]`);
   const kids = new Map();
   for (const kid of id.childFrames()) {
     const i = await onOwner(kid, (el) => __ly.frameIndex(el)).catch(() => -1);
@@ -445,6 +462,7 @@ async function view({ events, size }) {
     }
     // Do not send queued typing or a click to a different site after a redirect.
     if (live.pending || !live.shown || live.shown !== origin()) continue;
+    if (e.kind === "click" || e.kind === "down" || e.kind === "key") for (const f of tab.frames()) await quiet(inFrame(f, "__ly.stayAll()"));
     if (e.kind === "text") await tab.keyboard.insertText(e.text);
     else if (e.kind === "key") await tab.keyboard.press(e.key);
     else {
@@ -483,14 +501,14 @@ const ops = {
     return { ...(await snapshot()), ...(await seen()), status };
   },
   read: () => snapshot(),
-  async sends({ action, ref, submit }) {
+  async sends({ action, ref, submit, text }) {
     const how = action === "click" ? "click" : action === "type" && submit ? "enter" : undefined;
-    const form = how ? await onElement(ref, (n) => `__ly.sends(${n}, ${JSON.stringify(how)})`) : null;
+    const form = how ? await formOf(ref, how, text) : null;
     return { sends: form?.free ? null : form ?? null, ...((await onElement(ref, (n) => `__ly.what(${n})`)) ?? (await page("({ site: location.host, what: '' })"))) };
   },
   async click({ ref, approved }) {
     return acting(ref, "click", approved, async () => {
-      const e = element(ref);
+      const e = await element(ref);
       if (!e) return { gone: true };
       // A thing in a frame: the frame into view first, then the thing in it, and the click where both put it.
       await reveal(e.id);
@@ -508,15 +526,15 @@ const ops = {
       }
       if (seen === "clicked") return {};
       // Its frame went to another page meanwhile: what it was is gone.
-      if (!seen) return element(ref) ? { fail: "the pointer couldn't reach it" } : { gone: true };
-      if (!element(ref)) return { gone: true };
+      if (!seen) return await element(ref) ? { fail: "the pointer couldn't reach it" } : { gone: true };
+      if (!await element(ref)) return { gone: true };
       await tab.mouse.click(x, y);
       return {};
     });
   },
   async type({ ref, text, submit, approved }) {
     return acting(ref, submit ? "enter" : undefined, approved, async () => {
-      const e = element(ref);
+      const e = await element(ref);
       if (!e) return { gone: true };
       await reveal(e.id);
       const f = await inFrame(e.id, `__ly.focus(${e.local})`);
@@ -525,14 +543,14 @@ const ops = {
       else if (!f.empty) await tab.keyboard.press("Delete");
       if (submit) await tab.keyboard.press("Enter");
       return {};
-    });
+    }, text);
   },
   async select({ ref, text }) {
     return acting(ref, undefined, false, async () => (await onElement(ref, (n) => `__ly.pick(${n}, ${JSON.stringify(String(text ?? ""))})`)) ?? { gone: true });
   },
   async attach({ ref, file }) {
     return acting(ref, undefined, false, async () => {
-      const e = element(ref);
+      const e = await element(ref);
       if (!e) return { gone: true };
       const handle = await e.id.evaluateHandle(`__ly.fileField(${e.local})`);
       try {
@@ -587,11 +605,16 @@ async function finishDownloads() {
   return out;
 }
 
-/** One action on a numbered thing: refused without a go-ahead when it would send a form, and a post it sets off without one is stopped. */
-async function acting(ref, how, approved, run) {
-  const form = how ? (await onElement(ref, (n) => `__ly.sends(${n}, ${JSON.stringify(how)})`)) ?? null : null;
-  if (form && !form.free && !approved) return { unapproved: form };
-  mayPost = approved || form?.free ? element(ref)?.id : undefined;
+/**
+ * One action on a numbered thing: refused without a go-ahead when it would send a form, or when `approved`, the form
+ * the user said yes to, isn't what it would send now. A post it sets off without a go-ahead is stopped.
+ */
+async function acting(ref, how, approved, run, text) {
+  const e = await element(ref);
+  if (!e) return { ...(await snapshot()), fail: GONE };
+  const form = how ? await formOf(ref, how, text) ?? null : null;
+  if (approved ? JSON.stringify(form) !== JSON.stringify(approved) : form && !form.free) return { unapproved: true, changed: !!approved };
+  mayPost = approved || form?.free ? e.id : undefined;
   heldPost = undefined;
   try {
     const r = await run();
@@ -599,9 +622,10 @@ async function acting(ref, how, approved, run) {
     if (r.gone) return { ...(await snapshot()), fail: GONE };
     await settle();
   } finally { mayPost = undefined; }
-  if (heldPost) {
+  if (heldPost?.apart) notes.push(`The page tried to send a form to ${heldPost.to} in a new tab, which this browser can't do. Nothing was sent.`);
+  else if (heldPost) {
     await onElement(ref, (n) => `__ly.hold(${n})`).catch(() => {});
-    notes.push(`The page tried to send a form to ${heldPost}. That needs the user's go-ahead, so nothing was sent; the same action again asks them.`);
+    notes.push(`The page tried to send a form to ${heldPost.to}. That needs the user's go-ahead, so nothing was sent; the same action again asks them.`);
   }
   return snapshot();
 }
@@ -616,11 +640,14 @@ async function intercept(route) {
     const yes = await new Promise((resolve) => { live.pending = { post, resolve }; });
     return yes ? route.continue() : route.abort("aborted");
   }
-  if (mayPost && mayPost === r.frame()) {
+  // A new tab's first request has no frame yet, and Playwright throws.
+  let from;
+  try { from = r.frame(); } catch {}
+  if (mayPost && mayPost === from) {
     mayPost = undefined;
     return route.continue();
   }
-  try { heldPost = new URL(r.url()).host; } catch { heldPost = "another page"; }
+  heldPost = { to: URL.parse(r.url())?.host || "another page", apart: !from };
   return route.abort("aborted");
 }
 
