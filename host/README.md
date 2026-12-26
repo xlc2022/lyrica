@@ -184,8 +184,9 @@ host-api asks the updater for the full list, by ID (`{ "engines":
 1. The updater refuses a name that is not in the `engines.conf` of the
    installed release, and a host whose NixOS configuration sets the list.
 2. For a new engine, it unpacks the running commit into a tree of its own
-   and runs `install.sh --prepare` there. This checks that Docker's drive has
-   room for the new engines, then downloads or builds their images. The host
+   and runs `install.sh --prepare` there. This checks that the drive with
+   Docker's images (the folder of containerd with its image store) has room
+   for the new engines, then downloads or builds their images. The host
    continues to serve. If this fails, nothing changes.
 3. It pauses the host and installs the same commit with the new list, as an
    update does. If host-api does not answer with those engines in 5 minutes,
@@ -225,7 +226,8 @@ in operation is the installed folder from then on.
   the file `/var/lib/lyrica-host-update/running`, which makes
   `lyrica-host-update.path` start the updater again, after a reboot also.
   That run records `failed` with `stopped`, and resumes the host unless it
-  was paused before the update. A run of `install.sh` by hand clears the
+  was paused before the update. If the host came up on the new release, that
+  run also records its tree as the installed one. A run of `install.sh` by hand clears the
   step also, when no update holds the lock of the updater.
 
 ### On NixOS
@@ -2179,7 +2181,8 @@ For ROCm, it adds `compose.hsa.yaml` for `--hsa-override`, and
 `compose.cdi.yaml` replaces the GPU reservations with CDI devices.
 
 It does the same on a driver from 525 to 569, which is older than the CUDA
-12.8 of the images. The cause: the container toolkit would put the
+12.8 of the images. On a CMP 100-210 with Strata, whose image is CUDA 12.9,
+it does this on a driver up to 574. The cause: the container toolkit would put the
 forward-compat library of CUDA before that of the driver, and that library
 runs only on datacenter cards. `install.sh` then does these steps:
 
@@ -2342,7 +2345,14 @@ out, and nothing outside can reach it.
   `DOCKER-USER` and `INPUT`). The rules let replies through. They drop each
   connection that host-api starts, to the internet or to this machine, DNS
   for outside names included.
-- `install.sh` applies the rules before it starts the stack.
+- This machine also has an address on the bridge of each internal network
+  (`models`, `fetch-api` and `tailscale-api`). A second chain on `INPUT`
+  (`LYRICA-HOST-INNER`) drops each connection that a container starts to
+  this machine there. The containers still reach each other.
+- `install.sh` applies the rules before it starts the stack. On the first
+  install, it adds the rules for the internal networks immediately after
+  Docker makes them, and keeps the names of their bridges in `.env`
+  (`INTERNAL_BRIDGES`).
 - `install.sh` installs `lyrica-host-egress.service`. The service applies
   the rules before Docker starts at boot, and again on each Docker restart.
 - At boot, the service also waits a maximum of a minute for the LAN address
@@ -2353,8 +2363,8 @@ out, and nothing outside can reach it.
   resolve, and outside names never do. Its networks have no IPv6.
 - Without systemd, run `host/egress.sh apply` yourself after each boot and
   each Docker restart.
-- `install.sh` checks that host-api cannot connect out, and stops host-api
-  if it can.
+- `install.sh` checks that host-api cannot connect out, or to this machine
+  through an internal network, and stops host-api if it can.
 
 #### A LAN address that changes
 

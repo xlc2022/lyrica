@@ -89,6 +89,7 @@ if [ "\${2:-}" = --engines ]; then
   fi
   case $3 in *koharu*) ;; *) echo "$3" >"${engines}" ;; esac
 fi
+sed -i "s#^HOST_COMMIT=.*#HOST_COMMIT=$LYRICA_HOST_COMMIT#" .env
 echo "$LYRICA_HOST_COMMIT" >"${running}"
 if [ "\${2:-}" = --models ]; then
   sed -i "s#^MODELS_DIR=.*#MODELS_DIR=$3#" .env
@@ -321,6 +322,19 @@ describe("lyrica-host-update, stopped partway", () => {
       expect(w.api.state).toBe(before);
       expect(existsSync(join(w.dir, "running"))).toBe(false);
     }
+  });
+
+  it("keeps the release the host came up on when the run died before it could record it", async () => {
+    const w = await world();
+    const two = w.release("two");
+    await w.run("--tag", "update/two");
+    // As a power loss during probation leaves it: the new commit answers, and the folder recorded is the one before.
+    writeFileSync(join(w.dir, "current"), `${join(w.checkout, "host")}\n`);
+    writeFileSync(join(w.dir, "status", "state.json"), JSON.stringify({ available: true, state: "building", tag: "update/two" }));
+    const r = await w.run("--engines", "comfyui,kokoro");
+    expect(r.code, r.err).toBe(0);
+    expect(w.commitNow()).toBe(two);
+    expect(w.current()).toBe(join(w.releases, two, "host"));
   });
 
   it("clears a step left by a run that died, so the next request goes through", async () => {

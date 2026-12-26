@@ -92,8 +92,8 @@ unlock at power-off.
 requirements and effects:
 
 - It needs the proprietary NVIDIA driver (not `-open`) from a branch
-  between 525 and 580. Branch 580 is the last for Volta. Below 570, the
-  host needs Docker 28 or later.
+  between 525 and 580. Branch 580 is the last for Volta. Below 570, or
+  below 575 with Strata, the host needs Docker 28 or later.
 - It needs Secure Boot off and the headers of the kernel.
 - It builds a kernel module.
 - It blacklists `nouveau` and `nvidia_drm`. Thus a desktop that an NVIDIA

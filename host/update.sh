@@ -97,6 +97,19 @@ resume() { # then optional: seconds to wait for host-api, which a reboot starts 
   api_logged POST /host/v1/resume || say "the host may still be paused: resume it on its dashboard"
   : >"$RUNNING"
 }
+# A run that died after its install and before probation passed leaves host-api on the new commit while
+# `current` names the tree before it: the next change would install that one. What host-api answers with is what runs.
+follow() { # as resume
+  local waited=0 commit dir
+  until commit=$(host_commit); [ -n "$commit" ] || [ "$waited" -ge "$1" ]; do sleep "$POLL"; waited=$((waited + POLL)); done
+  [[ $commit =~ ^[0-9a-f]{40}$ ]] || return 0
+  dir=$RELEASES/$commit/host
+  # A models folder or engines alone keep the commit, and `current` with it.
+  grep -qx "HOST_COMMIT=$commit" "$(cat "$UPDATE/current" 2>/dev/null)/.env" 2>/dev/null && return 0
+  grep -qx "HOST_COMMIT=$commit" "$dir/.env" 2>/dev/null || return 0
+  printf '%s\n' "$dir" >"$UPDATE/current"
+  say "the host runs ${commit:0:12}: its tree is the installed one"
+}
 settle() { # as resume
   local s
   resume "${1:-0}"
@@ -108,6 +121,7 @@ settle() { # as resume
     TAG=$(jq -r '.tag // empty' "$STATE_FILE") MODELS=$(jq -r '.models // empty' "$STATE_FILE")
     ENGINES=$(jq -r 'if .engines then .engines | join(",") else "-" end' "$STATE_FILE")
   fi
+  case "$s" in building|rolling-back) follow "${1:-0}" ;; esac
   set_state failed "${TAG:-}" stopped
   say "$(what) stopped at $s"
 }
