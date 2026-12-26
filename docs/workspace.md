@@ -2110,7 +2110,8 @@ The **Web search** switch enables two tools (`extension/src/web.ts`,
   to subagents whose role includes it (the researcher). A subagent has
   its own browser and profile without its parent's logins. Its browser
   closes when the subagent finishes.
-- `web_fetch` otherwise runs `curl` in the thread's sandbox, the URL one argument,
+- `web_fetch` otherwise runs `curl` in the thread's sandbox, the URL one argument
+  taken as written (`--globoff`: its brackets and braces mean nothing to curl),
   so the internet switch and allowed hosts above decide what it can reach:
   a private thread with internet off reads only its allowed hosts. It
   sends a browser's user agent, follows up to 5 redirects, gives up after
@@ -2124,7 +2125,9 @@ The **Web search** switch enables two tools (`extension/src/web.ts`,
   page by page. It reads either in a child process that is killed past 30
   seconds or 768 MB of memory, so a hostile page or file can't stop
   `lyricad` or take it down. It
-  passes text and JSON through, and refuses other types. A page that is
+  passes text and JSON through, and refuses other types. The heading names, and
+  relative links start from, the address the redirects ended at (or the page's
+  `<base href>`, for links). A page that is
   nearly empty and has scripts gets one render attempt in a fresh
   Camoucat session under the same network switches. It has no thread
   cookies and loads no images, media or fonts. The fuller text wins.
@@ -2465,7 +2468,8 @@ lookups (`services.lyrica.mcpNixos`, docs/guides/nixos-mcp.md).
   way before the new token is tried). A private
   server is registered, and so connected and sent its token, only once
   its host has passed that check in this `lyricad` process (after a
-  restart: at session start, before Pi connects anything). The check
+  restart: at session start, before Pi connects anything). A later check
+  leaves that pass in place while it looks the name up. The check
   resolves DNS separately from the connection, so DNS rebinding isn't
   prevented, as for private Git accounts. A local server has no host:
   its facts line says "this machine", and either pool takes it. Each use
@@ -2488,8 +2492,15 @@ lookups (`services.lyrica.mcpNixos`, docs/guides/nixos-mcp.md).
   Pi's own `mcp.json` files are never read, its `mcp.log` is `/dev/null`,
   and the transport sends the token as a bearer header itself (no
   `${VAR}` or `!command` expansion), refuses redirects, drops servers'
-  log notifications, and cuts each result to 16 KB in memory, a binary
-  resource replaced by a line naming it, so nothing reaches disk.
+  log notifications, and turns each result into text and pictures in memory
+  (`keepResult`): the text cut to 16 KB, a resource link as a line, an SVG
+  as its source, a picture only if it is PNG, JPEG, GIF or WebP by its
+  bytes, and any other binary data as a line naming it. So nothing reaches
+  disk, and no picture a provider refuses stays in the thread. An
+  `anyOf`, `oneOf` or `allOf` at the root of a tool's input schema, which
+  some providers refuse, is flattened, and the description says what it
+  asked for (`flattenRootCombinators`, `core/src/tool-schema.ts`; the
+  Claude plan uses it for the harness's own tools).
 - **A local server** is registered with its command, but Pi never starts
   it: Lyrica's transport (`mcpStdioTransport`) does, through
   `Workspace.startMcpServer`, in the thread's sandbox (its folder as the

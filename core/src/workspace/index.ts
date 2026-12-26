@@ -1878,16 +1878,18 @@ export class Workspace {
   private async checkMcpHost(userId: string, m: McpServerConfig): Promise<void> {
     const s = this.settings(userId);
     const key = `${userId}/${m.name}/${m.url}`;
-    this.mcpChecked.delete(key);
+    // An earlier check's mark stays while the name is looked up: a connection may be starting on it.
     let outside: boolean;
     try {
       outside = (await resolveHost(parseHost(mcpHost(m.url)).host)).outside;
     } catch {
       // Not resolved: not checked, so a private server stays unused this turn.
+      this.mcpChecked.delete(key);
       s.mcpServerState(m.name, "unreachable");
       return;
     }
     if (outside && m.pool === "private" && !m.offNetwork) {
+      this.mcpChecked.delete(key);
       // The server's state, which is where Settings offers Use anyway.
       s.mcpServerState(m.name, "offNetwork");
       throw new Error(`${mcpHost(m.url)} now resolves outside your network, so the MCP server ${m.name} isn't used; confirm it in Settings → MCP servers to use it again.`);

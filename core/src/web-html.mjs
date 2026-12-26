@@ -5,6 +5,7 @@
 // pictures } as its one IPC message and answers an HtmlRead or { error }, then exits.
 import { Readability } from "@mozilla/readability";
 import { parseHTML } from "linkedom";
+import { parse as parsePage, serialize } from "parse5";
 import TurndownService from "turndown";
 
 const oneLine = (s) => (s ?? "").replace(/\s+/g, " ").trim();
@@ -58,17 +59,14 @@ markdown.addRule("skip", { filter: SKIP, replacement: () => "" });
 
 /** The page's text and size as HtmlRead has them (web.ts). */
 function read({ html, url, maxChars, pictures }) {
-  // linkedom needs an <html> element: a fragment or an empty body gets one.
-  const parse = (h) => {
-    const { document } = parseHTML(h);
-    return document.documentElement ? document : parseHTML(`<!doctype html><html><head></head><body>${h}</body></html>`).document;
-  };
-  const document = parse(html);
+  // linkedom keeps the tags as written, and <html>, <head> and <body> are optional: parse5 puts them where a browser does.
+  const { document } = parseHTML(serialize(parsePage(html)));
   const shown = pictures ? picturesOf(document, pictures) : [];
+  const base = baseOf(document, url);
   for (const a of document.querySelectorAll("a[href]")) {
-    try { a.setAttribute("href", new URL(a.getAttribute("href"), url).href); } catch { /* left as it is */ }
+    try { a.setAttribute("href", new URL(a.getAttribute("href"), base).href); } catch { /* left as it is */ }
   }
-  const whole = parse(document.toString());
+  const whole = parseHTML(document.toString()).document;
   for (const el of whole.querySelectorAll(SKIP.join(","))) el.remove();
   const wholeText = oneLine(whole.body?.textContent);
   let article = null;
@@ -83,6 +81,14 @@ function read({ html, url, maxChars, pictures }) {
   const byline = useArticle ? oneLine(article.byline) : "";
   const head = [title && `# ${title}`, [url, byline, date].filter(Boolean).join(" · ")].filter(Boolean).join("\n");
   return { text: (head ? `${head}\n\n${body}` : body).slice(0, maxChars), chars: body.replace(/\s+/g, " ").length, pictures: shown };
+}
+
+/** What the page's relative links start from: its first `<base href>` when that is a web address, else `url`. */
+function baseOf(document, url) {
+  try {
+    const base = new URL(document.querySelector("base[href]")?.getAttribute("href") ?? "", url).href;
+    return /^https?:/.test(base) ? base : url;
+  } catch { return url; }
 }
 
 /** The first `max` pictures whose address, resolved against `here`, is below `under`, each once. */

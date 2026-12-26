@@ -1994,9 +1994,11 @@ interface ContextMeter { report(): ContextInfo | undefined; contextLines(): stri
     at most) through the thread's sandbox
     target's `run`, so its internet switch and allowed hosts apply.
     lyricad reads the result (`fetchedPage`): HTML in the charset it names
-    becomes Markdown (`htmlMarkdown`: Readability over linkedom for the
+    becomes Markdown (`htmlMarkdown`: parse5 reads the tags as a browser does,
+    the optional ones left out included, then Readability over linkedom for the
     main text, else the whole body without scripts, styles, navigation,
-    forms or images; turndown, tables as Markdown tables, links absolute),
+    forms or images; turndown, tables as Markdown tables, links absolute from the
+    address the redirects ended at, or the page's `<base href>`),
     headed by title, URL, byline and date; a PDF becomes text page by page
     (`pdfText`: unpdf). Each is read in a child process (`web-html.mjs`,
     `web-pdf.mjs`) with no environment, killed after 30 s or once its
@@ -3559,8 +3561,10 @@ selfTest(): Promise<string | undefined>   // lyricad calls this at startup
   `probeMcpCommand`, `mcpTransport`, `mcpStdioTransport` (each taking a
   `budget?: McpBudget { refused(), record() }`, asked before every
   `tools/call`; a refused call is answered as the tool's `isError` result
-  and never sent), `keepResult`
-  (`core/src/workspace/mcp.ts`), with `Sandbox.start(argv, cwd?, env?)`
+  and never sent), `keepResult(result)` (text and pictures a provider takes, the
+  text cut)
+  (`core/src/workspace/mcp.ts`), `flattenRootCombinators(schema)` → `{ schema,
+  note? }` (`core/src/tool-schema.ts`), with `Sandbox.start(argv, cwd?, env?)`
   and `Jobs.hold(thread, server, onStop)`. A session gets
   `createMcpServersExtension({ mcpServers(), checkMcpServers?(),
   mcpServerState?(), startMcpServer?(), mcpBudget?(name) })` (`extension/src/mcp.ts`), which
