@@ -4,7 +4,7 @@ import type * as Api from "../api.ts";
 import { HttpError, route, type Request, type Route } from "../http.ts";
 import { toMessages } from "../messages.ts";
 import { IncrementalSpeech, messageText, readAloud, readClip, speechState, storedSource, transcribeClip, titlesIn, type SpeechSource, type TitleOf } from "../speech.ts";
-import { checkPool, owner, poolOf, threadOf } from "./shared.ts";
+import { checkPool, eventStream, owner, poolOf, threadOf } from "./shared.ts";
 import { entryN } from "./thread-helpers.ts";
 import type { RouteContext } from "./context.ts";
 
@@ -83,25 +83,12 @@ export function speechRoutes(c: RouteContext): Route[] {
       const user = d.userFor(r);
       const thread = owner(d, user, (o) => threadOf(o, r));
       const hosted = s().host.get(user.id, poolOf(r), thread.id);
-      const { res } = r;
-      res.writeHead(200, {
-        "content-type": "text/event-stream; charset=utf-8", "cache-control": "no-store",
-        "content-security-policy": "default-src 'none'", "x-content-type-options": "nosniff",
+      eventStream(d, r, user.id, (send, end) => hosted.subscribe((id, event) => {
+        send(id, event);
+        if (event.type === "reset" && hosted.closed) end(); // Lock, shutdown or a deleted thread: the stream is over
+      }, r.req.headers["last-event-id"] as string | undefined), {
+        headers: { "content-security-policy": "default-src 'none'" }, checkMs: 2_500, keepAliveEvery: 10,
       });
-      res.write("retry: 3000\n\n");
-      // Logout and Lock end live streams: the session is checked with every event and every few seconds.
-      const allowed = () => !!d.sessions.users(r.cookie)?.has(user.id) && d.keyring.hasUserKey(user.id);
-      const stop = hosted.subscribe((id, event) => {
-        if (!allowed()) return void res.end();
-        res.write(`id: ${id}\nevent: ${event.type}\ndata: ${JSON.stringify(event)}\n\n`);
-        if (event.type === "reset" && hosted.closed) res.end(); // Lock or shutdown: the stream is over
-      }, r.req.headers["last-event-id"] as string | undefined);
-      let ticks = 0;
-      const check = setInterval(() => {
-        if (!allowed()) return void res.end();
-        if (++ticks % 10 === 0) res.write(": keep-alive\n\n");
-      }, 2_500);
-      res.on("close", () => { clearInterval(check); stop(); });
       return undefined;
     }),
 

@@ -6,7 +6,7 @@ import { HttpError, route, type Route } from "../http.ts";
 import { OPENING } from "@lyrica/extension";
 import type { Lyricad } from "../lyricad.ts";
 import { historyQuery } from "../history.ts";
-import { display, owner, poolOf, shownPools, startSleep } from "./shared.ts";
+import { display, eventStream, owner, poolOf, shownPools, startSleep } from "./shared.ts";
 import { summary } from "./thread-helpers.ts";
 import type { RouteContext } from "./context.ts";
 
@@ -91,37 +91,24 @@ export function sleepRoutes(c: RouteContext): Route[] {
     }),
     route("GET", `${u}/events`, (r) => {
       const user = d.userFor(r);
-      const { res } = r;
-      res.writeHead(200, { "content-type": "text/event-stream; charset=utf-8", "cache-control": "no-store", "x-content-type-options": "nosniff" });
-      res.write("retry: 3000\n\n");
-      const allowed = () => !!d.sessions.users(r.cookie)?.has(user.id) && d.keyring.hasUserKey(user.id);
       let n = 0;
-      const send = (event: Api.UserEvent) => {
-        if (!allowed()) return void res.end();
-        res.write(`id: ${++n}\nevent: ${event.type}\ndata: ${JSON.stringify(event)}\n\n`);
-      };
-      const unsubscribe = d.userEvents.subscribe(user.id, send);
-      send({ type: "hello" });
-      const check = setInterval(() => { if (!allowed()) res.end(); else res.write(": keep-alive\n\n"); }, 25_000);
-      res.on("close", () => { clearInterval(check); unsubscribe(); });
+      eventStream(d, r, user.id, (send) => {
+        const each = (event: Api.UserEvent) => send(++n, event);
+        const unsubscribe = d.userEvents.subscribe(user.id, each);
+        each({ type: "hello" });
+        return unsubscribe;
+      });
       return undefined;
     }),
     route("GET", `${u}/sleep/events`, (r) => {
       const user = d.userFor(r);
-      const { res } = r;
-      res.writeHead(200, { "content-type": "text/event-stream; charset=utf-8", "cache-control": "no-store", "x-content-type-options": "nosniff" });
-      res.write("retry: 3000\n\n");
-      const allowed = () => !!d.sessions.users(r.cookie)?.has(user.id) && d.keyring.hasUserKey(user.id);
       let n = 0;
-      const listener = (e: { userId: string } & Api.SleepEvent) => {
-        if (e.userId !== user.id) return;
-        if (!allowed()) return void res.end();
-        const { userId: _u, ...event } = e;
-        res.write(`id: ${++n}\nevent: ${event.type}\ndata: ${JSON.stringify(event)}\n\n`);
-      };
-      s().sleep.events.on("event", listener);
-      const check = setInterval(() => { if (!allowed()) res.end(); else res.write(": keep-alive\n\n"); }, 25_000);
-      res.on("close", () => { clearInterval(check); s().sleep.events.off("event", listener); });
+      eventStream(d, r, user.id, (send) => {
+        const listener = ({ userId, ...event }: { userId: string } & Api.SleepEvent) => { if (userId === user.id) send(++n, event); };
+        const { events } = s().sleep;
+        events.on("event", listener);
+        return () => { events.off("event", listener); };
+      });
       return undefined;
     }),
     route("GET", `${u}/sleep/:pool/runs/:runId`, (r) => owner(d, d.userFor(r), (o) => sleepRunDetail(d, o, poolOf(r), r.params.runId!))),
