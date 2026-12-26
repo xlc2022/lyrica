@@ -294,6 +294,25 @@ describe.skipIf(!homeRunnable)("removing turns that changed files", () => {
   });
 });
 
+describe("what comes while the thread is held for something else", () => {
+  it("is sent when the removal fails, and a parent's reply is stored before it", async () => {
+    const { rt, d, model, thread, stream, say, said } = await setup();
+    model.reply({ text: "Tulips." }, { text: "Hello again." });
+    await say("what should I plant?");
+    const hosted = d.services!.host.get(rt.ada.id, "general", thread.id);
+    await hosted.settled();
+    const from = stream.events.length;
+    await expect(hosted.rewind(async () => {
+      hosted.appendParent("Noted.", "web/parent");
+      expect(await hosted.send("still there?")).toEqual({ queued: true });
+      throw new Error("the disk is full");
+    })).rejects.toThrow("the disk is full");
+    await stream.until((e) => e.type === "text" && e.delta === "Hello again.", from);
+    await hosted.settled();
+    expect(await said()).toEqual(["user: what should I plant?", "assistant: Tulips.", "user: Noted.", "user: still there?", "assistant: Hello again."]);
+  });
+});
+
 describe("branching a thread", () => {
   it("copies the turns up to a message into a nested child with the parent's settings", async () => {
     const { rt, ada, model, path, thread, say, messages } = await setup();

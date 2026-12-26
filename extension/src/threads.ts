@@ -65,7 +65,7 @@ export interface ThreadsHost {
    * part of /shared the child writes (`/shared/<its id>`), when it has /shared; `modelOff` says that the project's
    * New threads model is switched off, so the child runs on the chat's.
    */
-  start(parent: ThreadContext, req: StartRequest): Promise<{ id: string; link: string; queued?: boolean; shared?: string; modelOff?: string }>;
+  start(parent: ThreadContext, req: StartRequest): Promise<{ id: string; link: string; queued?: boolean; paused?: boolean; shared?: string; modelOff?: string }>;
   /**
    * A message to one of this thread's children, from a child to its parent
    * (`to: "parent"`, with `needsYou` when the person must decide), or in a
@@ -547,7 +547,7 @@ export function createThreadsExtension(thread: ThreadContext, host: ThreadsHost 
         const writes = made.shared ? ` In ${SHARED} it writes only in ${made.shared}/, and you read it there: point a file you ask of it there.` : "";
         const off = made.modelOff ? ` ${made.modelOff} Tell the person.` : "";
         return text(made.queued
-          ? `Queued [t:${made.id}]: it starts when another thread finishes.${writes}${off} ${left}`
+          ? `Queued [t:${made.id}]: it starts when ${made.paused ? "the person resumes the project" : "another thread finishes"}.${writes}${off} ${left}`
           : `Started child thread [t:${made.id}], working in the background.${writes}${off} ${left}`, { threads: [made.id] });
       },
     });

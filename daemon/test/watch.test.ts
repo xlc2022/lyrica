@@ -117,6 +117,19 @@ describe("a look checks the threads' state before it says anything", () => {
     s.done();
   });
 
+  it("says nothing when the person stopped the chat during the call", async () => {
+    const s = looking();
+    s.ask.mockImplementation(async () => {
+      s.w.stopped("u", "general", "p");
+      return JSON.stringify({ tell: [], raise: "Beds stopped with an error." });
+    });
+    s.w.failed("u", "general", "p", "beds", "boom");
+    await vi.advanceTimersByTimeAsync(100);
+    expect(s.ask).toHaveBeenCalledTimes(1);
+    expect(s.sends).toEqual([]);
+    s.done();
+  });
+
   it("keeps no look that told no thread and raised nothing", async () => {
     const s = looking();
     s.ask.mockResolvedValue(JSON.stringify({ tell: [] }));

@@ -352,7 +352,28 @@ describe("the live view of a thread's stream", () => {
     // A child thread opened as its first turn ends: fetched while busy, the stream opens idle with nothing live.
     const opened = run([{ type: "hello", busy: false, queued: [], permissions: [], making: [] }]);
     expect(opened.reload).toBe(1);
-    expect(run([{ type: "hello", busy: true, queued: [], permissions: [], making: [] }]).reload).toBe(0);
+  });
+
+  it("reloads once for a view that opens mid-turn, and not when its stream reconnects", () => {
+    const hello: LiveAction = { type: "hello", busy: true, queued: [], permissions: [], making: [] };
+    const opened = run([{ type: "message_start" }, { type: "text", delta: "Hel" }, hello]);
+    expect(opened).toMatchObject({ reload: 1, ended: 0, items: [{ parts: [{ text: "Hel" }] }] });
+    expect(run([hello], opened).reload).toBe(1);
+  });
+
+  it("forgets on a reset what the missed events may have changed, and hears from hello why a message waits", () => {
+    const old = run([{ type: "title", title: "Old" }, { type: "steps", steps: [{ text: "one", state: "done" }] },
+      { type: "offline", task: "chat", tried: [] }, { type: "error", message: "It failed." }]);
+    const s = run([{ type: "reset" }], old);
+    expect([s.title, s.steps, s.offline, s.errors]).toEqual([undefined, undefined, undefined, []]);
+    const offline = { task: "chat" as const, tried: [{ label: "gpu", reason: "gpu is down" }] };
+    expect(run([{ type: "hello", busy: false, queued: [], permissions: [], making: [], offline }], s).offline).toEqual(offline);
+  });
+
+  it("replaces a message stored between turns with its stored copy", () => {
+    const s = run([{ type: "turn_end", aborted: false }, { type: "stored" }, { type: "received", text: "[From t:web/a]\n\nhi", stored: true }]);
+    expect(s).toMatchObject({ reload: 2, ended: 1 });
+    expect(run([{ type: "stored" }], s).items).toEqual([]);
   });
 
   it("keeps the latest context for the header's meter, marks it unmeasured when turns are rewound, and keeps it through a reset", () => {
@@ -420,6 +441,13 @@ describe("stored user messages replacing live copies", () => {
     expect(storedUserItems(live.items, [message(7, "first"), message(9, follow)])).toEqual(new Set([0]));
     const took = run([{ type: "received", text: follow, afterN: 7 }]);
     expect(storedUserItems(took.items, [message(9, follow)])).toEqual(new Set([0]));
+  });
+
+  it("keeps the same words sent again until they have a stored copy of their own", () => {
+    const twice = run([{ type: "received", text: "go on", afterN: 0 }, { type: "turn_end", aborted: false },
+      { type: "received", text: "go on", afterN: 0 }, { type: "stored", messages: [message(1, "go on")] }]);
+    expect(storedUserItems(twice.items, [message(1, "go on")])).toEqual(new Set());
+    expect(storedUserItems(twice.items, [message(1, "go on"), message(3, "go on")])).toEqual(new Set([0]));
   });
 });
 

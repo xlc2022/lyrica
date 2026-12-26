@@ -450,6 +450,8 @@ export class HostedThread {
   private held: NodeJS.Timeout | undefined;
   /** The turn's model has no known context window: the queued messages wait for the person to set one (`answerContext`). */
   private contextAsk: Api.ContextAsk | undefined;
+  /** What was tried when no model could be reached, while a message waits for one. */
+  private offline: Api.Unreached | undefined;
   /** The plan at its usage limit that what waits here waits for (`hold`). */
   private limitedPlan: string | undefined;
   /** A wake that came while nothing could answer: it goes, as a wake, once something can. */
@@ -516,7 +518,8 @@ export class HostedThread {
   subscribe(client: Client, lastEventId?: string): () => void {
     const liveCall = this.stream.liveCall;
     const hello: ThreadEvent = { type: "hello", busy: this.busy, queued: [...this.queued], permissions: this.permissionQueue.requests,
-      making: [...this.making.values(), ...this.o.clipsMaking?.(this.userId, this.pool, this.threadId) ?? []], ...(this.gpuWait ? { gpuWait: this.gpuWait } : {}), ...(this.contextAsk ? { contextAsk: this.contextAsk } : {}), ...(this.opened?.session.isCompacting ? { compacting: true as const } : {}), ...(liveCall ? { liveCall: { ...liveCall.call, ms: liveCall.call.ms + Date.now() - liveCall.at } } : {}) };
+      making: [...this.making.values(), ...this.o.clipsMaking?.(this.userId, this.pool, this.threadId) ?? []], ...(this.gpuWait ? { gpuWait: this.gpuWait } : {}), ...(this.contextAsk ? { contextAsk: this.contextAsk } : {}), ...(this.opened?.session.isCompacting ? { compacting: true as const } : {}), ...(liveCall ? { liveCall: { ...liveCall.call, ms: liveCall.call.ms + Date.now() - liveCall.at } } : {}),
+      ...(this.offline && !this.busy && this.hasHeldInput() ? { offline: this.offline } : {}) };
     this.stream.add(client, hello, lastEventId);
     this.stopIdle();
     return () => {
@@ -588,7 +591,7 @@ export class HostedThread {
       // A card answered while the agent still writes joins the running turn, as Steer now does: Pi takes it after the
       // current tool call or reply, and a Stop keeps it in the thread rather than handing it back to the composer.
       if (!this.busy) return this.post({ text: `${answerMark(opts.answer)}${text}`, generated: true }, false, opts.keep);
-      await this.steerAttached(`${answerMark(opts.answer)}${text}`, true, true);
+      await this.steerAttached(`${answerMark(opts.answer)}${text}`, true);
       return { queued: false };
     }
     if (ANSWER.test(text)) throw new MarkedText("a message can’t start with [Answer to q:");
@@ -711,7 +714,7 @@ export class HostedThread {
     if (!item || item.id !== id || !this.busy || !this.opened) return false;
     this.queued.splice(index, 1);
     this.emit({ type: "queue", queued: [...this.queued], steered: true });
-    await this.steerAttached(item.text, true, item.generated);
+    await this.steerAttached(item.text, true);
     return true;
   }
 
@@ -745,24 +748,25 @@ export class HostedThread {
 
   /**
    * A steer with the images it names on lines of their own: Pi's steers skip the input event, so lyricad reads them
-   * here, as attach.ts reads a prompt's, through the thread's own files. If the turn ended while they were read, it
-   * goes as the next message instead (the person's unmarked), where the attach extension reads them.
+   * here, as attach.ts reads a prompt's, through the thread's own files. It is among those waiting meanwhile, so
+   * whatever ends the turn finds it: the next turn may start with it (the attach extension reads its images then),
+   * and Stop keeps it in the stored thread.
    */
-  private steerAttached(text: string, person?: true, generated?: true): Promise<unknown> {
-    const go = async () => {
-      const opened = this.opened;
-      const images = opened && this.attachFiles ? await attachImages(this.attachFiles, opened.session.model, text) : [];
-      if (opened && (!this.busy || this.opened !== opened)) return this.post({ text, generated }, !person);
-      this.steer(text, person, images);
-    };
-    return this.steering.inOrder(go);
-  }
-
-  /** A message for the running turn: into Pi's steering queue if the session is open, else at the next turn's start. */
-  private steer(text: string, person?: true, images?: ImageContent[]): void {
-    const s: Steer = { text, handed: false, prompt: false, ...(person && { person }), ...(images?.length ? { images } : {}) };
+  private steerAttached(text: string, person?: true): Promise<unknown> {
+    const s: Steer = { text, handed: false, prompt: false, reading: true, ...(person && { person }) };
     this.steering.add(s);
-    if (this.opened) this.steering.hand(this.opened, s);
+    return this.steering.inOrder(async () => {
+      let images: ImageContent[] = [], opened: Opened | undefined;
+      // Another session may have another model, one that sees or doesn't: read for the one it goes to.
+      while (this.opened && this.opened !== opened && this.steering.has(s)) {
+        opened = this.opened;
+        images = this.attachFiles ? await attachImages(this.attachFiles, opened.session.model, text) : [];
+      }
+      s.reading = undefined;
+      if (images.length) s.images = images;
+      // With no session open, it goes at the next turn's start (`handWaiting`).
+      if (this.busy && this.opened && !s.prompt && this.steering.has(s)) this.steering.hand(this.opened, s);
+    });
   }
 
   /** Pi took a user message: a marked one shows in the views now. */
@@ -795,7 +799,7 @@ export class HostedThread {
       this.o.log(`keeping ${kept.length} message(s) in a ${this.pool} thread failed: ${(err as Error).name}`);
       return;
     }
-    for (const s of kept) this.emit({ type: "received", text: s.text });
+    for (const s of kept) this.emit({ type: "received", text: s.text, stored: true });
     if (this.busy) this.stale = true;
     else this.dispose();
   }
@@ -927,7 +931,7 @@ export class HostedThread {
       if (this.opened) syncEntries(this.opened.session.sessionManager, view.own, this.threadId);
       for (const text of this.parentReplies.splice(0)) {
         appendUserMessage(view.own, this.threadId, text);
-        this.emit({ type: "received", text });
+        this.emit({ type: "received", text, stored: true });
       }
       this.dispose();
     } finally { view.close(); }
@@ -1001,6 +1005,7 @@ export class HostedThread {
         if (!started) {
           this.emit({ type: "turn_start" });
           this.waitsForPlan(undefined);
+          this.offline = undefined;
           this.limitNoticed.clear();
           this.limitCut = undefined;
           this.toolLimited = false;
@@ -1153,6 +1158,7 @@ export class HostedThread {
     if (input) this.queued.unshift(this.queueItem(input));
     this.emit({ type: "queue", queued: [...this.queued] });
     this.waitsForPlan(err instanceof PlanWaiting ? err.endpointId : undefined);
+    this.offline = err instanceof Offline ? { task: err.task, tried: err.tried } : undefined;
     if (err instanceof ContextUnknown) {
       // No retry: nothing changes until the person sets the window (or sends again, which asks again).
       this.contextAsk = { offeringId: err.offeringId, model: err.model, canSet: err.canSet };
@@ -1160,7 +1166,7 @@ export class HostedThread {
       return;
     }
     if (err instanceof Offline) {
-      this.emit({ type: "offline", task: err.task, tried: err.tried });
+      this.emit({ type: "offline", ...this.offline! });
       return this.waitForModel();
     }
     if (!this.limitNoticed.has(err.endpointId)) {
@@ -1202,9 +1208,11 @@ export class HostedThread {
    * the stored thread instead if the stretch was stopped or no turn can start; the person's go back to waiting.
    */
   private async sendWaiting(stopped: boolean): Promise<void> {
-    if (this.closing) return this.keep();
     // A turn has started meanwhile: it sends them as it ends.
-    if (this.busy) return;
+    if (this.busy && !this.closing) return;
+    if (this.closing) this.keep();
+    this.keepParentReplies();
+    if (this.closing) return;
     this.steering.untake(this.opened);
     if (stopped) this.keep();
     const asked = this.compactAsked;
@@ -1359,16 +1367,23 @@ export class HostedThread {
   async rewind(change: () => Promise<number>, then?: string): Promise<void> {
     if (this.busy) throw new Busy("a turn is running: stop it or wait for it to end");
     this.begin();
-    let from: number, stopped = false, resend = false;
+    let from: number | undefined, failed: unknown, stopped = false, resend = false;
     try {
       this.dispose();
       from = await change();
       resend = then !== undefined && !this.aborted;
+    } catch (err) {
+      failed = err;
     } finally {
       stopped = this.aborted;
       // A view that opened meanwhile shows Stop until this, or until the end of the turn that follows.
       if (!resend) this.emit({ type: "turn_end", aborted: stopped });
       this.end();
+    }
+    if (from === undefined) {
+      // Nothing was changed, so what came meanwhile goes as it would have.
+      await this.sendWaiting(stopped);
+      throw failed;
     }
     this.emit({ type: "rewound", from, ...(resend ? { resend: then! } : {}) });
     if (then === undefined) return this.sendWaiting(stopped);
@@ -1838,6 +1853,10 @@ export class HostedThread {
         if (e.message.role === "user") { this.unsent = undefined; this.took(textOf(e.message.content)); }
         break;
       }
+      // The recorder hears this first, so the step is stored by now (record.ts).
+      case "turn_end":
+        this.stream.stepStored();
+        break;
       case "message_update": {
         const a = e.assistantMessageEvent;
         if (a.type === "text_delta") this.emit({ type: "text", delta: a.delta });
@@ -2101,9 +2120,16 @@ export class HostedThread {
     }
     if (this.busy) { this.stale = true; if (goOn && !this.goingOn) this.goOn = goOn; }
     else this.dispose();
+    // Another model answers here now, so the question about the old one's window no longer holds anything.
+    if (!this.busy && this.contextAsk && ![undefined, this.contextAsk.offeringId].includes(this.answersWith())) this.dropContextAsk();
     // A message waiting for a model, or since no turn could start, tries the new settings at once.
     if (!this.busy && this.hasHeldInput() && !this.contextAsk) this.waitForModel(0);
     return !!goOn && this.goOn === goOn;
+  }
+
+  /** The offering a turn here would start with now; undefined when none can. */
+  private answersWith(): string | undefined {
+    try { return this.o.models.resolve("chat", this.o.models.callContext(this.userId, this.pool, this.threadId)).ref.offeringId; } catch { return undefined; }
   }
 
   /** The thread is local-only now, and its open session talks to a model that isn't on a local endpoint. */
