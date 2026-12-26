@@ -1566,7 +1566,7 @@ function PermissionArgs({ tool, args, env }: { tool: string; args: unknown; env:
   const a = args && typeof args === "object" && !Array.isArray(args) ? args as Record<string, unknown> : undefined;
   if (a && (tool === "write" || tool === "edit")) return <div className="tool-args-box"><ToolArgs name={tool} args={a} drafting={false} fileHref={fileHref(files, !machineOf(a))} source /></div>;
   if (typeof a?.command === "string") return <pre><Highlighted text={a.command} lang="bash" /></pre>;
-  const text = permissionText(args);
+  const text = permissionText(tool, args);
   if (a && text === undefined) {
     const { machine: _, ...rest } = a;
     return <ArgList args={rest} source />;
@@ -1575,13 +1575,13 @@ function PermissionArgs({ tool, args, env }: { tool: string; args: unknown; env:
 }
 
 /** What is being approved, in mono, when it fits one line: the command, the path, or the Proxmox action and VM. */
-function permissionText(args: unknown): string | undefined {
+function permissionText(tool: string, args: unknown): string | undefined {
   if (!args || typeof args !== "object") return JSON.stringify(args);
   const { machine: _, ...a } = args as Record<string, unknown>;
   if (typeof a.command === "string") return a.command;
   if (typeof a.browse === "string") return a.browse;
   if (typeof a.repository === "string") return `${a.repository} · ${String(a.account ?? "")}`;
-  if (typeof a.action === "string") return [a.action, a.vm].filter((x) => typeof x === "string" && x).join(" ");
+  if (tool === "proxmox" && typeof a.action === "string") return [a.action, a.vm].filter((x) => typeof x === "string" && x).join(" ");
   if (typeof a.path === "string" && Object.keys(a).length === 1) return a.path;
   return undefined;
 }
