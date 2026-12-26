@@ -206,6 +206,17 @@ describe("the live view of a thread's stream", () => {
     expect(s.items).toEqual([{ role: "user", text: "one" }]);
   });
 
+  it("shows every held message once they are taken, when another one is sent as they start", () => {
+    const s = run([
+      { type: "queue", queued: [{ id: "q1", text: "one" }, { id: "q2", text: "two" }] },
+      { type: "queue", queued: [{ id: "q3", text: "three" }] },
+    ]);
+    expect(s.queued).toEqual([{ id: "q3", text: "three" }]);
+    expect(s.items).toEqual([{ role: "user", text: "one" }, { role: "user", text: "two" }]);
+    // Held again, joined under a new ID: still waiting, so none shows as sent.
+    expect(run([{ type: "queue", queued: [{ id: "q4", text: "three\n\nfour" }] }], s).items).toEqual(s.items);
+  });
+
   it("shows another thread's message where it reached the turn, never as waiting", () => {
     const s = run([
       { type: "turn_start" },

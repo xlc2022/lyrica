@@ -358,7 +358,9 @@ thinking.
 - The own updater of the host checks the update again (host/README.md,
   "Updates").
 - A host whose updater works counts as down. While it restarts, the page
-  keeps its last status. Thus the page shows Updating, not Unreachable.
+  keeps its last status. Thus the page shows Updating, not Unreachable. After
+  15 minutes without an answer (`UPDATE_SILENCE_MS`) the page shows
+  Unreachable.
 
 ### The status on the Models page
 

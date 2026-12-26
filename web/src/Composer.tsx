@@ -41,7 +41,8 @@ export function Composer({ pool, base, busy, onSend, onStop, settings, machines,
   pool: Pool; base: string; busy: boolean; /** `draft`: the unsent text as this box last loaded or saved it, which the send clears. */
   onSend: (text: string, draft?: string) => Promise<boolean>;
   /** Stops the turn and hands back the text of the follow-ups that drops. */
-  onStop: () => string;
+  /** Answers the text of the messages it dropped. */
+  onStop: () => Promise<string>;
   settings?: ThreadSettings;
   /** The thread's granted machines with their limits, for the mode menu. */
   machines?: GrantedMachine[];
@@ -205,6 +206,12 @@ export function Composer({ pool, base, busy, onSend, onStop, settings, machines,
     await unsent.send(text, (stored) => onSend(text, stored));
   };
 
+  // The thread's box gets the text even when it was left meanwhile.
+  const stop = async () => {
+    const release = unsent.hold();
+    try { unsent.handBack(await onStop()); } finally { release(); }
+  };
+
   return (
     <form
       className="composer"
@@ -268,7 +275,7 @@ export function Composer({ pool, base, busy, onSend, onStop, settings, machines,
           {settings && <ModePicker mode={settings.mode} machines={machines} bypass={settings.bypassAllowed} parent={settings.parentMode} onChange={(mode) => onSettings({ mode })} />}
           {/* Keyed apart: Stop can put text back in the box, and one button turned into Send during the click would send it. */}
           {busy && !draft.trim()
-            ? <button key="stop" type="button" className="icon send" aria-label="Stop" title="Stop" onClick={() => unsent.handBack(onStop())}><Icon name="stop" /></button>
+            ? <button key="stop" type="button" className="icon send" aria-label="Stop" title="Stop" onClick={() => void stop()}><Icon name="stop" /></button>
             : <button key="send" type="submit" className="icon send" aria-label="Send" title={busy ? "Send when the turn ends" : "Send"} disabled={!draft.trim()}><Icon name="up" /></button>}
         </ComposerRow>
       </div>

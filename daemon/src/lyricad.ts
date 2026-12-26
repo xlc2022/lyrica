@@ -620,8 +620,9 @@ export class Lyricad implements Drainable {
       const check = () => {
         jobWakes.delete(k);
         try {
-          if (host.draining || children.resolved(t.userId, t.pool, t.threadId)) return;
-          if (host.busy(t.userId, t.pool, t.threadId)) { jobWakes.set(k, setTimeout(check, ms).unref()); return; }
+          if (this.services?.host !== host || children.resolved(t.userId, t.pool, t.threadId)) return;
+          // An update or a wipe that gives way leaves the wake to come.
+          if (host.draining || host.busy(t.userId, t.pool, t.threadId)) { jobWakes.set(k, setTimeout(check, ms).unref()); return; }
           if (!unread(t) || !children.mayWake(t.userId, t.pool, t.threadId)) return;
         } catch { return; /* locked */ }
         void host.get(t.userId, t.pool, t.threadId).wakeChild(text).catch(() => {});

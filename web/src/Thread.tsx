@@ -1,6 +1,6 @@
 // One thread: header with its badges, the conversation, and the composer.
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { del, get, patch, post, put, request, threadPath, u, HttpError, type MachineInfo, type Message, type Pins, type Pool, type RemovalPlan, type RoutineInfo, type RewindRequest, type RewindResponse, type SendRequest, type SendResponse, type Subagents, type ThreadSettings, type ThreadSettingsChange, type ThreadSummary, type ThreadTombstone, type ThreadUsage, type WakeupInfo } from "./api.ts";
+import { del, get, patch, post, put, request, threadPath, u, HttpError, type MachineInfo, type Message, type Pins, type Pool, type RemovalPlan, type RoutineInfo, type RewindRequest, type RewindResponse, type SendRequest, type SendResponse, type StopResponse, type Subagents, type ThreadSettings, type ThreadSettingsChange, type ThreadSummary, type ThreadTombstone, type ThreadUsage, type WakeupInfo } from "./api.ts";
 import { Icon } from "./icons.tsx";
 import { hasConsequences, jumpTo, PinnedBadge, RemovalConfirm, useUndo, type Rewinder } from "./Rewind.tsx";
 import { JUMP_EVENT, JUMP_KEY, SHOW_EVENT, SHOW_KEY, take, type JumpRequest, type ShowRequest } from "./links.ts";
@@ -256,13 +256,22 @@ export function Thread({ ctx, pool, threadId, threads, drawerAtStart, dropDrawer
     draftOf(base).handBack(text);
     setSendError("The waiting message left the queue before its edit was saved. The edited text is in the message box.");
   };
-  // Stop drops queued follow-ups, so their text goes back into the composer.
-  const stop = () => {
-    const waiting = t.live.queued.map((q) => queueEdits.get(q.id)?.text ?? q.text).join("\n\n");
+  // Stop drops the follow-ups still waiting when it reaches lyricad. Answers their text, each as edited here, for the message box.
+  const stop = async () => {
+    const edits = new Map(queueEdits);
     queueEdits.clear();
-    t.dispatch({ type: "stopping" });
-    post(`${base}/stop`).catch((e: Error) => setSendError(e.message));
-    return waiting;
+    try {
+      const { dropped } = await post<StopResponse>(`${base}/stop`);
+      t.dispatch({ type: "stopped", dropped });
+      const texts = dropped.map((q) => { const edit = edits.get(q.id); edits.delete(q.id); return edit?.text ?? q.text; });
+      // Taken just before the Stop: only its edit comes back.
+      for (const edit of edits.values()) if (edit.text.trim() && edit.text !== edit.from) editLost(edit.text);
+      return texts.join("\n\n");
+    } catch (e) {
+      for (const [id, edit] of edits) if (!queueEdits.has(id)) queueEdits.set(id, edit);
+      setSendError((e as Error).message);
+      return "";
+    }
   };
 
   const s = summary.data;
