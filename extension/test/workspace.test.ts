@@ -320,12 +320,15 @@ describe("workspace tools in a Pi session", () => {
       fauxToolCall("write", { path: "new.md", content: "hello" }, { id: "3" }),
       fauxToolCall("bash", { command: "ls" }, { id: "4" }),
       fauxToolCall("bash", { command: "npm test", timeout: 1800 }, { id: "5" }),
+      fauxToolCall("bash", { command: "npm run build", timeout: 3_600_000 }, { id: "6" }),
+      fauxToolCall("bash", { command: "true", timeout: 0 }, { id: "7" }),
     ]);
     expect(files.get("/workspace/notes.txt")).toBe("one\nthree\n");
     expect(files.get("/workspace/new.md")).toBe("hello");
-    expect(commands).toEqual(["ls", "npm test"]);
+    expect(commands).toEqual(["ls", "npm test", "npm run build"]);
     // A command the agent gives no limit gets the default, so a test that hangs can't hold the thread.
-    expect(timeouts.splice(0)).toEqual([BASH_TIMEOUT_S, 1800]);
+    // One in milliseconds by mistake is held to a day, and zero never runs.
+    expect(timeouts.splice(0)).toEqual([BASH_TIMEOUT_S, 1800, 86_400]);
     expect(system).toContain("/srv/music (read-only)");
     expect(system).toContain("Internet for commands: off.");
     expect(system).toContain("Hosts you may reach: nas.lan:8080.");

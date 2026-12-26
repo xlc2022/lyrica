@@ -707,7 +707,7 @@ export class ChildThreads implements ThreadsHost {
     let row: Row | undefined;
     try { row = this.row(userId, pool, thread); } catch { return; /* locked */ }
     if (!row) return;
-    const at = new Date(until).toISOString().slice(11, 16);
+    const at = new Date(until).toISOString().slice(0, 16).replace("T", " ");
     this.deliver(userId, pool, row.parent, `Child thread [t:${thread}] is waiting for ${plan}'s usage limit, which resets at ${at} UTC; it carries on then by itself.`, thread);
   }
 
@@ -809,10 +809,10 @@ export class ChildThreads implements ThreadsHost {
           const mine = rows.filter((r) => r.pool === pool && r.parent === p.id && !r.resolved_at);
           if (mine.some((r) => r.queued || r.needs_you || host.busy(userId, pool, r.thread) || this.waiting.has(`${userId}/${pool}/${r.thread}`))) continue;
           const threads = [p.id, ...mine.map((r) => r.thread)];
-          // A command, CI or a wake-up will wake one of them: that's waiting, not stalled.
-          if (threads.some((t) => this.waitsOn(userId, pool, t).waitsOn)) continue;
           if (threads.some((t) => view.own.openQuestion(t))) continue;
           if (!threads.some((t) => view.own.steps(t).some((s) => s.state !== "done"))) continue;
+          // A command, CI or a wake-up will wake one of them: that's waiting, not stalled.
+          if (threads.some((t) => this.waitsOn(userId, pool, t, view.own).waitsOn)) continue;
           const latest = (ts: string[]) => ts.map((t) => view.own.lastEntry(t)?.createdAt ?? "").reduce((a, b) => (a > b ? a : b), "");
           const last = latest(threads);
           if (!last || now.getTime() - Date.parse(last) < IDLE_WATCH.ms) continue;
@@ -1235,7 +1235,7 @@ export class ChildThreads implements ThreadsHost {
         const status = this.o.host().status(userId, pool, r.thread);
         return {
           id: r.thread, ...(t.title ? { title: t.title } : {}), status,
-          ...(status === "idle" && !r.resolved_at ? this.waitsOn(userId, pool, r.thread) : {}),
+          ...(status === "idle" && !r.resolved_at ? this.waitsOn(userId, pool, r.thread, view.own) : {}),
           updatedAt: view.own.lastEntry(r.thread)?.createdAt ?? t.createdAt, unseen: r.unseen, ...(on ? stepsOf(view.own.steps(r.thread)) : {}),
         };
       });

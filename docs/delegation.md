@@ -1135,7 +1135,7 @@ each child that waits:
 
 A child that waits for the usage limit of its plan (docs/models.md,
 Subscription plans) tells its parent one time for each reset, without a
-wake: "is waiting for <plan>'s usage limit, which resets at HH:MM UTC; it
+wake: "is waiting for <plan>'s usage limit, which resets at YYYY-MM-DD HH:MM UTC; it
 carries on then by itself". The error of its turn then asks nobody to nudge
 it.
 
@@ -1428,6 +1428,12 @@ A look is one `watching` call (see docs/daemon.md).
   project, the messages and updates of the user wait for one. Thus threads
   cannot keep each other in work. A failure or a wait still brings a look,
   which tells no thread but can raise.
+
+**When a look fails.** A call that fails, or an answer that is not the JSON
+asked for, is tried one more time. After a second failure, the look is
+dropped, and `projectSettings.watchFailed` (time and reason, in memory only)
+shows by the **Check on threads** switch until a look succeeds. The log
+gets the name of the error only.
 
 **What a look says.**
 

@@ -3,7 +3,7 @@
 import { checkGrant, checkLoras, type ThreadLoras, DEFAULT_THINKING, PushStore, type PushSettings } from "@lyrica/core";
 import { ownHosts, pushTarget } from "../push.ts";
 import {
-  recentWorkAllowed, WELCOME_LIMITS, THINKING_LEVELS, CloudModelForbidden, NoModel, type Pool, type PoolStore, type Thread,
+  recentWorkAllowed, searchableText, WELCOME_LIMITS, THINKING_LEVELS, CloudModelForbidden, NoModel, type Pool, type PoolStore, type Thread,
   type ThreadPref, type User, kiwixAddress, kiwixArticle, kiwixPicture,
 } from "@lyrica/core";
 import type * as Api from "../api.ts";
@@ -349,7 +349,7 @@ export function threadRoutes(c: RouteContext): Route[] {
       const pools = shownPools(show).filter((p) => !only || p === only);
       const limit = Math.min(SEARCH_PAGE, Math.max(1, Number(r.query.get("limit") ?? SEARCH_PAGE) || SEARCH_PAGE));
       const before = r.query.get("before") || undefined;
-      if ([...q].length < 2 || !pools.length) return { hits: [] };
+      if (!searchableText(q) || !pools.length) return { hits: [] };
       return owner(d, user, (o) => ({ hits: searchMessages(o, pools, q, { limit, before, showHidden: show.showHidden, projects: show.projects }) }));
     }),
     route("POST", `${u}/threads`, async (r) => {

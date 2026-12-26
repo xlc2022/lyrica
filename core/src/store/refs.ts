@@ -178,6 +178,9 @@ export function searchWords(query: string): string[] {
   return (long.length ? long : words).slice(0, 16);
 }
 
+/** Whether a search in the sidebar is long enough to look through messages: 2 characters, or one of an unspaced script. The web's `searchable` says the same. */
+export const searchableText = (q: string): boolean => [...q].length >= 2 || q.search(UNSPACED_CHAR) >= 0;
+
 /** An FTS5 query for the entries that hold every one of `words`, each as a word or the start of one; in an unspaced script, anywhere. */
 export function everyWord(words: string[]): string {
   return words.map((w) => `"${spaced(w)}"*`).join(" ");

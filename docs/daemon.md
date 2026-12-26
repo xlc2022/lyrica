@@ -437,7 +437,7 @@ Each active thread is one Pi session from `openThreadSession`, with
   is never logged.
 - **Search** (`GET …/search?q=&pool=&limit=&before=`, `daemon/src/search.ts`)
   finds the user's messages and the agent's replies holding every word of `q`
-  (at least 2 characters), each as a word or a word's start (in Chinese,
+  (at least 2 characters, or one of a script without spaces), each as a word or a word's start (in Chinese,
   Japanese, Korean, Thai and other scripts without spaces, anywhere), from the
   search index recall keeps (`PoolStore.searchMessages`), through the
   owner view. It covers what the thread list shows: the pools the saved
@@ -1166,7 +1166,7 @@ documented in `daemon/src/api.ts`, "The Files panel".
   number, a camera, screenshot or app word such as `IMG`, `DSC`, `PXL`,
   `Screenshot`, `image`, a hash, a UUID or a random token, with at least one
   number, hash or token unless it is only a default word such as `image`, so
-  `cover.png` stays); one a person chose
+  `cover.png` stays; so does any stem with a letter outside ASCII); one a person chose
   comes back as it is with `kept` and no model is asked, unless `all` (the
   drawer's **Overwrite existing names**). A file whose call takes more than
   three minutes, a local server's queue included, comes back with `error`

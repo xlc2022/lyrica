@@ -838,7 +838,7 @@ export class Models {
       await this.discover(actor, hostId);
       for (const d of fresh) this.discovered.add(`${hostId}/${d.id}`);
     }
-    return { downloads };
+    return { downloads: [...downloads, ...this.refusedOn(hostId)] };
   }
 
   /** Starts an upload of one file from the user's computer on a host, or answers the unfinished one with that name and size (host/API.md, "Uploads"). */
@@ -861,7 +861,9 @@ export class Models {
 
   /** Cancels an unfinished download (its partial file goes), or clears a finished one from the list. */
   async cancelDownload(actor: User, hostId: string, downloadId: string): Promise<unknown> {
-    return this.hostCall(this.manageable(actor, hostId), "DELETE", `/host/v1/downloads/${encodeURIComponent(downloadId)}`);
+    const ep = this.manageable(actor, hostId);
+    if (this.refusedCopies.delete(`${hostId}/${downloadId}`)) return { ok: true };
+    return this.hostCall(ep, "DELETE", `/host/v1/downloads/${encodeURIComponent(downloadId)}`);
   }
 
   /**
@@ -1006,17 +1008,30 @@ export class Models {
   /** Files lyricad carries, or carried, from one host to another, by the target's upload: the source's name, and why it stopped. */
   private readonly carrying = new Map<string, { from: string; error?: string }>();
 
+  /** Copied files the target wouldn't start to take (no room, say), listed among its downloads as failed ones, by target host and ID, until copied again or cleared. */
+  private readonly refusedCopies = new Map<string, { id: string; state: string; path: string } & Record<string, unknown>>();
+  private refusedOn(hostId: string) {
+    return [...this.refusedCopies].flatMap(([k, r]) => (k.startsWith(`${hostId}/`) ? [r] : []));
+  }
+
   /**
    * Carries one file from a host's models folder to another host's uploads: each piece read from the source and
    * passed on as it came, five tries a piece. Stopped, the upload waits on the target: copying again carries on.
    */
   private async carry(from: Endpoint, to: Endpoint, c: { file: string; name: string; size: number }, folder?: string): Promise<void> {
     let d: { id: string; received: number; state: string };
+    const refused = this.refusedOn(to.id).find((r) => r.path === `lyrica/upload/${c.name}`);
     try {
       d = (await this.hostCall(to, "POST", "/host/v1/uploads", { name: c.name, size: c.size, ...(folder ? { folder } : {}) })) as typeof d;
-    } catch {
+    } catch (e) {
+      const { id } = refused ?? { id: `refused-${randomUUID()}` };
+      this.refusedCopies.set(`${to.id}/${id}`, {
+        id, source: "upload", repo: null, url: null, path: `lyrica/upload/${c.name}`, size: c.size, received: 0, state: "failed", verified: null,
+        error: (e as Error).message, startedAt: new Date().toISOString(), ...(folder ? { folder } : {}), copyFrom: from.name,
+      });
       return;
     }
+    if (refused) this.refusedCopies.delete(`${to.id}/${refused.id}`);
     const key = `${to.id}/${d.id}`;
     if (this.carrying.has(key) && !this.carrying.get(key)!.error && d.state === "uploading") return;
     this.carrying.set(key, { from: from.name });

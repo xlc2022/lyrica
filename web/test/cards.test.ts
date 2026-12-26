@@ -7,7 +7,7 @@ import { ComposerRow } from "../src/Composer.tsx";
 import { NotificationsCard } from "../src/Notifications.tsx";
 import { SleepCard } from "../src/Sleep.tsx";
 import { BackendCard } from "../src/Models.tsx";
-import { useLoad } from "../src/ui.tsx";
+import { useLoad, wakeTime } from "../src/ui.tsx";
 
 vi.mock("../src/ui.tsx", async (original) => ({ ...await original<typeof import("../src/ui.tsx")>(), useLoad: vi.fn() }));
 
@@ -38,8 +38,9 @@ describe("welcome cards", () => {
     const html = renderToStaticMarkup(createElement(SleepCard, { ctx: { ...ctx, sleep: { ...ctx.sleep, overview } } }));
     expect(html).toContain('id="h-home-sleep">From sleep</h2>');
     expect(html).toContain('href="#/u/user/sleep">Sleep</a>');
-    // 24-hour, as every time in the app (tests run in UTC).
-    expect(html).toContain(`<p class="empty">Last slept at <span class="num" title="${finishedAt}">04:05</span>.</p>`);
+    // 24-hour, as every time in the app (tests run in UTC), with its date once it isn't today.
+    expect(html).toContain(`<p class="empty">Last slept <span class="num" title="${finishedAt}">${wakeTime(finishedAt)}</span>.</p>`);
+    expect(wakeTime(finishedAt)).toMatch(/12.* 04:05$/);
   });
 
   it("shows private locks and both actions, leaving out old items and hidden pools", () => {

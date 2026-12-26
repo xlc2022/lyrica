@@ -48,6 +48,8 @@ export function machineName(name: string): boolean {
   const dot = name.lastIndexOf(".");
   // A UUID's own parts are short, so it is taken whole: the agent names what it makes this way.
   const stem = (dot > 0 ? name.slice(0, dot) : name).toLowerCase().replace(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/g, " ");
+  // A name in another script or with an accented letter: a person wrote it.
+  if (/[^\p{ASCII}\P{L}]/u.test(stem)) return false;
   const tokens = stem.split(/[^a-z0-9]+/).filter(Boolean);
   return tokens.every((t) => MACHINE_WORDS.has(t) || noiseToken(t))
     && (tokens.some(noiseToken) || tokens.every((t) => DEFAULT_WORDS.has(t)));

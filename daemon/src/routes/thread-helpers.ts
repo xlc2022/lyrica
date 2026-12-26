@@ -28,6 +28,7 @@ export function summary(d: Lyricad, user: User, pool: Pool, store: PoolStore, th
   const inProject = th.child && th.parent ? look.project(pool, th.parent, store) : undefined;
   const mine = inProject?.find((x) => x.id === th.id);
   const settings = th.project ? d.services!.projects.settings(user.id, pool, th.id) : undefined;
+  const watchFailed = settings?.watch ? d.services!.watcher.failure(user.id, pool, th.id) : undefined;
   const question = store.openQuestion(th.id);
   return {
     pool, id: th.id, interface: th.interface, subagent: th.subagent, child: th.child, hidden: th.hidden, unlogged: th.unlogged, createdAt: th.createdAt,
@@ -39,7 +40,7 @@ export function summary(d: Lyricad, user: User, pool: Pool, store: PoolStore, th
     ...(th.project ? { project: true as const, ...instructionsOf(store, th.id) } : {}),
     ...(settings ? { projectSettings: {
       ...(settings.draftInstructions !== undefined ? { draftInstructions: settings.draftInstructions } : {}),
-      commandRules: d.services!.workspace.settings(user.id).commandRules(pool, th.id), checks: d.services!.workspace.settings(user.id).checks(pool, th.id), setup: d.services!.workspace.settings(user.id).setup(pool, th.id), pageId: `p:${projectSlug(th.id)}`, outsideMemory: store.outsideMemory(th.id), paused: settings.paused, watchThreads: settings.watch, checkInOnThreads: settings.checkIn, askFirstInstructions: settings.askFirst, ...(settings.model ? { threadsModel: settings.model } : {}), ...(settings.thinking ? { threadsThinking: settings.thinking } : {}), ...newThreadsLoras(d, user, pool, th.id, settings),
+      commandRules: d.services!.workspace.settings(user.id).commandRules(pool, th.id), checks: d.services!.workspace.settings(user.id).checks(pool, th.id), setup: d.services!.workspace.settings(user.id).setup(pool, th.id), pageId: `p:${projectSlug(th.id)}`, outsideMemory: store.outsideMemory(th.id), paused: settings.paused, watchThreads: settings.watch, ...(watchFailed ? { watchFailed } : {}), checkInOnThreads: settings.checkIn, askFirstInstructions: settings.askFirst, ...(settings.model ? { threadsModel: settings.model } : {}), ...(settings.thinking ? { threadsThinking: settings.thinking } : {}), ...newThreadsLoras(d, user, pool, th.id, settings),
       ...(settings.fallback !== undefined ? { threadsFallback: settings.fallback } : {}),
       ...(settings.starts !== undefined ? { threadsStarts: settings.starts } : {}), startsDefault: d.services!.children.defaultPerRequest(user.id, pool, th.id),
     } } : {}),

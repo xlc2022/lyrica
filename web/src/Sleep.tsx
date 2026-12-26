@@ -14,7 +14,7 @@ import { plainCitations, poolWord } from "./memory.ts";
 import { readable } from "./mentions.ts";
 import { go, href, idHref, type Route } from "./route.ts";
 import { PageHead, PoolLock, type ShellContext } from "./Shell.tsx";
-import { ClampedText, clock, ConfirmDialog, dateText, Dialog, ErrorText, hidden, Prose, shortTime, useAction, useLoad } from "./ui.tsx";
+import { ClampedText, clock, ConfirmDialog, dateText, Dialog, ErrorText, hidden, Prose, shortTime, useAction, useLoad, wakeTime } from "./ui.tsx";
 
 export interface SleepState {
   overview?: SleepOverview;
@@ -87,7 +87,7 @@ export function SleepCard({ ctx }: { ctx: ShellContext }) {
             <button type="button" className="sm" disabled={busy} onClick={() => void dismiss(i)}>Dismiss</button>
           </div>
         </li>
-      ))}</ul> : <p className="empty">{lastAt ? <>Last slept at <span className="num" title={lastAt}>{clock(lastAt)}</span>.</> : "Nothing to raise."}</p>)}
+      ))}</ul> : <p className="empty">{lastAt ? <>Last slept <span className="num" title={lastAt}>{wakeTime(lastAt)}</span>.</> : "Nothing to raise."}</p>)}
     </section>
   );
 }

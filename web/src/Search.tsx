@@ -14,8 +14,10 @@ const PAGE = 50;
 /** Hits shown under a thread before "<n> more in this thread". */
 const SHOWN = 3;
 
-/** A query long enough to search messages: 2 characters. */
-export const searchable = (q: string) => [...q.trim()].length >= 2;
+/** A character of a script written without spaces, often a word by itself (core's `UNSPACED`, store/refs.ts). */
+const UNSPACED = new RegExp(`[${["Han", "Hiragana", "Katakana", "Hangul", "Thai", "Lao", "Khmer", "Myanmar"].map((s) => `\\p{Script_Extensions=${s}}`).join("")}]`, "u");
+/** A query long enough to search messages: 2 characters, or one of an unspaced script. */
+export const searchable = (q: string) => [...q.trim()].length >= 2 || UNSPACED.test(q);
 
 interface Results { q: string; hits: SearchHit[]; more: boolean }
 

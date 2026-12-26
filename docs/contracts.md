@@ -613,7 +613,8 @@ class Models {                                              // new Models(keyrin
   copyRecipe(actor, fromHostId, recipeId, toHostId, { check?, folder? })   // recipe action { do: "copy-to", host, check?, folder? }; both hosts manageable;
                                                             // the source's export to the target's import (host/API.md, "Copying a model to another host"),
                                                             // then each of its `copies` carried in 32 MiB pieces (parts/content → uploads), never written to disk;
-                                                            // downloads(actor, hostId) marks a carried upload copyFrom (the source's name) and copyStopped (why)
+                                                            // downloads(actor, hostId) marks a carried upload copyFrom (the source's name) and copyStopped (why);
+                                                            // a file the target wouldn't start to take is listed there as failed with its error, by lyricad, until copied again or cleared
   // Recipes live in the host's recipes.json; optional useFor: "fast" | "quality" | "both", absent reads as both.
   // recipe action { do: "change", change: { op: "useFor", useFor } } forwards to the host's PATCH and refreshes offerings.
   // A recipe with adaptive edit sizing reports editMegapixels (1–4, default 4). A manager changes this copy's

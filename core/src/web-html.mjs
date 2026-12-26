@@ -11,7 +11,8 @@ import TurndownService from "turndown";
 const oneLine = (s) => (s ?? "").replace(/\s+/g, " ").trim();
 const day = (s) => {
   const d = s ? new Date(s) : undefined;
-  return d && !Number.isNaN(d.getTime()) ? d.toISOString().slice(0, 10) : "";
+  if (!d || Number.isNaN(d.getTime())) return "";
+  return /^\s*(\d{4}-\d{2}-\d{2})/.exec(s)?.[1] ?? d.toISOString().slice(0, 10);
 };
 
 // What never reaches the agent from a page, in the whole-page fallback and in Markdown.

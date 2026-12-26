@@ -45,7 +45,7 @@ describe("command output", () => {
     const { db, outputs } = store();
     outputs.save("web/t1", cmd("c1", { call: "call-1" }), Buffer.from("Linux nautica 6.12\n"));
     outputs.save("web/t1", cmd("j1", { name: "Pull the host images", startedAt: "2026-11-16T01:01:00.000Z" }), Buffer.from("pulling llamacpp\nerror: manifest unknown\n"));
-    outputs.save("web/t1", cmd("j2", { command: "docker compose build", startedAt: "2026-11-16T01:02:00.000Z" }), Buffer.from("built\n"));
+    outputs.save("web/t1", cmd("j2", { command: "docker compose build", startedAt: "2026-11-16T01:02:00.000Z" }), Buffer.from("built\nОшибка сборки\n"));
     expect(outputs.lastNumber("web/t1", "c")).toBe(1);
     expect(outputs.lastNumber("web/t1", "j")).toBe(2);
     expect(outputs.byCall("web/t1", "call-1")?.id).toBe("c1");
@@ -54,6 +54,7 @@ describe("command output", () => {
     expect(outputs.list("web/t1", "job", "MANIFEST").map((j) => j.id)).toEqual(["j1"]);
     expect(outputs.list("web/t1", "job", "host images").map((j) => j.id)).toEqual(["j1"]);
     expect(outputs.list("web/t1", "job", "compose").map((j) => j.id)).toEqual(["j2"]);
+    expect(outputs.list("web/t1", "job", "Ошибка").map((j) => j.id)).toEqual(["j2"]);
     // /…/ is a regular expression (RE2), and * or ? a wildcard anywhere: over the name, the command and the output.
     expect(outputs.list("web/t1", "job", "/^error: \\w+ unknown$/").map((j) => j.id)).toEqual(["j1"]);
     expect(outputs.list("web/t1", "job", "/compose|host images/").map((j) => j.id).sort()).toEqual(["j1", "j2"]);

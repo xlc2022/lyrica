@@ -60,6 +60,8 @@ interface Held { failed?: true; waiting?: Set<string> }
 /** `errors`: a failed thread's turn error, as the person saw it there, by thread. */
 interface Pending { timer: ReturnType<typeof setTimeout>; threads: Map<string, Set<What>>; errors: Map<string, string> }
 interface Tell { thread: string; text: string }
+/** When a look failed, and why, in words for the person. */
+export interface LookFailure { at: string; reason: string }
 
 export class Watcher {
   private readonly pending = new Map<string, Pending>();
@@ -73,7 +75,14 @@ export class Watcher {
   /** Projects whose chat the person stopped, by `user/pool/project`: no look until they write in the project again. */
   private readonly held = new Set<string>();
 
+  /** The last look of a project that failed twice, until one succeeds, by `user/pool/project`: shown by its Check on threads switch. */
+  private readonly failures = new Map<string, LookFailure>();
+
   constructor(private readonly o: WatchOptions) {}
+
+  failure(userId: string, pool: Pool, project: string): LookFailure | undefined {
+    return this.failures.get(key(userId, pool, project));
+  }
 
   /** The person pressed Stop in a project chat: nothing pending goes, and nothing wakes it until they write in the project. */
   stopped(userId: string, pool: Pool, project: string): void {
@@ -151,6 +160,7 @@ export class Watcher {
 
   /** Lock or shutdown: nothing pending goes. */
   close(userId?: string): void {
+    for (const k of this.failures.keys()) if (!userId || k.startsWith(`${userId}/`)) this.failures.delete(k);
     for (const k of this.held) if (!userId || k.startsWith(`${userId}/`)) this.held.delete(k);
     for (const [k, p] of this.pending) if (!userId || k.startsWith(`${userId}/`)) { clearTimeout(p.timer); this.pending.delete(k); }
     for (const k of this.fired) if (!userId || k.startsWith(`${userId}/`)) this.fired.delete(k);
@@ -224,12 +234,24 @@ export class Watcher {
     const k = key(userId, pool, project);
     this.run.set(k, (this.run.get(k) ?? 0) + 1);
     let answer: { tell: Tell[]; raise?: string } | undefined;
-    try {
-      answer = parseAnswer(await this.ask(userId, pool, project, built.prompt));
-    } catch (err) {
-      return this.o.log(`a look at a project's threads failed: ${(err as Error).name}`);
+    let reason = "";
+    // What brought the look isn't news again, so a failed one is tried once more.
+    for (let tries = 0; !answer && tries < 2; tries++) {
+      try {
+        answer = parseAnswer(await this.ask(userId, pool, project, built.prompt));
+        if (!answer) {
+          reason = "The model's answer couldn't be read.";
+          this.o.log("a look at a project's threads got an answer that wasn't the JSON asked for");
+        }
+      } catch (err) {
+        reason = (err as Error).message;
+        this.o.log(`a look at a project's threads failed: ${(err as Error).name}`);
+      }
+      // Locked meanwhile: nothing is kept or tried again.
+      if (!this.logged(userId, pool, project)) return;
     }
-    if (!answer) return this.o.log("a look at a project's threads got an answer that wasn't the JSON asked for");
+    if (!answer) return void this.failures.set(k, { at: new Date().toISOString(), reason });
+    this.failures.delete(k);
     const told: Tell[] = [];
     try {
       const { open } = this.o.threads(userId, pool, project);

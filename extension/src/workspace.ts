@@ -449,7 +449,12 @@ export function createWorkspaceExtension(tools: ThreadTools): ExtensionFactory {
             const job = await tools.startJob(String(rest.command), machine, typeof rest.timeout === "number" ? rest.timeout : undefined, { ...(typeof jobName === "string" ? { name: jobName } : {}), call: id });
             return text(`Started ${jobLine(job)}\nYou'll be told when it ends. jobs output reads what it has printed so far, live, or finds lines in it with pattern; jobs stop ends it.`);
           }
-          if (name === "bash") rest.timeout ??= BASH_TIMEOUT_S;
+          if (name === "bash") {
+            rest.timeout ??= BASH_TIMEOUT_S;
+            if (!(Number(rest.timeout) > 0)) throw new Error("timeout must be a positive number of seconds");
+            // Past about 24 days a timer fires at once, so a limit given in milliseconds would end the command as it starts.
+            rest.timeout = Math.min(Number(rest.timeout), JOB_LIMITS.maxTimeoutS);
+          }
           // An empty machine is the sandbox, as in tool_call.
           const machine = (named as string | undefined) || undefined;
           const target = tools.target(machine);
