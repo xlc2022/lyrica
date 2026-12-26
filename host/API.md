@@ -652,7 +652,7 @@ embeddings and dictation receive neither parser.
 
   On `engine: "strata"` the host accepts a placement on one GPU, context
   length, `kvCacheType` (`f16`, `q8_0` or `q4_1`, which is Strata's alone),
-  `vision`, `mmproj` and `mtp`. It serves one request at a time. An automatic
+  `vision` (off unless `true`), `mmproj` and `mtp`. It serves one request at a time. An automatic
   context is at most 204800 tokens with `f16` and 262144 with the others. The
   check of `/v1/models` is the same as Maya's.
 

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { autoContext, concurrentOf, contextOf, defaultGpu, neverFits, options, validate, type GpuSettings } from "../src/placement.ts";
+import { autoContext, concurrentOf, contextOf, defaultGpu, neverFits, options, validate, type GpuSettings, usesVision } from "../src/placement.ts";
 import type { Gpu } from "../src/gpus.ts";
 import { GIB, textModel } from "./fakes.ts";
 
@@ -40,7 +40,8 @@ describe("Muse Glimmer on Strata", () => {
     expect(() => validate(muse, { ...auto, contextLength: 262_144 }, card, all)).toThrow(/A context of 262144 tokens needs about .* GB more than GPU 0 has/);
     expect(() => validate(muse, { ...auto, contextLength: 262_144, kvCacheType: "q4_1" }, card, all)).not.toThrow();
     // Pictures are read on the processor: the projector takes nothing from the context.
-    expect(autoContext(muse, { ...auto, vision: false }, card, all)).toBe(204_800);
+    expect(autoContext(muse, { ...auto, vision: true }, card, all)).toBe(204_800);
+    expect([usesVision(muse, auto), usesVision(muse, { ...auto, vision: true })]).toEqual([false, true]);
   });
 
   it("answers one request at a time on one GPU, which it fills", () => {

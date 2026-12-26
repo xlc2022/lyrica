@@ -893,7 +893,7 @@ function CopyDrawer({ ctx, entry, copy, onClose, onStarted, onSaved }: { ctx: MC
         {llama && sv.adapters && <LorasRow sv={sv} value={Array.isArray(draft.loras) ? draft.loras as Lora[] : []} onChange={(v) => set("loras", v.length ? v : undefined)} />}
         {sv.extras?.vision && (
           <label className="check" title={VISION_TIP}>
-            <input type="checkbox" checked={draft.vision !== false} onChange={(e) => set("vision", e.target.checked ? undefined : false)} /> Vision<span className="sr-only">. {VISION_TIP}</span>
+            <input type="checkbox" checked={(draft.vision as boolean | undefined) ?? !strata} onChange={(e) => set("vision", e.target.checked === !strata ? undefined : e.target.checked)} /> Vision<span className="sr-only">. {VISION_TIP}</span>
           </label>
         )}
       </>}

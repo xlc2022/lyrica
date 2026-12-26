@@ -3427,7 +3427,10 @@ test("a Strata copy shows only the settings Strata takes, here and on the host",
   const check = async (at: typeof drawer) => {
     await expect(at.getByText("Placement · Strata")).toBeVisible();
     for (const label of ["Stretch", "Flash attention", "Draft tokens", "Parallel", "Batch size", "Template"]) await expect(at.getByLabel(label, { exact: true })).toHaveCount(0);
-    await expect(at.getByRole("checkbox", { name: /^Vision/ })).toBeChecked();
+    // Its pictures take minutes each on the processor, so Vision starts off.
+    const vision = at.getByRole("checkbox", { name: /^Vision/ });
+    await expect(vision).not.toBeChecked();
+    await vision.check();
     await expect(at.getByRole("checkbox", { name: /^DFlash/ })).toBeChecked();
     // One GPU, and only those Strata can use.
     await at.getByRole("button", { name: "Choose GPUs" }).click();
@@ -3440,7 +3443,7 @@ test("a Strata copy shows only the settings Strata takes, here and on the host",
     await at.getByLabel("KV cache").scrollIntoViewIfNeeded();
   };
   // Strata has no flash attention setting: the host refuses one sent with the cache.
-  const saved = { placement: { mode: "gpus", gpus: [2] }, kvCacheType: "q4_1" };
+  const saved = { placement: { mode: "gpus", gpus: [2] }, vision: true, kvCacheType: "q4_1" };
   await check(drawer);
   await shot("serving");
   const save = page.waitForRequest((r) => r.method() === "PUT" && r.url().endsWith("/serving"));

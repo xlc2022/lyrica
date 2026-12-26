@@ -67,6 +67,8 @@ Measured on the test host without the patch, at about 98K tokens: a reply sent
 back unchanged read 33 tokens, one sent back changed and shorter read all
 98,375 (129 seconds), and one of 5,041 tokens read all 103,816 (138 seconds)
 even when unchanged.
+With it, the same cases read only the end of the conversation. The copy adds
+0.2 to 0.25 seconds before the first word of a turn.
 
 These still read the whole conversation again:
 
@@ -78,6 +80,10 @@ These still read the whole conversation again:
   the top.
 
 ## Pictures
+
+**Vision** starts off (the operator's choice, 2026-12-26), because one picture
+holds up every chat on the model for minutes. The starters still bring the
+projector, and the switch turns it on.
 
 Meta's INT4 projector runs on the processor (`--vision-mode cpu`), so the
 context stays at 200K or 256K. It reads correctly and slowly. Timed on the

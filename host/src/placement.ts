@@ -68,7 +68,8 @@ export const MTP_TOKENS = 6;
 /** Whether a model runs with its projector and with its draft (MTP or DFlash), under its settings. */
 export const hasVision = (model: TextModel) => model.engine === "maya" ? !!model.mayaParts?.vision : !!model.mmproj;
 export const hasMayaMtp = (model: TextModel) => model.engine === "maya" && model.architecture !== "deepseek41" && !!model.builtInMtp;
-export const usesVision = (model: TextModel, s: ModelSettings) => hasVision(model) && s.vision !== false;
+/** On unless turned off. Strata reads pictures on the processor, minutes for each, so there it is off unless turned on. */
+export const usesVision = (model: TextModel, s: ModelSettings) => hasVision(model) && (s.vision ?? model.engine !== "strata");
 export const usesMtp = (model: TextModel, s: ModelSettings) => (!!model.mtp || !!model.builtInMtp) && s.mtp !== false;
 
 export interface Stretch {
