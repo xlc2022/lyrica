@@ -3048,7 +3048,9 @@ interface ContextMeter { report(): ContextInfo | undefined; contextLines(): stri
     `GET …/memory/export/lyrica?pool=` → a Lyrica file of pages only
     (`LyricaFileHeader.kind` `memory`, `memories` its lines, `pages` its
     pages; one `memories` record), every page of the pool outside
-    projects, streamed as a download; `POST …/memory/export`
+    projects, streamed as a download; `GET …/memory/export?pool=` →
+    `MemoryExportInfo { localOnly }`, how many of its lines are words of
+    local-only threads; `POST …/memory/export`
     (`MemoryExportRequest { items: { pool, id }[] }`, `lyrica mem export`)
     → `MemoryExport { name, markdown, count, pages, skipped }`: those pages
     and lines as Markdown (a line under its page's header, other kinds

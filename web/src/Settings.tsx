@@ -17,7 +17,7 @@ import { LANGUAGES, VoiceDrawer } from "./ModelsFrame.tsx";
 import SHARED_UI from "./shared.json";
 import type { ShellContext } from "./Shell.tsx";
 import { useRunningCommands } from "./RunningCommands.tsx";
-import { composing, DrawerClose, DrawerMenu, ErrorText, Switch, useAction, useDismiss, useDrawer, useInView, useLoad } from "./ui.tsx";
+import { composing, ConfirmDialog, DrawerClose, DrawerMenu, ErrorText, Switch, useAction, useDismiss, useDrawer, useInView, useLoad } from "./ui.tsx";
 
 export const TASK_LABELS: Record<ThreadTask, string> = SHARED_UI.tasks;
 /** The drawer's Models section after Conversation, Thinking and Fallback: its two quiet groups. */
@@ -208,6 +208,9 @@ export function SettingsDrawer({ ctx, base, summary, settings, machines, onSetti
   const closeVoice = useCallback(() => { setVoice(undefined); setVoiceRead((n) => n + 1); voiceLink.current?.focus(); }, []);
   const ref = useDrawer(() => { if (!voice) onClose(); });
 
+  // Turning Local-only off asks first: what was said and looked up while it was on goes to cloud models too.
+  const [localOff, setLocalOff] = useState(false);
+
   const talk = "chat";
   const taskRow = (task: ThreadTask) => {
     const select = <TaskSelect key={task} task={task} value={settings.models[task]} allowed={settings.allowed} onChange={(m) => change({ models: { [task]: m } })} />;
@@ -274,7 +277,7 @@ export function SettingsDrawer({ ctx, base, summary, settings, machines, onSetti
           <legend>Privacy and network</legend>
           <Switch label="Local-only" checked={settings.localOnly} disabled={pool === "private" || !!summary.parent}
             hint={pool === "private" ? "Always on in private threads." : summary.child ? "Set in the thread that started this one." : summary.parent ? "Set in the thread this one was branched from." : "Nothing said here reaches a cloud model, now or later."}
-            onChange={(v) => change({ localOnly: v })} />
+            onChange={(v) => v ? change({ localOnly: true }) : setLocalOff(true)} />
           <NetSwitch label="Internet" hint="For commands and fetches." value={settings.internet} effective={settings.network.internet}
             onChange={(v) => change({ internet: v })} />
           <NetSwitch label="Uploads" hint={`Off: commands, fetches and the browser can only read from the internet, not send files or forms. A web address can still carry a little text.${settings.network.internet ? "" : " Needs Internet."}`} value={settings.uploads ?? null} effective={settings.network.uploads !== false}
@@ -330,6 +333,9 @@ export function SettingsDrawer({ ctx, base, summary, settings, machines, onSetti
       </div>
     </aside>
     {askDialog}
+    {localOff && <ConfirmDialog title="Turn off Local-only?" confirm="Turn off" danger
+      sentence="Cloud models will be able to read this whole thread, including what the agent looked up from other local-only threads."
+      onCancel={() => setLocalOff(false)} onConfirm={() => { setLocalOff(false); void change({ localOnly: false }); }} />}
     {voice && <VoiceDrawer userId={userId} model={voice} onClose={closeVoice} />}
   </>);
 }

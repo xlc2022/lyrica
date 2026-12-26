@@ -6,7 +6,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } fro
 import type { Components } from "react-markdown";
 import {
   del, get, patch, post, threadPath, u,
-  type Display, type MemoryDetail, type MemoryFind, type MemoryHistory, type MemoryHit, type MemoryItem, type MemoryLink, type MemoryOverview, type MemoryProject, type MemoryRevision, type Pool, type ThreadSummary, type UserMap,
+  type Display, type MemoryDetail, type MemoryExportInfo, type MemoryFind, type MemoryHistory, type MemoryHit, type MemoryItem, type MemoryLink, type MemoryOverview, type MemoryProject, type MemoryRevision, type Pool, type ThreadSummary, type UserMap,
 } from "./api.ts";
 import { HistoryHead, HistoryList } from "./History.tsx";
 import { Icon } from "./icons.tsx";
@@ -91,7 +91,8 @@ export function Memory({ ctx, pool, id, project, projects }: { ctx: ShellContext
   const current = id ?? preview?.id ?? selected?.main.id;
   const [searching, setSearching] = useState(false);
   useEffect(() => { setMaking(undefined); setSearching(false); }, [id, pool, project, projects]);
-  const [dialog, setDialog] = useState<"export" | { file: File }>();
+  const [dialog, setDialog] = useState<{ localOnly: number } | { file: File }>();
+  const [run, , exportError] = useAction();
   const picker = useRef<HTMLInputElement>(null);
   const plain = resolved && !browsing && !inPanel && !hidden(display, firstPool);
   const overview = useLoad(async () => plain ? get<MemoryOverview>(`${u(userId, "memory")}?${scopeQuery(scope)}`) : undefined,
@@ -134,7 +135,7 @@ export function Memory({ ctx, pool, id, project, projects }: { ctx: ShellContext
           {/* A project's memory travels in the project's own export. */}
           {plain && (
             <MoreMenu label="Memory actions">
-              <button type="button" role="menuitem" onClick={() => setDialog("export")}>Export…</button>
+              <button type="button" role="menuitem" onClick={() => void run(async () => setDialog(await get<MemoryExportInfo>(`${u(userId, "memory", "export")}?pool=${scope.pool}`)))}>Export…</button>
               <button type="button" role="menuitem" onClick={() => picker.current?.click()}>Import…</button>
             </MoreMenu>
           )}
@@ -142,6 +143,7 @@ export function Memory({ ctx, pool, id, project, projects }: { ctx: ShellContext
             onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; if (f) setDialog({ file: f }); }} />
         </div>
       </PageHead>
+      <ErrorText error={exportError} />
       <div className="mem" data-reading={reading}>
         {browsing ? <ProjectIndex userId={userId} index={index} selected={selected} />
           : !hidden(display, firstPool) && <Browse key={firstPool} ctx={ctx} scope={scope} current={id} edits={edits} />}
@@ -160,8 +162,8 @@ export function Memory({ ctx, pool, id, project, projects }: { ctx: ShellContext
           <div className="actions"><button type="button" onClick={() => setSearching(false)}>Close</button></div>
         </Dialog>
       )}
-      {dialog === "export" && <ExportMemory userId={userId} pool={scope.pool} counts={overview.data} onClose={() => setDialog(undefined)} />}
-      {dialog && dialog !== "export" && <ImportMemory userId={userId} file={dialog.file} onImported={edited} onClose={() => setDialog(undefined)} />}
+      {dialog && "localOnly" in dialog && <ExportMemory userId={userId} pool={scope.pool} localOnly={dialog.localOnly} counts={overview.data} onClose={() => setDialog(undefined)} />}
+      {dialog && "file" in dialog && <ImportMemory userId={userId} file={dialog.file} onImported={edited} onClose={() => setDialog(undefined)} />}
     </Main>
   );
 }
@@ -603,7 +605,8 @@ function NewPage({ userId, scope, onDone }: { userId: string; scope: Scope; onDo
 }
 
 /** Export…: the pool's pages outside projects, as one Markdown file the browser saves; the text is held only while it downloads. */
-function ExportMemory({ userId, pool, counts, onClose }: { userId: string; pool: Pool; counts?: MemoryOverview; onClose: () => void }) {
+/** `localOnly`: lines of local-only threads among them, whose switch the file doesn't carry. */
+function ExportMemory({ userId, pool, localOnly, counts, onClose }: { userId: string; pool: Pool; localOnly: number; counts?: MemoryOverview; onClose: () => void }) {
   const name = `${poolWord(pool)} memory`;
   return (
     <Dialog labelledBy="export-memory" onCancel={onClose} onSubmit={() => {
@@ -617,6 +620,8 @@ function ExportMemory({ userId, pool, counts, onClose }: { userId: string; pool:
       <h2 id="export-memory">Export {name}?</h2>
       <p>The pages outside projects, to import again here or on another server.</p>
       <p className="meta">Please note exported memory is plaintext.</p>
+      {localOnly > 0 && <p>{localOnly === 1 ? <>{plural(1, "line")} comes from a local-only thread. After an import, cloud models will be able to read it.</>
+        : <>{plural(localOnly, "line")} come from local-only threads. After an import, cloud models will be able to read them.</>}</p>}
       {counts && <p className="mono dfacts">{plural(counts.pages, "page")} · {plural(counts.lines, "line")}</p>}
       <div className="dlg-actions">
         <button type="button" onClick={onClose}>Cancel</button>

@@ -811,7 +811,9 @@ things are".
   both pools, else gets a new one; a project's thread exported alone goes
   back into its project when that is here, with a folder of its own when
   files came with it. A file of pages only is refused here (400).
-- **A pool's memory.** `GET …/memory/export/lyrica?pool=` streams a Lyrica
+- **A pool's memory.** `GET …/memory/export?pool=` → `MemoryExportInfo`
+  counts the lines of local-only threads for the dialog.
+  `GET …/memory/export/lyrica?pool=` streams a Lyrica
   file of pages only (header `kind: "memory"`, one `memories` record);
   `POST …/memory/import?pool=` takes such a file as the body, checks its
   count and hash, then imports the pages through the owner view
@@ -1462,8 +1464,9 @@ reached through that pool's `openThreadView`, one per request, only for the
 pools the display shows (another pool is 404). A skill is universal or belongs
 to one project chat; `GET …/skills` → `Skills` returns the active and waiting
 skills, waiting ones first by name and project, `declined` with the save_skill
-calls of declined drafts (which aren't listed), and `projectTitle` on a project
-row. `POST …/skills` (`SkillChange`, `pool` defaulting to General) adds the
+calls of declined drafts (which aren't listed), `projectTitle` on a project
+row, and `caution` on the first waiting draft of a local-only thread (what saving it does,
+`skillCaution`; its notification says it too). `POST …/skills` (`SkillChange`, `pool` defaulting to General) adds the
 person's own universal skill, active at once, → `SkillInfo`, 400 with the reason
 when it doesn't fit `SKILL_LIMITS`. `POST …/skills/:pool/:name/approve`
 (`SkillApprove`) with `scope` `"project"` or `"universal"` saves the agent's
