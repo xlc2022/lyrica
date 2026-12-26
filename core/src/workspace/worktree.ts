@@ -14,6 +14,19 @@ async function sh(target: ExecutionTarget, command: string, signal?: AbortSignal
 }
 
 /**
+ * One change at a time to a repository's list of worktrees: git reads every
+ * entry as it adds or removes one, and stops when another disappears meanwhile.
+ */
+const changing = new Map<string, Promise<unknown>>();
+function changeList(target: ExecutionTarget, repo: string, command: string, signal?: AbortSignal): ReturnType<typeof sh> {
+  const run = (changing.get(repo) ?? Promise.resolve()).then(() => sh(target, command, signal));
+  const tail = run.catch(() => {});
+  changing.set(repo, tail);
+  void tail.then(() => { if (changing.get(repo) === tail) changing.delete(repo); });
+  return run;
+}
+
+/**
  * A `git worktree` per writer for every writable grant, in the parent's
  * folder in the home workspace, made by running git where the parent's tools
  * run. When that isn't possible (no writable grants, a writable grant that
@@ -46,7 +59,7 @@ export async function makeWorktrees(target: ExecutionTarget, grants: Grant[], ru
         if (placement?.reuse && (await sh(target, `test -e ${quote(`${wt.path}/.git`)}`)).ok) { mine.push(wt); continue; }
         const existing = placement?.reuse && (await sh(target, `git -C ${quote(repo)} show-ref --verify --quiet ${quote(`refs/heads/${wt.branch}`)}`, signal)).ok;
         const checkout = existing ? `${quote(wt.path)} ${quote(wt.branch)}` : `-b ${quote(wt.branch)} ${quote(wt.path)}`;
-        const r = await sh(target, `mkdir -p ${quote(posix.dirname(wt.path))} && git -c core.hooksPath=/dev/null -C ${quote(repo)} worktree add -q ${checkout}`, signal);
+        const r = await changeList(target, repo, `mkdir -p ${quote(posix.dirname(wt.path))} && git -c core.hooksPath=/dev/null -C ${quote(repo)} worktree add -q ${checkout}`, signal);
         if (!r.ok) throw new Error(`couldn't make a worktree of ${repo}: ${r.out}`);
         mine.push(wt);
       }
@@ -81,7 +94,7 @@ export async function removeWorktrees(target: ExecutionTarget, mine: Worktree[],
       lines.push(`${w.repo}: its worktree ${w.path} was kept, because its last commit ${loose.slice(0, 7)} is on no branch.`);
       continue;
     }
-    const r = await sh(target, `git -c core.hooksPath=/dev/null -C ${quote(w.repo)} worktree remove${force ? " --force" : ""} ${quote(w.path)} && rmdir ${quote(posix.dirname(w.path))}`);
+    const r = await changeList(target, w.repo, `git -c core.hooksPath=/dev/null -C ${quote(w.repo)} worktree remove${force ? " --force" : ""} ${quote(w.path)} && rmdir ${quote(posix.dirname(w.path))}`);
     const kept = !r.ok && (await sh(target, `test -e ${quote(w.path)}`)).ok;
     const why = /contains modified or untracked files/.test(r.out) ? "because it has changes that weren't committed." : `because git couldn't remove it: ${r.out.slice(0, 300)}`;
     lines.push(`${w.repo}: its commits are on branch ${branch}${kept ? `; its worktree ${w.path} was kept, ${why}` : "."}`);

@@ -13,7 +13,7 @@ import type { Lyricad } from "../lyricad.ts";
 import { SEARCH_PAGE, searchMessages } from "../search.ts";
 import { sweepLine } from "../sweep.ts";
 import { byteRange, checkPool, display, linkFor, owner, pick, poolOf, roles, shownPools, threadOf, toRef, toRefs } from "./shared.ts";
-import { anchorOfCall, deleteThread, lookups, newThreadsOffering, summary, threadSettings } from "./thread-helpers.ts";
+import { anchorOfCall, changeNetwork, deleteThread, lookups, newThreadsOffering, summary, threadSettings } from "./thread-helpers.ts";
 import type { RouteContext } from "./context.ts";
 
 /** The composer's unsent text, in bytes. */
@@ -108,7 +108,7 @@ function changeSettings(d: Lyricad, user: User, pool: Pool, thread: Thread, chan
   const wsChange = pick(change, [...WORKSPACE_KEYS]);
   // The mode of a project's thread is the user's to choose, not capped by the project chat's (DESIGN.md, Permission modes).
   const projectThread = !!parent && owner(d, user, (o) => o[pool].projectOf(thread.id)) === parent;
-  if (Object.keys(wsChange).length) ws.setThread(thread.id, pool, wsChange, { ownMode: projectThread });
+  if (Object.keys(wsChange).length) changeNetwork(d, user, pool, change.running, () => { ws.setThread(thread.id, pool, wsChange, { ownMode: projectThread }); });
 
   if (change.localOnly !== undefined && pool === "general") {
     models.setLocalOnly(user.id, pool, thread.id, change.localOnly);

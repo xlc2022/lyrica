@@ -8,6 +8,7 @@ import { KeptOutput, type CommandOutput } from "../store/outputs.ts";
 import type { ExecutionTarget } from "./ops.ts";
 import { SHELLS, shellLines, simpleCommands, unwrapped } from "./machines.ts";
 import { foldOutput } from "./terminal.ts";
+import type { Network } from "../types/index.ts";
 
 /** A thread's jobs: running at once, kept in memory after ending, the default and longest time limit (seconds), and the longest name. */
 export const JOB_LIMITS = { running: 4, kept: 10, timeoutS: 4 * 3600, maxTimeoutS: 24 * 3600, nameChars: 60 };
@@ -51,6 +52,8 @@ interface Job extends JobInfo {
   /** A run from a card's secret: what is masked in its output as it comes, and what is told when it ends. */
   masker?: Masker;
   done?: () => void;
+  /** What a sandbox command reaches: the thread's network when it started. */
+  network?: Network;
 }
 
 /** What stands for a secret in a run's output. */
@@ -245,7 +248,7 @@ export class Jobs {
    * `retryMs`, and runs once it does, within its time limit. A changed or unconfirmed host key ends it at once.
    */
   start(thread: JobThread, place: string, target: ExecutionTarget, command: string, cwd: string | (() => Promise<string>), timeoutS = JOB_LIMITS.timeoutS,
-    o: { name?: string; call?: string; stdin?: Buffer; mask?: Buffer[]; drop?: Buffer[]; handOff?: { ready: string; prompt: string }; done?: () => void } = {}): JobInfo {
+    o: { name?: string; call?: string; stdin?: Buffer; mask?: Buffer[]; drop?: Buffer[]; handOff?: { ready: string; prompt: string }; done?: () => void; network?: Network } = {}): JobInfo {
     const k = key(thread);
     const list = this.byThread.get(k) ?? [];
     const running = list.filter((j) => j.state === "running");
@@ -256,7 +259,7 @@ export class Jobs {
     const job: Job = {
       id: this.nextId(thread), name: jobName(o.name, command), ...(o.call ? { call: o.call } : {}), place, command, cwd: typeof cwd === "string" ? cwd : "",
       startedAt: new Date().toISOString(), state: "running", thread, controller: new AbortController(), kept: new KeptOutput(),
-      ...(o.mask?.length ? { masker: new Masker(o.mask, o.drop) } : {}), ...(o.done ? { done: o.done } : {}),
+      ...(o.mask?.length ? { masker: new Masker(o.mask, o.drop) } : {}), ...(o.done ? { done: o.done } : {}), ...(o.network ? { network: o.network } : {}),
     };
     list.push(job);
     this.byThread.set(k, list);
@@ -352,6 +355,12 @@ export class Jobs {
       this.byThread.delete(k);
       this.next.delete(k);
     }
+  }
+
+  /** The user's sandbox commands running now in `pool`, with the network each started with. */
+  networked(userId: string, pool: string): { thread: JobThread; job: JobInfo; network: Network }[] {
+    return [...this.byThread.values()].flat().filter((j) => j.state === "running" && j.network && j.thread.userId === userId && j.thread.pool === pool)
+      .map((j) => ({ thread: j.thread, job: info(j), network: j.network! }));
   }
 
   /** Every running job's thread, for shutdown: ids only. */

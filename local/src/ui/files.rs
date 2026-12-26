@@ -1027,7 +1027,7 @@ pub fn dialogs(s: &mut Session, ui: &mut Ui) {
             w::heading(ui, &title, theme::CHAT);
             ui.label(w::muted(ui, sentence));
             w::actions(ui, |ui| {
-                let b = egui::Button::new(RichText::new("Delete").color(egui::Color32::WHITE).font(theme::semibold(theme::BODY)))
+                let b = egui::Button::new(RichText::new("Delete").color(c.panel).font(theme::semibold(theme::BODY)))
                     .stroke(egui::Stroke::NONE)
                     .fill(c.danger)
                     .min_size(vec2(0.0, theme::TAP.1));

@@ -431,7 +431,8 @@ overrides it.
 
 The helpers `makeWorktrees`, `worktreeGrants` and `removeWorktrees` are in
 `core/src/workspace/worktree.ts`. They serve delegate writers and code
-child threads.
+child threads. They change a repository's list of worktrees one at a time,
+because git fails when an entry disappears while it reads the list.
 
 **Code children.** Code children use their own thread folder, checkout and
 branch.
