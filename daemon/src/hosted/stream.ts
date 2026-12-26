@@ -109,8 +109,8 @@ export class ThreadStream {
 
   // --- The agent's message as it is written, for Read aloud ---
 
-  /** The agent's message being written now: its text so far (in memory only), and who is following it. */
-  private live: { text: string; done: boolean; wake: Set<() => void> } | undefined;
+  /** The agent's message being written now: its text so far (in memory only), and who is following it; `paused` while a tool call follows the text. */
+  private live: { text: string; done: boolean; paused: boolean; wake: Set<() => void> } | undefined;
 
   /**
    * The message being written now, as the events that drew it (in memory only), with runs of text and of reasoning
@@ -127,8 +127,9 @@ export class ThreadStream {
       else this.writing.push(event);
     } else if (this.writing.length && WRITING.has(event.type)) this.writing.push(event);
     const end = () => { if (this.live) { this.live.done = true; for (const w of this.live.wake) w(); } };
-    if (event.type === "message_start") { end(); this.live = { text: "", done: false, wake: new Set() }; }
-    else if (event.type === "text" && this.live && !this.live.done) { this.live.text += event.delta; for (const w of this.live.wake) w(); }
+    if (event.type === "message_start") { end(); this.live = { text: "", done: false, paused: false, wake: new Set() }; }
+    else if (event.type === "text" && this.live && !this.live.done) { this.live.text += event.delta; this.live.paused = false; for (const w of this.live.wake) w(); }
+    else if (event.type === "tool_call" && this.live && !this.live.done) { this.live.paused = true; for (const w of this.live.wake) w(); }
     else if (event.type === "turn_end" || event.type === "rewound" || event.type === "reset") { end(); this.live = undefined; }
   }
 
@@ -136,13 +137,14 @@ export class ThreadStream {
    * Follows the agent's message still being written: its text so far, its tone
    * notes (`notes`, the reply's own list) and a wait for more. Undefined when nothing is being written.
    */
-  following(notes: readonly ToneNote[], closed: () => boolean): { text: () => string; tones: () => readonly ToneNote[]; done: () => boolean; more: (signal: AbortSignal) => Promise<void> } | undefined {
+  following(notes: readonly ToneNote[], closed: () => boolean): { text: () => string; tones: () => readonly ToneNote[]; done: () => boolean; paused: () => boolean; more: (signal: AbortSignal) => Promise<void> } | undefined {
     const live = this.live;
     if (!live || live.done) return undefined;
     return {
       text: () => live.text,
       tones: () => notes,
       done: () => live.done || closed(),
+      paused: () => live.paused,
       more: (signal) => new Promise<void>((resolve) => {
         if (live.done || signal.aborted) return resolve();
         const wake = () => { live.wake.delete(wake); signal.removeEventListener("abort", wake); resolve(); };

@@ -56,7 +56,7 @@ export function speechRoutes(c: RouteContext): Route[] {
         source = {
           text: () => "",
           tones: live.tones,
-          paragraphs: () => inc.read(live.text(), live.tones(), live.done()),
+          paragraphs: () => inc.read(live.text(), live.tones(), live.done(), live.paused()),
           done: live.done,
           more: live.more,
         };

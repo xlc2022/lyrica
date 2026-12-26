@@ -1354,7 +1354,9 @@ Dictation and Read aloud (see [models.md](models.md) Speech). Types are in
   intonation afresh with each request. It streams raw PCM
   (`audio/pcm;rate=24000;encoding=s16le;channels=1`). `messages/live/speech`
   follows the message being written (`HostedThread.following()`) to its
-  end; if no message is being written (for instance, generation finished
+  end. A sentence that ends in an English mark is read once more text or a
+  tool call follows it, since "1." may be a list's number and "2." the start
+  of "2.5". If no message is being written (for instance, generation finished
   just as the button was pressed), it reads the last agent message. Closing the connection, Logout or Lock stops it and cancels the
   model's work. One call record per reading, with the seconds of audio.
 - **Tone notes** (`extension/src/tone.ts`). While the thread's Read aloud

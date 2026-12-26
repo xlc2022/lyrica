@@ -99,7 +99,8 @@ export function pieceText(list: readonly Sentence[], from: number, n: number): s
   return parts.join(languageOf(parts[0] ?? "") === "zh" ? "" : " ");
 }
 
-function splitSentences(text: string, complete: boolean): string[] {
+/** `paused`: the text may grow, but no more of it is coming right now (the agent is calling a tool). */
+function splitSentences(text: string, complete: boolean, paused = false): string[] {
   const out: string[] = [];
   // A run of marks is tried from its first mark only, so "!!!!…" isn't rescanned from each.
   const re = /[^\n]*?(?:(?<![.!?…])[.!?…]+["'”’)\]]*(?=\s|$)|[。！？；]+["'”’）」』]*|\n|$)/g;
@@ -111,8 +112,9 @@ function splitSentences(text: string, complete: boolean): string[] {
     if (s) out.push(s);
   }
   if (last < text.length && text.slice(last).trim()) out.push(text.slice(last).trim());
-  // While the text grows, its last piece may be half a sentence.
-  if (!complete && out.length && !/[.!?…。！？；]["'”’)\]）」』]*$/.test(out.at(-1)!) && !text.endsWith("\n")) out.pop();
+  // While the text grows, its last piece may be half a sentence. An English mark at the very end proves nothing until
+  // more text or a pause follows: "1." may be a list's number, and "version 2." or "config." half a word.
+  if (!complete && out.length && !(paused ? /[.!?…。！？；]["'”’)\]）」』]*$/ : /[。！？；]["'”’）」』]*$/).test(out.at(-1)!)) out.pop();
   return out.flatMap(cut);
 }
 
@@ -307,8 +309,8 @@ export class IncrementalSpeech {
     this.pending = undefined;
   }
 
-  read(raw: string, notes: readonly ToneNote[], done: boolean): { list: Sentence[]; tones: (string | undefined)[] } {
-    const key = `${raw.length}:${notes.length}:${done ? 1 : 0}`;
+  read(raw: string, notes: readonly ToneNote[], done: boolean, paused = false): { list: Sentence[]; tones: (string | undefined)[] } {
+    const key = `${raw.length}:${notes.length}:${done ? 1 : 0}:${paused ? 1 : 0}`;
     if (key === this.lastKey) return this.cached;
     // Defensive reset if a note was inserted before our cursor or text shrank.
     if (raw.length < this.rawPos || (notes.length > this.seenNotes && notes.slice(this.seenNotes, MARKS).some((n) => n.at < this.rawPos))) {
@@ -341,12 +343,12 @@ export class IncrementalSpeech {
     const tones = this.committedTones.slice();
     if (this.pending) {
       const p = tones.length;
-      for (const s of splitSentences(this.pending.text, done || !!tailPara)) list.push({ text: s, paragraph: p });
+      for (const s of splitSentences(this.pending.text, true)) list.push({ text: s, paragraph: p });
       tones.push(this.pending.tone);
     }
     if (tailPara) {
       const p = tones.length;
-      for (const s of splitSentences(tailPara.text, done)) list.push({ text: s, paragraph: p });
+      for (const s of splitSentences(tailPara.text, done, paused)) list.push({ text: s, paragraph: p });
       tones.push(tailPara.tone);
     }
 

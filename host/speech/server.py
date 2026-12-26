@@ -40,8 +40,9 @@ EspeakWrapper.set_data_path(espeakng_loader.get_data_path())
 from misaki import en, espeak, zh  # noqa: E402
 
 CJK = re.compile(r"([　-〿一-鿿＀-￯]+)")
-# Where a long text may be cut: after a sentence, then a clause, then a word.
-BREAKS = [re.compile(r"(?<=[.!?。！？])\s*"), re.compile(r"(?<=[,;:，；：、])\s*"), re.compile(r"\s+")]
+# Where a long text may be cut: after a sentence, then a clause, then a word. An English mark
+# counts only before a space, so "3.14" and "1,234" stay whole.
+BREAKS = [re.compile(r"(?<=[.!?])\s+|(?<=[。！？])"), re.compile(r"(?<=[,;:])\s+|(?<=[，；：、])"), re.compile(r"\s+")]
 
 
 class Refused(Exception):
@@ -75,6 +76,10 @@ class Voices:
 
     def phonemes(self, voice, text, version):
         """Phonemes for a voice: a and b voices read English, z voices Mandarin with English words in it."""
+        with self.lock:  # one text at a time: eSpeak NG keeps its state in the library, shared by every request
+            return self._phonemes(voice, text, version)
+
+    def _phonemes(self, voice, text, version):
         if voice[0] in "ab":
             return self.english(voice[0] == "b")(text)[0]
         g = self.mandarin(version)
@@ -166,11 +171,11 @@ class Model:
                     yield tokens
                 continue
             for pattern in BREAKS:
-                pieces = [p for p in pattern.split(piece) if p.strip()]
-                if len(pieces) > 1:
-                    half = len(pieces) // 2
-                    todo[:0] = [" ".join(pieces[:half]) if pattern is BREAKS[2] else "".join(pieces[:half]),
-                                " ".join(pieces[half:]) if pattern is BREAKS[2] else "".join(pieces[half:])]
+                # Halves of the text as written: "120, 240" without its space would read as one number.
+                cuts = [m.end() for m in pattern.finditer(piece) if 0 < m.end() < len(piece)]
+                if cuts:
+                    at = cuts[(len(cuts) - 1) // 2]
+                    todo[:0] = [piece[:at], piece[at:]]
                     break
             else:
                 # One word too long to say: cut its phonemes.
