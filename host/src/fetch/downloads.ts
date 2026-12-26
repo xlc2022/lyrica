@@ -765,8 +765,15 @@ export class Downloader {
         if (best > 0 && rate < best * SLOW_SHARE) res.destroy(new DownloadError("The connection slowed to a trickle.", 503));
         else best = Math.max(best, rate);
       }, window);
+      const out = createWriteStream(part, { fd: openSync(part, flags, 0o644) });
+      const closed = new Promise<void>((r) => out.once("close", r));
       try {
-        await pipeline(res, count, createWriteStream(part, { fd: openSync(part, flags, 0o644) }), { signal: abort.signal });
+        await pipeline(res, count, out, { signal: abort.signal });
+      } catch (e) {
+        // What came but wasn't written yet is lost with the connection: the file, once closed, says what is here.
+        await closed;
+        d.received = this.partSize(d);
+        throw e;
       } finally {
         clearInterval(watch);
       }

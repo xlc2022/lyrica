@@ -243,17 +243,21 @@ describe("downloads", () => {
     const file = { source: "huggingface" as const, repo: "org/repo", files: ["model-Q4_K_M.gguf"] };
     await d.request(file);
     await settle(d);
-    expect(d.list()[0]).toMatchObject({ state: "failed", received: 100_000 });
-    // 100 kB of it are here: the other 200 kB fit, a second whole copy doesn't.
+    // Of the 100 kB sent, what reached the disk before the cut is here: the rest fits, a second whole copy doesn't.
+    expect(d.list()[0]).toMatchObject({ state: "failed" });
+    const here = d.list()[0]!.received;
+    expect(here).toBe(statSync(join(models, "lyrica/huggingface/org/repo/.model-Q4_K_M.gguf.lyrica-part")).size);
+    expect(here).toBeGreaterThan(1000);
     const extra = mkdtempSync(join(tmpdir(), "lyrica-fetch-extra-"));
     mkdirSync(join(extra, "lyrica"));
     writeFileSync(join(extra, "lyrica", MARKER), extra);
     const folders = new Folders([{ name: "Main", dir: models, hostPath: models }, { name: "nvme2", dir: extra, hostPath: extra }]);
-    const again = make({ folders, free: (dir) => 1024 ** 3 + (dir === models ? 250_000 : 290_000) });
+    const again = make({ folders, free: (dir) => 1024 ** 3 + (dir === models ? 300_000 - here + 500 : 299_500) });
     expect((await again.listRepo("huggingface", "org/repo", undefined)).files.find((f) => f.path === "model-Q4_K_M.gguf")).toMatchObject({ fits: true });
     await again.request(file);
     await settle(again);
-    expect(again.list()[0]).toMatchObject({ state: "failed", received: 200_000 });
+    expect(again.list()[0]).toMatchObject({ state: "failed" });
+    expect(again.list()[0]!.received).toBeGreaterThan(here);
     expect(again.list()[0]!.root).toBeUndefined();
     await again.request(file);
     await settle(again);
@@ -331,9 +335,11 @@ describe("downloads", () => {
       return d.get(x!.id)!;
     };
     const saved = () => readFileSync(join(models, "lyrica/url/localhost/model-Q4_K_M.gguf"));
-    expect(await link("model-Q4_K_M.gguf")).toMatchObject({ state: "failed", received: 100_000 });
+    expect(await link("model-Q4_K_M.gguf")).toMatchObject({ state: "failed" });
     // Another file of that name: from its start, though it stops part way too.
-    expect(await link("v2/model-Q4_K_M.gguf")).toMatchObject({ state: "failed", received: 100_000 });
+    const second = await link("v2/model-Q4_K_M.gguf");
+    expect(second.state).toBe("failed");
+    expect(second.received).toBeLessThanOrEqual(100_000);
     expect(await link("v2/model-Q4_K_M.gguf")).toMatchObject({ state: "done", received: 400_000 });
     expect(saved()).toEqual(hub.files["v2/model-Q4_K_M.gguf"]);
   });
