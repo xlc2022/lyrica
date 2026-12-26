@@ -3,7 +3,7 @@
 // threads, the model badge, ask and plan modes, uploads and scrolling. Split from web-chat.spec.ts so that the
 // two run side by side in CI (docs/ci.md). Tests run in order on this file's own lyricad per size.
 import { expect, test } from "@playwright/test";
-import { phone, enter, newThread, send, openSettings, deleteThread, threadIdOf, noHorizontalScroll, needsSandbox } from "./helpers.ts";
+import { phone, enter, newThread, send, openSettings, deleteThread, threadIdOf, hitHeight, noHorizontalScroll, needsSandbox } from "./helpers.ts";
 
 test.describe.configure({ mode: "serial" });
 
@@ -615,6 +615,22 @@ test("a message that fails after its thread or Home was left keeps its text, and
       expect(page.url()).toBe(first);
     }
   }
+});
+
+test("More emoji says when its list doesn't load, as in a page left open across an update, and the conversation stays", async ({ page, baseURL }) => {
+  await enter(page, baseURL!);
+  await newThread(page, "General");
+  await send(page, "hello emoji");
+  await expect(page.getByText("You said: hello emoji")).toBeVisible();
+  await page.route("**/assets/EmojiPicker*", (route) => route.fulfill({ status: 404 }));
+  const reply = page.locator(".turn").last();
+  await reply.hover();
+  await reply.getByRole("button", { name: "React", exact: true }).click();
+  await page.getByRole("button", { name: "More emoji" }).click();
+  const failed = page.getByRole("alert").filter({ hasText: "The emoji list didn't load." });
+  await expect(failed).toBeVisible();
+  if (phone(page)) expect(await hitHeight(failed.getByRole("button", { name: "Reload" }))).toBeGreaterThanOrEqual(44);
+  await expect(page.getByText("You said: hello emoji")).toBeVisible();
 });
 
 test("a login page left open across an update loads the new build once the login is done", async ({ page, baseURL }) => {

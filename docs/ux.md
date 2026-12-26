@@ -120,6 +120,9 @@ remove, share or replace data, state the consequence.
   or advice only for possible data loss or data leaving the server.
   Review every new or changed string, including the dashboard and server
   errors. Strings already in the app change only when their screen does.
+- A part that fails to load or draw says so in its place, with a small
+  secondary **Reload** beside it (tooltip "Loads the page again. Changes not
+  saved yet are lost."), since the installed app has no reload of its own.
 
 | Context | Copy |
 | --- | --- |
