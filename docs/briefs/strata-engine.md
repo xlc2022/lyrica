@@ -1,10 +1,10 @@
 # Brief: Strata as a host engine, for Muse Glimmer 1.5 30B on a V100-class card
 
-**Status.** Built: the image, the installer choice, placement, starters and
-settings. The engine compiles, and its server starts under the host's
-supervisor in the locked-down container. The long-conversation fix has only
-its logic test. Still to do on a CMP 100-210: run this image, repeat the
-conversation that was read again, and read a large picture.
+**Status.** Built, and run on a CMP 100-210: the image loads, answers other
+containers by name, and keeps long conversations from being read again. Not
+measured on this image yet: writing speed, an agent session and a large
+picture (all three come from the same engine built by hand), and the
+abliterated starter.
 
 Owner: the "Add Strata as a host engine" thread. Tests: the host with an
 unlocked CMP 100-210 (Volta, 16 GB, a PCIe 1.0 x1 link).
@@ -30,6 +30,8 @@ planted bugs were fixed.
   (the whole cache on the GPU), `GLIMMER_LOOP_BREAK=0` (its loop breaker
   rewrites answers), and `GLIMMER_MARGIN` unset (exact drafting: the text is
   the model's own).
+- **Sampling:** temperature 1.0, top-p 0.95 and top-k 64, from Meta's
+  `generation_config.json`. The cards of both quants name the same.
 - **Which files:** a Muse Glimmer GGUF that one card of compute capability 7.0
   holds whole with its drafter. Larger quants keep llama.cpp. The settings
   drawer names the server.
@@ -63,12 +65,21 @@ prompt changes, and **Stop** while a prompt is read. When an edited message
 continues from below the copy, the copy is cut to the text they share, so a
 **Stop** there is covered too. It takes no GPU memory.
 
-Measured on the test host without the patch, at about 98K tokens: a reply sent
-back unchanged read 33 tokens, one sent back changed and shorter read all
-98,375 (129 seconds), and one of 5,041 tokens read all 103,816 (138 seconds)
-even when unchanged.
-With it, the same cases read only the end of the conversation. The copy adds
-0.2 to 0.25 seconds before the first word of a turn.
+Measured on the test host:
+
+| Next prompt | Without the patch | With it |
+| --- | --- | --- |
+| Reply sent back changed and shorter, 98K tokens | read 98,375 (129 s) | read 128 (0.7 s) |
+| After a reply of over 5,000 tokens | read 103,816 (138 s) | read 5,664 (9.2 s) |
+| That reply changed near its start | read 103,691 | read 4,921 (8.2 s) |
+| 128K tokens, sent again after **Stop** | not measured | read 29,757 (49 s) |
+
+The copy adds 0.2 to 0.25 seconds before the first word of a turn. At
+temperature 0 two of the resumed answers matched a freshly loaded model
+exactly. The one after **Stop** worded one sentence differently. A read that
+never used the copy, but began 138 tokens in, gave that same text, so the
+difference comes from where reading starts and not from the copy. That was not
+tested further: the model runs at temperature 1.0, where wording varies anyway.
 
 These still read the whole conversation again:
 
