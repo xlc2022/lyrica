@@ -3054,7 +3054,8 @@ different. With nobody to ask, the harness denies the call.
   shown (the content of a write included), without a question, in the turn
   that gets the answer.
 - An unused yes ends with that turn, or with the Stop or Resolve of the
-  person.
+  person. For a subagent that the turn continued in the background, it ends
+  when the subagent ends.
 - A no also wakes the thread.
 - While no model can answer, the yes or no waits. The next turn gets it, with
   any message that also waits.

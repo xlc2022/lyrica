@@ -8,6 +8,7 @@ import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { McpClient } from "@earendil-works/pi-mcp";
 import { Browser, browseArgv, makeWorktrees, worktreeGrants, removeWorktrees, FilesRefused, mcpStdioTransport, pythonLibraries, Sandbox, SandboxDenied, ThreadFiles, Users, Workspace, type Worktree, type Grant, type Network } from "../src/index.ts";
+import { isMounted, mountGocryptfs, unmountGocryptfs } from "../src/workspace/home.ts";
 import { nixTools as findNix, REGISTERED, type NixTools } from "../src/workspace/nix.ts";
 import { freshKeyring, profile } from "./helpers.ts";
 import { png } from "./fake-images.ts";
@@ -1355,5 +1356,16 @@ describe.skipIf(!homeRunnable || !netRunnable)("a thread's switches", () => {
     } finally {
       await workspace.unmountHome(ada.id);
     }
+  });
+});
+
+describe.skipIf(!has("gocryptfs") || !has("fusermount3") || !existsSync("/dev/fuse"))("the encrypted home's mount", () => {
+  it("is gone after one unmount, also when two mounts are stacked on it", async () => {
+    const key = Buffer.alloc(32, 7), crypt = p("home.crypt"), home = p("home");
+    await mountGocryptfs(crypt, home, key);
+    await unmountGocryptfs(home);
+    await Promise.all([mountGocryptfs(crypt, home, key), mountGocryptfs(crypt, home, key)]);
+    await unmountGocryptfs(home);
+    expect(isMounted(home)).toBe(false);
   });
 });

@@ -144,7 +144,7 @@ export interface LyricadOptions {
   childWakeMs?: number;
   /** How long after a background job ends its thread wakes, so jobs ending close together wake it once (default 5 s). */
   jobWakeMs?: number;
-  /** How long Lock waits for the user's work to stop before their key goes anyway (LOCK_WAIT_MS). */
+  /** How long Lock waits for the user's work to stop, and then for their threads to close, before their key goes anyway (LOCK_WAIT_MS). */
   lockWaitMs?: number;
   /** Sleep's per-phase limits and retries. Sleep's defaults otherwise. */
   sleep?: Partial<SleepLimits>;
@@ -233,6 +233,8 @@ export class Lyricad implements Drainable {
   private readonly servers: (Server | NetServer)[] = [];
   private readonly routes: Route[];
   private readonly mounted = new Set<string>();
+  /** Users whose home is being mounted now (`keyAvailable`), so two logins share one mount and a lock waits for it. */
+  private readonly opening = new Map<string, Promise<void>>();
   /** Locks under way, by user: a login waits for one to end (`login`). */
   private readonly locks = new Map<string, Promise<void>>();
   /** The external proxy's listener, from its settings file: it opens at start, before unlock. */
@@ -822,9 +824,21 @@ export class Lyricad implements Drainable {
     return user;
   }
 
-  /** The user's key is in memory: mount their home workspace. A failed mount leaves tools failing with the reason. */
-  async keyAvailable(userId: string): Promise<void> {
-    if (this.mounted.has(userId)) return;
+  /**
+   * The user's key is in memory: mount their home workspace and load their scheduled turns, once however many logins
+   * ask. False when a Lock came meanwhile and took the key: the login checks the password again.
+   */
+  async keyAvailable(userId: string): Promise<boolean> {
+    if (!this.mounted.has(userId)) {
+      let opening = this.opening.get(userId);
+      if (!opening) this.opening.set(userId, opening = this.open(userId).finally(() => { this.opening.delete(userId); }));
+      await opening;
+    }
+    return !this.locks.has(userId) && this.keyring.hasUserKey(userId);
+  }
+
+  /** The work of keyAvailable. A failed mount leaves tools failing with the reason. */
+  private async open(userId: string): Promise<void> {
     const pushUser = this.services!.users.get(userId);
     if (pushUser) void this.push.check(pushUser, true).catch(() => this.log("push check failed"));
     // Local endpoints read again once per run, in the background, so stored model details catch up with discovery.
@@ -841,6 +855,8 @@ export class Lyricad implements Drainable {
     } catch (err) {
       this.log(`finishing a memory wipe failed: ${(err as Error).name}`);
     }
+    // A Lock since then has stopped the scheduled turns already, and unmounts the home once this ends.
+    if (this.locks.has(userId)) return;
     // Scheduled turns wait in the encrypted pools and fire on the tick while unlocked.
     try {
       this.services!.wakeups.load(userId);
@@ -891,18 +907,23 @@ export class Lyricad implements Drainable {
 
   private async lockNow(userId: string): Promise<void> {
     // The key goes when all of it has stopped, or after a few seconds whatever still runs.
-    let timer: NodeJS.Timeout | undefined;
-    const late = new Promise<void>((r) => { timer = setTimeout(r, this.opts.lockWaitMs ?? LOCK_WAIT_MS); });
+    const limited = async (step: (late: Promise<void>) => Promise<void>) => {
+      let timer: NodeJS.Timeout | undefined;
+      const late = new Promise<void>((r) => { timer = setTimeout(r, this.opts.lockWaitMs ?? LOCK_WAIT_MS); });
+      try { await step(late); } finally { clearTimeout(timer); }
+    };
     try {
-      await this.stopWork(userId, late);
-      // Before the key goes: a thread stores the messages still waiting in it as it closes.
-      await this.services!.host.close(userId, late);
+      await limited((late) => this.stopWork(userId, late));
+      // Before the key goes: a thread stores the messages still waiting in it as it closes. It has a limit of its own,
+      // so a subagent or a sleep run that ignored its stop doesn't cost the threads their messages.
+      await limited((late) => this.services!.host.close(userId, late));
     } finally {
-      clearTimeout(timer);
       this.keyring.lockUser(userId);
     }
     // Recall's vectors held in memory belong to the user too: they go with the key.
     forgetVectors(this.services!.users.userDir(userId) + "/");
+    // A mount still under way has to finish first, or it would leave the files readable without the key.
+    await this.opening.get(userId)?.catch(() => {});
     await this.services!.workspace.unmountHome(userId).catch((err: Error) => this.log(`unmounting a home workspace failed: ${firstLine(err)}`));
     this.mounted.delete(userId);
   }
@@ -1301,7 +1322,7 @@ export class Lyricad implements Drainable {
       s.watcher.close();
       await step("sleep", async () => { for (const u of s.users.all()) await s.sleep.stop(u.id); });
       await step("threads", () => s.host.close());
-      await step("homes", async () => { for (const id of this.mounted) await s.workspace.unmountHome(id).catch(() => {}); });
+      await step("homes", async () => { await Promise.all(this.opening.values()); for (const id of this.mounted) await s.workspace.unmountHome(id).catch(() => {}); });
       for (const u of s.users.all()) this.keyring.lockUser(u.id);
       s.web.close();
       // Only what is saved: a change still being checked when lyricad stops isn't kept.

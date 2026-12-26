@@ -844,6 +844,7 @@ delegation.events                                      // typed EventEmitter for
 delegation.store                                       // roles and saved workflows, in user.db
 delegation.forget(userId, pool, threadId)              // before forgetThread: stops its runs
 delegation.forgetSubagents(userId, pool, threads)      // before truncateThread: stops runs with a subagent among them
+delegation.atWork(userId, pool, threadId)              // whether a subagent works in that thread now (a held call's yes stays with it)
 delegation.stopAll(userId?)                            // Lock and shutdown
 delegation.stopRuns(userId, pool, threadId)            // Stop in a project chat: the runs it started
 ```
