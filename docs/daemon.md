@@ -248,6 +248,10 @@ Each active thread is one Pi session from `openThreadSession`, with
   minutes. Entries are stored as turns end, so reopening loses nothing. With
   no stream open, the thread's whole record (with its event buffer) goes too,
   unless a message waits in it to be sent.
+- A session holds the user's endpoints and models as they were when it
+  opened. When a turn or a `/compact` starts and they have changed
+  (`runtimeKey`), the session is opened again first. A changed context
+  window alone needs no new session.
 - A thread is held (`busy`) for one stretch at a time: a turn, from opening
   its session through the turns queued behind it, a `/compact`, a rewind or
   an image retry. `HostedThread.begin` and `end` mark each, so a Stop counts
@@ -418,7 +422,9 @@ Each active thread is one Pi session from `openThreadSession`, with
 - **Drafts** (`GET` and `PUT …/draft`) keep the composer's unsent text,
   one per thread, in the thread's pool database (`drafts`), never in the
   browser. Empty text clears it, more than 64 KiB is `413`, and a sent
-  message (`POST …/messages`) clears it; a refused send keeps it. The text
+  message (`POST …/messages`) clears it when it holds the text sent or the
+  `draft` the sender's box last saved; other text, written on another device
+  or while the message went out, stays. A refused send keeps it. The text
   is never logged.
 - **Search** (`GET …/search?q=&pool=&limit=&before=`, `daemon/src/search.ts`)
   finds the user's messages and the agent's replies holding every word of `q`
@@ -457,12 +463,14 @@ Each active thread is one Pi session from `openThreadSession`, with
   cloud model in a local-only thread is refused before anything is removed,
   and saves it as the thread's chat model only once the rewind runs: a
   `preview` checks it without saving, so cancelling leaves the thread's
-  model as it was. It holds the thread's turn (`409` while one runs): the session
+  model as it was. `seen` is the last message the view showed: when the
+  thread has a newer one, sent from another device while a delete waited for
+  Undo, say, the answer is `409` and nothing goes. It holds the thread's turn (`409` while one runs): the session
   closes, subagents started in the removed turns are stopped and forgotten
   (`Delegation.forgetSubagents`), the entries go (`truncateThread`), the
   Files panel's notes waiting for the next turn are dropped, and
-  every view gets `rewound` (the first removed number, and whether a message
-  is sent in their place). Messages sent meanwhile wait and go after it. Not
+  every view gets `rewound` (the first removed number, and the message sent
+  in their place, if one is). Messages sent meanwhile wait and go after it. Not
   in a subagent's thread.
 - **What removed turns did** (`daemon/src/removal.ts`). With `preview` the
   rewind changes nothing and answers a `RemovalPlan`: how many messages,
@@ -821,8 +829,10 @@ Ordinary asks batch for 30 seconds, at least 60 seconds between automatic
 attempts. `push_sent` in encrypted user.db (expand-only step 11, after project
 drafts and usage totals) survives restart; cleared IDs and rows over 30 days
 old are pruned. Each send rechecks DNS, pins the connection to a checked
-address, times out at ten seconds and retries twice. HTTPS is required,
-except administrators may use HTTP on their own network. Loopback,
+address, times out at ten seconds and retries twice. A tailnet receiver is
+reached through the deployment's `tailscaled` (The tailnet, below), with TLS
+inside the tunnel. HTTPS is required,
+except administrators may use HTTP on their own network, the tailnet included. Loopback,
 link-local, this machine and the configured front door are refused.
 
 `GET/PUT/DELETE …/push` reads masked settings, saves a replacement, or turns
@@ -852,8 +862,8 @@ model from its run's record), recall and remember markers, permission
 requests and their outcome, usage, errors in plain words (a model the router
 refused, an endpoint that didn't answer; `reply` when it is the error of the
 reply that just ended, as that reply stores it), `offline` when no model could be
-reached, the queue, `received` (a marked message that reached the turn, or
-was kept), the title, `settings`
+reached, the queue, `received` (the person's message that starts a turn; a marked message that
+reached the turn, or was kept), the title, `settings`
 when the thread's settings changed (an approved plan switching its mode),
 `making` (`toolCallId`, `startedAt`, `queued?`, `progress?`) from when an image call that makes something (create, edit,
 upscale, video, animate, motion, edit_video) starts and each time its model host reports progress, then `made` when it ends (a clip made in
@@ -1783,7 +1793,8 @@ The daemon's calls to the tailnet go through that `tailscaled` too. It listens f
 HTTP proxy on `127.0.0.1:1056` (`--outbound-http-proxy-listen`), and
 `core/src/models/tailnet.ts` sends a destination there by `CONNECT` when it is
 in `100.64.0.0/10` or `fd7a:115c:a1e0::/48`, or a name under the deployment's tailnet
-MagicDNS suffix (read from `status`, at start and every five minutes), or
+MagicDNS suffix (read from `status` every five minutes, and every three
+seconds at start and while `tailscaled` connects, keeping the last one known), or
 any other name whose DNS records all point into those ranges (a public
 `git.example.net` with a 100.x record; looked up once a minute per name,
 and tunnelled to its first address). That
@@ -1876,9 +1887,13 @@ Plain-HTTP listeners stay HTTP/1.1.
   so only the Tailnet mode serves HTTPS on that tailnet. Its settings are written to
   `web-external.json` at the first start without `self.db` when that file
   doesn't exist, so a host that already had web access keeps it; with no
-  `web.access` in `self.db`, that file is the setting. At each start it
-  listens on the addresses the machine has then; when they changed, a new
-  certificate names them and its fingerprint is logged. It stays on until an
+  `web.access` in `self.db`, that file is the setting. It follows the
+  machine's addresses, checked at start and every ten seconds: a start
+  before the network is up listens as soon as an address comes, and with no
+  address it changes nothing. The certificate stays while it names every
+  address; otherwise a new one is made and its fingerprint logged. The bridges
+  of this machine's own containers and VMs (`docker0`, `virbr0` and the like)
+  are left out. It stays on until an
   administrator turns it off or another mode replaces it.
 - **Tailnet**: `tailscale serve --bg --https=443` on the deployment's `tailscaled`
   proxies `https://<tailnet DNS name>` to the serve port. Turning it on
@@ -1895,7 +1910,10 @@ Plain-HTTP listeners stay HTTP/1.1.
   it, so nobody is locked out; turning Tailnet on again once it answers closes
   Direct. The status fetches the name again, and once it answers records
   `certificates` as issued, so the panel stops saying the certificate isn't
-  there yet. Off, or any other mode but Built-in with Tailnet beside it,
+  there yet. When the deployment's tailnet name or address changes,
+  `lyricad` runs `serve` for the new one (or reloads Caddy, with Tailnet
+  beside Built-in) and saves it, within five minutes and right after a join.
+  Off, or any other mode but Built-in with Tailnet beside it,
   runs `serve reset`, once the new mode is up. tailscaled keeps the serve configuration, so the unlock page
   is there after a restart. The origin check on the serve port accepts the
   browser's host from `X-Forwarded-Host` and the mode's own name and address,
@@ -1991,7 +2009,8 @@ Plain-HTTP listeners stay HTTP/1.1.
   like every other listener. A new listener opens before the old one closes,
   and the old one gives its open requests five seconds to finish, so the
   request that asked for the change gets its answer; if the new one can't
-  open, the old one stays.
+  open, the old one stays. An address that can't be opened yet is tried again
+  every ten seconds, and each reason is logged once.
 - Which plain listeners have their proxy in front (`builtin`, `tailnet`,
   `both` or `none`) is kept in `<runtime>/web-front`, and that proxy's names in
   `<runtime>/web-front-names`, both mode `0600`, for the listeners before

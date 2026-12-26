@@ -25,7 +25,7 @@ async function setup() {
   const idle = () => expect.poll(() => host.busy(uid, "general", thread.id)).toBe(false);
   const calls = () => models.recentCalls(uid, { threadId: thread.id }).map(c => c.offeringId);
   const sent = async () => (await ada.get<MessagePage>(`${path}/messages`)).body.messages.filter(m => m.role === "user");
-  return { ada, path, u, local, cloud, localRef, cloudRef, cloudId: remote.body.id, models, save, say, idle, calls, sent };
+  return { ada, user: rt.ada, path, u, local, cloud, localRef, cloudRef, cloudId: remote.body.id, models, save, say, idle, calls, sent };
 }
 
 it("uses the copy's name in settings and old replies but sends the provider's model ID", async () => {
@@ -108,4 +108,33 @@ it("does not replay a turn already sent when a model is saved", async () => {
   } finally {
     release();
   }
+});
+
+it("runs an open thread on a model added after it opened, at the address its endpoint has now", async () => {
+  const s = await setup();
+  await s.say("Check the fixture");
+  await s.idle();
+  const later = await fakeOpenAI({ label: "later", models: [{ id: "later" }] });
+  const added = (await s.ada.post<EndpointInfo>(`${s.u}/endpoints`, { name: "later", kind: "local", baseUrl: later.baseUrl })).body;
+  await s.save({ offeringId: added.models[0]!.id });
+  await s.say("Check it again");
+  await s.idle();
+  expect(later.requests).toHaveLength(1);
+
+  const moved = await fakeOpenAI({ label: "moved", models: [{ id: "later" }] });
+  expect((await s.ada.patch(`${s.u}/endpoints/${added.id}`, { baseUrl: moved.baseUrl })).status).toBe(200);
+  await s.say("And once more");
+  await s.idle();
+  expect([later.requests.length, moved.requests.length]).toEqual([1, 1]);
+});
+
+it("branches a thread without its switched-off models", async () => {
+  const s = await setup();
+  await s.say("Check the fixture");
+  await s.idle();
+  expect((await s.ada.patch(`${s.path}/settings`, { models: { chat: [s.cloudRef, s.localRef], title: s.cloudRef } })).status).toBe(200);
+  s.models.setDisabled(s.user, [s.cloudRef.offeringId], true);
+  const branch = await s.ada.post<ThreadSummary>(`${s.path}/messages/1/branch`, {});
+  expect(branch.status).toBe(200);
+  expect(s.models.callContext(s.user.id, "general", branch.body.id).overrides).toEqual({ chat: [s.localRef] });
 });

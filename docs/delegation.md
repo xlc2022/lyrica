@@ -649,7 +649,10 @@ or repositories gets its own worktrees and branches.
 of a project sets the Conversation model of each new thread. This includes
 new threads that routines open. It can be changed later in the thread.
 Default keeps the inherited model. An explicit `model` or `preset` at the
-start has precedence.
+start has precedence. When the selected model is switched off, a new thread
+keeps the inherited model. The result of the start says so, for the agent to
+tell the user. The Clean up tab of the Models page also says so, until the user
+dismisses the line.
 
 **`preset`.** The agent gives `preset` only when the user names one. It is
 a model preset by name (case ignored, a "preset" at the end ignored) or by

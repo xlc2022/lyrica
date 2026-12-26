@@ -7,7 +7,7 @@ import {
   createTask, type ChildStatus, type JobProgress, type Memory, type Models, type PersonaStore, type Pool, type PoolView, type Skill, type Users, type Workspace,
 } from "@lyrica/core";
 import {
-  BUILTIN_SKILLS, checkoutsOf, codeRepositories, hasRepository, repoSkills, skillsIndex, type ListedSkill, createChecksExtension, createSyntaxExtension, formatEntry, repoRules, type RulesCache, appendUserMessage, executeImage, ContextMeter, createDelegateExtension, createDownloadsExtension, createImageExtension, imageReach, isHarnessRepository, createLookExtension, createAttachExtension, attachImages, type AttachTools, createLyricaExtension, createMcpServersExtension, createDeferredToolsExtension, createModelsExtension, createReactExtension, createThreadsExtension, createTopExtension, createWebExtension, createPageReader, type WebTools, createWorkspaceExtension, createWaitForReportsExtension, localOnlyWords, DELEGATE_MESSAGE, TURN_TOOL_NOTICE, OPENING, openThreadSession, type ClipMade, piModelFor, syncEntries, timedReply,
+  BUILTIN_SKILLS, checkoutsOf, codeRepositories, hasRepository, repoSkills, skillsIndex, type ListedSkill, createChecksExtension, createSyntaxExtension, formatEntry, repoRules, type RulesCache, appendUserMessage, executeImage, ContextMeter, createDelegateExtension, createDownloadsExtension, createImageExtension, imageReach, isHarnessRepository, createLookExtension, createAttachExtension, attachImages, type AttachTools, createLyricaExtension, createMcpServersExtension, createDeferredToolsExtension, createModelsExtension, createReactExtension, createThreadsExtension, createTopExtension, createWebExtension, createPageReader, type WebTools, createWorkspaceExtension, createWaitForReportsExtension, localOnlyWords, DELEGATE_MESSAGE, TURN_TOOL_NOTICE, OPENING, openThreadSession, type ClipMade, piModelFor, runtimeKey, syncEntries, timedReply,
   grantKey, MODE_LABELS, type Approval, type ApprovalRequest, type ThreadsHost, type Delegation, type DelegationEvent, type GoAhead, type DownloadsHost, type HubListing, type ModelsHost, type PlanRequest, type SubagentApproval, type ThreadContext, type UserReaction,
   type Tones,
 } from "@lyrica/extension";
@@ -98,7 +98,7 @@ function joinPending(items: readonly PendingText[]): PendingText | undefined {
   return { text: items.map((q) => q.text).join("\n\n"), ...(items.some((q) => q.generated) && { generated: true }) };
 }
 
-interface Opened { session: AgentSession; view: PoolView; meter: ContextMeter; tones: Tones; dispose(): void; title(): Promise<string | undefined>; prepare(opts?: { retry?: boolean; forCompaction?: boolean; deferRecord?: (record: () => void) => void }): Promise<unknown> }
+interface Opened { session: AgentSession; /** `runtimeKey` as the session opened. */ runtimeKey: string; view: PoolView; meter: ContextMeter; tones: Tones; dispose(): void; title(): Promise<string | undefined>; prepare(opts?: { retry?: boolean; forCompaction?: boolean; deferRecord?: (record: () => void) => void }): Promise<unknown> }
 
 /** A Pi prompt and its entries are provisional until the first request leaves the session. */
 interface PendingDispatch {
@@ -688,6 +688,8 @@ export class HostedThread {
       throw new Error(message);
     }
     if (waited.length) this.emit({ type: "queue", queued: [...this.queued] });
+    // Every open view shows the message that starts the turn; `rewound` has already shown one sent again.
+    if (input && !alone && input.text !== OPENING) this.emit({ type: "received", text: input.text });
     // Text given here is the person's (held or unmarked); a turn started from steering isn't.
     void this.run(first.text, { person: !steer });
     return { queued: false };
@@ -966,6 +968,11 @@ export class HostedThread {
     this.acceptDispatch(d, this.opened);
   }
 
+  /** The user's endpoints or models have changed since the session opened, which holds them as they were. */
+  private outdated(): boolean {
+    return !!this.opened && this.opened.runtimeKey !== runtimeKey(this.o.models, this.o.models.callContext(this.userId, this.pool, this.threadId));
+  }
+
   private discardDispatch(): void {
     // The discarded session may already have drained its steering queue. Nothing took those messages yet.
     this.steering.unhand();
@@ -976,7 +983,7 @@ export class HostedThread {
   private async promptTurn(next: string, wake: string | undefined, answers: string): Promise<Opened | undefined> {
     let started = false;
     while (!this.closed && !this.aborted) {
-      if (this.stale) this.discardDispatch();
+      if (this.stale || this.outdated()) this.discardDispatch();
       const d: PendingDispatch = this.dispatch = { route: this.savedRoute(), events: [] };
       let prompted = false;
       try {
@@ -1314,8 +1321,8 @@ export class HostedThread {
     try {
       let opened: Opened;
       do {
-        // Settings changed since the session opened, or while it did (local-only, say): the summary goes by the ones now.
-        if (this.stale) this.dispose();
+        // Settings changed since the session opened, or while it did (local-only, or the models): the summary goes by the ones now.
+        if (this.stale || this.outdated()) this.dispose();
         opened = await this.open();
         // The model that would answer now, as a turn picks it: the first may be away.
         await opened.prepare({ forCompaction: true });
@@ -1359,7 +1366,7 @@ export class HostedThread {
       if (!resend) this.emit({ type: "turn_end", aborted: stopped });
       this.end();
     }
-    this.emit({ type: "rewound", from, ...(resend ? { resend: true as const } : {}) });
+    this.emit({ type: "rewound", from, ...(resend ? { resend: then! } : {}) });
     if (then === undefined) return this.sendWaiting(stopped);
     try {
       // Messages sent meanwhile go after what replaces the removed turns.
@@ -1597,6 +1604,7 @@ export class HostedThread {
       // The context the session's models were chosen in. A switch to local-only while a turn runs reopens the session
       // only after the turn, so calls made meanwhile go by `live()`, the thread's settings now.
       const call = models.callContext(this.userId, this.pool, this.threadId);
+      const key = runtimeKey(models, call);
       const live = () => models.callContext(this.userId, this.pool, this.threadId);
       // A project chat coordinates: its folders and clones are read-only to it, and its threads make the changes.
       const tools = workspace.forThread({ userId: this.userId, pool: this.pool, threadId: this.threadId, project: view.own.projectOf(this.threadId), coordinates: !!thread.project });
@@ -1802,7 +1810,7 @@ export class HostedThread {
         const text = reply.content.filter((p) => p.type === "text").map((p) => (p as { text: string }).text).join("").trim();
         return text.replace(/^["'“]+|["'”.]+$/g, "").split("\n")[0]!.slice(0, 80) || undefined;
       };
-      return { session, view, meter, tones: toneNotes, title, prepare, dispose: () => { unsubscribe(); dispose(); view.close(); } };
+      return { session, runtimeKey: key, view, meter, tones: toneNotes, title, prepare, dispose: () => { unsubscribe(); dispose(); view.close(); } };
     } catch (err) {
       view.close();
       throw err;

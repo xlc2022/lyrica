@@ -4317,7 +4317,8 @@ access**.
 **Direct** (2026-10-11) is the initial mode.
 
 - `lyricad` serves HTTPS on the LAN addresses of the machine, with a
-  certificate that it makes for those addresses. This is the certificate
+  certificate that it makes for those addresses. It follows the addresses
+  while it runs, and leaves out the bridges of its own containers and VMs. This is the certificate
   that the external-proxy mode already makes. Web access shows its
   fingerprint, and the install script prints it, for the one-time warning
   of the browser.

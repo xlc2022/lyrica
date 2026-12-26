@@ -56,6 +56,10 @@ export class TailnetControl {
   private queue: Promise<unknown> = Promise.resolve();
   /** The tailnet's MagicDNS suffix as last read, for routing names in it through the harness's tailscaled proxy. */
   magicDnsSuffix?: string;
+  /** The server's own tailnet name and addresses as last read: a call to them comes back to this machine. */
+  own: string[] = [];
+  /** Whether the last status said tailscaled is still connecting. */
+  connecting = false;
 
   constructor(private readonly o: TailnetOptions) {}
 
@@ -87,7 +91,10 @@ export class TailnetControl {
 
   private async rawStatus(): Promise<Status> {
     const s = JSON.parse(await this.run("status")) as Status;
-    this.magicDnsSuffix = s.BackendState === "Running" && s.CurrentTailnet?.MagicDNSEnabled ? s.CurrentTailnet.MagicDNSSuffix || undefined : undefined;
+    this.connecting = s.BackendState === "Starting" || s.BackendState === "NoState";
+    // While it connects the suffix isn't known again yet: the last one stands.
+    if (!this.connecting) this.magicDnsSuffix = s.BackendState === "Running" && s.CurrentTailnet?.MagicDNSEnabled ? s.CurrentTailnet.MagicDNSSuffix || undefined : undefined;
+    this.own = [view(s).dnsName, ...(s.Self?.TailscaleIPs ?? [])].filter((x): x is string => !!x);
     return s;
   }
 

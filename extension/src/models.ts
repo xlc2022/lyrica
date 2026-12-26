@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { createAssistantMessageEventStream, type Api, type AssistantMessageEventStream, type Model, type TranscriptContext } from "@earendil-works/pi-ai";
 import { estimateTokens, ModelRuntime, type ProviderModelConfig } from "@earendil-works/pi-coding-agent";
 import type { AgentSession } from "@earendil-works/pi-coding-agent";
@@ -131,6 +132,20 @@ export function waitingFetch(f: typeof fetch, origin: string, onWait: (w: GpuWai
       if (waits.delete(key)) report();
     }
   }) as typeof fetch;
+}
+
+/**
+ * What a runtime for this context would be made of: its endpoints, how each is
+ * reached, and what each model can do. An open session's runtime is fixed, so
+ * lyricad opens the session again when this has changed. A window alone isn't
+ * part of it: that one an open session follows. A digest, since it covers keys.
+ */
+export function runtimeKey(models: Models, ctx: CallContext): string {
+  const seen = models.allowed(ctx).map(({ endpoint: e, offerings }) => [
+    e.id, e.name, e.kind, e.api, e.baseUrl, e.addresses, e.fingerprint, isPlan(e.api) ? undefined : e.apiKey,
+    offerings.map((o) => ({ ...piModel(e, o), contextWindow: undefined, maxTokens: undefined, opensThinking: o.opensThinking })),
+  ]);
+  return createHash("sha256").update(JSON.stringify(seen)).digest("base64url");
 }
 
 export async function modelRuntimeFor(models: Models, ctx: CallContext, opts: {

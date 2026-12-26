@@ -456,6 +456,8 @@ router follows them immediately.
   opened. For a user who is locked, this is at their next unlock.
 - The user gets a one-time notice (`notice`, `dismissNotice`) that names
   the old label.
+- The model that a project gives its new threads follows a redirect as a
+  list does. The LoRA strengths that were set for it are cleared.
 - A list that becomes empty is cleared.
 - `redirect_pending` records who did not rewrite yet. A redirect that
   nobody needs is deleted.
@@ -2736,7 +2738,9 @@ thread, such as that of a subagent, its `CallContext`:
   permits
 
 `inheritContext(parent, childThreadId)` gives a branch the same, chat list
-included. A branch talks with the model with which its parent talks.
+included. A branch talks with the model with which its parent talks. The
+child does not get the switched-off models of a list (`usable`), and a list
+with no other model is not copied.
 
 A private parent or a local-only parent can give its child only a local
 model. A refusal throws before anything is written. `delegate` itself

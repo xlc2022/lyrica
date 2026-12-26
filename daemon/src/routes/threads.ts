@@ -1,7 +1,7 @@
 // Pictures and offline pages for messages, subagent roles and workflows, thread groups, sharing, and the thread list and each thread's own settings.
 
 import { checkLoras, type ThreadLoras, DEFAULT_THINKING, PushStore, type PushSettings } from "@lyrica/core";
-import { pushTarget } from "../push.ts";
+import { ownHosts, pushTarget } from "../push.ts";
 import {
   recentWorkAllowed, WELCOME_LIMITS, THINKING_LEVELS, CloudModelForbidden, NoModel, type Pool, type PoolStore, type Thread,
   type ThreadPref, type User, kiwixAddress, kiwixArticle, kiwixPicture,
@@ -272,7 +272,7 @@ export function groupRoutes(c: RouteContext): Route[] {
       try {
         origin = new URL(body.origin);
         if (!["http:", "https:"].includes(origin.protocol) || origin.origin !== body.origin) throw new Error();
-        await pushTarget(body.url, user.admin, undefined, s().web.frontDoor().hosts);
+        await pushTarget(body.url, user.admin, undefined, ownHosts(d));
       } catch { throw new HttpError(400, "Push requires an allowed HTTP or HTTPS destination and a valid origin."); }
       new PushStore(s().users.userDb(user.id)).save({ url: body.url, token: body.token, link: body.link, origin: origin.origin });
       void d.push.check(user, true).catch(() => d.log("push check failed"));
@@ -518,6 +518,7 @@ export function threadRoutes(c: RouteContext): Route[] {
         }
         return { thread: thread.id, project, made: !!change.project && !thread.project, title: store.getThread(thread.id)!.title };
       });
+      if (change.threadsModel !== undefined) s().models.reindex(user.id);
       // Paused or hidden, a project's working threads stop and nothing new starts.
       if (before.project && (change.paused === true || change.hidden === true)) await s().children.stopProject(user.id, pool, before.thread);
       // Resumed or shown again: its queued threads may start.

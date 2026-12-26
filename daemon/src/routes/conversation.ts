@@ -195,8 +195,12 @@ async function rewind(d: Lyricad, user: User, r: Request, req: Api.RewindRequest
   const m = req.action === "regenerate" && req.model ? req.model as { offeringId?: unknown } : undefined;
   const chosen = m && { offeringId: String(m.offeringId) };
   if (chosen) models.checkThreadList(models.callContext(user.id, pool, thread.id), "chat", [chosen]);
-  if (req.preview) return removal(d, user, pool, thread.id, from).then(({ changes: _, ...plan }) => plan);
+  if (req.preview) {
+    refuseUnseen(d, user, pool, thread.id, from, req.seen);
+    return removal(d, user, pool, thread.id, from).then(({ changes: _, ...plan }) => plan);
+  }
   if (then !== undefined) d.refuseWhileDraining();
+  refuseUnseen(d, user, pool, thread.id, from, req.seen);
   const skip = new Set(Array.isArray(req.skip) ? req.skip.map(String) : []);
   let result: Api.RewindResponse = { removed: 0, subagents: 0, pins: 0, files: 0, branches: 0, threads: 0 };
   const hosted = host.get(user.id, pool, thread.id);
@@ -231,6 +235,16 @@ async function rewind(d: Lyricad, user: User, r: Request, req: Api.RewindRequest
     throw err;
   }
   return result;
+}
+
+/**
+ * A removal takes only messages its view showed. A request can come long after the press: a phone that slept through
+ * the Undo delay sends it on waking, when the thread may have gone on from another device.
+ */
+function refuseUnseen(d: Lyricad, user: User, pool: Pool, thread: string, from: number, seen: unknown): void {
+  if (!Number.isInteger(seen)) throw new HttpError(400, "seen is the number of the last message shown");
+  const newest = owner(d, user, (o) => toMessages(thread, pool, o[pool].entryPage(thread, { from, limit: 1_000_000 }).entries)).at(-1);
+  if (newest && newest.n > (seen as number)) throw new HttpError(409, "This thread has newer messages, so nothing was removed.");
 }
 
 /**
@@ -496,10 +510,16 @@ export function conversationRoutes(c: RouteContext): Route[] {
     route("POST", `${t}/messages`, async (r) => {
       const user = d.userFor(r);
       d.refuseWhileDraining();
-      const { text, confirm, recentThreadIds } = await r.json<Api.SendRequest>();
+      const { text, draft, confirm, recentThreadIds } = await r.json<Api.SendRequest>();
       const thread = owner(d, user, (o) => threadOf(o, r));
-      // What was sent is no longer a draft; a refused send keeps it.
-      const sent = (x: Api.SendResponse) => { owner(d, user, (o) => o[poolOf(r)].setDraft(thread.id, "")); return x; };
+      // What was sent is no longer a draft; a refused send keeps it, and so does text another device saved meanwhile.
+      const sent = (x: Api.SendResponse) => {
+        owner(d, user, (o) => {
+          const kept = o[poolOf(r)].draft(thread.id)?.text;
+          if (kept !== undefined && (kept === draft || kept.trim() === String(text ?? "").trim())) o[poolOf(r)].setDraft(thread.id, "");
+        });
+        return x;
+      };
       if (thread.subagent) return sent(await toSubagent(d, user, poolOf(r), thread, unmarked(String(text ?? ""))));
       if (String(text ?? "").trim() === "/sleep") return sent({ queued: false, sleep: await startSleep(d, user, poolOf(r), confirm === true) });
       const project = owner(d, user, (o) => o[poolOf(r)].projectOf(thread.id));
@@ -531,7 +551,12 @@ export function conversationRoutes(c: RouteContext): Route[] {
         if (!o[pool].entryPage(thread.id, { before: n + 1, limit: 1 }).entries.some((e) => e.n === n)) throw new HttpError(404, "no such message");
         return o[pool].branchThread(thread.id, n, { title: typeof title === "string" ? title : undefined });
       });
-      inheritThread(d, user, pool, r.params.threadId!, branch.id);
+      try { inheritThread(d, user, pool, r.params.threadId!, branch.id); } catch (err) {
+        // No branch is left without its source's settings.
+        owner(d, user, (o) => o[pool].forgetThread(branch.id, "lyrica"));
+        s().models.forgetThread(user.id, pool, branch.id);
+        throw err;
+      }
       // A branch in a project is a thread of the project, anchored where its source hangs (or, of the project chat, where it branched).
       if (branch.child && branch.parent) s().children.adopt(user.id, pool, branch.id, branch.parent, branch.parent === r.params.threadId ? entryN(r) : s().children.anchorOf(user.id, pool, r.params.threadId!));
       return owner(d, user, (o) => summary(d, user, pool, o[pool], branch, []));

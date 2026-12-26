@@ -474,7 +474,7 @@ class Models {                                              // new Models(keyrin
   sameModel(userId, offeringId): { offeringId }[]           // same base name and kind, other endpoints
   // Redirects and clean-up
   replace(actor, fromId, toId) / removeOffering(actor, offeringId) / resetIds(actor, endpointId): string / merge(actor, fromId, intoId)
-  cleanup(userId): CleanupItem[] / prune(now?) / notice(userId): string[] / dismissNotice(userId)
+  cleanup(userId): CleanupItem[] / prune(now?) / notice(userId): string[] / tell(userId, line) / dismissNotice(userId)   // tell: adds a line once
   workflowSpec(userId, spec) / reindex(userId)              // Delegation: labels to offering IDs; re-index shared_refs
   // Presets, columns, thread choices and resolve
   presets(userId): Preset[] / preset(userId, id): Preset | undefined
@@ -483,12 +483,13 @@ class Models {                                              // new Models(keyrin
   savePreset(userId, id, column) / useColumnPreset(userId, column, id)   // Save to, and following a preset
   column(userId, column): ColumnState / setColumnTask(userId, column, task, value?: Entry | ModelRef)   // editing a followed column makes it Custom
   setThreadModel(userId, pool, threadId, task, list?: ModelRef[] | ModelRef) / checkThreadList(ctx, task, list, stored?): ModelRef[]
+  usable(ctx, task, list): ModelRef[]                       // a list taken over from elsewhere, checked, without its switched-off models; may be empty
   setThreadPreset(userId, pool, threadId, preset: string | null) / threadPreset(userId, threadId)
   isLocalOnly(userId, threadId): boolean    // whether the general thread is switched to local-only now
   setLocalOnly(userId, pool, threadId, on) / forgetThread(userId, pool, threadId, { wordsStay? }?)   // wordsStay: memory still holds words of it (restsOn), so its local-only switch stays
   callContext(userId, pool, threadId): CallContext
   childContext(parent, childThreadId, { tier } | { model }): CallContext   // a child under its parent's rules
-  inheritContext(parent, childThreadId, { chat? }): CallContext          // a branch: the parent's local-only, preset, thinking, context limit and lists
+  inheritContext(parent, childThreadId, { chat? }): CallContext          // a branch: the parent's local-only, preset, thinking, context limit and lists (`usable`)
   resolve(task, ctx, need?, { evenIfDown?, except?, exceptModels? }?): Resolution   // throws CloudModelForbidden, NoModel or Offline
   resolveLive(task, ctx, need?, { probeMs?, probeLast?, exceptModels? }): Promise<Resolution>   // probes first when there is a fallback; asks again before Offline
   callWithFallback(task, ctx, need, call: (r) => Promise<T>, { probeMs? }?): Promise<T>   // the next untried model on isUnreachable; Offline when none answers
@@ -2538,7 +2539,8 @@ interface ContextMeter { report(): ContextInfo | undefined; contextLines(): stri
   - **Web modes.** `Request.via: "tailnet"` marks a request on the serve port
     (`LyricadOptions.web.servePort`, 7342); disconnect, leave and a join that
     leaves are 409 then. `WebMode` gains `"direct"` (the extra listener on
-    every LAN and Tailscale address, port 7340 (`web.directPort`), HTTPS with
+    every LAN and Tailscale address, port 7340 (`web.directPort`), followed while
+    `lyricad` runs (`web.addressCheckMs`, 10 s), HTTPS with
     lyricad's own certificate, no proxy list; the initial mode;
     `WebAccess.direct: { addresses, port, fingerprint, pem }`,
     `WebAccessStatus.direct`) and `"tailnet"` (`tailscale serve` to the serve
@@ -2676,8 +2678,8 @@ interface ContextMeter { report(): ContextInfo | undefined; contextLines(): stri
     delete takes) while a delete of it runs, `404` otherwise, and a second
     `DELETE` of a thread on its way out is `409`; `ThreadHost.status`,
     `delivered`, `HostedThread.waiting`, `send(text, { fromParent })` and
-    `settled()`; a `received` thread event (`text`) when a message from
-    another thread or a look reaches the running turn, or is kept in the
+    `settled()`; a `received` thread event (`text`) when the person's
+    message starts a turn, and when a message from another thread or a look reaches the running turn, or is kept in the
     stored thread because no turn took it; a waiting follow-up is a `Queued`
     (`{ id, text, generated? }`, the `id` naming it for as long as it
     waits; `generated: true` if it includes daemon-authored text), and `POST
@@ -2792,7 +2794,8 @@ interface ContextMeter { report(): ContextInfo | undefined; contextLines(): stri
     characters, without citations; message text is never logged;
   - messages (send, stream; `POST …/messages/:n/branch` → `ThreadSummary`;
     `POST …/messages/:n/rewind` with `RewindRequest` `delete`, `regenerate`
-    with an optional `model`, or `edit` with `text`, `409` while a turn runs;
+    with an optional `model`, or `edit` with `text`, each with `seen`, the last message the view
+    showed; `409` while a turn runs or when the thread has a newer message;
     `preview: true` answers a `RemovalPlan` (`messages`, `pins`,
     `subagents`, `files: PlanFile[]`, `branches: PlanBranch[]`, `commands`,
     `threads: PlanThread[]`, each child thread to delete or rewind)
@@ -2800,7 +2803,7 @@ interface ContextMeter { report(): ContextInfo | undefined; contextLines(): stri
     `RewindResponse` gains `files`, `branches` and `threads`, the counts undone
     (`removalPlan` and `applyRemoval` in `daemon/src/removal.ts`; uploads
     found with `PoolStore.entriesMentioning`); the `rewound` event carries
-    `from` and `resend`, never text);
+    `from` and, for a message sent in their place, its text as `resend`);
   - changes: `GET /api/u/:userId/threads/:pool/:threadId/changes` →
     `ThreadChanges`, `…/changes/commit?repo=&hash=` → `CommitChanges`,
     `…/changes/file?repo=&path=&old=&commit=` → `FileSides`,
@@ -3767,7 +3770,8 @@ last attempt time. URL, token and failure state live in encrypted `settings`.
   without any user ID. The web `/notifications` landing route goes to the
   signed-in user's Notifications page, through sign-in/unlock if needed.
 - HTTPS is required except for administrators using HTTP on their own
-  network. Non-administrators may use only public HTTPS hosts. Both schemes
+  network. Non-administrators may use only public HTTPS hosts. A tailnet
+  receiver counts as that network and is reached through the tailnet's proxy. Both schemes
   refuse loopback, link-local, unspecified/multicast and this machine's
   addresses and the configured tailnet/proxy front door. `pushTarget` reuses exported `resolveHost` and `inOwnNetwork`
   from core/workspace, validates all answers at Save and every send, and
