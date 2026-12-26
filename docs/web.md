@@ -760,9 +760,11 @@ or `…/panel/t/<pool>/<project-thread>/threads`. A project's threads list is
   again… (hosts), Reset IDs…, Merge duplicate host… (Merge duplicate… on other endpoints; same kind and sharing), Remove,
   the last three confirmed by a dialog. Clean up: a row per item with a
   stale, gone or empty pill, "Unreachable for N days." / "Missing for N
-  days." / "No members left.", where it is used or "Nothing uses it.",
+  days." / "No members left.", where it is used (a project's New threads
+  model as "the new threads of <project>") or "Nothing uses it.",
   **Replace with <model · endpoint>** when the server suggests one and
-  **Remove**; the notice lines as a dashed note with Dismiss. The
+  **Remove**; the notice lines (models replaced or removed, a project's
+  New threads model that is switched off) as a dashed note with Dismiss. The
   thresholds are the pills' tooltips (stale: unreachable 14 days or more;
   gone: missing 30 days or more), and Replace with… carries the redirect
   sentence as its tooltip. Recent calls opens **Call history**, using shared search and numbered paging, and has a **Project** select in its

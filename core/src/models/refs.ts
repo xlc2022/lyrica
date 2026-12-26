@@ -1,5 +1,5 @@
 // Reading and rewriting the references in one database's lists: presets,
-// thread choices and saved workflows.
+// thread choices, the models projects give their new threads, and saved workflows.
 
 import type { Borrowed } from "../db.ts";
 import type { Column, ModelRef, Pool, Task, Entry } from "../types/index.ts";
@@ -10,6 +10,7 @@ export type Use =
   | { where: "preset"; presetId: string; name: string; task: Task }
   | { where: "column"; column: Column; task: Task }
   | { where: "thread"; pool: Pool; threadId: string; task: Task }
+  | { where: "project"; pool: Pool; threadId: string }
   | { where: "workflow"; name: string };
 
 export const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
@@ -18,6 +19,9 @@ const UUID_G = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/g;
 export const isList = (e: Entry | undefined): e is ModelRef[] => Array.isArray(e);
 
 const hasTable = (db: Borrowed, name: string) => !!db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?").get(name);
+
+/** A project's model for new threads as stored: one model or a list. */
+const refsOf = (model: string): ModelRef[] => [JSON.parse(model) as ModelRef | ModelRef[]].flat();
 
 /** Every offering ID a database's lists name, with where. Saved workflows may name models by offering ID. */
 export function collectRefs(db: Borrowed): Map<string, Use[]> {
@@ -36,6 +40,11 @@ export function collectRefs(db: Borrowed): Map<string, Use[]> {
   if (hasTable(db, "thread_models")) {
     for (const r of db.prepare("SELECT pool, thread, task, entry FROM thread_models").all() as { pool: Pool; thread: string; task: Task; entry: string }[]) {
       for (const ref of JSON.parse(r.entry) as ModelRef[]) add(ref.offeringId, { where: "thread", pool: r.pool, threadId: r.thread, task: r.task });
+    }
+  }
+  if (hasTable(db, "project_settings")) {
+    for (const r of db.prepare("SELECT pool, thread, model FROM project_settings WHERE model IS NOT NULL").all() as { pool: Pool; thread: string; model: string }[]) {
+      for (const ref of refsOf(r.model)) add(ref.offeringId, { where: "project", pool: r.pool, threadId: r.thread });
     }
   }
   if (hasTable(db, "delegate_workflows")) {
@@ -79,7 +88,7 @@ function moveStars(db: Borrowed, map: Map<string, string | null>): void {
 
 /**
  * Rewrites a database's lists through `map`: presets, the two columns' Custom
- * entries, thread choices and saved workflows, then the settings and stars. A list left empty is
+ * entries, thread choices, projects' models for new threads and saved workflows, then the settings and stars. A list left empty is
  * cleared. Returns the lines for the user's notice.
  */
 export function rewrite(db: Borrowed, map: Map<string, string | null>, oldLabel: (id: string) => string, newLabel: (id: string) => string | undefined): string[] {
@@ -113,6 +122,13 @@ export function rewrite(db: Borrowed, map: Map<string, string | null>, oldLabel:
       const next = mapList(JSON.parse(r.entry), map, (from) => note(threads, from, `${r.pool}/${r.thread}`));
       if (next === null) db.prepare("DELETE FROM thread_models WHERE pool = ? AND thread = ? AND task = ?").run(r.pool, r.thread, r.task);
       else if (next) db.prepare("UPDATE thread_models SET entry = ? WHERE pool = ? AND thread = ? AND task = ?").run(JSON.stringify(next), r.pool, r.thread, r.task);
+    }
+  }
+  if (hasTable(db, "project_settings")) {
+    for (const r of db.prepare("SELECT pool, thread, model FROM project_settings WHERE model IS NOT NULL").all() as { pool: string; thread: string; model: string }[]) {
+      const next = mapList(refsOf(r.model), map, (from) => note(places, from, "a project's new threads"));
+      // The LoRA strengths go with the model they were set for, as when the model is changed by hand.
+      if (next !== undefined) db.prepare("UPDATE project_settings SET model = ?, loras = NULL WHERE pool = ? AND thread = ?").run(next && JSON.stringify(next), r.pool, r.thread);
     }
   }
   if (hasTable(db, "delegate_workflows")) {

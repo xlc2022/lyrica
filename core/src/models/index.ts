@@ -26,7 +26,7 @@ import { checkClaudeConsoleKey, CLAUDE_CONSOLE_URL, claudeMessagesFetch, discove
 // The endpoint's key is read here, so a key this release cannot send is refused before any request goes out.
 import { collectRefs, isList, type Entry, type Use } from "./refs.ts";
 import type { Named } from "./match.ts";
-import { NOTICE } from "./schema.ts";
+import { addNotice, NOTICE } from "./schema.ts";
 import { MAX_CLIP_BYTES, MAX_CLIP_SECONDS, MAX_SPEAK_CHARS, speakAt, transcribeAt, wavSeconds, type SpeechTarget } from "./speech.ts";
 import { embedAt, queryText } from "./embed.ts";
 import { rerankAt } from "./rerank.ts";
@@ -2214,6 +2214,11 @@ export class Models {
     return this.router.checkList(ctx.userId, list, { kind: isRestricted(ctx) ? "local" : undefined, task, ...(stored ? { stored } : {}) });
   }
 
+  /** A list chosen earlier, without its switched-off models: what a thread that takes it over can use. Checked as `checkThreadList` does. */
+  usable(ctx: CallContext, task: Task, list: ModelRef[]): ModelRef[] {
+    return this.router.checkList(ctx.userId, list, { kind: isRestricted(ctx) ? "local" : undefined, task, stored: list, carried: true });
+  }
+
   /** Switches a thread to a preset, or back to its column. Private and local-only threads may choose only a private preset. */
   setThreadPreset(userId: string, pool: Pool, threadId: string, preset: string | null): void {
     this.store.withUser(userId, (db) => {
@@ -2324,7 +2329,7 @@ export class Models {
       chat = [pick.model];
     }
     this.inheritContext(parent, childThreadId, { chat: false });
-    this.setThreadModel(parent.userId, parent.pool, childThreadId, "chat", chat);
+    this.setThreadModel(parent.userId, parent.pool, childThreadId, "chat", this.usable(parent, "chat", chat));
     return this.callContext(parent.userId, parent.pool, childThreadId);
   }
 
@@ -2344,7 +2349,9 @@ export class Models {
     if (parent.contextLimit) this.setContextLimit(userId, childThreadId, parent.contextLimit);
     if (parent.loras) this.setThreadLoras(userId, childThreadId, parent.loras);
     for (const [task, r] of Object.entries(parent.overrides ?? {})) {
-      if (task !== "chat" || opts.chat !== false) this.setThreadModel(userId, pool, childThreadId, task as Task, r);
+      if (task === "chat" && opts.chat === false) continue;
+      const list = this.usable(parent, task as Task, r);
+      if (list.length) this.setThreadModel(userId, pool, childThreadId, task as Task, list);
     }
     return this.callContext(userId, pool, childThreadId);
   }
@@ -2667,7 +2674,12 @@ export class Models {
     return s as T;
   }
 
-  /** Records this user's shared references again, after something outside the router (a saved workflow) changed them. */
+  /** Tells the user something about their models, on the Models page until they dismiss it; the same line once. */
+  tell(userId: string, line: string): void {
+    this.store.withUser(userId, (db) => { if (!this.notice(userId)?.includes(line)) addNotice(db, [line]); });
+  }
+
+  /** Records this user's shared references again, after something outside the router (a saved workflow, a project's settings) changed them. */
   reindex(userId: string): void {
     this.store.withUser(userId, (db) => this.store.index(userId, db));
   }

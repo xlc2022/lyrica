@@ -118,6 +118,7 @@ export function useWords(ctx: MCtx) {
     if (w.where === "preset") return `the ${w.name} preset (${TASK_WORD[w.task]})`;
     if (w.where === "column") return `the ${w.column === "private" ? "Private" : "General"} column (${TASK_WORD[w.task]})`;
     if (w.where === "thread") return `${thread(w.pool, w.threadId)?.title || "a thread"} (${TASK_WORD[w.task]})`;
+    if (w.where === "project") return `the new threads of ${thread(w.pool, w.threadId)?.title || "a project"}`;
     return `the workflow ${w.name}`;
   };
   return { thread, use };

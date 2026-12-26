@@ -248,6 +248,10 @@ Each active thread is one Pi session from `openThreadSession`, with
   minutes. Entries are stored as turns end, so reopening loses nothing. With
   no stream open, the thread's whole record (with its event buffer) goes too,
   unless a message waits in it to be sent.
+- A session holds the user's endpoints and models as they were when it
+  opened. When a turn or a `/compact` starts and they have changed
+  (`runtimeKey`), the session is opened again first. A changed context
+  window alone needs no new session.
 - A thread is held (`busy`) for one stretch at a time: a turn, from opening
   its session through the turns queued behind it, a `/compact`, a rewind or
   an image retry. `HostedThread.begin` and `end` mark each, so a Stop counts

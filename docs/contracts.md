@@ -474,7 +474,7 @@ class Models {                                              // new Models(keyrin
   sameModel(userId, offeringId): { offeringId }[]           // same base name and kind, other endpoints
   // Redirects and clean-up
   replace(actor, fromId, toId) / removeOffering(actor, offeringId) / resetIds(actor, endpointId): string / merge(actor, fromId, intoId)
-  cleanup(userId): CleanupItem[] / prune(now?) / notice(userId): string[] / dismissNotice(userId)
+  cleanup(userId): CleanupItem[] / prune(now?) / notice(userId): string[] / tell(userId, line) / dismissNotice(userId)   // tell: adds a line once
   workflowSpec(userId, spec) / reindex(userId)              // Delegation: labels to offering IDs; re-index shared_refs
   // Presets, columns, thread choices and resolve
   presets(userId): Preset[] / preset(userId, id): Preset | undefined
@@ -483,12 +483,13 @@ class Models {                                              // new Models(keyrin
   savePreset(userId, id, column) / useColumnPreset(userId, column, id)   // Save to, and following a preset
   column(userId, column): ColumnState / setColumnTask(userId, column, task, value?: Entry | ModelRef)   // editing a followed column makes it Custom
   setThreadModel(userId, pool, threadId, task, list?: ModelRef[] | ModelRef) / checkThreadList(ctx, task, list, stored?): ModelRef[]
+  usable(ctx, task, list): ModelRef[]                       // a list taken over from elsewhere, checked, without its switched-off models; may be empty
   setThreadPreset(userId, pool, threadId, preset: string | null) / threadPreset(userId, threadId)
   isLocalOnly(userId, threadId): boolean    // whether the general thread is switched to local-only now
   setLocalOnly(userId, pool, threadId, on) / forgetThread(userId, pool, threadId, { wordsStay? }?)   // wordsStay: memory still holds words of it (restsOn), so its local-only switch stays
   callContext(userId, pool, threadId): CallContext
   childContext(parent, childThreadId, { tier } | { model }): CallContext   // a child under its parent's rules
-  inheritContext(parent, childThreadId, { chat? }): CallContext          // a branch: the parent's local-only, preset, thinking, context limit and lists
+  inheritContext(parent, childThreadId, { chat? }): CallContext          // a branch: the parent's local-only, preset, thinking, context limit and lists (`usable`)
   resolve(task, ctx, need?, { evenIfDown?, except?, exceptModels? }?): Resolution   // throws CloudModelForbidden, NoModel or Offline
   resolveLive(task, ctx, need?, { probeMs?, probeLast?, exceptModels? }): Promise<Resolution>   // probes first when there is a fallback; asks again before Offline
   callWithFallback(task, ctx, need, call: (r) => Promise<T>, { probeMs? }?): Promise<T>   // the next untried model on isUnreachable; Offline when none answers
