@@ -1109,20 +1109,26 @@ export class Delegation {
     if (workspace && !role.readOnly && workspace.forThread({ userId: parent.user.id, pool: parent.pool, threadId: parent.threadId }).settings().mode === "plan") {
       throw new Error(`the thread is in Plan mode, where only read-only roles run; ${role.name} isn't one`);
     }
-    let parentCall = this.parentCall(run);
-    // A subagent that started local-only (a fork of a local-only conversation, say) stays local-only.
-    if (earlier && isRestricted(models.callContext(parent.user.id, parent.pool, earlier.thread))) parentCall = { ...parentCall, localOnly: true };
-    // Refuse a model before anything is written.
-    if ("tier" in pick) models.resolveModel(`subagent.${pick.tier}`, parentCall);
-    else if ("offeringId" in pick.model && !models.allowed(parentCall).some((a) => a.offerings.some((m) => "offeringId" in pick.model && m.id === pick.model.offeringId))) {
-      throw new Error(`${models.label(parent.user.id, pick.model.offeringId) ?? pick.model.offeringId} isn't one of this thread's models`);
-    }
+    const checked = () => {
+      let call = this.parentCall(run);
+      // A subagent that started local-only (a fork of a local-only conversation, say) stays local-only.
+      if (earlier && isRestricted(models.callContext(parent.user.id, parent.pool, earlier.thread))) call = { ...call, localOnly: true };
+      if ("tier" in pick) models.resolveModel(`subagent.${pick.tier}`, call);
+      else if ("offeringId" in pick.model && !models.allowed(call).some((a) => a.offerings.some((m) => "offeringId" in pick.model && m.id === pick.model.offeringId))) {
+        throw new Error(`${models.label(parent.user.id, pick.model.offeringId) ?? pick.model.offeringId} isn't one of this thread's models`);
+      }
+      return call;
+    };
+    // Refuse a model before anything is written, or waited for.
+    checked();
     if (run.budget.left <= 0) throw new Error(`this request has already started ${this.limits.runsPerRequest} subagents`);
     run.budget.left--;
     const release = writer && !worktrees.length && !foldersHeld ? await this.lock(this.writers, run, 1).acquire(run.abort.signal) : () => {};
     const view = this.o.memory.openThreadView(parent.user.id, parent.pool);
     try {
       if (!view.own.getThread(parent.threadId)) throw new Error("its parent thread was forgotten");
+      // The parent's settings may have changed while it waited for the folders.
+      const parentCall = checked();
       const child = earlier ? view.own.getThread(earlier.thread)
         : view.own.createThread({ interface: parent.interface, parent: parent.threadId, subagent: true, title: `${role.name}: ${title?.trim().slice(0, 60) || subagentTitle(task, view.own)}` });
       if (!child) throw new Error("that subagent's thread was forgotten");

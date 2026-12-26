@@ -412,6 +412,7 @@ interface Offering extends Capabilities {   // one model on one endpoint, with a
   lmStudio?;                                                 // LM Studio listed it on its own API at the last discovery
   llamaServer?;                                              // a plain llama-server described it on /props at the last discovery: its one level is the template's switch
   server?: "llama.cpp" | "vllm";                             // the server a model host runs it on (its /host/v1/models `server`)
+  engine?: "maya" | "strata";                                // what the host runs in llama.cpp's place (its `engine`): never sent `id_slot`
 }
 type ModelRef = { offeringId: string };
 type Entry = ModelRef[] | { same: Task };                   // an ordered list, or another task's list
@@ -1753,7 +1754,7 @@ interface ContextMeter { report(): ContextInfo | undefined; contextLines(): stri
   `slots` or more the release names a slot (`release.slot`): the holder's
   own last one if free, else one never used, else the free one used longest
   ago, never one busy or kept for another holder; a llama.cpp offering
-  (`server: "llama.cpp"` or `llamaServer`) sends it as `id_slot`. `scope` is the daemon's `Models`, so a
+  (`server: "llama.cpp"` without an `engine`, or `llamaServer`) sends it as `id_slot`. `scope` is the daemon's `Models`, so a
   daemon started again in the same process holds nothing; `markOverflow` adds a known
   overflow text to LM Studio's "Context size has been exceeded" so Pi
   compacts and retries (docs/models.md, Local servers).

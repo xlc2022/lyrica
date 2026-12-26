@@ -298,6 +298,18 @@ describe("projects", () => {
     expect((await ada.post(`${u}/threads/private/${enc(unlogged.id)}/continue-as-project`, {})).status).toBe(400);
   });
 
+  it("makes the subagents of folded work local-only with it", async () => {
+    const { ada, d, rt, path } = await setup();
+    const view = d.services!.memory.openThreadView(rt.ada.id, "general");
+    const source = view.own.createThread({ interface: "web", title: "Seed trays" });
+    const child = view.own.createThread({ interface: "web", parent: source.id, child: true, title: "Watering" });
+    const subs = [source, child].map((t) => view.own.createThread({ interface: "web", parent: t.id, subagent: true, title: "scout: soil" }).id);
+    view.close();
+    expect((await ada.patch(`${path}/settings`, { localOnly: true })).status).toBe(200);
+    expect((await ada.post(`${path}/fold`, { threadId: source.id })).status).toBe(200);
+    expect(d.services!.models.localOnlyThreads(rt.ada.id)).toEqual(expect.arrayContaining([source.id, child.id, ...subs]));
+  });
+
   it("refuses to fold a general thread into a private project, leaving it where it was", async () => {
     const { ada, u, threadPath } = await setup();
     const general = (await ada.post<ThreadSummary>(`${u}/threads`, { pool: "general", title: "General garden" })).body;

@@ -255,3 +255,33 @@ export function linkFor(o: OwnerView, pool: Pool, ref: string, show: Api.Display
 function limitOf(until: number | undefined): { limitedUntil?: string } {
   return until ? { limitedUntil: new Date(until).toISOString() } : {};
 }
+
+/**
+ * An event stream for the signed-in user. `subscribe` starts what feeds it and returns what stops it; `send` writes one
+ * event. Logout and Lock end it: the session is checked with every event and every `checkMs`. Once ended, by them or by
+ * `end`, its feed and its timer stop at once: a client that no longer reads keeps the response open long after its end.
+ */
+export function eventStream(
+  d: Lyricad, r: Request, userId: string,
+  subscribe: (send: (id: string | number, event: { type: string }) => void, end: () => void) => () => void,
+  opts: { headers?: Record<string, string>; checkMs?: number; keepAliveEvery?: number } = {},
+): void {
+  const { res } = r;
+  const { headers, checkMs = 25_000, keepAliveEvery = 1 } = opts;
+  res.writeHead(200, { "content-type": "text/event-stream; charset=utf-8", "cache-control": "no-store", "x-content-type-options": "nosniff", ...headers });
+  let over = false;
+  let unsubscribe: (() => void) | undefined;
+  const stop = () => { over = true; clearInterval(check); unsubscribe?.(); unsubscribe = undefined; };
+  const end = () => { if (over) return; stop(); res.end(); };
+  const live = () => {
+    if (!over && !(d.sessions.users(r.cookie)?.has(userId) && d.keyring.hasUserKey(userId))) end();
+    return !over;
+  };
+  let checks = 0;
+  const check = setInterval(() => { if (live() && ++checks % keepAliveEvery === 0) res.write(": keep-alive\n\n"); }, checkMs);
+  res.on("close", stop);
+  res.write("retry: 3000\n\n");
+  unsubscribe = subscribe((id, event) => { if (live()) res.write(`id: ${id}\nevent: ${event.type}\ndata: ${JSON.stringify(event)}\n\n`); }, end);
+  // Ended while it subscribed.
+  if (over) unsubscribe();
+}

@@ -175,6 +175,8 @@ export interface Offering extends Capabilities {
   llamaServer?: boolean;
   /** The server a model host runs it on, where the host says: llama.cpp or vLLM. */
   server?: "llama.cpp" | "vllm";
+  /** Maya or Strata, where the host runs one in llama.cpp's place: it takes llama.cpp's calls, except `id_slot`. */
+  engine?: "maya" | "strata";
   /** Requests its server runs at once, sharing one context cache (LM Studio's `parallel`), when the server says. */
   parallel?: number;
   /** What it costs, where its server says (OpenRouter). */
@@ -478,7 +480,7 @@ export const toEndpoint = (r: EndpointRow, shared: boolean, now = Date.now()): E
 };
 export const toOffering = (r: OfferingRow, now = Date.now()): Offering => {
   const found = JSON.parse(r.found) as { servedContext?: number };
-  const caps: Capabilities & { displayName?: string; digest?: string; identity?: ModelIdentity; downloaded?: boolean; size?: number; recipe?: string; mask?: boolean; references?: number; loras?: string[]; extend?: boolean; upscalesClips?: boolean; longestSeconds?: number; sound?: boolean; useFor?: Offering["useFor"]; chatLoras?: Offering["chatLoras"]; separate?: boolean; servedContext?: number; servedParallel?: number; opensThinking?: boolean; alwaysThinks?: boolean; levelNames?: Offering["levelNames"]; lmStudio?: boolean; llamaServer?: boolean; server?: string; price?: ModelPrice; retiresAt?: string; maxOutput?: number; anthropicAdaptive?: true; disabled?: boolean } = { ...found, ...JSON.parse(r.hand) };
+  const caps: Capabilities & { displayName?: string; digest?: string; identity?: ModelIdentity; downloaded?: boolean; size?: number; recipe?: string; mask?: boolean; references?: number; loras?: string[]; extend?: boolean; upscalesClips?: boolean; longestSeconds?: number; sound?: boolean; useFor?: Offering["useFor"]; chatLoras?: Offering["chatLoras"]; separate?: boolean; servedContext?: number; servedParallel?: number; opensThinking?: boolean; alwaysThinks?: boolean; levelNames?: Offering["levelNames"]; lmStudio?: boolean; llamaServer?: boolean; server?: string; engine?: string; price?: ModelPrice; retiresAt?: string; maxOutput?: number; anthropicAdaptive?: true; disabled?: boolean } = { ...found, ...JSON.parse(r.hand) };
   // A host's serving settings decide its context window, over one set by hand and one discovered.
   const served = found.servedContext;
   if (served) caps.contextWindow = served;
@@ -512,6 +514,7 @@ export const toOffering = (r: OfferingRow, now = Date.now()): Offering => {
     ...(caps.lmStudio ? { lmStudio: true } : {}),
     ...(caps.llamaServer ? { llamaServer: true } : {}),
     ...(caps.server === "llama.cpp" || caps.server === "vllm" ? { server: caps.server } : {}),
+    ...(caps.engine === "maya" || caps.engine === "strata" ? { engine: caps.engine } : {}),
     ...(caps.servedParallel ? { parallel: caps.servedParallel } : {}),
     ...(caps.price ? { price: caps.price } : {}),
     ...(caps.retiresAt ? { retiresAt: caps.retiresAt } : {}),
