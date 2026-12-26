@@ -346,7 +346,15 @@ describe("serving settings", () => {
     await s.models.setServingSettings(s.ada, q8.id, { placement: { mode: "auto" }, contextLength: 16384 });
     expect(s.models.offering(s.ada.id, q8.id)!.offering.contextWindow).toBe(16384);
     await expect(s.models.reloadModel(s.bob, q8.id)).rejects.toThrow(Forbidden);
+    // The host reports a saved context once the model has loaded with it.
+    const served = () => s.models.offering(s.ada.id, q8.id)!.offering;
+    s.big.models.find((m) => m.id === q8.modelId)!.contextLength = 24576;
     expect(await s.models.reloadModel(s.ada, q8.id)).toEqual({ ok: true, body: { model: q8.modelId } });
+    expect(served()).toMatchObject({ contextWindow: 24576, parallel: 1 });
+    // A load made on the host itself, or an automatic context, is read before a turn.
+    Object.assign(s.big.models.find((m) => m.id === q8.modelId)!, { contextLength: 12288, parallel: 2 });
+    await s.models.refreshServed(s.bob.id, q8.id);
+    expect(served()).toMatchObject({ contextWindow: 12288, parallel: 2 });
   });
 });
 

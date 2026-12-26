@@ -148,6 +148,9 @@ export function createToolServer(name: string, tools: McpToolDef[]) {
 				name: tool.name,
 				description: [note, tool.description].filter(Boolean).join("\n\n"),
 				inputSchema: schema,
+				// Claude Code saves a result over about 50,000 characters to a file the agent can't open and
+				// sends its first 2 KB. Pi's tools cut their own results, at about 51,200 bytes.
+				_meta: { "anthropic/maxResultSizeChars": 200_000 },
 			};
 		}),
 	}));

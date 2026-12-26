@@ -432,7 +432,7 @@ export function Thread({ ctx, pool, threadId, threads, drawerAtStart, dropDrawer
         {s?.project && settings.data && t.loaded && !t.messages.length && !t.live.items.length && <ProjectWelcome userId={userId} pool={pool} project={s} settings={settings.data} onChange={() => { summary.reload(); settings.reload(); overview.reload(); refreshThreads(); }} />}
         <Conversation ctx={ctx} pool={pool} base={base} threadId={threadId} subagent={!!s?.subagent} thread={t} rewinder={rewinder} hideFrom={pending?.hide} parentTitle={s?.child ? parent?.title || (parent?.project ? "the project chat" : undefined) : undefined}
           speech={settings.data?.speech} onError={setSendError} project={projectEnv} parentProject={suggestEnv} />
-        {settings.data?.planWait && settings.data.wakeups.some((w) => w.planLimit) && <PlanWaitCard wait={settings.data.planWait} userId={userId} onDone={refreshSettings} />}
+        {settings.data?.planWait && <PlanWaitCard wait={settings.data.planWait} userId={userId} onDone={refreshSettings} />}
         <ErrorText error={sendError} />
         {/* A reply that arrived while the person was scrolled up (docs/ux.md §6): the small button that takes them back down. */}
         {showJump && (

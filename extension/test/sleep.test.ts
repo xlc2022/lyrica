@@ -450,6 +450,26 @@ describe("a night's sleep", () => {
     v.close();
   });
 
+  it("ends a session of general sleep before its next request once a thread goes local-only, and never shows that thread again", async () => {
+    const s = await setup();
+    const v = s.view();
+    s.talk(v, "Ordinary zebra talk.", "{user} likes zebras");
+    const quiet = s.talk(v, "The zebra diagnosis came back.", "{user} got a zebra diagnosis");
+    const first = s.script({ tidy: [() => {
+      s.models.setLocalOnly(s.ada.id, "general", quiet.thread, true);
+      return call("read_memory", { id: quiet.entry });
+    }] });
+    expect((await s.sleep.run(s.ada.id, "general", "manual")).status).toBe("partial");
+    expect([first.tidy.length, first.dream.length, first.wake.length]).toEqual([1, 0, 0]);
+    // The next sleep does the night again, without that thread.
+    const next = s.script({});
+    expect((await s.sleep.run(s.ada.id, "general", "manual")).status).toBe("complete");
+    const all = [...next.tidy, ...next.dream, ...next.wake].map(said).join("\n");
+    expect(all).toContain("likes zebras");
+    expect(all).not.toMatch(/diagnosis/);
+    v.close();
+  });
+
   it("makes a normal user's dream proposal a draft in their own user.db", async () => {
     const s = await setup();
     const sam = await s.users.createUser("sam", "pw2", profile("Sam"), { admin: false });

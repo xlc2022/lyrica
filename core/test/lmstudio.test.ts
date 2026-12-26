@@ -64,6 +64,9 @@ describe("LM Studio context", () => {
     studio.loadInStudio(undefined);
     await s.models.refreshServed(s.ada.id, o!.id);
     expect(s.models.offering(s.ada.id, o!.id)!.offering.contextWindow).toBe(262144);
+    // So does reading the whole list again.
+    await s.models.discover(s.ada, ep.id);
+    expect(s.models.offering(s.ada.id, o!.id)!.offering).toMatchObject({ contextWindow: 262144, parallel: 4 });
   });
 
   it("leaves an unloaded model's window to the hand setting, not its maximum", async () => {

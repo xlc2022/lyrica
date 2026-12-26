@@ -357,6 +357,76 @@ describe("the agent's context", () => {
     stream.close();
   });
 
+  it("runs /compact on the model that would answer when the first in the list is away", async () => {
+    const { rt, d, ada, model, thread, path, stream, turn, fitAfterFirst } = await setup("general", 16_384 + guidanceTokens);
+    await turn(medium("FIRST-MARK"));
+    await fitAfterFirst(MANY);
+    for (const mark of MORE) await turn(medium(`${mark}-MARK`));
+    const { models } = d.services!;
+    const local = models.resolve("chat", models.callContext(rt.ada.id, "general", thread.id)).ref;
+    const away = await fakeOpenAI({ label: "away", models: [{ id: "big", context_length: 262_144 }] });
+    const ep = (await ada.post<EndpointInfo>(`/api/u/${rt.ada.id}/endpoints`, { name: "away", kind: "local", baseUrl: away.baseUrl })).body;
+    expect((await ada.patch(`${path}/settings`, { models: { chat: [{ offeringId: ep.models[0]!.id }, local] } })).status).toBe(200);
+    await away.stop();
+    models.reportDown(ep.id);
+    const calls = async () => (await ada.get<CallInfo[]>(`/api/u/${rt.ada.id}/models/calls`)).body.length;
+    const before = await calls();
+    model.reply({ text: "PI-SUMMARY-MARK, with every decision and the open points kept for later." });
+    expect((await ada.post(`${path}/compact`, { notes: "NOTES-MARK" })).status).toBe(200);
+    expect(sent(model.requests.at(-1)!)).toContain("NOTES-MARK");
+    // It is no turn: Recent calls and the thread's last answer stay as they were.
+    expect(await calls()).toBe(before);
+    stream.close();
+  });
+
+  it("never runs /compact on a cloud model once the thread is local-only, whatever the open session was on", async () => {
+    const { rt, d, ada, model, thread, path, stream, turn, fitAfterFirst } = await setup("general", 16_384 + guidanceTokens);
+    await turn(medium("FIRST-MARK"));
+    await fitAfterFirst(MANY);
+    for (const mark of MORE) await turn(medium(`${mark}-MARK`));
+    const u = `/api/u/${rt.ada.id}`;
+    const local = d.services!.models.resolve("chat", d.services!.models.callContext(rt.ada.id, "general", thread.id)).ref;
+    const window = d.services!.models.offering(rt.ada.id, local.offeringId)!.offering.contextWindow;
+    const cloud = await fakeOpenAI({ label: "cloud", models: [{ id: "big", context_length: window }] });
+    const ep = (await ada.post<EndpointInfo>(`${u}/endpoints`, { name: "cloud", kind: "cloud", baseUrl: cloud.baseUrl })).body;
+    expect((await ada.patch(`${path}/settings`, { models: { chat: [{ offeringId: ep.models[0]!.id }, local] } })).status).toBe(200);
+
+    // The switch comes while a /compact runs on the cloud model. The next one goes to the local model.
+    cloud.reply({ text: "a summary cut off by the switch", slowMs: 1_000 });
+    const from = stream.events.length;
+    const first = ada.post(`${path}/compact`, {});
+    await stream.until((e) => e.type === "compacting" && e.running, from);
+    expect((await ada.patch(`${path}/settings`, { localOnly: true, models: { chat: local } })).status).toBe(200);
+    await first;
+    const sentToCloud = cloud.requests.length, sentToLocal = model.requests.length;
+    model.reply({ text: "PI-SUMMARY-MARK, with every decision and the open points kept for later." });
+    await ada.post(`${path}/compact`, { notes: "NOTES-MARK" });
+    expect(cloud.requests).toHaveLength(sentToCloud);
+    expect(sent(model.requests[sentToLocal]!)).toContain("NOTES-MARK");
+    stream.close();
+  });
+
+  it("starts nothing when it is stopped while it compacts at the end of a turn", async () => {
+    const { rt, d, model, ada, thread, path, stream, turn, fitAfterFirst } = await setup("general", 16_384 + guidanceTokens);
+    await turn(medium("FIRST-MARK"));
+    await fitAfterFirst(MANY);
+    for (const mark of MORE) await turn(medium(`${mark}-MARK`));
+    const host = d.services!.host.get(rt.ada.id, "general", thread.id);
+    model.reply({ text: "On it.", slowMs: 300 }, { text: "a summary nobody waits for", slowMs: 1_500 });
+    const from = stream.events.length;
+    await ada.post(`${path}/messages`, { text: "go" });
+    await ada.post(`${path}/compact`, {});
+    await stream.until((e) => e.type === "compacting" && e.running, from);
+    // As Pause does, with a follow-up waiting: it is kept in the thread, and no turn answers it.
+    await ada.post(`${path}/messages`, { text: "FOLLOW-UP-MARK" });
+    await host.stop();
+    await stream.until((e) => e.type === "turn_end" && e.aborted, from);
+    await host.settled();
+    expect(model.requests.some((r) => sent(r).includes("FOLLOW-UP-MARK"))).toBe(false);
+    expect(JSON.stringify((await ada.get<MessagePage>(`${path}/messages`)).body)).toContain("FOLLOW-UP-MARK");
+    stream.close();
+  });
+
   it("holds the thread only while /compact runs: Stop ends it alone, and what came meanwhile goes after it", async () => {
     const { rt, d, ada, model, thread, path, stream, turn, fitAfterFirst } = await setup("general", 16_384 + guidanceTokens);
     await turn(medium("FIRST-MARK"));

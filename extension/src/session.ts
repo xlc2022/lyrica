@@ -40,7 +40,7 @@ export interface ThreadSessionOptions {
   tones?: () => boolean;
 }
 
-export type PrepareOptions = { thinking?: boolean; retry?: boolean; deferRecord?: (record: () => void) => void };
+export type PrepareOptions = { thinking?: boolean; retry?: boolean; forCompaction?: boolean; deferRecord?: (record: () => void) => void };
 
 /**
  * A Pi session for one thread, in process: the thread's stored entries, the

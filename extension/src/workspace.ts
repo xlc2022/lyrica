@@ -942,11 +942,17 @@ export async function saveBeforeRemove(target: ExecutionTarget, dirs: string[], 
   const script = [
     `snap() { ${SNAPSHOT}; }`,
     // Unquoted with no field separator, a name expands as a glob and nothing else; one that matches nothing stays as it is.
-    `IFS=; found=(); for n in ${named.join(" ")}; do for d in "$n" $n; do case "$d" in */.|*/..) continue;; esac; case ${quote(bundles)}/ in "$d"/*) continue;; esac; [ -d "$d" ] && found+=("$d"); done; done; unset IFS`,
-    '[ "${#found[@]}" -gt 0 ] || exit 0',
+    // Without its trailing slashes ("~/"), so the folder that holds the bundles is seen as one.
+    `IFS=; found=(); for n in ${named.join(" ")}; do for d in "$n" $n; do while [ "$d" != "\${d%/}" ]; do d="\${d%/}"; done; case "$d" in */.|*/..) continue;; esac; case ${quote(bundles)}/ in "$d"/*) continue;; esac; [ -d "$d" ] && found+=("$d"); done; done; unset IFS`,
+    '[ "${#found[@]}" -gt 0 ] || { echo DONE; exit 0; }',
     `printf '%s\\0' "\${found[@]}" | xargs -0 sh -c 'find "$@" -maxdepth 3 -name .git -prune 2>/dev/null' sh | sort -u | while IFS= read -r g; do ( w="$(dirname "$g")"; ${one} ); done`,
+    "echo DONE",
   ].join("; ");
-  return removalLines(await runSave(target, script));
+  const out = await runSave(target, script);
+  const saves = removalLines(out);
+  // Without its last line the script never ran, or was cut short: what it didn't reach isn't saved.
+  if (!/^DONE$/m.test(out)) saves.push({ dir: `${dirs[0]}${dirs.length > 1 ? ` and ${dirs.length - 1} more` : ""}`, failed: true });
+  return saves;
 }
 
 /**

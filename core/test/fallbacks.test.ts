@@ -50,6 +50,19 @@ describe("ordered fallbacks", () => {
     expect(Object.keys(call!).sort()).toEqual(["at", "endpointName", "fallback", "kind", "label", "offeringId", "pool", "task", "threadId"]);
   });
 
+  it("doesn't fall back to a cloud model once the thread went local-only during the call", async () => {
+    const s = await setup();
+    s.models.setColumnTask(s.ada.id, "general", "title", [s.blackwell.ref, s.router2.ref]);
+    const tried: string[] = [];
+    const call = s.models.callWithFallback("title", s.models.callContext(s.ada.id, "general", "web/t"), {}, async (r) => {
+      tried.push(r.endpoint.name);
+      s.models.setLocalOnly(s.ada.id, "general", "web/t", true);
+      throw Object.assign(new TypeError("fetch failed"), { cause: { code: "ECONNREFUSED" } });
+    });
+    await expect(call).rejects.toThrow(CloudModelForbidden);
+    expect(tried).toEqual(["blackwell"]);
+  });
+
   it("goes on to the next untried model however long an earlier one took to fail", async () => {
     const s = await setup();
     s.models.setColumnTask(s.ada.id, "general", "chat", [s.blackwell.ref, s.spare.ref, s.router2.ref]);

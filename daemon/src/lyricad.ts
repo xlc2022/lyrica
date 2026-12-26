@@ -666,7 +666,7 @@ export class Lyricad implements Drainable {
     // the Agent SDK's copy, or the operator's (LYRICA_CLAUDE_CODE, which NixOS needs). Its notices name no message text.
     useClaudePlanHome((userId) => workspace.claudePlanDirs(userId), process.env.LYRICA_CLAUDE_CODE || undefined);
     onClaudePlanNotice((line) => this.log(`Claude plan: ${line}`));
-    models.setCodexImages((userId, request, signal) => codexImage({ ...workspace.codexBox(userId), log: this.log }, request, signal));
+    models.setCodexImages((userId, request, signal, check) => codexImage({ ...workspace.codexBox(userId), log: this.log }, request, signal, check));
     const persona = new PersonaStore(keyring.self());
     const cwd = join(this.opts.home, "run");
     mkdirSync(cwd, { recursive: true, mode: 0o700 });
@@ -1219,7 +1219,7 @@ export class Lyricad implements Drainable {
     }
   }
 
-  /** What a drain waits for: turns (and messages waiting to be sent), subagent runs and sleep runs. IDs only. */
+  /** What a drain waits for: turns, subagent runs and sleep runs. IDs only. */
   busy(): BusyItem[] {
     const s = this.services;
     if (!s) return [];

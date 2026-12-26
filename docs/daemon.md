@@ -303,7 +303,10 @@ Each active thread is one Pi session from `openThreadSession`, with
   queue, and every 30 seconds (`offlineRetryMs`) lyricad asks the machines
   again and sends it as soon as one answers, or at once when the thread's
   settings change; in a paused or hidden project it waits on until the project
-  resumes. A new message goes with it; Stop drops it. If the machine
+  resumes. A new message goes with it; Stop drops it. The thread isn't busy
+  meanwhile (it gets `turn_end`), so it holds no update back. Lock and
+  shutdown store the message, and a wake-up (`HELD_RESUME`) has the agent
+  answer it after the next login or start. If the machine
   went away mid-turn, Pi's retry is called off and the turn ends. A title
   whose models are all away is tried again after a later turn.
 - `lyrica serve` logs an unhandled rejection (its class and first line) and
@@ -363,7 +366,9 @@ Each active thread is one Pi session from `openThreadSession`, with
 - **The person's /compact.** `POST threads/:pool/:id/compact` `{ notes? }`
   (`CompactRequest`, `CompactResponse`; `HostedThread.compact`) runs Pi's own
   compaction on the thread's chat model, with `notes` (what the summary must
-  keep) as Pi's instructions. Idle, it opens the session and compacts at once,
+  keep) as Pi's instructions. Idle, it opens the session (afresh if settings
+  changed since), picks the model as a turn does (`prepare` with
+  `forCompaction`, with no call record) and compacts at once,
   holding the thread and ending with `turn_end`, then sends any message that came meanwhile; while a turn
   runs it answers `{ queued: true }` and compacts when the turn ends, as it does for
   the agent's request, and Stop drops it. The agent's request wins when
@@ -993,8 +998,9 @@ with `{ updating: true }`. A yes stores a grant for exactly that call
 switches the mode instead. Either answer wakes the thread with a note
 (`HostedThread.resume`), after the running turn if one runs; a subagent's
 wakes its parent, which continues the subagent. A grant lasts only for the
-turn that receives the answer (the parent's, for a subagent's): it is cleared when
-that turn ends, used or not, and by the person's Stop, Resolve, forgetting
+turn that receives the answer (the parent's, for a subagent's): an answer no
+model can hear yet waits with its grant in memory, and whichever turn starts
+next carries it. The grant is cleared when that turn ends, used or not, and by the person's Stop, Resolve, forgetting
 the thread, or a wake that can't start. A held request keeps its
 thread `waiting` (so wakes wait too) but holds no session and no update's
 drain. Requests that can't wait (`browse`, and the
@@ -1623,8 +1629,8 @@ deletes every user's threads and memories in both pools (DESIGN.md,
   (`409 Lyrica is wiping memory`, as `refuseWhileDraining` does for an
   update), child-thread wakes, wake-ups, routines and forge checks wait, and a
   sleep that comes due runs afterwards; a second wipe meanwhile is `409`.
-- While anything runs (`busy()`: a turn or a message waiting to be sent, a
-  subagent run, a sleep run), it sends each a stop, wipes nothing and answers
+- While anything runs (`busy()`: a turn, a subagent run, a sleep run), it
+  sends each a stop, wipes nothing and answers
   `WipeResult { wiped: false, busy }`, each item its kind, the user's display
   name and the pool, never a thread title. `GET …/admin/wipe` lists what still
   runs; the page asks again once it lists nothing.

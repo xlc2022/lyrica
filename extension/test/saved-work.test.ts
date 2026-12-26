@@ -145,7 +145,11 @@ describe("saved before discarding", () => {
     expect(await names("*", join(parent, "repos", "saved"))).toEqual([]);
     const home = process.env.HOME;
     process.env.HOME = parent;
-    try { expect(await names("~/repos/c", join(parent, "saved"))).toEqual([all[1]]); } finally { process.env.HOME = home; }
+    try {
+      expect(await names("~/repos/c", join(parent, "saved"))).toEqual([all[1]]);
+      // The home folder holds the bundles, so nothing is said to be saved in what the command deletes.
+      for (const dir of ["~", "~/", "~/."]) expect(await names(dir, join(parent, "saved"))).toEqual([]);
+    } finally { process.env.HOME = home; }
   });
 
   it("say so when a bundle can't be made, or the folder can't be told", async () => {
@@ -153,6 +157,9 @@ describe("saved before discarding", () => {
     writeFileSync(join(d, "a.txt"), "changed\n");
     const saves = await saveBeforeRemove(localTarget(d), ["."], "/dev/null/saved");
     expect(saves).toEqual([{ dir: d, failed: true }]);
+    // A line too long for one script never runs it.
+    const many = Array.from({ length: 6000 }, (_, i) => `a-long-folder-name-${i}`);
+    expect(await saveBeforeRemove(localTarget(d), many, "/dev/null/saved")).toEqual([{ dir: "a-long-folder-name-0 and 5999 more", failed: true }]);
     expect(savedNote([...saves, { dir: "$DIR", unknown: true }])).toBe(`[The uncommitted work in ${d} couldn't be saved before this ran.]\n[Nothing in $DIR was saved before this ran, because the folder it names couldn't be told.]`);
   });
 

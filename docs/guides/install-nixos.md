@@ -206,7 +206,8 @@ For a private repository, check the journal for instructions on adding
 
 In `/etc/nixos`, run `nix flake update lyrica` followed by
 `nixos-rebuild switch`. If your input has a different name, look it
-up with `nix flake metadata`.
+up with `nix flake metadata`. An install from before 2026-12-26 cannot
+update ([Updates](server-administration.md#updates)).
 
 - The rebuild restarts `lyricad`, and the restart logs out all users.
 - If the package changed, `lyricad` makes a snapshot of the databases
