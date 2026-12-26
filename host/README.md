@@ -65,7 +65,8 @@ GPU. The others are a choice:
 
 CUDA 13 needs driver 580, and has no kernels for a card below 7.5. On an
 older driver or card, llama.cpp, dictation with whisper.cpp and voices
-still run.
+still run. With a data-center card and a GeForce card on driver 570 to 579,
+only the data-center card can run vLLM.
 
 - `install.sh` shows a numbered list with sizes. A number adds or removes
   an engine. Enter installs. A new host starts with images only. On a new
