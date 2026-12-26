@@ -130,8 +130,9 @@ not:
   project: its pages and lines, and its title and summary in the list of
   projects.
 - You set local-only on a top thread or a project chat. The setting applies
-  to the threads that start from it. Thus no thread that sends messages to
-  it, or reads it, can call a cloud model.
+  to the threads that start from it and to its branches, which work in the
+  same folder. Thus no thread that sends messages to it, or reads it, can
+  call a cloud model. To give a branch a setting of its own, detach it.
 - If you turn local-only off, the words of the thread can go to cloud
   models from that time. If you delete the thread or the project, the words
   that stay in memory stay local-only.
