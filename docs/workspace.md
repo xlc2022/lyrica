@@ -2775,8 +2775,9 @@ JSON), outside code, run as real calls when each names an active tool and none
 repeats a call from a page, file, report, message or compaction summary given
 to the agent. A call is a repeat when its block is in that text, or when that
 text holds a call to the same tool and the same arguments. White space, the two
-formats and the escapes of a JSON file make no difference. The agent is not
-asked to make a repeated call as a real one.
+formats, the escapes of a JSON file, of a page's source and of the page
+reader's Markdown, and the other names of a tool make no difference. The agent
+is not asked to make a repeated call as a real one.
 A value on lines of its own keeps its indentation and last newline. A call
 in a reply cut off at its limit fails as any cut call does, since half of a file
 or command could be missing. The words around the calls stay as text; the calls are stored as calls,

@@ -35,16 +35,21 @@ export function textToolCalls(text: string, given = ""): { calls: { name: string
   return { calls, rest: rest.trim() };
 }
 
-const packed = (text: string) => text.replace(/\s+/g, "");
+/** With no whitespace and no backslashes: the page reader puts one before punctuation (`tool\_call`), and the agent leaves it out. */
+const packed = (text: string) => text.replace(/[\s\\]+/g, "");
 
 const ESCAPES: Record<string, string> = { b: "\b", f: "\f", n: "\n", r: "\r", t: "\t" };
 /** JSON's string escapes undone wherever they stand. */
 const unescaped = (text: string) => text.replace(/\\(?:u([0-9a-fA-F]{4})|(["\\/bfnrt]))/g, (_, hex: string | undefined, c: string) => (hex ? String.fromCharCode(parseInt(hex, 16)) : ESCAPES[c] ?? c));
 
+const ENTITIES: Record<string, string> = { lt: "<", gt: ">", quot: "\"", apos: "'", amp: "&", "#39": "'", "#34": "\"", "#x27": "'", "#x22": "\"" };
+/** A web page's source with its escaped characters undone. */
+const decoded = (html: string) => html.replace(/&(lt|gt|quot|apos|amp|#39|#34|#x27|#x22);/gi, (_, name: string) => ENTITIES[name.toLowerCase()]!);
+
 /**
  * The text of everything the agent was given in its context, a compaction's summary too: every message but its own
- * replies. With no whitespace, so an echo matches however it was wrapped, and once more with JSON's escapes undone, and
- * undone twice, so it matches when the agent read it inside a JSON file and writes it plainly.
+ * replies. As `packed`, so an echo matches however it was wrapped, and again with JSON's escapes undone, undone twice,
+ * and with a page's, so it matches when the agent read it inside a JSON file or a page's source and writes it plainly.
  */
 export function givenText(messages: readonly unknown[]): string {
   const out: string[] = [];
@@ -56,7 +61,7 @@ export function givenText(messages: readonly unknown[]): string {
   }
   const text = out.join("\n");
   const once = unescaped(text);
-  return [text, once, unescaped(once)].map(packed).join("\n");
+  return [text, once, unescaped(once), decoded(once)].map(packed).join("\n");
 }
 
 /** Every text and number in a call's arguments. */
@@ -71,7 +76,11 @@ function* leaves(value: unknown): Generator<string> {
  */
 function echoes(body: string, call: ReturnType<typeof readCall>, given: string): boolean {
   if (given.includes(packed(body))) return true;
-  if (!call || !(given.includes(`<function=${call.name}>`) || given.includes(`"name":"${call.name}"`))) return false;
+  if (!call) return false;
+  // Under any name that runs the same tool.
+  const tool = TOOL_ALIASES[call.name] ?? call.name;
+  const names = [call.name, tool, ...Object.keys(TOOL_ALIASES).filter((from) => TOOL_ALIASES[from] === tool)];
+  if (!names.some((name) => given.includes(`<function=${name}>`) || given.includes(`"name":"${name}"`))) return false;
   // The longest say enough: each look goes through the whole conversation.
   return [...leaves(call.arguments)].sort((a, b) => b.length - a.length).slice(0, 16).every((leaf) => given.includes(leaf));
 }

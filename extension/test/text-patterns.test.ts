@@ -23,7 +23,7 @@ describe("text patterns over crafted input", () => {
   });
 
   it("tells a repeated call from the agent's own quickly, in a reply and a conversation made of tags and escapes", () => {
-    const given = fill('\\\\"\\n<function=bash>');
+    const given = fill('\\\\"\\n&lt;&<function=bash>');
     quick(() => givenText([{ role: "user", content: given }]));
     const packed = givenText([{ role: "user", content: given }]);
     for (const reply of [fill("<tool_call>"), fill("<function=bash>"), fill("`<tool_call>"), `<tool_call><function=bash>${fill("<parameter=a1>bash")}`]) quick(() => { ownText(reply, packed); textToolCalls(reply, packed); });
