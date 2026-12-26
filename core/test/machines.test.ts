@@ -417,6 +417,12 @@ describe("suspect commands", () => {
     const start = performance.now();
     for (const c of [nest(24), "{a,b}".repeat(12_000), "ssh h ".repeat(10_000)]) expect(suspectCommand(c) ?? decide(c, DEFAULT_COMMAND_RULES), c.slice(0, 40)).toBeDefined();
     expect(performance.now() - start).toBeLessThan(10_000);
+    // Each level of these holds the rest of the line, or looks back over it: a few readings of it, never one a level or a word.
+    for (const c of ["ssh h ".repeat(11_000), "env -S ".repeat(9_400), "! ".repeat(16_000) + "case ".repeat(6_500)]) {
+      const from = performance.now();
+      suspectCommand(c);
+      expect(performance.now() - from, c.slice(0, 40)).toBeLessThan(1000);
+    }
   });
   it("name the folders where git is about to throw work away", () => {
     expect(discardingGit("git reset --hard origin/main")).toEqual(["."]);
