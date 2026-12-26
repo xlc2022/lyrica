@@ -343,15 +343,47 @@ export function Toast({ text, after, onClose }: { text: string; after?: number; 
   );
 }
 
-/** A switch with a label; a hint is its tooltip, never a caption (docs/ux.md §4). */
-export function Switch({ label, hint, checked, disabled, onChange }: {
-  label: string; hint?: string; checked: boolean; disabled?: boolean; onChange: (v: boolean) => void;
+/**
+ * Around a control greyed out with `aria-disabled` for `reason`: a tap or click shows the reason under it, which a phone
+ * can't read from a tooltip. A tap elsewhere, Escape or leaving the control closes it. No reason: the control alone.
+ */
+export function Greyed({ reason, children }: { reason?: string; children: ReactNode }) {
+  const [shown, setShown] = useState(false);
+  const box = useRef<HTMLSpanElement>(null);
+  const tip = useRef<HTMLSpanElement>(null);
+  const open = shown && !!reason;
+  useEffect(() => {
+    if (!open) return;
+    tip.current?.scrollIntoView({ block: "nearest" });
+    const press = (e: PointerEvent) => { if (!box.current?.contains(e.target as Node)) setShown(false); };
+    // The innermost open surface closes first: not the drawer around it.
+    const key = (e: KeyboardEvent) => { if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); setShown(false); } };
+    addEventListener("pointerdown", press, true);
+    addEventListener("keydown", key, true);
+    return () => { removeEventListener("pointerdown", press, true); removeEventListener("keydown", key, true); };
+  }, [open]);
+  if (!reason) return <>{children}</>;
+  return (
+    <span className="greyed" ref={box} onClick={() => setShown(true)}
+      onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget)) setShown(false); }}>
+      {children}
+      {open && <span className="preview" role="tooltip" ref={tip}>{reason}</span>}
+    </span>
+  );
+}
+
+/** A switch with a label; a hint is its tooltip, never a caption (docs/ux.md §4). `locked`: greyed out for the reason the hint gives, which a tap shows. */
+export function Switch({ label, hint, checked, disabled, locked, onChange }: {
+  label: string; hint?: string; checked: boolean; disabled?: boolean; locked?: boolean; onChange: (v: boolean) => void;
 }) {
   return (
-    <label className="switch" title={hint}>
-      <input type="checkbox" aria-description={hint} checked={checked} disabled={disabled} onChange={(e) => onChange(e.target.checked)} />
-      <span>{label}</span>
-    </label>
+    <Greyed reason={locked ? hint : undefined}>
+      <label className="switch" title={hint}>
+        <input type="checkbox" aria-description={hint} checked={checked} disabled={disabled} aria-disabled={locked || undefined}
+          onChange={(e) => { if (!locked) onChange(e.target.checked); }} />
+        <span>{label}</span>
+      </label>
+    </Greyed>
   );
 }
 

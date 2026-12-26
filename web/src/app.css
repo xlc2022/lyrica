@@ -775,6 +775,12 @@ dialog::backdrop { background: rgb(0 0 0 / 0.35); }
 .preview { display: none; position: absolute; left: 0; top: calc(100% + 6px); z-index: 6; width: min(360px, 80vw); background: var(--panel); border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 8px 24px rgb(0 0 0 / 0.12); padding: 10px 12px; font: 13px/1.5 var(--ui); color: var(--fg); text-align: left; white-space: normal; overflow-wrap: anywhere; }
 .preview .meta { display: block; margin-bottom: 4px; color: var(--muted); }
 .wl:hover .preview, .wl:focus-within .preview, .cite:hover .preview, .cite:focus-within .preview { display: block; }
+/* A control greyed out for a reason, and the reason a tap shows (Greyed in ui.tsx). */
+.greyed { display: block; position: relative; }
+.greyed .preview { display: block; }
+.greyed button[aria-disabled="true"] { opacity: 0.5; cursor: default; }
+.greyed .switch:has(> input[aria-disabled="true"]) { cursor: default; }
+.greyed .switch > input[aria-disabled="true"] { opacity: .55; cursor: default; }
 /* History: a row per version; an older one opens to its word differences against the current text. */
 .hist { display: grid; gap: 4px; }
 .hist details { border: 1px solid var(--line); border-radius: 10px; background: var(--panel); }

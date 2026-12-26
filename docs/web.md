@@ -654,7 +654,8 @@ or `…/panel/t/<pool>/<project-thread>/threads`. A project's threads list is
   a skipped run is one line and does not open, unless its renamed-files step
   respelled memories first (it began before it ended; docs/sleep.md step 0),
   when it opens to them. The newest run of a pool ends with **Undo this night…** when its
-  detail has `undo`: greyed (`aria-disabled`) with `blocked` as its tooltip,
+  detail has `undo`: greyed (`aria-disabled`) with `blocked` as its tooltip
+  and in the box a tap shows (`Greyed`),
   otherwise a dialog ("Undo this night?") whose **Undo** posts
   `…/runs/<id>/undo`; the row then reads "Undone" from the detail it returns.
   Between the items and History, **Focus** has a form per shown pool (the
