@@ -56,7 +56,7 @@ docs/workflow.md is the rule; read it first. In short:
 Schema steps (`FLOOR` and `STEPS` in `core/src/migrations.ts`):
 
 - `self.db`: floor 5, current 5 (next step: 6)
-- `user.db`: floor 31, current 32 (next step: 33)
+- `user.db`: floor 33, current 33 (next step: 34)
 - `pool.db`: floor 27, current 27 (next step: 28)
 
 Patterns worth checking on every agent-loop PR:

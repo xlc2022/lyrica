@@ -605,7 +605,8 @@ export class ChildThreads implements ThreadsHost {
         if (!this.planWaits.has(key)) t.waiting = { since: Date.now() };
         return;
       }
-      const parent = this.row(userId, pool, thread)?.parent;
+      let parent: string | undefined;
+      try { parent = this.row(userId, pool, thread)?.parent; } catch { return; /* locked */ }
       if (parent) this.deliver(userId, pool, parent, `Child thread [t:${thread}] is waiting on the person:\nIt can't start until they enter the context window of ${ask.model} in that thread.`, thread, "waiting", "now");
       return;
     }

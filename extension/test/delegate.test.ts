@@ -866,13 +866,15 @@ describe("delegate", () => {
   it("Stop ends a turn whose message waits for the folders another subagent holds, and the message goes nowhere", async () => {
     const s = await setup({ workspace: (m) => new Workspace(m.keyring, m.users, { excludePorts: [], threadTmp: "home" }) });
     let first = "";
+    let call: object = {};
     s.cloud.respond((r) => {
-      if (!isSub(r)) return { tools: [{ name: "delegate", args: { action: "message", id: first, message: "carry on" } }] };
+      if (!isSub(r)) return { tools: [{ name: "delegate", args: call }] };
       return told(r) === "ask" ? { tools: [{ name: "ask_parent", args: { question: "Which?" } }] } : { text: `done: ${told(r)}` };
     });
     const parent = s.thread();
     const done = await s.run(parent, { task: "dig", role: "worker" });
     first = done.id;
+    call = { action: "message", id: first, message: "carry on" };
     const holder = await s.run(parent, { task: "ask", role: "worker" }, true);
     // A background message returns at once.
     const later = s.delegation.message(parent, done.id, { text: "rake" }, { background: true, budget: s.delegation.newBudget() });
@@ -888,8 +890,18 @@ describe("delegate", () => {
       await p.session.abort();
       await turn;
       expect(JSON.stringify(p.session.messages)).toContain("the message never reached run");
+
+      // Stop while the agent only waits for a new run in the same line leaves that run in it.
+      const other = s.delegation.start(parent, { task: "weed", role: "worker" }, { background: true, budget: s.delegation.newBudget() });
+      call = { action: "wait", id: other.id };
+      const waits = p.session.prompt("wait for it");
+      await until(() => other.awaited);
+      await p.session.abort();
+      await waits;
+      expect(JSON.stringify(p.session.messages)).toContain(`Stopped waiting; run ${other.id} carries on`);
       holder.answer("That one.");
-      await holder.ended;
+      await Promise.all([holder.ended, other.ended]);
+      expect(other.result).toBe("done: weed");
       expect(s.cloud.requests.filter((r) => ["carry on", "rake"].includes(told(r)))).toEqual([]);
     } finally {
       p.dispose();

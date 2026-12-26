@@ -191,11 +191,13 @@ export function createDelegateExtension(thread: ThreadContext, delegation: Deleg
           return report(run);
         }
         let run: Run;
+        let continued = false;
         if (action === "message") {
           if (!p.message) throw new Error("message needs a message");
           const sent = delegation.message(thread, p.id, { text: p.message }, { thread: p.thread, budget: requestBudget });
           await sent.opened;
           run = sent.run;
+          continued = sent.how === "continued";
           const who = `${sent.role} (t:${sent.threadId})`;
           if (sent.how === "joined") return text(`Sent to ${who} in run ${run.id}; it joins the work in progress.`, { runId: run.id, threads: [sent.threadId] });
           if (run.background) {
@@ -221,7 +223,7 @@ export function createDelegateExtension(thread: ThreadContext, delegation: Deleg
         } catch (err) {
           if (!(err instanceof Stopped)) throw err;
           // A message still waiting for the folders goes with the turn that sent it.
-          if (!run.subagents.length) {
+          if (continued && !run.subagents.length) {
             run.delivered = true;
             run.stop();
             return text(`Stopped; the message never reached run ${run.id}, which waited for another subagent to leave the folders.`);
