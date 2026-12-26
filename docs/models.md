@@ -2599,8 +2599,11 @@ Sign-in (`POST …/plans/sign-in` with `plan: "claude"`) runs
 `user.db`, `claude.plain:<endpoint>`) gives Claude Code its own system
 prompt and none of that of Lyrica.
 
-- The provider drops the Lyrica system prompt, the top extension sends no
-  top, and `lyrica-turn` contains only the time.
+- The provider drops the Lyrica system prompt, and `lyrica-turn` contains
+  only the time.
+- The prompt is still set for the turn. Thus, when Claude is away and the
+  turn falls back to another model, that model has the persona, memory and
+  tool guidance, without recall and topics.
 - Thus there is no persona, no pinned messages, no recall and no recent
   work.
 - The tools still operate through their MCP descriptions, and the agent can

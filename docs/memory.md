@@ -286,7 +286,9 @@ widens it.
 
 - **The page index** has one line for each page: its ID, its title and its
   summary. The index outside projects also has one line for each project,
-  with the title and the summary of its main page and no ID.
+  with the title and the summary of its main page and no ID. The lines are
+  in the order of their IDs, not of their last change. Thus a saved line
+  does not send the index again to open conversations.
 - **A private thread** also gets the page about the user and the page index
   of general memory, with the prefix `general/`. The private page about
   the user comes first.
