@@ -1706,8 +1706,8 @@ local/cloud chip and preset, then each model host's state as a dot and word.
 - Sends go to `lyricad` one at a time, after any thread setting just
   changed, so two sent in quick succession arrive in the order sent.
 - A message sent during a turn waits as a follow-up and shows as waiting.
-  Stop aborts the turn; `lyricad` drops the waiting follow-ups, so their text
-  goes back into the composer, above anything typed there, as a failed send's does. While a turn runs, a waiting message has **Steer now** in its header.
+  Stop aborts the turn; `lyricad` drops the follow-ups still waiting and answers
+  them, so their text goes back into the composer it was pressed in, above anything typed there, as a failed send's does; a Stop that fails leaves them waiting. While a turn runs, a waiting message has **Steer now** in its header.
   That sends it into the turn after the current
   step; the `queue` event marked `steered` takes it out of the waiting list
   without showing it as sent, until `received` shows where it landed. A

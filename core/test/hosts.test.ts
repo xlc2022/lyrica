@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { Forbidden, hostOrigin, PairingFailed, normaliseCode, pairingProofs } from "../src/index.ts";
 import { hostFetch, makeIdentity } from "../src/models/host.ts";
 import { createServer } from "node:https";
@@ -294,6 +294,14 @@ describe("host updates", () => {
     expect(s.host.updates).toEqual([sha]);
     await s.host.stop();
     expect(await s.models.pageStatus(s.ada.id, ep.id)).toMatchObject({ state: "down", status: { update: { state: "requested" } } });
+    // Silent far longer than a restart takes, it is off: the page says so, whatever its last word was.
+    const later = Date.now() + 16 * 60_000;
+    vi.spyOn(Date, "now").mockReturnValue(later);
+    try {
+      const gone = await s.models.pageStatus(s.ada.id, ep.id);
+      expect(gone).toMatchObject({ state: "down", error: expect.any(String) });
+      expect(gone).not.toHaveProperty("status");
+    } finally { vi.restoreAllMocks(); }
   });
 
   it("asks an updating host on every look, so the page follows it and sees it back", async () => {

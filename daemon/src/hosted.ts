@@ -1397,13 +1397,13 @@ export class HostedThread {
   /**
    * Stop: aborts the running turn and denies waiting permission requests.
    * Marked messages no turn took are kept in the stored thread. The person's
-   * own Stop (`byPerson`) drops their queued messages, which the view they
-   * pressed it in gives back, and withdraws an open question. Any other stop
+   * own Stop (`byPerson`) drops their queued messages and answers them, for
+   * the view they pressed it in to give back, and withdraws an open question. Any other stop
    * (a parent's `threads stop`, lock, pause) keeps those messages in the
    * stored thread too, while the key is there, and the question for the
    * person to answer.
    */
-  async stop(byPerson = false): Promise<void> {
+  async stop(byPerson = false): Promise<Queued[]> {
     if (byPerson) {
       const view = this.o.memory.openThreadView(this.userId, this.pool);
       try { if (view.own.closeQuestion(this.threadId, "withdrawn")) this.o.threads?.questionsChanged?.(this.userId, this.pool, this.threadId); } finally { view.close(); }
@@ -1422,21 +1422,23 @@ export class HostedThread {
       this.clearGrant(this.threadId);
       this.host.endLent(this.userId, this.pool, (_, parent) => parent === this.threadId);
     }
-    if (this.queued.length) {
-      const waiting = this.queued.splice(0);
+    const waiting = this.queued.splice(0);
+    if (waiting.length) {
       if (!byPerson) for (const { text } of waiting) this.steering.add({ text, handed: false, prompt: false, person: true });
       // Kept ones show as each is stored (`received`), so not as sent here.
-      this.emit({ type: "queue", queued: [], ...(byPerson ? {} : { steered: true as const }) });
+      this.emit({ type: "queue", queued: [], ...(byPerson ? { deleted: true as const } : { steered: true as const }) });
     }
     this.dropRecentWork();
     this.compactAsked = undefined;
-    if (!this.busy) return this.keep();
+    const dropped = byPerson ? waiting : [];
+    if (!this.busy) { this.keep(); return dropped; }
     // A session still opening has nothing to abort yet: the turn ends once it is open.
     this.aborted = true;
     const { freed } = this;
     await this.opened?.session.abort();
     // Lock, forgetting or shutdown disposes the session next: what no turn took is stored by then.
     if (retry || this.closing) await freed;
+    return dropped;
   }
 
   private imageRetryAbort?: AbortController;
