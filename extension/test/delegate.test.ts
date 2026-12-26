@@ -1341,3 +1341,91 @@ describe("talking with subagents", () => {
   });
 });
 
+// What a subagent was told, and what its run brings, outlives a stop, a wait for a slot and a Lock (docs/delegation.md).
+describe("a subagent that is stopped or waits", () => {
+  it("keeps a message it hadn't read when it was stopped, and reads it when continued", async () => {
+    const s = await setup();
+    const g = gate();
+    s.cloud.respond(async (r) => { if (told(r) === "go on") return { text: "went on" }; await g.opened; return { text: "late" }; });
+    const parent = s.thread();
+    const send = (id: string, text: string, from?: ThreadContext["user"]) => s.delegation.message(parent, id, { text, ...(from ? { from } : {}) }, { budget: s.delegation.newBudget() });
+    const run = s.delegation.start(parent, { task: "look", role: "scout" }, { background: true, budget: s.delegation.newBudget() });
+    await until(() => s.cloud.requests.length === 1);
+    expect(send(run.id, "Mind the shed.").how).toBe("joined");
+    expect(send(run.id, "And the gate.", s.ada).how).toBe("joined");
+    run.stop();
+    await run.ended;
+    await send(run.id, "go on").run.ended;
+    g.open();
+    const messages = JSON.stringify(s.cloud.requests.at(-1)!.messages);
+    expect(messages.split("Mind the shed.")).toHaveLength(2);
+    expect(messages).toContain("Ada writes to you directly");
+    expect(messages.indexOf("Mind the shed.")).toBeLessThan(messages.indexOf("And the gate."));
+  });
+
+  it("still brings the others' results when the one that asked is stopped", async () => {
+    const s = await setup();
+    const g = gate();
+    s.cloud.respond(async (r) => {
+      if (!isSub(r)) return r.messages.at(-1)!.role === "tool" ? { text: "I'll ask." } : { tools: [{ name: "delegate", args: { tasks: [{ task: "ask", role: "scout" }, { task: "work", role: "scout" }] } }] };
+      if (told(r).includes("ask")) return { tools: [{ name: "ask_parent", args: { question: "Which?" } }] };
+      await g.opened;
+      return { text: "The shed is red." };
+    });
+    const parent = s.thread();
+    const opened = await s.open(parent);
+    await opened.session.prompt("go");
+    const asking = s.delegation.status(parent).find((r) => r.status === "question")!;
+    const run = s.delegation.get(parent, asking.run);
+    expect(s.delegation.stopThread(s.ada.id, "general", asking.thread)).toBe(true);
+    g.open();
+    await run.ended;
+    await until(() => JSON.stringify(parent.view.own.loadEntries(parent.threadId)).includes("The shed is red."));
+    opened.dispose();
+  });
+
+  it("takes a second message while its answered question waits for a slot", async () => {
+    const s = await setup({ limits: { concurrency: 1 } });
+    const g = gate();
+    s.cloud.respond(async (r) => {
+      if (told(r) === "ask") return { tools: [{ name: "ask_parent", args: { question: "Which?" } }] };
+      if (told(r) === "busy") await g.opened;
+      return { text: `got ${told(r)}` };
+    });
+    const parent = s.thread();
+    const run = await s.run(parent, { task: "ask", role: "scout" }, true);
+    const other = s.delegation.start(parent, { task: "busy", role: "scout" }, { background: true, budget: s.delegation.newBudget() });
+    await until(() => s.cloud.requests.length === 2);
+    const send = (text: string) => s.delegation.message(parent, run.id, { text }, { budget: s.delegation.newBudget() }).how;
+    expect([send("Blue."), send("And matt.")]).toEqual(["answered", "joined"]);
+    g.open();
+    await Promise.all([run.ended, other.ended]);
+    expect(run.result).toBe("got And matt.");
+  });
+
+  it("frees the folders when a write outlives a Lock, and is marked interrupted at the next login", async () => {
+    const scratch = tempDir();
+    const g = gate();
+    let writing = false;
+    const missing = async () => { throw Object.assign(new Error("no such file"), { code: "ENOENT" }); };
+    const target: ExecutionTarget = { name: "sandbox", cwd: async () => scratch, home: async () => scratch, folders: () => [],
+      ops: () => ({ bash: createLocalBashOperations(), read: { readFile: missing, access: missing }, edit: { readFile: missing, access: missing },
+        write: { writeFile: async () => { writing = true; await g.opened; }, mkdir: async () => {} } }) as unknown as ToolOps };
+    let ws!: Workspace;
+    const s = await setup({ workspace: (m) => (ws = new (class extends Workspace { override targetFor(_t: WorkspaceThread) { return target; } })(m.keyring, m.users, { excludePorts: [] })) });
+    s.cloud.respond((r) => (told(r).includes("write it") && r.messages.at(-1)!.role !== "tool" ? { tools: [{ name: "write", args: { path: "x.txt", content: "x" } }] } : { text: "done" }));
+    const parent = s.thread();
+    ws.settings(s.ada.id).setThread(parent.threadId, "general", { mode: "auto" });
+    s.delegation.start(parent, { task: "write it", role: "worker" }, { background: true, budget: s.delegation.newBudget() });
+    await until(() => writing);
+    const stopped = s.delegation.stopAll(s.ada.id);
+    s.keyring.lockUser(s.ada.id);
+    g.open();
+    await stopped;
+    await s.keyring.unlockUser(s.ada.id, "pw");
+    const again: ThreadContext = { ...parent, view: s.memory.openThreadView(s.ada.id, "general") };
+    const next = await s.run(again, { task: "another", role: "worker" });
+    expect(next.status).toBe("finished");
+    expect(s.delegation.status(again).map((r) => r.status).sort()).toEqual(["finished", "interrupted"]);
+  });
+});

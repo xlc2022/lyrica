@@ -134,6 +134,8 @@ export function createDelegateExtension(thread: ThreadContext, delegation: Deleg
 
     const report = (run: Run) => {
       if (run.done) run.delivered = true;
+      // Its question ends this call: what comes next has no call waiting for it, unless the agent answers or waits.
+      else run.notify = true;
       return text(outcome(run), { runId: run.id, status: run.status, threads: run.subagents.map((s) => s.ctx.threadId) });
     };
 

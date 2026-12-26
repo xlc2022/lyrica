@@ -9,7 +9,7 @@ import {
   type RunRef,
 } from "@lyrica/core";
 import type { ThreadContext } from "../index.ts";
-import { syncEntries, toStoredEntry } from "../record.ts";
+import { appendUserMessage, syncEntries, toStoredEntry } from "../record.ts";
 import { localOnlyWords } from "../memory.ts";
 import { PaceTracker } from "../context.ts";
 import { openThreadSession } from "../session.ts";
@@ -182,6 +182,8 @@ export interface SubagentBody {
   /** Joins the turn in progress; false when there is none, so the message waits for the next turn. */
   steer(said: Said): Promise<unknown> | false;
   abort(): void;
+  /** What it was given that no turn took, in order; everything else is stored by then. */
+  untaken(): Said[];
   /** The last turn's reply, or why it failed. */
   reply(): { text: string; error?: string };
   dispose(): void;
@@ -236,7 +238,9 @@ export class Subagent {
    */
   async turn(said: Said): Promise<string> {
     this.guard();
-    const release = await this.d.slot(this.run).acquire(this.signal);
+    let release: () => void;
+    try { release = await this.d.slot(this.run).acquire(this.signal); }
+    catch (err) { this.queued.unshift(said); throw err; }
     this.set("running");
     this.question = undefined;
     this.notes = 0;
@@ -281,10 +285,11 @@ export class Subagent {
     }
   }
 
-  /** A message while it works: joins the turn in progress, or waits for its next turn. */
+  /** A message while it works: joins the turn in progress, or waits for its next turn, also while its answered question waits for a slot. */
   tell(said: Said): void {
     this.guard();
-    if (this.status !== "running") throw new Error("that subagent isn't working right now");
+    const answered = this.status === "question" && !this.run.questions.some((q) => q.sub === this);
+    if (this.status !== "running" && !answered) throw new Error("that subagent isn't working right now");
     const sent = this.body.steer(said);
     if (!sent) this.queued.push(said);
     else sent.catch(() => this.queued.push(said));
@@ -302,15 +307,29 @@ export class Subagent {
     throw new Stopped(why);
   }
 
-  /** Ends the subagent: records its status and usage, and closes its session and view. */
+  /** Ends the subagent: records its status and usage, keeps what it was told and didn't read, and closes its session and view. */
   close(status: "finished" | "failed" | "stopped"): void {
     if (!LIVE_STATUSES.includes(this.status)) return;
-    this.set(status === "stopped" || this.stopped ? "stopped" : status);
+    // Its user may have locked while a tool call ignored the stop: nothing can be written then, and the folders are freed all the same.
+    const failed = (what: string, err: unknown) => console.error(`subagent ${this.run.id}/${this.ctx.threadId}: ${what} failed: ${(err as Error).name}`);
+    try { this.set(status === "stopped" || this.stopped ? "stopped" : status); } catch (err) { failed("recording its end", err); }
+    try { this.keep(); } catch (err) { failed("keeping its unread messages", err); }
     this.releaseFolders();
     this.body.dispose();
     this.ctx.view.close();
     if (this.status === "stopped") this.emit({ type: "stopped", reason: this.stopped?.reason ?? "stopped" });
     else this.emit({ type: "finished", status: this.status as "finished" | "failed" });
+  }
+
+  /** Messages no turn took go into its stored thread, for when it is continued. Not when its parent changed under it: nothing more is kept there. */
+  private keep(): void {
+    const left = [...this.body.untaken(), ...this.queued.splice(0)];
+    const { own } = this.ctx.view;
+    if (!left.length || this.stopped?.reason === "parent_changed" || !own.getThread(this.ctx.threadId)) return;
+    for (const said of left) {
+      if (said.from) appendCustom(own, this.ctx.threadId, userMessage(said));
+      else appendUserMessage(own, this.ctx.threadId, said.text);
+    }
   }
 
   /** Adds one answer's tokens, stored at once so the thread's count includes a subagent still working, or one cut off by a restart. */
@@ -332,7 +351,11 @@ function piBody(d: Delegation, sub: Subagent, session: AgentSession, dispose: ()
   const { ctx } = sub;
   // Its turns are measured as the agent's own are, so its endpoint's speed counts them too (the sidebar's status panel).
   const pace = new PaceTracker();
+  // Pi takes them in order, each shown by its message's start.
+  const given: Said[] = [];
+  const drop = (said: Said) => { const i = given.indexOf(said); if (i >= 0) given.splice(i, 1); };
   session.subscribe((e) => {
+    if (e.type === "message_start" && (e.message.role === "user" || (e.message.role === "custom" && e.message.customType === USER_MESSAGE))) given.shift();
     sub.active = Date.now();
     if (e.type === "turn_start" || e.type === "compaction_start") sub.reading = !sub.cloud;
     else if (e.type === "message_update" || e.type === "compaction_end" || (e.type === "message_end" && e.message.role === "assistant")) sub.reading = false;
@@ -371,13 +394,20 @@ function piBody(d: Delegation, sub: Subagent, session: AgentSession, dispose: ()
   };
   return {
     async send(said) {
+      given.push(said);
       if (!said.from) return session.prompt(said.text);
       await session.sendCustomMessage(userMessage(said), { triggerTurn: true });
       await session.waitForIdle();
     },
     steer(said) {
       if (!session.isStreaming) return false;
-      return said.from ? session.sendCustomMessage(userMessage(said), { deliverAs: "steer" }) : session.steer(said.text);
+      given.push(said);
+      return (said.from ? session.sendCustomMessage(userMessage(said), { deliverAs: "steer" }) : session.steer(said.text))
+        .catch((err: unknown) => { drop(said); throw err; });
+    },
+    untaken() {
+      syncEntries(session.sessionManager, ctx.view.own, ctx.threadId);
+      return given.splice(0);
     },
     abort() { void session.abort(); },
     reply() {
@@ -400,6 +430,8 @@ export class Run {
   status: RunStatus = "running";
   result = "";
   readonly subagents: Subagent[] = [];
+  /** The thread of an ended subagent it continues, until that is open: it may wait for the folders first. */
+  continuing?: string;
   readonly abort = new AbortController();
   /** Set when a tool call hands the agent the outcome, so it isn't delivered again. */
   delivered = false;
@@ -675,6 +707,7 @@ export class Delegation {
   private async resume(run: Run, row: SubagentRecord, said: Said, opened: { resolve: () => void; reject: (err: Error) => void }): Promise<string> {
     let sub: Subagent;
     let waited = false;
+    run.continuing = row.thread;
     try {
       const role = this.role(run.parent.user.id, row.role, "worker");
       // A model it already ran on was allowed then. A claude run of an earlier release goes on with a strong model.
@@ -687,6 +720,8 @@ export class Delegation {
       if (!waited) run.delivered = true;
       opened.reject(err as Error);
       throw err;
+    } finally {
+      run.continuing = undefined;
     }
     try {
       const reply = await this.ask(sub, said);
@@ -762,10 +797,13 @@ export class Delegation {
     return [...this.live.values()].filter((r) => r.status !== "question" || r.subagents.some((s) => s.status === "running")).map((r) => ({ userId: r.parent.user.id, pool: r.parent.pool, threadId: r.parent.threadId }));
   }
 
-  /** Whether a subagent works in the thread now, or waits there for its parent's answer. */
+  /**
+   * Whether a subagent works in the thread now, waits there for its parent's answer or for the folders to go on, or has
+   * ended there while others of its run work: its parent can't continue it before they end.
+   */
   atWork(userId: string, pool: Pool, threadId: string): boolean {
     return [...this.live.values()].some((r) => r.parent.user.id === userId && r.parent.pool === pool
-      && r.subagents.some((s) => s.ctx.threadId === threadId && LIVE_STATUSES.includes(s.status)));
+      && (r.continuing === threadId || (r.subagents.some((s) => s.ctx.threadId === threadId) && r.subagents.some((s) => LIVE_STATUSES.includes(s.status)))));
   }
 
   /** Stops every live run, or one user's, and waits until they have ended. For Lock and shutdown. */
@@ -773,6 +811,8 @@ export class Delegation {
     const runs = [...this.live.values()].filter((r) => !userId || r.parent.user.id === userId);
     for (const r of runs) r.stop();
     await Promise.all(runs.map((r) => r.ended));
+    // One that ended after the key went left its record at work: the next login marks it.
+    if (userId) this.recovered.delete(userId); else this.recovered.clear();
   }
 
   /** Before a thread is forgotten: stops the runs it started and drops their records. */
@@ -814,7 +854,7 @@ export class Delegation {
     return undefined;
   }
 
-  /** Marks runs that a restart left behind as interrupted, and tells their parent threads. Once per user per process. */
+  /** Marks runs that a restart, or a Lock they outlived, left behind as interrupted, and tells their parent threads. Once per user per process and Lock. */
   recover(userId: string): void {
     if (this.recovered.has(userId)) return;
     this.recovered.add(userId);
@@ -825,7 +865,7 @@ export class Delegation {
       const { pool, parent } = list[0]!;
       for (const r of list) this.events.send({ type: "interrupted", userId, pool, parentThreadId: parent, runId, threadId: r.thread });
       const threads = list.map((r) => `t:${r.thread}`).join(", ");
-      this.deliverTo(userId, pool, parent, `Subagent run ${runId} was interrupted when Lyrica restarted, and didn't finish. Its threads are kept: ${threads}. `
+      this.deliverTo(userId, pool, parent, `Subagent run ${runId} was interrupted when Lyrica restarted or locked, and didn't finish. Its threads are kept: ${threads}. `
         + `To go on, send it a message: delegate({ action: "message", id: "${runId}", message: … }).`, { runId, status: "interrupted", threads: list.map((r) => r.thread) });
     }
   }
@@ -1404,9 +1444,12 @@ export function forkConversation(store: PoolStore, from: string, to: string): vo
  * have: the agent's next session on the thread loads it with the rest.
  */
 export function appendMessage(store: PoolStore, threadId: string, content: string, details: unknown): void {
+  appendCustom(store, threadId, { customType: DELEGATE_MESSAGE, content, display: true, details });
+}
+
+function appendCustom(store: PoolStore, threadId: string, message: { customType: string; content: string; display: boolean; details: unknown }): void {
   const entry = {
-    type: "custom_message", id: randomBytes(4).toString("hex"), parentId: store.lastPiId(threadId), timestamp: new Date().toISOString(),
-    customType: DELEGATE_MESSAGE, content, display: true, details,
+    type: "custom_message", id: randomBytes(4).toString("hex"), parentId: store.lastPiId(threadId), timestamp: new Date().toISOString(), ...message,
   } as unknown as SessionEntry;
   store.appendEntry(threadId, toStoredEntry(entry));
 }

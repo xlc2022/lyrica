@@ -393,6 +393,45 @@ describe("talking with subagents in lyricad", () => {
     stream.close();
   });
 
+  it("keeps the person's yes for a subagent its parent can't continue yet, since another of its run still works", async () => {
+    const { rt, d, ada, parent, sub, path } = await setup({ permissionMs: 300 });
+    await ada.patch(`${path}/settings`, { mode: "ask" });
+    parent.reply({ tools: [{ name: "delegate", args: { tasks: [{ task: "say hi", role: "worker" }, { task: "count slowly", role: "scout" }], background: true } }] }, { text: "Sent." });
+    let release!: () => void;
+    const counted = new Promise<void>((r) => { release = r; });
+    let asked = 0;
+    sub.respond(async (r) => {
+      if (JSON.stringify(r.messages).includes("count slowly")) { await counted; return { text: "Counted." }; }
+      // The call, then the end of its turn while the card waits; continued, the same call again.
+      return ++asked % 2 ? { tools: [{ name: "bash", args: { command: "echo hi" } }] } : { text: "Said what I could." };
+    });
+    const stream = ada.events(`${path}/events`);
+    await ada.post(`${path}/messages`, { text: "say hi and count" });
+    await stream.until((e) => e.type === "permission" && !!e.held);
+    const held = stream.events.map((e) => e.event).filter((e): e is ThreadEvent & PermissionRequest => e.type === "permission").at(-1)!;
+    const idle = () => vi.waitFor(() => expect(d.services!.host.busy(rt.ada.id, "general", held.subagent!.parentThreadId)).toBe(false));
+    await idle();
+    await stream.until((e) => delegation("finished")(e));
+    // Told of the yes, the parent can only wait: the other one still works.
+    parent.reply({ text: "I'll continue it once the count is done." });
+    let from = stream.events.length;
+    await ada.post(`${path}/permissions/${held.requestId}`, { allow: true });
+    await stream.until(is("turn_end"), from);
+    const settings = d.services!.workspace.settings(rt.ada.id);
+    expect(settings.held(held.subagent!.threadId)).toMatchObject({ grant: expect.any(String) });
+    release();
+    await stream.until(is("notice"), from);
+    await idle();
+    // The run has ended: continued, the same call runs with no new card.
+    parent.reply({ tools: [{ name: "delegate", args: { action: "message", id: held.subagent!.runId, thread: held.subagent!.threadId, message: "Go ahead." } }] }, { text: "It goes on." });
+    from = stream.events.length;
+    await ada.post(`${path}/messages`, { text: "is it done?" });
+    await stream.until(delegation("finished"), from);
+    expect(stream.events.slice(from).some((e) => e.event.type === "permission")).toBe(false);
+    await vi.waitFor(() => expect(settings.held(held.subagent!.threadId)).toBeUndefined());
+    stream.close();
+  });
+
   it("drops the person's yes for a background subagent that ends without using it, or that the parent never continued", async () => {
     const { rt, d, ada, parent, sub, path } = await setup({ permissionMs: 300 });
     await ada.patch(`${path}/settings`, { mode: "ask" });
