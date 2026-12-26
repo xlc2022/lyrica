@@ -9,6 +9,7 @@ import {
 } from "../src/index.ts";
 import { freshKeyring, profile } from "./helpers.ts";
 import { NOT_NIXOS } from "../src/workspace/sudoers.ts";
+import { quick } from "./quick.ts";
 
 // Machines with a fake SSH client: an in-memory machine whose host key and
 // files the tests control. The real client against a real sshd is in
@@ -421,14 +422,10 @@ describe("suspect commands", () => {
   });
   it("give up on text made to be read over and over, and ask", () => {
     const nest = (n: number): string => (n ? `x <<E${n}\n" $(${nest(n - 1)}\n)\nE${n}\n` : "ls");
-    const start = performance.now();
-    for (const c of [nest(24), "{a,b}".repeat(12_000), "ssh h ".repeat(10_000)]) expect(suspectCommand(c) ?? decide(c, DEFAULT_COMMAND_RULES), c.slice(0, 40)).toBeDefined();
-    expect(performance.now() - start).toBeLessThan(10_000);
+    quick(() => { for (const c of [nest(24), "{a,b}".repeat(12_000), "ssh h ".repeat(10_000)]) expect(suspectCommand(c) ?? decide(c, DEFAULT_COMMAND_RULES), c.slice(0, 40)).toBeDefined(); }, 10_000);
     // Each level of these holds the rest of the line, or looks back over it: a few readings of it, never one a level or a word.
     for (const c of ["ssh h ".repeat(11_000), "env -S ".repeat(9_400), "! ".repeat(16_000) + "case ".repeat(6_500)]) {
-      const from = performance.now();
-      suspectCommand(c);
-      expect(performance.now() - from, c.slice(0, 40)).toBeLessThan(1000);
+      quick(() => suspectCommand(c), 1000, c.slice(0, 40));
     }
   });
   it("name the folders where git is about to throw work away", () => {

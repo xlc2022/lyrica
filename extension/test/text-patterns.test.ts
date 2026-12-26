@@ -3,16 +3,10 @@ import { sameText } from "../src/memory.ts";
 import { givenText, ownText, textToolCalls } from "../src/repair.ts";
 import { hasTextCall } from "../src/turn-tools.ts";
 import { removalLines, commits } from "../src/workspace.ts";
+import { fill, quick } from "../../core/test/quick.ts";
 
 // Model replies and command output reach these on lyricad's thread; each
 // crafted 64 KB input here took a second or more before it was made linear.
-
-const fill = (unit: string, end = "") => unit.repeat(Math.ceil(65536 / unit.length)) + end;
-const quick = (run: () => unknown) => {
-  const started = performance.now();
-  run();
-  expect(performance.now() - started).toBeLessThan(300);
-};
 
 describe("text patterns over crafted input", () => {
   it("compares notes quickly", () => quick(() => sameText(fill("["), fill("{user"))));
