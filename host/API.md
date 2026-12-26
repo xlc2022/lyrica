@@ -2066,10 +2066,13 @@ With the model's `styles` setting on (`PUT /host/v1/models/settings`
 off by default, as in Koharu's app, and Headless Koharu's only setting
 besides its placement), the read also has the font model read each
 line's lettering style, which the letter sets its translation in; off,
-every line is lettered in CCWildWords.
+every line is lettered in its script's dialogue face (CCWildWords for
+English).
 
-Lines are numbered from 1 in reading order; `box` is x, y, width and
-height in pixels; `kind` is `text` or `sfx`. The server keeps the scan
+A photo stored on its side, with an Exif tag that says how to turn it, is
+turned upright first: `width`, `height`, the boxes, the crops and the
+lettered picture are all of the upright one. Lines are numbered from 1 in
+reading order; `box` is x, y, width and height in pixels; `kind` is `text` or `sfx`. The server keeps the scan
 (the picture and what it found) in memory for 15 minutes, at most 8 at
 once, the oldest let go first.
 
@@ -2080,7 +2083,10 @@ Big-LaMa for a picture) and lettered level, the others untouched, so
 lettering one line again changes nothing else. A scan keeps what each
 call lettered: a later call on it letters its own lines over the
 earlier ones, so one line is fixed without sending the rest again; read
-again to start from the bare picture. `size` (4 to 400 pixels)
+again to start from the bare picture. `language` is the BCP 47 tag of the
+translations (`en` when left out) and picks the typefaces: the font
+catalog has them for Latin, Cyrillic, Greek, Chinese (`zh`, `zh-Hant`)
+and Japanese, and none for Korean. `size` (4 to 400 pixels)
 and `fit` (`shrink` keeps the text inside its balloon or box, `none` lets
 it run past) set a line over Koharu's placement, which sets a text its
 room holds at under 90% of the page's size to `none`; a `size` given to a
@@ -2093,7 +2099,8 @@ side, stopping at a panel's edge, an icon or anything else not its
 ground, and still clear of other lines), wrapping there; then it shrinks to
 fit unless `fit` is `none` (past half its size too, down to 4 pixels,
 so it overflows only where even that won't fit), so no other line changes it, in Helvetica
-Neue (medium, bold where its source is heavy) in its source's ink with
+Neue (medium, bold where its source is heavy; Chinese and Japanese in the
+catalog's own gothic) in its source's ink with
 no outline. The
 `Koharu-Lettered` header says how each named line came out, in order,
 numbers and fixed words only:

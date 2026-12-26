@@ -543,7 +543,7 @@ class Models {                                              // new Models(keyrin
   hasVideoModel(ctx): boolean   // the Videos list holds a model that can make a clip of any kind (from a prompt, a first frame, a driving clip or a clip to edit), its host away or not: the image tool offers its clip actions by it (imageReach); no call
   loraModels(ctx, "image.fast" | "image.create" | "image.edit" | "video", asks: LoraAsk[]): { ids; names }   // local models taking every LoRA asked, list order first, for `first`; names: every LoRA they take (loraName); no call
   readImage(ctx, request: { image: ImageInput; as: "comic" | "picture" }, { signal?, beforeSend?, first? }?): Promise<{ scan: string; lines: ReadLine[]; resolution }>
-  letterImage(ctx, request: { offeringId; scan; lines: LetterLine[] }, { signal?, beforeSend? }?): Promise<{ image: GeneratedImage; lettered: Lettered[]; resolution }>
+  letterImage(ctx, request: { offeringId; scan; language (a BCP 47 tag); lines: LetterLine[] }, { signal?, beforeSend? }?): Promise<{ image: GeneratedImage; lettered: Lettered[]; resolution }>
   // The `image.translate` task's list (Image translation); only a translation pipeline on a model host (Offering.translates, a host's
   // Headless Koharu) answers ("it isn't a translation pipeline"). readImage posts /host/v1/koharu/read; ReadLine is { line (from 1, reading
   // order), box: [x, y, width, height], vertical, kind: "text" | "sfx", text, language?, crop? }: a comic's text as the host's OCR read

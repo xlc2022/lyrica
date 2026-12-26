@@ -93,6 +93,7 @@ function imageFields(reach: Pick<ImageReach, "video" | "translate">, o: { video?
       size: Type.Optional(Type.Number({ minimum: LINE_SIZES.min, maximum: LINE_SIZES.max, description: "Only to fix a line: its size in pixels, in place of the host's." })),
       fit: Type.Optional(StringEnum(["shrink", "none"] as const, { description: "Only to fix a line: shrink keeps it inside its balloon or box; none lets it run past." })),
     }), { maxItems: MAX_READ_LINES, description: "For translate: each line to change, by its number from read, with your translation (to). Leave out lines already in the target language and numbers, URLs and brand names that stay as they are." })),
+    language: Type.Optional(Type.String({ description: "For translate: the language your translations are in, as a tag (en, zh, zh-Hant, ja); it picks the lettering's typeface." })),
     mask: path("For edit: a mask image's path, white where it may change."),
     replace: Type.Optional(Type.Boolean({ description: "For a masked edit: true when what's under the mask becomes something new; omit when it changes what's there." })),
     references: Type.Optional(Type.Array(Type.String(), { maxItems: 16, description: "For create and edit: reference images' paths." })),
@@ -113,7 +114,7 @@ function imageFields(reach: Pick<ImageReach, "video" | "translate">, o: { video?
     maxSize: Type.Optional(Type.Integer({ minimum: 256, maximum: 8192, description: `${f(["upscale", "upscale_video"])}: the longest side's limit.` })),
   };
   // Left out: the fields only an action not offered takes, and loras when no model here takes one.
-  const out = new Set<string>([...reach.video ? [] : ["video", "duration"], ...reach.translate ? [] : ["as", "lines"], ...o.loras && !o.loras.length ? ["loras"] : []]);
+  const out = new Set<string>([...reach.video ? [] : ["video", "duration"], ...reach.translate ? [] : ["as", "lines", "language"], ...o.loras && !o.loras.length ? ["loras"] : []]);
   return Object.fromEntries(Object.entries(all).filter(([k]) => !out.has(k))) as typeof all;
 }
 
@@ -172,7 +173,7 @@ export function videoDuration(model?: { name: string; longestSeconds?: number; e
   return Type.Optional(Type.Number({ minimum: 1, maximum: longest, description: `For video and animate: seconds, the whole length they asked for; omit for the model's default.${most} For extend: the seconds to add. For motion and edit_video, leave it out: the host uses the clip's own length, up to the model's longest.` }));
 }
 
-const NEEDS = { create: ["prompt"], edit: ["image", "instruction"], read: ["image", "as"], translate: ["image", "lines"], upscale: ["image"], reject: ["images"], pick: ["image"], clear_rejected: [], video: ["prompt"], animate: ["image", "prompt"], motion: ["image", "video", "prompt"], edit_video: ["video", "instruction"], extend: ["video", "prompt"], upscale_video: ["video"] } as const;
+const NEEDS = { create: ["prompt"], edit: ["image", "instruction"], read: ["image", "as"], translate: ["image", "language", "lines"], upscale: ["image"], reject: ["images"], pick: ["image"], clear_rejected: [], video: ["prompt"], animate: ["image", "prompt"], motion: ["image", "video", "prompt"], edit_video: ["video", "instruction"], extend: ["video", "prompt"], upscale_video: ["video"] } as const;
 
 /** The files each action reads; any other file it is given is refused, not ignored, so a model doesn't take one clip for another. */
 const FILES = { create: ["references"], edit: ["image", "mask", "references"], read: ["image"], translate: ["image"], upscale: ["image"], reject: ["images"], pick: ["image"], clear_rejected: [], video: [], animate: ["image"], motion: ["image", "video"], edit_video: ["video"], extend: ["video"], upscale_video: ["video"] } as const;
@@ -391,7 +392,7 @@ const refuseExtras = (p: ImageArgs, also: readonly (keyof ImageArgs)[] = []) => 
  * comic's read by its OCR, a picture's as crops that the thread's vision model reads here, one line at a time.
  */
 async function executeRead(o: ImageTools, p: ImageArgs, signal?: AbortSignal) {
-  refuseExtras(p, ["lines"]);
+  refuseExtras(p, ["lines", "language"]);
   const as = p.as!;
   const call = o.call();
   const named = p.model?.trim() ? o.models.namedImageModels(call, "translate", p.model) : undefined;
@@ -449,7 +450,7 @@ async function executeTranslate(o: ImageTools, p: ImageArgs, signal?: AbortSigna
   let attempted: Resolution | undefined;
   let out: Awaited<ReturnType<Models["letterImage"]>>;
   try {
-    out = await o.models.letterImage(call, { offeringId: held.offeringId, scan: held.scan, lines }, { signal, beforeSend: async (r) => { attempted = r; checkSend(o, r); } });
+    out = await o.models.letterImage(call, { offeringId: held.offeringId, scan: held.scan, language: p.language!.trim(), lines }, { signal, beforeSend: async (r) => { attempted = r; checkSend(o, r); } });
   } catch (err) {
     // The host no longer holds the scan (it restarted, or let it go): only a new read gives lines to number.
     if (err instanceof HostRefused && err.code === "not_found") {

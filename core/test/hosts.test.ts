@@ -218,7 +218,7 @@ describe("lettering on a paired host", () => {
     s.host.answerJobs(Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aS1sAAAAASUVORK5CYII=", "base64"));
     const ep = await s.models.pairHost(s.ada, { name: "Mystria", addresses: [s.host.address], code: s.host.newCode() });
     const lines = Array.from({ length: 500 }, (_, i) => ({ line: i + 1, to: "Hello" }));
-    const out = await letterAt({ baseUrl: `https://${s.host.address}`, fetch: s.models.fetchFor(s.models.endpoint(s.ada.id, ep.id)!)! }, "0".repeat(36), lines);
+    const out = await letterAt({ baseUrl: `https://${s.host.address}`, fetch: s.models.fetchFor(s.models.endpoint(s.ada.id, ep.id)!)! }, "0".repeat(36), "en", lines);
     expect(out.lettered).toHaveLength(500);
   });
 });

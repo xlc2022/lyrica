@@ -233,13 +233,14 @@ impl Tools {
                 "Letters your translations into the picture last read with read_text, by line number, and saves the result.",
                 json!({
                 "image": { "type": "string" },
+                "language": { "type": "string", "description": "The language your translations are in, as a tag (en, zh, zh-Hant, ja); it picks the typeface. Latin, Cyrillic, Greek, Chinese and Japanese can be lettered; in any other script (Korean), give the translation as text instead." },
                 "lines": { "type": "array", "items": { "type": "object", "properties": {
                     "line": { "type": "integer" }, "to": { "type": "string" },
                     "size": { "type": "integer", "description": "Only to fix a line: its size in pixels." },
                     "fit": { "type": "string", "enum": ["shrink", "none"], "description": "Only to fix a line: shrink keeps it inside its balloon." } },
                     "required": ["line", "to"] },
                     "description": "Each line to change, with your translation. Leave out lines already in the target language, numbers and names that stay as they are." } }),
-                &["image", "lines"],
+                &["image", "language", "lines"],
             ));
         }
         Value::Array(list)
@@ -609,6 +610,7 @@ impl Tools {
             bail!("Read {path} first (read_text), then translate its numbered lines.");
         };
         let koharu = self.hosts.get(&fp).ok_or_else(|| anyhow!("The host that read {path} isn't paired."))?;
+        let language = s(args, "language")?;
         let lines: Vec<Value> = args["lines"]
             .as_array()
             .ok_or_else(|| anyhow!("lines is a list of {{line, to}}."))?
@@ -627,7 +629,7 @@ impl Tools {
         if !beyond.is_empty() {
             bail!("{path} has lines 1 to {count}; there is no line {}.", beyond.join(" or "));
         }
-        let (png, report) = match koharu.koharu_letter(json!({ "scan": scan, "lines": lines }), &token()).await {
+        let (png, report) = match koharu.koharu_letter(json!({ "scan": scan, "language": language, "lines": lines }), &token()).await {
             Err(e) if e.downcast_ref::<crate::host::HostError>().is_some_and(|h| h.code == "not_found") => {
                 bail!("The host no longer holds the reading of {path}. Read it again, then translate the new line numbers.")
             }
