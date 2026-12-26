@@ -62,9 +62,10 @@ export interface ThreadsHost {
    * Creates a child of `parent`, with its settings or narrower ones, and
    * starts it on the task in the background. In a project, past the at-once
    * limit it is queued and starts when a slot frees. `shared` is the one
-   * part of /shared the child writes (`/shared/<its id>`), when it has /shared.
+   * part of /shared the child writes (`/shared/<its id>`), when it has /shared; `modelOff` says that the project's
+   * New threads model is switched off, so the child runs on the chat's.
    */
-  start(parent: ThreadContext, req: StartRequest): Promise<{ id: string; link: string; queued?: boolean; shared?: string }>;
+  start(parent: ThreadContext, req: StartRequest): Promise<{ id: string; link: string; queued?: boolean; shared?: string; modelOff?: string }>;
   /**
    * A message to one of this thread's children, from a child to its parent
    * (`to: "parent"`, with `needsYou` when the person must decide), or in a
@@ -534,7 +535,7 @@ export function createThreadsExtension(thread: ThreadContext, host: ThreadsHost 
             + "Give the rest to a thread you started (message it once it reports), or tell the person what is left to start.");
         }
         started++;
-        let made: { id: string; link: string; queued?: boolean; shared?: string };
+        let made: Awaited<ReturnType<ThreadsHost["start"]>>;
         try {
           made = await host.start(thread, { title: p.title.trim(), task: p.task, ...(p.request?.trim() ? { request: p.request.trim() } : {}), folders: p.folders, readOnly: p.readOnly, internet: p.internet, base: p.base, ...(p.preset?.trim() ? { preset: p.preset.trim() } : {}), ...(p.model?.trim() ? { model: p.model.trim() } : {}) });
         } catch (err) {
@@ -544,9 +545,10 @@ export function createThreadsExtension(thread: ThreadContext, host: ThreadsHost 
         const left = `${most - started} more may start in this request.`;
         // A project chat once briefed a thread to save its report in the chat's own part of /shared, which the thread can't write.
         const writes = made.shared ? ` In ${SHARED} it writes only in ${made.shared}/, and you read it there: point a file you ask of it there.` : "";
+        const off = made.modelOff ? ` ${made.modelOff} Tell the person.` : "";
         return text(made.queued
-          ? `Queued [t:${made.id}]: it starts when another thread finishes.${writes} ${left}`
-          : `Started child thread [t:${made.id}], working in the background.${writes} ${left}`, { threads: [made.id] });
+          ? `Queued [t:${made.id}]: it starts when another thread finishes.${writes}${off} ${left}`
+          : `Started child thread [t:${made.id}], working in the background.${writes}${off} ${left}`, { threads: [made.id] });
       },
     });
 

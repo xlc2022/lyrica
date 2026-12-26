@@ -676,6 +676,8 @@ export type ModelUse =
   | { where: "preset"; presetId: string; name: string; task: Task }
   | { where: "column"; column: Column; task: Task }
   | { where: "thread"; pool: Pool; threadId: string; task: Task }
+  /** The model a project gives its new threads. */
+  | { where: "project"; pool: Pool; threadId: string }
   | { where: "workflow"; name: string };
 
 /** A stale endpoint or a gone model (exactly one is set: it is what Remove deletes), with where it is still used. */

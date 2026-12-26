@@ -1,4 +1,4 @@
-import { FORWARD_HEAD, forwardedParts, projectSlug } from "@lyrica/core";
+import { FORWARD_HEAD, forwardedParts, projectSlug, type ModelRef } from "@lyrica/core";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -197,6 +197,34 @@ describe("projects", () => {
   });
 
 
+
+  it("keeps starting threads when the New threads model is replaced, switched off or removed", async () => {
+    const s = await setup();
+    const { children, models, projects } = s.d.services!;
+    const uid = s.rt.ada.id;
+    const more = await fakeOpenAI({ label: "more", models: [{ id: "one" }, { id: "two" }] });
+    const ep = (await s.ada.post<EndpointInfo>(`${s.u}/endpoints`, { name: "more", kind: "local", baseUrl: more.baseUrl })).body;
+    const [one, two] = ["one", "two"].map((id) => ({ offeringId: ep.models.find((m) => m.modelId === id)!.id })) as [ModelRef, ModelRef];
+    const start = async () => models.callContext(uid, "general", await children.routineThread(uid, "general", s.project.id, "Fixture")).overrides?.chat;
+    await s.ada.patch(s.path, { threadsModel: one });
+    expect((await s.ada.post(`${s.u}/offerings/${one.offeringId}/replace`, { with: two.offeringId })).status).toBe(200);
+    expect(await start()).toEqual([two]);
+    models.setDisabled(s.rt.ada, [two.offeringId], true);
+    expect(await start()).toBeUndefined();
+    await start();
+    expect(models.notice(uid).filter((line) => line.includes("is switched off"))).toHaveLength(1);
+    // One the agent starts says so in its result, which the agent passes on.
+    const { memory, users } = s.d.services!;
+    const view = memory.openThreadView(uid, "general");
+    try {
+      const started = await children.start({ user: users.get(uid)!, pool: "general", interface: "web", threadId: s.project.id, view, call: models.callContext(uid, "general", s.project.id) }, { title: "Garden plan", task: "Plan the garden beds." });
+      expect(started.modelOff).toMatch(/^The model set for the new threads of .+ is switched off, so they use the project chat's model\./);
+    } finally { view.close(); }
+    models.setDisabled(s.rt.ada, [two.offeringId], false);
+    models.removeOffering(s.rt.ada, two.offeringId);
+    expect(projects.settings(uid, "general", s.project.id).model).toBeUndefined();
+    expect(await start()).toBeUndefined();
+  });
 
   it("keeps New threads LoRA strengths for that model only, and drops them when the model changes", async () => {
     const s = await setup();

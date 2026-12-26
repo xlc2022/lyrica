@@ -219,17 +219,26 @@ export class ChildThreads implements ThreadsHost {
 
   /**
    * A project's New threads settings, applied to a thread it starts: the one place for them, so a started thread and a
-   * routine's thread can't drift apart (#1444). Unset fields leave what the thread inherited from the project chat.
+   * routine's thread can't drift apart (#1444). Unset fields, and a model that is switched off, leave what the thread inherited from the project chat;
+   * for the model, returns the line that says so, which the Clean up tab shows too.
    */
-  private applyNewThreadSettings(userId: string, pool: Pool, thread: string, chosen: ProjectSettings | undefined, take: { model?: boolean; loras?: boolean } = {}): void {
+  private applyNewThreadSettings(userId: string, pool: Pool, thread: string, project: string, chosen: ProjectSettings | undefined, take: { model?: boolean; loras?: boolean } = {}): string | undefined {
     if (!chosen) return;
-    if (chosen.model && take.model !== false) this.o.models.setThreadModel(userId, pool, thread, "chat", chosen.model);
+    let off: string | undefined;
+    if (chosen.model && take.model !== false) {
+      const { models } = this.o;
+      const set = [chosen.model].flat();
+      const list = models.usable(models.callContext(userId, pool, thread), "chat", set);
+      if (list.length) models.setThreadModel(userId, pool, thread, "chat", list);
+      else models.tell(userId, off = `The ${set.length > 1 ? "models" : "model"} set for the new threads of ${project} ${set.length > 1 ? "are all" : "is"} switched off, so they use the project chat's model. Choose another under New threads in the project's settings, or switch the model on again.`);
+    }
     if (chosen.thinking) this.o.models.setThinking(userId, thread, chosen.thinking);
     if (chosen.loras && take.loras !== false) this.o.models.setThreadLoras(userId, thread, chosen.loras);
     if (chosen.fallback !== undefined) this.o.models.setThreadFallback(userId, thread, chosen.fallback);
+    return off;
   }
 
-  async start(parent: ThreadContext, req: StartRequest): Promise<{ id: string; link: string; queued?: boolean; shared?: string }> {
+  async start(parent: ThreadContext, req: StartRequest): Promise<{ id: string; link: string; queued?: boolean; shared?: string; modelOff?: string }> {
     const userId = parent.user.id;
     const own = parent.view.own;
     const project = !!own.getThread(parent.threadId)?.project;
@@ -264,12 +273,13 @@ export class ChildThreads implements ThreadsHost {
     }
   }
 
-  private async create(parent: ThreadContext, req: StartRequest, project: boolean, queued: boolean, slot: { pool?: Pool; thread?: string }): Promise<{ id: string; link: string; queued?: boolean; shared?: string }> {
+  private async create(parent: ThreadContext, req: StartRequest, project: boolean, queued: boolean, slot: { pool?: Pool; thread?: string }): Promise<{ id: string; link: string; queued?: boolean; shared?: string; modelOff?: string }> {
     const userId = parent.user.id;
     const own = parent.view.own;
     // The store refuses a child of a child; the workspace refuses anything wider than the parent.
     const child = own.createThread({ interface: parent.interface, parent: parent.threadId, child: true, title: req.title.slice(0, 200) });
     Object.assign(slot, { pool: parent.pool, thread: child.id });
+    let modelOff: string | undefined;
     try {
       const ws = this.o.workspace.settings(userId);
       const grants = ws.effective(parent.threadId).grants
@@ -316,7 +326,7 @@ export class ChildThreads implements ThreadsHost {
       this.o.models.setThreadModel(userId, parent.pool, child.id, "speech.transcribe");
       const chosen = project ? this.o.project?.(userId, parent.pool, parent.threadId) : undefined;
       // A model or preset named at the start beats the project's model (and its LoRAs, which go with a model).
-      this.applyNewThreadSettings(userId, parent.pool, child.id, chosen, { model: !req.preset && !req.model, loras: !req.model });
+      modelOff = this.applyNewThreadSettings(userId, parent.pool, child.id, own.getThread(parent.threadId)?.title || "a project", chosen, { model: !req.preset && !req.model, loras: !req.model });
       // A preset the person named: the child follows it alone, so the model picks it copied from its parent, which beat a preset, go.
       // Its local-only switch stays as inherited, and setThreadPreset refuses a general preset for a private or local-only child.
       if (req.preset) {
@@ -349,10 +359,10 @@ export class ChildThreads implements ThreadsHost {
     const link = `#/u/${encodeURIComponent(userId)}/t/${parent.pool}/${encodeURIComponent(child.id)}`;
     // The one part of /shared it writes, for the agent's result to name: the rest is read-only to it.
     const { handover } = this.o.workspace.forThread({ userId, pool: parent.pool, threadId: child.id }).family();
-    const shared = handover ? { shared: handover } : {};
+    const facts = { ...(handover ? { shared: handover } : {}), ...(modelOff ? { modelOff } : {}) };
     if (queued) {
       this.queue.set(`${userId}/${parent.pool}/${child.id}`, { task: first, parent: parent.threadId });
-      return { id: child.id, link, queued: true, ...shared };
+      return { id: child.id, link, queued: true, ...facts };
     }
     try {
       this.task(userId, parent.pool, child.id);
@@ -370,7 +380,7 @@ export class ChildThreads implements ThreadsHost {
       this.o.models.forgetThread(userId, parent.pool, child.id);
       throw err;
     }
-    return { id: child.id, link, ...shared };
+    return { id: child.id, link, ...facts };
   }
 
   /**
@@ -968,7 +978,7 @@ export class ChildThreads implements ThreadsHost {
         this.o.models.inheritContext(this.o.models.callContext(userId, pool, source), made.id);
         this.o.models.setThreadModel(userId, pool, made.id, "speech.transcribe");
         const chosen = project ? this.o.project?.(userId, pool, project) : undefined;
-        this.applyNewThreadSettings(userId, pool, made.id, chosen);
+        this.applyNewThreadSettings(userId, pool, made.id, (project && own.getThread(project)?.title) || "a project", chosen);
         if (project) this.db(userId, db => db.prepare("INSERT INTO child_threads (pool, thread, parent, started_at) VALUES (?, ?, ?, ?)").run(pool, made.id, project, new Date().toISOString()));
         return made.id;
       } catch (err) {

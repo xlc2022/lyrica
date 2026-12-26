@@ -518,6 +518,7 @@ export function threadRoutes(c: RouteContext): Route[] {
         }
         return { thread: thread.id, project, made: !!change.project && !thread.project, title: store.getThread(thread.id)!.title };
       });
+      if (change.threadsModel !== undefined) s().models.reindex(user.id);
       // Paused or hidden, a project's working threads stop and nothing new starts.
       if (before.project && (change.paused === true || change.hidden === true)) await s().children.stopProject(user.id, pool, before.thread);
       // Resumed or shown again: its queued threads may start.

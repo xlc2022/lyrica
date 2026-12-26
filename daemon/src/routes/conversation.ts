@@ -531,7 +531,12 @@ export function conversationRoutes(c: RouteContext): Route[] {
         if (!o[pool].entryPage(thread.id, { before: n + 1, limit: 1 }).entries.some((e) => e.n === n)) throw new HttpError(404, "no such message");
         return o[pool].branchThread(thread.id, n, { title: typeof title === "string" ? title : undefined });
       });
-      inheritThread(d, user, pool, r.params.threadId!, branch.id);
+      try { inheritThread(d, user, pool, r.params.threadId!, branch.id); } catch (err) {
+        // No branch is left without its source's settings.
+        owner(d, user, (o) => o[pool].forgetThread(branch.id, "lyrica"));
+        s().models.forgetThread(user.id, pool, branch.id);
+        throw err;
+      }
       // A branch in a project is a thread of the project, anchored where its source hangs (or, of the project chat, where it branched).
       if (branch.child && branch.parent) s().children.adopt(user.id, pool, branch.id, branch.parent, branch.parent === r.params.threadId ? entryN(r) : s().children.anchorOf(user.id, pool, r.params.threadId!));
       return owner(d, user, (o) => summary(d, user, pool, o[pool], branch, []));
