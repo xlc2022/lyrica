@@ -408,7 +408,8 @@ from the installed release or a checkout.
 This removes the service units, `/opt/lyrica` (including the releases,
 tool directory and updater repository), the updater, local launchers,
 Caddy, the Kiwix start script, `/etc/lyrica`, caches and the SearXNG
-container.
+container. If `lyricad` does not stop, the script removes nothing and
+tells you to stop it first.
 
 The following data and accounts remain by default.
 

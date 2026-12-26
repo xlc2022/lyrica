@@ -40,9 +40,10 @@ case "$1" in
 esac
 `);
   // The build: RELEASE.json's version comes from \`node bin/lyrica version --json\`; here, schema.json in the commit.
-  writeFileSync(join(fake, "node"), `#!/usr/bin/env bash\njq -c '{version: "0.1.0", build: "x", schema: .schema, minReader: .minReader}' schema.json\n`);
+  writeFileSync(join(fake, "node"), `#!/usr/bin/env bash\n[ "$1" = -p ] && exec cat "${fake}/abi"\njq -c '{version: "0.1.0", build: "x", schema: .schema, minReader: .minReader}' schema.json\n`);
   writeFileSync(join(fake, "build"), "#!/usr/bin/env bash\ntouch \"$1/built\"\n");
   for (const f of ["systemctl", "node", "build"]) chmodSync(join(fake, f), 0o755);
+  writeFileSync(join(fake, "abi"), "127\n");
   writeFileSync(join(fake, "lyricad"), "active\n");
 
   // The data: two databases, and the update socket's fake lyricad.
@@ -220,6 +221,8 @@ describe("lyrica-update", () => {
     expect(failed.output).toContain("npm error: no space left");
     expect(failed.output).not.toContain("npm line 1\n");
     expect(failed.output.split("\n").length).toBeLessThanOrEqual(40);
+    // What it had built is gone, so a full disk has its room back.
+    expect(readdirSync(join(w.prefix, "build"))).toEqual([]);
     expect((await w.run("lyrica-update", "--check")).code).toBe(0);
     expect(w.json("state.json")).toMatchObject({ state: "idle" });
     expect(w.json("state.json").steps).toBeUndefined();
@@ -283,6 +286,36 @@ describe("lyrica-update", () => {
     writeFileSync(join(w.fake, "build"), "#!/usr/bin/env bash\nkill -TERM $PPID\n");
     expect((await w.run("lyrica-update", "--tag", "update/a")).code).not.toBe(0);
     expect(w.json("state.json")).toMatchObject({ state: "failed", error: "stopped unexpectedly", tag: "update/a", steps: [{ step: "fetching" }, { step: "building", failed: true }] });
+    expect(readdirSync(join(w.prefix, "build"))).toEqual([]);
+    // A power loss runs nothing: what it left goes at the next start.
+    mkdirSync(join(w.prefix, "build", "update", "src"), { recursive: true });
+    expect((await w.run("lyrica-update", "--resume")).code).toBe(0);
+    expect(readdirSync(join(w.prefix, "build"))).toEqual([]);
+  });
+
+  it("doesn't start a build the disk has no room for, and says so", async () => {
+    const w = await world();
+    w.release("a", S(1, 1, 1), S(1, 1, 1));
+    w.env.LYRICA_BUILD_BYTES = "1000000000000000";
+    expect((await w.run("lyrica-update", "--tag", "update/a")).code).not.toBe(0);
+    expect(w.json("state.json")).toMatchObject({ state: "failed", error: "build", output: expect.stringContaining("not enough room") });
+  });
+
+  it("builds a kept release again for another version of Node.js, and refuses to roll back to one built for the old", async () => {
+    const w = await world();
+    const a = w.release("a", S(1, 1, 1), S(1, 1, 1));
+    await w.run("lyrica-update", "--tag", "update/a");
+    const b = w.release("b", S(1, 1, 1), S(1, 1, 1));
+    await w.run("lyrica-update", "--tag", "update/b");
+    writeFileSync(join(w.fake, "abi"), "137\n");
+    const back = await w.run("lyrica-rollback", "--yes");
+    expect(back.code).not.toBe(0);
+    expect(back.err).toContain("was built for another major version of Node.js");
+    expect(w.current()).toBe(b);
+    expect((await w.run("lyrica-update", "--tag", "update/a")).code).toBe(0);
+    expect(w.current()).toBe(a);
+    expect(JSON.parse(readFileSync(join(w.prefix, "current", "RELEASE.json"), "utf8"))).toMatchObject({ commit: a, node: "137" });
+    expect(readdirSync(join(w.prefix, "releases")).sort()).toEqual([a, b].sort());
   });
 
   it("offers a rollback only to releases that ran: one that failed its smoke test isn't kept, and its folder goes with the next update", async () => {
@@ -439,6 +472,23 @@ describe("lyrica-rollback", () => {
     expect(kinds).toEqual(["set-aside", "snapshot"]);
     expect(existsSync(aside.dir)).toBe(true);
     void c;
+  });
+
+  it("keeps the data when Roll back goes forward across a contract and back again", async () => {
+    const w = await world();
+    const a = w.release("a", S(1, 1, 1), S(1, 1, 1));
+    await w.run("lyrica-update", "--tag", "update/a");
+    const b = w.release("b", S(2, 1, 1), S(2, 1, 1));
+    await w.run("lyrica-update", "--tag", "update/b");
+    await w.run("lyrica-rollback", "--yes");
+    writeFileSync(join(w.state, "self.db"), "written under a since");
+    await w.run("lyrica-rollback", "--yes");
+    expect(w.current()).toBe(b);
+    expect(w.json("releases.json").minReader).toEqual(S(2, 1, 1));
+    writeFileSync(join(w.state, "self.db"), "b's databases");
+    await w.run("lyrica-rollback", "--yes");
+    expect(w.current()).toBe(a);
+    expect(readFileSync(join(w.state, "self.db"), "utf8")).toBe("written under a since");
   });
 
   it("refuses a release that can't read the databases when no snapshot is old enough, naming the oldest it can go back to", async () => {

@@ -34,6 +34,8 @@ case "${1:-}" in
   *) flock -n 9 || die "an update is already running" ;;
 esac
 PROBATION_FILE="$UPDATE/probation.json"
+# Where this updater builds (Debian). Only the run that holds the lock uses it, so what is there when none builds is left over.
+WORK=$PREFIX/build/update
 # A run that stops before it says why (an error no step catches, a kill, a power loss) leaves no
 # step running on the card forever, which would refuse every update and rollback: the step still
 # on record fails, and lyricad runs and takes turns again.
@@ -53,6 +55,7 @@ TAG= COMMIT=
 stopped() {
   local code=$?
   [ "$code" = 0 ] && return 0
+  drop_folder "$WORK" || true  # first: on a full disk nothing below could be written
   unless_rolling_back cut_off || true
   return "$code"
 }
@@ -132,6 +135,7 @@ unfinished_restore() {
 # A probation left behind (a reboot, or the updater stopped) starts over from
 # probation.json: every check ok once unlocked, then PROBATION_SECONDS.
 resume() {
+  drop_folder "$WORK"
   if [ -e "$RESTORING" ]; then unless_rolling_back unfinished_restore; fi
   [ -f "$PROBATION_FILE" ] || { unless_rolling_back cut_off || true; return 0; }
   local p; p=$(cat "$PROBATION_FILE")
@@ -178,6 +182,7 @@ case "$ACTION" in
 esac
 
 fail() { # check name, then optional output (the build's last lines): the update stops here, and the running release is untouched
+  drop_folder "$WORK" || true  # first: a build that filled the disk leaves no room to say so
   set_state failed "$TAG" "$COMMIT" "$1"
   # Administration shows the output in a block: build and check output, never user data.
   [ -z "${2:-}" ] || write_json "$UPDATE/state.json" --arg o "$2" '.output = ($o | .[-8000:])'
@@ -244,19 +249,17 @@ say "updating to ${COMMIT:0:12} ($TAG)"
 
 # --- Build, as the build user ---
 build_debian() {
-  local rel work
+  local rel work=$WORK
   rel=$(release_dir "$COMMIT")
-  if [ -f "$rel/RELEASE.json" ]; then say "release ${COMMIT:0:12} is already built"; return 0; fi
-  work=$PREFIX/build/$COMMIT
-  rm -rf -- "$work"; mkdir -p "$work/src" "$work/home"
+  if [ "$(built_for "$rel")" = "$(node_abi)" ]; then say "release ${COMMIT:0:12} is already built"; return 0; fi
+  mkdir -p "$PREFIX/build"
+  OUTPUT=$(room_for "$PREFIX/build" "$BUILD_BYTES" 2>&1) || { printf '%s\n' "$OUTPUT" >&2; return 1; }
+  mkdir -p "$work/src" "$work/home"
   git_ archive "$COMMIT" | tar -x -C "$work/src"
   if [ -n "${LYRICA_UPDATE_BUILD:-}" ]; then
     "$LYRICA_UPDATE_BUILD" "$work/src" >"$work/build.log" 2>&1  # tests: a stand-in for npm
   else
-    chown -R "$BUILD_USER:" "$work"
-    runuser -u "$BUILD_USER" -- env -i HOME="$work/home" PATH=/usr/local/bin:/usr/bin:/bin npm_config_cache="$work/home/.npm" \
-      sh -c 'cd "$1" && npm ci --no-audit --no-fund --loglevel=error && npm run build --silent && npm prune --omit=dev --no-audit --no-fund --loglevel=error' \
-      sh "$work/src" >"$work/build.log" 2>&1
+    npm_build "$work"
   fi || { OUTPUT=$(tail -40 "$work/build.log"); printf '%s\n' "$OUTPUT" >&2; return 1; }
   # After the build, whose install scripts could have left a link of that name or a changed file: root's from here on.
   local info
@@ -265,15 +268,12 @@ build_debian() {
   # A process the build left behind can't put a link back in a folder it opened to all.
   chmod -R go-w "$work"
   rm -rf -- "$work/src/RELEASE.json"
-  jq --arg c "$COMMIT" --arg t "$TAG" --arg at "$(now)" --arg v "$(release_version "$TAG" "$COMMIT")" \
-      '{commit: $c, tag: $t, builtAt: $at, version: $v, schema, minReader}' <<<"$info" >"$work/src/RELEASE.json" || return 1
+  jq --arg c "$COMMIT" --arg t "$TAG" --arg at "$(now)" --arg v "$(release_version "$TAG" "$COMMIT")" --arg n "$(node_abi)" \
+      '{commit: $c, tag: $t, builtAt: $at, version: $v, node: $n, schema, minReader}' <<<"$info" >"$work/src/RELEASE.json" || return 1
   mkdir -p "$PREFIX/releases"
   chmod -R a+rX,a-w "$work/src"
-  # Moving a folder to another parent needs it writable (its ..) unless run as root.
-  chmod u+w "$work/src"
-  mv -T -- "$work/src" "$rel"
-  chmod a-w "$rel"
-  rm -rf -- "$work"
+  place_release "$work/src" "$rel" || return 1
+  drop_folder "$work"
 }
 build_nix() {
   local out
