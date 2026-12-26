@@ -54,14 +54,18 @@ GPU. The others are a choice:
 
 | ID | Runs | Needs |
 |---|---|---|
-| `comfyui` | Images and videos | NVIDIA, or AMD with ROCm. On a host with only CMP 100-210s, stable-diffusion.cpp (`sdcpp`) takes its place. |
-| `vllm` | Safetensors models, dictation | NVIDIA other than a CMP 100-210, or AMD with ROCm |
-| `whispercpp` | Dictation | NVIDIA, compute capability 7.5 or newer, or a CMP 100-210 |
-| `kokoro` | Kokoro voices | Any host. It runs on the CPU without an NVIDIA GPU. |
-| `qwen-tts` | Qwen3-TTS voices | NVIDIA |
-| `koharu` | Image translation | NVIDIA, compute capability 7.5 or newer |
-| `maya` | Large GGUF models ([Project Maya](#project-maya)) | NVIDIA driver 580 or newer |
+| `comfyui` | Images and videos | NVIDIA of compute capability 7.5 or newer with driver 580 or newer, or AMD with ROCm. On a host with only CMP 100-210s, stable-diffusion.cpp (`sdcpp`) takes its place. |
+| `vllm` | Safetensors models, dictation | NVIDIA of compute capability 7.5 or newer with driver 580 or newer (570 or newer on a data-center card), or AMD with ROCm |
+| `whispercpp` | Dictation | NVIDIA, compute capability 7.0 or newer |
+| `kokoro` | Kokoro voices | Any host. It runs on the CPU without an NVIDIA GPU. An NVIDIA GPU needs compute capability 7.0 or newer. |
+| `qwen-tts` | Qwen3-TTS voices | NVIDIA, compute capability 7.0 or newer. A Blackwell card needs driver 580 or newer. |
+| `koharu` | Image translation | NVIDIA, compute capability 7.5 or newer, with driver 580 or newer |
+| `maya` | Large GGUF models ([Project Maya](#project-maya)) | NVIDIA, compute capability 7.5 or newer, with driver 580 or newer |
 | `strata` | Muse Glimmer 1.5 30B ([Strata](#strata)) | A V100-class NVIDIA card: compute capability 7.0, such as a V100 or an unlocked CMP 100-210 |
+
+CUDA 13 needs driver 580, and has no kernels for a card below 7.5. On an
+older driver or card, llama.cpp, dictation with whisper.cpp and voices
+still run.
 
 - `install.sh` shows a numbered list with sizes. A number adds or removes
   an engine. Enter installs. A new host starts with images only. On a new
@@ -185,6 +189,10 @@ host-api asks the updater for the full list, by ID (`{ "engines":
 3. It pauses the host and installs the same commit with the new list, as an
    update does. If host-api does not answer with those engines in 5 minutes,
    the updater goes back to the list before.
+
+A run that is cut off can leave the new list in `.env` while the old engines
+run. The same request then installs them again, because the updater and
+host-api compare the list with the engines that run also.
 
 `install.sh` writes `status/engines.json`: the engines that this machine
 offers, their sizes, why it cannot run some of them, and whether the choice
@@ -406,8 +414,8 @@ from the Maya-XS repository.
 
 - Choose the engine `maya` ([Engines](#engines)). `install.sh` adds
   `compose.maya.yaml`, and `.env` keeps the CUDA architectures of the GPUs
-  (`MAYA_ARCHS`).
-- It needs NVIDIA driver 580 or newer (CUDA 13). On another host
+  of compute capability 7.5 or newer (`MAYA_ARCHS`).
+- It needs such a GPU and NVIDIA driver 580 or newer (CUDA 13). On another host
   `install.sh` says why and omits it.
 
 **The image.** The host uses [Dockerfile.maya](vllm/Dockerfile.maya) to build the three
@@ -1598,7 +1606,7 @@ file, its vocabulary and `voices/`.
 
 - It runs on one GPU on an NVIDIA host (CUDA), and on the CPU in other
   cases. Kokoro is small enough for the two.
-- On a host with a CMP 100-210, `install.sh` selects the image with an older
+- On a host with a CMP 100-210, or where a V100 is the newest card, `install.sh` selects the image with an older
   cuDNN that still has Volta kernels (`requirements.cuda-volta.txt`). Thus a Blackwell card adjacent to the
   CMP cannot run voices.
 - It runs as the user that downloads the models (10001). Thus it reads
@@ -1653,7 +1661,7 @@ faster-qwen3-tts (PyTorch with CUDA graphs).
 
 | Flavour | For |
 |---|---|
-| CUDA 12.6 (`cu126`) | The last build with Volta kernels, for a CMP 100-210 through Hopper. |
+| CUDA 12.6 (`cu126`) | The last build with Volta kernels, for a CMP 100-210 or a V100 through Hopper. |
 | CUDA 13 (`cu130`) | Turing and newer, Blackwell included. |
 
 - `install.sh` selects `cu130` when a card is Blackwell and none is a CMP
@@ -2166,7 +2174,9 @@ runs only on datacenter cards. `install.sh` then does these steps:
    that the toolkit writes at each boot.
 3. It restarts Docker when a spec changed.
 
-CUDA 12 then runs the images on the own library of the driver. This needs
+The CUDA 12 images then run on the own library of the driver: llama.cpp,
+whisper.cpp and voices. The engines on CUDA 13 need driver 580
+([Engines](#engines)). This needs
 `nvidia-ctk` and the CDI support of Docker (on by default from Docker 28).
 
 #### On a host with a CMP 100-210
@@ -2207,6 +2217,8 @@ names (one line, or `LYRICA_HOST_REGISTRY`).
 - It checks the content label of the image. Then it runs the image by the
   digest that it checked. Thus a tag that is pushed again later changes
   nothing.
+- When the registry cannot be reached, it uses the image that it pulled
+  before, after the same checks.
 - In other cases it adds `compose.cmp.build.yaml` (or
   `compose.sdcpp.build.yaml`, `compose.whisper.build.yaml`,
   `compose.comfyui.build.yaml`, `compose.speech.build.yaml`) and builds the

@@ -705,7 +705,10 @@ export class Scheduler {
       };
       // A request whose client has gone leaves the queue and loads nothing.
       signal?.addEventListener("abort", () => {
-        if (this.queue.includes(job)) this.finish(job, cancelled());
+        if (!this.queue.includes(job)) return;
+        this.finish(job, cancelled());
+        // What gave way to it can start.
+        this.kick();
       });
       this.queue.push(job);
       this.queue.sort((a, b) => RANK[a.priority] - RANK[b.priority] || a.seq - b.seq);

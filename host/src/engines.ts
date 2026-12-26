@@ -77,10 +77,11 @@ export class EngineChoice {
   }
 
   /**
-   * The list for the updater from the one asked for, or null when it is the choice already. An engine chosen before that
+   * The list for the updater from the one asked for, or null when it is the choice already and `running`, the engines
+   * this host runs, agrees: a change cut off partway leaves the choice ahead of them. An engine chosen before that
    * can't run here now stays chosen, as does one this release doesn't know.
    */
-  change(list: unknown): string[] | null {
+  change(list: unknown, running: readonly string[]): string[] | null {
     const file = this.read();
     if (!file) throw new HostError(409, "unavailable", "Run install.sh on the host once to change engines from here.");
     if (file.locked) throw new HostError(409, "unavailable", file.locked);
@@ -94,7 +95,9 @@ export class EngineChoice {
     }
     next.push(...file.wanted.filter((id) => !next.includes(id) && (offered.get(id)?.reason || !offered.has(id))));
     const added = next.filter((id) => !file.wanted.includes(id)).map((id) => offered.get(id)!);
-    if (!added.length && next.length === file.wanted.length) return null;
+    const due = file.wanted.filter((id) => offered.has(id) && !offered.get(id)!.reason);
+    const inStep = due.every((id) => running.includes(id)) && running.every((id) => id === "llamacpp" || due.includes(id));
+    if (!added.length && next.length === file.wanted.length && inStep) return null;
     const need = added.reduce((n, e) => n + (e.disk ?? 3 * (e.download ?? 0)), 0);
     const free = this.free();
     if (free !== null && need * 2 ** 30 > free) {

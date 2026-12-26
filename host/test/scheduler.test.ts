@@ -637,6 +637,25 @@ describe("the GPU queue", () => {
     await Promise.all(threads);
   });
 
+  it("starts what gave way to a request as soon as that one is cancelled", async () => {
+    const { scheduler } = setup([24]);
+    await scheduler.start([]);
+    const image = textModel("image", 18, { kind: "image", contextLength: 0 });
+    const busy = hold(scheduler, image);
+    await busy.started;
+    const gone = new AbortController();
+    const chat = scheduler.run(textModel("chat", 17), "chat", async () => {}, undefined, gone.signal).catch(() => "cancelled");
+    let ran = false;
+    const next = scheduler.run(image, "image", async () => void (ran = true));
+    await new Promise((r) => setTimeout(r, 50));
+    expect(ran).toBe(false);
+    gone.abort();
+    expect(await chat).toBe("cancelled");
+    await until(() => ran);
+    busy.release();
+    await next;
+  });
+
   it("waits for a GPU held for an earlier request when the model would fit there, rather than calling it too big", async () => {
     const { scheduler, state } = setup([24, 24]);
     await scheduler.start([]);
