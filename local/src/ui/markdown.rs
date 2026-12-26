@@ -69,17 +69,16 @@ struct State<'a> {
     in_image: bool,
     /// The picture being read was drawn, so its alt text is left out.
     drawn: bool,
+    /// The picture being read is a link in a table's cell: where its text starts there.
+    cell_link: Option<usize>,
     pics: Pictures<'a>,
     blocks: usize,
     item_open: bool,
     clicked: Option<String>,
 }
 
-/// Draws `text`; returns the target of a link the user clicked.
-pub fn show(ui: &mut Ui, c: &Palette, text: &str, size: f32, pics: Pictures) -> Option<String> {
-    let mut opts = Options::empty();
-    opts.insert(Options::ENABLE_TABLES | Options::ENABLE_STRIKETHROUGH | Options::ENABLE_TASKLISTS);
-    let mut s = State {
+fn state<'a>(c: &'a Palette, size: f32, pics: Pictures<'a>) -> State<'a> {
+    State {
         c,
         size,
         run: Run::default(),
@@ -93,11 +92,19 @@ pub fn show(ui: &mut Ui, c: &Palette, text: &str, size: f32, pics: Pictures) -> 
         table: None,
         in_image: false,
         drawn: false,
+        cell_link: None,
         pics,
         blocks: 0,
         item_open: false,
         clicked: None,
-    };
+    }
+}
+
+/// Draws `text`; returns the target of a link the user clicked.
+pub fn show(ui: &mut Ui, c: &Palette, text: &str, size: f32, pics: Pictures) -> Option<String> {
+    let mut opts = Options::empty();
+    opts.insert(Options::ENABLE_TABLES | Options::ENABLE_STRIKETHROUGH | Options::ENABLE_TASKLISTS);
+    let mut s = state(c, size, pics);
     ui.vertical(|ui| {
         ui.spacing_mut().item_spacing.y = 0.0;
         for ev in Parser::new_ext(text, opts) {
@@ -297,6 +304,16 @@ impl State<'_> {
                         && let Some(p) = super::html::resolve(from, &dest_url)
                         && store.state().files.contains_key(&p)
                     {
+                        if self.table.is_some() {
+                            // Cells hold text alone: the picture is a link to its file.
+                            if self.cell_link.is_none() {
+                                self.cell_link = Some(self.run.job.text.len());
+                                self.href.push(dest_url.to_string());
+                                self.inline.link = true;
+                                self.in_image = false;
+                            }
+                            return;
+                        }
                         self.flush(ui);
                         self.gap(ui, false);
                         if picture(ui, self.c, store, &p, self.indent()) {
@@ -347,6 +364,15 @@ impl State<'_> {
                     self.inline.link = !self.href.is_empty();
                 }
                 TagEnd::Image => {
+                    if let Some(start) = self.cell_link.take() {
+                        if self.run.job.text.len() == start
+                            && let Some(path) = self.href.last().cloned()
+                        {
+                            self.push(&path);
+                        }
+                        self.href.pop();
+                        self.inline.link = !self.href.is_empty();
+                    }
                     self.in_image = false;
                     self.drawn = false;
                 }
@@ -545,25 +571,7 @@ mod tests {
         let mut fonts = Vec::new();
         let mut out = ctx.run_ui(Default::default(), |ui| {
             let c = crate::ui::widgets::p(ui);
-            let mut s = State {
-                c: &c,
-                size: 15.0,
-                run: Run::default(),
-                inline: Inline::default(),
-                href: Vec::new(),
-                heading: None,
-                lists: Vec::new(),
-                marker: None,
-                quote: 0,
-                code: None,
-                table: None,
-                in_image: false,
-                drawn: false,
-                pics: None,
-                blocks: 0,
-                item_open: false,
-                clicked: None,
-            };
+            let mut s = state(&c, 15.0, None);
             for ev in Parser::new("A **bold** ![cat](https://example.com/cat.png)") {
                 if matches!(ev, Event::End(TagEnd::Paragraph)) {
                     fonts = s
@@ -582,5 +590,35 @@ mod tests {
         assert_eq!(bold, Some(FontFamily::Name("semibold".into())));
         let text: String = fonts.iter().map(|(t, _)| t.as_str()).collect();
         assert_eq!(text, "A bold cat");
+    }
+
+    /// A table's cells hold text alone, so a store picture in one is a link
+    /// to its file, in its place.
+    #[test]
+    fn a_picture_in_a_table_is_a_link_in_its_cell() {
+        let dir = tempfile::tempdir().unwrap();
+        let vault = crate::store::Vault::create(crate::store::Vault::folder(dir.path()).unwrap(), "pass").unwrap();
+        let store = Arc::new(Store::open(vault).unwrap());
+        store.write_file("cat.png", b"png").unwrap();
+        let ctx = egui::Context::default();
+        crate::theme::install(&ctx);
+        let mut cells = Vec::new();
+        ctx.run_ui(Default::default(), |ui| {
+            let c = crate::ui::widgets::p(ui);
+            let mut s = state(&c, 15.0, Some((&store, "")));
+            for ev in Parser::new_ext("| a | b |\n|---|---|\n| x ![the cat](cat.png) y | ![](cat.png) |", Options::ENABLE_TABLES) {
+                if matches!(ev, Event::End(TagEnd::Table)) {
+                    let row = &s.table.as_ref().unwrap().rows[1];
+                    cells = row.iter().map(|r| (r.job.text.clone(), r.links.clone())).collect();
+                }
+                s.event(ui, ev);
+            }
+        })
+        .textures_delta
+        .clear();
+        assert_eq!(
+            cells,
+            [("x the cat y".to_string(), vec![(2..9, "cat.png".to_string())]), ("cat.png".into(), vec![(0..7, "cat.png".into())])]
+        );
     }
 }

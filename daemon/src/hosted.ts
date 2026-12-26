@@ -1468,8 +1468,8 @@ export class HostedThread {
             overrides: { ...ctx.overrides, [args.action === "create" ? createTask(args.tier) : `image.${args.action}`]: [{ offeringId }] }, fallback: false }; },
           files: workspace.imageFiles({ userId: this.userId, pool: this.pool, threadId: this.threadId, coordinates: !!view.own.getThread(this.threadId)?.project }),
           enabled: () => tools.settings().images && tools.settings().mode !== "plan",
-          // The retry's chosen model only: a model named in the first call doesn't go before it.
-        }, id, { ...args, model: undefined }, controller.signal, (p) => this.makingNow({ ...making, ...progressOf(p) }));
+          // The retry's chosen model only: a model or a machine named in the first call doesn't go before it.
+        }, id, { ...args, model: undefined, host: undefined }, controller.signal, (p) => this.makingNow({ ...making, ...progressOf(p) }));
       } catch (err) { result = { content: [{ type: "text" as const, text: plainError((err as Error).message) }], isError: true, details: undefined }; }
       finally { this.making.delete(id); this.emit({ type: "made", toolCallId: id }); }
       const isError = "isError" in result && !!result.isError;

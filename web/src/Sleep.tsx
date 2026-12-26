@@ -14,7 +14,7 @@ import { plainCitations, poolWord } from "./memory.ts";
 import { readable } from "./mentions.ts";
 import { go, href, idHref, type Route } from "./route.ts";
 import { PageHead, PoolLock, type ShellContext } from "./Shell.tsx";
-import { ClampedText, clock, ConfirmDialog, dateText, Dialog, ErrorText, hidden, Prose, shortTime, useAction, useLoad, wakeTime } from "./ui.tsx";
+import { ClampedText, clock, ConfirmDialog, dateText, Dialog, ErrorText, Greyed, hidden, Prose, shortTime, useAction, useLoad, wakeTime } from "./ui.tsx";
 
 export interface SleepState {
   overview?: SleepOverview;
@@ -327,9 +327,11 @@ function UndoNight({ d, userId, undone }: { d: SleepRunDetail; userId: string; u
   const go = () => run(async () => { setAsking(false); undone(await post<SleepRunDetail>(u(userId, "sleep", d.pool, "runs", d.id, "undo"))); });
   return (
     <div className="sleep-undo">
-      {/* aria-disabled, not disabled: it stays focusable, so its tooltip says why. */}
-      <button type="button" className="sm" aria-disabled={blocked ? "true" : undefined} title={blocked ?? UNDO_TIP} disabled={busy}
-        onClick={(e) => { if (blocked) e.preventDefault(); else setAsking(true); }}>Undo this night…</button>
+      {/* aria-disabled, not disabled: it stays focusable, so its tooltip and a tap say why. */}
+      <Greyed reason={blocked}>
+        <button type="button" className="sm" aria-disabled={blocked ? "true" : undefined} title={blocked ?? UNDO_TIP} disabled={busy}
+          onClick={(e) => { if (blocked) e.preventDefault(); else setAsking(true); }}>Undo this night…</button>
+      </Greyed>
       <ErrorText error={error} />
       {asking && (
         <ConfirmDialog title="Undo this night?" confirm="Undo"

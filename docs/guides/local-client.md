@@ -135,6 +135,10 @@ Commands work on a temporary copy of the files, have no network access
 and can run for up to 120 seconds. New and changed files go back into
 the encrypted store.
 
+Commands need unprivileged user namespaces and Landlock, also with
+`--no-landlock`. If the system blocks or lacks them, the app turns
+commands off. The default AppArmor rules of Ubuntu block the namespaces.
+
 ## Host data
 
 **Deleting a chat can leave text in the host's memory.** Deleting a

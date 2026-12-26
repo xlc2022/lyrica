@@ -856,7 +856,13 @@ export class Images {
       else if (!(typeof v === "number" && Number.isFinite(v)) && !(typeof v === "string" && v.length <= 4096)) throw invalid(`${k} must be a number or text.`);
     }
     const existing = this.book.all().find((r) => r.copiedFrom === b.recipe.id);
-    const placed = place(b, this.parts, this.runtime.record);
+    // The files other models wait for keep their paths; this model's own are where the first copy put them.
+    const filesOf = (r: Recipe) => [...r.parts.flatMap((p) => (p.file ? [p.file] : [])), ...r.loras.map((l) => l.file), ...(templates.get(r.template)?.files ?? [])];
+    const known = existing ? new Set(filesOf(existing)) : null;
+    const coming = new Map<string, number | null>(this.book.all().filter((r) => r !== existing).flatMap(filesOf).map((f) => [f, null]));
+    for (const [path, { size }] of this.downloads?.inFlight ?? []) coming.set(path, size);
+    for (const f of known ?? []) coming.delete(f);
+    const placed = place(b, this.parts, this.runtime.record, coming);
     const t = w ? this.copiedTemplate(b, placed, base) : base!;
     const check = w ? checkTemplate(t, this.workflows!.nodes, base) : { problems: [], missingNodes: null };
     if (body.check === true) {
@@ -865,10 +871,9 @@ export class Images {
     if (check.problems.length) throw invalid(check.problems.join(" "));
     // Downloads first: a file its hub won't give (gone, changed or gated) is copied instead.
     const taken = new Set(this.parts.map((p) => p.file));
-    const known = existing ? new Set([...existing.parts.flatMap((p) => (p.file ? [p.file] : [])), ...existing.loras.map((l) => l.file), ...(templates.get(existing.template)?.files ?? [])]) : null;
     const switchToCopy = (p: Placed) => {
       if (!p.size || !copyable(p.file)) Object.assign(p, { how: "unavailable", to: p.file, reason: "Its hub didn't give it, and it can't be copied." });
-      else Object.assign(p, { how: "copy", to: copyPath(p.file, taken) });
+      else Object.assign(p, { how: "copy", to: copyPath(p.file, p.size, taken, coming) });
     };
     // Copying again keeps the places the first copy chose.
     if (known) for (const p of placed) if (p.how === "download" && !known.has(p.to)) switchToCopy(p);

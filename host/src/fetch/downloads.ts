@@ -9,9 +9,10 @@ import {
   renameSync, rmdirSync, statSync, statfsSync, truncateSync, unlinkSync, writeFileSync,
 } from "node:fs";
 import { basename, dirname, join, posix, relative, resolve, sep } from "node:path";
+import type { IncomingMessage } from "node:http";
 import { pipeline } from "node:stream/promises";
 import { Transform, type Readable } from "node:stream";
-import { VOICE_FILE, WHISPER_FILE, checkRepo, checkRepoPath, verdict, type Card, type Hub, type HubFile, type Source } from "./hubs.ts";
+import { VOICE_FILE, WHISPER_FILE, checkRepo, checkRepoPath, lowerEnding, verdict, type Card, type Hub, type HubFile, type Source } from "./hubs.ts";
 import { DownloadError, NEEDS_TOKEN, plainError, type Net } from "./net.ts";
 import { Folders, type Folder } from "../folders.ts";
 
@@ -67,7 +68,12 @@ export interface Download {
   gated: boolean;
   card: Card | null;
   tokenHost: string | null;
+  /** What the server said of the file whose first bytes are here, for one without a checksum: a changed file starts over. */
+  version?: Version;
 }
+
+/** A file at an address, told from its replacement: its ETag, when it was last changed, and its size. */
+interface Version { etag: string | null; modified: string | null; size: number }
 
 export type DownloadRequest =
   | { source: "huggingface" | "modelscope" | "civitai"; repo: string; revision?: string; files: string[] }
@@ -394,7 +400,7 @@ export class Downloader {
   }
 
   private destination(source: Source, repo: string, path: string): string {
-    return posix.join("lyrica", source, repo, checkRepoPath(path));
+    return lowerEnding(posix.join("lyrica", source, repo, checkRepoPath(path)));
   }
 
   /** Queues downloads. Everything is checked first; one refused file refuses the request. */
@@ -427,7 +433,7 @@ export class Downloader {
       const v = verdict(name);
       if (!v.allowed) throw new DownloadError(v.reason!, 403);
       if (req.sha256 !== undefined && !/^[0-9a-f]{64}$/i.test(req.sha256)) throw new DownloadError("sha256 must be 64 hex characters.");
-      const path = posix.join("lyrica", "url", url.hostname, checkRepoPath(name));
+      const path = lowerEnding(posix.join("lyrica", "url", url.hostname, checkRepoPath(name)));
       // A signed link's query (and any user and password in it) are credentials:
       // kept in memory for the transfer, never written down or shown.
       const shownUrl = `${url.protocol}//${url.host}${url.pathname}`;
@@ -487,7 +493,10 @@ export class Downloader {
       if (link) this.links.set(d.id, link);
       // A partial file of another file at this path would end up as the start of this one.
       const last = this.failedAt(d.path, folder);
-      if (last && sameFile(last, d)) d.received = this.partSize(d);
+      if (last && sameFile(last, d)) {
+        d.received = this.partSize(d);
+        if (last.version) d.version = last.version;
+      }
       else this.removePart(d);
       this.downloads.push(d);
     }
@@ -541,7 +550,7 @@ export class Downloader {
     if (typeof name !== "string" || !name || name.length > 255 || /[/\\\0]/.test(name) || name.startsWith(".")) throw new DownloadError("That isn't a file name.");
     if (!UPLOADABLE.some((e) => name.toLowerCase().endsWith(e))) throw new DownloadError("Only GGUF, safetensors and .bin files can be uploaded.", 403);
     if (typeof size !== "number" || !Number.isSafeInteger(size) || size <= 0) throw new DownloadError("size must be the file's size in bytes.");
-    const path = posix.join("lyrica", "upload", name);
+    const path = lowerEnding(posix.join("lyrica", "upload", name));
     const going = this.downloads.find((d) => d.path === path && UNFINISHED.includes(d.state));
     if (going) {
       if (going.source !== "upload" || going.state !== "uploading" || going.size !== size) throw new DownloadError(`${name} is already ${going.source === "upload" ? "uploading" : "downloading"}.`, 409);
@@ -703,7 +712,7 @@ export class Downloader {
       let have = existsSync(part) ? statSync(part).size : 0;
       // Whole, but stopped before its check: a server refuses a range that starts at the end (416), so the last byte
       // is asked for again.
-      if (d.size && have === d.size) truncateSync(part, --have);
+      if (have && have === (d.size || d.version?.size)) truncateSync(part, --have);
       // A retry carries on the checksum it had, when the partial file is exactly what it covers; otherwise it is
       // read again from the file (after a restart, that is minutes for a large one).
       const kept = this.hashes.get(d.id);
@@ -714,15 +723,17 @@ export class Downloader {
       sum = { sha256, bytes: have };
       const res = await this.o.net.get({
         url: link ?? d.from, token, tokenHost: d.tokenHost ?? undefined, signal: abort.signal,
-        headers: have ? { range: `bytes=${have}-` } : {},
+        headers: have ? { range: `bytes=${have}-`, ...ifSame(d.version) } : {},
       });
-      if (have && res.statusCode !== 206) {
-        // The server ignored the range: start again.
+      if (have && (res.statusCode !== 206 || replaced(d.version, res))) {
+        // The server ignored the range, or has another file at this address now: start again.
         res.destroy();
         truncateSync(part, 0);
         have = 0;
         return this.restartFresh(d);
       }
+      // Only a file nothing else can tell is wrong: a hub's has a checksum, and its CDNs name one file differently.
+      if (!have && !d.sha256 && !d.gitSha1) d.version = { etag: res.headers.etag ?? null, modified: res.headers["last-modified"] ?? null, size: Number(res.headers["content-length"]) || 0 };
       // Civitai gives sizes in kilobytes, as fractions: the transfer's own length is the exact one.
       const exact = Number(res.headers["content-length"]);
       if (d.source === "civitai" && !have && Number.isFinite(exact) && exact > 0) d.size = exact;
@@ -797,12 +808,13 @@ export class Downloader {
       d.verified = verified;
       this.retries.delete(d.id);
       this.o.log("downloaded", { id: d.id, verified });
-    } catch (e) {
+    } catch (error) {
+      const e = plainError(error);
       // A wrong or broken file leaves nothing behind; a broken connection, a
-      // busy server or a timeout keeps the partial file to resume.
-      const temporary = !(e instanceof ChecksumMismatch) && (!(e instanceof DownloadError) || e.status === 0 || e.status === 408 || e.status === 429 || e.status >= 500);
-      // Only the network or the server is tried again, not a refusal such as a missing token.
-      const network = temporary && (!(e instanceof DownloadError) || e.status !== 0);
+      // busy server, a timeout or a full disk keeps the partial file to resume.
+      const temporary = !(e instanceof ChecksumMismatch) && (e.status === 0 || e.status === 408 || e.status === 429 || e.status >= 500);
+      // Only the network or the server is tried again, not a refusal such as a missing token, nor the disk (507).
+      const network = temporary && e.status !== 0 && e.status !== 507;
       // A checksum already finished (a failure while checking) can't be carried on.
       const resumable = d.state === "downloading" ? sum : null;
       if (d.state !== "cancelled" && network && this.retryLater(d)) {
@@ -812,7 +824,7 @@ export class Downloader {
         this.removePart(d);
       } else {
         d.state = "failed";
-        d.error = plainError(e).message;
+        d.error = e.message;
         if (!temporary) this.removePart(d);
         this.o.log("download failed", { id: d.id });
       }
@@ -869,6 +881,9 @@ export class Downloader {
   private restartFresh(d: Download): void {
     d.state = "queued";
     d.received = 0;
+    // A link's size came from the file that was there.
+    if (d.source === "url") d.size = 0;
+    delete d.version;
   }
 
   /**
@@ -918,6 +933,20 @@ export class Downloader {
     this.o.log("deleted", { path: relative(folder.dir, full) });
     return path;
   }
+}
+
+/** Asks for the rest only of the file the first bytes came from. A weak ETag can't be asked by; the answer's is compared instead (`replaced`). */
+function ifSame(v?: Version): Record<string, string> {
+  const by = v?.etag ? (v.etag.startsWith("W/") ? null : v.etag) : v?.modified;
+  return by ? { "if-range": by } : {};
+}
+
+/** Whether a partial answer (206) is of another file than the first bytes came from. */
+function replaced(v: Version | undefined, res: IncomingMessage): boolean {
+  if (!v) return false;
+  const total = Number(res.headers["content-range"]?.split("/")[1]);
+  const { etag, "last-modified": modified } = res.headers;
+  return (v.size > 0 && total > 0 && total !== v.size) || (v.etag && etag ? v.etag !== etag : !!v.modified && !!modified && v.modified !== modified);
 }
 
 class ChecksumMismatch extends DownloadError {}

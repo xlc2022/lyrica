@@ -4,6 +4,7 @@
 // carries the pieces between the two hosts. Pure functions: images.ts holds the routes.
 import { createHash } from "node:crypto";
 import { basename, posix } from "node:path";
+import { lowerEnding } from "./fetch/hubs.ts";
 import type { RecordEntry } from "./downloads.ts";
 import { invalid } from "./http.ts";
 import type { Part, Role } from "./parts.ts";
@@ -148,9 +149,10 @@ export function readBundle(body: Record<string, unknown>): Bundle {
  * Where each of a bundle's files goes on this host. A file is here when this host has the same path, a recorded file
  * with its checksum, or one with its name and size; never one whose recorded checksum differs from its own. Otherwise one from
  * a hub downloads to the path a download gets (lyrica/<source>/<repo>/<path>), and any other GGUF or safetensors file
- * the source has is copied to lyrica/upload/<name>, prefixed with a hash of its path when that name is taken.
+ * the source has is copied to lyrica/upload/<name>, prefixed with a hash of its path when that name is taken. `coming`
+ * holds the files not here yet that other recipes wait for, or that are on their way, with their size when known.
  */
-export function place(b: Bundle, parts: Part[], record: Map<string, RecordEntry>): Placed[] {
+export function place(b: Bundle, parts: Part[], record: Map<string, RecordEntry>, coming: ReadonlyMap<string, number | null> = new Map()): Placed[] {
   const taken = new Set(parts.map((p) => p.file));
   const out: Placed[] = [];
   for (const f of b.files) {
@@ -180,15 +182,18 @@ export function place(b: Bundle, parts: Part[], record: Map<string, RecordEntry>
       out.push({ ...base, to: f.file, how: "unavailable", reason: "Only GGUF and safetensors files can be copied: put it there by hand." });
       continue;
     }
-    out.push({ ...base, to: copyPath(f.file, taken), how: "copy" });
+    out.push({ ...base, to: copyPath(f.file, f.size, taken, coming), how: "copy" });
   }
   return out;
 }
 
-/** Where a copied file arrives: lyrica/upload/<name>, prefixed with a hash of its path when that is taken. Takes it. */
-export function copyPath(file: string, taken: Set<string>): string {
-  let to = posix.join("lyrica", "upload", basename(file));
-  if (taken.has(to)) to = posix.join("lyrica", "upload", `${createHash("sha256").update(file).digest("hex").slice(0, 8)}-${basename(file)}`);
+/**
+ * Where a copied file arrives: lyrica/upload/<name>, prefixed with a hash of its path when that is taken, by a file here
+ * or by another one coming. One coming with the same name and size is the same file, as `place` has it. Takes it.
+ */
+export function copyPath(file: string, size: number | null, taken: Set<string>, coming: ReadonlyMap<string, number | null>): string {
+  let to = lowerEnding(posix.join("lyrica", "upload", basename(file)));
+  if (taken.has(to) || (coming.has(to) && coming.get(to) !== size)) to = lowerEnding(posix.join("lyrica", "upload", `${createHash("sha256").update(file).digest("hex").slice(0, 8)}-${basename(file)}`));
   taken.add(to);
   return to;
 }

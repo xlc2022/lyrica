@@ -317,8 +317,8 @@ function NetworkSection({ ctx }: { ctx: ShellContext }) {
             <fieldset key={pool} className="group">
               <legend>{pool === "general" ? "General threads" : "Private threads"}</legend>
               <Switch label="Internet" checked={n.internet} onChange={(internet) => change(pool, { internet })} />
-              <Switch label="Uploads" hint={`Off: commands, fetches and the browser can only read from the internet, not send files or forms. A web address can still carry a little text.${n.internet ? "" : " Needs Internet."}`} checked={n.uploads !== false} disabled={!n.internet} onChange={(uploads) => change(pool, { uploads })} />
-              <Switch label="Mullvad" hint={mullvadHint(n.internet, ctx.me.mullvad)} checked={!!n.mullvad} disabled={!n.internet || (!ctx.me.mullvad && !n.mullvad)} onChange={(mullvad) => change(pool, { mullvad })} />
+              <Switch label="Uploads" hint={`Off: commands, fetches and the browser can only read from the internet, not send files or forms. A web address can still carry a little text.${n.internet ? "" : " Needs Internet."}`} checked={n.uploads !== false} locked={!n.internet} onChange={(uploads) => change(pool, { uploads })} />
+              <Switch label="Mullvad" hint={mullvadHint(n.internet, ctx.me.mullvad)} checked={!!n.mullvad} locked={!n.internet || (!ctx.me.mullvad && !n.mullvad)} onChange={(mullvad) => change(pool, { mullvad })} />
               <Switch label="Page reader" hint="On: a fetched web page is read by the Cheap subagents model, and only its answer reaches the agent. The browser, commands and MCP tools still see pages whole." checked={!!n.pageReader} onChange={(pageReader) => change(pool, { pageReader })} />
               <Switch label="Local services (localhost)" hint={`Programs running on this server, such as a database. Never the server's own page.`} checked={n.services} onChange={(services) => change(pool, { services })} />
               <div className="field"><span>Allowed hosts</span>

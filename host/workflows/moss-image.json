@@ -25,6 +25,9 @@
   ],
   "references": 0,
   "mask": false,
+  "defaults": {
+    "shift": 5
+  },
   "workflow": {
     "pos": {
       "class_type": "CLIPTextEncode",

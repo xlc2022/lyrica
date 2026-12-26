@@ -86,6 +86,8 @@ struct Scan {
     lines: Vec<LayerId>,
     route: Route,
     used: Instant,
+    /// Held by the letter at work on it: the next waits its turn.
+    lettering: Arc<tokio::sync::Mutex<()>>,
 }
 
 impl Scan {
@@ -204,6 +206,7 @@ type Lettering = (Vec<u8>, Vec<Report>);
 
 /// A failure the caller made (400) or one of ours (500), with a message that
 /// never quotes the picture's text.
+#[derive(Debug)]
 struct Failure(StatusCode, String);
 
 impl IntoResponse for Failure {
@@ -269,7 +272,7 @@ async fn read(State(app): State<Arc<App>>, Query(query): Query<ReadQuery>, bytes
     ensure_loaded()?;
     ensure_picture(&bytes)?;
     let started = Instant::now();
-    let bytes = upright(bytes)?;
+    let bytes = as_seen(bytes)?;
     let (session, page) = import(&bytes).map_err(ours)?;
     let session = Arc::new(Mutex::new(session));
     let mut config = app_config();
@@ -328,21 +331,33 @@ async fn read(State(app): State<Arc<App>>, Query(query): Query<ReadQuery>, bytes
         (lines, ids, width, height)
     };
     let scan = Uuid::new_v4();
-    keep(&app, scan, Scan { session, page, lines: ids, route: query.route, used: Instant::now() });
+    keep(&app, scan, Scan { session, page, lines: ids, route: query.route, used: Instant::now(), lettering: Arc::default() });
     tracing::info!(lines = lines.len(), seconds = started.elapsed().as_secs_f32(), "read");
     Ok(Json(Read { scan, width, height, lines }))
 }
 
+/// Letters in a task of its own, which a caller that goes away doesn't cut
+/// short: the pipeline writes to the scan to its end whoever waits, so the
+/// task stays to put the scan back as it was (`letter_scan`).
 async fn letter(State(app): State<Arc<App>>, Json(request): Json<LetterRequest>) -> Result<Response, Failure> {
+    // Dropped with this call, when its caller goes away.
+    let (_waiting, gone) = tokio::sync::oneshot::channel::<()>();
+    tokio::spawn(letter_scan(app, request, gone)).await.map_err(|_| ours(anyhow::anyhow!("Headless Koharu's server failed while lettering (it panicked)")))?
+}
+
+/// One letter, whole or not at all: a call that fails, or whose caller has
+/// `gone`, takes the scan back to where it stood, so the next one doesn't
+/// draw this one's lines. One letter works on a scan at a time.
+async fn letter_scan(app: Arc<App>, request: LetterRequest, mut gone: tokio::sync::oneshot::Receiver<()>) -> Result<Response, Failure> {
     ensure_loaded()?;
     let started = Instant::now();
-    let (session, page, lines, route) = {
+    let (session, page, lines, route, lettering) = {
         let mut scans = app.scans.lock();
         // One past its life may still wait for the sweep.
         scans.retain(|_, scan| !scan.expired());
         let scan = scans.get_mut(&request.scan).ok_or_else(|| Failure(StatusCode::NOT_FOUND, "that scan is gone (scans last 15 minutes, and a host restart drops them); read the picture again".to_owned()))?;
         scan.used = Instant::now();
-        (Arc::clone(&scan.session), scan.page, scan.lines.clone(), scan.route)
+        (Arc::clone(&scan.session), scan.page, scan.lines.clone(), scan.route, Arc::clone(&scan.lettering))
     };
     ensure_lines(&request.lines, lines.len())?;
     let language = request.language.as_deref().unwrap_or("en");
@@ -354,42 +369,70 @@ async fn letter(State(app): State<Arc<App>>, Json(request): Json<LetterRequest>)
     config.translator.target = language.parse().map_err(|_| bad(format!("{language} isn't a language tag")))?;
     config.translator.texts = request.lines.iter().map(|each| (lines[each.line - 1], each.to.clone())).collect::<BTreeMap<_, _>>();
     let blocks: Vec<LayerId> = config.translator.texts.keys().copied().collect();
-    // Where the scan stood before this call: a refused call goes back
-    // there, so a line it refused isn't left set in boxes for the next.
+    let _turn = lettering.lock().await;
+    // The caller went away while another letter was at work.
+    let left = |gone: &mut tokio::sync::oneshot::Receiver<()>| matches!(gone.try_recv(), Err(tokio::sync::oneshot::error::TryRecvError::Closed));
+    if left(&mut gone) {
+        return Err(bad("the caller went away"));
+    }
+    // Where the scan stood before this call.
     let before = {
         let held = session.lock();
         (held.history().current, held.revision())
     };
-    let scan = request.scan;
-    run(&app, &session, Target::Blocks(blocks), [Stage::Inpaint, Stage::Translate], Some(config)).await?;
+    let (scan, count) = (request.scan, request.lines.len());
+    let lettered = match run(&app, &session, Target::Blocks(blocks), [Stage::Inpaint, Stage::Translate], Some(config)).await {
+        Ok(()) => draw(&app, &session, page, request.lines, lines, route).await,
+        Err(failure) => Err(failure),
+    };
+    let (png, reports) = match lettered {
+        Ok(lettered) if !left(&mut gone) => lettered,
+        other => {
+            let Failure(status, message) = other.err().unwrap_or_else(|| bad("the caller went away"));
+            if go_back(&mut session.lock(), &before).unwrap_or(false) {
+                return Err(Failure(status, message));
+            }
+            // Its history no longer reaches back to before this call: the
+            // scan can't be trusted, so it goes, and the caller reads again.
+            app.scans.lock().remove(&scan);
+            return Err(Failure(status, format!("{message}; this reading is gone, so read the picture again first")));
+        }
+    };
+    let overflowing = reports.iter().filter(|each| each.overflows).count();
+    tracing::info!(lines = count, overflowing, seconds = started.elapsed().as_secs_f32(), "lettered");
+    // Numbers and fixed words only, never the text.
+    let reports = serde_json::to_string(&reports).map_err(|error| ours(error.into()))?;
+    Ok(([(header::CONTENT_TYPE, "image/png".to_owned()), (header::HeaderName::from_static(LETTERED), reports)], png).into_response())
+}
+
+/// Sets the lines the pipeline wrote as `lettered` asks, and draws the page:
+/// its PNG and each line's report, or the lines its font can't draw.
+async fn draw(app: &Arc<App>, session: &Arc<Mutex<Session>>, page: PageId, lettered: Vec<Lettered>, lines: Vec<LayerId>, route: Route) -> Result<Lettering, Failure> {
     // Laying out and drawing may load a face (fonts/catalog.rs blocks on its
     // own runtime to read the file), which panics on one of this server's
     // async workers: it runs on a blocking thread, as the pipeline's stages
     // do. A panic there fails this call loudly rather than drop it.
-    let renderer = Arc::clone(&app);
-    let count = request.lines.len();
-    let lettered = tokio::task::spawn_blocking(move || -> Result<Result<Lettering, Failure>> {
+    let (renderer, session) = (Arc::clone(app), Arc::clone(session));
+    tokio::task::spawn_blocking(move || -> Result<Result<Lettering, Failure>> {
         let mut held = session.lock();
-        let ops = overrides(&held.project(), route, &request.lines, &lines)?;
+        let ops = overrides(&held.project(), route, &lettered, &lines)?;
         if !ops.is_empty() {
             held.apply(Edit { label: "Fit".to_owned(), ops })?;
         }
         // Each line's set size, before it shrinks past it.
         let set = {
             let project = held.project();
-            request
-                .lines
+            lettered
                 .iter()
                 .map(|each| Ok(block(&project, lines[each.line - 1])?.translation.as_ref().and_then(|text| text.style.chars.size)))
                 .collect::<Result<Vec<_>>>()?
         };
         if route == Route::Picture {
-            into_free_space(&renderer.renderer, &mut held, page, &request.lines, &lines)?;
-            fit_down(&renderer.renderer, &mut held, &request.lines, &lines)?;
+            into_free_space(&renderer.renderer, &mut held, page, &lettered, &lines)?;
+            fit_down(&renderer.renderer, &mut held, &lettered, &lines)?;
         }
         let project = held.project();
-        let reports = request
-            .lines
+        let reports = lettered
             .iter()
             .zip(set)
             .map(|(each, set)| {
@@ -398,14 +441,8 @@ async fn letter(State(app): State<Arc<App>>, Json(request): Json<LetterRequest>)
                 Ok(drawn)
             })
             .collect::<Result<Vec<_>>>()?;
-        if let Some(Failure(status, message)) = uncovered(&reports) {
-            if go_back(&mut held, &before)? {
-                return Ok(Err(Failure(status, message)));
-            }
-            // Its history no longer reaches back to before this call: the
-            // scan can't be trusted, so it goes, and the caller reads again.
-            renderer.scans.lock().remove(&scan);
-            return Ok(Err(Failure(status, format!("{message}; this reading is gone, so read the picture again first"))));
+        if let Some(failure) = uncovered(&reports) {
+            return Ok(Err(failure));
         }
         let frame = renderer.renderer.render(&held, page)?;
         let raster = frame.rasterize()?;
@@ -414,14 +451,8 @@ async fn letter(State(app): State<Arc<App>>, Json(request): Json<LetterRequest>)
         Ok(Ok((png, reports)))
     })
     .await
-    .map_err(|_| ours(anyhow::anyhow!("Headless Koharu's server failed while lettering (it panicked); the scan may need reading again")))?
-    .map_err(ours)?;
-    let (png, reports) = lettered?;
-    let overflowing = reports.iter().filter(|each| each.overflows).count();
-    tracing::info!(lines = count, overflowing, seconds = started.elapsed().as_secs_f32(), "lettered");
-    // Numbers and fixed words only, never the text.
-    let reports = serde_json::to_string(&reports).map_err(|error| ours(error.into()))?;
-    Ok(([(header::CONTENT_TYPE, "image/png".to_owned()), (header::HeaderName::from_static(LETTERED), reports)], png).into_response())
+    .map_err(|_| ours(anyhow::anyhow!("Headless Koharu's server failed while lettering (it panicked)")))?
+    .map_err(ours)?
 }
 
 #[derive(Deserialize)]
@@ -512,22 +543,48 @@ fn ensure_picture(bytes: &[u8]) -> Result<(), Failure> {
     Ok(())
 }
 
-/// The picture as it is seen: one a camera stored turned, with a tag that
-/// says how, as a PNG with its pixels turned. Koharu's decoders ignore the
-/// tag, and detection, the crops and the lettering all read these bytes.
-fn upright(bytes: Bytes) -> Result<Bytes, Failure> {
+/// The picture as it is seen, as a PNG where that differs from its bytes:
+/// one a camera stored turned, with a tag that says how, is turned, and one
+/// with clear pixels is laid on a plain ground (`on_ground`). Koharu's
+/// decoders ignore the tag and drop the transparency, which leaves whatever
+/// colour the clear pixels hold, often black; detection, the crops and the
+/// lettering all read these bytes.
+fn as_seen(bytes: Bytes) -> Result<Bytes, Failure> {
     let unreadable = || bad("that isn't a picture Headless Koharu can read");
     let mut decoder = koharu_renderer::image_reader(&bytes).ok().and_then(|reader| reader.into_decoder().ok()).ok_or_else(unreadable)?;
     // A tag that can't be read turns nothing.
     let turn = decoder.orientation().unwrap_or(Orientation::NoTransforms);
-    if turn == Orientation::NoTransforms {
+    let alpha = decoder.color_type().has_alpha();
+    if turn == Orientation::NoTransforms && !alpha {
         return Ok(bytes.clone());
     }
     let mut picture = image::DynamicImage::from_decoder(decoder).map_err(|_| unreadable())?;
+    let clear = alpha.then(|| picture.to_rgba8()).filter(|pixels| pixels.pixels().any(|pixel| pixel[3] < u8::MAX));
+    if let Some(pixels) = clear {
+        picture = on_ground(&pixels).into();
+    } else if turn == Orientation::NoTransforms {
+        return Ok(bytes.clone());
+    }
     picture.apply_orientation(turn);
     let mut png = Vec::new();
     picture.write_to(&mut Cursor::new(&mut png), image::ImageFormat::Png).map_err(|error| ours(error.into()))?;
     Ok(png.into())
+}
+
+/// A picture with clear pixels laid on white, or on black when what it shows
+/// is itself light (a white logo), which white would hide.
+fn on_ground(pixels: &image::RgbaImage) -> image::RgbImage {
+    let (mut light, mut seen) = (0u64, 0u64);
+    for image::Rgba([r, g, b, alpha]) in pixels.pixels().copied() {
+        light += (u64::from(r) * 299 + u64::from(g) * 587 + u64::from(b) * 114) / 1000 * u64::from(alpha);
+        seen += u64::from(alpha);
+    }
+    let ground: u32 = if light > seen * 200 { 0 } else { 255 };
+    image::RgbImage::from_fn(pixels.width(), pixels.height(), |x, y| {
+        let image::Rgba([r, g, b, alpha]) = *pixels.get_pixel(x, y);
+        let over = |colour: u8| ((u32::from(colour) * u32::from(alpha) + ground * (255 - u32::from(alpha)) + 127) / 255) as u8;
+        image::Rgb([over(r), over(g), over(b)])
+    })
 }
 
 /// A box of the picture as a PNG, base64.
@@ -1235,12 +1292,26 @@ mod tests {
         let stored = image::RgbImage::from_fn(40, 20, |x, _| image::Rgb([if x < 20 { 0 } else { 255 }; 3]));
         stored.write_to(&mut Cursor::new(&mut jpeg), image::ImageFormat::Jpeg).unwrap();
         let plain = Bytes::from(jpeg.clone());
-        assert_eq!(upright(plain.clone()).unwrap(), plain);
+        assert_eq!(as_seen(plain.clone()).unwrap(), plain);
         let exif = b"\xff\xe1\x00\x22Exif\0\0MM\x00\x2a\0\0\0\x08\x00\x01\x01\x12\x00\x03\0\0\0\x01\x00\x06\0\0\0\0\0\0";
         jpeg.splice(2..2, exif.iter().copied());
-        let turned = image::load_from_memory(&upright(jpeg.into()).unwrap()).unwrap().to_rgb8();
+        let turned = image::load_from_memory(&as_seen(jpeg.into()).unwrap()).unwrap().to_rgb8();
         assert_eq!(turned.dimensions(), (20, 40));
         assert!(turned.get_pixel(10, 5).0[0] < 50 && turned.get_pixel(10, 35).0[0] > 200);
+    }
+
+    #[test]
+    fn a_logo_on_clear_ground_keeps_its_contrast() {
+        // Clear pixels stored as black, as most programs save them, around ink of one colour.
+        let logo = |ink: u8| {
+            let pixels = image::RgbaImage::from_fn(20, 20, |x, _| if x < 10 { image::Rgba([ink, ink, ink, 255]) } else { image::Rgba([0, 0, 0, 0]) });
+            let mut png = Vec::new();
+            pixels.write_to(&mut Cursor::new(&mut png), image::ImageFormat::Png).unwrap();
+            let seen = image::load_from_memory(&as_seen(png.into()).unwrap()).unwrap();
+            assert!(!seen.color().has_alpha());
+            (seen.to_rgb8().get_pixel(2, 2).0[0], seen.to_rgb8().get_pixel(15, 2).0[0])
+        };
+        assert_eq!((logo(10), logo(250)), ((10, 255), (250, 0)));
     }
 
     #[test]

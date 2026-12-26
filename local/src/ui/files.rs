@@ -1058,6 +1058,19 @@ pub fn dialogs(s: &mut Session, ui: &mut Ui) {
     }
 }
 
+/// What the picture picker keeps between frames: the store's change count
+/// and the search, and the paths found for them.
+type Found = ((u64, String), Arc<Vec<String>>);
+
+/// Forgets the picture picker's paths and searches (on Lock): the next
+/// unlocked store counts its changes from 0 again.
+pub fn forget(ctx: &egui::Context) {
+    ctx.data_mut(|d| {
+        d.remove_by_type::<Found>();
+        d.remove_by_type::<String>();
+    });
+}
+
 /// A picture picker for a button: a search box over a grid of the store's
 /// pictures, newest first (the web's image picker). The path picked.
 pub fn pick_picture(button: &egui::Response, store: &Arc<Store>) -> Option<String> {
@@ -1072,7 +1085,7 @@ pub fn pick_picture(button: &egui::Response, store: &Arc<Store>) -> Option<Strin
             ui.data_mut(|d| d.insert_temp(qid.with("focused"), true));
         }
         let key = (store.generation(), q.clone());
-        let list = match ui.data(|d| d.get_temp::<((u64, String), Arc<Vec<String>>)>(qid.with("list"))) {
+        let list = match ui.data(|d| d.get_temp::<Found>(qid.with("list"))) {
             Some((k, list)) if k == key => list,
             _ => {
                 let list: Arc<Vec<String>> = Arc::new(media(store, "image/", &q, Sort::Newest).into_iter().map(|e| e.path).collect());
@@ -1185,5 +1198,31 @@ mod tests {
         assert_eq!(folders(&store), ["manga"]);
         store.delete("manga").unwrap();
         assert!(entries(&store, "", "", Sort::Name).is_empty());
+    }
+
+    /// The store counts its changes from 0 at each unlock, so the picker's
+    /// list from before Lock would pass for the new one's.
+    #[test]
+    fn the_picture_picker_starts_afresh_after_lock() {
+        let ctx = egui::Context::default();
+        crate::theme::install(&ctx);
+        egui_extras::install_image_loaders(&ctx);
+        let kept = || {
+            let dir = tempfile::tempdir().unwrap();
+            let store = Arc::new(Store::open(Vault::create(Vault::folder(dir.path()).unwrap(), "pass").unwrap()).unwrap());
+            let mut id = None;
+            ctx.run_ui(Default::default(), |ui| {
+                let b = ui.button("Image…");
+                egui::Popup::open_id(ui.ctx(), egui::Popup::default_response_id(&b));
+                pick_picture(&b, &store);
+                id = Some(b.id);
+            })
+            .textures_delta
+            .clear();
+            ctx.data_mut(|d| d.count::<Found>())
+        };
+        assert_eq!(kept(), 1);
+        forget(&ctx);
+        assert_eq!(ctx.data_mut(|d| (d.count::<Found>(), d.count::<String>())), (0, 0));
     }
 }

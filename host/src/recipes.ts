@@ -215,7 +215,8 @@ export class RecipeBook {
       // its template (several H3 starters share one: Turbo, w6a8, Cobijada).
       const own = this.starters.filter((s) => s.template === t.name && s.backend !== "sdcpp");
       const here = (path: string) => parts.some((q) => basename(q.file) === basename(path));
-      const starter = own.find((s) => s.parts.some((q) => q.role === main.role && basename(q.path) === basename(main.file)))
+      const exact = own.find((s) => s.parts.some((q) => q.role === main.role && basename(q.path) === basename(main.file)));
+      const starter = exact
         ?? own.find((s) => s.parts.filter((q) => q.role === "lora").every((q) => here(q.path))) ?? own[0];
       const recipeParts: RecipePart[] = [{ role: main.role, slot: main.slot, file: main.file, added: false }];
       if (main.role !== "checkpoint") {
@@ -240,6 +241,8 @@ export class RecipeBook {
       this.recipes.push({
         id: randomUUID(), name: prettyName(main.file), state: "proposed", arch: t.arch, template: t.name, does: t.does, useFor: "both",
         parts: recipeParts, loras: [], defaults: { ...(starter?.defaults ?? {}) }, base: null, starter: null,
+        // The limit is for the starter's own small file (w4a8, w6a8), not for its template.
+        ...(exact?.longestSeconds ? { longestSeconds: exact.longestSeconds } : {}),
       });
       used.add(main.file);
       made++;
@@ -451,6 +454,7 @@ export class RecipeBook {
     const found = this.recipes.find((r) => !r.starter && !r.base && r.parts.some((p) => !p.added && p.file === main) && same(r));
     if (found?.state === "confirmed") {
       found.starter = starter.id;
+      if (starter.longestSeconds) found.longestSeconds = starter.longestSeconds;
       fillMissing(found);
       this.save();
       return { recipe: found, toDownload };

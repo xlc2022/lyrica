@@ -67,6 +67,9 @@ export const VOICE_FILE = /(^|\/)voices\/[\w-]+\.bin$/;
  */
 export const WHISPER_FILE = /(^|\/)ggml-[\w.-]+\.bin$/;
 
+/** A path whose model file ends in small letters (`Mine.GGUF` is saved as `Mine.gguf`), as the scan and the servers look for it. */
+export const lowerEnding = (path: string) => path.replace(/\.(gguf|safetensors|bin)$/i, (e) => e.toLowerCase());
+
 /** Whether a file may be downloaded, and why not. */
 export function verdict(path: string): { allowed: boolean; reason: string | null } {
   const name = path.toLowerCase();

@@ -37,6 +37,17 @@
     "unreachable": "Unreachable",
     "unpaired": "Unpaired"
   },
+  "hostUpdates": {
+    "requested": "Updating",
+    "fetching": "Fetching",
+    "draining": "Draining",
+    "building": "Building",
+    "rolling-back": "Rolling back",
+    "folders": "Changing folders",
+    "engines": "Changing engines",
+    "to": "Updating to {release}",
+    "latest": "the latest merge"
+  },
   "reasoning": {
     "show": "Show reasoning",
     "hide": "Hide reasoning"

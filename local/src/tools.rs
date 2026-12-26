@@ -415,6 +415,12 @@ impl Tools {
         }
         let bytes = self.store.read_file(path)?;
         let text = std::str::from_utf8(&bytes).map_err(|_| anyhow!("{path} isn't text."))?;
+        // `read` shows lines without their endings: in a file with Windows
+        // ones, `old` is looked for with them, and `new` gets them too.
+        let crlf = |s: &str| s.replace("\r\n", "\n").replace('\n', "\r\n");
+        let (old_crlf, new_crlf) = (crlf(old), crlf(new));
+        let windows = text.find('\n').is_some_and(|i| text[..i].ends_with('\r')) && text.contains(&old_crlf);
+        let (old, new) = if windows || !text.contains(old) { (&old_crlf[..], &new_crlf[..]) } else { (old, new) };
         match text.matches(old).count() {
             0 => bail!("`old` isn't in {path}."),
             1 => {}
@@ -439,13 +445,14 @@ impl Tools {
         }
         let mut files = BTreeMap::new();
         let mut total = 0;
+        let exec = |path: &str| self.store.state().files.get(path).is_some_and(|f| f.exec);
         for (path, size) in self.store.list(&folder) {
             total += size;
             if total > RUN_FILES_MAX {
                 bail!("The folder is over {} MiB; run in a smaller one.", RUN_FILES_MAX >> 20);
             }
             let rel = if folder.is_empty() { path.clone() } else { path[folder.len() + 1..].to_string() };
-            files.insert(rel, self.store.read_file(&path)?.to_vec());
+            files.insert(rel, sandbox::RunFile { data: self.store.read_file(&path)?.to_vec(), exec: exec(&path) });
         }
         // Stop, Lock and Quit drop this turn, and the command ends with it.
         struct Ends(sandbox::Stop);
@@ -773,6 +780,22 @@ mod tests {
         assert!(err.to_string().contains("a/b.txt is a file"), "{err}");
     }
 
+    /// `read` leaves out Windows line endings, so `edit` takes lines without
+    /// them and keeps the file's own.
+    #[tokio::test]
+    async fn an_edit_keeps_windows_line_endings() {
+        let (_d, t) = tools();
+        let ev = |_e: Event| {};
+        t.store.write_file("w.txt", b"one\r\ntwo\r\nthree\r\n").unwrap();
+        t.call("edit", r#"{"path":"w.txt","old":"one\ntwo","new":"1\n2"}"#, &ev).await.unwrap();
+        t.call("edit", r#"{"path":"w.txt","old":"three","new":"3\n4"}"#, &ev).await.unwrap();
+        assert_eq!(&*t.store.read_file("w.txt").unwrap(), b"1\r\n2\r\n3\r\n4\r\n");
+        // Lines that end differently in one file are found as they are.
+        t.store.write_file("mixed", b"a\r\nb\nc\n").unwrap();
+        t.call("edit", r#"{"path":"mixed","old":"b\nc","new":"B\nC"}"#, &ev).await.unwrap();
+        assert_eq!(&*t.store.read_file("mixed").unwrap(), b"a\r\nB\nC\n");
+    }
+
     /// `rm out && mkdir out && echo > out/a`, and the reverse: every change is kept.
     #[test]
     fn a_command_can_turn_a_file_into_a_folder_and_back() {
@@ -780,11 +803,16 @@ mod tests {
         t.store.write_file("w/out", b"file").unwrap();
         t.store.write_file("w/dir/a", b"a").unwrap();
         t.store.make_folder("w/dir/empty").unwrap();
-        let changed = [("dir".to_string(), b"now a file".to_vec()), ("out/a".to_string(), b"x".to_vec())].into();
+        let changed = [("dir", &b"now a file"[..]), ("out/a", b"x")]
+            .map(|(p, data)| (p.to_string(), sandbox::RunFile { data: data.to_vec(), exec: p == "dir" }))
+            .into();
         let res = sandbox::RunResult { changed, deleted: vec!["dir/a".into(), "out".into()], ..Default::default() };
         t.store.apply_run("w", &res.deleted, &res.changed).unwrap();
         let paths: Vec<_> = t.store.list("").into_iter().map(|(p, _)| p).collect();
         assert_eq!(paths, ["w/dir", "w/out/a"]);
         assert_eq!(&*t.store.read_file("w/dir").unwrap(), b"now a file");
+        // An edit leaves a program runnable.
+        t.store.write_file("w/dir", b"edited").unwrap();
+        assert_eq!(["w/dir", "w/out/a"].map(|p| t.store.state().files[p].exec), [true, false]);
     }
 }

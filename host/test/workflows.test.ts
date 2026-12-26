@@ -236,6 +236,19 @@ describe("the workflow API", () => {
     expect(place({ recipe, workflow: null, files }, parts, new Map())).toEqual([expect.objectContaining({ how: "here", to: here.path })]);
   });
 
+  it("gives a copied file a place of its own while another of its name is on its way", () => {
+    const files = [{ file: "loras/style.safetensors", size: 9, sha256: null, origin: null }];
+    const bundle = { recipe: { id: "", name: "", template: "sdxl", useFor: "both" as const, parts: [], loras: [], defaults: {}, starter: null }, workflow: null, files };
+    const to = (coming: [string, number | null][]) => place(bundle, [], new Map(), new Map(coming))[0]!.to;
+    const plain = "lyrica/upload/style.safetensors";
+    expect(to([])).toBe(plain);
+    // Another size, or a file another model still waits for: not the same one.
+    expect(to([[plain, 10]])).toMatch(/^lyrica\/upload\/[0-9a-f]{8}-style\.safetensors$/);
+    expect(to([[plain, null]])).not.toBe(plain);
+    // The same file, shared by two models copied together.
+    expect(to([[plain, 9]])).toBe(plain);
+  });
+
   async function saveImported(s: Awaited<ReturnType<typeof stack>>, extra: Record<string, unknown> = {}) {
     const d = (await s.api("/host/v1/workflows/import", { body: { workflow: exported(), name: "SDXL styled", does: "create" } })).body.draft;
     return s.api("/host/v1/workflows", { body: { name: d.label, does: d.does, arch: d.arch, workflow: { ...d.workflow, ...extra }, loaders: d.loaders, clipType: d.clipType, video: d.video, parts: d.parts, loras: d.loras, defaults: d.defaults } });
