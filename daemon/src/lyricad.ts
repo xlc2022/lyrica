@@ -11,7 +11,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
   adoptLocalKiwix, adoptLocalSearxng, bootstrap, Cgroups, botChecks, kiwixAddress, isMounted, isTmpfs, codexImage, DEFAULT_NAME, HostRefused, isRestricted, WebTally, Keyring, Memory, Models, Offline, PersonaProposals, PersonaStore, PRONOUN_PRESETS, searxngAddress, selfName, setSelfName,
-  SystemdCredentials, ThreadPrefs, ThreadShares, Users, WrongPassword, Workspace, finishWipe, jobNotice, STOPPED_BY_AGENT, homeWiped, homeWipePending, useTailnetProxy, wipePending, wipePools, forgetVectors,
+  NotRemoved, SystemdCredentials, ThreadPrefs, ThreadShares, Users, WrongPassword, Workspace, finishWipe, jobNotice, STOPPED_BY_AGENT, homeWiped, homeWipePending, useTailnetProxy, wipePending, wipePools, forgetVectors,
   localDate, localTime, serverZone, wall, zonedTime, zoneOf,
   type Argon2Params, type CredentialStore, type Pool, type ThreadsLimits, type User,
 } from "@lyrica/core";
@@ -972,11 +972,12 @@ export class Lyricad implements Drainable {
    * memories in both pools, and their thread files; with `only`, that user's
    * alone, and only their running work is waited for. Running work stops first;
    * a locked user's user.db and home are cleaned at their next unlock. Users
-   * stay signed in. Logs a count only. While anything is running (a turn, a
+   * stay signed in. `filesLeft` when an unlocked user's thread files couldn't all go:
+   * their next unlock and the nightly sweep try again. Logs a count only. While anything is running (a turn, a
    * subagent, a sleep run) it is sent a stop and nothing is wiped: the
    * result lists what was running, and the wipe is asked for again.
    */
-  async wipeMemory(only?: string, keepSkills = false): Promise<{ wiped: boolean; busy: BusyItem[] }> {
+  async wipeMemory(only?: string, keepSkills = false): Promise<{ wiped: boolean; busy: BusyItem[]; filesLeft?: boolean }> {
     const s = this.services!;
     if (this.wipingNow) throw new HttpError(409, "a wipe is already running");
     // From here no new turn starts (refuseWhileDraining, host.draining) and ticks and sleep wait, until the wipe is done or gives way.
@@ -1001,16 +1002,22 @@ export class Lyricad implements Drainable {
       for (const id of unlocked) {
         try {
           await this.finishWipe(id, true);
+        } catch (err) {
+          this.log(`finishing a memory wipe failed: ${err instanceof NotRemoved ? err.message : (err as Error).name}`);
+        }
+        // Whatever the files did: without these, nothing they schedule from now on would run until they unlock again.
+        try {
           s.wakeups.load(id);
           s.routines.load(id);
           s.forge.load(id);
         } catch (err) {
-          this.log(`finishing a memory wipe failed: ${(err as Error).name}`);
+          this.log(`loading scheduled turns failed: ${(err as Error).name}`);
         }
         this.userEvents.changed(id);
       }
       this.log(`wiped memory for ${n} users`);
-      return { wiped: true, busy: [] };
+      const left = unlocked.some((id) => homeWipePending(this.keyring.self(), id));
+      return { wiped: true, busy: [], ...left ? { filesLeft: true } : {} };
     } finally {
       this.wipingNow = false;
       s.host.draining = this.drainingNow;
@@ -1094,7 +1101,7 @@ export class Lyricad implements Drainable {
       homeWiped(self, userId);
     } else {
       // As the nightly sweep, without holding up the unlock; a failure leaves the wipe pending for the next one.
-      void this.sweepUser(userId).then(() => homeWiped(self, userId), (err: Error) => this.log(`finishing a wipe's folders failed: ${err.name}`));
+      void this.sweepUser(userId).then((c) => { if (!c.failed) homeWiped(self, userId); }, (err: Error) => this.log(`finishing a wipe's folders failed: ${err.name}`));
     }
   }
 

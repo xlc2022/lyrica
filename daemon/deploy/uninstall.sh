@@ -23,15 +23,20 @@ esac
 [ "$(id -u)" = 0 ] || { echo "run this as root" >&2; exit 1; }
 say() { printf '%s\n' "$*"; }
 
-UNITS="lyricad lyrica-caddy lyrica-tailscaled lyrica-searxng lyrica-kiwix lyrica-update.path lyrica-update lyrica-probation lyrica-rollback"
+# The updater's first: one that stops in the middle of a switch starts lyricad again.
+UNITS="lyrica-update.path lyrica-update.service lyrica-probation.service lyrica-rollback.service lyricad.service lyrica-caddy.service lyrica-tailscaled.service lyrica-searxng.service lyrica-kiwix.service"
 if [ -d /run/systemd/system ]; then
   say "Stopping Lyrica's services..."
-  # shellcheck disable=SC2086
-  systemctl disable --now --quiet $UNITS 2>/dev/null || true
+  # One by one, and only what is installed: given a unit that isn't there, systemctl does nothing for the others either.
+  for u in $UNITS; do
+    [ ! -f "/etc/systemd/system/$u" ] || systemctl disable --now --quiet "$u" || say "Couldn't stop $u."
+  done
+  if systemctl is-active --quiet lyricad; then
+    say "lyricad is still running, so nothing was removed. Stop it (systemctl stop lyricad), then run this again." >&2
+    exit 1
+  fi
 fi
-for u in $UNITS; do
-  case "$u" in *.path) rm -f "/etc/systemd/system/$u" ;; *) rm -f "/etc/systemd/system/$u.service" ;; esac
-done
+for u in $UNITS; do rm -f "/etc/systemd/system/$u"; done
 rm -f /etc/sysctl.d/60-lyrica.conf /etc/tmpfiles.d/lyrica-clients.conf
 rm -rf /run/lyrica-clients
 [ -d /run/systemd/system ] && systemctl daemon-reload

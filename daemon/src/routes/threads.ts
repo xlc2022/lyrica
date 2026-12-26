@@ -541,7 +541,7 @@ export function threadRoutes(c: RouteContext): Route[] {
       const user = d.userFor(r);
       const c = await d.sweepUser(user.id);
       d.log(`clean up: ${sweepLine(c)}`);
-      return { folders: c.folders, worktrees: c.worktrees, snapshots: c.snapshots, records: c.records };
+      return { folders: c.folders, worktrees: c.worktrees, snapshots: c.snapshots, records: c.records, failed: c.failed };
     }),
     route("GET", `${t}/deleting`, (r): Api.ThreadDeleting => {
       const user = d.userFor(r);
