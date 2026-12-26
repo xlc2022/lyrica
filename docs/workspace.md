@@ -1900,7 +1900,10 @@ How it is enforced:
   or a networked sandbox can't start, network modes are refused: every thread
   runs with network off and `networkRefused` says why. `lyricad` runs it at
   startup (administrators see the reason in the control panel), and
-  `lyrica dev` prints it.
+  `lyrica dev` prints it. A sandbox that only didn't start, as before the
+  machine's network is up, is tried again after 10 s, then at twice the wait
+  each time up to 10 minutes, until one starts (`testNetworkAgain`); an escape
+  stands until `lyricad` restarts (`networkUnsafe`).
 - IPv4 only: sandboxes run `pasta --ipv4-only`, and IPv6 host entries are
   refused.
 - Machines don't depend on these switches: each connection's helper gets
@@ -3121,8 +3124,8 @@ use Chromium. A static page is checked once it parses and one preview
 looks right. It then names the offline
 libraries with their versions (`librariesLine`), and, where the sandbox has
 a Nix store, says Nix is there with flakes on, that what it builds lasts in
-`/nix`, not to install Nix separately or copy into `/nix/store`, and that
-`nix-collect-garbage` frees space (`NIX_LINE`). Subagents and child threads
+`/nix`, not to install Nix separately or copy into `/nix/store`, and never to
+collect its garbage (`NIX_LINE`). Subagents and child threads
 get the same section. Every run's environment has `SSL_CERT_FILE`, `NODE_EXTRA_CA_CERTS`
 and `REQUESTS_CA_BUNDLE` set to the real path of the host's
 `/etc/ssl/certs/ca-certificates.crt` (on NixOS its store path, which the
@@ -3300,24 +3303,25 @@ off, because each run's `/nix` was gone when it ended.
   `sandbox-fallback`, so builds get Nix's sandbox nested inside the workspace sandbox
   where the kernel allows a further user namespace, and run without it
   where it doesn't. `auto-optimise-store = true` keeps one copy of files
-  with the same contents. `min-free` (10 GiB, `NIX_MIN_FREE`) and
-  `max-free` (30 GiB, `NIX_MAX_FREE`) start a garbage collection during a
-  build when free space is less than `min-free`, and stop it when
-  `max-free` is free. Nix's default `min-free` is 0, which is off.
+  with the same contents. `min-free = 0` keeps Nix from collecting garbage
+  during a build: each sandbox has its own processes, so Nix can't see what
+  the pool's other threads use and would delete it.
   `NIX_SSL_CERT_FILE` is the CA bundle. The
   `nix.conf` under `~/.config/nix` adds to them. Fetching needs the
   thread's internet on, or `cache.nixos.org` and the flake inputs' hosts
   allowed.
-- **Space.** The agent can run `nix-collect-garbage`, which the prompt
-  mentions. Nix also collects during a build when space is low (`min-free`
-  above). The nightly sweep runs `nix-collect-garbage` in a pool's store
+- **Space.** Only `lyricad` collects garbage, for the same reason; the prompt
+  tells the agent never to. The nightly sweep runs `nix-collect-garbage` in a pool's store
   (`Workspace.collectNix`) when no run of that pool uses the store and
   one of these conditions is true:
-  - The home has less free space than `min-free`.
+  - The home has less than 10 GiB free (`NIX_MIN_FREE`).
   - The store had no run for `AUTO_RESOLVE_DAYS` (7 days), and the store
     had a run after the last collection. A store from before
     `nix/<pool>.used` existed starts to count its idle days at the first
     sweep.
+
+  A run that starts during a collection ends it and waits until it has
+  ended (`collectStore`), and the next sweep tries again.
 
   It does not collect every night, because then each working day
   downloads its `nix develop` shells again. The collection runs in a
@@ -3328,7 +3332,7 @@ off, because each run's `/nix` was gone when it ended.
   the home workspace like other files there. Deleting the user deletes it
   with the home.
 - **Forgetting and wiping.** A forgotten thread's flake sources can stay in
-  its pool's store until `nix-collect-garbage`. Wipe memory empties every
+  its pool's store until the next collection. Wipe memory empties every
   pool's store (`emptyHome` in `daemon/src/sweep.ts`, which gives Nix's
   read-only folders write permission back first), since it holds copies of
   thread files; it is a rebuildable cache.

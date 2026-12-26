@@ -19,7 +19,7 @@ import { cleanUploadName, freeName, PANEL_DIR, saveStdin, ThreadFiles, type File
 import { isMounted, isTmpfs, mountGocryptfs, unmountGocryptfs } from "./home.ts";
 import { maskSecrets, type ExecutionTarget } from "./ops.ts";
 import { Browser, browseArgv, type BrowserProcess } from "../browse.ts";
-import { BROWSER_PROFILE, FAMILY_ROOT, liveRuns, Sandbox, sandboxHas, sandboxNix, SHARED, usedMark, WORKDIR, type Credentials, type Sandboxed, type SandboxSpec } from "./sandbox.ts";
+import { BROWSER_PROFILE, collectStore, FAMILY_ROOT, liveRuns, Sandbox, sandboxHas, sandboxNix, SHARED, usedMark, WORKDIR, type Credentials, type Sandboxed, type SandboxSpec } from "./sandbox.ts";
 import { CACHE_DIR, CACHE_LIMIT_KIB, CLEAN_SCRIPT, cleanupReason, HOME_CACHES, TRIM_SCRIPT } from "./packages.ts";
 import { NIX_MIN_FREE } from "./nix.ts";
 export { FAMILY_ROOT } from "./sandbox.ts";
@@ -1104,13 +1104,16 @@ export class Workspace {
 
   /** Why network modes are refused on this host, if the self-test found a reason. */
   networkRefused: string | undefined;
+  /** Whether that reason is an escape, which stands: a sandbox that only didn't start may start later (the network wasn't up yet). */
+  networkUnsafe = false;
 
   /**
    * Checks, on this host, that a sandbox can't undo its own firewall: it
    * tries a nested user namespace followed by `nft flush ruleset`, and a
    * connection the rules block. If any of it works, or a networked sandbox
    * can't start at all, every thread runs with network off and the reason is
-   * kept in `networkRefused`. lyricad calls this at startup.
+   * kept in `networkRefused`. lyricad calls this at startup, and again while
+   * a networked sandbox only didn't start.
    */
   async selfTest(): Promise<string | undefined> {
     const dir = mkdtempSync(join(tmpdir(), "lyrica-selftest-"));
@@ -1129,6 +1132,7 @@ export class Workspace {
       const r = await box.run(["bash", "-c", probe], { timeoutMs: 30_000 });
       const out = r.stdout.toString();
       const escape = /ESCAPE:(.*)/.exec(out)?.[1];
+      this.networkUnsafe = !!escape;
       if (escape) this.networkRefused = `the sandbox ${escape}`;
       else if (r.code !== 0 || !out.includes("DONE")) this.networkRefused = `a networked sandbox didn't start: ${r.stderr.toString().trim() || `exit ${r.code}`}`;
       else this.networkRefused = undefined;
@@ -1331,8 +1335,9 @@ export class Workspace {
    * with `nix-collect-garbage` in a sandbox with no network and no thread's
    * folder, while no run uses the store, and only when the home has less
    * free space than NIX_MIN_FREE or the store's last run is `idleMs` old and
-   * came after the last collection. Returns whether it collected; throws with
-   * the reason when the run failed.
+   * came after the last collection. A run that starts meanwhile ends it
+   * (collectStore). Returns whether it collected; throws with the reason when
+   * the run failed.
    */
   async collectNix(userId: string, pool: Pool, idleMs: number, now = new Date()): Promise<boolean> {
     const tools = sandboxNix();
@@ -1348,9 +1353,12 @@ export class Workspace {
     const collected = time(`${dir}.collected`) ?? 0;
     const idle = used !== undefined && now.getTime() - used >= idleMs && collected < used;
     if (!low && !idle) return false;
-    const box = new Sandbox({ grants: [], network: { internet: false, services: false, hosts: [] }, nix: { dir, tools }, ...this.cg(), bwrap: this.opts.bwrap });
-    const out = await box.run(["nix-collect-garbage"], { timeoutMs: 60 * 60_000 });
-    if (out.code !== 0) throw new Error(cleanupReason(out.code, out.stderr.toString()));
+    const box = new Sandbox({ grants: [], network: { internet: false, services: false, hosts: [] }, nix: { dir, tools, collecting: true }, ...this.cg(), bwrap: this.opts.bwrap });
+    const whole = await collectStore(dir, async (signal) => {
+      const out = await box.run(["nix-collect-garbage"], { timeoutMs: 60 * 60_000, signal });
+      if (out.code !== 0) throw new Error(cleanupReason(out.code, out.stderr.toString()));
+    });
+    if (!whole) return false;
     // Marked after the run's own use mark, so an idle store isn't collected again until a thread uses it.
     const done = new Date();
     try { utimesSync(`${dir}.collected`, done, done); } catch { writeFileSync(`${dir}.collected`, ""); }

@@ -82,7 +82,7 @@ export interface SandboxSpec {
    * /nix, and the Nix the tools give it (sandboxNix). Its first run after
    * the tools change registers them in it (nix.ts, SEED).
    */
-  nix?: { dir: string; tools: NixTools; seeding?: true };
+  nix?: { dir: string; tools: NixTools; seeding?: true; collecting?: true };
   /**
    * The user's pool's download cache (Workspace.cacheDir), mounted read-write
    * at CACHE_DIR, with CACHE_ENV pointing npm and uv at it (packages.ts).
@@ -301,6 +301,41 @@ const live = new Map<string, number>();
 /** How many runs that mount `dir` (a pool's Nix store or download cache) are alive now: the sweep touches neither while one is. */
 export function liveRuns(dir: string): number {
   return live.get(dir) ?? 0;
+}
+/** Counts a run in a pool folder until the function it returns is called. */
+function claim(dir: string): () => void {
+  live.set(dir, liveRuns(dir) + 1);
+  let held = true;
+  return () => {
+    if (!held) return;
+    held = false;
+    const n = liveRuns(dir) - 1;
+    if (n > 0) live.set(dir, n); else live.delete(dir);
+  };
+}
+
+/** Garbage collections under way, by store: ends one, and resolves once it has ended. */
+const collecting = new Map<string, () => Promise<void>>();
+/**
+ * Runs `collect` (a run whose `nix` says `collecting`) while no other run uses the store, since Nix can't see what
+ * another sandbox uses and would delete it. A run that starts meanwhile aborts it and waits until it has ended: Nix
+ * drops a path from its database before the files, so one cut short leaves a sound store. Resolves false when a run
+ * used the store, before or meanwhile.
+ */
+export async function collectStore(dir: string, collect: (signal: AbortSignal) => Promise<void>): Promise<boolean> {
+  if (liveRuns(dir) > 0 || collecting.has(dir)) return false;
+  const stop = new AbortController();
+  const done = collect(stop.signal);
+  collecting.set(dir, () => { stop.abort(); return done.catch(() => {}); });
+  try {
+    await done;
+    return true;
+  } catch (err) {
+    if (stop.signal.aborted) return false;
+    throw err;
+  } finally {
+    collecting.delete(dir);
+  }
 }
 /** A file beside a pool's store, `<store>.used`, whose time is the store's last run: out of every sandbox's reach. */
 export const usedMark = (nixDir: string): string => `${nixDir}.used`;
@@ -554,7 +589,20 @@ export class Sandbox implements ExecutionTarget {
    * launcher on the host.
    */
   async start(argv: string[], cwd?: string, extra: Record<string, string> = {}, o: { offline?: boolean } = {}): Promise<Sandboxed> {
-    if (this.spec.nix && !this.spec.nix.seeding) await this.seedNix(this.spec.nix);
+    const nix = this.spec.nix;
+    if (!nix || nix.seeding) return this.begin(argv, cwd, extra, o);
+    // Counted before anything is awaited, so a collection never starts between here and the run.
+    const release = claim(nix.dir);
+    try {
+      if (!nix.collecting) await collecting.get(nix.dir)?.();
+      await this.seedNix(nix);
+      return await this.begin(argv, cwd, extra, o);
+    } finally {
+      release(); // the run itself is counted by now (counted)
+    }
+  }
+
+  private async begin(argv: string[], cwd: string | undefined, extra: Record<string, string>, o: { offline?: boolean }): Promise<Sandboxed> {
     // Offline: the sandbox's folders and tools as always, and no way out at all. No relay, so no credentials either.
     if (o.offline) return this.launch(argv, cwd, [], undefined, extra, true);
     let forward = this.spec.forward ?? [];
@@ -799,13 +847,8 @@ export class Sandbox implements ExecutionTarget {
   private counted(child: ChildProcess, store: string | undefined): void {
     const dirs = [store, this.spec.cache].filter((d): d is string => !!d);
     if (!dirs.length) return;
-    for (const d of dirs) live.set(d, (live.get(d) ?? 0) + 1);
-    let ended = false;
-    const end = () => {
-      if (ended) return;
-      ended = true;
-      for (const d of dirs) { const n = (live.get(d) ?? 1) - 1; if (n > 0) live.set(d, n); else live.delete(d); }
-    };
+    const claims = dirs.map(claim);
+    const end = () => { for (const release of claims) release(); };
     // A run that never started may say only "error".
     child.once("close", end);
     child.once("error", end);

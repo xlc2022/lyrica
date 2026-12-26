@@ -136,7 +136,8 @@ name is logged once, up to 64 names.
 - **Changing the passphrase** (`POST …/admin/passphrase/change` with the current one, administrators; or `lyrica admin passphrase` while lyricad is stopped, which it refuses while `lyricad.sock` answers) rekeys self.db in place: `lyricad` keeps running, and from then on only the new passphrase opens `self.db`. A wrong current passphrase is refused (`403`) and changes nothing; a saved passphrase is re-saved with the new one; if the re-save fails, the saved copy is removed and the response carries a note to save it again. Old update snapshots of self.db keep the old passphrase, which still opens them.
 - When unlocked it builds `Workspace` with its own two ports as `excludePorts`, and
   runs `selfTest()`. If network is refused, the reason is logged and shown to
-  administrators (`GET …/admin/status`).
+  administrators (`GET …/admin/status`), and where a networked sandbox only
+  didn't start, the test runs again until one does.
 - On SIGTERM it stops its nightly timer (no sweep, routine or sleep starts
   after it), closes every listener and the connections still open on them
   (SearXNG's open tunnels included), stops every subagent run, sleep and
