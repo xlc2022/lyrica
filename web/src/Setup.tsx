@@ -79,7 +79,7 @@ export function Setup({ userId, onCreated, onDone }: { userId?: string; onCreate
             <label className="field grow"><span>Repeat</span><input type="password" autoComplete="new-password" value={repeat} disabled={!!userId} onChange={(e) => setRepeat(e.target.value)} /></label>
           </div>
           <Switch label="Start unlocked" checked={unlocked} disabled={!creds.available || !!userId} onChange={setUnlocked}
-            hint={creds.available ? `Saved with systemd-creds, so the server starts unlocked after a restart.` : creds.reason ?? "This machine can't save credentials."} />
+            hint={creds.available ? `Saved with systemd-creds, so the server starts unlocked after a restart.` : `This machine can't save credentials${creds.reason ? `: ${creds.reason}` : ""}.`} />
           <ErrorText error={mismatch} />
           {!userId && <div className="row"><button className={step === "code" ? "primary" : ""} disabled={!code.trim() || !passphrase || !repeat}>Continue</button></div>}
         </form>
