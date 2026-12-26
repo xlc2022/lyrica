@@ -168,8 +168,8 @@ dashboard shows (host/PAIRING.md), then **Models** picks a model per task.
 
 ## Hosts
 
-Every paired host is asked for its state each 30 seconds, and for its
-models too when the client has none from it. A message whose model isn't
+Every paired host is asked for its state, models and recipes each 30
+seconds, so a change made on it shows without a restart. A message whose model isn't
 known asks its host first.
 
 The client pairs as another client of each host, the same way lyricad
@@ -237,7 +237,8 @@ for the limits of cleanup.
 
 The viewer shows text (line numbers, the web's code colours on egui's
 highlighter, Ctrl-F), Markdown (the client's own renderer over
-`pulldown-cmark`, also used for chat replies), pictures and SVG, PDF (`hayro`), HTML
+`pulldown-cmark`, also used for chat replies; a store picture in a table
+is a link in its cell, where the web draws it), pictures and SVG, PDF (`hayro`), HTML
 (Blitz: no scripts, nothing fetched; resources only from the store beside
 the page), MP4 clips with H.264 (`mp4`, OpenH264) and sound (`symphonia`;
 MP3, AAC, FLAC, Ogg Vorbis, WAV), played over the PulseAudio socket

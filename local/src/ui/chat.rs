@@ -69,8 +69,7 @@ pub fn new_chat(s: &mut Session) {
     let id = crate::store::Vault::new_id();
     let model = s.task("conversation");
     let system = s.store.state().settings.system_prompt.clone();
-    let meta =
-        ChatMeta { id: id.clone(), title: "New chat".into(), model, system, effort: None, ablate: None, loras: None, updated: now() };
+    let meta = ChatMeta { id: id.clone(), title: UNNAMED.into(), model, system, effort: None, ablate: None, loras: None, updated: now() };
     let _ = s.store.update(|st| st.chats.insert(0, meta));
     s.view = View::Chat(id);
     s.viewer = None;
@@ -257,6 +256,14 @@ pub(super) fn set_meta(s: &Session, id: &str, f: impl FnOnce(&mut ChatMeta)) {
     });
 }
 
+const UNNAMED: &str = "New chat";
+
+/// The title a chat takes from its first message.
+fn title_of(text: &str) -> String {
+    let t: String = text.lines().next().unwrap_or("").chars().take(48).collect();
+    if t.is_empty() { UNNAMED.into() } else { t }
+}
+
 /// Sends `text` as the operator's next message, with the pictures attached.
 fn send(s: &mut Session, rt: &tokio::runtime::Runtime, waker: &Waker, id: &str, text: String, images: Vec<String>) {
     let Some(v) = s.chats.get_mut(id) else { return };
@@ -272,8 +279,12 @@ fn send(s: &mut Session, rt: &tokio::runtime::Runtime, waker: &Waker, id: &str, 
     v.records.push(rec);
     let first = v.records.iter().filter(|r| r.role() == "user").count() == 1;
     if first {
-        let t: String = text.lines().next().unwrap_or("").chars().take(48).collect();
-        set_meta(s, id, |m| m.title = if t.is_empty() { "New chat".into() } else { t });
+        // A name the operator chose stays.
+        set_meta(s, id, |m| {
+            if m.title == UNNAMED {
+                m.title = title_of(&text);
+            }
+        });
     }
     start(s, rt, waker, id);
 }
@@ -404,8 +415,12 @@ fn truncate(s: &mut Session, id: &str, keep: usize) -> bool {
     }
     v.records.truncate(keep);
     v.heights.truncate(keep);
+    v.editing.take_if(|(at, _)| *at >= keep);
     v.used = None;
     v.added = 0;
+    if let Some(r) = s.reading.take_if(|r| r.chat == id && r.at >= keep) {
+        r.task.abort();
+    }
     true
 }
 
@@ -418,8 +433,18 @@ fn regenerate(s: &mut Session, rt: &tokio::runtime::Runtime, waker: &Waker, id: 
 
 /// Edit: the operator's message at `at` is replaced by `text` and answered.
 fn resend(s: &mut Session, rt: &tokio::runtime::Runtime, waker: &Waker, id: &str, at: usize, text: String) {
-    let images = s.chats.get(id).and_then(|v| v.records.get(at)).map(|r| r.images.clone()).unwrap_or_default();
+    let Some(v) = s.chats.get(id) else { return };
+    let first = !v.records.iter().take(at).any(|r| r.role() == "user");
+    let (old, images) = v.records.get(at).map(|r| (title_of(r.text()), r.images.clone())).unwrap_or_default();
     if truncate(s, id, at) {
+        if first {
+            // The title made from the old text is made again from the new one.
+            set_meta(s, id, |m| {
+                if m.title == old {
+                    m.title = UNNAMED.into();
+                }
+            });
+        }
         send(s, rt, waker, id, text, images);
     }
 }
@@ -1473,5 +1498,37 @@ mod tests {
             visited.extend(focused);
         }
         assert!(visited.windows(3).any(|w| w == ["before", "edit", "after"]), "{visited:?}");
+    }
+
+    /// A chosen name stays when the first message is sent or edited, a name
+    /// made from that message follows it, and going back to an earlier message
+    /// ends what belonged to the later ones: an open edit box, a reading.
+    #[test]
+    fn going_back_in_a_chat_keeps_its_name_and_drops_what_came_after() {
+        use crate::ui::{Reading, View, tests::session};
+        let rt = tokio::runtime::Runtime::new().unwrap();
+        let (_dir, mut s, waker, _rx) = session(&rt);
+        let View::Chat(id) = s.view.clone() else { panic!("a chat") };
+        s.chats.entry(id.clone()).or_default().loaded = true;
+        let title = |s: &super::Session| s.store.state().chats.iter().find(|m| m.id == id).unwrap().title.clone();
+        let idle = |s: &mut super::Session| s.chats.get_mut(&id).unwrap().live = None;
+        super::send(&mut s, &rt, &waker, &id, "first question".into(), vec![]);
+        assert_eq!(title(&s), "first question");
+        idle(&mut s);
+        super::resend(&mut s, &rt, &waker, &id, 0, "better question".into());
+        assert_eq!(title(&s), "better question");
+        idle(&mut s);
+        super::set_meta(&s, &id, |m| m.title = "Tax 2026".into());
+        super::resend(&mut s, &rt, &waker, &id, 0, "third question".into());
+        assert_eq!(title(&s), "Tax 2026");
+        idle(&mut s);
+
+        super::send(&mut s, &rt, &waker, &id, "later".into(), vec![]);
+        idle(&mut s);
+        s.chats.get_mut(&id).unwrap().editing = Some((1, "later, being edited".into()));
+        let task = rt.spawn(std::future::pending());
+        s.reading = Some(Reading { chat: id.clone(), at: 1, task });
+        assert!(super::truncate(&mut s, &id, 1));
+        assert!(s.chats[&id].editing.is_none() && s.reading.is_none());
     }
 }

@@ -394,6 +394,13 @@ fn language(path: &str) -> &str {
 
 pub struct Viewer {
     pub path: String,
+    /// The version of the file that is loaded below.
+    blob: String,
+    /// A menu was open as the last frame ended, so Escape is its.
+    menu: bool,
+    /// A text field had the focus as the last frame ended: egui takes it on
+    /// Escape before this frame runs.
+    typing: bool,
     pub source: bool,
     pub actual: bool,
     pub text: Option<Result<String, String>>,
@@ -408,6 +415,9 @@ pub fn open(s: &mut Session, path: &str) {
     s.files.notice = None;
     s.viewer = Some(Viewer {
         path: path.to_string(),
+        blob: String::new(),
+        menu: false,
+        typing: false,
         source: false,
         actual: false,
         text: None,
@@ -440,6 +450,11 @@ pub fn ui(s: &mut Session, ui: &mut Ui) {
         s.viewer = None;
         return;
     };
+    if v.blob != entry.blob {
+        // Written again since it was read, by the agent or a tool.
+        (v.text, v.pdf, v.html, v.player) = (None, None, None, None);
+        v.blob = entry.blob.clone();
+    }
     let k = kind(&path);
     let small = entry.size <= TEXT_LIMIT;
     let pics = if k == Kind::Picture { siblings(&store, &path) } else { vec![] };
@@ -448,8 +463,9 @@ pub fn ui(s: &mut Session, ui: &mut Ui) {
     let mut go: Option<String> = None;
     let mut export = false;
     let mut menu: Option<&str> = None;
-    // Escape closes the viewer, not while a dialog over it is open.
-    let no_dialog = ui.ctx().memory(|m| m.top_modal_layer().is_none());
+    // Escape closes the innermost open surface (docs/ux.md §3): a dialog, a menu
+    // or a field first, then Find, then the viewer.
+    let mut escape = ui.input(|i| i.key_pressed(egui::Key::Escape)) && !v.menu && ui.ctx().memory(|m| m.top_modal_layer().is_none());
 
     // Header: path, facts, then the actions.
     egui::Frame::new().inner_margin(egui::Margin::symmetric(24, 10)).show(ui, |ui| {
@@ -504,7 +520,7 @@ pub fn ui(s: &mut Session, ui: &mut Ui) {
                 }
             });
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                if w::icon_button(ui, "close", "Close").clicked() || (no_dialog && ui.input(|i| i.key_pressed(egui::Key::Escape))) {
+                if w::icon_button(ui, "close", "Close").clicked() {
                     close = true;
                 }
                 // File actions, as the web viewer's ⋯.
@@ -689,8 +705,12 @@ pub fn ui(s: &mut Session, ui: &mut Ui) {
                 ui.horizontal(|ui| {
                     ui.add_space(24.0);
                     let r = w::field(ui, &mut v.find, "Find", false, 260.0);
-                    w::autofocus(ui, &r);
-                    if w::icon_button_sm(ui, "close", "Close find").clicked() {
+                    let leave = escape && (r.lost_focus() || !v.typing);
+                    if !leave {
+                        w::autofocus(ui, &r);
+                    }
+                    escape &= !leave;
+                    if w::icon_button_sm(ui, "close", "Close find").clicked() || leave {
                         v.finding = false;
                         v.find.clear();
                     }
@@ -708,6 +728,8 @@ pub fn ui(s: &mut Session, ui: &mut Ui) {
             }
         }
     }
+
+    close |= escape && !v.typing;
 
     if export {
         super::files::export_all(s, vec![path.clone()]);
@@ -730,6 +752,10 @@ pub fn ui(s: &mut Session, ui: &mut Ui) {
         open(s, &n);
     } else if close {
         s.viewer = None;
+    }
+    if let Some(v) = s.viewer.as_mut() {
+        v.menu = egui::Popup::is_any_open(ui.ctx());
+        v.typing = ui.ctx().text_edit_focused();
     }
 }
 
@@ -904,5 +930,53 @@ mod cache_tests {
         let pictures = INCLUDED.lock().unwrap();
         let shown = |p: &String| pictures.held.iter().any(|h| h.uri.contains(&store.state().files[p].blob));
         assert!(shown(&paths[0]) && paths.iter().filter(|p| shown(p)).count() <= 3);
+    }
+
+    /// Escape goes to the innermost open thing (a menu, then Find, then the
+    /// file), and a file written again while open shows its new text.
+    #[test]
+    fn escape_closes_the_innermost_and_a_changed_file_is_read_again() {
+        use egui::{Event, Key, Modifiers, Popup};
+        let rt = tokio::runtime::Runtime::new().unwrap();
+        let (_dir, mut s, _waker, _rx) = crate::ui::tests::session(&rt);
+        s.store.write_file("a.txt", b"first version").unwrap();
+        open(&mut s, "a.txt");
+        let ctx = egui::Context::default();
+        theme::install(&ctx);
+        egui_extras::install_image_loaders(&ctx);
+        let frame = |s: &mut Session, key: Option<(Key, Modifiers)>, menu: bool| {
+            let mut input = egui::RawInput::default();
+            if let Some((key, modifiers)) = key {
+                input.events.push(Event::ModifiersChanged(modifiers));
+                input.events.push(Event::Key { key, physical_key: None, pressed: true, repeat: false, modifiers });
+            }
+            ctx.run_ui(input, |root| {
+                let b = root.button("menu");
+                if menu {
+                    Popup::open_id(root.ctx(), Popup::default_response_id(&b));
+                }
+                Popup::menu(&b).show(|ui| ui.label("item"));
+                ui(s, root);
+            })
+            .textures_delta
+            .clear();
+        };
+        let escape = Some((Key::Escape, Modifiers::NONE));
+        frame(&mut s, None, false);
+        frame(&mut s, Some((Key::F, Modifiers::COMMAND)), false);
+        frame(&mut s, None, false);
+        assert!(s.viewer.as_ref().unwrap().finding);
+        frame(&mut s, None, true);
+        frame(&mut s, escape, false);
+        assert!(s.viewer.as_ref().is_some_and(|v| v.finding), "the menu took it");
+        frame(&mut s, None, false);
+        frame(&mut s, escape, false);
+        assert!(s.viewer.as_ref().is_some_and(|v| !v.finding), "Find took it");
+
+        s.store.write_file("a.txt", b"second version").unwrap();
+        frame(&mut s, None, false);
+        assert_eq!(s.viewer.as_ref().unwrap().text, Some(Ok("second version".into())));
+        frame(&mut s, escape, false);
+        assert!(s.viewer.is_none());
     }
 }

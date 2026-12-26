@@ -626,6 +626,7 @@ impl App {
             self.rt.block_on(teardown(replies, tasks, hosts.into_iter().map(|h| async move { h.forget().await.map(|_| ()) }), FORGET_FOR));
         }
         viewer::forget(ctx);
+        files::forget(ctx);
     }
 
     fn handle(&mut self, ctx: &egui::Context, m: Msg) {
@@ -875,22 +876,17 @@ impl App {
     }
 }
 
-/// How often every paired host is asked for its state.
+/// How often every paired host is asked for its state and models.
 const ASK_EVERY: Duration = Duration::from_secs(30);
 
 /// Fetches a host's status, models and recipes.
 pub fn refresh(rt: &tokio::runtime::Runtime, waker: &Waker, s: &Session, fp: &str) {
-    ask(rt, waker, s, fp, true);
-}
-
-/// Fetches a host's status and, with `lists`, its models and recipes.
-fn ask(rt: &tokio::runtime::Runtime, waker: &Waker, s: &Session, fp: &str, lists: bool) {
     let Some(h) = s.hosts.get(fp) else { return };
     let host = h.host.clone();
     let (waker, fp) = (waker.clone(), fp.to_string());
     rt.spawn(async move {
         let st = host.status().await.map_err(|e| e.to_string());
-        let up = lists && st.is_ok();
+        let up = st.is_ok();
         waker.send(Msg::Status(fp.clone(), st));
         if up {
             waker.send(Msg::Models(fp.clone(), host.models().await.map_err(|e| e.to_string())));
@@ -942,15 +938,14 @@ impl eframe::App for App {
             return;
         }
         self.sidebar(ui);
-        // A host turned on or off after Unlock shows as it is, and one that is
-        // back lists its models again.
+        // A host turned on or off after Unlock shows as it is, and what changed
+        // on it (a new model, its context length) shows without a restart.
         if self.asked.elapsed() >= ASK_EVERY
             && let Some(s) = &self.session
         {
             self.asked = Instant::now();
-            for (fp, h) in &s.hosts {
-                let known = matches!(h.status, Some(Ok(_))) && !h.models.is_empty();
-                ask(&self.rt, &self.waker, s, fp, !known);
+            for fp in s.hosts.keys() {
+                refresh(&self.rt, &self.waker, s, fp);
             }
         }
         ctx.request_repaint_after(ASK_EVERY.saturating_sub(self.asked.elapsed()));

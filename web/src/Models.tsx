@@ -80,7 +80,7 @@ export function stateOf(ep: Endpoint, host?: Host): { dot: string; word: string;
     const s = host.status.state;
     if (hostUpdating(host.status) && !fetchingEngines(host.status)) {
       const u = host.status.update!;
-      return u.models ? { dot: "info", word: "Changing folders" } : u.engines ? { dot: "info", word: "Changing engines" } : { dot: "info", word: UPDATE_STEPS[u.state] ?? "Updating", ...(u.tag ? { tip: `Updating to ${releaseName(u.tag)}` } : {}) };
+      return u.models ? { dot: "info", word: SHARED_UI.hostUpdates.folders } : u.engines ? { dot: "info", word: SHARED_UI.hostUpdates.engines } : { dot: "info", word: UPDATE_STEPS[u.state] ?? SHARED_UI.hostUpdates.requested, ...(u.tag ? { tip: SHARED_UI.hostUpdates.to.replace("{release}", releaseName(u.tag)) } : {}) };
     }
     if (s === "running") return ep.listError ? listNotRead(ep.listError) : { dot: "up", word: SHARED_UI.hostStates.running };
     if (s === "restarting") return { dot: "info", word: SHARED_UI.hostStates.restarting };
@@ -111,7 +111,7 @@ export function StateWord({ ep, host }: { ep: Endpoint; host?: Host }) {
 }
 
 /** A host update's step as its state word (host/update.sh's states); "requested" waits for the updater to pick it up. */
-const UPDATE_STEPS: Partial<Record<string, string>> = { requested: "Updating", fetching: "Fetching", draining: "Draining", building: "Building", "rolling-back": "Rolling back" };
+const UPDATE_STEPS: Partial<Record<string, string>> = SHARED_UI.hostUpdates;
 /** Why a host's update failed, from the updater's step (host/API.md, "POST /host/v1/update"). */
 function updateFailure(step: string | undefined): string {
   if (step === "fetch") return "it couldn't fetch the release; check that its deploy key is added";
@@ -169,7 +169,7 @@ function FolderFacts({ status }: { status: HostStatus }) {
   );
 }
 /** A release by its name: its update tag, or "the latest merge" for a commit with none (the updater labels it "main"). */
-const releaseName = (tag: string | undefined) => (tag?.startsWith("update/") ? tag : "the latest merge");
+const releaseName = (tag: string | undefined) => (tag?.startsWith("update/") ? tag : SHARED_UI.hostUpdates.latest);
 /**
  * Update… in a host's ⋯: what Lyrica runs, a tagged release or the latest merge, when the host can go to it (lyricad runs
  * one from its updater, the host has an updater that takes it, isn't updating and runs another commit), otherwise why

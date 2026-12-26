@@ -37,6 +37,18 @@ pub fn host_state(state: &str) -> &'static str {
     word("hostStates", state)
 }
 
+/// What a host's updater is doing (web/src/shared.json `hostUpdates`): its
+/// step (requested, fetching, draining, building, rolling-back), folders, engines.
+pub fn host_update(key: &str) -> &'static str {
+    word("hostUpdates", key)
+}
+
+/// An updating host's tooltip: a release by its tag, or the latest merge for one without.
+pub fn updating_to(tag: &str) -> String {
+    let release = if tag.starts_with("update/") { tag } else { word("hostUpdates", "latest") };
+    word("hostUpdates", "to").replace("{release}", release)
+}
+
 /// The reasoning fold's words: "Show reasoning" while shut, "Hide reasoning" while open.
 pub fn reasoning(open: bool) -> &'static str {
     word("reasoning", if open { "hide" } else { "show" })
@@ -120,6 +132,10 @@ mod tests {
         for s in ["running", "paused", "pausing", "restarting", "unreachable"] {
             host_state(s);
         }
+        for s in ["requested", "fetching", "draining", "building", "rolling-back", "folders", "engines"] {
+            host_update(s);
+        }
+        updating_to("main");
         reasoning(true);
         for k in [
             "followUp",
