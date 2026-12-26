@@ -334,10 +334,17 @@ test("the Files panel: a tree one folder at a time, a file shown, search, the Im
   } else {
     await expect(beside.getByRole("heading", { level: 1, name: "hello files" })).toBeVisible();
     await expect(beside.getByText("You said: hello files")).toBeVisible();
+    // One unsent text per thread: typed here, it is in the thread's own box behind the viewer too.
+    await beside.getByLabel("Message", { exact: true }).fill("typed beside the file");
   }
   if (process.env.SCREENSHOTS) await page.screenshot({ path: `${process.env.SCREENSHOTS}/viewer-markdown-${page.viewportSize()!.width}.png` });
   await page.keyboard.press("Escape");
   await expect(viewer).toHaveCount(0);
+  if (!phone(page)) {
+    const box = page.getByLabel("Message", { exact: true });
+    await expect(box).toHaveValue("typed beside the file");
+    await box.fill("");
+  }
   await panel.getByLabel("Search files").fill(tray.slice(0, 6));
   await expect(panel.getByRole("button", { name: `uploads/${tray}`, exact: true })).toBeVisible();
   await expect(panel.getByRole("button", { name: /plan\.md/ })).toHaveCount(0);

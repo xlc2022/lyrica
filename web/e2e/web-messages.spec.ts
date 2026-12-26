@@ -564,6 +564,59 @@ test("text typed while a new thread opens goes into the new thread's box", async
   await expect(box).toHaveValue("still thinking");
 });
 
+test("a message that fails after its thread or Home was left keeps its text, and Home doesn't pull the person back", async ({ page, baseURL }) => {
+  await enter(page, baseURL!);
+  await newThread(page, "General");
+  const box = page.getByLabel("Message", { exact: true });
+  const first = page.url();
+  const home = first.replace(/\/t\/.*/, "");
+  const leaveFor = (url: string) => page.evaluate((h) => { location.hash = h; }, new URL(url).hash);
+  let answer!: () => void;
+  const hold = async (how: "abort" | "continue") => {
+    const held = new Promise<void>((r) => { answer = r; });
+    await page.unroute("**/messages");
+    await page.route("**/messages", async (route) => { if (route.request().method() !== "POST") return route.fallback(); await held; await route[how](); });
+  };
+
+  // From a thread: the text waits in its box, saved.
+  await hold("abort");
+  await send(page, "typed in one go");
+  await expect(box).toHaveValue("");
+  await leaveFor(home);
+  await expect(page.getByPlaceholder("Start a new thread…")).toBeVisible();
+  answer();
+  const toast = page.locator(".toast");
+  await expect(toast).toContainText("not sent");
+  await toast.getByRole("button").click();
+  await leaveFor(first);
+  await expect(box).toHaveValue("typed in one go");
+  await page.reload();
+  await expect(box).toHaveValue("typed in one go");
+
+  // From Home: a failure leaves the text in the new thread; a send that goes through leaves the person where they are.
+  for (const how of ["abort", "continue"] as const) {
+    await leaveFor(home);
+    await expect(page.getByPlaceholder("Start a new thread…")).toBeVisible();
+    await hold(how);
+    const posted = page.waitForRequest((r) => r.method() === "POST" && r.url().endsWith("/messages"));
+    await send(page, `from home, ${how}`);
+    const thread = /threads\/(?:general)\/([^/]+)\/messages/.exec((await posted).url())![1]!;
+    await leaveFor(first);
+    await expect(page.getByRole("heading", { level: 1, name: "New thread" })).toBeVisible();
+    answer();
+    if (how === "abort") {
+      await expect(toast).toContainText("not sent");
+      await toast.getByRole("button").click();
+      await leaveFor(first.replace(/\/t\/.*/, `/t/general/${thread}`));
+      await expect(box).toHaveValue("from home, abort");
+    } else {
+      await page.waitForResponse((r) => r.url().endsWith("/messages") && r.request().method() === "POST");
+      await page.waitForTimeout(300);
+      expect(page.url()).toBe(first);
+    }
+  }
+});
+
 test("a reaction from the quick row shows as a chip, the full picker opens, and pressing the chip takes it off", async ({ page, baseURL }) => {
   await enter(page, baseURL!);
   await newThread(page, "General");

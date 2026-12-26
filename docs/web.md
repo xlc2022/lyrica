@@ -1389,6 +1389,10 @@ creates the thread, then PATCHes its changed settings, uploads its files and
 sends the first message with their paths. Dictation uses `POST …/transcribe?pool=`
 without creating a thread. Leaving home discards the unsent text and files,
 except text typed while a new thread opens (**Opening a new thread**, below).
+A message still being sent when home is left goes on: the thread it starts
+doesn't open by itself, and if the send fails, its text waits in that thread's
+message box (or on home, when no thread was started) and a toast that stays
+says so.
 
 The content is one column in a centred block at most 960 px wide.
 Beneath the box the cards sit side by side (auto-fit, each at least 240 px) and
@@ -1970,8 +1974,14 @@ local/cloud chip and preset, then each model host's state as a dot and word.
   settings refresh that a change overtakes is dropped. A `settings` event (an approved plan)
   refreshes them. The unsent text is kept on lyricad as the thread's draft
   (`…/draft`), encrypted with the thread's store: loaded when the thread
-  opens (not over what was typed by then; an attached file's path goes under it), saved a second after typing stops, on blur
-  and on leaving, and cleared by a send, unless another device has saved other text since; nothing is kept in the browser. A
+  opens (above what was typed by then), saved a second after typing stops, on blur
+  and on leaving, and cleared by a send, unless another device has saved other text since; nothing is kept in the browser's storage.
+  The page holds one copy per thread (`src/drafts.ts`), shared by every
+  message box that shows the thread (its page, and the one beside a file).
+  Nothing is saved before the stored draft has loaded; a load or save that
+  fails is tried again, with the reason in the error line meanwhile. A send
+  or upload that fails after the thread was left puts its text back in the
+  draft and says so in a toast that stays. A
   draft over 64 KiB shows "The draft is too long to keep." in the error line.
   The + menu's Images switch has the tooltip "Image creation and editing in
   this thread."

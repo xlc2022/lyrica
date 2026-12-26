@@ -4,8 +4,9 @@
 // the thread's mode (Shift+Tab cycles) and Send (Stop during a turn with an
 // empty draft). "/" at the start opens the commands (Commands.tsx). The unsent text is kept on lyricad, one
 // draft per thread, never in the browser.
-import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ComponentProps, type ReactNode } from "react";
-import { draft as loadDraft, saveDraft, upload, type Pool, type ThreadSettings, type ThreadSettingsChange } from "./api.ts";
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ComponentProps, type Dispatch, type ReactNode, type SetStateAction } from "react";
+import { upload, type Pool, type ThreadSettings, type ThreadSettingsChange } from "./api.ts";
+import { draftOf } from "./drafts.ts";
 import { useHandover } from "./new-thread.ts";
 import { Icon } from "./icons.tsx";
 import { agentName } from "./name.ts";
@@ -13,7 +14,7 @@ import { ATTACH_EVENT, ATTACH_KEY, EDIT_IMAGE_EVENT, EDIT_MESSAGE_EVENT, type Ed
 import { basename, findPaths, isImagePath, PATH, Thumb, type FileLinks } from "./paths.tsx";
 import { ModePicker, nextMode, ToolsMenu, type GrantedMachine } from "./Modes.tsx";
 import { MicButton, stopReading, useDictation } from "./Voice.tsx";
-import { sendsOnEnter } from "./ui.tsx";
+import { sendsOnEnter, useAlive } from "./ui.tsx";
 import { useCommands, type CommandEnv } from "./Commands.tsx";
 import SHARED_UI from "./shared.json";
 
@@ -36,7 +37,7 @@ export function ComposerRow({ settings, onSettings, onAttach, onTools, mic, chil
   );
 }
 
-export function Composer({ pool, base, busy, onSend, onStop, settings, machines, onSettings, onError, commands }: {
+export function Composer({ pool, base, busy, onSend, onStop, settings, machines, onSettings, onError, onLost, commands }: {
   pool: Pool; base: string; busy: boolean; /** `draft`: the unsent text as this box last loaded or saved it, which the send clears. */
   onSend: (text: string, draft?: string) => Promise<boolean>;
   /** Stops the turn and hands back the text of the follow-ups that drops. */
@@ -45,86 +46,55 @@ export function Composer({ pool, base, busy, onSend, onStop, settings, machines,
   /** The thread's granted machines with their limits, for the mode menu. */
   machines?: GrantedMachine[];
   onSettings: (change: ThreadSettingsChange) => void;
-  /** Dictation's and commands' problems, for the conversation's error line. */
-  onError: (message: string) => void;
+  /** Dictation's, commands' and the unsent text's problems, for the conversation's error line. */
+  onError: Dispatch<SetStateAction<string>>;
+  /** Says what went wrong once the thread has been left, where nothing here shows it. */
+  onLost: (message: string) => void;
   /** What "/" commands work on (Commands.tsx); absent, the box has none. */
   commands?: CommandEnv;
 }) {
-  const [draft, setDraft] = useState("");
   const [uploads, setUploads] = useState<Upload[]>([]);
   const [dragging, setDragging] = useState(false);
   const area = useRef<HTMLTextAreaElement>(null);
   const nextId = useRef(0);
+  const alive = useAlive();
 
-  // The draft on lyricad: loaded once per thread, filling the box unless the user has typed by then; text the app put in
-  // meanwhile (an attached file's path) goes after it. It is saved a second after typing stops, on blur and on leaving.
-  // `known` is the text lyricad holds for `base` (unknown until loaded), so the same text is never saved twice; a pending
-  // save carries its own base, so one thread's text never lands in another.
-  const known = useRef<{ base: string; text?: string }>({ base });
-  const pending = useRef<{ base: string; text: string; timer: number } | undefined>(undefined);
-  const saving = useRef<Promise<unknown>>(Promise.resolve());
-  const typed = useRef(false);
-  const [loaded, setLoaded] = useState(false);
+  // The unsent text (drafts.ts): one copy per thread, so a second box for it beside an open file shows the same.
+  const unsent = useMemo(() => draftOf(base), [base]);
   const report = useRef(onError);
   report.current = onError;
-
-  const write = useCallback((b: string, text: string, keepalive = false) => {
-    const k = known.current;
-    const ours = k.base === b;
-    if (ours && k.text === text) return;
-    const before = ours ? k.text : undefined;
-    if (ours) k.text = text;
-    const failed = (e: Error) => {
-      if (known.current.base === b && known.current.text === text) known.current.text = before;
-      report.current(e.message);
+  // Where the caret stood from the end, when text came in above it.
+  const caret = useRef<[number, number]>(undefined);
+  const subscribe = useCallback((show: () => void) => {
+    let told = "";
+    const tell = () => {
+      const { problem } = unsent, was = told;
+      told = problem;
+      if (problem || was) report.current((shown) => problem || (shown === was ? "" : shown));
     };
-    // Leaving the page can't wait for an earlier save; otherwise saves go in order. Browsers cap a keepalive
-    // body at 64 KB, so a draft near the limit may not save on leaving; the blur and timed saves still have it.
-    if (keepalive) void saveDraft(b, text, true).catch(failed);
-    else saving.current = saving.current.then(() => saveDraft(b, text)).catch(failed);
-  }, []);
-  const cancel = () => {
-    if (pending.current) clearTimeout(pending.current.timer);
-    pending.current = undefined;
-  };
-  const flush = useCallback((keepalive = false) => {
-    const p = pending.current;
-    if (!p) return;
-    clearTimeout(p.timer);
-    pending.current = undefined;
-    write(p.base, p.text, keepalive);
-  }, [write]);
-
-  useEffect(() => {
-    let live = true;
-    known.current = { base };
-    typed.current = false;
-    setLoaded(false);
-    loadDraft(base).then((d) => {
-      if (!live) return;
-      known.current = { base, text: d.text };
-      if (d.text) setDraft((cur) => (typed.current ? cur : cur ? `${d.text.replace(/\n$/, "")}\n${cur}` : d.text));
-      setLoaded(true);
-    }, () => { if (live) setLoaded(true); });
-    const leave = () => flush(true);
-    addEventListener("pagehide", leave);
-    return () => { live = false; removeEventListener("pagehide", leave); flush(); };
-  }, [base, flush]);
-
-  useEffect(() => {
-    if (!loaded) return;
-    const k = known.current.text;
-    if (k === undefined ? !draft : draft === k) { cancel(); return; }
-    cancel();
-    pending.current = { base, text: draft, timer: window.setTimeout(() => flush(), 1000) };
-  }, [draft, loaded, base, flush]);
+    const leave = unsent.subscribe((change) => {
+      if (change === "problem") return tell();
+      const el = area.current;
+      if (change === "above" && el && document.activeElement === el) caret.current = [el.value.length - el.selectionStart, el.value.length - el.selectionEnd];
+      show();
+    });
+    tell();
+    return leave;
+  }, [unsent]);
+  const draft = useSyncExternalStore(subscribe, () => unsent.text);
+  const setDraft = useCallback((next: string | ((d: string) => string)) => unsent.set(next), [unsent]);
+  useLayoutEffect(() => {
+    const el = area.current, from = caret.current;
+    caret.current = undefined;
+    if (el && from) el.setSelectionRange(el.value.length - from[0], el.value.length - from[1]);
+  }, [draft]);
 
   // Attach from the Files panel: its paths go in on their own lines, as an upload's does. Chosen on the
   // Files page on a phone, they wait in session storage for this thread's box.
   const addPaths = useCallback((paths: string[]) => {
     setDraft((d) => (d && !d.endsWith("\n") ? `${d}\n` : d) + paths.map((p) => `${p}\n`).join(""));
     area.current?.focus();
-  }, []);
+  }, [setDraft]);
   useEffect(() => {
     const on = (e: Event) => {
       const { detail } = e as CustomEvent<AttachRequest>;
@@ -149,17 +119,17 @@ export function Composer({ pool, base, busy, onSend, onStop, settings, machines,
     };
     addEventListener(EDIT_IMAGE_EVENT, on);
     return () => removeEventListener(EDIT_IMAGE_EVENT, on);
-  }, [base, onSettings]);
+  }, [base, onSettings, setDraft]);
 
   useEffect(() => {
     const on = (e: Event) => {
       const { detail } = e as CustomEvent<EditMessageRequest>;
       if (detail.base !== base) return;
-      detail.handled = true; typed.current = true; setDraft(detail.text); area.current?.focus();
+      detail.handled = true; setDraft(detail.text); area.current?.focus();
     };
     addEventListener(EDIT_MESSAGE_EVENT, on);
     return () => removeEventListener(EDIT_MESSAGE_EVENT, on);
-  }, [base]);
+  }, [base, setDraft]);
 
   // Dictated text goes in at the caret, with a space on each side where it meets other text.
   const insert = useCallback((text: string) => {
@@ -174,22 +144,20 @@ export function Composer({ pool, base, busy, onSend, onStop, settings, machines,
       requestAnimationFrame(() => { el?.focus(); el?.setSelectionRange(caret, caret); });
       return before + piece + after;
     });
-  }, [draft.length]);
+  }, [draft.length, setDraft]);
   const mic = useDictation({ base, onText: insert, onError });
 
   // "/" commands: a popover above the box while one is typed; a sent line naming one runs it instead.
   const [said, setSaid] = useState("");
   const menuId = useId();
-  // The text as a command just left it, before the render that shows it: /new empties the box, then starts the thread.
-  const text = useRef(draft);
-  text.current = draft;
-  const cmd = useCommands(draft, (t) => { typed.current = true; text.current = t; setDraft(t); area.current?.focus(); }, commands,
+  const cmd = useCommands(draft, (t) => { setDraft(t); area.current?.focus(); }, commands,
     { say: setSaid, fail: onError, id: menuId });
 
   const moving = useHandover({
-    pool, base, area, empty: () => loaded && !text.current,
-    gave: () => { cancel(); if (known.current.text) write(base, ""); },
-    take: (t) => { typed.current = true; setDraft(t); },
+    // /new empties the box, then starts the thread.
+    pool, base, area, empty: () => unsent.loaded && !unsent.text,
+    gave: () => { unsent.set(""); unsent.save(); },
+    take: setDraft,
   });
 
   // Grow with the text, up to the CSS max-height. The text is measured in a hidden copy of the box: collapsing the box
@@ -215,6 +183,7 @@ export function Composer({ pool, base, busy, onSend, onStop, settings, machines,
   const attach = (files: Iterable<File>) => {
     for (const file of files) {
       const id = nextId.current++;
+      const release = unsent.hold(); // left meanwhile, the thread's unsent text still gets the path
       setUploads((u) => [...u, { id, name: file.name, progress: 0 }]);
       const update = (patch: Partial<Upload>) => setUploads((u) => u.map((x) => (x.id === id ? { ...x, ...patch } : x)));
       upload(`${base}/uploads?name=${encodeURIComponent(file.name)}`, file, (progress) => update({ progress }))
@@ -222,29 +191,18 @@ export function Composer({ pool, base, busy, onSend, onStop, settings, machines,
           setDraft((d) => (d && !d.endsWith("\n") ? `${d}\n` : d) + path + "\n");
           setUploads((u) => u.filter((x) => x.id !== id));
           area.current?.focus();
-        }, (e: Error) => update({ error: e.message }));
+        }, (e: Error) => { if (alive.current) update({ error: e.message }); else onLost(`${file.name} not uploaded: ${e.message}`); })
+        .finally(release);
     }
   };
 
-  /** Text that comes back to the box goes above what was typed meanwhile. */
-  const handBack = (text: string) => { if (text) setDraft((d) => (d ? `${text}\n\n${d}` : text)); };
   const submit = async () => {
     const text = draft.trim();
     if (!text || moving()) return;
     if (!uploads.length && cmd.runLine(text)) return;
     if (uploads.some((x) => !x.error)) return;
     stopReading();
-    // A send clears the draft this box saved, so nothing pending goes; a refused one keeps it, and the text comes back.
-    cancel();
-    const k = known.current;
-    const before = k.text;
-    k.text = "";
-    setDraft("");
-    await saving.current; // an earlier save lands before the send clears it
-    if (!(await onSend(text, before))) {
-      if (k.text === "") k.text = before;
-      handBack(text);
-    }
+    await unsent.send(text, (stored) => onSend(text, stored));
   };
 
   return (
@@ -290,8 +248,8 @@ export function Composer({ pool, base, busy, onSend, onStop, settings, machines,
             aria-label="Message"
             placeholder={mic.state === "recording" ? "Listening…" : busy ? SHARED_UI.messages.followUp : `Message ${agentName()}`}
             value={draft}
-            onChange={(e) => { typed.current = true; setDraft(e.target.value); }}
-            onBlur={() => flush()}
+            onChange={(e) => setDraft(e.target.value)}
+            onBlur={() => unsent.save()}
             onPaste={(e) => { if (e.clipboardData.files.length) { e.preventDefault(); attach(e.clipboardData.files); } }}
             {...cmd.aria}
             onKeyDown={(e) => {
@@ -309,7 +267,7 @@ export function Composer({ pool, base, busy, onSend, onStop, settings, machines,
           {settings && <ModePicker mode={settings.mode} machines={machines} bypass={settings.bypassAllowed} parent={settings.parentMode} onChange={(mode) => onSettings({ mode })} />}
           {/* Keyed apart: Stop can put text back in the box, and one button turned into Send during the click would send it. */}
           {busy && !draft.trim()
-            ? <button key="stop" type="button" className="icon send" aria-label="Stop" title="Stop" onClick={() => handBack(onStop())}><Icon name="stop" /></button>
+            ? <button key="stop" type="button" className="icon send" aria-label="Stop" title="Stop" onClick={() => unsent.handBack(onStop())}><Icon name="stop" /></button>
             : <button key="send" type="submit" className="icon send" aria-label="Send" title={busy ? "Send when the turn ends" : "Send"} disabled={!draft.trim()}><Icon name="up" /></button>}
         </ComposerRow>
       </div>

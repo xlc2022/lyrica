@@ -1,8 +1,9 @@
 // The signed-in layout: the sidebar, and the page the route points at.
-import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from "react";
 import { createPortal } from "react-dom";
 import { get, patch, post, upload, threadPath, u, type Display, type DisplayChange, type LogoutResponse, type Me, type Pool, type SearchHit, type State, type ThreadGroup, type ThreadSort, type ThreadSummary, type ThreadSettings, type ThreadSettingsChange, type UserCard } from "./api.ts";
 import { asPanel, href, go, panelRoute, parse, type Panel, type Route } from "./route.ts";
+import { draftOf } from "./drafts.ts";
 import { startThread, useHandover } from "./new-thread.ts";
 import { Icon } from "./icons.tsx";
 import { ComposerRow } from "./Composer.tsx";
@@ -26,7 +27,7 @@ import { Flyout, useCanHover, useFlyout } from "./flyout.tsx";
 import { stateTitle, ProjectPage, ThreadsPage, stateWord } from "./Project.tsx";
 import { SearchGroups, searchable, useMessageSearch } from "./Search.tsx";
 import { ask, JUMP_EVENT, JUMP_KEY, keep, OPEN_FILE_EVENT, type JumpRequest, type OpenFileRequest } from "./links.ts";
-import { browserZone, clock, dateText, dayNumber, ErrorText, hidden, sendsOnEnter, hourOf, setTimeZone, InlineRename, menuArrows, shortTime, Toast, useAction, useDismiss, useLoad, useNow } from "./ui.tsx";
+import { browserZone, clock, dateText, dayNumber, ErrorText, hidden, sendsOnEnter, hourOf, setTimeZone, InlineRename, menuArrows, shortTime, Toast, useAction, useAlive, useDismiss, useLoad, useNow } from "./ui.tsx";
 import SHARED_UI from "./shared.json";
 
 export interface ShellContext {
@@ -58,6 +59,8 @@ export interface ShellContext {
   refreshState: () => void;
   /** Says what an action did in a toast at the foot of the screen ("Pinned to the top"), gone after a few seconds; `stay` keeps one that asks the person to act until they close it. */
   toast: (text: string, opts?: { stay?: boolean }) => void;
+  /** The text of a message from Home that failed after Home was left, with no thread to keep it: Home's box takes it back when it next opens. */
+  unsentHome: RefObject<Partial<Record<Pool, string>>>;
   /** Per thread (`<pool>/<id>`), a count bumped when its open stream finished a tool call or a turn: the Files panel beside it reloads its folders. */
   activity: Record<string, number>;
   noteActivity: (key: string) => void;
@@ -76,6 +79,8 @@ export function Shell({ user, users, route, build, onAuthChange, refreshState }:
   // Numbered, so the same words said again start their few seconds again.
   const [toast, setToast] = useState<{ text: string; n: number; stay?: boolean }>();
   const closeToast = useCallback(() => setToast(undefined), []);
+  const say = useCallback((text: string, opts?: { stay?: boolean }) => setToast((t) => ({ text, n: (t?.n ?? 0) + 1, stay: opts?.stay })), []);
+  const unsentHome = useRef<Partial<Record<Pool, string>>>({});
   const [activity, setActivity] = useState<Record<string, number>>({});
   const noteActivity = useCallback((key: string) => setActivity((a) => ({ ...a, [key]: (a[key] ?? 0) + 1 })), []);
   const wide = useWide();
@@ -137,7 +142,7 @@ export function Shell({ user, users, route, build, onAuthChange, refreshState }:
   const ctx: ShellContext = {
     user: me.data.user, me: me.data, setMe: me.set, build, refreshThreads: threads.reload,
     groups: groups.data ?? [], refreshGroups: groups.reload, waiting: notes.waiting, refreshNotifications: notes.reload, sleep, cleanup, models, changed, threads: threads.data ?? [], openSide: () => setSideOpen(true),
-    refreshState, toast: (text, opts) => setToast((t) => ({ text, n: (t?.n ?? 0) + 1, stay: opts?.stay })), activity, noteActivity,
+    refreshState, toast: say, unsentHome, activity, noteActivity,
   };
 
   const panel = wide && route.page === "thread" ? route.panel : undefined;
@@ -1190,13 +1195,18 @@ function Welcome({ ctx }: { ctx: ShellContext }) {
 /** Starts a thread in the chosen pool and sends the text as its first message. */
 function HomeBox({ ctx }: { ctx: ShellContext }) {
   const [pool, setPool] = useState<Pool>("general");
-  const [draft, setDraft] = useState("");
+  const [draft, setDraft] = useState(ctx.unsentHome.current.general ?? "");
   const [run, busy, error] = useAction();
   const userId = ctx.user.id;
   const [problem, setProblem] = useState("");
   const area = useRef<HTMLTextAreaElement>(null);
   const threads = useRef<Partial<Record<Pool, Promise<ThreadSummary>>>>({});
-  const texts = useRef<Record<Pool, string>>({ general: "", private: "" });
+  const alive = useAlive();
+  // Text of a message that failed after Home was left, once.
+  const { unsentHome } = ctx;
+  const [returned] = useState(() => ({ ...unsentHome.current }));
+  useEffect(() => { unsentHome.current = {}; }, [unsentHome]);
+  const texts = useRef<Record<Pool, string>>({ general: returned.general ?? "", private: returned.private ?? "" });
   const files = useRef<Record<Pool, { file: File; path?: string }[]>>({ general: [], private: [] });
   type Tools = Partial<Pick<ThreadSettings, "webSearch" | "images">> & { internet?: boolean };
   const [changes, setChanges] = useState<Partial<Record<Pool, Tools>>>({});
@@ -1226,10 +1236,12 @@ function HomeBox({ ctx }: { ctx: ShellContext }) {
     setDraft(texts.current[pool]);
   };
   const mic = useDictation({ base: `${u(userId)}?pool=${pool}`, onText: (text) => {
+    // The box takes keys while the speech is transcribed: the text goes into what it holds by then.
+    const now = texts.current[pool];
     const el = area.current;
-    const at = el?.selectionStart ?? draft.length;
+    const at = el?.selectionStart ?? now.length;
     const end = el?.selectionEnd ?? at;
-    const before = draft.slice(0, at), after = draft.slice(end);
+    const before = now.slice(0, at), after = now.slice(end);
     const value = before + (before && !/\s$/.test(before) ? " " : "") + text + (after && !/^\s/.test(after) ? " " : "") + after;
     texts.current[pool] = value;
     setDraft(value);
@@ -1239,21 +1251,30 @@ function HomeBox({ ctx }: { ctx: ShellContext }) {
     const text = draft.trim();
     if (!text || mic.state !== "idle" || moving()) return;
     stopReading();
-    const t = await ensure(pool);
-    const base = threadPath(userId, pool, t.id);
-    if (changes[pool]) await patch(`${base}/settings`, changes[pool]);
-    const attachments = files.current[pool].slice();
-    for (const attachment of attachments) {
-      attachment.path ??= (await upload(`${base}/uploads?name=${encodeURIComponent(attachment.file.name)}`, attachment.file, () => {})).path;
+    let message = text, base = "";
+    try {
+      const t = await ensure(pool);
+      base = threadPath(userId, pool, t.id);
+      if (changes[pool]) await patch(`${base}/settings`, changes[pool]);
+      const attachments = files.current[pool].slice();
+      for (const attachment of attachments) {
+        attachment.path ??= (await upload(`${base}/uploads?name=${encodeURIComponent(attachment.file.name)}`, attachment.file, () => {})).path;
+      }
+      // Replace each filename line once, without rewriting a path from an earlier attachment.
+      message = text.split("\n").map((line) => {
+        const at = attachments.findIndex(({ file }) => file.name === line);
+        return at < 0 ? line : attachments.splice(at, 1)[0]!.path!;
+      }).join("\n");
+      await post(`${base}/messages`, { text: message });
+      ctx.refreshThreads();
+      if (alive.current) go({ page: "thread", userId, pool, threadId: t.id });
+    } catch (e) {
+      if (alive.current) throw e;
+      // Home was left meanwhile: the text waits where the person finds it, in the new thread or, without one, on Home.
+      if (base) draftOf(base).handBack(message);
+      else unsentHome.current[pool] = text;
+      ctx.toast(`New message not sent: ${(e as Error).message} Its text is ${base ? "in the new thread's message box" : "on Home"}.`, { stay: true });
     }
-    // Replace each filename line once, without rewriting a path from an earlier attachment.
-    const message = text.split("\n").map((line) => {
-      const at = attachments.findIndex(({ file }) => file.name === line);
-      return at < 0 ? line : attachments.splice(at, 1)[0]!.path!;
-    }).join("\n");
-    await post(`${base}/messages`, { text: message });
-    ctx.refreshThreads();
-    go({ page: "thread", userId, pool, threadId: t.id });
   });
   return (
     <form className="home-box" data-has-text={!!draft.trim()} onSubmit={(e) => { e.preventDefault(); void start(); }}>
