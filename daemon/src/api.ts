@@ -1290,7 +1290,7 @@ export interface ThreadImported { thread: ThreadSummary; threads: number; memori
  * POST /api/u/:userId/clean-up → CleanUpResult. Sweep orphan data in Settings → Reset: the nightly sweep for this user, at
  * once (docs/workspace.md, "The nightly sweep"). Counts only, never a path or a name. All zero while the home is locked.
  */
-export interface CleanUpResult { folders: number; worktrees: number; snapshots: number; records: number }
+export interface CleanUpResult { folders: number; worktrees: number; snapshots: number; records: number; /** Removals that failed. */ failed: number }
 export interface ThreadDeleting {
   /** Stopping its running work, deleting its messages and memories, then removing its files. */
   step: "stopping" | "messages" | "files";
@@ -2549,7 +2549,7 @@ export interface WipeBusy { kind: BusyItem["kind"]; user: string; pool?: Pool }
  * wiped false: something was running and was sent a stop; `busy` is what was
  * running, and the wipe is asked for again once GET /admin/wipe lists nothing.
  */
-export interface WipeResult { wiped: boolean; busy: WipeBusy[] }
+export interface WipeResult { wiped: boolean; busy: WipeBusy[]; /** Some thread files couldn't be removed; the next unlock and the nightly sweep try again. */ filesLeft?: boolean }
 /**
  * POST /api/u/:userId/admin/users/:targetId/delete (DeleteUserRequest) → DeleteUserResult
  * (DESIGN.md, "Deleting a user"). The administrator's own password, and the

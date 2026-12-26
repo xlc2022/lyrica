@@ -1664,7 +1664,9 @@ deletes every user's threads and memories in both pools (DESIGN.md,
   by git first, branches kept), the Claude plan's transcripts, pointers
   and `tmp` (its sign-in stays), lasting `/tmp`,
   browser profile (cookies, logins, downloads), snapshot and pool Nix store
-  (`emptyHome`, on a worker thread: [Removing folders](#removing-folders)). Whatever is
+  (`emptyHome`, on a worker thread: [Removing folders](#removing-folders)). Whether
+  or not every file went, the user's wake-ups, routines and forge checks load again. When some files
+  couldn't go, the result has `filesLeft` and the page says so. Whatever is
   left finishes at the user's next unlock, in `keyAvailable`, before
   scheduled turns load; the home part then runs the nightly sweep, so
   threads made since keep their folders. Nobody is logged out, and it logs
@@ -1695,10 +1697,11 @@ thousands of files. `removeTrees` (core/src/remove-tree.ts) removes folder
 trees on a worker thread, so `lyricad`'s one thread keeps answering
 requests. Neither `rmSync` nor `fs/promises` `rm` can do that: on Node
 22.23, 100,000 small files held the event loop for 0.7 s with either one,
-and for 4 ms with the worker. Its removal is `rmSync`'s: a symlink is
-removed, never followed, and a missing path is no error. With `writable`
-it first gives read-only folders their owner's write permission back (a
-Nix store). Everything that removes a thread's or a user's folders uses
+and for 4 ms with the worker. A symlink is
+removed, never followed, and a missing path is no error. Read-only folders
+(Go's module cache, a Nix store) get their owner's permissions back first.
+It goes on past what it can't remove, then rejects with `NotRemoved`, whose
+message has a count and the error codes and no path. Everything that removes a thread's or a user's folders uses
 it: forgetting a thread (`forgetThreadFiles`), the nightly sweep, a
 memory wipe (`emptyHome`), deleting a user (`removeUserFiles`), a failed
 import's folder, a thread's lasting `/tmp` and a locked user's tmpfs
