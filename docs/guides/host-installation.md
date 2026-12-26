@@ -273,6 +273,11 @@ installer shows the other engines with their download and disk sizes:
 
 An engine that the machine cannot run has no number and shows the reason.
 
+ComfyUI, vLLM, Headless Koharu and Project Maya need an NVIDIA card of
+compute capability 7.5 (Turing) or newer. ComfyUI and vLLM also run on AMD
+with ROCm. On a host with only V100 or CMP 100-210 cards, llama.cpp,
+whisper.cpp, the voices and Strata run.
+
 To change the engines later, refer to
 [Install or uninstall an engine](host-operations.md#install-or-uninstall-an-engine).
 Updates keep the engines. A host from before 2026-12-25 keeps all the engines
