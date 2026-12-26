@@ -821,6 +821,24 @@ describe("delegate", () => {
     expect(s.cloud.requests).toHaveLength(1);
   });
 
+  it("marks a writer local-only whose parent became so while it waited for the folders", async () => {
+    const s = await setup({ workspace: (m) => new Workspace(m.keyring, m.users, { excludePorts: [], threadTmp: "home" }) });
+    s.models.setColumnTask(s.ada.id, "general", "subagent.strong", s.localRef);
+    const g = gate();
+    s.local.respond(async (r) => { if (told(r) === "first") await g.opened; return { text: `done: ${told(r)}` }; });
+    const parent = s.thread();
+    const start = (task: string) => s.delegation.start(parent, { task, role: "worker" }, { background: true, budget: s.delegation.newBudget() });
+    const first = start("first");
+    await until(() => s.local.requests.length === 1);
+    const second = start("second");
+    await sleep(50);
+    s.models.setLocalOnly(s.ada.id, "general", parent.threadId, true);
+    g.open();
+    await Promise.all([first.ended, second.ended]);
+    expect(second.result).toBe("done: second");
+    expect(s.models.localOnlyThreads(s.ada.id)).toContain(second.subagents[0]!.ctx.threadId);
+  });
+
   it("sends nothing of a queued subagent that is stopped, and gives the next one its turn", async () => {
     const s = await setup({ limits: { concurrency: 1 } });
     const g = gate();

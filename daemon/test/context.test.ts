@@ -218,6 +218,23 @@ describe("the agent's context", () => {
     stream.close();
   });
 
+  it("switches the branches of a thread with it, which work in its folder, and not one of them alone", async () => {
+    const { rt, d, ada, model, path, stream, turn } = await setup();
+    model.reply({ text: "Noted." });
+    await turn("plant garlic");
+    const branch = (await ada.post<{ id: string }>(`${path}/messages/1/branch`, {})).body;
+    const branchPath = `/api/u/${rt.ada.id}/threads/general/${enc(branch.id)}`;
+    const local = () => d.services!.models.callContext(rt.ada.id, "general", branch.id).localOnly;
+    expect((await ada.patch(`${branchPath}/settings`, { localOnly: true })).status).toBe(400);
+    expect((await ada.patch(`${path}/settings`, { localOnly: true })).status).toBe(200);
+    expect(local()).toBe(true);
+    // Its other settings are still its own.
+    expect((await ada.patch(`${branchPath}/settings`, { internet: false })).status).toBe(200);
+    expect((await ada.patch(`${path}/settings`, { localOnly: false })).status).toBe(200);
+    expect(local()).toBe(false);
+    stream.close();
+  });
+
   it("follows a window changed while the thread is open, without reopening it", async () => {
     const { rt, ada, model, ref, path, stream, turn } = await setup();
     model.reply({ text: "First." }, { text: "Second." });

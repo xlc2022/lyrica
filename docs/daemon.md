@@ -392,14 +392,15 @@ Each active thread is one Pi session from `openThreadSession`, with
   task model, through the thread's own model runtime.
 - Settings are checked when saved, and refused whole with the reason: a cloud
   model in a private or local-only thread, a private thread made not
-  local-only, a child thread's local-only switch changed apart from its
-  parent's (set on the top thread or project chat, it covers the threads
-  started from it, which follow at once), a subagent wider than its parent, a folder outside the allowed
+  local-only, a child thread's or branch's local-only switch changed apart
+  from its parent's (set on the top thread or project chat, it covers its
+  subagents, child threads and branches, which follow at once), a subagent wider than its parent, a folder outside the allowed
   paths, a host that matches everything.
 - **Branch from here** (`POST …/messages/:n/branch`) makes a child thread
   with the conversation up to message `n` (`branchThread`), and gives it
   the thread's models, local-only switch and workspace settings, which it
-  can then only narrow.
+  can then only narrow. Its local-only switch keeps following the thread's,
+  whose folder it works in.
 - **Pins** (`PUT` and `DELETE …/messages/:n/pin`) pin or unpin one of the
   user's messages or the agent's replies (`400` for any other entry, `409` in a
   subagent's thread). `GET …/pins` lists the thread's pins, oldest first,
@@ -792,10 +793,10 @@ things are".
   wider than its parent's here. Model choices, grants, machines,
   repositories, MCP servers, wake-ups, watches, routines, questions, drafts
   and undo snapshots stay behind.
-- **Local-only.** Set before the first entry is stored. A project's threads
-  share one switch, so one local-only thread in the file makes its project
-  local-only, and a local-only thread whose project here isn't comes in as
-  a thread of its own.
+- **Local-only.** Set before the first entry is stored. A thread and all
+  under it share one switch, so one local-only thread in the file makes all
+  its threads local-only, and a local-only thread whose project here isn't
+  comes in as a thread of its own.
 
 ## Push notifications
 

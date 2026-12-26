@@ -41,27 +41,12 @@ function tree(d: Lyricad, user: User, pool: Pool, store: PoolStore, threads: Thr
 
 const WORKSPACE_KEYS = ["grants", "internet", "services", "hosts", "uploads", "pageReader", "mullvad", "mode", "webSearch", "images", "machines", "repositories", "mcpServers"] as const;
 
-/** A thread's subagents and child threads, and theirs, hidden ones included. */
+/** A thread's subagents, child threads and branches, and theirs, hidden ones included. They all share its local-only switch: they hold its words and work in its folders. */
 function descendants(d: Lyricad, user: User, pool: Pool, threadId: string): string[] {
   return owner(d, user, (o) => {
     const out: string[] = [];
     const walk = (id: string) => {
       for (const children of [false, true]) for (const c of o[pool].listThreads({ includeHidden: true, parent: id, children })) { out.push(c.id); walk(c.id); }
-    };
-    walk(threadId);
-    return out;
-  });
-}
-
-/**
- * Its subagents and the threads Lyrica started from it (a project's threads too), and theirs: they share its
- * local-only switch, since they carry its words. A branch keeps its own.
- */
-function childThreads(d: Lyricad, user: User, pool: Pool, threadId: string): string[] {
-  return owner(d, user, (o) => {
-    const out: string[] = [];
-    const walk = (id: string) => {
-      for (const children of [false, true]) for (const c of o[pool].listThreads({ includeHidden: true, parent: id, children })) if (c.subagent || c.child) { out.push(c.id); walk(c.id); }
     };
     walk(threadId);
     return out;
@@ -83,9 +68,8 @@ function changeSettings(d: Lyricad, user: User, pool: Pool, thread: Thread, chan
   // Models: the same rules the router applies at the next turn.
   const localOnly = change.localOnly ?? current.localOnly;
   if (pool === "private" && !localOnly) throw new CloudModelForbidden("a private thread is always local-only");
-  // A child thread and its parent message each other, so local-only is set on the parent and covers them both.
-  if (thread.child && localOnly !== current.localOnly) throw new Error("a child thread follows its parent's local-only switch");
-  if (parent && !localOnly && models.callContext(user.id, pool, parent).localOnly) throw new Error("the parent thread is local-only, so this one is too");
+  // A thread and those under it message each other or work in one folder, so local-only is set on the top one and covers them all.
+  if (thread.parent && localOnly !== current.localOnly) throw new Error("this thread follows the local-only switch of the thread it came from");
   if (change.preset !== undefined && change.preset !== null) {
     const p = models.preset(user.id, change.preset);
     if (!p) throw new Error(`no preset ${change.preset}`);
@@ -128,7 +112,7 @@ function changeSettings(d: Lyricad, user: User, pool: Pool, thread: Thread, chan
 
   if (change.localOnly !== undefined && pool === "general") {
     models.setLocalOnly(user.id, pool, thread.id, change.localOnly);
-    for (const id of childThreads(d, user, pool, thread.id)) models.setLocalOnly(user.id, pool, id, change.localOnly);
+    for (const id of descendants(d, user, pool, thread.id)) models.setLocalOnly(user.id, pool, id, change.localOnly);
   }
   if (change.preset !== undefined) models.setThreadPreset(user.id, pool, thread.id, change.preset);
   if (change.ablate !== undefined) models.setThreadAblation(user.id, thread.id, change.ablate);
@@ -169,7 +153,7 @@ function moveWork(d: Lyricad, user: User, pool: Pool, store: PoolStore, projectI
   const ids = store.foldThread(projectId, threadId, childrenOnly);
   for (const id of ids) {
     s.workspace.settings(user.id).reparent(id, projectId, pool);
-    if (s.models.callContext(user.id, pool, projectId).localOnly) s.models.setLocalOnly(user.id, pool, id, true);
+    if (s.models.callContext(user.id, pool, projectId).localOnly) for (const t of [id, ...descendants(d, user, pool, id)]) s.models.setLocalOnly(user.id, pool, t, true);
     s.children.adopt(user.id, pool, id, projectId, anchor);
     s.host.reload(user.id, pool, id);
   }
