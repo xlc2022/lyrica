@@ -26,7 +26,7 @@ export async function fakeImages() {
     const ep = models.addEndpoint(ada, { name, kind: "local", baseUrl: `https://${name}.example/v1` }, { shared: true });
     // A paired host's persisted endpoint shape; TLS itself is covered by host tests.
     keyring.self().prepare("UPDATE endpoints SET api = 'host', addresses = ?, pin = ? WHERE id = ?").run(JSON.stringify([`${name}.example`]), "fake-pin", ep.id);
-    const reads: string[] = [], readsAs: string[] = [], overflowing = new Set<number>(), shrunk = new Set<number>(), letters: { scan: string; lines: { line: number; to: string }[] }[] = [], scans = new Set<string>();
+    const reads: string[] = [], readsAs: string[] = [], overflowing = new Set<number>(), shrunk = new Set<number>(), letters: { scan: string; language: string; lines: { line: number; to: string }[] }[] = [], scans = new Set<string>();
     const server = { images, videos, upscaled, useFor, reads, readsAs, letters, overflow(line: number) { overflowing.add(line); }, shrink(line: number) { shrunk.add(line); }, forgetScans() { scans.clear(); }, imagesOff(code: string | false = "unavailable") { down = code; }, replyImage(bytes: Buffer) { output = bytes; }, recipeLoras(l: typeof own) { own = l; } };
     hostFetches.set(ep.id, (async (url: string, opts: RequestInit = {}) => {
       const path = new URL(url).pathname;
@@ -49,7 +49,7 @@ export async function fakeImages() {
         ] });
       }
       if (path === "/host/v1/koharu/letter") {
-        const body = JSON.parse(String(opts.body)) as { scan: string; lines: { line: number; to: string }[] };
+        const body = JSON.parse(String(opts.body)) as { scan: string; language: string; lines: { line: number; to: string }[] };
         if (!scans.has(body.scan)) return Response.json({ error: { code: "not_found", message: "that scan is gone; read the picture again" } }, { status: 404 });
         letters.push(body);
         // Each line's size and fit as the host lettered it: a line set at fit none runs past its room.

@@ -11,16 +11,9 @@ use crate::host::{Host, HostError};
 use crate::state::task_name;
 use crate::theme;
 
-pub const LANGUAGES: [(&str, &str); 8] = [
-    ("English", "en"),
-    ("Chinese", "zh"),
-    ("Japanese", "ja"),
-    ("Korean", "ko"),
-    ("Spanish", "es"),
-    ("French", "fr"),
-    ("German", "de"),
-    ("Italian", "it"),
-];
+/// The languages Headless Koharu has typefaces for (it has none for Korean).
+pub const LANGUAGES: [(&str, &str); 7] =
+    [("English", "en"), ("Chinese", "zh"), ("Japanese", "ja"), ("Spanish", "es"), ("French", "fr"), ("German", "de"), ("Italian", "it")];
 
 #[derive(Clone, Debug)]
 pub struct Line {
@@ -139,6 +132,11 @@ async fn translate_lines(model: &Model, lines: &[Line], language: &str, latin: b
     Ok(got)
 }
 
+/// Whether a language of the list is written in Latin letters.
+fn latin(code: &str) -> bool {
+    !matches!(code, "zh" | "ja")
+}
+
 struct Job {
     koharu: Host,
     reader: Option<Model>,
@@ -241,14 +239,14 @@ fn start(s: &mut Session, rt: &tokio::runtime::Runtime, waker: &Waker, reread: b
             }
             tell(Msg::Stage("Lettering"));
             let letter = |lines: &[Line]| {
-                let body = json!({ "scan": scan, "lines": lines.iter().filter(|l| !l.to.trim().is_empty()).map(|l| json!({ "line": l.line, "to": l.to })).collect::<Vec<_>>() });
+                let body = json!({ "scan": scan, "language": job.language.1, "lines": lines.iter().filter(|l| !l.to.trim().is_empty()).map(|l| json!({ "line": l.line, "to": l.to })).collect::<Vec<_>>() });
                 let k = job.koharu.clone();
                 async move { k.koharu_letter(body, &token()).await }
             };
             let png = match letter(&lines).await {
                 Ok((png, _)) => png,
-                Err(e) if e.downcast_ref::<HostError>().is_some_and(|h| h.code == "invalid") && fresh => {
-                    // A glyph the font lacks: one retry with the lines romanised.
+                Err(e) if e.downcast_ref::<HostError>().is_some_and(|h| h.code == "invalid") && fresh && latin(&job.language.1) => {
+                    // A name left in Chinese or Japanese, which a Latin font lacks: one retry with the lines romanised.
                     let got = translate_lines(&job.writer, &lines, &job.language.0, true).await?;
                     for l in lines.iter_mut() {
                         if let Some((_, t)) = got.iter().find(|(n, _)| *n == l.line) {

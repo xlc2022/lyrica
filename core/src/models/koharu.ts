@@ -97,10 +97,10 @@ export function checkRead(out: unknown, as: PictureKind = "comic"): { scan: stri
   return { scan: o.scan, lines };
 }
 
-/** Letters a scan's lines: the finished picture, a PNG, and how each line was lettered. */
-export async function letterAt(t: KoharuTarget, scan: string, lines: readonly LetterLine[], signal?: AbortSignal): Promise<{ bytes: Uint8Array; type: "image/png"; width: number; height: number; lettered: Lettered[] }> {
+/** Letters a scan's lines, written in `language` (a BCP 47 tag), which picks the typefaces: the finished picture, a PNG, and how each line was lettered. */
+export async function letterAt(t: KoharuTarget, scan: string, language: string, lines: readonly LetterLine[], signal?: AbortSignal): Promise<{ bytes: Uint8Array; type: "image/png"; width: number; height: number; lettered: Lettered[] }> {
   checkLetter(lines);
-  const res = await post(t, "/host/v1/koharu/letter", JSON.stringify({ scan, lines: lines.map((l) => ({ line: l.line, to: l.to, ...(l.size !== undefined ? { size: l.size } : {}), ...(l.fit ? { fit: l.fit } : {}) })) }), signal);
+  const res = await post(t, "/host/v1/koharu/letter", JSON.stringify({ scan, language, lines: lines.map((l) => ({ line: l.line, to: l.to, ...(l.size !== undefined ? { size: l.size } : {}), ...(l.fit ? { fit: l.fit } : {}) })) }), signal);
   const lettered = checkLettered(res.headers.get("koharu-lettered"), lines);
   const bytes = new Uint8Array(await res.arrayBuffer());
   // A PNG's signature, then its IHDR chunk: width and height, big-endian, at bytes 16 and 20.

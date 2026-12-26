@@ -1173,8 +1173,9 @@ pipeline").
 - The lines of a picture come with their crops and no text. The image tool
   has the model of the `vision` task read them, one crop for each call.
 
-**Letter.** `letterImage(ctx, { offeringId, scan, lines: [{ line, to, size?, fit? }] }, opts)`
-posts the translations of the agent to `/host/v1/koharu/letter`.
+**Letter.** `letterImage(ctx, { offeringId, scan, language, lines: [{ line, to, size?, fit? }] }, opts)`
+posts the translations of the agent and their language to
+`/host/v1/koharu/letter`.
 
 - It posts to that same offering only (`Need.only`), because no other host
   holds the scan.
