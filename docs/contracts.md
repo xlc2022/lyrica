@@ -2531,7 +2531,8 @@ interface ContextMeter { report(): ContextInfo | undefined; contextLines(): stri
   - **Web modes.** `Request.via: "tailnet"` marks a request on the serve port
     (`LyricadOptions.web.servePort`, 7342); disconnect, leave and a join that
     leaves are 409 then. `WebMode` gains `"direct"` (the extra listener on
-    every LAN and Tailscale address, port 7340 (`web.directPort`), HTTPS with
+    every LAN and Tailscale address, port 7340 (`web.directPort`), followed while
+    `lyricad` runs (`web.addressCheckMs`, 10 s), HTTPS with
     lyricad's own certificate, no proxy list; the initial mode;
     `WebAccess.direct: { addresses, port, fingerprint, pem }`,
     `WebAccessStatus.direct`) and `"tailnet"` (`tailscale serve` to the serve
@@ -3755,7 +3756,8 @@ last attempt time. URL, token and failure state live in encrypted `settings`.
   without any user ID. The web `/notifications` landing route goes to the
   signed-in user's Notifications page, through sign-in/unlock if needed.
 - HTTPS is required except for administrators using HTTP on their own
-  network. Non-administrators may use only public HTTPS hosts. Both schemes
+  network. Non-administrators may use only public HTTPS hosts. A tailnet
+  receiver counts as that network and is reached through the tailnet's proxy. Both schemes
   refuse loopback, link-local, unspecified/multicast and this machine's
   addresses and the configured tailnet/proxy front door. `pushTarget` reuses exported `resolveHost` and `inOwnNetwork`
   from core/workspace, validates all answers at Save and every send, and

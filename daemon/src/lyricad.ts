@@ -56,7 +56,7 @@ import {
 } from "./http.ts";
 import { TailnetControl } from "./tailnet.ts";
 import { listenUpdateSocket, type Drainable, type UpdatePaths } from "./updates.ts";
-import { DIRECT_PORT, directFor, ExternalListener, FRONT_FILE, FRONT_NAMES_FILE, fronts, hostAddresses, readFront, readFrontNames, WebAccess, type Bind, type Front } from "./web/access.ts";
+import { DIRECT_PORT, directAddresses, directFor, ExternalListener, FRONT_FILE, FRONT_NAMES_FILE, fronts, hostAddresses, readFront, readFrontNames, WebAccess, type Bind, type Front } from "./web/access.ts";
 import { apiRoutes } from "./routes.ts";
 import { sweepLine, sweepUser, wipeHome, type SweepCounts } from "./sweep.ts";
 
@@ -87,6 +87,8 @@ export interface LyricadOptions {
     certWaitMs?: number;
     /** Stands in for `tailscale serve` in the Tailnet self-check (tests). */
     fetchState?: (url: string) => Promise<{ ok: boolean; status: number }>;
+    /** How often the machine's addresses are checked for the extra listener (tests). */
+    addressCheckMs?: number;
     /** How often the server's tailnet certificate is read again for Caddy (tests). */
     renewMs?: number;
     /** An extra CA trusted when checking that certificate (tests). */
@@ -295,11 +297,17 @@ export class Lyricad implements Drainable {
     this.mullvad = new Mullvad({ binary: opts.mullvad?.binary, log: this.log });
     if (opts.tailnet?.proxy) {
       useTailnetProxy(opts.tailnet.proxy, () => this.tailnet.magicDnsSuffix);
-      // The suffix is read now and every few minutes, and whenever the tailnet's status is.
-      const read = () => void this.tailnet.status().catch(() => {});
-      read();
-      setInterval(read, 5 * 60_000).unref();
+      // The suffix is read now and every few minutes, and whenever the tailnet's status is. After a reboot tailscaled
+      // may not answer for a moment or still be connecting: read again soon then, so names in the tailnet work once it is.
+      let soon = 20;
+      const read = async () => {
+        const answered = await this.tailnet.status().then((s) => s.state !== "notInstalled", () => false);
+        const wait = answered ? this.tailnet.connecting : soon-- > 0;
+        setTimeout(() => void read(), wait ? 3000 : 5 * 60_000).unref();
+      };
+      void read();
     }
+    setInterval(() => void this.services?.web.followTailnet().catch(() => {}), 5 * 60_000).unref();
   }
 
   get locked(): boolean { return !this.services; }
@@ -342,15 +350,15 @@ export class Lyricad implements Drainable {
     // SearXNG's way out: refused while locked, through Mullvad while its switch is on, direct otherwise.
     const egressPort = this.opts.mullvad?.egressPort;
     if (egressPort) {
-      await egress(() => (!this.services ? REFUSE : this.searxngMullvad ? this.mullvad.dial : undefined), egressPort).then((s) => this.servers.push(s),
+      await egress(() => (!this.services ? REFUSE : this.searxngMullvad ? this.mullvad.dial : undefined), egressPort).then((s) => { this.egress = s; this.servers.push(s); },
         (err: Error) => this.log(`SearXNG's way out (127.0.0.1:${egressPort}) didn't open: ${firstLine(err)}`));
     }
     this.log(`lyricad listening on 127.0.0.1:${this.port}${socket ? ` and ${socket}` : ""}, and on 127.0.0.1:${this.servePort} for the tailnet`);
     mkdirSync(this.opts.home, { recursive: true, mode: 0o700 });
     if (this.settingUp) await this.beginSetup();
-    await this.directAddresses();
     // While locked it answers only state, unlock and the web UI's files here too, so the proxy can show the unlock page.
-    await this.external.start().catch((err: Error) => this.log(`the extra listener didn't open everywhere: ${firstLine(err)}`));
+    await this.keepExternal();
+    this.addressCheck = setInterval(() => void this.keepExternal(), this.opts.web?.addressCheckMs ?? 10_000).unref();
     if (this.settingUp) {
       this.log("lyricad is setting up");
       return;
@@ -377,7 +385,7 @@ export class Lyricad implements Drainable {
     writeFileSync(this.codePath, `${this.setupCode}\n`, { mode: 0o600 });
     chmodSync(this.codePath, 0o600);
     if (!existsSync(join(this.opts.home, "web-external.json"))) {
-      const addresses = (this.opts.web?.addresses ?? hostAddresses)().map((a) => a.address);
+      const addresses = directAddresses((this.opts.web?.addresses ?? hostAddresses)());
       this.external.adopt(await directFor(addresses, this.opts.web?.directPort ?? DIRECT_PORT));
     }
     const dir = this.external.direct();
@@ -386,19 +394,27 @@ export class Lyricad implements Drainable {
   }
 
   /**
-   * Direct listens on the addresses this machine has now. If they changed,
-   * a new certificate names them (its fingerprint changes too, and is logged).
+   * Opens the extra listener, and keeps it on the addresses this machine has now. One that Direct's certificate
+   * doesn't name brings a new certificate (its fingerprint changes too, and is logged).
    */
-  private async directAddresses(): Promise<void> {
-    const dir = this.external.direct();
-    if (!dir) return;
-    const now = (this.opts.web?.addresses ?? hostAddresses)().map((a) => a.address);
-    const next = await directFor(now, dir.port, dir);
-    if (next.tls !== dir.tls) {
-      this.external.adopt(next);
-      this.log(`Direct: this machine's addresses changed; the new certificate's fingerprint is ${new X509Certificate(next.tls.cert).fingerprint256}`);
+  private async keepExternal(): Promise<void> {
+    const before = this.external.listeningOn().join(", ");
+    let trouble = "";
+    try {
+      const now = directAddresses((this.opts.web?.addresses ?? hostAddresses)());
+      if (this.external.direct() && !now.length) trouble = "this machine has no LAN or Tailscale address yet";
+      if (await this.external.keep(now)) this.log(`Direct: this machine's addresses changed; the new certificate's fingerprint is ${new X509Certificate(this.external.direct()!.tls.cert).fingerprint256}`);
+    } catch (err) {
+      trouble = firstLine(err as Error);
     }
+    const after = this.external.listeningOn().join(", ");
+    if (after && after !== before) this.log(`the extra listener is open on ${after}`);
+    // Checked every few seconds: each trouble is said once.
+    if (trouble && trouble !== this.externalTrouble) this.log(`the extra listener didn't open everywhere: ${trouble}`);
+    this.externalTrouble = trouble;
   }
+  private externalTrouble = "";
+  private addressCheck: NodeJS.Timeout | undefined;
 
   /** Whether the code is the setup code. Case, spaces and dashes don't matter. */
   private codeMatches(given: unknown): boolean {
@@ -467,13 +483,19 @@ export class Lyricad implements Drainable {
 
   /** Starts, restarts or stops the Mullvad tunnel for a configuration (Administration → Web search), and SearXNG's switch. */
   async setMullvad(conf: WireGuardConf | null, searxng: boolean): Promise<void> {
-    this.searxngMullvad = !!conf && searxng;
+    const through = !!conf && searxng;
+    if (through !== this.searxngMullvad) {
+      this.searxngMullvad = through;
+      // SearXNG reuses its connections, and each keeps the way out it opened with.
+      this.egress?.closeAllConnections();
+    }
     const same = JSON.stringify(conf) === JSON.stringify(this.mullvadConf ?? null);
     if (same && (this.mullvad.configured || !conf)) return;
     this.mullvadConf = conf ?? undefined;
     await this.mullvad.configure(conf);
   }
   private mullvadConf: WireGuardConf | undefined;
+  private egress: { closeAllConnections(): void } | undefined;
 
   /** The agent's name: from self.db once unlocked, else the copy beside it. */
   name(): string {
@@ -1304,6 +1326,7 @@ export class Lyricad implements Drainable {
   async stop(): Promise<void> {
     const began = performance.now();
     clearInterval(this.nightly);
+    clearInterval(this.addressCheck);
     const step = async (name: string, run: () => unknown): Promise<void> => {
       const t = performance.now();
       await run();

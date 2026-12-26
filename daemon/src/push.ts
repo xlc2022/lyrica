@@ -1,9 +1,10 @@
 // Principles 6 and 2: reach the user without sending any conversation words.
 import { request as httpRequest } from "node:http";
 import { request as httpsRequest } from "node:https";
-import { BlockList, isIP } from "node:net";
+import { BlockList, isIP, type Socket } from "node:net";
 import { networkInterfaces } from "node:os";
-import { PUSH_LIMITS, PushStore, resolveHost, inOwnNetwork, type PushSettings, type User } from "@lyrica/core";
+import { connect as tlsConnect } from "node:tls";
+import { PUSH_LIMITS, PushStore, resolveHost, inOwnNetwork, tailnetSocket, type PushSettings, type User } from "@lyrica/core";
 import type { NotificationType } from "./api.ts";
 import { notifications } from "./notifications.ts";
 import { display } from "./routes.ts";
@@ -24,31 +25,43 @@ export async function pushTarget(value: string, admin: boolean, resolve = resolv
   try { url = new URL(value); } catch { throw new Error("Enter a valid push URL."); }
   if (!["http:", "https:"].includes(url.protocol) || url.username || url.password || url.hash) throw new Error("Use an HTTP or HTTPS URL without credentials or a fragment.");
   const { addresses } = await resolve(url.hostname.replace(/^\[|\]$/g, ""));
+  // Only a name in the harness's tailnet stands for its own address, and it is on the operator's network.
+  const inside = (a: string) => !isIP(a) || inOwnNetwork(a);
+  const named = (h: string) => h.toLowerCase().replace(/\.$/, "");
   const own = new BlockList();
   const frontDoor = await Promise.all(excludedHosts.filter(Boolean).map(async host => {
-    if (host.toLowerCase() === url.hostname.toLowerCase()) throw new Error("Push cannot reach this server.");
+    if (named(host) === named(url.hostname)) throw new Error("Push cannot reach this server.");
     return (await resolve(host).catch(() => ({ addresses: [] }))).addresses;
   }));
   for (const address of [...Object.values(networkInterfaces()).flatMap(v => v ?? []).map(v => v.address), ...frontDoor.flat()]) {
-    own.addAddress(address, isIP(address) === 6 ? "ipv6" : "ipv4");
+    if (isIP(address)) own.addAddress(address, isIP(address) === 6 ? "ipv6" : "ipv4");
   }
   if (!addresses.length || addresses.some(a => blocked.check(a, isIP(a) === 6 ? "ipv6" : "ipv4") || own.check(a, isIP(a) === 6 ? "ipv6" : "ipv4"))) throw new Error("Push cannot reach this server, loopback or link-local addresses.");
-  if (url.protocol === "http:" && addresses.some(a => !inOwnNetwork(a))) throw new Error("HTTP push requires a host on the operator's network.");
-  if (!admin && addresses.some(inOwnNetwork)) throw new Error("Push requires a public HTTPS host.");
+  if (url.protocol === "http:" && addresses.some(a => !inside(a))) throw new Error("HTTP push requires a host on the operator's network.");
+  if (!admin && addresses.some(inside)) throw new Error("Push requires a public HTTPS host.");
   if (!admin && url.protocol !== "https:") throw new Error("Push requires HTTPS.");
   return { url, addresses };
 }
 
+/** This server's own names and addresses, which a push never goes to. */
+export const ownHosts = (d: Lyricad): string[] => [...d.services?.web.frontDoor().hosts ?? [], ...d.tailnet.own];
+
 export interface PushResult { status: number; reason: string }
 /** Never follows redirects; DNS is pinned to an address checked above, including retries. */
-export function postPush(target: Awaited<ReturnType<typeof pushTarget>>, settings: PushSettings, body: string): Promise<PushResult> {
+export async function postPush(target: Awaited<ReturnType<typeof pushTarget>>, settings: PushSettings, body: string): Promise<PushResult> {
+  const address = target.addresses[0]!, secure = target.url.protocol === "https:";
+  // A receiver in the harness's tailnet is reached through its tailscaled, by the checked address (a name in the tailnet stands for its own).
+  let tunnel: Socket | undefined;
+  try { tunnel = await tailnetSocket(address, Number(target.url.port) || (secure ? 443 : 80)); } catch { return { status: 0, reason: "Receiver could not be reached." }; }
   return new Promise(resolve => {
     const headers: Record<string, string> = { Title: "Lyrica", Tags: "bell", "Content-Type": "text/plain; charset=utf-8" };
     if (settings.link) headers.Click = settings.origin + "/notifications";
     if (settings.token) headers.Authorization = `Bearer ${settings.token}`;
-    const address = target.addresses[0]!;
-    const req = (target.url.protocol === "https:" ? httpsRequest : httpRequest)(target.url, {
-      method: "POST", headers, family: isIP(address), lookup: (_host, _options, cb) => cb(null, address, isIP(address)),
+    const host = target.url.hostname.replace(/^\[|\]$/g, "");
+    const req = (secure ? httpsRequest : httpRequest)(target.url, {
+      method: "POST", headers,
+      ...(tunnel ? { createConnection: () => (secure ? tlsConnect({ socket: tunnel, host, ...(isIP(host) ? {} : { servername: host }) }) : tunnel) }
+        : { family: isIP(address), lookup: (_host, _options, cb) => cb(null, address, isIP(address)) }),
       signal: AbortSignal.timeout(PUSH_LIMITS.timeout),
     }, res => { res.resume(); resolve({ status: res.statusCode ?? 0, reason: res.statusCode! >= 200 && res.statusCode! < 300 ? "Sent" : "Receiver refused the push." }); });
     req.on("error", () => resolve({ status: 0, reason: "Receiver could not be reached." }));
@@ -59,7 +72,7 @@ export function postPush(target: Awaited<ReturnType<typeof pushTarget>>, setting
 export class Push {
   private pendingSince = new Map<string, number>();
   private busy = new Set<string>();
-  constructor(private d: Lyricad, private transport = postPush, private target = (url: string, admin: boolean) => pushTarget(url, admin, resolveHost, this.d.services?.web.frontDoor().hosts), private pause = (ms: number) => new Promise<void>(r => setTimeout(r, ms))) {}
+  constructor(private d: Lyricad, private transport = postPush, private target = (url: string, admin: boolean) => pushTarget(url, admin, resolveHost, ownHosts(this.d)), private pause = (ms: number) => new Promise<void>(r => setTimeout(r, ms))) {}
   private store<T>(user: User, fn: (s: PushStore) => T): T {
     return fn(new PushStore(this.d.services!.users.userDb(user.id)));
   }

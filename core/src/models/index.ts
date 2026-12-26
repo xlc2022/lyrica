@@ -40,7 +40,7 @@ export { addressesOutside, discoverModels, inOwnNetwork, openRouterPrice, openRo
 export { baseName } from "./identity.ts";
 export { acceptedSettings, ANSWER_SETTINGS, payloadFields, replyCap, DEFAULT_CONTEXT, type AnswerSettings, type SettingSource } from "./settings.ts";
 export { EndpointRefused, fingerprint, HostIdentityChanged, HostRefused, hostOrigin, normaliseCode, PairingFailed, pairingProofs } from "./host.ts";
-export { useTailnetProxy } from "./tailnet.ts";
+export { tailnetSocket, useTailnetProxy } from "./tailnet.ts";
 export { type Entry, type Use } from "./refs.ts";
 export { claudeAlias, claudePlanModel, isClaudeModel, matchModel, meansClaude, namedOutright, sameModelName, singledOut, unmatched, type ClaudeAlias, type Match, type Named } from "./match.ts";
 export { MAX_CLIP_BYTES, MAX_CLIP_SECONDS, MAX_SPEAK_CHARS, pcmSeconds, SPEECH_CONTENT_TYPE, SPEECH_FORMAT, wavData, wavSeconds } from "./speech.ts";

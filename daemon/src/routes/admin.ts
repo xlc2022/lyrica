@@ -215,7 +215,11 @@ export function adminRoutes(c: RouteContext): Route[] {
     route("PUT", `${u}/admin/tailnet`, async (r) => {
       d.adminFor(r);
       const join = await r.json<Api.TailnetJoin>();
-      if (!join.leave) return s().tailnet.join(join);
+      if (!join.leave) {
+        const now = await s().tailnet.join(join);
+        await s().web.followTailnet(true);
+        return now;
+      }
       notOverTailnet(d, r, "Connecting to another tailnet");
       try {
         return await s().tailnet.join(join);
