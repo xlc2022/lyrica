@@ -129,9 +129,10 @@ check and read, then the write) plus the snapshot read before the write.
   RAM"; `GET …/threads/:id/memory`, `Workspace.memoryOf`).
 - **A reply's calls run in order when one can change files.** Pi runs the
   tool calls of one reply at the same time, unless one of them is `write`,
-  `edit`, `bash`, `copy`, `page` or `image` (`ORDERED`, Pi's
+  `edit`, `bash`, `copy`, `page`, `image` or `browse` (`ORDERED`, Pi's
   `executionMode: "sequential"`): then it runs them one at a time, in the
-  order the agent sent them, so a test sent with an edit sees the edit. The cost
+  order the agent sent them, so a test sent with an edit sees the edit
+  and a web form's card shows what the calls before it filled in. The cost
   is that several commands in one reply run one after another, never side
   by side. Reads, searches and memory calls on their own still run side by
   side. `delegate` isn't ordered: a foreground run that outlasts

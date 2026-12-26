@@ -2112,7 +2112,8 @@ interface ContextMeter { report(): ContextInfo | undefined; contextLines(): stri
   [workspace.md](workspace.md#secrets-for-one-command).
 - **Workspace extension** (`createWorkspaceExtension(tools: ThreadTools)`):
   - `write`, `edit`, `bash`, `copy` and `page` (and the images
-    extension's `image`) can change files, so they carry `ORDERED` (Pi's
+    extension's `image`) can change files, and `browse` acts on a page, so
+    they carry `ORDERED` (Pi's
     `executionMode: "sequential"`): a reply whose calls include one of
     them runs all its calls one at a time, in order. A reply of only
     other calls runs them at once.
@@ -2188,9 +2189,12 @@ interface ContextMeter { report(): ContextInfo | undefined; contextLines(): stri
     the `action` or a hidden `_method` matches `delet` or `remov`.
     The `tool_call` gate asks with `{ browse: browseFormText(form) }` and
     `warning: browseFormWarning(form)` in every mode and, on a yes, calls
-    `Browser.approve(toolCallId)`; `Browser.act(toolCallId, call)` passes
-    `approved` to the driver only for that id, once. Without it the driver
-    answers `unapproved` (the tool tells the agent `BROWSE_UNAPPROVED`) and aborts
+    `Browser.approve(toolCallId, form)`; `Browser.act(toolCallId, call)` passes
+    that `form` to the driver as `approved` only for that id, once. The form
+    shows a `type`'s own text in its field. Without `approved` the driver
+    answers `unapproved` (the tool tells the agent `BROWSE_UNAPPROVED`); when
+    the form isn't the approved one any more it answers `changed` too
+    (`BROWSE_CHANGED`) and sends nothing. It also aborts
     document requests other than GET and HEAD before they reach the site.
     The page stays open and that control requires approval on the next
     attempt. A permitted submission covers one request from the acting frame. Ask and Accept edits also ask before `click`,
@@ -2214,13 +2218,15 @@ interface ContextMeter { report(): ContextInfo | undefined; contextLines(): stri
     (`Workspace.stageAttachment`: read through the thread's `read` ops,
     100 MB at most) copies the file into the profile's `attach/` and the
     driver sets it with `ElementHandle.setInputFiles`. A new tab's address opens in
-    the one tab, a message box is closed and a question box answered no
+    the one tab, a form that would answer in a new tab answers there too (one a
+    script makes is not sent, and the result says so), a message box is closed and a question box answered no
     (both noted in the result). The driver routes requests for all
     frames before opening a page. It evaluates the page script in each
     frame's isolated world and locates visible child frames with
     `frameElement()`, up to 3 deep and 20 in a page. A number is the
-    driver's, mapped to a frame world and that world's own number, so it
-    never comes to mean something else; a click is sent to the page at
+    driver's, mapped to a frame's document and that document's own number, so
+    it never comes to mean something else, and stays when only the address
+    changes; a click is sent to the page at
     the point inside the frame plus where each frame around it starts.
   - `ExecutionTarget.run?(argv, { signal?, timeoutMs?, cwd? })` runs argv with no
     shell under the target's own rules; the sandbox has it.

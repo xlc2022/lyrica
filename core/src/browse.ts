@@ -26,7 +26,7 @@ export const BROWSE_READS: ReadonlySet<string> = new Set(["open", "read", "scrol
 /** A form an action would send: where, and what is in it (a password as dots). */
 export interface BrowseForm { site: string; to: string; method: string; button: string; fields: { name: string; value: string }[] }
 /** The driver's answer: the page as it is now, or a screenshot. */
-export interface BrowseReply { url?: string; title?: string; text?: string; notes?: string[]; fail?: string; image?: string; sends?: BrowseForm | null; unapproved?: BrowseForm; site?: string; what?: string; downloads?: BrowseDownload[]; status?: number; check?: string }
+export interface BrowseReply { url?: string; title?: string; text?: string; notes?: string[]; fail?: string; image?: string; sends?: BrowseForm | null; unapproved?: boolean; changed?: boolean; site?: string; what?: string; downloads?: BrowseDownload[]; status?: number; check?: string }
 /**
  * A file the action downloaded: the site's name for it, and where it was saved in the thread's folder (`path`, with its
  * size), or that it is still `going` (its size so far; a later action answers it again), or why not. `file` is the driver's id for it in the profile, until lyricad moves it.
@@ -64,6 +64,8 @@ export const browseFormWarning = (f: BrowseForm): string => `This sends a form${
 
 /** The reason the agent gets when a form is sent without the hook's go-ahead for that call: it never is. */
 export const BROWSE_UNAPPROVED = "That would send a form, which needs the user's go-ahead. Nothing was sent.";
+/** The reason when the form isn't the one on the card any more: what is sent is what the user saw. */
+export const BROWSE_CHANGED = "The form changed after the user's go-ahead for it. Nothing was sent; the same action again asks them, with the form as it is now.";
 /** The same for attaching a file, which gives it to the site: it always asks. */
 export const BROWSE_UNAPPROVED_FILE = "Attaching a file gives it to the site, which needs the user's go-ahead. Nothing was attached.";
 
@@ -74,8 +76,8 @@ export class Browser {
   private next = 1;
   private buffer = "";
   private readonly waiting = new Map<number, { resolve: (r: BrowseReply) => void; reject: (e: Error) => void }>();
-  /** The calls the user said yes to, by tool call id: each is good for one action. */
-  private readonly approved = new Set<string>();
+  /** The calls the user said yes to, by tool call id, with the form the card showed: each is good for one action. */
+  private readonly approved = new Map<string, BrowseForm | undefined>();
   private idle: NodeJS.Timeout | undefined;
   /** Whether a download was still going at the last answer, and the ones that ended since, for the next action to say. */
   private going = false;
@@ -102,21 +104,22 @@ export class Browser {
       const r = await this.ask({ op: "sends", action: "attach", ref: call.ref }, signal);
       return { words: `attach ${call.path ?? ""} to ${r.what || `number ${call.ref}`}${r.site ? ` on ${r.site}` : ""}`, gives: r.site || "the site" };
     }
-    const r = await this.ask({ op: "sends", action: call.action, ref: call.ref, submit: !!call.submit }, signal);
+    const r = await this.ask({ op: "sends", action: call.action, ref: call.ref, submit: !!call.submit, text: call.text }, signal);
     const on = `${r.what || `number ${call.ref}`}${r.site ? ` on ${r.site}` : ""}`;
     const words = call.action === "type" ? `type ${JSON.stringify(call.text ?? "")} into ${on}${call.submit ? ", then Enter" : ""}`
       : call.action === "select" ? `choose ${JSON.stringify(call.text ?? "")} in ${on}` : `${call.action} ${on}`;
     return { ...(r.sends ? { form: r.sends } : {}), words };
   }
 
-  /** The user's yes to one call. */
-  approve(toolCallId: string): void { this.approved.add(toolCallId); }
+  /** The user's yes to one call: to sending `form`, as the card showed it, or without one to attaching a file. */
+  approve(toolCallId: string, form?: BrowseForm): void { this.approved.set(toolCallId, form); }
 
   /** One action. Without a yes for this call, the driver sends no form. */
   async act(toolCallId: string, call: BrowseCall, signal?: AbortSignal): Promise<BrowseReply> {
     if (this.manual) return { fail: "The user has control of the browser." };
     if (!BROWSE_ACTIONS.includes(call.action)) return { fail: "Unknown browser action." };
-    const approved = this.approved.delete(toolCallId);
+    const approved = this.approved.has(toolCallId), form = this.approved.get(toolCallId);
+    this.approved.delete(toolCallId);
     if (call.action === "close") { await this.close(); return {}; }
     const { action, ...rest } = call;
     if (action === "attach") {
@@ -126,8 +129,8 @@ export class Browser {
       if (file instanceof Error) return { fail: `couldn't read ${call.path}: ${file.message}` };
       return this.withDownloads(await this.ask({ op: "attach", ref: call.ref, file }, signal));
     }
-    const r = await this.ask({ op: action, ...rest, ...(approved ? { approved: true } : {}) }, signal);
-    if (r.unapproved) return { fail: BROWSE_UNAPPROVED };
+    const r = await this.ask({ op: action, ...rest, ...(form ? { approved: form } : {}) }, signal);
+    if (r.unapproved) return { fail: r.changed ? BROWSE_CHANGED : BROWSE_UNAPPROVED };
     return this.withDownloads(r);
   }
 
@@ -259,7 +262,9 @@ export class Browser {
         child.stdin.write(JSON.stringify({ id, ...op }) + "\n");
       });
     } finally {
-      if (this.child) { this.idle = setTimeout(() => { void this.idled(); }, this.idleMs); this.idle.unref?.(); }
+      // Calls can overlap: only the last to end leaves a timer.
+      clearTimeout(this.idle);
+      if (this.child && !this.waiting.size) { this.idle = setTimeout(() => { void this.idled(); }, this.idleMs); this.idle.unref?.(); }
     }
   }
 }
