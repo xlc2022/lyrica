@@ -1224,8 +1224,8 @@ fixed actions, the token never shown to the agent.
   file (its family, for the thread folder and `/shared`; every thread of
   the pool that names it, for a grant), `Workspace.respellings` gives the
   old and new path as that thread writes it (`/workspace/…`, `/shared/…`,
-  `/workspace/shared/…` in the project chat, a checkout thread's family
-  path, and relative to the folder as a markdown link's target), and
+  `/workspace/shared/…` in the project chat, the family's
+  `/thread-workspaces/<id>/…`, by which threads hand each other files, and relative to the folder as a markdown link's target), and
   `PoolStore.rewriteMentions` rewrites them, with their percent-encoded
   twins, wherever one starts a word: in the stored entries' text, tool
   calls and results (so a made image still shows in its message) and the

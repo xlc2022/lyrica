@@ -52,6 +52,12 @@ const CLIP_TIMEOUT_MS = 30 * 60_000;
 export const MAX_JOINED_BYTES = 1024 * 1024 * 1024;
 /** The start of a script that needs ffmpeg: without it, exit 3. */
 const NEEDS_FFMPEG = "command -v ffprobe >/dev/null && command -v ffmpeg >/dev/null || exit 3;";
+/**
+ * For a script that keeps something made from a file: `fresh <file> <copy>`, whether the copy has the file's own modified
+ * time, which it is given when made (`modified <file>`, read before the file is). A newer copy says nothing: a picture
+ * moved or copied over the file with `mv` or `cp -p` brings an older time with it.
+ */
+const FRESH = 'fresh() { [ -f "$2" ] && [ ! "$1" -nt "$2" ] && [ ! "$2" -nt "$1" ]; }; modified() { stat -L -c @%.Y -- "$1"; }; ';
 export const LIST_LIMIT = 2000;
 /** The most entries one folder's count reads before it gives up on that folder. */
 const SIZE_ENTRY_LIMIT = 2_000_000;
@@ -106,6 +112,14 @@ export interface OriginEvents { added?(paths: string[]): void; moved?(from: stri
 
 /** Thrown for a path the panel may not touch: a root itself, or one outside the thread's folders. */
 export class FilesRefused extends Error {}
+
+/** The deepest folder that holds every one of `paths`. */
+function commonFolder(paths: string[]): string {
+  const [first = [], ...rest] = paths.map((p) => posix.dirname(p).split("/"));
+  let n = first.length;
+  for (const r of rest) { let i = 0; while (i < n && r[i] === first[i]) i++; n = i; }
+  return first.slice(0, n).join("/") || "/";
+}
 
 /** A zip being built: its stream, its exact length in bytes and how many files it holds. */
 export interface ZipStream { stream: Readable; bytes: number; files: number }
@@ -329,15 +343,15 @@ export class ThreadFiles {
 
   /**
    * Each clip's length in seconds, in order, from ffprobe inside the sandbox. A length is kept beside the clip's poster
-   * (`.lyrica/thumbs/<its path>.seconds`) until the clip is newer, so a clip is probed once, and at most PROBE_LIMIT
+   * (`.lyrica/thumbs/<its path>.seconds`) while it has the clip's time (FRESH), so a clip is probed once, and at most PROBE_LIMIT
    * new ones in a call; one it can't read is kept as unknown. Without ffprobe, none is known.
    */
   private async lengths(paths: string[]): Promise<(number | undefined)[]> {
     if (!paths.length) return [];
-    const script = 'command -v ffprobe >/dev/null && command -v timeout >/dev/null || exit 0; w=$1; n=$2; p=$3; shift 3; for f; do c=$w/$p/thumbs/${f#"$w"/}.seconds; ' +
-      'if [ -f "$c" ] && [ ! "$f" -nt "$c" ]; then d=$(cat -- "$c"); elif [ "$n" -gt 0 ]; then n=$((n-1)); ' +
+    const script = `${FRESH}command -v ffprobe >/dev/null && command -v timeout >/dev/null || exit 0; w=$1; n=$2; p=$3; shift 3; ` +
+      'for f; do c=$w/$p/thumbs/${f#"$w"/}.seconds; if fresh "$f" "$c"; then d=$(cat -- "$c"); elif [ "$n" -gt 0 ]; then n=$((n-1)); at=$(modified "$f"); ' +
       'd=$(timeout 10 ffprobe -v error -show_entries format=duration -of default=nw=1:nk=1 -- "$f" 2>/dev/null) || d=; ' +
-      'mkdir -p -- "$(dirname -- "$c")" && printf %s "$d" > "$c"; else d=; fi; printf "%s\\0" "$d"; done';
+      'mkdir -p -- "$(dirname -- "$c")" && printf %s "$d" > "$c" && touch -d "$at" -- "$c"; else d=; fi; printf "%s\\0" "$d"; done';
     const out = await this.file(["sh", "-c", script, "sh", this.workdir, String(PROBE_LIMIT), PANEL_DIR, ...paths]);
     return out.toString().split("\0").slice(0, paths.length).map((d) => { const n = Number.parseFloat(d); return Number.isFinite(n) && n > 0 ? n : undefined; });
   }
@@ -368,8 +382,8 @@ export class ThreadFiles {
   /**
    * A small copy of an image in the thread's folder, at most THUMB_BOX on a
    * side, made by ImageMagick inside the sandbox and kept under
-   * `.lyrica/thumbs/<its path>.png` (or `.jpg` for a JPEG) until the image
-   * is newer; a renamed image takes its copy along, and a deleted one
+   * `.lyrica/thumbs/<its path>.png` (or `.jpg` for a JPEG) while it has the
+   * image's time (FRESH); a renamed image takes its copy along, and a deleted one
    * deletes it, at once from the panel, otherwise when its copy is next
    * asked for or the panel next lists the thread's folder (pruneThumbs). A
    * clip (`.mp4`) has the poster it was made with, or none. Only a
@@ -394,11 +408,11 @@ export class ThreadFiles {
     const coder = jpeg ? "jpeg" : ext;
     // ImageMagick 7 answers to `magick`; 6, Debian's, to `convert`. The limits bound a decompression bomb.
     // Made under a name of its own beside the copy (which pruneThumbs reads as the same image's), then moved into place whole.
-    const script = 'src=$1; c=$2; test -f "$src" || { rm -f -- "$c"; echo "$src is not a file" >&2; exit 1; }; ' +
+    const script = FRESH + 'src=$1; c=$2; test -f "$src" || { rm -f -- "$c"; echo "$src is not a file" >&2; exit 1; }; ' +
       'if command -v magick >/dev/null; then im=magick; elif command -v convert >/dev/null; then im=convert; else exit 3; fi; ' +
-      'if [ ! "$c" -nt "$src" ]; then mkdir -p -- "$(dirname -- "$c")" && n=$(mktemp -- "${c%.*}.XXXXXX") || exit 1; ' +
+      'if ! fresh "$src" "$c"; then at=$(modified "$src"); mkdir -p -- "$(dirname -- "$c")" && n=$(mktemp -- "${c%.*}.XXXXXX") || exit 1; ' +
       '"$im" -limit memory 256MiB -limit map 512MiB -limit area 64MP -limit disk 1GiB -limit width 16KP -limit height 16KP ' +
-      '"$3:$src[0]" -auto-orient -thumbnail "$4" -strip "$5:-" > "$n" && mv -f -- "$n" "$c" || { rm -f -- "$n" "$c"; exit 1; }; fi; cat -- "$c"';
+      '"$3:$src[0]" -auto-orient -thumbnail "$4" -strip "$5:-" > "$n" && mv -f -- "$n" "$c" && touch -d "$at" -- "$c" || { rm -f -- "$n" "$c"; exit 1; }; fi; cat -- "$c"';
     const r = await this.box.run(["sh", "-c", script, "sh", p, `${cache}.${kept}`, coder, `${THUMB_BOX}x${THUMB_BOX}>`, kept], { timeoutMs: THUMB_TIMEOUT_MS });
     if (r.code === 3) return undefined;
     if (r.code !== 0) throw new Error(r.stderr.toString().trim() || (r.signal ? "the thumbnail took too long" : "could not make the thumbnail"));
@@ -601,7 +615,9 @@ export class ThreadFiles {
   /**
    * A zip of the files and folders, built as it streams (stored, not
    * compressed): nothing lands on disk. Each entry is named from its
-   * parent folder down, so `a/b` and `a/b/c.txt` zip as `b/c.txt`. One
+   * parent folder down, so `a/b` and `a/b/c.txt` zip as `b/c.txt`; where
+   * two chosen ones share a name, all are named from the folder that holds
+   * them all, or one would overwrite the other when unpacked. One
    * sandbox run reads every file (GNU tar, whose stream is unpacked here),
    * not one per file: starting a sandbox costs far more than reading a
    * small file. `bytes` is the zip's exact length, known before it starts,
@@ -611,13 +627,14 @@ export class ThreadFiles {
   async zip(paths: string[]): Promise<ZipStream> {
     if (!paths.length) throw new FilesRefused("nothing to zip");
     const files: ZipFile[] = [];
-    for (const raw of paths) {
-      const p = this.allow(raw, false);
+    const chosen = [...new Set(paths.map((p) => this.allow(p, false)))];
+    const shared = new Set(chosen.map((p) => posix.basename(p))).size < chosen.length ? commonFolder(chosen) : undefined;
+    for (const p of chosen) {
       const out = await this.capped(["find", p, "-name", PANEL_DIR, "-prune", "-o", "-type", "f", "-printf", ZIP_PRINTF], ZIP_FILES_LIMIT + 1 - files.length);
       for (const line of out) {
         const tab = line.indexOf("\t");
         const path = line.slice(tab + 1);
-        files.push({ path, name: Buffer.from(posix.relative(posix.dirname(p), path), "utf8"), size: Number(line.slice(0, tab)) });
+        files.push({ path, name: Buffer.from(posix.relative(shared ?? posix.dirname(p), path), "utf8"), size: Number(line.slice(0, tab)) });
         if (files.length > ZIP_FILES_LIMIT) throw new FilesRefused(`more than ${ZIP_FILES_LIMIT} files; zip fewer at a time`);
       }
     }

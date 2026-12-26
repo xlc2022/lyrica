@@ -592,6 +592,11 @@ describe("the thumbnails the panel serves", () => {
       expect(readdirSync(join(dir, ".lyrica", "thumbs"))).toEqual(["big.png.png"]);
       const again = await files.thumb(join(dir, "big.png"));
       expect(again!.bytes.equals(first!.bytes)).toBe(true);
+      // An older picture moved over it (`mv` keeps the time) is the new picture, so the copy is made again.
+      execFileSync("convert", ["-size", "300x300", "xc:red", join(dir, "older.png")]);
+      execFileSync("touch", ["-d", "yesterday", join(dir, "older.png")]);
+      execFileSync("mv", [join(dir, "older.png"), join(dir, "big.png")]);
+      expect((await files.thumb(join(dir, "big.png")))!.bytes.readUInt32BE(16)).toBe(300);
       // Outside the thread's folder, or not named like an image, there is no copy; a missing file is an error.
       expect(await files.thumb("/srv/docs/x.png")).toBeUndefined();
       writeFileSync(join(dir, "notes.txt"), "push 'viewbox 0 0 9 9'");

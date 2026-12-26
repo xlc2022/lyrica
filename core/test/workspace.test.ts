@@ -1130,8 +1130,15 @@ describe("renaming keeps links", () => {
     // Renamed from the child, in /shared: the project chat names it under its own folder's shared/.
     expect(workspace.respellings(child, "/shared/a.png", "/shared/b.png", project)).toEqual([
       { from: "/workspace/shared/a.png", to: "/workspace/shared/b.png" }, { from: "shared/a.png", to: "shared/b.png", link: true },
-      { from: "/shared/a.png", to: "/shared/b.png" },
+      { from: "/shared/a.png", to: "/shared/b.png" }, { from: "/thread-workspaces/web%2Fproject/shared/a.png", to: "/thread-workspaces/web%2Fproject/shared/b.png" },
     ]);
+    // Renamed in the child's own folder: the project chat and a sibling name it by the path the child handed over.
+    settings.inheritSettings("web/project", "web/sibling", "general");
+    for (const id of ["web/child", "web/sibling"]) settings.setThreadWork(id, { base: true, worktrees: [] });
+    for (const c of [project, { ...child, threadId: "web/sibling" }]) {
+      expect(workspace.respellings(child, "/workspace/a.png", "/workspace/b.png", c)).toEqual([{ from: "/thread-workspaces/web%2Fchild/a.png", to: "/thread-workspaces/web%2Fchild/b.png" }]);
+    }
+    expect(workspace.respellings(child, "/workspace/a.png", "/workspace/b.png", other)).toEqual([]);
     expect(workspace.respellings(project, "/workspace/shared/a.png", "/workspace/shared/b.png", child)).toContainEqual({ from: "/shared/a.png", to: "/shared/b.png" });
     // Another family's /workspace and /shared are other folders.
     expect(workspace.respellings(child, "/shared/a.png", "/shared/b.png", other)).toEqual([]);
