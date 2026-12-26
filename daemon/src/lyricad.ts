@@ -128,6 +128,8 @@ export interface LyricadOptions {
   kdfIter?: number;
   /** Run Workspace's network self-test when unlocking. Default true. */
   selfTest?: boolean;
+  /** Tests only: how long after a networked sandbox didn't start it is tried again (default 10 s, then twice as long each time, to 10 minutes). */
+  networkRetryMs?: number;
   bwrap?: string;
   pasta?: string;
   /** Idle sessions are disposed after this long. Default 15 minutes. */
@@ -418,6 +420,24 @@ export class Lyricad implements Drainable {
   }
   private externalTrouble = "";
   private addressCheck: NodeJS.Timeout | undefined;
+  private networkRetry: NodeJS.Timeout | undefined;
+
+  /**
+   * A networked sandbox didn't start, as when lyricad starts before the network is up: tested again until one does,
+   * and network stays off meanwhile. One that could escape is never tried again.
+   */
+  private testNetworkAgain(workspace: Workspace, ms: number): void {
+    if (workspace.networkUnsafe) return;
+    this.networkRetry = setTimeout(() => void workspace.selfTest().then((refused) => {
+      if (this.services?.workspace !== workspace) return;
+      if (refused) {
+        if (workspace.networkUnsafe) this.log(`network stays off for every thread: ${refused}`);
+        return this.testNetworkAgain(workspace, Math.min(ms * 2, 600_000));
+      }
+      this.log("network is on again: a networked sandbox starts now");
+      for (const u of this.services.users.all()) if (this.keyring.hasUserKey(u.id)) workspace.followNetwork(u.id);
+    }), ms).unref();
+  }
 
   /** Whether the code is the setup code. Case, spaces and dashes don't matter. */
   private codeMatches(given: unknown): boolean {
@@ -686,7 +706,10 @@ export class Lyricad implements Drainable {
     });
     if (this.opts.selfTest !== false) {
       const refused = await workspace.selfTest();
-      if (refused) this.log(`network is off for every thread: ${refused}`);
+      if (refused) {
+        this.log(`network is off for every thread: ${refused}`);
+        this.testNetworkAgain(workspace, this.opts.networkRetryMs ?? 10_000);
+      }
     }
     const memory = new Memory(keyring, users);
     const models = new Models(keyring, users);
@@ -1339,6 +1362,7 @@ export class Lyricad implements Drainable {
     const began = performance.now();
     clearInterval(this.nightly);
     clearInterval(this.addressCheck);
+    clearTimeout(this.networkRetry);
     const step = async (name: string, run: () => unknown): Promise<void> => {
       const t = performance.now();
       await run();

@@ -3381,7 +3381,7 @@ removePackages(t): Promise<number | undefined> // CLEAN_SCRIPT in a no-network s
 trimCache(userId, pool): Promise<boolean> // TRIM_SCRIPT: empties cache/<pool> past CACHE_LIMIT_KIB (10 GiB) when liveRuns is 0 as it starts
 collectNix(userId, pool, idleMs, now?): Promise<boolean> // nix-collect-garbage in a no-network sandbox with only the pool's store, while
   // liveRuns(nixDir) is 0, when the home's free space is under NIX_MIN_FREE or nix/<pool>.used (each run's mark, usedMark) is idleMs
-  // old and newer than nix/<pool>.collected
+  // old and newer than nix/<pool>.collected. A run that starts meanwhile ends it (collectStore, SandboxSpec.nix.collecting)
 // forThread(t).family() → { folder, shared, handover? }: where its family reads its folder, whether it has /shared, and its own /shared/<id> (ThreadTools.family, familyLine)
 // SandboxSpec.readOnly (t.coordinates, a project chat and its subagents): /workspace, its alias and /shared mount read-only and
 //   a write the tools try throws SandboxDenied naming a code thread; its /tmp is SandboxSpec.tmp, which lasts between commands
@@ -3449,7 +3449,7 @@ imageFiles(t): ThreadImages
 //   poster, PNG metadata removed, written first as the clip's thumbnail (.lyrica/thumbs/videos/<uuid>.mp4.png).
 // ThreadImages.content(path, range?: { start, end? }) streams those bytes; a start past the end throws RangeError.
 mountHome(userId) / unmountHome(userId)   // gocryptfs; mount when the user's key becomes available
-selfTest(): Promise<string | undefined>   // lyricad calls this at startup
+selfTest(): Promise<string | undefined>   // lyricad calls this at startup, and again until it passes unless networkUnsafe (an escape)
 ```
 
 - Every sandbox run receives exactly the thread's grants, the thread's folder

@@ -1137,7 +1137,7 @@ export function toolsLine(t: { programs: string[]; python?: string[] } = sandbox
 }
 
 /** Nix in the agent's sandbox (docs/workspace.md, "Nix"): it once unpacked Nix into every command and turned its build sandbox off, because /nix didn't last. */
-export const NIX_LINE = "Nix is installed, with flakes on: nix develop, nix build and nix flake check work in any command, with Nix's own build sandbox, and what they build or download stays in /nix between commands and conversations. Don't install Nix yourself or copy anything into /nix/store. When /nix grows large, nix-collect-garbage removes what nothing uses.";
+export const NIX_LINE = "Nix is installed, with flakes on: nix develop, nix build and nix flake check work in any command, with Nix's own build sandbox, and what they build or download stays in /nix between commands and conversations. Don't install Nix yourself or copy anything into /nix/store. Unused paths are cleared from /nix at night. Never run nix-collect-garbage or nix store gc: it can delete what another conversation is using.";
 
 /** With internet off, what can't be fetched stays unchecked rather than worked around. */
 export const OFFLINE_LINE = "Public CDNs and package registries are out of reach, so don't mirror or proxy them: say what you couldn't check, or ask the person to turn Internet on or allow the host.";

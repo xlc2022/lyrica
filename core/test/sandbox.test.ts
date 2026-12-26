@@ -9,6 +9,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { McpClient } from "@earendil-works/pi-mcp";
 import { Browser, browseArgv, makeWorktrees, worktreeGrants, removeWorktrees, FilesRefused, mcpStdioTransport, pythonLibraries, Sandbox, SandboxDenied, ThreadFiles, Users, Workspace, type Worktree, type Grant, type Network } from "../src/index.ts";
 import { nixTools as findNix, REGISTERED, type NixTools } from "../src/workspace/nix.ts";
+import { collectStore } from "../src/workspace/sandbox.ts";
 import { freshKeyring, profile } from "./helpers.ts";
 import { png } from "./fake-images.ts";
 import { has, homeRunnable, sandboxBlocked, sandboxRunnable } from "./tools.ts";
@@ -263,17 +264,27 @@ describe.skipIf(!sandboxRunnable)("the sandbox", () => {
     const first = await sh("mkdir -p /nix/store/22222222222222222222222222222222-built && echo out > /nix/store/22222222222222222222222222222222-built/x"
       + " && command -v nix-store && printf '%s\\n' \"$NIX_CONFIG\" | head -1", nix);
     expect(first.out).toBe("/nix/store/00000000000000000000000000000000-nix-9.9/bin/nix-store\nexperimental-features = nix-command flakes\n");
-    // Nix stores equal files once and collects its garbage when space runs low (nix.ts NIX_CONFIG).
+    // Nix stores equal files once and never collects its garbage by itself: another sandbox may use it (nix.ts NIX_CONFIG).
     const config = (await sh("printf '%s\\n' \"$NIX_CONFIG\"", nix)).out;
     expect(config).toContain("auto-optimise-store = true\n");
-    expect(config).toContain(`min-free = ${10 * 2 ** 30}\n`);
-    expect(config).toContain(`max-free = ${30 * 2 ** 30}\n`);
+    expect(config).toContain("min-free = 0\n");
     // Registered once, and its paths rooted, so garbage collection keeps them.
     expect(readFileSync(p("nix-store", "var", "nix", "loaded"), "utf8")).toBe(readFileSync(tools.registration, "utf8"));
     expect(readdirSync(p("nix-store", "var", "nix", "gcroots", "lyrica")).sort()).toEqual(tools.roots.map((r) => r.slice(11)).sort());
     const second = await sh("cat /nix/store/22222222222222222222222222222222-built/x; touch /nix/store/00000000000000000000000000000000-nix-9.9/x 2>&1 || true", nix);
     expect(second.out).toMatch(/^out\n.*Read-only file system/);
     expect(readFileSync(p("nix-store", "var", "nix", "verified"), "utf8")).toBe("verified\n");
+    // A collection starts only while no run uses the store, and a run that starts meanwhile ends it and goes on.
+    const collector = new Sandbox({ grants: [], network: OFF, self: [], nix: { dir: p("nix-store"), tools, collecting: true } });
+    const collect = (script: string) => collectStore(p("nix-store"), async (signal) => { await collector.run(["sh", "-c", script], { signal }); });
+    const busy = sh("sleep 1", nix);
+    expect(await collect("touch /nix/collected")).toBe(false);
+    await busy;
+    expect(await collect("touch /nix/collected")).toBe(true);
+    const cut = collect("sleep 30; touch /nix/late");
+    await new Promise((r) => setTimeout(r, 300));
+    expect((await sh("ls /nix", nix)).out).toMatch(/^collected\n/);
+    expect(await cut).toBe(false);
     // A new registration (an update) is loaded again; a run without the store has no /nix.
     writeFileSync(tools.registration, "changed\n");
     await sh("true", nix);

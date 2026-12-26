@@ -82,11 +82,12 @@ tool or control.
 
 **C. Nix collects its garbage.**
 
-- `NIX_CONFIG` gains `auto-optimise-store = true`, `min-free` and
-  `max-free`. Nix's default `min-free` is 0, which is off.
+- `NIX_CONFIG` gains `auto-optimise-store = true`. `min-free` stays 0, so
+  Nix never collects during a build: it can't see what the pool's other
+  sandboxes use.
 - The sweep runs `nix-collect-garbage` in a pool's store, in a sandbox
   with no network, when no run of that pool is live and either the home's
-  free space is under `min-free` or the pool has had no run for
+  free space is under `NIX_MIN_FREE` or the pool has had no run for
   `AUTO_RESOLVE_DAYS`. A collection every night would make each working
   day download its `nix develop` shells again.
 - A `result` link in a thread's folder is not a root for this collection,
@@ -119,8 +120,8 @@ tool or control.
 
 ## Open questions
 
-1. The values of `min-free` and `max-free`. Starting point: 10 GiB and 30
-   GiB. Read production's free space and store size before fixing them.
+1. The value of `NIX_MIN_FREE`, for the sweep. Starting point: 10 GiB. Read
+   production's free space and store size before fixing it.
 
 ## Docs
 
@@ -151,7 +152,7 @@ tool or control.
 - <https://pnpm.io/faq> (hard links from the store; copies across
   filesystems)
 - <https://nix.dev/manual/nix/2.28/command-ref/conf-file.html>
-  (`auto-optimise-store`, `min-free`, `max-free`)
+  (`auto-optimise-store`, `min-free`)
 - <https://man7.org/linux/man-pages/man2/link.2.html> (`EXDEV`: no hard
   links between two mounts of one filesystem, which rules out linking
   from a store inside the sandbox)

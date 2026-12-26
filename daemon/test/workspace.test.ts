@@ -165,6 +165,33 @@ describe("lyricad's network self-test", () => {
     expect(ws.network(thread(rt.ada.id))).toEqual({ internet: false, services: false, hosts: [], pageReader: false });
   });
 
+  it("is run again until a networked sandbox starts, but never after an escape", async () => {
+    let answer: "down" | "up" | "escape" = "down";
+    const test = vi.spyOn(Workspace.prototype, "selfTest").mockImplementation(async function (this: Workspace) {
+      this.networkUnsafe = answer === "escape";
+      return this.networkRefused = answer === "up" ? undefined : answer;
+    });
+    const start = async () => {
+      const rt = await runtime();
+      homes();
+      const { base, d, logs } = await daemon(rt, { selfTest: true, networkRetryMs: 5 });
+      await browser(base).post("/api/unlock", { passphrase: "passphrase" });
+      return { ws: d.services!.workspace, logs };
+    };
+    const first = await start();
+    expect(first.ws.networkRefused).toBe("down");
+    answer = "up";
+    await vi.waitFor(() => expect(first.ws.networkRefused).toBeUndefined());
+    await vi.waitFor(() => expect(first.logs).toContain("network is on again: a networked sandbox starts now"));
+    answer = "escape";
+    const second = await start();
+    const runs = test.mock.calls.length;
+    answer = "up";
+    await new Promise((r) => setTimeout(r, 50));
+    expect(test.mock.calls).toHaveLength(runs);
+    expect(second.ws.networkRefused).toBe("escape");
+  });
+
   it("leaves a thread's own network settings alone when it's skipped", async () => {
     const rt = await runtime();
     homes();
