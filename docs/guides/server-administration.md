@@ -209,8 +209,9 @@ use the server's time zone.
 ### Updates
 
 **Installs from before 2026-12-26.** The current release does not read
-memory databases made before 2026-12-26. `lyricad` then refuses to start
-with "this pool database has schema 26; this release needs 27 or later".
+databases made before 2026-12-26. `lyricad` then refuses to start with,
+for example, "this user database has schema 32; this release needs 33 or
+later".
 Such an install cannot update by any procedure on this page.
 Install again with empty databases.
 

@@ -437,7 +437,7 @@ short:
 - No tags (the user, 2026-12-15): a page is the only way to group memory.
   Two tests fail if a tag column or a tag parameter comes back
   (docs/memory.md, No tags).
-- One pool baseline at step 27; the floor is self 5, user 31, pool 27.
+- One pool baseline at step 27; the floor is self 5, user 33, pool 27.
 - Sleep is Renamed files, Tidy (one session for each scope), Dream, Wake.
   The task roles are `sleep.tidy`, `sleep.dream` and `sleep.wake`.
 - The export format of memory is `lyrica: memory 2`.
