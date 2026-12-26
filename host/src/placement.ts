@@ -718,8 +718,12 @@ export function validate(model: TextModel, body: Record<string, unknown>, gpus: 
   }
   for (const k of ["vision", "mtp"] as const) if (body[k] !== undefined && typeof body[k] !== "boolean") throw invalid(`${k} is true or false.`);
   if (body.mmproj !== undefined && (typeof body.mmproj !== "string" || model.kind !== "chat")) throw invalid("mmproj is a projector's path, for a chat model.");
-  if (body.vision !== undefined && !hasVision(model)) throw invalid("This model has no vision projector.");
-  if (body.mtp !== undefined && !draftOff && !model.mtp && !model.builtInMtp) throw invalid("This model has no MTP or DFlash file, or MTP layers.");
+  // Turned off, they stay saved when their file has gone.
+  if (body.vision && !hasVision(model)) throw invalid("This model has no vision projector.");
+  const drafts = !!model.mtp || !!model.builtInMtp;
+  if (body.mtp && !drafts) throw invalid("This model has no MTP or DFlash file, or MTP layers.");
+  // Its limit is the drafter's own.
+  if (!drafts) delete body.draftMax;
   int(body.draftMax, 1, model.draftTokens ?? MTP_TOKENS, "draftMax");
   if (body.loras !== undefined) {
     const list = body.loras;

@@ -50,7 +50,8 @@ or a quant that is larger than the GPUs still runs, but more slowly.
    endpoints, or on the Overview of its dashboard. A 96 GB machine permits
    a maximum of 76 GB. The remainder is for the prompt caches of llama.cpp
    and vLLM, and for the system. A vLLM chat model takes its cache when it
-   loads, and the cache cannot go to swap.
+   loads, and the cache cannot go to swap. It takes the cache from the RAM
+   that the setting leaves, thus at the maximum it takes none.
 2. Select the **System RAM** setting of the model and give it a limit in
    GB. The setting is on the **Serving** tab of its Settings drawer in
    Lyrica, or in the model Settings of the dashboard.

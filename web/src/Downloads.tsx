@@ -176,7 +176,7 @@ function Item({ ep, d, busy, rate, paused, onCancel, onResume }: { ep: Endpoint;
           <span className="seg-loaded" style={{ width: `${w.percent ?? 0}%` }} />
         </div>
         <div className="dl-foot">
-          <span className="meta"><span title={paused ? pausedTip(ep, d) : undefined}>{w.progress.phase}</span> · <Size text={w.progress.got} />{w.progress.of && <> of <Size text={w.progress.of} /></>}{rate !== undefined && <> · <Size text={speed(rate)} /></>}{left !== undefined && <> · <Left seconds={left} /></>}{paused && pausedWhy(ep, d) && <span className="muted"> · {pausedWhy(ep, d)}</span>}</span>
+          <span className="meta"><span title={paused ? pausedTip(ep, d) : undefined}>{w.progress.phase}</span> · <Size text={w.progress.got} />{w.progress.of && <> of <Size text={w.progress.of} /></>}{rate !== undefined && <> · <Size text={speed(rate)} /></>}{left !== undefined && <> · <Left seconds={left} /></>}{paused && pausedWhy(ep, d) && <span className="muted"> · {pausedWhy(ep, d)}</span>}{d.error && <span className="muted"> · {d.error}</span>}</span>
           <span className="row">
             {onResume && <>
               <button type="button" className="sm" aria-label={`Resume ${w.label}`} title="Resumes with the same file." disabled={busy} onClick={() => picker.current?.click()}>Resume…</button>

@@ -7,6 +7,7 @@
 // used first, never a pinned one or one in use. A model that can't fit fails
 // with a plain reason instead of running out of memory.
 import { freemem, totalmem } from "node:os";
+import { isDeepStrictEqual } from "node:util";
 import { HostError, invalid } from "./http.ts";
 import { ENGINE_NAMES, engineOf, notInstalled, type EngineId } from "./engines.ts";
 import { loadCancelled, type Backend, type LoadProgress, type Measured } from "./backends.ts";
@@ -167,8 +168,12 @@ export class Scheduler {
   private changing = 0;
   /** Invalidates GPU-delta attribution when another request or memory change starts. */
   private memoryEpoch = 0;
-  /** GPUs whose unloaded model's memory hasn't come back yet: the lowest use seen, when it last fell (null: not yet), when it began, and the use to expect once all of it is back. */
-  private readonly releasing = new Map<number, { until: number; low: number; fell: number | null; at: number; target: number }>();
+  /** Counts changes to the settings that a load is planned by: one planned before a change is planned again. */
+  private rules = 0;
+  /** While start() clears the servers: what they still hold isn't known yet, so nothing is planned. */
+  private clearing = false;
+  /** GPUs whose unloaded model's memory hasn't come back yet: the lowest use seen, when it last fell (null: not yet), when it began, and the use to expect once all of it is back (null: not known). */
+  private readonly releasing = new Map<number, { until: number; low: number; fell: number | null; at: number; target: number | null }>();
   /** The GPUs that the load, with its evictions, or the reload under way takes memory on. */
   private working: Set<number> | null = null;
   private retry: ReturnType<typeof setTimeout> | null = null;
@@ -186,8 +191,21 @@ export class Scheduler {
     this.limits = o.waitLimits ?? { chat: 120_000, image: 300_000, background: 900_000 };
   }
 
-  /** Reads the GPUs, clears the servers, and loads pinned models unless paused. */
+  /** Reads the GPUs, clears the servers, and loads pinned models unless paused. Requests that arrive meanwhile wait for the servers to be cleared, or are refused when it is paused. */
   async start(models: TextModel[]): Promise<void> {
+    const wasPaused = this.o.state.get().paused;
+    if (wasPaused) this.runState = "paused";
+    this.clearing = true;
+    // A Pause, Resume or Restart asked for meanwhile comes after.
+    await this.serial(() => this.clearServers().finally(() => {
+      this.clearing = false;
+      this.kick();
+    }));
+    if (!wasPaused && this.runState === "running") await this.loadPins(models);
+  }
+
+  /** Stops what the servers still run from before this start, and notes the GPUs whose memory is coming back. */
+  private async clearServers(): Promise<void> {
     this.gpus = await this.o.monitor.read();
     const before = this.gpus;
     // Each of them, even when another is down: pins are planned around what an old server still holds.
@@ -198,10 +216,8 @@ export class Scheduler {
     for (const { index, used } of before) {
       const low = this.gpus.find((g) => g.index === index)?.used ?? used;
       // What the old servers held is coming back: how much of it is still to come isn't known.
-      if (low < used - NOISE) this.releasing.set(index, { until: now + (this.o.settleMs ?? 30_000), low, fell: now, at: now, target: 0 });
+      if (low < used - NOISE) this.releasing.set(index, { until: now + (this.o.settleMs ?? 30_000), low, fell: now, at: now, target: null });
     }
-    if (this.o.state.get().paused) this.runState = "paused";
-    else await this.loadPins(models);
   }
 
   get gpuBackend(): "cuda" | "rocm" | "vulkan" | null {
@@ -380,9 +396,11 @@ export class Scheduler {
     if (!Number.isFinite(bytes) || bytes < 0 || bytes > this.memory.most) throw invalid(`systemRam is bytes, from 0 to ${this.memory.most}.`);
     const over = bytes < this.ramUsed() ? [...this.loaded.values()].filter((l) => l.option.ram) : [];
     if (over.some((l) => l.active > 0 || !l.ready)) throw new HostError(409, "in_use", "A model in system RAM is in use.");
-    await this.unloadThen(over, () => this.o.state.update((st) => {
-      st.systemRam = Math.round(bytes);
-    }));
+    const before = this.o.state.get().systemRam;
+    const save = (n: number) => this.o.state.update((st) => {
+      st.systemRam = n;
+    });
+    await this.changeRules(over, () => save(Math.round(bytes)), () => save(before));
   }
 
   /**
@@ -572,10 +590,12 @@ export class Scheduler {
    * more of the model to system RAM, and measures that. On the `final`
    * round a short GPU refuses the load with the measured need instead.
    * A server that doesn't measure leaves the estimate; one that can't refuses the load.
+   * Null too when the settings changed meanwhile: what was measured may no longer be what loads.
    */
   private async measured(model: TextModel, o: Option, s = this.served(model), final = false, signal?: AbortSignal): Promise<Option | null> {
     const backend = this.backend(model);
     if (!backend.measure || this.onCpu(model) || !o.gpus.length) return o;
+    const rules = this.rules;
     let m: Record<number, Measured> | null;
     try {
       m = await backend.measure(model, o, s, signal);
@@ -584,6 +604,7 @@ export class Scheduler {
       backend.forget?.(model);
       throw e;
     }
+    if (this.rules !== rules) return null;
     if (!m) return o;
     const view = this.planningView(serverOf(model));
     const free = (g: number) => {
@@ -651,6 +672,11 @@ export class Scheduler {
    */
   private vramKey(model: TextModel, o: Option, s: ModelSettings): string {
     return `${model.id}@${placementKey(o)}${this.settings(model).contextLength === undefined && s.contextLength !== undefined ? `~${s.contextLength}` : ""}${model.engine === "strata" ? "/strata" : ""}`;
+  }
+
+  /** Saves what a loaded model was measured to take, unless its settings have changed since it loaded: the next load is another size. */
+  private saveLoaded(l: Loaded, measured: Record<number, number>): void {
+    if (isDeepStrictEqual(this.settings(l.model), l.saved)) this.saveVram(this.vramKey(l.model, l.option, l.settings), measured);
   }
 
   /** Saves a measurement. A disk too full for it costs only that: the model runs, and is measured again next time. */
@@ -735,7 +761,7 @@ export class Scheduler {
           }
           loaded.vram = measured;
           loaded.warmed = true;
-          this.saveVram(this.vramKey(model, loaded.option, loaded.settings), measured);
+          this.saveLoaded(loaded, measured);
         }
       }
     };
@@ -815,6 +841,10 @@ export class Scheduler {
       this.startElsewhere();
       return;
     }
+    if (this.clearing) {
+      for (const job of this.queue) this.tell(job, { state: "loading" });
+      return;
+    }
     this.pumping = true;
     try {
       do {
@@ -857,6 +887,7 @@ export class Scheduler {
           // left, unload another model too, or wait for a busy one.
           const releasing = this.stillReleasing();
           const coming = releasing.length ? [...new Set(this.optionsFor(job).flatMap((o) => o.gpus))].filter((g) => releasing.includes(g)) : [];
+          const rules = this.rules;
           // Let an idle card take the job if that costs no eviction, spill or context.
           const plan = this.plan(job, coming.length ? new Set([...held, ...coming]) : held);
           if (coming.length && (!("option" in plan) || plan.evict.length || plan.option.ram || this.waitForContext(job.model, coming))) {
@@ -905,15 +936,17 @@ export class Scheduler {
             if (stop.signal.aborted) throw loadCancelled();
             // A copy: a projector or LoRAs picked while it is loaded apply at its next load.
             const model = { ...job.model };
-            const option = await this.measured(model, plan.option, undefined, (job.rounds ?? 0) >= 2, stop.signal);
+            // One size, measured and loaded: a GPU reading in between could move an automatic context.
+            const settings = this.served(model);
+            const option = await this.measured(model, plan.option, settings, (job.rounds ?? 0) >= 2, stop.signal);
             if (stop.signal.aborted) throw loadCancelled();
-            if (!option) {
-              // The server found a GPU short: plan again from the top with what it measured.
+            if (!option || this.rules !== rules) {
+              // The server found a GPU short, or a setting changed: plan again from the top.
               job.rounds = (job.rounds ?? 0) + 1;
               this.again = true;
               break;
             }
-            await this.load(model, option, undefined, undefined, stop.signal);
+            await this.load(model, option, settings, undefined, stop.signal);
           } catch (e) {
             const err = stop.signal.aborted ? loadCancelled() : e instanceof HostError ? e : new HostError(503, "model_unavailable", "The model server couldn't load this model.");
             if (stop.signal.aborted) {
@@ -1003,13 +1036,20 @@ export class Scheduler {
       if (roomy) return { option: roomy, evict: rivals };
       for (const o of ways) {
         const deficit = deficitOf(o);
-        const idle = [...new Set([...o.gpus.flatMap(loadedOn), ...inRam(o)])].filter((l) => l.ready && l.active === 0 && gives(l)).sort((a, b) => a.lastUsed - b.lastUsed);
-        const evict = new Set<Loaded>([...rivals, ...idle.filter((l) => l.model.engine === "strata")]);
+        const idle = [...new Set([...o.gpus.flatMap(loadedOn), ...inRam(o)])].filter((l) => l.ready && l.active === 0 && gives(l)).sort((a, b) => Number(recalls(a.model)) - Number(recalls(b.model)) || a.lastUsed - b.lastUsed);
+        const must = [...rivals, ...idle.filter((l) => l.model.engine === "strata")];
+        const evict = new Set<Loaded>(must);
         for (const l of idle) {
           if (!deficit(evict)) break;
           evict.add(l);
         }
-        if (!deficit(evict)) return { option: o, evict: [...evict] };
+        if (!deficit(evict)) {
+          // One added early may not be needed beside a larger one added after it.
+          for (const l of [...evict].reverse()) {
+            if (!must.includes(l) && !deficit(new Set([...evict].filter((x) => x !== l)))) evict.delete(l);
+          }
+          return { option: o, evict: [...evict] };
+        }
         // Would it fit once the busy models are done?
         const all = new Set([...rivals, ...new Set([...o.gpus.flatMap(loadedOn), ...inRam(o)])].filter((l) => rivals.includes(l) || gives(l)));
         if (!deficit(all) && !waitFor) waitFor = o.gpus;
@@ -1073,14 +1113,15 @@ export class Scheduler {
   }
 
   private async load(model: TextModel, o: Option, settings = this.served(model), saved = this.settings(model), signal?: AbortSignal): Promise<void> {
-    const before = Object.fromEntries((await this.readGpus()).map((g) => [g.index, g.used]));
     const key = this.vramKey(model, o, settings);
     const entry: Loaded = { model, option: o, vram: { ...this.needOf(model, o, settings) }, settings, saved, ready: false, active: 0, lastUsed: this.now(), warmed: false };
+    // Counted on its GPUs before anything is awaited: from here on, a change to their settings is refused.
+    this.loaded.set(model.id, entry);
+    const before = Object.fromEntries((await this.readGpus()).map((g) => [g.index, g.used]));
     // A llama.cpp load reads the model's files once (its projector and MTP draft with them); the disk's count says how far it has got.
     const of = model.server === "llamacpp" && model.engine !== "maya" ? model.size + (usesVision(model, settings) ? model.mmprojSize ?? 0 : 0) + (usesMtp(model, settings) ? model.mtpSize ?? 0 : 0) : 0;
     const read0 = of && this.o.disk ? this.readDisk() : null;
     if (read0 !== null) entry.loading = { read0, of };
-    this.loaded.set(model.id, entry);
     this.changes(entry);
     const alone = this.measureAlone(entry);
     this.changing++;
@@ -1120,8 +1161,13 @@ export class Scheduler {
         const saved = this.o.state.get().vram[key];
         for (const g of o.gpus) measured[g] = Math.max(measured[g]!, saved?.[g] ?? 0);
         entry.vram = measured;
-        this.saveVram(key, measured);
+        this.saveLoaded(entry, measured);
       }
+    }
+    // An earlier model's memory may still be coming back beside it.
+    for (const g of o.gpus) {
+      const r = this.releasing.get(g), took = entry.vram[g] ?? 0;
+      if (r) Object.assign(r, { low: r.low + took, target: r.target === null ? null : r.target + took });
     }
     alone();
     this.o.log("loaded", { model: model.id, gpus: o.gpus.join(",") });
@@ -1146,13 +1192,21 @@ export class Scheduler {
     for (const d of done) if (d.status === "rejected") throw d.reason;
   }
 
-  /** Unloads these idle models, then makes a change that says what may load after them. */
-  private async unloadThen(models: Loaded[], change: () => void): Promise<void> {
+  /**
+   * Makes a change that says what may load, then unloads the idle models it no longer allows. The change comes first,
+   * so nothing loads by the old rules while they unload; `undo` takes it back when one couldn't be unloaded.
+   */
+  private async changeRules(leaving: Loaded[], change: () => void, undo: () => void): Promise<void> {
+    change();
+    this.rules++;
     try {
       // All at once, so none takes a new request while another unloads.
-      const done = await Promise.allSettled(models.map((l) => this.unload(l)));
-      for (const d of done) if (d.status === "rejected") throw d.reason;
-      change();
+      const done = await Promise.allSettled(leaving.map((l) => this.unload(l)));
+      for (const d of done) if (d.status === "rejected") {
+        undo();
+        this.rules++;
+        throw d.reason;
+      }
     } finally {
       this.kick();
     }
@@ -1186,8 +1240,9 @@ export class Scheduler {
    * take seconds to exit after it says it unloaded, and ComfyUI frees a
    * model in steps, only after moving it to system RAM. Done once a GPU's
    * use hasn't fallen for `quietMs`, or after `settleMs`. `patient` (a load
-   * that would otherwise fail too_big) counts the quiet time only from the
-   * first fall: ComfyUI's /free moved a 16 GB text encoder to a 30 GB
+   * that would otherwise fail too_big) waits until all of it is back, or for
+   * `settleMs`: a small model's memory can come back seconds before a large
+   * one's, and ComfyUI's /free moved a 16 GB text encoder to a 30 GB
    * machine's RAM for longer than quietMs before handing anything back, and
    * the next recipe failed too_big. Elsewhere a GPU reading that never falls
    * shouldn't hold a load for settleMs, and a GPU that got back all the model
@@ -1200,8 +1255,9 @@ export class Scheduler {
     for (const [g, r] of this.releasing) {
       const used = this.gpus.find((x) => x.index === g)?.used ?? 0;
       if (used < r.low - NOISE) Object.assign(r, { low: used, fell: now });
-      if ((r.fell !== null && now - r.fell >= quiet) || now >= r.until) this.releasing.delete(g);
-      else if (patient || (used > r.target + NOISE && now - (r.fell ?? r.at) < quiet)) out.push(g);
+      const more = r.target === null || used > r.target + NOISE;
+      if (now >= r.until || (r.fell !== null && now - r.fell >= quiet && (r.target === null || !more))) this.releasing.delete(g);
+      else if (patient || (more && now - (r.fell ?? r.at) < quiet)) out.push(g);
     }
     return out;
   }
@@ -1317,6 +1373,7 @@ export class Scheduler {
       // show its memory until its process lets go, and a context sized then fits in what is left (GLM-5.3-Flash
       // came back at 25k of a possible 440k).
       let settings: ModelSettings;
+      let rules = this.rules;
       try {
         plan = this.plan({ model, asked: true }, new Set());
         settings = this.served(model);
@@ -1340,13 +1397,17 @@ export class Scheduler {
           await this.unloadEach(next.evict, model);
           if (next.evict.length) await this.released(next.option.gpus);
           if (stop.signal.aborted) throw loadCancelled();
-          const option = await this.measured(model, next.option, settings, round >= 2, stop.signal);
-          if (option) {
+          const option = this.rules === rules ? await this.measured(model, next.option, settings, round >= 2, stop.signal) : null;
+          if (option && this.rules === rules) {
             await this.load(model, option, settings, undefined, stop.signal);
             break;
           }
-          // The server found a GPU short: plan again with what it measured.
+          // The server found a GPU short, or a setting changed: plan again.
           await this.readGpus();
+          if (this.rules !== rules) {
+            rules = this.rules;
+            settings = this.served(model);
+          }
           const again = this.plan({ model, asked: true }, new Set());
           if (!("option" in again)) this.backend(model).forget?.(model);
           if (again instanceof HostError) throw again;
@@ -1393,16 +1454,19 @@ export class Scheduler {
     }
   }
 
-  /** Changes a GPU's settings; models it may no longer hold are unloaded first. */
+  /** Changes a GPU's settings and unloads the models it may no longer hold. */
   async setGpu(index: number, next: GpuSettings): Promise<void> {
     if (!this.gpus.some((g) => g.index === index)) throw new HostError(404, "not_found", "No such GPU.");
     const leaving = [...this.loaded.values()].filter((l) => l.option.gpus.includes(index) && (next.excluded || !next.servers.includes(serverOf(l.model))));
     if (leaving.some((l) => l.active > 0 || !l.ready)) throw new HostError(409, "in_use", "A model on that GPU is in use.");
     // The person chose among the servers it can run now: the others keep what they had, for when one is installed.
     const others = this.savedGpu(index).servers.filter((s) => !this.offered(index, s) && !next.servers.includes(s));
-    await this.unloadThen(leaving, () => this.o.state.update((s) => {
-      s.gpuSettings[index] = { ...next, servers: [...next.servers, ...others] };
-    }));
+    const before = this.o.state.get().gpuSettings[index];
+    const save = (g: GpuSettings | undefined) => this.o.state.update((s) => {
+      if (g) s.gpuSettings[index] = g;
+      else delete s.gpuSettings[index];
+    });
+    await this.changeRules(leaving, () => save({ ...next, servers: [...next.servers, ...others] }), () => save(before));
   }
 
   saveSettings(model: TextModel, s: ModelSettings): void {
@@ -1412,6 +1476,7 @@ export class Scheduler {
       for (const k of Object.keys(st.vram)) if (k.startsWith(`${model.id}@`)) delete st.vram[k];
     });
     this.overheads.delete(model.id);
+    this.rules++;
   }
 
   get knownGpus(): Gpu[] {

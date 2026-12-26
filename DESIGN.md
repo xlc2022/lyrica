@@ -1711,7 +1711,8 @@ that server.
 **Eviction.**
 
 - When a model needs room, the host unloads idle models. It starts with the
-  model that was used least recently.
+  model that was used least recently. Embedding models and rerankers go
+  last, and a model that makes no difference stays.
 - It never unloads a pinned model or a model in use.
 - It stops ComfyUI after ComfyUI is idle for some time.
 - ComfyUI takes the memory of a recipe during each job and releases much of

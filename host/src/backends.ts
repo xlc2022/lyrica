@@ -11,7 +11,7 @@ import { HostError } from "./http.ts";
 import type { Gpu } from "./gpus.ts";
 import type { TextModel } from "./library.ts";
 import type { LogFields, Logger } from "./log.ts";
-import { batchOf, concurrentOf, contextOf, servedContext, tableInRam, tableOnGpu, hasMayaMtp, kvCacheOf, usesMtp, usesVision, type ModelSettings, type Option } from "./placement.ts";
+import { batchOf, concurrentOf, contextOf, ramMost, servedContext, tableInRam, tableOnGpu, hasMayaMtp, kvCacheOf, usesMtp, usesVision, type ModelSettings, type Option } from "./placement.ts";
 
 /** What the server says a model takes on a GPU with a placement: all of it, and the part that isn't weights (cache and compute buffers). */
 /**
@@ -193,10 +193,14 @@ export class LlamaCpp implements Backend {
       // One cache of the whole context, shared by the requests it serves at once, as the daemon plans.
       const parallel = concurrentOf(model, s);
       if (parallel) lines.push(`parallel = ${parallel}`, "kv-unified = true");
-      if (s.batchSize) lines.push(`batch-size = ${s.batchSize}`);
+      // A text longer than a step is refused by a model that reads each one whole (server-context.cpp, can_split), and
+      // llama.cpp's step is 512 tokens: its steps are as long as its context here, up to 8192.
+      const whole = model.readsWhole ? s.batchSize ?? Math.min(servedContext(model, s), 8192) : undefined;
+      if (whole ?? s.batchSize) lines.push(`batch-size = ${whole ?? s.batchSize}`);
       // Experts kept in system RAM cross to a GPU once per step of a prompt (llama.cpp computes a step of 32 tokens or
       // more there), so a prompt is read in steps of the whole batch, not llama.cpp's 512: each crossing serves more tokens.
-      if (at.cpuMoe) lines.push(`ubatch-size = ${s.batchSize ?? 2048}`);
+      if (whole) lines.push(`ubatch-size = ${whole}`);
+      else if (at.cpuMoe) lines.push(`ubatch-size = ${s.batchSize ?? 2048}`);
       // A CMP reads a prompt about 6% faster in steps of 2048 tokens than in llama.cpp's 512, up to the batch size.
       else if (at.gpus.some(this.o.cmp)) lines.push(`ubatch-size = ${Math.min(s.batchSize ?? 2048, 2048)}`);
       if (s.chatTemplate) lines.push(`chat-template-file = ${this.templates.write(s.chatTemplate)}`);
@@ -462,6 +466,8 @@ export interface VllmOptions {
   memoryBytes?: number;
   /** Memory free now; tests set it. */
   freeBytes?: () => number;
+  /** The host's System RAM allowance now, in bytes: what llama.cpp's models may keep there. */
+  allowance?: () => number;
 }
 
 /**
@@ -478,7 +484,7 @@ export class Vllm implements Backend {
 
   constructor(o: VllmOptions) {
     const engine = o.engine ?? "vllm";
-    this.o = { basePort: 8000, loadTimeoutMs: 30 * 60_000, statusPath: `/${engine}-status/${engine}.json`, name: { vllm: "vLLM", maya: "Maya", strata: "Strata" }[engine], engine, memoryBytes: totalmem(), freeBytes: freemem, ...o };
+    this.o = { basePort: 8000, loadTimeoutMs: 30 * 60_000, statusPath: `/${engine}-status/${engine}.json`, name: { vllm: "vLLM", maya: "Maya", strata: "Strata" }[engine], engine, memoryBytes: totalmem(), freeBytes: freemem, allowance: () => 0, ...o };
     this.templates = new Templates(o.serving, engine);
     this.write();
   }
@@ -502,7 +508,9 @@ export class Vllm implements Backend {
   private cacheRam(model: TextModel): number {
     if (model.kind !== "chat" || this.o.engine !== "vllm") return 0;
     const taken = [...this.placed.values()].reduce((n, p) => n + (p.model.id === model.id ? 0 : p.cacheRam), 0);
-    const budget = Math.min(CACHE_RAM_MOST / 1024, this.o.memoryBytes / 8 / 2 ** 30) - taken;
+    // The allowance's limit leaves room for one prompt cache, llama.cpp's: this one takes from what the allowance leaves.
+    const left = ramMost(this.o.memoryBytes) - this.o.allowance();
+    const budget = Math.min(CACHE_RAM_MOST / 1024, this.o.memoryBytes / 8 / 2 ** 30, left / 2 ** 30) - taken;
     return Math.max(0, Math.floor(Math.min(budget, this.o.freeBytes() / 2 / 2 ** 30)));
   }
 

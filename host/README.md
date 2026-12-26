@@ -1929,6 +1929,12 @@ batch size, 2048 unless set).
 - A larger batch size reads prompts faster, but needs larger compute
   buffers on the GPUs, which the measurement below counts.
 
+**Embedding models.** Most embedding GGUFs read each text in one step, and
+llama.cpp refuses a text that is longer than a step (512 tokens unless
+set). For these, the host sets `batch-size` and `ubatch-size` to the batch
+size, or to the context up to 8192. Models that take the last token (Qwen3
+Embedding) read a text in many steps and keep the default.
+
 **Models larger than system RAM.** A llama.cpp model that is larger than
 the system RAM of the host is read directly from disk (the
 `load-mode = dio` of llama.cpp).
@@ -1945,8 +1951,13 @@ below a 200k context, 2 from 200k and 4 from 500k (Mistral 5 Nano on Maya uses o
 cache of its context. Its parallel requests (llama.cpp) or max sequences
 (vLLM) override this.
 
+**When host-api starts.** It first clears its model servers. Requests that
+arrive meanwhile wait, because what the old servers still hold is not known
+yet. A host that was paused refuses them.
+
 **When settings apply.** Settings apply at the next load, or immediately
-with Reload. Until then the model runs with, and the host reports, the
+with Reload. A change during the measurement before a load applies to that
+load. Until then the model runs with, and the host reports, the
 settings it loaded with. A placement that cannot work is refused when it is
 saved, with the reason.
 
@@ -1962,8 +1973,11 @@ speech), how much memory to keep free, or that it is left out.
 **Pinned** models are loaded at start and never unloaded to make room.
 
 **Making room.** When a model needs room, idle models are unloaded, least
-recently used first.
+recently used first. Embedding models and rerankers go last, because each
+turn uses them.
 
+- Only the models that must go are unloaded. A small one stays when a
+  larger one makes the room.
 - A pinned model or a model in use is never unloaded.
 - After an unload, the host waits until the memory is back (a maximum of 30
   seconds) before it plans the next load on that GPU. Thus it unloads no

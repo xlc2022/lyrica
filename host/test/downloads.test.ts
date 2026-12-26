@@ -127,19 +127,21 @@ describe("downloads through host-api", () => {
     await expect.poll(() => s.host.runtime!.models.map((m) => m.id), { timeout: 8000 }).toEqual([file]);
   }, 20_000);
 
-  it("retries a finished download after failed publication, even with nothing else downloading", async () => {
+  it("retries a finished download after failed publication, saying why it waits, even with nothing else downloading", async () => {
     const s = await stack();
     const runtime = s.host.runtime!;
-    let attempts = 0;
+    let broken = true;
     runtime.afterScan = () => {
-      if (++attempts === 1) throw new Error("failed to write recipe");
+      if (broken) throw new Error("failed to write recipe");
       return { parts: 0, proposals: 0 };
     };
     await s.api("/host/v1/downloads", { body: { source: "huggingface", repo: "org/repo", files: ["model-Q4_K_M.gguf"] } });
-    await finished(s.api);
-    await expect.poll(() => runtime.models.length, { timeout: 12_000 }).toBe(1);
-    await Promise.all([s.host.downloads!.refresh(), s.host.downloads!.refresh()]);
-    expect(attempts).toBe(2);
+    // Meanwhile it says why it isn't done.
+    await expect.poll(async () => (await s.api("/host/v1/downloads")).body.downloads[0], { timeout: 12_000 })
+      .toMatchObject({ state: "verifying", error: expect.stringContaining("the image models couldn't be updated") });
+    broken = false;
+    expect((await finished(s.api))[0]).toMatchObject({ state: "done", error: null });
+    expect(runtime.models.length).toBe(1);
   });
 
   it("refuses a pickle file and a link to the LAN", async () => {

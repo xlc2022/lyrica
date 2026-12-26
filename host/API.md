@@ -836,8 +836,10 @@ Only the repository's name and revision leave the host.
   100-210 (7.0) never runs vLLM or ComfyUI, and a Pascal card runs llama.cpp
   only: options and the automatic context leave it out for the others.
   `keepFree` must be less than the GPU's memory.
-  Models it may no longer hold are unloaded first (`in_use` while a request
-  runs on one). Answers `{ "settings": { ... } }`.
+  Models it may no longer hold are unloaded (`in_use`, with nothing
+  changed, while a request runs on one or one loads), and nothing loads by
+  the old settings meanwhile. When one can't be unloaded, the old settings
+  come back. Answers `{ "settings": { ... } }`.
 - A GPU can hold several models of any mix. A model split over several GPUs
   loads only when each has room, counts against each, and unloads from all
   at once.
@@ -867,8 +869,8 @@ Only the repository's name and revision leave the host.
   model that fits across all its GPUs uses them all (unloading idle
   models if it must) rather than one GPU with the rest in RAM.
 - Models in system RAM share the allowance as models on a GPU share its
-  memory: idle ones are unloaded to make room, least recently used first,
-  never a pinned one or one in use. Past the allowance even when nothing
+  memory: idle ones are unloaded to make room (host/README.md, "Making
+  room"), never a pinned one or one in use. Past the allowance even when nothing
   else is there, a load is `too_big`, naming both numbers.
 - vLLM, image recipes and voices never use it. A model without `systemRam` in its settings, or with `gpuLayers` set by
   hand, never spills into it; an embedding table it keeps in RAM (below) still counts.
@@ -958,10 +960,10 @@ Only the repository's name and revision leave the host.
   back to the engines before). `last` is then `{ engines, commit, at, ok }`.
 - After an unload, a server's process can take seconds to let go of its
   memory, and ComfyUI frees a model in steps, only once it has moved every
-  model to system RAM. Until a GPU's use has fallen and then stopped
-  falling for 2 s (30 s at most), a request that wouldn't fit there waits
-  for it rather than failing with `too_big`, and a load that unloaded
-  something to make room plans again once the memory is back.
+  model to system RAM. Until all of it is back (30 s at most), a request
+  that wouldn't fit there waits for it rather than failing with `too_big`,
+  and a load that unloaded something to make room plans again once the GPU's
+  use has stopped falling for 2 s.
 
 ### Models folders
 
@@ -1146,6 +1148,8 @@ A **download**:
   Downloads); it is `failed` only after five tries in a row get no further.
   A finished download is `done` once the host lists its model, and
   `verifying` until then: read `/host/v1/models` when it says `done`.
+- `error`: why it failed. On a `verifying` one, why the last model scan
+  failed; the host scans again every few seconds.
 - `verified`: `true` (checksum matched), `false` (no checksum was given; the
   file is unverified), or `null` until done.
 - Unfinished downloads resume after a restart. The token isn't kept, so
