@@ -491,6 +491,7 @@ function scanLine(command: string, into: Reading, depth: number, { from = 0, sub
       const inner: Reading = { ...into, commands: [] };
       scan(line, inner, depth + 1);
       into.left = inner.left;
+      if (inner.commands.some((words) => words[0] === UNREAD)) flawed = true;
       into.quoted.push(...inner.commands.map((words) => ({ words, trap })));
     }
     const shellAt = (words: string[]) => words.findIndex(w => SHELLS.has(posix.basename(w)));
