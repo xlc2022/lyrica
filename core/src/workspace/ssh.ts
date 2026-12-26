@@ -2,7 +2,7 @@ import { randomBytes } from "node:crypto";
 import { posix } from "node:path";
 import ssh2 from "ssh2";
 import { cleanOutput, maskKeys, onFloor } from "./machines.ts";
-import { capOutput, sniffImage, type ExecutionTarget, type ToolOps } from "./ops.ts";
+import { capOutput, noInput, sniffImage, type ExecutionTarget, type ToolOps } from "./ops.ts";
 import { cleanPath, within, type MachineConfig } from "./settings.ts";
 import { isMissing, isRefused, type SshSession, type SshTransport } from "./transport.ts";
 
@@ -62,7 +62,8 @@ export class SshTarget implements ExecutionTarget {
 
   folders(): string[] { return this.cfg.root ? [`${this.cfg.name}:${this.cfg.root}`] : []; }
 
-  async cwd(): Promise<string> { return this.cfg.root ?? (await this.connect()).home; }
+  async cwd(): Promise<string> { return this.cfg.root ?? this.home(); }
+  async home(): Promise<string> { return (await this.connect()).home; }
 
   reconnect(): void {
     void this.conn?.then((c) => c.close(), () => {});
@@ -230,7 +231,7 @@ export class SshTarget implements ExecutionTarget {
           const out = capOutput(onData);
           const clean = cleanOutput((d) => { out.push(d); onRaw?.(d); });
           const session = await this.session();
-          const group = groupRun(command, stdin && handOff ? handOff.ready : undefined);
+          const group = groupRun(stdin ? command : noInput(command), stdin && handOff ? handOff.ready : undefined);
           try {
             // As `ssh host cmd` runs it, in the account's own environment; Debian's sshd leaves /usr/sbin and /sbin off a plain user's PATH, so they go on its end.
             const code = await session.exec(`export PATH="$PATH:/usr/sbin:/sbin" && cd ${quote(dir)} && ${group.run}`, { onData: (d) => clean.push(d), signal, timeout, ...(stdin ? { stdin, ...(handOff ? { after: [handOff.ready, handOff.prompt] } : {}) } : {}) });

@@ -15,7 +15,7 @@ async function scenario(writes: { path: string; machine?: string; fail?: boolean
   const runs: { machine: string; argv: string[] }[] = [];
   const results: string[] = [];
   const target = (machine = "sandbox"): ExecutionTarget => ({
-    name: machine, cwd: async () => "/workspace", ops: () => ({}) as never, folders: () => [], secrets: () => ["sekret-token"],
+    name: machine, cwd: async () => "/workspace", home: async () => "/workspace", ops: () => ({}) as never, folders: () => [], secrets: () => ["sekret-token"],
     run: async (argv: string[]) => {
       runs.push({ machine, argv });
       if (machine === "nonode") return { code: 127, stdout: Buffer.alloc(0), stderr: Buffer.from("node: not found\n") };

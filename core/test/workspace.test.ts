@@ -958,6 +958,10 @@ describe.skipIf(!helperRunnable)("an ssh target", () => {
       const { exitCode } = await ops.bash.exec("pwd && cat todo.txt", "/elsewhere", { onData: (d) => { out += d.toString(); } });
       expect(exitCode).toBe(0);
       expect(out).toBe(`${join(dir, "root")}\nbuy milk\n`);
+      // With no input to give, a command reads an empty /dev/null: `cat` ends, and rg searches the folder, not the connection.
+      out = "";
+      await ops.bash.exec("cat; readlink /proc/self/fd/0", dir, { onData: (d) => { out += d.toString(); }, timeout: 10 });
+      expect(out).toBe("/dev/null\n");
       // A card's secret is the command's whole input: read, then the input ends, so a second read finds nothing.
       out = "";
       await ops.bash.exec('IFS= read -r k; echo "${#k}"; cat; echo end', dir, { onData: (d) => { out += d.toString(); }, stdin: Buffer.from("tskey-abc\n") });

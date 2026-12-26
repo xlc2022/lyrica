@@ -198,6 +198,8 @@ describe.skipIf(!sandboxRunnable)("the sandbox", () => {
     expect((await ops.read.readFile(p("ro", "song.txt"))).toString()).toBe("la la la\n");
     const r = await sh(`cat draft.md && ls ${p("ro")}`);
     expect(r).toEqual({ code: 0, out: "hellosong.txt\n" });
+    // No input means /dev/null, not a pipe: rg with no path would search the pipe instead of the folder.
+    expect(await sh("readlink /proc/self/fd/0")).toEqual({ code: 0, out: "/dev/null\n" });
     // Marked, so tests that would nest a sandbox skip in here.
     expect(await sh("echo $LYRICA_SANDBOX")).toEqual({ code: 0, out: "1\n" });
     // A command's own variables reach it (the thread's tokens so far); Pi's env, lyricad's own environment, doesn't, and the sandbox's own win.
