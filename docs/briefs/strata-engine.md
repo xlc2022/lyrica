@@ -59,7 +59,9 @@ everything.
 last prompt had been read, about 180 MiB in locked system RAM, and never on
 disk. When the live state can't continue, the engine goes back to that copy
 and reads only what follows. This also covers a long reply whose text the next
-prompt changes, and **Stop** while a prompt is read. It takes no GPU memory.
+prompt changes, and **Stop** while a prompt is read. When an edited message
+continues from below the copy, the copy is cut to the text they share, so a
+**Stop** there is covered too. It takes no GPU memory.
 
 Measured on the test host without the patch, at about 98K tokens: a reply sent
 back unchanged read 33 tokens, one sent back changed and shorter read all

@@ -70,7 +70,7 @@ index 000000000..41c9552d1
 +
 +}  // namespace strata::glimmer
 diff --git a/engine/src/glimmer/glimmer_engine.cu b/engine/src/glimmer/glimmer_engine.cu
-index 591e57190..dc1f28e4e 100644
+index 591e57190..2e24d2177 100644
 --- a/engine/src/glimmer/glimmer_engine.cu
 +++ b/engine/src/glimmer/glimmer_engine.cu
 @@ -27,6 +27,7 @@
@@ -198,7 +198,7 @@ index 591e57190..dc1f28e4e 100644
      impl_->cached_prompt.clear();
      if (pos0 == 0) {
          impl_->release_solo_paged_slot0();
-@@ -7185,25 +7274,16 @@ std::vector<int32_t> GlimmerEngine::generate(
+@@ -7185,25 +7274,17 @@ std::vector<int32_t> GlimmerEngine::generate(
      impl_->ensure_kv_mapped(start_pos + n_prompt + max_tokens + (use_dflash ? impl_->model.df_cfg.block_size : 0));
  
      int cached = 0;
@@ -229,12 +229,13 @@ index 591e57190..dc1f28e4e 100644
 +        cached = resume.cached;
 +        if (resume.from_checkpoint) impl_->restore_checkpoint();
 +    }
-+    // Reading from below the checkpoint overwrites the positions it stands on.
-+    if (cached < static_cast<int>(impl_->ckpt_prompt.size())) impl_->ckpt_prompt.clear();
++    // Reading overwrites the full-attention positions from `cached` on: the checkpoint keeps the text below, and
++    // rings_reach() says whether its rings still serve that.
++    if (cached < static_cast<int>(impl_->ckpt_prompt.size())) impl_->ckpt_prompt.resize(static_cast<size_t>(cached));
      if (cached == 0 && start_pos == 0) {
          impl_->release_solo_paged_slot0();
          impl_->target_swa_oldest = 0;
-@@ -7266,11 +7346,17 @@ std::vector<int32_t> GlimmerEngine::generate(
+@@ -7266,11 +7347,17 @@ std::vector<int32_t> GlimmerEngine::generate(
              if (!on_prefill(off + chunk, n_prompt, elapsed_ms)) {
                  stats.pp_s = now_sec() - t_setup_done;
                  stats.wall_s = now_sec() - t_start;
@@ -254,10 +255,10 @@ index 591e57190..dc1f28e4e 100644
      if (pen_on) {
 diff --git a/engine/src/glimmer/tests/glimmer_checkpoint_test.cpp b/engine/src/glimmer/tests/glimmer_checkpoint_test.cpp
 new file mode 100644
-index 000000000..d672ee5e7
+index 000000000..4c8e050f1
 --- /dev/null
 +++ b/engine/src/glimmer/tests/glimmer_checkpoint_test.cpp
-@@ -0,0 +1,53 @@
+@@ -0,0 +1,57 @@
 +// Checks where a prompt resumes (glimmer_checkpoint.hpp). Needs no GPU.
 +#include "../glimmer_checkpoint.hpp"
 +
@@ -305,6 +306,10 @@ index 000000000..d672ee5e7
 +    check("stopped", pick_resume(text(104000), {}, rings(0), prompt, after_prompt), 102735, true);
 +    // The same prompt again.
 +    check("regenerated", pick_resume(prompt, {}, rings(0), prompt, after_prompt), 102734, true);
++    // An edited last message was read from the live cache at 102700, below the checkpoint, and stopped: the
++    // checkpoint keeps the text up to there.
++    check("edited, then stopped", pick_resume(text(130000, 102700), {}, rings(0), text(102700), after_prompt), 102700, true);
++    check("cut too far back", pick_resume(text(130000, 100000), {}, rings(0), text(100000), after_prompt), 0, false);
 +    // The history itself changed: nothing to resume from.
 +    check("edited history", pick_resume(text(103052, 50000), live, after_reply, prompt, after_prompt), 0, false);
 +    check("no checkpoint", pick_resume(text(103052, 102800), live, after_reply, {}, {}), 0, false);
