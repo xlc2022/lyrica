@@ -233,6 +233,45 @@ describe("a run's relay for Git", () => {
   });
 });
 
+describe("a relayed request's body and headers", () => {
+  it("passes a chunked body on whole, refuses one on a read, and drops trailers", async () => {
+    const got: string[] = [];
+    const server = createServer((req, res) => {
+      let body = "";
+      req.on("data", (d) => { body += d; }).on("end", () => { got.push(`${req.method} ${req.url} ${body}`); res.end("ok"); });
+    });
+    await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
+    const relay = await openRelay({ forge: [credential({})], reaches: () => true, internet: true,
+      upstreams: { "api.github.com": `http://127.0.0.1:${(server.address() as AddressInfo).port}` } });
+    const send = async (method: string, extra: Record<string, string> = {}, body?: string) => {
+      const { socket } = await tunnel(relay, "api.github.com");
+      return new Promise<number>((resolve, reject) => {
+        const req = httpsRequest({ host: "api.github.com", path: "/repos/ada/lyrica/contents/a", method,
+          headers: { authorization: "token lyrica_placeholder_github", ...body ? { "transfer-encoding": "chunked" } : {}, ...extra },
+          createConnection: () => tlsConnect({ socket: socket!, servername: "api.github.com", ca: relay.ca }) },
+        (res) => { res.resume().on("end", () => resolve(res.statusCode ?? 0)); });
+        req.on("error", reject).end(body);
+      });
+    };
+    try {
+      // As `gh api -X DELETE --input -` sends it.
+      expect(await send("DELETE", {}, '{"sha":"1"}')).toBe(200);
+      expect(await send("GET", {}, "more")).toBe(400);
+      // Announced on a request without a chunked body, Node refuses the header; the run's announcement goes no further.
+      expect(await new Promise<number>((resolve, reject) => {
+        void tunnel(relay, "api.github.com").then(({ socket }) => {
+          const tls = tlsConnect({ socket: socket!, servername: "api.github.com", ca: relay.ca }, () => tls.write("GET /b HTTP/1.1\r\nHost: api.github.com\r\nTrailer: X\r\nTE: trailers\r\n\r\n"));
+          tls.once("data", (d) => { resolve(Number(d.toString().split(" ")[1])); tls.destroy(); }).on("error", reject);
+        }, reject);
+      })).toBe(200);
+      expect(got).toEqual(['DELETE /repos/ada/lyrica/contents/a {"sha":"1"}', "GET /b "]);
+    } finally {
+      relay.close();
+      server.close();
+    }
+  });
+});
+
 describe("a relayed pull request create", () => {
   // Its own upstream: the relay's record reads only the create's number, so a
   // body full of other fields must never reach the callback (DESIGN.md, "CI wakes").
