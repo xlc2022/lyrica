@@ -272,15 +272,15 @@ export function SettingsDrawer({ ctx, base, summary, settings, machines, onSetti
 
         <fieldset className="group" disabled={sub || busy}>
           <legend>Privacy and network</legend>
-          <Switch label="Local-only" checked={settings.localOnly} disabled={pool === "private" || !!summary.parent}
+          <Switch label="Local-only" checked={settings.localOnly} locked={pool === "private" || !!summary.parent}
             hint={pool === "private" ? "Always on in private threads." : summary.child ? "Set in the thread that started this one." : summary.parent ? "Set in the thread this one was branched from." : "Nothing said here reaches a cloud model, now or later."}
             onChange={(v) => change({ localOnly: v })} />
           <NetSwitch label="Internet" hint="For commands and fetches." value={settings.internet} effective={settings.network.internet}
             onChange={(v) => change({ internet: v })} />
           <NetSwitch label="Uploads" hint={`Off: commands, fetches and the browser can only read from the internet, not send files or forms. A web address can still carry a little text.${settings.network.internet ? "" : " Needs Internet."}`} value={settings.uploads ?? null} effective={settings.network.uploads !== false}
-            disabled={!settings.network.internet} onChange={(v) => change({ uploads: v })} />
+            locked={!settings.network.internet} onChange={(v) => change({ uploads: v })} />
           <NetSwitch label="Mullvad" hint={mullvadHint(settings.network.internet, ctx.me.mullvad)} value={settings.mullvad ?? null} effective={!!settings.network.mullvad}
-            disabled={!settings.network.internet || (!ctx.me.mullvad && !settings.network.mullvad)} onChange={(v) => change({ mullvad: v })} />
+            locked={!settings.network.internet || (!ctx.me.mullvad && !settings.network.mullvad)} onChange={(v) => change({ mullvad: v })} />
           <NetSwitch label="Page reader" hint="On: a fetched web page is read by the Cheap subagents model, and only its answer reaches the agent. The browser, commands and MCP tools still see pages whole." value={settings.pageReader ?? null} effective={!!settings.network.pageReader}
             onChange={(v) => change({ pageReader: v })} />
           <NetSwitch label="Local services (localhost)" hint={`Programs running on this server, such as a database. Never the server's own page.`} value={settings.services} effective={settings.network.services}
@@ -438,10 +438,10 @@ function VoicePick({ userId, model, allowed, read, onModel }: {
 }
 
 /** A network switch: the thread's override, or the default for its pool. */
-function NetSwitch({ label, hint, value, effective, disabled, onChange }: {
-  label: string; hint: string; value: boolean | null; effective: boolean; disabled?: boolean; onChange: (v: boolean) => void;
+function NetSwitch({ label, hint, value, effective, locked, onChange }: {
+  label: string; hint: string; value: boolean | null; effective: boolean; locked?: boolean; onChange: (v: boolean) => void;
 }) {
-  return <Switch label={label} hint={value === null ? `${hint} Following the default.` : hint} checked={value ?? effective} disabled={disabled} onChange={onChange} />;
+  return <Switch label={label} hint={value === null ? `${hint} Following the default.` : hint} checked={value ?? effective} locked={locked} onChange={onChange} />;
 }
 
 function Hosts({ hosts, onChange }: { hosts: string[]; onChange: (h: string[]) => void }) {
