@@ -151,10 +151,10 @@ the other features of a pool (`wakeups`, `routines`, `watches`, `skills`,
 
 A new pool database gets all of them in one baseline step of
 `core/src/migrations.ts`. Each later change is a numbered pool step there,
-never DDL in the memory module and never only an edit of the baseline: a
-database that exists does not run the baseline again. Step 27 brings the
-pools made from 2026-12-15 to 2026-12-24, when the baseline did change in
-place, to one schema.
+never DDL in the memory module. While every deployment starts again from
+empty databases (the operator, 2026-12-21), a change goes into the
+baseline itself, and the pool's version and floor go up with it. A database
+made before it is refused, and must be wiped.
 
 **Indexes.** Each query that runs on every turn or on a user's action
 reads an index, not every row, so its time stays the same as a pool
