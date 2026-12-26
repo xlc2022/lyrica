@@ -1724,6 +1724,19 @@ test("the newest night can be undone after a dialog, and a line for tonight save
   await expect(undo).toBeVisible();
   await expect(row).toContainText("Fixture garden");
   if (process.env.SCREENSHOTS) await page.screenshot({ path: `${process.env.SCREENSHOTS}/sleep-undo-${w}.png` });
+  // Greyed out, a tap on it says why and asks nothing.
+  const runs = /\/sleep\/[^/]+\/runs\/[^/]+$/;
+  await page.route(runs, async (route) => { const run = await (await fetchReal(route)).json() as object; await route.fulfill({ json: { ...run, undo: { blocked: "Sleep is running. Undo after it ends." } } }); });
+  await page.reload();
+  await row.locator("summary").click();
+  await undo.click({ force: true });
+  await expect(row.getByRole("tooltip")).toHaveText("Sleep is running. Undo after it ends.");
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await noHorizontalScroll(page);
+  if (process.env.SCREENSHOTS) await page.screenshot({ path: `${process.env.SCREENSHOTS}/sleep-undo-blocked-${w}.png` });
+  await page.unroute(runs);
+  await page.reload();
+  await row.locator("summary").click();
   await undo.click();
   const dialog = page.getByRole("dialog");
   await expect(dialog).toContainText("Undo this night?");
@@ -1737,6 +1750,35 @@ test("the newest night can be undone after a dialog, and a line for tonight save
   await focus.getByRole("button", { name: "Clear" }).first().click();
   await expect(field).toHaveValue("");
   await expect(focus.getByRole("button", { name: "Clear" })).toHaveCount(0);
+});
+
+
+test("a tap on a greyed-out switch says why, and Escape closes that before the drawer", async ({ page, baseURL }) => {
+  const userId = await enter(page, baseURL!);
+  const id = await page.evaluate(async (u) => {
+    const post = async (path: string, data: unknown) => (await fetch(path, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(data) })).json();
+    const source = await post(`${u}/threads`, { pool: "general", title: "Seed order" });
+    const path = `${u}/threads/general/${encodeURIComponent(source.id)}`;
+    await post(`${path}/messages`, { text: "List the seeds." });
+    while ((await (await fetch(path)).json()).busy) await new Promise((r) => setTimeout(r, 100));
+    return (await post(`${path}/messages/1/branch`, { title: "Seed order, cheaper" })).id as string;
+  }, `/api/u/${userId}`);
+  await page.goto(`/#/u/${userId}/t/general/${encodeURIComponent(id)}`);
+  const settings = await openSettings(page);
+  const localOnly = settings.getByRole("checkbox", { name: "Local-only" });
+  await expect(localOnly).toBeDisabled();
+  await localOnly.click({ force: true });
+  const why = settings.getByRole("tooltip");
+  await expect(why).toHaveText("Set in the thread this one was branched from.");
+  await expect(localOnly).not.toBeChecked();
+  await noHorizontalScroll(page);
+  if (process.env.SCREENSHOTS) await page.screenshot({ path: `${process.env.SCREENSHOTS}/greyed-switch-${page.viewportSize()!.width}.png` });
+  await page.keyboard.press("Escape");
+  await expect(why).toHaveCount(0);
+  await expect(localOnly).toBeVisible();
+  await localOnly.click({ force: true });
+  await settings.getByText("Privacy and network").click();
+  await expect(why).toHaveCount(0);
 });
 
 

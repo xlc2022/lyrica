@@ -193,7 +193,7 @@ describe("Lock with a turn that ignores its stop", () => {
     await browser(dm.base).post("/api/unlock", { passphrase: "passphrase" });
     const ada = await login(dm.base, "ada", "pw");
     const thread = (await ada.post<ThreadSummary>(`/api/u/${rt.ada.id}/threads`, { pool: "general", title: "Garden" })).body;
-    dm.d.services!.host.get(rt.ada.id, "general", thread.id).stop = () => new Promise<void>(() => {});
+    dm.d.services!.host.get(rt.ada.id, "general", thread.id).stop = () => new Promise<never>(() => {});
     await dm.d.lockUser(rt.ada.id);
     expect(dm.d.keyring.hasUserKey(rt.ada.id)).toBe(false);
     await login(dm.base, "ada", "pw");
@@ -226,8 +226,22 @@ describe("a background command that ends late", () => {
     dm.d.services!.workspace.jobs.start(t, "sandbox", job.target, "npm test", "/workspace");
     const notices = async () => (await ada.get<MessagePage>(`${path}/messages`)).body.messages.filter((m) => m.role === "notice");
     const settle = () => new Promise((r) => setTimeout(r, 800));
-    return { ada, model, path, children, t, finish: job.finish, release, notices, settle };
+    return { d: dm.d, ada, model, path, children, t, finish: job.finish, release, notices, settle };
   }
+
+  it("wakes the thread once an update that was waiting for turns gives way", async () => {
+    const s = await setup({ text: "Started it." });
+    s.release();
+    await s.ada.post(`${s.path}/messages`, { text: "run the tests" });
+    await expect.poll(() => s.model.requests.length).toBe(1);
+    await s.settle();
+    s.d.draining = true;
+    s.finish("ok\n");
+    await s.settle();
+    expect(s.model.requests).toHaveLength(1);
+    s.d.draining = false;
+    await expect.poll(() => s.model.requests.length).toBe(2);
+  });
 
   it("leaves its notice in a resolved thread without reopening or waking it", async () => {
     const s = await setup({ text: "Merged." });

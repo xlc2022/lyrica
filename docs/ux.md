@@ -78,6 +78,11 @@ touch. See §5 for exceptions.
   flyout beside the parent item. If a menu shifts under a stationary
   pointer, leave the current flyout open. Right opens a level. Left or
   Escape closes it. On touch, replace the menu in place and provide Back.
+- A control that is greyed out for a reason keeps the reason as its tooltip,
+  and a tap or click shows it in a small box under the control (`Greyed` in
+  `web/src/ui.tsx`), since a phone has no hover. A tap elsewhere or Escape
+  closes the box. Used by Local-only, Uploads and Mullvad, and Undo this
+  night…; a control changed later follows.
 - Leave a visible focus ring. Escape closes the innermost open surface
   and returns focus to its trigger. Copy, paste and Delete apply to a
   selection only while that list is active. Text fields keep editing keys.

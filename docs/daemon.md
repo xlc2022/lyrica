@@ -297,7 +297,8 @@ Each active thread is one Pi session from `openThreadSession`, with
   offline) answers 409 and nothing changes. Removing the last held input
   ends its model wait, unless a marked message or wake is still held.
   **Stop** aborts the turn,
-  denies waiting permission requests and drops the person's queue; a stop
+  denies waiting permission requests and drops the person's queue, which its
+  answer lists (`dropped`) and the `queue` event marks `deleted`; a stop
   that isn't the person's (`threads stop`, Pause, Lock)
   keeps those messages in the stored thread instead. Pressed
   before the first model request (the session opening, recall running), it
