@@ -1753,6 +1753,7 @@ button.source { font: inherit; font-size: 13px; text-align: left; cursor: pointe
 /* In place of a part that failed: what is wrong, and Reload. */
 .failed { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
 .failed .error { margin: 0; }
+@media (pointer: coarse) { .failed button.sm { min-height: var(--tap); } }
 .react-anchor .full .failed { padding: 12px; }
 emoji-picker { width: 100%; height: min(400px, 60vh); --background: var(--panel); --border-color: var(--line); --input-border-color: var(--line); --input-font-color: var(--fg); --input-placeholder-color: var(--muted); --input-border-radius: 8px; --indicator-color: var(--accent); --outline-color: var(--accent); --button-hover-background: var(--tool); --button-active-background: var(--user-block); --category-font-color: var(--muted); --category-font-size: 11px; --num-columns: 8; --emoji-size: 1.3rem; --emoji-padding: 0.4rem; --skintone-border-radius: 8px; font-family: inherit; }
 @media (max-width: 700px) {

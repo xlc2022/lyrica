@@ -493,7 +493,7 @@ export function EditWorkflow({ ctx, hostId, recipeId }: { ctx: MCtx; hostId?: st
             <NodeForm graph={graph} blanks={blanks} nodes={info?.nodes ?? null} onChange={setGraph} />
           </>}
           {view === "graph" && (
-            <ErrorBoundary fallback={<Failed text="The graph didn't load." />}>
+            <ErrorBoundary fallback={<Failed text="The graph didn't load. Save the workflow, then reload." />}>
               <Suspense fallback={<div className="wf-graph" />}>
                 <ErrorText error={types.error} />
                 <WorkflowGraph graph={graph} blanks={blanks} types={types.data?.nodes ?? null} editable={!narrow()} guessed={!layout && !guess}
