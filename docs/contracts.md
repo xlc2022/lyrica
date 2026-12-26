@@ -3270,6 +3270,7 @@ interface WorkspaceThread { userId; pool; threadId; project?; coordinates? } // 
 interface Network { internet: boolean; services: boolean; hosts: string[]; uploads?: boolean; pageReader?: boolean; mullvad?: boolean } // uploads false: internet only through the run's relay, reads only (docs/workspace.md, "Uploads"); pageReader true: web_fetch answers a question through the Cheap subagents model ("Page reader"); mullvad true: internet only through the relay, which connects through lyricad's one Mullvad tunnel and refuses while it is down ("Mullvad")
 interface ExecutionTarget {               // name: "sandbox" | "ssh:<name>"
   cwd(): Promise<string>;
+  home(): Promise<string>;                // what `~` in a tool's path means there
   ops(): { read; write; edit; bash };     // Pi's tool operations
   folders(): string[];                    // host folders, or "<ssh name>:<root>"
   run?(argv, { signal?, timeoutMs?, cwd? });  // the sandbox's

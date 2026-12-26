@@ -25,7 +25,7 @@ function localTarget(cwd: string): ExecutionTarget {
       }),
     },
   };
-  return { name: "sandbox", cwd: async () => cwd, ops: () => ops, folders: () => [cwd] };
+  return { name: "sandbox", cwd: async () => cwd, home: async () => cwd, ops: () => ops, folders: () => [cwd] };
 }
 
 async function setup() {

@@ -22,7 +22,7 @@ const PAGE = `<!doctype html><html><head><title>t</title><style>body{color:red}<
 /** A sandbox whose run() records argv and answers like curl. */
 function sandbox(calls: string[][], page = PAGE): ExecutionTarget {
   return {
-    name: "sandbox", cwd: async () => "/workspace", folders: () => [], ops: () => { throw new Error("not used"); },
+    name: "sandbox", cwd: async () => "/workspace", home: async () => "/workspace", folders: () => [], ops: () => { throw new Error("not used"); },
     run: async (argv) => { calls.push(argv); return { code: 0, stdout: Buffer.from(page), stderr: Buffer.from("\nLYRICA-FETCH 200 text/html; charset=utf-8\n") }; },
   };
 }
@@ -311,7 +311,7 @@ describe("searxngSearch", () => {
     const spa = `<html><head><title>App</title></head><body><div id="root"></div><script src="/app.js"></script></body></html>`;
     const built = `<html><head><title>App</title></head><body><h1>Built</h1><p>${"Filled in by its script. ".repeat(30)}</p></body></html>`;
     const target: ExecutionTarget = {
-      name: "sandbox", cwd: async () => "/workspace", folders: () => [], ops: () => { throw new Error("not used"); },
+      name: "sandbox", cwd: async () => "/workspace", home: async () => "/workspace", folders: () => [], ops: () => { throw new Error("not used"); },
       run: async (argv) => {
         calls.push(argv);
         return argv[0] === "curl"

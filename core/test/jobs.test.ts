@@ -13,7 +13,7 @@ function fakeTarget() {
   const running = new Map<string, { onData: (d: Buffer) => void; done: (code: number) => void }>();
   const target: ExecutionTarget = {
     name: "sandbox",
-    cwd: async () => "/workspace",
+    cwd: async () => "/workspace", home: async () => "/workspace",
     folders: () => [],
     ops: () => ({
       bash: {
@@ -163,7 +163,7 @@ describe("Jobs", () => {
     let state: "silent" | "refused" | "fresh" = "silent";
     const reconnects: number[] = [];
     const target = {
-      name: "ssh:nautica", cwd: async () => "/srv/work", folders: () => [],
+      name: "ssh:nautica", cwd: async () => "/srv/work", home: async () => "/srv/work", folders: () => [],
       reconnect: () => { reconnects.push(1); state = "fresh"; },
       ops: () => ({ bash: { exec: (_c: string, _d: string, o: { signal?: AbortSignal }) => state === "silent"
         ? new Promise((_r, reject) => o.signal?.addEventListener("abort", () => reject(new Error("timed out"))))

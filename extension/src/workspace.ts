@@ -2,6 +2,7 @@ import {
   createBashToolDefinition, createEditToolDefinition, createReadToolDefinition, createWriteToolDefinition,
   type ExtensionContext, type ExtensionFactory, type ToolDefinition,
 } from "@earendil-works/pi-coding-agent";
+import { isUtf8 } from "node:buffer";
 import { readFileSync } from "node:fs";
 import { posix } from "node:path";
 import {
@@ -452,7 +453,8 @@ export function createWorkspaceExtension(tools: ThreadTools): ExtensionFactory {
           const keep = name === "bash" ? tools.keepOutput?.({ call: id, place: machine ?? "sandbox", command: String(rest.command ?? ""), cwd }) : undefined;
           // A sandbox command reads what the thread has used so far, so a pull request can say what the change cost.
           const vars = name === "bash" && !machine && tools.tokensUsed ? { LYRICA_TOKENS_USED: String(tools.tokensUsed()) } : undefined;
-          const ops = name === "write" || name === "edit" ? recording(target, target.ops()[name], id, tools.recordChange)
+          const ops = name === "write" ? recording(target, target.ops().write, id, tools.recordChange)
+            : name === "edit" ? recording(target, utf8Only(target.ops().edit), id, tools.recordChange)
             : keep || vars ? { exec: (c: string, dir: string, o: Parameters<ToolOps["bash"]["exec"]>[2]) => target.ops().bash.exec(c, dir, { ...o, ...(keep ? { onRaw: keep.push } : {}), ...(vars ? { vars } : {}) }) }
             : target.ops()[name];
           const tool = create(cwd, { operations: ops as never });
@@ -679,6 +681,15 @@ export function createWorkspaceExtension(tools: ThreadTools): ExtensionFactory {
       // copy reads on its machine and writes in the sandbox: it is the machine's call, asked as a write.
       const copy = event.toolName === "copy";
       const place = event.toolName in TOOLS ? (input.machine as string | undefined) || "sandbox" : pve || copy ? String(input.machine) : page ? "sandbox" : undefined;
+      // `~` is the home of where the call runs. Settled here, so every check, card and record below sees the path the call uses.
+      if (place && !pve && event.toolName !== "bash" && (place === "sandbox" || tools.machines?.().some((m) => m.name === place && m.kind !== "proxmox"))) {
+        for (const key of ["path", "out"]) {
+          const path = input[key];
+          if (typeof path !== "string" || !/^~(?:\/|$)/.test(path)) continue;
+          try { input[key] = posix.join(await tools.target(place === "sandbox" ? undefined : place).home(), path.slice(1)); }
+          catch (err) { return { block: true, reason: (err as Error).message }; }
+        }
+      }
       // A file another thread just changed is held before anyone is asked, so a held change is never one the person approved.
       // A command is held here only for its known write targets (redirections and tee).
       if (place === "sandbox" && tools.sameFile) {
@@ -814,6 +825,21 @@ export function createWorkspaceExtension(tools: ThreadTools): ExtensionFactory {
       if (notes.length) return { message: { customType: WORKSPACE_NOTES, content: `<workspace-notes>\n${notes.join("\n\n")}\n</workspace-notes>`, display: false } };
       return undefined;
     });
+  };
+}
+
+/**
+ * Edit's operations for UTF-8 files only. Pi's edit decodes the whole file and writes the whole file back, so in
+ * a file of another encoding (Latin-1, UTF-16) each byte that isn't UTF-8 would be replaced, far from the edited line.
+ */
+function utf8Only(ops: ToolOps["edit"]): ToolOps["edit"] {
+  return {
+    ...ops,
+    async readFile(path: string) {
+      const bytes = await ops.readFile(path);
+      if (!isUtf8(bytes)) throw new Error(`${path} isn't UTF-8 text, so edit would damage its other characters; it is as it was. Change it with bash in a way that keeps its bytes, such as LC_ALL=C sed -i, or iconv to UTF-8 and back.`);
+      return bytes;
+    },
   };
 }
 
