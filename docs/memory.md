@@ -868,7 +868,8 @@ becomes the entry (`adoptCopies`): it is indexed under its own ID, and the
 other copies, the lines that cite it and any source exclusion use that ID.
 
 - A branch of an unlogged thread is unlogged.
-- A rewind of the source keeps what the copy of a branch still holds. When
+- A rewind of the source keeps what the copy of a branch still holds, and
+  search then finds it by the words of the copy. When
   the last thread that holds a message goes or is rewound, the message
   leaves the index and the lines that cite it go.
 

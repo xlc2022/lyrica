@@ -19,6 +19,9 @@ function gateOf(pi: ExtensionAPI, ctx: ExtensionContext | undefined): Gate {
 
 const offIn = (gate: Gate) => new Set([...gate.off.values()].flatMap((s) => [...s]));
 
+/** Whether some reason has the tool off in this session now. */
+export const isToolOff = (pi: ExtensionAPI, ctx: ExtensionContext | undefined, name: string): boolean => offIn(gateOf(pi, ctx)).has(name);
+
 /** Sets which tools `reason` has off in this session, and applies the result at once. */
 export function setToolsOff(pi: ExtensionAPI, ctx: ExtensionContext | undefined, reason: string, names: Iterable<string>): void {
   const gate = gateOf(pi, ctx);

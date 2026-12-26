@@ -4,6 +4,7 @@
 import { createHash } from "node:crypto";
 import { getCurrentSystemMessage, getCurrentTools, type Tool } from "@earendil-works/pi-ai";
 import { buildSessionContext, type ExtensionContext, type ExtensionFactory } from "@earendil-works/pi-coding-agent";
+import { isToolOff } from "./gate.ts";
 
 /** Each turn's message: opening, recall, time and the topics routed for the first time. */
 export const TURN_MESSAGE = "lyrica-turn";
@@ -136,7 +137,9 @@ export function createTopExtension(plainPrompt?: (provider: string | undefined) 
   return (pi) => {
     /** Tools the model still has declared that are switched off this run: a call to one is refused. */
     let off = new Set<string>();
-    pi.on("tool_call", (event) => off.has(event.toolName) ? { block: true, reason: toolOff(event.toolName) } : undefined);
+    /** Those of them a gate had off then: one it has let go of since works again, as Look does once the turn falls back to a model without vision. */
+    let gated = new Set<string>();
+    pi.on("tool_call", (event, ctx) => off.has(event.toolName) && (!gated.has(event.toolName) || isToolOff(pi, ctx, event.toolName)) ? { block: true, reason: toolOff(event.toolName) } : undefined);
     pi.on("before_agent_start", (event, ctx) => {
       off = new Set();
       // A Claude plan's plain prompt sends no top, so there is nothing to hold or tell now (docs/models.md): it is set as it
@@ -171,6 +174,7 @@ export function createTopExtension(plainPrompt?: (provider: string | undefined) 
       if (top.cwd !== undefined) options.cwd = top.cwd;
       // The tools the model has stay declared, in its order; those switched off are refused instead.
       off = new Set([...held.keys()].filter((n) => !active.has(n)));
+      gated = new Set([...off].filter((n) => isToolOff(pi, ctx, n)));
       // Set live: Pi takes an edit of selectedTools only when it differs from its own last list.
       if (off.size) pi.setActiveTools([...held.keys()]);
       options.selectedTools = [...held.keys()];

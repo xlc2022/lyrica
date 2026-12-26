@@ -734,6 +734,14 @@ describe("a night's sleep", () => {
     expect(prompt.split(lastWake.slice(0, 40)).length).toBe(2);
     // A project's work stays in the project: Wake neither is shown it nor finds it.
     for (const c of seen.wake) expect(said(c)).not.toContain("SECRETSEEDS");
+    // More new lines than fit: the newest are the ones shown.
+    await new Promise((r) => setTimeout(r, 2));
+    const t = s.talk(v, "A lot happened.");
+    for (let i = 0; i < 160; i++) lineOn(v.own, `Log ${i % 4}`, `Event number ${i}.`, t);
+    const more = s.script({});
+    await s.sleep.run(s.ada.id, "general", "manual");
+    expect(said(more.wake[0]!)).toContain("Event number 159.");
+    expect(said(more.wake[0]!)).not.toContain("Event number 9.");
     v.close();
   });
 
@@ -873,6 +881,52 @@ describe("sleep that costs less", () => {
     expect(v.own.watermark()).toBe(run.until);
     await expect(s.sleep.check(s.ada.id, "general")).resolves.toMatchObject({ skip: "no-activity" });
     v.close();
+  });
+
+  it("finishes a night after a deletion with its WAKE alone, and takes no empty WAKE or dream", async () => {
+    const s = await setup();
+    const v = s.view();
+    const { note } = s.talk(v, "I'm planning a surprise for Sam.", "{user} is planning a surprise for Sam");
+    s.script({ dream: [call("write_journal", { text: " " }), call("write_journal", { text: "A quiet night." })] });
+    expect(await s.sleep.run(s.ada.id, "general", "scheduled")).toMatchObject({ status: "complete" });
+    expect(v.own.listJournal().map((j) => j.text)).toEqual(["A quiet night."]);
+    const before = v.own.getWake();
+    const owner = s.memory.openOwnerView(s.ada.id);
+    owner.general.delete(note!, `user:${s.ada.id}`);
+    owner.close();
+    s.script({ wake: [call("write_wake", { text: " " })] });
+    expect(await s.sleep.run(s.ada.id, "general", "scheduled")).toMatchObject({ status: "partial" });
+    expect(v.own.getWake()).toBe(before);
+    const seen = s.script({});
+    expect(await s.sleep.run(s.ada.id, "general", "scheduled")).toMatchObject({ status: "complete" });
+    expect([seen.tidy.length, seen.dream.length]).toEqual([0, 0]);
+    expect(seen.wake.length).toBeGreaterThan(0);
+    v.close();
+  });
+
+  it("drops a pool's run that waits behind the one a Lock stops, so the unlock catches its night up", async () => {
+    const s = await setup();
+    const general = s.view(), priv = s.view("private");
+    s.talk(priv, "A secret.", "{user} told a secret");
+    s.script({});
+    await s.sleep.run(s.ada.id, "private", "scheduled");
+    s.talk(general, "Hello.", "{user} said hello");
+    s.talk(priv, "Another secret.", "{user} told another secret");
+    const night = new Date().toISOString();
+    let release!: () => void;
+    const held = new Promise<void>((r) => (release = r));
+    s.script({ tidy: [() => { release(); return call("recall", { query: "x" }); }] });
+    const running = s.sleep.run(s.ada.id, "general", "scheduled"), waiting = s.sleep.run(s.ada.id, "private", "scheduled");
+    await held;
+    await s.sleep.stop(s.ada.id);
+    expect((await running).status).toBe("partial");
+    expect((await waiting).status).toBe("skipped");
+    expect(priv.own.listSleepRuns()).toHaveLength(1);
+    s.script({});
+    await s.sleep.catchUp(s.ada.id, () => night);
+    expect(priv.own.listSleepRuns().map((r) => r.status)).toEqual(["complete", "skipped", "complete"]);
+    general.close();
+    priv.close();
   });
 
   it("sleeps different users side by side, and one user's pools one at a time", async () => {

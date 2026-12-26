@@ -66,6 +66,8 @@ describe("the agent's context lines", () => {
     const resumed = new ContextMeter();
     resumed.spent = () => 12_600_000;
     expect(contextLines(resumed)).toBe("");
+    // Measured on a small window, then moved to a model with more room: weighed against the window it has now.
+    expect(contextLines(measured(30_000), 262_144)).toBe("");
   });
 
   it("follow Pi's edge on small windows, so the agent hears before Pi compacts", () => {
@@ -165,9 +167,11 @@ describe("requested compaction at Pi’s threshold", () => {
     meter.setPrompt([], 4000);
     meter.measure(219_000, 272_000, 0);
     const say = (id: string, parentId: string | null, text: string) => ({ type: "message", id, parentId, timestamp: new Date(0).toISOString(), message: { role: "user", content: [{ type: "text", text }], timestamp: 0 } });
-    const old = say("a", null, "x".repeat(40_000));
+    // The agent's prompt and tools, as Pi keeps them in the session: they are counted in their own parts.
+    const system = { type: "message", id: "s", parentId: null, timestamp: new Date(0).toISOString(), message: { role: "system", content: [{ type: "text", text: "s".repeat(20_000) }], timestamp: 0 } };
+    const old = say("a", "s", "x".repeat(40_000));
     const kept = say("b", "a", "y".repeat(8_000));
-    const ctx = { sessionManager: { getEntries: () => [old, kept], getLeafId: () => "b" } };
+    const ctx = { sessionManager: { getEntries: () => [system, old, kept], getLeafId: () => "b" } };
     meter.running = { summary: "z".repeat(400) };
     const r = handlers.get("session_before_compact")!({ reason: "manual", preparation: { messagesToSummarize: [old.message], turnPrefixMessages: [], firstKeptEntryId: "b", tokensBefore: 219_000 } }, ctx);
     // Tools 1000, the kept message 2000, the summary 100: the measured total's unseen tokens (a model's reasoning) don't stay behind.

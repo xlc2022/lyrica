@@ -265,7 +265,7 @@ export function createLyricaExtension(thread: ThreadContext, opts: LyricaOptions
       const repositories = routed.topics.find((t) => t.id === REPOSITORIES)?.text;
       const said = [...routed.topics.filter((t) => t.id !== REPOSITORIES).map((t) => t.text), turn, repositories, reactionLines(opts.reactions?.() ?? [], thread.threadId, opts.profile().displayName)].filter(Boolean).join("\n\n");
       let full = said;
-      const context = opts.meter && contextLines(opts.meter);
+      const context = opts.meter && contextLines(opts.meter, ctx.model?.contextWindow);
       if (context) full = [said, `<context>\n${context}\n</context>`].filter(Boolean).join("\n\n");
 
       pending = { code, plain, report, topics, said: full };

@@ -546,6 +546,18 @@ describe("deletion", () => {
 });
 
 describe("sleep's changes", () => {
+  it("lists a line the night only moved, on the page it is on now", async () => {
+    const { memory, ada } = await setup();
+    const view = memory.openThreadView(ada.id, "general");
+    const own = view.own;
+    const line = remember(view, said(own, "the roof leaks"), "House", "The roof leaks");
+    const run = own.startSleepRun("manual", new Date().toISOString());
+    const page = own.createPage({ title: "Repairs", summary: "What needs fixing" }, "sleep", run);
+    own.moveLines([line], page, "sleep", run);
+    expect(own.sleepChanges(own.getSleepRun(run)!.startedAt, new Date().toISOString())).toMatchObject({ lines: [], edited: [line], pages: [page] });
+    view.close();
+  });
+
   it("undoes a night: lines, pages and WAKE go back, and a deletion since forbids it", async () => {
     const { memory, ada, me } = await setup();
     const view = memory.openThreadView(ada.id, "general");
