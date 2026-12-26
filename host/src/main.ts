@@ -15,7 +15,7 @@ import { amdMonitor, isCmp, noGpus, nvidiaComputeCaps, nvidiaMonitor } from "./g
 import { stdoutLog } from "./log.ts";
 import { Runtime } from "./runtime.ts";
 import { enginesFromEnv, serversOf } from "./engines.ts";
-import { MODEL_COMPUTE, Scheduler, STRATA_COMPUTE } from "./scheduler.ts";
+import { MODEL_COMPUTE, Scheduler } from "./scheduler.ts";
 import { SdCpp } from "./sdcpp.ts";
 import { WhisperCpp } from "./whispercpp.ts";
 import { Speech } from "./speech.ts";
@@ -81,6 +81,14 @@ const sdcpp = env.SDCPP_URL
 const whispercpp = env.WHISPER_URL ? new WhisperCpp(env.WHISPER_URL, { serving, status: env.WHISPER_STATUS || "/whisper-status/whisper.json", models: modelAt }) : null;
 const cmpGpus = new Set(nvidiaGpus.filter((g) => isCmp(g.pciId)).map((g) => g.index));
 const computeCaps = vendor === "nvidia" ? await nvidiaComputeCaps() : new Map<number, number>();
+// nvidia-smi can fail while the machine starts: ask again until it answers, so a V100 isn't taken for a card Strata can't use.
+if (vendor === "nvidia" && !computeCaps.size) {
+  const again = setInterval(async () => {
+    for (const [index, cap] of await nvidiaComputeCaps()) computeCaps.set(index, cap);
+    if (computeCaps.size) clearInterval(again);
+  }, 60_000);
+  again.unref();
+}
 // The oldest compute capability each server's image has kernels for. llama.cpp's CUDA 12.8 image builds
 // 5.0 and up (its ggml-cuda CMakeLists; on a CMP, install.sh builds it for this host's cards). vLLM v0.32.0
 // builds 7.5 and up (torch_cuda_arch_list), as does ComfyUI's CUDA 13.0 PyTorch, CUDA 13 having dropped
@@ -98,7 +106,6 @@ const scheduler = new Scheduler({
   gpuBackend: backend,
   ...(vendor === "nvidia" ? { computeCap: (i: number) => computeCaps.get(i), minCompute } : {}),
   installed: engines,
-  strataRoom: Math.max(0, ...nvidiaGpus.filter((g) => computeCaps.get(g.index) === STRATA_COMPUTE || isCmp(g.pciId)).map((g) => g.total)),
   offers: (id) => host.engineChoice.offers(id),
   servers: serversOf(engines),
   // The speech server runs on an NVIDIA GPU, and on the CPU anywhere else

@@ -14,7 +14,7 @@ import { isCmp, type Gpu, type GpuMonitor } from "./gpus.ts";
 import { MAYA_ARCHITECTURES, MAYA_OWN_ARCHITECTURES, STRATA_ARCHITECTURE, type Engine, type TextModel } from "./library.ts";
 import type { Logger } from "./log.ts";
 import {
-  autoContext, concurrentOf, contextOf, mayaKvPerToken, CPU_OPTION, maxContextOf, defaultGpu, neverFits, options, OVERHEAD, overheadOn, placementKey, ramMost, readsOnGpu, servedContext, serverOf, sizes, SERVER_NAMES, SERVERS, usesMtp, usesVision,
+  autoContext, concurrentOf, contextOf, mayaKvPerToken, CPU_OPTION, maxContextOf, defaultGpu, neverFits, options, OVERHEAD, overheadOn, placementKey, ramMost, readsOnGpu, servedContext, serverOf, settingsFor, sizes, SERVER_NAMES, SERVERS, usesMtp, usesVision,
   type GpuSettings, type ModelSettings, type Option, type Overhead, type Server,
 } from "./placement.ts";
 import type { StateFile } from "./state.ts";
@@ -114,8 +114,6 @@ export interface SchedulerOptions {
   cpuServers?: Server[];
   /** Each NVIDIA GPU's compute capability (7.5 for sm_75), where nvidia-smi reports it. */
   computeCap?: (index: number) => number | undefined;
-  /** The memory of the largest V100-class GPU here, in bytes: a Muse Glimmer GGUF that fits it whole is Strata's. */
-  strataRoom?: number;
   /** The oldest compute capability each server's image runs on; a GPU older than that never allows it. */
   minCompute?: Partial<Record<Server, number>>;
   /** How the servers reach the GPUs, for the status. */
@@ -239,17 +237,39 @@ export class Scheduler {
     return (["maya", "strata"] as const).filter((e) => this.o.backends[e]);
   }
 
-  /** The model as this host serves it: a DeepSeek V4.1 or GLM-5.3 GGUF, or Maya's own GLM-5.3-Flash or Mistral 5 Nano quant, is Maya's where that engine is installed (docs/briefs/maya-engine.md). A Muse Glimmer GGUF a V100-class card holds is Strata's likewise (docs/briefs/strata-engine.md). Any other is llama.cpp's. */
-  withEngine(model: TextModel): TextModel {
-    if (this.o.backends.strata && this.o.strataRoom && model.format === "gguf" && model.architecture === STRATA_ARCHITECTURE && model.kind === "chat") {
-      const strata: TextModel = { ...model, engine: "strata" };
-      const { weights, kv } = sizes(strata, { placement: { mode: "auto" } });
-      return weights + kv <= this.o.strataRoom - defaultGpu().keepFree ? strata : model;
-    }
+  /** The model as this host serves it: a DeepSeek V4.1 or GLM-5.3 GGUF, or Maya's own GLM-5.3-Flash or Mistral 5 Nano quant, is Maya's where that engine is installed (docs/briefs/maya-engine.md). A Muse Glimmer GGUF can be Strata's (strataOrLlama). Any other is llama.cpp's. */
+  withEngine(scanned: TextModel): TextModel {
+    const model = this.strataOrLlama(scanned);
+    if (model.engine) return model;
     return this.o.backends.maya && model.format === "gguf" && !!model.architecture && (MAYA_ARCHITECTURES.includes(model.architecture) || (!!model.mayaQuant && MAYA_OWN_ARCHITECTURES.includes(model.architecture))) && model.kind === "chat"
       ? { ...model, engine: "maya", capabilities: { ...model.capabilities, vision: !!model.mayaParts?.vision,
         ...(model.mayaParts?.dspark ? { dspark: true } : {}), ...(model.mayaParts?.direction ? { ablate: true } : {}) },
         ...(model.mayaSampling ? { sampling: model.mayaSampling } : {}) } : model;
+  }
+
+  /**
+   * A Muse Glimmer GGUF marked as Strata's, where that engine is installed and a V100-class card holds the file whole
+   * (docs/briefs/strata-engine.md), else as llama.cpp's. The card must allow llama.cpp and not be excluded, and its
+   * settings can change while the host runs, so this is asked again each time. A loaded model stays where it is.
+   */
+  strataOrLlama(model: TextModel): TextModel {
+    if (!this.o.backends.strata || model.format !== "gguf" || model.architecture !== STRATA_ARCHITECTURE || model.kind !== "chat") return model;
+    const strata: TextModel = { ...model, engine: "strata" };
+    const loaded = this.loaded.get(model.id);
+    const { weights, kv } = sizes(strata, { placement: { mode: "auto" } });
+    const here = loaded ? loaded.model.engine === "strata" : this.gpusOf(strata).some((g) => {
+      const s = this.gpuSettings(g.index);
+      return !s.excluded && s.servers.includes("llamacpp") && weights + kv <= g.total - s.keepFree;
+    });
+    if (here === (model.engine === "strata")) return model;
+    if (here) return strata;
+    const { engine: _, ...llama } = model;
+    return llama;
+  }
+
+  /** The GPUs Strata's image has kernels for, by index. */
+  get strataGpus(): number[] {
+    return this.gpus.filter((g) => this.capability(g.index) === STRATA_COMPUTE).map((g) => g.index);
   }
 
   onCpu(model: TextModel): boolean {
@@ -259,7 +279,7 @@ export class Scheduler {
   /** The GPUs a model may be placed on: for Strata's only the V100-class ones, which its kernels are built for. */
   gpusOf(model: TextModel): Gpu[] {
     const gpus = this.gpusFor(serverOf(model));
-    return model.engine === "strata" ? gpus.filter((g) => this.capability(g.index) === STRATA_COMPUTE) : gpus;
+    return model.engine === "strata" ? gpus.filter((g) => this.strataGpus.includes(g.index)) : gpus;
   }
 
   /**
@@ -322,7 +342,7 @@ export class Scheduler {
   }
 
   settings(model: TextModel): ModelSettings {
-    return this.o.state.get().models[model.id] ?? { placement: { mode: "auto" } };
+    return settingsFor(model, this.o.state.get().models[model.id] ?? { placement: { mode: "auto" } }, this.gpusOf(model));
   }
 
   /** The machine's memory, and the most of it the allowance may give models. */
@@ -607,17 +627,18 @@ export class Scheduler {
     };
     if (!measured || !Object.entries(measured).every(([g, n]) => n <= room(Number(g)))) return o.need;
     // A recipe never counts less than its weights: less is ComfyUI's start, saved at load by hosts before measuring() saw a job.
-    if (model.server === "comfyui") return Object.fromEntries(o.gpus.map((g) => [g, Math.max(measured[g] ?? 0, o.need[g] ?? 0)]));
+    // Strata runs alone on its GPU, so it asks for the room there even where it was measured to take less.
+    if (model.server === "comfyui" || model.engine === "strata") return Object.fromEntries(o.gpus.map((g) => [g, Math.max(measured[g] ?? 0, o.need[g] ?? 0)]));
     return measured;
   }
 
   /**
    * Where a load's measurement is kept: by placement, and by context when it
    * was automatic, since that moves with the GPUs and isn't a saved setting
-   * (saving settings forgets a model's measurements).
+   * (saving settings forgets a model's measurements). Strata's are kept apart from llama.cpp's for the same file.
    */
   private vramKey(model: TextModel, o: Option, s: ModelSettings): string {
-    return `${model.id}@${placementKey(o)}${this.settings(model).contextLength === undefined && s.contextLength !== undefined ? `~${s.contextLength}` : ""}`;
+    return `${model.id}@${placementKey(o)}${this.settings(model).contextLength === undefined && s.contextLength !== undefined ? `~${s.contextLength}` : ""}${model.engine === "strata" ? "/strata" : ""}`;
   }
 
   /**
@@ -895,10 +916,12 @@ export class Scheduler {
       const gpu = view.find((x) => x.index === g)!;
       return gpu.total - gpu.used - this.gpuSettings(g).keepFree;
     };
+    // A GPU that Strata has a model on has no room for another until that model is unloaded.
+    const strataOn = (g: number) => loadedOn(g).filter((l) => l.model.engine === "strata");
     // Models in system RAM share the allowance, as models on a GPU share its memory.
     const deficitOf = (o: Option) => {
       const need = this.needOf(model, o, s);
-      return (evicted: Set<Loaded>) => o.gpus.some((g) => need[g]! > free(g) + [...evicted].reduce((n, l) => n + (l.vram[g] ?? 0), 0)) ||
+      return (evicted: Set<Loaded>) => o.gpus.some((g) => strataOn(g).some((l) => !evicted.has(l)) || need[g]! > free(g) + [...evicted].reduce((n, l) => n + (l.vram[g] ?? 0), 0)) ||
         (!!o.ram && o.ram > this.ramAllowance - this.ramUsed(evicted));
     };
     const inRam = (o: Option) => (o.ram ? [...this.loaded.values()].filter((l) => l.option.ram) : []);
@@ -925,7 +948,7 @@ export class Scheduler {
       for (const o of ways) {
         const deficit = deficitOf(o);
         const idle = [...new Set([...o.gpus.flatMap(loadedOn), ...inRam(o)])].filter((l) => l.ready && l.active === 0 && gives(l)).sort((a, b) => a.lastUsed - b.lastUsed);
-        const evict = new Set<Loaded>(rivals);
+        const evict = new Set<Loaded>([...rivals, ...idle.filter((l) => l.model.engine === "strata")]);
         for (const l of idle) {
           if (!deficit(evict)) break;
           evict.add(l);
@@ -956,6 +979,8 @@ export class Scheduler {
       const pinned = [...this.loaded.values()].filter((l) => this.pinned(l.model.id) && l.option.ram).reduce((n, l) => n + l.option.ram!, 0);
       return new HostError(507, "too_big", `This model needs about ${gb(o.ram)} GB of system RAM; the allowance is ${gb(this.ramAllowance)} GB, of which ${gb(pinned)} GB is pinned.`);
     }
+    const alone = o.gpus.find((g) => strataOn(g).some((l) => this.pinned(l.model.id)));
+    if (alone !== undefined) return new HostError(507, "too_big", `Strata runs a model alone on its GPU, and the one on GPU ${alone} is pinned. Unpin it to load this model there.`);
     const gb = (n: number) => (n / GIB).toFixed(1);
     const need = this.needOf(model, o, s);
     const g = o.gpus.find((i) => need[i]! > free(i) + loadedOn(i).filter((l) => !this.pinned(l.model.id)).reduce((n, l) => n + (l.vram[i] ?? 0), 0)) ?? o.gpus[0]!;

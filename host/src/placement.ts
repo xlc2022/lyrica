@@ -123,6 +123,25 @@ const STRATA_FIXED = 2 * GIB;
 const STRATA_VISION = 5 * GIB;
 /** The llama.cpp settings Strata takes too. */
 const STRATA_KEYS: readonly string[] = ["kvCacheType", "vision", "mmproj", "mtp"];
+const STRATA_KV: readonly string[] = ["f16", "q8_0", "q4_1"];
+const LLAMA_KV: readonly string[] = ["f16", "q8_0", "q4_0"];
+/** The cache type a model is served with: F16 in place of one its engine can't use. */
+export const kvCacheOf = (model: TextModel, s: ModelSettings): KvCacheType =>
+  s.kvCacheType && (model.engine === "strata" ? STRATA_KV : LLAMA_KV).includes(s.kvCacheType) ? s.kvCacheType : "f16";
+
+/**
+ * Saved settings as the model's engine takes them. A Muse Glimmer file keeps the settings saved for it when it moves
+ * between llama.cpp and Strata, so what the other engine can't use is left out here: llama.cpp's own settings, a cache
+ * type, and a placement on several GPUs or on one Strata can't use (`gpus`: those it can).
+ */
+export function settingsFor(model: TextModel, saved: ModelSettings, gpus: Gpu[]): ModelSettings {
+  const s = { ...saved };
+  if (s.kvCacheType && kvCacheOf(model, s) !== s.kvCacheType) delete s.kvCacheType;
+  if (model.engine !== "strata") return s;
+  const p = s.placement;
+  if (p.mode === "gpus" && (p.gpus.length !== 1 || (gpus.length && !gpus.some((g) => g.index === p.gpus[0])))) s.placement = { mode: "auto" };
+  return Object.fromEntries(Object.entries(s).filter(([k]) => k === "placement" || k === "contextLength" || STRATA_KEYS.includes(k))) as unknown as ModelSettings;
+}
 /** Dictation's default: about 20 minutes of Voxtral's audio (12.5 tokens a second), so it fits a 16 GB card. */
 export const TRANSCRIBE_CONTEXT = 16384;
 const defaultContext = (model: TextModel) => {
@@ -260,7 +279,7 @@ export function autoContext(model: TextModel, s: ModelSettings, gpus: Gpu[], set
   let cap = max;
   if (model.engine === "strata") {
     cap = Math.min(max, STRATA_LONGEST);
-    if ((s.kvCacheType ?? "f16") === "f16" && largest(0, cap, allowance) !== cap) cap = Math.min(max, STRATA_CONTEXT);
+    if (kvCacheOf(model, s) === "f16" && largest(0, cap, allowance) !== cap) cap = Math.min(max, STRATA_CONTEXT);
   }
   const onGpus = largest(0, cap, allowance);
   const withRam = onGpus !== max && allowance > 0 && spills(model, s) ? largest(ramCap(s, allowance), max) : null;
@@ -324,7 +343,7 @@ export function sizes(model: TextModel, s: ModelSettings): { weights: number; kv
   // whisper.cpp: its file, and about half a gigabyte of buffers for the audio.
   if (model.server === "whispercpp") return { weights: Math.round(model.size * 1.1) + GIB / 2, kv: 0 };
   const context = model.kind === "embedding" ? Math.min(contextOf(model, s), 8192) : servedContext(model, s);
-  const bytes = KV_BYTES[s.kvCacheType ?? "f16"];
+  const bytes = KV_BYTES[kvCacheOf(model, s)];
   const perToken = model.kvPerToken !== null ? model.kvPerToken * bytes : (2 * GIB) / DEFAULT_CONTEXT;
   if (model.engine === "strata") {
     // All on one GPU but the input embeddings, and the projector where the processor reads pictures. The windows are never quantized.
@@ -525,7 +544,8 @@ function gpuOptions(model: TextModel, s: ModelSettings, gpus: Gpu[], settings: (
   const server = serverOf(model);
   const allowed = gpus.filter((g) => !settings(g.index).excluded && settings(g.index).servers.includes(server));
   const p = s.placement;
-  if (p.mode === "gpus") {
+  // Several GPUs saved for llama.cpp mean nothing to Strata, which takes one: Auto.
+  if (p.mode === "gpus" && (model.engine !== "strata" || p.gpus.length === 1)) {
     const chosen = p.gpus.map((i) => allowed.find((g) => g.index === i)).filter((g): g is Gpu => !!g);
     return chosen.length === p.gpus.length ? [option(model, s, chosen, settings, p.split, p.parallel, overhead)] : [];
   }
@@ -680,7 +700,7 @@ export function validate(model: TextModel, body: Record<string, unknown>, gpus: 
       ? `This model was trained for ${model.contextLength} tokens; with a stretch of ${stretch} it serves ${max} at most.`
       : `This model was trained for ${model.contextLength} tokens of context at most.`);
   }
-  oneOf(body.kvCacheType, model.engine === "strata" ? ["f16", "q8_0", "q4_1"] : ["f16", "q8_0", "q4_0"], "kvCacheType");
+  oneOf(body.kvCacheType, model.engine === "strata" ? STRATA_KV : LLAMA_KV, "kvCacheType");
   oneOf(body.flashAttention, ["auto", "on", "off"], "flashAttention");
   // llama.cpp needs flash attention for a quantized V cache.
   if ((body.kvCacheType === "q8_0" || body.kvCacheType === "q4_0") && (body.flashAttention ?? "on") !== "on") {

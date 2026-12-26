@@ -110,7 +110,9 @@ export interface StarterHost {
   /** The engines that aren't, and can be installed from Lyrica or the dashboard: their starters are listed too. */
   installable?: string[];
   backend?: string | null;
-  gpus: { vendor?: string; vram: { total: number }; settings: { servers: string[]; keepFree: number; excluded: boolean } }[];
+  /** The GPUs Strata can use, by index. */
+  strataGpus?: number[];
+  gpus: { index?: number; vendor?: string; vram: { total: number }; settings: { servers: string[]; keepFree: number; excluded: boolean } }[];
   systemRam?: { allowance: number } | null;
   machine?: { memory: number } | null;
 }
@@ -153,11 +155,11 @@ export function listStarters(host: StarterHost, models: Pick<TextModel, "id" | "
     return host.installed && !host.installed.includes(id) && host.installable?.includes(id) ? id : undefined;
   };
   // A GPU's settings name only the servers here, so a missing engine's could be on any GPU in use.
-  const rooms = (server: StarterServer, absent: boolean) => host.gpus
-    .filter((g) => !g.settings.excluded && (absent || g.settings.servers.includes(server === "whispercpp" ? "speech" : server)))
+  const rooms = (server: StarterServer, absent: boolean, only?: number[]) => host.gpus
+    .filter((g) => (!only || only.includes(g.index!)) && !g.settings.excluded && (absent || g.settings.servers.includes(server === "whispercpp" ? "speech" : server)))
     .map((g) => g.vram.total - g.settings.keepFree);
-  // llama.cpp (Maya too) takes the GPUs together; the others one GPU.
-  const room = (s: TextStarter) => s.server === "llamacpp" && s.engine !== "strata" ? rooms(s.server, false).reduce((a, b) => a + b, 0) : Math.max(0, ...rooms(s.server, !!lacks(s)));
+  // llama.cpp (Maya too) takes the GPUs together; the others one GPU, which for Strata is a V100-class one.
+  const room = (s: TextStarter) => s.server === "llamacpp" && s.engine !== "strata" ? rooms(s.server, false).reduce((a, b) => a + b, 0) : Math.max(0, ...rooms(s.server, !!lacks(s), s.engine === "strata" ? host.strataGpus ?? [] : undefined));
   const ram = host.systemRam?.allowance ?? 0;
   const serves = (s: TextStarter) => (!s.vendor || host.gpus.some((g) => g.vendor === s.vendor))
     && (!!lacks(s) || ((!s.engine || (host.engines ?? []).includes(s.engine))

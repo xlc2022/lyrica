@@ -7,7 +7,7 @@ import { describe, expect, it, onTestFinished } from "vitest";
 import { TEXT_STARTERS, listStarters, starterFiles, starterFolder, starterGroups, type StarterHost } from "../src/text-starters.ts";
 
 const GiB = 2 ** 30;
-const gpu = (gb: number, servers = ["llamacpp", "vllm", "speech"]) => ({ vram: { total: gb * GiB }, settings: { servers, keepFree: 0, excluded: false } });
+const gpu = (gb: number, servers = ["llamacpp", "vllm", "speech"], index = 0) => ({ index, vram: { total: gb * GiB }, settings: { servers, keepFree: 0, excluded: false } });
 const host = (o: Partial<StarterHost> = {}): StarterHost => ({ servers: ["llamacpp", "vllm", "speech"], cpuServers: [], gpus: [gpu(24)], systemRam: { allowance: 0 }, ...o });
 const byId = (list: ReturnType<typeof listStarters>) => new Map(list.map((s) => [s.id, s]));
 
@@ -32,13 +32,17 @@ describe("text starters", () => {
   });
 
   it("lists Strata's Muse Glimmer where it's installed, on one 16 GB card, each with its drafter and projector", () => {
-    const two = { gpus: [gpu(16), gpu(8)] }, ids = ["muse-glimmer-1.5-30b-iq3-xxs", "muse-glimmer-1.5-30b-abliterated-iq3-xxs"];
-    const on = byId(listStarters(host({ ...two, engines: ["strata"] }), [], new Set()));
-    const small = byId(listStarters(host({ gpus: [gpu(12), gpu(12)], engines: ["strata"] }), [], new Set()));
+    const two = { gpus: [gpu(16), gpu(8, undefined, 1)] }, ids = ["muse-glimmer-1.5-30b-iq3-xxs", "muse-glimmer-1.5-30b-abliterated-iq3-xxs"];
+    const on = byId(listStarters(host({ ...two, engines: ["strata"], strataGpus: [0] }), [], new Set()));
+    const small = byId(listStarters(host({ gpus: [gpu(12), gpu(12)], engines: ["strata"], strataGpus: [0, 1] }), [], new Set()));
+    // Beside an RTX 3090, a V100 that is excluded leaves Strata no GPU.
+    const out = { ...gpu(16, undefined, 1), settings: { ...gpu(16).settings, excluded: true } };
+    const mixed = byId(listStarters(host({ gpus: [gpu(24), out], engines: ["strata"], strataGpus: [1] }), [], new Set()));
     for (const id of ids) {
       expect(byId(listStarters(host(two), [], new Set())).has(id)).toBe(false);
       expect(on.get(id)).toMatchObject({ engine: "strata", vision: true, fits: "gpu", size: 12_627_774_976 + 1_645_665_280 + 1_664_293_760 });
       expect(small.get(id)!.fits).toBe("too_big");
+      expect(mixed.get(id)!.fits).toBe("too_big");
       expect(TEXT_STARTERS.find((s) => s.id === id)).toMatchObject({
         draft: { path: "lyrica/huggingface/ISTA-DASLab/Muse-Glimmer-1.5-30B-GSQ-RCO-GGUF/dflash-Muse-Glimmer-1.5-30B-Q4_K.gguf" },
         projector: { path: "lyrica/huggingface/meta-models/Muse-Glimmer-1.5-30B-GGUF/mmproj-Muse-Glimmer-1.5-30B-INT4.gguf" },

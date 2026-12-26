@@ -23,6 +23,7 @@ RUN fork=https://raw.githubusercontent.com/Abdelhayali/strata-v100/$V100_COMMIT 
     curl -fsSL -o /patches/v100.patch "$fork/muse/patches/strata-0.2.38-v100-muse.patch" && \
     echo "$V100_SHA256  /patches/v100.patch" | sha256sum -c - && \
     curl -fsSL -o /patches/LICENSE.strata-v100 "$fork/LICENSE-Strata.txt" && \
+    echo "949b9b0aada7476006469e58ee4ffb0e0f68c2d9137e90a356757b61a09d37f0  /patches/LICENSE.strata-v100" | sha256sum -c - && \
     git apply /patches/v100.patch && git apply /patches/checkpoint.patch
 # The rule that picks what of a conversation is kept, before the long build.
 RUN g++ -std=c++20 -Wall -Wextra -o /tmp/checkpoint-test engine/src/glimmer/tests/glimmer_checkpoint_test.cpp && /tmp/checkpoint-test

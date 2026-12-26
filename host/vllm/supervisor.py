@@ -461,6 +461,8 @@ def strata_run(spec):
     """Writes the model's tokenizer and the run config to /tmp (memory), then becomes Strata's server. A failure ends
     with one "StrataError: ..." line, which watch() keeps for host-api."""
     try:
+        if not isinstance(spec.get("maxModelLen"), int) or spec["maxModelLen"] <= 0:
+            raise ValueError("it was given no context length")
         folder = os.path.join(os.environ.get("TMPDIR", "/tmp"), "strata", hashlib.sha256(spec["name"].encode()).hexdigest()[:16])
         shutil.rmtree(folder, ignore_errors=True)
         os.makedirs(folder)

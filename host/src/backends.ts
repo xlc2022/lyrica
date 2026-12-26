@@ -11,7 +11,7 @@ import { HostError } from "./http.ts";
 import type { Gpu } from "./gpus.ts";
 import type { TextModel } from "./library.ts";
 import type { LogFields, Logger } from "./log.ts";
-import { batchOf, concurrentOf, contextOf, servedContext, tableInRam, tableOnGpu, hasMayaMtp, usesMtp, usesVision, type ModelSettings, type Option } from "./placement.ts";
+import { batchOf, concurrentOf, contextOf, servedContext, tableInRam, tableOnGpu, hasMayaMtp, kvCacheOf, usesMtp, usesVision, type ModelSettings, type Option } from "./placement.ts";
 
 /** What the server says a model takes on a GPU with a placement: all of it, and the part that isn't weights (cache and compute buffers). */
 /**
@@ -522,7 +522,7 @@ export class Vllm implements Backend {
         ...(m.engine !== "maya" && m.mtp && usesMtp(m, s) ? { draft: { model: modelAt(this.o.models, m.mtp), tokens: m.draftTokens } } : {}),
         ...(m.engine !== "maya" && m.builtInMtp ? { mtpLayers: usesMtp(m, s) } : {}),
         ...(m.engine === "strata" ? {
-          kvType: s.kvCacheType && s.kvCacheType !== "f16" ? s.kvCacheType : "fp16",
+          kvType: kvCacheOf(m, s) === "f16" ? "fp16" : kvCacheOf(m, s),
           ...(m.mmproj && usesVision(m, s) ? { mmproj: modelAt(this.o.models, m.mmproj), visionDevice: s.visionDevice ?? "cpu" } : {}),
         } : {}),
         toolCallParser: m.kind === "chat" ? m.toolCallParser ?? null : null,

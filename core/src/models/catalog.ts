@@ -217,6 +217,8 @@ export interface LibraryEntry {
 /** A host model's serving settings as the host reports them (host/API.md). */
 export interface ServingEntry {
   model: string;
+  /** Maya or Strata, where one serves it in llama.cpp's place. */
+  engine?: "maya" | "strata";
   /** The GPUs Strata can use here: it runs a model on one of them. Absent for other servers. */
   gpus?: number[];
   /** Strata's Vision when nobody has set it: on where its GPU has room to read the pictures. Absent for other servers. */

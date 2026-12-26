@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { autoContext, concurrentOf, contextOf, defaultGpu, neverFits, options, readsOnGpu, validate, type GpuSettings, usesVision } from "../src/placement.ts";
+import { autoContext, concurrentOf, contextOf, defaultGpu, neverFits, options, readsOnGpu, settingsFor, validate, type GpuSettings, type ModelSettings, usesVision } from "../src/placement.ts";
 import type { Gpu } from "../src/gpus.ts";
 import { GIB, textModel } from "./fakes.ts";
 
@@ -58,6 +58,20 @@ describe("Muse Glimmer on Strata", () => {
     expect(options(muse, { ...auto, contextLength: 32_768 }, two, all).map((o) => o.need)).toEqual([{ 0: 15.5 * GIB }, { 1: 15.5 * GIB }]);
     expect(() => validate(muse, { placement: { mode: "gpus", gpus: [0, 1] } }, two, all)).toThrow("Strata runs a model on one GPU.");
     expect(() => validate(muse, { ...auto, parallel: 2 }, card, all)).toThrow("parallel is for llama.cpp; Strata serves this model.");
+  });
+
+  it("takes its own cache types only, and leaves out what was saved for llama.cpp", () => {
+    const llama = { ...muse, engine: undefined }, two = [...card, { ...card[0]!, index: 1 }];
+    expect(() => validate(muse, { ...auto, kvCacheType: "q4_0" }, card, all)).toThrow("kvCacheType must be one of f16, q8_0, q4_1.");
+    expect(() => validate(llama, { ...auto, kvCacheType: "q4_1" }, [{ ...card[0]!, total: 32 * GIB }], all)).toThrow("kvCacheType must be one of f16, q8_0, q4_0.");
+    const saved: ModelSettings = { placement: { mode: "gpus", gpus: [0, 1], split: [1, 1] }, contextLength: 65_536, kvCacheType: "q4_0", flashAttention: "on", parallel: 2, vision: true };
+    expect(settingsFor(muse, saved, two)).toEqual({ ...auto, contextLength: 65_536, vision: true });
+    expect(settingsFor(muse, { placement: { mode: "gpus", gpus: [1] }, kvCacheType: "q4_1" }, two)).toEqual({ placement: { mode: "gpus", gpus: [1] }, kvCacheType: "q4_1" });
+    // A GPU Strata can't use, and the way back once Strata is gone.
+    expect(settingsFor(muse, { placement: { mode: "gpus", gpus: [2] } }, two)).toEqual(auto);
+    expect(settingsFor(llama, saved, two)).toEqual(saved);
+    expect(settingsFor(llama, { ...auto, kvCacheType: "q4_1" }, two)).toEqual(auto);
+    expect(options(muse, saved, two, all).map((o) => o.gpus)).toEqual([[0], [1]]);
   });
 });
 

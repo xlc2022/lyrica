@@ -131,8 +131,9 @@ it("gives a DeepSeek V4.1 or GLM-5.3 GGUF to Maya where install.sh added it, and
   expect(qwen!.engine).toBeUndefined();
   expect(withIt.engines).toEqual(["maya"]);
   expect(maya.statePath.endsWith("maya.json")).toBe(true);
-  // Maya's server writes an answer asked for with strata_resume to disk: the host never passes it on.
+  // Maya's server writes an answer asked for with strata_resume to disk: the host never passes it on, nor to Strata.
   expect(withoutResume({ model: ds!.id, strata_resume: true, stream: true }, ds!)).toEqual({ model: ds!.id, stream: true });
+  expect(withoutResume({ model: "m", strata_resume: true, stream: true }, { ...qwen!, engine: "strata" })).toEqual({ model: "m", stream: true });
   expect(withoutResume({ model: "q", strata_resume: true }, qwen!)).toEqual({ model: "q", strata_resume: true });
 });
 
@@ -795,6 +796,19 @@ describe("a request larger than the host takes", () => {
     expect(err).toMatchObject({ status: 413, code: "too_large" });
     expect((await readRaw((async function* () { yield chunk; })())).length).toBe(1 << 20);
   });
+});
+
+it("starts Strata with F16 in place of a cache type saved for llama.cpp", async () => {
+  const serving = mkdtempSync(join(tmpdir(), "lyrica-serving-"));
+  const strata = new Vllm({ url: "http://127.0.0.1:1/{port}", serving, models: "/models", engine: "strata" });
+  const model = textModel("muse.gguf", 9, { engine: "strata", architecture: "muse-glimmer" });
+  for (const [saved, sent] of [["q4_0", "fp16"], [undefined, "fp16"], ["q8_0", "q8_0"], ["q4_1", "q4_1"]] as const) {
+    const stop = new AbortController();
+    const load = strata.load(model, { gpus: [0], split: null, parallel: null, share: null, need: {} }, { placement: { mode: "auto" }, ...(saved ? { kvCacheType: saved } : {}) }, undefined, stop.signal);
+    expect(JSON.parse(readFileSync(strata.statePath, "utf8")).servers[model.id].kvType).toBe(sent);
+    stop.abort();
+    await expect(load).rejects.toThrow();
+  }
 });
 
 it("keeps a chat off a short Maya context unless the user selected it", async () => {

@@ -487,8 +487,9 @@ The engine `strata` runs Muse Glimmer 1.5 30B on one card of compute
 capability 7.0, with 16 GB or more. Its settings are for this V100 build only. The reasons, sources and open tests are in
 [its brief](../docs/briefs/strata-engine.md).
 
-- **Which models.** A Muse Glimmer GGUF (`muse-glimmer`) that the largest
-  such card holds whole with its drafter. Larger quants keep llama.cpp. The
+- **Which models.** A Muse Glimmer GGUF (`muse-glimmer`) that one such card
+  holds whole with its drafter. The card must allow llama.cpp and not be
+  excluded. Larger quants keep llama.cpp. The
   starters are Muse Glimmer 1.5 30B IQ3_XXS and Abliterated IQ3_XXS.
 - **The image** ([strata/Dockerfile](strata/Dockerfile)) holds Strata at one
   commit, the V100 patch of strata-v100 and our `checkpoint.patch`. CI
@@ -503,23 +504,37 @@ capability 7.0, with 16 GB or more. Its settings are for this V100 build only. T
   the model, its drafter and its context). On a 16 GB card only the processor
   can read them, which takes minutes, so Vision starts off there. The drafter
   is on by itself on every card.
-- **With other GPUs.** While Strata is installed, it takes these files even when
-  you exclude the V100-class card. The load is then refused. To run them with
-  llama.cpp on a different card, uninstall Strata.
-- **One request at a time.** Others wait. The model fills its card: the host
-  unloads the other models on it first. Pinned models stay, so a pinned
-  embedding model shortens the automatic context.
-- **Pictures.** **Vision** is off until you turn it on. The processor reads
-  them, so they take no GPU memory, but they are slow. On a four-core processor, 256 px took 77 seconds and
+- **With other GPUs.** Exclude the V100-class card, or stop it from allowing
+  llama.cpp, and llama.cpp serves these files on your other GPUs. This applies
+  at once, without a restart. A loaded model stays where it is until it unloads.
+- **Settings saved for llama.cpp** stay saved when Strata takes the file.
+  Strata does not use those that it cannot take: a Q4_0 cache becomes F16, and
+  a placement on several GPUs becomes Auto. Saving new settings drops them.
+- **One request at a time.** Others wait. The model runs alone on its card: the
+  host unloads the other models on it first, and unloads Strata before it loads
+  another model there. Pinned models and a loaded embedding model or reranker
+  stay, and shorten the automatic context.
+- **Pictures on the processor** take no GPU memory, but they are slow. On a
+  four-core processor, 256 px took 77 seconds and
   512 px took 5 minutes. Larger pictures are scaled down to 896 px, which
   takes approximately 26 minutes. The same picture is not read twice.
+- **Picture limits.** A request takes up to four pictures of 8 MiB each, and no
+  GIFs. Strata ends an engine that says nothing for 300 seconds, so the host
+  sets four hours (`engine_silence_s: 14400`). An engine that has stopped
+  working is still ended after 90 seconds.
+- **All layers on the GPU.** `GLIMMER_KV_RESIDENT=13` keeps the 13 layers with a
+  full cache there. The engine would otherwise put some in system RAM.
 - **Drafting** uses the DFlash drafter and is exact: it changes the speed and
   not the text.
 - **Conversations.** The engine keeps one. A request from another chat
   replaces it, and the first chat is then read again from the start. So is a
   chat with a picture, on each turn.
-- The host cannot erase the conversation on request. It stays in memory until
-  the next one or an unload.
+- **A copy in system RAM.** `checkpoint.patch` keeps the last tokens of the
+  conversation's cache, approximately 180 MiB of locked RAM and never on disk.
+  Thus a changed reply or a **Stop** does not make the engine read everything
+  again.
+- The host cannot erase the conversation or that copy on request. They stay in
+  memory until the next conversation or an unload.
 
 ### GPU P2P
 
@@ -2343,6 +2358,7 @@ No container mounts the Docker socket.
 | `serving` | What host-api asks of the model servers (the preset of llama.cpp, the wanted servers of vLLM, chat templates, the links of SeedVR2). It is read-only for them. |
 | `vllm-status` | The report of the vLLM supervisor of the servers that it runs and those that exited. It is read-only for host-api. |
 | `vllm-cache` | Compiled TorchInductor, Triton and FlashInfer GPU kernels for vLLM (`/root/.cache`). Keeps cold starts fast across restarts; holds no prompts or user data. |
+| `strata-status` (with Strata only) | The same report, for Strata. It is read-only for host-api. |
 | `comfyui-status` (and `sdcpp-status`, `whisper-status` where those run) | The run that each gate started. It is read-only for host-api. |
 | `tailscale` (with Tailscale only) | The node state of the tailscale container. Thus the machine keeps its tailnet identity across restarts. |
 
@@ -2386,6 +2402,7 @@ The lifetime of cached data depends on the model server.
 | host-api | Only while the request runs. |
 | llama.cpp | A [cleanup request](API.md#forget) asks to erase the slots of each model used by the client. Copies in the RAM prompt cache remain until replaced or the model unloads. `--no-slots` disables the status view. The erase route uses `slot-save-path` on the container's `/tmp` (tmpfs). |
 | vLLM | Its prefix cache, on the GPUs and in host memory (never on disk), until newer prompts replace it, the model unloads, or a [cleanup request](API.md#forget) drops it (`vllm/lyrica_forget.py`). Its output is dropped after it answers. |
+| Strata | Its last conversation, on the GPU, and the copy that `checkpoint.patch` keeps of its newest tokens, approximately 180 MiB of locked system RAM (never swapped, never on disk). Both stay until another conversation replaces them or the model unloads. A cleanup request does not erase them. |
 | ComfyUI | Its node cache of the last job, and its last 300 console lines (the exception of a node that fails can contain prompt text). Its history is cleared after each job, and its uploads are blanked. Its folders are emptied each time that it starts or stops. It stops after its recipes were idle for 10 minutes. |
 | sd-server | A completed job, its prompt and its images, for ten minutes. It has no call to clear one. |
 | speech and whisper-server | Nothing after the request. |

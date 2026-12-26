@@ -41,7 +41,8 @@ planted bugs were fixed.
   thread where nobody chose a level uses Medium, so the model gets high. A
   request that names no effort gets xhigh, from the model's template.
 - **Which files:** a Muse Glimmer GGUF that one card of compute capability 7.0
-  holds whole with its drafter. Larger quants keep llama.cpp. The settings
+  holds whole with its drafter, while that card allows llama.cpp and isn't
+  excluded. Larger quants keep llama.cpp. The settings
   drawer names the server.
 - **Context:** 200K with an F16 cache, or 256K with Q4_1. 256K with F16 ran
   out of memory on 16 GB, where the host refuses it. A larger card gets 256K
@@ -53,8 +54,9 @@ planted bugs were fixed.
 | 200K | F16 | 14.5 GiB (15.5 GiB in `nvidia-smi`) |
 | 256K | Q4_1 | 13.0 GiB |
 
-- **Sharing the GPU:** a model fills its card, so the host unloads the
-  others first and loads nothing beside it. A load took about 2 minutes over
+- **Sharing the GPU:** a model runs alone on its card, also on one with room
+  to spare. The host unloads the others first, and unloads Strata before
+  another model loads there. A load took about 2 minutes over
   the x1 link.
 
 ## A conversation that was read again
@@ -156,3 +158,7 @@ never turned on.
 - Not tested on this build: an agent session (at xhigh, on no build), **Stop**
   in an ordinary turn or while a picture is read, a different message after a
   **Stop**, wide screenshots, and any card with more than 16 GB.
+- `checkpoint.patch` gained two safety checks after the runs above: a copy of
+  another size is never put back, and a drafter that reads the whole context
+  continues only when its cache starts at the first token. Its rules are tested
+  as the image builds. No card has run that image yet.

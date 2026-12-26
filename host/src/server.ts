@@ -313,7 +313,7 @@ export class Host {
   private async textStarters() {
     const status = await this.status();
     const projectors = new Set(this.runtime?.projectors.map((p) => p.path));
-    return listStarters({ ...status, installable: [...this.installable] } as Parameters<typeof listStarters>[0], this.runtime?.models ?? [], this.downloads?.inFlight ?? new Set(), projectors);
+    return listStarters({ ...status, installable: [...this.installable], strataGpus: this.runtime?.scheduler.strataGpus } as Parameters<typeof listStarters>[0], this.runtime?.models ?? [], this.downloads?.inFlight ?? new Set(), projectors);
   }
 
   async status() {

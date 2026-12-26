@@ -394,7 +394,7 @@ Used by Lyrica Local (`GET /host/v1/models`).
   - `server`: `llamacpp` (GGUF), `vllm` (a safetensors folder with a
     `config.json`) or `speech` (a voice model: see below). `engine`:
     `maya` on a `llamacpp` model Maya
-    serves instead (a DeepSeek V4.1 or GLM-5.3 GGUF, or Maya's own GLM-5.3-Flash or Mistral 5 Nano quant, where Maya runs), `strata` on a Muse Glimmer GGUF that Strata serves instead, absent otherwise. `kind` is
+    serves instead (a DeepSeek V4.1 or GLM-5.3 GGUF, or Maya's own GLM-5.3-Flash or Mistral 5 Nano quant, where Maya runs), `strata` on a Muse Glimmer GGUF that Strata serves instead (it can change with a GPU's settings), absent otherwise. `kind` is
     `chat`, `embedding`, `rerank`, `transcribe` (Whisper or Voxtral, on vLLM) or
     `speak`. A request for a `rerank` model never unloads a chat model
     to make room: where the two don't fit together it is refused with
@@ -654,7 +654,9 @@ embeddings and dictation receive neither parser.
   On `engine: "strata"` the host accepts a placement on one GPU, context
   length, `kvCacheType` (`f16`, `q8_0` or `q4_1`, which is Strata's alone),
   `vision` (when it is not set: on if the GPU has room to read pictures, else
-  off), `mmproj` and `mtp`. It serves one request at a time. An automatic
+  off), `mmproj` and `mtp`. `settings` leaves out what was saved for llama.cpp
+  and Strata can't take: another cache type, a placement that isn't one of
+  `gpus`, and llama.cpp's own settings. It serves one request at a time. An automatic
   context is at most 262144 tokens, or 204800 with `f16` on a card without room for more. The
   check of `/v1/models` is the same as Maya's.
 
@@ -1160,8 +1162,9 @@ read the same list.
   GPUs. A starter with `engine` `maya` is listed only where Maya
   runs or could be installed, across the GPUs that allow llama.cpp, or `ram` when it fits in them and
   the machine's memory together (Maya keeps what they don't hold in its own
-  RAM, outside the allowance). One with `engine` `strata` is listed the same
-  way, on one GPU. A model's sizes share
+  RAM, outside the allowance). One with `engine` `strata` is listed
+  where Strata runs or could be installed. Its `fits` is `gpu` when one
+  V100-class GPU in use holds it, else `too_big`, never `ram`. A model's sizes share
   `variantOf`, each with its `variant` label (`Q3`, `9B`). `size` is the
   bytes to download, `needs` the GPU memory it wants loaded. `state` is
   `here` once the model and its pinned companions are present. The

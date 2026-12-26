@@ -386,7 +386,7 @@ describe.skipIf(!python)("the vLLM supervisor", () => {
 });
 
 describe.skipIf(!python)("Strata", () => {
-  it("runs from strata.json with its tokenizer in memory, exact drafting and pictures on the processor, and says why a start failed", async () => {
+  it("runs from strata.json with its tokenizer in memory, exact drafting and pictures on the processor or the GPU, and says why a start failed", async () => {
     const dir = mkdtempSync(join(tmpdir(), "lyrica-strata-"));
     const root = join(dir, "strata"), runs = join(dir, "runs"), state = join(dir, "strata.json"), status = join(dir, "status.json");
     mkdirSync(join(root, "terminal/serve"), { recursive: true });
@@ -411,9 +411,17 @@ describe.skipIf(!python)("Strata", () => {
       await until(() => !!failure());
       expect(failure()).toBe(`StrataError: its tokenizer couldn't be read: strata-glimmer: cannot open ${model}`);
       writeFileSync(model, "x");
-      serve(1, { draft: { model: "/models/dflash.gguf", tokens: 15 }, mmproj: "/models/mmproj.gguf", visionDevice: "gpu" });
-      await until(() => existsSync(runs) && readFileSync(runs, "utf8").endsWith("}"));
-      const { args, cfg } = JSON.parse(readFileSync(runs, "utf8"));
+      serve(1, { maxModelLen: 0 });
+      await until(() => failure() === "StrataError: it was given no context length");
+      const ran = () => { try { return JSON.parse(readFileSync(runs, "utf8")); } catch { return undefined; } };
+      // The processor reads the pictures unless the host names the GPU.
+      serve(2, { mmproj: "/models/mmproj.gguf" });
+      await until(() => !!ran());
+      expect(ran().cfg.args.slice(-4)).toEqual(["--mmproj", "/models/mmproj.gguf", "--vision-mode", "cpu"]);
+      rmSync(runs);
+      serve(3, { draft: { model: "/models/dflash.gguf", tokens: 15 }, mmproj: "/models/mmproj.gguf", visionDevice: "gpu" });
+      await until(() => !!ran());
+      const { args, cfg } = ran();
       expect(args).toEqual(["--engine", "strata", "--config", expect.stringMatching(/run\.json$/), "--host", "0.0.0.0", "--port", "8000", "--no-api-key", "--offline"]);
       expect(cfg.args).toEqual(["--model", model, "--draft", "/models/dflash.gguf", "--parallel", "1", "--host-selector", "0", "--prefill-chunk", "2048",
         "--ctx", "204800", "--kv", "fp16", "--mmproj", "/models/mmproj.gguf", "--vision-mode", "gpu"]);

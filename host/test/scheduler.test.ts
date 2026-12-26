@@ -346,7 +346,7 @@ describe("the GPU queue", () => {
     const gpus = new FakeGpus([24, 16], 0);
     const llamacpp = new FakeBackend(gpus), strata = new FakeBackend(gpus);
     const scheduler = new Scheduler({ monitor: gpus, backends: { llamacpp, vllm: new FakeBackend(gpus), strata }, state: new StateFile(mkdtempSync(join(tmpdir(), "lyrica-"))), log: () => {},
-      computeCap: (i) => (i === 1 ? 7.0 : 8.6), strataRoom: 16 * GIB, quietMs: 20 });
+      computeCap: (i) => (i === 1 ? 7.0 : 8.6), quietMs: 20 });
     await scheduler.start([]);
     const muse = (id: string, gb: number) => scheduler.withEngine(textModel(id, gb, { architecture: "muse-glimmer", contextLength: 1_048_576, kvPerToken: 6656 }));
     // A larger quant doesn't fit whole, so it stays llama.cpp's; so does every other architecture.
@@ -367,7 +367,7 @@ describe("the GPU queue", () => {
     for (const [gb, on] of [[16, false], [32, true]] as const) {
       const gpus = new FakeGpus([gb], 0);
       const scheduler = new Scheduler({ monitor: gpus, backends: { llamacpp: new FakeBackend(gpus), vllm: new FakeBackend(gpus), strata: new FakeBackend(gpus) },
-        state: new StateFile(mkdtempSync(join(tmpdir(), "lyrica-"))), log: () => {}, computeCap: () => 7.0, strataRoom: gb * GIB, quietMs: 20 });
+        state: new StateFile(mkdtempSync(join(tmpdir(), "lyrica-"))), log: () => {}, computeCap: () => 7.0, quietMs: 20 });
       await scheduler.start([]);
       const m = scheduler.withEngine(textModel("iq3", 9, { architecture: "muse-glimmer", contextLength: 1_048_576, kvPerToken: 6656, mmproj: "mmproj.gguf", mmprojSize: GIB, mtp: "dflash.gguf", mtpSize: GIB }));
       expect(scheduler.visionByDefault(m)).toBe(on);
@@ -381,6 +381,53 @@ describe("the GPU queue", () => {
       scheduler.saveSettings(m, { placement: { mode: "auto" }, vision: !on });
       expect([usesVision(m, scheduler.served(m)), scheduler.served(m).visionDevice]).toEqual([!on, undefined]);
     }
+  });
+
+  it("keeps Strata alone on a 32 GB card, also once it was measured to take less than all of it", async () => {
+    const gpus = new FakeGpus([32], 0);
+    const llamacpp = new FakeBackend(gpus), strata = new FakeBackend(gpus);
+    // Loaded, it takes 20 GiB of the 31.5 it asks for.
+    strata.takes = 20 * GIB;
+    const state = new StateFile(mkdtempSync(join(tmpdir(), "lyrica-")));
+    const scheduler = new Scheduler({ monitor: gpus, backends: { llamacpp, vllm: new FakeBackend(gpus), strata }, state, log: () => {}, computeCap: () => 7.0, quietMs: 20 });
+    await scheduler.start([]);
+    const m = scheduler.withEngine(textModel("iq3", 9, { architecture: "muse-glimmer", contextLength: 1_048_576, kvPerToken: 6656 }));
+    const small = textModel("small", 2), rerank = textModel("rerank", 1, { kind: "rerank" });
+    await scheduler.run(m, "chat", async () => {});
+    expect(Object.values(state.get().vram)).toEqual([{ 0: 20 * GIB }]);
+    // 11 GiB read as free, and the small model still takes Strata's place; then Strata takes the small model's.
+    await scheduler.run(small, "chat", async () => {});
+    expect([strata.calls, llamacpp.calls]).toEqual([["load iq3@0", "unload iq3"], ["load small@0"]]);
+    await scheduler.run(m, "chat", async () => {});
+    expect(llamacpp.calls).toEqual(["load small@0", "unload small"]);
+    // A reranker never takes a chat model's place, and a pinned Strata model isn't unloaded.
+    await expect(scheduler.run(rerank, "chat", async () => {})).rejects.toThrow("There is no room for the reranker");
+    await scheduler.pin(m, true);
+    await expect(scheduler.run(small, "chat", async () => {})).rejects.toThrow("Strata runs a model alone on its GPU, and the one on GPU 0 is pinned.");
+    expect(strata.calls).toEqual(["load iq3@0", "unload iq3", "load iq3@0"]);
+  });
+
+  it("gives a Muse Glimmer file back to llama.cpp while the V100 beside another GPU is excluded", async () => {
+    const gpus = new FakeGpus([24, 16], 0);
+    const llamacpp = new FakeBackend(gpus), strata = new FakeBackend(gpus), state = new StateFile(mkdtempSync(join(tmpdir(), "lyrica-")));
+    const scheduler = new Scheduler({ monitor: gpus, backends: { llamacpp, vllm: new FakeBackend(gpus), strata }, state, log: () => {}, computeCap: (i) => (i === 1 ? 7.0 : 8.6), quietMs: 20 });
+    const scanned = textModel("iq3", 9, { architecture: "muse-glimmer", contextLength: 1_048_576, kvPerToken: 6656 });
+    // Nothing is Strata's until the GPUs have been read.
+    expect(scheduler.withEngine(scanned).engine).toBeUndefined();
+    await scheduler.start([]);
+    const on = scheduler.strataOrLlama(scanned);
+    expect([on.engine, scheduler.strataGpus]).toEqual(["strata", [1]]);
+    await scheduler.run(on, "chat", async () => {});
+    await scheduler.setGpu(1, { ...scheduler.gpuSettings(1), excluded: true });
+    const off = scheduler.strataOrLlama(on);
+    expect(off).toEqual(scanned);
+    await scheduler.run(off, "chat", async () => {});
+    expect([strata.calls, llamacpp.calls]).toEqual([["load iq3@1", "unload iq3"], ["load iq3@0"]]);
+    // It stays where it is while it is loaded.
+    await scheduler.setGpu(1, { ...scheduler.gpuSettings(1), excluded: false });
+    expect(scheduler.strataOrLlama(off).engine).toBeUndefined();
+    await scheduler.unloadNow("iq3");
+    expect(scheduler.strataOrLlama(off).engine).toBe("strata");
   });
 
   it("sizes Nano's slots and cache with the drafting mode of the selected GPUs", async () => {

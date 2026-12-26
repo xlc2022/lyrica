@@ -148,17 +148,26 @@ export function withSampling<B extends { reasoning_effort?: unknown; chat_templa
 }
 
 /**
- * The body without Maya's `strata_resume`: with it, Maya's server writes the answer to disk so its own web page can
- * reconnect to it (serve/server.py's StreamJob). Nothing of a conversation reaches the host's disk.
+ * The body without `strata_resume`, for Maya and Strata: with it, Maya's server writes the answer to disk so its own
+ * web page can reconnect to it (serve/server.py's StreamJob). Nothing of a conversation reaches the host's disk.
+ * Strata's server is of the same family; the version pinned here doesn't read the field.
  */
 export function withoutResume<B extends object>(body: B, model: TextModel): B {
-  if (model.engine !== "maya" || !("strata_resume" in body)) return body;
+  if (!model.engine || !("strata_resume" in body)) return body;
   const { strata_resume: _, ...rest } = body as B & { strata_resume?: unknown };
   return rest as B;
 }
 
 export class Runtime {
-  models: TextModel[] = [];
+  private listed: TextModel[] = [];
+  /** The text models here, each as the host serves it now: a change to a GPU can move a Muse Glimmer file between Strata and llama.cpp. */
+  get models(): TextModel[] {
+    this.listed.forEach((m, i) => (this.listed[i] = this.scheduler.strataOrLlama(m)));
+    return this.listed;
+  }
+  set models(models: TextModel[]) {
+    this.listed = models;
+  }
   /** Every vision projector in the models folder: what a model's projector may be picked from. */
   projectors: { path: string; size: number }[] = [];
   /** The LoRA adapters for text models in the models folder. */
