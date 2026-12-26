@@ -54,10 +54,11 @@ export const MAX_JOINED_BYTES = 1024 * 1024 * 1024;
 const NEEDS_FFMPEG = "command -v ffprobe >/dev/null && command -v ffmpeg >/dev/null || exit 3;";
 /**
  * For a script that keeps something made from a file: `fresh <file> <copy>`, whether the copy has the file's own modified
- * time, which it is given when made (`modified <file>`, read before the file is). A newer copy says nothing: a picture
- * moved or copied over the file with `mv` or `cp -p` brings an older time with it.
+ * time, which it is given when made. `marked <file> <copy>` makes an empty file beside the copy that holds that time,
+ * before the file is read: a time as text loses its fraction in Ubuntu 26.04's `stat` and `touch`. A newer copy says
+ * nothing: a picture moved or copied over the file with `mv` or `cp -p` brings an older time with it.
  */
-const FRESH = 'fresh() { [ -f "$2" ] && [ ! "$1" -nt "$2" ] && [ ! "$2" -nt "$1" ]; }; modified() { stat -L -c @%.Y -- "$1"; }; ';
+const FRESH = 'fresh() { [ -f "$2" ] && [ ! "$1" -nt "$2" ] && [ ! "$2" -nt "$1" ]; }; marked() { m=$(mktemp -- "${2%.*}.XXXXXX") && touch -r "$1" -- "$m" && printf %s "$m"; }; ';
 export const LIST_LIMIT = 2000;
 /** The most entries one folder's count reads before it gives up on that folder. */
 const SIZE_ENTRY_LIMIT = 2_000_000;
@@ -349,9 +350,9 @@ export class ThreadFiles {
   private async lengths(paths: string[]): Promise<(number | undefined)[]> {
     if (!paths.length) return [];
     const script = `${FRESH}command -v ffprobe >/dev/null && command -v timeout >/dev/null || exit 0; w=$1; n=$2; p=$3; shift 3; ` +
-      'for f; do c=$w/$p/thumbs/${f#"$w"/}.seconds; if fresh "$f" "$c"; then d=$(cat -- "$c"); elif [ "$n" -gt 0 ]; then n=$((n-1)); at=$(modified "$f"); ' +
+      'for f; do c=$w/$p/thumbs/${f#"$w"/}.seconds; if fresh "$f" "$c"; then d=$(cat -- "$c"); elif [ "$n" -gt 0 ]; then n=$((n-1)); mkdir -p -- "$(dirname -- "$c")" && at=$(marked "$f" "$c") || at=; ' +
       'd=$(timeout 10 ffprobe -v error -show_entries format=duration -of default=nw=1:nk=1 -- "$f" 2>/dev/null) || d=; ' +
-      'mkdir -p -- "$(dirname -- "$c")" && printf %s "$d" > "$c" && touch -d "$at" -- "$c"; else d=; fi; printf "%s\\0" "$d"; done';
+      '[ -n "$at" ] && printf %s "$d" > "$c" && touch -r "$at" -- "$c"; rm -f -- "$at"; else d=; fi; printf "%s\\0" "$d"; done';
     const out = await this.file(["sh", "-c", script, "sh", this.workdir, String(PROBE_LIMIT), PANEL_DIR, ...paths]);
     return out.toString().split("\0").slice(0, paths.length).map((d) => { const n = Number.parseFloat(d); return Number.isFinite(n) && n > 0 ? n : undefined; });
   }
@@ -410,9 +411,9 @@ export class ThreadFiles {
     // Made under a name of its own beside the copy (which pruneThumbs reads as the same image's), then moved into place whole.
     const script = FRESH + 'src=$1; c=$2; test -f "$src" || { rm -f -- "$c"; echo "$src is not a file" >&2; exit 1; }; ' +
       'if command -v magick >/dev/null; then im=magick; elif command -v convert >/dev/null; then im=convert; else exit 3; fi; ' +
-      'if ! fresh "$src" "$c"; then at=$(modified "$src"); mkdir -p -- "$(dirname -- "$c")" && n=$(mktemp -- "${c%.*}.XXXXXX") || exit 1; ' +
+      'if ! fresh "$src" "$c"; then mkdir -p -- "$(dirname -- "$c")" && at=$(marked "$src" "$c") && n=$(mktemp -- "${c%.*}.XXXXXX") || exit 1; ' +
       '"$im" -limit memory 256MiB -limit map 512MiB -limit area 64MP -limit disk 1GiB -limit width 16KP -limit height 16KP ' +
-      '"$3:$src[0]" -auto-orient -thumbnail "$4" -strip "$5:-" > "$n" && mv -f -- "$n" "$c" && touch -d "$at" -- "$c" || { rm -f -- "$n" "$c"; exit 1; }; fi; cat -- "$c"';
+      '"$3:$src[0]" -auto-orient -thumbnail "$4" -strip "$5:-" > "$n" && mv -f -- "$n" "$c" && touch -r "$at" -- "$c" && rm -f -- "$at" || { rm -f -- "$n" "$c" "$at"; exit 1; }; fi; cat -- "$c"';
     const r = await this.box.run(["sh", "-c", script, "sh", p, `${cache}.${kept}`, coder, `${THUMB_BOX}x${THUMB_BOX}>`, kept], { timeoutMs: THUMB_TIMEOUT_MS });
     if (r.code === 3) return undefined;
     if (r.code !== 0) throw new Error(r.stderr.toString().trim() || (r.signal ? "the thumbnail took too long" : "could not make the thumbnail"));
@@ -627,7 +628,9 @@ export class ThreadFiles {
   async zip(paths: string[]): Promise<ZipStream> {
     if (!paths.length) throw new FilesRefused("nothing to zip");
     const files: ZipFile[] = [];
-    const chosen = [...new Set(paths.map((p) => this.allow(p, false)))];
+    const asked = [...new Set(paths.map((p) => this.allow(p, false)))];
+    // A chosen file inside a chosen folder comes with the folder.
+    const chosen = asked.filter((p) => !asked.some((o) => p.startsWith(`${o}/`)));
     const shared = new Set(chosen.map((p) => posix.basename(p))).size < chosen.length ? commonFolder(chosen) : undefined;
     for (const p of chosen) {
       const out = await this.capped(["find", p, "-name", PANEL_DIR, "-prune", "-o", "-type", "f", "-printf", ZIP_PRINTF], ZIP_FILES_LIMIT + 1 - files.length);

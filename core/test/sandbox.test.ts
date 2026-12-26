@@ -744,7 +744,10 @@ describe.skipIf(!sandboxRunnable)("the Files panel", () => {
     expect(names).toEqual(["notes/plan.md", "song.txt"]);
     // Two chosen files with one name keep their folders, so neither overwrites the other when unpacked.
     for (const d of ["x", "y"]) { mkdirSync(p("work", "runs", d), { recursive: true }); writeFileSync(p("work", "runs", d, "out.txt"), d); }
-    const same: Buffer[] = [];
+    const same: Buffer[] = [], inside: Buffer[] = [];
+    // One inside a chosen folder comes once, with the folder.
+    for await (const c of (await f.zip(["/workspace/runs", "/workspace/runs/x/out.txt"])).stream) inside.push(c as Buffer);
+    expect(Buffer.concat(inside).toString("latin1").match(/PK\x01\x02/g)).toHaveLength(2);
     for await (const c of (await f.zip(["/workspace/runs/x/out.txt", "/workspace/runs/y/out.txt"])).stream) same.push(c as Buffer);
     expect([...Buffer.concat(same).toString("latin1").matchAll(/PK\x01\x02[\s\S]{42}([^\x00]+?)(?=PK)/g)].map((m) => m[1])).toEqual(["x/out.txt", "y/out.txt"]);
     await f.remove(["/workspace/runs"]);
