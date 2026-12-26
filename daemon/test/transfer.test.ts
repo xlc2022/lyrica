@@ -1,10 +1,12 @@
 // Thread and project export and import (docs/daemon.md, "Export and import of threads and projects"): a Lyrica file brings a thread back as it
 // was, a private file lands only in Private, local-only and "Do not log" survive, a file that was cut off or
 // changed leaves nothing, and Markdown is the conversation alone.
+import { PassThrough } from "node:stream";
 import { gunzipSync, gzipSync } from "node:zlib";
 import { describe, expect, it, vi } from "vitest";
 import type { Lyricad } from "../src/lyricad.ts";
 import type { LyricaFileHeader, ThreadExportInfo, ThreadImported, ThreadMarkdown, ThreadSummary } from "../src/api.ts";
+import { importLyricaFile } from "../src/transfer.ts";
 import { browser, daemon, enc, login, runtime } from "./helpers.ts";
 import { lineOn } from "../../core/test/helpers.ts";
 import { homeRunnable } from "../../core/test/tools.ts";
@@ -147,6 +149,83 @@ describe("thread export and import", () => {
     expect(owner(rt.ada.id, (o) => o.general.getThread(apart.thread.id))).toMatchObject({ child: false });
     expect(owner(rt.ada.id, (o) => o.general.getThread(apart.thread.id)?.parent)).toBeUndefined();
     expect(d.services!.models.callContext(rt.ada.id, "general", apart.thread.id).localOnly).toBe(true);
+  });
+
+  it("a thread keeps the access switched off for it, in its project and on its own", async () => {
+    const { rt, d, ada, sam, u, su, owner, say, lyrica } = await setup();
+    const of = (user: string, id: string) => {
+      const ws = d.services!.workspace.settings(user), { mode, webSearch, images } = ws.effective(id);
+      return { mode, webSearch, images, ...ws.network(id, "general") };
+    };
+    const p = (await ada.post<ThreadSummary>(`${u}/threads`, { pool: "general", title: "Greenhouse", project: true })).body;
+    const ws = d.services!.workspace.settings(rt.ada.id);
+    ws.setThread(p.id, "general", { internet: true, services: true, uploads: true, hosts: ["example.com", "example.org"], pageReader: false, mullvad: false, mode: "auto" });
+    const work = owner(rt.ada.id, (o) => o.general.createThread({ interface: "web", parent: p.id, child: true, title: "Foundations" }));
+    ws.inheritSettings(p.id, work.id, "general", {});
+    d.services!.children.adopt(rt.ada.id, "general", work.id, p.id, undefined);
+    say("general", work.id, "user", "Pour the slab.", "u1", null);
+
+    // Its own stricter choices, in a copy of the whole project.
+    ws.setThread(work.id, "general", { services: false, uploads: false, hosts: ["example.org"], pageReader: true, mullvad: true, mode: "ask" });
+    const before = of(rt.ada.id, work.id);
+    expect(before).toMatchObject({ mode: "ask", internet: true, services: false, uploads: false, hosts: ["example.org"], pageReader: true, mullvad: true });
+    const copy = (await ada.call<ThreadImported>("POST", `${u}/threads/import`, await lyrica("general", p.id), octets)).body;
+    const copied = owner(rt.ada.id, (o) => o.general.listThreads({ includeHidden: true, parent: copy.thread.id, children: true }))[0]!;
+    expect(of(rt.ada.id, copied.id)).toEqual(before);
+
+    // What its project holds it to, where the project isn't.
+    ws.setThread(p.id, "general", { internet: false, hosts: [], webSearch: false, images: false, mode: "plan" });
+    const held = of(rt.ada.id, work.id);
+    expect(held).toMatchObject({ mode: "plan", webSearch: false, images: false, internet: false, hosts: [] });
+    const alone = (await sam.call<ThreadImported>("POST", `${su}/threads/import`, await lyrica("general", work.id), octets)).body;
+    expect(of(rt.sam.id, alone.thread.id)).toEqual(held);
+  });
+
+  it("a branch's child thread moves into the project with it, and the project's file imports again", async () => {
+    const { rt, d, ada, u, owner, lyrica } = await setup();
+    const p = (await ada.post<ThreadSummary>(`${u}/threads`, { pool: "general", title: "Greenhouse", project: true })).body;
+    const source = (await ada.post<ThreadSummary>(`${u}/threads`, { pool: "general", title: "Plans" })).body;
+    const [branch, child] = owner(rt.ada.id, (o) => {
+      const b = o.general.createThread({ interface: "web", parent: source.id, title: "Branch" });
+      return [b, o.general.createThread({ interface: "web", parent: b.id, child: true, title: "Child" })];
+    });
+    const ws = d.services!.workspace.settings(rt.ada.id);
+    ws.inheritSettings(source.id, branch.id, "general", {});
+    ws.inheritSettings(branch.id, child.id, "general", {});
+    expect((await ada.post(`${u}/threads/general/${enc(p.id)}/fold`, { threadId: source.id })).status).toBe(200);
+    expect(owner(rt.ada.id, (o) => o.general.listThreads({ includeHidden: true, parent: p.id, children: true })).map((t) => [t.title, t.child])).toEqual([["Plans", true], ["Branch", true], ["Child", true]]);
+    const back = await ada.call<ThreadImported>("POST", `${u}/threads/import`, await lyrica("general", p.id), octets);
+    expect([back.status, back.body]).toMatchObject([200, { threads: 4 }]);
+  });
+
+  it("refuses to export more than an import takes", async () => {
+    const { rt, ada, u, owner } = await setup();
+    const t = (await ada.post<ThreadSummary>(`${u}/threads`, { pool: "general", title: "Screens" })).body;
+    const picture = "A".repeat(33 * 1024 * 1024);
+    owner(rt.ada.id, (o) => {
+      for (let i = 0; i < 8; i++) o.general.appendEntry(t.id, { piId: `r${i}`, role: "tool", data: { type: "message", id: `r${i}`, parentId: null, message: { role: "toolResult", content: [{ type: "image", data: picture }] } }, text: "" });
+    });
+    const path = `${u}/threads/general/${enc(t.id)}/export/lyrica?files=0`;
+    const refused = await ada.bytes("GET", path);
+    expect(refused.status).toBe(413);
+    expect(JSON.parse(refused.bytes.toString("utf8"))).toMatchObject({ error: expect.stringContaining("at most 256 MiB") });
+    const small = (await ada.post<ThreadSummary>(`${u}/threads`, { pool: "general", title: "Notes" })).body;
+    expect((await ada.get(`${u}/threads/general/${enc(small.id)}/export/lyrica?files=0&check=1`)).body).toEqual({ ok: true });
+  });
+
+  it("an upload may take as long as it needs, and one that stops ends", async () => {
+    const { rt, d } = await setup();
+    expect((d as unknown as { servers: { requestTimeout?: number }[] }).servers.map((s) => s.requestTimeout)).toEqual(expect.arrayContaining([0]));
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval", "Date"] });
+    try {
+      const user = d.services!.users.get(rt.ada.id)!;
+      const body = new PassThrough();
+      const done = importLyricaFile(d, user, body, { memories: true }).then(() => "imported", (err: Error) => err.message);
+      body.write(gzipSync("x").subarray(0, 5));
+      await new Promise((go) => setImmediate(go));
+      vi.advanceTimersByTime(160_000);
+      expect(await done).toBe("Upload stopped before the end of the file.");
+    } finally { vi.useRealTimers(); }
   });
 
   it("exports without its files while the home workspace isn't mounted", async () => {

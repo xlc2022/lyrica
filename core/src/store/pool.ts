@@ -496,6 +496,11 @@ export class PoolReader {
     return rows.map(toThread);
   }
 
+  /** The thread's child threads, branches and copies, and theirs, each after its parent. Subagents' threads aren't among them. */
+  daughters(threadId: string): Thread[] {
+    return this.listThreads({ includeHidden: true, parent: threadId, children: true }).flatMap((t) => [t, ...this.daughters(t.id)]);
+  }
+
   /** Whether the thread, or one it is under, is hidden. */
   isHidden(threadId: string): boolean {
     return !!this.db.prepare(`SELECT 1 FROM (${UNDER_HIDDEN}) WHERE id = ?`).get(threadId);
@@ -1377,18 +1382,18 @@ export class PoolStore extends PoolReader {
   /** Makes a top-level thread a project. There is no way back; its child threads become the project's threads. */
   setProject(id: string): void {
     const thread = this.mustThread(id);
-    if (thread.child || thread.subagent) throw new Error("only a top-level thread can be a project");
+    if (thread.parent) throw new Error("only a top-level thread can be a project");
     this.db.prepare("UPDATE threads SET project = 1 WHERE id = ?").run(id);
   }
 
   /** Moves existing work under a project, keeping entries, checklists and wake-ups.
-   * Its child threads become siblings, so project depth stays one; subagents stay put.
+   * Its child threads and branches, and theirs, become siblings, so project depth stays one; subagents stay put.
    */
   foldThread(projectId: string, threadId: string, childrenOnly = false): string[] {
     const project = this.mustThread(projectId), thread = this.mustThread(threadId);
     if (!project.project || projectId === threadId) throw new Error("fold needs a different project chat");
     if (thread.project || thread.child || thread.subagent) throw new Error("only a top-level non-project thread can be folded");
-    const ids = [...(childrenOnly ? [] : [threadId]), ...this.listThreads({ includeHidden: true, parent: threadId, children: true }).map(t => t.id)];
+    const ids = [...(childrenOnly ? [] : [threadId]), ...this.daughters(threadId).map(t => t.id)];
     this.tx(() => {
       for (const id of ids) this.db.prepare("UPDATE threads SET parent = ?, child = 1 WHERE id = ?").run(projectId, id);
       if (project.unlogged) for (const id of ids) this.setUnlogged(id, true);

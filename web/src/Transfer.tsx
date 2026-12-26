@@ -1,7 +1,7 @@
 // Exporting and importing a thread or a project (docs/ux.md §6, "Exporting a thread or project" and "Importing a
 // thread or project"): Markdown is saved at once, a Lyrica file after its dialog, and a chosen or dropped Lyrica file
 // is imported after its own. The browser reads only the file's first line; lyricad reads the rest.
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { get, HttpError, post, sentence, threadPath, u, type LyricaFileHeader, type MemoryImportResult, type Pool, type SettingsFileHeader, type ThreadExportCounting, type ThreadExportInfo, type ThreadImported, type ThreadImporting, type ThreadMarkdown, type ThreadSettings, type ThreadSummary } from "./api.ts";
 import { agentName } from "./name.ts";
 import { settingsHeader } from "./Backup.tsx";
@@ -74,6 +74,9 @@ export function ExportDialog({ userId, thread, onClose }: { userId: string; thre
   const [files, setFiles] = useState(true);
   const [children, setChildren] = useState(true);
   const [count, setCount] = useState<ThreadExportCounting>();
+  const [checking, setChecking] = useState(false);
+  const open = useRef(true);
+  useEffect(() => { open.current = true; return () => { open.current = false; }; }, []);
   useEffect(() => {
     let active = true;
     // Export waits for the count: its progress, a thread at a time, until it answers.
@@ -84,15 +87,22 @@ export function ExportDialog({ userId, thread, onClose }: { userId: string; thre
   }, [base]);
   const counting = !info && !error;
   const percent = count?.of ? Math.min(100, Math.floor((count.done / count.of) * 100)) : 0;
-  const start = () => {
+  const start = async () => {
+    const url = `${base}/export/lyrica?memories=${+memories}&files=${+files}&children=${+children}`;
+    // Asked first: a refused download would end as a failed file, without the reason.
+    setChecking(true);
+    setError("");
+    try { await get(`${url}&check=1`); } catch (e) { setError((e as Error).message); setChecking(false); return; }
+    // Cancelled meanwhile: nothing to save.
+    if (!open.current) return;
     const a = document.createElement("a");
-    a.href = `${base}/export/lyrica?memories=${+memories}&files=${+files}&children=${+children}`;
+    a.href = url;
     a.download = "";
     a.click();
     onClose();
   };
   return (
-    <Dialog labelledBy="export-title" onCancel={onClose} onSubmit={() => { if (info) start(); }}>
+    <Dialog labelledBy="export-title" onCancel={onClose} onSubmit={() => { if (info && !checking) void start(); }}>
       <h2 id="export-title">Export {nameOf(thread)}?</h2>
       <p>{PLAINTEXT}</p>
       <label className="check" title={info?.kind === "project" ? "The project's pages." : "Lines written from this thread, each with its page's title."}>
@@ -117,7 +127,7 @@ export function ExportDialog({ userId, thread, onClose }: { userId: string; thre
       <ErrorText error={error} />
       <div className="dlg-actions">
         <button type="button" onClick={onClose}>Cancel</button>
-        <button type="submit" className="primary" autoFocus disabled={!info}>Export</button>
+        <button type="submit" className="primary" autoFocus disabled={!info || checking}>Export</button>
       </div>
     </Dialog>
   );

@@ -125,6 +125,34 @@ describe("settings backup", () => {
     expect(d.services!.users.get(rt.sam.id)!.profile.displayName).toBe("Sam");
   });
 
+  it("Models alone point at this server's own copy of a model, and leave a list alone whose model isn't here", async () => {
+    const { rt, ada, sam, u, su, db, seed, send } = await setup();
+    const { endpoint, offering } = seed(rt.ada.id);
+    const other = "77777777-aaaa-4aaa-8aaa-777777777777", shared = "88888888-bbbb-4bbb-8bbb-888888888888", mine = "55555555-eeee-4eee-8eee-555555555555";
+    const lists = (...ids: string[]) => JSON.stringify({ chat: ids.map((offeringId) => ({ offeringId })) });
+    db(rt.ada.id, (x) => {
+      x.prepare("INSERT INTO offerings (id, endpoint, model, manual, created_at) VALUES (?, ?, 'basil-3b', 1, '2026-01-01T00:00:00Z')").run(other, endpoint);
+      // The other model is only on the first server; the last is the server's own, which a user's file can't know more of.
+      x.prepare("UPDATE model_presets SET entries = ? WHERE name = 'Evenings'").run(lists(offering, other, shared));
+      x.prepare("INSERT OR REPLACE INTO model_columns (column, preset, entries) VALUES ('general', NULL, ?)").run(lists(other));
+      for (const id of [offering, other]) x.prepare("INSERT INTO starred_offerings (offering) VALUES (?)").run(id);
+    });
+    const file = (await ada.bytes("POST", `${u}/settings/export`, { parts: ["models", "endpoints"], secrets: false })).bytes;
+    db(rt.sam.id, (x) => {
+      x.prepare("INSERT INTO endpoints (id, name, kind, api, base_url, api_key, created_at) VALUES ('44444444-dddd-4ddd-8ddd-444444444444', 'Garden box', 'local', 'openai', 'http://10.0.0.6:8080/v1', 'their-own-key', '2026-01-01T00:00:00Z')").run();
+      x.prepare("INSERT INTO offerings (id, endpoint, model, manual, created_at) VALUES (?, '44444444-dddd-4ddd-8ddd-444444444444', 'tomato-7b', 1, '2026-01-01T00:00:00Z')").run(mine);
+      x.prepare("INSERT OR REPLACE INTO model_columns (column, preset, entries) VALUES ('general', NULL, ?)").run(lists(mine));
+    });
+    const done = await send(sam, `${su}/settings/import`, file, { parts: ["models"] });
+    expect(done.body).toMatchObject({ skipped: 3 });
+    db(rt.sam.id, (x) => {
+      expect(x.prepare("SELECT entries FROM model_presets WHERE name = 'Evenings'").get()).toEqual({ entries: lists(mine, shared) });
+      expect(x.prepare("SELECT entries FROM model_columns WHERE column = 'general'").get()).toEqual({ entries: lists(mine) });
+      expect(x.prepare("SELECT offering FROM starred_offerings").all()).toEqual([{ offering: mine }]);
+      expect(x.prepare("SELECT base_url FROM endpoints").all()).toEqual([{ base_url: "http://10.0.0.6:8080/v1" }]);
+    });
+  });
+
   it("the server's file is an administrator's, and the server's identity is restored only when asked for", async () => {
     const { d, ada, sam, u, su, header, send } = await setup();
     const self = d.keyring.self();

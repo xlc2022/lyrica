@@ -2305,9 +2305,9 @@ user applies them. A discard removes them.
 
 - `threads fold` suggests IDs of existing threads. The user applies one or
   all from the call.
-- A fold moves the thread and its child threads below the project. They
-  keep their state, checklists and wake-ups, with cards.
-- Child threads become siblings. Thus the depth stays one.
+- A fold moves the thread, its child threads and branches, and theirs below
+  the project. They keep their state, checklists and wake-ups, with cards.
+- All of them become siblings. Thus the depth stays one.
 - The harness refuses these moves: moves across pools, projects, subagents,
   work that is already attached, and local-only work into a project chat
   that can use the cloud.
