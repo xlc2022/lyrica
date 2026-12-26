@@ -4,7 +4,7 @@ import { del, get, post, type MessagePage, type MessagePart, type QuestionCardDa
 import { CopyButton } from "./CopyButton.tsx";
 import { Icon } from "./icons.tsx";
 import { agentName } from "./name.ts";
-import { ErrorText, useAction, useLoad } from "./ui.tsx";
+import { ErrorText, useAction, useKept, useKeptFocus, useLoad, type Kept } from "./ui.tsx";
 
 interface Question { question: string; context?: string; recommended: number; options: { label: string; consequence: string }[] }
 
@@ -71,14 +71,15 @@ function RootDetails({ root }: { root: RootStep }) {
  * The field on a root step's or a secret's card (docs/ux.md): masked, with Show; a box of several lines when the
  * secret asks for one; on a root step, Keep for in minutes, or the kept password's minutes left with Forget.
  */
-function SecretField({ label, lines, sudo, kept, value, setValue, keep, setKeep, onForget, disabled }: {
+function SecretField({ label, lines, sudo, kept, value, setValue, keep, setKeep, onForget, disabled, store, storeKey }: {
   label: string; lines?: boolean; sudo: boolean; kept?: number; value: string; setValue: (v: string) => void;
-  keep: string; setKeep: (v: string) => void; onForget: () => void; disabled: boolean;
+  keep: string; setKeep: (v: string) => void; onForget: () => void; disabled: boolean; store?: Kept; storeKey: string;
 }) {
   const [shown, setShown] = useState(false);
   const id = useId(), keepId = useId();
+  const field = useKeptFocus<HTMLInputElement & HTMLTextAreaElement>(store, `${storeKey} caret`);
   const tip = sudo ? `Goes to sudo for this script, never into the chat; forgotten when the script ends.` : `Goes only to this script's input, never into the chat; forgotten when the script ends.`;
-  const common = { id, value, autoComplete: "off", spellCheck: false, disabled, onChange: (e: { target: { value: string } }) => setValue(e.target.value) };
+  const common = { ref: field, id, value, autoComplete: "off", spellCheck: false, disabled, onChange: (e: { target: { value: string } }) => setValue(e.target.value) };
   return <div className="card-secret">
     <label htmlFor={kept ? undefined : id} title={tip}>{label}<Icon name="lock" /></label>
     {kept ? <div className="card-secret-row"><span className="muted">Kept · <span className="num">{kept}</span> min left</span><button type="button" className="sm" disabled={disabled} onClick={onForget}>Forget</button></div> : <>
@@ -97,15 +98,19 @@ function SecretField({ label, lines, sudo, kept, value, setValue, keep, setKeep,
   </div>;
 }
 
-export function QuestionCard({ args, root, name, state, base, onChange }: { args: unknown; root?: RootStep; name?: string; state?: QuestionState; base: string; onChange: () => void }) {
+/** `store` and `id` (its tool call's) carry what was typed over to the stored copy of a card shown live. */
+export function QuestionCard({ args, root, name, state, base, onChange, store, id = "" }: { args: unknown; root?: RootStep; name?: string; state?: QuestionState; base: string; onChange: () => void; store?: Kept; id?: string }) {
   const q = (name === ROOT_TOOL ? rootQuestion(args) : name === SECRET_TOOL ? secretQuestion(args) : args) as Question;
   const [run, busy, error] = useAction();
   const [answered, setAnswered] = useState<number>();
-  const [value, setValue] = useState("");
-  const [keep, setKeep] = useState("0");
+  const secretKey = `secret ${id}`, keepKey = `keep ${id}`;
+  const [value, setValue] = useKept(store, secretKey, "");
+  const [keep, setKeep] = useKept(store, keepKey, "0");
   useEffect(() => setAnswered(undefined), [base, state?.n, state?.answer]);
   const answer = state?.answer ?? answered;
   const closed = !!state?.closed || answer !== undefined;
+  // A closed card's secret isn't held any longer.
+  useEffect(() => { if (closed) for (const key of [secretKey, keepKey, `${secretKey} caret`]) store?.delete(key); }, [closed, store, secretKey, keepKey]);
   if (!q?.question || !Array.isArray(q.options)) return null;
   const sudo = name === ROOT_TOOL;
   // Run is the option the card's own route answers: shown first, and only with the step the card read.
@@ -130,7 +135,7 @@ export function QuestionCard({ args, root, name, state, base, onChange }: { args
     {closed ? <p className="question-result">{typeof answer === "number" ? <><Icon name="check" />{q.options[answer]?.label}</> : answer === "words" ? "Answered in words." : "Withdrawn."}</p> : <>
       {root ? <>
         <p>{root.why}</p>
-        {hasRun && <SecretField label={root.secret ?? "Password"} lines={root.lines} sudo={sudo} kept={state?.kept} value={value} setValue={setValue} keep={keep} setKeep={setKeep} disabled={!state || busy}
+        {hasRun && <SecretField label={root.secret ?? "Password"} lines={root.lines} sudo={sudo} kept={state?.kept} value={value} setValue={setValue} keep={keep} setKeep={setKeep} disabled={!state || busy} store={store} storeKey={secretKey}
           onForget={() => run(async () => { try { await del(`${base}/questions/${state!.n}/run`); } finally { onChange(); } })} />}
         <RootDetails root={root} />
       </> : q.context && <p className="muted">{q.context}</p>}

@@ -605,7 +605,18 @@ test("a run card's Notifications row opens the card in place and takes the passw
   expect((await request.post(`http://127.0.0.1:${Number(new URL(baseURL!).port) + 10}/machine-fixture`, { data: { userId } })).status()).toBe(204);
   const settings = `/api/u/${userId}/threads/general/${encodeURIComponent(threadIdOf(page.url()))}/settings`;
   expect(await page.evaluate(async url => (await fetch(url, { method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify({ machines: ["box"] }) })).status, settings)).toBe(200);
-  await send(page, "root: Installs the print service.");
+  await send(page, "root: Installs the print service. Goes slowly.");
+  // The turn's end replaces the card with its stored copy: what is being typed goes on in it.
+  const password = page.locator(".question-card input[type=password]");
+  await password.pressSequentially("half");
+  await page.getByLabel("Keep for").fill("7");
+  await password.focus();
+  await expect(page.getByRole("button", { name: "Stop" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Stop" })).toHaveCount(0, { timeout: 15_000 });
+  await expect(password).toBeEnabled();
+  await page.keyboard.type(" and half");
+  await expect(password).toHaveValue("half and half");
+  await expect(page.getByLabel("Keep for")).toHaveValue("7");
   await expect(page.locator(".question-card").filter({ hasText: "Run as root on box?" })).toContainText("Installs the print service.");
   await page.goto(`/#/u/${userId}/notifications`);
   const row = page.locator(".nquestion").filter({ hasText: "Run as root on box?" });

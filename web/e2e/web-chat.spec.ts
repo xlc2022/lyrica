@@ -427,6 +427,22 @@ test("a message waiting behind the agent's turn can be edited where it waits", a
   await expect(waiting).toContainText("Use the blue tiles instead");
 });
 
+test("a waiting message sent while it is being edited leaves the edited text in the message box", async ({ page, baseURL }) => {
+  await enter(page, baseURL!);
+  await newThread(page, "General");
+  await send(page, "think slowly: the garden");
+  await expect(page.getByRole("button", { name: "Stop" })).toBeVisible();
+  await send(page, "Use the blue tiles");
+  const waiting = page.locator(".msg.user.queued");
+  await waiting.getByRole("button", { name: "Edit", exact: true }).click();
+  await waiting.locator(".edit-box textarea").fill("Use the red tiles");
+  // The turn ends and takes the message as it was.
+  await expect(page.getByText("You said: Use the blue tiles")).toBeVisible({ timeout: 20_000 });
+  await expect(page.getByLabel("Message", { exact: true })).toHaveValue("Use the red tiles");
+  await expect(page.getByRole("alert").filter({ hasText: "left the queue before its edit was saved" })).toBeVisible();
+  await noHorizontalScroll(page);
+});
+
 test("Delete on a message waiting behind the agent's turn removes only that row or reports that it went", async ({ page, baseURL }) => {
   const userId = await enter(page, baseURL!);
   await newThread(page, "General");
