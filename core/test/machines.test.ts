@@ -4,7 +4,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
-  callArgs, cleanOutput, discardingGit, discardsKnown, generatedRemovals, machineSetup, machineSudo, removedFolders, generateSshKey, maskKeys, RemoteMissing, suspectCommand, Users, writtenFiles, Workspace,
+  callArgs, cleanOutput, decide, DEFAULT_COMMAND_RULES, discardingGit, discardsKnown, generatedRemovals, machineSetup, machineSudo, removedFolders, generateSshKey, maskKeys, RemoteMissing, suspectCommand, Users, writtenFiles, Workspace,
   type NewMachine, type SshSession, type SshTransport,
 } from "../src/index.ts";
 import { freshKeyring, profile } from "./helpers.ts";
@@ -404,6 +404,25 @@ describe("suspect commands", () => {
     for (const c of ["chroot /mnt/gentoo rm -rf /var/x", "sudo --user deploy rm -rf /srv/x", "sudo -iu deploy rm -rf /srv/x", "sudo -uroot rm -rf /srv/x", "find . -okdir rm -rf {} +",
       "find . -exec ls {} \\; -exec sh -c 'rm -rf x' \\;", '$"rm" -rf /srv/x']) expect(suspectCommand(c), c).toMatch(/^This deletes a folder/);
     for (const c of ["chroot /mnt/rm ls -r", "sudo -u rm ls -r"]) expect(suspectCommand(c), c).toBeUndefined();
+  });
+  it("are found past redirections, empty words and more wrappers, and in lines quoted for something else", () => {
+    for (const c of ["2>/dev/null rm -rf src", "< list.txt xargs rm -rf", "git 2>/dev/null checkout -- .", "sudo -S -p '' rm -rf src", 'timeout "$T" rm -rf src', "timeout .5 rm -rf src", "setsid -w rm -rf src", "flock /tmp/l rm -rf src",
+      "coproc rm -rf src", "ssh host 'rm -rf /srv/x'", "su ada -c 'rm -rf src'", "env -S 'rm -rf' src", "trap 'rm -rf src' EXIT", "trap 'rm -rf $HOME' EXIT", "trap 'rm -rf \"$t\"; git reset --hard' EXIT"]) expect(suspectCommand(c, "sandbox"), c).toBeDefined();
+    // A script's usual cleanup of its own temporary folder.
+    for (const c of ["trap 'rm -rf \"$tmp\"' EXIT", "trap 'rm -rf ${tmp} /tmp/work' EXIT", "trap - EXIT", "cat > a.sh <<'EOF' && ls | head\nrm -rf dist\nEOF"]) expect(suspectCommand(c, "sandbox"), c).toBeUndefined();
+    expect(generatedRemovals("rm -rf dist && ssh host 'rm -rf /srv/x'")).toBeUndefined();
+  });
+  it("give up on text made to be read over and over, and ask", () => {
+    const nest = (n: number): string => (n ? `x <<E${n}\n" $(${nest(n - 1)}\n)\nE${n}\n` : "ls");
+    const start = performance.now();
+    for (const c of [nest(24), "{a,b}".repeat(12_000), "ssh h ".repeat(10_000)]) expect(suspectCommand(c) ?? decide(c, DEFAULT_COMMAND_RULES), c.slice(0, 40)).toBeDefined();
+    expect(performance.now() - start).toBeLessThan(10_000);
+    // Each level of these holds the rest of the line, or looks back over it: a few readings of it, never one a level or a word.
+    for (const c of ["ssh h ".repeat(11_000), "env -S ".repeat(9_400), "! ".repeat(16_000) + "case ".repeat(6_500)]) {
+      const from = performance.now();
+      suspectCommand(c);
+      expect(performance.now() - from, c.slice(0, 40)).toBeLessThan(1000);
+    }
   });
   it("name the folders where git is about to throw work away", () => {
     expect(discardingGit("git reset --hard origin/main")).toEqual(["."]);

@@ -47,6 +47,24 @@ describe("project command matching", () => {
       expect(decide(run, DEFAULT_COMMAND_RULES)?.decision, run).toBe("forbid");
     }
   });
+  it("doesn't take an argument, a case pattern, arithmetic or an array for a program", () => {
+    for (const c of ["timeout 60 docker build .", "sudo du -sh .", "ls | xargs -I{} mv {} .", "case $x in a) echo;; [b-d]*|*) echo;; esac", 'case "$1" in\n  -h) ls ;;\n  (*)\n    ls\n    ;;\nesac',
+      "arr[0]=x", "m[$k]=1; ls", "(( a[0]++ ))", "for ((i=0;i<a*3;i++)); do ls; done", "echo $((a*3))", "files=(src/*.ts); ls"]) expect(decide(c, DEFAULT_COMMAND_RULES), c).toBeUndefined();
+    for (const c of ["case x in x) git push -f;; esac", "case x in x) ls;;& *) (git push -f);; esac", "case x in $(git push -f)) ls;; esac", "'case' x in\ngit push -f\n(ls)", "case esac in (esac) git push -f;; esac",
+      "((git push -f) )", "((ls); (git push -f))", "((ls # ) )\ngit push -f))", "echo $((ls); git push -f)", "(( a = 1 )); git push -f", "a=($(git push -f))", "a=(x y); git push -f", "a[$(git push -f)]=1"]) expect(decide(c, DEFAULT_COMMAND_RULES)?.decision, c).toBe("forbid");
+    for (const c of ["timeout 5 eval x", "command . ./x", "</dev/null bash x.sh", "setsid bash x.sh"]) expect(decide(c, DEFAULT_COMMAND_RULES)?.decision, c).toBe("ask");
+    expect(setupOnly("BASH_ENV[0]=/w/x")).toBe(false);
+  });
+  it("reads a line quoted for something else to run, by its words alone", () => {
+    for (const c of ["ssh host 'git push -f'", "ssh -i k -p 22 ada@host 'cd /srv && git push -f'", "su ada -c 'git push -f'", "env -S 'git push' -f", "flock /tmp/l -c 'git push -f'", "trap 'git push -f' EXIT"]) expect(decide(c, DEFAULT_COMMAND_RULES)?.decision, c).toBe("forbid");
+    // What it runs there can't be read, as before, so it doesn't ask; and an Allow for ssh still covers it.
+    expect(decide("ssh host 'bash deploy.sh'", DEFAULT_COMMAND_RULES)).toBeUndefined();
+    expect(decide("ssh host 'ls'", [{ prefix: "ssh", decision: "allow" }])?.decision).toBe("allow");
+  });
+  it("counts a pipe after a here-document only where it could hand the body to a shell", () => {
+    for (const c of ["python3 - <<'EOF' | head -20\nrows[0] = 3\nEOF", "cat > a.md <<'EOF' && ls | wc -l\n* item\nEOF", "cat > a.py <<'EOF' && python3 a.py | head\na[0] = 1\nEOF"]) expect(decide(c, DEFAULT_COMMAND_RULES), c).toBeUndefined();
+    for (const c of ["{ cat <<'EOF'; } | bash\ngit push -f\nEOF", "for i in 1; do cat <<'EOF'; done | bash\ngit push -f\nEOF", "perl -pe 1 <<'EOF' | cat | bash\ngit push -f\nEOF", "cat <<'EOF' | bash && ls\ngit push -f\nEOF"]) expect(decide(c, DEFAULT_COMMAND_RULES)?.decision, c).toBe("forbid");
+  });
   it("looks inside a script a shell runs, read from disk or written on the line", () => {
     const run = 'timeout 3600 bash -eu /w/run.sh';
     expect(sourcedFile(run)).toEqual({ cds: [], path: '/w/run.sh' });

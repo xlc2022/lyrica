@@ -1,5 +1,5 @@
 import { posix } from "node:path";
-import { LOADER, SHELLS, shellLines, simpleCommands, UNREAD, unwrapped } from "./machines.ts";
+import { assignedName, LOADER, quotedCommands, redirection, SHELLS, shellLines, simpleCommands, UNREAD, unwrapped } from "./machines.ts";
 import type { CommandRule } from "../types/index.ts";
 export type { CommandRule } from "../types/index.ts";
 
@@ -16,12 +16,14 @@ export const DEFAULT_COMMAND_RULES: readonly CommandRule[] = [
   { prefix: "rm -fr /", decision: "forbid" },
 ];
 const SHELL = { test: (w: string) => SHELLS.has(w) };
-const WRAPPER_NAMES = ["sudo", "doas", "env", "nohup", "exec", "command", "time", "nice", "ionice", "builtin", "timeout", "xargs", "stdbuf", "chroot"];
+const WRAPPER_NAMES = ["sudo", "doas", "env", "nohup", "exec", "command", "time", "nice", "ionice", "builtin", "timeout", "xargs", "stdbuf", "chroot", "setsid", "flock", "coproc"];
 const WRAPPERS = new RegExp(`^(?:${WRAPPER_NAMES.join("|")})$`);
 const WRAPPER = { test: (w: string) => WRAPPERS.test(w) || LOADER.test(w) };
-const assignment = (w: string) => /^[A-Za-z_][A-Za-z0-9_]*=/.test(w);
+const assignment = (w: string) => assignedName(w) !== undefined;
 const plain = (w: string | undefined) => !!w && /^[a-z][a-z0-9:_-]*$/.test(w);
 const programs = (words: string[]) => words.filter(w => !assignment(w));
+/** A command's words from its program (or wrapper) on, past the redirections and assignments before it. */
+const fromProgram = (words: string[]) => { let i = 0; for (let n; i < words.length && (n = redirection(words[i]!) || (assignment(words[i]!) ? 1 : 0)); i += n); return programs(words.slice(i)); };
 // What a glob in the program's name must not be able to name: a shell, wrapper or eval hides what runs.
 // Built on use: machines.ts imports this module back, so SHELLS isn't defined yet while this one loads.
 const hiding = () => [...SHELLS, ...WRAPPER_NAMES, "eval", "source", "."];
@@ -51,8 +53,11 @@ const opaque = (words: string[], names?: readonly string[], expansions = true) =
   const flag = (w: string | undefined) => !!w && w.startsWith("-") && !w.includes("=");
   while (wrapped && flag(words[at - 1]) && at + 1 < words.length) { at++; while (flag(words[at]) && at + 1 < words.length) at++; }
   const named = words.slice(0, at + 1);
+  // A wrapper runs a program, and `command`, `builtin` and `time` the shell's own: an `eval`, `source` or `.` hides what
+  // runs where the program stands, and is a plain argument after it (`timeout 60 docker build .`).
+  if (named.some(w => /^(?:eval|source|\.)$/.test(w))) return true;
   // `[` globs only with a `]` after it: a lone `[` is the test command (`[ "$n" = 1 ]`).
-  return named.some((w, i) => /[*?]|\[.*\]/.test(w) && !(names && i === at && harmlessGlob(w, names))) || candidates.some((w, i) => (expansions ? /[$`]/.test(w) : /^\$(?:substitution|braces|unread|[@*])|`/.test(w)) || /^(?:eval|source|\.)$/.test(w)
+  return named.some((w, i) => (/[*?]/.test(w) || (w.includes("[") && w.indexOf("]", w.indexOf("[")) > 0)) && !(names && i === at && harmlessGlob(w, names))) || candidates.some((w, i) => (expansions ? /[$`]/.test(w) : /^\$(?:substitution|braces|unread|[@*])|`/.test(w)) 
     // A shell handed an expansion (`bash -c "$cmd"`) runs a whole line nobody wrote out, not a program.
     || (SHELL.test(posix.basename(w)) && (!shellLines(words.slice(i)).sure || (!expansions && words.slice(i + 1).some(a => a.startsWith("$"))))))
     // A variable may name a wrapper (`env`, a loader), so a shell or eval among its words still hides what runs.
@@ -101,7 +106,7 @@ export function setupOnly(script: string): boolean {
     if (run.length && !SETUP.has(run[0]!)) return false;
     // A nameref (`declare -n r=BASH_ENV`) would set one of bash's own variables under another name.
     if (/^(?:declare|typeset|local)$/.test(run[0] ?? "") && run.some(w => /^-\w*n/.test(w))) return false;
-    return words.every(w => !assignment(w) || !SHELL_READS.test(w.slice(0, w.indexOf("="))));
+    return words.every(w => !assignment(w) || !SHELL_READS.test(assignedName(w)!));
   });
 }
 
@@ -272,7 +277,7 @@ export function decide(command: string, rules: readonly CommandRule[], sourced?:
   const known = written && sourcedFile(command)?.text;
   if (written && known !== undefined) return worst([decide(written.head, rules), decide(written.rest, rules, known)]);
   const raw = simpleCommands(command);
-  const parts = raw.map(programs);
+  const parts = raw.map(fromProgram);
   const rank = { allow: 0, ask: 1, forbid: 2 };
   const texts = sourced === undefined ? [] : Array.isArray(sourced) ? sourced as readonly (ScriptText | undefined)[] : [sourced as ScriptText];
   const runs = texts.length ? sourcing(raw, BACKGROUND.test(command)) : [];
@@ -297,25 +302,28 @@ export function decide(command: string, rules: readonly CommandRule[], sourced?:
     const rewritten = runs.slice(0, n).some((_, e) => { const t = texts[e]; return t === undefined || !inertScript(textOf(t), names); });
     if (verdict?.decision === "forbid" || (!rewritten && (run.shell ? !definesAlias(text) : setupOnly(text)))) seen.add(run.at);
   }
+  /** The rules a command's words meet, the one that decides first. */
+  const met = (words: string[]) => rules.filter(rule => {
+    const prefix = ruleWords(rule);
+    if (rule.decision === "allow") return !opaque(words) && prefix.every((w, i) => w === words[i]);
+    return words.some((w, i) => {
+      if (posix.basename(w) !== prefix[0]) return false;
+      let at = i + 1;
+      return prefix.slice(1).every(p => { while (at < words.length && words[at] !== p) at++; return at++ < words.length; });
+    });
+  }).sort((a, b) => b.prefix.split(" ").length - a.prefix.split(" ").length || rank[b.decision] - rank[a.decision]);
   const results = parts.map((words, at): Verdict | undefined => {
     // A script seen through counts as its own commands: a rule it breaks is broken here, and otherwise it hides nothing.
     const own = inside.get(at);
     if (seen.has(at) && own && own.decision !== "allow") return own;
-    const matches = rules.filter(rule => {
-      const prefix = ruleWords(rule);
-      if (rule.decision === "allow") return !opaque(words) && prefix.every((w, i) => w === words[i]);
-      return words.some((w, i) => {
-        if (posix.basename(w) !== prefix[0]) return false;
-        let at = i + 1;
-        return prefix.slice(1).every(p => { while (at < words.length && words[at] !== p) at++; return at++ < words.length; });
-      });
-    }).sort((a, b) => b.prefix.split(" ").length - a.prefix.split(" ").length || rank[b.decision] - rank[a.decision]);
-    const hit = matches[0];
+    const hit = met(words)[0];
     if (hit?.decision === "forbid") return hit;
     if (!seen.has(at) && opaque(words, rules.filter(r => r.decision !== "allow").map(r => ruleWords(r)[0]!), false) && rules.some(r => r.decision === "forbid")) return { prefix: "", decision: "ask", ...(words[0] === UNREAD ? {} : { part: words.join(" ") }) } as Verdict;
     return hit;
   });
-  return worst(results);
+  // What the line hands on quoted for something else to run (`ssh host '…'`, `trap '…' EXIT`) meets Ask and Forbid rules too.
+  const handed = quotedCommands(command).flatMap(({ words }) => met(words).filter(r => r.decision !== "allow").slice(0, 1));
+  return worst([...results, ...handed]);
 }
 
 /**
