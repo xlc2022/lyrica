@@ -52,7 +52,8 @@ export interface Starter {
   variantOf?: string;
   variant?: string;
   template: string;
-  parts: { role: Role; slot?: string; source: string; repo: string; path: string; sha256: string; size?: number }[];
+  /** `token`: the hub gives the file only to a signed-in account (a gated repository, or a Civitai file). */
+  parts: { role: Role; slot?: string; source: string; repo: string; path: string; sha256: string; size?: number; token?: true }[];
   loras: { file: string; strength: number }[];
   defaults: Record<string, string | number>;
   /** Listed only on hosts that make images this way, when the other can't run it. */

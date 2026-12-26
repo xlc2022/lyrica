@@ -15,7 +15,8 @@
       "repo": "2786499",
       "path": "3329215/Realism by Stable Yogi Krea2 V3.0 Extended Civ fp8-scaled C85.safetensors",
       "sha256": "3ec3c673d467e0832ad1324fafa8eed5cde9e9f2e250b399d07245e63c904191",
-      "size": 14128290360
+      "size": 14128290360,
+      "token": true
     },
     {
       "role": "text_encoder",

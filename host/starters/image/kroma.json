@@ -14,7 +14,8 @@
       "repo": "2997793",
       "path": "3400188/kroma-v0.3.1-turbo-opd-W8A8.safetensors",
       "sha256": "96043ecf3e920288fbf6f13ca81ba3629fe02e9f8729ed116382ebe4978e7839",
-      "size": 13494715223
+      "size": 13494715223,
+      "token": true
     },
     {
       "role": "text_encoder",

@@ -554,7 +554,8 @@ export interface HostStarter {
   /** What its template does: create, edit, video, animate, motion, upscale, edit_video. */
   does: string[];
   useFor?: "fast" | "quality";
-  parts: { role: string; slot?: string; source: string; repo: string; path: string; sha256: string; size?: number; present: boolean }[];
+  /** `token`: its hub gives the file only with the user's token. */
+  parts: { role: string; slot?: string; source: string; repo: string; path: string; sha256: string; size?: number; token?: true; present: boolean }[];
   loras: { file: string; strength: number }[];
   defaults: Record<string, string | number>;
   /** The engine it needs that isn't installed on the host, by ID (HostEngine). */

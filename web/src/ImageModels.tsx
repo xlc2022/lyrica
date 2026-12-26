@@ -7,7 +7,7 @@ import { CloudImageControls } from "./CloudImageControls.tsx";
 // …/hosts/:id/images, and every change a RecipeAction (POST …/hosts/:id/recipes/:recipeId), which on a shared host is
 // for administrators. The pure parts are in src/images.ts.
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { get, post, put, u, type DeleteCopy, type HostEngine, type HostStatus, type HostStarter, type HubTokenInfo, type ModelsPage, type ModelUse, type OfferingInfo, type RecipeAction, type RecipeCopyPlan, type ServingSettings } from "./api.ts";
+import { get, post, put, u, type DeleteCopy, type HostEngine, type HostStatus, type HostStarter, type Hub, type HubTokenInfo, type ModelsPage, type ModelUse, type OfferingInfo, type RecipeAction, type RecipeCopyPlan, type ServingSettings } from "./api.ts";
 import { fileChoices, HUB_WORD, size } from "./downloads.ts";
 import { foldersOf, freeFor, totalFree } from "./folders.ts";
 import { FolderField, GatedNote, HostField, LinkFields, pickedFolder, linkName, linkProblem, PickedSize, RepoField, Size, startDownload, starterEngine, startUploads, started, tokenFor, UploadFields, uploadProblem, useDownloadHost, useLookup, useUnfinishedUploads, wayBack } from "./Downloads.tsx";
@@ -1031,7 +1031,7 @@ const doesWords = (s: HostStarter) => [...new Set(s.does.map((d) => doesWord(d a
  * Starter recipes: the host's own, searched, filtered and grouped by family, a model's variants folded into one row
  * with a Variant switch once picked; each with its parts and what is left to download. One is picked.
  */
-function Starters({ list: all, added, picked, setPicked, free, status }: { list: HostStarter[]; added: Set<string>; picked?: string; setPicked: (id: string) => void; free: number; status: HostStatus }) {
+function Starters({ list: all, added, tokens, picked, setPicked, free, status }: { list: HostStarter[]; added: Set<string>; tokens?: HubTokenInfo[]; picked?: string; setPicked: (id: string) => void; free: number; status: HostStatus }) {
   const [q, setQ] = useState("");
   const [kind, setKind] = useState<StarterKind>("all");
   const [show, setShow] = useState<StarterShow>("all");
@@ -1079,7 +1079,7 @@ function Starters({ list: all, added, picked, setPicked, free, status }: { list:
                 <span className="starter-family-name">{family} <span className="cap">{[...new Set(items.flatMap(doesWords))].join(" · ")}</span></span>
                 <span className="cap">{plural(items.length, "starter", "starters")}{nAdded > 0 && <> · <span className="num">{nAdded}</span> added</>}</span>
               </summary>
-              {isOpen && rows.map((r) => <StarterChoice key={r.key} row={r} added={added} picked={picked} setPicked={setPicked} tooBig={tooBig} free={free} status={status} />)}
+              {isOpen && rows.map((r) => <StarterChoice key={r.key} row={r} added={added} tokens={tokens} picked={picked} setPicked={setPicked} tooBig={tooBig} free={free} status={status} />)}
             </details>
           );
         })}
@@ -1089,13 +1089,16 @@ function Starters({ list: all, added, picked, setPicked, free, status }: { list:
 }
 
 /** One row: a starter, or a model's variants; a picked row with variants shows a Variant switch. */
-function StarterChoice({ row, added, picked, setPicked, tooBig, free, status }: { row: StarterRow; added: Set<string>; picked?: string; setPicked: (id: string) => void; tooBig: (s: HostStarter) => boolean; free: number; status: HostStatus }) {
+function StarterChoice({ row, added, tokens, picked, setPicked, tooBig, free, status }: { row: StarterRow; added: Set<string>; tokens?: HubTokenInfo[]; picked?: string; setPicked: (id: string) => void; tooBig: (s: HostStarter) => boolean; free: number; status: HostStatus }) {
   const many = row.items.length > 1;
   const isPicked = row.items.some((s) => s.id === picked);
   const s = row.items.find((x) => x.id === picked) ?? row.items.find((x) => !tooBig(x)) ?? row.items[0]!;
   const big = tooBig(s);
   const needs = starterEngine(status, s.missing);
   const f = toFetch(s);
+  // A part its hub gives only to an account, while no token for that hub is saved.
+  const lockedBy = (x: HostStarter) => tokens && toFetch(x).parts.find((p) => p.token && !tokenFor(tokens, p.source as Hub))?.source as Hub | undefined;
+  const locked = lockedBy(s);
   const fetchOf = row.items.map((x) => toFetch(x).bytes);
   const lo = Math.min(...fetchOf), hi = Math.max(...fetchOf);
   const facts = many && !isPicked
@@ -1104,17 +1107,18 @@ function StarterChoice({ row, added, picked, setPicked, tooBig, free, status }: 
   return (
     <div className="starter">
       <label className="choice">
-        <input type="radio" name="starter" checked={isPicked} disabled={big || !!needs?.why} onChange={() => setPicked(s.id)} />
+        <input type="radio" name="starter" checked={isPicked} disabled={big || !!needs?.why || !!locked} onChange={() => setPicked(s.id)} />
         <span className="choice-file">
           <span className="choice-name">{row.name}{row.items.some((x) => added.has(x.id)) && <span className="pill">added</span>}{big && <span className="pill warn" title={`${size(f.bytes)} to download, ${size(free)} free.`}>not enough space</span>}{!big && needs && <span className={needs.why ? "pill warn" : "pill"}>{needs.word}</span>}</span>
           <span className="cap">{facts}</span>
           {!big && needs?.why && <span className="warn-text">{needs.why}</span>}
+          {!big && locked && <span className="warn-text">Needs a {HUB_WORD[locked]} token. Save one in Downloads → Accounts.</span>}
         </span>
       </label>
       {many && isPicked && (
         <div className="seg starter-variant" role="group" aria-label="Variant">
           {row.items.map((x) => (
-            <button key={x.id} type="button" aria-pressed={x.id === s.id} disabled={tooBig(x)} title={tooBig(x) ? `Not enough space: ${size(toFetch(x).bytes)} to download.` : undefined} onClick={() => setPicked(x.id)}>{x.variant}</button>
+            <button key={x.id} type="button" aria-pressed={x.id === s.id} disabled={tooBig(x) || !!lockedBy(x)} title={tooBig(x) ? `Not enough space: ${size(toFetch(x).bytes)} to download.` : undefined} onClick={() => setPicked(x.id)}>{x.variant}</button>
           ))}
         </div>
       )}
@@ -1260,7 +1264,7 @@ export function DownloadImage({ ctx }: { ctx: MCtx }) {
           </>}
           {source === "starters" && <>
             <ErrorText error={starters.error} />
-            {starters.data && <Starters list={starters.data[0]} added={starters.data[1]} picked={starter} setPicked={(id) => { setStarter(id); setProblem(""); }} free={freeFor(host.status!, folder)} status={host.status!} />}
+            {starters.data && <Starters list={starters.data[0]} added={starters.data[1]} tokens={tokens.data} picked={starter} setPicked={(id) => { setStarter(id); setProblem(""); }} free={freeFor(host.status!, folder)} status={host.status!} />}
           </>}
           {source === "workflow" && <WorkflowImport ctx={ctx} hostId={host.ep.id} onCancel={() => { location.hash = back; }} />}
           {source === "upload" && <UploadFields files={uploads} setFiles={(f) => { setUploads(f); setProblem(""); }} free={freeFor(host.status!, folder)} unfinished={unfinished} />}
