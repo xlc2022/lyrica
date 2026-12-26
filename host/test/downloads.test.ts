@@ -99,7 +99,7 @@ describe("downloads through host-api", () => {
     expect(done).toMatchObject({ state: "done", verified: true, path: "lyrica/huggingface/org/repo/model-Q4_K_M.gguf" });
     expect(done.from).toBeUndefined();
 
-    await s.host.downloads!.refresh();
+    // Listed by the time the download says done: that is when lyricad reads the list.
     const { body } = await s.api("/host/v1/models");
     expect(body.models).toEqual([
       expect.objectContaining({ id: "lyrica/huggingface/org/repo/model-Q4_K_M.gguf", downloaded: true, identity: expect.objectContaining({ basename: "Tiny", card: { baseModel: ["org/base"], baseModelRelation: "quantized" } }) }),

@@ -471,7 +471,10 @@ project page sets once.
   from a cloud model.
 - `vectorCount(model)` gives the progress, and how many items the model
   refused. Administration → Status shows both for each pool on its Memory
-  line ("· 3 refused" in warn colour), so a refusal is not hidden.
+  line ("· 3 refused" in warn colour), so a refusal is not hidden. An item is
+  refused only for its text (`400`, `413` or `422`, or the `invalid` or
+  `too_large` of a host). While the server is away, lacks the model or refuses the
+  key, the items wait and the embedder tries again.
 
 **Embedding calls.**
 

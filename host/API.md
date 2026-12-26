@@ -1129,6 +1129,8 @@ A **download**:
   below), `verifying`, `done`, `failed` or `cancelled`. A download that lost its connection or met a busy server
   stays `downloading` while it waits to try again (host/README.md,
   Downloads); it is `failed` only after five tries in a row get no further.
+  A finished download is `done` once the host lists its model, and
+  `verifying` until then: read `/host/v1/models` when it says `done`.
 - `verified`: `true` (checksum matched), `false` (no checksum was given; the
   file is unverified), or `null` until done.
 - Unfinished downloads resume after a restart. The token isn't kept, so
