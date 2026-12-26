@@ -69,7 +69,7 @@ describe("ShellCheck before the agent's bash calls", () => {
     it("lets the rest go on", async () => {
       for (const command of [
         "rm -rf dist", 'rm -rf "${DIR:?}/build"', "cd build && rm -rf ./*", 'dir=/tmp/x; rm -rf "$dir"', "echo $x", "ls $HOME | wc -l",
-        "cat <<EOF > notes.sh\nrm -rf $dir\nEOF", "# shellcheck disable=SC2086\nrm -rf $DIR/build", "git status", "npm test 2>&1 | tail -n 20",
+        "cat <<EOF > notes.sh\nrm -rf $dir\nEOF", "# shellcheck disable=SC2086\nrm -rf $DIR/build", 'k=name; grep "^$k[[:space:]]*=" settings.ini', "git status", "npm test 2>&1 | tail -n 20",
       ]) expect(await malformedCommand(command), command).toBeUndefined();
     });
     it("answers within its time limit for a long script", async () => {

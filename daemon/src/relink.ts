@@ -10,10 +10,11 @@ export interface Relinked { threadId: string; from: string; to: string }
 
 /**
  * Rewrites the mentions in `t`'s family (the threads sharing its folder or its /shared), or, for a grant's file,
- * in every thread of the pool that names it. `from` and `to` are as `t` sees them.
+ * in every thread of the pool that names it, and moves what `t` published from it to the new path. `from` and `to` are as `t` sees them.
  */
 export function relinkFiles(workspace: Workspace, store: PoolStore, t: WorkspaceThread, from: string, to: string): Relinked[] {
   const settings = workspace.settings(t.userId);
+  store.artifacts.movePath(t.threadId, from, to);
   let candidates: string[];
   const grant = !workspace.originKey(t, from);
   if (!grant) candidates = settings.family(settings.familyRoot(t.threadId));

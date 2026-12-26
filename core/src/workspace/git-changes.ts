@@ -98,6 +98,8 @@ const PRELUDE = [
   // the agent's own git meanwhile.
   `export GIT_OPTIONAL_LOCKS=0`,
   `g() { git -c core.hooksPath=/dev/null -c core.fsmonitor=false -c diff.autoRefreshIndex=false -C "$repo" "$@"; }`,
+  // The last commit, or git's empty tree in a repository that has none yet, so what is staged there still shows.
+  `top() { if g rev-parse --verify --quiet 'HEAD^{commit}' >/dev/null 2>&1; then echo HEAD; else g hash-object -t tree /dev/null; fi; }`,
   `emit() { local name="$1" code="$2" file="$3" size; size=$(wc -c < "$file"); printf '%s\\0%s\\0%s\\0' "$name" "$code" "$size"; cat -- "$file"; }`,
   `emitstr() { local name="$1" code="$2" text="$3" t; t=$(mktemp); printf '%s' "$text" > "$t"; emit "$name" "$code" "$t"; rm -f -- "$t"; }`,
   `runf() { local name="$1"; shift; local t c; t=$(mktemp); g "$@" > "$t" 2>/dev/null; c=$?; emit "$name" "$c" "$t"; rm -f -- "$t"; }`,
@@ -146,7 +148,7 @@ interface Resolved { branch: string; branchCode: number; named?: { name: string;
  * Resolves in one sandboxed run which ref to read and where its changes start, exactly like `headBranchOf`, `baseOf` and
  * `fromOf`. `head` reads the pull request's head in place of the checkout when the checkout isn't on its branch: the
  * local branch, else origin's copy of it, else the head commit, whichever is there first. `base` is origin's default
- * branch (or the first usual name that exists). Once the pull request's head is merged into the base, the merge base with
+ * branch (or the first usual name that exists, also when that branch was renamed on origin and is gone here). Once the pull request's head is merged into the base, the merge base with
  * the pull request's own base commit is used instead, so it still reads as its changes.
  */
 async function resolve(target: ExecutionTarget, repo: string, head: PullHead | undefined, useBase: boolean, useNamed: boolean): Promise<Resolved> {
@@ -170,20 +172,20 @@ async function resolve(target: ExecutionTarget, repo: string, head: PullHead | u
     `  if [ -z "$ref" ] && [ -n "$hs" ] && g rev-parse --verify --quiet "\${hs}^{commit}" >/dev/null 2>&1; then ref="$hs"; fi`,
     `  if [ -n "$ref" ]; then name="$hb"; fi`,
     `fi`,
-    `base=""`,
+    `base=""; mb=""`,
     `if [ "$usebase" = 1 ]; then`,
     `  sym=$(g symbolic-ref --short refs/remotes/origin/HEAD 2>/dev/null); sc=$?`,
-    `  if [ "$sc" -eq 0 ] && [ -n "$sym" ]; then base="$sym"; else`,
+    `  if [ "$sc" -eq 0 ] && [ -n "$sym" ] && g rev-parse --verify --quiet "\${sym}^{commit}" >/dev/null 2>&1; then base="$sym"; else`,
     `    for n in origin/main origin/master main master; do`,
     `      if [ -z "$base" ] && g rev-parse --verify --quiet "\${n}^{commit}" >/dev/null 2>&1; then base="$n"; fi`,
     `    done`,
     `  fi`,
     `fi`,
     `read="\${ref:-HEAD}"`,
-    `from="HEAD"`,
+    `from=$(top)`,
     `if [ "$usebase" = 1 ]; then`,
     `  if [ -n "$base" ]; then mb=$(g merge-base "$base" "$read" 2>/dev/null); mc=$?; if [ "$mc" -eq 0 ] && [ -n "$mb" ]; then from="$mb"; fi; fi`,
-    `  if [ "$from" != "HEAD" ] && [ -n "$pbase" ] && { [ -n "$ref" ] || { [ -n "$hb" ] && [ "$on" = "$hb" ]; }; }; then`,
+    `  if [ -n "$mb" ] && [ -n "$pbase" ] && { [ -n "$ref" ] || { [ -n "$hb" ] && [ "$on" = "$hb" ]; }; }; then`,
     `    tip=$(g rev-parse --verify --quiet "\${read}^{commit}" 2>/dev/null); tc=$?`,
     `    if [ "$tc" -eq 0 ] && [ "$tip" = "$from" ]; then`,
     `      opened=$(g merge-base "$pbase" "$read" 2>/dev/null); oc=$?`,
@@ -254,7 +256,7 @@ export async function repositoryChanges(target: ExecutionTarget, repo: { name: s
   const frames = await section(target, repo.path, [
     `from="$1"; read="$2"; named="$3"`,
     `logt=$(mktemp)`,
-    `if [ "$from" = "$read" ]; then : > "$logt"; lc=0; else g log "-${COMMITS}" "${LOG_FORMAT}" "$from..$read" -- > "$logt" 2>/dev/null; lc=$?; fi`,
+    `if [ "$from" = "$read" ] || ! g rev-parse --verify --quiet "\${read}^{commit}" >/dev/null 2>&1; then : > "$logt"; lc=0; else g log "-${COMMITS}" "${LOG_FORMAT}" "$from..$read" -- > "$logt" 2>/dev/null; lc=$?; fi`,
     `emit log "$lc" "$logt"; rm -f -- "$logt"`,
     `statt=$(mktemp)`,
     `if [ "$named" = 1 ]; then : > "$statt"; sc=0; else g status --porcelain -z --untracked-files=normal > "$statt" 2>/dev/null; sc=$?; fi`,
@@ -289,9 +291,10 @@ export const WORKING = "working";
 export async function commitFiles(target: ExecutionTarget, repo: string, hash: string): Promise<ChangedFile[]> {
   if (hash === WORKING) {
     const frames = await section(target, repo, [
-      `runf numstat diff --numstat -M -z HEAD --`,
-      `runf deleted diff --name-only --diff-filter=D -z HEAD --`,
-      `runf ls-tree ls-tree -r -z --name-only HEAD --`,
+      `top=$(top)`,
+      `runf numstat diff --numstat -M -z "$top" --`,
+      `runf deleted diff --name-only --diff-filter=D -z "$top" --`,
+      `runf ls-tree ls-tree -r -z --name-only "$top" --`,
       ...UNTRACKED_SHELL.split("\n"),
     ].join("\n"), []);
     const numstat = frames.get("numstat"), deleted = frames.get("deleted"), tree = frames.get("ls-tree");

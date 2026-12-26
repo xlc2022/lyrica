@@ -5,6 +5,7 @@ import {
 import { isUtf8 } from "node:buffer";
 import { readFileSync } from "node:fs";
 import { posix } from "node:path";
+import { fileURLToPath } from "node:url";
 import {
   BROWSE_READS, ROOT_TOOL, SECRET_TOOL, OUTSIDE_GUIDELINE, browseFormText, foldOutput, browseFormWarning, type Browser, type BrowseCall, alwaysAllowOffer, decideAll, sourcedFiles, SCRIPT_LIMIT, SCRIPTS_READ, type CommandRule, type ScriptText, type Verdict, withoutNoMachine, holdsSecret, librariesLine, JOB_LIMITS, jobLine, OUTPUT_LIMITS, outputPage, sleepWait, cutOutput, type JobInfo, malformedCommand, mcpNamespace, onFloor, sandboxNix, sandboxTools, PROXMOX_READS, PROXMOX_SUSPECT, SANDBOX_ALLOW, MACHINE_USE, stricterMode, suspectCommand, suspectKey, discardingGit, discardsKnown, generatedRemovals, removedFolders, SHARED, FAMILY_ROOT, WORKDIR, writtenFiles, type ExecutionTarget, type ProxmoxAction, type Network, type NewChange, type PermissionMode, type ThreadGitRepository, type ThreadMachine, type ThreadRepository, type ThreadWorkspace, type ToolOps,
   GO_AHEAD, type GoAhead,
@@ -692,10 +693,15 @@ export function createWorkspaceExtension(tools: ThreadTools): ExtensionFactory {
       // copy reads on its machine and writes in the sandbox: it is the machine's call, asked as a write.
       const copy = event.toolName === "copy";
       const place = event.toolName in TOOLS ? (input.machine as string | undefined) || "sandbox" : pve || copy ? String(input.machine) : page ? "sandbox" : undefined;
-      // `~` is the home of where the call runs. Settled here, so every check, card and record below sees the path the call uses.
+      // `~` is the home of where the call runs, and a file:// URL the path in it, as Pi reads both. Settled here, so every check, card and record below sees the path the call uses.
       if (place && !pve && event.toolName !== "bash" && (place === "sandbox" || tools.machines?.().some((m) => m.name === place && m.kind !== "proxmox"))) {
         for (const key of ["path", "out"]) {
           const path = input[key];
+          if (typeof path === "string" && path.startsWith("file://")) {
+            // One that names no path here is left for the tool, which says so.
+            try { input[key] = fileURLToPath(path); } catch { /* the tool's own error */ }
+            continue;
+          }
           if (typeof path !== "string" || !/^~(?:\/|$)/.test(path)) continue;
           try { input[key] = posix.join(await tools.target(place === "sandbox" ? undefined : place).home(), path.slice(1)); }
           catch (err) { return { block: true, reason: (err as Error).message }; }

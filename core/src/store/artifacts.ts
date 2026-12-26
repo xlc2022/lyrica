@@ -138,6 +138,21 @@ export class ArtifactLibrary {
     return row && this.toArtifact(row);
   }
 
+  /** A file or folder of the thread's was renamed: what was published from it, or in it, is published from the new path next. */
+  movePath(thread: string, from: string, to: string): void {
+    const inside = `${from}/`;
+    this.db.transaction(() => {
+      const moved = (this.db.prepare("SELECT id, path FROM artifacts WHERE thread = ? AND path IS NOT NULL").all(thread) as { id: string; path: string }[])
+        .filter((a) => a.path === from || a.path.startsWith(inside));
+      for (const a of moved) {
+        const path = to + a.path.slice(from.length);
+        // An older file published from there is gone, or the rename would have been refused.
+        this.db.prepare("UPDATE artifacts SET path = NULL WHERE thread = ? AND path = ?").run(thread, path);
+        this.db.prepare("UPDATE artifacts SET path = ? WHERE id = ?").run(path, a.id);
+      }
+    })();
+  }
+
   /** Its versions, newest first, without their bytes. */
   versions(id: string): ArtifactVersion[] {
     return (this.db.prepare("SELECT n, author, length(bytes) AS size, created_at FROM artifact_versions WHERE artifact = ? ORDER BY n DESC").all(id) as
