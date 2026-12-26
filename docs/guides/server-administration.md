@@ -208,6 +208,12 @@ use the server's time zone.
 
 ### Updates
 
+**Installs from before 2026-12-26.** The current release does not read
+memory databases made before 2026-12-26. `lyricad` then refuses to start
+with "this pool database has schema 26; this release needs 27 or later".
+Such an install cannot update by any procedure on this page.
+Install again with empty databases.
+
 **Upgrading from Chromium-only browsing.** On Debian and Ubuntu, use
 [Upgrading from a checkout](#upgrading-from-a-checkout) for the first
 release with Camoucat. On NixOS, [rebuild the system](install-nixos.md#updates-and-rollback).
@@ -314,9 +320,6 @@ daemon/deploy/install.sh
   all users.
 - It builds Caddy again only if a pin changed.
 - It installs the packages, units and tools that the install does not have.
-- An install older than 2026-12-26 (#1707) cannot update to this release.
-  The databases of this release do not migrate from an older schema.
-  Install again with empty databases.
 
 Also update the model hosts of Lyrica. Then their recipes agree with the
 release of the daemon
