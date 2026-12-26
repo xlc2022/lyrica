@@ -664,24 +664,27 @@ describe("projects", () => {
     // Nobody else can write the mark.
     expect((await ada.post(`${path}/messages`, { text: "[Watching threads]\n\nhi" })).status).toBe(400);
 
-    // The next look sees what the last ones told; an answer that isn't the JSON asked for does nothing.
+    // The next look sees what the last ones told; an answer that isn't the JSON asked for is asked for once more, then dropped and said in the project's settings.
     script("dns").push({ text: "Sure." });
-    script("watching").push({ text: "Nothing needs doing, I think." });
+    script("watching").push({ text: "Nothing needs doing, I think." }, { text: "Still nothing." });
     await ada.post(`${threadPath(dns!)}/messages`, { text: "and the NTP server too" });
-    await until(async () => asked().length, (n) => n === 2);
+    await until(async () => asked().length, (n) => n === 3);
     expect(JSON.stringify(asked()[1]!.messages)).toContain("What the last looks told threads");
     await new Promise((r) => setTimeout(r, 400));
     expect(await looks()).toHaveLength(1);
     expect(chatTurns()).toBe(turnsBefore);
+    const failed = async () => (await ada.get<ThreadSummary>(path)).body.projectSettings!.watchFailed;
+    expect(await failed()).toEqual({ at: expect.any(String), reason: "The model's answer couldn't be read." });
 
     // A line for the thread the look was about isn't sent: it knows, and it asked nothing.
     script("dns").push({ text: "Will do." });
     script("watching").push({ text: JSON.stringify({ tell: [{ thread: dns, text: "back to you, DNS" }] }) });
     await ada.post(`${threadPath(dns!)}/messages`, { text: "and the DHCP range" });
     // That look told no thread and raised nothing, so it isn't kept: the chat shows only looks that did something.
-    await until(async () => asked().length, (n) => n === 3);
+    await until(async () => asked().length, (n) => n === 4);
     await new Promise((r) => setTimeout(r, 400));
     expect(await looks()).toHaveLength(1);
+    expect(await failed()).toBeUndefined();
     expect(JSON.stringify(await messages(threadPath(dns!)))).not.toContain("back to you, DNS");
 
     // A local-only thread's words never reach a project chat that may use a cloud model: a project's thread follows its chat's switch.
@@ -691,14 +694,14 @@ describe("projects", () => {
     script("dns").push({ text: "Noted." });
     await ada.post(`${threadPath(dns!)}/messages`, { text: "ok" });
     await new Promise((r) => setTimeout(r, 600));
-    expect(asked()).toHaveLength(3);
+    expect(asked()).toHaveLength(4);
     // Switched off: no look.
     await ada.patch(path, { checkInOnThreads: true });
     expect((await ada.patch(path, { watchThreads: false })).body).toMatchObject({ projectSettings: { watchThreads: false } });
     script("dns").push({ text: "Done." });
     await ada.post(`${threadPath(dns!)}/messages`, { text: "thanks" });
     await new Promise((r) => setTimeout(r, 600));
-    expect(asked()).toHaveLength(3);
+    expect(asked()).toHaveLength(4);
   });
 
   it("make no look for a wake-up's turn in a project's thread: the person didn't write", async () => {
@@ -863,6 +866,7 @@ describe("projects", () => {
     const { ada, u, script, requests } = await setup({ threads: { concurrency: 5 }, watchMs: 100 });
     // Watching on a cloud model in the General column, which general projects use.
     const cloud = await fakeOpenAI({ label: "cloud", models: [{ id: "deepseek" }] });
+    cloud.respond(async () => ({ text: '{"tell":[]}' }));
     const deepseek = { offeringId: (await ada.post<EndpointInfo>(`${u}/endpoints`, { name: "openrouter", kind: "cloud", baseUrl: cloud.baseUrl })).body.models[0]!.id };
     expect((await ada.put(`${u}/columns/general/watching`, { model: deepseek })).status).toBe(200);
     const asked = () => requests.filter((c) => who(c) === "watching");
