@@ -75,6 +75,9 @@ dashboard shows (host/PAIRING.md), then **Models** picks a model per task.
   added, never replacing the file there; a new name is picked and taken
   in one step, so two jobs that end together never share one. What a
   crash or a power cut left half written is removed at the next unlock.
+  A change to the files that can't be saved (a full disk) leaves them as
+  they were. Delete is the exception: it removes the data first if the
+  file list has no room, then saves the list in the space this frees.
   Import, Export and drops
   run off the window's thread, one at a time, with a row at the foot
   of the sidebar that names the work and its item count; each file is

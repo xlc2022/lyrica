@@ -693,8 +693,14 @@ export class Runtime {
     const started = Date.now();
     const sniffer = new UsageSniffer(streaming);
     // Embeddings are never cached; a chat or a completion may be.
-    if (client && path !== "/v1/embeddings") this.leftBy(client).models.add(model.id);
-    await this.pass(req, res, model, path, send, "application/json", (chunk) => sniffer.feed(chunk));
+    const note = () => { if (client && path !== "/v1/embeddings") this.leftBy(client).models.add(model.id); };
+    note();
+    try {
+      await this.pass(req, res, model, path, send, "application/json", (chunk) => sniffer.feed(chunk));
+    } finally {
+      // Again: a forget while it waited for its model found nothing to erase yet.
+      note();
+    }
     sniffer.done();
     this.count(model.id, {
       requests: 1,
