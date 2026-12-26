@@ -633,6 +633,7 @@ export class Lyricad implements Drainable {
       },
       // A run's relay opened a pull request: the CI-watch poller records it (DESIGN.md, "CI wakes").
       onPullCreate: (t, pr) => forge.record(t.userId, t.pool, t.threadId, pr.repo, pr.number),
+      onGitRename: (userId, from, to) => forge.renamed(userId, from, to),
       // Command output (docs/workspace.md, "Command output"): kept in the thread's pool, and streamed to its open views as it comes.
       outputs: (t, fn) => { const v = memory.openThreadView(t.userId, t.pool); try { return fn(v.own.outputs); } finally { v.close(); } },
       onOutput: (t, e) => host.peek(t.userId, t.pool, t.threadId)?.output(e),

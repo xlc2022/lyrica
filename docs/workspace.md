@@ -1046,13 +1046,15 @@ fixed actions, the token never shown to the agent.
   a plain thread keeps the base and works in place; children the user asks
   for get their own worktrees and branches. The plain thread merges
   those branches itself, starting a merge thread only if the user asks.
-  Resolving a part removes its worktree and keeps its branch; uncommitted
-  work is kept and the parent gets its path. A part that resolves itself
+  Resolving a part removes its worktree and keeps the branch it ended on;
+  a worktree with uncommitted work, commits on no branch, or that git won't
+  remove (one with submodules) is kept, and the parent gets its path and the
+  reason. The part's `/tmp` is emptied after that, since git runs with it. A part that resolves itself
   mid-turn keeps its worktree until the turn ends. Deleting a thread removes
   its worktrees even with uncommitted work, keeping the branches. Writing in
   a resolved base thread while another holds the base is refused before
   anything is sent. Reopening
-  restores a removed checkout on its saved branch before tools run, creating
+  restores a removed checkout on that branch before tools run, creating
   that branch from current HEAD if the merge thread already deleted it.
 - **Two threads on one file.** Before a sandbox `write` or `edit`, the
   daemon's `SameFile` checks who last wrote that file (`Workspace.fileKey`:
@@ -2402,7 +2404,9 @@ come from the user's Git accounts (DESIGN.md, "Updates and self-editing").
 - **Saved before discarding.** When a sandbox `bash` call is about to run
   git that throws away uncommitted or untracked work (the suspect rules
   for `reset --hard`, `checkout -- .`, `restore`, `switch -f` and `clean`,
-  after any `cd` or `-C` on the line), and it is allowed or approved,
+  after any `cd` or `-C` on the line), or `git checkout` with a plain word,
+  which may be a file as well as a branch (saved, but never a card of its
+  own), and it is allowed or approved,
   `lyricad` first saves each such repository's changes, untracked files
   included and ignored ones not, as a commit under
   `refs/lyrica/saved/<time>-<sha>`, using a copy of the index so neither
@@ -2412,20 +2416,26 @@ come from the user's Git accounts (DESIGN.md, "Updates and self-editing").
   command on the line is `cd` or `pushd` to a written folder, plain git
   with at most `-C` to a written folder, or a reading tool such as `ls`,
   `cat`, `head`, `grep`, with no wrapper or assignment in front, no
-  `GIT_DIR` or `GIT_WORK_TREE`, and once it moves, no subshell, group,
-  background job, here document or `cd` in a pipeline),
+  `GIT_DIR` or `GIT_WORK_TREE`, no `git stash pop` or `git stash branch`
+  before the discard, whose work the save would miss, and once it moves,
+  no subshell, group, background job, here document or `cd` in a pipeline),
   the save runs before anyone is asked, and the suspect card shows only
   if it failed (`failed` in its `SavedWork`; a folder that isn't there
-  counts as failed). Before an `rm -r` (`removedFolders`, after any
-  `cd`), each git checkout in a deleted folder, or up to two levels down,
+  counts as failed, but the result doesn't mention it, as nothing was lost).
+  Before an `rm -r` (`removedFolders`, after any
+  `cd`; globs and `~` are expanded in the sandbox, and after a subshell or
+  `popd` each folder the line may be in is tried), each git checkout in a deleted folder, or up to two levels down,
   with uncommitted work or commits on no remote goes to a bundle in
   `/workspace/.lyrica-saved/<name>-<time>-<checksum of its path>.bundle`, outside it: the saved
-  work and the local branches, less what a remote has (`saveBeforeRemove`).
+  work, the local branches, a detached `HEAD`, every stash and earlier
+  saves, less what a remote has (`saveBeforeRemove`). The last three are
+  refs under `refs/lyrica/saved` too (`head-<sha>`, `stash-<sha>`).
   Deleting the folder that holds `.lyrica-saved` itself (`rm -r
   /workspace`) saves nothing, since the bundles would go too. The
   command's result ends with a note naming each ref or bundle and how to
   bring it back. A folder with nothing to save is left alone, and a
-  failed save never stops the command; the note says it couldn't be saved. A push never sends these refs.
+  failed save never stops the command; the note says it couldn't be saved,
+  or that a deleted folder couldn't be told (`rm -r $DIR`). A push never sends these refs.
 
 ## MCP servers
 
@@ -2642,7 +2652,10 @@ the GitHub account is general.
   Gitea account whose host resolves into the deployment's network also gets a
   signed tailnet webhook (Settings → Git accounts, **Webhook**) that nudges
   a poll at once, with polling as the fallback. A merged or closed pull
-  request ends the watch with one note saying so, unless the deployment's account merged it. A re-run that finishes on the
+  request ends the watch with one note saying so, unless the deployment's account merged it.
+  Taking the repository from the thread, removing its Git account or moving
+  the account to the other pool ends the watch too, with no note; a renamed
+  account keeps it. A re-run that finishes on the
   same head wakes the thread again (a
   commit status only when its result changes), and a pull request a subagent opens wakes the thread that
   delegated to it. `threads watch` with `pr` (`owner/repo#number`)

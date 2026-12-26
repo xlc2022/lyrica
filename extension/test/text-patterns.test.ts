@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { sameText } from "../src/memory.ts";
 import { hasTextCall } from "../src/turn-tools.ts";
-import { bundleLines, commits } from "../src/workspace.ts";
+import { removalLines, commits } from "../src/workspace.ts";
 
 // Model replies and command output reach these on lyricad's thread; each
 // crafted 64 KB input here took a second or more before it was made linear.
@@ -29,8 +29,8 @@ describe("text patterns over crafted input", () => {
   });
 
   it("reads saved bundles quickly, split at the last colon-slash", () => {
-    quick(() => bundleLines("BUNDLE:" + fill(":/", ":")));
-    expect(bundleLines("x\nBUNDLE:/w/a:/b:/s/a-1.bundle\r\nBUNDLE:/w:/.bundle\nBUNDLE::/x.bundle\nBUNDLE:/w:x.bundle")).toEqual([
+    quick(() => removalLines("BUNDLE:" + fill(":/", ":")));
+    expect(removalLines("x\nBUNDLE:/w/a:/b:/s/a-1.bundle\r\nBUNDLE:/w:/.bundle\nBUNDLE::/x.bundle\nBUNDLE:/w:x.bundle")).toEqual([
       { dir: "/w/a:/b", bundle: "/s/a-1.bundle" }, { dir: "/w", bundle: "/.bundle" }, { dir: "", bundle: "/x.bundle" },
     ]);
   });

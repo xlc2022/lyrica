@@ -884,7 +884,7 @@ export class Delegation {
 
   private async single(run: Run, step: Step, narrowing: Narrowing, worktrees: Worktree[] = []): Promise<string> {
     // Its worktrees go once it's done; its commits stay on its branches.
-    const tidy = async () => (worktrees.length ? `\n\n${await removeWorktrees(this.target(run), worktrees)}` : "");
+    const tidy = async () => (worktrees.length ? `\n\n${(await removeWorktrees(this.target(run), worktrees)).note}` : "");
     let reply: string;
     try {
       const sub = await this.spawn(run, step, narrowing, worktrees);

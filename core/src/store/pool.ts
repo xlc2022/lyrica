@@ -1867,6 +1867,11 @@ export class PoolStore extends PoolReader {
     this.db.prepare("UPDATE watches SET webhook_at = ? WHERE id = ?").run(at, id);
   }
 
+  /** A Git account's new name follows into the watches that poll through it. */
+  renameWatchAccount(from: string, to: string): void {
+    this.db.prepare("UPDATE watches SET account = ? WHERE account = ?").run(to, from);
+  }
+
   removeWatch(id: number): boolean {
     return this.db.prepare("DELETE FROM watches WHERE id = ?").run(id).changes > 0;
   }

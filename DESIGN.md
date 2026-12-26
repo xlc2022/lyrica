@@ -2835,6 +2835,8 @@ person opened, or one whose watch ended (2026-10-24).
 
 - Watches are stored in the pool of the thread, as wake-ups are, with a
   maximum of 10 for each thread.
+- A watch ends when its thread loses the repository, or the Git account goes
+  or changes pool.
 - They share the limit of concurrent threads and the paused projects with
   wake-ups.
 - They have their own cap of 48 wakes in a day for each thread. Thus a busy

@@ -1102,8 +1102,10 @@ export class ChildThreads implements ThreadsHost {
     // A removal that fails is said in the log; the nightly sweep tries again.
     const packages = this.o.workspace.removePackages({ userId, pool, threadId: thread })
       .then(() => undefined, (err: Error) => this.o.log?.(`removing a resolved thread's packages failed: ${err.message}`));
-    const tmp = this.o.workspace.emptyTmp({ userId, pool, threadId: thread })
-      .then(() => undefined, (err: Error) => this.o.log?.(`emptying a resolved thread's /tmp failed: ${err.message}`));
+    // Git's sandbox needs the thread's /tmp, so that goes last, unless the thread was reopened meanwhile.
+    const tmp = worktrees.then(async () => {
+      if (this.row(userId, pool, thread)?.resolved_at && this.o.host().status(userId, pool, thread) === "idle") await this.o.workspace.emptyTmp({ userId, pool, threadId: thread });
+    }).then(() => undefined, (err: Error) => this.o.log?.(`emptying a resolved thread's /tmp failed: ${err.message}`));
     return Promise.all([worktrees, packages, tmp]).then(() => undefined);
   }
 
@@ -1369,7 +1371,8 @@ export class ChildThreads implements ThreadsHost {
       try {
         const note = await this.o.workspace.removeThreadWorktrees({ userId, pool, threadId: thread }, forget);
         if (row) this.deliver(userId, pool, row.parent, `Worktrees for [t:${thread}]:\n${note}`, thread);
-      } catch {
+      } catch (err) {
+        this.o.log?.(`removing a thread's worktrees failed: ${(err as Error).message}`);
         if (row) this.deliver(userId, pool, row.parent, `Worktrees for [t:${thread}] were kept: cleanup could not run.\n${work.worktrees.map((w) => w.path).join("\n")}`, thread);
       }
     })().finally(() => this.cleaning.delete(key));

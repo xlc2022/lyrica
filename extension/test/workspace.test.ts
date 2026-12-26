@@ -1312,7 +1312,7 @@ describe("suspect commands in the sandbox", () => {
     expect(declined.commands).toEqual([]);
     expect(saveRuns).toEqual([]);
     const removed = await run("auto", [fauxToolCall("bash", { command: "rm -rf repo" })], { approve: yes });
-    expect(saveRuns[0]).toMatch(/find '\/workspace\/repo' -maxdepth 3 -name \.git/);
+    expect(saveRuns[0]).toContain("for n in '/workspace/repo';");
     expect(removed.commands).toEqual(["rm -rf repo"]);
     saveRuns.length = 0;
     const plain = await run("auto", [fauxToolCall("bash", { command: "git status" })], { approve: yes });
