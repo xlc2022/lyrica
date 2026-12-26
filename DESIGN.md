@@ -1723,6 +1723,8 @@ that server.
 
 - Requests wait in a queue for each GPU. A split model waits for all of its
   GPUs.
+- A later request for a loaded model waits while an earlier one needs that
+  model's room.
 - The host serves chat first, then images, then background work. The
   harness does not yet mark sleep or cheap subagents as background. Thus
   they run as chat (docs/contracts.md, Planned).

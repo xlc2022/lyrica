@@ -310,8 +310,9 @@ Used by Lyrica Local.
   ROCm an integrated GPU allows `llamacpp` only by default. Beside a
   discrete GPU it is left out (`settings.excluded`) until it's included.
 - `problems`: plain sentences about what the last pause or restart couldn't
-  do, such as "GPU 0: couldn't unload … it may still hold memory." Empty
-  when all went well.
+  do, such as "GPU 0: couldn't unload … it may still hold memory.", and about
+  a damaged state file that the host set aside at start. Empty when all went
+  well.
 - `settings`: what the GPU may run (`llamacpp`, `vllm`, `images`, `speech`), the
   bytes it always keeps free, and whether it is left out entirely (see
   GPUs below).
@@ -824,6 +825,7 @@ Only the repository's name and revision leave the host.
   out entirely (a GPU kept for the display, for example). Every field is
   optional; the defaults are all the servers this host runs, 512 MiB, and
   not left out (left out for an integrated GPU beside a discrete one). A
+  server installed later is allowed, unless it was turned off here before. A
   server the host doesn't run is `invalid`. A GPU never runs a server
   whose image has no kernels for its compute capability (nvidia-smi's
   `compute_cap`), whatever its settings say: llama.cpp needs 5.0, vLLM

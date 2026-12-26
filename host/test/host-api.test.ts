@@ -1,6 +1,7 @@
 import http from "node:http";
 import https from "node:https";
-import { readFileSync, statSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { Host, fingerprint, makeIdentity, type Identity } from "../src/index.ts";
@@ -129,6 +130,26 @@ describe("after pairing", () => {
     const reply = await call({ port: tls, path: "/host/v1/status", identity: lyrica() });
     expect(reply.status).toBe(401);
     expect(reply.body.error.code).toBe("unpaired");
+  });
+
+  it("answers a paired client while its disk is too full to note when it was seen", async () => {
+    let now = Date.now();
+    const { tls, local: lp, dataDir } = await host({ now: () => now });
+    const me = lyrica();
+    const pinned = await pair(tls, me, await code(lp));
+    mkdirSync(join(dataDir, "state.json.tmp"));
+    now += 10 * 60_000;
+    expect((await call({ port: tls, path: "/host/v1/status", identity: me, pinned })).status).toBe(200);
+  });
+
+  it("sets a damaged state file aside and says so", async () => {
+    for (const text of ["", '{"clients": [']) {
+      const dataDir = mkdtempSync(join(tmpdir(), "lyrica-host-"));
+      writeFileSync(join(dataDir, "state.json"), text);
+      const { local: lp } = await host({ dataDir });
+      expect((await local(lp, "/host/v1/status")).body.problems).toEqual([expect.stringContaining("was damaged")]);
+      expect(readFileSync(join(dataDir, "state.json.damaged"), "utf8")).toBe(text);
+    }
   });
 
   it("refuses a revoked client, even on a connection it already has open", async () => {

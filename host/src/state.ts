@@ -1,6 +1,6 @@
 // The host's own state, one JSON file in its data folder. Never holds prompt text or tokens.
-import { existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { closeSync, existsSync, fsyncSync, openSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 import type { GpuSettings, ModelSettings } from "./placement.ts";
 import type { Recommended } from "./recommended.ts";
 
@@ -71,25 +71,44 @@ const EMPTY: HostState = { clients: [], password: null, paused: false, gpuSettin
 export class StateFile {
   readonly path: string;
   private state: HostState;
+  /** What went wrong reading the file at start, in a sentence. */
+  problem: string | null = null;
 
   constructor(dir: string) {
     this.path = join(dir, "state.json");
-    const stored = existsSync(this.path) ? readFileSync(this.path, "utf8") : null;
-    this.state = stored ? { ...EMPTY, ...JSON.parse(stored) } : structuredClone(EMPTY);
+    this.state = { ...structuredClone(EMPTY), ...(existsSync(this.path) ? this.read() : {}) };
     if (!this.state.usageSince) this.state.usageSince = new Date().toISOString();
+  }
+
+  /** What the file holds; one that is empty or cut short is set aside, and said so in the host's status. */
+  private read(): Partial<HostState> {
+    const text = readFileSync(this.path, "utf8");
+    try {
+      const stored = JSON.parse(text);
+      if (stored && typeof stored === "object") return stored;
+    } catch {}
+    renameSync(this.path, `${this.path}.damaged`);
+    this.problem = "The file with this host's pairings, password and settings was damaged, so the host started without them. The damaged file is state.json.damaged in the host's data folder.";
+    return {};
   }
 
   get(): Readonly<HostState> {
     return this.state;
   }
 
-  /** Changes the state and writes it at once (temporary file, then rename). */
+  /** Changes the state and writes it at once: a temporary file, on the disk before the rename, so a power cut leaves the old file or the new one. */
   update(change: (s: HostState) => void): void {
     const next = structuredClone(this.state);
     change(next);
     const tmp = `${this.path}.tmp`;
-    writeFileSync(tmp, JSON.stringify(next, null, 2), { mode: 0o600 });
+    writeFileSync(tmp, JSON.stringify(next, null, 2), { mode: 0o600, flush: true });
     renameSync(tmp, this.path);
+    const dir = openSync(dirname(this.path), "r");
+    try {
+      fsyncSync(dir);
+    } finally {
+      closeSync(dir);
+    }
     this.state = next;
   }
 

@@ -1971,7 +1971,13 @@ Requests wait in a queue for each GPU: chat first, then images, then
 background work. While a model loads, requests for models already loaded on
 other GPUs start immediately. Those for models on the GPUs of the load wait
 for it. A request that waits too long fails with "The GPU is busy
-with …". There are two exceptions:
+with …".
+
+A request for a loaded model also waits its turn when one ahead of it needs
+room on that GPU. Thus images that never stop do not keep a chat waiting.
+Embedding models, rerankers and the operator's own Load do not wait for this.
+
+There are two exceptions to the wait limit:
 
 - A request with the tag `X-Lyrica-Job` (`/v1`, an image job or a video
   job) waits a maximum of 15 minutes (API.md, "Job progress").
@@ -2067,7 +2073,8 @@ A request for a loaded model does not wait for a read. When the read fails
 one time for each outage.
 
 VRAM use is then measured for each GPU at load and after the first
-attributable request, completed or failed.
+attributable request, completed or failed. A reading is kept only when
+nothing else loaded or ran on that GPU meanwhile.
 
 - For an image recipe, this is on its first job.
 - This is not done for a SeedVR2 recipe. Its node frees its models after
@@ -2380,6 +2387,9 @@ volume. Only the user of host-api can read them.
 - The state is: paired clients, the password hash, pause, GPU settings,
   model placements and serving settings, pins, measured VRAM and usage
   counts.
+- If the state file is damaged, the host sets it aside as
+  `state.json.damaged`, starts with no saved state and says so on its
+  dashboard.
 - Prompts are never stored.
 - The log of host-api has no text: only event names, IDs and counts, never
   the pairing code.
