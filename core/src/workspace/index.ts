@@ -797,7 +797,13 @@ export class Workspace {
       /** Checks each private server's host at the start of a turn: one that left the operator's network is held back until the user confirms. */
       checkMcpServers: () => this.checkMcpServers(t),
       /** How a connection to one of its servers went, for Settings. */
-      mcpServerState: (name: string, kind: McpStateKind) => { try { this.settings(t.userId).mcpServerState(name, kind); } catch { /* locked: shown only */ } },
+      mcpServerState: (name: string, kind: McpStateKind) => {
+        try {
+          const s = this.settings(t.userId);
+          // A server held back stays so whatever a connection still open says: only checkMcpHost or the user ends that.
+          if (s.mcpServer(name)?.state?.kind !== "offNetwork") s.mcpServerState(name, kind);
+        } catch { /* locked: shown only */ }
+      },
       /** Its browser, for the `browse` tool and the gate that asks before it sends a form. */
       browser: () => this.browser(t),
       /** Starts one of its local servers in its sandbox, for the session's transport. */

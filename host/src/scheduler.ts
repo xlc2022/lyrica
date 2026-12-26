@@ -1492,10 +1492,13 @@ export class Scheduler {
     while (this.activeCount() > 0 || this.changing > 0 || this.pumping) await new Promise((r) => setTimeout(r, 50));
   }
 
-  private serial(step: () => Promise<void>): Promise<void> {
-    const run = this.transition.then(step, step);
-    this.transition = run.catch(() => {});
-    return run;
+  /** Runs a step after the ones before it. Resolves when it ends, or at `answer`; the next step waits for its end either way. */
+  private serial(step: (answer: () => void) => Promise<void>): Promise<void> {
+    return new Promise((resolve, reject) => {
+      const run = this.transition.then(() => step(resolve));
+      this.transition = run.catch(() => {});
+      run.then(resolve, reject);
+    });
   }
 
   /** Unloads every model on every GPU, noting what couldn't be. */
@@ -1529,9 +1532,10 @@ export class Scheduler {
     });
   }
 
+  /** Answers once the host is running; its pins load on. */
   async resume(models: TextModel[]): Promise<void> {
     this.wantPaused = false;
-    await this.serial(async () => {
+    await this.serial(async (answer) => {
       if (this.runState === "running" || this.wantPaused) return;
       this.o.state.update((s) => {
         s.paused = false;
@@ -1539,13 +1543,15 @@ export class Scheduler {
       this.problems = [];
       this.runState = "running";
       this.o.log("resumed", {});
+      answer();
       // Inside the same step, so a pause that follows waits for these loads, then unloads them.
       await this.loadPins(models);
     });
   }
 
+  /** Answers once the host is running again; its pins load on. */
   async restart(models: TextModel[]): Promise<void> {
-    await this.serial(async () => {
+    await this.serial(async (answer) => {
       const was = this.runState === "pausing" ? "paused" : this.runState;
       this.runState = "restarting";
       this.rejectQueued(restarting);
@@ -1553,6 +1559,7 @@ export class Scheduler {
       await this.unloadAll();
       // A pause asked for during the restart wins.
       this.runState = was === "running" && !this.o.state.get().paused ? "running" : "paused";
+      answer();
       if (this.runState === "running") await this.loadPins(models);
     });
   }

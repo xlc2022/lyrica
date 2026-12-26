@@ -333,6 +333,21 @@ describe("endpoints", () => {
 });
 
 describe("redirects, tombstones and Clean up", () => {
+  it("keeps a model added by hand after its server stopped listing it, through the next refresh", async () => {
+    const { models, ada } = await withModels();
+    const listed = [{ id: "gemma" }, { id: "qwen" }];
+    const server = await fakeOpenAI({ models: listed });
+    const ep = models.addEndpoint(ada, { name: "box", kind: "local", baseUrl: server.baseUrl });
+    await models.discover(ada, ep.id);
+    const gemma = () => models.offerings(ada.id, ep.id).find((o) => o.modelId === "gemma");
+    listed.shift();
+    await models.discover(ada, ep.id);
+    expect(gemma()?.status).toBe("missing");
+    models.addModel(ada, ep.id, { modelId: "gemma" });
+    await models.discover(ada, ep.id);
+    expect(gemma()).toMatchObject({ status: "listed", manual: true });
+  });
+
   it("refuses replacing a model with itself", async () => {
     const { models, ada, qwen } = await withShared();
     expect(() => models.replace(ada, qwen.offeringId, qwen.offeringId)).toThrow(/itself/);

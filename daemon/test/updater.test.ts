@@ -240,6 +240,13 @@ describe("lyrica-update", () => {
     expect((await w.run("lyrica-update", "--check")).code).toBe(0);
     expect(w.json("state.json").latest).toMatchObject({ commit: head, title: "#900 Updates: install the latest merge", at: expect.any(String) });
     expect(w.json("state.json").note).toMatchObject({ tag: "update/a", commit: a });
+    // A tag taken back takes its note along, and one put again brings it back.
+    w.git("push", "-q", "origin", ":refs/tags/update/a");
+    expect((await w.run("lyrica-update", "--check")).code).toBe(0);
+    expect(w.json("state.json").note).toBeUndefined();
+    w.git("push", "-q", "origin", "refs/tags/update/a");
+    expect((await w.run("lyrica-update", "--check")).code).toBe(0);
+    expect(w.json("state.json").note).toMatchObject({ tag: "update/a", commit: a });
 
     mkdirSync(join(w.state, "updates"));
     writeFileSync(join(w.state, "updates", "request.json"), JSON.stringify({ action: "update", commit: head }));
@@ -374,6 +381,15 @@ describe("lyrica-update --resume", () => {
     expect(w.json("state.json")).toMatchObject({ state: "idle" });
     expect(w.current()).toBe(b);
     expect(await w.run("lyrica-update", "--resume")).toMatchObject({ code: 0, err: "" });
+  });
+
+  it("finishes a switch that was cut off before releases.json said so, then resumes its probation", async () => {
+    const { w, a, b } = await leftover();
+    writeFileSync(join(w.update, "releases.json"), JSON.stringify({ ...w.json("releases.json"), current: a, previous: undefined }));
+    const r = await w.run("lyrica-update", "--resume");
+    expect(r.err).toContain("passed probation");
+    expect(w.json("releases.json")).toMatchObject({ current: b, previous: a });
+    expect(w.json("state.json")).toMatchObject({ state: "idle" });
   });
 
   it("rolls back when a check fails in a resumed probation", async () => {

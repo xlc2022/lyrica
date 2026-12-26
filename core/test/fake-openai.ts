@@ -6,7 +6,7 @@ import { afterEach } from "vitest";
 // Tool call ids are unique across a thread's turns, as a real server's are: a thread's stored entries pair each
 // tool result with its call by id, and two turns reusing call_1 would pair a refused call's result with an earlier call.
 let callSeq = 0;
-export type Reply = { text: string; slowMs?: number } | { tools: { name: string; args: unknown; id?: string }[]; /** "length": the reply was cut off at the reply limit. */ finish?: "length" } | { status: number; message?: string } | { deltas: { content?: string; reasoning_content?: string }[]; /** Holds the reply open after the deltas until this settles. */ hold?: Promise<unknown> };
+export type Reply = { text: string; slowMs?: number } | { tools: { name: string; args: unknown; id?: string }[]; /** "length": the reply was cut off at the reply limit. */ finish?: "length" } | { status: number; message?: string } | { deltas: { content?: string; reasoning_content?: string; tool_calls?: unknown[] }[]; /** Holds the reply open after the deltas until this settles. */ hold?: Promise<unknown> };
 /** Picks the reply from the request, and may take its time. */
 export type Responder = (chat: ChatRequest) => Reply | Promise<Reply>;
 

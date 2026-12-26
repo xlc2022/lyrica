@@ -24,8 +24,14 @@ const CODE_OR_CALL = /```[\s\S]*?(?:```|$)|`[^`\n]*`|<tool_call>([\s\S]*?)(?:<\/
 export function textToolCalls(text: string, given = ""): { calls: { name: string; arguments: Record<string, unknown> }[]; rest: string } | undefined {
   const calls: { name: string; arguments: Record<string, unknown> }[] = [];
   let unread = false;
-  const rest = text.replace(CODE_OR_CALL, (whole, body: string | undefined) => {
+  // Where a value that holds `</tool_call>` of its own goes on, its call was cut short there: the rest closes what the block opened.
+  const cut = (from: number) => {
+    const next = text.indexOf("<tool_call>", from);
+    return /<\/(?:parameter|function)>/.test(text.slice(from, next < 0 ? undefined : next));
+  };
+  const rest = text.replace(CODE_OR_CALL, (whole, body: string | undefined, at: number) => {
     if (body === undefined) return whole;
+    if (cut(at + whole.length)) { unread = true; return ""; }
     // A block the agent was given (a page, a file, a report, a pasted log) and only repeats is not its call.
     const call = readCall(body);
     if (call && !echoes(body, call, given)) calls.push(call); else unread = true;

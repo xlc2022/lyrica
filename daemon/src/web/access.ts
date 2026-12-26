@@ -289,6 +289,9 @@ export class ExternalListener {
 /** How often Tailnet beside Built-in asks the harness's tailscaled for its certificate again (it renews it itself). */
 const RENEW_MS = 12 * 60 * 60 * 1000;
 
+/** After the tailnet's certificate didn't come, how soon it is asked for again; each miss doubles it, up to an hour. */
+const RETRY_MS = 60 * 1000, RETRY_MAX_MS = 60 * 60 * 1000;
+
 /** How long a replaced listener's open requests may take to finish. */
 const GRACE_MS = 5000;
 
@@ -337,6 +340,8 @@ export interface WebAccessOptions {
   fetchState?: (url: string) => Promise<{ ok: boolean; status: number }>;
   /** How often Tailnet beside Built-in asks the harness's tailscaled for its certificate again (12 hours outside tests). */
   renewMs?: number;
+  /** How soon it asks again after the certificate didn't come (a minute outside tests). */
+  retryMs?: number;
   /** Extra CA to trust when checking the certificate (tests). */
   trustCa?: string;
   log: (line: string) => void;
@@ -664,9 +669,16 @@ export class WebAccess {
 
   /** Stops asking the harness's tailscaled for the certificate (lyricad stopping or locking). */
   close(): void {
+    this.closed = true;
     clearInterval(this.renewal);
     this.renewal = undefined;
+    clearTimeout(this.retry);
   }
+
+  private closed = false;
+  /** The next try for a certificate that didn't come, and how long that one waits (0 once it came). */
+  private retry: NodeJS.Timeout | undefined;
+  private retryWait = 0;
 
   /** The tailnet certificate last given to Caddy, for comparing its config without asking tailscaled again. */
   private tailnetPair: { name: string; cert: string; key: string } | undefined;
@@ -763,18 +775,32 @@ export class WebAccess {
     }
   }
 
-  /** After unlock: the saved built-in setup, live again. Caddy is reloaded only if its config differs. */
+  /**
+   * After unlock: the saved built-in setup, live again. Caddy is reloaded only if its config differs. Without the
+   * tailnet's certificate (the tailnet isn't up yet) Caddy keeps the site it has, or gets the one name if it has none,
+   * and the certificate is asked for again soon.
+   */
   async resume(): Promise<void> {
+    if (this.closed) return;
+    clearTimeout(this.retry);
     const s = this.load();
+    if (s.mode !== "builtin" || !tailnetOn(s)) this.retryWait = 0;
     if (s.mode !== "builtin") return;
     try {
       let ts: CaddyTailnet | undefined;
       if (tailnetOn(s)) {
-        ts = await this.tailnetSite(s).catch((err: Error) => { this.o.log(`the tailnet certificate didn't come (${err.message}); Caddy keeps what it has`); return undefined; });
-        if (!ts) return;
+        ts = await this.tailnetSite(s).catch((err: Error) => {
+          if (!this.retryWait) this.o.log(`the tailnet certificate didn't come (${err.message}); asking again until it does`);
+          return undefined;
+        });
+        if (this.closed) return;
+        const first = this.o.retryMs ?? RETRY_MS;
+        this.retryWait = ts ? 0 : Math.min(RETRY_MAX_MS, this.retryWait * 2 || first);
+        if (!ts) this.retry = setTimeout(() => { this.queue = this.queue.then(() => this.resume()).catch(() => {}); }, this.retryWait).unref();
       }
       const want = caddyConfig(this.site(s), this.o.caddy, [], ts);
-      const have = await this.caddy.config();
+      const have = await this.caddy.config() as { apps?: { http?: unknown } } | undefined;
+      if (tailnetOn(s) && !ts && have?.apps?.http) return;
       if (have === undefined) this.o.log("Caddy doesn't answer; web access waits for it");
       else if (canonical(have) !== canonical(want)) await this.caddy.load(want);
     } catch (err) {

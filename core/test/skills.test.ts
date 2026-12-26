@@ -50,6 +50,10 @@ describe("skills", () => {
     // The thread that wrote the draft can still revise it.
     s.propose(draft("release", "from p1, revised"), "web/t1", "call-3", "web/p1");
     expect(s.all().map((k) => [k.state, k.body])).toEqual([["waiting", "from p1, revised"]]);
+    // An answer to the draft read before the revision changes nothing.
+    expect(() => s.approve("release", "project", "call-1")).toThrow(/changed after it was shown/);
+    expect(() => s.decline("release", "call-1")).toThrow(/changed after it was shown/);
+    expect(s.approve("release", "project", "call-3")).toMatchObject({ state: "active", body: "from p1, revised" });
   });
 
   it("scope a project thread's skill to its project or make it universal, and let a project skill win its name there", () => {

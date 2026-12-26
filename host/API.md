@@ -909,11 +909,12 @@ Only the repository's name and revision leave the host.
   stopped) and the state is `paused`: nothing of the host's stays in VRAM.
   Anything that couldn't be unloaded is listed in `problems`. Downloads
   continue. Survives a restart.
-- `POST /host/v1/resume`: back to `running`; pinned models are loaded again,
-  and others load on demand. Pause, resume and restart run one after
+- `POST /host/v1/resume`: back to `running`. It answers then, while pinned
+  models are still loading again; others load on demand. Pause, resume and restart run one after
   another, never interleaved.
 - `POST /host/v1/restart`: fails queued requests with `restarting`, unloads
-  everything, asks each server to reset, and loads pinned models again.
+  everything and asks each server to reset. It answers once the host is running
+  again, while pinned models are still loading.
 - `POST /host/v1/update` with `{ "tag": "update/<name>", "commit": "<sha>" }`,
   the tag alone, or `{ "commit": "<sha>" }` alone for Lyrica's latest merge
   (a paired Lyrica, or the dashboard): asks the host's updater (README.md,
