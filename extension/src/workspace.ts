@@ -219,9 +219,9 @@ const TOOLS: Record<keyof ToolOps, Create> = {
 };
 
 /**
- * For a tool that can change files (write, edit, bash, copy, page, image): Pi runs a
+ * For a tool that acts (write, edit, bash, copy, page, image, browse): Pi runs a
  * reply whose calls include one of these one call at a time, in order, rather
- * than all at once; a reply of only other calls still runs side by side.
+ * than all at once, so each approval card shows what the calls before it left; a reply of only other calls still runs side by side.
  */
 export const ORDERED = { executionMode: "sequential" } as const;
 
@@ -677,7 +677,7 @@ export function createWorkspaceExtension(tools: ThreadTools): ExtensionFactory {
           : { toolCallId: event.toolCallId, tool: "browse", input: { browse: seen?.words ?? call.action } };
         const answer = tools.approve ? await tools.approve(request) : await approve(ctx, request);
         if (answer !== true) return refusal(answer);
-        if (seen?.form || gives) browser!.approve(event.toolCallId);
+        if (seen?.form || gives) browser!.approve(event.toolCallId, seen?.form);
         return undefined;
       }
       const pve = event.toolName === "proxmox";

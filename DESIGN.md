@@ -1588,8 +1588,8 @@ can move.
 1. At the first start, the host makes a key and a certificate, which it
    keeps in its data folder. `lyricad` has its own key in `self.db`.
 2. On the Models page, **Add model host** accepts a name and one or more
-   addresses (a LAN address, a tailnet name). The harness tries them in
-   sequence.
+   addresses (a LAN address, a tailnet name). The harness uses the
+   first that answers.
 3. The dashboard of the host shows a one-time **pairing code**, which is
    never logged. The code is approximately 16 characters long and expires
    after 10 minutes. The user pastes it into Lyrica.
@@ -3056,7 +3056,8 @@ different. With nobody to ask, the harness denies the call.
   shown (the content of a write included), without a question, in the turn
   that gets the answer.
 - An unused yes ends with that turn, or with the Stop or Resolve of the
-  person.
+  person. For a subagent that the turn continued in the background, it ends
+  when the subagent ends.
 - A no also wakes the thread.
 - While no model can answer, the yes or no waits. The next turn gets it, with
   any message that also waits.
@@ -4147,7 +4148,8 @@ a later turn. Subagents and Plan mode cannot offer a handover.
 - To send a form, the tool asks first in all modes. The card shows the site
   and what would be sent (a password as dots).
 - The driver of the browser decides from the page what sends a form. It
-  acts only with the yes of the gate for that call. The browser stops a
+  acts only with the yes of the gate for that call, and only while the form
+  is the one the card showed. The browser stops a
   page load that posts without one.
 - A form that only searches does not ask. A posted form that is one plain
   text box also does not ask, unless it says that it deletes or removes
@@ -4573,9 +4575,9 @@ floor (`FLOOR` in `core/src/migrations.ts`).
   the floor.
 - A database older than the floor is refused (`SchemaTooOld`, as
   `SchemaTooNew`). It is not migrated.
-- The floor of self (5) and user (31) is the release of 2026-12-14. The
-  floor of a pool (27) is the release of 2026-12-26, because no deployment
-  has older memory to keep. A server with an older database is installed
+- The floor of self (5) is the release of 2026-12-14. The floors of user
+  (33) and of a pool (27) are the releases of 2026-12-26, because no
+  deployment has older data to keep. A server with an older database is installed
   again from empty databases.
 
 ### Update notes

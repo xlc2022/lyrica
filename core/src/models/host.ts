@@ -128,26 +128,75 @@ export function hostOrigin(address: string): string {
 /** The longest headers a host's answer may have: Headless Koharu's letter reports up to 500 lines in one, near 90 bytes each. */
 const MAX_HEADERS = 64 * 1024;
 
+/** How long one address of a host has to connect before the next one is tried beside it. */
+const NEXT_ADDRESS_MS = 300;
+
+/**
+ * One open connection to a host whose key is the pinned one, at the first of
+ * `origins` that answers. Each later address starts when the one before it
+ * failed, or had NEXT_ADDRESS_MS without an answer. A changed key is final:
+ * no later address is used, though an earlier one still connecting may answer.
+ */
+function connectAny(id: Identity, pin: string, origins: string[]): Promise<{ socket: TLSSocket; origin: string }> {
+  return new Promise((resolve, reject) => {
+    let started = 0, done = false;
+    // Addresses from here on aren't used.
+    let end = origins.length;
+    let failure: unknown = new Error("the host has no address");
+    const pending = new Set<number>();
+    let timer: NodeJS.Timeout | undefined;
+    const settle = () => {
+      if (done || started < end || [...pending].some((i) => i < end)) return;
+      done = true;
+      reject(failure as Error);
+    };
+    const next = () => {
+      clearTimeout(timer);
+      if (done || started >= end) return settle();
+      const i = started++;
+      const origin = origins[i]!;
+      pending.add(i);
+      timer = setTimeout(next, NEXT_ADDRESS_MS);
+      open(id, origin).then(({ socket, fingerprint: fp }) => {
+        pending.delete(i);
+        if (done || i >= end) return void socket.destroy();
+        if (fp !== pin) {
+          socket.destroy();
+          end = i;
+          failure = new HostIdentityChanged();
+          return settle();
+        }
+        done = true;
+        clearTimeout(timer);
+        resolve({ socket, origin });
+      }, (err: unknown) => {
+        pending.delete(i);
+        if (done || i >= end) return;
+        if (!(failure instanceof HostIdentityChanged)) failure = err;
+        next();
+      });
+    };
+    next();
+  });
+}
+
 /**
  * An undici dispatcher that presents Lyrica's certificate over TLS 1.3 and,
  * before handing the socket over (so before any request byte is written),
- * checks the host's key against the pin. No session resumption, so every
- * connection presents and checks a certificate.
+ * checks the host's key against the pin. It connects to the host's addresses
+ * (`connectAny`), whatever address a request names. No session resumption, so
+ * every connection presents and checks a certificate.
  */
-function pinnedAgent(id: Identity, pin: string, opts: { headersTimeout?: number } = {}): Agent {
+function pinnedAgent(id: Identity, pin: string, origins: () => string[], reached: (origin: string) => void, opts: { headersTimeout?: number } = {}): Agent {
   return quiet(new Agent({
     ...opts,
     maxHeaderSize: MAX_HEADERS,
     // undici can emit "error" on a client while it ends a body cut off mid-stream. The request
     // still fails through its own promise; with no listener the event would end the process.
     factory: (origin, opts) => quiet(new Pool(origin, { ...opts, factory: (o, c) => quiet(new Client(o, c)) })),
-    connect: (opts, callback) => {
-      const host = String(opts.hostname);
-      open(id, `https://${isIP(host) === 6 ? `[${host}]` : host}:${Number(opts.port) || HOST_PORT}`).then(({ socket, fingerprint: fp }) => {
-        if (fp !== pin) {
-          socket.destroy();
-          return callback(new HostIdentityChanged(), null);
-        }
+    connect: (_, callback) => {
+      connectAny(id, pin, origins()).then(({ socket, origin }) => {
+        reached(origin);
         callback(null, socket as never);
       }, (err: Error) => callback(err, null));
     },
@@ -186,23 +235,34 @@ const reset = (e: unknown) => /ECONNRESET|UND_ERR_SOCKET|other side closed|socke
 /** Whether a request carries X-Lyrica-Job. */
 const tagged = (headers: RequestInit["headers"]) => !!headers && new Headers(headers).has("x-lyrica-job");
 
-/** Codes after which another model should answer for a while. */
-const AWAY = new Set(["paused", "busy", "restarting", "unavailable", "unpaired"]);
+/** What every request to a host names, so they share one pool of connections whichever address each uses: `connectAny` picks that. */
+const POOL = `https://model-host:${HOST_PORT}`;
+
+/** Codes that say the whole host is away, whatever was asked. */
+const AWAY = new Set(["paused", "restarting", "unpaired"]);
+/** Codes that say so only where a model was to run: elsewhere they speak of one part of the host, such as its download service. */
+const AWAY_TO_RUN = new Set(["busy", "unavailable"]);
+const RUNS = /^\/(v1|host\/v1\/(images|videos|koharu))\//;
 
 /**
- * A fetch for one paired host: each request tries the addresses in order with
- * the pinned key. A changed key ends it at once with the plain reason, never
- * trying the next address. A host that is unreachable, paused, busy,
- * restarting or that no longer knows this server is reported `away`; the
- * address that answered is `reached`.
+ * A fetch for one paired host: each request goes to the first of its addresses
+ * that answers with the pinned key, starting with the one that answered last.
+ * A changed key ends it at once with the plain reason. A host that is
+ * unreachable, paused, restarting or that no longer knows this server is
+ * reported `away`, and so is one that is busy or unavailable when asked to run
+ * a model; the address that answered is `reached`.
  */
 export function hostFetch(id: Identity, host: { addresses: string[]; pin: string }, away: (reason: string, code: string) => void, reached?: (origin: string) => void): typeof fetch {
-  const dispatcher = pinnedAgent(id, host.pin);
+  let origins = host.addresses.map(hostOrigin);
+  const answered = (origin: string) => {
+    if (origins[0] !== origin) origins = [origin, ...origins.filter((o) => o !== origin)];
+    reached?.(origin);
+  };
+  const dispatcher = pinnedAgent(id, host.pin, () => origins, answered);
   // An image, video or Headless Koharu job answers only when it is done, which can be past undici's 5 minutes for the first byte (a clip
   // takes minutes), and a /v1 request waits for the GPU up to 15 minutes: those wait as long as their caller's own
   // signal allows.
-  const jobs = pinnedAgent(id, host.pin, { headersTimeout: 0 });
-  const origins = host.addresses.map(hostOrigin);
+  const jobs = pinnedAgent(id, host.pin, () => origins, answered, { headersTimeout: 0 });
   return (async (input: string | URL | Request, init?: RequestInit) => {
     const url = new URL(input instanceof Request ? input.url : String(input));
     let last: unknown;
@@ -217,28 +277,26 @@ export function hostFetch(id: Identity, host: { addresses: string[]; pin: string
     }
     // A kept-alive connection the host already closed fails before any answer; a GET is safe to send again on a fresh one.
     const attempts = method === "GET" || method === "HEAD" ? 2 : 1;
-    for (const origin of origins) {
-      for (let attempt = 0; attempt < attempts; attempt++) {
-        try {
-          // undici's own fetch, so the dispatcher and the fetch are the same version.
-          // DELETE can verify large model files before answering. Its caller sets the time limit.
-          const job = v1 || method === "DELETE" || (method === "POST" && /^\/host\/v1\/((images|videos|koharu)\/|models\/(load|reload|pin)$)/.test(url.pathname));
-          const res = (await undiciFetch(new URL(url.pathname + url.search, origin), { ...(undiciInit(init) as object), dispatcher: job ? jobs : dispatcher })) as unknown as Response;
-          reached?.(origin);
-          const err = await hostError(res);
-          if (err && AWAY.has(err.code)) away(err.message, err.code);
-          return res;
-        } catch (e) {
-          if ((e as Error).cause instanceof HostIdentityChanged || e instanceof HostIdentityChanged) {
-            const message = new HostIdentityChanged().message;
-            away(message, "identity_changed");
-            return new Response(JSON.stringify({ error: { code: "identity_changed", message } }), { status: 502, headers: { "content-type": "application/json" } });
-          }
-          // A call that ran out of time or was stopped isn't tried again, here or at another address, with the same dead signal.
-          if ((e as Error).name === "AbortError" || (e as Error).name === "TimeoutError") throw e;
-          last = e;
-          if (!reset(e)) break;
+    const target = new URL(url.pathname + url.search, POOL);
+    for (let attempt = 0; attempt < attempts; attempt++) {
+      try {
+        // undici's own fetch, so the dispatcher and the fetch are the same version.
+        // DELETE can verify large model files before answering. Its caller sets the time limit.
+        const job = v1 || method === "DELETE" || (method === "POST" && /^\/host\/v1\/((images|videos|koharu)\/|models\/(load|reload|pin)$)/.test(url.pathname));
+        const res = (await undiciFetch(target, { ...(undiciInit(init) as object), dispatcher: job ? jobs : dispatcher })) as unknown as Response;
+        const err = await hostError(res);
+        if (err && (AWAY.has(err.code) || (AWAY_TO_RUN.has(err.code) && method === "POST" && RUNS.test(url.pathname)))) away(err.message, err.code);
+        return res;
+      } catch (e) {
+        if ((e as Error).cause instanceof HostIdentityChanged || e instanceof HostIdentityChanged) {
+          const message = new HostIdentityChanged().message;
+          away(message, "identity_changed");
+          return new Response(JSON.stringify({ error: { code: "identity_changed", message } }), { status: 502, headers: { "content-type": "application/json" } });
         }
+        // A call that ran out of time or was stopped isn't tried again with the same dead signal.
+        if ((e as Error).name === "AbortError" || (e as Error).name === "TimeoutError") throw e;
+        last = e;
+        if (!reset(e)) break;
       }
     }
     away("it can't be reached", "unreachable");
@@ -260,6 +318,9 @@ function open(id: Identity, origin: string): Promise<{ socket: TLSSocket; finger
     socket.setTimeout(10_000, () => socket.destroy(new Error(`connect ETIMEDOUT ${host}`)));
     socket.once("secureConnect", () => {
       socket.setTimeout(0);
+      // A job can answer nothing for half an hour. A host that lost its power or network meanwhile is noticed in about
+      // 70 s: ten probes a second apart after a quiet minute, so a short network drop doesn't end the job.
+      socket.setKeepAlive(true, 60_000);
       const peer = socket.getPeerX509Certificate();
       if (!peer) return socket.destroy(new Error("the host presented no certificate"));
       resolve({ socket, fingerprint: fingerprint(peer) });

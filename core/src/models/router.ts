@@ -8,7 +8,7 @@ import { hostOrigin, HostRefused } from "./host.ts";
 import { isList } from "./refs.ts";
 import type { Named } from "./match.ts";
 import { letterAt, type Lettered, type LetterLine, type PictureKind, readAt, type ReadLine } from "./koharu.ts";
-import { CloudModelForbidden, isUnreachable, NoModel, Offline } from "./errors.ts";
+import { cantRun, CloudModelForbidden, isUnreachable, NoModel, Offline } from "./errors.ts";
 import { creates, createTask, type Endpoint, GONE_DAYS, HEALTH_MS, imageTask, isRestricted, knownPaid, labelOf, modelName, type Need, type Offering, originalLabel, OWN_LIST_ONLY, PROBE_MS, type Resolution, type ResolveOptions, STALE_DAYS } from "./catalog.ts";
 import { ModelStore } from "./store.ts";
 import type { Models } from "./index.ts";
@@ -41,7 +41,7 @@ export interface RouterModels {
  * for it: its methods of the same names delegate here.
  */
 export class ModelRouter {
-  /** Models whose host answered but couldn't run them (`model_unavailable`), skipped for HEALTH_MS without marking the host down. */
+  /** Models whose host answered but couldn't run them (`model_unavailable`, `too_big`), skipped for HEALTH_MS without marking the host down. */
   private readonly modelDown = new Map<string, number>();
 
   constructor(private readonly store: ModelStore, private readonly users: Users, private readonly models: RouterModels) {}
@@ -198,18 +198,14 @@ export class ModelRouter {
         this.models.reportUp(ctx.userId, r.endpoint.id);
         return out;
       } catch (err) {
-        // A model too big for its machine's GPU never fits there: the next one answers, and the machine stays up.
-        if (err instanceof HostRefused && err.code === "too_big") {
-          this.modelDown.set(r.offering.id, Date.now());
+        if (!this.passOver(r.endpoint.id, r.offering.id, err)) throw err;
+        // A model too big for its machine's GPU never fits there.
+        if (cantRun(err) && err.code === "too_big") {
           tried.push({ label: r.label, reason: "it's too big for that machine's GPU, so retrying won't help" });
           continue;
         }
-        if (!isUnreachable(err)) throw err;
-        // A host that answered but couldn't run this one model stays up for its others.
-        if (err instanceof HostRefused && err.code === "model_unavailable") this.modelDown.set(r.offering.id, Date.now());
-        else this.models.reportDown(r.endpoint.id);
         // A host that answered says why in plain words, never with the prompt (host/API.md, errors).
-        tried.push({ label: r.label, reason: err instanceof HostRefused && err.code === "model_unavailable" ? `its host said: ${err.message.replace(/\.$/, "")}` : "it couldn't be reached" });
+        tried.push({ label: r.label, reason: cantRun(err) ? `its host said: ${err.message.replace(/\.$/, "")}` : "it couldn't be reached" });
       }
     }
   }
@@ -217,6 +213,17 @@ export class ModelRouter {
   /** Refuses a cloud endpoint once the context's thread is local-only, whatever it was when the context was read. */
   private stillAllowed(ctx: CallContext, ep: Endpoint): void {
     if (ep.kind !== "local" && ctx.threadId && this.models.isLocalOnly(ctx.userId, ctx.threadId)) throw new CloudModelForbidden("This thread uses local models only.");
+  }
+
+  /**
+   * Whether another model should answer after a call failed with `err`. If so, what failed is skipped for HEALTH_MS:
+   * the machine, or only the model when its host answered but couldn't run it, so the host stays up for its others.
+   */
+  passOver(endpointId: string, offeringId: string, err: unknown): boolean {
+    if (cantRun(err)) this.modelDown.set(offeringId, Date.now());
+    else if (isUnreachable(err)) this.models.reportDown(endpointId);
+    else return false;
+    return true;
   }
 
   /** The next eligible image model on a different endpoint, without probing or sending. */

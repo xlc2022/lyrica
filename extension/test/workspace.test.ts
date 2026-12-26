@@ -7,7 +7,7 @@ import { createAgentSession, DefaultResourceLoader, SessionManager, SettingsMana
 import type { ExecutionTarget, ThreadGitRepository, ThreadMachine, ThreadMcpServer, ThreadRepository, ThreadWorkspace, ToolOps } from "@lyrica/core";
 import { Type } from "typebox";
 import { afterEach, describe, expect, it } from "vitest";
-import { BASH_TIMEOUT_S, createDeferredToolsExtension, createDownloadsExtension, pageTool, createMcpServersExtension, createModelsExtension, filesFor, type DownloadsHost, createWorkspaceExtension, setToolsOff, toolsLine, type ApprovalRequest, type ModelsHost, type ServingProposal, type ThreadTools } from "../src/index.ts";
+import { BASH_TIMEOUT_S, createDeferredToolsExtension, createDownloadsExtension, pageTool, createMcpServersExtension, createModelsExtension, filesFor, type DownloadsHost, createWebExtension, createWorkspaceExtension, setToolsOff, toolsLine, type ApprovalRequest, type ModelsHost, type ServingProposal, type ThreadTools } from "../src/index.ts";
 import { BUILD_THERE, bashDescription, callEnd, checkUnder, keptLine, sandboxReachesMachine, sshRefusal, editArguments, FORMATS_LINE, grantKey, pathArguments, insertsOnly, LINK_LINE, READ_ONLY_CHAT, describe as describePrompt } from "../src/workspace.ts";
 import { testMcpServer } from "../../core/test/mcp-server.ts";
 import { cleanRepos, git, localTarget, repo, saved } from "./git-repo.ts";
@@ -267,6 +267,25 @@ describe("workspace tools in a Pi session", () => {
     expect(asked).toEqual([{ toolCallId: "3", tool: "browse", input: { browse: "POST to pay.example (Buy)\nCard: 4111" }, warning: "This sends a form from shop.example to pay.example." }]);
     expect(yes).toEqual(["3"]);
     expect(results.filter((r) => r.includes("did"))).toHaveLength(3);
+  });
+
+  it("shows what the calls before it in one reply filled in on a form's card", async () => {
+    const fields: { name: string; value: string }[] = [], asked: ApprovalRequest[] = [], sent: unknown[] = [];
+    const browser = {
+      look: async (c: { ref?: number }) => (c.ref === 7 ? { form: { ...form, fields: [...fields] }, words: "click" } : { words: "type" }),
+      approve: (_id: string, f?: unknown) => { sent.push(f); },
+      act: async (_id: string, c: { action: string; text?: string }) => {
+        await new Promise((r) => setTimeout(r, 20));
+        if (c.action === "type") fields.push({ name: "Card", value: c.text! });
+        return { url: "https://shop.example/", title: "Shop", text: "ok" };
+      },
+    };
+    await run("auto", [
+      fauxToolCall("browse", { action: "type", ref: 3, text: "4111" }, { id: "1" }),
+      fauxToolCall("browse", { action: "click", ref: 7 }, { id: "2" }),
+    ], { extensions: [createWebExtension({ searxng: () => null, target: () => { throw new Error("not used"); }, browser: () => browser })], browser: () => browser, approve: async (r) => { asked.push(r); return true; } });
+    expect(asked.map((r) => r.input)).toEqual([{ browse: "POST to pay.example (Buy)\nCard: 4111" }]);
+    expect(sent).toEqual([form]);
   });
 
   it("asks before browse attaches a file, in Auto mode too, naming the file and the site", async () => {

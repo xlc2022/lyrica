@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
+import { fakeHost } from "../../core/test/fake-host.ts";
 import { fakeOpenAI } from "../../core/test/fake-openai.ts";
-import type { MessagePage, ThreadEvent, ThreadSummary } from "../src/api.ts";
+import type { EndpointInfo, MessagePage, ThreadEvent, ThreadSummary } from "../src/api.ts";
 import { Offline } from "@lyrica/core";
 import { statusOf } from "../src/http.ts";
 import { browser, daemon, enc, localModel, login, runtime } from "./helpers.ts";
@@ -284,5 +285,54 @@ describe("every chat model offline", () => {
   it("answers a system error 500, so its server path isn't sent as a reason", () => {
     expect(statusOf(new Error("expected a name"))).toBe(400);
     expect(statusOf(Object.assign(new Error("ENOENT: no such file or directory, open '/srv/x'"), { errno: -2, code: "ENOENT", syscall: "open" }))).toBe(500);
+  });
+});
+
+describe("a model host that refuses a chat", () => {
+  async function setup() {
+    const rt = await runtime();
+    const dm = await daemon(rt, { offlineRetryMs: 60_000 });
+    await browser(dm.base).post("/api/unlock", { passphrase: "passphrase" });
+    const ada = await login(dm.base, "ada", "pw");
+    const pair = async (name: string) => {
+      const host = await fakeHost({ name });
+      const ep = (await ada.post<EndpointInfo>(`/api/u/${rt.ada.id}/hosts`, { name, addresses: [host.address], code: host.newCode() })).body;
+      return { host, offeringId: ep.models[0]!.id };
+    };
+    const first = await pair("first");
+    const second = await pair("second");
+    const thread = (await ada.post<ThreadSummary>(`/api/u/${rt.ada.id}/threads`, { pool: "general", title: "t" })).body;
+    const path = `/api/u/${rt.ada.id}/threads/general/${enc(thread.id)}`;
+    const use = (...ids: string[]) => ada.put(`/api/u/${rt.ada.id}/columns/general/chat`, { models: ids.map((offeringId) => ({ offeringId })) });
+    const stream = ada.events(`${path}/events`);
+    await stream.ready;
+    const send = async (text: string) => {
+      const from = stream.events.length;
+      expect((await ada.post(`${path}/messages`, { text })).status).toBe(200);
+      await stream.until(is("turn_end"), from);
+      return stream.events.slice(from).map((e) => e.event);
+    };
+    const last = async () => (await ada.get<MessagePage>(`${path}/messages`)).body.messages.at(-1)!.parts.find((p) => p.type === "text");
+    return { first, second, use, send, last, stream };
+  }
+
+  it.each([[503, "paused"], [401, "unpaired"], [503, "model_unavailable"], [507, "too_big"]] as const)("gets the reply from the next model in the list (%i %s)", async (status, code) => {
+    const s = await setup();
+    await s.use(s.first.offeringId, s.second.offeringId);
+    s.first.host.refuse("/v1/chat/completions", { status, code, message: "The host refuses it." });
+    await s.send("hello");
+    expect(await s.last()).toEqual({ type: "text", text: "ok from second" });
+    s.stream.close();
+  });
+
+  it("says at once why a model that never fits can't answer, when no other can", async () => {
+    const s = await setup();
+    await s.use(s.first.offeringId);
+    s.first.host.refuse("/v1/chat/completions", { status: 507, code: "too_big", message: "It needs 40 GiB and the GPU has 24 GiB." });
+    const events = await s.send("hello");
+    expect(events.filter((e) => e.type === "error")).toEqual([{ type: "error", reply: true, message: "The model couldn't load: It needs 40 GiB and the GPU has 24 GiB." }]);
+    expect(events.some((e) => e.type === "offline")).toBe(false);
+    expect(s.first.host.refused).toBe(1);
+    s.stream.close();
   });
 });

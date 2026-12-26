@@ -7,7 +7,7 @@ import { join } from "node:path";
 import { PassThrough } from "node:stream";
 import { promisify } from "node:util";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
-import { BOT_MARKERS, Browser, BROWSE_MOVED, BROWSE_SCRIPT, BROWSE_UNAPPROVED, BROWSE_UNAPPROVED_FILE, browseFormText, browseFormWarning, renderArgv, renderedPage, type BrowserProcess } from "../src/index.ts";
+import { BOT_MARKERS, Browser, BROWSE_CHANGED, BROWSE_MOVED, BROWSE_SCRIPT, BROWSE_UNAPPROVED, BROWSE_UNAPPROVED_FILE, browseFormText, browseFormWarning, renderArgv, renderedPage, type BrowserProcess } from "../src/index.ts";
 
 // Exercise the actual Camoucat driver against a loopback site.
 const SHOP = `<title>Shop</title><h1>Shop</h1><p>Welcome to the <a href="/two">second page</a>.</p>
@@ -54,13 +54,17 @@ describe("the browse tool's browser", () => {
           setTimeout(() => res.end("!"), (5 - n) * 250);
           return;
         }
-        if (url.pathname === "/manual") return res.end(`<form action="/login" method="post"><input name="q" style="position:fixed;left:0;top:0;width:100px;height:40px"><input type="password" name="password"><button>Enter</button></form>`);
+        if (url.pathname === "/manual") return res.end(`<form action="/login" method="post" target="_blank"><input name="q" style="position:fixed;left:0;top:0;width:100px;height:40px"><input type="password" name="password"><button>Enter</button></form>`);
         if (url.pathname === "/thin") return res.end(`<main></main><script>document.querySelector("main").textContent = "Rendered for " + (document.cookie || "a visitor")</script>`);
         if (url.pathname === "/files") return res.end(`<title>Files</title><p><a href="/report">The report</a></p>`);
         if (url.pathname === "/upload") return res.end(`<title>Upload</title><form method="post" action="/ask" enctype="multipart/form-data"><label>Your file <input type="file" name="doc"></label><button>Upload it</button></form>`);
         if (url.pathname === "/popup") return res.end(`<button onclick="if (!confirm('Continue?')) window.open('/two')">Other window</button>`);
         if (url.pathname === "/agent") return res.end(`<title>Agent</title><p>${req.headers["user-agent"]}</p><p>${req.headers["sec-ch-ua"]}</p><p>${req.headers["accept-language"]}</p>`);
         if (url.pathname === "/blocked") { res.statusCode = 403; return res.end(`<title>Just a moment...</title><script>window._cf_chl_opt = {};</script>`); }
+        if (url.pathname === "/tabs") return res.end(`<title>Tabs</title><form method="post" action="/ask" target="_blank"><input name="a" placeholder="First"><input name="b" placeholder="Second"><button>Send it</button></form>
+<form method="post" action="/ask"><input name="c" placeholder="Third"><input name="d" placeholder="Fourth"><button formtarget="_blank">Buy</button></form>
+<button onclick="const f = document.createElement('form'); f.method = 'post'; f.action = '/ask'; f.target = '_blank'; document.body.append(f); f.submit()">Made</button>`);
+        if (url.pathname === "/moves") return res.end(`<title>Moves</title><form method="post" action="/ask"><input name="a" placeholder="First"><input name="b" placeholder="Second"><button>Send it</button></form><button onclick="history.pushState({}, '', '?step=2'); document.forms[0].b.value = 'other'">Next</button>`);
         if (url.pathname === "/two") return res.end(`<title>Two</title><p>Cookie: ${req.headers.cookie ?? "none"}</p>`);
         res.end(SHOP);
       });
@@ -183,7 +187,7 @@ describe("the browse tool's browser", () => {
     const posters = [...page.text!.matchAll(/\[(\d+)\] button "Poster"/g)].map((m) => Number(m[1]));
     for (const [i, poster] of posters.entries()) expect((await b.act(`5${i}`, { action: "click", ref: poster })).notes?.join(" ")).toContain("nothing was sent");
     expect(posts).toEqual([]);
-    b.approve("6");
+    b.approve("6", seen.form);
     await b.act("6", { action: "click", ref: sendIt[1] });
     expect(posts).toEqual(["a=Ada&b="]);
   }, 90_000);
@@ -225,7 +229,7 @@ describe("the browse tool's browser", () => {
     expect(page.text).toContain('file field "Your file" = "staged-notes.txt"');
     const seen = await b.look({ action: "click", ref: ref(page.text, "Upload it") });
     expect(browseFormText(seen.form!)).toContain("Your file: staged-notes.txt");
-    b.approve("4");
+    b.approve("4", seen.form);
     await b.act("4", { action: "click", ref: ref(page.text, "Upload it") });
     expect(posts.join("")).toContain("the notes from notes.txt");
   }, 60_000);
@@ -253,10 +257,10 @@ describe("the browse tool's browser", () => {
     // Without the gate's yes the driver refuses, whatever the caller meant.
     expect((await b.act("7", { action: "click", ref: signIn })).fail).toBe(BROWSE_UNAPPROVED);
     // A yes is for one call: another call's id doesn't carry it.
-    b.approve("8");
+    b.approve("8", seen.form);
     expect((await b.act("9", { action: "click", ref: signIn })).fail).toBe(BROWSE_UNAPPROVED);
     expect(posts).toEqual([]);
-    b.approve("10");
+    b.approve("10", seen.form);
     expect((await b.act("10", { action: "click", ref: signIn })).text).toContain("Signed in");
     expect(posts).toEqual(["email=ada%40example.com&pw=hunter2&c=Brazil"]);
   }, 90_000);
@@ -288,17 +292,57 @@ describe("the browse tool's browser", () => {
     expect(posts).toEqual([]);
     expect(held.title).toBe("Shop");
     expect(held.notes?.join(" ")).toContain("nothing was sent");
-    expect((await b.look({ action: "click", ref: poster })).form).toBeTruthy();
-    b.approve("3");
+    const { form } = await b.look({ action: "click", ref: poster });
+    expect(form).toBeTruthy();
+    b.approve("3", form);
     expect((await b.act("3", { action: "click", ref: poster })).text).toContain("Signed in");
     expect(posts.length).toBe(1);
+  }, 60_000);
+
+  it("sends an approved form that opens a new tab in the same tab, and says so when it can't", async () => {
+    const b = browser("tabs");
+    const open = async (id: string) => (await b.act(id, { action: "open", url: `${site}/tabs` })).text;
+    let text = await open("1");
+    // The card shows the text the same call types.
+    const typed = { action: "type", ref: ref(text, "Second"), text: "two", submit: true } as const;
+    let { form } = await b.look(typed);
+    expect(form?.fields).toEqual([{ name: "Second", value: "two" }]);
+    b.approve("2", form);
+    expect((await b.act("2", typed)).title).toBe("Asked");
+    text = await open("3");
+    const buy = { action: "click", ref: ref(text, "Buy") } as const;
+    ({ form } = await b.look(buy));
+    b.approve("4", form);
+    expect((await b.act("4", buy)).title).toBe("Asked");
+    expect(posts).toEqual(["a=&b=two", "c=&d="]);
+    text = await open("5");
+    const made = await b.act("6", { action: "click", ref: ref(text, "Made") });
+    expect(made.title).toBe("Tabs");
+    expect(made.notes?.join(" ")).toContain("in a new tab, which this browser can't do. Nothing was sent.");
+    expect(posts).toHaveLength(2);
+  }, 60_000);
+
+  it("keeps the numbers when only the address changes, and sends no form that differs from the one approved", async () => {
+    const b = browser("moves");
+    const { text } = await b.act("1", { action: "open", url: `${site}/moves` });
+    const send = { action: "click", ref: ref(text, "Send it") } as const;
+    const before = await b.look(send);
+    const moved = await b.act("2", { action: "click", ref: ref(text, "Next") });
+    expect(moved.url).toBe(`${site}/moves?step=2`);
+    expect(ref(moved.text, "Send it")).toBe(send.ref);
+    b.approve("3", before.form);
+    expect((await b.act("3", send)).fail).toBe(BROWSE_CHANGED);
+    expect(posts).toEqual([]);
+    b.approve("4", (await b.look(send)).form);
+    expect((await b.act("4", send)).title).toBe("Asked");
+    expect(posts).toEqual(["a=&b=other"]);
   }, 60_000);
 
   // A cookie with no end date too: many sites' logins are one.
   it("keeps a login when the browser closes and opens again", async () => {
     const b = browser("d");
     const page = await b.act("1", { action: "open", url: site });
-    b.approve("2");
+    b.approve("2", (await b.look({ action: "click", ref: ref(page.text, "Sign in") })).form);
     await b.act("2", { action: "click", ref: ref(page.text, "Sign in") });
     await b.act("3", { action: "close" });
     expect(b.running).toBe(false);
@@ -315,7 +359,7 @@ describe("the browse tool's browser", () => {
     const b = new Browser(async () => (child = start("e")));
     browsers.push(b);
     const page = await b.act("1", { action: "open", url: site });
-    b.approve("2");
+    b.approve("2", (await b.look({ action: "click", ref: ref(page.text, "Sign in") })).form);
     await b.act("2", { action: "click", ref: ref(page.text, "Sign in") });
     // Killed at once, before Camoucat has written its own cookie store.
     child!.kill("SIGKILL");
@@ -376,6 +420,26 @@ it("closes when its thread's network changes, at once or before the next action,
   expect(await b.act("4", { action: "open", url: "https://example.com" })).toEqual({ id: expect.any(Number), text: "page" });
   expect(seen).toEqual(["1 internet open", "2 mullvad open", "3 off open"]);
   await b.close();
+});
+
+it("stays open while it is used, also after two actions at once", async () => {
+  let starts = 0;
+  const b = new Browser(async () => {
+    starts++;
+    const stdin = new PassThrough(), stdout = new PassThrough();
+    stdin.on("data", (lines: Buffer) => {
+      for (const line of String(lines).trim().split("\n")) stdout.write(`${JSON.stringify({ id: (JSON.parse(line) as { id: number }).id, text: "page" })}\n`);
+    });
+    setImmediate(() => stdout.write('{"ready":true}\n'));
+    return { stdin, stdout, kill: () => true, on: (_event, listener) => stdin.on("end", listener) };
+  }, 300);
+  await Promise.all([b.act("1", { action: "read" }), b.act("2", { action: "read" })]);
+  for (let i = 0; i < 6; i++) {
+    await new Promise((r) => setTimeout(r, 100));
+    await b.act(`r${i}`, { action: "read" });
+  }
+  expect(starts).toBe(1);
+  await expect.poll(() => b.running).toBe(false);
 });
 
 it("keeps a character split between two chunks of the browser's answer", async () => {

@@ -425,7 +425,7 @@ const TOO_LARGE = /^413\b|\(413\)|request is too large|request is larger than|re
 export const TOO_LARGE_ERROR = "The request was too large for the model's server: this thread holds too much, often large images. Start a new thread to go on.";
 
 /** A model host's refusal to load a model that doesn't fit its GPUs or RAM: `too_big`, answered 507 (host/API.md). */
-const DOESNT_FIT = /^507\b/;
+const DOESNT_FIT = /^507\b|^503: \{"code":"too_big"/;
 
 /** A reply's error, plainly: a request too large for the server says what to do about it; a model that doesn't fit says why. */
 export function replyError(message: string): string {

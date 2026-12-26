@@ -3,6 +3,7 @@ import { StringEnum } from "./string-enum.ts";
 import { BROWSE_ACTIONS, type Browser, clamp, copyName, cutPage, outside, OUTSIDE_GUIDELINE, FETCH_BYTES, FETCH_TOO_LARGE, fetchArgv, fetchedPage, kiwixLines, kiwixPage, kiwixSearch, maskSecrets, offlineQuery, OUTPUT_OVER, RENDER_MS, renderArgv, renderedPage, SEARCH_CATEGORIES, SEARCH_TIMES, searxngSearch, type ExecutionTarget, type FetchedPage } from "@lyrica/core";
 import { Type } from "typebox";
 import { setToolsOff } from "./gate.ts";
+import { ORDERED } from "./workspace.ts";
 import type { PageReader } from "./reader.ts";
 
 // web_search and web_fetch (DESIGN.md, "Switches in the message box"). The
@@ -200,6 +201,7 @@ export function createWebExtension(web: WebTools): ExtensionFactory {
       promptSnippet: "use a web page: click, fill in fields, log in; open a page web_fetch was refused",
       promptGuidelines: [OUTSIDE_GUIDELINE],
       annotations: { openWorldHint: true },
+      ...ORDERED,
       parameters: Type.Object({
         action: StringEnum(web.handover ? [...BROWSE_ACTIONS, "handover"] as const : BROWSE_ACTIONS, { description: "open: go to url. read: the page again, from offset. click: the numbered thing. type: text into the numbered field, replacing what it holds. select: the option named by text in the numbered select. attach: a file of this conversation's (path) into the numbered file field, which asks the user first. scroll: a screen down or up, for a page that loads more as it scrolls. back: the page before. screenshot: the visible part as an image. close: close the browser, keeping its logins." + (web.handover ? " handover: pause and offer the live page to the user when they need to sign in, complete a human check or take control. Never ask them to send credentials in chat." : "") }),
         url: Type.Optional(Type.String({ description: "open: an http or https URL." })),

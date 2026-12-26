@@ -2,7 +2,7 @@
 // from what the `vision` task's model sees, for names a machine made up; a name a person chose stays unless asked. Principles 1 and 2: the call goes through core/models with the thread's own CallContext, so a private or
 // local-only thread gets local models only. The image and the names are never logged; the call is recorded like any other (task, model).
 import { posix } from "node:path";
-import { WORKDIR, type CallContext, type Models, type Pool, type Workspace } from "@lyrica/core";
+import { WORKDIR, replyFailure, type CallContext, type Models, type Pool, type Workspace } from "@lyrica/core";
 import { modelRuntimeFor, piModelFor, timedReply } from "@lyrica/extension";
 import type { AutoName } from "./api.ts";
 
@@ -154,7 +154,7 @@ async function ask(models: Models, ctx: CallContext, t: { userId: string; pool: 
       systemPrompt: SYSTEM,
       messages: [{ role: "user", content: [{ type: "text", text: "Name this image." }, { type: "image", ...image }], timestamp: Date.now() }],
     }, { signal }), model.contextWindow);
-    if (r.stopReason === "error") throw new Error(r.errorMessage ?? "the vision model failed");
+    if (r.stopReason === "error") throw replyFailure(r.errorMessage ?? "the vision model failed");
     if (pace) models.recordPace(t.userId, t.threadId, pace, "vision", t.pool);
     return r;
   });

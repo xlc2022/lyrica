@@ -23,7 +23,7 @@ export const AUTO_RESOLVE_DAYS = 7;
 
 interface Row {
   pool: Pool; thread: string; parent: string; working: number; unseen: number;
-  anchor: number | null; resolved_at: string | null; needs_you: number; queued: number;
+  anchor: number | null; resolved_at: string | null; needs_you: number; queued: number; owes_report: number;
 }
 
 /** A project's thread for the project chat and the sidebar. */
@@ -103,8 +103,8 @@ export class ChildThreads implements ThreadsHost {
   private readonly queue = new Map<string, { task: string; parent: string }>();
   /**
    * Children working on a task from their parent, by `user/pool/thread`:
-   * whether they have messaged the parent since. In memory only: a restart
-   * tells the parent anyway (`recover`).
+   * whether they have messaged the parent since. While they haven't, their
+   * row says so too (`owes_report`), so a restart keeps the debt (`recover`).
    */
   private readonly tasked = new Map<string, { reported: boolean; waiting?: { since: number; clear?: number } }>();
   /**
@@ -420,7 +420,10 @@ export class ChildThreads implements ThreadsHost {
       const row = this.row(userId, from.pool, from.threadId);
       if (!row || !from.view.own.getThread(row.parent)) throw new Error("this thread's parent is gone");
       const t = this.tasked.get(`${userId}/${from.pool}/${from.threadId}`);
-      if (t) t.reported = true;
+      if (t && !t.reported) {
+        t.reported = true;
+        this.owes(userId, from.pool, from.threadId, false);
+      }
       this.reports.add(`${userId}/${from.pool}/${from.threadId}`);
       this.noticed.delete(`${userId}/${from.pool}/${from.threadId}`);
       const needsYou = !!opts.needsYou && !!from.view.own.getThread(row.parent)?.project;
@@ -429,7 +432,7 @@ export class ChildThreads implements ThreadsHost {
       // The mention shows as the current title, so none is written beside it.
       const head = needsYou ? `Child thread [t:${from.threadId}] is waiting on the person` : `Update from child thread [t:${from.threadId}]`;
       const wakes = needsYou || !!opts.question;
-      this.deliver(userId, from.pool, row.parent, `${head}:\n${text}`, from.threadId, needsYou ? "waiting" : "update", wakes ? "now" : undefined);
+      this.deliver(userId, from.pool, row.parent, `${head}:\n${text}`, from.threadId, needsYou ? "waiting" : "update", wakes ? "now" : "end");
       if (from.view.own.getThread(row.parent)?.project) this.o.updated?.(userId, from.pool, row.parent, from.threadId);
       return wakes ? "wakes" : "update";
     }
@@ -523,6 +526,18 @@ export class ChildThreads implements ThreadsHost {
   /** The thread works on a task from its parent, and owes it a report. */
   private task(userId: string, pool: Pool, thread: string): void {
     this.tasked.set(`${userId}/${pool}/${thread}`, { reported: false });
+    this.owes(userId, pool, thread, true);
+  }
+
+  /** The task is over: its parent was told, or nobody needs to be. */
+  private endTask(userId: string, pool: Pool, thread: string): void {
+    if (this.tasked.delete(`${userId}/${pool}/${thread}`)) this.owes(userId, pool, thread, false);
+  }
+
+  private owes(userId: string, pool: Pool, thread: string, owes: boolean): void {
+    try {
+      this.db(userId, (db) => db.prepare("UPDATE child_threads SET owes_report = ? WHERE pool = ? AND thread = ?").run(owes ? 1 : 0, pool, thread));
+    } catch { /* locked */ }
   }
 
   /** A child's checks still fail after the last round: its parent hears when the turn ends, from lyricad rather than from the agent. */
@@ -539,14 +554,18 @@ export class ChildThreads implements ThreadsHost {
    * person writes in it (`noticed`). A stopped turn tells nobody: whoever
    * stopped it knows. A turn the tool limits stopped (`limited`) wakes the
    * parent at once, task or none, so it looks and nudges the child on if
-   * its work isn't done, instead of waiting on a thread that is idle.
+   * its work isn't done, instead of waiting on a thread that is idle. A
+   * turn that ended because no model can answer now took nothing: its message
+   * waits, and the turn it goes in reports.
    */
   ended(userId: string, pool: Pool, thread: string, how: "done" | "error" | "stopped" | "limited", error?: string): void {
     const key = `${userId}/${pool}/${thread}`;
     // An error from a plan's usage limit: the parent was told the child waits for the reset, so nobody is asked to nudge it.
     const planWait = this.planWaits.get(key);
     const waitsForPlan = how === "error" && planWait !== undefined && planWait > Date.now();
-    if (how !== "error") this.planWaits.delete(key);
+    const host = this.o.host().peek(userId, pool, thread);
+    const held = how === "done" && !!host?.working;
+    if (how !== "error" && !held) this.planWaits.delete(key);
     this.markStopped(userId, pool, thread, how === "stopped");
     const wake = this.parentWakes.get(key);
     if (wake?.running) {
@@ -563,12 +582,12 @@ export class ChildThreads implements ThreadsHost {
     const checks = this.exhausted.get(key);
     this.exhausted.delete(key);
     if (checks && how !== "stopped" && this.checksReport(userId, pool, thread, checks, t && !t.reported, how === "error", error)) {
-      this.tasked.delete(key);
+      this.endTask(userId, pool, thread);
       if (how === "error") this.noticed.add(key);
       return;
     }
     if (how === "limited") {
-      this.tasked.delete(key);
+      this.endTask(userId, pool, thread);
       let row: Row | undefined;
       try { row = this.row(userId, pool, thread); } catch { return; /* locked */ }
       if (!row) return;
@@ -579,12 +598,24 @@ export class ChildThreads implements ThreadsHost {
     }
     this.drainWakes(userId);
     if (!t) return;
+    if (held) {
+      const ask = host!.contextQuestion;
+      if (!ask) {
+        // A plan's reset was told already (`planWaiting`).
+        if (!this.planWaits.has(key)) t.waiting = { since: Date.now() };
+        return;
+      }
+      let parent: string | undefined;
+      try { parent = this.row(userId, pool, thread)?.parent; } catch { return; /* locked */ }
+      if (parent) this.deliver(userId, pool, parent, `Child thread [t:${thread}] is waiting on the person:\nIt can't start until they enter the context window of ${ask.model} in that thread.`, thread, "waiting", "now");
+      return;
+    }
     // A progress pause: it waits on something that wakes it, so its report is what it says once the wait is over (`watchWaits`).
     if (how === "done" && !t.reported && this.pausing(userId, pool, thread)) {
       t.waiting = { since: Date.now() };
       return;
     }
-    this.tasked.delete(key);
+    this.endTask(userId, pool, thread);
     if (how === "stopped" || waitsForPlan || (how === "done" && t.reported) || (how === "error" && this.noticed.has(key))) return;
     let row: Row | undefined;
     try { row = this.row(userId, pool, thread); } catch { return; /* locked */ }
@@ -614,7 +645,8 @@ export class ChildThreads implements ThreadsHost {
    * lyricad's tick: a child keeping its report while it waits (`ended`) that is idle with nothing left to wait
    * on, on two looks `WAIT_GRACE_MS` apart (a job's end wakes its thread a few seconds later), or that has waited
    * `WAIT_REPORT_MS`: its parent gets its last message as its report now, so a command that died without waking
-   * it, or checks that never finish, can't leave the parent waiting on it for good.
+   * it, or checks that never finish, can't leave the parent waiting on it for good. One whose message waits
+   * for a model that long still owes its report: it answers by itself once a model can.
    */
   watchWaits(now = Date.now()): void {
     for (const [key, t] of this.tasked) {
@@ -624,11 +656,18 @@ export class ChildThreads implements ThreadsHost {
       if (this.locking.has(userId) || !this.recovered.has(userId)) continue;
       try {
         if (this.o.host().busy(userId, pool, thread) || this.waiting.has(key)) continue;
-        const left = this.o.waits?.(userId, pool, thread, t.waiting.since) ?? [];
         const over = now - t.waiting.since >= WAIT_REPORT_MS;
+        if (this.o.host().peek(userId, pool, thread)?.working) {
+          const parent = over && this.row(userId, pool, thread)?.parent;
+          if (!parent) continue;
+          delete t.waiting;
+          this.deliver(userId, pool, parent, `Child thread [t:${thread}] has waited ${Math.round(WAIT_REPORT_MS / 60_000)} minutes for a model that can answer. It carries on by itself once one can.`, thread, "update", "batch");
+          continue;
+        }
+        const left = this.o.waits?.(userId, pool, thread, t.waiting.since) ?? [];
         if (left.length && !over) { delete t.waiting.clear; continue; }
         if (!left.length && (t.waiting.clear ??= now) > now - WAIT_GRACE_MS) continue;
-        this.tasked.delete(key);
+        this.endTask(userId, pool, thread);
         const row = this.row(userId, pool, thread);
         if (!row) continue;
         if (!left.length) {
@@ -782,7 +821,7 @@ export class ChildThreads implements ThreadsHost {
     const userId = from.user.id;
     const row = this.row(userId, from.pool, id);
     if (!row || row.parent !== from.threadId) throw new Error(`[t:${id}] isn't a child thread of this one`);
-    this.tasked.delete(`${userId}/${from.pool}/${id}`);
+    this.endTask(userId, from.pool, id);
     const host = this.o.host();
     // One whose message waits for a model would start by itself later.
     if (!host.busy(userId, from.pool, id) && !host.peek(userId, from.pool, id)?.working) return false;
@@ -1275,7 +1314,7 @@ export class ChildThreads implements ThreadsHost {
       this.task(userId, next.pool, next.thread);
       await this.o.host().get(userId, next.pool, next.thread).send(q.task, { fromParent: q.parent });
     } catch {
-      this.tasked.delete(key);
+      this.endTask(userId, next.pool, next.thread);
       this.deliver(userId, next.pool, next.parent, `Queued thread [t:${next.thread}] couldn't start, and is idle. Message it to go on.`, next.thread, "update", "now");
     }
   }
@@ -1359,11 +1398,33 @@ export class ChildThreads implements ThreadsHost {
    * At unlock: children a restart left working are idle now, never resumed
    * here, since a turn cut off partway may have done half of something. Each
    * says so under its cut-off reply, and its parent is told and woken, to
-   * message the ones that should go on. Once per user per process.
+   * message the ones that should go on. Once per user per process. Idle ones
+   * that still owe a report keep owing it, whatever they waited on
+   * (`watchWaits`). Then, at each unlock, a parent whose wake went with the
+   * restart or Lock is woken for the notices it hasn't answered.
    */
   recover(userId: string): void {
-    if (this.recovered.has(userId)) return;
-    const cut = this.rows(userId).filter((r) => r.working && !this.o.host().busy(userId, r.pool, r.thread));
+    if (!this.recovered.has(userId)) this.recoverChildren(userId);
+    const parents = new Map<string, { pool: Pool; parent: string; children: Set<string> }>();
+    for (const r of this.rows(userId)) {
+      const key = `${r.pool}/${r.parent}`;
+      if (!parents.has(key)) parents.set(key, { pool: r.pool, parent: r.parent, children: new Set() });
+      parents.get(key)!.children.add(r.thread);
+    }
+    for (const { pool, parent, children } of parents.values()) {
+      const child = this.missedWake(userId, pool, parent, children);
+      if (child) this.queueParentWake(userId, pool, parent, child, "now");
+    }
+  }
+
+  private recoverChildren(userId: string): void {
+    const rows = this.rows(userId);
+    const cut = rows.filter((r) => r.working && !this.o.host().busy(userId, r.pool, r.thread));
+    for (const r of rows) {
+      if (!r.owes_report) continue;
+      if (cut.includes(r)) this.owes(userId, r.pool, r.thread, false); // its parent is told below
+      else this.tasked.set(`${userId}/${r.pool}/${r.thread}`, { reported: false, waiting: { since: Date.now() } });
+    }
     for (const r of cut) {
       try {
         const view = this.o.memory.openThreadView(userId, r.pool);
@@ -1430,19 +1491,19 @@ export class ChildThreads implements ThreadsHost {
   }
 
   /** Into the parent: its live session, or its stored thread; the open views see it either way. */
-  /** `wake`: "now" for what needs an answer or went wrong, "batch" for a report (`CHILD_WAKE_MS`). */
-  private deliver(userId: string, pool: Pool, parent: string, content: string, child: string, status: "update" | "waiting" = "update", wake?: "now" | "batch"): void {
+  /** `wake`: "now" for what needs an answer or went wrong, "batch" for a report (`CHILD_WAKE_MS`), "end" for a message whose wake comes as the child's turn ends (`ended`). */
+  private deliver(userId: string, pool: Pool, parent: string, content: string, child: string, status: "update" | "waiting" = "update", wake?: "now" | "batch" | "end"): void {
     const ref = { user: { id: userId }, pool, threadId: parent } as Parameters<Delegation["deliver"]>[0];
     // Only what wakes at once joins a running wake's turn; anything else would cost it a model call of its own.
     const running = this.parentWakes.get(`${userId}/${pool}/${parent}`);
     const joinRunning = wake === "now" && !!running?.running;
     if (running?.running && !joinRunning) running.unseen.add(child);
     this.unanswered.delete(`${userId}/${pool}/${child}`);
-    const details = { childDelivery: true, joinRunning, status, threads: [child], id: randomBytes(8).toString("hex") };
+    const details = { childDelivery: true, joinRunning, ...(wake ? { wakes: true } : {}), status, threads: [child], id: randomBytes(8).toString("hex") };
     try {
       this.o.delegation.deliver(ref, content, details);
       this.o.host().delivered(userId, pool, parent, content, details);
-      if (wake) this.queueParentWake(userId, pool, parent, child, wake);
+      if (wake && wake !== "end") this.queueParentWake(userId, pool, parent, child, wake);
     } catch { /* locked */ }
   }
 
@@ -1520,6 +1581,21 @@ export class ChildThreads implements ThreadsHost {
         if (e.details.threads.some((t) => typeof t === "string" && children.has(t))) return true;
       }
       return hasMore;
+    } finally { view.close(); }
+  }
+
+  /** A child whose notice should have woken the parent, and came after its model last answered: `unread`, from the stored thread alone. */
+  private missedWake(userId: string, pool: Pool, parent: string, children: Set<string>): string | undefined {
+    const view = this.o.memory.openThreadView(userId, pool);
+    try {
+      for (const { data } of view.own.entryPage(parent, { roles: ["assistant", "custom_message"], limit: UNREAD_SCAN }).entries.reverse()) {
+        const e = data as { type?: string; message?: { role?: string; stopReason?: string }; details?: { wakes?: unknown; threads?: unknown } };
+        if (e.type === "message" && e.message?.role === "assistant" && e.message.stopReason !== "error") return undefined;
+        if (!e.details?.wakes || !Array.isArray(e.details.threads)) continue;
+        const child = e.details.threads.find((t) => typeof t === "string" && children.has(t)) as string | undefined;
+        if (child) return child;
+      }
+      return undefined;
     } finally { view.close(); }
   }
 

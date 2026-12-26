@@ -3,7 +3,7 @@ import { BUILD } from "./build.ts";
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
 import { SessionManager, type AgentSession, type AgentSessionEvent } from "@earendil-works/pi-coding-agent";
 import {
-  ANSWER, answerMark, callArgs, recentWorkAllowed, WELCOME_LIMITS, alwaysAllowPrefix, CloudModelForbidden, ContextUnknown, FROM_PARENT, fromParent, HEALTH_MS, isPlan, isPlanLimit, isUnreachable, planLimitReset, NoModel, Offline, PlanWaiting, ROUTINE, WAKEUP, WATCHING, WATCHING_MARK,
+  ANSWER, answerMark, callArgs, recentWorkAllowed, WELCOME_LIMITS, alwaysAllowPrefix, CloudModelForbidden, ContextUnknown, FROM_PARENT, fromParent, HEALTH_MS, isPlan, isPlanLimit, planLimitReset, replyFailure, cantRun, NoModel, Offline, PlanWaiting, ROUTINE, WAKEUP, WATCHING, WATCHING_MARK,
   createTask, type ChildStatus, type JobProgress, type Memory, type Models, type PersonaStore, type Pool, type PoolView, type Skill, type Users, type Workspace,
 } from "@lyrica/core";
 import {
@@ -121,7 +121,30 @@ export class ThreadHost {
     opts.delegation.events.on("event", (e: DelegationEvent) => {
       const event: Api.DelegationEvent = e;
       for (const id of new Set([e.parentThreadId, e.threadId])) this.threads.get(`${e.userId}/${e.pool}/${id}`)?.publish({ type: "delegation", event });
+      if (e.type === "finished" || e.type === "stopped") this.endLent(e.userId, e.pool, (thread) => thread === e.threadId);
     });
+  }
+
+  /**
+   * A yes to a subagent's held call that its parent's turn has ended with: it stays while the subagent the parent
+   * continued works on in the background, and ends with it. Each subagent's thread, with its parent's.
+   */
+  private readonly lent = new Map<string, { userId: string; pool: Pool; thread: string; parent: string }>();
+
+  /** Keeps the grant of a subagent that is at work past its parent's turn. False if it isn't, so the grant ends now. */
+  lend(userId: string, pool: Pool, thread: string, parent: string): boolean {
+    if (!this.opts.delegation.atWork(userId, pool, thread)) return false;
+    this.lent.set(`${userId}/${pool}/${thread}`, { userId, pool, thread, parent });
+    return true;
+  }
+
+  /** Ends the grants kept for the user's subagents that `ends` picks, by their thread and their parent's. */
+  endLent(userId: string, pool: Pool, ends: (thread: string, parent: string) => boolean): void {
+    for (const [key, l] of this.lent) {
+      if (l.userId !== userId || l.pool !== pool || !ends(l.thread, l.parent)) continue;
+      this.lent.delete(key);
+      try { this.opts.workspace.settings(userId).clearGrant(l.thread); } catch { /* locked: nothing to use it either */ }
+    }
   }
 
   /** The permission requests waiting in any of the user's threads, held ones included wherever their threads are. */
@@ -193,7 +216,11 @@ export class ThreadHost {
         } catch (err) { note = `The person approved your plan, but this thread can't leave Plan mode: ${(err as Error).message}.`; }
       }
     } else {
-      if (allowed) settings.grantHeld(where, grantKey(request.tool, (request.args ?? {}) as Record<string, unknown>, request.machine, request.cwd));
+      if (allowed) {
+        // A new yes, which its parent hasn't been told of yet: it isn't the one kept from before.
+        this.lent.delete(`${userId}/${pool}/${where}`);
+        settings.grantHeld(where, grantKey(request.tool, (request.args ?? {}) as Record<string, unknown>, request.machine, request.cwd));
+      }
       note = heldNote(request, allowed);
     }
     const target = request.subagent?.parentThreadId ?? where;
@@ -447,7 +474,7 @@ export class HostedThread {
   private gpuWait: Api.GpuWait | null = null;
 
   constructor(private readonly o: HostOptions, readonly userId: string, readonly pool: Pool, readonly threadId: string,
-    private readonly release: () => void, host: ThreadHost) {
+    private readonly release: () => void, private readonly host: ThreadHost) {
     this.stream = new ThreadStream((event) => this.o.onEvent?.(this.userId, this.pool, this.threadId, event));
     this.permissionQueue = new PermissionQueue({
       pool, threadId, permissionMs: o.permissionMs,
@@ -826,7 +853,8 @@ export class HostedThread {
   /**
    * The person answered a held request: the agent hears it as a wake, now, or
    * after the turn running. A yes's grant (`grant`, the thread it is for)
-   * lasts only for the turn that tells the agent: used or not, it ends with it, and
+   * lasts only for the turn that tells the agent, or, for a subagent that turn
+   * continued in the background, until the subagent ends: used or not, it ends with it, and
    * Stop or an answer the agent is never told takes it too.
    */
   async resume(note: string, grant?: string): Promise<void> {
@@ -847,8 +875,12 @@ export class HostedThread {
     return this.answering.map((a) => a.note).join("\n\n");
   }
 
-  /** The grants the running turn was told of end. */
-  private endGrants(): void { for (const a of this.answering.splice(0)) if (a.grant) this.clearGrant(a.grant); }
+  /** The grants the running turn was told of end with it. One for a subagent still at work stays with the subagent, unless the turn was stopped. */
+  private endGrants(stopped = false): void {
+    for (const { grant } of this.answering.splice(0)) {
+      if (grant && (stopped || !this.host.lend(this.userId, this.pool, grant, this.threadId))) this.clearGrant(grant);
+    }
+  }
 
   /** Answers the agent won't be told, and their grants, go. */
   private dropAnswers(): void { for (const a of this.answers.splice(0)) if (a.grant) this.clearGrant(a.grant); }
@@ -1025,8 +1057,8 @@ export class HostedThread {
         this.heldWake = undefined;
         childWake = false;
         wake = undefined;
-        // A yes the agent was told in this turn lasts only for it.
-        this.endGrants();
+        // A yes the agent was told in this turn lasts only for it, and for a subagent it continued.
+        this.endGrants(aborted);
         // None opened: it was stopped before anything was sent.
         if (opened) {
           await this.afterTurn(opened, aborted);
@@ -1077,7 +1109,7 @@ export class HostedThread {
       // Shutdown, Lock or forgetting closes it: a child keeps its record of working, so a restart tells its parent.
       if (!this.closing) this.o.onTurn?.(this.userId, this.pool, this.threadId, false, theirs);
       // A turn that failed or couldn't start takes the grants it was told of; answers that came as it ended go now.
-      this.endGrants();
+      this.endGrants(aborted);
       if (this.closing) this.dropAnswers();
       else if (this.answers.length && !this.held && !this.contextAsk) queueMicrotask(() => { this.tellAnswers().catch(() => {}); });
     }
@@ -1374,7 +1406,11 @@ export class HostedThread {
     retry?.abort();
     // A held request stays for the person, unless it is the person's own Stop, which also takes any unused yes.
     this.permissionQueue.stop(byPerson);
-    if (byPerson) { this.dropAnswers(); this.clearGrant(this.threadId); }
+    if (byPerson) {
+      this.dropAnswers();
+      this.clearGrant(this.threadId);
+      this.host.endLent(this.userId, this.pool, (_, parent) => parent === this.threadId);
+    }
     if (this.queued.length) {
       const waiting = this.queued.splice(0);
       if (!byPerson) for (const { text } of waiting) this.steering.add({ text, handed: false, prompt: false, person: true });
@@ -1759,7 +1795,7 @@ export class HostedThread {
             systemPrompt: "Write a short title, at most six words, for the conversation below. Reply with the title only, no quotes.",
             messages: [{ role: "user", content: said, timestamp: Date.now() }],
           }), model.contextWindow);
-          if (r.stopReason === "error") throw new Error(r.errorMessage ?? "the title model failed");
+          if (r.stopReason === "error") throw replyFailure(r.errorMessage ?? "the title model failed");
           if (pace) models.recordPace(this.userId, this.threadId, pace, "title", this.pool);
           return r;
         });
@@ -1823,7 +1859,7 @@ export class HostedThread {
             // A plan out of usage: the thread waits for it to reset, the person hears so once a turn, and a turn it ends carries on then.
             const limited = this.planLimit(provider, m.errorMessage);
             this.limitCut = limited ? provider : undefined;
-            const offline = isUnreachable(m.errorMessage) && this.opened ? this.wentAway(provider) : undefined;
+            const offline = this.wentAway(m.errorMessage)?.offline;
             if (offline) this.emit({ type: "offline", task: offline.task, tried: offline.tried });
             else this.emit({ type: "error", message: replyError(m.errorMessage), reply: true });
             if (limited && !this.limitNoticed.has(provider)) {
@@ -1871,9 +1907,13 @@ export class HostedThread {
           queueMicrotask(() => session?.abortRetry());
           break;
         }
-        const away = isUnreachable(e.errorMessage);
+        const away = this.wentAway(e.errorMessage);
+        if (away?.stuck) {
+          const session = this.opened?.session;
+          queueMicrotask(() => session?.abortRetry());
+          break;
+        }
         if (away && this.opened) {
-          this.o.models.reportDown(this.opened.session.model?.provider ?? "");
           // With no model left to try, retrying the one that's away only keeps the agent waiting: the turn ends, and says so.
           const session = this.opened.session;
           this.retrying = this.opened.prepare({ retry: true, ...(d && !d.accepted ? { deferRecord: (record: () => void) => { d.record = record; } } : {}) })
@@ -1937,15 +1977,30 @@ export class HostedThread {
     this.o.threads?.planWaiting?.(this.userId, this.pool, this.threadId, this.o.models.endpoint(this.userId, endpointId)?.name ?? "its plan", until);
   }
 
-  /** The endpoint couldn't be reached: marks it down, and returns the chat's Offline when no model is left. */
-  private wentAway(endpointId: string): Offline | undefined {
-    this.o.models.reportDown(endpointId);
-    try {
-      this.o.models.resolve("chat", this.o.models.callContext(this.userId, this.pool, this.threadId));
-      return undefined;
-    } catch (err) {
-      return err instanceof Offline ? err : undefined;
-    }
+  /**
+   * What a failed reply's text says of its model, if another one should answer: what failed is marked, so the next
+   * resolve passes over it. `offline` when its machine is away and no model is left. A model its host can't run is
+   * marked only when another can answer; else it is the reply's own failure, and `stuck` when it never fits there.
+   */
+  private wentAway(message: string): { offline?: Offline; stuck?: true } | undefined {
+    const { models } = this.o;
+    const at = this.opened?.session.model;
+    const offering = at && models.offerings(this.userId, at.provider).find((o) => o.modelId === at.id);
+    if (!offering) return undefined;
+    const err = replyFailure(message);
+    const call = models.callContext(this.userId, this.pool, this.threadId);
+    const next = (tried?: ReadonlySet<string>): Offline | undefined => {
+      try {
+        models.resolve("chat", call, {}, tried ? { exceptModels: tried } : {});
+        return undefined;
+      } catch (e) {
+        return e instanceof Offline ? e : undefined;
+      }
+    };
+    if (cantRun(err) && next(new Set([offering.id]))) return err.code === "too_big" ? { stuck: true } : undefined;
+    if (!models.passOver(offering.endpointId, offering.id, err)) return undefined;
+    const offline = next();
+    return offline ? { offline } : {};
   }
 
   /** Answer the stored opening, retaining Pi's prompt hooks, loadout and retry lifecycle. */
