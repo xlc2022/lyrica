@@ -1,6 +1,6 @@
 import { randomBytes, timingSafeEqual } from "node:crypto";
-import { createServer, request as httpRequest, type ClientRequest, type IncomingHttpHeaders, type IncomingMessage, type Server, type ServerResponse } from "node:http";
-import { request as httpsRequest, type RequestOptions } from "node:https";
+import { Agent as HttpAgent, createServer, request as httpRequest, type ClientRequest, type IncomingHttpHeaders, type IncomingMessage, type Server, type ServerResponse } from "node:http";
+import { Agent as HttpsAgent, request as httpsRequest, type RequestOptions } from "node:https";
 import { lookup } from "node:dns/promises";
 import { connect, isIP, type AddressInfo, type Socket } from "node:net";
 import * as tls from "node:tls";
@@ -69,8 +69,17 @@ export interface Relay {
   close(): void;
 }
 
-/** Headers never passed on: the proxy's own, and what Node's request sets itself. */
-const DROPPED = new Set(["host", "connection", "keep-alive", "proxy-authorization", "proxy-connection", "transfer-encoding", "upgrade"]);
+/**
+ * Headers never passed on: the proxy's own, those about one connection (trailers aren't relayed, so neither is their
+ * announcement), and what Node's request sets itself. A body the run sent chunked goes on chunked (`framing`).
+ */
+const DROPPED = new Set(["host", "connection", "keep-alive", "proxy-authorization", "proxy-connection", "te", "trailer", "transfer-encoding", "upgrade"]);
+
+/** Whether a request carries a body. */
+const hasBody = (headers: IncomingHttpHeaders) => headers["transfer-encoding"] !== undefined || Number(headers["content-length"] ?? 0) > 0;
+
+/** How a streamed body is delimited on its way out. Said for every method: Node's request adds nothing by itself for a GET or a DELETE. */
+const framing = (req: IncomingMessage): IncomingHttpHeaders => req.headers["transfer-encoding"] !== undefined ? { "transfer-encoding": "chunked" } : {};
 
 /**
  * Hosts gh's downloads are redirected to (logs, artifacts, archives),
@@ -94,9 +103,9 @@ const upstreamCAs = () => typeof tls.getCACertificates !== "function" ? undefine
  * with TLS inside the tunnel, as a model host is (core/src/models/tailnet.ts).
  * Node's request takes its own connection for that one request, as does a
  * Git host's name while the proxy is in use (its lookup decides); every other
- * host keeps the default agent and its kept-alive connections.
+ * host keeps the relay's agent and its kept-alive connections.
  */
-function tunnelTo(host: string, port: number, secure: boolean, mayResolveInto: boolean): Pick<RequestOptions, "createConnection"> {
+function tunnelTo(host: string, port: number, secure: boolean, mayResolveInto: boolean): Pick<RequestOptions, "createConnection" | "agent"> {
   // A Git host's name may point into the tailnet (a public name with a 100.x record): only the lookup says.
   if (!viaTailnet(host) && !(mayResolveInto && tailnetProxied() && !isIP(host))) return {};
   const createConnection: NonNullable<RequestOptions["createConnection"]> = (o, cb) => {
@@ -107,7 +116,7 @@ function tunnelTo(host: string, port: number, secure: boolean, mayResolveInto: b
     }, (err: Error) => cb(err, undefined as never));
     return undefined;
   };
-  return { createConnection };
+  return { createConnection, agent: undefined };
 }
 
 /** A request's own connection through Mullvad (RelaySpec.mullvad), with TLS inside it end to end. */
@@ -270,8 +279,7 @@ export const UPLOADS_OFF = "Uploads are off in this conversation: only GET, HEAD
 export function readOnlyRequest(method: string | undefined, path: string, headers: IncomingHttpHeaders): "yes" | "upload-pack" | "no" {
   const m = String(method ?? "GET").toUpperCase();
   if (METHOD_OVERRIDES.some((h) => headers[h] !== undefined) || headers.upgrade !== undefined) return "no";
-  const body = headers["transfer-encoding"] !== undefined || Number(headers["content-length"] ?? 0) > 0;
-  if (READS.has(m)) return body ? "no" : "yes";
+  if (READS.has(m)) return hasBody(headers) ? "no" : "yes";
   const route = path.split("?")[0]!.toLowerCase();
   const type = String(headers["content-type"] ?? "").toLowerCase();
   return m === "POST" && route.endsWith("/git-upload-pack") && type.startsWith("application/x-git-upload-pack-request") ? "upload-pack" : "no";
@@ -308,6 +316,8 @@ export async function openRelay(spec: RelaySpec): Promise<Relay> {
     return contexts.get(host)!;
   };
   const ends = new Set(forge.flatMap(hostsOf).filter((h) => spec.reaches(h)));
+  // This relay's own connections to its Git hosts: never one that another run's requests went over.
+  const agents = { http: new HttpAgent({ keepAlive: true }), https: new HttpsAgent({ keepAlive: true }) };
   const sockets = new Set<Socket>();
   const track = (s: Socket) => { sockets.add(s); s.on("close", () => sockets.delete(s)); s.on("error", () => s.destroy()); return s; };
 
@@ -339,6 +349,7 @@ export async function openRelay(spec: RelaySpec): Promise<Relay> {
     // The Host the client asked for, set here: with a connection of its own (tunnelTo) Node has no agent, takes 80 as the
     // default port and would send "github.com:80" over TLS, which GitHub answered with redirects until git gave up.
     return request({ protocol: base.protocol, hostname: hostname(base.host), port: base.port || undefined, method, path, headers: { ...headers, host: to },
+      agent: secure ? agents.https : agents.http,
       ...secure ? { ca: upstreamCAs() } : {},
       ...spec.mullvad && !spec.upstreams?.[to] ? throughMullvad(spec.mullvad, hostname(base.host), Number(base.port) || (secure ? 443 : 80), secure)
         : tunnelTo(hostname(base.host), Number(base.port) || (secure ? 443 : 80), secure, true) }, onAnswer);
@@ -364,10 +375,15 @@ export async function openRelay(spec: RelaySpec): Promise<Relay> {
     out.end(body);
   });
 
+  /** The request Node makes for one of the run's, or a 400 to the run when Node refuses to: never an error thrown in lyricad. */
+  const opened = (req: IncomingMessage, res: ServerResponse, make: () => ClientRequest): ClientRequest | undefined => {
+    try { return make(); } catch { refuse(req, res, 400, "That request can't be passed on.\n"); return undefined; }
+  };
+
   const forward = (to: string, path: string, req: IncomingMessage, res: ServerResponse, headers: IncomingHttpHeaders, capture?: (body: Buffer) => void,
     body?: Buffer, rest = false) => {
-    const out = send(to, path, req.method, headers, (up) => {
-      if (!passHead(out, up, res)) return;
+    const out = opened(req, res, () => send(to, path, req.method, body && !rest ? headers : { ...headers, ...framing(req) }, (up) => {
+      if (!passHead(out!, up, res)) return;
       // A create's answer is asked for uncompressed; one that comes compressed anyway is passed on unread.
       if (!capture || up.headers["content-encoding"]) { up.pipe(res); return; }
       // A create's answer is small and worth a look; anything larger is piped on without a record.
@@ -375,7 +391,8 @@ export async function openRelay(spec: RelaySpec): Promise<Relay> {
       let size = 0;
       up.on("data", (c: Buffer) => { res.write(c); if (size < CAPTURE_LIMIT) { chunks.push(c); size += c.length; } });
       up.on("end", () => { res.end(); if (size <= CAPTURE_LIMIT) capture(Buffer.concat(chunks)); });
-    });
+    }));
+    if (!out) return;
     out.on("error", () => { if (!res.headersSent) res.writeHead(502).end(); else res.destroy(); });
     // `rest`: the body so far was read first, and the rest of the request follows it.
     if (body && rest) { out.write(body); req.pipe(out); } else if (body) out.end(body); else req.pipe(out);
@@ -407,6 +424,8 @@ export async function openRelay(spec: RelaySpec): Promise<Relay> {
   const git = createServer((req, res) => {
     const to = via.get(req.socket)!;
     const path = req.url ?? "/";
+    // No Git host reads a body on these, and servers differ on what they do with one.
+    if (READS.has(String(req.method)) && hasBody(req.headers)) return refuse(req, res, 400, `A ${req.method} to ${to} can't have a body.\n`);
     const headers = passed(req);
     const auth = String(req.headers.authorization ?? "");
     let c: ForgeCredential | undefined;
@@ -503,11 +522,12 @@ export async function openRelay(spec: RelaySpec): Promise<Relay> {
     if (port < 1 || port > 65535) return refuse(req, res, 400, `${port} isn't a port.\n`);
     const base = spec.upstreams?.[to] ? new URL(spec.upstreams[to]!) : undefined;
     const go = (address: string, p: number, tls: boolean, dial?: Dialer) => {
-      const out = (tls ? httpsRequest : httpRequest)({
-        host: address, port: p, method: req.method, path, agent: false, headers: { ...passed(req), host: to },
+      const out = opened(req, res, () => (tls ? httpsRequest : httpRequest)({
+        host: address, port: p, method: req.method, path, agent: false, headers: { ...passed(req), ...framing(req), host: to },
         ...tls ? { ca: upstreamCAs(), ...(isIP(host) ? {} : { servername: host }) } : {},
         ...dial ? throughMullvad(dial, address, p, tls) : {},
-      }, (up) => { if (passHead(out, up, res)) up.pipe(res); });
+      }, (up) => { if (passHead(out!, up, res)) up.pipe(res); }));
+      if (!out) return;
       out.on("error", (err) => { if (!res.headersSent) res.writeHead(502, { "content-type": "text/plain" }).end(dial ? `${err.message}.\n` : `${to} couldn't be reached.\n`); else res.destroy(); });
       if (kind === "upload-pack") {
         let size = 0;
@@ -530,8 +550,9 @@ export async function openRelay(spec: RelaySpec): Promise<Relay> {
   /** Mullvad on with uploads on: a plain http request through the relay as its proxy, sent on through the tunnel as it came. */
   const passOn = (url: URL, req: IncomingMessage, res: ServerResponse) => {
     const port = Number(url.port) || 80;
-    const out = httpRequest({ host: url.hostname, port, method: req.method, path: `${url.pathname}${url.search}`, headers: { ...passed(req), host: url.host },
-      ...throughMullvad(mullvad!, hostname(url.host), port, false) }, (up) => { if (passHead(out, up, res)) up.pipe(res); });
+    const out = opened(req, res, () => httpRequest({ host: url.hostname, port, method: req.method, path: `${url.pathname}${url.search}`, headers: { ...passed(req), ...framing(req), host: url.host },
+      ...throughMullvad(mullvad!, hostname(url.host), port, false) }, (up) => { if (passHead(out!, up, res)) up.pipe(res); }));
+    if (!out) return;
     out.on("error", (err) => { if (!res.headersSent) res.writeHead(502, { "content-type": "text/plain" }).end(`${err.message}.\n`); else res.destroy(); });
     req.pipe(out);
   };
@@ -606,6 +627,8 @@ export async function openRelay(spec: RelaySpec): Promise<Relay> {
       server.close();
       server.closeAllConnections();
       for (const s of sockets) s.destroy();
+      agents.http.destroy();
+      agents.https.destroy();
     },
   };
 }
