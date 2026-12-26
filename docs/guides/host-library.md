@@ -120,8 +120,18 @@ that card when you use this one.
 4. Load the model. The first load can take 2 minutes on a CMP 100-210.
 5. Check that the server is **Strata** in **Settings → Serving**.
 
-On a card with 16 GB, the context is 200K tokens. For 256K, set **KV cache** to **Q4_1**, leave
-**Context length** blank and reload the model.
+On a card with 16 GB, the context is 200K tokens. For 256K, set
+**KV cache** to **Q4_1**, leave **Context length** blank and reload the
+model.
+
+Strata does not use llama.cpp settings that it cannot take. A Q4_0 cache
+becomes F16, and a placement on several GPUs becomes **Auto**. The saved
+settings stay until you save new ones.
+
+To serve these files with llama.cpp on your other GPUs, open
+**Overview → Edit** on the host. Remove llama.cpp from the servers of the
+V100-class card, or exclude that card. The change applies at once. A loaded
+model stays on its card until it unloads.
 
 The model answers one request at a time. When a different chat uses it, the
 next message in the first chat takes longer, because the model reads that
