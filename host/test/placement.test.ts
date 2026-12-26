@@ -24,6 +24,12 @@ describe("requests a chat model serves at once", () => {
   });
 });
 
+it("saves Vision and MTP turned off for a model whose files for them have gone, and drops that drafter's limit", () => {
+  const off = { placement: { mode: "auto" as const }, vision: false, mtp: false };
+  expect(validate(textModel("m", 4), { ...off, draftMax: 15 }, [gpu(0, 24)], all)).toEqual(off);
+  expect(() => validate(textModel("m", 4), { ...off, vision: true }, [gpu(0, 24)], all)).toThrow("no vision projector");
+});
+
 describe("Muse Glimmer on Strata", () => {
   // The IQ3_XXS file, its drafter and projector, as the host reads them, on a CMP 100-210: 200K at f16 ran there with
   // 15.5 GiB in use, 256K at q4_1 ran, and 256K at f16 ran out of memory.

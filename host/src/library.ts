@@ -100,6 +100,8 @@ export interface TextModel {
   missingDraftBytes?: number;
   /** vLLM: the sliding-window cache a DFlash draft adds while it's used, as `kvWindows`. */
   draftWindow?: { elements: number; window: number };
+  /** An embedding GGUF that isn't pooled by its last token: llama.cpp reads each of its texts in one step (ubatch-size). */
+  readsWhole?: true;
   /** The GGUF carries its own MTP layers, so llama.cpp can draft with no second file. */
   builtInMtp?: boolean;
   /**
@@ -409,6 +411,7 @@ function ggufModel(root: string, path: string, siblings: string[], tokens: (file
   return {
     id: relative(root, path).split("\\").join("/"),
     kind: embedding ? "embedding" : rerank ? "rerank" : "chat",
+    ...(embedding && Number(pooling) !== 3 ? { readsWhole: true as const } : {}),
     server: "llamacpp",
     ...familyParsers(arch, str(meta["general.name"]) ?? basename(path)),
     format: "gguf",

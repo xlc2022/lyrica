@@ -910,8 +910,8 @@ describe("the vLLM backend", () => {
 
   it("shares one budget of host memory for prompts among vLLM's chat models, and gives an embedding model none", async () => {
     const serving = mkdtempSync(join(tmpdir(), "lyrica-serving-"));
-    let free = 100 * 2 ** 30;
-    const vllm = new Vllm({ url: "http://127.0.0.1:1/{port}", serving, models: "/models", memoryBytes: 96 * 2 ** 30, freeBytes: () => free });
+    let free = 100 * 2 ** 30, allowance = 0;
+    const vllm = new Vllm({ url: "http://127.0.0.1:1/{port}", serving, models: "/models", memoryBytes: 96 * 2 ** 30, freeBytes: () => free, allowance: () => allowance });
     const kept = () => Object.fromEntries(Object.entries(JSON.parse(readFileSync(vllm.statePath, "utf8")).servers).map(([id, x]) => [id, (x as { cacheRam?: number }).cacheRam]));
     const stop = new AbortController();
     const load = (id: string, kind: "chat" | "embedding") =>
@@ -924,6 +924,12 @@ describe("the vLLM backend", () => {
     expect(kept()).toEqual({ e: undefined, a: 8, b: 4, c: undefined });
     stop.abort();
     await Promise.allSettled(loads);
+    // What the System RAM allowance leaves beside llama.cpp's own cache, near its maximum of 76 GiB.
+    allowance = 70 * 2 ** 30;
+    const near = new Vllm({ url: "http://127.0.0.1:1/{port}", serving, models: "/models", memoryBytes: 96 * 2 ** 30, freeBytes: () => free, allowance: () => allowance });
+    const load2 = near.load({ id: "d", kind: "chat", server: "vllm", capabilities: {}, contextLength: 4096 } as never, { gpus: [0], share: 0.4 } as never, {} as never, undefined, AbortSignal.timeout(50));
+    expect(kept()).toEqual({ d: 6 });
+    await load2.catch(() => {});
   });
 
   it("erases a chat model's text through the server's forget, asking again while it is busy; Maya has none", async () => {
@@ -1207,6 +1213,23 @@ it("reads prompts in steps of 2048 tokens on a CMP 100-210, up to the model's ba
   expect(await section([1])).toContain("ubatch-size = 2048\n");
   expect(await section([0, 1], 1024)).toContain("batch-size = 1024\nubatch-size = 1024\n");
   expect(await section([1], 4096)).toContain("batch-size = 4096\nubatch-size = 2048\n");
+});
+
+it("reads each text of an embedding model whole, unless the model takes its last token", async () => {
+  const router = await fakeLlamaRouter();
+  open.push({ close: () => new Promise<void>((r) => router.server.close(() => r())) });
+  const serving = mkdtempSync(join(tmpdir(), "lyrica-serving-"));
+  const models = mkdtempSync(join(tmpdir(), "lyrica-models-"));
+  const backend = new LlamaCpp({ url: router.url, serving, models, device: () => "CUDA0" });
+  const section = async (pooling: number) => {
+    const file = `embed-${pooling}.gguf`;
+    writeFileSync(join(models, file), ggufBytes({ "general.architecture": "bert", "bert.pooling_type": pooling, "bert.context_length": 2048, "tokenizer.ggml.model": "bert" }));
+    const model = scanTextModels(models).find((m) => m.id === file)!;
+    await backend.load(model, { gpus: [0], split: null, parallel: null, share: null, need: {} }, { placement: { mode: "auto" } });
+    return readFileSync(join(serving, "llamacpp.ini"), "utf8").split(`[${file}]`)[1]!.split("\n[")[0]!;
+  };
+  expect(await section(1)).toContain("batch-size = 2048\nubatch-size = 2048\n");
+  expect(await section(3)).not.toContain("batch-size");
 });
 
 it("selects family parsers without advertising unknown tool formats", () => {

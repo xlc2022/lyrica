@@ -529,6 +529,77 @@ describe("the GPU queue", () => {
     expect(llamacpp.calls).toEqual(["load base@0", "unload base", "load turbo@0"]);
   });
 
+  it("waits for a large model's memory when a small one's comes back first", async () => {
+    const { scheduler, llamacpp, gpus } = setup([24], { quietMs: 50 });
+    await scheduler.start([]);
+    await scheduler.run(textModel("small", 2), "chat", async () => {});
+    await scheduler.run(textModel("base", 14), "chat", async () => {});
+    llamacpp.unload = async (model) => {
+      llamacpp.calls.push(`unload ${model.id}`);
+      setTimeout(() => gpus.loaded.delete(model.id), model.id === "small" ? 0 : 600);
+    };
+    await scheduler.run(textModel("next", 19), "chat", async () => {});
+    expect(llamacpp.calls.slice(2)).toEqual(["unload small", "unload base", "load next@0"]);
+  });
+
+  it("keeps a small model that needn't go for a large one, the embedding model first of all", async () => {
+    const { scheduler, llamacpp } = setup([24], { quietMs: 20 });
+    await scheduler.start([]);
+    await scheduler.run(textModel("embed", 1, { kind: "embedding" }), "chat", async () => {});
+    await new Promise((r) => setTimeout(r, 5));
+    await scheduler.run(textModel("chat", 16), "chat", async () => {});
+    await scheduler.run(textModel("other", 12), "chat", async () => {});
+    expect(llamacpp.calls).toEqual(["load embed@0", "load chat@0", "unload chat", "load other@0"]);
+  });
+
+  it("loads nothing on a GPU excluded while the model is measured, or while another unloads from it", async () => {
+    const out = { servers: ["llamacpp" as const], keepFree: GIB / 2, excluded: true };
+    const measuring = setup([16, 24]);
+    let measured!: () => void;
+    const held = new Promise<void>((r) => (measured = r));
+    const measure = measuring.llamacpp.measure.bind(measuring.llamacpp);
+    measuring.llamacpp.measurements = (_m, at) => Object.fromEntries(at.gpus.map((g) => [g, { bytes: at.need[g]!, extra: 0 }]));
+    measuring.llamacpp.measure = async (...a) => (await held, measure(...a));
+    await measuring.scheduler.start([]);
+    const load = measuring.scheduler.loadNow(textModel("m", 20)).catch((e) => e);
+    await new Promise((r) => setTimeout(r, 20));
+    await measuring.scheduler.setGpu(1, out);
+    measured();
+    expect(await load).toMatchObject({ code: "too_big" });
+    expect(measuring.gpus.loaded.size).toBe(0);
+
+    const { scheduler, llamacpp, gpus } = setup([24, 16], { quietMs: 20 });
+    await scheduler.start([]);
+    await scheduler.loadNow(textModel("a", 18));
+    const unload = llamacpp.unload.bind(llamacpp);
+    llamacpp.unload = async (m) => (await new Promise((r) => setTimeout(r, 50)), unload(m));
+    const excluded = scheduler.setGpu(0, out);
+    await scheduler.run(textModel("b", 3), "chat", async () => {});
+    await excluded;
+    expect(gpus.on("b")).toEqual([1]);
+
+    // One that couldn't be unloaded keeps its GPU, and the setting it had.
+    llamacpp.unload = async () => { throw new Error("no answer"); };
+    await expect(scheduler.setGpu(1, out)).rejects.toThrow("no answer");
+    expect(scheduler.gpuSettings(1).excluded).toBe(false);
+  });
+
+  it("forgets what a model took when its settings change while it loads or answers", async () => {
+    const { scheduler, llamacpp, state } = setup([24]);
+    await scheduler.start([]);
+    const m = textModel("m", 8);
+    const at = (contextLength: number) => scheduler.saveSettings(m, { placement: { mode: "auto" }, contextLength });
+    llamacpp.loadMs = 30;
+    const loading = scheduler.run(m, "chat", async () => {});
+    await until(() => scheduler.placement("m")?.state === "loading");
+    at(4096);
+    await loading;
+    expect(state.get().vram).toEqual({});
+    await scheduler.unloadNow("m");
+    await scheduler.run(m, "chat", async () => at(2048));
+    expect(state.get().vram).toEqual({});
+  });
+
   it("fails at once with a plain reason when a model can never fit", async () => {
     const { scheduler } = setup([24]);
     await scheduler.start([]);
@@ -1087,6 +1158,29 @@ describe("pause", () => {
     await new Promise((r) => setTimeout(r, 20));
     expect(again.scheduler.runState).toBe("running");
     expect([...again.gpus.loaded.keys()]).toEqual(["pinned"]);
+  });
+
+  it("holds requests while it starts, until the old servers' memory is known, and refuses them when it was paused", async () => {
+    const starting = (dir?: string) => {
+      const x = setup([24], { quietMs: 20, dir });
+      x.gpus.loaded.set("old", { 0: 18 * GIB });
+      x.llamacpp.reset = async () => {};
+      x.vllm.reset = async () => {
+        await new Promise((r) => setTimeout(r, 50));
+        x.gpus.loaded.delete("old");
+      };
+      return { ...x, started: x.scheduler.start([]) };
+    };
+    const a = starting();
+    expect(await a.scheduler.run(textModel("m", 12), "chat", async () => "ran")).toBe("ran");
+    await a.started;
+    await a.scheduler.pause();
+    await until(() => a.scheduler.runState === "paused");
+
+    const b = starting(a.dir);
+    await expect(b.scheduler.run(textModel("m", 12), "chat", async () => "ran")).rejects.toMatchObject({ code: "paused" });
+    await b.started;
+    expect(b.gpus.loaded.size).toBe(0);
   });
 
   it("lets a load in progress finish, then unloads it: paused means nothing in VRAM", async () => {
