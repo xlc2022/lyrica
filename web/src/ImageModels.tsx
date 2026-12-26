@@ -10,7 +10,7 @@ import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "rea
 import { get, post, put, u, type DeleteCopy, type HostEngine, type HostStatus, type HostStarter, type HubTokenInfo, type ModelsPage, type ModelUse, type OfferingInfo, type RecipeAction, type RecipeCopyPlan, type ServingSettings } from "./api.ts";
 import { fileChoices, HUB_WORD, size } from "./downloads.ts";
 import { foldersOf, freeFor, totalFree } from "./folders.ts";
-import { FolderField, GatedNote, HostField, LinkFields, pickedFolder, linkName, linkProblem, managedHosts, PickedSize, RepoField, Size, startDownload, starterEngine, startUploads, started, tokenFor, UploadFields, uploadProblem, useLookup, useUnfinishedUploads, wayBack } from "./Downloads.tsx";
+import { FolderField, GatedNote, HostField, LinkFields, pickedFolder, linkName, linkProblem, PickedSize, RepoField, Size, startDownload, starterEngine, startUploads, started, tokenFor, UploadFields, uploadProblem, useDownloadHost, useLookup, useUnfinishedUploads, wayBack } from "./Downloads.tsx";
 import { addEngine, EngineDialog, lackingEngine, NeedsEngine } from "./Engines.tsx";
 import { Icon } from "./icons.tsx";
 import {
@@ -233,8 +233,11 @@ export function ImageModels({ ctx }: { ctx: MCtx }) {
 
   // Every host this user manages reads its models folder again; what they propose shows in To review.
   const scanAll = () => void run(async () => {
-    await Promise.all(reads.filter((r) => canEdit(ctx, r.ep)).map((r) => post(u(userId, "hosts", r.ep.id, "manage"), { method: "POST", path: "/host/v1/scan" })));
+    const done = await Promise.allSettled(reads.filter((r) => canEdit(ctx, r.ep)).map((r) => post(u(userId, "hosts", r.ep.id, "manage"), { method: "POST", path: "/host/v1/scan" })));
+    // One host that is off doesn't hide what the others found.
     refresh();
+    const failed = done.find((d) => d.status === "rejected");
+    if (failed) throw failed.reason;
   });
 
   // The header's facts, over every host.
@@ -1121,9 +1124,7 @@ function StarterChoice({ row, added, picked, setPicked, tooBig, free, status }: 
 
 export function DownloadImage({ ctx }: { ctx: MCtx }) {
   const userId = ctx.user.id;
-  const hosts = managedHosts(ctx).filter((h) => h.status);
-  const [hostId, setHostId] = useState<string>();
-  const host = hosts.find((h) => h.ep.id === hostId) ?? hosts[0];
+  const { hosts, host, pick } = useDownloadHost(ctx);
   const [source, setSource] = useState<ImageSource>("starters");
   const hub = source === "civitai" ? "civitai" : "huggingface";
   const look = useLookup(userId, host?.ep.id, source === "huggingface" || source === "civitai" ? source : "url");
@@ -1227,7 +1228,7 @@ export function DownloadImage({ ctx }: { ctx: MCtx }) {
       )}
       {host && (
         <div className="card dl-form">
-          <HostField hosts={hosts} value={host.ep.id} onChange={setHostId} />
+          <HostField hosts={hosts} value={host.ep.id} onChange={pick} />
           {source !== "scan" && source !== "workflow" && <FolderField status={host.status!} value={folder} onChange={setFolder} />}
           <div className="seg" role="group" aria-label="Source">
             {SOURCES.map(([s, label]) => <button key={s} type="button" aria-pressed={source === s} onClick={() => { if (s !== source) setToken(""); setSource(s); setProblem(""); }}>{label}</button>)}
@@ -1279,7 +1280,7 @@ export function DownloadImage({ ctx }: { ctx: MCtx }) {
           {source !== "workflow" && <div className={source === "starters" ? "row dl-foot" : "row model-actions"}>
             {source === "starters" && <StarterPicked s={starters.data?.[0].find((x) => x.id === starter)} engine={lacks?.engine} />}
             <button type="button" onClick={() => { location.hash = back; }}>{source === "scan" ? "Back" : "Cancel"}</button>
-            {source !== "scan" && <button type="button" className="primary" disabled={busy || look.busy} onClick={download}>{source === "starters" ? (lacks ? "Install engine and add…" : "Add model") : source === "upload" ? "Upload" : "Download"}</button>}
+            {source !== "scan" && <button type="button" className="primary" disabled={busy || look.busy || host.off} title={host.off ? `${host.ep.name} can't be reached.` : undefined} onClick={download}>{source === "starters" ? (lacks ? "Install engine and add…" : "Add model") : source === "upload" ? "Upload" : "Download"}</button>}
           </div>}
         </div>
       )}

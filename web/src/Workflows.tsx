@@ -229,13 +229,15 @@ function Num({ label, value, min, max, onChange }: { label: string; value: numbe
   );
 }
 
-/** A fixed number, kept as typed until it reads as one ("-" on the way to -2); left empty, its value comes back. */
+/** A fixed number, kept as typed until it reads as one ("-" on the way to -2); left empty, the value it had on entering comes back. */
 function FixedNumber({ name, value, onChange }: { name: string; value: number; onChange: (n: number) => void }) {
   const [text, setText] = useState(String(value));
+  const before = useRef(value);
   useEffect(() => setText((t) => (t.trim() && Number(t) === value ? t : String(value))), [value]);
   return <input type="number" step="any" aria-label={name} className="mono" value={text}
     onChange={(e) => { setText(e.target.value); const n = Number(e.target.value); if (e.target.value.trim() && Number.isFinite(n)) onChange(n); }}
-    onBlur={() => setText(String(value))} />;
+    onFocus={() => { before.current = value; }}
+    onBlur={() => { const kept = text.trim() ? value : before.current; setText(String(kept)); if (kept !== value) onChange(kept); }} />;
 }
 
 /** The binding select's tooltip: what Fixed and the blanks mean. */
