@@ -14,12 +14,12 @@
   },
   "notes": "Tencent Hy4.1 Flash (Tencent Hy License 1.0), 220B-A12B multimodal MoE on llama.cpp. Xylolabs's imatrix GGUF (AngelSlim's files omit scale tensors stock llama.cpp requires). Part 2 is the 35.6 GB IQ4_NL Engram table (per_layer_token_embd.weight), which llama.cpp reads from SSD on demand and never puts on a GPU (Embedding table: Disk or RAM). Needs: 81.0 GiB of part 1 weights, the 1.0 GiB BF16 projector, cache and working memory (fits a single 96 GB GPU). Sampling: Tencent's card (temperature 0.9, top_p 1.0; top_k and min_p off).",
   "repo": "Xylolabs/Hy4.1-flash-GGUF",
-  "revision": "4a5342f3726ea3a548969f812f7210771fd99440",
+  "revision": "e9fbf4b5030c277a1937f899050700764953d44e",
   "files": [
     {
       "path": "Hy4.1-flash-IQ4_XS-00001-of-00002.gguf",
       "size": 86941309952,
-      "sha256": "b4ff6caa4c7e1ad3c75bc8a0f7d80490f7a04e9ede94ddcffd6aa2cddc4fa2fd"
+      "sha256": "69dafb70a892266aa5ba7dbe7216636fea349a03fa6b58d16ec4f4e721a2a835"
     },
     {
       "path": "Hy4.1-flash-IQ4_XS-00002-of-00002.gguf",
