@@ -424,6 +424,7 @@ interface ColumnState { column; preset: Preset | null; fromPreset: Preset | null
 
 interface CallContext {
   userId; pool; localOnly: boolean;         // always true for private
+  threadId?: string;                        // set by callContext; the router reads this thread's local-only switch again before each call to a cloud model
   preset?: string;                          // the thread's own preset; absent is its column. Ignored in private and local-only threads unless the preset is private
   overrides?: Partial<Record<Task, ModelRef[]>>;   // the thread's own lists, which beat the preset
   thinking?: ThinkingLevel;
@@ -483,6 +484,7 @@ class Models {                                              // new Models(keyrin
   column(userId, column): ColumnState / setColumnTask(userId, column, task, value?: Entry | ModelRef)   // editing a followed column makes it Custom
   setThreadModel(userId, pool, threadId, task, list?: ModelRef[] | ModelRef) / checkThreadList(ctx, task, list, stored?): ModelRef[]
   setThreadPreset(userId, pool, threadId, preset: string | null) / threadPreset(userId, threadId)
+  isLocalOnly(userId, threadId): boolean    // whether the general thread is switched to local-only now
   setLocalOnly(userId, pool, threadId, on) / forgetThread(userId, pool, threadId, { wordsStay? }?)   // wordsStay: memory still holds words of it (restsOn), so its local-only switch stays
   callContext(userId, pool, threadId): CallContext
   childContext(parent, childThreadId, { tier } | { model }): CallContext   // a child under its parent's rules
@@ -694,7 +696,8 @@ class Models {                                              // new Models(keyrin
   null)` (null signs it out), `setPlanCatalog(list)` (discovery, from Pi's
   catalogue; set by `lyricad`), `setCodexImages(run)` (ChatGPT Images'
   runner, installed by lyricad: `codexImage` in the user's
-  `Workspace.codexBox`), `reportPlanLimit(id, until?)` (limited
+  `Workspace.codexBox`; its last argument, `check`, throws if the image may no
+  longer be made, and runs at the image's turn), `reportPlanLimit(id, until?)` (limited
   until `until`; without one, an hour, doubled each time the plan is still
   limited within 15 minutes of the guess running out, up to six; a refusal
   during the wait keeps the guess) and `installationId()` (self.db). The
@@ -3556,7 +3559,7 @@ selfTest(): Promise<string | undefined>   // lyricad calls this at startup
   signs out) and `POST …/codex/sign-in` (starts Codex's device sign-in,
   replacing one under way; `409` when `codex` isn't installed), each
   answering `CodexStatus { installed, signedIn, signIn? { url, code } }`.
-  Core exports `codexImage(box, request, signal)`, `codexSignedIn(box)`,
+  Core exports `codexImage(box, request, signal, check?)`, `codexSignedIn(box)`,
   `codexSignIn(box)`, `codexSignOut(box)` and `CODEX_DISABLED`, where a
   `CodexBox { home, inner, installed, start(args, cwd?) }` is
   `Workspace.codexBox(userId)`: Codex in a sandbox of its own

@@ -762,6 +762,9 @@ These words are indexed as all other General memory is, but:
   recall query, the reranker, the thread's title) uses the thread's
   settings at the time of the call, not those of when the session opened.
   Thus a switch to local-only during a turn applies to these calls at once.
+  The router reads the switch again just before it asks a cloud model, so a
+  call that is already under way (the next fallback, the next piece of a
+  message that is read aloud, an image that waits for its turn) stops too.
 - A turn that runs on a cloud chat model stops when its thread is switched
   to local-only, before its next request, and the thread shows why
   (`HostedThread.reload`). A turn whose first request is not sent yet is
@@ -769,7 +772,9 @@ These words are indexed as all other General memory is, but:
   (`parentChanged`).
 - General sleep never sees them, with any models. Its material and its
   prompts omit those threads and lines, and its tools hide them. Thus no
-  page, WAKE or journal entry contains them.
+  page, WAKE or journal entry contains them. If a thread becomes local-only
+  while a session of general sleep runs, that session stops before its next
+  request, and the next sleep does its work again.
 - A cloud Embeddings model never embeds them (`unembedded`, above). The
   embedder sends each batch to the listed model alone, so a local model's
   batch never falls back to a cloud model (docs/daemon.md, "The

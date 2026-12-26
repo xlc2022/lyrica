@@ -93,6 +93,8 @@ export interface CallContext {
   pool: Pool;
   /** The thread's local-only switch. Always true for private. */
   localOnly: boolean;
+  /** The thread these settings are of, whose local-only switch is read again before each call to a cloud model. Absent for work that is no thread's (sleep, the embedder). */
+  threadId?: string;
   /** Which preset a general thread uses. Absent means its column. Ignored in private and local-only threads unless the preset is private. */
   preset?: string;
   /** The thread's own ordered lists, which beat the preset. */

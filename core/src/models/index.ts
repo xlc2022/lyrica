@@ -89,7 +89,7 @@ export class Models {
   private readonly alwaysThinks = new Set<string>();
   /** Models seen thinking though their server lists no thinking levels: they think on their own, so nothing says they can't. */
   private readonly thinksUnasked = new Set<string>();
-  private codexImages?: (userId: string, request: ImageRequest, signal?: AbortSignal) => Promise<GeneratedImage[]>;
+  private codexImages?: (userId: string, request: ImageRequest, signal?: AbortSignal, check?: () => void) => Promise<GeneratedImage[]>;
 
   /** The models each plan offers (setPlanCatalog). */
   private planCatalog: (kind: PlanKind) => DiscoveredModel[] = () => [];
@@ -118,6 +118,7 @@ export class Models {
       seen: (...a) => this.seen(...a),
       health: this.health,
       codexImages: () => this.codexImages,
+      isLocalOnly: (...a) => this.isLocalOnly(...a),
     });
   }
 
@@ -244,7 +245,7 @@ export class Models {
   // --- Subscription plans ---
 
   /** ChatGPT Images runs the user's own Codex; the daemon installs the runner, which knows where their encrypted home is. */
-  setCodexImages(run: (userId: string, request: ImageRequest, signal?: AbortSignal) => Promise<GeneratedImage[]>): void {
+  setCodexImages(run: (userId: string, request: ImageRequest, signal?: AbortSignal, check?: () => void) => Promise<GeneratedImage[]>): void {
     this.codexImages = run;
   }
 
@@ -2238,6 +2239,11 @@ export class Models {
     });
   }
 
+  /** Whether a general thread is switched to local-only now. */
+  isLocalOnly(userId: string, threadId: string): boolean {
+    return this.store.withUser(userId, (db) => !!db.prepare("SELECT 1 FROM local_only_threads WHERE thread = ?").get(threadId));
+  }
+
   /** The user's general threads switched to local-only, a deleted one while memory holds its words: their words never go to a cloud model, in the background either. */
   localOnlyThreads(userId: string): string[] {
     return this.store.withUser(userId, (db) => (db.prepare("SELECT thread FROM local_only_threads ORDER BY thread").all() as { thread: string }[]).map((r) => r.thread));
@@ -2272,7 +2278,7 @@ export class Models {
       const thinking = (chosen ?? DEFAULT_THINKING) as ThinkingLevel;
       const fallback = choice?.fallback !== null && choice?.fallback !== undefined ? choice.fallback === 1 : setting("fallback") !== "off";
       return {
-        userId, pool, localOnly, ...(choice?.preset ? { preset: choice.preset } : {}), thinking: THINKING_LEVELS.includes(thinking) ? thinking : DEFAULT_THINKING, ...(chosen ? {} : { thinkingUnset: true }), fallback,
+        userId, pool, threadId, localOnly, ...(choice?.preset ? { preset: choice.preset } : {}), thinking: THINKING_LEVELS.includes(thinking) ? thinking : DEFAULT_THINKING, ...(chosen ? {} : { thinkingUnset: true }), fallback,
         ...(choice?.context ? { contextLimit: choice.context } : {}),
         ...(ablate ? { ablate: ablate === "on" } : {}),
         ...(loras ? { loras: JSON.parse(loras) as ThreadLoras } : {}),
