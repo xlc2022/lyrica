@@ -142,7 +142,8 @@ the two.
 
 If the download fails or the disk is too full, nothing changes and the card
 shows the cause. If the host does not start with the new engine, it goes back
-to the engines before.
+to the engines before. If a power loss stops the change, select the same
+**Install…** or **Uninstall…** again.
 
 **From the command line:** `sudo lyrica-host-update --engines comfyui,kokoro`
 with the full list. If `services.lyrica-host.engines` is set on NixOS, change
