@@ -2353,6 +2353,9 @@ out, and nothing outside can reach it.
   install, it adds the rules for the internal networks immediately after
   Docker makes them, and keeps the names of their bridges in `.env`
   (`INTERNAL_BRIDGES`).
+- Docker names a bridge by its network. Thus, after you remove the networks
+  of the stack (`docker compose down`), run `install.sh` to start it again,
+  not `docker compose up`: the new bridges have no rules until then.
 - `install.sh` installs `lyrica-host-egress.service`. The service applies
   the rules before Docker starts at boot, and again on each Docker restart.
 - At boot, the service also waits a maximum of a minute for the LAN address
