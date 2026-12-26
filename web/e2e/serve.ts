@@ -30,7 +30,7 @@
 // "tell <title>: <text>" messages that child thread (then says "Sent it.").
 // "forward <title>: <words>" passes those words of the person on to that child thread, with a note.
 // "read <title>" reads that child thread (then says "Read it.").
-// "root: <why>" puts a run_as_root card on machine "box" (then says "It's on a card."), in a thread granted "box" (POST /machine-fixture adds it); its script comes
+// "root: <why>" puts a run_as_root card on machine "box" (then says "It's on a card.", or with "slowly" in it, words that stream slowly), in a thread granted "box" (POST /machine-fixture adds it); its script comes
 // from the fixture below and its run is recorded, not really run over SSH.
 // "compact: <summary>" compacts the thread with that summary (then says "Compacting.").
 // "fetch: <url>, <url>" reads each with web_fetch in turn (then says "Read them."); /page/<slug> is an article.
@@ -395,7 +395,7 @@ function fakeModel() {
         // The agent's words after a Fold in card come two seconds late, so the card's dialog is open when the reply ends.
         if (fold) await new Promise((r) => setTimeout(r, 2000));
         // "ask: … slowly" writes the agent's words after the card in pieces, so the card can be answered while the agent still writes.
-        const words = ask && /slowly/.test(said) ? "The card says what this is about, so pick whenever you like. I'll carry on with the small bed meanwhile.".match(/.{1,12}/gs)! : [];
+        const words = (ask || rootCard) && /slowly/.test(said) ? "The card says what this is about, so pick whenever you like. I'll carry on with the small bed meanwhile.".match(/.{1,12}/gs)! : [];
         for (const piece of words) {
           send({ role: "assistant", content: piece });
           await new Promise((r) => setTimeout(r, 300));

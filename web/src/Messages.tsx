@@ -23,7 +23,7 @@ import { findThread } from "./Thread.tsx";
 import { EditBox, MessageActions, MessageMenu, type Rewinder } from "./Rewind.tsx";
 import { shortModel } from "./ModelLabel.tsx";
 import { CallStats, callLine } from "./CallStats.tsx";
-import { ConfirmDialog, ErrorText, fullTime, Prose, sendsOnEnter, useAction, useDismiss, wakeTime } from "./ui.tsx";
+import { ConfirmDialog, ErrorText, fullTime, Prose, sendsOnEnter, useAction, useDismiss, useKept, useKeptFocus, wakeTime, type Kept } from "./ui.tsx";
 import { OfflinePage } from "./OfflinePage.tsx";
 import { ContextAnswered, ContextQuestion } from "./ContextQuestion.tsx";
 import { basename, fileTarget, InlineImage, isImagePath, isUnderWorkdir, largeUrl, Lightbox, PathText, SHARED, useFileLinks, type FileLinks } from "./paths.tsx";
@@ -59,13 +59,17 @@ interface Props {
   speech?: Speech;
   /** Read aloud's problems, for the conversation's error line. */
   onError?: (message: string) => void;
+  /** Text of a waiting message's edit whose message left the queue meanwhile. */
+  onEditLost?: (text: string) => void;
+  /** The waiting messages being edited, by ID, each with its text. */
+  queueEdits?: QueueEdits;
   /** A project chat: its threads' cards go under the messages that started them, and its updates stay off the chat. */
   project?: ProjectEnv;
   /** A project's thread: its project, for the Suggested threads card it may show. */
   parentProject?: ProjectEnv;
 }
 
-export function Conversation({ ctx, pool, base, threadId, subagent, thread, rewinder, hideFrom, parentTitle, speech, onError, project, parentProject }: Props) {
+export function Conversation({ ctx, pool, base, threadId, subagent, thread, rewinder, hideFrom, parentTitle, speech, onError, onEditLost, queueEdits, project, parentProject }: Props) {
   const { messages, live, hasMore, loadOlder, loaded } = thread;
   const [run, loading, error] = useAction();
   // Expanded tool markers, by call ID, so they stay open when the stored copy replaces the live one.
@@ -76,6 +80,15 @@ export function Conversation({ ctx, pool, base, threadId, subagent, thread, rewi
   // The rows a Fold in card's dialog is open for, by call ID, so the dialog stays open when the stored copy replaces the live one.
   const [folding, setFolding] = useState<ReadonlyMap<string, number[]>>(new Map());
   const fold = useCallback((id: string, rows?: number[]) => setFolding((m) => { const n = new Map(m); if (rows) n.set(id, rows); else n.delete(id); return n; }), []);
+  // What is typed in a card, and a subagent's work shown in one, for the stored copy that replaces the live one. Gone with the page: it may hold a password.
+  const kept = useRef<Kept>(new Map()).current;
+  // A waiting message that goes while it is being edited leaves its edited text to the message box.
+  useEffect(() => {
+    for (const [id, edit] of queueEdits ?? []) if (!live.queued.some((q) => q.id === id)) {
+      queueEdits!.delete(id);
+      if (edit.text.trim() && edit.text !== edit.from) onEditLost?.(edit.text);
+    }
+  }, [live.queued]); // eslint-disable-line react-hooks/exhaustive-deps
   // Subagents whose work is shown in their delegate card here: their approvals show there too.
   const [shown, setShown] = useState<ReadonlySet<string>>(new Set());
   const show = (id: string, on: boolean) => setShown((o) => { const n = new Set(o); if (on) n.add(id); else n.delete(id); return n; });
@@ -97,7 +110,7 @@ export function Conversation({ ctx, pool, base, threadId, subagent, thread, rewi
     // Mid-turn a reload would drop the reply still being written (its live copy ends with the refresh): the card shows its
     // answer by itself, and the turn's end reloads.
     questions, questionChanged: () => { if (!live.busy) thread.dispatch({ type: "refresh" }); ctx.refreshThreads(); ctx.refreshNotifications(); },
-    busy: live.busy, settingsVersion: live.settings, lastUser: messages.findLast(m => m.role === "user")?.n, userId: ctx.user.id, you: ctx.user.displayName, pool, base, threadId, subagent, openTools, toggleTool, openThoughts, folding, fold,
+    busy: live.busy, settingsVersion: live.settings, lastUser: messages.findLast(m => m.role === "user")?.n, userId: ctx.user.id, you: ctx.user.displayName, pool, base, threadId, subagent, openTools, toggleTool, openThoughts, kept, folding, fold,
     permissions: live.permissions, making: live.making, ticks: live.subagents, show, rewinder, parentTitle, speech, onError: onError ?? (() => {}), project, parentProject,
     lastHers: messages.findLast((m) => m.role === "assistant")?.n, large: openLarge, threads: ctx.threads,
     ...(live.liveCall && !live.gpuWait ? { liveCall: live.liveCall } : {}),
@@ -137,7 +150,7 @@ export function Conversation({ ctx, pool, base, threadId, subagent, thread, rewi
         </p>
       )}
       {live.queued.map((q, i) => (
-        <QueuedRow key={q.id} base={base} i={i} q={q} who={ctx.user.displayName} busy={live.busy} onError={onError ?? (() => {})} />
+        <QueuedRow key={q.id} base={base} i={i} q={q} who={ctx.user.displayName} busy={live.busy} edits={queueEdits} onError={onError ?? (() => {})} />
       ))}
       {/* Under the message it holds (docs/ux.md, "The context window question"). */}
       {live.contextAsk && <ContextQuestion key={live.contextAsk.offeringId} base={base} ask={live.contextAsk} />}
@@ -146,14 +159,18 @@ export function Conversation({ ctx, pool, base, threadId, subagent, thread, rewi
   );
 }
 
+/** The waiting messages being edited, by ID: the text each edit began with, and its text now. */
+export type QueueEdits = Map<string, { from: string; text: string }>;
+
 /**
  * A message waiting behind the agent's turn: the faded row (docs/ux.md, "A message waiting behind the agent's turn").
  * All three actions name the waiting message by ID and report a refusal above the message box.
  */
-function QueuedRow({ base, i, q, who, busy, onError }: { base: string; i: number; q: Queued; who: string; busy: boolean; onError: (message: string) => void }) {
+function QueuedRow({ base, i, q, who, busy, edits, onError }: { base: string; i: number; q: Queued; who: string; busy: boolean; edits?: QueueEdits; onError: (message: string) => void }) {
   // The text as it was when editing began, for the editor to open on.
   const [editing, setEditing] = useState<string | undefined>();
-  const save = (text: string) => put(`${base}/queue/${i}`, { text, id: q.id }).then(() => setEditing(undefined), (err: Error) => onError(err.message));
+  const close = () => { edits?.delete(q.id); setEditing(undefined); };
+  const save = (text: string) => put(`${base}/queue/${i}`, { text, id: q.id }).then(close, (err: Error) => onError(err.message));
   return (
     <div className="msg user queued">
       <div className="who">
@@ -166,7 +183,7 @@ function QueuedRow({ base, i, q, who, busy, onError }: { base: string; i: number
         {editing === undefined && !q.generated && <button type="button" className="link sm" title={SHARED_UI.messages.deleteQueued}
           onClick={() => del(`${base}/queue/${encodeURIComponent(q.id)}`).catch((err: Error) => onError(err.message))}>Delete</button>}
       </div>
-      {editing === undefined ? <div className="body">{q.text}</div> : <EditBox text={editing} onCancel={() => setEditing(undefined)} onSend={save} />}
+      {editing === undefined ? <div className="body">{q.text}</div> : <EditBox text={editing} onChange={(text) => edits?.set(q.id, { from: editing, text })} onCancel={close} onSend={save} />}
     </div>
   );
 }
@@ -192,6 +209,8 @@ export interface Env {
    * live one at turn end opens if its text is one of these, and takes it out.
    */
   openThoughts: Set<string>;
+  /** What was typed or opened in a card, for the stored copy that replaces the live one. */
+  kept: Kept;
   /** Rendering a live reply, not yet stored. */
   live?: boolean;
   /** Fold in dialogs open, by call ID: the rows each asks about. */
@@ -866,7 +885,7 @@ function Marker({ part, env }: { part: Exclude<MessagePart, { type: "text" | "im
   // While the agent's plan waits for an answer, its card shows it; the marker would be a second copy.
   if (part.type === "tool" && part.name === "propose_plan" && part.result === undefined) return null;
   if (part.type === "tool" && (part.name === ROOT_TOOL || part.name === SECRET_TOOL) && !part.isError && part.result !== undefined) {
-    return <QuestionCard args={part.args} name={part.name} root={part.root} state={env.questions.get(part.toolCallId)} base={env.base} onChange={env.questionChanged} />;
+    return <QuestionCard args={part.args} name={part.name} root={part.root} state={env.questions.get(part.toolCallId)} base={env.base} onChange={env.questionChanged} store={env.kept} id={part.toolCallId} />;
   }
   if (part.type === "tool" && part.name === "threads") {
     const action = (part.args as { action?: string } | null)?.action;
@@ -1199,7 +1218,7 @@ function SubagentCard({ part, env }: { part: Extract<MessagePart, { type: "tool"
       {text && <div className="prose"><AgentProse text={text} env={env} /></div>}
       {part.isError ? <ToolError text={String(part.result ?? "")} env={env} />
         : (action === "status" || action === "models") && part.result && <pre>{part.result}</pre>}
-      {threads.map((t, i) => <SubagentWork key={t.id} thread={t} label={threads.length > 1 ? `${t.role ?? "Subagent"} ${i + 1}` : "Its work"} env={env} />)}
+      {threads.map((t, i) => <SubagentWork key={t.id} id={`${part.toolCallId} ${t.id}`} thread={t} label={threads.length > 1 ? `${t.role ?? "Subagent"} ${i + 1}` : "Its work"} env={env} />)}
     </div>
   );
 }
@@ -1354,10 +1373,10 @@ function ToolError({ text, env }: { text: string; env: Pick<Env, "userId" | "poo
 }
 
 /** A subagent's work, inline: its transcript, its waiting approvals, and a message box. */
-function SubagentWork({ thread, label, env }: { thread: ThreadRef; label: string; env: Env }) {
-  const [open, setOpen] = useState(false);
-  const toggle = () => { env.show(thread.id, !open); setOpen(!open); };
-  useEffect(() => () => env.show(thread.id, false), [thread.id]); // eslint-disable-line react-hooks/exhaustive-deps
+function SubagentWork({ id, thread, label, env }: { id: string; thread: ThreadRef; label: string; env: Env }) {
+  const [open, setOpen] = useKept(env.kept, `work ${id}`, false);
+  const toggle = () => setOpen(!open);
+  useEffect(() => { if (open) { env.show(thread.id, true); return () => env.show(thread.id, false); } }, [open, thread.id]); // eslint-disable-line react-hooks/exhaustive-deps
   return (
     <div className="sub-work">
       <button type="button" className="quiet" aria-expanded={open} onClick={toggle} title={thread.model}>{open ? `Hide ${label.toLowerCase()}` : `Show ${label.toLowerCase()}`}</button>
@@ -1365,7 +1384,7 @@ function SubagentWork({ thread, label, env }: { thread: ThreadRef; label: string
         <>
           <Transcript thread={thread} env={env} />
           {env.permissions.filter((p) => p.subagent?.threadId === thread.id).map((p) => <PermissionPrompt key={p.requestId} base={env.base} p={p} env={env} />)}
-          <MessageBox thread={thread} env={env} />
+          <MessageBox thread={thread} env={env} store={env.kept} id={id} />
         </>
       )}
     </div>
@@ -1488,8 +1507,9 @@ function AgentProse({ text, env, elsewhere, skipImages }: { text: string; env: P
  * Writes to a subagent as the user: it joins its work, answers its question,
  * or continues it, and Lyrica is told.
  */
-export function MessageBox({ thread, env, onSent }: { thread: ThreadRef; env: Pick<Env, "userId">; onSent?: () => void }) {
-  const [text, setText] = useState("");
+export function MessageBox({ thread, env, onSent, store, id = "" }: { thread: ThreadRef; env: Pick<Env, "userId">; onSent?: () => void; store?: Kept; id?: string }) {
+  const [text, setText] = useKept(store, `note ${id}`, "");
+  const field = useKeptFocus<HTMLTextAreaElement>(store, `note ${id} caret`);
   const [sent, setSent] = useState(false);
   const [run, busy, error] = useAction();
   const send = () => run(async () => {
@@ -1500,7 +1520,7 @@ export function MessageBox({ thread, env, onSent }: { thread: ThreadRef; env: Pi
   });
   return (
     <form className="sub-message" onSubmit={(e) => { e.preventDefault(); if (text.trim()) send(); }}>
-      <textarea rows={2} aria-label="Message to the subagent" placeholder={`Message to the subagent, copied to the agent`} value={text}
+      <textarea ref={field} rows={2} aria-label="Message to the subagent" placeholder={`Message to the subagent, copied to the agent`} value={text}
         onChange={(e) => { setText(e.target.value); setSent(false); }}
         onKeyDown={(e) => { if (sendsOnEnter(e)) { e.preventDefault(); if (text.trim() && !busy) send(); } }} />
       <div className="row">
