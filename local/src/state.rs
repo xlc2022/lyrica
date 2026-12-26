@@ -12,7 +12,7 @@ use serde::{Deserialize, Serialize};
 use zeroize::Zeroizing;
 
 use crate::host::Pin;
-use crate::sandbox::check_rel;
+use crate::sandbox::{RunFile, check_rel};
 use crate::store::Vault;
 use crate::tls::Identity;
 
@@ -107,6 +107,9 @@ pub struct FileEntry {
     /// Upright dimensions in the sealed index, so chat layout needn't open every picture.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pixels: Option<[u32; 2]>,
+    /// A command left it executable, so the next one can start it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub exec: bool,
 }
 
 /// Read the header without decoding pixels. The viewer also uses this for older files.
@@ -332,7 +335,10 @@ impl Store {
     pub fn write_file(&self, path: &str, bytes: &[u8]) -> Result<()> {
         self.check_file_path(path)?;
         let (blob, size) = self.vault.write_blob(bytes)?;
-        self.replace_file(path, FileEntry { blob, size, modified: now(), pixels: picture_dimensions(std::io::Cursor::new(bytes)) })
+        self.replace_file(
+            path,
+            FileEntry { blob, size, modified: now(), pixels: picture_dimensions(std::io::Cursor::new(bytes)), exec: false },
+        )
     }
 
     /// Whether a file may be written at `path`.
@@ -350,7 +356,10 @@ impl Store {
     pub fn write_new_file(&self, path: &str, bytes: &[u8]) -> Result<String> {
         self.check_file_path(&self.free_name(path))?;
         let (blob, size) = self.vault.write_blob(bytes)?;
-        self.insert_file(path, FileEntry { blob, size, modified: now(), pixels: picture_dimensions(std::io::Cursor::new(bytes)) })
+        self.insert_file(
+            path,
+            FileEntry { blob, size, modified: now(), pixels: picture_dimensions(std::io::Cursor::new(bytes)), exec: false },
+        )
     }
 
     /// Files a sealed blob under `path`, or the next free name; the name it
@@ -363,7 +372,7 @@ impl Store {
         } else {
             None
         };
-        self.insert_file(path, FileEntry { blob, size, modified: now(), pixels })
+        self.insert_file(path, FileEntry { blob, size, modified: now(), pixels, exec: false })
     }
 
     fn insert_file(&self, path: &str, entry: FileEntry) -> Result<String> {
@@ -381,15 +390,16 @@ impl Store {
     /// Brings back what a command changed under `folder`, in one change of
     /// the index. What it deleted goes first: a file it turned into a
     /// folder, or a folder into a file, frees its path.
-    pub fn apply_run(&self, folder: &str, deleted: &[String], changed: &BTreeMap<String, Vec<u8>>) -> Result<()> {
+    pub fn apply_run(&self, folder: &str, deleted: &[String], changed: &BTreeMap<String, RunFile>) -> Result<()> {
         let join = |rel: &String| if folder.is_empty() { rel.clone() } else { format!("{folder}/{rel}") };
         let mut sealed: Vec<(String, FileEntry)> = Vec::new();
         let mut seal = || -> Result<()> {
-            for (rel, bytes) in changed {
+            for (rel, RunFile { data: bytes, exec }) in changed {
                 let path = join(rel);
                 check_rel(&path)?;
                 let (blob, size) = self.seal_blob(&bytes[..])?;
-                sealed.push((path, FileEntry { blob, size, modified: now(), pixels: picture_dimensions(std::io::Cursor::new(bytes)) }));
+                let pixels = picture_dimensions(std::io::Cursor::new(bytes));
+                sealed.push((path, FileEntry { blob, size, modified: now(), pixels, exec: *exec }));
             }
             Ok(())
         };
@@ -425,11 +435,13 @@ impl Store {
     }
 
     /// Files a sealed blob under `path`, in place of what was there.
-    fn replace_file(&self, path: &str, entry: FileEntry) -> Result<()> {
+    fn replace_file(&self, path: &str, mut entry: FileEntry) -> Result<()> {
         let blob = entry.blob.clone();
         let old = self
             .update_files(|s| {
                 s.check_file_path(path)?;
+                // New text in a script leaves it executable.
+                entry.exec = s.files.get(path).is_some_and(|f| f.exec);
                 Ok(s.files.insert(path.to_string(), entry))
             })
             .inspect_err(|_| self.drop_blobs(&[blob]))?;
@@ -672,7 +684,7 @@ mod tests {
         assert!(s.rename("a", "c").is_err());
         assert!(s.write_file("a", b"new").is_err());
         assert!(s.write_new_file("d", b"d").is_err());
-        assert!(s.apply_run("", &["b".into()], &[("a".to_string(), b"run".to_vec())].into()).is_err());
+        assert!(s.apply_run("", &["b".into()], &[("a".to_string(), RunFile::default())].into()).is_err());
         assert_eq!(s.list("").iter().map(|(p, _)| p.as_str()).collect::<Vec<_>>(), ["a", "b"]);
         assert_eq!((&*s.read_file("a").unwrap() as &[u8], blobs()), (&b"a"[..], 2));
         assert!(s.delete("a").unwrap_err().to_string().starts_with("Deleted, but"));
@@ -688,7 +700,7 @@ mod tests {
         let (dir, s) = store();
         s.write_file("src/a.rs", b"a").unwrap();
         let (blob, size) = s.vault.write_blob(&b"clash"[..]).unwrap();
-        s.update(|st| st.files.insert("src".into(), FileEntry { blob, size, modified: 0, pixels: None })).unwrap();
+        s.update(|st| st.files.insert("src".into(), FileEntry { blob, size, modified: 0, pixels: None, exec: false })).unwrap();
         // Sealed, but the crash came before it had a name; and one cut short.
         s.vault.write_blob(&b"lost"[..]).unwrap();
         let files = dir.path().join(".lyrica-local/files");

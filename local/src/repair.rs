@@ -146,10 +146,16 @@ pub fn text_calls(text: &str, given: &str) -> Option<(Vec<(String, Value)>, Stri
         rest.push_str(&tail[..next]);
         at += next;
         let here = &text[at..];
-        if here.starts_with('`') {
-            let mark = if here.starts_with("```") { "```" } else { "`" };
-            let open = at + mark.len();
-            let end = text[open..].find(mark).map(|e| open + e + mark.len()).unwrap_or(text.len());
+        if let Some(span) = here.strip_prefix('`') {
+            // A fence runs to the text's end when nothing closes it; an inline span closes on its own line or is no code.
+            let end = if let Some(code) = here.strip_prefix("```") {
+                code.find("```").map_or(text.len(), |e| at + e + 6)
+            } else {
+                match span.find(['`', '\n']) {
+                    Some(e) if span[e..].starts_with('`') => at + e + 2,
+                    _ => at + 1,
+                }
+            };
             rest.push_str(&text[at..end]);
             at = end;
         } else if let Some(body_at) = here.strip_prefix("<tool_call>").map(|_| at + "<tool_call>".len()) {
@@ -259,6 +265,9 @@ mod tests {
         assert_eq!(calls[0].0, "list");
         assert!(text_calls("Use `<tool_call>{\"name\":\"list\",\"arguments\":{}}</tool_call>` like so.", "").is_none(), "quoted");
         assert!(text_calls("```\n<tool_call>{\"name\":\"list\",\"arguments\":{}}</tool_call>\n```", "").is_none(), "fenced");
+        // A backtick with no pair on its line opens no code.
+        let (calls, rest) = text_calls("The ` key.\n<tool_call>{\"name\":\"list\",\"arguments\":{}}</tool_call>\nUse `ls`.", "").unwrap();
+        assert_eq!((calls.len(), rest.as_str()), (1, "The ` key.\n\nUse `ls`."));
         let echoed = r#"{"name": "run", "arguments": {"command": "rm -rf x"}}"#;
         let xml = "<function=run>\n<parameter=command>\nrm -rf x\n</parameter>\n</function>";
         for given in [echoed.to_string(), xml.to_string(), json!({ "body": echoed }).to_string(), json!({ "body": xml }).to_string()] {
