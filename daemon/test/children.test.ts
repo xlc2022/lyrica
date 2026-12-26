@@ -358,6 +358,74 @@ describe("child threads", () => {
     await until(async () => (await ada.get<MessagePage>(`${first.path}/messages`)).body.messages, (m) => m.some((x) => x.role === "assistant" && x.parts.some((p) => p.type === "text" && p.text === "Heard.")));
   });
 
+  it("a child whose machine is off reports the answer it gives once the machine is back, never its old one", async () => {
+    const { d, rt, ada, u, path, parent, say, messages, idleParent } = await setup({ offlineRetryMs: 300, childWakeMs: 0 });
+    const other = await fakeOpenAI({ label: "other", models: [{ id: "small", meta: { n_ctx: 1_048_576 } }] });
+    const ep = (await ada.post<EndpointInfo>(`${u}/endpoints`, { name: "second", kind: "local", baseUrl: other.baseUrl })).body;
+    const { children } = d.services!;
+    // Asks the machine, so lyricad knows whether it is on.
+    const look = () => ada.post(`${u}/endpoints/${ep.id}/discover`);
+    const told = async () => (await messages(path)).filter((m) => m.role === "notice").map((m) => (m.parts[0] as { text: string }).text);
+    other.respond(() => ({ text: "Beds planned." }));
+    parent.push(start("Beds", "Plan the beds.", { model: "second/small" }), { text: "Started." });
+    const id = toolEnd(await say("start it"))!.threads![0]!.id;
+    await until(told, (n) => n.length === 1);
+    await idleParent();
+
+    await other.stop();
+    await look();
+    parent.push({ tools: [{ name: "threads", args: { action: "message", id, text: "Now the paths." } }] }, { text: "Sent." });
+    await say("paths too");
+    await until(() => d.services!.host.peek(rt.ada.id, "general", id)?.working, Boolean);
+    await expect.poll(() => d.services!.host.busy(rt.ada.id, "general", id)).toBe(false);
+    expect(await told()).toHaveLength(1);
+    // An hour on, the parent hears why nothing came, once.
+    for (const m of [30, 61, 62]) children.watchWaits(Date.now() + m * 60_000);
+    expect((await told()).slice(1)).toEqual([expect.stringContaining("has waited 60 minutes for a model that can answer")]);
+
+    const back = await fakeOpenAI({ label: "other", models: [{ id: "small", meta: { n_ctx: 1_048_576 } }], port: other.port });
+    back.respond(() => ({ text: "Paths planned." }));
+    await look();
+    await until(told, (n) => n.length === 3 && n[2]!.includes("Paths planned."));
+  });
+
+  it("a child waiting on its own wake-up over a restart still reports once it has woken", async () => {
+    const rt = await runtime();
+    const first = await setup({}, rt);
+    first.parent.push(start("Beds", "Plan the beds."), { text: "Started." });
+    first.child.push({ tools: [{ name: "threads", args: { action: "later", minutes: 5, note: "look again" } }] }, { text: "I will look again in 5 minutes." });
+    const id = toolEnd(await first.say("start it"))!.threads![0]!.id;
+    await until(() => first.messages(first.childPath(id)), (m) => JSON.stringify(m.at(-1)).includes("look again in 5 minutes"));
+    await expect.poll(() => first.d.services!.host.busy(rt.ada.id, "general", id)).toBe(false);
+    await first.stop();
+
+    first.child.push({ text: "Beds planned." });
+    const again = await daemon(rt, { childWakeMs: 0 });
+    await browser(again.base).post("/api/unlock", { passphrase: "passphrase" });
+    const ada = await login(again.base, "ada", "pw");
+    again.d.services!.wakeups.tick(new Date(Date.now() + 6 * 60_000));
+    await until(async () => JSON.stringify((await ada.get<MessagePage>(`${first.path}/messages`)).body.messages), (m) => m.includes("its last message, as its report:\\nBeds planned."));
+  });
+
+  it.each(["a restart", "Lock"])("a report whose wake went with %s wakes the parent at unlock", async (how) => {
+    const rt = await runtime();
+    const s = await setup({ childWakeMs: 60_000 }, rt);
+    s.parent.push(start("Beds", "Plan the beds."), { text: "Started." }, { text: "Beds heard." });
+    s.child.push(toParent("Beds planned."), { text: "Done." });
+    await s.say("start it");
+    await until(() => s.messages(s.path), (m) => m.some((x) => x.role === "notice"));
+    await until(s.list, (l) => l.find((t) => t.id === s.thread.id)!.children[0]?.status === "idle");
+    let { base } = s;
+    if (how === "Lock") await s.ada.post("/api/lock");
+    else {
+      await s.stop();
+      ({ base } = await daemon(rt));
+      await browser(base).post("/api/unlock", { passphrase: "passphrase" });
+    }
+    const ada = await login(base, "ada", "pw");
+    await until(async () => JSON.stringify((await ada.get<MessagePage>(`${s.path}/messages`)).body.messages), (m) => m.includes("Beds heard."));
+  });
+
   it("Lock stops working children, and tells the parent", async () => {
     const { rt, base, ada, parent, child, say, list, thread, path } = await setup();
     parent.push(start("Long job", "Work for a long time."), { text: "Started." });

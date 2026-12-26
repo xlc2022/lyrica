@@ -238,6 +238,10 @@ export const STEPS: Record<DbKind, MigrationStep[]> = {
         ALTER TABLE project_settings ADD COLUMN starts INTEGER;
         ALTER TABLE project_settings ADD COLUMN loras TEXT;`);
     },
+  }, {
+    // Whether a child thread owes its parent a report, so a restart keeps the debt (daemon/src/children.ts).
+    version: 33,
+    run(db) { db.exec("ALTER TABLE child_threads ADD COLUMN owes_report INTEGER NOT NULL DEFAULT 0"); },
   }],
   pool: [{
     // The baseline: a new pool database gets the schema at the floor, memory as pages of lines.

@@ -763,7 +763,8 @@ child posts an update.
   lines and siblings' messages are not counted. The record is held in
   memory; a rewind of the parent clears it for the threads it reached.
 - Pending wake metadata is held in memory. Notices stay encrypted in the
-  thread.
+  thread. At unlock, a parent wakes for a notice that asked for a wake and
+  that it has not answered (`ChildThreads.recover`).
 - A message that was saved while all slots were in use is kept in the
   thread. But after a restart its thread is not woken for it. The thread
   sees the message on its next turn.
@@ -1004,7 +1005,8 @@ the mark `[Routine, <schedule in words>]` and its note.
   wait.
 - Turns share the at-once budget of children. A resolved project thread
   reopens.
-- If the last run still works, the run is skipped and `next_at` moves on.
+- If the last run still works, or its note still waits for a model, the run
+  is skipped and `next_at` moves on.
 - Missed runs fire one time, and say how many were due.
 - Lock stops firing until unlock.
 
@@ -1067,8 +1069,9 @@ note. The note wakes the idle parent with the same guards.
 - **Nobody is told** of a stopped turn, nor of a turn that the user started
   in the child.
 
-Which children owe a report is held in memory. After a restart, the parent
-is told in all cases.
+Which children owe a report is kept in `child_threads.owes_report`. After a
+restart, the parent of a child that worked is told that it was interrupted.
+An idle child that owes a report still owes it: it waits as below.
 
 #### A turn that ends only to wait
 
@@ -1096,6 +1099,11 @@ report.
 - An error, a question, `needsYou` or the tool limit tell the parent as
   before.
 
+**A message that waits for a model** (docs/daemon.md, No model reachable) is
+not a turn that ended. The child continues to owe the report, and the turn
+that takes the message decides. If the model's context window is not known,
+the parent is told immediately that the child waits on the person.
+
 **A wait cannot go silent.** The tick of lyricad (`watchWaits`) looks at
 each child that waits:
 
@@ -1107,6 +1115,9 @@ each child that waits:
   "has waited <n> minutes on <what> without a report", with the last
   message of the child. Examples are checks that never complete and a token
   that cannot poll.
+- **No model for one hour**: the parent is told "has waited 60 minutes for
+  a model that can answer. It carries on by itself once one can". The child
+  still owes the report.
 
 #### The usage limit of a plan
 
