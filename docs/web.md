@@ -1025,7 +1025,8 @@ or `…/panel/t/<pool>/<project-thread>/threads`. A project's threads list is
   active downloads and the 20 newest finished entries per host, read again 2 s
   after each answer while
   anything runs (a host that can't be read shows why and keeps its last
-  list); that count is the Downloads link's, which elsewhere in the
+  list), and once more whenever a host's status changes what it runs, comes
+  back or drops out; that count is the Downloads link's, which elsewhere in the
   area is the hosts' own `downloads.active`. A running download has its
   bar and **Cancel** (`DELETE …/downloads/:id`); with a size and two or more
   answers at rising bytes, `speeds` gives its smoothed speed and `secondsLeft`
@@ -1053,7 +1054,9 @@ or `…/panel/t/<pool>/<project-thread>/threads`. A project's threads list is
   and removed again after the start when Save token is off; if
   that removal fails, the download still counts as started and the token
   stays under Accounts. The page's Cancel goes back to the Models address
-  it was opened from, else to Downloads. Its **Upload**, and the image
+  it was opened from, else to Downloads. The chosen host stays chosen while
+  a status check misses it (`useDownloadHost`), on the image page too, with
+  the page's button disabled until it answers. Its **Upload**, and the image
   page's, starts each picked file's upload (`POST …/uploads`) and opens
   Downloads; `src/uploads.ts` sends the pieces (`PUT
   …/uploads/:id?offset=`, 32 MiB each) outside any page, so moving around

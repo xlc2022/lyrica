@@ -30,6 +30,25 @@ export function managedHosts(ctx: MCtx): { ep: Endpoint; status?: HostStatus }[]
   });
 }
 
+/**
+ * The host a download page sends to: the one picked, else the first that answered, kept while it misses a status check
+ * (`off`, with the status it last gave), so nothing goes to another host unasked. `hosts`: those to pick from.
+ */
+export function useDownloadHost(ctx: MCtx) {
+  const managed = managedHosts(ctx);
+  const [picked, pick] = useState<string>();
+  const last = useRef(new Map<string, HostStatus>());
+  for (const { ep, status } of managed) if (status) last.current.set(ep.id, status);
+  const first = managed.find((h) => h.status)?.ep.id;
+  const id = managed.some(({ ep }) => ep.id === picked && last.current.has(ep.id)) ? picked : first;
+  useEffect(() => { if (id !== picked) pick(id); }, [id, picked]);
+  const hosts = managed.flatMap(({ ep, status }) => {
+    const shown = status ?? (ep.id === id ? last.current.get(ep.id) : undefined);
+    return shown ? [{ ep, status: shown, off: !status }] : [];
+  });
+  return { hosts, host: hosts.find(({ ep }) => ep.id === id), pick };
+}
+
 /** Where a page with steps goes back to: the Models address it was opened from, else its own tab. */
 export function wayBack(fallback: string): string {
   const from = cameFrom();
@@ -43,6 +62,8 @@ export function Downloads({ ctx, history = false, route }: { ctx: MCtx; history?
   const userId = ctx.user.id;
   const hosts = useMemo(() => managedHosts(ctx).map((h) => h.ep), [ctx]);
   const key = hosts.map((ep) => `${ep.id}:${ep.name}`).join(" ");
+  // What the Models page last heard from each host: one that came back, or a download started elsewhere, reads the lists again.
+  const heard = managedHosts(ctx).map(({ ep, status }) => `${ep.id}:${status ? status.downloads.active : "off"}`).join(" ");
   // Each host's last good answer: a read that fails keeps it, so what was running is still read again for.
   const last = useRef(new Map<string, HostList>());
   const lists = useLoad(() => Promise.all(hosts.map(async (ep): Promise<HostList> => {
@@ -52,7 +73,7 @@ export function Downloads({ ctx, history = false, route }: { ctx: MCtx; history?
       return list;
     } catch (e) { return { downloads: [], ...last.current.get(ep.id), ep, error: `${ep.name}: ${(e as Error).message}` }; }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  })), [userId, key]);
+  })), [userId, key], [heard]);
   const [run, busy, error] = useAction();
   const sendingNow = useSending();
   const items = useMemo(() => (lists.data ?? []).flatMap(({ ep, downloads }) => downloads.map((d) => ({ ep, d })))
@@ -274,14 +295,14 @@ function Accounts({ ctx }: { ctx: MCtx }) {
 
 /* ---- What the download pages share: where to, the repository looked up, a gated one's token, a link ---- */
 
-/** Download to: the hosts this user manages that answered, each with its free space. */
-export function HostField({ hosts, value, onChange }: { hosts: { ep: Endpoint; status?: HostStatus }[]; value?: string; onChange: (id: string) => void }) {
+/** Download to: the hosts this user manages that answered, each with its free space, and the picked one while it doesn't. */
+export function HostField({ hosts, value, onChange }: { hosts: { ep: Endpoint; status: HostStatus; off: boolean }[]; value?: string; onChange: (id: string) => void }) {
   const isPaused = (s?: HostStatus) => s?.state === "paused" || s?.state === "pausing";
   const chosen = hosts.find((h) => h.ep.id === value)?.status;
   return (
     <label className="field"><span title={isPaused(chosen) ? "Uses no GPU: runs on a paused host too." : undefined}>Download to</span>
       <select value={value} title={chosen?.modelsFolder.path} onChange={(e) => onChange(e.target.value)}>
-        {hosts.map(({ ep, status }) => <option key={ep.id} value={ep.id}>{ep.name}{isPaused(status) ? " · paused" : ""} · {size(totalFree(status!))} free</option>)}
+        {hosts.map(({ ep, status, off }) => <option key={ep.id} value={ep.id}>{ep.name}{off ? " · can't be reached" : <>{isPaused(status) ? " · paused" : ""} · {size(totalFree(status))} free</>}</option>)}
       </select>
     </label>
   );
@@ -600,9 +621,7 @@ function TextStarterChoice({ row, picked, setPicked, free, status }: { row: Text
 /** Download text model: a host, then a starter, a file from Hugging Face or ModelScope, or a link. A started download goes to Downloads. */
 export function DownloadText({ ctx }: { ctx: MCtx }) {
   const userId = ctx.user.id;
-  const hosts = managedHosts(ctx).filter((h) => h.status);
-  const [hostId, setHostId] = useState<string>();
-  const host = hosts.find((h) => h.ep.id === hostId) ?? hosts[0];
+  const { hosts, host, pick } = useDownloadHost(ctx);
   const [source, setSource] = useState<Hub | "starters" | "url" | "upload">("starters");
   const look = useLookup(userId, host?.ep.id, source === "upload" || source === "starters" ? "url" : source);
   const unfinished = useUnfinishedUploads(userId, host?.ep.id, source === "upload");
@@ -711,7 +730,7 @@ export function DownloadText({ ctx }: { ctx: MCtx }) {
       )}
       {host && (
         <div className="card dl-form">
-          <HostField hosts={hosts} value={host.ep.id} onChange={setHostId} />
+          <HostField hosts={hosts} value={host.ep.id} onChange={pick} />
           <FolderField status={host.status!} value={folder} onChange={setFolder} />
           <div className="seg" role="group" aria-label="Source">
             {(["starters", "huggingface", "modelscope", "url", "upload"] as const).map((s) => (
@@ -753,7 +772,7 @@ export function DownloadText({ ctx }: { ctx: MCtx }) {
           <div className={source === "starters" ? "row dl-foot" : "row model-actions"}>
             {source === "starters" && <span className="dl-picked">{pickedStarter ? <><b>{pickedStarter.name}</b><span className="cap"><PickedSize bytes={pickedStarter.size} engine={lacks?.engine} none="nothing to download" /></span></> : <span className="cap">No starter picked</span>}</span>}
             <button type="button" onClick={() => { location.hash = back; }}>Cancel</button>
-            <button type="button" className="primary" disabled={busy || look.busy} onClick={download}>{source === "upload" ? "Upload" : source === "starters" && lacks ? "Install engine and download…" : "Download"}</button>
+            <button type="button" className="primary" disabled={busy || look.busy || host.off} title={host.off ? `${host.ep.name} can't be reached.` : undefined} onClick={download}>{source === "upload" ? "Upload" : source === "starters" && lacks ? "Install engine and download…" : "Download"}</button>
           </div>
         </div>
       )}

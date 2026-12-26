@@ -879,6 +879,51 @@ test("Downloads History: the queue shows progress with Cancel and how each ended
 });
 
 
+test("Downloads: a host that misses a status check stays the one to download to, and a download started elsewhere shows", async ({ page, baseURL }) => {
+  await page.clock.install();
+  const userId = await enter(page, baseURL!);
+  const downloads: Record<string, unknown>[] = [];
+  await fakeHost(page, downloads);
+  // Two hosts; the second one drops out and comes back.
+  let off = false;
+  await page.route(/\/api\/u\/[^/]+\/models\/page$/, async (route) => {
+    const real = await (await fetchReal(route)).json() as { endpoints: Record<string, unknown>[]; hosts: unknown[] };
+    const local = real.endpoints.find((e) => e.kind === "local")!;
+    for (const name of ["attic", "box"]) {
+      const down = off && name === "box";
+      real.endpoints.push({ ...local, id: `ep-${name}`, name, api: "host", addresses: [`${name}.lan:7236`], fingerprint: "SHA256:aaaa", state: down ? "unreachable" : "up", shared: false, models: [] });
+      real.hosts.push({ endpointId: `ep-${name}`, ...(down ? { error: "box can't be reached." } : { status: {
+        name, version: "0.9.0", fingerprint: "SHA256:aaaa", state: "running", gpus: [], downloads: { active: name === "box" ? downloads.length : 0 },
+        modelsFolder: { path: "/srv/models", free: 96 * 2 ** 30 },
+      } }) });
+    }
+    await route.fulfill({ json: real });
+  });
+  await page.route(/\/hosts\/ep-attic\/downloads\?preview=1$/, (route) => route.fulfill({ json: { downloads: [], finishedTotal: 0 } }));
+  await page.route(/\/hosts\/ep-attic\/text-starters$/, (route) => route.fulfill({ json: { starters: [] } }));
+  await page.goto(`/#/u/${userId}/models/downloads/text`);
+  const to = page.getByRole("combobox", { name: "Download to" });
+  await to.selectOption("ep-box");
+  const go = page.getByRole("button", { name: "Download", exact: true });
+  await expect(go).toBeEnabled();
+  off = true;
+  await page.clock.fastForward(31_000);
+  await expect(to.locator("option:checked")).toHaveText("box · can't be reached");
+  await expect(go).toBeDisabled();
+  off = false;
+  await page.clock.fastForward(31_000);
+  await expect(go).toBeEnabled();
+  await expect(to).toHaveValue("ep-box");
+  // The open Downloads page shows one started elsewhere at the next status check.
+  await page.goto(`/#/u/${userId}/models/downloads`);
+  await expect(page.locator(".head .cap")).toHaveText(/^Nothing running/);
+  downloads.push({ id: "late", source: "url", repo: null, url: null, path: "lyrica/url/example.org/late.gguf", size: 100, received: 1, state: "downloading", verified: null, error: null, startedAt: new Date().toISOString() });
+  await page.clock.fastForward(31_000);
+  await expect(page.locator("li.dl[data-download=late]")).toBeVisible();
+  await page.unrouteAll({ behavior: "ignoreErrors" });
+});
+
+
 test("Downloads ETA: a running download shows an estimate from its observed speed, labelled as one, and it shortens as progress arrives", async ({ page, baseURL }) => {
   const userId = await enter(page, baseURL!);
   const GB = 2 ** 30;
@@ -1954,8 +1999,19 @@ test("Image models: groups by architecture with Role and Where; a recipe opens t
   await expect(page.locator(".head .cap")).toHaveText("1 model (recipe) · 6 parts on 1 host · 1 to review");
   await expect(page.getByRole("navigation", { name: "Models pages" }).getByRole("link", { name: "Image models" })).toHaveAttribute("aria-current", "page");
   // Scan in the header has each host read its models folder again.
+  const opened = images.read.count;
   await page.getByRole("button", { name: "Scan", exact: true }).click();
   await expect.poll(() => post("manage")).toEqual([{ method: "POST", path: "/host/v1/scan" }]);
+  await expect.poll(() => images.read.count).toBeGreaterThan(opened);
+  // A scan that fails says so, and the lists are still read again for what the others found.
+  const scans = /\/hosts\/ep-box\/manage$/;
+  const before = images.read.count;
+  await page.route(scans, (route) => route.fulfill({ status: 502, json: { error: "box can't be reached." } }));
+  await page.getByRole("button", { name: "Scan", exact: true }).click();
+  await expect(page.getByText("box can't be reached.")).toBeVisible();
+  await expect.poll(() => images.read.count).toBeGreaterThan(before);
+  await page.unroute(scans);
+  await page.reload();
 
   // A recipe: its facts, then its copy on the host as a block of parts. A group starts collapsed, with what its models do and how many.
   const list = page.getByRole("list", { name: "Z-Image models" });
@@ -2463,7 +2519,14 @@ test("Custom workflows: Workflow imports an export into a draft, Edit workflow s
   const samplerBlanks = await sampler.getByLabel("How sampler_name of node 3 is set").locator("option").allTextContents();
   expect(samplerBlanks).toContain("Sampler"); expect(samplerBlanks).not.toContain("CFG");
   await expect(sampler.getByText("from node 6")).toBeVisible();
-  await sampler.getByLabel("denoise of node 3", { exact: true }).fill("0.8");
+  const denoise = sampler.getByLabel("denoise of node 3", { exact: true });
+  await denoise.fill("0.8");
+  // Cleared a character at a time and left empty, it is the number it was before, not a piece of it.
+  await denoise.press("End");
+  for (let i = 0; i < 3; i++) await denoise.press("Backspace");
+  await denoise.blur();
+  await expect(denoise).toHaveValue("1");
+  await denoise.fill("0.8");
   // A model setting beside its blank is edited in place: on a draft it goes with the draft when it is saved.
   await expect(sampler.getByLabel("Steps setting")).toHaveValue("6");
   await expect(sampler.getByLabel("CFG setting")).toHaveValue("");
