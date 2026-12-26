@@ -1,4 +1,4 @@
-import { EMBED_BATCH, isUnreachable, NoModel, type Memory, type Models, type Pool, type Users } from "@lyrica/core";
+import { EMBED_BATCH, EndpointRefused, HostRefused, isUnreachable, NoModel, type Memory, type Models, type Pool, type Users } from "@lyrica/core";
 
 // The embedder: vectors for recall by meaning (docs/memory.md, "Recall by meaning").
 // On each tick, for each unlocked user and pool, it resolves the pool's
@@ -20,6 +20,16 @@ const REST_MS = 60_000;
 const MAX_BATCHES_PER_TICK = 8;
 /** Stop draining a pool for this tick once its passes have spent this long. */
 const TICK_BUDGET_MS = 2_000;
+
+/**
+ * Whether a failed call may be about its text, so each text is tried alone and one that fails again is marked refused.
+ * A server that is away, lacks the model or won't let Lyrica in says nothing about the text: it waits for the next pass.
+ */
+function mayRefuseText(err: unknown): boolean {
+  if (err instanceof HostRefused) return err.code === "invalid" || err.code === "too_large";
+  if (err instanceof EndpointRefused) return [400, 413, 422].includes(err.status);
+  return !(err instanceof NoModel) && !isUnreachable(err);
+}
 
 export class Embedder {
   private running = false;
@@ -100,7 +110,7 @@ export class Embedder {
         try {
           await send(toEmbed, false);
         } catch (err) {
-          if (err === stale || err instanceof NoModel || isUnreachable(err)) return 0;
+          if (err === stale || !mayRefuseText(err)) return 0;
           // Isolate a bad input without flooding the endpoint with a whole batch of simultaneous calls.
           for (let i = 0; i < toEmbed.length; i += 4) {
             const results = await Promise.allSettled(toEmbed.slice(i, i + 4).map(async (p) => {
@@ -108,7 +118,7 @@ export class Embedder {
                 await send([p], true);
               } catch (e) {
                 if (e === stale) return;
-                if (e instanceof NoModel || isUnreachable(e)) throw e;
+                if (!mayRefuseText(e)) throw e;
                 vectors.set(p.id, undefined);
               }
             }));

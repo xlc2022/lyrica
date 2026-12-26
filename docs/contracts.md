@@ -591,7 +591,7 @@ class Models {                                              // new Models(keyrin
   offeringSettings(userId, offeringId): { ablate?: boolean; values: AnswerSettings; sources: Partial<Record<keyof AnswerSettings, SettingSource>>;
                                           dropped: (keyof AnswerSettings)[]; defaults: ModelDefaults;   // the sampling the model reports as its own
                                           contextWindow: { value; source: "host" | "hand" | "discovered" | "assumed" } }   // assumed: DEFAULT_CONTEXT, 131,072; a turn refuses it (ContextUnknown)
-  refreshServed(userId, offeringId, timeoutMs = 1500): Promise<void>   // LM Studio's loaded context, parallel slots, vision and thinking, read again (before each turn, on Settings)
+  refreshServed(userId, offeringId, timeoutMs = 1500): Promise<void>   // what a model host or LM Studio serves the model with (context, parallel slots, vision, thinking), read again (before each turn, on Settings)
   rereadLocal(actor): Promise<void>   // the user's local endpoints discovered again, once per daemon run (lyricad, on the first unlock); shared ones as an administrator
   rereadDaily(now?): Promise<void>   // each endpoint not read for a day discovered again, for unlocked users with readDaily on; shared ones by an administrator (lyricad, hourly)
   readDaily(userId): boolean / setReadDaily(userId, on)   // Read model lists daily; on by default

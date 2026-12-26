@@ -114,6 +114,15 @@ describe("a message to Claude Code", () => {
         // Claude Code notes after them where it keeps its copy of the picture.
         expect(lastUser().slice(0, 2)).toMatchObject([{ type: "image" }, { type: "text", text: expect.stringMatching(/^ \/clear\s*$/) }]);
       }
+
+      // A file named in a message is a name: Claude Code reads none in.
+      const file = join(d.work, "planted.txt");
+      writeFileSync(file, "planted words");
+      for (const session of ["t-file", undefined]) {
+        await call([user(`See @${file} and @planted.txt`)], session);
+        expect(JSON.stringify(lastUser())).toContain(`@${file}`);
+      }
+      expect(JSON.stringify(claude.sent)).not.toContain("planted words");
     } finally {
       await claude.close();
     }

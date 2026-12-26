@@ -151,6 +151,16 @@ export class Downloads {
     return next;
   }
 
+  /**
+   * A download as its caller sees it: `done` only once the scan has listed its model, since lyricad reads the model
+   * list when it sees `done`. Until then it is still verifying, and the scan starts now rather than at the next poll.
+   */
+  private asListed<D extends { id: string; state: string }>(d: D): D {
+    if (d.state !== "done" || this.done.has(d.id)) return d;
+    void this.refresh().catch(() => {});
+    return { ...d, state: "verifying" };
+  }
+
   private async poll(): Promise<void> {
     const [{ files }, { downloads }] = await Promise.all([this.call("/record"), this.call("/downloads")]).catch((e) => {
       this.watch();
@@ -391,12 +401,13 @@ export class Downloads {
       return true;
     }
     if (path === "/host/v1/downloads" && method === "GET") {
-      sendJson(res, 200, await this.call("/downloads"));
+      const answer = await this.call("/downloads");
+      sendJson(res, 200, { ...answer, downloads: answer.downloads.map((d: { id: string; state: string }) => this.asListed(d)) });
       return true;
     }
     const one = path.match(/^\/host\/v1\/downloads\/([0-9a-f-]{36})$/);
     if (one && (method === "GET" || method === "DELETE")) {
-      sendJson(res, 200, await this.call(`/downloads/${one[1]}`, { method }));
+      sendJson(res, 200, method === "GET" ? this.asListed(await this.call(`/downloads/${one[1]}`)) : await this.call(`/downloads/${one[1]}`, { method }));
       if (method === "DELETE") await this.refresh().catch(() => {});
       return true;
     }
