@@ -12,7 +12,7 @@ import { render, toStored, type UserId } from "../mentions.ts";
 import type { Profile } from "../profile.ts";
 import type { Interface, Pool, Origin, SkipReason, SleepPhase } from "../types/index.ts";
 import { askOfCall, isQuestionCall, type Ask, FROM_PARENT, ROUTINE, WAKEUP, WATCHING, type ThreadStep } from "../threads.ts";
-import { citationsIn, ftsQuery, indexText, kindOf, queryWords, searchWords, snippet, stripCitations, type Kind } from "./refs.ts";
+import { citationsIn, everyWord, ftsQuery, indexText, kindOf, queryWords, searchWords, snippet, stripCitations, unspaced, type Kind } from "./refs.ts";
 import { MEMORY_CAPS } from "./caps.ts";
 export type { Origin, SkipReason, SleepPhase } from "../types/index.ts";
 
@@ -1225,7 +1225,7 @@ export class PoolReader {
 
   /**
    * The user's messages and the agent's replies holding every word of `query` (each
-   * as a word or the start of one), newest first, from the search index:
+   * as a word or the start of one, or in an unspaced script anywhere), newest first, from the search index:
    * at most `limit`, written before `before`, in `threads` when given. Only
    * logged entries are indexed, so nothing written unlogged is found. An
    * entry a rewind removed while a branch still holds its copy is found at
@@ -1235,7 +1235,7 @@ export class PoolReader {
     const words = searchWords(query);
     if (!words.length) return [];
     const ids = (this.db.prepare("SELECT id FROM search_entries WHERE search_entries MATCH ?")
-      .all(words.map((w) => `"${w}"*`).join(" ")) as { id: string }[]).map((r) => r.id);
+      .all(everyWord(words)) as { id: string }[]).map((r) => r.id);
     if (!ids.length) return [];
     const at = { thread: "substr(i.value, 3, instr(i.value, '#') - 3)", n: "CAST(substr(i.value, instr(i.value, '#') + 1) AS INTEGER)" };
     const where = `e.role IN ('user', 'assistant') AND e.unlogged = 0 ${opts.before ? "AND e.created_at < @before" : ""}
@@ -3048,7 +3048,7 @@ export class PoolStore extends PoolReader {
       .all({ model, limit, ...(excludeThreads.length ? { threads: JSON.stringify(excludeThreads) } : {}), ...(ids ? { ids: JSON.stringify(ids) } : {}) }) as { id: string; kind: Indexed; row: number }[];
     return rows.map((r) => {
       const seen = (this.db.prepare(`SELECT text FROM ${FTS[r.kind]} WHERE rowid = ?`).get(r.row) as { text: string }).text;
-      if (r.kind !== "entry") return { id: r.id, kind: r.kind, text: seen.slice(0, EMBED_CHARS), seen, row: r.row };
+      if (r.kind !== "entry") return { id: r.id, kind: r.kind, text: unspaced(seen).slice(0, EMBED_CHARS), seen, row: r.row };
       const [entry] = this.entryWindow(r.id, 0);
       const said = entry && ENTRY_ORIGIN[entry.role] ? this.saidText(r.id) : "";
       return { id: r.id, kind: r.kind, text: said.trim().slice(0, EMBED_CHARS), seen, row: r.row };

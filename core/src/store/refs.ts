@@ -53,11 +53,24 @@ export function citationsIn(text: string, pool: Pool): string[] {
   return [...out];
 }
 
-/** The text as the search index sees it: mention tokens become one word per user, citations drop out. */
+/**
+ * Scripts written without spaces between words, or with endings joined to a word (Korean), as a character class's
+ * inside. The index's tokenizer would keep a whole clause of one as a single word.
+ */
+export const UNSPACED = ["Han", "Hiragana", "Katakana", "Hangul", "Thai", "Lao", "Khmer", "Myanmar"].map((s) => `\\p{Script_Extensions=${s}}`).join("");
+const UNSPACED_CHAR = new RegExp(`[${UNSPACED}]\\p{M}*`, "gu");
+const SPACED_CHAR = new RegExp(` ([${UNSPACED}]\\p{M}*) `, "gu");
+
+/** Each character of an unspaced script as a word of its own, in the index and in a query's phrases, so a word is found inside a clause. */
+const spaced = (text: string): string => text.replace(UNSPACED_CHAR, " $& ");
+/** `spaced`'s text as it was written, for an Embeddings model. */
+export const unspaced = (text: string): string => text.replace(SPACED_CHAR, "$1");
+
+/** The text as the search index sees it: mention tokens become one word per user, citations drop out, unspaced scripts go by character. */
 export function indexText(text: string): string {
-  return text
+  return spaced(text
     .replace(/\[\[u:([A-Za-z0-9-]+)(?::[a-z-]+)?\]\]/g, (_m, id: string) => ` ${userWord(id)} `)
-    .replace(/(?<!\[)\[[^[\]]+\](?!\])/g, (m) => (citationsInSafe(m) ? " " : m));
+    .replace(/(?<!\[)\[[^[\]]+\](?!\])/g, (m) => (citationsInSafe(m) ? " " : m)));
 }
 
 const citationsInSafe = (m: string) => m.slice(1, -1).split(/[,;]\s*/).every((p) => splitId(p));
@@ -74,7 +87,11 @@ const STOP = new Set(("a an and are as at be but by can do did does for from had
   "some any something anything things thing should could might must shall may try tried trying want wants wanted need needs needed " +
   "think thought know knew get got give take make made let see look tell say said also maybe perhaps much more most lot lots bit " +
   "going gone go went come came here into onto than only other over out up down still already again ever never always often " +
-  "sometimes someone anyone everyone everything nothing somewhere am been being while because").split(" "));
+  "sometimes someone anyone everyone everything nothing somewhere am been being while because " +
+  // Chinese, Japanese and Thai: particles, pronouns, copulas and question words, as `Intl.Segmenter` cuts them.
+  "的 了 是 我 你 您 他 她 它 在 和 有 不 就 也 都 吗 呢 吧 啊 这 那 什么 怎么 我们 你们 他们 一个 这个 那个 " +
+  "は が を に で と も の か へ や よ ね な た て だ し です ます まし いる ある する この その あの これ それ 何 私 " +
+  "ที่ และ ของ ใน เป็น ได้ ให้ มี ไม่ จะ ว่า ครับ ค่ะ นี้ นั้น อะไร ฉัน ผม").split(" "));
 
 /**
  * A word's stem, when a common English ending can be taken off and at least four
@@ -93,9 +110,19 @@ export function stem(word: string): string | undefined {
   return undefined;
 }
 
+const WORD = /[\p{L}\p{N}][\p{L}\p{N}\p{M}]*/gu;
+const RUN = new RegExp(`(?:[${UNSPACED}]\\p{M}*)+|(?:(?![${UNSPACED}]).)+`, "gu");
+const segmenter = new Intl.Segmenter("und", { granularity: "word" });
+
+/** A text's words in order, lower case, with their combining marks. A run of an unspaced script is cut into words by ICU's dictionaries. */
+function wordsOf(text: string): string[] {
+  return (text.toLowerCase().match(WORD) ?? []).flatMap((w) => (w.match(RUN) ?? []).flatMap((run) =>
+    (run.search(UNSPACED_CHAR) === 0 ? [...segmenter.segment(run)].map((s) => s.segment) : [run])));
+}
+
 /** The query's words without stopwords, or all of them when every word is one (a deliberate search for "something"). */
 function contentWords(query: string): string[] {
-  const all = [...new Set(query.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [])];
+  const all = [...new Set(wordsOf(query))];
   const kept = all.filter((w) => !STOP.has(w));
   return kept.length ? kept : all;
 }
@@ -115,7 +142,7 @@ function keptWords(query: string): string[] {
   const words = contentWords(query);
   if (words.length <= QUERY_WORDS) return words;
   const quoted = [...query.matchAll(/"([^"\n]{1,120})"|`([^`\n]{1,120})`|\u201c([^\u201d\n]{1,120})\u201d/g)].flatMap((m) => contentWords(m[1] ?? m[2] ?? m[3] ?? ""));
-  const all = query.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [];
+  const all = wordsOf(query);
   const last: string[] = [];
   for (let i = all.length - 1; i >= 0 && last.length < LAST_WORDS; i--) if (!STOP.has(all[i]!) && !last.includes(all[i]!)) last.push(all[i]!);
   const kept = new Set(quoted.filter((w) => words.includes(w)).slice(0, QUOTED_WORDS));
@@ -135,19 +162,25 @@ export function ftsQuery(query: string, profiles: Map<UserId, Profile>): string 
   const users = [...new Set(queryTokens(query, profiles).map((m) => userWord(m.userId)))];
   // A word with an English ending also matches by its stem, as a prefix: "recipes" finds "recipe".
   const stems = [...new Set(words.map(stem).filter((s): s is string => !!s && !words.includes(s)))];
-  const terms = [...words.map((w) => `"${w}"`), ...stems.map((s) => `"${s}"*`), ...users];
+  const terms = [...words.map((w) => `"${spaced(w)}"`), ...stems.map((s) => `"${s}"*`), ...users];
   return terms.length ? terms.join(" OR ") : undefined;
 }
 
 /**
  * The words of a search in the sidebar, lower case. A word keeps its
  * combining marks, so the index's tokenizer splits it as it split the text.
- * One-letter words are left out when longer ones are there ("don't" is "don").
+ * One-letter words are left out when longer ones are there ("don't" is "don"), but not a character of an unspaced
+ * script, which is often a word.
  */
 export function searchWords(query: string): string[] {
-  const words = [...new Set(query.toLowerCase().match(/[\p{L}\p{N}][\p{L}\p{N}\p{M}]*/gu) ?? [])];
-  const long = words.filter((w) => [...w].length > 1);
+  const words = [...new Set(query.toLowerCase().match(WORD) ?? [])];
+  const long = words.filter((w) => [...w].length > 1 || w.search(UNSPACED_CHAR) === 0);
   return (long.length ? long : words).slice(0, 16);
+}
+
+/** An FTS5 query for the entries that hold every one of `words`, each as a word or the start of one; in an unspaced script, anywhere. */
+export function everyWord(words: string[]): string {
+  return words.map((w) => `"${spaced(w)}"*`).join(" ");
 }
 
 /** The literal words of a query, for picking a snippet. */

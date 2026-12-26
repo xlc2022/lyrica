@@ -355,7 +355,12 @@ the title of its page. Thus a search for the subject finds its lines.
 - `search_rows` maps each item to its table and row, because FTS5 cannot
   look up an `UNINDEXED` column. A changed or deleted item is a point
   delete.
-
+- Chinese, Japanese, Korean, Thai, Lao, Khmer and Burmese text goes into
+  the index one character a word (`UNSPACED` in `core/src/store/refs.ts`),
+  and a word of a query in one of them is a phrase of its characters. Thus
+  a word is found inside a clause. The words of such a query come from
+  `Intl.Segmenter`, without common particles. An Embeddings model gets the
+  text as it was written.
 - A query of more than 32 content words searches 32 of them: its quoted
   words (`"…"`, `` `…` ``, up to 8), its last 16 words, then its first.
   Thus a question after a long pasted text is still searched. The query
