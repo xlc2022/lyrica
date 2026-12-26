@@ -4,7 +4,7 @@ import type { Keyring } from "../keyring.ts";
 import { Forbidden, type User, type UserDb, type Users } from "../users.ts";
 import { collectRefs, moveSettings, rewrite, type Use } from "./refs.ts";
 import { addNotice } from "./schema.ts";
-import { type Catalog, type EndpointRow, isPlan, type OfferingRow, SHARED, toEndpoint, toOffering } from "./catalog.ts";
+import { type Catalog, type EndpointRow, isPlan, type Offering, type OfferingRow, SHARED, toEndpoint, toOffering } from "./catalog.ts";
 
 /**
  * The catalog's storage: shared endpoints in self.db, a user's own in their
@@ -77,7 +77,7 @@ export class ModelStore {
     const labels = new Map(pending.map((r) => [r.from_id, r.label]));
     // The rewrite and its notice together; if anything stops before the pending rows go, the rewrite runs again and changes nothing.
     db.transaction(() => {
-      const lines = rewrite(db, map, (id) => labels.get(id) ?? id, (id) => this.labelIn(self, id));
+      const lines = rewrite(db, map, (id) => labels.get(id) ?? id, (id) => this.labelIn(self, id), (id) => this.lorasIn(self, id));
       if (lines.length) addNotice(db, lines);
     })();
     const done = self.prepare("DELETE FROM redirect_pending WHERE from_id = ? AND user = ?");
@@ -112,6 +112,13 @@ export class ModelStore {
     return o && `${prefix}${o.name}/${o.model}`;
   }
 
+  /** The LoRA files a chat model in `db` loads. */
+  private lorasIn(db: UserDb, id: string): string[] {
+    const o = db.prepare("SELECT found, hand FROM offerings WHERE id = ?").get(id) as { found: string; hand: string } | undefined;
+    const loras = o && ({ ...JSON.parse(o.found), ...JSON.parse(o.hand) } as Pick<Offering, "chatLoras">).chatLoras;
+    return (loras ?? []).map((l) => l.file);
+  }
+
   /**
    * Retires offerings: `pairs` lists each from → to (null for
    * removed), then `change` runs in the same transaction. A personal one's
@@ -130,7 +137,7 @@ export class ModelStore {
         const list = pairs(db);
         const labels = new Map(list.map(([from]) => [from, this.labelIn(db, from, "") ?? from]));
         change(db);
-        rewrite(db, new Map(list), (id) => labels.get(id) ?? id, (id) => this.labelIn(db, id, "") ?? this.labelIn(this.self(), id));
+        rewrite(db, new Map(list), (id) => labels.get(id) ?? id, (id) => this.labelIn(db, id, "") ?? this.labelIn(this.self(), id), (id) => this.lorasIn(db, id));
       })();
       this.index(actor.id, db);
     });

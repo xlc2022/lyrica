@@ -993,17 +993,18 @@ export class Lyricad implements Drainable {
   /** Stops everything running for the user: scheduled turns, subagents, child threads, sleep. Their key stays. Waits no longer than `late`. */
   private async stopWork(userId: string, late?: Promise<void>): Promise<void> {
     const s = this.services!;
-    s.wakeups.drop(userId);
-    s.routines.drop(userId);
-    s.forge.drop(userId);
-    this.stopRunning(userId);
-    // Subagent runs record how they ended in user.db, and a sleep run in the pool, so they stop before the key goes.
     // One that fails doesn't keep the rest from stopping.
     let error: unknown;
     const failed = (err: unknown) => { error ??= err; };
+    const attempt = (step: () => void) => { try { step(); } catch (err) { failed(err); } };
+    attempt(() => s.wakeups.drop(userId));
+    attempt(() => s.routines.drop(userId));
+    attempt(() => s.forge.drop(userId));
+    attempt(() => this.stopRunning(userId));
+    // Subagent runs record how they ended in user.db, and a sleep run in the pool, so they stop before the key goes.
     await inTime(s.delegation.stopAll(userId), late).catch(failed);
     await s.children.lock(userId, late).catch(failed);
-    s.watcher.close(userId);
+    attempt(() => s.watcher.close(userId));
     await inTime(s.sleep.stop(userId), late).catch(failed);
     if (error) throw error;
   }

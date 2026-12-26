@@ -1116,6 +1116,30 @@ describe("pause", () => {
     expect(scheduler.problems).toEqual(["GPU 0: couldn't unload stuck; it may still hold memory.", "llamacpp: llama.cpp couldn't unload 1 model."]);
   });
 
+  it("answers Resume and Restart once running, before the pins are loaded, and a pause then still unloads them", async () => {
+    const { scheduler, gpus, llamacpp } = setup([24]);
+    await scheduler.start([]);
+    const pinned = textModel("pinned", 2);
+    await scheduler.pin(pinned, true);
+    for (const back of ["resume", "restart"] as const) {
+      if (back === "resume") {
+        await scheduler.pause();
+        await until(() => scheduler.runState === "paused");
+      }
+      llamacpp.loadMs = 150;
+      const asked = Date.now();
+      await scheduler[back]([pinned]);
+      expect(Date.now() - asked).toBeLessThan(140);
+      expect(scheduler.runState).toBe("running");
+      expect(scheduler.placement("pinned")?.state).not.toBe("loaded");
+      await until(() => scheduler.placement("pinned")?.state === "loaded");
+    }
+    void scheduler.restart([pinned]);
+    await scheduler.pause();
+    await until(() => scheduler.runState === "paused");
+    expect(gpus.loaded.size).toBe(0);
+  });
+
   it("ends paused when Pause is the last thing asked for, whatever is still queued", async () => {
     const { scheduler, state } = setup();
     const busy = hold(scheduler, textModel("m", 10));

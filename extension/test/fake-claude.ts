@@ -56,8 +56,9 @@ if (args[0] === "auth" && args[1] === "login") {
 /**
  * A stand-in Claude Code that answers "Noted." to each message, and keeps the session's transcript where the real one
  * does (under CLAUDE_CONFIG_DIR/projects). Records its arguments and what it is sent in `record`, as fakeClaude does.
+ * With `refusal`, it ends each message with that error instead, and exits 1.
  */
-export function answeringClaude(record: string): string {
+export function answeringClaude(record: string, refusal?: string): string {
   const program = join(realpathSync(mkdtempSync(join(tmpdir(), "lyrica-fake-claude-"))), "claude");
   writeFileSync(program, `#!${process.execPath}
 const fs = require("node:fs"), path = require("node:path"), { randomUUID } = require("node:crypto");
@@ -82,6 +83,8 @@ require("node:readline").createInterface({ input: process.stdin }).on("line", (l
   say({ type: "system", subtype: "init", cwd: process.cwd(), tools: [], mcp_servers: [], model: "made-up", permissionMode: "bypassPermissions", slash_commands: [], apiKeySource: "none" });
   keep("user", m.message, m.uuid);
   say({ type: "user", message: m.message, parent_tool_use_id: null, uuid: m.uuid, isReplay: true });
+  const refusal = ${JSON.stringify(refusal ?? null)};
+  if (refusal) { say({ type: "result", subtype: "success", is_error: true, result: refusal, duration_ms: 1, duration_api_ms: 1, num_turns: 1, total_cost_usd: 0, usage: {}, permission_denials: [] }); setTimeout(() => process.exit(1), 20); return; }
   const usage = { input_tokens: 1, output_tokens: 1, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 };
   const reply = { id: "msg_" + randomUUID(), type: "message", role: "assistant", model: "made-up", content: [{ type: "text", text: "Noted." }], stop_reason: "end_turn", stop_sequence: null, usage };
   const uuid = randomUUID();

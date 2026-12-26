@@ -489,7 +489,7 @@ class Models {                                              // new Models(keyrin
   setLocalOnly(userId, pool, threadId, on) / forgetThread(userId, pool, threadId, { wordsStay? }?)   // wordsStay: memory still holds words of it (restsOn), so its local-only switch stays
   callContext(userId, pool, threadId): CallContext
   childContext(parent, childThreadId, { tier } | { model }): CallContext   // a child under its parent's rules
-  inheritContext(parent, childThreadId, { chat? }): CallContext          // a branch: the parent's local-only, preset, thinking, context limit and lists (`usable`)
+  inheritContext(parent, childThreadId, { chat? }): CallContext          // a branch: the parent's local-only, preset, thinking, context limit, LoRA strengths, ablate and lists (`usable`)
   resolve(task, ctx, need?, { evenIfDown?, except?, exceptModels? }?): Resolution   // throws CloudModelForbidden, NoModel or Offline
   resolveLive(task, ctx, need?, { probeMs?, probeLast?, exceptModels? }): Promise<Resolution>   // probes first when there is a fallback; asks again before Offline
   callWithFallback(task, ctx, need, call: (r) => Promise<T>, { probeMs? }?): Promise<T>   // the next untried model on isUnreachable; Offline when none answers
@@ -556,8 +556,8 @@ class Models {                                              // new Models(keyrin
   modelsOnHost(ctx, tasks: Task[], host: string, named?: string[]): { ids; hosts; known }   // the models on a local host a name asks for: those of `named` there, or the tasks' listed models there, for `first`; no call
   // Thinking and call records
   defaultThinking(userId) / setDefaultThinking(userId, level) / setThinking(userId, threadId, level | null)
-  setThreadAblation(userId, threadId, boolean | null)    // thread.ablate.<thread>, on or off, null follows the copy. forgetThread removes it.
-  setThreadLoras(userId, threadId, ThreadLoras | null)   // settings key thread.loras.<thread>; checkLoras: up to 8, each once, 0 to 2; forgetThread removes it
+  setThreadAblation(userId, threadId, boolean | null)    // thread.ablate.<thread>, on or off, null follows the copy; inherited by children. forgetThread removes it.
+  setThreadLoras(userId, threadId, ThreadLoras | null)   // settings key thread.loras.<thread>; checkLoras: up to 8, each once, 0 to 2; follows Replace, merge and Reset IDs for the files the new copy loads; forgetThread removes it
   thinkingFor(resolution, asked, unset?): { level; note? }   // asked defaults to DEFAULT_THINKING ("medium"), also the per-user default; unset (CallContext.thinkingUnset) or an opensThinking model with no levels drops the can't-think note
   mandatoryThinking(offering) / mustThink(offeringId)   // a model whose provider refused thinking off: medium or the nearest level; in memory for the run
   sawThinking(userId, offeringId, { pool, threadId, task })   // a model with no levels thought anyway: clears the can't-think note on that call and drops it from later ones; in memory for the run
@@ -1438,7 +1438,9 @@ and names an active tool and none repeats a block from what the agent was
 given (any non-assistant message in the request's context, from the
 `context` event, compared with whitespace collapsed), so injected text the agent
 only echoes never runs; otherwise the reply is left for the turn tool
-limits' text-call retry.
+limits' text-call retry. A value that holds `</tool_call>` itself ends its
+block early: a closing `</parameter>` or `</function>` after the block means so,
+and nothing in the reply runs.
 Every thread gets the full persona and all its tools. A thread with a repository
 (`hasRepository(target, settings, clones)`, extension/src/code-repositories.ts: a
 worktree or clone, or a writable grant inside a Git work tree; `LyricaOptions.repository`

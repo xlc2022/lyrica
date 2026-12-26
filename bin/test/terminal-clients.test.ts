@@ -4,7 +4,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import type { MemoryDetail, MemoryHistory, ThreadSummary, UserMap } from "@lyrica/daemon/api";
-import { browser, daemon, login, runtime } from "../../daemon/test/helpers.ts";
+import { browser, daemon, localModel, login, runtime } from "../../daemon/test/helpers.ts";
+import { fakeOpenAI } from "../../core/test/fake-openai.ts";
 import { chat } from "../chat.ts";
 import { Interrupted, type Io } from "../client.ts";
 import { mem, render, unrender } from "../mem.ts";
@@ -93,6 +94,29 @@ describe("lyrica chat and lyrica mem", () => {
     await chat(["--login", "ada"], { socket: s.socket }, again.io);
     expect(again.err.join("\n")).toContain("1. Untitled");
     expect(again.err.join("\n")).not.toContain("Garden");
+  });
+
+  it("says why a message can't start a reply, and gives the prompt back", async () => {
+    const s = await setup();
+    const model = await fakeOpenAI({ label: "local", models: [{ id: "windowless" }], noContext: true });
+    await localModel(s.ada, s.rt.ada.id, model.baseUrl, "windowless");
+    const t = fakeIo(["pw", "hello", "/exit"]);
+    await chat(["--login", "ada"], { socket: s.socket }, t.io);
+    expect(t.asked).toEqual(["Password: ", "> ", "> "]);
+    expect(t.err.join("\n")).toContain("Not sent: windowless's context window is unknown.");
+  });
+
+  it("sleeps with /sleep, asking first where sleep is manual, and waits for no turn", async () => {
+    const s = await setup();
+    const model = await fakeOpenAI({ label: "local", models: [{ id: "qwen3.8-27b", meta: { n_ctx: 32768 } }] });
+    await localModel(s.ada, s.rt.ada.id, model.baseUrl);
+    await s.ada.patch(`${s.u}/sleep/general`, { mode: "manual" });
+    const t = fakeIo(["pw", "/sleep", "n", "/sleep", "y", "/exit"]);
+    await chat(["--login", "ada"], { socket: s.socket }, t.io);
+    const ask = "Sleep now? Tidy, dream and wake for the general memory. [y/N] ";
+    expect(t.asked).toEqual(["Password: ", "> ", ask, "> ", ask, "> "]);
+    // Nothing to sleep on yet: lyricad's own words.
+    expect(t.err.at(-1)).toMatch(/^Sleep (started|can't run now)/);
   });
 
   it("edits a memory as a new revision, keeping its mention tokens, and leaves no file behind", async () => {

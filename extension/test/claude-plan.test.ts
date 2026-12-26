@@ -157,6 +157,12 @@ describe("Claude Code's transcripts", () => {
     await vi.waitFor(() => expect(transcripts()).toHaveLength(1));
     expect(readFileSync(join(d.config, "projects", transcripts()[0]!), "utf8")).not.toContain("SECRET THREE");
   });
+
+  it("say why Claude Code refused a one-off call, not that its program ended", async () => {
+    useClaudePlanHome(() => planDirs(tempDir()), answeringClaude(join(tempDir(), "record.jsonl"), "Credit balance is too low"));
+    const title = await claudePlanProvider("ada", () => false)(model, { systemPrompt: "Write a short title.", messages: [user("Hello")] }, {}).result();
+    expect(title).toMatchObject({ stopReason: "error", errorMessage: "Credit balance is too low" });
+  });
 });
 
 describe("Plain prompt", () => {

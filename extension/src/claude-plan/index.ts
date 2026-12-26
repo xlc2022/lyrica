@@ -304,6 +304,7 @@ async function runIsolatedSummary(
 ): Promise<void> {
 	let sdkQuery: ReturnType<typeof query> | undefined;
 	let wasAborted = false;
+	let errorText: string | undefined;
 	const onAbort = () => {
 		wasAborted = true;
 		void sdkQuery?.interrupt().catch(() => {});
@@ -357,7 +358,6 @@ async function runIsolatedSummary(
 
 		let assistantText = "";
 		let finalText = "";
-		let errorText: string | undefined;
 		let rejection: { rateLimitType?: string; resetsAt?: number } | undefined;
 		let usage: SdkUsage | undefined;
 		let firstEventLogged = false;
@@ -397,7 +397,8 @@ async function runIsolatedSummary(
 	} catch (err) {
 		// Closing the query on abort can reject the iteration.
 		if (wasAborted) return endAborted();
-		const msg = errorMessage(err);
+		// The SDK throws after a result that failed: what the result said is the reason.
+		const msg = errorText ?? errorMessage(err);
 		endStream(stream, { type: "error", reason: "error", error: newAssistantOutput(model, "", "error", msg) });
 	} finally {
 		options?.signal?.removeEventListener("abort", onAbort);

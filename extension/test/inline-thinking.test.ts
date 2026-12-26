@@ -99,6 +99,14 @@ describe("inline thinking in the Pi runtime", () => {
     expect(parts(result.events)).toEqual([{ type: "thinking_delta", index: 0, delta: "Consider the tide." }, { type: "text_delta", index: 1, delta: "Ada sails." }]);
   });
 
+  it("shows held text before the tool call that follows it", async () => {
+    const s = await setup();
+    s.local.reply({ deltas: [{ content: "I'll read it." }, { tool_calls: [{ index: 0, id: "call_1", type: "function", function: { name: "read", arguments: "{}" } }] }] });
+    const result = await collect(streamWithInlineThinking(s.model as never, normalizeContext(context), { apiKey: "none" }, true));
+    expect(result.message.content).toMatchObject([{ type: "text", text: "I'll read it." }, { type: "toolCall", name: "read" }]);
+    expect(result.events.filter((e) => e.type.endsWith("_start")).map((e) => e.type)).toEqual(["text_start", "toolcall_start"]);
+  });
+
   it("releases held text when the server's own reasoning starts late", async () => {
     const s = await setup();
     s.local.reply({ deltas: [{ content: "\n" }, { reasoning_content: "Consider the tide." }, { content: "Ada sails." }] });
