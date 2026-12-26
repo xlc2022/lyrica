@@ -111,6 +111,41 @@ test("a message sent while Undo is offered stays, and the deleted turn goes", as
   await expect(page.locator(".msg.user .body")).toHaveText(["my new message"]);
 });
 
+test("a second view shows the message that started a turn at once, and a delete asked for in the first can't take what it hadn't shown", async ({ page, baseURL }) => {
+  await enter(page, baseURL!);
+  await newThread(page, "General");
+  await send(page, "first question");
+  await expect(page.getByText("You said: first question")).toBeVisible();
+  const other = await page.context().newPage();
+  await other.goto(page.url());
+  await expect(other.getByText("You said: first question")).toBeVisible();
+
+  // Deleted here, but the page hears nothing more: a phone gone to sleep. The thread goes on in the other view.
+  let wake!: () => void;
+  const asleep = new Promise<void>((r) => { wake = r; });
+  await page.route("**/rewind", async (route) => { if (!route.request().postDataJSON().preview) await asleep; return route.fallback(); });
+  await page.getByRole("button", { name: "More actions" }).last().click();
+  await page.getByRole("menuitem", { name: "Delete", exact: true }).click();
+  await expect(page.getByRole("button", { name: "Undo" })).toBeVisible();
+  await send(other, "think slowly: second question");
+  const asked = (p: typeof page) => p.locator(".msg.user", { hasText: "second question" });
+  await expect(asked(other)).toHaveCount(1);
+  await expect(other.getByRole("button", { name: "Stop", exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Undo" })).toHaveCount(0); // the delete went out, and waits
+  await expect(page.getByRole("button", { name: "Stop", exact: true })).toBeVisible();
+  await expect(asked(page)).toHaveCount(1);
+  await expect(page.getByText("You said: think slowly: second question")).toBeVisible({ timeout: 20_000 });
+  await expect(page.getByRole("button", { name: "Stop", exact: true })).toHaveCount(0);
+  wake();
+  await expect(page.getByText("This thread has newer messages, so nothing was removed.")).toBeVisible();
+  await other.reload();
+  for (const p of [page, other]) {
+    await expect(p.locator(".msg.user", { hasText: "first question" })).toHaveCount(1);
+    await expect(asked(p)).toHaveCount(1);
+  }
+  await other.close();
+});
+
 test("a turn longer than a page of messages stays whole once it ends", async ({ page, baseURL }) => {
   await enter(page, baseURL!);
   await newThread(page, "General");

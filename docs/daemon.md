@@ -418,7 +418,9 @@ Each active thread is one Pi session from `openThreadSession`, with
 - **Drafts** (`GET` and `PUT …/draft`) keep the composer's unsent text,
   one per thread, in the thread's pool database (`drafts`), never in the
   browser. Empty text clears it, more than 64 KiB is `413`, and a sent
-  message (`POST …/messages`) clears it; a refused send keeps it. The text
+  message (`POST …/messages`) clears it when it holds the text sent or the
+  `draft` the sender's box last saved; other text, written on another device
+  or while the message went out, stays. A refused send keeps it. The text
   is never logged.
 - **Search** (`GET …/search?q=&pool=&limit=&before=`, `daemon/src/search.ts`)
   finds the user's messages and the agent's replies holding every word of `q`
@@ -457,12 +459,14 @@ Each active thread is one Pi session from `openThreadSession`, with
   cloud model in a local-only thread is refused before anything is removed,
   and saves it as the thread's chat model only once the rewind runs: a
   `preview` checks it without saving, so cancelling leaves the thread's
-  model as it was. It holds the thread's turn (`409` while one runs): the session
+  model as it was. `seen` is the last message the view showed: when the
+  thread has a newer one, sent from another device while a delete waited for
+  Undo, say, the answer is `409` and nothing goes. It holds the thread's turn (`409` while one runs): the session
   closes, subagents started in the removed turns are stopped and forgotten
   (`Delegation.forgetSubagents`), the entries go (`truncateThread`), the
   Files panel's notes waiting for the next turn are dropped, and
-  every view gets `rewound` (the first removed number, and whether a message
-  is sent in their place). Messages sent meanwhile wait and go after it. Not
+  every view gets `rewound` (the first removed number, and the message sent
+  in their place, if one is). Messages sent meanwhile wait and go after it. Not
   in a subagent's thread.
 - **What removed turns did** (`daemon/src/removal.ts`). With `preview` the
   rewind changes nothing and answers a `RemovalPlan`: how many messages,
@@ -852,8 +856,8 @@ model from its run's record), recall and remember markers, permission
 requests and their outcome, usage, errors in plain words (a model the router
 refused, an endpoint that didn't answer; `reply` when it is the error of the
 reply that just ended, as that reply stores it), `offline` when no model could be
-reached, the queue, `received` (a marked message that reached the turn, or
-was kept), the title, `settings`
+reached, the queue, `received` (the person's message that starts a turn; a marked message that
+reached the turn, or was kept), the title, `settings`
 when the thread's settings changed (an approved plan switching its mode),
 `making` (`toolCallId`, `startedAt`, `queued?`, `progress?`) from when an image call that makes something (create, edit,
 upscale, video, animate, motion, edit_video) starts and each time its model host reports progress, then `made` when it ends (a clip made in

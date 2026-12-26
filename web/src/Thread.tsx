@@ -1,6 +1,6 @@
 // One thread: header with its badges, the conversation, and the composer.
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { del, get, patch, post, put, threadPath, u, HttpError, type MachineInfo, type Message, type Pins, type Pool, type RemovalPlan, type RoutineInfo, type RewindRequest, type RewindResponse, type SendResponse, type Subagents, type ThreadSettings, type ThreadSettingsChange, type ThreadSummary, type ThreadTombstone, type ThreadUsage, type WakeupInfo } from "./api.ts";
+import { del, get, patch, post, put, threadPath, u, HttpError, type MachineInfo, type Message, type Pins, type Pool, type RemovalPlan, type RoutineInfo, type RewindRequest, type RewindResponse, type SendRequest, type SendResponse, type Subagents, type ThreadSettings, type ThreadSettingsChange, type ThreadSummary, type ThreadTombstone, type ThreadUsage, type WakeupInfo } from "./api.ts";
 import { Icon } from "./icons.tsx";
 import { hasConsequences, jumpTo, PinnedBadge, RemovalConfirm, useUndo, type Rewinder } from "./Rewind.tsx";
 import { JUMP_EVENT, JUMP_KEY, SHOW_EVENT, SHOW_KEY, take, type JumpRequest, type ShowRequest } from "./links.ts";
@@ -211,27 +211,24 @@ export function Thread({ ctx, pool, threadId, threads, drawerAtStart, dropDrawer
 
   // Branch, regenerate, edit and delete, from each message's menu. Deleting waits for Undo.
   const { pending, later, undo, settle } = useUndo();
-  const send = useCallback(async (text: string) => {
+  const send = useCallback(async (text: string, draft?: string) => {
     setSendError("");
     stopReading();
     try {
-      const afterN = t.messages.at(-1)?.n ?? 0;
       // After a mode just picked, so it applies to this message, and after any message sent before it: two requests in
       // flight at once can reach lyricad in either order, and the later one would run first. A removal still waiting for
       // Undo goes first too, or it would take this message with it; if it is refused, the message stays in the box.
       const removed = settle();
-      const sent = queue.current.then(() => removed).then((ok) => (ok === false ? undefined : post<SendResponse>(`${base}/messages`, { text })));
+      const sent = queue.current.then(() => removed).then((ok) => (ok === false ? undefined : post<SendResponse>(`${base}/messages`, { text, draft } satisfies SendRequest)));
       queue.current = sent.catch(() => undefined);
-      const r = await sent;
-      if (!r) return false;
-      if (!r.queued) t.dispatch({ type: "sent", text, afterN });
-      return true;
+      // The stream shows it, here as in every other open view (`received`).
+      return !!(await sent);
     } catch (e) {
       // While an update drains, the message stays in the box and the line says Updating.
       setSendError((e as HttpError).updating ? "Updating" : (e as Error).message);
       return false;
     }
-  }, [base, t.dispatch, t.messages, settle]);
+  }, [base, settle]);
   // The mode and switches beside the message box: shown at once, so Shift+Tab pressed again cycles on from here.
   // Changes go to the server one at a time, so the last one pressed is the one saved; only its answer is shown.
   const changeSettings = useCallback((change: ThreadSettingsChange) => {
@@ -258,15 +255,22 @@ export function Thread({ ctx, pool, threadId, threads, drawerAtStart, dropDrawer
   const [edits, setEdits] = useState<ReadonlyMap<number, string>>(new Map());
   const edit = (n: number, text?: string) => setEdits((m) => { const x = new Map(m); if (text === undefined) x.delete(n); else x.set(n, text); return x; });
   // Child threads it deleted leave the sidebar, and a project's Threads. Sends wait for it; false when it was refused.
-  const rewind = (n: number, req: RewindRequest) => {
+  const rewind = (n: number, req: RewindRequest): Promise<boolean> => {
     const done = queue.current.then(() => post<RewindResponse>(`${base}/messages/${n}/rewind`, req)).then((r) => {
       if (req.action === "edit") edit(n);
       if (r.threads) { refreshThreads(); if (s?.project) overview.reload(); }
       return true;
-    }, (e: Error) => { setSendError(e.message); return false; });
+    }, (e: Error) => {
+      setSendError(e.message);
+      // Refused for messages this view hasn't shown: they load now. A running turn's live copy goes only when it ends, which loads them too.
+      if (!working.current) t.dispatch({ type: "refresh" });
+      return false;
+    });
     queue.current = done;
     return done;
   };
+  const working = useRef(false);
+  working.current = t.live.busy;
   const rewinder: Rewinder | undefined = s && !s.subagent ? {
     settings: settings.data,
     // A turn that ended but isn't stored yet counts too: its messages aren't in t.messages, so the last turn and the
@@ -290,8 +294,10 @@ export function Thread({ ctx, pool, threadId, threads, drawerAtStart, dropDrawer
       post<ThreadSummary>(`${base}/messages/${n}/branch`).then((b) => { refreshThreads(); go({ page: "thread", userId, pool, threadId: b.id }); },
         (e: Error) => setSendError(e.message));
     },
-    rewind: async (n, req, hide) => {
+    rewind: async (n, action, hide) => {
       setSendError("");
+      // What was on screen when it was asked for, however long Undo and the confirmation wait.
+      const req = { ...action, seen: t.messages.at(-1)?.n ?? n };
       // Turns that did things (files, branches, commands, pins, subagents) are confirmed first, with what goes.
       await post<RemovalPlan>(`${base}/messages/${n}/rewind`, { ...req, preview: true }).then(
         (plan): unknown => (hasConsequences(plan) ? setRemoval({ plan, go: (skip) => removeTurns(n, { ...req, skip }, hide) }) : removeTurns(n, req, hide)),
@@ -306,10 +312,7 @@ export function Thread({ ctx, pool, threadId, threads, drawerAtStart, dropDrawer
   } : undefined;
   function removeTurns(n: number, req: RewindRequest, hide: number) {
     const last = t.messages.findLast((m) => m.role === "user")?.n;
-    // What is sent again: the edited text, or the question the agent's reply answered.
-    const resend = req.action === "edit" ? req.text : req.action === "regenerate"
-      ? t.messages.filter((m) => m.n < n && m.role === "user" && !m.from).at(-1)?.parts.map((p) => (p.type === "text" ? p.text : "")).join("") : undefined;
-    const go = () => { t.willResend(resend); return rewind(n, req); };
+    const go = () => rewind(n, req);
     // Removing turns waits for Undo; regenerating or editing the last turn goes at once.
     if (req.action === "delete") later(n === last ? "Turn deleted" : "Messages deleted", hide, go);
     else if (last !== undefined && n < last) later(req.action === "edit" ? "Message edited" : "Regenerating", hide, go);

@@ -6,7 +6,7 @@ import { del, get, post, put, threadPath, u, type GoAhead, type ImagePart, type 
 import { SkillCard } from "./Skills.tsx";
 import { isQuestionPart, QuestionCard, ROOT_TOOL, SECRET_TOOL } from "./Question.tsx";
 import { OutputBox } from "./CommandOutput.tsx";
-import { repeatedFailures, storedLiveCopies, storedUserItems, type LiveItem } from "./live.ts";
+import { ANSWER, repeatedFailures, storedLiveCopies, storedUserItems, type LiveItem } from "./live.ts";
 import { useMentionText, useMentionTitles, useThreadMentions } from "./mentions.ts";
 import { GoAheadMenu } from "./Modes.tsx";
 import { ScheduleText } from "./Routines.tsx";
@@ -434,7 +434,6 @@ const WATCHING_MARK = "[Watching threads]\n\n";
 /** The line lyricad puts on what a parent or a sibling thread sent, as a live item carries it (core/src/threads.ts). */
 const FROM_PARENT = /^\[From t:([^\]\s]+)\]\n\n/;
 /** The line lyricad puts on a card's answer, as a live item carries it (core/src/threads.ts, answerMark). */
-const ANSWER = /^\[Answer to q:\d+\]\n\n/;
 /** The line lyricad puts on the agent's note when a wake-up fires, as a live item carries it (core/src/threads.ts, WAKEUP). */
 const WAKEUP = /^\[Wake-up, set ([0-9T:-]+Z)(?:, due ([0-9T:-]+Z))?\]\n\n/;
 

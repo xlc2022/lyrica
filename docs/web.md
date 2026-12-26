@@ -1698,19 +1698,19 @@ local/cloud chip and preset, then each model host's state as a dot and word.
   first, the error line says that nothing was deleted. A message from
   another thread or a look never waits there: it shows where it reached the
   turn (`received`).
+- The message that starts a turn comes on the stream too (`received`), so
+  every view of the thread shows it at once, the one it was sent from included.
 - `src/live.ts` turns stream events into the in-progress turn. When a turn
   ends, the stored messages are reloaded and the live copy is dropped. The
   reload takes the newest page and pages back until it meets the last message
   shown, so a long turn leaves no gap, and a shown message that range no
   longer holds goes (removed on another device while this view was away). A sent
   user message already in the stored page is shown only there, even before
-  turn end or if the send response arrives after the reload. Copies match by
-  text in send order, using the last stored message number before sending
-  so an earlier identical message does not hide a new one. A follow-up taken
-  from the queue, or one Pi took mid-turn (`received`), is stored as the next
-  turn starts, which can be before the reload the last turn's end started
-  lands; `src/stream.ts` gives its live copy the last stored message number
-  the view had, so it is matched the same way.
+  turn end. Copies match by
+  text in send order, after the last stored message number the view had when
+  the message came (`src/stream.ts`), so an earlier identical message does not
+  hide a new one. A message can be stored before the reload the last turn's
+  end started lands: a follow-up taken from the queue, say.
   `src/stream.ts` listens for every `ThreadEvent` type by name, from a
   record keyed by the type, so a new type fails the typecheck until it's
   listed.
@@ -1783,7 +1783,8 @@ local/cloud chip and preset, then each model host's state as a dot and word.
   once and waits five seconds with an Undo toast (`.undo-slot`, just above the
   message box, so Send stays free) before the request goes
   (leaving the thread sends it at once, and sending a message sends it first;
-  if it is refused, the message stays in the box): Delete, and Regenerate or Edit
+  if it is refused, the message stays in the box; it carries the last message shown when it was
+  asked for, and lyricad refuses it when the thread has gone on since): Delete, and Regenerate or Edit
   before the last turn. On the last turn, Regenerate and Edit go at once.
   Turns that did things are confirmed first: the rewind is previewed, and if
   it would undo files or branches, list commands, reach child threads, or
@@ -1796,8 +1797,8 @@ local/cloud chip and preset, then each model host's state as a dot and word.
   leaves everything. An edit's text is kept until lyricad takes it
   (`Rewinder.edits`): after Cancel, Undo or a refusal its box is open with it. A `rewound`
   event drops the removed messages from every open view; when it carries
-  `resend`, the live copy of the message sent again is given `afterN` from
-  the rewind point (`stream.ts`), so the stored copy replaces it instead of
+  `resend`, each shows that message as sent again, its live copy given `afterN` from
+  the rewind point (`live.ts`), so the stored copy replaces it instead of
   showing beside it. A new branch opens,
   under "Branched from" its parent, and its settings can be changed within
   its parent's.
@@ -1968,7 +1969,7 @@ local/cloud chip and preset, then each model host's state as a dot and word.
   refreshes them. The unsent text is kept on lyricad as the thread's draft
   (`…/draft`), encrypted with the thread's store: loaded when the thread
   opens (not over what was typed by then; an attached file's path goes under it), saved a second after typing stops, on blur
-  and on leaving, and cleared by a send; nothing is kept in the browser. A
+  and on leaving, and cleared by a send, unless another device has saved other text since; nothing is kept in the browser. A
   draft over 64 KiB shows "The draft is too long to keep." in the error line.
   The + menu's Images switch has the tooltip "Image creation and editing in
   this thread."
