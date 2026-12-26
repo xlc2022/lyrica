@@ -1365,14 +1365,17 @@ describe("removeTrees", () => {
       mkdirSync(join(thread, "repos", "node_modules", "pkg"), { recursive: true });
       writeFileSync(join(thread, "repos", "node_modules", "pkg", "index.js"), "");
       symlinkSync(outside, join(thread, "link"));
-      // A Nix store path is read-only until `writable` gives it back.
+      // Go's module cache and a Nix store's paths are read-only.
+      const mod = join(thread, "go", "pkg", "mod", "example.com@v1", "sub");
+      mkdirSync(mod, { recursive: true });
+      writeFileSync(join(mod, "f.go"), "");
+      for (const dir of [mod, join(mod, "..")]) chmodSync(dir, 0o555);
       const store = join(root, "nix", "general", "store", "0-source");
       mkdirSync(store, { recursive: true });
       writeFileSync(join(store, "f"), "");
       chmodSync(store, 0o555);
       chmodSync(join(root, "nix", "general", "store"), 0o555);
-      await removeTrees([thread, join(root, "missing")]);
-      await removeTrees([join(root, "nix", "general")], { writable: true });
+      await removeTrees([thread, join(root, "missing"), join(root, "nix", "general")]);
       expect(existsSync(thread)).toBe(false);
       expect(existsSync(join(root, "nix", "general"))).toBe(false);
       expect(existsSync(join(outside, "keep.txt"))).toBe(true);

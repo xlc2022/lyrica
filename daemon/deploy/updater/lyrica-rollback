@@ -47,7 +47,13 @@ TARGET=$(releases_json | jq -r --arg t "$TARGET" '[(.releases // [])[].commit | 
 
 INFO=$(release_info "$TARGET")
 NEEDED=$(releases_json | jq -c '.minReader // {}')
-[ -n "$NIX" ] || [ -d "$(release_dir "$TARGET")" ] || die "$(release_dir "$TARGET") is gone"
+if [ -z "$NIX" ]; then
+  [ -d "$(release_dir "$TARGET")" ] || die "$(release_dir "$TARGET") is gone"
+  # Its native addons wouldn't load, so lyricad wouldn't start.
+  BUILT_FOR=$(built_for "$(release_dir "$TARGET")")
+  [ -z "$BUILT_FOR" ] || [ "$BUILT_FOR" = "$(node_abi)" ] \
+    || die "${TARGET:0:12} was built for another major version of Node.js than the one installed; put that version back, or run install.sh from a checkout of that release"
+fi
 RESTORE=
 if ! reads "$INFO" "$NEEDED"; then
   # The newest snapshot this release could read.
@@ -108,8 +114,14 @@ if [ -n "$RESTORE" ]; then
   restore --switch "$TARGET" "$RESTORE" || die "couldn't restore the snapshot from $SINCE"
   RESTORED_FROM=$SINCE
 else
+  # A release that writes databases the one running now couldn't read again: what is there now is kept first, for the way back.
+  if ! reads "$(jq -nc --argjson n "$NEEDED" '{schema: $n}')" "$(jq -c '.minReader // {}' <<<"$INFO")"; then
+    ERROR="couldn't take a snapshot"
+    "${LYRICA_UPDATER_BIN:-/usr/local/sbin}/lyrica-snapshot" >/dev/null || die "$ERROR"
+  fi
   ERROR="couldn't switch to ${TARGET:0:12}"
   switch_to "$TARGET"
+  raise_min_reader "$INFO"
 fi
 trap - EXIT TERM INT HUP
 rm -f "$PROBATION"

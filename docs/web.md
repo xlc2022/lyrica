@@ -1319,7 +1319,7 @@ or `…/panel/t/<pool>/<project-thread>/threads`. A project's threads list is
   spinner beside its sentence and "<n> running" as a disclosure listing each
   (Reply, Subagent or Sleep · user · pool), polling `GET …/admin/wipe` until
   nothing runs, when it says **Everything has stopped** and **Wipe memory**
-  enables again. Done, the section says "Memory wiped.". **Updates** comes last. Settings ends with
+  enables again. Done, the section says "Memory wiped.", and says so when some thread files couldn't be deleted (`filesLeft`). **Updates** comes last. Settings ends with
   its own **Reset**: **Wipe my memory…** opens the same dialog, "Wipe your
   memory?", with **Keep universal skills**, on `POST`/`GET …/me/wipe`, which wipes and lists only the user's
   own; its stopping state is titled **Stopping your work**. The web UI uses

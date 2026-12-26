@@ -1664,7 +1664,9 @@ deletes every user's threads and memories in both pools (DESIGN.md,
   by git first, branches kept), the Claude plan's transcripts, pointers
   and `tmp` (its sign-in stays), lasting `/tmp`,
   browser profile (cookies, logins, downloads), snapshot and pool Nix store
-  (`emptyHome`, on a worker thread: [Removing folders](#removing-folders)). Whatever is
+  (`emptyHome`, on a worker thread: [Removing folders](#removing-folders)). Whether
+  or not every file went, the user's wake-ups, routines and forge checks load again. When some files
+  couldn't go, the result has `filesLeft` and the page says so. Whatever is
   left finishes at the user's next unlock, in `keyAvailable`, before
   scheduled turns load; the home part then runs the nightly sweep, so
   threads made since keep their folders. Nobody is logged out, and it logs
@@ -1695,10 +1697,11 @@ thousands of files. `removeTrees` (core/src/remove-tree.ts) removes folder
 trees on a worker thread, so `lyricad`'s one thread keeps answering
 requests. Neither `rmSync` nor `fs/promises` `rm` can do that: on Node
 22.23, 100,000 small files held the event loop for 0.7 s with either one,
-and for 4 ms with the worker. Its removal is `rmSync`'s: a symlink is
-removed, never followed, and a missing path is no error. With `writable`
-it first gives read-only folders their owner's write permission back (a
-Nix store). Everything that removes a thread's or a user's folders uses
+and for 4 ms with the worker. A symlink is
+removed, never followed, and a missing path is no error. Read-only folders
+(Go's module cache, a Nix store) get their owner's permissions back first.
+It goes on past what it can't remove, then rejects with `NotRemoved`, whose
+message has a count and the error codes and no path. Everything that removes a thread's or a user's folders uses
 it: forgetting a thread (`forgetThreadFiles`), the nightly sweep, a
 memory wipe (`emptyHome`), deleting a user (`removeUserFiles`), a failed
 import's folder, a thread's lasting `/tmp` and a locked user's tmpfs
@@ -2068,7 +2071,8 @@ may use it, else `<runtime>/lyricad.sock`.
 checkout outside `/opt/lyrica`, installs or upgrades everything. Running it
 again installs that checkout's commit as a release, the way an update does
 ("Updates" below). `daemon/deploy/uninstall.sh` takes it all off again
-([Uninstall](guides/server-administration.md#uninstall)). On NixOS, the expected deployment
+([Uninstall](guides/server-administration.md#uninstall)); it stops the installed
+units one by one and removes nothing while `lyricad` still runs. On NixOS, the expected deployment
 platform, the flake's module does the same ("On NixOS" below).
 
 Both lyricad units set `LimitCORE=0`, so a crash leaves no core dump of
@@ -2130,11 +2134,16 @@ encrypt.
   path that overlaps `/run/lyrica-caddy` or `/run/lyrica-clients` is refused, since sandboxes run with
   lyricad's groups.
 - It builds the checkout's commit into `/opt/lyrica/releases/<commit>` as
-  `lyrica-build` (`npm ci`, the web build, `npm prune --omit=dev`), writes
-  its `RELEASE.json` (`commit`, `builtAt`, `version`, `schema`, `minReader`), makes it
+  `lyrica-build` (`npm_build` in `common.sh`: `npm ci`, the native addons one
+  at a time, the web build, `npm prune --omit=dev`), in
+  `/opt/lyrica/build/install`, which goes when the script ends, however it
+  ends. It first checks for 2.5 GB of free space. It writes
+  its `RELEASE.json` (`commit`, `builtAt`, `version`, `node`, `schema`, `minReader`), makes it
   read-only and owned by root, and points `/opt/lyrica/current` at it, with
   a drain, a stop and a snapshot first when lyricad was running another
-  release. That switch comes after every download and build, and a script
+  release. `node` is the ABI number of the Node.js it was built with: its
+  native addons load on that major version only, so after a move to another
+  one, running the script again builds the same commit again. The switch comes after every download and build, and a script
   that stops after it stopped lyricad starts it again.
 - It installs the updater (`/usr/local/sbin/lyrica-update`,
   `lyrica-snapshot`, `lyrica-restore`, `lyrica-rollback`, and
@@ -2309,16 +2318,18 @@ check names and counts, never text.
   release; the tag must be annotated and on `main`, or a
   `--commit` (the latest merge, a whole commit with no tag) must be on
   `main`, labelled `main` in its state and RELEASE.json, with its title as
-  its note; build as
+  its note; build in `/opt/lyrica/build/update`, with the same check for
+  room and for Node.js, as
   `lyrica-build`, which also runs the build to read its version and schema
   (root never runs a release's code); smoke test; drain (10 minutes, then undrain and give up);
-  stop; `lyrica-snapshot` (pinned when the release raises `min_reader`);
+  stop; `lyrica-snapshot`;
   switch `current` and `previous`; start; probation. A release is kept (in
   `releases.json`, so Roll back offers it) from that switch on; the folder of
   one that failed its smoke test goes when the next update passes. A run that
   ends without saying why (an error no step catches, or a kill) before
   probation leaves the state `failed` with "stopped unexpectedly", never a
-  step still running, and lyricad running. After SIGKILL or a power loss
+  step still running, and lyricad running. A run that fails removes its
+  unfinished build first, so a full disk has its room back. After SIGKILL or a power loss
   `--resume` does that: `lyrica-probation.service` runs it at boot and when
   `lyrica-update.service` fails.
 - **Browser upgrades.** Deploy sandbox tool changes with `install.sh` or
@@ -2376,7 +2387,10 @@ check names and counts, never text.
 - **`sudo lyrica-rollback [commit] [--yes]`** goes back to the previous
   release (the only other kept one). When that release can't read the databases it
   restores the newest snapshot it can read (asking first at a terminal),
-  or refuses and names the oldest release it could go back to. The snapshot
+  or refuses and names the oldest release it could go back to. When it goes
+  the other way, to a release that writes databases the running one couldn't
+  read, it takes a snapshot first and records that release's `min_reader`. It
+  refuses a release built for another major version of Node.js (Debian). The snapshot
   and the room for it are checked before lyricad stops. A rollback that
   fails leaves the state `failed` with "Couldn't roll back: …" and lyricad
   running on the release and databases it had. Outside

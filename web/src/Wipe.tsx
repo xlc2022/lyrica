@@ -16,15 +16,15 @@ export const POLL_MS = 1500;
 /** `mine`: Settings' wipe of the user's own memory; otherwise Administration's wipe of everyone's. */
 export function WipeSection({ ctx, mine }: { ctx: ShellContext; mine?: boolean }) {
   const [open, setOpen] = useState(false);
-  const [wiped, setWiped] = useState(false);
+  const [wiped, setWiped] = useState<WipeResult>();
   return (
     <Section title="Reset">
       {mine && <CleanUp userId={ctx.user.id} />}
       <div className="row">
-        <button type="button" className="danger" onClick={() => { setWiped(false); setOpen(true); }}>{mine ? "Wipe my memory…" : "Wipe memory…"}</button>
+        <button type="button" className="danger" onClick={() => { setWiped(undefined); setOpen(true); }}>{mine ? "Wipe my memory…" : "Wipe memory…"}</button>
       </div>
-      {wiped && <p className="meta">Memory wiped.</p>}
-      {open && <WipeDialog userId={ctx.user.id} mine={!!mine} onCancel={() => setOpen(false)} onWiped={() => { setOpen(false); setWiped(true); }} />}
+      {wiped && <p className="meta">Memory wiped.{wiped.filesLeft && " Some thread files couldn't be deleted. The nightly sweep will try again."}</p>}
+      {open && <WipeDialog userId={ctx.user.id} mine={!!mine} onCancel={() => setOpen(false)} onWiped={(r) => { setOpen(false); setWiped(r); }} />}
     </Section>
   );
 }
@@ -47,15 +47,16 @@ function CleanUp({ userId }: { userId: string }) {
   );
 }
 
-/** "Removed 3 folders and 12 snapshots.", naming only what there was, or "No orphan data found." */
+/** "Removed 3 folders and 12 snapshots.", naming only what there was, or "No orphan data found."; and that some of it couldn't go. */
 export function cleanedUp(c: CleanUpResult): string {
   const n = (k: number, one: string, many: string) => (k ? `${k} ${k === 1 ? one : many}` : "");
   const parts = [n(c.folders, "folder", "folders"), n(c.worktrees, "worktree", "worktrees"), n(c.snapshots, "snapshot", "snapshots"), n(c.records, "change record", "change records")].filter(Boolean);
-  if (!parts.length) return "No orphan data found.";
-  return `Removed ${parts.length === 1 ? parts[0] : `${parts.slice(0, -1).join(", ")} and ${parts.at(-1)}`}.`;
+  const left = c.failed ? "Some orphan data couldn't be removed. The nightly sweep will try again." : "";
+  if (!parts.length) return left || "No orphan data found.";
+  return `Removed ${parts.length === 1 ? parts[0] : `${parts.slice(0, -1).join(", ")} and ${parts.at(-1)}`}.${left && ` ${left}`}`;
 }
 
-function WipeDialog({ userId, mine, onCancel, onWiped }: { userId: string; mine: boolean; onCancel: () => void; onWiped: () => void }) {
+function WipeDialog({ userId, mine, onCancel, onWiped }: { userId: string; mine: boolean; onCancel: () => void; onWiped: (r: WipeResult) => void }) {
   const [understood, setUnderstood] = useState(false);
   // Universal skills are procedures, not what was said: kept unless the person unticks them; project skills go.
   const [keepSkills, setKeepSkills] = useState(true);
@@ -76,7 +77,7 @@ function WipeDialog({ userId, mine, onCancel, onWiped }: { userId: string; mine:
     setBusy(true); setError("");
     try {
       const r = await post<WipeResult>(path, { password, understood, keepSkills });
-      if (r.wiped) onWiped();
+      if (r.wiped) onWiped(r);
       else setStopping(r.busy);
     } catch (e) {
       const err = e as Error;
