@@ -412,6 +412,31 @@ describe("Git accounts and repositories", () => {
     expect(workspace.credentialsFor(thread("chat")).forge.map((f) => f.readOnly)).toEqual([undefined]);
   });
 
+  it("lets a running command keep a repository's credential only while the thread has it, and closes a browser whose network changed", async () => {
+    const { settings, workspace, thread, ada } = await withAccounts();
+    const held = () => (workspace as unknown as { heldNow(t: ReturnType<typeof thread>, repo: string, host: string): unknown }).heldNow(thread("chat"), "xlc2022/lyrica", "github.com");
+    settings.setThread("chat", "general", { internet: true, repositories: [{ name: "xlc2022/lyrica", account: "ada" }] });
+    const token = settings.gitAccount("ada")!.token;
+    expect(held()).toEqual({ token });
+    // Its new name changes nothing, and nor does a switch: the run's network is the one it started with.
+    await workspace.updateGitAccount(ada.id, "ada", { name: "work" });
+    settings.setThread("chat", "general", { internet: false });
+    expect(held()).toEqual({ token });
+    const closed: string[] = [];
+    for (const id of ["chat", "other"]) {
+      const b = workspace.browser(thread(id)) as unknown as { child: unknown; placed: string; place(): string; close(): Promise<void> };
+      Object.assign(b, { child: {}, placed: b.place(), close: async () => { closed.push(id); } });
+    }
+    settings.setThread("chat", "general", { pageReader: true });
+    workspace.followNetwork(ada.id);
+    expect(closed).toEqual([]);
+    settings.setThread("chat", "general", { internet: true });
+    workspace.followNetwork(ada.id);
+    expect(closed).toEqual(["chat"]);
+    workspace.removeGitAccount(ada.id, "work");
+    expect(held()).toBeUndefined();
+  });
+
   it("gives a repository's token only to a sandbox of its pool, in a thread that has it, that can reach its host, and each account only its own", async () => {
     const { workspace, settings, thread } = await withAccounts();
     // What each run's relay holds, as gitEnv shows it with the real tokens (a run gets placeholders).

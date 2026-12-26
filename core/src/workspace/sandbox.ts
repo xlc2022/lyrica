@@ -71,6 +71,8 @@ export interface SandboxSpec {
    * tokens, and the gh and tea wrappers it needs.
    */
   credentials?: Credentials;
+  /** What the thread holds of one of those repositories now, asked by the relay at each request (Workspace.heldNow). */
+  held?: (repo: string, host: string) => { token: string; readOnly?: boolean } | undefined;
   /** Host path of the thread's browser profile (Workspace.browserDir), mounted read-write at BROWSER_PROFILE: only its browser's run has it. */
   browserDir?: string;
   /** The relay's pull-request-create record, passed straight through (relay.ts). */
@@ -558,7 +560,8 @@ export class Sandbox implements ExecutionTarget {
     const c = this.spec.credentials;
     const readOnly = uploadsOff(this.spec.network), mullvad = throughMullvad(this.spec.network);
     const relay = c?.forge.length || readOnly || mullvad ? await openRelay({
-      forge: (c?.forge ?? []).map((r, i) => ({ repo: r.name, kind: r.account.kind, host: r.account.host, token: r.account.token, placeholder: this.placeholders[i]!, ...(r.readOnly ? { readOnly: true } : {}) })),
+      forge: (c?.forge ?? []).map((r, i) => ({ repo: r.name, kind: r.account.kind, host: r.account.host, token: r.account.token, placeholder: this.placeholders[i]!, ...(r.readOnly ? { readOnly: true } : {}),
+        ...this.spec.held ? { now: () => this.spec.held!(r.name, r.account.host) } : {} })),
       reaches: (host) => reachesHost(this.spec.network, host),
       internet: this.spec.network.internet,
       upstreams: c?.upstreams,

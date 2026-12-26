@@ -605,6 +605,7 @@ export function threadRoutes(c: RouteContext): Route[] {
       const pool = poolOf(r);
       const thread = owner(d, user, (o) => threadOf(o, r));
       changeSettings(d, user, pool, thread, change);
+      s().workspace.followNetwork(user.id);
       s().host.reload(user.id, pool, thread.id);
       // Its subagents and child threads are narrowed at once (`effective`): their open views fetch their settings again.
       if (change.localOnly !== undefined || WORKSPACE_KEYS.some((k) => change[k] !== undefined)) for (const id of descendants(d, user, pool, thread.id)) s().host.reload(user.id, pool, id);

@@ -101,6 +101,7 @@ export function workspaceRoutes(c: RouteContext): Route[] {
       const user = d.userFor(r);
       const change = pick(await r.json<Api.NetworkChange>(), ["internet", "services", "hosts", "uploads", "pageReader", "mullvad"]);
       s().workspace.settings(user.id).setDefaultNetwork(poolOf(r), change);
+      s().workspace.followNetwork(user.id);
       return networkDefaults(d, user.id);
     }),
     route("GET", `${u}/mode`, (r): Api.ModeDefault => {

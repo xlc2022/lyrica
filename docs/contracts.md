@@ -998,6 +998,8 @@ Custom roles override built-ins by name.
   `WorkspaceOptions.onGitRename(userId, from, to)` → `ForgeWatcher.renamed`
   moves the watches to an account's new name; a poll of a watch whose thread
   no longer has that repository through that account in its pool ends it.
+  `RelaySpec.forge[].now()` (`SandboxSpec.held(repo, host)`, `Workspace.heldNow`)
+  gives the token and read-only state the thread holds now, or nothing (403), at each request.
   `Workspace.onPullCreate` routes it to `ForgeWatcher.record`, which stores
   a watch in pool step 7's `watches` table (thread, repo, kind, host,
   account, number, head, head_since, notified_heads, seen_reviews,
@@ -2154,7 +2156,9 @@ interface ContextMeter { report(): ContextInfo | undefined; contextLines(): stri
     `<home>/browser/<thread>`, mounted at `BROWSER_PROFILE`) and no
     workdir, grants or credentials, holding a job slot of kind `browser`
     (`Jobs.hold`), so Lock, forgetting the thread and `jobs stop` end it;
-    it closes itself after `BROWSE_IDLE_MS` (10 minutes) unused and with no download going, and a
+    it closes itself after `BROWSE_IDLE_MS` (10 minutes) unused and with no download going, or when
+    `Workspace.followNetwork(userId)` (called after a thread's settings or the network defaults are saved)
+    or a call finds the thread's network isn't the one it started with (the next action but `open` answers `BROWSE_MOVED`), and a
     call that takes over `BROWSE_MS` kills it. The driver takes one JSON
     line per request on stdin and answers one per line: `{ url, title,
     text, notes }`, `{ image }` for a screenshot (JPEG, base64), or
