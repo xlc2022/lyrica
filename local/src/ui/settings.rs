@@ -5,6 +5,7 @@ use egui::{Align, Layout, RichText, ScrollArea, Ui};
 
 use super::{App, HostView, Msg, Session, Waker, is_chat, widgets as w};
 use crate::host::{self, Host, Pin};
+use crate::sandbox::Commands;
 use crate::shared;
 use crate::state::{ModelRef, RunApproval, TASKS, task_name};
 use crate::theme;
@@ -130,11 +131,34 @@ fn unpair(rt: &tokio::runtime::Runtime, waker: &Waker, host: Host) {
     });
 }
 
+/// What a host's updater is doing, and its tooltip, while the host can't
+/// serve for it (web/src/hostUpdate.ts and `stateOf` in Models.tsx). A host
+/// fetching new engines still serves.
+fn updating(update: &serde_json::Value) -> Option<(&'static str, String)> {
+    let step = update["state"].as_str()?;
+    let engines = update["engines"].is_array();
+    match step {
+        "requested" | "fetching" | "downloading" if engines => return None,
+        "requested" | "fetching" | "downloading" | "draining" | "building" | "rolling-back" => {}
+        _ => return None,
+    }
+    if !update["models"].is_null() {
+        return Some((shared::host_update("folders"), String::new()));
+    }
+    if engines {
+        return Some((shared::host_update("engines"), String::new()));
+    }
+    let word = shared::host_update(if step == "downloading" { "requested" } else { step });
+    let tip = update["tag"].as_str().map(shared::updating_to).unwrap_or_default();
+    Some((word, tip))
+}
+
 /// A host's state as a dot, a word and a tooltip, as Settings → Hosts
 /// and the sidebar's foot show it.
 pub fn host_state(status: &Option<Result<serde_json::Value, String>>) -> (w::Dot, &'static str, String) {
     match status {
         None => (w::Dot::Idle, "Checking", String::new()),
+        Some(Ok(v)) if let Some((word, tip)) = updating(&v["update"]) => (w::Dot::Info, word, tip),
         Some(Ok(v)) if v["state"] == "running" => (w::Dot::Up, shared::host_state("running"), String::new()),
         Some(Ok(v)) => {
             let state = v["state"].as_str().unwrap_or("");
@@ -431,14 +455,11 @@ pub fn drawer(app: &mut App, ui: &mut Ui) -> bool {
     }
     // Escape closes the innermost open surface (docs/ux.md §3): a dialog or menu first, then the drawer.
     let ctx = ui.ctx().clone();
-    if ui.input(|i| i.key_pressed(egui::Key::Escape))
+    // Read before they are drawn, since each closes itself on the same key.
+    let escape = ui.input(|i| i.key_pressed(egui::Key::Escape))
         && ctx.memory(|m| m.top_modal_layer().is_none())
-        && !ctx.any_popup_open()
-        && s.viewer.is_none()
-    {
-        s.settings.open = false;
-        return false;
-    }
+        && !egui::Popup::is_any_open(&ctx)
+        && s.viewer.is_none();
     let mut lock = false;
     egui::Panel::right("settings")
         .exact_size(440.0)
@@ -617,8 +638,14 @@ pub fn drawer(app: &mut App, ui: &mut Ui) -> bool {
                         let _ = s.store.update(|st| st.settings.run_approval = a);
                     }
                 });
-                if !s.can_run {
-                    ui.label(w::muted(ui, "Commands off: this system refuses the sandbox's namespaces."));
+                match s.commands {
+                    Commands::Work => {}
+                    Commands::NoNamespaces => {
+                        ui.label(w::muted(ui, "Commands off: this system refuses the sandbox's namespaces."));
+                    }
+                    Commands::NoLandlock => {
+                        ui.label(w::muted(ui, "Commands off: the sandbox needs Linux 6.7 or later with Landlock enabled."));
+                    }
                 }
                 ui.add_space(14.0);
                 w::eyebrow(ui, "Folder");
@@ -637,6 +664,10 @@ pub fn drawer(app: &mut App, ui: &mut Ui) -> bool {
             });
         });
     dialogs(s, rt, &waker, ui);
+    // Closed once drawn, so a number being typed is saved as it loses the focus.
+    if escape {
+        s.settings.open = false;
+    }
     lock
 }
 
@@ -824,5 +855,71 @@ mod tests {
         assert!(matches!(told, Msg::StillPaired(name) if name == "a"));
         paired(&mut s, &rt, &waker, 2, Ok(pin("c")));
         assert_eq!(s.store.state().hosts, [pin("c")]);
+    }
+
+    /// A host at work on an update says so, not Paused, and one that only
+    /// fetches new engines still serves.
+    #[test]
+    fn an_updating_host_shows_its_step() {
+        use serde_json::json;
+        let state = |v| {
+            let (_, word, tip) = host_state(&Some(Ok(v)));
+            (word, tip)
+        };
+        let step = |update| state(json!({ "state": "paused", "update": update }));
+        assert_eq!(step(json!({ "state": "building", "tag": "main" })), ("Building", "Updating to the latest merge".into()));
+        assert_eq!(step(json!({ "state": "draining", "tag": "update/2026-12-26" })), ("Draining", "Updating to update/2026-12-26".into()));
+        assert_eq!(step(json!({ "state": "building", "models": "/data" })).0, "Changing folders");
+        assert_eq!(step(json!({ "state": "building", "engines": ["kokoro"] })).0, "Changing engines");
+        assert_eq!(step(json!({ "state": "failed", "tag": "main" })).0, "Paused");
+        let fetching = json!({ "state": "running", "update": { "state": "downloading", "engines": ["kokoro"] } });
+        assert_eq!(state(fetching).0, "Online");
+    }
+
+    /// Escape closes the drawer and saves the number being typed in it.
+    #[test]
+    fn escape_saves_the_number_being_typed() {
+        use egui::{Event, Key, Modifiers, RawInput};
+        let rt = tokio::runtime::Runtime::new().unwrap();
+        let (dir, mut s, waker, rx) = crate::ui::tests::session(&rt);
+        let crate::ui::View::Chat(id) = s.view.clone() else { panic!("a chat") };
+        let pin = Pin { fingerprint: "fp".into(), name: "Studio".into(), addresses: vec!["127.0.0.1:1".into()] };
+        let host = Host::new(&s.id, pin).unwrap();
+        let models =
+            vec![serde_json::json!({ "id": "m", "kind": "chat", "capabilities": {}, "loras": [{ "file": "a.gguf", "strength": 1.0 }] })];
+        s.hosts.insert("fp".into(), HostView { host, status: None, models, recipes: vec![] });
+        crate::ui::chat::set_meta(&s, &id, |m| m.model = Some(ModelRef { host: "fp".into(), model: "m".into() }));
+        (s.settings.open, s.settings.thread) = (true, Some(id.clone()));
+        let mut app = App {
+            folder: dir.path().into(),
+            rt,
+            rx,
+            waker,
+            landlock_off: false,
+            gate: Default::default(),
+            session: Some(s),
+            asked: std::time::Instant::now(),
+        };
+        let ctx = egui::Context::default();
+        crate::theme::install(&ctx);
+        egui_extras::install_image_loaders(&ctx);
+        let frame = |app: &mut App, events: Vec<Event>| {
+            let screen_rect = Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1200.0, 800.0)));
+            ctx.run_ui(RawInput { events, screen_rect, ..Default::default() }, |ui| {
+                drawer(app, ui);
+            })
+            .textures_delta
+            .clear();
+            ctx.text_edit_focused()
+        };
+        let press = |key| vec![Event::Key { key, physical_key: None, pressed: true, repeat: false, modifiers: Modifiers::NONE }];
+        assert!((0..20).any(|_| frame(&mut app, press(Key::Tab))), "the strength's field takes the focus");
+        frame(&mut app, vec![Event::Text("0.5".into())]);
+        frame(&mut app, press(Key::Escape));
+        let s = app.session.as_ref().unwrap();
+        assert!(!s.settings.open);
+        let state = s.store.state();
+        let loras = state.chats.iter().find(|m| m.id == id).unwrap().loras.as_ref().expect("saved");
+        assert_eq!(loras.list[0].strength, 0.5);
     }
 }
