@@ -1131,8 +1131,8 @@ documented in `daemon/src/api.ts`, "The Files panel".
   thread's folder, except under `.git` and `node_modules` folders, `uploaded` when it is in `uploads/`, otherwise `made`;
   `GET …/files/videos` lists every clip (`.mp4`, `.webm`) the same way, each
   with `seconds`, its length, read by `ffprobe` inside the sandbox and kept
-  beside its poster as `.lyrica/thumbs/<its path>.seconds` until the clip is
-  newer (moved and deleted with it); at most 100 clips are probed per
+  beside its poster as `.lyrica/thumbs/<its path>.seconds` while it has the
+  clip's modified time (moved and deleted with it); at most 100 clips are probed per
   listing, so an old folder fills in over a few listings. A clip ffprobe
   can't read is kept as unknown, and without `ffprobe` none is known.
 - `POST …/files/auto-name { paths, all? }` suggests a name for each image or
@@ -1235,7 +1235,8 @@ documented in `daemon/src/api.ts`, "The Files panel".
   folder at most 320 px on a side (PNG, or JPEG for a JPEG), made by
   ImageMagick (`magick`, or `convert` on ImageMagick 6) inside the sandbox
   and kept under `.lyrica/thumbs` mirroring the image's path, remade when
-  the image is newer; a delete deletes the copies under its path and a
+  the image's modified time isn't the copy's (a picture moved over it can be
+  older); a delete deletes the copies under its path and a
   rename moves them along. A clip (`.mp4`) has no copy made: its thumbnail
   is the poster saved with it (`ThreadImages.saveVideo`), served while the
   clip is there, and 404 when it has none. Deleting or moving an image by command takes its copy too:
@@ -1258,7 +1259,9 @@ documented in `daemon/src/api.ts`, "The Files panel".
   of the pool that can reach the file, reopens their sessions at their next
   turn and sends their streams `renamed` (docs/workspace.md, "Renaming keeps
   links").
-- `POST …/files/zip { paths }` answers `application/zip`, built in Node as it
+- `POST …/files/zip { paths }` names each file from its chosen parent folder
+  down, or from the folder that holds everything chosen when two chosen ones
+  share a name. It answers `application/zip`, built in Node as it
   streams from one GNU `tar` run in the sandbox (one run for every file, not
   one per file): nothing is written to disk, and no zip tool is needed in the
   sandbox. It carries its exact `Content-Length` (each file kept to the size

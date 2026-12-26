@@ -907,8 +907,8 @@ export class Workspace {
 
   /**
    * How thread `c` writes the file thread `t` renamed or moved from `from` to `to` (both as `t` sees them), old and
-   * new: by the thread folder (and the family path a checkout's thread works under) when `c` works in that folder,
-   * by /shared when the file is in its family's, by the path itself in a grant `c` has, and relative to its folder
+   * new: by the thread folder when `c` works in that folder, by /shared when the file is in its family's, by the
+   * folder's path in FAMILY_ROOT when its thread is of `c`'s family, by the path itself in a grant `c` has, and relative to its folder
    * as a link's target. None when `c` can't reach the file; a move into another folder only respells it in `t`.
    */
   respellings(t: WorkspaceThread, from: string, to: string, c: WorkspaceThread): Respelling[] {
@@ -925,11 +925,12 @@ export class Workspace {
     };
     if (s.folderThread(c.threadId) === k.folder) {
       add(`${WORKDIR}/`, "");
-      const alias = this.workdirAlias(c);
-      if (alias) add(`${alias}/`, "");
       add("", "", true);
     }
-    if (s.folderThread(s.familyRoot(c.threadId)) === k.folder) add(`${SHARED}/`, "shared/");
+    const root = s.familyRoot(c.threadId);
+    if (s.folderThread(root) === k.folder) add(`${SHARED}/`, "shared/");
+    // The path any thread of the family reads the folder at, which is how threads hand each other files.
+    if (s.familyRoot(k.folder) === root) add(`${FAMILY_ROOT}/${encodeURIComponent(k.folder)}/`, "");
     return out;
   }
 
