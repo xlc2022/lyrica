@@ -3002,9 +3002,11 @@ export interface SkillsImportCheck { dropped: { name: string }[] }
 export interface SkillsImport { files: { name?: string; text: string }[]; pool?: Pool }
 export interface SkillsImportResult { imported: { pool: Pool; name: string; project?: string }[]; duplicates: number; renamed: number; skipped: number }
 /** POST /api/u/:userId/skills/:pool/:name/approve: `project` saves the draft for the project its thread was in, `universal`
- * for every thread. A draft from a project thread must name one; outside a project the scope is absent. → Skills. */
-export interface SkillApprove { scope?: "project" | "universal" }
-// POST /api/u/:userId/skills/:pool/:name/decline (404 when none waits) → Skills;
+ * for every thread. A draft from a project thread must name one; outside a project the scope is absent. `call` is the
+ * shown draft's own (SkillInfo): 409 when another waits by now, and nothing is saved. → Skills. */
+export interface SkillApprove { scope?: "project" | "universal"; call?: string }
+/** POST /api/u/:userId/skills/:pool/:name/decline (404 when none waits; `call` as SkillApprove's) → Skills. */
+export interface SkillDecline { call?: string }
 // DELETE /api/u/:userId/skills/:pool/:name removes every version of it in every scope → Skills.
 
 /** Routine metadata only; notes stay in the thread. */

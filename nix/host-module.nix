@@ -314,7 +314,8 @@ in {
       after = [ "firewall.service" ];
       partOf = [ "docker.service" ];
       wantedBy = [ "docker.service" ];
-      path = with pkgs; [ bash coreutils gnused iptables ];
+      # iproute2: egress.sh waits for the LAN address with ip.
+      path = with pkgs; [ bash coreutils gnused iproute2 iptables ];
       environment.LYRICA_HOST_CHECKOUT = cfg.checkout;
       serviceConfig = {
         Type = "oneshot";

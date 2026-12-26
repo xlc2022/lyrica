@@ -1,7 +1,7 @@
 // `lyrica chat`: the agent's threads in the terminal, the `cli` interface. A client
 // of lyricad over its socket; it keeps nothing (docs/daemon.md, "Terminal clients").
-import type { MessagePage, PermissionRequest, Pool, ThreadEvent, ThreadSummary } from "@lyrica/daemon/api";
-import { type Client, Interrupted, type Io, printable, signIn, socketPath, take, terminalIo, value } from "./client.ts";
+import type { MessagePage, PermissionRequest, Pool, SendResponse, ThreadEvent, ThreadSummary } from "@lyrica/daemon/api";
+import { ApiError, type Client, Interrupted, type Io, printable, signIn, socketPath, take, terminalIo, value } from "./client.ts";
 
 export const CHAT_USAGE = `  lyrica chat [--private] [--login <login>] [<thread id>]   (a thread at the terminal)`;
 
@@ -77,6 +77,13 @@ async function converse(io: Io, client: Client, pool: Pool, thread: ThreadSummar
       }
       case "error": line(`Error: ${e.message}`); break;
       case "offline": line(`No model could be reached (${e.tried.map((t) => `${t.label}: ${t.reason}`).join("; ")}). Your message waits and goes when one answers.`); turn?.resolve(); break;
+      case "context_unknown":
+        if (!e.ask || e.ask.dismissed) break;
+        line(`Not sent: ${e.ask.model}'s context window is unknown. ${e.ask.canSet ? "Set it in the web interface, in Models → Text models." : "Ask an administrator to set it."}`);
+        turn?.resolve();
+        break;
+      // A plan at its usage limit, or a turn that reached its tool limit: `turn_end` follows.
+      case "notice": if (e.status === "limit") line(e.text); break;
       case "turn_end": if (midLine) { io.out("\n"); midLine = false; } thinking = false; turn?.resolve(); break;
       case "reset": if (!turn) break; line("The thread was reset."); turn.resolve(); break;
       default: break;
@@ -113,6 +120,7 @@ async function converse(io: Io, client: Client, pool: Pool, thread: ThreadSummar
       if (!trimmed) continue;
       if (trimmed === "/exit" || trimmed === "/quit") break;
       if (trimmed === "/help") { io.err(HELP); continue; }
+      if (trimmed === "/sleep") { await sleep(io, client, path); continue; }
       await runTurn(() => client.post(`${path}/messages`, { text }));
       // The agent's question card: a pick starts the next turn, as on the web.
       while (lastAsk) {
@@ -126,6 +134,23 @@ async function converse(io: Io, client: Client, pool: Pool, thread: ThreadSummar
     if (!(err instanceof Interrupted)) throw err;
   } finally {
     stream.close();
+  }
+}
+
+/** `/sleep` sleeps the pool and starts no turn. Where sleep is manual, lyricad asks first. */
+async function sleep(io: Io, client: Client, path: string): Promise<void> {
+  const send = async (confirm: boolean) => (await client.post<SendResponse>(`${path}/messages`, { text: "/sleep", ...(confirm ? { confirm } : {}) })).sleep;
+  try {
+    let answer = await send(false);
+    if (answer && "confirm" in answer) {
+      const yes = (await io.ask(`${printable(answer.confirm)} [y/N] `)).trim().toLowerCase();
+      if (yes !== "y" && yes !== "yes") return;
+      answer = await send(true);
+    }
+    if (answer && "started" in answer) io.err("Sleep started.");
+  } catch (err) {
+    if (!(err instanceof ApiError)) throw err;
+    io.err(printable(err.message));
   }
 }
 

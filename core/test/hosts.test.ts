@@ -1,5 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
-import { Forbidden, PairingFailed, normaliseCode, pairingProofs } from "../src/index.ts";
+import { Forbidden, hostOrigin, PairingFailed, normaliseCode, pairingProofs } from "../src/index.ts";
+import { hostFetch, makeIdentity } from "../src/models/host.ts";
+import { createServer } from "node:https";
 import { letterAt } from "../src/models/koharu.ts";
 import { createServer as createTcp, type AddressInfo } from "node:net";
 import { deadUrl } from "./fake-openai.ts";
@@ -62,10 +64,64 @@ describe("pairing", () => {
     expect(() => m.models.setThreadLoras(m.ada.id, "web/l", { offering: o!.id, list: [{ file: "loras/a.gguf", strength: 3 }] })).toThrow(/strength from 0 to 2/);
     m.models.inheritContext(m.models.callContext(m.ada.id, "general", "web/l"), "web/l.child");
     expect(m.models.callContext(m.ada.id, "general", "web/l.child").loras?.list).toEqual([{ file: "loras/a.gguf", strength: 0 }]);
+    m.models.setThreadAblation(m.ada.id, "web/l", false);
+    m.models.inheritContext(m.models.callContext(m.ada.id, "general", "web/l"), "web/l.off");
+    expect(m.models.callContext(m.ada.id, "general", "web/l.off").ablate).toBe(false);
     m.models.forgetThread(m.ada.id, "general", "web/l");
     expect(m.models.callContext(m.ada.id, "general", "web/l").loras).toBeUndefined();
     m.models.setThreadLoras(m.ada.id, "web/l.child", null);
     expect(m.models.callContext(m.ada.id, "general", "web/l.child").loras).toBeUndefined();
+  });
+
+  it("carries a thread's LoRA strengths through Reset IDs and Replace, for the files the new copy loads", async () => {
+    const m = await withModels();
+    const [a, b, c] = ["a", "b", "c"].map((x) => ({ file: `loras/${x}.gguf`, strength: 1 }));
+    const host = await fakeHost({ name: "lyrica-loras", models: [{ id: "z/one.gguf", kind: "chat", loras: [a!, b!] }, { id: "z/two.gguf", kind: "chat", loras: [b!, c!] }, { id: "z/plain.gguf", kind: "chat" }] });
+    const ep = await m.models.pairHost(m.ada, { name: "loras", addresses: [host.address], code: host.newCode() });
+    const one = (await m.models.discover(m.ada, ep.id)).find((o) => o.modelId === "z/one.gguf")!;
+    const loras = () => m.models.callContext(m.ada.id, "general", "web/l").loras;
+    m.models.setThreadLoras(m.ada.id, "web/l", { offering: one.id, list: [{ file: a!.file, strength: 0 }, { file: b!.file, strength: 0.5 }] });
+    const fresh = m.models.resetIds(m.ada, ep.id);
+    const now = (id: string) => m.models.offerings(m.ada.id, fresh).find((o) => o.modelId === id)!.id;
+    expect(loras()).toEqual({ offering: now("z/one.gguf"), list: [{ file: a!.file, strength: 0 }, { file: b!.file, strength: 0.5 }] });
+    m.models.replace(m.ada, now("z/one.gguf"), now("z/two.gguf"));
+    expect(loras()).toEqual({ offering: now("z/two.gguf"), list: [{ file: b!.file, strength: 0.5 }] });
+    m.models.replace(m.ada, now("z/two.gguf"), now("z/plain.gguf"));
+    expect(loras()).toBeUndefined();
+  });
+
+  it("keeps a typed port 443, and uses the host's own when none is typed", () => {
+    for (const [typed, origin] of [
+      ["host.example:443", "https://host.example:443"], ["https://host.example:443", "https://host.example:443"], ["https://host.example:443/", "https://host.example:443"], ["[fd7a::1]:443", "https://[fd7a::1]:443"],
+      ["host.example", "https://host.example:7236"], ["https://host.example", "https://host.example:7236"], ["fd7a::443", "https://[fd7a::443]:7236"], ["https://[fd7a::443]", "https://[fd7a::443]:7236"], ["host.example:8443", "https://host.example:8443"],
+    ]) {
+      expect(hostOrigin(typed!), typed).toBe(origin);
+      expect(hostOrigin(origin!), origin).toBe(origin);
+    }
+  });
+
+  it("doesn't call a host away when the caller stopped the request, whatever reason it gave", async () => {
+    const host = await fakeHost({ name: "stopped" });
+    const said: string[] = [];
+    const fetch = hostFetch(makeIdentity("Lyrica"), { addresses: [host.address], pin: host.fingerprint }, (reason) => void said.push(reason));
+    await expect(fetch("https://host/host/v1/status", { signal: AbortSignal.abort("the thread was deleted") })).rejects.toBe("the thread was deleted");
+    expect(said).toEqual([]);
+  });
+
+  it("says a host that goes away in the middle of its pairing answer can't be reached", async () => {
+    const id = makeIdentity("cut-off");
+    const server = createServer({ key: id.key, cert: id.cert, requestCert: true, rejectUnauthorized: false }, (_req, res) => {
+      res.writeHead(200, { "content-length": "100" });
+      res.write("{");
+      setTimeout(() => res.destroy(), 20);
+    });
+    await new Promise<void>((done) => server.listen(0, "127.0.0.1", done));
+    try {
+      const m = await withModels();
+      await expect(m.models.pairHost(m.ada, { name: "cut", addresses: [`127.0.0.1:${(server.address() as AddressInfo).port}`], code: "7KQ2-M9XD-4RTB-W1HZ" })).rejects.toThrow(/Couldn't reach the host/);
+    } finally {
+      server.close();
+    }
   });
 
   it("refuses a malformed code without contacting the host, and a wrong one without pinning", async () => {

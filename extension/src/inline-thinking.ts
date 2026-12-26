@@ -110,6 +110,13 @@ export function streamWithInlineThinking(model: Model<"openai-completions">, con
         held = [];
         pending = "";
       }
+      if (event.type === "toolcall_start" && undecided) {
+        // A call with no tag before it: the text held was the reply, and shows before the call.
+        undecided = false;
+        for (const e of held) forward(e);
+        held = [];
+        pending = "";
+      }
       if (event.type === "text_start" && !dedicated) {
         held = [event];
         transformed = false;

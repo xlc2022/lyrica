@@ -206,17 +206,36 @@ function withoutScriptCode(html: string): string {
   return closed.replace(/(<script\b[^<>]*>)[^]*?(<\/script>)/gi, "$1$2") + html.slice(closed.length);
 }
 
+const STYLE_CLOSE = /<\/style>/gi, COMMENT_CLOSE = /\*\//g;
+/** A style's code without its comments. */
+function withoutCssComments(css: string): string {
+  const closed = closedPart(css, COMMENT_CLOSE);
+  return closed.replace(/\/\*[^]*?\*\//g, " ") + css.slice(closed.length);
+}
+const CSS_URL = /url\(\s*("[^"]*"|'[^']*'|[^"'()\s][^()\s]*)\s*\)/gi;
+const unquoted = (s: string) => s.replace(/^["']|["']$/g, "");
+/** An attribute's value as the browser reads it, and back into one. */
+const ENTITIES: Record<string, string> = { "&quot;": '"', "&#34;": '"', "&#39;": "'", "&#x27;": "'", "&apos;": "'", "&amp;": "&" };
+const unescaped = (value: string) => value.replace(/&(?:quot|#34|#39|#x27|apos|amp);/gi, (e) => ENTITIES[e.toLowerCase()]!);
+const escaped = (value: string) => value.replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
+/** The addresses a page's own styles point at: in its style elements, and in the style attributes of its tags. */
+function styleUrls(html: string): string[] {
+  const css = [...closedPart(html, STYLE_CLOSE).matchAll(/<style\b[^<>]*>([\s\S]*?)<\/style>/gi)].map((m) => withoutCssComments(m[1]!));
+  for (const [tag] of html.matchAll(/<[a-z][^<>]*/gi)) if (/url\(/i.test(tag)) css.push(unescaped(attribute(tag, "style")?.value ?? ""));
+  return css.flatMap((c) => [...c.matchAll(CSS_URL), ...c.matchAll(/@import\s+("[^"]*"|'[^']*')/gi)].map((m) => unquoted(m[1]!)));
+}
+
 /** Checks one page's HTML: each list at most 20, without repeats. */
 export function checkPage(page: string): PageCheck {
-  const html = withoutComments(page);
+  const html = withoutComments(page), markup = withoutScriptCode(html);
   const found = (patterns: RegExp[]) => [...new Set([...inTags(html, LOAD_ATTR), ...patterns.flatMap((p) => [...html.matchAll(p)].map((m) => m[1]!))])].slice(0, 20);
   // A link (<a href>) is somewhere to go, not something loaded; a script's own text is checked for calls, not for links in its strings.
   return {
     loads: found(LOADS),
     calls: [...new Set([...html.matchAll(CALLS)].map((m) => m[1]!.replace(/\s+/g, " ").replace(/ ?\($/, "")))].slice(0, 20),
     // A tag in a script's string is code (a template), so local files are looked for outside scripts' code only.
-    local: [...new Set(inTags(withoutScriptCode(html), LOCAL_ATTR))]
-      .filter((p) => !/^[a-z][\w+.-]*:/i.test(p) || p.startsWith("file:")).slice(0, 20),
+    local: [...new Set([...inTags(markup, LOCAL_ATTR), ...styleUrls(markup)])]
+      .filter((p) => p && !p.startsWith("#") && !p.startsWith("//") && !/^[a-z][\w+.-]*:/i.test(p) || p.startsWith("file:")).slice(0, 20),
   };
 }
 
@@ -315,15 +334,34 @@ export async function bundlePage(entry: string, read: ReadFile): Promise<Bundled
   }, false, SCRIPT_CLOSE);
   // Inline styles that import or point at files, then stylesheets.
   await replaceAsync(/<style\b([^<>]*)>([\s\S]*?)<\/style>/gi, async (m) => (/@import|url\(/i.test(m[2]!)
-    ? `<style${m[1]}>${style(await bundle({ code: m[2]!, loader: "css" }, undefined))}</style>` : m[0]), true, /<\/style>/gi);
+    ? `<style${m[1]}>${style(await bundle({ code: m[2]!, loader: "css" }, undefined))}</style>` : m[0]), true, STYLE_CLOSE);
   await replaceAsync(/<link\b[^<>]*>/gi, async (m) => {
     const rel = attribute(m[0], "rel")?.value.toLowerCase() ?? "", at = attribute(m[0], "href"), href = at?.value;
     if (!at || href === undefined || remote(href)) return m[0];
-    if (rel.split(/\s+/).includes("stylesheet")) return `<style>${style(await bundle({ file: local(href) }, undefined))}</style>`;
+    // An alternate one is off until picked, and a style element has no such state: it stays, for the check to name.
+    if (rel.split(/\s+/).includes("alternate")) return m[0];
+    const media = attribute(m[0], "media");
+    if (rel.split(/\s+/).includes("stylesheet")) return `<style${media ? m[0].slice(media.from, media.to) : ""}>${style(await bundle({ file: local(href) }, undefined))}</style>`;
     if (rel.split(/\s+/).some((r) => r === "icon" || r === "apple-touch-icon") && MIME[ext(href)]) {
       return m[0].slice(0, at.at) + await dataUrl(local(href), read, inlined) + m[0].slice(at.at + href.length);
     }
     return m[0];
+  });
+  // Files that style attributes point at.
+  await replaceAsync(/<[a-z][^<>]*>/gi, async (m) => {
+    const found = /url\(/i.test(m[0]) ? attribute(m[0], "style") : undefined;
+    if (!found) return m[0];
+    const css = unescaped(found.value);
+    let out = "", at = 0;
+    for (const u of css.matchAll(CSS_URL)) {
+      const url = unquoted(u[1]!);
+      if (url.startsWith("#") || remote(url) || !MIME[ext(url.split(/[?#]/)[0]!)]) continue;
+      out += `${css.slice(at, u.index)}url(${await dataUrl(local(url), read, inlined)})`;
+      at = u.index + u[0].length;
+    }
+    if (!at) return m[0];
+    const quoted = /["']/.test(m[0][found.at - 1]!), value = escaped(out + css.slice(at));
+    return m[0].slice(0, found.at) + (quoted ? value : `"${value}"`) + m[0].slice(found.at + found.value.length);
   });
   // Images and media by their src or srcset (and a video's poster).
   await replaceAsync(/<(?:img|source|audio|video|input)\b[^<>]*>/gi, async (m) => {

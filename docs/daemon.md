@@ -1469,7 +1469,9 @@ person's own universal skill, active at once, → `SkillInfo`, 400 with the reas
 when it doesn't fit `SKILL_LIMITS`. `POST …/skills/:pool/:name/approve`
 (`SkillApprove`) with `scope` `"project"` or `"universal"` saves the agent's
 waiting draft; a draft from a project thread requires a scope, otherwise the
-scope is absent and it is universal. `…/decline` and `DELETE …/skills/:pool/:name`
+scope is absent and it is universal. It and `…/decline` (`SkillDecline`) take
+`call`, the shown draft's own, and answer 409 and change nothing when the agent
+has replaced that draft since; the web and the notification's actions send it. `…/decline` and `DELETE …/skills/:pool/:name`
 (every version in every scope) answer the new `Skills`. `POST …/skills/export`
 (the shown pools' active skills, project ones carrying their project) and
 `POST …/skills/import/check` (`SkillsImport` → `SkillsImportCheck`, the project
@@ -1865,7 +1867,9 @@ beside it; both ports are kept from every sandbox
   Direct if its listener is still open, else off; beside Built-in, only
   Tailnet goes off).
 - Disconnect, leave and a join that leaves are `409` when they come through
-  the deployment's tailnet address (the serve port), since they would cut that request
+  the deployment's tailnet address (the serve port, or with Built-in Caddy a
+  browser Caddy saw at 127.0.0.1, which is how the deployment's `tailscaled`
+  hands them on), since they would cut that request
   off; over the LAN or on the machine they work.
 - The deployment's outbound traffic to tailnet peers still goes through the host's
   network; the host's own Tailscale, if any, is never touched.
@@ -1993,7 +1997,9 @@ Plain-HTTP listeners stay HTTP/1.1.
   Caddy has both names, `serve reset` frees 443 on the tailnet address for it.
   After unlock and every 12 hours `lyricad` asks that `tailscaled` for the
   certificate again, which renews it itself, and reloads Caddy if it
-  changed; if none comes, Caddy keeps what it has. Rolled back to a
+  changed. If none comes (the tailnet isn't up yet), Caddy keeps the site it
+  has, or serves its own name alone if it has none, and `lyricad` asks again
+  after a minute, then twice as long each time, up to an hour. Rolled back to a
   release from before this, `lyricad` reloads Caddy without the ts.net
   name, and with `tailscale serve` already reset that name stops answering
   until **Tailnet name** is turned off and on again. Caddy's name is checked
@@ -2090,7 +2096,10 @@ may use it, else `<runtime>/lyricad.sock`.
   thread's events: text as it comes, reasoning as one line, a line per tool
   call and per failed one, recall as a count. Permission cards and question
   cards are answered at the prompt; Ctrl-C stops the turn (`POST …/stop`),
-  a second one leaves, and a lost connection ends it with a message;
+  a second one leaves, and a lost connection ends it with a message.
+  A message that can't start a reply (no model answers, an unknown context
+  window, a plan at its usage limit) gets one line saying why. `/sleep` sleeps
+  the pool, asks first where sleep is manual, and starts no turn;
   Ctrl-D or `/exit` leaves. Terminal control characters are stripped from
   everything printed.
 - **`lyrica mem`** maps to the memory browser's routes: `search`, `show`,
@@ -2349,7 +2358,7 @@ check names and counts, never text.
   `lyricad` on NixOS); the newest update note is dropped when the running
   release already has its commit and more (a latest merge past the tag),
   at the fetch and at every switch, so Updates never offers an older
-  release; the tag must be annotated and on `main`, or a
+  release, and at a fetch that finds no annotated tag on `main`; the tag must be annotated and on `main`, or a
   `--commit` (the latest merge, a whole commit with no tag) must be on
   `main`, labelled `main` in its state and RELEASE.json, with its title as
   its note; build in `/opt/lyrica/build/update`, with the same check for
@@ -2388,7 +2397,9 @@ check names and counts, never text.
   newest. A probation cut short (a reboot, the updater
   stopped) leaves `probation.json`; `lyrica-update --resume` starts it
   over from that file, at boot through `lyrica-probation.service` and
-  before any other updater run (`--request`, `--tag`, `--check`). With no
+  before any other updater run (`--request`, `--tag`, `--check`). Cut off
+  inside the switch, with the new release in place but not yet in
+  `releases.json`, it finishes the switch first. With no
   file, `--resume` only closes what a kill left (a step on record, a
   half-done restore); while another run holds the lock it does nothing; when
   another release runs by then (a rebuild's package, a rollback), it ends

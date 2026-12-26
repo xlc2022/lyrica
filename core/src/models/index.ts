@@ -12,8 +12,6 @@ import { randomUUID } from "node:crypto";
 import type { Keyring } from "../keyring.ts";
 import { checkLoras, DEFAULT_THINKING, TASK_NAMES, TASKS, THINKING_LEVELS, type CallContext, type ThreadLoras, type Column, type ModelRef, type Pool, type PresetScope, type Task, type ThinkingLevel } from "../types/index.ts";
 
-/** A thread's own LoRA strengths, in the user's settings: `thread.loras.<thread>`. */
-const LORAS_KEY = "thread.loras.";
 const ABLATE_KEY = "thread.ablate.";
 import { selfName } from "../persona.ts";
 import { Forbidden, type User, type Users, type UserDb } from "../users.ts";
@@ -24,7 +22,7 @@ import { copyIdentity } from "./library.ts";
 import { acceptedSettings, ANSWER_SETTINGS, checkSettings, DEFAULT_CONTEXT, type AnswerSettings, type SettingSource } from "./settings.ts";
 import { checkClaudeConsoleKey, CLAUDE_CONSOLE_URL, claudeMessagesFetch, discoverClaudeConsole, probeClaudeConsole } from "./claude-console.ts";
 // The endpoint's key is read here, so a key this release cannot send is refused before any request goes out.
-import { collectRefs, isList, type Entry, type Use } from "./refs.ts";
+import { collectRefs, isList, LORAS_KEY, type Entry, type Use } from "./refs.ts";
 import type { Named } from "./match.ts";
 import { addNotice, NOTICE } from "./schema.ts";
 import { MAX_CLIP_BYTES, MAX_CLIP_SECONDS, MAX_SPEAK_CHARS, speakAt, transcribeAt, wavSeconds, type SpeechTarget } from "./speech.ts";
@@ -446,7 +444,8 @@ export class Models {
       const row = db.prepare("SELECT id, hand FROM offerings WHERE endpoint = ? AND model = ?").get(endpointId, modelId) as { id: string; hand: string } | undefined;
       const hand = JSON.stringify(clean({ ...(row ? JSON.parse(row.hand) : {}), ...caps, disabled: undefined }));
       id = row?.id ?? randomUUID();
-      if (row) db.prepare("UPDATE offerings SET hand = ?, missing_since = NULL WHERE id = ?").run(hand, id);
+      // One the server stopped listing is now the person's to keep: the next refresh would call it missing again.
+      if (row) db.prepare("UPDATE offerings SET hand = ?, manual = CASE WHEN missing_since IS NULL THEN manual ELSE 1 END, missing_since = NULL WHERE id = ?").run(hand, id);
       else db.prepare("INSERT INTO offerings (id, endpoint, model, hand, manual, created_at) VALUES (?, ?, ?, ?, 1, ?)").run(id, endpointId, modelId, hand, new Date().toISOString());
     });
     return this.offering(actor.id, id)!.offering;
@@ -2335,8 +2334,8 @@ export class Models {
 
   /**
    * Gives a child thread (a branch, a subagent) its parent's local-only
-   * switch, preset, thinking level, Fallback, context limit and model lists, the chat list too unless
-   * `chat: false`.
+   * switch, preset, thinking level, Fallback, context limit, LoRA strengths, Ablation switch and model
+   * lists, the chat list too unless `chat: false`.
    */
   inheritContext(parent: CallContext, childThreadId: string, opts: { chat?: boolean } = {}): CallContext {
     const { userId, pool } = parent;
@@ -2348,6 +2347,7 @@ export class Models {
     if (parent.fallback !== undefined) this.setThreadFallback(userId, childThreadId, parent.fallback);
     if (parent.contextLimit) this.setContextLimit(userId, childThreadId, parent.contextLimit);
     if (parent.loras) this.setThreadLoras(userId, childThreadId, parent.loras);
+    if (parent.ablate !== undefined) this.setThreadAblation(userId, childThreadId, parent.ablate);
     for (const [task, r] of Object.entries(parent.overrides ?? {})) {
       if (task === "chat" && opts.chat === false) continue;
       const list = this.usable(parent, task as Task, r);

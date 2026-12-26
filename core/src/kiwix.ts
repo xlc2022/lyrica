@@ -157,16 +157,18 @@ function snippetOf(title: string, description: string): string {
  * Up to `count` hits for `query` across the books, each asked on its own
  * (kiwix-serve refuses one search over books in different languages) and
  * merged in turn, the same URL once (a maxi and a nopic copy of one
- * language hold the same articles); a book that fails is left out.
+ * language hold the same articles). A book that fails is left out, but when
+ * nothing was found and one failed, its error is thrown: that isn't "no hits".
  */
 export async function kiwixSearch(address: string, query: string, count: number, signal?: AbortSignal, f: typeof fetch = fetch): Promise<KiwixHit[]> {
   const all = await books(address, signal, f);
   const pattern = offlineQuery(query).query;
+  let failed: Error | undefined;
   const per = await Promise.all(all.map(async (book) => {
     try {
       const path = `/search?pattern=${encodeURIComponent(pattern)}&books.name=${encodeURIComponent(book.id)}&format=xml&pageLength=${count}`;
       const res = await get(address, path, SEARCH_MS, signal, f);
-      if (!res.ok) return [];
+      if (!res.ok) throw new Error(`kiwix-serve answered ${res.status} to a search of ${book.title}.`);
       const doc = xml(await res.text());
       const hits: KiwixHit[] = [];
       for (const item of doc.querySelectorAll("item")) {
@@ -177,10 +179,12 @@ export async function kiwixSearch(address: string, query: string, count: number,
         hits.push({ title, url: hitUrl(address, book, path), snippet: snippetOf(title, textOf(item, "description")), book });
       }
       return hits;
-    } catch {
+    } catch (err) {
+      failed ??= err as Error;
       return [];
     }
   }));
+  if (failed && !per.some((h) => h.length)) throw failed;
   const merged: KiwixHit[] = [];
   for (let i = 0; merged.length < count; i++) {
     const round = per.map((h) => h[i]).filter((h): h is KiwixHit => !!h);

@@ -2,7 +2,7 @@
 // thread choices, the models projects give their new threads, and saved workflows.
 
 import type { Borrowed } from "../db.ts";
-import type { Column, ModelRef, Pool, Task, Entry } from "../types/index.ts";
+import type { Column, ModelRef, Pool, Task, Entry, ThreadLoras } from "../types/index.ts";
 export type { Entry } from "../types/index.ts";
 
 /** Where a list names a model. */
@@ -15,6 +15,9 @@ export type Use =
 
 export const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const UUID_G = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/g;
+
+/** A thread's own LoRA strengths, in the user's settings: `thread.loras.<thread>`. */
+export const LORAS_KEY = "thread.loras.";
 
 export const isList = (e: Entry | undefined): e is ModelRef[] => Array.isArray(e);
 
@@ -86,12 +89,25 @@ function moveStars(db: Borrowed, map: Map<string, string | null>): void {
   }
 }
 
+/** Threads' LoRA strengths follow a model to its replacement, for the files that one loads too; the rest go. */
+function moveLoras(db: Borrowed, map: Map<string, string | null>, lorasOf: (id: string) => string[]): void {
+  for (const r of db.prepare("SELECT key, value FROM settings WHERE substr(key, 1, ?) = ?").all(LORAS_KEY.length, LORAS_KEY) as { key: string; value: string }[]) {
+    const v = JSON.parse(r.value) as ThreadLoras;
+    if (!map.has(v.offering)) continue;
+    const to = map.get(v.offering);
+    const files = to ? lorasOf(to) : [];
+    const list = v.list.filter((l) => files.includes(l.file));
+    if (to && list.length) db.prepare("UPDATE settings SET value = ? WHERE key = ?").run(JSON.stringify({ offering: to, list }), r.key);
+    else db.prepare("DELETE FROM settings WHERE key = ?").run(r.key);
+  }
+}
+
 /**
  * Rewrites a database's lists through `map`: presets, the two columns' Custom
- * entries, thread choices, projects' models for new threads and saved workflows, then the settings and stars. A list left empty is
+ * entries, thread choices, projects' models for new threads and saved workflows, then the settings, stars and threads' LoRA strengths. A list left empty is
  * cleared. Returns the lines for the user's notice.
  */
-export function rewrite(db: Borrowed, map: Map<string, string | null>, oldLabel: (id: string) => string, newLabel: (id: string) => string | undefined): string[] {
+export function rewrite(db: Borrowed, map: Map<string, string | null>, oldLabel: (id: string) => string, newLabel: (id: string) => string | undefined, lorasOf: (id: string) => string[]): string[] {
   const places = new Map<string, Set<string>>();
   const threads = new Map<string, Set<string>>();
   const note = (into: Map<string, Set<string>>, from: string, where: string) => into.set(from, (into.get(from) ?? new Set()).add(where));
@@ -141,6 +157,7 @@ export function rewrite(db: Borrowed, map: Map<string, string | null>, oldLabel:
   }
   moveSettings(db, map);
   moveStars(db, map);
+  moveLoras(db, map, lorasOf);
   const lines: string[] = [];
   for (const [from, to] of map) {
     const where = [...(places.get(from) ?? [])];

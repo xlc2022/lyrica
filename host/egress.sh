@@ -6,12 +6,16 @@
 # dropped the same way. Docker never flushes DOCKER-USER, but a reboot or a
 # firewall reload does, so lyrica-host-egress.service runs this before Docker
 # starts, so no container runs without the rules (it creates DOCKER-USER if
-# Docker hasn't yet). Usage: egress.sh apply|remove [host-api address]
+# Docker hasn't yet). The internal networks have no route to other machines,
+# but this one answers on each of their bridges: a second chain on INPUT drops
+# what their containers start to it (INTERNAL_BRIDGES in .env, which
+# install.sh writes once Docker has made them). Usage: egress.sh apply|remove [host-api address]
 set -euo pipefail
 cd "$(dirname "$0")"
 ip=${2:-$(sed -n 's/^HOST_API_IP=//p' .env)}
 [[ -n $ip ]] || { echo "egress.sh: no HOST_API_IP in host/.env" >&2; exit 1; }
-chain=LYRICA-HOST-API
+chain=LYRICA-HOST-API inner=LYRICA-HOST-INNER
+bridges=$(sed -n 's/^INTERNAL_BRIDGES=//p' .env 2>/dev/null || true)
 case ${1:-apply} in
   apply)
     # At boot this runs before Docker, which binds host-api to LAN_ADDRESS: on a DHCP
@@ -27,10 +31,20 @@ case ${1:-apply} in
     iptables -A "$chain" -s "$ip" -j DROP
     for parent in DOCKER-USER INPUT; do
       iptables -C "$parent" -j "$chain" 2>/dev/null || iptables -I "$parent" 1 -j "$chain"
-    done ;;
+    done
+    # On INPUT alone: containers on one bridge may reach each other through FORWARD.
+    iptables -N "$inner" 2>/dev/null || iptables -F "$inner"
+    for bridge in $bridges; do
+      iptables -A "$inner" -i "$bridge" -m conntrack --ctstate ESTABLISHED,RELATED -j RETURN
+      iptables -A "$inner" -i "$bridge" -j DROP
+    done
+    iptables -C INPUT -j "$inner" 2>/dev/null || iptables -I INPUT 1 -j "$inner" ;;
   remove)
     for parent in DOCKER-USER INPUT; do iptables -D "$parent" -j "$chain" 2>/dev/null || true; done
     iptables -F "$chain" 2>/dev/null || true
-    iptables -X "$chain" 2>/dev/null || true ;;
+    iptables -X "$chain" 2>/dev/null || true
+    iptables -D INPUT -j "$inner" 2>/dev/null || true
+    iptables -F "$inner" 2>/dev/null || true
+    iptables -X "$inner" 2>/dev/null || true ;;
   *) echo "usage: egress.sh apply|remove" >&2; exit 2 ;;
 esac

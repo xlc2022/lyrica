@@ -143,6 +143,11 @@ resume() {
   SNAP=$(jq -r '.snapshot // empty' <<<"$p")
   # Something else moved the release since (a rebuild's package, a rollback): nothing left to watch.
   local cur; cur=$(current_commit || true)
+  # Cut off inside the switch: lyricad starts the new release already, and releases.json doesn't say so yet.
+  if [ -n "$COMMIT" ] && [ "$cur" != "$COMMIT" ] && points_at "$COMMIT"; then
+    switch_to "$COMMIT"
+    cur=$COMMIT
+  fi
   if [ -z "$COMMIT" ] || [ -z "$cur" ] || { [[ "$COMMIT" != "$cur"* ]] && [[ "$cur" != "$COMMIT"* ]]; }; then
     say "probation of ${COMMIT:0:12} ended: ${cur:0:12} is running now"
     rm -f "$PROBATION_FILE"
@@ -223,6 +228,9 @@ fetch() {
   if [ -n "$newest" ]; then
     write_json "$UPDATE/state.json" --arg t "$newest" --arg c "$(git_ rev-parse "$newest^{commit}")" \
       --arg m "$(git_ for-each-ref --format='%(contents)' "refs/tags/$newest")" '.note = {tag: $t, commit: $c, message: $m}'
+  else
+    # Its tag was taken back: nothing is left to offer.
+    write_json "$UPDATE/state.json" 'del(.note)'
   fi
   drop_older_note
 }

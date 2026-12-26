@@ -225,6 +225,10 @@ After a firewall reload that flushes `INPUT`, run `sudo systemctl restart
 lyrica-host-egress`. When you are not sure about the network layout, run
 `host/test/stack/network.sh`. It checks the layout on the stack that runs.
 
+**After `docker compose down`, start the stack with `install.sh`.** Do not
+use `docker compose up`. Docker makes new bridges for the networks, and only
+`install.sh` adds the firewall rules for them.
+
 ### Revoke and unpair
 
 - To block a client from the host, open **Lyrica servers** on the
@@ -259,6 +263,7 @@ upgrade, use [Update](#upgrade).
 3. Run `sudo host/egress.sh remove`. This removes the rules.
 
 The models folder stays. The updater, its key and its folders also stay.
+To bring the stack back, run `host/install.sh`.
 `host/install.sh --uninstall` ([Uninstall](#uninstall)) removes all items.
 
 ## Uninstall

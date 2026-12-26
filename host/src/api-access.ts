@@ -171,6 +171,8 @@ export class Scrubber {
   private readonly text = new StringDecoder("utf8");
   private whole: Buffer[] | null;
   usage: { prompt_tokens?: number; completion_tokens?: number } | null = null;
+  /** `usage` is the server's own, not read from `timings`. */
+  private exact = false;
 
   private readonly scrubbing: boolean;
 
@@ -214,8 +216,9 @@ export class Scrubber {
     if (!REWRITTEN.some((field) => data.includes(field))) return line;
     try {
       const obj = JSON.parse(data);
-      if (obj?.usage) this.usage = obj.usage;
-      else this.usage ??= timedUsage(obj?.timings);
+      if (obj?.usage) { this.usage = obj.usage; this.exact = true; }
+      // With `timings_per_token` every chunk has them: the last counts the whole answer.
+      else if (!this.exact) this.usage = timedUsage(obj?.timings) ?? this.usage;
       return this.scrubbing ? `data: ${JSON.stringify(scrub(obj))}` : line;
     } catch {
       return line;

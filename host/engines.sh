@@ -135,8 +135,18 @@ want_engine() {
 
 # Free GiB on the drive Docker keeps its images on; nothing when unknown.
 docker_free() {
-  local root
+  local root status socket conf
   root=$(docker info --format '{{.DockerRootDir}}' 2>/dev/null) || return 0
+  # With the containerd image store (Docker 29's default), they are in containerd's own folder, unless
+  # Docker runs its containerd itself, inside its root.
+  status=$(docker info --format '{{json .DriverStatus}}' 2>/dev/null) || status=
+  if [[ $status == *io.containerd.snapshotter* ]]; then
+    socket=$(docker info --format '{{.Containerd.Address}}' 2>/dev/null) || socket=
+    if [[ $socket != */docker/* ]]; then
+      conf=$(sed -n "s/^root *= *[\"']\([^\"']*\)[\"'].*/\1/p" /etc/containerd/config.toml 2>/dev/null) || conf=
+      root=${conf:-/var/lib/containerd}
+    fi
+  fi
   [[ -n $root ]] && df -Pk "$root" 2>/dev/null | awk 'NR == 2 { print int($4 / 1048576) }'
 }
 

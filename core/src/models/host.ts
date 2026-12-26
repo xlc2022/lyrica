@@ -111,18 +111,20 @@ export function makeIdentity(commonName: string): Identity {
 
 // --- Addresses and connections ---
 
-/** An address as typed (a LAN address, a tailnet name, with or without a port) as an https origin. */
+/** An address as typed (a LAN address, a tailnet name, with or without a port) as an https origin, always with its port. */
 export function hostOrigin(address: string): string {
   const a = address.trim();
+  // URL drops a typed :443, https's own port.
+  const port = (u: URL) => u.port || (/^(?:https:\/\/)?[^/?#]*:443(?:[/?#]|$)/i.test(a) ? 443 : HOST_PORT);
   if (/^[a-z]+:\/\//i.test(a)) {
     const u = new URL(a);
     if (u.protocol !== "https:") throw new Error("a model host is reached over https");
-    return `https://${u.hostname.includes(":") ? `[${u.hostname.replace(/^\[|\]$/g, "")}]` : u.hostname}:${u.port || HOST_PORT}`;
+    return `https://${u.hostname.includes(":") ? `[${u.hostname.replace(/^\[|\]$/g, "")}]` : u.hostname}:${port(u)}`;
   }
   if (isIP(a) === 6) return `https://[${a}]:${HOST_PORT}`;
   const u = new URL(`https://${a}`);
   if (!u.hostname || u.pathname !== "/" || u.search) throw new Error(`${address} isn't a host address`);
-  return `https://${u.hostname}:${u.port || HOST_PORT}`;
+  return `https://${u.hostname}:${port(u)}`;
 }
 
 /** The longest headers a host's answer may have: Headless Koharu's letter reports up to 500 lines in one, near 90 bytes each. */
@@ -293,8 +295,8 @@ export function hostFetch(id: Identity, host: { addresses: string[]; pin: string
           away(message, "identity_changed");
           return new Response(JSON.stringify({ error: { code: "identity_changed", message } }), { status: 502, headers: { "content-type": "application/json" } });
         }
-        // A call that ran out of time or was stopped isn't tried again with the same dead signal.
-        if ((e as Error).name === "AbortError" || (e as Error).name === "TimeoutError") throw e;
+        // A call that ran out of time or was stopped, whatever reason it was given, says nothing about the host, and isn't tried again.
+        if (init?.signal?.aborted || (e as Error).name === "AbortError" || (e as Error).name === "TimeoutError") throw e;
         last = e;
         if (!reset(e)) break;
       }
@@ -308,7 +310,8 @@ export function hostFetch(id: Identity, host: { addresses: string[]; pin: string
 function open(id: Identity, origin: string): Promise<{ socket: TLSSocket; fingerprint: string }> {
   const u = new URL(origin);
   const host = u.hostname.replace(/^\[|\]$/g, "");
-  const port = Number(u.port) || HOST_PORT;
+  // An origin always names its port, and URL drops 443.
+  const port = Number(u.port) || 443;
   // A tailnet host is reached through the harness's tailscaled proxy; TLS and the pin run inside the tunnel as on any connection.
   return tailnetSocket(host, port).then((raw) => new Promise((resolve, reject) => {
     const socket = connect({
@@ -340,6 +343,8 @@ function post(socket: TLSSocket, origin: string, path: string, body: unknown): P
       let text = "";
       res.setEncoding("utf8");
       res.on("data", (c) => (text += c));
+      // The host went away in the middle of its answer.
+      res.on("error", reject);
       res.on("end", () => { try { resolve({ status: res.statusCode ?? 0, body: text ? JSON.parse(text) : {} }); } catch { resolve({ status: res.statusCode ?? 0, body: {} }); } });
     });
     req.on("error", reject);

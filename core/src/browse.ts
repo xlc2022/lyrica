@@ -88,6 +88,8 @@ export class Browser {
   /** Whether a download was still going at the last answer, and the ones that ended since, for the next action to say. */
   private going = false;
   private ended: BrowseDownload[] = [];
+  /** The downloads of answers nobody waited for any more (a stopped call's), being kept. */
+  private late: Promise<unknown> = Promise.resolve();
 
   /** `save` moves a download (its id in the profile, the site's name) into the thread's folder and answers the path the agent sees. */
   constructor(private readonly start: () => Promise<BrowserProcess>, private readonly idleMs = BROWSE_IDLE_MS, private readonly limitMs = BROWSE_MS,
@@ -156,7 +158,9 @@ export class Browser {
 
   /** An action's answer with its downloads kept, and those that ended while the browser was idle. */
   private async withDownloads(r: BrowseReply): Promise<BrowseReply> {
-    const downloads = [...this.ended.splice(0), ...await this.keep(r)];
+    const kept = await this.keep(r);
+    await this.late;
+    const downloads = [...this.ended.splice(0), ...kept];
     return downloads.length ? { ...r, downloads } : r;
   }
 
@@ -175,6 +179,8 @@ export class Browser {
 
   /** Nobody used it for a while: closed, unless a download is still going, which closing would lose. */
   private async idled(): Promise<void> {
+    await this.late;
+    if (this.waiting.size) return;
     if (this.going) {
       this.going = false;
       const downloads = await this.ask({ op: "downloads" }).then((r) => this.keep(r)).catch((): BrowseDownload[] => []);
@@ -261,7 +267,11 @@ export class Browser {
       try { m = JSON.parse(line); } catch { continue; }
       const id = m.ready || (m.id === undefined && m.fail) ? 0 : m.id;
       const w = id === undefined ? undefined : this.waiting.get(id);
-      if (!w) continue;
+      if (!w) {
+        // A stopped call's answer: the driver tells of each download once, so they are kept for the next action to say.
+        if (m.downloads) this.late = Promise.all([this.late, this.keep(m).then((all) => { this.ended.push(...all.filter((d) => !d.going)); })]);
+        continue;
+      }
       this.waiting.delete(id!);
       id === 0 && m.fail ? w.reject(new Error(m.fail)) : w.resolve(m);
     }

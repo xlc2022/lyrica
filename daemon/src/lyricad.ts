@@ -91,6 +91,8 @@ export interface LyricadOptions {
     addressCheckMs?: number;
     /** How often the server's tailnet certificate is read again for Caddy (tests). */
     renewMs?: number;
+    /** How soon it asks again after that certificate didn't come (tests). */
+    retryMs?: number;
     /** An extra CA trusted when checking that certificate (tests). */
     trustCa?: string;
     /** Direct's port on this machine's addresses (default 7340, lyricad's own). */
@@ -602,7 +604,7 @@ export class Lyricad implements Drainable {
       self: () => keyring.self(), tailnet: this.tailnet, servePort: this.servePort, directPort: w.directPort,
       caddy: { socket: w.caddySocket ?? "/run/lyrica-caddy/admin.sock", tlsLog: w.tlsLog ?? "/run/lyrica-caddy/tls.log" },
       httpsPort: w.httpsPort ?? 443, upstream: this.port, reserved: [this.port, this.servePort], addresses: w.addresses, resolve: w.resolve,
-      external: this.external, frontFile: this.frontFile, certWaitMs: w.certWaitMs, fetchState: w.fetchState, renewMs: w.renewMs, trustCa: w.trustCa, log: this.log,
+      external: this.external, frontFile: this.frontFile, certWaitMs: w.certWaitMs, fetchState: w.fetchState, renewMs: w.renewMs, retryMs: w.retryMs, trustCa: w.trustCa, log: this.log,
     });
     ({ front: this.frontSaved, names: this.frontNamesSaved } = web.rememberFront());
     // A pending wake for background jobs that ended, by `user/pool/thread`: those ending close together wake it once.
@@ -994,17 +996,18 @@ export class Lyricad implements Drainable {
   /** Stops everything running for the user: scheduled turns, subagents, child threads, sleep. Their key stays. Waits no longer than `late`. */
   private async stopWork(userId: string, late?: Promise<void>): Promise<void> {
     const s = this.services!;
-    s.wakeups.drop(userId);
-    s.routines.drop(userId);
-    s.forge.drop(userId);
-    this.stopRunning(userId);
-    // Subagent runs record how they ended in user.db, and a sleep run in the pool, so they stop before the key goes.
     // One that fails doesn't keep the rest from stopping.
     let error: unknown;
     const failed = (err: unknown) => { error ??= err; };
+    const attempt = (step: () => void) => { try { step(); } catch (err) { failed(err); } };
+    attempt(() => s.wakeups.drop(userId));
+    attempt(() => s.routines.drop(userId));
+    attempt(() => s.forge.drop(userId));
+    attempt(() => this.stopRunning(userId));
+    // Subagent runs record how they ended in user.db, and a sleep run in the pool, so they stop before the key goes.
     await inTime(s.delegation.stopAll(userId), late).catch(failed);
     await s.children.lock(userId, late).catch(failed);
-    s.watcher.close(userId);
+    attempt(() => s.watcher.close(userId));
     await inTime(s.sleep.stop(userId), late).catch(failed);
     if (error) throw error;
   }

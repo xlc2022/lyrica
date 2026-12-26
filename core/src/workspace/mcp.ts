@@ -142,11 +142,21 @@ export function mcpFailure(err: unknown): Exclude<McpStateKind, "online"> {
   return err instanceof McpHttpError && (err.status === 401 || err.status === 403) ? "rejected" : "unreachable";
 }
 
+/**
+ * What a failed tool call says about the server: a refused token (401), or
+ * nothing in front answering (no connection, 502 to 504). Any other status is
+ * the server's answer to that one call, so it says nothing of the server.
+ */
+function callFailure(err: unknown): Exclude<McpStateKind, "online"> | undefined {
+  if (!(err instanceof McpHttpError) || (err.status >= 502 && err.status <= 504)) return "unreachable";
+  return err.status === 401 ? "rejected" : undefined;
+}
+
 export interface McpTransportOptions {
   url: string;
   token?: string;
   fetch?: typeof fetch;
-  /** How each connection attempt went, for the server's state in Settings. */
+  /** How each connection attempt, tool list and tool call went, for the server's state in Settings. */
   state?: (kind: McpStateKind) => void;
   /** The server's call budget, when it has one. */
   budget?: McpBudget;
@@ -172,7 +182,7 @@ export interface McpBudget {
  * full text to a temporary file.
  */
 export function mcpTransport(o: McpTransportOptions): McpTransport {
-  return kept(new StreamableHttpTransport({ url: o.url, headers: headers(o.token), fetch: noRedirects(o.fetch) }), o.state, mcpFailure, o.budget);
+  return kept(new StreamableHttpTransport({ url: o.url, headers: headers(o.token), fetch: noRedirects(o.fetch) }), o.state, mcpFailure, callFailure, o.budget);
 }
 
 /** A local server's process, as `Sandbox.start` hands it back: its three pipes. */
@@ -181,7 +191,7 @@ export type McpProcess = ChildProcess & { stdin: Writable; stdout: Readable; std
 export interface McpStdioTransportOptions {
   /** Starts the server's program, in the thread's sandbox: `Workspace.startMcpServer`. */
   start: () => Promise<McpProcess>;
-  /** How each start went, for the server's state in Settings: online once it answers `initialize`, unreachable when it doesn't start. */
+  /** How each start went, for the server's state in Settings: online on each answer, unreachable when it doesn't start or has stopped. */
   state?: (kind: McpStateKind) => void;
   /** The server's call budget, when it has one. */
   budget?: McpBudget;
@@ -194,17 +204,17 @@ export interface McpStdioTransportOptions {
  * of it reaches disk or the model.
  */
 export function mcpStdioTransport(o: McpStdioTransportOptions): McpTransport {
-  return kept(new ProcessTransport(o.start), o.state, () => "unreachable", o.budget);
+  return kept(new ProcessTransport(o.start), o.state, () => "unreachable", () => "unreachable", o.budget);
 }
 
 /**
  * The transport's filters: log notifications dropped, resources and prompts
  * not offered, tool schemas flattened as every provider takes them
- * (tool-schema.ts), results cut, each failure's state recorded, and a tool call
- * past the server's budget answered here, as the tool's own error, without
+ * (tool-schema.ts), results cut, the state each answer and failure leaves
+ * the server in recorded, and a tool call past the server's budget answered here, as the tool's own error, without
  * reaching the server.
  */
-function kept(inner: McpTransport, state: ((kind: McpStateKind) => void) | undefined, failure: (err: unknown) => Exclude<McpStateKind, "online">, budget?: McpBudget): McpTransport {
+function kept(inner: McpTransport, state: ((kind: McpStateKind) => void) | undefined, failure: (err: unknown) => Exclude<McpStateKind, "online">, ofCall: typeof callFailure, budget?: McpBudget): McpTransport {
   const o = { state };
   // Requests on their way, by the client's integer id. A server may send an id back as text, which Pi takes for the same one.
   const own = (id: JsonRpcId): JsonRpcId => (typeof id === "string" && /^\d+$/.test(id) ? Number(id) : id);
@@ -217,7 +227,9 @@ function kept(inner: McpTransport, state: ((kind: McpStateKind) => void) | undef
     if (!isJsonRpcResponse(m)) return m;
     const id = own(m.id);
     if (!("result" in m)) {
-      for (const sent of [calls, inits, lists]) sent.delete(id);
+      // A refused `initialize` may only mean another version of MCP; any other error is still the server answering.
+      inits.delete(id);
+      if ([calls, lists].map((sent) => sent.delete(id)).includes(true)) o.state?.("online");
       return m;
     }
     if (inits.delete(id)) {
@@ -226,9 +238,9 @@ function kept(inner: McpTransport, state: ((kind: McpStateKind) => void) | undef
       const { resources: _r, prompts: _p, ...capabilities } = result.capabilities ?? {};
       return { ...m, result: { ...result, capabilities } };
     }
-    if (lists.delete(id)) return { ...m, result: flatTools(m.result) };
-    if (calls.delete(id)) return { ...m, result: keepResult(m.result) };
-    return m;
+    const list = lists.delete(id), call = calls.delete(id);
+    if (list || call) o.state?.("online");
+    return list ? { ...m, result: flatTools(m.result) } : call ? { ...m, result: keepResult(m.result) } : m;
   };
   return {
     async start() {
@@ -260,7 +272,12 @@ function kept(inner: McpTransport, state: ((kind: McpStateKind) => void) | undef
       try {
         await inner.send(m, options);
       } catch (err) {
-        if (isJsonRpcRequest(m)) o.state?.(failure(err));
+        if (isJsonRpcRequest(m)) {
+          const call = m.method === "tools/call";
+          // A call the user stopped, or that ran past its time, was cut off here.
+          const kind = !call ? failure(err) : options?.signal?.aborted ? undefined : ofCall(err);
+          if (kind) o.state?.(kind);
+        }
         throw err;
       }
     },
@@ -387,19 +404,31 @@ type Shown = TextContent | ImageContent;
 /**
  * One block as the model gets it: a picture of a type every provider takes
  * (PNG, JPEG, GIF or WebP, by its bytes, whatever the server calls it), or
- * text. An SVG is its source; other binary data is named.
+ * text. An SVG is its source, and so is a file sent as bytes whose type is
+ * text; other binary data is named.
  */
 function shown(b: ContentBlock): Shown {
   const text = (t: string): Shown => ({ type: "text", text: t });
   if (b?.type === "image") return picture(b.data, b.mimeType) ?? text(`[An image${b.mimeType ? ` (${b.mimeType})` : ""}, not shown]`);
   if (b?.type === "resource" && b.resource && "blob" in b.resource) {
     const { blob, mimeType, uri } = b.resource;
-    return (mimeType?.startsWith("image/") ? picture(blob, mimeType) : undefined) ?? text(`[A binary resource, ${uri ?? "unnamed"}, not shown]`);
+    return (mimeType?.startsWith("image/") ? picture(blob, mimeType) : textOf(blob, mimeType)) ?? text(`[A binary resource, ${uri ?? "unnamed"}, not shown]`);
   }
   if (b?.type === "resource_link") return text(`[Resource ${b.uri} "${b.title ?? b.name}"${b.mimeType ? ` (${b.mimeType})` : ""}${b.description ? `: ${b.description}` : ""}]`);
   // A block without what its type says it holds.
   if (!b || (b.type === "text" && typeof b.text !== "string") || (b.type === "resource" && !(b.resource && "text" in b.resource))) return text("[An answer that isn't valid MCP, not shown]");
   return toLlmContent({ content: [b] })[0]!;
+}
+
+/** Base64 data of a text type as its text, or undefined when the type isn't one or the bytes aren't UTF-8. */
+function textOf(blob: string, mimeType: string | undefined): Shown | undefined {
+  const type = String(mimeType ?? "").split(";")[0]!.trim().toLowerCase();
+  if (!type.startsWith("text/") && !/^application\/(?:[\w.-]+\+)?(?:json|xml|yaml|x-yaml|toml|javascript|sql)$/.test(type)) return undefined;
+  try {
+    return { type: "text", text: new TextDecoder("utf-8", { fatal: true }).decode(Buffer.from(String(blob), "base64")) };
+  } catch {
+    return undefined;
+  }
 }
 
 /** Base64 image data as the model gets it, an SVG's source, or undefined for any other type. */
