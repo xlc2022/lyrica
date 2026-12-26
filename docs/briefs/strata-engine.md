@@ -141,5 +141,6 @@ never turned on.
 - Strata v0.2.44 has Volta kernels of its own and both fixes above. Its speed
   against this build is unmeasured. If it is as fast, it replaces both patches.
 - The abliterated starter hasn't been run.
-- Not tested on this build: **Stop** in an ordinary turn, and a different
-  message after a **Stop**.
+- Not tested on this build: an agent session (at xhigh, on no build), **Stop**
+  in an ordinary turn or while a picture is read, a different message after a
+  **Stop**, and wide screenshots.
