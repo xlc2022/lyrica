@@ -1,7 +1,7 @@
 // Checks every starter file against its hub: each file exists, its SHA-256 is the one pinned here, and its size
-// matches. Run in CI (it needs the internet):
+// matches, and image parts that need an account's token say so. Run in CI (it needs the internet):
 //   node host/starters/check.ts          report, and fail on a mismatch or a missing pin
-//   node host/starters/check.ts --write  fill in missing pins and sizes from the hub
+//   node host/starters/check.ts --write  fill in missing pins, sizes and tokens from the hub
 // Image starters are checked at the repository's head (main); text starters, companions and Headless Koharu at
 // their pinned revision. A file that isn't in Git LFS has no SHA-256 on the hub; its size is checked, and the
 // pinned revision fixes its content.
@@ -44,8 +44,19 @@ function tree(source: string, repo: string, revision: string) {
   return trees.get(key)!;
 }
 
-/** Checks one file; `strict` for image parts, which always have a SHA-256 (`size` is filled in from the hub). */
-async function check(name: string, source: string, repo: string, revision: string, f: { path: string; sha256?: string; size?: number }, strict: boolean) {
+/** Whether the hub refuses the file to a caller without a token; undefined when it doesn't say (busy, unreachable). */
+const locks = new Map<string, Promise<boolean | undefined>>();
+function locked(source: string, repo: string, path: string): Promise<boolean | undefined> {
+  const url = source === "civitai" ? `https://civitai.com/api/download/models/${path.split("/")[0]}`
+    : `https://huggingface.co/${repo}/resolve/main/${path.split("/").map(encodeURIComponent).join("/")}`;
+  if (!locks.has(url)) {
+    locks.set(url, fetch(url, { method: "HEAD", redirect: "manual" }).then(({ status }) => (status === 401 ? true : status < 400 ? false : undefined), () => undefined));
+  }
+  return locks.get(url)!;
+}
+
+/** Checks one file; `strict` for image parts, which always have a SHA-256 and a size. */
+async function check(name: string, source: string, repo: string, revision: string, f: { path: string; sha256?: string; size?: number; token?: true }, strict: boolean) {
   const files = await tree(source, repo, revision);
   const hub = files.find((x) => x.path === f.path);
   const line = `${name}: ${source === "civitai" ? "civitai:" : ""}${repo}/${f.path}`;
@@ -57,6 +68,19 @@ async function check(name: string, source: string, repo: string, revision: strin
     return;
   }
   const size = hub.lfs?.size ?? hub.size;
+  if (strict) {
+    const token = await locked(source, repo, f.path);
+    if (token !== undefined && token !== !!f.token) {
+      console.log(`TOKEN ${line} pinned=${!!f.token} hub=${token}`);
+      if (!write) failed = true;
+      else if (token) f.token = true;
+      else delete f.token;
+    }
+    if (hub.lfs && f.size === undefined) {
+      console.log(`UNSIZED ${line} hub=${size}`);
+      if (!write) failed = true;
+    }
+  }
   if (!hub.lfs) {
     // Not in Git LFS: the hub gives a Git SHA-1 only, so the size is what can be compared.
     if (strict && !f.sha256) {
@@ -84,7 +108,7 @@ async function check(name: string, source: string, repo: string, revision: strin
     console.log(`SIZE ${line} pinned=${f.size} hub=${size}`);
     failed = true;
   } else console.log(`ok ${line}`);
-  if (write || strict) f.size = size;
+  if (write) f.size = size;
 }
 
 const json = (folder: string) => readdirSync(dir + folder).filter((f) => f.endsWith(".json")).sort()

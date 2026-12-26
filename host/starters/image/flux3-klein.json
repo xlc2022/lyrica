@@ -10,7 +10,8 @@
       "repo": "black-forest-labs/flux-3-image-klein-comfy",
       "path": "diffusion_models/flux3-image-klein-int8-convrot.safetensors",
       "sha256": "847d8933548afd93df4af2cac2498e70891bf28d9dae06d695f536992e168fe2",
-      "size": 5827874779
+      "size": 5827874779,
+      "token": true
     },
     {
       "role": "text_encoder",
@@ -19,7 +20,8 @@
       "repo": "black-forest-labs/flux-3-image-klein-comfy",
       "path": "text_encoders/qwen3vl_4b_int8_convrot.safetensors",
       "sha256": "32de113cbf8282b02cbff0794b637b9d6676da09314a1db5a30bcea9bf4ee01c",
-      "size": 4858559240
+      "size": 4858559240,
+      "token": true
     },
     {
       "role": "vae",

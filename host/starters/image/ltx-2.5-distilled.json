@@ -10,7 +10,8 @@
       "repo": "Lightricks/LTX-2.5",
       "path": "diffusion_models/ltx-2.5-22b-distilled-transformer-comfy-int8-convrot.safetensors",
       "sha256": "",
-      "size": 21504034224
+      "size": 21504034224,
+      "token": true
     },
     {
       "role": "text_encoder",
@@ -19,7 +20,8 @@
       "repo": "Lightricks/LTX-2.5",
       "path": "text_encoders/gemma4-12b-with-proj-ltx-2.5-comfy-int8-convrot.safetensors",
       "sha256": "",
-      "size": 15372969374
+      "size": 15372969374,
+      "token": true
     },
     {
       "role": "vae",
@@ -27,7 +29,8 @@
       "repo": "Lightricks/LTX-2.5",
       "path": "vae/ltx-2.5-video-vae-bf16.safetensors",
       "sha256": "",
-      "size": 1472223346
+      "size": 1472223346,
+      "token": true
     },
     {
       "role": "vae",
@@ -36,7 +39,8 @@
       "repo": "Lightricks/LTX-2.5",
       "path": "vae/ltx-2.5-audio-vae-bf16.safetensors",
       "sha256": "",
-      "size": 364866540
+      "size": 364866540,
+      "token": true
     },
     {
       "role": "latent_upscaler",
@@ -44,7 +48,8 @@
       "repo": "Lightricks/LTX-2.5",
       "path": "latent_upscale_models/ltx-2.5-latent-spatial-upscaler-x2-bf16-1.0.safetensors",
       "sha256": "",
-      "size": 995778752
+      "size": 995778752,
+      "token": true
     }
   ],
   "loras": [],

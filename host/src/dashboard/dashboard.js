@@ -239,6 +239,7 @@ const going = (d) => ["queued", "downloading", "uploading", "verifying"].include
 
 async function refresh(force = false) {
   if (!force && busy()) return;
+  const code = S.code;
   const me = await api("/dashboard/me");
   S.me = me;
   if (me.access === null) {
@@ -269,6 +270,8 @@ async function refresh(force = false) {
   // Signed out while this one read.
   if (S.me?.access === null) return;
   Object.assign(S, { status, models: models.models.filter((m) => m.kind !== "translate"), pipelines: models.models.filter((m) => m.kind === "translate"), downloads: downloads.downloads, recipes: recipes.recipes.filter((r) => r.state !== "ignored"), starters: starters.starters, textStarters: textStarters.starters, usage: usage.models, clients: clients.clients, api: access.apiAccess, apiError: access.lastError ?? null });
+  // The code goes once the host no longer takes it: used, run out, or replaced by a newer one.
+  if (code && S.code === code && clients.pairing?.expiresAt !== code.expiresAt) S.code = null;
   show();
   if (!busy() || force) render();
 }
@@ -345,6 +348,8 @@ function render() {
   // A redraw keeps the keyboard where it was: the search box and its caret, a chip, a group's heading.
   const at = document.activeElement?.closest?.("#content") ? document.activeElement : null;
   const caret = at?.type === "search" ? at.selectionStart : null;
+  // A password being typed is in its field alone, so a redraw would lose it: the Password page waits until it's empty.
+  if (draw === passwordSection && [...document.querySelectorAll("#password-form input")].some((x) => x.value)) return;
   $("content").replaceChildren(...draw().filter(Boolean));
   const again = at?.id ? document.getElementById(at.id) : null;
   again?.focus();
@@ -842,10 +847,11 @@ async function editModel(m) {
     if (maxContext()) ctx.max = String(maxContext());
     factor.disabled = !base();
     stretchRow.querySelector(".lbl > span").title = `${TIPS.stretch}${rec()?.factor ? ` The model's card suggests ${rec().factor}×.` : ""}`;
-    originalRow.hidden = !d.stretch;
+    // A hidden field is disabled too: the browser won't save a form over a value it can't show the problem of.
+    originalRow.hidden = original.disabled = !d.stretch;
     kv.value = d.kvCacheType ?? "f16";
     ramBox.checked = typeof d.systemRam === "number";
-    ramLimit.hidden = !ramBox.checked;
+    ramLimit.hidden = ramGb.disabled = !ramBox.checked;
     if (ramBox.checked && document.activeElement !== ramGb) ramGb.value = String(Math.round(d.systemRam / GiB));
     table.value = d.layerTable ?? "disk";
     flash.checked = (d.flashAttention ?? "on") === "on";
@@ -853,7 +859,7 @@ async function editModel(m) {
     projector.value = typeof d.mmproj === "string" ? d.mmproj : "";
     vision.checked = d.vision ?? visionDefault;
     mtp.checked = d.mtp !== false;
-    draftRow.hidden = d.mtp === false;
+    draftRow.hidden = draftMax.disabled = d.mtp === false;
     reset.hidden = !MEMORY_KEYS.some((k) => d[k] !== undefined);
   });
   // After Reset: the typed fields show the defaults again.
@@ -1077,11 +1083,17 @@ function imageStarters() {
     const does = unique((s.does ?? []).map(doesWord));
     const add = () => post(`/host/v1/starters/${s.id}/install`, withFolder({}));
     const engine = starterEngine(s, bytes, add);
+    // Only Lyrica keeps hub tokens, so a part behind one can't come from here (a repository's own form takes a token).
+    const locked = lacks.find((p) => p.token)?.source;
+    const needsToken = locked === "civitai" ? "Needs a Civitai token. Install it from Lyrica."
+      : locked ? "Needs a Hugging Face token. Install it from Lyrica, or download its files under Hugging Face." : null;
+    const full = bytes > free;
     return {
       id: s.id, name: s.name, row: s.variantOf ?? s.name, variant: s.variant, group: s.family || s.template, does: s.does ?? [], words: [s.variantOf, s.variant, s.useFor, ...does], bytes, installed: here,
       facts: [...does, s.useFor, plural(s.parts.length, "part", "parts"), lacks.length ? [num(size(bytes)), " to download"] : "every part is on this host"],
-      pill: here ? h("span", { class: "pill" }, "existing") : bytes > free ? h("span", { class: "pill warn", title: `${size(bytes)} to download, ${size(free)} free.` }, "not enough space") : engine?.pill ?? null,
-      off: here || bytes > free || !!engine?.why,
+      pill: here ? h("span", { class: "pill" }, "existing") : full ? h("span", { class: "pill warn", title: `${size(bytes)} to download, ${size(free)} free.` }, "not enough space") : needsToken ? h("span", { class: "pill warn" }, "needs token") : engine?.pill ?? null,
+      why: here || full ? null : needsToken,
+      off: here || full || !!needsToken || !!engine?.why,
       engine, get: engine?.get ?? add,
     };
   });
@@ -1116,7 +1128,7 @@ function starterPicker(kind, all) {
     return h("div", { class: "starter" },
       h("label", { class: "choice" },
         h("input", { type: "radio", name: "starter", id: `starter-${kind}-${n}`, checked: isPicked, disabled: many ? allOff : s.off, onchange: () => { UI.pick[kind] = s.id; render(); } }),
-        h("span", { class: "choice-file" }, h("span", { class: "choice-name" }, many ? s.row : s.name, pill ? pill.cloneNode(true) : null), h("span", { class: "cap" }, summary), pill && pill === s.engine?.pill && s.engine.why ? h("span", { class: "warn-text" }, s.engine.why) : null)),
+        h("span", { class: "choice-file" }, h("span", { class: "choice-name" }, many ? s.row : s.name, pill ? pill.cloneNode(true) : null), h("span", { class: "cap" }, summary), s.why ? h("span", { class: "warn-text" }, s.why) : pill && pill === s.engine?.pill && s.engine.why ? h("span", { class: "warn-text" }, s.engine.why) : null)),
       many && isPicked ? h("div", { class: "seg variant", role: "group", "aria-label": "Variant" },
         row.map((x, i) => h("button", { type: "button", id: `variant-${kind}-${i}`, "aria-pressed": String(x === s), disabled: x.off, title: x.off ? x.pill?.textContent : undefined, onclick: () => { UI.pick[kind] = x.id; render(); } }, x.variant ?? x.name))) : null);
   };
@@ -1368,12 +1380,12 @@ function usageSection() {
 // ---- Lyrica servers and the password ----
 
 function serversSection() {
-  const code = S.code && Date.parse(S.code.expiresAt) > Date.now() ? S.code : null;
+  const { code } = S;
   return [
     h("div", { class: "section-head" }, h("h2", {}, "Lyrica servers"),
-      h("button", { type: "button", class: "primary", onclick: () => post("/dashboard/pairing").then((made) => { S.code = made; render(); }, show) }, code ? "New code" : "Pair with Lyrica")),
+      h("button", { type: "button", class: "primary", onclick: () => post("/dashboard/pairing").then((made) => { S.code = { ...made, until: Date.now() + made.secondsLeft * 1000 }; render(); }, show) }, code ? "New code" : "Pair with Lyrica")),
     code ? h("section", { class: "card" }, h("div", { class: "code", title: "In Lyrica: Models, Hosts and endpoints, Add model host." }, code.code),
-      facts(h("span", {}, "enter it on Lyrica's Add model host"), h("span", {}, "works once, until ", h("span", { class: "num" }, new Date(code.expiresAt).toLocaleTimeString(undefined, { timeStyle: "short" }))))) : null,
+      facts(h("span", {}, "enter it on Lyrica's Add model host"), h("span", {}, "works once, until ", h("span", { class: "num" }, new Date(code.until).toLocaleTimeString(undefined, { timeStyle: "short" }))))) : null,
     h("ul", { class: "list" }, S.clients.length ? S.clients.map((c) => h("li", {},
       h("div", { class: "main" }, h("div", { class: "name" }, c.name),
         facts(h("code", { title: c.fingerprint }, `${c.fingerprint.slice(0, 16)}…`), h("span", {}, c.lastSeen ? "seen " : "paired ", h("span", { class: "num" }, when(c.lastSeen ?? c.pairedAt))))),
@@ -1457,6 +1469,7 @@ function apiSection() {
       a.addresses.lan ? h("div", { class: "block" }, h("span", { class: "lbl" }, "Certificate"), h("p", { class: "cap" }, "Only the LAN address needs it."),
         h("div", { class: "keyline" }, h("code", { class: "fp", title: fp }, `${fp.slice(0, 4)} ${fp.slice(4, 8)} ${fp.slice(8, 12)} … ${fp.slice(-4)}`),
           h("a", { class: "button sm", href: "/dashboard/api-access/certificate", download: "", onclick: () => a.certificate.changedAt && save({ seenCertificate: true }) }, "Download"))) : null,
+      a.needsShare ? h("p", { class: "warn-text" }, "Requests are refused: this model needs Share prompt cache.") : null,
       shareBox(a.shareCache, (v) => save({ shareCache: v })),
       h("p", { class: "cap" }, "To use another model, turn it off first; that makes a new key."),
       h("div", { class: "end" },
@@ -1477,7 +1490,7 @@ function passwordSection() {
   const current = h("input", { type: "password", autocomplete: "current-password", required: true });
   const next = h("input", { type: "password", autocomplete: "new-password", minlength: "10", required: true });
   const save = h("button", { type: "submit", class: "primary" }, "Save");
-  const form = h("form", { class: "card", onsubmit: (e) => {
+  const form = h("form", { class: "card", id: "password-form", onsubmit: (e) => {
     e.preventDefault();
     post("/dashboard/password", { password: next.value, ...(me.access === "password" ? { current: current.value } : {}) }).then(() => {
       current.value = next.value = "";

@@ -251,6 +251,8 @@ export interface ApiAccessOptions {
 export interface ApiAccessView {
   model: string;
   shareCache: boolean;
+  /** The model's server can't keep its cache apart (another engine took the model over), so requests are refused until Share prompt cache is on. */
+  needsShare: boolean;
   since: string;
   requests: number;
   tokens: number;
@@ -428,9 +430,11 @@ export class ApiAccess {
     const a = this.current;
     if (!a) return null;
     const lan = certNames(this.o.names).ips[0] ?? null;
+    const model = this.o.runtime()?.models.find((m) => m.id === a.model);
     return {
       model: a.model,
       shareCache: a.shareCache,
+      needsShare: !a.shareCache && !!model && !keepsApart(model),
       since: a.since,
       requests: a.requests + this.counted.requests,
       tokens: a.tokens + this.counted.tokens,

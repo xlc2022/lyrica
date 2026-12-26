@@ -235,6 +235,7 @@ export function loadStarters(dir: string, templates?: Map<string, Template>): St
         // Empty where a gated repository hides it from anonymous callers; the host checks the hub's at download.
         sha256: [true, (v) => v === "" || sha256(v), "the file's SHA-256, 64 lower-case hex digits, or empty for a gated repository"],
         size: [false, bytes, "the file's size in bytes"],
+        token: [false, (v) => v === true, "true, or left out"],
       });
       if ((part.source === "civitai") !== civitaiModel(part.repo)) throw new StarterFileError(`${file}, parts[${i}]: "repo" must be a Civitai model number for civitai, owner/name for huggingface.`);
     });

@@ -167,6 +167,17 @@ describe("after pairing", () => {
     expect(after.body.error.code).toBe("unpaired");
   });
 
+  it("says which code still pairs, and none once it is used", async () => {
+    const { tls, local: lp } = await host();
+    expect((await local(lp, "/dashboard/clients")).body.pairing).toBeNull();
+    const made = (await local(lp, "/dashboard/pairing", { method: "POST" })).body;
+    const { pairing } = (await local(lp, "/dashboard/clients")).body;
+    expect(pairing.expiresAt).toBe(made.expiresAt);
+    expect(pairing.secondsLeft).toBeGreaterThan(590);
+    await pair(tls, lyrica(), made.code);
+    expect((await local(lp, "/dashboard/clients")).body.pairing).toBeNull();
+  });
+
   it("lets a paired client unpair itself, and only itself", async () => {
     const { tls, local: lp } = await host();
     const me = lyrica();

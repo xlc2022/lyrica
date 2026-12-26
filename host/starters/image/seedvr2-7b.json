@@ -11,14 +11,16 @@
       "source": "huggingface",
       "repo": "numz/SeedVR2_comfyUI",
       "path": "seedvr2_ema_7b_fp16.safetensors",
-      "sha256": "7b8241aa957606ab6cfb66edabc96d43234f9819c5392b44d2492d9f0b0bbe4a"
+      "sha256": "7b8241aa957606ab6cfb66edabc96d43234f9819c5392b44d2492d9f0b0bbe4a",
+      "size": 16479334424
     },
     {
       "role": "vae",
       "source": "huggingface",
       "repo": "numz/SeedVR2_comfyUI",
       "path": "ema_vae_fp16.safetensors",
-      "sha256": "20678548f420d98d26f11442d3528f8b8c94e57ee046ef93dbb7633da8612ca1"
+      "sha256": "20678548f420d98d26f11442d3528f8b8c94e57ee046ef93dbb7633da8612ca1",
+      "size": 501324814
     }
   ],
   "loras": [],

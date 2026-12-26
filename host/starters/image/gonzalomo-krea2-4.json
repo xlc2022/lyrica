@@ -14,7 +14,8 @@
       "repo": "2761943",
       "path": "3245099/gonzaLomoKrea2_v40_fp8.safetensors",
       "sha256": "e4385e1f347e78027dcb7f655dc4966a953bfe814a0257f81f5106fdf5e8680b",
-      "size": 12820129124
+      "size": 12820129124,
+      "token": true
     },
     {
       "role": "text_encoder",

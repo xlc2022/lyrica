@@ -1141,11 +1141,11 @@ async function fakeImages(page: Page) {
     return route.fulfill(json(body.do === "copy" ? { ...recipes[0], id: "00000000-0000-4000-8000-000000000003", name: body.name } : body.do === "delete" ? { deleted: [], kept: [] } : { models: 0, parts: 6, proposals: 1 }));
   });
   await page.route(/\/api\/u\/[^/]+\/offerings\/off-z\/delete-copy$/, (route) => route.fulfill(json({ usedIn: [] })));
-  // Starter recipes: Z-Image Turbo's parts are all here; FLUX.1 schnell's model isn't.
+  // Starter recipes: Z-Image Turbo's parts are all here; FLUX.1 schnell's model isn't, and its hub wants a token.
   const sp = (path: string, size: number, present: boolean) => ({ role: "diffusion", source: "huggingface", repo: "Comfy-Org/x", path, sha256: "00", size: size * GB, present });
   const starters = [
     { id: "z-image-turbo", name: "Z-Image Turbo", family: "Z-Image", does: ["create"], template: "z-image", parts: [sp("split_files/z_image_turbo_bf16.safetensors", 12.3, true)], loras: [], defaults: {} },
-    { id: "flux-schnell", name: "FLUX.1 schnell", family: "FLUX", does: ["create"], template: "flux", parts: [sp("flux1-schnell.safetensors", 11.9, false), { ...sp("ae.safetensors", 0.3, true), role: "vae" }], loras: [], defaults: {} },
+    { id: "flux-schnell", name: "FLUX.1 schnell", family: "FLUX", does: ["create"], template: "flux", parts: [{ ...sp("flux1-schnell.safetensors", 11.9, false), token: true }, { ...sp("ae.safetensors", 0.3, true), role: "vae" }], loras: [], defaults: {} },
     // Two variants of one model fold into one row; one is too big for the host's free space.
     { id: "wan-t2v", name: "Wan 2.2 T2V 14B", family: "Wan 2.2", variantOf: "Wan 2.2 T2V 14B", variant: "Full size", does: ["video"], template: "wan22-t2v-14b", parts: [sp("wan_t2v_14b.safetensors", 120, false)], loras: [], defaults: {} },
     { id: "wan-t2v-q5", name: "Wan 2.2 T2V 14B Q5", family: "Wan 2.2", variantOf: "Wan 2.2 T2V 14B", variant: "Q5", does: ["video"], template: "wan22-t2v-14b", parts: [sp("wan_t2v_14b_q5.gguf", 9.8, false)], loras: [], defaults: {} },
@@ -2243,7 +2243,8 @@ test("Image models: groups by architecture with Role and Where; a recipe opens t
   await page.getByRole("group", { name: "Does" }).getByRole("button", { name: "All" }).click();
   await page.getByRole("searchbox", { name: "Search starters" }).fill("flux");
   await expect(startersList.locator("summary")).toHaveText([/^FLUX/]);
-  await expect(startersList.getByRole("radio", { name: /FLUX\.1 schnell/ })).toHaveAccessibleName(/generate · 2 parts · 11\.9 GB to download/);
+  await expect(startersList.getByRole("radio", { name: /FLUX\.1 schnell/ })).toHaveAccessibleName(/generate · 2 parts · 11\.9 GB to download.*Needs a Hugging Face token\. Save one in Downloads → Accounts\./);
+  if (process.env.SCREENSHOTS) await page.screenshot({ path: `${process.env.SCREENSHOTS}/starter-token-${page.viewportSize()!.width}.png`, fullPage: true });
   await page.getByRole("searchbox", { name: "Search starters" }).fill("nothing like this");
   await expect(page.getByText("No starters match.")).toBeVisible();
   await page.getByRole("button", { name: "Clear" }).click();

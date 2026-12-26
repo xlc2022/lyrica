@@ -1071,7 +1071,8 @@ is the starter's id.
    For a text starter, add its id to `text-order.json` where lists
    should show it.
 3. Run `node host/starters/check.ts --write`. It fills in each file's
-   SHA-256 and size from the hub and reports a missing file.
+   SHA-256 and size from the hub and reports a missing file. For an image
+   part that the hub gives only to an account, it sets `token`.
 4. Run `npx vitest run host/test/starters.test.ts`, then open a pull
    request.
 

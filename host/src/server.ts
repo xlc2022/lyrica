@@ -448,6 +448,7 @@ export class Host {
     if (pathname === "/dashboard/clients" && method === "GET") {
       return sendJson(res, 200, {
         clients: this.state.get().clients.map(({ fingerprint, name, pairedAt, lastSeen }) => ({ fingerprint, name, pairedAt, lastSeen })),
+        pairing: this.codes.active(),
       });
     }
     const revoke = pathname.match(/^\/dashboard\/clients\/([0-9a-f]{64})$/);
