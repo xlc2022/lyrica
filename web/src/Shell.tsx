@@ -3,6 +3,7 @@ import { createContext, useCallback, useContext, useEffect, useLayoutEffect, use
 import { createPortal } from "react-dom";
 import { get, patch, post, upload, threadPath, u, type Display, type DisplayChange, type LogoutResponse, type Me, type Pool, type SearchHit, type State, type ThreadGroup, type ThreadSort, type ThreadSummary, type ThreadSettings, type ThreadSettingsChange, type UserCard } from "./api.ts";
 import { asPanel, href, go, panelRoute, parse, type Panel, type Route } from "./route.ts";
+import { startThread, useHandover } from "./new-thread.ts";
 import { Icon } from "./icons.tsx";
 import { ComposerRow } from "./Composer.tsx";
 import { useDictation, stopReading } from "./Voice.tsx";
@@ -634,17 +635,9 @@ function Sidebar({ ctx, users, route, trail, threads, error, checkedAt, onAuthCh
     ctx.setMe(await patch<Me>(u(user.id, "me", "display"), change));
     ctx.refreshThreads();
   });
-  const create = (pool: Pool) => run(async () => {
-    const t = await post<ThreadSummary>(u(user.id, "threads"), { pool });
-    ctx.refreshThreads();
-    go({ page: "thread", userId: user.id, pool, threadId: t.id });
-  });
+  const create = (pool: Pool) => run(() => startThread(user.id, pool, { created: ctx.refreshThreads }));
   // A new project is an empty project chat, pinned, opened at once — what the list menu's item does.
-  const createProject = (pool: Pool) => run(async () => {
-    const t = await post<ThreadSummary>(u(user.id, "threads"), { pool, project: true });
-    ctx.refreshThreads();
-    go({ page: "thread", userId: user.id, pool, threadId: t.id });
-  });
+  const createProject = (pool: Pool) => run(() => startThread(user.id, pool, { project: true, created: ctx.refreshThreads }));
   const current = route.page === "thread" ? `${route.pool}/${route.threadId}` : "";
   // The thread shown in the panel beside it, outlined so it's clear which one that is (docs/ux.md §6).
   const beside = route.page === "thread" && route.panel?.page === "thread" ? `${route.panel.pool}/${route.panel.threadId}` : "";
@@ -928,12 +921,7 @@ function ListMenu({ at, ctx, onImport, onClose }: { at: { x: number; y: number }
   }, [sub, onClose]);
   const addGroup = () => run(async () => { await post(u(userId, "thread-groups"), { name: name.trim() }); ctx.refreshGroups(); onClose(); });
   // A new project is an empty project chat, pinned, opened at once.
-  const create = (pool: Pool) => run(async () => {
-    const t = await post<ThreadSummary>(u(userId, "threads"), { pool, project: true });
-    ctx.refreshThreads();
-    onClose();
-    go({ page: "thread", userId, pool, threadId: t.id });
-  });
+  const create = (pool: Pool) => run(() => startThread(userId, pool, { project: true, created: () => { ctx.refreshThreads(); onClose(); } }));
   // The submenu contents, shared by the in-place replacement and the flyout.
   const projectItems = (
     <>
@@ -1246,9 +1234,10 @@ function HomeBox({ ctx }: { ctx: ShellContext }) {
     texts.current[pool] = value;
     setDraft(value);
   }, onError: setProblem });
+  const moving = useHandover({ pool, area, empty: () => !texts.current[pool] });
   const start = () => run(async () => {
     const text = draft.trim();
-    if (!text || mic.state !== "idle") return;
+    if (!text || mic.state !== "idle" || moving()) return;
     stopReading();
     const t = await ensure(pool);
     const base = threadPath(userId, pool, t.id);

@@ -11,6 +11,7 @@ import { type Live, tailKey } from "./live.ts";
 import { Conversation, delegateTasks, MessageBox } from "./Messages.tsx";
 import { SubagentsDrawer } from "./Subagents.tsx";
 import { Composer } from "./Composer.tsx";
+import { startThread } from "./new-thread.ts";
 import type { CommandEnv } from "./Commands.tsx";
 import { ContextFact, newerContext } from "./ContextMeter.tsx";
 import { TokensFact } from "./Usage.tsx";
@@ -344,7 +345,7 @@ export function Thread({ ctx, pool, threadId, threads, drawerAtStart, dropDrawer
     rename: (title) => patch<ThreadSummary>(base, { title }).then((x) => { summary.set(x); refreshThreads(); }),
     compact: (notes) => post(`${base}/compact`, { notes }),
     // In a project, the agent starts the threads.
-    ...(!s.project && !inProject?.project ? { newThread: () => void post<ThreadSummary>(u(userId, "threads"), { pool }).then((x) => { refreshThreads(); go({ page: "thread", userId, pool, threadId: x.id }); }, (e: Error) => setSendError(e.message)) } : {}),
+    ...(!s.project && !inProject?.project ? { newThread: () => void startThread(userId, pool, { created: refreshThreads }).catch((e: Error) => setSendError(e.message)) } : {}),
   } : undefined, [settings.data, settings.set, s, changeSettings, base, context, summary.set, refreshThreads, inProject, userId, pool]);
   if (!s && summary.error && gone.data) return <Tombstone userId={userId} pool={pool} data={gone.data} />;
 
@@ -458,7 +459,7 @@ export function Thread({ ctx, pool, threadId, threads, drawerAtStart, dropDrawer
         ? <div className="composer sub-composer"><MessageBox thread={{ pool, id: threadId }} env={{ userId }} onSent={() => t.dispatch({ type: "refresh" })} /></div>
         : resolved
         ? <div className="composer resolved-box"><p className="muted">Resolved. <button type="button" className="link" onClick={() => void reopen()}>Reopen</button></p></div>
-        : <Composer base={base} busy={t.live.busy} onSend={send} onStop={stop} settings={settings.data} machines={granted} onSettings={changeSettings} onError={setSendError} commands={commands} />}
+        : <Composer pool={pool} base={base} busy={t.live.busy} onSend={send} onStop={stop} settings={settings.data} machines={granted} onSettings={changeSettings} onError={setSendError} commands={commands} />}
       {drawer && settings.data && s && !s.subagent && (
         <SettingsDrawer
           ctx={ctx} base={base} summary={s} settings={settings.data} machines={machines.data ?? []}

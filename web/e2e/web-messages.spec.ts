@@ -478,6 +478,57 @@ test("a pin in the panel's thread goes to its own message, not to the conversati
   await expect(page.locator("main .flash")).toHaveCount(0);
 });
 
+test("text typed while a new thread opens goes into the new thread's box", async ({ page, baseURL }) => {
+  await enter(page, baseURL!);
+  await newThread(page, "General");
+  await send(page, "alpha one");
+  await expect(page.getByText("You said: alpha one")).toBeVisible();
+  const first = page.url();
+  // A slow connection: the page being left stays up, and its box takes keys, until the server answers.
+  await page.route("**/threads", async (route) => { if (route.request().method() === "POST") await new Promise((r) => setTimeout(r, 600)); await route.continue(); });
+  const box = page.getByLabel("Message", { exact: true });
+
+  // /new, and typing on without a pause. Enter (a new line on a phone) sends nothing to the old thread before it opens.
+  await box.fill("/new");
+  await box.press("Enter");
+  await page.keyboard.type("hello");
+  if (!phone(page)) await page.keyboard.press("Enter");
+  await page.keyboard.type(" from the keyboard", { delay: 60 });
+  await expect(page).not.toHaveURL(first);
+  await expect(box).toHaveValue("hello from the keyboard");
+  await expect(box).toBeFocused();
+  const second = page.url();
+  await page.goto(first);
+  await expect(page.locator(".msg.user")).toHaveCount(1);
+  await page.reload();
+  await expect(page.getByText("You said: alpha one")).toBeVisible();
+  await expect(box).toHaveValue("");
+
+  // From the home box, whose own text is dropped on leaving.
+  await page.goto(first.replace(/\/t\/.*/, ""));
+  await page.getByPlaceholder("Start a new thread…").waitFor();
+  if (phone(page)) await page.getByRole("button", { name: "Show threads" }).click();
+  await page.getByRole("button", { name: "New thread" }).click();
+  await page.getByRole("group", { name: "New thread in" }).getByRole("button", { name: "General" }).click();
+  await box.focus();
+  await page.keyboard.type("water the basil", { delay: 60 });
+  await expect(page).toHaveURL(/\/t\//);
+  await expect(box).toHaveValue("water the basil");
+  expect(page.url()).not.toBe(second);
+
+  // An unsent draft in the thread being left stays there.
+  await page.goto(first);
+  await expect(page.getByText("You said: alpha one")).toBeVisible();
+  await box.fill("still thinking");
+  if (phone(page)) await page.getByRole("button", { name: "Show threads" }).click();
+  await page.getByRole("button", { name: "New thread" }).click();
+  await page.getByRole("group", { name: "New thread in" }).getByRole("button", { name: "General" }).click();
+  await expect(page).not.toHaveURL(first);
+  await expect(box).toHaveValue("");
+  await page.goto(first);
+  await expect(box).toHaveValue("still thinking");
+});
+
 test("a reaction from the quick row shows as a chip, the full picker opens, and pressing the chip takes it off", async ({ page, baseURL }) => {
   await enter(page, baseURL!);
   await newThread(page, "General");

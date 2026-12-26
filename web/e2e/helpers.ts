@@ -85,7 +85,12 @@ export async function enter(page: Page, baseURL: string): Promise<string> {
 export async function newThread(page: Page, pool: "General" | "Private") {
   if (phone(page)) await page.getByRole("button", { name: "Show threads" }).click();
   await page.getByRole("button", { name: "New thread" }).click();
+  const before = page.url();
   await page.getByRole("group", { name: "New thread in" }).getByRole("button", { name: pool }).click();
+  // The new thread's own header, not only its address or title: the address changes before the page does, and the
+  // thread being left may still be called New thread.
+  await page.waitForFunction((from) => location.href !== from
+    && document.querySelector("main .head-actions a[aria-label='Files and images']")?.getAttribute("href") === `${location.hash}/files`, before);
   await expect(page.getByRole("heading", { level: 1, name: "New thread" })).toBeVisible();
 }
 
