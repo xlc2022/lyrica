@@ -40,6 +40,19 @@ else
   echo "FAIL: couldn't start a listener on $gateway"; failed=1
 fi
 kill $listener
+# The machine answers on the internal networks' bridges too: a listener on every address, as many services have.
+python3 -m http.server --bind 0.0.0.0 18766 >/dev/null 2>&1 &
+listener=$!
+sleep 1
+for network in models fetch-api tailscale-api; do
+  id=$(docker network inspect "lyrica-host_$network" --format '{{.Id}}' 2>/dev/null) || continue
+  address=$(ip -4 -o addr show "br-${id:0:12}" | awk '{print $4}' | cut -d/ -f1)
+  if ! curl -fsS -o /dev/null "http://$address:18766/"; then echo "FAIL: couldn't start a listener on $address"; failed=1; fi
+  expect no "host-api can't reach this machine on $network" host-api node -e "$(tcp "$address" 18766)"
+  [[ $network == models ]] && expect no "the models network can't reach this machine" probe-models nc -z -w 5 "$address" 18766
+  [[ $network == fetch-api ]] && expect no "fetch can't reach this machine on $network" fetch node -e "$(tcp "$address" 18766)"
+done
+kill $listener
 if compose ps --services | grep -qx tailscale; then
   expect yes "tailscale reaches host-api" tailscale nc -z -w 5 host-api 7443
   expect no  "tailscale doesn't get the local dashboard" tailscale wget -q -T 5 -O /dev/null http://host-api:7080/dashboard/me

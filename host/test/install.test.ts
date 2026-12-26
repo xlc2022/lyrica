@@ -247,6 +247,34 @@ it("takes Strata on a V100-class card only, from the published image for that ca
   expect(run.settings).not.toContain("compose.strata.build.yaml");
 });
 
+it("gives a CMP 100-210 with Strata the driver's own CUDA library up to driver 574, which other cards and engines need only below 570", () => {
+  const cdi = (driver: string, chosen: string, card = "") => {
+    const run = installWith({ env: `ENGINES=${chosen}\n`, driver, card }, "7.0", "--no-start");
+    expect(run.status, run.stdout + run.stderr).toBe(0);
+    return run.settings.includes(":compose.cdi.yaml");
+  };
+  expect(cdi("570.133", "strata")).toBe(true);
+  expect(cdi("575.57", "strata")).toBe(false);
+  expect(cdi("570.133", "kokoro")).toBe(false);
+  expect(cdi("570.133", "strata", "Tesla V100-SXM2-16GB")).toBe(false);
+});
+
+it("updates a host installed with no GPU as it is", () => {
+  const run = installWith("GPU_VENDOR=none\n", "8.9", "--no-start");
+  expect(run.status, run.stdout + run.stderr).toBe(0);
+  expect(run.settings).toContain("GPU_VENDOR=none\n");
+  expect(run.settings).toContain("COMPOSE_FILE=compose.yaml");
+});
+
+it("reads the free space where Docker keeps its images: its own folder, or the machine's containerd's", () => {
+  const measured = (status: string, socket: string) => spawnSync("bash", ["-c", `. ./engines.sh; df() { echo; case $2 in /docker) echo "- - - 1048576" ;; /var/lib/containerd) echo "- - - 2097152" ;; esac; }
+    docker() { case "$*" in *DockerRootDir*) echo /docker ;; *DriverStatus*) echo '${status}' ;; *Containerd*) echo ${socket} ;; esac; }; docker_free`], { cwd: host, encoding: "utf8" }).stdout.trim();
+  const store = '[["driver-type","io.containerd.snapshotter.v1"]]';
+  expect(measured('[["Backing Filesystem","extfs"]]', "/run/containerd/containerd.sock")).toBe("1");
+  expect(measured(store, "/run/containerd/containerd.sock")).toBe("2");
+  expect(measured(store, "/var/run/docker/containerd/containerd.sock")).toBe("1");
+});
+
 it("--prepare builds images without touching the machine, and ends with 3 when the new engines don't fit", () => {
   const df = (free: number) => `echo "Filesystem 1024-blocks Used Available Capacity Mounted"; echo "/dev/x 1 1 ${free * 1048576} 1% /"`;
   const env = "ENGINES=comfyui\nCOMPOSE_PROFILES=comfyui\n";

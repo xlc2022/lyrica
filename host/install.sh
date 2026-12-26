@@ -66,6 +66,7 @@ NAME=$(env_value HOST_NAME)
 LAN=$(env_value LAN_ADDRESS)
 EDGE_SUBNET=$(env_value EDGE_SUBNET)
 HOST_API_IP=$(env_value HOST_API_IP)
+INTERNAL_BRIDGES=$(env_value INTERNAL_BRIDGES)
 LAN_GIVEN=0
 MODELS=$(env_value MODELS_DIR)
 EXTRA=$(env_value MODELS_EXTRA) EXTRA_GIVEN=0
@@ -269,6 +270,23 @@ choose_amd_backend() {
   say "AMD backend: $AMD_BACKEND${HSA_OVERRIDE:+ (HSA_OVERRIDE_GFX_VERSION=$HSA_OVERRIDE)}"
 }
 
+# An update keeps a host with no GPU (--no-gpu) as it is.
+[[ -n ${LYRICA_HOST_UPDATING:-} && $VENDOR == none ]] && CHECK_GPU=0
+
+# On an older 12.x driver the container toolkit puts CUDA's forward-compat library ahead of the
+# driver's, and it runs only on datacenter cards: on a GeForce or a CMP 100-210 every CUDA call in
+# the containers fails while nvidia-smi works. CUDA 12 runs the images on the driver's own library,
+# so such a host gets the GPU through CDI, with the toolkit's enable-cuda-compat hook left out
+# (the spec is written as root, below).
+driver_cuda() { # the images' CUDA, and the driver branch that runs it natively
+  [[ ! -e /etc/NIXOS && $NO_CUDA_COMPAT == 0 && ${DRIVER%%.*} -ge 525 && ${DRIVER%%.*} -lt $2 ]] || return 0
+  command -v nvidia-ctk >/dev/null || fail "driver $DRIVER needs nvidia-container-toolkit's nvidia-ctk, to give the containers the driver's own CUDA library."
+  [[ $(docker info --format '{{json .CDISpecDirs}}' 2>/dev/null) == \[*\"* ]] ||
+    fail "driver $DRIVER needs Docker's CDI support, which this Docker lacks or has turned off. Docker 28 or later has it on."
+  NVIDIA_CDI=1 NO_CUDA_COMPAT=1
+  say "Driver $DRIVER is older than $1: the containers use its own CUDA library, through CDI."
+}
+
 # The GPU, its driver, and the container engine's GPU support.
 if [[ $CHECK_GPU == 1 ]]; then
   if [[ -z $VENDOR || $VENDOR == none ]]; then
@@ -286,19 +304,8 @@ if [[ $CHECK_GPU == 1 ]]; then
           fail "Docker has no NVIDIA support. Install nvidia-container-toolkit and run: sudo nvidia-ctk runtime configure --runtime=docker && sudo systemctl restart docker"
         NVIDIA_CDI=1
       fi
-      # On an older 12.x driver the container toolkit puts CUDA's forward-compat library ahead of the
-      # driver's, and it runs only on datacenter cards: on a GeForce or a CMP 100-210 every CUDA call in
-      # the containers fails while nvidia-smi works. CUDA 12 runs the images on the driver's own library,
-      # so such a host gets the GPU through CDI, with the toolkit's enable-cuda-compat hook left out
-      # (the spec is written as root, below).
       DRIVER=$(nvidia-smi --query-gpu=driver_version --format=csv,noheader | head -n 1)
-      if [[ ! -e /etc/NIXOS && ${DRIVER%%.*} -ge 525 && ${DRIVER%%.*} -lt $CUDA_DRIVER ]]; then
-        command -v nvidia-ctk >/dev/null || fail "driver $DRIVER needs nvidia-container-toolkit's nvidia-ctk, to give the containers the driver's own CUDA library."
-        [[ $(docker info --format '{{json .CDISpecDirs}}' 2>/dev/null) == \[*\"* ]] ||
-          fail "driver $DRIVER needs Docker's CDI support, which this Docker lacks or has turned off. Docker 28 or later has it on."
-        NVIDIA_CDI=1 NO_CUDA_COMPAT=1
-        say "Driver $DRIVER is older than the images' CUDA 12.8: the containers use its own CUDA library, through CDI."
-      fi
+      driver_cuda "the images' CUDA 12.8" $CUDA_DRIVER
       say "GPUs: $(nvidia-smi --query-gpu=name --format=csv,noheader | paste -sd, -)" ;;
     amd)
       compgen -G '/dev/dri/renderD*' >/dev/null || fail "no /dev/dri/renderD*: install the amdgpu driver."
@@ -427,6 +434,8 @@ choose_engines "$ENGINES_GIVEN" "$ENGINES" /etc/lyrica-host-engines "$HAD_ENV"
 [[ $YES == 1 || $ENGINES_GIVEN == 1 || -f /etc/lyrica-host-engines ]] || ask_engines
 [[ $ENGINES_GIVEN == 0 && ! -f /etc/lyrica-host-engines ]] || ENGINES_ASK=
 activate_engines
+# Strata's image is CUDA 12.9, which a driver runs natively from branch 575. A V100 may use the forward-compat library.
+if [[ $CMP == 1 ]] && engine_on strata; then driver_cuda "Strata's CUDA 12.9" 575; fi
 [[ $PREPARE == 0 ]] || engines_fit
 names=; [[ $VENDOR == none ]] || names=", llama.cpp"
 for id in "${ACTIVE[@]}"; do names+=", ${ENGINE_NAME[$id]}"; done
@@ -574,6 +583,7 @@ LAN_BIND=$LAN_BIND
 LAN_INTERFACE=$LAN_INTERFACE
 EDGE_SUBNET=$EDGE_SUBNET
 HOST_API_IP=$HOST_API_IP
+INTERNAL_BRIDGES=$INTERNAL_BRIDGES
 MODELS_DIR=$MODELS
 MODELS_EXTRA=$EXTRA
 GPU_VENDOR=$VENDOR
@@ -822,6 +832,15 @@ for s in $(docker ps -a --filter label=com.docker.compose.project=lyrica-host --
 done
 "${COMPOSE[@]}" up -d --remove-orphans
 
+# The internal networks' bridges, for egress.sh: Docker names each by its network's ID, which stays until the network is removed.
+bridges=$(docker network ls -q --no-trunc --filter label=com.docker.compose.project=lyrica-host |
+  xargs -r docker network inspect -f '{{if .Internal}}{{.Id}}{{end}}' | sed -n 's/^\([0-9a-f]\{12\}\).*/br-\1/p' | sort | paste -sd' ' -)
+[[ -n $bridges ]] || fail "Docker doesn't list the stack's internal networks, so egress.sh can't guard them."
+if [[ $bridges != "$INTERNAL_BRIDGES" ]]; then
+  sed -i "s/^INTERNAL_BRIDGES=.*/INTERNAL_BRIDGES=$bridges/" .env
+  "${SUDO[@]}" ./egress.sh apply "$HOST_API_IP"
+fi
+
 # Once Tailscale has joined, the auth key isn't needed: drop it from .env.
 if [[ -n $TS_HOSTNAME && -n $TS_AUTHKEY ]]; then
   JOINED=0
@@ -845,6 +864,15 @@ for target in "host:'1.1.1.1',port:443" "host:'example.com',port:443"; do
   if "${COMPOSE[@]}" exec -T host-api node -e "require('net').connect({${target},timeout:5000}).on('connect',()=>process.exit(0)).on('error',()=>process.exit(1)).on('timeout',()=>process.exit(1))" 2>/dev/null; then
     "${COMPOSE[@]}" stop host-api >/dev/null
     fail "host-api could open a connection to the internet (${target}), so it was stopped. Check host/egress.sh's rules."
+  fi
+done
+# Nor this machine, by its address on an internal network: a refused connection got there too, a dropped one times out.
+for bridge in $bridges; do
+  address=$(ip -4 -o addr show dev "$bridge" 2>/dev/null | awk '{sub("/.*", "", $4); print $4; exit}')
+  [[ -n $address ]] || continue
+  if "${COMPOSE[@]}" exec -T host-api node -e "require('net').connect({host:'$address',port:7236,timeout:3000}).on('connect',()=>process.exit(0)).on('error',(e)=>process.exit(e.code==='ECONNREFUSED'?0:1)).on('timeout',()=>process.exit(1))" 2>/dev/null; then
+    "${COMPOSE[@]}" stop host-api >/dev/null
+    fail "host-api could reach this machine at $address, so it was stopped. Check host/egress.sh's rules."
   fi
 done
 

@@ -18,7 +18,8 @@ the driver, then repeat the rebuild.
   ComfyUI, vLLM, Headless Koharu and Project Maya need it. vLLM also runs
   on a data-center card from driver 570. On a driver from 525 to 579, chat
   in GGUF files, whisper.cpp and voices run, but Qwen3-TTS on a Blackwell
-  card does not. Below 570, `install.sh` gives the containers the CUDA
+  card does not. Below 570, and below 575 for Strata on a CMP 100-210,
+  `install.sh` gives the containers the CUDA
   library of the driver through CDI, which needs Docker 28 or later
   (host/README.md).
 
@@ -332,7 +333,7 @@ Use these options for a second run or a run without questions
 | `--engines LIST` | The engines besides llama.cpp, with commas between: `comfyui`, `vllm`, `whispercpp`, `kokoro`, `qwen-tts`, `koharu`, `maya`, `strata`. `--engines ''` is none. Refer to [Choose the engines](#choose-the-engines). |
 | `--no-gpu-p2p`, `--gpu-p2p` | Turns off direct copies between GPUs for a model that is split across them (vLLM). Use it on a board where the copies hang, such as a board whose IOMMU translates (`dmesg` shows "Default domain type: Translated"). It is slower. The kernel option `iommu=pt` frequently repairs P2P and is the better solution. Kept in `.env` (`NCCL_P2P_DISABLE=1`) until `--gpu-p2p`. Refer to host/README.md, GPU P2P. |
 | `--no-start` | Writes `.env` only. |
-| `--no-gpu` | `host-api` only, no model servers. CI uses this. |
+| `--no-gpu` | `host-api` only, no model servers. CI uses this. Updates keep it. |
 
 After the installer finishes, [open the dashboard and pair the host](model-hosts.md#the-dashboard).
 For GPU placement and memory allocation, see [Model serving settings](host-serving.md).
