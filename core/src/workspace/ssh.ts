@@ -324,7 +324,8 @@ const LEFT = "lyrica-left";
  * command as before, and `kill` does nothing.
  *
  * A kill can overtake the start, so it leaves a mark the start looks for after writing its file: whichever comes
- * second sees the other. A file from before a reboot names a group that isn't this command's any more, so it is left alone.
+ * second sees the other. A file from before a reboot, or whose number another process has now (it started at another
+ * time), names a group that isn't this command's any more, so it is left alone.
  * What runs as another user (sudo) can't be killed by the account: `kill` prints LEFT.
  *
  * With `ready` (a sudo password to come on the input, ops.ts handOff), the
@@ -336,9 +337,11 @@ export function groupRun(command: string, ready?: string): { run: string; kill: 
   const name = `\${TMPDIR:-/tmp}/lyrica-run-${randomBytes(8).toString("hex")}`;
   const file = `"${name}"`, stop = `"${name}.stop"`;
   const boot = "$(cat /proc/sys/kernel/random/boot_id 2>/dev/null)";
+  // When a process started, in ticks since the boot: field 22 of its stat, counted from after its name, which can hold spaces.
+  const started = (pid: string) => `$(sed "s/.*) //" /proc/${pid}/stat 2>/dev/null | cut -d " " -f 20)`;
   const say = ready ? `printf '%s\\n' ${quote(ready)}` : "";
   // The new session's first shell: setsid made it the group's leader, and it becomes the account's shell.
-  const start = quote(`echo "$$ ${boot}" > ${file}; [ ! -e ${stop} ] || exit 137; exec "$0" -c "$1"`);
+  const start = quote(`echo "$$ ${boot} ${started("$$")}" > ${file}; [ ! -e ${stop} ] || exit 137; exec "$0" -c "$1"`);
   // Its input goes through descriptor 3: dash gives a background command /dev/null before it reads `<&0`. dash's kill
   // takes a group after `--` only with `-s`.
   // The account's own shell, unless it is one that can't read the agent's commands.
@@ -350,7 +353,7 @@ fi`,
     // For up to 2 s, the file of a start still under way; then, for up to 1 s, the group gone.
     kill: `command -v setsid >/dev/null 2>&1 || exit 0; LC_ALL=C; export LC_ALL; f=${file}; : > "$f.stop"; `
       + `i=0; while [ ! -s "$f" ] && [ "$i" -lt 20 ]; do ${pause}; i=$((i+1)); done; `
-      + `if [ -s "$f" ]; then read -r g b < "$f"; i=0; while [ "$b" = "${boot}" ] && [ "$i" -lt 10 ]; do `
+      + `if [ -s "$f" ]; then read -r g b t < "$f"; n=${started("$g")}; [ -z "$n" ] || [ "$n" = "$t" ] || b=other; i=0; while [ "$b" = "${boot}" ] && [ "$i" -lt 10 ]; do `
       + `if e=$(kill -s KILL -- "-$g" 2>&1); then ${pause}; i=$((i+1)); else case "$e" in *"not permitted"*) echo ${LEFT};; esac; break; fi; done; fi; rm -f "$f" "$f.stop"`,
   };
 }

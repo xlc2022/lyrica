@@ -1732,7 +1732,7 @@ background, so it doesn't hold the turn (`core/src/workspace/jobs.ts`).
   On a machine a command runs in its own session (`groupRun` in
   `core/src/workspace/ssh.ts`: `setsid` in the account's shell, or `sh` where
   that is fish or csh, its process
-  group's id and the machine's boot id kept in a file under `$TMPDIR` or `/tmp` while it runs), so
+  group's id, its start time and the machine's boot id kept in a file under `$TMPDIR` or `/tmp` while it runs), so
   stopping one, or its time limit, sends SSH's KILL signal, closes the
   channel and then kills that whole process group: what it started goes
   too, unless it started a session of its own. A command stopped before it was
