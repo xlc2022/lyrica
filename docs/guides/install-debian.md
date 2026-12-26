@@ -58,6 +58,9 @@ EFI disk. A minimal installation with an SSH server is sufficient.
    Node.js 22. Use the latest security release on your chosen branch.
    To update the NodeSource package, run
    `apt-get update && apt-get install --only-upgrade nodejs`.
+   After a change to a different major version of Node.js, run
+   `daemon/deploy/install.sh` again. It builds the release for that
+   version. Until then, `lyricad` does not start.
 4. Check outbound access to the package and source repositories.
 
    - your Debian or Ubuntu mirror

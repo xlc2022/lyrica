@@ -12,7 +12,7 @@ import { LlamaCpp, Vllm } from "../src/backends.ts";
 import { ggufBytes } from "../src/gguf.ts";
 import { familyParsers, scanTextModels, templateCapabilities } from "../src/library.ts";
 import { stdoutLog, type Logger } from "../src/log.ts";
-import { readRaw, Runtime, withEffort, withoutResume } from "../src/runtime.ts";
+import { readRaw, Runtime, withEffort, withinImageLimit, withoutResume } from "../src/runtime.ts";
 import { HostError } from "../src/http.ts";
 import { Scheduler } from "../src/scheduler.ts";
 import { StateFile } from "../src/state.ts";
@@ -74,6 +74,10 @@ function modelsFolder(): string {
   writeFileSync(join(dir, "vllm/half/config.json"), JSON.stringify({ architectures: ["Qwen3ForCausalLM"] }));
   writeFileSync(join(dir, "vllm/half/model-00001-of-00002.safetensors"), Buffer.alloc(16));
   writeFileSync(join(dir, "vllm/half/model.safetensors.index.json"), JSON.stringify({ weight_map: { a: "model-00001-of-00002.safetensors", b: "model-00002-of-00002.safetensors" } }));
+  // Nor one whose shards arrive before the index that lists them.
+  mkdirSync(join(dir, "vllm/early"), { recursive: true });
+  writeFileSync(join(dir, "vllm/early/config.json"), JSON.stringify({ architectures: ["Qwen3ForCausalLM"] }));
+  writeFileSync(join(dir, "vllm/early/model-00001-of-00088.safetensors"), Buffer.alloc(16));
   // GLM-5.3's template: no thinking switch, an effort of low or high, max otherwise, and <think> opened every reply.
   writeFileSync(join(dir, "shared/glm-Q3_K_XL.gguf"), ggufBytes({ "general.architecture": "glm4moe", "glm4moe.context_length": 32768, "tokenizer.ggml.model": "gpt2", "tokenizer.chat_template": GLM_TEMPLATE }));
   writeFileSync(join(dir, "z/qwen4-Q3_K_XL.gguf"), ggufBytes({ "general.architecture": "qwen4exp", "qwen4exp.context_length": 32768, "tokenizer.ggml.model": "gpt2", "tokenizer.chat_template": QWEN4_TEMPLATE }));
@@ -135,6 +139,26 @@ it("gives a DeepSeek V4.1 or GLM-5.3 GGUF to Maya where install.sh added it, and
   expect(withoutResume({ model: ds!.id, strata_resume: true, stream: true }, ds!)).toEqual({ model: ds!.id, stream: true });
   expect(withoutResume({ model: "m", strata_resume: true, stream: true }, { ...qwen!, engine: "strata" })).toEqual({ model: "m", stream: true });
   expect(withoutResume({ model: "q", strata_resume: true }, qwen!)).toEqual({ model: "q", strata_resume: true });
+});
+
+it("sends Strata the four newest images of a conversation, and says so in place of the older ones", () => {
+  const image = (n: number) => ({ type: "image_url", image_url: { url: `data:image/png;base64,${n}` } });
+  const body = { model: "m", messages: [
+    { role: "system", content: "Be brief." },
+    { role: "user", content: [{ type: "text", text: "Two" }, image(1), image(2)] },
+    { role: "assistant", content: "Seen." },
+    { role: "user", content: [image(3), image(4), image(5), image(6)] },
+  ] };
+  const strata = { engine: "strata" } as Parameters<typeof withinImageLimit>[1];
+  const left = { type: "text", text: expect.stringContaining("this model takes up to four") };
+  const sent = withinImageLimit(body, strata);
+  expect(sent.messages).toEqual([body.messages[0], { role: "user", content: [{ type: "text", text: "Two" }, left, left] }, body.messages[2], body.messages[3]]);
+  // At the limit, and for any other model, as it came.
+  expect(withinImageLimit(sent, strata)).toBe(sent);
+  expect(withinImageLimit(body, {} as Parameters<typeof withinImageLimit>[1])).toBe(body);
+  // More than four new ones in one message.
+  const five = withinImageLimit({ messages: [{ role: "user", content: [1, 2, 3, 4, 5].map(image) }] }, strata);
+  expect(five.messages[0]!.content).toEqual([left, image(2), image(3), image(4), image(5)]);
 });
 
 it("gives Maya's own Mistral 5 Nano files to Maya with vision, MTP and the refusal direction, and others to llama.cpp", () => {
@@ -488,6 +512,29 @@ describe("routing /v1 to the model servers", () => {
     s.router.refuseErase(true);
     await forget();
     await expect.poll(() => s.lines.some((l) => l.includes('"event":"forgot"') && l.includes('"failed":1'))).toBe(true);
+  });
+
+  it("erases a chat whose model was still loading when the client's last forget came", async () => {
+    const s = await stack();
+    const pinned = await paired(s);
+    const id = "lyrica/huggingface/Qwen/Qwen3-8B-GGUF/Qwen3-8B-Q4_K_M.gguf";
+    const forget = () => call({ port: s.tls, path: "/host/v1/forget", method: "POST", identity: s.me, pinned, body: {} });
+    const load = LlamaCpp.prototype.load;
+    let go!: () => void, loading!: () => void;
+    const hold = new Promise<void>((r) => (go = r)), began = new Promise<void>((r) => (loading = r));
+    const spy = vi.spyOn(LlamaCpp.prototype, "load").mockImplementation(async function (this: LlamaCpp, ...a) { loading(); await hold; return load.apply(this, a); });
+    try {
+      const reply = call({ port: s.tls, path: "/v1/chat/completions", identity: s.me, pinned, body: { model: id, messages: [{ role: "user", content: MARKER }] } });
+      await began;
+      await forget();
+      await expect.poll(() => s.lines.filter((l) => l.includes('"event":"forgot"')).length).toBe(1);
+      go();
+      expect((await reply).status).toBe(200);
+      await forget();
+      await expect.poll(() => s.router.erased).toEqual([`${id} 0`]);
+    } finally {
+      spy.mockRestore();
+    }
   });
 
   it("loads the model, streams the answer and counts tokens, with no text in logs or on disk", async () => {

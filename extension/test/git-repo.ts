@@ -17,7 +17,7 @@ export function localTarget(cwd: string): ExecutionTarget {
     p.stderr.on("data", onData);
     p.on("close", (code) => resolve({ exitCode: code }));
   });
-  return { name: "sandbox", cwd: async () => cwd, ops: () => ({ bash: { exec } }) as unknown as ToolOps, folders: () => [] };
+  return { name: "sandbox", cwd: async () => cwd, home: async () => cwd, ops: () => ({ bash: { exec } }) as unknown as ToolOps, folders: () => [] };
 }
 
 export const git = (cwd: string, ...args: string[]) => execFileSync("git", args, { cwd, encoding: "utf8", env: { ...process.env, GIT_AUTHOR_NAME: "Ada", GIT_AUTHOR_EMAIL: "ada@example.com", GIT_COMMITTER_NAME: "Ada", GIT_COMMITTER_EMAIL: "ada@example.com" } }).trim();

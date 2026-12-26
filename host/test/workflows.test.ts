@@ -490,4 +490,28 @@ describe("the workflow API", () => {
     expect((await make([])).body.error.message).toBe("This recipe's workflow takes 1 reference image.");
     expect((await make([png])).status).toBe(200);
   });
+
+  it("makes one clip on an edited copy of a video workflow, and chains again once its nodes are the built-in's", async () => {
+    const h3 = TEMPLATES().get("minimax-h3")!;
+    const s = await stack({ extra: [...new Set([h3.workflow, h3.continuation!.workflow].flatMap((w) => Object.values(w).map((n) => n.class_type))), "UNETLoader", "CLIPLoader", "VAELoader"] });
+    const file = "shared/sdxl-base.safetensors";
+    const parts = [{ role: "diffusion" as const, slot: null }, { role: "text_encoder" as const, slot: "qwen3vl_32b" }, { role: "vae" as const, slot: null }, { role: "vae" as const, slot: "audio" }, { role: "lora" as const, slot: "speed" }].map((p) => ({ ...p, file, added: false }));
+    const { id } = s.book.add({ name: "H3", state: "confirmed", arch: "minimax-h3", template: "minimax-h3", does: ["video", "animate"], useFor: "both", parts, loras: [], defaults: STARTERS.find((x) => x.template === "minimax-h3")!.defaults, base: null, starter: null });
+    const video = async () => (await s.api(`/host/v1/recipes/${id}`)).body;
+    const make = (duration: number) => s.api("/host/v1/videos/create", { body: { recipe: id, prompt: "x", duration } });
+    const { workflow } = (await s.api(`/host/v1/recipes/${id}/workflow`)).body;
+    // Saved as it is, the copy chains clips as its built-in does, and the later clips pass the check before they run.
+    expect((await s.api(`/host/v1/recipes/${id}/workflow`, { method: "PUT", body: { workflow } })).status).toBe(200);
+    expect(await video()).toMatchObject({ custom: true, does: ["video", "animate", "extend"], video: { longestSeconds: 60 } });
+    expect((await make(16)).status).toBe(200);
+    // The later clips' workflow is the built-in's own, without the edit: an edited copy makes one clip.
+    const edited = structuredClone(workflow);
+    edited.cond.inputs.width = 640;
+    expect((await s.api(`/host/v1/recipes/${id}/workflow`, { method: "PUT", body: { workflow: edited } })).status).toBe(200);
+    expect(await video()).toMatchObject({ does: ["video", "animate"], video: { maxSeconds: 15, longestSeconds: 15 } });
+    expect((await make(16)).status).toBe(400);
+    expect((await make(15)).status).toBe(200);
+    expect((await s.api(`/host/v1/recipes/${id}/workflow`, { method: "PUT", body: { workflow } })).status).toBe(200);
+    expect(await video()).toMatchObject({ video: { longestSeconds: 60 } });
+  });
 });

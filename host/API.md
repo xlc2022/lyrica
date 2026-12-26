@@ -105,7 +105,8 @@ user's default for this copy (initially true). Other models receive no
   adapter it loaded with: one left out keeps the model's strength, and a file it
   doesn't load is dropped. Chats with different strengths on one model
   aren't batched together, and a slot whose strengths change reads its
-  prompt again.
+  prompt again. For a model on Strata, only the four newest images are sent, and
+  a line of text that says so takes the place of each older one.
 - `POST /v1/embeddings`
 - `POST /v1/completions`: a raw prompt, for a `rerank` model only (a chat
   model is refused with 400: it is only ever sent messages). Passed to
@@ -310,8 +311,9 @@ Used by Lyrica Local.
   ROCm an integrated GPU allows `llamacpp` only by default. Beside a
   discrete GPU it is left out (`settings.excluded`) until it's included.
 - `problems`: plain sentences about what the last pause or restart couldn't
-  do, such as "GPU 0: couldn't unload … it may still hold memory." Empty
-  when all went well.
+  do, such as "GPU 0: couldn't unload … it may still hold memory.", and about
+  a damaged state file that the host set aside at start. Empty when all went
+  well.
 - `settings`: what the GPU may run (`llamacpp`, `vllm`, `images`, `speech`), the
   bytes it always keeps free, and whether it is left out entirely (see
   GPUs below).
@@ -824,14 +826,15 @@ Only the repository's name and revision leave the host.
   out entirely (a GPU kept for the display, for example). Every field is
   optional; the defaults are all the servers this host runs, 512 MiB, and
   not left out (left out for an integrated GPU beside a discrete one). A
+  server installed later is allowed, unless it was turned off here before. A
   server the host doesn't run is `invalid`. A GPU never runs a server
   whose image has no kernels for its compute capability (nvidia-smi's
   `compute_cap`), whatever its settings say: llama.cpp needs 5.0, vLLM
   7.5, ComfyUI 7.5 (CUDA 13; stable-diffusion.cpp in its place on a CMP
-  is built for 7.0), speech 7.5 (cuDNN 9), or 7.0 on a host
-  with a CMP 100-210, whose speech image keeps Volta's cuDNN. So a CMP
-  100-210 (7.0) or a Pascal card runs llama.cpp only, and options and the
-  automatic context leave it out for the others.
+  is built for 7.0), speech 7.5 (cuDNN 9), or 7.0 on a host with a CMP
+  100-210 or no card of 7.5, whose speech image keeps Volta's cuDNN. So a CMP
+  100-210 (7.0) never runs vLLM or ComfyUI, and a Pascal card runs llama.cpp
+  only: options and the automatic context leave it out for the others.
   `keepFree` must be less than the GPU's memory.
   Models it may no longer hold are unloaded first (`in_use` while a request
   runs on one). Answers `{ "settings": { ... } }`.
@@ -1022,6 +1025,9 @@ client's requests left since its last forget:
 - the client's Headless Koharu scans are dropped (`POST /drop` on the
   Headless Koharu server).
 
+A request that was waiting or running during a forget counts for the next
+one too.
+
 Lyrica Local calls it when a chat is deleted, when it locks and when it
 quits. The log says how many models and scans, never which.
 
@@ -1072,7 +1078,11 @@ servers) has a route out.
   slow and visible, not impossible.
 - A file must be what its name says (a GGUF header, a readable safetensors
   header) before it appears.
-- A sharded model is offered once all its shards are here.
+- A sharded model is offered once all its shards are here, by its index or,
+  until that arrives, by the count in its shards' names.
+- A link to a file name that another link from the same site already
+  downloaded is `invalid`, unless its `sha256` is the recorded one: delete
+  the first file to download the other.
 
 ### `GET /host/v1/hub/files?source=huggingface&repo=Qwen/Qwen3-8B-GGUF&revision=main`
 
@@ -1096,10 +1106,13 @@ servers) has a route out.
 }
 ```
 
-`present` is true when that file is already in the download record (same
-destination and checksum). `fits` compares its size with free space.
+`present` is true when that file is in the download record (same
+destination and checksum) and in a models folder, or its folder's drive
+isn't mounted now. `fits` compares its size with free space; for a file
+that failed part way, only the bytes still missing. `sha256` is null when
+the hub hides it (a gated repository listed without a token).
 A gated repository without a valid token fails with `refused` and a message
-saying a token is needed.
+saying a token is needed, here or when the download is asked for.
 
 ### `POST /host/v1/downloads`
 
@@ -1110,7 +1123,9 @@ saying a token is needed.
 
 or `{ "source": "url", "url": "https://...", "sha256": "<hex, optional>" }`.
 
-Checks free space for the whole set first (`no_space`), then answers `202`
+Checks free space for the whole set first (`no_space`), less what a failed
+download of the same files left; without a `folder`, those carry on in the
+folder that holds it. Then answers `202`
 with `{ "downloads": [<download>] }`. A `refused` file refuses the whole
 request.
 
@@ -1412,7 +1427,8 @@ Used by Lyrica Local (`GET /host/v1/recipes?state=confirmed`).
   `motion` (an image's subject moved as a driving clip's person moves) and
   `edit_video` (a clip changed as the prompt says, keeping its motion).
   A video recipe whose template has a continuation (MiniMax H3) also
-  lists `extend`: it adds to a clip, and chains clips past `maxSeconds`.
+  lists `extend`: it adds to a clip, and chains clips past `maxSeconds`
+  (a custom workflow with edits doesn't).
   An upscale recipe whose template has a clip workflow
   (`workflows/<template>-clip.json`, SeedVR2's) also lists `upscale_video`
   ("Making videos", `POST /host/v1/videos/upscale`).
@@ -1485,7 +1501,8 @@ Calls:
   The listing adds `does`, its template's actions.
 - `POST /host/v1/starters/<starter>/install`: downloads the missing parts
   (as `POST /host/v1/downloads`, with `X-Hub-Token` if needed) and creates
-  the recipe as `confirmed`; it becomes `ready` when they finish. Answers
+  the recipe as `confirmed`; it becomes `ready` when they finish. A refused
+  download (no token, no space) creates no recipe. Answers
   `{ "recipe": <recipe>, "downloads": [<download>] }`. Installing it again
   answers with the same recipe, downloading only the parts neither here
   nor already downloading. A recipe a scan already made from the starter's main
@@ -1638,7 +1655,10 @@ body may be up to 2 MB. Not on a host using stable-diffusion.cpp.
   layout? }` → as above: a copy of that recipe's template (create, edit,
   video or animate), with the edits given, and a copy of the recipe on it
   (the app's Save as new workflow). A copy may keep its built-in's own
-  blanks and nodes.
+  blanks and nodes. A copy of a template with a continuation (MiniMax H3)
+  chains and extends clips only while its nodes are the built-in's: the
+  continuation holds none of its edits, so an edited copy makes one clip of
+  at most `maxSeconds` and doesn't list `extend`.
 - A recipe's workflow, for the app's Edit workflow:
   - `GET /host/v1/recipes/<id>/workflow` → for a recipe on a custom
     workflow its `WorkflowInfo` in full (as `GET /host/v1/workflows/<name>`)
@@ -2049,10 +2069,13 @@ With the model's `styles` setting on (`PUT /host/v1/models/settings`
 off by default, as in Koharu's app, and Headless Koharu's only setting
 besides its placement), the read also has the font model read each
 line's lettering style, which the letter sets its translation in; off,
-every line is lettered in CCWildWords.
+every line is lettered in its script's dialogue face (CCWildWords for
+English).
 
-Lines are numbered from 1 in reading order; `box` is x, y, width and
-height in pixels; `kind` is `text` or `sfx`. The server keeps the scan
+A photo stored on its side, with an Exif tag that says how to turn it, is
+turned upright first: `width`, `height`, the boxes, the crops and the
+lettered picture are all of the upright one. Lines are numbered from 1 in
+reading order; `box` is x, y, width and height in pixels; `kind` is `text` or `sfx`. The server keeps the scan
 (the picture and what it found) in memory for 15 minutes, at most 8 at
 once, the oldest let go first.
 
@@ -2063,7 +2086,10 @@ Big-LaMa for a picture) and lettered level, the others untouched, so
 lettering one line again changes nothing else. A scan keeps what each
 call lettered: a later call on it letters its own lines over the
 earlier ones, so one line is fixed without sending the rest again; read
-again to start from the bare picture. `size` (4 to 400 pixels)
+again to start from the bare picture. `language` is the BCP 47 tag of the
+translations (`en` when left out) and picks the typefaces: the font
+catalog has them for Latin, Cyrillic, Greek, Chinese (`zh`, `zh-Hant`)
+and Japanese, and none for Korean. `size` (4 to 400 pixels)
 and `fit` (`shrink` keeps the text inside its balloon or box, `none` lets
 it run past) set a line over Koharu's placement, which sets a text its
 room holds at under 90% of the page's size to `none`; a `size` given to a
@@ -2076,7 +2102,8 @@ side, stopping at a panel's edge, an icon or anything else not its
 ground, and still clear of other lines), wrapping there; then it shrinks to
 fit unless `fit` is `none` (past half its size too, down to 4 pixels,
 so it overflows only where even that won't fit), so no other line changes it, in Helvetica
-Neue (medium, bold where its source is heavy) in its source's ink with
+Neue (medium, bold where its source is heavy; Chinese and Japanese in the
+catalog's own gothic) in its source's ink with
 no outline. The
 `Koharu-Lettered` header says how each named line came out, in order,
 numbers and fixed words only:

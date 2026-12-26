@@ -3,7 +3,7 @@ import { Models, Users, type CallContext } from "../src/index.ts";
 import { freshKeyring, profile } from "./helpers.ts";
 /** An MP4's first box, enough for the router's check. */
 export const mp4 = Buffer.from("000000186674797069736f6d0000020069736f6d69736f32", "hex");
-export const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aS1sAAAAASUVORK5CYII=", "base64");
+export const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAAEElEQVR4AQEFAPr/AP////8J+wP9o9FJCgAAAABJRU5ErkJggg==", "base64");
 export async function fakeImages() {
   const keyring = await freshKeyring(), users = new Users(keyring);
   const ada = await users.createUser("ada", "pw", profile("Ada"), { admin: true });
@@ -26,7 +26,7 @@ export async function fakeImages() {
     const ep = models.addEndpoint(ada, { name, kind: "local", baseUrl: `https://${name}.example/v1` }, { shared: true });
     // A paired host's persisted endpoint shape; TLS itself is covered by host tests.
     keyring.self().prepare("UPDATE endpoints SET api = 'host', addresses = ?, pin = ? WHERE id = ?").run(JSON.stringify([`${name}.example`]), "fake-pin", ep.id);
-    const reads: string[] = [], readsAs: string[] = [], overflowing = new Set<number>(), shrunk = new Set<number>(), letters: { scan: string; lines: { line: number; to: string }[] }[] = [], scans = new Set<string>();
+    const reads: string[] = [], readsAs: string[] = [], overflowing = new Set<number>(), shrunk = new Set<number>(), letters: { scan: string; language: string; lines: { line: number; to: string }[] }[] = [], scans = new Set<string>();
     const server = { images, videos, upscaled, useFor, reads, readsAs, letters, overflow(line: number) { overflowing.add(line); }, shrink(line: number) { shrunk.add(line); }, forgetScans() { scans.clear(); }, imagesOff(code: string | false = "unavailable") { down = code; }, replyImage(bytes: Buffer) { output = bytes; }, recipeLoras(l: typeof own) { own = l; } };
     hostFetches.set(ep.id, (async (url: string, opts: RequestInit = {}) => {
       const path = new URL(url).pathname;
@@ -49,7 +49,7 @@ export async function fakeImages() {
         ] });
       }
       if (path === "/host/v1/koharu/letter") {
-        const body = JSON.parse(String(opts.body)) as { scan: string; lines: { line: number; to: string }[] };
+        const body = JSON.parse(String(opts.body)) as { scan: string; language: string; lines: { line: number; to: string }[] };
         if (!scans.has(body.scan)) return Response.json({ error: { code: "not_found", message: "that scan is gone; read the picture again" } }, { status: 404 });
         letters.push(body);
         // Each line's size and fit as the host lettered it: a line set at fit none runs past its room.

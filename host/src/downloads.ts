@@ -52,7 +52,7 @@ export class Downloads {
     if (this.inFlight.has(path)) return this.inFlight.get(path);
     const record = this.runtime.record.get(path);
     const folders = this.runtime.folders;
-    return record && folders.list.find((f) => f.hostPath === (record.root ?? folders.main.hostPath))?.name;
+    return record && folders.recorded(record) ? folders.list.find((f) => f.hostPath === (record.root ?? folders.main.hostPath))?.name : undefined;
   }
 
   constructor(o: { url: string; runtime: Runtime; log: Logger; updates?: Updates }) {

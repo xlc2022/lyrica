@@ -167,7 +167,7 @@ export function registerMemoryTools(pi: ExtensionAPI, view: PoolView, ctx: () =>
       if (opts.skill && params.id.startsWith("s:")) return text(opts.skill(params.id.slice(2)) ?? `No skill ${params.id.slice(2)}.`);
       const c = ctx(), read = readMemory(view, params.id, c, params.page);
       if (!params.page && read.id) countRecalls(view, [read.id], "opened", c);
-      if (read.id) c.reached?.([read.id]);
+      if (read.id) c.reached?.([read.id, ...(read.lines ?? [])]);
       return text(read.text);
     },
   });

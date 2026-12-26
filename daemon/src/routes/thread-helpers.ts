@@ -1,13 +1,13 @@
 // What several thread routes share: a thread's summary and settings as the list shows them, its context, pins, reactions and deleting it.
 
-import { type ThreadLoras, DEFAULT_THINKING } from "@lyrica/core";
+import { type ThreadLoras, DEFAULT_THINKING, NotRemoved } from "@lyrica/core";
 import {
   describe, isEmoji, CloudModelForbidden, NoModel, projectSlug, type ModelRef, type Pool, type PoolStore, type Thread,
   type ThreadPref, type User, searxngAddress, kiwixAddress, modelName,
 } from "@lyrica/core";
 import type * as Api from "../api.ts";
 import { THREAD_TASKS } from "../api.ts";
-import { HttpError, type Request } from "../http.ts";
+import { CommandsRunning, HttpError, type Request } from "../http.ts";
 import { threadPlanWait, type ThreadPlanWait } from "../plan-waits.ts";
 import { reserveFor } from "@lyrica/extension";
 import type { ChildThreads, ProjectThreadInfo } from "../children.ts";
@@ -314,7 +314,7 @@ export async function deleteThread(d: Lyricad, user: User, pool: Pool, threadId:
     for (const id of kept) { s().workspace.settings(user.id).separate(id, pool); s().host.reload(user.id, pool, id); }
     step("files");
     // The thread is gone by now: a folder that can't go yet (the home locked meanwhile) is the nightly sweep's.
-    try { await forgetThreadFiles(s(), user.id, pool, doomed); } catch (err) { d.log(`a forgotten thread's files are left to the sweep: ${(err as Error).name}`); }
+    try { await forgetThreadFiles(s(), user.id, pool, doomed); } catch (err) { d.log(`a forgotten thread's files are left to the sweep: ${err instanceof NotRemoved ? err.message : (err as Error).name}`); }
   } finally {
     for (const id of doomed) busy.delete(id);
     if (!busy.size) deleting.delete(progress);
@@ -336,4 +336,26 @@ export function routineList(d: Lyricad, user: User, pool: Pool, threadId?: strin
 /** A thread's wait for a plan's usage limit, while it has one. */
 function planWaitOf(w: ThreadPlanWait | undefined): { planWait?: ThreadPlanWait } {
   return w ? { planWait: w } : {};
+}
+
+/** Why a command was stopped, by what the change took from it: read by the agent, and by the user under the command. */
+const STOPPED_FOR: Record<Api.NetworkAccess, string> = {
+  internet: "Internet was turned off", uploads: "Uploads was turned off", mullvad: "Mullvad was turned on",
+  services: "Local services was turned off", hosts: "an allowed host was removed",
+};
+
+/**
+ * Makes a change to the user's network settings. Sandbox commands running now keep the network they started with, so
+ * while `change` takes something from any, it is made only with a word on what becomes of them (`Api.Running`).
+ */
+export function changeNetwork(d: Lyricad, user: User, pool: Pool, running: Api.Running["running"], change: () => void): void {
+  if (running !== undefined && running !== "stop" && running !== "keep") throw new Error("running is stop or keep");
+  if (running === "keep") return change();
+  const { workspace } = d.services!;
+  const { access, commands } = workspace.runningBeyond(user.id, pool, change);
+  if (commands.length && !running) {
+    throw new CommandsRunning({ access, commands: owner(d, user, (o) => commands.map((c) => ({ ...c, title: o[pool].getThread(c.threadId)?.title ?? "" }))) });
+  }
+  change();
+  workspace.stopRunning(user.id, pool, commands, access.map((a) => STOPPED_FOR[a]).join(", "));
 }

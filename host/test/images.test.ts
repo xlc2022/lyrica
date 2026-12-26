@@ -555,6 +555,11 @@ describe("long videos", () => {
   it("reads a clip's size, frame count and frame rate from its video track, and whether it has sound", () => {
     expect(mp4Video(clip(1344, 768, 192, 24))).toEqual({ width: 1344, height: 768, frames: 192, fps: 24 });
     expect(mp4Video(mp4(3))).toBeNull();
+    // A phone held upright stores its frames lying down and turns them with the track's matrix: [0, 1, -1, 0] is 90°.
+    const upright = clip(1920, 1080, 48, 24);
+    const matrix = upright.lastIndexOf("tkhd") + 4 + 40;
+    [0, 65536, 0, -65536, 0].forEach((v, i) => upright.writeInt32BE(v, matrix + i * 4));
+    expect(mp4Video(upright)).toMatchObject({ width: 1080, height: 1920 });
     // Where two joined clips meet, a frame held twice as long: still 24 fps, not 125 frames over 126 frames' time.
     expect(mp4Video(clip(1344, 768, 125, 24, 0, [[62, 512], [1, 1024], [62, 512]]))?.fps).toBe(24);
     // Frame times alternating by a tick average to the true rate.
@@ -921,7 +926,8 @@ describe("recipes", () => {
     ];
     const h3iEdit = fill(TEMPLATES.get("minimax-h3-image")!, h3iParts, [], { negativePrompt: "", ...h3iStarter.defaults, prompt: "x", count: 1, seed: 1, image: "lyrica-image.png", reference1: "lyrica-ref.png", seen: 1 });
     expect(h3iEdit.edit!.class_type).toBe("MiniMaxH3ImageConditioning");
-    expect(h3iEdit.edit!.inputs).toMatchObject({ width: 0, height: 0, "images.image_1": ["fit", 0], "images.image_2": ["ref1", 0], clip: ["load_clip", 0] });
+    expect(h3iEdit.size).toEqual({ class_type: "GetImageSize", inputs: { image: ["fit", 0] } });
+    expect(h3iEdit.edit!.inputs).toMatchObject({ width: ["size", 0], height: ["size", 1], "images.image_1": ["fit", 0], "images.image_2": ["ref1", 0], clip: ["load_clip", 0] });
     expect(h3iEdit.fit!.inputs).toMatchObject({ megapixels: 16 });
     expect(h3iEdit.guide!.inputs).toEqual({ model: ["load_model", 0], conditioning: ["edit", 0] });
     expect(h3iEdit.schedule!.inputs).toMatchObject({ steps: 6, scheduler: "simple" });
@@ -2190,6 +2196,12 @@ describe("the image API", () => {
         expect(new Set(kin.map((o) => o.variant)).size, st.id).toBe(kin.length);
       }
     }
+  });
+
+  it("leaves a starter to install when its downloads are refused", async () => {
+    const s = await stack();
+    expect((await s.api("/host/v1/starters/flux3-klein/install", { body: {} })).status).toBe(503);
+    expect((await s.api("/host/v1/recipes")).body.recipes.map((r: { starter: string | null }) => r.starter)).not.toContain("flux3-klein");
   });
 
   it("lists a starter for one backend only on hosts using it", async () => {

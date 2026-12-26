@@ -136,7 +136,8 @@ name is logged once, up to 64 names.
 - **Changing the passphrase** (`POST …/admin/passphrase/change` with the current one, administrators; or `lyrica admin passphrase` while lyricad is stopped, which it refuses while `lyricad.sock` answers) rekeys self.db in place: `lyricad` keeps running, and from then on only the new passphrase opens `self.db`. A wrong current passphrase is refused (`403`) and changes nothing; a saved passphrase is re-saved with the new one; if the re-save fails, the saved copy is removed and the response carries a note to save it again. Old update snapshots of self.db keep the old passphrase, which still opens them.
 - When unlocked it builds `Workspace` with its own two ports as `excludePorts`, and
   runs `selfTest()`. If network is refused, the reason is logged and shown to
-  administrators (`GET …/admin/status`).
+  administrators (`GET …/admin/status`), and where a networked sandbox only
+  didn't start, the test runs again until one does.
 - On SIGTERM it stops its nightly timer (no sweep, routine or sleep starts
   after it), closes every listener and the connections still open on them
   (SearXNG's open tunnels included), stops every subagent run, sleep and
@@ -166,7 +167,9 @@ name/id and error class; stderr is discarded.
   memory until locked or the service stops. Locking also lets go of the
   user's recall vectors held in memory (docs/memory.md, "Recall by meaning").
 - As a non-root service user it seals with `--user`, which needs systemd 256
-  or later. No root step is needed.
+  or later: with an older one, Start unlocked is off and says so. No root
+  step is needed. If saving fails during setup, setup goes on and its last
+  step says that the passphrase wasn't saved.
 
 ## Logging in
 
@@ -428,7 +431,8 @@ Each active thread is one Pi session from `openThreadSession`, with
   is never logged.
 - **Search** (`GET …/search?q=&pool=&limit=&before=`, `daemon/src/search.ts`)
   finds the user's messages and the agent's replies holding every word of `q`
-  (at least 2 characters), each as a word or a word's start, from the
+  (at least 2 characters), each as a word or a word's start (in Chinese,
+  Japanese, Korean, Thai and other scripts without spaces, anywhere), from the
   search index recall keeps (`PoolStore.searchMessages`), through the
   owner view. It covers what the thread list shows: the pools the saved
   display turns on, hidden threads only with `showHidden`, web threads but
@@ -778,7 +782,11 @@ things are".
   Memory export's Markdown), `artifact` and `version` lines, each folder as
   `files`, `chunk`… and `files-end` (a tar stream made in the sandbox, 256
   KiB a line), and an `end` line with the count and SHA-256 of the lines
-  before it. A thread with a folder of its own sends the folder, without
+  before it. A file whose records (everything but its folders) come to more
+  than an import takes, 256 MiB, is refused before it starts (413), so none
+  is saved that can't be read again. `&check=1` answers `{ ok: true }` or the
+  refusal and sends no file: the dialog asks it first, since a browser shows
+  a refused download without its reason. A thread with a folder of its own sends the folder, without
   clones, worktrees and `node_modules`; another sends the files it named or
   wrote. It is built in memory and never written or logged here. While
   the user's home workspace isn't mounted, `GET …/export` says so
@@ -790,7 +798,9 @@ things are".
   otherwise. Records are held in memory (256 MiB at most, 64 MiB a line, 64
   GiB of files) until the `end` line's hash matches, then stored in one
   transaction; folders unpack inside the sandbox as they arrive and are
-  removed if the import fails. A private file goes only to Private (409).
+  removed if the import fails. The upload may take as long as it needs
+  (`REQUEST_TIMEOUT_MS`: lyricad's listeners put no limit on a whole
+  request); one that sends nothing for two minutes ends (400). A private file goes only to Private (409).
   One import per user at a time (409). A thread keeps its ID where free in
   both pools, else gets a new one; a project's thread exported alone goes
   back into its project when that is here, with a folder of its own when
@@ -805,9 +815,11 @@ things are".
   and project instructions; local-only, its own folder, pinned,
   resolved; its Internet, Services, hosts, uploads, page reader, Mullvad,
   web search and images settings and its permission mode
-  (Bypass comes in as Auto); a project's watch, check-in and ask-first
-  switches, command rules and checks. A child thread's access is never
-  wider than its parent's here. Model choices, grants, machines,
+  (Bypass comes in as Auto). The root of a file that has a parent carries
+  what applies to it with its parent's limits, since the parent stays
+  behind. A project also carries its watch, check-in and ask-first
+  switches, command rules and checks. A child thread gets its parent's
+  access here, narrowed by each stricter setting in the file. Model choices, grants, machines,
   repositories, MCP servers, wake-ups, watches, routines, questions, drafts
   and undo snapshots stay behind.
 - **Local-only.** Set before the first entry is stored. A thread and all
@@ -1131,8 +1143,8 @@ documented in `daemon/src/api.ts`, "The Files panel".
   thread's folder, except under `.git` and `node_modules` folders, `uploaded` when it is in `uploads/`, otherwise `made`;
   `GET …/files/videos` lists every clip (`.mp4`, `.webm`) the same way, each
   with `seconds`, its length, read by `ffprobe` inside the sandbox and kept
-  beside its poster as `.lyrica/thumbs/<its path>.seconds` until the clip is
-  newer (moved and deleted with it); at most 100 clips are probed per
+  beside its poster as `.lyrica/thumbs/<its path>.seconds` while it has the
+  clip's modified time (moved and deleted with it); at most 100 clips are probed per
   listing, so an old folder fills in over a few listings. A clip ffprobe
   can't read is kept as unknown, and without `ffprobe` none is known.
 - `POST …/files/auto-name { paths, all? }` suggests a name for each image or
@@ -1235,7 +1247,8 @@ documented in `daemon/src/api.ts`, "The Files panel".
   folder at most 320 px on a side (PNG, or JPEG for a JPEG), made by
   ImageMagick (`magick`, or `convert` on ImageMagick 6) inside the sandbox
   and kept under `.lyrica/thumbs` mirroring the image's path, remade when
-  the image is newer; a delete deletes the copies under its path and a
+  the image's modified time isn't the copy's (a picture moved over it can be
+  older); a delete deletes the copies under its path and a
   rename moves them along. A clip (`.mp4`) has no copy made: its thumbnail
   is the poster saved with it (`ThreadImages.saveVideo`), served while the
   clip is there, and 404 when it has none. Deleting or moving an image by command takes its copy too:
@@ -1258,7 +1271,9 @@ documented in `daemon/src/api.ts`, "The Files panel".
   of the pool that can reach the file, reopens their sessions at their next
   turn and sends their streams `renamed` (docs/workspace.md, "Renaming keeps
   links").
-- `POST …/files/zip { paths }` answers `application/zip`, built in Node as it
+- `POST …/files/zip { paths }` names each file from its chosen parent folder
+  down, or from the folder that holds everything chosen when two chosen ones
+  share a name. It answers `application/zip`, built in Node as it
   streams from one GNU `tar` run in the sandbox (one run for every file, not
   one per file): nothing is written to disk, and no zip tool is needed in the
   sandbox. It carries its exact `Content-Length` (each file kept to the size
@@ -1354,7 +1369,9 @@ Dictation and Read aloud (see [models.md](models.md) Speech). Types are in
   intonation afresh with each request. It streams raw PCM
   (`audio/pcm;rate=24000;encoding=s16le;channels=1`). `messages/live/speech`
   follows the message being written (`HostedThread.following()`) to its
-  end; if no message is being written (for instance, generation finished
+  end. A sentence that ends in an English mark is read once more text or a
+  tool call follows it, since "1." may be a list's number and "2." the start
+  of "2.5". If no message is being written (for instance, generation finished
   just as the button was pressed), it reads the last agent message. Closing the connection, Logout or Lock stops it and cancels the
   model's work. One call record per reading, with the seconds of audio.
 - **Tone notes** (`extension/src/tone.ts`). While the thread's Read aloud
@@ -1537,7 +1554,9 @@ is recorded as a call and only counts are logged.
   users and pools. A pool still queued when a drain or a memory wipe begins
   waits for it to end (`undrained`). A pool in manual mode is left out; a
   user without a key, or a pool with nothing new, is skipped with the reason.
-  At `sleep.time` in the server's zone it prunes gone models nothing names (`Models.prune`,
+  A sleep time that passed while the machine was suspended counts when it
+  wakes ([sleep.md](sleep.md), "Items, `lyricad` and logs").
+  At `sleep.time` in the server's zone, by the same rule, it prunes gone models nothing names (`Models.prune`,
   [models.md](models.md)), and sweeps each mounted user's home workspace
   ([workspace.md](workspace.md), "The nightly sweep").
 - **`/sleep`.** `POST …/sleep/:pool`, or the text `/sleep` sent to a thread
@@ -1615,7 +1634,10 @@ server's (`/api/u/:userId/admin/settings/…`, administrators).
   name, is replaced and nothing is deleted. Where the file's endpoint,
   model or preset is one this server has under another ID, the file's ID
   becomes this server's throughout the file, so a Tasks list still points
-  at the model. A secret the file doesn't carry keeps its value here, and a
+  at the model, also when Endpoints and hosts isn't imported. A model
+  whose endpoint is in the file, isn't imported and isn't here is left out
+  of the lists, stars and settings that name it and counted in `skipped`;
+  a list with no other model stays as it is here. A secret the file doesn't carry keeps its value here, and a
   Claude plan's sign-in is never in a file nor changed by one. An
   endpoint that would change to or from the Claude Console API is refused;
   rename the conflicting endpoint here before importing. A machine or Git
@@ -1664,7 +1686,9 @@ deletes every user's threads and memories in both pools (DESIGN.md,
   by git first, branches kept), the Claude plan's transcripts, pointers
   and `tmp` (its sign-in stays), lasting `/tmp`,
   browser profile (cookies, logins, downloads), snapshot and pool Nix store
-  (`emptyHome`, on a worker thread: [Removing folders](#removing-folders)). Whatever is
+  (`emptyHome`, on a worker thread: [Removing folders](#removing-folders)). Whether
+  or not every file went, the user's wake-ups, routines and forge checks load again. When some files
+  couldn't go, the result has `filesLeft` and the page says so. Whatever is
   left finishes at the user's next unlock, in `keyAvailable`, before
   scheduled turns load; the home part then runs the nightly sweep, so
   threads made since keep their folders. Nobody is logged out, and it logs
@@ -1695,10 +1719,11 @@ thousands of files. `removeTrees` (core/src/remove-tree.ts) removes folder
 trees on a worker thread, so `lyricad`'s one thread keeps answering
 requests. Neither `rmSync` nor `fs/promises` `rm` can do that: on Node
 22.23, 100,000 small files held the event loop for 0.7 s with either one,
-and for 4 ms with the worker. Its removal is `rmSync`'s: a symlink is
-removed, never followed, and a missing path is no error. With `writable`
-it first gives read-only folders their owner's write permission back (a
-Nix store). Everything that removes a thread's or a user's folders uses
+and for 4 ms with the worker. A symlink is
+removed, never followed, and a missing path is no error. Read-only folders
+(Go's module cache, a Nix store) get their owner's permissions back first.
+It goes on past what it can't remove, then rejects with `NotRemoved`, whose
+message has a count and the error codes and no path. Everything that removes a thread's or a user's folders uses
 it: forgetting a thread (`forgetThreadFiles`), the nightly sweep, a
 memory wipe (`emptyHome`), deleting a user (`removeUserFiles`), a failed
 import's folder, a thread's lasting `/tmp` and a locked user's tmpfs
@@ -2068,7 +2093,8 @@ may use it, else `<runtime>/lyricad.sock`.
 checkout outside `/opt/lyrica`, installs or upgrades everything. Running it
 again installs that checkout's commit as a release, the way an update does
 ("Updates" below). `daemon/deploy/uninstall.sh` takes it all off again
-([Uninstall](guides/server-administration.md#uninstall)). On NixOS, the expected deployment
+([Uninstall](guides/server-administration.md#uninstall)); it stops the installed
+units one by one and removes nothing while `lyricad` still runs. On NixOS, the expected deployment
 platform, the flake's module does the same ("On NixOS" below).
 
 Both lyricad units set `LimitCORE=0`, so a crash leaves no core dump of
@@ -2130,11 +2156,16 @@ encrypt.
   path that overlaps `/run/lyrica-caddy` or `/run/lyrica-clients` is refused, since sandboxes run with
   lyricad's groups.
 - It builds the checkout's commit into `/opt/lyrica/releases/<commit>` as
-  `lyrica-build` (`npm ci`, the web build, `npm prune --omit=dev`), writes
-  its `RELEASE.json` (`commit`, `builtAt`, `version`, `schema`, `minReader`), makes it
+  `lyrica-build` (`npm_build` in `common.sh`: `npm ci`, the native addons one
+  at a time, the web build, `npm prune --omit=dev`), in
+  `/opt/lyrica/build/install`, which goes when the script ends, however it
+  ends. It first checks for 2.5 GB of free space. It writes
+  its `RELEASE.json` (`commit`, `builtAt`, `version`, `node`, `schema`, `minReader`), makes it
   read-only and owned by root, and points `/opt/lyrica/current` at it, with
   a drain, a stop and a snapshot first when lyricad was running another
-  release. That switch comes after every download and build, and a script
+  release. `node` is the ABI number of the Node.js it was built with: its
+  native addons load on that major version only, so after a move to another
+  one, running the script again builds the same commit again. The switch comes after every download and build, and a script
   that stops after it stopped lyricad starts it again.
 - It installs the updater (`/usr/local/sbin/lyrica-update`,
   `lyrica-snapshot`, `lyrica-restore`, `lyrica-rollback`, and
@@ -2309,16 +2340,18 @@ check names and counts, never text.
   release; the tag must be annotated and on `main`, or a
   `--commit` (the latest merge, a whole commit with no tag) must be on
   `main`, labelled `main` in its state and RELEASE.json, with its title as
-  its note; build as
+  its note; build in `/opt/lyrica/build/update`, with the same check for
+  room and for Node.js, as
   `lyrica-build`, which also runs the build to read its version and schema
   (root never runs a release's code); smoke test; drain (10 minutes, then undrain and give up);
-  stop; `lyrica-snapshot` (pinned when the release raises `min_reader`);
+  stop; `lyrica-snapshot`;
   switch `current` and `previous`; start; probation. A release is kept (in
   `releases.json`, so Roll back offers it) from that switch on; the folder of
   one that failed its smoke test goes when the next update passes. A run that
   ends without saying why (an error no step catches, or a kill) before
   probation leaves the state `failed` with "stopped unexpectedly", never a
-  step still running, and lyricad running. After SIGKILL or a power loss
+  step still running, and lyricad running. A run that fails removes its
+  unfinished build first, so a full disk has its room back. After SIGKILL or a power loss
   `--resume` does that: `lyrica-probation.service` runs it at boot and when
   `lyrica-update.service` fails.
 - **Browser upgrades.** Deploy sandbox tool changes with `install.sh` or
@@ -2376,7 +2409,10 @@ check names and counts, never text.
 - **`sudo lyrica-rollback [commit] [--yes]`** goes back to the previous
   release (the only other kept one). When that release can't read the databases it
   restores the newest snapshot it can read (asking first at a terminal),
-  or refuses and names the oldest release it could go back to. The snapshot
+  or refuses and names the oldest release it could go back to. When it goes
+  the other way, to a release that writes databases the running one couldn't
+  read, it takes a snapshot first and records that release's `min_reader`. It
+  refuses a release built for another major version of Node.js (Debian). The snapshot
   and the room for it are checked before lyricad stops. A rollback that
   fails leaves the state `failed` with "Couldn't roll back: …" and lyricad
   running on the release and databases it had. Outside

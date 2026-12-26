@@ -12,7 +12,7 @@ import { render, toStored, type UserId } from "../mentions.ts";
 import type { Profile } from "../profile.ts";
 import type { Interface, Pool, Origin, SkipReason, SleepPhase } from "../types/index.ts";
 import { askOfCall, isQuestionCall, type Ask, FROM_PARENT, ROUTINE, WAKEUP, WATCHING, type ThreadStep } from "../threads.ts";
-import { citationsIn, ftsQuery, indexText, kindOf, queryWords, searchWords, snippet, stripCitations, type Kind } from "./refs.ts";
+import { citationsIn, everyWord, ftsQuery, indexText, kindOf, queryWords, searchWords, snippet, stripCitations, unspaced, type Kind } from "./refs.ts";
 import { MEMORY_CAPS } from "./caps.ts";
 export type { Origin, SkipReason, SleepPhase } from "../types/index.ts";
 
@@ -322,11 +322,12 @@ export interface SleepRunRecord {
   /** Entries written before this are what the run covers. */
   until: string;
   /**
-   * Each phase's thread, whether it finished, and the limit it stopped at, if one. A Tidy that stopped part way also
+   * Each phase's thread, whether it finished, and the limit it stopped at or the error that ended it, if one (the
+   * error goes with Undo's data once memory is deleted, since a server's error can quote what it was sent). A Tidy that stopped part way also
    * keeps `scopes`: each scope it finished ("" for memory outside projects, else the project's ID), with the time its
    * material ran to, so the next run tidies only what is newer there.
    */
-  phases: Partial<Record<SleepPhase, { thread: string; done: boolean; limit?: SleepLimit; scopes?: Record<string, string> }>>;
+  phases: Partial<Record<SleepPhase, { thread: string; done: boolean; limit?: SleepLimit; error?: string; scopes?: Record<string, string> }>>;
   startedAt: string;
   finishedAt?: string;
 }
@@ -496,9 +497,14 @@ export class PoolReader {
     return rows.map(toThread);
   }
 
-  /** Whether the thread, or one it is under, is hidden. */
-  isHidden(threadId: string): boolean {
-    return !!this.db.prepare(`SELECT 1 FROM (${UNDER_HIDDEN}) WHERE id = ?`).get(threadId);
+  /** The thread's child threads, branches and copies, and theirs, each after its parent. Subagents' threads aren't among them. */
+  daughters(threadId: string): Thread[] {
+    return this.listThreads({ includeHidden: true, parent: threadId, children: true }).flatMap((t) => [t, ...this.daughters(t.id)]);
+  }
+
+  /** Every thread that is hidden, or is under one that is. */
+  hiddenThreads(): Set<string> {
+    return new Set((this.db.prepare(UNDER_HIDDEN).all() as { id: string }[]).map((r) => r.id));
   }
 
   /** The thread's Pi entries, in order, for `SessionManager.inMemory`. */
@@ -600,12 +606,21 @@ export class PoolReader {
     return row && toEntry(row);
   }
 
+  /** Whether the agent has said anything in the thread: an aborted, empty reply doesn't count. */
+  hasReply(threadId: string): boolean {
+    return !!this.db.prepare("SELECT 1 FROM entries WHERE thread = ? AND role = 'assistant' AND trim(text) != '' LIMIT 1").get(threadId);
+  }
+
   questions(thread: string): Question[] {
     return (this.db.prepare("SELECT n, asked, closed, answer FROM questions WHERE thread = ? ORDER BY n").all(thread) as { n: number; asked: string; closed: string | null; answer: string | null }[])
       .map(r => ({ n: r.n, asked: r.asked, ...(r.closed ? { closed: r.closed, answer: /^\d+$/.test(r.answer ?? "") ? Number(r.answer) : r.answer as "words" | "withdrawn" } : {}) }));
   }
   openQuestion(thread: string): Question | undefined {
     return this.db.prepare("SELECT n, asked FROM questions WHERE thread = ? AND closed IS NULL").get(thread) as Question | undefined;
+  }
+  /** Every thread's open question, in the order the threads were made. */
+  openQuestions(): (Question & { thread: string })[] {
+    return this.db.prepare("SELECT q.thread, q.n, q.asked FROM questions q JOIN threads t ON t.id = q.thread WHERE q.closed IS NULL ORDER BY t.created_at").all() as (Question & { thread: string })[];
   }
   /** Read question words only through this thread's existing encrypted reader. */
   readAsk(thread: string, n: number): Ask | undefined {
@@ -917,6 +932,18 @@ export class PoolReader {
     return !!this.load(id);
   }
 
+  /** Whether an item's words were deleted: it is gone, and so is the line sleep folded it into, if it did. */
+  wasDeleted(id: string): boolean {
+    const into = this.db.prepare("SELECT into_id FROM folded WHERE id = ?");
+    for (let at = id; !this.holds(at);) {
+      const row = into.get(at) as { into_id: string | null } | undefined;
+      if (!row) return true;
+      if (!row.into_id) return false;
+      at = row.into_id;
+    }
+    return false;
+  }
+
   /**
    * One layer for the memory browser's browse pane, newest change first unless `sort` says otherwise
    * (MEMORY_SORTS; `title` orders pages only). `before` is an `updatedAt` to page from in the default
@@ -1208,7 +1235,7 @@ export class PoolReader {
 
   /**
    * The user's messages and the agent's replies holding every word of `query` (each
-   * as a word or the start of one), newest first, from the search index:
+   * as a word or the start of one, or in an unspaced script anywhere), newest first, from the search index:
    * at most `limit`, written before `before`, in `threads` when given. Only
    * logged entries are indexed, so nothing written unlogged is found. An
    * entry a rewind removed while a branch still holds its copy is found at
@@ -1218,7 +1245,7 @@ export class PoolReader {
     const words = searchWords(query);
     if (!words.length) return [];
     const ids = (this.db.prepare("SELECT id FROM search_entries WHERE search_entries MATCH ?")
-      .all(words.map((w) => `"${w}"*`).join(" ")) as { id: string }[]).map((r) => r.id);
+      .all(everyWord(words)) as { id: string }[]).map((r) => r.id);
     if (!ids.length) return [];
     const at = { thread: "substr(i.value, 3, instr(i.value, '#') - 3)", n: "CAST(substr(i.value, instr(i.value, '#') + 1) AS INTEGER)" };
     const where = `e.role IN ('user', 'assistant') AND e.unlogged = 0 ${opts.before ? "AND e.created_at < @before" : ""}
@@ -1360,18 +1387,18 @@ export class PoolStore extends PoolReader {
   /** Makes a top-level thread a project. There is no way back; its child threads become the project's threads. */
   setProject(id: string): void {
     const thread = this.mustThread(id);
-    if (thread.child || thread.subagent) throw new Error("only a top-level thread can be a project");
+    if (thread.parent) throw new Error("only a top-level thread can be a project");
     this.db.prepare("UPDATE threads SET project = 1 WHERE id = ?").run(id);
   }
 
   /** Moves existing work under a project, keeping entries, checklists and wake-ups.
-   * Its child threads become siblings, so project depth stays one; subagents stay put.
+   * Its child threads and branches, and theirs, become siblings, so project depth stays one; subagents stay put.
    */
   foldThread(projectId: string, threadId: string, childrenOnly = false): string[] {
     const project = this.mustThread(projectId), thread = this.mustThread(threadId);
     if (!project.project || projectId === threadId) throw new Error("fold needs a different project chat");
     if (thread.project || thread.child || thread.subagent) throw new Error("only a top-level non-project thread can be folded");
-    const ids = [...(childrenOnly ? [] : [threadId]), ...this.listThreads({ includeHidden: true, parent: threadId, children: true }).map(t => t.id)];
+    const ids = [...(childrenOnly ? [] : [threadId]), ...this.daughters(threadId).map(t => t.id)];
     this.tx(() => {
       for (const id of ids) this.db.prepare("UPDATE threads SET parent = ?, child = 1 WHERE id = ?").run(projectId, id);
       if (project.unlogged) for (const id of ids) this.setUnlogged(id, true);
@@ -2062,7 +2089,11 @@ export class PoolStore extends PoolReader {
     const sources = [...new Set(rows.flatMap((r) => this.cameFrom(r.id).filter((c) => /^e:/.test(c))))];
     const [first, ...rest] = rows.sort((a, b) => a.pos - b.pos);
     return this.tx(() => {
-      for (const r of rest) { this.snapshot(run, r.id, true); this.dropLine(r.id); }
+      for (const r of rest) {
+        this.snapshot(run, r.id, true);
+        this.dropLine(r.id);
+        this.db.prepare("INSERT OR REPLACE INTO folded (id, into_id) VALUES (?, ?)").run(r.id, first!.id);
+      }
       // Folding existing lines inherits their citations. It extracts nothing new from those messages.
       return this.writeLine(`p:${first!.page}`, text, { author, sources, replaces: first!.id, run });
     });
@@ -2435,8 +2466,11 @@ export class PoolStore extends PoolReader {
   /** Lines gone for good: their text, revisions, citations, index rows, vectors and counts, and the dreams and sleep items that rest on them (or on `also`). */
   private forgetLines(ids: string[], also: string[] = []): void {
     for (const id of ids) this.dropLine(id);
-    this.forgetDreamsReading([...ids, ...also]);
-    this.forgetItemsAbout([...ids, ...also]);
+    // A line sleep folded into one of these had words of it too.
+    const all = (this.db.prepare("WITH RECURSIVE gone (id) AS (SELECT value FROM json_each(?) UNION SELECT f.id FROM folded f JOIN gone g ON f.into_id = g.id) SELECT id FROM gone")
+      .all(JSON.stringify([...ids, ...also])) as { id: string }[]).map((r) => r.id);
+    this.forgetDreamsReading(all);
+    this.forgetItemsAbout(all);
     if (ids.length || also.length) this.clearUndo();
   }
 
@@ -2452,14 +2486,15 @@ export class PoolStore extends PoolReader {
     if (!r || r.user || r.instructions || this.db.prepare("SELECT 1 FROM lines WHERE page = ?").get(page.slice(2))) return;
     this.snapshot(run, page, true);
     this.forgetPage(page, !!run);
+    if (run) this.db.prepare("INSERT OR REPLACE INTO folded (id, into_id) VALUES (?, NULL)").run(page);
   }
 
   /** `bySleep`: a night's own change, kept in its undo record, so it doesn't end what can be undone. */
   private forgetPage(page: string, bySleep = false): void {
     this.db.prepare("DELETE FROM pages WHERE slug = ?").run(page.slice(2));
     for (const sql of ["DELETE FROM revisions WHERE item = ?", "DELETE FROM citations WHERE src = ?", "DELETE FROM recalls WHERE id = ?"]) this.db.prepare(sql).run(page);
-    this.forgetDreamsReading([page]);
-    if (!bySleep) { this.forgetItemsAbout([page]); this.clearUndo(); }
+    this.db.prepare("DELETE FROM folded WHERE id = ?").run(page);
+    if (!bySleep) { this.forgetDreamsReading([page]); this.forgetItemsAbout([page]); this.clearUndo(); }
   }
 
   /** What sleep wanted to raise about any of `ids` (its source, or a mention in its words): a thread's stands for its messages too. */
@@ -2511,9 +2546,10 @@ export class PoolStore extends PoolReader {
     }
   }
 
-  /** Undo data may hold what was just deleted: no night before now can be undone. */
+  /** Undo data and a phase's error may hold what was just deleted: no night before now can be undone. */
   private clearUndo(): void {
     this.db.prepare("UPDATE sleep_runs SET undo = NULL WHERE undo IS NOT NULL").run();
+    this.db.prepare("UPDATE sleep_runs SET phases = json_remove(phases, '$.tidy.error', '$.dream.error', '$.wake.error') WHERE instr(phases, '\"error\"') > 0").run();
   }
 
   /**
@@ -2734,7 +2770,13 @@ export class PoolStore extends PoolReader {
         : kindOf(id) === "page" ? this.db.prepare("SELECT max(created_at) AS at FROM revisions WHERE item = ?").get(id)
           : this.db.prepare("SELECT updated_at AS at FROM wake").get();
       const changed = (at as { at: string | null } | undefined)?.at;
-      if (changed && run.finished_at && changed > run.finished_at) return { block: `${id} changed after that night: restore it from its History instead.`, undo };
+      // Someone may also have changed it while the night still ran: a revision since the night first touched it that isn't sleep's.
+      const was = undo[id] as { rev?: number; page?: string } | null;
+      const theirs = this.db.prepare("SELECT 1 FROM revisions WHERE item = ? AND id > ? AND author != 'sleep'").get(id, was?.rev ?? 0);
+      const after = !!changed && !!run.finished_at && changed > run.finished_at;
+      if (after || theirs) return { block: `${id} changed ${after ? "after that night" : "while sleep was running"}: restore it from its History instead.`, undo };
+      // A line saved during the night on a page the night made, then moved off it: the undo has no page to put it back on.
+      if (was?.page && !undo[`p:${was.page}`] && !this.load(`p:${was.page}`)) return { block: `${id} was on a page that is gone, so that night can't be undone.`, undo };
     }
     return { undo };
   }
@@ -2742,6 +2784,7 @@ export class PoolStore extends PoolReader {
   /** An undone night: a line, page or WAKE holds what it held before, with no new revision. */
   private putBack(id: string, was: Record<string, unknown>): void {
     const kind = kindOf(id);
+    this.db.prepare("DELETE FROM folded WHERE id = ?").run(id);
     const { rev, revisions } = was as { rev?: number; revisions?: RevisionRow[] };
     this.db.prepare("DELETE FROM revisions WHERE item = ? AND id > ?").run(id, rev ?? 0);
     for (const r of revisions ?? []) this.db.prepare("INSERT OR IGNORE INTO revisions (id, item, body, author, created_at) VALUES (@id, @item, @body, @author, @created_at)").run(r);
@@ -3016,7 +3059,7 @@ export class PoolStore extends PoolReader {
       .all({ model, limit, ...(excludeThreads.length ? { threads: JSON.stringify(excludeThreads) } : {}), ...(ids ? { ids: JSON.stringify(ids) } : {}) }) as { id: string; kind: Indexed; row: number }[];
     return rows.map((r) => {
       const seen = (this.db.prepare(`SELECT text FROM ${FTS[r.kind]} WHERE rowid = ?`).get(r.row) as { text: string }).text;
-      if (r.kind !== "entry") return { id: r.id, kind: r.kind, text: seen.slice(0, EMBED_CHARS), seen, row: r.row };
+      if (r.kind !== "entry") return { id: r.id, kind: r.kind, text: unspaced(seen).slice(0, EMBED_CHARS), seen, row: r.row };
       const [entry] = this.entryWindow(r.id, 0);
       const said = entry && ENTRY_ORIGIN[entry.role] ? this.saidText(r.id) : "";
       return { id: r.id, kind: r.kind, text: said.trim().slice(0, EMBED_CHARS), seen, row: r.row };

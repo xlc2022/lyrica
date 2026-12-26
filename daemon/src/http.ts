@@ -7,6 +7,7 @@ import type { TLSSocket } from "node:tls";
 import { extname, join, normalize, sep } from "node:path";
 import type { Readable } from "node:stream";
 import { AuthError, CloudModelForbidden, Forbidden, GitAccountProblem, HostRefused, McpServerProblem, Locked, MigrationFailed, NoModel, Offline, PairingFailed, SchemaTooNew, SchemaTooOld, WrongPassword } from "@lyrica/core";
+import type * as Api from "./api.ts";
 import { COOKIE } from "./auth.ts";
 
 /** An error with an HTTP status. Its message is shown to the user. */
@@ -17,6 +18,11 @@ export class HttpError extends Error {
 /** An update is draining: a send is 409 with `{ updating: true }`, so the message stays in the box. */
 export class Updating extends HttpError {
   constructor() { super(409, "Lyrica is updating"); }
+}
+
+/** Commands running now keep what a network change takes away: 409 with `running`, nothing changed. The change is sent again with `running` "stop" or "keep". */
+export class CommandsRunning extends HttpError {
+  constructor(readonly running: Api.CommandsRunning) { super(409, "running commands keep their network access until they end"); }
 }
 
 export interface Request {
@@ -188,6 +194,11 @@ export function wrongDoor(req: IncomingMessage, trusted: boolean, names: string[
  */
 const STREAM_WINDOW = 4 * 1024 * 1024;
 const SESSION_WINDOW = 16 * 1024 * 1024;
+/**
+ * How long a whole request may take to arrive on a listener: no limit. Node's own five minutes cut off the upload of a
+ * large Lyrica file. Node's limit on the headers stays, and an import ends when its body stops arriving.
+ */
+export const REQUEST_TIMEOUT_MS = 0;
 
 /** A listener lyricad can close, whatever protocol it speaks. */
 export type Listener = NetServer & { closeAllConnections(): void; closeIdleConnections(): void };
@@ -219,6 +230,8 @@ export function secureServer(tls: { key: string; cert: string }, handler: (req: 
     s.setLocalWindowSize(SESSION_WINDOW);
   });
   return Object.assign(server, {
+    // For its HTTP/1.1 requests.
+    requestTimeout: REQUEST_TIMEOUT_MS,
     closeAllConnections: () => { for (const s of open.keys()) s.destroy(); },
     // HTTP/2 sessions finish their open requests and take no more.
     closeIdleConnections: () => {

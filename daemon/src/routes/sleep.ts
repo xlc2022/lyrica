@@ -8,10 +8,12 @@ import type { Lyricad } from "../lyricad.ts";
 import { historyQuery } from "../history.ts";
 import { display, eventStream, owner, poolOf, shownPools, startSleep } from "./shared.ts";
 import { summary } from "./thread-helpers.ts";
+import { replyError } from "../messages.ts";
 import type { RouteContext } from "./context.ts";
 
 function sleepRunInfo(pool: Pool, r: SleepRunRecord): Api.SleepRunInfo {
-  return { pool, ...r };
+  const phases = Object.fromEntries(Object.entries(r.phases).map(([name, p]) => [name, p.error ? { ...p, error: replyError(p.error) } : p]));
+  return { pool, ...r, phases };
 }
 
 function sleepItemInfo(pool: Pool, i: SleepItem): Api.SleepItemInfo {

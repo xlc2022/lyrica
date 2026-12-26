@@ -42,10 +42,11 @@ function fakeTarget(files: Map<string, string>, commands: string[], machine?: st
     read: { readFile: read, access: async (p) => { await read(p); }, detectImageMimeType: async () => null },
     write: { writeFile: write, appendFile: async (p, c) => { files.set(p, (files.get(p) ?? "") + c.toString()); }, mkdir: async () => {} },
     edit: { readFile: read, writeFile: write, access: async (p) => { await read(p); } },
-    bash: { exec: async (command, _cwd, { onData, onRaw, timeout, vars }) => {
+    bash: { exec: async (command, _cwd, { onData, onRaw, timeout, vars, signal }) => {
       varsSeen.push(vars ? JSON.stringify(vars) : "none");
       // Output past the cap: the agent gets its start and end with the cut's marker, as capOutput gives; the whole goes to onRaw.
       if (command === "sudo -n -l") { const out = Buffer.from("sudo: a password is required\n"); onRaw?.(out); onData(out); return { exitCode: 1 }; }
+      if (command === "endless") return new Promise((_, no) => signal!.addEventListener("abort", () => no(new Error("aborted"))));
       if (command === "long-build") { onRaw?.(Buffer.from("x\n".repeat(5000))); onData(Buffer.from("x\n[… 9998 bytes of output left out …]\nx\n")); return { exitCode: 0 }; }
       // A save before git throws work away is kept apart from the agent's commands, and answers as a save that happened.
       if (command.includes("refs/lyrica/saved")) { saveRuns.push(command); onData(Buffer.from("SAVED:refs/lyrica/saved/20261112T000000Z-abc1234\n")); return { exitCode: 0 }; }
@@ -63,7 +64,7 @@ function fakeTarget(files: Map<string, string>, commands: string[], machine?: st
     o.onSize(p === "/big.mkv" ? 3 * 1024 ** 3 : all.length);
     for (let at = 0; at < all.length; at += chunk) await o.onChunk(all.subarray(at, at + chunk));
   };
-  return { name: machine ? `ssh:${machine}` : "sandbox", cwd: async () => "/workspace", ops: () => ops, folders: () => [], secrets: () => secrets, ...(machine ? { readChunks } : {}) };
+  return { name: machine ? `ssh:${machine}` : "sandbox", cwd: async () => "/workspace", home: async () => (machine ? `/home/${machine}` : "/workspace"), ops: () => ops, folders: () => [], secrets: () => secrets, ...(machine ? { readChunks } : {}) };
 }
 
 interface Run {
@@ -71,6 +72,8 @@ interface Run {
   firstUse?: boolean;
   /** Kept command output: each call's id, place and command, then its bytes and end. */
   kept?: string[];
+  /** With `kept`: aborts to stop the running command, as the person does from a network switch. */
+  stop?: AbortSignal;
   rules?: import("@lyrica/core").CommandRule[];
   /** Changes to the thread's settings, which the tools read on every call. */
   settings?: Partial<ThreadWorkspace>;
@@ -182,7 +185,7 @@ async function run(mode: ThreadWorkspace["mode"], calls: ReturnType<typeof fauxT
     ...(o.kept ? {
       keepOutput: (k: { call: string; place: string; command: string }) => {
         let bytes = 0;
-        return { id: "c1", push: (d: Buffer) => { bytes += d.length; }, end: (r: { state: string; exitCode?: number | null }) => { o.kept!.push(`${k.place}: ${k.command}: ${bytes} bytes, ${r.state} ${r.exitCode}`); return { bytes, dropped: 0 }; } };
+        return { id: "c1", signal: o.stop, push: (d: Buffer) => { bytes += d.length; }, end: (r: { state: string; exitCode?: number | null }) => { o.kept!.push(`${k.place}: ${k.command}: ${bytes} bytes, ${r.state} ${r.exitCode}`); return { bytes, dropped: 0 }; } };
       },
     } : {}),
     ...(o.jobs ? {
@@ -192,7 +195,7 @@ async function run(mode: ThreadWorkspace["mode"], calls: ReturnType<typeof fauxT
       },
       jobs: () => o.jobs!.map((c, i) => ({ id: `j${i + 1}`, place: c.split(": ")[0]!, command: c.split(": ")[1]!, cwd: "/workspace", startedAt: new Date().toISOString(), state: "running" as const })),
       jobOutput: (id: string) => ({ job: { id, place: "sandbox", command: "x", cwd: "/workspace", startedAt: new Date().toISOString(), state: "running" as const }, output: "half way\n" }),
-      stopJob: (id: string) => id === "j1",
+      stopJob: async (id: string) => ({ stopped: id === "j1" }),
     } : {}),
     repositories: () => o.repositories ?? [], cloneRepositories: async () => o.cloneProblems ?? [],
     gitAccounts: () => (o.gitAccounts ?? []).map((name) => ({ name, kind: "github", host: "github.com" })),
@@ -329,6 +332,26 @@ describe("workspace tools in a Pi session", () => {
     expect(system).toContain("don't mirror or proxy them");
     // Pi's own cwd line names where the agent's tools run, not lyricad's folder on the host, which the sandbox doesn't have.
     expect(system).toContain("<cwd>\\n/workspace\\n</cwd>");
+  });
+
+  it("refuses to edit a file that isn't UTF-8, which would lose its accented letters", async () => {
+    const latin1 = Buffer.from("caf\xe9\ntwo\n", "latin1");
+    const files = new Map<string, string>();
+    const box = fakeTarget(files, []);
+    const ops = { ...box.ops(), edit: { ...box.ops().edit, access: async () => {}, readFile: async () => latin1 } };
+    const { results } = await run("auto", [fauxToolCall("edit", { path: "old.txt", edits: [{ oldText: "two", newText: "three" }] })], { sandbox: { ...box, ops: () => ops } });
+    expect(results[0]).toContain("/workspace/old.txt isn't UTF-8 text");
+    expect(files.size).toBe(0);
+  });
+
+  it("takes ~ in a path as the home of where the call runs, never lyricad's", async () => {
+    const held: string[] = [];
+    const { files } = await run("auto", [
+      fauxToolCall("write", { path: "~/a.md", content: "box" }, { id: "1" }),
+      fauxToolCall("write", { path: "~/b.md", content: "pi", machine: "pi" }, { id: "2" }),
+    ], { machines: [{ name: "pi", kind: "ssh", limit: "auto", root: "/srv" }], approve: async () => true, sameFile: (p) => { held.push(p); return undefined; } });
+    expect([files.get("/workspace/a.md"), files.get("/home/pi/b.md")]).toEqual(["box", "pi"]);
+    expect(held).toEqual(["/workspace/a.md"]);
   });
 
   it("gives each sandbox command what the thread has used so far, read as it starts, and a machine's command nothing", async () => {
@@ -1622,6 +1645,12 @@ it("keeps a bash call's whole output and, under a result that was cut, says how 
   const failed: string[] = [];
   await run("auto", [fauxToolCall("bash", { command: "sudo -n -l" })], { kept: failed, jobs: [] });
   expect(failed).toEqual(["sandbox: sudo -n -l: 29 bytes, exited 1"]);
+  // Stopped by the person while the turn goes on: the agent hears why.
+  const stop = new AbortController(), stopped: string[] = [];
+  setTimeout(() => stop.abort(new Error("Internet was turned off")), 300);
+  const told = await run("auto", [fauxToolCall("bash", { command: "endless" })], { kept: stopped, stop: stop.signal, jobs: [] });
+  expect(stopped).toEqual(["sandbox: endless: 0 bytes, stopped undefined"]);
+  expect(told.results[0]).toMatch(/Command aborted\nInternet was turned off/);
 });
 
 it("tells a bash call's end from how Pi's bash ended", () => {

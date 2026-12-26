@@ -13,7 +13,7 @@ import type { Lyricad } from "../lyricad.ts";
 import { SEARCH_PAGE, searchMessages } from "../search.ts";
 import { sweepLine } from "../sweep.ts";
 import { byteRange, checkPool, display, linkFor, owner, pick, poolOf, roles, shownPools, threadOf, toRef, toRefs } from "./shared.ts";
-import { anchorOfCall, deleteThread, lookups, newThreadsOffering, summary, threadSettings } from "./thread-helpers.ts";
+import { anchorOfCall, changeNetwork, deleteThread, lookups, newThreadsOffering, summary, threadSettings } from "./thread-helpers.ts";
 import type { RouteContext } from "./context.ts";
 
 /** The composer's unsent text, in bytes. */
@@ -108,7 +108,7 @@ function changeSettings(d: Lyricad, user: User, pool: Pool, thread: Thread, chan
   const wsChange = pick(change, [...WORKSPACE_KEYS]);
   // The mode of a project's thread is the user's to choose, not capped by the project chat's (DESIGN.md, Permission modes).
   const projectThread = !!parent && owner(d, user, (o) => o[pool].projectOf(thread.id)) === parent;
-  if (Object.keys(wsChange).length) ws.setThread(thread.id, pool, wsChange, { ownMode: projectThread });
+  if (Object.keys(wsChange).length) changeNetwork(d, user, pool, change.running, () => { ws.setThread(thread.id, pool, wsChange, { ownMode: projectThread }); });
 
   if (change.localOnly !== undefined && pool === "general") {
     models.setLocalOnly(user.id, pool, thread.id, change.localOnly);
@@ -143,7 +143,7 @@ function checkFold(d: Lyricad, user: User, pool: Pool, store: PoolStore, project
   const s = d.services!, project = store.getThread(projectId), thread = store.getThread(threadId);
   if (!project?.project || !thread) throw new HttpError(404, "no such project or thread in this pool");
   if (projectId === threadId || thread.project || thread.child || thread.subagent) throw new HttpError(400, "only top-level non-project work can be folded");
-  const moved = [thread, ...store.listThreads({ includeHidden: true, parent: threadId, children: true })];
+  const moved = [thread, ...store.daughters(threadId)];
   if (!s.models.callContext(user.id, pool, projectId).localOnly && moved.some(t => s.models.callContext(user.id, pool, t.id).localOnly)) throw new HttpError(400, "local-only work needs a local-only project chat");
 }
 
@@ -404,7 +404,7 @@ export function threadRoutes(c: RouteContext): Route[] {
         if (!source) throw new HttpError(404, "no such thread");
         if (!recentWorkAllowed(source, false, true)) throw new HttpError(400, "continue needs a logged top-level non-project thread");
         const local = s().models.callContext(user.id, pool, source.id).localOnly;
-        if (!local && view.own.listThreads({ includeHidden: true, parent: source.id, children: true }).some(th => s().models.callContext(user.id, pool, th.id).localOnly)) throw new HttpError(400, "local-only work needs a local-only project chat");
+        if (!local && view.own.daughters(source.id).some(th => s().models.callContext(user.id, pool, th.id).localOnly)) throw new HttpError(400, "local-only work needs a local-only project chat");
         project = view.own.createThread({ interface: source.interface, title: source.title, project: true });
         s().models.inheritContext(s().models.callContext(user.id, pool, source.id), project.id);
         const ws = s().workspace.settings(user.id);
@@ -541,7 +541,7 @@ export function threadRoutes(c: RouteContext): Route[] {
       const user = d.userFor(r);
       const c = await d.sweepUser(user.id);
       d.log(`clean up: ${sweepLine(c)}`);
-      return { folders: c.folders, worktrees: c.worktrees, snapshots: c.snapshots, records: c.records };
+      return { folders: c.folders, worktrees: c.worktrees, snapshots: c.snapshots, records: c.records, failed: c.failed };
     }),
     route("GET", `${t}/deleting`, (r): Api.ThreadDeleting => {
       const user = d.userFor(r);

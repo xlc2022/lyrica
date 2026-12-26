@@ -12,7 +12,7 @@ import { basename, dirname, join, posix, relative, resolve, sep } from "node:pat
 import { pipeline } from "node:stream/promises";
 import { Transform, type Readable } from "node:stream";
 import { VOICE_FILE, WHISPER_FILE, checkRepo, checkRepoPath, verdict, type Card, type Hub, type HubFile, type Source } from "./hubs.ts";
-import { DownloadError, plainError, type Net } from "./net.ts";
+import { DownloadError, NEEDS_TOKEN, plainError, type Net } from "./net.ts";
 import { Folders, type Folder } from "../folders.ts";
 
 export interface RecordEntry {
@@ -91,11 +91,14 @@ export function shown(d: Download, link?: string) {
 
 const partName = (path: string) => join(dirname(path), `.${basename(path)}.lyrica-part`);
 
+/** What tells one file from another at the same path. */
+type FileOf = Pick<Download, "path" | "from" | "source" | "sha256" | "gitSha1" | "gated">;
+
 /**
  * Whether two downloads to one path are of the same file, so one can carry on the other's partial file: by checksum,
  * or without one by address. A link's query isn't kept, so two links that had one can't be compared.
  */
-function sameFile(a: Download, b: Download): boolean {
+function sameFile(a: FileOf, b: FileOf): boolean {
   const [x, y] = [a.sha256 ?? a.gitSha1, b.sha256 ?? b.gitSha1];
   return x && y ? x === y : a.from === b.from && !(a.source === "url" && (a.gated || b.gated));
 }
@@ -147,6 +150,7 @@ export class Downloader {
   private readonly hashes = new Map<string, { sha256: Hash; bytes: number }>();
   private running = false;
   private lastSave = 0;
+  private unsaved = false;
 
   constructor(o: DownloaderOptions) {
     this.o = o;
@@ -194,15 +198,14 @@ export class Downloader {
    */
   private pick(size: number, name: unknown, what: string): Folder {
     if (name !== undefined && typeof name !== "string") throw new DownloadError("folder must be a folder's name.");
-    const free = (f: Folder) => this.free(f) - this.reserved(undefined, f);
     if (name !== undefined) {
       const f = this.folders.list.find((x) => x.name === name);
       if (!f) throw new DownloadError(`There's no models folder named ${name}.`, 404);
       if (!this.folders.present(f)) throw new DownloadError(`The models folder ${name} isn't mounted.`, 409);
-      if (size + MARGIN > free(f)) throw new DownloadError(`There isn't enough free space in ${name} for this ${what}.`, 507);
+      if (size + MARGIN > this.room(f)) throw new DownloadError(`There isn't enough free space in ${name} for this ${what}.`, 507);
       return f;
     }
-    const best = this.folders.readable.map((f) => ({ f, room: free(f) })).sort((a, b) => b.room - a.room)[0]!;
+    const best = this.folders.readable.map((f) => ({ f, room: this.room(f) })).sort((a, b) => b.room - a.room)[0]!;
     if (size + MARGIN > best.room) throw new DownloadError(`There isn't enough free space for this ${what}.`, 507);
     return best.f;
   }
@@ -223,6 +226,20 @@ export class Downloader {
   /** A partial file is kept while a listed download may still resume it: any under way there, or a failed one of the same file. */
   private ownsPart(d: Download): boolean {
     return this.downloads.some((x) => x.path === d.path && x.root === d.root && (UNFINISHED.includes(x.state) || (x.state === "failed" && sameFile(x, d))));
+  }
+
+  /** The failed download of the same file that a new one can carry on: its folder, and the bytes its partial file has. */
+  private partial(d: FileOf): { folder: Folder; have: number } | undefined {
+    for (const folder of this.folders.readable) {
+      const last = this.failedAt(d.path, folder);
+      const have = last && sameFile(last, d) ? this.partSize(last) : 0;
+      if (have) return { folder, have };
+    }
+  }
+
+  /** The last failed download to a path in a folder, whose partial file is there. */
+  private failedAt(path: string, f: Folder): Download | undefined {
+    return this.downloads.findLast((x) => x.state === "failed" && x.path === path && (x.root ?? this.folders.main.hostPath) === f.hostPath);
   }
 
   /** Deletes partial files under lyrica/ that no listed download can resume, such as one whose failed download was cleared. */
@@ -264,9 +281,16 @@ export class Downloader {
     renameSync(`${path}.tmp`, path);
   }
 
+  /** The list is also in memory: a disk too full to write it is logged, and the next change tries again. */
   private save(): void {
     this.lastSave = Date.now();
-    this.writeJson("downloads.json", this.downloads);
+    try {
+      this.writeJson("downloads.json", this.downloads);
+      this.unsaved = false;
+    } catch (e) {
+      if (!this.unsaved) this.o.log("download list not saved", { reason: (e as { code?: string }).code ?? "unknown" });
+      this.unsaved = true;
+    }
   }
 
   record(): RecordEntry[] {
@@ -282,7 +306,7 @@ export class Downloader {
 
   /** The most free bytes any present folder has: what one download can use at most. */
   mostFree(): number {
-    return Math.max(...this.folders.readable.map((f) => this.free(f) - this.reserved(undefined, f)));
+    return Math.max(...this.folders.readable.map((f) => this.room(f)));
   }
 
   list(): Download[] {
@@ -328,14 +352,15 @@ export class Downloader {
       files: listing.files.map((f) => {
         const dest = this.destination(source, repo, f.path);
         const v = verdict(f.path);
+        const part = this.partial({ path: dest, from: hub.fileUrl(repo, listing.revision, f.path), source, sha256: f.sha256, gitSha1: f.gitSha1, gated: listing.gated });
         return {
           path: f.path,
           size: f.size,
           sha256: f.sha256,
           allowed: v.allowed,
           reason: v.reason,
-          present: record.some((r) => r.path === dest && (!f.sha256 || r.sha256 === f.sha256)),
-          fits: f.size + MARGIN <= free,
+          present: record.some((r) => r.path === dest && (!f.sha256 || r.sha256 === f.sha256) && this.folders.recorded(r)),
+          fits: f.size + MARGIN <= free || (!!part && f.size - part.have + MARGIN <= this.room(part.folder)),
         };
       }),
     };
@@ -419,6 +444,7 @@ export class Downloader {
         if (!v.allowed) throw new DownloadError(`${f}: ${v.reason}`, 403);
       }
       const listing = await hub.list(checkRepo(req.repo, hub), req.revision, token);
+      if (listing.gated && !token) throw new DownloadError(NEEDS_TOKEN, 403);
       for (const want of req.files) {
         const f: HubFile | undefined = listing.files.find((x) => x.path === want);
         if (!f) throw new DownloadError(`${want} isn't in that repository.`);
@@ -430,35 +456,49 @@ export class Downloader {
         });
       }
     }
-    const record = this.record();
+    const record = this.record().filter((r) => this.folders.recorded(r));
     for (const d of made) {
       const there = this.holder(d.path);
       // A path another folder already holds would be a duplicate: the record's own file is downloaded again in place.
       const own = record.find((r) => r.path === d.path);
       if (there && (!own || (own.root ?? this.folders.main.hostPath) !== there.hostPath)) throw new DownloadError(`${d.path} is already there, and the host didn't download it.`);
+      if (d.source === "url" && own && own.url !== d.url && own.sha256 !== d.sha256) {
+        throw new DownloadError(`${basename(d.path)} is already on this host, from another link. Delete it first to download this one.`);
+      }
       if (this.downloads.some((x) => x.path === d.path && UNFINISHED.includes(x.state))) {
         throw new DownloadError(`${d.path} is already downloading.`);
       }
     }
     // Every file of one request goes into one folder: a split model's parts must be side by side. A file already
-    // recorded stays where it is.
+    // recorded stays where it is, and one that failed part way carries on where its first bytes are, if the rest fits.
     const again = made.map((d) => record.find((r) => r.path === d.path)).find(Boolean);
-    const folder = again ? this.folderOf(again) : this.pick(made.reduce((n, d) => n + d.size, 0), req.folder, "download");
+    const wanted = (f: Folder) => made.reduce((n, d) => {
+      const part = this.partial(d);
+      return n + Math.max(d.size - (part?.folder === f ? part.have : 0), 0);
+    }, 0);
+    const started = made.map((d) => this.partial(d)?.folder).find((f) => f && (req.folder === undefined || req.folder === f.name) && wanted(f) + MARGIN <= this.room(f));
+    const folder = again ? this.folderOf(again) : started ?? this.pick(made.reduce((n, d) => n + d.size, 0), req.folder, "download");
     if (again && req.folder !== undefined && req.folder !== folder.name) throw new DownloadError(`${again.path} is already in ${folder.name}.`, 409);
-    if (again && made.reduce((n, d) => n + d.size, 0) + MARGIN > this.free(folder) - this.reserved(undefined, folder)) throw new DownloadError("There isn't enough free space for this download.", 507);
+    if (again && wanted(folder) + MARGIN > this.room(folder)) throw new DownloadError("There isn't enough free space for this download.", 507);
     for (const d of made) if (folder !== this.folders.main) d.root = folder.hostPath;
     for (const d of made) {
       // A hub's token goes with that hub's downloads only, never with a link.
       if (token && d.tokenHost) this.tokens.set(d.id, token);
       if (link) this.links.set(d.id, link);
       // A partial file of another file at this path would end up as the start of this one.
-      const last = this.downloads.findLast((x) => x.state === "failed" && x.path === d.path && x.root === d.root);
-      if (!last || !sameFile(last, d)) this.removePart(d);
+      const last = this.failedAt(d.path, folder);
+      if (last && sameFile(last, d)) d.received = this.partSize(d);
+      else this.removePart(d);
       this.downloads.push(d);
     }
     this.save();
     this.start();
     return made;
+  }
+
+  /** A folder's free bytes, less those promised to the downloads under way. */
+  private room(f: Folder): number {
+    return this.free(f) - this.reserved(undefined, f);
   }
 
   /** Bytes still to come for the downloads queued or under way on a folder's drive, which another folder may share. */
@@ -603,12 +643,13 @@ export class Downloader {
       let hash = this.hashes.get(d.id)?.sha256;
       if (!hash) await pipeline(createReadStream(part, READ), (hash = createHash("sha256")));
       if ((d.state as DownloadState) === "cancelled") return;
-      renameSync(part, final);
       const entry: RecordEntry = {
         path: d.path, size: d.size, sha256: hash.digest("hex"), verified: false, downloadedAt: new Date().toISOString(),
         source: "upload", repo: null, revision: null, url: null, card: null, ...(d.root ? { root: d.root } : {}),
       };
+      // Recorded first: if that fails, the file stays partial, and a line without its file doesn't count.
       this.writeJson("record.json", [...this.record().filter((r) => r.path !== d.path), entry]);
+      renameSync(part, final);
       d.state = "done";
       d.verified = false;
       this.o.log("uploaded", { id: d.id });
@@ -724,8 +765,15 @@ export class Downloader {
         if (best > 0 && rate < best * SLOW_SHARE) res.destroy(new DownloadError("The connection slowed to a trickle.", 503));
         else best = Math.max(best, rate);
       }, window);
+      const out = createWriteStream(part, { fd: openSync(part, flags, 0o644) });
+      const closed = new Promise<void>((r) => out.once("close", r));
       try {
-        await pipeline(res, count, createWriteStream(part, { fd: openSync(part, flags, 0o644) }), { signal: abort.signal });
+        await pipeline(res, count, out, { signal: abort.signal });
+      } catch (e) {
+        // What came but wasn't written yet is lost with the connection: the file, once closed, says what is here.
+        await closed;
+        d.received = this.partSize(d);
+        throw e;
       } finally {
         clearInterval(watch);
       }
@@ -738,12 +786,13 @@ export class Downloader {
       else if (sha1) verified = sha1.digest("hex") === d.gitSha1 || fail();
       else verified = false;
       checkFormat(part, d.path);
-      renameSync(part, final);
       const entry: RecordEntry = {
         path: d.path, size: d.received, sha256: got, verified, downloadedAt: new Date().toISOString(),
         source: d.source, repo: d.repo, revision: d.revision, url: d.url, card: d.card, ...(d.root ? { root: d.root } : {}),
       };
+      // Recorded first: if that fails, the file stays partial, and a line without its file doesn't count.
       this.writeJson("record.json", [...this.record().filter((r) => r.path !== d.path), entry]);
+      renameSync(part, final);
       d.state = "done";
       d.verified = verified;
       this.retries.delete(d.id);
@@ -854,7 +903,13 @@ export class Downloader {
     // A download's partial file is fetch's own until it finishes or is cancelled.
     if (full.endsWith(".lyrica-part")) throw refuse("File still downloading.");
     unlinkSync(full);
-    this.writeJson("record.json", this.record().filter((r) => !(r.path === path && (r.root ?? this.folders.main.hostPath) === folder.hostPath)));
+    const kept = this.record().filter((r) => !(r.path === path && (r.root ?? this.folders.main.hostPath) === folder.hostPath));
+    try {
+      this.writeJson("record.json", kept);
+    } catch (e) {
+      // The file is gone, and its line doesn't count without it.
+      this.o.log("download record not saved", { reason: (e as { code?: string }).code ?? "unknown" });
+    }
     // Remove folders left empty, up to lyrica/.
     for (let dir = dirname(full); dir !== root && dir.startsWith(root); dir = dirname(dir)) {
       if (readdirSync(dir).length) break;

@@ -2375,7 +2375,7 @@ export class Models {
   loraModels(ctx: CallContext, task: "image.fast" | "image.create" | "image.edit" | "video", asks: readonly LoraAsk[]): { ids: string[]; names: string[] } { return this.router.loraModels(ctx, task, asks); }
   image(ctx: CallContext, request: ImageRequest, opts: { signal?: AbortSignal; beforeSend?: (resolution: Resolution) => Promise<void>; onProgress?: (p: JobProgress) => void; first?: string[] } = {}): Promise<{ images: GeneratedImage[]; resolution: Resolution; sampling?: Sampling; loras?: AppliedLora[]; unused?: string[]; stopped?: string }> { return this.router.image(ctx, request, opts); }
   readImage(ctx: CallContext, request: { image: ImageInput; as: PictureKind }, opts: { signal?: AbortSignal; beforeSend?: (resolution: Resolution) => Promise<void>; first?: string[] } = {}): Promise<{ scan: string; lines: ReadLine[]; resolution: Resolution }> { return this.router.readImage(ctx, request, opts); }
-  letterImage(ctx: CallContext, request: { offeringId: string; scan: string; lines: LetterLine[] }, opts: { signal?: AbortSignal; beforeSend?: (resolution: Resolution) => Promise<void> } = {}): Promise<{ image: GeneratedImage; lettered: Lettered[]; resolution: Resolution }> { return this.router.letterImage(ctx, request, opts); }
+  letterImage(ctx: CallContext, request: { offeringId: string; scan: string; language: string; lines: LetterLine[] }, opts: { signal?: AbortSignal; beforeSend?: (resolution: Resolution) => Promise<void> } = {}): Promise<{ image: GeneratedImage; lettered: Lettered[]; resolution: Resolution }> { return this.router.letterImage(ctx, request, opts); }
   hasVideoModel(ctx: CallContext): boolean { return this.router.hasVideoModel(ctx); }
   firstVideoModel(ctx: CallContext): { name: string; longestSeconds?: number; extend: boolean; sound: boolean } | undefined { return this.router.firstVideoModel(ctx); }
   video(ctx: CallContext, request: VideoRequest, opts: { signal?: AbortSignal; beforeSend?: (resolution: Resolution) => Promise<void>; onProgress?: (p: JobProgress) => void; first?: string[] } = {}): Promise<{ video: GeneratedVideo; resolution: Resolution }> { return this.router.video(ctx, request, opts); }
@@ -2572,7 +2572,7 @@ export class Models {
 
   private speechTarget(r: Resolution): SpeechTarget {
     const ep = r.endpoint;
-    return { fetch: this.fetchFor(ep) ?? fetch, baseUrl: ep.baseUrl, ...(ep.apiKey ? { apiKey: ep.apiKey } : {}), modelId: r.offering.modelId, name: ep.name };
+    return { fetch: this.fetchFor(ep) ?? fetch, baseUrl: ep.baseUrl, ...(ep.apiKey ? { apiKey: ep.apiKey } : {}), modelId: r.offering.modelId, name: ep.name, host: ep.api === "host" };
   }
 
   /** The level a model thinks at when it can't turn thinking off: medium, or the nearest it has. Undefined when it can't think. */

@@ -853,7 +853,7 @@ impl App {
                 w::heading(ui, "Delete chat?", theme::CHAT);
                 ui.label(w::muted(ui, format!("{title}'s messages are deleted for good. Files stay. This can't be undone.")));
                 w::actions(ui, |ui| {
-                    let b = egui::Button::new(RichText::new("Delete").color(egui::Color32::WHITE).font(theme::semibold(theme::BODY)))
+                    let b = egui::Button::new(RichText::new("Delete").color(c.panel).font(theme::semibold(theme::BODY)))
                         .stroke(egui::Stroke::NONE)
                         .fill(c.danger)
                         .min_size(vec2(0.0, theme::TAP.1));

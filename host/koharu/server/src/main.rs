@@ -35,6 +35,7 @@ use axum::{
     response::{IntoResponse, Response},
     routing::{get, post},
 };
+use image::{ImageDecoder as _, metadata::Orientation};
 use koharu_pipeline::{Detector, Event, Inpainter, Outcome, Pipeline, PipelineConfig, Recognizer, Request, Stage, Target};
 use koharu_renderer::{Renderer, RendererConfig};
 use koharu_scene::{Direction, Edit, Frame, Hash, LayerId, Meta, Op, PageId, Project, Role, Session};
@@ -268,6 +269,7 @@ async fn read(State(app): State<Arc<App>>, Query(query): Query<ReadQuery>, bytes
     ensure_loaded()?;
     ensure_picture(&bytes)?;
     let started = Instant::now();
+    let bytes = upright(bytes)?;
     let (session, page) = import(&bytes).map_err(ours)?;
     let session = Arc::new(Mutex::new(session));
     let mut config = app_config();
@@ -508,6 +510,24 @@ fn ensure_picture(bytes: &[u8]) -> Result<(), Failure> {
         return Err(bad(format!("a {width}×{height} picture is outside 16 to 16,384 pixels a side")));
     }
     Ok(())
+}
+
+/// The picture as it is seen: one a camera stored turned, with a tag that
+/// says how, as a PNG with its pixels turned. Koharu's decoders ignore the
+/// tag, and detection, the crops and the lettering all read these bytes.
+fn upright(bytes: Bytes) -> Result<Bytes, Failure> {
+    let unreadable = || bad("that isn't a picture Headless Koharu can read");
+    let mut decoder = koharu_renderer::image_reader(&bytes).ok().and_then(|reader| reader.into_decoder().ok()).ok_or_else(unreadable)?;
+    // A tag that can't be read turns nothing.
+    let turn = decoder.orientation().unwrap_or(Orientation::NoTransforms);
+    if turn == Orientation::NoTransforms {
+        return Ok(bytes.clone());
+    }
+    let mut picture = image::DynamicImage::from_decoder(decoder).map_err(|_| unreadable())?;
+    picture.apply_orientation(turn);
+    let mut png = Vec::new();
+    picture.write_to(&mut Cursor::new(&mut png), image::ImageFormat::Png).map_err(|error| ours(error.into()))?;
+    Ok(png.into())
 }
 
 /// A box of the picture as a PNG, base64.
@@ -1205,6 +1225,22 @@ mod tests {
         let before = (session.history().current, session.revision());
         (50..=54).for_each(|at| step(at, &mut session));
         assert!(!go_back(&mut session, &before).unwrap());
+    }
+
+    #[test]
+    fn a_photo_stored_on_its_side_is_read_upright() {
+        // A JPEG 40 wide and 20 high whose left half is black, and the Exif tag a phone held upright writes (6: turn it
+        // 90° clockwise to see it).
+        let mut jpeg = Vec::new();
+        let stored = image::RgbImage::from_fn(40, 20, |x, _| image::Rgb([if x < 20 { 0 } else { 255 }; 3]));
+        stored.write_to(&mut Cursor::new(&mut jpeg), image::ImageFormat::Jpeg).unwrap();
+        let plain = Bytes::from(jpeg.clone());
+        assert_eq!(upright(plain.clone()).unwrap(), plain);
+        let exif = b"\xff\xe1\x00\x22Exif\0\0MM\x00\x2a\0\0\0\x08\x00\x01\x01\x12\x00\x03\0\0\0\x01\x00\x06\0\0\0\0\0\0";
+        jpeg.splice(2..2, exif.iter().copied());
+        let turned = image::load_from_memory(&upright(jpeg.into()).unwrap()).unwrap().to_rgb8();
+        assert_eq!(turned.dimensions(), (20, 40));
+        assert!(turned.get_pixel(10, 5).0[0] < 50 && turned.get_pixel(10, 35).0[0] > 200);
     }
 
     #[test]

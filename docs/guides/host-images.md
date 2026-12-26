@@ -74,6 +74,9 @@ workflow of that model.
 
 - Save keeps your version for that model only. The other models on the same
   template and future updates do not change.
+- On a MiniMax H3 video model, a version with changed nodes makes one clip
+  of a maximum of 15 s, and it does not extend clips. To make longer videos
+  again, use **Reset to template…**.
 - **Reset to template…** deletes the custom revisions and puts the model
   back on the shipped workflow.
 - **Save as new workflow…** makes a second model on a copy of the workflow.
@@ -411,7 +414,10 @@ must not give it to other persons.
   It is off by default and set for each host. With it on, the model reads
   the lettering style of each comic line and uses the same style. With it
   off, all comic lines get one comic typeface.
-- Signs, documents and photos always get Helvetica Neue.
+- Signs, documents and photos get Helvetica Neue, or a gothic typeface for
+  Chinese and Japanese.
+- The typefaces cover Latin, Cyrillic, Greek, Chinese and Japanese. The
+  model cannot letter other scripts, such as Korean.
 - The first model on the **Look at images** list reads the lines of a sign,
   a document or a photo. Thus keep a vision model there (Qwen3.5 4B reads
   them well). Without one, the read fails.

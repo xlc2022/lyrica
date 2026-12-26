@@ -95,22 +95,18 @@ export const SEED = [
   `printf '%s\\n' "$id" > /nix/${REGISTERED}`,
 ].join("\n");
 
-/**
- * Free space in the home under which Nix collects a store's garbage: during a build (Nix's `min-free`), and at the
- * nightly sweep. Nix's own default is 0, which is off.
- */
+/** Free space in the home under which the nightly sweep collects a store's garbage. */
 export const NIX_MIN_FREE = 10 * 2 ** 30;
-/** How much free space a collection that `min-free` started stops at (Nix's `max-free`). */
-export const NIX_MAX_FREE = 30 * 2 ** 30;
 
 /**
  * Nix's settings in every run with a store: flakes on; a single-user store
  * (no build users or daemon); Nix's own build sandbox where the kernel lets
  * it nest one (it falls back when it can't); files with the same contents
- * stored once; garbage collected when free space runs low. The agent's own
+ * stored once; no collection of its own when space runs low (`min-free = 0`),
+ * since it can't see what the pool's other sandboxes use (Workspace.collectNix collects). The agent's own
  * nix.conf, under $XDG_CONFIG_HOME or ~/.config/nix, adds to them.
  */
 export const NIX_CONFIG = [
   "experimental-features = nix-command flakes", "build-users-group =", "sandbox = true", "sandbox-fallback = true",
-  "auto-optimise-store = true", `min-free = ${NIX_MIN_FREE}`, `max-free = ${NIX_MAX_FREE}`,
+  "auto-optimise-store = true", "min-free = 0",
 ].join("\n");

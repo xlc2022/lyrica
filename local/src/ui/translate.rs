@@ -11,16 +11,9 @@ use crate::host::{Host, HostError};
 use crate::state::task_name;
 use crate::theme;
 
-pub const LANGUAGES: [(&str, &str); 8] = [
-    ("English", "en"),
-    ("Chinese", "zh"),
-    ("Japanese", "ja"),
-    ("Korean", "ko"),
-    ("Spanish", "es"),
-    ("French", "fr"),
-    ("German", "de"),
-    ("Italian", "it"),
-];
+/// The languages Headless Koharu has typefaces for (it has none for Korean).
+pub const LANGUAGES: [(&str, &str); 7] =
+    [("English", "en"), ("Chinese", "zh"), ("Japanese", "ja"), ("Spanish", "es"), ("French", "fr"), ("German", "de"), ("Italian", "it")];
 
 #[derive(Clone, Debug)]
 pub struct Line {
@@ -48,6 +41,8 @@ pub struct TranslateView {
     pub scan: Option<String>,
     pub lines: Vec<Line>,
     pub result: Option<String>,
+    /// The scan has been lettered once: Letter then sends only edited lines.
+    lettered: bool,
     pub stage: Option<&'static str>,
     pub error: Option<String>,
     /// The running job, so Stop can end it.
@@ -64,6 +59,12 @@ impl TranslateView {
         }
         self.job += 1;
         self.stage = None;
+    }
+
+    /// The lines Letter sends: all of them until the picture has been lettered
+    /// (that failed, or was stopped), then those edited since.
+    fn to_letter(&self) -> Vec<Line> {
+        self.lines.iter().filter(|l| l.edited || !self.lettered).cloned().collect()
     }
 }
 
@@ -86,6 +87,7 @@ pub fn handle(s: &mut Session, job: u64, m: Msg) {
             match r {
                 Ok((p, sent)) => {
                     v.result = Some(p);
+                    v.lettered = true;
                     // A line edited while its older text was lettered waits for the next Letter.
                     for l in &mut v.lines {
                         l.edited &= !sent.iter().any(|x| x.line == l.line && x.to == l.to);
@@ -139,6 +141,11 @@ async fn translate_lines(model: &Model, lines: &[Line], language: &str, latin: b
     Ok(got)
 }
 
+/// Whether a language of the list is written in Latin letters.
+fn latin(code: &str) -> bool {
+    !matches!(code, "zh" | "ja")
+}
+
 struct Job {
     koharu: Host,
     reader: Option<Model>,
@@ -182,9 +189,8 @@ fn start(s: &mut Session, rt: &tokio::runtime::Runtime, waker: &Waker, reread: b
     };
     let v = &mut s.translate;
     v.stop();
-    // Only the lines edited since the last lettering, on the scan the host keeps.
-    let again: Option<(String, Vec<Line>)> =
-        if reread { None } else { v.scan.clone().map(|scan| (scan, v.lines.iter().filter(|l| l.edited).cloned().collect())) };
+    // On the scan the host keeps.
+    let again: Option<(String, Vec<Line>)> = if reread { None } else { v.scan.clone().map(|scan| (scan, v.to_letter())) };
     // Lettering the same scan again replaces its own result; a new
     // translation never replaces a file already there.
     let replace = again.as_ref().and(v.result.clone());
@@ -193,6 +199,7 @@ fn start(s: &mut Session, rt: &tokio::runtime::Runtime, waker: &Waker, reread: b
     if reread {
         v.lines.clear();
         v.result = None;
+        v.lettered = false;
         v.scan = None;
     }
     let (store, waker, number) = (s.store.clone(), waker.clone(), v.job);
@@ -241,14 +248,14 @@ fn start(s: &mut Session, rt: &tokio::runtime::Runtime, waker: &Waker, reread: b
             }
             tell(Msg::Stage("Lettering"));
             let letter = |lines: &[Line]| {
-                let body = json!({ "scan": scan, "lines": lines.iter().filter(|l| !l.to.trim().is_empty()).map(|l| json!({ "line": l.line, "to": l.to })).collect::<Vec<_>>() });
+                let body = json!({ "scan": scan, "language": job.language.1, "lines": lines.iter().filter(|l| !l.to.trim().is_empty()).map(|l| json!({ "line": l.line, "to": l.to })).collect::<Vec<_>>() });
                 let k = job.koharu.clone();
                 async move { k.koharu_letter(body, &token()).await }
             };
             let png = match letter(&lines).await {
                 Ok((png, _)) => png,
-                Err(e) if e.downcast_ref::<HostError>().is_some_and(|h| h.code == "invalid") && fresh => {
-                    // A glyph the font lacks: one retry with the lines romanised.
+                Err(e) if e.downcast_ref::<HostError>().is_some_and(|h| h.code == "invalid") && fresh && latin(&job.language.1) => {
+                    // A name left in Chinese or Japanese, which a Latin font lacks: one retry with the lines romanised.
                     let got = translate_lines(&job.writer, &lines, &job.language.0, true).await?;
                     for l in lines.iter_mut() {
                         if let Some((_, t)) = got.iter().find(|(n, _)| *n == l.line) {
@@ -312,6 +319,7 @@ fn pick_source(v: &mut TranslateView, p: String) {
     v.scan = None;
     v.lines.clear();
     v.result = None;
+    v.lettered = false;
 }
 
 /// A drop on Translate, sealed: its first picture is the one translated.
@@ -388,19 +396,17 @@ pub fn ui(s: &mut Session, rt: &tokio::runtime::Runtime, waker: &Waker, ui: &mut
     });
     ui.add_space(8.0);
     let v = &mut s.translate;
-    let edited = v.lines.iter().any(|l| l.edited);
+    let any = !v.to_letter().is_empty();
     ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
         egui::Frame::new().inner_margin(egui::Margin::symmetric(24, 0)).show(ui, |ui| {
             if !v.lines.is_empty() {
                 ui.horizontal(|ui| {
                     w::eyebrow(ui, "Lines");
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                        // Greyed out until a line is edited, and while a job runs.
-                        let r = ui.add_enabled_ui(edited && v.stage.is_none(), |ui| w::secondary(ui, None, "Letter", true)).inner;
-                        if r.on_hover_text("Letters the edited lines again")
-                            .on_disabled_hover_text("Letters the edited lines again")
-                            .clicked()
-                        {
+                        // Greyed out while nothing waits to be lettered, and while a job runs.
+                        let r = ui.add_enabled_ui(any && v.stage.is_none(), |ui| w::secondary(ui, None, "Letter", true)).inner;
+                        let tip = if v.lettered { "Letters the edited lines again" } else { "Letters every line" };
+                        if r.on_hover_text(tip).on_disabled_hover_text(tip).clicked() {
                             go = Some(false);
                         }
                     });
@@ -460,9 +466,22 @@ mod tests {
         assert_eq!(shown, ["Hi", "Bye", "Ah"]);
         s.translate.lines[1].to = "Goodbye".into();
         handle(&mut s, job, Msg::Lettered(Ok(("a.en.png".into(), vec![line(1, "Hi", true), line(2, "Bye", true)]))));
-        let waiting: Vec<bool> = s.translate.lines.iter().map(|l| l.edited).collect();
-        assert_eq!(waiting, [false, true, false]);
+        let waiting: Vec<u64> = s.translate.to_letter().iter().map(|l| l.line).collect();
+        assert_eq!(waiting, [2]);
         assert_eq!(s.translate.result.as_deref(), Some("a.en.png"));
+    }
+
+    /// Lettering that failed leaves a picture with no line in it yet.
+    #[test]
+    fn after_a_failed_lettering_every_line_is_sent() {
+        let rt = tokio::runtime::Runtime::new().unwrap();
+        let (_dir, mut s, ..) = crate::ui::tests::session(&rt);
+        pick_source(&mut s.translate, "a.png".into());
+        let job = s.translate.job;
+        handle(&mut s, job, Msg::Read { scan: "x".into(), lines: vec![line(1, "Hi", false), line(2, "Bye", false)] });
+        handle(&mut s, job, Msg::Lettered(Err("The host is busy.".into())));
+        s.translate.lines[0].edited = true;
+        assert_eq!(s.translate.to_letter().len(), 2);
     }
 
     #[test]

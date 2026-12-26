@@ -1173,8 +1173,9 @@ pipeline").
 - The lines of a picture come with their crops and no text. The image tool
   has the model of the `vision` task read them, one crop for each call.
 
-**Letter.** `letterImage(ctx, { offeringId, scan, lines: [{ line, to, size?, fit? }] }, opts)`
-posts the translations of the agent to `/host/v1/koharu/letter`.
+**Letter.** `letterImage(ctx, { offeringId, scan, language, lines: [{ line, to, size?, fit? }] }, opts)`
+posts the translations of the agent and their language to
+`/host/v1/koharu/letter`.
 
 - It posts to that same offering only (`Need.only`), because no other host
   holds the scan.
@@ -1343,6 +1344,8 @@ declares create, edit, mask, references, sizes, count and tier mappings.
   model-ID restriction.
 - Creation uses `/images/generations` (or multipart `/images/edits` with
   references). Editing uses multipart `/images/edits`.
+- A mask, white where the image can change, goes out as OpenAI reads it
+  (`mask.ts`): a PNG of the size of the image, transparent there. Either picture may have at most 50 megapixels.
 - Fast asks for low quality, and quality asks for high.
 - GPT Image 1 models use the nearest supported canvas shape. Other models
   get the requested dimensions.
@@ -1569,7 +1572,9 @@ How the capability is found:
 
 **`transcribe(ctx, wav, { language?, signal? })`** sends a 16 kHz mono WAV
 clip (a maximum of 10 minutes) to `/v1/audio/transcriptions`. It returns
-`{ text, resolution, audioSeconds }`.
+`{ text, resolution, audioSeconds }`. A paired host has 20 minutes to
+answer, because it keeps a request in the queue of its GPU for up to 15
+minutes. All other endpoints have 2 minutes.
 
 **`speak(ctx, text, { voice?, speed?, language?, instruct?, signal? })`**
 asks `/v1/audio/speech` for one piece of text with
@@ -2599,8 +2604,11 @@ Sign-in (`POST …/plans/sign-in` with `plan: "claude"`) runs
 `user.db`, `claude.plain:<endpoint>`) gives Claude Code its own system
 prompt and none of that of Lyrica.
 
-- The provider drops the Lyrica system prompt, the top extension sends no
-  top, and `lyrica-turn` contains only the time.
+- The provider drops the Lyrica system prompt, and `lyrica-turn` contains
+  only the time.
+- The prompt is still set for the turn. Thus, when Claude is away and the
+  turn falls back to another model, that model has the persona, memory and
+  tool guidance, without recall and topics.
 - Thus there is no persona, no pinned messages, no recall and no recent
   work.
 - The tools still operate through their MCP descriptions, and the agent can

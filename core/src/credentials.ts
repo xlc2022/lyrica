@@ -1,4 +1,4 @@
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, renameSync, rmSync } from "node:fs";
 import { join } from "node:path";
 
@@ -72,8 +72,11 @@ export class SystemdCredentials implements CredentialStore {
   }
 
   unavailable(): string | undefined {
-    return this.seal === systemdSeal && !onPath("systemd-creds") ? "systemd-creds is not installed" : undefined;
+    if (this.seal !== systemdSeal) return undefined;
+    if (!onPath("systemd-creds")) return "systemd-creds is not installed";
+    return process.getuid?.() === 0 ? undefined : (this.tooOld ??= userSealing()) || undefined;
   }
+  private tooOld: string | undefined;
 
   private path(name: string): string { return join(this.dir, checkName(name)); }
 }
@@ -81,6 +84,12 @@ export class SystemdCredentials implements CredentialStore {
 function checkName(name: string): string {
   if (!/^[A-Za-z0-9_-]{1,80}$/.test(name)) throw new Error(`unusable credential name: ${name}`);
   return name;
+}
+
+/** Why this machine's systemd can't seal for a user other than root (`--user`), if it can't. */
+function userSealing(): string {
+  const version = Number(/^systemd (\d+)/.exec(spawnSync("systemd-creds", ["--version"], { encoding: "utf8", timeout: 5000 }).stdout ?? "")?.[1]);
+  return version >= 256 ? "" : `systemd 256 or later is needed${version ? `; this machine has ${version}` : ""}`;
 }
 
 const onPath = (cmd: string) => (process.env.PATH ?? "").split(":").some((d) => d && existsSync(join(d, cmd)));

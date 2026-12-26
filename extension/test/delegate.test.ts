@@ -257,7 +257,7 @@ describe("delegate", () => {
 
   it("starts a subagent's commands in the one repository it was handed, or in the folder the run names", async () => {
     const read: string[] = [];
-    const target: ExecutionTarget = { name: "sandbox", cwd: async () => "/workspace", folders: () => [],
+    const target: ExecutionTarget = { name: "sandbox", cwd: async () => "/workspace", home: async () => "/workspace", folders: () => [],
       ops: () => ({ read: { access: async () => {}, readFile: async (path: string) => { read.push(path); return Buffer.from("hosts/\nmodules/\n"); } } }) as unknown as ToolOps };
     let ws!: Workspace;
     const s = await setup({ workspace: (m) => (ws = new (class extends Workspace { override targetFor(_t: WorkspaceThread) { return target; } })(m.keyring, m.users, { excludePorts: [] })) });
@@ -457,7 +457,7 @@ describe("delegate", () => {
 
   it("stops a subagent whose model goes quiet, not one that keeps working, waits for approval or runs a silent command", async () => {
     const scratch = tempDir();
-    const target: ExecutionTarget = { name: "sandbox", cwd: async () => scratch, ops: () => ({ bash: createLocalBashOperations() } as unknown as ToolOps), folders: () => [] };
+    const target: ExecutionTarget = { name: "sandbox", cwd: async () => scratch, home: async () => scratch, ops: () => ({ bash: createLocalBashOperations() } as unknown as ToolOps), folders: () => [] };
     let answer = gate();
     let ws!: Workspace;
     const s = await setup({
@@ -685,8 +685,17 @@ describe("delegate", () => {
     writeFileSync(join(repo, "README.md"), "hello\n");
     git("add", ".");
     git("-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "init");
+    // Git fails to change its list of worktrees while another command changes it.
+    const bash = createLocalBashOperations();
+    let changing = 0;
+    let overlapped = false;
+    const exec: typeof bash.exec = async (command, ...rest) => {
+      if (!/ worktree (add|remove) /.test(command)) return bash.exec(command, ...rest);
+      overlapped ||= ++changing > 1;
+      try { await sleep(100); return await bash.exec(command, ...rest); } finally { changing--; }
+    };
     // Commands run on this host in a scratch folder, standing in for the sandbox.
-    const target: ExecutionTarget = { name: "sandbox", cwd: async () => scratch, ops: () => ({ bash: createLocalBashOperations() } as unknown as ToolOps), folders: () => [] };
+    const target: ExecutionTarget = { name: "sandbox", cwd: async () => scratch, home: async () => scratch, ops: () => ({ bash: { exec } } as unknown as ToolOps), folders: () => [] };
     let ws!: Workspace;
     const s = await setup({ limits: { concurrency: 3 }, workspace: (m) => {
       ws = new (class extends Workspace { override targetFor(_t: WorkspaceThread) { return target; } })(m.keyring, m.users, { excludePorts: [] });
@@ -707,6 +716,7 @@ describe("delegate", () => {
     // Each writer's worktree is gone once it's done; its branch stays.
     for (const t of trees) expect(existsSync(t)).toBe(false);
     expect(git("worktree", "list")).not.toContain("worktrees");
+    expect(overlapped).toBe(false);
     expect(git("branch", "--list", "lyrica/*")).toContain(`lyrica/${run.id}-2`);
     expect(run.result).toContain(`its commits are on branch lyrica/${run.id}-1`);
     const writers = s.delegation.status(parent).filter((r) => r.role === "worker");
@@ -1254,7 +1264,7 @@ describe("talking with subagents", () => {
 
   it("asks before a writer's commands where its parent asks, and refuses on deny or stop", async () => {
     const scratch = tempDir();
-    const target: ExecutionTarget = { name: "sandbox", cwd: async () => scratch, ops: () => ({ bash: createLocalBashOperations() } as unknown as ToolOps), folders: () => [] };
+    const target: ExecutionTarget = { name: "sandbox", cwd: async () => scratch, home: async () => scratch, ops: () => ({ bash: createLocalBashOperations() } as unknown as ToolOps), folders: () => [] };
     let answer: (r: { tool: string; role: string; threadId: string; runId: string; input: Record<string, unknown> }) => Promise<boolean> = async () => true;
     const asked: { tool: string; role: string; threadId: string; parentThreadId: string; runId: string }[] = [];
     let ws!: Workspace;
@@ -1307,7 +1317,7 @@ describe("talking with subagents", () => {
 
   it("starts only read-only roles from a thread in Plan mode, and they only read", async () => {
     const scratch = tempDir();
-    const target: ExecutionTarget = { name: "sandbox", cwd: async () => scratch, ops: () => ({ bash: createLocalBashOperations() } as unknown as ToolOps), folders: () => [] };
+    const target: ExecutionTarget = { name: "sandbox", cwd: async () => scratch, home: async () => scratch, ops: () => ({ bash: createLocalBashOperations() } as unknown as ToolOps), folders: () => [] };
     let ws!: Workspace;
     const s = await setup({ workspace: (m) => (ws = new (class extends Workspace { override targetFor(_t: WorkspaceThread) { return target; } })(m.keyring, m.users, { excludePorts: [] })) });
     s.cloud.respond((r) => {

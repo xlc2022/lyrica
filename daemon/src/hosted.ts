@@ -3,7 +3,7 @@ import { BUILD } from "./build.ts";
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
 import { SessionManager, type AgentSession, type AgentSessionEvent } from "@earendil-works/pi-coding-agent";
 import {
-  ANSWER, answerMark, callArgs, recentWorkAllowed, WELCOME_LIMITS, alwaysAllowPrefix, CloudModelForbidden, ContextUnknown, FROM_PARENT, fromParent, HEALTH_MS, isPlan, isPlanLimit, planLimitReset, replyFailure, cantRun, NoModel, Offline, PlanWaiting, ROUTINE, WAKEUP, WATCHING, WATCHING_MARK,
+  ANSWER, zoneOf, answerMark, callArgs, recentWorkAllowed, WELCOME_LIMITS, alwaysAllowPrefix, CloudModelForbidden, ContextUnknown, FROM_PARENT, fromParent, HEALTH_MS, isPlan, isPlanLimit, planLimitReset, replyFailure, cantRun, NoModel, Offline, PlanWaiting, ROUTINE, WAKEUP, WATCHING, WATCHING_MARK,
   createTask, type ChildStatus, type JobProgress, type Memory, type Models, type PersonaStore, type Pool, type PoolView, type Skill, type Users, type Workspace,
 } from "@lyrica/core";
 import {
@@ -555,10 +555,11 @@ export class HostedThread {
   private recentWork(view: PoolView): string | undefined {
     if (!this.recentWorkIds) return undefined;
     const local = this.o.models.callContext(this.userId, this.pool, this.threadId).localOnly;
+    const zone = zoneOf(this.o.users.get(this.userId)?.profile ?? {});
     const work = this.recentWorkIds.map(id => {
       const row = view.own.getThread(id);
       if (!row || !recentWorkAllowed(row, this.o.models.callContext(this.userId, this.pool, id).localOnly, local)) throw new Error("selected work is no longer readable by this project");
-      return `[t:${id}]\n${view.own.latestEntries(id, WELCOME_LIMITS.entries).map(formatEntry).join("\n\n")}`;
+      return `[t:${id}]\n${view.own.latestEntries(id, WELCOME_LIMITS.entries).map((e) => formatEntry(e, zone)).join("\n\n")}`;
     }).join("\n\n").slice(0, WELCOME_LIMITS.chars);
     const keepsSource = this.recentWorkIds.length === 1 && this.recentWorkIds[0] === this.recentWorkSource;
     const directions = keepsSource
@@ -1225,7 +1226,8 @@ export class HostedThread {
           if (!(err instanceof Offline)) return send();
           if (waiting()) this.waitForModel();
         });
-    }, ms);
+    // Node's timer fires at once past 24.8 days, which a monthly limit can be: a longer wait asks again each day.
+    }, Math.min(ms, 86_400_000));
     this.held.unref();
   }
 

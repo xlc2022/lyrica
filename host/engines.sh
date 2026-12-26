@@ -1,6 +1,7 @@
 # Which engines this host has (README.md, "Engines"). Sourced by install.sh,
-# from host/, after it knows the GPUs: VENDOR, AMD_BACKEND, CAPS (the NVIDIA
-# cards' compute capabilities), DRIVER, CMP, CMP_ONLY and CMP_IMAGES (images go
+# from host/ after prebuilt.sh, once it knows the GPUs: VENDOR, AMD_BACKEND, CAPS (the NVIDIA
+# cards' compute capabilities), DRIVER, CUDA_COMPAT (1 when CUDA's forward-compat library may run on a
+# card of 7.5 or newer), CMP, CMP_ONLY and CMP_IMAGES (images go
 # to a CMP 100-210, where stable-diffusion.cpp makes them in ComfyUI's place).
 #
 # WANTED is the choice, kept as ENGINES in .env. ACTIVE is what of it this
@@ -33,26 +34,53 @@ engine_hidden() {
   esac
 }
 
+# Why no card here is of compute capability $1 or newer; nothing when one is.
+# No capability read isn't a reason: nvidia-smi may not name it.
+card_refused() {
+  [[ -z $CAPS ]] || awk -v caps="$CAPS" -v min="$1" 'BEGIN { n = split(caps, c, " "); for (i = 1; i <= n; i++) if (c[i] + 0 >= min) exit 0; exit 1 }' ||
+    echo "needs an NVIDIA GPU of compute capability $1 or newer"
+}
+# Why the driver is too old for CUDA 13, when it is known.
+driver_refused() { [[ -z $DRIVER || ${DRIVER%%.*} -ge 580 ]] || echo "needs NVIDIA driver 580 or newer (this host has $DRIVER)"; }
+
 # Why this machine can't run engine $1; nothing when it can.
 engine_refused() {
+  local reason=
   case $1 in
-    kokoro) return 0 ;;
+    kokoro) [[ $VENDOR == nvidia ]] || return 0 ;;
     comfyui|vllm) [[ $VENDOR == nvidia || $VENDOR:$AMD_BACKEND == amd:rocm ]] || { echo "needs an NVIDIA GPU, or AMD with ROCm"; return 0; } ;;
     *) [[ $VENDOR == nvidia ]] || { echo "needs an NVIDIA GPU"; return 0; } ;;
   esac
+  [[ $VENDOR == nvidia ]] || return 0
   case $1 in
-    vllm) [[ $CMP_ONLY == 0 ]] || echo "can't run on a CMP 100-210" ;;
-    koharu|whispercpp)
-      # host-api uses a CMP 100-210 for whisper.cpp, and no other card this old.
-      [[ $1 == whispercpp && $CMP == 1 ]] && return 0
-      # No capability read isn't a reason: nvidia-smi may not name it.
-      [[ -z $CAPS ]] || awk -v caps="$CAPS" 'BEGIN { n = split(caps, c, " "); for (i = 1; i <= n; i++) if (c[i] + 0 >= 7.5) exit 0; exit 1 }' ||
-        echo "needs an NVIDIA GPU of compute capability 7.5 or newer" ;;
+    # ComfyUI stands for stable-diffusion.cpp where a CMP 100-210 makes the images (want_engine).
+    comfyui) [[ $CMP_IMAGES == 1 ]] || { reason=$(card_refused 7.5); reason=${reason:-$(driver_refused)}; } ;;
+    vllm)
+      if [[ $CMP_ONLY == 1 ]]; then reason="can't run on a CMP 100-210"
+      else reason=$(card_refused 7.5)
+      fi
+      # Its image has CUDA's forward-compat library, which runs on data-center cards from driver 570:
+      # below that install.sh leaves the library out (NO_CUDA_COMPAT).
+      [[ -n $reason || ( $CUDA_COMPAT == 1 && ${DRIVER%%.*} -ge 570 ) ]] || reason=$(driver_refused) ;;
+    koharu) reason=$(card_refused 7.5); reason=${reason:-$(driver_refused)} ;;
+    # Their images have Volta's kernels, or an image that has them is chosen where no card is newer (volta_speech).
+    kokoro|whispercpp) reason=$(card_refused 7.0) ;;
+    qwen-tts)
+      reason=$(card_refused 7.0)
+      [[ -n $reason || $(qwen_flavour "$CAPS") != cu130 ]] || reason=$(driver_refused) ;;
     # Its kernels are built for Volta alone: a V100, or a CMP 100-210.
-    strata) [[ $CMP == 1 || " $CAPS " == *" 7.0 "* ]] || echo "needs a V100-class NVIDIA GPU (compute capability 7.0)" ;;
-    maya) [[ -n $DRIVER && ${DRIVER%%.*} -ge 580 ]] || echo "needs NVIDIA driver 580 or newer (this host has ${DRIVER:-none})" ;;
+    strata) [[ $CMP == 1 || " $CAPS " == *" 7.0 "* ]] || reason="needs a V100-class NVIDIA GPU (compute capability 7.0)" ;;
+    maya)
+      reason=$(card_refused 7.5)
+      [[ -n $reason || -n $DRIVER ]] || reason="needs NVIDIA driver 580 or newer (this host has none)"
+      reason=${reason:-$(driver_refused)} ;;
   esac
+  [[ -z $reason ]] || echo "$reason"
 }
+
+# Whether Kokoro's speech server needs Volta's kernels: beside a CMP 100-210,
+# or where no card is newer (host-api's main.ts has the same rule).
+volta_speech() { [[ $CMP == 1 || -n $(card_refused 7.5) ]]; }
 
 # The choice before this run, from: the --engines flag, the NixOS module, .env,
 # everything a host from before the choice had, or a new host's default.
@@ -88,7 +116,11 @@ choose_engines() { # given, the flag's list, the module's file, .env existed
       elif ! engine_hidden "$id" && [[ -z $(engine_refused "$id") ]]; then want_engine "$id"
       fi
     done
-  elif [[ -z $(engine_refused comfyui) ]]; then want_engine comfyui
+  else
+    reason=$(engine_refused comfyui)
+    if [[ -z $reason ]]; then want_engine comfyui
+    elif [[ $VENDOR == nvidia ]]; then say "ComfyUI left out: it $reason."
+    fi
   fi
 }
 

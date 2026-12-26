@@ -1,5 +1,5 @@
 import { DEFAULT_BUDGETS, type PinnedText } from "./assemble.ts";
-import { ABOUT_USER, kindOf, projectSlug, lookPointer, pageText, projectSection, readView, resolve, scopeOf, searchView, wordsOnlyPools, type Hit, type Pool, type QueryVectors, type RecallHow, type ViewSearchOptions, type PoolView, type Profile, type Scope, type StoredEntry, type Item } from "@lyrica/core";
+import { ABOUT_USER, kindOf, localDate, localTime, projectSlug, lookPointer, pageText, projectSection, readView, resolve, scopeOf, searchView, wordsOnlyPools, zoneOf, type Hit, type Pool, type QueryVectors, type RecallHow, type ViewSearchOptions, type PoolView, type Profile, type Scope, type StoredEntry, type Item } from "@lyrica/core";
 
 /** What memory contributes to the prompt. Every field is optional. */
 export interface MemorySections {
@@ -19,7 +19,7 @@ export interface MemorySections {
   recall?: string;
   /** What `recall` shows, by ID: the turn keeps it, for the "Recalled" marker and the eval. */
   recalled?: RecallShown;
-  /** The item from sleep this thread was started from: the agent opens with it. No other thread sees items. */
+  /** The item from sleep this thread was started from, until the agent has answered: it opens with it. No other thread sees items. */
   opening?: string;
   lastTalk?: Date;
 }
@@ -185,22 +185,27 @@ export async function memorySections(view: PoolView, prompt: string, ctx: Memory
   const shown = (id: string) => !ctx.hide?.(id);
   const outside = at.stores.filter((s) => s.areas.includes(null));
   const mainPage = at.project && own.mainPageOf(at.project)?.id;
+  // By ID and not by last change, which `pageIndex` gives: a saved line would move its page to the front, and a new order is
+  // a changed section, sent whole again to every open conversation (principle 8).
+  const byId = <T>(rows: T[], id: (row: T) => string): T[] => rows.sort((a, b) => (id(a) < id(b) ? -1 : 1));
   const index = at.stores.flatMap(({ prefix, store, areas }) => [
     // A project's main page is in its project section, whole.
-    ...store.pageIndex(areas).filter((p) => !(prefix === "" && p.id === mainPage) && shown(prefix + p.id)).map((p) => `- [${prefix}${p.id}] ${p.title}: ${p.summary}`),
+    ...byId(store.pageIndex(areas), (p) => p.id).filter((p) => !(prefix === "" && p.id === mainPage) && shown(prefix + p.id)).map((p) => `- [${prefix}${p.id}] ${p.title}: ${p.summary}`),
     // A project is listed by its title and main page: neither shows where the project's own words are hidden.
-    ...(areas.includes(null) ? store.projectsIndex().filter((p) => !(prefix === "" && p.project === at.project) && shown(`${prefix}t:${p.project}`) && shown(`${prefix}p:${projectSlug(p.project)}`)).map((p) => `- Project "${p.title}"${p.summary ? `: ${p.summary}` : ""}`) : []),
+    ...(areas.includes(null) ? byId(store.projectsIndex(), (p) => p.project).filter((p) => !(prefix === "" && p.project === at.project) && shown(`${prefix}t:${p.project}`) && shown(`${prefix}p:${projectSlug(p.project)}`)).map((p) => `- Project "${p.title}"${p.summary ? `: ${p.summary}` : ""}`) : []),
   ]).join("\n");
   const about = outside.filter(({ prefix }) => shown(prefix + ABOUT_USER)).flatMap(({ prefix, store }) => {
     const text = pageText((store.get(ABOUT_USER)?.lines ?? []).filter((l) => shown(prefix + l.id)));
     return text ? [{ id: prefix + ABOUT_USER, text }] : [];
   });
   // What the prompt already holds whole: recall never spends a place on it.
-  const supplied = new Set(outside.filter(({ prefix }) => shown(prefix + ABOUT_USER)).flatMap(({ prefix, store }) => (store.get(ABOUT_USER)?.lines ?? []).map((l) => prefix + l.id)));
+  const aboutLines = outside.filter(({ prefix }) => shown(prefix + ABOUT_USER)).flatMap(({ prefix, store }) => (store.get(ABOUT_USER)?.lines ?? []).map((l) => prefix + l.id));
+  const supplied = new Set(aboutLines);
   if (mainPage) for (const l of own.get(mainPage)?.lines ?? []) supplied.add(l.id);
   const recalled = ctx.recall && prompt.trim() ? await recallSections(view, at, prompt, ctx, supplied) : undefined;
-  ctx.reached?.([...(recalled?.shown ? [...recalled.shown.lines, ...recalled.shown.context] : []), ...about.map((p) => p.id)]);
-  const item = own.itemForThread(ctx.threadId);
+  ctx.reached?.([...(recalled?.shown ? [...recalled.shown.lines, ...recalled.shown.context] : []), ...about.map((p) => p.id), ...aboutLines.filter(shown)]);
+  // Only until it has answered: an aborted, empty reply doesn't count.
+  const item = own.hasReply(ctx.threadId) ? undefined : own.itemForThread(ctx.threadId);
   return {
     notice: own.getThread(ctx.threadId)?.unlogged ? UNLOGGED_NOTICE : undefined,
     wake: at.project || !shown("wake") ? undefined : own.getWake(),
@@ -385,9 +390,10 @@ function tail(text: string, max: number): string {
  * said it, so hits from different speakers don't blend.
  */
 export function formatHit(h: Recalled, user: MemoryContext["user"]): string {
+  const zone = zoneOf(user.profile);
   const kind = h.kind === "entry" ? (h.origin === "user" ? `entry by ${user.profile.displayName}` : h.origin === "lyrica" ? "entry by you" : "tool result")
     : h.kind === "line" && h.page ? `line on [${h.page}] "${h.title ?? ""}"` : h.kind;
-  const labels = [kind, h.at?.slice(0, 10), h.thread && `thread "${h.thread}"`, authorLabel(h.author, user)].filter(Boolean);
+  const labels = [kind, h.at && localDate(new Date(h.at), zone), h.thread && `thread "${h.thread}"`, authorLabel(h.author, user)].filter(Boolean);
   const answered = h.answered && ` (replying to ${h.answered.role === "assistant" ? "you" : user.profile.displayName}: "${h.answered.text}")`;
   return `[${h.id}] (${labels.join(", ")}) ${h.snippet}${answered ?? ""}`;
 }
@@ -400,22 +406,29 @@ function authorLabel(author: string | undefined, user: MemoryContext["user"]): s
 /**
  * A memory or a stretch of a past thread, as `read_memory` shows it, with the ID it was found under (`general/…` when
  * the thread's own pool didn't hold the bare ID); no ID when nothing was found, or it is outside the thread's scope.
+ * `lines`: every line it shows, for `reached`: a page's, or those around a line.
  */
-export function readMemory(view: PoolView, asked: string, ctx: Pick<MemoryContext, "threadId" | "user" | "hide" | "scope">, page?: "back" | "on"): { id?: string; text: string } {
+export function readMemory(view: PoolView, asked: string, ctx: Pick<MemoryContext, "threadId" | "user" | "hide" | "scope">, page?: "back" | "on"): { id?: string; text: string; lines?: string[] } {
   const at = scopeFor(view, ctx);
   const { id, found } = readAnywhere(at, asked.trim(), ctx.threadId, page);
-  const text = found && !ctx.hide?.(id) ? shown(at, id, found, ctx) : undefined;
-  return text ? { id, text } : { text: `Nothing found for ${asked}.` };
+  const lines: string[] = [];
+  const text = found && !ctx.hide?.(id) ? shown(at, id, found, ctx, lines) : undefined;
+  return text ? { id, text, ...(lines.length ? { lines } : {}) } : { text: `Nothing found for ${asked}.` };
 }
 
-function shown(at: Scope, id: string, found: NonNullable<ReturnType<typeof readView>>, ctx: Pick<MemoryContext, "user" | "hide">): string | undefined {
+function shown(at: Scope, id: string, found: NonNullable<ReturnType<typeof readView>>, ctx: Pick<MemoryContext, "user" | "hide">, lines: string[]): string | undefined {
   // What is read from another pool keeps its prefix, so an ID copied from it opens again.
   const prefix = /^(?:general|private)\//.exec(id)?.[0] ?? "";
-  if (found.entries) return found.entries.filter((e) => !ctx.hide?.(prefix + e.id)).map((e) => formatEntry({ ...e, id: prefix + e.id })).join("\n\n") || undefined;
+  const zone = zoneOf(ctx.user.profile);
+  const day = (at: string) => localDate(new Date(at), zone);
+  if (found.entries) return found.entries.filter((e) => !ctx.hide?.(prefix + e.id)).map((e) => formatEntry({ ...e, id: prefix + e.id }, zone)).join("\n\n") || undefined;
   const item = found.item as Item;
-  const line = (l: { id: string; text: string; author: string }) => `- [${prefix}${l.id}]${authorLabel(l.author, ctx.user) ? ` (${authorLabel(l.author, ctx.user)})` : ""} ${l.text}`;
+  const line = (l: { id: string; text: string; author: string }) => {
+    lines.push(prefix + l.id);
+    return `- [${prefix}${l.id}]${authorLabel(l.author, ctx.user) ? ` (${authorLabel(l.author, ctx.user)})` : ""} ${l.text}`;
+  };
   if (item.kind === "page") {
-    const head = ["page", item.title, item.summary, `updated ${item.updatedAt.slice(0, 10)}`].filter(Boolean).join(", ");
+    const head = ["page", item.title, item.summary, `updated ${day(item.updatedAt)}`].filter(Boolean).join(", ");
     return [`[${id}] (${head})`, ...(item.lines ?? []).filter((l) => !ctx.hide?.(prefix + l.id)).map(line)].join("\n");
   }
   if (item.kind === "line") {
@@ -424,12 +437,12 @@ function shown(at: Scope, id: string, found: NonNullable<ReturnType<typeof readV
     const section = store.pageSection(item.id, 2);
     const from = (item.sources ?? []).filter((c) => !ctx.hide?.(prefix + c)).map((c) => prefix + c);
     return [
-      `[${id}] (line on [${prefix}${item.page}] "${section?.title ?? ""}", ${[authorLabel(item.author, ctx.user), `updated ${item.updatedAt.slice(0, 10)}`].filter(Boolean).join(", ")})`,
+      `[${id}] (line on [${prefix}${item.page}] "${section?.title ?? ""}", ${[authorLabel(item.author, ctx.user), `updated ${day(item.updatedAt)}`].filter(Boolean).join(", ")})`,
       ...(section?.lines ?? []).filter((l) => !ctx.hide?.(prefix + l.id)).map(line),
       from.length ? `Came from: ${from.join(", ")}` : "",
     ].filter(Boolean).join("\n");
   }
-  return `[${id}] (${item.kind}, updated ${item.updatedAt.slice(0, 10)})\n${item.text}`;
+  return `[${id}] (${item.kind}, updated ${day(item.updatedAt)})\n${item.text}`;
 }
 
 /**
@@ -448,10 +461,11 @@ function readAnywhere(at: Scope, id: string, fromThread: string, page?: "back" |
   return { id, found };
 }
 
-/** One entry of a past thread, cut as `read_memory` cuts it. */
-export function formatEntry(e: StoredEntry): string {
+/** One entry of a past thread, cut as `read_memory` cuts it, with its time in the user's zone, as the prompt's date line gives now. */
+export function formatEntry(e: StoredEntry, zone: string): string {
+  const at = new Date(e.createdAt);
   const text = lookPointer(e.text) ?? (e.text.length > 1500 ? `${e.text.slice(0, 1500)}…` : e.text);
-  return `[${e.id}] ${e.role} (${e.createdAt.slice(0, 16).replace("T", " ")}): ${text || "(no text)"}`;
+  return `[${e.id}] ${e.role} (${localDate(at, zone)} ${localTime(at, zone)}): ${text || "(no text)"}`;
 }
 
 /**

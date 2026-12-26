@@ -8,7 +8,7 @@ import { Icon } from "./icons.tsx";
 import { agentName } from "./name.ts";
 import { href } from "./route.ts";
 import type { ShellContext } from "./Shell.tsx";
-import { clock, ConfirmDialog, dateText, ErrorText, useAction, useDismiss, useLoad } from "./ui.tsx";
+import { clock, ConfirmDialog, dateText, ErrorText, useAction, useDismiss, useLoad, wakeTime } from "./ui.tsx";
 
 const WORDS: Record<UpdaterState, [string, string]> = {
   idle: ["", "Idle"], fetching: ["info", "Fetching"], building: ["info", "Building"], testing: ["info", "Testing"],
@@ -78,7 +78,7 @@ export function UpdatesSection({ ctx }: { ctx: ShellContext }) {
         <p className="muted small">
           Rolled back from <span className="mono">{short(up.lastRollback.from)}</span> to <span className="mono">{short(up.lastRollback.to)}</span> on {day(up.lastRollback.at)} at <span className="num">{clock(up.lastRollback.at)}</span>
           {up.lastRollback.automatic ? `, automatically${up.lastRollback.check ? `, after ${up.lastRollback.check} failed` : ""}` : ""}
-          {up.lastRollback.restoredFrom ? `; the snapshot from ${clock(up.lastRollback.restoredFrom)} was restored` : ""}.
+          {up.lastRollback.restoredFrom ? `; the snapshot from ${wakeTime(up.lastRollback.restoredFrom)} was restored` : ""}.
         </p>
       )}
       {up && up.releases.length > 0 && (
@@ -100,7 +100,7 @@ export function UpdatesSection({ ctx }: { ctx: ShellContext }) {
       )}
       {rollback && (
         <ConfirmDialog title={`Roll back to the release from ${day(rollback.builtAt)}?`} commit={short(rollback.commit)}
-          sentence={rollback.rollback.restores ? `Messages since ${clock(rollback.rollback.restores)} will be lost.` : `The server restarts on it.`} confirm="Roll back" danger
+          sentence={rollback.rollback.restores ? `Messages since ${wakeTime(rollback.rollback.restores)} will be lost.` : `The server restarts on it.`} confirm="Roll back" danger
           onCancel={() => setRollback(undefined)} onConfirm={() => { const c = rollback.commit; setRollback(undefined); void act(`${path}/rollback`, { commit: c }); }} />
       )}
     </section>

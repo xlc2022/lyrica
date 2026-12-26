@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { fakeOpenAI, type ChatRequest, type Reply } from "../../core/test/fake-openai.ts";
 import type { MessagePage, NotificationPage, ThreadEvent, ThreadSettings, ThreadSummary, WakeupInfo } from "../src/api.ts";
 import { browser, daemon, enc, localModel, login, runtime } from "./helpers.ts";
@@ -206,6 +206,21 @@ describe("a plan's usage limit", () => {
       expect(events).not.toContain("turn_start");
       expect(events).not.toContain("notice");
       expect(await s.wakeups()).toHaveLength(1);
+    } finally {
+      s.restore();
+    }
+  });
+
+  it("holds a message through a limit longer than a timer can run, asking again only once a day", async () => {
+    const s = await planFirst({ code: "usage_limit_reached", resets_at: Math.floor(Date.now() / 1000) + 30 * 86_400 });
+    const asked = vi.spyOn(s.models, "resolveLive");
+    try {
+      await s.say("build it");
+      expect((await s.ada.post(`${s.path}/messages`, { text: "and the tests" })).status).toBe(200);
+      await s.stream.until((e) => e.type === "queue" && e.queued.some((q) => q.text === "and the tests"));
+      asked.mockClear();
+      await new Promise((r) => setTimeout(r, 300));
+      expect(asked).not.toHaveBeenCalled();
     } finally {
       s.restore();
     }

@@ -147,7 +147,7 @@ line of reason each: `threads`, `entries`, `pages`, `lines`, `wake`,
 `search_entries` with their row map `search_rows`, and the tables of
 the other features of a pool (`wakeups`, `routines`, `watches`, `skills`,
 `vectors`, `renames`, `recalls`, `artifacts`, `command_outputs`, `tones`,
-`dream_reads`).
+`dream_reads`, `folded`).
 
 A new pool database gets all of them in one baseline step of
 `core/src/migrations.ts`. Each later change is a numbered pool step there,
@@ -286,7 +286,9 @@ widens it.
 
 - **The page index** has one line for each page: its ID, its title and its
   summary. The index outside projects also has one line for each project,
-  with the title and the summary of its main page and no ID.
+  with the title and the summary of its main page and no ID. The lines are
+  in the order of their IDs, not of their last change. Thus a saved line
+  does not send the index again to open conversations.
 - **A private thread** also gets the page about the user and the page index
   of general memory, with the prefix `general/`. The private page about
   the user comes first.
@@ -353,7 +355,12 @@ the title of its page. Thus a search for the subject finds its lines.
 - `search_rows` maps each item to its table and row, because FTS5 cannot
   look up an `UNINDEXED` column. A changed or deleted item is a point
   delete.
-
+- Chinese, Japanese, Korean, Thai, Lao, Khmer and Burmese text goes into
+  the index one character a word (`UNSPACED` in `core/src/store/refs.ts`),
+  and a word of a query in one of them is a phrase of its characters. Thus
+  a word is found inside a clause. The words of such a query come from
+  `Intl.Segmenter`, without common particles. An Embeddings model gets the
+  text as it was written.
 - A query of more than 32 content words searches 32 of them: its quoted
   words (`"…"`, `` `…` ``, up to 8), its last 16 words, then its first.
   Thus a question after a long pasted text is still searched. The query
@@ -831,10 +838,16 @@ from that message stay. To remove the conversation as well, forget the thread.
   what its words cite, is deleted.
 - **WAKE** is written again at the next sleep, also when nothing else is
   new.
-- **Dreams.** `dream_reads` records which lines and threads each dream
-  read. A dream that read what was deleted is deleted too. A private dream
+- **Dreams.** `dream_reads` records which lines, pages and threads each
+  dream was shown, with each line of a page it opened. A dream that read
+  what was deleted is deleted too. A private dream
   that read general memory goes at the next unlock of the private pool
   (`dreamsOnDeleted`).
+- **What sleep folds or moves** is not deleted. `folded` records, by ID,
+  the line that each folded line went into, and each page that sleep
+  emptied. A dream or a question about a folded line goes when the line
+  that holds its words is deleted. A dream stays when only its page was
+  emptied.
 - **Words copied between pools.** A private thread outside projects reads
   general lines. It can thus save the words of a general line as a private
   line that cites a private message. That private line stays when the

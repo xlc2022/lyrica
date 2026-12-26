@@ -359,7 +359,7 @@ export function mp4Seconds(b: Buffer): number | null {
   return scale > 0 && length > 0 ? length / scale : null;
 }
 
-/** An MP4's video track: its size, frame count and frame rate, from its headers. */
+/** An MP4's video track: its size as shown, frame count and frame rate, from its headers. */
 export function mp4Video(b: Buffer): { width: number; height: number; frames: number; fps: number } | null {
   const moov = mp4Moov(b);
   for (let at = moov?.[0] ?? 0; moov;) {
@@ -384,8 +384,11 @@ export function mp4Video(b: Buffer): { width: number; height: number; frames: nu
     for (let i = 0; i < entries && stts[0] + 16 + i * 8 <= stts[1]; i++) runs.push([b.readUInt32BE(stts[0] + 8 + i * 8), b.readUInt32BE(stts[0] + 12 + i * 8)]);
     const frames = runs.reduce((n, [count]) => n + count, 0);
     if (!scale || !length || !frames) return null;
-    // Width and height are 16.16 fixed point, the header's last eight bytes.
-    return { width: b.readUInt32BE(tkhd[1] - 8) >>> 16, height: b.readUInt32BE(tkhd[1] - 4) >>> 16, frames, fps: frameRate(runs, scale) ?? frames * scale / length };
+    // Width and height are 16.16 fixed point, the header's last eight bytes. The matrix before them (a, b, u, c, d, …)
+    // turns a clip a phone filmed upright by 90° or 270° (a and d are 0): its shown size is the stored one swapped.
+    const [w, h] = [b.readUInt32BE(tkhd[1] - 8) >>> 16, b.readUInt32BE(tkhd[1] - 4) >>> 16];
+    const turned = !b.readInt32BE(tkhd[1] - 44) && !b.readInt32BE(tkhd[1] - 28) && !!b.readInt32BE(tkhd[1] - 40);
+    return { width: turned ? h : w, height: turned ? w : h, frames, fps: frameRate(runs, scale) ?? frames * scale / length };
   }
   return null;
 }

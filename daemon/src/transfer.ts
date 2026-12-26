@@ -4,7 +4,7 @@ import { createGunzip, createGzip } from "node:zlib";
 import {
   BUNDLE_FORMAT, BUNDLE_THREADS, bundleThreads, conversationEntries, exportBundle, exportMemories, importBundle, importMemories, PERMISSION_MODES,
   type BundleContents, type BundledArtifact, type BundledEntry, type BundledFiles, type BundledThread, type BundleImport, type CommandRule, type OwnerView, type PermissionMode, type Pool, type Thread,
-  type ThreadRecord, type User,
+  stricterMode, type ThreadRecord, type User,
 } from "@lyrica/core";
 import type * as Api from "./api.ts";
 import { HttpError } from "./http.ts";
@@ -25,6 +25,8 @@ const LINE_LIMIT = 64 * 1024 * 1024;
 const RECORDS_LIMIT = 256 * 1024 * 1024;
 /** The most a file's files may hold once unpacked. */
 const FILES_LIMIT = 64 * 1024 * 1024 * 1024;
+/** How long an import waits for more of its file: past it, the sender is gone. */
+const IDLE_MS = 120_000;
 /** The bytes of a thread's files one line carries. */
 const CHUNK = 256 * 1024;
 
@@ -105,9 +107,10 @@ export function threadMarkdown(d: Lyricad, user: User, pool: Pool, threadId: str
 
 // --- Export ---
 
-function moreOf(d: Lyricad, user: User, pool: Pool, t: Thread, o: OwnerView): ThreadMore {
+/** `root`: the thread the file is of. Its parent stays behind, so it carries what applies to it now, its family's limits included. */
+function moreOf(d: Lyricad, user: User, pool: Pool, t: Thread, o: OwnerView, root: boolean): ThreadMore {
   const s = services(d), ws = s.workspace.settings(user.id);
-  const w = ws.thread(t.id);
+  const w = root && t.parent ? { ...ws.effective(t.id), ...ws.network(t.id, pool) } : ws.thread(t.id);
   const row = !!t.child && !!t.parent && !!o[pool].getThread(t.parent)?.project;
   const anchor = row ? s.children.anchorOf(user.id, pool, t.id) : undefined;
   const p = t.project ? s.projects.settings(user.id, pool, t.id) : undefined;
@@ -128,17 +131,19 @@ function moreOf(d: Lyricad, user: User, pool: Pool, t: Thread, o: OwnerView): Th
   };
 }
 
+const UNREADABLE = () => new HttpError(409, "Files unreadable now. Export without Files.");
+
 interface Gathered { header: Api.LyricaFileHeader; contents: BundleContents; more: Map<string, ThreadMore>; files: { thread: string; part: BundledFiles }[] }
 
 /** What a file of the thread would hold, and how large: the dialog's numbers, and the export's start. */
 async function gather(d: Lyricad, user: User, pool: Pool, threadId: string, opts: Api.ThreadExportOptions, folders = opts.files): Promise<Gathered> {
   const s = services(d);
-  if (folders && !s.workspace.homeMounted(user.id)) throw new HttpError(409, "Files unreadable now. Export without Files.");
+  if (folders && !s.workspace.homeMounted(user.id)) throw UNREADABLE();
   const g = owner(d, user, (o) => {
     if (!o[pool].getThread(threadId)) throw new HttpError(404, "no such thread");
     let contents: BundleContents;
     try { contents = exportBundle(o, pool, threadId, { children: opts.children, memories: opts.memories, artifacts: opts.files }); } catch (err) { throw new HttpError(400, (err as Error).message); }
-    const more = new Map(contents.threads.map((r) => [r.thread.id, moreOf(d, user, pool, o[pool].getThread(r.thread.id)!, o)]));
+    const more = new Map(contents.threads.map((r) => [r.thread.id, moreOf(d, user, pool, o[pool].getThread(r.thread.id)!, o, r.thread.id === threadId)]));
     const mentioned = new Map(folders ? contents.threads.map((r) => [r.thread.id, o[pool].pathsMentioned(r.thread.id)]) : []);
     return { contents, more, mentioned };
   });
@@ -211,7 +216,8 @@ export async function exportInfo(d: Lyricad, user: User, pool: Pool, threadId: s
   }
 }
 
-async function* lines(g: Gathered): AsyncGenerator<Line> {
+/** The file's lines before its files. */
+function* recordLines(g: Gathered): Generator<Line> {
   yield { t: "lyrica", ...g.header };
   for (const r of g.contents.threads) yield { t: "thread", ...r, more: g.more.get(r.thread.id)! };
   for (const [thread, entries] of g.contents.entries) for (const entry of entries) yield { t: "entry", thread, entry };
@@ -220,6 +226,22 @@ async function* lines(g: Gathered): AsyncGenerator<Line> {
     yield { t: "artifact", artifact };
     for (const v of versions) yield { t: "version", artifact: artifact.id, n: v.n, author: v.author, createdAt: v.createdAt, bytes: v.bytes.toString("base64"), ...(v.built ? { built: v.built.toString("base64") } : {}) };
   }
+}
+
+/** Refuses a file whose records are more than an import takes (`RECORDS_LIMIT`), so none is saved that can't be read again. */
+async function checkRecords(g: Gathered): Promise<void> {
+  let bytes = 0, turn = 0;
+  for (const line of recordLines(g)) {
+    if ((bytes += Buffer.byteLength(JSON.stringify(line)) + 1) > RECORDS_LIMIT) {
+      throw new HttpError(413, "Too large: a Lyrica file holds at most 256 MiB of messages and artifacts. Export without Files, or one thread at a time.");
+    }
+    // The event loop's turn now and then: a file at the limit takes about a second to count.
+    if (bytes - turn > 4 * 1024 * 1024) { turn = bytes; await new Promise((go) => setImmediate(go)); }
+  }
+}
+
+async function* lines(g: Gathered): AsyncGenerator<Line> {
+  yield* recordLines(g);
   for (const f of g.files) {
     yield { t: "files", thread: f.thread, dir: f.part.dir };
     const child = await f.part.read();
@@ -240,7 +262,14 @@ async function* lines(g: Gathered): AsyncGenerator<Line> {
  */
 export async function lyricaFile(d: Lyricad, user: User, pool: Pool, threadId: string, opts: Api.ThreadExportOptions): Promise<{ name: string; stream: Readable }> {
   const g = await gather(d, user, pool, threadId, opts);
+  await checkRecords(g);
   return { name: fileName(g.header.title, "lyrica"), stream: fileStream(lines(g)) };
+}
+
+/** Whether the export would be refused, asked before the browser starts a download that could only fail: throws what `lyricaFile` would. */
+export async function checkLyricaFile(d: Lyricad, user: User, pool: Pool, threadId: string, opts: Api.ThreadExportOptions): Promise<void> {
+  if (opts.files && !services(d).workspace.homeMounted(user.id)) throw UNREADABLE();
+  await checkRecords(await gather(d, user, pool, threadId, opts, false));
 }
 
 /**
@@ -290,6 +319,14 @@ async function* parsed(body: Readable): AsyncGenerator<{ line: Line; text: Buffe
   const gunzip = createGunzip();
   body.on("error", (err) => gunzip.destroy(err));
   body.pipe(gunzip);
+  // Paused is this side's own work on what came so far, not a sender that stopped.
+  let heard = Date.now();
+  body.on("data", () => { heard = Date.now(); });
+  const watch = setInterval(() => {
+    if (body.isPaused()) heard = Date.now();
+    else if (Date.now() - heard > IDLE_MS) gunzip.destroy(new HttpError(400, "Upload stopped before the end of the file."));
+  }, IDLE_MS / 4);
+  watch.unref();
   let held: Buffer[] = [], size = 0;
   try {
     for await (const buf of gunzip as AsyncIterable<Buffer>) {
@@ -315,6 +352,7 @@ async function* parsed(body: Readable): AsyncGenerator<{ line: Line; text: Buffe
     // zlib's own errors: not gzip at all, or the stream ended early.
     throw (err as NodeJS.ErrnoException).code === "Z_BUF_ERROR" ? cutOff() : notOne();
   } finally {
+    clearInterval(watch);
     body.unpipe(gunzip);
     gunzip.destroy();
   }
@@ -472,6 +510,8 @@ export async function importLyricaFile(d: Lyricad, user: User, body: Readable, o
         unpack = undefined;
       } else throw notOne();
     }
+    // Threads with nothing in them yet have no line past their own.
+    if (ended && threads.length) ids ??= assign();
     if (!ended || !header || !pool || !ids || unpack) throw cutOff();
 
     progress.set(user.id, { step: "messages" });
@@ -563,8 +603,13 @@ function settle(d: Lyricad, user: User, pool: Pool, threads: { record: ThreadRec
     const w = more.settings;
     if (parent) {
       attempt(() => ws.inheritSettings(parent, id, pool, {}));
-      // Only what narrows: a switch the file has off, and Plan.
-      attempt(() => ws.setThread(id, pool, { ...(w.internet === false ? { internet: false } : {}), ...(w.webSearch ? {} : { webSearch: false }), ...(w.images ? {} : { images: false }), ...(w.mode === "plan" ? { mode: "plan" as const } : {}) }));
+      // Only what narrows: a switch the file has off (Page reader and Mullvad narrow by being on), the hosts both have, the stricter mode.
+      const { hosts } = ws.network(parent, pool);
+      attempt(() => ws.setThread(id, pool, {
+        ...(w.internet === false ? { internet: false } : {}), ...(w.services === false ? { services: false } : {}), ...(w.uploads === false ? { uploads: false } : {}),
+        ...(w.hosts ? { hosts: hosts.filter((h) => w.hosts!.includes(h)) } : {}), ...(w.pageReader ? { pageReader: true } : {}), ...(w.mullvad ? { mullvad: true } : {}),
+        ...(w.webSearch ? {} : { webSearch: false }), ...(w.images ? {} : { images: false }), mode: stricterMode(w.mode, ws.effective(parent).mode),
+      }));
       attempt(() => s.models.inheritContext(s.models.callContext(user.id, pool, parent), id));
       // Files that came for it were unpacked into a folder of its own: a thread going back into its project keeps that
       // folder, or it would work in the project's and never see them.

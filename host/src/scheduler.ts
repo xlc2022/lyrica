@@ -89,6 +89,8 @@ interface Job {
   last?: string;
   /** The GPUs it is waiting for, once known: for the queue counts and the busy message. */
   waitingOn: number[];
+  /** Those of them it waits for a busy model to leave: later requests for a model loaded there give way (givesWay). */
+  room?: number[];
   /** Plans the server's measurement sent back for more room; after two, the measured need is final. */
   rounds?: number;
 }
@@ -140,6 +142,8 @@ export type HostRunState = "running" | "pausing" | "paused" | "restarting";
 
 /** `evict`: unload these first, then plan again once their memory is back. */
 type Plan = { option: Option; evict: Loaded[] } | { wait: number[] } | HostError;
+
+const shareGpu = (a: Loaded, b: Loaded): boolean => a.option.gpus.some((g) => b.option.gpus.includes(g));
 
 /** Lyrica calls an embedding model and a reranker on every turn (recall), so a loaded one stays, and other models are sized around it. */
 const recalls = (m: TextModel): boolean => m.kind === "embedding" || m.kind === "rerank";
@@ -318,6 +322,17 @@ export class Scheduler {
   }
 
   gpuSettings(index: number): GpuSettings {
+    const saved = this.savedGpu(index);
+    return { ...saved, servers: saved.servers.filter((s) => this.offered(index, s)) };
+  }
+
+  /** Whether the GPU can run a server here at all: installed, on the GPUs, and with kernels for this one. */
+  private offered(index: number, server: Server): boolean {
+    return this.servers.includes(server) && !this.tooOld(index, server);
+  }
+
+  /** The GPU's settings as saved, or its defaults: they can name servers it can't run now. */
+  private savedGpu(index: number): GpuSettings {
     const gpu = this.gpus.find((g) => g.index === index);
     // An integrated GPU beside a discrete one is left out unless it's chosen:
     // it shares system memory, and the server may not support it. On ROCm it
@@ -325,8 +340,7 @@ export class Scheduler {
     // alone.
     const beside = gpu?.integrated === true && this.gpus.some((g) => !g.integrated);
     const servers = gpu?.integrated && this.gpuBackend === "rocm" ? (["llamacpp"] as Server[]) : defaultGpu().servers;
-    const saved = this.o.state.get().gpuSettings[index] ?? { ...defaultGpu(), servers, excluded: beside };
-    return { ...saved, servers: saved.servers.filter((s) => this.servers.includes(s) && !this.tooOld(index, s)) };
+    return this.o.state.get().gpuSettings[index] ?? { ...defaultGpu(), servers, excluded: beside };
   }
 
   /** The compute capability a server needs, when this GPU's is older: its image has no kernels for it. */
@@ -584,9 +598,7 @@ export class Scheduler {
       // Keep the larger saved value: a measurement after the first request includes buffers grown on first use.
       const saved = this.o.state.get().vram[key];
       const larger = Object.fromEntries(o.gpus.map((g) => [g, Math.max(need[g]!, saved?.[g] ?? 0)]));
-      this.o.state.update((st) => {
-        st.vram[key] = larger;
-      });
+      this.saveVram(key, larger);
       return { ...o, need: larger };
     }
     if (final) {
@@ -641,6 +653,33 @@ export class Scheduler {
     return `${model.id}@${placementKey(o)}${this.settings(model).contextLength === undefined && s.contextLength !== undefined ? `~${s.contextLength}` : ""}${model.engine === "strata" ? "/strata" : ""}`;
   }
 
+  /** Saves a measurement. A disk too full for it costs only that: the model runs, and is measured again next time. */
+  private saveVram(key: string, measured: Record<number, number>): void {
+    try {
+      this.o.state.update((s) => {
+        s.vram[key] = measured;
+      });
+    } catch (e) {
+      this.o.log("measurement not saved", { error: (e as NodeJS.ErrnoException).code ?? "error" });
+    }
+  }
+
+  /** Measurements under way, each with whether another model has run, loaded or unloaded on its GPUs since. */
+  private readonly measurements = new Set<{ l: Loaded; mixed: boolean }>();
+
+  /** A model starts a request, a load or an unload: what its GPUs hold from here on isn't one model's doing. */
+  private changes(l: Loaded): void {
+    this.memoryEpoch++;
+    for (const m of this.measurements) if (m.l !== l && shareGpu(m.l, l)) m.mixed = true;
+  }
+
+  /** Starts measuring a model by its GPUs' use before and after: the answer, asked once, is whether the difference is its own. */
+  private measureAlone(l: Loaded): () => boolean {
+    const m = { l, mixed: [...this.loaded.values()].some((x) => x !== l && shareGpu(x, l) && (x.active > 0 || !x.ready)) };
+    this.measurements.add(m);
+    return () => (this.measurements.delete(m), !m.mixed);
+  }
+
   /**
    * Runs `fn` with the model loaded and counted as in use, after waiting its
    * turn in the queue.
@@ -666,7 +705,10 @@ export class Scheduler {
       };
       // A request whose client has gone leaves the queue and loads nothing.
       signal?.addEventListener("abort", () => {
-        if (this.queue.includes(job)) this.finish(job, cancelled());
+        if (!this.queue.includes(job)) return;
+        this.finish(job, cancelled());
+        // What gave way to it can start.
+        this.kick();
       });
       this.queue.push(job);
       this.queue.sort((a, b) => RANK[a.priority] - RANK[b.priority] || a.seq - b.seq);
@@ -693,9 +735,7 @@ export class Scheduler {
           }
           loaded.vram = measured;
           loaded.warmed = true;
-          this.o.state.update((s) => {
-            s.vram[this.vramKey(model, loaded.option, loaded.settings)] = measured;
-          });
+          this.saveVram(this.vramKey(model, loaded.option, loaded.settings), measured);
         }
       }
     };
@@ -754,8 +794,18 @@ export class Scheduler {
     if (!working) return;
     for (const job of [...this.queue]) {
       const l = this.loaded.get(job.model.id);
-      if (l?.ready && !l.option.gpus.some((g) => working.has(g))) this.begin(job, l);
+      if (l?.ready && !l.option.gpus.some((g) => working.has(g)) && !this.givesWay(job, l)) this.begin(job, l);
     }
+  }
+
+  /**
+   * Whether a request for a loaded model lets one ahead of it go first: that one waits for a busy model on the same GPU
+   * to be done, and a model that always has a next request never is. Recall's small models and the operator's own Load
+   * take no turn from it.
+   */
+  private givesWay(job: Job, l: Loaded): boolean {
+    if (job.asked || recalls(l.model)) return false;
+    return this.queue.slice(0, this.queue.indexOf(job)).some((j) => j.room?.some((g) => l.option.gpus.includes(g)));
   }
 
   /** Starts what can start, in priority order. One pump at a time; it runs again if asked meanwhile. */
@@ -780,11 +830,16 @@ export class Scheduler {
         await this.readGpus();
         // GPUs a higher-priority request is waiting for, which lower ones may not take.
         const held = new Set<number>();
+        for (const job of this.queue) delete job.room;
         for (const job of [...this.queue]) {
           if (!this.queue.includes(job)) continue;
           const l = this.loaded.get(job.model.id);
           if (l?.ready) {
-            this.begin(job, l);
+            if (!this.givesWay(job, l)) this.begin(job, l);
+            else {
+              job.waitingOn = l.option.gpus;
+              this.tell(job, { state: "waiting", busyWith: this.busyWith(l.option.gpus) });
+            }
             continue;
           }
           if (l) {
@@ -828,6 +883,7 @@ export class Scheduler {
           }
           if ("wait" in plan) {
             job.waitingOn = plan.wait;
+            job.room = plan.wait;
             plan.wait.forEach((g) => held.add(g));
             this.tell(job, { state: "waiting", busyWith: this.busyWith(plan.wait) });
             // Memory that comes back late may make room before the busy model is done.
@@ -963,6 +1019,9 @@ export class Scheduler {
     if (polite && usable.some((o) => o.gpus.flatMap(loadedOn).some((l) => l.model.kind === "chat"))) {
       return new HostError(503, "model_unavailable", "There is no room for the reranker beside the chat model loaded here, and a request for one never takes a chat model's place. Load or pin it, so chat models are sized around it, or serve it from another host.");
     }
+    // It fits on GPUs held for another request, once that one is done: wait for those.
+    const later = possible.find((o) => o.gpus.some((g) => held.has(g)) && !deficitOf(o)(new Set([...rivals, ...[...o.gpus.flatMap(loadedOn), ...inRam(o)].filter(gives)])));
+    if (later) return { wait: later.gpus };
     // Every way is on GPUs held for others: wait for those, so it's counted in their queues.
     if (!usable.length) return { wait: [...new Set(possible.flatMap((o) => o.gpus))] };
     // It can never fit: say why, for the way with the most GPUs, the one with the best chance.
@@ -999,7 +1058,7 @@ export class Scheduler {
   }
 
   private begin(job: Job, l: Loaded): void {
-    this.memoryEpoch++;
+    this.changes(l);
     l.active++;
     l.lastUsed = this.now();
     clearTimeout(job.timer);
@@ -1022,7 +1081,8 @@ export class Scheduler {
     const read0 = of && this.o.disk ? this.readDisk() : null;
     if (read0 !== null) entry.loading = { read0, of };
     this.loaded.set(model.id, entry);
-    this.memoryEpoch++;
+    this.changes(entry);
+    const alone = this.measureAlone(entry);
     this.changing++;
     try {
       const backend = this.backend(model);
@@ -1033,6 +1093,7 @@ export class Scheduler {
         throw loadCancelled();
       }
     } catch (e) {
+      alone();
       this.loaded.delete(model.id);
       if (signal?.aborted) {
         // What the stopped server had taken comes back over the next seconds, as after an unload.
@@ -1047,22 +1108,22 @@ export class Scheduler {
     }
     entry.ready = true;
     delete entry.loading;
-    // Measure each load; retain larger observations from first-use buffers. vLLM reserves its share.
+    // Measure each load that had its GPUs to itself; retain larger observations from first-use buffers. vLLM reserves its share.
     // ComfyUI's load only starts it: its recipe's models load in the job, which `measuring` measures.
     if (model.server !== "vllm" && model.server !== "comfyui" && o.gpus.length) {
       const after = await this.readGpus();
+      const own = alone();
       const measured: Record<number, number> = {};
       for (const g of o.gpus) measured[g] = (after.find((x) => x.index === g)?.used ?? 0) - (before[g] ?? 0);
-      if (Object.values(measured).every((n) => n > 0)) {
+      if (own && Object.values(measured).every((n) => n > 0)) {
         entry.loadVram = { ...measured };
         const saved = this.o.state.get().vram[key];
         for (const g of o.gpus) measured[g] = Math.max(measured[g]!, saved?.[g] ?? 0);
         entry.vram = measured;
-        this.o.state.update((s) => {
-          s.vram[key] = measured;
-        });
+        this.saveVram(key, measured);
       }
     }
+    alone();
     this.o.log("loaded", { model: model.id, gpus: o.gpus.join(",") });
   }
 
@@ -1098,7 +1159,7 @@ export class Scheduler {
   }
 
   private async takeOff(l: Loaded, release: boolean): Promise<void> {
-    this.memoryEpoch++;
+    this.changes(l);
     this.changing++;
     const before = Object.fromEntries((await this.readGpus()).map((g) => [g.index, g.used]));
     try {
@@ -1337,8 +1398,10 @@ export class Scheduler {
     if (!this.gpus.some((g) => g.index === index)) throw new HostError(404, "not_found", "No such GPU.");
     const leaving = [...this.loaded.values()].filter((l) => l.option.gpus.includes(index) && (next.excluded || !next.servers.includes(serverOf(l.model))));
     if (leaving.some((l) => l.active > 0 || !l.ready)) throw new HostError(409, "in_use", "A model on that GPU is in use.");
+    // The person chose among the servers it can run now: the others keep what they had, for when one is installed.
+    const others = this.savedGpu(index).servers.filter((s) => !this.offered(index, s) && !next.servers.includes(s));
     await this.unloadThen(leaving, () => this.o.state.update((s) => {
-      s.gpuSettings[index] = next;
+      s.gpuSettings[index] = { ...next, servers: [...next.servers, ...others] };
     }));
   }
 
@@ -1498,7 +1561,7 @@ export class Scheduler {
   /**
    * Measures a model whose server loads during the job (ComfyUI), from the
    * memory used before it: `fn` runs the job, and the first run with its
-   * placement is measured. A saved figure under the recipe's weights isn't a
+   * placement that had its GPU to itself is measured. A saved figure under the recipe's weights isn't a
    * job's: hosts before this one saved ComfyUI's start (about 0.7 GB) at load,
    * so it is measured again.
    */
@@ -1508,17 +1571,20 @@ export class Scheduler {
     const key = this.vramKey(model, entry.option, entry.settings);
     const saved = this.o.state.get().vram[key];
     if (saved !== undefined && entry.option.gpus.every((g) => (saved[g] ?? 0) >= (entry.option.need[g] ?? 0))) return fn();
+    const alone = this.measureAlone(entry);
     const before = Object.fromEntries((await this.readGpus()).map((g) => [g.index, g.used]));
-    const result = await fn();
+    const result = await fn().catch((e: unknown) => {
+      alone();
+      throw e;
+    });
     const after = await this.readGpus();
+    if (!alone()) return result;
     const measured: Record<number, number> = {};
     for (const g of entry.option.gpus) measured[g] = (after.find((x) => x.index === g)?.used ?? 0) - (before[g] ?? 0);
     if (Object.values(measured).every((n) => n > 0)) {
       for (const g of entry.option.gpus) measured[g] = Math.max(measured[g]!, saved?.[g] ?? 0);
       entry.vram = measured;
-      this.o.state.update((s) => {
-        s.vram[key] = measured;
-      });
+      this.saveVram(key, measured);
     }
     return result;
   }

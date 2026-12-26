@@ -88,7 +88,7 @@ describe("making text speakable", () => {
     expect(pieces).toHaveLength(6);
   });
 
-  it("parses a growing reply incrementally identically to full re-parsing and resolves each mention once", () => {
+  it("never changes a sentence it has given as the reply grows, ends as a full parse does, and resolves each mention once", () => {
     const sample = [
       "# Plan",
       "Look at [t:g1] and **bold** text. Next sentence!",
@@ -103,6 +103,8 @@ describe("making text speakable", () => {
       "",
       "---",
       "- Item one from [t:g1].",
+      "1. Install the app. Version 2.5 or newer.",
+      "2. Open config.json first.",
       "然后我们去吃饭。好吗？",
       "Final trailing words",
     ].join("\n");
@@ -117,20 +119,24 @@ describe("making text speakable", () => {
       return titles.get(id);
     };
     const inc = new IncrementalSpeech(titleOf);
-    // Feed in 7-char chunks, checking parity against full messageText + unmarkTones + paragraphSentences at every step.
-    for (let pos = 1; pos <= sample.length; pos = Math.min(sample.length, pos + 7)) {
-      const done = pos === sample.length;
-      const prefix = sample.slice(0, pos);
-      const activeNotes = notes.filter((n) => n.at < pos);
-      const got = inc.read(prefix, activeNotes, done);
-      const full = unmarkTones(messageText([{ type: "text", text: prefix }], (id) => (id === "g1" ? "Spring garden" : "Other"), activeNotes), activeNotes);
-      const expected = { list: paragraphSentences(full.text, done), tones: full.tones };
-      expect(got.list).toEqual(expected.list);
-      // Every sentence's paragraph tone must match the reference tone for that paragraph.
-      expect(got.list.map((s) => got.tones[s.paragraph])).toEqual(expected.list.map((s) => expected.tones[s.paragraph]));
-      if (done) break;
+    const full = unmarkTones(messageText([{ type: "text", text: sample }], (id) => (id === "g1" ? "Spring garden" : "Other"), notes), notes);
+    const expected = { list: paragraphSentences(full.text), tones: full.tones };
+    for (let pos = 1; pos <= sample.length; pos++) {
+      const got = inc.read(sample.slice(0, pos), notes.filter((n) => n.at < pos), pos === sample.length);
+      expect(got.list).toEqual(expected.list.slice(0, got.list.length));
+      expect(got.list.map((s) => got.tones[s.paragraph])).toEqual(got.list.map((s) => expected.tones[s.paragraph]));
+      if (pos === sample.length) expect(got.list).toHaveLength(expected.list.length);
     }
     expect(lookups).toBe(1);
+  });
+
+  it("gives a sentence as soon as its end is sure: more text, the line's end or a tool call", () => {
+    const read = (text: string, paused = false) => new IncrementalSpeech().read(text, [], false, paused).list.map((s) => s.text);
+    expect(read("Let me check.")).toEqual([]);
+    expect(read("Let me check. I")).toEqual(["Let me check."]);
+    expect(read("Let me check.\n```\nconst x")).toEqual(["Let me check."]);
+    expect(read("Let me check.", true)).toEqual(["Let me check."]);
+    expect(read("好吗？")).toEqual(["好吗？"]);
   });
 });
 

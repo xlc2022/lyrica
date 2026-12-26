@@ -54,14 +54,19 @@ GPU. The others are a choice:
 
 | ID | Runs | Needs |
 |---|---|---|
-| `comfyui` | Images and videos | NVIDIA, or AMD with ROCm. On a host with only CMP 100-210s, stable-diffusion.cpp (`sdcpp`) takes its place. |
-| `vllm` | Safetensors models, dictation | NVIDIA other than a CMP 100-210, or AMD with ROCm |
-| `whispercpp` | Dictation | NVIDIA, compute capability 7.5 or newer, or a CMP 100-210 |
-| `kokoro` | Kokoro voices | Any host. It runs on the CPU without an NVIDIA GPU. |
-| `qwen-tts` | Qwen3-TTS voices | NVIDIA |
-| `koharu` | Image translation | NVIDIA, compute capability 7.5 or newer |
-| `maya` | Large GGUF models ([Project Maya](#project-maya)) | NVIDIA driver 580 or newer |
+| `comfyui` | Images and videos | NVIDIA of compute capability 7.5 or newer with driver 580 or newer, or AMD with ROCm. On a host with only CMP 100-210s, stable-diffusion.cpp (`sdcpp`) takes its place. |
+| `vllm` | Safetensors models, dictation | NVIDIA of compute capability 7.5 or newer with driver 580 or newer (570 or newer on a data-center card), or AMD with ROCm |
+| `whispercpp` | Dictation | NVIDIA, compute capability 7.0 or newer |
+| `kokoro` | Kokoro voices | Any host. It runs on the CPU without an NVIDIA GPU. An NVIDIA GPU needs compute capability 7.0 or newer. |
+| `qwen-tts` | Qwen3-TTS voices | NVIDIA, compute capability 7.0 or newer. A Blackwell card needs driver 580 or newer. |
+| `koharu` | Image translation | NVIDIA, compute capability 7.5 or newer, with driver 580 or newer |
+| `maya` | Large GGUF models ([Project Maya](#project-maya)) | NVIDIA, compute capability 7.5 or newer, with driver 580 or newer |
 | `strata` | Muse Glimmer 1.5 30B ([Strata](#strata)) | A V100-class NVIDIA card: compute capability 7.0, such as a V100 or an unlocked CMP 100-210 |
+
+CUDA 13 needs driver 580, and has no kernels for a card below 7.5. On an
+older driver or card, llama.cpp, dictation with whisper.cpp and voices
+still run. With a data-center card and a GeForce card on driver 570 to 579,
+only the data-center card can run vLLM.
 
 - `install.sh` shows a numbered list with sizes. A number adds or removes
   an engine. Enter installs. A new host starts with images only. On a new
@@ -185,6 +190,10 @@ host-api asks the updater for the full list, by ID (`{ "engines":
 3. It pauses the host and installs the same commit with the new list, as an
    update does. If host-api does not answer with those engines in 5 minutes,
    the updater goes back to the list before.
+
+A run that is cut off can leave the new list in `.env` while the old engines
+run. The same request then installs them again, because the updater and
+host-api compare the list with the engines that run also.
 
 `install.sh` writes `status/engines.json`: the engines that this machine
 offers, their sizes, why it cannot run some of them, and whether the choice
@@ -406,8 +415,8 @@ from the Maya-XS repository.
 
 - Choose the engine `maya` ([Engines](#engines)). `install.sh` adds
   `compose.maya.yaml`, and `.env` keeps the CUDA architectures of the GPUs
-  (`MAYA_ARCHS`).
-- It needs NVIDIA driver 580 or newer (CUDA 13). On another host
+  of compute capability 7.5 or newer (`MAYA_ARCHS`).
+- It needs such a GPU and NVIDIA driver 580 or newer (CUDA 13). On another host
   `install.sh` says why and omits it.
 
 **The image.** The host uses [Dockerfile.maya](vllm/Dockerfile.maya) to build the three
@@ -519,7 +528,8 @@ capability 7.0, with 16 GB or more. Its settings are for this V100 build only. T
   512 px took 5 minutes. Larger pictures are scaled down to 896 px, which
   takes approximately 26 minutes. The same picture is not read twice.
 - **Picture limits.** A request takes up to four pictures of 8 MiB each, and no
-  GIFs. Strata ends an engine that says nothing for 300 seconds, so the host
+  GIFs. host-api sends the four newest of a conversation, and puts a line that
+  says so in the place of each older one. Strata ends an engine that says nothing for 300 seconds, so the host
   sets four hours (`engine_silence_s: 14400`). An engine that has stopped
   working is still ended after 90 seconds.
 - **All layers on the GPU.** `GLIMMER_KV_RESIDENT=13` keeps the 13 layers with a
@@ -931,11 +941,18 @@ started again. It resumes from its partial file.
 - Downloads resume after a restart (a busy server or a broken connection
   keeps the partial file).
 - A failed download resumes when the same file is downloaded again while
-  the failed one is still listed.
+  the failed one is still listed. It continues in the folder that holds its
+  partial file and needs free space only for the missing bytes.
+- If the disk of the download list is full, downloads continue and the log
+  says `download list not saved`. A file whose line in the download record
+  cannot be written stays partial.
 - Downloads can be cancelled, which deletes the partial file.
 - To clear a failed download also deletes its partial file. On start, fetch
   deletes each partial file that no listed download can resume.
 - A sharded model appears when all its shards are here.
+- A file that is no longer in a models folder can be downloaded again. If
+  the drive of its folder is only not mounted, the file still counts as
+  installed.
 
 ### Uploads
 
@@ -1591,7 +1608,7 @@ file, its vocabulary and `voices/`.
 
 - It runs on one GPU on an NVIDIA host (CUDA), and on the CPU in other
   cases. Kokoro is small enough for the two.
-- On a host with a CMP 100-210, `install.sh` selects the image with an older
+- On a host with a CMP 100-210, or where a V100 is the newest card, `install.sh` selects the image with an older
   cuDNN that still has Volta kernels (`requirements.cuda-volta.txt`). Thus a Blackwell card adjacent to the
   CMP cannot run voices.
 - It runs as the user that downloads the models (10001). Thus it reads
@@ -1646,7 +1663,7 @@ faster-qwen3-tts (PyTorch with CUDA graphs).
 
 | Flavour | For |
 |---|---|
-| CUDA 12.6 (`cu126`) | The last build with Volta kernels, for a CMP 100-210 through Hopper. |
+| CUDA 12.6 (`cu126`) | The last build with Volta kernels, for a CMP 100-210 or a V100 through Hopper. |
 | CUDA 13 (`cu130`) | Turing and newer, Blackwell included. |
 
 - `install.sh` selects `cu130` when a card is Blackwell and none is a CMP
@@ -1964,7 +1981,13 @@ Requests wait in a queue for each GPU: chat first, then images, then
 background work. While a model loads, requests for models already loaded on
 other GPUs start immediately. Those for models on the GPUs of the load wait
 for it. A request that waits too long fails with "The GPU is busy
-with …". There are two exceptions:
+with …".
+
+A request for a loaded model also waits its turn when one ahead of it needs
+room on that GPU. Thus images that never stop do not keep a chat waiting.
+Embedding models, rerankers and the operator's own Load do not wait for this.
+
+There are two exceptions to the wait limit:
 
 - A request with the tag `X-Lyrica-Job` (`/v1`, an image job or a video
   job) waits a maximum of 15 minutes (API.md, "Job progress").
@@ -2060,7 +2083,8 @@ A request for a loaded model does not wait for a read. When the read fails
 one time for each outage.
 
 VRAM use is then measured for each GPU at load and after the first
-attributable request, completed or failed.
+attributable request, completed or failed. A reading is kept only when
+nothing else loaded or ran on that GPU meanwhile.
 
 - For an image recipe, this is on its first job.
 - This is not done for a SeedVR2 recipe. Its node frees its models after
@@ -2152,7 +2176,9 @@ runs only on datacenter cards. `install.sh` then does these steps:
    that the toolkit writes at each boot.
 3. It restarts Docker when a spec changed.
 
-CUDA 12 then runs the images on the own library of the driver. This needs
+The CUDA 12 images then run on the own library of the driver: llama.cpp,
+whisper.cpp and voices. The engines on CUDA 13 need driver 580
+([Engines](#engines)). This needs
 `nvidia-ctk` and the CDI support of Docker (on by default from Docker 28).
 
 #### On a host with a CMP 100-210
@@ -2193,6 +2219,8 @@ names (one line, or `LYRICA_HOST_REGISTRY`).
 - It checks the content label of the image. Then it runs the image by the
   digest that it checked. Thus a tag that is pushed again later changes
   nothing.
+- When the registry cannot be reached, it uses the image that it pulled
+  before, after the same checks.
 - In other cases it adds `compose.cmp.build.yaml` (or
   `compose.sdcpp.build.yaml`, `compose.whisper.build.yaml`,
   `compose.comfyui.build.yaml`, `compose.speech.build.yaml`) and builds the
@@ -2373,6 +2401,9 @@ volume. Only the user of host-api can read them.
 - The state is: paired clients, the password hash, pause, GPU settings,
   model placements and serving settings, pins, measured VRAM and usage
   counts.
+- If the state file is damaged, the host sets it aside as
+  `state.json.damaged`, starts with no saved state and says so on its
+  dashboard.
 - Prompts are never stored.
 - The log of host-api has no text: only event names, IDs and counts, never
   the pairing code.

@@ -1723,6 +1723,8 @@ that server.
 
 - Requests wait in a queue for each GPU. A split model waits for all of its
   GPUs.
+- A later request for a loaded model waits while an earlier one needs that
+  model's room.
 - The host serves chat first, then images, then background work. The
   harness does not yet mark sleep or cheap subagents as background. Thus
   they run as chat (docs/contracts.md, Planned).
@@ -2303,9 +2305,9 @@ user applies them. A discard removes them.
 
 - `threads fold` suggests IDs of existing threads. The user applies one or
   all from the call.
-- A fold moves the thread and its child threads below the project. They
-  keep their state, checklists and wake-ups, with cards.
-- Child threads become siblings. Thus the depth stays one.
+- A fold moves the thread, its child threads and branches, and theirs below
+  the project. They keep their state, checklists and wake-ups, with cards.
+- All of them become siblings. Thus the depth stays one.
 - The harness refuses these moves: moves across pools, projects, subagents,
   work that is already attached, and local-only work into a project chat
   that can use the cloud.
@@ -4577,7 +4579,7 @@ floor (`FLOOR` in `core/src/migrations.ts`).
 - A database older than the floor is refused (`SchemaTooOld`, as
   `SchemaTooNew`). It is not migrated.
 - The floor of self (5) is the release of 2026-12-14. The floors of user
-  (33) and of a pool (27) are the releases of 2026-12-26, because no
+  (33) and of a pool (28) are the releases of 2026-12-26, because no
   deployment has older data to keep. A server with an older database is installed
   again from empty databases.
 

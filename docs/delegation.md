@@ -431,7 +431,8 @@ overrides it.
 
 The helpers `makeWorktrees`, `worktreeGrants` and `removeWorktrees` are in
 `core/src/workspace/worktree.ts`. They serve delegate writers and code
-child threads.
+child threads. They change a repository's list of worktrees one at a time,
+because git fails when an entry disappears while it reads the list.
 
 **Code children.** Code children use their own thread folder, checkout and
 branch.
@@ -1359,7 +1360,7 @@ starts them from the card, each one time.
 project. The user applies one or all from the call, each one time.
 
 - Local-only work needs a local-only project chat.
-- Existing child threads become siblings. They keep their state, their
+- Existing child threads and branches, and theirs, become siblings. They keep their state, their
   checklists and their wake-ups.
 
 #### `draft`

@@ -4,6 +4,8 @@
 import { createCipheriv, createDecipheriv, randomBytes } from "node:crypto";
 import { hashRaw } from "@node-rs/argon2";
 import type { Borrowed } from "./db.ts";
+import { isList } from "./models/refs.ts";
+import type { Entry, Task } from "./types/index.ts";
 import { DEFAULT_ARGON2, WrongPassword, type Argon2Params } from "./keyring.ts";
 
 const ARGON2ID = 2; // Algorithm.Argon2id, a const enum
@@ -31,6 +33,8 @@ export interface BackupTable {
   match?: string[][];
   /** `match` compares text without regard to case, as the table's own unique index does. */
   nocase?: boolean;
+  /** The column that holds model lists (a JSON object of `{ task: Entry }`). */
+  lists?: string;
   /** Only these rows travel. */
   where?: string;
   /** A row's columns that are each server's own, by the row itself: left out of the file, and not taken from one. */
@@ -83,8 +87,8 @@ export const USER_PARTS: BackupPart[] = [
   { key: "models", tables: [
     ...MODEL_TABLES,
     // A built-in preset is found by what it is, since each server made its own ID for it; any other by its name.
-    { name: "model_presets", pk: ["id"], match: [["builtin", "scope"], ["name"]], nocase: true },
-    { name: "model_columns", pk: ["column"] },
+    { name: "model_presets", pk: ["id"], match: [["builtin", "scope"], ["name"]], nocase: true, lists: "entries" },
+    { name: "model_columns", pk: ["column"], lists: "entries" },
     { name: "starred_offerings", pk: ["offering"] },
   ], settings: [{ key: "free_only" }, { key: "read_daily" }] },
   { key: "endpoints", tables: ENDPOINT_TABLES },
@@ -150,14 +154,32 @@ export interface BackupCount { imported: number; skipped: number }
 
 const plain = (v: unknown): v is string | number | null => v === null || typeof v === "string" || (typeof v === "number" && Number.isFinite(v));
 
+/** Model lists without the models in `missing`: a list left empty is `here`'s for that task, or none. `dropped` counts the entries that went. */
+function withoutModels(text: string, missing: ReadonlySet<string>, here: string | undefined): { lists: string; dropped: number } {
+  const table = JSON.parse(text) as Record<string, Entry>, mine = JSON.parse(here ?? "{}") as Record<string, Entry>;
+  let dropped = 0;
+  for (const [task, entry] of Object.entries(table) as [Task, Entry][]) {
+    if (!isList(entry)) continue;
+    const kept = entry.filter((e) => !missing.has(e.offeringId));
+    if (kept.length === entry.length) continue;
+    dropped += entry.length - kept.length;
+    if (kept.length) table[task] = kept;
+    else if (mine[task]) table[task] = mine[task];
+    else delete table[task];
+  }
+  return { lists: JSON.stringify(table), dropped };
+}
+
 /**
  * Saves a file's rows and settings into `db`, in the caller's transaction or its own: a row that is here already
  * (by its ID, else by its name) is replaced, a new one is added, and nothing is deleted. Where the file's row and
  * this server's are the same thing under two IDs, the file's ID becomes this server's everywhere in the file, so
  * a Tasks list still points at the model. A secret the file doesn't carry keeps the value it has here. Only the
- * tables, columns and keys of `parts` are written; anything else in the file is ignored.
+ * tables, columns and keys of `parts` that `chosen` takes are written; the file's other rows only say which of its
+ * IDs are this server's. A model whose own row was left out and that isn't here is left out of the lists, stars and
+ * settings that name it (counted as skipped), and a list with no other model stays as it is here.
  */
-export function applySettings(db: Borrowed, parts: BackupPart[], records: BackupRecord[]): Map<string, BackupCount> {
+export function applySettings(db: Borrowed, parts: BackupPart[], records: BackupRecord[], chosen: ReadonlySet<string>): Map<string, BackupCount> {
   const tables = new Map<string, { part: string; spec: BackupTable; columns: Set<string> }>();
   const settings = new Map<string, string>();
   for (const part of parts) {
@@ -189,7 +211,15 @@ export function applySettings(db: Borrowed, parts: BackupPart[], records: Backup
         if (here) { if (here.id !== id) ids.set(id, here.id); break; }
       }
     }
+    // The models of an endpoints part that isn't taken, where this server has none like them.
+    const missing = new Set(records.flatMap((r) => {
+      if (r.t !== "row" || r.table !== "offerings" || chosen.has(r.part) || typeof r.row?.id !== "string") return [];
+      const id = remap(r.row.id);
+      return db.prepare("SELECT 1 FROM offerings WHERE id = ?").get(id) ? [] : [id];
+    }));
+    const leftOut = new Set<string>();
     for (const record of records) {
+      if (!chosen.has(record.part)) continue;
       const r = remap(record);
       if (r.t === "setting") {
         if (!settings.has(`${r.part}/${r.key}`) || typeof r.value !== "string") continue;
@@ -201,6 +231,18 @@ export function applySettings(db: Borrowed, parts: BackupPart[], records: Backup
       const t = tables.get(`${r.part}/${r.table}`);
       if (!t || !r.row || typeof r.row !== "object") continue;
       const row = { ...r.row, ...t.spec.force };
+      if (t.spec.pk[0] === "offering" && missing.has(String(row.offering))) { count(r.part, "skipped"); continue; }
+      // A column that follows a preset left out of this import keeps what it has here.
+      if (r.table === "model_columns" && leftOut.has(String(row.preset))) { count(r.part, "skipped"); continue; }
+      if (t.spec.lists && missing.size && typeof row[t.spec.lists] === "string") {
+        const here = db.prepare(`SELECT ${ident(t.spec.lists)} AS lists FROM ${ident(r.table)} WHERE ${ident(t.spec.pk[0]!)} = ?`).get(row[t.spec.pk[0]!]) as { lists: string } | undefined;
+        let left: ReturnType<typeof withoutModels>;
+        try { left = withoutModels(row[t.spec.lists] as string, missing, here?.lists); } catch { throw new BackupRefused(`a ${r.table} row can't be read`); }
+        const { lists, dropped } = left;
+        for (let i = 0; i < dropped; i++) count(r.part, "skipped");
+        if (dropped && lists === "{}") { leftOut.add(String(row[t.spec.pk[0]!])); continue; }
+        row[t.spec.lists] = lists;
+      }
       const own = t.spec.own?.(row) ?? [];
       const cols = Object.keys(row).filter((c) => t.columns.has(c) && !own.includes(c));
       if (cols.some((c) => !plain(row[c])) || t.spec.pk.some((c) => !cols.includes(c))) throw new BackupRefused(`a ${r.table} row can't be read`);

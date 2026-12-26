@@ -14,9 +14,13 @@ requires `/dev/kfd`. On NixOS, switching from nouveau to the NVIDIA
 driver can cause the first rebuild to exit with code 4. Reboot to load
 the driver, then repeat the rebuild.
 
-- **Older NVIDIA drivers.** An NVIDIA driver from 525 to 569 is
-  satisfactory. `install.sh` gives the containers the CUDA library of the
-  driver through CDI, which needs Docker 28 or later (host/README.md).
+- **NVIDIA driver version.** Use driver 580 or later for all engines.
+  ComfyUI, vLLM, Headless Koharu and Project Maya need it. vLLM also runs
+  on a data-center card from driver 570. On a driver from 525 to 579, chat
+  in GGUF files, whisper.cpp and voices run, but Qwen3-TTS on a Blackwell
+  card does not. Below 570, `install.sh` gives the containers the CUDA
+  library of the driver through CDI, which needs Docker 28 or later
+  (host/README.md).
 
 ### Docker and tools
 
@@ -268,6 +272,11 @@ installer shows the other engines with their download and disk sizes:
    pair the host in Lyrica.
 
 An engine that the machine cannot run has no number and shows the reason.
+
+ComfyUI, vLLM, Headless Koharu and Project Maya need an NVIDIA card of
+compute capability 7.5 (Turing) or newer. ComfyUI and vLLM also run on AMD
+with ROCm. On a host with only V100 or CMP 100-210 cards, llama.cpp,
+whisper.cpp, the voices and Strata run.
 
 To change the engines later, refer to
 [Install or uninstall an engine](host-operations.md#install-or-uninstall-an-engine).

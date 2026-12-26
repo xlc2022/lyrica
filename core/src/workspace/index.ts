@@ -19,7 +19,7 @@ import { cleanUploadName, freeName, PANEL_DIR, saveStdin, ThreadFiles, type File
 import { isMounted, isTmpfs, mountGocryptfs, unmountGocryptfs } from "./home.ts";
 import { maskSecrets, type ExecutionTarget } from "./ops.ts";
 import { Browser, browseArgv, type BrowserProcess } from "../browse.ts";
-import { BROWSER_PROFILE, FAMILY_ROOT, liveRuns, Sandbox, sandboxHas, sandboxNix, SHARED, usedMark, WORKDIR, type Credentials, type Sandboxed, type SandboxSpec } from "./sandbox.ts";
+import { BROWSER_PROFILE, collectStore, FAMILY_ROOT, liveRuns, Sandbox, sandboxHas, sandboxNix, SHARED, usedMark, WORKDIR, type Credentials, type Sandboxed, type SandboxSpec } from "./sandbox.ts";
 import { CACHE_DIR, CACHE_LIMIT_KIB, CLEAN_SCRIPT, cleanupReason, HOME_CACHES, TRIM_SCRIPT } from "./packages.ts";
 import { NIX_MIN_FREE } from "./nix.ts";
 export { FAMILY_ROOT } from "./sandbox.ts";
@@ -32,7 +32,7 @@ import {
   beyondPower, certFingerprint, ownAddress, ownNode, parseProxmoxAddress, ProxmoxAnswer, proxmoxAction, proxmoxHttps, proxmoxSetup, proxmoxUser, thisComputer, tokenId,
   type ProxmoxAction, type ProxmoxCall, type ProxmoxTransport, type Self,
 } from "./proxmox.ts";
-import { parseHost, reachesHost } from "./net.ts";
+import { lostAccess, NETWORK_ACCESS, parseHost, reachesHost, sharedNetwork } from "./net.ts";
 import { mcpHost, mcpUrl, probeMcp, probeMcpCommand, type McpBudget, type McpProbe, type McpProcess, type McpStateKind } from "./mcp.ts";
 import {
   checkGrant, gitHost, type McpServerConfig, repositoryDir, repositoryName, repositoryUrl, stricterMode, WorkspaceSettings, type GitAccountConfig, type GitAccountState, type GitKind, type Grant,
@@ -41,7 +41,7 @@ import {
 import { AllowedPaths } from "./paths.ts";
 import type { Respelling } from "./renames.ts";
 import { generateSshKey, publicKeyOf, SshTarget } from "./ssh.ts";
-import { JOB_LIMITS, Jobs, machineReady, secretMasks, type JobInfo, type JobThread } from "./jobs.ts";
+import { JOB_LIMITS, jobName, Jobs, machineReady, secretMasks, type JobInfo, type JobThread } from "./jobs.ts";
 import { scriptRunner, secretCommand, sudoRunCommand } from "./root.ts";
 
 /** The longest a sudo password may be kept, in minutes (Keep for on a root step's card). */
@@ -50,7 +50,7 @@ import { KeptOutput, LiveText, readSearch, searchTest, sortOutputs, type Command
 import { sandboxedTransport, type SshTransport } from "./transport.ts";
 import { OTHER, type CgroupMemory, type Cgroups } from "./cgroups.ts";
 import { foldOutput } from "./terminal.ts";
-import type { MachineProbe, OutputEvent } from "../types/index.ts";
+import type { MachineProbe, NetworkAccess, OutputEvent, RunningCommand } from "../types/index.ts";
 export type { MachineProbe, OutputEvent } from "../types/index.ts";
 
 export * from "./worktree.ts";
@@ -323,7 +323,7 @@ export class Workspace {
   // --- Command output (docs/workspace.md, "Command output") ---
 
   /** Bash calls running now, by `<user>/<pool>/<thread>/<id>`, with their output so far. */
-  private readonly calls = new Map<string, { info: CommandOutput; kept: KeptOutput }>();
+  private readonly calls = new Map<string, { info: CommandOutput; kept: KeptOutput; thread: JobThread; network?: Network; controller: AbortController }>();
   /** Running jobs' text for the open views, by the same key. */
   private readonly liveJobs = new Map<string, LiveText>();
   /** Sudo passwords the person chose to keep for a while, in memory only, by user and machine (docs/workspace.md, "Root steps"). */
@@ -331,9 +331,12 @@ export class Workspace {
   /** The last `c<n>` used in each thread since lyricad started. */
   private readonly lastCall = new Map<string, number>();
 
-  /** A bash call starts: numbers it, keeps its output as it comes and tells the open views, and keeps it with the thread when it ends. */
-  keepCall(t: { userId: string; pool: Pool; threadId: string }, o: { call: string; place: string; command: string; cwd: string }): {
-    id: string; push(data: Buffer): void; end(r: { state: CommandOutput["state"]; exitCode?: number | null; reason?: string }): { bytes: number; dropped: number };
+  /**
+   * A bash call starts: numbers it, keeps its output as it comes and tells the open views, and keeps it with the
+   * thread when it ends. `signal` aborts when the user stops the command (`stopRunning`), with the reason.
+   */
+  keepCall(t: WorkspaceThread, o: { call: string; place: string; command: string; cwd: string }): {
+    id: string; signal: AbortSignal; push(data: Buffer): void; end(r: { state: CommandOutput["state"]; exitCode?: number | null; reason?: string }): { bytes: number; dropped: number };
   } {
     const tk = `${t.userId}/${t.pool}/${t.threadId}`;
     let stored = 0;
@@ -344,9 +347,11 @@ export class Workspace {
     const kept = new KeptOutput();
     const live = new LiveText();
     const k = `${tk}/${info.id}`;
-    this.calls.set(k, { info, kept });
+    const controller = new AbortController();
+    this.calls.set(k, { info, kept, thread: { userId: t.userId, pool: t.pool, threadId: t.threadId }, controller, ...(o.place === "sandbox" ? { network: this.network(t) } : {}) });
     return {
       id: info.id,
+      signal: controller.signal,
       push: (data) => {
         const at = kept.bytes;
         kept.push(data);
@@ -457,7 +462,10 @@ export class Workspace {
 
   /** Unmounts it and drops the user's open settings and SSH connections. Call when their key is dropped. */
   async unmountHome(userId: string): Promise<void> {
-    for (const [k, t] of this.sshTargets) if (k.startsWith(`${userId}/`)) { t.close(); this.sshTargets.delete(k); }
+    const open = [...this.sshTargets].filter(([k]) => k.startsWith(`${userId}/`));
+    for (const [k] of open) this.sshTargets.delete(k);
+    // Each ends what still runs on its machine before its connection goes.
+    await Promise.all(open.map(([, t]) => t.close()));
     this.settingsByUser.delete(userId);
     this.changesByUser.delete(userId);
     await unmountGocryptfs(this.homeDir(userId));
@@ -825,11 +833,12 @@ export class Workspace {
         startJob: async (command: string, machine?: string, timeoutS?: number, o?: { name?: string; call?: string }) => {
           const target = this.targetFor(t, machine);
           // A machine's job connects in the background, so one started while the machine reboots waits for it.
-          if (machine) return this.jobs.start(t, machine, target, command, machineReady(target), timeoutS, o);
+          if (machine) return this.jobs.start(t, machine, () => this.targetFor(t, machine), command, machineReady, timeoutS, o);
           // A sandbox job gets no sweep of its own, but it writes in the thread's folders while it runs.
           const run = this.commandStarted(t, new Date());
+          const network = this.network(t);
           try {
-            return this.jobs.start(t, "sandbox", target, command, await target.cwd(), timeoutS, { ...o, done: () => this.commandEnded(run, new Date()) });
+            return this.jobs.start(t, "sandbox", target, command, await target.cwd(), timeoutS, { ...o, network, done: () => this.commandEnded(run, new Date()) });
           } catch (err) { this.commandEnded(run, new Date()); throw err; }
         },
         jobs: () => this.jobs.list(t),
@@ -901,8 +910,8 @@ export class Workspace {
 
   /**
    * How thread `c` writes the file thread `t` renamed or moved from `from` to `to` (both as `t` sees them), old and
-   * new: by the thread folder (and the family path a checkout's thread works under) when `c` works in that folder,
-   * by /shared when the file is in its family's, by the path itself in a grant `c` has, and relative to its folder
+   * new: by the thread folder when `c` works in that folder, by /shared when the file is in its family's, by the
+   * folder's path in FAMILY_ROOT when its thread is of `c`'s family, by the path itself in a grant `c` has, and relative to its folder
    * as a link's target. None when `c` can't reach the file; a move into another folder only respells it in `t`.
    */
   respellings(t: WorkspaceThread, from: string, to: string, c: WorkspaceThread): Respelling[] {
@@ -919,11 +928,12 @@ export class Workspace {
     };
     if (s.folderThread(c.threadId) === k.folder) {
       add(`${WORKDIR}/`, "");
-      const alias = this.workdirAlias(c);
-      if (alias) add(`${alias}/`, "");
       add("", "", true);
     }
-    if (s.folderThread(s.familyRoot(c.threadId)) === k.folder) add(`${SHARED}/`, "shared/");
+    const root = s.familyRoot(c.threadId);
+    if (s.folderThread(root) === k.folder) add(`${SHARED}/`, "shared/");
+    // The path any thread of the family reads the folder at, which is how threads hand each other files.
+    if (s.familyRoot(k.folder) === root) add(`${FAMILY_ROOT}/${encodeURIComponent(k.folder)}/`, "");
     return out;
   }
 
@@ -1094,13 +1104,16 @@ export class Workspace {
 
   /** Why network modes are refused on this host, if the self-test found a reason. */
   networkRefused: string | undefined;
+  /** Whether that reason is an escape, which stands: a sandbox that only didn't start may start later (the network wasn't up yet). */
+  networkUnsafe = false;
 
   /**
    * Checks, on this host, that a sandbox can't undo its own firewall: it
    * tries a nested user namespace followed by `nft flush ruleset`, and a
    * connection the rules block. If any of it works, or a networked sandbox
    * can't start at all, every thread runs with network off and the reason is
-   * kept in `networkRefused`. lyricad calls this at startup.
+   * kept in `networkRefused`. lyricad calls this at startup, and again while
+   * a networked sandbox only didn't start.
    */
   async selfTest(): Promise<string | undefined> {
     const dir = mkdtempSync(join(tmpdir(), "lyrica-selftest-"));
@@ -1119,6 +1132,7 @@ export class Workspace {
       const r = await box.run(["bash", "-c", probe], { timeoutMs: 30_000 });
       const out = r.stdout.toString();
       const escape = /ESCAPE:(.*)/.exec(out)?.[1];
+      this.networkUnsafe = !!escape;
       if (escape) this.networkRefused = `the sandbox ${escape}`;
       else if (r.code !== 0 || !out.includes("DONE")) this.networkRefused = `a networked sandbox didn't start: ${r.stderr.toString().trim() || `exit ${r.code}`}`;
       else this.networkRefused = undefined;
@@ -1321,8 +1335,9 @@ export class Workspace {
    * with `nix-collect-garbage` in a sandbox with no network and no thread's
    * folder, while no run uses the store, and only when the home has less
    * free space than NIX_MIN_FREE or the store's last run is `idleMs` old and
-   * came after the last collection. Returns whether it collected; throws with
-   * the reason when the run failed.
+   * came after the last collection. A run that starts meanwhile ends it
+   * (collectStore). Returns whether it collected; throws with the reason when
+   * the run failed.
    */
   async collectNix(userId: string, pool: Pool, idleMs: number, now = new Date()): Promise<boolean> {
     const tools = sandboxNix();
@@ -1338,9 +1353,12 @@ export class Workspace {
     const collected = time(`${dir}.collected`) ?? 0;
     const idle = used !== undefined && now.getTime() - used >= idleMs && collected < used;
     if (!low && !idle) return false;
-    const box = new Sandbox({ grants: [], network: { internet: false, services: false, hosts: [] }, nix: { dir, tools }, ...this.cg(), bwrap: this.opts.bwrap });
-    const out = await box.run(["nix-collect-garbage"], { timeoutMs: 60 * 60_000 });
-    if (out.code !== 0) throw new Error(cleanupReason(out.code, out.stderr.toString()));
+    const box = new Sandbox({ grants: [], network: { internet: false, services: false, hosts: [] }, nix: { dir, tools, collecting: true }, ...this.cg(), bwrap: this.opts.bwrap });
+    const whole = await collectStore(dir, async (signal) => {
+      const out = await box.run(["nix-collect-garbage"], { timeoutMs: 60 * 60_000, signal });
+      if (out.code !== 0) throw new Error(cleanupReason(out.code, out.stderr.toString()));
+    });
+    if (!whole) return false;
     // Marked after the run's own use mark, so an idle store isn't collected again until a thread uses it.
     const done = new Date();
     try { utimesSync(`${dir}.collected`, done, done); } catch { writeFileSync(`${dir}.collected`, ""); }
@@ -1365,6 +1383,38 @@ export class Workspace {
   /** The user's network settings changed: every open browser that has another network than its thread now does closes at once, since a page's own scripts go on without any call. */
   followNetwork(userId: string): void {
     for (const [key, b] of this.browsers) if (key.startsWith(`${userId}/`)) void b.follow().catch((err: Error) => this.opts.log?.(`closing a browser after a network change failed: ${err.message}`));
+  }
+
+  /**
+   * The sandbox commands running now, in the background or in a turn, that go on reaching what `change` to the user's
+   * settings takes from their thread, and what that is. A command's network is fixed when it starts. `change` isn't kept.
+   */
+  runningBeyond(userId: string, pool: Pool, change: () => void): { access: NetworkAccess[]; commands: RunningCommand[] } {
+    const running = [
+      ...this.jobs.networked(userId, pool),
+      ...[...this.calls.values()].flatMap((c) => (c.network && c.thread.userId === userId && c.thread.pool === pool ? [{ thread: c.thread, job: c.info, network: c.network }] : [])),
+    ];
+    if (!running.length) return { access: [], commands: [] };
+    const networks = this.settings(userId).networksAfter([...new Set(running.map((r) => r.thread.threadId))], pool, change);
+    const access = new Set<NetworkAccess>();
+    const commands: RunningCommand[] = [];
+    for (const { thread, job, network } of running) {
+      const { before, after } = networks.get(thread.threadId)!;
+      const lost = lostAccess(sharedNetwork(network, before), after);
+      if (!lost.length) continue;
+      for (const a of lost) access.add(a);
+      commands.push({ threadId: thread.threadId, id: job.id, ...(job.name && job.name !== jobName(undefined, job.command) ? { name: job.name } : {}), command: job.command, startedAt: job.startedAt });
+    }
+    return { access: NETWORK_ACCESS.filter((a) => access.has(a)), commands: commands.sort((a, b) => a.startedAt.localeCompare(b.startedAt)) };
+  }
+
+  /** Stops commands `runningBeyond` found; the agent is told `reason`, in the job's notice or the call's result. */
+  stopRunning(userId: string, pool: Pool, commands: RunningCommand[], reason: string): void {
+    for (const { threadId, id } of commands) {
+      const call = this.calls.get(`${userId}/${pool}/${threadId}/${id}`);
+      if (call) call.controller.abort(new Error(reason));
+      else void this.jobs.stop({ userId, pool, threadId }, id, reason);
+    }
   }
 
   /**
@@ -2054,9 +2104,9 @@ export class Workspace {
     return target;
   }
 
-  /** Drops a machine's open connection, so a changed setting applies to the next call. */
+  /** Stops what runs on a machine and drops its connection, so a changed setting applies to the next call. */
   private disconnect(userId: string, name: string): void {
-    this.sshTargets.get(`${userId}/${name}`)?.close();
+    void this.sshTargets.get(`${userId}/${name}`)?.close();
     this.sshTargets.delete(`${userId}/${name}`);
   }
 
@@ -2271,8 +2321,7 @@ export class Workspace {
     // Fresh lines each run: the shell's "input let go" and sudo's prompt, after both of which the password is written.
     const handOff = step.sudo ? { ready: `lyrica-ready-${randomBytes(12).toString("hex")}`, prompt: `lyrica-sudo-${randomBytes(12).toString("hex")}` } : undefined;
     const command = handOff ? sudoRunCommand(step.path, step.sha256, shell, handOff.prompt) : secretCommand(step.path, step.sha256, shell);
-    const target = this.targetFor(t, step.machine);
-    return this.jobs.start(t, step.machine, target, command, machineReady(target), JOB_LIMITS.timeoutS, {
+    return this.jobs.start(t, step.machine, () => this.targetFor(t, step.machine), command, machineReady, JOB_LIMITS.timeoutS, {
       ...(o.name ? { name: o.name } : {}), ...(o.call ? { call: o.call } : {}), stdin: input, mask: secretMasks(input), done: () => input.fill(0),
       ...(handOff ? { handOff, drop: [`${handOff.ready}\n`, handOff.ready, handOff.prompt].map((x) => Buffer.from(x)) } : {}),
     });
@@ -2374,11 +2423,14 @@ export class Workspace {
     if (kind === "proxmox" && change.address !== undefined) this.refuseOwn(ownAddress((await resolveHost(parseProxmoxAddress(change.address).host)).addresses, this.self()));
     let m = s.updateMachine(name, { ...address, ...(change.root !== undefined ? { root: change.root || null } : {}), ...(change.limit ? { limit: change.limit } : {}) });
     if (change.pool) m = s.setMachinePool(name, change.pool);
-    if (change.address !== undefined && (m.host !== before?.host || m.port !== before?.port || m.username !== before?.username)) {
+    const moved = m.host !== before?.host || m.port !== before?.port || m.username !== before?.username;
+    if (moved) {
       s.machineState(name, null);
       m = s.machine(name)!;
     }
-    this.disconnect(userId, name);
+    // Commands there run on through a new limit or folder; a new address is another connection, and a new pool takes it from its threads.
+    if (moved || m.pool !== before?.pool) this.disconnect(userId, name);
+    else this.sshTargets.get(`${userId}/${name}`)?.setRoot(m.root);
     return m;
   }
 

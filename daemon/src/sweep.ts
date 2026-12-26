@@ -1,4 +1,4 @@
-import { chmodSync, existsSync, lstatSync, readdirSync, readFileSync, realpathSync, rmdirSync, rmSync, statSync } from "node:fs";
+import { existsSync, lstatSync, readdirSync, readFileSync, realpathSync, rmdirSync, rmSync, statSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { isMounted, removeTrees, type FileChanges, type Pool, type Thread } from "@lyrica/core";
 import { forgetClaudePlanThreads, sweepClaudePlanThreads } from "@lyrica/extension";
@@ -28,6 +28,7 @@ export interface SweepCounts { snapshots: number; records: number; folders: numb
  */
 export async function sweepUser(s: Services, userId: string, now = new Date(), log: (line: string) => void = () => {}): Promise<SweepCounts> {
   const counts: SweepCounts = { snapshots: 0, records: 0, folders: 0, worktrees: 0, packages: 0, caches: 0, stores: 0, failed: 0 };
+  const failed = failing(counts, log);
   const home = s.workspace.homeDir(userId);
   const old = new Date(now.getTime() - SWEEP_AGE_MS);
   // Both pools' threads, read once, before the sweep's first wait: a thread made since has a folder newer than a minute, which stays.
@@ -61,8 +62,7 @@ export async function sweepUser(s: Services, userId: string, now = new Date(), l
       let id: string;
       try { id = decodeURIComponent(name); } catch { continue; }
       if (exists(id) || statSync(join(keptDir, name)).mtimeMs >= now.getTime() - 60_000) continue;
-      await removeTrees([join(keptDir, name)]);
-      counts.folders++;
+      await removeTrees([join(keptDir, name)]).then(() => { counts.folders++; }, failed("removing a forgotten thread's folder"));
     }
   }
   for (const name of readdirSync(threadsDir)) {
@@ -72,11 +72,10 @@ export async function sweepUser(s: Services, userId: string, now = new Date(), l
     // A thread made since the list was read may have a new folder already.
     if (!exists(id) && statSync(dir).mtimeMs < now.getTime() - 60_000) {
       forgetFolderWorktrees(dir, allowed);
-      await removeTrees([dir]);
-      counts.folders++;
+      await removeTrees([dir]).then(() => { counts.folders++; }, failed("removing a forgotten thread's folder"));
       continue;
     }
-    counts.worktrees += await sweepRunWorktrees(dir, old, live, allowed);
+    await sweepRunWorktrees(dir, old, live, allowed).then((n) => { counts.worktrees += n; }, failed("removing old worktrees"));
   }
   await sweepPackages(s, userId, now, counts, log);
   return counts;
@@ -84,22 +83,24 @@ export async function sweepUser(s: Services, userId: string, now = new Date(), l
 
 /** Removes the run folders in a live thread's `worktrees` whose run isn't live and that haven't changed since `old`. Returns how many went. */
 export async function sweepRunWorktrees(threadDir: string, old: Date, live: ReadonlySet<string>, allowed: string[]): Promise<number> {
-  let n = 0;
+  const going: string[] = [];
   for (const dir of foldersIn(join(threadDir, "worktrees"))) {
     const run = /^(.+)-\d+$/.exec(basename(dir))?.[1];
     if (existsSync(join(dir, ".git")) || !run || live.has(run)) continue;
     if (statSync(dir).mtime > old) continue;
     forgetRunWorktrees(dir, allowed);
-    await removeTrees([dir]);
-    n++;
+    going.push(dir);
   }
-  return n;
+  await removeTrees(going);
+  return going.length;
 }
 
-/** The real folders in a real folder. A thread writes its own folder from the sandbox and can make anything in it a link to somewhere else on the server, so links are never followed. */
+/** The real folders in a real folder. A thread writes its own folder from the sandbox and can make anything in it a link to somewhere else on the server, so links are never followed. One it closed to its owner too (chmod 000) shows none, and stops neither a sweep nor a delete. */
 function foldersIn(dir: string): string[] {
-  if (!lstatSync(dir, { throwIfNoEntry: false })?.isDirectory()) return [];
-  return readdirSync(dir, { withFileTypes: true }).filter((e) => e.isDirectory()).map((e) => join(dir, e.name));
+  try {
+    if (!lstatSync(dir).isDirectory()) return [];
+    return readdirSync(dir, { withFileTypes: true }).filter((e) => e.isDirectory()).map((e) => join(dir, e.name));
+  } catch { return []; }
 }
 
 /** A sweep's counts as one line of lyricad's log. */
@@ -108,9 +109,14 @@ export function sweepLine(c: SweepCounts): string {
     + `packages of ${c.packages} threads removed, ${c.caches} download caches emptied, ${c.stores} Nix stores collected, ${c.failed} failed`;
 }
 
+/** Counts a removal that failed and logs its reason, so the sweep goes on to the next. */
+function failing(counts: SweepCounts, log: (line: string) => void): (what: string) => (err: Error) => void {
+  return (what) => (err) => { counts.failed++; log(`sweep: ${what} failed: ${err.message}`); };
+}
+
 /** The packages, caches and Nix garbage parts of the sweep. A failure is logged with its reason and counted; the next sweep tries again. */
 export async function sweepPackages(s: Services, userId: string, now: Date, counts: SweepCounts, log: (line: string) => void): Promise<void> {
-  const failed = (what: string) => (err: Error) => { counts.failed++; log(`sweep: ${what} failed: ${err.message}`); };
+  const failed = failing(counts, log);
   let idle: { pool: Pool; thread: string }[] = [];
   try { idle = s.children.idleWork(userId, now); } catch (err) { failed("listing idle threads")(err as Error); }
   for (const { pool, thread } of idle) {
@@ -197,16 +203,14 @@ export function sweepSubagentShares(home: string, subagent: (id: string) => bool
   let n = 0;
   for (const top of existsSync(threads) ? readdirSync(threads) : []) {
     const shared = join(threads, top, "shared");
-    // A thread can make `shared` a link: only a real folder is looked in.
-    try { if (!lstatSync(shared).isDirectory()) continue; } catch { continue; }
-    for (const name of readdirSync(shared)) {
+    for (const path of foldersIn(shared)) {
+      const name = basename(path);
       let id: string;
       try { id = decodeURIComponent(name); } catch { continue; }
       if (!subagent(id)) continue;
-      const dir = join(shared, name);
       try {
-        if (!lstatSync(dir).isDirectory() || readdirSync(dir).length) continue;
-        rmdirSync(dir);
+        if (readdirSync(path).length) continue;
+        rmdirSync(path);
         n++;
       } catch { /* in use, or changed since: the next sweep looks again */ }
     }
@@ -216,11 +220,12 @@ export function sweepSubagentShares(home: string, subagent: (id: string) => bool
 
 /**
  * forgetThreadFiles in a mounted home. A folder whose id a thread in the
- * other pool still has is kept, as the sweep keeps it.
+ * other pool still has is kept, as the sweep keeps it. Rejects with NotRemoved
+ * once everything that can go has gone.
  */
 export async function forgetFiles(home: string, changes: FileChanges, pool: Pool, threads: string[], allowed: string[], exists: (id: string) => boolean, tmpRoot = join(home, "tmp")): Promise<number> {
   changes.forget(changes.forThreads(pool, threads).map((c) => c.id));
-  let n = 0;
+  const going: string[] = [];
   for (const id of threads) {
     if (exists(id)) continue;
     const name = encodeURIComponent(id);
@@ -228,12 +233,11 @@ export async function forgetFiles(home: string, changes: FileChanges, pool: Pool
     const dir = join(home, "threads", name);
     if (existsSync(dir)) {
       forgetFolderWorktrees(dir, allowed);
-      await removeTrees([dir]);
-      n++;
+      going.push(dir);
     }
     // Its old Claude Code folder, lasting /tmp (Workspace.tmpRoot) and browser profile (cookies, logins, downloads not yet saved).
     for (const d of [join(home, "claude", name), join(tmpRoot, name), join(home, "browser", name)]) {
-      if (existsSync(d)) { await removeTrees([d]); n++; }
+      if (existsSync(d)) going.push(d);
     }
     // Its own part of its family's /shared (Workspace.sharedOwn), under whichever top thread's folder holds it. A thread
     // can make `shared` a link, so it must be a real folder that resolves where it is, and so must the part.
@@ -244,11 +248,11 @@ export async function forgetFiles(home: string, changes: FileChanges, pool: Pool
         if (!lstatSync(shared).isDirectory() || realpathSync(shared) !== join(realpathSync(join(home, "threads", top)), "shared")) continue;
         if (!lstatSync(d).isDirectory()) continue;
       } catch { continue; }
-      await removeTrees([d]);
-      n++;
+      going.push(d);
     }
   }
-  return n;
+  await removeTrees(going);
+  return going.length;
 }
 
 /**
@@ -273,20 +277,20 @@ export async function wipeHome(s: Services, userId: string): Promise<boolean> {
  * pools' Nix stores (docs/workspace.md, "Nix"): a flake's build copies its
  * source into the store, so the store goes too. `tmpRoot` is lyricad's tmpfs folder of the user's lasting /tmp, removed whole.
  * The folders go on a worker thread (removeTrees): a home's packages and stores are hundreds of thousands of files.
+ * Rejects with NotRemoved once everything that can go has gone.
  */
 export async function emptyHome(home: string, allowed: string[], tmpRoot?: string): Promise<void> {
   const threads = join(home, "threads");
   const inside = (d: string) => (existsSync(d) ? readdirSync(d).map((name) => join(d, name)) : []);
   const folders = inside(threads);
   for (const dir of folders) forgetFolderWorktrees(dir, allowed);
-  await removeTrees([...folders, ...["claude", "tmp", "browser", "snapshots"].flatMap((dir) => inside(join(home, dir)))]);
-  // Nix makes its store paths read-only; their folders need write permission back before they can be emptied.
-  const nix = join(home, "nix");
-  try { const st = lstatSync(nix); if (st.isDirectory() && !(st.mode & 0o200)) chmodSync(nix, st.mode | 0o700); } catch { /* none */ }
-  await removeTrees(inside(nix), { writable: true });
-  // The Claude plan's transcripts and pointers (docs/models.md, "Claude on the user's plan"); its sign-in stays.
-  await removeTrees([join(home, "claude-plan", "sessions"), join(home, "claude-plan", "config", "projects"), join(home, "claude-plan", "tmp")].flatMap(inside));
-  if (tmpRoot) await removeTrees([tmpRoot]);
+  await removeTrees([
+    ...folders,
+    ...["claude", "tmp", "browser", "snapshots", "nix"].flatMap((dir) => inside(join(home, dir))),
+    // The Claude plan's transcripts and pointers (docs/models.md, "Claude on the user's plan"); its sign-in stays.
+    ...[join(home, "claude-plan", "sessions"), join(home, "claude-plan", "config", "projects"), join(home, "claude-plan", "tmp")].flatMap(inside),
+    ...tmpRoot ? [tmpRoot] : [],
+  ]);
 }
 
 function allowedOf(s: Services, userId: string): string[] {

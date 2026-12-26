@@ -11,7 +11,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
   adoptLocalKiwix, adoptLocalSearxng, bootstrap, Cgroups, botChecks, kiwixAddress, isMounted, isTmpfs, codexImage, DEFAULT_NAME, HostRefused, isRestricted, WebTally, Keyring, Memory, Models, Offline, PersonaProposals, PersonaStore, PRONOUN_PRESETS, searxngAddress, selfName, setSelfName,
-  SystemdCredentials, ThreadPrefs, ThreadShares, Users, WrongPassword, Workspace, finishWipe, jobNotice, STOPPED_BY_AGENT, homeWiped, homeWipePending, useTailnetProxy, wipePending, wipePools, forgetVectors,
+  NotRemoved, SystemdCredentials, ThreadPrefs, ThreadShares, Users, WrongPassword, Workspace, finishWipe, jobNotice, STOPPED_BY_AGENT, homeWiped, homeWipePending, useTailnetProxy, wipePending, wipePools, forgetVectors,
   localDate, localTime, serverZone, wall, zonedTime, zoneOf,
   type Argon2Params, type CredentialStore, type Pool, type ThreadsLimits, type User,
 } from "@lyrica/core";
@@ -51,7 +51,7 @@ const JOB_WAKE = "A background command ended: its notice is above (and any other
 /** What an idle thread is woken with when a clip the agent started is made, or fails. */
 const CLIP_WAKE = "A clip you started in the background is done: its notice is above, and the chat shows the clip. Tell them it's ready, or why it failed.";
 import {
-  checkOrigin, fromLoopback, HttpError, listenSocket, makeRequest, match, plainAddress, readBody, secureServer, SECURITY_HEADERS, sendJson, serveStatic, statusOf, Updating, wrongDoor,
+  checkOrigin, CommandsRunning, fromLoopback, HttpError, listenSocket, makeRequest, match, plainAddress, readBody, REQUEST_TIMEOUT_MS, secureServer, SECURITY_HEADERS, sendJson, serveStatic, statusOf, Updating, wrongDoor,
   type Listener, type Request, type Route, type TrustForwarded,
 } from "./http.ts";
 import { TailnetControl } from "./tailnet.ts";
@@ -128,6 +128,8 @@ export interface LyricadOptions {
   kdfIter?: number;
   /** Run Workspace's network self-test when unlocking. Default true. */
   selfTest?: boolean;
+  /** Tests only: how long after a networked sandbox didn't start it is tried again (default 10 s, then twice as long each time, to 10 minutes). */
+  networkRetryMs?: number;
   bwrap?: string;
   pasta?: string;
   /** Idle sessions are disposed after this long. Default 15 minutes. */
@@ -213,6 +215,7 @@ const SERVE_PORT = 7342;
  * 502. Held open past the proxy's two minutes, such a request is answered as soon as the thread is free.
  */
 function proxied(server: Server): Server {
+  server.requestTimeout = REQUEST_TIMEOUT_MS;
   server.keepAliveTimeout = PROXY_KEEP_ALIVE_MS;
   return server;
 }
@@ -260,9 +263,11 @@ export class Lyricad implements Drainable {
   /** The agent's name, as last read or set: answered while locked, from a copy beside self.db. */
   private nameSeen: string | undefined;
   private readonly nightly: NodeJS.Timeout;
-  /** The server's date the night's chores last ran, so they run once a night. */
+  /** When the last tick was, so a sleep time that passed while the machine was suspended still counts. */
+  private tickedAt: number | undefined;
+  /** The instant the night's chores were last due, so they run once a night. */
   private sleptOn = "";
-  /** Each user's pool's own date and time its scheduled sleep last ran, in their time zone, by `userId/pool`. */
+  /** The instant each user's pool's scheduled sleep was last due, by `userId/pool`. */
   private readonly userSleptOn = new Map<string, string>();
   /** When sleep's old phase threads were last forgotten: once an hour. */
   private prunedAt = 0;
@@ -337,9 +342,9 @@ export class Lyricad implements Drainable {
     const socket = this.socketPath;
     if (socket) {
       // Owner-only from the start: no window where others could connect.
-      this.servers.push(await listenSocket(createServer((req, res) => void this.handle(req, res)), socket, 0o600));
+      this.servers.push(await listenSocket(createServer({ requestTimeout: REQUEST_TIMEOUT_MS }, (req, res) => void this.handle(req, res)), socket, 0o600));
     }
-    if (this.opts.clientSocket) this.servers.push(await listenSocket(createServer((req, res) => void this.handle(req, res)), this.opts.clientSocket, 0o660));
+    if (this.opts.clientSocket) this.servers.push(await listenSocket(createServer({ requestTimeout: REQUEST_TIMEOUT_MS }, (req, res) => void this.handle(req, res)), this.opts.clientSocket, 0o660));
     const updateSocket = this.opts.update?.socket === false ? undefined : this.opts.update?.socket ?? join(this.opts.home, "update.sock");
     if (updateSocket) this.servers.push(await listenUpdateSocket(updateSocket, this, this.log));
     // Only the harness's tailscaled `serve` targets this one, so a request on it came through the server's tailnet address.
@@ -415,6 +420,24 @@ export class Lyricad implements Drainable {
   }
   private externalTrouble = "";
   private addressCheck: NodeJS.Timeout | undefined;
+  private networkRetry: NodeJS.Timeout | undefined;
+
+  /**
+   * A networked sandbox didn't start, as when lyricad starts before the network is up: tested again until one does,
+   * and network stays off meanwhile. One that could escape is never tried again.
+   */
+  private testNetworkAgain(workspace: Workspace, ms: number): void {
+    if (workspace.networkUnsafe) return;
+    this.networkRetry = setTimeout(() => void workspace.selfTest().then((refused) => {
+      if (this.services?.workspace !== workspace) return;
+      if (refused) {
+        if (workspace.networkUnsafe) this.log(`network stays off for every thread: ${refused}`);
+        return this.testNetworkAgain(workspace, Math.min(ms * 2, 600_000));
+      }
+      this.log("network is on again: a networked sandbox starts now");
+      for (const u of this.services.users.all()) if (this.keyring.hasUserKey(u.id)) workspace.followNetwork(u.id);
+    }), ms).unref();
+  }
 
   /** Whether the code is the setup code. Case, spaces and dashes don't matter. */
   private codeMatches(given: unknown): boolean {
@@ -428,9 +451,10 @@ export class Lyricad implements Drainable {
   /**
    * POST /api/setup: checks the code (a wrong one throws WrongPassword, for
    * the unlock limiter), runs bootstrap(), saves the passphrase if asked,
-   * and unlocks. Returns the first administrator, whose key is in memory.
+   * and unlocks. Returns the first administrator, whose key is in memory, and
+   * whether the passphrase was to be saved and couldn't be.
    */
-  async setup(req: SetupRequest): Promise<User> {
+  async setup(req: SetupRequest): Promise<{ admin: User; passphraseNotSaved: boolean }> {
     if (!this.settingUp) throw new HttpError(409, "Lyrica is set up already");
     if (this.unlocking) throw new HttpError(409, "setup is already running");
     if (!this.codeMatches(req.code)) throw new WrongPassword();
@@ -441,12 +465,13 @@ export class Lyricad implements Drainable {
       if (why) throw new Error(`can't save credentials: ${why}`);
     }
     let admin!: User;
+    let passphraseNotSaved = false;
     this.unlocking = (async () => {
       admin = await bootstrap(this.keyring, {
         passphrase, name: req.name ?? DEFAULT_NAME, seed: this.opts.seed ?? DEFAULT_SEED,
         admin: { login: String(a.login ?? ""), password: String(a.password ?? ""), profile: { displayName: String(a.displayName ?? ""), pronouns: a.pronouns ?? PRONOUN_PRESETS.they } },
       });
-      if (req.saveCredentials) await this.keyring.saveSelfPassphrase(passphrase).catch((err: Error) => this.log(`the passphrase wasn't saved: ${firstLine(err)}`));
+      if (req.saveCredentials) await this.keyring.saveSelfPassphrase(passphrase).catch((err: Error) => { passphraseNotSaved = true; this.log(`the passphrase wasn't saved: ${firstLine(err)}`); });
       this.rememberName(selfName(this.keyring.self()));
       this.setupCode = undefined;
       rmSync(this.codePath, { force: true });
@@ -458,7 +483,7 @@ export class Lyricad implements Drainable {
       this.unlocking = undefined;
     }
     this.log("lyricad is set up");
-    return admin;
+    return { admin, passphraseNotSaved };
   }
 
   /**
@@ -681,7 +706,10 @@ export class Lyricad implements Drainable {
     });
     if (this.opts.selfTest !== false) {
       const refused = await workspace.selfTest();
-      if (refused) this.log(`network is off for every thread: ${refused}`);
+      if (refused) {
+        this.log(`network is off for every thread: ${refused}`);
+        this.testNetworkAgain(workspace, this.opts.networkRetryMs ?? 10_000);
+      }
     }
     const memory = new Memory(keyring, users);
     const models = new Models(keyring, users);
@@ -900,11 +928,7 @@ export class Lyricad implements Drainable {
 
   /** The pool's last sleep time already passed in the user's zone, as an ISO time. */
   lastSleepAt(userId: string, pool: Pool, now = new Date()): string {
-    const zone = zoneOf(this.services!.users.get(userId)?.profile ?? {});
-    const [hh, mm] = this.poolSleepTime(userId, pool).split(":").map(Number) as [number, number];
-    const at = (day: Date) => { const w = wall(day, zone); return zonedTime(w.year, w.month, w.day, hh, mm, zone); };
-    const today = at(now);
-    return new Date(today <= now.getTime() ? today : at(new Date(now.getTime() - 86_400_000))).toISOString();
+    return lastTimeOf(this.poolSleepTime(userId, pool), zoneOf(this.services!.users.get(userId)?.profile ?? {}), now);
   }
 
   /**
@@ -972,11 +996,12 @@ export class Lyricad implements Drainable {
    * memories in both pools, and their thread files; with `only`, that user's
    * alone, and only their running work is waited for. Running work stops first;
    * a locked user's user.db and home are cleaned at their next unlock. Users
-   * stay signed in. Logs a count only. While anything is running (a turn, a
+   * stay signed in. `filesLeft` when an unlocked user's thread files couldn't all go:
+   * their next unlock and the nightly sweep try again. Logs a count only. While anything is running (a turn, a
    * subagent, a sleep run) it is sent a stop and nothing is wiped: the
    * result lists what was running, and the wipe is asked for again.
    */
-  async wipeMemory(only?: string, keepSkills = false): Promise<{ wiped: boolean; busy: BusyItem[] }> {
+  async wipeMemory(only?: string, keepSkills = false): Promise<{ wiped: boolean; busy: BusyItem[]; filesLeft?: boolean }> {
     const s = this.services!;
     if (this.wipingNow) throw new HttpError(409, "a wipe is already running");
     // From here no new turn starts (refuseWhileDraining, host.draining) and ticks and sleep wait, until the wipe is done or gives way.
@@ -1001,16 +1026,22 @@ export class Lyricad implements Drainable {
       for (const id of unlocked) {
         try {
           await this.finishWipe(id, true);
+        } catch (err) {
+          this.log(`finishing a memory wipe failed: ${err instanceof NotRemoved ? err.message : (err as Error).name}`);
+        }
+        // Whatever the files did: without these, nothing they schedule from now on would run until they unlock again.
+        try {
           s.wakeups.load(id);
           s.routines.load(id);
           s.forge.load(id);
         } catch (err) {
-          this.log(`finishing a memory wipe failed: ${(err as Error).name}`);
+          this.log(`loading scheduled turns failed: ${(err as Error).name}`);
         }
         this.userEvents.changed(id);
       }
       this.log(`wiped memory for ${n} users`);
-      return { wiped: true, busy: [] };
+      const left = unlocked.some((id) => homeWipePending(this.keyring.self(), id));
+      return { wiped: true, busy: [], ...left ? { filesLeft: true } : {} };
     } finally {
       this.wipingNow = false;
       s.host.draining = this.drainingNow;
@@ -1094,7 +1125,7 @@ export class Lyricad implements Drainable {
       homeWiped(self, userId);
     } else {
       // As the nightly sweep, without holding up the unlock; a failure leaves the wipe pending for the next one.
-      void this.sweepUser(userId).then(() => homeWiped(self, userId), (err: Error) => this.log(`finishing a wipe's folders failed: ${err.name}`));
+      void this.sweepUser(userId).then((c) => { if (!c.failed) homeWiped(self, userId); }, (err: Error) => this.log(`finishing a wipe's folders failed: ${err.name}`));
     }
   }
 
@@ -1110,6 +1141,8 @@ export class Lyricad implements Drainable {
   }
 
   private tick(now = new Date()): void {
+    const before = this.tickedAt;
+    this.tickedAt = now.getTime();
     if (!this.services) return;
     this.push.tick();
     if (!this.draining && !this.wipingNow) {
@@ -1131,23 +1164,24 @@ export class Lyricad implements Drainable {
         } catch (err) { this.log(`forgetting old sleep threads failed: ${(err as Error).name}`); }
       }
     }
-    const time = this.sleepTime();
     const waiting = this.draining || this.wipingNow;
-    const server = serverZone();
-    if (localTime(now, server) === time && this.sleptOn !== localDate(now, server)) {
-      this.sleptOn = localDate(now, server);
+    // Due once its time has passed, within SLEEP_DUE_MS: a tick late by a stalled event loop, or a time that the clocks
+    // skip that night (a change to summer time), still sleeps. However long ago, when it passed since the last tick:
+    // the machine was asleep or paused over it.
+    const isDue = (at: string) => now.getTime() - Date.parse(at) < SLEEP_DUE_MS || (before !== undefined && Date.parse(at) > before);
+    const night = lastTimeOf(this.sleepTime(), serverZone(), now);
+    if (isDue(night) && this.sleptOn !== night) {
+      this.sleptOn = night;
       if (waiting) this.sleepDue = true;
       else this.night(now);
     }
     const sleepers: Sleeper[] = [];
     for (const u of this.services.users.all()) {
       for (const pool of POOLS) {
-        // Due once its time has passed, within SLEEP_DUE_MS: a tick late by a stalled event loop, or a time that the
-        // clocks skip that night (a change to summer time), still sleeps. Marked by that instant: a locked user's pool
-        // with its own time sleeps (skipped, no key) at the server's time, and still sleeps at its own once the key is
-        // back the same day.
+        // Marked by the instant it was due: a locked user's pool with its own time sleeps (skipped, no key) at the
+        // server's time, and still sleeps at its own once the key is back the same day.
         const key = `${u.id}/${pool}`, due = this.lastSleepAt(u.id, pool, now);
-        if (now.getTime() - Date.parse(due) >= SLEEP_DUE_MS || this.userSleptOn.get(key) === due) continue;
+        if (!isDue(due) || this.userSleptOn.get(key) === due) continue;
         this.userSleptOn.set(key, due);
         sleepers.push({ userId: u.id, pool });
       }
@@ -1328,6 +1362,7 @@ export class Lyricad implements Drainable {
     const began = performance.now();
     clearInterval(this.nightly);
     clearInterval(this.addressCheck);
+    clearTimeout(this.networkRetry);
     const step = async (name: string, run: () => unknown): Promise<void> => {
       const t = performance.now();
       await run();
@@ -1346,7 +1381,7 @@ export class Lyricad implements Drainable {
       s.watcher.close();
       await step("sleep", async () => { for (const u of s.users.all()) await s.sleep.stop(u.id); });
       await step("threads", () => s.host.close());
-      await step("homes", async () => { await Promise.all(this.opening.values()); for (const id of this.mounted) await s.workspace.unmountHome(id).catch(() => {}); });
+      await step("homes", async () => { await Promise.all(this.opening.values()); await Promise.all([...this.mounted].map((id) => s.workspace.unmountHome(id).catch(() => {}))); });
       for (const u of s.users.all()) this.keyring.lockUser(u.id);
       s.web.close();
       // Only what is saved: a change still being checked when lyricad stops isn't kept.
@@ -1370,7 +1405,7 @@ export class Lyricad implements Drainable {
   private listenExternal(o: Bind): Promise<Listener> {
     const trust: TrustForwarded = o.direct ? () => false : (remote) => this.external.proxies().includes(plainAddress(remote));
     const handler = (req: IncomingMessage, res: ServerResponse) => void this.handle(req, res, trust);
-    const server: Listener = o.tls ? secureServer(o.tls, handler) : createServer(handler);
+    const server: Listener = o.tls ? secureServer(o.tls, handler) : createServer({ requestTimeout: REQUEST_TIMEOUT_MS }, handler);
     if (!o.direct) server.on("connection", (socket) => { if (!trust(socket.remoteAddress ?? "")) socket.destroy(); });
     return new Promise((resolve, reject) => {
       server.once("error", reject);
@@ -1435,9 +1470,10 @@ export class Lyricad implements Drainable {
       // Offline says which models were tried, so the interface can show it the same way for chat, images and speech.
       const offline = err instanceof Offline ? { code: err.code, task: err.task, tried: err.tried } : {};
       const updating = err instanceof Updating ? { updating: true } : {};
+      const running = err instanceof CommandsRunning ? { running: err.running } : {};
       // A model host's refusal keeps its code: need_repo opens the Repository field, above_recommended asks Save anyway.
       const refused = err instanceof HostRefused && HOST_CODES.includes(err.code) ? { code: err.code } : {};
-      if (!res.headersSent) sendJson(res, status, { error: message, ...refused, ...offline, ...updating }, err instanceof HttpError ? err.headers : {});
+      if (!res.headersSent) sendJson(res, status, { error: message, ...refused, ...offline, ...updating, ...running }, err instanceof HttpError ? err.headers : {});
       else res.end();
     }
   }
@@ -1568,4 +1604,12 @@ function hiddenThread(memory: Memory, userId: string, pool: Pool, threadId: stri
 }
 
 /** An error's first line, for the journal: an outside tool's full output stays out of it. */
+/** The last time wall time `time` (HH:MM) came in `zone`, as an ISO time. */
+function lastTimeOf(time: string, zone: string, now: Date): string {
+  const [hh, mm] = time.split(":").map(Number) as [number, number];
+  const at = (day: Date) => { const w = wall(day, zone); return zonedTime(w.year, w.month, w.day, hh, mm, zone); };
+  const today = at(now);
+  return new Date(today <= now.getTime() ? today : at(new Date(now.getTime() - 86_400_000))).toISOString();
+}
+
 const firstLine = (err: Error): string => err.message.split("\n")[0]!.slice(0, 300);

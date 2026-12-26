@@ -75,6 +75,9 @@ dashboard shows (host/PAIRING.md), then **Models** picks a model per task.
   added, never replacing the file there; a new name is picked and taken
   in one step, so two jobs that end together never share one. What a
   crash or a power cut left half written is removed at the next unlock.
+  A change to the files that can't be saved (a full disk) leaves them as
+  they were. Delete is the exception: it removes the data first if the
+  file list has no room, then saves the list in the space this frees.
   Import, Export and drops
   run off the window's thread, one at a time, with a row at the foot
   of the sidebar that names the work and its item count; each file is
@@ -128,8 +131,10 @@ dashboard shows (host/PAIRING.md), then **Models** picks a model per task.
   or home folder, so no outside Unix socket can be reached; no `/dev/tty`
   and a session of its own, so no terminal), with
   `/tmp/work` holding a copy of the files the command works on, Landlock
-  again (write only to `/tmp`), 120 s and 64 KiB of output at most (of
-  longer output, the first and last 32 KiB).
+  again (write only to `/tmp`), 120 s and 50 KiB of output at most (of
+  longer output, the first and last half). `HOME` is `/tmp/home`, apart
+  from the work folder, so the caches of tools such as Go and npm go with
+  the sandbox and are never saved.
   When the command ends, anything it left running is killed; **Stop**, Lock
   and Quit end a running command and all it started. Changed and new files
   (at most 10,000 files and 256 MiB total; files the command left as they
@@ -218,7 +223,7 @@ for the limits of cleanup.
 | `src/store.rs` | The sealed store |
 | `src/state.rs` | Settings, hosts, chats and the file index on top of the store |
 | `src/tls.rs`, `src/pairing.rs`, `src/host.rs` | Pinned mutual TLS, pairing, the host client |
-| `src/agent.rs`, `src/tools.rs` | The chat loop and its tools (list, read, search, write, edit, run, image, look, read_text and translate; image is the web's image tool's create, edit and upscale, each offered when its Settings → Models task has a recipe; look needs a Look at images model and is the web's `look`, `extension/src/look.ts`; read_text and translate need an Image translation model and do what the web agent's `image` tool's read and translate actions do, `extension/src/images.ts`). `read` on a picture shows it to a model that sees pictures, else points to look, as the web's read does (`extension/src/vision.ts`). Older pictures leave the request in 8 MiB pages past 24 MiB, as `leaveOutOldImages` does; a tool's pictures follow the tool results as a user message. Translate's text step and read_text's reader send the user's refusal ablation for that model and leave thinking out of the answer |
+| `src/agent.rs`, `src/tools.rs` | The chat loop and its tools (list, read, search, write, edit, run, image, look, read_text and translate; image is the web's image tool's create, edit and upscale, each offered when its Settings → Models task has a recipe; look needs a Look at images model and is the web's `look`, `extension/src/look.ts`; read_text and translate need an Image translation model and do what the web agent's `image` tool's read and translate actions do, `extension/src/images.ts`). `read` on a picture shows it to a model that sees pictures, else points to look, as the web's read does (`extension/src/vision.ts`). Older pictures leave the request in 8 MiB pages past 24 MiB, as `leaveOutOldImages` does; a tool's pictures follow the tool results as a user message, after a short assistant message. A user's pictures are named by path in the message, so `look` and the image tool can be given them; without vision or `look`, the model is told that it can't see them. User messages in a row are sent as one, and tool-call arguments that aren't a JSON object as `{}`, because strict templates and servers refuse them. A tool result holds at most 50 KiB, or fewer for a small context (a quarter of it). Translate's text step and read_text's reader send the user's refusal ablation for that model and leave thinking out of the answer |
 | `src/repair.rs` | Tool-call repair, as `extension/src/repair.ts`: a call written as text (Qwen XML or Hermes JSON, outside code, not an echo of what the model was given) runs, other harnesses' tool names run as the client's (told so in the result), a JSON string where the schema wants an object or array is parsed; an unknown tool's error lists the tools |
 | `src/slots.rs` | llama.cpp slots per chat (`id_slot`), as `extension/src/model-share.ts` picks them: the chat's own when free, else an unused one, else the free one used longest ago; for a model serving two or more at once |
 | `src/sandbox.rs` | Landlock for the app, the command helper and its namespaces |
@@ -288,7 +293,7 @@ The web interface is the reference. Three things hold the client to it:
 | Messages, Markdown, code blocks with Copy, inline pictures | `ui/chat.rs`, `ui/markdown.rs` | `web/src/Messages.tsx`, `web/src/CodeBlock.tsx`, `web/src/CopyButton.tsx`, `.inline-img` in `web/src/app.css` |
 | Message actions: Copy, Edit, Regenerate, Read aloud (Stop reading while it plays; its row stays shown) | `ui/chat.rs`, `speak.rs` | `MessageActions` in `web/src/Rewind.tsx`, `ReadAloudButton` in `web/src/Voice.tsx` |
 | Call line under a working reply | `ui/chat.rs` | `callLine` in `web/src/CallStats.tsx` |
-| Context N% | `ui/chat.rs` | `web/src/ContextMeter.tsx` (no compaction: the chat stops at 95%) |
+| Context N% | `ui/chat.rs` | `web/src/ContextMeter.tsx` (no compaction: the chat stops at 95%, also between a turn's tool calls; text the host hasn't counted yet counts as a token per four bytes) |
 | Thinking and tool-call folds | `ui/chat.rs` | the marker in `web/src/Messages.tsx` |
 | Run approval card | `ui/chat.rs` | `PermissionPrompt` in `web/src/Messages.tsx` |
 | Message box, Send, Stop, attach, queued follow-ups | `ui/chat.rs` | `web/src/Composer.tsx` (no Steer now) |

@@ -442,12 +442,12 @@ export class ModelRouter {
    * Letters the agent's translations into a picture `readImage` read: only the pipeline that holds the scan can, so no other
    * model stands in. A host that no longer holds it (restarted, or 15 minutes passed) refuses, and the picture is read again.
    */
-  async letterImage(ctx: CallContext, request: { offeringId: string; scan: string; lines: LetterLine[] }, opts: { signal?: AbortSignal; beforeSend?: (resolution: Resolution) => Promise<void> } = {}): Promise<{ image: GeneratedImage; lettered: Lettered[]; resolution: Resolution }> {
+  async letterImage(ctx: CallContext, request: { offeringId: string; scan: string; language: string; lines: LetterLine[] }, opts: { signal?: AbortSignal; beforeSend?: (resolution: Resolution) => Promise<void> } = {}): Promise<{ image: GeneratedImage; lettered: Lettered[]; resolution: Resolution }> {
     return this.callWithFallback("image.translate", ctx, { first: [request.offeringId], only: true }, async (r) => {
       opts.signal?.throwIfAborted();
       await opts.beforeSend?.(r);
       opts.signal?.throwIfAborted();
-      const { lettered, ...image } = await letterAt(this.koharuTarget(r), request.scan, request.lines, opts.signal);
+      const { lettered, ...image } = await letterAt(this.koharuTarget(r), request.scan, request.language, request.lines, opts.signal);
       return { image, lettered, resolution: r };
     });
   }

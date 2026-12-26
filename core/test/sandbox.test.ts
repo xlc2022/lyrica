@@ -9,6 +9,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { McpClient } from "@earendil-works/pi-mcp";
 import { Browser, browseArgv, makeWorktrees, worktreeGrants, removeWorktrees, FilesRefused, mcpStdioTransport, pythonLibraries, Sandbox, SandboxDenied, ThreadFiles, Users, Workspace, type Worktree, type Grant, type Network } from "../src/index.ts";
 import { nixTools as findNix, REGISTERED, type NixTools } from "../src/workspace/nix.ts";
+import { collectStore } from "../src/workspace/sandbox.ts";
 import { freshKeyring, profile } from "./helpers.ts";
 import { png } from "./fake-images.ts";
 import { has, homeRunnable, sandboxBlocked, sandboxRunnable } from "./tools.ts";
@@ -170,7 +171,8 @@ describe.skipIf(!sandboxRunnable)("the sandbox", () => {
       let launcher: string[] = [];
       const transport = mcpStdioTransport({ start: async () => {
         const child = await box().start(["node", "/workspace/mcp.cjs"], "/workspace", { WHO: "ada", HOME: "/nope", PATH: "/nope", BASH_ENV: "/workspace/evil.sh" });
-        launcher = readFileSync(`/proc/${child.pid}/environ`, "utf8").split("\0");
+        // Empty while the kernel still sets the new program up, which can be a moment after the spawn returns.
+        launcher = (await vi.waitUntil(() => readFileSync(`/proc/${child.pid}/environ`, "utf8"), { interval: 5 })).split("\0");
         return child;
       } });
       const client = new McpClient({ name: "test", version: "1", requestTimeoutMs: 15_000 });
@@ -198,6 +200,8 @@ describe.skipIf(!sandboxRunnable)("the sandbox", () => {
     expect((await ops.read.readFile(p("ro", "song.txt"))).toString()).toBe("la la la\n");
     const r = await sh(`cat draft.md && ls ${p("ro")}`);
     expect(r).toEqual({ code: 0, out: "hellosong.txt\n" });
+    // No input means /dev/null, not a pipe: rg with no path would search the pipe instead of the folder.
+    expect(await sh("readlink /proc/self/fd/0")).toEqual({ code: 0, out: "/dev/null\n" });
     // Marked, so tests that would nest a sandbox skip in here.
     expect(await sh("echo $LYRICA_SANDBOX")).toEqual({ code: 0, out: "1\n" });
     // A command's own variables reach it (the thread's tokens so far); Pi's env, lyricad's own environment, doesn't, and the sandbox's own win.
@@ -260,17 +264,27 @@ describe.skipIf(!sandboxRunnable)("the sandbox", () => {
     const first = await sh("mkdir -p /nix/store/22222222222222222222222222222222-built && echo out > /nix/store/22222222222222222222222222222222-built/x"
       + " && command -v nix-store && printf '%s\\n' \"$NIX_CONFIG\" | head -1", nix);
     expect(first.out).toBe("/nix/store/00000000000000000000000000000000-nix-9.9/bin/nix-store\nexperimental-features = nix-command flakes\n");
-    // Nix stores equal files once and collects its garbage when space runs low (nix.ts NIX_CONFIG).
+    // Nix stores equal files once and never collects its garbage by itself: another sandbox may use it (nix.ts NIX_CONFIG).
     const config = (await sh("printf '%s\\n' \"$NIX_CONFIG\"", nix)).out;
     expect(config).toContain("auto-optimise-store = true\n");
-    expect(config).toContain(`min-free = ${10 * 2 ** 30}\n`);
-    expect(config).toContain(`max-free = ${30 * 2 ** 30}\n`);
+    expect(config).toContain("min-free = 0\n");
     // Registered once, and its paths rooted, so garbage collection keeps them.
     expect(readFileSync(p("nix-store", "var", "nix", "loaded"), "utf8")).toBe(readFileSync(tools.registration, "utf8"));
     expect(readdirSync(p("nix-store", "var", "nix", "gcroots", "lyrica")).sort()).toEqual(tools.roots.map((r) => r.slice(11)).sort());
     const second = await sh("cat /nix/store/22222222222222222222222222222222-built/x; touch /nix/store/00000000000000000000000000000000-nix-9.9/x 2>&1 || true", nix);
     expect(second.out).toMatch(/^out\n.*Read-only file system/);
     expect(readFileSync(p("nix-store", "var", "nix", "verified"), "utf8")).toBe("verified\n");
+    // A collection starts only while no run uses the store, and a run that starts meanwhile ends it and goes on.
+    const collector = new Sandbox({ grants: [], network: OFF, self: [], nix: { dir: p("nix-store"), tools, collecting: true } });
+    const collect = (script: string) => collectStore(p("nix-store"), async (signal) => { await collector.run(["sh", "-c", script], { signal }); });
+    const busy = sh("sleep 1", nix);
+    expect(await collect("touch /nix/collected")).toBe(false);
+    await busy;
+    expect(await collect("touch /nix/collected")).toBe(true);
+    const cut = collect("sleep 30; touch /nix/late");
+    await new Promise((r) => setTimeout(r, 300));
+    expect((await sh("ls /nix", nix)).out).toMatch(/^collected\n/);
+    expect(await cut).toBe(false);
     // A new registration (an update) is loaded again; a run without the store has no /nix.
     writeFileSync(tools.registration, "changed\n");
     await sh("true", nix);
@@ -740,6 +754,15 @@ describe.skipIf(!sandboxRunnable)("the Files panel", () => {
     expect(readdirSync(p("work"))).toEqual(before);
     const names = [...zip.toString("latin1").matchAll(/PK\x01\x02[\s\S]{42}([^\x00]+?)(?=PK)/g)].map((m) => m[1]);
     expect(names).toEqual(["notes/plan.md", "song.txt"]);
+    // Two chosen files with one name keep their folders, so neither overwrites the other when unpacked.
+    for (const d of ["x", "y"]) { mkdirSync(p("work", "runs", d), { recursive: true }); writeFileSync(p("work", "runs", d, "out.txt"), d); }
+    const same: Buffer[] = [], inside: Buffer[] = [];
+    // One inside a chosen folder comes once, with the folder.
+    for await (const c of (await f.zip(["/workspace/runs", "/workspace/runs/x/out.txt"])).stream) inside.push(c as Buffer);
+    expect(Buffer.concat(inside).toString("latin1").match(/PK\x01\x02/g)).toHaveLength(2);
+    for await (const c of (await f.zip(["/workspace/runs/x/out.txt", "/workspace/runs/y/out.txt"])).stream) same.push(c as Buffer);
+    expect([...Buffer.concat(same).toString("latin1").matchAll(/PK\x01\x02[\s\S]{42}([^\x00]+?)(?=PK)/g)].map((m) => m[1])).toEqual(["x/out.txt", "y/out.txt"]);
+    await f.remove(["/workspace/runs"]);
     await expect(f.zip([p("outside")])).rejects.toThrow(FilesRefused);
   });
 });

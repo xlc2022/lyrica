@@ -7,6 +7,7 @@ import { createReadStream, mkdirSync, readdirSync, readlinkSync, statSync, symli
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { basename, join } from "node:path";
 import { pipeline } from "node:stream";
+import { isDeepStrictEqual } from "node:util";
 import { imageSize, mp4Seconds, mp4Sound, mp4Video, type ComfyGpus, type Sampling } from "./comfy.ts";
 import type { Downloads } from "./downloads.ts";
 import { FILE_FIELDS, HostError, invalid, notFound, onlyFields, readJob, readJson, sendJob, sendJson } from "./http.ts";
@@ -414,11 +415,14 @@ export class Images {
     if (install && method === "POST") {
       const starter = this.starters().find((s) => s.id === install[1]);
       if (!starter) throw notFound("No such starter.");
-      // Installing a starter again returns its recipe, and downloads only what's still missing.
-      const { recipe, toDownload } = this.book.fromStarter(starter, (p) => this.have(p), (p) => this.downloading(p));
       const body = await readJson(req);
       onlyFields(body, ["folder"]);
-      const downloads = await this.download(toDownload, req, body.folder);
+      // Its recipe is made once its downloads are accepted, so a refusal (no token, no room) leaves the starter to install.
+      const first = this.book.all().some((r) => r.starter === starter.id) ? null
+        : await this.download(starter.parts.filter((p) => !this.have(p) && !this.downloading(p)), req, body.folder);
+      // Installing a starter again returns its recipe, and downloads only what's still missing.
+      const { recipe, toDownload } = this.book.fromStarter(starter, (p) => this.have(p), (p) => this.downloading(p));
+      const downloads = first ?? await this.download(toDownload, req, body.folder);
       sendJson(res, 200, { recipe: this.describe(recipe, files), downloads });
       return true;
     }
@@ -711,6 +715,7 @@ export class Images {
     const layout = layoutOf(body.layout === undefined ? t.custom!.layout : body.layout, workflow);
     const next: Template = { ...t, workflow, ...(video ? { video } : {}), files: filesIn(workflow), custom: { ...custom, ...(body.name !== undefined ? { name: label(body.name) } : {}), ...withLayout(layout) } };
     next.references = referenceCount(workflow);
+    keepChain(next, base);
     const check = checkTemplate(next, store.nodes, base);
     if (check.problems.length) throw invalid(check.problems.join(" "));
     const saved = store.save(next, first ? undefined : t, by === "lyrica" ? "lyrica" : "app");
@@ -766,7 +771,7 @@ export class Images {
   private have(p: Starter["parts"][number]): string | null {
     const dest = starterPath(p);
     if (this.parts.some((x) => x.file === dest)) return dest;
-    for (const r of this.runtime.record.values()) if (p.sha256 && r.sha256 === p.sha256) return r.path;
+    for (const r of this.runtime.record.values()) if (p.sha256 && r.sha256 === p.sha256 && this.runtime.folders.recorded(r)) return r.path;
     return null;
   }
 
@@ -907,7 +912,8 @@ export class Images {
     const layout = withLayout(layoutOf(w.layout, workflow));
     if (base) {
       const video = base.video && w.video ? videoSpec(w.video) : base.video;
-      return { ...structuredClone(base), name, workflow, references: referenceCount(workflow), ...(video ? { video } : {}), files: filesIn(workflow), custom: { name: label(w.label), from: "copy", made, base: base.name, ...layout } };
+      const copy: Template = { ...structuredClone(base), name, workflow, references: referenceCount(workflow), ...(video ? { video } : {}), files: filesIn(workflow), custom: { name: label(w.label), from: "copy", made, base: base.name, ...layout } };
+      return keepChain(copy, base), copy;
     }
     const does = customAction(w.does);
     if (!/^[\w.-]{1,40}$/.test(w.arch)) throw invalid("arch must be a short name.");
@@ -1284,7 +1290,7 @@ export class Images {
           const t = first ? template : { ...template, workflow: { ...chain!.workflow, ...ref?.workflow } };
           // `keep` 0: the join gives only the new frames, on an extend's first clip when the caller joins them on.
           const step = { ...values, ...clip, seed: Number(values.seed) + i, ...(first ? {} : { overlap: chain!.overlap, keep: tail && i === 0 ? 0 : 1, prompt: `${ref?.promptPrefix ?? ""}${chain!.promptPrefix ?? ""}${values.prompt}` }) };
-          const made = await comfy.runVideo(first ? uploads : { previous: video!, ...(ref ? { reference: uploads.image! } : {}) }, (names) => (this.checkBeforeRun(t), fill(t, parts, loras, { ...step, ...names })),
+          const made = await comfy.runVideo(first ? uploads : { previous: video!, ...(ref ? { reference: uploads.image! } : {}) }, (names) => (this.checkBeforeRun(template), fill(t, parts, loras, { ...step, ...names })),
             VIDEO_TIMEOUT_MS, abort.signal, (f, stage) => job.progress((done + f * Number(clip.frames)) / total, stage));
           video = made.video;
           poster = made.poster ?? poster;
@@ -1491,6 +1497,15 @@ export function clipPlan(spec: VideoSpec, chain: Continuation | undefined, secon
   }
   // Just under each count, so videoValues rounds back to it whatever the float error.
   return made.map((f) => (f - 0.5) / spec.fps);
+}
+
+/**
+ * A copy chains clips only while its nodes are its built-in's: the continuation is the built-in's own, so after an
+ * edited first clip the next ones would run without the edit. An edited copy makes one clip and extends none.
+ */
+function keepChain(t: Template, base: Template | undefined): void {
+  if (base?.continuation && isDeepStrictEqual(t.workflow, parseWorkflow(base.workflow))) t.continuation = base.continuation;
+  else delete t.continuation;
 }
 
 const withLayout = (layout: Record<string, [number, number]> | undefined) => (layout ? { layout } : {});

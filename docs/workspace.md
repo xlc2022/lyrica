@@ -155,6 +155,10 @@ check and read, then the write) plus the snapshot read before the write.
   (`--bind-fd`), after checking that the opened folder is exactly the granted
   path and that the grant is still allowed. A symlink swapped in by a running
   command can't redirect a mount.
+- A command gets no input: in the sandbox and on a machine it reads
+  `/dev/null` (`noInput` in `ops.ts`), so one that waits for input ends, and
+  `rg` with no path searches the folder. Only a card's secret or password is
+  ever written to a command's input, on a machine.
 - Command output past 20 KB (or 800 lines) is cut to the first 20 KB and the
   last 20 KB, with a note of what was left out, before Pi sees it. Pi would
   otherwise save long output to a plaintext temp file on the host. The whole
@@ -1220,8 +1224,8 @@ fixed actions, the token never shown to the agent.
   file (its family, for the thread folder and `/shared`; every thread of
   the pool that names it, for a grant), `Workspace.respellings` gives the
   old and new path as that thread writes it (`/workspace/…`, `/shared/…`,
-  `/workspace/shared/…` in the project chat, a checkout thread's family
-  path, and relative to the folder as a markdown link's target), and
+  `/workspace/shared/…` in the project chat, the family's
+  `/thread-workspaces/<id>/…`, by which threads hand each other files, and relative to the folder as a markdown link's target), and
   `PoolStore.rewriteMentions` rewrites them, with their percent-encoded
   twins, wherever one starts a word: in the stored entries' text, tool
   calls and results (so a made image still shows in its message) and the
@@ -1254,6 +1258,13 @@ fixed actions, the token never shown to the agent.
   was in its folder, and the nightly sweep drops records naming a thread that
   is gone.
 - An uploaded file is a file, not a memory. The agent notes what matters from it, as with anything else it reads.
+- **Edit takes only UTF-8 text.** Pi's edit decodes and rewrites the whole
+  file, so in a file of another encoding (Latin-1, UTF-16) it would replace
+  every character that isn't UTF-8. Such a file is refused unchanged, and
+  the refusal points to bash.
+- **`~` in a path** given to read, write, edit, copy or page is the home
+  folder of where the call runs: `/workspace` in the sandbox, the account's
+  home on a machine. It is expanded before any check or approval.
 - **Changes from write and edit calls are recorded**, so removing the
   turns that made a change can undo it (`core/src/workspace/changes.ts`).
   `user.db` has `file_changes`: the call, the target (`sandbox` or
@@ -1279,7 +1290,7 @@ fixed actions, the token never shown to the agent.
   forgotten thread's go with its folder. The sweep also removes the
   installed packages and empties the lasting `/tmp` of threads whose work ended, empties a download cache
   that is too large, and collects Nix garbage when it is necessary
-  ([Dependencies](#dependencies), [Nix](#nix)). If one of these removals
+  ([Dependencies](#dependencies), [Nix](#nix)). If a removal
   fails, the sweep logs the reason and counts the failure. The next sweep
   tries again. It logs counts and reasons only, never a path or a name. Folders are
   removed on a worker thread, without holding up `lyricad`
@@ -1661,10 +1672,12 @@ background, so it doesn't hold the turn (`core/src/workspace/jobs.ts`).
   a round trip (`true`, 20 s at most) on its connection, since a set folder
   needs none and a connection kept from before the reboot can look open;
   a try that fails drops it, so the next connects afresh, while one that
-  only times out keeps it, since other jobs may be running on a busy
-  machine (`machineReady`) (`jobs` shows
-  it as "waiting for <machine> to answer"). A changed or unconfirmed host
-  key ends it at once. So after a reboot the agent starts the next check on the
+  only times out, or finds every channel of the connection taken (sshd's
+  `MaxSessions`), keeps it, since other commands run on it
+  (`machineReady`) (`jobs` shows
+  it as "waiting for <machine> to answer"). Each try uses the machine as
+  Settings has it then, so a corrected address applies. A changed or
+  unconfirmed host key, or removing the machine, ends it at once. So after a reboot the agent starts the next check on the
   machine in the background and is told when it is back.
 - **The sandbox can't reach the thread's SSH machines**: it has no key or address for
   them. A sandbox `bash` that runs `ssh` or `sftp` to one of the thread's
@@ -1719,10 +1732,18 @@ background, so it doesn't hold the turn (`core/src/workspace/jobs.ts`).
   On a machine a command runs in its own session (`groupRun` in
   `core/src/workspace/ssh.ts`: `setsid` in the account's shell, or `sh` where
   that is fish or csh, its process
-  group's id kept in a file under `$TMPDIR` or `/tmp` while it runs), so
+  group's id, its start time and the machine's boot id kept in a file under `$TMPDIR` or `/tmp` while it runs), so
   stopping one, or its time limit, sends SSH's KILL signal, closes the
   channel and then kills that whole process group: what it started goes
-  too, unless it started a session of its own. A machine with no `setsid`
+  too, unless it started a session of its own. A command stopped before it was
+  sent never is, and one stopped as it starts ends itself.
+  Closing the connection (Lock, stopping `lyricad`, a machine removed or
+  given another address) ends what runs on it first, waiting 5 s at most
+  (`SshTarget.close`); a new limit or folder closes nothing. What can't be
+  ended is said in the output, and in the `jobs stop` result: a part running as
+  another user, as `sudo` starts it, which the account may not kill, and a
+  command whose connection was lost, which the next connection ends unless
+  the machine has restarted since. A machine with no `setsid`
   runs the command as before, where a server that ignores the signal may
   leave a program that ignores the hangup running there.
 - An `edit` or `write` inside the folder of a running job that checks the
@@ -1803,6 +1824,25 @@ off, because otherwise a `curl` could send private content out.
 `lyrica admin net show|set|hosts …` (`set … uploads|mullvad|pagereader on|off` too) edits a user's defaults; per-thread
 overrides go through `WorkspaceSettings.setThread` (the Web thread's UI).
 
+**Commands already running.** A command's network is fixed when it starts.
+When a change to a thread's switches or the defaults takes something from a
+sandbox command that is running, in the background or in a turn, in that
+thread, one under it or one that follows the defaults, lyricad changes nothing
+and names the commands (`changeNetwork`, `Workspace.runningBeyond`); the web
+asks (docs/ux.md, "Commands running when a network switch goes off"), and the
+change comes again with `running`:
+- `stop` makes the change and ends them (`Workspace.stopRunning`). The agent
+  is told why ("Internet was turned off"), in the job's notice or the call's
+  result.
+- `keep` makes the change for new commands only.
+
+Each command is compared by the network it started with, so one kept through
+an earlier change counts again only for what it still has. `lyrica admin net`
+asks nothing and leaves running commands alone, and so do moving a thread into
+a project with less access and importing settings. The browser closes on any
+change ("Web" below), and a local MCP server starts again with the new network
+at the next turn.
+
 How it is enforced:
 - **Everything off:** bwrap's `--unshare-net`. The sandbox has only its own
   loopback.
@@ -1860,7 +1900,10 @@ How it is enforced:
   or a networked sandbox can't start, network modes are refused: every thread
   runs with network off and `networkRefused` says why. `lyricad` runs it at
   startup (administrators see the reason in the control panel), and
-  `lyrica dev` prints it.
+  `lyrica dev` prints it. A sandbox that only didn't start, as before the
+  machine's network is up, is tried again after 10 s, then at twice the wait
+  each time up to 10 minutes, until one starts (`testNetworkAgain`); an escape
+  stands until `lyricad` restarts (`networkUnsafe`).
 - IPv4 only: sandboxes run `pasta --ipv4-only`, and IPv6 host entries are
   refused.
 - Machines don't depend on these switches: each connection's helper gets
@@ -2331,7 +2374,8 @@ come from the user's Git accounts (DESIGN.md, "Updates and self-editing").
   and keeps nothing. At each request it asks what the thread still holds
   (`Workspace.heldNow`): a repository or an account taken away, made
   read-only or given a new token applies to a command that is already
-  running. The rest of a running command's network stays as it started. The run's environment holds a random placeholder for
+  running. The rest of a running command's network stays as it started
+  ("Network access from tools" above). The run's environment holds a random placeholder for
   each repository's token and a random capability that opens the relay
   (`gitEnv` in `core/src/workspace/sandbox.ts`), never argv or a file in
   the workspace. git reaches each repository's URL through the relay as
@@ -2791,7 +2835,12 @@ tool, so this ran as Y. Call Y next time." added to its result; the call
 still goes through every approval and mode rule. If no name matches, the result lists the active tools. Calls a model server left as text in
 `<tool_call>` blocks (Qwen's XML, even without its closing tags, or Hermes'
 JSON), outside code, run as real calls when each names an active tool and none
-repeats a block from a page, file, report or message given to the agent.
+repeats a call from a page, file, report, message or compaction summary given
+to the agent. A call is a repeat when its block is in that text, or when that
+text holds a call to the same tool and the same arguments. White space, the two
+formats, the escapes of a JSON file, of a page's source and of the page
+reader's Markdown, and the other names of a tool make no difference. The agent
+is not asked to make a repeated call as a real one.
 A value on lines of its own keeps its indentation and last newline. A call
 in a reply cut off at its limit fails as any cut call does, since half of a file
 or command could be missing. The words around the calls stay as text; the calls are stored as calls,
@@ -3075,8 +3124,8 @@ use Chromium. A static page is checked once it parses and one preview
 looks right. It then names the offline
 libraries with their versions (`librariesLine`), and, where the sandbox has
 a Nix store, says Nix is there with flakes on, that what it builds lasts in
-`/nix`, not to install Nix separately or copy into `/nix/store`, and that
-`nix-collect-garbage` frees space (`NIX_LINE`). Subagents and child threads
+`/nix`, not to install Nix separately or copy into `/nix/store`, and never to
+collect its garbage (`NIX_LINE`). Subagents and child threads
 get the same section. Every run's environment has `SSL_CERT_FILE`, `NODE_EXTRA_CA_CERTS`
 and `REQUESTS_CA_BUNDLE` set to the real path of the host's
 `/etc/ssl/certs/ca-certificates.crt` (on NixOS its store path, which the
@@ -3254,24 +3303,25 @@ off, because each run's `/nix` was gone when it ended.
   `sandbox-fallback`, so builds get Nix's sandbox nested inside the workspace sandbox
   where the kernel allows a further user namespace, and run without it
   where it doesn't. `auto-optimise-store = true` keeps one copy of files
-  with the same contents. `min-free` (10 GiB, `NIX_MIN_FREE`) and
-  `max-free` (30 GiB, `NIX_MAX_FREE`) start a garbage collection during a
-  build when free space is less than `min-free`, and stop it when
-  `max-free` is free. Nix's default `min-free` is 0, which is off.
+  with the same contents. `min-free = 0` keeps Nix from collecting garbage
+  during a build: each sandbox has its own processes, so Nix can't see what
+  the pool's other threads use and would delete it.
   `NIX_SSL_CERT_FILE` is the CA bundle. The
   `nix.conf` under `~/.config/nix` adds to them. Fetching needs the
   thread's internet on, or `cache.nixos.org` and the flake inputs' hosts
   allowed.
-- **Space.** The agent can run `nix-collect-garbage`, which the prompt
-  mentions. Nix also collects during a build when space is low (`min-free`
-  above). The nightly sweep runs `nix-collect-garbage` in a pool's store
+- **Space.** Only `lyricad` collects garbage, for the same reason; the prompt
+  tells the agent never to. The nightly sweep runs `nix-collect-garbage` in a pool's store
   (`Workspace.collectNix`) when no run of that pool uses the store and
   one of these conditions is true:
-  - The home has less free space than `min-free`.
+  - The home has less than 10 GiB free (`NIX_MIN_FREE`).
   - The store had no run for `AUTO_RESOLVE_DAYS` (7 days), and the store
     had a run after the last collection. A store from before
     `nix/<pool>.used` existed starts to count its idle days at the first
     sweep.
+
+  A run that starts during a collection ends it and waits until it has
+  ended (`collectStore`), and the next sweep tries again.
 
   It does not collect every night, because then each working day
   downloads its `nix develop` shells again. The collection runs in a
@@ -3282,7 +3332,7 @@ off, because each run's `/nix` was gone when it ended.
   the home workspace like other files there. Deleting the user deletes it
   with the home.
 - **Forgetting and wiping.** A forgotten thread's flake sources can stay in
-  its pool's store until `nix-collect-garbage`. Wipe memory empties every
+  its pool's store until the next collection. Wipe memory empties every
   pool's store (`emptyHome` in `daemon/src/sweep.ts`, which gives Nix's
   read-only folders write permission back first), since it holds copies of
   thread files; it is a rebuildable cache.

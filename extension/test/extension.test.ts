@@ -285,7 +285,7 @@ describe("extension", () => {
 });
 
 describe("a Claude plan with Plain prompt on", () => {
-  it("sends none of the agent's prompt: the turn's message is the time alone, and the agent's tools stay", async () => {
+  it("sets the prompt only for a model the turn falls back to: the turn's message is the time alone, and the agent's tools stay", async () => {
     const handlers = new Map<string, Function>();
     const tools: string[] = [];
     let active: string[] = [];
@@ -307,7 +307,9 @@ describe("a Claude plan with Plain prompt on", () => {
     const plain = await turn("claude-plan-1");
     expect(plain.result.message).toMatchObject({ customType: "lyrica-turn", display: false });
     expect(plain.result.message.content).toMatch(/^It is Friday, 4 December 2026 at \d\d:\d\d \(.+\)\.$/);
-    expect(JSON.stringify(plain.options)).not.toMatch(/Lyrica|Ada|music/);
+    // Claude's provider drops the prompt; a turn that falls back to another model keeps it, so it has the persona and what the agent knows.
+    expect(plain.options).toMatchObject({ customPrompt: "She is Lyrica." });
+    expect(plain.options.sections.user).toContain("Ada");
     expect(active).toContain("remember");
     const messages = [{ role: "user", content: "Hello", timestamp: 1 }];
     expect(handlers.get("context_with_system")!({ type: "context_with_system", messages }, { model: { provider: "claude-plan-1" } })).toBeUndefined();

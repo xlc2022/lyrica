@@ -20,14 +20,14 @@
 export { THREAD_TASKS } from "@lyrica/core/types";
 export type {
   AnswerSettings, ArtifactKind, Column, ColumnState, Entry, FileRoot, GitKind, GoAhead, GpuWait, Grant, Hub,
-  ImagePart, Interface, LiveCall, MachineLimit, MachineProbe, ModelDefaults, ModelRef, Network, Origin,
-  OutputEvent, PermissionMode, Pool, PresetScope, Pronouns, Role, RootStep, RunRef, SkipReason, SleepMode,
+  ImagePart, Interface, LiveCall, MachineLimit, MachineProbe, ModelDefaults, ModelRef, Network, NetworkAccess, Origin,
+  OutputEvent, PermissionMode, Pool, PresetScope, Pronouns, Role, RootStep, RunningCommand, RunRef, SkipReason, SleepMode,
   SleepPhase, Task, Thinking, ThinkingLevel, ThreadStep, ThreadTask, VideoPart, Voice
 } from "@lyrica/core/types";
 import type {
   AnswerSettings, ArtifactKind, Column, ColumnState, CommandRule, Entry, FileRoot, GitKind, GoAhead, GpuWait, Grant, Hub,
-  ImagePart, Interface, LiveCall, MachineLimit, MachineProbe, ModelDefaults, ModelRef, Network, Origin,
-  OutputEvent, PermissionMode, Pool, Preset, PresetScope, Pronouns, Role, RootStep, RunRef, SkipReason, SleepMode,
+  ImagePart, Interface, LiveCall, MachineLimit, MachineProbe, ModelDefaults, ModelRef, Network, NetworkAccess, Origin,
+  OutputEvent, PermissionMode, Pool, Preset, PresetScope, Pronouns, Role, RootStep, RunningCommand, RunRef, SkipReason, SleepMode,
   SleepPhase, Task, Thinking, ThinkingLevel, ThreadStep, ThreadTask, VideoPart, Voice
 } from "@lyrica/core/types";
 
@@ -92,6 +92,8 @@ export interface LoginResponse {
   user: UserCard;
   /** This browser held users not linked to this one; they were logged out of it (they aren't named). */
   replaced: boolean;
+  /** Setup only: the passphrase was to be saved ("Start unlocked") and couldn't be, so lyricad starts locked. */
+  passphraseNotSaved?: boolean;
 }
 
 /**
@@ -774,7 +776,16 @@ export interface CallInfo {
 /** GET /api/u/:userId/network → NetworkDefaults */
 export type NetworkDefaults = Record<Pool, Network>;
 /** PATCH /api/u/:userId/network/:pool → NetworkDefaults */
-export type NetworkChange = Partial<Network>;
+export type NetworkChange = Partial<Network> & Running;
+
+/**
+ * What becomes of the sandbox commands a network change leaves with more than it allows: a command's network is fixed
+ * when it starts. Left out while there are any, the change is refused with 409 and nothing is changed; the body's
+ * `running` (CommandsRunning) names them. "stop" ends them, "keep" leaves them.
+ */
+export interface Running { running?: "stop" | "keep" }
+/** `access`: what the commands keep. `title`: the thread the command runs in. */
+export interface CommandsRunning { access: NetworkAccess[]; commands: (RunningCommand & { title: string })[] }
 
 /**
  * GET /api/u/:userId/mode → ModeDefault; PUT with any field → ModeDefault. The mode new threads start in, and
@@ -1181,7 +1192,8 @@ export interface ForgetThread { children?: boolean; keepMemories?: boolean }
  * POST …/export/markdown → ThreadMarkdown: the conversation alone, as a share sends it, for the browser to save.
  * GET …/export/lyrica?memories=<0|1>&files=<0|1>&children=<0|1> (ThreadExportOptions, each on unless 0) → the
  * Lyrica file as a download (application/gzip) the browser saves as it arrives: gzip-compressed JSON Lines, the
- * first a LyricaFileHeader, the last the count and SHA-256 of the lines before it.
+ * first a LyricaFileHeader, the last the count and SHA-256 of the lines before it. 413 with a sentence when its records
+ * are more than an import takes. With check=1 it answers { ok: true } or that refusal, and sends no file.
  * POST /api/u/:userId/threads/import?pool=<pool>&memories=<0|1> → ThreadImported. The body is the file itself
  * (application/octet-stream), read as a stream. `pool` defaults to the file's; a private file goes only to Private
  * (409). 400 with a sentence for a file that is cut off, isn't one, or is from a newer Lyrica; 409 while another
@@ -1276,7 +1288,7 @@ export interface SettingsImported {
   parts: string[];
   endpoints: number;
   hosts: number;
-  /** Rows left out: a machine or account whose key the file doesn't carry, a file this server refused. */
+  /** Rows left out: a machine or account whose key the file doesn't carry, a model that isn't here and whose endpoint wasn't imported, a file this server refused. */
   skipped: number;
 }
 export interface ThreadImporting { step: "reading" | "files" | "messages" }
@@ -1290,7 +1302,7 @@ export interface ThreadImported { thread: ThreadSummary; threads: number; memori
  * POST /api/u/:userId/clean-up → CleanUpResult. Sweep orphan data in Settings → Reset: the nightly sweep for this user, at
  * once (docs/workspace.md, "The nightly sweep"). Counts only, never a path or a name. All zero while the home is locked.
  */
-export interface CleanUpResult { folders: number; worktrees: number; snapshots: number; records: number }
+export interface CleanUpResult { folders: number; worktrees: number; snapshots: number; records: number; /** Removals that failed. */ failed: number }
 export interface ThreadDeleting {
   /** Stopping its running work, deleting its messages and memories, then removing its files. */
   step: "stopping" | "messages" | "files";
@@ -1490,7 +1502,7 @@ export interface LoraStrength {
   modelStrength: number;
 }
 
-export interface ThreadSettingsChange {
+export interface ThreadSettingsChange extends Running {
   /** A model or an ordered list; null clears the thread's choice, so the column's applies. */
   models?: Partial<Record<ThreadTask, ModelRef | ModelRef[] | null>>;
   /** The preset the thread uses by id; null follows its column. Private and local-only threads may choose only a private preset. */
@@ -2549,7 +2561,7 @@ export interface WipeBusy { kind: BusyItem["kind"]; user: string; pool?: Pool }
  * wiped false: something was running and was sent a stop; `busy` is what was
  * running, and the wipe is asked for again once GET /admin/wipe lists nothing.
  */
-export interface WipeResult { wiped: boolean; busy: WipeBusy[] }
+export interface WipeResult { wiped: boolean; busy: WipeBusy[]; /** Some thread files couldn't be removed; the next unlock and the nightly sweep try again. */ filesLeft?: boolean }
 /**
  * POST /api/u/:userId/admin/users/:targetId/delete (DeleteUserRequest) → DeleteUserResult
  * (DESIGN.md, "Deleting a user"). The administrator's own password, and the
@@ -2785,8 +2797,8 @@ export interface SleepRunInfo {
   /** Entries written before this are what the run covers. */
   until: string;
   /** Each phase's thread (interface `sleep`) and whether it finished. */
-  /** limit: the limit a phase stopped at (turns, tokens or time). */
-  phases: Partial<Record<SleepPhase, { thread: string; done: boolean; limit?: "turns" | "tokens" | "time" }>>;
+  /** limit: the limit a phase stopped at (turns, tokens or time). error: what ended it otherwise, in plain words. */
+  phases: Partial<Record<SleepPhase, { thread: string; done: boolean; limit?: "turns" | "tokens" | "time"; error?: string }>>;
   startedAt: string;
   finishedAt?: string;
 }

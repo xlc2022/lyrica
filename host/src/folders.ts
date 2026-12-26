@@ -75,6 +75,12 @@ export class Folders {
     return this.readable.find((f) => existsSync(join(f.dir, id))) ?? this.main;
   }
 
+  /** Whether a file in the download record still counts: it is in one of the folders, or its folder's drive isn't mounted now. */
+  recorded(r: { path: string; root?: string }): boolean {
+    const own = r.root ? this.list.find((f) => f.hostPath === r.root) : this.main;
+    return (!!own && !this.present(own)) || this.readable.some((f) => existsSync(join(f.dir, r.path)));
+  }
+
   /** The path of an ID inside the containers. */
   resolve(id: string): string {
     return join(this.folderOf(id).dir, id);

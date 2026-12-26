@@ -2,6 +2,7 @@ import {
   createBashToolDefinition, createEditToolDefinition, createReadToolDefinition, createWriteToolDefinition,
   type ExtensionContext, type ExtensionFactory, type ToolDefinition,
 } from "@earendil-works/pi-coding-agent";
+import { isUtf8 } from "node:buffer";
 import { readFileSync } from "node:fs";
 import { posix } from "node:path";
 import {
@@ -104,11 +105,14 @@ export interface ThreadTools {
   jobs?(): JobInfo[];
   /** A command's kept output, a bash call's (`c<n>`) or a job's (`j<n>`); throws for one the thread doesn't have. */
   jobOutput?(id: string): { job: JobInfo; output: string };
-  /** A bash call starts: its whole output is kept with the thread as `c<n>` (docs/workspace.md, "Command output"). */
+  /**
+   * A bash call starts: its whole output is kept with the thread as `c<n>` (docs/workspace.md, "Command output").
+   * `signal` aborts, with the reason, when the person stops the command.
+   */
   keepOutput?(o: { call: string; place: string; command: string; cwd: string }): {
-    id: string; push(data: Buffer): void; end(r: { state: "exited" | "failed" | "timed out" | "stopped"; exitCode?: number | null; reason?: string }): { bytes: number; dropped: number };
+    id: string; signal?: AbortSignal; push(data: Buffer): void; end(r: { state: "exited" | "failed" | "timed out" | "stopped"; exitCode?: number | null; reason?: string }): { bytes: number; dropped: number };
   };
-  stopJob?(id: string): boolean;
+  stopJob?(id: string): Promise<{ stopped: boolean; left?: string }>;
   /** Every token the thread has used so far, as its Tokens popover counts them: each sandbox command gets it as LYRICA_TOKENS_USED. */
   tokensUsed?(): number;
 }
@@ -452,8 +456,9 @@ export function createWorkspaceExtension(tools: ThreadTools): ExtensionFactory {
           const keep = name === "bash" ? tools.keepOutput?.({ call: id, place: machine ?? "sandbox", command: String(rest.command ?? ""), cwd }) : undefined;
           // A sandbox command reads what the thread has used so far, so a pull request can say what the change cost.
           const vars = name === "bash" && !machine && tools.tokensUsed ? { LYRICA_TOKENS_USED: String(tools.tokensUsed()) } : undefined;
-          const ops = name === "write" || name === "edit" ? recording(target, target.ops()[name], id, tools.recordChange)
-            : keep || vars ? { exec: (c: string, dir: string, o: Parameters<ToolOps["bash"]["exec"]>[2]) => target.ops().bash.exec(c, dir, { ...o, ...(keep ? { onRaw: keep.push } : {}), ...(vars ? { vars } : {}) }) }
+          const ops = name === "write" ? recording(target, target.ops().write, id, tools.recordChange)
+            : name === "edit" ? recording(target, utf8Only(target.ops().edit), id, tools.recordChange)
+            : keep || vars ? { exec: (c: string, dir: string, o: Parameters<ToolOps["bash"]["exec"]>[2]) => target.ops().bash.exec(c, dir, { ...o, ...(keep ? { onRaw: keep.push } : {}), ...(keep?.signal ? { signal: o.signal ? AbortSignal.any([o.signal, keep.signal]) : keep.signal } : {}), ...(vars ? { vars } : {}) }) }
             : target.ops()[name];
           const tool = create(cwd, { operations: ops as never });
           // Pi resolves paths against the session's cwd, which is on the host; use the target's.
@@ -484,7 +489,10 @@ export function createWorkspaceExtension(tools: ThreadTools): ExtensionFactory {
               const said = result.content.map((c) => (c.type === "text" ? c.text : "")).join("\n");
               return cut(said) ? { ...result, content: [...result.content, { type: "text" as const, text: keptLine(keep.id) }] } : result;
             } catch (err) {
-              keep.end(callEnd(err));
+              // Stopped by the person while the turn goes on: the agent hears why.
+              const why = !signal?.aborted && keep.signal?.aborted ? (keep.signal.reason as Error).message : undefined;
+              if (why && err instanceof Error) err.message = `${err.message}\n${why}`;
+              keep.end(why ? { state: "stopped", reason: why } : callEnd(err));
               if (err instanceof Error && cut(err.message)) err.message = `${err.message}\n${keptLine(keep.id)}`;
               throw err;
             }
@@ -530,7 +538,10 @@ export function createWorkspaceExtension(tools: ThreadTools): ExtensionFactory {
             return text(all.length ? all.map((j) => jobLine(j)).join("\n") : "No background commands in this conversation.");
           }
           if (!p.id) throw new Error(`${p.action} needs the job's id`);
-          if (p.action === "stop") return text(stopJob(p.id) ? `Stopped ${p.id}.` : `${p.id} had already ended.`);
+          if (p.action === "stop") {
+            const { stopped, left } = await stopJob(p.id);
+            return text(stopped ? `Stopped ${p.id}.${left ? ` ${left}` : ""}` : `${p.id} had already ended.`);
+          }
           const { job, output } = jobOutput(p.id);
           if (!output.trim()) return text(`${jobLine(job)}\nNo output${job.state === "running" ? " yet" : ""}.`);
           const lines = Math.min(Math.max(1, Math.floor(p.lines ?? OUTPUT_LIMITS.pageLines)), OUTPUT_LIMITS.maxPageLines);
@@ -679,6 +690,15 @@ export function createWorkspaceExtension(tools: ThreadTools): ExtensionFactory {
       // copy reads on its machine and writes in the sandbox: it is the machine's call, asked as a write.
       const copy = event.toolName === "copy";
       const place = event.toolName in TOOLS ? (input.machine as string | undefined) || "sandbox" : pve || copy ? String(input.machine) : page ? "sandbox" : undefined;
+      // `~` is the home of where the call runs. Settled here, so every check, card and record below sees the path the call uses.
+      if (place && !pve && event.toolName !== "bash" && (place === "sandbox" || tools.machines?.().some((m) => m.name === place && m.kind !== "proxmox"))) {
+        for (const key of ["path", "out"]) {
+          const path = input[key];
+          if (typeof path !== "string" || !/^~(?:\/|$)/.test(path)) continue;
+          try { input[key] = posix.join(await tools.target(place === "sandbox" ? undefined : place).home(), path.slice(1)); }
+          catch (err) { return { block: true, reason: (err as Error).message }; }
+        }
+      }
       // A file another thread just changed is held before anyone is asked, so a held change is never one the person approved.
       // A command is held here only for its known write targets (redirections and tee).
       if (place === "sandbox" && tools.sameFile) {
@@ -814,6 +834,21 @@ export function createWorkspaceExtension(tools: ThreadTools): ExtensionFactory {
       if (notes.length) return { message: { customType: WORKSPACE_NOTES, content: `<workspace-notes>\n${notes.join("\n\n")}\n</workspace-notes>`, display: false } };
       return undefined;
     });
+  };
+}
+
+/**
+ * Edit's operations for UTF-8 files only. Pi's edit decodes the whole file and writes the whole file back, so in
+ * a file of another encoding (Latin-1, UTF-16) each byte that isn't UTF-8 would be replaced, far from the edited line.
+ */
+function utf8Only(ops: ToolOps["edit"]): ToolOps["edit"] {
+  return {
+    ...ops,
+    async readFile(path: string) {
+      const bytes = await ops.readFile(path);
+      if (!isUtf8(bytes)) throw new Error(`${path} isn't UTF-8 text, so edit would damage its other characters; it is as it was. Change it with bash in a way that keeps its bytes, such as LC_ALL=C sed -i, or iconv to UTF-8 and back.`);
+      return bytes;
+    },
   };
 }
 
@@ -1102,7 +1137,7 @@ export function toolsLine(t: { programs: string[]; python?: string[] } = sandbox
 }
 
 /** Nix in the agent's sandbox (docs/workspace.md, "Nix"): it once unpacked Nix into every command and turned its build sandbox off, because /nix didn't last. */
-export const NIX_LINE = "Nix is installed, with flakes on: nix develop, nix build and nix flake check work in any command, with Nix's own build sandbox, and what they build or download stays in /nix between commands and conversations. Don't install Nix yourself or copy anything into /nix/store. When /nix grows large, nix-collect-garbage removes what nothing uses.";
+export const NIX_LINE = "Nix is installed, with flakes on: nix develop, nix build and nix flake check work in any command, with Nix's own build sandbox, and what they build or download stays in /nix between commands and conversations. Don't install Nix yourself or copy anything into /nix/store. Unused paths are cleared from /nix at night. Never run nix-collect-garbage or nix store gc: it can delete what another conversation is using.";
 
 /** With internet off, what can't be fetched stays unchecked rather than worked around. */
 export const OFFLINE_LINE = "Public CDNs and package registries are out of reach, so don't mirror or proxy them: say what you couldn't check, or ask the person to turn Internet on or allow the host.";

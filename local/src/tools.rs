@@ -17,8 +17,27 @@ use crate::sandbox::{self, RunLimits};
 use crate::state::{ModelRef, RunApproval, Store};
 
 pub const LIST_MAX: usize = 1000;
-pub const READ_MAX: usize = 256 * 1024;
+/// Most bytes one tool result gives the model, as the web's read and bash
+/// (Pi's `DEFAULT_MAX_BYTES`), and less for a small context (`result_max`).
+pub const RESULT_MAX: usize = 50 * 1024;
 pub const SEARCH_MAX: usize = 200;
+
+/// The most one result holds for a model with a context of `window` tokens:
+/// a quarter of it, at about four bytes a token.
+pub fn result_max(window: Option<u64>) -> usize {
+    window.map_or(RESULT_MAX, |w| RESULT_MAX.min(w as usize))
+}
+
+/// `text` cut to `max` bytes at a line's end, and said so.
+fn capped(mut text: String, max: usize) -> String {
+    if text.len() > max {
+        let cut = text.floor_char_boundary(max);
+        text.truncate(text[..cut].rfind('\n').unwrap_or(cut));
+        text.push_str(&format!("\n[cut at {} KiB]", max.div_ceil(1024)));
+    }
+    text
+}
+
 /// The most a `run` copies into its sandbox.
 pub const RUN_FILES_MAX: u64 = 512 << 20;
 
@@ -53,6 +72,8 @@ pub struct Tools {
     pub vision_how: crate::agent::Plain,
     /// The chat's own model sees pictures: `read` gives it the picture.
     pub sees: bool,
+    /// Most bytes one result gives the model (`result_max`).
+    pub result_max: usize,
 }
 
 /// SeedVR2's colour matching (core/src/models/images.ts, `COLOR_MATCH`).
@@ -60,7 +81,7 @@ const COLOR_MATCH: [&str; 6] = ["lab", "wavelet", "wavelet_adaptive", "hsv", "ad
 /// Most pictures one `look` takes (the web's look takes 4 files).
 const MAX_LOOK: usize = 4;
 /// extension/src/vision.ts, `NO_VISION`.
-const NO_VISION: &str = "You can't see this image: your model has no vision and no vision model is set up to look for you. Don't describe it or say you checked it. Say you couldn't look.";
+pub const NO_VISION: &str = "You can't see this image: your model has no vision and no vision model is set up to look for you. Don't describe it or say you checked it. Say you couldn't look.";
 
 fn is_picture(path: &str) -> bool {
     mime(path).starts_with("image/")
@@ -212,13 +233,14 @@ impl Tools {
                 "Letters your translations into the picture last read with read_text, by line number, and saves the result.",
                 json!({
                 "image": { "type": "string" },
+                "language": { "type": "string", "description": "The language your translations are in, as a tag (en, zh, zh-Hant, ja); it picks the typeface. Latin, Cyrillic, Greek, Chinese and Japanese can be lettered; in any other script (Korean), give the translation as text instead." },
                 "lines": { "type": "array", "items": { "type": "object", "properties": {
                     "line": { "type": "integer" }, "to": { "type": "string" },
                     "size": { "type": "integer", "description": "Only to fix a line: its size in pixels." },
                     "fit": { "type": "string", "enum": ["shrink", "none"], "description": "Only to fix a line: shrink keeps it inside its balloon." } },
                     "required": ["line", "to"] },
                     "description": "Each line to change, with your translation. Leave out lines already in the target language, numbers and names that stay as they are." } }),
-                &["image", "lines"],
+                &["image", "language", "lines"],
             ));
         }
         Value::Array(list)
@@ -231,7 +253,7 @@ impl Tools {
             serde_json::from_str(args).map_err(|_| anyhow!("The arguments aren't JSON."))?
         };
         match name {
-            "list" => self.list(&args).map(Output::from),
+            "list" => self.list(&args).map(|t| capped(t, self.result_max).into()),
             "read" => {
                 let path = s(&args, "path")?;
                 if is_picture(path) {
@@ -240,7 +262,7 @@ impl Tools {
                 self.read(&args).map(Output::from)
             }
             "look" => self.look(&args).await.map(Output::from),
-            "search" => self.search(&args).map(Output::from),
+            "search" => self.search(&args).map(|t| capped(t, self.result_max).into()),
             "write" => {
                 let path = s(&args, "path")?;
                 let content = s(&args, "content")?;
@@ -332,7 +354,7 @@ impl Tools {
     }
 
     fn read(&self, args: &Value) -> Result<String> {
-        let path = s(args, "path")?;
+        let (path, max) = (s(args, "path")?, self.result_max);
         let bytes = self.store.read_file(path)?;
         let text = std::str::from_utf8(&bytes).map_err(|_| anyhow!("{path} isn't text."))?;
         let from = args["from"].as_u64().unwrap_or(1).max(1) as usize;
@@ -342,17 +364,17 @@ impl Tools {
             if i + 1 > to {
                 break;
             }
-            if out.is_empty() && line.len() > READ_MAX {
+            if out.is_empty() && line.len() > max {
                 // Longer than one answer by itself: its start is all that can be shown.
-                out.push_str(&line[..line.floor_char_boundary(READ_MAX)]);
-                out.push_str(&format!("\n[line {} cut at {} KiB]", i + 1, READ_MAX / 1024));
+                out.push_str(&line[..line.floor_char_boundary(max)]);
+                out.push_str(&format!("\n[line {} cut at {} KiB]", i + 1, max.div_ceil(1024)));
                 if text.lines().nth(i + 1).is_some() {
                     out.push_str(&format!("\n[read on from line {}]", i + 2));
                 }
                 break;
             }
-            if out.len() + line.len() > READ_MAX {
-                out.push_str(&format!("[cut at {} KiB; read from line {}]", READ_MAX / 1024, i + 1));
+            if out.len() + line.len() > max {
+                out.push_str(&format!("[cut at {} KiB; read from line {}]", max.div_ceil(1024), i + 1));
                 break;
             }
             out.push_str(line);
@@ -434,8 +456,9 @@ impl Tools {
         }
         let ends = Ends(sandbox::Stop::default());
         let stop = ends.0.clone();
-        let res = tokio::task::spawn_blocking(move || sandbox::run(&files, &command, &RunLimits::default(), &stop)).await??;
-        self.save_run(&folder, &res)?;
+        let limits = RunLimits { output_cap: self.result_max, ..Default::default() };
+        let res = tokio::task::spawn_blocking(move || sandbox::run(&files, &command, &limits, &stop)).await??;
+        self.store.apply_run(&folder, &res.deleted, &res.changed)?;
         let mut out = res.output;
         if res.timed_out {
             out.push_str("\n[stopped: time limit]");
@@ -446,27 +469,6 @@ impl Tools {
             out.push_str(&format!("\n[{} files saved, {} deleted]", res.changed.len(), res.deleted.len()));
         }
         Ok(out)
-    }
-
-    /// Brings what a command changed under `folder` back into the store. What
-    /// it deleted goes first: a file it turned into a folder, or a folder
-    /// into a file, frees its path.
-    fn save_run(&self, folder: &str, res: &sandbox::RunResult) -> Result<()> {
-        let join = |rel: &str| {
-            if folder.is_empty() { rel.to_string() } else { format!("{folder}/{rel}") }
-        };
-        for rel in &res.deleted {
-            let _ = self.store.delete(&join(rel));
-        }
-        for (rel, bytes) in &res.changed {
-            let path = join(rel);
-            // An empty folder kept there, which the command never saw.
-            if self.store.list(&path).is_empty() {
-                let _ = self.store.delete(&path);
-            }
-            self.store.write_file(&path, bytes)?;
-        }
-        Ok(())
     }
 
     async fn image(&self, args: &Value, events: &(impl Fn(Event) + Send + Sync)) -> Result<Output> {
@@ -608,6 +610,7 @@ impl Tools {
             bail!("Read {path} first (read_text), then translate its numbered lines.");
         };
         let koharu = self.hosts.get(&fp).ok_or_else(|| anyhow!("The host that read {path} isn't paired."))?;
+        let language = s(args, "language")?;
         let lines: Vec<Value> = args["lines"]
             .as_array()
             .ok_or_else(|| anyhow!("lines is a list of {{line, to}}."))?
@@ -626,7 +629,7 @@ impl Tools {
         if !beyond.is_empty() {
             bail!("{path} has lines 1 to {count}; there is no line {}.", beyond.join(" or "));
         }
-        let (png, report) = match koharu.koharu_letter(json!({ "scan": scan, "lines": lines }), &token()).await {
+        let (png, report) = match koharu.koharu_letter(json!({ "scan": scan, "language": language, "lines": lines }), &token()).await {
             Err(e) if e.downcast_ref::<crate::host::HostError>().is_some_and(|h| h.code == "not_found") => {
                 bail!("The host no longer holds the reading of {path}. Read it again, then translate the new line numbers.")
             }
@@ -730,6 +733,7 @@ mod tests {
             vision: None,
             vision_how: Default::default(),
             sees: false,
+            result_max: RESULT_MAX,
         };
         (dir, t)
     }
@@ -746,11 +750,19 @@ mod tests {
         assert_eq!(t.call("list", r#"{}"#, &ev).await.unwrap().text, "a/b.txt\t10");
         assert!(t.call("read", r#"{"path":"../x"}"#, &ev).await.is_err());
         // A line longer than one answer is given up to the cap, not refused for ever.
-        t.store.write_file("min.js", format!("{}\nend\n", "é".repeat(READ_MAX)).as_bytes()).unwrap();
+        t.store.write_file("min.js", format!("{}\nend\n", "é".repeat(RESULT_MAX)).as_bytes()).unwrap();
         let long = t.call("read", r#"{"path":"min.js"}"#, &ev).await.unwrap().text;
-        assert!(long.starts_with("éé") && long.ends_with("[line 1 cut at 256 KiB]\n[read on from line 2]"));
+        assert!(long.starts_with("éé") && long.ends_with("[line 1 cut at 50 KiB]\n[read on from line 2]"));
         assert_eq!(t.call("read", r#"{"path":"min.js","from":2}"#, &ev).await.unwrap().text, "end\n");
         t.store.delete("min.js").unwrap();
+        // A small context gets smaller answers.
+        t.store.write_file("log", "a line\n".repeat(2000).as_bytes()).unwrap();
+        let small = Tools { result_max: result_max(Some(8192)), ..t.clone() };
+        for (tool, args) in [("read", r#"{"path":"log"}"#), ("search", r#"{"pattern":"line","path":"log"}"#)] {
+            let text = small.call(tool, args, &ev).await.unwrap().text;
+            assert!(text.len() < 8300, "{tool}: {}", text.len());
+        }
+        t.store.delete("log").unwrap();
         assert!(t.call("run", r#"{"command":"true"}"#, &ev).await.is_err(), "no run without the sandbox");
         let names: Vec<String> =
             t.schema().as_array().unwrap().iter().map(|v| v["function"]["name"].as_str().unwrap().to_string()).collect();
@@ -770,7 +782,7 @@ mod tests {
         t.store.make_folder("w/dir/empty").unwrap();
         let changed = [("dir".to_string(), b"now a file".to_vec()), ("out/a".to_string(), b"x".to_vec())].into();
         let res = sandbox::RunResult { changed, deleted: vec!["dir/a".into(), "out".into()], ..Default::default() };
-        t.save_run("w", &res).unwrap();
+        t.store.apply_run("w", &res.deleted, &res.changed).unwrap();
         let paths: Vec<_> = t.store.list("").into_iter().map(|(p, _)| p).collect();
         assert_eq!(paths, ["w/dir", "w/out/a"]);
         assert_eq!(&*t.store.read_file("w/dir").unwrap(), b"now a file");

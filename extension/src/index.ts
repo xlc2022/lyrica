@@ -118,7 +118,7 @@ export interface LyricaOptions {
   skills?: { index(): Promise<string | undefined>; read(name: string): string | undefined } & Partial<SkillToolOptions>;
   /**
    * Whether the turn's model, by its provider (an endpoint ID), is a Claude plan with Plain prompt on
-   * (docs/models.md, "Claude on the user's plan"): the agent's prompt goes unsent, and the turn's message is the time alone.
+   * (docs/models.md, "Claude on the user's plan"): the agent's prompt goes unsent, and the turn's message is the time alone. The prompt is still set, for a model the turn falls back to.
    */
   plainPrompt?: (provider: string | undefined) => boolean;
 }
@@ -143,7 +143,7 @@ export function createLyricaExtension(thread: ThreadContext, opts: LyricaOptions
   /** Whether `finish` was registered as an extension of its own; otherwise the extension finishes its own turn. */
   let late = false;
   /** What this turn's start left for `finish`. */
-  let pending: { code: boolean; report: Section[]; topics: RoutedTopic[]; said: string } | undefined;
+  let pending: { code: boolean; plain: boolean; report: Section[]; topics: RoutedTopic[]; said: string } | undefined;
   const finishTurn = (pi: ExtensionAPI, event: BeforeAgentStartEvent, ctx: ExtensionContext) => {
     const p = pending;
     pending = undefined;
@@ -158,6 +158,8 @@ export function createLyricaExtension(thread: ThreadContext, opts: LyricaOptions
       ...(p.code ? [CODE_GUIDELINES, ...(needsExecutionGuidelines(ctx.model) ? [EXECUTION_GUIDELINES] : [])] : [])]);
     const { tools: _old, ...rest } = options.sections ?? {};
     options.sections = { ...(tools ? { tools } : {}), ...rest };
+    // A plain prompt isn't sent, so there is nothing of it to count or show.
+    if (p.plain) return;
     if (opts.meter) {
       const defs = pi.getAllTools().filter((t) => active.includes(t.name)).map((t) => ({ name: t.name, description: t.description, parameters: t.parameters }));
       // Sections other extensions set (workspace, git, MCP servers, the thread) are guidance for the tools too.
@@ -201,14 +203,12 @@ export function createLyricaExtension(thread: ThreadContext, opts: LyricaOptions
     pi.on("before_agent_start", async (event, ctx) => {
       const persona = opts.persona();
       const topics = router.route([...persona.topics, SELF_PRIMER], startText(event), opts.harnessRepository?.() ? [SELF_PRIMER.id] : []);
-      if (opts.plainPrompt?.(ctx.model?.provider)) {
-        // Plain prompt: Claude Code's own system prompt and none of the agent's, so no persona, recall or sections; the agent's tools stay.
-        if (opts.memoryTools !== "read") setToolsOff(pi, ctx, "unlogged", view.own.getThread(thread.threadId)?.unlogged ? ["remember", ...(saving ? ["save_skill"] : [])] : []);
-        return { message: { customType: TURN_MESSAGE, content: turnTime(opts.now?.() ?? new Date(), opts.profile()), display: false, details: { told: {} } } };
-      }
+      // Plain prompt: Claude Code's own system prompt and none of the agent's. The provider drops the persona and sections set
+      // below; they are for the model the turn falls back to when Claude is away, since a retry keeps the turn's prompt.
+      const plain = !!opts.plainPrompt?.(ctx.model?.provider);
       // A thread with a repository gets the coding context from its first turn; lyricad decides, never the model.
       const code = await opts.repository?.() ?? false;
-      const memory = await memorySections(view, startText(event), { ...who(), rerank: opts.hasReranker?.() === false ? undefined : opts.rerank, recallBudget: (opts.budgets ?? DEFAULT_BUDGETS).recall, recall: opts.autoRecall !== false && firstMessage(event, ctx.sessionManager?.getBranch() ?? []) });
+      const memory = await memorySections(view, startText(event), { ...who(), rerank: opts.hasReranker?.() === false ? undefined : opts.rerank, recallBudget: (opts.budgets ?? DEFAULT_BUDGETS).recall, recall: !plain && opts.autoRecall !== false && firstMessage(event, ctx.sessionManager?.getBranch() ?? []) });
       for (const name of opts.omit ?? []) memory[name] = undefined;
       // An unlogged thread isn't offered remember at all.
       if (opts.memoryTools !== "read") setToolsOff(pi, ctx, "unlogged", memory.notice ? ["remember", ...(saving ? ["save_skill"] : [])] : []);
@@ -245,6 +245,12 @@ export function createLyricaExtension(thread: ThreadContext, opts: LyricaOptions
         report.push({ name: "project", text: skills, budget: SKILLS_IN_ALL, truncated: false, place: "system" });
       } else delete options.sections.skills;
 
+      if (plain) {
+        pending = { code, plain, report, topics: [], said: "" };
+        if (!late) finishTurn(pi, event, ctx);
+        return { message: { customType: TURN_MESSAGE, content: turnTime(opts.now?.() ?? new Date(), opts.profile()), display: false, details: { told: {} } } };
+      }
+
       // A topic comes once, with the message that first routes it since the top was built; the top extension holds the rest.
       // A project chat's threads come the same way, again whenever they change: in the top, each change resent the whole project section.
       const lines = opts.projectThreads?.();
@@ -262,7 +268,7 @@ export function createLyricaExtension(thread: ThreadContext, opts: LyricaOptions
       const context = opts.meter && contextLines(opts.meter);
       if (context) full = [said, `<context>\n${context}\n</context>`].filter(Boolean).join("\n\n");
 
-      pending = { code, report, topics, said: full };
+      pending = { code, plain, report, topics, said: full };
       if (!late) finishTurn(pi, event, ctx);
       // What automatic recall showed, by ID, for the "Recalled" marker (lyricad's turnRecall) and the eval.
       return { message: { customType: TURN_MESSAGE, content: full, display: false, details: { told: routed.told, ...(memory.recalled ? { recalled: memory.recalled } : {}) } } };

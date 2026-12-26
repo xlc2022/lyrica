@@ -1,5 +1,6 @@
-// Scripts written without spaces between words, or with endings joined to a name (Korean): any letter may stand beside a word.
-const UNSPACED = ["Han", "Hiragana", "Katakana", "Hangul", "Thai", "Lao", "Khmer", "Myanmar"].map((s) => `\\p{Script_Extensions=${s}}`).join("");
+import { UNSPACED } from "@lyrica/core";
+
+// In an unspaced script any letter may stand beside a word.
 const LETTER = `(?![${UNSPACED}])[\\p{L}\\p{M}\\p{N}_]`;
 const BOUNDED = new RegExp(`^${LETTER}$`, "u");
 

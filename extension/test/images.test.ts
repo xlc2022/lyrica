@@ -389,7 +389,7 @@ describe("image tool results (principles 1 and 4)", () => {
     expect(() => s.models.setColumnTask(s.ada.id, "general", "image.translate", [s.ref])).toThrow();
     s.models.setColumnTask(s.ada.id, "general", "image.translate", [reader.koharu!]);
     // Translating before reading has no lines to number.
-    await expect(s.run({ action: "translate", image, lines: [{ line: 1, to: "Hello" }] })).rejects.toThrow(/Read \/workspace\/uploads\/landscape\.png first/);
+    await expect(s.run({ action: "translate", image, language: "en", lines: [{ line: 1, to: "Hello" }] })).rejects.toThrow(/Read \/workspace\/uploads\/landscape\.png first/);
     // The agent says what the picture is; nothing guesses for it.
     await expect(s.run({ action: "read", image })).rejects.toThrow(/read needs as/);
     const read = text(await s.run({ action: "read", image, as: "comic" }));
@@ -399,30 +399,30 @@ describe("image tool results (principles 1 and 4)", () => {
     expect(read).toContain('1. vertical, ja: "こんにちは"');
     expect(read).toContain('2. sound effect, ja: "ドン"');
     // A line the read didn't have, and settings translate doesn't take, are refused rather than dropped.
-    await expect(s.run({ action: "translate", image, lines: [{ line: 3, to: "Boom" }] })).rejects.toThrow(/lines 1 to 2; there is no line 3/);
-    await expect(s.run({ action: "translate", image, lines: [{ line: 1, to: "Hello" }], seed: 5 })).rejects.toThrow(/doesn't take seed/);
-    await expect(s.run({ action: "translate", image, lines: [{ line: 1, to: "Hello" }], mask: image })).rejects.toThrow(/doesn't take mask/);
+    await expect(s.run({ action: "translate", image, language: "en", lines: [{ line: 3, to: "Boom" }] })).rejects.toThrow(/lines 1 to 2; there is no line 3/);
+    await expect(s.run({ action: "translate", image, language: "en", lines: [{ line: 1, to: "Hello" }], seed: 5 })).rejects.toThrow(/doesn't take seed/);
+    await expect(s.run({ action: "translate", image, language: "en", lines: [{ line: 1, to: "Hello" }], mask: image })).rejects.toThrow(/doesn't take mask/);
     reader.server.replyImage(pngOf(3, 2));
-    const out = await s.run({ action: "translate", image, lines: [{ line: 1, to: " Hello " }, { line: 2, to: "Boom" }] });
-    expect(reader.server.letters).toEqual([{ scan: expect.stringMatching(/^[0-9a-f-]{36}$/), lines: [{ line: 1, to: "Hello" }, { line: 2, to: "Boom" }] }]);
+    const out = await s.run({ action: "translate", image, language: "en", lines: [{ line: 1, to: " Hello " }, { line: 2, to: "Boom" }] });
+    expect(reader.server.letters).toEqual([{ scan: expect.stringMatching(/^[0-9a-f-]{36}$/), language: "en", lines: [{ line: 1, to: "Hello" }, { line: 2, to: "Boom" }] }]);
     expect(text(out)).toMatch(/^Lettered 2 lines with koharu on reader\. Saved \/workspace\/images\/.+\. Look at it/);
     // A line the host set past its balloon is named, and fixed alone with a size and fit of its own.
     reader.server.overflow(2);
-    expect(text(await s.run({ action: "translate", image, lines: [{ line: 1, to: "Hello" }, { line: 2, to: "Kaboom" }] })))
+    expect(text(await s.run({ action: "translate", image, language: "en", lines: [{ line: 1, to: "Hello" }, { line: 2, to: "Kaboom" }] })))
       .toContain("Line 2 (20 px) runs past its balloon or box: translate it again alone, shorter, with a smaller size, or with fit shrink.");
-    const fixed = await s.run({ action: "translate", image, lines: [{ line: 2, to: "Kaboom", size: 14, fit: "shrink" }] });
+    const fixed = await s.run({ action: "translate", image, language: "en", lines: [{ line: 2, to: "Kaboom", size: 14, fit: "shrink" }] });
     expect(reader.server.letters.at(-1)!.lines).toEqual([{ line: 2, to: "Kaboom", size: 14, fit: "shrink" }]);
     expect(text(fixed)).not.toContain("runs past");
     // A line the host shrank under half its size to fit is named, for the agent to check it reads.
     reader.server.shrink(1);
-    expect(text(await s.run({ action: "translate", image, lines: [{ line: 1, to: "Hello there" }] })))
+    expect(text(await s.run({ action: "translate", image, language: "en", lines: [{ line: 1, to: "Hello there" }] })))
       .toContain("Line 1 (20 px) shrank under half its size to fit: check it reads, and translate it again shorter if not.");
-    await expect(s.run({ action: "translate", image, lines: [{ line: 2, to: "Kaboom", size: 2 }] })).rejects.toThrow(/size is 4 to 400 pixels/);
+    await expect(s.run({ action: "translate", image, language: "en", lines: [{ line: 2, to: "Kaboom", size: 2 }] })).rejects.toThrow(/size is 4 to 400 pixels/);
     expect(s.workstation.server.images).toEqual([]);
     // A host that let the scan go says so, and the agent reads again rather than lettering a guess.
     reader.server.forgetScans();
-    await expect(s.run({ action: "translate", image, lines: [{ line: 1, to: "Hello" }] })).rejects.toThrow(/no longer holds the reading.*Read it again/);
-    await expect(s.run({ action: "translate", image, lines: [{ line: 1, to: "Hello" }] })).rejects.toThrow(/Read .* first/);
+    await expect(s.run({ action: "translate", image, language: "en", lines: [{ line: 1, to: "Hello" }] })).rejects.toThrow(/no longer holds the reading.*Read it again/);
+    await expect(s.run({ action: "translate", image, language: "en", lines: [{ line: 1, to: "Hello" }] })).rejects.toThrow(/Read .* first/);
   });
   it("reads a picture that isn't a comic: the host finds its lines, the thread's vision model reads each crop", async () => {
     const s = await setup();

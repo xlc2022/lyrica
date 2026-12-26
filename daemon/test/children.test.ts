@@ -724,7 +724,7 @@ describe("a child's end, reading and stopping", () => {
     await ada.patch(path, { project: true });
     let finish!: () => void;
     const target = {
-      name: "sandbox", cwd: async () => "/workspace", folders: () => [],
+      name: "sandbox", cwd: async () => "/workspace", home: async () => "/workspace", folders: () => [],
       ops: () => ({ bash: { exec: () => new Promise((resolve) => { finish = () => resolve({ exitCode: 0 }); }) } }),
     } as unknown as ExecutionTarget;
     parent.push(start("Beds", "Check the beds."), { text: "Started." });
@@ -755,7 +755,7 @@ describe("a child's end, reading and stopping", () => {
     const { parent, child, say, path, messages, ada, rt, d, list, thread } = await setup();
     await ada.patch(path, { project: true });
     const target = {
-      name: "sandbox", cwd: async () => "/workspace", folders: () => [],
+      name: "sandbox", cwd: async () => "/workspace", home: async () => "/workspace", folders: () => [],
       ops: () => ({ bash: { exec: () => new Promise(() => {}) } }),
     } as unknown as ExecutionTarget;
     const children = d.services!.children;
@@ -771,7 +771,7 @@ describe("a child's end, reading and stopping", () => {
     await expect.poll(() => children.projectThreads(rt.ada.id, "general", thread.id).find((t) => t.id === beds)?.waitsOn, TURN).toEqual(["background command j1 (Check 1)"]);
 
     // Lyricad stops the command (as Lock does), which wakes nobody: once nothing is left to wait on, the kept report goes.
-    d.services!.workspace.jobs.stop(job, "j1", "Lyrica stopped");
+    await d.services!.workspace.jobs.stop(job, "j1", "Lyrica stopped");
     const now = Date.now();
     children.watchWaits(now);
     expect((await notices(() => messages(path))).join("\n")).not.toContain("Waiting on check 1.");
@@ -788,7 +788,7 @@ describe("a child's end, reading and stopping", () => {
     expect((await notices(() => messages(path))).join("\n")).not.toContain("Waiting on check 2.");
     children.watchWaits(Date.now() + 61 * 60_000);
     await until(() => notices(() => messages(path)), (n) => n.some((t) => t.includes(`[t:${beds}] has waited 61 minutes on background command j2 (Check 2) without a report`) && t.includes("Its last message:\nWaiting on check 2.")));
-    d.services!.workspace.jobs.stop(job, "j2", "Lyrica stopped");
+    await d.services!.workspace.jobs.stop(job, "j2", "Lyrica stopped");
   });
 
   it("the parent is woken at once, with its last message, when a child's turn stops at the tool limit, even after it reported", async () => {
@@ -1098,7 +1098,7 @@ describe("worktrees of threads with a repository", () => {
     vi.spyOn(workspace, "targetFor").mockImplementation((t) => {
       const cwd = join(root, "threads", encodeURIComponent(ws.folderThread(t.threadId)));
       mkdirSync(cwd, { recursive: true });
-      return { name: "sandbox", cwd: async () => cwd, ops: () => ({ bash: createLocalBashOperations() } as unknown as ToolOps), folders: () => [] } satisfies ExecutionTarget;
+      return { name: "sandbox", cwd: async () => cwd, home: async () => cwd, ops: () => ({ bash: createLocalBashOperations() } as unknown as ToolOps), folders: () => [] } satisfies ExecutionTarget;
     });
     const make = async (title: string, more = {}) => {
       s.parent.push(start(title, `Build ${title}.`, more), { text: "Started." });

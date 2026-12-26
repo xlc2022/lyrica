@@ -278,6 +278,18 @@ async function refresh(force = false) {
 const STATES = { running: ["Running", "up"], pausing: ["Pausing", "away", "Finishing the current job."], paused: ["Paused", "away"], restarting: ["Restarting", "info"] };
 const BACKENDS = { cuda: "CUDA", rocm: "ROCm", vulkan: "Vulkan" };
 
+/** An update's step as the host's state, in Lyrica's words (web/src/Models.tsx, stateOf). */
+const UPDATE_STEPS = { fetching: "Fetching", draining: "Draining", building: "Building", "rolling-back": "Rolling back" };
+/** The updater is replacing what runs, so the host's own state isn't the person's to change: not while it only gets new engines' images. */
+const beingReplaced = () => updaterBusy() && !(S.status.update.engines && ["requested", "fetching", "downloading"].includes(S.status.update.state));
+function hostState() {
+  const { state, update } = S.status;
+  if (!beingReplaced()) return STATES[state] ?? [state, ""];
+  if (update.models) return ["Changing folders", "info"];
+  if (update.engines) return ["Changing engines", "info"];
+  return [UPDATE_STEPS[update.state] ?? "Updating", "info", update.tag && `Updating to ${update.tag.startsWith("update/") ? update.tag : "the latest merge"}`];
+}
+
 function renderHead() {
   const { me, status } = S;
   $("login").hidden = true;
@@ -285,7 +297,7 @@ function renderHead() {
   document.title = `${me.name} · Lyrica model host`;
   $("name").textContent = me.name;
   $("fingerprint").textContent = me.fingerprint;
-  const [word, dot, why] = STATES[status.state] ?? [status.state, ""];
+  const [word, dot, why] = hostState();
   $("state").replaceWith(Object.assign(state(word, dot, why), { id: "state" }));
   $("facts").replaceChildren(...facts(
     status.version ? h("span", {}, "version ", h("code", {}, status.version)) : null,
@@ -296,10 +308,11 @@ function renderHead() {
     status.backend ? h("span", {}, BACKENDS[status.backend] ?? status.backend) : null,
   ).childNodes);
   const running = status.state === "running";
+  const off = beingReplaced() ? "The host is updating." : undefined;
   $("head-actions").replaceChildren(
-    h("button", { type: "button", class: "sm", disabled: status.state === "restarting", onclick: act(() => post(running ? "/host/v1/pause" : "/host/v1/resume")) }, running ? "Pause" : "Resume"),
+    h("button", { type: "button", class: "sm", disabled: !!off || status.state === "restarting", title: off, onclick: act(() => post(running ? "/host/v1/pause" : "/host/v1/resume")) }, running ? "Pause" : "Resume"),
     rowMenu(me.name, [
-      ["Restart…", async () => (await confirmFirst(`Restart ${me.name}? Queued requests fail, and pinned models load again.`, "Restart")) && post("/host/v1/restart")],
+      ["Restart…", off ? () => failed(new Error(off)) : async () => (await confirmFirst(`Restart ${me.name}? Queued requests fail, and pinned models load again.`, "Restart")) && post("/host/v1/restart"), { disabled: !!off, title: off }],
       me.access === "password" && ["Sign out", () => post("/dashboard/logout")],
     ]),
   );

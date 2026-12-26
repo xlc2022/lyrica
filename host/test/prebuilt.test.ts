@@ -61,6 +61,9 @@ describe("the CMP's prebuilt images", () => {
     expect(pick("70-real", "1", { PULL: "1", LABEL: tag, DIGESTS }).out).toBe(`CMP 100-210: pulling ${image}, which can take a while.\nCMP 100-210: pulled ${pinned}.\npicked=${pinned}`);
     expect(pick("70-real", "1", { PULL: "1", LABEL: tag, DIGESTS: "" }).out).toMatch(new RegExp(`has no digest from ${repo.replaceAll(".", "\\.")}\\.\\npicked=$`));
     expect(pick("70-real", "1", { PULL: "", LABEL: tag }).out).toMatch(/building llamacpp here .*: .* couldn't be pulled\.\npicked=$/);
+    // A registry out of reach: the copy pulled before, if it passes the same checks.
+    expect(pick("70-real", "1", { PULL: "", LABEL: tag, DIGESTS }).out).toBe(`CMP 100-210: pulling ${image}, which can take a while.\nCMP 100-210: ${image} couldn't be pulled, so the copy already here is used.\npicked=${pinned}`);
+    expect(pick("70-real", "1", { PULL: "", LABEL: "0000", DIGESTS }).out).toMatch(/couldn't be pulled\.\npicked=$/);
     expect(pick("70-real", "1", { PULL: "1", LABEL: "0000" }).out).toMatch(/doesn't carry its own tag as its content label\.\npicked=$/);
     // A GPU outside the list is built for here, without asking the registry.
     const odd = pick("61-real;70-real", "1", { PULL: "1", LABEL: tag });

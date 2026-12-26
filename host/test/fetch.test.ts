@@ -1,9 +1,9 @@
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, statSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmdirSync, statSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { Downloader } from "../src/fetch/downloads.ts";
-import { MARKER, foldersFromEnv } from "../src/folders.ts";
+import { Folders, MARKER, foldersFromEnv } from "../src/folders.ts";
 import { isPublic } from "../src/fetch/guard.ts";
 import { civitai, huggingFace, modelScope } from "../src/fetch/hubs.ts";
 import { Net } from "../src/fetch/net.ts";
@@ -27,8 +27,8 @@ function setup(hub: { base: string; ca: string }, free = 100 * 1024 ** 3, retryD
   const lines: string[] = [];
   // The fake hub is on loopback; everything else follows the real rule.
   const net = new Net({ allowed: (a) => a === "127.0.0.1" || a === "::1" || isPublic(a), ca: hub.ca });
-  const make = () =>
-    new Downloader({ models, data, net, hubs: { huggingface: huggingFace(net, hub.base), modelscope: modelScope(net, hub.base), civitai: civitai(net, hub.base) }, log: (e, f) => void lines.push(JSON.stringify({ e, ...f })), free: () => free, retryDelays, slowWindow });
+  const make = (more: { folders?: Folders; free?: (dir: string) => number } = {}) =>
+    new Downloader({ models, data, net, hubs: { huggingface: huggingFace(net, hub.base), modelscope: modelScope(net, hub.base), civitai: civitai(net, hub.base) }, log: (e, f) => void lines.push(JSON.stringify({ e, ...f })), free: () => free, retryDelays, slowWindow, ...more });
   return { models, data, lines, make, d: make() };
 }
 
@@ -166,6 +166,17 @@ describe("downloads", () => {
     expect(again.list()[0]).toMatchObject({ state: "failed", error: "Start this download again to give the token." });
   });
 
+  it("asks for a token when a gated repository's public listing hides its checksums", async () => {
+    const hub = await fakeHub({ masked: true });
+    const { d } = setup(hub);
+    const listing = await d.listRepo("huggingface", "org/repo", undefined);
+    expect(listing.files.find((f) => f.path === "model-Q4_K_M.gguf")).toMatchObject({ sha256: null });
+    await expect(d.request({ source: "huggingface", repo: "org/repo", files: ["model-Q4_K_M.gguf"] })).rejects.toMatchObject({ message: expect.stringContaining("needs an access token"), status: 403 });
+    const [x] = await d.request({ source: "huggingface", repo: "org/repo", files: ["model-Q4_K_M.gguf"] }, TOKEN);
+    await settle(d);
+    expect(d.get(x!.id)).toMatchObject({ state: "done", verified: true });
+  });
+
   it("resumes a partial file after a restart", async () => {
     const hub = await fakeHub();
     const { d, models, data, make } = setup(hub);
@@ -226,6 +237,59 @@ describe("downloads", () => {
     expect(lines.filter((l) => l.includes("download retrying"))).toHaveLength(3);
   });
 
+  it("carries on a failed download with room only for its missing bytes, on the drive that holds the rest", async () => {
+    const hub = await fakeHub({ drops: 2 });
+    const { models, data, make, d } = setup(hub, 1024 ** 3 + 350_000, []);
+    const file = { source: "huggingface" as const, repo: "org/repo", files: ["model-Q4_K_M.gguf"] };
+    await d.request(file);
+    await settle(d);
+    // Of the 100 kB sent, what reached the disk before the cut is here: the rest fits, a second whole copy doesn't.
+    expect(d.list()[0]).toMatchObject({ state: "failed" });
+    const here = d.list()[0]!.received;
+    expect(here).toBe(statSync(join(models, "lyrica/huggingface/org/repo/.model-Q4_K_M.gguf.lyrica-part")).size);
+    expect(here).toBeGreaterThan(1000);
+    const extra = mkdtempSync(join(tmpdir(), "lyrica-fetch-extra-"));
+    mkdirSync(join(extra, "lyrica"));
+    writeFileSync(join(extra, "lyrica", MARKER), extra);
+    const folders = new Folders([{ name: "Main", dir: models, hostPath: models }, { name: "nvme2", dir: extra, hostPath: extra }]);
+    const again = make({ folders, free: (dir) => 1024 ** 3 + (dir === models ? 300_000 - here + 500 : 299_500) });
+    expect((await again.listRepo("huggingface", "org/repo", undefined)).files.find((f) => f.path === "model-Q4_K_M.gguf")).toMatchObject({ fits: true });
+    await again.request(file);
+    await settle(again);
+    expect(again.list()[0]).toMatchObject({ state: "failed" });
+    expect(again.list()[0]!.received).toBeGreaterThan(here);
+    expect(again.list()[0]!.root).toBeUndefined();
+    await again.request(file);
+    await settle(again);
+    expect(again.list()[0]).toMatchObject({ state: "done", verified: true });
+    expect(everything(data)).toContain("model-Q4_K_M.gguf");
+  });
+
+  it("keeps downloading and starts again while its own disk is full, and records the file once there is room", async () => {
+    const hub = await fakeHub();
+    const { d, data, models, make } = setup(hub);
+    // A folder in the way of each temporary file fails the write as a full disk does.
+    const block = (name: string) => mkdirSync(join(data, `${name}.tmp`));
+    block("downloads.json");
+    const again = make();
+    const [x] = await again.request({ source: "huggingface", repo: "org/repo", files: ["model-Q4_K_M.gguf"] });
+    await settle(again);
+    expect(again.get(x!.id)).toMatchObject({ state: "done" });
+    expect(await again.remove(x!.path)).toBe(x!.path);
+    block("record.json");
+    const [y] = await again.request({ source: "huggingface", repo: "org/repo", files: ["model-Q4_K_M.gguf"] });
+    await settle(again);
+    // Without its line in the record the file isn't offered: it stays partial and can be carried on.
+    expect(again.get(y!.id)).toMatchObject({ state: "failed" });
+    expect(existsSync(join(models, y!.path))).toBe(false);
+    rmdirSync(join(data, "record.json.tmp"));
+    rmdirSync(join(data, "downloads.json.tmp"));
+    const [z] = await again.request({ source: "huggingface", repo: "org/repo", files: ["model-Q4_K_M.gguf"] });
+    await settle(again);
+    expect(again.get(z!.id)).toMatchObject({ state: "done", verified: true });
+    void d;
+  });
+
   it("checks free space first", async () => {
     const hub = await fakeHub();
     const { d } = setup(hub, 1000);
@@ -271,15 +335,34 @@ describe("downloads", () => {
       return d.get(x!.id)!;
     };
     const saved = () => readFileSync(join(models, "lyrica/url/localhost/model-Q4_K_M.gguf"));
-    expect(await link("model-Q4_K_M.gguf")).toMatchObject({ state: "failed", received: 100_000 });
+    expect(await link("model-Q4_K_M.gguf")).toMatchObject({ state: "failed" });
     // Another file of that name: from its start, though it stops part way too.
-    expect(await link("v2/model-Q4_K_M.gguf")).toMatchObject({ state: "failed", received: 100_000 });
+    const second = await link("v2/model-Q4_K_M.gguf");
+    expect(second.state).toBe("failed");
+    expect(second.received).toBeLessThanOrEqual(100_000);
     expect(await link("v2/model-Q4_K_M.gguf")).toMatchObject({ state: "done", received: 400_000 });
     expect(saved()).toEqual(hub.files["v2/model-Q4_K_M.gguf"]);
   });
 });
 
 describe("tokens and sizes", () => {
+  it("refuses a link whose file name another link's model already has, unless its checksum says it's the same file", async () => {
+    const hub = await fakeHub();
+    const { d } = setup(hub);
+    const link = (path: string, sha?: string) => ({ source: "url" as const, url: `${hub.base}${path}`, ...(sha ? { sha256: sha } : {}) });
+    await d.request(link("/org/repo/resolve/abc123/model-Q4_K_M.gguf"));
+    await settle(d);
+    await expect(d.request(link("/org/other/resolve/abc123/model-Q4_K_M.gguf"))).rejects.toThrow("already on this host, from another link");
+    const before = d.record()[0]!;
+    await d.request(link("/org/repo/resolve/abc123/model-Q4_K_M.gguf"));
+    await settle(d);
+    await d.request(link("/org/other/resolve/abc123/model-Q4_K_M.gguf", before.sha256));
+    await settle(d);
+    // The same file from another address is fetched again (this one isn't there), and the first copy stays.
+    expect(d.list()[0]).toMatchObject({ state: "failed" });
+    expect(d.record()).toHaveLength(1);
+  });
+
   it("never sends a hub token with a link, or to another host than the hub's", async () => {
     const hub = await fakeHub();
     const { d } = setup(hub);
@@ -452,6 +535,34 @@ describe("models folders", () => {
     await expect(d.request({ source: "huggingface", repo: "org/repo", files: ["model-Q4_K_M.gguf"], folder: "Main" })).rejects.toThrow("is already in nvme2");
     await d.remove("lyrica/huggingface/org/repo/model-Q4_K_M.gguf");
     expect(existsSync(join(root, "extra/1/lyrica/huggingface/org/repo/model-Q4_K_M.gguf"))).toBe(false);
+  });
+
+  it("downloads a recorded file again once it is gone, but not while its drive is only unmounted", async () => {
+    const hub = await fakeHub();
+    const { d, models, make } = setup(hub);
+    const file = { source: "huggingface" as const, repo: "org/repo", files: ["model-Q4_K_M.gguf"] };
+    const present = async (x: Downloader) => (await x.listRepo("huggingface", "org/repo", undefined)).files.find((f) => f.path === "model-Q4_K_M.gguf")!.present;
+    const extra = mkdtempSync(join(tmpdir(), "lyrica-fetch-extra-"));
+    mkdirSync(join(extra, "lyrica"));
+    writeFileSync(join(extra, "lyrica", MARKER), extra);
+    const both = new Folders([{ name: "Main", dir: models, hostPath: models }, { name: "nvme2", dir: extra, hostPath: extra }]);
+    const two = make({ folders: both });
+    const [x] = await two.request({ ...file, folder: "nvme2" });
+    await settle(two);
+    expect(await present(two)).toBe(true);
+    // Its drive is away: the file still counts, and nothing is fetched in its place.
+    renameSync(join(extra, "lyrica"), join(extra, "away"));
+    expect(await present(two)).toBe(true);
+    await expect(two.request(file)).rejects.toThrow("isn't mounted");
+    // The folder is no longer one of this host's.
+    const one = make();
+    expect(await present(one)).toBe(false);
+    await one.request(file);
+    await settle(one);
+    expect(one.list()[0]).toMatchObject({ state: "done" });
+    unlinkSync(join(models, x!.path));
+    expect(await present(one)).toBe(false);
+    void d;
   });
 
   it("never writes into a folder whose drive isn't mounted, or one that doesn't exist", async () => {

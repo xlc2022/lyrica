@@ -1,7 +1,7 @@
 import { EventEmitter } from "node:events";
 import type { AgentSessionEvent, ExtensionFactory } from "@earendil-works/pi-coding-agent";
 import {
-  pronounLabel, ABOUT_USER, CORE_LIMIT, projectSlug, emptySleepMaterial, dreamsOnDeleted, kindOf, NoModel, CloudModelForbidden, resolve, sleepInstruction, splitId, tidyScope, tidyScopes,
+  pronounLabel, ABOUT_USER, CORE_LIMIT, projectSlug, emptySleepMaterial, dreamsOnDeleted, kindOf, NoModel, CloudModelForbidden, Offline, resolve, sleepInstruction, splitId, tidyScope, tidyScopes, zoneOf,
   type CallContext, type Memory, type Models, type PersonaProposals, type PersonaStore, type Pool, type PoolView, type Scope,
   type SkipReason, type SleepItem, type SleepMaterial, type SleepLimit, type SleepPhase, type SleepRunRecord, type Users,
   type SleepMode,
@@ -35,6 +35,9 @@ export interface SleepLimits {
 }
 
 export const DEFAULT_SLEEP_LIMITS: SleepLimits = { turns: 40, tokens: 600_000, windows: 4, timeoutMs: 20 * 60_000, retries: 2, retryDelayMs: 2000 };
+
+/** How much of a failed phase's error its run keeps, for the Sleep page. */
+const ERROR_MAX = 300;
 
 /** How long a phase's thread is kept. What sleep wrote stays; the transcript would keep copies of memories deleted since. */
 export const SLEEP_THREAD_AGE_MS = 36 * 3600_000;
@@ -176,7 +179,7 @@ export class Sleep {
       const plan = this.plan(view, this.keepOut(userId, view));
       if (!plan) return { skip: "no-activity", reason: "nothing is new since the last sleep" };
       const down = await this.probe(userId, pool, plan.phases);
-      return down ? { skip: "endpoint-down", reason: down } : {};
+      return down ?? {};
     } finally {
       view.close();
     }
@@ -286,7 +289,8 @@ export class Sleep {
         this.waiting.set(`${userId}/${pool}`, { userId, pool, endpointId: held });
         return skip("plan-limit");
       }
-      if (await this.probe(userId, pool, plan.phases)) return skip("endpoint-down");
+      const down = await this.probe(userId, pool, plan.phases);
+      if (down) return skip(down.skip);
 
       const runId = plan.resume?.id ?? view.own.startSleepRun(reason, plan.until, begun);
       this.active.add(live = runId);
@@ -308,12 +312,16 @@ export class Sleep {
         // The person's line for tonight is spent once a dream that saw it has written its entry.
         if (phase === "dream" && result.ok) view.own.clearSleepFocus(began);
         phases[phase] = {
-          thread: result.thread, done: result.ok, ...(result.limit ? { limit: result.limit } : {}),
+          thread: result.thread, done: result.ok, ...(result.limit ? { limit: result.limit } : {}), ...(result.error ? { error: result.error } : {}),
           ...(phase === "tidy" && !result.ok && Object.keys(scopes).length ? { scopes } : {}),
         };
         view.own.updateSleepRun(runId, { phases });
         this.emit({ type: "phase", userId, pool, runId, phase, state: result.ok ? "done" : "stopped" });
-        if (!result.ok) { ok = false; break; }
+        if (result.ok) continue;
+        ok = false;
+        // A Tidy too big for its limits would stop at them every night, so the dream and WAKE don't wait for it. The watermark
+        // does: the next Tidy has the rest.
+        if (phase !== "tidy" || !result.limit || state.stopped) break;
       }
       const status = ok ? "complete" : "partial";
       // A phase the plan's usage limit cut off: the rest waits for the reset, as a skipped run would.
@@ -476,13 +484,13 @@ export class Sleep {
     };
   }
 
-  /** A cheap check of each phase's model. Returns why it can't run, if it can't. */
-  private async probe(userId: string, pool: Pool, phases: SleepPhase[]): Promise<string | undefined> {
+  /** A cheap check of each phase's model. Returns why it can't run, if it can't: no machine answers, or no model is set that it may use. */
+  private async probe(userId: string, pool: Pool, phases: SleepPhase[]): Promise<{ skip: SkipReason; reason: string } | undefined> {
     try {
       for (const p of phases) await this.context(userId, pool, p);
     } catch (err) {
-      // Offline (every machine in the list is away) is a NoModel.
-      if (err instanceof NoModel || err instanceof CloudModelForbidden) return (err as Error).message;
+      if (err instanceof Offline) return { skip: "endpoint-down", reason: err.message };
+      if (err instanceof NoModel || err instanceof CloudModelForbidden) return { skip: "no-model", reason: (err as Error).message };
       throw err;
     }
     return undefined;
@@ -490,22 +498,25 @@ export class Sleep {
 
   /**
    * One phase. Tidy is one session for each scope with something new (memory outside projects, then each project),
-   * and is done when all are; a night with only a line left for the dream has none. Dream and Wake read and write
+   * and is done when all are. One that stops at a limit doesn't hold up the others. A night with only a line left for the dream has none. Dream and Wake read and write
    * memory outside projects only.
    */
   private async phase(view: PoolView, userId: string, pool: Pool, runId: string, phase: SleepPhase, material: SleepMaterial,
     state: { stopped: boolean; abort?: () => Promise<void> }, keepOut: ((id: string) => boolean) | undefined,
-    progress: { tidied: (scope: string) => void }): Promise<{ thread: string; ok: boolean; limit?: SleepLimit }> {
+    progress: { tidied: (scope: string) => void }): Promise<{ thread: string; ok: boolean; limit?: SleepLimit; error?: string }> {
     if (phase !== "tidy") return this.session(view, userId, pool, runId, phase, tidyScope(view), material, state, keepOut);
-    let first: { thread: string; ok: boolean; limit?: SleepLimit } | undefined;
+    let first: { thread: string; ok: boolean; limit?: SleepLimit; error?: string } | undefined;
+    let limit: SleepLimit | undefined;
     for (const project of tidyScopes(view, material)) {
       // Nothing of it is left to show once its threads went local-only during the run.
       if (!tidyScopes(view, shown(material, keepOut)).includes(project)) continue;
       const result = await this.session(view, userId, pool, runId, phase, tidyScope(view, project), material, state, keepOut);
       first ??= result;
-      if (!result.ok) return { ...result, thread: first.thread };
+      if (!result.ok && (!result.limit || state.stopped)) return { ...result, thread: first.thread };
+      if (result.limit) { limit ??= result.limit; continue; }
       progress.tidied(project ?? "");
     }
+    if (limit) return { thread: first!.thread, ok: false, limit };
     return first ?? { thread: "", ok: !state.stopped };
   }
 
@@ -515,12 +526,13 @@ export class Sleep {
    * what sleep writes reaches every General thread. The rest of the run waits for the next sleep.
    */
   private async session(view: PoolView, userId: string, pool: Pool, runId: string, phase: SleepPhase, scope: Scope, night: SleepMaterial,
-    state: { stopped: boolean; abort?: () => Promise<void> }, keepOut?: (id: string) => boolean): Promise<{ thread: string; ok: boolean; limit?: SleepLimit }> {
+    state: { stopped: boolean; abort?: () => Promise<void> }, keepOut?: (id: string) => boolean): Promise<{ thread: string; ok: boolean; limit?: SleepLimit; error?: string }> {
     const user = this.o.users.get(userId)!;
     const thread = view.own.createThread({ interface: "sleep", title: `Sleep: ${phase}` });
     const done: SleepTools["done"] = { wake: false };
     let ok = false;
     let limit: SleepLimit | undefined;
+    let error: string | undefined;
     const localThen = new Set(this.o.models.localOnlyThreads(userId));
     const material = shown(night, keepOut);
     try {
@@ -566,14 +578,16 @@ export class Sleep {
         if (e.type === "message_end" && e.message.role === "assistant") {
           tokens += e.message.usage?.totalTokens ?? 0;
           failed = e.message.stopReason === "error" || e.message.stopReason === "aborted";
+          error = e.message.stopReason === "error" ? e.message.errorMessage : undefined;
           if (tokens > budget) halt("tokens");
         }
       });
       const timer = setTimeout(() => halt("time"), this.limits.timeoutMs);
       try {
-        if (!state.stopped) await session.prompt(sleepInstruction(phase, { view, scope, user: user.profile.displayName, pronouns: pronounLabel(user.profile.pronouns), material, runId, ...(hide ? { hide } : {}) }));
-      } catch {
+        if (!state.stopped) await session.prompt(sleepInstruction(phase, { view, scope, user: user.profile.displayName, zone: zoneOf(user.profile), pronouns: pronounLabel(user.profile.pronouns), material, runId, ...(hide ? { hide } : {}) }));
+      } catch (err) {
         failed = true;
+        error = (err as Error).message;
       } finally {
         clearTimeout(timer);
         unsubscribe();
@@ -581,11 +595,15 @@ export class Sleep {
         dispose();
       }
       if (limit) this.log(`sleep ${pool} ${phase} stopped at its ${limit} limit`);
-      ok = !failed && !limit && !state.stopped && (phase !== "dream" || !!done.journal) && (phase !== "wake" || done.wake);
+      if (!failed && phase === "dream" && !done.journal) error = "The model ended without writing a dream.";
+      if (!failed && phase === "wake" && !done.wake) error = "The model ended without writing WAKE.";
+      ok = !failed && !error && !limit && !state.stopped;
     } catch (err) {
+      error = (err as Error).message;
       this.log(`sleep ${pool} ${phase} failed: ${(err as Error).name}`);
     }
-    return { thread: thread.id, ok, ...(limit ? { limit } : {}) };
+    // A stop (Lock, an update) and a limit say themselves why the phase ended.
+    return { thread: thread.id, ok, ...(limit ? { limit } : error && !state.stopped ? { error: error.slice(0, ERROR_MAX) } : {}) };
   }
 
   private log(line: string): void { this.o.log?.(line); }

@@ -8,6 +8,8 @@ import { KeptOutput, type CommandOutput } from "../store/outputs.ts";
 import type { ExecutionTarget } from "./ops.ts";
 import { SHELLS, shellLines, simpleCommands, unwrapped } from "./machines.ts";
 import { foldOutput } from "./terminal.ts";
+import type { Network } from "../types/index.ts";
+import { channelsFull } from "./transport.ts";
 
 /** A thread's jobs: running at once, kept in memory after ending, the default and longest time limit (seconds), and the longest name. */
 export const JOB_LIMITS = { running: 4, kept: 10, timeoutS: 4 * 3600, maxTimeoutS: 24 * 3600, nameChars: 60 };
@@ -51,6 +53,14 @@ interface Job extends JobInfo {
   /** A run from a card's secret: what is masked in its output as it comes, and what is told when it ends. */
   masker?: Masker;
   done?: () => void;
+  /** What a sandbox command reaches: the thread's network when it started. */
+  network?: Network;
+  /** How a machine's job ends once its command there has been stopped. */
+  stopping?: { state: JobState; reason?: string };
+  /** The command, from when it is sent to the machine until it has ended or been stopped there. */
+  sent?: Promise<void>;
+  /** What of it still runs on the machine after a stop, in plain words. */
+  left?: string;
 }
 
 /** What stands for a secret in a run's output. */
@@ -202,21 +212,19 @@ export const MACHINE_PROBE_MS = 20_000;
  * Whether a machine answers, for a job that waits for it: a round trip on its connection, since one kept from
  * before a reboot can look open and a set folder needs no connection to name. Its folder when it answers;
  * otherwise the error is thrown. A connection that failed is dropped, so the next try connects afresh; one that
- * only didn't answer in time is kept, since other jobs may be running on it on a busy machine (a dead one fails
- * once the machine is back and refuses it).
+ * only didn't answer in time, or has no free channel for another command, is kept, since other jobs run on it
+ * (a dead one fails once the machine is back and refuses it).
  */
-export function machineReady(target: ExecutionTarget, probeMs = MACHINE_PROBE_MS): () => Promise<string> {
-  return async () => {
-    const signal = AbortSignal.timeout(probeMs);
-    try {
-      const dir = await target.cwd();
-      await target.ops().bash.exec("true", dir, { onData: () => {}, signal });
-      return dir;
-    } catch (err) {
-      if (!signal.aborted) target.reconnect?.();
-      throw err;
-    }
-  };
+export async function machineReady(target: ExecutionTarget, probeMs = MACHINE_PROBE_MS): Promise<string> {
+  const signal = AbortSignal.timeout(probeMs);
+  try {
+    const dir = await target.cwd();
+    await target.ops().bash.exec("true", dir, { onData: () => {}, signal });
+    return dir;
+  } catch (err) {
+    if (!signal.aborted && !channelsFull(err)) target.reconnect?.();
+    throw err;
+  }
 }
 
 /**
@@ -241,11 +249,12 @@ export class Jobs {
 
   /**
    * Starts `command` on `target` in `cwd`. Refuses a fifth running job in the thread. A machine's `cwd` is a
-   * function that connects: while the machine doesn't answer (it is rebooting), the job waits, trying again every
-   * `retryMs`, and runs once it does, within its time limit. A changed or unconfirmed host key ends it at once.
+   * function that connects (machineReady): while the machine doesn't answer (it is rebooting), the job waits, trying again every
+   * `retryMs`, and runs once it does, within its time limit. Its `target` is read afresh at each try, so a changed
+   * address applies, and one that throws (the machine was removed) ends the job, as a changed or unconfirmed host key does.
    */
-  start(thread: JobThread, place: string, target: ExecutionTarget, command: string, cwd: string | (() => Promise<string>), timeoutS = JOB_LIMITS.timeoutS,
-    o: { name?: string; call?: string; stdin?: Buffer; mask?: Buffer[]; drop?: Buffer[]; handOff?: { ready: string; prompt: string }; done?: () => void } = {}): JobInfo {
+  start(thread: JobThread, place: string, target: ExecutionTarget | (() => ExecutionTarget), command: string, cwd: string | ((target: ExecutionTarget) => Promise<string>), timeoutS = JOB_LIMITS.timeoutS,
+    o: { name?: string; call?: string; stdin?: Buffer; mask?: Buffer[]; drop?: Buffer[]; handOff?: { ready: string; prompt: string }; done?: () => void; network?: Network } = {}): JobInfo {
     const k = key(thread);
     const list = this.byThread.get(k) ?? [];
     const running = list.filter((j) => j.state === "running");
@@ -256,21 +265,23 @@ export class Jobs {
     const job: Job = {
       id: this.nextId(thread), name: jobName(o.name, command), ...(o.call ? { call: o.call } : {}), place, command, cwd: typeof cwd === "string" ? cwd : "",
       startedAt: new Date().toISOString(), state: "running", thread, controller: new AbortController(), kept: new KeptOutput(),
-      ...(o.mask?.length ? { masker: new Masker(o.mask, o.drop) } : {}), ...(o.done ? { done: o.done } : {}),
+      ...(o.mask?.length ? { masker: new Masker(o.mask, o.drop) } : {}), ...(o.done ? { done: o.done } : {}), ...(o.network ? { network: o.network } : {}),
     };
     list.push(job);
     this.byThread.set(k, list);
     this.changed(thread);
     const timeout = Math.min(timeoutS, JOB_LIMITS.maxTimeoutS);
-    const timer = setTimeout(() => this.end(job, "timed out", null), timeout * 1000);
+    const timer = setTimeout(() => void this.halt(job, "timed out"), timeout * 1000);
     timer.unref();
     const signal = job.controller.signal;
     // The whole output is kept from onRaw, as a foreground call's is: onData gets only the cut the agent's result would (capOutput).
-    const run = (dir: string) => target.ops().bash.exec(command, dir, { onData: () => {}, onRaw: (d) => this.keep(job, d), signal, ...(o.stdin ? { stdin: o.stdin, ...(o.handOff ? { handOff: o.handOff } : {}) } : {}) });
+    const current = () => (typeof target === "function" ? target() : target);
+    const run = (on: ExecutionTarget, dir: string) => on.ops().bash.exec(command, dir, { onData: () => {}, onRaw: (d) => this.keep(job, d), signal, ...(o.stdin ? { stdin: o.stdin, ...(o.handOff ? { handOff: o.handOff } : {}) } : {}) });
     const waited = async () => {
       for (;;) {
+        const on = current();
         try {
-          return await (cwd as () => Promise<string>)();
+          return { on, dir: await (cwd as (t: ExecutionTarget) => Promise<string>)(on) };
         } catch (err) {
           if (/host key/.test((err as Error).message) || signal.aborted) throw err;
           job.waiting = true;
@@ -279,9 +290,19 @@ export class Jobs {
         }
       }
     };
-    (typeof cwd === "string" ? run(cwd) : waited().then((dir) => { job.waiting = false; job.cwd = dir; return run(dir); }))
+    const sent = (typeof cwd === "string" ? run(current(), cwd) : waited().then(({ on, dir }) => {
+      // Stopped or out of time while it was connecting: nothing is sent.
+      if (signal.aborted) throw new Error("aborted");
+      job.waiting = false;
+      job.cwd = dir;
+      job.sent = sent;
+      return run(on, dir);
+    }))
       .then(({ exitCode }) => this.end(job, exitCode === 0 ? "exited" : "failed", exitCode))
-      .catch((err: Error) => this.end(job, "failed", null, err.message))
+      .catch((err: Error & { left?: string }) => {
+        job.left = err.left;
+        this.end(job, job.stopping?.state ?? "failed", null, job.stopping ? job.stopping.reason : err.message);
+      })
       .finally(() => clearTimeout(timer));
     return info(job);
   }
@@ -335,12 +356,20 @@ export class Jobs {
     return (this.byThread.get(key(thread)) ?? []).filter((j) => j.state === "running" && !j.kind).map((j) => ({ job: kept(j), output: text(j) }));
   }
 
-  /** Stops a running job. False if it had already ended. */
-  stop(thread: JobThread, id: string, reason: string = STOPPED_BY_AGENT): boolean {
+  /** Stops a running job, on a machine too before it resolves. `stopped` is false if it had already ended; `left` says what of it still runs on its machine. */
+  async stop(thread: JobThread, id: string, reason: string = STOPPED_BY_AGENT): Promise<{ stopped: boolean; left?: string }> {
     const job = this.find(thread, id);
-    if (job.state !== "running") return false;
-    this.end(job, "stopped", null, reason);
-    return true;
+    if (job.state !== "running") return { stopped: false };
+    await this.halt(job, "stopped", reason);
+    return { stopped: (job as Job).state === "stopped", ...(job.left ? { left: job.left } : {}) };
+  }
+
+  /** Ends a job at once, except a command already sent to a machine: that one ends when it has been stopped there, with what was said about it. */
+  private async halt(job: Job, state: JobState, reason?: string): Promise<void> {
+    if (!job.sent) return this.end(job, state, null, reason);
+    job.stopping ??= { state, reason };
+    job.controller.abort();
+    await job.sent;
   }
 
   /** Stops every running job of the user (Lock, a wipe), or of some of their threads (forgotten), and forgets them. */
@@ -352,6 +381,12 @@ export class Jobs {
       this.byThread.delete(k);
       this.next.delete(k);
     }
+  }
+
+  /** The user's sandbox commands running now in `pool`, with the network each started with. */
+  networked(userId: string, pool: string): { thread: JobThread; job: JobInfo; network: Network }[] {
+    return [...this.byThread.values()].flat().filter((j) => j.state === "running" && j.network && j.thread.userId === userId && j.thread.pool === pool)
+      .map((j) => ({ thread: j.thread, job: info(j), network: j.network! }));
   }
 
   /** Every running job's thread, for shutdown: ids only. */
