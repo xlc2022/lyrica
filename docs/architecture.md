@@ -306,7 +306,7 @@ it.
 - `web/src/api.ts`, `stream.ts`, `live.ts`: calls to `lyricad` and the
   event stream.
 - `web/src/Shell.tsx`, `Thread.tsx`, `Composer.tsx`, `Messages.tsx`: the
-  conversation.
+  conversation. `drafts.ts` holds each thread's unsent text.
 - `web/src/app.css`, `icons.tsx`, `ui.tsx`: the tokens, the icons and the
   shared controls. Lyrica Local copies the tokens and the icons.
 - `web/e2e/`: the Playwright tests (AGENTS.md, "Checks").

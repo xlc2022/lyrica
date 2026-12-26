@@ -1,5 +1,5 @@
 // Small pieces shared by every page.
-import { type KeyboardEvent as ReactKeyboardEvent, type MouseEvent, type ReactNode, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { type KeyboardEvent as ReactKeyboardEvent, type MouseEvent, type ReactNode, type RefObject, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import Markdown, { type Components, type Options } from "react-markdown";
 import { Icon } from "./icons.tsx";
@@ -26,16 +26,22 @@ export function sendsOnEnter(e: ReactKeyboardEvent<HTMLTextAreaElement>): boolea
   return e.key === "Enter" && !e.shiftKey && !composing(e) && !matchMedia("(pointer: coarse)").matches;
 }
 
+/** Whether the component still shows, for what comes back after it was left. */
+export function useAlive(): RefObject<boolean> {
+  const alive = useRef(true);
+  useEffect(() => { alive.current = true; return () => { alive.current = false; }; }, []);
+  return alive;
+}
+
 /** Runs a request, tracking whether it's in flight and its error in plain words. */
 export function useAction(): [(fn: () => Promise<unknown>) => Promise<boolean>, boolean, string] {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const alive = useRef(true);
-  useEffect(() => () => { alive.current = false; }, []);
+  const alive = useAlive();
   const run = useCallback(async (fn: () => Promise<unknown>) => {
     setBusy(true); setError("");
     try { await fn(); return true; } catch (e) { if (alive.current) setError((e as Error).message); return false; } finally { if (alive.current) setBusy(false); }
-  }, []);
+  }, [alive]);
   return [run, busy, error];
 }
 
