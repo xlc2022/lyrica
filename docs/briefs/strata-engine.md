@@ -13,8 +13,8 @@ unlocked CMP 100-210 (Volta, 16 GB, a PCIe 1.0 x1 link).
 
 Principle 1: a stronger local model on a card a host already has. On the
 CMP 100-210, Strata wrote 65 to 104 tokens a second with 177K tokens loaded
-and answered every question right. llama.cpp fits this model there with only
-a short context. In an agent run, all 64 tool calls were valid and 7 of 7
+and answered every question right, at low reasoning effort. llama.cpp fits this model there with only
+a short context. In an agent run at medium effort, all 64 tool calls were valid and 7 of 7
 planted bugs were fixed.
 
 ## The engine
@@ -32,6 +32,11 @@ planted bugs were fixed.
   the model's own).
 - **Sampling:** temperature 1.0, top-p 0.95 and top-k 64, from Meta's
   `generation_config.json`. The cards of both quants name the same.
+- **Reasoning effort:** the model takes low, medium, high and xhigh. Meta's
+  default is xhigh, and its card names high or xhigh for coding and agent work.
+  The host sends Lyrica's Low as low, Medium as high and High as xhigh. A
+  thread where nobody chose a level uses Medium, so the model gets high. A
+  request that names no effort gets xhigh, from the model's template.
 - **Which files:** a Muse Glimmer GGUF that one card of compute capability 7.0
   holds whole with its drafter. Larger quants keep llama.cpp. The settings
   drawer names the server.
@@ -76,10 +81,10 @@ Measured on the test host:
 
 The copy adds 0.2 to 0.25 seconds before the first word of a turn. At
 temperature 0 two of the resumed answers matched a freshly loaded model
-exactly. The one after **Stop** worded one sentence differently. A read that
-never used the copy, but began 138 tokens in, gave that same text, so the
-difference comes from where reading starts and not from the copy. That was not
-tested further: the model runs at temperature 1.0, where wording varies anyway.
+exactly. The one after **Stop** worded one sentence differently, and this is
+not explained. The likely cause is rounding, because reading started at a
+different token: a read that never used the copy, but began 138 tokens in, gave
+that same text. The control on the unpatched engine was not run.
 
 These still read the whole conversation again:
 
@@ -120,7 +125,7 @@ test host's four-core i5-4590, with the build made by hand:
 ## What Strata doesn't do
 
 - More than one request at a time. Others wait.
-- Turn thinking off: the model always thinks (low, medium or high).
+- Turn thinking off: the model always thinks.
 - Log probabilities, or erasing its conversation on request. The text stays
   in memory until the next conversation or an unload.
 
@@ -136,3 +141,5 @@ never turned on.
 - Strata v0.2.44 has Volta kernels of its own and both fixes above. Its speed
   against this build is unmeasured. If it is as fast, it replaces both patches.
 - The abliterated starter hasn't been run.
+- Not tested on this build: **Stop** in an ordinary turn, and a different
+  message after a **Stop**.
