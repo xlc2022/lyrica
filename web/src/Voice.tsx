@@ -229,8 +229,8 @@ export function FailedClip({ mic }: { mic: Pick<ReturnType<typeof useDictation>,
     <div className="mic-failed">
       <ErrorText error={mic.failed} />
       <span>
-        <button type="button" className="link" title="Send the same recording again" onClick={mic.again}>Transcribe again</button>
-        <button type="button" className="link" title="Delete the recording" onClick={mic.discard}>Discard</button>
+        <button type="button" className="link" title="Sends the same recording again." onClick={mic.again}>Transcribe again</button>
+        <button type="button" className="link" title="Deletes the recording." onClick={mic.discard}>Discard</button>
       </span>
     </div>
   ) : null;
