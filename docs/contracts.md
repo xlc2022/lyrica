@@ -1717,6 +1717,8 @@ interface ContextMeter { report(): ContextInfo | undefined; contextLines(): stri
   off unclosed (`<tool_call>` then `{` or `<function=`, or
   `<function=…>` then `<parameter=`). The run would end on it as the agent's
   reply. Calls the repair extension can read and run never get here.
+  A call that only repeats one from what the agent was given is not counted
+  (`ownText`).
   The first in a run, with no real tool call beside it, gets one hidden
   follow-up (`lyrica-text-tool-call-retry`, `CALL_THE_TOOL`, kept where it
   was like the others) asking the agent to make the call. A second
