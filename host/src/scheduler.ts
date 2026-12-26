@@ -257,7 +257,7 @@ export class Scheduler {
   }
 
   /** The GPUs a model may be placed on: for Strata's only the V100-class ones, which its kernels are built for. */
-  private gpusOf(model: TextModel): Gpu[] {
+  gpusOf(model: TextModel): Gpu[] {
     const gpus = this.gpusFor(serverOf(model));
     return model.engine === "strata" ? gpus.filter((g) => this.capability(g.index) === STRATA_COMPUTE) : gpus;
   }
@@ -470,7 +470,7 @@ export class Scheduler {
     if (!opts.length) {
       const server = serverOf(model);
       if (job.gpu !== undefined) return `GPU ${job.gpu} doesn't allow images.`;
-      if (model.engine === "strata") return "Strata needs a V100-class GPU (compute capability 7.0) that allows llama.cpp, and none here is or does.";
+      if (model.engine === "strata") return "Strata needs a V100-class GPU (compute capability 7.0) that allows llama.cpp.";
       const floor = MODEL_COMPUTE[model.server ?? ""];
       if (floor !== undefined && this.gpus.every((g) => this.below(g.index, floor))) return `${model.server === "koharu" ? "Headless Koharu" : SERVER_NAMES[server]} needs a GPU of compute capability ${floor.toFixed(1)} or newer, and none here is.`;
       const min = this.gpus.map((g) => this.tooOld(g.index, server)).find((n) => n !== null);

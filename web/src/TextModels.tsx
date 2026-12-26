@@ -661,7 +661,8 @@ function CopyDrawer({ ctx, entry, copy, onClose, onStarted, onSaved }: { ctx: MC
   const place = (next: Placement) => set("placement", next.mode === "auto" && !sv?.settings.placement ? undefined : next);
   const choose = (index: number, on: boolean) => {
     if (placement.mode !== "gpus") return;
-    const list = on ? [...placement.gpus, index].sort((a, b) => a - b) : placement.gpus.filter((g) => g !== index);
+    // Strata runs a model on one GPU.
+    const list = on ? strata ? [index] : [...placement.gpus, index].sort((a, b) => a - b) : placement.gpus.filter((g) => g !== index);
     const { split: _, parallel: __, ...rest } = placement;
     setSplitText(undefined);
     place(list.length > 1 ? { ...rest, gpus: list, ...(placement.parallel ? { parallel: placement.parallel } : {}) } : { ...rest, gpus: list });
@@ -784,7 +785,7 @@ function CopyDrawer({ ctx, entry, copy, onClose, onStarted, onSaved }: { ctx: MC
       </div>
       {placement.mode === "gpus" && (
         <div className="gpu-pick">
-          {gpus.map((g) => (
+          {gpus.filter((g) => !sv.gpus || sv.gpus.includes(g.index) || chosen.includes(g.index)).map((g) => (
             <label key={g.index} className="check">
               <input type="checkbox" checked={chosen.includes(g.index)} onChange={(e) => choose(g.index, e.target.checked)} />
               <span>GPU <span className="num">{g.index}</span> · {g.name} · <span className="num">{Math.round(g.vram.total / 2 ** 30)}</span> GB</span>

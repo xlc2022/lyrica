@@ -593,6 +593,8 @@ export interface ServingSettings {
   model: string;
   /** Maya or Strata serves it in llama.cpp's place, on a host with that engine (host/README.md "Project Maya", "Strata"). */
   engine?: "maya" | "strata";
+  /** The GPUs Strata can use here: it runs a model on one of them. Absent for other servers. */
+  gpus?: number[];
   settings: Record<string, unknown>;
   contextLength: number;
   maxContextLength: number | null;

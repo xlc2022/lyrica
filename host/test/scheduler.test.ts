@@ -354,6 +354,7 @@ describe("the GPU queue", () => {
     expect(scheduler.withEngine(textModel("other", 8)).engine).toBeUndefined();
     const m = muse("iq3", 9);
     expect(m.engine).toBe("strata");
+    expect(scheduler.gpusOf(m).map((g) => g.index)).toEqual([1]);
     const other = textModel("other", 8);
     scheduler.saveSettings(other, { placement: { mode: "gpus", gpus: [1] } });
     await scheduler.run(other, "chat", async () => {});

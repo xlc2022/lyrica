@@ -691,7 +691,7 @@ async function editModel(m) {
   const set = (k, v) => { if (v === undefined) delete d[k]; else d[k] = v; sync(); };
   const maya = info.engine === "maya", strata = info.engine === "strata", llama = m.server === "llamacpp" && !info.engine, vllm = m.server === "vllm";
   const server = ENGINE_SERVERS[info.engine] ?? (llama ? "llama.cpp" : m.server === "vllm" ? "vLLM" : m.server);
-  const gpus = S.status.gpus.filter((g) => !g.settings.excluded);
+  const gpus = S.status.gpus.filter((g) => !g.settings.excluded && (!info.gpus || info.gpus.includes(g.index) || info.settings.placement?.gpus?.includes(g.index)));
   const allowance = S.status.systemRam?.allowance ?? 0;
   const allowGb = Math.floor(allowance / GiB);
   const placement = () => d.placement ?? { mode: "auto" };
@@ -710,7 +710,7 @@ async function editModel(m) {
     box.onchange = () => {
       const p = placement();
       if (p.mode !== "gpus") return;
-      const list = box.checked ? [...(p.gpus ?? []), g.index].sort((a, b) => a - b) : (p.gpus ?? []).filter((i) => i !== g.index);
+      const list = box.checked ? strata ? [g.index] : [...(p.gpus ?? []), g.index].sort((a, b) => a - b) : (p.gpus ?? []).filter((i) => i !== g.index);
       const { split, parallel, ...rest } = p;
       split_.value = "";
       place(list.length > 1 ? { ...rest, gpus: list, ...(parallel ? { parallel } : {}) } : { ...rest, gpus: list });

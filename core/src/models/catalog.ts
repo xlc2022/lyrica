@@ -217,6 +217,8 @@ export interface LibraryEntry {
 /** A host model's serving settings as the host reports them (host/API.md). */
 export interface ServingEntry {
   model: string;
+  /** The GPUs Strata can use here: it runs a model on one of them. Absent for other servers. */
+  gpus?: number[];
   settings: Record<string, unknown>;
   contextLength: number;
   /** The trained length times the stretch; null when the host couldn't read the trained length. */
