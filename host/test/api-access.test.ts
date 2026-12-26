@@ -239,6 +239,8 @@ describe("the body it sends on", () => {
     const chunk = (o: object) => Buffer.from(`data: ${JSON.stringify(o)}\n\n`);
     const timings = { cache_n: 5, prompt_n: 20, predicted_n: 7 };
     const quiet = new Scrubber(true, true);
+    // A request can ask for them on every chunk.
+    quiet.feed(chunk({ choices: [{ delta: { content: "a" } }], timings: { ...timings, predicted_n: 1 } }));
     quiet.feed(chunk({ choices: [{ delta: {}, finish_reason: "stop" }], timings }));
     expect(quiet.usage).toMatchObject({ prompt_tokens: 25, completion_tokens: 7 });
     const asked = new Scrubber(true, true);
