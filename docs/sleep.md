@@ -190,8 +190,8 @@ the user to read. It is disconnected from the rest of memory:
   has no `raise`.
 - The dream reads the memory of its pool outside projects. It does not
   read the memory of a project.
-- The entry keeps the IDs of the memory that the dream was shown
-  (`dream_reads`). Thus the entry is deleted when any of that memory is
+- The entry keeps the IDs of the memory that the dream was shown, each line
+  of a page included (`dream_reads`). Thus the entry is deleted when any of that memory is
   deleted ([memory.md](memory.md#deletion), "Dreams").
 
 ### Wake
@@ -273,10 +273,14 @@ records how it was (`sleep_runs.undo`). An undo puts each back:
 **When an undo is refused.** The refusal says why.
 
 - A line, a page's title or summary, or WAKE that the night changed was
-  changed again since. The refusal names it, and the person restores it
+  changed again since, or was changed by a person or a conversation while
+  that sleep was still running. The refusal names it, and the person restores it
   from its History. (A page's own time moves with its lines, so its title
   and summary are judged by its newest revision.)
-- Memory was deleted after the night. The record of the run is cleared at
+- A line has no page to go back to: a conversation saved it on a page that
+  the night made, and the night then moved it and emptied the page.
+- Memory was deleted after the night. Sleep that empties a page, or folds
+  lines, deletes nothing. The record of the run is cleared at
   each deletion by the user, so an undo can never bring deleted words
   back. The message is "Memory was deleted after that night, so it can't
   be undone."

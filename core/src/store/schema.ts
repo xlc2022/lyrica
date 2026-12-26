@@ -257,6 +257,13 @@ CREATE TABLE IF NOT EXISTS dream_reads (
   PRIMARY KEY (journal, id)
 );
 CREATE INDEX IF NOT EXISTS dream_reads_id ON dream_reads (id);
+-- What went from memory without being deleted: a line sleep folded into another (into_id), or a page its lines moved off
+-- (NULL). A dream that read it goes only when the line that has its words does. IDs only.
+CREATE TABLE IF NOT EXISTS folded (
+  id      TEXT PRIMARY KEY,
+  into_id TEXT
+);
+CREATE INDEX IF NOT EXISTS folded_into ON folded (into_id);
 `;
 
 /**

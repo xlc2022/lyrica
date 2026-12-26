@@ -613,6 +613,60 @@ describe("a night's sleep", () => {
     v.close();
   });
 
+  it("takes a dream with any line of a page it opened, and keeps it when sleep only moves or folds what it read", async () => {
+    const s = await setup();
+    const v = s.view(), pv = s.view("private");
+    const tick = () => new Promise((r) => setTimeout(r, 2));
+    const user = `user:${s.ada.id}` as const;
+    const owner = s.memory.openOwnerView(s.ada.id);
+    const dream = async (pool: Pool, id: string, tidy: Step[] = []) => {
+      s.talk(pool === "general" ? v : pv, "Something new.");
+      s.script({ tidy, dream: [call("read_memory", { id }), call("write_journal", { text: `A dream of ${id}.` })] });
+      await tick();
+      const run = await s.sleep.run(s.ada.id, pool, "manual");
+      expect(run.status).toBe("complete");
+      return run;
+    };
+    const dreams = (at: PoolView) => at.own.listJournal().map((j) => j.text);
+
+    // The page is asked for, and a line on it deleted.
+    const cat = s.talk(v, "My cat is called Miso.", "{user}'s cat is called Miso", "Pets");
+    s.talk(v, "And a dog.", "{user} has a dog", "Pets");
+    await dream("general", "p:pets");
+    owner.general.deleteLine(cat.note!, user);
+    expect(dreams(v)).toEqual([]);
+
+    // Tidy moves the only line off a page both pools' dreams read: nothing was deleted, so the dreams stay and the night can be undone.
+    const plan = s.talk(v, "I want a NAS.", "{user} wants a NAS", "Plans");
+    await dream("general", "p:plans");
+    await dream("private", "general/p:plans");
+    const moved = await dream("general", "p:pets", [call("move_lines", { lines: [plan.note], page: "p:pets" })]);
+    expect(v.own.get("p:plans")).toBeUndefined();
+    expect(dreams(v)).toHaveLength(2);
+    expect(owner.general.sleepUndoBlock(moved.id)).toBeUndefined();
+
+    // Then folds another line into it: the dreams that read that line, and a question about it, go when the kept line does.
+    const disks = s.talk(v, "It needs disks.", "{user} needs disks", "Pets").note!;
+    await dream("private", `general/${disks}`);
+    const fold = [call("raise", { text: "Which disks?", source: disks }), call("merge_lines", { lines: [plan.note, disks], text: "{user} wants a NAS with disks" })];
+    const folded = await dream("general", disks, fold);
+    expect(v.own.get(disks)).toBeUndefined();
+    owner.general.undoSleepRun(folded.id, user);
+    expect(v.own.get(disks)).toBeDefined();
+    await dream("general", "p:nothing", fold);
+    await dream("private", "p:nothing");
+    expect(dreams(pv)).toHaveLength(3);
+    expect(v.own.listItems()).toHaveLength(1);
+    owner.general.deleteLine(plan.note!, user);
+    expect(v.own.listItems()).toEqual([]);
+    expect(dreams(v)).toEqual(["A dream of p:nothing."]);
+    await dream("private", "general/p:pets");
+    expect(dreams(pv)).toEqual(["A dream of general/p:pets.", "A dream of p:nothing."]);
+    owner.close();
+    v.close();
+    pv.close();
+  });
+
   it("rewrites WAKE after a thread or turns it came from were deleted, with nothing said since", async () => {
     const s = await setup();
     const v = s.view();
@@ -1194,6 +1248,36 @@ describe("undoing a night, and a line for tonight", () => {
     const running = owner.general.startSleepRun("manual", new Date().toISOString());
     expect(owner.general.undoableRun()).toBeUndefined();
     expect(owner.general.sleepUndoBlock(running)).toBe("Sleep is still running.");
+    owner.close();
+    v.close();
+  });
+
+  it("refuses when a line was corrected while the night still ran, or its page was made and emptied in it", async () => {
+    const s = await setup();
+    const v = s.view();
+    const owner = s.memory.openOwnerView(s.ada.id);
+    const t = s.talk(v, "The garden has tomatoes.", "{user} grows tomatoes", "Garden");
+    await tick();
+    s.script({
+      tidy: [call("remember", { lines: [{ page: "p:garden", text: "{user} grows tomatoes in the garden", source: t.entry, replaces: t.note }] })],
+      dream: [() => { owner.general.edit(t.note!, { text: "{user} grows beans" }, `user:${s.ada.id}`); return call("write_journal", { text: "Green rows." }); }],
+    });
+    const night = await s.sleep.run(s.ada.id, "general", "manual");
+    expect(() => owner.general.undoSleepRun(night.id, `user:${s.ada.id}`)).toThrow(`${t.note} changed while sleep was running`);
+    expect(owner.general.get(t.note!)!.text).toBe("Ada grows beans");
+    await tick();
+
+    const later = s.talk(v, "Sow in March.", "{user} sows in March", "Garden");
+    await tick();
+    let saved = "";
+    s.script({ tidy: [
+      call("write_page", { title: "Seeds", summary: "What to sow" }),
+      // A conversation saves a line on the page the night just made.
+      () => { saved = lineOn(v.own, "Seeds", "{user} has bean seeds", { thread: later.thread, entry: later.entry }); return call("move_lines", { lines: [saved], page: "p:garden" }); },
+    ] });
+    const second = await s.sleep.run(s.ada.id, "general", "manual");
+    expect(v.own.get("p:seeds")).toBeUndefined();
+    expect(() => owner.general.undoSleepRun(second.id, `user:${s.ada.id}`)).toThrow(`${saved} was on a page that is gone`);
     owner.close();
     v.close();
   });

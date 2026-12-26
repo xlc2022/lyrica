@@ -147,7 +147,7 @@ line of reason each: `threads`, `entries`, `pages`, `lines`, `wake`,
 `search_entries` with their row map `search_rows`, and the tables of
 the other features of a pool (`wakeups`, `routines`, `watches`, `skills`,
 `vectors`, `renames`, `recalls`, `artifacts`, `command_outputs`, `tones`,
-`dream_reads`).
+`dream_reads`, `folded`).
 
 A new pool database gets all of them in one baseline step of
 `core/src/migrations.ts`. Each later change is a numbered pool step there,
@@ -833,10 +833,16 @@ from that message stay. To remove the conversation as well, forget the thread.
   what its words cite, is deleted.
 - **WAKE** is written again at the next sleep, also when nothing else is
   new.
-- **Dreams.** `dream_reads` records which lines and threads each dream
-  read. A dream that read what was deleted is deleted too. A private dream
+- **Dreams.** `dream_reads` records which lines, pages and threads each
+  dream was shown, with each line of a page it opened. A dream that read
+  what was deleted is deleted too. A private dream
   that read general memory goes at the next unlock of the private pool
   (`dreamsOnDeleted`).
+- **What sleep folds or moves** is not deleted. `folded` records, by ID,
+  the line that each folded line went into, and each page that sleep
+  emptied. A dream or a question about a folded line goes when the line
+  that holds its words is deleted. A dream stays when only its page was
+  emptied.
 - **Words copied between pools.** A private thread outside projects reads
   general lines. It can thus save the words of a general line as a private
   line that cites a private message. That private line stays when the
