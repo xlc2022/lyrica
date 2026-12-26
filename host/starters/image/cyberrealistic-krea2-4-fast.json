@@ -14,7 +14,8 @@
       "repo": "2831028",
       "path": "3357068/CyberRealistic_Krea2_V4.0_fp8_e4m3.safetensors",
       "sha256": "abb1af0bdb2245b969ad0e202e05e1eda8be28f74700b689cbae7f95d5bf36f8",
-      "size": 13485173736
+      "size": 13485173736,
+      "token": true
     },
     {
       "role": "text_encoder",

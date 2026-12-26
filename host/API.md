@@ -196,14 +196,16 @@ sees only `apiAccess` in the status.
 
 Dashboard calls (at the machine or signed in; a paired client gets
 `refused`): `GET /dashboard/api-access` → `{ apiAccess: { model,
-shareCache, since, requests, tokens, addresses: { lan, tailnet,
+shareCache, needsShare, since, requests, tokens, addresses: { lan, tailnet,
 tailnetName }, certificate: { fingerprint, changedAt } } | null, lastError
 }`; `POST /dashboard/api-access` `{ model, shareCache }` → `{ key, ... }`;
 `PUT` `{ shareCache?, seenCertificate? }`; `DELETE` turns it off; `POST
 /dashboard/api-access/key` → `{ key }`; `GET
 /dashboard/api-access/certificate` → the PEM. A Turn on whose model can't
 load (`too_big`) turns API access off again, with the reason as
-`lastError`.
+`lastError`. `needsShare` is true while requests are refused because the
+model's server can't keep its cache apart and `shareCache` is off: another
+engine took the model over after Turn on.
 
 ## Status and control: `/host/v1`
 
@@ -1488,7 +1490,9 @@ Calls:
   state, as `{ "recipes": [...] }`.
 - `GET /host/v1/recipes/<id>`
 - `GET /host/v1/starters`: the starter recipes shipped with the host, each
-  with its parts' files and checksums and which are present, and `missing`
+  with its parts' files and checksums and which are present, `token: true` on
+  a part its hub gives only to an account (a gated repository, some Civitai
+  files), and `missing`
   as text starters have it, on a host that could install what makes images.
   With Headless Koharu, or where that could be installed, it also lists `headless-koharu` (family Translation, does
   `translate`, a part per repository with its role, `detector`, `reader`,

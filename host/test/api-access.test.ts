@@ -122,6 +122,17 @@ describe("API access", () => {
     expect(status.body.apiAccess).toEqual({ model: CHAT });
   });
 
+  it("says when its model needs Share prompt cache, once another engine takes the model over", async () => {
+    const s = await stack();
+    await s.on();
+    const view = async () => (await local(s.local, "/dashboard/api-access")).body.apiAccess;
+    expect((await view()).needsShare).toBe(false);
+    s.host.runtime!.models.find((m) => m.id === CHAT)!.engine = "maya";
+    expect((await view()).needsShare).toBe(true);
+    await local(s.local, "/dashboard/api-access", "PUT", { shareCache: true });
+    expect((await view()).needsShare).toBe(false);
+  });
+
   it("drops a request whose client left while it waited for a slot", async () => {
     const s = await stack();
     const { key, port } = await s.on();

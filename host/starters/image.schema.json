@@ -27,7 +27,8 @@
           "repo": { "type": "string", "description": "owner/name on Hugging Face; the model number on Civitai." },
           "path": { "type": "string", "maxLength": 512, "description": "The path in the repository; on Civitai, <version>/<file name>." },
           "sha256": { "type": "string", "pattern": "^([0-9a-f]{64})?$", "description": "check.ts --write fills it in; empty for a gated repository, whose hub hides it." },
-          "size": { "type": "integer", "minimum": 0, "description": "Bytes; check.ts --write fills it in." }
+          "size": { "type": "integer", "minimum": 0, "description": "Bytes; check.ts --write fills it in." },
+          "token": { "const": true, "description": "The hub gives the file only with an account's token; check.ts --write sets it." }
         }
       }
     },

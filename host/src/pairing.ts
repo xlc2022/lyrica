@@ -64,11 +64,11 @@ export class PairingCodes {
   }
 
   /** Makes a new code, voiding any old one. */
-  make(): { code: string; expiresAt: string } {
+  make(): { code: string; expiresAt: string; secondsLeft: number } {
     const code = newCode();
     const expires = this.now() + PairingCodes.LIFETIME_MS;
     this.current = { code, key: pairingKey(code), expires, triesLeft: PairingCodes.TRIES };
-    return { code: showCode(code), expiresAt: new Date(expires).toISOString() };
+    return { code: showCode(code), expiresAt: new Date(expires).toISOString(), secondsLeft: PairingCodes.LIFETIME_MS / 1000 };
   }
 
   /**
@@ -86,7 +86,10 @@ export class PairingCodes {
     return { hostProof: hostProof(c.key, hostFp, clientFp, clientNonce) };
   }
 
-  active(): boolean {
-    return !!this.current && this.current.expires > this.now() && this.current.triesLeft > 0;
+  /** The code that still pairs, by its end; the browser's clock may be off, so the seconds left go with it. */
+  active(): { expiresAt: string; secondsLeft: number } | null {
+    const c = this.current;
+    if (!c || c.expires <= this.now() || c.triesLeft <= 0) return null;
+    return { expiresAt: new Date(c.expires).toISOString(), secondsLeft: Math.ceil((c.expires - this.now()) / 1000) };
   }
 }
