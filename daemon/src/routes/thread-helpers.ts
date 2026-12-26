@@ -185,7 +185,7 @@ export function threadSettings(d: Lyricad, user: User, pool: Pool, threadId: str
     // Every model picker reads this list, so a model switched off in its endpoint's list is left out.
     allowed: models.allowed(ctx).map(({ endpoint }) => { const ep = endpointInfo(d, user.id, endpoint.id); return { ...ep, models: ep.models.filter((m) => !m.disabled) }; }),
     wakeups: d.services!.wakeups.list(user.id, pool, threadId),
-    ...(threadId && d.services!.wakeups.list(user.id, pool, threadId).some((w) => w.planLimit) ? planWaitOf(threadPlanWait(d, user.id, pool, threadId)) : {}),
+    ...(threadId && (d.services!.host.peek(user.id, pool, threadId)?.planWaits || d.services!.wakeups.list(user.id, pool, threadId).some((w) => w.planLimit)) ? planWaitOf(threadPlanWait(d, user.id, pool, threadId)) : {}),
     routines: routineList(d, user, pool, threadId),
   };
 }

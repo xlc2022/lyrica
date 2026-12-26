@@ -414,6 +414,8 @@ export async function prepareTurn(o: {
   session: AgentSession; runtime: ModelRuntime; models: Models; call: CallContext; pool: Pool; threadId: string; task?: Task; thinking?: boolean;
   /** Pi is retrying within the turn: probe for at most a second (its pause before the retry is two), and rewrite the turn's call record. */
   retry?: boolean;
+  /** Only a compaction the person asked for follows: the model is picked, and nothing is compacted here, recorded or shown as a reply's. */
+  forCompaction?: boolean;
   /** A hosted turn can discard its prepared route before dispatch. Record it only once accepted. */
   deferRecord?: (record: () => void) => void;
 }): Promise<Resolution> {
@@ -448,15 +450,17 @@ export async function prepareTurn(o: {
   // Only on one that costs nothing (local, or free): a model left behind over its price or a plan limit isn't called again.
   const was = current && o.models.endpoint(o.call.userId, current.provider);
   const costless = !!was && (was.kind === "local" || !!o.models.offerings(o.call.userId, was.id).find((x) => x.modelId === current!.id)?.price?.free);
-  if (!o.retry && over() && switching && current && costless && current.contextWindow > model.contextWindow) compacted = await compact();
+  const mayCompact = !o.retry && !o.forCompaction;
+  if (mayCompact && over() && switching && current && costless && current.contextWindow > model.contextWindow) compacted = await compact();
   if (switching) await o.session.setModel(model);
-  if (!o.retry && !compacted && over()) await compact();
+  if (mayCompact && !compacted && over()) await compact();
   let note: string | undefined;
   if (o.thinking !== false) {
     const t = o.models.thinkingFor(r, o.call.thinking, o.call.thinkingUnset);
     o.session.setThinkingLevel(t.level);
     note = t.note;
   }
+  if (o.forCompaction) return r;
   const record = () => o.models.recordCall(o.call.userId, { pool: o.pool, threadId: o.threadId, task, resolution: r, ...(note ? { note } : {}) }, { retry: !!o.retry && !o.deferRecord });
   if (o.deferRecord) o.deferRecord(record);
   else record();

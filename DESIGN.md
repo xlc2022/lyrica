@@ -1165,7 +1165,8 @@ say what a change cost, also in the turn that made the change.
   summary of Pi on the chat model, with the text that the person typed
   after the command as its notes. It runs immediately, or when the turn of
   the agent ends. It does not need an answer from the agent. Thus it also
-  operates when the model has difficulty.
+  operates when the model has difficulty. It uses the model that would
+  answer now, by the settings of the thread at that moment.
 - While a compaction runs, the conversation shows a **Compacting** marker.
 
 **Tokens.** **Tokens** follows Checklist after a thread has a counted turn.
@@ -3055,6 +3056,8 @@ different. With nobody to ask, the harness denies the call.
 - An unused yes ends with that turn, or with the Stop or Resolve of the
   person.
 - A no also wakes the thread.
+- While no model can answer, the yes or no waits. The next turn gets it, with
+  any message that also waits.
 - A browser handover, form or file applies to the moment in which it was asked. Thus
   it still has a time limit.
 - There is no "allow from now on", with one exception below.
@@ -4487,6 +4490,9 @@ An update has these steps, in sequence:
 **Rules for the drain.**
 
 - A subagent that only waits for an answer does not count.
+- A message that waits for a model, for the reset of a plan or for the size
+  of a context window does not count. The thread keeps it, and the agent
+  answers it after the restart.
 - New messages get "Updating". Scheduled sleep waits.
 - What a running turn starts, for example a child thread, completes first.
 - The drain stops after 10 minutes, with nothing changed. Thus a restart

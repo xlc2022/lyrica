@@ -232,6 +232,30 @@ describe("a plan's usage limit", () => {
     }
   });
 
+  it("counts a second thread whose message waits for the plan: it shows the wait, and Fall back sends the message", async () => {
+    const s = await planFirst({ code: "usage_limit_reached", resets_at: Math.floor(Date.now() / 1000) + 40 * 60 });
+    try {
+      await s.say("build it");
+      const other = (await s.ada.post<ThreadSummary>(`/api/u/${s.rt.ada.id}/threads`, { pool: "general", title: "Docs" })).body;
+      const path = `/api/u/${s.rt.ada.id}/threads/general/${enc(other.id)}`;
+      const stream = s.ada.events(`${path}/events`);
+      await stream.ready;
+      await s.ada.post(`${path}/messages`, { text: "write the docs" });
+      await stream.until((e) => e.type === "turn_end");
+      const settings = async () => (await s.ada.get<ThreadSettings>(`${path}/settings`)).body;
+      expect((await settings()).planWait).toMatchObject({ endpointId: s.plan.id, next: "gpu/qwen3.8-27b" });
+      expect(stream.events.some((e) => e.event.type === "settings")).toBe(true);
+      const from = stream.events.length;
+      expect((await s.ada.post(`/api/u/${s.rt.ada.id}/endpoints/${s.plan.id}/fall-back`, {})).status).toBe(200);
+      await stream.until((e) => e.type === "turn_end", from);
+      expect(s.asked.some((a) => a.includes("write the docs"))).toBe(true);
+      expect((await settings()).planWait).toBeUndefined();
+      stream.close();
+    } finally {
+      s.restore();
+    }
+  });
+
   it("clears a limit the user says is false: the waiting thread carries on on the plan at once", async () => {
     const s = await planFirst({ code: "usage_limit_reached", resets_at: Math.floor(Date.now() / 1000) + 40 * 60 });
     try {

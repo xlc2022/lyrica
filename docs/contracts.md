@@ -1244,14 +1244,16 @@ Custom roles override built-ins by name.
   and one action, **Fall back** (with a `title` tooltip; `NotificationAction.title?` is new): `POST …/endpoints/:id/fall-back` →
   `{ ok }` (404 for no such plan, 409 when it isn't limited), which makes
   the router skip the plan until it resets (`Models.fallBackFromLimit`,
-  `planFallingBack`) and carries the waiting turns (`Wakeups.resumeNow`)
+  `planFallingBack`) and carries the waiting turns (`Wakeups.resumeNow`),
+  held messages (`HostedThread.planOver`)
   and sleep (`Sleep.resumeWaiting`) on at once. `POST …/endpoints/:id/clear-limit`
   → `EndpointInfo` (404 for no such plan, 409 when it isn't limited, 403
   for a shared plan unless an administrator) forgets the limit, as the user
   says it was false (`Models.clearPlanLimit`), and carries the waiting
   turns and sleep on at once, on the plan. `WakeupInfo.planLimit` marks
   a turn waiting for its plan; `ThreadSettings.planWait { endpointId,
-  name, until, next? }` names the plan and the model the thread would use.
+  name, until, next? }`, set while such a turn or a held message waits,
+  names the plan and the model the thread would use.
   While a plan is limited and not falling back, `prepareTurn` throws
   `PlanWaiting(endpointId, until)` (core models) before any request; the
   hosted thread says the wait once, holds wakes and messages until just
