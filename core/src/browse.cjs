@@ -196,7 +196,15 @@ const PAGE = `((seq) => {
   const find = (n) => { const el = S.els.get(n)?.deref(); return el && el.isConnected ? el : null; };
   // One tab: a form that would answer in another, by its own target, its button's or the page's base, answers here.
   const stay = (form) => { form.setAttribute("target", "_self"); for (const e of form.elements) e.removeAttribute("formtarget"); };
-  const opens = (el, attr) => /^_blank$/i.test(el.getAttribute(attr) ?? "");
+  /** Whether a frame of this tab has this name: a target naming none opens a new tab. Another site's page above can't be looked through, so it may. */
+  const framed = (name) => {
+    const has = (w) => w.name === name || [...w.document.querySelectorAll("iframe, frame, object")].some((f) => f.name === name || (f.contentDocument && has(f.contentWindow)));
+    try { return has(top); } catch { return true; }
+  };
+  const opens = (el, attr) => {
+    const target = el.getAttribute(attr) ?? "";
+    return /^_blank$/i.test(target) || (!!target && !/^_(self|parent|top)$/i.test(target) && !framed(target));
+  };
   /** The same for every form of the page that would open a new tab, before the user's own click or key. */
   const stayAll = () => {
     const base = document.querySelector("base[target]");

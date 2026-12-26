@@ -6,7 +6,7 @@ import {
   setKiwixAddress, forgetKiwixBooks,
 } from "@lyrica/core";
 import type * as Api from "../api.ts";
-import { HttpError, route, type Request, type Route } from "../http.ts";
+import { fromLoopback, HttpError, route, type Request, type Route } from "../http.ts";
 import { card, type Lyricad } from "../lyricad.ts";
 import { readUnitsStale, writeRequest } from "../updates.ts";
 import { factsWindow, modelFacts } from "../model-facts.ts";
@@ -34,9 +34,13 @@ function wipeBusy(d: Lyricad, busy: Api.BusyItem[]): Api.WipeBusy[] {
   return busy.map((b) => ({ kind: b.kind, user: name(b.userId), ...(b.pool ? { pool: b.pool } : {}) }));
 }
 
-/** A change that would cut off the request asking for it, when it came through the server's own tailnet address. */
+/**
+ * A change that would cut off the request asking for it, when it came through the server's own tailnet address: by
+ * `tailscale serve`, or by the built-in Caddy, which the harness's tailscaled hands every tailnet browser as 127.0.0.1.
+ */
 function notOverTailnet(d: Lyricad, r: Request, what: string): void {
-  if (r.via === "tailnet") throw new HttpError(409, `${what} from ${d.name()}'s tailnet address would cut this connection; do it over the LAN or on the machine`);
+  const caddy = d.services!.web.view().mode === "builtin" && r.req.headers["x-forwarded-for"] !== undefined && fromLoopback(r.ip);
+  if (r.via === "tailnet" || caddy) throw new HttpError(409, `${what} from ${d.name()}'s tailnet address would cut this connection; do it over the LAN or on the machine`);
 }
 
 /** Web access leaves the tailnet: its mode goes to Direct if that's still listening, else off; beside Built-in, Tailnet alone goes off. */

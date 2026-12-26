@@ -72,7 +72,9 @@ describe("skills", () => {
     const notifications = (await s.ada.get<NotificationPage>(`${s.u}/notifications`)).body.items.filter((n) => n.id.startsWith("skill:"));
     expect(notifications).toEqual([expect.objectContaining({ type: "suggestion", title: "A new skill: render-check", decision: true, section: "settings/skills" })]);
     expect(notifications[0]!.actions.map((a) => a.label)).toEqual(["Approve", "Decline"]);
-    expect((await s.ada.post(notifications[0]!.actions[0]!.path)).status).toBe(200);
+    const { path, body } = notifications[0]!.actions[0]!;
+    expect((await s.ada.post(path, { call: "call_before" })).status).toBe(409);
+    expect((await s.ada.post(path, body)).status).toBe(200);
     expect((await s.ada.post(notifications[0]!.actions[0]!.path)).status).toBe(404);
 
     expect(await s.prompt()).toContain('<skill name=\\"render-check\\" read_memory=\\"s:render-check\\">Before saying a scene renders.</skill>');
@@ -138,7 +140,7 @@ describe("skills", () => {
     const notifications = (await s.ada.get<NotificationPage>(`${s.u}/notifications`)).body.items.filter((n) => n.id.startsWith("skill:"));
     expect(notifications).toEqual([expect.objectContaining({ title: "A new skill for Garden: render-check", decision: true, section: "settings/skills" })]);
     expect(notifications[0]!.actions.map((a) => a.label)).toEqual(["Save project skill", "Save universal skill", "Decline"]);
-    expect(notifications[0]!.actions.slice(0, 2).map((a) => a.body)).toEqual([{ scope: "project" }, { scope: "universal" }]);
+    expect(notifications[0]!.actions.slice(0, 2).map((a) => a.body)).toEqual([{ scope: "project", call: "call_project" }, { scope: "universal", call: "call_project" }]);
     const saveProject = notifications[0]!.actions[0]!;
     expect((await s.ada.post(saveProject.path, saveProject.body)).status).toBe(200);
 

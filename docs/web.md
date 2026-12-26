@@ -1218,7 +1218,9 @@ or `…/panel/t/<pool>/<project-thread>/threads`. A project's threads list is
   on touch). A waiting skill from a project thread has plain **Save project
   skill**, **Save universal skill** and **Decline**; one outside a project has
   plain **Approve** and **Decline** (`POST …/skills/:pool/:name/approve|decline`,
-  the scopes carrying `scope`). A declined one leaves the list (`Skills.declined`
+  the scopes carrying `scope`, all carrying the shown draft's `call`: when the
+  agent has changed the draft since, the answer is an error line and the list
+  is read again). A declined one leaves the list (`Skills.declined`
   keeps only its call, for its card); the others have **Remove**, confirmed in
   place (`DELETE`). **Add skill** opens Name, When to use it and Steps with Save
   and Cancel (`POST …/skills`); its ⋯ holds **Export all** (`POST …/skills/export`,

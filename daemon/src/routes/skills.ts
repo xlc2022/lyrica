@@ -1,7 +1,7 @@
 // Skills (DESIGN.md, "Skills").
 
 import type { SkillLibrary } from "@lyrica/core";
-import { exportSkills, importSkills, checkImport, type Pool } from "@lyrica/core";
+import { DraftReplaced, exportSkills, importSkills, checkImport, type Pool } from "@lyrica/core";
 import type * as Api from "../api.ts";
 import { HttpError, route, type Request, type Route } from "../http.ts";
 import type { Lyricad } from "../lyricad.ts";
@@ -37,7 +37,7 @@ export function skillRoutes(d: Lyricad, u: string): Route[] {
     return p;
   };
   const refused = <T>(fn: () => T, status = 400): T => {
-    try { return fn(); } catch (err) { throw err instanceof HttpError ? err : new HttpError(status, (err as Error).message); }
+    try { return fn(); } catch (err) { throw err instanceof HttpError ? err : new HttpError(err instanceof DraftReplaced ? 409 : status, (err as Error).message); }
   };
   const importBody = async (r: Request): Promise<{ texts: string[]; to?: Pool }> => {
     const body = await r.json<Api.SkillsImport>();
@@ -85,13 +85,15 @@ export function skillRoutes(d: Lyricad, u: string): Route[] {
         const waiting = k.all().find((sk) => sk.state === "waiting" && sk.name === r.params.name);
         if (!waiting) throw new HttpError(404, "not found");
         if (waiting.project && body.scope === undefined) throw new HttpError(400, "Choose a project skill or a universal skill.");
-        k.approve(r.params.name!, body.scope);
+        k.approve(r.params.name!, body.scope, body.call);
       }), 404);
       return page(user.id);
     }),
-    route("POST", `${u}/skills/:pool/:name/decline`, (r): Api.Skills => {
+    route("POST", `${u}/skills/:pool/:name/decline`, async (r): Promise<Api.Skills> => {
       const user = d.userFor(r);
-      refused(() => inPool(user.id, pool(r, user.id), (k) => k.decline(r.params.name!)), 404);
+      const p = pool(r, user.id);
+      const body = await r.json<Api.SkillDecline>();
+      refused(() => inPool(user.id, p, (k) => k.decline(r.params.name!, body.call)), 404);
       return page(user.id);
     }),
     route("DELETE", `${u}/skills/:pool/:name`, (r): Api.Skills => {
