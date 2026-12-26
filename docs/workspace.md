@@ -3027,6 +3027,8 @@ For a single plain sandbox command, the card offers Always allow
 with lyricad's computed prefix. Shells, interpreters and wrappers get no such
 choice. The prefix is the program and its plain subcommand, plus the next
 plain word for package runners' run, exec or x (for example `npm run test`).
+The card has no Always allow when the saved rule wouldn't let the command
+run, because the user's own list or a longer rule still asks.
 The answer stores that server-held prefix in the project's list in a
 project, and in the user's own list outside one, including when a subagent
 asks; the browser never supplies the prefix.

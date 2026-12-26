@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { LoginResponse, LogoutResponse, Me, NotificationPage, PersonaProposal, ProposalDraft, State, UserCard, ThreadSummary, AdminStatus } from "../src/api.ts";
+import { Sessions } from "../src/auth.ts";
 import { browser, daemon, login, runtime, enc } from "./helpers.ts";
 
 // Users may be different people: one browser holds one person's (linked)
@@ -310,5 +311,19 @@ describe("changing the self.db passphrase", () => {
     await stopAgain();
     const restarted = await daemon(rt);
     expect(restarted.d.locked).toBe(false);
+  });
+});
+
+describe("browser sessions", () => {
+  it("end with their cookie, 30 days after the login, however much they were used", () => {
+    const day = 24 * 3600_000;
+    let now = 0;
+    const sessions = new Sessions(() => now);
+    const { id } = sessions.login(undefined, "ada", () => false);
+    now = 29 * day;
+    expect(sessions.users(id)?.has("ada")).toBe(true);
+    now = 31 * day;
+    expect(sessions.holders("ada")).toBe(0);
+    expect(sessions.users(id)).toBeUndefined();
   });
 });

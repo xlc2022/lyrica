@@ -4,7 +4,8 @@ import { randomBytes } from "node:crypto";
 export const COOKIE = "__Host-lyrica";
 const MAX_AGE_S = 30 * 24 * 3600;
 
-interface Session { users: Set<string>; lastSeen: number }
+/** `since`: when it was made. It ends when its cookie does, however much it was used, so none outlives its browser's. */
+interface Session { users: Set<string>; since: number }
 
 /**
  * Browser sessions, in memory only. One session can hold several users that
@@ -20,7 +21,7 @@ export class Sessions {
   /** `ended` hears the users of sessions that expired, so their keys can be dropped if they chose that. */
   constructor(private readonly now: () => number = Date.now, private readonly ended: (userIds: string[]) => void = () => {}) {}
 
-  private alive(s: Session): boolean { return this.now() - s.lastSeen <= MAX_AGE_S * 1000; }
+  private alive(s: Session): boolean { return this.now() - s.since <= MAX_AGE_S * 1000; }
 
   /** The session's users, or undefined for an unknown or expired session. */
   users(id: string | undefined): ReadonlySet<string> | undefined {
@@ -31,7 +32,6 @@ export class Sessions {
       this.ended([...s.users]);
       return undefined;
     }
-    s.lastSeen = this.now();
     return s.users;
   }
 
@@ -45,7 +45,7 @@ export class Sessions {
     const kept = held.filter(linked);
     if (old) this.sessions.delete(old);
     const id = randomBytes(32).toString("base64url");
-    this.sessions.set(id, { users: new Set([...kept, userId]), lastSeen: this.now() });
+    this.sessions.set(id, { users: new Set([...kept, userId]), since: this.now() });
     return { id, left: held.filter((u) => !kept.includes(u)) };
   }
 

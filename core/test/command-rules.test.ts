@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { alwaysAllowPrefix, commandRules, decide, decideAll, DEFAULT_COMMAND_RULES, setupOnly, sourcedFile, sourcedFiles } from "../src/workspace/rules.ts";
+import { alwaysAllowOffer, alwaysAllowPrefix, commandRules, decide, decideAll, DEFAULT_COMMAND_RULES, setupOnly, sourcedFile, sourcedFiles } from "../src/workspace/rules.ts";
 
 const forbid = commandRules([{ prefix: "git push", decision: "forbid" }]);
 describe("project command matching", () => {
@@ -256,6 +256,14 @@ describe("project command matching", () => {
     expect(alwaysAllowPrefix('ls -la')).toBe('ls');
     expect(decide('ls . \"$HOME\" *.txt', [...forbid, { prefix: 'ls', decision: 'allow' }])?.decision).toBe('allow');
     for (const command of ['node task.js', 'python3 task.py', 'sudo git push', 'ls && pwd', "bash -c 'ls'"]) expect(alwaysAllowPrefix(command)).toBeUndefined();
+  });
+  it("offers to always allow a command only when the saved rule would let it run", () => {
+    const ask = commandRules([{ prefix: "git push", decision: "ask" }]);
+    // Replaces an Ask for the same prefix in the list it is saved to, but can't lift the other list's or a longer one.
+    expect(alwaysAllowOffer("git push origin main", [ask])).toBe("git push");
+    expect(alwaysAllowOffer("git push origin main", [ask, []])).toBeUndefined();
+    expect(alwaysAllowOffer("git push origin main", [[], commandRules([{ prefix: "git push origin", decision: "ask" }])])).toBeUndefined();
+    expect(alwaysAllowOffer("npm run test", [ask, []])).toBe("npm run test");
   });
   it("starts a project with rules that forbid rewriting the remote and sweeping deletes, and nothing else", () => {
     expect(commandRules(DEFAULT_COMMAND_RULES)).toEqual(DEFAULT_COMMAND_RULES);

@@ -178,7 +178,9 @@ name/id and error class; stderr is discarded.
   from a saved key, also re-reads their local endpoints in the background
   (docs/models.md, `rereadLocal`). It sets `__Host-lyrica`, a random 256-bit session ID,
   `Secure; HttpOnly; SameSite=Strict`, for 30 days. Sessions live in memory
-  only; a restart logs everyone out.
+  only; a restart logs everyone out. A session ends with its cookie, 30 days
+  after the login, however much it was used, so no session outlives the
+  cookie that could log it out.
 - **A session ID is never reused for someone new.** Every login gets a fresh
   session and cookie, and the old session ends; a session left with no users
   (after logout, Lock or an unlink) ends at once. A copied cookie can never
@@ -211,7 +213,11 @@ name/id and error class; stderr is discarded.
   ended, and the messages still waiting), then drops their key and unmounts
   their home. Subagents, sleep and child threads get at most five seconds
   (`LOCK_WAIT_MS`) to stop, and then the threads get as long to store their
-  waiting messages. Work that hasn't stopped by then ends without the key, and
+  waiting messages. Background commands and clips stop first and once more
+  after the threads, so one that a turn started meanwhile stops too. No sleep
+  starts during a lock or a shutdown: one that was queued counts as missed
+  and runs at the next unlock. A step that fails (a full disk) is logged and
+  holds back neither the key nor the unmount. Work that hasn't stopped by then ends without the key, and
   the log names a thread whose waiting messages weren't stored. A login
   meanwhile waits for the lock to end. A login whose home is still being
   mounted when Lock comes has its home unmounted again, and then checks the
@@ -1021,8 +1027,9 @@ replaces it (`permission_end` with `withdrawn`); the person's Stop, Resolve
 or forgetting the thread ends it (`stopped`); a parent's `threads stop`,
 Lock and shutdown keep it. Answering it during an update's drain is `409`
 with `{ updating: true }`. A yes stores a grant for exactly that call
-(`grantKey`), which the workspace gate uses once (`takeGrant`); a plan's yes
-switches the mode instead. Either answer wakes the thread with a note
+(`grantKey`), which the workspace gate uses once (`takeGrant`); one that a
+crash left is cleared when the user's key first comes back (`clearGrants`).
+A plan's yes switches the mode instead, and sends `settings`. Either answer wakes the thread with a note
 (`HostedThread.resume`), after the running turn if one runs; a subagent's
 wakes its parent, which continues the subagent. A grant lasts only for the
 turn that receives the answer (the parent's, for a subagent's): an answer no
@@ -1046,7 +1053,8 @@ command rules"). A suspect sandbox command's request carries `suspect` and
 `warning` and no `alwaysAllow`; its `allowInThread` answer stores the exact
 command for the sandbox.
 A plain sandbox command request in a project may carry `alwaysAllow`, the
-prefix lyricad computes. An answer with `alwaysAllow: true` adds that stored
+prefix lyricad computes, only when the saved rule would let that command run
+(`alwaysAllowOffer`): not when the other list, or a longer rule, still asks. An answer with `alwaysAllow: true` adds that stored
 prefix as an Allow rule to the owning project and approves the call, also
 when it runs in a subagent. No browser-supplied prefix is read; requests
 without the stored prefix refuse this answer.
@@ -1593,7 +1601,8 @@ is recorded as a call and only counts are logged.
   `started` and adds no run.
 
 Lock and shutdown stop a running sleep before the key goes; the run is
-recorded as partial and resumes next time.
+recorded as partial and resumes next time. A run queued behind it is
+skipped as `no-key` and caught up at the next unlock.
 
 Once an hour, `lyricad` forgets sleep's phase threads older than 36 hours in
 every pool whose key is here (`Sleep.prune`), logging only how many went,

@@ -1454,6 +1454,11 @@ export class WorkspaceSettings {
     return true;
   }
 
+  /** Clears every thread's unused grant, leaving held approvals as they are: those of turns that are gone. */
+  clearGrants(): void {
+    this.db.prepare("UPDATE thread_workspaces SET held = NULL WHERE json_extract(held, '$.grant') IS NOT NULL").run();
+  }
+
   /** Uses the thread's grant if it is for exactly this call: true once, then it is gone. */
   takeGrant(threadId: string, key: string): boolean {
     const held = this.held(threadId);

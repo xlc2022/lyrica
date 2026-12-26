@@ -1337,6 +1337,16 @@ export class ChildThreads implements ThreadsHost {
    */
   async lock(userId: string, late?: Promise<void>): Promise<void> {
     this.locking.add(userId);
+    try {
+      await this.stopAll(userId, late);
+    } finally {
+      // Also when a write failed (a full disk): left set, nothing would start after the next login.
+      this.locking.delete(userId);
+    }
+  }
+
+  /** The work of `lock`. */
+  private async stopAll(userId: string, late?: Promise<void>): Promise<void> {
     for (const [key, w] of this.parentWakes) if (w.userId === userId) this.parentWakes.delete(key);
     const host = this.o.host();
     const rows = this.rows(userId);
@@ -1350,7 +1360,6 @@ export class ChildThreads implements ThreadsHost {
     for (const key of this.queue.keys()) if (key.startsWith(`${userId}/`)) this.queue.delete(key);
     this.unqueue(userId, "before the user locked Lyrica");
     for (const [key, w] of this.parentWakes) if (w.userId === userId) this.parentWakes.delete(key);
-    this.locking.delete(userId);
   }
 
   /** A project thread for the same task (its title) that is still open goes on there, keeping its work, rather than starting over beside it. */

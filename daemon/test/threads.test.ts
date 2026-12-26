@@ -533,8 +533,8 @@ describe("permission prompts", () => {
     stream.close();
   });
 
-  it("keeps a held request across a restart, and Stop takes it away", async () => {
-    const { rt, ada, model, path, stop } = await setup({ permissionMs: 300 });
+  it("keeps a held request across a restart, and Stop takes it away; a yes a crash left goes", async () => {
+    const { rt, d, ada, model, path, stop } = await setup({ permissionMs: 300 });
     await ada.patch(`${path}/settings`, { mode: "ask" });
     model.reply({ tools: [{ name: "bash", args: { command: "echo hi" } }] }, { text: "Waiting for you." });
     const stream = ada.events(`${path}/events`);
@@ -542,11 +542,13 @@ describe("permission prompts", () => {
     await stream.until(is("turn_end"));
     const request = stream.events.find((e) => e.event.type === "permission")!.event as PermissionRequest;
     stream.close();
+    d.services!.workspace.settings(rt.ada.id).grantHeld("cut-off", "key");
 
     await stop();
     const again = await daemon(rt, { permissionMs: 300 });
     await browser(again.base).post("/api/unlock", { passphrase: "passphrase" });
     const ada2 = await login(again.base, "ada", "pw");
+    expect(again.d.services!.workspace.settings(rt.ada.id).held("cut-off")).toBeUndefined();
     const view = ada2.events(`${path}/events`);
     await view.until(is("hello"));
     expect((view.events.at(-1)!.event as { permissions: PermissionRequest[] }).permissions).toMatchObject([{ requestId: request.requestId, held: true }]);
@@ -748,6 +750,26 @@ describe("modes and switches", () => {
     const bash = stream.events.filter((e) => e.event.type === "permission").at(-1)!.event as { requestId: string };
     await ada.post(`${path}/permissions/${bash.requestId}`, { allow: false });
     await stream.until(is("turn_end"));
+    stream.close();
+  });
+
+  it("shows the new mode as soon as a plan held past its turn is approved", async () => {
+    const { ada, model, path } = await setup({ permissionMs: 300 });
+    await ada.patch(`${path}/settings`, { mode: "plan" });
+    model.reply({ tools: [{ name: "propose_plan", args: { plan: "1. Run the tests" } }] }, { text: "Waiting for you." });
+    const stream = ada.events(`${path}/events`);
+    await ada.post(`${path}/messages`, { text: "plan it" });
+    await stream.until(is("turn_end"));
+    const plan = stream.events.find((e) => e.event.type === "permission")!.event as PermissionRequest;
+    let release!: () => void;
+    const held = new Promise<void>((r) => { release = r; });
+    model.respond(async () => { await held; return { text: "On it." }; });
+    const from = stream.events.length;
+    await ada.post(`${path}/permissions/${plan.requestId}`, { allow: true, mode: "auto" });
+    await stream.until(is("settings"), from, 3000);
+    expect((await ada.get<ThreadSettings>(`${path}/settings`)).body.mode).toBe("auto");
+    release();
+    await stream.until(is("turn_end"), from);
     stream.close();
   });
 

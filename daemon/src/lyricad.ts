@@ -238,6 +238,10 @@ export class Lyricad implements Drainable {
   private readonly servers: (Server | NetServer)[] = [];
   private readonly routes: Route[];
   private readonly mounted = new Set<string>();
+  /** Users whose leftover yeses were cleared since their key came (`open`). */
+  private readonly cleared = new Set<string>();
+  /** lyricad is stopping: a sleep still queued is skipped, and caught up after the restart. */
+  private stopping = false;
   /** Users whose home is being mounted now (`keyAvailable`), so two logins share one mount and a lock waits for it. */
   private readonly opening = new Map<string, Promise<void>>();
   /** Locks under way, by user: a login waits for one to end (`login`). */
@@ -841,7 +845,7 @@ export class Lyricad implements Drainable {
       waitsForReports: (u, p, project) => !projects.settings(u, p, project).checkIn,
     });
     const proposals = new PersonaProposals(keyring.self(), users, persona);
-    const sleep = new Sleep({ users, memory, models, persona, proposals, hasKey: (id) => keyring.hasUserKey(id), cwd, limits: this.opts.sleep, log: this.log });
+    const sleep = new Sleep({ users, memory, models, persona, proposals, hasKey: (id) => keyring.hasUserKey(id) && !this.locks.has(id) && !this.stopping, cwd, limits: this.opts.sleep, log: this.log });
     sleep.events.on("event", (e) => this.userEvents.changed(e.userId));
     const prefs = new ThreadPrefs((id) => users.userDb(id));
     host.draining = this.drainingNow;
@@ -890,6 +894,15 @@ export class Lyricad implements Drainable {
 
   /** The work of keyAvailable. A failed mount leaves tools failing with the reason. */
   private async open(userId: string): Promise<void> {
+    // A yes covers one call of a turn that has started. Before any turn of theirs runs, one still stored is a crash's.
+    if (!this.cleared.has(userId)) {
+      try {
+        this.services!.workspace.settings(userId).clearGrants();
+        this.cleared.add(userId);
+      } catch (err) {
+        this.log(`clearing unused approvals failed: ${(err as Error).name}`);
+      }
+    }
     const pushUser = this.services!.users.get(userId);
     if (pushUser) void this.push.check(pushUser, true).catch(() => this.log("push check failed"));
     // Local endpoints read again once per run, in the background, so stored model details catch up with discovery.
@@ -959,14 +972,16 @@ export class Lyricad implements Drainable {
       const late = new Promise<void>((r) => { timer = setTimeout(r, this.opts.lockWaitMs ?? LOCK_WAIT_MS); });
       try { await step(late); } finally { clearTimeout(timer); }
     };
-    try {
-      await limited((late) => this.stopWork(userId, late));
-      // Before the key goes: a thread stores the messages still waiting in it as it closes. It has a limit of its own,
-      // so a subagent or a sleep run that ignored its stop doesn't cost the threads their messages.
-      await limited((late) => this.services!.host.close(userId, late));
-    } finally {
-      this.keyring.lockUser(userId);
-    }
+    // Whatever fails (a write to a full disk), the key goes and the home is unmounted.
+    const failed = (err: Error) => this.log(`stopping a user's work for Lock failed: ${err.name}`);
+    await limited((late) => this.stopWork(userId, late)).catch(failed);
+    // Before the key goes: a thread stores the messages still waiting in it as it closes. It has a limit of its own,
+    // so a subagent or a sleep run that ignored its stop doesn't cost the threads their messages.
+    await limited((late) => this.services!.host.close(userId, late)).catch(failed);
+    // Again, once the turns are stopped: one may have started a command or a clip while the subagents were stopping.
+    try { this.stopRunning(userId); } catch (err) { failed(err as Error); }
+    this.keyring.lockUser(userId);
+    this.cleared.delete(userId);
     // Recall's vectors held in memory belong to the user too: they go with the key.
     forgetVectors(this.services!.users.userDir(userId) + "/");
     // A mount still under way has to finish first, or it would leave the files readable without the key.
@@ -981,14 +996,24 @@ export class Lyricad implements Drainable {
     s.wakeups.drop(userId);
     s.routines.drop(userId);
     s.forge.drop(userId);
-    s.workspace.jobs.stopUser(userId, `${this.name()} locked`);
-    s.workspace.forgetPasswords(userId);
-    s.clips.stop(`${this.name()} locked`, userId);
+    this.stopRunning(userId);
     // Subagent runs record how they ended in user.db, and a sleep run in the pool, so they stop before the key goes.
-    await inTime(s.delegation.stopAll(userId), late);
-    await s.children.lock(userId, late);
+    // One that fails doesn't keep the rest from stopping.
+    let error: unknown;
+    const failed = (err: unknown) => { error ??= err; };
+    await inTime(s.delegation.stopAll(userId), late).catch(failed);
+    await s.children.lock(userId, late).catch(failed);
     s.watcher.close(userId);
-    await inTime(s.sleep.stop(userId), late);
+    await inTime(s.sleep.stop(userId), late).catch(failed);
+    if (error) throw error;
+  }
+
+  /** The background commands and clips running for the user stop, and their machine passwords are forgotten. */
+  private stopRunning(userId: string): void {
+    const { workspace, clips } = this.services!;
+    workspace.jobs.stopUser(userId, `${this.name()} locked`);
+    workspace.forgetPasswords(userId);
+    clips.stop(`${this.name()} locked`, userId);
   }
 
   /**
@@ -1360,6 +1385,7 @@ export class Lyricad implements Drainable {
    */
   async stop(): Promise<void> {
     const began = performance.now();
+    this.stopping = true;
     clearInterval(this.nightly);
     clearInterval(this.addressCheck);
     clearTimeout(this.networkRetry);
