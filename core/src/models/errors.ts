@@ -47,6 +47,24 @@ const UNREACHABLE = /ECONNREFUSED|ECONNRESET|ETIMEDOUT|EHOSTUNREACH|ENETUNREACH|
 /** A model host's answers that mean another model should answer for a while. */
 const AWAY_CODES = new Set(["unreachable", "paused", "busy", "restarting", "unavailable", "unpaired", "identity_changed", "model_unavailable"]);
 
+/** A model host's answers that rule out only the model that was asked: its other models may still answer. */
+export const cantRun = (err: unknown): err is HostRefused => err instanceof HostRefused && (err.code === "model_unavailable" || err.code === "too_big");
+
+/**
+ * The error behind a failed Pi reply's text. Pi passes a server's answer on
+ * as its status and body (`503: {"code":"paused","message":"…"}`): when the
+ * code is one a model host gives for another model to answer, this is the
+ * `HostRefused` it was, so `callWithFallback` and `isUnreachable` know it.
+ */
+export function replyFailure(text: string): Error {
+  if (/^\d{3}: \{/.test(text)) {
+    try {
+      const { code, message } = JSON.parse(text.slice(5)) as { code?: unknown; message?: unknown };
+      if (typeof code === "string" && (AWAY_CODES.has(code) || code === "too_big")) return new HostRefused(code, String(message ?? code));
+    } catch { /* cut short, or not JSON */ }
+  }
+  return new Error(text);
+}
 
 /**
  * Whether a failed call (or a reply's error message) means its machine couldn't

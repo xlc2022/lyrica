@@ -674,7 +674,10 @@ class Models {                                              // new Models(keyrin
   HEALTH_MS, and the host stays up for its others; so does `too_big`, a
   model its GPU can never hold, whose reason says retrying won't help); any
   other failure is thrown as is; when none answers it throws
-  `Offline` naming every model tried, and never goes round twice.
+  `Offline` naming every model tried, and never goes round twice. A chat
+  turn moves on for the same codes: `replyFailure(text)` is the `HostRefused`
+  behind a failed Pi reply's text, and `passOver(endpointId, offeringId, err)`
+  marks what failed and says whether another model should answer.
 - **Kind is pinned** where an endpoint is made: `addEndpoint` takes it as
   declared, `pairHost` makes a host local, `editEndpoint` can't change it,
   and `replace` and `merge` refuse to cross kinds. `probe` only warns when a
@@ -735,9 +738,11 @@ class Models {                                              // new Models(keyrin
   unless that leaves the edited list empty.
 - **Hosts** are called only through `fetchFor`: undici, with a connector that
   checks the pinned key before any byte is sent, no session resumption,
-  addresses tried in order. A changed key ends the call with
-  `HostIdentityChanged`'s message and marks the host down; `paused`, `busy`,
-  `restarting`, `unavailable` and `unpaired` answers mark it down too. A
+  the first address that answers used, the last one that did tried first and
+  the next started after 300 ms without an answer. A changed key ends the call with
+  `HostIdentityChanged`'s message and marks the host down; `paused`,
+  `restarting` and `unpaired` answers mark it down too, and so do `busy` and
+  `unavailable` on a request that runs a model. A
   `/v1` POST is tagged with `X-Lyrica-Job` (a random token unless the
   caller set one). The queue limit is 15 minutes, or an hour with
   automatic DSpark calibration. The transport lets the caller set the

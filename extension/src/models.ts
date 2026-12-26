@@ -2,7 +2,7 @@ import { createAssistantMessageEventStream, type Api, type AssistantMessageEvent
 import { estimateTokens, ModelRuntime, type ProviderModelConfig } from "@earendil-works/pi-coding-agent";
 import type { AgentSession } from "@earendil-works/pi-coding-agent";
 import { claudePlanProvider, PlanCredentials, planProvider } from "./plans.ts";
-import { acceptedSettings, DEFAULT_CONTEXT, replyCap, isPlan, planLimitReset, CloudModelForbidden, isRestricted, NoModel, PlanWaiting, ContextUnknown, modelName, payloadFields, withProgress, type CallContext, type Endpoint, type JobProgress, type Models, type Offering, type Pool, type Resolution, type Task, type GpuWait } from "@lyrica/core";
+import { acceptedSettings, HostRefused, replyFailure, DEFAULT_CONTEXT, replyCap, isPlan, planLimitReset, CloudModelForbidden, isRestricted, NoModel, PlanWaiting, ContextUnknown, modelName, payloadFields, withProgress, type CallContext, type Endpoint, type JobProgress, type Models, type Offering, type Pool, type Resolution, type Task, type GpuWait } from "@lyrica/core";
 import { streamSimple as streamAnthropic } from "@earendil-works/pi-ai/api/anthropic-messages";
 import { anthropicProvider } from "@earendil-works/pi-ai/providers/anthropic";
 import { streamWithInlineThinking } from "./inline-thinking.ts";
@@ -284,7 +284,11 @@ export async function modelRuntimeFor(models: Models, ctx: CallContext, opts: {
         // Maya refuses a request that names one, and Strata serves one request at a time.
         const pins = !!now && !now.engine && (now.server === "llama.cpp" || !!now.llamaServer);
         // This session's runtime marks its calls, so its slot can stay warm between them.
-        return sharedStream(shareModel(models, `${endpoint.baseUrl}\u0000${model.id}`, need, model.contextWindow, options?.signal, now?.parallel, runtime), (slot) => send(pins ? slot : undefined), failed);
+        return sharedStream(shareModel(models, `${endpoint.baseUrl}\u0000${model.id}`, need, model.contextWindow, options?.signal, now?.parallel, runtime), (slot) => {
+          const reply = send(pins ? slot : undefined);
+          // Only a thread's own turns move to the next model.
+          return endpoint.api === "host" && opts.live ? retryElsewhere(reply) : reply;
+        }, failed);
       },
     });
     // A runtime key is used literally; a key in the provider config would be read as `$ENV` or `!command`.
@@ -356,6 +360,25 @@ export function markUnservable(modelId: string, source: AssistantMessageEventStr
     } finally {
       out.end();
     }
+  })();
+  return out;
+}
+
+/**
+ * Gives a host's refusal a status that Pi retries, since the retry is what moves a turn to the next model
+ * (daemon/src/hosted.ts): Pi doesn't retry a model too big for its GPU (507) or a pairing the host dropped (401).
+ */
+export function retryElsewhere(source: AssistantMessageEventStream): AssistantMessageEventStream {
+  const out = createAssistantMessageEventStream();
+  void (async () => {
+    try {
+      for await (const event of source) {
+        const message = event.type === "error" ? event.error.errorMessage ?? "" : "";
+        out.push(event.type === "error" && replyFailure(message) instanceof HostRefused
+          ? { ...event, error: { ...event.error, errorMessage: message.replace(/^\d{3}/, "503") } }
+          : event);
+      }
+    } finally { out.end(); }
   })();
   return out;
 }

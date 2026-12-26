@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { Forbidden, PairingFailed, normaliseCode, pairingProofs } from "../src/index.ts";
 import { letterAt } from "../src/models/koharu.ts";
+import { createServer as createTcp, type AddressInfo } from "node:net";
 import { deadUrl } from "./fake-openai.ts";
 import { fakeHost } from "./fake-host.ts";
 import { profile, withModels } from "./helpers.ts";
@@ -131,6 +132,36 @@ describe("calling a host", () => {
     s.models.setHostAddresses(s.ada, ep.id, [s.host.address, twin.address]);
     await expect(s.models.hostStatus(s.ada.id, ep.id)).rejects.toThrow("This host's identity changed. Pair it again.");
     expect(twin.requests).toBe(0);
+  });
+
+  it("reaches the next address while the first says nothing, and starts there from then on", async () => {
+    const s = await setup();
+    let asked = 0;
+    const silent = createTcp((socket) => { asked++; socket.on("error", () => {}); });
+    await new Promise<void>((r) => silent.listen(0, "127.0.0.1", r));
+    const ep = await s.models.pairHost(s.ada, { name: "blackwell", addresses: [s.host.address], code: s.host.newCode() });
+    s.models.setHostAddresses(s.ada, ep.id, [`127.0.0.1:${(silent.address() as AddressInfo).port}`, s.host.address]);
+    // The Models page gives a host three seconds, and the router one or two.
+    expect(await s.models.pageStatus(s.ada.id, ep.id, 1000)).toMatchObject({ state: "up" });
+    await s.models.fetchFor(s.models.endpoint(s.ada.id, ep.id)!)!(`https://${s.host.address}/v1/chat/completions`, { method: "POST", body: JSON.stringify({ model: "m", messages: [] }) });
+    expect(asked).toBe(1);
+    silent.close();
+  });
+
+  it("stays up when only its download service is away, and is down when it can't run a model", async () => {
+    const s = await setup();
+    const ep = await s.models.pairHost(s.ada, { name: "blackwell", addresses: [s.host.address], code: s.host.newCode() });
+    const [o] = await s.models.discover(s.ada, ep.id);
+    s.models.setColumnTask(s.ada.id, "private", "chat", [{ offeringId: o!.id }, s.localRef]);
+    const answers = () => s.models.resolve("chat", { userId: s.ada.id, pool: "private", localOnly: true }).ref;
+    const gone = { status: 503, code: "unavailable", message: "The downloader didn't answer." };
+    const call = (path: string, method: string) => s.models.fetchFor(ep)!(`https://${s.host.address}${path}`, { method, ...(method === "POST" ? { body: "{}" } : {}) });
+    s.host.refuse("/host/v1/downloads", gone);
+    s.host.refuse("/v1/chat/completions", gone);
+    expect((await call("/host/v1/downloads", "GET")).status).toBe(503);
+    expect(answers()).toEqual({ offeringId: o!.id });
+    await call("/v1/chat/completions", "POST");
+    expect(answers()).toEqual(s.localRef);
   });
 
   it("falls back when the host is paused, and back again when it resumes", async () => {

@@ -3,7 +3,7 @@ import { BUILD } from "./build.ts";
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
 import { SessionManager, type AgentSession, type AgentSessionEvent } from "@earendil-works/pi-coding-agent";
 import {
-  ANSWER, answerMark, callArgs, recentWorkAllowed, WELCOME_LIMITS, alwaysAllowPrefix, CloudModelForbidden, ContextUnknown, FROM_PARENT, fromParent, HEALTH_MS, isPlan, isPlanLimit, isUnreachable, planLimitReset, NoModel, Offline, PlanWaiting, ROUTINE, WAKEUP, WATCHING, WATCHING_MARK,
+  ANSWER, answerMark, callArgs, recentWorkAllowed, WELCOME_LIMITS, alwaysAllowPrefix, CloudModelForbidden, ContextUnknown, FROM_PARENT, fromParent, HEALTH_MS, isPlan, isPlanLimit, planLimitReset, replyFailure, cantRun, NoModel, Offline, PlanWaiting, ROUTINE, WAKEUP, WATCHING, WATCHING_MARK,
   createTask, type ChildStatus, type JobProgress, type Memory, type Models, type PersonaStore, type Pool, type PoolView, type Skill, type Users, type Workspace,
 } from "@lyrica/core";
 import {
@@ -1759,7 +1759,7 @@ export class HostedThread {
             systemPrompt: "Write a short title, at most six words, for the conversation below. Reply with the title only, no quotes.",
             messages: [{ role: "user", content: said, timestamp: Date.now() }],
           }), model.contextWindow);
-          if (r.stopReason === "error") throw new Error(r.errorMessage ?? "the title model failed");
+          if (r.stopReason === "error") throw replyFailure(r.errorMessage ?? "the title model failed");
           if (pace) models.recordPace(this.userId, this.threadId, pace, "title", this.pool);
           return r;
         });
@@ -1823,7 +1823,7 @@ export class HostedThread {
             // A plan out of usage: the thread waits for it to reset, the person hears so once a turn, and a turn it ends carries on then.
             const limited = this.planLimit(provider, m.errorMessage);
             this.limitCut = limited ? provider : undefined;
-            const offline = isUnreachable(m.errorMessage) && this.opened ? this.wentAway(provider) : undefined;
+            const offline = this.wentAway(m.errorMessage)?.offline;
             if (offline) this.emit({ type: "offline", task: offline.task, tried: offline.tried });
             else this.emit({ type: "error", message: replyError(m.errorMessage), reply: true });
             if (limited && !this.limitNoticed.has(provider)) {
@@ -1871,9 +1871,13 @@ export class HostedThread {
           queueMicrotask(() => session?.abortRetry());
           break;
         }
-        const away = isUnreachable(e.errorMessage);
+        const away = this.wentAway(e.errorMessage);
+        if (away?.stuck) {
+          const session = this.opened?.session;
+          queueMicrotask(() => session?.abortRetry());
+          break;
+        }
         if (away && this.opened) {
-          this.o.models.reportDown(this.opened.session.model?.provider ?? "");
           // With no model left to try, retrying the one that's away only keeps the agent waiting: the turn ends, and says so.
           const session = this.opened.session;
           this.retrying = this.opened.prepare({ retry: true, ...(d && !d.accepted ? { deferRecord: (record: () => void) => { d.record = record; } } : {}) })
@@ -1937,15 +1941,30 @@ export class HostedThread {
     this.o.threads?.planWaiting?.(this.userId, this.pool, this.threadId, this.o.models.endpoint(this.userId, endpointId)?.name ?? "its plan", until);
   }
 
-  /** The endpoint couldn't be reached: marks it down, and returns the chat's Offline when no model is left. */
-  private wentAway(endpointId: string): Offline | undefined {
-    this.o.models.reportDown(endpointId);
-    try {
-      this.o.models.resolve("chat", this.o.models.callContext(this.userId, this.pool, this.threadId));
-      return undefined;
-    } catch (err) {
-      return err instanceof Offline ? err : undefined;
-    }
+  /**
+   * What a failed reply's text says of its model, if another one should answer: what failed is marked, so the next
+   * resolve passes over it. `offline` when its machine is away and no model is left. A model its host can't run is
+   * marked only when another can answer; else it is the reply's own failure, and `stuck` when it never fits there.
+   */
+  private wentAway(message: string): { offline?: Offline; stuck?: true } | undefined {
+    const { models } = this.o;
+    const at = this.opened?.session.model;
+    const offering = at && models.offerings(this.userId, at.provider).find((o) => o.modelId === at.id);
+    if (!offering) return undefined;
+    const err = replyFailure(message);
+    const call = models.callContext(this.userId, this.pool, this.threadId);
+    const next = (tried?: ReadonlySet<string>): Offline | undefined => {
+      try {
+        models.resolve("chat", call, {}, tried ? { exceptModels: tried } : {});
+        return undefined;
+      } catch (e) {
+        return e instanceof Offline ? e : undefined;
+      }
+    };
+    if (cantRun(err) && next(new Set([offering.id]))) return err.code === "too_big" ? { stuck: true } : undefined;
+    if (!models.passOver(offering.endpointId, offering.id, err)) return undefined;
+    const offline = next();
+    return offline ? { offline } : {};
   }
 
   /** Answer the stored opening, retaining Pi's prompt hooks, loadout and retry lifecycle. */

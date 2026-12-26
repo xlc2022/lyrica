@@ -232,9 +232,22 @@ cannot prove that it knows the code, or no address that can be reached.
 ### Addresses and calls
 
 **Addresses** (`setHostAddresses`) can change at any time. Trust and IDs
-stay. Each request tries the addresses in sequence. A GET or a HEAD is sent
-one more time, on a new connection, when a kept-alive socket that the host
-already closed resets.
+stay. A GET or a HEAD is sent one more time, on a new connection, when a
+kept-alive socket that the host already closed resets.
+
+A new connection uses the first address that answers with the pinned key
+(`connectAny`):
+
+- It starts with the address that answered last, then uses the sequence of
+  the list.
+- The next address starts when the one before it failed, or gave no answer
+  in 300 ms.
+- A changed key ends the call. No later address is used.
+
+A TCP keepalive finds a host that lost its power or network during a job in
+approximately 70 seconds. It does not find this for a tailnet address that
+goes through the `tailscaled` of the harness, because that socket ends on
+the machine of the daemon.
 
 **Calls** go through `fetchFor(endpoint)`. This is undici, with a connector
 that checks the key of the host before it gives the socket. Thus nothing is
@@ -254,9 +267,11 @@ sent to a host whose key changed.
 seconds, gives a plain reason ("blackwell can't be reached."), a 502
 through the daemon.
 
-**Away.** A host that cannot be reached, or answers `paused`, `busy`,
-`restarting`, `unavailable` or `unpaired`, gets the mark down in the health
-cache. Thus the next model in the list answers.
+**Away.** A host that cannot be reached, or answers `paused`, `restarting`
+or `unpaired`, gets the mark down in the health cache. Thus the next model in
+the list answers. `busy` and `unavailable` give the mark only on a request
+that runs a model (`/v1`, images, videos, Koharu). On other requests they are
+about one part of the host, for example its download service.
 
 - The undici dispatcher of the host and its connections have an `error`
   listener. Thus a reply that is cut off in mid-stream fails its call, not
@@ -732,6 +747,13 @@ includes a reply that is cut off in mid-stream.
   the two-second pause of Pi. Thus the retry goes to the next model in the
   list.
 - When no model is left, the retry is cancelled and the turn ends.
+- A host's refusal is known by its code (`replyFailure`, which reads it from
+  the text of the failed reply). An away code marks the host.
+  `model_unavailable` and `too_big` mark only the model, and only when a
+  different model can answer. If none can, the turn shows the reason of the
+  host. Pi then tries a `model_unavailable` again, but not a `too_big`.
+- Pi does not retry a 507 or a 401. Thus `retryElsewhere` gives such a
+  refusal the status 503 in the turns of a thread.
 - A session opens on its chat model also when that machine is down or
   could not run the model a moment before (`evenIfDown`), because each turn selects again.
 - The retry rewrites the call record of the turn. Thus a turn is one call.
@@ -1592,8 +1614,9 @@ cases:
 The endpoint then gets the mark down, and the next model in the list
 answers, in one kind.
 
-- The `model_unavailable` of a host (its speech server is off) gives only
-  that model the mark. Thus the chat models of the host continue to answer.
+- The `model_unavailable` of a host (its speech server is off) or its
+  `too_big` gives only that model the mark. Thus the chat models of the host
+  continue to answer.
 - A refusal (4xx) is passed on plainly.
 - When a list is set but nothing in it can answer, the result is `Offline`.
   With no list, it is `NoModel`. Neither is ever a crash.
