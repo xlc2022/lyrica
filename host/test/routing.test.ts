@@ -514,6 +514,29 @@ describe("routing /v1 to the model servers", () => {
     await expect.poll(() => s.lines.some((l) => l.includes('"event":"forgot"') && l.includes('"failed":1'))).toBe(true);
   });
 
+  it("erases a chat whose model was still loading when the client's last forget came", async () => {
+    const s = await stack();
+    const pinned = await paired(s);
+    const id = "lyrica/huggingface/Qwen/Qwen3-8B-GGUF/Qwen3-8B-Q4_K_M.gguf";
+    const forget = () => call({ port: s.tls, path: "/host/v1/forget", method: "POST", identity: s.me, pinned, body: {} });
+    const load = LlamaCpp.prototype.load;
+    let go!: () => void, loading!: () => void;
+    const hold = new Promise<void>((r) => (go = r)), began = new Promise<void>((r) => (loading = r));
+    const spy = vi.spyOn(LlamaCpp.prototype, "load").mockImplementation(async function (this: LlamaCpp, ...a) { loading(); await hold; return load.apply(this, a); });
+    try {
+      const reply = call({ port: s.tls, path: "/v1/chat/completions", identity: s.me, pinned, body: { model: id, messages: [{ role: "user", content: MARKER }] } });
+      await began;
+      await forget();
+      await expect.poll(() => s.lines.filter((l) => l.includes('"event":"forgot"')).length).toBe(1);
+      go();
+      expect((await reply).status).toBe(200);
+      await forget();
+      await expect.poll(() => s.router.erased).toEqual([`${id} 0`]);
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
   it("loads the model, streams the answer and counts tokens, with no text in logs or on disk", async () => {
     const s = await stack();
     const pinned = await paired(s);

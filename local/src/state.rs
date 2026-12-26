@@ -285,6 +285,19 @@ impl Store {
 
     // ---- The file tree.
 
+    /// Changes the file index and seals it, or leaves it as it was: refused
+    /// by `f`, or not saved (a full disk), nothing has changed.
+    fn update_files<R>(&self, f: impl FnOnce(&mut State) -> Result<R>) -> Result<R> {
+        let mut s = self.state();
+        let before = (s.files.clone(), s.folders.clone());
+        let r = f(&mut s).and_then(|r| self.vault.write_state(&*s).map(|()| r));
+        if r.is_err() {
+            (s.files, s.folders) = before;
+        }
+        self.changes.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        r
+    }
+
     pub fn read_file(&self, path: &str) -> Result<Zeroizing<Vec<u8>>> {
         check_rel(path)?;
         let blob = self.state().files.get(path).map(|e| e.blob.clone()).ok_or_else(|| anyhow!("No file {path}"))?;
@@ -355,15 +368,14 @@ impl Store {
 
     fn insert_file(&self, path: &str, entry: FileEntry) -> Result<String> {
         check_rel(path)?;
-        self.update(|s| {
+        let blob = entry.blob.clone();
+        self.update_files(|s| {
             let path = s.free_name(path);
-            if let Err(e) = s.check_file_path(&path) {
-                let _ = self.vault.delete_blob(&entry.blob);
-                return Err(e);
-            }
+            s.check_file_path(&path)?;
             s.files.insert(path.clone(), entry);
             Ok(path)
-        })?
+        })
+        .inspect_err(|_| self.drop_blobs(&[blob]))
     }
 
     /// Brings back what a command changed under `folder`, in one change of
@@ -382,69 +394,68 @@ impl Store {
             Ok(())
         };
         if let Err(e) = seal() {
-            for (_, f) in &sealed {
-                let _ = self.vault.delete_blob(&f.blob);
-            }
+            self.drop_blobs(&sealed.into_iter().map(|(_, f)| f.blob).collect::<Vec<_>>());
             return Err(e);
         }
         if sealed.is_empty() && deleted.is_empty() {
             return Ok(());
         }
-        let (gone, refused) = self.update(|s| {
-            let mut gone: Vec<FileEntry> = deleted.iter().filter_map(|rel| s.files.remove(&join(rel))).collect();
-            let mut refused = None;
+        let new: Vec<String> = sealed.iter().map(|(_, f)| f.blob.clone()).collect();
+        let saved = self.update_files(|s| {
+            let mut gone: Vec<String> = deleted.iter().filter_map(|rel| s.files.remove(&join(rel))).map(|f| f.blob).collect();
             for (path, entry) in sealed {
                 // Empty folders kept there, which the command never saw.
                 let under = format!("{path}/");
                 if s.files.range(under.clone()..).next().is_none_or(|(f, _)| !f.starts_with(&under)) {
                     s.folders.retain(|f| *f != path && !f.starts_with(&under));
                 }
-                match s.check_file_path(&path) {
-                    Ok(()) => gone.extend(s.files.insert(path, entry)),
-                    Err(e) => {
-                        gone.push(entry);
-                        refused = Some(e);
-                    }
-                }
+                s.check_file_path(&path)?;
+                gone.extend(s.files.insert(path, entry).map(|f| f.blob));
             }
-            (gone, refused)
-        })?;
-        for f in &gone {
-            let _ = self.vault.delete_blob(&f.blob);
+            Ok(gone)
+        });
+        self.drop_blobs(saved.as_ref().unwrap_or(&new));
+        saved.map(|_| ())
+    }
+
+    fn drop_blobs(&self, blobs: &[String]) {
+        for b in blobs {
+            let _ = self.vault.delete_blob(b);
         }
-        refused.map_or(Ok(()), Err)
     }
 
     /// Files a sealed blob under `path`, in place of what was there.
     fn replace_file(&self, path: &str, entry: FileEntry) -> Result<()> {
-        let old = self.update(|s| {
-            if let Err(e) = s.check_file_path(path) {
-                let _ = self.vault.delete_blob(&entry.blob);
-                return Err(e);
-            }
-            Ok(s.files.insert(path.to_string(), entry))
-        })??;
-        if let Some(old) = old {
-            let _ = self.vault.delete_blob(&old.blob);
-        }
+        let blob = entry.blob.clone();
+        let old = self
+            .update_files(|s| {
+                s.check_file_path(path)?;
+                Ok(s.files.insert(path.to_string(), entry))
+            })
+            .inspect_err(|_| self.drop_blobs(&[blob]))?;
+        self.drop_blobs(&old.map(|f| f.blob).into_iter().collect::<Vec<_>>());
         Ok(())
     }
 
-    /// Deletes a file, or a folder and everything in it.
+    /// Deletes a file, or a folder and everything in it. A full disk may
+    /// have no room to save the index first: then the data goes first, which
+    /// makes room.
     pub fn delete(&self, path: &str) -> Result<usize> {
         check_rel(path)?;
         let prefix = format!("{path}/");
-        let (gone, folders): (Vec<FileEntry>, usize) = self.update(|s| {
-            let keys: Vec<String> = s.files.keys().filter(|k| *k == path || k.starts_with(&prefix)).cloned().collect();
-            let before = s.folders.len();
-            s.folders.retain(|f| f != path && !f.starts_with(&prefix));
-            (keys.iter().filter_map(|k| s.files.remove(k)).collect(), before - s.folders.len())
-        })?;
-        for e in &gone {
-            let _ = self.vault.delete_blob(&e.blob);
-        }
-        if gone.is_empty() && folders == 0 {
+        let mut s = self.state();
+        let keys: Vec<String> = s.files.keys().filter(|k| *k == path || k.starts_with(&prefix)).cloned().collect();
+        let before = s.folders.len();
+        s.folders.retain(|f| f != path && !f.starts_with(&prefix));
+        if keys.is_empty() && s.folders.len() == before {
             bail!("No file {path}");
+        }
+        let gone: Vec<String> = keys.iter().filter_map(|k| s.files.remove(k)).map(|f| f.blob).collect();
+        self.changes.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        let first = self.vault.write_state(&*s);
+        self.drop_blobs(&gone);
+        if first.is_err() {
+            self.vault.write_state(&*s).map_err(|e| anyhow!("Deleted, but the list of files couldn't be saved: {e}"))?;
         }
         Ok(gone.len())
     }
@@ -457,7 +468,7 @@ impl Store {
         if to == from || to.starts_with(&prefix) {
             bail!("Can't move a folder into itself.");
         }
-        self.update(|s| {
+        self.update_files(|s| {
             let keys: Vec<String> = s.files.keys().filter(|k| *k == from || k.starts_with(&prefix)).cloned().collect();
             let dirs: Vec<String> = s.folders.iter().filter(|f| *f == from || f.starts_with(&prefix)).cloned().collect();
             if keys.is_empty() && dirs.is_empty() {
@@ -478,19 +489,19 @@ impl Store {
             }
             s.files.extend(moved);
             Ok(())
-        })?
+        })
     }
 
     /// Makes an empty folder, shown until it is deleted.
     pub fn make_folder(&self, path: &str) -> Result<()> {
         check_rel(path)?;
-        self.update(|s| {
+        self.update_files(|s| {
             if s.taken(path) {
                 bail!("{path} already exists.");
             }
             s.folders.insert(path.to_string());
             Ok(())
-        })?
+        })
     }
 
     /// Files under `folder` ("" for all), path and size, sorted.
@@ -644,6 +655,29 @@ mod tests {
         });
         assert_eq!(names.len(), 8);
         assert!(names.contains("images/x.png") && names.contains("images/x-2.png"));
+    }
+
+    /// A full disk can't save the index: what fails changes nothing and
+    /// leaves nothing behind, and Delete still removes the data.
+    #[test]
+    fn a_change_that_cant_be_saved_leaves_the_files_as_they_were() {
+        let (dir, s) = store();
+        s.write_file("a", b"a").unwrap();
+        s.write_file("b", b"b").unwrap();
+        // A folder in the index's place refuses every save.
+        let sealed = dir.path().join(".lyrica-local");
+        std::fs::remove_file(sealed.join("state")).unwrap();
+        std::fs::create_dir(sealed.join("state")).unwrap();
+        let blobs = || std::fs::read_dir(sealed.join("files")).unwrap().count();
+        assert!(s.rename("a", "c").is_err());
+        assert!(s.write_file("a", b"new").is_err());
+        assert!(s.write_new_file("d", b"d").is_err());
+        assert!(s.apply_run("", &["b".into()], &[("a".to_string(), b"run".to_vec())].into()).is_err());
+        assert_eq!(s.list("").iter().map(|(p, _)| p.as_str()).collect::<Vec<_>>(), ["a", "b"]);
+        assert_eq!((&*s.read_file("a").unwrap() as &[u8], blobs()), (&b"a"[..], 2));
+        assert!(s.delete("a").unwrap_err().to_string().starts_with("Deleted, but"));
+        assert_eq!((s.list("").len(), blobs()), (1, 1));
+        assert!(std::fs::read_dir(&sealed).unwrap().flatten().all(|e| !e.file_name().to_string_lossy().ends_with(".tmp")));
     }
 
     /// A crash part way through an import leaves nothing behind once the

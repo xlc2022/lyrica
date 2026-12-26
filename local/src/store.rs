@@ -110,12 +110,17 @@ fn private_dir(dir: &Dir, name: &str) -> Result<()> {
 /// the rename itself survives a power cut.
 fn write_atomic(dir: &Dir, name: &str, bytes: &[u8]) -> Result<()> {
     let tmp = format!("{name}.{}.tmp", random_id());
-    let mut f = create_private(dir, &tmp)?;
-    f.write_all(bytes)?;
-    f.sync_all()?;
-    drop(f);
-    dir.rename(&tmp, dir, name)?;
-    dir.open(".")?.sync_all()?;
+    let r = create_private(dir, &tmp)
+        .and_then(|mut f| f.write_all(bytes).and_then(|()| f.sync_all()))
+        .and_then(|()| dir.rename(&tmp, dir, name));
+    if let Err(e) = r {
+        // Left there, it would hold the space a full disk needs.
+        let _ = dir.remove_file(&tmp);
+        return Err(e.into());
+    }
+    // The new file is in place: a failed sync here must not read as "not
+    // written", or a caller would undo a change that the disk now holds.
+    let _ = dir.open(".").and_then(|d| d.sync_all());
     Ok(())
 }
 
