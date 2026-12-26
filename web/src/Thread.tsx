@@ -23,7 +23,7 @@ import { ModelBadge, SettingsDrawer } from "./Settings.tsx";
 import { shortModel } from "./ModelLabel.tsx";
 import { Crumbs, Main, PanelButtons, usePanel, useWide, type ShellContext } from "./Shell.tsx";
 import { ThreadMenu, type MenuAt } from "./ThreadMenu.tsx";
-import { ErrorText, InlineRename, useAction, useDismiss, useInView, useLoad, usePhone, wakeTime } from "./ui.tsx";
+import { ErrorText, InlineRename, useAction, useAlive, useDismiss, useInView, useLoad, usePhone, wakeTime } from "./ui.tsx";
 import { stopReading } from "./Voice.tsx";
 import { Tombstone } from "./Tombstone.tsx";
 
@@ -211,6 +211,12 @@ export function Thread({ ctx, pool, threadId, threads, drawerAtStart, dropDrawer
 
   // Branch, regenerate, edit and delete, from each message's menu. Deleting waits for Undo.
   const { pending, later, undo, settle } = useUndo();
+  // What fails once the thread has been left says so in a toast that stays.
+  const alive = useAlive();
+  const name = useRef("");
+  name.current = t.live.title || summary.data?.title || "New thread";
+  const { toast } = ctx;
+  const lost = useCallback((text: string) => toast(text, { stay: true }), [toast]);
   const send = useCallback(async (text: string, draft?: string) => {
     setSendError("");
     stopReading();
@@ -225,10 +231,11 @@ export function Thread({ ctx, pool, threadId, threads, drawerAtStart, dropDrawer
       return !!(await sent);
     } catch (e) {
       // While an update drains, the message stays in the box and the line says Updating.
-      setSendError((e as HttpError).updating ? "Updating" : (e as Error).message);
+      if (alive.current) setSendError((e as HttpError).updating ? "Updating" : (e as Error).message);
+      else lost(`Message to “${name.current}” not sent: ${(e as Error).message} Its text is in that thread's message box.`);
       return false;
     }
-  }, [base, settle]);
+  }, [base, settle, alive, lost]);
   // The mode and switches beside the message box: shown at once, so Shift+Tab pressed again cycles on from here.
   // Changes go to the server one at a time, so the last one pressed is the one saved; only its answer is shown.
   const changeSettings = useCallback((change: ThreadSettingsChange) => {
@@ -462,7 +469,7 @@ export function Thread({ ctx, pool, threadId, threads, drawerAtStart, dropDrawer
         ? <div className="composer sub-composer"><MessageBox thread={{ pool, id: threadId }} env={{ userId }} onSent={() => t.dispatch({ type: "refresh" })} /></div>
         : resolved
         ? <div className="composer resolved-box"><p className="muted">Resolved. <button type="button" className="link" onClick={() => void reopen()}>Reopen</button></p></div>
-        : <Composer pool={pool} base={base} busy={t.live.busy} onSend={send} onStop={stop} settings={settings.data} machines={granted} onSettings={changeSettings} onError={setSendError} commands={commands} />}
+        : <Composer pool={pool} base={base} busy={t.live.busy} onSend={send} onStop={stop} settings={settings.data} machines={granted} onSettings={changeSettings} onError={setSendError} onLost={lost} commands={commands} />}
       {drawer && settings.data && s && !s.subagent && (
         <SettingsDrawer
           ctx={ctx} base={base} summary={s} settings={settings.data} machines={machines.data ?? []}

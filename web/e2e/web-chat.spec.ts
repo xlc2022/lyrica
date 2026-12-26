@@ -1093,6 +1093,25 @@ test("dictation goes in at the caret, Read aloud plays the agent's reply, and a 
   await expect(page.getByRole("button", { name: "Read aloud" })).toBeVisible({ timeout: 15_000 });
   await noHorizontalScroll(page);
 
+  // On Home, what is typed while a clip is transcribed stays, with the speech at the caret.
+  const thread = page.url();
+  await page.evaluate((h) => { location.hash = h; }, new URL(thread.replace(/\/t\/.*/, "")).hash);
+  const home = page.getByPlaceholder("Start a new thread…");
+  await home.fill("Note");
+  await mic.click();
+  await expect(page.locator(".mic .elapsed")).toBeVisible();
+  await page.waitForTimeout(500);
+  let heard!: () => void;
+  const held = new Promise<void>((r) => { heard = r; });
+  await page.route("**/transcribe*", async (route) => { await held; await route.continue(); });
+  await page.getByRole("button", { name: "Stop and transcribe" }).click();
+  await expect(page.getByRole("button", { name: "Transcribing" })).toBeDisabled();
+  await page.locator(".home-box textarea").pressSequentially(" for later:");
+  heard();
+  await expect(page.locator(".home-box textarea")).toHaveValue("Note for later: hello from the fake", { timeout: 15_000 });
+  await page.unroute("**/transcribe*");
+  await page.goto(thread);
+
   // With the speech server down, a clip's failure shows in the error line, and the mic and Read aloud are then disabled with the reason.
   const models = `http://127.0.0.1:${Number(new URL(baseURL!).port) + 10}`;
   await request.post(`${models}/speech/down`);
