@@ -2089,7 +2089,10 @@ may use it, else `<runtime>/lyricad.sock`.
   thread's events: text as it comes, reasoning as one line, a line per tool
   call and per failed one, recall as a count. Permission cards and question
   cards are answered at the prompt; Ctrl-C stops the turn (`POST …/stop`),
-  a second one leaves, and a lost connection ends it with a message;
+  a second one leaves, and a lost connection ends it with a message.
+  A message that can't start a reply (no model answers, an unknown context
+  window, a plan at its usage limit) gets one line saying why. `/sleep` sleeps
+  the pool, asks first where sleep is manual, and starts no turn;
   Ctrl-D or `/exit` leaves. Terminal control characters are stripped from
   everything printed.
 - **`lyrica mem`** maps to the memory browser's routes: `search`, `show`,

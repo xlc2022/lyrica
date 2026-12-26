@@ -115,7 +115,7 @@ as OpenRouter, is decreased to the small number that must be available.
 - A model that the endpoint stops listing keeps its offering, with the mark
   `missing`. It gets the offering back if it returns.
 - Models can be added by hand (`addModel`). Those never get the mark
-  missing.
+  missing. A missing model that is added by hand is one of them from then on.
 
 **When an endpoint is read.** An endpoint is read when it is added or
 edited, on Refresh, and after a model reload.
@@ -1029,7 +1029,8 @@ extension wrapper (`extension/src/inline-thinking.ts`) changes inline
   reply that opens in the middle of a thought, with only `</think>`, is
   recognised.
 - All other replies stream live.
-- The own reasoning stream of a server releases the hold.
+- The own reasoning stream of a server releases the hold, and so does a tool
+  call.
 - The blocks reach the reasoning marker live and in stored messages.
 - An ordinary reply that writes a literal `<think>` tag, such as code about
   the tags, is also parsed. This is an accepted trade-off.
@@ -2115,6 +2116,8 @@ request.
 - Settings and stars follow redirects. A replacement, a merge or Reset IDs moves them
   to the new ID: shared values immediately, and those of each user when
   their lists are rewritten. The settings and stars of a removed model are removed.
+- The LoRA strengths of a thread move too, for the files that the new copy
+  loads. The other strengths are removed.
 - Values are checked (ranges, whole numbers; no stop strings clears them).
 - Settings of offerings that no longer exist are pruned each night.
 
@@ -2363,6 +2366,8 @@ refresh at a time for each plan across the process.
   `signedOut`. The router skips it ("is signed out") until **Sign in
   again**.
 - A refresh that fails in a different manner changes nothing.
+- A sign-in or a sign-out during a refresh wins: the result of the refresh is
+  not stored.
 - The two reach the thread as the fixed line of `planError`.
 
 ### Plan models
@@ -2739,8 +2744,8 @@ context again.
 `childContext(parent, childThreadId, { tier } | { model })` gives a child
 thread, such as that of a subagent, its `CallContext`:
 
-- the local-only switch, the preset, the thinking level and the model
-  selections of the parent
+- the local-only switch, the preset, the thinking level, the Ablation switch,
+  the LoRA strengths and the model selections of the parent
 - as its chat list, the `subagent.cheap` list or the `subagent.strong` list
   of the parent, or a named model that the context of the parent
   permits

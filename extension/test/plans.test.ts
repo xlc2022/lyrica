@@ -105,6 +105,19 @@ describe("a ChatGPT plan", () => {
     expect(s.models.resolve("chat", s.ctx()).endpoint.id).toBe(s.plan.id);
   });
 
+  it.each([200, 400])("keeps a sign-in made, or a sign-out, while the old one is being refreshed (HTTP %s)", async (status) => {
+    for (const now of [{ access: "at-9", refresh: "rt-9", expires: Date.now() + 3_600_000 }, null]) {
+      const s = await setup(Date.now() - 1000);
+      const calls = tokenEndpoint(status);
+      const auth = (await modelRuntimeFor(s.models, s.ctx())).getAuth(s.plan.id).catch(() => undefined);
+      await vi.waitFor(() => expect(calls).toHaveLength(1), { interval: 1 });
+      s.models.setPlanCredential(s.ada.id, s.plan.id, now);
+      await auth;
+      expect(s.models.planCredential(s.ada.id, s.plan.id)?.access).toBe(now?.access);
+      globalThis.fetch = realFetch;
+    }
+  });
+
   it("stays a thread's model once its usage limit is reached, for every task, so nothing falls back", async () => {
     const s = await setup();
     s.models.setColumnTask(s.ada.id, "general", "chat", [s.offerings[0]!.id, s.cloudRef.offeringId].map((offeringId) => ({ offeringId })));

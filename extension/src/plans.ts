@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from "node:util";
 import { createAssistantMessageEventStream, InMemoryCredentialStore, type Api, type AssistantMessageEventStream, type ProviderAuthInteraction, type AuthOperationOptions, type Context, type Credential, type CredentialInfo, type CredentialStore, type Model, type Provider, type SimpleStreamOptions } from "@earendil-works/pi-ai";
 import { openaiProvider } from "@earendil-works/pi-ai/providers/openai";
 import { openaiCodexProvider } from "@earendil-works/pi-ai/providers/openai-codex";
@@ -221,15 +222,18 @@ export class PlanCredentials implements CredentialStore {
     if (!this.plans.has(id)) return this.memory.modify(id, fn, options);
     return serially(`${this.userId}\u0000${id}`, async () => {
       const current = this.stored(id);
+      // A sign-in made or ended while this one was renewed wins.
+      const unchanged = () => isDeepStrictEqual(this.stored(id), current);
       let next: Credential | undefined;
       try {
         next = await fn(current);
       } catch (e) {
-        if (refused(e)) this.models.setPlanCredential(this.userId, id, null);
+        if (refused(e) && unchanged()) this.models.setPlanCredential(this.userId, id, null);
         throw planError(e, this.models.endpoint(this.userId, id)?.api as PlanKind | undefined, "sign-in refresh");
       }
       if (next && next !== current) {
         if (next.type !== "oauth") throw new Error("a plan signs in with its provider, not an API key");
+        if (!unchanged()) return this.stored(id);
         this.models.setPlanCredential(this.userId, id, next as PlanCredential);
       }
       return next ?? current;
