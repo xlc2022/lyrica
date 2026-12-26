@@ -42,6 +42,8 @@ export interface DiscoveredModel {
   llamaServer?: boolean;
   /** The server a model host runs it on (host/API.md "Models"): llama.cpp or vLLM. */
   server?: "llama.cpp" | "vllm";
+  /** Maya or Strata, where the host runs one in llama.cpp's place (host/API.md "Models"). */
+  engine?: "maya" | "strata";
   /** Its server says the model can't turn thinking off (LM Studio, OpenRouter's `reasoning.mandatory`). */
   alwaysThinks?: boolean;
   /** A host's template words for the levels (host/API.md "Models", `efforts`). */

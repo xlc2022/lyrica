@@ -2663,6 +2663,9 @@ request uses (`id_slot`):
 
 It is never a slot that is kept for a different thread.
 
+A model that Maya or Strata serves gets no slot: Maya refuses a request
+that names one, and Strata serves one request at a time.
+
 The cause: when llama.cpp selects, it gives an idle slot to each prompt
 that starts the same as a tenth of it. The prompt of each thread starts
 with the same persona. Thus a thread with a short prompt took the slot of a

@@ -281,7 +281,8 @@ export async function modelRuntimeFor(models: Models, ctx: CallContext, opts: {
           stopReason: reason, errorMessage: message, timestamp: Date.now() } });
         const now = models.offering(ctx.userId, offerings.get(`${endpoint.id}\u0000${model.id}`)?.offering.id ?? "")?.offering;
         // A llama.cpp server is told which slot to use, so another thread's prompt doesn't land on this one's cache.
-        const pins = !!now && (now.server === "llama.cpp" || !!now.llamaServer);
+        // Maya refuses a request that names one, and Strata serves one request at a time.
+        const pins = !!now && !now.engine && (now.server === "llama.cpp" || !!now.llamaServer);
         // This session's runtime marks its calls, so its slot can stay warm between them.
         return sharedStream(shareModel(models, `${endpoint.baseUrl}\u0000${model.id}`, need, model.contextWindow, options?.signal, now?.parallel, runtime), (slot) => send(pins ? slot : undefined), failed);
       },

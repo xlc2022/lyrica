@@ -469,6 +469,21 @@ describe("how a model answers", () => {
     expect(server.requests[1]).toMatchObject({ temperature: 0.6 });
   });
 
+  it("names a slot to a host's llama.cpp and never to Maya, which refuses it", async () => {
+    const s = await setup();
+    const host = await fakeHost({ name: "maya", models: [
+      { id: "ds/model.gguf", contextLength: 32768, tools: true, engine: "maya", parallel: 2 },
+      { id: "qwen/model.gguf", contextLength: 32768, tools: true, parallel: 2 },
+    ] });
+    const ep = await s.models.pairHost(s.ada, { name: "maya", addresses: [host.address], code: host.newCode() });
+    for (const o of await s.models.discover(s.ada, ep.id)) {
+      s.models.setColumnTask(s.ada.id, "private", "chat", [{ offeringId: o.id }]);
+      const { session, dispose } = await s.open(s.thread("private"));
+      try { await session.prompt("hello"); } finally { dispose(); }
+    }
+    expect(host.chats.map((c) => [c.model, c.id_slot])).toEqual([["ds/model.gguf", undefined], ["qwen/model.gguf", 0]]);
+  });
+
   it("caps a reply at the smaller of 131,072 tokens and a quarter of the context window, clamping a longer saved maximum", async () => {
     const s = await setup();
     const id = s.localRef.offeringId;
