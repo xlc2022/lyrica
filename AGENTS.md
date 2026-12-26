@@ -130,11 +130,9 @@ reading them whole.
 - **Migrations expand, then contract.** A schema change that removes or
   renames something waits one release, so the previous release can still
   open the database; the contract raises the database's oldest-reader
-  version. Never change a baseline without a step: databases that exist
-  don't run it again. Each database migrates in one transaction, with a
-  test from the floor (the oldest schema a deployment still runs) and from
-  every released schema since, kept in `core/test/released-schemas/`
-  (DESIGN.md, Updates and self-editing).
+  version. Each database migrates in one transaction, with a test from
+  the floor (the oldest schema a deployment still runs) and from every
+  released schema since (DESIGN.md, Updates and self-editing).
 - **No personal names.** Docs, comments, prompts, test fixtures, and git
   commit metadata (`user.name`, `user.email`, `GIT_AUTHOR_*`, `GIT_COMMITTER_*`,
   and `Co-Authored-By` trailers) never name the owner or another real person:

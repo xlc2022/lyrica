@@ -314,7 +314,7 @@ daemon/deploy/install.sh
   all users.
 - It builds Caddy again only if a pin changed.
 - It installs the packages, units and tools that the install does not have.
-- An install older than 2026-12-14 (#1516) cannot update to this release.
+- An install older than 2026-12-26 (#1707) cannot update to this release.
   The databases of this release do not migrate from an older schema.
   Install again with empty databases.
 
