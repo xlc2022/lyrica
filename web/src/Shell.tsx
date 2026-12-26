@@ -7,7 +7,7 @@ import { draftOf } from "./drafts.ts";
 import { startThread, useHandover } from "./new-thread.ts";
 import { Icon } from "./icons.tsx";
 import { ComposerRow } from "./Composer.tsx";
-import { useDictation, stopReading } from "./Voice.tsx";
+import { FailedClip, useDictation, stopReading } from "./Voice.tsx";
 import { Brand } from "./Brand.tsx";
 import { Thread, findThread } from "./Thread.tsx";
 import { JournalHistoryPage, MemoryHistoryPage, Memory, memoryTitle } from "./Memory.tsx";
@@ -1278,6 +1278,7 @@ function HomeBox({ ctx }: { ctx: ShellContext }) {
   });
   return (
     <form className="home-box" data-has-text={!!draft.trim()} onSubmit={(e) => { e.preventDefault(); void start(); }}>
+      <FailedClip mic={mic} />
       <div className="composer-box">
         <textarea ref={area} rows={1} aria-label="Message" placeholder={mic.state === "recording" ? "Listening…" : "Start a new thread…"} value={draft} disabled={busy} onChange={(e) => { texts.current[pool] = e.target.value; setDraft(e.target.value); }}
           onKeyDown={(e) => {

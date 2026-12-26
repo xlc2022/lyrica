@@ -1128,7 +1128,7 @@ test("dictation goes in at the caret, Read aloud plays the agent's reply, and a 
   await page.unroute("**/transcribe*");
   await page.goto(thread);
 
-  // With the speech server down, a clip's failure shows in the error line, and the mic and Read aloud are then disabled with the reason.
+  // With the speech server down, a clip's failure shows above the box and the clip is kept to try again, and the mic and Read aloud are then disabled with the reason.
   const models = `http://127.0.0.1:${Number(new URL(baseURL!).port) + 10}`;
   await request.post(`${models}/speech/down`);
   try {
@@ -1137,6 +1137,15 @@ test("dictation goes in at the caret, Read aloud plays the agent's reply, and a 
     await page.waitForTimeout(600);
     await page.getByRole("button", { name: "Stop and transcribe" }).click();
     await expect(page.getByRole("alert").filter({ hasText: /be reached now/ })).toBeVisible({ timeout: 15_000 });
+    await shot("dictation-failed");
+    await noHorizontalScroll(page);
+    await message.fill("");
+    await page.route("**/transcribe*", (route) => route.fulfill({ json: { text: "the same clip" } }));
+    await page.getByRole("button", { name: "Transcribe again" }).click();
+    await expect(message).toHaveValue("the same clip");
+    await expect(page.getByRole("button", { name: "Transcribe again" })).toHaveCount(0);
+    await page.unroute("**/transcribe*");
+    await message.fill("");
     await page.reload();
     await expect(mic).toBeDisabled();
     await expect(mic).toHaveAttribute("title", /be reached now/);
