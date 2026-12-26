@@ -143,7 +143,7 @@ function checkFold(d: Lyricad, user: User, pool: Pool, store: PoolStore, project
   const s = d.services!, project = store.getThread(projectId), thread = store.getThread(threadId);
   if (!project?.project || !thread) throw new HttpError(404, "no such project or thread in this pool");
   if (projectId === threadId || thread.project || thread.child || thread.subagent) throw new HttpError(400, "only top-level non-project work can be folded");
-  const moved = [thread, ...store.listThreads({ includeHidden: true, parent: threadId, children: true })];
+  const moved = [thread, ...store.daughters(threadId)];
   if (!s.models.callContext(user.id, pool, projectId).localOnly && moved.some(t => s.models.callContext(user.id, pool, t.id).localOnly)) throw new HttpError(400, "local-only work needs a local-only project chat");
 }
 
@@ -404,7 +404,7 @@ export function threadRoutes(c: RouteContext): Route[] {
         if (!source) throw new HttpError(404, "no such thread");
         if (!recentWorkAllowed(source, false, true)) throw new HttpError(400, "continue needs a logged top-level non-project thread");
         const local = s().models.callContext(user.id, pool, source.id).localOnly;
-        if (!local && view.own.listThreads({ includeHidden: true, parent: source.id, children: true }).some(th => s().models.callContext(user.id, pool, th.id).localOnly)) throw new HttpError(400, "local-only work needs a local-only project chat");
+        if (!local && view.own.daughters(source.id).some(th => s().models.callContext(user.id, pool, th.id).localOnly)) throw new HttpError(400, "local-only work needs a local-only project chat");
         project = view.own.createThread({ interface: source.interface, title: source.title, project: true });
         s().models.inheritContext(s().models.callContext(user.id, pool, source.id), project.id);
         const ws = s().workspace.settings(user.id);

@@ -3,7 +3,7 @@
 import type * as Api from "../api.ts";
 import { HttpError, route, sendStream, type Request, type Route } from "../http.ts";
 import { notifications } from "../notifications.ts";
-import { exportCounting, exportInfo, importingOf, importLyricaFile, lyricaFile, threadMarkdown } from "../transfer.ts";
+import { checkLyricaFile, exportCounting, exportInfo, importingOf, importLyricaFile, lyricaFile, threadMarkdown } from "../transfer.ts";
 import { importSettings, SETTINGS_FILE_LIMIT, settingsFile, settingsInfo } from "../backup.ts";
 import { checkPool, display, owner, poolOf, threadOf } from "./shared.ts";
 import { summary } from "./thread-helpers.ts";
@@ -20,7 +20,12 @@ export function transferRoutes(c: RouteContext): Route[] {
     route("GET", `${t}/export/lyrica`, async (r) => {
       const user = d.userFor(r);
       const on = (name: keyof Api.ThreadExportOptions) => r.query.get(name) !== "0";
-      const file = await lyricaFile(d, user, poolOf(r), r.params.threadId!, { memories: on("memories"), files: on("files"), children: on("children") });
+      const opts = { memories: on("memories"), files: on("files"), children: on("children") };
+      if (r.query.get("check") === "1") {
+        await checkLyricaFile(d, user, poolOf(r), r.params.threadId!, opts);
+        return { ok: true };
+      }
+      const file = await lyricaFile(d, user, poolOf(r), r.params.threadId!, opts);
       r.res.writeHead(200, {
         "content-type": "application/gzip", "cache-control": "no-store", "content-disposition": `attachment; filename*=UTF-8''${encodeURIComponent(file.name)}`,
         "content-security-policy": "default-src 'none'", "x-content-type-options": "nosniff",

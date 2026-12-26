@@ -195,7 +195,7 @@ function ImportForm({ at, scope, file, header, onClose }: { at: string; scope: S
       setStep(1);
       const done = await post<SettingsImported>(`${at}/import`, { file: body, parts: [...on, ...(identity ? ["identity"] : [])], identity, ...(header.sealed ? { passphrase } : {}) });
       const what = counted(done);
-      onClose(`${what.length ? `Imported ${list(what)}.` : "Nothing was imported."}${done.skipped ? ` ${done.skipped.toLocaleString()} left out: key not in the file, or refused by this server.` : ""}`);
+      onClose(`${what.length ? `Imported ${list(what)}.` : "Nothing was imported."}${done.skipped ? ` ${done.skipped.toLocaleString()} left out: key not in the file, model not on this server, or refused by this server.` : ""}`);
     } catch (e) {
       setStep(-1);
       setError(e instanceof HttpError && e.status === 413 ? "File too large." : (e as Error).message);

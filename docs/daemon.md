@@ -781,7 +781,11 @@ things are".
   Memory export's Markdown), `artifact` and `version` lines, each folder as
   `files`, `chunk`… and `files-end` (a tar stream made in the sandbox, 256
   KiB a line), and an `end` line with the count and SHA-256 of the lines
-  before it. A thread with a folder of its own sends the folder, without
+  before it. A file whose records (everything but its folders) come to more
+  than an import takes, 256 MiB, is refused before it starts (413), so none
+  is saved that can't be read again. `&check=1` answers `{ ok: true }` or the
+  refusal and sends no file: the dialog asks it first, since a browser shows
+  a refused download without its reason. A thread with a folder of its own sends the folder, without
   clones, worktrees and `node_modules`; another sends the files it named or
   wrote. It is built in memory and never written or logged here. While
   the user's home workspace isn't mounted, `GET …/export` says so
@@ -793,7 +797,9 @@ things are".
   otherwise. Records are held in memory (256 MiB at most, 64 MiB a line, 64
   GiB of files) until the `end` line's hash matches, then stored in one
   transaction; folders unpack inside the sandbox as they arrive and are
-  removed if the import fails. A private file goes only to Private (409).
+  removed if the import fails. The upload may take as long as it needs
+  (`REQUEST_TIMEOUT_MS`: lyricad's listeners put no limit on a whole
+  request); one that sends nothing for two minutes ends (400). A private file goes only to Private (409).
   One import per user at a time (409). A thread keeps its ID where free in
   both pools, else gets a new one; a project's thread exported alone goes
   back into its project when that is here, with a folder of its own when
@@ -808,9 +814,11 @@ things are".
   and project instructions; local-only, its own folder, pinned,
   resolved; its Internet, Services, hosts, uploads, page reader, Mullvad,
   web search and images settings and its permission mode
-  (Bypass comes in as Auto); a project's watch, check-in and ask-first
-  switches, command rules and checks. A child thread's access is never
-  wider than its parent's here. Model choices, grants, machines,
+  (Bypass comes in as Auto). The root of a file that has a parent carries
+  what applies to it with its parent's limits, since the parent stays
+  behind. A project also carries its watch, check-in and ask-first
+  switches, command rules and checks. A child thread gets its parent's
+  access here, narrowed by each stricter setting in the file. Model choices, grants, machines,
   repositories, MCP servers, wake-ups, watches, routines, questions, drafts
   and undo snapshots stay behind.
 - **Local-only.** Set before the first entry is stored. A thread and all
@@ -1625,7 +1633,10 @@ server's (`/api/u/:userId/admin/settings/…`, administrators).
   name, is replaced and nothing is deleted. Where the file's endpoint,
   model or preset is one this server has under another ID, the file's ID
   becomes this server's throughout the file, so a Tasks list still points
-  at the model. A secret the file doesn't carry keeps its value here, and a
+  at the model, also when Endpoints and hosts isn't imported. A model
+  whose endpoint is in the file, isn't imported and isn't here is left out
+  of the lists, stars and settings that name it and counted in `skipped`;
+  a list with no other model stays as it is here. A secret the file doesn't carry keeps its value here, and a
   Claude plan's sign-in is never in a file nor changed by one. An
   endpoint that would change to or from the Claude Console API is refused;
   rename the conflicting endpoint here before importing. A machine or Git

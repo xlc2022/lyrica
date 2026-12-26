@@ -180,10 +180,9 @@ export async function importSettings(d: Lyricad, user: User, scope: Api.Settings
   if (now.has(lock)) throw new HttpError(409, "An import is already running.");
   now.add(lock);
   try {
-    const specs = SPECS[scope].filter((p) => chosen.has(p.key));
     let counts: ReturnType<typeof applySettings>;
     const apply = (db: Parameters<typeof applySettings>[0]) => {
-      try { return applySettings(db, specs, records); } catch (err) {
+      try { return applySettings(db, SPECS[scope], all, chosen); } catch (err) {
         if (err instanceof BackupEndpointConflict) throw refused("A Claude Console endpoint conflicts with another endpoint in this file. Rename the endpoint here before importing.");
         if (err instanceof BackupRefused) throw refused("The file has settings this release can't read. Nothing was imported.");
         throw err;

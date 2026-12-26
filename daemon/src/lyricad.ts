@@ -51,7 +51,7 @@ const JOB_WAKE = "A background command ended: its notice is above (and any other
 /** What an idle thread is woken with when a clip the agent started is made, or fails. */
 const CLIP_WAKE = "A clip you started in the background is done: its notice is above, and the chat shows the clip. Tell them it's ready, or why it failed.";
 import {
-  checkOrigin, CommandsRunning, fromLoopback, HttpError, listenSocket, makeRequest, match, plainAddress, readBody, secureServer, SECURITY_HEADERS, sendJson, serveStatic, statusOf, Updating, wrongDoor,
+  checkOrigin, CommandsRunning, fromLoopback, HttpError, listenSocket, makeRequest, match, plainAddress, readBody, REQUEST_TIMEOUT_MS, secureServer, SECURITY_HEADERS, sendJson, serveStatic, statusOf, Updating, wrongDoor,
   type Listener, type Request, type Route, type TrustForwarded,
 } from "./http.ts";
 import { TailnetControl } from "./tailnet.ts";
@@ -213,6 +213,7 @@ const SERVE_PORT = 7342;
  * 502. Held open past the proxy's two minutes, such a request is answered as soon as the thread is free.
  */
 function proxied(server: Server): Server {
+  server.requestTimeout = REQUEST_TIMEOUT_MS;
   server.keepAliveTimeout = PROXY_KEEP_ALIVE_MS;
   return server;
 }
@@ -339,9 +340,9 @@ export class Lyricad implements Drainable {
     const socket = this.socketPath;
     if (socket) {
       // Owner-only from the start: no window where others could connect.
-      this.servers.push(await listenSocket(createServer((req, res) => void this.handle(req, res)), socket, 0o600));
+      this.servers.push(await listenSocket(createServer({ requestTimeout: REQUEST_TIMEOUT_MS }, (req, res) => void this.handle(req, res)), socket, 0o600));
     }
-    if (this.opts.clientSocket) this.servers.push(await listenSocket(createServer((req, res) => void this.handle(req, res)), this.opts.clientSocket, 0o660));
+    if (this.opts.clientSocket) this.servers.push(await listenSocket(createServer({ requestTimeout: REQUEST_TIMEOUT_MS }, (req, res) => void this.handle(req, res)), this.opts.clientSocket, 0o660));
     const updateSocket = this.opts.update?.socket === false ? undefined : this.opts.update?.socket ?? join(this.opts.home, "update.sock");
     if (updateSocket) this.servers.push(await listenUpdateSocket(updateSocket, this, this.log));
     // Only the harness's tailscaled `serve` targets this one, so a request on it came through the server's tailnet address.
@@ -1380,7 +1381,7 @@ export class Lyricad implements Drainable {
   private listenExternal(o: Bind): Promise<Listener> {
     const trust: TrustForwarded = o.direct ? () => false : (remote) => this.external.proxies().includes(plainAddress(remote));
     const handler = (req: IncomingMessage, res: ServerResponse) => void this.handle(req, res, trust);
-    const server: Listener = o.tls ? secureServer(o.tls, handler) : createServer(handler);
+    const server: Listener = o.tls ? secureServer(o.tls, handler) : createServer({ requestTimeout: REQUEST_TIMEOUT_MS }, handler);
     if (!o.direct) server.on("connection", (socket) => { if (!trust(socket.remoteAddress ?? "")) socket.destroy(); });
     return new Promise((resolve, reject) => {
       server.once("error", reject);

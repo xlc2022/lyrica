@@ -1360,7 +1360,7 @@ starts them from the card, each one time.
 project. The user applies one or all from the call, each one time.
 
 - Local-only work needs a local-only project chat.
-- Existing child threads become siblings. They keep their state, their
+- Existing child threads and branches, and theirs, become siblings. They keep their state, their
   checklists and their wake-ups.
 
 #### `draft`
