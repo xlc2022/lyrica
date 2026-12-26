@@ -3,7 +3,7 @@ import { Models, Users, type CallContext } from "../src/index.ts";
 import { freshKeyring, profile } from "./helpers.ts";
 /** An MP4's first box, enough for the router's check. */
 export const mp4 = Buffer.from("000000186674797069736f6d0000020069736f6d69736f32", "hex");
-export const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aS1sAAAAASUVORK5CYII=", "base64");
+export const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAAEElEQVR4AQEFAPr/AP////8J+wP9o9FJCgAAAABJRU5ErkJggg==", "base64");
 export async function fakeImages() {
   const keyring = await freshKeyring(), users = new Users(keyring);
   const ada = await users.createUser("ada", "pw", profile("Ada"), { admin: true });

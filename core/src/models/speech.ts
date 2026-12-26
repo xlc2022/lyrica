@@ -35,14 +35,20 @@ export interface SpeechTarget {
   modelId: string;
   /** For messages: the endpoint's name. */
   name: string;
+  /** A paired model host, which keeps a request in its GPU's queue for up to 15 minutes, then answers `busy`. */
+  host?: boolean;
 }
+
+/** How long a transcription may take. A paired host's is past its queue's own limit, so a busy host isn't taken for one that is away. */
+const TRANSCRIBE_MS = 120_000;
+const HOST_TRANSCRIBE_MS = 20 * 60_000;
 
 /** Sends a WAV clip for transcription; the text comes back. */
 export async function transcribeAt(t: SpeechTarget, wav: Uint8Array, opts: { language?: string; signal?: AbortSignal } = {}): Promise<string> {
   const form = multipart({ model: t.modelId, response_format: "json", ...(opts.language ? { language: opts.language } : {}) }, { name: "clip.wav", type: "audio/wav", data: wav });
   const res = await t.fetch(`${t.baseUrl}/audio/transcriptions`, {
     method: "POST", headers: { ...bearer(t.apiKey), "content-type": form.type }, body: form.body,
-    signal: opts.signal ? AbortSignal.any([opts.signal, AbortSignal.timeout(120_000)]) : AbortSignal.timeout(120_000),
+    signal: AbortSignal.any([...(opts.signal ? [opts.signal] : []), AbortSignal.timeout(t.host ? HOST_TRANSCRIBE_MS : TRANSCRIBE_MS)]),
   });
   if (!res.ok) throw await answerError(res, t.name);
   const body = (await res.json().catch(() => undefined)) as { text?: unknown } | undefined;

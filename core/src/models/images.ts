@@ -1,6 +1,7 @@
 // Principle 2: image calls share the router's cloud boundary. No disk or logging.
 import { hostError, HostIdentityChanged, HostRefused } from "./host.ts";
 import { validateLoras, type LoraAsk } from "./loras.ts";
+import { transparentMask } from "./mask.ts";
 import { withProgress, type JobProgress } from "./progress.ts";
 import { FILES, postJob, readAnswer, type JobAnswer, type JobFiles } from "./job-files.ts";
 
@@ -183,12 +184,13 @@ async function openai(t: Target, r: ImageRequest, signal?: AbortSignal): Promise
     }
   }
   const inputs = [...(r.action === "edit" ? [r.image] : []), ...(r.references ?? [])];
+  const mask = r.action === "edit" && r.mask ? await transparentMask(r.image, r.mask, signal).catch((e: Error) => { signal?.throwIfAborted(); throw new HostRefused("invalid", e.message); }) : undefined;
   let body: string | FormData, path: string, headers: Record<string, string> = { authorization: `Bearer ${t.apiKey}` };
   if (inputs.length) {
     const form = new FormData();
     for (const [k, v] of Object.entries(fields)) form.append(k, v);
     inputs.forEach((i, n) => form.append("image[]", new Blob([Uint8Array.from(i.bytes)], { type: i.type }), `image-${n}.${i.type.split("/")[1]}`));
-    if (r.action === "edit" && r.mask) form.append("mask", new Blob([Uint8Array.from(r.mask.bytes)], { type: r.mask.type }), "mask.png");
+    if (mask) form.append("mask", new Blob([Uint8Array.from(mask)], { type: "image/png" }), "mask.png");
     body = form; path = "/images/edits";
   } else { body = JSON.stringify({ ...fields, ...(r.count === undefined ? {} : { n: r.count }) }); path = "/images/generations"; headers["content-type"] = "application/json"; }
   const out = await answer(t, path, body, headers, signal);

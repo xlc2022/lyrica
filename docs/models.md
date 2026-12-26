@@ -1343,6 +1343,8 @@ declares create, edit, mask, references, sizes, count and tier mappings.
   model-ID restriction.
 - Creation uses `/images/generations` (or multipart `/images/edits` with
   references). Editing uses multipart `/images/edits`.
+- A mask, white where the image can change, goes out as OpenAI reads it
+  (`mask.ts`): a PNG of the size of the image, transparent there.
 - Fast asks for low quality, and quality asks for high.
 - GPT Image 1 models use the nearest supported canvas shape. Other models
   get the requested dimensions.
@@ -1569,7 +1571,9 @@ How the capability is found:
 
 **`transcribe(ctx, wav, { language?, signal? })`** sends a 16 kHz mono WAV
 clip (a maximum of 10 minutes) to `/v1/audio/transcriptions`. It returns
-`{ text, resolution, audioSeconds }`.
+`{ text, resolution, audioSeconds }`. A paired host has 20 minutes to
+answer, because it keeps a request in the queue of its GPU for up to 15
+minutes. All other endpoints have 2 minutes.
 
 **`speak(ctx, text, { voice?, speed?, language?, instruct?, signal? })`**
 asks `/v1/audio/speech` for one piece of text with

@@ -1,3 +1,4 @@
+import { PhotonImage } from "@silvia-odwyer/photon-node";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { CloudModelForbidden, HostRefused, ImagesCut, PLAN_IMAGE_MODEL, type ImageRequest } from "../src/index.ts";
 import { cleanPng, imageAt } from "../src/models/images.ts";
@@ -6,7 +7,7 @@ import { loraFiles, matchLora } from "../src/models/loras.ts";
 
 import { fakeImages as setup, mp4 } from "./fake-images.ts";
 
-const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aS1sAAAAASUVORK5CYII=", "base64");
+const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAAEElEQVR4AQEFAPr/AP////8J+wP9o9FJCgAAAABJRU5ErkJggg==", "base64");
 const input = { bytes: png, type: "image/png" as const };
 afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks(); });
 
@@ -149,7 +150,18 @@ describe("image calls through the router (principles 1 and 2)", () => {
     expect(s.heard[2]!.path).toBe("/v1/images/edits");
     expect(form.get("prompt")).toBe("Add flowers");
     expect(form.getAll("image[]")).toHaveLength(2);
-    expect(form.get("mask")).toBeTruthy();
+  });
+  it("sends OpenAI a mask as it reads one: a PNG of the image's size, transparent where the agent's is white", async () => {
+    const s = await setup();
+    const picture = (width: number, height: number, grey: number[]) => new PhotonImage(Uint8Array.from(grey.flatMap((g) => [g, g, g, 255])), width, height);
+    const photo = { bytes: picture(4, 2, Array(8).fill(90)).get_bytes_jpeg(90), type: "image/jpeg" as const };
+    const mask = { bytes: picture(2, 1, [255, 0]).get_bytes(), type: "image/png" as const };
+    await s.models.image(s.ctx(), { action: "edit", prompt: "Add flowers", image: photo, mask });
+    const sent = (s.heard[0]!.body as FormData).get("mask") as File;
+    expect(sent.type).toBe("image/png");
+    const got = PhotonImage.new_from_byteslice(new Uint8Array(await sent.arrayBuffer()));
+    expect([got.get_width(), got.get_height()]).toEqual([4, 2]);
+    expect([...got.get_raw_pixels()].filter((_, i) => i % 4 === 3)).toEqual([0, 0, 255, 255, 0, 0, 255, 255]);
   });
   it("asks a host for up to 16 images, refuses more, and refuses past OpenAI's 10 before sending", async () => {
     const s = await setup();
