@@ -48,6 +48,7 @@ describe("hiding a sandbox run's credentials", () => {
 });
 
 import { removeSecrets, SECRET_REMOVED } from "../src/secrets.ts";
+import { quick } from "./quick.ts";
 
 describe("secret removal", () => {
   const shapes = [
@@ -134,11 +135,7 @@ describe("secret removal on crafted text", () => {
     ["headers that run into each other", fill("x-auth-token: authorization: ")],
     ["an unclosed backtick before keys", "token: `" + fill("token: bearer ")],
     ["backticks that open after every key", fill("token: `bearer `")],
-  ])("is quick on %s", (_name, text) => {
-    const started = performance.now();
-    removeSecrets(text);
-    expect(performance.now() - started).toBeLessThan(300);
-  });
+  ])("is quick on %s", (_name, text) => { quick(() => removeSecrets(text)); });
 
   it("still removes a token after a long run of near misses", () => {
     expect(removeSecrets(fill("eyJ-", " ") + "eyJhbGciOiJub25lIn0.eyJzdWIiOiJmaWN0aW9uIn0.bWFkZXVw")).toBe(fill("eyJ-", " ") + SECRET_REMOVED);

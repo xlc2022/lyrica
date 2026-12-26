@@ -144,7 +144,8 @@ reading them whole.
   lyricad's one thread, so it must not rescan: no class that runs past the
   bracket that opens another, no overlapping `\s*`, no `x+$` trim (loop
   instead). Check a new one with [recheck](https://makenowjust-labs.github.io/recheck/)
-  and time it on 64 KB of crafted input.
+  and time it on 64 KB of crafted input with `quick` (`core/test/quick.ts`),
+  which counts CPU time, so a busy runner can't fail it.
 - **Deleting code is progress.**
 
 ## Checks

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { createAssistantMessageEventStream, type AssistantMessage } from "@earendil-works/pi-ai";
 import { liftTones, MAX_TONE, ToneScanner, type ToneNote } from "../src/tone.ts";
+import { fill, quick } from "../../core/test/quick.ts";
 
 function scan(chunks: string[]) {
   const notes: ToneNote[] = [];
@@ -29,14 +30,9 @@ describe("tone notes lifted out of the agent's reply", () => {
     expect(scan([long])).toEqual({ text: long, notes: [] });
   });
 
-  it("reads crafted text in linear time", () => {
-    for (const unit of ["<tone>", "<tone>x</tone>", "<ton", `<tone>${"y".repeat(MAX_TONE)}`]) {
-      const crafted = unit.repeat(Math.ceil(65536 / unit.length));
-      const started = performance.now();
-      scan([crafted]);
-      scan(crafted.match(/[\s\S]{1,7}/g)!);
-      expect(performance.now() - started, unit).toBeLessThan(500);
-    }
+  it.each(["<tone>", "<tone>x</tone>", "<ton", `<tone>${"y".repeat(MAX_TONE)}`])("reads crafted text of nested %j in linear time", (unit) => {
+    const crafted = fill(unit);
+    quick(() => { scan([crafted]); scan(crafted.match(/[\s\S]{1,7}/g)!); }, 500);
   });
 
   it("lifts tags out of every event and the final message, and keeps the notes by the message Pi stores", async () => {

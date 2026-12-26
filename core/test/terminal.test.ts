@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { cleanOutput, foldOutput, jobNotice, MAX_COLUMN, SCREEN_ROWS, Terminal } from "../src/workspace/index.ts";
+import { quick } from "./quick.ts";
 
 describe("command output as a terminal shows it", () => {
   it("keeps a progress bar redrawn with carriage returns at its latest state", () => {
@@ -39,28 +40,23 @@ describe("command output as a terminal shows it", () => {
     // Up past the screen stops at its top: the first lines have scrolled out and stay.
     expect(foldOutput(`${lines}\x1b[99999A\rX`).split("\n").slice(0, 11)).toEqual([...Array.from({ length: 10 }, (_, i) => `line ${i}`), "Xine 10"]);
     const crafted = "\x1b[999999B\x1b[999999A\r\x1b[2J".repeat(4096) + "x\r".repeat(1 << 20);
-    const start = performance.now();
-    foldOutput(crafted);
-    expect(performance.now() - start).toBeLessThan(2000);
+    quick(() => foldOutput(crafted), 2000);
   });
 
   it("stays linear on erases and jumps that redo work, and gives no more than the output paid for", () => {
-    const time = (input: string) => { const start = performance.now(); const out = foldOutput(input); return { ms: performance.now() - start, out }; };
+    const fold = (input: string) => quick(() => foldOutput(input), 2000);
     // Erase to the cursor at the end of an ever longer line (PR review's case: 27.9 s before).
-    expect(time(("a".repeat(4000) + "\x1b[1K").repeat(4000)).ms).toBeLessThan(2000);
+    fold(("a".repeat(4000) + "\x1b[1K").repeat(4000));
     // A jump far right, then erase to it, then back to the start: each erase would blank 4,096 cells.
-    expect(time(`${"y".repeat(5000)}${"\x1b[1Gx\x1b[4000G\x1b[1K".repeat(1 << 20)}`).ms).toBeLessThan(2000);
+    fold(`${"y".repeat(5000)}${"\x1b[1Gx\x1b[4000G\x1b[1K".repeat(1 << 20)}`);
     // Clearing every line above, from the screen's last line, over and over.
-    expect(time(`${"l\n".repeat(SCREEN_ROWS)}${"\x1b[1J".repeat(1 << 21)}`).ms).toBeLessThan(2000);
+    fold(`${"l\n".repeat(SCREEN_ROWS)}${"\x1b[1J".repeat(1 << 21)}`);
     // Jumps that pad a line with spaces: what comes back can't outgrow the output by much.
     const pad = "\x1b[4096Gx\n".repeat(1 << 20);
-    const padded = time(pad);
-    expect(padded.ms).toBeLessThan(2000);
-    expect(padded.out.length).toBeLessThan(2 * pad.length + 65536);
-    const cleared = time("\x1b[256;1H\x1b[2J".repeat(1 << 20));
-    expect(cleared.out.length).toBe(0);
+    expect(fold(pad).length).toBeLessThan(2 * pad.length + 65536);
+    expect(fold("\x1b[256;1H\x1b[2J".repeat(1 << 20)).length).toBe(0);
     // One huge line overwritten at its start.
-    expect(time(`${"x".repeat(16 << 20)}\rY`).out.slice(0, 2)).toBe("Yx");
+    expect(fold(`${"x".repeat(16 << 20)}\rY`).slice(0, 2)).toBe("Yx");
   });
 
   it("starts its note in plain text even when a gap lands inside a sequence", () => {

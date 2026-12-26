@@ -2,6 +2,7 @@ import { spawn } from "node:child_process";
 import { describe, expect, it, vi } from "vitest";
 import { McpClient } from "@earendil-works/pi-mcp";
 import { mcpCommand, mcpCommandLine, mcpEnv, mcpPlace, mcpStdioTransport, probeMcpCommand, shellWords, whyItStopped, type McpProcess } from "../src/index.ts";
+import { quick } from "./quick.ts";
 
 // A local MCP server (docs/workspace.md, "MCP servers"): started by whoever hands the
 // transport a process (the thread's sandbox, in lyricad), spoken to on its
@@ -54,10 +55,7 @@ describe("why a local MCP server stopped", () => {
   });
 
   it("stays linear on crafted stderr", () => {
-    const t = Date.now();
-    whyItStopped("Error [".repeat(10_000) + "]");
-    whyItStopped("a".repeat(64 * 1024) + "Error: x");
-    expect(Date.now() - t).toBeLessThan(500);
+    quick(() => { whyItStopped("Error [".repeat(10_000) + "]"); whyItStopped("a".repeat(64 * 1024) + "Error: x"); }, 500);
   });
 });
 
