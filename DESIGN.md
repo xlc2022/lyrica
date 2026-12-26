@@ -4550,9 +4550,11 @@ console say so and name the oldest release that can read them.
   that stopped its use passed probation. The update note of that migration
   names it.
 - CI migrates databases that are built at the floor and at each released
-  schema version since (by code, never with real data). It checks that
-  nothing was lost. It also checks that, after an expand, the release
-  before still opens the databases.
+  schema since (from `core/test/released-schemas/`, never with real data).
+  It checks that nothing was lost and that each one gets the schema of a
+  new database. Thus a change to a baseline without a step fails. It also
+  checks that, after an expand, the release before still opens the
+  databases.
 
 **The floor.** After all deployments ran a release, its schema becomes the
 floor (`FLOOR` in `core/src/migrations.ts`).

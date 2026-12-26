@@ -3140,7 +3140,9 @@ interface ContextMeter { report(): ContextInfo | undefined; contextLines(): stri
   raises it). `STEPS[kind]` lists `MigrationStep { version, contract?,
   run(db) }` for `"self" | "user" | "pool"`, starting at `FLOOR[kind]` with a
   baseline that builds a new database; `SCHEMA` and `MIN_READER` are this
-  release's. `migrate(db, kind)` runs the missing steps in
+  release's. A schema change is always a new step: `core/test/released-schemas/`
+  holds the schemas of released builds, and a test migrates each to the schema
+  of a new database. `migrate(db, kind)` runs the missing steps in
   one transaction with foreign keys off, then `integrity_check` and
   `foreign_key_check`, and throws `MigrationFailed(kind, check)` leaving the
   database unchanged; opening one whose `min_reader` is above `SCHEMA`
