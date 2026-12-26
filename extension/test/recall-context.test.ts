@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { scopeOf } from "@lyrica/core";
 import { memorySections } from "../src/index.ts";
 import { saveLine } from "../src/tools.ts";
-import { formatHit, inContext, localOnlyWords, saysWordsOnly, search, WORDS_ONLY, wordsOnlyNote } from "../src/memory.ts";
+import { formatEntry, formatHit, inContext, localOnlyWords, saysWordsOnly, search, WORDS_ONLY, wordsOnlyNote } from "../src/memory.ts";
 import { lineOn } from "../../core/test/helpers.ts";
 import { withMemory } from "./helpers.ts";
 
@@ -26,6 +26,18 @@ describe("a past message the recall tool finds", () => {
     // A longer message stands on its own: only its thread comes along. A tool result is neither's words.
     expect(found).toMatch(/\(entry by Ada, \d{4}-\d{2}-\d{2}, thread "Board rebuild"\) The case is completely clean as well[^\n(]*$/m);
     expect(found).toMatch(/\(tool result, \d{4}-\d{2}-\d{2}, thread "Board rebuild"\) The lighthouse keeper/);
+  });
+});
+
+describe("a stored time shown to the agent", () => {
+  it("is in the user's time zone, as the date line is", async () => {
+    const m = await withMemory();
+    const { view, threadId } = m.thread();
+    const profile = { ...m.user.profile, timeZone: "Asia/Tokyo" };
+    const id = view.own.appendEntry(threadId, { piId: "late", role: "user", data: { type: "message", message: { role: "user", content: [{ type: "text", text: "The lighthouse is lit." }] } }, text: "The lighthouse is lit." }, "2026-10-22T19:30:00.000Z");
+    const at = scopeOf(view, threadId);
+    expect(formatHit(search(at, "lighthouse", {})[0]!, { id: m.user.id, profile })).toContain("2026-10-23");
+    expect(formatEntry(view.own.latestEntries(threadId, 1)[0]!, "Asia/Tokyo")).toBe(`[${id}] user (2026-10-23 04:30): The lighthouse is lit.`);
   });
 });
 

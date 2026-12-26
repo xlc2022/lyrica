@@ -322,11 +322,12 @@ export interface SleepRunRecord {
   /** Entries written before this are what the run covers. */
   until: string;
   /**
-   * Each phase's thread, whether it finished, and the limit it stopped at, if one. A Tidy that stopped part way also
+   * Each phase's thread, whether it finished, and the limit it stopped at or the error that ended it, if one (the
+   * error goes with Undo's data once memory is deleted, since a server's error can quote what it was sent). A Tidy that stopped part way also
    * keeps `scopes`: each scope it finished ("" for memory outside projects, else the project's ID), with the time its
    * material ran to, so the next run tidies only what is newer there.
    */
-  phases: Partial<Record<SleepPhase, { thread: string; done: boolean; limit?: SleepLimit; scopes?: Record<string, string> }>>;
+  phases: Partial<Record<SleepPhase, { thread: string; done: boolean; limit?: SleepLimit; error?: string; scopes?: Record<string, string> }>>;
   startedAt: string;
   finishedAt?: string;
 }
@@ -496,9 +497,9 @@ export class PoolReader {
     return rows.map(toThread);
   }
 
-  /** Whether the thread, or one it is under, is hidden. */
-  isHidden(threadId: string): boolean {
-    return !!this.db.prepare(`SELECT 1 FROM (${UNDER_HIDDEN}) WHERE id = ?`).get(threadId);
+  /** Every thread that is hidden, or is under one that is. */
+  hiddenThreads(): Set<string> {
+    return new Set((this.db.prepare(UNDER_HIDDEN).all() as { id: string }[]).map((r) => r.id));
   }
 
   /** The thread's Pi entries, in order, for `SessionManager.inMemory`. */
@@ -611,6 +612,10 @@ export class PoolReader {
   }
   openQuestion(thread: string): Question | undefined {
     return this.db.prepare("SELECT n, asked FROM questions WHERE thread = ? AND closed IS NULL").get(thread) as Question | undefined;
+  }
+  /** Every thread's open question, in the order the threads were made. */
+  openQuestions(): (Question & { thread: string })[] {
+    return this.db.prepare("SELECT q.thread, q.n, q.asked FROM questions q JOIN threads t ON t.id = q.thread WHERE q.closed IS NULL ORDER BY t.created_at").all() as (Question & { thread: string })[];
   }
   /** Read question words only through this thread's existing encrypted reader. */
   readAsk(thread: string, n: number): Ask | undefined {
@@ -2536,9 +2541,10 @@ export class PoolStore extends PoolReader {
     }
   }
 
-  /** Undo data may hold what was just deleted: no night before now can be undone. */
+  /** Undo data and a phase's error may hold what was just deleted: no night before now can be undone. */
   private clearUndo(): void {
     this.db.prepare("UPDATE sleep_runs SET undo = NULL WHERE undo IS NOT NULL").run();
+    this.db.prepare("UPDATE sleep_runs SET phases = json_remove(phases, '$.tidy.error', '$.dream.error', '$.wake.error') WHERE instr(phases, '\"error\"') > 0").run();
   }
 
   /**

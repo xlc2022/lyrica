@@ -17,6 +17,7 @@ function fakeSystemdCreds(): void {
   dirs.push(bin);
   writeFileSync(join(bin, "systemd-creds"), `#!/bin/sh
 case "$1" in
+  --version) echo "systemd 257 (257.3)" ;;
   encrypt) for a; do out="$a"; done; cat > "$out" ;;
   decrypt) for a; do last="$a"; done; cat "$4" ;;
 esac
