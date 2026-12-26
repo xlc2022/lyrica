@@ -151,10 +151,10 @@ the other features of a pool (`wakeups`, `routines`, `watches`, `skills`,
 
 A new pool database gets all of them in one baseline step of
 `core/src/migrations.ts`. Each later change is a numbered pool step there,
-never DDL in the memory module and never only an edit of the baseline: a
-database that exists does not run the baseline again. Step 27 brings the
-pools made from 2026-12-15 to 2026-12-24, when the baseline did change in
-place, to one schema.
+never DDL in the memory module. While every deployment starts again from
+empty databases (the operator, 2026-12-21), a change goes into the
+baseline itself, and the pool's version and floor go up with it. A database
+made before it is refused, and must be wiped.
 
 **Indexes.** Each query that runs on every turn or on a user's action
 reads an index, not every row, so its time stays the same as a pool
@@ -471,7 +471,10 @@ project page sets once.
   from a cloud model.
 - `vectorCount(model)` gives the progress, and how many items the model
   refused. Administration → Status shows both for each pool on its Memory
-  line ("· 3 refused" in warn colour), so a refusal is not hidden.
+  line ("· 3 refused" in warn colour), so a refusal is not hidden. An item is
+  refused only for its text (`400`, `413` or `422`, or the `invalid` or
+  `too_large` of a host). While the server is away, lacks the model or refuses the
+  key, the items wait and the embedder tries again.
 
 **Embedding calls.**
 
@@ -762,6 +765,9 @@ These words are indexed as all other General memory is, but:
   recall query, the reranker, the thread's title) uses the thread's
   settings at the time of the call, not those of when the session opened.
   Thus a switch to local-only during a turn applies to these calls at once.
+  The router reads the switch again just before it asks a cloud model, so a
+  call that is already under way (the next fallback, the next piece of a
+  message that is read aloud, an image that waits for its turn) stops too.
 - A turn that runs on a cloud chat model stops when its thread is switched
   to local-only, before its next request, and the thread shows why
   (`HostedThread.reload`). A turn whose first request is not sent yet is
@@ -769,7 +775,9 @@ These words are indexed as all other General memory is, but:
   (`parentChanged`).
 - General sleep never sees them, with any models. Its material and its
   prompts omit those threads and lines, and its tools hide them. Thus no
-  page, WAKE or journal entry contains them.
+  page, WAKE or journal entry contains them. If a thread becomes local-only
+  while a session of general sleep runs, that session stops before its next
+  request, and the next sleep does its work again.
 - A cloud Embeddings model never embeds them (`unembedded`, above). The
   embedder sends each batch to the listed model alone, so a local model's
   batch never falls back to a cloud model (docs/daemon.md, "The

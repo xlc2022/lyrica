@@ -912,7 +912,7 @@ describe("a model with no known context window", () => {
     // Save: the window is the model's, set by hand, and the waiting messages go in one turn.
     expect((await ada.post(`${path}/context`, { contextWindow: 262_144 })).status).toBe(200);
     await stream.until((e) => e.type === "context_unknown" && e.answered === 262_144);
-    await stream.until(is("turn_end"));
+    await stream.until(is("turn_end"), stream.events.findIndex(({ event }) => event.type === "context_unknown" && !!event.answered));
     expect(quiet.requests).toHaveLength(1);
     expect(JSON.stringify(quiet.requests[0]!.messages)).toContain("and the outro");
     expect((await ada.get<{ contextWindow: { value: number; source: string } }>(`${u}/offerings/${offeringId}/settings`)).body.contextWindow).toEqual({ value: 262_144, source: "hand" });
@@ -930,8 +930,10 @@ describe("a model with no known context window", () => {
     await d.services!.host.get(rt.ada.id, "general", thread.id).wakeChild("A background command ended.");
     await stream.until((e) => e.type === "context_unknown" && !!e.ask);
     expect(quiet.requests).toHaveLength(0);
-    expect((await ada.post(`${path}/context`, { contextWindow: 32_768 })).status).toBe(200);
     await stream.until(is("turn_end"));
+    const from = stream.events.length;
+    expect((await ada.post(`${path}/context`, { contextWindow: 32_768 })).status).toBe(200);
+    await stream.until(is("turn_end"), from);
     expect(JSON.stringify(quiet.requests.at(-1)!.messages)).toContain("A background command ended.");
     // A wake, not a message of the person's.
     const page = (await ada.get<MessagePage>(`${path}/messages`)).body;
@@ -945,9 +947,9 @@ describe("a model with no known context window", () => {
     const ep = (await ada.post<EndpointInfo>(`${u}/endpoints`, { name: "quiet", kind: "local", baseUrl: quiet.baseUrl })).body;
     await ada.put(`${u}/columns/general/chat`, { models: [{ offeringId: ep.models[0]!.id }] });
     await ada.post(`${path}/messages`, { text: "tidy the intro" });
-    await expect.poll(() => d.busy().length).toBe(1);
     await new Promise((r) => setTimeout(r, 400));
-    expect(d.busy()).toHaveLength(1);
+    // The question waits for a person, who may be away for days: it holds no update back.
+    expect(d.busy()).toEqual([]);
     const stream = ada.events(`${path}/events`);
     await stream.until(is("hello"));
     expect(stream.events[0]!.event).toMatchObject({ busy: false, queued: [{ text: "tidy the intro" }], contextAsk: { model: "quiet-model" } });

@@ -7,8 +7,8 @@ import type { Pool } from "./types/index.ts";
 // (project '') or belongs to one project chat. The person's are active at once; the agent's always wait
 // for the person's approval (a project thread's draft offers a project skill or a universal one).
 
-export const skillsTableSql = (table: string) => `
-CREATE TABLE ${table} (
+export const SKILLS_SCHEMA = `
+CREATE TABLE skills (
   name TEXT NOT NULL,
   state TEXT NOT NULL,
   project TEXT NOT NULL DEFAULT '',
@@ -20,9 +20,8 @@ CREATE TABLE ${table} (
   at TEXT NOT NULL,
   PRIMARY KEY (name, state, project)
 );
+CREATE INDEX skills_call ON skills(call);
 `;
-
-export const SKILLS_SCHEMA = `${skillsTableSql("skills")}CREATE INDEX skills_call ON skills(call);`;
 
 export const SKILL_LIMITS = { name: 64, description: 200, body: 8000, library: 100 } as const;
 const NAME = /^[a-z0-9]+(-[a-z0-9]+)*$/;

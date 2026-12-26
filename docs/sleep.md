@@ -466,7 +466,10 @@ material of the night, and says which scopes Tidy runs for (`tidyScopes`,
   the memory that the user edited; and the pages that changed.
 - General sleep omits the local-only threads of the user and the lines
   that cite them. Its prompts and its tools hide them, with any models
-  ([memory.md](memory.md), "Local-only threads").
+  ([memory.md](memory.md), "Local-only threads"). A session of general sleep
+  stops before its next request if a thread became local-only after the
+  session started. The run is then partial, and the next sleep reads that
+  material again without the thread.
 - A run probes the endpoint of each phase first.
 - The model of each phase is `sleep.<phase>` through the router, with the
   context of the pool. It is set as the chat model and the compaction model

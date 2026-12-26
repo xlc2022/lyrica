@@ -275,6 +275,23 @@ describe("read aloud", () => {
     expect((await late.arrayBuffer()).byteLength).toBeGreaterThan(0);
   });
 
+  it("ends at the next piece for a cloud voice once the thread goes local-only", async () => {
+    const { ada, speech, u, ep, path, turn, audio, nOf } = await setup("general", { gapMs: 20 });
+    await turn(Array.from({ length: 12 }, (_, i) => `Paragraph ${i} of the reply.`).join("\n\n"));
+    const cloud = (await ada.post<EndpointInfo>(`${u}/endpoints`, { name: "voices", kind: "cloud", baseUrl: ep.baseUrl })).body;
+    const voice = cloud.models.find((x) => x.modelId === "kokoro")!.id;
+    await ada.patch(`${u}/offerings/${voice}`, { speak: { voices: VOICES } });
+    expect((await ada.put(`${u}/columns/general/speech.speak`, { model: { offeringId: voice } })).status).toBe(200);
+    const res = await audio(`${path}/messages/${await nOf("assistant")}/speech`);
+    expect(res.status).toBe(200);
+    expect((await ada.patch(`${path}/settings`, { localOnly: true })).status).toBe(200);
+    const sent = speech.heard.length;
+    await res.arrayBuffer();
+    // The piece asked ahead may have gone; nothing after it.
+    expect(speech.heard.length).toBeLessThanOrEqual(sent);
+    expect(sent).toBeLessThan(12);
+  });
+
   it("stops the upstream call when the client goes away", async () => {
     const s = await setup("private", { gapMs: 1500 });
     await s.turn("One sentence here.\n\nAnd another one.\n\nAnd a third.");

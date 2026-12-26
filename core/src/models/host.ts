@@ -20,6 +20,11 @@ export class HostRefused extends Error {
   constructor(readonly code: string, message: string) { super(message); }
 }
 
+/** An endpoint that isn't a model host refused a request, with its HTTP status and a plain message. */
+export class EndpointRefused extends Error {
+  constructor(readonly status: number, message: string) { super(message); }
+}
+
 /** Pairing was refused or couldn't be completed, with a plain reason. */
 export class PairingFailed extends Error {}
 
@@ -341,5 +346,5 @@ export async function answerError(res: Response, what: string): Promise<Error> {
     const body = (await res.json()) as { error?: { message?: unknown } | string };
     message = typeof body.error === "string" ? body.error : String(body.error?.message ?? "");
   } catch { /* no JSON */ }
-  return new Error(`${what} refused the request (${res.status}${message ? `: ${message.slice(0, 200)}` : ""})`);
+  return new EndpointRefused(res.status, `${what} refused the request (${res.status}${message ? `: ${message.slice(0, 200)}` : ""})`);
 }

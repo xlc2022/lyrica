@@ -283,5 +283,5 @@ export function eventStream(
   res.write("retry: 3000\n\n");
   unsubscribe = subscribe((id, event) => { if (live()) res.write(`id: ${id}\nevent: ${event.type}\ndata: ${JSON.stringify(event)}\n\n`); }, end);
   // Ended while it subscribed.
-  if (over) unsubscribe();
+  if (over) stop();
 }

@@ -39,7 +39,7 @@ export type SpeechTask = "speech.transcribe" | "speech.speak";
 export { addressesOutside, discoverModels, inOwnNetwork, openRouterPrice, openRouterReasoning, probeUrl, type DiscoveredModel, type ModelDefaults, type ModelIdentity, type ModelPrice } from "./http.ts";
 export { baseName } from "./identity.ts";
 export { acceptedSettings, ANSWER_SETTINGS, payloadFields, replyCap, DEFAULT_CONTEXT, type AnswerSettings, type SettingSource } from "./settings.ts";
-export { fingerprint, HostIdentityChanged, HostRefused, hostOrigin, normaliseCode, PairingFailed, pairingProofs } from "./host.ts";
+export { EndpointRefused, fingerprint, HostIdentityChanged, HostRefused, hostOrigin, normaliseCode, PairingFailed, pairingProofs } from "./host.ts";
 export { useTailnetProxy } from "./tailnet.ts";
 export { type Entry, type Use } from "./refs.ts";
 export { claudeAlias, claudePlanModel, isClaudeModel, matchModel, meansClaude, namedOutright, sameModelName, singledOut, unmatched, type ClaudeAlias, type Match, type Named } from "./match.ts";
@@ -89,7 +89,7 @@ export class Models {
   private readonly alwaysThinks = new Set<string>();
   /** Models seen thinking though their server lists no thinking levels: they think on their own, so nothing says they can't. */
   private readonly thinksUnasked = new Set<string>();
-  private codexImages?: (userId: string, request: ImageRequest, signal?: AbortSignal) => Promise<GeneratedImage[]>;
+  private codexImages?: (userId: string, request: ImageRequest, signal?: AbortSignal, check?: () => void) => Promise<GeneratedImage[]>;
 
   /** The models each plan offers (setPlanCatalog). */
   private planCatalog: (kind: PlanKind) => DiscoveredModel[] = () => [];
@@ -118,6 +118,7 @@ export class Models {
       seen: (...a) => this.seen(...a),
       health: this.health,
       codexImages: () => this.codexImages,
+      isLocalOnly: (...a) => this.isLocalOnly(...a),
     });
   }
 
@@ -244,7 +245,7 @@ export class Models {
   // --- Subscription plans ---
 
   /** ChatGPT Images runs the user's own Codex; the daemon installs the runner, which knows where their encrypted home is. */
-  setCodexImages(run: (userId: string, request: ImageRequest, signal?: AbortSignal) => Promise<GeneratedImage[]>): void {
+  setCodexImages(run: (userId: string, request: ImageRequest, signal?: AbortSignal, check?: () => void) => Promise<GeneratedImage[]>): void {
     this.codexImages = run;
   }
 
@@ -521,19 +522,20 @@ export class Models {
     if (!ep) throw new Error(`no endpoint ${endpointId}`);
     const before = this.hostRemovals.get(endpointId);
     let found: DiscoveredModel[];
-    // A router's models it wasn't asked about (not loaded): they keep what /props said of them last time.
+    // LM Studio's and a router's models that aren't loaded: they keep what they were served with last time.
     const unasked = new Set<string>();
     try {
       if (ep.signedOut) throw new Error(`${ep.name} is signed out; sign in again`);
       found = ep.api === "host" ? await this.hostModels(ep) : isPlan(ep.api) ? this.planCatalog(ep.api)
         : ep.api === "claude-console" ? await discoverClaudeConsole(this.claudeConsoleKey(actor.id, ep.id)) : await discoverModels(ep.baseUrl, ep.apiKey);
       // LM Studio says which models are loaded and with what context: plan by that, like a host's.
-      // An unloaded one keeps the hand-set or default window: LM Studio loads it on demand at its own default, not its maximum.
+      // An unloaded one keeps the context it was last loaded with, else the hand-set one: its maximum isn't what LM Studio loads it at.
       const lm = ep.kind === "local" && ep.api !== "host" && !isPlan(ep.api) ? await lmStudioModels(ep.baseUrl, ep.apiKey) : null;
       if (lm) found = found.map((m) => {
         const l = lmStudioModel(lm, m.modelId);
         const served = l?.instances[0]?.context;
         const parallel = l?.instances[0]?.parallel;
+        if (l && !l.instances.length) unasked.add(m.modelId);
         // Its OpenAI-compatible list says nothing about images, thinking, embeddings or tools; its own API says.
         return { ...m, ...(served ? { servedContext: served } : {}), ...(parallel ? { servedParallel: parallel } : {}), ...(l ? { lmStudio: true } : {}), ...(m.vision === undefined && l?.vision !== undefined ? { vision: l.vision } : {}),
           ...(m.embedding === undefined && l?.embedding ? { embedding: true } : {}), ...(m.tools === undefined && l?.tools ? { tools: true } : {}),
@@ -614,8 +616,8 @@ export class Models {
           const id = have.get(m.modelId);
           if (id && unasked.has(m.modelId)) {
             const prev = JSON.parse((db.prepare("SELECT found FROM offerings WHERE id = ?").get(id) as { found: string }).found) as DiscoveredModel;
-            if (prev.llamaServer) m = { ...m, llamaServer: true, ...Object.fromEntries((["reasoning", "tools", "vision", "opensThinking", "servedParallel"] as const)
-              .filter((k) => m[k] === undefined && prev[k] !== undefined).map((k) => [k, prev[k]])) };
+            const keep = prev.llamaServer ? ["contextWindow", "reasoning", "tools", "vision", "opensThinking", "servedParallel"] as const : ["contextWindow", "servedContext", "servedParallel"] as const;
+            m = { ...m, ...(prev.llamaServer ? { llamaServer: true } : {}), ...Object.fromEntries(keep.filter((k) => m[k] === undefined && prev[k] !== undefined).map((k) => [k, prev[k]])) };
           }
           if (id) db.prepare("UPDATE offerings SET found = ?, missing_since = NULL WHERE id = ?").run(JSON.stringify(factsOf(m)), id);
           else {
@@ -1177,16 +1179,27 @@ export class Models {
   }
 
   /**
-   * Reads again what LM Studio says of a model before a request: the context
+   * Reads again what a model host or LM Studio says of a model before a request.
+   * A host's served context, Parallel and vision change with each load, and an
+   * automatic context fits what else is on the GPUs. From LM Studio: the context
    * it is loaded with, whether it has vision, and how it thinks. Each is kept
    * when it changed, so a load made in LM Studio itself is planned by from the
    * next request, and a model stored before discovery read vision or thinking
    * sees and thinks from then on. An unloaded model keeps its context. Nothing happens for other
-   * servers, or when LM Studio doesn't answer within `timeoutMs`.
+   * servers, or when the server doesn't answer within `timeoutMs`.
    */
   async refreshServed(userId: string, offeringId: string, timeoutMs = 1500): Promise<void> {
     const o = this.offering(userId, offeringId);
-    if (!o?.offering.lmStudio) return;
+    if (!o) return;
+    if (o.endpoint.api === "host" && !o.offering.recipe) {
+      const m = (await this.hostTextModels(o.endpoint, timeoutMs)).find((x) => x.modelId === o.offering.modelId);
+      const found = m && JSON.stringify(factsOf(m));
+      const update = (db: UserDb) => { if (found) db.prepare("UPDATE offerings SET found = ? WHERE id = ? AND found <> ?").run(found, offeringId, found); };
+      if (o.endpoint.shared) update(this.store.self());
+      else this.store.withUser(userId, update);
+      return;
+    }
+    if (!o.offering.lmStudio) return;
     const lm = await lmStudioModels(o.endpoint.baseUrl, o.endpoint.apiKey, timeoutMs);
     const m = lm && lmStudioModel(lm, o.offering.modelId);
     if (!m) return;
@@ -1275,7 +1288,10 @@ export class Models {
   async reloadModel(actor: User, offeringId: string): Promise<unknown> {
     const { endpoint, offering } = this.hostOffering(actor.id, offeringId);
     this.manageable(actor, endpoint.id);
-    return this.hostCall(endpoint, "POST", "/host/v1/models/reload", { model: offering.modelId }, undefined, LOAD_TIMEOUT);
+    const loaded = await this.hostCall(endpoint, "POST", "/host/v1/models/reload", { model: offering.modelId }, undefined, LOAD_TIMEOUT);
+    // The host reports a saved context, vision or Parallel once it has loaded with them.
+    await this.rediscover(actor, endpoint.id);
+    return loaded;
   }
 
   private hostOffering(userId: string, offeringId: string): { endpoint: Endpoint; offering: Offering } {
@@ -1632,26 +1648,14 @@ export class Models {
   }
 
   /** A host's text models, from its library (host/API.md "Models"). */
-  private async hostModels(ep: Endpoint): Promise<DiscoveredModel[]> {
+  private async hostTextModels(ep: Endpoint, timeoutMs?: number): Promise<DiscoveredModel[]> {
     const list = listIn<{
       id: string; displayName?: string; kind?: string; server?: string; engine?: string; sha256?: string | null; contextLength?: number | null; parallel?: number | null; size?: number; downloaded?: boolean; identity?: ModelIdentity | null; sampling?: Record<string, unknown> | null;
       loras?: { file?: unknown; strength?: unknown }[];
       capabilities?: { dspark?: boolean; ablate?: boolean; tools?: boolean; vision?: boolean; embedding?: boolean; reasoning?: string[] | null; opensThinking?: boolean; efforts?: Record<string, unknown>; transcribe?: boolean; speak?: { voices?: unknown; instruct?: unknown } | null };
-    }>(await this.hostCall(ep, "GET", "/host/v1/models"), "models");
+    }>(await this.hostCall(ep, "GET", "/host/v1/models", undefined, undefined, timeoutMs), "models");
     if (!list) throw new Error(`${ep.name} didn't return a model list`);
-    // Image and video models are recipes: only confirmed ones become offerings, so a proposal never resolves.
-    // A recipe that does nothing Lyrica can ask for isn't one, so it never shows as a chat model.
-    const recipes = (listIn<{ id: string; name: string; state: string; does?: string[]; useFor?: Offering["useFor"]; mask?: boolean; references?: number; takesLoras?: unknown; video?: { longestSeconds?: unknown; audio?: unknown } }>(await this.hostCall(ep, "GET", "/host/v1/recipes?state=confirmed").catch(() => []), "recipes") ?? [])
-      .filter((r) => r?.state === "confirmed" && r.does?.some((a) => RECIPE_ACTIONS.includes(a))).map((r) => ({
-        modelId: `recipe/${r.id}`, recipe: r.name, useFor: r.useFor ?? "both", ...(r.does?.includes("create") ? { image: true } : {}), ...(r.does?.includes("edit") ? { edit: true, ...(typeof r.mask === "boolean" ? { mask: r.mask } : {}) } : {}), ...(r.does?.includes("upscale") ? { upscale: true, ...(r.does.includes("upscale_video") ? { upscalesClips: true } : {}) } : {}),
-        ...((r.does?.includes("create") || r.does?.includes("edit")) && typeof r.references === "number" ? { references: r.references } : {}),
-        ...(r.does?.includes("video") ? { video: true } : {}), ...(r.does?.includes("animate") ? { animate: true } : {}),
-        ...(r.does?.includes("motion") ? { motion: true } : {}), ...(r.does?.includes("edit_video") ? { videoEdit: true } : {}), ...(r.does?.includes("extend") ? { extend: true } : {}),
-        ...(typeof r.video?.longestSeconds === "number" && r.video.longestSeconds > 0 ? { longestSeconds: r.video.longestSeconds } : {}),
-        ...(r.video?.audio === true ? { sound: true } : {}),
-        ...(Array.isArray(r.takesLoras) && r.takesLoras.length ? { loras: r.takesLoras.filter((f): f is string => typeof f === "string") } : {}),
-      } as DiscoveredModel));
-    return [...list.filter((m) => typeof m?.id === "string" && m.kind !== "image").map((m) => {
+    return list.filter((m) => typeof m?.id === "string" && m.kind !== "image").map((m) => {
       const levels = (m.capabilities?.reasoning ?? []).filter((l) => l !== "off");
       // A thinking switch in the chat template is on or off: one level.
       const reasoning = levels.filter((l): l is "low" | "medium" | "high" => ["low", "medium", "high"].includes(l));
@@ -1685,7 +1689,25 @@ export class Models {
         // The LoRAs it loads (host/API.md "Models"), which a thread may set other strengths for.
         ...(Array.isArray(m.loras) && m.loras.length ? { chatLoras: m.loras.flatMap((l) => typeof l?.file === "string" && typeof l.strength === "number" ? [{ file: l.file, strength: l.strength }] : []) } : {}),
       } as DiscoveredModel;
-    }), ...recipes];
+    });
+  }
+
+  /** Everything a host offers: its text models and its confirmed recipes. */
+  private async hostModels(ep: Endpoint): Promise<DiscoveredModel[]> {
+    const list = await this.hostTextModels(ep);
+    // Image and video models are recipes: only confirmed ones become offerings, so a proposal never resolves.
+    // A recipe that does nothing Lyrica can ask for isn't one, so it never shows as a chat model.
+    const recipes = (listIn<{ id: string; name: string; state: string; does?: string[]; useFor?: Offering["useFor"]; mask?: boolean; references?: number; takesLoras?: unknown; video?: { longestSeconds?: unknown; audio?: unknown } }>(await this.hostCall(ep, "GET", "/host/v1/recipes?state=confirmed").catch(() => []), "recipes") ?? [])
+      .filter((r) => r?.state === "confirmed" && r.does?.some((a) => RECIPE_ACTIONS.includes(a))).map((r) => ({
+        modelId: `recipe/${r.id}`, recipe: r.name, useFor: r.useFor ?? "both", ...(r.does?.includes("create") ? { image: true } : {}), ...(r.does?.includes("edit") ? { edit: true, ...(typeof r.mask === "boolean" ? { mask: r.mask } : {}) } : {}), ...(r.does?.includes("upscale") ? { upscale: true, ...(r.does.includes("upscale_video") ? { upscalesClips: true } : {}) } : {}),
+        ...((r.does?.includes("create") || r.does?.includes("edit")) && typeof r.references === "number" ? { references: r.references } : {}),
+        ...(r.does?.includes("video") ? { video: true } : {}), ...(r.does?.includes("animate") ? { animate: true } : {}),
+        ...(r.does?.includes("motion") ? { motion: true } : {}), ...(r.does?.includes("edit_video") ? { videoEdit: true } : {}), ...(r.does?.includes("extend") ? { extend: true } : {}),
+        ...(typeof r.video?.longestSeconds === "number" && r.video.longestSeconds > 0 ? { longestSeconds: r.video.longestSeconds } : {}),
+        ...(r.video?.audio === true ? { sound: true } : {}),
+        ...(Array.isArray(r.takesLoras) && r.takesLoras.length ? { loras: r.takesLoras.filter((f): f is string => typeof f === "string") } : {}),
+      } as DiscoveredModel));
+    return [...list, ...recipes];
   }
 
   // Plan limits: PlanLimits (plan-limits.ts) keeps them.
@@ -2238,6 +2260,11 @@ export class Models {
     });
   }
 
+  /** Whether a general thread is switched to local-only now. */
+  isLocalOnly(userId: string, threadId: string): boolean {
+    return this.store.withUser(userId, (db) => !!db.prepare("SELECT 1 FROM local_only_threads WHERE thread = ?").get(threadId));
+  }
+
   /** The user's general threads switched to local-only, a deleted one while memory holds its words: their words never go to a cloud model, in the background either. */
   localOnlyThreads(userId: string): string[] {
     return this.store.withUser(userId, (db) => (db.prepare("SELECT thread FROM local_only_threads ORDER BY thread").all() as { thread: string }[]).map((r) => r.thread));
@@ -2272,7 +2299,7 @@ export class Models {
       const thinking = (chosen ?? DEFAULT_THINKING) as ThinkingLevel;
       const fallback = choice?.fallback !== null && choice?.fallback !== undefined ? choice.fallback === 1 : setting("fallback") !== "off";
       return {
-        userId, pool, localOnly, ...(choice?.preset ? { preset: choice.preset } : {}), thinking: THINKING_LEVELS.includes(thinking) ? thinking : DEFAULT_THINKING, ...(chosen ? {} : { thinkingUnset: true }), fallback,
+        userId, pool, threadId, localOnly, ...(choice?.preset ? { preset: choice.preset } : {}), thinking: THINKING_LEVELS.includes(thinking) ? thinking : DEFAULT_THINKING, ...(chosen ? {} : { thinkingUnset: true }), fallback,
         ...(choice?.context ? { contextLimit: choice.context } : {}),
         ...(ablate ? { ablate: ablate === "on" } : {}),
         ...(loras ? { loras: JSON.parse(loras) as ThreadLoras } : {}),

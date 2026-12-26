@@ -1967,8 +1967,10 @@ LM Studio (`GET /api/v1/models` adjacent to `/v1`). When it answers:
 
 - **Context.** The `context_length` of a loaded model becomes its served
   context, which overrides one that was set by hand. A model that is not
-  loaded keeps the hand-set window or the default window, because LM Studio
-  loads it on demand at its own default context.
+  loaded keeps the context with which it was last loaded. If it was never
+  seen loaded, it keeps the hand-set window: its maximum is not the context
+  at which LM Studio loads it. A model that a llama.cpp router lists as not
+  loaded keeps its last context in the same manner.
 - **Vision and thinking.** Its `capabilities.vision` becomes the vision of
   the model, and `capabilities.reasoning` becomes its thinking, because
   `/v1/models` says neither.
@@ -2038,6 +2040,12 @@ sent with a chat request.
   (`DEFAULT_CONTEXT`, 131,072). Compaction and group fitting use that
   context window. A turn never runs on an assumed one: see "A context
   window nothing reports".
+
+**Model hosts.** What the host serves a model with (its context, Parallel
+and vision) is read again before each turn on that model, when its Settings
+open (`refreshServed`), and after Save and reload (`reloadModel`). A saved
+setting applies at the next load, and an automatic context fits what else is
+on the GPUs. Thus each load can change them.
 
 **LM Studio.** The loaded context, the parallel slots, the vision and the
 thinking of LM Studio are read again before each turn on that model, and
@@ -2453,6 +2461,17 @@ it bundles). Claude Code runs with:
 - no CLAUDE.md or AGENTS.md
 - the `claude_code` system prompt preset, with the prompt of Lyrica
   appended
+
+Claude Code passes on what the harness sends:
+
+- It adds no content of its own choosing to a message
+  (`CLAUDE_CODE_DISABLE_ATTACHMENTS`).
+- A message that starts with `/` gets a space in front. Without it, Claude
+  Code runs the message as one of its own commands and the model does not
+  see it.
+- A tool result of up to 200,000 characters arrives whole
+  (`anthropic/maxResultSizeChars`). Above its own limit of approximately
+  50,000, Claude Code sends only the first 2 KB.
 
 The harness gives tools through an in-process MCP server. A tool call ends
 the Pi request as that of each model does. Pi runs the tool in the sandbox

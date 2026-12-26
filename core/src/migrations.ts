@@ -7,7 +7,7 @@ import { ARTIFACTS_SCHEMA } from "./store/artifacts.ts";
 import { OUTPUTS_SCHEMA } from "./store/outputs.ts";
 import { DREAM_READS_SCHEMA, POOL_SCHEMA, RECALLS_SCHEMA, RENAMES_SCHEMA, ROUTINES_SCHEMA, TONES_SCHEMA, VECTORS_SCHEMA, WAKEUPS_SCHEMA, WATCHES_SCHEMA } from "./store/schema.ts";
 import { CHANGES_SCHEMA } from "./workspace/changes.ts";
-import { SKILLS_SCHEMA, skillsTableSql } from "./skills.ts";
+import { SKILLS_SCHEMA } from "./skills.ts";
 import { MACHINES_SCHEMA, ORIGINS_SCHEMA, WORKSPACE_SCHEMA } from "./workspace/settings.ts";
 
 // Every encrypted database's schema history. Each database records its schema
@@ -41,7 +41,7 @@ export class SchemaTooNew extends Error {
 /** A database from before FLOOR, which this release no longer brings up: an older release must migrate it first. */
 export class SchemaTooOld extends Error {
   constructor(readonly kind: DbKind, readonly version: number, readonly floor: number) {
-    super(`this ${kind} database has schema ${version}; this release migrates from ${floor} (the release of 2026-12-14) on`);
+    super(`this ${kind} database has schema ${version}; this release needs ${floor} or later`);
     this.name = "SchemaTooOld";
   }
 }
@@ -203,91 +203,11 @@ const PUSH_SENT_SCHEMA = `
 CREATE TABLE IF NOT EXISTS push_sent (id TEXT PRIMARY KEY, at INTEGER NOT NULL);
 `;
 
-/** Pool step 27. Each part looks at what the pool has, so a pool that is already right stays as it is. */
-function settlePool(db: Db): void {
-  const has = (name: string) => !!db.prepare("SELECT 1 FROM sqlite_master WHERE name = ?").get(name);
-  const hasColumn = (table: string, column: string) => !!db.prepare("SELECT 1 FROM pragma_table_info(?) WHERE name = ?").get(table, column);
-  // The dropped tables hold words, or hashes of them: their pages are overwritten.
-  db.pragma("secure_delete = ON");
-
-  db.exec(`
-    CREATE INDEX IF NOT EXISTS entries_user_at ON entries (created_at) WHERE role = 'user' AND unlogged = 0;
-    CREATE INDEX IF NOT EXISTS entries_at ON entries (created_at) WHERE unlogged = 0;
-    CREATE INDEX IF NOT EXISTS entries_orig ON entries (orig) WHERE orig IS NOT NULL;
-    CREATE INDEX IF NOT EXISTS vectors_model ON vectors (model, refused);
-    CREATE INDEX IF NOT EXISTS vectors_held ON vectors (model) WHERE vec IS NOT NULL;`);
-
-  // #1612: one search table became one for lines and one for entries, with a row map.
-  if (has("search")) {
-    db.exec(`
-      CREATE VIRTUAL TABLE search_lines USING fts5 (id UNINDEXED, text, tokenize = 'unicode61 remove_diacritics 2');
-      CREATE VIRTUAL TABLE search_entries USING fts5 (id UNINDEXED, text, tokenize = 'unicode61 remove_diacritics 2');
-      INSERT INTO search_lines (search_lines, rank) VALUES ('secure-delete', 1);
-      INSERT INTO search_entries (search_entries, rank) VALUES ('secure-delete', 1);
-      CREATE TABLE search_rows (
-        id    TEXT PRIMARY KEY,
-        kind  TEXT NOT NULL CHECK (kind IN ('line', 'entry')),
-        row   INTEGER NOT NULL,
-        model TEXT
-      ) WITHOUT ROWID;
-      CREATE INDEX search_rows_model ON search_rows (model);
-      INSERT INTO search_lines (rowid, id, text) SELECT rowid, id, text FROM search WHERE kind = 'line';
-      INSERT INTO search_entries (rowid, id, text) SELECT rowid, id, text FROM search WHERE kind = 'entry';
-      INSERT INTO search_rows (id, kind, row, model) SELECT s.id, s.kind, s.rowid, v.model FROM search s LEFT JOIN vectors v ON v.id = s.id;
-      DROP TABLE search;`);
-  }
-
-  // #1662: a revision's ID is never used again, nor one that the last night's Undo would put back.
-  if (!/AUTOINCREMENT/.test((db.prepare("SELECT sql FROM sqlite_master WHERE name = 'revisions'").get() as { sql: string }).sql)) {
-    db.exec(`
-      CREATE TABLE revisions_kept (
-        id         INTEGER PRIMARY KEY AUTOINCREMENT,
-        item       TEXT NOT NULL,
-        body       TEXT NOT NULL,
-        author     TEXT NOT NULL,
-        created_at TEXT NOT NULL
-      );
-      INSERT INTO revisions_kept (id, item, body, author, created_at) SELECT id, item, body, author, created_at FROM revisions;
-      DROP TABLE revisions;
-      ALTER TABLE revisions_kept RENAME TO revisions;
-      CREATE INDEX revisions_item ON revisions (item, id);
-      UPDATE sqlite_sequence SET seq = max(seq, (SELECT coalesce(max(json_extract(r.value, '$.id')), 0)
-        FROM sleep_runs s, json_each(s.undo) u, json_each(u.value, '$.revisions') r WHERE s.undo IS NOT NULL AND u.type = 'object')) WHERE name = 'revisions';`);
-  }
-
-  // #1680: the messages a deleted line came from are excluded whole, in place of the line's word hashes.
-  db.exec("CREATE TABLE IF NOT EXISTS excluded_sources (entry TEXT PRIMARY KEY) WITHOUT ROWID");
-  if (hasColumn("tombstones", "sources")) {
-    // As PoolStore's sourceId: a message under its original's ID, while it or a copy of it is still here.
-    const entry = db.prepare("SELECT orig FROM entries WHERE thread = ? AND n = ? AND unlogged = 0");
-    const copy = db.prepare("SELECT 1 FROM entries WHERE orig = ? AND unlogged = 0 LIMIT 1");
-    const exclude = db.prepare("INSERT OR IGNORE INTO excluded_sources (entry) VALUES (?)");
-    const sources = db.prepare("SELECT DISTINCT j.value AS id FROM tombstones t, json_each(t.sources) j WHERE t.kind = 'line' AND t.deleted_by != 'sleep'").all() as { id: string }[];
-    for (const { id } of sources) {
-      const m = /^e:(.+)#(\d+)$/.exec(id);
-      if (!m) continue;
-      const row = entry.get(m[1], Number(m[2])) as { orig: string | null } | undefined;
-      if (row) exclude.run(row.orig ?? id);
-      else if (copy.get(id)) exclude.run(id);
-    }
-    db.exec(`
-      CREATE TABLE tombstones_kept (
-        id          TEXT PRIMARY KEY,
-        kind        TEXT NOT NULL,
-        deleted_by  TEXT NOT NULL,
-        deleted_at  TEXT NOT NULL
-      );
-      INSERT INTO tombstones_kept (id, kind, deleted_by, deleted_at) SELECT id, kind, deleted_by, deleted_at FROM tombstones;
-      DROP TABLE tombstones;
-      ALTER TABLE tombstones_kept RENAME TO tombstones;`);
-  }
-}
-
 /**
- * The schema every database is at or past: the release of 2026-12-14, when every deployment was installed fresh. A
- * pool's is the pages of lines (docs/memory.md), which every deployment starts from empty.
+ * The schema every database is at or past. self and user: the release of 2026-12-14, when every deployment was
+ * installed fresh. pool: 27, of 2026-12-26, since pools before it differ under one version; no deployment holds one to keep.
  */
-export const FLOOR: Record<DbKind, number> = { self: 5, user: 31, pool: 25 };
+export const FLOOR: Record<DbKind, number> = { self: 5, user: 31, pool: 27 };
 
 export const STEPS: Record<DbKind, MigrationStep[]> = {
   self: [{
@@ -326,26 +246,6 @@ export const STEPS: Record<DbKind, MigrationStep[]> = {
       db.exec(POOL_SCHEMA + WAKEUPS_SCHEMA + ROUTINES_SCHEMA + WATCHES_SCHEMA + SKILLS_SCHEMA + VECTORS_SCHEMA + RENAMES_SCHEMA + RECALLS_SCHEMA
         + ARTIFACTS_SCHEMA + OUTPUTS_SCHEMA + TONES_SCHEMA + DREAM_READS_SCHEMA);
     },
-  }, {
-    // Skills gain a scope (DESIGN.md, "Skills"): universal (project '') or one project chat. Adds a column and makes
-    // the key include it, so a project skill and a universal skill can share a name. Existing skills become universal.
-    version: 26,
-    run(db) {
-      const cols = db.prepare("SELECT name, pk FROM pragma_table_info('skills')").all() as { name: string; pk: number }[];
-      const key = cols.filter((c) => c.pk > 0).sort((a, b) => a.pk - b.pk).map((c) => c.name).join(",");
-      if (cols.some((c) => c.name === "project") && key === "name,state,project") return;
-      const hasProject = cols.some((c) => c.name === "project");
-      db.exec("DROP INDEX IF EXISTS skills_call");
-      db.exec(skillsTableSql("skills_scoped"));
-      db.prepare(`INSERT INTO skills_scoped (name, state, project, description, body, author, thread, call, at)
-        SELECT name, state, ${hasProject ? "project" : "''"}, description, body, author, thread, call, at FROM skills`).run();
-      db.exec("DROP TABLE skills; ALTER TABLE skills_scoped RENAME TO skills; CREATE INDEX skills_call ON skills(call);");
-    },
-  }, {
-    // Between 2026-12-15 and 2026-12-24 the pool baseline changed in place, so pools of versions 25 and 26 differ. This
-    // brings each of them to one schema. Contract: a release from before #1680 needs the tombstone columns that go.
-    version: 27, contract: true,
-    run: settlePool,
   }],
 };
 

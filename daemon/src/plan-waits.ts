@@ -1,7 +1,8 @@
 // Plans out of usage (docs/models.md, "Subscription plans"): a thread or a
 // sleep run on a plan that reached its usage limit waits for the reset rather
 // than falling back, unless the user chooses to fall back until then. Nothing
-// is stored here: the threads come from their wake-ups, sleep from its waits.
+// is stored here: a thread the limit cut off comes from its wake-up, one whose
+// message waits from its host, sleep from its waits.
 import { isPlan, type Pool, type User } from "@lyrica/core";
 import { HttpError } from "./http.ts";
 import type { Lyricad } from "./lyricad.ts";
@@ -32,7 +33,7 @@ export function threadPlanWait(d: Lyricad, userId: string, pool: Pool, thread: s
 
 /** Everything of the user's waiting for a plan to reset, by plan. */
 export function planWaits(d: Lyricad, userId: string): PlanWait[] {
-  const { models, wakeups, sleep } = d.services!;
+  const { host, models, wakeups, sleep } = d.services!;
   const by = new Map<string, PlanWait>();
   const of = (endpointId: string): PlanWait | undefined => {
     const until = models.planLimitedUntil(endpointId);
@@ -43,7 +44,7 @@ export function planWaits(d: Lyricad, userId: string): PlanWait[] {
     return w;
   };
   const seen = new Set<string>();
-  for (const { pool, thread } of wakeups.waitingForPlans(userId)) {
+  for (const { pool, thread } of [...wakeups.waitingForPlans(userId), ...host.waitingForPlans(userId)]) {
     if (seen.has(`${pool}/${thread}`)) continue;
     seen.add(`${pool}/${thread}`);
     const t = threadPlanWait(d, userId, pool, thread);
@@ -55,21 +56,27 @@ export function planWaits(d: Lyricad, userId: string): PlanWait[] {
 
 /** The user falls back from a limited plan until it resets: its waiting threads and sleep carry on now, on the next model. */
 export function fallBack(d: Lyricad, userId: string, endpointId: string): void {
-  const { models, wakeups, sleep } = d.services!;
+  const { models } = d.services!;
   if (!isPlan(models.endpoint(userId, endpointId)?.api)) throw new HttpError(404, "no such plan");
   const waiting = planWaits(d, userId).find((w) => w.endpointId === endpointId);
   if (!models.fallBackFromLimit(endpointId)) throw new HttpError(409, "this plan hasn't reached its usage limit");
+  carryOn(d, userId, waiting);
+}
+
+/** What waited for a plan goes now. */
+function carryOn(d: Lyricad, userId: string, waiting: PlanWait | undefined): void {
+  const { host, wakeups, sleep } = d.services!;
+  for (const { pool, thread } of waiting?.threads ?? []) host.peek(userId, pool, thread)?.planOver();
   if (waiting) wakeups.resumeNow(userId, waiting.threads);
   sleep.resumeWaiting();
 }
 
 /** The user clears a plan's limit by hand, as it wasn't true: its waiting threads and sleep carry on now, on the plan. */
 export function clearLimit(d: Lyricad, user: User, endpointId: string): void {
-  const { models, wakeups, sleep } = d.services!;
+  const { models } = d.services!;
   if (!isPlan(models.endpoint(user.id, endpointId)?.api)) throw new HttpError(404, "no such plan");
   // Who waits is read while the limit still holds: a thread's wait is found from it.
   const waiting = planWaits(d, user.id).find((w) => w.endpointId === endpointId);
   if (!models.clearPlanLimit(user, endpointId)) throw new HttpError(409, "this plan hasn't reached its usage limit");
-  if (waiting) wakeups.resumeNow(user.id, waiting.threads);
-  sleep.resumeWaiting();
+  carryOn(d, user.id, waiting);
 }
