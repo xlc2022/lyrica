@@ -1344,7 +1344,7 @@ declares create, edit, mask, references, sizes, count and tier mappings.
 - Creation uses `/images/generations` (or multipart `/images/edits` with
   references). Editing uses multipart `/images/edits`.
 - A mask, white where the image can change, goes out as OpenAI reads it
-  (`mask.ts`): a PNG of the size of the image, transparent there.
+  (`mask.ts`): a PNG of the size of the image, transparent there. Either picture may have at most 50 megapixels.
 - Fast asks for low quality, and quality asks for high.
 - GPT Image 1 models use the nearest supported canvas shape. Other models
   get the requested dimensions.

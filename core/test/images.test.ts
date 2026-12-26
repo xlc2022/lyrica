@@ -162,6 +162,12 @@ describe("image calls through the router (principles 1 and 2)", () => {
     const got = PhotonImage.new_from_byteslice(new Uint8Array(await sent.arrayBuffer()));
     expect([got.get_width(), got.get_height()]).toEqual([4, 2]);
     expect([...got.get_raw_pixels()].filter((_, i) => i % 4 === 3)).toEqual([0, 0, 255, 255, 0, 0, 255, 255]);
+    // A picture whose header says it is huge is refused before it is decoded.
+    const huge = Buffer.from(mask.bytes);
+    huge.writeUInt32BE(20_000, 16);
+    huge.writeUInt32BE(20_000, 20);
+    await expect(s.models.image(s.ctx(), { action: "edit", prompt: "Add flowers", image: photo, mask: { bytes: huge, type: "image/png" } })).rejects.toThrow(/at most 50 megapixels/);
+    expect(s.heard).toHaveLength(1);
   });
   it("asks a host for up to 16 images, refuses more, and refuses past OpenAI's 10 before sending", async () => {
     const s = await setup();

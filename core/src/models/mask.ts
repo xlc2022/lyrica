@@ -1,5 +1,6 @@
 import { fileURLToPath } from "node:url";
 import { Worker } from "node:worker_threads";
+import { imageSize } from "./image-size.ts";
 import type { ImageInput } from "./images.ts";
 
 // An edit's mask as OpenAI reads it. The agent's masks are white where the image may change, as model hosts take
@@ -24,8 +25,17 @@ for (let i = 0; i < px.length; i += 4) {
 parentPort.postMessage(new PhotonImage(px, width, height).get_bytes());
 `;
 
+/** The largest picture decoded here, read from its header first: a decoded one takes about 20 bytes a pixel. */
+const MAX_PIXELS = 50_000_000;
+
 /** `mask`, white where `image` may change, as a PNG of the image's size that is transparent there and opaque elsewhere. */
-export function transparentMask(image: ImageInput, mask: ImageInput, signal?: AbortSignal): Promise<Uint8Array> {
+export async function transparentMask(image: ImageInput, mask: ImageInput, signal?: AbortSignal): Promise<Uint8Array> {
+  signal?.throwIfAborted();
+  for (const picture of [image, mask]) {
+    const size = imageSize(picture.bytes);
+    if (!size) throw new Error("the image or its mask couldn't be read");
+    if (size.width * size.height > MAX_PIXELS) throw new Error(`a masked edit takes pictures of at most ${MAX_PIXELS / 1_000_000} megapixels`);
+  }
   return new Promise((resolve, reject) => {
     const worker = new Worker(SOURCE, { eval: true, workerData: { photon: fileURLToPath(import.meta.resolve("@silvia-odwyer/photon-node")), image: image.bytes, mask: mask.bytes } });
     const stop = () => { void worker.terminate(); reject(signal!.reason as Error); };
