@@ -149,7 +149,7 @@ export function adminRoutes(c: RouteContext): Route[] {
       const keys = [`login:${user.login.toLowerCase()}`, `ip:${r.ip}`];
       await limited(d, keys, async () => { if (!(await s().users.checkPassword(user, String(password ?? "")))) throw new AuthError(); }, "that isn't your password");
       const done = await d.wipeMemory(user.id, keepSkills === true);
-      return { wiped: done.wiped, busy: wipeBusy(d, done.busy) };
+      return { ...done, busy: wipeBusy(d, done.busy) };
     }),
     route("GET", `${u}/admin/wipe`, (r): Api.WipeResult => { d.adminFor(r); return { wiped: false, busy: wipeBusy(d, d.busy()) }; }),
     route("POST", `${u}/admin/wipe`, async (r): Promise<Api.WipeResult> => {
@@ -160,7 +160,7 @@ export function adminRoutes(c: RouteContext): Route[] {
       const keys = [`login:${actor.login.toLowerCase()}`, `ip:${r.ip}`];
       await limited(d, keys, async () => { if (!(await s().users.checkPassword(actor, String(password ?? "")))) throw new AuthError(); }, "that isn't your password");
       const done = await d.wipeMemory(undefined, keepSkills === true);
-      return { wiped: done.wiped, busy: wipeBusy(d, done.busy) };
+      return { ...done, busy: wipeBusy(d, done.busy) };
     }),
     // Delete user (Administration → Users): another user, with the administrator's own password.
     route("GET", `${u}/admin/users/:targetId/delete`, (r): Api.DeleteUserResult => {

@@ -1,13 +1,14 @@
 // Wiping memory (DESIGN.md, "Wiping memory"): an administrator, with their own
 // password and the box ticked, deletes every user's threads and memories in
 // both pools. Users, passwords and endpoints stay; running work is stopped first.
-import { existsSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import { KEPT_USER_TABLES, WIPED_USER_TABLES } from "@lyrica/core";
 import { fakeOpenAI } from "../../core/test/fake-openai.ts";
 import type { EndpointInfo, Skills, ThreadSummary, WipeResult } from "../src/api.ts";
 import { browser, daemon, enc, localModel, login, runtime } from "./helpers.ts";
+import { homeRunnable } from "../../core/test/tools.ts";
 
 describe("wiping memory", () => {
   it("empties both pools for every user and keeps logins, endpoints and settings", async () => {
@@ -124,6 +125,30 @@ describe("wiping memory", () => {
     const db = d.services!.users.userDb(rt.ada.id);
     expect(db.prepare("SELECT count(*) AS n FROM pinned_threads").get()).toEqual({ n: 1 });
     expect(existsSync(join(rt.home, "users", rt.ada.id, "general.db"))).toBe(true);
+  });
+
+  it.runIf(homeRunnable)("takes a thread's read-only folders, and loads scheduled turns again even when files can't go", async () => {
+    const rt = await runtime();
+    const { base, d } = await daemon(rt);
+    await browser(base).post("/api/unlock", { passphrase: "passphrase" });
+    const ada = await login(base, "ada", "pw");
+    const au = `/api/u/${rt.ada.id}`;
+    const wipe = async () => (await ada.post<WipeResult>(`${au}/me/wipe`, { password: "pw", understood: true })).body;
+    const s = d.services!, threads = join(s.workspace.homeDir(rt.ada.id), "threads");
+    // As Go leaves its module cache.
+    const mod = join(threads, "web%2Ft", "go", "pkg", "mod", "example.com@v1");
+    mkdirSync(mod, { recursive: true });
+    writeFileSync(join(mod, "f.go"), "");
+    chmodSync(mod, 0o555);
+    expect(await wipe()).toEqual({ wiped: true, busy: [] });
+    expect(readdirSync(threads)).toEqual([]);
+
+    // Not a folder: the removal fails.
+    rmSync(threads, { recursive: true });
+    writeFileSync(threads, "");
+    const loads = [vi.spyOn(s.wakeups, "load"), vi.spyOn(s.routines, "load"), vi.spyOn(s.forge, "load")];
+    expect(await wipe()).toEqual({ wiped: true, busy: [], filesLeft: true });
+    for (const load of loads) expect(load).toHaveBeenCalledWith(rt.ada.id);
   });
 
   it("keeps active universal skills when asked, for an unlocked user at once and a locked one at their next unlock, and drops project skills", async () => {
