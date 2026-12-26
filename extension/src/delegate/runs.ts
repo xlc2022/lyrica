@@ -762,6 +762,12 @@ export class Delegation {
     return [...this.live.values()].filter((r) => r.status !== "question" || r.subagents.some((s) => s.status === "running")).map((r) => ({ userId: r.parent.user.id, pool: r.parent.pool, threadId: r.parent.threadId }));
   }
 
+  /** Whether a subagent works in the thread now, or waits there for its parent's answer. */
+  atWork(userId: string, pool: Pool, threadId: string): boolean {
+    return [...this.live.values()].some((r) => r.parent.user.id === userId && r.parent.pool === pool
+      && r.subagents.some((s) => s.ctx.threadId === threadId && LIVE_STATUSES.includes(s.status)));
+  }
+
   /** Stops every live run, or one user's, and waits until they have ended. For Lock and shutdown. */
   async stopAll(userId?: string): Promise<void> {
     const runs = [...this.live.values()].filter((r) => !userId || r.parent.user.id === userId);

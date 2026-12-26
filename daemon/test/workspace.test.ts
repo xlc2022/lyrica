@@ -89,6 +89,47 @@ describe("lyricad and the home workspace", () => {
     expect(h.mounted()).toEqual([rt.sam.id, rt.sam.id]);
   });
 
+  it("signs in after a Lock pressed while the home was mounting, with the home and the scheduled turns there", async () => {
+    const rt = await runtime();
+    const order: string[] = [];
+    let release!: () => void;
+    let entered!: () => void;
+    const gate = new Promise<void>((r) => { release = r; });
+    const mounting = new Promise<void>((r) => { entered = r; });
+    vi.spyOn(Workspace.prototype, "mountHome").mockImplementation(async () => { entered(); await gate; order.push("mounted"); return ""; });
+    vi.spyOn(Workspace.prototype, "unmountHome").mockImplementation(async () => { order.push("unmounted"); });
+    const { base, d } = await daemon(rt);
+    await browser(base).post("/api/unlock", { passphrase: "passphrase" });
+    vi.spyOn(d.services!.wakeups, "load").mockImplementation(() => { order.push("scheduled"); });
+    const signedIn = login(base, "sam", "pw2");
+    await mounting;
+    const locked = d.lockUser(rt.sam.id);
+    // The lock has stopped the work and dropped the key; the mount ends only now.
+    await vi.waitFor(() => expect(d.keyring.hasUserKey(rt.sam.id)).toBe(false));
+    release();
+    await locked;
+    const sam = await signedIn;
+    expect(order).toEqual(["mounted", "unmounted", "mounted", "scheduled"]);
+    expect((await sam.get(`/api/u/${rt.sam.id}/me`)).status).toBe(200);
+  });
+
+  it("mounts a home once for two sign-ins at the same moment", async () => {
+    const rt = await runtime();
+    const h = homes();
+    const { base } = await daemon(rt);
+    await browser(base).post("/api/unlock", { passphrase: "passphrase" });
+    let release!: () => void;
+    const gate = new Promise<string>((r) => { release = () => r(""); });
+    vi.mocked(Workspace.prototype.mountHome).mockReturnValue(gate);
+    const first = login(base, "sam", "pw2");
+    await vi.waitFor(() => expect(h.mounted()).toHaveLength(1));
+    const second = login(base, "sam", "pw2");
+    await new Promise((r) => setTimeout(r, 300));
+    release();
+    await Promise.all([first, second]);
+    expect(h.mounted()).toEqual([rt.sam.id]);
+  });
+
   it("mounts a home at unlock from saved credentials, and unmounts every mounted home on shutdown", async () => {
     const rt = await runtime();
     const first = await daemon(rt);

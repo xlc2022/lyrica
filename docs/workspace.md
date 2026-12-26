@@ -224,7 +224,8 @@ existed before became general machines at Ask.
   "Held requests"): the person's later yes leaves a grant for that call as
   shown (`grantKey`: the machine and folder, and the exact command, the
   path read, or any other tool's whole arguments, so a write's content
-  too), which the gate uses once (`takeGrant`) when the agent repeats the call in the turn that receives the answer.
+  too), which the gate uses once (`takeGrant`) when the agent repeats the call in the turn that receives the answer
+  (a subagent in the background: before it ends).
 - **Suspect commands always ask**, in every mode, with a warning sentence
   (`suspectCommand(command, where)`, `SUSPECT_COMMANDS` in
   `core/src/workspace/machines.ts`). The list has two parts. **Work the agent

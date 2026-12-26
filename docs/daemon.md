@@ -206,10 +206,14 @@ name/id and error class; stderr is discarded.
 - **Lock** (`POST /api/u/:userId/lock`) at once removes the user from every
   session, stops their subagent runs, sleep and threads (which record how they
   ended, and the messages still waiting), then drops their key and unmounts
-  their home. The key waits at most five seconds (`LOCK_WAIT_MS`): work that hasn't
-  stopped by then ends without it, and the log names a thread whose waiting
-  messages weren't stored. A login
-  meanwhile waits for the lock to end. Event
+  their home. Subagents, sleep and child threads get at most five seconds
+  (`LOCK_WAIT_MS`) to stop, and then the threads get as long to store their
+  waiting messages. Work that hasn't stopped by then ends without the key, and
+  the log names a thread whose waiting messages weren't stored. A login
+  meanwhile waits for the lock to end. A login whose home is still being
+  mounted when Lock comes has its home unmounted again, and then checks the
+  password and mounts it once more (`keyAvailable`). Logins at the same moment
+  share one mount. Event
   streams check the session with every event and every few seconds, so
   logout and Lock end them.
 - Login, unlock, password changes, linking, and saving or changing the
@@ -1002,7 +1006,9 @@ wakes its parent, which continues the subagent. A grant lasts only for the
 turn that receives the answer (the parent's, for a subagent's): an answer no
 model can hear yet waits with its grant in memory, and whichever turn starts
 next carries it. The grant is cleared when that turn ends, used or not, and by the person's Stop, Resolve, forgetting
-the thread, or a wake that can't start. A held request keeps its
+the thread, or a wake that can't start. A subagent that is still at work when
+its parent's turn ends (a background run) keeps its grant until it ends
+(`ThreadHost.lend`). A held request keeps its
 thread `waiting` (so wakes wait too) but holds no session and no update's
 drain. Requests that can't wait (`browse`, and the
 `models` and `download_model` cards) carry `expiresAt` and are denied when

@@ -341,7 +341,9 @@ is held, in the thread of the subagent (docs/daemon.md, "Held requests").
 - The subagent is told to end its turn and wait.
 - The answer of the person wakes the parent, which continues the subagent
   with `message`.
-- After a yes, that same call runs there one time without a question.
+- After a yes, that same call runs there one time without a question. In a
+  background run the yes stays after the turn of the parent, until the
+  subagent ends.
 
 **Command rules.** A subagent keeps the owning project through each depth
 of delegation. Its `bash` hook reads the command rules of that project at
