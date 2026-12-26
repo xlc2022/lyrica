@@ -86,6 +86,8 @@ export class Sleep {
   private readonly running = new Map<string, { pool: Pool; stopped: boolean; abort?: () => Promise<void>; done: Promise<unknown> }>();
   /** Runs asked for and not yet begun, by `userId/pool`: they wait for the run going now. */
   private readonly pending = new Map<string, number>();
+  /** How often each user's sleep was stopped: a run asked for before the latest stop doesn't begin. */
+  private readonly stops = new Map<string, number>();
   /** Runs in progress, so a check doesn't take one for a run cut short by a restart. */
   private readonly active = new Set<string>();
   /** Sleep that waits for a plan's usage limit to reset, by user and pool: it runs again then, or when the user falls back. */
@@ -156,9 +158,11 @@ export class Sleep {
     this.pending.set(key, (this.pending.get(key) ?? 0) + 1);
     // Until it begins (behind another run, for as long as that takes), the pool says it waits, so a page shows it.
     this.emit({ type: "queued", userId, pool, runId: "", reason });
+    const stops = this.stops.get(userId);
     const next = (this.queues.get(userId) ?? Promise.resolve()).then(() => {
       const n = (this.pending.get(key) ?? 1) - 1;
       if (n > 0) this.pending.set(key, n); else this.pending.delete(key);
+      if (this.stops.get(userId) !== stops) return this.dropped(userId, pool, reason);
       return this.runNow(userId, pool, reason);
     });
     const tail = next.catch(() => {});
@@ -222,8 +226,12 @@ export class Sleep {
   /** Users with a sleep run going now: what an update's drain waits for. */
   working(): string[] { return [...this.running.keys()]; }
 
-  /** Lock: the running phase stops, and the run is marked partial. Resolves once it is recorded. */
+  /**
+   * Lock and shutdown: the running phase stops, and the run is marked partial. A run still waiting behind it is
+   * dropped unrecorded, so the next unlock sees that pool's night as missed. Resolves once the running one is recorded.
+   */
   async stop(userId: string): Promise<void> {
+    this.stops.set(userId, (this.stops.get(userId) ?? 0) + 1);
     const r = this.running.get(userId);
     if (!r) return;
     r.stopped = true;
@@ -236,6 +244,13 @@ export class Sleep {
     this.times.delete(userId);
     for (const [key, w] of this.waiting) if (w.userId === userId) this.waiting.delete(key);
     for (let i = this.unrecorded.length - 1; i >= 0; i--) if (this.unrecorded[i]!.userId === userId) this.unrecorded.splice(i, 1);
+  }
+
+  /** A run that never began: said to the page, recorded nowhere. */
+  private dropped(userId: string, pool: Pool, reason: SleepRun["reason"]): SleepRun {
+    const at = new Date().toISOString();
+    this.emit({ type: "finished", userId, pool, runId: "", status: "skipped", skipReason: "no-key" });
+    return { id: "", reason, status: "skipped", skipReason: "no-key", until: at, phases: {}, startedAt: at, finishedAt: at };
   }
 
   private emit(e: SleepEvent): void { this.events.emit("event", e); }
@@ -251,9 +266,7 @@ export class Sleep {
     if (!this.o.hasKey(userId)) {
       this.unrecorded.push({ userId, pool, reason, at });
       this.log(`sleep ${pool}: skipped, no-key`);
-      const run: SleepRun = { id: "", reason, status: "skipped", skipReason: "no-key", until: at, phases: {}, startedAt: at, finishedAt: at };
-      this.emit({ type: "finished", userId, pool, runId: "", status: "skipped", skipReason: "no-key" });
-      return run;
+      return this.dropped(userId, pool, reason);
     }
     const state = { pool, stopped: false, abort: undefined as (() => Promise<void>) | undefined, done: Promise.resolve() as Promise<unknown> };
     let finish!: () => void;
@@ -427,7 +440,9 @@ export class Sleep {
     if (material.threads.length || material.edited.length || view.own.sleepFocus()) return { phases: [...PHASES], until, material, tidied };
     if (view.own.deletedSince(since, until)) return { phases: ["tidy", "wake"], until, material, tidied };
     const unfinished = last && last.status !== "complete" && last.phases.tidy?.done ? last : undefined;
-    if (unfinished) return { phases: PHASES.filter((p) => !unfinished.phases[p]?.done), until: unfinished.until, material: emptySleepMaterial(), resume: unfinished, tidied: {} };
+    // A Wake that ran with no Dream before it: a night after a deletion, which has none, so only Wake is left.
+    const left = unfinished && PHASES.filter((p) => !unfinished.phases[p]?.done && !(p === "dream" && !unfinished.phases.dream && unfinished.phases.wake));
+    if (unfinished && left) return { phases: left, until: unfinished.until, material: emptySleepMaterial(), resume: unfinished, tidied: {} };
     return undefined;
   }
 
@@ -772,6 +787,7 @@ export function sleepTools(phase: SleepPhase, s: SleepTools): ExtensionFactory {
         promptSnippet: "write tonight's journal entry",
         parameters: Type.Object({ text: Type.String() }),
         async execute(_id, params) {
+          if (!params.text.trim()) throw new Error("the entry is empty: write tonight's journal entry as text");
           const id = own.addJournal(asUserToken(params.text.trim(), s.user), "sleep", s.read);
           s.done.journal = id;
           return text(`Wrote ${id}.`);
@@ -802,6 +818,7 @@ export function sleepTools(phase: SleepPhase, s: SleepTools): ExtensionFactory {
         promptSnippet: "write WAKE",
         parameters: Type.Object({ text: Type.String() }),
         async execute(_id, params) {
+          if (!params.text.trim()) throw new Error("WAKE is empty: write it as text, 400 to 800 words");
           own.putWake(asUserToken(params.text.trim(), s.user), "sleep", s.runId);
           s.done.wake = true;
           return text("WAKE is written.");

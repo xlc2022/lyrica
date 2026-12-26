@@ -559,7 +559,19 @@ describe("copying an image model to another host", () => {
     expect(to.pieces).toEqual([]);
 
     to.answerImport({ recipe: { id: "copy" }, copies: [{ file: "mine/style.safetensors", name: "style.safetensors", size: 10, to: "lyrica/upload/style.safetensors" }] });
-    expect((await ada.post(`${u}/hosts/${a.id}/recipes/${id}`, { do: "copy-to", host: b.id })).status).toBe(200);
+    // A file the target won't start to take shows in its downloads as failed, and can be cleared.
+    const list = async () => (await ada.get<{ downloads: HostDownload[] }>(`${u}/hosts/${b.id}/downloads`)).body.downloads;
+    const copy = async () => expect((await ada.post(`${u}/hosts/${a.id}/recipes/${id}`, { do: "copy-to", host: b.id })).status).toBe(200);
+    to.refuseUploads("Not enough free space.");
+    await copy();
+    await vi.waitFor(async () => expect(await list()).toEqual([expect.objectContaining({ path: "lyrica/upload/style.safetensors", state: "failed", error: "Not enough free space.", copyFrom: "lunasa" })]));
+    expect((await ada.call("DELETE", `${u}/hosts/${b.id}/downloads/${(await list())[0]!.id}`)).status).toBe(200);
+    expect(await list()).toEqual([]);
+    // Copied again while still refused, then with room: the refusal is replaced by the copy itself.
+    await copy();
+    await vi.waitFor(async () => expect(await list()).toHaveLength(1));
+    to.refuseUploads();
+    await copy();
     expect(to.imports[1]!.body).toEqual(bundle);
     for (let i = 0; i < 50 && !to.downloads.some((d) => d.state === "done"); i++) await new Promise((r) => setTimeout(r, 20));
     expect(to.pieces.map((p) => [p.offset, p.text])).toEqual([[0, "0123456789"]]);

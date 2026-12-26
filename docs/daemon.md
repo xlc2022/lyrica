@@ -439,7 +439,7 @@ Each active thread is one Pi session from `openThreadSession`, with
   is never logged.
 - **Search** (`GET …/search?q=&pool=&limit=&before=`, `daemon/src/search.ts`)
   finds the user's messages and the agent's replies holding every word of `q`
-  (at least 2 characters), each as a word or a word's start (in Chinese,
+  (at least 2 characters, or one of a script without spaces), each as a word or a word's start (in Chinese,
   Japanese, Korean, Thai and other scripts without spaces, anywhere), from the
   search index recall keeps (`PoolStore.searchMessages`), through the
   owner view. It covers what the thread list shows: the pools the saved
@@ -810,7 +810,9 @@ things are".
   (`REQUEST_TIMEOUT_MS`: lyricad's listeners put no limit on a whole
   request); one that sends nothing for two minutes ends (400). A private file goes only to Private (409).
   One import per user at a time (409). A thread keeps its ID where free in
-  both pools, else gets a new one; a project's thread exported alone goes
+  both pools, else gets a new one. Where entries are numbered again (a file
+  without memories), a child thread's card stays under its message. A
+  project's thread exported alone goes
   back into its project when that is here, with a folder of its own when
   files came with it. A file of pages only is refused here (400).
 - **A pool's memory.** `GET …/memory/export?pool=` → `MemoryExportInfo`
@@ -1172,7 +1174,7 @@ documented in `daemon/src/api.ts`, "The Files panel".
   number, a camera, screenshot or app word such as `IMG`, `DSC`, `PXL`,
   `Screenshot`, `image`, a hash, a UUID or a random token, with at least one
   number, hash or token unless it is only a default word such as `image`, so
-  `cover.png` stays); one a person chose
+  `cover.png` stays; so does any stem with a letter outside ASCII); one a person chose
   comes back as it is with `kept` and no model is asked, unless `all` (the
   drawer's **Overwrite existing names**). A file whose call takes more than
   three minutes, a local server's queue included, comes back with `error`
@@ -1662,7 +1664,9 @@ server's (`/api/u/:userId/admin/settings/…`, administrators).
   a list with no other model stays as it is here. A secret the file doesn't carry keeps its value here, and a
   Claude plan's sign-in is never in a file nor changed by one. An
   endpoint that would change to or from the Claude Console API is refused;
-  rename the conflicting endpoint here before importing. A machine or Git
+  rename the conflicting endpoint here before importing. An endpoint or
+  preset renamed here, whose old name another one now has, is refused too:
+  the sentence says which name to change. A machine or Git
   account that is new here and has no key in the file is
   left out and counted in `skipped`.
 - **The server's identity** (`host_identity`) is in a sealed server file and

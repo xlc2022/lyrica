@@ -242,9 +242,11 @@ export class CommandOutputs {
         AND (re2_match(name) OR re2_match(command) OR re2_match(CAST(output AS TEXT)))`).all(thread, kind);
       return (rows as Row[]).map(fromRow);
     }
+    // SQLite's own lower() changes only A to Z.
+    if (needle) this.db.function("lower_all", { deterministic: true }, (v: unknown) => (v == null ? "" : String(v).toLowerCase()));
     const rows = needle
       ? this.db.prepare(`SELECT ${COLUMNS} FROM command_outputs WHERE thread = @thread AND kind = @kind
-          AND (instr(lower(coalesce(name, '')), @q) OR instr(lower(command), @q) OR instr(lower(CAST(output AS TEXT)), @q))`).all({ thread, kind, q: needle })
+          AND (instr(lower_all(name), @q) OR instr(lower_all(command), @q) OR instr(lower_all(CAST(output AS TEXT)), @q))`).all({ thread, kind, q: needle })
       : this.db.prepare(`SELECT ${COLUMNS} FROM command_outputs WHERE thread = ? AND kind = ?`).all(thread, kind);
     return (rows as Row[]).map(fromRow);
   }

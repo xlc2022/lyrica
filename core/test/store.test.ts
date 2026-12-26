@@ -128,6 +128,30 @@ describe("threads", () => {
     expect(own.lastPiId(thread.id)).toBe("a2");
   });
 
+  it("finds a message by its file's name now, once only a branch still holds it", async () => {
+    const { memory, ada } = await setup();
+    const own = memory.openThreadView(ada.id, "general").own;
+    const found = (q: string) => own.search(q).map((h) => h.id);
+    const start = (name: string) => {
+      const t = own.createThread({ interface: "web" });
+      own.appendEntry(t.id, { piId: "u1", role: "user", data: {}, text: "hello" });
+      own.appendEntry(t.id, { piId: "u2", role: "user", data: {}, text: `see /workspace/${name}.md` });
+      return { t, b: own.branchThread(t.id, 2), id: `e:${t.id}#2` };
+    };
+    const rename = (thread: string, was: string, now: string) => own.rewriteMentions(thread, [`/workspace/${was}.md`], (s) => s.replaceAll(`/workspace/${was}.md`, `/workspace/${now}.md`));
+    // Rewound, then renamed in the branch.
+    const one = start("tulips");
+    own.truncateThread(one.t.id, 2, "lyrica");
+    rename(one.b.id, "tulips", "roses");
+    expect([found("tulips"), found("roses")]).toEqual([[], [one.id]]);
+    // Renamed in the original, whose message a rewind then takes: the branch still says the old name.
+    const two = start("lilies");
+    rename(two.t.id, "lilies", "irises");
+    expect([found("lilies"), found("irises")]).toEqual([[], [two.id]]);
+    own.truncateThread(two.t.id, 2, "lyrica");
+    expect([found("lilies"), found("irises")]).toEqual([[two.id], []]);
+  });
+
   it("branches: the turns up to the chosen one, copied, with the source unchanged", async () => {
     const { memory, ada } = await setup();
     const { own } = memory.openThreadView(ada.id, "general");

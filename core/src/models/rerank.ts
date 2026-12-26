@@ -78,7 +78,7 @@ export async function rerankAt(t: EmbedTarget, query: string, documents: string[
   const timeout = AbortSignal.timeout(opts.timeoutMs ?? 30_000);
   const res = await t.fetch(`${t.baseUrl}/completions`, {
     method: "POST", headers: { ...bearer(t.apiKey), "content-type": "application/json" },
-    body: JSON.stringify({ model: t.modelId, prompt: documents.map((d) => rerankPrompt(query, d)), max_tokens: 1, temperature: 0, logprobs: 20 }),
+    body: JSON.stringify({ model: t.modelId, prompt: documents.map((d) => rerankPrompt(query, d).toWellFormed()), max_tokens: 1, temperature: 0, logprobs: 20 }),
     signal: opts.signal ? AbortSignal.any([timeout, opts.signal]) : timeout,
   });
   if (!res.ok) throw await answerError(res, t.name);

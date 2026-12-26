@@ -879,7 +879,8 @@ becomes the entry (`adoptCopies`): it is indexed under its own ID, and the
 other copies, the lines that cite it and any source exclusion use that ID.
 
 - A branch of an unlogged thread is unlogged.
-- A rewind of the source keeps what the copy of a branch still holds. When
+- A rewind of the source keeps what the copy of a branch still holds, and
+  search then finds it by the words of the copy. When
   the last thread that holds a message goes or is rewound, the message
   leaves the index and the lines that cite it go.
 
@@ -1069,7 +1070,8 @@ pages.
 **Links.**
 
 - A link to something that exists in the target (a page, a thread or a
-  message) stays. From private, it is written `general/…`.
+  message), or to a page that the same file brings, stays. If that page gets
+  a new ID, the link follows it. From private, it is written `general/…`.
 - All other links become words, `(from the page “Proxmox homelab”)`.
 - A link from a page that is imported into general to a private memory
   reads `(from a private page)`, with no words from the private memory.

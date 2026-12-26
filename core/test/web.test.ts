@@ -10,7 +10,7 @@ import { aboutQuery, botCheck, unmarked, cutPage, fetchArgv, fetchedPage, htmlMa
 // What web_fetch and web_search give the agent (docs/workspace.md, "Web").
 
 const ARTICLE = `<!doctype html><html><head><title>Moths at night</title>
-<meta property="article:published_time" content="2026-03-04T10:00:00Z"></head><body>
+<meta property="article:published_time" content="2026-03-04T00:00:00+01:00"></head><body>
 <header><a href="/">Home</a> <a href="/shop">Shop</a></header><nav>Menu one two three</nav>
 <article><h1>Moths at night</h1><p class="byline">By Ada Lovelace</p>
 ${"<p>Moths find their way by the moon, and a porch light confuses them for hours on end. </p>".repeat(8)}
@@ -233,7 +233,7 @@ describe("web_search", () => {
   it("passes the filters and shows each result's date", async () => {
     seen.length = 0;
     const text = await searxngSearch("http://s.lan", "moths", { count: 8, time: "week", category: "news", page: 2 },
-      undefined, replies({ results: [{ title: "Moth week", url: "https://n.example", content: "It's moth week.", publishedDate: "2026-10-27T08:00:00" }] }));
+      undefined, replies({ results: [{ title: "Moth week", url: "https://n.example", content: "It's moth week.", publishedDate: "2026-10-27T00:00:00+02:00" }] }));
     expect(seen).toEqual(["http://s.lan/search?q=moths&format=json&time_range=week&categories=news&pageno=2"]);
     expect(text).toBe("1. Moth week (2026-10-27)\n   https://n.example\n   It's moth week.");
   });

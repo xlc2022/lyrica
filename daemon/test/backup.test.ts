@@ -48,6 +48,20 @@ describe("settings backup", () => {
     expect(db(rt.sam.id, (x) => x.prepare("SELECT api, base_url, api_key FROM endpoints").all())).toEqual([{ api: "claude-console", base_url: "https://api.anthropic.com/v1", api_key: KEY }]);
   });
 
+  it("names the endpoint whose name is another one's here, and saves nothing", async () => {
+    const { rt, ada, u, db, seed, send } = await setup();
+    seed(rt.ada.id);
+    const file = (await ada.bytes("POST", `${u}/settings/export`, { parts: ["endpoints"], secrets: false })).bytes;
+    db(rt.ada.id, (x) => {
+      x.prepare("UPDATE endpoints SET name = 'Old box' WHERE name = 'Garden box'").run();
+      x.prepare("INSERT INTO endpoints (id, name, kind, api, base_url, created_at) VALUES ('44444444-dddd-4ddd-8ddd-444444444444', 'Garden box', 'local', 'openai', 'http://10.0.0.6:8080/v1', '2026-01-01T00:00:00Z')").run();
+    });
+    const importing = await send(ada, `${u}/settings/import`, file);
+    expect(importing.status).toBe(400);
+    expect(importing.body.error).toContain("Another endpoint here has the name “Garden box”");
+    expect(db(rt.ada.id, (x) => x.prepare("SELECT name FROM endpoints WHERE base_url LIKE 'http://10.0.0.%' ORDER BY name").all())).toEqual([{ name: "Garden box" }, { name: "Old box" }]);
+  });
+
   it("leaves a Claude plan's sign-in as it is here, whatever a file says of it", async () => {
     const { rt, ada, u, db, text, send } = await setup();
     db(rt.ada.id, (x) => x.prepare("INSERT INTO endpoints (id, name, kind, api, base_url, api_key, created_at) VALUES ('66666666-ffff-4fff-8fff-666666666666', 'Claude', 'cloud', 'claude', 'https://api.anthropic.com', 'signed-in', '2026-01-01T00:00:00Z')").run());

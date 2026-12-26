@@ -216,9 +216,11 @@ export async function searxngStatus(address: string | null, f: typeof fetch = fe
   }
 }
 
+/** The day a page or result gives, as it wrote it: a date's own time zone never moves it to the day before. */
 const day = (s: string | null | undefined) => {
   const d = s ? new Date(s) : undefined;
-  return d && !Number.isNaN(d.getTime()) ? d.toISOString().slice(0, 10) : "";
+  if (!s || !d || Number.isNaN(d.getTime())) return "";
+  return /^\s*(\d{4}-\d{2}-\d{2})/.exec(s)?.[1] ?? d.toISOString().slice(0, 10);
 };
 
 /** SearXNG's words (webutils.get_translated_errors) for an engine that refused, which it then rests; a retry now can't reach it. */

@@ -112,8 +112,9 @@ export class ContextMeter {
     this.compactions++;
   }
 
-  report(): ContextReport | undefined {
-    const s = this.snapshot;
+  /** `window`: another window to weigh the last measurement against. */
+  report(window?: number): ContextReport | undefined {
+    const s = this.snapshot && { ...this.snapshot, ...(window ? { window } : {}) };
     if (!s || !s.window) return undefined;
     const estimated = ESTIMATED.reduce((a, k) => a + (s.parts[k] ?? 0), 0);
     const scale = estimated ? s.tokens / estimated : 0;
@@ -177,10 +178,11 @@ export const STATUS_FROM = 60;
  * The status line and any preparation line, for the turn's context: only once the context is STATUS_FROM% full, or
  * from the prepare line where a small window starts it sooner. Each turn's line stays in the conversation, so a line
  * every turn cost tokens all the way to the next compaction (principle 8). A session's first turn has no measurement
- * yet, so it has none; the thread's tokens so far are in each sandbox command's LYRICA_TOKENS_USED.
+ * yet, so it has none; the thread's tokens so far are in each sandbox command's LYRICA_TOKENS_USED. `window`: the
+ * window of the model that answers now, which may not be the one the last turn was measured on.
  */
-export function contextLines(meter: ContextMeter): string {
-  const r = meter.report();
+export function contextLines(meter: ContextMeter, window?: number): string {
+  const r = meter.report(window);
   if (!r) return "";
   const used = Math.round((r.tokens / r.window) * 1000) / 10;
   if (used < Math.min(STATUS_FROM, linesFor(r.window).prepare)) return "";
@@ -188,11 +190,11 @@ export function contextLines(meter: ContextMeter): string {
 }
 
 
-/** Every message in the agent's context now, estimated, without this turn's context message (counted in its parts). */
+/** Every message in the agent's context now, estimated, without its prompt and tools and this turn's context message (counted in their parts). */
 function conversationTokens(ctx: ExtensionContext): number {
   const { messages } = buildSessionContext(ctx.sessionManager.getEntries(), ctx.sessionManager.getLeafId());
   const lastTurn = messages.findLastIndex((m) => (m as { customType?: string }).customType === "lyrica-turn");
-  return messages.reduce((a, m, i) => a + (i === lastTurn ? 0 : estimateTokens(m)), 0);
+  return messages.reduce((a, m, i) => a + (i === lastTurn || m.role === "system" ? 0 : estimateTokens(m)), 0);
 }
 
 /** How the agent compacts, in the `threads` tool's guidance. */

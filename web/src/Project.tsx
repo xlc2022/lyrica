@@ -23,7 +23,7 @@ import { McpServers } from "./Mcp.tsx";
 import { FilesSection } from "./ProjectFiles.tsx";
 import { Folders, Machines } from "./Settings.tsx";
 import { Main, PageHead, useWide, type ShellContext } from "./Shell.tsx";
-import { ConfirmDialog, Dialog, ErrorText, Prose, SaveBar, shortTime, Switch, useAction, useDismiss, useInView, useLoad, wakeTime } from "./ui.tsx";
+import { ConfirmDialog, Dialog, ErrorText, fullTime, Prose, SaveBar, shortTime, Switch, useAction, useDismiss, useInView, useLoad, wakeTime } from "./ui.tsx";
 import { isChatModel, modelName, shortModel } from "./ModelLabel.tsx";
 
 /**
@@ -488,6 +488,7 @@ export function ThreadsSection({ base, summary, settings, onSummary }: SectionPr
     <form className="card project-form" aria-label="Threads" onSubmit={(e) => { e.preventDefault(); void save(); }}>
       <Row label="Watching">
         <Switch label="Check on threads" hint={`On: the chat looks in on working threads and tells the others what affects them. Off: the chat only hears their reports, for far fewer tokens.`} checked={checkIn.value} onChange={checkIn.set} />
+        {checkingNow && ps?.watchFailed && <p className="muted small">Last check failed <time className="num" dateTime={ps.watchFailed.at} title={fullTime(ps.watchFailed.at)}>{wakeTime(ps.watchFailed.at)}</time>: {ps.watchFailed.reason}</p>}
       </Row>
       <Row label="Thread starts" htmlFor="p-starts" hint={`Limit on threads the agent starts from one message, routine or wake-up. Thread reports don't count as messages. Default is 3, or 6 while this chat's model runs in the cloud.`}>
         <span className="with-unit">

@@ -117,6 +117,27 @@ describe("a look checks the threads' state before it says anything", () => {
     s.done();
   });
 
+  it("tries a failed look once more, and says why it failed twice until one succeeds", async () => {
+    const s = looking();
+    s.ask.mockRejectedValueOnce(new Error("busy")).mockResolvedValueOnce(JSON.stringify({ tell: [], raise: "Beds stopped." }));
+    s.w.failed("u", "general", "p", "beds", "boom");
+    await vi.advanceTimersByTimeAsync(100);
+    expect(s.sends).toHaveLength(1);
+    expect(s.w.failure("u", "general", "p")).toBeUndefined();
+    s.ask.mockResolvedValueOnce("Nothing to do.").mockRejectedValueOnce(new Error("No model answered."));
+    s.w.turnStarted("u", "general", "beds");
+    s.w.failed("u", "general", "p", "beds", "boom");
+    await vi.advanceTimersByTimeAsync(100);
+    expect(s.ask).toHaveBeenCalledTimes(4);
+    expect(s.w.failure("u", "general", "p")).toEqual({ at: expect.any(String), reason: "No model answered." });
+    s.ask.mockResolvedValueOnce(JSON.stringify({ tell: [] }));
+    s.w.turnStarted("u", "general", "beds");
+    s.w.failed("u", "general", "p", "beds", "boom");
+    await vi.advanceTimersByTimeAsync(100);
+    expect(s.w.failure("u", "general", "p")).toBeUndefined();
+    s.done();
+  });
+
   it("says nothing when the person stopped the chat during the call", async () => {
     const s = looking();
     s.ask.mockImplementation(async () => {

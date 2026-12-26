@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { promisify } from "node:util";
 import { gunzip as gunzipCb, gzip as gzipCb } from "node:zlib";
 import {
-  applySettings, BackupEndpointConflict, BACKUP_PASSPHRASE_MIN, BackupRefused, exportSkills, forgetKiwixBooks, gatherSettings, importSkills, mullvadConfig, newSeal, openText, sealText,
+  applySettings, BackupEndpointConflict, BackupNameTaken, BACKUP_PASSPHRASE_MIN, BackupRefused, exportSkills, forgetKiwixBooks, gatherSettings, importSkills, mullvadConfig, newSeal, openText, sealText,
   searxngThroughMullvad, SERVER_PARTS, SETTINGS_FORMAT, USER_PARTS, WrongPassword, zoneOf,
   type BackupPart, type BackupRecord, type ProfileChange, type User,
 } from "@lyrica/core";
@@ -184,6 +184,7 @@ export async function importSettings(d: Lyricad, user: User, scope: Api.Settings
     const apply = (db: Parameters<typeof applySettings>[0]) => {
       try { return applySettings(db, SPECS[scope], all, chosen); } catch (err) {
         if (err instanceof BackupEndpointConflict) throw refused("A Claude Console endpoint conflicts with another endpoint in this file. Rename the endpoint here before importing.");
+        if (err instanceof BackupNameTaken) throw refused(`Another ${err.what} here has the name “${err.name}”. Rename it before importing. Nothing was imported.`);
         if (err instanceof BackupRefused) throw refused("The file has settings this release can't read. Nothing was imported.");
         throw err;
       }

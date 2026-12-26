@@ -87,6 +87,7 @@ describe("auto-name", () => {
   it.each([
     "beach-trip.png", "Mum's birthday.jpg", "red-bicycle-by-a-canal.png", "room101.png", "IMG_0042 beach.jpg",
     "report2023.png", "final.png", "cat.gif", "logo-v2.png", "cover.png", "night.png", "original.jpg", "portrait-edit.png",
+    "家庭合影.jpg", "Отпуск 2023.jpg", "고양이.png",
   ])("%s looks chosen by a person", (name) => {
     expect(machineName(name)).toBe(false);
   });

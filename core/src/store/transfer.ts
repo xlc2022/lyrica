@@ -219,6 +219,9 @@ export function importMemories(o: OwnerView, sources: ImportSource[], opts: { po
   const result: ImportResult = { imported: [], lines: 0, duplicates: 0, renamed: 0, linksKept: 0, linksWorded: 0, skipped: 0 };
   const rename = opts.rename ?? ((t: string) => t);
   const run = () => {
+    // Every page is here before any line is written, so a link to one the file brings leads to it, under the ID it has now.
+    const pages: { filed: Parsed; from: Pool; to: Pool; page: string; there: boolean }[] = [];
+    const arrived = new Map<string, MemoryRef>();
     for (const filed of items) {
       if (!filed.lines.length) { result.skipped++; continue; }
       const to = opts.pool ?? filed.pool ?? "private";
@@ -233,14 +236,6 @@ export function importMemories(o: OwnerView, sources: ImportSource[], opts: { po
         project = thread?.project ? thread.id : thread && store.projectFor(thread.id);
         if (!project) { result.skipped++; continue; }
       }
-      const find = (ref: string): MemoryRef | undefined => {
-        const s = splitId(ref);
-        if (!s) return undefined;
-        const pool = s.pool ?? from;
-        const kind = kindOf(s.id);
-        if (opts.arriving && (kind === "thread" || kind === "entry") && opts.arriving(s.id.slice(2).replace(/#\d+$/, ""))) return { pool: opts.pool ?? pool, id: s.id };
-        return exists(o[pool], s.id) ? { pool, id: s.id } : undefined;
-      };
       // An ID edited by hand by someone who doesn't know the shape gets a fresh one.
       const was = filed.id && /^p:[a-z0-9][a-z0-9-]*$/.test(rename(filed.id)) ? rename(filed.id) : undefined;
       const there = was ? store.get(was, { raw: true }) : undefined;
@@ -250,7 +245,20 @@ export function importMemories(o: OwnerView, sources: ImportSource[], opts: { po
       const made = () => ({ title: filed.title ?? was?.slice(2) ?? "Imported", summary: filed.summary ?? "", ...(project ? { project } : {}), ...(was && !there ? { slug: was.slice(2) } : {}) });
       const page = same?.id ?? (opts.keepOrigin ? store.importPage(made(), opts.author, { origin: filed.origin, user: filed.user !== false }) : store.createPage(made(), opts.author));
       if (was && page !== was) result.renamed++;
-      const held = new Set((same?.lines ?? []).map((l) => l.text));
+      if (filed.id) arrived.set(`${from}/${rename(filed.id)}`, { pool: to, id: page });
+      pages.push({ filed, from, to, page, there: !!same });
+    }
+    for (const { filed, from, to, page, there } of pages) {
+      const store = o[to];
+      const find = (ref: string): MemoryRef | undefined => {
+        const s = splitId(ref);
+        if (!s) return undefined;
+        const pool = s.pool ?? from;
+        const kind = kindOf(s.id);
+        if (opts.arriving && (kind === "thread" || kind === "entry") && opts.arriving(s.id.slice(2).replace(/#\d+$/, ""))) return { pool: opts.pool ?? pool, id: s.id };
+        return arrived.get(`${pool}/${s.id}`) ?? (exists(o[pool], s.id) ? { pool, id: s.id } : undefined);
+      };
+      const held = new Set((store.get(page, { raw: true })?.lines ?? []).map((l) => l.text));
       let added = 0;
       for (const line of filed.lines) {
         const text = relink({ text: rename(line.text), cites: Object.fromEntries(Object.entries(filed.cites).map(([k, v]) => [rename(k), v])) }, from, to, find, result);
@@ -258,7 +266,7 @@ export function importMemories(o: OwnerView, sources: ImportSource[], opts: { po
         const id = store.importLine(page, text, { author: opts.author, sources, ...(opts.keepOrigin && line.origin ? { origin: line.origin } : {}), skip: held });
         if (id) { added++; result.lines++; } else result.duplicates++;
       }
-      if (added || !same) result.imported.push({ pool: to, id: page });
+      if (added || !there) result.imported.push({ pool: to, id: page });
     }
   };
   // One transaction per pool written: a refused cap leaves nothing half imported.

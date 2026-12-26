@@ -32,6 +32,9 @@ describe("embeddings", () => {
     expect(s.gpu.server.heard).toEqual([{ model: "Qwen3-Embedding-0.6B-Q8_0.gguf", input: ["a note about trains", "a recipe"] }]);
     await s.models.embed(ctx, ["what should I cook?"], { query: true });
     expect(s.gpu.server.heard[1]!.input).toEqual([queryText("what should I cook?")]);
+    // A text cut inside an emoji: half of one isn't valid JSON text to a server.
+    await s.models.embed(ctx, ["moths \ud83e"]);
+    expect(s.gpu.server.heard[2]!.input).toEqual(["moths \ufffd"]);
     expect(queryText("x")).toMatch(/^Instruct: .*\nQuery: x$/);
     expect(s.models.embeddingModel(ctx)).toEqual({ model: "Qwen3-Embedding-0.6B-Q8_0.gguf", offeringId: expect.any(String), local: true });
   });

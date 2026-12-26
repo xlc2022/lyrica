@@ -836,7 +836,7 @@ describe("a child's end, reading and stopping", () => {
     await until(() => notices(() => messages(path)), (n) => n.some((t) => t.includes("usage limit")));
     await new Promise((r) => setTimeout(r, 300));
     const all = (await notices(() => messages(path))).filter((t) => t.includes(`[t:${id}]`));
-    expect(all.filter((t) => t.includes("usage limit"))).toEqual([`Child thread [t:${id}] is waiting for chatgpt's usage limit, which resets at 06:48 UTC; it carries on then by itself.`]);
+    expect(all.filter((t) => t.includes("usage limit"))).toEqual([`Child thread [t:${id}] is waiting for chatgpt's usage limit, which resets at 2030-01-01 06:48 UTC; it carries on then by itself.`]);
     expect(all.join("\n")).not.toContain("stopped with an error");
   });
 

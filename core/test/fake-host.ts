@@ -59,6 +59,7 @@ export async function fakeHost(opts: { name?: string; models?: HostModel[]; /** 
   const imports: { body: Record<string, unknown>; token?: string }[] = [];
   let importAnswer: unknown = { placed: [], copies: [] };
   const contents = new Map<string, string>();
+  let uploadRefusal: string | undefined;
   /** More files in the download record (a split model's other shards), and files a running request holds. */
   const record: string[] = [];
   const busy = new Set<string>();
@@ -178,6 +179,7 @@ export async function fakeHost(opts: { name?: string; models?: HostModel[]; /** 
       }
       if (req.method === "GET" && url.pathname === "/host/v1/downloads") return json(res, 200, downloads);
       if (req.method === "POST" && url.pathname === "/host/v1/uploads") {
+        if (uploadRefusal) return json(res, 409, { error: { code: "no_space", message: uploadRefusal } });
         const body = JSON.parse(raw) as { name: string; size: number };
         const d = { id: randomUUID(), source: "upload", path: `lyrica/upload/${body.name}`, size: body.size, received: 0, state: "uploading" };
         downloads.push(d);
@@ -353,6 +355,8 @@ export async function fakeHost(opts: { name?: string; models?: HostModel[]; /** 
     imports,
     contents,
     answerImport(a: unknown) { importAnswer = a; },
+    /** Refuses each new upload with this sentence, until called without one. */
+    refuseUploads(why?: string) { uploadRefusal = why; },
     record,
     busy,
     jobs,

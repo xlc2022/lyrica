@@ -774,10 +774,10 @@ export class PoolReader {
   }
 
   /** The lines in `areas` written or changed after `since`, oldest change first, each with its page. */
-  linesSince(since: string, areas: Areas, limit = 500): { id: string; page: string; text: string; user: boolean }[] {
+  linesSince(since: string, areas: Areas): { id: string; page: string; text: string; user: boolean }[] {
     const { sql, params } = areaSql(areas);
-    return (this.db.prepare(`SELECT l.id, l.page, l.text, l.user FROM lines l JOIN pages ON pages.slug = l.page WHERE l.updated_at > @since AND ${sql} ORDER BY l.updated_at, l.rowid LIMIT @limit`)
-      .all({ ...params, since, limit }) as { id: string; page: string; text: string; user: number }[])
+    return (this.db.prepare(`SELECT l.id, l.page, l.text, l.user FROM lines l JOIN pages ON pages.slug = l.page WHERE l.updated_at > @since AND ${sql} ORDER BY l.updated_at, l.rowid`)
+      .all({ ...params, since }) as { id: string; page: string; text: string; user: number }[])
       .map((r) => ({ id: r.id, page: `p:${r.page}`, text: this.render(r.text), user: r.user === 1 }));
   }
 
@@ -1082,8 +1082,12 @@ export class PoolReader {
     const firstId = new Map<string, number>();
     for (const r of revs) if (!firstId.has(r.item)) firstId.set(r.item, r.id);
     const ids = [...latest.keys()].filter((id) => this.load(id) || kindOf(id) === "wake");
-    const created = (id: string) => !this.db.prepare("SELECT 1 FROM revisions WHERE item = ? AND id < ?").get(id, firstId.get(id));
-    const lines = ids.filter((id) => kindOf(id) === "line");
+    const created = (id: string) => firstId.has(id) && !this.db.prepare("SELECT 1 FROM revisions WHERE item = ? AND id < ?").get(id, firstId.get(id));
+    // A move writes no revision: the runs' undo records say which page each line was on.
+    const moved = (this.db.prepare("SELECT undo FROM sleep_runs WHERE started_at >= ? AND started_at <= ? AND undo IS NOT NULL").all(from, to) as { undo: string }[])
+      .flatMap((r) => Object.entries(json<Record<string, { page?: string } | null>>(r.undo)))
+      .flatMap(([id, was]) => (kindOf(id) === "line" && was && !latest.has(id) && (this.load(id)?.page ?? `p:${was.page}`) !== `p:${was.page}` ? [id] : []));
+    const lines = [...ids.filter((id) => kindOf(id) === "line"), ...moved];
     const pages = new Set(ids.filter((id) => kindOf(id) === "page"));
     for (const id of lines) { const page = this.load(id)?.page; if (page) pages.add(page); }
     const wake = latest.get("wake");
@@ -1656,8 +1660,8 @@ export class PoolStore extends PoolReader {
     if (!needles.length) return { entries: [], draft: false };
     const words = JSON.stringify([...new Set(needles.flatMap((w) => [w, JSON.stringify(w).slice(1, -1)]))]);
     return this.tx(() => {
-      const rows = this.db.prepare(`SELECT n, role, data, text FROM entries e WHERE thread = ? AND EXISTS (SELECT 1 FROM json_each(?) w WHERE instr(e.data, w.value) > 0 OR instr(e.text, w.value) > 0)`)
-        .all(threadId, words) as { n: number; role: string; data: string; text: string }[];
+      const rows = this.db.prepare(`SELECT n, role, data, text, orig FROM entries e WHERE thread = ? AND EXISTS (SELECT 1 FROM json_each(?) w WHERE instr(e.data, w.value) > 0 OR instr(e.text, w.value) > 0)`)
+        .all(threadId, words) as { n: number; role: string; data: string; text: string; orig: string | null }[];
       const changed: number[] = [];
       const update = this.db.prepare("UPDATE entries SET data = ?, text = ? WHERE thread = ? AND n = ?");
       for (const r of rows) {
@@ -1666,10 +1670,8 @@ export class PoolStore extends PoolReader {
         if (data === r.data && text === r.text) continue;
         update.run(data, text, threadId, r.n);
         changed.push(r.n);
-        const id = entryId(threadId, r.n);
-        if (text !== r.text && this.db.prepare("SELECT 1 FROM search_rows WHERE id = ?").get(id)) {
-          this.indexEntryText(id, r.role === "toolResult" ? text.slice(0, TOOL_TEXT_LIMIT) : text);
-        }
+        // A branch's copy is indexed under its original's ID, and stands for it once a rewind took the original.
+        if (text !== r.text && !(r.orig && this.entryThere(r.orig))) this.reindexEntry(r.orig ?? entryId(threadId, r.n), r.role, text);
       }
       const draft = this.db.prepare("SELECT text FROM drafts WHERE thread = ?").get(threadId) as { text: string } | undefined;
       const newDraft = draft && rewrite(draft.text);
@@ -2343,6 +2345,17 @@ export class PoolStore extends PoolReader {
     if (adopted.size) this.clearUndo();
   }
 
+  /** Whether this very entry is still in its thread; a copy of it doesn't count. */
+  private entryThere(id: string): boolean {
+    const m = /^e:(.+)#(\d+)$/.exec(id);
+    return !!m && !!this.db.prepare("SELECT 1 FROM entries WHERE thread = ? AND n = ?").get(m[1], Number(m[2]));
+  }
+
+  /** An indexed entry's search row, made again from what it says now. One that isn't indexed stays out. */
+  private reindexEntry(id: string, role: string, text: string): void {
+    if (this.db.prepare("SELECT 1 FROM search_rows WHERE id = ?").get(id)) this.indexEntryText(id, role === "toolResult" ? text.slice(0, TOOL_TEXT_LIMIT) : text);
+  }
+
   /** Of these entries, those no thread holds any more, as the original or as a copy. */
   private unheld(ids: string[]): string[] {
     const entry = this.db.prepare("SELECT 1 FROM entries WHERE thread = ? AND n = ?");
@@ -2411,7 +2424,7 @@ export class PoolStore extends PoolReader {
     return this.questionChange(threadId, () => this.tx(() => {
       const subagents = this.subagentsSince(threadId, fromN);
       if (subagents.length) this.forgetThreads(subagents, author);
-      const rows = this.db.prepare("SELECT n, pinned, orig, unlogged FROM entries WHERE thread = ? AND n >= ? ORDER BY n").all(threadId, fromN) as { n: number; pinned: number; orig: string | null; unlogged: number }[];
+      const rows = this.db.prepare("SELECT n, pinned, orig, unlogged, text FROM entries WHERE thread = ? AND n >= ? ORDER BY n").all(threadId, fromN) as { n: number; pinned: number; orig: string | null; unlogged: number; text: string }[];
       if (!rows.length) return { removed: 0, pins: 0, subagents };
       this.db.prepare("DELETE FROM questions WHERE thread = ? AND n >= ?").run(threadId, fromN);
       // What the removed turns' commands printed and the artifact versions they published go with them.
@@ -2421,6 +2434,13 @@ export class PoolStore extends PoolReader {
       this.db.prepare("DELETE FROM entries WHERE thread = ? AND n >= ?").run(threadId, fromN);
       const went = this.unheld(rows.map((r) => r.orig ?? entryId(threadId, r.n)));
       this.dropFromIndex(went);
+      // An entry a branch still holds is found by the branch's words from now on: a file renamed here may have another name there.
+      const copy = this.db.prepare("SELECT role, text FROM entries WHERE orig = ? ORDER BY thread, n LIMIT 1");
+      for (const r of rows) {
+        const id = entryId(threadId, r.n);
+        const held = r.orig ? undefined : copy.get(id) as { role: string; text: string } | undefined;
+        if (held && held.text !== r.text) this.reindexEntry(id, held.role, held.text);
+      }
       this.forgetCiting(went, []);
       if (went.length && rows.some((r) => !r.unlogged)) this.markForgotten(author);
       this.db.prepare("UPDATE threads SET cut = max(cut, ?) WHERE id = ?").run(rows.at(-1)!.n, threadId);
@@ -3083,8 +3103,9 @@ export class PoolStore extends PoolReader {
     const current = (r: { id: string; kind: Kind; seen: string; row?: number }) => (r.kind === "line" || r.kind === "entry")
       && !!this.db.prepare(`SELECT 1 FROM search_rows m JOIN ${FTS[r.kind]} s ON s.rowid = m.row WHERE m.id = ? AND m.row = ? AND s.id = m.id AND s.text = ?`).get(r.id, r.row ?? -1, r.seen);
     this.db.transaction(() => {
+      // By two ranges, which use the model index, where `!=` reads every vector's pages.
       // Another model's rows go, and `search_rows` stops naming it: were the pool to go back to it, they'd be made again.
-      this.db.prepare("DELETE FROM vectors WHERE model != ?").run(model);
+      this.db.prepare("DELETE FROM vectors WHERE model < @model OR model > @model").run({ model });
       this.db.prepare("UPDATE search_rows SET model = NULL WHERE model < @model OR model > @model").run({ model });
       for (const r of rows) {
         if (r.seen !== undefined && !current({ ...r, seen: r.seen })) continue;

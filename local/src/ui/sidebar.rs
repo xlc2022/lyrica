@@ -4,11 +4,12 @@
 //! a chat at work, the hosts' state at the foot, and a right edge dragged
 //! from 200 to 440 px.
 
-use std::sync::Arc;
+use std::sync::{Arc, LazyLock};
 use std::time::{Duration, Instant};
 
 use egui::text::{LayoutJob, TextFormat};
 use egui::{Align, Key, Layout, RichText, Ui, vec2};
+use regex::Regex;
 
 use super::{Msg, Session, View, Waker, chat, nav, settings, widgets as w};
 use crate::agent::Record;
@@ -57,10 +58,20 @@ impl Drop for Hit {
     }
 }
 
+/// Whether `q` is long enough to search messages, as the web's `searchable`: 2 characters, or one of a script written
+/// without spaces, where a character is often a word.
+fn searchable(q: &str) -> bool {
+    static UNSPACED: LazyLock<Regex> = LazyLock::new(|| {
+        Regex::new(r"[\p{scx=Han}\p{scx=Hiragana}\p{scx=Katakana}\p{scx=Hangul}\p{scx=Thai}\p{scx=Lao}\p{scx=Khmer}\p{scx=Myanmar}]")
+            .unwrap()
+    });
+    q.chars().count() >= 2 || UNSPACED.is_match(q)
+}
+
 /// The messages of `chats` that hold `query`, ignoring case, newest chat first.
 pub fn find(store: &Store, chats: &[ChatMeta], query: &str) -> Vec<Hit> {
     let q = query.trim().to_lowercase();
-    if q.chars().count() < 2 {
+    if !searchable(&q) {
         return vec![];
     }
     let mut out = Vec::new();
@@ -201,7 +212,7 @@ fn body(s: &mut Session, ui: &mut Ui, folder: &str, waker: &Waker) {
     let chats = s.store.state().chats.clone();
     let q = s.sidebar.query.trim().to_lowercase();
     // Chats with matching messages first, in hit order, then those whose title alone matches.
-    let hits: Vec<Hit> = if q.chars().count() >= 2 && s.sidebar.asked.trim().to_lowercase() == q { s.sidebar.hits.clone() } else { vec![] };
+    let hits: Vec<Hit> = if searchable(&q) && s.sidebar.asked.trim().to_lowercase() == q { s.sidebar.hits.clone() } else { vec![] };
     let mut rows: Vec<(&ChatMeta, Option<&Hit>)> = Vec::new();
     for h in &hits {
         if let Some(m) = chats.iter().find(|m| m.id == h.chat) {
@@ -271,7 +282,7 @@ fn body(s: &mut Session, ui: &mut Ui, folder: &str, waker: &Waker) {
 /// Searches messages once typing has paused 300 ms, off the window's thread.
 fn ask(s: &mut Session, ui: &Ui, waker: &Waker) {
     let q = s.sidebar.query.trim().to_string();
-    if q.chars().count() < 2 || q == s.sidebar.asked {
+    if !searchable(&q) || q == s.sidebar.asked {
         return;
     }
     let waited = s.sidebar.typed.map(|t| t.elapsed()).unwrap_or(Duration::MAX);
@@ -467,5 +478,6 @@ mod tests {
         assert_eq!(hits[0].chat, a);
         assert_eq!((hits[0].lines.len(), hits[0].more), (3, 2));
         assert!(find(&store, &[meta(&a)], "h").is_empty());
+        assert!(searchable("猫") && !searchable("h"));
     }
 }

@@ -104,6 +104,11 @@ describe("message search", () => {
     expect(cut!.snippet.startsWith("…") && cut!.snippet.endsWith("…")).toBe(true);
     expect(marked(cut!)).toEqual(["wallaby"]);
 
+    // One character of a script without spaces is a word to look for; one letter isn't.
+    say(d, user.id, "general", long.id, "user", "家の猫はどこ?", "2026-10-05T09:00:00.000Z");
+    expect((await find("猫")).map(marked)).toEqual([["猫"]]);
+    expect(await find("w")).toEqual([]);
+
     // Pages: limit, then before the last hit's time.
     const first = await find("quokka", "&limit=2");
     expect(where(first)).toEqual(["private/Diary#1", "general/Garden#2"]);

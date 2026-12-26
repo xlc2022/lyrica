@@ -151,6 +151,33 @@ describe("thread export and import", () => {
     expect(d.services!.models.callContext(rt.ada.id, "general", apart.thread.id).localOnly).toBe(true);
   });
 
+  it("a project's thread hangs under the same message once its lookups are left out, at export or at import", async () => {
+    const { rt, d, ada, u, owner, say, lyrica } = await setup();
+    const p = (await ada.post<ThreadSummary>(`${u}/threads`, { pool: "general", title: "Greenhouse", project: true })).body;
+    say("general", p.id, "user", "What did we say of the slab?", "u1", null);
+    owner(rt.ada.id, (o) => {
+      o.general.appendEntry(p.id, { piId: "c1", role: "assistant", data: { type: "message", id: "c1", parentId: "u1", message: { role: "assistant", content: [{ type: "toolCall", id: "t1", name: "recall", arguments: { query: "slab" } }] } }, text: "recall({})" });
+      o.general.appendEntry(p.id, { piId: "r1", role: "toolResult", data: { type: "message", id: "r1", parentId: "c1", message: { role: "toolResult", toolName: "recall", toolCallId: "t1", content: [{ type: "text", text: "nothing" }] } }, text: "nothing" });
+    });
+    say("general", p.id, "assistant", "I'll start a thread on it.", "a1", "r1");
+    say("general", p.id, "user", "Good.", "u2", "a1");
+    const work = owner(rt.ada.id, (o) => o.general.createThread({ interface: "web", parent: p.id, child: true, title: "Foundations" }));
+    d.services!.workspace.settings(rt.ada.id).inheritSettings(p.id, work.id, "general", {});
+    d.services!.children.adopt(rt.ada.id, "general", work.id, p.id, 4);
+    const under = async (file: Buffer, query = "") => {
+      const copy = (await ada.call<ThreadImported>("POST", `${u}/threads/import${query}`, file, octets)).body;
+      return owner(rt.ada.id, (o) => {
+        const [child] = o.general.listThreads({ includeHidden: true, parent: copy.thread.id, children: true });
+        const n = d.services!.children.anchorOf(rt.ada.id, "general", child!.id);
+        return o.general.wholeEntries(copy.thread.id).find((e) => e.n === n)?.text;
+      });
+    };
+    const whole = await lyrica("general", p.id);
+    expect(await under(whole)).toBe("I'll start a thread on it.");
+    expect(await under(whole, "?memories=0")).toBe("I'll start a thread on it.");
+    expect(await under(await lyrica("general", p.id, { memories: false, files: false, children: true }))).toBe("I'll start a thread on it.");
+  });
+
   it("a thread keeps the access switched off for it, in its project and on its own", async () => {
     const { rt, d, ada, sam, u, su, owner, say, lyrica } = await setup();
     const of = (user: string, id: string) => {

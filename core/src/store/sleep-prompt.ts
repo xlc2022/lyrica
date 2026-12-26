@@ -115,9 +115,9 @@ export function sleepInstruction(phase: SleepPhase, c: { view: PoolView; scope: 
     ].filter(Boolean).join("\n\n");
   }
   const wake = own.get("wake");
-  const since = wake ? own.linesSince(wake.updatedAt, [null], LINES_SHOWN + 1).filter((l) => shown(l.id)) : [];
-  const newer = since.slice(0, LINES_SHOWN).map((l) => `- [${l.id}] (${l.page}) ${l.text}`);
-  if (since.length > LINES_SHOWN) newer.push("- …and more: use recall.");
+  const since = wake ? own.linesSince(wake.updatedAt, [null]).filter((l) => shown(l.id)) : [];
+  const newer = since.slice(-LINES_SHOWN).map((l) => `- [${l.id}] (${l.page}) ${l.text}`);
+  if (since.length > LINES_SHOWN) newer.unshift("- …and older ones: use recall.");
   const questions = own.listItems({ run: c.runId }).filter((i: SleepItem) => i.kind === "question" && !i.project).map((i) => `- ${i.text}`);
   const changes = own.sleepChanges(own.getSleepRun(c.runId)!.startedAt, new Date().toISOString()).pages.filter((p) => shown(p) && own.inAreas(p, [null])).map((p) => `- [${p}]`);
   return [

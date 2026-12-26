@@ -149,6 +149,10 @@ export function gatherSettings(db: Borrowed, parts: BackupPart[], secrets: boole
 /** A file's records don't fit this Lyrica: nothing was saved. */
 export class BackupRefused extends Error {}
 export class BackupEndpointConflict extends BackupRefused {}
+/** An endpoint or preset of the file is here under another name, and its name in the file is another one's here. */
+export class BackupNameTaken extends BackupRefused {
+  constructor(readonly what: "endpoint" | "preset", readonly name: string) { super(`another ${what} has that name`); }
+}
 
 export interface BackupCount { imported: number; skipped: number }
 
@@ -262,7 +266,9 @@ export function applySettings(db: Borrowed, parts: BackupPart[], records: Backup
           db.prepare(`INSERT INTO ${ident(r.table)} (${cols.map(ident).join(", ")}) VALUES (${cols.map(() => "?").join(", ")})`).run(...cols.map((c) => row[c]!));
         }
       } catch (err) {
-        // A value the schema refuses (a kind it doesn't know, a name already taken by another row).
+        const what = r.table === "endpoints" ? "endpoint" : r.table === "model_presets" ? "preset" : undefined;
+        if (what && typeof row.name === "string" && (err as { code?: string }).code === "SQLITE_CONSTRAINT_UNIQUE") throw new BackupNameTaken(what, row.name);
+        // A value the schema refuses, such as a kind it doesn't know.
         throw new BackupRefused(`a ${r.table} row doesn't fit: ${(err as { code?: string }).code ?? "refused"}`);
       }
       count(r.part, "imported");

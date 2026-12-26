@@ -58,7 +58,7 @@ or `…/panel/t/<pool>/<project-thread>/threads`. A project's threads list is
   below it, as Search does with its field; clicking the row again or pressing
   Escape closes the choice, and opening one closes the other. Search (`src/Search.tsx`,
   "Search titles and messages": the list filters by title as it is typed;
-  from 2 characters, 300 ms after the last key, `GET …/search` turns it
+  from 2 characters (`searchable`: one in a script without spaces), 300 ms after the last key, `GET …/search` turns it
   into a group per thread in the order of their newest hit, the thread's
   row then up to three hits of up to two lines, each who wrote it and its
   time in mono (as a message shows it: HH:MM today, "11 Oct 14:32"
@@ -481,7 +481,8 @@ or `…/panel/t/<pool>/<project-thread>/threads`. A project's threads list is
   only the fields that changed, and a drafted field as edited. There is no
   Goal box. **Threads**:
   **Check on threads** (one switch for `watchThreads` and
-  `checkInOnThreads`: on only when both are, and a change sets both),
+  `checkInOnThreads`: on only when both are, and a change sets both; under it "Last check
+  failed <time>: <reason>" while `watchFailed` is there),
   **Thread starts** (`threadsStarts`, a typed number wide enough for its placeholder, with "of 32" beside it,
   clamped on leaving the box; empty shows `Default (<startsDefault>)`), then
   **New threads**: Model, Thinking, LoRAs and Fallback the project's
@@ -1418,7 +1419,7 @@ stack when they don't fit. Each card has a plain h2 with its link on the right:
 three lines with **Show more** under it opening the rest in place (as a
 Notifications row does; `ClampedText` in `src/ui.tsx` is the one place that
 measures), with Start a chat and Dismiss and private locks. With no new items
-it says "Last slept at <time>." with the time in mono, or "Nothing to raise."
+it says "Last slept <time>." with the time in mono (`wakeTime`), or "Nothing to raise."
 if no run is visible. **Notifications** has All <n> and "Nothing waiting." when
 empty. **Backend** has Models and lists each pool's first chat model, host,
 local/cloud chip and preset, then each model host's state as a dot and word.

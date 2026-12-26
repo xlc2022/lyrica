@@ -205,9 +205,11 @@ not resolved, the questions of the night included.
 - WAKE is orientation only and contains no dream content.
 - The old WAKE is not in the context of the phase (`hideFromWake`). The
   instruction shows it as a draft, adjacent to the lines that were written
-  since (a maximum of 150). Those lines have priority where they say that
+  since (the newest 150). Those lines have priority where they say that
   work was completed or changed.
 - Wake has `recall`, `read_memory`, `write_wake` and `raise` (a thought).
+- An empty WAKE is refused, and so is an empty journal entry. Thus the old
+  WAKE stays, and a night without one is not complete.
 
 ### Items
 
@@ -389,7 +391,9 @@ server-side search and numbered pages. Each run shows:
 
 - the status (complete, partial, or skipped and why);
 - the lines that sleep added;
-- the lines that sleep rewrote, merged or moved, with a word diff;
+- the lines that sleep rewrote, merged or moved, marked "changed". A move
+  comes from the undo data of the run, so a run before a deletion of memory
+  does not show its moves;
 - the pages that changed;
 - the dream;
 - the new WAKE;
@@ -457,8 +461,9 @@ it from each run.
   in progress.
 - **`check()`** says immediately what would stop a run, for `/sleep`.
 - **`stop(userId)`** (Lock, shutdown) aborts the phase and marks the run
-  partial. `hasKey` is false from the start of a Lock or shutdown, so a
-  queued run is skipped as `no-key` and `catchUp` makes it up.
+  partial. It also drops the runs of that user that wait in the queue, and
+  records nothing for them. Thus `catchUp` finds that night missed at the
+  next unlock, and makes it up.
 
 ### `core/src/store/sleep-prompt.ts`
 
@@ -519,7 +524,8 @@ Phases are threads (`interface: "sleep"`, with the title `Sleep: <phase>`).
     night cover its time too. Thus the new material does not wait one more
     night behind the old run.
   - When nothing is new and the last run stopped after its Tidy, the
-    remaining phases of that run.
+    remaining phases of that run. For a run that a deletion caused (below),
+    that is Wake alone.
   - When only a deletion is new (a line, a page, a thread or turns that
     anyone but sleep deleted since the watermark), Tidy and Wake, with no dream. Tidy has no scope
     and completes, so the watermark moves. Wake writes WAKE again, so WAKE

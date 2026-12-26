@@ -41,9 +41,10 @@ export async function embedAt(t: EmbedTarget, texts: string[], opts: { signal?: 
   if (!texts.length) return [];
   if (texts.length > EMBED_BATCH) throw new Error(`at most ${EMBED_BATCH} texts per request`);
   const timeout = AbortSignal.timeout(opts.timeoutMs ?? 120_000);
+  // A text cut inside an emoji ends in half of it, which a server refuses as JSON.
   const res = await t.fetch(`${t.baseUrl}/embeddings`, {
     method: "POST", headers: { ...bearer(t.apiKey), "content-type": "application/json" },
-    body: JSON.stringify({ model: t.modelId, input: texts, encoding_format: "float" }),
+    body: JSON.stringify({ model: t.modelId, input: texts.map((x) => x.toWellFormed()), encoding_format: "float" }),
     signal: opts.signal ? AbortSignal.any([opts.signal, timeout]) : timeout,
   });
   if (!res.ok) throw await answerError(res, t.name);

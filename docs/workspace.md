@@ -24,7 +24,8 @@ the file last read, edited or written this turn and asking the agent to add
 A `bash` call with no `timeout` gets `BASH_TIMEOUT_S` (600 seconds), so a
 command that never ends (a test whose browser never closes) can't hold the
 thread; for a long build the agent gives a longer timeout or runs it in the
-background ([below](#background-commands)).
+background ([below](#background-commands)). A `timeout` of zero or less is
+refused, and none is longer than 24 hours (`JOB_LIMITS.maxTimeoutS`).
 
 That matters because `lyricad` holds the unlocked keys in memory and owns the
 database files. A command that could see either one could read everything.

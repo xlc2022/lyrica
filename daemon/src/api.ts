@@ -1090,6 +1090,8 @@ export interface ProjectSettingsInfo {
   startsDefault: number;
   /** After the person writes in a thread, or a thread posts an update, the project chat looks and tells the threads it affects. */
   watchThreads: boolean;
+  /** The last look at its threads failed, twice in a row: when, and why. Absent once a look succeeds, and while `watchThreads` is off. */
+  watchFailed?: { at: string; reason: string };
   /** The project chat may wait within a turn for its working threads; off, it ends its turn and their reports wake it. */
   checkInOnThreads: boolean;
   /** Ask first: the agent's `threads instructions` leaves a draft for the user to save instead of saving. The agent may turn it on, never off. */

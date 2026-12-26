@@ -30,7 +30,7 @@ import type { ShellContext } from "./Shell.tsx";
 import { agentName } from "./name.ts";
 import SHARED_UI from "./shared.json";
 import { TextModels } from "./TextModels.tsx";
-import { clock, ConfirmDialog, Dialog, DrawerClose, DrawerForm, ErrorText, hidden, moved, shortTime, Switch, useAction, useDismiss, useDrawer, useLoad, useReorder } from "./ui.tsx";
+import { ConfirmDialog, Dialog, DrawerClose, DrawerForm, ErrorText, hidden, moved, shortTime, Switch, useAction, useDismiss, useDrawer, useLoad, useReorder, wakeTime } from "./ui.tsx";
 
 /** The sidebar's Clean up count, from GET …/models/cleanup: a plain read, so the shell can poll it without probing any endpoint. */
 export function useCleanupCount(userId: string): { count: number; reload: () => void } {
@@ -90,7 +90,7 @@ export function stateOf(ep: Endpoint, host?: Host): { dot: string; word: string;
   if (unpaired(host)) return { dot: "down", word: SHARED_UI.hostStates.unpaired };
   if (ep.notInstalled) return { dot: "away", word: "Not installed", tip: "Claude needs Claude Code installed on this server." };
   if (ep.signedOut) return { dot: "down", word: "Signed out" };
-  if (limited(ep)) return { dot: "away", word: "Limit reached until", since: clock(ep.limitedUntil!) };
+  if (limited(ep)) return { dot: "away", word: "Limit reached until", since: wakeTime(ep.limitedUntil!) };
   if (ep.state === "up") return ep.listError ? listNotRead(ep.listError) : { dot: "up", word: ep.api === "host" ? SHARED_UI.hostStates.running : "Up" };
   return { dot: "down", word: SHARED_UI.hostStates.unreachable, since };
 }

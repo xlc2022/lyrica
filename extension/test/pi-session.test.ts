@@ -298,6 +298,34 @@ describe("in a Pi session", () => {
     expect(back!.turn).toContain("These tools are back on: probe.");
   });
 
+  it("lets a held tool work again once what had it off lets go in the middle of the turn", async () => {
+    const thread = (await withMemory()).thread().context;
+    let turn = 0, ran = 0, letGo = () => {};
+    const probe: ExtensionFactory = (pi) => {
+      pi.registerTool({
+        name: "probe", label: "Probe", description: "Probe the thing.", parameters: Type.Object({}),
+        execute: async () => { ran++; return { content: [{ type: "text" as const, text: "probed" }], details: undefined }; },
+      });
+      pi.on("before_agent_start", (_e, ctx) => {
+        setToolsOff(pi, ctx, "test", ++turn === 2 ? ["probe"] : []);
+        letGo = () => setToolsOff(pi, ctx, "test", []);
+      });
+    };
+    const { session: s } = await session(thread, [
+      () => fauxAssistantMessage("ok"),
+      // As Look's gate does once the turn falls back to a model without vision.
+      () => { letGo(); return fauxAssistantMessage([fauxToolCall("probe", {})]); },
+      () => fauxAssistantMessage("ok"),
+    ], [probe]);
+    try {
+      await s.prompt("hello");
+      await s.prompt("probe it");
+    } finally {
+      s.dispose();
+    }
+    expect(ran).toBe(1);
+  });
+
   it("keeps the top when the user's time zone changes; the time line in the turn follows it", async () => {
     const { session: s, seen } = await session((await withMemory()).thread().context);
     try {
