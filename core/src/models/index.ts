@@ -80,7 +80,7 @@ export class Models {
   /** The address each host last answered on, for its dashboard link. */
   private readonly reached = new Map<string, string>();
   /** Each host's last status that wasn't running (paused, pausing, restarting): the page keeps showing it, with Resume, while the router skips the host. */
-  private readonly awayStatus = new Map<string, unknown>();
+  private readonly awayStatus = new Map<string, { status: unknown; at: number }>();
   /** Finished downloads already read as offerings, by host and download ID. */
   private readonly discovered = new Set<string>();
   /** Offerings whose provider refused a request with thinking off (mustThink). */
@@ -1527,8 +1527,8 @@ export class Models {
     const h = this.health.get(ep.id);
     // A host that is updating or moving its models folder is asked every time, so the page follows its steps and sees it back.
     const away = this.awayStatus.get(ep.id);
-    if (h && !h.up && Date.now() - h.at < HEALTH_MS && !(away && updating(away))) {
-      return away ? { state: "down", status: away } : { state: "down", error: `${ep.name} is down`, ...unpaired() };
+    if (h && !h.up && Date.now() - h.at < HEALTH_MS && !(away && updating(away.status))) {
+      return away ? { state: "down", status: away.status } : { state: "down", error: `${ep.name} is down`, ...unpaired() };
     }
     // A cloud endpoint that would be probed over the network keeps its last answer, up or down, for CLOUD_PAGE_PROBE_MS.
     if (h && ep.kind === "cloud" && !isPlan(ep.api) && Date.now() - h.at < CLOUD_PAGE_PROBE_MS) {
@@ -1546,15 +1546,15 @@ export class Models {
       this.unpaired.delete(ep.id);
       // Updating counts as down: it pauses and restarts on its way.
       const state = (status as { state?: string }).state === "running" && !updating(status) ? "up" : "down";
-      if (state === "up") this.awayStatus.delete(ep.id); else this.awayStatus.set(ep.id, status);
+      if (state === "up") this.awayStatus.delete(ep.id); else this.awayStatus.set(ep.id, { status, at: Date.now() });
       this.seen(ep, state === "up", userId);
       const w = await warning;
       return { state, status, ...(w ? { warning: w } : {}) };
     } catch (e) {
       this.seen(ep, false, userId);
-      // A host restarts while it updates: the page keeps showing the update.
+      // A host restarts while it updates: the page keeps showing the update, until it has been silent too long for a restart.
       const prior = this.awayStatus.get(ep.id);
-      if (prior && updating(prior)) return { state: "down", status: prior };
+      if (prior && updating(prior.status) && Date.now() - prior.at < UPDATE_SILENCE_MS) return { state: "down", status: prior.status };
       this.awayStatus.delete(ep.id);
       return { state: "down", error: (e as Error).message, ...unpaired() };
     }
@@ -1572,7 +1572,7 @@ export class Models {
       this.awayStatus.delete(ep.id);
       this.health.delete(ep.id);
     } else {
-      this.awayStatus.set(ep.id, status);
+      this.awayStatus.set(ep.id, { status, at: Date.now() });
       this.reportDown(ep.id);
     }
     return status;
@@ -1592,7 +1592,7 @@ export class Models {
     await this.hostCall(ep, "POST", "/host/v1/update", { ...(release.tag ? { tag: release.tag } : {}), commit: release.commit });
     const status = await this.hostCall(ep, "GET", "/host/v1/status");
     // It pauses and restarts as it updates: chats go elsewhere meanwhile.
-    this.awayStatus.set(ep.id, status);
+    this.awayStatus.set(ep.id, { status, at: Date.now() });
     this.reportDown(ep.id);
     return status;
   }
@@ -1610,7 +1610,7 @@ export class Models {
     await this.hostCall(ep, "POST", "/host/v1/models-folder", extra ? { path, extra } : { path });
     const status = await this.hostCall(ep, "GET", "/host/v1/status");
     // It pauses and restarts as its folders change: chats go elsewhere meanwhile.
-    this.awayStatus.set(ep.id, status);
+    this.awayStatus.set(ep.id, { status, at: Date.now() });
     this.reportDown(ep.id);
     return status;
   }
@@ -2713,6 +2713,8 @@ export class Models {
 
 const clean = (o: Record<string, unknown>) => Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined));
 /** A host status whose updater is at work (host/API.md, "POST /host/v1/update"), short of only downloading an engine, while the host serves. */
+/** How long an updating host may go without answering: its updater waits up to five minutes for the new release, then as long for the one it puts back. */
+const UPDATE_SILENCE_MS = 15 * 60_000;
 function updating(status: unknown): boolean {
   const update = (status as { update?: { state?: string; engines?: unknown } }).update;
   return ["draining", "building", "rolling-back", ...(update?.engines ? [] : ["requested", "fetching"])].includes(update?.state ?? "");

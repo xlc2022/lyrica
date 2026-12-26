@@ -1896,7 +1896,8 @@ export interface FileSidesList { sides: FileSides[] }
 export interface Pins { pins: Pin[]; shortened: boolean }
 export interface Pin { id: string; n: number; role: "user" | "assistant"; text: string; createdAt: string }
 
-/** POST /api/u/:userId/threads/:pool/:threadId/stop → Ok. Aborts the running turn. */
+/** POST /api/u/:userId/threads/:pool/:threadId/stop → StopResponse. Aborts the running turn. `dropped`: the messages that were waiting, no longer sent. */
+export interface StopResponse { dropped: Queued[] }
 
 /**
  * POST /api/u/:userId/threads/:pool/:threadId/permissions/:requestId → Ok.

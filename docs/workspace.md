@@ -1722,8 +1722,8 @@ background, so it doesn't hold the turn (`core/src/workspace/jobs.ts`).
   gets it after the current step, so the agent sees it if the turn goes on. 5 s
   after the first job ends (`JOB_WAKE_MS`) `lyricad` wakes the thread once
   to carry on (`HostedThread.wakeChild`), so jobs that end close together
-  wake it once with all their notices; a turn running then is waited out
-  first. It wakes only if the last agent reply came before a notice (one read
+  wake it once with all their notices; a turn running then, or an
+  update or memory wipe that gives way, is waited out first. It wakes only if the last agent reply came before a notice (one read
   mid-turn wakes nothing), and never a resolved project thread: there the
   notice stays as a card and the thread stays resolved, so a test run that
   ends after the agent merged and resolved the thread costs no turn. Nor does it wake while

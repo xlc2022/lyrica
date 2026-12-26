@@ -107,8 +107,8 @@ export type LiveAction =
   | (ThreadEvent & { afterN?: number })
   /** The stored messages were reloaded, so the live copy can go. */
   | { type: "stored" }
-  /** The person pressed Stop; lyricad drops the queue, and its text went back to the composer. */
-  | { type: "stopping" }
+  /** The person's Stop went through: lyricad dropped these waiting messages, and their text goes back to the composer. */
+  | { type: "stopped"; dropped: Queued[] }
   /** The stored messages changed outside a turn, such as a subagent's work in its own thread. */
   | { type: "refresh" };
 
@@ -174,7 +174,9 @@ export function liveReducer(s: Live, e: LiveAction): Live {
       // A steer shows where Pi takes it (received). A delete never shows as sent.
       if (e.steered || e.deleted) return { ...s, queued: e.queued };
       // A follow-up that leaves the queue is now being answered.
-      const taken = s.queued.slice(0, Math.max(0, s.queued.length - e.queued.length));
+      // One held with others waits on as a piece of their joined text, under a new ID.
+      const waits = (q: Queued) => e.queued.some((n) => n.id === q.id || `\n\n${n.text}\n\n`.includes(`\n\n${q.text}\n\n`));
+      const taken = s.queued.filter((q) => !waits(q));
       // A message the context window question held goes with its answer under it.
       const answered: LiveItem[] = taken.length && s.contextAnswered ? [{ role: "context", ...s.contextAnswered }] : [];
       return { ...s, queued: e.queued, ...(answered.length && { contextAnswered: undefined }),
@@ -213,8 +215,8 @@ export function liveReducer(s: Live, e: LiveAction): Live {
       return { ...s, busy: false, gpuWait: undefined, liveCall: undefined, permissions: s.permissions.filter((p) => p.subagent || p.held), reload: s.reload + 1, ended: s.items.length };
     case "stored":
       return { ...s, items: s.items.slice(s.ended), ended: 0 };
-    case "stopping":
-      return { ...s, queued: [], offline: undefined, contextAsk: undefined };
+    case "stopped":
+      return { ...s, queued: s.queued.filter((q) => !e.dropped.some((d) => d.id === q.id)), offline: undefined, contextAsk: undefined };
     case "notice": {
       // A clip made in the background shows as the agent's, as it does once the thread reloads.
       const items: LiveItem[] = [...s.items, e.video ? { role: "assistant", parts: e.call ? [e.call, e.video] : [e.video] }

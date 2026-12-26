@@ -362,6 +362,32 @@ test("Stop puts the waiting message back in the box without sending it, each tim
   }
 });
 
+test("Stop answers what was still waiting: another view doesn't show it as sent, and a Stop that fails leaves it waiting", async ({ page, baseURL }) => {
+  await enter(page, baseURL!);
+  await newThread(page, "General");
+  const box = page.getByLabel("Message", { exact: true });
+  const stop = page.getByRole("button", { name: "Stop", exact: true });
+  await send(page, "think slowly: tulips");
+  await expect(stop).toBeVisible();
+  await send(page, "and roses");
+  const waiting = page.locator(".msg.user.queued", { hasText: "and roses" });
+  await expect(waiting).toBeVisible();
+  const other = await page.context().newPage();
+  await other.goto(page.url());
+  await expect(other.locator(".msg.user.queued", { hasText: "and roses" })).toBeVisible();
+  await page.route("**/stop", (route) => route.abort(), { times: 1 });
+  await stop.click();
+  await expect(page.locator(".error").first()).toBeVisible();
+  await expect(waiting).toBeVisible();
+  await expect(box).toHaveValue("");
+  await stop.click();
+  await expect(box).toHaveValue("and roses");
+  await expect(waiting).toHaveCount(0);
+  await expect(other.getByRole("button", { name: "Stop", exact: true })).toHaveCount(0);
+  await expect(other.locator(".msg.user", { hasText: "and roses" })).toHaveCount(0);
+  await other.close();
+});
+
 test("a send that fails comes back above what was typed meanwhile", async ({ page, baseURL }) => {
   await enter(page, baseURL!);
   await newThread(page, "General");

@@ -820,10 +820,10 @@ export function conversationRoutes(c: RouteContext): Route[] {
       const { notes } = await r.json<Api.CompactRequest>();
       return s().host.get(user.id, poolOf(r), thread.id).compact(String(notes ?? ""));
     }),
-    route("POST", `${t}/stop`, async (r) => {
+    route("POST", `${t}/stop`, async (r): Promise<Api.StopResponse> => {
       const user = d.userFor(r);
       const thread = owner(d, user, (o) => threadOf(o, r));
-      await s().host.get(user.id, poolOf(r), thread.id).stop(true);
+      const dropped = await s().host.get(user.id, poolOf(r), thread.id).stop(true);
       // In a subagent's thread, Stop also stops the subagent's work.
       if (thread.subagent) s().delegation.stopThread(user.id, poolOf(r), thread.id);
       // In a project chat it stops the runs it started, and its project's looks wait for the person (docs/delegation.md, Watching threads).
@@ -831,7 +831,7 @@ export function conversationRoutes(c: RouteContext): Route[] {
         s().delegation.stopRuns(user.id, poolOf(r), thread.id);
         s().watcher.stopped(user.id, poolOf(r), thread.id);
       }
-      return { ok: true };
+      return { dropped };
     }),
     route("POST", `${t}/permissions/:requestId/browser`, async (r) => {
       const user = d.userFor(r);
