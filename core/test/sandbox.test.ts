@@ -170,7 +170,8 @@ describe.skipIf(!sandboxRunnable)("the sandbox", () => {
       let launcher: string[] = [];
       const transport = mcpStdioTransport({ start: async () => {
         const child = await box().start(["node", "/workspace/mcp.cjs"], "/workspace", { WHO: "ada", HOME: "/nope", PATH: "/nope", BASH_ENV: "/workspace/evil.sh" });
-        launcher = readFileSync(`/proc/${child.pid}/environ`, "utf8").split("\0");
+        // Empty while the kernel still sets the new program up, which can be a moment after the spawn returns.
+        launcher = (await vi.waitUntil(() => readFileSync(`/proc/${child.pid}/environ`, "utf8"), { interval: 5 })).split("\0");
         return child;
       } });
       const client = new McpClient({ name: "test", version: "1", requestTimeoutMs: 15_000 });
@@ -198,6 +199,8 @@ describe.skipIf(!sandboxRunnable)("the sandbox", () => {
     expect((await ops.read.readFile(p("ro", "song.txt"))).toString()).toBe("la la la\n");
     const r = await sh(`cat draft.md && ls ${p("ro")}`);
     expect(r).toEqual({ code: 0, out: "hellosong.txt\n" });
+    // No input means /dev/null, not a pipe: rg with no path would search the pipe instead of the folder.
+    expect(await sh("readlink /proc/self/fd/0")).toEqual({ code: 0, out: "/dev/null\n" });
     // Marked, so tests that would nest a sandbox skip in here.
     expect(await sh("echo $LYRICA_SANDBOX")).toEqual({ code: 0, out: "1\n" });
     // A command's own variables reach it (the thread's tokens so far); Pi's env, lyricad's own environment, doesn't, and the sandbox's own win.

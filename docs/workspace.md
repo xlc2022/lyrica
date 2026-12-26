@@ -155,6 +155,10 @@ check and read, then the write) plus the snapshot read before the write.
   (`--bind-fd`), after checking that the opened folder is exactly the granted
   path and that the grant is still allowed. A symlink swapped in by a running
   command can't redirect a mount.
+- A command gets no input: in the sandbox and on a machine it reads
+  `/dev/null` (`noInput` in `ops.ts`), so one that waits for input ends, and
+  `rg` with no path searches the folder. Only a card's secret or password is
+  ever written to a command's input, on a machine.
 - Command output past 20 KB (or 800 lines) is cut to the first 20 KB and the
   last 20 KB, with a note of what was left out, before Pi sees it. Pi would
   otherwise save long output to a plaintext temp file on the host. The whole
@@ -1254,6 +1258,13 @@ fixed actions, the token never shown to the agent.
   was in its folder, and the nightly sweep drops records naming a thread that
   is gone.
 - An uploaded file is a file, not a memory. The agent notes what matters from it, as with anything else it reads.
+- **Edit takes only UTF-8 text.** Pi's edit decodes and rewrites the whole
+  file, so in a file of another encoding (Latin-1, UTF-16) it would replace
+  every character that isn't UTF-8. Such a file is refused unchanged, and
+  the refusal points to bash.
+- **`~` in a path** given to read, write, edit, copy or page is the home
+  folder of where the call runs: `/workspace` in the sandbox, the account's
+  home on a machine. It is expanded before any check or approval.
 - **Changes from write and edit calls are recorded**, so removing the
   turns that made a change can undo it (`core/src/workspace/changes.ts`).
   `user.db` has `file_changes`: the call, the target (`sandbox` or
@@ -2811,7 +2822,12 @@ tool, so this ran as Y. Call Y next time." added to its result; the call
 still goes through every approval and mode rule. If no name matches, the result lists the active tools. Calls a model server left as text in
 `<tool_call>` blocks (Qwen's XML, even without its closing tags, or Hermes'
 JSON), outside code, run as real calls when each names an active tool and none
-repeats a block from a page, file, report or message given to the agent.
+repeats a call from a page, file, report, message or compaction summary given
+to the agent. A call is a repeat when its block is in that text, or when that
+text holds a call to the same tool and the same arguments. White space, the two
+formats, the escapes of a JSON file, of a page's source and of the page
+reader's Markdown, and the other names of a tool make no difference. The agent
+is not asked to make a repeated call as a real one.
 A value on lines of its own keeps its indentation and last newline. A call
 in a reply cut off at its limit fails as any cut call does, since half of a file
 or command could be missing. The words around the calls stay as text; the calls are stored as calls,

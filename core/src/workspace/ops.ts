@@ -51,6 +51,8 @@ export interface ExecutionTarget {
   readonly name: string;
   /** The directory relative paths resolve against, as the target sees it. */
   cwd(): Promise<string>;
+  /** The home folder a `~` in a path means there: never lyricad's own, which Pi would put in its place. */
+  home(): Promise<string>;
   /** A unique alias of this thread’s own folder, so git worktree records differ across sandboxes. */
   worktreeRoot?(): Promise<string>;
   ops(): ToolOps;
@@ -68,6 +70,13 @@ export interface ExecutionTarget {
   /** Drops a machine's kept connection, so the next call connects afresh (one left from before a reboot can look open). */
   reconnect?(): void;
 }
+
+/**
+ * A command that gets no input, as run by a POSIX shell: it reads /dev/null, not the pipe or socket the shell was given.
+ * rg with no path searches that pipe instead of the folder, and finds nothing or waits for ever. The shell itself still
+ * starts with the socket, by which bash decides to read the account's ~/.bashrc.
+ */
+export const noInput = (command: string) => `exec </dev/null; ${command}`;
 
 export const SECRET_HIDDEN = "[credential hidden]";
 

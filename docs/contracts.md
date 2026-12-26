@@ -1719,6 +1719,8 @@ interface ContextMeter { report(): ContextInfo | undefined; contextLines(): stri
   off unclosed (`<tool_call>` then `{` or `<function=`, or
   `<function=…>` then `<parameter=`). The run would end on it as the agent's
   reply. Calls the repair extension can read and run never get here.
+  A call that only repeats one from what the agent was given is not counted
+  (`ownText`).
   The first in a run, with no real tool call beside it, gets one hidden
   follow-up (`lyrica-text-tool-call-retry`, `CALL_THE_TOOL`, kept where it
   was like the others) asking the agent to make the call. A second
@@ -3277,6 +3279,7 @@ interface WorkspaceThread { userId; pool; threadId; project?; coordinates? } // 
 interface Network { internet: boolean; services: boolean; hosts: string[]; uploads?: boolean; pageReader?: boolean; mullvad?: boolean } // uploads false: internet only through the run's relay, reads only (docs/workspace.md, "Uploads"); pageReader true: web_fetch answers a question through the Cheap subagents model ("Page reader"); mullvad true: internet only through the relay, which connects through lyricad's one Mullvad tunnel and refuses while it is down ("Mullvad")
 interface ExecutionTarget {               // name: "sandbox" | "ssh:<name>"
   cwd(): Promise<string>;
+  home(): Promise<string>;                // what `~` in a tool's path means there
   ops(): { read; write; edit; bash };     // Pi's tool operations
   folders(): string[];                    // host folders, or "<ssh name>:<root>"
   run?(argv, { signal?, timeoutMs?, cwd? });  // the sandbox's

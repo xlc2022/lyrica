@@ -64,7 +64,7 @@ function fakeTarget(files: Map<string, string>, commands: string[], machine?: st
     o.onSize(p === "/big.mkv" ? 3 * 1024 ** 3 : all.length);
     for (let at = 0; at < all.length; at += chunk) await o.onChunk(all.subarray(at, at + chunk));
   };
-  return { name: machine ? `ssh:${machine}` : "sandbox", cwd: async () => "/workspace", ops: () => ops, folders: () => [], secrets: () => secrets, ...(machine ? { readChunks } : {}) };
+  return { name: machine ? `ssh:${machine}` : "sandbox", cwd: async () => "/workspace", home: async () => (machine ? `/home/${machine}` : "/workspace"), ops: () => ops, folders: () => [], secrets: () => secrets, ...(machine ? { readChunks } : {}) };
 }
 
 interface Run {
@@ -332,6 +332,26 @@ describe("workspace tools in a Pi session", () => {
     expect(system).toContain("don't mirror or proxy them");
     // Pi's own cwd line names where the agent's tools run, not lyricad's folder on the host, which the sandbox doesn't have.
     expect(system).toContain("<cwd>\\n/workspace\\n</cwd>");
+  });
+
+  it("refuses to edit a file that isn't UTF-8, which would lose its accented letters", async () => {
+    const latin1 = Buffer.from("caf\xe9\ntwo\n", "latin1");
+    const files = new Map<string, string>();
+    const box = fakeTarget(files, []);
+    const ops = { ...box.ops(), edit: { ...box.ops().edit, access: async () => {}, readFile: async () => latin1 } };
+    const { results } = await run("auto", [fauxToolCall("edit", { path: "old.txt", edits: [{ oldText: "two", newText: "three" }] })], { sandbox: { ...box, ops: () => ops } });
+    expect(results[0]).toContain("/workspace/old.txt isn't UTF-8 text");
+    expect(files.size).toBe(0);
+  });
+
+  it("takes ~ in a path as the home of where the call runs, never lyricad's", async () => {
+    const held: string[] = [];
+    const { files } = await run("auto", [
+      fauxToolCall("write", { path: "~/a.md", content: "box" }, { id: "1" }),
+      fauxToolCall("write", { path: "~/b.md", content: "pi", machine: "pi" }, { id: "2" }),
+    ], { machines: [{ name: "pi", kind: "ssh", limit: "auto", root: "/srv" }], approve: async () => true, sameFile: (p) => { held.push(p); return undefined; } });
+    expect([files.get("/workspace/a.md"), files.get("/home/pi/b.md")]).toEqual(["box", "pi"]);
+    expect(held).toEqual(["/workspace/a.md"]);
   });
 
   it("gives each sandbox command what the thread has used so far, read as it starts, and a machine's command nothing", async () => {

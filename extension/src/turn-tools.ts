@@ -3,6 +3,7 @@ import type { ThinkingLevel } from "@earendil-works/pi-agent-core";
 import type { ExtensionFactory } from "@earendil-works/pi-coding-agent";
 import { CHILD_WAKES } from "@lyrica/core";
 import { setToolsOff } from "./gate.ts";
+import { givenText, ownText } from "./repair.ts";
 
 // Principles 1 and 2: stop real tool loops in the runtime, independently of the prompt.
 export const MAX_TURN_TOOL_CALLS = 2500;
@@ -43,8 +44,6 @@ export function hasTextCall(text: string): boolean {
   const closed = (open: number, close: string) => open >= 0 && text.indexOf(close, open) >= 0;
   return closed(text.indexOf("<tool_call>"), "</tool_call>") || closed(text.search(/<function=[\w.-]+>/), "</function>") || OPEN_TEXT_CALL.test(text);
 }
-/** Text outside code: a call the agent quotes in a fenced block or an inline span is meant as text. */
-const outsideCode = (text: string) => text.replace(/```[\s\S]*?(```|$)/g, "").replace(/`[^`\n]*`/g, "");
 /** Written into a thread whose turn a restart cut off, shown as that turn's error. */
 export const INTERRUPTED_NOTICE = "lyrica-interrupted";
 export const INTERRUPTED = "Interrupted when Lyrica restarted, before this turn finished. Send a message to go on.";
@@ -95,6 +94,15 @@ export function createTurnToolsExtension(max = MAX_TURN_TOOL_CALLS): ExtensionFa
     /** Calls running, by ID: their tool and arguments. */
     const running = new Map<string, string>();
     const refused = new Map<string, string>();
+    // A call the agent quotes in code is meant as text. One it only repeats from what it was given is too: it is never asked to make that.
+    let request: readonly unknown[] = [];
+    pi.on("context", (e) => { request = e.messages; });
+    const writesCall = (content: readonly { type: string; text?: string }[]) => {
+      const texts = content.flatMap((c) => (c.type === "text" && hasTextCall(c.text!) ? [c.text!] : []));
+      if (!texts.length) return false;
+      const given = givenText(request);
+      return texts.some((text) => hasTextCall(ownText(text, given)));
+    };
     // Back on as the run ends: the next prompt's first request is built before agent_start.
     pi.on("agent_end", (_e, ctx) => {
       if (notified) setToolsOff(pi, ctx, "tool-limit", []);
@@ -161,7 +169,7 @@ export function createTurnToolsExtension(max = MAX_TURN_TOOL_CALLS): ExtensionFa
       }
       // A tool call left in the text would end the run as the agent's reply: once, it makes it as a call; again, the turn fails visibly.
       if (m.role === "assistant" && m.stopReason !== "error" && m.stopReason !== "aborted" && !stopped
-        && !m.content.some((c) => c.type === "toolCall") && m.content.some((c) => c.type === "text" && hasTextCall(outsideCode(c.text)))) {
+        && !m.content.some((c) => c.type === "toolCall") && writesCall(m.content)) {
         if (++asText === 1) {
           pi.sendMessage({ customType: TEXT_TOOL_CALL_RETRY, content: CALL_THE_TOOL, display: false }, { deliverAs: "followUp", triggerTurn: true });
           return;
@@ -177,7 +185,7 @@ export function createTurnToolsExtension(max = MAX_TURN_TOOL_CALLS): ExtensionFa
         if (!wrapped && e.message.role === "assistant" && e.message.content.some((c) => c.type === "toolCall")) { wrapped = true; ctx.abort(); }
         // The agent's wrap-up came back as a call written as text, which tells the person nothing: once, it says it in plain words.
         else if (m.role === "assistant" && m.stopReason !== "error" && m.stopReason !== "aborted"
-          && m.content.some((c) => c.type === "text" && hasTextCall(outsideCode(c.text)))) {
+          && writesCall(m.content)) {
           if (++plain === 1) pi.sendMessage({ customType: TURN_TOOL_WRAP_UP, content: PLAIN_WRAP_UP, display: false }, { deliverAs: "followUp", triggerTurn: true });
           else if (plain === 2) return { entries: [{ type: "custom_message", customType: EMPTY_REPLY_NOTICE, content: TEXT_TOOL_CALL, display: true }] };
         }

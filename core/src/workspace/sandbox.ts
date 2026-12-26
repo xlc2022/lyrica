@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { isIP } from "node:net";
 import { join, posix } from "node:path";
 import type { Readable, Writable } from "node:stream";
-import { capOutput, maskSecrets, secretMasker, sniffImage, type ExecutionTarget, type ToolOps } from "./ops.ts";
+import { capOutput, maskSecrets, noInput, secretMasker, sniffImage, type ExecutionTarget, type ToolOps } from "./ops.ts";
 import { randomBytes } from "node:crypto";
 import { openRelay, relayPorts, type Relay } from "./relay.ts";
 import type { Dialer } from "./mullvad.ts";
@@ -459,6 +459,7 @@ export class Sandbox implements ExecutionTarget {
   }
 
   async cwd(): Promise<string> { return WORKDIR; }
+  async home(): Promise<string> { return WORKDIR; }
   async worktreeRoot(): Promise<string> { return this.spec.workdirAlias ?? WORKDIR; }
 
   folders(): string[] { return this.grants.map((g) => g.path); }
@@ -873,7 +874,7 @@ export class Sandbox implements ExecutionTarget {
           const out = capOutput(onData);
           const masked = secretMasker(this.secrets(), (d) => { out.push(d); onRaw?.(d); });
           try {
-            const r = await this.run(["bash", "-c", command], {
+            const r = await this.run(["bash", "-c", noInput(command)], {
               cwd: posix.normalize(cwd), onData: (d) => masked.push(d), signal, timeoutMs: timeout ? timeout * 1000 : undefined, ...(vars ? { vars } : {}),
             });
             return { exitCode: r.code ?? (r.signal ? 128 + (signalNumbers[r.signal] ?? 0) : null) };

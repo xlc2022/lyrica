@@ -589,7 +589,7 @@ async fn steps(
         // A call a small model wrote into its text (its server didn't
         // parse it) runs, when every one names a tool it has.
         if turn.tools && calls.is_empty() && text.contains("<tool_call>") {
-            let given = crate::repair::squeezed(
+            let given = crate::repair::given_text(
                 &records.iter().filter(|r| r.role() != "assistant").map(|r| r.text()).collect::<Vec<_>>().join("\n"),
             );
             if let Some((found, rest)) = crate::repair::text_calls(&text, &given)
