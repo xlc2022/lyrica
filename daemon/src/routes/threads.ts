@@ -1,6 +1,6 @@
 // Pictures and offline pages for messages, subagent roles and workflows, thread groups, sharing, and the thread list and each thread's own settings.
 
-import { checkLoras, type ThreadLoras, DEFAULT_THINKING, PushStore, type PushSettings } from "@lyrica/core";
+import { checkGrant, checkLoras, type ThreadLoras, DEFAULT_THINKING, PushStore, type PushSettings } from "@lyrica/core";
 import { ownHosts, pushTarget } from "../push.ts";
 import {
   recentWorkAllowed, WELCOME_LIMITS, THINKING_LEVELS, CloudModelForbidden, NoModel, type Pool, type PoolStore, type Thread,
@@ -406,13 +406,27 @@ export function threadRoutes(c: RouteContext): Route[] {
         const local = s().models.callContext(user.id, pool, source.id).localOnly;
         if (!local && view.own.daughters(source.id).some(th => s().models.callContext(user.id, pool, th.id).localOnly)) throw new HttpError(400, "local-only work needs a local-only project chat");
         project = view.own.createThread({ interface: source.interface, title: source.title, project: true });
-        s().models.inheritContext(s().models.callContext(user.id, pool, source.id), project.id);
         const ws = s().workspace.settings(user.id);
-        const { parent: _parent, ...settings } = ws.effective(source.id);
-        ws.setThread(project.id, pool, settings);
-        s().projects.pin(user.id, pool, project.id, true);
-        ws.seedCommandRules(pool, project.id);
-        moveWork(d, user, pool, view.own, project.id, source.id, 1, true);
+        try {
+          s().models.inheritContext(s().models.callContext(user.id, pool, source.id), project.id);
+          const { parent: _parent, ...settings } = ws.effective(source.id);
+          // A folder the administrator has taken away since stays behind.
+          const allowed = ws.allowed();
+          const grants = settings.grants.filter((g) => { try { checkGrant(allowed, pool, g); return true; } catch { return false; } });
+          ws.setThread(project.id, pool, { ...settings, grants });
+          s().projects.pin(user.id, pool, project.id, true);
+          ws.seedCommandRules(pool, project.id);
+          moveWork(d, user, pool, view.own, project.id, source.id, 1, true);
+        } catch (err) {
+          // Nothing moved into it yet: an empty project isn't left behind.
+          if (!view.own.daughters(project.id).length) {
+            view.own.forgetThread(project.id, "lyrica");
+            s().models.forgetThread(user.id, pool, project.id);
+            s().projects.forget(user.id, pool, [project.id]);
+            ws.forgetThreads([project.id]);
+          }
+          throw err;
+        }
       } finally { view.close(); }
       await s().host.get(user.id, pool, project.id).send(`Continue from [t:${r.params.threadId!}].`, { recentThreadIds: [r.params.threadId!], recentWorkSource: r.params.threadId!, generated: true });
       const result = s().memory.openThreadView(user.id, pool);

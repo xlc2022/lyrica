@@ -141,9 +141,16 @@ async function gather(d: Lyricad, user: User, pool: Pool, threadId: string, opts
   if (folders && !s.workspace.homeMounted(user.id)) throw UNREADABLE();
   const g = owner(d, user, (o) => {
     if (!o[pool].getThread(threadId)) throw new HttpError(404, "no such thread");
-    let contents: BundleContents;
+    let contents: ReturnType<typeof exportBundle>;
     try { contents = exportBundle(o, pool, threadId, { children: opts.children, memories: opts.memories, artifacts: opts.files }); } catch (err) { throw new HttpError(400, (err as Error).message); }
     const more = new Map(contents.threads.map((r) => [r.thread.id, moreOf(d, user, pool, o[pool].getThread(r.thread.id)!, o, r.thread.id === threadId)]));
+    // Without memories the messages are numbered again: a thread hangs under the same one in the file.
+    for (const { thread } of contents.threads) {
+      const m = more.get(thread.id)!;
+      if (m.anchor === undefined || thread.id === threadId || !thread.parent) continue;
+      m.anchor = contents.renumbered(thread.parent, m.anchor);
+      if (m.anchor === undefined) delete m.anchor;
+    }
     const mentioned = new Map(folders ? contents.threads.map((r) => [r.thread.id, o[pool].pathsMentioned(r.thread.id)]) : []);
     return { contents, more, mentioned };
   });
@@ -533,6 +540,8 @@ export async function importLyricaFile(d: Lyricad, user: User, body: Readable, o
       throw err instanceof HttpError ? err : new HttpError(400, `File can't be imported: ${(err as Error).message}`);
     }
     stored = true;
+    // Entries stored without memories were numbered again; the root's anchor is a message of the project it goes back into.
+    for (const { record: { thread }, more } of threads.slice(1)) if (more.anchor !== undefined) more.anchor = result.renumbered(thread.parent!, more.anchor);
     settle(d, user, pool, threads, idOf, attachTo, folders);
     return { pool, result, header };
   } finally {

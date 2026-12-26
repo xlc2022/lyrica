@@ -1055,7 +1055,8 @@ pages.
 **Links.**
 
 - A link to something that exists in the target (a page, a thread or a
-  message) stays. From private, it is written `general/…`.
+  message), or to a page that the same file brings, stays. If that page gets
+  a new ID, the link follows it. From private, it is written `general/…`.
 - All other links become words, `(from the page “Proxmox homelab”)`.
 - A link from a page that is imported into general to a private memory
   reads `(from a private page)`, with no words from the private memory.

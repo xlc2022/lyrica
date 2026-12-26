@@ -808,7 +808,9 @@ things are".
   (`REQUEST_TIMEOUT_MS`: lyricad's listeners put no limit on a whole
   request); one that sends nothing for two minutes ends (400). A private file goes only to Private (409).
   One import per user at a time (409). A thread keeps its ID where free in
-  both pools, else gets a new one; a project's thread exported alone goes
+  both pools, else gets a new one. Where entries are numbered again (a file
+  without memories), a child thread's card stays under its message. A
+  project's thread exported alone goes
   back into its project when that is here, with a folder of its own when
   files came with it. A file of pages only is refused here (400).
 - **A pool's memory.** `GET …/memory/export/lyrica?pool=` streams a Lyrica
@@ -1651,7 +1653,9 @@ server's (`/api/u/:userId/admin/settings/…`, administrators).
   a list with no other model stays as it is here. A secret the file doesn't carry keeps its value here, and a
   Claude plan's sign-in is never in a file nor changed by one. An
   endpoint that would change to or from the Claude Console API is refused;
-  rename the conflicting endpoint here before importing. A machine or Git
+  rename the conflicting endpoint here before importing. An endpoint or
+  preset renamed here, whose old name another one now has, is refused too:
+  the sentence says which name to change. A machine or Git
   account that is new here and has no key in the file is
   left out and counted in `skipped`.
 - **The server's identity** (`host_identity`) is in a sealed server file and

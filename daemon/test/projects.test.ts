@@ -444,6 +444,27 @@ describe("projects", () => {
     expect(reread.own.latestEntries(source.id, 10)).toHaveLength(1); reread.close();
   });
 
+  it("continues as a project without a folder taken off the user's list since, and leaves no project when it fails", async () => {
+    const { rt, d, ada, u, threadPath } = await setup();
+    const source = (await ada.post<ThreadSummary>(`${u}/threads`, { pool: "general", title: "Seed notes" })).body;
+    const folder = mkdtempSync(join(tmpdir(), "lyrica-welcome-grant-"));
+    welcomeFolders.push(folder);
+    const { allowedPaths } = d.services!.workspace, ws = d.services!.workspace.settings(rt.ada.id);
+    allowedPaths.allow(rt.ada, rt.ada.id, "general", folder);
+    ws.setThread(source.id, "general", { grants: [{ path: folder, writable: true }] });
+    allowedPaths.disallow(rt.ada, rt.ada.id, "general", folder);
+    vi.spyOn(HostedThread.prototype, "send").mockResolvedValue({ queued: false });
+    const projects = async () => (await ada.get<ThreadSummary[]>(`${u}/threads`)).body.filter((t) => t.title === "Seed notes" && t.project).length;
+    const failing = vi.spyOn(ws, "seedCommandRules").mockImplementation(() => { throw new Error("no room"); });
+    expect((await ada.post(`${threadPath(source.id)}/continue-as-project`, {})).status).toBeGreaterThanOrEqual(400);
+    expect(await projects()).toBe(0);
+    failing.mockRestore();
+    const continued = await ada.post<ThreadSummary>(`${threadPath(source.id)}/continue-as-project`, {});
+    expect(continued.status).toBe(200);
+    expect(ws.effective(continued.body.id).grants).toEqual([]);
+    expect(await projects()).toBe(1);
+  });
+
   it("continues from one source without asking to fold the source that stays in place", async () => {
     const { ada, u, requests, threadPath, messages } = await setup();
     const source = (await ada.post<ThreadSummary>(`${u}/threads`, { pool: "general", title: "Seed notes" })).body;

@@ -2778,7 +2778,8 @@ interface ContextMeter { report(): ContextInfo | undefined; contextLines(window?
     project's `ThreadSummary`: copies workspace and model settings,
     including local-only, moves children, leaves the source conversation,
     and sends a first linked message asking for drafts with a selected
-    read of the source. That turn asks for drafts without fold-suggesting directions: the source stays in place. An unlogged source is refused.
+    read of the source. A granted folder the user may no longer use stays
+    behind; a failure before anything moved leaves no project. That turn asks for drafts without fold-suggesting directions: the source stays in place. An unlogged source is refused.
     `threads draft { instructions }` keeps unsaved instructions (at most
     5,000 characters) in `project_settings.draft_instructions`.
     `ThreadSummary.projectSettings.draftInstructions` exposes them; other

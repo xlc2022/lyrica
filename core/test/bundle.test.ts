@@ -2,7 +2,7 @@
 // message's "Do not log" flag and the memories that came from the thread, and a file without memories is the
 // conversation alone.
 import { describe, expect, it } from "vitest";
-import { exportBundle, importBundle, Memory, Users, type BundleContents, type OwnerView } from "../src/index.ts";
+import { exportBundle, importBundle, Memory, renamer, Users, type BundleContents, type OwnerView } from "../src/index.ts";
 import { freshKeyring, lineOn, profile } from "./helpers.ts";
 
 async function setup() {
@@ -93,6 +93,36 @@ describe("a thread or project as a Lyrica file", () => {
     // The first import refused left nothing behind.
     expect(o.general.listThreads({ includeHidden: true }).length).toBe(4);
     o.close();
+  });
+
+  it("keeps links between the pages it brings, in a second copy too", async () => {
+    const { memory, ada } = await setup();
+    const p = project(memory, ada.id);
+    const view = memory.openThreadView(ada.id, "general"), own = view.own, first = `e:${p.work}#1`;
+    const page = (title: string) => own.createPage({ title, summary: `About the ${title}`, project: p.chat }, "lyrica");
+    const roof = page("Roof"), walls = page("Walls");
+    own.addLine(roof, `It rests on the walls [${walls}]`, { author: "lyrica", thread: p.work, sources: [first] });
+    own.addLine(walls, `They carry the roof [${roof}]`, { author: "lyrica", thread: p.work, sources: [first] });
+    view.close();
+    const o = memory.openOwnerView(ada.id);
+    const file = viaFile(exportBundle(o, "general", p.chat, { children: true, memories: true }));
+    const copy = importBundle(o, "general", file, { ids: new Map([[p.chat, "web/00000001"], [p.work, "web/00000002"]]), memories: true, author: `user:${ada.id}` });
+    expect(copy.memories).toMatchObject({ linksWorded: 0 });
+    const there = Object.fromEntries(o.general.pageIndex(["web/00000001"]).map((x) => [x.title, o.general.get(x.id)!]));
+    expect(there.Roof!.id).not.toBe(roof);
+    expect(there.Roof!.text).toContain(`[${there.Walls!.id}]`);
+    expect(there.Walls!.text).toContain(`[${there.Roof!.id}]`);
+    // With the original gone, both links lead somewhere on the way back.
+    o.general.forgetThread(p.chat, `user:${ada.id}`, { children: true });
+    expect(importBundle(o, "general", file, { ids: same(file), memories: true, author: `user:${ada.id}` }).memories).toMatchObject({ linksWorded: 0 });
+    o.close();
+  });
+
+  it("follows every changed ID in one pass, whatever stands beside it", () => {
+    const uuid = "11111111-aaaa-4aaa-8aaa-111111111111", other = "22222222-bbbb-4bbb-8bbb-222222222222";
+    const rename = renamer(new Map([["web/3f7a2c12", "web/00000001"], ["cli/3f7a2c12", "cli/3f7a2c12"], [uuid, other], ["odd one", "web/00000003"]]));
+    expect(rename(`"\\nweb/3f7a2c12 e:web/3f7a2c12#4 cli/3f7a2c12 p:project-web-3f7a2c12 web/99999999 ${uuid} odd one"`))
+      .toBe(`"\\nweb/00000001 e:web/00000001#4 cli/3f7a2c12 p:project-web-00000001 web/99999999 ${other} web/00000003"`);
   });
 
   it("without memories is the conversation alone: no lookups, no citations, no lines, the chain whole", async () => {

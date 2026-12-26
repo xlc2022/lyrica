@@ -36,6 +36,23 @@ export interface BundleContents {
   artifacts?: BundledArtifact[];
 }
 
+/** Where message `n` of a thread went once its entries were numbered again without memories: itself, else the last one before it that stayed; undefined when none did. A thread that wasn't renumbered keeps `n`. */
+export type Renumbered = (threadId: string, n: number) => number | undefined;
+
+/** Threads' entries as the conversation alone, numbered from 1, and where each number went. */
+function conversationAlone(): { of: (threadId: string, whole: readonly BundledEntry[]) => BundledEntry[]; renumbered: Renumbered } {
+  const threads = new Map<string, { was: number; now: number }[]>();
+  return {
+    of: (threadId, whole) => {
+      const entries = conversationEntries(whole).map((e, i) => ({ ...e, n: i + 1 }));
+      const now = new Map(entries.map((e) => [e.piId, e.n]));
+      threads.set(threadId, whole.flatMap((e) => { const n = now.get(e.piId); return n === undefined ? [] : [{ was: e.n, now: n }]; }));
+      return entries;
+    },
+    renumbered: (threadId, n) => { const moved = threads.get(threadId); return moved ? moved.findLast((m) => m.was <= n)?.now : n; },
+  };
+}
+
 /**
  * The threads a file of `rootId` holds, the root first and each after its
  * parent: the root, its subagents' threads and, for a project or with
@@ -62,13 +79,14 @@ export function bundleThreads(store: PoolStore, rootId: string, opts: { children
  * as they are stored, the lines citing the threads and a project's pages;
  * without, the conversation alone, as a share sends it.
  */
-export function exportBundle(o: OwnerView, pool: Pool, rootId: string, opts: { children: boolean; memories: boolean; artifacts?: boolean }): BundleContents {
+export function exportBundle(o: OwnerView, pool: Pool, rootId: string, opts: { children: boolean; memories: boolean; artifacts?: boolean }): BundleContents & { renumbered: Renumbered } {
   const store = o[pool];
   const threads = bundleThreads(store, rootId, opts);
   const entries = new Map<string, BundledEntry[]>();
+  const alone = conversationAlone(), { renumbered } = alone;
   for (const t of threads) {
     const whole = store.wholeEntries(t.id);
-    entries.set(t.id, opts.memories ? whole : conversationEntries(whole).map((e, i) => ({ ...e, n: i + 1 })));
+    entries.set(t.id, opts.memories ? whole : alone.of(t.id, whole));
   }
   const records = threads.map((t): ThreadRecord => {
     const steps = store.steps(t.id);
@@ -83,9 +101,9 @@ export function exportBundle(o: OwnerView, pool: Pool, rootId: string, opts: { c
   const ids = threads.map((t) => t.id);
   const artifacts = opts.artifacts ? ids.flatMap((id) => store.artifacts.bundled(id)) : [];
   const made = artifacts.length ? { artifacts } : {};
-  if (!opts.memories) return { threads: records, entries, ...made };
+  if (!opts.memories) return { threads: records, entries, renumbered, ...made };
   const exported = bundledMemories(o, pool, threads);
-  return { threads: records, entries, ...(exported.count ? { memories: { markdown: exported.markdown, count: exported.count } } : {}), ...made };
+  return { threads: records, entries, renumbered, ...(exported.count ? { memories: { markdown: exported.markdown, count: exported.count } } : {}), ...made };
 }
 
 /** The memories a file of `threads` (the root first, as `bundleThreads` lists them) carries: the lines citing them and, whole, a project's pages. */
@@ -96,13 +114,35 @@ export function bundledMemories(o: OwnerView, pool: Pool, threads: Thread[]): Ex
   return exportMemories(o, [...pages, ...store.linesFrom(threads.map((t) => t.id))].map((id) => ({ pool, id })));
 }
 
-/** Rewrites every thread ID that changed, wherever it is written: in links, entry IDs and a project page's name. */
+const THREAD_ID = /^[a-z]+\/[0-9a-f]{8}$/, UUID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
+
+/**
+ * Rewrites every ID of a thread or an artifact that changed, wherever it is written: in links, entry IDs and a project
+ * page's name. In one pass over the text, however many changed: a large project's records run to tens of megabytes.
+ */
 export function renamer(ids: ReadonlyMap<string, string>): (text: string) => string {
-  const swaps = [...ids].filter(([was, now]) => was !== now).flatMap(([was, now]) => [[was, now], [projectSlug(was), projectSlug(now)]] as const);
-  return (text) => swaps.reduce((s, [was, now]) => (s.includes(was) ? s.split(was).join(now) : s), text);
+  const swaps = new Map<string, string>();
+  const interfaces = new Set<string>();
+  // An ID of neither shape is one a file made up: replaced on its own.
+  const odd: [string, string][] = [];
+  let uuids = false;
+  for (const [was, now] of ids) {
+    if (was === now) continue;
+    if (THREAD_ID.test(was)) { interfaces.add(was.slice(0, -9)); swaps.set(projectSlug(was), projectSlug(now)); }
+    else if (UUID.test(was)) uuids = true;
+    else { odd.push([was, now], [projectSlug(was), projectSlug(now)]); continue; }
+    swaps.set(was, now);
+  }
+  // Only these interfaces' names, so an escape before one (`\nweb/…` in JSON) isn't taken for a part of it.
+  const names = [...interfaces].join("|");
+  const shapes = [...(names ? [`(?:${names})/[0-9a-f]{8}`, `project-(?:${names})-[0-9a-f]{8}`] : []), ...(uuids ? [UUID.source.slice(1, -1)] : [])];
+  const any = shapes.length ? new RegExp(shapes.join("|"), "g") : undefined;
+  return (text) => odd.reduce((s, [was, now]) => (s.includes(was) ? s.split(was).join(now) : s), any ? text.replace(any, (id) => swaps.get(id) ?? id) : text);
 }
 
 export interface BundleImport {
+  /** Of the file's own thread IDs. */
+  renumbered: Renumbered;
   root: Thread;
   threads: Thread[];
   memories?: ImportResult;
@@ -124,6 +164,7 @@ export function importBundle(o: OwnerView, pool: Pool, file: BundleContents, opt
   const root = file.threads[0];
   if (!root) throw new Error("the file holds no thread");
   if (file.threads.length > BUNDLE_THREADS) throw new Error(`a file holds at most ${BUNDLE_THREADS} threads`);
+  const alone = conversationAlone();
   return store.atomic(() => {
     const made: Thread[] = [];
     for (const rec of file.threads) {
@@ -135,7 +176,7 @@ export function importBundle(o: OwnerView, pool: Pool, file: BundleContents, opt
         : { ...t, id: idOf(t.id), parent: idOf(t.parent ?? "") };
       if (thread.parent === undefined) delete thread.parent;
       const stored = file.entries.get(t.id) ?? [];
-      const kept: BundledEntry[] = opts.memories ? stored : conversationEntries(stored).map((e, i) => ({ ...e, n: i + 1 }));
+      const kept: BundledEntry[] = opts.memories ? stored : alone.of(t.id, stored);
       const entries = kept.map((e): BundledEntry => ({ ...e, data: JSON.parse(rename(JSON.stringify(e.data ?? null))) as unknown, text: rename(e.text), ...(e.orig ? { orig: rename(e.orig) } : {}) }));
       made.push(store.importThread({ ...thread, ...(opts.memories ? {} : { cut: 0 }) }, entries));
       if (rec.steps?.length) store.setSteps(thread.id, cleanSteps(rec.steps));
@@ -147,6 +188,6 @@ export function importBundle(o: OwnerView, pool: Pool, file: BundleContents, opt
       : undefined;
     // After the page, so the instructions land on the page the file brought rather than an empty one.
     if (opts.memories && root.instructions && made[0]!.project) store.setProjectInstructions(made[0]!.id, root.instructions, opts.author);
-    return { root: made[0]!, threads: made, ...(memories ? { memories } : {}) };
+    return { renumbered: alone.renumbered, root: made[0]!, threads: made, ...(memories ? { memories } : {}) };
   });
 }
