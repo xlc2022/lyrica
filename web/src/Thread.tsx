@@ -8,7 +8,8 @@ import { go, href, parse } from "./route.ts";
 import { ProjectWelcome, ThreadsFact, useOverview, type ProjectEnv } from "./Project.tsx";
 import { useThread } from "./stream.ts";
 import { type Live, tailKey } from "./live.ts";
-import { Conversation, delegateTasks, MessageBox } from "./Messages.tsx";
+import { Conversation, delegateTasks, MessageBox, type QueueEdits } from "./Messages.tsx";
+import { draftOf } from "./drafts.ts";
 import { SubagentsDrawer } from "./Subagents.tsx";
 import { Composer } from "./Composer.tsx";
 import { startThread } from "./new-thread.ts";
@@ -248,9 +249,15 @@ export function Thread({ ctx, pool, threadId, threads, drawerAtStart, dropDrawer
       (e: Error) => { setSendError(e.message); settings.reload(); },
     );
   }, [base, settings.data, settings.set, settings.reload]);
+  const queueEdits = useRef<QueueEdits>(new Map()).current;
+  const editLost = (text: string) => {
+    draftOf(base).handBack(text);
+    setSendError("The waiting message left the queue before its edit was saved. The edited text is in the message box.");
+  };
   // Stop drops queued follow-ups, so their text goes back into the composer.
   const stop = () => {
-    const waiting = t.live.queued.map((q) => q.text).join("\n\n");
+    const waiting = t.live.queued.map((q) => queueEdits.get(q.id)?.text ?? q.text).join("\n\n");
+    queueEdits.clear();
     t.dispatch({ type: "stopping" });
     post(`${base}/stop`).catch((e: Error) => setSendError(e.message));
     return waiting;
@@ -441,7 +448,7 @@ export function Thread({ ctx, pool, threadId, threads, drawerAtStart, dropDrawer
         <ErrorText error={overview.error} />
         {s?.project && settings.data && t.loaded && !t.messages.length && !t.live.items.length && <ProjectWelcome userId={userId} pool={pool} project={s} settings={settings.data} onChange={() => { summary.reload(); settings.reload(); overview.reload(); refreshThreads(); }} />}
         <Conversation ctx={ctx} pool={pool} base={base} threadId={threadId} subagent={!!s?.subagent} thread={t} rewinder={rewinder} hideFrom={pending?.hide} parentTitle={s?.child ? parent?.title || (parent?.project ? "the project chat" : undefined) : undefined}
-          speech={settings.data?.speech} onError={setSendError} project={projectEnv} parentProject={suggestEnv} />
+          speech={settings.data?.speech} onError={setSendError} onEditLost={editLost} queueEdits={queueEdits} project={projectEnv} parentProject={suggestEnv} />
         {settings.data?.planWait && <PlanWaitCard wait={settings.data.planWait} userId={userId} onDone={refreshSettings} />}
         <ErrorText error={sendError} />
         {/* A reply that arrived while the person was scrolled up (docs/ux.md §6): the small button that takes them back down. */}
