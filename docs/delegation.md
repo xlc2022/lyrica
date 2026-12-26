@@ -269,7 +269,10 @@ state of the subagent:
 - A parent that became local-only gives a local model. A subagent that was
   local-only also gets a local model.
 - A forgotten parent or an unlogged parent refuses.
-- A writer gets the folders of the parent again (no worktree).
+- A writer gets the folders of the parent again (no worktree). If another
+  writer holds them, the call goes on and the message waits. Stop on a
+  foreground `message` that still waits also stops the run, and the message
+  is not sent.
 - This operates after a restart, from the stored thread. What a subagent is
   told is stored when it is sent.
 
@@ -283,7 +286,9 @@ The `message` of a foreground run waits as `wait` does. That of a
 background run returns immediately, and the reply is delivered. When Stop
 ends such a wait, the run continues, and its result is delivered too.
 
-**Questions.** A subagent calls `ask_parent({ question })` and stops.
+**Questions.** A subagent calls `ask_parent({ question })` and stops, also
+when the same reply called other tools. A message that arrives while it
+asks is the answer, and the subagent goes on.
 
 - Its run waits for a message, which becomes the next message of the
   subagent.

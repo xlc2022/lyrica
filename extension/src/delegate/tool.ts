@@ -220,6 +220,12 @@ export function createDelegateExtension(thread: ThreadContext, delegation: Deleg
           await run.told(signal);
         } catch (err) {
           if (!(err instanceof Stopped)) throw err;
+          // A message still waiting for the folders goes with the turn that sent it.
+          if (!run.subagents.length) {
+            run.delivered = true;
+            run.stop();
+            return text(`Stopped; the message never reached run ${run.id}, which waited for another subagent to leave the folders.`);
+          }
           // No tool call waits for it any more, so what it brings is delivered.
           run.notify = true;
           return text(`Stopped waiting; run ${run.id} carries on, and its result will arrive as a message.`);
