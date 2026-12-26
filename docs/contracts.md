@@ -1585,7 +1585,8 @@ interface ContextMeter { report(): ContextInfo | undefined; contextLines(): stri
   it again. The cut moves a page at a time, so the request's start stays
   cacheable between steps.
 - Memory sections include `opening`: the sleep item a thread was started
-  from. It comes from `itemForThread`, so no other thread ever has it.
+  from, until the agent has answered with text (`hasReply`). It comes from
+  `itemForThread`, so no other thread ever has it.
 - Memory sections include `pinned` (`pinnedOf(store, threadId)`: the
   thread's pinned user messages and replies, read from the store, so
   compaction can't summarise them). `pinnedBlock(pins, budgets.pinned)`
@@ -1658,7 +1659,11 @@ interface ContextMeter { report(): ContextInfo | undefined; contextLines(): stri
   not have or whose declaration changed (which the model re-reads anyway),
   build the top from the sections and tools as they are then, and record what the agent has
   then as a `lyrica-top` custom entry (`pi.appendEntry`, not sent to the
-  model), so those sections aren't sent again as updates. Pi's own `preamble`
+  model), so those sections aren't sent again as updates. When older
+  `lyrica-top` messages are still in the conversation then, the turn gets
+  `TOP_REBUILT` as its `lyrica-top` message instead: the prompt is current,
+  and those notes no longer apply. A plan's plain prompt builds the top each
+  turn and sends no message; the next normal turn says it. Pi's own `preamble`
   follows its options as before (a persona change rebuilds the top). The workspace extension sets Pi's
   `cwd` option to the folder where the agent's commands start (docs/workspace.md), not
   lyricad's folder on the host. That folder changes when a thread gets a

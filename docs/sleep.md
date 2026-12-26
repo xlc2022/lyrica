@@ -524,15 +524,19 @@ Phases are threads (`interface: "sleep"`, with the title `Sleep: <phase>`).
   across the turns of the session. It is 600k tokens, or four context
   windows of its model if that is more. This applies to all models, paid
   models included. Thus a large model can use its context.
-- **Over a limit.** When a session exceeds a limit, the phase ends and the
-  run is partial. The run records which limit (`limit` on the phase:
-  `turns`, `tokens` or `time`). The log says so, with no text.
+- **Over a limit.** When a session exceeds a limit, it ends and the run is
+  partial. The run records which limit (`limit` on the phase: `turns`,
+  `tokens` or `time`). The log says so, with no text.
+- **A Tidy over a limit** does not hold up the rest of the night: its other
+  scopes, Dream and Wake still run. The watermark stays, and the scope that
+  was too much starts again the next night. An error, Lock or a stop ends
+  the run instead.
 
 ### Items, `lyricad` and logs
 
 - **Items** are in the pool (`sleep_items`), each with its source. Only a
   thread that started from an item (`itemForThread`) gets the item in its
-  context, as the `opening` section. `lyricad` prompts that thread with a
+  context, as the `opening` section, until the agent has answered with text. `lyricad` prompts that thread with a
   hidden opening line. Thus the agent speaks first.
 - A retry of an interrupted opening answers the existing last opening user
   entry. It does not append a second one.
