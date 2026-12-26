@@ -15,6 +15,6 @@ const [url, limit, wait] = process.argv.slice(1);
     catch (err) { if (err.name !== "TimeoutError") throw err; }
     await sleep(Number(wait));
     const html = await page.evaluate(() => document.documentElement.outerHTML);
-    process.stdout.write(JSON.stringify({ html }) + "\n");
+    process.stdout.write(JSON.stringify({ html, url: page.url() }) + "\n");
   } finally { await browser.close(); }
 })().catch(() => process.stdout.write(JSON.stringify({ fail: "The page could not be rendered." }) + "\n"));

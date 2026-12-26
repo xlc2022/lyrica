@@ -410,16 +410,17 @@ export const FETCH_TOO_LARGE = `the page is larger than ${MAX_MB} MB`;
 
 /**
  * The command `web_fetch` runs in the thread's sandbox: the URL is one argv
- * entry, never part of a shell string. The status and content type go to
- * stderr after the body.
+ * entry, never part of a shell string, and `--globoff` keeps curl from
+ * reading its brackets and braces as a list of addresses. The status, the
+ * content type and the address the redirects ended at go to stderr after the body.
  */
 export function fetchArgv(url: string): string[] {
   return [
-    "curl", "-sS", "-L", "--proto", "=http,https", "--proto-redir", "=http,https", "--max-redirs", "5",
+    "curl", "-sS", "-L", "--globoff", "--proto", "=http,https", "--proto-redir", "=http,https", "--max-redirs", "5",
     "--max-time", "20", "--max-filesize", String(MAX_MB * 1_000_000), "--compressed", "-A", FETCH_UA,
     "-H", "Accept: text/html,application/xhtml+xml,text/plain;q=0.9,application/json;q=0.9,application/pdf;q=0.8,*/*;q=0.5",
     "-H", "Accept-Language: en;q=0.9,*;q=0.5",
-    "-w", "%{stderr}\nLYRICA-FETCH %{http_code} %{content_type}\n",
+    "-w", "%{stderr}\nLYRICA-FETCH %{http_code} %{content_type}\nLYRICA-URL %{url_effective}\n",
     "--url", url,
   ];
 }
@@ -442,12 +443,15 @@ export function renderArgv(url: string): string[] {
   return ["node", "-e", RENDER_SCRIPT, url, String(RENDER_LOAD_MS), String(RENDER_WAIT_MS)];
 }
 
+/** Where a page came from after its redirects, as curl or the browser says; `url` when that isn't a web address. */
+const landedAt = (url: string, said: string | undefined): string => (said && /^https?:/i.test(said) && URL.canParse(said) ? new URL(said).href : url);
+
 /** The page the render script read, as for htmlPage; undefined when it failed. */
 export async function renderedPage(url: string, r: { code: number | null; stdout: Buffer }, signal?: AbortSignal): Promise<FetchedPage | undefined> {
   if (r.code !== 0) return undefined;
   try {
-    const out = JSON.parse(r.stdout.toString("utf8").trim().split("\n").at(-1) ?? "") as { html?: string };
-    return out.html ? await htmlPage(url, out.html, signal) : undefined;
+    const out = JSON.parse(r.stdout.toString("utf8").trim().split("\n").at(-1) ?? "") as { html?: string; url?: string };
+    return out.html ? await htmlPage(landedAt(url, out.url), out.html, signal) : undefined;
   } catch {
     return undefined;
   }
@@ -497,6 +501,7 @@ export async function fetchedPage(url: string, r: { code: number | null; stdout:
     return { text: `${url} answered ${status}.`, isError: true, status, ...(check ? { check } : {}), ...(status === 401 || status === 403 || status === 429 ? { refused: true } : {}) };
   }
   const contentType = meta?.[2] ?? "";
+  const landed = landedAt(url, /^LYRICA-URL (\S+)$/m.exec(err.slice(meta?.index ?? 0))?.[1]);
   const type = contentType.split(";")[0]!.trim().toLowerCase();
   const body = r.stdout;
   if (type === "application/pdf" || ((!type || type === "application/octet-stream") && body.subarray(0, 5).toString("latin1") === "%PDF-")) return pdfPage(url, body, signal);
@@ -506,7 +511,7 @@ export async function fetchedPage(url: string, r: { code: number | null; stdout:
   if (!html && !plain) return { text: `${url} is ${type}, not a page: web_fetch reads only HTML, text and PDF.`, isError: true };
   if (plain) return { text: decoded.trim(), status };
   try {
-    return { ...await htmlPage(url, decoded, signal), status };
+    return { ...await htmlPage(landed, decoded, signal), status };
   } catch (err) {
     return { text: `Couldn't read the page at ${url}: ${(err as Error).message}.`, isError: true, status };
   }
@@ -532,7 +537,7 @@ const THIN = 200;
 /** Anubis's check page: a proof of work a browser works out by itself, then the real page. */
 const ANUBIS = /id=["']?anubis_challenge\b|\/\.within\.website\/x\/cmd\/anubis\//i;
 
-/** An HTML page as Markdown (htmlMarkdown); `thin` when it is nearly empty and has scripts; an Anubis check is `refused`. */
+/** An HTML page as Markdown (htmlMarkdown), `url` being where it was in the end; `thin` when it is nearly empty and has scripts; an Anubis check is `refused`. */
 async function htmlPage(url: string, html: string, signal?: AbortSignal): Promise<FetchedPage> {
   if (ANUBIS.test(html)) return { text: `${url} answered with Anubis's check, which a browser passes by itself in a few seconds.`, isError: true, refused: true, check: "anubis" };
   const page = await htmlMarkdown(html, url, { signal }), check = botCheck(html);
