@@ -527,7 +527,8 @@ capability 7.0, with 16 GB or more. Its settings are for this V100 build only. T
   512 px took 5 minutes. Larger pictures are scaled down to 896 px, which
   takes approximately 26 minutes. The same picture is not read twice.
 - **Picture limits.** A request takes up to four pictures of 8 MiB each, and no
-  GIFs. Strata ends an engine that says nothing for 300 seconds, so the host
+  GIFs. host-api sends the four newest of a conversation, and puts a line that
+  says so in the place of each older one. Strata ends an engine that says nothing for 300 seconds, so the host
   sets four hours (`engine_silence_s: 14400`). An engine that has stopped
   working is still ended after 90 seconds.
 - **All layers on the GPU.** `GLIMMER_KV_RESIDENT=13` keeps the 13 layers with a

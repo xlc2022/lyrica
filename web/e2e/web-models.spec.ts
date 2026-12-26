@@ -3257,6 +3257,27 @@ test("the host dashboard sends an access token to the hub it was typed for only"
 });
 
 
+test("the host dashboard names an update and offers no Resume or Restart until it ends", async ({ page }) => {
+  const host = (update: object) => ({ "/host/v1/status": { state: "paused", update, modelsFolder: { path: "/models", free: 2 ** 38 }, gpus: [] } });
+  const writes = await serveDashboard(page, host({ available: true, state: "building", tag: "update/2026-12-26" }));
+  await page.goto("https://host.test/");
+  await expect(page.locator("#state")).toHaveText("Building");
+  await expect(page.locator("#state")).toHaveAttribute("title", "Updating to update/2026-12-26");
+  await expect(page.getByRole("button", { name: "Resume" })).toBeDisabled();
+  await page.getByRole("button", { name: "More for Studio" }).click();
+  // Disabled, but it says why when pressed: a phone shows no tooltip.
+  await page.getByRole("menuitem", { name: "Restart…" }).press("Enter");
+  await expect(page.getByText("The host is updating.")).toBeVisible();
+  if (process.env.SCREENSHOTS) await page.screenshot({ path: `${process.env.SCREENSHOTS}/dashboard-updating-${page.viewportSize()!.width}.png` });
+  expect(writes).toEqual([]);
+  // New engines' images come while the host serves: its own state, and Resume, stay.
+  await serveDashboard(page, host({ available: true, state: "downloading", engines: ["vllm"] }));
+  await page.reload();
+  await expect(page.locator("#state")).toHaveText("Paused");
+  await expect(page.getByRole("button", { name: "Resume" })).toBeEnabled();
+});
+
+
 test("the host dashboard shows no API key after signing out", async ({ page }) => {
   await serveDashboard(page, {
     "/dashboard/api-access": { apiAccess: { model: "chat.gguf", shareCache: true, since: "2026-01-01T00:00:00Z", requests: 0, tokens: 0, addresses: { lan: null, tailnet: null, tailnetName: null }, certificate: { fingerprint: "ab".repeat(32), changedAt: null } } },
