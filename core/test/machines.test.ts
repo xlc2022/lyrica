@@ -423,16 +423,26 @@ describe("suspect commands", () => {
     expect(discardingGit("git fetch && git checkout -- . && git clean -fd")).toEqual(["."]);
     expect(discardingGit("cd repo && git reset --hard")).toEqual(["repo"]);
     expect(discardingGit("git -C /work/a restore src/x.ts; cd b; git switch -f main")).toEqual(["/work/a", "b"]);
+    // A plain word may be a file whose changes go, or a branch.
+    expect(discardingGit("cd repo && git checkout src/a.ts")).toEqual(["repo"]);
+    expect(suspectCommand("git checkout src/a.ts", "sandbox")).toBeUndefined();
     // Only git that discards: a delete, a force push or a branch delete is another rule's.
-    for (const c of ["git status", "git checkout -b feature", "git stash", "rm -rf build", "git push --force", "git branch -D old", "git clean -n"]) {
+    for (const c of ["git status", "git checkout -b feature", "git checkout --track origin/x", "git stash", "rm -rf build", "git push --force", "git branch -D old", "git clean -n"]) {
       expect(discardingGit(c), c).toEqual([]);
     }
   });
   it("name the folders rm -r deletes, so a checkout in one can be saved first", () => {
-    expect(removedFolders("rm -rf lyrica && git clone https://example.com/lyrica.git")).toEqual(["lyrica"]);
-    expect(removedFolders("cd repos; rm -r -f -- lyrica /work/old")).toEqual(["repos/lyrica", "/work/old"]);
-    expect(removedFolders("rm --recursive --force build")).toEqual(["build"]);
-    for (const c of ["rm notes.txt", "rm -f a b", "rm -rf $DIR", "git rm -r src"]) expect(removedFolders(c), c).toEqual([]);
+    expect(removedFolders("rm -rf lyrica && git clone https://example.com/lyrica.git").folders).toEqual(["lyrica"]);
+    expect(removedFolders("cd repos; rm -r -f -- lyrica /work/old").folders).toEqual(["repos/lyrica", "/work/old"]);
+    expect(removedFolders("rm --recursive --force build").folders).toEqual(["build"]);
+    for (const c of ["rm notes.txt", "rm -f a b", "git rm -r src"]) expect(removedFolders(c), c).toEqual({ folders: [], unknown: [] });
+    // A name only the shell knows is said to be unknown, never guessed.
+    expect(removedFolders("rm -rf $DIR")).toEqual({ folders: [], unknown: ["$DIR"] });
+    expect(removedFolders("cd $DIR && rm -rf repo /work/old 2>/dev/null")).toEqual({ folders: ["/work/old"], unknown: ["repo"] });
+    expect(removedFolders("rm -rf repos/* ~/x \"$HOME/y\"").folders).toEqual(["repos/*", "~/x", "~/y"]);
+    // Back from a subshell or a popd, it may be in either folder.
+    expect(removedFolders("(cd a && ls); rm -rf repo").folders).toEqual(["repo", "a/repo"]);
+    expect(removedFolders("pushd a; ls; popd; rm -rf repo").folders).toEqual(["repo", "a/repo"]);
   });
   it("name the build output a line deletes, only when nothing else on it is suspect and its folders are sure", () => {
     expect(generatedRemovals("rm -rf node_modules dist && npm ci")).toEqual(["node_modules", "dist"]);
@@ -465,7 +475,7 @@ describe("suspect commands", () => {
   it("read a command split over lines as its one-line form, and ask when a quote is left open", () => {
     for (const c of ["cd /srv/app && \\\n  rm -rf data", "sudo \\\n  rm -rf /srv/data", "tr '\\' '/' < f; rm -rf data"]) expect(suspectCommand(c, "sandbox"), c).toBe("This deletes a folder and everything in it.");
     expect(discardingGit("cd repo && \\\n  git reset --hard")).toEqual(["repo"]);
-    expect(removedFolders("cd repos && \\\n  rm -rf \\\n  lyrica")).toEqual(["repos/lyrica"]);
+    expect(removedFolders("cd repos && \\\n  rm -rf \\\n  lyrica").folders).toEqual(["repos/lyrica"]);
     // The split must not hide a `cd` in a pipeline, which moves nothing.
     expect(discardsKnown("cd a \\\n | true && git reset --hard")).toBe(false);
     for (const where of ["sandbox", "saved", "machine"] as const) expect(suspectCommand("rm x; echo it's; ls", where)).toMatch(/can't be read/);
@@ -540,7 +550,7 @@ describe("suspect commands", () => {
     expect(suspectCommand("sudo reboot", "saved")).toBeUndefined();
   });
   it("know git's folder only when the line writes it out, so a save elsewhere never drops the card", () => {
-    for (const c of ["cd /workspace/repos/lyrica && git diff a.ts | head -40 && git checkout -- a.ts && git status --short", "git reset --hard", "cd repo; git -C sub restore x | tail", "pushd a && git clean -fd"]) {
+    for (const c of ["cd /workspace/repos/lyrica && git diff a.ts | head -40 && git checkout -- a.ts && git status --short", "git reset --hard", "cd repo; git -C sub restore x | tail", "pushd a && git clean -fd", "git stash && git checkout main && git reset --hard && git stash pop", "git stash apply && git checkout -- ."]) {
       expect(discardsKnown(c), c).toBe(true);
     }
     for (const c of [
@@ -550,6 +560,8 @@ describe("suspect commands", () => {
       "(cd a) && git reset --hard", "{ cd a; } ; git reset --hard", "cd a | true && git reset --hard", "bash -c 'cd a'; git reset --hard", "cd a & git reset --hard",
       "git -c core.worktree=/workspace/other reset --hard", "env -C /workspace/other git reset --hard", "env --chdir=/workspace/other git reset --hard",
       "sudo --chdir=/workspace/other git checkout -- .", "eval 'cd b' && git reset --hard", "make && git reset --hard",
+      // What these bring back isn't in the folder when the save is made.
+      "git stash pop && git checkout -- .", "git stash branch x; git reset --hard",
     ]) expect(discardsKnown(c), c).toBe(false);
   });
 });

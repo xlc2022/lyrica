@@ -772,10 +772,20 @@ export function suspectCommand(command: string, where: SuspectWhere = "machine")
 const TEMPORARY = /^(?:\$(?:\{(?!HOME\}|PWD\}|OLDPWD\})\w+\}|(?!(?:HOME|PWD|OLDPWD)\b)[A-Za-z_]\w*)|\/tmp\/(?!\.{0,2}(?:\/|$))[^/*?[]+)$/;
 
 /**
+ * `git checkout src/a.ts`: git throws the file's changes away, or switches to a branch of that name, and only the
+ * repository can tell which. So the work is saved first, and it is no suspect command, or every switch would ask.
+ */
+function checksOut(words: string[]): boolean {
+  const g = gitSub(words);
+  return g?.[0] === "checkout" && args(g).length > 0 && !flags(g).some((f) => short("[bBtd]")(f) || /^--(?:orphan|track|detach)(?:=|$)/.test(f));
+}
+
+/**
  * The folders, relative to where the command starts unless absolute, in
  * which a git command on the line throws away uncommitted or untracked work
- * (`reset --hard`, `checkout -- .`, `clean`, …), so that work can be saved
- * first. A `cd` or `pushd` earlier on the line, and git's own `-C`, move it.
+ * (`reset --hard`, `checkout -- .`, `clean`, …) or may (`checkout a.ts`),
+ * so that work can be saved first. A `cd` or `pushd` earlier on the line,
+ * and git's own `-C`, move it.
  */
 export function discardingGit(command: string): string[] {
   const rules = SUSPECT_COMMANDS.filter((s) => s.discards);
@@ -786,7 +796,7 @@ export function discardingGit(command: string): string[] {
     const words = unwrapped(unredirected(parsed));
     if (!words.length) continue;
     if (words[0] === "cd" || words[0] === "pushd") { cwd = move(cwd, args(words)[0]); continue; }
-    if (!rules.some((s) => s.test(words))) continue;
+    if (!checksOut(words) && !rules.some((s) => s.test(words))) continue;
     let dir = cwd;
     for (let i = 1; i < words.length && words[i]!.startsWith("-"); i += GIT_VALUE_FLAGS.has(words[i]!) ? 2 : 1) if (words[i] === "-C") dir = move(dir, words[i + 1]);
     dirs.add(dir);
@@ -810,10 +820,13 @@ const BESIDE_GIT = new Set(["cd", "pushd", "git", "ls", "cat", "head", "tail", "
  * `eval`, …) or variable assignment in front; no `GIT_DIR` or
  * `GIT_WORK_TREE` anywhere; and once the line moves, no subshell, group,
  * substitution, background job, here document, or `cd` in a pipeline.
+ * Nor may `git stash pop` or `git stash branch` stand before the discard:
+ * the work it brings back isn't in the folder yet when the save is made.
  */
 export function discardsKnown(command: string): boolean {
   if (command.includes("GIT_DIR") || command.includes("GIT_WORK_TREE")) return false;
-  let moves = false;
+  const rules = SUSPECT_COMMANDS.filter((s) => s.discards);
+  let moves = false, unstashed = false;
   for (const words of simpleCommands(command)) {
     if (!words.length) continue;
     if (!BESIDE_GIT.has(words[0]!)) return false;
@@ -826,6 +839,9 @@ export function discardsKnown(command: string): boolean {
         if (words[i] === "-C") { const to = words[++i]; if (to === undefined || UNRESOLVED.test(to)) return false; }
         else if (words[i] !== "--no-pager" && words[i] !== "-P") return false;
       }
+      if (unstashed && rules.some((s) => s.test(words))) return false;
+      const g = gitSub(words)!;
+      if (g[0] === "stash" && (g[1] === "pop" || g[1] === "branch")) unstashed = true;
     }
   }
   if (!moves) return true;
@@ -836,19 +852,39 @@ export function discardsKnown(command: string): boolean {
     .some((part) => part.replaceAll("||", "").includes("|") && /\b(?:cd|pushd)\b/.test(part));
 }
 
+/** How many folders a line may leave the shell in, as far as can be told, before its relative deletes count as unknown. */
+const PLACES_LIMIT = 16;
+
 /**
  * The folders a command deletes with `rm -r` (or `-R`, `--recursive`), as
- * written, against where it has `cd`ed or `pushd`ed to (starting at "."), so
- * a git checkout inside one can be saved first. A name made from a variable
- * or a substitution isn't known, so it isn't listed.
+ * written (a glob or a leading `~` included), against where it has `cd`ed
+ * or `pushd`ed to (starting at "."), so a git checkout inside one can be
+ * saved first. Where the line may go back (a subshell, `popd`, `cd -`), each
+ * folder it may be in counts. `unknown` holds those that can't be told: a
+ * name made from a variable or a substitution, or one after a `cd` to such a name.
  */
-export function removedFolders(command: string): string[] {
-  const out = new Set<string>();
-  let cwd = ".";
-  const at = (from: string, to: string) => (to.startsWith("/") ? to : joined(from, to) ?? from);
+export function removedFolders(command: string): { folders: string[]; unknown: string[] } {
+  const folders = new Set<string>(), unknown = new Set<string>();
+  const returns = /[()]|\bpopd\b|\b(?:cd|pushd)\s+-(?:\s|$)/.test(command);
+  let places: string[] | undefined = ["."];
+  const home = (w: string) => w.replace(/^\$(?:HOME|\{HOME\})(?=\/|$)/, "~");
+  const rooted = (w: string) => w.startsWith("/") || /^~(?:\/|$)/.test(w);
+  const from = (to: string): string[] | undefined => {
+    if (to.includes("$")) return undefined;
+    if (rooted(to)) return [to];
+    const all = places?.map((p) => joined(p, to));
+    return all?.every((p) => p !== undefined) ? all as string[] : undefined;
+  };
   for (const parsed of simpleCommands(command)) {
-    const words = unwrapped(parsed);
-    if (words[0] === "cd" || words[0] === "pushd") { const to = args(words)[0]; if (to && to !== "-" && !to.includes("$")) cwd = at(cwd, to); continue; }
+    const words = unwrapped(unredirected(parsed));
+    if (words[0] === "cd" || words[0] === "pushd") {
+      const to = words[1] === "-" ? undefined : home(args(words)[0] ?? "~");
+      if (to === undefined) continue;
+      const moved = from(to);
+      places = moved && returns ? [...new Set([...places ?? [], ...moved])] : moved;
+      if (places && places.length > PLACES_LIMIT) places = undefined;
+      continue;
+    }
     if (words[0] !== "rm") continue;
     let opts = true;
     const targets: string[] = [];
@@ -858,9 +894,13 @@ export function removedFolders(command: string): string[] {
       if (opts && w.startsWith("-") && w !== "-") { if (w === "--recursive" || (!w.startsWith("--") && /[rR]/.test(w))) recursive = true; continue; }
       targets.push(w);
     }
-    if (recursive) for (const t of targets) if (t && !t.includes("$")) out.add(at(cwd, t));
+    if (recursive) for (const t of targets) {
+      if (!t) continue;
+      const found = from(home(t));
+      if (found) for (const f of found) folders.add(f); else unknown.add(t);
+    }
   }
-  return [...out];
+  return { folders: [...folders], unknown: [...unknown] };
 }
 
 /**

@@ -725,7 +725,7 @@ export function createWorkspaceExtension(tools: ThreadTools): ExtensionFactory {
       const irreversible = !!a?.openWorldHint && !a.readOnlyHint && !OWN_CARD.has(event.toolName);
       // Git about to throw away work in the sandbox saves it first, whoever allowed it (Bypass too), so starting over can always be undone.
       const discards = place === "sandbox" && event.toolName === "bash" ? discardingGit(String(input.command)) : [];
-      const removes = place === "sandbox" && event.toolName === "bash" ? removedFolders(String(input.command)) : [];
+      const removes = place === "sandbox" && event.toolName === "bash" ? removedFolders(String(input.command)) : { folders: [], unknown: [] };
       // A suspect command asks in every mode, in the sandbox too (only the rules for work that can't be undone there), until allowed in the thread.
       const where = machine ? "machine" : "sandbox";
       const inScripts = event.toolName === "bash" ? allTexts(scripts).reduce<string | undefined>((found, text) => found ?? suspectCommand(text, where), undefined) : undefined;
@@ -752,7 +752,7 @@ export function createWorkspaceExtension(tools: ThreadTools): ExtensionFactory {
       // the sandbox comes first, and the agent never starts work on a machine nobody asked for. A plain Allow covers the rest of the turn.
       const firstUse = !!machine && !places.has(machine.name) && !tools.allowedInThread?.(machine.name, MACHINE_USE);
       const save = async () => {
-        const saves = [...(discards.length ? discarded ?? await saveBeforeDiscard(tools.target(), discards) : []), ...(removes.length ? await saveBeforeRemove(tools.target(), removes) : [])];
+        const saves = [...(discards.length ? discarded ?? await saveBeforeDiscard(tools.target(), discards) : []), ...(removes.folders.length ? await saveBeforeRemove(tools.target(), removes.folders) : []), ...removes.unknown.map((dir) => ({ dir, unknown: true as const }))];
         if (saves.length) saved.set(event.toolCallId, saves);
       };
       // An opaque command (rule prefix "") asks because Forbid rules can't see inside it; with no card in Bypass, it's refused.
@@ -788,8 +788,9 @@ export function createWorkspaceExtension(tools: ThreadTools): ExtensionFactory {
     pi.on("tool_result", (event) => {
       const saves = saved.get(event.toolCallId);
       saved.delete(event.toolCallId);
-      if (!saves?.length) return;
-      return { content: [...event.content, { type: "text" as const, text: savedNote(saves) }] };
+      const note = saves && savedNote(saves);
+      if (!note) return;
+      return { content: [...event.content, { type: "text" as const, text: note }] };
     });
 
     // Commands typed with "!" in the terminal run where the agent's tools do.
@@ -845,14 +846,17 @@ export const SAVED_REF = "refs/lyrica/saved";
 /** Where a checkout's work is kept when the checkout itself is deleted: a git bundle per save, outside it. */
 export const SAVED_BUNDLES = `${WORKDIR}/.lyrica-saved`;
 
-/** One save: the repository, and the ref it was saved as, or the bundle file it went to when the checkout was deleted; or a save that failed. */
-export interface SavedWork { dir: string; ref?: string; bundle?: string; failed?: true }
+/**
+ * One save: the repository, and the ref it was saved as, or the bundle file it went to when the checkout was deleted; or a
+ * save that failed (`missing`: the folder isn't there yet, so there was no work to lose), or a deleted folder that couldn't be told (`unknown`).
+ */
+export interface SavedWork { dir: string; ref?: string; bundle?: string; failed?: true; missing?: true; unknown?: true }
 
 // In a repository's folder: saves its uncommitted and untracked work as a commit under SAVED_REF, sets $r to the ref, and says so.
 const SNAPSHOT = [
   'r=""',
   '[ -n "$(git status --porcelain 2>/dev/null)" ] || return 0',
-  'i="$(git rev-parse --git-path index)"; t="$i.lyrica-save"',
+  'i="$(git rev-parse --path-format=absolute --git-path index)"; t="$i.lyrica-save"',
   'if [ -f "$i" ]; then cp "$i" "$t"; fi',
   'GIT_INDEX_FILE="$t" git add -A',
   'tree="$(GIT_INDEX_FILE="$t" git write-tree)"; rm -f "$t"',
@@ -895,43 +899,54 @@ export async function saveBeforeDiscard(target: ExecutionTarget, dirs: string[])
   const saves: SavedWork[] = [];
   for (const d of dirs) {
     const dir = posix.resolve(cwd, d);
-    // "SAVED:" alone: nothing to save (a clean checkout, a folder that isn't a repository); no line at all: the save failed,
-    // a folder that isn't there yet included, since then the save can't be the one git's work needed.
-    const out = await runSave(target, `snap() { ${SNAPSHOT}; }; cd ${quote(dir)} 2>/dev/null || exit 0; git rev-parse --is-inside-work-tree >/dev/null 2>&1 || { echo SAVED:; exit 0; }; snap && echo "SAVED:$r"`);
+    // "SAVED:" alone: nothing to save (a clean checkout, a folder that isn't a repository); no line at all: the save failed.
+    // So did one in a folder that isn't there yet, since then the save can't be the one git's work needed.
+    const out = await runSave(target, `snap() { ${SNAPSHOT}; }; cd ${quote(dir)} 2>/dev/null || { [ -e ${quote(dir)} ] || echo MISSING; exit 0; }; git rev-parse --is-inside-work-tree >/dev/null 2>&1 || { echo SAVED:; exit 0; }; snap && echo "SAVED:$r"`);
     const line = /^SAVED:(\S*)$/m.exec(out);
-    if (!line) saves.push({ dir, failed: true });
+    if (!line) saves.push({ dir, failed: true, ...(/^MISSING$/m.test(out) ? { missing: true as const } : {}) });
     else if (line[1]) saves.push({ dir, ref: line[1] });
   }
   return saves;
 }
 
+/** Keeps commits that nothing names as refs under SAVED_REF: a detached HEAD's here (sets $h), and every stash. */
+const KEEP_HEAD = `h=""; git symbolic-ref -q HEAD >/dev/null || h="$(git rev-list -n1 HEAD --not --branches --remotes 2>/dev/null)"; [ -z "$h" ] || git update-ref "${SAVED_REF}/head-$(echo "$h" | cut -c1-7)" "$h"`;
+const KEEP_STASHES = `git stash list --format=%H | while IFS= read -r c; do git update-ref "${SAVED_REF}/stash-$(echo "$c" | cut -c1-7)" "$c"; done`;
+
 /**
  * Before `rm -r` deletes folders: each git checkout in one (the folder
  * itself, or up to two levels down) with uncommitted work, or commits on no
  * remote, goes into a bundle in `SAVED_BUNDLES`, outside it. The bundle
- * holds the saved work and the local branches, less what a remote has, so a
- * fresh clone can fetch it back. A folder that holds `SAVED_BUNDLES` is
- * skipped, since the command would delete its bundle too. A save that
- * fails never stops the command.
+ * holds the saved work (earlier saves, stashes and a detached HEAD
+ * included) and the local branches, less what a remote has, so a fresh
+ * clone can fetch it back. A linked worktree's stashes and earlier saves
+ * are in the repository it belongs to, so they alone make no bundle. Globs
+ * and a leading `~` are expanded in the sandbox, as the command will; a
+ * name written with its glob quoted is saved too. A folder that
+ * holds `SAVED_BUNDLES` is skipped, since the command would delete its
+ * bundle too. A save that fails never stops the command.
  */
 export async function saveBeforeRemove(target: ExecutionTarget, dirs: string[], bundles = SAVED_BUNDLES): Promise<SavedWork[]> {
   const cwd = await target.cwd();
-  const saves: SavedWork[] = [];
-  for (const d of dirs) {
-    const dir = posix.resolve(cwd, d);
-    // A bundle the same command deletes would be a save in name only.
-    if (bundles === dir || bundles.startsWith(`${dir}/`)) continue;
-    const one = [
-      'w="$(dirname "$g")"',
-      '( cd "$w" || exit 0; snap; [ -n "$r" ] || [ -n "$(git rev-list -n1 --branches --not --remotes 2>/dev/null)" ] || exit 0',
-      `mkdir -p ${quote(bundles)}`,
-      `f=${quote(bundles)}"/$(basename "$w")-$(date -u +%Y%m%dT%H%M%SZ)-$(printf %s "$w" | cksum | cut -d" " -f1).bundle"`,
-      'git bundle create -q "$f" ${r:+"$r"} --branches --not --remotes >/dev/null 2>&1 && echo "BUNDLE:$w:$f" )',
-    ].join("; ");
-    const out = await runSave(target, `snap() { ${SNAPSHOT}; }; [ -d ${quote(dir)} ] || exit 0; find ${quote(dir)} -maxdepth 3 -name .git -prune 2>/dev/null | while IFS= read -r g; do ${one}; done`);
-    saves.push(...bundleLines(out));
-  }
-  return saves;
+  const named = dirs.map((d) => /^~(?:\/|$)/.test(d) ? `"$HOME"${quote(posix.normalize(`/${d.slice(1)}`))}` : quote(posix.resolve(cwd, d)));
+  const one = [
+    'cd "$w" || exit 0',
+    'snap || echo "FAILED:$w"',
+    KEEP_HEAD,
+    `own=""; if [ "$(git rev-parse --git-dir)" -ef "$(git rev-parse --git-common-dir)" ]; then own="--glob=${SAVED_REF}/*"; ${KEEP_STASHES}; fi`,
+    '[ -n "$(git rev-list -n1 --branches ${own:+"$own"} ${r:+"$r"} ${h:+"$h"} --not --remotes 2>/dev/null)" ] || exit 0',
+    `mkdir -p ${quote(bundles)}`,
+    `f=${quote(bundles)}"/$(basename "$w")-$(date -u +%Y%m%dT%H%M%SZ)-$(printf %s "$w" | cksum | cut -d" " -f1).bundle"`,
+    `git bundle create -q "$f" --branches "--glob=${SAVED_REF}/*" --not --remotes >/dev/null 2>&1 && echo "BUNDLE:$w:$f" || echo "FAILED:$w"`,
+  ].join("; ");
+  const script = [
+    `snap() { ${SNAPSHOT}; }`,
+    // Unquoted with no field separator, a name expands as a glob and nothing else; one that matches nothing stays as it is.
+    `IFS=; found=(); for n in ${named.join(" ")}; do for d in "$n" $n; do case "$d" in */.|*/..) continue;; esac; case ${quote(bundles)}/ in "$d"/*) continue;; esac; [ -d "$d" ] && found+=("$d"); done; done; unset IFS`,
+    '[ "${#found[@]}" -gt 0 ] || exit 0',
+    `printf '%s\\0' "\${found[@]}" | xargs -0 sh -c 'find "$@" -maxdepth 3 -name .git -prune 2>/dev/null' sh | sort -u | while IFS= read -r g; do ( w="$(dirname "$g")"; ${one} ); done`,
+  ].join("; ");
+  return removalLines(await runSave(target, script));
 }
 
 /**
@@ -969,12 +984,13 @@ export async function regenerable(target: ExecutionTarget, dirs: string[], roots
 
 /**
  * The "BUNDLE:<dir>:<file>.bundle" lines of a save's output, split at the
- * last ":/" (a dir may hold one). Read by hand: a regex for it rescans a long
+ * last ":/" (a dir may hold one), and its "FAILED:<dir>" lines. Read by hand: a regex for it rescans a long
  * line from each ":/".
  */
-export function bundleLines(out: string): SavedWork[] {
+export function removalLines(out: string): SavedWork[] {
   const saves: SavedWork[] = [];
   for (const line of out.split(/\r\n|[\n\r\u2028\u2029]/)) {
+    if (line.startsWith("FAILED:/")) { saves.push({ dir: line.slice(7), failed: true }); continue; }
     if (!line.startsWith("BUNDLE:") || !line.endsWith(".bundle")) continue;
     const at = line.lastIndexOf(":/", line.length - 9);
     if (at >= 7) saves.push({ dir: line.slice(7, at), bundle: line.slice(at + 1) });
@@ -984,11 +1000,13 @@ export function bundleLines(out: string): SavedWork[] {
 
 /** The note a command's result carries when work was saved first: where, and how to bring it back. */
 export function savedNote(saves: SavedWork[]): string {
-  return saves.map((s) => s.failed
+  return saves.filter((s) => !s.missing).map((s) => s.unknown
+    ? `[Nothing in ${s.dir.replaceAll("$substitution", "$(…)")} was saved before this ran, because the folder it names couldn't be told.]`
+    : s.failed
     ? `[The uncommitted work in ${s.dir} couldn't be saved before this ran.]`
     : s.ref
-    ? `[Before this ran, the uncommitted work in ${s.dir} was saved as ${s.ref}. To get it back: cd there and run \`git checkout ${s.ref} -- .\`; \`git for-each-ref ${SAVED_REF}\` lists every save.]`
-    : `[Before this deleted ${s.dir}, its unsaved work and unpushed commits were saved to ${s.bundle}. To get them back: in a fresh clone, \`git fetch ${s.bundle} '+refs/heads/*:refs/lyrica/restored/*' '+${SAVED_REF}/*:${SAVED_REF}/*'\`, then \`git checkout <saved ref> -- .\` for the uncommitted work.]`).join("\n");
+    ? `[Before this ran, the uncommitted work in ${s.dir} was saved as ${s.ref}. To get it back: cd there and run \`git checkout ${s.ref} -- :/\`; \`git for-each-ref ${SAVED_REF}\` lists every save.]`
+    : `[Before this ran, the unsaved work and unpushed commits in ${s.dir} were saved to ${s.bundle}. To get them back: in a fresh clone, \`git fetch ${s.bundle} '+refs/heads/*:refs/lyrica/restored/*' '+${SAVED_REF}/*:${SAVED_REF}/*'\`, then \`git checkout <saved ref> -- .\` for the uncommitted work, or \`git stash apply <saved ref>\` for a stash.]`).join("\n");
 }
 
 async function exists(target: ExecutionTarget, path: string): Promise<boolean> {
